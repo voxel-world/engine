@@ -220,7 +220,7 @@ TEST_CASE("the look vectors follow the yaw", "[game][input]") {
 
 TEST_CASE("the local frame reaches the controlled entity each tick", "[game][input]") {
     game_world g;
-    auto& input = g.world.system<game::input_system>();
+    auto& input = g.world.system<game::control_system>();
 
     const auto ent = g.world.create().get_entity();
     input.control_locally(ent);
@@ -229,24 +229,24 @@ TEST_CASE("the local frame reaches the controlled entity each tick", "[game][inp
     input.mapper().key(keys::W, true);
     g.world.update(0.016F);
 
-    const auto& frame = g.world.get<game::player_input_component>(ent).get_frame();
+    const auto& frame = g.world.get<game::control_component>(ent).get_frame();
     REQUIRE(frame.move_forward == 1.0F);
 
     input.mapper().key(keys::W, false);
     g.world.update(0.016F);
 
-    REQUIRE(g.world.get<game::player_input_component>(ent).get_frame().move_forward == 0.0F);
+    REQUIRE(g.world.get<game::control_component>(ent).get_frame().move_forward == 0.0F);
 }
 
 TEST_CASE("the length of a hold is counted while it lasts and kept for the release", "[game][input]") {
     game_world g;
-    auto& input = g.world.system<game::input_system>();
+    auto& input = g.world.system<game::control_system>();
 
     const auto ent = g.world.create().get_entity();
     input.control_locally(ent);
 
     const auto held_for = [&] {
-        return g.world.get<game::player_input_component>(ent).hold_seconds(
+        return g.world.get<game::control_component>(ent).hold_seconds(
             game::input_action::block
         );
     };
@@ -263,7 +263,7 @@ TEST_CASE("the length of a hold is counted while it lasts and kept for the relea
 
     input.mapper().button(mouse::buttons::RIGHT, false);
     g.world.update(0.25F);
-    REQUIRE(g.world.get<game::player_input_component>(ent).get_frame().was_released(
+    REQUIRE(g.world.get<game::control_component>(ent).get_frame().was_released(
         game::input_action::block
     ));
     REQUIRE(held_for() == Catch::Approx(0.75F));
@@ -274,7 +274,7 @@ TEST_CASE("the length of a hold is counted while it lasts and kept for the relea
 
 TEST_CASE("a tap has no length", "[game][input]") {
     game_world g;
-    auto& input = g.world.system<game::input_system>();
+    auto& input = g.world.system<game::control_system>();
 
     const auto ent = g.world.create().get_entity();
     input.control_locally(ent);
@@ -283,16 +283,16 @@ TEST_CASE("a tap has no length", "[game][input]") {
     input.mapper().key(keys::Q, false);
     g.world.update(0.25F);
 
-    const auto& state = g.world.get<game::player_input_component>(ent);
+    const auto& state = g.world.get<game::control_component>(ent);
     REQUIRE(state.get_frame().was_released(game::input_action::ability_1));
     REQUIRE(state.hold_seconds(game::input_action::ability_1) == 0.0F);
 }
 
 TEST_CASE("a frame that is not renewed keeps what is held and drops its edges", "[game][input]") {
     game_world g;
-    auto& input = g.world.system<game::input_system>();
+    auto& input = g.world.system<game::control_system>();
 
-    const auto remote = g.world.create().with<game::player_input_component>().get_entity();
+    const auto remote = g.world.create().with<game::control_component>().get_entity();
 
     game::input_frame frame;
     frame.move_forward = 1.0F;
@@ -301,7 +301,7 @@ TEST_CASE("a frame that is not renewed keeps what is held and drops its edges", 
     input.submit(remote, frame);
 
     g.world.update(0.25F);
-    const auto& state = g.world.get<game::player_input_component>(remote);
+    const auto& state = g.world.get<game::control_component>(remote);
     REQUIRE(state.get_frame().was_pressed(game::input_action::block));
 
     g.world.update(0.25F);
@@ -313,14 +313,14 @@ TEST_CASE("a frame that is not renewed keeps what is held and drops its edges", 
 
 TEST_CASE("a submitted frame drives an entity that is not local", "[game][input]") {
     game_world g;
-    auto& input = g.world.system<game::input_system>();
+    auto& input = g.world.system<game::control_system>();
 
-    const auto remote = g.world.create().with<game::player_input_component>().get_entity();
+    const auto remote = g.world.create().with<game::control_component>().get_entity();
 
     game::input_frame frame;
     frame.move_right = 1.0F;
     input.submit(remote, frame);
     g.world.update(0.016F);
 
-    REQUIRE(g.world.get<game::player_input_component>(remote).get_frame().move_right == 1.0F);
+    REQUIRE(g.world.get<game::control_component>(remote).get_frame().move_right == 1.0F);
 }

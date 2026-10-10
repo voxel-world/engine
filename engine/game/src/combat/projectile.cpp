@@ -12,12 +12,6 @@ namespace {
 constexpr ecs::spatial_layer_mask struck_layers =
     ecs::spatial_layer::terrain | ecs::spatial_layer::character | ecs::spatial_layer::prop;
 
-auto turned(const quat& q, const vec3f& v) -> vec3f {
-    const vec3f axis{q.x, q.y, q.z};
-    const vec3f t = math::cross(axis, v) * 2.0f;
-    return v + t * q.w + math::cross(axis, t);
-}
-
 auto reversed(const quat& q) -> quat {
     return {-q.x, -q.y, -q.z, q.w};
 }

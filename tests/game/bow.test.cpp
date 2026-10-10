@@ -36,9 +36,9 @@ struct archer {
         game::install_systems(world, assets);
         start_streaming_();
 
-        player = world.system<game::player_system>().spawn();
+        player = world.system<game::fighter_system>().spawn();
         world.system<ecs::world_grid_system>().modify_view(player).set_view_distance(2);
-        world.system<game::input_system>().control_locally(player);
+        world.system<game::control_system>().control_locally(player);
         world.system<game::surface_placement_system>().place(player, {40.0F, 24.0F}, 1.0F);
 
         settle_();
@@ -69,11 +69,11 @@ struct archer {
     }
 
     [[nodiscard]] auto mapper() -> game::input_mapper& {
-        return world.system<game::input_system>().mapper();
+        return world.system<game::control_system>().mapper();
     }
 
-    [[nodiscard]] auto state() const -> const game::player_component& {
-        return world.get<game::player_component>(player);
+    [[nodiscard]] auto state() const -> game::fighter_view {
+        return game::fighter_view{world, player};
     }
 
     [[nodiscard]] auto shots() -> game::projectile_system& {
@@ -86,7 +86,7 @@ struct archer {
 
     [[nodiscard]] auto wait_for_arrow(float32 at_most_seconds) -> float32 {
         float32 waited = 0.0F;
-        while (state().get_arrows_loosed() == 0 && waited < at_most_seconds) {
+        while (state().bow().get_arrows_loosed() == 0 && waited < at_most_seconds) {
             tick();
             waited += tick_seconds;
         }
@@ -160,24 +160,24 @@ private:
 
 TEST_CASE("the bow and the sword with the shield take each other's place", "[game][bow]") {
     archer a;
-    REQUIRE(a.state().has_bow());
-    REQUIRE(a.state().get_loadout() == game::loadout::bow);
-    REQUIRE_FALSE(a.state().has_weapon());
+    REQUIRE(a.state().hands().has_bow());
+    REQUIRE(a.state().kit().get_loadout() == game::loadout::bow);
+    REQUIRE_FALSE(a.state().hands().has_weapon());
 
     a.tap(keys::KEY_1);
-    REQUIRE(a.state().get_loadout() == game::loadout::melee);
-    REQUIRE(a.state().has_weapon());
-    REQUIRE(a.state().has_shield());
-    REQUIRE_FALSE(a.state().has_bow());
+    REQUIRE(a.state().kit().get_loadout() == game::loadout::melee);
+    REQUIRE(a.state().hands().has_weapon());
+    REQUIRE(a.state().hands().has_shield());
+    REQUIRE_FALSE(a.state().hands().has_bow());
 
     a.tap(keys::KEY_2);
-    REQUIRE(a.state().has_bow());
-    REQUIRE_FALSE(a.state().has_weapon());
-    REQUIRE_FALSE(a.state().has_shield());
+    REQUIRE(a.state().hands().has_bow());
+    REQUIRE_FALSE(a.state().hands().has_weapon());
+    REQUIRE_FALSE(a.state().hands().has_shield());
 
     a.tap(keys::KEY_2);
-    REQUIRE(a.state().get_loadout() == game::loadout::unarmed);
-    REQUIRE_FALSE(a.state().has_bow());
+    REQUIRE(a.state().kit().get_loadout() == game::loadout::unarmed);
+    REQUIRE_FALSE(a.state().hands().has_bow());
 }
 
 TEST_CASE("a held pull draws the bow to the full and the arrow leaves on release", "[game][bow]") {
@@ -185,60 +185,60 @@ TEST_CASE("a held pull draws the bow to the full and the arrow leaves on release
 
     a.pull(true);
     a.run_for(0.2F);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::drawing);
-    REQUIRE(a.state().has_nocked_arrow());
-    REQUIRE(a.state().get_draw_share() > 0.1F);
-    REQUIRE(a.state().get_draw_share() < 0.5F);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
+    REQUIRE(a.state().bow().has_nocked_arrow());
+    REQUIRE(a.state().bow().get_draw_share() > 0.1F);
+    REQUIRE(a.state().bow().get_draw_share() < 0.5F);
     REQUIRE(a.action_state() == "bow_draw");
 
     a.run_for(1.0F);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::holding);
-    REQUIRE(a.state().get_draw_share() == Catch::Approx(1.0F));
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::holding);
+    REQUIRE(a.state().bow().get_draw_share() == Catch::Approx(1.0F));
     REQUIRE(a.action_state() == "bow_hold");
-    REQUIRE(a.state().get_arrows_loosed() == 0);
+    REQUIRE(a.state().bow().get_arrows_loosed() == 0);
 
     a.pull(false);
     a.tick();
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::releasing);
-    REQUIRE(a.state().get_arrows_loosed() == 0);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::releasing);
+    REQUIRE(a.state().bow().get_arrows_loosed() == 0);
 
     REQUIRE(a.wait_for_arrow(1.0F) < 1.0F);
-    REQUIRE(a.state().get_arrows_loosed() == 1);
+    REQUIRE(a.state().bow().get_arrows_loosed() == 1);
     REQUIRE(a.shots().get_launched_count() == 1);
-    REQUIRE_FALSE(a.state().has_nocked_arrow());
-    REQUIRE(a.state().get_shot_power() == Catch::Approx(1.0F));
+    REQUIRE_FALSE(a.state().bow().has_nocked_arrow());
+    REQUIRE(a.state().bow().get_shot_power() == Catch::Approx(1.0F));
 
     a.run_for(1.5F);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::rest);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::rest);
     REQUIRE(a.action_state() == "none");
-    REQUIRE(a.state().get_arrows_loosed() == 1);
+    REQUIRE(a.state().bow().get_arrows_loosed() == 1);
 }
 
 TEST_CASE("a quick click still draws a little before the arrow goes, and goes weaker", "[game][bow]") {
     archer a;
-    const auto& tuning = a.world.system<game::player_system>().tuning();
+    const game::fighter_tuning tuning{a.world};
 
     a.pull(true);
     a.tick();
     a.pull(false);
-    a.run_for(tuning.bow_quick_draw_seconds * 0.6F);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::drawing);
-    REQUIRE(a.state().get_arrows_loosed() == 0);
+    a.run_for(tuning.bow().bow_quick_draw_seconds * 0.6F);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
+    REQUIRE(a.state().bow().get_arrows_loosed() == 0);
 
     REQUIRE(a.wait_for_arrow(1.0F) < 1.0F);
-    const float32 weakest = tuning.bow_quick_draw_seconds / tuning.bow_full_draw_seconds;
-    REQUIRE(a.state().get_shot_power() >= weakest);
-    REQUIRE(a.state().get_shot_power() < weakest + 0.1F);
+    const float32 weakest = tuning.bow().bow_quick_draw_seconds / tuning.bow().bow_full_draw_seconds;
+    REQUIRE(a.state().bow().get_shot_power() >= weakest);
+    REQUIRE(a.state().bow().get_shot_power() < weakest + 0.1F);
 
     a.tick();
     const auto quick = a.flying_velocity();
     REQUIRE(quick.has_value());
-    REQUIRE(math::length(*quick) == Catch::Approx(tuning.bow_quick_arrow_speed).epsilon(0.08));
+    REQUIRE(math::length(*quick) == Catch::Approx(tuning.bow().bow_quick_arrow_speed).epsilon(0.08));
 }
 
 TEST_CASE("a full draw sends the arrow faster and along the look", "[game][bow]") {
     archer a;
-    const auto& tuning = a.world.system<game::player_system>().tuning();
+    const game::fighter_tuning tuning{a.world};
 
     a.pull(true);
     a.run_for(1.2F);
@@ -248,10 +248,10 @@ TEST_CASE("a full draw sends the arrow faster and along the look", "[game][bow]"
 
     const auto full = a.flying_velocity();
     REQUIRE(full.has_value());
-    REQUIRE(math::length(*full) == Catch::Approx(tuning.bow_full_arrow_speed).epsilon(0.03));
+    REQUIRE(math::length(*full) == Catch::Approx(tuning.bow().bow_full_arrow_speed).epsilon(0.03));
 
     const vec3f look =
-        a.world.get<game::player_input_component>(a.player).get_frame().look_direction();
+        a.world.get<game::control_component>(a.player).get_frame().look_direction();
     REQUIRE(math::dot(math::normalize(*full), look) > 0.9F);
 }
 
@@ -264,14 +264,14 @@ TEST_CASE("the next arrow can be drawn before the release has played out", "[gam
     REQUIRE(a.wait_for_arrow(1.0F) < 1.0F);
 
     float32 waited = 0.0F;
-    while (a.state().get_arrows_loosed() < 2 && waited < 3.0F) {
+    while (a.state().bow().get_arrows_loosed() < 2 && waited < 3.0F) {
         a.pull(true);
         a.tick();
         a.pull(false);
         a.tick();
         waited += 2.0F * tick_seconds;
     }
-    REQUIRE(a.state().get_arrows_loosed() == 2);
+    REQUIRE(a.state().bow().get_arrows_loosed() == 2);
     REQUIRE(a.shots().get_launched_count() == 2);
 }
 
@@ -280,26 +280,26 @@ TEST_CASE("a dodge drops the draw and no arrow leaves", "[game][bow]") {
 
     a.pull(true);
     a.run_for(0.4F);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::drawing);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
 
     a.mapper().key(keys::LEFT_SHIFT, true);
     a.tick();
     a.mapper().key(keys::LEFT_SHIFT, false);
     a.tick();
 
-    REQUIRE(a.state().is_dodging());
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::rest);
-    REQUIRE_FALSE(a.state().has_nocked_arrow());
+    REQUIRE(a.state().dodge().is_dodging());
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::rest);
+    REQUIRE_FALSE(a.state().bow().has_nocked_arrow());
 
     a.pull(false);
     a.run_for(1.5F);
-    REQUIRE(a.state().get_arrows_loosed() == 0);
+    REQUIRE(a.state().bow().get_arrows_loosed() == 0);
     REQUIRE(a.shots().get_launched_count() == 0);
 }
 
 TEST_CASE("drawing or aiming puts the archer in the stance, facing the look", "[game][bow]") {
     archer a;
-    REQUIRE_FALSE(a.state().is_in_stance());
+    REQUIRE_FALSE(a.state().body().is_in_stance());
 
     a.mapper().cursor_at(0.0, 0.0);
     a.tick();
@@ -308,36 +308,36 @@ TEST_CASE("drawing or aiming puts the archer in the stance, facing the look", "[
 
     a.mapper().button(mouse::buttons::RIGHT, true);
     a.run_for(0.6F);
-    REQUIRE(a.state().is_aiming());
-    REQUIRE(a.state().is_in_stance());
-    REQUIRE(a.state().is_braced());
-    REQUIRE_FALSE(a.state().is_guarding());
+    REQUIRE(a.state().bow().is_aiming());
+    REQUIRE(a.state().body().is_in_stance());
+    REQUIRE(a.state().body().is_braced());
+    REQUIRE_FALSE(a.state().shield().is_guarding());
 
     const vec3f look =
-        a.world.get<game::player_input_component>(a.player).get_frame().look_forward_flat();
+        a.world.get<game::control_component>(a.player).get_frame().look_forward_flat();
     const auto rotation = a.world.get<ecs::transform_component>(a.player).get_rotation();
     REQUIRE(std::abs(math::dot(rotation, math::quat_look_y(look))) > 0.999F);
 
     a.mapper().button(mouse::buttons::RIGHT, false);
     a.run_for(0.2F);
-    REQUIRE_FALSE(a.state().is_aiming());
-    REQUIRE_FALSE(a.state().is_in_stance());
+    REQUIRE_FALSE(a.state().bow().is_aiming());
+    REQUIRE_FALSE(a.state().body().is_in_stance());
 
     a.pull(true);
     a.run_for(0.2F);
-    REQUIRE(a.state().is_in_stance());
-    REQUIRE_FALSE(a.state().is_aiming());
+    REQUIRE(a.state().body().is_in_stance());
+    REQUIRE_FALSE(a.state().bow().is_aiming());
 }
 
 TEST_CASE("the arrow is sighted from where the app says the eye is", "[game][bow]") {
     archer a;
-    auto& input = a.world.system<game::input_system>();
-    REQUIRE_FALSE(a.world.get<game::player_input_component>(a.player).get_aim_origin().has_value());
+    auto& input = a.world.system<game::control_system>();
+    REQUIRE_FALSE(a.world.get<game::control_component>(a.player).get_aim_origin().has_value());
 
     const vec3f feet = a.world.get<ecs::transform_component>(a.player).get_position();
     const vec3f eye  = feet + vec3f{0.0F, 150.0F, 0.0F};
     input.aim_from(a.player, eye);
-    REQUIRE(a.world.get<game::player_input_component>(a.player).get_aim_origin() == eye);
+    REQUIRE(a.world.get<game::control_component>(a.player).get_aim_origin() == eye);
 
     a.pull(true);
     a.run_for(1.2F);
@@ -356,8 +356,8 @@ TEST_CASE("walking off a ledge keeps the draw and the aim", "[game][bow]") {
     a.mapper().button(mouse::buttons::RIGHT, true);
     a.pull(true);
     a.run_for(0.3F);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::drawing);
-    REQUIRE(a.state().is_aiming());
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
+    REQUIRE(a.state().bow().is_aiming());
 
     const vec3f stood = a.world.get<ecs::transform_component>(a.player).get_position();
     a.world.system<ecs::transform_system>().modify(a.player).set_position(
@@ -365,15 +365,15 @@ TEST_CASE("walking off a ledge keeps the draw and the aim", "[game][bow]") {
     );
     a.run_for(0.2F);
 
-    REQUIRE(a.state().get_air_state() == game::air_state::falling);
-    REQUIRE(a.state().get_bow_phase() != game::bow_phase::rest);
-    REQUIRE(a.state().has_nocked_arrow());
-    REQUIRE(a.state().is_aiming());
-    REQUIRE(a.state().is_in_stance());
+    REQUIRE(a.state().body().get_air_state() == game::air_state::falling);
+    REQUIRE(a.state().bow().get_bow_phase() != game::bow_phase::rest);
+    REQUIRE(a.state().bow().has_nocked_arrow());
+    REQUIRE(a.state().bow().is_aiming());
+    REQUIRE(a.state().body().is_in_stance());
 
     a.run_for(1.0F);
-    REQUIRE(a.state().get_air_state() == game::air_state::ground);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::holding);
+    REQUIRE(a.state().body().get_air_state() == game::air_state::ground);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::holding);
 
     a.pull(false);
     REQUIRE(a.wait_for_arrow(1.0F) < 1.0F);
@@ -389,13 +389,13 @@ TEST_CASE("the archer still hops onto a step while aiming or drawing", "[game][b
 
     a.mapper().button(mouse::buttons::RIGHT, true);
     a.run_for(0.2F);
-    REQUIRE(a.state().is_aiming());
+    REQUIRE(a.state().bow().is_aiming());
     REQUIRE(hop() == free_hop);
 
     a.mapper().button(mouse::buttons::RIGHT, false);
     a.pull(true);
     a.run_for(0.2F);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::drawing);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
     REQUIRE(hop() == free_hop);
 }
 
@@ -405,28 +405,28 @@ TEST_CASE("a jump drops the draw, and a pull still held draws again on landing",
     a.mapper().button(mouse::buttons::RIGHT, true);
     a.pull(true);
     a.run_for(0.4F);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::drawing);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
 
     a.mapper().key(keys::SPACE, true);
     a.tick();
     a.mapper().key(keys::SPACE, false);
     a.run_for(0.1F);
 
-    REQUIRE(a.state().get_air_state() != game::air_state::ground);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::rest);
-    REQUIRE_FALSE(a.state().has_nocked_arrow());
-    REQUIRE_FALSE(a.state().is_aiming());
+    REQUIRE(a.state().body().get_air_state() != game::air_state::ground);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::rest);
+    REQUIRE_FALSE(a.state().bow().has_nocked_arrow());
+    REQUIRE_FALSE(a.state().bow().is_aiming());
 
     float32 waited = 0.0F;
-    while (a.state().get_air_state() != game::air_state::ground && waited < 3.0F) {
+    while (a.state().body().get_air_state() != game::air_state::ground && waited < 3.0F) {
         a.tick();
         waited += tick_seconds;
     }
     a.run_for(0.1F);
 
-    REQUIRE(a.state().is_aiming());
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::drawing);
-    REQUIRE(a.state().has_nocked_arrow());
+    REQUIRE(a.state().bow().is_aiming());
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
+    REQUIRE(a.state().bow().has_nocked_arrow());
     REQUIRE(a.shots().get_launched_count() == 0);
 }
 
@@ -440,12 +440,12 @@ TEST_CASE("a pull held through a dodge draws again when the dodge ends", "[game]
     a.tick();
     a.mapper().key(keys::LEFT_SHIFT, false);
     a.tick();
-    REQUIRE(a.state().is_dodging());
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::rest);
+    REQUIRE(a.state().dodge().is_dodging());
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::rest);
 
     a.run_for(1.2F);
-    REQUIRE_FALSE(a.state().is_dodging());
-    REQUIRE(a.state().get_bow_phase() != game::bow_phase::rest);
+    REQUIRE_FALSE(a.state().dodge().is_dodging());
+    REQUIRE(a.state().bow().get_bow_phase() != game::bow_phase::rest);
     REQUIRE(a.shots().get_launched_count() == 0);
 
     a.pull(false);
@@ -463,6 +463,6 @@ TEST_CASE("the second arrow in a row is drawn without lowering the bow", "[game]
 
     a.pull(true);
     a.run_for(0.1F);
-    REQUIRE(a.state().get_bow_phase() == game::bow_phase::drawing);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
     REQUIRE(a.action_state() == "bow_redraw");
 }

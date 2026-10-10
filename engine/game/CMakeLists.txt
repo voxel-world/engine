@@ -7,18 +7,32 @@ target_sources(vw_game
             src/input/input.cppm
             src/input/mapper.cppm
             src/input/bindings_file.cppm
-            src/input/input_system.cppm
-            src/player/player_control.cppm
+            src/control/control.cppm
+            src/humanoid/humanoid.cppm
+            src/humanoid/body.cppm
+            src/humanoid/dodge.cppm
+            src/equipment/equipment.cppm
+            src/moves/moves.cppm
+            src/moves/sword.cppm
+            src/moves/shield.cppm
+            src/moves/bow.cppm
             src/combat/projectile.cppm
             src/spawn/surface_placement.cppm
+            src/spawn/fighter.cppm
     PRIVATE
         src/game.cpp
         src/input/mapper.cpp
         src/input/bindings_file.cpp
-        src/input/input_system.cpp
-        src/player/player_control.cpp
+        src/control/control.cpp
+        src/humanoid/body.cpp
+        src/humanoid/dodge.cpp
+        src/equipment/equipment.cpp
+        src/moves/sword.cpp
+        src/moves/shield.cpp
+        src/moves/bow.cpp
         src/combat/projectile.cpp
         src/spawn/surface_placement.cpp
+        src/spawn/fighter.cpp
 )
 
 target_link_libraries(vw_game PUBLIC vw_core vw_asset vw_ecs vw_world)

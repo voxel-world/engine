@@ -1,0 +1,125 @@
+export module vw.game:moves.bow;
+
+import std;
+
+import vw.core;
+import vw.asset;
+import vw.ecs;
+import vw.world;
+import :input.mapper;
+
+// см. docs/ENGINE.md#лук
+export namespace vw::game {
+
+class bow_moves_system;
+
+enum class bow_phase : uint8 {
+    rest,
+    drawing,
+    holding,
+    releasing,
+};
+
+struct bow_tuning final {
+    float32 bow_draw_playback_rate       = 1.0f;
+    float32 bow_full_draw_seconds        = 0.8f;
+    float32 bow_quick_draw_seconds       = 0.25f;
+    float32 bow_quick_arrow_speed        = 220.0f;
+    float32 bow_full_arrow_speed         = 900.0f;
+    float32 bow_aim_reach                = 4000.0f;
+    float32 bow_release_fallback_seconds = 0.08f;
+};
+
+struct bow_moves_component final {
+    [[nodiscard]] auto has_nocked_arrow() const -> bool {
+        return nocked_arrow_.is_valid();
+    }
+
+    [[nodiscard]] auto get_bow_phase() const -> bow_phase {
+        return phase_;
+    }
+
+    [[nodiscard]] auto get_draw_share() const -> float32 {
+        return draw_share_;
+    }
+
+    [[nodiscard]] auto get_shot_power() const -> float32 {
+        return shot_power_;
+    }
+
+    [[nodiscard]] auto get_arrows_loosed() const -> uint32 {
+        return arrows_loosed_;
+    }
+
+    [[nodiscard]] auto is_aiming() const -> bool {
+        return aiming_;
+    }
+
+private:
+    friend class bow_moves_system;
+
+    ecs::entity nocked_arrow_;
+    bow_phase phase_         = bow_phase::rest;
+    float32 draw_seconds_    = 0.0f;
+    float32 draw_share_      = 0.0f;
+    float32 shot_power_      = 0.0f;
+    float32 release_seconds_ = 0.0f;
+    float32 attack_buffered_ = -1.0f;
+    uint32 arrows_loosed_    = 0;
+    bool draw_ready_         = false;
+    bool release_fired_      = false;
+    bool arrow_loosed_       = false;
+    bool cancel_open_        = false;
+    bool aiming_             = false;
+    bool draw_owed_          = false;
+};
+
+class bow_moves_system final {
+public:
+    static constexpr std::string_view system_name = "bow_moves";
+
+    bow_moves_system(ecs::world& w, asset::asset_storage& assets);
+
+    auto update(float32 delta_time) -> void;
+
+    auto grant(ecs::entity fighter) -> void;
+    auto revoke(ecs::entity fighter) -> void;
+
+    [[nodiscard]] auto tuning() -> bow_tuning& {
+        return tuning_;
+    }
+
+private:
+    enum class bow_chore : uint8 {
+        nock,
+        unnock,
+        loose,
+    };
+
+    struct pending_chore {
+        ecs::entity fighter;
+        bow_chore chore;
+    };
+
+    struct bearing {
+        bool on_feet        = false;
+        bool held           = false;
+        bool action_playing = false;
+    };
+
+    auto draw_(
+        ecs::entity ent, bow_moves_component& state, const bearing& now, float32 delta_time
+    ) -> void;
+    static auto rest_(bow_moves_component& state) -> void;
+    auto drop_draw_(ecs::entity ent, bow_moves_component& state) -> void;
+    auto nock_(ecs::entity fighter) const -> void;
+    auto unnock_(ecs::entity fighter) const -> void;
+    auto loose_(ecs::entity fighter) const -> void;
+
+    ecs::world* world_;
+    asset::asset_storage* assets_;
+    std::vector<pending_chore> chores_;
+    bow_tuning tuning_;
+};
+
+}  // namespace vw::game

@@ -61,11 +61,11 @@ arena_app::arena_app(
     const auto result = setup_world_grid(get_engine());
     generator_params_ = result.generator_params;
 
-    player_ = world.system<game::player_system>().spawn();
+    player_ = world.system<game::fighter_system>().spawn();
     world.modify(player_).with(player_shadow());
     world.system<ecs::transform_system>().modify(player_).set_position({0.0f, 500.0f, 0.0f});
     world.system<game::surface_placement_system>().place(player_, {0.0f, 0.0f});
-    world.system<game::input_system>().control_locally(player_);
+    world.system<game::control_system>().control_locally(player_);
     register_debug_panels(get_engine(), player_, camera_controller_, day_night_);
 
     constexpr int32 enemy_count   = 10;
@@ -99,14 +99,14 @@ auto arena_app::load_input_bindings_() -> void {
         return;
     }
 
-    get_engine().get_world().system<game::input_system>().mapper().set_bindings(
+    get_engine().get_world().system<game::control_system>().mapper().set_bindings(
         std::move(*bindings)
     );
 }
 
 auto arena_app::forward_input_() -> void {
     auto& window = get_engine().get_window();
-    auto& mapper = get_engine().get_world().system<game::input_system>().mapper();
+    auto& mapper = get_engine().get_world().system<game::control_system>().mapper();
 
     window.sub<plat::key_press_event>([this, &mapper](const plat::key_press_event& event) -> bool {
         handle_key_press(event.key);
@@ -158,7 +158,7 @@ auto arena_app::set_mouse_captured_(
     window.set_cursor_mode(captured ? plat::cursor_modes::DISABLED : plat::cursor_modes::NORMAL);
     window.set_input_mode(plat::input_modes::RAW_MOUSE_MOTION, captured);
 
-    get_engine().get_world().system<game::input_system>().mapper().drop_cursor();
+    get_engine().get_world().system<game::control_system>().mapper().drop_cursor();
 }
 
 auto arena_app::is_player_placed_() const -> bool {
@@ -173,12 +173,12 @@ auto arena_app::render(
     day_night_.tick(delta_time, get_engine().get_renderer());
 
     if (is_player_placed_()) {
-        const auto& frame = world.get<game::player_input_component>(player_).get_frame();
+        const auto& frame = world.get<game::control_component>(player_).get_frame();
         camera_controller_.update(
             player_, frame.look_yaw_degrees, frame.look_pitch_degrees, frame.zoom_delta,
-            world.get<game::player_component>(player_).is_aiming(), delta_time
+            game::fighter_view{world, player_}.bow().is_aiming(), delta_time
         );
-        world.system<game::input_system>().aim_from(
+        world.system<game::control_system>().aim_from(
             player_, get_engine().get_camera().get_position()
         );
     }
@@ -235,24 +235,25 @@ auto arena_app::handle_key_press(
         case plat::keyboard::keys::F6:
         case plat::keyboard::keys::F7:
             if (is_player_placed_()) {
-                auto& players = get_engine().get_world().system<game::player_system>();
+                auto& reactions = get_engine().get_world().system<game::humanoid_reaction_system>();
+                auto& shields   = get_engine().get_world().system<game::shield_moves_system>();
                 if (key == plat::keyboard::keys::F4) {
-                    if (!players.take_hit_on_shield(player_)) {
-                        static_cast<void>(players.take_hit(player_));
+                    if (!shields.take_hit(player_)) {
+                        static_cast<void>(reactions.take_hit(player_));
                     }
                 } else if (key == plat::keyboard::keys::F5) {
-                    static_cast<void>(players.break_guard(player_));
+                    static_cast<void>(shields.break_guard(player_));
                 } else if (key == plat::keyboard::keys::F6) {
                     const auto& world   = get_engine().get_world();
                     const auto velocity = world.get<ecs::rigid_body_component>(player_).get_velocity();
                     const auto& placed  = world.get<ecs::transform_component>(player_).get_world_matrix();
                     const vec3f ahead   = (placed * vec3f{0.0f, 0.0f, 1.0f}) - (placed * vec3f{0.0f, 0.0f, 0.0f});
                     const bool onward   = (velocity.x * ahead.x) + (velocity.z * ahead.z) > 20.0f;
-                    static_cast<void>(players.die(
+                    static_cast<void>(reactions.die(
                         player_, onward ? game::death_fall::forward : game::death_fall::backward
                     ));
                 } else {
-                    static_cast<void>(players.revive(player_));
+                    static_cast<void>(reactions.revive(player_));
                 }
             }
             break;
@@ -262,7 +263,7 @@ auto arena_app::handle_key_press(
         case plat::keyboard::keys::F8:
             if (is_player_placed_()) {
                 skeleton_worn_ = !skeleton_worn_;
-                static_cast<void>(get_engine().get_world().system<game::player_system>().wear(
+                static_cast<void>(get_engine().get_world().system<game::humanoid_system>().wear(
                     player_, skeleton_worn_ ? "p_skeleton" : "p_humanoid"
                 ));
             }

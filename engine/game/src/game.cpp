@@ -10,8 +10,15 @@ namespace vw::game {
 
 auto install_systems(ecs::world& world, asset::asset_storage& assets) -> void {
     world.add_system<surface_placement_system>(ecs::tick_stage::before_engine);
-    world.add_system<input_system>(ecs::tick_stage::before_engine);
-    world.add_system<player_system>(ecs::tick_stage::before_engine, assets);
+    world.add_system<control_system>(ecs::tick_stage::before_engine);
+    world.add_system<humanoid_reaction_system>(ecs::tick_stage::before_engine);
+    world.add_system<dodge_system>(ecs::tick_stage::before_engine);
+    world.add_system<bow_moves_system>(ecs::tick_stage::before_engine, assets);
+    world.add_system<sword_moves_system>(ecs::tick_stage::before_engine);
+    world.add_system<shield_moves_system>(ecs::tick_stage::before_engine);
+    world.add_system<humanoid_system>(ecs::tick_stage::before_engine, assets);
+    world.add_system<equipment_system>(ecs::tick_stage::before_engine, assets);
+    world.add_system<fighter_system>(ecs::tick_stage::before_engine);
     world.add_system<projectile_system>(ecs::tick_stage::before_engine);
 }
 

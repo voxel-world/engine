@@ -40,9 +40,9 @@ struct grounded_world {
         game::install_systems(world, assets);
         start_streaming_();
 
-        player = world.system<game::player_system>().spawn();
+        player = world.system<game::fighter_system>().spawn();
         world.system<ecs::world_grid_system>().modify_view(player).set_view_distance(2);
-        world.system<game::input_system>().control_locally(player);
+        world.system<game::control_system>().control_locally(player);
         world.system<game::surface_placement_system>().place(player, {40.0F, 24.0F}, 1.0F);
     }
 
@@ -90,9 +90,9 @@ struct grounded_world {
     }
 
     auto press_jump() -> void {
-        world.system<game::input_system>().mapper().key(keys::SPACE, true);
+        world.system<game::control_system>().mapper().key(keys::SPACE, true);
         tick();
-        world.system<game::input_system>().mapper().key(keys::SPACE, false);
+        world.system<game::control_system>().mapper().key(keys::SPACE, false);
     }
 
 private:
@@ -169,7 +169,7 @@ TEST_CASE("a jump pressed just before landing is taken on landing", "[game][jump
 
 TEST_CASE("without a buffer the same early press is lost", "[game][jump]") {
     grounded_world g;
-    g.world.system<game::player_system>().tuning().input_buffer_seconds = 0.0F;
+    game::fighter_tuning{g.world}.body().input_buffer_seconds = 0.0F;
     REQUIRE(g.settle());
 
     const uint32 before = g.jumps();
@@ -207,7 +207,7 @@ TEST_CASE("a jump rises, falls and lands, a drop only falls", "[game][jump]") {
     REQUIRE(g.settle());
     g.run_for(0.3F);
 
-    const auto& state = g.world.get<game::player_component>(g.player);
+    const game::fighter_view state{g.world, g.player};
     const auto& fsm   = g.world.get<ecs::animation_fsm_component>(g.player);
     const auto phases = [&](float32 seconds) {
         std::vector<std::string> seen{"idle"};
@@ -221,12 +221,12 @@ TEST_CASE("a jump rises, falls and lands, a drop only falls", "[game][jump]") {
         return seen;
     };
 
-    REQUIRE(state.get_air_state() == game::air_state::ground);
+    REQUIRE(state.body().get_air_state() == game::air_state::ground);
     REQUIRE(fsm.get_machine(0).get_current_state() == "idle");
 
     g.press_jump();
     REQUIRE(phases(2.0F) == std::vector<std::string>{"idle", "rise", "fall", "land", "idle"});
-    REQUIRE(state.get_air_state() == game::air_state::ground);
+    REQUIRE(state.body().get_air_state() == game::air_state::ground);
 
     g.lift(drop_height * 2.0F);
     REQUIRE(phases(2.0F) == std::vector<std::string>{"idle", "fall", "land", "idle"});
@@ -240,18 +240,18 @@ TEST_CASE("a hard landing takes control away until its clip gives it back", "[ga
     REQUIRE(g.settle());
     g.run_for(0.3F);
 
-    const auto& state = g.world.get<game::player_component>(g.player);
+    const game::fighter_view state{g.world, g.player};
     g.lift(drop_height * 8.0F);
-    for (int32 tick = 0; tick < 400 && state.get_hard_landings() == 0; ++tick) {
+    for (int32 tick = 0; tick < 400 && state.body().get_hard_landings() == 0; ++tick) {
         g.tick();
     }
-    REQUIRE(state.get_hard_landings() == 1);
+    REQUIRE(state.body().get_hard_landings() == 1);
 
-    g.world.system<game::input_system>().mapper().key(keys::W, true);
+    g.world.system<game::control_system>().mapper().key(keys::W, true);
     float32 locked_for = 0.0F;
     for (float32 elapsed = 0.0F; elapsed < 0.9F; elapsed += g.tick_seconds) {
         g.tick();
-        if (state.is_body_locked()) {
+        if (state.body().is_body_locked()) {
             locked_for += g.tick_seconds;
             const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).get_wish_velocity();
             REQUIRE(std::abs(wish.z) < 5.0F);
@@ -260,7 +260,7 @@ TEST_CASE("a hard landing takes control away until its clip gives it back", "[ga
 
     REQUIRE(locked_for > 0.5F);
     REQUIRE(locked_for < 0.7F);
-    REQUIRE_FALSE(state.is_body_locked());
+    REQUIRE_FALSE(state.body().is_body_locked());
     const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).get_wish_velocity();
     REQUIRE(std::abs(wish.z) > 90.0F);
 }
@@ -270,26 +270,26 @@ TEST_CASE("a landing is soft from a jump or a short drop and hard from a tall on
     REQUIRE(g.settle());
     g.run_for(0.3F);
 
-    const auto& state = g.world.get<game::player_component>(g.player);
-    const uint32 soft = state.get_soft_landings();
-    const uint32 hard = state.get_hard_landings();
+    const game::fighter_view state{g.world, g.player};
+    const uint32 soft = state.body().get_soft_landings();
+    const uint32 hard = state.body().get_hard_landings();
 
     g.press_jump();
     g.run_for(0.1F);
     REQUIRE(g.settle());
-    REQUIRE(state.get_soft_landings() == soft + 1);
-    REQUIRE(state.get_hard_landings() == hard);
+    REQUIRE(state.body().get_soft_landings() == soft + 1);
+    REQUIRE(state.body().get_hard_landings() == hard);
 
     g.lift(drop_height * 2.0F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    REQUIRE(state.get_soft_landings() == soft + 2);
+    REQUIRE(state.body().get_soft_landings() == soft + 2);
 
     g.lift(drop_height * 8.0F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    REQUIRE(state.get_soft_landings() == soft + 2);
-    REQUIRE(state.get_hard_landings() == hard + 1);
+    REQUIRE(state.body().get_soft_landings() == soft + 2);
+    REQUIRE(state.body().get_hard_landings() == hard + 1);
 }
 
 TEST_CASE("a jump rises through its takeoff and cannot jump again when frames outpace physics", "[game][jump]") {
@@ -320,17 +320,17 @@ TEST_CASE("a running jump splits the legs, the swing leg is the one not on the g
     REQUIRE(g.settle());
     g.run_for(0.3F);
 
-    const auto& state  = g.world.get<game::player_component>(g.player);
+    const game::fighter_view state{g.world, g.player};
     const auto& layers = g.world.get<ecs::animation_player_component>(g.player);
 
     g.press_jump();
     g.run_for(0.3F);
-    REQUIRE(std::abs(state.get_stride()) < 0.05F);
+    REQUIRE(std::abs(state.body().get_stride()) < 0.05F);
     REQUIRE(g.settle());
     g.run_for(0.5F);
 
     std::string planted;
-    g.world.system<game::input_system>().mapper().key(keys::W, true);
+    g.world.system<game::control_system>().mapper().key(keys::W, true);
     for (float32 elapsed = 0.0F; elapsed < 0.45F; elapsed += g.tick_seconds) {
         g.tick();
         for (const auto& event : layers.get_fired_events()) {
@@ -345,17 +345,17 @@ TEST_CASE("a running jump splits the legs, the swing leg is the one not on the g
     float32 widest = 0.0F;
     for (float32 elapsed = 0.0F; elapsed < 0.4F; elapsed += g.tick_seconds) {
         g.tick();
-        if (std::abs(state.get_stride()) > std::abs(widest)) {
-            widest = state.get_stride();
+        if (std::abs(state.body().get_stride()) > std::abs(widest)) {
+            widest = state.body().get_stride();
         }
     }
     const float32 expected = planted == "left" ? 1.0F : -1.0F;
     REQUIRE(widest * expected > 0.6F);
 
-    g.world.system<game::input_system>().mapper().key(keys::W, false);
+    g.world.system<game::control_system>().mapper().key(keys::W, false);
     REQUIRE(g.settle());
     g.run_for(0.6F);
-    REQUIRE(std::abs(state.get_stride()) < 0.05F);
+    REQUIRE(std::abs(state.body().get_stride()) < 0.05F);
 }
 
 TEST_CASE("a roll carries the body two heights and turns it over once", "[game][dodge]") {
@@ -363,45 +363,45 @@ TEST_CASE("a roll carries the body two heights and turns it over once", "[game][
     REQUIRE(g.settle());
     g.run_for(0.3F);
 
-    const auto& state   = g.world.get<game::player_component>(g.player);
-    const auto& tuning  = g.world.system<game::player_system>().tuning();
-    const auto pose     = state.get_pose();
+    const game::fighter_view state{g.world, g.player};
+    const game::fighter_tuning tuning{g.world};
+    const auto pose     = state.body().get_pose();
     const vec3f start   = g.world.get<ecs::transform_component>(g.player).get_position();
-    auto& mapper        = g.world.system<game::input_system>().mapper();
+    auto& mapper        = g.world.system<game::control_system>().mapper();
 
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
     g.tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
-    REQUIRE(state.is_rolling());
-    REQUIRE(state.get_dodge_direction().z < -0.99F);
+    REQUIRE(state.dodge().is_rolling());
+    REQUIRE(state.dodge().get_dodge_direction().z < -0.99F);
 
     float32 most_upside_down = 1.0F;
     float32 highest_centre   = 0.0F;
     float32 lowest_centre    = 1.0e9F;
-    for (float32 elapsed = 0.0F; elapsed < tuning.roll_seconds; elapsed += g.tick_seconds) {
+    for (float32 elapsed = 0.0F; elapsed < tuning.dodge().roll_seconds; elapsed += g.tick_seconds) {
         g.tick();
         const auto& placed = g.world.get<ecs::transform_component>(pose);
         const auto turn    = placed.get_rotation();
         most_upside_down   = std::min(most_upside_down, 1.0F - 2.0F * turn.x * turn.x);
 
         const float32 cosine = 1.0F - 2.0F * turn.x * turn.x;
-        const float32 centre = placed.get_position().y + tuning.roll_pivot_height * cosine;
+        const float32 centre = placed.get_position().y + tuning.dodge().roll_pivot_height * cosine;
         highest_centre       = std::max(highest_centre, centre);
         lowest_centre        = std::min(lowest_centre, centre);
     }
     REQUIRE(most_upside_down < -0.9F);
-    REQUIRE(highest_centre > tuning.roll_pivot_height + 2.0F);
-    REQUIRE(lowest_centre < tuning.roll_pivot_height - 4.0F);
+    REQUIRE(highest_centre > tuning.dodge().roll_pivot_height + 2.0F);
+    REQUIRE(lowest_centre < tuning.dodge().roll_pivot_height - 4.0F);
 
-    g.run_for(tuning.roll_recovery_seconds + 0.05F);
-    REQUIRE_FALSE(state.is_rolling());
+    g.run_for(tuning.dodge().roll_recovery_seconds + 0.05F);
+    REQUIRE_FALSE(state.dodge().is_rolling());
 
     const vec3f end     = g.world.get<ecs::transform_component>(g.player).get_position();
     const float32 moved = std::sqrt((end.x - start.x) * (end.x - start.x) + (end.z - start.z) * (end.z - start.z));
-    REQUIRE(moved > tuning.roll_distance * 0.85F);
-    REQUIRE(moved < tuning.roll_distance * 1.1F);
+    REQUIRE(moved > tuning.dodge().roll_distance * 0.85F);
+    REQUIRE(moved < tuning.dodge().roll_distance * 1.1F);
 
     g.run_for(0.3F);
     const auto& rest = g.world.get<ecs::transform_component>(pose);
@@ -413,21 +413,21 @@ TEST_CASE("the roll centre moves smoothly when frames outpace animation", "[game
     grounded_world g{1.0F / 240.0F};
     REQUIRE(g.settle());
     g.run_for(0.3F);
-    const auto& state  = g.world.get<game::player_component>(g.player);
-    const auto& tuning = g.world.system<game::player_system>().tuning();
-    auto& mapper       = g.world.system<game::input_system>().mapper();
+    const game::fighter_view state{g.world, g.player};
+    const game::fighter_tuning tuning{g.world};
+    auto& mapper       = g.world.system<game::control_system>().mapper();
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
     g.tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
     std::vector<float32> heights;
-    for (int32 tail = 0; tail < 24; tail += state.is_rolling() ? 0 : 1) {
+    for (int32 tail = 0; tail < 24; tail += state.dodge().is_rolling() ? 0 : 1) {
         g.tick();
-        const auto& placed   = g.world.get<ecs::transform_component>(state.get_pose());
+        const auto& placed   = g.world.get<ecs::transform_component>(state.body().get_pose());
         const auto turn      = placed.get_rotation();
         const float32 cosine = 1.0F - 2.0F * turn.x * turn.x;
-        heights.push_back(placed.get_position().y + tuning.roll_pivot_height * cosine);
+        heights.push_back(placed.get_position().y + tuning.dodge().roll_pivot_height * cosine);
     }
     float32 worst = 0.0F;
     for (std::size_t i = 2; i < heights.size(); ++i) {
@@ -440,45 +440,45 @@ TEST_CASE("a roll is invulnerable for the window its clip marks", "[game][dodge]
     grounded_world g;
     REQUIRE(g.settle());
     g.run_for(0.3F);
-    const auto& state  = g.world.get<game::player_component>(g.player);
-    const auto& tuning = g.world.system<game::player_system>().tuning();
-    auto& mapper       = g.world.system<game::input_system>().mapper();
-    REQUIRE_FALSE(state.is_invulnerable());
+    const game::fighter_view state{g.world, g.player};
+    const game::fighter_tuning tuning{g.world};
+    auto& mapper       = g.world.system<game::control_system>().mapper();
+    REQUIRE_FALSE(state.dodge().is_invulnerable());
 
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
     g.tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
-    REQUIRE(state.is_rolling());
+    REQUIRE(state.dodge().is_rolling());
 
     float32 elapsed        = 0.0F;
     float32 first_iframe   = -1.0F;
     float32 iframe_seconds = 0.0F;
-    while (state.is_rolling()) {
+    while (state.dodge().is_rolling()) {
         g.tick();
         elapsed += g.tick_seconds;
-        if (state.is_invulnerable()) {
+        if (state.dodge().is_invulnerable()) {
             first_iframe = first_iframe < 0.0F ? elapsed : first_iframe;
             iframe_seconds += g.tick_seconds;
         }
-        REQUIRE(elapsed < tuning.roll_seconds + tuning.roll_recovery_seconds + 0.1F);
+        REQUIRE(elapsed < tuning.dodge().roll_seconds + tuning.dodge().roll_recovery_seconds + 0.1F);
     }
     REQUIRE(first_iframe > 0.0F);
     REQUIRE(first_iframe < 0.15F);
     REQUIRE(iframe_seconds > 0.26F);
     REQUIRE(iframe_seconds < 0.34F);
-    REQUIRE_FALSE(state.is_invulnerable());
+    REQUIRE_FALSE(state.dodge().is_invulnerable());
 }
 
 TEST_CASE("a dash lunges one height without turning over and is invulnerable briefly", "[game][dodge]") {
     grounded_world g;
     REQUIRE(g.settle());
     g.run_for(0.3F);
-    const auto& state = g.world.get<game::player_component>(g.player);
-    auto& tuning      = g.world.system<game::player_system>().tuning();
-    auto& mapper      = g.world.system<game::input_system>().mapper();
-    tuning.dodge      = game::dodge_kind::dash;
+    const game::fighter_view state{g.world, g.player};
+    const game::fighter_tuning tuning{g.world};
+    auto& mapper      = g.world.system<game::control_system>().mapper();
+    tuning.dodge().dodge      = game::dodge_kind::dash;
     const vec3f start = g.world.get<ecs::transform_component>(g.player).get_position();
 
     mapper.key(keys::W, true);
@@ -486,19 +486,19 @@ TEST_CASE("a dash lunges one height without turning over and is invulnerable bri
     g.tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
-    REQUIRE(state.is_dashing());
-    REQUIRE_FALSE(state.is_rolling());
+    REQUIRE(state.dodge().is_dashing());
+    REQUIRE_FALSE(state.dodge().is_rolling());
 
     float32 elapsed        = 0.0F;
     float32 iframe_seconds = 0.0F;
     float32 most_tilted    = 1.0F;
-    while (state.is_dodging()) {
+    while (state.dodge().is_dodging()) {
         g.tick();
         elapsed += g.tick_seconds;
-        iframe_seconds += state.is_invulnerable() ? g.tick_seconds : 0.0F;
-        const auto turn = g.world.get<ecs::transform_component>(state.get_pose()).get_rotation();
+        iframe_seconds += state.dodge().is_invulnerable() ? g.tick_seconds : 0.0F;
+        const auto turn = g.world.get<ecs::transform_component>(state.body().get_pose()).get_rotation();
         most_tilted     = std::min(most_tilted, 1.0F - 2.0F * turn.x * turn.x);
-        REQUIRE(elapsed < tuning.dash_seconds + tuning.dash_recovery_seconds + 0.1F);
+        REQUIRE(elapsed < tuning.dodge().dash_seconds + tuning.dodge().dash_recovery_seconds + 0.1F);
     }
     REQUIRE(most_tilted > 0.9F);
     REQUIRE(iframe_seconds > 0.08F);
@@ -506,9 +506,9 @@ TEST_CASE("a dash lunges one height without turning over and is invulnerable bri
 
     const vec3f end     = g.world.get<ecs::transform_component>(g.player).get_position();
     const float32 moved = std::sqrt((end.x - start.x) * (end.x - start.x) + (end.z - start.z) * (end.z - start.z));
-    REQUIRE(moved > tuning.dash_distance * 0.85F);
-    REQUIRE(moved < tuning.dash_distance * 1.15F);
-    REQUIRE(state.get_dodge_charges() == tuning.dodge_charges - 1);
+    REQUIRE(moved > tuning.dodge().dash_distance * 0.85F);
+    REQUIRE(moved < tuning.dodge().dash_distance * 1.15F);
+    REQUIRE(state.dodge().get_dodge_charges() == tuning.dodge().dodge_charges - 1);
 }
 
 TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "[game][dodge]") {
@@ -518,11 +518,11 @@ TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "
     grounded_world g{1.0F / frame_rate};
     REQUIRE(g.settle());
     g.run_for(0.3F);
-    const auto& state = g.world.get<game::player_component>(g.player);
-    auto& tuning      = g.world.system<game::player_system>().tuning();
-    auto& mapper      = g.world.system<game::input_system>().mapper();
+    const game::fighter_view state{g.world, g.player};
+    const game::fighter_tuning tuning{g.world};
+    auto& mapper      = g.world.system<game::control_system>().mapper();
     auto& grid        = *g.world.system<ecs::world_grid_system>().grid();
-    tuning.dodge      = kind;
+    tuning.dodge().dodge      = kind;
 
     const int32 unit  = grid.world_units_per_voxel();
     const vec3f start = g.world.get<ecs::transform_component>(g.player).get_position();
@@ -543,8 +543,8 @@ TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "
     g.tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
-    REQUIRE(state.is_dodging());
-    while (state.is_dodging()) {
+    REQUIRE(state.dodge().is_dodging());
+    while (state.dodge().is_dodging()) {
         g.tick();
     }
     g.run_for(0.2F);
@@ -560,64 +560,64 @@ TEST_CASE("a dodge spends its charge and gets it back after the recharge", "[gam
     grounded_world g;
     REQUIRE(g.settle());
     g.run_for(0.3F);
-    const auto& state  = g.world.get<game::player_component>(g.player);
-    const auto& tuning = g.world.system<game::player_system>().tuning();
-    auto& mapper       = g.world.system<game::input_system>().mapper();
+    const game::fighter_view state{g.world, g.player};
+    const game::fighter_tuning tuning{g.world};
+    auto& mapper       = g.world.system<game::control_system>().mapper();
     const auto press_dodge = [&] {
         mapper.key(keys::LEFT_SHIFT, true);
         g.tick();
         mapper.key(keys::LEFT_SHIFT, false);
     };
 
-    REQUIRE(state.get_dodge_charges() == tuning.dodge_charges);
+    REQUIRE(state.dodge().get_dodge_charges() == tuning.dodge().dodge_charges);
     mapper.key(keys::W, true);
     press_dodge();
     mapper.key(keys::W, false);
-    REQUIRE(state.get_dodge_count() == 1);
-    REQUIRE(state.get_dodge_charges() == tuning.dodge_charges - 1);
-    while (state.is_rolling()) {
+    REQUIRE(state.dodge().get_dodge_count() == 1);
+    REQUIRE(state.dodge().get_dodge_charges() == tuning.dodge().dodge_charges - 1);
+    while (state.dodge().is_rolling()) {
         g.tick();
     }
 
     press_dodge();
-    g.run_for(tuning.dodge_recharge_seconds - 0.2F);
-    REQUIRE(state.get_dodge_count() == 1);
-    REQUIRE_FALSE(state.is_rolling());
-    REQUIRE(state.get_dodge_recharge_left() > 0.0F);
+    g.run_for(tuning.dodge().dodge_recharge_seconds - 0.2F);
+    REQUIRE(state.dodge().get_dodge_count() == 1);
+    REQUIRE_FALSE(state.dodge().is_rolling());
+    REQUIRE(state.dodge().get_dodge_recharge_left() > 0.0F);
 
     g.run_for(0.3F);
-    REQUIRE(state.get_dodge_charges() == tuning.dodge_charges);
+    REQUIRE(state.dodge().get_dodge_charges() == tuning.dodge().dodge_charges);
     press_dodge();
-    REQUIRE(state.get_dodge_count() == 2);
-    REQUIRE(state.is_rolling());
+    REQUIRE(state.dodge().get_dodge_count() == 2);
+    REQUIRE(state.dodge().is_rolling());
 }
 
 TEST_CASE("a dodge pressed just before the charge returns is taken when it does", "[game][dodge]") {
     grounded_world g;
     REQUIRE(g.settle());
     g.run_for(0.3F);
-    const auto& state  = g.world.get<game::player_component>(g.player);
-    const auto& tuning = g.world.system<game::player_system>().tuning();
-    auto& mapper       = g.world.system<game::input_system>().mapper();
+    const game::fighter_view state{g.world, g.player};
+    const game::fighter_tuning tuning{g.world};
+    auto& mapper       = g.world.system<game::control_system>().mapper();
 
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
     g.tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
-    while (state.is_rolling()) {
+    while (state.dodge().is_rolling()) {
         g.tick();
     }
-    while (state.get_dodge_recharge_left() > tuning.input_buffer_seconds * 0.5F) {
+    while (state.dodge().get_dodge_recharge_left() > tuning.body().input_buffer_seconds * 0.5F) {
         g.tick();
     }
 
     mapper.key(keys::LEFT_SHIFT, true);
     g.tick();
     mapper.key(keys::LEFT_SHIFT, false);
-    REQUIRE(state.get_dodge_count() == 1);
-    g.run_for(tuning.input_buffer_seconds);
-    REQUIRE(state.get_dodge_count() == 2);
+    REQUIRE(state.dodge().get_dodge_count() == 1);
+    g.run_for(tuning.body().input_buffer_seconds);
+    REQUIRE(state.dodge().get_dodge_count() == 2);
 }
 
 TEST_CASE("holding jump does not hop again", "[game][jump]") {
@@ -625,7 +625,7 @@ TEST_CASE("holding jump does not hop again", "[game][jump]") {
     REQUIRE(g.settle());
 
     const uint32 before = g.jumps();
-    g.world.system<game::input_system>().mapper().key(keys::SPACE, true);
+    g.world.system<game::control_system>().mapper().key(keys::SPACE, true);
     g.run_for(2.0F);
     REQUIRE(g.jumps() == before + 1);
 }
@@ -634,8 +634,8 @@ namespace {
 
 struct guard_stand {
     grounded_world g;
-    const game::player_component& state = g.world.get<game::player_component>(g.player);
-    game::input_mapper& mapper          = g.world.system<game::input_system>().mapper();
+    const game::fighter_view state{g.world, g.player};
+    game::input_mapper& mapper          = g.world.system<game::control_system>().mapper();
 
     explicit guard_stand(float32 tick = display_tick_seconds) : g{tick} {
         static_cast<void>(g.settle());
@@ -650,7 +650,7 @@ struct guard_stand {
     }
 
     [[nodiscard]] auto look() const -> vec3f {
-        return g.world.get<game::player_input_component>(g.player).get_frame().look_forward_flat();
+        return g.world.get<game::control_component>(g.player).get_frame().look_forward_flat();
     }
 
     [[nodiscard]] auto faces_the_look() const -> bool {
@@ -669,24 +669,24 @@ struct guard_stand {
 TEST_CASE("the shield comes with the sword and is raised while the block is held", "[game][guard]") {
     guard_stand s;
     REQUIRE(s.g.grounded());
-    REQUIRE(s.state.has_weapon());
-    REQUIRE(s.state.has_shield());
-    REQUIRE_FALSE(s.state.is_guarding());
+    REQUIRE(s.state.hands().has_weapon());
+    REQUIRE(s.state.hands().has_shield());
+    REQUIRE_FALSE(s.state.shield().is_guarding());
 
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.2F);
-    REQUIRE(s.state.is_guarding());
+    REQUIRE(s.state.shield().is_guarding());
     REQUIRE(s.action_state() == "block");
 
     s.mapper.button(mouse::buttons::RIGHT, false);
     s.g.run_for(0.3F);
-    REQUIRE_FALSE(s.state.is_guarding());
+    REQUIRE_FALSE(s.state.shield().is_guarding());
     REQUIRE(s.action_state() == "none");
 }
 
 TEST_CASE("in the guard the body faces the look and walks slower aside than ahead", "[game][guard]") {
     guard_stand s;
-    const auto& tuning = s.g.world.system<game::player_system>().tuning();
+    const game::fighter_tuning tuning{s.g.world};
     const float32 run_speed =
         s.g.world.get<ecs::character_controller_component>(s.g.player).get_move_speed();
 
@@ -704,18 +704,18 @@ TEST_CASE("in the guard the body faces the look and walks slower aside than ahea
 
     s.mapper.key(keys::D, true);
     s.g.run_for(0.6F);
-    REQUIRE(s.planar_speed() == Catch::Approx(run_speed * tuning.guard_side_speed_scale).epsilon(0.02));
+    REQUIRE(s.planar_speed() == Catch::Approx(run_speed * tuning.body().guard_side_speed_scale).epsilon(0.02));
     s.mapper.key(keys::D, false);
 
     s.mapper.key(keys::W, true);
     s.g.run_for(0.6F);
-    REQUIRE(s.planar_speed() == Catch::Approx(run_speed * tuning.guard_speed_scale).epsilon(0.02));
+    REQUIRE(s.planar_speed() == Catch::Approx(run_speed * tuning.body().guard_speed_scale).epsilon(0.02));
     REQUIRE(s.faces_the_look());
 }
 
 TEST_CASE("the stance steps pick a clip by the side the body moves to", "[game][guard]") {
     guard_stand s;
-    const auto& tuning = s.g.world.system<game::player_system>().tuning();
+    const game::fighter_tuning tuning{s.g.world};
     const auto& layers = s.g.world.get<ecs::animation_player_component>(s.g.player);
     const auto locomotion_state = [&] {
         return s.g.world.get<ecs::animation_fsm_component>(s.g.player).get_machine(0).get_current_state();
@@ -729,13 +729,13 @@ TEST_CASE("the stance steps pick a clip by the side the body moves to", "[game][
     s.g.run_for(0.6F);
     REQUIRE(locomotion_state() == "walk_b");
     REQUIRE(layers.get_layer(0).playback_speed ==
-            Catch::Approx(s.planar_speed() / tuning.stance_step_speed).epsilon(0.02));
+            Catch::Approx(s.planar_speed() / tuning.body().stance_step_speed).epsilon(0.02));
     s.mapper.key(keys::S, false);
 
     s.mapper.key(keys::D, true);
     s.g.run_for(0.6F);
     REQUIRE(locomotion_state() == "walk_r");
-    REQUIRE(layers.get_layer(0).playback_speed > s.planar_speed() / tuning.stance_step_speed);
+    REQUIRE(layers.get_layer(0).playback_speed > s.planar_speed() / tuning.body().stance_step_speed);
 
     s.mapper.key(keys::A, true);
     s.mapper.key(keys::D, false);
@@ -750,17 +750,17 @@ TEST_CASE("the stance steps pick a clip by the side the body moves to", "[game][
 
 TEST_CASE("a hit on the shield plays the recoil only while guarding", "[game][guard]") {
     guard_stand s;
-    auto& players = s.g.world.system<game::player_system>();
+    auto& shields = s.g.world.system<game::shield_moves_system>();
 
-    REQUIRE_FALSE(players.take_hit_on_shield(s.g.player));
-    REQUIRE(s.state.get_blocked_hits() == 0);
+    REQUIRE_FALSE(shields.take_hit(s.g.player));
+    REQUIRE(s.state.shield().get_blocked_hits() == 0);
 
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.2F);
-    REQUIRE(players.take_hit_on_shield(s.g.player));
+    REQUIRE(shields.take_hit(s.g.player));
     s.g.tick();
     REQUIRE(s.action_state() == "block_impact");
-    REQUIRE(s.state.get_blocked_hits() == 1);
+    REQUIRE(s.state.shield().get_blocked_hits() == 1);
 
     const auto& hands = s.g.world.get<ecs::animation_player_component>(s.g.player).get_layer(1);
     float32 faintest  = 1.0F;
@@ -774,7 +774,7 @@ TEST_CASE("a hit on the shield plays the recoil only while guarding", "[game][gu
 
 TEST_CASE("standing in the stance the feet hold the ground and step after a wide turn", "[game][guard]") {
     guard_stand s;
-    const auto& tuning = s.g.world.system<game::player_system>().tuning();
+    const game::fighter_tuning tuning{s.g.world};
 
     s.mapper.cursor_at(0.0, 0.0);
     s.mapper.button(mouse::buttons::RIGHT, true);
@@ -783,26 +783,26 @@ TEST_CASE("standing in the stance the feet hold the ground and step after a wide
     s.g.run_for(1.0F);
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.3F);
-    const uint32 steps_before = s.state.get_turn_steps();
+    const uint32 steps_before = s.state.body().get_turn_steps();
 
     s.mapper.cursor_at(300.0, 0.0);
     s.g.run_for(0.3F);
-    REQUIRE(s.state.get_turn_steps() == steps_before);
-    REQUIRE(std::abs(s.state.get_foot_twist_degrees(0)) == Catch::Approx(30.0F).margin(2.0F));
-    REQUIRE(std::abs(s.state.get_foot_twist_degrees(1)) == Catch::Approx(30.0F).margin(2.0F));
+    REQUIRE(s.state.body().get_turn_steps() == steps_before);
+    REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(0)) == Catch::Approx(30.0F).margin(2.0F));
+    REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(1)) == Catch::Approx(30.0F).margin(2.0F));
 
     s.mapper.cursor_at(900.0, 0.0);
     s.g.run_for(1.0F);
-    REQUIRE(s.state.get_turn_steps() >= steps_before + 2);
+    REQUIRE(s.state.body().get_turn_steps() >= steps_before + 2);
     for (const std::size_t foot : {std::size_t{0}, std::size_t{1}}) {
-        REQUIRE_FALSE(s.state.is_foot_stepping(foot));
-        REQUIRE(std::abs(s.state.get_foot_twist_degrees(foot)) < tuning.stance_turn_step_degrees);
+        REQUIRE_FALSE(s.state.body().is_foot_stepping(foot));
+        REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(foot)) < tuning.body().stance_turn_step_degrees);
     }
 
     s.mapper.button(mouse::buttons::RIGHT, false);
     s.g.run_for(1.0F);
-    REQUIRE(std::abs(s.state.get_foot_twist_degrees(0)) < 1.0F);
-    REQUIRE(std::abs(s.state.get_foot_twist_degrees(1)) < 1.0F);
+    REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(0)) < 1.0F);
+    REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(1)) < 1.0F);
 }
 
 TEST_CASE("the feet stay under the body however long the stance turns in place", "[game][guard]") {
@@ -845,7 +845,7 @@ TEST_CASE("a strike leaves the guard at once, goes where the body looks and the 
     s.mapper.cursor_at(0.0, 0.0);
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.6F);
-    REQUIRE(s.state.is_guarding());
+    REQUIRE(s.state.shield().is_guarding());
 
     s.mapper.key(keys::D, true);
     s.g.run_for(0.3F);
@@ -853,20 +853,20 @@ TEST_CASE("a strike leaves the guard at once, goes where the body looks and the 
     s.g.tick();
     s.mapper.button(mouse::buttons::LEFT, false);
 
-    REQUIRE(s.state.is_swinging());
-    REQUIRE_FALSE(s.state.is_guarding());
-    REQUIRE(s.state.is_in_stance());
+    REQUIRE(s.state.sword().is_swinging());
+    REQUIRE_FALSE(s.state.shield().is_guarding());
+    REQUIRE(s.state.body().is_in_stance());
     REQUIRE(s.action_state() == "attack_1");
-    REQUIRE(math::dot(s.state.get_attack_direction(), s.look()) > 0.99F);
+    REQUIRE(math::dot(s.state.sword().get_attack_direction(), s.look()) > 0.99F);
     REQUIRE(layers.get_layer(1).fade_influence > 0.99F);
     s.mapper.key(keys::D, false);
 
-    for (int32 tick_index = 0; tick_index < 200 && s.state.is_swinging(); ++tick_index) {
+    for (int32 tick_index = 0; tick_index < 200 && s.state.sword().is_swinging(); ++tick_index) {
         s.g.tick();
-        REQUIRE(s.state.is_in_stance());
+        REQUIRE(s.state.body().is_in_stance());
     }
     s.g.tick();
-    REQUIRE(s.state.is_guarding());
+    REQUIRE(s.state.shield().is_guarding());
     s.g.run_for(0.2F);
     REQUIRE(s.action_state() == "block");
 }
@@ -890,11 +890,11 @@ auto run_up_stairs(bool across_the_corner) -> stair_run {
     const int32 units_per_voxel = g.units;
     REQUIRE(g.settle());
 
-    auto& mapper = g.world.system<game::input_system>().mapper();
+    auto& mapper = g.world.system<game::control_system>().mapper();
     mapper.cursor_at(0.0, 0.0);
     g.tick();
 
-    const vec3f look = g.world.get<game::player_input_component>(g.player).get_frame().look_forward_flat();
+    const vec3f look = g.world.get<game::control_component>(g.player).get_frame().look_forward_flat();
     const bool along_x = std::abs(look.x) > std::abs(look.z);
     const int32 ahead  = (along_x ? look.x : look.z) > 0.0F ? 1 : -1;
 
@@ -994,7 +994,7 @@ TEST_CASE("between physics steps a running body is shown moving, though it stand
     grounded_world g{fast_tick};
     REQUIRE(g.settle());
 
-    auto& mapper = g.world.system<game::input_system>().mapper();
+    auto& mapper = g.world.system<game::control_system>().mapper();
     mapper.cursor_at(0.0, 0.0);
     mapper.key(keys::W, true);
     g.run_for(0.5F);
@@ -1050,7 +1050,7 @@ auto zigzag_over_bumps(uint32 seed) -> zigzag_report {
     const int32 units_per_voxel = g.units;
     REQUIRE(g.settle());
 
-    auto& mapper = g.world.system<game::input_system>().mapper();
+    auto& mapper = g.world.system<game::control_system>().mapper();
     mapper.cursor_at(0.0, 0.0);
     g.tick();
 
@@ -1158,7 +1158,7 @@ TEST_CASE("the body never moves up or down faster than it may", "[game][walker]"
     for (const uint32 seed : {1U, 2U, 3U}) {
         INFO("seed " << seed);
         const zigzag_report seen = zigzag_over_bumps(seed);
-        const game::movement_tuning tuning{};
+        const game::humanoid_tuning tuning{};
         const float32 a_step = ecs::physics_system::fixed_dt * steps_in_a_tick;
 
         REQUIRE(seen.fastest_rise <= (tuning.ride_rise_speed * a_step) + 0.05F);
@@ -1197,7 +1197,7 @@ struct riding_track {
         g.tick();
 
         const vec3f look =
-            g.world.get<game::player_input_component>(g.player).get_frame().look_forward_flat();
+            g.world.get<game::control_component>(g.player).get_frame().look_forward_flat();
         along_x = std::abs(look.x) > std::abs(look.z);
         ahead   = (along_x ? look.x : look.z) > 0.0F ? 1 : -1;
 
@@ -1226,7 +1226,7 @@ struct riding_track {
     }
 
     [[nodiscard]] auto mapper() -> game::input_mapper& {
-        return g.world.system<game::input_system>().mapper();
+        return g.world.system<game::control_system>().mapper();
     }
 
     [[nodiscard]] auto at() const -> vec3f {
@@ -1417,7 +1417,7 @@ TEST_CASE("falling from a jump the model comes down smoothly at any frame rate",
 TEST_CASE("a roll goes over a step instead of stopping at it", "[game][walker]") {
     constexpr int32 step_at = 3;
     riding_track track{[](int32 along) { return along >= step_at ? 1 : 0; }};
-    const auto& fighter = track.g.world.get<game::player_component>(track.g.player);
+    const game::fighter_view fighter{track.g.world, track.g.player};
 
     track.mapper().key(keys::W, true);
     track.g.run_for(0.1F);
@@ -1425,7 +1425,7 @@ TEST_CASE("a roll goes over a step instead of stopping at it", "[game][walker]")
     track.g.tick();
     track.mapper().key(keys::LEFT_SHIFT, false);
     track.mapper().key(keys::W, false);
-    REQUIRE(fighter.is_rolling());
+    REQUIRE(fighter.dodge().is_rolling());
 
     bool grounded_all_along = true;
     for (int32 tick = 0; tick < 120; ++tick) {
@@ -1441,13 +1441,13 @@ TEST_CASE("a roll goes over a step instead of stopping at it", "[game][walker]")
 TEST_CASE("the lunges of a sword chain carry the body onto a step", "[game][walker]") {
     constexpr int32 step_at = 2;
     riding_track track{[](int32 along) { return along >= step_at ? 1 : 0; }};
-    const auto& fighter = track.g.world.get<game::player_component>(track.g.player);
+    const game::fighter_view fighter{track.g.world, track.g.player};
 
     track.mapper().key(keys::KEY_1, true);
     track.g.tick();
     track.mapper().key(keys::KEY_1, false);
     track.g.run_for(0.2F);
-    REQUIRE(fighter.has_weapon());
+    REQUIRE(fighter.hands().has_weapon());
 
     track.mapper().key(keys::W, true);
     track.g.run_for(0.12F);
@@ -1458,13 +1458,13 @@ TEST_CASE("the lunges of a sword chain carry the body onto a step", "[game][walk
         track.mapper().button(mouse::buttons::LEFT, true);
         track.g.tick();
         track.mapper().button(mouse::buttons::LEFT, false);
-        for (int32 tick = 0; tick < 200 && !fighter.can_cancel(); ++tick) {
+        for (int32 tick = 0; tick < 200 && !fighter.sword().can_cancel(); ++tick) {
             track.g.tick();
         }
     }
     track.g.run_for(1.0F);
 
-    REQUIRE(fighter.get_swing_count() == 3);
+    REQUIRE(fighter.sword().get_swing_count() == 3);
     REQUIRE(track.g.grounded());
     REQUIRE(track.gone() > static_cast<float32>(step_at) - 0.4F);
     REQUIRE(track.risen() == Catch::Approx(1.0F).margin(0.02F));

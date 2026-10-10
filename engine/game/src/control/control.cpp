@@ -7,51 +7,51 @@ import vw.world;
 
 namespace vw::game {
 
-input_system::input_system(
+control_system::control_system(
     ecs::world& w
 )
     : world_{&w} {}
 
-auto input_system::mapper() -> input_mapper& {
+auto control_system::mapper() -> input_mapper& {
     return mapper_;
 }
 
-auto input_system::control_locally(
+auto control_system::control_locally(
     ecs::entity ent
 ) -> void {
     local_ = ent;
-    if (ent.is_valid() && !world_->has<player_input_component>(ent)) {
-        world_->modify(ent).with<player_input_component>();
+    if (ent.is_valid() && !world_->has<control_component>(ent)) {
+        world_->modify(ent).with<control_component>();
     }
 }
 
-auto input_system::locally_controlled() const -> ecs::entity {
+auto control_system::locally_controlled() const -> ecs::entity {
     return local_;
 }
 
-auto input_system::submit(
+auto control_system::submit(
     ecs::entity ent, const input_frame& frame
 ) -> void {
-    if (auto* input = world_->try_get<player_input_component>(ent)) {
+    if (auto* input = world_->try_get<control_component>(ent)) {
         input->incoming_     = frame;
         input->has_incoming_ = true;
     }
 }
 
-auto input_system::aim_from(
+auto control_system::aim_from(
     ecs::entity ent, const vec3f& origin
 ) -> void {
-    if (auto* input = world_->try_get<player_input_component>(ent)) {
+    if (auto* input = world_->try_get<control_component>(ent)) {
         input->aim_origin_ = origin;
     }
 }
 
-auto input_system::update(
+auto control_system::update(
     float32 delta_time
 ) -> void {
     submit(local_, mapper_.take_frame());
 
-    world_->for_each<player_input_component>([delta_time](ecs::entity, player_input_component& input) {
+    world_->for_each<control_component>([delta_time](ecs::entity, control_component& input) {
         auto& frame = input.frame_;
 
         if (input.has_incoming_) {

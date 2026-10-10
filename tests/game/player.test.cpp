@@ -30,13 +30,13 @@ struct game_world {
     }
 
     [[nodiscard]] auto spawn_controlled() -> ecs::entity {
-        const auto player = world.system<game::player_system>().spawn();
-        world.system<game::input_system>().control_locally(player);
+        const auto player = world.system<game::fighter_system>().spawn();
+        world.system<game::control_system>().control_locally(player);
         return player;
     }
 
     [[nodiscard]] auto mapper() -> game::input_mapper& {
-        return world.system<game::input_system>().mapper();
+        return world.system<game::control_system>().mapper();
     }
 };
 
@@ -44,16 +44,16 @@ struct game_world {
 
 TEST_CASE("a spawned player is a controllable character without a weapon", "[game][player]") {
     game_world g;
-    const auto player = g.world.system<game::player_system>().spawn();
+    const auto player = g.world.system<game::fighter_system>().spawn();
 
-    REQUIRE(g.world.has<game::player_component>(player));
+    REQUIRE(g.world.has<game::humanoid_component>(player));
     REQUIRE(g.world.has<ecs::character_controller_component>(player));
     REQUIRE(g.world.has<ecs::animation_fsm_component>(player));
     REQUIRE(g.world.get<ecs::animation_fsm_component>(player).machine_count() > 0);
-    const auto pose = g.world.get<game::player_component>(player).get_pose();
+    const auto pose = game::fighter_view{g.world, player}.body().get_pose();
     REQUIRE(g.world.get<ecs::hierarchy_component>(player).get_children().size() == 1);
     REQUIRE(g.world.get<ecs::hierarchy_component>(pose).get_children().size() == 6);
-    REQUIRE_FALSE(g.world.get<game::player_component>(player).has_weapon());
+    REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
 }
 
 TEST_CASE("the player walks where the look points", "[game][player]") {
@@ -92,7 +92,7 @@ TEST_CASE("the player walks where the look points", "[game][player]") {
 TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
     game_world g;
     const auto player = g.spawn_controlled();
-    const auto& state = g.world.get<game::player_component>(player);
+    const game::fighter_view state{g.world, player};
 
     const auto run_for = [&](float32 seconds) {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += 0.016F) {
@@ -107,15 +107,15 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
 
     g.mapper().key(keys::W, true);
     run_for(0.1F);
-    REQUIRE(state.get_lean_forward_degrees() > 1.0F);
-    REQUIRE(state.get_lean_right_degrees() == Catch::Approx(0.0F).margin(0.1F));
+    REQUIRE(state.body().get_lean_forward_degrees() > 1.0F);
+    REQUIRE(state.body().get_lean_right_degrees() == Catch::Approx(0.0F).margin(0.1F));
 
     run_for(1.0F);
-    REQUIRE(state.get_lean_forward_degrees() == Catch::Approx(0.0F).margin(0.1F));
+    REQUIRE(state.body().get_lean_forward_degrees() == Catch::Approx(0.0F).margin(0.1F));
 
     g.mapper().key(keys::W, false);
     run_for(0.1F);
-    REQUIRE(state.get_lean_forward_degrees() < -1.0F);
+    REQUIRE(state.body().get_lean_forward_degrees() < -1.0F);
 
     run_for(1.0F);
     g.mapper().key(keys::W, true);
@@ -123,16 +123,16 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
     g.mapper().key(keys::W, false);
     g.mapper().key(keys::D, true);
     run_for(0.05F);
-    REQUIRE(state.get_lean_right_degrees() > 1.0F);
+    REQUIRE(state.body().get_lean_right_degrees() > 1.0F);
 
-    const auto pose_rotation = g.world.get<ecs::transform_component>(state.get_pose()).get_rotation();
+    const auto pose_rotation = g.world.get<ecs::transform_component>(state.body().get_pose()).get_rotation();
     REQUIRE_FALSE(math::approx_equal(pose_rotation, quat{0.0F, 0.0F, 0.0F, 1.0F}));
 }
 
 TEST_CASE("a standing attack strikes where the body faces, not where the camera looks", "[game][player]") {
     game_world g;
     const auto player = g.spawn_controlled();
-    const auto& state = g.world.get<game::player_component>(player);
+    const game::fighter_view state{g.world, player};
 
     const auto run_for = [&](float32 seconds) {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += 0.016F) {
@@ -146,7 +146,7 @@ TEST_CASE("a standing attack strikes where the body faces, not where the camera 
     g.mapper().key(keys::KEY_1, false);
     g.mapper().key(keys::W, false);
     run_for(1.0F);
-    REQUIRE(state.has_weapon());
+    REQUIRE(state.hands().has_weapon());
 
     g.mapper().cursor_at(0.0, 0.0);
     g.world.update(0.016F);
@@ -155,12 +155,12 @@ TEST_CASE("a standing attack strikes where the body faces, not where the camera 
     g.world.update(0.016F);
     g.mapper().button(mouse::buttons::LEFT, false);
 
-    REQUIRE(state.is_swinging());
-    REQUIRE(state.get_attack_direction().x == Catch::Approx(0.0F).margin(1.0e-3F));
-    REQUIRE(state.get_attack_direction().z == Catch::Approx(-1.0F));
+    REQUIRE(state.sword().is_swinging());
+    REQUIRE(state.sword().get_attack_direction().x == Catch::Approx(0.0F).margin(1.0e-3F));
+    REQUIRE(state.sword().get_attack_direction().z == Catch::Approx(-1.0F));
 
     run_for(0.8F);
-    REQUIRE_FALSE(state.is_swinging());
+    REQUIRE_FALSE(state.sword().is_swinging());
     const auto rotation = g.world.get<ecs::transform_component>(player).get_rotation();
     const auto facing_back = math::quat_look_y({0.0F, 0.0F, -1.0F});
     REQUIRE(std::abs(math::dot(rotation, facing_back)) == Catch::Approx(1.0F).margin(1.0e-4F));
@@ -169,8 +169,8 @@ TEST_CASE("a standing attack strikes where the body faces, not where the camera 
 TEST_CASE("an attack while moving strikes along the move and steps into it", "[game][player]") {
     game_world g;
     const auto player = g.spawn_controlled();
-    const auto& state = g.world.get<game::player_component>(player);
-    const auto& tuning = g.world.system<game::player_system>().tuning();
+    const game::fighter_view state{g.world, player};
+    const game::fighter_tuning tuning{g.world};
 
     const auto run_for = [&](float32 seconds) {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += 0.016F) {
@@ -196,9 +196,9 @@ TEST_CASE("an attack while moving strikes along the move and steps into it", "[g
         const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
         travelled_x += wish.x * 0.016F;
         travelled_z += wish.z * 0.016F;
-        hit_frames += state.is_hitting() ? 1 : 0;
+        hit_frames += state.sword().is_hitting() ? 1 : 0;
         ++frames;
-    } while (state.is_swinging() && frames < 100);
+    } while (state.sword().is_swinging() && frames < 100);
 
     const auto clip = asset::voxa_deserializer{}.deserialize(
         std::filesystem::path{VW_ASSET_DIR} / "animations" / "a_humanoid_attack_1.voxa"
@@ -207,14 +207,14 @@ TEST_CASE("an attack while moving strikes along the move and steps into it", "[g
     const auto& events = (*clip)->get_events();
     const auto unlock  = std::ranges::find(events, "control.unlock", &asset::animation_event::name);
     REQUIRE(unlock != events.end());
-    const float32 swing_seconds = unlock->time / tuning.attack_playback_rate;
+    const float32 swing_seconds = unlock->time / tuning.sword().attack_playback_rate;
 
-    REQUIRE(state.get_attack_direction().x == Catch::Approx(-1.0F));
-    REQUIRE(state.get_attack_direction().z == Catch::Approx(0.0F).margin(1.0e-3F));
+    REQUIRE(state.sword().get_attack_direction().x == Catch::Approx(-1.0F));
+    REQUIRE(state.sword().get_attack_direction().z == Catch::Approx(0.0F).margin(1.0e-3F));
     REQUIRE(static_cast<float32>(frames) * 0.016F == Catch::Approx(swing_seconds).margin(0.04F));
     REQUIRE(hit_frames > 0);
-    REQUIRE_FALSE(state.is_hitting());
-    REQUIRE(-travelled_x == Catch::Approx(tuning.lunge_distance).margin(1.5F));
+    REQUIRE_FALSE(state.sword().is_hitting());
+    REQUIRE(-travelled_x == Catch::Approx(tuning.sword().lunge_distance).margin(1.5F));
     REQUIRE(travelled_z == Catch::Approx(0.0F).margin(1.0e-3F));
 
     const auto rotation = g.world.get<ecs::transform_component>(player).get_rotation();
@@ -230,7 +230,7 @@ namespace {
 struct swordsman {
     game_world g;
     ecs::entity player = g.spawn_controlled();
-    const game::player_component& state = g.world.get<game::player_component>(player);
+    const game::fighter_view state{g.world, player};
 
     swordsman() {
         g.mapper().key(keys::KEY_1, true);
@@ -270,73 +270,73 @@ struct swordsman {
 TEST_CASE("the head turns toward the look within its reach", "[game][player]") {
     game_world g;
     const auto player = g.spawn_controlled();
-    const auto& state = g.world.get<game::player_component>(player);
-    const float32 reach = g.world.system<game::player_system>().tuning().head_turn_degrees;
+    const game::fighter_view state{g.world, player};
+    const float32 reach = game::fighter_tuning{g.world}.body().head_turn_degrees;
 
     g.mapper().cursor_at(0.0, 0.0);
     g.world.update(0.016F);
-    REQUIRE(state.get_head_yaw_degrees() == 0.0F);
+    REQUIRE(state.body().get_head_yaw_degrees() == 0.0F);
 
     g.mapper().cursor_at(1500.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
         g.world.update(0.016F);
     }
-    REQUIRE(state.get_head_yaw_degrees() == Catch::Approx(-30.0F).margin(0.5F));
-    const auto& adjustment = g.world.get<ecs::pose_adjustment_component>(state.get_head());
+    REQUIRE(state.body().get_head_yaw_degrees() == Catch::Approx(-30.0F).margin(0.5F));
+    const auto& adjustment = g.world.get<ecs::pose_adjustment_component>(state.body().get_head());
     REQUIRE(adjustment.get_rotation().y == Catch::Approx(std::sin(math::radians(-15.0F))).margin(0.01F));
 
     g.mapper().cursor_at(1100.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
         g.world.update(0.016F);
     }
-    REQUIRE(state.get_head_yaw_degrees() == Catch::Approx(-reach).margin(0.5F));
+    REQUIRE(state.body().get_head_yaw_degrees() == Catch::Approx(-reach).margin(0.5F));
 
     g.mapper().cursor_at(1800.0 + 1500.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
         g.world.update(0.016F);
     }
-    REQUIRE(state.get_head_yaw_degrees() == Catch::Approx(0.0F).margin(0.5F));
+    REQUIRE(state.body().get_head_yaw_degrees() == Catch::Approx(0.0F).margin(0.5F));
 }
 
 TEST_CASE("a strike pressed early in a swing is dropped", "[game][player]") {
     swordsman s;
-    s.g.world.system<game::player_system>().tuning().input_buffer_seconds = 0.05F;
+    game::fighter_tuning{s.g.world}.body().input_buffer_seconds = 0.05F;
 
     s.click();
     s.ticks(2);
     s.click();
     s.ticks(60);
 
-    REQUIRE(s.state.get_swing_count() == 1);
-    REQUIRE_FALSE(s.state.is_swinging());
+    REQUIRE(s.state.sword().get_swing_count() == 1);
+    REQUIRE_FALSE(s.state.sword().is_swinging());
 }
 
 TEST_CASE("a strike in the cancel window cuts the swing short and turns", "[game][player]") {
     swordsman s;
 
     s.click();
-    REQUIRE(s.state.get_swing_count() == 1);
-    REQUIRE(s.state.get_attack_direction().z == Catch::Approx(1.0F));
+    REQUIRE(s.state.sword().get_swing_count() == 1);
+    REQUIRE(s.state.sword().get_attack_direction().z == Catch::Approx(1.0F));
 
-    static_cast<void>(s.ticks_until([&] { return s.state.can_cancel() || !s.state.is_swinging(); }));
-    REQUIRE(s.state.can_cancel());
-    REQUIRE(s.state.is_swinging());
+    static_cast<void>(s.ticks_until([&] { return s.state.sword().can_cancel() || !s.state.sword().is_swinging(); }));
+    REQUIRE(s.state.sword().can_cancel());
+    REQUIRE(s.state.sword().is_swinging());
 
     s.g.mapper().key(keys::D, true);
     s.click();
 
-    REQUIRE(s.state.get_swing_count() == 2);
-    REQUIRE(s.state.is_swinging());
-    REQUIRE_FALSE(s.state.can_cancel());
-    REQUIRE(s.state.get_attack_direction().x == Catch::Approx(-1.0F));
+    REQUIRE(s.state.sword().get_swing_count() == 2);
+    REQUIRE(s.state.sword().is_swinging());
+    REQUIRE_FALSE(s.state.sword().can_cancel());
+    REQUIRE(s.state.sword().get_attack_direction().x == Catch::Approx(-1.0F));
 }
 
 TEST_CASE("a strike pressed just before the cancel window opens is taken when it opens", "[game][player]") {
     swordsman s;
 
     s.click();
-    const int32 to_cancel = s.ticks_until([&] { return s.state.can_cancel(); });
-    const int32 to_unlock = s.ticks_until([&] { return !s.state.is_swinging(); });
+    const int32 to_cancel = s.ticks_until([&] { return s.state.sword().can_cancel(); });
+    const int32 to_unlock = s.ticks_until([&] { return !s.state.sword().is_swinging(); });
     REQUIRE(to_cancel > 4);
     REQUIRE(to_unlock > 0);
     s.ticks(40);
@@ -344,11 +344,11 @@ TEST_CASE("a strike pressed just before the cancel window opens is taken when it
     s.click();
     s.ticks(to_cancel - 4);
     s.click();
-    const int32 waited = s.ticks_until([&] { return s.state.get_swing_count() == 3; });
+    const int32 waited = s.ticks_until([&] { return s.state.sword().get_swing_count() == 3; });
 
-    REQUIRE(s.state.get_swing_count() == 3);
+    REQUIRE(s.state.sword().get_swing_count() == 3);
     REQUIRE(waited < 3 + to_unlock);
-    REQUIRE(s.state.is_swinging());
+    REQUIRE(s.state.sword().is_swinging());
 }
 
 TEST_CASE("strikes taken in the cancel window run the chain of three and start over", "[game][player]") {
@@ -359,10 +359,10 @@ TEST_CASE("strikes taken in the cancel window run the chain of three and start o
     for (const uint32 step : {1U, 2U, 3U, 1U}) {
         s.click();
         s.tick();
-        REQUIRE(s.state.get_chain_step() == step);
+        REQUIRE(s.state.sword().get_chain_step() == step);
         REQUIRE(action_state() == std::format("attack_{}", step));
-        static_cast<void>(s.ticks_until([&] { return s.state.can_cancel() || !s.state.is_swinging(); }));
-        REQUIRE(s.state.can_cancel());
+        static_cast<void>(s.ticks_until([&] { return s.state.sword().can_cancel() || !s.state.sword().is_swinging(); }));
+        REQUIRE(s.state.sword().can_cancel());
     }
 }
 
@@ -383,7 +383,7 @@ TEST_CASE("the sword hand flows from strike to strike without a jump", "[game][p
     };
 
     vec3f last                = hand_position();
-    uint32 last_step          = s.state.get_chain_step();
+    uint32 last_step          = s.state.sword().get_chain_step();
     int32 ticks_since_switch  = 100;
     uint32 switches           = 0;
     float32 longest_seam_hop  = 0.0F;
@@ -391,7 +391,7 @@ TEST_CASE("the sword hand flows from strike to strike without a jump", "[game][p
         s.g.mapper().button(mouse::buttons::LEFT, tick_index % 6 == 0);
         s.tick();
         const vec3f now = hand_position();
-        if (s.state.get_chain_step() != last_step && last_step != 0) {
+        if (s.state.sword().get_chain_step() != last_step && last_step != 0) {
             ticks_since_switch = 0;
             ++switches;
         }
@@ -399,7 +399,7 @@ TEST_CASE("the sword hand flows from strike to strike without a jump", "[game][p
             longest_seam_hop = std::max(longest_seam_hop, math::length(now - last));
         }
         ++ticks_since_switch;
-        last_step = s.state.get_chain_step();
+        last_step = s.state.sword().get_chain_step();
         last      = now;
     }
 
@@ -409,39 +409,39 @@ TEST_CASE("the sword hand flows from strike to strike without a jump", "[game][p
 
 TEST_CASE("a strike long after the last one starts the chain anew", "[game][player]") {
     swordsman s;
-    const auto& tuning = s.g.world.system<game::player_system>().tuning();
+    const game::fighter_tuning tuning{s.g.world};
 
     s.click();
-    static_cast<void>(s.ticks_until([&] { return !s.state.is_swinging(); }));
+    static_cast<void>(s.ticks_until([&] { return !s.state.sword().is_swinging(); }));
     s.click();
-    REQUIRE(s.state.get_chain_step() == 2);
+    REQUIRE(s.state.sword().get_chain_step() == 2);
 
-    static_cast<void>(s.ticks_until([&] { return !s.state.is_swinging(); }));
-    s.ticks(static_cast<int32>(tuning.chain_reset_seconds / 0.016F) + 2);
+    static_cast<void>(s.ticks_until([&] { return !s.state.sword().is_swinging(); }));
+    s.ticks(static_cast<int32>(tuning.sword().chain_reset_seconds / 0.016F) + 2);
     s.click();
-    REQUIRE(s.state.get_chain_step() == 1);
+    REQUIRE(s.state.sword().get_chain_step() == 1);
 }
 
 TEST_CASE("the thrust that ends the chain steps further than the slashes", "[game][player]") {
     swordsman s;
-    const auto& tuning = s.g.world.system<game::player_system>().tuning();
+    const game::fighter_tuning tuning{s.g.world};
     const auto step_length = [&] {
         float32 travelled = 0.0F;
         do {
             s.tick();
             const auto wish = s.g.world.get<ecs::movement_intent_component>(s.player).get_wish_velocity();
             travelled += std::sqrt(wish.x * wish.x + wish.z * wish.z) * 0.016F;
-        } while (!s.state.can_cancel() && s.state.is_swinging());
+        } while (!s.state.sword().can_cancel() && s.state.sword().is_swinging());
         return travelled;
     };
 
     s.click();
-    REQUIRE(step_length() == Catch::Approx(tuning.lunge_distance).margin(1.5F));
+    REQUIRE(step_length() == Catch::Approx(tuning.sword().lunge_distance).margin(1.5F));
     s.click();
-    REQUIRE(step_length() == Catch::Approx(tuning.lunge_distance).margin(1.5F));
+    REQUIRE(step_length() == Catch::Approx(tuning.sword().lunge_distance).margin(1.5F));
     s.click();
-    REQUIRE(s.state.get_chain_step() == 3);
-    REQUIRE(step_length() == Catch::Approx(tuning.finisher_lunge_distance).margin(2.0F));
+    REQUIRE(s.state.sword().get_chain_step() == 3);
+    REQUIRE(step_length() == Catch::Approx(tuning.sword().finisher_lunge_distance).margin(2.0F));
 }
 
 TEST_CASE("a pinned parameter drives the machines against the game", "[game][player]") {
@@ -507,15 +507,15 @@ TEST_CASE("the weapon key takes the sword out and puts it away", "[game][player]
 
     g.mapper().key(keys::KEY_1, true);
     g.world.update(0.016F);
-    REQUIRE(g.world.get<game::player_component>(player).has_weapon());
+    REQUIRE(game::fighter_view{g.world, player}.hands().has_weapon());
 
     g.world.update(0.016F);
-    REQUIRE(g.world.get<game::player_component>(player).has_weapon());
+    REQUIRE(game::fighter_view{g.world, player}.hands().has_weapon());
 
     g.mapper().key(keys::KEY_1, false);
     g.mapper().key(keys::KEY_1, true);
     g.world.update(0.016F);
-    REQUIRE_FALSE(g.world.get<game::player_component>(player).has_weapon());
+    REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
 }
 
 TEST_CASE("a player still waiting for the ground ignores input", "[game][player]") {
@@ -530,5 +530,5 @@ TEST_CASE("a player still waiting for the ground ignores input", "[game][player]
     const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
     REQUIRE(wish.x == 0.0F);
     REQUIRE(wish.z == 0.0F);
-    REQUIRE_FALSE(g.world.get<game::player_component>(player).has_weapon());
+    REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
 }

@@ -1,9 +1,13 @@
 export module vw.game;
 
 export import :input;
-export import :player.control;
+export import :control;
+export import :humanoid;
+export import :equipment;
+export import :moves;
 export import :combat.projectile;
 export import :spawn.surface_placement;
+export import :spawn.fighter;
 
 import vw.asset;
 import vw.world;

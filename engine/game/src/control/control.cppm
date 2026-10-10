@@ -1,4 +1,4 @@
-export module vw.game:input.system;
+export module vw.game:control;
 
 import std;
 
@@ -10,9 +10,9 @@ import :input.mapper;
 // см. docs/ENGINE.md#удержание
 export namespace vw::game {
 
-class input_system;
+class control_system;
 
-struct player_input_component final {
+struct control_component final {
     [[nodiscard]] auto get_frame() const -> const input_frame& {
         return frame_;
     }
@@ -27,7 +27,7 @@ struct player_input_component final {
     }
 
 private:
-    friend class input_system;
+    friend class control_system;
 
     input_frame frame_;
     input_frame incoming_;
@@ -37,11 +37,11 @@ private:
     std::array<float32, input_action_count> hold_seconds_{};
 };
 
-class input_system final {
+class control_system final {
 public:
-    static constexpr std::string_view system_name = "input";
+    static constexpr std::string_view system_name = "control";
 
-    explicit input_system(ecs::world& w);
+    explicit control_system(ecs::world& w);
 
     auto update(float32 delta_time) -> void;
 

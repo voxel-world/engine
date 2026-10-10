@@ -1,0 +1,438 @@
+module vw.game;
+
+import std;
+import vw.core;
+import vw.ecs;
+import vw.world;
+
+namespace vw::game {
+namespace {
+
+constexpr float32 longest_swing_seconds = 2.0f;
+constexpr uint32 chain_length           = 3;
+
+auto wrapped_radians(float32 angle) -> float32 {
+    return std::atan2(std::sin(angle), std::cos(angle));
+}
+
+auto lunge_travel_seconds(const sword_tuning& tuning) -> float32 {
+    return tuning.attack_playback_rate > 0.0f ? tuning.lunge_seconds / tuning.attack_playback_rate
+                                              : 0.0f;
+}
+
+auto lunge_reach(const sword_tuning& tuning, strike_kind strike, uint32 chain_step) -> float32 {
+    switch (strike) {
+        case strike_kind::overhead:
+        case strike_kind::heavy:
+            return tuning.charged_lunge_distance;
+        case strike_kind::pommel:
+            return tuning.pommel_lunge_distance;
+        case strike_kind::whirl:
+            return 0.0f;
+        case strike_kind::none:
+        case strike_kind::light:
+            break;
+    }
+    return chain_step == chain_length ? tuning.finisher_lunge_distance : tuning.lunge_distance;
+}
+
+auto lunge_speed(const sword_tuning& tuning, float32 distance, float32 seconds_into_lunge)
+    -> float32 {
+    const float32 seconds = lunge_travel_seconds(tuning);
+    if (seconds <= 0.0f) {
+        return 0.0f;
+    }
+    const float32 progress = seconds_into_lunge / seconds;
+    if (progress < 0.0f || progress >= 1.0f) {
+        return 0.0f;
+    }
+    return 2.0f * distance / seconds * (1.0f - progress);
+}
+
+}  // namespace
+
+sword_moves_system::sword_moves_system(
+    ecs::world& w
+)
+    : world_{&w} {}
+
+auto sword_moves_system::grant(
+    ecs::entity fighter
+) -> void {
+    if (!world_->has<sword_moves_component>(fighter)) {
+        world_->modify(fighter).with<sword_moves_component>();
+    }
+}
+
+auto sword_moves_system::revoke(
+    ecs::entity fighter
+) -> void {
+    const auto* state = world_->try_get<sword_moves_component>(fighter);
+    if (state == nullptr) {
+        return;
+    }
+    const auto& layers = world_->get<ecs::animation_player_component>(fighter);
+    if (state->charge_frozen_ && layers.has_layer(humanoid_action_layer) &&
+        layers.get_layer(humanoid_action_layer).is_active()) {
+        world_->system<ecs::animation_system>()
+            .modify_player(fighter)
+            .layer(humanoid_action_layer)
+            .set_playback_speed(1.0f);
+    }
+    world_->modify(fighter).without<sword_moves_component>();
+
+    const auto machines = world_->system<ecs::animation_fsm_system>().modify(fighter);
+    machines.set_parameter("charging", 0.0f);
+    machines.set_parameter("whirl_phase", 0.0f);
+}
+
+auto sword_moves_system::read_events_(
+    sword_moves_component& state, const ecs::animation_player_component& layers
+) -> void {
+    for (const auto& event : layers.get_fired_events()) {
+        if (event.layer != humanoid_action_layer) {
+            continue;
+        }
+
+        if (event.name == "control.lock") {
+            state.swing_started_ = true;
+        } else if (event.name == "control.unlock") {
+            end_swing_(state);
+        } else if (event.name == "move.start" && state.swinging_) {
+            state.lunging_       = true;
+            state.lunged_        = true;
+            state.lunge_seconds_ = 0.0f;
+        } else if (event.name == "move.end") {
+            state.lunging_ = false;
+        } else if (event.name == "hit.start" && state.swinging_) {
+            state.hit_window_ = true;
+            if (state.strike_ == strike_kind::whirl && state.whirl_spin_elapsed_ < 0.0f) {
+                state.whirl_spin_elapsed_ = 0.0f;
+            }
+        } else if (event.name == "charge.ready" && state.charging_) {
+            state.charge_heard_ = true;
+        } else if (event.name == "hit.end") {
+            state.hit_window_ = false;
+        } else if (event.name == "cancel.ok" && state.swinging_) {
+            state.cancel_open_ = true;
+        }
+    }
+}
+
+auto sword_moves_system::end_swing_(
+    sword_moves_component& state
+) -> void {
+    state.swinging_     = false;
+    state.lunging_      = false;
+    state.hit_window_   = false;
+    state.cancel_open_  = false;
+    state.charge_watch_ = false;
+    state.strike_       = strike_kind::none;
+}
+
+auto sword_moves_system::drop_charge_(
+    sword_moves_component& state
+) -> void {
+    state.charge_watch_ = false;
+    state.charging_     = false;
+    state.charge_ready_ = false;
+    state.charge_heard_ = false;
+}
+
+auto sword_moves_system::spin_whirl_(
+    sword_moves_component& state, float32 delta_time
+) const -> void {
+    if (state.strike_ != strike_kind::whirl) {
+        state.whirl_phase_ = whirl_phase::none;
+        if (state.whirl_spin_elapsed_ >= 0.0f) {
+            state.whirl_spin_elapsed_ = -1.0f;
+            state.whirl_turn_         = wrapped_radians(state.whirl_turn_);
+        }
+    }
+
+    if (state.whirl_spin_elapsed_ < 0.0f) {
+        const float32 follow = tuning_.whirl_settle_seconds > 0.0f
+            ? 1.0f - std::exp(-delta_time / tuning_.whirl_settle_seconds)
+            : 1.0f;
+        state.whirl_turn_ -= state.whirl_turn_ * follow;
+        return;
+    }
+
+    const float32 rate    = std::max(tuning_.attack_playback_rate, math::epsilon);
+    const float32 turns   = std::max(std::round(tuning_.whirl_turns), 1.0f);
+    const float32 gather  = std::max(tuning_.whirl_gather_seconds, 0.0f) / rate;
+    const float32 brake   = std::max(tuning_.whirl_brake_seconds, 0.0f) / rate;
+    const float32 ramps   = (gather + brake) * 0.5f;
+    const float32 cruise  = std::max((turns * tuning_.whirl_turn_seconds / rate) - ramps, 0.0f);
+    const float32 at_full = std::max(cruise + ramps, math::epsilon);
+    const float32 pace    = turns / at_full;
+
+    state.whirl_spin_elapsed_ += delta_time;
+    const float32 elapsed = state.whirl_spin_elapsed_;
+    const float32 total   = gather + cruise + brake;
+    if (elapsed >= total) {
+        state.whirl_spin_elapsed_ = -1.0f;
+        state.whirl_turn_         = 0.0f;
+        state.whirl_phase_        = whirl_phase::braking;
+        return;
+    }
+
+    float32 turned_so_far = 0.0f;
+    if (elapsed < gather) {
+        turned_so_far      = pace * elapsed * elapsed / (2.0f * gather);
+        state.whirl_phase_ = whirl_phase::gathering;
+    } else if (elapsed < gather + cruise) {
+        turned_so_far      = pace * ((gather * 0.5f) + (elapsed - gather));
+        state.whirl_phase_ = whirl_phase::spinning;
+    } else {
+        const float32 left = total - elapsed;
+        turned_so_far      = turns - (pace * left * left / (2.0f * brake));
+        state.whirl_phase_ = whirl_phase::braking;
+    }
+    state.whirl_turn_ = -2.0f * std::numbers::pi_v<float32> * turned_so_far;
+}
+
+auto sword_moves_system::update(
+    float32 delta_time
+) -> void {
+    auto& machines = world_->system<ecs::animation_fsm_system>();
+    auto& bodies   = world_->system<humanoid_system>();
+
+    world_->for_each<sword_moves_component, humanoid_component, control_component>(
+        [&](ecs::entity ent, sword_moves_component& state, humanoid_component& body,
+            const control_component& input) {
+            if (world_->has<surface_placement_component>(ent)) {
+                return;
+            }
+
+            const auto& body_tuning = bodies.tuning();
+            const auto& frame       = input.get_frame();
+            const auto heading      = heading_of(frame);
+
+            const auto& layers = world_->get<ecs::animation_player_component>(ent);
+            const bool action_playing = layers.has_layer(humanoid_action_layer) &&
+                layers.get_layer(humanoid_action_layer).is_active();
+            const auto set_action_speed = [&](float32 speed) {
+                if (action_playing) {
+                    world_->system<ecs::animation_system>()
+                        .modify_player(ent)
+                        .layer(humanoid_action_layer)
+                        .set_playback_speed(speed);
+                }
+            };
+
+            read_events_(state, layers);
+            if (state.swinging_) {
+                state.swing_started_ = state.swing_started_ || action_playing;
+                const bool clip_gone = state.swing_started_ && !action_playing;
+                if (clip_gone || state.swing_seconds_ > longest_swing_seconds) {
+                    end_swing_(state);
+                }
+            }
+
+            const auto forget_presses = [&] {
+                state.attack_buffered_ = -1.0f;
+                state.whirl_buffered_  = -1.0f;
+                state.pommel_buffered_ = -1.0f;
+            };
+            if (body.is_struck()) {
+                end_swing_(state);
+                drop_charge_(state);
+                forget_presses();
+            }
+
+            if (frame.was_pressed(input_action::attack)) {
+                state.attack_buffered_ = body_tuning.input_buffer_seconds;
+            }
+            if (frame.was_pressed(input_action::ability_1)) {
+                state.whirl_buffered_ = body_tuning.input_buffer_seconds;
+            }
+            if (frame.was_pressed(input_action::ability_2)) {
+                state.pommel_buffered_ = body_tuning.input_buffer_seconds;
+            }
+
+            const auto* dodge  = world_->try_get<dodge_component>(ent);
+            const bool dodging = dodge != nullptr && dodge->is_mid_dodge();
+            if (dodge != nullptr && dodge->has_just_started()) {
+                forget_presses();
+                end_swing_(state);
+                drop_charge_(state);
+            }
+
+            const bool locked    = body.is_body_locked();
+            const auto* shield   = world_->try_get<shield_moves_component>(ent);
+            const bool from_guard = shield != nullptr && shield->is_guarding();
+            const bool attack_held = frame.is_held(input_action::attack);
+
+            const auto begin_strike = [&](strike_kind kind) {
+                state.attack_buffered_ = -1.0f;
+                state.cancel_open_     = false;
+                ++state.swing_count_;
+                const auto facing = world_->get<ecs::transform_component>(ent).get_rotation();
+                const vec3f look  = turned(facing, {0.0f, 0.0f, 1.0f});
+                const bool aimed  = from_guard || kind == strike_kind::heavy ||
+                    kind == strike_kind::overhead;
+                state.attack_facing_ = aimed ? heading.forward
+                    : heading.moving ? heading.move_dir
+                                     : math::normalize(vec3f{look.x, 0.0f, look.z});
+                state.swinging_      = true;
+                state.swing_started_ = false;
+                state.swing_seconds_ = 0.0f;
+                state.lunging_       = false;
+                state.lunged_        = false;
+                state.hit_window_    = false;
+                state.charge_watch_  = false;
+                state.strike_        = kind;
+            };
+
+            if (state.charging_ && (dodging || locked)) {
+                drop_charge_(state);
+            }
+            if (state.charge_watch_) {
+                state.charge_seconds_ += delta_time;
+                if (!attack_held || !state.swinging_) {
+                    state.charge_watch_ = false;
+                } else if (state.charge_seconds_ >= tuning_.charge_decide_seconds) {
+                    end_swing_(state);
+                    state.attack_buffered_ = -1.0f;
+                    state.charging_        = true;
+                    state.charge_ready_    = false;
+                    state.charge_heard_    = false;
+                    ++state.charge_count_;
+                }
+            } else if (state.charging_) {
+                state.charge_seconds_ += delta_time;
+                state.charge_ready_ = state.charge_ready_ || state.charge_heard_ ||
+                    state.charge_seconds_ >= tuning_.charge_full_seconds;
+                if (action_playing) {
+                    set_action_speed(state.charge_heard_ ? 0.0f : 1.0f);
+                    state.charge_frozen_ = state.charge_heard_;
+                }
+                if (!attack_held) {
+                    const bool heavy = state.charge_ready_;
+                    drop_charge_(state);
+                    state.chain_step_ = 0;
+                    begin_strike(heavy ? strike_kind::heavy : strike_kind::overhead);
+                    state.heavy_strike_count_ += heavy ? 1 : 0;
+                }
+            }
+
+            if (!state.charging_ && state.charge_frozen_) {
+                state.charge_frozen_ = false;
+                set_action_speed(1.0f);
+            }
+
+            const bool strike_allowed = !dodging && !locked && !state.charging_ &&
+                (!state.swinging_ || state.cancel_open_);
+            const bool ability_allowed =
+                strike_allowed && body.get_air_state() == air_state::ground;
+            if (state.whirl_buffered_ >= 0.0f && ability_allowed) {
+                state.whirl_buffered_  = -1.0f;
+                state.pommel_buffered_ = -1.0f;
+                state.chain_step_      = 0;
+                begin_strike(strike_kind::whirl);
+                state.whirl_phase_        = whirl_phase::gathering;
+                state.whirl_spin_elapsed_ = -1.0f;
+                state.whirl_turn_         = wrapped_radians(state.whirl_turn_);
+                ++state.whirl_count_;
+                machines.modify(ent).fire_trigger("whirl");
+            } else if (state.pommel_buffered_ >= 0.0f && ability_allowed) {
+                state.pommel_buffered_ = -1.0f;
+                state.chain_step_      = 0;
+                begin_strike(strike_kind::pommel);
+                ++state.pommel_count_;
+                machines.modify(ent).fire_trigger("pommel");
+            } else if (state.attack_buffered_ >= 0.0f && strike_allowed) {
+                const bool chaining = state.swinging_ ||
+                    state.since_swing_seconds_ <= tuning_.chain_reset_seconds;
+                state.chain_step_ =
+                    chaining && state.chain_step_ < chain_length ? state.chain_step_ + 1 : 1;
+                begin_strike(strike_kind::light);
+                state.charge_watch_   = state.chain_step_ == 1 && attack_held;
+                state.charge_seconds_ = 0.0f;
+                machines.modify(ent).set_parameter(
+                    "attack_chain", static_cast<float32>(state.chain_step_)
+                );
+                machines.modify(ent).fire_trigger("attack");
+            }
+            const bool striking_overhead = state.swinging_ &&
+                (state.strike_ == strike_kind::overhead || state.strike_ == strike_kind::heavy);
+            machines.modify(ent).set_parameter(
+                "charging", state.charging_ ? 1.0f : striking_overhead ? 2.0f : 0.0f
+            );
+            machines.modify(ent).set_parameter(
+                "whirl_phase", static_cast<float32>(std::to_underlying(state.whirl_phase_))
+            );
+            state.since_swing_seconds_ = state.swinging_ ? 0.0f : state.since_swing_seconds_ + delta_time;
+
+            auto& orders     = body.orders();
+            orders.stance    = orders.stance || state.charging_;
+            orders.striking  = orders.striking || state.swinging_;
+            orders.winding   = orders.winding || state.charging_;
+            orders.busy      = orders.busy || state.swinging_ || state.charging_;
+            orders.committed = orders.committed || state.hit_window_;
+
+            const vec3f still{0.0f, 0.0f, 0.0f};
+            if (dodging) {
+            } else if (state.charging_) {
+                state.attack_facing_ = heading.forward;
+                const float32 pace   = body.get_air_state() == air_state::ground
+                    ? stance_pace(body_tuning, heading.move_dir, heading.forward, heading.right) *
+                        tuning_.charge_move_scale
+                    : 1.0f;
+                orders.drive = body_drive{
+                    .move_input              = heading.moving ? heading.move_dir * pace : still,
+                    .acceleration_seconds    = body_tuning.acceleration_seconds,
+                    .deceleration_seconds    = body_tuning.deceleration_seconds,
+                    .turn_degrees_per_second = body_tuning.guard_turn_degrees_per_second,
+                    .facing                  = heading.forward,
+                };
+            } else if (state.swinging_ && state.strike_ == strike_kind::whirl) {
+                orders.drive = body_drive{
+                    .move_input = heading.moving ? heading.move_dir * tuning_.whirl_move_scale : still,
+                    .acceleration_seconds    = body_tuning.acceleration_seconds,
+                    .deceleration_seconds    = body_tuning.deceleration_seconds,
+                    .turn_degrees_per_second = body_tuning.attack_turn_degrees_per_second,
+                    .facing                  = state.attack_facing_,
+                };
+
+                if (state.whirl_spin_elapsed_ < 0.0f) {
+                    state.swing_seconds_ += delta_time;
+                }
+                set_action_speed(tuning_.attack_playback_rate);
+            } else if (state.swinging_) {
+                const float32 lunge = state.lunging_
+                    ? lunge_speed(
+                          tuning_, lunge_reach(tuning_, state.strike_, state.chain_step_),
+                          state.lunge_seconds_ + delta_time * 0.5f
+                      )
+                    : 0.0f;
+                const float32 move_speed =
+                    world_->get<ecs::character_controller_component>(ent).get_move_speed();
+                orders.drive = body_drive{
+                    .move_input              = state.attack_facing_ * (lunge / move_speed),
+                    .acceleration_seconds    = 0.0f,
+                    .deceleration_seconds    = state.lunged_ ? 0.0f : body_tuning.deceleration_seconds,
+                    .turn_degrees_per_second = body_tuning.attack_turn_degrees_per_second,
+                    .facing                  = state.attack_facing_,
+                };
+
+                state.swing_seconds_ += delta_time;
+                if (state.lunging_) {
+                    state.lunge_seconds_ += delta_time;
+                    state.lunging_ = state.lunge_seconds_ < lunge_travel_seconds(tuning_);
+                }
+                set_action_speed(tuning_.attack_playback_rate);
+            }
+
+            age_input_buffer(state.attack_buffered_, delta_time);
+            age_input_buffer(state.whirl_buffered_, delta_time);
+            age_input_buffer(state.pommel_buffered_, delta_time);
+
+            spin_whirl_(state, delta_time);
+            orders.spin_radians = state.whirl_turn_;
+        }
+    );
+}
+
+}  // namespace vw::game
