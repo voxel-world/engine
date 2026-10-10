@@ -6,6 +6,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import :combat.strike;
 
 // см. docs/ENGINE.md#снаряды
 export namespace vw::game {
@@ -34,6 +35,7 @@ struct projectile_hit final {
     ecs::entity part;
     vec3f point{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 0.0f};
+    body_zone zone = body_zone::none;
 };
 
 struct projectile_component final {

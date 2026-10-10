@@ -660,3 +660,102 @@ TEST_CASE("the player can wear another body of the same rig and keep moving", "[
     REQUIRE(f.world.system<game::humanoid_system>().wear(f.player, "p_humanoid"));
     REQUIRE(worn() == human);
 }
+
+namespace {
+
+struct duel {
+    fencer f;
+
+    [[nodiscard]] auto stand_ahead(float32 ahead, float32 aside = 0.0F) -> ecs::entity {
+        const auto target = f.world.system<game::fighter_system>().spawn();
+        const vec3f at    = f.world.get<ecs::transform_component>(f.player).get_position();
+        f.world.system<ecs::transform_system>().modify(target).set_position(
+            at + vec3f{aside, 0.0F, ahead}
+        );
+        return target;
+    }
+
+    [[nodiscard]] auto blade() const -> const game::strike_component& {
+        const auto weapon = f.world.get<game::equipment_component>(f.player).get_item_entity(
+            game::hand_side::right
+        );
+        return f.world.get<game::strike_component>(weapon);
+    }
+
+    auto swing_once() -> void {
+        f.click();
+        f.ticks_until([&] { return f.state().sword().is_swinging(); });
+        f.ticks_until([&] { return !f.state().sword().is_swinging(); });
+    }
+};
+
+}  // namespace
+
+// см. docs/ENGINE.md#касания
+TEST_CASE("a swing touches the fighter in the blade's path, and only once", "[game][strike]") {
+    duel d;
+    const auto target = d.stand_ahead(18.0F);
+    d.f.run_for(0.3F);
+    REQUIRE(d.blade().get_touch_count() == 0);
+
+    d.swing_once();
+    REQUIRE(d.blade().get_touch_count() == 1);
+    REQUIRE(d.blade().get_last_zone() != game::body_zone::none);
+    REQUIRE(d.blade().get_last_zone() != game::body_zone::shield);
+    REQUIRE(target.is_valid());
+
+    d.f.run_for(0.5F);
+    d.swing_once();
+    REQUIRE(d.blade().get_touch_count() == 2);
+}
+
+TEST_CASE("a swing at the air touches nobody", "[game][strike]") {
+    duel d;
+    static_cast<void>(d.stand_ahead(90.0F));
+    d.f.run_for(0.3F);
+
+    d.swing_once();
+    REQUIRE(d.blade().get_touch_count() == 0);
+}
+
+TEST_CASE("a blade that only rests against a fighter does not touch it", "[game][strike]") {
+    duel d;
+    static_cast<void>(d.stand_ahead(14.0F));
+    d.f.run_for(1.0F);
+
+    REQUIRE_FALSE(d.blade().is_open());
+    REQUIRE(d.blade().get_touch_count() == 0);
+}
+
+TEST_CASE("one swing cuts both fighters standing side by side", "[game][strike]") {
+    duel d;
+    static_cast<void>(d.stand_ahead(18.0F, -7.0F));
+    static_cast<void>(d.stand_ahead(18.0F, 7.0F));
+    d.f.run_for(0.3F);
+
+    d.swing_once();
+    REQUIRE(d.blade().get_touch_count() == 2);
+}
+
+TEST_CASE("a hurtbox is entered by a segment that crosses the part and by no other", "[game][strike]") {
+    duel d;
+    const auto target = d.stand_ahead(60.0F);
+    d.f.run_for(0.3F);
+
+    const auto head     = game::fighter_view{d.f.world, target}.body().get_head();
+    const vec3f middle  = d.f.world.get<ecs::transform_component>(head).get_world_matrix() *
+        vec3f{0.0F, 0.0F, 0.0F};
+    const vec3f before  = middle - vec3f{0.0F, 0.0F, 30.0F};
+    const vec3f beyond  = middle + vec3f{0.0F, 0.0F, 30.0F};
+    const vec3f above   = vec3f{0.0F, 60.0F, 0.0F};
+
+    const auto entered = game::hurtbox_entry(d.f.world, head, before, beyond, 0.0F);
+    REQUIRE(entered.has_value());
+    REQUIRE(*entered > 0.0F);
+    REQUIRE(*entered < 30.0F);
+    REQUIRE_FALSE(game::hurtbox_entry(d.f.world, head, before + above, beyond + above, 0.0F));
+    REQUIRE_FALSE(game::hurtbox_entry(d.f.world, head, before, before + vec3f{0.0F, 0.0F, 5.0F}, 0.0F));
+    REQUIRE(game::hurtbox_entry(d.f.world, head, middle, middle, 0.0F) == 0.0F);
+    REQUIRE(d.f.world.get<game::hurtbox_component>(head).get_zone() == game::body_zone::head);
+    REQUIRE(d.f.world.get<game::hurtbox_component>(head).get_owner() == target);
+}

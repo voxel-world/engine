@@ -431,6 +431,12 @@ auto sword_moves_system::update(
 
             spin_whirl_(state, delta_time);
             orders.spin_radians = state.whirl_turn_;
+
+            if (const auto* hands = world_->try_get<equipment_component>(ent)) {
+                world_->system<strike_system>().swing(
+                    hands->get_item_entity(hand_side::right), state.hit_window_, state.swing_count_
+                );
+            }
         }
     );
 }

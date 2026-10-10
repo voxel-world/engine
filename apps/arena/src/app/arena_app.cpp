@@ -253,6 +253,36 @@ auto arena_app::render(
     if (show_colliders_) {
         auto& renderer = get_engine().get_renderer();
         renderer.draw_colliders(world);
+
+        // см. docs/ENGINE.md#касания
+        world.for_each<game::hurtbox_component, ecs::transform_component, ecs::model_component>(
+            [&](ecs::entity, const game::hurtbox_component& box,
+                const ecs::transform_component& placed, const ecs::model_component& shape) {
+                if (!shape.get_model()) {
+                    return;
+                }
+                const vec3i size = shape.get_model()->size();
+                const color tint = box.get_zone() == game::body_zone::head ? colors::amber_8
+                    : box.get_zone() == game::body_zone::shield            ? colors::blue_8
+                                                                           : colors::white;
+                renderer.draw_box(
+                    ecs::model_matrix(placed, shape),
+                    vec3f{static_cast<float32>(size.x), static_cast<float32>(size.y),
+                          static_cast<float32>(size.z)},
+                    tint
+                );
+            }
+        );
+        const auto& strikes = world.system<game::strike_system>();
+        world.for_each<game::strike_component>(
+            [&](ecs::entity weapon, const game::strike_component& blade) {
+                if (const auto box = strikes.box_of(weapon)) {
+                    renderer.draw_box(
+                        box->placing, box->size, blade.is_open() ? colors::red_8 : colors::purple_8
+                    );
+                }
+            }
+        );
         if (is_player_placed_()) {
             const auto& body  = world.get<ecs::rigid_body_component>(player_);
             const auto& probe = body.get_ride_probe();

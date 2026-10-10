@@ -339,6 +339,17 @@ auto bow_phase_name(game::bow_phase phase) -> const char* {
     return "";
 }
 
+auto render_hits_panel(ecs::world& world) -> void {
+    auto& blade = world.system<game::strike_system>().tuning();
+    ImGui::TextDisabled("F2 shows the boxes: the blade is purple, red while it cuts");
+    ImGui::SliderFloat("blade thickness, units", &blade.blade_radius, 0.1f, 8.0f, "%.1f");
+    ImGui::SliderFloat("blade starts past the grip, voxels", &blade.blade_start_voxels, 0.0f, 12.0f, "%.1f");
+    ImGui::SliderFloat("blade ends before the tip, voxels", &blade.blade_trim_voxels, 0.0f, 12.0f, "%.1f");
+    if (ImGui::Button("defaults")) {
+        blade = game::strike_tuning{};
+    }
+}
+
 auto render_guard_tuning(const game::fighter_tuning& tuning) -> void {
 
     ImGui::SliderFloat("guard speed forward", &tuning.body().guard_speed_scale, 0.2f, 1.0f, "%.2f");
@@ -383,6 +394,24 @@ auto strike_name(game::strike_kind strike) -> const char* {
     return "?";
 }
 
+auto zone_name(game::body_zone zone) -> const char* {
+    switch (zone) {
+        case game::body_zone::none:
+            return "nothing";
+        case game::body_zone::torso:
+            return "torso";
+        case game::body_zone::head:
+            return "HEAD";
+        case game::body_zone::limb:
+            return "limb";
+        case game::body_zone::shield:
+            return "shield";
+    }
+    return "?";
+}
+
+game::body_zone last_arrow_zone = game::body_zone::none;
+
 auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
     const game::fighter_view fighter{world, player};
     ImGui::Text(
@@ -412,6 +441,17 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
         fighter.bow().get_draw_share() * 100.0f, fighter.bow().get_shot_power() * 100.0f,
         fighter.bow().get_arrows_loosed()
     );
+    const auto weapon = fighter.hands().get_item_entity(game::hand_side::right);
+    if (const auto* blade = world.try_get<game::strike_component>(weapon)) {
+        ImGui::Text(
+            "Blade: touched %u, last %s%s", blade->get_touch_count(),
+            zone_name(blade->get_last_zone()), blade->is_open() ? ", OPEN" : ""
+        );
+    }
+    for (const auto& hit : arrows.hits()) {
+        last_arrow_zone = hit.zone;
+    }
+    ImGui::Text("Arrow: last struck %s", zone_name(last_arrow_zone));
     ImGui::Text(
         "Arrows: flying %u, stuck %zu, in bodies %u", arrows.get_flying_count(),
         arrows.get_stuck_count(), arrows.get_entity_hit_count()
@@ -459,6 +499,7 @@ auto register_debug_panels(
     tool.add_panel(menu, "Jump", [&world, tuning] { render_jump_panel(world, tuning); });
     tool.add_panel(menu, "Strike", [tuning] { render_strike_panel(tuning); });
     tool.add_panel(menu, "Guard", [tuning] { render_guard_tuning(tuning); });
+    tool.add_panel(menu, "Hits", [&world] { render_hits_panel(world); });
     tool.add_panel(menu, "Dodge", [tuning] { render_dodge_panel(tuning); });
     tool.add_panel(menu, "Camera", [&camera_controller] {
         render_camera_panel(camera_controller);

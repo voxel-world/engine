@@ -76,9 +76,33 @@ auto projectile_system::first_hit(
         std::erase_if(candidates_, [&](ecs::entity ent) { return root_of_(ent) == ignored_owner; });
     }
 
+    // см. docs/ENGINE.md#касания
+    std::optional<projectile_hit> boxed;
+    float32 boxed_along = std::numeric_limits<float32>::max();
+    std::erase_if(candidates_, [&](ecs::entity ent) {
+        const auto* box = world_->try_get<hurtbox_component>(ent);
+        if (box == nullptr) {
+            return false;
+        }
+        const auto entered = hurtbox_entry(*world_, ent, from, to, 0.0f);
+        if (entered && *entered < boxed_along && box->get_owner() != ignored_owner) {
+            boxed_along = *entered;
+            boxed       = projectile_hit{
+                .projectile = ecs::invalid_entity,
+                .owner      = ignored_owner,
+                .target     = box->get_owner(),
+                .part       = ent,
+                .point      = from + path.direction * *entered,
+                .velocity   = {0.0f, 0.0f, 0.0f},
+                .zone       = box->get_zone(),
+            };
+        }
+        return true;
+    });
+
     const auto struck = tree.closest_voxel_hit(path, candidates_);
     if (!struck) {
-        return std::nullopt;
+        return boxed;
     }
 
     const auto& placed = world_->get<ecs::transform_component>(struck->ent);
@@ -99,9 +123,12 @@ auto projectile_system::first_hit(
     const float32 length = path.length();
     const float32 reach  = math::dot(placing * met - from, path.direction);
     if (reach > length) {
-        return std::nullopt;
+        return boxed;
     }
     const float32 along = math::clamp(reach, 0.0f, length);
+    if (boxed && boxed_along <= along) {
+        return boxed;
+    }
 
     const auto* bounds = world_->try_get<ecs::spatial_component>(struck->ent);
     const bool ground  = bounds != nullptr && (bounds->get_layer() & ecs::spatial_layer::terrain) != 0;
@@ -113,6 +140,7 @@ auto projectile_system::first_hit(
         .part       = struck->ent,
         .point      = from + path.direction * along,
         .velocity   = {0.0f, 0.0f, 0.0f},
+        .zone       = body_zone::none,
     };
 }
 

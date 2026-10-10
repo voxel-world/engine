@@ -47,6 +47,7 @@ dummy_enemy::dummy_enemy(
         .set_layer(ecs::spatial_layer::character);
 
     model_sys.modify(ent_).set_model(create_model());
+    world.modify(ent_).with(game::hurtbox_component{ent_, game::body_zone::torso});
 
     world.system<game::surface_placement_system>().place(ent_, spawn_xz_);
 }

@@ -33,6 +33,16 @@ auto fighter_system::spawn(
 ) -> ecs::entity {
     const auto fighter = world_->system<humanoid_system>().spawn(recipe.body);
     world_->modify(fighter).with<equipment_component>().with<fighter_component>();
+    const auto parts = world_->get<humanoid_component>(fighter).get_parts();
+    const std::array<body_zone, 6> zones{
+        body_zone::torso, body_zone::head, body_zone::limb,
+        body_zone::limb,  body_zone::limb, body_zone::limb,
+    };
+    for (std::size_t index = 0; index < parts.size(); ++index) {
+        if (parts[index].is_valid()) {
+            world_->modify(parts[index]).with(hurtbox_component{fighter, zones[index]});
+        }
+    }
     if (!world_->has<control_component>(fighter)) {
         world_->modify(fighter).with<control_component>();
     }
@@ -51,12 +61,16 @@ auto fighter_system::give(
     if (!world_->system<equipment_system>().hold(fighter, item)) {
         return;
     }
+    const auto& hands = world_->get<equipment_component>(fighter);
     switch (item) {
         case item_kind::sword:
             world_->system<sword_moves_system>().grant(fighter);
+            world_->system<strike_system>().fit(hands.get_item_entity(hand_side::right), fighter);
             break;
         case item_kind::shield:
             world_->system<shield_moves_system>().grant(fighter);
+            world_->modify(hands.get_item_entity(hand_side::left))
+                .with(hurtbox_component{fighter, body_zone::shield});
             break;
         case item_kind::bow:
             world_->system<bow_moves_system>().grant(fighter);

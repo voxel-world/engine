@@ -76,9 +76,9 @@ TEST_CASE("the game installs its systems into a world", "[game]") {
     REQUIRE(w.try_system<game::projectile_system>() != nullptr);
 
     const auto timings = w.get_extension_timings();
-    const std::array<std::string_view, 11> in_tick_order{
-        "surface_place", "control",      "humanoid_reaction", "dodge",   "bow_moves", "sword_moves",
-        "shield_moves",  "humanoid",     "equipment",         "fighter", "projectile",
+    const std::array<std::string_view, 12> in_tick_order{
+        "surface_place", "control",  "humanoid_reaction", "dodge",   "bow_moves",  "sword_moves",
+        "shield_moves",  "humanoid", "equipment",         "fighter", "projectile", "strike",
     };
     REQUIRE(timings.size() == in_tick_order.size());
     for (std::size_t at = 0; at < in_tick_order.size(); ++at) {
