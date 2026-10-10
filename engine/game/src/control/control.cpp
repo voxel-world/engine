@@ -33,8 +33,12 @@ auto control_system::submit(
     ecs::entity ent, const input_frame& frame
 ) -> void {
     if (auto* input = world_->try_get<control_component>(ent)) {
-        input->incoming_     = frame;
-        input->has_incoming_ = true;
+        const input_action_mask pressed  = input->has_incoming_ ? input->incoming_.pressed : 0;
+        const input_action_mask released = input->has_incoming_ ? input->incoming_.released : 0;
+        input->incoming_           = frame;
+        input->incoming_.pressed  |= pressed;
+        input->incoming_.released |= released;
+        input->has_incoming_       = true;
     }
 }
 

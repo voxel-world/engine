@@ -68,6 +68,13 @@ arena_app::arena_app(
     world.system<game::control_system>().control_locally(player_);
     register_debug_panels(get_engine(), player_, camera_controller_, day_night_);
 
+    skeleton_ = world.system<game::fighter_system>().spawn(
+        {.body = "p_skeleton", .arms = game::loadout::melee, .dodges = false}
+    );
+    world.modify(skeleton_).with(player_shadow());
+    world.system<ecs::transform_system>().modify(skeleton_).set_position({0.0f, 500.0f, 80.0f});
+    world.system<game::surface_placement_system>().place(skeleton_, {0.0f, 80.0f});
+
     constexpr int32 enemy_count   = 10;
     constexpr float32 spawn_range = 400.0f;
 
@@ -110,10 +117,12 @@ auto arena_app::forward_input_() -> void {
 
     window.sub<plat::key_press_event>([this, &mapper](const plat::key_press_event& event) -> bool {
         handle_key_press(event.key);
+        note_puppet_key_(event.key, true);
         mapper.key(event.key, true);
         return true;
     });
-    window.sub<plat::key_release_event>([&mapper](const plat::key_release_event& event) -> bool {
+    window.sub<plat::key_release_event>([this, &mapper](const plat::key_release_event& event) -> bool {
+        note_puppet_key_(event.key, false);
         mapper.key(event.key, false);
         return false;
     });
@@ -161,6 +170,63 @@ auto arena_app::set_mouse_captured_(
     get_engine().get_world().system<game::control_system>().mapper().drop_cursor();
 }
 
+// см. docs/ENGINE.md#слои-бойца
+auto arena_app::note_puppet_key_(
+    plat::keyboard::keys key, bool down
+) -> void {
+    using plat::keyboard::keys;
+
+    const auto act = [&](game::input_action action) {
+        const auto bit = game::action_bit(action);
+        if (down && (puppet_frame_.held & bit) == 0) {
+            puppet_frame_.pressed |= bit;
+        }
+        if (!down && (puppet_frame_.held & bit) != 0) {
+            puppet_frame_.released |= bit;
+        }
+        puppet_frame_.held = down ? (puppet_frame_.held | bit) : (puppet_frame_.held & ~bit);
+    };
+    const float32 push = down ? 1.0f : 0.0f;
+
+    switch (key) {
+        case keys::UP:
+            puppet_frame_.move_forward = push;
+            break;
+        case keys::DOWN:
+            puppet_frame_.move_forward = -push;
+            break;
+        case keys::RIGHT:
+            puppet_frame_.move_right = push;
+            break;
+        case keys::LEFT:
+            puppet_frame_.move_right = -push;
+            break;
+        case keys::J:
+            act(game::input_action::attack);
+            break;
+        case keys::K:
+            act(game::input_action::block);
+            break;
+        default:
+            break;
+    }
+}
+
+auto arena_app::drive_puppet_() -> void {
+    auto& world = get_engine().get_world();
+    if (world.system<game::surface_placement_system>().is_waiting(skeleton_) || !is_player_placed_()) {
+        return;
+    }
+
+    const vec3f at     = world.get<ecs::transform_component>(skeleton_).get_position();
+    const vec3f target = world.get<ecs::transform_component>(player_).get_position();
+    puppet_frame_.look_yaw_degrees = math::degrees(std::atan2(target.x - at.x, target.z - at.z));
+
+    world.system<game::control_system>().submit(skeleton_, puppet_frame_);
+    puppet_frame_.pressed  = 0;
+    puppet_frame_.released = 0;
+}
+
 auto arena_app::is_player_placed_() const -> bool {
     return !get_engine().get_world().system<game::surface_placement_system>().is_waiting(player_);
 }
@@ -171,6 +237,7 @@ auto arena_app::render(
     auto& world = get_engine().get_world();
 
     day_night_.tick(delta_time, get_engine().get_renderer());
+    drive_puppet_();
 
     if (is_player_placed_()) {
         const auto& frame = world.get<game::control_component>(player_).get_frame();

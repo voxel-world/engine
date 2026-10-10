@@ -33,6 +33,9 @@ auto fighter_system::spawn(
 ) -> ecs::entity {
     const auto fighter = world_->system<humanoid_system>().spawn(recipe.body);
     world_->modify(fighter).with<equipment_component>().with<fighter_component>();
+    if (!world_->has<control_component>(fighter)) {
+        world_->modify(fighter).with<control_component>();
+    }
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);
     }

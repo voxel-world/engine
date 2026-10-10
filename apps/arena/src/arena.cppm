@@ -60,6 +60,8 @@ private:
     auto forward_input_() -> void;
     auto set_mouse_captured_(bool captured) -> void;
     [[nodiscard]] auto is_player_placed_() const -> bool;
+    auto note_puppet_key_(plat::keyboard::keys key, bool down) -> void;
+    auto drive_puppet_() -> void;
 
     asset::vox_parser_plain parser_;
     asset::model_library model_library_;
@@ -69,6 +71,8 @@ private:
     gfx::day_night_cycle day_night_;
 
     ecs::entity player_;
+    ecs::entity skeleton_;
+    game::input_frame puppet_frame_;
     std::vector<std::unique_ptr<dummy_enemy>> enemies_;
 
     ecs::perlin_terrain_generator::params generator_params_;

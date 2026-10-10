@@ -24,6 +24,7 @@ struct game_world {
 
     game_world() {
         assets.load_prefab("p_humanoid", asset::asset_ref{"prefabs/p_humanoid.vox"});
+        assets.load_prefab("p_skeleton", asset::asset_ref{"prefabs/p_skeleton.vox"});
         assets.load_prefab("p_sword", asset::asset_ref{"prefabs/p_sword.vox"});
         assets.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
         game::install_systems(world, assets);
@@ -54,6 +55,48 @@ TEST_CASE("a spawned player is a controllable character without a weapon", "[gam
     REQUIRE(g.world.get<ecs::hierarchy_component>(player).get_children().size() == 1);
     REQUIRE(g.world.get<ecs::hierarchy_component>(pose).get_children().size() == 6);
     REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
+}
+
+// см. docs/ENGINE.md#слои-бойца
+TEST_CASE("a second fighter obeys frames written from outside, not the keyboard", "[game][fighter]") {
+    game_world g;
+    const auto player   = g.spawn_controlled();
+    const auto skeleton = g.world.system<game::fighter_system>().spawn(
+        {.body = "p_skeleton", .arms = game::loadout::melee, .dodges = false}
+    );
+    const game::fighter_view puppet{g.world, skeleton};
+    REQUIRE(puppet.hands().has_weapon());
+    REQUIRE(puppet.hands().has_shield());
+    REQUIRE_FALSE(g.world.has<game::dodge_component>(skeleton));
+
+    const auto step = [&] {
+        g.world.update(1.0F / 60.0F);
+        g.world.clear_changed();
+    };
+
+    g.mapper().button(mouse::buttons::LEFT, true);
+    step();
+    g.mapper().button(mouse::buttons::LEFT, false);
+    step();
+    REQUIRE(puppet.sword().get_swing_count() == 0);
+    REQUIRE(game::fighter_view{g.world, player}.sword().get_swing_count() == 0);
+
+    game::input_frame strike;
+    strike.pressed = game::action_bit(game::input_action::attack);
+    strike.held    = strike.pressed;
+    g.world.system<game::control_system>().submit(skeleton, strike);
+    g.world.system<game::control_system>().submit(skeleton, game::input_frame{});
+    step();
+    REQUIRE(puppet.sword().get_swing_count() == 1);
+    REQUIRE(puppet.sword().is_swinging());
+
+    game::input_frame guard;
+    guard.held = game::action_bit(game::input_action::block);
+    for (int32 tick = 0; tick < 120; ++tick) {
+        g.world.system<game::control_system>().submit(skeleton, guard);
+        step();
+    }
+    REQUIRE(puppet.shield().is_guarding());
 }
 
 TEST_CASE("the player walks where the look points", "[game][player]") {
