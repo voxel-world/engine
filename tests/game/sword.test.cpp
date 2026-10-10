@@ -759,3 +759,152 @@ TEST_CASE("a hurtbox is entered by a segment that crosses the part and by no oth
     REQUIRE(d.f.world.get<game::hurtbox_component>(head).get_zone() == game::body_zone::head);
     REQUIRE(d.f.world.get<game::hurtbox_component>(head).get_owner() == target);
 }
+
+namespace {
+
+auto undead_ahead(duel& d, float32 ahead) -> ecs::entity {
+    auto recipe = game::skeleton_recipe;
+    recipe.body = "p_humanoid";
+    recipe.arms = game::loadout::unarmed;
+    const auto target = d.f.world.system<game::fighter_system>().spawn(recipe);
+    const vec3f at    = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    d.f.world.system<ecs::transform_system>().modify(target).set_position(at + vec3f{0.0F, 0.0F, ahead});
+    return target;
+}
+
+auto without_luck(duel& d) -> void {
+    auto stats        = d.f.world.get<game::combat_stats_component>(d.f.player);
+    stats.crit_chance = 0.0F;
+    d.f.world.modify(d.f.player).with(game::combat_stats_component{stats});
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#урон-и-здоровье
+TEST_CASE("the damage formula agrees with the balance calculator on every stored case", "[game][combat]") {
+    std::ifstream cases{std::filesystem::path{VW_ASSET_DIR} / ".." / "tests" / "data" / "combat_cases.txt"};
+    REQUIRE(cases.is_open());
+
+    const game::combat_rules rules;
+    int32 checked = 0;
+    float32 weapon = 0.0F, attribute = 0.0F, action = 0.0F, zone = 0.0F, spread = 0.0F;
+    float32 armor = 0.0F, shield = 0.0F, outgoing = 0.0F, taken = 0.0F;
+    int32 crit = 0;
+    uint32 tier = 1;
+    while (cases >> weapon >> attribute >> action >> zone >> spread >> crit >> armor >> tier >> shield >>
+           outgoing >> taken) {
+        const float32 ours = game::outgoing_damage(rules, {
+            .weapon_damage     = weapon,
+            .main_attribute    = attribute,
+            .action_multiplier = action,
+            .state_multiplier  = 1.0F,
+            .zone_multiplier   = zone,
+            .spread            = spread,
+            .crit              = crit != 0,
+        });
+        const float32 ours_taken = game::taken_damage(
+            rules, ours, {.armor = armor, .attacker_tier = tier, .shield_share = shield}
+        );
+        INFO("case " << checked);
+        REQUIRE(ours == Catch::Approx(outgoing).epsilon(1.0e-4));
+        REQUIRE(ours_taken == Catch::Approx(taken).epsilon(1.0e-4));
+        ++checked;
+    }
+    REQUIRE(checked > 1000);
+
+    REQUIRE(game::health_of(rules, 0.0F) == 60.0F);
+    REQUIRE(game::health_of(rules, 4.0F) == 100.0F);
+    REQUIRE(game::zone_multiplier(rules, game::body_zone::head) == 1.5F);
+    REQUIRE(game::zone_multiplier(rules, game::body_zone::limb) == 0.75F);
+}
+
+TEST_CASE("a skeleton falls to the fourth blow of the sword and the spread never changes that", "[game][combat]") {
+    for (const uint32 seed : {1U, 2U, 3U, 4U, 5U}) {
+        duel d;
+        without_luck(d);
+        const auto target = undead_ahead(d, 60.0F);
+        auto& combat      = d.f.world.system<game::combat_system>();
+        combat.reseed(seed);
+        const auto blow = [&](float32 multiplier) {
+            return combat.land({.attacker = d.f.player, .target = target, .action_multiplier = multiplier});
+        };
+
+        INFO("seed " << seed);
+        REQUIRE(blow(1.0F).result == game::blow_result::staggered);
+        REQUIRE(blow(1.0F).damage == 10);
+        const int32 finisher = blow(1.5F).damage;
+        REQUIRE(finisher >= 14);
+        REQUIRE(finisher <= 16);
+        REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 20 - finisher);
+        REQUIRE(blow(1.0F).result == game::blow_result::killed);
+        REQUIRE(blow(1.0F).result == game::blow_result::ignored);
+
+        d.f.run_for(0.1F);
+        REQUIRE(game::fighter_view{d.f.world, target}.body().is_dead());
+
+        combat.restore(target);
+        REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 40);
+    }
+}
+
+TEST_CASE("a light blow does not break the stride of a steady fighter, a heavy one does", "[game][combat]") {
+    duel d;
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+
+    const auto light = combat.land({.attacker = skeleton, .target = d.f.player});
+    REQUIRE(light.result == game::blow_result::hurt);
+    REQUIRE(light.damage >= 17);
+    REQUIRE(light.damage <= 19);
+
+    const auto heavy = combat.land(
+        {.attacker = skeleton, .target = d.f.player, .power = game::strike_power::heavy}
+    );
+    REQUIRE(heavy.result == game::blow_result::staggered);
+    d.f.run_for(0.05F);
+    REQUIRE(d.f.state().body().is_body_locked());
+}
+
+TEST_CASE("a zone changes the damage of an arrow and never of a blade", "[game][combat]") {
+    duel d;
+    without_luck(d);
+    const auto target = undead_ahead(d, 60.0F);
+    auto& combat      = d.f.world.system<game::combat_system>();
+
+    const auto cut = combat.land({.attacker = d.f.player, .target = target, .zone = game::body_zone::head});
+    REQUIRE(cut.damage == 10);
+    combat.restore(target);
+
+    const auto shot = combat.land(
+        {.attacker = d.f.player, .target = target, .zone = game::body_zone::head, .ranged = true}
+    );
+    REQUIRE(shot.damage >= 14);
+    REQUIRE(shot.damage <= 16);
+    combat.restore(target);
+
+    const auto graze = combat.land(
+        {.attacker = d.f.player, .target = target, .zone = game::body_zone::limb, .ranged = true}
+    );
+    REQUIRE(graze.damage >= 7);
+    REQUIRE(graze.damage <= 8);
+}
+
+TEST_CASE("fighters of one side cannot hurt each other", "[game][combat]") {
+    duel d;
+    const auto friendly = d.stand_ahead(60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+
+    REQUIRE(combat.land({.attacker = d.f.player, .target = friendly}).result == game::blow_result::ignored);
+    REQUIRE(game::fighter_view{d.f.world, friendly}.vigor().get_health() == 100);
+}
+
+TEST_CASE("a swing that reaches a skeleton takes its health", "[game][combat]") {
+    duel d;
+    without_luck(d);
+    const auto target = undead_ahead(d, 18.0F);
+    d.f.run_for(0.3F);
+
+    d.swing_once();
+    REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 30);
+    REQUIRE(game::fighter_view{d.f.world, target}.body().get_staggers() == 1);
+}

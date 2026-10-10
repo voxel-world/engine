@@ -191,3 +191,6 @@ jobs:
 
       - name: Interface hygiene
         run: python scripts/lint_modules.py
+
+      - name: Combat cases match the calculator
+        run: python tools/combat_balance.py --check-cases tests/data/combat_cases.txt

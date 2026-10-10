@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
+import :combat.strike;
 
 // см. docs/ENGINE.md#заряженный-удар-и-способности-меча
 export namespace vw::game {
@@ -44,6 +45,11 @@ struct sword_tuning final {
     float32 whirl_move_scale        = 0.5f;
     float32 whirl_settle_seconds    = 0.06f;
     float32 pommel_lunge_distance   = 25.0f;
+    std::array<float32, 3> chain_multipliers{1.0f, 1.0f, 1.5f};
+    float32 overhead_multiplier     = 1.0f;
+    float32 heavy_multiplier        = 2.0f;
+    float32 whirl_multiplier        = 1.2f;
+    float32 pommel_multiplier       = 0.5f;
 };
 
 struct sword_moves_component final {
@@ -171,6 +177,7 @@ private:
     static auto end_swing_(sword_moves_component& state) -> void;
     static auto drop_charge_(sword_moves_component& state) -> void;
     auto spin_whirl_(sword_moves_component& state, float32 delta_time) const -> void;
+    [[nodiscard]] auto weight_of_(const sword_moves_component& state) const -> strike_weight;
 
     ecs::world* world_;
     sword_tuning tuning_;

@@ -411,6 +411,7 @@ auto zone_name(game::body_zone zone) -> const char* {
 }
 
 game::body_zone last_arrow_zone = game::body_zone::none;
+game::blow_outcome last_blow;
 
 auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
     const game::fighter_view fighter{world, player};
@@ -516,7 +517,18 @@ auto register_debug_panels(
     });
 }
 
-auto render_debug_hud(const gfx::engine& engine, ecs::entity player, bool show_colliders) -> void {
+auto health_bar(const ecs::world& world, const char* name, ecs::entity fighter) -> void {
+    const auto& vigor = game::fighter_view{world, fighter}.vigor();
+    const float32 share = vigor.get_max_health() > 0
+        ? static_cast<float32>(vigor.get_health()) / static_cast<float32>(vigor.get_max_health())
+        : 0.0f;
+    const std::string label = std::format("{} {}/{}", name, vigor.get_health(), vigor.get_max_health());
+    ImGui::ProgressBar(share, ImVec2(260.0f, 0.0f), label.c_str());
+}
+
+auto render_debug_hud(
+    const gfx::engine& engine, ecs::entity player, ecs::entity skeleton, bool show_colliders
+) -> void {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const auto window_pos         = ImVec2(viewport->WorkPos.x + 10, viewport->WorkPos.y + 10);
     ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, ImVec2(0.0f, 0.0f));
@@ -534,7 +546,7 @@ auto render_debug_hud(const gfx::engine& engine, ecs::entity player, bool show_c
     ImGui::TextDisabled(
         "F1 cursor  F2 colliders and step probe (%s)  F3 impulse  ESC exit", show_colliders ? "on" : "off"
     );
-    ImGui::TextDisabled("F4 hit  F5 break the guard  F6 death  F7 revive  F8 skeleton");
+    ImGui::TextDisabled("F4 hit  F5 break the guard  F6 death  F7 revive and heal both  F8 skeleton");
     ImGui::TextDisabled("the skeleton: arrows walk, J strikes (hold to charge), K guards");
     ImGui::TextDisabled("1 sword and shield  2 bow");
     ImGui::TextDisabled("LMB strike, hold to charge; with the bow draw");
@@ -543,6 +555,20 @@ auto render_debug_hud(const gfx::engine& engine, ecs::entity player, bool show_c
     ImGui::Separator();
 
     auto& world = engine.get_world();
+    health_bar(world, "you", player);
+    health_bar(world, "skeleton", skeleton);
+    for (const auto& outcome : world.system<game::combat_system>().outcomes()) {
+        last_blow = outcome;
+    }
+    if (last_blow.result != game::blow_result::ignored) {
+        ImGui::Text(
+            "Last blow: %d to the %s%s%s", last_blow.damage, zone_name(last_blow.zone),
+            last_blow.crit ? ", CRIT" : "",
+            last_blow.result == game::blow_result::killed      ? ", KILLED"
+                : last_blow.result == game::blow_result::staggered ? ", staggered"
+                                                                   : ""
+        );
+    }
     if (!world.system<game::surface_placement_system>().is_waiting(player)) {
         render_fighter_state(world, player);
     }

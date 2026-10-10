@@ -163,6 +163,7 @@ auto projectile_system::launch(
 
     projectile_component flying;
     flying.owner_    = shot.owner;
+    flying.weight_   = shot.weight;
     flying.velocity_ = shot.velocity;
     world_->modify(ent).with<projectile_component>(std::move(flying));
 
@@ -198,6 +199,8 @@ auto projectile_system::fly_(
     if (hit) {
         hit->projectile = ent;
         hit->velocity   = shot.velocity_;
+        hit->multiplier = shot.weight_.multiplier;
+        hit->power      = shot.weight_.power;
         world_->system<ecs::transform_system>()
             .modify(ent)
             .set_position(hit->point - heading * (tip - tuning_.sink_units))

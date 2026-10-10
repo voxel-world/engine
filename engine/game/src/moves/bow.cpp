@@ -13,14 +13,25 @@ constexpr std::string_view arrow_socket   = "hand_right";
 constexpr float32 aim_origin_height       = 30.0f;
 constexpr float32 longest_release_seconds = 2.0f;
 
-auto arrow_speed(const bow_tuning& tuning, float32 power) -> float32 {
+auto draw_share(const bow_tuning& tuning, float32 power) -> float32 {
     const float32 weakest = tuning.bow_full_draw_seconds > 0.0f
         ? math::clamp(tuning.bow_quick_draw_seconds / tuning.bow_full_draw_seconds, 0.0f, 1.0f)
         : 1.0f;
-    const float32 share =
-        weakest < 1.0f ? math::clamp((power - weakest) / (1.0f - weakest), 0.0f, 1.0f) : 1.0f;
+    return weakest < 1.0f ? math::clamp((power - weakest) / (1.0f - weakest), 0.0f, 1.0f) : 1.0f;
+}
+
+auto arrow_speed(const bow_tuning& tuning, float32 power) -> float32 {
     return tuning.bow_quick_arrow_speed +
-        (tuning.bow_full_arrow_speed - tuning.bow_quick_arrow_speed) * share;
+        (tuning.bow_full_arrow_speed - tuning.bow_quick_arrow_speed) * draw_share(tuning, power);
+}
+
+auto arrow_weight(const bow_tuning& tuning, float32 power) -> strike_weight {
+    const float32 share = draw_share(tuning, power);
+    return {
+        .multiplier = tuning.bow_quick_multiplier +
+            (tuning.bow_full_multiplier - tuning.bow_quick_multiplier) * share,
+        .power = share >= 1.0f ? strike_power::heavy : strike_power::light,
+    };
 }
 
 }  // namespace
@@ -146,6 +157,7 @@ auto bow_moves_system::loose_(
         .position = from,
         .velocity = heading * speed,
         .owner    = fighter,
+        .weight   = arrow_weight(tuning_, state->shot_power_),
     });
 }
 

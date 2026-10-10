@@ -192,6 +192,29 @@ auto sword_moves_system::spin_whirl_(
     state.whirl_turn_ = -2.0f * std::numbers::pi_v<float32> * turned_so_far;
 }
 
+auto sword_moves_system::weight_of_(
+    const sword_moves_component& state
+) const -> strike_weight {
+    switch (state.strike_) {
+        case strike_kind::overhead:
+            return {.multiplier = tuning_.overhead_multiplier, .power = strike_power::light};
+        case strike_kind::heavy:
+            return {.multiplier = tuning_.heavy_multiplier, .power = strike_power::heavy};
+        case strike_kind::whirl:
+            return {.multiplier = tuning_.whirl_multiplier, .power = strike_power::light};
+        case strike_kind::pommel:
+            return {.multiplier = tuning_.pommel_multiplier, .power = strike_power::heavy};
+        case strike_kind::none:
+        case strike_kind::light:
+            break;
+    }
+    const std::size_t step = state.chain_step_ > 0 ? state.chain_step_ - 1 : 0;
+    return {
+        .multiplier = tuning_.chain_multipliers[std::min(step, tuning_.chain_multipliers.size() - 1)],
+        .power      = strike_power::light,
+    };
+}
+
 auto sword_moves_system::update(
     float32 delta_time
 ) -> void {
@@ -434,7 +457,8 @@ auto sword_moves_system::update(
 
             if (const auto* hands = world_->try_get<equipment_component>(ent)) {
                 world_->system<strike_system>().swing(
-                    hands->get_item_entity(hand_side::right), state.hit_window_, state.swing_count_
+                    hands->get_item_entity(hand_side::right), state.hit_window_, state.swing_count_,
+                    weight_of_(state)
                 );
             }
         }

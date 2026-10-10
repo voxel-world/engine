@@ -92,6 +92,8 @@ auto register_debug_panels(
     gfx::day_night_cycle& day_night
 ) -> void;
 
-auto render_debug_hud(const gfx::engine& engine, ecs::entity player, bool show_colliders) -> void;
+auto render_debug_hud(
+    const gfx::engine& engine, ecs::entity player, ecs::entity skeleton, bool show_colliders
+) -> void;
 
 }  // namespace vw::arena

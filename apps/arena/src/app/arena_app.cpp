@@ -68,9 +68,7 @@ arena_app::arena_app(
     world.system<game::control_system>().control_locally(player_);
     register_debug_panels(get_engine(), player_, camera_controller_, day_night_);
 
-    skeleton_ = world.system<game::fighter_system>().spawn(
-        {.body = "p_skeleton", .arms = game::loadout::melee, .dodges = false}
-    );
+    skeleton_ = world.system<game::fighter_system>().spawn(game::skeleton_recipe);
     world.modify(skeleton_).with(player_shadow());
     world.system<ecs::transform_system>().modify(skeleton_).set_position({0.0f, 500.0f, 80.0f});
     world.system<game::surface_placement_system>().place(skeleton_, {0.0f, 80.0f});
@@ -296,7 +294,7 @@ auto arena_app::render(
         }
     }
 
-    render_debug_hud(get_engine(), player_, show_colliders_);
+    render_debug_hud(get_engine(), player_, skeleton_, show_colliders_);
 }
 
 auto arena_app::load_assets() -> void {
@@ -350,7 +348,11 @@ auto arena_app::handle_key_press(
                         player_, onward ? game::death_fall::forward : game::death_fall::backward
                     ));
                 } else {
-                    static_cast<void>(reactions.revive(player_));
+                    auto& combat = get_engine().get_world().system<game::combat_system>();
+                    for (const ecs::entity risen : {player_, skeleton_}) {
+                        combat.restore(risen);
+                        static_cast<void>(reactions.revive(risen));
+                    }
                 }
             }
             break;

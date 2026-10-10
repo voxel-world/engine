@@ -100,7 +100,7 @@ auto strike_system::fit(
 }
 
 auto strike_system::swing(
-    ecs::entity weapon, bool open, uint32 swing
+    ecs::entity weapon, bool open, uint32 swing, const strike_weight& weight
 ) -> void {
     auto* state = world_->try_get<strike_component>(weapon);
     if (state == nullptr) {
@@ -111,7 +111,8 @@ auto strike_system::swing(
         state->touched_.clear();
         state->swept_ = false;
     }
-    state->open_ = open;
+    state->open_   = open;
+    state->weight_ = weight;
 }
 
 auto strike_system::blade_of(
@@ -228,8 +229,10 @@ auto strike_system::sweep_(
                 .weapon  = weapon,
                 .target  = box->get_owner(),
                 .part    = part,
-                .zone    = box->get_zone(),
-                .point   = point,
+                .zone       = box->get_zone(),
+                .point      = point,
+                .multiplier = state.weight_.multiplier,
+                .power      = state.weight_.power,
             });
         }
     }

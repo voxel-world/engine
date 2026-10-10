@@ -28,6 +28,8 @@ struct bow_tuning final {
     float32 bow_full_arrow_speed         = 900.0f;
     float32 bow_aim_reach                = 4000.0f;
     float32 bow_release_fallback_seconds = 0.08f;
+    float32 bow_quick_multiplier         = 0.6f;
+    float32 bow_full_multiplier          = 2.2f;
 };
 
 struct bow_moves_component final {

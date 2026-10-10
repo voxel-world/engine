@@ -19,6 +19,12 @@ enum class body_zone : uint8 {
     shield,
 };
 
+enum class strike_power : uint8 {
+    light,
+    heavy,
+    crushing,
+};
+
 struct hurtbox_component final {
     hurtbox_component() = default;
 
@@ -54,6 +60,13 @@ struct strike_touch final {
     ecs::entity part;
     body_zone zone = body_zone::none;
     vec3f point{0.0f, 0.0f, 0.0f};
+    float32 multiplier = 1.0f;
+    strike_power power = strike_power::light;
+};
+
+struct strike_weight final {
+    float32 multiplier = 1.0f;
+    strike_power power = strike_power::light;
 };
 
 struct strike_component final {
@@ -82,6 +95,7 @@ private:
     vec3f swept_base_{0.0f, 0.0f, 0.0f};
     vec3f swept_tip_{0.0f, 0.0f, 0.0f};
     std::vector<ecs::entity> touched_;
+    strike_weight weight_;
     uint32 swing_         = 0;
     uint32 touch_count_   = 0;
     body_zone last_zone_  = body_zone::none;
@@ -108,7 +122,7 @@ public:
     auto update(float32 delta_time) -> void;
 
     auto fit(ecs::entity weapon, ecs::entity owner) -> void;
-    auto swing(ecs::entity weapon, bool open, uint32 swing) -> void;
+    auto swing(ecs::entity weapon, bool open, uint32 swing, const strike_weight& weight = {}) -> void;
 
     [[nodiscard]] auto blade_of(ecs::entity weapon) const -> std::optional<blade_segment>;
     [[nodiscard]] auto box_of(ecs::entity weapon) const -> std::optional<blade_box>;

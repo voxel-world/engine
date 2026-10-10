@@ -17,6 +17,7 @@ target_sources(vw_game
             src/moves/shield.cppm
             src/moves/bow.cppm
             src/combat/strike.cppm
+            src/combat/rules.cppm
             src/combat/projectile.cppm
             src/spawn/surface_placement.cppm
             src/spawn/fighter.cppm
@@ -32,6 +33,7 @@ target_sources(vw_game
         src/moves/shield.cpp
         src/moves/bow.cpp
         src/combat/strike.cpp
+        src/combat/rules.cpp
         src/combat/projectile.cpp
         src/spawn/surface_placement.cpp
         src/spawn/fighter.cpp

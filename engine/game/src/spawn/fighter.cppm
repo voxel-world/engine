@@ -11,6 +11,7 @@ import :equipment;
 import :moves.sword;
 import :moves.shield;
 import :moves.bow;
+import :combat.rules;
 
 // см. docs/ENGINE.md#слои-бойца
 export namespace vw::game {
@@ -27,6 +28,34 @@ struct fighter_recipe final {
     std::string_view body = humanoid_prefab;
     loadout arms          = loadout::unarmed;
     bool dodges           = true;
+    faction side          = faction::players;
+    int32 health          = 100;
+    combat_stats_component stats{
+        .weapon_damage  = 10.0f,
+        .main_attribute = 0.0f,
+        .armor          = 28.0f,
+        .crit_chance    = 0.05f,
+        .tier           = 1,
+        .steadiness     = poise::steady,
+        .aims_at_zones  = true,
+    };
+};
+
+inline constexpr fighter_recipe skeleton_recipe{
+    .body   = "p_skeleton",
+    .arms   = loadout::melee,
+    .dodges = false,
+    .side   = faction::undead,
+    .health = 40,
+    .stats  = {
+        .weapon_damage  = 26.0f,
+        .main_attribute = 0.0f,
+        .armor          = 0.0f,
+        .crit_chance    = 0.0f,
+        .tier           = 1,
+        .steadiness     = poise::none,
+        .aims_at_zones  = false,
+    },
 };
 
 struct fighter_component final {
@@ -69,6 +98,10 @@ struct fighter_view final {
 
     [[nodiscard]] auto kit() const -> const fighter_component& {
         return part_<fighter_component>();
+    }
+
+    [[nodiscard]] auto vigor() const -> const health_component& {
+        return part_<health_component>();
     }
 
 private:

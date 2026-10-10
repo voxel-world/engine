@@ -1,3 +1,4 @@
+import itertools
 import math
 import random
 import sys
@@ -11,9 +12,10 @@ TRIALS = 20000
 SEED = 7
 
 BODY_HEALTH = 20
+BODY_VITALITY = 4
 HEALTH_PER_VITALITY = 10
 DAMAGE_PER_MAIN_ATTRIBUTE = 1
-ARMOR_VITALITY_PER_PIECE = 2
+KIT_VITALITY_PER_PIECE = 2
 ARMOR_CONSTANT = 60
 BASE_SPREAD = 0.10
 
@@ -34,6 +36,10 @@ CRIT_CHANCES_SHOWN = (0.05, 0.15, 0.25)
 
 SWORD_DAMAGE = 10
 BOW_DAMAGE = 10
+UNARMED_DAMAGE = 5
+ZONE_HEAD = 1.5
+ZONE_TORSO = 1.0
+ZONE_LIMB = 0.75
 SWORD_CHAIN = (1.0, 1.0, 1.5)
 BOW_QUICK_SHOT = 0.6
 BOW_FULL_DRAW = 2.2
@@ -118,8 +124,16 @@ def main_attribute(tier: int, main_share: float) -> float:
     return typical_attributes(tier) * main_share
 
 
+def armor_piece_vitality(tier: int) -> int:
+    return round(grown(KIT_VITALITY_PER_PIECE, tier)) - BODY_VITALITY // len(ARMOR_BY_WEIGHT["heavy"])
+
+
 def armor_vitality(tier: int) -> int:
-    return len(ARMOR_BY_WEIGHT["heavy"]) * round(grown(ARMOR_VITALITY_PER_PIECE, tier))
+    return BODY_VITALITY + len(ARMOR_BY_WEIGHT["heavy"]) * armor_piece_vitality(tier)
+
+
+def bare_health() -> float:
+    return BODY_HEALTH + HEALTH_PER_VITALITY * BODY_VITALITY
 
 
 def vitality(tier: int, main_share: float) -> float:
@@ -140,6 +154,39 @@ def armor(build: Build, tier: int) -> float:
 
 def armor_reduction(armor_value: float, attacker_tier: int) -> float:
     return armor_value / (armor_value + grown(ARMOR_CONSTANT, attacker_tier))
+
+
+def outgoing_damage(weapon: float, attribute: float, action: float, state: float, zone: float, spread: float, crit: bool) -> float:
+    return (weapon + DAMAGE_PER_MAIN_ATTRIBUTE * attribute) * action * state * zone * spread * (CRIT_MULTIPLIER if crit else 1.0)
+
+
+def taken_damage(outgoing: float, armor_value: float, attacker_tier: int, shield_share: float) -> float:
+    return outgoing * (1 - shield_share) * (1 - armor_reduction(armor_value, attacker_tier))
+
+
+CASE_WEAPONS = (UNARMED_DAMAGE, SWORD_DAMAGE, 26.0)
+CASE_ATTRIBUTES = (0.0, 2.7)
+CASE_ACTIONS = (0.5, 1.0, 2.2)
+CASE_ZONES = (ZONE_LIMB, ZONE_TORSO, ZONE_HEAD)
+CASE_SPREADS = (1 - DAMAGE_SPREAD, 1 + DAMAGE_SPREAD)
+CASE_CRITS = (False, True)
+CASE_ARMORS = (0.0, 28.0)
+CASE_TIERS = (1, 3)
+CASE_SHIELDS = (0.0, 0.5)
+
+
+def formula_cases() -> str:
+    lines = []
+    grid = itertools.product(
+        CASE_WEAPONS, CASE_ATTRIBUTES, CASE_ACTIONS, CASE_ZONES, CASE_SPREADS, CASE_CRITS, CASE_ARMORS, CASE_TIERS, CASE_SHIELDS
+    )
+    for weapon, attribute, action, zone, spread, crit, armor_value, tier, shield in grid:
+        out = outgoing_damage(weapon, attribute, action, 1.0, zone, spread, crit)
+        taken = taken_damage(out, armor_value, tier, shield)
+        lines.append(
+            f"{weapon:g} {attribute:g} {action:g} {zone:g} {spread:g} {int(crit)} {armor_value:g} {tier} {shield:g} {out:.6f} {taken:.6f}"
+        )
+    return "\n".join(lines) + "\n"
 
 
 def base_range(base: float, tier: int) -> tuple[float, float]:
@@ -273,7 +320,7 @@ def base_spread_table() -> str:
             f"Тир {tier}",
             f"{weapon_low:.0f}–{weapon_high:.0f}",
             f"{chest_low:.0f}–{chest_high:.0f}",
-            str(round(grown(ARMOR_VITALITY_PER_PIECE, tier))),
+            str(armor_piece_vitality(tier)),
         ])
     return markdown_table(header, rows)
 
@@ -413,6 +460,15 @@ def targets_table(checked: list[Target]) -> str:
 
 
 def main() -> int:
+    if len(sys.argv) == 2 and sys.argv[1] == "--cases":
+        sys.stdout.write(formula_cases())
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-cases":
+        with open(sys.argv[2], encoding="utf-8", newline="") as stored:
+            fresh = stored.read().replace("\r\n", "\n") == formula_cases()
+        if not fresh:
+            print(f"{sys.argv[2]} is stale: python tools/combat_balance.py --cases > {sys.argv[2]}")
+        return 0 if fresh else 1
     checked = targets()
     sections = [
         ("Атрибутов на предмете", attribute_table()),

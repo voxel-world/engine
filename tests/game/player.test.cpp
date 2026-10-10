@@ -62,7 +62,7 @@ TEST_CASE("a second fighter obeys frames written from outside, not the keyboard"
     game_world g;
     const auto player   = g.spawn_controlled();
     const auto skeleton = g.world.system<game::fighter_system>().spawn(
-        {.body = "p_skeleton", .arms = game::loadout::melee, .dodges = false}
+        game::skeleton_recipe
     );
     const game::fighter_view puppet{g.world, skeleton};
     REQUIRE(puppet.hands().has_weapon());

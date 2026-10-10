@@ -46,6 +46,7 @@ auto fighter_system::spawn(
     if (!world_->has<control_component>(fighter)) {
         world_->modify(fighter).with<control_component>();
     }
+    world_->system<combat_system>().enlist(fighter, recipe.side, recipe.health, recipe.stats);
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);
     }

@@ -26,6 +26,7 @@ struct projectile_launch final {
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 1.0f};
     ecs::entity owner;
+    strike_weight weight;
 };
 
 struct projectile_hit final {
@@ -36,6 +37,8 @@ struct projectile_hit final {
     vec3f point{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 0.0f};
     body_zone zone = body_zone::none;
+    float32 multiplier = 1.0f;
+    strike_power power = strike_power::light;
 };
 
 struct projectile_component final {
@@ -67,6 +70,7 @@ private:
     vec3f velocity_{0.0f, 0.0f, 0.0f};
     vec3f held_at_{0.0f, 0.0f, 0.0f};
     quat held_turn_{0.0f, 0.0f, 0.0f, 1.0f};
+    strike_weight weight_;
     float32 age_seconds_ = 0.0f;
     bool stuck_          = false;
 };
