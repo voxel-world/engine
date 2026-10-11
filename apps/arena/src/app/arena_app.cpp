@@ -283,6 +283,14 @@ auto arena_app::render(
                 }
             }
         );
+        world.for_each<game::brain_component>([&](ecs::entity, const game::brain_component& mind) {
+            constexpr float32 mark = 3.0f;
+            for (const vec3f& at : mind.get_path()) {
+                renderer.draw_box(
+                    at - vec3f{mark * 0.5f, 0.0f, mark * 0.5f}, {mark, mark, mark}, colors::green_8
+                );
+            }
+        });
         if (is_player_placed_()) {
             const auto& body  = world.get<ecs::rigid_body_component>(player_);
             const auto& probe = body.get_ride_probe();

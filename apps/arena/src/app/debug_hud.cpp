@@ -646,7 +646,7 @@ auto render_debug_hud(
     auto& world = engine.get_world();
     const bool thinking = !skeletons.empty() && world.has<game::brain_component>(skeletons.front());
     ImGui::TextDisabled("F1  cursor");
-    ImGui::TextDisabled("F2  boxes (%s)", show_colliders ? "on" : "off");
+    ImGui::TextDisabled("F2  boxes and paths (%s)", show_colliders ? "on" : "off");
     ImGui::TextDisabled("F6  everyone to posts");
     ImGui::TextDisabled("F7  revive all");
     ImGui::TextDisabled("F8  skeleton body");

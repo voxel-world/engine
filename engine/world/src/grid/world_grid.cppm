@@ -90,6 +90,7 @@ private:
     [[nodiscard]] auto chunk_holding_(vec3i at) const -> const chunk*;
     [[nodiscard]] auto chunk_holding_(vec3i at) -> chunk*;
     auto set_cover_(vec3i support, uint8 form) -> void;
+    auto renew_seam_(vec3i chunk_coord) -> void;
     auto note_occupancy_change_(const occupancy_change& change) -> void;
 
     world* world_;

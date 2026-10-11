@@ -2596,7 +2596,7 @@ TEST_CASE("a brain misses what is behind its back until it comes close or strike
 TEST_CASE("a brain that loses sight walks to where it last saw the enemy and then forgets it", "[game][brain]") {
     duel d;
     const auto skeleton = armed_undead_ahead(d, 260.0F);
-    d.f.world.system<game::brain_system>().grant(skeleton);
+    d.f.world.system<game::brain_system>().grant(skeleton, {.forget_seconds = 1.2F});
     d.f.run_for(0.4F);
     REQUIRE(mind_of(d, skeleton).sees_target());
     const float32 seen_from = along_look(d, skeleton);
@@ -2608,8 +2608,154 @@ TEST_CASE("a brain that loses sight walks to where it last saw the enemy and the
     REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::searching);
     REQUIRE(along_look(d, skeleton) < seen_from - 10.0F);
 
-    d.f.run_for(4.5F);
+    d.f.run_for(1.2F);
     REQUIRE_FALSE(mind_of(d, skeleton).get_target().is_valid());
     REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::idle);
     REQUIRE(d.f.state().vigor().get_health() == d.f.state().vigor().get_max_health());
+}
+
+namespace {
+
+struct stair_site {
+    ecs::world_grid* grid;
+    vec3i feet;
+
+    explicit stair_site(duel& d) : grid{d.f.world.system<ecs::world_grid_system>().grid()} {
+        const vec3f at = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+        const auto cx  = static_cast<int32>(std::floor(at.x / static_cast<float32>(units_per_voxel)));
+        const auto cz  = static_cast<int32>(std::floor(at.z / static_cast<float32>(units_per_voxel)));
+        feet           = {cx, *grid->get_surface_voxel_y(cx, cz) + 1, cz};
+    }
+
+    auto raise(int32 z0, int32 z1, int32 height, voxel with = voxels::gray[8]) const -> void {
+        static_cast<void>(grid->fill_voxels(
+            {feet.x - 3, feet.y, feet.z + z0}, {feet.x + 3, feet.y + height - 1, feet.z + z1}, with
+        ));
+    }
+
+    [[nodiscard]] auto point(int32 x, int32 level, int32 z) const -> vec3f {
+        const auto unit = static_cast<float32>(units_per_voxel);
+        return {
+            (static_cast<float32>(feet.x + x) + 0.5F) * unit, static_cast<float32>(feet.y + level) * unit,
+            (static_cast<float32>(feet.z + z) + 0.5F) * unit,
+        };
+    }
+};
+
+}  // namespace
+
+// см. docs/ENGINE.md#поиск-пути
+TEST_CASE("a path goes straight over open ground and around a wall that stands in the way", "[game][path]") {
+    duel d;
+    const auto* grid = d.f.world.system<ecs::world_grid_system>().grid();
+    game::path_search search;
+    const game::walker_shape walker;
+    const vec3f from = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    const vec3f to   = d.spot_ahead(200.0F);
+    const vec3f side{d.look().z, 0.0F, -d.look().x};
+
+    REQUIRE(search.walks_straight(*grid, walker, from, to));
+
+    wall_ahead(d, 100.0F, voxels::gray[4]);
+    REQUIRE_FALSE(search.walks_straight(*grid, walker, from, to));
+
+    std::vector<vec3f> path;
+    REQUIRE(search.find(*grid, walker, from, to, path) == game::path_outcome::reached);
+    REQUIRE(path.size() > 20);
+    float32 widest = 0.0F;
+    vec3f before   = from;
+    for (const vec3f& at : path) {
+        REQUIRE(math::length(vec3f{at.x - before.x, 0.0F, at.z - before.z}) <= 1.5F * units_per_voxel + 8.0F);
+        REQUIRE(grid->get_voxel(vec3i{
+            static_cast<int32>(std::floor(at.x)), static_cast<int32>(std::floor(at.y + 1.0F)),
+            static_cast<int32>(std::floor(at.z)),
+        }).is_empty());
+        widest = std::max(widest, std::abs(math::dot(at - from, side)));
+        before = at;
+    }
+    REQUIRE(widest > 60.0F);
+    REQUIRE(math::length(path.back() - to) < 2.0F * units_per_voxel);
+}
+
+TEST_CASE("a path climbs stairs to a platform, and without them stops at its foot", "[game][path]") {
+    duel d;
+    const stair_site site{d};
+    game::path_search search;
+    const game::walker_shape walker;
+    site.raise(-16, -16, 1);
+    site.raise(-17, -17, 2);
+    site.raise(-18, -18, 3);
+    site.raise(-26, -19, 4);
+    const vec3f ground = site.point(0, 0, 0);
+    const vec3f top    = site.point(0, 4, -23);
+
+    std::vector<vec3f> path;
+    REQUIRE(search.find(*site.grid, walker, ground, top, path) == game::path_outcome::reached);
+    REQUIRE(path.back().y == Catch::Approx(top.y));
+    REQUIRE_FALSE(search.walks_straight(*site.grid, walker, ground, site.point(0, 0, -30)));
+
+    site.raise(-18, -16, 3, voxels::air);
+    REQUIRE(search.find(*site.grid, walker, ground, top, path) == game::path_outcome::partial);
+    REQUIRE(path.back().y == Catch::Approx(ground.y));
+}
+
+TEST_CASE("a path leaves a platform by its stairs rather than over an edge higher than the walker", "[game][path]") {
+    duel d;
+    const stair_site site{d};
+    game::path_search search;
+    const game::walker_shape walker;
+    site.raise(-16, -16, 1);
+    site.raise(-17, -17, 2);
+    site.raise(-18, -18, 3);
+    site.raise(-26, -19, 4);
+    const vec3f top   = site.point(0, 4, -23);
+    const vec3f aside = site.point(10, 0, -23);
+
+    REQUIRE_FALSE(search.walks_straight(*site.grid, walker, top, aside));
+    std::vector<vec3f> path;
+    REQUIRE(search.find(*site.grid, walker, top, aside, path) == game::path_outcome::reached);
+    const float32 stair_z = site.point(0, 0, -17).z;
+    const bool by_stairs  = std::ranges::any_of(path, [&](const vec3f& at) {
+        return std::abs(at.z - stair_z) < static_cast<float32>(units_per_voxel);
+    });
+    REQUIRE(by_stairs);
+    REQUIRE(path.size() > 15);
+}
+
+TEST_CASE("a brain that knows where the enemy is walks around a wall to strike it", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto skeleton = armed_undead_ahead(d, 200.0F);
+    wall_ahead(d, 100.0F, voxels::gray[4]);
+    d.f.world.system<game::brain_system>().grant(skeleton);
+    d.f.run_for(0.5F);
+    REQUIRE_FALSE(mind_of(d, skeleton).get_target().is_valid());
+
+    static_cast<void>(d.f.world.system<game::combat_system>().land({
+        .attacker = d.f.player, .target = skeleton, .ranged = true,
+    }));
+    d.f.run_for(0.3F);
+    REQUIRE(mind_of(d, skeleton).get_target() == d.f.player);
+    REQUIRE_FALSE(mind_of(d, skeleton).walks_directly());
+    REQUIRE(mind_of(d, skeleton).get_path().size() > 10);
+
+    d.f.ticks_until([&] { return d.f.state().vigor().get_health() < 10000; }, 1200);
+    REQUIRE(d.f.state().vigor().get_health() < 10000);
+}
+
+TEST_CASE("a brain that loses sight behind a wall goes round it and finds the enemy again", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto skeleton = armed_undead_ahead(d, 200.0F);
+    d.f.world.system<game::brain_system>().grant(skeleton);
+    d.f.run_for(0.4F);
+    REQUIRE(mind_of(d, skeleton).sees_target());
+
+    wall_ahead(d, 100.0F, voxels::gray[4]);
+    d.f.run_for(0.4F);
+    REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::searching);
+
+    d.f.ticks_until([&] { return d.f.state().vigor().get_health() < 10000; }, 1200);
+    REQUIRE(d.f.state().vigor().get_health() < 10000);
+    REQUIRE(mind_of(d, skeleton).sees_target());
 }

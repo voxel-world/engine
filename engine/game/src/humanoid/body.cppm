@@ -170,6 +170,10 @@ struct humanoid_component final {
         return dead_;
     }
 
+    [[nodiscard]] auto get_standing_extents() const -> const vec3f& {
+        return standing_extents_;
+    }
+
     [[nodiscard]] auto get_stun_seconds_left() const -> float32 {
         return stun_left_;
     }

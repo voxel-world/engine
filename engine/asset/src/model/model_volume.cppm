@@ -35,6 +35,9 @@ public:
     // см. docs/ENGINE.md#слой-материала
     auto set_voxel(int32 x, int32 y, int32 z, matter value) -> void;
 
+    // см. docs/world.md#шов-после-правки
+    auto mark_changed() -> void;
+
     auto set_voxel(
         vec3i pos, matter value
     ) -> void {

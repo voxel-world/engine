@@ -63,9 +63,23 @@ auto world_grid::set_voxel(
 
     for (const face_direction face : all_face_directions) {
         if (lc[axis_of(face)] == boundary_layer(face, chunk::size)) {
-            refresh_chunk(cc + offset_of(face));
+            renew_seam_(cc + offset_of(face));
         }
     }
+}
+
+// см. docs/world.md#шов-после-правки
+auto world_grid::renew_seam_(
+    vec3i chunk_coord
+) -> void {
+    const auto it = chunks_.find(chunk_coord);
+    if (it == chunks_.end()) {
+        return;
+    }
+    if (const auto& shape = it->second->get_model()) {
+        shape->mark_changed();
+    }
+    refresh_chunk(chunk_coord);
 }
 
 // см. docs/world.md#заливка-коробкой
@@ -119,17 +133,21 @@ auto world_grid::fill_voxels(
         }
     }
 
-    std::vector<vec3i> stale = touched;
+    std::vector<vec3i> seams;
     for (const vec3i cc : touched) {
         for (const face_direction face : all_face_directions) {
             const vec3i beside = cc + offset_of(face);
-            if (std::ranges::find(stale, beside) == stale.end()) {
-                stale.push_back(beside);
+            if (std::ranges::find(touched, beside) == touched.end() &&
+                std::ranges::find(seams, beside) == seams.end()) {
+                seams.push_back(beside);
             }
         }
     }
-    for (const vec3i cc : stale) {
+    for (const vec3i cc : touched) {
         refresh_chunk(cc);
+    }
+    for (const vec3i cc : seams) {
+        renew_seam_(cc);
     }
     return written;
 }

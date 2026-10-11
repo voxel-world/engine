@@ -8,6 +8,8 @@ import vw.world;
 namespace vw::game {
 namespace {
 
+constexpr uint32 searches_per_tick = 2;
+
 auto flat_distance(const vec3f& from, const vec3f& to) -> float32 {
     const float32 x = to.x - from.x;
     const float32 z = to.z - from.z;
@@ -221,7 +223,8 @@ auto brain_system::decide_melee_(
     const bool closing = mind.state_ != brain_state::striking && mind.state_ != brain_state::guarding;
     const float32 near = closing ? profile.strike_range : std::max(profile.reach_range, profile.strike_range);
     mind.wait_left_    = std::max(mind.wait_left_ - delta_time, 0.0f);
-    if (away > near && !swinging) {
+    const bool level = std::abs(target->position.y - self->position.y) <= profile.reach_height;
+    if ((away > near || !level) && !swinging) {
         mind.state_ = brain_state::chasing;
         wish.go_to  = target->position;
         return wish;
@@ -261,16 +264,86 @@ auto brain_system::decide_melee_(
     return wish;
 }
 
+// см. docs/ENGINE.md#поиск-пути
+auto brain_system::way_to_(
+    ecs::entity ent, brain_component& mind, const vec3f& goal, float32 delta_time
+) -> std::optional<vec3f> {
+    const auto* grid = world_->system<ecs::world_grid_system>().grid();
+    const auto* self = place_of_(ent);
+    if (grid == nullptr || self == nullptr) {
+        return goal;
+    }
+    const float32 unit = static_cast<float32>(grid->world_units_per_voxel());
+
+    walker_shape walker;
+    if (const auto* body = world_->try_get<humanoid_component>(ent);
+        body != nullptr && body->get_standing_extents().y > 0.0f) {
+        walker.half_width = body->get_standing_extents().x * 0.5f;
+        walker.height     = body->get_standing_extents().y;
+    } else if (const auto* box = world_->try_get<ecs::box_collider_component>(ent)) {
+        walker.half_width = box->get_extents().x * 0.5f;
+        walker.height     = box->get_extents().y;
+    }
+    if (const auto* legs = world_->try_get<ecs::character_controller_component>(ent)) {
+        walker.leg_voxels = legs->get_leg_voxels();
+    }
+
+    mind.path_wait_ -= delta_time;
+    const bool moved = flat_distance(mind.path_goal_, goal) > unit * 1.5f ||
+        std::abs(mind.path_goal_.y - goal.y) > unit;
+    if ((!mind.path_known_ || mind.path_wait_ <= 0.0f || moved) && searches_left_ > 0) {
+        --searches_left_;
+        mind.path_known_  = true;
+        mind.path_wait_   = mind.profile_.path_seconds;
+        mind.path_goal_   = goal;
+        mind.path_at_     = 0;
+        mind.path_direct_ = paths_.walks_straight(*grid, walker, self->position, goal);
+        mind.path_.clear();
+        if (!mind.path_direct_) {
+            static_cast<void>(paths_.find(*grid, walker, self->position, goal, mind.path_));
+        }
+    }
+    if (!mind.path_known_ || mind.path_direct_) {
+        return goal;
+    }
+
+    const float32 arrive = unit * 0.45f;
+    while (mind.path_at_ < mind.path_.size() &&
+           flat_distance(self->position, mind.path_[mind.path_at_]) < arrive &&
+           std::abs(self->position.y - mind.path_[mind.path_at_].y) < unit) {
+        ++mind.path_at_;
+    }
+    if (mind.path_at_ + 1 < mind.path_.size() &&
+        paths_.walks_straight(*grid, walker, self->position, mind.path_[mind.path_at_ + 1])) {
+        ++mind.path_at_;
+    }
+    if (mind.path_at_ >= mind.path_.size()) {
+        return std::nullopt;
+    }
+    return mind.path_[mind.path_at_];
+}
+
 // см. docs/ENGINE.md#мозг
 auto brain_system::steer_(
-    ecs::entity, brain_component& mind, const brain_wish& wish
-) const -> input_frame {
+    ecs::entity ent, brain_component& mind, const brain_wish& wish, float32 delta_time
+) -> input_frame {
     input_frame frame;
-    if (wish.face) {
+    std::optional<vec3f> aim;
+    if (wish.go_to) {
+        aim = way_to_(ent, mind, *wish.go_to, delta_time);
+    } else {
+        mind.path_known_ = false;
+    }
+
+    const auto* self = place_of_(ent);
+    if (aim && self != nullptr && flat_distance(self->position, *aim) > math::epsilon) {
+        mind.look_yaw_degrees_ =
+            math::degrees(std::atan2(aim->x - self->position.x, aim->z - self->position.z));
+        frame.move_forward = 1.0f;
+    } else if (wish.face && !wish.go_to) {
         mind.look_yaw_degrees_ = math::degrees(std::atan2(wish.face->x, wish.face->z));
     }
     frame.look_yaw_degrees = mind.look_yaw_degrees_;
-    frame.move_forward     = wish.go_to ? 1.0f : 0.0f;
 
     input_action_mask held = 0;
     if (wish.guard) {
@@ -306,6 +379,7 @@ auto brain_system::update(
     );
 
     frames_.clear();
+    searches_left_ = searches_per_tick;
     world_->for_each<brain_component, control_component>(
         [&](ecs::entity ent, brain_component& mind, const control_component&) {
             if (world_->has<surface_placement_component>(ent)) {
@@ -318,7 +392,7 @@ auto brain_system::update(
                     wish = decide_melee_(ent, mind, delta_time);
                     break;
             }
-            frames_.push_back({ent, steer_(ent, mind, wish)});
+            frames_.push_back({ent, steer_(ent, mind, wish, delta_time)});
         }
     );
 

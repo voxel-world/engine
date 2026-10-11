@@ -25,6 +25,7 @@ target_sources(vw_game
             src/combat/resource.cppm
             src/spawn/surface_placement.cppm
             src/spawn/fighter.cppm
+            src/brain/path.cppm
             src/brain/brain.cppm
     PRIVATE
         src/game.cpp
@@ -45,6 +46,7 @@ target_sources(vw_game
         src/combat/resource.cpp
         src/spawn/surface_placement.cpp
         src/spawn/fighter.cpp
+        src/brain/path.cpp
         src/brain/brain.cpp
 )
 

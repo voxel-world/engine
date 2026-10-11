@@ -142,6 +142,17 @@ TEST_CASE("a box fill writes across chunks, skips what is absent and names each 
     CHECK((*noted)[1] == occupancy_change{.chunk = {1, 0, 0}});
 
     REQUIRE(grid.fill_voxels({60, 2, 4}, {67, 3, 5}, voxels::gray[8]) == 0);
+
+    const auto shape_of = [&](vec3i chunk) { return grid.find_chunk(chunk)->get_model()->get_identity(); };
+    const auto beside   = shape_of({1, 0, 0});
+    REQUIRE(grid.fill_voxels({63, 5, 9}, {63, 5, 9}, voxels::gray[8]) == 1);
+    CHECK(shape_of({1, 0, 0}).generation != beside.generation);
+    const auto again = shape_of({1, 0, 0});
+    grid.set_voxel({63 * units, 6 * units, 9 * units}, voxels::gray[8]);
+    CHECK(shape_of({1, 0, 0}).generation != again.generation);
+    const auto inner = shape_of({1, 0, 0});
+    grid.set_voxel({30 * units, 6 * units, 9 * units}, voxels::gray[8]);
+    CHECK(shape_of({1, 0, 0}).generation == inner.generation);
     REQUIRE(grid.fill_voxels({60, 0, 4}, {61, 2, 4}, voxels::gray[4], true) == 2);
     CHECK(at(60, 1, 4) == voxels::gray[4]);
     CHECK(at(60, 2, 4) == voxels::gray[8]);

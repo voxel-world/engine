@@ -6,6 +6,7 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 import :input.mapper;
+export import :brain.path;
 
 // см. docs/ENGINE.md#мозг
 export namespace vw::game {
@@ -34,6 +35,8 @@ struct brain_profile final {
     float32 forget_range         = 1000.0f;
     float32 forget_seconds       = 4.0f;
     float32 arrive_range         = 20.0f;
+    float32 path_seconds         = 0.5f;
+    float32 reach_height         = 20.0f;
     float32 strike_range         = 38.0f;
     float32 reach_range          = 54.0f;
     float32 first_strike_seconds = 0.3f;
@@ -79,12 +82,24 @@ struct brain_component final {
         return last_seen_;
     }
 
+    [[nodiscard]] auto get_path() const -> std::span<const vec3f> {
+        return path_;
+    }
+
+    [[nodiscard]] auto walks_directly() const -> bool {
+        return path_direct_;
+    }
+
 private:
     friend class brain_system;
 
     brain_profile profile_;
     ecs::entity target_;
     vec3f last_seen_{0.0f, 0.0f, 0.0f};
+    vec3f path_goal_{0.0f, 0.0f, 0.0f};
+    std::vector<vec3f> path_;
+    std::size_t path_at_      = 0;
+    float32 path_wait_        = 0.0f;
     float32 unseen_seconds_   = 0.0f;
     float32 sense_wait_       = 0.0f;
     float32 wait_left_        = 0.0f;
@@ -97,6 +112,8 @@ private:
     bool guard_owed_          = false;
     bool combo_owed_          = false;
     bool sees_                = false;
+    bool path_direct_         = false;
+    bool path_known_          = false;
 };
 
 class brain_system final {
@@ -109,6 +126,10 @@ public:
 
     auto grant(ecs::entity fighter, const brain_profile& profile = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
+
+    [[nodiscard]] auto paths() -> path_search& {
+        return paths_;
+    }
 
 private:
     struct seen_fighter {
@@ -130,11 +151,18 @@ private:
     [[nodiscard]] auto clear_between_(const vec3f& from, const vec3f& to) const -> bool;
     [[nodiscard]] auto decide_melee_(ecs::entity ent, brain_component& mind, float32 delta_time) const
         -> brain_wish;
-    [[nodiscard]] auto steer_(ecs::entity ent, brain_component& mind, const brain_wish& wish) const
-        -> input_frame;
+    [[nodiscard]] auto steer_(
+        ecs::entity ent, brain_component& mind, const brain_wish& wish, float32 delta_time
+    ) -> input_frame;
+    [[nodiscard]] auto way_to_(
+        ecs::entity ent, brain_component& mind, const vec3f& goal, float32 delta_time
+    ) -> std::optional<vec3f>;
+
     [[nodiscard]] auto place_of_(ecs::entity fighter) const -> const seen_fighter*;
 
     ecs::world* world_;
+    path_search paths_;
+    uint32 searches_left_ = 0;
     std::vector<seen_fighter> seen_;
     std::vector<written_frame> frames_;
 };

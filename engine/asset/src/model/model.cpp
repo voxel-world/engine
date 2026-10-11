@@ -1210,6 +1210,10 @@ auto model::promote_to_dense(int32 px, int32 py, int32 pz) -> page_type& {
     return page;
 }
 
+auto model::mark_changed() -> void {
+    increment_generation_();
+}
+
 auto model::increment_generation_() -> void {
     identity_ = identity_pool_->next_generation(identity_);
 }
