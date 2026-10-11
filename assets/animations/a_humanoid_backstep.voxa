@@ -18,8 +18,8 @@ track body 60
 track head 60
   channel position
     k 0 0 22 0 ease_out 0 1
-    k 0.1 0 20.6 2 ease_in_out 0 1
-    k 0.5 0 20.6 2 ease_in_out 0 1
+    k 0.1 0 21.7 2.8 ease_in_out 0 1
+    k 0.5 0 21.7 2.8 ease_in_out 0 1
     k 0.62 0 20.8 1.5 ease_in_out 0 1
     k 0.8 0 22 0 linear 0 1
   channel rotation

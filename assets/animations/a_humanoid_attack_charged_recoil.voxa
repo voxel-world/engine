@@ -4,13 +4,13 @@ rig humanoid
 track hand_right 60
   channel position
     k 0 0 10.5 15 ease_out 0 1
-    k 0.08 4 22 6 ease_in_out 0 1
-    k 0.22 9 17.5 1 ease_in_out 0 1
+    k 0.08 9 21.5 6 ease_in_out 0 1
+    k 0.22 10.5 17.5 1 ease_in_out 0 1
     k 0.36 10 14.5 0 linear 0 1
   channel rotation
     k 0 -0.130208 -0.06916 -0.009105 0.98903 ease_out 0 1
-    k 0.08 -0.674664 0.035358 -0.038586 0.736267 ease_in_out 0 1
-    k 0.22 -0.691667 0.018043 -0.019046 0.72174 ease_in_out 0 1
+    k 0.08 -0.674664 0.0353577 -0.0385861 0.736267 ease_in_out 0 1
+    k 0.22 -0.691654 0.0181116 -0.0188998 0.721754 ease_in_out 0 1
     k 0.36 -0.707107 0 0 0.707107 linear 0 1
 
 track hand_left 60

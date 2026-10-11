@@ -50,6 +50,6 @@ track hand_left 60
 track foot_left 60
   channel position
     k 0 -5 3.5 0 ease_out 0 1
-    k 0.1 -5 4.6 -3 ease_in_out 0 1
+    k 0.1 -5.5 3.9 -3.5 ease_in_out 0 1
     k 0.2 -5 3.5 -5 ease_in_out 0 1
     k 0.42 -5 3.5 -5 linear 0 1

@@ -4,43 +4,43 @@ rig humanoid
 track body 60
   channel position
     k 0 0 12.5 0 ease_out 0 1
-    k 0.06 0 11.2 2.5 ease_in_out 0 1
-    k 0.45 0 11.4 2.5 ease_in_out 0 1
+    k 0.06 0 12.1 2.5 ease_in_out 0 1
+    k 0.45 0 12.2 2.5 ease_in_out 0 1
     k 0.6 0 12.5 0 linear 0 1
   channel rotation
     k 0 0 0 0 1 ease_out 0 1
-    k 0.06 0.241922 0 0 0.970296 ease_in_out 0 1
-    k 0.45 0.207912 0 0 0.978148 ease_in_out 0 1
+    k 0.06 0.241922 -0 0 0.970296 ease_in_out 0 1
+    k 0.45 0.207912 -0 0 0.978148 ease_in_out 0 1
     k 0.6 0 0 0 1 linear 0 1
 
 track head 60
   channel position
     k 0 0 22 0 ease_out 0 1
-    k 0.06 0 20.2 6 ease_in_out 0 1
-    k 0.45 0 20.4 5.6 ease_in_out 0 1
+    k 0.06 0 21.1 6 ease_in_out 0 1
+    k 0.45 0 21.2 5.6 ease_in_out 0 1
     k 0.6 0 22 0 linear 0 1
   channel rotation
     k 0 0 0 0 1 ease_out 0 1
-    k 0.06 0.121869 0 0 0.992546 ease_in_out 0 1
-    k 0.45 0.104528 0 0 0.994522 ease_in_out 0 1
+    k 0.06 0.121869 -0 0 0.992546 ease_in_out 0 1
+    k 0.45 0.104528 -0 0 0.994522 ease_in_out 0 1
     k 0.6 0 0 0 1 linear 0 1
 
 track foot_right 60
   channel position
     k 0 5 3.5 0 ease_out 0 1
-    k 0.08 5 4.5 5 ease_in_out 0 1
-    k 0.18 5 3.5 -4 ease_in_out 0 1
-    k 0.28 5 4.5 5 ease_in_out 0 1
-    k 0.38 5 3.5 -4 ease_in_out 0 1
-    k 0.48 5 4.3 3 ease_in_out 0 1
+    k 0.08 5.5 3.5 5 ease_in_out 0 1
+    k 0.18 5.5 4.3 -4 ease_in_out 0 1
+    k 0.28 5.5 3.5 5 ease_in_out 0 1
+    k 0.38 5.5 4.3 -4 ease_in_out 0 1
+    k 0.48 5.5 3.5 3 ease_in_out 0 1
     k 0.6 5 3.5 0 linear 0 1
 
 track foot_left 60
   channel position
     k 0 -5 3.5 0 ease_out 0 1
-    k 0.08 -5 3.5 -5 ease_in_out 0 1
-    k 0.18 -5 4.5 4 ease_in_out 0 1
-    k 0.28 -5 3.5 -5 ease_in_out 0 1
-    k 0.38 -5 4.5 4 ease_in_out 0 1
-    k 0.48 -5 3.5 -3 ease_in_out 0 1
+    k 0.08 -5.5 4.3 -5 ease_in_out 0 1
+    k 0.18 -5.5 3.5 4 ease_in_out 0 1
+    k 0.28 -5.5 4.3 -5 ease_in_out 0 1
+    k 0.38 -5.5 3.5 4 ease_in_out 0 1
+    k 0.48 -5.5 3.5 -3 ease_in_out 0 1
     k 0.6 -5 3.5 0 linear 0 1

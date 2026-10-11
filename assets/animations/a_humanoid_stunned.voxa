@@ -4,39 +4,55 @@ rig humanoid
 track body 60
   channel position
     k 0 0.8 12.1 0.6 ease_in_out 0 1
+    k 0.25 0 11.8 1.6 ease_in_out 0 1
     k 0.5 -0.8 12.1 0.6 ease_in_out 0 1
+    k 0.75 0 12.3 -0.4 ease_in_out 0 1
     k 1 0.8 12.1 0.6 linear 0 1
   channel rotation
     k 0 0.103864 0 -0.043342 0.993647 ease_in_out 0 1
+    k 0.25 0.139173 -0 0 0.990268 ease_in_out 0 1
     k 0.5 0.103864 0 0.043342 0.993647 ease_in_out 0 1
+    k 0.75 0.0610485 -0 0 0.998135 ease_in_out 0 1
     k 1 0.103864 0 -0.043342 0.993647 linear 0 1
 
 track head 60
   channel position
     k 0 1.4 21.2 2.2 ease_in_out 0 1
+    k 0.25 0 20.7 3.8 ease_in_out 0 1
     k 0.5 -1.4 21.2 2.2 ease_in_out 0 1
+    k 0.75 0 21.6 0.6 ease_in_out 0 1
     k 1 1.4 21.2 2.2 linear 0 1
   channel rotation
     k 0 0.186743 0 -0.08538 0.978692 ease_in_out 0 1
+    k 0.25 0.25038 -0 0 0.968148 ease_in_out 0 1
     k 0.5 0.186743 0 0.08538 0.978692 ease_in_out 0 1
+    k 0.75 0.104528 -0 0 0.994522 ease_in_out 0 1
     k 1 0.186743 0 -0.08538 0.978692 linear 0 1
 
 track hand_right 60
   channel position
     k 0 11 12.5 1.5 ease_in_out 0 1
+    k 0.25 10.5 11.8 2.6 ease_in_out 0 1
     k 0.5 10 12.5 1.5 ease_in_out 0 1
+    k 0.75 10.5 13 0.6 ease_in_out 0 1
     k 1 11 12.5 1.5 linear 0 1
   channel rotation
     k 0 -0.622244 0 0 0.782823 ease_in_out 0 1
+    k 0.25 -0.587785 0 -0 0.809017 ease_in_out 0 1
     k 0.5 -0.622244 0 0 0.782823 ease_in_out 0 1
+    k 0.75 -0.656059 0 -0 0.75471 ease_in_out 0 1
     k 1 -0.622244 0 0 0.782823 linear 0 1
 
 track hand_left 60
   channel position
     k 0 -10 12.5 1.5 ease_in_out 0 1
+    k 0.25 -10.5 11.8 2.6 ease_in_out 0 1
     k 0.5 -11 12.5 1.5 ease_in_out 0 1
+    k 0.75 -10.5 13 0.6 ease_in_out 0 1
     k 1 -10 12.5 1.5 linear 0 1
   channel rotation
     k 0 -0.622244 0 0 0.782823 ease_in_out 0 1
+    k 0.25 -0.587785 0 -0 0.809017 ease_in_out 0 1
     k 0.5 -0.622244 0 0 0.782823 ease_in_out 0 1
+    k 0.75 -0.656059 0 -0 0.75471 ease_in_out 0 1
     k 1 -0.622244 0 0 0.782823 linear 0 1
