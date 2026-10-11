@@ -10,6 +10,15 @@ namespace {
 
 constexpr uint32 searches_per_tick = 2;
 
+auto share_of(uint32 seed, uint32 salt) -> float32 {
+    const uint32 mixed = ((seed + 1U) * 2654435761U) ^ ((salt + 1U) * 2246822519U);
+    return static_cast<float32>((mixed >> 8) % 1000U) / 1000.0f;
+}
+
+auto wrapped(float32 angle) -> float32 {
+    return std::atan2(std::sin(angle), std::cos(angle));
+}
+
 auto flat_distance(const vec3f& from, const vec3f& to) -> float32 {
     const float32 x = to.x - from.x;
     const float32 z = to.z - from.z;
@@ -31,7 +40,12 @@ auto brain_system::grant(
     }
     brain_component mind;
     mind.profile_ = profile;
+    if (const auto* placed = world_->try_get<ecs::transform_component>(fighter)) {
+        const vec3f facing     = turned(placed->get_rotation(), {0.0f, 0.0f, 1.0f});
+        mind.look_yaw_degrees_ = math::degrees(std::atan2(facing.x, facing.z));
+    }
     world_->modify(fighter).with(std::move(mind));
+    world_->system<humanoid_system>().keep_watch(fighter, true);
 }
 
 auto brain_system::revoke(
@@ -45,6 +59,7 @@ auto brain_system::revoke(
     rest.look_yaw_degrees = mind->look_yaw_degrees_;
     rest.released         = mind->held_;
     world_->modify(fighter).without<brain_component>();
+    world_->system<humanoid_system>().keep_watch(fighter, false);
     world_->system<control_system>().submit(fighter, rest);
 }
 
@@ -233,7 +248,7 @@ auto brain_system::ally_in_the_way_(
         }
         const vec3f to{other.position.x - self.position.x, 0.0f, other.position.z - self.position.z};
         const float32 gone = math::dot(to, along);
-        if (gone <= 0.0f || gone >= length) {
+        if (gone <= 0.0f || gone >= length - lane_width) {
             continue;
         }
         const vec3f aside = to - along * gone;
@@ -336,13 +351,59 @@ auto brain_system::decide_melee_(
         mind.retreat_left_ = 0.0f;
     }
 
+    // см. docs/ENGINE.md#толпа
+    if (!mind.has_token_) {
+        mind.state_        = brain_state::waiting;
+        mind.combo_owed_   = false;
+        mind.retreat_owed_ = false;
+        mind.series_       = 0;
+        if (swinging || mind.ring_slot_ < 0) {
+            return wish;
+        }
+        const float32 off = flat_distance(mind.ring_anchor_, target->position);
+        const bool holds  = mind.ring_anchored_ && mind.anchored_slot_ == mind.ring_slot_ &&
+            off > crowd_.ring_range * crowd_.ring_inner_share &&
+            off < crowd_.ring_range * crowd_.ring_outer_share;
+        if (!holds) {
+            if (mind.ring_anchored_) {
+                mind.ring_anchored_ = false;
+                mind.ring_delay_    = crowd_.ring_delay_seconds +
+                    (crowd_.ring_delay_spread * share_of(ent.index, mind.strikes_ + 7U));
+            }
+            mind.ring_delay_ -= delta_time;
+            if (mind.ring_delay_ <= 0.0f) {
+                mind.ring_anchor_   = ring_spot_(target->position, mind.ring_slot_, ent);
+                mind.ring_anchored_ = true;
+                mind.anchored_slot_ = mind.ring_slot_;
+            }
+        }
+        if (mind.ring_anchored_ && flat_distance(self->position, mind.ring_anchor_) > profile.arrive_range) {
+            wish.go_to = mind.ring_anchor_;
+        }
+        return wish;
+    }
+    mind.ring_anchored_ = false;
+
     const bool closing = mind.state_ != brain_state::striking && mind.state_ != brain_state::guarding;
     const float32 near = closing ? profile.strike_range : std::max(profile.reach_range, profile.strike_range);
     mind.wait_left_    = std::max(mind.wait_left_ - delta_time, 0.0f);
     const bool level   = std::abs(target->position.y - self->position.y) <= profile.reach_height;
-    if ((away > near || !level) && !swinging) {
+    vec3f goal    = target->position;
+    bool in_place = true;
+    if (mind.flanks_ && closing && away > math::epsilon) {
+        const float32 own = std::atan2(
+            self->position.x - target->position.x, self->position.z - target->position.z
+        );
+        if (std::abs(wrapped(own - mind.approach_yaw_)) > math::radians(crowd_.flank_tolerance_degrees)) {
+            in_place = false;
+            goal     = target->position +
+                vec3f{std::sin(mind.approach_yaw_), 0.0f, std::cos(mind.approach_yaw_)} *
+                (profile.strike_range * 0.9f);
+        }
+    }
+    if ((away > near || !level || !in_place) && !swinging) {
         mind.state_ = brain_state::chasing;
-        wish.go_to  = target->position;
+        wish.go_to  = goal;
         return wish;
     }
 
@@ -362,6 +423,8 @@ auto brain_system::decide_melee_(
         mind.retreat_owed_ = false;
         mind.retreat_left_ = profile.retreat_seconds;
         mind.state_        = brain_state::retreating;
+        mind.has_token_    = false;
+        mind.token_rest_   = crowd_.token_rest_seconds;
         ++mind.retreats_;
         wish.back_off = true;
         wish.guard    = shielded;
@@ -369,6 +432,15 @@ auto brain_system::decide_melee_(
     }
     if (danger.kind == threat_kind::charge) {
         mind.wait_left_ = std::min(mind.wait_left_, profile.react_seconds);
+    }
+
+    // см. docs/ENGINE.md#бой-по-ситуации
+    mind.spacing_ = away < profile.keep_range || (mind.spacing_ && away < profile.keep_until_range);
+    mind.spacing_seconds_ = mind.spacing_ ? mind.spacing_seconds_ + delta_time : 0.0f;
+    if (mind.spacing_ && mind.spacing_seconds_ < profile.keep_seconds) {
+        wish.back_off = true;
+        wish.guard    = shielded;
+        return wish;
     }
 
     if (mind.wait_left_ <= 0.0f && !world_->get<humanoid_component>(ent).is_body_locked() &&
@@ -461,6 +533,7 @@ auto brain_system::steer_(
 ) -> input_frame {
     input_frame frame;
     std::optional<vec3f> aim;
+    note_crowd_(ent);
     if (wish.go_to) {
         aim = way_to_(ent, mind, *wish.go_to, delta_time);
     } else {
@@ -468,10 +541,39 @@ auto brain_system::steer_(
     }
 
     const auto* self = place_of_(ent);
+    paths_.set_crowd({});
     if (aim && self != nullptr && flat_distance(self->position, *aim) > math::epsilon) {
-        mind.look_yaw_degrees_ =
-            math::degrees(std::atan2(aim->x - self->position.x, aim->z - self->position.z));
-        frame.move_forward = 1.0f;
+        const float32 run = flat_distance(self->position, *aim);
+        vec3f heading{(aim->x - self->position.x) / run, 0.0f, (aim->z - self->position.z) / run};
+
+        // см. docs/ENGINE.md#толпа
+        vec3f push{0.0f, 0.0f, 0.0f};
+        for (const auto& other : seen_) {
+            if (other.side != self->side || other.fighter == ent) {
+                continue;
+            }
+            const float32 near = flat_distance(other.position, self->position);
+            if (near > math::epsilon && near < crowd_.separation_range) {
+                const float32 press = (1.0f - (near / crowd_.separation_range)) / near;
+                push = push + vec3f{
+                    self->position.x - other.position.x, 0.0f, self->position.z - other.position.z
+                } * press;
+            }
+        }
+        const vec3f mixed    = heading + push * crowd_.separation_weight;
+        const float32 length = math::length(mixed);
+        const auto* grid     = world_->system<ecs::world_grid_system>().grid();
+        if (length > math::epsilon && math::dot(mixed, heading) / length > 0.2f) {
+            const vec3f aside = mixed * (1.0f / length);
+            const float32 unit =
+                grid != nullptr ? static_cast<float32>(grid->world_units_per_voxel()) : 0.0f;
+            if (grid == nullptr || math::length(push) <= math::epsilon ||
+                paths_.walks_straight(*grid, walker_of_(ent), self->position, self->position + aside * unit)) {
+                heading = aside;
+            }
+        }
+        mind.look_yaw_degrees_ = math::degrees(std::atan2(heading.x, heading.z));
+        frame.move_forward     = 1.0f;
     } else if (wish.face && !wish.go_to) {
         mind.look_yaw_degrees_ = math::degrees(std::atan2(wish.face->x, wish.face->z));
     }
@@ -506,6 +608,141 @@ auto brain_system::steer_(
     return frame;
 }
 
+// см. docs/ENGINE.md#толпа
+auto brain_system::ring_spot_(
+    const vec3f& centre, int32 slot, ecs::entity brain
+) const -> vec3f {
+    const float32 sector = 2.0f * std::numbers::pi_v<float32> /
+        static_cast<float32>(std::max(crowd_.ring_slots, 1U));
+    const float32 turn   = (sector * static_cast<float32>(slot)) +
+        (sector * 0.6f * (share_of(brain.index, 1U) - 0.5f));
+    const float32 reach  = crowd_.ring_range * (0.85f + (0.35f * share_of(brain.index, 2U)));
+    return centre + vec3f{std::sin(turn), 0.0f, std::cos(turn)} * reach;
+}
+
+auto brain_system::note_crowd_(
+    ecs::entity ent
+) -> void {
+    standing_.clear();
+    if (const auto* self = place_of_(ent)) {
+        for (const auto& other : seen_) {
+            if (other.side == self->side && other.fighter != ent) {
+                standing_.push_back(other.position);
+            }
+        }
+    }
+    paths_.set_crowd(standing_);
+}
+
+auto brain_system::share_turns_(
+    float32 delta_time
+) -> void {
+    claims_.clear();
+    world_->for_each<brain_component>([&](ecs::entity ent, brain_component& mind) {
+        mind.token_rest_   = std::max(mind.token_rest_ - delta_time, 0.0f);
+        const auto* self   = place_of_(ent);
+        const auto* target = place_of_(mind.target_);
+        if (self == nullptr || target == nullptr || !mind.sees_ ||
+            mind.profile_.behavior != brain_behavior::melee) {
+            mind.has_token_ = false;
+            mind.ring_slot_ = -1;
+            return;
+        }
+        claims_.push_back({
+            &mind, ent, mind.target_, self->position, target->position,
+            flat_distance(self->position, target->position),
+        });
+    });
+
+    const float32 keeps_within = crowd_.ring_range * 0.8f;
+    std::ranges::sort(claims_, [keeps_within](const turn_claim& a, const turn_claim& b) {
+        if (a.target != b.target) {
+            return a.target.index < b.target.index;
+        }
+        const bool a_keeps = a.mind->has_token_ && a.away < keeps_within;
+        const bool b_keeps = b.mind->has_token_ && b.away < keeps_within;
+        if (a_keeps != b_keeps) {
+            return a_keeps;
+        }
+        const bool a_rests = a.mind->token_rest_ > 0.0f;
+        const bool b_rests = b.mind->token_rest_ > 0.0f;
+        if (a_rests != b_rests) {
+            return b_rests;
+        }
+        if (a.away != b.away) {
+            return a.away < b.away;
+        }
+        return a.brain.index < b.brain.index;
+    });
+
+    const auto slots = static_cast<int32>(std::clamp(crowd_.ring_slots, 1U, 31U));
+    for (std::size_t first = 0; first < claims_.size();) {
+        std::size_t last = first;
+        while (last < claims_.size() && claims_[last].target == claims_[first].target) {
+            ++last;
+        }
+
+        uint32 granted = 0;
+        uint32 taken   = 0;
+        std::array<float32, 8> sides{};
+        const float32 spread = math::radians(crowd_.attack_spread_degrees);
+        for (std::size_t at = first; at < last; ++at) {
+            auto& mind      = *claims_[at].mind;
+            mind.has_token_ = granted < crowd_.attackers_per_target;
+            if (mind.has_token_) {
+                const vec3f from = claims_[at].position - claims_[at].target_position;
+                float32 side      = std::atan2(from.x, from.z);
+                const bool chosen = mind.flanks_;
+                mind.flanks_      = false;
+                for (uint32 before = 0; before < granted && before < sides.size(); ++before) {
+                    const float32 apart = wrapped(side - sides[before]);
+                    if (std::abs(apart) < spread) {
+                        const float32 lean = chosen ? wrapped(mind.approach_yaw_ - sides[before]) : apart;
+                        side         = sides[before] + (lean >= 0.0f ? spread : -spread);
+                        mind.flanks_ = true;
+                    }
+                }
+                mind.approach_yaw_ = side;
+                if (granted < sides.size()) {
+                    sides[granted] = side;
+                }
+                ++granted;
+                mind.ring_slot_ = -1;
+            } else if (mind.ring_slot_ >= 0 && mind.ring_slot_ < slots &&
+                       (taken & (1U << mind.ring_slot_)) == 0) {
+                taken |= 1U << mind.ring_slot_;
+            } else {
+                mind.ring_slot_ = -1;
+            }
+        }
+        for (std::size_t at = first; at < last; ++at) {
+            auto& mind = *claims_[at].mind;
+            if (mind.has_token_ || mind.ring_slot_ >= 0) {
+                continue;
+            }
+            float32 nearest = std::numeric_limits<float32>::max();
+            for (int32 slot = 0; slot < slots; ++slot) {
+                if ((taken & (1U << slot)) != 0) {
+                    continue;
+                }
+                const float32 away =
+                    flat_distance(
+                        claims_[at].position,
+                        ring_spot_(claims_[at].target_position, slot, claims_[at].brain)
+                    );
+                if (away < nearest) {
+                    nearest         = away;
+                    mind.ring_slot_ = slot;
+                }
+            }
+            if (mind.ring_slot_ >= 0) {
+                taken |= 1U << mind.ring_slot_;
+            }
+        }
+        first = last;
+    }
+}
+
 auto brain_system::update(
     float32 delta_time
 ) -> void {
@@ -522,6 +759,15 @@ auto brain_system::update(
         }
     );
 
+    world_->for_each<brain_component, control_component>(
+        [&](ecs::entity ent, brain_component& mind, const control_component&) {
+            if (!world_->has<surface_placement_component>(ent)) {
+                sense_(ent, mind, delta_time);
+            }
+        }
+    );
+    share_turns_(delta_time);
+
     frames_.clear();
     searches_left_ = searches_per_tick;
     world_->for_each<brain_component, control_component>(
@@ -529,7 +775,6 @@ auto brain_system::update(
             if (world_->has<surface_placement_component>(ent)) {
                 return;
             }
-            sense_(ent, mind, delta_time);
             brain_wish wish;
             switch (mind.profile_.behavior) {
                 case brain_behavior::melee:

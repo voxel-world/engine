@@ -2867,3 +2867,221 @@ TEST_CASE("a brain under a drawn bow raises its shield and keeps walking at the 
     d.f.run_for(1.0F);
     REQUIRE(mind_of(d, skeleton).get_state() != game::brain_state::guarding);
 }
+
+// см. docs/ENGINE.md#толпа
+TEST_CASE("no more than two brains press one enemy at a time, and the rest wait in a ring", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    auto& brains = d.f.world.system<game::brain_system>();
+    std::vector<ecs::entity> pack;
+    for (const float32 aside : {-45.0F, -15.0F, 15.0F, 45.0F}) {
+        auto recipe = game::skeleton_recipe;
+        recipe.body = "p_humanoid";
+        const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
+        d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(150.0F, aside));
+        d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+        pack.push_back(one);
+    }
+    d.f.run_for(0.4F);
+    for (const auto one : pack) {
+        brains.grant(one, {.retreat_every = 0});
+    }
+
+    const auto holders = [&] {
+        return std::ranges::count_if(pack, [&](ecs::entity one) { return mind_of(d, one).holds_token(); });
+    };
+    bool two_at_once = false;
+    for (int32 tick = 0; tick < 500; ++tick) {
+        d.f.tick();
+        REQUIRE(holders() <= 2);
+        two_at_once = two_at_once || holders() == 2;
+    }
+    REQUIRE(two_at_once);
+    REQUIRE(d.f.state().vigor().get_health() < 100000);
+
+    const vec3f centre = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    for (const auto one : pack) {
+        const vec3f at     = d.f.world.get<ecs::transform_component>(one).get_position();
+        const float32 away = math::length(vec3f{at.x - centre.x, 0.0F, at.z - centre.z});
+        if (mind_of(d, one).holds_token()) {
+            REQUIRE(away < 70.0F);
+        } else {
+            REQUIRE(mind_of(d, one).get_state() == game::brain_state::waiting);
+            REQUIRE(mind_of(d, one).get_strike_count() == 0);
+            REQUIRE(away > 75.0F);
+            REQUIRE(away < 130.0F);
+        }
+    }
+}
+
+TEST_CASE("a brain that steps back gives its turn to one that waited", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    auto& brains = d.f.world.system<game::brain_system>();
+    brains.crowd().attackers_per_target = 1;
+    std::vector<ecs::entity> pack;
+    for (const float32 aside : {-20.0F, 20.0F}) {
+        auto recipe = game::skeleton_recipe;
+        recipe.body = "p_humanoid";
+        const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
+        d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(120.0F, aside));
+        d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+        pack.push_back(one);
+    }
+    d.f.run_for(0.4F);
+    for (const auto one : pack) {
+        brains.grant(one, {.combo_every = 0, .retreat_every = 1});
+    }
+
+    std::array<bool, 2> pressed{};
+    for (int32 tick = 0; tick < 1500 && !(pressed[0] && pressed[1]); ++tick) {
+        d.f.tick();
+        REQUIRE((mind_of(d, pack[0]).holds_token() && mind_of(d, pack[1]).holds_token()) == false);
+        pressed[0] = pressed[0] || mind_of(d, pack[0]).get_strike_count() > 0;
+        pressed[1] = pressed[1] || mind_of(d, pack[1]).get_strike_count() > 0;
+    }
+    REQUIRE(pressed[0]);
+    REQUIRE(pressed[1]);
+}
+
+TEST_CASE("a path goes round a fighter that stands in the way", "[game][path]") {
+    duel d;
+    const auto* grid = d.f.world.system<ecs::world_grid_system>().grid();
+    game::path_search search;
+    const game::walker_shape walker;
+    const vec3f from = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    const vec3f to   = d.spot_ahead(120.0F);
+    const std::array<vec3f, 1> standing{d.spot_ahead(60.0F)};
+
+    REQUIRE(search.walks_straight(*grid, walker, from, to));
+    search.set_crowd(standing);
+    REQUIRE_FALSE(search.walks_straight(*grid, walker, from, to));
+
+    std::vector<vec3f> path;
+    REQUIRE(search.find(*grid, walker, from, to, path) == game::path_outcome::reached);
+    for (const vec3f& at : path) {
+        REQUIRE(math::length(vec3f{at.x - standing[0].x, 0.0F, at.z - standing[0].z}) > 0.7F * units_per_voxel);
+    }
+}
+
+namespace {
+
+auto pack_ahead(duel& d, std::initializer_list<std::pair<float32, float32>> spots) -> std::vector<ecs::entity> {
+    std::vector<ecs::entity> pack;
+    for (const auto& [ahead, aside] : spots) {
+        auto recipe = game::skeleton_recipe;
+        recipe.body = "p_humanoid";
+        const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
+        d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(ahead, aside));
+        d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+        pack.push_back(one);
+    }
+    d.f.run_for(0.4F);
+    return pack;
+}
+
+auto flat_spot(const duel& d, ecs::entity fighter) -> vec3f {
+    const vec3f at = d.f.world.get<ecs::transform_component>(fighter).get_position();
+    return {at.x, 0.0F, at.z};
+}
+
+}  // namespace
+
+TEST_CASE("brains that wait do not shadow every step of the enemy, only a real move", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    auto& brains    = d.f.world.system<game::brain_system>();
+    const auto pack = pack_ahead(d, {{150.0F, -45.0F}, {150.0F, -15.0F}, {150.0F, 15.0F}, {150.0F, 45.0F}});
+    for (const auto one : pack) {
+        brains.grant(one, {.strike_pause_seconds = 60.0F, .retreat_every = 0});
+    }
+    d.f.run_for(7.0F);
+
+    std::vector<ecs::entity> waiting;
+    for (const auto one : pack) {
+        if (!mind_of(d, one).holds_token()) {
+            waiting.push_back(one);
+        }
+    }
+    REQUIRE(waiting.size() == 2);
+    const std::array<vec3f, 2> stood{flat_spot(d, waiting[0]), flat_spot(d, waiting[1])};
+    REQUIRE(math::length(stood[0] - stood[1]) > 30.0F);
+    for (const auto one : waiting) {
+        const auto& placed = d.f.world.get<ecs::transform_component>(one);
+        const vec3f facing = placed.get_world_matrix() * vec3f{0.0F, 0.0F, 1.0F} -
+            placed.get_world_matrix() * vec3f{0.0F, 0.0F, 0.0F};
+        const vec3f toward = math::normalize(flat_spot(d, d.f.player) - flat_spot(d, one));
+        REQUIRE(math::dot(math::normalize(vec3f{facing.x, 0.0F, facing.z}), toward) > 0.9F);
+    }
+
+    auto& moved      = d.f.world.system<ecs::transform_system>();
+    const vec3f home = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    moved.modify(d.f.player).set_position(home + vec3f{d.look().z, 0.0F, -d.look().x} * 14.0F);
+    d.f.run_for(2.5F);
+    REQUIRE(math::length(flat_spot(d, waiting[0]) - stood[0]) < 4.0F);
+    REQUIRE(math::length(flat_spot(d, waiting[1]) - stood[1]) < 4.0F);
+
+    moved.modify(d.f.player).set_position(home - d.look() * 170.0F);
+    d.f.run_for(6.0F);
+    const bool followed = std::ranges::any_of(pack, [&](ecs::entity one) {
+        return !mind_of(d, one).holds_token() &&
+            math::length(flat_spot(d, one) - flat_spot(d, d.f.player)) < 165.0F;
+    });
+    REQUIRE(followed);
+}
+
+TEST_CASE("two brains with a turn come at the enemy from different sides", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    auto& brains    = d.f.world.system<game::brain_system>();
+    const auto pack = pack_ahead(d, {{120.0F, 0.0F}, {160.0F, 0.0F}});
+    for (const auto one : pack) {
+        brains.grant(one, {.retreat_every = 0});
+    }
+
+    d.f.ticks_until([&] {
+        return mind_of(d, pack[0]).get_strike_count() > 0 && mind_of(d, pack[1]).get_strike_count() > 0;
+    }, 1200);
+    REQUIRE(mind_of(d, pack[0]).get_strike_count() > 0);
+    REQUIRE(mind_of(d, pack[1]).get_strike_count() > 0);
+
+    const vec3f centre = flat_spot(d, d.f.player);
+    const vec3f one    = math::normalize(flat_spot(d, pack[0]) - centre);
+    const vec3f two    = math::normalize(flat_spot(d, pack[1]) - centre);
+    REQUIRE(math::dot(one, two) < std::cos(math::radians(40.0F)));
+}
+
+TEST_CASE("a brain keeps the distance of a strike instead of pressing into the enemy's body", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    const auto skeleton = armed_undead_ahead(d, 60.0F);
+    d.f.world.system<game::brain_system>().grant(skeleton, {.retreat_every = 0});
+    const auto its = [&] { return game::fighter_view{d.f.world, skeleton}; };
+
+    int32 resting = 0;
+    int32 pressed = 0;
+    for (int32 tick = 0; tick < 700; ++tick) {
+        d.f.tick();
+        const float32 away = math::length(flat_spot(d, skeleton) - flat_spot(d, d.f.player));
+        if (!its().sword().is_swinging() && mind_of(d, skeleton).get_strike_count() >= 2) {
+            ++resting;
+            pressed += away < 18.0F ? 1 : 0;
+        }
+    }
+    REQUIRE(mind_of(d, skeleton).get_strike_count() >= 4);
+    REQUIRE(resting > 60);
+    REQUIRE(pressed * 2 < resting);
+    REQUIRE(d.f.state().vigor().get_health() < 100000);
+
+    float32 settled = 0.0F;
+    int32 samples   = 0;
+    for (int32 tick = 0; tick < 300; ++tick) {
+        d.f.tick();
+        if (!its().sword().is_swinging() && mind_of(d, skeleton).get_state() == game::brain_state::striking) {
+            settled += math::length(flat_spot(d, skeleton) - flat_spot(d, d.f.player));
+            ++samples;
+        }
+    }
+    REQUIRE(samples > 0);
+    REQUIRE(settled / static_cast<float32>(samples) > 19.0F);
+}

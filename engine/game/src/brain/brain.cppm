@@ -24,6 +24,7 @@ enum class brain_state : uint8 {
     guarding,
     searching,
     retreating,
+    waiting,
 };
 
 struct brain_profile final {
@@ -40,6 +41,9 @@ struct brain_profile final {
     float32 reach_height         = 20.0f;
     float32 strike_range         = 38.0f;
     float32 reach_range          = 54.0f;
+    float32 keep_range           = 24.0f;
+    float32 keep_until_range     = 31.0f;
+    float32 keep_seconds         = 0.7f;
     float32 first_strike_seconds = 0.3f;
     float32 strike_pause_seconds = 1.4f;
     uint32 heavy_every           = 3;
@@ -55,6 +59,24 @@ struct brain_profile final {
     float32 ally_lane_width      = 14.0f;
 
     [[nodiscard]] auto operator==(const brain_profile&) const -> bool = default;
+};
+
+// см. docs/ENGINE.md#толпа
+struct brain_crowd final {
+    uint32 attackers_per_target = 2;
+    uint32 ring_slots           = 8;
+    float32 ring_range          = 100.0f;
+    float32 ring_inner_share    = 0.65f;
+    float32 ring_outer_share    = 1.6f;
+    float32 ring_delay_seconds  = 0.3f;
+    float32 ring_delay_spread   = 0.9f;
+    float32 attack_spread_degrees   = 85.0f;
+    float32 flank_tolerance_degrees = 45.0f;
+    float32 token_rest_seconds  = 2.5f;
+    float32 separation_range    = 26.0f;
+    float32 separation_weight   = 0.8f;
+
+    [[nodiscard]] auto operator==(const brain_crowd&) const -> bool = default;
 };
 
 struct brain_wish final {
@@ -81,6 +103,14 @@ struct brain_component final {
 
     [[nodiscard]] auto get_strike_count() const -> uint32 {
         return strikes_;
+    }
+
+    [[nodiscard]] auto holds_token() const -> bool {
+        return has_token_;
+    }
+
+    [[nodiscard]] auto comes_from_the_side() const -> bool {
+        return flanks_;
     }
 
     [[nodiscard]] auto get_guard_count() const -> uint32 {
@@ -114,6 +144,7 @@ private:
     ecs::entity target_;
     vec3f last_seen_{0.0f, 0.0f, 0.0f};
     vec3f path_goal_{0.0f, 0.0f, 0.0f};
+    vec3f ring_anchor_{0.0f, 0.0f, 0.0f};
     std::vector<vec3f> path_;
     std::size_t path_at_      = 0;
     float32 path_wait_        = 0.0f;
@@ -129,11 +160,21 @@ private:
     uint32 guards_            = 0;
     uint32 retreats_          = 0;
     float32 react_left_       = 0.0f;
+    float32 spacing_seconds_  = 0.0f;
+    float32 token_rest_       = 0.0f;
+    int32 ring_slot_          = -1;
+    int32 anchored_slot_      = -1;
+    float32 ring_delay_       = 0.0f;
+    float32 approach_yaw_     = 0.0f;
     float32 retreat_left_     = 0.0f;
     input_action_mask held_   = 0;
     brain_state state_        = brain_state::idle;
     bool guards_this_         = false;
     bool guard_walks_         = false;
+    bool has_token_           = false;
+    bool ring_anchored_       = false;
+    bool flanks_              = false;
+    bool spacing_             = false;
     bool retreat_owed_        = false;
     bool combo_owed_          = false;
     bool sees_                = false;
@@ -156,6 +197,10 @@ public:
         return paths_;
     }
 
+    [[nodiscard]] auto crowd() -> brain_crowd& {
+        return crowd_;
+    }
+
 private:
     struct seen_fighter {
         ecs::entity fighter;
@@ -176,6 +221,15 @@ private:
         uint32 id        = 0;
     };
 
+    struct turn_claim {
+        brain_component* mind = nullptr;
+        ecs::entity brain;
+        ecs::entity target;
+        vec3f position{0.0f, 0.0f, 0.0f};
+        vec3f target_position{0.0f, 0.0f, 0.0f};
+        float32 away = 0.0f;
+    };
+
     struct written_frame {
         ecs::entity fighter;
         input_frame frame;
@@ -193,6 +247,9 @@ private:
         const seen_fighter& self, const seen_fighter& target, float32 lane_width
     ) const -> bool;
     [[nodiscard]] auto walker_of_(ecs::entity ent) const -> walker_shape;
+    auto share_turns_(float32 delta_time) -> void;
+    [[nodiscard]] auto ring_spot_(const vec3f& centre, int32 slot, ecs::entity brain) const -> vec3f;
+    auto note_crowd_(ecs::entity ent) -> void;
     [[nodiscard]] auto decide_melee_(ecs::entity ent, brain_component& mind, float32 delta_time) const
         -> brain_wish;
     [[nodiscard]] auto steer_(
@@ -206,6 +263,9 @@ private:
 
     ecs::world* world_;
     path_search paths_;
+    brain_crowd crowd_;
+    std::vector<turn_claim> claims_;
+    std::vector<vec3f> standing_;
     uint32 searches_left_ = 0;
     std::vector<seen_fighter> seen_;
     std::vector<written_frame> frames_;

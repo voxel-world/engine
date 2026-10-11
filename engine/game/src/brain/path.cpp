@@ -15,13 +15,15 @@ constexpr int32 level_cost    = 4;
 // см. docs/ENGINE.md#поиск-пути
 struct ground_reader final {
     const ecs::world_grid* grid;
+    std::span<const vec3f> crowd;
     walker_shape walker;
     float32 unit;
     int32 climb;
     int32 drop;
 
-    ground_reader(const ecs::world_grid& g, const walker_shape& w)
+    ground_reader(const ecs::world_grid& g, const walker_shape& w, std::span<const vec3f> standing)
         : grid{&g}
+        , crowd{standing}
         , walker{w}
         , unit{static_cast<float32>(g.world_units_per_voxel())}
         , climb{std::max(static_cast<int32>(std::floor(w.leg_voxels)), 1)}
@@ -30,6 +32,17 @@ struct ground_reader final {
     [[nodiscard]] auto solid(int32 x, int32 y, int32 z) const -> bool {
         const int32 scale = grid->world_units_per_voxel();
         return !grid->get_voxel(vec3i{x * scale, y * scale, z * scale}).is_empty();
+    }
+
+    [[nodiscard]] auto crowded(const vec3i& cell) const -> bool {
+        const vec3f at = centre(cell);
+        for (const vec3f& body : crowd) {
+            if (std::abs(body.x - at.x) < unit * 0.75f && std::abs(body.z - at.z) < unit * 0.75f &&
+                std::abs(body.y - at.y) < walker.height) {
+                return true;
+            }
+        }
+        return false;
     }
 
     [[nodiscard]] auto centre(const vec3i& cell) const -> vec3f {
@@ -163,10 +176,16 @@ auto gap(const vec3i& from, const vec3i& to) -> int32 {
 
 }  // namespace
 
+auto path_search::set_crowd(
+    std::span<const vec3f> standing
+) -> void {
+    crowd_.assign(standing.begin(), standing.end());
+}
+
 auto path_search::walks_straight(
     const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to
 ) const -> bool {
-    const ground_reader ground{grid, walker};
+    const ground_reader ground{grid, walker, crowd_};
     const auto start = ground.floor_near(from, limits_.floor_search_cells);
     const auto goal  = ground.floor_near(to, limits_.floor_search_cells);
     if (!start || !goal) {
@@ -192,7 +211,7 @@ auto path_search::walks_straight(
             return false;
         }
         const auto next = ground.step(at, x - at.x, z - at.z);
-        if (!next) {
+        if (!next || (*next != *goal && ground.crowded(*next))) {
             return false;
         }
         at = *next;
@@ -207,7 +226,7 @@ auto path_search::find(
     out.clear();
     last_expanded_ = 0;
 
-    const ground_reader ground{grid, walker};
+    const ground_reader ground{grid, walker, crowd_};
     const auto start = ground.floor_near(from, limits_.floor_search_cells);
     if (!start) {
         return path_outcome::none;
@@ -261,7 +280,8 @@ auto path_search::find(
                     continue;
                 }
                 const int32 cost = now.cost + (dx != 0 && dz != 0 ? diagonal_cost : straight_cost) +
-                    (level_cost * std::abs(next->y - now.cell.y));
+                    (level_cost * std::abs(next->y - now.cell.y)) +
+                    (ground.crowded(*next) ? limits_.crowd_cost : 0);
                 const uint64 key = key_of(*next);
                 const auto found = visited_.find(key);
                 if (found != visited_.end() && (found->second.closed || found->second.cost <= cost)) {

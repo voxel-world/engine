@@ -469,6 +469,14 @@ auto humanoid_system::lean_(
     pose.set_position({0.0f, orders.lift + model_lift, 0.0f});
 }
 
+auto humanoid_system::keep_watch(
+    ecs::entity fighter, bool watchful
+) -> void {
+    if (auto* state = world_->try_get<humanoid_component>(fighter)) {
+        state->watchful_ = watchful;
+    }
+}
+
 auto humanoid_system::lowest_point(
     const humanoid_component& state, const quat& turn
 ) const -> float32 {
@@ -735,6 +743,8 @@ auto humanoid_system::update(
                     .set_turn_degrees_per_second(tuning_.run_turn_degrees_per_second);
                 if (steering) {
                     controller.set_facing_direction(heading.move_dir);
+                } else if (state.watchful_ && !state.body_locked_) {
+                    controller.set_facing_direction(heading.forward);
                 }
             }
 

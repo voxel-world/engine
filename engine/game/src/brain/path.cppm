@@ -22,6 +22,7 @@ struct path_limits final {
     int32 reach_cells        = 96;
     int32 straight_cells     = 40;
     int32 floor_search_cells = 6;
+    int32 crowd_cost         = 30;
 
     [[nodiscard]] auto operator==(const path_limits&) const -> bool = default;
 };
@@ -42,6 +43,9 @@ public:
     [[nodiscard]] auto walks_straight(
         const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to
     ) const -> bool;
+
+    // см. docs/ENGINE.md#толпа
+    auto set_crowd(std::span<const vec3f> standing) -> void;
 
     [[nodiscard]] auto limits() -> path_limits& {
         return limits_;
@@ -71,6 +75,7 @@ private:
     path_limits limits_;
     std::unordered_map<uint64, visited_cell> visited_;
     std::vector<open_cell> open_;
+    std::vector<vec3f> crowd_;
     uint32 last_expanded_ = 0;
 };
 

@@ -170,6 +170,10 @@ struct humanoid_component final {
         return dead_;
     }
 
+    [[nodiscard]] auto is_watchful() const -> bool {
+        return watchful_;
+    }
+
     [[nodiscard]] auto get_standing_extents() const -> const vec3f& {
         return standing_extents_;
     }
@@ -296,6 +300,7 @@ private:
 
     vec3f previous_planar_velocity_{0.0f, 0.0f, 0.0f};
     vec3f standing_extents_{0.0f, 0.0f, 0.0f};
+    bool watchful_ = false;
     vec3f standing_offset_{0.0f, 0.0f, 0.0f};
     float32 lean_forward_degrees_ = 0.0f;
     float32 lean_right_degrees_   = 0.0f;
@@ -368,6 +373,9 @@ public:
 
     [[nodiscard]] auto spawn(std::string_view body_prefab = humanoid_prefab) -> ecs::entity;
     auto wear(ecs::entity fighter, std::string_view body_prefab) -> bool;
+
+    // см. docs/ENGINE.md#толпа
+    auto keep_watch(ecs::entity fighter, bool watchful) -> void;
 
     [[nodiscard]] auto lowest_point(const humanoid_component& state, const quat& turn) const
         -> float32;
