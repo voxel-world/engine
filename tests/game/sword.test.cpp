@@ -2518,3 +2518,98 @@ TEST_CASE("a fallen fighter's body is low until it rises", "[game][combat]") {
     REQUIRE(reactions.revive(target));
     REQUIRE(box().get_extents().y == upright.y);
 }
+
+namespace {
+
+auto wall_ahead(duel& d, float32 ahead, voxel with) -> void {
+    const vec3f at   = d.spot_ahead(ahead);
+    const vec3f side = vec3f{d.look().z, 0.0F, -d.look().x};
+    auto* grid       = d.f.world.system<ecs::world_grid_system>().grid();
+    const auto cell  = [&](const vec3f& point) {
+        return vec3i{
+            static_cast<int32>(std::floor(point.x / static_cast<float32>(units_per_voxel))),
+            static_cast<int32>(std::floor(point.y / static_cast<float32>(units_per_voxel))),
+            static_cast<int32>(std::floor(point.z / static_cast<float32>(units_per_voxel))),
+        };
+    };
+    const vec3i one = cell(at - side * 60.0F);
+    const vec3i two = cell(at + side * 60.0F);
+    const vec3i low{std::min(one.x, two.x), one.y, std::min(one.z, two.z)};
+    const vec3i high{std::max(one.x, two.x), one.y + 7, std::max(one.z, two.z)};
+    static_cast<void>(grid->fill_voxels(low, high, with));
+}
+
+auto turn_away(duel& d, ecs::entity fighter) -> void {
+    d.f.world.system<ecs::transform_system>().modify(fighter).set_rotation(math::quat_look_y(d.look()));
+    d.f.world.system<ecs::character_controller_system>().modify(fighter).set_facing_direction(d.look());
+}
+
+auto mind_of(const duel& d, ecs::entity fighter) -> const game::brain_component& {
+    return d.f.world.get<game::brain_component>(fighter);
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#восприятие
+TEST_CASE("a brain does not see through a wall and notices the enemy once the wall is gone", "[game][brain]") {
+    duel d;
+    const auto skeleton = armed_undead_ahead(d, 200.0F);
+    wall_ahead(d, 100.0F, voxels::gray[4]);
+    d.f.world.system<game::brain_system>().grant(skeleton);
+    const float32 stood_at = along_look(d, skeleton);
+
+    d.f.run_for(1.0F);
+    REQUIRE_FALSE(mind_of(d, skeleton).get_target().is_valid());
+    REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::idle);
+    REQUIRE(along_look(d, skeleton) == Catch::Approx(stood_at).margin(1.0F));
+
+    wall_ahead(d, 100.0F, voxels::air);
+    d.f.run_for(0.5F);
+    REQUIRE(mind_of(d, skeleton).get_target() == d.f.player);
+    REQUIRE(mind_of(d, skeleton).sees_target());
+    REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::chasing);
+}
+
+TEST_CASE("a brain misses what is behind its back until it comes close or strikes", "[game][brain]") {
+    duel d;
+    const auto skeleton = armed_undead_ahead(d, 200.0F);
+    turn_away(d, skeleton);
+    d.f.world.system<game::brain_system>().grant(skeleton);
+
+    d.f.run_for(0.4F);
+    REQUIRE_FALSE(mind_of(d, skeleton).get_target().is_valid());
+
+    static_cast<void>(d.f.world.system<game::combat_system>().land({
+        .attacker = d.f.player, .target = skeleton, .ranged = true,
+    }));
+    d.f.run_for(0.1F);
+    REQUIRE(mind_of(d, skeleton).get_target() == d.f.player);
+
+    duel near;
+    const auto close = armed_undead_ahead(near, 60.0F);
+    turn_away(near, close);
+    near.f.world.system<game::brain_system>().grant(close);
+    near.f.run_for(0.4F);
+    REQUIRE(mind_of(near, close).get_target() == near.f.player);
+}
+
+TEST_CASE("a brain that loses sight walks to where it last saw the enemy and then forgets it", "[game][brain]") {
+    duel d;
+    const auto skeleton = armed_undead_ahead(d, 260.0F);
+    d.f.world.system<game::brain_system>().grant(skeleton);
+    d.f.run_for(0.4F);
+    REQUIRE(mind_of(d, skeleton).sees_target());
+    const float32 seen_from = along_look(d, skeleton);
+
+    wall_ahead(d, 100.0F, voxels::gray[4]);
+    d.f.run_for(0.5F);
+    REQUIRE_FALSE(mind_of(d, skeleton).sees_target());
+    REQUIRE(mind_of(d, skeleton).get_target() == d.f.player);
+    REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::searching);
+    REQUIRE(along_look(d, skeleton) < seen_from - 10.0F);
+
+    d.f.run_for(4.5F);
+    REQUIRE_FALSE(mind_of(d, skeleton).get_target().is_valid());
+    REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::idle);
+    REQUIRE(d.f.state().vigor().get_health() == d.f.state().vigor().get_max_health());
+}

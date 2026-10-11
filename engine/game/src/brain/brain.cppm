@@ -21,12 +21,19 @@ enum class brain_state : uint8 {
     chasing,
     striking,
     guarding,
+    searching,
 };
 
 struct brain_profile final {
     brain_behavior behavior      = brain_behavior::melee;
     float32 sight_range          = 700.0f;
+    float32 sight_half_angle_degrees = 75.0f;
+    float32 notice_range         = 90.0f;
+    float32 eye_height           = 24.0f;
+    float32 sense_seconds        = 0.15f;
     float32 forget_range         = 1000.0f;
+    float32 forget_seconds       = 4.0f;
+    float32 arrive_range         = 20.0f;
     float32 strike_range         = 38.0f;
     float32 reach_range          = 54.0f;
     float32 first_strike_seconds = 0.3f;
@@ -64,11 +71,22 @@ struct brain_component final {
         return strikes_;
     }
 
+    [[nodiscard]] auto sees_target() const -> bool {
+        return sees_;
+    }
+
+    [[nodiscard]] auto get_last_seen() const -> const vec3f& {
+        return last_seen_;
+    }
+
 private:
     friend class brain_system;
 
     brain_profile profile_;
     ecs::entity target_;
+    vec3f last_seen_{0.0f, 0.0f, 0.0f};
+    float32 unseen_seconds_   = 0.0f;
+    float32 sense_wait_       = 0.0f;
     float32 wait_left_        = 0.0f;
     float32 guard_left_       = 0.0f;
     float32 look_yaw_degrees_ = 0.0f;
@@ -78,6 +96,7 @@ private:
     brain_state state_        = brain_state::idle;
     bool guard_owed_          = false;
     bool combo_owed_          = false;
+    bool sees_                = false;
 };
 
 class brain_system final {
@@ -95,6 +114,7 @@ private:
     struct seen_fighter {
         ecs::entity fighter;
         vec3f position;
+        vec3f facing{0.0f, 0.0f, 1.0f};
         uint8 side = 0;
     };
 
@@ -103,7 +123,11 @@ private:
         input_frame frame;
     };
 
-    auto sense_(ecs::entity ent, brain_component& mind) const -> void;
+    auto sense_(ecs::entity ent, brain_component& mind, float32 delta_time) const -> void;
+    [[nodiscard]] auto notices_(
+        const seen_fighter& self, const seen_fighter& other, const brain_profile& profile, bool known
+    ) const -> bool;
+    [[nodiscard]] auto clear_between_(const vec3f& from, const vec3f& to) const -> bool;
     [[nodiscard]] auto decide_melee_(ecs::entity ent, brain_component& mind, float32 delta_time) const
         -> brain_wish;
     [[nodiscard]] auto steer_(ecs::entity ent, brain_component& mind, const brain_wish& wish) const

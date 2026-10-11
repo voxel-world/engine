@@ -53,32 +53,122 @@ auto brain_system::place_of_(
     return found != seen_.end() ? &*found : nullptr;
 }
 
-// см. docs/ENGINE.md#мозг
+// см. docs/ENGINE.md#восприятие
+auto brain_system::clear_between_(
+    const vec3f& from, const vec3f& to
+) const -> bool {
+    const auto* grid = world_->system<ecs::world_grid_system>().grid();
+    if (grid == nullptr) {
+        return true;
+    }
+    const vec3f path     = to - from;
+    const float32 length = math::length(path);
+    const float32 pace   = static_cast<float32>(grid->world_units_per_voxel()) * 0.5f;
+    if (length <= pace) {
+        return true;
+    }
+    const vec3f along = path * (1.0f / length);
+    for (float32 gone = pace; gone < length; gone += pace) {
+        const vec3f at = from + along * gone;
+        const vec3i cell{
+            static_cast<int32>(std::floor(at.x)), static_cast<int32>(std::floor(at.y)),
+            static_cast<int32>(std::floor(at.z))
+        };
+        if (!grid->get_voxel(cell).is_empty()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+auto brain_system::notices_(
+    const seen_fighter& self, const seen_fighter& other, const brain_profile& profile, bool known
+) const -> bool {
+    constexpr float32 chest_height = 14.0f;
+    constexpr float32 head_height  = 24.0f;
+
+    const float32 away = flat_distance(self.position, other.position);
+    if (away > (known ? profile.forget_range : profile.sight_range)) {
+        return false;
+    }
+    if (!known && away > profile.notice_range && away > math::epsilon) {
+        const vec3f toward{other.position.x - self.position.x, 0.0f, other.position.z - self.position.z};
+        const vec3f ahead{self.facing.x, 0.0f, self.facing.z};
+        const float32 faced = math::length(ahead);
+        const float32 edge  = std::cos(math::radians(profile.sight_half_angle_degrees));
+        if (faced > math::epsilon && math::dot(ahead, toward) / (faced * away) < edge) {
+            return false;
+        }
+    }
+
+    const vec3f eye = self.position + vec3f{0.0f, profile.eye_height, 0.0f};
+    return clear_between_(eye, other.position + vec3f{0.0f, chest_height, 0.0f}) ||
+        clear_between_(eye, other.position + vec3f{0.0f, head_height, 0.0f});
+}
+
 auto brain_system::sense_(
-    ecs::entity ent, brain_component& mind
+    ecs::entity ent, brain_component& mind, float32 delta_time
 ) const -> void {
     const auto* self = place_of_(ent);
     if (self == nullptr) {
         mind.target_ = ecs::invalid_entity;
+        mind.sees_   = false;
         return;
     }
+    const auto& profile = mind.profile_;
 
-    if (const auto* kept = place_of_(mind.target_);
-        kept != nullptr &&
-        flat_distance(self->position, kept->position) <= mind.profile_.forget_range) {
-        return;
-    }
-
-    mind.target_    = ecs::invalid_entity;
-    float32 nearest = mind.profile_.sight_range;
-    for (const auto& other : seen_) {
-        if (other.side == self->side) {
+    for (const auto& outcome : world_->system<combat_system>().outcomes()) {
+        if (outcome.target != ent || outcome.result == blow_result::ignored) {
             continue;
         }
-        const float32 away = flat_distance(self->position, other.position);
-        if (away <= nearest) {
-            nearest      = away;
-            mind.target_ = other.fighter;
+        if (const auto* striker = place_of_(outcome.attacker);
+            striker != nullptr && striker->side != self->side) {
+            mind.target_         = outcome.attacker;
+            mind.sees_           = true;
+            mind.last_seen_      = striker->position;
+            mind.unseen_seconds_ = 0.0f;
+        }
+    }
+
+    mind.sense_wait_ -= delta_time;
+    if (mind.sense_wait_ <= 0.0f) {
+        mind.sense_wait_ = profile.sense_seconds;
+
+        const auto* seen = place_of_(mind.target_);
+        if (seen != nullptr && !notices_(*self, *seen, profile, true)) {
+            seen = nullptr;
+        }
+        if (seen == nullptr) {
+            float32 nearest = std::numeric_limits<float32>::max();
+            for (const auto& other : seen_) {
+                if (other.side == self->side) {
+                    continue;
+                }
+                const float32 away = flat_distance(self->position, other.position);
+                if (away < nearest && notices_(*self, other, profile, false)) {
+                    nearest = away;
+                    seen    = &other;
+                }
+            }
+        }
+        mind.sees_ = seen != nullptr;
+        if (seen != nullptr) {
+            mind.target_         = seen->fighter;
+            mind.last_seen_      = seen->position;
+            mind.unseen_seconds_ = 0.0f;
+        }
+    } else if (mind.sees_) {
+        if (const auto* seen = place_of_(mind.target_)) {
+            mind.last_seen_ = seen->position;
+        } else {
+            mind.sees_ = false;
+        }
+    }
+
+    if (!mind.sees_ && mind.target_.is_valid()) {
+        mind.unseen_seconds_ += delta_time;
+        if (place_of_(mind.target_) == nullptr || mind.unseen_seconds_ >= profile.forget_seconds) {
+            mind.target_ = ecs::invalid_entity;
         }
     }
 }
@@ -98,13 +188,29 @@ auto brain_system::decide_melee_(
     }
 
     const auto& profile = mind.profile_;
-    const float32 away  = flat_distance(self->position, target->position);
+    const auto* sword   = world_->try_get<sword_moves_component>(ent);
+    const bool swinging = sword != nullptr && sword->is_swinging();
+
+    // см. docs/ENGINE.md#восприятие
+    if (!mind.sees_) {
+        const float32 left = flat_distance(self->position, mind.last_seen_);
+        mind.state_      = brain_state::searching;
+        mind.guard_left_ = 0.0f;
+        mind.guard_owed_ = false;
+        mind.combo_owed_ = false;
+        if (left > math::epsilon) {
+            wish.face = mind.last_seen_ - self->position;
+        }
+        if (left > profile.arrive_range && !swinging) {
+            wish.go_to = mind.last_seen_;
+        }
+        return wish;
+    }
+
+    const float32 away = flat_distance(self->position, target->position);
     if (away > math::epsilon) {
         wish.face = target->position - self->position;
     }
-
-    const auto* sword   = world_->try_get<sword_moves_component>(ent);
-    const bool swinging = sword != nullptr && sword->is_swinging();
 
     if (mind.guard_left_ > 0.0f) {
         mind.guard_left_ -= delta_time;
@@ -191,7 +297,10 @@ auto brain_system::update(
         [&](ecs::entity ent, const faction_component& side, const humanoid_component& body,
             const ecs::transform_component& placed) {
             if (!body.is_dead() && !world_->has<surface_placement_component>(ent)) {
-                seen_.push_back({ent, placed.get_position(), std::to_underlying(side.get_faction())});
+                seen_.push_back({
+                    ent, placed.get_position(), turned(placed.get_rotation(), {0.0f, 0.0f, 1.0f}),
+                    std::to_underlying(side.get_faction()),
+                });
             }
         }
     );
@@ -202,7 +311,7 @@ auto brain_system::update(
             if (world_->has<surface_placement_component>(ent)) {
                 return;
             }
-            sense_(ent, mind);
+            sense_(ent, mind, delta_time);
             brain_wish wish;
             switch (mind.profile_.behavior) {
                 case brain_behavior::melee:

@@ -662,7 +662,9 @@ auto render_debug_hud(
     health_bar(world, "you", player);
     class_bar(world, player);
 
-    static constexpr std::array<const char*, 4> brain_states{"idle", "chasing", "striking", "guarding"};
+    static constexpr std::array<const char*, 5> brain_states{
+        "idle", "chasing", "striking", "guarding", "searching"
+    };
     uint32 standing = 0;
     for (const ecs::entity skeleton : skeletons) {
         standing += game::fighter_view{world, skeleton}.body().is_dead() ? 0 : 1;
