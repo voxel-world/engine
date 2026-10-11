@@ -46,11 +46,7 @@ arena_app::arena_app(
           }
       ) {
     get_engine().get_debug_tool().set_visible(true);
-    if (const auto atlas = gfx::load_png("assets/ui/ui.png")) {
-        ui_sheet_ = get_engine().get_renderer().sprites().add_sheet(*atlas);
-    } else {
-        log::warn("the interface atlas assets/ui/ui.png did not load");
-    }
+    load_interface_();
     day_night_.set_day_length_seconds(day_length_seconds);
     day_night_.apply(get_engine().get_renderer());
 
@@ -217,6 +213,106 @@ auto arena_app::send_to_posts_() -> void {
     }
 }
 
+// см. docs/ui.md#атлас
+auto arena_app::load_interface_() -> void {
+    constexpr std::string_view sheet_path  = "assets/ui/ui.png";
+    constexpr std::string_view layout_path = "assets/ui/ui.json";
+
+    const auto pixels = gfx::load_png(sheet_path);
+    if (!pixels) {
+        log::warn("the interface sheet {} did not load", sheet_path);
+        return;
+    }
+    std::ifstream file{std::string{layout_path}};
+    const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    auto described = ui::atlas::parse(text);
+    if (!described) {
+        log::warn("the interface layout {} is refused: {}", layout_path, described.error());
+        return;
+    }
+    if (described->size() != vec2i{static_cast<int32>(pixels->width), static_cast<int32>(pixels->height)}) {
+        log::warn(
+            "the interface layout says {}x{}, the sheet is {}x{}", described->size().x,
+            described->size().y, pixels->width, pixels->height
+        );
+        return;
+    }
+
+    auto& sprites = get_engine().get_renderer().sprites();
+    if (ui_sheet_.is_valid()) {
+        sprites.replace_sheet(ui_sheet_, *pixels);
+    } else {
+        ui_sheet_ = sprites.add_sheet(*pixels);
+    }
+    ui_atlas_ = std::move(*described);
+}
+
+auto arena_app::draw_interface_() -> void {
+    if (!ui_sheet_.is_valid() || !ui_atlas_) {
+        return;
+    }
+    auto& renderer    = get_engine().get_renderer();
+    const auto extent = renderer.get_render_extent();
+    const auto shown  = ui::screen::fit({static_cast<float32>(extent.x), static_cast<float32>(extent.y)});
+    ui_canvas_.begin(*ui_atlas_, shown);
+
+    const auto* bar       = ui_atlas_->find("bar");
+    const auto* health    = ui_atlas_->find("fill_health");
+    const auto* energy    = ui_atlas_->find("fill_energy");
+    const auto* rage      = ui_atlas_->find("fill_rage");
+    const auto* slot      = ui_atlas_->find("slot");
+    const auto* crosshair = ui_atlas_->find("crosshair");
+
+    const auto& world = get_engine().get_world();
+    const game::fighter_view fighter{world, player_};
+    const auto share = [](float32 value, float32 most) { return most > 0.0f ? value / most : 0.0f; };
+
+    constexpr float32 gap        = 4.0f;
+    constexpr float32 slot_side  = 16.0f;
+    constexpr float32 bar_width  = 64.0f;
+    constexpr float32 bar_height = 12.0f;
+    constexpr float32 margin     = 6.0f;
+
+    const float32 bars_lift = -(margin + slot_side + gap);
+    const float32 bar_aside = (bar_width + gap) * 0.5f;
+    if (bar != nullptr && health != nullptr) {
+        ui_canvas_.bar(
+            *bar, *health, shown.place(ui::anchor::bottom, {bar_width, bar_height}, {-bar_aside, bars_lift}),
+            share(
+                static_cast<float32>(fighter.vigor().get_health()),
+                static_cast<float32>(fighter.vigor().get_max_health())
+            )
+        );
+    }
+    const auto* resource = fighter.resource().get_kind() == game::resource_kind::rage ? rage : energy;
+    if (bar != nullptr && resource != nullptr) {
+        ui_canvas_.bar(
+            *bar, *resource, shown.place(ui::anchor::bottom, {bar_width, bar_height}, {bar_aside, bars_lift}),
+            share(fighter.resource().get_value(), fighter.resource().get_max())
+        );
+    }
+    if (slot != nullptr) {
+        for (const float32 aside : {-(slot_side + gap), 0.0f, slot_side + gap}) {
+            ui_canvas_.frame(*slot, shown.place(ui::anchor::bottom, {slot_side, slot_side}, {aside, -margin}));
+        }
+    }
+    if (crosshair != nullptr) {
+        const auto size = vec2f{
+            static_cast<float32>(crosshair->size.x), static_cast<float32>(crosshair->size.y)
+        };
+        ui_canvas_.sprite(*crosshair, shown.place(ui::anchor::centre, size));
+    }
+
+    ui_quads_.clear();
+    for (const ui::quad& one : ui_canvas_.quads()) {
+        ui_quads_.push_back({
+            .low = one.low, .high = one.high, .uv_low = one.uv_low, .uv_high = one.uv_high,
+            .tint = one.tint,
+        });
+    }
+    renderer.sprites().submit(ui_sheet_, ui_quads_);
+}
+
 auto arena_app::is_player_placed_() const -> bool {
     return !get_engine().get_world().system<game::surface_placement_system>().is_waiting(player_);
 }
@@ -227,16 +323,6 @@ auto arena_app::render(
     auto& world = get_engine().get_world();
 
     day_night_.tick(delta_time, get_engine().get_renderer());
-    if (ui_sheet_.is_valid()) {
-        constexpr float32 shown_scale = 4.0f;
-        constexpr float32 sheet_side  = 64.0f;
-        const auto extent = get_engine().get_renderer().get_render_extent();
-        const vec2f low{
-            (static_cast<float32>(extent.x) - (sheet_side * shown_scale)) * 0.5f, 24.0f
-        };
-        const gfx::sprite_quad whole{.low = low, .high = low + vec2f{sheet_side, sheet_side} * shown_scale};
-        get_engine().get_renderer().sprites().submit(ui_sheet_, {&whole, 1});
-    }
     ground_->build_some();
     if (ground_->is_built() && !ground_staffed_) {
         staff_ground_();
@@ -324,6 +410,8 @@ auto arena_app::render(
         }
     }
 
+    draw_interface_();
+
     render_debug_hud(
         get_engine(), player_, skeletons_, show_colliders_, mouse_captured_, ground_->built_share()
     );
@@ -351,6 +439,9 @@ auto arena_app::handle_key_press(
             break;
         case plat::keyboard::keys::F2:
             show_colliders_ = !show_colliders_;
+            break;
+        case plat::keyboard::keys::F10:
+            load_interface_();
             break;
         case plat::keyboard::keys::F6:
             if (ground_staffed_) {

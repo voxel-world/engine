@@ -9,6 +9,7 @@ import vw.world;
 import vw.game;
 import vw.platform;
 import vw.gfx;
+import vw.ui;
 
 export namespace vw::arena {
 
@@ -77,6 +78,8 @@ private:
     [[nodiscard]] auto is_player_placed_() const -> bool;
     auto staff_ground_() -> void;
     auto send_to_posts_() -> void;
+    auto load_interface_() -> void;
+    auto draw_interface_() -> void;
 
     asset::vox_parser_plain parser_;
     asset::model_library model_library_;
@@ -99,6 +102,9 @@ private:
     float32 shake_clock_ = 0.0f;
     bool mouse_captured_ = false;
     gfx::sprite_sheet ui_sheet_;
+    std::optional<ui::atlas> ui_atlas_;
+    ui::canvas ui_canvas_;
+    std::vector<gfx::sprite_quad> ui_quads_;
 };
 
 }  // namespace vw::arena

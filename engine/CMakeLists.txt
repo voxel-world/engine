@@ -8,6 +8,7 @@ add_subdirectory(net)
 add_subdirectory(ecs)
 add_subdirectory(world)
 add_subdirectory(game)
+add_subdirectory(ui)
 
 if(NOT VW_BUILD_GFX)
     return()

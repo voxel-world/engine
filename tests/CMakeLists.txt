@@ -206,6 +206,21 @@ vw_use_std_module(game_tests)
 
 catch_discover_tests(game_tests)
 
+add_executable(ui_tests
+    ui/canvas.test.cpp
+)
+
+target_link_libraries(ui_tests PRIVATE
+    vw_core
+    vw_ui
+    Catch2::Catch2WithMain
+)
+
+target_compile_features(ui_tests PRIVATE cxx_std_23)
+vw_use_std_module(ui_tests)
+
+catch_discover_tests(ui_tests)
+
 if(VW_BUILD_GFX)
     add_executable(gfx_tests
         gfx/mesher.test.cpp

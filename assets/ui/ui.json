@@ -1,0 +1,12 @@
+{
+  "size": [64, 64],
+  "regions": {
+    "panel":       { "rect": [0, 0, 24, 24],   "border": [4, 4, 4, 4] },
+    "bar":         { "rect": [24, 0, 24, 8],   "border": [1, 1, 1, 1] },
+    "fill_health": { "rect": [24, 8, 8, 8],    "border": [1, 1, 1, 1] },
+    "fill_energy": { "rect": [32, 8, 8, 8],    "border": [1, 1, 1, 1] },
+    "fill_rage":   { "rect": [40, 8, 8, 8],    "border": [1, 1, 1, 1] },
+    "slot":        { "rect": [24, 16, 16, 16], "border": [2, 2, 2, 2] },
+    "crosshair":   { "rect": [4, 40, 7, 7] }
+  }
+}

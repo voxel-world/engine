@@ -3,14 +3,14 @@
 Воксельный движок на C++23/Vulkan. Движок + ECS + приложение Sculptor (редактор
 вокселей). Описание движка — `docs/ENGINE.md`, продукт — `docs/PRD.md`.
 Подсистемы подробно: `docs/lighting.md` (свет), `docs/rendering.md` (рендер),
-`docs/world.md` (мировая сетка). Что уже оптимизировано, что нет и что станет
+`docs/world.md` (мировая сетка), `docs/ui.md` (интерфейс игры). Что уже оптимизировано, что нет и что станет
 дорого при росте — `docs/optimization.md`. Управление редактором по MCP —
 `docs/mcp.md`. Идущий план пересмотра света, свойств вокселя и отсева —
 `docs/light-plan.md`.
 
 ## Architecture
 
-Всё — именованные модули C++: движок из семи библиотек, игра `vw.game` плюс
+Всё — именованные модули C++: движок из семи библиотек, игра `vw.game`, интерфейс `vw.ui` плюс
 приложения `vw.sculptor` и `vw.arena`. Заголовков движка не существует, только `import`.
 
 - **vw.core** (`engine/core/src/`, таргет `vw_core`) — типы, math, transform,
@@ -33,6 +33,10 @@
   в `game::install_systems`. Здесь же весь игровой ввод: привязки, кадр ввода,
   `input_mapper`. Зависит от `vw.world`, собирается без Vulkan; каталоги по
   слоям бойца (`input/ control/ humanoid/ equipment/ moves/ combat/ spawn/ brain/`)
+- **vw.ui** (`engine/ui/src/`, таргет `vw_ui`) — интерфейс игры: сетка 640×360 с
+  целым масштабом, атлас с разметкой, холст с рамками и полосами. Зависит только
+  от `vw.core`, собирается без Vulkan; рисует его `sprite_renderer` из `vw.gfx`;
+  каталоги `layout/ atlas/ canvas/`
 - **vw.platform** (`engine/platform/src/`, таргет `vw_platform`) — окно, сырой
   ввод, события; GLFW и перевод его кодов живут ровно в одном `.cpp`; каталоги `input/ window/`
 - **vw.gfx** (`engine/gfx/src/`, таргет `vw_gfx`) — рендер на `vk::` через
@@ -51,7 +55,7 @@
 
 Пространства имён: `vw` (core), `vw::spatial` (геометрия), `vw::json`, `vw::asset` (данные
 ассетов), `vw::net` и `vw::net::http` (сеть), `vw::ecs` (реестр, мир, компоненты,
-системы), `vw::game` (игра), `vw::plat` (окно и ввод), `vw::gfx`, `vw::sculptor` и вложенное
+системы), `vw::game` (игра), `vw::ui` (интерфейс игры), `vw::plat` (окно и ввод), `vw::gfx`, `vw::sculptor` и вложенное
 `vw::sculptor::mcp` (сервер MCP). Модуль ≠ namespace: `vw.world` экспортирует `vw::ecs`,
 включая сериализацию сцены в `:scene.*`, а `vw.asset` — одноимённое `vw::asset`.
 
