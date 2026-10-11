@@ -383,25 +383,32 @@ std430 нет диагностики на расхождение: ошибки �
   чтение в шейдере — ничто.
 - **Если разошлись:** чужие цвета, светится не то.
 
-## Адрес углов в нормальной матрице
+## Адрес углов и вспышка в нормальной матрице
 
 - **C++:** `normal_matrix_of` в `resource/combined_buffer.cpp` — столбец 3
   нормальной матрицы (`normal[row, 3]`, float 12…15 в памяти) равен
-  `(0, 0, packed_size, word_offset)` из `instance_corners`
-  (`resource/model_occupancy.cppm`). Трава кладёт те же два числа в
-  `grass_instance::light.xy`.
+  `(flash, 0, packed_size, word_offset)`: адрес — из `instance_corners`
+  (`resource/model_occupancy.cppm`), `flash` — `flash_component::packed()`
+  (`vw.world`, `components/model_component.cppm`), номер цвета палитры в целой
+  части и сила в 256-х долях в дробной. Собирает столбец `instance_shading`.
+  Трава кладёт два числа адреса в `grass_instance::light.xy`.
 - **GLSL:** `normalMatrix[3]` → `fragInstanceLight` (location 8) в `voxel.vert`;
-  `grass.vert` собирает `vec4(0, 0, inst.light.xy)`. `voxel.frag` читает только
-  `.z` и `.w`: `z > 0.5` — свой объём (`modelVolumeOf`), `z > −0.5` — мировая
-  сетка, иначе углов нет.
+  `grass.vert` собирает `vec4(0, 0, inst.light.xy)`. `voxel.frag` читает `.z` и
+  `.w`: `z > 0.5` — свой объём (`modelVolumeOf`), `z > −0.5` — мировая сетка,
+  иначе углов нет. `.x` — вспышка: `voxel.vert` берёт `palette[floor(x)]` и
+  подмешивает к цвету вокселя, `voxel.frag` подмешивает `fragColor` к итогу; сила
+  в обоих — `fract(x) * 256 / 255`.
 - **Менять вместе:** смысл `z` и `w` с обеих сторон и у травы; номер location в
-  трёх шейдерах. `x` и `y` свободны и нулевые: света инстанса больше нет, его
+  трёх шейдерах; упаковку `x` — в `flash_component::packed`, `voxel.vert` и
+  `voxel.frag` разом. `y` свободен и нулевой: света инстанса больше нет, его
   читает фрагмент из кеша. Нормаль берёт из матрицы только `mat3` — столбец 3 в
   неё не попадает.
 - **Сторож:** нет.
 - **Если разошлись:** углы модели читаются из чужого объёма (рябь по
-  поверхности) или из мира (затенение не там, где грани).
-- Почему так: `docs/rendering.md#объёмы-моделей`.
+  поверхности) или из мира (затенение не там, где грани); модель залита чужим
+  цветом палитры или вспыхивает не тем.
+- Почему так: `docs/rendering.md#объёмы-моделей`,
+  `docs/rendering.md#вспышка-инстанса`.
 
 ## Занятость
 
@@ -622,7 +629,7 @@ std430 нет диагностики на расхождение: ошибки �
 | Конвейер | Набор | C++ | GLSL |
 |---|---|---|---|
 | мировой | 0 | `uniform_buffer_object` | `UniformBufferObject` |
-| | 1 | `combined_buffer::update_descriptor_set_`: 0 модели, 1 нормали (столбец 3 — свет инстанса), 2 квады | `ModelMatrices`, `NormalMatrices`, `Quads` |
+| | 1 | `combined_buffer::update_descriptor_set_`: 0 модели, 1 нормали (столбец 3 — вспышка и адрес углов), 2 квады | `ModelMatrices`, `NormalMatrices`, `Quads` |
 | | 2 | `shadow_map_descriptor_sets_` | `shadowMapArray`, только при `SHADOW_ENABLED` |
 | | 3 | набор источников и пятен | см. выше |
 | | 4 | `palette_buffer` | `PaletteBuffer` |

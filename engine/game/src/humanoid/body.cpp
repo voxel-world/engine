@@ -78,11 +78,29 @@ humanoid_reaction_system::humanoid_reaction_system(
 auto humanoid_reaction_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines = world_->system<ecs::animation_fsm_system>();
+    auto& machines  = world_->system<ecs::animation_fsm_system>();
+    auto& animation = world_->system<ecs::animation_system>();
 
     world_->for_each<humanoid_component>([&](ecs::entity ent, humanoid_component& state) {
         if (world_->has<surface_placement_component>(ent)) {
             return;
+        }
+
+        // см. docs/ENGINE.md#отдача
+        if (state.freeze_left_ > 0.0f) {
+            const bool fresh    = state.freeze_fresh_;
+            state.freeze_fresh_ = false;
+            state.freeze_left_ -= delta_time;
+            if (state.freeze_left_ <= 0.0f) {
+                state.freeze_left_ = 0.0f;
+                state.frozen_      = false;
+                animation.modify_player(ent).set_time_scale(1.0f);
+            } else if (fresh) {
+                state.frozen_ = false;
+            } else {
+                state.frozen_ = true;
+                return;
+            }
         }
 
         state.orders_ = body_orders{};
@@ -170,6 +188,18 @@ auto humanoid_reaction_system::revive(
     state->body_locked_ = false;
     world_->system<ecs::animation_fsm_system>().modify(fighter).fire_trigger("revive");
     return true;
+}
+
+auto humanoid_reaction_system::freeze(
+    ecs::entity fighter, float32 seconds
+) -> void {
+    auto* state = world_->try_get<humanoid_component>(fighter);
+    if (state == nullptr || seconds <= 0.0f) {
+        return;
+    }
+    state->freeze_left_  = std::max(state->freeze_left_, seconds);
+    state->freeze_fresh_ = true;
+    world_->system<ecs::animation_system>().modify_player(fighter).set_time_scale(0.0f);
 }
 
 humanoid_system::humanoid_system(
@@ -569,7 +599,19 @@ auto humanoid_system::update(
                 return;
             }
 
-            const auto& frame   = input.get_frame();
+            const auto& frame = input.get_frame();
+            if (state.frozen_) {
+                if (frame.was_pressed(input_action::jump)) {
+                    state.jump_buffered_ = tuning_.input_buffer_seconds;
+                }
+                controllers.modify(ent)
+                    .set_move_input({0.0f, 0.0f, 0.0f})
+                    .set_acceleration_seconds(0.0f)
+                    .set_deceleration_seconds(0.0f)
+                    .set_turn_degrees_per_second(0.0f);
+                return;
+            }
+
             const auto heading  = heading_of(frame);
             const auto& orders  = state.orders_;
             const auto* dodging = world_->try_get<dodge_component>(ent);

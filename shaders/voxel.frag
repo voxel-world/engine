@@ -683,6 +683,7 @@ void main() {
 
     vec3 glow = fragColor * fragGlow * ubo.glow_params.x;
     result += glow;
+    result = mix(result, fragColor, fract(fragInstanceLight.x) * (256.0 / 255.0));
 
     if (ubo.fog.enabled != 0u) {
         float fogFactor = clamp(

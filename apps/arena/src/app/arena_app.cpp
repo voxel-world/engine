@@ -246,6 +246,20 @@ auto arena_app::render(
         world.system<game::control_system>().aim_from(
             player_, get_engine().get_camera().get_position()
         );
+
+        // см. docs/ENGINE.md#отдача
+        const float32 shake = world.system<game::impact_system>().shake_of(player_);
+        if (shake > 0.0f) {
+            constexpr float32 sideways_rate = 61.0f;
+            constexpr float32 upward_rate   = 47.0f;
+            auto& view = get_engine().get_camera();
+            shake_clock_ += delta_time;
+            view.set_position(
+                view.get_position() +
+                view.get_right() * (std::sin(shake_clock_ * sideways_rate) * shake) +
+                view.get_up() * (std::cos(shake_clock_ * upward_rate) * shake)
+            );
+        }
     }
 
     if (show_colliders_) {
@@ -254,20 +268,18 @@ auto arena_app::render(
 
         // см. docs/ENGINE.md#касания
         world.for_each<game::hurtbox_component, ecs::transform_component, ecs::model_component>(
-            [&](ecs::entity, const game::hurtbox_component& box,
+            [&](ecs::entity part, const game::hurtbox_component& box,
                 const ecs::transform_component& placed, const ecs::model_component& shape) {
-                if (!shape.get_model()) {
+                const auto fitted = game::hurtbox_box(world, part);
+                if (!fitted) {
                     return;
                 }
-                const vec3i size = shape.get_model()->size();
                 const color tint = box.get_zone() == game::body_zone::head ? colors::amber_8
                     : box.get_zone() == game::body_zone::shield            ? colors::blue_8
                                                                            : colors::white;
                 renderer.draw_box(
-                    ecs::model_matrix(placed, shape),
-                    vec3f{static_cast<float32>(size.x), static_cast<float32>(size.y),
-                          static_cast<float32>(size.z)},
-                    tint
+                    ecs::model_matrix(placed, shape) * math::translation_matrix(fitted->min),
+                    fitted->max - fitted->min, tint
                 );
             }
         );
@@ -294,7 +306,7 @@ auto arena_app::render(
         }
     }
 
-    render_debug_hud(get_engine(), player_, skeleton_, show_colliders_);
+    render_debug_hud(get_engine(), player_, skeleton_, show_colliders_, mouse_captured_);
 }
 
 auto arena_app::load_assets() -> void {

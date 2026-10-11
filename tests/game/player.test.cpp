@@ -172,7 +172,7 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
     REQUIRE_FALSE(math::approx_equal(pose_rotation, quat{0.0F, 0.0F, 0.0F, 1.0F}));
 }
 
-TEST_CASE("a standing attack strikes where the body faces, not where the camera looks", "[game][player]") {
+TEST_CASE("a standing attack strikes where the camera looks, not where the body faces", "[game][player]") {
     game_world g;
     const auto player = g.spawn_controlled();
     const game::fighter_view state{g.world, player};
@@ -199,17 +199,19 @@ TEST_CASE("a standing attack strikes where the body faces, not where the camera 
     g.mapper().button(mouse::buttons::LEFT, false);
 
     REQUIRE(state.sword().is_swinging());
-    REQUIRE(state.sword().get_attack_direction().x == Catch::Approx(0.0F).margin(1.0e-3F));
-    REQUIRE(state.sword().get_attack_direction().z == Catch::Approx(-1.0F));
+    const vec3f look = g.world.get<game::control_component>(player).get_frame().look_forward_flat();
+    REQUIRE(std::abs(look.z) < 0.9F);
+    REQUIRE(state.sword().get_attack_direction().x == Catch::Approx(look.x).margin(1.0e-3F));
+    REQUIRE(state.sword().get_attack_direction().z == Catch::Approx(look.z).margin(1.0e-3F));
 
     run_for(0.8F);
     REQUIRE_FALSE(state.sword().is_swinging());
     const auto rotation = g.world.get<ecs::transform_component>(player).get_rotation();
-    const auto facing_back = math::quat_look_y({0.0F, 0.0F, -1.0F});
-    REQUIRE(std::abs(math::dot(rotation, facing_back)) == Catch::Approx(1.0F).margin(1.0e-4F));
+    const auto facing_look = math::quat_look_y(look);
+    REQUIRE(std::abs(math::dot(rotation, facing_look)) == Catch::Approx(1.0F).margin(1.0e-3F));
 }
 
-TEST_CASE("an attack while moving strikes along the move and steps into it", "[game][player]") {
+TEST_CASE("an attack while moving strikes where the camera looks and steps there", "[game][player]") {
     game_world g;
     const auto player = g.spawn_controlled();
     const game::fighter_view state{g.world, player};
@@ -252,16 +254,19 @@ TEST_CASE("an attack while moving strikes along the move and steps into it", "[g
     REQUIRE(unlock != events.end());
     const float32 swing_seconds = unlock->time / tuning.sword().attack_playback_rate;
 
-    REQUIRE(state.sword().get_attack_direction().x == Catch::Approx(-1.0F));
-    REQUIRE(state.sword().get_attack_direction().z == Catch::Approx(0.0F).margin(1.0e-3F));
+    REQUIRE(state.sword().get_attack_direction().x == Catch::Approx(0.0F).margin(1.0e-3F));
+    REQUIRE(state.sword().get_attack_direction().z == Catch::Approx(-1.0F));
     REQUIRE(static_cast<float32>(frames) * 0.016F == Catch::Approx(swing_seconds).margin(0.04F));
     REQUIRE(hit_frames > 0);
     REQUIRE_FALSE(state.sword().is_hitting());
-    REQUIRE(-travelled_x == Catch::Approx(tuning.sword().lunge_distance).margin(1.5F));
-    REQUIRE(travelled_z == Catch::Approx(0.0F).margin(1.0e-3F));
+    REQUIRE(-travelled_z == Catch::Approx(tuning.sword().lunge_distance).margin(1.5F));
+    REQUIRE(travelled_x == Catch::Approx(0.0F).margin(0.5F));
 
     const auto rotation = g.world.get<ecs::transform_component>(player).get_rotation();
-    REQUIRE(math::approx_equal(rotation, math::quat_look_y({-1.0F, 0.0F, 0.0F})));
+    REQUIRE(
+        std::abs(math::dot(rotation, math::quat_look_y({0.0F, 0.0F, -1.0F}))) ==
+        Catch::Approx(1.0F).margin(0.01F)
+    );
 
     run_for(0.6F);
     const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
@@ -354,12 +359,12 @@ TEST_CASE("a strike pressed early in a swing is dropped", "[game][player]") {
     REQUIRE_FALSE(s.state.sword().is_swinging());
 }
 
-TEST_CASE("a strike in the cancel window cuts the swing short and turns", "[game][player]") {
+TEST_CASE("a strike in the cancel window cuts the swing short and keeps to the camera", "[game][player]") {
     swordsman s;
 
     s.click();
     REQUIRE(s.state.sword().get_swing_count() == 1);
-    REQUIRE(s.state.sword().get_attack_direction().z == Catch::Approx(1.0F));
+    REQUIRE(s.state.sword().get_attack_direction().z == Catch::Approx(-1.0F));
 
     static_cast<void>(s.ticks_until([&] { return s.state.sword().can_cancel() || !s.state.sword().is_swinging(); }));
     REQUIRE(s.state.sword().can_cancel());
@@ -371,7 +376,7 @@ TEST_CASE("a strike in the cancel window cuts the swing short and turns", "[game
     REQUIRE(s.state.sword().get_swing_count() == 2);
     REQUIRE(s.state.sword().is_swinging());
     REQUIRE_FALSE(s.state.sword().can_cancel());
-    REQUIRE(s.state.sword().get_attack_direction().x == Catch::Approx(-1.0F));
+    REQUIRE(s.state.sword().get_attack_direction().z == Catch::Approx(-1.0F));
 }
 
 TEST_CASE("a strike pressed just before the cancel window opens is taken when it opens", "[game][player]") {

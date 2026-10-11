@@ -3,6 +3,7 @@ export module vw.game:combat.strike;
 import std;
 
 import vw.core;
+import vw.asset;
 import vw.ecs;
 import vw.world;
 
@@ -38,10 +39,16 @@ struct hurtbox_component final {
         return zone_;
     }
 
+    [[nodiscard]] auto fitted(const asset::model& shape) const -> const spatial::aabb&;
+
 private:
     ecs::entity owner_;
     body_zone zone_ = body_zone::torso;
+    mutable asset::model_identity fitted_for_;
+    mutable spatial::aabb fitted_;
 };
+
+[[nodiscard]] auto hurtbox_box(const ecs::world& w, ecs::entity part) -> std::optional<spatial::aabb>;
 
 [[nodiscard]] auto hurtbox_entry(
     const ecs::world& w, ecs::entity part, const vec3f& from, const vec3f& to, float32 radius
@@ -62,11 +69,13 @@ struct strike_touch final {
     vec3f point{0.0f, 0.0f, 0.0f};
     float32 multiplier = 1.0f;
     strike_power power = strike_power::light;
+    float32 push       = 0.0f;
 };
 
 struct strike_weight final {
     float32 multiplier = 1.0f;
     strike_power power = strike_power::light;
+    float32 push       = 0.0f;
 };
 
 struct strike_component final {

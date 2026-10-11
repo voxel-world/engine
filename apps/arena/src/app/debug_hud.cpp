@@ -350,6 +350,33 @@ auto render_hits_panel(ecs::world& world) -> void {
     }
 }
 
+// см. docs/ENGINE.md#отдача
+auto render_impact_panel(ecs::world& world) -> void {
+    auto& impact = world.system<game::impact_system>().tuning();
+    auto& sword  = world.system<game::sword_moves_system>().tuning();
+    ImGui::SliderFloat("stop on a light blow, s", &impact.light_stop_seconds, 0.0f, 0.3f, "%.3f");
+    ImGui::SliderFloat("stop on a heavy blow, s", &impact.heavy_stop_seconds, 0.0f, 0.3f, "%.3f");
+    ImGui::SliderFloat("a crit stops longer, times", &impact.crit_stop_scale, 1.0f, 4.0f, "%.1f");
+    ImGui::Separator();
+    ImGui::SliderFloat("flash, s", &impact.flash_seconds, 0.0f, 0.5f, "%.3f");
+    int32 flash_color = impact.flash_color.value;
+    if (ImGui::SliderInt("flash colour, palette slot", &flash_color, 1, 87)) {
+        impact.flash_color = voxel{static_cast<uint8>(flash_color)};
+    }
+    ImGui::Separator();
+    ImGui::SliderFloat("push of the third blow", &sword.finisher_push, 0.0f, 1000.0f, "%.0f");
+    ImGui::SliderFloat("push of the whirl", &sword.whirl_push, 0.0f, 1000.0f, "%.0f");
+    ImGui::Separator();
+    ImGui::SliderFloat("camera shake, units", &impact.shake_distance, 0.0f, 10.0f, "%.1f");
+    ImGui::SliderFloat("camera shake, s", &impact.shake_seconds, 0.05f, 1.0f, "%.2f");
+    if (ImGui::Button("defaults")) {
+        const game::sword_tuning fresh;
+        impact              = game::impact_tuning{};
+        sword.finisher_push = fresh.finisher_push;
+        sword.whirl_push    = fresh.whirl_push;
+    }
+}
+
 auto render_guard_tuning(const game::fighter_tuning& tuning) -> void {
 
     ImGui::SliderFloat("guard speed forward", &tuning.body().guard_speed_scale, 0.2f, 1.0f, "%.2f");
@@ -501,6 +528,7 @@ auto register_debug_panels(
     tool.add_panel(menu, "Strike", [tuning] { render_strike_panel(tuning); });
     tool.add_panel(menu, "Guard", [tuning] { render_guard_tuning(tuning); });
     tool.add_panel(menu, "Hits", [&world] { render_hits_panel(world); });
+    tool.add_panel(menu, "Impact", [&world] { render_impact_panel(world); });
     tool.add_panel(menu, "Dodge", [tuning] { render_dodge_panel(tuning); });
     tool.add_panel(menu, "Camera", [&camera_controller] {
         render_camera_panel(camera_controller);
@@ -527,8 +555,16 @@ auto health_bar(const ecs::world& world, const char* name, ecs::entity fighter) 
 }
 
 auto render_debug_hud(
-    const gfx::engine& engine, ecs::entity player, ecs::entity skeleton, bool show_colliders
+    const gfx::engine& engine, ecs::entity player, ecs::entity skeleton, bool show_colliders,
+    bool mouse_captured
 ) -> void {
+    ImGuiIO& io = ImGui::GetIO();
+    if (mouse_captured) {
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+    } else {
+        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+    }
+
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const auto window_pos         = ImVec2(viewport->WorkPos.x + 10, viewport->WorkPos.y + 10);
     ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, ImVec2(0.0f, 0.0f));

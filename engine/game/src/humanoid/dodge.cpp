@@ -97,6 +97,13 @@ auto dodge_system::update(
                 return;
             }
 
+            if (body.is_frozen()) {
+                if (input.get_frame().was_pressed(input_action::dodge)) {
+                    state.buffered_ = bodies.tuning().input_buffer_seconds;
+                }
+                return;
+            }
+
             if (state.ended_) {
                 state.dodging_ = false;
                 state.ended_   = false;

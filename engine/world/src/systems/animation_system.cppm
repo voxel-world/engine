@@ -75,6 +75,7 @@ public:
         auto layer(std::size_t index) -> layer_modifier;
         auto apply_pose() const -> void;
         auto rebuild_target_map() const -> void;
+        auto set_time_scale(float32 scale) const -> void;
 
     private:
         friend class animation_system;

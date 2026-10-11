@@ -160,6 +160,14 @@ struct humanoid_component final {
         return dead_;
     }
 
+    [[nodiscard]] auto is_frozen() const -> bool {
+        return frozen_;
+    }
+
+    [[nodiscard]] auto get_freeze_seconds_left() const -> float32 {
+        return freeze_left_;
+    }
+
     [[nodiscard]] auto get_death_fall() const -> death_fall {
         return death_fall_;
     }
@@ -265,6 +273,7 @@ private:
     air_state air_state_          = air_state::ground;
     float32 fall_speed_           = 0.0f;
     float32 body_locked_seconds_  = 0.0f;
+    float32 freeze_left_          = 0.0f;
     uint32 soft_landings_         = 0;
     uint32 hard_landings_         = 0;
     float32 stride_               = 0.0f;
@@ -282,6 +291,8 @@ private:
     bool committed_          = false;
     bool struck_             = false;
     bool dead_               = false;
+    bool frozen_             = false;
+    bool freeze_fresh_       = false;
 };
 
 [[nodiscard]] auto heading_of(const input_frame& frame) -> control_heading;
@@ -298,6 +309,7 @@ public:
     auto take_hit(ecs::entity fighter) -> bool;
     auto die(ecs::entity fighter, death_fall fall = death_fall::backward) -> bool;
     auto revive(ecs::entity fighter) -> bool;
+    auto freeze(ecs::entity fighter, float32 seconds) -> void;
 
 private:
     ecs::world* world_;

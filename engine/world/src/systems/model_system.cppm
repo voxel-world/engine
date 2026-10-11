@@ -46,6 +46,7 @@ public:
     };
 
     auto modify(entity e) -> model_modifier;
+    auto flash(entity e, voxel color, float32 strength) -> void;
     auto update(float32 dt) -> void;
 
     template <typename C>

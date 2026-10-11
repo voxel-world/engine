@@ -77,10 +77,18 @@ auto combat_system::restore(
     }
 }
 
-auto combat_system::land(
+auto combat_system::settle_(
     const blow& struck
 ) -> blow_outcome {
-    blow_outcome outcome{.attacker = struck.attacker, .target = struck.target, .zone = struck.zone};
+    blow_outcome outcome{
+        .attacker = struck.attacker,
+        .target   = struck.target,
+        .zone     = struck.zone,
+        .power    = struck.power,
+        .point    = struck.point,
+        .push     = struck.push,
+        .ranged   = struck.ranged,
+    };
 
     auto* vigor         = world_->try_get<health_component>(struck.target);
     const auto* attack  = world_->try_get<combat_stats_component>(struck.attacker);
@@ -151,28 +159,35 @@ auto combat_system::land(
     return outcome;
 }
 
-auto combat_system::update(float32) -> void {
-    outcomes_.clear();
+auto combat_system::land(
+    const blow& struck
+) -> blow_outcome {
+    const auto outcome = settle_(struck);
+    if (outcome.result != blow_result::ignored) {
+        landed_.push_back(outcome);
+    }
+    return outcome;
+}
 
+// см. docs/ENGINE.md#урон-и-здоровье
+auto combat_system::update(float32) -> void {
     for (const auto& touch : world_->system<strike_system>().touches()) {
-        const auto outcome = land({
+        static_cast<void>(land({
             .attacker          = touch.striker,
             .target            = touch.target,
             .zone              = touch.zone,
             .action_multiplier = touch.multiplier,
             .power             = touch.power,
             .point             = touch.point,
-        });
-        if (outcome.result != blow_result::ignored) {
-            outcomes_.push_back(outcome);
-        }
+            .push              = touch.push,
+        }));
     }
 
     for (const auto& hit : world_->system<projectile_system>().hits()) {
         if (!hit.target.is_valid() || hit.zone == body_zone::none) {
             continue;
         }
-        const auto outcome = land({
+        static_cast<void>(land({
             .attacker          = hit.owner,
             .target            = hit.target,
             .zone              = hit.zone,
@@ -180,11 +195,11 @@ auto combat_system::update(float32) -> void {
             .power             = hit.power,
             .point             = hit.point,
             .ranged            = true,
-        });
-        if (outcome.result != blow_result::ignored) {
-            outcomes_.push_back(outcome);
-        }
+        }));
     }
+
+    outcomes_.swap(landed_);
+    landed_.clear();
 }
 
 }  // namespace vw::game

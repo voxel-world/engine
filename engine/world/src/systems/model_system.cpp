@@ -23,6 +23,26 @@ auto model_system::on_remove(entity e) -> void {
     world_->registry().request_change<model_component>(e);
 }
 
+auto model_system::flash(
+    entity e, voxel color, float32 strength
+) -> void {
+    const auto level = static_cast<uint8>(std::lround(math::clamp(strength, 0.0f, 1.0f) * 255.0f));
+    auto* state      = world_->try_get<flash_component>(e);
+    if (state == nullptr) {
+        if (level == 0) {
+            return;
+        }
+        world_->modify(e).with<flash_component>();
+        state = world_->try_get<flash_component>(e);
+    }
+    if (state->strength_ == level && (level == 0 || state->color_ == color)) {
+        return;
+    }
+    state->color_    = color;
+    state->strength_ = level;
+    world_->registry().request_change<transform_component>(e);
+}
+
 auto model_system::update(float32) -> void {
     auto& reg       = world_->registry();
     auto& requested = reg.requested<model_component>();

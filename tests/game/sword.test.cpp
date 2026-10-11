@@ -451,7 +451,9 @@ TEST_CASE("the whirl turns the body full turns around and leaves it as it was", 
     const auto pose = f.world.get<ecs::transform_component>(f.state().body().get_pose()).get_rotation();
     REQUIRE(std::abs(pose.y) < 0.01F);
     const auto facing_after = f.world.get<ecs::transform_component>(f.player).get_rotation();
-    REQUIRE(math::approx_equal(facing_before, facing_after));
+    const vec3f look = f.world.get<game::control_component>(f.player).get_frame().look_forward_flat();
+    REQUIRE_FALSE(math::approx_equal(facing_before, facing_after));
+    REQUIRE(std::abs(math::dot(facing_after, math::quat_look_y(look))) == Catch::Approx(1.0F).margin(1.0e-3F));
 }
 
 TEST_CASE("a whirl of many turns is not cut short", "[game][sword]") {
@@ -617,6 +619,20 @@ TEST_CASE("the dead lie still until revived", "[game][blow]") {
     REQUIRE(f.body_state() == "idle");
 }
 
+TEST_CASE("the dead rise when revived in the middle of the fall", "[game][blow]") {
+    for (const auto fall : {game::death_fall::backward, game::death_fall::forward}) {
+        fencer f;
+        REQUIRE(f.world.system<game::humanoid_reaction_system>().die(f.player, fall));
+        f.run_for(0.1F);
+        REQUIRE(f.body_state() == (fall == game::death_fall::forward ? "death_front" : "death"));
+
+        REQUIRE(f.world.system<game::humanoid_reaction_system>().revive(f.player));
+        f.run_for(0.5F);
+        REQUIRE_FALSE(f.state().body().is_dead());
+        REQUIRE(f.body_state() == "idle");
+    }
+}
+
 TEST_CASE("the dead fall the way they were told to", "[game][blow]") {
     fencer f;
     REQUIRE(f.world.system<game::humanoid_reaction_system>().die(f.player, game::death_fall::forward));
@@ -666,12 +682,25 @@ namespace {
 struct duel {
     fencer f;
 
+    duel() {
+        f.world.system<ecs::transform_system>().modify(f.player).set_rotation(
+            math::quat_look_y(look())
+        );
+    }
+
+    [[nodiscard]] auto look() const -> vec3f {
+        return f.world.get<game::control_component>(f.player).get_frame().look_forward_flat();
+    }
+
+    [[nodiscard]] auto spot_ahead(float32 ahead, float32 aside = 0.0F) const -> vec3f {
+        const vec3f at      = f.world.get<ecs::transform_component>(f.player).get_position();
+        const vec3f forward = look();
+        return at + forward * ahead + vec3f{forward.z, 0.0F, -forward.x} * aside;
+    }
+
     [[nodiscard]] auto stand_ahead(float32 ahead, float32 aside = 0.0F) -> ecs::entity {
         const auto target = f.world.system<game::fighter_system>().spawn();
-        const vec3f at    = f.world.get<ecs::transform_component>(f.player).get_position();
-        f.world.system<ecs::transform_system>().modify(target).set_position(
-            at + vec3f{aside, 0.0F, ahead}
-        );
+        f.world.system<ecs::transform_system>().modify(target).set_position(spot_ahead(ahead, aside));
         return target;
     }
 
@@ -767,8 +796,7 @@ auto undead_ahead(duel& d, float32 ahead) -> ecs::entity {
     recipe.body = "p_humanoid";
     recipe.arms = game::loadout::unarmed;
     const auto target = d.f.world.system<game::fighter_system>().spawn(recipe);
-    const vec3f at    = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
-    d.f.world.system<ecs::transform_system>().modify(target).set_position(at + vec3f{0.0F, 0.0F, ahead});
+    d.f.world.system<ecs::transform_system>().modify(target).set_position(d.spot_ahead(ahead));
     return target;
 }
 
@@ -907,4 +935,183 @@ TEST_CASE("a swing that reaches a skeleton takes its health", "[game][combat]") 
     d.swing_once();
     REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 30);
     REQUIRE(game::fighter_view{d.f.world, target}.body().get_staggers() == 1);
+}
+
+namespace {
+
+auto without_stop(duel& d) -> void {
+    auto& tuning              = d.f.world.system<game::impact_system>().tuning();
+    tuning.light_stop_seconds = 0.0F;
+    tuning.heavy_stop_seconds = 0.0F;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#отдача
+TEST_CASE("a blow that lands stops both fighters for a moment and then lets them go", "[game][impact]") {
+    duel d;
+    without_luck(d);
+    const auto target = undead_ahead(d, 18.0F);
+    d.f.run_for(0.3F);
+
+    d.f.click();
+    d.f.ticks_until([&] { return d.blade().get_touch_count() == 1; });
+    REQUIRE(d.f.state().body().get_freeze_seconds_left() == Catch::Approx(0.06F));
+    REQUIRE(game::fighter_view{d.f.world, target}.body().get_freeze_seconds_left() == Catch::Approx(0.06F));
+    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_time_scale() == 0.0F);
+
+    d.f.tick();
+    d.f.tick();
+    REQUIRE(d.f.state().body().is_frozen());
+    const float32 held_at = d.f.world.get<ecs::animation_player_component>(d.f.player).get_layer(1).time;
+    const vec3f stood_at  = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    d.f.tick();
+    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_layer(1).time == held_at);
+    REQUIRE(d.f.world.get<ecs::transform_component>(d.f.player).get_position().z == Catch::Approx(stood_at.z));
+
+    d.f.run_for(0.1F);
+    REQUIRE_FALSE(d.f.state().body().is_frozen());
+    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_time_scale() == 1.0F);
+    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_layer(1).time != held_at);
+
+    d.f.ticks_until([&] { return !d.f.state().sword().is_swinging(); });
+    REQUIRE_FALSE(d.f.state().sword().is_swinging());
+    REQUIRE(d.blade().get_touch_count() == 1);
+}
+
+TEST_CASE("a strike pressed while the blow holds the fighters still is not lost", "[game][impact]") {
+    duel d;
+    without_luck(d);
+    d.f.world.system<game::impact_system>().tuning().light_stop_seconds = 0.2F;
+    d.f.tuning().body().input_buffer_seconds                            = 1.0F;
+    static_cast<void>(undead_ahead(d, 18.0F));
+    d.f.run_for(0.3F);
+
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().body().is_frozen(); });
+    REQUIRE(d.f.state().body().is_frozen());
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().sword().get_swing_count() == 2; });
+    REQUIRE(d.f.state().sword().get_swing_count() == 2);
+}
+
+TEST_CASE("a struck fighter flashes and the flash fades out", "[game][impact]") {
+    duel d;
+    without_luck(d);
+    const auto target = undead_ahead(d, 18.0F);
+    d.f.world.system<game::fighter_system>().arm(target, game::loadout::melee);
+    d.f.run_for(0.3F);
+    const auto head = game::fighter_view{d.f.world, target}.body().get_head();
+    REQUIRE(d.f.world.try_get<ecs::flash_component>(head) == nullptr);
+
+    d.f.click();
+    d.f.ticks_until([&] { return d.blade().get_touch_count() == 1; });
+    const auto& flash = d.f.world.get<ecs::flash_component>(head);
+    REQUIRE(flash.get_strength() == 1.0F);
+    const voxel red = d.f.world.system<game::impact_system>().tuning().flash_color;
+    REQUIRE(flash.get_color() == red);
+    REQUIRE(flash.packed() > static_cast<float32>(red.value));
+    REQUIRE(flash.packed() < static_cast<float32>(red.value) + 1.0F);
+    const auto sword = d.f.world.get<game::equipment_component>(target).get_item_entity(game::hand_side::right);
+    REQUIRE(sword.is_valid());
+    REQUIRE(d.f.world.try_get<ecs::flash_component>(sword) == nullptr);
+    REQUIRE(d.f.world.try_get<ecs::flash_component>(d.f.state().body().get_head()) == nullptr);
+
+    d.f.tick();
+    REQUIRE(flash.get_strength() < 1.0F);
+    REQUIRE(flash.get_strength() > 0.0F);
+    d.f.run_for(0.1F);
+    REQUIRE(flash.get_strength() == 0.0F);
+    REQUIRE(flash.packed() == static_cast<float32>(flash.get_color().value));
+}
+
+TEST_CASE("a blow pushes the struck fighter away only when the move says so", "[game][impact]") {
+    duel d;
+    without_luck(d);
+    const auto target = undead_ahead(d, 60.0F);
+    auto& combat      = d.f.world.system<game::combat_system>();
+    d.f.run_for(0.3F);
+    const auto along = [&] {
+        return math::dot(d.f.world.get<ecs::transform_component>(target).get_position(), d.look());
+    };
+    const float32 stood_at = along();
+
+    static_cast<void>(combat.land({.attacker = d.f.player, .target = target}));
+    d.f.run_for(0.3F);
+    REQUIRE(d.f.world.get<game::impact_component>(target).get_pushes() == 0);
+    REQUIRE(along() == Catch::Approx(stood_at).margin(0.5F));
+
+    combat.restore(target);
+    static_cast<void>(combat.land({.attacker = d.f.player, .target = target, .push = 250.0F}));
+    d.f.run_for(0.5F);
+    REQUIRE(d.f.world.get<game::impact_component>(target).get_pushes() == 1);
+    REQUIRE(along() > stood_at + 3.0F);
+}
+
+TEST_CASE("the whirl throws back the fighter it cuts, once the blow lets go", "[game][impact]") {
+    duel d;
+    without_luck(d);
+    const auto target = undead_ahead(d, 18.0F);
+    d.f.run_for(0.3F);
+    const auto along = [&] {
+        return math::dot(d.f.world.get<ecs::transform_component>(target).get_position(), d.look());
+    };
+    const float32 stood_at = along();
+
+    d.f.tap(keys::Q);
+    d.f.ticks_until([&] { return d.blade().get_touch_count() >= 1; });
+    REQUIRE(d.blade().get_touch_count() >= 1);
+    REQUIRE(d.f.world.get<game::impact_component>(target).get_pushes() == 0);
+    REQUIRE(along() == Catch::Approx(stood_at).margin(0.5F));
+
+    d.f.run_for(0.5F);
+    REQUIRE(d.f.world.get<game::impact_component>(target).get_pushes() >= 1);
+    REQUIRE(along() > stood_at + 3.0F);
+}
+
+TEST_CASE("a chain of three pushes back with its last blow only", "[game][impact]") {
+    duel d;
+    without_luck(d);
+    const auto target = undead_ahead(d, 18.0F);
+    auto stats        = d.f.world.get<game::combat_stats_component>(d.f.player);
+    stats.weapon_damage = 1.0F;
+    d.f.world.modify(d.f.player).with(game::combat_stats_component{stats});
+    d.f.run_for(0.3F);
+
+    for (uint32 blow = 1; blow <= 3; ++blow) {
+        d.f.click();
+        d.f.ticks_until([&] { return d.f.state().sword().get_swing_count() == blow; });
+        d.f.ticks_until([&] { return d.f.state().sword().can_cancel() || !d.f.state().sword().is_swinging(); });
+        if (blow < 3) {
+            REQUIRE(d.f.world.get<game::impact_component>(target).get_pushes() == 0);
+        }
+    }
+    d.f.run_for(0.5F);
+    REQUIRE(d.f.state().sword().get_chain_step() == 3);
+    REQUIRE(d.f.world.get<game::impact_component>(target).get_pushes() == 1);
+}
+
+TEST_CASE("a heavy blow shakes the view of both fighters, a light one does not", "[game][impact]") {
+    duel d;
+    without_luck(d);
+    const auto target = undead_ahead(d, 60.0F);
+    auto& combat      = d.f.world.system<game::combat_system>();
+    auto& impacts     = d.f.world.system<game::impact_system>();
+    d.f.run_for(0.3F);
+
+    static_cast<void>(combat.land({.attacker = d.f.player, .target = target}));
+    d.f.tick();
+    REQUIRE(impacts.shake_of(d.f.player) == 0.0F);
+    REQUIRE(impacts.shake_of(target) == 0.0F);
+
+    combat.restore(target);
+    static_cast<void>(
+        combat.land({.attacker = d.f.player, .target = target, .power = game::strike_power::heavy})
+    );
+    d.f.tick();
+    REQUIRE(impacts.shake_of(d.f.player) > 0.0F);
+    REQUIRE(impacts.shake_of(target) > 0.0F);
+
+    d.f.run_for(0.5F);
+    REQUIRE(impacts.shake_of(d.f.player) == 0.0F);
 }

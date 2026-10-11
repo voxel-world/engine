@@ -57,7 +57,7 @@ auto reach_of(
 auto instance_shading_column(
     const instance_shading& shading
 ) -> std::array<float32, 4> {
-    return {0.0f, 0.0f, shading.corners.packed_size, shading.corners.word_offset};
+    return {shading.flash, 0.0f, shading.corners.packed_size, shading.corners.word_offset};
 }
 
 auto normal_matrix_of(

@@ -112,7 +112,8 @@ struct blow final {
     float32 action_multiplier = 1.0f;
     strike_power power        = strike_power::light;
     vec3f point{0.0f, 0.0f, 0.0f};
-    bool ranged = false;
+    float32 push = 0.0f;
+    bool ranged  = false;
 };
 
 enum class blow_result : uint8 {
@@ -129,6 +130,10 @@ struct blow_outcome final {
     int32 damage       = 0;
     bool crit          = false;
     blow_result result = blow_result::ignored;
+    strike_power power = strike_power::light;
+    vec3f point{0.0f, 0.0f, 0.0f};
+    float32 push = 0.0f;
+    bool ranged  = false;
 };
 
 class combat_system final {
@@ -154,10 +159,13 @@ public:
     }
 
 private:
+    [[nodiscard]] auto settle_(const blow& struck) -> blow_outcome;
+
     ecs::world* world_;
     combat_rules rules_;
     std::mt19937 dice_{7};
     std::vector<blow_outcome> outcomes_;
+    std::vector<blow_outcome> landed_;
 };
 
 }  // namespace vw::game

@@ -50,6 +50,8 @@ struct sword_tuning final {
     float32 heavy_multiplier        = 2.0f;
     float32 whirl_multiplier        = 1.2f;
     float32 pommel_multiplier       = 0.5f;
+    float32 finisher_push           = 250.0f;
+    float32 whirl_push              = 350.0f;
 };
 
 struct sword_moves_component final {

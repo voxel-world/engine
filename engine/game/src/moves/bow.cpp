@@ -248,6 +248,12 @@ auto bow_moves_system::update(
 
             const auto& frame  = input.get_frame();
             const auto& layers = world_->get<ecs::animation_player_component>(ent);
+            if (body.is_frozen()) {
+                if (frame.was_pressed(input_action::attack)) {
+                    state.attack_buffered_ = bodies.tuning().input_buffer_seconds;
+                }
+                return;
+            }
 
             for (const auto& event : layers.get_fired_events()) {
                 if (event.layer != humanoid_action_layer) {

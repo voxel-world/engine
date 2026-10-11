@@ -89,6 +89,7 @@ const uvec3 FACE_VERTS[6][4] = uvec3[6][4](
 );
 
 const uint SWAY_FLAG = 1u << 22u;
+const float FLASH_FULL = 256.0 / 255.0;
 
 #include "leaf_sway.glsl"
 
@@ -122,7 +123,11 @@ void main() {
     fragNormal = normalize(mat3(normalMatrix) * NORMALS[normal_id]);
     fragInstanceLight = normalMatrix[3];
 
-    fragColor = palette[palette_idx].color.rgb;
+    float flash = normalMatrix[3].x;
+    fragColor = mix(
+        palette[palette_idx].color.rgb, palette[uint(floor(flash))].color.rgb,
+        fract(flash) * FLASH_FULL
+    );
     fragGlow  = materials[q.data0 >> 24].look.x;
 
     fragConvexMask = (sways ? FLAT_ONLY : 0u) | (normal_id << FACE_SHIFT) |

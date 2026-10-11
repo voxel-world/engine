@@ -130,6 +130,9 @@ state hit_react
 state death
 	clip animations/a_humanoid_death.voxa
 	playback once
+	to idle
+		on revive
+		blend 0.3
 	to dead
 		wait end
 		blend 0.02
@@ -142,6 +145,9 @@ state dead
 state death_front
 	clip animations/a_humanoid_death_front.voxa
 	playback once
+	to idle
+		on revive
+		blend 0.3
 	to dead_front
 		wait end
 		blend 0.02

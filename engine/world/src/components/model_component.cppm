@@ -101,6 +101,27 @@ private:
     bool visible_ = true;
 };
 
+// см. docs/rendering.md#вспышка-инстанса
+struct flash_component final {
+    [[nodiscard]] auto get_color() const -> voxel {
+        return color_;
+    }
+
+    [[nodiscard]] auto get_strength() const -> float32 {
+        return static_cast<float32>(strength_) / 255.0f;
+    }
+
+    [[nodiscard]] auto packed() const -> float32 {
+        return static_cast<float32>(color_.value) + static_cast<float32>(strength_) / 256.0f;
+    }
+
+private:
+    friend class model_system;
+
+    voxel color_;
+    uint8 strength_ = 0;
+};
+
 [[nodiscard]] inline auto model_matrix(
     const transform_component& transform_comp, const model_component& model_comp
 ) -> mat4f {

@@ -201,7 +201,11 @@ auto sword_moves_system::weight_of_(
         case strike_kind::heavy:
             return {.multiplier = tuning_.heavy_multiplier, .power = strike_power::heavy};
         case strike_kind::whirl:
-            return {.multiplier = tuning_.whirl_multiplier, .power = strike_power::light};
+            return {
+                .multiplier = tuning_.whirl_multiplier,
+                .power      = strike_power::light,
+                .push       = tuning_.whirl_push,
+            };
         case strike_kind::pommel:
             return {.multiplier = tuning_.pommel_multiplier, .power = strike_power::heavy};
         case strike_kind::none:
@@ -212,6 +216,7 @@ auto sword_moves_system::weight_of_(
     return {
         .multiplier = tuning_.chain_multipliers[std::min(step, tuning_.chain_multipliers.size() - 1)],
         .power      = strike_power::light,
+        .push       = state.chain_step_ >= chain_length ? tuning_.finisher_push : 0.0f,
     };
 }
 
@@ -230,7 +235,20 @@ auto sword_moves_system::update(
 
             const auto& body_tuning = bodies.tuning();
             const auto& frame       = input.get_frame();
-            const auto heading      = heading_of(frame);
+            if (body.is_frozen()) {
+                if (frame.was_pressed(input_action::attack)) {
+                    state.attack_buffered_ = body_tuning.input_buffer_seconds;
+                }
+                if (frame.was_pressed(input_action::ability_1)) {
+                    state.whirl_buffered_ = body_tuning.input_buffer_seconds;
+                }
+                if (frame.was_pressed(input_action::ability_2)) {
+                    state.pommel_buffered_ = body_tuning.input_buffer_seconds;
+                }
+                return;
+            }
+
+            const auto heading = heading_of(frame);
 
             const auto& layers = world_->get<ecs::animation_player_component>(ent);
             const bool action_playing = layers.has_layer(humanoid_action_layer) &&
@@ -291,13 +309,7 @@ auto sword_moves_system::update(
                 state.attack_buffered_ = -1.0f;
                 state.cancel_open_     = false;
                 ++state.swing_count_;
-                const auto facing = world_->get<ecs::transform_component>(ent).get_rotation();
-                const vec3f look  = turned(facing, {0.0f, 0.0f, 1.0f});
-                const bool aimed  = from_guard || kind == strike_kind::heavy ||
-                    kind == strike_kind::overhead;
-                state.attack_facing_ = aimed ? heading.forward
-                    : heading.moving ? heading.move_dir
-                                     : math::normalize(vec3f{look.x, 0.0f, look.z});
+                state.attack_facing_ = heading.forward;
                 state.swinging_      = true;
                 state.swing_started_ = false;
                 state.swing_seconds_ = 0.0f;

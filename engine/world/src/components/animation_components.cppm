@@ -105,11 +105,16 @@ struct animation_player_component final {
         return fired_events_;
     }
 
+    [[nodiscard]] auto get_time_scale() const -> float32 {
+        return time_scale_;
+    }
+
 private:
     friend class animation_system;
 
     std::vector<asset::animation_layer> layers_;
     std::vector<fired_animation_event> fired_events_;
+    float32 time_scale_ = 1.0f;
 };
 
 struct animation_fsm_component final {

@@ -67,6 +67,10 @@ auto shield_moves_system::update(float32) -> void {
                 return;
             }
 
+            if (body.is_frozen()) {
+                return;
+            }
+
             const auto* dodge    = world_->try_get<dodge_component>(ent);
             const bool on_feet   = !(dodge != nullptr && dodge->is_mid_dodge()) && !body.has_leapt() &&
                 !body.is_dead();

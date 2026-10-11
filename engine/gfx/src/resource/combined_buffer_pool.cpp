@@ -58,6 +58,15 @@ combined_buffer_pool::combined_buffer_pool(
     , descriptor_set_layout_(descriptor_set_layout)
     , compute_descriptor_set_layout_(compute_descriptor_set_layout) {}
 
+namespace {
+
+auto flash_of(const ecs::world& world, ecs::entity ent) -> float32 {
+    const auto* flash = world.try_get<ecs::flash_component>(ent);
+    return flash != nullptr ? flash->packed() : 0.0f;
+}
+
+}  // namespace
+
 auto combined_buffer_pool::release_volume_(entity_buffer_info& info) -> void {
     if (info.volume_model == asset::model_identity::invalid_index) {
         return;
@@ -332,7 +341,7 @@ auto combined_buffer_pool::update_meshes_(
                             buffer_info.corners = fresh;
                             buffer->write_transform(
                                 key_of(ent), transform_matrix, ent_bounds,
-                                instance_shading{.corners = fresh}
+                                instance_shading{.corners = fresh, .flash = flash_of(world, ent)}
                             );
                         }
                     }
@@ -665,7 +674,7 @@ auto combined_buffer_pool::update_transforms_(
         }
         buffers_[info.buffer_index]->write_transform(
             key_of(ent), model_matrix(transform_comp, world.get<model_component>(ent)), tr_bounds,
-            instance_shading{.corners = info.corners});
+            instance_shading{.corners = info.corners, .flash = flash_of(world, ent)});
         touched_bounds_.push_back(info.bounds);
         touched_bounds_.push_back(tr_bounds);
         info.bounds = tr_bounds;
@@ -688,9 +697,9 @@ auto combined_buffer_pool::rewrite_swapped_(
         bounds = world.get<spatial_component>(swapped).get_bounds();
     }
 
-    instance_shading shading{};
+    instance_shading shading{.flash = flash_of(world, swapped)};
     if (const auto* info = entity_buffer_infos_.get(swapped)) {
-        shading = {.corners = info->corners};
+        shading.corners = info->corners;
     }
 
     buffers_[buffer_index]->write_transform(

@@ -53,7 +53,7 @@ auto animation_system::update(
 
         auto& anim_comp = reg.get<animation_player_component>(ent);
 
-        process_animation(ent, anim_comp, effective_delta);
+        process_animation(ent, anim_comp, effective_delta * anim_comp.time_scale_);
 
         if (!anim_comp.is_any_playing()) {
             to_remove_.push_back(ent);
@@ -616,6 +616,12 @@ auto animation_system::player_modifier::apply_pose() const -> void {
 
 auto animation_system::player_modifier::rebuild_target_map() const -> void {
     system_->build_and_cache_target_map(entity_);
+}
+
+auto animation_system::player_modifier::set_time_scale(
+    float32 scale
+) const -> void {
+    component_->time_scale_ = std::max(scale, 0.0f);
 }
 
 animation_system::layer_modifier::layer_modifier(

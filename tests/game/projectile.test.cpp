@@ -261,3 +261,38 @@ TEST_CASE("a stuck arrow has its head inside what it hit, however it is held", "
         REQUIRE(r.at(straight).z + length == Catch::Approx(142.0F + sink).margin(0.1));
     }
 }
+
+// см. docs/ENGINE.md#касания
+TEST_CASE("a hurtbox is as tight as the voxels of its model, not as wide as its grid", "[game][projectile]") {
+    range r;
+    const auto bearer = r.world.create().with<ecs::hierarchy_component>().get_entity();
+    const auto shield = r.block({0.0F, 0.0F, 150.0F}, {16, 16, 16}, ecs::spatial_layer::character);
+    auto plate        = r.world.get<ecs::model_component>(shield).get_model();
+    plate->fill(voxels::air);
+    for (int32 x = 0; x < 16; ++x) {
+        for (int32 y = 0; y < 16; ++y) {
+            plate->set_voxel(x, y, 0, voxels::gray[9]);
+        }
+    }
+    r.world.modify(shield).with(game::hurtbox_component{bearer, game::body_zone::shield});
+    r.tick();
+
+    const auto behind = r.shots().first_hit({-100.0F, 0.0F, 154.0F}, {100.0F, 0.0F, 154.0F}, {});
+    REQUIRE_FALSE(behind.has_value());
+
+    const auto front = r.shots().first_hit({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 300.0F}, {});
+    REQUIRE(front.has_value());
+    REQUIRE(front->zone == game::body_zone::shield);
+    REQUIRE(front->target == bearer);
+    REQUIRE(front->part == shield);
+    REQUIRE(front->point.z == Catch::Approx(142.0F).margin(0.5F));
+
+    const auto fitted = game::hurtbox_box(r.world, shield);
+    REQUIRE(fitted.has_value());
+    REQUIRE(fitted->min.z == 0.0F);
+    REQUIRE(fitted->max.z == 1.0F);
+    REQUIRE(fitted->max.x == 16.0F);
+
+    plate->set_voxel(0, 0, 15, voxels::gray[9]);
+    REQUIRE(game::hurtbox_box(r.world, shield)->max.z == 16.0F);
+}

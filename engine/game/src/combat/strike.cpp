@@ -16,12 +16,49 @@ auto mixed(const vec3f& a, const vec3f& b, float32 share) -> vec3f {
 
 }  // namespace
 
+// см. docs/ENGINE.md#касания
+auto hurtbox_component::fitted(
+    const asset::model& shape
+) const -> const spatial::aabb& {
+    if (fitted_for_ != shape.get_identity()) {
+        fitted_for_ = shape.get_identity();
+        fitted_     = {};
+        if (const auto solid = asset::occupied_bounds(shape)) {
+            fitted_.min = vec3f{static_cast<float32>(solid->min.x), static_cast<float32>(solid->min.y),
+                                static_cast<float32>(solid->min.z)};
+            fitted_.max = vec3f{static_cast<float32>(solid->max.x + 1),
+                                static_cast<float32>(solid->max.y + 1),
+                                static_cast<float32>(solid->max.z + 1)};
+        }
+    }
+    return fitted_;
+}
+
+auto hurtbox_box(
+    const ecs::world& w, ecs::entity part
+) -> std::optional<spatial::aabb> {
+    const auto* shape = w.try_get<ecs::model_component>(part);
+    if (shape == nullptr || !shape->get_model()) {
+        return std::nullopt;
+    }
+    if (const auto* box = w.try_get<hurtbox_component>(part)) {
+        return box->fitted(*shape->get_model());
+    }
+    const vec3i size = shape->get_model()->size();
+    return spatial::aabb{
+        .min = vec3f{0.0f, 0.0f, 0.0f},
+        .max = vec3f{static_cast<float32>(size.x), static_cast<float32>(size.y),
+                     static_cast<float32>(size.z)},
+    };
+}
+
 auto hurtbox_entry(
     const ecs::world& w, ecs::entity part, const vec3f& from, const vec3f& to, float32 radius
 ) -> std::optional<float32> {
     const auto* placed = w.try_get<ecs::transform_component>(part);
     const auto* shape  = w.try_get<ecs::model_component>(part);
-    if (placed == nullptr || shape == nullptr || !shape->get_model()) {
+    const auto fitted  = hurtbox_box(w, part);
+    if (placed == nullptr || shape == nullptr || !fitted || fitted->max.x <= fitted->min.x) {
         return std::nullopt;
     }
 
@@ -34,13 +71,8 @@ auto hurtbox_entry(
     const vec3f origin   = placing * vec3f{0.0f, 0.0f, 0.0f};
     const float32 unit   = math::length(placing * vec3f{1.0f, 0.0f, 0.0f} - origin);
     const float32 margin = unit > math::epsilon ? radius / unit : 0.0f;
-    const vec3i size     = shape->get_model()->size();
     const vec3f grown{margin, margin, margin};
-    const spatial::aabb box{
-        .min = vec3f{0.0f, 0.0f, 0.0f} - grown,
-        .max = vec3f{static_cast<float32>(size.x), static_cast<float32>(size.y),
-                     static_cast<float32>(size.z)} + grown,
-    };
+    const spatial::aabb box{.min = fitted->min - grown, .max = fitted->max + grown};
 
     const vec3f start = *back * from;
     const vec3f end   = *back * to;
@@ -233,6 +265,7 @@ auto strike_system::sweep_(
                 .point      = point,
                 .multiplier = state.weight_.multiplier,
                 .power      = state.weight_.power,
+                .push       = state.weight_.push,
             });
         }
     }
