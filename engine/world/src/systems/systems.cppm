@@ -11,6 +11,7 @@ export import :systems.spatial;
 export import :systems.physics;
 export import :systems.character_controller;
 export import :systems.socket;
+export import :systems.hitbox;
 export import :systems.animation;
 export import :systems.animation_fsm;
 export import :systems.variant;

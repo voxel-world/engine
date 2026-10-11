@@ -19,8 +19,8 @@ auto install_systems(ecs::world& world, asset::asset_storage& assets) -> void {
     world.add_system<humanoid_system>(ecs::tick_stage::before_engine, assets);
     world.add_system<equipment_system>(ecs::tick_stage::before_engine, assets);
     world.add_system<fighter_system>(ecs::tick_stage::before_engine);
-    world.add_system<projectile_system>(ecs::tick_stage::before_engine);
     world.add_system<strike_system>(ecs::tick_stage::after_engine);
+    world.add_system<projectile_system>(ecs::tick_stage::after_engine);
     world.add_system<combat_system>(ecs::tick_stage::after_engine);
     world.add_system<impact_system>(ecs::tick_stage::after_engine);
 }

@@ -151,13 +151,20 @@ auto bow_moves_system::loose_(
     const vec3f heading = math::length(towards) > 1.0f ? math::normalize(towards) : look;
     const float32 speed = arrow_speed(tuning_, state->shot_power_);
 
+    std::vector<ecs::hitbox> boxes;
+    if (const auto* authored = world_->try_get<ecs::hitbox_component>(state->nocked_arrow_)) {
+        boxes = authored->get_boxes();
+    }
+    const auto weight = arrow_weight(tuning_, state->shot_power_);
+
     unnock_(fighter);
     projectiles.launch({
         .model    = assets_->get_model(arrow_prefab, item_model_node),
         .position = from,
         .velocity = heading * speed,
         .owner    = fighter,
-        .weight   = arrow_weight(tuning_, state->shot_power_),
+        .weight   = weight,
+        .boxes    = std::move(boxes),
     });
 }
 

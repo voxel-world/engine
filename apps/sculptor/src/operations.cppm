@@ -886,6 +886,7 @@ private:
         transform placement;
         std::shared_ptr<asset::model> volume;
         std::vector<ecs::socket_point> sockets;
+        std::vector<ecs::hitbox> hitboxes;
     };
 
     engine_type* engine_;
@@ -1426,6 +1427,34 @@ private:
     app_state* state_;
     set_clip_events_params params_;
     std::vector<asset::animation_event> previous_;
+};
+
+}  // namespace vw::sculptor
+
+export namespace vw::sculptor {
+
+// см. docs/ENGINE.md#коробки-попаданий
+struct set_hitboxes_params {
+    std::string entity_name;
+    std::optional<std::vector<ecs::hitbox>> boxes;
+};
+
+class set_hitboxes_operation final : public base_operation {
+public:
+    using engine_type = gfx::engine;
+
+    set_hitboxes_operation(engine_type& engine, app_state& st, set_hitboxes_params params);
+
+    auto execute() -> void override;
+    auto undo() -> void override;
+
+private:
+    auto apply_(const std::optional<std::vector<ecs::hitbox>>& boxes) -> void;
+
+    engine_type* engine_;
+    app_state* state_;
+    set_hitboxes_params params_;
+    std::optional<std::vector<ecs::hitbox>> previous_;
 };
 
 }  // namespace vw::sculptor

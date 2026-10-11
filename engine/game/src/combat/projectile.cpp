@@ -9,6 +9,9 @@ import vw.world;
 namespace vw::game {
 namespace {
 
+constexpr uint32 most_flight_steps = 32;
+constexpr float32 thinnest_step   = 0.5f;
+
 constexpr ecs::spatial_layer_mask struck_layers =
     ecs::spatial_layer::terrain | ecs::spatial_layer::character | ecs::spatial_layer::prop;
 
@@ -63,6 +66,12 @@ auto projectile_system::root_of_(
 auto projectile_system::first_hit(
     const vec3f& from, const vec3f& to, ecs::entity ignored_owner
 ) -> std::optional<projectile_hit> {
+    return first_hit_(from, to, ignored_owner, nullptr);
+}
+
+auto projectile_system::first_hit_(
+    const vec3f& from, const vec3f& to, ecs::entity ignored_owner, const flying_head* head
+) -> std::optional<projectile_hit> {
     if (math::distance_squared(from, to) <= math::epsilon) {
         return std::nullopt;
     }
@@ -72,6 +81,27 @@ auto projectile_system::first_hit(
 
     candidates_.clear();
     tree.query_all(path, candidates_, struck_layers);
+    if (head != nullptr) {
+        const vec3f reach = head->box.axes[0] * head->box.half.x + head->box.axes[1] * head->box.half.y +
+            head->box.axes[2] * head->box.half.z;
+        const float32 wide = math::length(reach);
+        const vec3f ends   = head->box.center + path.direction * head->travel;
+        const vec3f grown{wide, wide, wide};
+        const spatial::aabb swept{
+            .min = vec3f{std::min(head->box.center.x, ends.x), std::min(head->box.center.y, ends.y),
+                         std::min(head->box.center.z, ends.z)} - grown,
+            .max = vec3f{std::max(head->box.center.x, ends.x), std::max(head->box.center.y, ends.y),
+                         std::max(head->box.center.z, ends.z)} + grown,
+        };
+        nearby_.clear();
+        tree.query_all(swept, nearby_, ecs::spatial_layer::character | ecs::spatial_layer::prop);
+        for (const ecs::entity ent : nearby_) {
+            if (world_->has<hurtbox_component>(ent) &&
+                std::ranges::find(candidates_, ent) == candidates_.end()) {
+                candidates_.push_back(ent);
+            }
+        }
+    }
     if (ignored_owner.is_valid()) {
         std::erase_if(candidates_, [&](ecs::entity ent) { return root_of_(ent) == ignored_owner; });
     }
@@ -84,18 +114,46 @@ auto projectile_system::first_hit(
         if (box == nullptr) {
             return false;
         }
-        const auto entered = hurtbox_entry(*world_, ent, from, to, 0.0f);
-        if (entered && *entered < boxed_along && box->get_owner() != ignored_owner) {
-            boxed_along = *entered;
-            boxed       = projectile_hit{
-                .projectile = ecs::invalid_entity,
-                .owner      = ignored_owner,
-                .target     = box->get_owner(),
-                .part       = ent,
-                .point      = from + path.direction * *entered,
-                .velocity   = {0.0f, 0.0f, 0.0f},
-                .zone       = box->get_zone(),
-            };
+        if (box->get_owner() == ignored_owner) {
+            return true;
+        }
+
+        target_boxes_.clear();
+        hurtbox_boxes(*world_, ent, target_boxes_);
+        for (const auto& target : target_boxes_) {
+            std::optional<float32> entered;
+            if (head == nullptr) {
+                entered = box_entry(target, from, to);
+            } else {
+                const float32 thin = std::max(
+                    2.0f * std::min({head->box.half.x, head->box.half.y, head->box.half.z}),
+                    thinnest_step
+                );
+                const uint32 steps = std::clamp(
+                    static_cast<uint32>(std::ceil(head->travel / thin)), 1U, most_flight_steps
+                );
+                for (uint32 step = 0; step <= steps && !entered; ++step) {
+                    oriented_box moved = head->box;
+                    moved.center       = head->box.center + path.direction *
+                        (head->travel * static_cast<float32>(step) / static_cast<float32>(steps));
+                    if (boxes_overlap(moved, target)) {
+                        const vec3f met = closest_point(target, moved.center);
+                        entered = math::clamp(math::dot(met - from, path.direction), 0.0f, path.length());
+                    }
+                }
+            }
+            if (entered && *entered < boxed_along) {
+                boxed_along = *entered;
+                boxed       = projectile_hit{
+                    .projectile = ecs::invalid_entity,
+                    .owner      = ignored_owner,
+                    .target     = box->get_owner(),
+                    .part       = ent,
+                    .point      = from + path.direction * *entered,
+                    .velocity   = {0.0f, 0.0f, 0.0f},
+                    .zone       = box->get_zone(),
+                };
+            }
         }
         return true;
     });
@@ -161,6 +219,10 @@ auto projectile_system::launch(
         .set_position(shot.position)
         .set_rotation(facing_along(shot.velocity));
 
+    if (!shot.boxes.empty()) {
+        world_->modify(ent).with(ecs::hitbox_component{shot.boxes});
+    }
+
     projectile_component flying;
     flying.owner_    = shot.owner;
     flying.weight_   = shot.weight;
@@ -195,7 +257,12 @@ auto projectile_system::fly_(
     const vec3f from = world_->get<ecs::transform_component>(ent).get_position();
     const vec3f to   = from + shot.velocity_ * delta_time;
 
-    auto hit = first_hit(from, to + heading * tip, shot.owner_);
+    // см. docs/ENGINE.md#касания
+    std::optional<flying_head> head;
+    if (const auto box = dealing_box(*world_, ent)) {
+        head = flying_head{.box = *box, .travel = speed * delta_time};
+    }
+    auto hit = first_hit_(from, to + heading * tip, shot.owner_, head ? &*head : nullptr);
     if (hit) {
         hit->projectile = ent;
         hit->velocity   = shot.velocity_;
@@ -223,12 +290,18 @@ auto projectile_system::stick_(
     shot.velocity_    = {0.0f, 0.0f, 0.0f};
     shot.age_seconds_ = 0.0f;
 
+    // см. docs/ENGINE.md#снаряды
     if (hit.target.is_valid()) {
-        const auto& carrier = world_->get<ecs::transform_component>(hit.target);
+        const bool by_part = hit.part.is_valid() && world_->has<ecs::transform_component>(hit.part);
+        shot.carried_by_   = by_part ? hit.part : hit.target;
+
+        const auto& carrier = world_->get<ecs::transform_component>(shot.carried_by_);
         const auto& own     = world_->get<ecs::transform_component>(ent);
-        const quat back     = reversed(carrier.get_rotation());
-        shot.held_at_       = turned(back, own.get_position() - carrier.get_position());
-        shot.held_turn_     = back * own.get_rotation();
+        const mat4f back    =
+            math::inverse_matrix(carrier.get_world_matrix()).value_or(math::identity_matrix());
+        const vec3f ahead   = turned(own.get_rotation(), {0.0f, 0.0f, 1.0f});
+        shot.held_at_       = back * own.get_position();
+        shot.held_heading_  = (back * (own.get_position() + ahead)) - shot.held_at_;
         ++entity_hit_count_;
     }
 
@@ -252,18 +325,20 @@ auto projectile_system::hold_(
         return;
     }
 
-    const auto* carrier = world_->registry().alive(shot.stuck_in_)
-        ? world_->try_get<ecs::transform_component>(shot.stuck_in_)
-        : nullptr;
+    const bool held = world_->registry().alive(shot.stuck_in_) &&
+        world_->registry().alive(shot.carried_by_);
+    const auto* carrier = held ? world_->try_get<ecs::transform_component>(shot.carried_by_) : nullptr;
     if (carrier == nullptr) {
         drop_(ent);
         return;
     }
 
+    const mat4f& placing = carrier->get_world_matrix();
+    const vec3f at       = placing * shot.held_at_;
     world_->system<ecs::transform_system>()
         .modify(ent)
-        .set_position(carrier->get_position() + turned(carrier->get_rotation(), shot.held_at_))
-        .set_rotation(carrier->get_rotation() * shot.held_turn_);
+        .set_position(at)
+        .set_rotation(facing_along((placing * (shot.held_at_ + shot.held_heading_)) - at));
 }
 
 auto projectile_system::drop_(

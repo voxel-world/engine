@@ -8,92 +8,255 @@ import vw.world;
 namespace vw::game {
 namespace {
 
-constexpr uint32 most_sweep_steps = 16;
+constexpr uint32 most_sweep_steps  = 16;
+constexpr float32 thinnest_step    = 0.5f;
 
-auto mixed(const vec3f& a, const vec3f& b, float32 share) -> vec3f {
-    return a + (b - a) * share;
+auto component(const vec3f& v, std::size_t index) -> float32 {
+    return index == 0 ? v.x : index == 1 ? v.y : v.z;
+}
+
+auto corners_of(const oriented_box& box) -> std::array<vec3f, 8> {
+    std::array<vec3f, 8> corners{};
+    for (std::size_t index = 0; index < corners.size(); ++index) {
+        const float32 x = (index & 1U) != 0 ? box.half.x : -box.half.x;
+        const float32 y = (index & 2U) != 0 ? box.half.y : -box.half.y;
+        const float32 z = (index & 4U) != 0 ? box.half.z : -box.half.z;
+        corners[index]  = box.center + box.axes[0] * x + box.axes[1] * y + box.axes[2] * z;
+    }
+    return corners;
+}
+
+auto between(const oriented_box& before, const oriented_box& now, float32 share) -> oriented_box {
+    oriented_box mixed = now;
+    mixed.center       = before.center + (now.center - before.center) * share;
+
+    const vec3f first  = before.axes[0] + (now.axes[0] - before.axes[0]) * share;
+    const vec3f second = before.axes[1] + (now.axes[1] - before.axes[1]) * share;
+    if (math::length(first) <= math::epsilon) {
+        return mixed;
+    }
+    mixed.axes[0]     = math::normalize(first);
+    const vec3f level = second - mixed.axes[0] * math::dot(second, mixed.axes[0]);
+    if (math::length(level) <= math::epsilon) {
+        return now;
+    }
+    mixed.axes[1]      = math::normalize(level);
+    const vec3f third  = math::cross(mixed.axes[0], mixed.axes[1]);
+    const bool flipped = math::dot(third, now.axes[2]) < 0.0f;
+    mixed.axes[2]      = flipped ? third * -1.0f : third;
+    return mixed;
 }
 
 }  // namespace
 
-// см. docs/ENGINE.md#касания
-auto hurtbox_component::fitted(
-    const asset::model& shape
-) const -> const spatial::aabb& {
-    if (fitted_for_ != shape.get_identity()) {
-        fitted_for_ = shape.get_identity();
-        fitted_     = {};
-        if (const auto solid = asset::occupied_bounds(shape)) {
-            fitted_.min = vec3f{static_cast<float32>(solid->min.x), static_cast<float32>(solid->min.y),
-                                static_cast<float32>(solid->min.z)};
-            fitted_.max = vec3f{static_cast<float32>(solid->max.x + 1),
-                                static_cast<float32>(solid->max.y + 1),
-                                static_cast<float32>(solid->max.z + 1)};
-        }
+// см. docs/ENGINE.md#коробки-попаданий
+auto placed_box(
+    const mat4f& node, const ecs::hitbox& box
+) -> oriented_box {
+    oriented_box placed;
+    placed.center = node * box.position;
+
+    const std::array<vec3f, 3> units{
+        vec3f{1.0f, 0.0f, 0.0f}, vec3f{0.0f, 1.0f, 0.0f}, vec3f{0.0f, 0.0f, 1.0f}
+    };
+    const std::array<float32, 3> sizes{box.size.x, box.size.y, box.size.z};
+    std::array<float32, 3> halves{};
+    for (std::size_t index = 0; index < units.size(); ++index) {
+        const vec3f along    = (node * (box.position + turned(box.rotation, units[index]))) - placed.center;
+        const float32 length = math::length(along);
+        placed.axes[index]   = length > math::epsilon ? along / length : units[index];
+        halves[index]        = 0.5f * sizes[index] * length;
     }
-    return fitted_;
+    placed.half = {halves[0], halves[1], halves[2]};
+    return placed;
 }
 
-auto hurtbox_box(
-    const ecs::world& w, ecs::entity part
-) -> std::optional<spatial::aabb> {
+auto grown(
+    const oriented_box& box, float32 margin
+) -> oriented_box {
+    oriented_box wider = box;
+    wider.half         = box.half + vec3f{margin, margin, margin};
+    return wider;
+}
+
+auto box_placing(
+    const oriented_box& box
+) -> mat4f {
+    const vec3f corner =
+        box.center - box.axes[0] * box.half.x - box.axes[1] * box.half.y - box.axes[2] * box.half.z;
+    mat4f placing = math::identity_matrix();
+    for (int32 column = 0; column < 3; ++column) {
+        const vec3f& axis  = box.axes[static_cast<std::size_t>(column)];
+        placing[0, column] = axis.x;
+        placing[1, column] = axis.y;
+        placing[2, column] = axis.z;
+    }
+    placing[0, 3] = corner.x;
+    placing[1, 3] = corner.y;
+    placing[2, 3] = corner.z;
+    return placing;
+}
+
+auto boxes_overlap(
+    const oriented_box& a, const oriented_box& b
+) -> bool {
+    constexpr float32 slack = 1.0e-4f;
+
+    std::array<std::array<float32, 3>, 3> turn{};
+    std::array<std::array<float32, 3>, 3> spread{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            turn[i][j]   = math::dot(a.axes[i], b.axes[j]);
+            spread[i][j] = std::abs(turn[i][j]) + slack;
+        }
+    }
+
+    const vec3f apart = b.center - a.center;
+    const std::array<float32, 3> gap{
+        math::dot(apart, a.axes[0]), math::dot(apart, a.axes[1]), math::dot(apart, a.axes[2])
+    };
+    const std::array<float32, 3> ha{a.half.x, a.half.y, a.half.z};
+    const std::array<float32, 3> hb{b.half.x, b.half.y, b.half.z};
+
+    for (std::size_t i = 0; i < 3; ++i) {
+        const float32 reach = ha[i] + hb[0] * spread[i][0] + hb[1] * spread[i][1] + hb[2] * spread[i][2];
+        if (std::abs(gap[i]) > reach) {
+            return false;
+        }
+    }
+    for (std::size_t j = 0; j < 3; ++j) {
+        const float32 reach = ha[0] * spread[0][j] + ha[1] * spread[1][j] + ha[2] * spread[2][j] + hb[j];
+        const float32 along = gap[0] * turn[0][j] + gap[1] * turn[1][j] + gap[2] * turn[2][j];
+        if (std::abs(along) > reach) {
+            return false;
+        }
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+        const std::size_t i1 = (i + 1) % 3;
+        const std::size_t i2 = (i + 2) % 3;
+        for (std::size_t j = 0; j < 3; ++j) {
+            const std::size_t j1 = (j + 1) % 3;
+            const std::size_t j2 = (j + 2) % 3;
+            const float32 reach  = ha[i1] * spread[i2][j] + ha[i2] * spread[i1][j] +
+                hb[j1] * spread[i][j2] + hb[j2] * spread[i][j1];
+            const float32 along = gap[i2] * turn[i1][j] - gap[i1] * turn[i2][j];
+            if (std::abs(along) > reach) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+auto closest_point(
+    const oriented_box& box, const vec3f& point
+) -> vec3f {
+    const vec3f apart = point - box.center;
+    vec3f nearest     = box.center;
+    for (std::size_t index = 0; index < 3; ++index) {
+        const float32 reach = component(box.half, index);
+        nearest = nearest + box.axes[index] * math::clamp(math::dot(apart, box.axes[index]), -reach, reach);
+    }
+    return nearest;
+}
+
+auto box_entry(
+    const oriented_box& box, const vec3f& from, const vec3f& to
+) -> std::optional<float32> {
+    const vec3f path     = to - from;
+    const float32 length = math::length(path);
+    const vec3f apart    = from - box.center;
+
+    float32 enters = 0.0f;
+    float32 leaves = 1.0f;
+    for (std::size_t index = 0; index < 3; ++index) {
+        const float32 start = math::dot(apart, box.axes[index]);
+        const float32 step  = math::dot(path, box.axes[index]);
+        const float32 reach = component(box.half, index);
+        if (std::abs(step) <= math::epsilon) {
+            if (std::abs(start) > reach) {
+                return std::nullopt;
+            }
+            continue;
+        }
+        float32 near = (-reach - start) / step;
+        float32 far  = (reach - start) / step;
+        if (near > far) {
+            std::swap(near, far);
+        }
+        enters = std::max(enters, near);
+        leaves = std::min(leaves, far);
+        if (enters > leaves) {
+            return std::nullopt;
+        }
+    }
+    return enters * length;
+}
+
+auto hurtbox_boxes(
+    const ecs::world& w, ecs::entity part, std::vector<oriented_box>& out
+) -> void {
+    const auto* placed = w.try_get<ecs::transform_component>(part);
+    const auto* box    = w.try_get<hurtbox_component>(part);
+    if (placed == nullptr || box == nullptr) {
+        return;
+    }
+
+    if (box->get_shape() == hurtbox_shape::authored) {
+        const auto* authored = w.try_get<ecs::hitbox_component>(part);
+        if (authored == nullptr) {
+            return;
+        }
+        for (const auto& shape : authored->get_boxes()) {
+            if (ecs::has_flag(shape.flags, ecs::hitbox_flags::takes_hits)) {
+                out.push_back(placed_box(placed->get_world_matrix(), shape));
+            }
+        }
+        return;
+    }
+
     const auto* shape = w.try_get<ecs::model_component>(part);
     if (shape == nullptr || !shape->get_model()) {
-        return std::nullopt;
-    }
-    if (const auto* box = w.try_get<hurtbox_component>(part)) {
-        return box->fitted(*shape->get_model());
+        return;
     }
     const vec3i size = shape->get_model()->size();
-    return spatial::aabb{
-        .min = vec3f{0.0f, 0.0f, 0.0f},
-        .max = vec3f{static_cast<float32>(size.x), static_cast<float32>(size.y),
-                     static_cast<float32>(size.z)},
-    };
+    const vec3f full{static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)};
+    out.push_back(placed_box(
+        ecs::model_matrix(*placed, *shape), ecs::hitbox{.position = full * 0.5f, .size = full}
+    ));
+}
+
+auto dealing_box(
+    const ecs::world& w, ecs::entity item, std::string_view name
+) -> std::optional<oriented_box> {
+    const auto* placed   = w.try_get<ecs::transform_component>(item);
+    const auto* authored = w.try_get<ecs::hitbox_component>(item);
+    if (placed == nullptr || authored == nullptr) {
+        return std::nullopt;
+    }
+    for (const auto& shape : authored->get_boxes()) {
+        if (ecs::has_flag(shape.flags, ecs::hitbox_flags::deals_hits) &&
+            (name.empty() || shape.name == name)) {
+            return placed_box(placed->get_world_matrix(), shape);
+        }
+    }
+    return std::nullopt;
 }
 
 auto hurtbox_entry(
     const ecs::world& w, ecs::entity part, const vec3f& from, const vec3f& to, float32 radius
 ) -> std::optional<float32> {
-    const auto* placed = w.try_get<ecs::transform_component>(part);
-    const auto* shape  = w.try_get<ecs::model_component>(part);
-    const auto fitted  = hurtbox_box(w, part);
-    if (placed == nullptr || shape == nullptr || !fitted || fitted->max.x <= fitted->min.x) {
-        return std::nullopt;
-    }
+    std::vector<oriented_box> boxes;
+    hurtbox_boxes(w, part, boxes);
 
-    const mat4f placing = ecs::model_matrix(*placed, *shape);
-    const auto back     = math::inverse_matrix(placing);
-    if (!back) {
-        return std::nullopt;
+    std::optional<float32> nearest;
+    for (const auto& box : boxes) {
+        const auto entered = box_entry(grown(box, radius), from, to);
+        if (entered && (!nearest || *entered < *nearest)) {
+            nearest = entered;
+        }
     }
-
-    const vec3f origin   = placing * vec3f{0.0f, 0.0f, 0.0f};
-    const float32 unit   = math::length(placing * vec3f{1.0f, 0.0f, 0.0f} - origin);
-    const float32 margin = unit > math::epsilon ? radius / unit : 0.0f;
-    const vec3f grown{margin, margin, margin};
-    const spatial::aabb box{.min = fitted->min - grown, .max = fitted->max + grown};
-
-    const vec3f start = *back * from;
-    const vec3f end   = *back * to;
-    if (box.intersects(start)) {
-        return 0.0f;
-    }
-    if (math::distance_squared(start, end) <= math::epsilon) {
-        return std::nullopt;
-    }
-
-    const spatial::ray inside{start, end};
-    float32 entered = 0.0f;
-    if (!inside.intersects_at(box, entered)) {
-        return std::nullopt;
-    }
-    const vec3f met     = placing * inside.point_at(entered);
-    const float32 along = math::length(met - from);
-    if (along > math::length(to - from)) {
-        return std::nullopt;
-    }
-    return along;
+    return nearest;
 }
 
 strike_system::strike_system(
@@ -104,42 +267,24 @@ strike_system::strike_system(
 auto strike_system::fit(
     ecs::entity weapon, ecs::entity owner
 ) -> void {
-    const auto* shape = world_->try_get<ecs::model_component>(weapon);
-    if (shape == nullptr || !shape->get_model()) {
+    if (!weapon.is_valid()) {
         return;
     }
-
-    const vec3i size = shape->get_model()->size();
-    const std::array<float32, 3> span{
-        static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)
-    };
-    const vec3f pivot = shape->get_pivot();
-    const std::array<float32, 3> held{pivot.x, pivot.y, pivot.z};
-    const std::size_t along =
-        static_cast<std::size_t>(std::ranges::max_element(span) - span.begin());
-
-    std::array<float32, 3> base{span[0] * 0.5f, span[1] * 0.5f, span[2] * 0.5f};
-    std::array<float32, 3> tip = base;
-    const float32 grip = math::clamp(held[along], 0.0f, span[along]);
-    base[along]        = grip;
-    tip[along]         = grip > span[along] * 0.5f ? 0.0f : span[along];
-
     strike_component state;
     state.owner_ = owner;
-    state.base_  = {base[0], base[1], base[2]};
-    state.tip_   = {tip[0], tip[1], tip[2]};
     world_->modify(weapon).with<strike_component>(std::move(state));
 }
 
 auto strike_system::swing(
-    ecs::entity weapon, bool open, uint32 swing, const strike_weight& weight
+    ecs::entity weapon, bool open, uint32 swing, const strike_weight& weight, std::string_view box
 ) -> void {
     auto* state = world_->try_get<strike_component>(weapon);
     if (state == nullptr) {
         return;
     }
-    if (state->swing_ != swing) {
+    if (state->swing_ != swing || state->box_ != box) {
         state->swing_ = swing;
+        state->box_   = box;
         state->touched_.clear();
         state->swept_ = false;
     }
@@ -147,86 +292,42 @@ auto strike_system::swing(
     state->weight_ = weight;
 }
 
-auto strike_system::blade_of(
-    ecs::entity weapon
-) const -> std::optional<blade_segment> {
-    const auto* state  = world_->try_get<strike_component>(weapon);
-    const auto* placed = world_->try_get<ecs::transform_component>(weapon);
-    const auto* shape  = world_->try_get<ecs::model_component>(weapon);
-    if (state == nullptr || placed == nullptr || shape == nullptr) {
-        return std::nullopt;
-    }
-    const mat4f placing = ecs::model_matrix(*placed, *shape);
-    const auto edge     = trimmed_(*state);
-    return blade_segment{.base = placing * edge.base, .tip = placing * edge.tip};
-}
-
-auto strike_system::trimmed_(
-    const strike_component& state
-) const -> blade_segment {
-    const vec3f along    = state.tip_ - state.base_;
-    const float32 length = math::length(along);
-    if (length <= math::epsilon) {
-        return {.base = state.base_, .tip = state.tip_};
-    }
-    const vec3f heading = along / length;
-    const float32 start = math::clamp(tuning_.blade_start_voxels, 0.0f, length);
-    const float32 trim  = math::clamp(tuning_.blade_trim_voxels, 0.0f, length - start);
-    return {.base = state.base_ + heading * start, .tip = state.tip_ - heading * trim};
-}
-
 auto strike_system::box_of(
     ecs::entity weapon
-) const -> std::optional<blade_box> {
-    const auto* state  = world_->try_get<strike_component>(weapon);
-    const auto* placed = world_->try_get<ecs::transform_component>(weapon);
-    const auto* shape  = world_->try_get<ecs::model_component>(weapon);
-    if (state == nullptr || placed == nullptr || shape == nullptr) {
+) const -> std::optional<oriented_box> {
+    const auto* state = world_->try_get<strike_component>(weapon);
+    if (state == nullptr) {
         return std::nullopt;
     }
-    const mat4f placing  = ecs::model_matrix(*placed, *shape);
-    const vec3f origin   = placing * vec3f{0.0f, 0.0f, 0.0f};
-    const float32 unit   = math::length(placing * vec3f{1.0f, 0.0f, 0.0f} - origin);
-    const float32 margin = unit > math::epsilon ? tuning_.blade_radius / unit : 0.0f;
-    const auto edge      = trimmed_(*state);
-    const vec3f grown{margin, margin, margin};
-    const vec3f low{
-        std::min(edge.base.x, edge.tip.x), std::min(edge.base.y, edge.tip.y),
-        std::min(edge.base.z, edge.tip.z)
-    };
-    const vec3f high{
-        std::max(edge.base.x, edge.tip.x), std::max(edge.base.y, edge.tip.y),
-        std::max(edge.base.z, edge.tip.z)
-    };
-    return blade_box{
-        .placing = placing * math::translation_matrix(low - grown),
-        .size    = high - low + grown * 2.0f,
-    };
+    const auto box = dealing_box(*world_, weapon, state->box_);
+    return box ? std::optional{grown(*box, tuning_.padding)} : std::nullopt;
 }
 
+// см. docs/ENGINE.md#касания
 auto strike_system::sweep_(
-    ecs::entity weapon, strike_component& state, const blade_segment& now
+    ecs::entity weapon, strike_component& state, const oriented_box& now
 ) -> void {
-    const blade_segment before =
-        state.swept_ ? blade_segment{.base = state.swept_base_, .tip = state.swept_tip_} : now;
-    const float32 radius = std::max(tuning_.blade_radius, 0.1f);
-    const float32 travel = std::max(
-        math::length(now.base - before.base), math::length(now.tip - before.tip)
+    const oriented_box before = state.swept_ ? state.swept_from_ : now;
+    const auto was            = corners_of(before);
+    const auto is             = corners_of(now);
+
+    float32 travel = 0.0f;
+    spatial::aabb reach{.min = is[0], .max = is[0]};
+    for (std::size_t index = 0; index < is.size(); ++index) {
+        travel = std::max(travel, math::length(is[index] - was[index]));
+        for (const vec3f& point : {was[index], is[index]}) {
+            reach.min = {std::min(reach.min.x, point.x), std::min(reach.min.y, point.y),
+                         std::min(reach.min.z, point.z)};
+            reach.max = {std::max(reach.max.x, point.x), std::max(reach.max.y, point.y),
+                         std::max(reach.max.z, point.z)};
+        }
+    }
+    const float32 thin = std::max(
+        2.0f * std::min({now.half.x, now.half.y, now.half.z}), thinnest_step
     );
     const uint32 steps = std::clamp(
-        static_cast<uint32>(std::ceil(travel / radius)), 1U, most_sweep_steps
+        static_cast<uint32>(std::ceil(travel / thin)), 1U, most_sweep_steps
     );
-
-    spatial::aabb reach{.min = now.base, .max = now.base};
-    for (const vec3f& point : {now.base, now.tip, before.base, before.tip}) {
-        reach.min = {std::min(reach.min.x, point.x), std::min(reach.min.y, point.y),
-                     std::min(reach.min.z, point.z)};
-        reach.max = {std::max(reach.max.x, point.x), std::max(reach.max.y, point.y),
-                     std::max(reach.max.z, point.z)};
-    }
-    const vec3f grown{radius, radius, radius};
-    reach.min = reach.min - grown;
-    reach.max = reach.max + grown;
 
     candidates_.clear();
     world_->system<ecs::spatial_system>().query_all(
@@ -235,8 +336,7 @@ auto strike_system::sweep_(
 
     for (uint32 step = 1; step <= steps; ++step) {
         const float32 share = static_cast<float32>(step) / static_cast<float32>(steps);
-        const vec3f base    = mixed(before.base, now.base, share);
-        const vec3f tip     = mixed(before.tip, now.tip, share);
+        const auto blade    = between(before, now, share);
 
         for (const ecs::entity part : candidates_) {
             const auto* box = world_->try_get<hurtbox_component>(part);
@@ -245,24 +345,26 @@ auto strike_system::sweep_(
                 std::ranges::find(state.touched_, box->get_owner()) != state.touched_.end()) {
                 continue;
             }
-            const auto entered = hurtbox_entry(*world_, part, base, tip, radius);
-            if (!entered) {
+
+            target_boxes_.clear();
+            hurtbox_boxes(*world_, part, target_boxes_);
+            const auto met = std::ranges::find_if(target_boxes_, [&](const oriented_box& target) {
+                return boxes_overlap(blade, target);
+            });
+            if (met == target_boxes_.end()) {
                 continue;
             }
 
-            const float32 length = math::length(tip - base);
-            const vec3f point    =
-                length > math::epsilon ? base + (tip - base) * (*entered / length) : base;
             state.touched_.push_back(box->get_owner());
             ++state.touch_count_;
             state.last_zone_ = box->get_zone();
             touches_.push_back({
-                .striker = state.owner_,
-                .weapon  = weapon,
-                .target  = box->get_owner(),
-                .part    = part,
+                .striker    = state.owner_,
+                .weapon     = weapon,
+                .target     = box->get_owner(),
+                .part       = part,
                 .zone       = box->get_zone(),
-                .point      = point,
+                .point      = closest_point(*met, blade.center),
                 .multiplier = state.weight_.multiplier,
                 .power      = state.weight_.power,
                 .push       = state.weight_.push,
@@ -279,13 +381,12 @@ auto strike_system::update(float32) -> void {
             state.swept_ = false;
             return;
         }
-        const auto now = blade_of(weapon);
+        const auto now = box_of(weapon);
         if (!now) {
             return;
         }
         sweep_(weapon, state, *now);
-        state.swept_base_ = now->base;
-        state.swept_tip_  = now->tip;
+        state.swept_from_ = *now;
         state.swept_      = true;
     });
 }

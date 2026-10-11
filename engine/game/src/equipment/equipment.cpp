@@ -49,12 +49,10 @@ auto equipment_system::attach(
         .with<ecs::hierarchy_component>()
         .with<ecs::transform_component>()
         .with<ecs::spatial_component>()
-        .with<ecs::model_component>()
         .get_entity();
 
-    world_->system<ecs::model_system>().modify(item).set_model(
-        assets_->get_model(prefab, item_model_node)
-    );
+    // см. docs/ENGINE.md#коробки-попаданий
+    ecs::apply_node(*world_, item, assets_->get_entity(prefab, item_model_node), assets_->library());
     world_->system<ecs::socket_system>().modify(part).attach(std::string{socket}, item);
     world_->system<ecs::spatial_system>().modify(item).set_layer(ecs::spatial_layer::character);
     return item;

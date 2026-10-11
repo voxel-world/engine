@@ -1115,3 +1115,121 @@ TEST_CASE("a heavy blow shakes the view of both fighters, a light one does not",
     d.f.run_for(0.5F);
     REQUIRE(impacts.shake_of(d.f.player) == 0.0F);
 }
+
+// см. docs/ENGINE.md#коробки-попаданий
+TEST_CASE("the pommel strikes with the pommel box and the chain with the blade", "[game][strike]") {
+    duel d;
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().sword().is_hitting(); });
+    REQUIRE(d.blade().get_box_name() == game::blade_box_name);
+    d.f.ticks_until([&] { return !d.f.state().sword().is_swinging(); });
+    d.f.run_for(0.5F);
+
+    d.f.tap(keys::E);
+    d.f.ticks_until([&] { return d.f.state().sword().is_hitting(); });
+    REQUIRE(d.f.state().sword().get_strike() == game::strike_kind::pommel);
+    REQUIRE(d.blade().get_box_name() == game::pommel_box_name);
+
+    const auto weapon = d.f.world.get<game::equipment_component>(d.f.player).get_item_entity(
+        game::hand_side::right
+    );
+    const auto pommel = d.f.world.system<game::strike_system>().box_of(weapon);
+    const auto blade  = game::dealing_box(d.f.world, weapon, game::blade_box_name);
+    REQUIRE(pommel.has_value());
+    REQUIRE(blade.has_value());
+    REQUIRE(pommel->half.y < blade->half.y);
+}
+
+TEST_CASE("a weapon without a striking box touches nobody", "[game][strike]") {
+    duel d;
+    static_cast<void>(undead_ahead(d, 18.0F));
+    const auto weapon = d.f.world.get<game::equipment_component>(d.f.player).get_item_entity(
+        game::hand_side::right
+    );
+    REQUIRE(d.f.world.has<ecs::hitbox_component>(weapon));
+    d.f.world.modify(weapon).without<ecs::hitbox_component>();
+    d.f.run_for(0.3F);
+
+    d.swing_once();
+    REQUIRE(d.blade().get_touch_count() == 0);
+    REQUIRE_FALSE(d.f.world.system<game::strike_system>().box_of(weapon).has_value());
+}
+
+TEST_CASE("the items a fighter holds carry the boxes of their prefabs", "[game][strike]") {
+    duel d;
+    const auto& hands = d.f.world.get<game::equipment_component>(d.f.player);
+    const auto sword  = hands.get_item_entity(game::hand_side::right);
+    const auto shield = hands.get_item_entity(game::hand_side::left);
+
+    const auto& blade = d.f.world.get<ecs::hitbox_component>(sword);
+    REQUIRE(blade.find("blade") != nullptr);
+    REQUIRE(blade.find("pommel") != nullptr);
+    REQUIRE(ecs::has_flag(blade.find("blade")->flags, ecs::hitbox_flags::deals_hits));
+
+    std::vector<game::oriented_box> taken;
+    game::hurtbox_boxes(d.f.world, shield, taken);
+    REQUIRE(taken.size() == 1);
+    REQUIRE(std::min({taken[0].half.x, taken[0].half.y, taken[0].half.z}) < 1.5F);
+}
+
+TEST_CASE("the models of the body parts are trimmed to their voxels", "[game][strike]") {
+    fencer f;
+    f.assets.load_prefab("p_skeleton", asset::asset_ref{"prefabs/p_skeleton.vox"});
+    for (const std::string_view prefab : {"p_humanoid", "p_skeleton"}) {
+        for (const std::string_view part :
+             {"body", "head", "hand_right", "hand_left", "foot_right", "foot_left"}) {
+            const auto model = f.assets.get_model(prefab, part);
+            REQUIRE(model != nullptr);
+            const auto solid = asset::occupied_bounds(*model);
+            INFO(prefab << " " << part);
+            REQUIRE(solid.has_value());
+            REQUIRE(solid->min == vec3i{0, 0, 0});
+            REQUIRE(solid->size() == model->size());
+        }
+    }
+}
+
+TEST_CASE("two boxes overlap when no axis keeps them apart, turned or not", "[game][strike]") {
+    const game::oriented_box still{.center = {0.0F, 0.0F, 0.0F}, .half = {1.0F, 1.0F, 1.0F}};
+
+    game::oriented_box beside = still;
+    beside.center             = {2.5F, 0.0F, 0.0F};
+    REQUIRE_FALSE(game::boxes_overlap(still, beside));
+    beside.center = {1.9F, 0.0F, 0.0F};
+    REQUIRE(game::boxes_overlap(still, beside));
+
+    const float32 diagonal = std::sqrt(0.5F);
+    game::oriented_box turned_box{
+        .center = {2.3F, 0.0F, 0.0F},
+        .axes   = {vec3f{diagonal, diagonal, 0.0F}, vec3f{-diagonal, diagonal, 0.0F}, vec3f{0.0F, 0.0F, 1.0F}},
+        .half   = {1.0F, 1.0F, 1.0F},
+    };
+    REQUIRE(game::boxes_overlap(still, turned_box));
+    turned_box.center = {2.5F, 0.0F, 0.0F};
+    REQUIRE_FALSE(game::boxes_overlap(still, turned_box));
+
+    turned_box.center = {1.6F, 1.6F, 0.0F};
+    REQUIRE(game::boxes_overlap(still, turned_box));
+    turned_box.center = {1.8F, 1.8F, 0.0F};
+    REQUIRE_FALSE(game::boxes_overlap(still, turned_box));
+
+    REQUIRE(game::closest_point(still, {5.0F, 0.5F, -9.0F}).x == 1.0F);
+    REQUIRE(game::closest_point(still, {5.0F, 0.5F, -9.0F}).z == -1.0F);
+    REQUIRE(game::box_entry(still, {-5.0F, 0.0F, 0.0F}, {5.0F, 0.0F, 0.0F}) == Catch::Approx(4.0F));
+    REQUIRE_FALSE(game::box_entry(still, {-5.0F, 3.0F, 0.0F}, {5.0F, 3.0F, 0.0F}).has_value());
+    REQUIRE_FALSE(game::box_entry(still, {-5.0F, 0.0F, 0.0F}, {-2.0F, 0.0F, 0.0F}).has_value());
+}
+
+TEST_CASE("the pommel reaches a fighter standing at arm's length", "[game][strike]") {
+    for (const float32 ahead : {12.0F, 16.0F, 20.0F}) {
+        duel d;
+        static_cast<void>(undead_ahead(d, ahead));
+        d.f.run_for(0.3F);
+
+        d.f.tap(keys::E);
+        d.f.ticks_until([&] { return d.f.state().sword().get_pommel_count() == 1; });
+        d.f.ticks_until([&] { return !d.f.state().sword().is_swinging(); });
+        INFO("ahead " << ahead);
+        REQUIRE(d.blade().get_touch_count() == 1);
+    }
+}

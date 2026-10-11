@@ -773,6 +773,20 @@ private:
 
 export namespace vw::sculptor {
 
+class hitbox_panel final {
+public:
+    using engine_type = gfx::engine;
+
+    hitbox_panel(engine_type& eng, app_state& st, operation_manager& op_manager);
+
+    auto render(float delta_time) -> void;
+
+private:
+    engine_type* engine_;
+    app_state* state_;
+    operation_manager* op_manager_;
+};
+
 class socket_panel final {
 public:
     using engine_type = gfx::engine;

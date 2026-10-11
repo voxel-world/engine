@@ -262,22 +262,34 @@ TEST_CASE("a stuck arrow has its head inside what it hit, however it is held", "
     }
 }
 
-// см. docs/ENGINE.md#касания
-TEST_CASE("a hurtbox is as tight as the voxels of its model, not as wide as its grid", "[game][projectile]") {
+// см. docs/ENGINE.md#коробки-попаданий
+TEST_CASE("an item is hit only where its authored box says, whatever its model fills", "[game][projectile]") {
     range r;
     const auto bearer = r.world.create().with<ecs::hierarchy_component>().get_entity();
     const auto shield = r.block({0.0F, 0.0F, 150.0F}, {16, 16, 16}, ecs::spatial_layer::character);
-    auto plate        = r.world.get<ecs::model_component>(shield).get_model();
-    plate->fill(voxels::air);
-    for (int32 x = 0; x < 16; ++x) {
-        for (int32 y = 0; y < 16; ++y) {
-            plate->set_voxel(x, y, 0, voxels::gray[9]);
-        }
-    }
-    r.world.modify(shield).with(game::hurtbox_component{bearer, game::body_zone::shield});
+    r.world.modify(shield).with(
+        game::hurtbox_component{bearer, game::body_zone::shield, game::hurtbox_shape::authored}
+    );
     r.tick();
 
-    const auto behind = r.shots().first_hit({-100.0F, 0.0F, 154.0F}, {100.0F, 0.0F, 154.0F}, {});
+    REQUIRE_FALSE(r.shots().first_hit({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 300.0F}, {}).has_value());
+
+    r.world.modify(shield).with(ecs::hitbox_component{{
+        ecs::hitbox{
+            .name     = "plate",
+            .position = {0.0F, 0.0F, -7.5F},
+            .size     = {16.0F, 16.0F, 1.0F},
+            .flags    = ecs::hitbox_flags::takes_hits,
+        },
+        ecs::hitbox{
+            .name     = "rim",
+            .position = {0.0F, 0.0F, 6.0F},
+            .size     = {16.0F, 16.0F, 2.0F},
+            .flags    = ecs::hitbox_flags::deals_hits,
+        },
+    }});
+
+    const auto behind = r.shots().first_hit({-100.0F, 0.0F, 156.0F}, {100.0F, 0.0F, 156.0F}, {});
     REQUIRE_FALSE(behind.has_value());
 
     const auto front = r.shots().first_hit({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 300.0F}, {});
@@ -285,14 +297,93 @@ TEST_CASE("a hurtbox is as tight as the voxels of its model, not as wide as its 
     REQUIRE(front->zone == game::body_zone::shield);
     REQUIRE(front->target == bearer);
     REQUIRE(front->part == shield);
-    REQUIRE(front->point.z == Catch::Approx(142.0F).margin(0.5F));
+    REQUIRE(front->point.z == Catch::Approx(142.0F).margin(0.01F));
+}
 
-    const auto fitted = game::hurtbox_box(r.world, shield);
-    REQUIRE(fitted.has_value());
-    REQUIRE(fitted->min.z == 0.0F);
-    REQUIRE(fitted->max.z == 1.0F);
-    REQUIRE(fitted->max.x == 16.0F);
+TEST_CASE("a body part is hit by the whole grid of its model", "[game][projectile]") {
+    range r;
+    const auto owner = r.world.create().with<ecs::hierarchy_component>().get_entity();
+    const auto part  = r.block({0.0F, 0.0F, 150.0F}, {16, 16, 16}, ecs::spatial_layer::character);
+    r.world.get<ecs::model_component>(part).get_model()->fill(voxels::air);
+    r.world.modify(part).with(game::hurtbox_component{owner, game::body_zone::limb});
+    r.tick();
 
-    plate->set_voxel(0, 0, 15, voxels::gray[9]);
-    REQUIRE(game::hurtbox_box(r.world, shield)->max.z == 16.0F);
+    const auto struck = r.shots().first_hit({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 300.0F}, {});
+    REQUIRE(struck.has_value());
+    REQUIRE(struck->zone == game::body_zone::limb);
+    REQUIRE(struck->point.z == Catch::Approx(142.0F).margin(0.01F));
+}
+
+TEST_CASE("an arrow with a head box hits what its box touches; a bare arrow is a point", "[game][projectile]") {
+    for (const bool boxed : {false, true}) {
+        range r;
+        r.shots().tuning().gravity_scale = 0.0F;
+        const auto part  = r.block({4.0F, 0.0F, 150.0F}, {4, 16, 4}, ecs::spatial_layer::character);
+        const auto owner = part;
+        r.world.modify(part).with(game::hurtbox_component{owner, game::body_zone::torso});
+        r.tick();
+
+        std::vector<ecs::hitbox> boxes;
+        if (boxed) {
+            boxes.push_back({
+                .name     = "head",
+                .position = {0.0F, 0.0F, 3.0F},
+                .size     = {6.0F, 6.0F, 2.0F},
+                .flags    = ecs::hitbox_flags::deals_hits,
+            });
+        }
+        static_cast<void>(r.shots().launch({
+            .model    = r.arrow,
+            .position = {0.0F, 0.0F, 0.0F},
+            .velocity = {0.0F, 0.0F, 600.0F},
+            .boxes    = boxes,
+        }));
+        r.run_for(0.6F);
+
+        INFO("boxed " << boxed);
+        REQUIRE(r.seen.size() == (boxed ? 1U : 0U));
+        if (boxed) {
+            REQUIRE(r.seen.front().target == owner);
+            REQUIRE(r.seen.front().zone == game::body_zone::torso);
+        }
+    }
+}
+
+// см. docs/ENGINE.md#снаряды
+TEST_CASE("an arrow stuck in a part of a body goes where the part goes, not where the body stands", "[game][projectile]") {
+    range r;
+    r.shots().tuning().gravity_scale = 0.0F;
+    const auto body = r.block({0.0F, -100.0F, 150.0F}, {4, 4, 4}, ecs::spatial_layer::character);
+    const auto limb = r.block({0.0F, 0.0F, 150.0F}, {8, 8, 8}, ecs::spatial_layer::character);
+    r.world.modify(limb).with(game::hurtbox_component{body, game::body_zone::limb});
+    r.tick();
+
+    const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
+    r.run_for(0.6F);
+    const auto& stuck = r.world.get<game::projectile_component>(shot);
+    REQUIRE(stuck.is_stuck());
+    REQUIRE(stuck.get_stuck_in() == body);
+    REQUIRE(stuck.get_carrier() == limb);
+
+    const vec3f before = r.at(shot);
+    r.world.system<ecs::transform_system>()
+        .modify(limb)
+        .set_position({30.0F, -20.0F, 150.0F})
+        .set_rotation(math::euler_to_quat({0.0F, math::radians(90.0F), 0.0F}));
+    r.tick();
+    r.tick();
+
+    const vec3f offset = before - vec3f{0.0F, 0.0F, 150.0F};
+    REQUIRE(r.at(shot).x == Catch::Approx(30.0F - offset.z).margin(0.01F));
+    REQUIRE(r.at(shot).y == Catch::Approx(-20.0F + offset.y).margin(0.01F));
+    REQUIRE(r.at(shot).z == Catch::Approx(150.0F + offset.x).margin(0.01F));
+
+    r.world.system<ecs::transform_system>().modify(body).set_position({500.0F, 0.0F, 0.0F});
+    r.tick();
+    REQUIRE(r.at(shot).y == Catch::Approx(-20.0F + offset.y).margin(0.01F));
+
+    r.world.destroy(limb);
+    r.tick();
+    r.tick();
+    REQUIRE_FALSE(r.alive(shot));
 }

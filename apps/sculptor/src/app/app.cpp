@@ -47,6 +47,7 @@ app::app(
     , voxel_palette_panel_(eng, state_)
     , entity_properties_panel_(eng, state_, op_manager_, model_library_)
     , socket_panel_(eng, state_, op_manager_, preview_service_)
+    , hitbox_panel_(eng, state_, op_manager_)
     , keyframe_properties_panel_(eng, state_, op_manager_, keyframe_service_)
     , entity_tree_panel_(eng, state_, op_manager_, model_library_)
     , timeline_panel_(eng, state_, op_manager_, clip_service_, keyframe_service_)
@@ -191,6 +192,7 @@ auto app::render(
     renderer.draw_line(vec3f{0, 0, 0}, vec3f{0, 0, 100}, colors::red_8);
 
     render_volume_overlay_();
+    render_hitbox_overlay_();
 
     state_.ui.left_offset   = 0.f;
     state_.ui.bottom_offset = 0.f;
@@ -306,6 +308,9 @@ auto app::render_panels_(
     }
     if (state_.ctx.shows(panels::sockets) && state_.ui.show_sockets) {
         socket_panel_.render(delta_time);
+    }
+    if (state_.ctx.shows(panels::hitboxes) && state_.ui.show_hitboxes) {
+        hitbox_panel_.render(delta_time);
     }
 
     if (state_.ctx.shows(panels::fsm)) {
@@ -670,6 +675,38 @@ auto app::refresh_volume_bounds_() -> void {
 
     state_.volume.source   = id;
     state_.volume.occupied = asset::occupied_bounds(*model);
+}
+
+// см. docs/ENGINE.md#коробки-попаданий
+auto app::render_hitbox_overlay_() -> void {
+    if (!state_.ctx.shows(panels::hitboxes) || !state_.ui.show_hitboxes) {
+        return;
+    }
+
+    auto& world    = get_engine().get_world();
+    auto& renderer = get_engine().get_renderer();
+    for (const auto& [name, ent] : state_.scene.name_to_entity) {
+        const auto* held   = world.try_get<ecs::hitbox_component>(ent);
+        const auto* placed = world.try_get<ecs::transform_component>(ent);
+        if (held == nullptr || placed == nullptr) {
+            continue;
+        }
+        const bool chosen = name == state_.scene.selected_name;
+        for (const ecs::hitbox& box : held->get_boxes()) {
+            const bool takes = ecs::has_flag(box.flags, ecs::hitbox_flags::takes_hits);
+            const bool deals = ecs::has_flag(box.flags, ecs::hitbox_flags::deals_hits);
+            const color tint = takes && deals ? (chosen ? colors::purple_8 : colors::purple_5)
+                : takes                       ? (chosen ? colors::blue_8 : colors::blue_5)
+                : deals                       ? (chosen ? colors::red_8 : colors::red_5)
+                                              : colors::gray_8;
+            renderer.draw_box(
+                placed->get_world_matrix() * math::translation_matrix(box.position) *
+                    math::rotation_matrix(box.rotation) *
+                    math::translation_matrix(box.size * -0.5f),
+                box.size, tint
+            );
+        }
+    }
 }
 
 auto app::render_volume_overlay_() -> void {

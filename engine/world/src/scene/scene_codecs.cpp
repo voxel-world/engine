@@ -349,6 +349,67 @@ auto register_socket(component_registry& codecs) -> void {
     codecs.register_for<socket_component>(std::move(codec));
 }
 
+constexpr std::array<std::pair<std::string_view, hitbox_flags>, 2> hitbox_flag_words{{
+    {"takes_hits", hitbox_flags::takes_hits},
+    {"deals_hits", hitbox_flags::deals_hits},
+}};
+
+auto read_hitbox_flags(std::string_view text) -> hitbox_flags {
+    hitbox_flags flags = hitbox_flags::none;
+    for (const auto word : std::views::split(text, ' ')) {
+        const std::string_view name{word.begin(), word.end()};
+        for (const auto& [known, flag] : hitbox_flag_words) {
+            if (name == known) {
+                flags = flags | flag;
+            }
+        }
+    }
+    return flags;
+}
+
+auto write_hitbox_flags(hitbox_flags flags) -> std::string {
+    std::string text;
+    for (const auto& [known, flag] : hitbox_flag_words) {
+        if (has_flag(flags, flag)) {
+            text += text.empty() ? "" : " ";
+            text += known;
+        }
+    }
+    return text;
+}
+
+// см. docs/ENGINE.md#коробки-попаданий
+auto register_hitbox(component_registry& codecs) -> void {
+    component_codec codec;
+    codec.tag = "hitbox";
+
+    codec.read = [](const component_read& in) {
+        in.target.modify(in.ent).with<hitbox_component>();
+        auto& boxes = in.target.system<hitbox_system>();
+        for (const auto* tag : in.tags) {
+            boxes.modify(in.ent).add_box({
+                .name     = tag->value,
+                .position = read_vec3f(tag->prop("pos"), vec3f{}),
+                .rotation = math::euler_to_quat(read_vec3f(tag->prop("rot"), vec3f{})),
+                .size     = read_vec3f(tag->prop("size"), vec3f{1.0F, 1.0F, 1.0F}),
+                .flags    = read_hitbox_flags(tag->prop("flags")),
+            });
+        }
+    };
+
+    codec.write = [](const component_write& out) {
+        for (const auto& box : out.source.get<hitbox_component>(out.ent).get_boxes()) {
+            out.out.add("hitbox", box.name)
+                .set_prop("pos", write_vec3f(box.position))
+                .set_prop("rot", write_vec3f(math::quat_to_euler(box.rotation)))
+                .set_prop("size", write_vec3f(box.size))
+                .set_prop("flags", write_hitbox_flags(box.flags));
+        }
+    };
+
+    codecs.register_for<hitbox_component>(std::move(codec));
+}
+
 }  // namespace
 
 component_registry::component_registry() {
@@ -356,6 +417,7 @@ component_registry::component_registry() {
     register_model(*this);
     register_anim_target(*this);
     register_socket(*this);
+    register_hitbox(*this);
     register_variant(*this);
     register_structure(*this);
     register_furniture(*this);

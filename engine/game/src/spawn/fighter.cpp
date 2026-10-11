@@ -71,7 +71,7 @@ auto fighter_system::give(
         case item_kind::shield:
             world_->system<shield_moves_system>().grant(fighter);
             world_->modify(hands.get_item_entity(hand_side::left))
-                .with(hurtbox_component{fighter, body_zone::shield});
+                .with(hurtbox_component{fighter, body_zone::shield, hurtbox_shape::authored});
             break;
         case item_kind::bow:
             world_->system<bow_moves_system>().grant(fighter);

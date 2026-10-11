@@ -126,12 +126,19 @@ auto duplicate_entity_operation::execute() -> void {
         if (world.has<ecs::socket_component>(original)) {
             node.sockets = world.get<ecs::socket_component>(original).get_sockets();
         }
+        if (world.has<ecs::hitbox_component>(original)) {
+            node.hitboxes = world.get<ecs::hitbox_component>(original).get_boxes();
+        }
 
         if (params_.mirror) {
             node.placement = mirrored(node.placement, *params_.mirror);
             for (ecs::socket_point& point : node.sockets) {
                 point.position = mirrored(point.position, *params_.mirror);
                 point.rotation = mirrored(point.rotation, *params_.mirror);
+            }
+            for (ecs::hitbox& box : node.hitboxes) {
+                box.position = mirrored(box.position, *params_.mirror);
+                box.rotation = mirrored(box.rotation, *params_.mirror);
             }
         }
 
@@ -180,6 +187,12 @@ auto duplicate_entity_operation::execute() -> void {
                 world.modify(ent).with<ecs::model_component>();
             }
             model_sys.modify(ent).set_model(node.volume, asset::asset_ref{});
+        }
+
+        if (params_.mirror && world.has<ecs::hitbox_component>(ent)) {
+            for (const ecs::hitbox& box : node.hitboxes) {
+                world.system<ecs::hitbox_system>().modify(ent).set_box(box.name, box);
+            }
         }
 
         if (params_.mirror && world.has<ecs::socket_component>(ent)) {

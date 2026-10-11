@@ -27,6 +27,7 @@ struct projectile_launch final {
     vec3f velocity{0.0f, 0.0f, 1.0f};
     ecs::entity owner;
     strike_weight weight;
+    std::vector<ecs::hitbox> boxes;
 };
 
 struct projectile_hit final {
@@ -58,6 +59,10 @@ struct projectile_component final {
         return stuck_in_;
     }
 
+    [[nodiscard]] auto get_carrier() const -> ecs::entity {
+        return carried_by_;
+    }
+
     [[nodiscard]] auto get_age_seconds() const -> float32 {
         return age_seconds_;
     }
@@ -67,9 +72,10 @@ private:
 
     ecs::entity owner_;
     ecs::entity stuck_in_;
+    ecs::entity carried_by_;
     vec3f velocity_{0.0f, 0.0f, 0.0f};
     vec3f held_at_{0.0f, 0.0f, 0.0f};
-    quat held_turn_{0.0f, 0.0f, 0.0f, 1.0f};
+    vec3f held_heading_{0.0f, 0.0f, 1.0f};
     strike_weight weight_;
     float32 age_seconds_ = 0.0f;
     bool stuck_          = false;
@@ -113,6 +119,14 @@ public:
         -> std::optional<projectile_hit>;
 
 private:
+    struct flying_head {
+        oriented_box box;
+        float32 travel = 0.0f;
+    };
+
+    [[nodiscard]] auto first_hit_(
+        const vec3f& from, const vec3f& to, ecs::entity ignored_owner, const flying_head* head
+    ) -> std::optional<projectile_hit>;
     [[nodiscard]] auto root_of_(ecs::entity ent) const -> ecs::entity;
     auto fly_(ecs::entity ent, projectile_component& shot, float32 delta_time) -> void;
     auto hold_(ecs::entity ent, projectile_component& shot, float32 delta_time) -> void;
@@ -122,6 +136,8 @@ private:
     ecs::world* world_;
     projectile_tuning tuning_;
     std::vector<ecs::entity> candidates_;
+    std::vector<ecs::entity> nearby_;
+    std::vector<oriented_box> target_boxes_;
     std::vector<ecs::entity> dropped_;
     std::vector<projectile_hit> hits_;
     std::deque<ecs::entity> stuck_;

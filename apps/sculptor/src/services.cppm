@@ -411,6 +411,7 @@ struct component_changes {
     component_change<volume_spec> volume;
     component_change<std::string> anim_target;
     component_change<std::vector<socket_spec>> sockets;
+    component_change<std::vector<ecs::hitbox>> hitboxes;
     component_change<variant_spec> variant;
     component_change<structure_spec> structure;
     component_change<std::string> furniture;
@@ -480,6 +481,10 @@ private:
         const component_changes& changes, parts& steps
     ) const -> outcome;
     [[nodiscard]] auto plan_sockets_(
+        const std::string& name, std::optional<ecs::entity> existing,
+        const component_changes& changes, parts& steps
+    ) const -> outcome;
+    [[nodiscard]] auto plan_hitboxes_(
         const std::string& name, std::optional<ecs::entity> existing,
         const component_changes& changes, parts& steps
     ) const -> outcome;

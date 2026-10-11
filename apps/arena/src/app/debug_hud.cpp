@@ -341,10 +341,9 @@ auto bow_phase_name(game::bow_phase phase) -> const char* {
 
 auto render_hits_panel(ecs::world& world) -> void {
     auto& blade = world.system<game::strike_system>().tuning();
-    ImGui::TextDisabled("F2 shows the boxes: the blade is purple, red while it cuts");
-    ImGui::SliderFloat("blade thickness, units", &blade.blade_radius, 0.1f, 8.0f, "%.1f");
-    ImGui::SliderFloat("blade starts past the grip, voxels", &blade.blade_start_voxels, 0.0f, 12.0f, "%.1f");
-    ImGui::SliderFloat("blade ends before the tip, voxels", &blade.blade_trim_voxels, 0.0f, 12.0f, "%.1f");
+    ImGui::TextDisabled("F2 shows the boxes: the striking one is purple, red while it cuts");
+    ImGui::TextDisabled("The boxes themselves are drawn in Sculptor, on the item's node");
+    ImGui::SliderFloat("grow the striking box, units", &blade.padding, 0.0f, 4.0f, "%.1f");
     if (ImGui::Button("defaults")) {
         blade = game::strike_tuning{};
     }

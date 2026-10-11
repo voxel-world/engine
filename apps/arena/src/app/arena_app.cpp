@@ -267,20 +267,17 @@ auto arena_app::render(
         renderer.draw_colliders(world);
 
         // см. docs/ENGINE.md#касания
-        world.for_each<game::hurtbox_component, ecs::transform_component, ecs::model_component>(
-            [&](ecs::entity part, const game::hurtbox_component& box,
-                const ecs::transform_component& placed, const ecs::model_component& shape) {
-                const auto fitted = game::hurtbox_box(world, part);
-                if (!fitted) {
-                    return;
-                }
+        std::vector<game::oriented_box> shown;
+        world.for_each<game::hurtbox_component>(
+            [&](ecs::entity part, const game::hurtbox_component& box) {
+                shown.clear();
+                game::hurtbox_boxes(world, part, shown);
                 const color tint = box.get_zone() == game::body_zone::head ? colors::amber_8
                     : box.get_zone() == game::body_zone::shield            ? colors::blue_8
                                                                            : colors::white;
-                renderer.draw_box(
-                    ecs::model_matrix(placed, shape) * math::translation_matrix(fitted->min),
-                    fitted->max - fitted->min, tint
-                );
+                for (const auto& placed : shown) {
+                    renderer.draw_box(game::box_placing(placed), placed.half * 2.0f, tint);
+                }
             }
         );
         const auto& strikes = world.system<game::strike_system>();
@@ -288,8 +285,16 @@ auto arena_app::render(
             [&](ecs::entity weapon, const game::strike_component& blade) {
                 if (const auto box = strikes.box_of(weapon)) {
                     renderer.draw_box(
-                        box->placing, box->size, blade.is_open() ? colors::red_8 : colors::purple_8
+                        game::box_placing(*box), box->half * 2.0f,
+                        blade.is_open() ? colors::red_8 : colors::purple_8
                     );
+                }
+            }
+        );
+        world.for_each<game::projectile_component>(
+            [&](ecs::entity arrow, const game::projectile_component&) {
+                if (const auto box = game::dealing_box(world, arrow)) {
+                    renderer.draw_box(game::box_placing(*box), box->half * 2.0f, colors::purple_8);
                 }
             }
         );

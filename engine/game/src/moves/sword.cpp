@@ -470,7 +470,8 @@ auto sword_moves_system::update(
             if (const auto* hands = world_->try_get<equipment_component>(ent)) {
                 world_->system<strike_system>().swing(
                     hands->get_item_entity(hand_side::right), state.hit_window_, state.swing_count_,
-                    weight_of_(state)
+                    weight_of_(state),
+                    state.strike_ == strike_kind::pommel ? pommel_box_name : blade_box_name
                 );
             }
         }

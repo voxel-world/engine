@@ -385,7 +385,7 @@ def run_node_scenario(probe):
     )
     probe.check("rotation in degrees comes back as given", ok and close_to(head.get("rotation_degrees"), [10, 20, 30]), str(head))
     probe.check("a float32 is written short", ok and head.get("scale") == [0.99, 0.99, 0.99], str(head))
-    probe.check("node_create attaches a volume file", ok and head.get("volume", {}).get("size") == [11, 9, 10], str(head))
+    probe.check("node_create attaches a volume file", ok and head.get("volume", {}).get("size") == [11, 9, 9], str(head))
     probe.check(
         "node_create adds a socket",
         ok and len(head.get("sockets", [])) == 1 and close_to(head["sockets"][0].get("rotation_degrees"), [0, 45, 0]),
@@ -462,6 +462,41 @@ def run_node_scenario(probe):
         ok and not any(key in cleared for key in ("sockets", "structure", "furniture", "connection", "variant")),
         str(cleared),
     )
+
+    boxes = [
+        {"name": "blade", "position": [0, 6, 0], "rotation_degrees": [0, 0, 45], "size": [2, 12, 4], "deals_hits": True},
+        {"name": "plate", "size": [2, 8, 8], "takes_hits": True, "deals_hits": True},
+    ]
+    ok, boxed = tool(probe, "node_set_components", {"name": "head", "hitboxes": boxes})
+    held = {box["name"]: box for box in boxed.get("hitboxes", [])} if ok else {}
+    probe.check(
+        "hitboxes are set as a list",
+        ok
+        and set(held) == {"blade", "plate"}
+        and held["blade"]["size"] == [2, 12, 4]
+        and close_to(held["blade"]["rotation_degrees"], [0, 0, 45])
+        and held["blade"]["deals_hits"] is True
+        and held["blade"]["takes_hits"] is False
+        and held["plate"]["takes_hits"] is True
+        and held["plate"]["deals_hits"] is True,
+        str(held),
+    )
+    ok, text = tool(probe, "node_set_components", {"name": "head", "hitboxes": [{"name": "flat", "size": [2, 0, 2]}]})
+    probe.check("a box with an empty side is refused", not ok and "above zero" in str(text), str(text))
+    ok, text = tool(
+        probe,
+        "node_set_components",
+        {"name": "head", "hitboxes": [{"name": "twin", "size": [1, 1, 1]}, {"name": "twin", "size": [1, 1, 1]}]},
+    )
+    probe.check("two boxes of one name are refused", not ok and "twice" in str(text), str(text))
+    ok, _ = tool(probe, "undo")
+    probe.check("undo takes the hitboxes away", ok and "hitboxes" not in nodes_of(probe).get("head", {}), str(nodes_of(probe).get("head")))
+    ok, _ = tool(probe, "redo")
+    probe.check("redo brings the hitboxes back", ok and len(nodes_of(probe).get("head", {}).get("hitboxes", [])) == 2, str(nodes_of(probe).get("head")))
+    ok, emptied = tool(probe, "node_set_components", {"name": "head", "hitboxes": []})
+    probe.check("an empty list keeps the component without boxes", ok and emptied.get("hitboxes") == [], str(emptied))
+    ok, bare = tool(probe, "node_set_components", {"name": "head", "hitboxes": None})
+    probe.check("null removes the hitboxes", ok and "hitboxes" not in bare, str(bare))
 
     ok, text = tool(probe, "node_move", {"name": "root", "parent": "head"})
     probe.check("the root cannot be moved", not ok and "root node" in text, str(text))

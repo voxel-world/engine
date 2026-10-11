@@ -296,6 +296,9 @@ auto menu_bar::render(
         if (ImGui::MenuItem("Sockets", "Alt+S", state_->ui.show_sockets)) {
             state_->ui.show_sockets ^= true;
         }
+        if (ImGui::MenuItem("Hitboxes", nullptr, state_->ui.show_hitboxes)) {
+            state_->ui.show_hitboxes ^= true;
+        }
         if (ImGui::MenuItem("Animation Timeline", "Alt+T", state_->ui.show_timeline)) {
             state_->ui.show_timeline ^= true;
         }

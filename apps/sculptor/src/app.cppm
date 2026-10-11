@@ -53,6 +53,7 @@ private:
     auto prune_contexts_() -> void;
     auto refresh_volume_bounds_() -> void;
     auto render_volume_overlay_() -> void;
+    auto render_hitbox_overlay_() -> void;
     auto update_title_() -> void;
     static auto init_asset_dirs_() -> void;
     auto start_mcp_(uint16 port) -> void;
@@ -92,6 +93,7 @@ private:
     voxel_palette_panel voxel_palette_panel_;
     entity_properties_panel entity_properties_panel_;
     socket_panel socket_panel_;
+    hitbox_panel hitbox_panel_;
     keyframe_properties_panel keyframe_properties_panel_;
     entity_tree_panel entity_tree_panel_;
     timeline_panel timeline_panel_;
