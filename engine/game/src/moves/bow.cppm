@@ -52,7 +52,7 @@ struct bow_tuning final {
     float32 pin_multiplier               = 1.5f;
     float32 pin_stun_seconds             = 5.0f;
     float32 pin_cost                     = 35.0f;
-    float32 pin_cooldown_seconds         = 12.0f;
+    float32 pin_cooldown_seconds         = 5.0f;
     float32 backstep_distance            = 150.0f;
     float32 backstep_seconds             = 0.6f;
     float32 backstep_windup_seconds      = 0.12f;

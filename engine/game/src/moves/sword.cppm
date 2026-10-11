@@ -61,7 +61,7 @@ struct sword_tuning final {
     float32 whirl_cost              = 30.0f;
     float32 whirl_cooldown_seconds  = 4.0f;
     float32 pommel_cost             = 20.0f;
-    float32 pommel_cooldown_seconds = 12.0f;
+    float32 pommel_cooldown_seconds = 5.0f;
     float32 telegraphed_heavy_multiplier = 1.7f;
     voxel warning_color             = voxels::amber[5];
 };

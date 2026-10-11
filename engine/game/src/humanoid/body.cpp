@@ -161,6 +161,12 @@ auto humanoid_reaction_system::update(
             state.body_locked_seconds_ += delta_time;
             state.body_locked_ = state.body_locked_seconds_ <= longest_lock_seconds;
         }
+        if (state.stun_left_ <= 0.0f && state.stun_tier_ > 0) {
+            state.stun_memory_left_ -= delta_time;
+            if (state.stun_memory_left_ <= 0.0f) {
+                state.stun_tier_ = 0;
+            }
+        }
         machines.modify(ent).set_parameter("stunned", state.stun_left_ > 0.0f ? 1.0f : 0.0f);
     });
 }
@@ -172,7 +178,16 @@ auto humanoid_reaction_system::stagger(
     if (state == nullptr || state->dead_) {
         return false;
     }
-    state->stun_left_ = std::max(state->stun_left_, stun_seconds);
+    // см. docs/ENGINE.md#убывающее-оглушение
+    float32 held = stun_seconds;
+    if (kind == stagger_kind::hit && stun_seconds > 0.0f) {
+        const auto& tuning = world_->system<humanoid_system>().tuning();
+        const auto last    = static_cast<uint32>(tuning.stun_shares.size() - 1);
+        held *= tuning.stun_shares[std::min(state->stun_tier_, last)];
+        state->stun_tier_        = std::min(state->stun_tier_ + 1, last);
+        state->stun_memory_left_ = tuning.stun_memory_seconds;
+    }
+    state->stun_left_ = std::max(state->stun_left_, held);
     state->stagger_   = kind;
     ++state->staggers_;
     state->blow_ = blow_kind::stagger;

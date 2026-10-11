@@ -63,6 +63,8 @@ struct humanoid_tuning final {
     float32 model_air_sink_seconds         = 0.03f;
     float32 model_lift_limit               = 16.0f;
     float32 fallen_body_height             = 2.0f;
+    float32 stun_memory_seconds            = 15.0f;
+    std::array<float32, 4> stun_shares{1.0f, 0.5f, 0.25f, 0.0f};
     float32 ride_lead_voxels               = 1.0f;
     float32 ride_rise_speed                = 250.0f;
     float32 ride_sink_speed                = 200.0f;
@@ -176,6 +178,10 @@ struct humanoid_component final {
 
     [[nodiscard]] auto get_standing_extents() const -> const vec3f& {
         return standing_extents_;
+    }
+
+    [[nodiscard]] auto get_stun_tier() const -> uint32 {
+        return stun_tier_;
     }
 
     [[nodiscard]] auto get_stun_seconds_left() const -> float32 {
@@ -312,6 +318,8 @@ private:
     float32 body_locked_seconds_  = 0.0f;
     float32 freeze_left_          = 0.0f;
     float32 stun_left_            = 0.0f;
+    float32 stun_memory_left_     = 0.0f;
+    uint32 stun_tier_             = 0;
     float32 root_left_            = 0.0f;
     float32 untouchable_left_     = 0.0f;
     uint32 soft_landings_         = 0;

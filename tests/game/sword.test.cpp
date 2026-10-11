@@ -3217,3 +3217,48 @@ TEST_CASE("an archer that sees its enemy over a low wall finds a place the arrow
     d.f.ticks_until([&] { return d.f.state().vigor().get_health() < 10000; }, 600);
     REQUIRE(d.f.state().vigor().get_health() < 10000);
 }
+
+// см. docs/ENGINE.md#убывающее-оглушение
+TEST_CASE("each stun that follows another on the same fighter is shorter, until it holds no more", "[game][combat]") {
+    duel d{false};
+    const auto target = d.stand_ahead(60.0F);
+    auto& reactions   = d.f.world.system<game::humanoid_reaction_system>();
+    const auto body   = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    d.f.run_for(0.3F);
+
+    for (const float32 held : {5.0F, 2.5F, 1.25F}) {
+        REQUIRE(reactions.stagger(target, 5.0F));
+        REQUIRE(body().get_stun_seconds_left() == Catch::Approx(held));
+        d.f.run_for(held + 0.3F);
+        REQUIRE(body().get_stun_seconds_left() <= 0.0F);
+    }
+    const uint32 staggers = body().get_staggers();
+    REQUIRE(reactions.stagger(target, 5.0F));
+    REQUIRE(body().get_staggers() == staggers + 1);
+    REQUIRE(body().get_stun_seconds_left() <= 0.0F);
+
+    d.f.run_for(14.0F);
+    REQUIRE(body().get_stun_tier() > 0);
+    d.f.run_for(1.5F);
+    REQUIRE(body().get_stun_tier() == 0);
+    REQUIRE(reactions.stagger(target, 5.0F));
+    REQUIRE(body().get_stun_seconds_left() == Catch::Approx(5.0F));
+}
+
+TEST_CASE("a broken guard and a parried blow stun in full every time", "[game][combat]") {
+    duel d{false};
+    const auto target = d.stand_ahead(60.0F);
+    auto& reactions   = d.f.world.system<game::humanoid_reaction_system>();
+    const auto body   = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    d.f.run_for(0.3F);
+
+    for (int32 round = 0; round < 3; ++round) {
+        REQUIRE(reactions.stagger(target, 1.0F, game::stagger_kind::guard_break));
+        REQUIRE(body().get_stun_seconds_left() == Catch::Approx(1.0F));
+        d.f.run_for(1.3F);
+        REQUIRE(reactions.stagger(target, 0.8F, game::stagger_kind::parried));
+        REQUIRE(body().get_stun_seconds_left() == Catch::Approx(0.8F));
+        d.f.run_for(1.1F);
+    }
+    REQUIRE(body().get_stun_tier() == 0);
+}
