@@ -62,31 +62,15 @@ arena_app::arena_app(
     const auto result = setup_world_grid(get_engine());
     generator_params_ = result.generator_params;
 
+    ground_.emplace(world, vec2i{0, 0});
+    const vec2f post = ground_->player_post();
+
     player_ = world.system<game::fighter_system>().spawn();
     world.modify(player_).with(player_shadow());
-    world.system<ecs::transform_system>().modify(player_).set_position({0.0f, 500.0f, 0.0f});
-    world.system<game::surface_placement_system>().place(player_, {0.0f, 0.0f});
+    world.system<ecs::transform_system>().modify(player_).set_position({post.x, 500.0f, post.y});
+    world.system<game::surface_placement_system>().place(player_, post);
     world.system<game::control_system>().control_locally(player_);
     register_debug_panels(get_engine(), player_, camera_controller_, day_night_);
-
-    skeleton_ = world.system<game::fighter_system>().spawn(game::skeleton_recipe);
-    world.modify(skeleton_).with(player_shadow());
-    world.system<ecs::transform_system>().modify(skeleton_).set_position({0.0f, 500.0f, 80.0f});
-    world.system<game::surface_placement_system>().place(skeleton_, {0.0f, 80.0f});
-    world.system<game::brain_system>().grant(skeleton_);
-
-    constexpr int32 enemy_count   = 10;
-    constexpr float32 spawn_range = 400.0f;
-
-    std::mt19937 rng{std::random_device{}()};
-    std::uniform_real_distribution dist{-spawn_range, spawn_range};
-
-    enemies_.reserve(enemy_count);
-    for (int32 i = 0; i < enemy_count; ++i) {
-        enemies_.push_back(
-            std::make_unique<dummy_enemy>(get_engine(), vec2f{dist(rng), dist(rng)})
-        );
-    }
 
     const float32 draw_reach = static_cast<float32>(ecs::default_view_distance) *
                                static_cast<float32>(ecs::chunk::size) *
@@ -122,12 +106,10 @@ auto arena_app::forward_input_() -> void {
 
     window.sub<plat::key_press_event>([this, &mapper](const plat::key_press_event& event) -> bool {
         handle_key_press(event.key);
-        note_puppet_key_(event.key, true);
         mapper.key(event.key, true);
         return true;
     });
     window.sub<plat::key_release_event>([this, &mapper](const plat::key_release_event& event) -> bool {
-        note_puppet_key_(event.key, false);
         mapper.key(event.key, false);
         return false;
     });
@@ -175,65 +157,54 @@ auto arena_app::set_mouse_captured_(
     get_engine().get_world().system<game::control_system>().mapper().drop_cursor();
 }
 
-// см. docs/ENGINE.md#слои-бойца
-auto arena_app::note_puppet_key_(
-    plat::keyboard::keys key, bool down
-) -> void {
-    using plat::keyboard::keys;
+// см. docs/ENGINE.md#полигон-арены
+auto arena_app::staff_ground_() -> void {
+    auto& world    = get_engine().get_world();
+    auto& fighters = world.system<game::fighter_system>();
+    auto& brains   = world.system<game::brain_system>();
 
-    const auto act = [&](game::input_action action) {
-        const auto bit = game::action_bit(action);
-        if (down && (puppet_frame_.held & bit) == 0) {
-            puppet_frame_.pressed |= bit;
-        }
-        if (!down && (puppet_frame_.held & bit) != 0) {
-            puppet_frame_.released |= bit;
-        }
-        puppet_frame_.held = down ? (puppet_frame_.held | bit) : (puppet_frame_.held & ~bit);
-    };
-    const float32 push = down ? 1.0f : 0.0f;
-
-    switch (key) {
-        case keys::UP:
-            puppet_frame_.move_forward = push;
-            break;
-        case keys::DOWN:
-            puppet_frame_.move_forward = -push;
-            break;
-        case keys::RIGHT:
-            puppet_frame_.move_right = push;
-            break;
-        case keys::LEFT:
-            puppet_frame_.move_right = -push;
-            break;
-        case keys::J:
-            act(game::input_action::attack);
-            break;
-        case keys::K:
-            act(game::input_action::block);
-            break;
-        case keys::H:
-            act(game::input_action::ability_1);
-            break;
-        default:
-            break;
-    }
-}
-
-auto arena_app::drive_puppet_() -> void {
-    auto& world = get_engine().get_world();
-    if (skeleton_thinks_ || world.system<game::surface_placement_system>().is_waiting(skeleton_) ||
-        !is_player_placed_()) {
+    constexpr int32 frames_between = 6;
+    const auto posts               = ground_->skeleton_posts();
+    if (skeletons_.size() >= posts.size()) {
+        ground_staffed_ = true;
         return;
     }
+    if (++staffing_wait_ < frames_between) {
+        return;
+    }
+    staffing_wait_ = 0;
 
-    const vec3f at     = world.get<ecs::transform_component>(skeleton_).get_position();
-    const vec3f target = world.get<ecs::transform_component>(player_).get_position();
-    puppet_frame_.look_yaw_degrees = math::degrees(std::atan2(target.x - at.x, target.z - at.z));
+    const vec2f post    = posts[skeletons_.size()];
+    const auto skeleton = fighters.spawn(game::skeleton_recipe);
+    world.modify(skeleton).with(player_shadow());
+    world.system<ecs::transform_system>().modify(skeleton).set_position({post.x, 500.0f, post.y});
+    world.system<game::surface_placement_system>().place(skeleton, post, 1.0f);
+    if (skeletons_think_) {
+        brains.grant(skeleton);
+    }
+    skeletons_.push_back(skeleton);
+}
 
-    world.system<game::control_system>().submit(skeleton_, puppet_frame_);
-    puppet_frame_.pressed  = 0;
-    puppet_frame_.released = 0;
+auto arena_app::send_to_posts_() -> void {
+    auto& world      = get_engine().get_world();
+    auto& placement  = world.system<game::surface_placement_system>();
+    auto& transforms = world.system<ecs::transform_system>();
+    auto& combat     = world.system<game::combat_system>();
+    auto& reactions  = world.system<game::humanoid_reaction_system>();
+    constexpr float32 drop_voxels = 1.0f;
+
+    const auto send = [&](ecs::entity fighter, const vec2f& post) {
+        combat.restore(fighter);
+        static_cast<void>(reactions.revive(fighter));
+        world.system<ecs::physics_system>().modify(fighter).set_velocity({0.0f, 0.0f, 0.0f});
+        transforms.modify(fighter).set_position({post.x, 500.0f, post.y});
+        placement.place(fighter, post, drop_voxels);
+    };
+    send(player_, ground_->player_post());
+    const auto posts = ground_->skeleton_posts();
+    for (std::size_t index = 0; index < skeletons_.size() && index < posts.size(); ++index) {
+        send(skeletons_[index], posts[index]);
+    }
 }
 
 auto arena_app::is_player_placed_() const -> bool {
@@ -246,7 +217,10 @@ auto arena_app::render(
     auto& world = get_engine().get_world();
 
     day_night_.tick(delta_time, get_engine().get_renderer());
-    drive_puppet_();
+    ground_->build_some();
+    if (ground_->is_built() && !ground_staffed_) {
+        staff_ground_();
+    }
 
     if (is_player_placed_()) {
         const auto& frame = world.get<game::control_component>(player_).get_frame();
@@ -322,7 +296,9 @@ auto arena_app::render(
         }
     }
 
-    render_debug_hud(get_engine(), player_, skeleton_, show_colliders_, mouse_captured_);
+    render_debug_hud(
+        get_engine(), player_, skeletons_, show_colliders_, mouse_captured_, ground_->built_share()
+    );
 }
 
 auto arena_app::load_assets() -> void {
@@ -337,74 +313,54 @@ auto arena_app::load_assets() -> void {
 auto arena_app::handle_key_press(
     plat::keyboard::keys key
 ) -> void {
+    auto& world = get_engine().get_world();
     switch (key) {
         case plat::keyboard::keys::ESCAPE:
             get_engine().shutdown();
             break;
-        case plat::keyboard::keys::F3:
-            if (is_player_placed_()) {
-                get_engine()
-                    .get_world()
-                    .system<ecs::physics_system>()
-                    .modify(player_)
-                    .add_external_impulse({0.0f, 0.0f, 500.0f});
-            }
-            break;
         case plat::keyboard::keys::F1:
             set_mouse_captured_(!mouse_captured_);
-            break;
-        case plat::keyboard::keys::F4:
-        case plat::keyboard::keys::F5:
-        case plat::keyboard::keys::F6:
-        case plat::keyboard::keys::F7:
-            if (is_player_placed_()) {
-                auto& reactions = get_engine().get_world().system<game::humanoid_reaction_system>();
-                auto& shields   = get_engine().get_world().system<game::shield_moves_system>();
-                if (key == plat::keyboard::keys::F4) {
-                    if (!shields.take_hit(player_)) {
-                        static_cast<void>(reactions.take_hit(player_));
-                    }
-                } else if (key == plat::keyboard::keys::F5) {
-                    static_cast<void>(shields.break_guard(player_));
-                } else if (key == plat::keyboard::keys::F6) {
-                    const auto& world   = get_engine().get_world();
-                    const auto velocity = world.get<ecs::rigid_body_component>(player_).get_velocity();
-                    const auto& placed  = world.get<ecs::transform_component>(player_).get_world_matrix();
-                    const vec3f ahead   = (placed * vec3f{0.0f, 0.0f, 1.0f}) - (placed * vec3f{0.0f, 0.0f, 0.0f});
-                    const bool onward   = (velocity.x * ahead.x) + (velocity.z * ahead.z) > 20.0f;
-                    static_cast<void>(reactions.die(
-                        player_, onward ? game::death_fall::forward : game::death_fall::backward
-                    ));
-                } else {
-                    auto& combat = get_engine().get_world().system<game::combat_system>();
-                    for (const ecs::entity risen : {player_, skeleton_}) {
-                        combat.restore(risen);
-                        static_cast<void>(reactions.revive(risen));
-                    }
-                }
-            }
             break;
         case plat::keyboard::keys::F2:
             show_colliders_ = !show_colliders_;
             break;
-        case plat::keyboard::keys::F9: {
-            auto& brains     = get_engine().get_world().system<game::brain_system>();
-            skeleton_thinks_ = !skeleton_thinks_;
-            if (skeleton_thinks_) {
-                brains.grant(skeleton_);
-            } else {
-                brains.revoke(skeleton_);
+        case plat::keyboard::keys::F6:
+            if (ground_staffed_) {
+                send_to_posts_();
             }
             break;
-        }
+        case plat::keyboard::keys::F7:
+            if (is_player_placed_()) {
+                auto& combat    = world.system<game::combat_system>();
+                auto& reactions = world.system<game::humanoid_reaction_system>();
+                combat.restore(player_);
+                static_cast<void>(reactions.revive(player_));
+                for (const ecs::entity risen : skeletons_) {
+                    combat.restore(risen);
+                    static_cast<void>(reactions.revive(risen));
+                }
+            }
+            break;
         case plat::keyboard::keys::F8:
             if (is_player_placed_()) {
                 skeleton_worn_ = !skeleton_worn_;
-                static_cast<void>(get_engine().get_world().system<game::humanoid_system>().wear(
+                static_cast<void>(world.system<game::humanoid_system>().wear(
                     player_, skeleton_worn_ ? "p_skeleton" : "p_humanoid"
                 ));
             }
             break;
+        case plat::keyboard::keys::F9: {
+            auto& brains     = world.system<game::brain_system>();
+            skeletons_think_ = !skeletons_think_;
+            for (const ecs::entity skeleton : skeletons_) {
+                if (skeletons_think_) {
+                    brains.grant(skeleton);
+                } else {
+                    brains.revoke(skeleton);
+                }
+            }
+            break;
+        }
         default:
             break;
     }

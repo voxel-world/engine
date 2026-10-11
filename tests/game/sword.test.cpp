@@ -2474,3 +2474,47 @@ TEST_CASE("a parry feeds twice the rage of a plain block", "[game][resource]") {
     d.f.tick();
     REQUIRE(d.f.state().resource().get_value() == 20.0F);
 }
+
+// см. docs/ENGINE.md#опора-на-чужом-теле
+TEST_CASE("a fighter that lands on another's head stands there instead of falling forever", "[game][walker]") {
+    duel d{false};
+    const auto rider = d.stand_ahead(0.0F);
+    auto& moved      = d.f.world.system<ecs::transform_system>();
+    const vec3f feet = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    moved.modify(rider).set_position(feet + vec3f{0.0F, 60.0F, 0.0F});
+
+    d.f.run_for(1.5F);
+    const float32 above = d.f.world.get<ecs::transform_component>(rider).get_position().y - feet.y;
+    REQUIRE(above > 15.0F);
+    REQUIRE(d.f.world.get<ecs::rigid_body_component>(rider).is_grounded());
+    REQUIRE(game::fighter_view{d.f.world, rider}.body().get_air_state() == game::air_state::ground);
+
+    d.f.run_for(1.0F);
+    REQUIRE(game::fighter_view{d.f.world, rider}.body().get_air_state() == game::air_state::ground);
+    REQUIRE(
+        d.f.world.get<ecs::transform_component>(rider).get_position().y - feet.y ==
+        Catch::Approx(above).margin(1.5F)
+    );
+}
+
+// см. docs/ENGINE.md#тело-упавшего
+TEST_CASE("a fallen fighter's body is low until it rises", "[game][combat]") {
+    duel d{false};
+    const auto target   = d.stand_ahead(60.0F);
+    auto& reactions     = d.f.world.system<game::humanoid_reaction_system>();
+    const auto box      = [&] { return d.f.world.get<ecs::box_collider_component>(target); };
+    const vec3f upright = box().get_extents();
+    const float32 feet  = (upright.y * 0.5F) - box().get_offset().y;
+    d.f.run_for(0.3F);
+
+    REQUIRE(reactions.die(target, game::death_fall::backward));
+    REQUIRE(box().get_extents().y < 4.0F);
+    REQUIRE(box().get_extents().x == upright.x);
+    REQUIRE((box().get_extents().y * 0.5F) - box().get_offset().y == Catch::Approx(feet));
+    const float32 lay_at = d.f.world.get<ecs::transform_component>(target).get_position().y;
+    d.f.run_for(1.0F);
+    REQUIRE(d.f.world.get<ecs::transform_component>(target).get_position().y == Catch::Approx(lay_at).margin(1.0F));
+
+    REQUIRE(reactions.revive(target));
+    REQUIRE(box().get_extents().y == upright.y);
+}

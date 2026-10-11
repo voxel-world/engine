@@ -179,6 +179,9 @@ auto physics_system::step(
                     resolve_entity_collisions(ent, new_position, rb.velocity_, half, col.offset_);
                 });
             }
+            if (!rb.grounded_ && rb.velocity_.y <= 0.0f) {
+                rb.grounded_ = rests_on_body_(ent, new_position, half, col.offset_);
+            }
 
         }
 
@@ -392,8 +395,48 @@ auto physics_system::ride_footing_(
         .looks_behind  = looking,
     };
 
-    rb.grounded_ = riding;
-    return {x, feet + feet_below, z};
+    // см. docs/ENGINE.md#опора-на-чужом-теле
+    const vec3f settled{x, feet + feet_below, z};
+    rb.grounded_ = riding ||
+        (rb.velocity_.y <= 0.0f && rests_on_body_(ent, settled, half, col.offset_));
+    return settled;
+}
+
+auto physics_system::rests_on_body_(
+    entity ent, const vec3f& position, const vec3f& half_extents, const vec3f& offset
+) -> bool {
+    constexpr float32 skin = 1.0f;
+    const vec3f center     = position + offset;
+    const float32 feet     = center.y - half_extents.y;
+    world_->system<spatial_system>().query_all(
+        spatial::aabb{
+            {center.x - half_extents.x, feet - skin, center.z - half_extents.z},
+            {center.x + half_extents.x, feet + skin, center.z + half_extents.z},
+        },
+        entity_query_cache_, spatial_layer::character
+    );
+
+    auto& reg = world_->registry();
+    for (const auto other : entity_query_cache_) {
+        if (other == ent) {
+            continue;
+        }
+        const auto* body   = reg.try_get<box_collider_component>(other);
+        const auto* placed = reg.try_get<transform_component>(other);
+        if (body == nullptr || placed == nullptr) {
+            continue;
+        }
+        const vec3f their_half   = body->extents_ * 0.5f;
+        const vec3f their_center = placed->get_position() + body->offset_;
+        const bool under_feet    = std::abs(their_center.y + their_half.y - feet) <= skin;
+        const bool beneath       =
+            std::abs(their_center.x - center.x) < their_half.x + half_extents.x &&
+            std::abs(their_center.z - center.z) < their_half.z + half_extents.z;
+        if (under_feet && beneath) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // см. docs/ENGINE.md#положение-для-показа

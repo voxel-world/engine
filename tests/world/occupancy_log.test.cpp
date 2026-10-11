@@ -114,3 +114,40 @@ TEST_CASE("a state change reaches the chunk's model and leaves occupancy alone",
     REQUIRE(grid.get_state(air) == voxel_state{});
     REQUIRE(grid.get_state({900 * units, 0, 0}) == voxel_state{});
 }
+
+// см. docs/world.md#заливка-коробкой
+TEST_CASE("a box fill writes across chunks, skips what is absent and names each chunk once", "[world][grid]") {
+    world w;
+    world_grid grid{w};
+    static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
+    static_cast<void>(grid.place_chunk({1, 0, 0}, ground_chunk(w)));
+    grid.register_column({0, 0}, {0});
+    grid.register_column({1, 0}, {0});
+    const int32 units    = grid.world_units_per_voxel();
+    const uint64 settled = grid.occupancy_serial();
+    const auto at        = [&](int32 x, int32 y, int32 z) {
+        return grid.get_voxel({x * units, y * units, z * units});
+    };
+
+    REQUIRE(grid.fill_voxels({60, 2, 4}, {67, 3, 5}, voxels::gray[8]) == 8 * 2 * 2);
+    CHECK(at(60, 2, 4) == voxels::gray[8]);
+    CHECK(at(67, 3, 5) == voxels::gray[8]);
+    CHECK(at(59, 2, 4).is_empty());
+    CHECK(at(68, 3, 5).is_empty());
+
+    const auto noted = grid.occupancy_changes_since(settled);
+    REQUIRE(noted);
+    REQUIRE(noted->size() == 2);
+    CHECK((*noted)[0] == occupancy_change{.chunk = {0, 0, 0}});
+    CHECK((*noted)[1] == occupancy_change{.chunk = {1, 0, 0}});
+
+    REQUIRE(grid.fill_voxels({60, 2, 4}, {67, 3, 5}, voxels::gray[8]) == 0);
+    REQUIRE(grid.fill_voxels({60, 0, 4}, {61, 2, 4}, voxels::gray[4], true) == 2);
+    CHECK(at(60, 1, 4) == voxels::gray[4]);
+    CHECK(at(60, 2, 4) == voxels::gray[8]);
+    CHECK(at(60, 0, 4) == voxels::brown[4]);
+    REQUIRE(grid.fill_voxels({60, 2, 4}, {61, 2, 4}, voxels::air) == 2);
+    CHECK(at(60, 2, 4).is_empty());
+    REQUIRE(grid.fill_voxels({0, 70, 0}, {3, 72, 3}, voxels::gray[8]) == 0);
+    REQUIRE(grid.fill_voxels({200, 0, 0}, {203, 2, 3}, voxels::gray[8]) == 0);
+}

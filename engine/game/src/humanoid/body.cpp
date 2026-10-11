@@ -211,6 +211,20 @@ auto humanoid_reaction_system::die(
     state->dead_       = true;
     state->death_fall_ = fall;
     state->blow_       = blow_kind::death;
+
+    // см. docs/ENGINE.md#тело-упавшего
+    if (const auto* box = world_->try_get<ecs::box_collider_component>(fighter)) {
+        const float32 low        = world_->system<humanoid_system>().tuning().fallen_body_height;
+        const vec3f extents      = box->get_extents();
+        const vec3f offset       = box->get_offset();
+        const float32 feet_below = (extents.y * 0.5f) - offset.y;
+        state->standing_extents_ = extents;
+        state->standing_offset_  = offset;
+        world_->system<ecs::physics_system>()
+            .modify_collider(fighter)
+            .set_extents({extents.x, low, extents.z})
+            .set_offset({offset.x, (low * 0.5f) - feet_below, offset.z});
+    }
     return true;
 }
 
@@ -224,6 +238,12 @@ auto humanoid_reaction_system::revive(
     state->dead_        = false;
     state->blow_        = blow_kind::none;
     state->body_locked_ = false;
+    if (state->standing_extents_.y > 0.0f) {
+        world_->system<ecs::physics_system>()
+            .modify_collider(fighter)
+            .set_extents(state->standing_extents_)
+            .set_offset(state->standing_offset_);
+    }
     world_->system<ecs::animation_fsm_system>().modify(fighter).fire_trigger("revive");
     return true;
 }

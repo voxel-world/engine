@@ -68,6 +68,72 @@ auto world_grid::set_voxel(
     }
 }
 
+// см. docs/world.md#заливка-коробкой
+auto world_grid::fill_voxels(
+    vec3i low, vec3i high, matter v, bool only_empty
+) -> uint32 {
+    constexpr int32 side = chunk::size;
+    const auto chunk_of  = [](int32 at) { return at >= 0 ? at / side : (at - side + 1) / side; };
+
+    uint32 written = 0;
+    std::vector<vec3i> touched;
+    for (int32 cy = chunk_of(low.y); cy <= chunk_of(high.y); ++cy) {
+        for (int32 cz = chunk_of(low.z); cz <= chunk_of(high.z); ++cz) {
+            for (int32 cx = chunk_of(low.x); cx <= chunk_of(high.x); ++cx) {
+                const vec3i cc{cx, cy, cz};
+                const auto it = chunks_.find(cc);
+                if (it == chunks_.end()) {
+                    continue;
+                }
+                const vec3i base = cc * side;
+                const vec3i from{
+                    std::max(low.x - base.x, 0), std::max(low.y - base.y, 0), std::max(low.z - base.z, 0)
+                };
+                const vec3i to{
+                    std::min(high.x - base.x, side - 1), std::min(high.y - base.y, side - 1),
+                    std::min(high.z - base.z, side - 1)
+                };
+
+                uint32 here = 0;
+                for (int32 y = from.y; y <= to.y; ++y) {
+                    for (int32 z = from.z; z <= to.z; ++z) {
+                        for (int32 x = from.x; x <= to.x; ++x) {
+                            const vec3i lc{x, y, z};
+                            const matter was = it->second->get_matter(lc);
+                            if (was == v || (only_empty && !was.is_empty())) {
+                                continue;
+                            }
+                            it->second->set_voxel(lc, v);
+                            const vec3i at = base + lc;
+                            set_cover_(v.is_empty() ? at : at - vec3i{0, 1, 0}, 0);
+                            ++here;
+                        }
+                    }
+                }
+                if (here > 0) {
+                    written += here;
+                    touched.push_back(cc);
+                    note_occupancy_change_({.chunk = cc});
+                }
+            }
+        }
+    }
+
+    std::vector<vec3i> stale = touched;
+    for (const vec3i cc : touched) {
+        for (const face_direction face : all_face_directions) {
+            const vec3i beside = cc + offset_of(face);
+            if (std::ranges::find(stale, beside) == stale.end()) {
+                stale.push_back(beside);
+            }
+        }
+    }
+    for (const vec3i cc : stale) {
+        refresh_chunk(cc);
+    }
+    return written;
+}
+
 auto world_grid::get_state(
     vec3i world_pos
 ) const -> voxel_state {

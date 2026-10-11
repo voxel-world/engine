@@ -62,6 +62,7 @@ struct humanoid_tuning final {
     float32 model_sink_seconds             = 0.12f;
     float32 model_air_sink_seconds         = 0.03f;
     float32 model_lift_limit               = 16.0f;
+    float32 fallen_body_height             = 2.0f;
     float32 ride_lead_voxels               = 1.0f;
     float32 ride_rise_speed                = 250.0f;
     float32 ride_sink_speed                = 200.0f;
@@ -290,6 +291,8 @@ private:
     body_orders orders_;
 
     vec3f previous_planar_velocity_{0.0f, 0.0f, 0.0f};
+    vec3f standing_extents_{0.0f, 0.0f, 0.0f};
+    vec3f standing_offset_{0.0f, 0.0f, 0.0f};
     float32 lean_forward_degrees_ = 0.0f;
     float32 lean_right_degrees_   = 0.0f;
     float32 head_yaw_degrees_     = 0.0f;

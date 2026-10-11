@@ -11,7 +11,7 @@ target_sources(${PROJECT_NAME}
     PRIVATE
         src/main.cpp
         src/app/arena_app.cpp
-        src/app/dummy_enemy.cpp
+        src/app/training_ground.cpp
         src/app/world_setup.cpp
         src/app/debug_hud.cpp
 )

@@ -102,6 +102,9 @@ private:
     ) -> vec3f;
     auto show_between_steps_(float32 frame_seconds) -> void;
 
+    [[nodiscard]] auto rests_on_body_(
+        entity ent, const vec3f& position, const vec3f& half_extents, const vec3f& offset
+    ) -> bool;
     auto resolve_entity_collisions(entity ent, vec3f& position, vec3f& velocity,
                                    const vec3f& half_extents, const vec3f& offset) -> void;
 

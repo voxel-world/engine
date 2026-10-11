@@ -35,6 +35,9 @@ public:
     [[nodiscard]] auto get_matter(vec3i world_pos) const -> matter;
     auto set_voxel(vec3i world_pos, matter v) -> void;
 
+    // см. docs/world.md#заливка-коробкой
+    auto fill_voxels(vec3i low, vec3i high, matter v, bool only_empty = false) -> uint32;
+
     // см. docs/ENGINE.md#слой-состояния
     [[nodiscard]] auto get_state(vec3i world_pos) const -> voxel_state;
     auto set_state(vec3i world_pos, voxel_state state) -> void;

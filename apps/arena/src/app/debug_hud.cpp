@@ -543,6 +543,11 @@ auto register_debug_panels(
     tool.add_panel(menu, "Sky", [&day_night, &renderer = engine.get_renderer()] {
         day_night.draw_controls(renderer);
     });
+    tool.add_panel(menu, "Fighter state", [&world, player] {
+        if (!world.system<game::surface_placement_system>().is_waiting(player)) {
+            render_fighter_state(world, player);
+        }
+    });
     tool.add_panel(menu, "Body", [&world, player, &camera_controller] {
         render_body_panel(world, player, camera_controller);
     });
@@ -614,8 +619,8 @@ auto result_name(game::blow_result result) -> const char* {
 }
 
 auto render_debug_hud(
-    const gfx::engine& engine, ecs::entity player, ecs::entity skeleton, bool show_colliders,
-    bool mouse_captured
+    const gfx::engine& engine, ecs::entity player, std::span<const ecs::entity> skeletons,
+    bool show_colliders, bool mouse_captured, float32 ground_built_share
 ) -> void {
     ImGuiIO& io = ImGui::GetIO();
     if (mouse_captured) {
@@ -638,33 +643,42 @@ auto render_debug_hud(
         ImGuiWindowFlags_NoFocusOnAppearing;
 
     ImGui::Begin("Arena", nullptr, window_flags);
-    ImGui::TextDisabled(
-        "F1 cursor  F2 colliders and step probe (%s)  F3 impulse  ESC exit", show_colliders ? "on" : "off"
-    );
-    ImGui::TextDisabled("F4 hit  F5 break the guard  F6 death  F7 revive and heal both  F8 skeleton");
-    {
-        static constexpr std::array<const char*, 4> brain_states{"idle", "chasing", "striking", "guarding"};
-        const auto* mind = engine.get_world().try_get<game::brain_component>(skeleton);
-        if (mind != nullptr) {
-            ImGui::TextDisabled(
-                "F9 skeleton brain: on, %s, strikes %u", brain_states[std::to_underlying(mind->get_state())],
-                mind->get_strike_count()
-            );
-        } else {
-            ImGui::TextDisabled("F9 skeleton brain: off - arrows walk, J strikes, H strikes heavy, K guards");
-        }
-    }
-    ImGui::TextDisabled("1 warrior  2 archer  the same key again puts the weapon away");
-    ImGui::TextDisabled("warrior: Q whirl  E pommel  R shield charge   archer: Q volley  E stun shot  R backstep");
-    ImGui::TextDisabled("LMB strike, hold to charge; with the bow draw");
-    ImGui::TextDisabled("RMB guard or aim  Q whirl  E pommel");
-    ImGui::TextDisabled("Settings: Debug Tool > %.*s", static_cast<int>(game_menu.size()), game_menu.data());
+    auto& world = engine.get_world();
+    const bool thinking = !skeletons.empty() && world.has<game::brain_component>(skeletons.front());
+    ImGui::TextDisabled("F1  cursor");
+    ImGui::TextDisabled("F2  boxes (%s)", show_colliders ? "on" : "off");
+    ImGui::TextDisabled("F6  everyone to posts");
+    ImGui::TextDisabled("F7  revive all");
+    ImGui::TextDisabled("F8  skeleton body");
+    ImGui::TextDisabled("F9  brains (%s)", thinking ? "on" : "off");
+    ImGui::TextDisabled("1   warrior");
+    ImGui::TextDisabled("2   archer");
+    ImGui::TextDisabled("Debug Tool > %.*s", static_cast<int>(game_menu.size()), game_menu.data());
     ImGui::Separator();
 
-    auto& world = engine.get_world();
+    if (ground_built_share < 1.0f) {
+        ImGui::ProgressBar(ground_built_share, ImVec2(260.0f, 0.0f), "building the ground");
+    }
     health_bar(world, "you", player);
     class_bar(world, player);
-    health_bar(world, "skeleton", skeleton);
+
+    static constexpr std::array<const char*, 4> brain_states{"idle", "chasing", "striking", "guarding"};
+    uint32 standing = 0;
+    for (const ecs::entity skeleton : skeletons) {
+        standing += game::fighter_view{world, skeleton}.body().is_dead() ? 0 : 1;
+    }
+    ImGui::Text("Skeletons: %u of %zu standing", standing, skeletons.size());
+    for (std::size_t index = 0; index < skeletons.size(); ++index) {
+        const game::fighter_view its{world, skeletons[index]};
+        const auto* mind  = world.try_get<game::brain_component>(skeletons[index]);
+        const char* state = its.body().is_dead() ? "dead"
+            : mind != nullptr                    ? brain_states[std::to_underlying(mind->get_state())]
+                                                 : "no brain";
+        ImGui::TextDisabled(
+            "%2zu  %3d/%d  %s", index + 1, its.vigor().get_health(), its.vigor().get_max_health(), state
+        );
+    }
+
     for (const auto& outcome : world.system<game::combat_system>().outcomes()) {
         last_blow = outcome;
     }
@@ -673,9 +687,6 @@ auto render_debug_hud(
             "Last blow: %d to the %s%s%s", last_blow.damage, zone_name(last_blow.zone),
             last_blow.crit ? ", CRIT" : "", result_name(last_blow.result)
         );
-    }
-    if (!world.system<game::surface_placement_system>().is_waiting(player)) {
-        render_fighter_state(world, player);
     }
 
     ImGui::End();

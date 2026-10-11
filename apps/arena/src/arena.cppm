@@ -12,24 +12,37 @@ import vw.gfx;
 
 export namespace vw::arena {
 
-class dummy_enemy {
+// см. docs/ENGINE.md#полигон-арены
+class training_ground final {
 public:
-    explicit dummy_enemy(gfx::engine& engine, const vec2f& spawn_xz);
-    ~dummy_enemy();
+    training_ground(ecs::world& world, vec2i centre);
 
-    dummy_enemy(const dummy_enemy&)                    = delete;
-    auto operator=(const dummy_enemy&) -> dummy_enemy& = delete;
-    dummy_enemy(dummy_enemy&&)                         = delete;
-    auto operator=(dummy_enemy&&) -> dummy_enemy&      = delete;
+    auto build_some() -> void;
 
-    [[nodiscard]] auto get_entity() const -> ecs::entity;
+    [[nodiscard]] auto is_built() const -> bool;
+    [[nodiscard]] auto built_share() const -> float32;
+    [[nodiscard]] auto player_post() const -> vec2f;
+    [[nodiscard]] auto skeleton_posts() const -> std::span<const vec2f>;
 
 private:
-    auto create_model() -> std::shared_ptr<asset::model>;
+    struct fill {
+        vec3i low;
+        vec3i high;
+        voxel with;
+        bool only_empty = false;
+    };
 
-    gfx::engine& engine_;
-    ecs::entity ent_;
-    vec2f spawn_xz_;
+    auto plan_(int32 floor_y) -> void;
+    [[nodiscard]] auto columns_loaded_(const ecs::world_grid& grid) const -> bool;
+    [[nodiscard]] auto post_of_(int32 x, int32 z) const -> vec2f;
+
+    ecs::world* world_;
+    vec2i centre_;
+    std::vector<fill> fills_;
+    std::vector<vec2f> skeleton_posts_;
+    std::size_t next_fill_ = 0;
+    int32 frames_waited_   = 0;
+    bool planned_ = false;
 };
 
 }  // namespace vw::arena
@@ -61,8 +74,8 @@ private:
     auto forward_input_() -> void;
     auto set_mouse_captured_(bool captured) -> void;
     [[nodiscard]] auto is_player_placed_() const -> bool;
-    auto note_puppet_key_(plat::keyboard::keys key, bool down) -> void;
-    auto drive_puppet_() -> void;
+    auto staff_ground_() -> void;
+    auto send_to_posts_() -> void;
 
     asset::vox_parser_plain parser_;
     asset::model_library model_library_;
@@ -72,14 +85,15 @@ private:
     gfx::day_night_cycle day_night_;
 
     ecs::entity player_;
-    ecs::entity skeleton_;
-    game::input_frame puppet_frame_;
-    std::vector<std::unique_ptr<dummy_enemy>> enemies_;
+    std::optional<training_ground> ground_;
+    std::vector<ecs::entity> skeletons_;
 
     ecs::perlin_terrain_generator::params generator_params_;
     bool skeleton_worn_ = false;
-    bool skeleton_thinks_ = true;
-    bool show_colliders_ = true;
+    bool skeletons_think_ = true;
+    bool ground_staffed_  = false;
+    int32 staffing_wait_  = 0;
+    bool show_colliders_ = false;
     float32 shake_clock_ = 0.0f;
     bool mouse_captured_ = false;
 };
@@ -96,8 +110,8 @@ auto register_debug_panels(
 ) -> void;
 
 auto render_debug_hud(
-    const gfx::engine& engine, ecs::entity player, ecs::entity skeleton, bool show_colliders,
-    bool mouse_captured
+    const gfx::engine& engine, ecs::entity player, std::span<const ecs::entity> skeletons,
+    bool show_colliders, bool mouse_captured, float32 ground_built_share
 ) -> void;
 
 }  // namespace vw::arena
