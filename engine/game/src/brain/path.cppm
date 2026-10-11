@@ -80,6 +80,7 @@ private:
     std::unordered_map<uint64, visited_cell> visited_;
     std::vector<open_cell> open_;
     std::vector<vec3f> crowd_;
+    std::unordered_map<uint64, bool> stand_memo_;
     uint32 last_expanded_ = 0;
 };
 

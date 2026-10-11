@@ -40,6 +40,7 @@ struct brain_profile final {
     float32 forget_seconds       = 4.0f;
     float32 arrive_range         = 20.0f;
     float32 path_seconds         = 0.5f;
+    float32 lost_path_seconds    = 2.0f;
     float32 keep_min_range       = 200.0f;
     float32 keep_max_range       = 450.0f;
     float32 flee_step            = 100.0f;
@@ -211,6 +212,7 @@ private:
     bool sees_                = false;
     bool path_direct_         = false;
     bool path_known_          = false;
+    bool path_short_          = false;
 };
 
 class brain_system final {

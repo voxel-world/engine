@@ -12,26 +12,49 @@ constexpr int32 straight_cost = 10;
 constexpr int32 diagonal_cost = 14;
 constexpr int32 level_cost    = 4;
 
+auto key_of(const vec3i& cell) -> uint64 {
+    constexpr uint64 mask = (uint64{1} << 21) - 1;
+    constexpr int32 bias  = 1 << 20;
+    return (static_cast<uint64>(cell.x + bias) & mask) | ((static_cast<uint64>(cell.y + bias) & mask) << 21) |
+        ((static_cast<uint64>(cell.z + bias) & mask) << 42);
+}
+
 // см. docs/ENGINE.md#поиск-пути
 struct ground_reader final {
     const ecs::world_grid* grid;
     std::span<const vec3f> crowd;
+    std::unordered_map<uint64, bool>* memo = nullptr;
+    mutable const ecs::chunk* near_chunk = nullptr;
+    mutable vec3i near_coord{0, 0, 0};
+    mutable bool near_known = false;
     walker_shape walker;
     float32 unit;
     int32 climb;
     int32 drop;
 
-    ground_reader(const ecs::world_grid& g, const walker_shape& w, std::span<const vec3f> standing)
+    ground_reader(
+        const ecs::world_grid& g, const walker_shape& w, std::span<const vec3f> standing,
+        std::unordered_map<uint64, bool>* remembered = nullptr
+    )
         : grid{&g}
         , crowd{standing}
+        , memo{remembered}
         , walker{w}
         , unit{static_cast<float32>(g.world_units_per_voxel())}
         , climb{std::max(static_cast<int32>(std::floor(w.leg_voxels)), 1)}
         , drop{std::max(static_cast<int32>(std::floor(w.height / unit)), climb)} {}
 
     [[nodiscard]] auto solid(int32 x, int32 y, int32 z) const -> bool {
-        const int32 scale = grid->world_units_per_voxel();
-        return !grid->get_voxel(vec3i{x * scale, y * scale, z * scale}).is_empty();
+        constexpr int32 side = ecs::chunk::size;
+        const auto part      = [](int32 at) { return at >= 0 ? at / side : (at - side + 1) / side; };
+        const vec3i coord{part(x), part(y), part(z)};
+        if (!near_known || coord != near_coord) {
+            near_chunk = grid->find_chunk(coord);
+            near_coord = coord;
+            near_known = true;
+        }
+        return near_chunk != nullptr &&
+            !near_chunk->get_voxel(x - (coord.x * side), y - (coord.y * side), z - (coord.z * side)).is_empty();
     }
 
     [[nodiscard]] auto crowded(const vec3i& cell) const -> bool {
@@ -53,6 +76,19 @@ struct ground_reader final {
     }
 
     [[nodiscard]] auto stands(const vec3i& cell) const -> bool {
+        if (memo == nullptr) {
+            return measured_stands(cell);
+        }
+        const uint64 key = key_of(cell);
+        if (const auto known = memo->find(key); known != memo->end()) {
+            return known->second;
+        }
+        const bool fits = measured_stands(cell);
+        memo->emplace(key, fits);
+        return fits;
+    }
+
+    [[nodiscard]] auto measured_stands(const vec3i& cell) const -> bool {
         if (!solid(cell.x, cell.y - 1, cell.z) || solid(cell.x, cell.y, cell.z)) {
             return false;
         }
@@ -151,13 +187,6 @@ struct ground_reader final {
     }
 };
 
-auto key_of(const vec3i& cell) -> uint64 {
-    constexpr uint64 mask = (uint64{1} << 21) - 1;
-    constexpr int32 bias  = 1 << 20;
-    return (static_cast<uint64>(cell.x + bias) & mask) | ((static_cast<uint64>(cell.y + bias) & mask) << 21) |
-        ((static_cast<uint64>(cell.z + bias) & mask) << 42);
-}
-
 auto cell_of(uint64 key) -> vec3i {
     constexpr uint64 mask = (uint64{1} << 21) - 1;
     constexpr int32 bias  = 1 << 20;
@@ -235,8 +264,9 @@ auto path_search::find(
 ) -> path_outcome {
     out.clear();
     last_expanded_ = 0;
+    stand_memo_.clear();
 
-    const ground_reader ground{grid, walker, crowd_};
+    const ground_reader ground{grid, walker, crowd_, &stand_memo_};
     const auto start = ground.floor_near(from, limits_.floor_search_cells);
     if (!start) {
         return path_outcome::none;

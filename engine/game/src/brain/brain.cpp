@@ -659,7 +659,8 @@ auto brain_system::way_to_(
     const walker_shape walker = walker_of_(ent);
 
     mind.path_wait_ -= delta_time;
-    const bool moved = flat_distance(mind.path_goal_, goal) > unit * 1.5f ||
+    const float32 shift = mind.path_short_ ? 4.0f : 1.5f;
+    const bool moved    = flat_distance(mind.path_goal_, goal) > unit * shift ||
         std::abs(mind.path_goal_.y - goal.y) > unit;
     if ((!mind.path_known_ || mind.path_wait_ <= 0.0f || moved) && searches_left_ > 0) {
         --searches_left_;
@@ -669,8 +670,13 @@ auto brain_system::way_to_(
         mind.path_at_     = 0;
         mind.path_direct_ = paths_.walks_straight(*grid, walker, self->position, goal);
         mind.path_.clear();
+        mind.path_short_ = false;
         if (!mind.path_direct_) {
-            static_cast<void>(paths_.find(*grid, walker, self->position, goal, mind.path_));
+            mind.path_short_ =
+                paths_.find(*grid, walker, self->position, goal, mind.path_) != path_outcome::reached;
+        }
+        if (mind.path_short_) {
+            mind.path_wait_ = mind.profile_.lost_path_seconds;
         }
     }
     if (!mind.path_known_ || mind.path_direct_) {

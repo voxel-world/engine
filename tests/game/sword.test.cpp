@@ -3262,3 +3262,87 @@ TEST_CASE("a broken guard and a parried blow stun in full every time", "[game][c
     }
     REQUIRE(body().get_stun_tier() == 0);
 }
+
+// см. docs/optimization.md#цена-толпы-с-мозгами
+TEST_CASE("the cost of a crowd of fighters with brains", "[.brain_measure]") {
+    enum class setup { bodies, open_field, out_of_reach };
+    struct named_setup {
+        setup kind;
+        std::string_view name;
+    };
+    constexpr std::array<named_setup, 3> setups{
+        named_setup{setup::bodies, "bodies only"},
+        named_setup{setup::open_field, "brains, open field"},
+        named_setup{setup::out_of_reach, "brains, target out of reach"},
+    };
+
+    for (const auto& chosen : setups) {
+        for (const int32 count : {10, 25, 50}) {
+            duel d;
+            d.f.world.system<game::combat_system>().resize(d.f.player, 1000000);
+            if (chosen.kind == setup::out_of_reach) {
+                const stair_site site{d};
+                static_cast<void>(site.grid->fill_voxels(
+                    {site.feet.x - 1, site.feet.y, site.feet.z - 1},
+                    {site.feet.x + 1, site.feet.y + 5, site.feet.z + 1}, voxels::gray[8]
+                ));
+                d.f.world.system<ecs::transform_system>().modify(d.f.player).set_position(
+                    site.point(0, 6, 0) + vec3f{0.0F, 2.0F, 0.0F}
+                );
+            }
+
+            std::vector<ecs::entity> pack;
+            for (int32 index = 0; index < count; ++index) {
+                auto recipe = game::skeleton_recipe;
+                recipe.body = "p_humanoid";
+                const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
+                const float32 ahead = 150.0F + (30.0F * static_cast<float32>(index / 10));
+                const float32 aside = -135.0F + (30.0F * static_cast<float32>(index % 10));
+                d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(ahead, aside));
+                d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(
+                    d.look() * -1.0F
+                );
+                pack.push_back(one);
+            }
+            d.f.run_for(0.5F);
+            if (chosen.kind != setup::bodies) {
+                for (const auto one : pack) {
+                    d.f.world.system<game::brain_system>().grant(one);
+                }
+            }
+            d.f.run_for(1.0F);
+
+            constexpr int32 ticks = 400;
+            std::map<std::string, float64> by_system;
+            float64 whole = 0.0;
+            float64 worst = 0.0;
+            float64 physics = 0.0;
+            float64 worst_brain = 0.0;
+            for (int32 tick = 0; tick < ticks; ++tick) {
+                const auto before = std::chrono::steady_clock::now();
+                d.f.world.update(tick_seconds);
+                const float64 took = std::chrono::duration<float64, std::milli>(
+                    std::chrono::steady_clock::now() - before
+                ).count();
+                d.f.world.clear_changed();
+                whole += took;
+                worst = std::max(worst, took);
+                physics += d.f.world.system<ecs::physics_system>().get_stats().step_ms;
+                for (const auto& timing : d.f.world.get_extension_timings()) {
+                    by_system[std::string{timing.name}] += timing.ms;
+                    if (timing.name == "brain") {
+                        worst_brain = std::max(worst_brain, static_cast<float64>(timing.ms));
+                    }
+                }
+            }
+            std::println(
+                "{:28} {:3} fighters: tick {:.3f} ms avg, {:.3f} ms worst; physics {:.3f}; brain {:.3f}; "
+                "humanoid {:.3f}; strike {:.3f}; combat {:.3f}; last path nodes {}; brain worst {:.3f}",
+                chosen.name, count, whole / ticks, worst, physics / ticks, by_system["brain"] / ticks,
+                by_system["humanoid"] / ticks, by_system["strike"] / ticks, by_system["combat"] / ticks,
+                d.f.world.system<game::brain_system>().paths().get_last_expanded(), worst_brain
+            );
+        }
+    }
+    SUCCEED();
+}
