@@ -27,6 +27,12 @@ enum class air_state : uint8 {
     falling,
 };
 
+enum class stagger_kind : uint8 {
+    hit,
+    guard_break,
+    parried,
+};
+
 enum class blow_kind : uint8 {
     none,
     flinch,
@@ -295,6 +301,7 @@ private:
     uint32 flinches_         = 0;
     death_fall death_fall_   = death_fall::backward;
     blow_kind blow_          = blow_kind::none;
+    stagger_kind stagger_    = stagger_kind::hit;
     bool pushed_with_left_   = true;
     bool body_locked_        = false;
     bool leapt_              = false;
@@ -318,7 +325,9 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    auto stagger(ecs::entity fighter, float32 stun_seconds = 0.0f) -> bool;
+    auto stagger(
+        ecs::entity fighter, float32 stun_seconds = 0.0f, stagger_kind kind = stagger_kind::hit
+    ) -> bool;
     auto flinch(ecs::entity fighter) -> bool;
     auto take_hit(ecs::entity fighter) -> bool;
     auto die(ecs::entity fighter, death_fall fall = death_fall::backward) -> bool;

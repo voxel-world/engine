@@ -12,8 +12,19 @@ param whirl trigger
 param whirl_phase int
 param pommel trigger
 param recoil trigger
+param parry trigger
+param punch trigger
+param punch_chain int
 state none
 	playback loop
+	to unarmed_1
+		on punch
+		when punch_chain == 1
+		blend 0.06
+	to unarmed_2
+		on punch
+		when punch_chain == 2
+		blend 0.06
 	to whirl
 		on whirl
 		blend 0.08
@@ -156,6 +167,9 @@ state block
 	to none
 		on dodge
 		blend 0.05
+	to parry
+		on parry
+		blend 0.03
 	to block_impact
 		on block_impact
 		blend 0.03
@@ -167,6 +181,9 @@ state block_impact
 	playback once
 	fade_in 0.05
 	fade_out 0.15
+	to parry
+		on parry
+		blend 0.03
 	to whirl
 		on whirl
 		blend 0.08
@@ -278,7 +295,7 @@ state charged
 	playback once
 	fade_in 0.04
 	fade_out 0.2
-	to recoil
+	to charged_recoil
 		on recoil
 		blend 0.03
 	to none
@@ -360,7 +377,7 @@ state pommel
 	playback once
 	fade_in 0.05
 	fade_out 0.2
-	to recoil
+	to pommel_recoil
 		on recoil
 		blend 0.03
 	to none
@@ -403,6 +420,150 @@ state recoil
 	to block
 		when block == 1
 		blend 0.12
+	to none
+		wait end
+		wait blend
+state unarmed_1
+	clip animations/a_humanoid_unarmed_1.voxa
+	playback once
+	fade_in 0.05
+	fade_out 0.15
+	to unarmed_recoil_1
+		on recoil
+		blend 0.03
+	to none
+		on dodge
+		blend 0.05
+	to unarmed_2
+		on punch
+		when punch_chain == 2
+		blend 0.06
+	to unarmed_1
+		on punch
+		when punch_chain == 1
+		blend 0.06
+	to none
+		wait end
+		wait blend
+state unarmed_2
+	clip animations/a_humanoid_unarmed_2.voxa
+	playback once
+	fade_in 0.05
+	fade_out 0.15
+	to unarmed_recoil_2
+		on recoil
+		blend 0.03
+	to none
+		on dodge
+		blend 0.05
+	to unarmed_1
+		on punch
+		when punch_chain == 1
+		blend 0.06
+	to unarmed_2
+		on punch
+		when punch_chain == 2
+		blend 0.06
+	to none
+		wait end
+		wait blend
+state charged_recoil
+	clip animations/a_humanoid_attack_charged_recoil.voxa
+	playback once
+	fade_in 0.03
+	fade_out 0.15
+	to none
+		on dodge
+		blend 0.05
+	to whirl
+		on whirl
+		blend 0.08
+	to pommel
+		on pommel
+		blend 0.06
+	to attack_1
+		on attack
+		when attack_chain == 1
+		blend 0.08
+	to block
+		when block == 1
+		blend 0.12
+	to none
+		wait end
+		wait blend
+state pommel_recoil
+	clip animations/a_humanoid_sword_pommel_recoil.voxa
+	playback once
+	fade_in 0.03
+	fade_out 0.15
+	to none
+		on dodge
+		blend 0.05
+	to whirl
+		on whirl
+		blend 0.08
+	to pommel
+		on pommel
+		blend 0.06
+	to attack_1
+		on attack
+		when attack_chain == 1
+		blend 0.08
+	to block
+		when block == 1
+		blend 0.12
+	to none
+		wait end
+		wait blend
+state unarmed_recoil_1
+	clip animations/a_humanoid_unarmed_recoil_1.voxa
+	playback once
+	fade_in 0.03
+	fade_out 0.15
+	to none
+		on dodge
+		blend 0.05
+	to unarmed_1
+		on punch
+		when punch_chain == 1
+		blend 0.06
+	to none
+		wait end
+		wait blend
+state unarmed_recoil_2
+	clip animations/a_humanoid_unarmed_recoil_2.voxa
+	playback once
+	fade_in 0.03
+	fade_out 0.15
+	to none
+		on dodge
+		blend 0.05
+	to unarmed_1
+		on punch
+		when punch_chain == 1
+		blend 0.06
+	to none
+		wait end
+		wait blend
+state parry
+	clip animations/a_humanoid_parry.voxa
+	playback once
+	fade_in 0.04
+	fade_out 0.15
+	to none
+		on dodge
+		blend 0.05
+	to block_impact
+		on block_impact
+		blend 0.03
+	to attack_1
+		on attack
+		when attack_chain == 1
+		blend 0.08
+	to block
+		when block == 1
+		wait end
+		blend 0.08
 	to none
 		wait end
 		wait blend

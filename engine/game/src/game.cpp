@@ -16,6 +16,7 @@ auto install_systems(ecs::world& world, asset::asset_storage& assets) -> void {
     world.add_system<bow_moves_system>(ecs::tick_stage::before_engine, assets);
     world.add_system<sword_moves_system>(ecs::tick_stage::before_engine);
     world.add_system<shield_moves_system>(ecs::tick_stage::before_engine);
+    world.add_system<unarmed_moves_system>(ecs::tick_stage::before_engine);
     world.add_system<humanoid_system>(ecs::tick_stage::before_engine, assets);
     world.add_system<equipment_system>(ecs::tick_stage::before_engine, assets);
     world.add_system<fighter_system>(ecs::tick_stage::before_engine);

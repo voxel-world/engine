@@ -584,7 +584,7 @@ TEST_CASE("the guard breaks only while it is up", "[game][blow]") {
 
     REQUIRE(f.state().shield().get_guard_breaks() == 1);
     REQUIRE_FALSE(f.state().shield().is_guarding());
-    REQUIRE(f.body_state() == "hit_react");
+    REQUIRE(f.body_state() == "guard_break");
 }
 
 TEST_CASE("the dead lie still until revived", "[game][blow]") {
@@ -682,7 +682,7 @@ namespace {
 struct duel {
     fencer f;
 
-    duel() {
+    explicit duel(bool armed = true) : f{armed} {
         f.world.system<ecs::transform_system>().modify(f.player).set_rotation(
             math::quat_look_y(look())
         );
@@ -1543,4 +1543,252 @@ TEST_CASE("after a bounce the next strike starts the chain over and its clip pla
     d.f.run_for(0.1F);
     REQUIRE(d.f.state().sword().get_chain_step() == 1);
     REQUIRE(d.f.action_state() == "attack_1");
+}
+
+namespace {
+
+auto fist_of(const duel& d, bool left) -> const game::strike_component& {
+    const auto& body = d.f.state().body();
+    return d.f.world.get<game::strike_component>(left ? body.get_hand_left() : body.get_hand_right());
+}
+
+auto punch_once(duel& d) -> void {
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().fists().is_swinging(); });
+    d.f.ticks_until([&] { return !d.f.state().fists().is_swinging(); });
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#без-оружия
+TEST_CASE("empty hands strike in a chain of two, right then left, and start over", "[game][unarmed]") {
+    duel d{false};
+    REQUIRE_FALSE(d.f.state().hands().has_weapon());
+    REQUIRE(d.f.world.has<game::unarmed_moves_component>(d.f.player));
+
+    std::vector<std::string> states;
+    for (uint32 blow = 1; blow <= 3; ++blow) {
+        d.f.click();
+        d.f.ticks_until([&] { return d.f.state().fists().get_swing_count() == blow; });
+        d.f.run_for(0.08F);
+        states.emplace_back(d.f.action_state());
+        d.f.ticks_until([&] { return d.f.state().fists().can_cancel() || !d.f.state().fists().is_swinging(); });
+    }
+    REQUIRE(states == std::vector<std::string>{"unarmed_1", "unarmed_2", "unarmed_1"});
+
+    d.f.run_for(1.0F);
+    REQUIRE_FALSE(d.f.state().fists().is_swinging());
+    REQUIRE(d.f.action_state() == "none");
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().fists().is_swinging(); });
+    REQUIRE(d.f.state().fists().get_chain_step() == 1);
+}
+
+TEST_CASE("a fist wounds for five whatever weapon the stats name, and each hand strikes in its turn", "[game][unarmed]") {
+    duel d{false};
+    without_luck(d);
+    const auto target = undead_ahead(d, 15.0F);
+    d.f.run_for(0.3F);
+
+    punch_once(d);
+    REQUIRE(fist_of(d, false).get_touch_count() == 1);
+    REQUIRE(fist_of(d, true).get_touch_count() == 0);
+    REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 35);
+    REQUIRE(game::fighter_view{d.f.world, target}.body().get_staggers() == 1);
+
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().fists().get_chain_step() == 2; });
+    d.f.ticks_until([&] { return !d.f.state().fists().is_swinging(); });
+    REQUIRE(fist_of(d, true).get_touch_count() == 1);
+    REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 30);
+}
+
+TEST_CASE("eight fists fell a skeleton, and a bare fighter stands two of its blows", "[game][unarmed]") {
+    duel d{false};
+    without_luck(d);
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+
+    for (int32 blow = 1; blow <= 7; ++blow) {
+        REQUIRE(combat.land({.attacker = d.f.player, .target = skeleton, .unarmed = true}).damage == 5);
+    }
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.vigor().get_health() == 5);
+    REQUIRE(combat.land({.attacker = d.f.player, .target = skeleton, .unarmed = true}).result ==
+            game::blow_result::killed);
+
+    auto recipe   = game::fighter_recipe{};
+    recipe.health = 60;
+    recipe.stats.armor = 0.0F;
+    const auto bare  = d.f.world.system<game::fighter_system>().spawn(recipe);
+    const auto other = undead_ahead(d, 90.0F);
+    REQUIRE(combat.land({.attacker = other, .target = bare}).result != game::blow_result::killed);
+    REQUIRE(combat.land({.attacker = other, .target = bare}).result != game::blow_result::killed);
+    REQUIRE(combat.land({.attacker = other, .target = bare}).result == game::blow_result::killed);
+}
+
+TEST_CASE("a fist bounces off a raised shield", "[game][unarmed]") {
+    duel d{false};
+    without_luck(d);
+    static_cast<void>(guarded_ahead(d, 15.0F));
+
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().fists().get_recoil_count() == 1; });
+    REQUIRE(d.f.state().fists().get_recoil_count() == 1);
+    REQUIRE_FALSE(d.f.state().fists().is_swinging());
+    REQUIRE(d.f.state().fists().is_recoiling());
+
+    d.f.run_for(0.5F);
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().fists().get_swing_count() == 2; });
+    d.f.run_for(0.08F);
+    REQUIRE(d.f.action_state() == "unarmed_1");
+}
+
+TEST_CASE("taking a weapon takes the fists away, and putting it down brings them back", "[game][unarmed]") {
+    duel d{false};
+    const auto hand = d.f.state().body().get_hand_right();
+    REQUIRE(d.f.world.has<game::strike_component>(hand));
+
+    d.f.tap(keys::KEY_1);
+    d.f.run_for(0.2F);
+    REQUIRE(d.f.state().hands().has_weapon());
+    REQUIRE_FALSE(d.f.world.has<game::unarmed_moves_component>(d.f.player));
+    REQUIRE_FALSE(d.f.world.has<game::strike_component>(hand));
+    d.f.click();
+    d.f.run_for(0.05F);
+    REQUIRE(d.f.state().sword().get_swing_count() == 1);
+    d.f.run_for(1.0F);
+
+    d.f.tap(keys::KEY_1);
+    d.f.run_for(0.2F);
+    REQUIRE_FALSE(d.f.state().hands().has_weapon());
+    REQUIRE(d.f.world.has<game::unarmed_moves_component>(d.f.player));
+    REQUIRE(d.f.world.has<game::strike_component>(hand));
+}
+
+namespace {
+
+auto clips_of(std::string_view machine) -> std::map<std::string, std::string> {
+    std::ifstream file{std::filesystem::path{VW_ASSET_DIR} / "fsm" / machine};
+    std::map<std::string, std::string> clips;
+    std::string line;
+    std::string state;
+    while (std::getline(file, line)) {
+        if (!line.empty() && line.back() == '') {
+            line.pop_back();
+        }
+        if (line.starts_with("state ")) {
+            state = line.substr(6);
+        } else if (line.starts_with("	clip ") && !state.empty()) {
+            clips[state] = line.substr(6);
+        }
+    }
+    return clips;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#свой-клип-у-каждого-состояния
+TEST_CASE("every state of the fighter's machines plays a clip of its own", "[game][assets]") {
+    for (const std::string_view machine : {"humanoid_action.voxf", "humanoid_locomotion.voxf"}) {
+        const auto clips = clips_of(machine);
+        REQUIRE(clips.size() > 10);
+
+        std::map<std::string, std::string> owner;
+        for (const auto& [state, clip] : clips) {
+            const auto taken = owner.find(clip);
+            INFO(machine << ": " << state << " shares " << clip << " with "
+                         << (taken != owner.end() ? taken->second : std::string{}));
+            REQUIRE(taken == owner.end());
+            owner[clip] = state;
+            REQUIRE(std::filesystem::exists(std::filesystem::path{VW_ASSET_DIR} / clip));
+        }
+    }
+}
+
+TEST_CASE("a broken guard, a parried blow and a parry each play their own clip and then the daze", "[game][guard]") {
+    duel d;
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    const auto body_of  = [&](ecs::entity fighter) -> const std::string& {
+        return d.f.world.get<ecs::animation_fsm_component>(fighter).get_machine(0).get_current_state();
+    };
+
+    raise_shield(d);
+    REQUIRE(combat.land({.attacker = skeleton, .target = d.f.player}).result == game::blow_result::parried);
+    d.f.run_for(0.1F);
+    REQUIRE(d.f.action_state() == "parry");
+    REQUIRE(body_of(skeleton) == "parried");
+    d.f.run_for(0.55F);
+    REQUIRE(body_of(skeleton) == "stunned");
+    d.f.run_for(0.6F);
+    REQUIRE(body_of(skeleton) == "idle");
+
+    d.f.run_for(0.3F);
+    REQUIRE(combat.land({
+        .attacker = skeleton, .target = d.f.player, .action_multiplier = 1.7F,
+        .power = game::strike_power::heavy,
+    }).result == game::blow_result::guard_broken);
+    d.f.run_for(0.1F);
+    REQUIRE(d.f.body_state() == "guard_break");
+    d.f.run_for(0.6F);
+    REQUIRE(d.f.body_state() == "stunned");
+    d.f.run_for(0.7F);
+    REQUIRE(d.f.body_state() != "stunned");
+    REQUIRE(d.f.body_state() != "guard_break");
+}
+
+TEST_CASE("a plain stagger plays the hit reaction and never the daze", "[game][blow]") {
+    duel d;
+    const auto target = undead_ahead(d, 60.0F);
+    auto& combat      = d.f.world.system<game::combat_system>();
+    d.f.run_for(0.3F);
+    REQUIRE(combat.land({.attacker = d.f.player, .target = target}).result == game::blow_result::staggered);
+
+    std::set<std::string> states;
+    for (int32 tick = 0; tick < 60; ++tick) {
+        d.f.tick();
+        states.insert(d.f.world.get<ecs::animation_fsm_component>(target).get_machine(0).get_current_state());
+    }
+    std::string seen;
+    for (const auto& state : states) {
+        seen += state + " ";
+    }
+    INFO("states: " << seen);
+    REQUIRE(states.contains("hit_react"));
+    REQUIRE_FALSE(states.contains("stunned"));
+}
+
+TEST_CASE("each strike that bounces off a shield recoils with its own clip", "[game][guard]") {
+    {
+        duel d;
+        without_luck(d);
+        static_cast<void>(guarded_ahead(d, 16.0F));
+        d.f.tap(keys::E);
+        d.f.ticks_until([&] { return d.f.state().sword().get_recoil_count() == 1; });
+        d.f.run_for(0.08F);
+        REQUIRE(d.f.action_state() == "pommel_recoil");
+    }
+    for (const uint32 blow : {1U, 2U}) {
+        duel d{false};
+        without_luck(d);
+        const auto target = undead_ahead(d, 15.0F);
+        auto& combat      = d.f.world.system<game::combat_system>();
+        d.f.run_for(0.3F);
+        if (blow == 2) {
+            punch_once(d);
+        }
+        combat.shield(target, 8.0F, 400.0F);
+        REQUIRE(combat.hold_guard(target, true));
+        d.f.run_for(0.25F);
+
+        const uint32 before = d.f.state().fists().get_swing_count();
+        d.f.click();
+        d.f.ticks_until([&] { return d.f.state().fists().get_swing_count() == before + 1; });
+        REQUIRE(d.f.state().fists().get_chain_step() == blow);
+        d.f.ticks_until([&] { return d.f.state().fists().get_recoil_count() == 1; });
+        d.f.run_for(0.08F);
+        INFO("blow " << blow);
+        REQUIRE(d.f.action_state() == (blow == 1 ? "unarmed_recoil_1" : "unarmed_recoil_2"));
+    }
 }

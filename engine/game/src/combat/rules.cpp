@@ -121,7 +121,9 @@ auto combat_system::break_guard(
     if (guard == nullptr || !guard->raised_) {
         return false;
     }
-    if (!world_->system<humanoid_reaction_system>().stagger(fighter, rules_.guard_break_stun_seconds)) {
+    if (!world_->system<humanoid_reaction_system>().stagger(
+            fighter, rules_.guard_break_stun_seconds, stagger_kind::guard_break
+        )) {
         return false;
     }
     guard->durability_      = 0.0f;
@@ -208,7 +210,7 @@ auto combat_system::settle_(
     outcome.crit         = roll() < attack->crit_chance;
 
     const float32 outgoing = outgoing_damage(rules_, {
-        .weapon_damage     = attack->weapon_damage,
+        .weapon_damage     = struck.unarmed ? rules_.unarmed_damage : attack->weapon_damage,
         .main_attribute    = attack->main_attribute,
         .action_multiplier = struck.action_multiplier,
         .state_multiplier  = 1.0f,
@@ -226,7 +228,9 @@ auto combat_system::settle_(
         guard->raised_          = false;
         guard->lowered_seconds_ = 0.0f;
         ++guard->breaks_;
-        static_cast<void>(reactions.stagger(struck.target, rules_.guard_break_stun_seconds));
+        static_cast<void>(reactions.stagger(
+            struck.target, rules_.guard_break_stun_seconds, stagger_kind::guard_break
+        ));
         outcome.result = blow_result::guard_broken;
     };
     const auto flinches = [&] {
@@ -252,7 +256,9 @@ auto combat_system::settle_(
         if (!knocked && guard->can_parry(rules_.parry_window_seconds)) {
             guard->parry_armed_ = false;
             ++guard->parries_;
-            static_cast<void>(reactions.stagger(struck.attacker, rules_.parry_stun_seconds));
+            static_cast<void>(reactions.stagger(
+                struck.attacker, rules_.parry_stun_seconds, stagger_kind::parried
+            ));
             outcome.result  = blow_result::parried;
             outcome.recoils = true;
             return outcome;
@@ -331,6 +337,7 @@ auto combat_system::update(
             .point             = touch.point,
             .push              = touch.push,
             .recoils           = touch.recoils,
+            .unarmed           = touch.unarmed,
         });
         if (outcome.recoils) {
             bounced_.push_back(touch.weapon);

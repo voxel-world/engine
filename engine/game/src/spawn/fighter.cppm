@@ -10,6 +10,7 @@ import :humanoid.dodge;
 import :equipment;
 import :moves.sword;
 import :moves.shield;
+import :moves.unarmed;
 import :moves.bow;
 import :combat.rules;
 
@@ -96,6 +97,10 @@ struct fighter_view final {
 
     [[nodiscard]] auto guard() const -> const guard_component& {
         return part_<guard_component>();
+    }
+
+    [[nodiscard]] auto fists() const -> const unarmed_moves_component& {
+        return part_<unarmed_moves_component>();
     }
 
     [[nodiscard]] auto shield() const -> const shield_moves_component& {

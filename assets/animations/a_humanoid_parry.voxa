@@ -1,0 +1,23 @@
+# Voxa File Version 2.1
+rig humanoid
+event 0 block.parry
+
+track hand_left 60
+  channel position
+    k 0 -1 13.5 8.5 ease_out 0 1
+    k 0.05 -3.5 15 12.5 ease_in_out 0 1
+    k 0.14 -2.5 14.3 11 ease_in_out 0 1
+    k 0.3 -1 13.5 8.5 linear 0 1
+  channel rotation
+    k 0 -0.50865 0.491198 0.491198 0.50865 ease_out 0 1
+    k 0.05 -0.441726 0.552158 0.552158 0.441726 ease_in_out 0 1
+    k 0.3 -0.50865 0.491198 0.491198 0.50865 linear 0 1
+
+track hand_right 60
+  channel position
+    k 0 9 13 -1 ease_out 0 1
+    k 0.06 9.5 13.4 -2 ease_in_out 0 1
+    k 0.3 9 13 -1 linear 0 1
+  channel rotation
+    k 0 -0.382683 0 0 0.92388 linear 0 1
+    k 0.3 -0.382683 0 0 0.92388 linear 0 1

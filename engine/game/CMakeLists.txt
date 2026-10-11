@@ -16,6 +16,7 @@ target_sources(vw_game
             src/moves/sword.cppm
             src/moves/shield.cppm
             src/moves/bow.cppm
+            src/moves/unarmed.cppm
             src/combat/strike.cppm
             src/combat/rules.cppm
             src/combat/projectile.cppm
@@ -33,6 +34,7 @@ target_sources(vw_game
         src/moves/sword.cpp
         src/moves/shield.cpp
         src/moves/bow.cpp
+        src/moves/unarmed.cpp
         src/combat/strike.cpp
         src/combat/rules.cpp
         src/combat/projectile.cpp

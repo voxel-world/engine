@@ -16,7 +16,7 @@ struct impact_tuning final {
     float32 heavy_stop_seconds = 0.08f;
     float32 crit_stop_scale    = 2.0f;
     float32 flash_seconds      = 0.05f;
-    voxel flash_color          = voxels::red[8];
+    voxel flash_color          = voxels::red[6];
     float32 shake_seconds      = 0.25f;
     float32 shake_distance     = 1.0f;
 };

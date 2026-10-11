@@ -97,6 +97,7 @@ struct strike_touch final {
     strike_power power = strike_power::light;
     float32 push       = 0.0f;
     bool recoils       = false;
+    bool unarmed       = false;
 };
 
 struct strike_weight final {
@@ -104,6 +105,7 @@ struct strike_weight final {
     strike_power power = strike_power::light;
     float32 push       = 0.0f;
     bool recoils       = false;
+    bool unarmed       = false;
 };
 
 struct strike_component final {

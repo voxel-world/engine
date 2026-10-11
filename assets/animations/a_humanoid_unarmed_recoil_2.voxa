@@ -1,0 +1,25 @@
+# Voxa File Version 2.1
+rig humanoid
+
+track hand_left 60
+  channel position
+    k 0 -5 16.5 14 ease_out 0 1
+    k 0.06 -11.5 16.5 -3 ease_in_out 0 1
+    k 0.3 -10 14.5 0 linear 0 1
+  channel rotation
+    k 0 -0.707107 0 0 0.707107 linear 0 1
+    k 0.3 -0.707107 0 0 0.707107 linear 0 1
+
+track hand_right 60
+  channel position
+    k 0 9 16 3 ease_out 0 1
+    k 0.3 10 14.5 0 linear 0 1
+  channel rotation
+    k 0 -0.707107 0 0 0.707107 linear 0 1
+    k 0.3 -0.707107 0 0 0.707107 linear 0 1
+
+track head 60
+  channel position
+    k 0 0.5 21.6 1.5 ease_out 0 1
+    k 0.06 0 22 -1 ease_in_out 0 1
+    k 0.3 0 22 0 linear 0 1

@@ -55,9 +55,7 @@ auto fighter_system::spawn(
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);
     }
-    if (recipe.arms != loadout::unarmed) {
-        arm(fighter, recipe.arms);
-    }
+    arm(fighter, recipe.arms);
     return fighter;
 }
 
@@ -102,6 +100,7 @@ auto fighter_system::arm(
     world_->system<shield_moves_system>().revoke(fighter);
     world_->system<combat_system>().unshield(fighter);
     world_->system<bow_moves_system>().revoke(fighter);
+    world_->system<unarmed_moves_system>().revoke(fighter);
     world_->system<equipment_system>().put_away(fighter);
 
     if (wanted == loadout::melee) {
@@ -109,6 +108,8 @@ auto fighter_system::arm(
         give(fighter, item_kind::shield);
     } else if (wanted == loadout::bow) {
         give(fighter, item_kind::bow);
+    } else {
+        world_->system<unarmed_moves_system>().grant(fighter);
     }
 
     world_->get<fighter_component>(fighter).loadout_ = wanted;

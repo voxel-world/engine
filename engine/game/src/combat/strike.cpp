@@ -369,6 +369,7 @@ auto strike_system::sweep_(
                 .power      = state.weight_.power,
                 .push       = state.weight_.push,
                 .recoils    = state.weight_.recoils,
+                .unarmed    = state.weight_.unarmed,
             });
         }
     }

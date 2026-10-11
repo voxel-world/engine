@@ -14,6 +14,9 @@ param hit trigger
 param death trigger
 param revive trigger
 param death_fall int
+param guard_break trigger
+param parried trigger
+param stunned bool
 state idle
 	clip animations/a_humanoid_idle.voxa
 	playback loop
@@ -118,15 +121,51 @@ any
 	to death
 		on death
 		blend 0.05
+	to guard_break
+		on guard_break
+		blend 0.04
+	to parried
+		on parried
+		blend 0.04
 	to hit_react
 		on hit
 		blend 0.04
 state hit_react
 	clip animations/a_humanoid_hit_react.voxa
 	playback once
+	to stunned
+		when stunned == 1
+		wait end
+		blend 0.1
 	to idle
 		wait end
 		blend 0.1
+state guard_break
+	clip animations/a_humanoid_guard_break.voxa
+	playback once
+	to stunned
+		when stunned == 1
+		wait end
+		blend 0.1
+	to idle
+		wait end
+		blend 0.1
+state parried
+	clip animations/a_humanoid_parried.voxa
+	playback once
+	to stunned
+		when stunned == 1
+		wait end
+		blend 0.1
+	to idle
+		wait end
+		blend 0.1
+state stunned
+	clip animations/a_humanoid_stunned.voxa
+	playback loop
+	to idle
+		when stunned == 0
+		blend 0.15
 state death
 	clip animations/a_humanoid_death.voxa
 	playback once

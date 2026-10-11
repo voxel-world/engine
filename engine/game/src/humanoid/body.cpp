@@ -141,7 +141,11 @@ auto humanoid_reaction_system::update(
             machines.modify(ent).set_parameter(
                 "death_fall", static_cast<float32>(std::to_underlying(state.death_fall_))
             );
-            machines.modify(ent).fire_trigger(state.blow_ == blow_kind::death ? "death" : "hit");
+            const std::string_view reaction = state.blow_ == blow_kind::death ? "death"
+                : state.stagger_ == stagger_kind::guard_break                     ? "guard_break"
+                : state.stagger_ == stagger_kind::parried                         ? "parried"
+                                                                                   : "hit";
+            machines.modify(ent).fire_trigger(std::string{reaction});
             state.blow_ = blow_kind::none;
         }
         if (state.dead_) {
@@ -155,17 +159,19 @@ auto humanoid_reaction_system::update(
             state.body_locked_seconds_ += delta_time;
             state.body_locked_ = state.body_locked_seconds_ <= longest_lock_seconds;
         }
+        machines.modify(ent).set_parameter("stunned", state.stun_left_ > 0.0f ? 1.0f : 0.0f);
     });
 }
 
 auto humanoid_reaction_system::stagger(
-    ecs::entity fighter, float32 stun_seconds
+    ecs::entity fighter, float32 stun_seconds, stagger_kind kind
 ) -> bool {
     auto* state = world_->try_get<humanoid_component>(fighter);
     if (state == nullptr || state->dead_) {
         return false;
     }
     state->stun_left_ = std::max(state->stun_left_, stun_seconds);
+    state->stagger_   = kind;
     ++state->staggers_;
     state->blow_ = blow_kind::stagger;
     return true;

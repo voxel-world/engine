@@ -1,4 +1,4 @@
-# Vox File Version 4.0
+# Vox File Version 4.1
 rig humanoid
 fsm fsm/humanoid_locomotion.voxf
 fsm fsm/humanoid_action.voxf
@@ -30,6 +30,11 @@ entity hand_right
 	transform 10 14.5 0	1.5707965 -0 -0	1 1 1
 	model models/p_humanoid/m_hand_r.voxm
 	anim_target hand_right
+	hitbox fist
+		pos 0 0 0
+		rot 0 0 0
+		size 6 8 6
+		flags deals_hits
 	socket hand_right
 		pos 0 0 0
 		rot -1.570796 -0 -0
@@ -39,6 +44,11 @@ entity hand_left
 	transform -10 14.5 0	1.5707965 -0 -0	1 1 1
 	model models/p_humanoid/m_hand_l.voxm
 	anim_target hand_left
+	hitbox fist
+		pos 0 0 0
+		rot 0 0 0
+		size 6 8 6
+		flags deals_hits
 	socket hand_left
 		pos 0 0 0
 		rot -1.570796 -0 -0

@@ -76,7 +76,9 @@ auto shield_moves_system::update(float32) -> void {
                 }
                 if (outcome.result == blow_result::blocked || outcome.result == blow_result::parried) {
                     ++state.blocked_hits_;
-                    machines.modify(ent).fire_trigger("block_impact");
+                    machines.modify(ent).fire_trigger(
+                        outcome.result == blow_result::parried ? "parry" : "block_impact"
+                    );
                 } else if (outcome.result == blow_result::guard_broken) {
                     ++state.guard_breaks_;
                 }

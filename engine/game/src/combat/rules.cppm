@@ -22,6 +22,7 @@ struct combat_rules final {
     float32 crit_multiplier     = 2.0f;
     float32 head_multiplier     = 1.5f;
     float32 limb_multiplier     = 0.75f;
+    float32 unarmed_damage      = 5.0f;
     float32 guard_cone_degrees        = 120.0f;
     float32 heavy_guard_cost          = 2.0f;
     float32 guard_regen_per_second    = 15.0f;
@@ -177,6 +178,7 @@ struct blow final {
     float32 push = 0.0f;
     bool ranged  = false;
     bool recoils = false;
+    bool unarmed = false;
 };
 
 enum class blow_result : uint8 {
