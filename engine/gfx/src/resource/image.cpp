@@ -4,6 +4,12 @@ module;
 #define STB_IMAGE_WRITE_STATIC
 #include <stb_image_write.h>
 
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#include <stb_image.h>
+
 module vw.gfx;
 
 import std;
@@ -21,6 +27,42 @@ auto append_encoded(void* context, void* data, int32 size) -> void {
 }
 
 }  // namespace
+
+auto decode_png(std::span<const uint8> encoded) -> std::expected<image_rgba, png_error> {
+    if (encoded.empty()) {
+        return std::unexpected(png_error::empty_image);
+    }
+
+    int32 width    = 0;
+    int32 height   = 0;
+    int32 channels = 0;
+    stbi_uc* const decoded = stbi_load_from_memory(
+        encoded.data(), static_cast<int32>(encoded.size()), &width, &height, &channels,
+        static_cast<int32>(image_rgba::channels)
+    );
+    if (decoded == nullptr || width <= 0 || height <= 0) {
+        return std::unexpected(png_error::decoder_failed);
+    }
+
+    image_rgba image;
+    image.width  = static_cast<uint32>(width);
+    image.height = static_cast<uint32>(height);
+    image.pixels.assign(
+        decoded,
+        decoded + (static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * image_rgba::channels)
+    );
+    stbi_image_free(decoded);
+    return image;
+}
+
+auto load_png(const std::filesystem::path& path) -> std::expected<image_rgba, png_error> {
+    std::ifstream file{path, std::ios::binary};
+    if (!file) {
+        return std::unexpected(png_error::file_unreadable);
+    }
+    const std::vector<char> bytes{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    return decode_png(std::span{reinterpret_cast<const uint8*>(bytes.data()), bytes.size()});
+}
 
 auto encode_png(const image_rgba& image) -> std::expected<std::vector<uint8>, png_error> {
     if (image.empty()) {

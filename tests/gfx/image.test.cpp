@@ -50,6 +50,28 @@ TEST_CASE("a png starts with its signature and names its size", "[image]") {
     CHECK(end_tag == "IEND");
 }
 
+TEST_CASE("a png decodes back to the pixels it was made from", "[image]") {
+    gfx::image_rgba image = flat_image(7, 4, {10, 20, 30, 255});
+    image.pixels[0] = 200;
+    image.pixels[(4 * 7 * 3) + 3] = 0;
+
+    const auto encoded = gfx::encode_png(image);
+    REQUIRE(encoded.has_value());
+    const auto decoded = gfx::decode_png(*encoded);
+
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->width == 7);
+    CHECK(decoded->height == 4);
+    CHECK(decoded->pixels == image.pixels);
+}
+
+TEST_CASE("bytes that are not a png do not decode", "[image]") {
+    const std::array<uint8, 6> junk{1, 2, 3, 4, 5, 6};
+    CHECK(gfx::decode_png(junk).error() == gfx::png_error::decoder_failed);
+    CHECK(gfx::decode_png({}).error() == gfx::png_error::empty_image);
+    CHECK(gfx::load_png("no/such/file.png").error() == gfx::png_error::file_unreadable);
+}
+
 TEST_CASE("a flat image compresses far below its raw size", "[image]") {
     const auto image   = flat_image(256, 256, {200, 100, 50, 255});
     const auto encoded = gfx::encode_png(image);

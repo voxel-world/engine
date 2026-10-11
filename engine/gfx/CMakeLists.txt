@@ -44,6 +44,7 @@ target_sources(vw_gfx
             src/render/occluder_pass.cppm
             src/render/grass_renderer.cppm
             src/render/post_process.cppm
+            src/render/sprite_renderer.cppm
             src/render/occupancy_view.cppm
             src/render/render_settings.cppm
             src/render/render_uniforms.cppm
@@ -87,6 +88,7 @@ target_sources(vw_gfx
         src/render/occluder_pass.cpp
         src/render/grass_renderer.cpp
         src/render/post_process.cpp
+        src/render/sprite_renderer.cpp
         src/render/occupancy_view.cpp
         src/render/renderer.cpp
         src/render/day_night.cpp

@@ -140,6 +140,8 @@ renderer::renderer(
     post_process_ = std::make_unique<post_process>(*context_, descriptor_pool_, composite_pass_);
     post_process_->resize(swapchain_extent_, scene_image_view_);
 
+    sprites_ = std::make_unique<sprite_renderer>(*context_, composite_pass_);
+
     occupancy_view_ = std::make_unique<occupancy_view>(
         *context_, render_pass_, msaa_samples_, occupancy_->get_descriptor_set_layout()
     );
@@ -153,6 +155,7 @@ renderer::~renderer() {
     light_cache_.reset();
     occupancy_.reset();
     model_volumes_.reset();
+    sprites_.reset();
     post_process_.reset();
     grass_.reset();
     combined_buffer_pool_.reset();
@@ -273,6 +276,7 @@ auto renderer::end_frame() -> void {
     }
 
     debug_primitives_.clear();
+    sprites_->clear();
 
     stats_.draw_call_count = draw_call_count_;
     draw_call_count_       = 0;
@@ -548,6 +552,7 @@ auto renderer::render(
         occupancy_->update(world, camera.get_position(), current_frame_);
         occupancy_->record_uploads(cmd, current_frame_);
     });
+    sprites_->record_uploads(cmd);
     stats_.occupancy     = occupancy_->get_stats();
     stats_.model_volumes = model_volumes_->get_stats();
 
@@ -2095,6 +2100,10 @@ auto renderer::render_post_() -> void {
         debug_view_ == debug_view::overdraw ? overdraw_view_full_scale : 0.0f
     );
     gpu_timer_->end(cmd, gpu_stage::composite);
+
+    if (draws_interface_()) {
+        sprites_->draw(cmd, current_frame_, swapchain_extent_);
+    }
 
     stats_.timing.world_pass_imgui_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::world_imgui);

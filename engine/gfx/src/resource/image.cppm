@@ -27,10 +27,18 @@ enum class png_error : uint8 {
     empty_image,
     size_mismatch,
     encoder_failed,
+    decoder_failed,
+    file_unreadable,
 };
 
 [[nodiscard]] auto encode_png(const image_rgba& image)
     -> std::expected<std::vector<uint8>, png_error>;
+
+[[nodiscard]] auto decode_png(std::span<const uint8> encoded)
+    -> std::expected<image_rgba, png_error>;
+
+[[nodiscard]] auto load_png(const std::filesystem::path& path)
+    -> std::expected<image_rgba, png_error>;
 
 [[nodiscard]] auto shrunk_to_fit(const image_rgba& image, uint32 longest_side) -> image_rgba;
 

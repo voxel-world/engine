@@ -82,6 +82,11 @@ public:
     [[nodiscard]] auto get_descriptor_pool() const -> vk::DescriptorPool {
         return descriptor_pool_;
     }
+
+    // см. docs/rendering.md#спрайты
+    [[nodiscard]] auto sprites() -> sprite_renderer& {
+        return *sprites_;
+    }
     [[nodiscard]] auto get_storage_descriptor_set_layout() const -> vk::DescriptorSetLayout {
         return storage_descriptor_set_layout_;
     }
@@ -394,6 +399,7 @@ private:
     std::unique_ptr<palette_buffer> palette_buffer_;
     std::unique_ptr<grass_renderer> grass_;
     std::unique_ptr<post_process> post_process_;
+    std::unique_ptr<sprite_renderer> sprites_;
     std::unique_ptr<model_occupancy_buffer> model_volumes_;
     std::unique_ptr<occupancy_clipmap> occupancy_;
     std::unique_ptr<occupancy_view> occupancy_view_;

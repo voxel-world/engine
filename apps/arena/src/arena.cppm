@@ -98,6 +98,7 @@ private:
     bool show_colliders_ = false;
     float32 shake_clock_ = 0.0f;
     bool mouse_captured_ = false;
+    gfx::sprite_sheet ui_sheet_;
 };
 
 }  // namespace vw::arena

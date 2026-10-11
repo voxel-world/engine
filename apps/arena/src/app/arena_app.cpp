@@ -46,6 +46,11 @@ arena_app::arena_app(
           }
       ) {
     get_engine().get_debug_tool().set_visible(true);
+    if (const auto atlas = gfx::load_png("assets/ui/ui.png")) {
+        ui_sheet_ = get_engine().get_renderer().sprites().add_sheet(*atlas);
+    } else {
+        log::warn("the interface atlas assets/ui/ui.png did not load");
+    }
     day_night_.set_day_length_seconds(day_length_seconds);
     day_night_.apply(get_engine().get_renderer());
 
@@ -222,6 +227,16 @@ auto arena_app::render(
     auto& world = get_engine().get_world();
 
     day_night_.tick(delta_time, get_engine().get_renderer());
+    if (ui_sheet_.is_valid()) {
+        constexpr float32 shown_scale = 4.0f;
+        constexpr float32 sheet_side  = 64.0f;
+        const auto extent = get_engine().get_renderer().get_render_extent();
+        const vec2f low{
+            (static_cast<float32>(extent.x) - (sheet_side * shown_scale)) * 0.5f, 24.0f
+        };
+        const gfx::sprite_quad whole{.low = low, .high = low + vec2f{sheet_side, sheet_side} * shown_scale};
+        get_engine().get_renderer().sprites().submit(ui_sheet_, {&whole, 1});
+    }
     ground_->build_some();
     if (ground_->is_built() && !ground_staffed_) {
         staff_ground_();
