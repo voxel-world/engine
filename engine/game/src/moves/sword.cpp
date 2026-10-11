@@ -10,6 +10,7 @@ namespace {
 
 constexpr float32 longest_swing_seconds = 2.0f;
 constexpr uint32 chain_length           = 3;
+constexpr uint32 telegraphed_chain_length = 2;
 constexpr uint32 swings_per_strike      = 64;
 
 auto wrapped_radians(float32 angle) -> float32 {
@@ -443,8 +444,14 @@ auto sword_moves_system::update(
                 ++state.heavy_strike_count_;
                 machines.modify(ent).fire_trigger("enemy_heavy");
             } else if (moves.telegraphs && state.attack_buffered_ >= 0.0f && strike_allowed) {
-                state.chain_step_ = 1;
+                const bool chaining = moves.chains && state.chain_step_ > 0 &&
+                    state.chain_step_ < telegraphed_chain_length &&
+                    (state.swinging_ || state.since_swing_seconds_ <= tuning_.chain_reset_seconds);
+                state.chain_step_ = chaining ? state.chain_step_ + 1 : 1;
                 begin_strike(strike_kind::telegraphed);
+                machines.modify(ent).set_parameter(
+                    "attack_chain", static_cast<float32>(state.chain_step_)
+                );
                 machines.modify(ent).fire_trigger("enemy_attack");
             } else if (whirls) {
                 state.whirl_buffered_  = -1.0f;

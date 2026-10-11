@@ -93,6 +93,7 @@ auto brain_system::decide_melee_(
         mind.state_      = brain_state::idle;
         mind.guard_left_ = 0.0f;
         mind.guard_owed_ = false;
+        mind.combo_owed_ = false;
         return wish;
     }
 
@@ -125,8 +126,13 @@ auto brain_system::decide_melee_(
     }
     mind.state_ = brain_state::striking;
     if (swinging) {
+        if (mind.combo_owed_ && sword->can_cancel()) {
+            mind.combo_owed_ = false;
+            wish.strike      = true;
+        }
         return wish;
     }
+    mind.combo_owed_ = false;
     if (mind.guard_owed_) {
         mind.guard_owed_ = false;
         mind.guard_left_ = profile.guard_seconds;
@@ -139,6 +145,10 @@ auto brain_system::decide_melee_(
         ++mind.strikes_;
         wish.heavy       = profile.heavy_every > 0 && mind.strikes_ % profile.heavy_every == 0;
         wish.strike      = !wish.heavy;
+        if (wish.strike) {
+            ++mind.plain_strikes_;
+            mind.combo_owed_ = profile.combo_every > 0 && mind.plain_strikes_ % profile.combo_every == 0;
+        }
         mind.wait_left_  = profile.strike_pause_seconds;
         mind.guard_owed_ = profile.guard_every > 0 && mind.strikes_ % profile.guard_every == 0;
     }

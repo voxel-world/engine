@@ -15,7 +15,7 @@ struct move_table final {
 };
 
 inline constexpr move_table skeleton_moves{
-    .chains         = false,
+    .chains         = true,
     .charges        = false,
     .whirls         = false,
     .pommels        = false,

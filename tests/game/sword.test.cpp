@@ -2209,7 +2209,7 @@ TEST_CASE("a skeleton winds its strike up for no less than four tenths of a seco
     d.f.ticks_until([&] { return its().sword().is_swinging(); });
     REQUIRE(its().sword().get_strike() == game::strike_kind::telegraphed);
     const int32 ticks = d.f.ticks_until([&] { return its().sword().is_hitting(); });
-    REQUIRE(hands_state(d, skeleton) == "enemy_attack");
+    REQUIRE(hands_state(d, skeleton) == "enemy_attack_1");
     REQUIRE(static_cast<float32>(ticks) * tick_seconds >= 0.4F);
     REQUIRE(static_cast<float32>(ticks) * tick_seconds <= 0.55F);
     REQUIRE_FALSE(its().sword().is_warning());
@@ -2248,7 +2248,7 @@ TEST_CASE("a skeleton's heavy strike takes longer, warns on the blade and hits h
     REQUIRE(its().sword().get_whirl_count() == 0);
 }
 
-TEST_CASE("a skeleton cannot chain, charge, whirl, thrust the pommel or charge with the shield", "[game][moves]") {
+TEST_CASE("a skeleton chains two strikes and no more, and cannot charge, whirl, thrust the pommel or charge with the shield", "[game][moves]") {
     duel d;
     const auto skeleton = armed_undead_ahead(d, 200.0F);
     const auto its      = [&] { return game::fighter_view{d.f.world, skeleton}; };
@@ -2278,7 +2278,19 @@ TEST_CASE("a skeleton cannot chain, charge, whirl, thrust the pommel or charge w
     d.f.ticks_until([&] { return its().sword().can_cancel(); });
     order(d, skeleton, game::input_action::attack);
     d.f.ticks_until([&] { return its().sword().get_swing_count() == 2; });
+    REQUIRE(its().sword().get_chain_step() == 2);
+    REQUIRE(its().sword().get_strike() == game::strike_kind::telegraphed);
+    const int32 ticks = d.f.ticks_until([&] { return its().sword().is_hitting(); });
+    REQUIRE(hands_state(d, skeleton) == "enemy_attack_2");
+    REQUIRE(static_cast<float32>(ticks) * tick_seconds >= 0.38F);
+    REQUIRE(static_cast<float32>(ticks) * tick_seconds <= 0.5F);
+
+    d.f.ticks_until([&] { return its().sword().can_cancel(); });
+    order(d, skeleton, game::input_action::attack);
+    d.f.ticks_until([&] { return its().sword().get_swing_count() == 3; });
     REQUIRE(its().sword().get_chain_step() == 1);
+    d.f.run_for(0.1F);
+    REQUIRE(hands_state(d, skeleton) == "enemy_attack_1");
 }
 
 TEST_CASE("the pommel breaks a skeleton's windup before the blow lands", "[game][moves]") {

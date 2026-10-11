@@ -26,7 +26,11 @@ state none
 	to enemy_heavy
 		on enemy_heavy
 		blend 0.08
-	to enemy_attack
+	to enemy_attack_2
+		on enemy_attack
+		when attack_chain == 2
+		blend 0.08
+	to enemy_attack_1
 		on enemy_attack
 		blend 0.08
 	to shield_charge
@@ -173,7 +177,11 @@ state block
 	to enemy_heavy
 		on enemy_heavy
 		blend 0.08
-	to enemy_attack
+	to enemy_attack_2
+		on enemy_attack
+		when attack_chain == 2
+		blend 0.08
+	to enemy_attack_1
 		on enemy_attack
 		blend 0.08
 	to shield_charge
@@ -226,7 +234,11 @@ state block_impact
 	to enemy_heavy
 		on enemy_heavy
 		blend 0.08
-	to enemy_attack
+	to enemy_attack_2
+		on enemy_attack
+		when attack_chain == 2
+		blend 0.08
+	to enemy_attack_1
 		on enemy_attack
 		blend 0.08
 	to parry
@@ -467,7 +479,11 @@ state recoil
 	to enemy_heavy
 		on enemy_heavy
 		blend 0.08
-	to enemy_attack
+	to enemy_attack_2
+		on enemy_attack
+		when attack_chain == 2
+		blend 0.08
+	to enemy_attack_1
 		on enemy_attack
 		blend 0.08
 	to none
@@ -619,7 +635,11 @@ state parry
 	to enemy_heavy
 		on enemy_heavy
 		blend 0.08
-	to enemy_attack
+	to enemy_attack_2
+		on enemy_attack
+		when attack_chain == 2
+		blend 0.08
+	to enemy_attack_1
 		on enemy_attack
 		blend 0.08
 	to none
@@ -683,8 +703,8 @@ state bow_backstep
 	to none
 		wait end
 		wait blend
-state enemy_attack
-	clip animations/a_humanoid_enemy_attack.voxa
+state enemy_attack_1
+	clip animations/a_humanoid_enemy_attack_1.voxa
 	playback once
 	fade_in 0.06
 	fade_out 0.2
@@ -697,7 +717,11 @@ state enemy_attack
 	to enemy_heavy
 		on enemy_heavy
 		blend 0.08
-	to enemy_attack
+	to enemy_attack_2
+		on enemy_attack
+		when attack_chain == 2
+		blend 0.08
+	to enemy_attack_1
 		on enemy_attack
 		blend 0.08
 	to block
@@ -720,7 +744,38 @@ state enemy_heavy
 	to enemy_heavy
 		on enemy_heavy
 		blend 0.08
-	to enemy_attack
+	to enemy_attack_2
+		on enemy_attack
+		when attack_chain == 2
+		blend 0.08
+	to enemy_attack_1
+		on enemy_attack
+		blend 0.08
+	to block
+		when block == 1
+		blend 0.12
+	to none
+		wait end
+		wait blend
+state enemy_attack_2
+	clip animations/a_humanoid_enemy_attack_2.voxa
+	playback once
+	fade_in 0.06
+	fade_out 0.2
+	to recoil
+		on recoil
+		blend 0.03
+	to none
+		on dodge
+		blend 0.05
+	to enemy_heavy
+		on enemy_heavy
+		blend 0.08
+	to enemy_attack_2
+		on enemy_attack
+		when attack_chain == 2
+		blend 0.08
+	to enemy_attack_1
 		on enemy_attack
 		blend 0.08
 	to block

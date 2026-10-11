@@ -32,6 +32,7 @@ struct brain_profile final {
     float32 first_strike_seconds = 0.3f;
     float32 strike_pause_seconds = 1.4f;
     uint32 heavy_every           = 3;
+    uint32 combo_every           = 2;
     uint32 guard_every           = 2;
     float32 guard_seconds        = 1.5f;
 
@@ -72,9 +73,11 @@ private:
     float32 guard_left_       = 0.0f;
     float32 look_yaw_degrees_ = 0.0f;
     uint32 strikes_           = 0;
+    uint32 plain_strikes_     = 0;
     input_action_mask held_   = 0;
     brain_state state_        = brain_state::idle;
     bool guard_owed_          = false;
+    bool combo_owed_          = false;
 };
 
 class brain_system final {
