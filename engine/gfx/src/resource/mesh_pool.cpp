@@ -177,9 +177,11 @@ auto mesh_pool::request_mesh(
         }
     }
 
+    const auto live_boundary = chunk_ptr ? chunk_ptr->share_boundary() : nullptr;
     auto task = std::make_unique<mesh_generation_task>(
-        identity, model_ptr, chunk_ptr,
-        chunk_ptr ? chunk_ptr->share_boundary() : nullptr, opts
+        model_ptr->snapshot(),
+        live_boundary ? std::make_unique<const vw::asset::model_boundary>(*live_boundary) : nullptr,
+        opts
     );
 
     slot.pending = task->promise.get_future();
@@ -328,13 +330,7 @@ auto mesh_pool::get_gen_stats() const -> mesh_gen_stats {
 auto mesh_pool::generate_(
     mesh_generation_task& task, mesh_generation_storage& storage
 ) -> void {
-    auto model_ptr = task.model_ref.lock();
-    if (!model_ptr || model_ptr->get_identity() != task.identity) {
-        task.promise.set_value(mesh{});
-        return;
-    }
-
-    const mesh_source source{.voxels = *model_ptr, .boundary = task.boundary.get()};
+    const mesh_source source{.voxels = *task.voxels, .boundary = task.boundary.get()};
 
     try {
         const auto started = std::chrono::steady_clock::now();

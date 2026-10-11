@@ -112,7 +112,7 @@ auto world_grid::fill_voxels(
                 if (!filled_.empty()) {
                     const int32 under = v.is_empty() ? 0 : 1;
                     it->second->get_volume()->cover().clear_box(
-                        {from.x, std::max(from.y - under, 0), from.z}, {to.x, to.y - under, to.z}
+                        {from.x, std::max(from.y - under, 0), from.z}, to
                     );
                     if (under == 1 && from.y == 0) {
                         if (const auto below = chunks_.find(cc - vec3i{0, 1, 0}); below != chunks_.end()) {

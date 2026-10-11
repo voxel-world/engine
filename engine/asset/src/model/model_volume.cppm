@@ -237,6 +237,9 @@ public:
 
     auto clone_pages_from(const model& source) -> void;
 
+    // см. docs/rendering.md#снимок-данных-чанка-для-задачи-мешинга
+    [[nodiscard]] auto snapshot() const -> std::unique_ptr<model>;
+
     [[nodiscard]] auto get_page_mode(
         int32 px, int32 py, int32 pz
     ) const -> page_mode {

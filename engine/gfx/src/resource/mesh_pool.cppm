@@ -13,24 +13,19 @@ export namespace vw::gfx {
 
 class vulkan_context;
 
+// см. docs/rendering.md#снимок-данных-чанка-для-задачи-мешинга
 struct mesh_generation_task {
-    vw::asset::model_identity identity;
-    std::weak_ptr<vw::asset::model> model_ref;
-    std::weak_ptr<vw::asset::chunk_volume> chunk_ref;
-    std::shared_ptr<const vw::asset::model_boundary> boundary;
+    std::unique_ptr<const vw::asset::model> voxels;
+    std::unique_ptr<const vw::asset::model_boundary> boundary;
     std::promise<mesh> promise;
     mesh_options opts;
 
     mesh_generation_task(
-        vw::asset::model_identity identity,
-        std::weak_ptr<vw::asset::model> model_ref,
-        std::weak_ptr<vw::asset::chunk_volume> chunk_ref,
-        std::shared_ptr<const vw::asset::model_boundary> boundary,
+        std::unique_ptr<const vw::asset::model> voxels,
+        std::unique_ptr<const vw::asset::model_boundary> boundary,
         mesh_options opts
     )
-        : identity(identity)
-        , model_ref(std::move(model_ref))
-        , chunk_ref(std::move(chunk_ref))
+        : voxels(std::move(voxels))
         , boundary(std::move(boundary))
         , opts(opts) {}
 };

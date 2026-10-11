@@ -1080,6 +1080,15 @@ auto model::fill_page_raw_(int32 px, int32 py, int32 pz, matter value) -> void {
     entry = v.is_empty() ? page_entry::make_empty() : page_entry::make_uniform(v);
 }
 
+auto model::snapshot() const -> std::unique_ptr<model> {
+    auto copy = std::make_unique<model>(
+        *identity_pool_, *pool_ptr_, width_, height_, depth_, world_units_per_voxel_
+    );
+    copy->pivot_ = pivot_;
+    copy->clone_pages_from(*this);
+    return copy;
+}
+
 auto model::clone_pages_from(const model& source) -> void {
     fill_known_ = false;
     release_all_pages_();

@@ -121,6 +121,52 @@ TEST_CASE("editing the model retires every level it had", "[mesh][lod]") {
     REQUIRE(fixture.pool().get_gen_stats().held == 1);
 }
 
+// см. docs/rendering.md#снимок-данных-чанка-для-задачи-мешинга
+TEST_CASE("a mesh is built from the voxels the model had when it was asked for", "[mesh]") {
+    pool_fixture untouched;
+    untouched.request(1);
+    untouched.settle();
+    const auto expected = untouched.pool().get(untouched.identity(), 1);
+    REQUIRE(expected);
+
+    for (int32 round = 0; round < 20; ++round) {
+        pool_fixture fixture;
+        const auto asked = fixture.identity();
+        fixture.request(1);
+        for (int32 x = 0; x < 64; ++x) {
+            for (int32 z = 0; z < 64; ++z) {
+                fixture.voxels().set_voxel(x, 30, z, voxels::gray[8]);
+                fixture.voxels().set_voxel(x, 0, z, voxels::air);
+            }
+        }
+        fixture.settle();
+
+        const auto built = fixture.pool().get(asked, 1);
+        REQUIRE(built);
+        REQUIRE(built->quads.size() == expected->quads.size());
+        REQUIRE(built->face_counts == expected->face_counts);
+    }
+}
+
+// см. docs/rendering.md#снимок-данных-чанка-для-задачи-мешинга
+TEST_CASE("how long the snapshot for a mesh task takes", "[.snapshot_measure]") {
+    pool_fixture fixture;
+    constexpr int32 rounds = 2000;
+
+    const auto began = std::chrono::steady_clock::now();
+    uint64 pages     = 0;
+    for (int32 round = 0; round < rounds; ++round) {
+        const auto copy = fixture.voxels().snapshot();
+        pages += static_cast<uint64>(!copy->is_empty(0, 0, 0));
+    }
+    const float64 each_us = std::chrono::duration<float64, std::micro>(
+        std::chrono::steady_clock::now() - began
+    ).count() / rounds;
+
+    std::println(std::cerr, "snapshot of a 64-cube with ten solid layers: {:.2f} us", each_us);
+    REQUIRE(pages == rounds);
+}
+
 TEST_CASE("the pool keys by the level asked for, the mesh by the one it got", "[mesh][lod]") {
     asset::model_identity_pool identity_pool;
     asset::page_pool pages;

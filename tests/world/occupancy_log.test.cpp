@@ -192,6 +192,9 @@ TEST_CASE("a box fill takes the cover off what it buries and what it digs out", 
 
     CHECK(high_cover.form_at({50, 0, 50}) == 1);
     CHECK(low_cover.form_at({20, 0, 20}) == 1);
+
+    REQUIRE(grid.fill_voxels({20, 0, 20}, {20, 0, 20}, voxels::gray[8]) == 1);
+    CHECK(low_cover.form_at({20, 0, 20}) == 0);
 }
 
 // см. docs/world.md#заливка-коробкой

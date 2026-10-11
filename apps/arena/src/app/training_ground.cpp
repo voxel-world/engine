@@ -10,7 +10,7 @@ namespace vw::arena {
 namespace {
 
 constexpr int32 half_size        = 64;
-constexpr int32 clear_height     = 24;
+constexpr int32 clear_height     = 64;
 constexpr int32 wall_height      = 3;
 constexpr int32 piece_side       = 32;
 constexpr int32 frames_per_piece = 3;
