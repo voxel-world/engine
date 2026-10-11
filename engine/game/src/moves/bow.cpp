@@ -42,11 +42,12 @@ bow_moves_system::bow_moves_system(
     : world_{&w}, assets_{&assets} {}
 
 auto bow_moves_system::grant(
-    ecs::entity fighter
+    ecs::entity fighter, const move_table& moves
 ) -> void {
     if (!world_->has<bow_moves_component>(fighter)) {
         world_->modify(fighter).with<bow_moves_component>();
     }
+    world_->get<bow_moves_component>(fighter).moves_ = moves;
 }
 
 auto bow_moves_system::revoke(
@@ -397,7 +398,10 @@ auto bow_moves_system::draw_(
 
     if (state.phase_ == bow_phase::drawing) {
         state.draw_seconds_ += delta_time * tuning_.bow_draw_playback_rate;
-        if (!now.held && state.draw_seconds_ >= tuning_.bow_quick_draw_seconds) {
+        if (!now.held && !state.moves_.quick_shots) {
+            drop_draw_(ent, state);
+            state.draw_owed_ = false;
+        } else if (!now.held && state.draw_seconds_ >= tuning_.bow_quick_draw_seconds) {
             let_fly();
         } else if (state.draw_ready_ || state.draw_seconds_ >= full) {
             state.draw_seconds_ = full;
@@ -444,14 +448,16 @@ auto bow_moves_system::update(
             const auto& frame  = input.get_frame();
             const auto& layers = world_->get<ecs::animation_player_component>(ent);
             const float32 remembered = bodies.tuning().input_buffer_seconds;
-            if (frame.was_pressed(input_action::ability_1)) {
-                state.volley_buffered_ = remembered;
-            }
-            if (frame.was_pressed(input_action::ability_2)) {
-                state.pin_buffered_ = remembered;
-            }
-            if (frame.was_pressed(input_action::ability_3)) {
-                state.backstep_buffered_ = remembered;
+            if (state.moves_.bow_abilities) {
+                if (frame.was_pressed(input_action::ability_1)) {
+                    state.volley_buffered_ = remembered;
+                }
+                if (frame.was_pressed(input_action::ability_2)) {
+                    state.pin_buffered_ = remembered;
+                }
+                if (frame.was_pressed(input_action::ability_3)) {
+                    state.backstep_buffered_ = remembered;
+                }
             }
             if (body.is_frozen()) {
                 if (frame.was_pressed(input_action::attack)) {

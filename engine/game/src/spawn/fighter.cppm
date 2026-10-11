@@ -119,6 +119,25 @@ inline constexpr fighter_recipe skeleton_recipe{
     },
 };
 
+inline constexpr fighter_recipe skeleton_archer_recipe{
+    .body   = "p_skeleton",
+    .arms   = loadout::bow,
+    .dodges = false,
+    .side   = faction::undead,
+    .health = 32,
+    .parries = false,
+    .moves  = skeleton_moves,
+    .stats  = {
+        .weapon_damage  = 10.0f,
+        .main_attribute = 0.0f,
+        .armor          = 0.0f,
+        .crit_chance    = 0.0f,
+        .tier           = 1,
+        .steadiness     = poise::none,
+        .aims_at_zones  = false,
+    },
+};
+
 struct fighter_component final {
     [[nodiscard]] auto get_loadout() const -> loadout {
         return loadout_;

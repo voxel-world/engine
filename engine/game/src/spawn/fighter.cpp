@@ -87,7 +87,7 @@ auto fighter_system::give(
             world_->system<strike_system>().fit(hands.get_item_entity(hand_side::left), fighter);
             break;
         case item_kind::bow:
-            world_->system<bow_moves_system>().grant(fighter);
+            world_->system<bow_moves_system>().grant(fighter, moves);
             break;
         case item_kind::none:
             break;

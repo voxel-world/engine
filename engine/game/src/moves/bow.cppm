@@ -10,6 +10,7 @@ import :input.mapper;
 import :control;
 import :combat.strike;
 import :combat.resource;
+import :moves.table;
 
 // см. docs/ENGINE.md#лук
 export namespace vw::game {
@@ -112,6 +113,7 @@ private:
     friend class bow_moves_system;
 
     ecs::entity nocked_arrow_;
+    move_table moves_;
     bow_phase phase_         = bow_phase::rest;
     float32 draw_seconds_    = 0.0f;
     float32 draw_share_      = 0.0f;
@@ -147,7 +149,7 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    auto grant(ecs::entity fighter) -> void;
+    auto grant(ecs::entity fighter, const move_table& moves = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
 
     [[nodiscard]] auto tuning() -> bow_tuning& {

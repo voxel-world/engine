@@ -175,12 +175,17 @@ auto arena_app::staff_ground_() -> void {
     staffing_wait_ = 0;
 
     const vec2f post    = posts[skeletons_.size()];
-    const auto skeleton = fighters.spawn(game::skeleton_recipe);
+    const bool archer   = ground_->is_archer_post(skeletons_.size());
+    const auto skeleton =
+        fighters.spawn(archer ? game::skeleton_archer_recipe : game::skeleton_recipe);
+    minds_.push_back({
+        .behavior = archer ? game::brain_behavior::ranged : game::brain_behavior::melee,
+    });
     world.modify(skeleton).with(player_shadow());
     world.system<ecs::transform_system>().modify(skeleton).set_position({post.x, 500.0f, post.y});
     world.system<game::surface_placement_system>().place(skeleton, post, 1.0f);
     if (skeletons_think_) {
-        brains.grant(skeleton);
+        brains.grant(skeleton, minds_.back());
     }
     skeletons_.push_back(skeleton);
 }
@@ -360,11 +365,11 @@ auto arena_app::handle_key_press(
         case plat::keyboard::keys::F9: {
             auto& brains     = world.system<game::brain_system>();
             skeletons_think_ = !skeletons_think_;
-            for (const ecs::entity skeleton : skeletons_) {
+            for (std::size_t index = 0; index < skeletons_.size(); ++index) {
                 if (skeletons_think_) {
-                    brains.grant(skeleton);
+                    brains.grant(skeletons_[index], minds_[index]);
                 } else {
-                    brains.revoke(skeleton);
+                    brains.revoke(skeletons_[index]);
                 }
             }
             break;

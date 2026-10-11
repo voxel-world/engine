@@ -44,6 +44,10 @@ public:
         const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to
     ) const -> bool;
 
+    [[nodiscard]] auto stand_near(
+        const ecs::world_grid& grid, const walker_shape& walker, const vec3f& point
+    ) const -> std::optional<vec3f>;
+
     // см. docs/ENGINE.md#толпа
     auto set_crowd(std::span<const vec3f> standing) -> void;
 

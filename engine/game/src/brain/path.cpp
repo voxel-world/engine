@@ -176,6 +176,16 @@ auto gap(const vec3i& from, const vec3i& to) -> int32 {
 
 }  // namespace
 
+auto path_search::stand_near(
+    const ecs::world_grid& grid, const walker_shape& walker, const vec3f& point
+) const -> std::optional<vec3f> {
+    const ground_reader ground{grid, walker, {}};
+    if (const auto cell = ground.floor_near(point, limits_.floor_search_cells)) {
+        return ground.centre(*cell);
+    }
+    return std::nullopt;
+}
+
 auto path_search::set_crowd(
     std::span<const vec3f> standing
 ) -> void {

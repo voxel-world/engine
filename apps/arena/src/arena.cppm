@@ -23,6 +23,7 @@ public:
     [[nodiscard]] auto built_share() const -> float32;
     [[nodiscard]] auto player_post() const -> vec2f;
     [[nodiscard]] auto skeleton_posts() const -> std::span<const vec2f>;
+    [[nodiscard]] auto is_archer_post(std::size_t index) const -> bool;
 
 private:
     struct fill {
@@ -87,6 +88,7 @@ private:
     ecs::entity player_;
     std::optional<training_ground> ground_;
     std::vector<ecs::entity> skeletons_;
+    std::vector<game::brain_profile> minds_;
 
     ecs::perlin_terrain_generator::params generator_params_;
     bool skeleton_worn_ = false;

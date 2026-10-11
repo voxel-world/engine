@@ -2517,7 +2517,7 @@ TEST_CASE("a fallen fighter's body is low until it rises", "[game][combat]") {
 
 namespace {
 
-auto wall_ahead(duel& d, float32 ahead, voxel with) -> void {
+auto wall_ahead(duel& d, float32 ahead, voxel with, int32 tall = 8) -> void {
     const vec3f at   = d.spot_ahead(ahead);
     const vec3f side = vec3f{d.look().z, 0.0F, -d.look().x};
     auto* grid       = d.f.world.system<ecs::world_grid_system>().grid();
@@ -2531,7 +2531,7 @@ auto wall_ahead(duel& d, float32 ahead, voxel with) -> void {
     const vec3i one = cell(at - side * 60.0F);
     const vec3i two = cell(at + side * 60.0F);
     const vec3i low{std::min(one.x, two.x), one.y, std::min(one.z, two.z)};
-    const vec3i high{std::max(one.x, two.x), one.y + 7, std::max(one.z, two.z)};
+    const vec3i high{std::max(one.x, two.x), one.y + tall - 1, std::max(one.z, two.z)};
     static_cast<void>(grid->fill_voxels(low, high, with));
 }
 
@@ -3084,4 +3084,136 @@ TEST_CASE("a brain keeps the distance of a strike instead of pressing into the e
     }
     REQUIRE(samples > 0);
     REQUIRE(settled / static_cast<float32>(samples) > 19.0F);
+}
+
+namespace {
+
+auto archer_ahead(duel& d, float32 ahead) -> ecs::entity {
+    auto recipe = game::skeleton_archer_recipe;
+    recipe.body = "p_humanoid";
+    const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
+    d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(ahead));
+    d.f.world.system<ecs::transform_system>().modify(one).set_rotation(math::quat_look_y(d.look() * -1.0F));
+    d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+    d.f.run_for(0.4F);
+    return one;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#лучник
+TEST_CASE("an archer's brain draws in full, looses and hits a fighter standing in its range", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto bowman = archer_ahead(d, 300.0F);
+    d.f.world.system<game::brain_system>().grant(bowman, {.behavior = game::brain_behavior::ranged});
+    const float32 stood_at = along_look(d, bowman);
+
+    d.f.ticks_until([&] { return d.f.state().vigor().get_health() < 10000; }, 500);
+    REQUIRE(d.f.state().vigor().get_health() < 10000);
+    REQUIRE(mind_of(d, bowman).get_shot_count() >= 1);
+    REQUIRE(game::fighter_view{d.f.world, bowman}.bow().get_shot_power() == Catch::Approx(1.0F));
+    REQUIRE(along_look(d, bowman) == Catch::Approx(stood_at).margin(6.0F));
+
+    d.f.ticks_until([&] { return mind_of(d, bowman).get_shot_count() >= 3; }, 900);
+    REQUIRE(mind_of(d, bowman).get_shot_count() >= 3);
+}
+
+TEST_CASE("an archer's brain backs away from a fighter that comes close and walks up to one too far", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto pressed = archer_ahead(d, 90.0F);
+    d.f.world.system<game::brain_system>().grant(pressed, {.behavior = game::brain_behavior::ranged});
+    const float32 from = along_look(d, pressed);
+    d.f.run_for(1.5F);
+    REQUIRE(along_look(d, pressed) > from + 40.0F);
+
+    duel far{false};
+    far.f.world.system<game::combat_system>().resize(far.f.player, 10000);
+    const auto distant = archer_ahead(far, 620.0F);
+    far.f.world.system<game::brain_system>().grant(distant, {.behavior = game::brain_behavior::ranged});
+    far.f.run_for(0.3F);
+    REQUIRE(mind_of(far, distant).get_state() == game::brain_state::chasing);
+    far.f.ticks_until([&] { return mind_of(far, distant).get_shot_count() >= 1; }, 900);
+    REQUIRE(mind_of(far, distant).get_shot_count() >= 1);
+    REQUIRE(along_look(far, distant) - along_look(far, far.f.player) < 470.0F);
+    REQUIRE(along_look(far, distant) - along_look(far, far.f.player) > 300.0F);
+}
+
+TEST_CASE("a skeleton archer cannot loose a half-drawn arrow or use the bow's abilities", "[game][moves]") {
+    duel d{false};
+    const auto bowman = archer_ahead(d, 300.0F);
+    const auto its    = [&] { return game::fighter_view{d.f.world, bowman}; };
+    auto& control     = d.f.world.system<game::control_system>();
+    auto& shots       = d.f.world.system<game::projectile_system>();
+    const uint32 before = shots.get_launched_count();
+
+    game::input_frame held;
+    held.held    = game::action_bit(game::input_action::attack);
+    held.pressed = held.held;
+    control.submit(bowman, held);
+    d.f.tick();
+    held.pressed = 0;
+    for (int32 tick = 0; tick < 25; ++tick) {
+        control.submit(bowman, held);
+        d.f.tick();
+    }
+    REQUIRE(its().bow().get_bow_phase() == game::bow_phase::drawing);
+    game::input_frame let_go;
+    let_go.released = held.held;
+    control.submit(bowman, let_go);
+    d.f.run_for(1.0F);
+    REQUIRE(its().bow().get_arrows_loosed() == 0);
+    REQUIRE(its().bow().get_bow_phase() == game::bow_phase::rest);
+
+    order(d, bowman, game::input_action::ability_1);
+    order(d, bowman, game::input_action::ability_3);
+    d.f.run_for(0.8F);
+    REQUIRE(its().bow().get_volley_count() == 0);
+    REQUIRE(its().bow().get_backstep_count() == 0);
+    REQUIRE(shots.get_launched_count() == before);
+}
+
+TEST_CASE("an archer that has begun to draw looses at the enemy before it moves away", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto bowman = archer_ahead(d, 300.0F);
+    d.f.world.system<game::brain_system>().grant(bowman, {.behavior = game::brain_behavior::ranged});
+    const auto its = [&] { return game::fighter_view{d.f.world, bowman}; };
+
+    d.f.ticks_until([&] { return its().bow().get_bow_phase() == game::bow_phase::drawing; }, 300);
+    REQUIRE(its().bow().get_bow_phase() == game::bow_phase::drawing);
+    const vec3f stood = flat_spot(d, bowman);
+    const vec3f home  = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    d.f.world.system<ecs::transform_system>().modify(d.f.player).set_position(home + d.look() * 190.0F);
+
+    d.f.ticks_until([&] { return its().bow().get_arrows_loosed() == 1; }, 300);
+    REQUIRE(its().bow().get_arrows_loosed() == 1);
+    REQUIRE(math::length(flat_spot(d, bowman) - stood) < 3.0F);
+    d.f.ticks_until([&] { return d.f.state().vigor().get_health() < 10000; }, 120);
+    REQUIRE(d.f.state().vigor().get_health() < 10000);
+
+    d.f.run_for(1.5F);
+    REQUIRE(math::length(flat_spot(d, bowman) - stood) > 30.0F);
+}
+
+TEST_CASE("an archer that sees its enemy over a low wall finds a place the arrow can fly from", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto bowman = archer_ahead(d, 300.0F);
+    wall_ahead(d, 280.0F, voxels::gray[4], 2);
+    d.f.world.system<game::brain_system>().grant(bowman, {.behavior = game::brain_behavior::ranged});
+    const vec3f stood = flat_spot(d, bowman);
+
+    d.f.run_for(0.35F);
+    REQUIRE(mind_of(d, bowman).sees_target());
+    REQUIRE(mind_of(d, bowman).seeks_fire_spot());
+    REQUIRE(mind_of(d, bowman).get_state() == game::brain_state::chasing);
+    REQUIRE(game::fighter_view{d.f.world, bowman}.bow().get_bow_phase() == game::bow_phase::rest);
+
+    d.f.ticks_until([&] { return mind_of(d, bowman).get_shot_count() >= 1; }, 900);
+    REQUIRE(mind_of(d, bowman).get_shot_count() >= 1);
+    REQUIRE(math::length(flat_spot(d, bowman) - stood) > 15.0F);
+    d.f.ticks_until([&] { return d.f.state().vigor().get_health() < 10000; }, 600);
+    REQUIRE(d.f.state().vigor().get_health() < 10000);
 }

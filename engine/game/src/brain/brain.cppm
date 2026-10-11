@@ -15,6 +15,7 @@ class brain_system;
 
 enum class brain_behavior : uint8 {
     melee,
+    ranged,
 };
 
 enum class brain_state : uint8 {
@@ -25,6 +26,7 @@ enum class brain_state : uint8 {
     searching,
     retreating,
     waiting,
+    shooting,
 };
 
 struct brain_profile final {
@@ -38,6 +40,13 @@ struct brain_profile final {
     float32 forget_seconds       = 4.0f;
     float32 arrive_range         = 20.0f;
     float32 path_seconds         = 0.5f;
+    float32 keep_min_range       = 200.0f;
+    float32 keep_max_range       = 450.0f;
+    float32 flee_step            = 100.0f;
+    float32 aim_seconds          = 0.25f;
+    float32 shot_pause_seconds   = 1.6f;
+    float32 cornered_seconds     = 2.0f;
+    float32 follow_through_seconds = 0.2f;
     float32 reach_height         = 20.0f;
     float32 strike_range         = 38.0f;
     float32 reach_range          = 54.0f;
@@ -86,6 +95,8 @@ struct brain_wish final {
     bool heavy    = false;
     bool guard    = false;
     bool back_off = false;
+    bool draw     = false;
+    std::optional<vec3f> aim_at;
 };
 
 struct brain_component final {
@@ -111,6 +122,14 @@ struct brain_component final {
 
     [[nodiscard]] auto comes_from_the_side() const -> bool {
         return flanks_;
+    }
+
+    [[nodiscard]] auto seeks_fire_spot() const -> bool {
+        return has_fire_spot_;
+    }
+
+    [[nodiscard]] auto get_shot_count() const -> uint32 {
+        return shots_;
     }
 
     [[nodiscard]] auto get_guard_count() const -> uint32 {
@@ -145,6 +164,7 @@ private:
     vec3f last_seen_{0.0f, 0.0f, 0.0f};
     vec3f path_goal_{0.0f, 0.0f, 0.0f};
     vec3f ring_anchor_{0.0f, 0.0f, 0.0f};
+    vec3f fire_spot_{0.0f, 0.0f, 0.0f};
     std::vector<vec3f> path_;
     std::size_t path_at_      = 0;
     float32 path_wait_        = 0.0f;
@@ -160,6 +180,14 @@ private:
     uint32 guards_            = 0;
     uint32 retreats_          = 0;
     float32 react_left_       = 0.0f;
+    float32 aim_left_         = 0.0f;
+    float32 draw_wait_        = 0.0f;
+    float32 pressed_seconds_  = 0.0f;
+    float32 look_pitch_degrees_ = 0.0f;
+    uint32 shots_             = 0;
+    uint32 loosed_before_     = 0;
+    float32 settle_left_      = 0.0f;
+    float32 spot_wait_        = 0.0f;
     float32 spacing_seconds_  = 0.0f;
     float32 token_rest_       = 0.0f;
     int32 ring_slot_          = -1;
@@ -175,6 +203,9 @@ private:
     bool ring_anchored_       = false;
     bool flanks_              = false;
     bool spacing_             = false;
+    bool drawing_             = false;
+    bool loosing_             = false;
+    bool has_fire_spot_       = false;
     bool retreat_owed_        = false;
     bool combo_owed_          = false;
     bool sees_                = false;
@@ -252,6 +283,13 @@ private:
     auto note_crowd_(ecs::entity ent) -> void;
     [[nodiscard]] auto decide_melee_(ecs::entity ent, brain_component& mind, float32 delta_time) const
         -> brain_wish;
+    [[nodiscard]] auto decide_ranged_(ecs::entity ent, brain_component& mind, float32 delta_time) const
+        -> brain_wish;
+    [[nodiscard]] auto arc_aim_(const seen_fighter& self, const seen_fighter& target) const -> vec3f;
+    [[nodiscard]] auto fire_line_(const vec3f& feet, const seen_fighter& target) const -> bool;
+    [[nodiscard]] auto fire_spot_near_(
+        ecs::entity ent, const seen_fighter& self, const seen_fighter& target, const brain_profile& profile
+    ) const -> std::optional<vec3f>;
     [[nodiscard]] auto steer_(
         ecs::entity ent, brain_component& mind, const brain_wish& wish, float32 delta_time
     ) -> input_frame;

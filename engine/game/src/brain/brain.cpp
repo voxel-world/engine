@@ -461,6 +461,172 @@ auto brain_system::decide_melee_(
     return wish;
 }
 
+// см. docs/ENGINE.md#лучник
+auto brain_system::arc_aim_(
+    const seen_fighter& self, const seen_fighter& target
+) const -> vec3f {
+    constexpr float32 chest_height = 16.0f;
+    const float32 speed = std::max(world_->system<bow_moves_system>().tuning().bow_full_arrow_speed, 1.0f);
+    const float32 pull  = std::abs(world_->system<ecs::physics_system>().get_gravity()) *
+        world_->system<projectile_system>().tuning().gravity_scale;
+    const float32 flight = flat_distance(self.position, target.position) / speed;
+    return target.position + vec3f{0.0f, chest_height + (0.5f * pull * flight * flight), 0.0f};
+}
+
+auto brain_system::fire_line_(
+    const vec3f& feet, const seen_fighter& target
+) const -> bool {
+    constexpr float32 low_hand     = 13.0f;
+    constexpr float32 high_hand    = 19.0f;
+    constexpr float32 chest_height = 16.0f;
+    const vec3f chest = target.position + vec3f{0.0f, chest_height, 0.0f};
+    return clear_between_(feet + vec3f{0.0f, low_hand, 0.0f}, chest) &&
+        clear_between_(feet + vec3f{0.0f, high_hand, 0.0f}, chest);
+}
+
+auto brain_system::fire_spot_near_(
+    ecs::entity ent, const seen_fighter& self, const seen_fighter& target, const brain_profile& profile
+) const -> std::optional<vec3f> {
+    constexpr std::array<float32, 3> steps{40.0f, 80.0f, 130.0f};
+    constexpr int32 directions = 8;
+    const auto* grid = world_->system<ecs::world_grid_system>().grid();
+    if (grid == nullptr) {
+        return std::nullopt;
+    }
+    const walker_shape walker = walker_of_(ent);
+    for (const float32 step : steps) {
+        for (int32 turn = 0; turn < directions; ++turn) {
+            const float32 angle = 2.0f * std::numbers::pi_v<float32> * static_cast<float32>(turn) /
+                static_cast<float32>(directions);
+            const vec3f wanted = self.position + vec3f{std::sin(angle), 0.0f, std::cos(angle)} * step;
+            const auto spot    = paths_.stand_near(*grid, walker, wanted);
+            if (!spot) {
+                continue;
+            }
+            const float32 away = flat_distance(*spot, target.position);
+            if (away < profile.keep_min_range * 0.8f || away > profile.keep_max_range) {
+                continue;
+            }
+            if (fire_line_(*spot, target)) {
+                return spot;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+auto brain_system::decide_ranged_(
+    ecs::entity ent, brain_component& mind, float32 delta_time
+) const -> brain_wish {
+    brain_wish wish;
+    const auto* self   = place_of_(ent);
+    const auto* target = place_of_(mind.target_);
+    if (self == nullptr || target == nullptr) {
+        mind.state_   = brain_state::idle;
+        mind.drawing_ = false;
+        mind.loosing_ = false;
+        return wish;
+    }
+    const auto& profile = mind.profile_;
+
+    if (!mind.sees_) {
+        const float32 left = flat_distance(self->position, mind.last_seen_);
+        mind.state_   = brain_state::searching;
+        mind.drawing_ = false;
+        if (left > math::epsilon) {
+            wish.face = mind.last_seen_ - self->position;
+        }
+        if (left > profile.arrive_range) {
+            wish.go_to = mind.last_seen_;
+        }
+        return wish;
+    }
+
+    const float32 away = flat_distance(self->position, target->position);
+    if (away > math::epsilon) {
+        wish.face = target->position - self->position;
+    }
+    mind.wait_left_ = std::max(mind.wait_left_ - delta_time, 0.0f);
+
+    const auto* bow  = world_->try_get<bow_moves_component>(ent);
+    const auto phase = bow != nullptr ? bow->get_bow_phase() : bow_phase::rest;
+    if (mind.loosing_) {
+        wish.aim_at = arc_aim_(*self, *target);
+        mind.state_ = brain_state::shooting;
+        if (bow == nullptr || bow->get_arrows_loosed() != mind.loosed_before_ || phase == bow_phase::rest) {
+            mind.settle_left_ -= delta_time;
+            mind.loosing_ = mind.settle_left_ > 0.0f;
+        }
+        return wish;
+    }
+    if (mind.drawing_) {
+        wish.aim_at = arc_aim_(*self, *target);
+        mind.state_ = brain_state::shooting;
+        mind.draw_wait_ = phase == bow_phase::rest ? mind.draw_wait_ + delta_time : 0.0f;
+        if (bow == nullptr || mind.draw_wait_ > profile.cornered_seconds) {
+            mind.drawing_ = false;
+            return wish;
+        }
+        if (phase == bow_phase::holding) {
+            mind.aim_left_ -= delta_time;
+            if (mind.aim_left_ <= 0.0f) {
+                mind.drawing_       = false;
+                mind.loosing_       = true;
+                mind.loosed_before_ = bow->get_arrows_loosed();
+                mind.settle_left_   = profile.follow_through_seconds;
+                mind.wait_left_     = profile.shot_pause_seconds;
+                ++mind.shots_;
+                return wish;
+            }
+        }
+        wish.draw = true;
+        return wish;
+    }
+
+    const bool pressed    = away < profile.keep_min_range;
+    mind.pressed_seconds_ = pressed ? mind.pressed_seconds_ + delta_time : 0.0f;
+    const bool cornered   = mind.pressed_seconds_ > profile.cornered_seconds;
+    if (pressed && !cornered && away > math::epsilon) {
+        mind.state_ = brain_state::retreating;
+        wish.go_to  = self->position +
+            vec3f{self->position.x - target->position.x, 0.0f, self->position.z - target->position.z} *
+            (profile.flee_step / away);
+        return wish;
+    }
+    if (away > profile.keep_max_range) {
+        mind.state_ = brain_state::chasing;
+        wish.go_to  = target->position;
+        return wish;
+    }
+
+    if (!fire_line_(self->position, *target)) {
+        mind.spot_wait_ -= delta_time;
+        if (mind.spot_wait_ <= 0.0f) {
+            mind.spot_wait_ = profile.path_seconds;
+            const auto spot = fire_spot_near_(ent, *self, *target, profile);
+            mind.has_fire_spot_ = spot.has_value();
+            mind.fire_spot_     = spot.value_or(target->position);
+        }
+        mind.state_ = brain_state::chasing;
+        wish.go_to  = mind.fire_spot_;
+        return wish;
+    }
+    mind.spot_wait_     = 0.0f;
+    mind.has_fire_spot_ = false;
+
+    mind.state_ = brain_state::shooting;
+    if (mind.wait_left_ <= 0.0f && phase == bow_phase::rest && bow != nullptr &&
+        !ally_in_the_way_(*self, *target, profile.ally_lane_width)) {
+        mind.drawing_         = true;
+        mind.draw_wait_       = 0.0f;
+        mind.pressed_seconds_ = 0.0f;
+        mind.aim_left_        = profile.aim_seconds;
+        wish.draw             = true;
+        wish.aim_at           = arc_aim_(*self, *target);
+    }
+    return wish;
+}
+
 auto brain_system::walker_of_(
     ecs::entity ent
 ) const -> walker_shape {
@@ -589,9 +755,24 @@ auto brain_system::steer_(
             }
         }
     }
-    frame.look_yaw_degrees = mind.look_yaw_degrees_;
+    mind.look_pitch_degrees_ = 0.0f;
+    if (wish.aim_at && self != nullptr && !wish.go_to) {
+        constexpr float32 eye_above_feet = 30.0f;
+        const vec3f from = self->position + vec3f{0.0f, eye_above_feet, 0.0f};
+        const vec3f line = *wish.aim_at - from;
+        const float32 flat = std::sqrt((line.x * line.x) + (line.z * line.z));
+        if (flat > math::epsilon) {
+            mind.look_yaw_degrees_   = math::degrees(std::atan2(line.x, line.z));
+            mind.look_pitch_degrees_ = math::degrees(std::atan2(line.y, flat));
+        }
+    }
+    frame.look_yaw_degrees   = mind.look_yaw_degrees_;
+    frame.look_pitch_degrees = mind.look_pitch_degrees_;
 
     input_action_mask held = 0;
+    if (wish.draw) {
+        held |= action_bit(input_action::attack);
+    }
     if (wish.guard) {
         held |= action_bit(input_action::block);
     }
@@ -779,6 +960,9 @@ auto brain_system::update(
             switch (mind.profile_.behavior) {
                 case brain_behavior::melee:
                     wish = decide_melee_(ent, mind, delta_time);
+                    break;
+                case brain_behavior::ranged:
+                    wish = decide_ranged_(ent, mind, delta_time);
                     break;
             }
             frames_.push_back({ent, steer_(ent, mind, wish, delta_time)});

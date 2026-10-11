@@ -65,6 +65,13 @@ auto training_ground::skeleton_posts() const -> std::span<const vec2f> {
     return skeleton_posts_;
 }
 
+auto training_ground::is_archer_post(
+    std::size_t index
+) const -> bool {
+    constexpr std::array<std::size_t, 3> archers{4, 12, 13};
+    return std::ranges::find(archers, index) != archers.end();
+}
+
 auto training_ground::is_built() const -> bool {
     return planned_ && next_fill_ >= fills_.size();
 }
