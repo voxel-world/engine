@@ -24,6 +24,7 @@ auto install_systems(ecs::world& world, asset::asset_storage& assets) -> void {
     world.add_system<projectile_system>(ecs::tick_stage::after_engine);
     world.add_system<combat_system>(ecs::tick_stage::after_engine);
     world.add_system<impact_system>(ecs::tick_stage::after_engine);
+    world.add_system<resource_system>(ecs::tick_stage::after_engine);
 }
 
 }  // namespace vw::game

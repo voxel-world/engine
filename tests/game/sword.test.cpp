@@ -1792,3 +1792,181 @@ TEST_CASE("each strike that bounces off a shield recoils with its own clip", "[g
         REQUIRE(d.f.action_state() == (blow == 1 ? "unarmed_recoil_1" : "unarmed_recoil_2"));
     }
 }
+
+// см. docs/ENGINE.md#класс
+TEST_CASE("a class sets arms, armour, poise, dodge and resource at once", "[game][class]") {
+    fencer f{false};
+    auto& fighters = f.world.system<game::fighter_system>();
+    REQUIRE(f.state().cls() == game::class_kind::none);
+    REQUIRE_FALSE(f.world.has<game::resource_component>(f.player));
+
+    fighters.become(f.player, game::class_kind::warrior);
+    f.run_for(0.2F);
+    REQUIRE(f.state().cls() == game::class_kind::warrior);
+    REQUIRE(f.state().hands().has_weapon());
+    REQUIRE(f.state().hands().has_shield());
+    REQUIRE(f.world.get<game::combat_stats_component>(f.player).armor == 28.0F);
+    REQUIRE(f.world.get<game::combat_stats_component>(f.player).steadiness == game::poise::steady);
+    REQUIRE(f.state().resource().get_kind() == game::resource_kind::rage);
+    REQUIRE(f.state().resource().get_value() == 0.0F);
+    f.tap(keys::LEFT_SHIFT);
+    f.ticks_until([&] { return f.state().dodge().is_dodging(); });
+    REQUIRE(f.state().dodge().is_dashing());
+    f.run_for(1.0F);
+
+    fighters.become(f.player, game::class_kind::archer);
+    f.run_for(0.2F);
+    REQUIRE(f.state().hands().has_bow());
+    REQUIRE_FALSE(f.state().hands().has_shield());
+    REQUIRE(f.world.get<game::combat_stats_component>(f.player).armor == 17.0F);
+    REQUIRE(f.world.get<game::combat_stats_component>(f.player).steadiness == game::poise::none);
+    REQUIRE(f.state().resource().get_kind() == game::resource_kind::energy);
+    REQUIRE(f.state().resource().get_value() == 100.0F);
+    f.tap(keys::LEFT_SHIFT);
+    f.ticks_until([&] { return f.state().dodge().is_dodging(); });
+    REQUIRE(f.state().dodge().is_rolling());
+}
+
+TEST_CASE("the loadout keys pick a class only where the game says so", "[game][class]") {
+    fencer f{false};
+    f.tap(keys::KEY_1);
+    f.run_for(0.2F);
+    REQUIRE(f.state().hands().has_weapon());
+    REQUIRE(f.state().cls() == game::class_kind::none);
+    f.tap(keys::KEY_1);
+    f.run_for(0.2F);
+
+    f.world.system<game::fighter_system>().pick_class_by_keys(true);
+    f.tap(keys::KEY_2);
+    f.run_for(0.2F);
+    REQUIRE(f.state().cls() == game::class_kind::archer);
+    REQUIRE(f.state().hands().has_bow());
+
+    f.tap(keys::KEY_2);
+    f.run_for(0.2F);
+    REQUIRE(f.state().cls() == game::class_kind::archer);
+    REQUIRE_FALSE(f.state().hands().has_bow());
+    REQUIRE(f.world.has<game::unarmed_moves_component>(f.player));
+
+    f.tap(keys::KEY_1);
+    f.run_for(0.2F);
+    REQUIRE(f.state().cls() == game::class_kind::warrior);
+    REQUIRE(f.state().hands().has_weapon());
+}
+
+// см. docs/ENGINE.md#ресурс-и-откаты
+TEST_CASE("rage comes from blows landed, blocked and taken, and leaks away out of a fight", "[game][resource]") {
+    duel d{false};
+    without_luck(d);
+    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::warrior);
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    const auto rage     = [&] { return d.f.state().resource().get_value(); };
+    d.f.run_for(0.3F);
+
+    static_cast<void>(combat.land({.attacker = d.f.player, .target = skeleton}));
+    d.f.tick();
+    REQUIRE(rage() == 8.0F);
+
+    static_cast<void>(combat.land({.attacker = skeleton, .target = d.f.player}));
+    d.f.tick();
+    REQUIRE(rage() == 18.0F);
+
+    raise_shield(d);
+    d.f.run_for(0.3F);
+    static_cast<void>(combat.land({.attacker = skeleton, .target = d.f.player}));
+    d.f.tick();
+    REQUIRE(rage() == 24.0F);
+    d.f.mapper().button(mouse::buttons::RIGHT, false);
+
+    d.f.run_for(4.0F);
+    REQUIRE(rage() == 24.0F);
+    d.f.run_for(2.0F);
+    REQUIRE(rage() < 24.0F);
+    REQUIRE(rage() > 14.0F);
+    d.f.run_for(6.0F);
+    REQUIRE(rage() == 0.0F);
+}
+
+TEST_CASE("an ability costs its resource, starts its cooldown and is refused without either", "[game][resource]") {
+    duel d{false};
+    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::warrior);
+    auto& resources = d.f.world.system<game::resource_system>();
+    d.f.run_for(0.3F);
+
+    d.f.tap(keys::Q);
+    d.f.run_for(0.2F);
+    REQUIRE(d.f.state().sword().get_whirl_count() == 0);
+    REQUIRE(d.f.state().sword().get_refused_count() == 1);
+
+    resources.give(d.f.player, 60.0F);
+    d.f.tap(keys::Q);
+    d.f.ticks_until([&] { return d.f.state().sword().get_whirl_count() == 1; });
+    REQUIRE(d.f.state().sword().get_whirl_count() == 1);
+    REQUIRE(d.f.state().resource().get_value() == 30.0F);
+    REQUIRE(d.f.state().cooldowns().get_seconds_left(game::ability_slot::first) > 3.0F);
+    d.f.ticks_until([&] { return !d.f.state().sword().is_swinging(); });
+
+    d.f.tap(keys::Q);
+    d.f.run_for(0.2F);
+    REQUIRE(d.f.state().sword().get_whirl_count() == 1);
+    REQUIRE(d.f.state().resource().get_value() == 30.0F);
+
+    d.f.tap(keys::E);
+    d.f.ticks_until([&] { return d.f.state().sword().get_pommel_count() == 1; });
+    REQUIRE(d.f.state().sword().get_pommel_count() == 1);
+    REQUIRE(d.f.state().resource().get_value() == 10.0F);
+
+    d.f.run_for(4.0F);
+    REQUIRE(d.f.state().cooldowns().is_ready(game::ability_slot::first));
+    d.f.tap(keys::Q);
+    d.f.run_for(0.2F);
+    REQUIRE(d.f.state().sword().get_whirl_count() == 1);
+}
+
+TEST_CASE("energy starts full, comes back by itself and stalls when the archer is wounded", "[game][resource]") {
+    duel d{false};
+    without_luck(d);
+    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::archer);
+    auto& resources     = d.f.world.system<game::resource_system>();
+    auto& combat        = d.f.world.system<game::combat_system>();
+    const auto skeleton = undead_ahead(d, 60.0F);
+    const auto energy   = [&] { return d.f.state().resource().get_value(); };
+    d.f.run_for(0.3F);
+    REQUIRE(energy() == 100.0F);
+
+    resources.give(d.f.player, -60.0F);
+    d.f.run_for(1.0F);
+    REQUIRE(energy() == Catch::Approx(50.0F).margin(0.5F));
+
+    static_cast<void>(combat.land({.attacker = skeleton, .target = d.f.player}));
+    d.f.tick();
+    const float32 stalled_at = energy();
+    REQUIRE(d.f.state().resource().is_stalled());
+    d.f.run_for(1.5F);
+    REQUIRE(energy() == stalled_at);
+    d.f.run_for(1.5F);
+    REQUIRE(energy() > stalled_at + 5.0F);
+
+    const float32 before = energy();
+    static_cast<void>(combat.land({.attacker = d.f.player, .target = skeleton, .ranged = true}));
+    d.f.tick();
+    REQUIRE(energy() == Catch::Approx(before + 5.0F).margin(0.4F));
+
+    const float32 again = energy();
+    static_cast<void>(combat.land({
+        .attacker = d.f.player, .target = skeleton, .power = game::strike_power::heavy, .ranged = true,
+    }));
+    d.f.tick();
+    REQUIRE(energy() == Catch::Approx(again + 10.0F).margin(0.4F));
+}
+
+// см. docs/ENGINE.md#камера-от-третьего-лица
+TEST_CASE("the parts of a body sit in the character layer, out of the camera's way", "[game][body]") {
+    fencer f;
+    const auto& body = f.state().body();
+    for (const ecs::entity part : body.get_parts()) {
+        REQUIRE(f.world.get<ecs::spatial_component>(part).get_layer() == ecs::spatial_layer::character);
+    }
+    REQUIRE(f.world.get<ecs::spatial_component>(body.get_pose()).get_layer() == ecs::spatial_layer::character);
+}

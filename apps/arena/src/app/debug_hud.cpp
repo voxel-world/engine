@@ -565,6 +565,31 @@ auto health_bar(const ecs::world& world, const char* name, ecs::entity fighter) 
     );
 }
 
+// см. docs/ENGINE.md#ресурс-и-откаты
+auto class_bar(const ecs::world& world, ecs::entity fighter) -> void {
+    const auto* chosen = world.try_get<game::class_component>(fighter);
+    const auto* held   = world.try_get<game::resource_component>(fighter);
+    const auto* waits  = world.try_get<game::cooldown_component>(fighter);
+    if (chosen == nullptr || held == nullptr || waits == nullptr) {
+        ImGui::TextDisabled("no class: abilities are free");
+        return;
+    }
+
+    const bool rages = held->get_kind() == game::resource_kind::rage;
+    const std::string label = std::format(
+        "{} {:.0f}/{:.0f}{}", rages ? "rage" : "energy", held->get_value(), held->get_max(),
+        held->is_stalled() ? "  stalled" : ""
+    );
+    ImGui::ProgressBar(held->get_value() / held->get_max(), ImVec2(260.0f, 0.0f), label.c_str());
+    ImGui::Text(
+        "%s   Q %.1f s   E %.1f s   R %.1f s",
+        chosen->get_kind() == game::class_kind::warrior ? "Warrior" : "Archer",
+        waits->get_seconds_left(game::ability_slot::first),
+        waits->get_seconds_left(game::ability_slot::second),
+        waits->get_seconds_left(game::ability_slot::third)
+    );
+}
+
 auto result_name(game::blow_result result) -> const char* {
     switch (result) {
         case game::blow_result::killed:
@@ -614,7 +639,7 @@ auto render_debug_hud(
     );
     ImGui::TextDisabled("F4 hit  F5 break the guard  F6 death  F7 revive and heal both  F8 skeleton");
     ImGui::TextDisabled("the skeleton: arrows walk, J strikes (hold to charge), K guards");
-    ImGui::TextDisabled("1 sword and shield  2 bow");
+    ImGui::TextDisabled("1 warrior  2 archer  the same key again puts the weapon away");
     ImGui::TextDisabled("LMB strike, hold to charge; with the bow draw");
     ImGui::TextDisabled("RMB guard or aim  Q whirl  E pommel");
     ImGui::TextDisabled("Settings: Debug Tool > %.*s", static_cast<int>(game_menu.size()), game_menu.data());
@@ -622,6 +647,7 @@ auto render_debug_hud(
 
     auto& world = engine.get_world();
     health_bar(world, "you", player);
+    class_bar(world, player);
     health_bar(world, "skeleton", skeleton);
     for (const auto& outcome : world.system<game::combat_system>().outcomes()) {
         last_blow = outcome;

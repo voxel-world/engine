@@ -13,6 +13,7 @@ import :moves.shield;
 import :moves.unarmed;
 import :moves.bow;
 import :combat.rules;
+import :combat.resource;
 
 // см. docs/ENGINE.md#слои-бойца
 export namespace vw::game {
@@ -23,6 +24,56 @@ enum class loadout : uint8 {
     unarmed,
     melee,
     bow,
+};
+
+enum class class_kind : uint8 {
+    none,
+    warrior,
+    archer,
+};
+
+// см. docs/ENGINE.md#класс
+struct class_spec final {
+    resource_kind resource = resource_kind::none;
+    loadout arms           = loadout::unarmed;
+    dodge_kind dodge       = dodge_kind::roll;
+    poise steadiness       = poise::none;
+    float32 armor          = 0.0f;
+    int32 health           = 100;
+
+    [[nodiscard]] auto operator==(const class_spec&) const -> bool = default;
+};
+
+struct class_table final {
+    class_spec warrior{
+        .resource   = resource_kind::rage,
+        .arms       = loadout::melee,
+        .dodge      = dodge_kind::dash,
+        .steadiness = poise::steady,
+        .armor      = 28.0f,
+        .health     = 100,
+    };
+    class_spec archer{
+        .resource   = resource_kind::energy,
+        .arms       = loadout::bow,
+        .dodge      = dodge_kind::roll,
+        .steadiness = poise::none,
+        .armor      = 17.0f,
+        .health     = 100,
+    };
+
+    [[nodiscard]] auto operator==(const class_table&) const -> bool = default;
+};
+
+struct class_component final {
+    [[nodiscard]] auto get_kind() const -> class_kind {
+        return kind_;
+    }
+
+private:
+    friend class fighter_system;
+
+    class_kind kind_ = class_kind::none;
 };
 
 struct fighter_recipe final {
@@ -95,6 +146,18 @@ struct fighter_view final {
         return part_<sword_moves_component>();
     }
 
+    [[nodiscard]] auto resource() const -> const resource_component& {
+        return part_<resource_component>();
+    }
+
+    [[nodiscard]] auto cooldowns() const -> const cooldown_component& {
+        return part_<cooldown_component>();
+    }
+
+    [[nodiscard]] auto cls() const -> class_kind {
+        return part_<class_component>().get_kind();
+    }
+
     [[nodiscard]] auto guard() const -> const guard_component& {
         return part_<guard_component>();
     }
@@ -154,15 +217,27 @@ public:
     [[nodiscard]] auto spawn(const fighter_recipe& recipe = {}) -> ecs::entity;
     auto arm(ecs::entity fighter, loadout wanted) -> void;
     auto give(ecs::entity fighter, item_kind item) -> void;
+    auto become(ecs::entity fighter, class_kind wanted) -> void;
+
+    auto pick_class_by_keys(bool enabled) -> void {
+        keys_pick_class_ = enabled;
+    }
+
+    [[nodiscard]] auto classes() -> class_table& {
+        return classes_;
+    }
 
 private:
     struct pending_loadout {
         ecs::entity fighter;
         loadout wanted;
+        class_kind cls = class_kind::none;
     };
 
     ecs::world* world_;
+    class_table classes_;
     std::vector<pending_loadout> arming_;
+    bool keys_pick_class_ = false;
 };
 
 }  // namespace vw::game

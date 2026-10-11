@@ -77,6 +77,16 @@ auto combat_system::restore(
     }
 }
 
+auto combat_system::resize(
+    ecs::entity fighter, int32 health
+) -> void {
+    if (auto* vigor = world_->try_get<health_component>(fighter)) {
+        const int32 wanted = std::max(health, 1);
+        vigor->health_     = vigor->health_ == vigor->max_health_ ? wanted : std::min(vigor->health_, wanted);
+        vigor->max_health_ = wanted;
+    }
+}
+
 auto combat_system::shield(
     ecs::entity fighter, float32 threshold, float32 durability
 ) -> void {

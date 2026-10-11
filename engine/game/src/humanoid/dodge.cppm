@@ -89,6 +89,7 @@ private:
     uint32 charges_        = 1;
     uint32 count_          = 0;
     dodge_kind kind_       = dodge_kind::roll;
+    std::optional<dodge_kind> own_;
     bool dodging_          = false;
     bool ended_            = false;
     bool started_          = false;
@@ -103,7 +104,7 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    auto grant(ecs::entity fighter) -> void;
+    auto grant(ecs::entity fighter, std::optional<dodge_kind> own = std::nullopt) -> void;
 
     [[nodiscard]] auto tuning() -> dodge_tuning& {
         return tuning_;

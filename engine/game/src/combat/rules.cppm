@@ -217,6 +217,7 @@ public:
         -> void;
     auto land(const blow& struck) -> blow_outcome;
     auto restore(ecs::entity fighter) -> void;
+    auto resize(ecs::entity fighter, int32 health) -> void;
 
     auto shield(ecs::entity fighter, float32 threshold, float32 durability) -> void;
     auto unshield(ecs::entity fighter) -> void;

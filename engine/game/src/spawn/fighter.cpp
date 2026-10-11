@@ -115,6 +115,29 @@ auto fighter_system::arm(
     world_->get<fighter_component>(fighter).loadout_ = wanted;
 }
 
+// см. docs/ENGINE.md#класс
+auto fighter_system::become(
+    ecs::entity fighter, class_kind wanted
+) -> void {
+    if (!world_->has<fighter_component>(fighter) || wanted == class_kind::none) {
+        return;
+    }
+    const class_spec& spec = wanted == class_kind::warrior ? classes_.warrior : classes_.archer;
+
+    class_component chosen;
+    chosen.kind_ = wanted;
+    world_->modify(fighter).with(std::move(chosen));
+
+    if (auto* stats = world_->try_get<combat_stats_component>(fighter)) {
+        stats->armor      = spec.armor;
+        stats->steadiness = spec.steadiness;
+    }
+    world_->system<combat_system>().resize(fighter, spec.health);
+    world_->system<dodge_system>().grant(fighter, spec.dodge);
+    world_->system<resource_system>().grant(fighter, spec.resource);
+    arm(fighter, spec.arms);
+}
+
 auto fighter_system::update(float32) -> void {
     arming_.clear();
 
@@ -125,21 +148,29 @@ auto fighter_system::update(float32) -> void {
             }
 
             const auto& frame = input.get_frame();
-            if (frame.was_pressed(input_action::loadout_melee)) {
-                arming_.push_back(
-                    {ent, state.loadout_ == loadout::melee ? loadout::unarmed : loadout::melee}
-                );
-            }
-            if (frame.was_pressed(input_action::loadout_bow)) {
-                arming_.push_back(
-                    {ent, state.loadout_ == loadout::bow ? loadout::unarmed : loadout::bow}
-                );
-            }
+            const auto* own   = world_->try_get<class_component>(ent);
+            const auto current = own != nullptr ? own->get_kind() : class_kind::none;
+            const auto asked   = [&](input_action key, loadout arms, class_kind cls) {
+                if (!frame.was_pressed(key)) {
+                    return;
+                }
+                if (keys_pick_class_ && current != cls) {
+                    arming_.push_back({ent, arms, cls});
+                } else {
+                    arming_.push_back({ent, state.loadout_ == arms ? loadout::unarmed : arms});
+                }
+            };
+            asked(input_action::loadout_melee, loadout::melee, class_kind::warrior);
+            asked(input_action::loadout_bow, loadout::bow, class_kind::archer);
         }
     );
 
     for (const auto& pending : arming_) {
-        arm(pending.fighter, pending.wanted);
+        if (pending.cls != class_kind::none) {
+            become(pending.fighter, pending.cls);
+        } else {
+            arm(pending.fighter, pending.wanted);
+        }
     }
 }
 

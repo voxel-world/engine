@@ -401,7 +401,28 @@ auto sword_moves_system::update(
                 state.recoil_left_ <= 0.0f && (!state.swinging_ || state.cancel_open_);
             const bool ability_allowed =
                 strike_allowed && body.get_air_state() == air_state::ground;
-            if (state.whirl_buffered_ >= 0.0f && ability_allowed) {
+            // см. docs/ENGINE.md#ресурс-и-откаты
+            auto& resources     = world_->system<resource_system>();
+            const auto paid_for = [&](float32& buffered, ability_slot slot, float32 cost, float32 wait) {
+                if (buffered < 0.0f || !ability_allowed) {
+                    return false;
+                }
+                if (resources.pay(ent, slot, cost, wait)) {
+                    return true;
+                }
+                buffered = -1.0f;
+                ++state.refused_count_;
+                return false;
+            };
+            const bool whirls = paid_for(
+                state.whirl_buffered_, ability_slot::first, tuning_.whirl_cost,
+                tuning_.whirl_cooldown_seconds
+            );
+            const bool pommels = !whirls && paid_for(
+                state.pommel_buffered_, ability_slot::second, tuning_.pommel_cost,
+                tuning_.pommel_cooldown_seconds
+            );
+            if (whirls) {
                 state.whirl_buffered_  = -1.0f;
                 state.pommel_buffered_ = -1.0f;
                 state.chain_step_      = 0;
@@ -411,7 +432,7 @@ auto sword_moves_system::update(
                 state.whirl_turn_         = wrapped_radians(state.whirl_turn_);
                 ++state.whirl_count_;
                 machines.modify(ent).fire_trigger("whirl");
-            } else if (state.pommel_buffered_ >= 0.0f && ability_allowed) {
+            } else if (pommels) {
                 state.pommel_buffered_ = -1.0f;
                 state.chain_step_      = 0;
                 begin_strike(strike_kind::pommel);

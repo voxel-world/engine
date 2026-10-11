@@ -21,6 +21,7 @@ target_sources(vw_game
             src/combat/rules.cppm
             src/combat/projectile.cppm
             src/combat/impact.cppm
+            src/combat/resource.cppm
             src/spawn/surface_placement.cppm
             src/spawn/fighter.cppm
     PRIVATE
@@ -39,6 +40,7 @@ target_sources(vw_game
         src/combat/rules.cpp
         src/combat/projectile.cpp
         src/combat/impact.cpp
+        src/combat/resource.cpp
         src/spawn/surface_placement.cpp
         src/spawn/fighter.cpp
 )

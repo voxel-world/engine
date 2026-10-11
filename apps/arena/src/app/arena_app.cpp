@@ -55,6 +55,7 @@ arena_app::arena_app(
     game::install_systems(world, assets_);
 
     load_input_bindings_();
+    enable_class_keys_();
     forward_input_();
     set_mouse_captured_(true);
 
@@ -107,6 +108,11 @@ auto arena_app::load_input_bindings_() -> void {
     get_engine().get_world().system<game::control_system>().mapper().set_bindings(
         std::move(*bindings)
     );
+}
+
+// см. docs/ENGINE.md#класс
+auto arena_app::enable_class_keys_() -> void {
+    get_engine().get_world().system<game::fighter_system>().pick_class_by_keys(true);
 }
 
 auto arena_app::forward_input_() -> void {

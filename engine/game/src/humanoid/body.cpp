@@ -272,6 +272,7 @@ auto humanoid_system::spawn(
         .with<ecs::spatial_component>()
         .get_entity();
     world_->system<ecs::hierarchy_system>().modify(pose).set_parent(root);
+    world_->system<ecs::spatial_system>().modify(pose).set_layer(ecs::spatial_layer::character);
 
     humanoid_component body;
     body.pose_       = pose;
@@ -321,6 +322,7 @@ auto humanoid_system::create_body_part_(
 
     const auto& node = assets_->get_entity(body_prefab, part_name);
     ecs::apply_node(*world_, ent, node, assets_->library());
+    world_->system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::character);
 
     return ent;
 }

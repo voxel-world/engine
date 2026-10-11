@@ -6,6 +6,7 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 import :combat.strike;
+import :combat.resource;
 
 // см. docs/ENGINE.md#заряженный-удар-и-способности-меча
 export namespace vw::game {
@@ -53,6 +54,10 @@ struct sword_tuning final {
     float32 finisher_push           = 250.0f;
     float32 whirl_push              = 350.0f;
     float32 recoil_seconds          = 0.36f;
+    float32 whirl_cost              = 30.0f;
+    float32 whirl_cooldown_seconds  = 4.0f;
+    float32 pommel_cost             = 20.0f;
+    float32 pommel_cooldown_seconds = 5.0f;
 };
 
 struct sword_moves_component final {
@@ -116,6 +121,10 @@ struct sword_moves_component final {
         return recoil_count_;
     }
 
+    [[nodiscard]] auto get_refused_count() const -> uint32 {
+        return refused_count_;
+    }
+
     [[nodiscard]] auto get_pommel_count() const -> uint32 {
         return pommel_count_;
     }
@@ -153,6 +162,7 @@ private:
     uint32 whirl_count_          = 0;
     uint32 pommel_count_         = 0;
     uint32 recoil_count_         = 0;
+    uint32 refused_count_        = 0;
     strike_kind strike_          = strike_kind::none;
     whirl_phase whirl_phase_     = whirl_phase::none;
     bool charge_watch_           = false;

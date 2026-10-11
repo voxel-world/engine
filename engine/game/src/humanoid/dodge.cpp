@@ -76,9 +76,10 @@ dodge_system::dodge_system(
     : world_{&w} {}
 
 auto dodge_system::grant(
-    ecs::entity fighter
+    ecs::entity fighter, std::optional<dodge_kind> own
 ) -> void {
     dodge_component dodge;
+    dodge.own_     = own;
     dodge.charges_ = tuning_.dodge_charges;
     world_->modify(fighter).with<dodge_component>(std::move(dodge));
 }
@@ -145,7 +146,7 @@ auto dodge_system::update(
                 const vec3f look  = turned(facing, {0.0f, 0.0f, 1.0f});
                 state.facing_ =
                     heading.moving ? heading.move_dir : math::normalize(vec3f{look.x, 0.0f, look.z});
-                state.kind_        = tuning_.dodge;
+                state.kind_        = state.own_.value_or(tuning_.dodge);
                 state.dodging_     = true;
                 state.started_     = true;
                 state.elapsed_     = 0.0f;

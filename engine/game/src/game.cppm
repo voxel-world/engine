@@ -9,6 +9,7 @@ export import :combat.strike;
 export import :combat.rules;
 export import :combat.projectile;
 export import :combat.impact;
+export import :combat.resource;
 export import :spawn.surface_placement;
 export import :spawn.fighter;
 
