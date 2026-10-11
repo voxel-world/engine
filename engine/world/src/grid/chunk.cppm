@@ -29,6 +29,10 @@ public:
     [[nodiscard]] auto get_matter(vec3i local) const -> matter;
     auto set_voxel(int32 x, int32 y, int32 z, matter v) -> void;
     auto set_voxel(vec3i local, matter v) -> void;
+
+    // см. docs/world.md#заливка-коробкой
+    auto fill_box(vec3i from, vec3i to, matter v, bool only_empty, std::vector<vec3i>& written)
+        -> void;
     [[nodiscard]] auto is_empty(int32 x, int32 y, int32 z) const -> bool;
 
     [[nodiscard]] auto get_model() const -> const std::shared_ptr<asset::model>&;

@@ -23,7 +23,7 @@ auto key_of(const vec3i& cell) -> uint64 {
 struct ground_reader final {
     const ecs::world_grid* grid;
     std::span<const vec3f> crowd;
-    std::unordered_map<uint64, bool>* memo = nullptr;
+    cell_table<bool>* memo = nullptr;
     mutable const ecs::chunk* near_chunk = nullptr;
     mutable vec3i near_coord{0, 0, 0};
     mutable bool near_known = false;
@@ -34,7 +34,7 @@ struct ground_reader final {
 
     ground_reader(
         const ecs::world_grid& g, const walker_shape& w, std::span<const vec3f> standing,
-        std::unordered_map<uint64, bool>* remembered = nullptr
+        cell_table<bool>* remembered = nullptr
     )
         : grid{&g}
         , crowd{standing}
@@ -80,11 +80,11 @@ struct ground_reader final {
             return measured_stands(cell);
         }
         const uint64 key = key_of(cell);
-        if (const auto known = memo->find(key); known != memo->end()) {
-            return known->second;
+        if (const bool* known = memo->find(key)) {
+            return *known;
         }
         const bool fits = measured_stands(cell);
-        memo->emplace(key, fits);
+        memo->put(key, fits);
         return fits;
     }
 
@@ -208,11 +208,25 @@ auto gap(const vec3i& from, const vec3i& to) -> int32 {
 auto path_search::stand_near(
     const ecs::world_grid& grid, const walker_shape& walker, const vec3f& point
 ) const -> std::optional<vec3f> {
-    const ground_reader ground{grid, walker, {}};
+    const ground_reader ground{grid, walker, {}, memo_for_(grid, walker)};
     if (const auto cell = ground.floor_near(point, limits_.floor_search_cells)) {
         return ground.centre(*cell);
     }
     return std::nullopt;
+}
+
+auto path_search::memo_for_(
+    const ecs::world_grid& grid, const walker_shape& walker
+) const -> cell_table<bool>* {
+    constexpr std::size_t most_remembered = std::size_t{1} << 17;
+
+    const uint64 serial = grid.occupancy_serial();
+    if (serial != memo_serial_ || walker != memo_walker_ || stand_memo_.size() > most_remembered) {
+        stand_memo_.clear();
+        memo_serial_ = serial;
+        memo_walker_ = walker;
+    }
+    return &stand_memo_;
 }
 
 auto path_search::set_crowd(
@@ -224,7 +238,7 @@ auto path_search::set_crowd(
 auto path_search::walks_straight(
     const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to
 ) const -> bool {
-    const ground_reader ground{grid, walker, crowd_};
+    const ground_reader ground{grid, walker, crowd_, memo_for_(grid, walker)};
     const auto start = ground.floor_near(from, limits_.floor_search_cells);
     const auto goal  = ground.floor_near(to, limits_.floor_search_cells);
     if (!start || !goal) {
@@ -263,49 +277,72 @@ auto path_search::find(
     std::vector<vec3f>& out
 ) -> path_outcome {
     out.clear();
-    last_expanded_ = 0;
-    stand_memo_.clear();
-
-    const ground_reader ground{grid, walker, crowd_, &stand_memo_};
-    const auto start = ground.floor_near(from, limits_.floor_search_cells);
-    if (!start) {
+    if (!begin(grid, walker, from, to)) {
         return path_outcome::none;
     }
-    const vec3i goal = ground.floor_near(to, limits_.floor_search_cells).value_or(vec3i{
+    return advance(grid, limits_.max_nodes, out).value_or(path_outcome::none);
+}
+
+auto path_search::begin(
+    const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to
+) -> bool {
+    last_expanded_ = 0;
+    visited_.clear();
+    open_.clear();
+
+    const ground_reader ground{grid, walker, crowd_, memo_for_(grid, walker)};
+    const auto start = ground.floor_near(from, limits_.floor_search_cells);
+    if (!start) {
+        return false;
+    }
+    start_ = *start;
+    goal_  = ground.floor_near(to, limits_.floor_search_cells).value_or(vec3i{
         static_cast<int32>(std::floor(to.x / ground.unit)),
         static_cast<int32>(std::floor(to.y / ground.unit)),
         static_cast<int32>(std::floor(to.z / ground.unit)),
     });
+    search_walker_ = walker;
+    search_crowd_.assign(crowd_.begin(), crowd_.end());
 
-    visited_.clear();
-    open_.clear();
-    visited_[key_of(*start)] = {.parent = key_of(*start), .cost = 0};
-    open_.push_back({.rank = gap(*start, goal), .cost = 0, .cell = *start});
+    visited_.put(key_of(start_), {.parent = key_of(start_), .cost = 0});
+    open_.push_back({.rank = gap(start_, goal_), .cost = 0, .cell = start_});
 
-    vec3i nearest      = *start;
-    int32 nearest_left = gap(*start, goal);
+    nearest_      = start_;
+    nearest_left_ = gap(start_, goal_);
+    return true;
+}
+
+auto path_search::advance(
+    const ecs::world_grid& grid, uint32 nodes, std::vector<vec3f>& out
+) -> std::optional<path_outcome> {
+    const ground_reader ground{grid, search_walker_, search_crowd_, memo_for_(grid, search_walker_)};
+
+    const uint32 pause = last_expanded_ + nodes;
     bool reached       = false;
 
     while (!open_.empty() && last_expanded_ < limits_.max_nodes) {
+        if (last_expanded_ >= pause) {
+            return std::nullopt;
+        }
         std::pop_heap(open_.begin(), open_.end());
         const open_cell now = open_.back();
         open_.pop_back();
 
-        auto& seen = visited_[key_of(now.cell)];
-        if (seen.closed || now.cost > seen.cost) {
+        visited_cell* const seen = visited_.find(key_of(now.cell));
+        if (seen == nullptr || seen->closed || now.cost > seen->cost) {
             continue;
         }
-        seen.closed = true;
+        seen->closed = true;
         ++last_expanded_;
 
-        const int32 left = gap(now.cell, goal);
-        if (left < nearest_left) {
-            nearest_left = left;
-            nearest      = now.cell;
+        const int32 left = gap(now.cell, goal_);
+        if (left < nearest_left_) {
+            nearest_left_ = left;
+            nearest_      = now.cell;
         }
-        if (now.cell == goal) {
-            reached = true;
-            nearest = goal;
+        if (now.cell == goal_) {
+            reached  = true;
+            nearest_ = goal_;
             break;
         }
 
@@ -315,30 +352,37 @@ auto path_search::find(
                     continue;
                 }
                 const auto next = ground.step(now.cell, dx, dz);
-                if (!next || std::abs(next->x - start->x) > limits_.reach_cells ||
-                    std::abs(next->z - start->z) > limits_.reach_cells) {
+                if (!next || std::abs(next->x - start_.x) > limits_.reach_cells ||
+                    std::abs(next->z - start_.z) > limits_.reach_cells) {
                     continue;
                 }
                 const int32 cost = now.cost + (dx != 0 && dz != 0 ? diagonal_cost : straight_cost) +
                     (level_cost * std::abs(next->y - now.cell.y)) +
                     (ground.crowded(*next) ? limits_.crowd_cost : 0);
                 const uint64 key = key_of(*next);
-                const auto found = visited_.find(key);
-                if (found != visited_.end() && (found->second.closed || found->second.cost <= cost)) {
+                if (const visited_cell* found = visited_.find(key);
+                    found != nullptr && (found->closed || found->cost <= cost)) {
                     continue;
                 }
-                visited_[key] = {.parent = key_of(now.cell), .cost = cost};
-                open_.push_back({.rank = cost + gap(*next, goal), .cost = cost, .cell = *next});
+                visited_.put(key, {.parent = key_of(now.cell), .cost = cost});
+                open_.push_back({.rank = cost + gap(*next, goal_), .cost = cost, .cell = *next});
                 std::push_heap(open_.begin(), open_.end());
             }
         }
     }
 
-    if (nearest == *start) {
+    out.clear();
+    open_.clear();
+    if (nearest_ == start_) {
         return reached ? path_outcome::reached : path_outcome::none;
     }
-    for (uint64 key = key_of(nearest); key != key_of(*start); key = visited_[key].parent) {
+    for (uint64 key = key_of(nearest_); key != key_of(start_);) {
         out.push_back(ground.centre(cell_of(key)));
+        const visited_cell* const cell = visited_.find(key);
+        if (cell == nullptr) {
+            break;
+        }
+        key = cell->parent;
     }
     std::ranges::reverse(out);
     return reached ? path_outcome::reached : path_outcome::partial;

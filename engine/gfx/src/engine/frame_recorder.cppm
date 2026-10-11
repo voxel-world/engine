@@ -22,6 +22,18 @@ struct frame_sample {
     uint32 meshes_pending   = 0;
 };
 
+struct trace_extra {
+    std::string_view name;
+    float32 value = 0.0f;
+};
+
+// см. docs/optimization.md#трасса-кадров
+auto write_trace_header(std::ostream& out, bool timed, std::span<const trace_extra> extras) -> void;
+auto write_trace_row(
+    std::ostream& out, uint64 frame, const frame_sample& sample, bool timed,
+    std::span<const trace_extra> extras
+) -> void;
+
 class frame_recorder final {
 public:
     explicit frame_recorder(uint32 capacity);

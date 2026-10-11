@@ -65,6 +65,8 @@ private:
     [[nodiscard]] auto render(float32 delta_time) -> bool;
 
     auto bench_tick_() -> void;
+    auto trace_tick_() -> void;
+    [[nodiscard]] auto sample_frame_() const -> frame_sample;
     auto write_bench_report_() const -> void;
 
     auto update_stats() -> void;
@@ -94,6 +96,10 @@ private:
 
     bench_config bench_;
     std::unique_ptr<frame_recorder> recorder_;
+    std::ofstream trace_;
+    std::vector<trace_extra> trace_extras_;
+    bool trace_headed_ = false;
+    float32 trace_last_ms_ = 0.0f;
     uint64 frame_index_       = 0;
     uint64 bench_start_frame_ = 0;
 

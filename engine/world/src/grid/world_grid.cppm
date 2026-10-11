@@ -93,6 +93,8 @@ private:
     auto renew_seam_(vec3i chunk_coord) -> void;
     auto note_occupancy_change_(const occupancy_change& change) -> void;
 
+    std::vector<vec3i> filled_;
+
     world* world_;
     int32 world_units_per_voxel_{1};
     std::unordered_map<vec3i, std::unique_ptr<chunk>> chunks_;

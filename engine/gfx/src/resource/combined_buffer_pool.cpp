@@ -170,13 +170,18 @@ auto combined_buffer_pool::ensure_index_pattern_(uint32 quads) -> void {
         return;
     }
 
+    // см. docs/rendering.md#индексы-и-команды-отрисовки
+    constexpr uint32 first_pattern_quads = 32768;
+    quads        = std::max({quads, index_quads_ * 2, first_pattern_quads});
     index_quads_ = quads;
 
-    std::vector<uint32> pattern;
-    pattern.reserve(static_cast<std::size_t>(quads) * 6);
+    constexpr std::array<uint32, 6> corners{0, 1, 2, 2, 3, 0};
+    std::vector<uint32> pattern(static_cast<std::size_t>(quads) * corners.size());
+    uint32* out = pattern.data();
     for (uint32 i = 0; i < quads; ++i) {
-        const uint32 base = i * 4;
-        pattern.insert(pattern.end(), {base, base + 1, base + 2, base + 2, base + 3, base});
+        for (const uint32 corner : corners) {
+            *out++ = (i * 4) + corner;
+        }
     }
 
     const auto bytes = pattern.size() * sizeof(uint32);
@@ -253,8 +258,15 @@ auto combined_buffer_pool::update_meshes_(
         entities_to_process_.push_back(ent);
     }
 
+    // см. docs/rendering.md#бюджет-заливки-во-времени
+    constexpr std::chrono::microseconds write_time_budget{2000};
+
     const uint32 max_mesh_writes = mesh_write_budget();
     uint32 mesh_writes           = 0;
+    const auto writes_began      = std::chrono::steady_clock::now();
+    const auto out_of_time       = [&] {
+        return mesh_writes > 0 && std::chrono::steady_clock::now() - writes_began > write_time_budget;
+    };
 
     merge_buffer_.clear();
     merge_buffer_.reserve(entities_to_process_.size());
@@ -263,7 +275,7 @@ auto combined_buffer_pool::update_meshes_(
     for (std::size_t i = 0; i < entities_to_process_.size(); ++i) {
         entity ent = entities_to_process_[i];
 
-        if (mesh_writes >= max_mesh_writes) {
+        if (mesh_writes >= max_mesh_writes || out_of_time()) {
             merge_buffer_.insert(
                 merge_buffer_.end(),
                 entities_to_process_.begin() + static_cast<std::ptrdiff_t>(i),

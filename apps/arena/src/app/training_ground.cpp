@@ -206,9 +206,16 @@ auto training_ground::build_some() -> void {
     }
     frames_waited_ = 0;
 
+    constexpr std::chrono::microseconds idle_scan_budget{1000};
+    const auto began = std::chrono::steady_clock::now();
+
     while (next_fill_ < fills_.size()) {
         const fill& now = fills_[next_fill_++];
         if (grid->fill_voxels(now.low, now.high, now.with, now.only_empty) > 0) {
+            return;
+        }
+        if (std::chrono::steady_clock::now() - began > idle_scan_budget) {
+            frames_waited_ = frames_per_piece;
             return;
         }
     }

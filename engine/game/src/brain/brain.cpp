@@ -9,6 +9,7 @@ namespace vw::game {
 namespace {
 
 constexpr uint32 searches_per_tick = 2;
+constexpr uint32 nodes_per_tick    = 400;
 
 auto share_of(uint32 seed, uint32 salt) -> float32 {
     const uint32 mixed = ((seed + 1U) * 2654435761U) ^ ((salt + 1U) * 2246822519U);
@@ -662,21 +663,28 @@ auto brain_system::way_to_(
     const float32 shift = mind.path_short_ ? 4.0f : 1.5f;
     const bool moved    = flat_distance(mind.path_goal_, goal) > unit * shift ||
         std::abs(mind.path_goal_.y - goal.y) > unit;
-    if ((!mind.path_known_ || mind.path_wait_ <= 0.0f || moved) && searches_left_ > 0) {
+    if ((!mind.path_known_ || mind.path_wait_ <= 0.0f || moved) && searches_left_ > 0 &&
+        !searching_.is_valid()) {
         --searches_left_;
-        mind.path_known_  = true;
-        mind.path_wait_   = mind.profile_.path_seconds;
-        mind.path_goal_   = goal;
-        mind.path_at_     = 0;
-        mind.path_direct_ = paths_.walks_straight(*grid, walker, self->position, goal);
-        mind.path_.clear();
-        mind.path_short_ = false;
-        if (!mind.path_direct_) {
-            mind.path_short_ =
-                paths_.find(*grid, walker, self->position, goal, mind.path_) != path_outcome::reached;
-        }
-        if (mind.path_short_) {
-            mind.path_wait_ = mind.profile_.lost_path_seconds;
+        const bool was_known = mind.path_known_;
+        mind.path_known_     = true;
+        mind.path_wait_      = mind.profile_.path_seconds;
+        mind.path_goal_      = goal;
+        if (paths_.walks_straight(*grid, walker, self->position, goal)) {
+            mind.path_direct_ = true;
+            mind.path_short_  = false;
+            mind.path_at_     = 0;
+            mind.path_.clear();
+        } else if (paths_.begin(*grid, walker, self->position, goal)) {
+            mind.path_direct_ = mind.path_direct_ || !was_known;
+            searching_        = ent;
+            run_search_();
+        } else {
+            mind.path_direct_ = false;
+            mind.path_short_  = true;
+            mind.path_at_     = 0;
+            mind.path_wait_   = mind.profile_.lost_path_seconds;
+            mind.path_.clear();
         }
     }
     if (!mind.path_known_ || mind.path_direct_) {
@@ -930,6 +938,35 @@ auto brain_system::share_turns_(
     }
 }
 
+// см. docs/ENGINE.md#поиск-по-частям
+auto brain_system::run_search_() -> void {
+    const auto* grid = world_->system<ecs::world_grid_system>().grid();
+    auto* mind       = world_->try_get<brain_component>(searching_);
+    if (grid == nullptr || mind == nullptr) {
+        searching_ = {};
+        return;
+    }
+    if (nodes_left_ == 0) {
+        return;
+    }
+
+    const uint32 before = paths_.get_last_expanded();
+    const auto outcome  = paths_.advance(*grid, nodes_left_, found_path_);
+    nodes_left_ -= std::min(nodes_left_, paths_.get_last_expanded() - before);
+    if (!outcome) {
+        return;
+    }
+
+    searching_ = {};
+    mind->path_.assign(found_path_.begin(), found_path_.end());
+    mind->path_at_     = 0;
+    mind->path_direct_ = false;
+    mind->path_short_  = *outcome != path_outcome::reached;
+    if (mind->path_short_) {
+        mind->path_wait_ = mind->profile_.lost_path_seconds;
+    }
+}
+
 auto brain_system::update(
     float32 delta_time
 ) -> void {
@@ -957,6 +994,10 @@ auto brain_system::update(
 
     frames_.clear();
     searches_left_ = searches_per_tick;
+    nodes_left_    = nodes_per_tick;
+    if (searching_.is_valid()) {
+        run_search_();
+    }
     world_->for_each<brain_component, control_component>(
         [&](ecs::entity ent, brain_component& mind, const control_component&) {
             if (world_->has<surface_placement_component>(ent)) {

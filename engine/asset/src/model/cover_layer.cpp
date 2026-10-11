@@ -98,4 +98,19 @@ auto cover_layer::set(
     return true;
 }
 
+auto cover_layer::clear_box(
+    vec3i low, vec3i high
+) -> bool {
+    const auto inside = [&](uint32 packed) {
+        const vec3i at = support_of_(packed);
+        return at.x >= low.x && at.x <= high.x && at.y >= low.y && at.y <= high.y && at.z >= low.z &&
+            at.z <= high.z;
+    };
+    if (std::erase_if(packed_, inside) == 0) {
+        return false;
+    }
+    revision_ = next_revision();
+    return true;
+}
+
 }  // namespace vw::asset

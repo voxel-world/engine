@@ -162,3 +162,82 @@ TEST_CASE("a box fill writes across chunks, skips what is absent and names each 
     REQUIRE(grid.fill_voxels({0, 70, 0}, {3, 72, 3}, voxels::gray[8]) == 0);
     REQUIRE(grid.fill_voxels({200, 0, 0}, {203, 2, 3}, voxels::gray[8]) == 0);
 }
+
+// см. docs/world.md#заливка-коробкой
+TEST_CASE("a box fill takes the cover off what it buries and what it digs out", "[world][grid]") {
+    world w;
+    world_grid grid{w};
+    static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
+    static_cast<void>(grid.place_chunk({0, 1, 0}, ground_chunk(w)));
+    grid.register_column({0, 0}, {0, 1});
+    auto& low_cover  = grid.get_chunk({0, 0, 0})->get_volume()->cover();
+    auto& high_cover = grid.get_chunk({0, 1, 0})->get_volume()->cover();
+    REQUIRE(low_cover.set({10, 0, 10}, 1));
+    REQUIRE(low_cover.set({20, 0, 20}, 1));
+    REQUIRE(low_cover.set({30, 0, 30}, 1));
+    REQUIRE(low_cover.set({40, 63, 40}, 1));
+    REQUIRE(high_cover.set({50, 0, 50}, 1));
+
+    REQUIRE(grid.fill_voxels({10, 1, 10}, {10, 1, 10}, voxels::gray[8]) == 1);
+    CHECK(low_cover.form_at({10, 0, 10}) == 0);
+    CHECK(low_cover.form_at({20, 0, 20}) == 1);
+
+    REQUIRE(grid.fill_voxels({30, 0, 30}, {30, 0, 30}, voxels::air) == 1);
+    CHECK(low_cover.form_at({30, 0, 30}) == 0);
+
+    REQUIRE(grid.fill_voxels({40, 64, 40}, {40, 64, 40}, voxels::air) == 1);
+    CHECK(low_cover.form_at({40, 63, 40}) == 1);
+    REQUIRE(grid.fill_voxels({40, 64, 40}, {40, 64, 40}, voxels::gray[8]) == 1);
+    CHECK(low_cover.form_at({40, 63, 40}) == 0);
+
+    CHECK(high_cover.form_at({50, 0, 50}) == 1);
+    CHECK(low_cover.form_at({20, 0, 20}) == 1);
+}
+
+// см. docs/world.md#заливка-коробкой
+TEST_CASE("how long a box fill takes over rough ground", "[.fill_measure]") {
+    world w;
+    world_grid grid{w};
+    const auto rough = [&] {
+        auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
+        for (int32 z = 0; z < side; ++z) {
+            for (int32 x = 0; x < side; ++x) {
+                const int32 top = 20 + ((x * 7 + z * 13) % 9);
+                for (int32 y = 0; y <= top; ++y) {
+                    model->set_voxel(x, y, z, (x + y + z) % 3 == 0 ? voxels::brown[4] : voxels::gray[6]);
+                }
+            }
+        }
+        return std::make_shared<asset::chunk_volume>(model);
+    };
+    for (int32 cz = -1; cz <= 1; ++cz) {
+        for (int32 cx = -1; cx <= 1; ++cx) {
+            static_cast<void>(grid.place_chunk({cx, 0, cz}, rough()));
+            grid.register_column({cx, cz}, {0});
+        }
+    }
+
+    const auto timed = [](auto&& work) {
+        const auto began = std::chrono::steady_clock::now();
+        work();
+        return std::chrono::duration<float64, std::milli>(std::chrono::steady_clock::now() - began).count();
+    };
+
+    uint32 cleared = 0;
+    const float64 clear_ms = timed([&] { cleared = grid.fill_voxels({0, 16, 0}, {31, 39, 31}, voxels::air); });
+    uint32 idle = 0;
+    const float64 idle_ms = timed([&] { idle = grid.fill_voxels({0, 16, 0}, {31, 39, 31}, voxels::air); });
+    uint32 floored = 0;
+    const float64 floor_ms = timed([&] { floored = grid.fill_voxels({0, 15, 0}, {31, 15, 31}, voxels::gray[8]); });
+    const float64 refresh_ms = timed([&] { grid.refresh_chunk({0, 0, 0}); });
+    uint32 seam = 0;
+    const float64 seam_ms = timed([&] { seam = grid.fill_voxels({56, 16, 0}, {71, 39, 31}, voxels::air); });
+
+    std::println(
+        std::cerr,
+        "clear {} voxels {:.2f} ms; same again {} voxels {:.2f} ms; floor {} voxels {:.2f} ms; "
+        "refresh one chunk {:.2f} ms; across a seam {} voxels {:.2f} ms",
+        cleared, clear_ms, idle, idle_ms, floored, floor_ms, refresh_ms, seam, seam_ms
+    );
+    REQUIRE(cleared > 0);
+}

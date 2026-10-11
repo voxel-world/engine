@@ -122,8 +122,9 @@ private:
     auto refresh_chunk_(
         ecs::world& world, const ecs::world_grid& grid, vec3i coord, const ecs::chunk& c,
         chunk_grass& entry
-    ) -> void;
-    [[nodiscard]] auto mesh_for_(ecs::world& world, uint8 form, voxel look) -> uint16;
+    ) -> bool;
+    [[nodiscard]] auto mesh_for_(ecs::world& world, uint8 form, voxel look)
+        -> std::optional<uint16>;
     auto ensure_frame_buffers_(frame_buffers& buffers, uint32 instances) -> void;
 
     vulkan_context* context_;
@@ -145,6 +146,9 @@ private:
 
     std::unordered_map<vec3i, chunk_grass> chunks_;
     uint64 frame_number_ = 0;
+    std::vector<std::pair<uint16, grass_instance>> fresh_instances_;
+    std::chrono::steady_clock::time_point tufts_began_;
+    uint32 tufts_built_ = 0;
 
     std::array<frame_buffers, frames_in_flight> frames_{};
     std::vector<mesh_draw> draws_;

@@ -13,6 +13,7 @@ struct engine_stats {
     float32 world_render_ms = 0.0f;
     float32 begin_frame_ms  = 0.0f;
     float32 app_render_ms   = 0.0f;
+    float32 debug_tool_ms   = 0.0f;
     float32 renderer_ms     = 0.0f;
     float32 end_frame_ms    = 0.0f;
     uint64 ram_usage_bytes  = 0;
@@ -33,6 +34,9 @@ struct bench_config {
     std::string json_path;
 
     std::string series_path;
+
+    // см. docs/optimization.md#трасса-кадров
+    std::string trace_path;
 
     uint32 workers = 0;
 

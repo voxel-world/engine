@@ -19,6 +19,7 @@ public:
 
     [[nodiscard]] auto form_at(vec3i support) const -> uint8;
     auto set(vec3i support, uint8 form) -> bool;
+    auto clear_box(vec3i low, vec3i high) -> bool;
 
     [[nodiscard]] auto size() const -> uint32 {
         return static_cast<uint32>(packed_.size());

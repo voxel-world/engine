@@ -179,6 +179,58 @@ auto frame_recorder::report() const -> std::string {
 }
 
 
+namespace {
+
+constexpr std::array trace_counters{
+    stage_desc{"light_bricks", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_bricks); }},
+    stage_desc{"light_waiting", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_waiting); }},
+    stage_desc{"occupancy_packed", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.occupancy_packed); }},
+    stage_desc{"meshes_pending", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.meshes_pending); }},
+};
+
+}  // namespace
+
+auto write_trace_header(
+    std::ostream& out, bool timed, std::span<const trace_extra> extras
+) -> void {
+    std::string line = "index";
+    const auto name  = [&](const stage_desc& stage) -> void {
+        line += ',';
+        line += stage.name;
+    };
+    std::ranges::for_each(cpu_stages, name);
+    std::ranges::for_each(system_stages, name);
+    std::ranges::for_each(trace_counters, name);
+    for (const auto& extra : extras) {
+        line += ',';
+        line += extra.name;
+    }
+    if (timed) {
+        std::ranges::for_each(gpu_stages, name);
+    }
+    out << line << '\n';
+}
+
+auto write_trace_row(
+    std::ostream& out, uint64 frame, const frame_sample& sample, bool timed,
+    std::span<const trace_extra> extras
+) -> void {
+    std::string line = std::format("{}", frame);
+    const auto cell  = [&](const stage_desc& stage) -> void {
+        std::format_to(std::back_inserter(line), ",{:.4f}", stage.get(sample));
+    };
+    std::ranges::for_each(cpu_stages, cell);
+    std::ranges::for_each(system_stages, cell);
+    std::ranges::for_each(trace_counters, cell);
+    for (const auto& extra : extras) {
+        std::format_to(std::back_inserter(line), ",{:.4f}", extra.value);
+    }
+    if (timed) {
+        std::ranges::for_each(gpu_stages, cell);
+    }
+    out << line << '\n';
+}
+
 auto frame_recorder::write_series(std::ostream& out) const -> void {
     constexpr std::array counters{
         stage_desc{"light_bricks", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_bricks); }},

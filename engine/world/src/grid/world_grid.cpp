@@ -108,23 +108,21 @@ auto world_grid::fill_voxels(
                     std::min(high.z - base.z, side - 1)
                 };
 
-                uint32 here = 0;
-                for (int32 y = from.y; y <= to.y; ++y) {
-                    for (int32 z = from.z; z <= to.z; ++z) {
-                        for (int32 x = from.x; x <= to.x; ++x) {
-                            const vec3i lc{x, y, z};
-                            const matter was = it->second->get_matter(lc);
-                            if (was == v || (only_empty && !was.is_empty())) {
-                                continue;
-                            }
-                            it->second->set_voxel(lc, v);
-                            const vec3i at = base + lc;
-                            set_cover_(v.is_empty() ? at : at - vec3i{0, 1, 0}, 0);
-                            ++here;
+                it->second->fill_box(from, to, v, only_empty, filled_);
+                if (!filled_.empty()) {
+                    const int32 under = v.is_empty() ? 0 : 1;
+                    it->second->get_volume()->cover().clear_box(
+                        {from.x, std::max(from.y - under, 0), from.z}, {to.x, to.y - under, to.z}
+                    );
+                    if (under == 1 && from.y == 0) {
+                        if (const auto below = chunks_.find(cc - vec3i{0, 1, 0}); below != chunks_.end()) {
+                            below->second->get_volume()->cover().clear_box(
+                                {from.x, side - 1, from.z}, {to.x, side - 1, to.z}
+                            );
                         }
                     }
                 }
-                if (here > 0) {
+                if (const auto here = static_cast<uint32>(filled_.size()); here > 0) {
                     written += here;
                     touched.push_back(cc);
                     note_occupancy_change_({.chunk = cc});

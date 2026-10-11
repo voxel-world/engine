@@ -2640,6 +2640,37 @@ struct stair_site {
 
 }  // namespace
 
+// см. docs/ENGINE.md#поиск-по-частям
+TEST_CASE("a path found a few nodes at a time is the path found in one go", "[game][path]") {
+    duel d;
+    const auto* grid = d.f.world.system<ecs::world_grid_system>().grid();
+    const game::walker_shape walker;
+    const vec3f from = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    const vec3f to   = d.spot_ahead(200.0F);
+    wall_ahead(d, 100.0F, voxels::gray[4]);
+
+    game::path_search whole;
+    std::vector<vec3f> at_once;
+    REQUIRE(whole.find(*grid, walker, from, to, at_once) == game::path_outcome::reached);
+
+    game::path_search sliced;
+    std::vector<vec3f> in_parts;
+    REQUIRE(sliced.begin(*grid, walker, from, to));
+    std::optional<game::path_outcome> outcome;
+    uint32 slices = 0;
+    while (!outcome && slices < 1000) {
+        outcome = sliced.advance(*grid, 7, in_parts);
+        ++slices;
+    }
+
+    REQUIRE(outcome == game::path_outcome::reached);
+    REQUIRE(slices > 3);
+    REQUIRE(in_parts.size() == at_once.size());
+    for (std::size_t at = 0; at < in_parts.size(); ++at) {
+        REQUIRE(math::length(in_parts[at] - at_once[at]) < 0.01F);
+    }
+}
+
 // см. docs/ENGINE.md#поиск-пути
 TEST_CASE("a path goes straight over open ground and around a wall that stands in the way", "[game][path]") {
     duel d;

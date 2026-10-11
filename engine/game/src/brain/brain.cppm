@@ -300,6 +300,7 @@ private:
     ) -> std::optional<vec3f>;
 
     [[nodiscard]] auto place_of_(ecs::entity fighter) const -> const seen_fighter*;
+    auto run_search_() -> void;
 
     ecs::world* world_;
     path_search paths_;
@@ -307,6 +308,9 @@ private:
     std::vector<turn_claim> claims_;
     std::vector<vec3f> standing_;
     uint32 searches_left_ = 0;
+    uint32 nodes_left_    = 0;
+    ecs::entity searching_;
+    std::vector<vec3f> found_path_;
     std::vector<seen_fighter> seen_;
     std::vector<written_frame> frames_;
 };

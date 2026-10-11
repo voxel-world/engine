@@ -130,6 +130,54 @@ auto chunk::set_voxel(
     fill_ = volume_->voxels().scan_fill();
 }
 
+auto chunk::fill_box(
+    vec3i from, vec3i to, matter v, bool only_empty, std::vector<vec3i>& written
+) -> void {
+    written.clear();
+    {
+        asset::model& voxels = volume_->voxels();
+        asset::model_writer writer{voxels};
+        constexpr int32 page = asset::voxel_page_size;
+        const auto fill_page = [&](vec3i low, vec3i high) {
+            for (int32 y = low.y; y <= high.y; ++y) {
+                for (int32 z = low.z; z <= high.z; ++z) {
+                    for (int32 x = low.x; x <= high.x; ++x) {
+                        const matter was = voxels.get_matter({x, y, z});
+                        if (was == v || (only_empty && !was.is_empty())) {
+                            continue;
+                        }
+                        writer.set(x, y, z, v);
+                        written.push_back({x, y, z});
+                    }
+                }
+            }
+        };
+
+        for (int32 py = from.y / page; py <= to.y / page; ++py) {
+            for (int32 pz = from.z / page; pz <= to.z / page; ++pz) {
+                for (int32 px = from.x / page; px <= to.x / page; ++px) {
+                    const auto mode = voxels.get_page_mode(px, py, pz);
+                    if ((mode == asset::page_mode::empty && v.is_empty()) ||
+                        (mode == asset::page_mode::uniform && only_empty)) {
+                        continue;
+                    }
+                    const vec3i base{px * page, py * page, pz * page};
+                    fill_page(
+                        {std::max(from.x, base.x), std::max(from.y, base.y), std::max(from.z, base.z)},
+                        {
+                            std::min(to.x, base.x + page - 1), std::min(to.y, base.y + page - 1),
+                            std::min(to.z, base.z + page - 1)
+                        }
+                    );
+                }
+            }
+        }
+    }
+    if (!written.empty()) {
+        fill_ = volume_->voxels().scan_fill();
+    }
+}
+
 auto chunk::set_voxel(
     vec3i local, matter v
 ) -> void {

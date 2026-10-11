@@ -37,6 +37,13 @@ engine::engine(
         recorder_ = std::make_unique<frame_recorder>(bench_.measure_frames);
     }
 
+    if (!bench_.trace_path.empty()) {
+        trace_.open(bench_.trace_path);
+        if (!trace_) {
+            log::error(lc_bench_, "cannot write frame trace to {}", bench_.trace_path);
+        }
+    }
+
     jobs_           = std::make_unique<vw::job_system>(bench_.workers);
     window_         = std::make_unique<window>(width, height, title);
     vulkan_context_ = std::make_unique<vulkan_context>(*window_);
@@ -137,6 +144,9 @@ auto engine::main_loop() -> void {
         if (bench_.enabled() && presented) {
             bench_tick_();
         }
+        if (trace_.is_open() && presented) {
+            trace_tick_();
+        }
 
         if (!presented && !renderer_->has_drawable_surface()) {
             std::this_thread::sleep_for(hidden_window_tick);
@@ -162,21 +172,69 @@ auto engine::bench_tick_() -> void {
         return;
     }
 
-    recorder_->record({
-        .engine  = stats_,
-        .render  = renderer_->get_stats().timing,
-        .grid    = world_->system<ecs::world_grid_system>().get_stats(),
-        .systems = world_->get_update_stats(),
-
-        .light_bricks     = renderer_->get_stats().light_cache.bricks_frame,
-        .light_waiting    = renderer_->get_stats().light_cache.waiting,
-        .occupancy_packed = renderer_->get_stats().occupancy.packed_frame,
-        .meshes_pending   = renderer_->get_stats().combined_buffers.mesh_pending,
-    });
+    recorder_->record(sample_frame_());
 
     if (recorder_->sample_count() >= bench_.measure_frames) {
         write_bench_report_();
         shutdown();
+    }
+}
+
+auto engine::sample_frame_() const -> frame_sample {
+    const auto& render = renderer_->get_stats();
+
+    return {
+        .engine  = stats_,
+        .render  = render.timing,
+        .grid    = world_->system<ecs::world_grid_system>().get_stats(),
+        .systems = world_->get_update_stats(),
+
+        .light_bricks     = render.light_cache.bricks_frame,
+        .light_waiting    = render.light_cache.waiting,
+        .occupancy_packed = render.occupancy.packed_frame,
+        .meshes_pending   = render.combined_buffers.mesh_pending,
+    };
+}
+
+auto engine::trace_tick_() -> void {
+    constexpr uint64 frames_between_flushes = 120;
+
+    const frame_sample sample = sample_frame_();
+    const auto& pool          = renderer_->get_stats().combined_buffers.timing;
+
+    const float32 elapsed_ms = std::chrono::duration<float32, std::milli>(
+        std::chrono::high_resolution_clock::now() - start_time_
+    ).count();
+
+    trace_extras_.clear();
+    trace_extras_.push_back({"elapsed_ms", elapsed_ms});
+    trace_extras_.push_back({"since_last_ms", elapsed_ms - trace_last_ms_});
+    trace_last_ms_ = elapsed_ms;
+    trace_extras_.push_back({"debug_tool", stats_.debug_tool_ms});
+    trace_extras_.push_back({"pool_destroyed", pool.destroyed_ms});
+    trace_extras_.push_back({"pool_meshes", pool.meshes_ms});
+    trace_extras_.push_back({"pool_transforms", pool.transforms_ms});
+    trace_extras_.push_back({"pool_staging_flush", pool.staging_flush_ms});
+    trace_extras_.push_back({"occupancy_pack", renderer_->get_stats().occupancy.pack_ms});
+    trace_extras_.push_back({
+        "jobs_terrain", static_cast<float32>(jobs_->get_lane_stats(job_lane::terrain).queued)
+    });
+    trace_extras_.push_back({
+        "jobs_mesh", static_cast<float32>(jobs_->get_lane_stats(job_lane::mesh).queued)
+    });
+    for (const auto& timing : world_->get_extension_timings()) {
+        trace_extras_.push_back({timing.name, timing.ms});
+    }
+
+    const bool timed = sample.render.gpu.supported;
+    if (!trace_headed_) {
+        trace_headed_ = true;
+        write_trace_header(trace_, timed, trace_extras_);
+    }
+    write_trace_row(trace_, frame_index_, sample, timed, trace_extras_);
+
+    if (frame_index_ % frames_between_flushes == 0) {
+        trace_.flush();
     }
 }
 
@@ -477,10 +535,8 @@ auto engine::render(
         if (!opened) {
             return;
         }
-        stats_.app_render_ms  = measure_ms([&] {
-            app_->render(delta_time);
-            debug_tool_->render(delta_time);
-        });
+        stats_.app_render_ms = measure_ms([&] { app_->render(delta_time); });
+        stats_.debug_tool_ms = measure_ms([&] { debug_tool_->render(delta_time); });
         stats_.renderer_ms  = measure_ms([&] { renderer_->render(*world_, *camera_); });
         stats_.end_frame_ms = measure_ms([&] { renderer_->end_frame(); });
     });

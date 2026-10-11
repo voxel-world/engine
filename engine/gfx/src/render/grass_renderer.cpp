@@ -253,13 +253,20 @@ auto grass_renderer::ensure_frame_buffers_(
     context_->get_device().updateDescriptorSets(writes, nullptr);
 }
 
+// см. docs/rendering.md#бюджет-заливки-во-времени
 auto grass_renderer::mesh_for_(
     ecs::world& world, uint8 form, voxel look
-) -> uint16 {
+) -> std::optional<uint16> {
+    constexpr std::chrono::microseconds tuft_time_budget{1000};
+
     const auto kind = static_cast<uint16>((static_cast<uint32>(form) << 8U) | look.value);
     if (const auto it = mesh_by_kind_.find(kind); it != mesh_by_kind_.end()) {
         return it->second;
     }
+    if (tufts_built_ > 0 && std::chrono::steady_clock::now() - tufts_began_ > tuft_time_budget) {
+        return std::nullopt;
+    }
+    ++tufts_built_;
 
     const auto tuft = ecs::grow_grass_tuft(world.resource<asset::model_registry>(), form, look);
     const mesh built = greedy_mesh_generator::generate_mesh_data(mesh_scratch_, mesh_source{.voxels = *tuft});
@@ -282,18 +289,27 @@ auto grass_renderer::mesh_for_(
 auto grass_renderer::refresh_chunk_(
     ecs::world& world, const ecs::world_grid& grid, vec3i coord, const ecs::chunk& c,
     chunk_grass& entry
-) -> void {
+) -> bool {
     const auto& volume = *c.get_volume();
     const auto vs      = static_cast<float32>(grid.world_units_per_voxel());
     const vec3i base   = coord * column_side;
 
-    entry.instances.clear();
+    bool complete = true;
+    fresh_instances_.clear();
     volume.cover().for_each([&](const asset::cover_layer::entry& e) {
+        if (!complete) {
+            return;
+        }
         const voxel look = c.get_voxel(e.support);
         if (look.is_empty()) {
             return;
         }
-        const uint16 mesh = mesh_for_(world, e.form, look);
+        const auto found = mesh_for_(world, e.form, look);
+        if (!found) {
+            complete = false;
+            return;
+        }
+        const uint16 mesh = *found;
 
         const vec3i cell = base + e.support + vec3i{0, 1, 0};
         const uint64 h   = cell_hash(cell);
@@ -307,7 +323,7 @@ auto grass_renderer::refresh_chunk_(
 
         const instance_corners corners = meshes_[mesh].corners;
 
-        entry.instances.emplace_back(
+        fresh_instances_.emplace_back(
             mesh,
             grass_instance{
                 .place = vec4f{centre.x, static_cast<float32>(cell.y) * vs, centre.z, angle},
@@ -318,9 +334,15 @@ auto grass_renderer::refresh_chunk_(
         );
     });
 
-    std::ranges::sort(entry.instances, {}, &std::pair<uint16, grass_instance>::first);
+    if (!complete) {
+        return false;
+    }
+
+    std::ranges::sort(fresh_instances_, {}, &std::pair<uint16, grass_instance>::first);
+    entry.instances.assign(fresh_instances_.begin(), fresh_instances_.end());
 
     entry.revision = volume.cover().revision();
+    return true;
 }
 
 auto grass_renderer::prepare(
@@ -347,8 +369,18 @@ auto grass_renderer::prepare(
     const int32 ez  = floor_div(eye.z, col_units);
     const int32 r   = settings.radius_columns;
 
+    // см. docs/rendering.md#бюджет-заливки-во-времени
+    constexpr std::chrono::microseconds refresh_time_budget{1000};
+
     std::vector<const chunk_grass*> visible;
-    int32 refreshes = 0;
+    int32 refreshes           = 0;
+    tufts_built_              = 0;
+    tufts_began_              = std::chrono::steady_clock::now();
+    const auto refreshes_began = std::chrono::steady_clock::now();
+    const auto has_time        = [&] {
+        return refreshes == 0 ||
+            std::chrono::steady_clock::now() - refreshes_began < refresh_time_budget;
+    };
 
     for (int32 dx = -r; dx <= r; ++dx) {
         for (int32 dz = -r; dz <= r; ++dz) {
@@ -372,10 +404,12 @@ auto grass_renderer::prepare(
                 auto& entry = chunks_[coord];
                 const bool built = entry.seen != 0;
                 const bool stale = !built || entry.revision != volume.cover().revision();
-                if (stale && refreshes < refreshes_per_frame) {
-                    refresh_chunk_(world, *grid, coord, *c, entry);
+                bool refreshed = false;
+                if (stale && refreshes < refreshes_per_frame && has_time()) {
+                    refreshed = refresh_chunk_(world, *grid, coord, *c, entry);
                     ++refreshes;
-                } else if (!built) {
+                }
+                if (!built && !refreshed) {
                     chunks_.erase(coord);
                     continue;
                 }

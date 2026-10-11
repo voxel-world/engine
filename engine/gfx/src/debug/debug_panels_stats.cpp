@@ -78,6 +78,7 @@ auto debug_window::render_render_panel() -> void {
 
     metric_row("begin_frame", eng.begin_frame_ms);
     metric_row("app_render", eng.app_render_ms);
+    metric_row("debug_tool", eng.debug_tool_ms);
     metric_row("mesh_sync", timing.mesh_sync_ms);
     metric_row("shadow_update", timing.shadow_map_update_ms);
     metric_row("buffer_pool", timing.buffer_pool_update_ms);
