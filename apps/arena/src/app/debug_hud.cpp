@@ -416,6 +416,10 @@ auto strike_name(game::strike_kind strike) -> const char* {
             return "whirl";
         case game::strike_kind::pommel:
             return "pommel";
+        case game::strike_kind::telegraphed:
+            return "telegraphed";
+        case game::strike_kind::telegraphed_heavy:
+            return "TELEGRAPHED HEAVY";
     }
     return "?";
 }
@@ -638,7 +642,18 @@ auto render_debug_hud(
         "F1 cursor  F2 colliders and step probe (%s)  F3 impulse  ESC exit", show_colliders ? "on" : "off"
     );
     ImGui::TextDisabled("F4 hit  F5 break the guard  F6 death  F7 revive and heal both  F8 skeleton");
-    ImGui::TextDisabled("the skeleton: arrows walk, J strikes (hold to charge), K guards");
+    {
+        static constexpr std::array<const char*, 4> brain_states{"idle", "chasing", "striking", "guarding"};
+        const auto* mind = engine.get_world().try_get<game::brain_component>(skeleton);
+        if (mind != nullptr) {
+            ImGui::TextDisabled(
+                "F9 skeleton brain: on, %s, strikes %u", brain_states[std::to_underlying(mind->get_state())],
+                mind->get_strike_count()
+            );
+        } else {
+            ImGui::TextDisabled("F9 skeleton brain: off - arrows walk, J strikes, H strikes heavy, K guards");
+        }
+    }
     ImGui::TextDisabled("1 warrior  2 archer  the same key again puts the weapon away");
     ImGui::TextDisabled("warrior: Q whirl  E pommel  R shield charge   archer: Q volley  E stun shot  R backstep");
     ImGui::TextDisabled("LMB strike, hold to charge; with the bow draw");

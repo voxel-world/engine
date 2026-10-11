@@ -28,15 +28,16 @@ inline constexpr std::size_t ability_slot_count = 3;
 
 struct resource_rules final {
     float32 rage_max              = 100.0f;
-    float32 rage_per_hit          = 8.0f;
-    float32 rage_per_block        = 6.0f;
+    float32 rage_per_hit          = 10.0f;
+    float32 rage_per_block        = 10.0f;
+    float32 rage_per_parry        = 20.0f;
     float32 rage_per_wound        = 10.0f;
-    float32 rage_idle_seconds     = 5.0f;
-    float32 rage_leak_per_second  = 5.0f;
+    float32 rage_idle_seconds     = 8.0f;
+    float32 rage_leak_per_second  = 3.0f;
     float32 energy_max            = 100.0f;
-    float32 energy_per_second     = 10.0f;
-    float32 energy_per_arrow      = 5.0f;
-    float32 energy_per_far_arrow  = 10.0f;
+    float32 energy_per_second     = 4.0f;
+    float32 energy_per_arrow      = 8.0f;
+    float32 energy_per_far_arrow  = 15.0f;
     float32 energy_far_distance   = 300.0f;
     float32 energy_stall_seconds  = 2.0f;
 };

@@ -78,6 +78,7 @@ private:
 
     ecs::perlin_terrain_generator::params generator_params_;
     bool skeleton_worn_ = false;
+    bool skeleton_thinks_ = true;
     bool show_colliders_ = true;
     float32 shake_clock_ = 0.0f;
     bool mouse_captured_ = false;

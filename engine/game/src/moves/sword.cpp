@@ -25,6 +25,7 @@ auto lunge_reach(const sword_tuning& tuning, strike_kind strike, uint32 chain_st
     switch (strike) {
         case strike_kind::overhead:
         case strike_kind::heavy:
+        case strike_kind::telegraphed_heavy:
             return tuning.charged_lunge_distance;
         case strike_kind::pommel:
             return tuning.pommel_lunge_distance;
@@ -32,6 +33,7 @@ auto lunge_reach(const sword_tuning& tuning, strike_kind strike, uint32 chain_st
             return 0.0f;
         case strike_kind::none:
         case strike_kind::light:
+        case strike_kind::telegraphed:
             break;
     }
     return chain_step == chain_length ? tuning.finisher_lunge_distance : tuning.lunge_distance;
@@ -58,11 +60,12 @@ sword_moves_system::sword_moves_system(
     : world_{&w} {}
 
 auto sword_moves_system::grant(
-    ecs::entity fighter
+    ecs::entity fighter, const move_table& moves
 ) -> void {
     if (!world_->has<sword_moves_component>(fighter)) {
         world_->modify(fighter).with<sword_moves_component>();
     }
+    world_->get<sword_moves_component>(fighter).moves_ = moves;
 }
 
 auto sword_moves_system::revoke(
@@ -107,6 +110,7 @@ auto sword_moves_system::read_events_(
             state.lunging_ = false;
         } else if (event.name == "hit.start" && state.swinging_) {
             state.hit_window_ = true;
+            state.hit_opened_ = true;
             if (state.strike_ == strike_kind::whirl && state.whirl_spin_elapsed_ < 0.0f) {
                 state.whirl_spin_elapsed_ = 0.0f;
             }
@@ -233,8 +237,11 @@ auto sword_moves_system::weight_of_(
                 .recoils    = true,
                 .stun_seconds = tuning_.pommel_stun_seconds,
             };
+        case strike_kind::telegraphed_heavy:
+            return {.multiplier = tuning_.telegraphed_heavy_multiplier, .power = strike_power::heavy};
         case strike_kind::none:
         case strike_kind::light:
+        case strike_kind::telegraphed:
             break;
     }
     const std::size_t step = state.chain_step_ > 0 ? state.chain_step_ - 1 : 0;
@@ -252,6 +259,8 @@ auto sword_moves_system::update(
     auto& machines = world_->system<ecs::animation_fsm_system>();
     auto& bodies   = world_->system<humanoid_system>();
 
+    warnings_.clear();
+
     world_->for_each<sword_moves_component, humanoid_component, control_component>(
         [&](ecs::entity ent, sword_moves_component& state, humanoid_component& body,
             const control_component& input) {
@@ -261,16 +270,24 @@ auto sword_moves_system::update(
 
             const auto& body_tuning = bodies.tuning();
             const auto& frame       = input.get_frame();
-            if (body.is_frozen()) {
+            const auto& moves       = state.moves_;
+            const auto note_presses = [&] {
                 if (frame.was_pressed(input_action::attack)) {
                     state.attack_buffered_ = body_tuning.input_buffer_seconds;
                 }
                 if (frame.was_pressed(input_action::ability_1)) {
-                    state.whirl_buffered_ = body_tuning.input_buffer_seconds;
+                    if (moves.telegraphs) {
+                        state.heavy_buffered_ = body_tuning.input_buffer_seconds;
+                    } else if (moves.whirls) {
+                        state.whirl_buffered_ = body_tuning.input_buffer_seconds;
+                    }
                 }
-                if (frame.was_pressed(input_action::ability_2)) {
+                if (frame.was_pressed(input_action::ability_2) && moves.pommels) {
                     state.pommel_buffered_ = body_tuning.input_buffer_seconds;
                 }
+            };
+            if (body.is_frozen()) {
+                note_presses();
                 return;
             }
 
@@ -301,6 +318,7 @@ auto sword_moves_system::update(
                 state.attack_buffered_ = -1.0f;
                 state.whirl_buffered_  = -1.0f;
                 state.pommel_buffered_ = -1.0f;
+                state.heavy_buffered_  = -1.0f;
             };
             if (body.is_struck()) {
                 end_swing_(state);
@@ -323,15 +341,7 @@ auto sword_moves_system::update(
             }
             state.recoil_left_ = std::max(state.recoil_left_ - delta_time, 0.0f);
 
-            if (frame.was_pressed(input_action::attack)) {
-                state.attack_buffered_ = body_tuning.input_buffer_seconds;
-            }
-            if (frame.was_pressed(input_action::ability_1)) {
-                state.whirl_buffered_ = body_tuning.input_buffer_seconds;
-            }
-            if (frame.was_pressed(input_action::ability_2)) {
-                state.pommel_buffered_ = body_tuning.input_buffer_seconds;
-            }
+            note_presses();
 
             const auto* dodge  = world_->try_get<dodge_component>(ent);
             const bool dodging = dodge != nullptr && dodge->is_mid_dodge();
@@ -358,6 +368,7 @@ auto sword_moves_system::update(
                 state.lunging_       = false;
                 state.lunged_        = false;
                 state.hit_window_    = false;
+                state.hit_opened_    = false;
                 state.charge_watch_  = false;
                 state.strike_        = kind;
             };
@@ -424,7 +435,18 @@ auto sword_moves_system::update(
                 state.pommel_buffered_, ability_slot::second, tuning_.pommel_cost,
                 tuning_.pommel_cooldown_seconds
             );
-            if (whirls) {
+            // см. docs/ENGINE.md#таблица-приёмов
+            if (moves.telegraphs && state.heavy_buffered_ >= 0.0f && ability_allowed) {
+                state.heavy_buffered_ = -1.0f;
+                state.chain_step_     = 0;
+                begin_strike(strike_kind::telegraphed_heavy);
+                ++state.heavy_strike_count_;
+                machines.modify(ent).fire_trigger("enemy_heavy");
+            } else if (moves.telegraphs && state.attack_buffered_ >= 0.0f && strike_allowed) {
+                state.chain_step_ = 1;
+                begin_strike(strike_kind::telegraphed);
+                machines.modify(ent).fire_trigger("enemy_attack");
+            } else if (whirls) {
                 state.whirl_buffered_  = -1.0f;
                 state.pommel_buffered_ = -1.0f;
                 state.chain_step_      = 0;
@@ -441,12 +463,12 @@ auto sword_moves_system::update(
                 ++state.pommel_count_;
                 machines.modify(ent).fire_trigger("pommel");
             } else if (state.attack_buffered_ >= 0.0f && strike_allowed) {
-                const bool chaining = state.swinging_ ||
-                    state.since_swing_seconds_ <= tuning_.chain_reset_seconds;
+                const bool chaining = moves.chains && (state.swinging_ ||
+                    state.since_swing_seconds_ <= tuning_.chain_reset_seconds);
                 state.chain_step_ =
                     chaining && state.chain_step_ < chain_length ? state.chain_step_ + 1 : 1;
                 begin_strike(strike_kind::light);
-                state.charge_watch_   = state.chain_step_ == 1 && attack_held;
+                state.charge_watch_   = moves.charges && state.chain_step_ == 1 && attack_held;
                 state.charge_seconds_ = 0.0f;
                 machines.modify(ent).set_parameter(
                     "attack_chain", static_cast<float32>(state.chain_step_)
@@ -526,19 +548,34 @@ auto sword_moves_system::update(
             age_input_buffer(state.attack_buffered_, delta_time);
             age_input_buffer(state.whirl_buffered_, delta_time);
             age_input_buffer(state.pommel_buffered_, delta_time);
+            age_input_buffer(state.heavy_buffered_, delta_time);
 
             spin_whirl_(state, delta_time);
             orders.spin_radians = state.whirl_turn_;
 
             if (const auto* hands = world_->try_get<equipment_component>(ent)) {
+                const auto blade = hands->get_item_entity(hand_side::right);
+                const bool warns = state.swinging_ && !state.hit_opened_ &&
+                    state.strike_ == strike_kind::telegraphed_heavy;
+                if (warns != state.warning_) {
+                    state.warning_ = warns;
+                    warnings_.push_back({blade, warns});
+                }
                 world_->system<strike_system>().swing(
-                    hands->get_item_entity(hand_side::right), state.hit_window_,
+                    blade, state.hit_window_,
                     state.swing_count_ * swings_per_strike + whirl_turn_of(state), weight_of_(state),
                     state.strike_ == strike_kind::pommel ? pommel_box_name : blade_box_name
                 );
             }
         }
     );
+
+    auto& models = world_->system<ecs::model_system>();
+    for (const auto& warned : warnings_) {
+        if (warned.blade.is_valid()) {
+            models.flash(warned.blade, tuning_.warning_color, warned.lit ? 1.0f : 0.0f);
+        }
+    }
 }
 
 }  // namespace vw::game

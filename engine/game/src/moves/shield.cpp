@@ -13,11 +13,12 @@ shield_moves_system::shield_moves_system(
     : world_{&w} {}
 
 auto shield_moves_system::grant(
-    ecs::entity fighter
+    ecs::entity fighter, const move_table& moves
 ) -> void {
     if (!world_->has<shield_moves_component>(fighter)) {
         world_->modify(fighter).with<shield_moves_component>();
     }
+    world_->get<shield_moves_component>(fighter).moves_ = moves;
 }
 
 auto shield_moves_system::revoke(
@@ -89,7 +90,7 @@ auto shield_moves_system::update(
                 }
             }
             const auto& frame = input.get_frame();
-            if (frame.was_pressed(input_action::ability_3)) {
+            if (frame.was_pressed(input_action::ability_3) && state.moves_.shield_charges) {
                 state.charge_buffered_ = bodies.tuning().input_buffer_seconds;
             }
             if (body.is_frozen()) {
@@ -112,6 +113,9 @@ auto shield_moves_system::update(
                 const bool met = std::ranges::any_of(combat.outcomes(), [&](const blow_outcome& outcome) {
                     return outcome.attacker == ent && !outcome.ranged;
                 });
+                if (met) {
+                    resources.give(ent, tuning_.charge_hit_gain);
+                }
                 if (met || body.is_struck() || !on_feet) {
                     state.charging_ = false;
                 }

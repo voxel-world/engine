@@ -73,6 +73,7 @@ arena_app::arena_app(
     world.modify(skeleton_).with(player_shadow());
     world.system<ecs::transform_system>().modify(skeleton_).set_position({0.0f, 500.0f, 80.0f});
     world.system<game::surface_placement_system>().place(skeleton_, {0.0f, 80.0f});
+    world.system<game::brain_system>().grant(skeleton_);
 
     constexpr int32 enemy_count   = 10;
     constexpr float32 spawn_range = 400.0f;
@@ -211,6 +212,9 @@ auto arena_app::note_puppet_key_(
         case keys::K:
             act(game::input_action::block);
             break;
+        case keys::H:
+            act(game::input_action::ability_1);
+            break;
         default:
             break;
     }
@@ -218,7 +222,8 @@ auto arena_app::note_puppet_key_(
 
 auto arena_app::drive_puppet_() -> void {
     auto& world = get_engine().get_world();
-    if (world.system<game::surface_placement_system>().is_waiting(skeleton_) || !is_player_placed_()) {
+    if (skeleton_thinks_ || world.system<game::surface_placement_system>().is_waiting(skeleton_) ||
+        !is_player_placed_()) {
         return;
     }
 
@@ -382,6 +387,16 @@ auto arena_app::handle_key_press(
         case plat::keyboard::keys::F2:
             show_colliders_ = !show_colliders_;
             break;
+        case plat::keyboard::keys::F9: {
+            auto& brains     = get_engine().get_world().system<game::brain_system>();
+            skeleton_thinks_ = !skeleton_thinks_;
+            if (skeleton_thinks_) {
+                brains.grant(skeleton_);
+            } else {
+                brains.revoke(skeleton_);
+            }
+            break;
+        }
         case plat::keyboard::keys::F8:
             if (is_player_placed_()) {
                 skeleton_worn_ = !skeleton_worn_;

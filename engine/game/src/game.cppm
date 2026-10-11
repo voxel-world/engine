@@ -12,6 +12,7 @@ export import :combat.impact;
 export import :combat.resource;
 export import :spawn.surface_placement;
 export import :spawn.fighter;
+export import :brain;
 
 import vw.asset;
 import vw.world;

@@ -100,7 +100,10 @@ auto resource_system::update(
             gain_(outcome.attacker, resource_kind::rage, rules_.rage_per_hit);
         }
         if (held_off) {
-            gain_(outcome.target, resource_kind::rage, rules_.rage_per_block);
+            gain_(
+                outcome.target, resource_kind::rage,
+                outcome.result == blow_result::parried ? rules_.rage_per_parry : rules_.rage_per_block
+            );
         }
         if (outcome.damage > 0) {
             gain_(outcome.target, resource_kind::rage, rules_.rage_per_wound);

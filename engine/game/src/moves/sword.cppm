@@ -7,6 +7,7 @@ import vw.ecs;
 import vw.world;
 import :combat.strike;
 import :combat.resource;
+import :moves.table;
 
 // см. docs/ENGINE.md#заряженный-удар-и-способности-меча
 export namespace vw::game {
@@ -20,6 +21,8 @@ enum class strike_kind : uint8 {
     heavy,
     whirl,
     pommel,
+    telegraphed,
+    telegraphed_heavy,
 };
 
 enum class whirl_phase : uint8 {
@@ -58,7 +61,9 @@ struct sword_tuning final {
     float32 whirl_cost              = 30.0f;
     float32 whirl_cooldown_seconds  = 4.0f;
     float32 pommel_cost             = 20.0f;
-    float32 pommel_cooldown_seconds = 5.0f;
+    float32 pommel_cooldown_seconds = 12.0f;
+    float32 telegraphed_heavy_multiplier = 1.7f;
+    voxel warning_color             = voxels::amber[5];
 };
 
 struct sword_moves_component final {
@@ -142,10 +147,20 @@ struct sword_moves_component final {
         return attack_facing_;
     }
 
+    [[nodiscard]] auto get_moves() const -> const move_table& {
+        return moves_;
+    }
+
+    [[nodiscard]] auto is_warning() const -> bool {
+        return warning_;
+    }
+
 private:
     friend class sword_moves_system;
 
+    move_table moves_;
     vec3f attack_facing_{0.0f, 0.0f, 0.0f};
+    float32 heavy_buffered_      = -1.0f;
     float32 swing_seconds_       = 0.0f;
     float32 lunge_seconds_       = 0.0f;
     float32 attack_buffered_     = -1.0f;
@@ -177,6 +192,8 @@ private:
     bool lunged_                 = false;
     bool hit_window_             = false;
     bool cancel_open_            = false;
+    bool hit_opened_             = false;
+    bool warning_                = false;
 };
 
 class sword_moves_system final {
@@ -187,7 +204,7 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    auto grant(ecs::entity fighter) -> void;
+    auto grant(ecs::entity fighter, const move_table& moves = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
 
     [[nodiscard]] auto tuning() -> sword_tuning& {
@@ -203,8 +220,14 @@ private:
     auto spin_whirl_(sword_moves_component& state, float32 delta_time) const -> void;
     [[nodiscard]] auto weight_of_(const sword_moves_component& state) const -> strike_weight;
 
+    struct warned_blade {
+        ecs::entity blade;
+        bool lit = false;
+    };
+
     ecs::world* world_;
     sword_tuning tuning_;
+    std::vector<warned_blade> warnings_;
 };
 
 }  // namespace vw::game

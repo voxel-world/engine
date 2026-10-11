@@ -45,13 +45,13 @@ struct bow_tuning final {
     uint32 volley_arrows                 = 5;
     float32 volley_cone_degrees          = 40.0f;
     float32 volley_multiplier            = 0.6f;
-    float32 volley_cost                  = 40.0f;
+    float32 volley_cost                  = 45.0f;
     float32 volley_cooldown_seconds      = 4.0f;
     float32 pin_windup_seconds           = 0.3f;
     float32 pin_multiplier               = 1.5f;
     float32 pin_stun_seconds             = 5.0f;
-    float32 pin_cost                     = 30.0f;
-    float32 pin_cooldown_seconds         = 5.0f;
+    float32 pin_cost                     = 35.0f;
+    float32 pin_cooldown_seconds         = 12.0f;
     float32 backstep_distance            = 150.0f;
     float32 backstep_seconds             = 0.6f;
     float32 backstep_windup_seconds      = 0.12f;
@@ -59,8 +59,8 @@ struct bow_tuning final {
     float32 backstep_pivot_height        = 13.0f;
     float32 backstep_hop_height          = 6.0f;
     float32 backstep_multiplier          = 1.0f;
-    float32 backstep_cost                = 20.0f;
-    float32 backstep_cooldown_seconds    = 6.0f;
+    float32 backstep_cost                = 15.0f;
+    float32 backstep_cooldown_seconds    = 8.0f;
 };
 
 struct bow_moves_component final {

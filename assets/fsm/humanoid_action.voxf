@@ -19,8 +19,16 @@ param pin trigger
 param bow_backstep trigger
 param punch trigger
 param punch_chain int
+param enemy_attack trigger
+param enemy_heavy trigger
 state none
 	playback loop
+	to enemy_heavy
+		on enemy_heavy
+		blend 0.08
+	to enemy_attack
+		on enemy_attack
+		blend 0.08
 	to shield_charge
 		on shield_charge
 		blend 0.05
@@ -162,6 +170,12 @@ state block
 	playback loop
 	fade_in 0.12
 	fade_out 0.15
+	to enemy_heavy
+		on enemy_heavy
+		blend 0.08
+	to enemy_attack
+		on enemy_attack
+		blend 0.08
 	to shield_charge
 		on shield_charge
 		blend 0.05
@@ -209,6 +223,12 @@ state block_impact
 	playback once
 	fade_in 0.05
 	fade_out 0.15
+	to enemy_heavy
+		on enemy_heavy
+		blend 0.08
+	to enemy_attack
+		on enemy_attack
+		blend 0.08
 	to parry
 		on parry
 		blend 0.03
@@ -444,6 +464,12 @@ state recoil
 	playback once
 	fade_in 0.03
 	fade_out 0.15
+	to enemy_heavy
+		on enemy_heavy
+		blend 0.08
+	to enemy_attack
+		on enemy_attack
+		blend 0.08
 	to none
 		on dodge
 		blend 0.05
@@ -590,6 +616,12 @@ state parry
 	playback once
 	fade_in 0.04
 	fade_out 0.15
+	to enemy_heavy
+		on enemy_heavy
+		blend 0.08
+	to enemy_attack
+		on enemy_attack
+		blend 0.08
 	to none
 		on dodge
 		blend 0.05
@@ -648,6 +680,52 @@ state bow_backstep
 	to none
 		on dodge
 		blend 0.05
+	to none
+		wait end
+		wait blend
+state enemy_attack
+	clip animations/a_humanoid_enemy_attack.voxa
+	playback once
+	fade_in 0.06
+	fade_out 0.2
+	to recoil
+		on recoil
+		blend 0.03
+	to none
+		on dodge
+		blend 0.05
+	to enemy_heavy
+		on enemy_heavy
+		blend 0.08
+	to enemy_attack
+		on enemy_attack
+		blend 0.08
+	to block
+		when block == 1
+		blend 0.12
+	to none
+		wait end
+		wait blend
+state enemy_heavy
+	clip animations/a_humanoid_enemy_heavy.voxa
+	playback once
+	fade_in 0.06
+	fade_out 0.2
+	to recoil
+		on recoil
+		blend 0.03
+	to none
+		on dodge
+		blend 0.05
+	to enemy_heavy
+		on enemy_heavy
+		blend 0.08
+	to enemy_attack
+		on enemy_attack
+		blend 0.08
+	to block
+		when block == 1
+		blend 0.12
 	to none
 		wait end
 		wait blend

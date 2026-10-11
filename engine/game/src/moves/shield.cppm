@@ -6,6 +6,7 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 import :combat.strike;
+import :moves.table;
 
 export namespace vw::game {
 
@@ -16,7 +17,8 @@ struct shield_tuning final {
     float32 charge_seconds          = 0.45f;
     float32 charge_multiplier       = 0.8f;
     float32 charge_push             = 200.0f;
-    float32 charge_gain             = 20.0f;
+    float32 charge_gain             = 30.0f;
+    float32 charge_hit_gain         = 5.0f;
     float32 charge_cooldown_seconds = 10.0f;
 };
 
@@ -44,6 +46,7 @@ struct shield_moves_component final {
 private:
     friend class shield_moves_system;
 
+    move_table moves_;
     vec3f charge_facing_{0.0f, 0.0f, 1.0f};
     float32 charge_buffered_ = -1.0f;
     float32 charge_elapsed_  = 0.0f;
@@ -62,7 +65,7 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    auto grant(ecs::entity fighter) -> void;
+    auto grant(ecs::entity fighter, const move_table& moves = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
 
     auto take_hit(ecs::entity fighter) -> bool;

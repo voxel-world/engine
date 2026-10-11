@@ -456,6 +456,7 @@ auto bow_moves_system::update(
             if (body.is_frozen()) {
                 if (frame.was_pressed(input_action::attack)) {
                     state.attack_buffered_ = remembered;
+                    state.draw_owed_       = true;
                 }
                 return;
             }
@@ -480,6 +481,7 @@ auto bow_moves_system::update(
             }
             if (frame.was_pressed(input_action::attack)) {
                 state.attack_buffered_ = bodies.tuning().input_buffer_seconds;
+                state.draw_owed_       = true;
             }
 
             const auto* dodge  = world_->try_get<dodge_component>(ent);

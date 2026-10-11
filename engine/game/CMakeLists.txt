@@ -13,6 +13,7 @@ target_sources(vw_game
             src/humanoid/dodge.cppm
             src/equipment/equipment.cppm
             src/moves/moves.cppm
+            src/moves/table.cppm
             src/moves/sword.cppm
             src/moves/shield.cppm
             src/moves/bow.cppm
@@ -24,6 +25,7 @@ target_sources(vw_game
             src/combat/resource.cppm
             src/spawn/surface_placement.cppm
             src/spawn/fighter.cppm
+            src/brain/brain.cppm
     PRIVATE
         src/game.cpp
         src/input/mapper.cpp
@@ -43,6 +45,7 @@ target_sources(vw_game
         src/combat/resource.cpp
         src/spawn/surface_placement.cpp
         src/spawn/fighter.cpp
+        src/brain/brain.cpp
 )
 
 target_link_libraries(vw_game PUBLIC vw_core vw_asset vw_ecs vw_world)

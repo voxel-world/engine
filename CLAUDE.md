@@ -32,7 +32,7 @@
   компоненты, которые ставятся в мир через `world::add_system`; порядок тика —
   в `game::install_systems`. Здесь же весь игровой ввод: привязки, кадр ввода,
   `input_mapper`. Зависит от `vw.world`, собирается без Vulkan; каталоги по
-  слоям бойца (`input/ control/ humanoid/ equipment/ moves/ combat/ spawn/`)
+  слоям бойца (`input/ control/ humanoid/ equipment/ moves/ combat/ spawn/ brain/`)
 - **vw.platform** (`engine/platform/src/`, таргет `vw_platform`) — окно, сырой
   ввод, события; GLFW и перевод его кодов живут ровно в одном `.cpp`; каталоги `input/ window/`
 - **vw.gfx** (`engine/gfx/src/`, таргет `vw_gfx`) — рендер на `vk::` через

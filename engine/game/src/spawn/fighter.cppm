@@ -8,6 +8,7 @@ import vw.world;
 import :humanoid.body;
 import :humanoid.dodge;
 import :equipment;
+import :moves.table;
 import :moves.sword;
 import :moves.shield;
 import :moves.unarmed;
@@ -84,6 +85,7 @@ struct fighter_recipe final {
     int32 health          = 100;
     float32 shield_block  = 30.0f;
     float32 shield_guard  = 120.0f;
+    move_table moves;
     combat_stats_component stats{
         .weapon_damage  = 10.0f,
         .main_attribute = 0.0f,
@@ -103,6 +105,7 @@ inline constexpr fighter_recipe skeleton_recipe{
     .health = 40,
     .shield_block = 8.0f,
     .shield_guard = 40.0f,
+    .moves  = skeleton_moves,
     .stats  = {
         .weapon_damage  = 26.0f,
         .main_attribute = 0.0f,
@@ -125,6 +128,7 @@ private:
     loadout loadout_      = loadout::unarmed;
     float32 shield_block_ = 0.0f;
     float32 shield_guard_ = 0.0f;
+    move_table moves_;
 };
 
 struct fighter_view final {
