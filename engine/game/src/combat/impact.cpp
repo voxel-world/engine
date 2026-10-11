@@ -63,26 +63,33 @@ auto impact_system::update(
             reactions.freeze(outcome.attacker, stop);
         }
 
+        const bool turned_away = outcome.result == blow_result::blocked ||
+            outcome.result == blow_result::parried || outcome.result == blow_result::guard_broken;
+        const bool jolts = heavy || outcome.crit || outcome.result == blow_result::parried ||
+            outcome.result == blow_result::guard_broken;
+
         if (auto* felt = felt_by_(outcome.target)) {
-            felt->flash_seconds_ = tuning_.flash_seconds;
-            felt->flash_left_    = tuning_.flash_seconds;
-            felt->flash_color_   = tuning_.flash_color;
-            felt->flashing_      = true;
+            if (outcome.damage > 0) {
+                felt->flash_seconds_ = tuning_.flash_seconds;
+                felt->flash_left_    = tuning_.flash_seconds;
+                felt->flash_color_   = tuning_.flash_color;
+                felt->flashing_      = true;
+            }
 
             const auto* own   = world_->try_get<ecs::transform_component>(outcome.attacker);
             const auto* their = world_->try_get<ecs::transform_component>(outcome.target);
-            if (outcome.push > 0.0f && own != nullptr && their != nullptr) {
+            if (outcome.push > 0.0f && !turned_away && own != nullptr && their != nullptr) {
                 vec3f away = their->get_position() - own->get_position();
                 away.y     = 0.0f;
                 if (math::length(away) > math::epsilon) {
                     felt->pending_push_ = math::normalize(away) * outcome.push;
                 }
             }
-            if (heavy || outcome.crit) {
+            if (jolts) {
                 felt->shake_ = 1.0f;
             }
         }
-        if (heavy || outcome.crit) {
+        if (jolts) {
             if (auto* dealt = felt_by_(outcome.attacker)) {
                 dealt->shake_ = 1.0f;
             }

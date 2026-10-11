@@ -51,7 +51,7 @@ ARMOR_BY_WEIGHT = {
     "light": {"chest": 7, "helmet": 4, "gloves": 3, "boots": 3},
 }
 
-SHIELD_BY_TIER = {1: (0.50, 60), 2: (0.62, 110), 3: (0.75, 210)}
+SHIELD_BY_TIER = {1: (30, 120), 2: (48, 190), 3: (77, 310)}
 
 SWORD_SWING_SECONDS = 0.45
 BOW_DRAW_SECONDS = 1.0
@@ -160,8 +160,8 @@ def outgoing_damage(weapon: float, attribute: float, action: float, state: float
     return (weapon + DAMAGE_PER_MAIN_ATTRIBUTE * attribute) * action * state * zone * spread * (CRIT_MULTIPLIER if crit else 1.0)
 
 
-def taken_damage(outgoing: float, armor_value: float, attacker_tier: int, shield_share: float) -> float:
-    return outgoing * (1 - shield_share) * (1 - armor_reduction(armor_value, attacker_tier))
+def taken_damage(outgoing: float, armor_value: float, attacker_tier: int, block_threshold: float) -> float:
+    return max(outgoing - block_threshold, 0.0) * (1 - armor_reduction(armor_value, attacker_tier))
 
 
 CASE_WEAPONS = (UNARMED_DAMAGE, SWORD_DAMAGE, 26.0)
@@ -172,7 +172,7 @@ CASE_SPREADS = (1 - DAMAGE_SPREAD, 1 + DAMAGE_SPREAD)
 CASE_CRITS = (False, True)
 CASE_ARMORS = (0.0, 28.0)
 CASE_TIERS = (1, 3)
-CASE_SHIELDS = (0.0, 0.5)
+CASE_SHIELDS = (0.0, 30.0)
 
 
 def formula_cases() -> str:
@@ -412,15 +412,16 @@ def block_table() -> str:
     header = ["Равный тир", "Проламывает обычный удар №", "Проламывает тяжёлый удар №", "Сквозь блок / без блока"]
     rows = []
     for tier in MVP_TIERS:
-        share, guard = SHIELD_BY_TIER[tier]
+        threshold, guard = SHIELD_BY_TIER[tier]
         hit = grown(SKELETON.hit, tier)
+        heavy = hit * HEAVY_HIT
         reduction = armor_reduction(armor(WARRIOR, tier), tier)
-        heavy_guard_loss = hit * HEAVY_HIT * share * HEAVY_GUARD_COST
+        heavy_breaks = 1 if heavy > threshold else math.ceil(guard / (heavy * HEAVY_GUARD_COST))
         rows.append([
             f"Тир {tier}",
-            str(math.ceil(guard / (hit * share))),
-            str(math.ceil(guard / heavy_guard_loss)),
-            f"{round(hit * (1 - share) * (1 - reduction))} / {round(hit * (1 - reduction))}",
+            str(math.ceil(guard / min(hit, threshold))),
+            str(heavy_breaks),
+            f"{round(max(hit - threshold, 0) * (1 - reduction))} / {round(hit * (1 - reduction))}",
         ])
     return markdown_table(header, rows)
 

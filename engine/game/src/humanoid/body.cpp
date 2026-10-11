@@ -70,9 +70,9 @@ auto heading_of(const input_frame& frame) -> control_heading {
 }
 
 humanoid_reaction_system::humanoid_reaction_system(
-    ecs::world& w
+    ecs::world& w, asset::asset_storage& assets
 )
-    : world_{&w} {}
+    : world_{&w}, assets_{&assets} {}
 
 // см. docs/ENGINE.md#удар-по-персонажу-и-смерть
 auto humanoid_reaction_system::update(
@@ -120,6 +120,18 @@ auto humanoid_reaction_system::update(
             }
         }
 
+        // см. docs/ENGINE.md#удар-по-персонажу-и-смерть
+        if (state.blow_ == blow_kind::flinch) {
+            state.blow_ = blow_kind::none;
+            if (auto clip = assets_->load_clip(asset::asset_ref{std::string{humanoid_flinch_clip}})) {
+                constexpr float32 fade_seconds = 0.06f;
+                auto layer = animation.modify_player(ent).layer(humanoid_reaction_layer);
+                layer.blend_to(std::move(clip));
+                layer.set_loop_mode(asset::animation_loop_mode::once);
+                layer.set_fade_out(asset::transition{.duration = fade_seconds});
+                layer.play(asset::transition{.duration = fade_seconds});
+            }
+        }
         if (state.blow_ != blow_kind::none) {
             state.struck_              = true;
             state.jump_buffered_       = -1.0f;
@@ -134,6 +146,11 @@ auto humanoid_reaction_system::update(
         }
         if (state.dead_) {
             state.body_locked_ = true;
+            state.stun_left_   = 0.0f;
+        } else if (state.stun_left_ > 0.0f) {
+            state.stun_left_ -= delta_time;
+            state.body_locked_         = state.stun_left_ > 0.0f;
+            state.body_locked_seconds_ = 0.0f;
         } else if (state.body_locked_) {
             state.body_locked_seconds_ += delta_time;
             state.body_locked_ = state.body_locked_seconds_ <= longest_lock_seconds;
@@ -142,14 +159,27 @@ auto humanoid_reaction_system::update(
 }
 
 auto humanoid_reaction_system::stagger(
-    ecs::entity fighter
+    ecs::entity fighter, float32 stun_seconds
 ) -> bool {
     auto* state = world_->try_get<humanoid_component>(fighter);
     if (state == nullptr || state->dead_) {
         return false;
     }
+    state->stun_left_ = std::max(state->stun_left_, stun_seconds);
     ++state->staggers_;
     state->blow_ = blow_kind::stagger;
+    return true;
+}
+
+auto humanoid_reaction_system::flinch(
+    ecs::entity fighter
+) -> bool {
+    auto* state = world_->try_get<humanoid_component>(fighter);
+    if (state == nullptr || state->dead_ || state->blow_ != blow_kind::none) {
+        return false;
+    }
+    ++state->flinches_;
+    state->blow_ = blow_kind::flinch;
     return true;
 }
 

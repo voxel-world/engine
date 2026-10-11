@@ -48,10 +48,11 @@ struct sword_tuning final {
     std::array<float32, 3> chain_multipliers{1.0f, 1.0f, 1.5f};
     float32 overhead_multiplier     = 1.0f;
     float32 heavy_multiplier        = 2.0f;
-    float32 whirl_multiplier        = 1.2f;
+    float32 whirl_multiplier        = 1.3f;
     float32 pommel_multiplier       = 0.5f;
     float32 finisher_push           = 250.0f;
     float32 whirl_push              = 350.0f;
+    float32 recoil_seconds          = 0.36f;
 };
 
 struct sword_moves_component final {
@@ -107,6 +108,14 @@ struct sword_moves_component final {
         return whirl_count_;
     }
 
+    [[nodiscard]] auto is_recoiling() const -> bool {
+        return recoil_left_ > 0.0f;
+    }
+
+    [[nodiscard]] auto get_recoil_count() const -> uint32 {
+        return recoil_count_;
+    }
+
     [[nodiscard]] auto get_pommel_count() const -> uint32 {
         return pommel_count_;
     }
@@ -136,12 +145,14 @@ private:
     float32 charge_seconds_      = 0.0f;
     float32 whirl_spin_elapsed_  = -1.0f;
     float32 whirl_turn_          = 0.0f;
+    float32 recoil_left_         = 0.0f;
     uint32 swing_count_          = 0;
     uint32 chain_step_           = 0;
     uint32 charge_count_         = 0;
     uint32 heavy_strike_count_   = 0;
     uint32 whirl_count_          = 0;
     uint32 pommel_count_         = 0;
+    uint32 recoil_count_         = 0;
     strike_kind strike_          = strike_kind::none;
     whirl_phase whirl_phase_     = whirl_phase::none;
     bool charge_watch_           = false;

@@ -551,6 +551,37 @@ auto health_bar(const ecs::world& world, const char* name, ecs::entity fighter) 
         : 0.0f;
     const std::string label = std::format("{} {}/{}", name, vigor.get_health(), vigor.get_max_health());
     ImGui::ProgressBar(share, ImVec2(260.0f, 0.0f), label.c_str());
+
+    const auto* guard = world.try_get<game::guard_component>(fighter);
+    if (guard == nullptr) {
+        return;
+    }
+    const std::string held = std::format(
+        "guard {:.0f}/{:.0f}{}", guard->get_durability(), guard->get_max_durability(),
+        guard->is_broken() ? "  BROKEN" : guard->is_raised() ? "  up" : ""
+    );
+    ImGui::ProgressBar(
+        guard->get_durability() / guard->get_max_durability(), ImVec2(260.0f, 0.0f), held.c_str()
+    );
+}
+
+auto result_name(game::blow_result result) -> const char* {
+    switch (result) {
+        case game::blow_result::killed:
+            return ", KILLED";
+        case game::blow_result::staggered:
+            return ", staggered";
+        case game::blow_result::blocked:
+            return ", blocked";
+        case game::blow_result::parried:
+            return ", PARRIED";
+        case game::blow_result::guard_broken:
+            return ", GUARD BROKEN";
+        case game::blow_result::ignored:
+        case game::blow_result::hurt:
+            break;
+    }
+    return "";
 }
 
 auto render_debug_hud(
@@ -598,10 +629,7 @@ auto render_debug_hud(
     if (last_blow.result != game::blow_result::ignored) {
         ImGui::Text(
             "Last blow: %d to the %s%s%s", last_blow.damage, zone_name(last_blow.zone),
-            last_blow.crit ? ", CRIT" : "",
-            last_blow.result == game::blow_result::killed      ? ", KILLED"
-                : last_blow.result == game::blow_result::staggered ? ", staggered"
-                                                                   : ""
+            last_blow.crit ? ", CRIT" : "", result_name(last_blow.result)
         );
     }
     if (!world.system<game::surface_placement_system>().is_waiting(player)) {

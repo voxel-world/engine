@@ -47,6 +47,11 @@ auto fighter_system::spawn(
         world_->modify(fighter).with<control_component>();
     }
     world_->system<combat_system>().enlist(fighter, recipe.side, recipe.health, recipe.stats);
+    {
+        auto& made         = world_->get<fighter_component>(fighter);
+        made.shield_block_ = recipe.shield_block;
+        made.shield_guard_ = recipe.shield_guard;
+    }
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);
     }
@@ -70,6 +75,11 @@ auto fighter_system::give(
             break;
         case item_kind::shield:
             world_->system<shield_moves_system>().grant(fighter);
+            if (const auto* made = world_->try_get<fighter_component>(fighter)) {
+                world_->system<combat_system>().shield(
+                    fighter, made->shield_block_, made->shield_guard_
+                );
+            }
             world_->modify(hands.get_item_entity(hand_side::left))
                 .with(hurtbox_component{fighter, body_zone::shield, hurtbox_shape::authored});
             break;
@@ -90,6 +100,7 @@ auto fighter_system::arm(
 
     world_->system<sword_moves_system>().revoke(fighter);
     world_->system<shield_moves_system>().revoke(fighter);
+    world_->system<combat_system>().unshield(fighter);
     world_->system<bow_moves_system>().revoke(fighter);
     world_->system<equipment_system>().put_away(fighter);
 

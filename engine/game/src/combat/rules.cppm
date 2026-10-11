@@ -22,6 +22,14 @@ struct combat_rules final {
     float32 crit_multiplier     = 2.0f;
     float32 head_multiplier     = 1.5f;
     float32 limb_multiplier     = 0.75f;
+    float32 guard_cone_degrees        = 120.0f;
+    float32 heavy_guard_cost          = 2.0f;
+    float32 guard_regen_per_second    = 15.0f;
+    float32 guard_rearm_share         = 0.5f;
+    float32 guard_break_stun_seconds  = 1.0f;
+    float32 parry_window_seconds      = 0.2f;
+    float32 parry_rearm_seconds       = 0.5f;
+    float32 parry_stun_seconds        = 0.8f;
 };
 
 struct attack_numbers final {
@@ -37,7 +45,7 @@ struct attack_numbers final {
 struct defense_numbers final {
     float32 armor        = 0.0f;
     uint32 attacker_tier = 1;
-    float32 shield_share = 0.0f;
+    float32 block_threshold = 0.0f;
 };
 
 [[nodiscard]] auto health_of(const combat_rules& rules, float32 vitality) -> float32;
@@ -105,6 +113,60 @@ private:
     int32 max_health_ = 1;
 };
 
+// см. docs/ENGINE.md#блок-и-парирование
+struct guard_component final {
+    [[nodiscard]] auto get_threshold() const -> float32 {
+        return threshold_;
+    }
+
+    [[nodiscard]] auto get_durability() const -> float32 {
+        return durability_;
+    }
+
+    [[nodiscard]] auto get_max_durability() const -> float32 {
+        return max_durability_;
+    }
+
+    [[nodiscard]] auto is_raised() const -> bool {
+        return raised_;
+    }
+
+    [[nodiscard]] auto is_broken() const -> bool {
+        return broken_;
+    }
+
+    [[nodiscard]] auto can_parry(float32 window_seconds) const -> bool {
+        return raised_ && parry_armed_ && raised_seconds_ <= window_seconds;
+    }
+
+    [[nodiscard]] auto get_blocks() const -> uint32 {
+        return blocks_;
+    }
+
+    [[nodiscard]] auto get_parries() const -> uint32 {
+        return parries_;
+    }
+
+    [[nodiscard]] auto get_breaks() const -> uint32 {
+        return breaks_;
+    }
+
+private:
+    friend class combat_system;
+
+    float32 threshold_       = 0.0f;
+    float32 durability_      = 0.0f;
+    float32 max_durability_  = 0.0f;
+    float32 raised_seconds_  = 0.0f;
+    float32 lowered_seconds_ = std::numeric_limits<float32>::max();
+    uint32 blocks_           = 0;
+    uint32 parries_          = 0;
+    uint32 breaks_           = 0;
+    bool raised_             = false;
+    bool broken_             = false;
+    bool parry_armed_        = false;
+};
+
 struct blow final {
     ecs::entity attacker;
     ecs::entity target;
@@ -114,6 +176,7 @@ struct blow final {
     vec3f point{0.0f, 0.0f, 0.0f};
     float32 push = 0.0f;
     bool ranged  = false;
+    bool recoils = false;
 };
 
 enum class blow_result : uint8 {
@@ -121,6 +184,9 @@ enum class blow_result : uint8 {
     hurt,
     staggered,
     killed,
+    blocked,
+    parried,
+    guard_broken,
 };
 
 struct blow_outcome final {
@@ -134,6 +200,7 @@ struct blow_outcome final {
     vec3f point{0.0f, 0.0f, 0.0f};
     float32 push = 0.0f;
     bool ranged  = false;
+    bool recoils = false;
 };
 
 class combat_system final {
@@ -148,6 +215,11 @@ public:
         -> void;
     auto land(const blow& struck) -> blow_outcome;
     auto restore(ecs::entity fighter) -> void;
+
+    auto shield(ecs::entity fighter, float32 threshold, float32 durability) -> void;
+    auto unshield(ecs::entity fighter) -> void;
+    auto hold_guard(ecs::entity fighter, bool raised) -> bool;
+    auto break_guard(ecs::entity fighter) -> bool;
     auto reseed(uint32 seed) -> void;
 
     [[nodiscard]] auto outcomes() const -> std::span<const blow_outcome> {
@@ -160,12 +232,17 @@ public:
 
 private:
     [[nodiscard]] auto settle_(const blow& struck) -> blow_outcome;
+    [[nodiscard]] auto faces_(ecs::entity guarding, ecs::entity attacker) const -> bool;
+    auto wear_guard_(guard_component& guard, float32 outgoing, strike_power power) const -> bool;
+    [[nodiscard]] auto knocks_down_(const guard_component& guard, float32 outgoing, strike_power power) const
+        -> bool;
 
     ecs::world* world_;
     combat_rules rules_;
     std::mt19937 dice_{7};
     std::vector<blow_outcome> outcomes_;
     std::vector<blow_outcome> landed_;
+    std::vector<ecs::entity> bounced_;
 };
 
 }  // namespace vw::game

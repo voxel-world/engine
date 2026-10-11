@@ -96,12 +96,14 @@ struct strike_touch final {
     float32 multiplier = 1.0f;
     strike_power power = strike_power::light;
     float32 push       = 0.0f;
+    bool recoils       = false;
 };
 
 struct strike_weight final {
     float32 multiplier = 1.0f;
     strike_power power = strike_power::light;
     float32 push       = 0.0f;
+    bool recoils       = false;
 };
 
 struct strike_component final {

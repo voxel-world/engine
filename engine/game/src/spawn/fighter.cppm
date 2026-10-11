@@ -30,6 +30,8 @@ struct fighter_recipe final {
     bool dodges           = true;
     faction side          = faction::players;
     int32 health          = 100;
+    float32 shield_block  = 30.0f;
+    float32 shield_guard  = 120.0f;
     combat_stats_component stats{
         .weapon_damage  = 10.0f,
         .main_attribute = 0.0f,
@@ -47,6 +49,8 @@ inline constexpr fighter_recipe skeleton_recipe{
     .dodges = false,
     .side   = faction::undead,
     .health = 40,
+    .shield_block = 8.0f,
+    .shield_guard = 40.0f,
     .stats  = {
         .weapon_damage  = 26.0f,
         .main_attribute = 0.0f,
@@ -66,7 +70,9 @@ struct fighter_component final {
 private:
     friend class fighter_system;
 
-    loadout loadout_ = loadout::unarmed;
+    loadout loadout_      = loadout::unarmed;
+    float32 shield_block_ = 0.0f;
+    float32 shield_guard_ = 0.0f;
 };
 
 struct fighter_view final {
@@ -86,6 +92,10 @@ struct fighter_view final {
 
     [[nodiscard]] auto sword() const -> const sword_moves_component& {
         return part_<sword_moves_component>();
+    }
+
+    [[nodiscard]] auto guard() const -> const guard_component& {
+        return part_<guard_component>();
     }
 
     [[nodiscard]] auto shield() const -> const shield_moves_component& {

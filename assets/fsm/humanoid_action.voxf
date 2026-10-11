@@ -11,6 +11,7 @@ param charging int
 param whirl trigger
 param whirl_phase int
 param pommel trigger
+param recoil trigger
 state none
 	playback loop
 	to whirl
@@ -42,6 +43,9 @@ state attack_1
 	playback once
 	fade_in 0.06
 	fade_out 0.2
+	to recoil
+		on recoil
+		blend 0.03
 	to charge
 		when charging == 1
 		blend 0.1
@@ -73,6 +77,9 @@ state attack_2
 	playback once
 	fade_in 0.06
 	fade_out 0.2
+	to recoil
+		on recoil
+		blend 0.03
 	to whirl
 		on whirl
 		blend 0.08
@@ -101,6 +108,9 @@ state attack_3
 	playback once
 	fade_in 0.06
 	fade_out 0.2
+	to recoil
+		on recoil
+		blend 0.03
 	to whirl
 		on whirl
 		blend 0.08
@@ -268,6 +278,9 @@ state charged
 	playback once
 	fade_in 0.04
 	fade_out 0.2
+	to recoil
+		on recoil
+		blend 0.03
 	to none
 		on dodge
 		blend 0.05
@@ -347,6 +360,33 @@ state pommel
 	playback once
 	fade_in 0.05
 	fade_out 0.2
+	to recoil
+		on recoil
+		blend 0.03
+	to none
+		on dodge
+		blend 0.05
+	to whirl
+		on whirl
+		blend 0.08
+	to pommel
+		on pommel
+		blend 0.06
+	to attack_1
+		on attack
+		when attack_chain == 1
+		blend 0.08
+	to block
+		when block == 1
+		blend 0.12
+	to none
+		wait end
+		wait blend
+state recoil
+	clip animations/a_humanoid_attack_recoil.voxa
+	playback once
+	fade_in 0.03
+	fade_out 0.15
 	to none
 		on dodge
 		blend 0.05

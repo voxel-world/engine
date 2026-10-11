@@ -10,6 +10,7 @@ namespace {
 
 constexpr float32 longest_swing_seconds = 2.0f;
 constexpr uint32 chain_length           = 3;
+constexpr uint32 swings_per_strike      = 64;
 
 auto wrapped_radians(float32 angle) -> float32 {
     return std::atan2(std::sin(angle), std::cos(angle));
@@ -192,22 +193,45 @@ auto sword_moves_system::spin_whirl_(
     state.whirl_turn_ = -2.0f * std::numbers::pi_v<float32> * turned_so_far;
 }
 
+namespace {
+
+// см. docs/ENGINE.md#заряженный-удар-и-способности-меча
+auto whirl_turn_of(const sword_moves_component& state) -> uint32 {
+    if (state.get_strike() != strike_kind::whirl) {
+        return 0;
+    }
+    const float32 turns = std::abs(state.get_whirl_turn_degrees()) / 360.0f;
+    return std::min(static_cast<uint32>(turns), swings_per_strike - 1);
+}
+
+}  // namespace
+
 auto sword_moves_system::weight_of_(
     const sword_moves_component& state
 ) const -> strike_weight {
     switch (state.strike_) {
         case strike_kind::overhead:
-            return {.multiplier = tuning_.overhead_multiplier, .power = strike_power::light};
+            return {
+                .multiplier = tuning_.overhead_multiplier,
+                .power      = strike_power::light,
+                .recoils    = true,
+            };
         case strike_kind::heavy:
             return {.multiplier = tuning_.heavy_multiplier, .power = strike_power::heavy};
         case strike_kind::whirl:
             return {
                 .multiplier = tuning_.whirl_multiplier,
                 .power      = strike_power::light,
-                .push       = tuning_.whirl_push,
+                .push       = static_cast<float32>(whirl_turn_of(state)) + 1.0f >= tuning_.whirl_turns
+                    ? tuning_.whirl_push
+                    : 0.0f,
             };
         case strike_kind::pommel:
-            return {.multiplier = tuning_.pommel_multiplier, .power = strike_power::heavy};
+            return {
+                .multiplier = tuning_.pommel_multiplier,
+                .power      = strike_power::heavy,
+                .recoils    = true,
+            };
         case strike_kind::none:
         case strike_kind::light:
             break;
@@ -217,6 +241,7 @@ auto sword_moves_system::weight_of_(
         .multiplier = tuning_.chain_multipliers[std::min(step, tuning_.chain_multipliers.size() - 1)],
         .power      = strike_power::light,
         .push       = state.chain_step_ >= chain_length ? tuning_.finisher_push : 0.0f,
+        .recoils    = true,
     };
 }
 
@@ -281,6 +306,21 @@ auto sword_moves_system::update(
                 drop_charge_(state);
                 forget_presses();
             }
+
+            // см. docs/ENGINE.md#блок-и-парирование
+            for (const auto& outcome : world_->system<combat_system>().outcomes()) {
+                if (outcome.attacker != ent || !outcome.recoils || outcome.ranged) {
+                    continue;
+                }
+                end_swing_(state);
+                drop_charge_(state);
+                forget_presses();
+                state.chain_step_  = 0;
+                state.recoil_left_ = tuning_.recoil_seconds;
+                ++state.recoil_count_;
+                machines.modify(ent).fire_trigger("recoil");
+            }
+            state.recoil_left_ = std::max(state.recoil_left_ - delta_time, 0.0f);
 
             if (frame.was_pressed(input_action::attack)) {
                 state.attack_buffered_ = body_tuning.input_buffer_seconds;
@@ -358,7 +398,7 @@ auto sword_moves_system::update(
             }
 
             const bool strike_allowed = !dodging && !locked && !state.charging_ &&
-                (!state.swinging_ || state.cancel_open_);
+                state.recoil_left_ <= 0.0f && (!state.swinging_ || state.cancel_open_);
             const bool ability_allowed =
                 strike_allowed && body.get_air_state() == air_state::ground;
             if (state.whirl_buffered_ >= 0.0f && ability_allowed) {
@@ -404,7 +444,7 @@ auto sword_moves_system::update(
             orders.stance    = orders.stance || state.charging_;
             orders.striking  = orders.striking || state.swinging_;
             orders.winding   = orders.winding || state.charging_;
-            orders.busy      = orders.busy || state.swinging_ || state.charging_;
+            orders.busy      = orders.busy || state.swinging_ || state.charging_ || state.recoil_left_ > 0.0f;
             orders.committed = orders.committed || state.hit_window_;
 
             const vec3f still{0.0f, 0.0f, 0.0f};
@@ -469,8 +509,8 @@ auto sword_moves_system::update(
 
             if (const auto* hands = world_->try_get<equipment_component>(ent)) {
                 world_->system<strike_system>().swing(
-                    hands->get_item_entity(hand_side::right), state.hit_window_, state.swing_count_,
-                    weight_of_(state),
+                    hands->get_item_entity(hand_side::right), state.hit_window_,
+                    state.swing_count_ * swings_per_strike + whirl_turn_of(state), weight_of_(state),
                     state.strike_ == strike_kind::pommel ? pommel_box_name : blade_box_name
                 );
             }

@@ -831,7 +831,7 @@ TEST_CASE("the damage formula agrees with the balance calculator on every stored
             .crit              = crit != 0,
         });
         const float32 ours_taken = game::taken_damage(
-            rules, ours, {.armor = armor, .attacker_tier = tier, .shield_share = shield}
+            rules, ours, {.armor = armor, .attacker_tier = tier, .block_threshold = shield}
         );
         INFO("case " << checked);
         REQUIRE(ours == Catch::Approx(outgoing).epsilon(1.0e-4));
@@ -1064,8 +1064,9 @@ TEST_CASE("the whirl throws back the fighter it cuts, once the blow lets go", "[
     REQUIRE(d.f.world.get<game::impact_component>(target).get_pushes() == 0);
     REQUIRE(along() == Catch::Approx(stood_at).margin(0.5F));
 
+    d.f.ticks_until([&] { return !d.f.state().sword().is_swinging(); });
     d.f.run_for(0.5F);
-    REQUIRE(d.f.world.get<game::impact_component>(target).get_pushes() >= 1);
+    REQUIRE(d.f.world.get<game::impact_component>(target).get_pushes() == 1);
     REQUIRE(along() > stood_at + 3.0F);
 }
 
@@ -1232,4 +1233,314 @@ TEST_CASE("the pommel reaches a fighter standing at arm's length", "[game][strik
         INFO("ahead " << ahead);
         REQUIRE(d.blade().get_touch_count() == 1);
     }
+}
+
+namespace {
+
+auto guarded_ahead(duel& d, float32 ahead) -> ecs::entity {
+    const auto target = undead_ahead(d, ahead);
+    auto& combat      = d.f.world.system<game::combat_system>();
+    combat.shield(target, 8.0F, 40.0F);
+    REQUIRE(combat.hold_guard(target, true));
+    d.f.run_for(0.3F);
+    return target;
+}
+
+auto raise_shield(duel& d) -> void {
+    d.f.mapper().button(mouse::buttons::RIGHT, true);
+    d.f.ticks_until([&] { return d.f.state().guard().is_raised(); });
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#блок-и-парирование
+TEST_CASE("a raised shield takes a blow from the front up to its threshold and does not see one from behind", "[game][guard]") {
+    duel d;
+    without_luck(d);
+    const auto target = guarded_ahead(d, 60.0F);
+    auto& combat      = d.f.world.system<game::combat_system>();
+    const auto guard  = [&]() -> const game::guard_component& {
+        return d.f.world.get<game::guard_component>(target);
+    };
+
+    const auto front = combat.land({.attacker = d.f.player, .target = target});
+    REQUIRE(front.result == game::blow_result::blocked);
+    REQUIRE(front.damage == 2);
+    REQUIRE(guard().get_durability() == 32.0F);
+    REQUIRE(game::fighter_view{d.f.world, target}.body().get_staggers() == 0);
+
+    const auto weak = combat.land({.attacker = d.f.player, .target = target, .action_multiplier = 0.5F});
+    REQUIRE(weak.result == game::blow_result::blocked);
+    REQUIRE(weak.damage == 0);
+    REQUIRE(guard().get_durability() == Catch::Approx(27.0F).margin(0.3F));
+    REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 38);
+
+    d.f.world.system<ecs::transform_system>().modify(target).set_rotation(math::quat_look_y(d.look()));
+    d.f.run_for(0.1F);
+    const float32 held = guard().get_durability();
+    const auto behind  = combat.land({.attacker = d.f.player, .target = target});
+    REQUIRE(behind.result == game::blow_result::staggered);
+    REQUIRE(behind.damage == 10);
+    REQUIRE(guard().get_durability() == held);
+}
+
+TEST_CASE("the fifth plain blow of a skeleton breaks the guard, and the shield stays down until half is back", "[game][guard]") {
+    duel d;
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    raise_shield(d);
+    d.f.run_for(0.3F);
+
+    for (int32 blow = 1; blow <= 4; ++blow) {
+        const auto held = combat.land({.attacker = skeleton, .target = d.f.player});
+        INFO("blow " << blow);
+        REQUIRE(held.result == game::blow_result::blocked);
+        REQUIRE(held.damage == 0);
+    }
+    REQUIRE(d.f.state().vigor().get_health() == 100);
+    REQUIRE(d.f.state().guard().get_durability() > 0.0F);
+    REQUIRE(d.f.state().guard().get_durability() < 26.0F);
+
+    const auto last = combat.land({.attacker = skeleton, .target = d.f.player});
+    REQUIRE(last.result == game::blow_result::guard_broken);
+    REQUIRE(last.damage == 0);
+    REQUIRE(d.f.state().guard().is_broken());
+    REQUIRE_FALSE(d.f.state().guard().is_raised());
+    REQUIRE(d.f.state().body().get_stun_seconds_left() == Catch::Approx(1.0F));
+
+    d.f.run_for(0.5F);
+    REQUIRE(d.f.state().body().is_body_locked());
+    REQUIRE_FALSE(d.f.state().shield().is_guarding());
+    d.f.run_for(0.7F);
+    REQUIRE_FALSE(d.f.state().body().is_body_locked());
+    REQUIRE(d.f.state().guard().is_broken());
+    REQUIRE_FALSE(d.f.state().shield().is_guarding());
+    REQUIRE_FALSE(d.f.state().body().is_in_stance());
+
+    d.f.run_for(1.2F);
+    REQUIRE(d.f.state().guard().is_broken());
+    d.f.run_for(2.0F);
+    REQUIRE_FALSE(d.f.state().guard().is_broken());
+    REQUIRE(d.f.state().shield().is_guarding());
+    REQUIRE(d.f.state().body().is_in_stance());
+    const float32 kept = d.f.state().guard().get_durability();
+    d.f.run_for(0.5F);
+    REQUIRE(d.f.state().guard().get_durability() == kept);
+}
+
+TEST_CASE("a heavy blow above the threshold knocks the shield down at once; below it the shield holds at double cost", "[game][guard]") {
+    duel d;
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    raise_shield(d);
+    d.f.run_for(0.3F);
+
+    const auto held = combat.land(
+        {.attacker = skeleton, .target = d.f.player, .power = game::strike_power::heavy}
+    );
+    REQUIRE(held.result == game::blow_result::blocked);
+    REQUIRE(held.damage == 0);
+    REQUIRE(d.f.state().guard().get_durability() == Catch::Approx(68.0F).margin(3.0F));
+
+    const auto knocked = combat.land({
+        .attacker          = skeleton,
+        .target            = d.f.player,
+        .action_multiplier = 1.7F,
+        .power             = game::strike_power::heavy,
+    });
+    REQUIRE(knocked.result == game::blow_result::guard_broken);
+    REQUIRE(knocked.damage >= 8);
+    REQUIRE(knocked.damage <= 11);
+    REQUIRE(d.f.state().guard().get_durability() == 0.0F);
+    REQUIRE(d.f.state().guard().is_broken());
+}
+
+TEST_CASE("a plain blow above the threshold lets the excess through and leaves the shield up", "[game][guard]") {
+    duel d;
+    without_luck(d);
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    auto stats          = d.f.world.get<game::combat_stats_component>(skeleton);
+    stats.weapon_damage = 40.0F;
+    d.f.world.modify(skeleton).with(game::combat_stats_component{stats});
+    raise_shield(d);
+    d.f.run_for(0.3F);
+
+    const auto through = combat.land({.attacker = skeleton, .target = d.f.player});
+    REQUIRE(through.result == game::blow_result::blocked);
+    REQUIRE(through.damage >= 5);
+    REQUIRE(through.damage <= 9);
+    REQUIRE(d.f.state().guard().get_durability() == 90.0F);
+    REQUIRE(d.f.state().guard().is_raised());
+    REQUIRE(d.f.state().body().get_flinches() == 1);
+    REQUIRE(d.f.state().body().get_staggers() == 0);
+}
+
+TEST_CASE("a shield raised just before the blow turns away whatever it could have blocked", "[game][guard]") {
+    duel d;
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    const auto strike   = [&](game::strike_power power = game::strike_power::light, float32 multiplier = 1.0F) {
+        return combat.land({
+            .attacker = skeleton, .target = d.f.player, .action_multiplier = multiplier, .power = power,
+        });
+    };
+    const auto lower_and_raise = [&](float32 rest_seconds) {
+        d.f.mapper().button(mouse::buttons::RIGHT, false);
+        d.f.run_for(rest_seconds);
+        raise_shield(d);
+    };
+
+    raise_shield(d);
+    const auto turned_away = strike();
+    REQUIRE(turned_away.result == game::blow_result::parried);
+    REQUIRE(turned_away.damage == 0);
+    REQUIRE(turned_away.recoils);
+    REQUIRE(d.f.state().vigor().get_health() == 100);
+    REQUIRE(d.f.state().guard().get_durability() == 120.0F);
+    REQUIRE(d.f.state().guard().get_parries() == 1);
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.body().get_stun_seconds_left() == Catch::Approx(0.8F));
+
+    REQUIRE(strike().result == game::blow_result::blocked);
+
+    lower_and_raise(0.1F);
+    REQUIRE(strike().result == game::blow_result::blocked);
+
+    lower_and_raise(0.7F);
+    d.f.run_for(0.3F);
+    REQUIRE(strike().result == game::blow_result::blocked);
+
+    lower_and_raise(4.0F);
+    REQUIRE(strike(game::strike_power::heavy).result == game::blow_result::parried);
+    REQUIRE(d.f.state().guard().get_parries() == 2);
+
+    lower_and_raise(0.7F);
+    REQUIRE(strike(game::strike_power::heavy, 1.7F).result == game::blow_result::guard_broken);
+    REQUIRE(d.f.state().guard().get_parries() == 2);
+}
+
+TEST_CASE("a plain swing bounces off a raised shield; the whirl goes through it", "[game][guard]") {
+    duel d;
+    without_luck(d);
+    const auto target = guarded_ahead(d, 18.0F);
+
+    d.f.click();
+    std::set<std::string> states;
+    d.f.ticks_until([&] {
+        states.insert(std::string{d.f.action_state()});
+        return d.f.state().sword().get_recoil_count() == 1;
+    });
+    REQUIRE(d.f.state().sword().get_recoil_count() == 1);
+    REQUIRE(d.blade().get_touch_count() == 1);
+    REQUIRE_FALSE(d.f.state().sword().is_swinging());
+    REQUIRE(d.f.state().sword().is_recoiling());
+    REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 38);
+
+    d.f.click();
+    d.f.run_for(0.1F);
+    states.insert(std::string{d.f.action_state()});
+    REQUIRE(d.f.state().sword().get_swing_count() == 1);
+    REQUIRE(states.contains("recoil"));
+
+    d.f.run_for(0.6F);
+    REQUIRE_FALSE(d.f.state().sword().is_recoiling());
+
+    d.f.tap(keys::Q);
+    d.f.ticks_until([&] { return d.blade().get_touch_count() >= 2; });
+    d.f.run_for(0.2F);
+    REQUIRE(d.blade().get_touch_count() >= 2);
+    REQUIRE(d.f.state().sword().get_recoil_count() == 1);
+    REQUIRE(d.f.state().sword().is_swinging());
+}
+
+TEST_CASE("an arrow in a raised shield wears the guard and wounds nobody", "[game][guard]") {
+    duel d;
+    without_luck(d);
+    const auto target = guarded_ahead(d, 60.0F);
+    auto& combat      = d.f.world.system<game::combat_system>();
+    const game::blow arrow{
+        .attacker = d.f.player,
+        .target   = target,
+        .zone     = game::body_zone::shield,
+        .ranged   = true,
+    };
+
+    const auto caught = combat.land(arrow);
+    REQUIRE(caught.result == game::blow_result::blocked);
+    REQUIRE(caught.damage == 0);
+    REQUIRE(d.f.world.get<game::guard_component>(target).get_durability() == 32.0F);
+    REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 40);
+
+    REQUIRE(combat.hold_guard(target, false) == false);
+    REQUIRE(combat.land(arrow).result == game::blow_result::ignored);
+}
+
+TEST_CASE("the whirl cuts once every turn and all but fells a skeleton that takes every turn", "[game][strike]") {
+    duel d;
+    without_luck(d);
+    without_stop(d);
+    const auto target = undead_ahead(d, 16.0F);
+    d.f.tuning().sword().whirl_push = 0.0F;
+    d.f.run_for(0.3F);
+
+    d.f.tap(keys::Q);
+    d.f.ticks_until([&] { return d.f.state().sword().get_whirl_count() == 1; });
+    d.f.ticks_until([&] { return !d.f.state().sword().is_swinging(); });
+
+    REQUIRE(d.blade().get_touch_count() == 3);
+    REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() <= 3);
+}
+
+TEST_CASE("the pommel bounces off a shield", "[game][guard]") {
+    duel d;
+    without_luck(d);
+    static_cast<void>(guarded_ahead(d, 16.0F));
+    d.f.tap(keys::E);
+    d.f.ticks_until([&] { return d.f.state().sword().get_recoil_count() == 1; });
+    REQUIRE(d.f.state().sword().get_pommel_count() == 1);
+    REQUIRE(d.f.state().sword().get_recoil_count() == 1);
+}
+
+TEST_CASE("a blow that does not stagger still makes the body flinch, and nothing is interrupted", "[game][blow]") {
+    duel d;
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    d.f.world.system<game::impact_system>().tuning().light_stop_seconds = 0.0F;
+    d.f.run_for(0.3F);
+
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().sword().is_swinging(); });
+    REQUIRE(combat.land({.attacker = skeleton, .target = d.f.player}).result == game::blow_result::hurt);
+    d.f.tick();
+    d.f.tick();
+
+    REQUIRE(d.f.state().body().get_flinches() == 1);
+    REQUIRE(d.f.state().body().get_staggers() == 0);
+    REQUIRE_FALSE(d.f.state().body().is_struck());
+    REQUIRE(d.f.state().sword().is_swinging());
+    const auto& layers = d.f.world.get<ecs::animation_player_component>(d.f.player);
+    REQUIRE(layers.has_layer(game::humanoid_reaction_layer));
+    REQUIRE(layers.get_layer(game::humanoid_reaction_layer).is_active());
+    REQUIRE(layers.get_layer(game::humanoid_reaction_layer).clip->get_track("body") != nullptr);
+    REQUIRE(layers.get_layer(game::humanoid_reaction_layer).clip->get_track("hand_right") == nullptr);
+
+    d.f.run_for(1.0F);
+    REQUIRE_FALSE(layers.get_layer(game::humanoid_reaction_layer).is_active());
+}
+
+TEST_CASE("after a bounce the next strike starts the chain over and its clip plays", "[game][guard]") {
+    duel d;
+    without_luck(d);
+    static_cast<void>(guarded_ahead(d, 18.0F));
+
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().sword().get_recoil_count() == 1; });
+    d.f.ticks_until([&] { return !d.f.state().sword().is_recoiling(); });
+    REQUIRE(d.f.action_state() == "recoil");
+
+    d.f.click();
+    d.f.ticks_until([&] { return d.f.state().sword().get_swing_count() == 2; });
+    d.f.run_for(0.1F);
+    REQUIRE(d.f.state().sword().get_chain_step() == 1);
+    REQUIRE(d.f.action_state() == "attack_1");
 }

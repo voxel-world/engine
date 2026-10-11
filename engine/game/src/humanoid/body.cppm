@@ -18,6 +18,8 @@ inline constexpr std::string_view humanoid_prefab = "p_humanoid";
 
 inline constexpr std::size_t humanoid_locomotion_layer = 0;
 inline constexpr std::size_t humanoid_action_layer     = 1;
+inline constexpr std::size_t humanoid_reaction_layer   = 2;
+inline constexpr std::string_view humanoid_flinch_clip = "animations/a_humanoid_flinch.voxa";
 
 enum class air_state : uint8 {
     ground,
@@ -27,6 +29,7 @@ enum class air_state : uint8 {
 
 enum class blow_kind : uint8 {
     none,
+    flinch,
     stagger,
     death,
 };
@@ -160,6 +163,10 @@ struct humanoid_component final {
         return dead_;
     }
 
+    [[nodiscard]] auto get_stun_seconds_left() const -> float32 {
+        return stun_left_;
+    }
+
     [[nodiscard]] auto is_frozen() const -> bool {
         return frozen_;
     }
@@ -174,6 +181,10 @@ struct humanoid_component final {
 
     [[nodiscard]] auto get_staggers() const -> uint32 {
         return staggers_;
+    }
+
+    [[nodiscard]] auto get_flinches() const -> uint32 {
+        return flinches_;
     }
 
     [[nodiscard]] auto is_body_locked() const -> bool {
@@ -274,12 +285,14 @@ private:
     float32 fall_speed_           = 0.0f;
     float32 body_locked_seconds_  = 0.0f;
     float32 freeze_left_          = 0.0f;
+    float32 stun_left_            = 0.0f;
     uint32 soft_landings_         = 0;
     uint32 hard_landings_         = 0;
     float32 stride_               = 0.0f;
     std::array<planted_foot, 2> feet_{};
     uint32 turn_steps_       = 0;
     uint32 staggers_         = 0;
+    uint32 flinches_         = 0;
     death_fall death_fall_   = death_fall::backward;
     blow_kind blow_          = blow_kind::none;
     bool pushed_with_left_   = true;
@@ -301,11 +314,12 @@ class humanoid_reaction_system final {
 public:
     static constexpr std::string_view system_name = "humanoid_reaction";
 
-    explicit humanoid_reaction_system(ecs::world& w);
+    humanoid_reaction_system(ecs::world& w, asset::asset_storage& assets);
 
     auto update(float32 delta_time) -> void;
 
-    auto stagger(ecs::entity fighter) -> bool;
+    auto stagger(ecs::entity fighter, float32 stun_seconds = 0.0f) -> bool;
+    auto flinch(ecs::entity fighter) -> bool;
     auto take_hit(ecs::entity fighter) -> bool;
     auto die(ecs::entity fighter, death_fall fall = death_fall::backward) -> bool;
     auto revive(ecs::entity fighter) -> bool;
@@ -313,6 +327,7 @@ public:
 
 private:
     ecs::world* world_;
+    asset::asset_storage* assets_;
 };
 
 class humanoid_system final {
