@@ -175,17 +175,91 @@ auto brain_system::sense_(
     }
 }
 
+// см. docs/ENGINE.md#бой-по-ситуации
+auto brain_system::threat_from_(
+    const seen_fighter& self, const seen_fighter& target, const brain_profile& profile
+) const -> threat {
+    constexpr float32 faces_me   = 0.5f;
+    constexpr uint32 fist_ids    = 0x10000000U;
+    constexpr uint32 charge_ids  = 0x20000000U;
+    constexpr uint32 shot_ids    = 0x40000000U;
+
+    const vec3f to_me{self.position.x - target.position.x, 0.0f, self.position.z - target.position.z};
+    const float32 away = math::length(to_me);
+    const auto aimed_at_me = [&](const vec3f& aim) {
+        const vec3f ahead{aim.x, 0.0f, aim.z};
+        const float32 faced = math::length(ahead);
+        return away <= math::epsilon || faced <= math::epsilon ||
+            math::dot(ahead, to_me) / (faced * away) >= faces_me;
+    };
+    const auto* input = world_->try_get<control_component>(target.fighter);
+    const vec3f looks = input != nullptr ? input->get_frame().look_forward_flat() : target.facing;
+
+    if (const auto* bow = world_->try_get<bow_moves_component>(target.fighter);
+        bow != nullptr && aimed_at_me(looks) &&
+        (bow->get_bow_phase() == bow_phase::drawing || bow->get_bow_phase() == bow_phase::holding)) {
+        return {threat_kind::shot, shot_ids + bow->get_arrows_loosed() + 1};
+    }
+    if (away > profile.threat_range) {
+        return {};
+    }
+    if (const auto* sword = world_->try_get<sword_moves_component>(target.fighter)) {
+        if (sword->is_charging() && aimed_at_me(looks)) {
+            return {threat_kind::charge, charge_ids + sword->get_charge_count()};
+        }
+        if (sword->is_swinging() && !sword->can_cancel() && aimed_at_me(sword->get_attack_direction())) {
+            return {threat_kind::strike, sword->get_swing_count() + 1};
+        }
+    }
+    if (const auto* fists = world_->try_get<unarmed_moves_component>(target.fighter);
+        fists != nullptr && fists->is_swinging() && !fists->can_cancel() && aimed_at_me(looks)) {
+        return {threat_kind::strike, fist_ids + fists->get_swing_count()};
+    }
+    return {};
+}
+
+auto brain_system::ally_in_the_way_(
+    const seen_fighter& self, const seen_fighter& target, float32 lane_width
+) const -> bool {
+    const vec3f lane{target.position.x - self.position.x, 0.0f, target.position.z - self.position.z};
+    const float32 length = math::length(lane);
+    if (length <= math::epsilon) {
+        return false;
+    }
+    const vec3f along = lane * (1.0f / length);
+    for (const auto& other : seen_) {
+        if (other.side != self.side || other.fighter == self.fighter) {
+            continue;
+        }
+        const vec3f to{other.position.x - self.position.x, 0.0f, other.position.z - self.position.z};
+        const float32 gone = math::dot(to, along);
+        if (gone <= 0.0f || gone >= length) {
+            continue;
+        }
+        const vec3f aside = to - along * gone;
+        if (math::length(aside) < lane_width) {
+            return true;
+        }
+    }
+    return false;
+}
+
 auto brain_system::decide_melee_(
     ecs::entity ent, brain_component& mind, float32 delta_time
 ) const -> brain_wish {
     brain_wish wish;
     const auto* self   = place_of_(ent);
     const auto* target = place_of_(mind.target_);
+    const auto calm    = [&] {
+        mind.guard_left_   = 0.0f;
+        mind.retreat_left_ = 0.0f;
+        mind.threat_id_    = 0;
+        mind.combo_owed_   = false;
+        mind.retreat_owed_ = false;
+    };
     if (self == nullptr || target == nullptr) {
-        mind.state_      = brain_state::idle;
-        mind.guard_left_ = 0.0f;
-        mind.guard_owed_ = false;
-        mind.combo_owed_ = false;
+        mind.state_ = brain_state::idle;
+        calm();
         return wish;
     }
 
@@ -196,10 +270,8 @@ auto brain_system::decide_melee_(
     // см. docs/ENGINE.md#восприятие
     if (!mind.sees_) {
         const float32 left = flat_distance(self->position, mind.last_seen_);
-        mind.state_      = brain_state::searching;
-        mind.guard_left_ = 0.0f;
-        mind.guard_owed_ = false;
-        mind.combo_owed_ = false;
+        mind.state_ = brain_state::searching;
+        calm();
         if (left > math::epsilon) {
             wish.face = mind.last_seen_ - self->position;
         }
@@ -214,16 +286,60 @@ auto brain_system::decide_melee_(
         wish.face = target->position - self->position;
     }
 
+    // см. docs/ENGINE.md#бой-по-ситуации
+    const auto* guard   = world_->try_get<guard_component>(ent);
+    const bool shielded = guard != nullptr && !guard->is_broken();
+    const threat danger = threat_from_(*self, *target, profile);
+    if (danger.kind == threat_kind::none) {
+        mind.threat_id_ = 0;
+    } else if (danger.kind != threat_kind::charge && shielded && !swinging) {
+        if (mind.threat_id_ != danger.id) {
+            const uint32 mixed = (danger.id * 2654435761U) ^ (ent.index * 40503U);
+            mind.threat_id_    = danger.id;
+            mind.react_left_   = profile.react_seconds;
+            mind.guards_this_  = static_cast<float32>(mixed % 1000U) < profile.guard_share * 1000.0f;
+            mind.guards_ += mind.guards_this_ ? 1 : 0;
+        }
+        if (mind.guards_this_) {
+            mind.react_left_ -= delta_time;
+            if (mind.react_left_ <= 0.0f) {
+                mind.guard_walks_ = danger.kind == threat_kind::shot;
+                mind.guard_left_  = mind.guard_walks_ ? profile.shot_linger_seconds
+                                                      : profile.strike_linger_seconds;
+                mind.state_       = brain_state::guarding;
+                wish.guard        = true;
+                if (mind.guard_walks_ && away > profile.strike_range) {
+                    wish.go_to = target->position;
+                }
+                return wish;
+            }
+        }
+    }
     if (mind.guard_left_ > 0.0f) {
         mind.guard_left_ -= delta_time;
         mind.state_ = brain_state::guarding;
         wish.guard  = true;
+        if (mind.guard_walks_ && away > profile.strike_range) {
+            wish.go_to = target->position;
+        }
         return wish;
     }
+
+    if (mind.retreat_left_ > 0.0f) {
+        mind.retreat_left_ -= delta_time;
+        if (away < profile.retreat_range) {
+            mind.state_   = brain_state::retreating;
+            wish.back_off = true;
+            wish.guard    = shielded;
+            return wish;
+        }
+        mind.retreat_left_ = 0.0f;
+    }
+
     const bool closing = mind.state_ != brain_state::striking && mind.state_ != brain_state::guarding;
     const float32 near = closing ? profile.strike_range : std::max(profile.reach_range, profile.strike_range);
     mind.wait_left_    = std::max(mind.wait_left_ - delta_time, 0.0f);
-    const bool level = std::abs(target->position.y - self->position.y) <= profile.reach_height;
+    const bool level   = std::abs(target->position.y - self->position.y) <= profile.reach_height;
     if ((away > near || !level) && !swinging) {
         mind.state_ = brain_state::chasing;
         wish.go_to  = target->position;
@@ -242,26 +358,53 @@ auto brain_system::decide_melee_(
         return wish;
     }
     mind.combo_owed_ = false;
-    if (mind.guard_owed_) {
-        mind.guard_owed_ = false;
-        mind.guard_left_ = profile.guard_seconds;
-        mind.state_      = brain_state::guarding;
-        wish.guard       = true;
+    if (mind.retreat_owed_) {
+        mind.retreat_owed_ = false;
+        mind.retreat_left_ = profile.retreat_seconds;
+        mind.state_        = brain_state::retreating;
+        ++mind.retreats_;
+        wish.back_off = true;
+        wish.guard    = shielded;
         return wish;
     }
+    if (danger.kind == threat_kind::charge) {
+        mind.wait_left_ = std::min(mind.wait_left_, profile.react_seconds);
+    }
 
-    if (mind.wait_left_ <= 0.0f && !world_->get<humanoid_component>(ent).is_body_locked()) {
+    if (mind.wait_left_ <= 0.0f && !world_->get<humanoid_component>(ent).is_body_locked() &&
+        !ally_in_the_way_(*self, *target, profile.ally_lane_width)) {
         ++mind.strikes_;
-        wish.heavy       = profile.heavy_every > 0 && mind.strikes_ % profile.heavy_every == 0;
-        wish.strike      = !wish.heavy;
+        wish.heavy  = profile.heavy_every > 0 && mind.strikes_ % profile.heavy_every == 0;
+        wish.strike = !wish.heavy;
         if (wish.strike) {
             ++mind.plain_strikes_;
             mind.combo_owed_ = profile.combo_every > 0 && mind.plain_strikes_ % profile.combo_every == 0;
         }
-        mind.wait_left_  = profile.strike_pause_seconds;
-        mind.guard_owed_ = profile.guard_every > 0 && mind.strikes_ % profile.guard_every == 0;
+        mind.wait_left_ = profile.strike_pause_seconds;
+        if (profile.retreat_every > 0 && ++mind.series_ >= profile.retreat_every) {
+            mind.series_       = 0;
+            mind.retreat_owed_ = true;
+        }
     }
     return wish;
+}
+
+auto brain_system::walker_of_(
+    ecs::entity ent
+) const -> walker_shape {
+    walker_shape walker;
+    if (const auto* body = world_->try_get<humanoid_component>(ent);
+        body != nullptr && body->get_standing_extents().y > 0.0f) {
+        walker.half_width = body->get_standing_extents().x * 0.5f;
+        walker.height     = body->get_standing_extents().y;
+    } else if (const auto* box = world_->try_get<ecs::box_collider_component>(ent)) {
+        walker.half_width = box->get_extents().x * 0.5f;
+        walker.height     = box->get_extents().y;
+    }
+    if (const auto* legs = world_->try_get<ecs::character_controller_component>(ent)) {
+        walker.leg_voxels = legs->get_leg_voxels();
+    }
+    return walker;
 }
 
 // см. docs/ENGINE.md#поиск-пути
@@ -275,18 +418,7 @@ auto brain_system::way_to_(
     }
     const float32 unit = static_cast<float32>(grid->world_units_per_voxel());
 
-    walker_shape walker;
-    if (const auto* body = world_->try_get<humanoid_component>(ent);
-        body != nullptr && body->get_standing_extents().y > 0.0f) {
-        walker.half_width = body->get_standing_extents().x * 0.5f;
-        walker.height     = body->get_standing_extents().y;
-    } else if (const auto* box = world_->try_get<ecs::box_collider_component>(ent)) {
-        walker.half_width = box->get_extents().x * 0.5f;
-        walker.height     = box->get_extents().y;
-    }
-    if (const auto* legs = world_->try_get<ecs::character_controller_component>(ent)) {
-        walker.leg_voxels = legs->get_leg_voxels();
-    }
+    const walker_shape walker = walker_of_(ent);
 
     mind.path_wait_ -= delta_time;
     const bool moved = flat_distance(mind.path_goal_, goal) > unit * 1.5f ||
@@ -342,6 +474,18 @@ auto brain_system::steer_(
         frame.move_forward = 1.0f;
     } else if (wish.face && !wish.go_to) {
         mind.look_yaw_degrees_ = math::degrees(std::atan2(wish.face->x, wish.face->z));
+    }
+    if (wish.back_off && wish.face && self != nullptr) {
+        const auto* grid   = world_->system<ecs::world_grid_system>().grid();
+        const float32 run  = math::length(vec3f{wish.face->x, 0.0f, wish.face->z});
+        const float32 unit = grid != nullptr ? static_cast<float32>(grid->world_units_per_voxel()) : 0.0f;
+        if (run > math::epsilon) {
+            const vec3f behind = self->position -
+                vec3f{wish.face->x, 0.0f, wish.face->z} * (unit * 1.5f / run);
+            if (grid == nullptr || paths_.walks_straight(*grid, walker_of_(ent), self->position, behind)) {
+                frame.move_forward = -1.0f;
+            }
+        }
     }
     frame.look_yaw_degrees = mind.look_yaw_degrees_;
 

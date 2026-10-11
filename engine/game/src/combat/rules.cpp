@@ -88,9 +88,10 @@ auto combat_system::resize(
 }
 
 auto combat_system::shield(
-    ecs::entity fighter, float32 threshold, float32 durability
+    ecs::entity fighter, float32 threshold, float32 durability, bool parries
 ) -> void {
     guard_component guard;
+    guard.may_parry_      = parries;
     guard.threshold_      = std::max(threshold, 0.0f);
     guard.max_durability_ = std::max(durability, 1.0f);
     guard.durability_     = guard.max_durability_;

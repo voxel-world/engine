@@ -23,6 +23,7 @@ enum class brain_state : uint8 {
     striking,
     guarding,
     searching,
+    retreating,
 };
 
 struct brain_profile final {
@@ -43,8 +44,15 @@ struct brain_profile final {
     float32 strike_pause_seconds = 1.4f;
     uint32 heavy_every           = 3;
     uint32 combo_every           = 2;
-    uint32 guard_every           = 2;
-    float32 guard_seconds        = 1.5f;
+    float32 threat_range         = 70.0f;
+    float32 guard_share          = 0.6f;
+    float32 react_seconds        = 0.12f;
+    float32 strike_linger_seconds = 0.6f;
+    float32 shot_linger_seconds  = 0.9f;
+    uint32 retreat_every         = 3;
+    float32 retreat_seconds      = 0.8f;
+    float32 retreat_range        = 90.0f;
+    float32 ally_lane_width      = 14.0f;
 
     [[nodiscard]] auto operator==(const brain_profile&) const -> bool = default;
 };
@@ -53,8 +61,9 @@ struct brain_wish final {
     std::optional<vec3f> go_to;
     std::optional<vec3f> face;
     bool strike = false;
-    bool heavy  = false;
-    bool guard  = false;
+    bool heavy    = false;
+    bool guard    = false;
+    bool back_off = false;
 };
 
 struct brain_component final {
@@ -72,6 +81,14 @@ struct brain_component final {
 
     [[nodiscard]] auto get_strike_count() const -> uint32 {
         return strikes_;
+    }
+
+    [[nodiscard]] auto get_guard_count() const -> uint32 {
+        return guards_;
+    }
+
+    [[nodiscard]] auto get_retreat_count() const -> uint32 {
+        return retreats_;
     }
 
     [[nodiscard]] auto sees_target() const -> bool {
@@ -107,9 +124,17 @@ private:
     float32 look_yaw_degrees_ = 0.0f;
     uint32 strikes_           = 0;
     uint32 plain_strikes_     = 0;
+    uint32 series_            = 0;
+    uint32 threat_id_         = 0;
+    uint32 guards_            = 0;
+    uint32 retreats_          = 0;
+    float32 react_left_       = 0.0f;
+    float32 retreat_left_     = 0.0f;
     input_action_mask held_   = 0;
     brain_state state_        = brain_state::idle;
-    bool guard_owed_          = false;
+    bool guards_this_         = false;
+    bool guard_walks_         = false;
+    bool retreat_owed_        = false;
     bool combo_owed_          = false;
     bool sees_                = false;
     bool path_direct_         = false;
@@ -139,6 +164,18 @@ private:
         uint8 side = 0;
     };
 
+    enum class threat_kind : uint8 {
+        none,
+        strike,
+        charge,
+        shot,
+    };
+
+    struct threat {
+        threat_kind kind = threat_kind::none;
+        uint32 id        = 0;
+    };
+
     struct written_frame {
         ecs::entity fighter;
         input_frame frame;
@@ -149,6 +186,13 @@ private:
         const seen_fighter& self, const seen_fighter& other, const brain_profile& profile, bool known
     ) const -> bool;
     [[nodiscard]] auto clear_between_(const vec3f& from, const vec3f& to) const -> bool;
+    [[nodiscard]] auto threat_from_(
+        const seen_fighter& self, const seen_fighter& target, const brain_profile& profile
+    ) const -> threat;
+    [[nodiscard]] auto ally_in_the_way_(
+        const seen_fighter& self, const seen_fighter& target, float32 lane_width
+    ) const -> bool;
+    [[nodiscard]] auto walker_of_(ecs::entity ent) const -> walker_shape;
     [[nodiscard]] auto decide_melee_(ecs::entity ent, brain_component& mind, float32 delta_time) const
         -> brain_wish;
     [[nodiscard]] auto steer_(

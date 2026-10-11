@@ -662,8 +662,8 @@ auto render_debug_hud(
     health_bar(world, "you", player);
     class_bar(world, player);
 
-    static constexpr std::array<const char*, 5> brain_states{
-        "idle", "chasing", "striking", "guarding", "searching"
+    static constexpr std::array<const char*, 6> brain_states{
+        "idle", "chasing", "striking", "guarding", "searching", "retreating"
     };
     uint32 standing = 0;
     for (const ecs::entity skeleton : skeletons) {

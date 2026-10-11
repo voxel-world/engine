@@ -137,7 +137,7 @@ struct guard_component final {
     }
 
     [[nodiscard]] auto can_parry(float32 window_seconds) const -> bool {
-        return raised_ && parry_armed_ && raised_seconds_ <= window_seconds;
+        return may_parry_ && raised_ && parry_armed_ && raised_seconds_ <= window_seconds;
     }
 
     [[nodiscard]] auto get_blocks() const -> uint32 {
@@ -166,6 +166,7 @@ private:
     bool raised_             = false;
     bool broken_             = false;
     bool parry_armed_        = false;
+    bool may_parry_          = true;
 };
 
 struct blow final {
@@ -221,7 +222,7 @@ public:
     auto restore(ecs::entity fighter) -> void;
     auto resize(ecs::entity fighter, int32 health) -> void;
 
-    auto shield(ecs::entity fighter, float32 threshold, float32 durability) -> void;
+    auto shield(ecs::entity fighter, float32 threshold, float32 durability, bool parries = true) -> void;
     auto unshield(ecs::entity fighter) -> void;
     auto hold_guard(ecs::entity fighter, bool raised) -> bool;
     auto break_guard(ecs::entity fighter) -> bool;

@@ -52,6 +52,7 @@ auto fighter_system::spawn(
         made.shield_block_ = recipe.shield_block;
         made.shield_guard_ = recipe.shield_guard;
         made.moves_        = recipe.moves;
+        made.parries_      = recipe.parries;
     }
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);
@@ -78,7 +79,7 @@ auto fighter_system::give(
             world_->system<shield_moves_system>().grant(fighter, moves);
             if (const auto* armed = world_->try_get<fighter_component>(fighter)) {
                 world_->system<combat_system>().shield(
-                    fighter, armed->shield_block_, armed->shield_guard_
+                    fighter, armed->shield_block_, armed->shield_guard_, armed->parries_
                 );
             }
             world_->modify(hands.get_item_entity(hand_side::left))

@@ -2173,6 +2173,7 @@ auto armed_undead_ahead(duel& d, float32 ahead) -> ecs::entity {
     const auto target = d.f.world.system<game::fighter_system>().spawn(recipe);
     d.f.world.system<ecs::transform_system>().modify(target).set_position(d.spot_ahead(ahead));
     d.f.world.system<ecs::transform_system>().modify(target).set_rotation(math::quat_look_y(d.look() * -1.0F));
+    d.f.world.system<ecs::character_controller_system>().modify(target).set_facing_direction(d.look() * -1.0F);
     d.f.run_for(0.4F);
     return target;
 }
@@ -2329,23 +2330,18 @@ TEST_CASE("a brain walks its fighter to the enemy and strikes it", "[game][brain
     REQUIRE(along_look(d, skeleton) - along_look(d, d.f.player) < 45.0F);
 }
 
-TEST_CASE("a brain makes every third strike heavy and guards after every second", "[game][brain]") {
+TEST_CASE("a brain makes every third strike heavy", "[game][brain]") {
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
     const auto skeleton = armed_undead_ahead(d, 30.0F);
     d.f.world.system<game::brain_system>().grant(skeleton);
     const auto its = [&] { return game::fighter_view{d.f.world, skeleton}; };
 
-    bool guarded = false;
-    for (int32 tick = 0; tick < 1200 && d.f.world.get<game::brain_component>(skeleton).get_strike_count() < 4; ++tick) {
+    for (int32 tick = 0; tick < 1500 && d.f.world.get<game::brain_component>(skeleton).get_strike_count() < 4; ++tick) {
         d.f.tick();
-        guarded = guarded || its().guard().is_raised();
-        if (guarded && its().sword().get_swing_count() < 2) {
-            FAIL("the guard came before the second strike");
-        }
+        REQUIRE_FALSE((its().guard().is_raised() && its().sword().is_swinging()));
     }
     REQUIRE(d.f.world.get<game::brain_component>(skeleton).get_strike_count() == 4);
-    REQUIRE(guarded);
     REQUIRE(its().sword().get_heavy_strike_count() == 1);
 }
 
@@ -2758,4 +2754,116 @@ TEST_CASE("a brain that loses sight behind a wall goes round it and finds the en
     d.f.ticks_until([&] { return d.f.state().vigor().get_health() < 10000; }, 1200);
     REQUIRE(d.f.state().vigor().get_health() < 10000);
     REQUIRE(mind_of(d, skeleton).sees_target());
+}
+
+// см. docs/ENGINE.md#бой-по-ситуации
+TEST_CASE("a brain raises its shield against a strike it sees coming, and never parries", "[game][brain]") {
+    duel d;
+    without_luck(d);
+    const auto skeleton = armed_undead_ahead(d, 30.0F);
+    d.f.world.system<game::brain_system>().grant(
+        skeleton, {.first_strike_seconds = 60.0F, .guard_share = 1.0F, .retreat_every = 0}
+    );
+    const auto its = [&] { return game::fighter_view{d.f.world, skeleton}; };
+    d.f.run_for(0.6F);
+    REQUIRE_FALSE(its().guard().is_raised());
+
+    d.f.click();
+    bool raised = false;
+    bool blocked = false;
+    int32 held_after = 0;
+    for (int32 tick = 0; tick < 90; ++tick) {
+        d.f.tick();
+        raised = raised || its().guard().is_raised();
+        held_after += its().guard().is_raised() && !d.f.state().sword().is_swinging() ? 1 : 0;
+        for (const auto& outcome : d.f.world.system<game::combat_system>().outcomes()) {
+            blocked = blocked || (outcome.target == skeleton && outcome.result == game::blow_result::blocked);
+            REQUIRE(outcome.result != game::blow_result::parried);
+        }
+    }
+    REQUIRE(raised);
+    REQUIRE(blocked);
+    REQUIRE(d.f.state().body().get_staggers() == 0);
+    REQUIRE(d.f.world.get<game::brain_component>(skeleton).get_guard_count() == 1);
+    REQUIRE(static_cast<float32>(held_after) * tick_seconds > 0.4F);
+
+    d.f.run_for(0.7F);
+    REQUIRE_FALSE(its().guard().is_raised());
+}
+
+TEST_CASE("a brain that chose not to guard takes the blow", "[game][brain]") {
+    duel d;
+    without_luck(d);
+    const auto skeleton = armed_undead_ahead(d, 30.0F);
+    d.f.world.system<game::brain_system>().grant(
+        skeleton, {.first_strike_seconds = 60.0F, .guard_share = 0.0F, .retreat_every = 0}
+    );
+    const auto its = [&] { return game::fighter_view{d.f.world, skeleton}; };
+    d.f.run_for(0.6F);
+
+    d.swing_once();
+    REQUIRE(its().vigor().get_health() < its().vigor().get_max_health());
+    REQUIRE(d.f.world.get<game::brain_component>(skeleton).get_guard_count() == 0);
+}
+
+TEST_CASE("a brain steps back behind its shield after a series of strikes", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto skeleton = armed_undead_ahead(d, 30.0F);
+    d.f.world.system<game::brain_system>().grant(skeleton, {.combo_every = 0, .retreat_every = 1});
+    const auto mind = [&]() -> const game::brain_component& { return mind_of(d, skeleton); };
+
+    d.f.ticks_until([&] { return mind().get_retreat_count() == 1; }, 600);
+    REQUIRE(mind().get_strike_count() == 1);
+    const float32 struck_from = along_look(d, skeleton);
+    d.f.run_for(0.3F);
+    REQUIRE(mind().get_state() == game::brain_state::retreating);
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.guard().is_raised());
+    d.f.run_for(0.4F);
+    REQUIRE(along_look(d, skeleton) > struck_from + 10.0F);
+
+    d.f.ticks_until([&] { return mind().get_strike_count() == 2; }, 900);
+    REQUIRE(mind().get_strike_count() == 2);
+}
+
+TEST_CASE("a brain holds its strike while an ally stands between it and the enemy", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto front = armed_undead_ahead(d, 30.0F);
+    const auto back  = armed_undead_ahead(d, 52.0F);
+    d.f.world.system<game::brain_system>().grant(
+        back, {.strike_range = 60.0F, .reach_range = 70.0F, .retreat_every = 0}
+    );
+
+    d.f.run_for(3.0F);
+    REQUIRE(mind_of(d, back).get_state() == game::brain_state::striking);
+    REQUIRE(mind_of(d, back).get_strike_count() == 0);
+
+    d.f.world.system<ecs::transform_system>().modify(front).set_position(d.spot_ahead(30.0F, 60.0F));
+    d.f.ticks_until([&] { return mind_of(d, back).get_strike_count() == 1; }, 300);
+    REQUIRE(mind_of(d, back).get_strike_count() == 1);
+}
+
+TEST_CASE("a brain under a drawn bow raises its shield and keeps walking at the archer", "[game][brain]") {
+    duel d{false};
+    archer(d);
+    const auto skeleton = armed_undead_ahead(d, 220.0F);
+    d.f.world.system<game::brain_system>().grant(skeleton, {.guard_share = 1.0F});
+    d.f.run_for(0.3F);
+
+    d.f.hold(true);
+    d.f.run_for(0.6F);
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.guard().is_raised());
+    const float32 from = along_look(d, skeleton);
+    d.f.run_for(1.5F);
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.guard().is_raised());
+    REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::guarding);
+    REQUIRE(along_look(d, skeleton) < from - 15.0F);
+
+    d.f.hold(false);
+    d.f.run_for(0.5F);
+    REQUIRE(d.f.state().bow().get_arrows_loosed() == 1);
+    REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::guarding);
+    d.f.run_for(1.0F);
+    REQUIRE(mind_of(d, skeleton).get_state() != game::brain_state::guarding);
 }
