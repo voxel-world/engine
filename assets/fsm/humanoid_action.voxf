@@ -13,10 +13,26 @@ param whirl_phase int
 param pommel trigger
 param recoil trigger
 param parry trigger
+param shield_charge trigger
+param volley trigger
+param pin trigger
+param bow_backstep trigger
 param punch trigger
 param punch_chain int
 state none
 	playback loop
+	to shield_charge
+		on shield_charge
+		blend 0.05
+	to bow_volley
+		on volley
+		blend 0.05
+	to bow_pin
+		on pin
+		blend 0.05
+	to bow_backstep
+		on bow_backstep
+		blend 0.05
 	to unarmed_1
 		on punch
 		when punch_chain == 1
@@ -146,6 +162,18 @@ state block
 	playback loop
 	fade_in 0.12
 	fade_out 0.15
+	to shield_charge
+		on shield_charge
+		blend 0.05
+	to bow_volley
+		on volley
+		blend 0.05
+	to bow_pin
+		on pin
+		blend 0.05
+	to bow_backstep
+		on bow_backstep
+		blend 0.05
 	to whirl
 		on whirl
 		blend 0.08
@@ -219,6 +247,9 @@ state bow_draw
 	playback once
 	fade_in 0.08
 	fade_out 0.15
+	to bow_backstep
+		on bow_backstep
+		blend 0.05
 	to none
 		on dodge
 		blend 0.05
@@ -236,6 +267,9 @@ state bow_hold
 	playback loop
 	fade_in 0.08
 	fade_out 0.15
+	to bow_backstep
+		on bow_backstep
+		blend 0.05
 	to none
 		on dodge
 		blend 0.05
@@ -250,6 +284,9 @@ state bow_release
 	playback once
 	fade_in 0.03
 	fade_out 0.18
+	to bow_backstep
+		on bow_backstep
+		blend 0.05
 	to none
 		on dodge
 		blend 0.05
@@ -264,6 +301,9 @@ state bow_redraw
 	playback once
 	fade_in 0.06
 	fade_out 0.15
+	to bow_backstep
+		on bow_backstep
+		blend 0.05
 	to none
 		on dodge
 		blend 0.05
@@ -564,6 +604,50 @@ state parry
 		when block == 1
 		wait end
 		blend 0.08
+	to none
+		wait end
+		wait blend
+state shield_charge
+	clip animations/a_humanoid_shield_charge.voxa
+	playback once
+	fade_in 0.04
+	fade_out 0.15
+	to none
+		on dodge
+		blend 0.05
+	to none
+		wait end
+		wait blend
+state bow_volley
+	clip animations/a_humanoid_bow_volley.voxa
+	playback once
+	fade_in 0.04
+	fade_out 0.15
+	to none
+		on dodge
+		blend 0.05
+	to none
+		wait end
+		wait blend
+state bow_pin
+	clip animations/a_humanoid_bow_pin.voxa
+	playback once
+	fade_in 0.04
+	fade_out 0.15
+	to none
+		on dodge
+		blend 0.05
+	to none
+		wait end
+		wait blend
+state bow_backstep
+	clip animations/a_humanoid_bow_backstep.voxa
+	playback once
+	fade_in 0.04
+	fade_out 0.15
+	to none
+		on dodge
+		blend 0.05
 	to none
 		wait end
 		wait blend

@@ -51,6 +51,7 @@ struct sword_tuning final {
     float32 heavy_multiplier        = 2.0f;
     float32 whirl_multiplier        = 1.3f;
     float32 pommel_multiplier       = 0.5f;
+    float32 pommel_stun_seconds     = 5.0f;
     float32 finisher_push           = 250.0f;
     float32 whirl_push              = 350.0f;
     float32 recoil_seconds          = 0.36f;

@@ -231,6 +231,7 @@ auto sword_moves_system::weight_of_(
                 .multiplier = tuning_.pommel_multiplier,
                 .power      = strike_power::heavy,
                 .recoils    = true,
+                .stun_seconds = tuning_.pommel_stun_seconds,
             };
         case strike_kind::none:
         case strike_kind::light:
@@ -343,6 +344,7 @@ auto sword_moves_system::update(
             const bool locked    = body.is_body_locked();
             const auto* shield   = world_->try_get<shield_moves_component>(ent);
             const bool from_guard = shield != nullptr && shield->is_guarding();
+            const bool charging_in = shield != nullptr && shield->is_charging();
             const bool attack_held = frame.is_held(input_action::attack);
 
             const auto begin_strike = [&](strike_kind kind) {
@@ -397,7 +399,7 @@ auto sword_moves_system::update(
                 set_action_speed(1.0f);
             }
 
-            const bool strike_allowed = !dodging && !locked && !state.charging_ &&
+            const bool strike_allowed = !dodging && !locked && !state.charging_ && !charging_in &&
                 state.recoil_left_ <= 0.0f && (!state.swinging_ || state.cancel_open_);
             const bool ability_allowed =
                 strike_allowed && body.get_air_state() == air_state::ground;

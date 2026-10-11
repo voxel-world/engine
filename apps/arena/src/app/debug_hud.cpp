@@ -640,6 +640,7 @@ auto render_debug_hud(
     ImGui::TextDisabled("F4 hit  F5 break the guard  F6 death  F7 revive and heal both  F8 skeleton");
     ImGui::TextDisabled("the skeleton: arrows walk, J strikes (hold to charge), K guards");
     ImGui::TextDisabled("1 warrior  2 archer  the same key again puts the weapon away");
+    ImGui::TextDisabled("warrior: Q whirl  E pommel  R shield charge   archer: Q volley  E stun shot  R backstep");
     ImGui::TextDisabled("LMB strike, hold to charge; with the bow draw");
     ImGui::TextDisabled("RMB guard or aim  Q whirl  E pommel");
     ImGui::TextDisabled("Settings: Debug Tool > %.*s", static_cast<int>(game_menu.size()), game_menu.data());

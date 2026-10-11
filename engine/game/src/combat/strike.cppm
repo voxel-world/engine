@@ -32,6 +32,7 @@ enum class hurtbox_shape : uint8 {
 
 inline constexpr std::string_view blade_box_name  = "blade";
 inline constexpr std::string_view pommel_box_name = "pommel";
+inline constexpr std::string_view plate_box_name  = "plate";
 
 struct oriented_box final {
     vec3f center{0.0f, 0.0f, 0.0f};
@@ -98,14 +99,17 @@ struct strike_touch final {
     float32 push       = 0.0f;
     bool recoils       = false;
     bool unarmed       = false;
+    float32 stun_seconds = 0.0f;
 };
 
 struct strike_weight final {
-    float32 multiplier = 1.0f;
-    strike_power power = strike_power::light;
-    float32 push       = 0.0f;
-    bool recoils       = false;
-    bool unarmed       = false;
+    float32 multiplier   = 1.0f;
+    strike_power power   = strike_power::light;
+    float32 push         = 0.0f;
+    bool recoils         = false;
+    bool unarmed         = false;
+    float32 root_seconds = 0.0f;
+    float32 stun_seconds = 0.0f;
 };
 
 struct strike_component final {

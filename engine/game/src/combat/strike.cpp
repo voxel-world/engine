@@ -370,6 +370,7 @@ auto strike_system::sweep_(
                 .push       = state.weight_.push,
                 .recoils    = state.weight_.recoils,
                 .unarmed    = state.weight_.unarmed,
+                .stun_seconds = state.weight_.stun_seconds,
             });
         }
     }

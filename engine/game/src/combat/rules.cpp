@@ -208,7 +208,8 @@ auto combat_system::settle_(
     }
 
     const auto* dodge = world_->try_get<dodge_component>(struck.target);
-    if (dodge != nullptr && dodge->is_invulnerable()) {
+    const auto* body  = world_->try_get<humanoid_component>(struck.target);
+    if ((dodge != nullptr && dodge->is_invulnerable()) || (body != nullptr && body->is_untouchable())) {
         return outcome;
     }
 
@@ -289,6 +290,9 @@ auto combat_system::settle_(
     });
 
     outcome.damage = taken > 0.0f ? whole_damage(taken) : 0;
+    if (struck.root_seconds > 0.0f && outcome.damage > 0) {
+        reactions.root(struck.target, struck.root_seconds);
+    }
     vigor->health_ = std::max(vigor->health_ - outcome.damage, 0);
     outcome.result = blocked ? blow_result::blocked : blow_result::hurt;
 
@@ -310,7 +314,7 @@ auto combat_system::settle_(
     } else if (blocked) {
         static_cast<void>(flinches());
     } else if (std::to_underlying(struck.power) >= std::to_underlying(defense->steadiness)) {
-        if (reactions.stagger(struck.target)) {
+        if (reactions.stagger(struck.target, struck.stun_seconds)) {
             outcome.result = blow_result::staggered;
         }
     } else {
@@ -348,6 +352,7 @@ auto combat_system::update(
             .push              = touch.push,
             .recoils           = touch.recoils,
             .unarmed           = touch.unarmed,
+            .stun_seconds      = touch.stun_seconds,
         });
         if (outcome.recoils) {
             bounced_.push_back(touch.weapon);
@@ -366,6 +371,8 @@ auto combat_system::update(
             .power             = hit.power,
             .point             = hit.point,
             .ranged            = true,
+            .root_seconds      = hit.root_seconds,
+            .stun_seconds      = hit.stun_seconds,
         }));
     }
 

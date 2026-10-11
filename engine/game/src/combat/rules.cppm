@@ -179,6 +179,8 @@ struct blow final {
     bool ranged  = false;
     bool recoils = false;
     bool unarmed = false;
+    float32 root_seconds = 0.0f;
+    float32 stun_seconds = 0.0f;
 };
 
 enum class blow_result : uint8 {

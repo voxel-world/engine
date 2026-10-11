@@ -173,6 +173,14 @@ struct humanoid_component final {
         return stun_left_;
     }
 
+    [[nodiscard]] auto is_rooted() const -> bool {
+        return root_left_ > 0.0f;
+    }
+
+    [[nodiscard]] auto is_untouchable() const -> bool {
+        return untouchable_left_ > 0.0f;
+    }
+
     [[nodiscard]] auto is_frozen() const -> bool {
         return frozen_;
     }
@@ -292,6 +300,8 @@ private:
     float32 body_locked_seconds_  = 0.0f;
     float32 freeze_left_          = 0.0f;
     float32 stun_left_            = 0.0f;
+    float32 root_left_            = 0.0f;
+    float32 untouchable_left_     = 0.0f;
     uint32 soft_landings_         = 0;
     uint32 hard_landings_         = 0;
     float32 stride_               = 0.0f;
@@ -333,6 +343,8 @@ public:
     auto die(ecs::entity fighter, death_fall fall = death_fall::backward) -> bool;
     auto revive(ecs::entity fighter) -> bool;
     auto freeze(ecs::entity fighter, float32 seconds) -> void;
+    auto root(ecs::entity fighter, float32 seconds) -> void;
+    auto shelter(ecs::entity fighter, float32 seconds) -> void;
 
 private:
     ecs::world* world_;

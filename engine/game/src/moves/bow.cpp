@@ -118,6 +118,203 @@ auto bow_moves_system::unnock_(
 }
 
 // см. docs/ENGINE.md#луч-прицела
+auto bow_moves_system::sighted_heading_(
+    const control_component& input, const vec3f& feet, const vec3f& from, ecs::entity fighter
+) const -> vec3f {
+    const vec3f look   = input.get_frame().look_direction();
+    const vec3f origin = input.get_aim_origin().value_or(feet + vec3f{0.0f, aim_origin_height, 0.0f});
+    const float32 past = std::max(math::dot(from - origin, look), 0.0f);
+
+    const vec3f far    = origin + look * (past + tuning_.bow_aim_reach);
+    const auto sighted =
+        world_->system<projectile_system>().first_hit(origin + look * past, far, fighter);
+    const vec3f target = sighted ? sighted->point : far;
+
+    const vec3f towards = target - from;
+    return math::length(towards) > 1.0f ? math::normalize(towards) : look;
+}
+
+auto bow_moves_system::arrow_boxes_() -> const std::vector<ecs::hitbox>& {
+    if (!arrow_boxes_cache_) {
+        arrow_boxes_cache_.emplace();
+        const auto scratch = world_->create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
+        ecs::apply_node(
+            *world_, scratch, assets_->get_entity(arrow_prefab, item_model_node), assets_->library()
+        );
+        if (const auto* authored = world_->try_get<ecs::hitbox_component>(scratch)) {
+            *arrow_boxes_cache_ = authored->get_boxes();
+        }
+        world_->destroy(scratch);
+    }
+    return *arrow_boxes_cache_;
+}
+
+// см. docs/ENGINE.md#новые-способности
+auto bow_moves_system::shoot_(
+    ecs::entity fighter, float32 yaw_degrees, const strike_weight& weight
+) -> void {
+    const auto* body  = world_->try_get<humanoid_component>(fighter);
+    const auto* input = world_->try_get<control_component>(fighter);
+    if (body == nullptr || input == nullptr) {
+        return;
+    }
+
+    const vec3f feet = world_->get<ecs::transform_component>(fighter).get_position();
+    const vec3f zero{0.0f, 0.0f, 0.0f};
+    const vec3f from = body->get_hand_right().is_valid()
+        ? world_->get<ecs::transform_component>(body->get_hand_right()).get_world_matrix() * zero
+        : feet + vec3f{0.0f, aim_origin_height, 0.0f};
+
+    const vec3f ahead   = sighted_heading_(*input, feet, from, fighter);
+    const float32 turn  = math::radians(yaw_degrees);
+    const float32 sine  = std::sin(turn);
+    const float32 cosine = std::cos(turn);
+    const vec3f heading{
+        (ahead.x * cosine) + (ahead.z * sine), ahead.y, (ahead.z * cosine) - (ahead.x * sine)
+    };
+
+    world_->system<projectile_system>().launch({
+        .model    = assets_->get_model(arrow_prefab, item_model_node),
+        .position = from,
+        .velocity = heading * tuning_.bow_full_arrow_speed,
+        .owner    = fighter,
+        .weight   = weight,
+        .boxes    = arrow_boxes_(),
+    });
+}
+
+auto bow_moves_system::cast_(
+    ecs::entity ent, bow_moves_component& state, const input_frame& frame, bool free_hands,
+    float32 delta_time
+) -> void {
+    auto& machines  = world_->system<ecs::animation_fsm_system>();
+    auto& resources = world_->system<resource_system>();
+    auto& body      = world_->get<humanoid_component>(ent);
+
+    const bool ready = free_hands && state.ability_ == bow_ability::none &&
+        body.get_air_state() == air_state::ground;
+    const bool idle  = ready && state.phase_ == bow_phase::rest;
+    const auto begun = [&](float32& buffered, ability_slot slot, float32 cost, float32 wait,
+                           bow_ability ability, std::string_view trigger, bool allowed) {
+        if (buffered < 0.0f || !allowed || state.ability_ != bow_ability::none) {
+            return false;
+        }
+        buffered = -1.0f;
+        if (!resources.pay(ent, slot, cost, wait)) {
+            ++state.refused_count_;
+            return false;
+        }
+        state.ability_         = ability;
+        state.ability_seconds_ = 0.0f;
+        state.ability_fired_   = false;
+        state.attack_buffered_ = -1.0f;
+        machines.modify(ent).fire_trigger(std::string{trigger});
+        return true;
+    };
+
+    static_cast<void>(begun(
+        state.volley_buffered_, ability_slot::first, tuning_.volley_cost,
+        tuning_.volley_cooldown_seconds, bow_ability::volley, "volley", idle
+    ));
+    static_cast<void>(begun(
+        state.pin_buffered_, ability_slot::second, tuning_.pin_cost, tuning_.pin_cooldown_seconds,
+        bow_ability::pin, "pin", idle
+    ));
+    if (begun(
+            state.backstep_buffered_, ability_slot::third, tuning_.backstep_cost,
+            tuning_.backstep_cooldown_seconds, bow_ability::backstep, "bow_backstep", ready
+        )) {
+        drop_draw_(ent, state);
+        state.draw_owed_ = false;
+        state.backstep_facing_ = heading_of(frame).forward;
+        world_->system<humanoid_reaction_system>().shelter(
+            ent, tuning_.backstep_windup_seconds + tuning_.backstep_seconds
+        );
+    }
+
+    age_input_buffer(state.volley_buffered_, delta_time);
+    age_input_buffer(state.pin_buffered_, delta_time);
+    age_input_buffer(state.backstep_buffered_, delta_time);
+
+    if (state.ability_ == bow_ability::none) {
+        return;
+    }
+    if (body.is_struck()) {
+        state.ability_ = bow_ability::none;
+        return;
+    }
+
+    auto& orders  = body.orders();
+    orders.stance = true;
+    orders.busy   = true;
+
+    const float32 windup = state.ability_ == bow_ability::pin ? tuning_.pin_windup_seconds
+        : state.ability_ == bow_ability::backstep            ? tuning_.backstep_windup_seconds
+                                                             : tuning_.ability_windup_seconds;
+    state.ability_seconds_ += delta_time;
+    if (!state.ability_fired_ && state.ability_seconds_ >= windup) {
+        state.ability_fired_ = true;
+        switch (state.ability_) {
+            case bow_ability::volley:
+                ++state.volley_count_;
+                chores_.push_back({ent, bow_chore::volley});
+                break;
+            case bow_ability::pin:
+                ++state.pin_count_;
+                chores_.push_back({ent, bow_chore::pin});
+                break;
+            case bow_ability::backstep:
+                ++state.backstep_count_;
+                chores_.push_back({ent, bow_chore::backstep});
+                machines.modify(ent).fire_trigger("backstep");
+                break;
+            case bow_ability::none:
+                break;
+        }
+    }
+
+    const float32 into_roll = state.ability_seconds_ - windup;
+    if (state.ability_ == bow_ability::backstep && state.ability_fired_ &&
+        into_roll < tuning_.backstep_seconds) {
+        const float32 seconds = std::max(tuning_.backstep_seconds, math::epsilon);
+        const float32 pace    = world_->get<ecs::character_controller_component>(ent).get_move_speed();
+        const float32 share   = math::clamp(
+            (into_roll - delta_time * 0.5f) / seconds, 0.0f, 1.0f
+        );
+        const float32 speed   = 1.5f * tuning_.backstep_distance / seconds * (1.0f - share * share);
+        orders.committed      = true;
+        orders.drive          = body_drive{
+            .move_input              = state.backstep_facing_ * (-speed / pace),
+            .acceleration_seconds    = 0.0f,
+            .deceleration_seconds    = 0.0f,
+            .turn_degrees_per_second = world_->system<humanoid_system>().tuning().attack_turn_degrees_per_second,
+            .facing                  = state.backstep_facing_,
+        };
+
+        const float32 rolled = math::clamp(into_roll / seconds, 0.0f, 1.0f);
+        const float32 half   = -std::numbers::pi_v<float32> * 1.5f * (rolled - rolled * rolled * rolled / 3.0f);
+        const quat turn{std::sin(half), 0.0f, 0.0f, std::cos(half)};
+        const vec3f pivot{0.0f, tuning_.backstep_pivot_height, 0.0f};
+        const vec3f swung    = pivot - turned(turn, pivot);
+        orders.tumble        = turn;
+        orders.tumble_offset = swung;
+        orders.lift          = -(swung.y + world_->system<humanoid_system>().lowest_point(body, turn)) +
+            tuning_.backstep_hop_height * std::sin(std::numbers::pi_v<float32> * rolled);
+    }
+
+    const float32 whole = state.ability_ == bow_ability::backstep
+        ? windup + tuning_.backstep_seconds + tuning_.backstep_recovery_seconds
+        : std::max(tuning_.ability_seconds, windup);
+    if (state.ability_seconds_ >= whole) {
+        state.ability_ = bow_ability::none;
+    }
+}
+
+// см. docs/ENGINE.md#луч-прицела
 auto bow_moves_system::loose_(
     ecs::entity fighter
 ) const -> void {
@@ -138,17 +335,8 @@ auto bow_moves_system::loose_(
         from = world_->get<ecs::transform_component>(body->get_hand_right()).get_world_matrix() * zero;
     }
 
-    const vec3f look   = input->get_frame().look_direction();
-    const vec3f origin = input->get_aim_origin().value_or(feet + vec3f{0.0f, aim_origin_height, 0.0f});
-    const float32 past = std::max(math::dot(from - origin, look), 0.0f);
-
-    auto& projectiles  = world_->system<projectile_system>();
-    const vec3f far    = origin + look * (past + tuning_.bow_aim_reach);
-    const auto sighted = projectiles.first_hit(origin + look * past, far, fighter);
-    const vec3f target = sighted ? sighted->point : far;
-
-    const vec3f towards = target - from;
-    const vec3f heading = math::length(towards) > 1.0f ? math::normalize(towards) : look;
+    auto& projectiles   = world_->system<projectile_system>();
+    const vec3f heading = sighted_heading_(*input, feet, from, fighter);
     const float32 speed = arrow_speed(tuning_, state->shot_power_);
 
     std::vector<ecs::hitbox> boxes;
@@ -255,9 +443,19 @@ auto bow_moves_system::update(
 
             const auto& frame  = input.get_frame();
             const auto& layers = world_->get<ecs::animation_player_component>(ent);
+            const float32 remembered = bodies.tuning().input_buffer_seconds;
+            if (frame.was_pressed(input_action::ability_1)) {
+                state.volley_buffered_ = remembered;
+            }
+            if (frame.was_pressed(input_action::ability_2)) {
+                state.pin_buffered_ = remembered;
+            }
+            if (frame.was_pressed(input_action::ability_3)) {
+                state.backstep_buffered_ = remembered;
+            }
             if (body.is_frozen()) {
                 if (frame.was_pressed(input_action::attack)) {
-                    state.attack_buffered_ = bodies.tuning().input_buffer_seconds;
+                    state.attack_buffered_ = remembered;
                 }
                 return;
             }
@@ -297,7 +495,12 @@ auto bow_moves_system::update(
                 .action_playing = layers.has_layer(humanoid_action_layer) &&
                     layers.get_layer(humanoid_action_layer).is_active(),
             };
-            draw_(ent, state, now, delta_time);
+            cast_(ent, state, frame, now.on_feet, delta_time);
+            if (state.ability_ == bow_ability::none) {
+                draw_(ent, state, now, delta_time);
+            } else {
+                state.attack_buffered_ = -1.0f;
+            }
 
             const bool standing = !dodging && !body.has_leapt() && !body.is_dead();
             state.aiming_       = frame.is_held(input_action::block) && standing;
@@ -324,6 +527,32 @@ auto bow_moves_system::update(
                 break;
             case bow_chore::loose:
                 loose_(pending.fighter);
+                break;
+            case bow_chore::volley: {
+                const uint32 arrows = std::max(tuning_.volley_arrows, 1U);
+                for (uint32 index = 0; index < arrows; ++index) {
+                    const float32 share = arrows > 1
+                        ? static_cast<float32>(index) / static_cast<float32>(arrows - 1) - 0.5f
+                        : 0.0f;
+                    shoot_(
+                        pending.fighter, tuning_.volley_cone_degrees * share,
+                        {.multiplier = tuning_.volley_multiplier}
+                    );
+                }
+                break;
+            }
+            case bow_chore::pin:
+                shoot_(
+                    pending.fighter, 0.0f,
+                    {
+                        .multiplier   = tuning_.pin_multiplier,
+                        .power        = strike_power::heavy,
+                        .stun_seconds = tuning_.pin_stun_seconds,
+                    }
+                );
+                break;
+            case bow_chore::backstep:
+                shoot_(pending.fighter, 0.0f, {.multiplier = tuning_.backstep_multiplier});
                 break;
         }
     }

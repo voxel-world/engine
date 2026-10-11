@@ -1235,6 +1235,28 @@ TEST_CASE("the pommel reaches a fighter standing at arm's length", "[game][strik
     }
 }
 
+TEST_CASE("the pommel stuns for five seconds, and the struck fighter stands dazed", "[game][strike]") {
+    duel d;
+    without_luck(d);
+    const auto skeleton = undead_ahead(d, 16.0F);
+    d.f.run_for(0.3F);
+
+    d.f.tap(keys::E);
+    d.f.ticks_until([&] { return game::fighter_view{d.f.world, skeleton}.body().get_staggers() == 1; });
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.body().get_stun_seconds_left() > 4.8F);
+
+    const auto body_of = [&] {
+        return d.f.world.get<ecs::animation_fsm_component>(skeleton).get_machine(0).get_current_state();
+    };
+    d.f.run_for(0.9F);
+    REQUIRE(body_of() == "stunned");
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.body().is_body_locked());
+    d.f.run_for(3.0F);
+    REQUIRE(body_of() == "stunned");
+    d.f.run_for(1.5F);
+    REQUIRE(body_of() == "idle");
+}
+
 namespace {
 
 auto guarded_ahead(duel& d, float32 ahead) -> ecs::entity {
@@ -1969,4 +1991,176 @@ TEST_CASE("the parts of a body sit in the character layer, out of the camera's w
         REQUIRE(f.world.get<ecs::spatial_component>(part).get_layer() == ecs::spatial_layer::character);
     }
     REQUIRE(f.world.get<ecs::spatial_component>(body.get_pose()).get_layer() == ecs::spatial_layer::character);
+}
+
+namespace {
+
+auto along_look(const duel& d, ecs::entity fighter) -> float32 {
+    return math::dot(d.f.world.get<ecs::transform_component>(fighter).get_position(), d.look());
+}
+
+auto archer(duel& d) -> void {
+    d.f.tap(keys::KEY_2);
+    d.f.run_for(0.2F);
+    REQUIRE(d.f.state().hands().has_bow());
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#новые-способности
+TEST_CASE("the shield charge carries the fighter six heights ahead and gives rage", "[game][ability]") {
+    duel d{false};
+    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::warrior);
+    d.f.run_for(0.3F);
+    const float32 stood_at = along_look(d, d.f.player);
+
+    d.f.tap(keys::R);
+    d.f.ticks_until([&] { return d.f.state().shield().get_charge_count() == 1; });
+    REQUIRE(d.f.state().shield().is_charging());
+    REQUIRE(d.f.state().resource().get_value() == 20.0F);
+    d.f.run_for(0.08F);
+    REQUIRE(d.f.action_state() == "shield_charge");
+    REQUIRE(d.f.body_state() == "charge");
+    REQUIRE_FALSE(d.f.state().shield().is_guarding());
+
+    d.f.run_for(0.8F);
+    REQUIRE_FALSE(d.f.state().shield().is_charging());
+    REQUIRE(along_look(d, d.f.player) - stood_at == Catch::Approx(180.0F).margin(25.0F));
+
+    d.f.tap(keys::R);
+    d.f.run_for(0.3F);
+    REQUIRE(d.f.state().shield().get_charge_count() == 1);
+    REQUIRE(d.f.state().cooldowns().get_seconds_left(game::ability_slot::third) > 8.0F);
+}
+
+TEST_CASE("the shield charge stops at the first fighter it meets and breaks its stride", "[game][ability]") {
+    duel d;
+    without_luck(d);
+    const auto target = undead_ahead(d, 45.0F);
+    d.f.run_for(0.3F);
+    const float32 stood_at = along_look(d, d.f.player);
+
+    d.f.tap(keys::R);
+    d.f.ticks_until([&] { return d.f.state().shield().get_charge_count() == 1; });
+    d.f.ticks_until([&] { return !d.f.state().shield().is_charging(); });
+
+    REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 32);
+    REQUIRE(game::fighter_view{d.f.world, target}.body().get_staggers() == 1);
+    REQUIRE(along_look(d, d.f.player) - stood_at < 60.0F);
+    d.f.run_for(0.5F);
+    REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 32);
+}
+
+TEST_CASE("the volley looses five arrows at once and costs energy", "[game][ability]") {
+    duel d{false};
+    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::archer);
+    d.f.run_for(0.3F);
+    auto& shots         = d.f.world.system<game::projectile_system>();
+    const uint32 before = shots.get_launched_count();
+
+    d.f.tap(keys::Q);
+    d.f.ticks_until([&] { return d.f.state().bow().get_volley_count() == 1; });
+    d.f.tick();
+    REQUIRE(shots.get_launched_count() == before + 5);
+    REQUIRE(d.f.state().resource().get_value() < 65.0F);
+    REQUIRE(d.f.state().resource().get_value() > 58.0F);
+    REQUIRE(d.f.action_state() == "bow_volley");
+
+    d.f.run_for(0.6F);
+    d.f.tap(keys::Q);
+    d.f.run_for(0.3F);
+    REQUIRE(d.f.state().bow().get_volley_count() == 1);
+    REQUIRE(d.f.state().bow().get_refused_count() == 1);
+}
+
+TEST_CASE("the stunning shot leaves what it wounds dazed for five seconds", "[game][ability]") {
+    duel d{false};
+    archer(d);
+    without_luck(d);
+    const auto skeleton = undead_ahead(d, 80.0F);
+    d.f.run_for(0.3F);
+
+    d.f.tap(keys::E);
+    d.f.ticks_until([&] { return game::fighter_view{d.f.world, skeleton}.body().get_staggers() == 1; });
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.body().get_stun_seconds_left() > 4.8F);
+    REQUIRE_FALSE(game::fighter_view{d.f.world, skeleton}.body().is_rooted());
+    d.f.run_for(0.9F);
+    REQUIRE(
+        d.f.world.get<ecs::animation_fsm_component>(skeleton).get_machine(0).get_current_state() == "stunned"
+    );
+}
+
+TEST_CASE("the stunning shot looses one heavy arrow, and a rooting blow forbids walking for its time", "[game][ability]") {
+    duel d{false};
+    archer(d);
+    auto& shots         = d.f.world.system<game::projectile_system>();
+    const uint32 before = shots.get_launched_count();
+
+    d.f.tap(keys::E);
+    d.f.ticks_until([&] { return d.f.state().bow().get_pin_count() == 1; });
+    d.f.tick();
+    REQUIRE(shots.get_launched_count() == before + 1);
+    REQUIRE(d.f.action_state() == "bow_pin");
+    d.f.run_for(1.0F);
+
+    without_luck(d);
+    const auto skeleton = undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    d.f.run_for(0.3F);
+    const auto pinned = combat.land({
+        .attacker          = skeleton,
+        .target            = d.f.player,
+        .action_multiplier = 1.5F,
+        .ranged            = true,
+        .root_seconds      = 2.0F,
+    });
+    REQUIRE(pinned.damage > 0);
+    REQUIRE(d.f.state().body().is_rooted());
+
+    d.f.mapper().key(keys::W, true);
+    d.f.run_for(1.0F);
+    const auto wish = d.f.world.get<ecs::movement_intent_component>(d.f.player).get_wish_velocity();
+    REQUIRE(std::abs(wish.x) + std::abs(wish.z) < 1.0e-3F);
+    REQUIRE(d.f.state().body().is_rooted());
+
+    d.f.run_for(1.3F);
+    REQUIRE_FALSE(d.f.state().body().is_rooted());
+    const auto freed = d.f.world.get<ecs::movement_intent_component>(d.f.player).get_wish_velocity();
+    REQUIRE(std::abs(freed.x) + std::abs(freed.z) > 1.0F);
+}
+
+TEST_CASE("the backstep shoots, then rolls five heights back, and no blow lands on the way", "[game][ability]") {
+    duel d{false};
+    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::archer);
+    d.f.run_for(0.3F);
+    const auto skeleton = undead_ahead(d, 30.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    auto& shots         = d.f.world.system<game::projectile_system>();
+    d.f.run_for(0.3F);
+    const float32 stood_at = along_look(d, d.f.player);
+    const uint32 before    = shots.get_launched_count();
+
+    d.f.tap(keys::R);
+    d.f.ticks_until([&] { return d.f.state().bow().get_ability() == game::bow_ability::backstep; });
+    REQUIRE(d.f.state().body().is_untouchable());
+    REQUIRE(combat.land({.attacker = skeleton, .target = d.f.player}).result == game::blow_result::ignored);
+    REQUIRE(d.f.state().vigor().get_health() == 100);
+    d.f.run_for(0.08F);
+    REQUIRE(d.f.action_state() == "bow_backstep");
+    REQUIRE(shots.get_launched_count() == before);
+    REQUIRE(stood_at - along_look(d, d.f.player) < 1.0F);
+    d.f.run_for(0.25F);
+    REQUIRE(d.f.body_state() == "backstep");
+    REQUIRE(d.f.state().body().is_untouchable());
+    REQUIRE(shots.get_launched_count() == before + 1);
+    const auto pose = d.f.world.get<ecs::transform_component>(d.f.state().body().get_pose()).get_rotation();
+    REQUIRE(std::abs(pose.x) > 0.3F);
+
+    d.f.run_for(0.8F);
+    REQUIRE(d.f.state().bow().get_backstep_count() == 1);
+    REQUIRE(shots.get_launched_count() == before + 1);
+    REQUIRE(stood_at - along_look(d, d.f.player) == Catch::Approx(150.0F).margin(20.0F));
+    REQUIRE_FALSE(d.f.state().body().is_untouchable());
+    REQUIRE(combat.land({.attacker = skeleton, .target = d.f.player}).result != game::blow_result::ignored);
+    REQUIRE(d.f.state().cooldowns().get_seconds_left(game::ability_slot::third) > 4.0F);
 }

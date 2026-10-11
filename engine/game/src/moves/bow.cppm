@@ -7,6 +7,9 @@ import vw.asset;
 import vw.ecs;
 import vw.world;
 import :input.mapper;
+import :control;
+import :combat.strike;
+import :combat.resource;
 
 // см. docs/ENGINE.md#лук
 export namespace vw::game {
@@ -20,6 +23,13 @@ enum class bow_phase : uint8 {
     releasing,
 };
 
+enum class bow_ability : uint8 {
+    none,
+    volley,
+    pin,
+    backstep,
+};
+
 struct bow_tuning final {
     float32 bow_draw_playback_rate       = 1.0f;
     float32 bow_full_draw_seconds        = 0.8f;
@@ -30,6 +40,27 @@ struct bow_tuning final {
     float32 bow_release_fallback_seconds = 0.08f;
     float32 bow_quick_multiplier         = 0.6f;
     float32 bow_full_multiplier          = 2.2f;
+    float32 ability_windup_seconds       = 0.15f;
+    float32 ability_seconds              = 0.45f;
+    uint32 volley_arrows                 = 5;
+    float32 volley_cone_degrees          = 40.0f;
+    float32 volley_multiplier            = 0.6f;
+    float32 volley_cost                  = 40.0f;
+    float32 volley_cooldown_seconds      = 4.0f;
+    float32 pin_windup_seconds           = 0.3f;
+    float32 pin_multiplier               = 1.5f;
+    float32 pin_stun_seconds             = 5.0f;
+    float32 pin_cost                     = 30.0f;
+    float32 pin_cooldown_seconds         = 5.0f;
+    float32 backstep_distance            = 150.0f;
+    float32 backstep_seconds             = 0.6f;
+    float32 backstep_windup_seconds      = 0.12f;
+    float32 backstep_recovery_seconds    = 0.1f;
+    float32 backstep_pivot_height        = 13.0f;
+    float32 backstep_hop_height          = 6.0f;
+    float32 backstep_multiplier          = 1.0f;
+    float32 backstep_cost                = 20.0f;
+    float32 backstep_cooldown_seconds    = 6.0f;
 };
 
 struct bow_moves_component final {
@@ -57,6 +88,26 @@ struct bow_moves_component final {
         return aiming_;
     }
 
+    [[nodiscard]] auto get_ability() const -> bow_ability {
+        return ability_;
+    }
+
+    [[nodiscard]] auto get_volley_count() const -> uint32 {
+        return volley_count_;
+    }
+
+    [[nodiscard]] auto get_pin_count() const -> uint32 {
+        return pin_count_;
+    }
+
+    [[nodiscard]] auto get_backstep_count() const -> uint32 {
+        return backstep_count_;
+    }
+
+    [[nodiscard]] auto get_refused_count() const -> uint32 {
+        return refused_count_;
+    }
+
 private:
     friend class bow_moves_system;
 
@@ -74,6 +125,18 @@ private:
     bool cancel_open_        = false;
     bool aiming_             = false;
     bool draw_owed_          = false;
+
+    vec3f backstep_facing_{0.0f, 0.0f, 1.0f};
+    float32 volley_buffered_   = -1.0f;
+    float32 pin_buffered_      = -1.0f;
+    float32 backstep_buffered_ = -1.0f;
+    float32 ability_seconds_   = 0.0f;
+    uint32 volley_count_       = 0;
+    uint32 pin_count_          = 0;
+    uint32 backstep_count_     = 0;
+    uint32 refused_count_      = 0;
+    bow_ability ability_       = bow_ability::none;
+    bool ability_fired_        = false;
 };
 
 class bow_moves_system final {
@@ -96,6 +159,9 @@ private:
         nock,
         unnock,
         loose,
+        volley,
+        pin,
+        backstep,
     };
 
     struct pending_chore {
@@ -117,10 +183,20 @@ private:
     auto nock_(ecs::entity fighter) const -> void;
     auto unnock_(ecs::entity fighter) const -> void;
     auto loose_(ecs::entity fighter) const -> void;
+    auto shoot_(ecs::entity fighter, float32 yaw_degrees, const strike_weight& weight) -> void;
+    auto cast_(
+        ecs::entity ent, bow_moves_component& state, const input_frame& frame, bool free_hands,
+        float32 delta_time
+    ) -> void;
+    [[nodiscard]] auto sighted_heading_(
+        const control_component& input, const vec3f& feet, const vec3f& from, ecs::entity fighter
+    ) const -> vec3f;
+    [[nodiscard]] auto arrow_boxes_() -> const std::vector<ecs::hitbox>&;
 
     ecs::world* world_;
     asset::asset_storage* assets_;
     std::vector<pending_chore> chores_;
+    std::optional<std::vector<ecs::hitbox>> arrow_boxes_cache_;
     bow_tuning tuning_;
 };
 

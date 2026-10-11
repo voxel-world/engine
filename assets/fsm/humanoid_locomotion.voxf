@@ -17,6 +17,8 @@ param death_fall int
 param guard_break trigger
 param parried trigger
 param stunned bool
+param charge trigger
+param backstep trigger
 state idle
 	clip animations/a_humanoid_idle.voxa
 	playback loop
@@ -123,6 +125,12 @@ any
 		blend 0.05
 	to guard_break
 		on guard_break
+		blend 0.04
+	to charge
+		on charge
+		blend 0.04
+	to backstep
+		on backstep
 		blend 0.04
 	to parried
 		on parried
@@ -391,4 +399,24 @@ state walk_r
 		blend 0.1
 	to walk_l
 		when dir_x < -0.75
+		blend 0.1
+state charge
+	clip animations/a_humanoid_charge.voxa
+	playback once
+	to run
+		when speed > 0
+		wait end
+		blend 0.1
+	to idle
+		wait end
+		blend 0.1
+state backstep
+	clip animations/a_humanoid_backstep.voxa
+	playback once
+	to run
+		when speed > 0
+		wait end
+		blend 0.1
+	to idle
+		wait end
 		blend 0.1

@@ -5,14 +5,32 @@ import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
+import :combat.strike;
 
 export namespace vw::game {
 
 class shield_moves_system;
 
+struct shield_tuning final {
+    float32 charge_distance         = 180.0f;
+    float32 charge_seconds          = 0.45f;
+    float32 charge_multiplier       = 0.8f;
+    float32 charge_push             = 200.0f;
+    float32 charge_gain             = 20.0f;
+    float32 charge_cooldown_seconds = 10.0f;
+};
+
 struct shield_moves_component final {
     [[nodiscard]] auto is_guarding() const -> bool {
         return guarding_;
+    }
+
+    [[nodiscard]] auto is_charging() const -> bool {
+        return charging_;
+    }
+
+    [[nodiscard]] auto get_charge_count() const -> uint32 {
+        return charge_count_;
     }
 
     [[nodiscard]] auto get_blocked_hits() const -> uint32 {
@@ -26,9 +44,14 @@ struct shield_moves_component final {
 private:
     friend class shield_moves_system;
 
-    uint32 blocked_hits_ = 0;
-    uint32 guard_breaks_ = 0;
-    bool guarding_       = false;
+    vec3f charge_facing_{0.0f, 0.0f, 1.0f};
+    float32 charge_buffered_ = -1.0f;
+    float32 charge_elapsed_  = 0.0f;
+    uint32 blocked_hits_     = 0;
+    uint32 guard_breaks_     = 0;
+    uint32 charge_count_     = 0;
+    bool guarding_           = false;
+    bool charging_           = false;
 };
 
 class shield_moves_system final {
@@ -45,8 +68,13 @@ public:
     auto take_hit(ecs::entity fighter) -> bool;
     auto break_guard(ecs::entity fighter) -> bool;
 
+    [[nodiscard]] auto tuning() -> shield_tuning& {
+        return tuning_;
+    }
+
 private:
     ecs::world* world_;
+    shield_tuning tuning_;
 };
 
 }  // namespace vw::game

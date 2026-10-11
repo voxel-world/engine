@@ -38,8 +38,10 @@ struct projectile_hit final {
     vec3f point{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 0.0f};
     body_zone zone = body_zone::none;
-    float32 multiplier = 1.0f;
-    strike_power power = strike_power::light;
+    float32 multiplier   = 1.0f;
+    strike_power power   = strike_power::light;
+    float32 root_seconds = 0.0f;
+    float32 stun_seconds = 0.0f;
 };
 
 struct projectile_component final {

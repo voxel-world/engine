@@ -7,4 +7,4 @@ entity root
 		pos -3 0 0
 		rot 0 0 0
 		size 2 16 10
-		flags takes_hits
+		flags takes_hits deals_hits

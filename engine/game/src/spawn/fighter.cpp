@@ -80,6 +80,7 @@ auto fighter_system::give(
             }
             world_->modify(hands.get_item_entity(hand_side::left))
                 .with(hurtbox_component{fighter, body_zone::shield, hurtbox_shape::authored});
+            world_->system<strike_system>().fit(hands.get_item_entity(hand_side::left), fighter);
             break;
         case item_kind::bow:
             world_->system<bow_moves_system>().grant(fighter);

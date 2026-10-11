@@ -105,6 +105,8 @@ auto humanoid_reaction_system::update(
 
         state.orders_ = body_orders{};
         state.struck_ = false;
+        state.root_left_        = std::max(state.root_left_ - delta_time, 0.0f);
+        state.untouchable_left_ = std::max(state.untouchable_left_ - delta_time, 0.0f);
 
         for (const auto& event : world_->get<ecs::animation_player_component>(ent).get_fired_events()) {
             if (event.layer != humanoid_locomotion_layer) {
@@ -224,6 +226,23 @@ auto humanoid_reaction_system::revive(
     state->body_locked_ = false;
     world_->system<ecs::animation_fsm_system>().modify(fighter).fire_trigger("revive");
     return true;
+}
+
+// см. docs/ENGINE.md#новые-способности
+auto humanoid_reaction_system::root(
+    ecs::entity fighter, float32 seconds
+) -> void {
+    if (auto* state = world_->try_get<humanoid_component>(fighter); state != nullptr && !state->dead_) {
+        state->root_left_ = std::max(state->root_left_, seconds);
+    }
+}
+
+auto humanoid_reaction_system::shelter(
+    ecs::entity fighter, float32 seconds
+) -> void {
+    if (auto* state = world_->try_get<humanoid_component>(fighter)) {
+        state->untouchable_left_ = std::max(state->untouchable_left_, seconds);
+    }
 }
 
 auto humanoid_reaction_system::freeze(
@@ -697,6 +716,10 @@ auto humanoid_system::update(
                 if (steering) {
                     controller.set_facing_direction(heading.move_dir);
                 }
+            }
+
+            if (state.root_left_ > 0.0f) {
+                controller.set_move_input({0.0f, 0.0f, 0.0f});
             }
 
             pace_stance_steps_(ent);

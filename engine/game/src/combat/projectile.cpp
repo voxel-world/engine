@@ -268,6 +268,8 @@ auto projectile_system::fly_(
         hit->velocity   = shot.velocity_;
         hit->multiplier = shot.weight_.multiplier;
         hit->power      = shot.weight_.power;
+        hit->root_seconds = shot.weight_.root_seconds;
+        hit->stun_seconds = shot.weight_.stun_seconds;
         world_->system<ecs::transform_system>()
             .modify(ent)
             .set_position(hit->point - heading * (tip - tuning_.sink_units))
