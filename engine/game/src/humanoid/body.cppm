@@ -120,7 +120,8 @@ struct control_heading final {
     vec3f forward{0.0f, 0.0f, 1.0f};
     vec3f right{1.0f, 0.0f, 0.0f};
     vec3f move_dir{0.0f, 0.0f, 0.0f};
-    bool moving = false;
+    float32 pace = 1.0f;
+    bool moving  = false;
 };
 
 struct humanoid_component final {

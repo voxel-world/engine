@@ -31,6 +31,7 @@ struct ground_reader final {
     float32 unit;
     int32 climb;
     int32 drop;
+    int32 leap;
 
     ground_reader(
         const ecs::world_grid& g, const walker_shape& w, std::span<const vec3f> standing,
@@ -42,7 +43,8 @@ struct ground_reader final {
         , walker{w}
         , unit{static_cast<float32>(g.world_units_per_voxel())}
         , climb{std::max(static_cast<int32>(std::floor(w.leg_voxels)), 1)}
-        , drop{std::max(static_cast<int32>(std::floor(w.height / unit)), climb)} {}
+        , drop{std::max({static_cast<int32>(std::floor(w.height / unit)), climb, w.drop_voxels})}
+        , leap{std::max(w.jump_voxels, climb)} {}
 
     [[nodiscard]] auto solid(int32 x, int32 y, int32 z) const -> bool {
         constexpr int32 side = ecs::chunk::size;
@@ -132,6 +134,29 @@ struct ground_reader final {
             }
         }
         return best;
+    }
+
+    // см. docs/ENGINE.md#прыжок-и-спуск
+    [[nodiscard]] auto jump(const vec3i& from, int32 dx, int32 dz) const -> std::optional<vec3i> {
+        for (int32 y = from.y + leap; y > from.y + climb; --y) {
+            const vec3i cell{from.x + dx, y, from.z + dz};
+            if (!stands(cell)) {
+                continue;
+            }
+            const vec3f at      = centre(from);
+            const auto is_solid = [this](int32 sx, int32 sy, int32 sz) { return solid(sx, sy, sz); };
+            const float32 lift  = static_cast<float32>(cell.y - from.y) * unit;
+            if (ecs::body_fits(
+                    is_solid, unit,
+                    ecs::footprint{
+                        .x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width
+                    },
+                    at.y + walker.height, at.y + walker.height + lift
+                )) {
+                return cell;
+            }
+        }
+        return std::nullopt;
     }
 
     [[nodiscard]] auto step(const vec3i& from, int32 dx, int32 dz) const -> std::optional<vec3i> {
@@ -346,27 +371,33 @@ auto path_search::advance(
             break;
         }
 
+        const auto reach = [&](const std::optional<vec3i>& next, int32 move_cost) {
+            if (!next || std::abs(next->x - start_.x) > limits_.reach_cells ||
+                std::abs(next->z - start_.z) > limits_.reach_cells) {
+                return;
+            }
+            const int32 cost = now.cost + move_cost + (level_cost * std::abs(next->y - now.cell.y)) +
+                (ground.crowded(*next) ? limits_.crowd_cost : 0);
+            const uint64 key = key_of(*next);
+            if (const visited_cell* found = visited_.find(key);
+                found != nullptr && (found->closed || found->cost <= cost)) {
+                return;
+            }
+            visited_.put(key, {.parent = key_of(now.cell), .cost = cost});
+            open_.push_back({.rank = cost + gap(*next, goal_), .cost = cost, .cell = *next});
+            std::push_heap(open_.begin(), open_.end());
+        };
+
         for (int32 dz = -1; dz <= 1; ++dz) {
             for (int32 dx = -1; dx <= 1; ++dx) {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                const auto next = ground.step(now.cell, dx, dz);
-                if (!next || std::abs(next->x - start_.x) > limits_.reach_cells ||
-                    std::abs(next->z - start_.z) > limits_.reach_cells) {
-                    continue;
+                const bool diagonal = dx != 0 && dz != 0;
+                reach(ground.step(now.cell, dx, dz), diagonal ? diagonal_cost : straight_cost);
+                if (!diagonal && ground.leap > ground.climb) {
+                    reach(ground.jump(now.cell, dx, dz), straight_cost + limits_.jump_cost);
                 }
-                const int32 cost = now.cost + (dx != 0 && dz != 0 ? diagonal_cost : straight_cost) +
-                    (level_cost * std::abs(next->y - now.cell.y)) +
-                    (ground.crowded(*next) ? limits_.crowd_cost : 0);
-                const uint64 key = key_of(*next);
-                if (const visited_cell* found = visited_.find(key);
-                    found != nullptr && (found->closed || found->cost <= cost)) {
-                    continue;
-                }
-                visited_.put(key, {.parent = key_of(now.cell), .cost = cost});
-                open_.push_back({.rank = cost + gap(*next, goal_), .cost = cost, .cell = *next});
-                std::push_heap(open_.begin(), open_.end());
             }
         }
     }

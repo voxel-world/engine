@@ -423,7 +423,7 @@ auto physics_system::rests_on_body_(
         }
         const auto* body   = reg.try_get<box_collider_component>(other);
         const auto* placed = reg.try_get<transform_component>(other);
-        if (body == nullptr || placed == nullptr) {
+        if (body == nullptr || placed == nullptr || body->passable_) {
             continue;
         }
         const vec3f their_half   = body->extents_ * 0.5f;
@@ -655,6 +655,11 @@ auto physics_system::resolve_entity_collisions(
     entity ent, vec3f& position, vec3f& velocity,
     const vec3f& half_extents, const vec3f& offset
 ) -> void {
+    auto& reg = world_->registry();
+    if (const auto* own = reg.try_get<box_collider_component>(ent); own != nullptr && own->passable_) {
+        return;
+    }
+
     auto center = position + offset;
     spatial::aabb entity_aabb{center - half_extents, center + half_extents};
 
@@ -664,7 +669,6 @@ auto physics_system::resolve_entity_collisions(
     });
     stats_.entity_query_results += static_cast<int32>(entity_query_cache_.size());
 
-    auto& reg = world_->registry();
     measure_into(detailed_active_, stats_.entity_resolve_ms, [&] {
         for (const auto other : entity_query_cache_) {
             if (other == ent) {
@@ -673,7 +677,7 @@ auto physics_system::resolve_entity_collisions(
 
             const auto* other_col_ptr = reg.try_get<box_collider_component>(other);
             const auto* other_tc_ptr  = reg.try_get<transform_component>(other);
-            if (other_col_ptr == nullptr || other_tc_ptr == nullptr) {
+            if (other_col_ptr == nullptr || other_tc_ptr == nullptr || other_col_ptr->passable_) {
                 continue;
             }
 
@@ -841,6 +845,15 @@ auto physics_system::collider_modifier::set_offset(
     }
     auto& comp = reg.get<box_collider_component>(entity_);
     comp.offset_ = offset;
+    return *this;
+}
+
+auto physics_system::collider_modifier::set_passable(
+    bool passable
+) -> collider_modifier& {
+    if (auto* comp = system_->world_->registry().try_get<box_collider_component>(entity_)) {
+        comp->passable_ = passable;
+    }
     return *this;
 }
 

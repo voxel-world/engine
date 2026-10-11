@@ -102,6 +102,8 @@ struct walker_shape final {
     float32 half_width = 6.0f;
     float32 height     = 28.0f;
     float32 leg_voxels = 1.0f;
+    int32 jump_voxels  = 0;
+    int32 drop_voxels  = 0;
 
     [[nodiscard]] auto operator==(const walker_shape&) const -> bool = default;
 };
@@ -112,6 +114,7 @@ struct path_limits final {
     int32 straight_cells     = 40;
     int32 floor_search_cells = 6;
     int32 crowd_cost         = 30;
+    int32 jump_cost          = 12;
 
     [[nodiscard]] auto operator==(const path_limits&) const -> bool = default;
 };

@@ -41,13 +41,20 @@ struct brain_profile final {
     float32 arrive_range         = 20.0f;
     float32 path_seconds         = 0.5f;
     float32 lost_path_seconds    = 2.0f;
+    bool jumps                   = true;
+    float32 jump_clearance       = 3.0f;
+    float32 drop_height          = 80.0f;
     float32 keep_min_range       = 200.0f;
     float32 keep_max_range       = 450.0f;
-    float32 flee_step            = 100.0f;
     float32 aim_seconds          = 0.25f;
     float32 shot_pause_seconds   = 1.6f;
     float32 cornered_seconds     = 2.0f;
+    float32 hold_seconds         = 3.0f;
     float32 follow_through_seconds = 0.2f;
+    float32 lead_share           = 0.7f;
+    float32 keep_slack_share     = 0.15f;
+    float32 line_lost_seconds    = 0.5f;
+    float32 line_found_seconds   = 0.3f;
     float32 reach_height         = 20.0f;
     float32 strike_range         = 38.0f;
     float32 reach_range          = 54.0f;
@@ -83,8 +90,14 @@ struct brain_crowd final {
     float32 attack_spread_degrees   = 85.0f;
     float32 flank_tolerance_degrees = 45.0f;
     float32 token_rest_seconds  = 2.5f;
-    float32 separation_range    = 26.0f;
+    float32 separation_range    = 34.0f;
     float32 separation_weight   = 0.8f;
+    float32 follow_gap          = 44.0f;
+    float32 follow_close_gap    = 26.0f;
+    float32 follow_lane_width   = 16.0f;
+    float32 follow_patience_seconds = 1.5f;
+    float32 follow_push_seconds = 1.0f;
+    float32 volley_gap_seconds  = 0.6f;
 
     [[nodiscard]] auto operator==(const brain_crowd&) const -> bool = default;
 };
@@ -169,6 +182,7 @@ private:
     std::vector<vec3f> path_;
     std::size_t path_at_      = 0;
     float32 path_wait_        = 0.0f;
+    float32 follow_wait_      = 0.0f;
     float32 unseen_seconds_   = 0.0f;
     float32 sense_wait_       = 0.0f;
     float32 wait_left_        = 0.0f;
@@ -183,7 +197,11 @@ private:
     float32 react_left_       = 0.0f;
     float32 aim_left_         = 0.0f;
     float32 draw_wait_        = 0.0f;
-    float32 pressed_seconds_  = 0.0f;
+    float32 hold_left_        = 0.0f;
+    float32 line_flip_seconds_ = 0.0f;
+    bool line_clear_          = true;
+    bool fleeing_             = false;
+    bool closing_             = false;
     float32 look_pitch_degrees_ = 0.0f;
     uint32 shots_             = 0;
     uint32 loosed_before_     = 0;
@@ -285,12 +303,15 @@ private:
     auto note_crowd_(ecs::entity ent) -> void;
     [[nodiscard]] auto decide_melee_(ecs::entity ent, brain_component& mind, float32 delta_time) const
         -> brain_wish;
-    [[nodiscard]] auto decide_ranged_(ecs::entity ent, brain_component& mind, float32 delta_time) const
+    [[nodiscard]] auto decide_ranged_(ecs::entity ent, brain_component& mind, float32 delta_time)
         -> brain_wish;
-    [[nodiscard]] auto arc_aim_(const seen_fighter& self, const seen_fighter& target) const -> vec3f;
+    [[nodiscard]] auto arc_aim_(
+        const seen_fighter& self, const seen_fighter& target, float32 lead_share
+    ) const -> vec3f;
     [[nodiscard]] auto fire_line_(const vec3f& feet, const seen_fighter& target) const -> bool;
     [[nodiscard]] auto fire_spot_near_(
-        ecs::entity ent, const seen_fighter& self, const seen_fighter& target, const brain_profile& profile
+        ecs::entity ent, const seen_fighter& self, const seen_fighter& target, const brain_profile& profile,
+        float32 least_range
     ) const -> std::optional<vec3f>;
     [[nodiscard]] auto steer_(
         ecs::entity ent, brain_component& mind, const brain_wish& wish, float32 delta_time
@@ -301,6 +322,10 @@ private:
 
     [[nodiscard]] auto place_of_(ecs::entity fighter) const -> const seen_fighter*;
     auto run_search_() -> void;
+    [[nodiscard]] auto pace_behind_(
+        ecs::entity ent, brain_component& mind, const seen_fighter& self, const vec3f& heading,
+        float32 delta_time
+    ) const -> float32;
 
     ecs::world* world_;
     path_search paths_;
@@ -310,6 +335,8 @@ private:
     uint32 searches_left_ = 0;
     uint32 nodes_left_    = 0;
     ecs::entity searching_;
+    float32 clock_seconds_ = 0.0f;
+    std::vector<std::pair<ecs::entity, float32>> draws_begun_;
     std::vector<vec3f> found_path_;
     std::vector<seen_fighter> seen_;
     std::vector<written_frame> frames_;

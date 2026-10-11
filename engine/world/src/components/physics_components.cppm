@@ -29,11 +29,17 @@ struct box_collider_component final {
         return offset_;
     }
 
+    // см. docs/world.md#проходимое-тело
+    [[nodiscard]] auto is_passable() const -> bool {
+        return passable_;
+    }
+
 private:
     friend class physics_system;
 
     vec3f extents_{1.0F, 1.0F, 1.0F};
     vec3f offset_{0.0F, 0.0F, 0.0F};
+    bool passable_ = false;
 };
 
 struct ride_probe final {

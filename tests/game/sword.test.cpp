@@ -2787,6 +2787,60 @@ TEST_CASE("a brain that loses sight behind a wall goes round it and finds the en
     REQUIRE(mind_of(d, skeleton).sees_target());
 }
 
+// см. docs/ENGINE.md#прыжок-и-спуск
+TEST_CASE("a path jumps onto a low wall and drops off it instead of going round", "[game][path]") {
+    duel d;
+    const auto* grid = d.f.world.system<ecs::world_grid_system>().grid();
+    const vec3f from = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    const vec3f to   = d.spot_ahead(200.0F);
+    wall_ahead(d, 100.0F, voxels::gray[4], 3);
+
+    game::path_search search;
+    std::vector<vec3f> round;
+    REQUIRE(search.find(*grid, game::walker_shape{.half_width = 3.0F}, from, to, round) == game::path_outcome::reached);
+
+    std::vector<vec3f> over;
+    const game::walker_shape leaper{.half_width = 3.0F, .jump_voxels = 3, .drop_voxels = 6};
+    REQUIRE(search.find(*grid, leaper, from, to, over) == game::path_outcome::reached);
+    const auto top_of = [](const std::vector<vec3f>& path) { return std::ranges::max(path, {}, &vec3f::y).y; };
+    REQUIRE(top_of(over) >= from.y + 3.0F * units_per_voxel - 1.0F);
+    REQUIRE(top_of(round) < from.y + units_per_voxel);
+
+    const game::walker_shape short_leap{.half_width = 3.0F, .jump_voxels = 2, .drop_voxels = 6};
+    std::vector<vec3f> blocked;
+    REQUIRE(search.find(*grid, short_leap, from, to, blocked) == game::path_outcome::reached);
+    REQUIRE(top_of(blocked) < from.y + units_per_voxel);
+}
+
+// см. docs/ENGINE.md#тело-упавшего
+TEST_CASE("the living walk through a fallen body", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto fallen   = armed_undead_ahead(d, 60.0F);
+    const auto skeleton = armed_undead_ahead(d, 120.0F);
+    auto& reactions     = d.f.world.system<game::humanoid_reaction_system>();
+    REQUIRE(reactions.die(fallen, game::death_fall::backward));
+    REQUIRE(d.f.world.get<ecs::box_collider_component>(fallen).is_passable());
+
+    d.f.world.system<game::brain_system>().grant(skeleton);
+    float32 widest = 0.0F;
+    const vec3f side{d.look().z, 0.0F, -d.look().x};
+    const vec3f origin = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
+    d.f.ticks_until(
+        [&] {
+            const vec3f at = d.f.world.get<ecs::transform_component>(skeleton).get_position();
+            widest         = std::max(widest, std::abs(math::dot(at - origin, side)));
+            return d.f.state().vigor().get_health() < 10000;
+        },
+        600
+    );
+    REQUIRE(d.f.state().vigor().get_health() < 10000);
+    REQUIRE(widest < 6.0F);
+
+    REQUIRE(reactions.revive(fallen));
+    REQUIRE_FALSE(d.f.world.get<ecs::box_collider_component>(fallen).is_passable());
+}
+
 // см. docs/ENGINE.md#бой-по-ситуации
 TEST_CASE("a brain raises its shield against a strike it sees coming, and never parries", "[game][brain]") {
     duel d;
@@ -3018,6 +3072,31 @@ auto flat_spot(const duel& d, ecs::entity fighter) -> vec3f {
 
 }  // namespace
 
+// см. docs/ENGINE.md#строй
+TEST_CASE("brains that run the same way keep a gap instead of running as a heap", "[game][brain]") {
+    duel d;
+    d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
+    const auto pack = pack_ahead(d, {{380.0F, 0.0F}, {400.0F, 4.0F}, {420.0F, -4.0F}, {440.0F, 0.0F}});
+    auto& brains    = d.f.world.system<game::brain_system>();
+    for (const auto one : pack) {
+        brains.grant(one);
+    }
+
+    float32 closest = 1000.0F;
+    d.f.run_for(1.0F);
+    for (int32 tick = 0; tick < 150; ++tick) {
+        d.f.tick();
+        for (std::size_t one = 0; one < pack.size(); ++one) {
+            for (std::size_t two = one + 1; two < pack.size(); ++two) {
+                closest = std::min(closest, math::length(flat_spot(d, pack[one]) - flat_spot(d, pack[two])));
+            }
+        }
+    }
+
+    REQUIRE(closest >= 18.0F);
+    REQUIRE(math::length(flat_spot(d, pack.front()) - flat_spot(d, d.f.player)) < 300.0F);
+}
+
 TEST_CASE("brains that wait do not shadow every step of the enemy, only a real move", "[game][brain]") {
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
@@ -3150,6 +3229,138 @@ TEST_CASE("an archer's brain draws in full, looses and hits a fighter standing i
     REQUIRE(mind_of(d, bowman).get_shot_count() >= 3);
 }
 
+// см. docs/ENGINE.md#лучник-не-мечется
+TEST_CASE("an archer that has backed away stands facing its enemy", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    const auto bowman = archer_ahead(d, 120.0F);
+    d.f.world.system<game::brain_system>().grant(
+        bowman, {.behavior = game::brain_behavior::ranged, .shot_pause_seconds = 60.0F}
+    );
+
+    int32 turned_away = 0;
+    int32 standing    = 0;
+    for (int32 tick = 0; tick < 480; ++tick) {
+        d.f.tick();
+        const auto& frame = d.f.world.get<game::control_component>(bowman).get_frame();
+        if (frame.move_forward != 0.0F || tick < 30) {
+            continue;
+        }
+        ++standing;
+        const vec3f to_enemy = flat_spot(d, d.f.player) - flat_spot(d, bowman);
+        turned_away += math::dot(frame.look_forward_flat(), math::normalize(to_enemy)) < 0.9F ? 1 : 0;
+    }
+
+    REQUIRE(standing > 60);
+    REQUIRE(turned_away == 0);
+}
+
+// см. docs/ENGINE.md#место-лучника
+TEST_CASE("an archer with nowhere better to stand holds its ground and shoots", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    const auto bowman = archer_ahead(d, 120.0F);
+    d.f.world.system<game::brain_system>().grant(
+        bowman, {.behavior = game::brain_behavior::ranged, .keep_min_range = 200.0F, .keep_max_range = 210.0F}
+    );
+    const vec3f stood = flat_spot(d, bowman);
+
+    float32 strayed = 0.0F;
+    for (int32 tick = 0; tick < 420; ++tick) {
+        d.f.tick();
+        strayed = std::max(strayed, math::length(flat_spot(d, bowman) - stood));
+    }
+
+    REQUIRE(strayed < 12.0F);
+    REQUIRE(mind_of(d, bowman).get_shot_count() >= 2);
+}
+
+TEST_CASE("an archer pressed by its enemy walks once to a place with room and a clear shot", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    const auto bowman = archer_ahead(d, 120.0F);
+    d.f.world.system<game::brain_system>().grant(bowman, {.behavior = game::brain_behavior::ranged});
+
+    int32 turns        = 0;
+    float32 last_range = math::length(flat_spot(d, bowman) - flat_spot(d, d.f.player));
+    int32 trend        = 0;
+    for (int32 tick = 0; tick < 600; ++tick) {
+        d.f.tick();
+        const float32 range = math::length(flat_spot(d, bowman) - flat_spot(d, d.f.player));
+        const int32 now     = range > last_range + 0.2F ? 1 : (range < last_range - 0.2F ? -1 : 0);
+        if (now != 0) {
+            turns += trend != 0 && now != trend ? 1 : 0;
+            trend = now;
+        }
+        last_range = range;
+    }
+
+    REQUIRE(last_range >= 200.0F);
+    REQUIRE(turns <= 1);
+    REQUIRE(mind_of(d, bowman).get_shot_count() >= 1);
+}
+
+// см. docs/ENGINE.md#очередь-на-выстрел
+TEST_CASE("archers on one target do not start their draws together", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    std::vector<ecs::entity> bowmen;
+    for (const float32 aside : {-60.0F, 0.0F, 60.0F}) {
+        auto recipe = game::skeleton_archer_recipe;
+        recipe.body = "p_humanoid";
+        const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
+        d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(300.0F, aside));
+        d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+        bowmen.push_back(one);
+    }
+    d.f.run_for(0.4F);
+    for (const auto one : bowmen) {
+        d.f.world.system<game::brain_system>().grant(one, {.behavior = game::brain_behavior::ranged});
+    }
+
+    std::vector<int32> begun(bowmen.size(), -1);
+    for (int32 tick = 0; tick < 400; ++tick) {
+        d.f.tick();
+        for (std::size_t at = 0; at < bowmen.size(); ++at) {
+            const bool drawing = game::fighter_view{d.f.world, bowmen[at]}.bow().get_bow_phase() !=
+                game::bow_phase::rest;
+            if (begun[at] < 0 && drawing) {
+                begun[at] = tick;
+            }
+        }
+    }
+
+    std::ranges::sort(begun);
+    REQUIRE(begun.front() >= 0);
+    REQUIRE(begun[1] - begun[0] >= 30);
+    REQUIRE(begun[2] - begun[1] >= 30);
+}
+
+// см. docs/ENGINE.md#упреждение
+TEST_CASE("an archer's brain aims ahead of a fighter that moves across", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    const auto bowman = archer_ahead(d, 300.0F);
+    d.f.world.system<game::brain_system>().grant(
+        bowman, {.behavior = game::brain_behavior::ranged, .aim_seconds = 30.0F}
+    );
+    const auto its_bow = [&] { return game::fighter_view{d.f.world, bowman}.bow(); };
+    d.f.ticks_until([&] { return its_bow().get_bow_phase() == game::bow_phase::holding; }, 400);
+    REQUIRE(its_bow().get_bow_phase() == game::bow_phase::holding);
+    d.f.run_for(0.2F);
+
+    const auto yaw = [&] { return d.f.world.get<game::control_component>(bowman).get_frame().look_yaw_degrees; };
+    const float32 still = yaw();
+
+    const vec3f side{d.look().z, 0.0F, -d.look().x};
+    d.f.world.system<ecs::physics_system>().modify(d.f.player).set_velocity(side * 90.0F);
+    d.f.tick();
+    const float32 led = yaw();
+
+    REQUIRE(std::abs(led - still) > 3.0F);
+    REQUIRE(std::abs(led - still) < 25.0F);
+}
+
 TEST_CASE("an archer's brain backs away from a fighter that comes close and walks up to one too far", "[game][brain]") {
     duel d{false};
     d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
@@ -3236,7 +3447,7 @@ TEST_CASE("an archer that sees its enemy over a low wall finds a place the arrow
     d.f.world.system<game::brain_system>().grant(bowman, {.behavior = game::brain_behavior::ranged});
     const vec3f stood = flat_spot(d, bowman);
 
-    d.f.run_for(0.35F);
+    d.f.run_for(0.8F);
     REQUIRE(mind_of(d, bowman).sees_target());
     REQUIRE(mind_of(d, bowman).seeks_fire_spot());
     REQUIRE(mind_of(d, bowman).get_state() == game::brain_state::chasing);

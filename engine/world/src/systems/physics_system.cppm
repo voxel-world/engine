@@ -73,6 +73,7 @@ public:
     public:
         auto set_extents(const vec3f& ext) -> collider_modifier&;
         auto set_offset(const vec3f& offset) -> collider_modifier&;
+        auto set_passable(bool passable) -> collider_modifier&;
 
     private:
         friend class physics_system;

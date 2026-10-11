@@ -63,9 +63,10 @@ auto heading_of(const input_frame& frame) -> control_heading {
     control_heading heading;
     heading.forward  = frame.look_forward_flat();
     heading.right    = frame.look_right_flat();
-    heading.move_dir =
-        math::normalize(heading.forward * frame.move_forward + heading.right * frame.move_right);
-    heading.moving = math::length(heading.move_dir) > math::epsilon;
+    const vec3f pushed = heading.forward * frame.move_forward + heading.right * frame.move_right;
+    heading.move_dir   = math::normalize(pushed);
+    heading.pace       = std::min(math::length(pushed), 1.0f);
+    heading.moving     = math::length(heading.move_dir) > math::epsilon;
     return heading;
 }
 
@@ -238,7 +239,8 @@ auto humanoid_reaction_system::die(
         world_->system<ecs::physics_system>()
             .modify_collider(fighter)
             .set_extents({extents.x, low, extents.z})
-            .set_offset({offset.x, (low * 0.5f) - feet_below, offset.z});
+            .set_offset({offset.x, (low * 0.5f) - feet_below, offset.z})
+            .set_passable(true);
     }
     return true;
 }
@@ -259,6 +261,7 @@ auto humanoid_reaction_system::revive(
             .set_extents(state->standing_extents_)
             .set_offset(state->standing_offset_);
     }
+    world_->system<ecs::physics_system>().modify_collider(fighter).set_passable(false);
     world_->system<ecs::animation_fsm_system>().modify(fighter).fire_trigger("revive");
     return true;
 }
@@ -752,7 +755,7 @@ auto humanoid_system::update(
                     .set_turn_degrees_per_second(tuning_.guard_turn_degrees_per_second);
             } else {
                 const bool steering = heading.moving && !state.body_locked_;
-                controller.set_move_input(steering ? heading.move_dir : vec3f{0.0f, 0.0f, 0.0f})
+                controller.set_move_input(steering ? heading.move_dir * heading.pace : vec3f{0.0f, 0.0f, 0.0f})
                     .set_acceleration_seconds(tuning_.acceleration_seconds)
                     .set_deceleration_seconds(tuning_.deceleration_seconds)
                     .set_turn_degrees_per_second(tuning_.run_turn_degrees_per_second);
