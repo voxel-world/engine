@@ -97,6 +97,9 @@ state attack_1
 	to none
 		on dodge
 		blend 0.05
+	to shield_charge
+		on shield_charge
+		blend 0.05
 	to attack_2
 		on attack
 		when attack_chain == 2
@@ -128,6 +131,9 @@ state attack_2
 	to none
 		on dodge
 		blend 0.05
+	to shield_charge
+		on shield_charge
+		blend 0.05
 	to attack_3
 		on attack
 		when attack_chain == 3
@@ -158,6 +164,9 @@ state attack_3
 		blend 0.06
 	to none
 		on dodge
+		blend 0.05
+	to shield_charge
+		on shield_charge
 		blend 0.05
 	to attack_1
 		on attack
@@ -264,6 +273,9 @@ state block_impact
 		blend 0.08
 	to none
 		on dodge
+		blend 0.05
+	to shield_charge
+		on shield_charge
 		blend 0.05
 	to block_impact
 		on block_impact
@@ -373,6 +385,9 @@ state charged
 	to none
 		on dodge
 		blend 0.05
+	to shield_charge
+		on shield_charge
+		blend 0.05
 	to whirl
 		on whirl
 		blend 0.08
@@ -428,6 +443,9 @@ state whirl_end
 	to none
 		on dodge
 		blend 0.05
+	to shield_charge
+		on shield_charge
+		blend 0.05
 	to whirl
 		on whirl
 		blend 0.08
@@ -454,6 +472,9 @@ state pommel
 		blend 0.03
 	to none
 		on dodge
+		blend 0.05
+	to shield_charge
+		on shield_charge
 		blend 0.05
 	to whirl
 		on whirl
@@ -488,6 +509,9 @@ state recoil
 		blend 0.08
 	to none
 		on dodge
+		blend 0.05
+	to shield_charge
+		on shield_charge
 		blend 0.05
 	to whirl
 		on whirl
@@ -557,6 +581,9 @@ state charged_recoil
 	to none
 		on dodge
 		blend 0.05
+	to shield_charge
+		on shield_charge
+		blend 0.05
 	to whirl
 		on whirl
 		blend 0.08
@@ -580,6 +607,9 @@ state pommel_recoil
 	fade_out 0.15
 	to none
 		on dodge
+		blend 0.05
+	to shield_charge
+		on shield_charge
 		blend 0.05
 	to whirl
 		on whirl
@@ -645,6 +675,15 @@ state parry
 	to none
 		on dodge
 		blend 0.05
+	to shield_charge
+		on shield_charge
+		blend 0.05
+	to whirl
+		on whirl
+		blend 0.08
+	to pommel
+		on pommel
+		blend 0.06
 	to block_impact
 		on block_impact
 		blend 0.03
@@ -667,6 +706,19 @@ state shield_charge
 	to none
 		on dodge
 		blend 0.05
+	to whirl
+		on whirl
+		blend 0.08
+	to pommel
+		on pommel
+		blend 0.06
+	to attack_1
+		on attack
+		when attack_chain == 1
+		blend 0.08
+	to block
+		when block == 1
+		blend 0.12
 	to none
 		wait end
 		wait blend
@@ -678,6 +730,18 @@ state bow_volley
 	to none
 		on dodge
 		blend 0.05
+	to bow_volley
+		on volley
+		blend 0.05
+	to bow_pin
+		on pin
+		blend 0.05
+	to bow_backstep
+		on bow_backstep
+		blend 0.05
+	to bow_draw
+		when bow_state == 1
+		blend 0.1
 	to none
 		wait end
 		wait blend
@@ -689,6 +753,18 @@ state bow_pin
 	to none
 		on dodge
 		blend 0.05
+	to bow_volley
+		on volley
+		blend 0.05
+	to bow_pin
+		on pin
+		blend 0.05
+	to bow_backstep
+		on bow_backstep
+		blend 0.05
+	to bow_draw
+		when bow_state == 1
+		blend 0.1
 	to none
 		wait end
 		wait blend
@@ -700,6 +776,18 @@ state bow_backstep
 	to none
 		on dodge
 		blend 0.05
+	to bow_volley
+		on volley
+		blend 0.05
+	to bow_pin
+		on pin
+		blend 0.05
+	to bow_backstep
+		on bow_backstep
+		blend 0.05
+	to bow_draw
+		when bow_state == 1
+		blend 0.1
 	to none
 		wait end
 		wait blend

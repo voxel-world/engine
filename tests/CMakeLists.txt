@@ -194,6 +194,7 @@ add_executable(game_tests
     game/showcase.test.cpp
     game/effects.test.cpp
     game/vfx.test.cpp
+    game/fsm_triggers.test.cpp
 )
 
 target_link_libraries(game_tests PRIVATE
