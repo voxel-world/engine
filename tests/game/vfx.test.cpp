@@ -146,3 +146,109 @@ TEST_CASE("a model shatters into its surface voxels, each in its own colour", "[
         CHECK(math::length(set.pool().position(slot) - vec3f{52.0F, 12.0F, 2.0F}) <= 2.01F);
     }
 }
+
+namespace {
+
+struct duel {
+    job_system jobs;
+    ecs::world world;
+    asset::vox_parser_plain parser;
+    asset::model_library library{
+        world.resource<asset::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+    };
+    asset::asset_storage assets{parser, library};
+    ecs::entity hero;
+    ecs::entity bones;
+
+    duel() {
+        for (const std::string_view name : {"p_humanoid", "p_skeleton", "p_sword", "p_shield", "p_bow", "p_arrow"}) {
+            assets.load_prefab(std::string{name}, asset::asset_ref{std::format("prefabs/{}.vox", name)});
+        }
+        auto effects = game::vfx_catalog::load(std::string{VW_ASSET_DIR} + "/data/vfx.json", world.voxel_types());
+        REQUIRE(effects.has_value());
+        game::install_systems(world, assets, {}, std::move(*effects));
+        hero  = world.system<game::fighter_system>().spawn();
+        bones = world.system<game::fighter_system>().spawn(game::skeleton_recipe);
+        world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
+        world.update(1.0F / 60.0F);
+    }
+
+    [[nodiscard]] auto pool() -> ecs::particle_pool& {
+        return world.system<ecs::particle_system>().pool();
+    }
+
+    [[nodiscard]] auto shown_models(ecs::entity fighter) -> uint32 {
+        uint32 shown = 0;
+        std::vector<ecs::entity> waiting{fighter};
+        while (!waiting.empty()) {
+            const ecs::entity node = waiting.back();
+            waiting.pop_back();
+            if (const auto* links = world.try_get<ecs::hierarchy_component>(node)) {
+                waiting.insert(waiting.end(), links->get_children().begin(), links->get_children().end());
+            }
+            const auto* model = world.try_get<ecs::model_component>(node);
+            shown += model != nullptr && model->has_model() && model->is_visible() ? 1U : 0U;
+        }
+        return shown;
+    }
+
+    auto strike(float32 weight) -> game::blow_outcome {
+        const auto outcome = world.system<game::combat_system>().land({
+            .attacker = hero, .target = bones, .action_multiplier = weight, .point = {40.0F, 14.0F, 0.0F},
+        });
+        world.system<game::combat_system>().update(1.0F / 60.0F);
+        world.system<game::vfx_system>().update(1.0F / 60.0F);
+        return outcome;
+    }
+};
+
+}  // namespace
+
+// см. docs/ENGINE.md#смерть-и-попадание
+TEST_CASE("a wound sprays the innards of the one who was hit, back at the attacker", "[game][vfx]") {
+    duel fight;
+    const auto outcome = fight.strike(0.2F);
+    REQUIRE(outcome.result != game::blow_result::killed);
+    REQUIRE(outcome.damage > 0);
+
+    const auto sprayed = fight.pool().stats().alive;
+    REQUIRE(sprayed > 0);
+    for (uint32 slot = 0; slot < sprayed; ++slot) {
+        CHECK(fight.pool().look(slot) == voxels::gray[16]);
+        CHECK(fight.pool().velocity(slot).x < 0.0F);
+        CHECK(fight.pool().position(slot).x < 40.0F);
+    }
+    CHECK_FALSE(fight.world.system<game::vfx_system>().is_shattered(fight.bones));
+    CHECK(fight.shown_models(fight.bones) > 0);
+}
+
+TEST_CASE("the killing blow shatters the body into its own voxels and hides it until it rises", "[game][vfx]") {
+    duel fight;
+    const uint32 whole = fight.shown_models(fight.bones);
+    REQUIRE(whole > 0);
+
+    const auto outcome = fight.strike(100.0F);
+    REQUIRE(outcome.result == game::blow_result::killed);
+    auto& effects = fight.world.system<game::vfx_system>();
+    CHECK(effects.is_shattered(fight.bones));
+    CHECK(fight.shown_models(fight.bones) == 0);
+    CHECK(fight.shown_models(fight.hero) > 0);
+
+    const auto pieces = fight.pool().stats().alive;
+    CHECK(pieces > 100);
+    float32 pushed = 0.0F;
+    for (uint32 slot = 0; slot < fight.pool().slot_count(); ++slot) {
+        pushed += fight.pool().velocity(slot).x;
+    }
+    CHECK(pushed / static_cast<float32>(pieces) > 20.0F);
+
+    fight.world.system<game::combat_system>().update(1.0F / 60.0F);
+    effects.update(1.0F / 60.0F);
+    CHECK(fight.pool().stats().alive == pieces);
+
+    fight.world.system<game::combat_system>().restore(fight.bones);
+    REQUIRE(fight.world.system<game::humanoid_reaction_system>().revive(fight.bones));
+    effects.update(1.0F / 60.0F);
+    CHECK_FALSE(effects.is_shattered(fight.bones));
+    CHECK(fight.shown_models(fight.bones) == whole);
+}

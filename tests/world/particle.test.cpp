@@ -50,7 +50,7 @@ struct field {
 // см. docs/ENGINE.md#частицы
 TEST_CASE("a particle falls, lands on the ground and goes to sleep there", "[world][particle]") {
     field stand;
-    const auto debris = stand.pool.add_recipe({.seconds = 10.0F});
+    const auto debris = stand.pool.add_recipe({.seconds = 10.0F, .size = 4.0F});
     stand.pool.spawn(debris, {.position = {100.0F, 80.0F, 100.0F}, .velocity = {30.0F, 0.0F, 0.0F}});
 
     stand.pool.step(tick, gravity, &stand.grid);
@@ -61,8 +61,8 @@ TEST_CASE("a particle falls, lands on the ground and goes to sleep there", "[wor
     stand.run(3.0F);
     REQUIRE(stand.pool.is_alive(0));
     CHECK(stand.pool.is_asleep(0));
-    CHECK(stand.pool.position(0).y >= stand.floor_top);
-    CHECK(stand.pool.position(0).y < stand.floor_top + 2.0F);
+    CHECK(stand.pool.position(0).y >= stand.floor_top + 2.0F);
+    CHECK(stand.pool.position(0).y < stand.floor_top + 4.0F);
     CHECK(stand.pool.position(0).x > 100.0F);
     CHECK(stand.pool.stats().asleep == 1);
 
@@ -90,7 +90,7 @@ TEST_CASE("a wall turns a particle back and the ground still catches it", "[worl
     const auto debris = stand.pool.add_recipe({.seconds = 10.0F});
     stand.pool.spawn(debris, {.position = {wall - 20.0F, 60.0F, 200.0F}, .velocity = {200.0F, 0.0F, 0.0F}});
     stand.run(3.0F);
-    CHECK(stand.pool.position(0).x < wall);
+    CHECK(stand.pool.position(0).x <= wall - 0.5F);
     CHECK(stand.pool.is_asleep(0));
 }
 

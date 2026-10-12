@@ -96,6 +96,8 @@ struct fighter_recipe final {
         .steadiness     = poise::steady,
         .aims_at_zones  = true,
     };
+    // см. docs/ENGINE.md#смерть-и-попадание
+    voxel innards = voxels::red[5];
 };
 
 inline constexpr fighter_recipe skeleton_recipe{
@@ -117,6 +119,7 @@ inline constexpr fighter_recipe skeleton_recipe{
         .steadiness     = poise::none,
         .aims_at_zones  = false,
     },
+    .innards = voxels::gray[16],
 };
 
 inline constexpr fighter_recipe skeleton_archer_recipe{
@@ -136,6 +139,7 @@ inline constexpr fighter_recipe skeleton_archer_recipe{
         .steadiness     = poise::none,
         .aims_at_zones  = false,
     },
+    .innards = voxels::gray[16],
 };
 
 struct fighter_component final {
@@ -143,8 +147,14 @@ struct fighter_component final {
         return loadout_;
     }
 
+    [[nodiscard]] auto get_innards() const -> voxel {
+        return innards_;
+    }
+
 private:
     friend class fighter_system;
+
+    voxel innards_ = voxels::red[5];
 
     loadout loadout_      = loadout::unarmed;
     float32 shield_block_ = 0.0f;

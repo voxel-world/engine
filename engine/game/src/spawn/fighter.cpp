@@ -53,6 +53,7 @@ auto fighter_system::spawn(
         made.shield_guard_ = recipe.shield_guard;
         made.moves_        = recipe.moves;
         made.parries_      = recipe.parries;
+        made.innards_      = recipe.innards;
     }
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);

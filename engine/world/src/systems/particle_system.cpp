@@ -133,13 +133,18 @@ auto particle_pool::step(
 
         const vec3f from = position_[slot];
         vec3f into       = from + (speed * delta_time);
-        if (made.collides && ground.is_solid(into)) {
+        const float32 half = made.size * 0.5f;
+        const auto leading = [&](float32 moving) { return moving < 0.0f ? -half : half; };
+        if (made.collides &&
+            ground.is_solid(into + vec3f{leading(speed.x), leading(speed.y), leading(speed.z)})) {
             vec3f moved   = from;
             bool grounded = false;
             const auto along = [&](float32 vec3f::* axis) {
                 vec3f tried  = moved;
                 tried.*axis  = into.*axis;
-                if (ground.is_solid(tried)) {
+                vec3f face   = tried;
+                face.*axis  += leading(speed.*axis);
+                if (ground.is_solid(face)) {
                     grounded     = grounded || (axis == &vec3f::y && speed.y < 0.0f);
                     speed.*axis  = -(speed.*axis) * made.bounce;
                 } else {

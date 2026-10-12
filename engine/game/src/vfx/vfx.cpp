@@ -248,9 +248,107 @@ vfx_system::vfx_system(
             kinds.push_back(pool.add_recipe(burst.particle));
         }
     }
+    death_ = catalog_.find("death");
+    hit_   = catalog_.find("hit");
 }
 
-auto vfx_system::update(float32) -> void {}
+auto vfx_system::update(float32) -> void {
+    restore_revived_();
+    answer_blows_();
+}
+
+auto vfx_system::is_shattered(
+    ecs::entity fighter
+) const -> bool {
+    return std::ranges::contains(shattered_, fighter, &shattered_body::fighter);
+}
+
+// см. docs/ENGINE.md#смерть-и-попадание
+auto vfx_system::answer_blows_() -> void {
+    for (const blow_outcome& outcome : world_->system<combat_system>().outcomes()) {
+        const bool wounded = outcome.result == blow_result::hurt || outcome.result == blow_result::staggered ||
+            outcome.result == blow_result::guard_broken;
+        if (!wounded && outcome.result != blow_result::killed) {
+            continue;
+        }
+        const auto* theirs = world_->try_get<ecs::transform_component>(outcome.target);
+        const auto* own    = world_->try_get<ecs::transform_component>(outcome.attacker);
+        vec3f away{0.0f, 0.0f, 0.0f};
+        if (theirs != nullptr && own != nullptr) {
+            const vec3f apart{
+                theirs->get_position().x - own->get_position().x, 0.0f,
+                theirs->get_position().z - own->get_position().z
+            };
+            const float32 far = math::length(apart);
+            away              = far > math::epsilon ? apart * (1.0f / far) : away;
+        }
+
+        if (outcome.result == blow_result::killed) {
+            shatter_body_(outcome.target, away * tuning_.death_push_speed);
+            continue;
+        }
+        const auto* kit = world_->try_get<fighter_component>(outcome.target);
+        if (hit_ && kit != nullptr && outcome.damage > 0) {
+            play(
+                *hit_,
+                {
+                    .position  = outcome.point - (away * tuning_.hit_back_off),
+                    .direction = away * -1.0f,
+                    .look      = kit->get_innards(),
+                }
+            );
+        }
+    }
+}
+
+auto vfx_system::shatter_body_(
+    ecs::entity fighter, const vec3f& push
+) -> void {
+    if (!death_ || is_shattered(fighter)) {
+        return;
+    }
+    shattered_body gone{.fighter = fighter, .hidden = {}};
+    auto& models = world_->system<ecs::model_system>();
+
+    walk_.clear();
+    walk_.push_back(fighter);
+    while (!walk_.empty()) {
+        const ecs::entity node = walk_.back();
+        walk_.pop_back();
+        if (const auto* links = world_->try_get<ecs::hierarchy_component>(node)) {
+            const auto& children = links->get_children();
+            walk_.insert(walk_.end(), children.begin(), children.end());
+        }
+        const auto* placed = world_->try_get<ecs::transform_component>(node);
+        const auto* shown  = world_->try_get<ecs::model_component>(node);
+        if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->is_visible()) {
+            continue;
+        }
+        shatter(*death_, *shown->get_model(), ecs::model_matrix(*placed, *shown), push);
+        models.modify(node).set_visible(false);
+        gone.hidden.push_back(node);
+    }
+    shattered_.push_back(std::move(gone));
+}
+
+auto vfx_system::restore_revived_() -> void {
+    if (shattered_.empty()) {
+        return;
+    }
+    auto& models = world_->system<ecs::model_system>();
+    std::erase_if(shattered_, [&](const shattered_body& gone) {
+        const auto* body = world_->try_get<humanoid_component>(gone.fighter);
+        if (body != nullptr && body->is_dead()) {
+            return false;
+        }
+        for (const ecs::entity node : gone.hidden) {
+            if (world_->has<ecs::model_component>(node)) {
+                models.modify(node).set_visible(true);
+            }
+        }
+        return true;
+    });
+}
 
 auto vfx_system::unit_() -> float32 {
     return static_cast<float32>(dice_() - std::mt19937::min()) /

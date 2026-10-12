@@ -58,6 +58,11 @@ private:
     std::vector<vfx_effect> effects_;
 };
 
+struct vfx_tuning final {
+    float32 death_push_speed = 45.0f;
+    float32 hit_back_off     = 1.0f;
+};
+
 struct vfx_order final {
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f direction{0.0f, 1.0f, 0.0f};
@@ -89,6 +94,12 @@ public:
         dice_.seed(seed);
     }
 
+    [[nodiscard]] auto tuning() -> vfx_tuning& {
+        return tuning_;
+    }
+
+    [[nodiscard]] auto is_shattered(ecs::entity fighter) const -> bool;
+
 private:
     [[nodiscard]] auto roll_(const vfx_range& range) -> float32;
     [[nodiscard]] auto unit_() -> float32;
@@ -97,7 +108,21 @@ private:
         voxel look
     ) -> void;
 
+    struct shattered_body final {
+        ecs::entity fighter;
+        std::vector<ecs::entity> hidden;
+    };
+
+    auto answer_blows_() -> void;
+    auto shatter_body_(ecs::entity fighter, const vec3f& push) -> void;
+    auto restore_revived_() -> void;
+
     ecs::world* world_;
+    vfx_tuning tuning_;
+    std::optional<uint32> death_;
+    std::optional<uint32> hit_;
+    std::vector<shattered_body> shattered_;
+    std::vector<ecs::entity> walk_;
     vfx_catalog catalog_;
     std::vector<std::vector<ecs::particle_kind>> kinds_;
     std::mt19937 dice_{0x5EEDU};
