@@ -581,6 +581,7 @@ auto render_debug_hud(
     const bool thinking = !skeletons.empty() && world.has<game::brain_component>(skeletons.front());
     ImGui::TextDisabled("Esc menu");
     ImGui::TextDisabled("Tab gear");
+    ImGui::TextDisabled("Z   class ability");
     ImGui::TextDisabled("F1  cursor");
     ImGui::TextDisabled("F2  boxes and paths (%s)", show_colliders ? "on" : "off");
     ImGui::TextDisabled("F3  armour of the class into the bag");

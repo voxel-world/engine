@@ -176,6 +176,8 @@ auto fighter_system::become(
     world_->system<combat_system>().resize(fighter, spec.health);
     world_->system<dodge_system>().grant(fighter, spec.dodge);
     world_->system<resource_system>().grant(fighter, spec.resource);
+    world_->system<effects_system>().grant(fighter);
+    world_->system<effects_system>().stop(fighter);
     if (world_->has<outfit_component>(fighter)) {
         world_->system<outfit_system>().start_as(fighter, wanted);
     } else {

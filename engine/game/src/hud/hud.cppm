@@ -7,6 +7,7 @@ import vw.ecs;
 import vw.world;
 import vw.ui;
 import :combat.resource;
+import :combat.effects;
 import :items;
 import :hud.showcase;
 import :outfit;
@@ -20,8 +21,13 @@ struct ability_card final {
     float32 cost         = 0.0f;
     float32 seconds_left = 0.0f;
     float32 seconds_full = 0.0f;
+    float32 active_left  = 0.0f;
     bool held            = false;
     bool affordable      = true;
+
+    [[nodiscard]] auto is_active() const -> bool {
+        return active_left > 0.0f;
+    }
 
     [[nodiscard]] auto is_cooling() const -> bool {
         return seconds_left > 0.0f;
@@ -52,7 +58,7 @@ struct combat_panel final {
 struct hud_skin final {
     const ui::atlas* atlas  = nullptr;
     ui::glyph_sheet* glyphs = nullptr;
-    std::array<std::string_view, ability_slot_count> keys{"Q", "E", "R"};
+    std::array<std::string_view, ability_slot_count> keys{"Q", "E", "R", "Z"};
     std::string_view blocked_word = "block";
     const ui::text_table* words   = nullptr;
 };

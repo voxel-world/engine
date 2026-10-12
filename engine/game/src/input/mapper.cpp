@@ -17,6 +17,7 @@ auto default_input_bindings() -> input_bindings {
                 {keys::Q, input_action::ability_1},
                 {keys::E, input_action::ability_2},
                 {keys::R, input_action::ability_3},
+                {keys::Z, input_action::ability_class},
                 {keys::F, input_action::interact},
                 {keys::TAB, input_action::inventory},
                 {keys::C, input_action::compass},

@@ -27,6 +27,8 @@
     "icon_volley": {"rect": [48, 32, 16, 16]},
     "icon_pin": {"rect": [64, 32, 16, 16]},
     "icon_backstep": {"rect": [80, 32, 16, 16]},
+    "icon_fury": {"rect": [96, 32, 16, 16]},
+    "icon_focus": {"rect": [112, 32, 16, 16]},
     "slot_focus": {"rect": [0, 96, 24, 24], "border": [4, 4, 4, 4]},
     "window": {"rect": [24, 96, 32, 32], "border": [6, 6, 6, 6]},
     "title_plate": {"rect": [60, 96, 32, 17], "border": [9, 4, 9, 4]},

@@ -225,7 +225,7 @@ auto combat_system::settle_(
         .weapon_damage     = struck.unarmed ? rules_.unarmed_damage : attack->weapon_damage,
         .main_attribute    = attack->main_attribute,
         .action_multiplier = struck.action_multiplier,
-        .state_multiplier  = 1.0f,
+        .state_multiplier  = world_->system<effects_system>().damage_multiplier(struck.attacker),
         .zone_multiplier   =
             attack->aims_at_zones && struck.ranged ? zone_multiplier(rules_, struck.zone) : 1.0f,
         .spread            = spread,
@@ -314,7 +314,10 @@ auto combat_system::settle_(
         give_way();
     } else if (blocked) {
         static_cast<void>(flinches());
-    } else if (std::to_underlying(struck.power) >= std::to_underlying(defense->steadiness)) {
+    } else if (std::to_underlying(struck.power) >=
+               std::to_underlying(
+                   world_->system<effects_system>().steadiness_of(struck.target, defense->steadiness)
+               )) {
         if (reactions.stagger(struck.target, struck.stun_seconds)) {
             outcome.result = blow_result::staggered;
         }

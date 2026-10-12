@@ -378,8 +378,9 @@ auto bow_moves_system::draw_(
     }
 
     const float32 full = std::max(tuning_.bow_full_draw_seconds, math::epsilon);
+    const bool focused = world_->system<effects_system>().is_active(ent, effect_kind::focus);
     const auto let_fly = [&] {
-        state.shot_power_      = math::clamp(state.draw_seconds_ / full, 0.0f, 1.0f);
+        state.shot_power_      = focused ? 1.0f : math::clamp(state.draw_seconds_ / full, 0.0f, 1.0f);
         state.phase_           = bow_phase::releasing;
         state.release_seconds_ = 0.0f;
         state.release_fired_   = false;
@@ -516,6 +517,8 @@ auto bow_moves_system::update(
             const bool drawn = state.phase_ != bow_phase::rest;
             auto& orders     = body.orders();
             orders.stance    = orders.stance || state.aiming_ || drawn;
+            orders.unslowed  = orders.unslowed ||
+                world_->system<effects_system>().is_active(ent, effect_kind::focus);
             orders.busy      = orders.busy || drawn;
             machines.modify(ent).set_parameter(
                 "bow_state", static_cast<float32>(std::to_underlying(state.phase_))

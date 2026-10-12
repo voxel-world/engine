@@ -12,6 +12,7 @@ auto install_systems(ecs::world& world, asset::asset_storage& assets, item_catal
     world.add_system<surface_placement_system>(ecs::tick_stage::before_engine);
     world.add_system<brain_system>(ecs::tick_stage::before_engine);
     world.add_system<control_system>(ecs::tick_stage::before_engine);
+    world.add_system<effects_system>(ecs::tick_stage::before_engine);
     world.add_system<humanoid_reaction_system>(ecs::tick_stage::before_engine, assets);
     world.add_system<dodge_system>(ecs::tick_stage::before_engine);
     world.add_system<bow_moves_system>(ecs::tick_stage::before_engine, assets);

@@ -191,6 +191,7 @@ add_executable(game_tests
     game/items.test.cpp
     game/outfit.test.cpp
     game/showcase.test.cpp
+    game/effects.test.cpp
 )
 
 target_link_libraries(game_tests PRIVATE

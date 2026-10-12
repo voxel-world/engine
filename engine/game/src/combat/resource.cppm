@@ -22,9 +22,10 @@ enum class ability_slot : uint8 {
     first,
     second,
     third,
+    class_ability,
 };
 
-inline constexpr std::size_t ability_slot_count = 3;
+inline constexpr std::size_t ability_slot_count = 4;
 
 struct resource_rules final {
     float32 rage_max              = 100.0f;

@@ -105,6 +105,7 @@ struct body_drive final {
 
 struct body_orders final {
     bool stance    = false;
+    bool unslowed  = false;
     bool striking  = false;
     bool winding   = false;
     bool committed = false;

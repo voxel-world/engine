@@ -754,8 +754,9 @@ auto humanoid_system::update(
                     controller.set_facing_direction(*orders.drive->facing);
                 }
             } else if (state.braced_) {
-                const float32 pace =
-                    stance_pace(tuning_, heading.move_dir, heading.forward, heading.right);
+                const float32 pace = orders.unslowed
+                    ? 1.0f
+                    : stance_pace(tuning_, heading.move_dir, heading.forward, heading.right);
                 controller
                     .set_move_input(
                         heading.moving ? heading.move_dir * (pace * state.burden_pace_) : vec3f{0.0f, 0.0f, 0.0f}

@@ -90,7 +90,10 @@ CRACKED = [
 ]
 
 ICON_SIDE = 16
-ICON_NAMES = ["icon_whirl", "icon_pommel", "icon_charge", "icon_volley", "icon_pin", "icon_backstep"]
+ICON_NAMES = [
+    "icon_whirl", "icon_pommel", "icon_charge", "icon_volley", "icon_pin", "icon_backstep", "icon_fury",
+    "icon_focus",
+]
 
 
 def plate(pixels, x0, y0, width, height, chamfer, rings, well):

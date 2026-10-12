@@ -16,6 +16,7 @@ enum class input_action : uint8 {
     ability_1,
     ability_2,
     ability_3,
+    ability_class,
     interact,
     inventory,
     compass,
@@ -28,8 +29,8 @@ inline constexpr std::size_t input_action_count =
 
 inline constexpr std::array<std::string_view, input_action_count> input_action_names{
     "jump",      "sprint",    "attack",   "block",     "dodge",   "ability_1",
-    "ability_2", "ability_3", "interact", "inventory", "compass", "loadout_melee",
-    "loadout_bow",
+    "ability_2", "ability_3", "ability_class", "interact", "inventory", "compass",
+    "loadout_melee", "loadout_bow",
 };
 
 [[nodiscard]] constexpr auto input_action_name(input_action action) -> std::string_view {

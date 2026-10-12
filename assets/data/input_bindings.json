@@ -8,6 +8,7 @@
     "ability_1": ["q"],
     "ability_2": ["e"],
     "ability_3": ["r"],
+    "ability_class": ["z"],
     "interact": ["f"],
     "inventory": ["tab"],
     "compass": ["c"],

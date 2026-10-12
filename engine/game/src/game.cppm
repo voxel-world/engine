@@ -12,6 +12,7 @@ export import :combat.rules;
 export import :combat.projectile;
 export import :combat.impact;
 export import :combat.resource;
+export import :combat.effects;
 export import :spawn.surface_placement;
 export import :spawn.fighter;
 export import :brain;

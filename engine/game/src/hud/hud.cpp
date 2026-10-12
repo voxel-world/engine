@@ -44,6 +44,8 @@ constexpr float32 bars_lift  = slots_lift - slot_side - gap;
 
 constexpr color dimmed{150, 150, 164, 255};
 constexpr color absent{84, 84, 96, 255};
+constexpr color active_frame{250, 224, 136, 255};
+constexpr float32 class_slot_gap = 6.0f;
 constexpr color key_text{226, 222, 208, 255};
 constexpr color broken_guard{232, 96, 88, 255};
 constexpr color number_dealt{246, 248, 252, 255};
@@ -117,6 +119,15 @@ auto read_combat_panel(
         card(ability_slot::first, "icon_volley", bow.volley_cost);
         card(ability_slot::second, "icon_pin", bow.pin_cost);
         card(ability_slot::third, "icon_backstep", bow.backstep_cost);
+    }
+
+    if (const auto ability = w.system<effects_system>().ability_of(fighter)) {
+        card(
+            ability_slot::class_ability, ability->effect == effect_kind::fury ? "icon_fury" : "icon_focus",
+            ability->cost
+        );
+        made.abilities[std::to_underlying(ability_slot::class_ability)].active_left =
+            w.get<effects_component>(fighter).get_seconds_left(ability->effect);
     }
 
     if (const auto* dodge = w.try_get<dodge_component>(fighter)) {
@@ -508,11 +519,19 @@ auto draw_combat_panel(
     const float32 unit = screen.units(1.0f);
     for (std::size_t index = 0; index < shown.abilities.size(); ++index) {
         const ability_card& card = shown.abilities[index];
-        const float32 aside      = (static_cast<float32>(index) - 1.0f) * (slot_side + gap);
+        const bool of_class      = index == std::to_underlying(ability_slot::class_ability);
+        const float32 aside      = ((static_cast<float32>(index) - 1.0f) * (slot_side + gap)) +
+            (of_class ? class_slot_gap : 0.0f);
         const ui::rect at        = screen.place(ui::anchor::bottom, {slot_side, slot_side}, {aside, slots_lift});
-        const bool usable        = card.held && card.affordable && !card.is_cooling();
+        const bool usable        = card.held && (card.is_active() || (card.affordable && !card.is_cooling()));
+        if (!card.held && of_class) {
+            continue;
+        }
         if (slot != nullptr) {
-            on.frame(*slot, at, !card.held ? absent : (usable ? ui::plain_tint : dimmed));
+            on.frame(
+                *slot, at,
+                !card.held ? absent : (card.is_active() ? active_frame : (usable ? ui::plain_tint : dimmed))
+            );
         }
         if (!card.held) {
             continue;
@@ -523,7 +542,9 @@ auto draw_combat_panel(
             on.sprite(*icon, ui::place_in(at, ui::anchor::centre, size), usable ? ui::plain_tint : dimmed);
         }
 
-        if (card.is_cooling()) {
+        if (card.is_active()) {
+            centred(number(digits, std::ceil(card.active_left)), at, {.fill = active_frame});
+        } else if (card.is_cooling()) {
             if (veil != nullptr && slot != nullptr) {
                 const ui::rect inside = at.shrunk(
                     unit * static_cast<float32>(slot->border.left), unit * static_cast<float32>(slot->border.top),

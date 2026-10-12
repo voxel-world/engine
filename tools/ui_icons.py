@@ -512,7 +512,47 @@ for line in ("medium", "heavy"):
     for name, rows in (("helmet", HELMET), ("chestplate", CHESTPLATE), ("gloves", GLOVE), ("boots", BOOT)):
         ITEM_ICONS.setdefault("item_%s_%s_1" % (name, line), lambda shape=rows, tone=line: toned(shape, tone))
 
+FURY = [
+    "................",
+    ".......R........",
+    "......RR........",
+    "......RRR..R....",
+    ".....RRRR.RR....",
+    "....RRRRRRRR....",
+    "...RRRYRRRRRR...",
+    "...RRYYRRYRRR...",
+    "..RRRYYYRYYRRR..",
+    "..RRYYYYYYYRRR..",
+    "..RRYYYYYYYYRR..",
+    "..RRYYYWWYYYRR..",
+    "..rRRYYWWYYRRr..",
+    "...rRRYYYYRRr...",
+    "....rrRRRRrr....",
+    "................",
+]
+
+FOCUS = [
+    "................",
+    "................",
+    "................",
+    ".....YYYYYY.....",
+    "...YYYWWWWYYY...",
+    "..YYWWoooWWWYY..",
+    ".YYWWoAAAAoWWYY.",
+    ".YWWWoAAoAoWWWY.",
+    ".YYWWoAAAAoWWYY.",
+    "..YYWWoooWWWYY..",
+    "...YYYWWWWYYY...",
+    ".....YYYYYY.....",
+    "................",
+    "................",
+    "................",
+    "................",
+]
+
 ICONS = {
+    "icon_fury": lambda: FURY,
+    "icon_focus": lambda: FOCUS,
     "icon_whirl": whirl,
     "icon_pommel": pommel,
     "icon_charge": charge,
