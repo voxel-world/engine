@@ -141,6 +141,7 @@ private:
     float32 ui_refusal_left_ = 0.0f;
     bool ui_stats_open_      = false;
     std::mt19937 item_dice_{std::random_device{}()};
+    std::optional<std::array<ecs::particle_kind, 3>> trial_particles_;
     game::item_catalog items_;
     bool props_placed_     = false;
     std::unique_ptr<ui::font> ui_font_;

@@ -59,6 +59,7 @@ target_sources(vw_world
             src/systems/structure_system.cppm
             src/systems/world_grid_system.cppm
             src/systems/lod_system.cppm
+            src/systems/particle_system.cppm
     PRIVATE
         src/world.cpp
         src/scene/scene_codecs.cpp
@@ -91,6 +92,7 @@ target_sources(vw_world
         src/systems/transform_system.cpp
         src/systems/world_grid_system.cpp
         src/systems/lod_system.cpp
+        src/systems/particle_system.cpp
 )
 
 target_link_libraries(vw_world PUBLIC vw_core vw_asset vw_ecs)

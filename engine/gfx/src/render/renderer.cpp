@@ -137,6 +137,19 @@ renderer::renderer(
         fragment_shader_->get_stage_info(), *model_volumes_
     );
 
+    particles_ = std::make_unique<particle_renderer>(
+        *context_, descriptor_pool_, render_pass_, msaa_samples_,
+        particle_pipeline_layouts{
+            .uniform     = uniform_descriptor_set_layout_,
+            .shadow      = shadow_descriptor_set_layout_,
+            .lights      = point_lights_descriptor_set_layout_,
+            .palette     = palette_descriptor_set_layout_,
+            .occupancy   = occupancy_->get_descriptor_set_layout(),
+            .light_cache = light_cache_->get_sampled_layout(),
+        },
+        fragment_shader_->get_stage_info()
+    );
+
     post_process_ = std::make_unique<post_process>(*context_, descriptor_pool_, composite_pass_);
     post_process_->resize(swapchain_extent_, scene_image_view_);
 
@@ -162,6 +175,7 @@ renderer::~renderer() {
     showcase_.reset();
     post_process_.reset();
     grass_.reset();
+    particles_.reset();
     combined_buffer_pool_.reset();
     cull_pipeline_.reset();
     occluders_.reset();
@@ -322,6 +336,10 @@ auto renderer::wind_push_() const -> vec4f {
     const vec2f dir   = wind_settings_.direction;
     const float32 len = std::max(std::sqrt((dir.x * dir.x) + (dir.y * dir.y)), 0.0001F);
     return vec4f{dir.x / len, dir.y / len, wind_settings_.leaf_sway_voxels, wind_time_ * wind_settings_.speed};
+}
+
+auto renderer::get_particle_stats() const -> const particle_draw_stats& {
+    return particles_->get_stats();
 }
 
 auto renderer::get_grass_stats() const -> const grass_stats& {
@@ -611,6 +629,7 @@ auto renderer::render(
         wind_time_ = std::chrono::duration<float32>(std::chrono::steady_clock::now() - wind_start_).count();
         grass_->prepare(world, camera, grass_settings_, wind_settings_, wind_time_, current_frame_);
     });
+    particles_->prepare(world.system<ecs::particle_system>().pool(), current_frame_);
 
     stats_.timing.light_cull_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::light_cull);
@@ -2283,6 +2302,19 @@ auto renderer::render_world(
             }
         );
         draw_call_count_ += grass_->get_stats().draws;
+
+        particles_->draw(
+            command_buffers_[current_frame_], current_frame_,
+            particle_bound_sets{
+                .uniform     = descriptor_sets_[current_frame_],
+                .shadow      = shadow_map_descriptor_sets_[current_frame_],
+                .lights      = point_lights_descriptor_set,
+                .palette     = palette_ds,
+                .occupancy   = occupancy_ds,
+                .light_cache = light_cache_ds,
+            }
+        );
+        draw_call_count_ += particles_->get_stats().instances > 0 ? 1 : 0;
     }
 }
 

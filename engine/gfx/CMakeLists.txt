@@ -45,6 +45,7 @@ target_sources(vw_gfx
             src/render/grass_renderer.cppm
             src/render/post_process.cppm
             src/render/sprite_renderer.cppm
+            src/render/particle_renderer.cppm
             src/render/showcase_renderer.cppm
             src/render/occupancy_view.cppm
             src/render/render_settings.cppm
@@ -90,6 +91,7 @@ target_sources(vw_gfx
         src/render/grass_renderer.cpp
         src/render/post_process.cpp
         src/render/sprite_renderer.cpp
+        src/render/particle_renderer.cpp
         src/render/showcase_renderer.cpp
         src/render/occupancy_view.cpp
         src/render/renderer.cpp

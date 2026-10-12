@@ -159,6 +159,7 @@ add_executable(world_tests
     world/variant_subtree.test.cpp
     world/rig.test.cpp
     world/character_controller.test.cpp
+    world/particle.test.cpp
 )
 
 target_link_libraries(world_tests PRIVATE

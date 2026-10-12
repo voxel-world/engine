@@ -126,6 +126,7 @@ public:
     [[nodiscard]] auto get_grass_settings() -> grass_settings&;
     [[nodiscard]] auto get_wind_settings() -> wind_settings&;
     [[nodiscard]] auto get_grass_stats() const -> const grass_stats&;
+    [[nodiscard]] auto get_particle_stats() const -> const particle_draw_stats&;
     [[nodiscard]] auto get_ambient_settings() -> ambient_settings&;
     [[nodiscard]] auto get_tonemap_settings() -> tonemap_settings&;
     [[nodiscard]] auto get_bloom_settings() -> bloom_settings&;
@@ -408,6 +409,7 @@ private:
     std::unique_ptr<grass_renderer> grass_;
     std::unique_ptr<post_process> post_process_;
     std::unique_ptr<sprite_renderer> sprites_;
+    std::unique_ptr<particle_renderer> particles_;
     std::unique_ptr<showcase_renderer> showcase_;
     sprite_sheet showcase_sheet_;
     std::unique_ptr<model_occupancy_buffer> model_volumes_;
