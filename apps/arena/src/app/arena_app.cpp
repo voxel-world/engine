@@ -107,7 +107,9 @@ auto arena_app::forward_input_() -> void {
 
     window.sub<plat::key_press_event>([this, &mapper](const plat::key_press_event& event) -> bool {
         handle_key_press(event.key);
-        mapper.key(event.key, true);
+        if (overlay_ == overlay_kind::none) {
+            mapper.key(event.key, true);
+        }
         return true;
     });
     window.sub<plat::key_release_event>([this, &mapper](const plat::key_release_event& event) -> bool {
@@ -115,18 +117,26 @@ auto arena_app::forward_input_() -> void {
         return false;
     });
     window.sub<plat::mouse_move_event>([this, &mapper](const plat::mouse_move_event& event) -> bool {
+        ui_pointer_       = {static_cast<float32>(event.x), static_cast<float32>(event.y)};
+        ui_pointer_moved_ = true;
         if (mouse_captured_) {
             mapper.cursor_at(event.x, event.y);
         }
         return false;
     });
     window.sub<plat::mouse_press_event>([this, &mapper](const plat::mouse_press_event& event) -> bool {
+        if (event.button == plat::mouse::buttons::LEFT) {
+            ui_pointer_held_ = true;
+        }
         if (mouse_captured_) {
             mapper.button(event.button, true);
         }
         return false;
     });
-    window.sub<plat::mouse_release_event>([&mapper](const plat::mouse_release_event& event) -> bool {
+    window.sub<plat::mouse_release_event>([this, &mapper](const plat::mouse_release_event& event) -> bool {
+        if (event.button == plat::mouse::buttons::LEFT) {
+            ui_pointer_held_ = false;
+        }
         mapper.button(event.button, false);
         return false;
     });
@@ -305,6 +315,9 @@ auto arena_app::draw_interface_() -> void {
     game::draw_combat_panel(ui_canvas_, skin, game::read_combat_panel(world, player_));
 
     game::draw_crosshair(ui_canvas_, skin);
+    if (overlay_ != overlay_kind::none) {
+        draw_overlay_();
+    }
 
     if (ui_glyphs_) {
         const std::string_view named = ui_words_.get("language.name");
@@ -363,7 +376,105 @@ auto arena_app::is_player_placed_() const -> bool {
 auto arena_app::update(
     float32 delta_time
 ) -> void {
-    game::remember_blows(get_engine().get_world(), player_, ui_memory_, delta_time);
+    auto& world = get_engine().get_world();
+    game::remember_blows(world, player_, ui_memory_, delta_time);
+
+    const bool dead = is_player_placed_() && game::fighter_view{world, player_}.body().is_dead();
+    dead_seconds_   = dead ? dead_seconds_ + delta_time : 0.0f;
+    if (dead && overlay_ != overlay_kind::death) {
+        show_overlay_(overlay_kind::death);
+    } else if (!dead && overlay_ == overlay_kind::death) {
+        show_overlay_(overlay_kind::none);
+    }
+}
+
+// см. docs/ui.md#меню-игры
+auto arena_app::show_overlay_(
+    overlay_kind wanted
+) -> void {
+    if (wanted == overlay_) {
+        return;
+    }
+    const bool was_shown = overlay_ != overlay_kind::none;
+    overlay_             = wanted;
+    if (wanted != overlay_kind::none) {
+        if (!was_shown) {
+            captured_before_overlay_ = mouse_captured_;
+        }
+        get_engine().get_world().system<game::control_system>().mapper().release_all();
+        set_mouse_captured_(false);
+        ui_buttons_.reset();
+    } else {
+        set_mouse_captured_(captured_before_overlay_);
+    }
+    ui_step_   = 0;
+    ui_accept_ = false;
+}
+
+// см. docs/ui.md#экран-смерти
+auto arena_app::respawn_player_() -> void {
+    auto& world = get_engine().get_world();
+    world.system<game::combat_system>().restore(player_);
+    static_cast<void>(world.system<game::humanoid_reaction_system>().revive(player_));
+    show_overlay_(overlay_kind::none);
+}
+
+auto arena_app::draw_overlay_() -> void {
+    constexpr float32 death_fade_seconds = 1.5f;
+    const auto& window  = get_engine().get_window();
+    const auto extent   = get_engine().get_renderer().get_render_extent();
+    const vec2i size    = window.get_size();
+    const vec2f scaling{
+        size.x > 0 ? static_cast<float32>(extent.x) / static_cast<float32>(size.x) : 1.0f,
+        size.y > 0 ? static_cast<float32>(extent.y) / static_cast<float32>(size.y) : 1.0f,
+    };
+    const ui::menu_input input{
+        .pointer       = {ui_pointer_.x * scaling.x, ui_pointer_.y * scaling.y},
+        .pointer_moved = ui_pointer_moved_,
+        .pointer_held  = ui_pointer_held_,
+        .step          = ui_step_,
+        .accept        = ui_accept_,
+    };
+    ui_pointer_moved_ = false;
+    ui_step_          = 0;
+    ui_accept_        = false;
+
+    const game::hud_skin skin{.atlas = &*ui_atlas_, .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr};
+    auto chosen = game::menu_choice::none;
+    if (overlay_ == overlay_kind::death) {
+        chosen = game::draw_death_screen(
+            ui_canvas_, skin, ui_buttons_, input,
+            {
+                .title   = ui_words_.get("death.title"),
+                .respawn = ui_words_.get("death.respawn"),
+                .quit    = ui_words_.get("menu.quit"),
+            },
+            dead_seconds_ / death_fade_seconds
+        );
+    } else {
+        const std::string language =
+            std::format("{}: {}", ui_words_.get("menu.language"), ui_words_.get("language.name"));
+        chosen = game::draw_game_menu(
+            ui_canvas_, skin, ui_buttons_, input,
+            {
+                .title    = ui_words_.get("menu.title"),
+                .resume   = ui_words_.get("menu.resume"),
+                .language = language,
+                .quit     = ui_words_.get("menu.quit"),
+            }
+        );
+    }
+
+    if (chosen == game::menu_choice::resume) {
+        show_overlay_(overlay_kind::none);
+    } else if (chosen == game::menu_choice::language) {
+        ui_in_russian_ = !ui_in_russian_;
+        load_words_();
+    } else if (chosen == game::menu_choice::respawn) {
+        respawn_player_();
+    } else if (chosen == game::menu_choice::quit) {
+        get_engine().shutdown();
+    }
 }
 
 auto arena_app::render(
@@ -481,7 +592,21 @@ auto arena_app::handle_key_press(
     auto& world = get_engine().get_world();
     switch (key) {
         case plat::keyboard::keys::ESCAPE:
-            get_engine().shutdown();
+            if (overlay_ != overlay_kind::death) {
+                show_overlay_(overlay_ == overlay_kind::menu ? overlay_kind::none : overlay_kind::menu);
+            }
+            break;
+        case plat::keyboard::keys::UP:
+        case plat::keyboard::keys::W:
+            ui_step_ -= overlay_ != overlay_kind::none ? 1 : 0;
+            break;
+        case plat::keyboard::keys::DOWN:
+        case plat::keyboard::keys::S:
+            ui_step_ += overlay_ != overlay_kind::none ? 1 : 0;
+            break;
+        case plat::keyboard::keys::ENTER:
+        case plat::keyboard::keys::SPACE:
+            ui_accept_ = overlay_ != overlay_kind::none;
             break;
         case plat::keyboard::keys::F1:
             set_mouse_captured_(!mouse_captured_);

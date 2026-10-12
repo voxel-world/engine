@@ -4,5 +4,11 @@
   "hud.rage": "Rage",
   "hud.energy": "Energy",
   "hud.blocked": "block",
+  "menu.title": "Menu",
+  "menu.resume": "Resume",
+  "menu.language": "Language",
+  "menu.quit": "Quit",
+  "death.title": "You died",
+  "death.respawn": "Respawn",
   "demo.scripts": "Sphinx of black quartz · Съешь ещё этих булочек · 体力 魔法 · たいりょく · 체력"
 }

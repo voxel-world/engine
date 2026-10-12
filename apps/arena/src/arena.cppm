@@ -61,6 +61,12 @@ auto setup_world_grid(gfx::engine& engine) -> world_setup_result;
 
 export namespace vw::arena {
 
+enum class overlay_kind : uint8 {
+    none,
+    menu,
+    death,
+};
+
 class arena_app final : public gfx::app {
 public:
     explicit arena_app(gfx::engine& eng);
@@ -82,6 +88,9 @@ private:
     auto load_interface_() -> void;
     auto draw_interface_() -> void;
     auto load_words_() -> void;
+    auto show_overlay_(overlay_kind wanted) -> void;
+    auto draw_overlay_() -> void;
+    auto respawn_player_() -> void;
     auto show_interface_() -> void;
 
     asset::vox_parser_plain parser_;
@@ -110,6 +119,15 @@ private:
     std::vector<gfx::sprite_quad> ui_quads_;
     std::vector<game::creature_mark> ui_marks_;
     game::hud_memory ui_memory_;
+    ui::menu ui_buttons_;
+    vec2f ui_pointer_{0.0f, 0.0f};
+    bool ui_pointer_moved_ = false;
+    bool ui_pointer_held_  = false;
+    int32 ui_step_         = 0;
+    bool ui_accept_        = false;
+    overlay_kind overlay_  = overlay_kind::none;
+    bool captured_before_overlay_ = false;
+    float32 dead_seconds_  = 0.0f;
     std::unique_ptr<ui::font> ui_font_;
     std::optional<ui::glyph_sheet> ui_glyphs_;
     gfx::sprite_sheet ui_glyph_sheet_;

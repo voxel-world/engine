@@ -216,6 +216,13 @@ def build(icon_folder):
     stamp(pixels, 80, 16, STUN, True)
     region("icon_stun", 80, 16, 13, 9)
 
+    plate(pixels, 0, 48, 24, 16, 1, [ink, (IRON_LIGHT, IRON_DARK)], IRON)
+    region("button", 0, 48, 24, 16, [3, 3, 3, 3])
+    plate(pixels, 24, 48, 24, 16, 1, [ink, gold], IRON)
+    region("button_focus", 24, 48, 24, 16, [3, 3, 3, 3])
+    plate(pixels, 48, 48, 24, 16, 1, [ink, (TRIM_DARK, TRIM_LIGHT)], IRON_DARK)
+    region("button_down", 48, 48, 24, 16, [3, 3, 3, 3])
+
     stamp(pixels, 96, 16, CRACKED, True)
     region("icon_guard", 96, 16, 11, 11)
 

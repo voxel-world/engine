@@ -33,6 +33,7 @@ struct text_style final {
     color outline = dark_outline;
     bool outlined = true;
     bool bold     = false;
+    int32 scale   = 1;
 };
 
 class canvas final {

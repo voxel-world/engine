@@ -1,0 +1,108 @@
+#include <catch2/catch_test_macros.hpp>
+
+import std;
+import vw.core;
+import vw.ui;
+
+using namespace vw;
+
+namespace {
+
+constexpr std::array<ui::rect, 3> rows{{
+    {{0.0F, 0.0F}, {100.0F, 20.0F}},
+    {{0.0F, 30.0F}, {100.0F, 50.0F}},
+    {{0.0F, 60.0F}, {100.0F, 80.0F}},
+}};
+
+auto pass(ui::menu& buttons, const ui::menu_input& input) -> std::array<ui::item_state, 3> {
+    std::array<ui::item_state, 3> made;
+    buttons.begin(input);
+    for (std::size_t at = 0; at < rows.size(); ++at) {
+        made[at] = buttons.item(rows[at]);
+    }
+    buttons.end();
+    return made;
+}
+
+constexpr vec2f nowhere{500.0F, 500.0F};
+
+}  // namespace
+
+// см. docs/ui.md#меню
+TEST_CASE("keys walk the focus through the items and wrap at the ends", "[ui][menu]") {
+    ui::menu buttons;
+    auto seen = pass(buttons, {.pointer = nowhere});
+    CHECK(seen[0].focused);
+    CHECK_FALSE(seen[1].focused);
+
+    seen = pass(buttons, {.pointer = nowhere, .step = 1});
+    CHECK(seen[1].focused);
+    CHECK(buttons.focused() == 1);
+
+    seen = pass(buttons, {.pointer = nowhere, .step = 2});
+    CHECK(seen[0].focused);
+
+    seen = pass(buttons, {.pointer = nowhere, .step = -1});
+    CHECK(seen[2].focused);
+
+    seen = pass(buttons, {.pointer = nowhere, .accept = true});
+    CHECK(seen[2].chosen);
+    CHECK_FALSE(seen[0].chosen);
+}
+
+TEST_CASE("the pointer takes the focus when it moves over an item, not when it rests there", "[ui][menu]") {
+    ui::menu buttons;
+    static_cast<void>(pass(buttons, {.pointer = {50.0F, 40.0F}, .pointer_moved = true}));
+    CHECK(buttons.focused() == 1);
+
+    static_cast<void>(pass(buttons, {.pointer = {50.0F, 40.0F}, .step = 1}));
+    CHECK(buttons.focused() == 2);
+
+    static_cast<void>(pass(buttons, {.pointer = {50.0F, 40.0F}}));
+    CHECK(buttons.focused() == 2);
+}
+
+TEST_CASE("a click chooses the item it was pressed and released on", "[ui][menu]") {
+    ui::menu buttons;
+    auto seen = pass(buttons, {.pointer = {50.0F, 70.0F}, .pointer_held = true});
+    CHECK(seen[2].held);
+    CHECK(seen[2].focused);
+    CHECK_FALSE(seen[2].chosen);
+
+    seen = pass(buttons, {.pointer = {50.0F, 70.0F}});
+    CHECK(seen[2].chosen);
+    CHECK_FALSE(seen[2].held);
+
+    static_cast<void>(pass(buttons, {.pointer = {50.0F, 70.0F}, .pointer_held = true}));
+    seen = pass(buttons, {.pointer = {50.0F, 10.0F}, .pointer_held = true});
+    CHECK_FALSE(seen[2].held);
+    CHECK_FALSE(seen[0].held);
+    seen = pass(buttons, {.pointer = {50.0F, 10.0F}});
+    CHECK_FALSE(seen[0].chosen);
+    CHECK_FALSE(seen[2].chosen);
+
+    static_cast<void>(pass(buttons, {.pointer = nowhere, .pointer_held = true}));
+    seen = pass(buttons, {.pointer = {50.0F, 10.0F}});
+    CHECK_FALSE(seen[0].chosen);
+}
+
+TEST_CASE("a button is its plate by state with the label in the middle", "[ui][menu]") {
+    const auto atlas = *ui::atlas::parse(R"({
+      "size": [64, 16],
+      "regions": {
+        "button":       { "rect": [0, 0, 8, 8] },
+        "button_focus": { "rect": [8, 0, 8, 8] },
+        "button_down":  { "rect": [16, 0, 8, 8] }
+      }
+    })");
+    const auto plate_at = [&](const ui::item_state& state) {
+        ui::canvas canvas;
+        canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+        ui::draw_button(canvas, atlas, nullptr, rows[0], "go", state);
+        REQUIRE(canvas.quads().size() == 1);
+        return canvas.quads()[0].uv_low.x * 64.0F;
+    };
+    CHECK(plate_at({}) == 0.0F);
+    CHECK(plate_at({.focused = true}) == 8.0F);
+    CHECK(plate_at({.focused = true, .held = true}) == 16.0F);
+}

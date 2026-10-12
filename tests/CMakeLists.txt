@@ -211,6 +211,7 @@ catch_discover_tests(game_tests)
 add_executable(ui_tests
     ui/canvas.test.cpp
     ui/text.test.cpp
+    ui/menu.test.cpp
 )
 
 target_link_libraries(ui_tests PRIVATE

@@ -319,6 +319,12 @@ TEST_CASE("a line of text is its outlines first and its letters over them", "[ui
     CHECK(canvas.measure(from, "A\nAB").y == Catch::Approx(72.0F));
     CHECK(canvas.measure(from, "A\nAB").x == Catch::Approx(36.0F));
     CHECK(canvas.measure(from, "AB", {.bold = true}).x == Catch::Approx(40.0F));
+    CHECK(canvas.measure(from, "AB", {.scale = 3}) == vec2f{108.0F, 108.0F});
+
+    canvas.begin(atlas, ui::screen::fit({1280.0F, 720.0F}));
+    canvas.text(sheet, "A", {0.0F, 0.0F}, {.outlined = false, .scale = 3});
+    REQUIRE(canvas.quads().size() == 1);
+    CHECK(canvas.quads()[0].high == vec2f{60.0F, 108.0F});
 }
 
 TEST_CASE("plain text has no outline and bold text is drawn twice", "[ui][canvas]") {

@@ -9,12 +9,14 @@ target_sources(vw_ui
             src/font/font.cppm
             src/text/text.cppm
             src/canvas/canvas.cppm
+            src/menu/menu.cppm
     PRIVATE
         src/layout/layout.cpp
         src/atlas/atlas.cpp
         src/font/font.cpp
         src/text/text.cpp
         src/canvas/canvas.cpp
+        src/menu/menu.cpp
 )
 
 target_link_libraries(vw_ui PUBLIC vw_core)

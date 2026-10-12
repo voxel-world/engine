@@ -352,3 +352,61 @@ TEST_CASE("damage numbers are drawn as text over the point of the blow", "[game]
     CHECK(drawn_for({.at = {0.0F, 0.0F, 0.5F}, .amount = 5, .lane = 1})[1].low.x == Catch::Approx(324.0F));
     CHECK(drawn_for({.at = {5.0F, 0.0F, 0.5F}, .amount = 5}).empty());
 }
+
+// см. docs/ui.md#экран-смерти
+TEST_CASE("the death screen offers to respawn first and to quit second", "[game][hud]") {
+    std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
+    const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    const auto atlas = *ui::atlas::parse(layout);
+    const game::hud_skin skin{.atlas = &atlas};
+    const game::death_words words{.title = "You died", .respawn = "Respawn", .quit = "Quit"};
+    constexpr vec2f nowhere{-50.0F, -50.0F};
+
+    ui::menu buttons;
+    ui::canvas canvas;
+    const auto pass = [&](const ui::menu_input& input) {
+        canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+        return game::draw_death_screen(canvas, skin, buttons, input, words);
+    };
+
+    canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+    CHECK(
+        game::draw_death_screen(canvas, skin, buttons, {.pointer = nowhere, .accept = true}, words, 0.5F) ==
+        game::menu_choice::none
+    );
+    REQUIRE(canvas.quads().size() > 1);
+    CHECK(std::ranges::all_of(canvas.quads(), [](const ui::quad& one) { return (one.tint.value & 0xFFU) == 128U; }));
+
+    CHECK(pass({.pointer = nowhere}) == game::menu_choice::none);
+    CHECK(canvas.quads()[0].low == vec2f{0.0F, 0.0F});
+    CHECK(canvas.quads()[0].high == vec2f{640.0F, 360.0F});
+
+    CHECK(pass({.pointer = nowhere, .accept = true}) == game::menu_choice::respawn);
+    CHECK(pass({.pointer = nowhere, .step = 1}) == game::menu_choice::none);
+    CHECK(pass({.pointer = nowhere, .accept = true}) == game::menu_choice::quit);
+
+    CHECK(pass({.pointer = {320.0F, 193.0F}, .pointer_held = true}) == game::menu_choice::none);
+    CHECK(pass({.pointer = {320.0F, 193.0F}}) == game::menu_choice::respawn);
+}
+
+// см. docs/ui.md#меню-игры
+TEST_CASE("the game menu resumes, switches the language or quits", "[game][hud]") {
+    std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
+    const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    const auto atlas = *ui::atlas::parse(layout);
+    const game::hud_skin skin{.atlas = &atlas};
+    const game::menu_words words{.title = "Menu", .resume = "Resume", .language = "Language", .quit = "Quit"};
+    constexpr vec2f nowhere{-50.0F, -50.0F};
+
+    ui::menu buttons;
+    ui::canvas canvas;
+    const auto pass = [&](const ui::menu_input& input) {
+        canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+        return game::draw_game_menu(canvas, skin, buttons, input, words);
+    };
+
+    CHECK(pass({.pointer = nowhere, .accept = true}) == game::menu_choice::resume);
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::language);
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::quit);
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::resume);
+}

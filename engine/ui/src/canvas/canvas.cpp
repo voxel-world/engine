@@ -119,7 +119,7 @@ auto canvas::bar(
 auto canvas::measure(
     const font& from, std::string_view line, const text_style& style
 ) const -> vec2f {
-    const float32 pixel = screen_.units(1.0f);
+    const float32 pixel = screen_.units(static_cast<float32>(std::max(style.scale, 1)));
     const int32 thicker = style.bold ? 1 : 0;
 
     int32 widest = 0;
@@ -148,7 +148,7 @@ auto canvas::measure(
 auto canvas::text(
     glyph_sheet& glyphs, std::string_view line, vec2f low, const text_style& style
 ) -> void {
-    const float32 pixel  = screen_.units(1.0f);
+    const float32 pixel  = screen_.units(static_cast<float32>(std::max(style.scale, 1)));
     const auto sheet     = static_cast<float32>(glyph_sheet::side);
     const float32 height =
         static_cast<float32>(glyphs.source().line_height() + (glyph_sheet::margin * 2)) * pixel;

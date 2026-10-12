@@ -26,6 +26,14 @@ constexpr float32 mark_width     = 28.0f;
 constexpr float32 mark_height    = 5.0f;
 constexpr float32 mark_lift      = 6.0f;
 constexpr float32 own_guard_gap = 2.0f;
+constexpr float32 menu_width    = 132.0f;
+constexpr float32 menu_pad      = 8.0f;
+constexpr float32 menu_title    = 16.0f;
+constexpr float32 button_height = 18.0f;
+constexpr float32 button_gap    = 4.0f;
+constexpr float32 death_buttons_drop = 24.0f;
+constexpr float32 death_title_gap    = 14.0f;
+constexpr int32 death_title_scale    = 3;
 constexpr float32 number_rise   = 16.0f;
 constexpr float32 number_lane   = 7.0f;
 constexpr float32 number_fade   = 0.4f;
@@ -328,6 +336,111 @@ auto draw_damage_numbers(
         };
         on.text(*skin.glyphs, line, low, style);
     }
+}
+
+namespace {
+
+using menu_row = std::pair<std::string_view, menu_choice>;
+
+auto button_column(
+    ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
+    const ui::rect& within, float32 drop, std::span<const menu_row> rows, uint8 opacity = 255
+) -> menu_choice {
+    const float32 unit = on.shown().units(1.0f);
+    const bool listens = opacity == 255;
+    menu_choice chosen = menu_choice::none;
+    buttons.begin(input);
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+        const float32 down = drop + (static_cast<float32>(index) * (button_height + button_gap));
+        const ui::rect at  = ui::place_in(
+            within, ui::anchor::top, {(menu_width - (menu_pad * 2.0f)) * unit, button_height * unit},
+            {0.0f, down * unit}
+        );
+        const ui::item_state state = listens ? buttons.item(at) : ui::item_state{.focused = index == 0};
+        ui::draw_button(on, *skin.atlas, skin.glyphs, at, rows[index].first, state, opacity);
+        if (state.chosen) {
+            chosen = rows[index].second;
+        }
+    }
+    buttons.end();
+    return chosen;
+}
+
+auto column_height(std::size_t rows) -> float32 {
+    const auto count = static_cast<float32>(rows);
+    return (count * button_height) + ((count - 1.0f) * button_gap);
+}
+
+}  // namespace
+
+// см. docs/ui.md#меню-игры
+auto draw_game_menu(
+    ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
+    const menu_words& words
+) -> menu_choice {
+    if (skin.atlas == nullptr) {
+        return menu_choice::none;
+    }
+    const ui::screen& screen = on.shown();
+    const float32 unit       = screen.units(1.0f);
+    if (const auto* veil = skin.atlas->find("veil")) {
+        on.sprite(*veil, {{0.0f, 0.0f}, screen.extent});
+    }
+
+    const std::array<menu_row, 3> rows{{
+        {words.resume, menu_choice::resume},
+        {words.language, menu_choice::language},
+        {words.quit, menu_choice::quit},
+    }};
+    const float32 height  = (menu_pad * 2.0f) + menu_title + column_height(rows.size());
+    const ui::rect window = screen.place(ui::anchor::centre, {menu_width, height});
+    if (const auto* panel = skin.atlas->find("panel")) {
+        on.frame(*panel, window);
+    }
+    if (skin.glyphs != nullptr) {
+        const ui::text_style style{.fill = color{250, 224, 136, 255}};
+        const vec2f size = on.measure(skin.glyphs->source(), words.title, style);
+        const ui::rect head{window.low, {window.high.x, window.low.y + ((menu_pad + menu_title) * unit)}};
+        on.text(*skin.glyphs, words.title, ui::place_in(head, ui::anchor::centre, size, {0.0f, 2.0f * unit}).low, style);
+    }
+    return button_column(on, skin, buttons, input, window, menu_pad + menu_title, rows);
+}
+
+// см. docs/ui.md#экран-смерти
+auto draw_death_screen(
+    ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
+    const death_words& words, float32 shown_share
+) -> menu_choice {
+    if (skin.atlas == nullptr) {
+        return menu_choice::none;
+    }
+    const ui::screen& screen = on.shown();
+    const float32 unit       = screen.units(1.0f);
+    const float32 share      = std::clamp(shown_share, 0.0f, 1.0f);
+    const float32 eased      = share * share * (3.0f - (2.0f * share));
+    const auto alpha         = static_cast<uint8>(std::lround(255.0f * eased));
+    if (const auto* veil = skin.atlas->find("veil")) {
+        on.sprite(*veil, {{0.0f, 0.0f}, screen.extent}, color{255, 255, 255, alpha});
+    }
+
+    const std::array<menu_row, 2> rows{{
+        {words.respawn, menu_choice::respawn},
+        {words.quit, menu_choice::quit},
+    }};
+    const ui::rect column = screen.place(
+        ui::anchor::centre, {menu_width, column_height(rows.size())}, {0.0f, death_buttons_drop}
+    );
+    if (skin.glyphs != nullptr) {
+        const ui::text_style style{
+            .fill    = color{214, 72, 58, alpha},
+            .outline = color{(ui::dark_outline.value & 0xFFFFFF00U) | alpha},
+            .scale   = death_title_scale,
+        };
+        const vec2f size = on.measure(skin.glyphs->source(), words.title, style);
+        const ui::rect head{{0.0f, column.low.y - (death_title_gap * unit) - size.y}, {screen.extent.x, column.low.y - (death_title_gap * unit)}};
+        on.text(*skin.glyphs, words.title, ui::place_in(head, ui::anchor::centre, size).low, style);
+    }
+    return button_column(on, skin, buttons, input, column, 0.0f, rows, alpha);
 }
 
 // см. docs/ui.md#прицел
