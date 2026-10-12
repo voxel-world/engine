@@ -311,3 +311,64 @@ TEST_CASE("a blow turned by a shield throws glowing sparks back at the attacker 
     CHECK(towards_hero > 0.0F);
     CHECK(fight.shown_models(fight.bones) > 0);
 }
+
+// см. docs/ENGINE.md#эффекты-и-частота-кадров
+TEST_CASE("a trail lays the same points whether the path is walked in one step or in many", "[game][vfx]") {
+    const vec3f start{10.0F, 0.0F, 5.0F};
+    const vec3f finish{110.0F, 0.0F, 5.0F};
+    const auto walked_in = [&](uint32 steps) {
+        game::vfx_trail trail{.last = start, .carried = 0.0F};
+        std::vector<float32> laid;
+        for (uint32 step = 1; step <= steps; ++step) {
+            const vec3f now = start + ((finish - start) * (static_cast<float32>(step) / static_cast<float32>(steps)));
+            trail.advance(now, 7.0F, 1.0F / static_cast<float32>(steps), [&](const vec3f& at, float32 age) {
+                CHECK(age >= 0.0F);
+                CHECK(age <= 1.0F / static_cast<float32>(steps) + 0.0001F);
+                laid.push_back(at.x);
+            });
+        }
+        return laid;
+    };
+
+    const auto at_once = walked_in(1);
+    const auto slowly  = walked_in(37);
+    REQUIRE(at_once.size() == 14);
+    REQUIRE(slowly.size() == at_once.size());
+    for (std::size_t index = 0; index < at_once.size(); ++index) {
+        CHECK(at_once[index] == Catch::Approx(17.0F + (7.0F * static_cast<float32>(index))).margin(0.01F));
+        CHECK(slowly[index] == Catch::Approx(at_once[index]).margin(0.01F));
+    }
+
+    game::vfx_trail still{.last = start, .carried = 0.0F};
+    still.advance(start, 7.0F, 0.1F, [](const vec3f&, float32) { FAIL("a body that stands lays no trail"); });
+}
+
+TEST_CASE("a pulse beats as often over one long frame as over many short ones", "[game][vfx]") {
+    const auto beats_in = [](uint32 frames) {
+        game::vfx_pulse pulse;
+        std::vector<float32> ages;
+        for (uint32 frame = 0; frame < frames; ++frame) {
+            pulse.advance(1.0F / static_cast<float32>(frames), 0.08F, [&](float32 age) { ages.push_back(age); });
+        }
+        return ages;
+    };
+    CHECK(beats_in(1).size() == 12);
+    CHECK(beats_in(60).size() == 12);
+    CHECK(beats_in(700).size() == 12);
+
+    const auto in_one = beats_in(1);
+    for (std::size_t index = 1; index < in_one.size(); ++index) {
+        CHECK(in_one[index - 1] - in_one[index] == Catch::Approx(0.08F).margin(0.0001F));
+    }
+    CHECK(in_one.back() == Catch::Approx(1.0F - (12.0F * 0.08F)).margin(0.0001F));
+}
+
+TEST_CASE("an order can be born aged, and its particles start that much older", "[game][vfx]") {
+    stage set;
+    set.effects.play("ring", {.age = 0.4F});
+    REQUIRE(set.pool().stats().alive == 32);
+    set.pool().step(0.55F, -300.0F, nullptr);
+    CHECK(set.pool().stats().alive == 32);
+    set.pool().step(0.1F, -300.0F, nullptr);
+    CHECK(set.pool().stats().alive == 0);
+}

@@ -62,9 +62,57 @@ private:
 struct vfx_tuning final {
     float32 death_push_speed = 45.0f;
     float32 hit_back_off     = 1.0f;
-    float32 trail_seconds    = 0.08f;
-    float32 feet_lift        = 1.5f;
-    voxel bare_ground        = voxels::gray[10];
+    float32 whirl_dust_seconds = 0.08f;
+    float32 charge_dust_spacing = 7.0f;
+    float32 feet_lift           = 1.5f;
+};
+
+// см. docs/ENGINE.md#эффекты-и-частота-кадров
+struct vfx_pulse final {
+    static constexpr uint32 most_owed = 16;
+
+    float32 since_last = 0.0f;
+
+    template <typename Visit>
+    auto advance(float32 delta_time, float32 every, Visit&& visit) -> void {
+        if (every <= 0.0f) {
+            return;
+        }
+        since_last += delta_time;
+        const auto owed = static_cast<uint32>(since_last / every);
+        since_last -= static_cast<float32>(owed) * every;
+        const uint32 played = std::min(owed, most_owed);
+        for (uint32 index = 0; index < played; ++index) {
+            visit(since_last + (static_cast<float32>(played - 1 - index) * every));
+        }
+    }
+};
+
+struct vfx_trail final {
+    static constexpr uint32 most_owed = 64;
+
+    vec3f last{0.0f, 0.0f, 0.0f};
+    float32 carried = 0.0f;
+
+    template <typename Visit>
+    auto advance(const vec3f& now, float32 spacing, float32 delta_time, Visit&& visit) -> void {
+        const vec3f moved  = now - last;
+        const float32 walk = math::length(moved);
+        if (spacing <= 0.0f || walk <= math::epsilon) {
+            last = now;
+            return;
+        }
+        float32 next   = spacing - carried;
+        uint32 visited = 0;
+        while (next <= walk && visited < most_owed) {
+            const float32 share = next / walk;
+            visit(last + (moved * share), (1.0f - share) * delta_time);
+            next += spacing;
+            ++visited;
+        }
+        carried = std::fmod(carried + walk, spacing);
+        last    = now;
+    }
 };
 
 struct vfx_order final {
@@ -72,6 +120,7 @@ struct vfx_order final {
     vec3f direction{0.0f, 1.0f, 0.0f};
     voxel look;
     vec3f against{0.0f, 1.0f, 0.0f};
+    float32 age = 0.0f;
 };
 
 class vfx_system final {
@@ -119,8 +168,14 @@ private:
     };
 
     auto answer_blows_() -> void;
-    auto trail_moves_() -> void;
-    [[nodiscard]] auto ground_under_(const vec3f& feet) const -> voxel;
+    struct charge_mark final {
+        ecs::entity fighter;
+        vfx_trail trail;
+        bool seen = false;
+    };
+
+    auto raise_whirl_dust_(float32 age) -> void;
+    auto raise_charge_dust_(float32 delta_time) -> void;
     auto shatter_body_(ecs::entity fighter, const vec3f& push) -> void;
     auto restore_revived_() -> void;
 
@@ -133,7 +188,9 @@ private:
     std::optional<uint32> guard_break_;
     std::optional<uint32> whirl_dust_;
     std::optional<uint32> charge_dust_;
-    float32 trail_clock_ = 0.0f;
+    vfx_pulse whirl_pulse_;
+    std::vector<charge_mark> charging_;
+    float32 birth_age_ = 0.0f;
     std::vector<shattered_body> shattered_;
     std::vector<ecs::entity> walk_;
     vfx_catalog catalog_;

@@ -275,62 +275,56 @@ auto vfx_system::update(
     restore_revived_();
     answer_blows_();
 
-    trail_clock_ += delta_time;
-    if (trail_clock_ >= tuning_.trail_seconds) {
-        trail_clock_ = std::fmod(trail_clock_, std::max(tuning_.trail_seconds, math::epsilon));
-        trail_moves_();
-    }
-}
-
-auto vfx_system::ground_under_(
-    const vec3f& feet
-) const -> voxel {
-    const auto* grid = world_->system<ecs::world_grid_system>().grid();
-    if (grid == nullptr) {
-        return tuning_.bare_ground;
-    }
-    const auto below = static_cast<float32>(grid->world_units_per_voxel()) * 0.5f;
-    const voxel found = grid->get_voxel({
-        static_cast<int32>(std::floor(feet.x)), static_cast<int32>(std::floor(feet.y - below)),
-        static_cast<int32>(std::floor(feet.z))
-    });
-    return found.is_empty() ? tuning_.bare_ground : found;
-}
-
-// см. docs/ENGINE.md#пыль-и-искры
-auto vfx_system::trail_moves_() -> void {
     if (whirl_dust_) {
-        world_->for_each<sword_moves_component, ecs::transform_component>(
-            [&](ecs::entity, const sword_moves_component& moves, const ecs::transform_component& placed) {
-                if (moves.get_whirl_phase() != whirl_phase::spinning) {
-                    return;
-                }
-                const vec3f feet = placed.get_position();
-                play(
-                    *whirl_dust_,
-                    {.position = feet + vec3f{0.0f, tuning_.feet_lift, 0.0f}, .look = ground_under_(feet)}
-                );
-            }
-        );
+        whirl_pulse_.advance(delta_time, tuning_.whirl_dust_seconds, [&](float32 age) { raise_whirl_dust_(age); });
     }
     if (charge_dust_) {
-        world_->for_each<shield_moves_component, ecs::transform_component>(
-            [&](ecs::entity, const shield_moves_component& moves, const ecs::transform_component& placed) {
-                if (!moves.is_charging()) {
-                    return;
-                }
-                const vec3f feet   = placed.get_position();
-                const vec3f behind = (math::rotation_matrix(placed.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f}) * -1.0f;
+        raise_charge_dust_(delta_time);
+    }
+}
+
+// см. docs/ENGINE.md#эффекты-и-частота-кадров
+auto vfx_system::raise_whirl_dust_(
+    float32 age
+) -> void {
+    world_->for_each<sword_moves_component, ecs::transform_component>(
+        [&](ecs::entity, const sword_moves_component& moves, const ecs::transform_component& placed) {
+            if (moves.get_whirl_phase() == whirl_phase::spinning) {
                 play(
-                    *charge_dust_,
-                    {
-                        .position = feet + vec3f{0.0f, tuning_.feet_lift, 0.0f}, .direction = behind,
-                        .look = ground_under_(feet),
-                    }
+                    *whirl_dust_,
+                    {.position = placed.get_position() + vec3f{0.0f, tuning_.feet_lift, 0.0f}, .age = age}
                 );
             }
-        );
+        }
+    );
+}
+
+auto vfx_system::raise_charge_dust_(
+    float32 delta_time
+) -> void {
+    for (charge_mark& mark : charging_) {
+        mark.seen = false;
     }
+    world_->for_each<shield_moves_component, ecs::transform_component>(
+        [&](ecs::entity ent, const shield_moves_component& moves, const ecs::transform_component& placed) {
+            if (!moves.is_charging()) {
+                return;
+            }
+            const vec3f feet = placed.get_position() + vec3f{0.0f, tuning_.feet_lift, 0.0f};
+            auto mark        = std::ranges::find(charging_, ent, &charge_mark::fighter);
+            if (mark == charging_.end()) {
+                charging_.push_back({.fighter = ent, .trail = {.last = feet, .carried = 0.0f}, .seen = true});
+                play(*charge_dust_, {.position = feet});
+                return;
+            }
+            mark->seen = true;
+            mark->trail.advance(
+                feet, tuning_.charge_dust_spacing, delta_time,
+                [&](const vec3f& at, float32 age) { play(*charge_dust_, {.position = at, .age = age}); }
+            );
+        }
+    );
+    std::erase_if(charging_, [](const charge_mark& mark) { return !mark.seen; });
 }
 
 auto vfx_system::is_shattered(
@@ -466,7 +460,7 @@ auto vfx_system::emit_(
             .position = position,
             .velocity = (direction * roll_(burst.speed)) + vec3f{0.0f, roll_(burst.lift), 0.0f},
             .look     = burst.look.value_or(look),
-            .age      = burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f,
+            .age      = birth_age_ + (burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f),
             .anchor   = position,
         }
     );
@@ -496,6 +490,8 @@ auto vfx_system::play(
     const auto forward_basis = steady_basis(forward);
     const auto back_basis    = steady_basis(back);
 
+    birth_age_ = std::max(order.age, 0.0f);
+
     const auto& bursts = catalog_.effects()[effect].bursts;
     for (std::size_t index = 0; index < bursts.size(); ++index) {
         const vfx_burst& burst         = bursts[index];
@@ -515,7 +511,7 @@ auto vfx_system::play(
                         .velocity = (outward * roll_(burst.speed)) + (around * burst.swirl) +
                             vec3f{0.0f, roll_(burst.lift), 0.0f},
                         .look   = burst.look.value_or(order.look),
-                        .age    = burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f,
+                        .age    = birth_age_ + (burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f),
                         .anchor = order.position,
                     }
                 );
