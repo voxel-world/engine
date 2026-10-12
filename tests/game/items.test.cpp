@@ -1,0 +1,153 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+import std;
+
+import vw.core;
+import vw.game;
+
+using namespace vw;
+
+namespace {
+
+auto shipped() -> game::item_catalog {
+    auto loaded = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
+    REQUIRE(loaded.has_value());
+    return std::move(*loaded);
+}
+
+constexpr std::string_view two_tiers = R"({
+  "rules": {
+    "base_spread": 0.1,
+    "attribute_units": {"uncommon": [1, 1, 2, 2, 3], "rare": [0, 3, 4, 5, 7]},
+    "first_tier": {"uncommon": 1, "rare": 2},
+    "crit": {"roll_chance": 1.0, "uncommon": [0.02, 0.04], "rare": [0.04, 0.06]}
+  },
+  "items": {
+    "sword_2": {"slot": "weapon", "holds": "sword", "tier": 2, "damage": 16, "weight": 3},
+    "bow_2": {"slot": "weapon", "holds": "bow", "tier": 2, "damage": 16, "weight": 2, "two_handed": true},
+    "helmet_heavy_2": {"slot": "head", "line": "heavy", "tier": 2, "armor": 8, "vitality": 2, "weight": 3, "prefabs": ["p"]}
+  }
+})";
+
+}  // namespace
+
+// см. docs/ENGINE.md#предметы
+TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[game][items]") {
+    const auto catalog = shipped();
+    CHECK(catalog.kinds().size() == 11);
+
+    const auto sword = catalog.find("sword_1");
+    REQUIRE(sword.has_value());
+    CHECK(catalog.kind(*sword).damage == 10.0F);
+    CHECK(catalog.kind(*sword).holds == game::item_kind::sword);
+    CHECK(catalog.kind(*sword).slot == game::item_slot::weapon);
+
+    const auto gloves = catalog.find("gloves_medium_1");
+    REQUIRE(gloves.has_value());
+    CHECK(catalog.kind(*gloves).line == game::armor_line::medium);
+    CHECK(catalog.kind(*gloves).prefabs.size() == 2);
+    CHECK_FALSE(catalog.find("gloves_light_1").has_value());
+
+    float32 heavy  = 0.0F;
+    float32 medium = 0.0F;
+    for (const auto& kind : catalog.kinds()) {
+        heavy += kind.line == game::armor_line::heavy ? kind.armor : 0.0F;
+        medium += kind.line == game::armor_line::medium ? kind.armor : 0.0F;
+        for (const std::string& prefab : kind.prefabs) {
+            INFO(prefab);
+            CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/" + prefab + ".vox"));
+        }
+    }
+    CHECK(heavy == 28.0F);
+    CHECK(medium == 17.0F);
+}
+
+TEST_CASE("a catalog that does not describe items is refused with the place", "[game][items]") {
+    CHECK_FALSE(game::item_catalog::parse("{}").has_value());
+    CHECK_FALSE(game::item_catalog::parse("nonsense").has_value());
+
+    const auto bad_slot = game::item_catalog::parse(
+        std::string{two_tiers}.replace(std::string{two_tiers}.find("\"weapon\""), 8, "\"pocket\"")
+    );
+    REQUIRE_FALSE(bad_slot.has_value());
+    CHECK(bad_slot.error().contains("sword_2"));
+
+    const std::string armour_without_prefab = R"({
+      "rules": {"attribute_units": {"uncommon": [1,1,2,2,3], "rare": [0,3,4,5,7]},
+                "first_tier": {"uncommon": 1, "rare": 2},
+                "crit": {"uncommon": [0.02, 0.04], "rare": [0.04, 0.06]}},
+      "items": {"hat": {"slot": "head", "line": "heavy", "tier": 1, "armor": 5}}
+    })";
+    CHECK_FALSE(game::item_catalog::parse(armour_without_prefab).has_value());
+}
+
+TEST_CASE("a rolled item stays within a tenth of its base", "[game][items]") {
+    const auto catalog = *game::item_catalog::parse(two_tiers);
+    const auto sword   = *catalog.find("sword_2");
+    std::mt19937 dice{11};
+
+    float32 lowest  = 1000.0F;
+    float32 highest = 0.0F;
+    for (int32 count = 0; count < 400; ++count) {
+        const game::item made = catalog.roll(sword, game::item_rarity::common, dice);
+        lowest                = std::min(lowest, made.damage);
+        highest               = std::max(highest, made.damage);
+        CHECK(made.main_attribute == 0);
+        CHECK(made.vitality_bonus == 0);
+        CHECK(made.crit_chance == 0.0F);
+    }
+    CHECK(lowest == 14.0F);
+    CHECK(highest == 18.0F);
+
+    const game::item plain = catalog.plain(sword);
+    CHECK(plain.damage == 16.0F);
+    CHECK(plain.rarity == game::item_rarity::common);
+}
+
+TEST_CASE("rarity gives attribute units: green to one attribute, blue split between two", "[game][items]") {
+    const auto catalog = *game::item_catalog::parse(two_tiers);
+    const auto sword   = *catalog.find("sword_2");
+    const auto bow     = *catalog.find("bow_2");
+    const auto helmet  = *catalog.find("helmet_heavy_2");
+    std::mt19937 dice{5};
+
+    bool to_main     = false;
+    bool to_vitality = false;
+    for (int32 count = 0; count < 200; ++count) {
+        const game::item green = catalog.roll(sword, game::item_rarity::uncommon, dice);
+        CHECK(green.main_attribute + green.vitality_bonus == 1);
+        to_main     = to_main || green.main_attribute == 1;
+        to_vitality = to_vitality || green.vitality_bonus == 1;
+        CHECK(green.crit_chance >= 0.02F);
+        CHECK(green.crit_chance <= 0.04F);
+
+        const game::item blue = catalog.roll(sword, game::item_rarity::rare, dice);
+        CHECK(blue.main_attribute + blue.vitality_bonus == 3);
+        CHECK(blue.main_attribute >= 1);
+        CHECK(blue.vitality_bonus >= 1);
+        CHECK(blue.crit_chance >= 0.04F);
+        CHECK(blue.crit_chance <= 0.06F);
+
+        const game::item two_hands = catalog.roll(bow, game::item_rarity::rare, dice);
+        CHECK(two_hands.main_attribute + two_hands.vitality_bonus == 6);
+
+        CHECK(catalog.roll(helmet, game::item_rarity::rare, dice).crit_chance == 0.0F);
+    }
+    CHECK(to_main);
+    CHECK(to_vitality);
+}
+
+TEST_CASE("a rarity that does not drop at a tier falls to the one below", "[game][items]") {
+    const auto catalog = shipped();
+    const auto sword   = *catalog.find("sword_1");
+    std::mt19937 dice{3};
+
+    CHECK(catalog.highest_rarity(1, game::item_rarity::rare) == game::item_rarity::uncommon);
+    CHECK(catalog.highest_rarity(2, game::item_rarity::rare) == game::item_rarity::rare);
+    CHECK(catalog.highest_rarity(1, game::item_rarity::common) == game::item_rarity::common);
+
+    const game::item made = catalog.roll(sword, game::item_rarity::rare, dice);
+    CHECK(made.rarity == game::item_rarity::uncommon);
+    CHECK(made.main_attribute + made.vitality_bonus == 1);
+}

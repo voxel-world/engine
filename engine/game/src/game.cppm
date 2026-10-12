@@ -4,6 +4,7 @@ export import :input;
 export import :control;
 export import :humanoid;
 export import :equipment;
+export import :items;
 export import :moves;
 export import :combat.strike;
 export import :combat.rules;

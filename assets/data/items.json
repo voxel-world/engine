@@ -1,0 +1,33 @@
+{
+  "rules": {
+    "base_spread": 0.1,
+    "attribute_units": {
+      "uncommon": [1, 1, 2, 2, 3],
+      "rare": [0, 3, 4, 5, 7]
+    },
+    "first_tier": {
+      "uncommon": 1,
+      "rare": 2
+    },
+    "crit": {
+      "roll_chance": 0.5,
+      "uncommon": [0.02, 0.04],
+      "rare": [0.04, 0.06]
+    }
+  },
+  "items": {
+    "sword_1": { "slot": "weapon", "holds": "sword", "tier": 1, "damage": 10, "weight": 3 },
+    "bow_1": { "slot": "weapon", "holds": "bow", "tier": 1, "damage": 10, "weight": 2, "two_handed": true },
+    "shield_1": { "slot": "offhand", "holds": "shield", "tier": 1, "block_threshold": 30, "block_durability": 120, "weight": 4 },
+
+    "helmet_heavy_1": { "slot": "head", "line": "heavy", "tier": 1, "armor": 5, "vitality": 1, "weight": 3, "prefabs": ["p_helmet_heavy_1"] },
+    "chestplate_heavy_1": { "slot": "body", "line": "heavy", "tier": 1, "armor": 15, "vitality": 1, "weight": 10, "prefabs": ["p_chestplate_heavy_1"] },
+    "gloves_heavy_1": { "slot": "hands", "line": "heavy", "tier": 1, "armor": 4, "vitality": 1, "weight": 2, "prefabs": ["p_glove_r_heavy_1", "p_glove_l_heavy_1"] },
+    "boots_heavy_1": { "slot": "feet", "line": "heavy", "tier": 1, "armor": 4, "vitality": 1, "weight": 3, "prefabs": ["p_boot_heavy_1"] },
+
+    "helmet_medium_1": { "slot": "head", "line": "medium", "tier": 1, "armor": 4, "vitality": 1, "weight": 1, "prefabs": ["p_helmet_medium_1"] },
+    "chestplate_medium_1": { "slot": "body", "line": "medium", "tier": 1, "armor": 7, "vitality": 1, "weight": 4, "prefabs": ["p_chestplate_medium_1"] },
+    "gloves_medium_1": { "slot": "hands", "line": "medium", "tier": 1, "armor": 3, "vitality": 1, "weight": 1, "prefabs": ["p_glove_r_medium_1", "p_glove_l_medium_1"] },
+    "boots_medium_1": { "slot": "feet", "line": "medium", "tier": 1, "armor": 3, "vitality": 1, "weight": 1, "prefabs": ["p_boot_medium_1"] }
+  }
+}
