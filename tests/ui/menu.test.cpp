@@ -106,3 +106,28 @@ TEST_CASE("a button is its plate by state with the label in the middle", "[ui][m
     CHECK(plate_at({.focused = true}) == 8.0F);
     CHECK(plate_at({.focused = true, .held = true}) == 16.0F);
 }
+
+TEST_CASE("the focus leaves with the pointer, and a key brings it back to the first item", "[ui][menu]") {
+    ui::menu buttons;
+    auto seen = pass(buttons, {.pointer = {50.0F, 40.0F}, .pointer_moved = true});
+    seen      = pass(buttons, {.pointer = {50.0F, 40.0F}});
+    CHECK(seen[1].focused);
+
+    seen = pass(buttons, {.pointer = nowhere, .pointer_moved = true});
+    seen = pass(buttons, {.pointer = nowhere});
+    CHECK(buttons.focused() == -1);
+    CHECK_FALSE(seen[0].focused);
+    CHECK_FALSE(seen[1].focused);
+    CHECK_FALSE(seen[2].focused);
+
+    seen = pass(buttons, {.pointer = nowhere, .accept = true});
+    CHECK(seen[0].focused);
+    CHECK_FALSE(seen[0].chosen);
+
+    seen = pass(buttons, {.pointer = nowhere, .accept = true});
+    CHECK(seen[0].chosen);
+
+    seen = pass(buttons, {.pointer = nowhere, .pointer_moved = true});
+    seen = pass(buttons, {.pointer = nowhere, .step = 1});
+    CHECK(seen[0].focused);
+}

@@ -48,6 +48,10 @@ public:
     [[nodiscard]] auto add_sheet(const image_rgba& pixels) -> sprite_sheet;
     auto replace_sheet(sprite_sheet sheet, const image_rgba& pixels) -> void;
 
+    // см. docs/rendering.md#витрина
+    [[nodiscard]] auto add_view_sheet(vk::ImageView view) -> sprite_sheet;
+    auto point_sheet(sprite_sheet sheet, vk::ImageView view) -> void;
+
     auto submit(sprite_sheet sheet, std::span<const sprite_quad> quads) -> void;
 
     auto record_uploads(vk::CommandBuffer cmd) -> void;
@@ -71,6 +75,7 @@ private:
         std::unique_ptr<buffer> staging;
         vk::Extent2D extent{};
         bool uploaded = false;
+        bool borrowed = false;
     };
 
     struct retired_image {
@@ -87,6 +92,7 @@ private:
     auto create_layouts_() -> void;
     auto create_pipeline_(vk::RenderPass composite_pass) -> void;
     [[nodiscard]] auto make_image_(const image_rgba& pixels) -> sheet_image;
+    [[nodiscard]] auto make_set_(vk::ImageView view) const -> vk::DescriptorSet;
     auto destroy_image_(sheet_image& image) const -> void;
 
     vulkan_context* context_;

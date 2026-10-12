@@ -13,6 +13,7 @@ export namespace vw::ui {
 enum class sheet_kind : uint8 {
     atlas,
     glyphs,
+    showcase,
 };
 
 struct quad final {
@@ -47,6 +48,8 @@ public:
     auto sprite(const region& from, const rect& into, color tint = plain_tint) -> void;
     auto stamp(const region& from, vec2f low, color tint = plain_tint) -> void;
     auto frame(const region& from, const rect& into, color tint = plain_tint) -> void;
+    // см. docs/ui.md#витрина
+    auto showcase(const rect& into, color tint = plain_tint) -> void;
     auto bar(
         const region& around, const region& fill, const rect& into, float32 share,
         color tint = plain_tint

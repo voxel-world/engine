@@ -1,5 +1,5 @@
 {
-  "size": [128, 64],
+  "size": [128, 128],
   "regions": {
     "panel": {"rect": [0, 0, 24, 24], "border": [4, 4, 4, 4]},
     "slot": {"rect": [24, 0, 24, 24], "border": [4, 4, 4, 4]},
@@ -26,6 +26,22 @@
     "icon_charge": {"rect": [32, 32, 16, 16]},
     "icon_volley": {"rect": [48, 32, 16, 16]},
     "icon_pin": {"rect": [64, 32, 16, 16]},
-    "icon_backstep": {"rect": [80, 32, 16, 16]}
+    "icon_backstep": {"rect": [80, 32, 16, 16]},
+    "slot_focus": {"rect": [0, 96, 24, 24], "border": [4, 4, 4, 4]},
+    "window": {"rect": [24, 96, 32, 32], "border": [6, 6, 6, 6]},
+    "title_plate": {"rect": [60, 96, 32, 17], "border": [9, 4, 9, 4]},
+    "blank": {"rect": [60, 116, 2, 2]},
+    "window_knot": {"rect": [96, 96, 11, 5]},
+    "item_boots_heavy_1": {"rect": [0, 64, 16, 16]},
+    "item_boots_medium_1": {"rect": [16, 64, 16, 16]},
+    "item_bow_1": {"rect": [32, 64, 16, 16]},
+    "item_chestplate_heavy_1": {"rect": [48, 64, 16, 16]},
+    "item_chestplate_medium_1": {"rect": [64, 64, 16, 16]},
+    "item_gloves_heavy_1": {"rect": [80, 64, 16, 16]},
+    "item_gloves_medium_1": {"rect": [96, 64, 16, 16]},
+    "item_helmet_heavy_1": {"rect": [112, 64, 16, 16]},
+    "item_helmet_medium_1": {"rect": [0, 80, 16, 16]},
+    "item_shield_1": {"rect": [16, 80, 16, 16]},
+    "item_sword_1": {"rect": [32, 80, 16, 16]}
   }
 }

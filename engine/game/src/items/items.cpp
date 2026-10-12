@@ -55,14 +55,109 @@ auto number_or(const json::cursor& at, float32 fallback) -> std::expected<float3
     return static_cast<float32>(*read);
 }
 
+auto read_triple(const json::cursor& at, vec3f fallback) -> std::expected<vec3f, std::string> {
+    if (!at.exists()) {
+        return fallback;
+    }
+    const auto listed = at.elements();
+    if (!listed) {
+        return std::unexpected{json::describe(listed.error())};
+    }
+    if (listed->size() != 3) {
+        return failure(at, "three numbers");
+    }
+    std::array<float32, 3> made{};
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        const auto read = (*listed)[axis].number();
+        if (!read) {
+            return std::unexpected{json::describe(read.error())};
+        }
+        made[axis] = static_cast<float32>(*read);
+    }
+    return vec3f{made[0], made[1], made[2]};
+}
+
+auto read_showcase(const json::cursor& from, item_showcase& shown) -> outcome {
+    const auto fields = from.fields();
+    if (!fields) {
+        return std::unexpected{json::describe(fields.error())};
+    }
+    constexpr std::array<std::string_view, 4> known{"parts", "yaw", "pitch", "roll"};
+    for (const auto& [name, field] : *fields) {
+        if (!std::ranges::contains(known, name)) {
+            return failure(field, std::format("'{}' is not a field of a showcase", name));
+        }
+    }
+    const std::array<std::pair<std::string_view, float32*>, 3> angles{{
+        {"yaw", &shown.yaw_degrees},
+        {"pitch", &shown.pitch_degrees},
+        {"roll", &shown.roll_degrees},
+    }};
+    for (const auto& [name, into] : angles) {
+        const auto read = number_or(from[name], *into);
+        if (!read) {
+            return std::unexpected{read.error()};
+        }
+        *into = *read;
+    }
+    if (!from["parts"].exists()) {
+        return {};
+    }
+    const auto listed = from["parts"].elements();
+    if (!listed) {
+        return std::unexpected{json::describe(listed.error())};
+    }
+    if (listed->empty() || listed->size() > showcase_part_limit) {
+        return failure(from["parts"], std::format("a showcase holds 1 to {} parts", showcase_part_limit));
+    }
+    shown.parts.clear();
+    for (const json::cursor& one : *listed) {
+        const auto part_fields = one.fields();
+        if (!part_fields) {
+            return std::unexpected{json::describe(part_fields.error())};
+        }
+        constexpr std::array<std::string_view, 4> part_known{"prefab", "at", "turn", "mirror"};
+        for (const auto& [name, field] : *part_fields) {
+            if (!std::ranges::contains(part_known, name)) {
+                return failure(field, std::format("'{}' is not a field of a showcase part", name));
+            }
+        }
+        showcase_part part;
+        const auto prefab = one["prefab"].string();
+        if (!prefab) {
+            return std::unexpected{json::describe(prefab.error())};
+        }
+        part.prefab = std::string{*prefab};
+        const auto at = read_triple(one["at"], part.at);
+        if (!at) {
+            return std::unexpected{at.error()};
+        }
+        part.at = *at;
+        const auto turn = read_triple(one["turn"], part.turn_degrees);
+        if (!turn) {
+            return std::unexpected{turn.error()};
+        }
+        part.turn_degrees = *turn;
+        if (one["mirror"].exists()) {
+            const auto flag = one["mirror"].boolean();
+            if (!flag) {
+                return std::unexpected{json::describe(flag.error())};
+            }
+            part.mirror = *flag;
+        }
+        shown.parts.push_back(std::move(part));
+    }
+    return {};
+}
+
 auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<item_template, std::string> {
     const auto fields = from.fields();
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
     }
-    constexpr std::array<std::string_view, 12> known{
+    constexpr std::array<std::string_view, 13> known{
         "slot", "line", "holds", "tier", "damage", "armor", "vitality", "weight",
-        "block_threshold", "block_durability", "two_handed", "prefabs",
+        "block_threshold", "block_durability", "two_handed", "prefabs", "showcase",
     };
     for (const auto& [name, field] : *fields) {
         if (!std::ranges::contains(known, name)) {
@@ -149,6 +244,20 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     }
     if (!worn && made.holds == item_kind::none) {
         return failure(from, "a weapon or a shield names what the hand holds");
+    }
+
+    if (worn) {
+        for (const std::string& prefab : made.prefabs) {
+            made.showcase.parts.push_back({.prefab = prefab});
+        }
+    } else {
+        made.showcase.parts.push_back({.prefab = std::string{held_prefab(made.holds)}});
+    }
+    if (from["showcase"].exists()) {
+        const auto shown = read_showcase(from["showcase"], made.showcase);
+        if (!shown) {
+            return std::unexpected{shown.error()};
+        }
     }
     return made;
 }

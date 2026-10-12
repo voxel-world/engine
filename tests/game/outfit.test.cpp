@@ -8,6 +8,7 @@ import vw.asset;
 import vw.ecs;
 import vw.world;
 import vw.game;
+import vw.ui;
 
 using namespace vw;
 
@@ -207,4 +208,108 @@ TEST_CASE("a fighter without an outfit keeps the numbers of its recipe and class
     CHECK(its.vigor().get_max_health() == 100);
     CHECK(stand.world.get<game::combat_stats_component>(other).armor == 28.0F);
     CHECK(its.hands().has_shield());
+}
+
+// см. docs/ui.md#экран-снаряжения
+TEST_CASE("the gear screen wears from the bag and takes off from the body", "[game][outfit][hud]") {
+    wardrobe stand;
+    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("helmet_heavy_1"))));
+
+    const game::inventory_view shown = game::read_inventory(stand.world, stand.fighter);
+    REQUIRE(shown.is_open);
+    REQUIRE(shown.worn[std::to_underlying(game::item_slot::weapon)].kind != nullptr);
+    CHECK(shown.worn[std::to_underlying(game::item_slot::weapon)].kind->id == "sword_1");
+    CHECK(shown.worn[std::to_underlying(game::item_slot::head)].kind == nullptr);
+    REQUIRE(shown.bag[0].kind != nullptr);
+    CHECK(shown.bag[0].kind->id == "helmet_heavy_1");
+    CHECK(shown.max_health == 60);
+    CHECK(shown.cls == game::class_kind::warrior);
+
+    std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
+    const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    const auto atlas = *ui::atlas::parse(layout);
+    const game::hud_skin skin{.atlas = &atlas};
+    constexpr vec2f nowhere{-50.0F, -50.0F};
+    ui::menu slots;
+    ui::canvas canvas;
+    const auto pass = [&](const ui::menu_input& input) {
+        canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+        return game::draw_inventory(canvas, skin, slots, input, shown);
+    };
+
+    CHECK(pass({.pointer = nowhere, .accept = true}).what == game::inventory_choice::kind::none);
+    CHECK_FALSE(canvas.quads().empty());
+
+    const auto off = pass({.pointer = nowhere, .step = 4, .accept = true});
+    CHECK(off.what == game::inventory_choice::kind::take_off);
+    CHECK(off.slot == game::item_slot::weapon);
+
+    CHECK(pass({.pointer = nowhere, .step = 2, .accept = true}).what == game::inventory_choice::kind::toggle_stats);
+
+    const auto on = pass({.pointer = nowhere, .step = 1, .accept = true});
+    CHECK(on.what == game::inventory_choice::kind::wear);
+    CHECK(on.bag_index == 0);
+
+    const auto closed = canvas.quads().size();
+    canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+    static_cast<void>(game::draw_inventory(canvas, skin, slots, {.pointer = nowhere}, shown, {.stats_open = true}));
+    CHECK(canvas.quads().size() > closed);
+
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}).what == game::inventory_choice::kind::none);
+
+    for (const auto& kind : stand.items().kinds()) {
+        INFO(kind.id);
+        CHECK(atlas.find(std::format("item_{}", kind.id)) != nullptr);
+    }
+}
+
+// см. docs/ui.md#снимок-экрана-без-игры
+TEST_CASE("the gear screen is written out as quads for a look without the game", "[.snapshot]") {
+    const char* folder = std::getenv("VW_SNAPSHOT_DIR");
+    REQUIRE(folder != nullptr);
+
+    wardrobe stand;
+    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    std::mt19937 dice{4};
+    for (const std::string_view id : {"helmet_heavy_1", "chestplate_heavy_1", "boots_heavy_1"}) {
+        REQUIRE(stand.put_on(id).has_value());
+    }
+    for (const std::string_view id : {"gloves_heavy_1", "sword_1", "helmet_medium_1", "bow_1", "boots_medium_1"}) {
+        REQUIRE(stand.outfit().give(
+            stand.fighter, stand.items().roll(*stand.items().find(id), game::item_rarity::uncommon, dice)
+        ));
+    }
+
+    const auto whole = [](const std::string& path) {
+        std::ifstream file{path, std::ios::binary};
+        return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    };
+    const std::string assets{VW_ASSET_DIR};
+    const auto atlas   = *ui::atlas::parse(whole(assets + "/ui/ui.json"));
+    const auto letters = *ui::font::parse_bdf(whole(assets + "/ui/fonts/fusion-pixel-10.bdf"));
+    const auto words   = *ui::text_table::parse(whole(assets + "/lang/ru.json"));
+    ui::glyph_sheet sheet{letters};
+    const game::hud_skin skin{.atlas = &atlas, .glyphs = &sheet, .words = &words};
+
+    const vec2f extent{1280.0F, 720.0F};
+    ui::menu slots;
+    ui::canvas canvas;
+    const ui::menu_input input{.pointer = {742.0F, 318.0F}, .pointer_moved = true};
+    const auto shown = game::read_inventory(stand.world, stand.fighter);
+    for (int32 frame = 0; frame < 2; ++frame) {
+        canvas.begin(atlas, ui::screen::fit(extent));
+        game::draw_combat_panel(canvas, skin, game::read_combat_panel(stand.world, stand.fighter));
+        static_cast<void>(game::draw_inventory(canvas, skin, slots, input, shown, {.stats_open = true}));
+    }
+
+    std::ofstream quads{std::string{folder} + "/quads.txt"};
+    quads << extent.x << ' ' << extent.y << '\n';
+    for (const ui::quad& one : canvas.quads()) {
+        quads << (one.sheet == ui::sheet_kind::glyphs ? 1 : 0) << ' ' << one.low.x << ' ' << one.low.y << ' '
+              << one.high.x << ' ' << one.high.y << ' ' << one.uv_low.x << ' ' << one.uv_low.y << ' '
+              << one.uv_high.x << ' ' << one.uv_high.y << ' ' << one.tint.value << '\n';
+    }
+    std::ofstream glyphs{std::string{folder} + "/glyphs.bin", std::ios::binary};
+    glyphs.write(reinterpret_cast<const char*>(sheet.pixels().data()), static_cast<std::streamsize>(sheet.pixels().size()));
 }

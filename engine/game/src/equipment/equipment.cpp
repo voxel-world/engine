@@ -42,6 +42,11 @@ equipment_system::equipment_system(
 
 auto equipment_system::update(float32) -> void {}
 
+auto held_prefab(item_kind kind) -> std::string_view {
+    const auto place = place_of(kind);
+    return place ? place->prefab : std::string_view{};
+}
+
 auto equipment_system::attach(
     ecs::entity part, std::string_view socket, std::string_view prefab
 ) const -> ecs::entity {

@@ -29,6 +29,7 @@ target_sources(vw_game
             src/spawn/fighter.cppm
             src/brain/path.cppm
             src/brain/brain.cppm
+            src/hud/showcase.cppm
             src/hud/hud.cppm
     PRIVATE
         src/game.cpp
@@ -54,6 +55,8 @@ target_sources(vw_game
         src/brain/path.cpp
         src/brain/brain.cpp
         src/hud/hud.cpp
+        src/hud/inventory.cpp
+        src/hud/showcase.cpp
 )
 
 target_link_libraries(vw_game PUBLIC vw_core vw_asset vw_ecs vw_world vw_ui)

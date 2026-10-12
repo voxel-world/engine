@@ -151,3 +151,54 @@ TEST_CASE("a rarity that does not drop at a tier falls to the one below", "[game
     CHECK(made.rarity == game::item_rarity::uncommon);
     CHECK(made.main_attribute + made.vitality_bonus == 1);
 }
+
+// см. docs/ENGINE.md#витрина-предмета
+TEST_CASE("an item shows its own prefabs unless the showcase arranges them", "[game][items]") {
+    const auto catalog = shipped();
+
+    const auto& helmet = catalog.kind(*catalog.find("helmet_heavy_1"));
+    REQUIRE(helmet.showcase.parts.size() == 1);
+    CHECK(helmet.showcase.parts[0].prefab == "p_helmet_heavy_1");
+    CHECK(helmet.showcase.yaw_degrees == 28.0F);
+
+    const auto& sword = catalog.kind(*catalog.find("sword_1"));
+    REQUIRE(sword.showcase.parts.size() == 1);
+    CHECK(sword.showcase.parts[0].prefab == "p_sword");
+    CHECK(sword.showcase.roll_degrees == -45.0F);
+
+    const auto& boots = catalog.kind(*catalog.find("boots_medium_1"));
+    REQUIRE(boots.showcase.parts.size() == 2);
+    CHECK(boots.showcase.parts[0].at.x == 4.5F);
+    CHECK_FALSE(boots.showcase.parts[0].mirror);
+    CHECK(boots.showcase.parts[1].at.x == -4.5F);
+    CHECK(boots.showcase.parts[1].mirror);
+
+    for (const auto& kind : catalog.kinds()) {
+        for (const auto& part : kind.showcase.parts) {
+            INFO(kind.id << " " << part.prefab);
+            CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/" + part.prefab + ".vox"));
+        }
+    }
+}
+
+TEST_CASE("a showcase that names something unknown or holds no parts is refused", "[game][items]") {
+    const auto with = [](std::string_view showcase) {
+        std::string text{two_tiers};
+        const std::string anchor = "\"damage\": 16, \"weight\": 3}";
+        const auto at            = text.find(anchor);
+        REQUIRE(at != std::string::npos);
+        text.replace(at + anchor.size() - 1, 1, std::format(", \"showcase\": {}}}", showcase));
+        return game::item_catalog::parse(text);
+    };
+    const auto turned = with(R"({"yaw": 10, "parts": [{"prefab": "p_sword", "turn": [0, 90, 0]}]})");
+    REQUIRE(turned.has_value());
+    const auto& sword = turned->kind(*turned->find("sword_2"));
+    CHECK(sword.showcase.yaw_degrees == 10.0F);
+    CHECK(sword.showcase.parts[0].turn_degrees.y == 90.0F);
+
+    CHECK_FALSE(with(R"({"parts": []})").has_value());
+    CHECK_FALSE(with(R"({"zoom": 2})").has_value());
+    CHECK_FALSE(with(R"({"parts": [{"prefab": "p_sword", "at": [1, 2]}]})").has_value());
+    CHECK_FALSE(with(R"({"parts": [{"prefab": "p_sword", "size": 2}]})").has_value());
+    CHECK_FALSE(with(R"({"parts": [{"at": [0, 0, 0]}]})").has_value());
+}

@@ -20,10 +20,21 @@ auto holds(const rect& at, vec2f point) -> bool {
 auto menu::begin(
     const menu_input& input
 ) -> void {
-    input_ = input;
-    index_ = 0;
-    if (input.step != 0 && count_ > 0) {
-        focus_ = ((focus_ + input.step) % count_ + count_) % count_;
+    input_   = input;
+    index_   = 0;
+    hovered_ = false;
+    accepts_ = input.accept;
+    if (input.pointer_moved) {
+        by_pointer_ = true;
+    }
+    if (input.step != 0 || input.accept) {
+        by_pointer_ = false;
+        if (focus_ < 0) {
+            focus_   = 0;
+            accepts_ = false;
+        } else if (input.step != 0 && count_ > 0) {
+            focus_ = ((focus_ + input.step) % count_ + count_) % count_;
+        }
     }
 }
 
@@ -35,8 +46,10 @@ auto menu::item(
     const bool pressed  = input_.pointer_held && !was_held_;
     const bool released = !input_.pointer_held && was_held_;
 
-    if (inside && (input_.pointer_moved || pressed)) {
-        focus_ = own;
+    if (inside && (by_pointer_ || pressed)) {
+        focus_      = own;
+        hovered_    = true;
+        by_pointer_ = true;
     }
     if (inside && pressed) {
         armed_ = own;
@@ -45,7 +58,7 @@ auto menu::item(
     item_state made;
     made.focused = focus_ == own;
     made.held    = armed_ == own && input_.pointer_held && inside;
-    made.chosen  = (released && inside && armed_ == own) || (input_.accept && focus_ == own);
+    made.chosen  = (released && inside && armed_ == own) || (accepts_ && focus_ == own);
     return made;
 }
 
@@ -55,13 +68,19 @@ auto menu::end() -> void {
         armed_ = -1;
     }
     was_held_ = input_.pointer_held;
-    focus_    = count_ > 0 ? std::clamp(focus_, 0, count_ - 1) : 0;
+    if (by_pointer_ && !hovered_) {
+        focus_ = -1;
+    } else {
+        focus_ = count_ > 0 ? std::clamp(focus_, 0, count_ - 1) : 0;
+    }
 }
 
 auto menu::reset() -> void {
-    focus_    = 0;
-    armed_    = -1;
-    was_held_ = false;
+    focus_      = 0;
+    armed_      = -1;
+    was_held_   = false;
+    by_pointer_ = false;
+    hovered_    = false;
 }
 
 auto draw_button(

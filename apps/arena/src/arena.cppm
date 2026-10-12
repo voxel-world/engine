@@ -65,6 +65,7 @@ enum class overlay_kind : uint8 {
     none,
     menu,
     death,
+    inventory,
 };
 
 class arena_app final : public gfx::app {
@@ -118,6 +119,9 @@ private:
     std::optional<ui::atlas> ui_atlas_;
     ui::canvas ui_canvas_;
     std::vector<gfx::sprite_quad> ui_quads_;
+    std::vector<game::showcase_shape> ui_shapes_;
+    std::vector<game::showcase_piece> ui_pieces_;
+    float32 ui_spin_degrees_ = 0.0f;
     std::vector<game::creature_mark> ui_marks_;
     game::hud_memory ui_memory_;
     ui::menu ui_buttons_;
@@ -129,6 +133,11 @@ private:
     overlay_kind overlay_  = overlay_kind::none;
     bool captured_before_overlay_ = false;
     float32 dead_seconds_  = 0.0f;
+    ui::menu ui_slots_;
+    std::string_view ui_refusal_;
+    float32 ui_refusal_left_ = 0.0f;
+    bool ui_stats_open_      = false;
+    std::mt19937 item_dice_{std::random_device{}()};
     game::item_catalog items_;
     bool props_placed_     = false;
     std::unique_ptr<ui::font> ui_font_;
@@ -151,8 +160,8 @@ auto register_debug_panels(
 ) -> void;
 
 auto render_debug_hud(
-    const gfx::engine& engine, ecs::entity player, std::span<const ecs::entity> skeletons,
-    bool show_colliders, bool mouse_captured, float32 ground_built_share
+    const gfx::engine& engine, std::span<const ecs::entity> skeletons, bool show_colliders,
+    bool mouse_captured, float32 ground_built_share
 ) -> void;
 
 }  // namespace vw::arena

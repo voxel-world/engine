@@ -15,6 +15,7 @@ export import :combat.resource;
 export import :spawn.surface_placement;
 export import :spawn.fighter;
 export import :brain;
+export import :hud.showcase;
 export import :hud;
 
 import vw.asset;

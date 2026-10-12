@@ -34,6 +34,23 @@ enum class item_rarity : uint8 {
 inline constexpr std::size_t item_rarity_count = 3;
 inline constexpr std::size_t item_tier_count   = 5;
 
+struct showcase_part final {
+    std::string prefab;
+    vec3f at{0.0f, 0.0f, 0.0f};
+    vec3f turn_degrees{0.0f, 0.0f, 0.0f};
+    bool mirror = false;
+};
+
+inline constexpr std::size_t showcase_part_limit = 4;
+
+// см. docs/ENGINE.md#витрина-предмета
+struct item_showcase final {
+    std::vector<showcase_part> parts;
+    float32 yaw_degrees   = 28.0f;
+    float32 pitch_degrees = 22.0f;
+    float32 roll_degrees  = 0.0f;
+};
+
 struct item_template final {
     std::string id;
     item_slot slot    = item_slot::head;
@@ -48,6 +65,7 @@ struct item_template final {
     float32 block_durability = 0.0f;
     bool two_handed   = false;
     std::vector<std::string> prefabs;
+    item_showcase showcase;
 };
 
 struct item_rules final {

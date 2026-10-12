@@ -31,18 +31,25 @@
     "archer": { "lines": ["medium"], "holds": ["bow"], "kit": ["bow_1"] }
   },
   "items": {
-    "sword_1": { "slot": "weapon", "holds": "sword", "tier": 1, "damage": 10, "weight": 3 },
-    "bow_1": { "slot": "weapon", "holds": "bow", "tier": 1, "damage": 10, "weight": 2, "two_handed": true },
-    "shield_1": { "slot": "offhand", "holds": "shield", "tier": 1, "block_threshold": 30, "block_durability": 120, "weight": 4 },
+    "sword_1": { "slot": "weapon", "holds": "sword", "tier": 1, "damage": 10, "weight": 3,
+                 "showcase": { "yaw": 28, "pitch": 18, "roll": -45 } },
+    "bow_1": { "slot": "weapon", "holds": "bow", "tier": 1, "damage": 10, "weight": 2, "two_handed": true,
+               "showcase": { "yaw": 62, "pitch": 10, "roll": -30 } },
+    "shield_1": { "slot": "offhand", "holds": "shield", "tier": 1, "block_threshold": 30, "block_durability": 120, "weight": 4,
+                  "showcase": { "yaw": 118, "pitch": 14 } },
 
     "helmet_heavy_1": { "slot": "head", "line": "heavy", "tier": 1, "armor": 5, "vitality": 1, "weight": 3, "prefabs": ["p_helmet_heavy_1"] },
     "chestplate_heavy_1": { "slot": "body", "line": "heavy", "tier": 1, "armor": 15, "vitality": 1, "weight": 10, "prefabs": ["p_chestplate_heavy_1"] },
-    "gloves_heavy_1": { "slot": "hands", "line": "heavy", "tier": 1, "armor": 4, "vitality": 1, "weight": 2, "prefabs": ["p_glove_r_heavy_1", "p_glove_l_heavy_1"] },
-    "boots_heavy_1": { "slot": "feet", "line": "heavy", "tier": 1, "armor": 4, "vitality": 1, "weight": 3, "prefabs": ["p_boot_heavy_1"] },
+    "gloves_heavy_1": { "slot": "hands", "line": "heavy", "tier": 1, "armor": 4, "vitality": 1, "weight": 2, "prefabs": ["p_glove_r_heavy_1", "p_glove_l_heavy_1"],
+                        "showcase": { "parts": [ { "prefab": "p_glove_r_heavy_1", "at": [3.5, 0, 0] }, { "prefab": "p_glove_l_heavy_1", "at": [-3.5, 0, 0] } ] } },
+    "boots_heavy_1": { "slot": "feet", "line": "heavy", "tier": 1, "armor": 4, "vitality": 1, "weight": 3, "prefabs": ["p_boot_heavy_1"],
+                       "showcase": { "yaw": 40, "parts": [ { "prefab": "p_boot_heavy_1", "at": [4.5, 0, 0] }, { "prefab": "p_boot_heavy_1", "at": [-4.5, 0, 0], "mirror": true } ] } },
 
     "helmet_medium_1": { "slot": "head", "line": "medium", "tier": 1, "armor": 4, "vitality": 1, "weight": 1, "prefabs": ["p_helmet_medium_1"] },
     "chestplate_medium_1": { "slot": "body", "line": "medium", "tier": 1, "armor": 7, "vitality": 1, "weight": 4, "prefabs": ["p_chestplate_medium_1"] },
-    "gloves_medium_1": { "slot": "hands", "line": "medium", "tier": 1, "armor": 3, "vitality": 1, "weight": 1, "prefabs": ["p_glove_r_medium_1", "p_glove_l_medium_1"] },
-    "boots_medium_1": { "slot": "feet", "line": "medium", "tier": 1, "armor": 3, "vitality": 1, "weight": 1, "prefabs": ["p_boot_medium_1"] }
+    "gloves_medium_1": { "slot": "hands", "line": "medium", "tier": 1, "armor": 3, "vitality": 1, "weight": 1, "prefabs": ["p_glove_r_medium_1", "p_glove_l_medium_1"],
+                         "showcase": { "parts": [ { "prefab": "p_glove_r_medium_1", "at": [3.5, 0, 0] }, { "prefab": "p_glove_l_medium_1", "at": [-3.5, 0, 0] } ] } },
+    "boots_medium_1": { "slot": "feet", "line": "medium", "tier": 1, "armor": 3, "vitality": 1, "weight": 1, "prefabs": ["p_boot_medium_1"],
+                        "showcase": { "yaw": 40, "parts": [ { "prefab": "p_boot_medium_1", "at": [4.5, 0, 0] }, { "prefab": "p_boot_medium_1", "at": [-4.5, 0, 0], "mirror": true } ] } }
   }
 }

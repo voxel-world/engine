@@ -1,0 +1,368 @@
+module vw.game;
+
+import std;
+import vw.core;
+import vw.ecs;
+import vw.world;
+import vw.ui;
+
+namespace vw::game {
+
+namespace {
+
+constexpr float32 side_pad     = 14.0f;
+constexpr float32 top_pad      = 18.0f;
+constexpr float32 bottom_pad   = 18.0f;
+constexpr float32 slot_side    = 24.0f;
+constexpr float32 slot_gap     = 4.0f;
+constexpr float32 window_gap   = 10.0f;
+constexpr float32 line_height  = 12.0f;
+constexpr float32 row_height   = 13.0f;
+constexpr float32 button_height = 16.0f;
+constexpr float32 worn_width   = 120.0f;
+constexpr float32 stats_width  = 132.0f;
+constexpr float32 plate_height = 17.0f;
+constexpr float32 plate_pad    = 12.0f;
+constexpr float32 tip_pad      = 6.0f;
+constexpr float32 tip_aside    = 10.0f;
+constexpr float32 model_inset  = 2.0f;
+constexpr std::size_t worn_columns = 2;
+constexpr std::size_t bag_columns  = 4;
+
+constexpr color title_text{250, 224, 136, 255};
+constexpr color plain_text{226, 222, 208, 255};
+constexpr color faint_text{150, 150, 164, 255};
+constexpr color refusal_text{232, 96, 88, 255};
+constexpr color empty_hint{70, 66, 82, 255};
+constexpr color stripe_light{52, 50, 66, 255};
+constexpr color stripe_dark{40, 38, 52, 255};
+constexpr std::array<color, item_rarity_count> rarity_tint{
+    color{226, 222, 208, 255},
+    color{140, 220, 120, 255},
+    color{124, 188, 246, 255},
+};
+constexpr std::array<std::string_view, item_slot_count> empty_icons{
+    "item_helmet_heavy_1", "item_chestplate_heavy_1", "item_gloves_heavy_1",
+    "item_boots_heavy_1",  "item_sword_1",            "item_shield_1",
+};
+
+struct text_line final {
+    std::string text;
+    color fill;
+};
+
+auto grid_width(std::size_t columns) -> float32 {
+    const auto count = static_cast<float32>(columns);
+    return (count * slot_side) + ((count - 1.0f) * slot_gap);
+}
+
+auto grid_height(std::size_t rows) -> float32 {
+    return grid_width(rows);
+}
+
+}  // namespace
+
+// см. docs/ui.md#экран-снаряжения
+auto read_inventory(
+    const ecs::world& w, ecs::entity fighter
+) -> inventory_view {
+    inventory_view made;
+    const auto* outfit = w.try_get<outfit_component>(fighter);
+    const auto* bag    = w.try_get<inventory_component>(fighter);
+    if (outfit == nullptr || bag == nullptr) {
+        return made;
+    }
+    const item_catalog& items = w.system<outfit_system>().catalog();
+    const auto entry = [&](const std::optional<item>& held) {
+        return held ? item_entry{.kind = &items.kind(held->kind), .made = *held} : item_entry{};
+    };
+    for (std::size_t index = 0; index < item_slot_count; ++index) {
+        made.worn[index] = entry(outfit->get_worn(static_cast<item_slot>(index)));
+    }
+    const auto slots = bag->get_bag();
+    for (std::size_t index = 0; index < slots.size(); ++index) {
+        made.bag[index] = entry(slots[index]);
+    }
+
+    made.is_open  = true;
+    made.load     = outfit->get_load();
+    made.capacity = outfit->get_capacity();
+    made.pace     = outfit->get_pace();
+    made.vitality = outfit->get_vitality();
+    if (const auto* own = w.try_get<class_component>(fighter)) {
+        made.cls = own->get_kind();
+    }
+    if (const auto* vigor = w.try_get<health_component>(fighter)) {
+        made.health     = vigor->get_health();
+        made.max_health = vigor->get_max_health();
+    }
+    if (const auto* stats = w.try_get<combat_stats_component>(fighter)) {
+        made.damage         = stats->weapon_damage;
+        made.main_attribute = stats->main_attribute;
+        made.armor          = stats->armor;
+        made.crit_chance    = stats->crit_chance;
+    }
+    return made;
+}
+
+auto draw_inventory(
+    ui::canvas& on, const hud_skin& skin, ui::menu& slots, const ui::menu_input& input,
+    const inventory_view& shown, const inventory_look& look
+) -> inventory_choice {
+    inventory_choice chosen;
+    if (skin.atlas == nullptr || !shown.is_open) {
+        return chosen;
+    }
+    const ui::screen& screen = on.shown();
+    const float32 unit       = screen.units(1.0f);
+    const auto word = [&](std::string_view key) -> std::string_view {
+        return skin.words != nullptr ? skin.words->get(key) : key;
+    };
+    const auto width_of = [&](std::string_view line) {
+        return skin.glyphs != nullptr ? on.measure(skin.glyphs->source(), line).x : 0.0f;
+    };
+    const auto write = [&](std::string_view line, vec2f at, color fill) {
+        if (skin.glyphs != nullptr) {
+            on.text(*skin.glyphs, line, {std::round(at.x), std::round(at.y)}, {.fill = fill});
+        }
+    };
+
+    if (const auto* veil = skin.atlas->find("veil")) {
+        on.sprite(*veil, {{0.0f, 0.0f}, screen.extent});
+    }
+
+    const auto* frame      = skin.atlas->find("window");
+    const auto* plate      = skin.atlas->find("title_plate");
+    const auto* blank      = skin.atlas->find("blank");
+    const auto* knot       = skin.atlas->find("window_knot");
+    const auto* plain_slot = skin.atlas->find("slot");
+    const auto* focus_slot = skin.atlas->find("slot_focus");
+
+    const auto window = [&](const ui::rect& at, std::string_view title) {
+        if (frame != nullptr) {
+            on.frame(*frame, at);
+        }
+        if (knot != nullptr) {
+            const vec2f size{unit * static_cast<float32>(knot->size.x), unit * static_cast<float32>(knot->size.y)};
+            on.sprite(*knot, ui::place_in(at, ui::anchor::bottom, size, {0.0f, -unit}));
+        }
+        const float32 wide  = std::round((width_of(title) / unit) + (plate_pad * 2.0f)) * unit;
+        const ui::rect head = ui::place_in(
+            at, ui::anchor::top, {wide, plate_height * unit}, {0.0f, -std::round(plate_height * 0.5f) * unit}
+        );
+        if (plate != nullptr) {
+            on.frame(*plate, head);
+        }
+        if (skin.glyphs != nullptr) {
+            const vec2f size = on.measure(skin.glyphs->source(), title);
+            write(title, ui::place_in(head, ui::anchor::centre, size, {0.0f, -unit}).low, title_text);
+        }
+    };
+
+    const float32 worn_height = top_pad + grid_height(3) + slot_gap + button_height + bottom_pad;
+    const float32 bag_width   = (side_pad * 2.0f) + grid_width(bag_columns);
+    const float32 bag_height  = top_pad + grid_height(3) + bottom_pad;
+    const float32 whole       = worn_width + window_gap + bag_width;
+    const float32 left        = std::round(((screen.extent.x / unit) - whole) * 0.5f);
+    const float32 top         = std::round(((screen.extent.y / unit) - worn_height) * 0.5f);
+
+    const ui::rect worn_at{{left * unit, top * unit}, {(left + worn_width) * unit, (top + worn_height) * unit}};
+    const ui::rect bag_at{
+        {worn_at.high.x + (window_gap * unit), top * unit},
+        {worn_at.high.x + ((window_gap + bag_width) * unit), (top + bag_height) * unit},
+    };
+    window(worn_at, word("inventory.worn"));
+    window(bag_at, word("inventory.bag"));
+
+    const item_entry* focused = nullptr;
+    ui::rect focused_at{};
+    bool focused_is_worn = false;
+
+    slots.begin(input);
+    const auto slot_at = [&](vec2f origin, std::size_t columns, std::size_t index) {
+        const auto column = static_cast<float32>(index % columns);
+        const auto row    = static_cast<float32>(index / columns);
+        const vec2f low{
+            origin.x + (column * (slot_side + slot_gap) * unit), origin.y + (row * (slot_side + slot_gap) * unit)
+        };
+        return ui::rect{low, {low.x + (slot_side * unit), low.y + (slot_side * unit)}};
+    };
+    const auto cell = [&](const ui::rect& at, const item_entry& held, std::string_view hint) {
+        const ui::item_state state = slots.item(at);
+        const auto* around         = state.focused && focus_slot != nullptr ? focus_slot : plain_slot;
+        if (around != nullptr) {
+            on.frame(*around, at, held.kind != nullptr ? rarity_tint[std::to_underlying(held.made.rarity)] : ui::plain_tint);
+        }
+        std::array<char, 64> name{};
+        std::string_view icon_name = hint;
+        if (held.kind != nullptr) {
+            const auto written = std::format_to_n(name.data(), name.size(), "item_{}", held.kind->id);
+            icon_name          = {name.data(), static_cast<std::size_t>(written.out - name.data())};
+        }
+        const showcase_shape* shape = nullptr;
+        if (held.kind != nullptr && look.models.pieces != nullptr && held.made.kind < look.models.shapes.size() &&
+            !look.models.shapes[held.made.kind].is_empty()) {
+            shape = &look.models.shapes[held.made.kind];
+        }
+        if (shape != nullptr) {
+            const float32 inset = model_inset * unit;
+            const ui::rect inner{{at.low.x + inset, at.low.y + inset}, {at.high.x - inset, at.high.y - inset}};
+            const item_showcase& posed = held.kind->showcase;
+            place_showcase(
+                *shape,
+                {
+                    .yaw_degrees   = posed.yaw_degrees + (state.focused ? look.models.spin_degrees : 0.0f),
+                    .pitch_degrees = posed.pitch_degrees,
+                    .roll_degrees  = posed.roll_degrees,
+                },
+                inner, *look.models.pieces
+            );
+            on.showcase(inner);
+        } else if (const auto* icon = icon_name.empty() ? nullptr : skin.atlas->find(icon_name)) {
+            const vec2f size{unit * static_cast<float32>(icon->size.x), unit * static_cast<float32>(icon->size.y)};
+            on.sprite(*icon, ui::place_in(at, ui::anchor::centre, size), held.kind != nullptr ? ui::plain_tint : empty_hint);
+        }
+        if (state.focused && held.kind != nullptr) {
+            focused    = &held;
+            focused_at = at;
+        }
+        return state;
+    };
+
+    const vec2f worn_origin{
+        worn_at.low.x + (((worn_width - grid_width(worn_columns)) * 0.5f) * unit),
+        worn_at.low.y + (top_pad * unit),
+    };
+    for (std::size_t index = 0; index < shown.worn.size(); ++index) {
+        const ui::item_state state = cell(slot_at(worn_origin, worn_columns, index), shown.worn[index], empty_icons[index]);
+        focused_is_worn            = focused_is_worn || (state.focused && shown.worn[index].kind != nullptr);
+        if (state.chosen && shown.worn[index].kind != nullptr) {
+            chosen = {.what = inventory_choice::kind::take_off, .slot = static_cast<item_slot>(index)};
+        }
+    }
+
+    const ui::rect stats_button{
+        {worn_at.low.x + (side_pad * unit), worn_origin.y + ((grid_height(3) + slot_gap) * unit)},
+        {worn_at.high.x - (side_pad * unit), worn_origin.y + ((grid_height(3) + slot_gap + button_height) * unit)},
+    };
+    const ui::item_state stats_state = slots.item(stats_button);
+    ui::draw_button(on, *skin.atlas, skin.glyphs, stats_button, word("inventory.stats"), stats_state);
+    if (stats_state.chosen) {
+        chosen = {.what = inventory_choice::kind::toggle_stats};
+    }
+
+    const vec2f bag_origin{bag_at.low.x + (side_pad * unit), bag_at.low.y + (top_pad * unit)};
+    for (std::size_t index = 0; index < shown.bag.size(); ++index) {
+        const ui::item_state state = cell(slot_at(bag_origin, bag_columns, index), shown.bag[index], {});
+        if (state.chosen && shown.bag[index].kind != nullptr) {
+            chosen = {.what = inventory_choice::kind::wear, .bag_index = index};
+        }
+    }
+    slots.end();
+
+    const std::string_view main_name = word(shown.cls == class_kind::archer ? "stat.agility" : "stat.strength");
+
+    if (look.stats_open) {
+        const std::array<std::pair<std::string, std::string>, 8> rows{{
+            {std::string{word("stat.health")}, std::format("{} / {}", shown.health, shown.max_health)},
+            {std::string{word("stat.vitality")}, std::format("{:.0f}", shown.vitality)},
+            {std::string{word("stat.armor")}, std::format("{:.0f}", shown.armor)},
+            {std::string{word("stat.damage")}, std::format("{:.0f}", shown.damage)},
+            {std::string{main_name}, std::format("{:.0f}", shown.main_attribute)},
+            {std::string{word("stat.crit")}, std::format("{:.0f}%", shown.crit_chance * 100.0f)},
+            {std::string{word("stat.load")}, std::format("{:.0f} / {:.0f}", shown.load, shown.capacity)},
+            {std::string{word("stat.pace")}, std::format("{:.0f}%", shown.pace * 100.0f)},
+        }};
+        const float32 height = top_pad + (static_cast<float32>(rows.size()) * row_height) + bottom_pad;
+        const ui::rect stats_at{
+            {worn_at.low.x - ((window_gap + stats_width) * unit), worn_at.low.y},
+            {worn_at.low.x - (window_gap * unit), worn_at.low.y + (height * unit)},
+        };
+        window(stats_at, word("inventory.stats"));
+        for (std::size_t index = 0; index < rows.size(); ++index) {
+            const float32 row_top = stats_at.low.y + ((top_pad + (static_cast<float32>(index) * row_height)) * unit);
+            const ui::rect row{
+                {stats_at.low.x + (side_pad * unit), row_top},
+                {stats_at.high.x - (side_pad * unit), row_top + (row_height * unit)},
+            };
+            if (blank != nullptr) {
+                on.sprite(*blank, row, index % 2 == 0 ? stripe_light : stripe_dark);
+            }
+            const bool warns = index + 1 == rows.size() && shown.pace < 1.0f;
+            write(rows[index].first, {row.low.x + (4.0f * unit), row.low.y - unit}, plain_text);
+            write(
+                rows[index].second, {row.high.x - (4.0f * unit) - width_of(rows[index].second), row.low.y - unit},
+                warns ? refusal_text : title_text
+            );
+        }
+    }
+
+    std::vector<text_line> card;
+    if (focused != nullptr) {
+        const item& made          = focused->made;
+        const item_template& kind = *focused->kind;
+        const color bonus         = rarity_tint[1];
+        card.push_back({std::string{word(std::format("item.{}", kind.id))}, rarity_tint[std::to_underlying(made.rarity)]});
+        card.push_back({
+            std::format("{} · {} {}", word(std::format("rarity.{}", name_of(made.rarity))), word("stat.tier"), kind.tier),
+            faint_text,
+        });
+        if (made.damage > 0.0f) {
+            card.push_back({std::format("{} {:.0f}", word("stat.damage"), made.damage), plain_text});
+        }
+        if (made.armor > 0.0f) {
+            card.push_back({std::format("{} {:.0f}", word("stat.armor"), made.armor), plain_text});
+        }
+        if (made.block_durability > 0.0f) {
+            card.push_back({
+                std::format("{} {:.0f} / {:.0f}", word("stat.block"), made.block_threshold, made.block_durability),
+                plain_text,
+            });
+        }
+        if (kind.vitality > 0.0f) {
+            card.push_back({std::format("{} {:.0f}", word("stat.vitality"), kind.vitality), plain_text});
+        }
+        if (made.main_attribute > 0) {
+            card.push_back({std::format("+{} {}", made.main_attribute, main_name), bonus});
+        }
+        if (made.vitality_bonus > 0) {
+            card.push_back({std::format("+{} {}", made.vitality_bonus, word("stat.vitality")), bonus});
+        }
+        if (made.crit_chance > 0.0f) {
+            card.push_back({std::format("{} +{:.0f}%", word("stat.crit"), made.crit_chance * 100.0f), bonus});
+        }
+        card.push_back({std::format("{} {:.0f}", word("stat.weight"), kind.weight), faint_text});
+        card.push_back({std::string{word(focused_is_worn ? "inventory.take_off" : "inventory.wear")}, faint_text});
+        if (!look.refusal.empty()) {
+            card.push_back({std::string{word(look.refusal)}, refusal_text});
+        }
+    }
+
+    if (!card.empty()) {
+        float32 widest = 0.0f;
+        for (const text_line& line : card) {
+            widest = std::max(widest, width_of(line.text));
+        }
+        const vec2f size{
+            widest + (tip_pad * 2.0f * unit), ((static_cast<float32>(card.size()) * line_height) + (tip_pad * 2.0f)) * unit
+        };
+        const bool hovered = input.pointer.x >= focused_at.low.x && input.pointer.x < focused_at.high.x &&
+            input.pointer.y >= focused_at.low.y && input.pointer.y < focused_at.high.y;
+        vec2f low = hovered
+            ? vec2f{input.pointer.x + (tip_aside * unit), input.pointer.y + (tip_aside * unit)}
+            : vec2f{bag_at.low.x, std::max(worn_at.high.y, bag_at.high.y) + (window_gap * unit)};
+        low.x = std::round(std::clamp(low.x, 0.0f, std::max(screen.extent.x - size.x, 0.0f)) / unit) * unit;
+        low.y = std::round(std::clamp(low.y, 0.0f, std::max(screen.extent.y - size.y, 0.0f)) / unit) * unit;
+        if (const auto* panel = skin.atlas->find("panel")) {
+            on.frame(*panel, {low, {low.x + size.x, low.y + size.y}});
+        }
+        float32 line_y = low.y + (tip_pad * unit) - unit;
+        for (const text_line& line : card) {
+            write(line.text, {low.x + (tip_pad * unit), line_y}, line.fill);
+            line_y += line_height * unit;
+        }
+    }
+    return chosen;
+}
+
+}  // namespace vw::game

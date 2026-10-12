@@ -142,6 +142,9 @@ renderer::renderer(
 
     sprites_ = std::make_unique<sprite_renderer>(*context_, composite_pass_);
 
+    showcase_       = std::make_unique<showcase_renderer>(*context_, *voxel_registry_, swapchain_extent_);
+    showcase_sheet_ = sprites_->add_view_sheet(showcase_->get_view());
+
     occupancy_view_ = std::make_unique<occupancy_view>(
         *context_, render_pass_, msaa_samples_, occupancy_->get_descriptor_set_layout()
     );
@@ -156,6 +159,7 @@ renderer::~renderer() {
     occupancy_.reset();
     model_volumes_.reset();
     sprites_.reset();
+    showcase_.reset();
     post_process_.reset();
     grass_.reset();
     combined_buffer_pool_.reset();
@@ -277,6 +281,7 @@ auto renderer::end_frame() -> void {
 
     debug_primitives_.clear();
     sprites_->clear();
+    showcase_->clear();
 
     stats_.draw_call_count = draw_call_count_;
     draw_call_count_       = 0;
@@ -553,6 +558,7 @@ auto renderer::render(
         occupancy_->record_uploads(cmd, current_frame_);
     });
     sprites_->record_uploads(cmd);
+    showcase_->record(cmd, current_frame_);
     stats_.occupancy     = occupancy_->get_stats();
     stats_.model_volumes = model_volumes_->get_stats();
 
@@ -1999,6 +2005,8 @@ auto renderer::recreate_swapchain() -> void {
     create_sync_objects();
 
     post_process_->resize(swapchain_extent_, scene_image_view_);
+    showcase_->resize(swapchain_extent_);
+    sprites_->point_sheet(showcase_sheet_, showcase_->get_view());
 
     current_frame_       = 0;
     current_image_index_ = 0;

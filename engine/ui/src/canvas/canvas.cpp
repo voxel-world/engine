@@ -31,6 +31,23 @@ auto canvas::piece_(
     });
 }
 
+auto canvas::showcase(
+    const rect& into, color tint
+) -> void {
+    const vec2f whole = shown().extent;
+    if (whole.x <= 0.0f || whole.y <= 0.0f || into.width() <= 0.0f || into.height() <= 0.0f) {
+        return;
+    }
+    quads_.push_back({
+        .low     = into.low,
+        .high    = into.high,
+        .uv_low  = {into.low.x / whole.x, into.low.y / whole.y},
+        .uv_high = {into.high.x / whole.x, into.high.y / whole.y},
+        .tint    = tint,
+        .sheet   = sheet_kind::showcase,
+    });
+}
+
 auto canvas::sprite(
     const region& from, const rect& into, color tint
 ) -> void {

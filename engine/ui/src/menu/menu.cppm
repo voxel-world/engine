@@ -43,6 +43,9 @@ private:
     int32 index_   = 0;
     int32 armed_   = -1;
     bool was_held_ = false;
+    bool by_pointer_ = false;
+    bool hovered_    = false;
+    bool accepts_    = false;
 };
 
 auto draw_button(

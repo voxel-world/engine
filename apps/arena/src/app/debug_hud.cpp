@@ -441,7 +441,6 @@ auto zone_name(game::body_zone zone) -> const char* {
 }
 
 game::body_zone last_arrow_zone = game::body_zone::none;
-game::blow_outcome last_blow;
 
 auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
     const game::fighter_view fighter{world, player};
@@ -553,170 +552,9 @@ auto register_debug_panels(
     });
 }
 
-auto health_bar(const ecs::world& world, const char* name, ecs::entity fighter) -> void {
-    const auto& vigor = game::fighter_view{world, fighter}.vigor();
-    const float32 share = vigor.get_max_health() > 0
-        ? static_cast<float32>(vigor.get_health()) / static_cast<float32>(vigor.get_max_health())
-        : 0.0f;
-    const std::string label = std::format("{} {}/{}", name, vigor.get_health(), vigor.get_max_health());
-    ImGui::ProgressBar(share, ImVec2(260.0f, 0.0f), label.c_str());
-
-    const auto* guard = world.try_get<game::guard_component>(fighter);
-    if (guard == nullptr) {
-        return;
-    }
-    const std::string held = std::format(
-        "guard {:.0f}/{:.0f}{}", guard->get_durability(), guard->get_max_durability(),
-        guard->is_broken() ? "  BROKEN" : guard->is_raised() ? "  up" : ""
-    );
-    ImGui::ProgressBar(
-        guard->get_durability() / guard->get_max_durability(), ImVec2(260.0f, 0.0f), held.c_str()
-    );
-}
-
-// см. docs/ENGINE.md#ресурс-и-откаты
-auto class_bar(const ecs::world& world, ecs::entity fighter) -> void {
-    const auto* chosen = world.try_get<game::class_component>(fighter);
-    const auto* held   = world.try_get<game::resource_component>(fighter);
-    const auto* waits  = world.try_get<game::cooldown_component>(fighter);
-    if (chosen == nullptr || held == nullptr || waits == nullptr) {
-        ImGui::TextDisabled("no class: abilities are free");
-        return;
-    }
-
-    const bool rages = held->get_kind() == game::resource_kind::rage;
-    const std::string label = std::format(
-        "{} {:.0f}/{:.0f}{}", rages ? "rage" : "energy", held->get_value(), held->get_max(),
-        held->is_stalled() ? "  stalled" : ""
-    );
-    ImGui::ProgressBar(held->get_value() / held->get_max(), ImVec2(260.0f, 0.0f), label.c_str());
-    ImGui::Text(
-        "%s   Q %.1f s   E %.1f s   R %.1f s",
-        chosen->get_kind() == game::class_kind::warrior ? "Warrior" : "Archer",
-        waits->get_seconds_left(game::ability_slot::first),
-        waits->get_seconds_left(game::ability_slot::second),
-        waits->get_seconds_left(game::ability_slot::third)
-    );
-}
-
-// см. docs/ENGINE.md#сумка-и-надетое
-auto render_gear(ecs::world& world, ecs::entity player) -> void {
-    const auto* outfit = world.try_get<game::outfit_component>(player);
-    const auto* bag    = world.try_get<game::inventory_component>(player);
-    if (outfit == nullptr || bag == nullptr || !ImGui::CollapsingHeader("Gear")) {
-        return;
-    }
-    auto& wearing     = world.system<game::outfit_system>();
-    const auto& items = wearing.catalog();
-    if (const auto* stats = world.try_get<game::combat_stats_component>(player)) {
-        ImGui::Text(
-            "damage %.0f + %.0f   armour %.0f   crit %.0f%%", stats->weapon_damage, stats->main_attribute,
-            stats->armor, stats->crit_chance * 100.0f
-        );
-    }
-    ImGui::Text(
-        "vitality %.0f   load %.0f / %.0f   pace %.0f%%", outfit->get_vitality(), outfit->get_load(),
-        outfit->get_capacity(), outfit->get_pace() * 100.0f
-    );
-
-    const auto label = [&](const game::item& one) {
-        const game::item_template& kind = items.kind(one.kind);
-        return std::format(
-            "{} [{}] dmg {:.0f} arm {:.0f} +{} main +{} vit crit {:.0f}%", kind.id, game::name_of(one.rarity),
-            one.damage, one.armor, one.main_attribute, one.vitality_bonus, one.crit_chance * 100.0f
-        );
-    };
-
-    ImGui::SeparatorText("worn");
-    for (std::size_t index = 0; index < game::item_slot_count; ++index) {
-        const auto slot  = static_cast<game::item_slot>(index);
-        const auto& worn = outfit->get_worn(slot);
-        ImGui::PushID(static_cast<int>(index));
-        if (worn) {
-            if (ImGui::SmallButton("off")) {
-                static_cast<void>(wearing.take_off(player, slot));
-            }
-            ImGui::SameLine();
-            ImGui::TextUnformatted(label(*worn).c_str());
-        } else {
-            const std::string_view name = game::name_of(slot);
-            ImGui::TextDisabled("%.*s: empty", static_cast<int>(name.size()), name.data());
-        }
-        ImGui::PopID();
-    }
-
-    ImGui::SeparatorText("bag");
-    const auto slots = bag->get_bag();
-    for (std::size_t index = 0; index < slots.size(); ++index) {
-        if (!slots[index]) {
-            continue;
-        }
-        const std::string text = label(*slots[index]);
-        ImGui::PushID(static_cast<int>(100 + index));
-        if (ImGui::SmallButton("wear")) {
-            static_cast<void>(wearing.wear(player, index));
-        }
-        ImGui::SameLine();
-        if (ImGui::SmallButton("x")) {
-            static_cast<void>(wearing.discard(player, index));
-        }
-        ImGui::SameLine();
-        ImGui::TextUnformatted(text.c_str());
-        ImGui::PopID();
-    }
-
-    ImGui::SeparatorText("give");
-    static int chosen_kind   = 0;
-    static int chosen_rarity = 0;
-    static std::mt19937 dice{std::random_device{}()};
-    const auto kinds = items.kinds();
-    if (!kinds.empty()) {
-        chosen_kind = std::clamp(chosen_kind, 0, static_cast<int>(kinds.size()) - 1);
-        if (ImGui::BeginCombo("##kind", kinds[static_cast<std::size_t>(chosen_kind)].id.c_str())) {
-            for (std::size_t index = 0; index < kinds.size(); ++index) {
-                if (ImGui::Selectable(kinds[index].id.c_str(), static_cast<int>(index) == chosen_kind)) {
-                    chosen_kind = static_cast<int>(index);
-                }
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::RadioButton("white", &chosen_rarity, 0);
-        ImGui::SameLine();
-        ImGui::RadioButton("green", &chosen_rarity, 1);
-        ImGui::SameLine();
-        ImGui::RadioButton("blue", &chosen_rarity, 2);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("give")) {
-            static_cast<void>(wearing.give(
-                player,
-                items.roll(static_cast<uint32>(chosen_kind), static_cast<game::item_rarity>(chosen_rarity), dice)
-            ));
-        }
-    }
-}
-
-auto result_name(game::blow_result result) -> const char* {
-    switch (result) {
-        case game::blow_result::killed:
-            return ", KILLED";
-        case game::blow_result::staggered:
-            return ", staggered";
-        case game::blow_result::blocked:
-            return ", blocked";
-        case game::blow_result::parried:
-            return ", PARRIED";
-        case game::blow_result::guard_broken:
-            return ", GUARD BROKEN";
-        case game::blow_result::ignored:
-        case game::blow_result::hurt:
-            break;
-    }
-    return "";
-}
-
 auto render_debug_hud(
-    const gfx::engine& engine, ecs::entity player, std::span<const ecs::entity> skeletons,
-    bool show_colliders, bool mouse_captured, float32 ground_built_share
+    const gfx::engine& engine, std::span<const ecs::entity> skeletons, bool show_colliders,
+    bool mouse_captured, float32 ground_built_share
 ) -> void {
     ImGuiIO& io = ImGui::GetIO();
     if (mouse_captured) {
@@ -742,9 +580,11 @@ auto render_debug_hud(
     auto& world = engine.get_world();
     const bool thinking = !skeletons.empty() && world.has<game::brain_component>(skeletons.front());
     ImGui::TextDisabled("Esc menu");
+    ImGui::TextDisabled("Tab gear");
     ImGui::TextDisabled("F1  cursor");
     ImGui::TextDisabled("F2  boxes and paths (%s)", show_colliders ? "on" : "off");
     ImGui::TextDisabled("F3  armour of the class into the bag");
+    ImGui::TextDisabled("F4  a random item into the bag");
     ImGui::TextDisabled("F6  everyone to posts");
     ImGui::TextDisabled("F7  revive all");
     ImGui::TextDisabled("F8  skeleton body");
@@ -759,39 +599,6 @@ auto render_debug_hud(
     if (ground_built_share < 1.0f) {
         ImGui::ProgressBar(ground_built_share, ImVec2(260.0f, 0.0f), "building the ground");
     }
-    health_bar(world, "you", player);
-    class_bar(world, player);
-    render_gear(world, player);
-
-    static constexpr std::array<const char*, 8> brain_states{
-        "idle", "chasing", "striking", "guarding", "searching", "retreating", "waiting", "shooting"
-    };
-    uint32 standing = 0;
-    for (const ecs::entity skeleton : skeletons) {
-        standing += game::fighter_view{world, skeleton}.body().is_dead() ? 0 : 1;
-    }
-    ImGui::Text("Skeletons: %u of %zu standing", standing, skeletons.size());
-    for (std::size_t index = 0; index < skeletons.size(); ++index) {
-        const game::fighter_view its{world, skeletons[index]};
-        const auto* mind  = world.try_get<game::brain_component>(skeletons[index]);
-        const char* state = its.body().is_dead() ? "dead"
-            : mind != nullptr                    ? brain_states[std::to_underlying(mind->get_state())]
-                                                 : "no brain";
-        ImGui::TextDisabled(
-            "%2zu  %3d/%d  %s", index + 1, its.vigor().get_health(), its.vigor().get_max_health(), state
-        );
-    }
-
-    for (const auto& outcome : world.system<game::combat_system>().outcomes()) {
-        last_blow = outcome;
-    }
-    if (last_blow.result != game::blow_result::ignored) {
-        ImGui::Text(
-            "Last blow: %d to the %s%s%s", last_blow.damage, zone_name(last_blow.zone),
-            last_blow.crit ? ", CRIT" : "", result_name(last_blow.result)
-        );
-    }
-
     ImGui::End();
 }
 

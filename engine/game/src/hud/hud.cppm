@@ -7,6 +7,10 @@ import vw.ecs;
 import vw.world;
 import vw.ui;
 import :combat.resource;
+import :items;
+import :hud.showcase;
+import :outfit;
+import :spawn.fighter;
 
 // см. docs/ui.md#нижняя-панель
 export namespace vw::game {
@@ -50,6 +54,7 @@ struct hud_skin final {
     ui::glyph_sheet* glyphs = nullptr;
     std::array<std::string_view, ability_slot_count> keys{"Q", "E", "R"};
     std::string_view blocked_word = "block";
+    const ui::text_table* words   = nullptr;
 };
 
 auto draw_combat_panel(ui::canvas& on, const hud_skin& skin, const combat_panel& shown) -> void;
@@ -141,5 +146,63 @@ struct death_words final {
     ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
     const death_words& words, float32 shown_share = 1.0f
 ) -> menu_choice;
+
+// см. docs/ui.md#экран-снаряжения
+struct item_entry final {
+    const item_template* kind = nullptr;
+    item made;
+};
+
+struct inventory_view final {
+    std::array<item_entry, item_slot_count> worn{};
+    std::array<item_entry, inventory_component::bag_size> bag{};
+    class_kind cls         = class_kind::none;
+    int32 health           = 0;
+    int32 max_health       = 0;
+    float32 damage         = 0.0f;
+    float32 main_attribute = 0.0f;
+    float32 armor          = 0.0f;
+    float32 crit_chance    = 0.0f;
+    float32 load           = 0.0f;
+    float32 capacity       = 0.0f;
+    float32 pace           = 1.0f;
+    float32 vitality       = 0.0f;
+    bool is_open           = false;
+};
+
+// см. docs/ui.md#витрина
+struct inventory_models final {
+    std::span<const showcase_shape> shapes;
+    std::vector<showcase_piece>* pieces = nullptr;
+    float32 spin_degrees                = 0.0f;
+};
+
+struct inventory_look final {
+    std::string_view refusal;
+    bool stats_open = false;
+    inventory_models models;
+};
+
+struct inventory_choice final {
+    enum class kind : uint8 {
+        none,
+        wear,
+        take_off,
+        toggle_stats,
+    };
+
+    kind what             = kind::none;
+    std::size_t bag_index = 0;
+    item_slot slot        = item_slot::head;
+};
+
+inline constexpr std::size_t inventory_cell_count = item_slot_count + 1 + inventory_component::bag_size;
+
+[[nodiscard]] auto read_inventory(const ecs::world& w, ecs::entity fighter) -> inventory_view;
+
+[[nodiscard]] auto draw_inventory(
+    ui::canvas& on, const hud_skin& skin, ui::menu& slots, const ui::menu_input& input,
+    const inventory_view& shown, const inventory_look& look = {}
+) -> inventory_choice;
 
 }  // namespace vw::game

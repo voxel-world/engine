@@ -7,7 +7,7 @@ import zlib
 from PIL import Image
 
 WIDTH = 128
-HEIGHT = 64
+HEIGHT = 128
 
 CLEAR = (0, 0, 0, 0)
 INK = (16, 14, 20, 255)
@@ -40,6 +40,12 @@ INKS = {
     "c": (64, 128, 216, 255),
     "n": (36, 72, 140, 255),
     "F": (232, 228, 214, 255),
+    "L": (147, 95, 76, 255),
+    "M": (122, 72, 65, 255),
+    "m": (99, 57, 58, 255),
+    "N": (77, 43, 50, 255),
+    "I": (72, 94, 99, 255),
+    "i": (129, 151, 150, 255),
 }
 
 DODGE = [
@@ -239,6 +245,50 @@ def build(icon_folder):
             for x in range(ICON_SIDE):
                 pixels[32 + y][index * ICON_SIDE + x] = drawn.getpixel((x, y))
         region(name, index * ICON_SIDE, 32, ICON_SIDE, ICON_SIDE)
+
+    plate(pixels, 0, 96, 24, 24, 2, [ink, ((250, 236, 190, 255), (214, 178, 96, 255)), ink], WELL)
+    region("slot_focus", 0, 96, 24, 24, [4, 4, 4, 4])
+
+    stone = (36, 34, 46, 255)
+    bevel = (56, 54, 70, 255)
+    bright = (250, 224, 136, 255)
+    plate(pixels, 24, 96, 32, 32, 2, [ink, gold, (TRIM, TRIM), ink, (bevel, bevel)], stone)
+    region("window", 24, 96, 32, 32, [6, 6, 6, 6])
+
+    plate(pixels, 60, 96, 32, 17, 3, [ink, gold, (TRIM, TRIM), ink], (48, 44, 60, 255))
+    for side_x in (67, 84):
+        for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+            pixels[104 + dy][side_x + dx] = bright
+    region("title_plate", 60, 96, 32, 17, [9, 4, 9, 4])
+
+    for y in range(2):
+        for x in range(2):
+            pixels[116 + y][60 + x] = (255, 255, 255, 255)
+    region("blank", 60, 116, 2, 2)
+
+    knot = [
+        "....oGo....",
+        "..ooGYGoo..",
+        "ooGGYWYGGoo",
+        "..ooGYGoo..",
+        "....oGo....",
+    ]
+    stamp(pixels, 96, 96, [row.replace("G", "L") for row in knot], False)
+    region("window_knot", 96, 96, 11, 5)
+
+    others = sorted(
+        name[:-4] for name in os.listdir(icon_folder)
+        if name.endswith(".png") and name[:-4] not in ICON_NAMES
+    )
+    for index, name in enumerate(others):
+        drawn = Image.open(os.path.join(icon_folder, name + ".png")).convert("RGBA")
+        assert drawn.size == (ICON_SIDE, ICON_SIDE), (name, drawn.size)
+        at_x = (index % 8) * ICON_SIDE
+        at_y = 64 + (index // 8) * ICON_SIDE
+        for y in range(ICON_SIDE):
+            for x in range(ICON_SIDE):
+                pixels[at_y + y][at_x + x] = drawn.getpixel((x, y))
+        region(name, at_x, at_y, ICON_SIDE, ICON_SIDE)
 
     return pixels, regions
 

@@ -379,6 +379,139 @@ def backstep():
     return joined(made)
 
 
+HELMET = [
+    "................",
+    "....11111111....",
+    "...1111311111...",
+    "..111113111112..",
+    "..111113111112..",
+    "..111113111112..",
+    "..222222222222..",
+    "..1oooo3oooo12..",
+    "..111113111112..",
+    "..1o1o131o1o12..",
+    "..1o1o131o1o12..",
+    "..111113111112..",
+    "..222222222222..",
+    "................",
+    "................",
+    "................",
+]
+
+CHESTPLATE = [
+    "................",
+    ".111........111.",
+    ".1111.1331.1112.",
+    ".11111133111112.",
+    "..111113311112..",
+    "..111113311112..",
+    "...1111331112...",
+    "...1111331112...",
+    "...1111331112...",
+    "...2222222222...",
+    "...1111331112...",
+    "....11133112....",
+    "....22222222....",
+    "................",
+    "................",
+    "................",
+]
+
+GLOVE = [
+    "................",
+    "................",
+    "......3111......",
+    ".....3111112....",
+    ".....3111112....",
+    "...1.3111112....",
+    "..31.3111112....",
+    "..31111111112...",
+    "..31111111112...",
+    "...3111111112...",
+    "....311111112...",
+    "....22222222....",
+    "....31111112....",
+    "....31111112....",
+    "................",
+    "................",
+]
+
+BOOT = [
+    "................",
+    "....33333.......",
+    "....31112.......",
+    "....31112.......",
+    "....31112.......",
+    "....31112.......",
+    "....311112......",
+    "....3111112.....",
+    "....31111111....",
+    "....311111111...",
+    "....3111111112..",
+    "....3111111112..",
+    "....2222222222..",
+    "................",
+    "................",
+    "................",
+]
+
+BOW = [
+    "................",
+    "........BB......",
+    "......BB.F......",
+    ".....B...F......",
+    "....B....F......",
+    "....B....F......",
+    "...B.....F......",
+    "...B.....F......",
+    "...B.....F......",
+    "....B....F......",
+    "....B....F......",
+    ".....B...F......",
+    "......BB.F......",
+    "........BB......",
+    "................",
+    "................",
+]
+
+LEATHER_HELMET = [
+    "...LLmLL...",
+    "..MMMmMMM..",
+    ".MMMMmMMMM.",
+    ".IIIiiiIII.",
+    "MMMMIiIMMMM",
+    "MMMoooooMMM",
+    "MMMoooooMMM",
+    "MMMoooooMMM",
+    "NNN.....NNN",
+]
+
+LINES = {
+    "heavy": {"1": "K", "2": "k", "3": "S"},
+    "medium": {"1": "B", "2": "b", "3": "D"},
+}
+
+
+def toned(rows, line):
+    return ["".join(LINES[line].get(sign, sign) for sign in row) for row in rows]
+
+
+def centred(rows):
+    made = sheet()
+    lay(made, (16 - len(rows[0])) // 2, (16 - len(rows)) // 2, rows)
+    return joined(made)
+
+
+ITEM_ICONS = {
+    "item_sword_1": lambda: centred(SWORD),
+    "item_shield_1": lambda: centred(SHIELD),
+    "item_bow_1": lambda: BOW,
+}
+ITEM_ICONS["item_helmet_medium_1"] = lambda: centred(LEATHER_HELMET)
+for line in ("medium", "heavy"):
+    for name, rows in (("helmet", HELMET), ("chestplate", CHESTPLATE), ("gloves", GLOVE), ("boots", BOOT)):
+        ITEM_ICONS.setdefault("item_%s_%s_1" % (name, line), lambda shape=rows, tone=line: toned(shape, tone))
+
 ICONS = {
     "icon_whirl": whirl,
     "icon_pommel": pommel,
@@ -402,14 +535,17 @@ def picture(rows):
 def main():
     folder = sys.argv[1]
     os.makedirs(folder, exist_ok=True)
-    made = {name: picture(draw()) for name, draw in ICONS.items()}
+    made = {name: picture(draw()) for name, draw in (ICONS | ITEM_ICONS).items()}
     for name, image in made.items():
-        image.save(os.path.join(folder, name + ".png"))
+        path = os.path.join(folder, name + ".png")
+        if not os.path.exists(path):
+            image.save(path)
     if len(sys.argv) > 2:
         zoom = 14
         side = 16
         sheet_image = Image.new("RGBA", ((side + 2) * len(made) * zoom, (side + 2) * zoom), (26, 24, 32, 255))
-        for index, image in enumerate(made.values()):
+        for index, name in enumerate(made):
+            image = Image.open(os.path.join(folder, name + ".png")).convert("RGBA")
             large = image.resize((side * zoom, side * zoom), Image.NEAREST)
             sheet_image.paste(large, ((index * (side + 2) + 1) * zoom, zoom), large)
         sheet_image.save(sys.argv[2])

@@ -378,9 +378,18 @@ auto arena_app::show_interface_() -> void {
             });
             ++last;
         }
-        sprites.submit(quads[first].sheet == ui::sheet_kind::glyphs ? ui_glyph_sheet_ : ui_sheet_, ui_quads_);
+        const gfx::sprite_sheet from = quads[first].sheet == ui::sheet_kind::glyphs ? ui_glyph_sheet_
+            : quads[first].sheet == ui::sheet_kind::showcase ? get_engine().get_renderer().showcase_sheet()
+            : ui_sheet_;
+        sprites.submit(from, ui_quads_);
         first = last;
     }
+
+    auto& models = get_engine().get_renderer().showcase();
+    for (const game::showcase_piece& piece : ui_pieces_) {
+        models.submit(*piece.model, piece.placement, piece.facing, piece.cell.low, piece.cell.high);
+    }
+    ui_pieces_.clear();
 }
 
 auto arena_app::is_player_placed_() const -> bool {
@@ -393,6 +402,8 @@ auto arena_app::update(
 ) -> void {
     auto& world = get_engine().get_world();
     game::remember_blows(world, player_, ui_memory_, delta_time);
+    ui_refusal_left_ = std::max(ui_refusal_left_ - delta_time, 0.0f);
+    ui_spin_degrees_ = std::fmod(ui_spin_degrees_ + (delta_time * 60.0f), 360.0f);
 
     const bool dead = is_player_placed_() && game::fighter_view{world, player_}.body().is_dead();
     dead_seconds_   = dead ? dead_seconds_ + delta_time : 0.0f;
@@ -454,7 +465,34 @@ auto arena_app::draw_overlay_() -> void {
     ui_step_          = 0;
     ui_accept_        = false;
 
-    const game::hud_skin skin{.atlas = &*ui_atlas_, .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr};
+    const game::hud_skin skin{
+        .atlas = &*ui_atlas_, .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr, .words = &ui_words_
+    };
+    if (overlay_ == overlay_kind::inventory) {
+        auto& world   = get_engine().get_world();
+        auto& wearing = world.system<game::outfit_system>();
+        const auto picked = game::draw_inventory(
+            ui_canvas_, skin, ui_slots_, input, game::read_inventory(world, player_),
+            {
+                .refusal    = ui_refusal_left_ > 0.0f ? ui_refusal_ : std::string_view{},
+                .stats_open = ui_stats_open_,
+                .models     = {.shapes = ui_shapes_, .pieces = &ui_pieces_, .spin_degrees = ui_spin_degrees_},
+            }
+        );
+        game::outfit_system::outcome done{};
+        if (picked.what == game::inventory_choice::kind::wear) {
+            done = wearing.wear(player_, picked.bag_index);
+        } else if (picked.what == game::inventory_choice::kind::take_off) {
+            done = wearing.take_off(player_, picked.slot);
+        } else if (picked.what == game::inventory_choice::kind::toggle_stats) {
+            ui_stats_open_ = !ui_stats_open_;
+        }
+        if (!done) {
+            ui_refusal_ = done.error() == game::wear_refusal::not_for_class ? "wear.not_for_class" : "wear.no_room";
+            ui_refusal_left_ = 2.0f;
+        }
+        return;
+    }
     auto chosen = game::menu_choice::none;
     if (overlay_ == overlay_kind::death) {
         chosen = game::draw_death_screen(
@@ -590,9 +628,7 @@ auto arena_app::render(
 
     draw_interface_();
 
-    render_debug_hud(
-        get_engine(), player_, skeletons_, show_colliders_, mouse_captured_, ground_->built_share()
-    );
+    render_debug_hud(get_engine(), skeletons_, show_colliders_, mouse_captured_, ground_->built_share());
 }
 
 auto arena_app::load_assets() -> void {
@@ -614,6 +650,10 @@ auto arena_app::load_assets() -> void {
     }
     for (const prop_spot& prop : prop_spots) {
         assets_.load_prefab(std::string{prop.prefab}, asset::asset_ref{std::format("prefabs/{}.vox", prop.prefab)});
+    }
+    ui_shapes_.clear();
+    for (const game::item_template& kind : items_.kinds()) {
+        ui_shapes_.push_back(game::shape_showcase(assets_, kind.showcase));
     }
 }
 
@@ -649,16 +689,36 @@ auto arena_app::handle_key_press(
     switch (key) {
         case plat::keyboard::keys::ESCAPE:
             if (overlay_ != overlay_kind::death) {
-                show_overlay_(overlay_ == overlay_kind::menu ? overlay_kind::none : overlay_kind::menu);
+                show_overlay_(overlay_ == overlay_kind::none ? overlay_kind::menu : overlay_kind::none);
             }
+            break;
+        case plat::keyboard::keys::TAB:
+            if (overlay_ == overlay_kind::none && is_player_placed_()) {
+                ui_slots_.reset();
+                show_overlay_(overlay_kind::inventory);
+            } else if (overlay_ == overlay_kind::inventory) {
+                show_overlay_(overlay_kind::none);
+            }
+            break;
+        case plat::keyboard::keys::LEFT:
+        case plat::keyboard::keys::A:
+            ui_step_ -= overlay_ == overlay_kind::inventory ? 1 : 0;
+            break;
+        case plat::keyboard::keys::RIGHT:
+        case plat::keyboard::keys::D:
+            ui_step_ += overlay_ == overlay_kind::inventory ? 1 : 0;
             break;
         case plat::keyboard::keys::UP:
         case plat::keyboard::keys::W:
-            ui_step_ -= overlay_ != overlay_kind::none ? 1 : 0;
+            ui_step_ -= overlay_ == overlay_kind::inventory
+                ? (ui_slots_.focused() <= static_cast<int32>(game::item_slot_count) ? 2 : 4)
+                : (overlay_ != overlay_kind::none ? 1 : 0);
             break;
         case plat::keyboard::keys::DOWN:
         case plat::keyboard::keys::S:
-            ui_step_ += overlay_ != overlay_kind::none ? 1 : 0;
+            ui_step_ += overlay_ == overlay_kind::inventory
+                ? (ui_slots_.focused() <= static_cast<int32>(game::item_slot_count) ? 2 : 4)
+                : (overlay_ != overlay_kind::none ? 1 : 0);
             break;
         case plat::keyboard::keys::ENTER:
         case plat::keyboard::keys::SPACE:
@@ -681,6 +741,21 @@ auto arena_app::handle_key_press(
                     if (armour && items.gear_of(cls).allows(one)) {
                         static_cast<void>(outfit.give(player_, items.plain(static_cast<uint32>(kind))));
                     }
+                }
+            }
+            break;
+        case plat::keyboard::keys::F4:
+            if (is_player_placed_()) {
+                auto& outfit      = world.system<game::outfit_system>();
+                const auto& items = outfit.catalog();
+                if (!items.kinds().empty()) {
+                    const auto kind = std::uniform_int_distribution<std::size_t>{0, items.kinds().size() - 1}(item_dice_);
+                    const auto rarity = static_cast<game::item_rarity>(
+                        std::uniform_int_distribution<int32>{0, 2}(item_dice_)
+                    );
+                    static_cast<void>(
+                        outfit.give(player_, items.roll(static_cast<uint32>(kind), rarity, item_dice_))
+                    );
                 }
             }
             break;

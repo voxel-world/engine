@@ -87,6 +87,14 @@ public:
     [[nodiscard]] auto sprites() -> sprite_renderer& {
         return *sprites_;
     }
+
+    // см. docs/rendering.md#витрина
+    [[nodiscard]] auto showcase() -> showcase_renderer& {
+        return *showcase_;
+    }
+    [[nodiscard]] auto showcase_sheet() const -> sprite_sheet {
+        return showcase_sheet_;
+    }
     [[nodiscard]] auto get_storage_descriptor_set_layout() const -> vk::DescriptorSetLayout {
         return storage_descriptor_set_layout_;
     }
@@ -400,6 +408,8 @@ private:
     std::unique_ptr<grass_renderer> grass_;
     std::unique_ptr<post_process> post_process_;
     std::unique_ptr<sprite_renderer> sprites_;
+    std::unique_ptr<showcase_renderer> showcase_;
+    sprite_sheet showcase_sheet_;
     std::unique_ptr<model_occupancy_buffer> model_volumes_;
     std::unique_ptr<occupancy_clipmap> occupancy_;
     std::unique_ptr<occupancy_view> occupancy_view_;

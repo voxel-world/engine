@@ -250,27 +250,7 @@ auto sprite_renderer::make_image_(
     view_info.subresourceRange = whole_image();
 
     made.view = vk_must(device.createImageView(view_info), "create sprite sheet view");
-
-    vk::DescriptorSetAllocateInfo set_info{};
-    set_info.descriptorPool     = pool_;
-    set_info.descriptorSetCount = 1;
-    set_info.pSetLayouts        = &set_layout_;
-
-    made.set = vk_must(device.allocateDescriptorSets(set_info), "allocate sprite sheet set").front();
-
-    vk::DescriptorImageInfo sampled{};
-    sampled.sampler     = sampler_;
-    sampled.imageView   = made.view;
-    sampled.imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-
-    vk::WriteDescriptorSet write{};
-    write.dstSet          = made.set;
-    write.dstBinding      = 0;
-    write.descriptorCount = 1;
-    write.descriptorType  = vk::DescriptorType::eCombinedImageSampler;
-    write.pImageInfo      = &sampled;
-
-    device.updateDescriptorSets(write, nullptr);
+    made.set  = make_set_(made.view);
 
     made.staging = std::make_unique<buffer>(
         *context_, pixels.pixels.size(), vk::BufferUsageFlagBits::eTransferSrc,
@@ -281,6 +261,62 @@ auto sprite_renderer::make_image_(
     return made;
 }
 
+auto sprite_renderer::make_set_(
+    vk::ImageView view
+) const -> vk::DescriptorSet {
+    const vk::Device device = context_->get_device();
+
+    vk::DescriptorSetAllocateInfo set_info{};
+    set_info.descriptorPool     = pool_;
+    set_info.descriptorSetCount = 1;
+    set_info.pSetLayouts        = &set_layout_;
+
+    const vk::DescriptorSet made =
+        vk_must(device.allocateDescriptorSets(set_info), "allocate sprite sheet set").front();
+
+    vk::DescriptorImageInfo sampled{};
+    sampled.sampler     = sampler_;
+    sampled.imageView   = view;
+    sampled.imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+
+    vk::WriteDescriptorSet write{};
+    write.dstSet          = made;
+    write.dstBinding      = 0;
+    write.descriptorCount = 1;
+    write.descriptorType  = vk::DescriptorType::eCombinedImageSampler;
+    write.pImageInfo      = &sampled;
+
+    device.updateDescriptorSets(write, nullptr);
+    return made;
+}
+
+auto sprite_renderer::add_view_sheet(
+    vk::ImageView view
+) -> sprite_sheet {
+    sheet_image made;
+    made.view     = view;
+    made.set      = make_set_(view);
+    made.uploaded = true;
+    made.borrowed = true;
+    sheets_.push_back(std::move(made));
+    return {.index = static_cast<uint32>(sheets_.size() - 1)};
+}
+
+auto sprite_renderer::point_sheet(
+    sprite_sheet sheet, vk::ImageView view
+) -> void {
+    if (sheet.index >= sheets_.size() || !sheets_[sheet.index].borrowed) {
+        return;
+    }
+    sheet_image fresh;
+    fresh.view     = view;
+    fresh.set      = make_set_(view);
+    fresh.uploaded = true;
+    fresh.borrowed = true;
+    retired_.push_back({.image = std::move(sheets_[sheet.index]), .frames_left = frames_until_unused});
+    sheets_[sheet.index] = std::move(fresh);
+}
+
 auto sprite_renderer::destroy_image_(
     sheet_image& image
 ) const -> void {
@@ -289,7 +325,7 @@ auto sprite_renderer::destroy_image_(
     if (image.set) {
         static_cast<void>(device.freeDescriptorSets(pool_, image.set));
     }
-    if (image.view) {
+    if (image.view && !image.borrowed) {
         device.destroyImageView(image.view);
     }
     if (image.image) {

@@ -19,6 +19,8 @@ enum class item_kind : uint8 {
     bow,
 };
 
+[[nodiscard]] auto held_prefab(item_kind kind) -> std::string_view;
+
 enum class hand_side : uint8 {
     right,
     left,
