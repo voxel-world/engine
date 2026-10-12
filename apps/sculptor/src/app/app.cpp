@@ -36,6 +36,7 @@ app::app(
     , volume_service_(eng, state_, op_manager_, file_service_, clip_service_)
     , view_service_(eng, state_)
     , preview_service_(eng, state_, model_library_)
+    , fitting_service_(eng, state_, model_library_)
     , asset_service_(eng, state_)
 
     , menu_bar_(eng, state_, op_manager_, file_service_, clipboard_service_, view_service_)
@@ -47,6 +48,7 @@ app::app(
     , voxel_palette_panel_(eng, state_)
     , entity_properties_panel_(eng, state_, op_manager_, model_library_)
     , socket_panel_(eng, state_, op_manager_, preview_service_)
+    , fitting_panel_(eng, state_, fitting_service_)
     , hitbox_panel_(eng, state_, op_manager_)
     , keyframe_properties_panel_(eng, state_, op_manager_, keyframe_service_)
     , entity_tree_panel_(eng, state_, op_manager_, model_library_)
@@ -135,6 +137,7 @@ auto app::start_mcp_(
             .machines   = &fsm_service_,
             .views      = &view_service_,
             .previews   = &preview_service_,
+            .fitting    = &fitting_service_,
             .assets     = &asset_service_,
         }
     );
@@ -148,6 +151,7 @@ auto app::start_mcp_(
 app::~app() {
     state_.scene.clear_entities(get_engine().get_world());
     state_.sockets.clear_all(get_engine().get_world());
+    state_.fitting.clear(get_engine().get_world());
 }
 
 auto app::update(
@@ -157,6 +161,7 @@ auto app::update(
         mcp_server_->poll();
         state_.mcp = mcp_server_->status();
     }
+    fitting_service_.follow_document();
 
     if (state_.anim.machines_running && !state_.ctx.in_fsm()) {
         clip_service_.stop_machines();
@@ -309,6 +314,9 @@ auto app::render_panels_(
     if (state_.ctx.shows(panels::sockets) && state_.ui.show_sockets) {
         socket_panel_.render(delta_time);
     }
+    if (state_.ui.show_fitting) {
+        fitting_panel_.render(delta_time);
+    }
     if (state_.ctx.shows(panels::hitboxes) && state_.ui.show_hitboxes) {
         hitbox_panel_.render(delta_time);
     }
@@ -394,6 +402,8 @@ auto app::run_command_(
         case command::gizmo_scale: state_.tool.gizmo = gizmo_mode::scale; break;
 
         case command::toggle_sockets: state_.ui.show_sockets ^= true; break;
+        case command::toggle_fitting: state_.ui.show_fitting ^= true; break;
+        case command::toggle_fitting_body: fitting_service_.set_visible(!state_.fitting.visible); break;
         case command::enter_animation: state_.ui.need_enter_animation = true; break;
         case command::toggle_timeline: state_.ui.show_timeline ^= true; break;
 

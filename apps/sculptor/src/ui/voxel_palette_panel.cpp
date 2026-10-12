@@ -25,6 +25,9 @@ auto to_imvec4(color clr) -> ImVec4 {
 }
 
 constexpr int32 swatches_per_row = 6;
+constexpr float swatch_side      = 30.0f;
+constexpr float unused_alpha     = 0.45f;
+constexpr float panel_gap        = 8.0f;
 
 }  // namespace
 
@@ -49,7 +52,7 @@ auto voxel_palette_panel::swatch_(
         ImGuiColorEditFlags_NoBorder;
 
     if (ImGui::ColorButton(
-            "##voxel", to_imvec4(type.material.clr), btn_flags, ImVec2(30.0f, 30.0f)
+            "##voxel", to_imvec4(type.material.clr), btn_flags, ImVec2(swatch_side, swatch_side)
         )) {
         state_->tool.selected_voxel = type.id;
     }
@@ -63,6 +66,12 @@ auto voxel_palette_panel::render(
 ) -> void {
     const voxel_registry& registry = engine_->get_voxel_registry();
 
+    const tools active       = state_->tool.selected_tool;
+    const bool colour_in_use = active == tools::add_voxel || active == tools::paint_voxel ||
+        active == tools::color_picker;
+    const bool material_in_use = active == tools::add_voxel || active == tools::material_brush;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, colour_in_use ? 1.0f : unused_alpha);
     begin_panel(*state_, panel_slot::bottom, "Voxel Palette");
 
     const voxel_type& selected = registry.get(state_->tool.selected_voxel);
@@ -72,7 +81,7 @@ auto voxel_palette_panel::render(
         "##current_block",
         to_imvec4(selected_color),
         ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoPicker,
-        ImVec2(ImGui::GetContentRegionAvail().x, 40.0f)
+        ImVec2(swatch_side * static_cast<float>(swatches_per_row), 40.0f)
     );
     ImGui::Text("%.*s", static_cast<int>(selected.name.size()), selected.name.data());
     ImGui::Text(
@@ -82,15 +91,10 @@ auto voxel_palette_panel::render(
         selected_color.b(),
         selected.id.value
     );
-
-    ImGui::Spacing();
-    ImGui::Separator();
     ImGui::Spacing();
 
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     for (const voxel_group& group : registry.groups()) {
-        ImGui::SeparatorText(std::string{group.name}.c_str());
-
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
         int32 in_row = 0;
         for (uint8 offset = 0; offset < group.count; ++offset) {
             const voxel& id = group.at(offset);
@@ -100,11 +104,25 @@ auto voxel_palette_panel::render(
             swatch_(registry.get(id), in_row);
             ++in_row;
         }
-        ImGui::PopStyleVar();
     }
+    ImGui::PopStyleVar();
 
-    ImGui::SeparatorText("material");
+    const ImVec2 palette_at   = ImGui::GetWindowPos();
+    const ImVec2 palette_size = ImGui::GetWindowSize();
+    end_panel(*state_, panel_slot::bottom);
+    ImGui::PopStyleVar();
 
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, material_in_use ? 1.0f : unused_alpha);
+    ImGui::SetNextWindowPos(
+        ImVec2(palette_at.x + palette_size.x + panel_gap, palette_at.y + palette_size.y), ImGuiCond_Always,
+        ImVec2(0.0f, 1.0f)
+    );
+    constexpr ImGuiWindowFlags material_flags =  //
+        ImGuiWindowFlags_NoCollapse |            //
+        ImGuiWindowFlags_NoSavedSettings |       //
+        ImGuiWindowFlags_NoMove |                //
+        ImGuiWindowFlags_AlwaysAutoResize;
+    ImGui::Begin("Material", nullptr, material_flags);
     const std::span<const material_type> rows = default_material_table().named();
     for (std::size_t row = 0; row < rows.size(); ++row) {
         const material made_of{static_cast<uint8>(row)};
@@ -113,8 +131,8 @@ auto voxel_palette_panel::render(
             state_->tool.selected_material = made_of;
         }
     }
-
-    end_panel(*state_, panel_slot::bottom);
+    ImGui::End();
+    ImGui::PopStyleVar();
 }
 
 

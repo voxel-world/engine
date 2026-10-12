@@ -1,0 +1,5 @@
+# Vox File Version 4.1
+root root
+entity root
+	transform 0 0 0	-0 -0 -0	1 1 1
+	model models/p_loot_bag/m_root.voxm

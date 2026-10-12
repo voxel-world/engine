@@ -40,6 +40,8 @@ enum class command : uint8 {
     gizmo_scale,
 
     toggle_sockets,
+    toggle_fitting,
+    toggle_fitting_body,
     enter_animation,
     toggle_timeline,
 
@@ -134,6 +136,11 @@ inline constexpr std::array shortcuts{
     shortcut{plat::keyboard::keys::T, mod_none, command::gizmo_scale, "Gizmo", "T", "Scale"},
 
     shortcut{plat::keyboard::keys::S, mod_alt, command::toggle_sockets, "View", "Alt+S", "Sockets"},
+    shortcut{plat::keyboard::keys::F, mod_alt, command::toggle_fitting, "View", "Alt+F", "Fitting"},
+    shortcut{
+        plat::keyboard::keys::H, mod_alt, command::toggle_fitting_body, "View", "Alt+H",
+        "Show or hide the fitting body"
+    },
     shortcut{
         plat::keyboard::keys::A, mod_alt, command::enter_animation, "View", "Alt+A", "Animate"
     },

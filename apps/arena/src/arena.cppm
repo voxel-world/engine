@@ -91,6 +91,8 @@ private:
     auto show_overlay_(overlay_kind wanted) -> void;
     auto draw_overlay_() -> void;
     auto respawn_player_() -> void;
+    auto wear_armor_(std::size_t set) -> void;
+    auto place_props_() -> void;
     auto show_interface_() -> void;
 
     asset::vox_parser_plain parser_;
@@ -128,6 +130,9 @@ private:
     overlay_kind overlay_  = overlay_kind::none;
     bool captured_before_overlay_ = false;
     float32 dead_seconds_  = 0.0f;
+    std::array<ecs::entity, 6> worn_armor_{};
+    std::size_t armor_set_ = 0;
+    bool props_placed_     = false;
     std::unique_ptr<ui::font> ui_font_;
     std::optional<ui::glyph_sheet> ui_glyphs_;
     gfx::sprite_sheet ui_glyph_sheet_;

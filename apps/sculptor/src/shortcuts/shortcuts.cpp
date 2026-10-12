@@ -93,6 +93,8 @@ auto is_available(
         case command::gizmo_scale: return state.ctx.allows_node_select();
 
         case command::toggle_sockets: return state.ctx.shows(panels::sockets);
+        case command::toggle_fitting: return !state.file.filename.empty();
+        case command::toggle_fitting_body: return state.fitting.is_shown();
 
         case command::enter_animation:
             return !state.anim.selected_clip_name.empty() && !state.ctx.in_clip();

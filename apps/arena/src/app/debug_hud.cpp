@@ -648,6 +648,7 @@ auto render_debug_hud(
     ImGui::TextDisabled("Esc menu");
     ImGui::TextDisabled("F1  cursor");
     ImGui::TextDisabled("F2  boxes and paths (%s)", show_colliders ? "on" : "off");
+    ImGui::TextDisabled("F3  armour: none, medium, heavy");
     ImGui::TextDisabled("F6  everyone to posts");
     ImGui::TextDisabled("F7  revive all");
     ImGui::TextDisabled("F8  skeleton body");

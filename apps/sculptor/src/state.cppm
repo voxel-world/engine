@@ -62,6 +62,7 @@ struct ui_state {
     float32 bottom_panel_height = 400.f;
     bool show_timeline          = false;
     bool show_sockets           = true;
+    bool show_fitting           = false;
     bool show_hitboxes          = true;
 
     bool need_enter_animation   = false;
@@ -330,6 +331,7 @@ struct socket_state {
         std::string filename;
         std::string preview_root_name;
         std::vector<ecs::entity> entities;
+        ecs::socket_placement own;
 
         auto destroy_entities(world_type& world) -> void;
     };
@@ -356,6 +358,37 @@ struct socket_state {
     auto erase_previews_for(const std::string& entity_name, world_type& world) -> void;
     auto rename_previews_for(const std::string& entity_name, const std::string& new_name) -> void;
     auto clear_all(world_type& world) -> void;
+};
+
+// см. docs/mcp.md#примерка
+struct fitting_state {
+    std::string prefab;
+    std::string node;
+    std::string socket;
+    std::string fitted_to;
+    std::string root;
+    std::vector<ecs::entity> entities;
+    std::unordered_map<std::string, ecs::entity> parts;
+    std::unordered_map<ecs::entity, std::string> names;
+    std::unordered_set<std::string> hidden_parts;
+    bool visible = true;
+
+    [[nodiscard]] auto is_shown() const -> bool {
+        return !entities.empty();
+    }
+
+    auto clear(world_type& world) -> void {
+        for (const ecs::entity ent : entities) {
+            world.destroy(ent);
+        }
+        entities.clear();
+        parts.clear();
+        names.clear();
+        root.clear();
+        prefab.clear();
+        node.clear();
+        socket.clear();
+    }
 };
 
 struct fsm_document {
@@ -430,6 +463,7 @@ struct app_state {
     tool_state tool;
     animation_state anim;
     socket_state sockets;
+    fitting_state fitting;
     mcp::server_status mcp;
 
     [[nodiscard]] auto edited_node() const -> const std::string& {

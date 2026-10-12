@@ -638,6 +638,42 @@ private:
 
 export namespace vw::sculptor {
 
+struct fitting_point {
+    std::string node;
+    std::string socket;
+};
+
+// см. docs/mcp.md#примерка
+class fitting_service final {
+public:
+    using engine_type = gfx::engine;
+    using outcome     = std::expected<void, std::string>;
+
+    fitting_service(engine_type& eng, app_state& state, asset::model_library& library);
+
+    auto show(std::string_view prefab, std::string_view node, std::string_view socket) -> outcome;
+    auto hide() -> void;
+    auto set_visible(bool visible) -> void;
+    auto set_hidden_parts(const std::vector<std::string>& parts) -> outcome;
+    auto show_only_fitted_part() -> void;
+    auto follow_document() -> void;
+
+    [[nodiscard]] auto part_names() const -> std::vector<std::string>;
+    [[nodiscard]] auto sockets_of(std::string_view prefab) const -> std::vector<fitting_point>;
+
+private:
+    auto apply_visibility_() -> void;
+    auto remember_() const -> void;
+
+    engine_type* engine_;
+    app_state* state_;
+    asset::model_library* library_;
+};
+
+}  // namespace vw::sculptor
+
+export namespace vw::sculptor {
+
 enum class asset_kind : uint8 { prefab, clip, machine };
 
 class asset_service final {

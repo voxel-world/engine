@@ -787,6 +787,29 @@ private:
     operation_manager* op_manager_;
 };
 
+// см. docs/mcp.md#примерка
+class fitting_panel final {
+public:
+    using engine_type = gfx::engine;
+
+    fitting_panel(engine_type& eng, app_state& st, fitting_service& fitting);
+
+    auto render(float delta_time) -> void;
+
+private:
+    auto render_part_(ecs::entity part, bool parent_hidden) -> void;
+
+    engine_type* engine_;
+    app_state* state_;
+    fitting_service* fitting_;
+
+    std::string chosen_for_;
+    std::string chosen_prefab_;
+    std::string chosen_point_;
+    std::string failure_;
+    std::vector<fitting_point> points_;
+};
+
 class socket_panel final {
 public:
     using engine_type = gfx::engine;

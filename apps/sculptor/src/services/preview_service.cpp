@@ -132,11 +132,16 @@ auto preview_service::show(
         const ecs::socket_point* point =
             world.get<ecs::socket_component>(*holder).find(std::string{socket});
 
+        const auto& placed = world.get<ecs::transform_component>(root->second);
+        preview.own = {
+            .position = placed.get_position(), .rotation = placed.get_rotation(), .scale = placed.get_scale()
+        };
+        const ecs::socket_placement at = ecs::place_in_socket(*point, preview.own);
         world.system<ecs::transform_system>()
             .modify(root->second)
-            .set_position(point->position)
-            .set_rotation(point->rotation)
-            .set_scale(point->scale);
+            .set_position(at.position)
+            .set_rotation(at.rotation)
+            .set_scale(at.scale);
         world.system<ecs::hierarchy_system>().modify(root->second).set_parent(*holder);
     }
 

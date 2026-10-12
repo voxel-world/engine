@@ -178,6 +178,48 @@ constexpr std::string_view preview_schema = R"({
     "additionalProperties": false
 })";
 
+constexpr std::string_view fitting_show_schema = R"({
+    "type": "object",
+    "properties": {
+        "prefab": {"type": "string", "description": "Prefab of the body to stand around the open thing, a file of the prefabs folder with or without .vox."},
+        "node": {"type": "string", "description": "Node of that body which has the socket."},
+        "socket": {"type": "string", "description": "Name of the socket the open thing sits in."},
+        "hidden": {"type": "array", "items": {"type": "string"}, "description": "Parts of the body to hide. Default none."},
+        "visible": {"type": "boolean", "description": "false keeps the body loaded but hides all of it. Default true."}
+    },
+    "required": ["prefab", "node", "socket"],
+    "additionalProperties": false
+})";
+
+constexpr std::string_view fitting_hide_schema = R"({
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+})";
+
+[[nodiscard]] auto describe_fitting(const editor_bindings& bindings) -> json::value {
+    const fitting_state& shown = bindings.state->fitting;
+    if (!shown.is_shown()) {
+        return json::value{};
+    }
+    json::array parts;
+    for (std::string& name : bindings.fitting->part_names()) {
+        parts.emplace_back(std::move(name));
+    }
+    json::array hidden;
+    for (const std::string& name : shown.hidden_parts) {
+        hidden.emplace_back(name);
+    }
+    return json::object{
+        {"prefab", shown.prefab},
+        {"node", shown.node},
+        {"socket", shown.socket},
+        {"visible", shown.visible},
+        {"parts", std::move(parts)},
+        {"hidden", std::move(hidden)},
+    };
+}
+
 struct shot_progress {
     uint32 ticks_waited  = 0;
     uint32 frames_waited = 0;
@@ -343,6 +385,64 @@ auto append_view_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(done.error());
                 }
                 return tool_success(describe_node(bindings, node));
+            }
+        ),
+    });
+
+    tools.push_back(tool{
+        .name = "fitting_show",
+        .description =
+            "Stand a body around the open prefab so that the open thing sits in one of the "
+            "body's sockets, the way the game wears it: open a helmet, then show p_humanoid "
+            "with node 'head' and socket 'head'. The open prefab stays the document: tools, "
+            "undo and saving work on it as usual, and the body is only there to look at. It "
+            "cannot be selected or edited and is never saved. The editor remembers the choice "
+            "and shows the same body the next time this prefab is opened.",
+        .input_schema = fitting_show_schema,
+        .run          = when_idle(
+            bindings,
+            [bindings](const json::value& arguments) -> tool_outcome {
+                argument_reader in{arguments};
+                in.allow({"prefab", "node", "socket", "hidden", "visible"});
+                const std::string prefab = in.text("prefab");
+                const std::string node   = in.text("node");
+                const std::string socket = in.text("socket");
+                const std::vector<std::string> hidden =
+                    in.has("hidden") ? in.text_list("hidden") : std::vector<std::string>{};
+                const bool visible = in.flag_or("visible", true);
+                if (in.failed()) {
+                    return tool_failure(in.error());
+                }
+
+                const auto shown = bindings.fitting->show(prefab, node, socket);
+                if (!shown) {
+                    return tool_failure(shown.error());
+                }
+                const auto parts = bindings.fitting->set_hidden_parts(hidden);
+                if (!parts) {
+                    return tool_failure(parts.error());
+                }
+                bindings.fitting->set_visible(visible);
+                return tool_success(json::object{{"fitting", describe_fitting(bindings)}});
+            }
+        ),
+    });
+
+    tools.push_back(tool{
+        .name = "fitting_hide",
+        .description =
+            "Take away the body shown by fitting_show and forget it for this prefab.",
+        .input_schema = fitting_hide_schema,
+        .run          = when_idle(
+            bindings,
+            [bindings](const json::value& arguments) -> tool_outcome {
+                argument_reader in{arguments};
+                in.allow(std::initializer_list<std::string_view>{});
+                if (in.failed()) {
+                    return tool_failure(in.error());
+                }
+                bindings.fitting->hide();
+                return tool_success(json::object{{"fitting", json::value{}}});
             }
         ),
     });

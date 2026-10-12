@@ -1,0 +1,10 @@
+# Vox File Version 4.1
+root root
+entity root
+	transform 0 0 0	-0 -0 -0	1 1 1
+	model models/p_chest/m_root.voxm
+entity lid
+	parent root
+	transform 0 7 -5.5	-0 -0 -0	1 1 1
+	model models/p_chest/m_lid.voxm
+	anim_target lid

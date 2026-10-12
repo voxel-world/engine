@@ -70,17 +70,9 @@ auto set_socket_transform_operation::update_attached_(
     auto& world = engine_->get_world();
     auto ent    = state_->scene.name_to_entity[params_.entity_name];
 
-    auto& socket_comp = world.get<ecs::socket_component>(ent);
-    const auto* sp    = socket_comp.find(params_.socket_name);
-    if (!sp || !sp->attached.is_valid()) {
-        return;
-    }
-
-    auto& transform_sys = world.system<ecs::transform_system>();
-    transform_sys.modify(sp->attached)
-        .set_position(position)
-        .set_rotation(rotation)
-        .set_scale(scale);
+    world.system<ecs::socket_system>().modify(ent).move_socket(
+        params_.socket_name, {.position = position, .rotation = rotation, .scale = scale}
+    );
 }
 
 auto set_socket_transform_operation::update_preview_(
@@ -97,11 +89,13 @@ auto set_socket_transform_operation::update_preview_(
         return;
     }
 
+    const ecs::socket_point moved{.position = position, .rotation = rotation, .scale = scale};
+    const ecs::socket_placement at = ecs::place_in_socket(moved, preview.own);
     auto& transform_sys = engine_->get_world().system<ecs::transform_system>();
     transform_sys.modify(preview.entities[0])
-        .set_position(position)
-        .set_rotation(rotation)
-        .set_scale(scale);
+        .set_position(at.position)
+        .set_rotation(at.rotation)
+        .set_scale(at.scale);
 }
 
 }  // namespace vw::sculptor

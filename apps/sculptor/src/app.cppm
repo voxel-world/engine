@@ -79,6 +79,7 @@ private:
     volume_service volume_service_;
     view_service view_service_;
     preview_service preview_service_;
+    fitting_service fitting_service_;
     asset_service asset_service_;
 
     tools active_tool_ = tools::add_voxel;
@@ -93,6 +94,7 @@ private:
     voxel_palette_panel voxel_palette_panel_;
     entity_properties_panel entity_properties_panel_;
     socket_panel socket_panel_;
+    fitting_panel fitting_panel_;
     hitbox_panel hitbox_panel_;
     keyframe_properties_panel keyframe_properties_panel_;
     entity_tree_panel entity_tree_panel_;

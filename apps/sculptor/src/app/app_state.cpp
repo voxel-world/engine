@@ -88,6 +88,7 @@ auto app_state::reset(
 ) -> void {
     scene.clear_entities(world);
     sockets.clear_all(world);
+    fitting.clear(world);
 
     auto kept_clipboard = std::move(clipboard);
     auto kept_mcp       = std::move(mcp);

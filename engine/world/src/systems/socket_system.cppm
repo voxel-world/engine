@@ -24,6 +24,8 @@ public:
     public:
         auto attach(const std::string& socket_name, entity child) -> socket_modifier&;
         auto detach(const std::string& socket_name) -> socket_modifier&;
+        auto detach(const std::string& socket_name, entity child) -> socket_modifier&;
+        auto move_socket(const std::string& socket_name, const socket_placement& to) -> socket_modifier&;
         auto add_socket(const std::string& name, const vec3f& position = {},
                         const quat& rotation = {}, const vec3f& scale = vec3f{1, 1, 1})
             -> socket_modifier&;

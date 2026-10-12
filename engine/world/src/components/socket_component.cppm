@@ -20,13 +20,34 @@ class spatial_system;
 class transform_system;
 class world_grid_system;
 
+// см. docs/ENGINE.md#сокеты
+struct socket_placement {
+    vec3f position{0.0F, 0.0F, 0.0F};
+    quat rotation;
+    vec3f scale{1.0F, 1.0F, 1.0F};
+};
+
+struct socket_attachment {
+    entity item = invalid_entity;
+    socket_placement own;
+};
+
 struct socket_point {
     std::string name;
     vec3f position{0.0F, 0.0F, 0.0F};
     quat rotation;
     vec3f scale{1.0F, 1.0F, 1.0F};
-    entity attached = invalid_entity;
+    std::vector<socket_attachment> attached;
+
+    [[nodiscard]] auto holds(entity item) const -> bool {
+        return std::ranges::any_of(attached, [&](const socket_attachment& one) { return one.item == item; });
+    }
 };
+
+[[nodiscard]] auto place_in_socket(const socket_point& socket, const socket_placement& own) -> socket_placement;
+[[nodiscard]] auto compose_placements(const socket_placement& outer, const socket_placement& inner)
+    -> socket_placement;
+[[nodiscard]] auto invert_placement(const socket_placement& placed) -> socket_placement;
 
 struct socket_component final {
     socket_component() = default;
@@ -45,7 +66,7 @@ struct socket_component final {
 
     [[nodiscard]] auto is_occupied(const std::string& name) const -> bool {
         const auto* sp = find(name);
-        return sp != nullptr && sp->attached.is_valid();
+        return sp != nullptr && !sp->attached.empty();
     }
 
 private:

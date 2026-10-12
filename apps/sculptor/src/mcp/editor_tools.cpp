@@ -117,6 +117,15 @@ constexpr std::string_view no_arguments =
         {"clip", json_or_null(state.anim.selected_clip_name)},
         {"open_clips", std::move(open_clips)},
         {"machine", state.fsm.is_open() ? json::value{state.fsm.source.str()} : json::value{}},
+        {"fitting",
+         state.fitting.is_shown()
+             ? json::value{json::object{
+                   {"prefab", state.fitting.prefab},
+                   {"node", state.fitting.node},
+                   {"socket", state.fitting.socket},
+                   {"visible", state.fitting.visible},
+               }}
+             : json::value{}},
         {"unsaved",
          json::object{
              {"prefab", state.file.has_unsaved_changes},

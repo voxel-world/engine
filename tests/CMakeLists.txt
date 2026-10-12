@@ -74,6 +74,7 @@ add_executable(asset_tests
     asset/model_library.test.cpp
     asset/serial.test.cpp
     asset/skeleton.test.cpp
+    asset/armor.test.cpp
 )
 
 target_link_libraries(asset_tests PRIVATE

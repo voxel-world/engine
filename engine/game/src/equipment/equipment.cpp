@@ -65,7 +65,7 @@ auto equipment_system::detach(
         return;
     }
     if (part.is_valid()) {
-        world_->system<ecs::socket_system>().modify(part).detach(std::string{socket});
+        world_->system<ecs::socket_system>().modify(part).detach(std::string{socket}, item);
     }
     world_->destroy(item);
 }

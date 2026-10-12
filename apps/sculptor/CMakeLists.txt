@@ -80,6 +80,7 @@ target_sources(${PROJECT_NAME}
         src/services/volume_service.cpp
         src/services/view_service.cpp
         src/services/preview_service.cpp
+        src/services/fitting_service.cpp
         src/services/asset_service.cpp
         src/services/fsm_service.cpp
         src/services/fsm_editing.cpp
@@ -129,6 +130,7 @@ target_sources(${PROJECT_NAME}
         src/ui/save_clip_as_modal.cpp
         src/ui/hitbox_panel.cpp
         src/ui/socket_panel.cpp
+        src/ui/fitting_panel.cpp
         src/ui/startup_modal.cpp
         src/ui/timeline_panel.cpp
         src/ui/timeline_events.cpp

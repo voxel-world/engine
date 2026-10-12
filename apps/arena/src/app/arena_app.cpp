@@ -225,6 +225,35 @@ auto arena_app::send_to_posts_() -> void {
 
 namespace {
 
+constexpr std::array<std::string_view, 6> part_sockets{
+    "body", "head", "hand_right", "hand_left", "foot_right", "foot_left",
+};
+
+constexpr std::array<std::array<std::string_view, 6>, 2> armor_sets{{
+    {
+        "p_chestplate_medium_1", "p_helmet_medium_1", "p_glove_r_medium_1",
+        "p_glove_l_medium_1", "p_boot_medium_1", "p_boot_medium_1",
+    },
+    {
+        "p_chestplate_heavy_1", "p_helmet_heavy_1", "p_glove_r_heavy_1",
+        "p_glove_l_heavy_1", "p_boot_heavy_1", "p_boot_heavy_1",
+    },
+}};
+
+struct prop_spot final {
+    std::string_view prefab;
+    std::string_view child;
+    float32 aside = 0.0f;
+    float32 ahead = 0.0f;
+};
+
+constexpr std::array<prop_spot, 4> prop_spots{{
+    {.prefab = "p_chest", .child = "lid", .aside = -40.0f, .ahead = 40.0f},
+    {.prefab = "p_loot_bag", .child = "", .aside = -15.0f, .ahead = 40.0f},
+    {.prefab = "p_potion", .child = "", .aside = 5.0f, .ahead = 40.0f},
+    {.prefab = "p_altar", .child = "", .aside = 35.0f, .ahead = 40.0f},
+}};
+
 auto whole_file(std::string_view path) -> std::string {
     std::ifstream file{std::string{path}, std::ios::binary};
     return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
@@ -487,6 +516,9 @@ auto arena_app::render(
     if (ground_->is_built() && !ground_staffed_) {
         staff_ground_();
     }
+    if (ground_->is_built() && !props_placed_) {
+        place_props_();
+    }
 
     if (is_player_placed_()) {
         const auto& frame = world.get<game::control_component>(player_).get_frame();
@@ -584,6 +616,59 @@ auto arena_app::load_assets() -> void {
     assets_.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
     assets_.load_prefab("p_bow", asset::asset_ref{"prefabs/p_bow.vox"});
     assets_.load_prefab("p_arrow", asset::asset_ref{"prefabs/p_arrow.vox"});
+    for (const auto& set : armor_sets) {
+        for (const std::string_view piece : set) {
+            assets_.load_prefab(std::string{piece}, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
+        }
+    }
+    for (const prop_spot& prop : prop_spots) {
+        assets_.load_prefab(std::string{prop.prefab}, asset::asset_ref{std::format("prefabs/{}.vox", prop.prefab)});
+    }
+}
+
+// см. docs/ENGINE.md#первый-тир-снаряжения
+auto arena_app::wear_armor_(
+    std::size_t set
+) -> void {
+    auto& world      = get_engine().get_world();
+    auto& equipment  = world.system<game::equipment_system>();
+    const auto parts = game::fighter_view{world, player_}.body().get_parts();
+
+    armor_set_ = set % (armor_sets.size() + 1);
+    for (std::size_t index = 0; index < parts.size(); ++index) {
+        if (worn_armor_[index].is_valid()) {
+            equipment.detach(parts[index], part_sockets[index], worn_armor_[index]);
+            worn_armor_[index] = ecs::invalid_entity;
+        }
+        if (armor_set_ > 0 && parts[index].is_valid()) {
+            worn_armor_[index] =
+                equipment.attach(parts[index], part_sockets[index], armor_sets[armor_set_ - 1][index]);
+        }
+    }
+}
+
+auto arena_app::place_props_() -> void {
+    auto& world       = get_engine().get_world();
+    const vec2f start = ground_->player_post();
+    const auto node   = [&](std::string_view prefab, std::string_view name) {
+        const auto made = world.create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
+        ecs::apply_node(world, made, assets_.get_entity(prefab, name), assets_.library());
+        return made;
+    };
+    for (const prop_spot& prop : prop_spots) {
+        const auto made = node(prop.prefab, "root");
+        const vec2f at{start.x + prop.aside, start.y + prop.ahead};
+        world.system<ecs::transform_system>().modify(made).set_position({at.x, 500.0f, at.y});
+        world.system<game::surface_placement_system>().place(made, at, 0.0f);
+        if (!prop.child.empty()) {
+            world.system<ecs::hierarchy_system>().modify(node(prop.prefab, prop.child)).set_parent(made);
+        }
+    }
+    props_placed_ = true;
 }
 
 auto arena_app::handle_key_press(
@@ -613,6 +698,11 @@ auto arena_app::handle_key_press(
             break;
         case plat::keyboard::keys::F2:
             show_colliders_ = !show_colliders_;
+            break;
+        case plat::keyboard::keys::F3:
+            if (is_player_placed_()) {
+                wear_armor_(armor_set_ + 1);
+            }
             break;
         case plat::keyboard::keys::F10:
             load_interface_();
