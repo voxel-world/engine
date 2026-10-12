@@ -62,6 +62,9 @@ private:
 struct vfx_tuning final {
     float32 death_push_speed = 45.0f;
     float32 hit_back_off     = 1.0f;
+    float32 trail_seconds    = 0.08f;
+    float32 feet_lift        = 1.5f;
+    voxel bare_ground        = voxels::gray[10];
 };
 
 struct vfx_order final {
@@ -116,6 +119,8 @@ private:
     };
 
     auto answer_blows_() -> void;
+    auto trail_moves_() -> void;
+    [[nodiscard]] auto ground_under_(const vec3f& feet) const -> voxel;
     auto shatter_body_(ecs::entity fighter, const vec3f& push) -> void;
     auto restore_revived_() -> void;
 
@@ -123,6 +128,12 @@ private:
     vfx_tuning tuning_;
     std::optional<uint32> death_;
     std::array<std::optional<uint32>, 3> hits_;
+    std::optional<uint32> block_;
+    std::optional<uint32> parry_;
+    std::optional<uint32> guard_break_;
+    std::optional<uint32> whirl_dust_;
+    std::optional<uint32> charge_dust_;
+    float32 trail_clock_ = 0.0f;
     std::vector<shattered_body> shattered_;
     std::vector<ecs::entity> walk_;
     vfx_catalog catalog_;

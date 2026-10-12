@@ -125,6 +125,37 @@ TEST_CASE("a particle lives its seconds and shrinks over the last of them", "[wo
     CHECK(pool.stats().alive == 0);
 }
 
+TEST_CASE("a particle can grow over its life before it fades", "[world][particle]") {
+    particle_pool pool{8};
+    const auto puff = pool.add_recipe({
+        .seconds = 2.0F, .fade_seconds = 0.5F, .size = 1.0F, .gravity_scale = 0.0F, .size_at_end = 5.0F
+    });
+    pool.spawn(puff, {});
+    CHECK(pool.shown_size(0) == 1.0F);
+    pool.step(1.0F, gravity, nullptr);
+    CHECK(pool.shown_size(0) == Catch::Approx(3.0F));
+    pool.step(0.75F, gravity, nullptr);
+    CHECK(pool.shown_size(0) == Catch::Approx(4.5F * 0.5F));
+}
+
+TEST_CASE("a spinning particle circles its anchor, widens and keeps rising", "[world][particle]") {
+    particle_pool pool{8};
+    const auto whirl = pool.add_recipe({
+        .seconds = 10.0F, .gravity_scale = 0.0F, .collides = false, .spin_degrees_per_second = 90.0F,
+        .widen_per_second = 2.0F,
+    });
+    const vec3f anchor{50.0F, 0.0F, -20.0F};
+    pool.spawn(whirl, {.position = anchor + vec3f{10.0F, 0.0F, 0.0F}, .velocity = {0.0F, 30.0F, 0.0F}, .anchor = anchor});
+    for (int32 step = 0; step < 60; ++step) {
+        pool.step(tick, gravity, nullptr);
+    }
+    const vec3f out = pool.position(0) - anchor;
+    CHECK(out.y == Catch::Approx(30.0F).margin(0.01F));
+    CHECK(std::sqrt((out.x * out.x) + (out.z * out.z)) == Catch::Approx(12.0F).margin(0.01F));
+    CHECK(out.x == Catch::Approx(0.0F).margin(0.05F));
+    CHECK(std::abs(out.z) == Catch::Approx(12.0F).margin(0.05F));
+}
+
 TEST_CASE("a full pool gives the oldest slot to the newest particle", "[world][particle]") {
     particle_pool pool{4};
     const auto debris = pool.add_recipe({.seconds = 10.0F, .gravity_scale = 0.0F});

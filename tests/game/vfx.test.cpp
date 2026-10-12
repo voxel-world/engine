@@ -46,7 +46,10 @@ TEST_CASE("the shipped effects are read and name their bursts", "[game][vfx]") {
     if (!shipped) {
         FAIL(shipped.error());
     }
-    for (const std::string_view id : {"death", "hit_slash", "hit_thrust", "hit_blunt", "dust_ring", "sparks"}) {
+    for (const std::string_view id : {
+             "death", "hit_slash", "hit_thrust", "hit_blunt", "block", "parry", "guard_break", "whirl_dust",
+             "charge_dust", "dust_ring", "sparks",
+         }) {
         INFO(id);
         CHECK(shipped->find(id).has_value());
     }
@@ -279,4 +282,32 @@ TEST_CASE("the killing blow shatters the body into its own voxels and hides it u
     effects.update(1.0F / 60.0F);
     CHECK_FALSE(effects.is_shattered(fight.bones));
     CHECK(fight.shown_models(fight.bones) == whole);
+}
+
+// см. docs/ENGINE.md#пыль-и-искры
+TEST_CASE("a blow turned by a shield throws glowing sparks back at the attacker and no innards", "[game][vfx]") {
+    duel fight;
+    fight.world.system<ecs::transform_system>().modify(fight.bones).set_position({0.0F, 0.0F, -40.0F});
+    fight.world.update(1.0F / 60.0F);
+    auto& combat = fight.world.system<game::combat_system>();
+    REQUIRE(combat.hold_guard(fight.bones, true));
+    fight.pool().clear();
+
+    const auto outcome = combat.land({
+        .attacker = fight.hero, .target = fight.bones, .action_multiplier = 0.2F, .point = {0.0F, 14.0F, -36.0F},
+    });
+    combat.update(1.0F / 60.0F);
+    fight.world.system<game::vfx_system>().update(1.0F / 60.0F);
+    REQUIRE((outcome.result == game::blow_result::blocked || outcome.result == game::blow_result::parried));
+
+    const auto sparks = fight.pool().stats().alive;
+    REQUIRE(sparks > 0);
+    float32 towards_hero = 0.0F;
+    for (uint32 slot = 0; slot < fight.pool().slot_count(); ++slot) {
+        CHECK(fight.pool().glow(slot) > 0.0F);
+        CHECK(fight.pool().look(slot) != voxels::gray[16]);
+        towards_hero += fight.pool().velocity(slot).z;
+    }
+    CHECK(towards_hero > 0.0F);
+    CHECK(fight.shown_models(fight.bones) > 0);
 }

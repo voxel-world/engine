@@ -52,6 +52,7 @@ auto particle_pool::resize(
 ) -> void {
     position_.assign(capacity, vec3f{0.0f, 0.0f, 0.0f});
     velocity_.assign(capacity, vec3f{0.0f, 0.0f, 0.0f});
+    anchor_.assign(capacity, vec3f{0.0f, 0.0f, 0.0f});
     age_.assign(capacity, 0.0f);
     kind_.assign(capacity, 0);
     look_.assign(capacity, voxel{});
@@ -100,6 +101,7 @@ auto particle_pool::spawn(
     retire_(slot);
     position_[slot] = seed.position;
     velocity_[slot] = seed.velocity;
+    anchor_[slot]   = seed.anchor;
     age_[slot]      = std::max(seed.age, 0.0f);
     kind_[slot]     = kind.index;
     look_[slot]     = seed.look;
@@ -133,6 +135,18 @@ auto particle_pool::step(
 
         const vec3f from = position_[slot];
         vec3f into       = from + (speed * delta_time);
+        if (made.spin_degrees_per_second != 0.0f) {
+            const vec3f& axis   = anchor_[slot];
+            const float32 turn  = math::radians(made.spin_degrees_per_second) * delta_time;
+            const float32 out_x = from.x - axis.x;
+            const float32 out_z = from.z - axis.z;
+            const float32 reach = std::sqrt((out_x * out_x) + (out_z * out_z));
+            const float32 wider = reach > math::epsilon ? (reach + (made.widen_per_second * delta_time)) / reach : 1.0f;
+            const float32 cosine = std::cos(turn);
+            const float32 sine   = std::sin(turn);
+            into.x = axis.x + (((out_x * cosine) - (out_z * sine)) * wider);
+            into.z = axis.z + (((out_x * sine) + (out_z * cosine)) * wider);
+        }
         const float32 half = made.size * 0.5f;
         const auto leading = [&](float32 moving) { return moving < 0.0f ? -half : half; };
         if (made.collides &&

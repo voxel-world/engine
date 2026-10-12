@@ -21,6 +21,9 @@ struct particle_recipe final {
     float32 slide           = 0.6f;
     float32 glow            = 0.0f;
     bool collides           = true;
+    float32 size_at_end     = 0.0f;
+    float32 spin_degrees_per_second = 0.0f;
+    float32 widen_per_second        = 0.0f;
 };
 
 struct particle_kind final {
@@ -34,6 +37,7 @@ struct particle_seed final {
     vec3f velocity{0.0f, 0.0f, 0.0f};
     voxel look;
     float32 age = 0.0f;
+    vec3f anchor{0.0f, 0.0f, 0.0f};
 };
 
 struct particle_stats final {
@@ -91,8 +95,10 @@ public:
     [[nodiscard]] auto shown_size(uint32 slot) const -> float32 {
         const particle_recipe& made = recipes_[kind_[slot]];
         const float32 left          = made.seconds - age_[slot];
-        return made.fade_seconds > 0.0f && left < made.fade_seconds ? made.size * (left / made.fade_seconds)
-                                                                    : made.size;
+        const float32 grown         = made.size_at_end > 0.0f
+            ? made.size + ((made.size_at_end - made.size) * (age_[slot] / made.seconds))
+            : made.size;
+        return made.fade_seconds > 0.0f && left < made.fade_seconds ? grown * (left / made.fade_seconds) : grown;
     }
 
     [[nodiscard]] auto stats() const -> particle_stats {
@@ -109,6 +115,7 @@ private:
     std::vector<particle_recipe> recipes_;
     std::vector<vec3f> position_;
     std::vector<vec3f> velocity_;
+    std::vector<vec3f> anchor_;
     std::vector<float32> age_;
     std::vector<uint16> kind_;
     std::vector<voxel> look_;

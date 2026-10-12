@@ -77,13 +77,17 @@ auto read_count(const json::cursor& at, uint32& into, uint32 most) -> outcome {
 }
 
 auto read_particle(const json::cursor& from, ecs::particle_recipe& made) -> outcome {
-    constexpr std::array<std::string_view, 9> known{
-        "seconds", "fade", "size", "gravity", "drag", "bounce", "slide", "glow", "collides",
+    constexpr std::array<std::string_view, 12> known{
+        "seconds", "fade", "size", "gravity", "drag", "bounce", "slide", "glow", "collides", "size_at_end",
+        "spin", "widen",
     };
     if (const auto checked = known_fields(from, known, "a particle"); !checked) {
         return checked;
     }
-    const std::array<std::pair<std::string_view, float32*>, 8> numbers{{
+    const std::array<std::pair<std::string_view, float32*>, 11> numbers{{
+        {"size_at_end", &made.size_at_end},
+        {"spin", &made.spin_degrees_per_second},
+        {"widen", &made.widen_per_second},
         {"seconds", &made.seconds},
         {"fade", &made.fade_seconds},
         {"size", &made.size},
@@ -258,11 +262,75 @@ vfx_system::vfx_system(
     }
     death_ = catalog_.find("death");
     hits_  = {catalog_.find("hit_slash"), catalog_.find("hit_thrust"), catalog_.find("hit_blunt")};
+    block_       = catalog_.find("block");
+    parry_       = catalog_.find("parry");
+    guard_break_ = catalog_.find("guard_break");
+    whirl_dust_  = catalog_.find("whirl_dust");
+    charge_dust_ = catalog_.find("charge_dust");
 }
 
-auto vfx_system::update(float32) -> void {
+auto vfx_system::update(
+    float32 delta_time
+) -> void {
     restore_revived_();
     answer_blows_();
+
+    trail_clock_ += delta_time;
+    if (trail_clock_ >= tuning_.trail_seconds) {
+        trail_clock_ = std::fmod(trail_clock_, std::max(tuning_.trail_seconds, math::epsilon));
+        trail_moves_();
+    }
+}
+
+auto vfx_system::ground_under_(
+    const vec3f& feet
+) const -> voxel {
+    const auto* grid = world_->system<ecs::world_grid_system>().grid();
+    if (grid == nullptr) {
+        return tuning_.bare_ground;
+    }
+    const auto below = static_cast<float32>(grid->world_units_per_voxel()) * 0.5f;
+    const voxel found = grid->get_voxel({
+        static_cast<int32>(std::floor(feet.x)), static_cast<int32>(std::floor(feet.y - below)),
+        static_cast<int32>(std::floor(feet.z))
+    });
+    return found.is_empty() ? tuning_.bare_ground : found;
+}
+
+// см. docs/ENGINE.md#пыль-и-искры
+auto vfx_system::trail_moves_() -> void {
+    if (whirl_dust_) {
+        world_->for_each<sword_moves_component, ecs::transform_component>(
+            [&](ecs::entity, const sword_moves_component& moves, const ecs::transform_component& placed) {
+                if (moves.get_whirl_phase() != whirl_phase::spinning) {
+                    return;
+                }
+                const vec3f feet = placed.get_position();
+                play(
+                    *whirl_dust_,
+                    {.position = feet + vec3f{0.0f, tuning_.feet_lift, 0.0f}, .look = ground_under_(feet)}
+                );
+            }
+        );
+    }
+    if (charge_dust_) {
+        world_->for_each<shield_moves_component, ecs::transform_component>(
+            [&](ecs::entity, const shield_moves_component& moves, const ecs::transform_component& placed) {
+                if (!moves.is_charging()) {
+                    return;
+                }
+                const vec3f feet   = placed.get_position();
+                const vec3f behind = (math::rotation_matrix(placed.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f}) * -1.0f;
+                play(
+                    *charge_dust_,
+                    {
+                        .position = feet + vec3f{0.0f, tuning_.feet_lift, 0.0f}, .direction = behind,
+                        .look = ground_under_(feet),
+                    }
+                );
+            }
+        );
+    }
 }
 
 auto vfx_system::is_shattered(
@@ -276,7 +344,9 @@ auto vfx_system::answer_blows_() -> void {
     for (const blow_outcome& outcome : world_->system<combat_system>().outcomes()) {
         const bool wounded = outcome.result == blow_result::hurt || outcome.result == blow_result::staggered ||
             outcome.result == blow_result::guard_broken;
-        if (!wounded && outcome.result != blow_result::killed) {
+        const bool turned = outcome.result == blow_result::blocked || outcome.result == blow_result::parried ||
+            outcome.result == blow_result::guard_broken;
+        if (!wounded && !turned && outcome.result != blow_result::killed) {
             continue;
         }
         const auto* theirs = world_->try_get<ecs::transform_component>(outcome.target);
@@ -294,6 +364,22 @@ auto vfx_system::answer_blows_() -> void {
         if (outcome.result == blow_result::killed) {
             shatter_body_(outcome.target, away * tuning_.death_push_speed);
             continue;
+        }
+        if (turned) {
+            const auto sparks = outcome.result == blow_result::parried ? parry_ : block_;
+            if (sparks) {
+                play(*sparks, {.position = outcome.point, .direction = away * -1.0f, .against = away});
+            }
+        }
+        if (outcome.result == blow_result::guard_broken && guard_break_) {
+            const auto* hands = world_->try_get<equipment_component>(outcome.target);
+            const ecs::entity plate =
+                hands != nullptr ? hands->get_item_entity(hand_side::left) : ecs::invalid_entity;
+            const auto* placed = plate.is_valid() ? world_->try_get<ecs::transform_component>(plate) : nullptr;
+            const auto* shown  = plate.is_valid() ? world_->try_get<ecs::model_component>(plate) : nullptr;
+            if (placed != nullptr && shown != nullptr && shown->has_model()) {
+                shatter(*guard_break_, *shown->get_model(), ecs::model_matrix(*placed, *shown), away * -20.0f);
+            }
         }
         const auto* kit = world_->try_get<fighter_component>(outcome.target);
         const auto hit  = hits_[std::to_underlying(outcome.manner)];
@@ -381,6 +467,7 @@ auto vfx_system::emit_(
             .velocity = (direction * roll_(burst.speed)) + vec3f{0.0f, roll_(burst.lift), 0.0f},
             .look     = burst.look.value_or(look),
             .age      = burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f,
+            .anchor   = position,
         }
     );
 }
@@ -427,8 +514,9 @@ auto vfx_system::play(
                         .position = order.position + (outward * burst.radius),
                         .velocity = (outward * roll_(burst.speed)) + (around * burst.swirl) +
                             vec3f{0.0f, roll_(burst.lift), 0.0f},
-                        .look = burst.look.value_or(order.look),
-                        .age  = burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f,
+                        .look   = burst.look.value_or(order.look),
+                        .age    = burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f,
+                        .anchor = order.position,
                     }
                 );
                 continue;
