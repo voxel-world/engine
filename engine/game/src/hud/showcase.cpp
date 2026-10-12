@@ -115,7 +115,7 @@ auto place_showcase(
         return;
     }
     const float32 half  = std::min(cell.width(), cell.height()) * 0.5f;
-    const float32 scale = half / shape.radius;
+    const float32 scale = (half / shape.radius) * view.zoom;
     const vec2f middle  = (cell.low + cell.high) * 0.5f;
     const mat4f turned =
         math::rotation_matrix_z(math::radians(view.roll_degrees)) *

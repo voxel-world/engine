@@ -90,7 +90,8 @@ private:
     auto destroy_target_() -> void;
     auto fill_tables_(const voxel_registry& registry) -> void;
     [[nodiscard]] auto make_image_(
-        vk::Format format, vk::ImageUsageFlags usage, vk::ImageAspectFlags aspect
+        vk::Format format, vk::ImageUsageFlags usage, vk::ImageAspectFlags aspect,
+        vk::SampleCountFlagBits samples
     ) const -> target_image;
     auto destroy_image_(target_image& image) const -> void;
     [[nodiscard]] auto mesh_of_(const vw::asset::model& voxels) -> stored_mesh;
@@ -105,6 +106,7 @@ private:
 
     vk::Extent2D extent_{};
     target_image color_;
+    target_image samples_;
     target_image depth_;
     vk::RenderPass pass_         = nullptr;
     vk::Framebuffer framebuffer_ = nullptr;

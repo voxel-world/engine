@@ -313,3 +313,29 @@ TEST_CASE("the gear screen is written out as quads for a look without the game",
     std::ofstream glyphs{std::string{folder} + "/glyphs.bin", std::ios::binary};
     glyphs.write(reinterpret_cast<const char*>(sheet.pixels().data()), static_cast<std::streamsize>(sheet.pixels().size()));
 }
+
+// см. docs/ui.md#кукла
+TEST_CASE("the doll is the fighter's own body with what it wears, upright whichever way it faces", "[game][outfit][hud]") {
+    wardrobe stand;
+    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    stand.world.update(1.0F / 60.0F);
+    const auto bare = game::read_doll(stand.world, stand.fighter);
+    REQUIRE_FALSE(bare.is_empty());
+
+    REQUIRE(stand.put_on("helmet_heavy_1"));
+    stand.world.update(1.0F / 60.0F);
+    const auto dressed = game::read_doll(stand.world, stand.fighter);
+    CHECK(dressed.parts.size() == bare.parts.size() + 1);
+
+    stand.world.system<ecs::transform_system>().modify(stand.fighter).set_position({40.0F, 7.0F, -12.0F}).set_rotation_euler(
+        {0.0F, 1.2F, 0.0F}
+    );
+    stand.world.update(1.0F / 60.0F);
+    const auto moved = game::read_doll(stand.world, stand.fighter);
+    CHECK(moved.centre.x == Catch::Approx(dressed.centre.x).margin(1.0F));
+    CHECK(moved.centre.y == Catch::Approx(dressed.centre.y).margin(1.0F));
+    CHECK(moved.centre.z == Catch::Approx(dressed.centre.z).margin(1.0F));
+    CHECK(moved.radius == Catch::Approx(dressed.radius).margin(1.0F));
+
+    CHECK(game::read_doll(stand.world, ecs::invalid_entity).is_empty());
+}

@@ -13,6 +13,7 @@ namespace {
 
 constexpr vk::Format color_format      = vk::Format::eR8G8B8A8Srgb;
 constexpr vk::Format depth_format      = vk::Format::eD16Unorm;
+constexpr vk::SampleCountFlagBits sample_count = vk::SampleCountFlagBits::e4;
 constexpr uint32 frames_until_unused   = static_cast<uint32>(frames_in_flight) + 1;
 constexpr uint32 first_quad_capacity   = 4096;
 constexpr uint32 first_piece_capacity  = 64;
@@ -151,10 +152,20 @@ auto showcase_renderer::create_layouts_() -> void {
 }
 
 auto showcase_renderer::create_pass_() -> void {
+    vk::AttachmentDescription sampled{};
+    sampled.format         = color_format;
+    sampled.samples        = sample_count;
+    sampled.loadOp         = vk::AttachmentLoadOp::eClear;
+    sampled.storeOp        = vk::AttachmentStoreOp::eDontCare;
+    sampled.stencilLoadOp  = vk::AttachmentLoadOp::eDontCare;
+    sampled.stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
+    sampled.initialLayout  = vk::ImageLayout::eUndefined;
+    sampled.finalLayout    = vk::ImageLayout::eColorAttachmentOptimal;
+
     vk::AttachmentDescription color{};
     color.format         = color_format;
     color.samples        = vk::SampleCountFlagBits::e1;
-    color.loadOp         = vk::AttachmentLoadOp::eClear;
+    color.loadOp         = vk::AttachmentLoadOp::eDontCare;
     color.storeOp        = vk::AttachmentStoreOp::eStore;
     color.stencilLoadOp  = vk::AttachmentLoadOp::eDontCare;
     color.stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
@@ -163,7 +174,7 @@ auto showcase_renderer::create_pass_() -> void {
 
     vk::AttachmentDescription depth{};
     depth.format         = depth_format;
-    depth.samples        = vk::SampleCountFlagBits::e1;
+    depth.samples        = sample_count;
     depth.loadOp         = vk::AttachmentLoadOp::eClear;
     depth.storeOp        = vk::AttachmentStoreOp::eDontCare;
     depth.stencilLoadOp  = vk::AttachmentLoadOp::eDontCare;
@@ -171,13 +182,15 @@ auto showcase_renderer::create_pass_() -> void {
     depth.initialLayout  = vk::ImageLayout::eUndefined;
     depth.finalLayout    = vk::ImageLayout::eDepthStencilAttachmentOptimal;
 
-    const vk::AttachmentReference color_ref{0, vk::ImageLayout::eColorAttachmentOptimal};
+    const vk::AttachmentReference sampled_ref{0, vk::ImageLayout::eColorAttachmentOptimal};
     const vk::AttachmentReference depth_ref{1, vk::ImageLayout::eDepthStencilAttachmentOptimal};
+    const vk::AttachmentReference color_ref{2, vk::ImageLayout::eColorAttachmentOptimal};
 
     vk::SubpassDescription subpass{};
     subpass.pipelineBindPoint       = vk::PipelineBindPoint::eGraphics;
     subpass.colorAttachmentCount    = 1;
-    subpass.pColorAttachments       = &color_ref;
+    subpass.pColorAttachments       = &sampled_ref;
+    subpass.pResolveAttachments     = &color_ref;
     subpass.pDepthStencilAttachment = &depth_ref;
 
     vk::SubpassDependency before{};
@@ -198,7 +211,7 @@ auto showcase_renderer::create_pass_() -> void {
     after.srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
     after.dstAccessMask = vk::AccessFlagBits::eShaderRead;
 
-    const std::array attachments{color, depth};
+    const std::array attachments{sampled, depth, color};
     const std::array dependencies{before, after};
 
     vk::RenderPassCreateInfo info{};
@@ -237,7 +250,7 @@ auto showcase_renderer::create_pipeline_() -> void {
     rasterizer.frontFace   = vk::FrontFace::eCounterClockwise;
 
     vk::PipelineMultisampleStateCreateInfo multisampling{};
-    multisampling.rasterizationSamples = vk::SampleCountFlagBits::e1;
+    multisampling.rasterizationSamples = sample_count;
 
     vk::PipelineColorBlendAttachmentState blend{};
     blend.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
@@ -273,7 +286,8 @@ auto showcase_renderer::create_pipeline_() -> void {
 }
 
 auto showcase_renderer::make_image_(
-    vk::Format format, vk::ImageUsageFlags usage, vk::ImageAspectFlags aspect
+    vk::Format format, vk::ImageUsageFlags usage, vk::ImageAspectFlags aspect,
+    vk::SampleCountFlagBits samples
 ) const -> target_image {
     const vk::Device device = context_->get_device();
     target_image made;
@@ -287,7 +301,7 @@ auto showcase_renderer::make_image_(
     image_info.tiling        = vk::ImageTiling::eOptimal;
     image_info.initialLayout = vk::ImageLayout::eUndefined;
     image_info.usage         = usage;
-    image_info.samples       = vk::SampleCountFlagBits::e1;
+    image_info.samples       = samples;
     image_info.sharingMode   = vk::SharingMode::eExclusive;
 
     made.image = vk_must(device.createImage(image_info), "create showcase image");
@@ -339,13 +353,17 @@ auto showcase_renderer::create_target_() -> void {
     }
     color_ = make_image_(
         color_format, vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
-        vk::ImageAspectFlagBits::eColor
+        vk::ImageAspectFlagBits::eColor, vk::SampleCountFlagBits::e1
+    );
+    samples_ = make_image_(
+        color_format, vk::ImageUsageFlagBits::eColorAttachment, vk::ImageAspectFlagBits::eColor, sample_count
     );
     depth_ = make_image_(
-        depth_format, vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::ImageAspectFlagBits::eDepth
+        depth_format, vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::ImageAspectFlagBits::eDepth,
+        sample_count
     );
 
-    const std::array views{color_.view, depth_.view};
+    const std::array views{samples_.view, depth_.view, color_.view};
 
     vk::FramebufferCreateInfo info{};
     info.renderPass      = pass_;
@@ -365,6 +383,7 @@ auto showcase_renderer::destroy_target_() -> void {
         framebuffer_ = nullptr;
     }
     destroy_image_(color_);
+    destroy_image_(samples_);
     destroy_image_(depth_);
 }
 
@@ -550,9 +569,10 @@ auto showcase_renderer::record(
         bind_frame_(held);
     }
 
-    const std::array<vk::ClearValue, 2> clears{
+    const std::array<vk::ClearValue, 3> clears{
         vk::ClearValue{.color = vk::ClearColorValue{std::array{0.0f, 0.0f, 0.0f, 0.0f}}},
         vk::ClearValue{.depthStencil = vk::ClearDepthStencilValue{1.0f, 0}},
+        vk::ClearValue{.color = vk::ClearColorValue{std::array{0.0f, 0.0f, 0.0f, 0.0f}}},
     };
 
     vk::RenderPassBeginInfo pass_info{};

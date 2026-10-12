@@ -90,7 +90,8 @@ private:
     };
 
     auto create_layouts_() -> void;
-    auto create_pipeline_(vk::RenderPass composite_pass) -> void;
+    [[nodiscard]] auto make_pipeline_(vk::RenderPass composite_pass, bool premultiplied) const
+        -> vk::Pipeline;
     [[nodiscard]] auto make_image_(const image_rgba& pixels) -> sheet_image;
     [[nodiscard]] auto make_set_(vk::ImageView view) const -> vk::DescriptorSet;
     auto destroy_image_(sheet_image& image) const -> void;
@@ -105,6 +106,7 @@ private:
     vk::DescriptorSetLayout set_layout_ = nullptr;
     vk::PipelineLayout layout_         = nullptr;
     vk::Pipeline pipeline_             = nullptr;
+    vk::Pipeline premultiplied_pipeline_ = nullptr;
 
     std::vector<sheet_image> sheets_;
     std::vector<retired_image> retired_;

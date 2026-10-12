@@ -468,15 +468,28 @@ auto arena_app::draw_overlay_() -> void {
     const game::hud_skin skin{
         .atlas = &*ui_atlas_, .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr, .words = &ui_words_
     };
+    if (overlay_ != overlay_kind::inventory) {
+        ui_doll_radius_ = 0.0f;
+    }
     if (overlay_ == overlay_kind::inventory) {
         auto& world   = get_engine().get_world();
         auto& wearing = world.system<game::outfit_system>();
+        ui_doll_ = game::read_doll(world, player_);
+        if (ui_doll_radius_ <= 0.0f) {
+            ui_doll_centre_ = ui_doll_.centre;
+            ui_doll_radius_ = ui_doll_.radius;
+        }
+        ui_doll_.centre = ui_doll_centre_;
+        ui_doll_.radius = ui_doll_radius_;
         const auto picked = game::draw_inventory(
             ui_canvas_, skin, ui_slots_, input, game::read_inventory(world, player_),
             {
                 .refusal    = ui_refusal_left_ > 0.0f ? ui_refusal_ : std::string_view{},
                 .stats_open = ui_stats_open_,
-                .models     = {.shapes = ui_shapes_, .pieces = &ui_pieces_, .spin_degrees = ui_spin_degrees_},
+                .models     = {
+                    .shapes = ui_shapes_, .pieces = &ui_pieces_, .spin_degrees = ui_spin_degrees_,
+                    .doll = &ui_doll_,
+                },
             }
         );
         game::outfit_system::outcome done{};

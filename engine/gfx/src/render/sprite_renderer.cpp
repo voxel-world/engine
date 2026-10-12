@@ -50,7 +50,8 @@ sprite_renderer::sprite_renderer(
     static_assert(sizeof(vertex) == 20);
 
     create_layouts_();
-    create_pipeline_(composite_pass);
+    pipeline_               = make_pipeline_(composite_pass, false);
+    premultiplied_pipeline_ = make_pipeline_(composite_pass, true);
 }
 
 sprite_renderer::~sprite_renderer() {
@@ -64,6 +65,7 @@ sprite_renderer::~sprite_renderer() {
     }
 
     device.destroyPipeline(pipeline_);
+    device.destroyPipeline(premultiplied_pipeline_);
     device.destroyPipelineLayout(layout_);
     device.destroyDescriptorSetLayout(set_layout_);
     device.destroyDescriptorPool(pool_);
@@ -119,9 +121,9 @@ auto sprite_renderer::create_layouts_() -> void {
     layout_ = vk_must(device.createPipelineLayout(layout_info), "create sprite pipeline layout");
 }
 
-auto sprite_renderer::create_pipeline_(
-    vk::RenderPass composite_pass
-) -> void {
+auto sprite_renderer::make_pipeline_(
+    vk::RenderPass composite_pass, bool premultiplied
+) const -> vk::Pipeline {
     const std::array stages{vertex_shader_.get_stage_info(), fragment_shader_.get_stage_info()};
 
     vk::VertexInputBindingDescription binding{};
@@ -173,7 +175,7 @@ auto sprite_renderer::create_pipeline_(
     blend.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                            vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
     blend.blendEnable         = vk::True;
-    blend.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
+    blend.srcColorBlendFactor = premultiplied ? vk::BlendFactor::eOne : vk::BlendFactor::eSrcAlpha;
     blend.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
     blend.colorBlendOp        = vk::BlendOp::eAdd;
     blend.srcAlphaBlendFactor = vk::BlendFactor::eOne;
@@ -201,7 +203,7 @@ auto sprite_renderer::create_pipeline_(
     info.renderPass          = composite_pass;
     info.subpass             = 0;
 
-    pipeline_ = vk_must(
+    return vk_must(
         context_->get_device().createGraphicsPipeline(nullptr, info), "create sprite pipeline"
     );
 }
@@ -463,7 +465,8 @@ auto sprite_renderer::draw(
     viewport.height   = static_cast<float32>(extent.height);
     viewport.maxDepth = 1.0f;
 
-    cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_);
+    vk::Pipeline bound = pipeline_;
+    cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, bound);
     cmd.setViewport(0, viewport);
     cmd.setScissor(0, vk::Rect2D{{0, 0}, extent});
     cmd.pushConstants<sprite_push_constants>(
@@ -480,6 +483,11 @@ auto sprite_renderer::draw(
         const sheet_image& sheet = sheets_[now.sheet];
         if (!sheet.uploaded) {
             continue;
+        }
+        const vk::Pipeline wanted = sheet.borrowed ? premultiplied_pipeline_ : pipeline_;
+        if (wanted != bound) {
+            cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, wanted);
+            bound = wanted;
         }
         cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout_, 0, sheet.set, nullptr);
         cmd.draw(now.count, 1, now.first, 0);

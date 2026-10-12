@@ -13,19 +13,26 @@ namespace {
 constexpr float32 side_pad     = 14.0f;
 constexpr float32 top_pad      = 18.0f;
 constexpr float32 bottom_pad   = 18.0f;
-constexpr float32 slot_side    = 24.0f;
+constexpr float32 slot_side    = 32.0f;
 constexpr float32 slot_gap     = 4.0f;
 constexpr float32 window_gap   = 10.0f;
 constexpr float32 line_height  = 12.0f;
 constexpr float32 row_height   = 13.0f;
 constexpr float32 button_height = 16.0f;
-constexpr float32 worn_width   = 120.0f;
+constexpr float32 worn_width   = 184.0f;
+constexpr float32 doll_gap     = 6.0f;
+constexpr float32 doll_zoom    = 1.3f;
+constexpr float32 doll_yaw_most   = 55.0f;
+constexpr float32 doll_pitch_most = 18.0f;
+constexpr float32 doll_yaw_reach  = 160.0f;
+constexpr float32 doll_pitch_reach = 110.0f;
 constexpr float32 stats_width  = 132.0f;
 constexpr float32 plate_height = 17.0f;
 constexpr float32 plate_pad    = 12.0f;
 constexpr float32 tip_pad      = 6.0f;
 constexpr float32 tip_aside    = 10.0f;
 constexpr float32 model_inset  = 2.0f;
+constexpr float32 edge_room    = 4.0f;
 constexpr std::size_t worn_columns = 2;
 constexpr std::size_t bag_columns  = 4;
 
@@ -105,6 +112,37 @@ auto read_inventory(
     return made;
 }
 
+auto read_doll(
+    const ecs::world& w, ecs::entity fighter
+) -> showcase_shape {
+    showcase_shape made;
+    const auto* root = w.try_get<ecs::transform_component>(fighter);
+    if (root == nullptr) {
+        return made;
+    }
+    const auto upright = math::inverse_matrix(root->get_world_matrix());
+    if (!upright) {
+        return made;
+    }
+    std::vector<ecs::entity> waiting{fighter};
+    while (!waiting.empty()) {
+        const ecs::entity node = waiting.back();
+        waiting.pop_back();
+        if (const auto* links = w.try_get<ecs::hierarchy_component>(node)) {
+            const auto& children = links->get_children();
+            waiting.insert(waiting.end(), children.begin(), children.end());
+        }
+        const auto* placed = w.try_get<ecs::transform_component>(node);
+        const auto* shown  = w.try_get<ecs::model_component>(node);
+        if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->is_visible()) {
+            continue;
+        }
+        made.parts.push_back({.model = shown->get_model(), .local = *upright * ecs::model_matrix(*placed, *shown)});
+    }
+    enclose_showcase(made);
+    return made;
+}
+
 auto draw_inventory(
     ui::canvas& on, const hud_skin& skin, ui::menu& slots, const ui::menu_input& input,
     const inventory_view& shown, const inventory_look& look
@@ -163,7 +201,9 @@ auto draw_inventory(
     const float32 bag_width   = (side_pad * 2.0f) + grid_width(bag_columns);
     const float32 bag_height  = top_pad + grid_height(3) + bottom_pad;
     const float32 whole       = worn_width + window_gap + bag_width;
-    const float32 left        = std::round(((screen.extent.x / unit) - whole) * 0.5f);
+    const float32 left        = std::max(
+        std::round(((screen.extent.x / unit) - whole) * 0.5f), stats_width + window_gap + edge_room
+    );
     const float32 top         = std::round(((screen.extent.y / unit) - worn_height) * 0.5f);
 
     const ui::rect worn_at{{left * unit, top * unit}, {(left + worn_width) * unit, (top + worn_height) * unit}};
@@ -229,15 +269,47 @@ auto draw_inventory(
         return state;
     };
 
-    const vec2f worn_origin{
-        worn_at.low.x + (((worn_width - grid_width(worn_columns)) * 0.5f) * unit),
-        worn_at.low.y + (top_pad * unit),
+    const vec2f worn_origin{worn_at.low.x + (side_pad * unit), worn_at.low.y + (top_pad * unit)};
+    const auto worn_slot = [&](std::size_t index) {
+        const float32 left_edge = index % worn_columns == 0 ? worn_origin.x
+                                                            : worn_at.high.x - ((side_pad + slot_side) * unit);
+        const float32 top_edge = worn_origin.y +
+            (static_cast<float32>(index / worn_columns) * (slot_side + slot_gap) * unit);
+        return ui::rect{{left_edge, top_edge}, {left_edge + (slot_side * unit), top_edge + (slot_side * unit)}};
     };
+    const ui::rect doll_at{
+        {worn_origin.x + ((slot_side + doll_gap) * unit), worn_origin.y},
+        {worn_at.high.x - ((side_pad + slot_side + doll_gap) * unit), worn_origin.y + (grid_height(3) * unit)},
+    };
+    if (plain_slot != nullptr) {
+        on.frame(*plain_slot, doll_at);
+    }
+    if (look.models.doll != nullptr && look.models.pieces != nullptr && !look.models.doll->is_empty()) {
+        const float32 inset = model_inset * unit;
+        const ui::rect inner{
+            {doll_at.low.x + inset, doll_at.low.y + inset}, {doll_at.high.x - inset, doll_at.high.y - inset}
+        };
+        const vec2f middle = (doll_at.low + doll_at.high) * 0.5f;
+        const float32 aside = std::clamp((input.pointer.x - middle.x) / (doll_yaw_reach * unit), -1.0f, 1.0f);
+        const float32 above = std::clamp((middle.y - input.pointer.y) / (doll_pitch_reach * unit), -1.0f, 1.0f);
+        place_showcase(
+            *look.models.doll,
+            {
+                .yaw_degrees   = -aside * doll_yaw_most,
+                .pitch_degrees = above * doll_pitch_most,
+                .zoom          = doll_zoom,
+            },
+            inner, *look.models.pieces
+        );
+        on.showcase(inner);
+    }
+
     for (std::size_t index = 0; index < shown.worn.size(); ++index) {
-        const ui::item_state state = cell(slot_at(worn_origin, worn_columns, index), shown.worn[index], empty_icons[index]);
+        const ui::item_state state = cell(worn_slot(index), shown.worn[index], empty_icons[index]);
         focused_is_worn            = focused_is_worn || (state.focused && shown.worn[index].kind != nullptr);
         if (state.chosen && shown.worn[index].kind != nullptr) {
-            chosen = {.what = inventory_choice::kind::take_off, .slot = static_cast<item_slot>(index)};
+            chosen.what = inventory_choice::kind::take_off;
+            chosen.slot = static_cast<item_slot>(index);
         }
     }
 
@@ -248,14 +320,15 @@ auto draw_inventory(
     const ui::item_state stats_state = slots.item(stats_button);
     ui::draw_button(on, *skin.atlas, skin.glyphs, stats_button, word("inventory.stats"), stats_state);
     if (stats_state.chosen) {
-        chosen = {.what = inventory_choice::kind::toggle_stats};
+        chosen.what = inventory_choice::kind::toggle_stats;
     }
 
     const vec2f bag_origin{bag_at.low.x + (side_pad * unit), bag_at.low.y + (top_pad * unit)};
     for (std::size_t index = 0; index < shown.bag.size(); ++index) {
         const ui::item_state state = cell(slot_at(bag_origin, bag_columns, index), shown.bag[index], {});
         if (state.chosen && shown.bag[index].kind != nullptr) {
-            chosen = {.what = inventory_choice::kind::wear, .bag_index = index};
+            chosen.what      = inventory_choice::kind::wear;
+            chosen.bag_index = index;
         }
     }
     slots.end();

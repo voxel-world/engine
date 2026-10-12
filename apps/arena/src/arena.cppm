@@ -122,6 +122,9 @@ private:
     std::vector<game::showcase_shape> ui_shapes_;
     std::vector<game::showcase_piece> ui_pieces_;
     float32 ui_spin_degrees_ = 0.0f;
+    game::showcase_shape ui_doll_;
+    vec3f ui_doll_centre_{0.0f, 0.0f, 0.0f};
+    float32 ui_doll_radius_ = 0.0f;
     std::vector<game::creature_mark> ui_marks_;
     game::hud_memory ui_memory_;
     ui::menu ui_buttons_;

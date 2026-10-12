@@ -175,6 +175,7 @@ struct inventory_models final {
     std::span<const showcase_shape> shapes;
     std::vector<showcase_piece>* pieces = nullptr;
     float32 spin_degrees                = 0.0f;
+    const showcase_shape* doll          = nullptr;
 };
 
 struct inventory_look final {
@@ -199,6 +200,9 @@ struct inventory_choice final {
 inline constexpr std::size_t inventory_cell_count = item_slot_count + 1 + inventory_component::bag_size;
 
 [[nodiscard]] auto read_inventory(const ecs::world& w, ecs::entity fighter) -> inventory_view;
+
+// см. docs/ui.md#кукла
+[[nodiscard]] auto read_doll(const ecs::world& w, ecs::entity fighter) -> showcase_shape;
 
 [[nodiscard]] auto draw_inventory(
     ui::canvas& on, const hud_skin& skin, ui::menu& slots, const ui::menu_input& input,

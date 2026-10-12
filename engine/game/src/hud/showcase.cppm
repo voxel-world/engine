@@ -36,6 +36,7 @@ struct showcase_view final {
     float32 yaw_degrees   = 0.0f;
     float32 pitch_degrees = 0.0f;
     float32 roll_degrees  = 0.0f;
+    float32 zoom          = 1.0f;
 };
 
 auto enclose_showcase(showcase_shape& shape) -> void;
