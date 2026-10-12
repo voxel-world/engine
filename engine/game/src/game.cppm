@@ -16,6 +16,7 @@ export import :combat.effects;
 export import :spawn.surface_placement;
 export import :spawn.fighter;
 export import :brain;
+export import :vfx;
 export import :hud.showcase;
 export import :hud;
 
@@ -25,6 +26,8 @@ import vw.world;
 export namespace vw::game {
 
 // см. docs/ENGINE.md#игра
-auto install_systems(ecs::world& world, asset::asset_storage& assets, item_catalog items = {}) -> void;
+auto install_systems(
+    ecs::world& world, asset::asset_storage& assets, item_catalog items = {}, vfx_catalog effects = {}
+) -> void;
 
 }  // namespace vw::game

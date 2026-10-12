@@ -100,7 +100,7 @@ auto particle_pool::spawn(
     retire_(slot);
     position_[slot] = seed.position;
     velocity_[slot] = seed.velocity;
-    age_[slot]      = 0.0f;
+    age_[slot]      = std::max(seed.age, 0.0f);
     kind_[slot]     = kind.index;
     look_[slot]     = seed.look;
     state_[slot]    = flying;

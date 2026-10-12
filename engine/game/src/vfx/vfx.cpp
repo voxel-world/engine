@@ -1,0 +1,394 @@
+module vw.game;
+
+import std;
+import vw.core;
+import vw.asset;
+import vw.ecs;
+import vw.world;
+
+namespace vw::game {
+
+namespace {
+
+using outcome = std::expected<void, std::string>;
+
+constexpr std::array<std::string_view, 4> shape_names{"point", "sphere", "ring", "model"};
+
+auto failure(const json::cursor& at, std::string_view message) -> std::unexpected<std::string> {
+    return std::unexpected{std::format("{}: {}", at.path(), message)};
+}
+
+auto known_fields(const json::cursor& at, std::span<const std::string_view> known, std::string_view of) -> outcome {
+    const auto fields = at.fields();
+    if (!fields) {
+        return std::unexpected{json::describe(fields.error())};
+    }
+    for (const auto& [name, field] : *fields) {
+        if (!std::ranges::contains(known, name)) {
+            return failure(field, std::format("'{}' is not a field of {}", name, of));
+        }
+    }
+    return {};
+}
+
+auto read_number(const json::cursor& at, float32& into) -> outcome {
+    if (!at.exists()) {
+        return {};
+    }
+    const auto read = at.number();
+    if (!read) {
+        return std::unexpected{json::describe(read.error())};
+    }
+    into = static_cast<float32>(*read);
+    return {};
+}
+
+auto read_range(const json::cursor& at, vfx_range& into) -> outcome {
+    if (!at.exists()) {
+        return {};
+    }
+    if (const auto single = at.number()) {
+        into = {.low = static_cast<float32>(*single), .high = static_cast<float32>(*single)};
+        return {};
+    }
+    const auto listed = at.elements();
+    if (!listed || listed->size() != 2) {
+        return failure(at, "a number or a pair of numbers, low and high");
+    }
+    const auto low  = (*listed)[0].number();
+    const auto high = (*listed)[1].number();
+    if (!low || !high || *high < *low) {
+        return failure(at, "a pair of numbers, low and high");
+    }
+    into = {.low = static_cast<float32>(*low), .high = static_cast<float32>(*high)};
+    return {};
+}
+
+auto read_count(const json::cursor& at, uint32& into, uint32 most) -> outcome {
+    if (!at.exists()) {
+        return {};
+    }
+    const auto read = at.integer();
+    if (!read || *read < 1 || *read > static_cast<int64>(most)) {
+        return failure(at, std::format("a whole number from 1 to {}", most));
+    }
+    into = static_cast<uint32>(*read);
+    return {};
+}
+
+auto read_particle(const json::cursor& from, ecs::particle_recipe& made) -> outcome {
+    constexpr std::array<std::string_view, 9> known{
+        "seconds", "fade", "size", "gravity", "drag", "bounce", "slide", "glow", "collides",
+    };
+    if (const auto checked = known_fields(from, known, "a particle"); !checked) {
+        return checked;
+    }
+    const std::array<std::pair<std::string_view, float32*>, 8> numbers{{
+        {"seconds", &made.seconds},
+        {"fade", &made.fade_seconds},
+        {"size", &made.size},
+        {"gravity", &made.gravity_scale},
+        {"drag", &made.drag_per_second},
+        {"bounce", &made.bounce},
+        {"slide", &made.slide},
+        {"glow", &made.glow},
+    }};
+    for (const auto& [name, into] : numbers) {
+        if (const auto read = read_number(from[name], *into); !read) {
+            return read;
+        }
+    }
+    if (made.seconds <= 0.0f || made.size <= 0.0f) {
+        return failure(from, "a particle lives and has a size above zero");
+    }
+    if (from["collides"].exists()) {
+        const auto flag = from["collides"].boolean();
+        if (!flag) {
+            return std::unexpected{json::describe(flag.error())};
+        }
+        made.collides = *flag;
+    }
+    return {};
+}
+
+auto read_burst(const json::cursor& from, const voxel_registry& voxels, vfx_burst& made) -> outcome {
+    constexpr std::array<std::string_view, 11> known{
+        "particle", "shape", "count", "step", "radius", "spread", "swirl", "stagger", "speed", "lift", "look",
+    };
+    constexpr uint32 most_particles = 4096;
+    constexpr uint32 most_step      = 16;
+    if (const auto checked = known_fields(from, known, "a burst"); !checked) {
+        return checked;
+    }
+    if (const auto read = read_particle(from["particle"], made.particle); !read) {
+        return read;
+    }
+    if (from["shape"].exists()) {
+        const auto name = from["shape"].string();
+        if (!name) {
+            return std::unexpected{json::describe(name.error())};
+        }
+        const auto found = std::ranges::find(shape_names, *name);
+        if (found == shape_names.end()) {
+            return failure(from["shape"], std::format("'{}' is not a shape", *name));
+        }
+        made.shape = static_cast<vfx_shape>(found - shape_names.begin());
+    }
+    if (const auto read = read_count(from["count"], made.count, most_particles); !read) {
+        return read;
+    }
+    if (const auto read = read_count(from["step"], made.step, most_step); !read) {
+        return read;
+    }
+    const std::array<std::pair<std::string_view, float32*>, 4> numbers{{
+        {"radius", &made.radius},
+        {"spread", &made.spread_degrees},
+        {"swirl", &made.swirl},
+        {"stagger", &made.stagger},
+    }};
+    for (const auto& [name, into] : numbers) {
+        if (const auto read = read_number(from[name], *into); !read) {
+            return read;
+        }
+    }
+    if (const auto read = read_range(from["speed"], made.speed); !read) {
+        return read;
+    }
+    if (const auto read = read_range(from["lift"], made.lift); !read) {
+        return read;
+    }
+    if (from["look"].exists()) {
+        const auto name = from["look"].string();
+        if (!name) {
+            return std::unexpected{json::describe(name.error())};
+        }
+        made.look = voxels.find(*name);
+        if (!made.look) {
+            return failure(from["look"], std::format("'{}' is not a voxel", *name));
+        }
+    }
+    return {};
+}
+
+auto steady_basis(const vec3f& along) -> std::pair<vec3f, vec3f> {
+    const vec3f helper = std::abs(along.y) < 0.9f ? vec3f{0.0f, 1.0f, 0.0f} : vec3f{1.0f, 0.0f, 0.0f};
+    const vec3f side   = math::normalize(math::cross(along, helper));
+    return {side, math::cross(side, along)};
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#визуальные-эффекты
+auto vfx_catalog::parse(
+    std::string_view text, const voxel_registry& voxels
+) -> std::expected<vfx_catalog, std::string> {
+    const auto document = json::parse(text);
+    if (!document) {
+        return std::unexpected{json::describe(document.error())};
+    }
+    const json::cursor root{*document};
+    const auto listed = root["effects"].fields();
+    if (!listed) {
+        return std::unexpected{json::describe(listed.error())};
+    }
+
+    vfx_catalog made;
+    for (const auto& [id, described] : *listed) {
+        const auto bursts = described.elements();
+        if (!bursts) {
+            return std::unexpected{json::describe(bursts.error())};
+        }
+        if (bursts->empty()) {
+            return failure(described, "an effect holds at least one burst");
+        }
+        vfx_effect effect;
+        effect.id = std::string{id};
+        for (const json::cursor& one : *bursts) {
+            vfx_burst burst;
+            if (const auto read = read_burst(one, voxels, burst); !read) {
+                return std::unexpected{read.error()};
+            }
+            effect.bursts.push_back(burst);
+        }
+        made.effects_.push_back(std::move(effect));
+    }
+    return made;
+}
+
+auto vfx_catalog::load(
+    const std::filesystem::path& file, const voxel_registry& voxels
+) -> std::expected<vfx_catalog, std::string> {
+    std::ifstream stream{file, std::ios::binary};
+    if (!stream) {
+        return std::unexpected{std::format("cannot open {}", file.generic_string())};
+    }
+    const std::string text{std::istreambuf_iterator<char>{stream}, {}};
+    return parse(text, voxels);
+}
+
+auto vfx_catalog::find(
+    std::string_view id
+) const -> std::optional<uint32> {
+    const auto found = std::ranges::find(effects_, id, &vfx_effect::id);
+    if (found == effects_.end()) {
+        return std::nullopt;
+    }
+    return static_cast<uint32>(found - effects_.begin());
+}
+
+vfx_system::vfx_system(
+    ecs::world& w, vfx_catalog effects
+)
+    : world_(&w)
+    , catalog_(std::move(effects)) {
+    auto& pool = world_->system<ecs::particle_system>().pool();
+    for (const vfx_effect& effect : catalog_.effects()) {
+        auto& kinds = kinds_.emplace_back();
+        for (const vfx_burst& burst : effect.bursts) {
+            kinds.push_back(pool.add_recipe(burst.particle));
+        }
+    }
+}
+
+auto vfx_system::update(float32) -> void {}
+
+auto vfx_system::unit_() -> float32 {
+    return static_cast<float32>(dice_() - std::mt19937::min()) /
+        static_cast<float32>(std::mt19937::max() - std::mt19937::min());
+}
+
+auto vfx_system::roll_(
+    const vfx_range& range
+) -> float32 {
+    return range.low + ((range.high - range.low) * unit_());
+}
+
+auto vfx_system::emit_(
+    const vfx_burst& burst, ecs::particle_kind kind, const vec3f& position, const vec3f& direction, voxel look
+) -> void {
+    world_->system<ecs::particle_system>().pool().spawn(
+        kind,
+        {
+            .position = position,
+            .velocity = (direction * roll_(burst.speed)) + vec3f{0.0f, roll_(burst.lift), 0.0f},
+            .look     = burst.look.value_or(look),
+            .age      = burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f,
+        }
+    );
+}
+
+auto vfx_system::play(
+    std::string_view id, const vfx_order& order
+) -> void {
+    if (const auto found = catalog_.find(id)) {
+        play(*found, order);
+    }
+}
+
+auto vfx_system::play(
+    uint32 effect, const vfx_order& order
+) -> void {
+    if (effect >= catalog_.effects().size()) {
+        return;
+    }
+    constexpr float32 full_turn = 2.0f * math::pi;
+    const float32 heading       = math::length(order.direction);
+    const vec3f along = heading > math::epsilon ? order.direction * (1.0f / heading) : vec3f{0.0f, 1.0f, 0.0f};
+    const auto [side, over] = steady_basis(along);
+
+    const auto& bursts = catalog_.effects()[effect].bursts;
+    for (std::size_t index = 0; index < bursts.size(); ++index) {
+        const vfx_burst& burst         = bursts[index];
+        const ecs::particle_kind kind  = kinds_[effect][index];
+        if (burst.shape == vfx_shape::model) {
+            continue;
+        }
+        for (uint32 made = 0; made < burst.count; ++made) {
+            if (burst.shape == vfx_shape::ring) {
+                const float32 angle = full_turn * unit_();
+                const vec3f outward{std::cos(angle), 0.0f, std::sin(angle)};
+                const vec3f around{-outward.z, 0.0f, outward.x};
+                world_->system<ecs::particle_system>().pool().spawn(
+                    kind,
+                    {
+                        .position = order.position + (outward * burst.radius),
+                        .velocity = (outward * roll_(burst.speed)) + (around * burst.swirl) +
+                            vec3f{0.0f, roll_(burst.lift), 0.0f},
+                        .look = burst.look.value_or(order.look),
+                        .age  = burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f,
+                    }
+                );
+                continue;
+            }
+
+            const float32 tilt = math::radians(burst.spread_degrees) * std::sqrt(unit_());
+            const float32 turn = full_turn * unit_();
+            const vec3f thrown = (along * std::cos(tilt)) +
+                (((side * std::cos(turn)) + (over * std::sin(turn))) * std::sin(tilt));
+            const vec3f from = burst.shape == vfx_shape::sphere
+                ? order.position + (thrown * (burst.radius * std::cbrt(unit_())))
+                : order.position;
+            emit_(burst, kind, from, thrown, order.look);
+        }
+    }
+}
+
+auto vfx_system::shatter(
+    uint32 effect, const asset::model& voxels, const mat4f& placement, const vec3f& push
+) -> void {
+    if (effect >= catalog_.effects().size()) {
+        return;
+    }
+    const vec3i size = voxels.size();
+    const vec3f middle = placement * vec3f{
+        static_cast<float32>(size.x) * 0.5f, static_cast<float32>(size.y) * 0.5f,
+        static_cast<float32>(size.z) * 0.5f,
+    };
+    const auto buried = [&](int32 x, int32 y, int32 z) {
+        return x > 0 && y > 0 && z > 0 && x + 1 < size.x && y + 1 < size.y && z + 1 < size.z &&
+            !voxels.is_empty(x - 1, y, z) && !voxels.is_empty(x + 1, y, z) && !voxels.is_empty(x, y - 1, z) &&
+            !voxels.is_empty(x, y + 1, z) && !voxels.is_empty(x, y, z - 1) && !voxels.is_empty(x, y, z + 1);
+    };
+
+    auto& pool         = world_->system<ecs::particle_system>().pool();
+    const auto& bursts = catalog_.effects()[effect].bursts;
+    for (std::size_t index = 0; index < bursts.size(); ++index) {
+        const vfx_burst& burst        = bursts[index];
+        const ecs::particle_kind kind = kinds_[effect][index];
+        if (burst.shape != vfx_shape::model) {
+            continue;
+        }
+        const auto step = static_cast<int32>(burst.step);
+        for (int32 z = 0; z < size.z; z += step) {
+            for (int32 y = 0; y < size.y; y += step) {
+                for (int32 x = 0; x < size.x; x += step) {
+                    const voxel own = voxels.get_voxel(x, y, z);
+                    if (own.is_empty() || buried(x, y, z)) {
+                        continue;
+                    }
+                    const vec3f at = placement * vec3f{
+                        static_cast<float32>(x) + 0.5f, static_cast<float32>(y) + 0.5f,
+                        static_cast<float32>(z) + 0.5f,
+                    };
+                    const vec3f away   = at - middle;
+                    const float32 far  = math::length(away);
+                    const vec3f thrown = far > math::epsilon ? away * (1.0f / far) : vec3f{0.0f, 1.0f, 0.0f};
+                    pool.spawn(
+                        kind,
+                        {
+                            .position = at,
+                            .velocity = (thrown * roll_(burst.speed)) + push +
+                                vec3f{0.0f, roll_(burst.lift), 0.0f},
+                            .look = burst.look.value_or(own),
+                            .age  = burst.stagger > 0.0f ? burst.stagger * unit_() : 0.0f,
+                        }
+                    );
+                }
+            }
+        }
+    }
+
+    play(effect, {.position = middle, .direction = push, .look = voxel{}});
+}
+
+}  // namespace vw::game

@@ -591,7 +591,7 @@ auto render_debug_hud(
     ImGui::TextDisabled("F8  skeleton body");
     ImGui::TextDisabled("F9  brains (%s)", thinking ? "on" : "off");
     ImGui::TextDisabled("F10 reload the interface atlas");
-    ImGui::TextDisabled("F12 trial burst of particles");
+    ImGui::TextDisabled("F12 trial effects: death, hit, sparks, dust");
     ImGui::TextDisabled("F11 interface language");
     ImGui::TextDisabled("1   warrior");
     ImGui::TextDisabled("2   archer");

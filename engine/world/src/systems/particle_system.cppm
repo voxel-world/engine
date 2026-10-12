@@ -33,6 +33,7 @@ struct particle_seed final {
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 0.0f};
     voxel look;
+    float32 age = 0.0f;
 };
 
 struct particle_stats final {

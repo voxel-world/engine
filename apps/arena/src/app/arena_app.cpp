@@ -53,7 +53,11 @@ arena_app::arena_app(
     load_assets();
 
     auto& world = get_engine().get_world();
-    game::install_systems(world, assets_, items_);
+    auto effects = game::vfx_catalog::load("assets/data/vfx.json", world.voxel_types());
+    if (!effects) {
+        log::warn("the effect catalog is refused: {}", effects.error());
+    }
+    game::install_systems(world, assets_, items_, effects ? std::move(*effects) : game::vfx_catalog{});
 
     load_input_bindings_();
     enable_class_keys_();
@@ -781,54 +785,22 @@ auto arena_app::handle_key_press(
             break;
         case plat::keyboard::keys::F12:
             if (is_player_placed_()) {
-                auto& pool = world.system<ecs::particle_system>().pool();
-                if (!trial_particles_) {
-                    trial_particles_ = std::array{
-                        pool.add_recipe({.seconds = 6.0f, .fade_seconds = 0.6f, .size = 1.6f}),
-                        pool.add_recipe({
-                            .seconds = 1.4f, .fade_seconds = 1.0f, .size = 2.4f, .gravity_scale = -0.03f,
-                            .drag_per_second = 3.0f, .collides = false,
-                        }),
-                        pool.add_recipe({
-                            .seconds = 0.6f, .fade_seconds = 0.4f, .size = 1.0f, .gravity_scale = 0.5f,
-                            .bounce = 0.5f, .glow = 1.0f,
-                        }),
-                    };
+                auto& effects    = world.system<game::vfx_system>();
+                const auto& feet = world.get<ecs::transform_component>(player_);
+                const vec3f ahead =
+                    (math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f}) * 40.0f;
+                if (const auto death = effects.find("death")) {
+                    const auto doll = game::read_doll(world, player_);
+                    const mat4f moved =
+                        math::translation_matrix(feet.get_position() + ahead) * math::rotation_matrix(feet.get_rotation());
+                    for (const auto& part : doll.parts) {
+                        effects.shatter(*death, *part.model, moved * part.local, ahead * 0.5f);
+                    }
                 }
-                const vec3f feet = world.get<ecs::transform_component>(player_).get_position();
-                const vec3f ahead = feet + vec3f{0.0f, 18.0f, 0.0f} +
-                    ((math::rotation_matrix(world.get<ecs::transform_component>(player_).get_rotation()) *
-                      vec3f{0.0f, 0.0f, 1.0f}) * 40.0f);
-                std::uniform_real_distribution<float32> unit{0.0f, 1.0f};
-                const auto around = [&](float32 speed, float32 rise) {
-                    const float32 angle = unit(item_dice_) * 2.0f * math::pi;
-                    const float32 push  = speed * (0.3f + (0.7f * unit(item_dice_)));
-                    return vec3f{std::cos(angle) * push, rise * unit(item_dice_), std::sin(angle) * push};
-                };
-                for (uint32 index = 0; index < 500; ++index) {
-                    pool.spawn(
-                        (*trial_particles_)[0],
-                        {
-                            .position = ahead, .velocity = around(90.0f, 220.0f),
-                            .look     = index % 3 == 0 ? voxels::gray[16] : voxels::red[5],
-                        }
-                    );
-                }
-                for (uint32 index = 0; index < 120; ++index) {
-                    pool.spawn(
-                        (*trial_particles_)[1],
-                        {
-                            .position = feet + vec3f{0.0f, 2.0f, 0.0f}, .velocity = around(140.0f, 30.0f),
-                            .look = voxels::gray[12],
-                        }
-                    );
-                }
-                for (uint32 index = 0; index < 60; ++index) {
-                    pool.spawn(
-                        (*trial_particles_)[2],
-                        {.position = ahead, .velocity = around(160.0f, 200.0f), .look = voxels::amber[8]}
-                    );
-                }
+                const vec3f chest = feet.get_position() + vec3f{0.0f, 16.0f, 0.0f};
+                effects.play("hit", {.position = chest + (ahead * 0.5f), .direction = ahead, .look = voxels::red[5]});
+                effects.play("sparks", {.position = chest + (ahead * 0.5f), .direction = ahead});
+                effects.play("dust_ring", {.position = feet.get_position() + vec3f{0.0f, 2.0f, 0.0f}});
             }
             break;
         case plat::keyboard::keys::F6:

@@ -1,0 +1,30 @@
+{
+  "effects": {
+    "death": [
+      {
+        "shape": "model", "step": 2, "speed": [15, 60], "lift": [20, 90], "stagger": 1.5,
+        "particle": { "seconds": 5.0, "fade": 0.8, "size": 2.0, "bounce": 0.25, "slide": 0.6 }
+      }
+    ],
+    "hit": [
+      {
+        "shape": "point", "count": 14, "spread": 35, "speed": [60, 140], "lift": [10, 60], "stagger": 0.5,
+        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
+      }
+    ],
+    "dust_ring": [
+      {
+        "shape": "ring", "count": 40, "radius": 8, "speed": [40, 90], "lift": [5, 25], "swirl": 60,
+        "look": "gray_12",
+        "particle": { "seconds": 0.9, "fade": 0.7, "size": 2.2, "gravity": -0.03, "drag": 3.0, "collides": false }
+      }
+    ],
+    "sparks": [
+      {
+        "shape": "point", "count": 18, "spread": 70, "speed": [80, 200], "lift": [0, 60],
+        "look": "amber_8",
+        "particle": { "seconds": 0.45, "fade": 0.3, "size": 0.9, "gravity": 0.5, "bounce": 0.5, "glow": 1.0 }
+      }
+    ]
+  }
+}
