@@ -192,6 +192,8 @@ auto combat_system::settle_(
         .point    = struck.point,
         .push     = struck.push,
         .ranged   = struck.ranged,
+        .manner   = struck.manner,
+        .travel   = struck.travel,
     };
 
     auto* vigor         = world_->try_get<health_component>(struck.target);
@@ -357,6 +359,8 @@ auto combat_system::update(
             .recoils           = touch.recoils,
             .unarmed           = touch.unarmed,
             .stun_seconds      = touch.stun_seconds,
+            .manner            = touch.manner,
+            .travel            = touch.travel,
         });
         if (outcome.recoils) {
             bounced_.push_back(touch.weapon);
@@ -377,6 +381,8 @@ auto combat_system::update(
             .ranged            = true,
             .root_seconds      = hit.root_seconds,
             .stun_seconds      = hit.stun_seconds,
+            .manner            = strike_manner::thrust,
+            .travel            = hit.velocity,
         }));
     }
 

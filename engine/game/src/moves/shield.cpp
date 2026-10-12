@@ -163,6 +163,7 @@ auto shield_moves_system::update(
                         .multiplier = tuning_.charge_multiplier,
                         .power      = strike_power::heavy,
                         .push       = tuning_.charge_push,
+                        .manner     = strike_manner::blunt,
                     },
                     plate_box_name
                 );

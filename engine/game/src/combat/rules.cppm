@@ -182,6 +182,8 @@ struct blow final {
     bool unarmed = false;
     float32 root_seconds = 0.0f;
     float32 stun_seconds = 0.0f;
+    strike_manner manner = strike_manner::slash;
+    vec3f travel{0.0f, 0.0f, 0.0f};
 };
 
 enum class blow_result : uint8 {
@@ -206,6 +208,8 @@ struct blow_outcome final {
     float32 push = 0.0f;
     bool ranged  = false;
     bool recoils = false;
+    strike_manner manner = strike_manner::slash;
+    vec3f travel{0.0f, 0.0f, 0.0f};
 };
 
 class combat_system final {

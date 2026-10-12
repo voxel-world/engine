@@ -184,6 +184,7 @@ auto unarmed_moves_system::update(
                 .power      = strike_power::light,
                 .recoils    = true,
                 .unarmed    = true,
+                .manner     = strike_manner::blunt,
             };
             strikes.swing(
                 body.get_hand_right(), state.hit_window_ && !with_left, state.swing_count_, weight,

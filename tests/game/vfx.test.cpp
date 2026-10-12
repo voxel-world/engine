@@ -46,7 +46,7 @@ TEST_CASE("the shipped effects are read and name their bursts", "[game][vfx]") {
     if (!shipped) {
         FAIL(shipped.error());
     }
-    for (const std::string_view id : {"death", "hit", "dust_ring", "sparks"}) {
+    for (const std::string_view id : {"death", "hit_slash", "hit_thrust", "hit_blunt", "dust_ring", "sparks"}) {
         INFO(id);
         CHECK(shipped->find(id).has_value());
     }
@@ -192,9 +192,12 @@ struct duel {
         return shown;
     }
 
-    auto strike(float32 weight) -> game::blow_outcome {
+    auto strike(
+        float32 weight, game::strike_manner manner = game::strike_manner::blunt, vec3f travel = {}
+    ) -> game::blow_outcome {
         const auto outcome = world.system<game::combat_system>().land({
             .attacker = hero, .target = bones, .action_multiplier = weight, .point = {40.0F, 14.0F, 0.0F},
+            .manner = manner, .travel = travel,
         });
         world.system<game::combat_system>().update(1.0F / 60.0F);
         world.system<game::vfx_system>().update(1.0F / 60.0F);
@@ -220,6 +223,31 @@ TEST_CASE("a wound sprays the innards of the one who was hit, back at the attack
     }
     CHECK_FALSE(fight.world.system<game::vfx_system>().is_shattered(fight.bones));
     CHECK(fight.shown_models(fight.bones) > 0);
+}
+
+TEST_CASE("a cut throws most of its spray the way the blade went, a thrust straight through", "[game][vfx]") {
+    const auto sprayed_along = [](game::strike_manner manner, vec3f travel) {
+        duel fight;
+        const auto outcome = fight.strike(0.2F, manner, travel);
+        REQUIRE(outcome.result != game::blow_result::killed);
+        REQUIRE(outcome.manner == manner);
+        const vec3f way = math::normalize(travel);
+        uint32 with     = 0;
+        for (uint32 slot = 0; slot < fight.pool().slot_count(); ++slot) {
+            const vec3f speed = fight.pool().velocity(slot);
+            with += math::dot(vec3f{speed.x, 0.0F, speed.z}, way) > 0.0F ? 1U : 0U;
+        }
+        return std::pair{with, fight.pool().stats().alive};
+    };
+
+    const auto [cut_with, cut_all] = sprayed_along(game::strike_manner::slash, {0.0F, 0.0F, 3.0F});
+    CHECK(cut_all > 10);
+    CHECK(cut_with * 3 >= cut_all * 2);
+
+    const auto [stab_with, stab_all] = sprayed_along(game::strike_manner::thrust, {2.0F, 0.0F, 0.0F});
+    CHECK(stab_all > 10);
+    CHECK(stab_with * 3 >= stab_all * 2);
+    CHECK(stab_with < stab_all);
 }
 
 TEST_CASE("the killing blow shatters the body into its own voxels and hides it until it rises", "[game][vfx]") {

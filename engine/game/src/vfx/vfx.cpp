@@ -112,8 +112,9 @@ auto read_particle(const json::cursor& from, ecs::particle_recipe& made) -> outc
 }
 
 auto read_burst(const json::cursor& from, const voxel_registry& voxels, vfx_burst& made) -> outcome {
-    constexpr std::array<std::string_view, 11> known{
+    constexpr std::array<std::string_view, 12> known{
         "particle", "shape", "count", "step", "radius", "spread", "swirl", "stagger", "speed", "lift", "look",
+        "against",
     };
     constexpr uint32 most_particles = 4096;
     constexpr uint32 most_step      = 16;
@@ -156,6 +157,13 @@ auto read_burst(const json::cursor& from, const voxel_registry& voxels, vfx_burs
     }
     if (const auto read = read_range(from["lift"], made.lift); !read) {
         return read;
+    }
+    if (from["against"].exists()) {
+        const auto flag = from["against"].boolean();
+        if (!flag) {
+            return std::unexpected{json::describe(flag.error())};
+        }
+        made.against = *flag;
     }
     if (from["look"].exists()) {
         const auto name = from["look"].string();
@@ -249,7 +257,7 @@ vfx_system::vfx_system(
         }
     }
     death_ = catalog_.find("death");
-    hit_   = catalog_.find("hit");
+    hits_  = {catalog_.find("hit_slash"), catalog_.find("hit_thrust"), catalog_.find("hit_blunt")};
 }
 
 auto vfx_system::update(float32) -> void {
@@ -288,13 +296,15 @@ auto vfx_system::answer_blows_() -> void {
             continue;
         }
         const auto* kit = world_->try_get<fighter_component>(outcome.target);
-        if (hit_ && kit != nullptr && outcome.damage > 0) {
+        const auto hit  = hits_[std::to_underlying(outcome.manner)];
+        if (hit && kit != nullptr && outcome.damage > 0) {
             play(
-                *hit_,
+                *hit,
                 {
                     .position  = outcome.point - (away * tuning_.hit_back_off),
-                    .direction = away * -1.0f,
+                    .direction = math::length(outcome.travel) > math::epsilon ? outcome.travel : away,
                     .look      = kit->get_innards(),
+                    .against   = away * -1.0f,
                 }
             );
         }
@@ -390,9 +400,14 @@ auto vfx_system::play(
         return;
     }
     constexpr float32 full_turn = 2.0f * math::pi;
-    const float32 heading       = math::length(order.direction);
-    const vec3f along = heading > math::epsilon ? order.direction * (1.0f / heading) : vec3f{0.0f, 1.0f, 0.0f};
-    const auto [side, over] = steady_basis(along);
+    const auto axis_of = [](const vec3f& asked) {
+        const float32 heading = math::length(asked);
+        return heading > math::epsilon ? asked * (1.0f / heading) : vec3f{0.0f, 1.0f, 0.0f};
+    };
+    const vec3f forward = axis_of(order.direction);
+    const vec3f back    = axis_of(order.against);
+    const auto forward_basis = steady_basis(forward);
+    const auto back_basis    = steady_basis(back);
 
     const auto& bursts = catalog_.effects()[effect].bursts;
     for (std::size_t index = 0; index < bursts.size(); ++index) {
@@ -419,6 +434,8 @@ auto vfx_system::play(
                 continue;
             }
 
+            const vec3f along       = burst.against ? back : forward;
+            const auto& [side, over] = burst.against ? back_basis : forward_basis;
             const float32 tilt = math::radians(burst.spread_degrees) * std::sqrt(unit_());
             const float32 turn = full_turn * unit_();
             const vec3f thrown = (along * std::cos(tilt)) +

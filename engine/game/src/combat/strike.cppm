@@ -25,6 +25,13 @@ enum class strike_power : uint8 {
     crushing,
 };
 
+// см. docs/ENGINE.md#смерть-и-попадание
+enum class strike_manner : uint8 {
+    slash,
+    thrust,
+    blunt,
+};
+
 enum class hurtbox_shape : uint8 {
     model,
     authored,
@@ -100,6 +107,8 @@ struct strike_touch final {
     bool recoils       = false;
     bool unarmed       = false;
     float32 stun_seconds = 0.0f;
+    strike_manner manner = strike_manner::slash;
+    vec3f travel{0.0f, 0.0f, 0.0f};
 };
 
 struct strike_weight final {
@@ -110,6 +119,7 @@ struct strike_weight final {
     bool unarmed         = false;
     float32 root_seconds = 0.0f;
     float32 stun_seconds = 0.0f;
+    strike_manner manner = strike_manner::slash;
 };
 
 struct strike_component final {

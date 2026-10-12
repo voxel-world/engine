@@ -371,6 +371,8 @@ auto strike_system::sweep_(
                 .recoils    = state.weight_.recoils,
                 .unarmed    = state.weight_.unarmed,
                 .stun_seconds = state.weight_.stun_seconds,
+                .manner     = state.weight_.manner,
+                .travel     = now.center - before.center,
             });
         }
     }

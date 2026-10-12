@@ -798,7 +798,13 @@ auto arena_app::handle_key_press(
                     }
                 }
                 const vec3f chest = feet.get_position() + vec3f{0.0f, 16.0f, 0.0f};
-                effects.play("hit", {.position = chest + (ahead * 0.5f), .direction = ahead, .look = voxels::red[5]});
+                effects.play(
+                    "hit_slash",
+                    {
+                        .position = chest + (ahead * 0.5f), .direction = {ahead.z, 0.0f, -ahead.x},
+                        .look = voxels::red[5], .against = ahead * -1.0f,
+                    }
+                );
                 effects.play("sparks", {.position = chest + (ahead * 0.5f), .direction = ahead});
                 effects.play("dust_ring", {.position = feet.get_position() + vec3f{0.0f, 2.0f, 0.0f}});
             }

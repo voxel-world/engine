@@ -6,10 +6,33 @@
         "particle": { "seconds": 5.0, "fade": 0.8, "size": 2.0, "bounce": 0.25, "slide": 0.6 }
       }
     ],
-    "hit": [
+    "hit_slash": [
       {
-        "shape": "point", "count": 14, "spread": 35, "speed": [60, 140], "lift": [10, 60], "stagger": 0.5,
+        "shape": "point", "count": 12, "spread": 28, "speed": [70, 150], "lift": [10, 50], "stagger": 0.5,
         "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
+      },
+      {
+        "shape": "point", "against": true, "count": 5, "spread": 45, "speed": [40, 90], "lift": [10, 40],
+        "stagger": 0.5,
+        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
+      }
+    ],
+    "hit_thrust": [
+      {
+        "shape": "point", "count": 10, "spread": 12, "speed": [110, 200], "lift": [0, 30], "stagger": 0.5,
+        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
+      },
+      {
+        "shape": "point", "against": true, "count": 4, "spread": 40, "speed": [40, 80], "lift": [10, 40],
+        "stagger": 0.5,
+        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
+      }
+    ],
+    "hit_blunt": [
+      {
+        "shape": "point", "against": true, "count": 5, "spread": 70, "speed": [30, 70], "lift": [10, 40],
+        "stagger": 0.4,
+        "particle": { "seconds": 1.8, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
       }
     ],
     "dust_ring": [

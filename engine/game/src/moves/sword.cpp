@@ -237,6 +237,7 @@ auto sword_moves_system::weight_of_(
                 .power      = strike_power::heavy,
                 .recoils    = true,
                 .stun_seconds = tuning_.pommel_stun_seconds,
+                .manner     = strike_manner::blunt,
             };
         case strike_kind::telegraphed_heavy:
             return {.multiplier = tuning_.telegraphed_heavy_multiplier, .power = strike_power::heavy};
@@ -251,6 +252,7 @@ auto sword_moves_system::weight_of_(
         .power      = strike_power::light,
         .push       = state.chain_step_ >= chain_length ? tuning_.finisher_push : 0.0f,
         .recoils    = true,
+        .manner     = state.chain_step_ >= chain_length ? strike_manner::thrust : strike_manner::slash,
     };
 }
 

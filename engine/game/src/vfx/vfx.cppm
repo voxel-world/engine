@@ -34,6 +34,7 @@ struct vfx_burst final {
     vfx_range speed;
     vfx_range lift;
     std::optional<voxel> look;
+    bool against = false;
 };
 
 struct vfx_effect final {
@@ -67,6 +68,7 @@ struct vfx_order final {
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f direction{0.0f, 1.0f, 0.0f};
     voxel look;
+    vec3f against{0.0f, 1.0f, 0.0f};
 };
 
 class vfx_system final {
@@ -120,7 +122,7 @@ private:
     ecs::world* world_;
     vfx_tuning tuning_;
     std::optional<uint32> death_;
-    std::optional<uint32> hit_;
+    std::array<std::optional<uint32>, 3> hits_;
     std::vector<shattered_body> shattered_;
     std::vector<ecs::entity> walk_;
     vfx_catalog catalog_;
