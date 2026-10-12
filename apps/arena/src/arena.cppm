@@ -107,6 +107,7 @@ private:
     std::optional<ui::atlas> ui_atlas_;
     ui::canvas ui_canvas_;
     std::vector<gfx::sprite_quad> ui_quads_;
+    std::vector<game::creature_mark> ui_marks_;
     std::unique_ptr<ui::font> ui_font_;
     std::optional<ui::glyph_sheet> ui_glyphs_;
     gfx::sprite_sheet ui_glyph_sheet_;

@@ -289,11 +289,15 @@ auto arena_app::draw_interface_() -> void {
     const auto shown  = ui::screen::fit({static_cast<float32>(extent.x), static_cast<float32>(extent.y)});
     ui_canvas_.begin(*ui_atlas_, shown);
 
-    const auto& world = get_engine().get_world();
-    game::draw_combat_panel(
-        ui_canvas_, {.atlas = &*ui_atlas_, .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr},
-        game::read_combat_panel(world, player_)
+    auto& world = get_engine().get_world();
+    const game::hud_skin skin{.atlas = &*ui_atlas_, .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr};
+    const auto& camera = get_engine().get_camera();
+    game::read_creature_marks(world, player_, ui_marks_);
+    game::draw_creature_marks(
+        ui_canvas_, skin, {.view_projection = camera.get_view_projection_matrix(), .eye = camera.get_position()},
+        ui_marks_
     );
+    game::draw_combat_panel(ui_canvas_, skin, game::read_combat_panel(world, player_));
 
     if (const auto* crosshair = ui_atlas_->find("crosshair")) {
         const auto size = vec2f{

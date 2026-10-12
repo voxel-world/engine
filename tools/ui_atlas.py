@@ -57,6 +57,32 @@ DODGE = [
     "...............",
 ]
 
+STUN = [
+    ".............",
+    ".....Y.......",
+    "....YWY...Y..",
+    ".....Y...YWY.",
+    "..Y.......Y..",
+    ".YWY..Y......",
+    "..Y..YWY.....",
+    "......Y......",
+    ".............",
+]
+
+CRACKED = [
+    "...........",
+    "..KKK.KKK..",
+    ".KDDD.DDDk.",
+    ".KDD.DDDDk.",
+    ".KDDD.DDDk.",
+    ".KDD.DDddk.",
+    ".KdDD.dddk.",
+    "..Kd.dddk..",
+    "...Kd.dk...",
+    "....kkk....",
+    "...........",
+]
+
 ICON_SIDE = 16
 ICON_NAMES = ["icon_whirl", "icon_pommel", "icon_charge", "icon_volley", "icon_pin", "icon_backstep"]
 
@@ -175,6 +201,23 @@ def build(icon_folder):
         pixels[3][110 + at] = (255, 255, 255, 255)
     pixels[3][113] = CLEAR
     region("crosshair", 110, 0, 7, 7)
+
+    plate(pixels, 64, 16, 8, 5, 0, [ink], WELL)
+    region("mark_bar", 64, 16, 8, 5, [1, 1, 1, 1])
+    for x in range(2):
+        pixels[16][72 + x] = (240, 124, 108, 255)
+        pixels[17][72 + x] = (204, 52, 52, 255)
+        pixels[18][72 + x] = (132, 30, 40, 255)
+        pixels[16][74 + x] = (232, 240, 248, 255)
+        pixels[17][74 + x] = (150, 176, 206, 255)
+        pixels[18][74 + x] = (92, 112, 148, 255)
+    region("mark_health", 72, 16, 2, 3)
+    region("mark_guard", 74, 16, 2, 3)
+    stamp(pixels, 80, 16, STUN, True)
+    region("icon_stun", 80, 16, 13, 9)
+
+    stamp(pixels, 96, 16, CRACKED, True)
+    region("icon_guard", 96, 16, 11, 11)
 
     stamp(pixels, 48, 16, DODGE, True)
     region("icon_dodge", 48, 16, 15, 12)

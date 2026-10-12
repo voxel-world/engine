@@ -22,6 +22,10 @@ constexpr float32 dodge_height   = 6.0f;
 constexpr float32 dodge_gap      = 2.0f;
 constexpr float32 dodge_aside    = 8.0f;
 constexpr float32 edge_margin    = 4.0f;
+constexpr float32 mark_width     = 28.0f;
+constexpr float32 mark_height    = 5.0f;
+constexpr float32 mark_lift      = 6.0f;
+constexpr float32 own_guard_gap = 2.0f;
 
 constexpr float32 slots_lift = -(edge_margin + keycap_height - keycap_overlap);
 constexpr float32 bars_lift  = slots_lift - slot_side - gap;
@@ -29,6 +33,7 @@ constexpr float32 bars_lift  = slots_lift - slot_side - gap;
 constexpr color dimmed{150, 150, 164, 255};
 constexpr color absent{84, 84, 96, 255};
 constexpr color key_text{226, 222, 208, 255};
+constexpr color broken_guard{232, 96, 88, 255};
 
 using number_buffer = std::array<char, 32>;
 
@@ -107,7 +112,106 @@ auto read_combat_panel(
             made.dodge_recharge_share = std::clamp(1.0f - (left / tuning.dodge_recharge_seconds), 0.0f, 1.0f);
         }
     }
+    const auto* own = w.try_get<guard_component>(fighter);
+    if (own != nullptr && own->get_max_durability() > 0.0f) {
+        made.guard_share  = std::clamp(own->get_durability() / own->get_max_durability(), 0.0f, 1.0f);
+        made.guard_broken = own->is_broken();
+        made.guard_shown  = own->is_raised() || own->is_broken() || made.guard_share < 1.0f;
+    }
     return made;
+}
+
+// см. docs/ui.md#полосы-над-существами
+auto read_creature_marks(
+    ecs::world& w, ecs::entity viewer, std::vector<creature_mark>& into
+) -> void {
+    into.clear();
+    w.for_each<health_component, humanoid_component, ecs::transform_component>(
+        [&](ecs::entity ent, const health_component& vigor, const humanoid_component& body,
+            const ecs::transform_component& placed) {
+            if (ent == viewer || body.is_dead() || vigor.is_spent() || vigor.get_max_health() <= 0) {
+                return;
+            }
+            creature_mark made;
+            made.health_share =
+                static_cast<float32>(vigor.get_health()) / static_cast<float32>(vigor.get_max_health());
+
+            const auto* guard = w.try_get<guard_component>(ent);
+            if (guard != nullptr && guard->get_max_durability() > 0.0f) {
+                made.guard_broken = guard->is_broken();
+                made.guard_share  = std::clamp(guard->get_durability() / guard->get_max_durability(), 0.0f, 1.0f);
+                made.has_guard    = made.guard_broken || made.guard_share < 1.0f;
+            }
+            made.stunned = body.get_stun_seconds_left() > 0.0f;
+
+            const auto* mind   = w.try_get<brain_component>(ent);
+            const bool engaged = mind != nullptr && mind->get_state() != brain_state::idle &&
+                mind->get_target().is_valid();
+            if (!engaged && !made.has_guard && !made.stunned && made.health_share >= 1.0f) {
+                return;
+            }
+
+            float32 top = 0.0f;
+            if (const auto* box = w.try_get<ecs::box_collider_component>(ent)) {
+                top = box->get_offset().y + (box->get_extents().y * 0.5f);
+            }
+            made.anchor = placed.get_shown_position() + vec3f{0.0f, top + mark_lift, 0.0f};
+            into.push_back(made);
+        }
+    );
+}
+
+auto draw_creature_marks(
+    ui::canvas& on, const hud_skin& skin, const hud_view& view, std::span<const creature_mark> marks
+) -> void {
+    if (skin.atlas == nullptr) {
+        return;
+    }
+    const auto* frame  = skin.atlas->find("mark_bar");
+    const auto* health = skin.atlas->find("mark_health");
+    const auto* guard  = skin.atlas->find("mark_guard");
+    const auto* stun   = skin.atlas->find("icon_stun");
+    if (frame == nullptr || health == nullptr) {
+        return;
+    }
+
+    const ui::screen& screen = on.shown();
+    const float32 unit       = screen.units(1.0f);
+    const vec2f size{mark_width * unit, mark_height * unit};
+    for (const creature_mark& mark : marks) {
+        if (math::length(mark.anchor - view.eye) > view.reach) {
+            continue;
+        }
+        const vec4f clip = view.view_projection * vec4f{mark.anchor.x, mark.anchor.y, mark.anchor.z, 1.0f};
+        if (clip.w <= 0.01f) {
+            continue;
+        }
+        const vec2f across{clip.x / clip.w, clip.y / clip.w};
+        if (std::abs(across.x) > 1.1f || std::abs(across.y) > 1.1f) {
+            continue;
+        }
+        const vec2f at{
+            std::round(((across.x * 0.5f) + 0.5f) * screen.extent.x),
+            std::round(((across.y * 0.5f) + 0.5f) * screen.extent.y),
+        };
+
+        const float32 left = at.x - std::round(size.x * 0.5f);
+        float32 bottom     = at.y;
+        const auto row     = [&] {
+            const ui::rect placed{{left, bottom - size.y}, {left + size.x, bottom}};
+            bottom -= size.y - unit;
+            return placed;
+        };
+        if (mark.has_guard && guard != nullptr) {
+            on.bar(*frame, *guard, row(), mark.guard_share, mark.guard_broken ? broken_guard : ui::plain_tint);
+        }
+        const ui::rect over = row();
+        on.bar(*frame, *health, over, mark.health_share);
+        if (mark.stunned && stun != nullptr) {
+            const vec2f sign{unit * static_cast<float32>(stun->size.x), unit * static_cast<float32>(stun->size.y)};
+            on.sprite(*stun, ui::place_in(over, ui::anchor::top, sign, {0.0f, -sign.y - unit}));
+        }
+    }
 }
 
 auto draw_combat_panel(
@@ -138,10 +242,11 @@ auto draw_combat_panel(
     const bool has_resource = shown.resource != resource_kind::none;
 
     const auto* health_fill = skin.atlas->find("fill_health");
+    const ui::rect health_at = screen.place(
+        ui::anchor::bottom, {bar_width, bar_height}, {has_resource ? -bar_aside : 0.0f, bars_lift}
+    );
     if (bar != nullptr && health_fill != nullptr) {
-        const ui::rect at = screen.place(
-            ui::anchor::bottom, {bar_width, bar_height}, {has_resource ? -bar_aside : 0.0f, bars_lift}
-        );
+        const ui::rect& at = health_at;
         const auto health = static_cast<float32>(shown.health);
         const auto most   = static_cast<float32>(shown.max_health);
         on.bar(*bar, *health_fill, at, share(health, most));
@@ -201,6 +306,20 @@ auto draw_combat_panel(
             );
             on.frame(*keycap, cap);
             centred(key, cap, plain);
+        }
+    }
+
+    const auto* own_frame = skin.atlas->find("mark_bar");
+    const auto* own_guard = skin.atlas->find("mark_guard");
+    if (shown.guard_shown && own_frame != nullptr && own_guard != nullptr) {
+        const ui::rect at = ui::place_in(
+            health_at, ui::anchor::top, {bar_width * unit, mark_height * unit},
+            {0.0f, -(mark_height + own_guard_gap) * unit}
+        );
+        on.bar(*own_frame, *own_guard, at, shown.guard_share, shown.guard_broken ? broken_guard : ui::plain_tint);
+        if (const auto* sign = skin.atlas->find("icon_guard")) {
+            const vec2f size{unit * static_cast<float32>(sign->size.x), unit * static_cast<float32>(sign->size.y)};
+            on.sprite(*sign, ui::place_in(at, ui::anchor::left, size, {-size.x - (own_guard_gap * unit), 0.0f}));
         }
     }
 

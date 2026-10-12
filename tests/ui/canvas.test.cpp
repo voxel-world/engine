@@ -146,6 +146,45 @@ TEST_CASE("a bar fills the share it is given, in whole interface pixels", "[ui][
     CHECK(std::fmod(filled_to(0.37F) - 3.0F, 3.0F) == Catch::Approx(0.0F).margin(0.001F));
 }
 
+TEST_CASE("the bright tip of a fill runs ahead of it and hides under the frame at full", "[ui][canvas]") {
+    const auto atlas = *ui::atlas::parse(R"({
+      "size": [32, 16],
+      "regions": {
+        "bar":  { "rect": [0, 0, 8, 8], "border": [1, 1, 1, 1] },
+        "fill": { "rect": [8, 0, 4, 6], "border": [0, 0, 1, 0] }
+      }
+    })");
+    const ui::rect into{{0.0F, 0.0F}, {22.0F, 8.0F}};
+    const auto fill_quads = [&](float32 share) {
+        ui::canvas canvas;
+        canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+        canvas.bar(*atlas.find("bar"), *atlas.find("fill"), into, share);
+        std::vector<ui::quad> made;
+        for (const ui::quad& one : canvas.quads()) {
+            if (one.uv_low.x >= 8.0F / 32.0F) {
+                made.push_back(one);
+            }
+        }
+        return made;
+    };
+
+    const auto half = fill_quads(0.5F);
+    REQUIRE(half.size() == 2);
+    CHECK(half[0].high.x == 11.0F);
+    CHECK(half[1].low.x == 11.0F);
+    CHECK(half[1].high.x == 12.0F);
+    CHECK(half[1].uv_low.x == Catch::Approx(11.0F / 32.0F));
+
+    const auto nearly = fill_quads(0.95F);
+    REQUIRE(nearly.size() == 2);
+    CHECK(nearly[1].high.x == 21.0F);
+
+    const auto full = fill_quads(1.0F);
+    REQUIRE(full.size() == 1);
+    CHECK(full[0].high.x == 21.0F);
+    CHECK(full[0].uv_high.x == Catch::Approx(11.0F / 32.0F));
+}
+
 TEST_CASE("a stamp is the sprite at the size of the interface pixel", "[ui][canvas]") {
     const auto atlas = sheet();
     ui::canvas canvas;

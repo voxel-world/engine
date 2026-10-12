@@ -104,7 +104,15 @@ auto canvas::bar(
     if (shown <= 0.0f) {
         return;
     }
-    frame(fill, {inside.low, {inside.low.x + std::min(shown, full), inside.high.y}}, tint);
+    const float32 tip = screen_.units(static_cast<float32>(fill.border.right));
+    if (shown + tip <= full) {
+        frame(fill, {inside.low, {inside.low.x + shown + tip, inside.high.y}}, tint);
+        return;
+    }
+    region body = fill;
+    body.size.x -= fill.border.right;
+    body.border.right = 0;
+    frame(body, {inside.low, {inside.low.x + std::min(shown, full), inside.high.y}}, tint);
 }
 
 // см. docs/ui.md#текст

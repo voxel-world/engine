@@ -26,6 +26,7 @@ struct ring {
 
     ring() {
         assets.load_prefab("p_humanoid", asset::asset_ref{"prefabs/p_humanoid.vox"});
+        assets.load_prefab("p_skeleton", asset::asset_ref{"prefabs/p_skeleton.vox"});
         assets.load_prefab("p_sword", asset::asset_ref{"prefabs/p_sword.vox"});
         assets.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
         assets.load_prefab("p_bow", asset::asset_ref{"prefabs/p_bow.vox"});
@@ -139,7 +140,7 @@ TEST_CASE("the panel puts health left of the resource and slots under them", "[g
         return over;
     };
 
-    CHECK(spread({72.0F, 0.0F}, {76.0F, 10.0F}) == ui::rect{{261.0F, 304.0F}, {288.0F, 318.0F}});
+    CHECK(spread({72.0F, 0.0F}, {76.0F, 10.0F}) == ui::rect{{261.0F, 304.0F}, {289.0F, 318.0F}});
     CHECK(spread({80.0F, 0.0F}, {84.0F, 10.0F}) == ui::rect{{325.0F, 304.0F}, {379.0F, 318.0F}});
     CHECK(std::ranges::none_of(quads, [](const ui::quad& one) { return one.high.y > 360.0F; }));
     CHECK(std::ranges::none_of(quads, [](const ui::quad& one) { return one.sheet == ui::sheet_kind::glyphs; }));
@@ -185,4 +186,85 @@ TEST_CASE("dodge charges fill a bar left of the slots, and a full bar is hidden"
     const auto full = drawn(shown);
     CHECK(full.size() < quads.size());
     CHECK(std::ranges::none_of(full, [](const ui::quad& one) { return one.high.x <= 272.0F; }));
+}
+
+// см. docs/ui.md#полосы-над-существами
+TEST_CASE("a creature gets a mark only once a fight has touched it", "[game][hud]") {
+    ring stand;
+    auto& fighters = stand.world.system<game::fighter_system>();
+    auto& combat   = stand.world.system<game::combat_system>();
+    const ecs::entity other = fighters.spawn(game::skeleton_recipe);
+
+    std::vector<game::creature_mark> marks;
+    game::read_creature_marks(stand.world, stand.fighter, marks);
+    CHECK(marks.empty());
+
+    combat.shield(other, 5.0F, 40.0F);
+    game::read_creature_marks(stand.world, stand.fighter, marks);
+    CHECK(marks.empty());
+
+    REQUIRE(combat.hold_guard(other, true));
+    game::read_creature_marks(stand.world, stand.fighter, marks);
+    CHECK(marks.empty());
+
+    REQUIRE(combat.break_guard(other));
+    game::read_creature_marks(stand.world, stand.fighter, marks);
+    REQUIRE(marks.size() == 1);
+    CHECK(marks[0].has_guard);
+    CHECK(marks[0].guard_broken);
+    CHECK(marks[0].health_share == 1.0F);
+    CHECK(marks[0].stunned);
+
+    game::read_creature_marks(stand.world, other, marks);
+    CHECK(marks.empty());
+}
+
+TEST_CASE("the own guard bar shows while the shield is up or worn", "[game][hud]") {
+    ring stand;
+    auto& combat = stand.world.system<game::combat_system>();
+    CHECK_FALSE(stand.panel().guard_shown);
+
+    combat.shield(stand.fighter, 5.0F, 40.0F);
+    CHECK_FALSE(stand.panel().guard_shown);
+    CHECK(stand.panel().guard_share == 1.0F);
+
+    REQUIRE(combat.hold_guard(stand.fighter, true));
+    CHECK(stand.panel().guard_shown);
+
+    const auto calm = drawn(game::combat_panel{.max_health = 1});
+    const auto held = drawn(game::combat_panel{.max_health = 1, .guard_share = 0.5F, .guard_shown = true});
+    CHECK(held.size() > calm.size());
+    CHECK(std::ranges::any_of(held, [](const ui::quad& one) {
+        return covers(one, {291.0F, 296.0F}, {320.0F, 299.0F});
+    }));
+}
+
+TEST_CASE("a mark sits over the creature on the screen, shield under health", "[game][hud]") {
+    std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
+    const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    const auto atlas = *ui::atlas::parse(layout);
+    ui::canvas canvas;
+    canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+
+    mat4f straight;
+    for (int32 at = 0; at < 4; ++at) {
+        straight[at, at] = 1.0F;
+    }
+    const game::hud_view view{.view_projection = straight, .eye = {0.0F, 0.0F, 0.0F}, .reach = 10.0F};
+    const std::array<game::creature_mark, 3> marks{{
+        {.anchor = {0.0F, 0.0F, 0.5F}, .health_share = 1.0F, .guard_share = 1.0F, .has_guard = true},
+        {.anchor = {0.0F, 0.0F, 50.0F}},
+        {.anchor = {3.0F, 0.0F, 0.5F}},
+    }};
+    game::draw_creature_marks(canvas, {.atlas = &atlas}, view, marks);
+
+    const auto quads = canvas.quads();
+    REQUIRE_FALSE(quads.empty());
+    CHECK(std::ranges::any_of(quads, [](const ui::quad& one) {
+        return covers(one, {307.0F, 176.0F}, {333.0F, 179.0F});
+    }));
+    CHECK(std::ranges::any_of(quads, [](const ui::quad& one) {
+        return covers(one, {307.0F, 172.0F}, {333.0F, 175.0F});
+    }));
+    CHECK(std::ranges::all_of(quads, [](const ui::quad& one) { return one.low.x >= 306.0F && one.high.x <= 334.0F; }));
 }
