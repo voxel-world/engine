@@ -211,6 +211,10 @@ public:
         return tuning_;
     }
 
+    [[nodiscard]] auto tuning() const -> const sword_tuning& {
+        return tuning_;
+    }
+
 private:
     static auto read_events_(
         sword_moves_component& state, const ecs::animation_player_component& layers

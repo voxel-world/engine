@@ -156,6 +156,10 @@ public:
         return tuning_;
     }
 
+    [[nodiscard]] auto tuning() const -> const bow_tuning& {
+        return tuning_;
+    }
+
 private:
     enum class bow_chore : uint8 {
         nock,

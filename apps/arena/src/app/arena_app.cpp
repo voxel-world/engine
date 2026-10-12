@@ -289,47 +289,13 @@ auto arena_app::draw_interface_() -> void {
     const auto shown  = ui::screen::fit({static_cast<float32>(extent.x), static_cast<float32>(extent.y)});
     ui_canvas_.begin(*ui_atlas_, shown);
 
-    const auto* bar       = ui_atlas_->find("bar");
-    const auto* health    = ui_atlas_->find("fill_health");
-    const auto* energy    = ui_atlas_->find("fill_energy");
-    const auto* rage      = ui_atlas_->find("fill_rage");
-    const auto* slot      = ui_atlas_->find("slot");
-    const auto* crosshair = ui_atlas_->find("crosshair");
-
     const auto& world = get_engine().get_world();
-    const game::fighter_view fighter{world, player_};
-    const auto share = [](float32 value, float32 most) { return most > 0.0f ? value / most : 0.0f; };
+    game::draw_combat_panel(
+        ui_canvas_, {.atlas = &*ui_atlas_, .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr},
+        game::read_combat_panel(world, player_)
+    );
 
-    constexpr float32 gap        = 4.0f;
-    constexpr float32 slot_side  = 16.0f;
-    constexpr float32 bar_width  = 64.0f;
-    constexpr float32 bar_height = 12.0f;
-    constexpr float32 margin     = 6.0f;
-
-    const float32 bars_lift = -(margin + slot_side + gap);
-    const float32 bar_aside = (bar_width + gap) * 0.5f;
-    if (bar != nullptr && health != nullptr) {
-        ui_canvas_.bar(
-            *bar, *health, shown.place(ui::anchor::bottom, {bar_width, bar_height}, {-bar_aside, bars_lift}),
-            share(
-                static_cast<float32>(fighter.vigor().get_health()),
-                static_cast<float32>(fighter.vigor().get_max_health())
-            )
-        );
-    }
-    const auto* resource = fighter.resource().get_kind() == game::resource_kind::rage ? rage : energy;
-    if (bar != nullptr && resource != nullptr) {
-        ui_canvas_.bar(
-            *bar, *resource, shown.place(ui::anchor::bottom, {bar_width, bar_height}, {bar_aside, bars_lift}),
-            share(fighter.resource().get_value(), fighter.resource().get_max())
-        );
-    }
-    if (slot != nullptr) {
-        for (const float32 aside : {-(slot_side + gap), 0.0f, slot_side + gap}) {
-            ui_canvas_.frame(*slot, shown.place(ui::anchor::bottom, {slot_side, slot_side}, {aside, -margin}));
-        }
-    }
-    if (crosshair != nullptr) {
+    if (const auto* crosshair = ui_atlas_->find("crosshair")) {
         const auto size = vec2f{
             static_cast<float32>(crosshair->size.x), static_cast<float32>(crosshair->size.y)
         };
@@ -337,48 +303,14 @@ auto arena_app::draw_interface_() -> void {
     }
 
     if (ui_glyphs_) {
-        const auto centred = [&](std::string_view line, const ui::rect& within, const ui::text_style& style) {
-            const vec2f size = ui_canvas_.measure(*ui_font_, line, style);
-            ui_canvas_.text(*ui_glyphs_, line, ui::place_in(within, ui::anchor::centre, size).low, style);
-        };
-
-        const auto bar_at = [&](float32 aside) {
-            return shown.place(ui::anchor::bottom, {bar_width, bar_height}, {aside, bars_lift});
-        };
-        centred(
-            std::format("{} / {}", fighter.vigor().get_health(), fighter.vigor().get_max_health()),
-            bar_at(-bar_aside), {}
-        );
-        centred(
-            std::format("{:.0f} / {:.0f}", fighter.resource().get_value(), fighter.resource().get_max()),
-            bar_at(bar_aside), {}
-        );
-
-        constexpr std::array<std::string_view, 3> keys{"Q", "E", "R"};
-        for (std::size_t at = 0; at < keys.size(); ++at) {
-            const float32 aside = (static_cast<float32>(at) - 1.0f) * (slot_side + gap);
-            centred(
-                keys[at], shown.place(ui::anchor::bottom, {slot_side, slot_side}, {aside, -margin}), {}
-            );
-        }
-
-        const std::string_view sample = ui_words_.get("demo.scripts");
-        ui_canvas_.text(
-            *ui_glyphs_, sample,
-            shown.place(ui::anchor::top, ui_canvas_.measure(*ui_font_, sample) * (1.0f / shown.units(1.0f)), {0.0f, 4.0f}).low
-        );
-        const std::string named = std::format(
-            "{}: {}  ·  {}: {}", ui_words_.get("language.name"), "F11", ui_words_.get("hud.health"),
-            ui_words_.get(fighter.resource().get_kind() == game::resource_kind::rage ? "hud.rage" : "hud.energy")
-        );
+        const std::string_view named = ui_words_.get("language.name");
         ui_canvas_.text(
             *ui_glyphs_, named,
             shown.place(
-                ui::anchor::top,
-                ui_canvas_.measure(*ui_font_, named, {.bold = true}) * (1.0f / shown.units(1.0f)),
-                {0.0f, 20.0f}
+                ui::anchor::top_right, ui_canvas_.measure(*ui_font_, named) * (1.0f / shown.units(1.0f)),
+                {-4.0f, 4.0f}
             ).low,
-            {.fill = color{248, 220, 132, 255}, .bold = true}
+            {.fill = color{248, 220, 132, 255}}
         );
     }
 

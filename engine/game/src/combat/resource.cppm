@@ -74,6 +74,10 @@ struct cooldown_component final {
         return left_[std::to_underlying(slot)];
     }
 
+    [[nodiscard]] auto get_seconds_full(ability_slot slot) const -> float32 {
+        return full_[std::to_underlying(slot)];
+    }
+
     [[nodiscard]] auto is_ready(ability_slot slot) const -> bool {
         return left_[std::to_underlying(slot)] <= 0.0f;
     }
@@ -82,6 +86,7 @@ private:
     friend class resource_system;
 
     std::array<float32, ability_slot_count> left_{};
+    std::array<float32, ability_slot_count> full_{};
 };
 
 class resource_system final {

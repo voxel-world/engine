@@ -186,6 +186,7 @@ add_executable(game_tests
     game/bow.test.cpp
     game/projectile.test.cpp
     game/sword.test.cpp
+    game/hud.test.cpp
 )
 
 target_link_libraries(game_tests PRIVATE
@@ -194,6 +195,7 @@ target_link_libraries(game_tests PRIVATE
     vw_ecs
     vw_world
     vw_game
+    vw_ui
     Catch2::Catch2WithMain
 )
 

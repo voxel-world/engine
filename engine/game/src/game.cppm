@@ -13,6 +13,7 @@ export import :combat.resource;
 export import :spawn.surface_placement;
 export import :spawn.fighter;
 export import :brain;
+export import :hud;
 
 import vw.asset;
 import vw.world;

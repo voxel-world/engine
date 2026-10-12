@@ -49,7 +49,7 @@ world`, `platform` стоит между `core` и `gfx`. `vw.net` зависи�
 | `vw.asset` | `model/`, `anim/`, `serial/` |
 | `vw.ecs` | плоско: четыре юнита |
 | `vw.world` | `scene/`, `components/`, `systems/`, `grid/`, `light/`, `spatial/` |
-| `vw.game` | по слоям бойца: `input/`, `control/`, `humanoid/`, `equipment/`, `moves/`, `combat/`, `spawn/` |
+| `vw.game` | по слоям бойца: `input/`, `control/`, `humanoid/`, `equipment/`, `moves/`, `combat/`, `spawn/`, `brain/`; HUD боя — `hud/` ([`ui.md`](ui.md#hud-боя)) |
 | `vw.platform` | `input/`, `window/` |
 | `vw.gfx` | `camera/`, `resource/`, `render/`, `debug/`, `engine/` |
 

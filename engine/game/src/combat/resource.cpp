@@ -77,6 +77,7 @@ auto resource_system::pay(
     }
     if (auto* waits = world_->try_get<cooldown_component>(fighter)) {
         waits->left_[std::to_underlying(slot)] = std::max(cooldown_seconds, 0.0f);
+        waits->full_[std::to_underlying(slot)] = std::max(cooldown_seconds, 0.0f);
     }
     return true;
 }

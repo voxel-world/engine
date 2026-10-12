@@ -110,6 +110,10 @@ public:
         return tuning_;
     }
 
+    [[nodiscard]] auto tuning() const -> const dodge_tuning& {
+        return tuning_;
+    }
+
 private:
     ecs::world* world_;
     dodge_tuning tuning_;

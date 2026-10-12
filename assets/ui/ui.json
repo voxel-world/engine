@@ -1,12 +1,23 @@
 {
-  "size": [64, 64],
+  "size": [128, 64],
   "regions": {
-    "panel":       { "rect": [0, 0, 24, 24],   "border": [4, 4, 4, 4] },
-    "bar":         { "rect": [24, 0, 24, 8],   "border": [1, 1, 1, 1] },
-    "fill_health": { "rect": [24, 8, 8, 8],    "border": [1, 1, 1, 1] },
-    "fill_energy": { "rect": [32, 8, 8, 8],    "border": [1, 1, 1, 1] },
-    "fill_rage":   { "rect": [40, 8, 8, 8],    "border": [1, 1, 1, 1] },
-    "slot":        { "rect": [24, 16, 16, 16], "border": [2, 2, 2, 2] },
-    "crosshair":   { "rect": [4, 40, 7, 7] }
+    "panel": {"rect": [0, 0, 24, 24], "border": [4, 4, 4, 4]},
+    "slot": {"rect": [24, 0, 24, 24], "border": [4, 4, 4, 4]},
+    "bar": {"rect": [48, 0, 24, 14], "border": [3, 2, 3, 2]},
+    "fill_health": {"rect": [72, 0, 4, 10], "border": [1, 3, 1, 3]},
+    "fill_energy": {"rect": [76, 0, 4, 10], "border": [1, 3, 1, 3]},
+    "fill_rage": {"rect": [80, 0, 4, 10], "border": [1, 3, 1, 3]},
+    "veil": {"rect": [84, 0, 4, 4]},
+    "pip": {"rect": [88, 0, 8, 6], "border": [2, 2, 2, 2]},
+    "pip_fill": {"rect": [96, 0, 2, 2]},
+    "keycap": {"rect": [100, 0, 9, 11], "border": [3, 3, 3, 3]},
+    "crosshair": {"rect": [110, 0, 7, 7]},
+    "icon_dodge": {"rect": [48, 16, 15, 12]},
+    "icon_whirl": {"rect": [0, 32, 16, 16]},
+    "icon_pommel": {"rect": [16, 32, 16, 16]},
+    "icon_charge": {"rect": [32, 32, 16, 16]},
+    "icon_volley": {"rect": [48, 32, 16, 16]},
+    "icon_pin": {"rect": [64, 32, 16, 16]},
+    "icon_backstep": {"rect": [80, 32, 16, 16]}
   }
 }

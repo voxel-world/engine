@@ -27,6 +27,7 @@ target_sources(vw_game
             src/spawn/fighter.cppm
             src/brain/path.cppm
             src/brain/brain.cppm
+            src/hud/hud.cppm
     PRIVATE
         src/game.cpp
         src/input/mapper.cpp
@@ -48,9 +49,10 @@ target_sources(vw_game
         src/spawn/fighter.cpp
         src/brain/path.cpp
         src/brain/brain.cpp
+        src/hud/hud.cpp
 )
 
-target_link_libraries(vw_game PUBLIC vw_core vw_asset vw_ecs vw_world)
+target_link_libraries(vw_game PUBLIC vw_core vw_asset vw_ecs vw_world vw_ui)
 target_compile_features(vw_game PUBLIC cxx_std_23)
 vw_use_std_module(vw_game)
 vw_set_warnings(vw_game)

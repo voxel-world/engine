@@ -1,0 +1,209 @@
+import json
+import os
+import struct
+import sys
+import zlib
+
+from PIL import Image
+
+WIDTH = 128
+HEIGHT = 64
+
+CLEAR = (0, 0, 0, 0)
+INK = (16, 14, 20, 255)
+TRIM_LIGHT = (226, 208, 160, 255)
+TRIM = (176, 150, 100, 255)
+TRIM_DARK = (112, 90, 58, 255)
+WELL = (26, 24, 32, 255)
+WELL_SHADE = (18, 16, 22, 255)
+IRON = (62, 58, 74, 255)
+IRON_LIGHT = (96, 90, 112, 255)
+IRON_DARK = (40, 36, 48, 255)
+
+INKS = {
+    ".": CLEAR,
+    "o": INK,
+    "W": (246, 248, 252, 255),
+    "S": (196, 206, 222, 255),
+    "s": (122, 134, 156, 255),
+    "K": (120, 146, 150, 255),
+    "k": (76, 98, 106, 255),
+    "D": (132, 80, 72, 255),
+    "d": (84, 48, 56, 255),
+    "B": (150, 92, 62, 255),
+    "b": (98, 52, 48, 255),
+    "R": (214, 72, 58, 255),
+    "r": (140, 36, 40, 255),
+    "Y": (250, 224, 136, 255),
+    "A": (234, 170, 56, 255),
+    "C": (140, 196, 248, 255),
+    "c": (64, 128, 216, 255),
+    "n": (36, 72, 140, 255),
+    "F": (232, 228, 214, 255),
+}
+
+DODGE = [
+    "...............",
+    ".....KKKKK.....",
+    ".....BBBBb.....",
+    ".CCCCBBBBb.....",
+    ".....BBBBb.....",
+    "..CCCBBBBb.....",
+    ".....BBBBBb....",
+    "CCCCCBBBBBBBB..",
+    ".....BBBBBBBBb.",
+    ".....bbbbbbbbb.",
+    "...............",
+    "...............",
+]
+
+ICON_SIDE = 16
+ICON_NAMES = ["icon_whirl", "icon_pommel", "icon_charge", "icon_volley", "icon_pin", "icon_backstep"]
+
+
+def plate(pixels, x0, y0, width, height, chamfer, rings, well):
+    for y in range(height):
+        for x in range(width):
+            near_x = min(x, width - 1 - x)
+            near_y = min(y, height - 1 - y)
+            ring = min(near_x, near_y, near_x + near_y - chamfer)
+            if ring < 0:
+                continue
+            lit = y < height / 2 if near_y <= near_x else x < width / 2
+            if ring < len(rings):
+                tone = rings[ring]
+                pixels[y0 + y][x0 + x] = tone[0] if lit else tone[1]
+            else:
+                pixels[y0 + y][x0 + x] = well
+
+
+def stamp(pixels, x0, y0, rows, edged):
+    height = len(rows)
+    width = len(rows[0])
+    for y, row in enumerate(rows):
+        assert len(row) == width, (row, width)
+        for x, sign in enumerate(row):
+            if sign != ".":
+                pixels[y0 + y][x0 + x] = INKS[sign]
+    if not edged:
+        return
+    for y in range(height):
+        for x in range(width):
+            if rows[y][x] != ".":
+                continue
+            beside = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+            if any(0 <= bx < width and 0 <= by < height and rows[by][bx] != "." for bx, by in beside):
+                pixels[y0 + y][x0 + x] = INK
+
+
+def fill(pixels, x0, y0, light, body, dark, tip):
+    tones = [light, light, body, body, body, body, body, dark, dark, dark]
+    for y, tone in enumerate(tones):
+        for x in range(4):
+            pixels[y0 + y][x0 + x] = tip if x == 3 and 0 < y < 9 else tone
+    pixels[y0][x0 + 3] = light
+    pixels[y0 + 9][x0 + 3] = dark
+
+
+def png(pixels):
+    raw = b"".join(b"\x00" + b"".join(bytes(p) for p in row) for row in pixels)
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    head = struct.pack(">IIBBBBB", len(pixels[0]), len(pixels), 8, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+
+def build(icon_folder):
+    pixels = [[CLEAR for _ in range(WIDTH)] for _ in range(HEIGHT)]
+    regions = {}
+
+    def region(name, x, y, width, height, border=None):
+        regions[name] = {"rect": [x, y, width, height]}
+        if border is not None:
+            regions[name]["border"] = border
+
+    ink = (INK, INK)
+    gold = (TRIM_LIGHT, TRIM_DARK)
+
+    plate(pixels, 0, 0, 24, 24, 2, [ink, gold, ink], (38, 34, 46, 236))
+    region("panel", 0, 0, 24, 24, [4, 4, 4, 4])
+
+    plate(pixels, 24, 0, 24, 24, 2, [ink, gold, ink], WELL)
+    for x in range(27, 45):
+        pixels[3][x] = WELL_SHADE
+    for y in range(3, 21):
+        pixels[y][27] = WELL_SHADE
+    region("slot", 24, 0, 24, 24, [4, 4, 4, 4])
+
+    plate(pixels, 48, 0, 24, 14, 1, [ink, gold], WELL)
+    for y in range(2, 12):
+        pixels[y][50] = TRIM
+        pixels[y][69] = TRIM
+    for x in range(51, 69):
+        pixels[2][x] = WELL_SHADE
+    region("bar", 48, 0, 24, 14, [3, 2, 3, 2])
+
+    fill(pixels, 72, 0, (240, 124, 108, 255), (204, 52, 52, 255), (132, 30, 40, 255), (248, 172, 152, 255))
+    region("fill_health", 72, 0, 4, 10, [1, 3, 1, 3])
+    fill(pixels, 76, 0, (150, 204, 250, 255), (68, 134, 222, 255), (38, 76, 150, 255), (200, 230, 255, 255))
+    region("fill_energy", 76, 0, 4, 10, [1, 3, 1, 3])
+    fill(pixels, 80, 0, (250, 224, 136, 255), (236, 172, 56, 255), (160, 104, 30, 255), (255, 244, 196, 255))
+    region("fill_rage", 80, 0, 4, 10, [1, 3, 1, 3])
+
+    for y in range(4):
+        for x in range(4):
+            pixels[y][84 + x] = (10, 8, 14, 184)
+    region("veil", 84, 0, 4, 4)
+
+    plate(pixels, 88, 0, 8, 6, 0, [ink, (IRON_LIGHT, IRON_DARK)], WELL)
+    region("pip", 88, 0, 8, 6, [2, 2, 2, 2])
+    for x in range(2):
+        pixels[0][96 + x] = (188, 224, 252, 255)
+        pixels[1][96 + x] = (188, 224, 252, 255)
+    region("pip_fill", 96, 0, 2, 2)
+
+    plate(pixels, 100, 0, 9, 11, 1, [ink], IRON)
+    for x in range(102, 107):
+        pixels[1][x] = IRON_LIGHT
+        pixels[9][x] = IRON_DARK
+    region("keycap", 100, 0, 9, 11, [3, 3, 3, 3])
+
+    for at in range(7):
+        pixels[at][113] = (255, 255, 255, 255)
+        pixels[3][110 + at] = (255, 255, 255, 255)
+    pixels[3][113] = CLEAR
+    region("crosshair", 110, 0, 7, 7)
+
+    stamp(pixels, 48, 16, DODGE, True)
+    region("icon_dodge", 48, 16, 15, 12)
+
+    for index, name in enumerate(ICON_NAMES):
+        path = os.path.join(icon_folder, name + ".png")
+        if not os.path.exists(path):
+            continue
+        drawn = Image.open(path).convert("RGBA")
+        assert drawn.size == (ICON_SIDE, ICON_SIDE), (path, drawn.size)
+        for y in range(ICON_SIDE):
+            for x in range(ICON_SIDE):
+                pixels[32 + y][index * ICON_SIDE + x] = drawn.getpixel((x, y))
+        region(name, index * ICON_SIDE, 32, ICON_SIDE, ICON_SIDE)
+
+    return pixels, regions
+
+
+def main():
+    pixels, regions = build(sys.argv[3])
+    with open(sys.argv[1], "wb") as out:
+        out.write(png(pixels))
+    lines = ["{", '  "size": [%d, %d],' % (WIDTH, HEIGHT), '  "regions": {']
+    rows = ['    "%s": %s' % (name, json.dumps(body)) for name, body in regions.items()]
+    lines.append(",\n".join(rows))
+    lines += ["  }", "}", ""]
+    with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as out:
+        out.write("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

@@ -75,6 +75,10 @@ public:
         return tuning_;
     }
 
+    [[nodiscard]] auto tuning() const -> const shield_tuning& {
+        return tuning_;
+    }
+
 private:
     ecs::world* world_;
     shield_tuning tuning_;
