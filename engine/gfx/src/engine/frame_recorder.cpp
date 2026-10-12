@@ -231,6 +231,64 @@ auto write_trace_row(
     out << line << '\n';
 }
 
+trace_sink::~trace_sink() {
+    close();
+}
+
+auto trace_sink::open(
+    const std::string& path
+) -> bool {
+    file_.open(path);
+    if (!file_) {
+        return false;
+    }
+    open_   = true;
+    writer_ = std::jthread{[this](const std::stop_token& stopping) {
+        while (true) {
+            std::string taken;
+            {
+                std::unique_lock lock{guard_};
+                wake_.wait(lock, stopping, [this] { return !handed_.empty(); });
+                taken.swap(handed_);
+            }
+            if (taken.empty()) {
+                return;
+            }
+            file_ << taken;
+            file_.flush();
+        }
+    }};
+    return true;
+}
+
+auto trace_sink::hand_over() -> void {
+    if (!open_) {
+        return;
+    }
+    std::string fresh = std::move(rows_).str();
+    rows_.str({});
+    if (fresh.empty()) {
+        return;
+    }
+    {
+        const std::scoped_lock lock{guard_};
+        handed_ += fresh;
+    }
+    wake_.notify_one();
+}
+
+auto trace_sink::close() -> void {
+    if (!open_) {
+        return;
+    }
+    hand_over();
+    writer_.request_stop();
+    writer_.join();
+    file_ << handed_;
+    file_.close();
+    open_ = false;
+}
+
 auto frame_recorder::write_series(std::ostream& out) const -> void {
     constexpr std::array counters{
         stage_desc{"light_bricks", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_bricks); }},

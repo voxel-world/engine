@@ -34,6 +34,40 @@ auto write_trace_row(
     std::span<const trace_extra> extras
 ) -> void;
 
+// см. docs/optimization.md#трасса-кадров
+class trace_sink final {
+public:
+    trace_sink() = default;
+    ~trace_sink();
+
+    trace_sink(const trace_sink&)                    = delete;
+    auto operator=(const trace_sink&) -> trace_sink& = delete;
+    trace_sink(trace_sink&&)                         = delete;
+    auto operator=(trace_sink&&) -> trace_sink&      = delete;
+
+    [[nodiscard]] auto open(const std::string& path) -> bool;
+    auto close() -> void;
+
+    [[nodiscard]] auto is_open() const -> bool {
+        return open_;
+    }
+
+    [[nodiscard]] auto rows() -> std::ostream& {
+        return rows_;
+    }
+
+    auto hand_over() -> void;
+
+private:
+    std::ofstream file_;
+    std::ostringstream rows_;
+    std::mutex guard_;
+    std::condition_variable_any wake_;
+    std::string handed_;
+    std::jthread writer_;
+    bool open_ = false;
+};
+
 class frame_recorder final {
 public:
     explicit frame_recorder(uint32 capacity);

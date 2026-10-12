@@ -18,11 +18,12 @@ namespace vw::gfx {
 
 renderer::renderer(
     vulkan_context& context, window& window, const voxel_registry& registry, vw::job_system& jobs,
-    uint32 wanted_msaa_samples
+    uint32 wanted_msaa_samples, present_pace pace
 )
     : context_(&context)
     , window_(&window)
     , wanted_msaa_samples_(wanted_msaa_samples)
+    , present_pace_(pace)
     , mesh_pool_(registry, jobs)
     , voxel_registry_(&registry) {
     vertex_shader_ =
@@ -970,7 +971,10 @@ auto renderer::create_swapchain() -> void {
     vk::SurfaceFormatKHR surface_format = choose_swap_surface_format(swapchain_support.formats);
     vk::Extent2D extent                 = choose_swap_extent(swapchain_support.capabilities);
 
-    present_mode_ = choose_swap_present_mode(swapchain_support.present_modes);
+    // см. docs/rendering.md#режим-показа
+    present_mode_ = present_pace_ == gfx::present_pace::display
+        ? vk::PresentModeKHR::eFifo
+        : choose_swap_present_mode(swapchain_support.present_modes);
 
     uint32 image_count = swapchain_support.capabilities.minImageCount + 1;
     if (swapchain_support.capabilities.maxImageCount > 0 &&

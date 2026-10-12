@@ -13,6 +13,9 @@ inline constexpr std::array<std::string_view, 2> render_mode_names{"lit", "wiref
 
 inline constexpr uint32 msaa_sample_count = 4;
 
+// см. docs/rendering.md#режим-показа
+enum class present_pace : uint8 { unbound, display };
+
 enum class quality_tier : uint8 { low, medium, high };
 
 inline constexpr std::array<std::string_view, 3> quality_tier_names{"low", "medium", "high"};

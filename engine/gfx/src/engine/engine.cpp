@@ -38,8 +38,7 @@ engine::engine(
     }
 
     if (!bench_.trace_path.empty()) {
-        trace_.open(bench_.trace_path);
-        if (!trace_) {
+        if (!trace_.open(bench_.trace_path)) {
             log::error(lc_bench_, "cannot write frame trace to {}", bench_.trace_path);
         }
     }
@@ -48,7 +47,8 @@ engine::engine(
     window_         = std::make_unique<window>(width, height, title);
     vulkan_context_ = std::make_unique<vulkan_context>(*window_);
     renderer_       = std::make_unique<renderer_type>(
-        *vulkan_context_, *window_, voxel_registry_, *jobs_, msaa_samples);
+        *vulkan_context_, *window_, voxel_registry_, *jobs_, msaa_samples,
+        bench_.waits_for_display ? present_pace::display : present_pace::unbound);
     camera_ =
         std::make_unique<camera>(45.0f, static_cast<float>(width) / static_cast<float>(height));
     world_      = std::make_unique<world_type>(voxel_registry_);
@@ -124,6 +124,10 @@ auto engine::main_loop() -> void {
 
     while (running_ && !window_->should_close()) {
         frame_start_time_ = std::chrono::high_resolution_clock::now();
+        if (frame_index_ > 0) {
+            stats_.between_frames_ms =
+                std::chrono::duration<float32, std::milli>(frame_start_time_ - frame_end_time_).count();
+        }
 
         auto current_time = std::chrono::high_resolution_clock::now();
         auto delta_time   = std::chrono::duration<float>(current_time - last_frame_time_).count();
@@ -133,13 +137,14 @@ auto engine::main_loop() -> void {
             delta_time = bench_.fixed_delta_seconds;
         }
 
-        window_->poll_events();
+        stats_.poll_events_ms = measure_ms([&] { window_->poll_events(); });
 
         const bool presented = render(delta_time);
 
         update_stats();
         last_frame_time_ = current_time;
         ++frame_index_;
+        note_hitch_();
 
         if (bench_.enabled() && presented) {
             bench_tick_();
@@ -152,6 +157,28 @@ auto engine::main_loop() -> void {
             std::this_thread::sleep_for(hidden_window_tick);
         }
     }
+}
+
+// см. docs/optimization.md#журнал-рывков
+auto engine::note_hitch_() const -> void {
+    constexpr float32 hitch_ms        = 25.0f;
+    constexpr uint64 settling_frames  = 30;
+    if (frame_index_ < settling_frames ||
+        (stats_.frame_ms < hitch_ms && stats_.between_frames_ms < hitch_ms)) {
+        return;
+    }
+    const auto& render = renderer_->get_stats().timing;
+    log::warn(
+        lc_bench_,
+        "hitch at {:.2f} s, frame {}: frame {:.1f} ms, before it {:.1f} | events {:.1f}, world {:.1f}, "
+        "app update {:.1f}, track {:.1f}, begin {:.1f}, app render {:.1f}, debug {:.1f}, renderer {:.1f} "
+        "(mesh sync {:.1f}, pool {:.1f}, grass {:.1f}, light cache {:.1f}), end {:.1f}",
+        std::chrono::duration<float32>(std::chrono::high_resolution_clock::now() - start_time_).count(),
+        frame_index_, stats_.frame_ms, stats_.between_frames_ms, stats_.poll_events_ms,
+        stats_.world_update_ms, stats_.app_update_ms, stats_.track_ms, stats_.begin_frame_ms,
+        stats_.app_render_ms, stats_.debug_tool_ms, stats_.renderer_ms, render.mesh_sync_ms,
+        render.buffer_pool_update_ms, render.grass_prepare_ms, render.light_cache_ms, stats_.end_frame_ms
+    );
 }
 
 auto engine::bench_tick_() -> void {
@@ -211,6 +238,10 @@ auto engine::trace_tick_() -> void {
     trace_extras_.push_back({"since_last_ms", elapsed_ms - trace_last_ms_});
     trace_last_ms_ = elapsed_ms;
     trace_extras_.push_back({"debug_tool", stats_.debug_tool_ms});
+    trace_extras_.push_back({"app_update", stats_.app_update_ms});
+    trace_extras_.push_back({"poll_events", stats_.poll_events_ms});
+    trace_extras_.push_back({"track", stats_.track_ms});
+    trace_extras_.push_back({"between_frames", stats_.between_frames_ms});
     trace_extras_.push_back({"pool_destroyed", pool.destroyed_ms});
     trace_extras_.push_back({"pool_meshes", pool.meshes_ms});
     trace_extras_.push_back({"pool_transforms", pool.transforms_ms});
@@ -229,12 +260,12 @@ auto engine::trace_tick_() -> void {
     const bool timed = sample.render.gpu.supported;
     if (!trace_headed_) {
         trace_headed_ = true;
-        write_trace_header(trace_, timed, trace_extras_);
+        write_trace_header(trace_.rows(), timed, trace_extras_);
     }
-    write_trace_row(trace_, frame_index_, sample, timed, trace_extras_);
+    write_trace_row(trace_.rows(), frame_index_, sample, timed, trace_extras_);
 
     if (frame_index_ % frames_between_flushes == 0) {
-        trace_.flush();
+        trace_.hand_over();
     }
 }
 
@@ -525,8 +556,8 @@ auto engine::render(
 ) -> bool {
     stats_.world_update_ms = measure_ms([&] { world_->update(delta_time); });
 
-    app_->update(delta_time);
-    renderer_->track(*world_);
+    stats_.app_update_ms = measure_ms([&] { app_->update(delta_time); });
+    stats_.track_ms      = measure_ms([&] { renderer_->track(*world_); });
 
     bool opened = false;
 
@@ -552,6 +583,7 @@ auto engine::get_stats() const -> const engine_stats& {
 
 auto engine::update_stats() -> void {
     const auto current_time = std::chrono::high_resolution_clock::now();
+    frame_end_time_         = current_time;
     stats_.frame_ms =
         std::chrono::duration<float32>(current_time - frame_start_time_).count() * 1000.0f;
 
@@ -569,7 +601,48 @@ auto engine::update_stats() -> void {
         stats_.commit_peak_bytes = std::max(stats_.commit_peak_bytes, stats_.commit_bytes);
         stats_.vram_peak_bytes   = std::max(stats_.vram_peak_bytes, stats_.vram_usage_bytes);
         last_memory_update_time_ = current_time;
+        measure_cpu_load_();
     }
+}
+
+// см. docs/optimization.md#загрузка-процессора
+auto engine::measure_cpu_load_() -> void {
+#ifdef _WIN32
+    constexpr uint32 logged_readings = 15;
+    const auto ticks_of = [](const FILETIME& time) {
+        return (static_cast<uint64>(time.dwHighDateTime) << 32U) | time.dwLowDateTime;
+    };
+    FILETIME idle{};
+    FILETIME kernel{};
+    FILETIME user{};
+    FILETIME made{};
+    FILETIME gone{};
+    FILETIME own_kernel{};
+    FILETIME own_user{};
+    if (GetSystemTimes(&idle, &kernel, &user) == 0 ||
+        GetProcessTimes(GetCurrentProcess(), &made, &gone, &own_kernel, &own_user) == 0) {
+        return;
+    }
+    const std::array<uint64, 3> now{
+        ticks_of(idle), ticks_of(kernel) + ticks_of(user), ticks_of(own_kernel) + ticks_of(own_user)
+    };
+    const uint64 whole = now[1] - cpu_ticks_seen_[1];
+    if (cpu_readings_ > 0 && whole > 0) {
+        const uint64 rested       = now[0] - cpu_ticks_seen_[0];
+        stats_.machine_cpu_share  = 1.0f - (static_cast<float32>(rested) / static_cast<float32>(whole));
+        stats_.process_cpu_share  =
+            static_cast<float32>(now[2] - cpu_ticks_seen_[2]) / static_cast<float32>(whole);
+        if (cpu_readings_ <= logged_readings) {
+            log::info(
+                lc_bench_, "cpu load in second {}: machine {:.0f} %, this process {:.0f} %, others {:.0f} %",
+                cpu_readings_, stats_.machine_cpu_share * 100.0f, stats_.process_cpu_share * 100.0f,
+                (stats_.machine_cpu_share - stats_.process_cpu_share) * 100.0f
+            );
+        }
+    }
+    cpu_ticks_seen_ = now;
+    ++cpu_readings_;
+#endif
 }
 
 auto engine::calculate_ram_usage() -> uint64 {

@@ -66,6 +66,7 @@ private:
 
     auto bench_tick_() -> void;
     auto trace_tick_() -> void;
+    auto note_hitch_() const -> void;
     [[nodiscard]] auto sample_frame_() const -> frame_sample;
     auto write_bench_report_() const -> void;
 
@@ -73,6 +74,7 @@ private:
     [[nodiscard]] static auto calculate_ram_usage() -> uint64;
     [[nodiscard]] static auto calculate_commit_usage() -> uint64;
     [[nodiscard]] auto calculate_vram_usage() const -> uint64;
+    auto measure_cpu_load_() -> void;
 
     std::unique_ptr<vw::job_system> jobs_;
     std::unique_ptr<window> window_;
@@ -93,10 +95,13 @@ private:
     mutable engine_stats stats_;
     std::chrono::high_resolution_clock::time_point frame_start_time_;
     std::chrono::high_resolution_clock::time_point last_memory_update_time_;
+    std::array<uint64, 3> cpu_ticks_seen_{};
+    uint32 cpu_readings_ = 0;
+    std::chrono::high_resolution_clock::time_point frame_end_time_;
 
     bench_config bench_;
     std::unique_ptr<frame_recorder> recorder_;
-    std::ofstream trace_;
+    trace_sink trace_;
     std::vector<trace_extra> trace_extras_;
     bool trace_headed_ = false;
     float32 trace_last_ms_ = 0.0f;

@@ -37,7 +37,8 @@ public:
     using light_buffer_type         = light_buffer;
 
     renderer(vulkan_context& context, window& window, const voxel_registry& registry,
-             vw::job_system& jobs, uint32 wanted_msaa_samples = msaa_sample_count);
+             vw::job_system& jobs, uint32 wanted_msaa_samples = msaa_sample_count,
+             present_pace pace = present_pace::unbound);
     ~renderer();
 
     renderer(const renderer&)            = delete;
@@ -312,6 +313,7 @@ private:
     vk::Format swapchain_image_format_ = vk::Format::eUndefined;
     vk::Extent2D swapchain_extent_{};
     vk::PresentModeKHR present_mode_   = vk::PresentModeKHR::eFifo;
+    present_pace present_pace_         = present_pace::unbound;
     std::vector<vk::ImageView> swapchain_image_views_;
 
     uint32 wanted_msaa_samples_           = msaa_sample_count;

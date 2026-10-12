@@ -14,9 +14,15 @@ struct engine_stats {
     float32 begin_frame_ms  = 0.0f;
     float32 app_render_ms   = 0.0f;
     float32 debug_tool_ms   = 0.0f;
+    float32 app_update_ms   = 0.0f;
+    float32 poll_events_ms  = 0.0f;
+    float32 track_ms        = 0.0f;
+    float32 between_frames_ms = 0.0f;
     float32 renderer_ms     = 0.0f;
     float32 end_frame_ms    = 0.0f;
     uint64 ram_usage_bytes  = 0;
+    float32 machine_cpu_share = 0.0f;
+    float32 process_cpu_share = 0.0f;
     uint64 vram_usage_bytes = 0;
 
     uint64 ram_peak_bytes  = 0;
@@ -41,6 +47,9 @@ struct bench_config {
     uint32 workers = 0;
 
     float32 fixed_delta_seconds = 0.0f;
+
+    // см. docs/rendering.md#режим-показа
+    bool waits_for_display = false;
 
     [[nodiscard]] auto enabled() const -> bool {
         return measure_frames > 0;
