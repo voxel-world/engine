@@ -49,6 +49,7 @@ struct hud_skin final {
     const ui::atlas* atlas  = nullptr;
     ui::glyph_sheet* glyphs = nullptr;
     std::array<std::string_view, ability_slot_count> keys{"Q", "E", "R"};
+    std::string_view blocked_word = "block";
 };
 
 auto draw_combat_panel(ui::canvas& on, const hud_skin& skin, const combat_panel& shown) -> void;
@@ -61,6 +62,7 @@ struct creature_mark final {
     bool has_guard       = false;
     bool guard_broken    = false;
     bool stunned         = false;
+    bool has_bars        = true;
 };
 
 auto read_creature_marks(ecs::world& w, ecs::entity viewer, std::vector<creature_mark>& into) -> void;
@@ -73,6 +75,38 @@ struct hud_view final {
 
 auto draw_creature_marks(
     ui::canvas& on, const hud_skin& skin, const hud_view& view, std::span<const creature_mark> marks
+) -> void;
+
+// см. docs/ui.md#прицел
+auto draw_crosshair(ui::canvas& on, const hud_skin& skin) -> void;
+
+// см. docs/ui.md#числа-урона
+enum class damage_look : uint8 {
+    dealt,
+    crit,
+    blocked,
+    taken,
+};
+
+struct damage_number final {
+    static constexpr float32 life_seconds = 0.7f;
+
+    vec3f at{0.0f, 0.0f, 0.0f};
+    int32 amount     = 0;
+    damage_look look = damage_look::dealt;
+    float32 age      = 0.0f;
+    int32 lane       = 0;
+};
+
+struct hud_memory final {
+    std::vector<damage_number> numbers;
+    uint32 shown_count = 0;
+};
+
+auto remember_blows(ecs::world& w, ecs::entity viewer, hud_memory& memory, float32 delta_time) -> void;
+
+auto draw_damage_numbers(
+    ui::canvas& on, const hud_skin& skin, const hud_view& view, std::span<const damage_number> numbers
 ) -> void;
 
 }  // namespace vw::game

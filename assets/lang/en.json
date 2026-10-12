@@ -3,5 +3,6 @@
   "hud.health": "Health",
   "hud.rage": "Rage",
   "hud.energy": "Energy",
+  "hud.blocked": "block",
   "demo.scripts": "Sphinx of black quartz · Съешь ещё этих булочек · 体力 魔法 · たいりょく · 체력"
 }

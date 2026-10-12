@@ -290,21 +290,21 @@ auto arena_app::draw_interface_() -> void {
     ui_canvas_.begin(*ui_atlas_, shown);
 
     auto& world = get_engine().get_world();
-    const game::hud_skin skin{.atlas = &*ui_atlas_, .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr};
+    const game::hud_skin skin{
+        .atlas        = &*ui_atlas_,
+        .glyphs       = ui_glyphs_ ? &*ui_glyphs_ : nullptr,
+        .blocked_word = ui_words_.get("hud.blocked"),
+    };
     const auto& camera = get_engine().get_camera();
+    const game::hud_view view{
+        .view_projection = camera.get_view_projection_matrix(), .eye = camera.get_position()
+    };
     game::read_creature_marks(world, player_, ui_marks_);
-    game::draw_creature_marks(
-        ui_canvas_, skin, {.view_projection = camera.get_view_projection_matrix(), .eye = camera.get_position()},
-        ui_marks_
-    );
+    game::draw_creature_marks(ui_canvas_, skin, view, ui_marks_);
+    game::draw_damage_numbers(ui_canvas_, skin, view, ui_memory_.numbers);
     game::draw_combat_panel(ui_canvas_, skin, game::read_combat_panel(world, player_));
 
-    if (const auto* crosshair = ui_atlas_->find("crosshair")) {
-        const auto size = vec2f{
-            static_cast<float32>(crosshair->size.x), static_cast<float32>(crosshair->size.y)
-        };
-        ui_canvas_.sprite(*crosshair, shown.place(ui::anchor::centre, size));
-    }
+    game::draw_crosshair(ui_canvas_, skin);
 
     if (ui_glyphs_) {
         const std::string_view named = ui_words_.get("language.name");
@@ -357,6 +357,13 @@ auto arena_app::show_interface_() -> void {
 
 auto arena_app::is_player_placed_() const -> bool {
     return !get_engine().get_world().system<game::surface_placement_system>().is_waiting(player_);
+}
+
+// см. docs/ui.md#числа-урона
+auto arena_app::update(
+    float32 delta_time
+) -> void {
+    game::remember_blows(get_engine().get_world(), player_, ui_memory_, delta_time);
 }
 
 auto arena_app::render(

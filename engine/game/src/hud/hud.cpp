@@ -26,6 +26,10 @@ constexpr float32 mark_width     = 28.0f;
 constexpr float32 mark_height    = 5.0f;
 constexpr float32 mark_lift      = 6.0f;
 constexpr float32 own_guard_gap = 2.0f;
+constexpr float32 number_rise   = 16.0f;
+constexpr float32 number_lane   = 7.0f;
+constexpr float32 number_fade   = 0.4f;
+constexpr float32 number_lift   = 4.0f;
 
 constexpr float32 slots_lift = -(edge_margin + keycap_height - keycap_overlap);
 constexpr float32 bars_lift  = slots_lift - slot_side - gap;
@@ -34,6 +38,10 @@ constexpr color dimmed{150, 150, 164, 255};
 constexpr color absent{84, 84, 96, 255};
 constexpr color key_text{226, 222, 208, 255};
 constexpr color broken_guard{232, 96, 88, 255};
+constexpr color number_dealt{246, 248, 252, 255};
+constexpr color number_crit{250, 224, 136, 255};
+constexpr color number_blocked{150, 150, 164, 255};
+constexpr color number_taken{232, 96, 88, 255};
 
 using number_buffer = std::array<char, 32>;
 
@@ -129,10 +137,11 @@ auto read_creature_marks(
     w.for_each<health_component, humanoid_component, ecs::transform_component>(
         [&](ecs::entity ent, const health_component& vigor, const humanoid_component& body,
             const ecs::transform_component& placed) {
-            if (ent == viewer || body.is_dead() || vigor.is_spent() || vigor.get_max_health() <= 0) {
+            if (body.is_dead() || vigor.is_spent() || vigor.get_max_health() <= 0) {
                 return;
             }
             creature_mark made;
+            made.has_bars = ent != viewer;
             made.health_share =
                 static_cast<float32>(vigor.get_health()) / static_cast<float32>(vigor.get_max_health());
 
@@ -147,7 +156,8 @@ auto read_creature_marks(
             const auto* mind   = w.try_get<brain_component>(ent);
             const bool engaged = mind != nullptr && mind->get_state() != brain_state::idle &&
                 mind->get_target().is_valid();
-            if (!engaged && !made.has_guard && !made.stunned && made.health_share >= 1.0f) {
+            const bool touched = engaged || made.has_guard || made.health_share < 1.0f;
+            if (!made.stunned && (!made.has_bars || !touched)) {
                 return;
             }
 
@@ -197,6 +207,14 @@ auto draw_creature_marks(
 
         const float32 left = at.x - std::round(size.x * 0.5f);
         float32 bottom     = at.y;
+        if (!mark.has_bars) {
+            if (mark.stunned && stun != nullptr) {
+                const vec2f sign{unit * static_cast<float32>(stun->size.x), unit * static_cast<float32>(stun->size.y)};
+                const vec2f low{at.x - std::round(sign.x * 0.5f), bottom - sign.y};
+                on.sprite(*stun, {low, {low.x + sign.x, low.y + sign.y}});
+            }
+            continue;
+        }
         const auto row     = [&] {
             const ui::rect placed{{left, bottom - size.y}, {left + size.x, bottom}};
             bottom -= size.y - unit;
@@ -212,6 +230,119 @@ auto draw_creature_marks(
             on.sprite(*stun, ui::place_in(over, ui::anchor::top, sign, {0.0f, -sign.y - unit}));
         }
     }
+}
+
+// см. docs/ui.md#числа-урона
+auto remember_blows(
+    ecs::world& w, ecs::entity viewer, hud_memory& memory, float32 delta_time
+) -> void {
+    for (damage_number& one : memory.numbers) {
+        one.age += delta_time;
+    }
+    std::erase_if(memory.numbers, [](const damage_number& one) { return one.age >= damage_number::life_seconds; });
+
+    for (const blow_outcome& outcome : w.system<combat_system>().outcomes()) {
+        const bool dealt = outcome.attacker == viewer && outcome.target != viewer;
+        const bool taken = outcome.target == viewer;
+        if ((!dealt && !taken) || outcome.result == blow_result::ignored) {
+            continue;
+        }
+        const bool held_off = outcome.result == blow_result::blocked || outcome.result == blow_result::parried;
+        if (outcome.damage <= 0 && !held_off) {
+            continue;
+        }
+
+        damage_number made;
+        made.amount = outcome.damage;
+        made.at     = outcome.point + vec3f{0.0f, number_lift, 0.0f};
+        if (math::length(outcome.point) <= math::epsilon) {
+            if (const auto* placed = w.try_get<ecs::transform_component>(outcome.target)) {
+                const auto* box = w.try_get<ecs::box_collider_component>(outcome.target);
+                const float32 top = box != nullptr ? box->get_offset().y + (box->get_extents().y * 0.5f) : 0.0f;
+                made.at = placed->get_shown_position() + vec3f{0.0f, top, 0.0f};
+            }
+        }
+        if (held_off && outcome.damage <= 0) {
+            made.look = damage_look::blocked;
+        } else if (taken) {
+            made.look = damage_look::taken;
+        } else if (outcome.crit) {
+            made.look = damage_look::crit;
+        }
+        made.lane = static_cast<int32>(memory.shown_count % 3) - 1;
+        ++memory.shown_count;
+        memory.numbers.push_back(made);
+    }
+}
+
+auto draw_damage_numbers(
+    ui::canvas& on, const hud_skin& skin, const hud_view& view, std::span<const damage_number> numbers
+) -> void {
+    if (skin.glyphs == nullptr) {
+        return;
+    }
+    const ui::screen& screen = on.shown();
+    const float32 unit       = screen.units(1.0f);
+    number_buffer digits{};
+    for (const damage_number& one : numbers) {
+        const vec4f clip = view.view_projection * vec4f{one.at.x, one.at.y, one.at.z, 1.0f};
+        if (clip.w <= 0.01f) {
+            continue;
+        }
+        const vec2f across{clip.x / clip.w, clip.y / clip.w};
+        if (std::abs(across.x) > 1.1f || std::abs(across.y) > 1.1f) {
+            continue;
+        }
+
+        const float32 lived  = std::clamp(one.age / damage_number::life_seconds, 0.0f, 1.0f);
+        const float32 risen  = 1.0f - ((1.0f - lived) * (1.0f - lived));
+        const float32 fading = lived <= 1.0f - number_fade ? 1.0f : (1.0f - lived) / number_fade;
+        const auto alpha     = static_cast<uint8>(std::lround(255.0f * std::clamp(fading, 0.0f, 1.0f)));
+
+        std::string_view line;
+        ui::text_style style;
+        color fill = number_dealt;
+        if (one.look == damage_look::blocked) {
+            line = skin.blocked_word;
+            fill = number_blocked;
+        } else if (one.look == damage_look::taken) {
+            line = number(digits, static_cast<float32>(one.amount), "-");
+            fill = number_taken;
+        } else if (one.look == damage_look::crit) {
+            const std::string_view written = number(digits, static_cast<float32>(one.amount));
+            digits[written.size()]         = '!';
+            line                           = {digits.data(), written.size() + 1};
+            fill                           = number_crit;
+            style.bold                     = true;
+        } else {
+            line = number(digits, static_cast<float32>(one.amount));
+        }
+        style.fill    = color{(fill.value & 0xFFFFFF00U) | alpha};
+        style.outline = color{(ui::dark_outline.value & 0xFFFFFF00U) | alpha};
+
+        const vec2f size = on.measure(skin.glyphs->source(), line, style);
+        const vec2f low{
+            std::round((((across.x * 0.5f) + 0.5f) * screen.extent.x) - (size.x * 0.5f) +
+                       (static_cast<float32>(one.lane) * number_lane * unit)),
+            std::round((((across.y * 0.5f) + 0.5f) * screen.extent.y) - size.y - (number_rise * risen * unit)),
+        };
+        on.text(*skin.glyphs, line, low, style);
+    }
+}
+
+// см. docs/ui.md#прицел
+auto draw_crosshair(
+    ui::canvas& on, const hud_skin& skin
+) -> void {
+    const auto* cross = skin.atlas != nullptr ? skin.atlas->find("crosshair") : nullptr;
+    if (cross == nullptr) {
+        return;
+    }
+    const ui::screen& screen = on.shown();
+    on.sprite(
+        *cross,
+        screen.place(ui::anchor::centre, {static_cast<float32>(cross->size.x), static_cast<float32>(cross->size.y)})
+    );
 }
 
 auto draw_combat_panel(

@@ -216,7 +216,9 @@ TEST_CASE("a creature gets a mark only once a fight has touched it", "[game][hud
     CHECK(marks[0].stunned);
 
     game::read_creature_marks(stand.world, other, marks);
-    CHECK(marks.empty());
+    REQUIRE(marks.size() == 1);
+    CHECK(marks[0].stunned);
+    CHECK_FALSE(marks[0].has_bars);
 }
 
 TEST_CASE("the own guard bar shows while the shield is up or worn", "[game][hud]") {
@@ -267,4 +269,86 @@ TEST_CASE("a mark sits over the creature on the screen, shield under health", "[
         return covers(one, {307.0F, 172.0F}, {333.0F, 175.0F});
     }));
     CHECK(std::ranges::all_of(quads, [](const ui::quad& one) { return one.low.x >= 306.0F && one.high.x <= 334.0F; }));
+}
+
+// см. docs/ui.md#прицел
+TEST_CASE("the crosshair stands in the middle of the screen", "[game][hud]") {
+    std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
+    const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    const auto atlas = *ui::atlas::parse(layout);
+    ui::canvas canvas;
+    canvas.begin(atlas, ui::screen::fit({1280.0F, 720.0F}));
+    game::draw_crosshair(canvas, {.atlas = &atlas});
+
+    REQUIRE(canvas.quads().size() == 1);
+    CHECK(canvas.quads()[0].low == vec2f{633.0F, 353.0F});
+    CHECK(canvas.quads()[0].high == vec2f{647.0F, 367.0F});
+}
+
+// см. docs/ui.md#числа-урона
+TEST_CASE("a damage number ages, rises and is forgotten when its time is up", "[game][hud]") {
+    ring stand;
+    game::hud_memory memory;
+    game::remember_blows(stand.world, stand.fighter, memory, 0.016F);
+    CHECK(memory.numbers.empty());
+
+    memory.numbers.push_back({.at = {0.0F, 0.0F, 0.5F}, .amount = 12});
+    game::remember_blows(stand.world, stand.fighter, memory, 0.3F);
+    REQUIRE(memory.numbers.size() == 1);
+    CHECK(memory.numbers[0].age == Catch::Approx(0.3F));
+
+    game::remember_blows(stand.world, stand.fighter, memory, game::damage_number::life_seconds);
+    CHECK(memory.numbers.empty());
+}
+
+TEST_CASE("damage numbers are drawn as text over the point of the blow", "[game][hud]") {
+    const std::string hex = "STARTFONT 2.1\nFONT_ASCENT 7\nFONT_DESCENT 1\n";
+    std::string glyphs    = hex;
+    for (const char symbol : std::string_view{"0123456789-!block"}) {
+        glyphs += std::format(
+            "STARTCHAR c\nENCODING {}\nDWIDTH 5 0\nBBX 4 7 0 0\nBITMAP\nF0\n90\n90\n90\n90\n90\nF0\nENDCHAR\n",
+            static_cast<int32>(symbol)
+        );
+    }
+    const auto letters = *ui::font::parse_bdf(glyphs);
+    ui::glyph_sheet sheet{letters};
+    const auto atlas = *ui::atlas::parse(R"({"size": [8, 8], "regions": {}})");
+
+    mat4f straight;
+    for (int32 at = 0; at < 4; ++at) {
+        straight[at, at] = 1.0F;
+    }
+    const game::hud_view view{.view_projection = straight};
+    const game::hud_skin skin{.atlas = &atlas, .glyphs = &sheet};
+    const auto drawn_for = [&](const game::damage_number& one) {
+        ui::canvas canvas;
+        canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+        const std::array<game::damage_number, 1> numbers{one};
+        game::draw_damage_numbers(canvas, skin, view, numbers);
+        return std::vector<ui::quad>{canvas.quads().begin(), canvas.quads().end()};
+    };
+
+    const auto fresh = drawn_for({.at = {0.0F, 0.0F, 0.5F}, .amount = 12});
+    REQUIRE(fresh.size() == 4);
+    CHECK(fresh[2].tint.value == color{246, 248, 252, 255}.value);
+    CHECK(fresh[2].low.x == Catch::Approx(314.0F));
+    CHECK(fresh[2].high.y <= 180.0F);
+
+    const auto late = drawn_for({.at = {0.0F, 0.0F, 0.5F}, .amount = 12, .age = 0.63F});
+    REQUIRE(late.size() == 4);
+    CHECK(late[2].low.y < fresh[2].low.y - 10.0F);
+    CHECK((late[2].tint.value & 0xFFU) < 100U);
+
+    const auto own = drawn_for({.at = {0.0F, 0.0F, 0.5F}, .amount = 7, .look = game::damage_look::taken});
+    CHECK(own.size() == 4);
+    CHECK(own[2].tint.value == color{232, 96, 88, 255}.value);
+
+    const auto strong = drawn_for({.at = {0.0F, 0.0F, 0.5F}, .amount = 30, .look = game::damage_look::crit});
+    CHECK(strong.size() == 12);
+
+    const auto held = drawn_for({.at = {0.0F, 0.0F, 0.5F}, .look = game::damage_look::blocked});
+    CHECK(held.size() == 10);
+
+    CHECK(drawn_for({.at = {0.0F, 0.0F, 0.5F}, .amount = 5, .lane = 1})[1].low.x == Catch::Approx(324.0F));
+    CHECK(drawn_for({.at = {5.0F, 0.0F, 0.5F}, .amount = 5}).empty());
 }

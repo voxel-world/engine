@@ -66,6 +66,7 @@ public:
     explicit arena_app(gfx::engine& eng);
     ~arena_app() override = default;
 
+    auto update(float32 delta_time) -> void override;
     auto render(float delta_time) -> void override;
 
 private:
@@ -108,6 +109,7 @@ private:
     ui::canvas ui_canvas_;
     std::vector<gfx::sprite_quad> ui_quads_;
     std::vector<game::creature_mark> ui_marks_;
+    game::hud_memory ui_memory_;
     std::unique_ptr<ui::font> ui_font_;
     std::optional<ui::glyph_sheet> ui_glyphs_;
     gfx::sprite_sheet ui_glyph_sheet_;
