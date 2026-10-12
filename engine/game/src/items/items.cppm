@@ -58,6 +58,34 @@ struct item_rules final {
     std::array<vec2f, item_rarity_count> crit_range{};
 };
 
+struct character_rules final {
+    float32 base_health         = 20.0f;
+    float32 health_per_vitality = 10.0f;
+    float32 body_vitality       = 4.0f;
+    float32 base_crit           = 0.05f;
+    float32 crit_cap            = 0.35f;
+    float32 carry_capacity      = 40.0f;
+    float32 loaded_from         = 0.5f;
+    float32 loaded_pace         = 0.9f;
+    float32 overloaded_pace     = 0.6f;
+};
+
+inline constexpr std::size_t gear_class_count = 3;
+
+struct class_gear final {
+    std::vector<armor_line> lines;
+    std::vector<item_kind> holds;
+    std::vector<uint32> kit;
+
+    [[nodiscard]] auto allows(const item_template& kind) const -> bool {
+        const bool worn = kind.slot != item_slot::weapon && kind.slot != item_slot::offhand;
+        if (worn) {
+            return lines.empty() || std::ranges::contains(lines, kind.line);
+        }
+        return holds.empty() || std::ranges::contains(holds, kind.holds);
+    }
+};
+
 struct item final {
     uint32 kind         = 0;
     item_rarity rarity  = item_rarity::common;
@@ -91,6 +119,14 @@ public:
         return rules_;
     }
 
+    [[nodiscard]] auto character() const -> const character_rules& {
+        return character_;
+    }
+
+    [[nodiscard]] auto gear_of(std::size_t class_index) const -> const class_gear& {
+        return gear_[class_index < gear_class_count ? class_index : 0];
+    }
+
     [[nodiscard]] auto highest_rarity(uint32 tier, item_rarity wanted) const -> item_rarity;
     [[nodiscard]] auto roll(uint32 kind_index, item_rarity wanted, std::mt19937& dice) const -> item;
     [[nodiscard]] auto plain(uint32 kind_index) const -> item;
@@ -98,6 +134,8 @@ public:
 private:
     std::vector<item_template> kinds_;
     item_rules rules_;
+    character_rules character_;
+    std::array<class_gear, gear_class_count> gear_;
 };
 
 [[nodiscard]] auto name_of(item_slot slot) -> std::string_view;

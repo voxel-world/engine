@@ -53,7 +53,7 @@ arena_app::arena_app(
     load_assets();
 
     auto& world = get_engine().get_world();
-    game::install_systems(world, assets_);
+    game::install_systems(world, assets_, items_);
 
     load_input_bindings_();
     enable_class_keys_();
@@ -67,6 +67,7 @@ arena_app::arena_app(
     const vec2f post = ground_->player_post();
 
     player_ = world.system<game::fighter_system>().spawn();
+    world.system<game::outfit_system>().grant(player_);
     world.modify(player_).with(player_shadow());
     world.system<ecs::transform_system>().modify(player_).set_position({post.x, 500.0f, post.y});
     world.system<game::surface_placement_system>().place(player_, post);
@@ -224,21 +225,6 @@ auto arena_app::send_to_posts_() -> void {
 }
 
 namespace {
-
-constexpr std::array<std::string_view, 6> part_sockets{
-    "body", "head", "hand_right", "hand_left", "foot_right", "foot_left",
-};
-
-constexpr std::array<std::array<std::string_view, 6>, 2> armor_sets{{
-    {
-        "p_chestplate_medium_1", "p_helmet_medium_1", "p_glove_r_medium_1",
-        "p_glove_l_medium_1", "p_boot_medium_1", "p_boot_medium_1",
-    },
-    {
-        "p_chestplate_heavy_1", "p_helmet_heavy_1", "p_glove_r_heavy_1",
-        "p_glove_l_heavy_1", "p_boot_heavy_1", "p_boot_heavy_1",
-    },
-}};
 
 struct prop_spot final {
     std::string_view prefab;
@@ -616,9 +602,14 @@ auto arena_app::load_assets() -> void {
     assets_.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
     assets_.load_prefab("p_bow", asset::asset_ref{"prefabs/p_bow.vox"});
     assets_.load_prefab("p_arrow", asset::asset_ref{"prefabs/p_arrow.vox"});
-    for (const auto& set : armor_sets) {
-        for (const std::string_view piece : set) {
-            assets_.load_prefab(std::string{piece}, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
+    if (auto items = game::item_catalog::load("assets/data/items.json")) {
+        items_ = std::move(*items);
+    } else {
+        log::warn("the item catalog is refused: {}", items.error());
+    }
+    for (const game::item_template& kind : items_.kinds()) {
+        for (const std::string& piece : kind.prefabs) {
+            assets_.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
         }
     }
     for (const prop_spot& prop : prop_spots) {
@@ -627,26 +618,6 @@ auto arena_app::load_assets() -> void {
 }
 
 // см. docs/ENGINE.md#первый-тир-снаряжения
-auto arena_app::wear_armor_(
-    std::size_t set
-) -> void {
-    auto& world      = get_engine().get_world();
-    auto& equipment  = world.system<game::equipment_system>();
-    const auto parts = game::fighter_view{world, player_}.body().get_parts();
-
-    armor_set_ = set % (armor_sets.size() + 1);
-    for (std::size_t index = 0; index < parts.size(); ++index) {
-        if (worn_armor_[index].is_valid()) {
-            equipment.detach(parts[index], part_sockets[index], worn_armor_[index]);
-            worn_armor_[index] = ecs::invalid_entity;
-        }
-        if (armor_set_ > 0 && parts[index].is_valid()) {
-            worn_armor_[index] =
-                equipment.attach(parts[index], part_sockets[index], armor_sets[armor_set_ - 1][index]);
-        }
-    }
-}
-
 auto arena_app::place_props_() -> void {
     auto& world       = get_engine().get_world();
     const vec2f start = ground_->player_post();
@@ -701,7 +672,16 @@ auto arena_app::handle_key_press(
             break;
         case plat::keyboard::keys::F3:
             if (is_player_placed_()) {
-                wear_armor_(armor_set_ + 1);
+                auto& outfit      = world.system<game::outfit_system>();
+                const auto& items = outfit.catalog();
+                const auto cls    = std::to_underlying(game::fighter_view{world, player_}.cls());
+                for (std::size_t kind = 0; kind < items.kinds().size(); ++kind) {
+                    const game::item_template& one = items.kinds()[kind];
+                    const bool armour = one.line != game::armor_line::none;
+                    if (armour && items.gear_of(cls).allows(one)) {
+                        static_cast<void>(outfit.give(player_, items.plain(static_cast<uint32>(kind))));
+                    }
+                }
             }
             break;
         case plat::keyboard::keys::F10:

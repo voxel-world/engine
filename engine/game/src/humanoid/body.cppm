@@ -285,6 +285,8 @@ private:
     friend class humanoid_system;
     friend class humanoid_reaction_system;
 
+    float32 burden_pace_ = 1.0f;
+
     struct planted_foot {
         float32 plant_yaw    = 0.0f;
         float32 twist        = 0.0f;
@@ -392,6 +394,8 @@ public:
     [[nodiscard]] auto tuning() -> humanoid_tuning& {
         return tuning_;
     }
+
+    auto burden(ecs::entity fighter, float32 pace_share) -> void;
 
 private:
     [[nodiscard]] auto create_body_part_(

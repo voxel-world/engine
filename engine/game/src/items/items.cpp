@@ -13,6 +13,7 @@ constexpr std::array<std::string_view, item_slot_count> slot_names{
 constexpr std::array<std::string_view, item_rarity_count> rarity_names{"common", "uncommon", "rare"};
 constexpr std::array<std::string_view, 3> line_names{"none", "medium", "heavy"};
 constexpr std::array<std::string_view, 4> held_names{"none", "sword", "shield", "bow"};
+constexpr std::array<std::string_view, gear_class_count> class_names{"none", "warrior", "archer"};
 
 using outcome = std::expected<void, std::string>;
 
@@ -199,6 +200,52 @@ auto read_rules(const json::cursor& from, item_rules& rules) -> outcome {
     return {};
 }
 
+auto read_character(const json::cursor& from, character_rules& rules) -> outcome {
+    if (!from.exists()) {
+        return {};
+    }
+    const std::array<std::pair<std::string_view, float32*>, 9> numbers{{
+        {"base_health", &rules.base_health},
+        {"health_per_vitality", &rules.health_per_vitality},
+        {"body_vitality", &rules.body_vitality},
+        {"base_crit", &rules.base_crit},
+        {"crit_cap", &rules.crit_cap},
+        {"carry_capacity", &rules.carry_capacity},
+        {"loaded_from", &rules.loaded_from},
+        {"loaded_pace", &rules.loaded_pace},
+        {"overloaded_pace", &rules.overloaded_pace},
+    }};
+    for (const auto& [name, into] : numbers) {
+        const auto read = number_or(from[name], *into);
+        if (!read) {
+            return std::unexpected{read.error()};
+        }
+        *into = *read;
+    }
+    return {};
+}
+
+template <typename Add>
+auto each_name(const json::cursor& list, Add&& add) -> outcome {
+    if (!list.exists()) {
+        return {};
+    }
+    const auto listed = list.elements();
+    if (!listed) {
+        return std::unexpected{json::describe(listed.error())};
+    }
+    for (const json::cursor& one : *listed) {
+        const auto name = one.string();
+        if (!name) {
+            return std::unexpected{json::describe(name.error())};
+        }
+        if (!add(*name)) {
+            return failure(one, std::format("'{}' is not known here", *name));
+        }
+    }
+    return {};
+}
+
 }  // namespace
 
 auto name_of(item_slot slot) -> std::string_view {
@@ -241,6 +288,51 @@ auto item_catalog::parse(
     }
     if (made.kinds_.empty()) {
         return failure(root["items"], "the catalog holds no items");
+    }
+
+    if (const auto character = read_character(root["character"], made.character_); !character) {
+        return std::unexpected{character.error()};
+    }
+    if (root["classes"].exists()) {
+        const auto classes = root["classes"].fields();
+        if (!classes) {
+            return std::unexpected{json::describe(classes.error())};
+        }
+        for (const auto& [name, described] : *classes) {
+            const auto index = index_of(class_names, name);
+            if (!index || *index == 0) {
+                return failure(described, std::format("'{}' is not a class", name));
+            }
+            class_gear& gear = made.gear_[*index];
+            auto read        = each_name(described["lines"], [&](std::string_view line) {
+                const auto found = index_of(line_names, line);
+                if (found) {
+                    gear.lines.push_back(static_cast<armor_line>(*found));
+                }
+                return found.has_value();
+            });
+            if (read) {
+                read = each_name(described["holds"], [&](std::string_view held) {
+                    const auto found = index_of(held_names, held);
+                    if (found) {
+                        gear.holds.push_back(static_cast<item_kind>(*found));
+                    }
+                    return found.has_value();
+                });
+            }
+            if (read) {
+                read = each_name(described["kit"], [&](std::string_view id) {
+                    const auto found = made.find(id);
+                    if (found) {
+                        gear.kit.push_back(*found);
+                    }
+                    return found.has_value();
+                });
+            }
+            if (!read) {
+                return std::unexpected{read.error()};
+            }
+        }
     }
     return made;
 }

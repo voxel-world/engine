@@ -5,6 +5,7 @@ export import :control;
 export import :humanoid;
 export import :equipment;
 export import :items;
+export import :outfit;
 export import :moves;
 export import :combat.strike;
 export import :combat.rules;
@@ -22,6 +23,6 @@ import vw.world;
 export namespace vw::game {
 
 // см. docs/ENGINE.md#игра
-auto install_systems(ecs::world& world, asset::asset_storage& assets) -> void;
+auto install_systems(ecs::world& world, asset::asset_storage& assets, item_catalog items = {}) -> void;
 
 }  // namespace vw::game

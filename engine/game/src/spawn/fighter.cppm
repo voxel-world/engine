@@ -153,6 +153,16 @@ private:
     move_table moves_;
 };
 
+// см. docs/ENGINE.md#числа-из-вещей
+struct held_kit final {
+    item_kind weapon         = item_kind::none;
+    item_kind offhand        = item_kind::none;
+    float32 block_threshold  = 0.0f;
+    float32 block_durability = 0.0f;
+
+    [[nodiscard]] auto operator==(const held_kit&) const -> bool = default;
+};
+
 struct fighter_view final {
     fighter_view(const ecs::world& w, ecs::entity ent) : world_{&w}, fighter_{ent} {}
 
@@ -243,6 +253,7 @@ public:
     [[nodiscard]] auto spawn(const fighter_recipe& recipe = {}) -> ecs::entity;
     auto arm(ecs::entity fighter, loadout wanted) -> void;
     auto give(ecs::entity fighter, item_kind item) -> void;
+    auto hold(ecs::entity fighter, const held_kit& kit) -> void;
     auto become(ecs::entity fighter, class_kind wanted) -> void;
 
     auto pick_class_by_keys(bool enabled) -> void {

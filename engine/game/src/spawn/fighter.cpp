@@ -120,6 +120,42 @@ auto fighter_system::arm(
     world_->get<fighter_component>(fighter).loadout_ = wanted;
 }
 
+// см. docs/ENGINE.md#числа-из-вещей
+auto fighter_system::hold(
+    ecs::entity fighter, const held_kit& kit
+) -> void {
+    if (!world_->has<humanoid_component>(fighter) || !world_->has<fighter_component>(fighter)) {
+        return;
+    }
+
+    world_->system<sword_moves_system>().revoke(fighter);
+    world_->system<shield_moves_system>().revoke(fighter);
+    world_->system<combat_system>().unshield(fighter);
+    world_->system<bow_moves_system>().revoke(fighter);
+    world_->system<unarmed_moves_system>().revoke(fighter);
+    world_->system<equipment_system>().put_away(fighter);
+
+    give(fighter, kit.weapon);
+    give(fighter, kit.offhand);
+    if (kit.offhand == item_kind::shield && kit.block_durability > 0.0f) {
+        world_->system<combat_system>().shield(
+            fighter, kit.block_threshold, kit.block_durability,
+            world_->get<fighter_component>(fighter).parries_
+        );
+    }
+    if (kit.weapon == item_kind::none) {
+        world_->system<unarmed_moves_system>().grant(fighter);
+    }
+
+    loadout held = loadout::unarmed;
+    if (kit.weapon == item_kind::sword) {
+        held = loadout::melee;
+    } else if (kit.weapon == item_kind::bow) {
+        held = loadout::bow;
+    }
+    world_->get<fighter_component>(fighter).loadout_ = held;
+}
+
 // см. docs/ENGINE.md#класс
 auto fighter_system::become(
     ecs::entity fighter, class_kind wanted
@@ -140,7 +176,11 @@ auto fighter_system::become(
     world_->system<combat_system>().resize(fighter, spec.health);
     world_->system<dodge_system>().grant(fighter, spec.dodge);
     world_->system<resource_system>().grant(fighter, spec.resource);
-    arm(fighter, spec.arms);
+    if (world_->has<outfit_component>(fighter)) {
+        world_->system<outfit_system>().start_as(fighter, wanted);
+    } else {
+        arm(fighter, spec.arms);
+    }
 }
 
 auto fighter_system::update(float32) -> void {
@@ -161,7 +201,7 @@ auto fighter_system::update(float32) -> void {
                 }
                 if (keys_pick_class_ && current != cls) {
                     arming_.push_back({ent, arms, cls});
-                } else {
+                } else if (!world_->has<outfit_component>(ent)) {
                     arming_.push_back({ent, state.loadout_ == arms ? loadout::unarmed : arms});
                 }
             };

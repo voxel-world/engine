@@ -13,6 +13,7 @@ target_sources(vw_game
             src/humanoid/dodge.cppm
             src/equipment/equipment.cppm
             src/items/items.cppm
+            src/outfit/outfit.cppm
             src/moves/moves.cppm
             src/moves/table.cppm
             src/moves/sword.cppm
@@ -38,6 +39,7 @@ target_sources(vw_game
         src/humanoid/dodge.cpp
         src/equipment/equipment.cpp
         src/items/items.cpp
+        src/outfit/outfit.cpp
         src/moves/sword.cpp
         src/moves/shield.cpp
         src/moves/bow.cpp

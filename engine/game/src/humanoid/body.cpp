@@ -300,6 +300,15 @@ humanoid_system::humanoid_system(
 )
     : world_{&w}, assets_{&assets} {}
 
+// см. docs/ENGINE.md#числа-из-вещей
+auto humanoid_system::burden(
+    ecs::entity fighter, float32 pace_share
+) -> void {
+    if (auto* state = world_->try_get<humanoid_component>(fighter)) {
+        state->burden_pace_ = std::clamp(pace_share, 0.0f, 1.0f);
+    }
+}
+
 auto humanoid_system::spawn(
     std::string_view body_prefab
 ) -> ecs::entity {
@@ -748,14 +757,19 @@ auto humanoid_system::update(
                 const float32 pace =
                     stance_pace(tuning_, heading.move_dir, heading.forward, heading.right);
                 controller
-                    .set_move_input(heading.moving ? heading.move_dir * pace : vec3f{0.0f, 0.0f, 0.0f})
+                    .set_move_input(
+                        heading.moving ? heading.move_dir * (pace * state.burden_pace_) : vec3f{0.0f, 0.0f, 0.0f}
+                    )
                     .set_acceleration_seconds(tuning_.acceleration_seconds)
                     .set_deceleration_seconds(tuning_.deceleration_seconds)
                     .set_facing_direction(heading.forward)
                     .set_turn_degrees_per_second(tuning_.guard_turn_degrees_per_second);
             } else {
                 const bool steering = heading.moving && !state.body_locked_;
-                controller.set_move_input(steering ? heading.move_dir * heading.pace : vec3f{0.0f, 0.0f, 0.0f})
+                controller
+                    .set_move_input(
+                        steering ? heading.move_dir * (heading.pace * state.burden_pace_) : vec3f{0.0f, 0.0f, 0.0f}
+                    )
                     .set_acceleration_seconds(tuning_.acceleration_seconds)
                     .set_deceleration_seconds(tuning_.deceleration_seconds)
                     .set_turn_degrees_per_second(tuning_.run_turn_degrees_per_second);

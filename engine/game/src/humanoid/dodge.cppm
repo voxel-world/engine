@@ -78,6 +78,10 @@ struct dodge_component final {
         return count_;
     }
 
+    [[nodiscard]] auto is_barred() const -> bool {
+        return barred_;
+    }
+
 private:
     friend class dodge_system;
 
@@ -94,6 +98,7 @@ private:
     bool ended_            = false;
     bool started_          = false;
     bool invulnerable_     = false;
+    bool barred_           = false;
 };
 
 class dodge_system final {
@@ -105,6 +110,7 @@ public:
     auto update(float32 delta_time) -> void;
 
     auto grant(ecs::entity fighter, std::optional<dodge_kind> own = std::nullopt) -> void;
+    auto change(ecs::entity fighter, dodge_kind own, bool barred) -> void;
 
     [[nodiscard]] auto tuning() -> dodge_tuning& {
         return tuning_;

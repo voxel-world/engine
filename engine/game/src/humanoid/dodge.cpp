@@ -84,6 +84,16 @@ auto dodge_system::grant(
     world_->modify(fighter).with<dodge_component>(std::move(dodge));
 }
 
+// см. docs/ENGINE.md#числа-из-вещей
+auto dodge_system::change(
+    ecs::entity fighter, dodge_kind own, bool barred
+) -> void {
+    if (auto* state = world_->try_get<dodge_component>(fighter)) {
+        state->own_    = own;
+        state->barred_ = barred;
+    }
+}
+
 // см. docs/ENGINE.md#слои-бойца
 auto dodge_system::update(
     float32 delta_time
@@ -136,7 +146,7 @@ auto dodge_system::update(
             }
 
             const bool allowed = !state.dodging_ && !body.is_body_locked() && !body.is_committed() &&
-                body.get_air_state() == air_state::ground && state.charges_ > 0;
+                body.get_air_state() == air_state::ground && state.charges_ > 0 && !state.barred_;
             if (state.buffered_ >= 0.0f && allowed) {
                 state.buffered_ = -1.0f;
                 --state.charges_;

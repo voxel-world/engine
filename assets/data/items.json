@@ -15,6 +15,21 @@
       "rare": [0.04, 0.06]
     }
   },
+  "character": {
+    "base_health": 20,
+    "health_per_vitality": 10,
+    "body_vitality": 4,
+    "base_crit": 0.05,
+    "crit_cap": 0.35,
+    "carry_capacity": 40,
+    "loaded_from": 0.5,
+    "loaded_pace": 0.9,
+    "overloaded_pace": 0.6
+  },
+  "classes": {
+    "warrior": { "lines": ["heavy"], "holds": ["sword", "shield"], "kit": ["sword_1", "shield_1"] },
+    "archer": { "lines": ["medium"], "holds": ["bow"], "kit": ["bow_1"] }
+  },
   "items": {
     "sword_1": { "slot": "weapon", "holds": "sword", "tier": 1, "damage": 10, "weight": 3 },
     "bow_1": { "slot": "weapon", "holds": "bow", "tier": 1, "damage": 10, "weight": 2, "two_handed": true },

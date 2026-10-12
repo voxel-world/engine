@@ -1,0 +1,301 @@
+module vw.game;
+
+import std;
+import vw.core;
+import vw.asset;
+import vw.ecs;
+import vw.world;
+
+namespace vw::game {
+
+namespace {
+
+struct worn_place final {
+    std::string_view socket;
+    ecs::entity part;
+};
+
+auto places_of(const humanoid_component& body, item_slot slot) -> std::array<worn_place, 2> {
+    switch (slot) {
+        case item_slot::head: return {{{"head", body.get_head()}, {}}};
+        case item_slot::body: return {{{"body", body.get_body()}, {}}};
+        case item_slot::hands:
+            return {{{"hand_right", body.get_hand_right()}, {"hand_left", body.get_hand_left()}}};
+        case item_slot::feet:
+            return {{{"foot_right", body.get_foot_right()}, {"foot_left", body.get_foot_left()}}};
+        case item_slot::weapon:
+        case item_slot::offhand: break;
+    }
+    return {};
+}
+
+auto first_free(std::span<std::optional<item>> bag) -> std::optional<std::size_t> {
+    const auto found = std::ranges::find_if(bag, [](const std::optional<item>& one) { return !one.has_value(); });
+    if (found == bag.end()) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(found - bag.begin());
+}
+
+}  // namespace
+
+outfit_system::outfit_system(
+    ecs::world& w, item_catalog catalog
+)
+    : world_{&w}, catalog_{std::move(catalog)} {}
+
+auto outfit_system::update(float32) -> void {}
+
+// см. docs/ENGINE.md#сумка-и-надетое
+auto outfit_system::grant(
+    ecs::entity fighter
+) -> void {
+    world_->modify(fighter).with<inventory_component>().with<outfit_component>();
+    refresh(fighter);
+}
+
+auto outfit_system::give(
+    ecs::entity fighter, const item& given
+) -> bool {
+    auto* bag = world_->try_get<inventory_component>(fighter);
+    if (bag == nullptr) {
+        return false;
+    }
+    const auto free = first_free(bag->bag_);
+    if (!free) {
+        return false;
+    }
+    bag->bag_[*free] = given;
+    refresh(fighter);
+    return true;
+}
+
+auto outfit_system::discard(
+    ecs::entity fighter, std::size_t bag_index
+) -> std::optional<item> {
+    auto* bag = world_->try_get<inventory_component>(fighter);
+    if (bag == nullptr || bag_index >= bag->bag_.size()) {
+        return std::nullopt;
+    }
+    const std::optional<item> gone = bag->bag_[bag_index];
+    bag->bag_[bag_index].reset();
+    refresh(fighter);
+    return gone;
+}
+
+auto outfit_system::wear(
+    ecs::entity fighter, std::size_t bag_index
+) -> outcome {
+    auto* bag    = world_->try_get<inventory_component>(fighter);
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (bag == nullptr || outfit == nullptr) {
+        return std::unexpected{wear_refusal::not_a_wearer};
+    }
+    if (bag_index >= bag->bag_.size() || !bag->bag_[bag_index]) {
+        return std::unexpected{wear_refusal::nothing_there};
+    }
+
+    const item taken          = *bag->bag_[bag_index];
+    const item_template& kind = catalog_.kind(taken.kind);
+    const auto* own           = world_->try_get<class_component>(fighter);
+    const auto cls            = own != nullptr ? std::to_underlying(own->get_kind()) : std::size_t{0};
+    if (!catalog_.gear_of(cls).allows(kind)) {
+        return std::unexpected{wear_refusal::not_for_class};
+    }
+
+    auto& worn    = outfit->worn_;
+    const auto at = [](item_slot slot) { return std::to_underlying(slot); };
+
+    std::optional<item_slot> also_off;
+    if (kind.slot == item_slot::weapon && kind.two_handed && worn[at(item_slot::offhand)]) {
+        also_off = item_slot::offhand;
+    }
+    const auto& main = worn[at(item_slot::weapon)];
+    if (kind.slot == item_slot::offhand && main && catalog_.kind(main->kind).two_handed) {
+        also_off = item_slot::weapon;
+    }
+    if (also_off && bag->free_slots() == 0) {
+        return std::unexpected{wear_refusal::no_room};
+    }
+
+    bag->bag_[bag_index] = worn[at(kind.slot)];
+    worn[at(kind.slot)]  = taken;
+    if (also_off) {
+        bag->bag_[*first_free(bag->bag_)] = worn[at(*also_off)];
+        worn[at(*also_off)].reset();
+    }
+    refresh(fighter);
+    return {};
+}
+
+auto outfit_system::take_off(
+    ecs::entity fighter, item_slot slot
+) -> outcome {
+    auto* bag    = world_->try_get<inventory_component>(fighter);
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (bag == nullptr || outfit == nullptr) {
+        return std::unexpected{wear_refusal::not_a_wearer};
+    }
+    auto& worn = outfit->worn_[std::to_underlying(slot)];
+    if (!worn) {
+        return std::unexpected{wear_refusal::nothing_there};
+    }
+    const auto free = first_free(bag->bag_);
+    if (!free) {
+        return std::unexpected{wear_refusal::no_room};
+    }
+    bag->bag_[*free] = worn;
+    worn.reset();
+    refresh(fighter);
+    return {};
+}
+
+auto outfit_system::start_as(
+    ecs::entity fighter, class_kind cls
+) -> void {
+    auto* bag    = world_->try_get<inventory_component>(fighter);
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (bag == nullptr || outfit == nullptr) {
+        return;
+    }
+    const class_gear& gear = catalog_.gear_of(std::to_underlying(cls));
+
+    for (auto& worn : outfit->worn_) {
+        if (worn && !gear.allows(catalog_.kind(worn->kind))) {
+            if (const auto free = first_free(bag->bag_)) {
+                bag->bag_[*free] = worn;
+            }
+            worn.reset();
+        }
+    }
+    for (const uint32 kind_index : gear.kit) {
+        auto& worn = outfit->worn_[std::to_underlying(catalog_.kind(kind_index).slot)];
+        if (!worn) {
+            worn = catalog_.plain(kind_index);
+        }
+    }
+    refresh(fighter);
+}
+
+auto outfit_system::show_(
+    ecs::entity fighter, outfit_component& outfit
+) -> void {
+    const auto* body = world_->try_get<humanoid_component>(fighter);
+    if (body == nullptr) {
+        return;
+    }
+    auto& equipment = world_->system<equipment_system>();
+    for (std::size_t index = 0; index < item_slot_count; ++index) {
+        const auto slot   = static_cast<item_slot>(index);
+        const auto places = places_of(*body, slot);
+        const std::optional<uint32> wanted =
+            outfit.worn_[index] ? std::optional<uint32>{outfit.worn_[index]->kind} : std::nullopt;
+        if (outfit.shown_kinds_[index] == wanted) {
+            continue;
+        }
+        outfit.shown_kinds_[index] = wanted;
+        for (std::size_t side = 0; side < places.size(); ++side) {
+            ecs::entity& shown = outfit.shown_[index][side];
+            if (shown.is_valid()) {
+                equipment.detach(places[side].part, places[side].socket, shown);
+                shown = ecs::invalid_entity;
+            }
+            const auto& worn = outfit.worn_[index];
+            if (!worn || !places[side].part.is_valid()) {
+                continue;
+            }
+            const auto& prefabs = catalog_.kind(worn->kind).prefabs;
+            if (prefabs.empty()) {
+                continue;
+            }
+            shown = equipment.attach(places[side].part, places[side].socket, prefabs[std::min(side, prefabs.size() - 1)]);
+        }
+    }
+}
+
+// см. docs/ENGINE.md#числа-из-вещей
+auto outfit_system::refresh(
+    ecs::entity fighter
+) -> void {
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (outfit == nullptr) {
+        return;
+    }
+    const character_rules& rules = catalog_.character();
+    const auto worn = [&](item_slot slot) -> const std::optional<item>& {
+        return outfit->worn_[std::to_underlying(slot)];
+    };
+
+    show_(fighter, *outfit);
+
+    held_kit kit;
+    if (const auto& weapon = worn(item_slot::weapon)) {
+        kit.weapon = catalog_.kind(weapon->kind).holds;
+    }
+    if (const auto& offhand = worn(item_slot::offhand)) {
+        kit.offhand          = catalog_.kind(offhand->kind).holds;
+        kit.block_threshold  = offhand->block_threshold;
+        kit.block_durability = offhand->block_durability;
+    }
+    if (outfit->held_ != kit) {
+        outfit->held_ = kit;
+        world_->system<fighter_system>().hold(fighter, kit);
+    }
+
+    float32 armor    = 0.0f;
+    float32 vitality = rules.body_vitality;
+    float32 main     = 0.0f;
+    float32 crit     = rules.base_crit;
+    float32 load     = 0.0f;
+    for (const auto& one : outfit->worn_) {
+        if (!one) {
+            continue;
+        }
+        const item_template& kind = catalog_.kind(one->kind);
+        armor += one->armor;
+        vitality += kind.vitality + static_cast<float32>(one->vitality_bonus);
+        main += static_cast<float32>(one->main_attribute);
+        crit += one->crit_chance;
+        load += kind.weight;
+    }
+    if (const auto* bag = world_->try_get<inventory_component>(fighter)) {
+        for (const auto& one : bag->bag_) {
+            load += one ? catalog_.kind(one->kind).weight : 0.0f;
+        }
+    }
+
+    if (auto* stats = world_->try_get<combat_stats_component>(fighter)) {
+        const auto& weapon    = worn(item_slot::weapon);
+        stats->weapon_damage  = weapon ? weapon->damage : 0.0f;
+        stats->main_attribute = main;
+        stats->armor          = armor;
+        stats->crit_chance    = std::min(crit, rules.crit_cap);
+        stats->tier           = weapon ? catalog_.kind(weapon->kind).tier : 1;
+    }
+    world_->system<combat_system>().resize(
+        fighter, static_cast<int32>(std::lround(rules.base_health + (rules.health_per_vitality * vitality)))
+    );
+
+    const float32 share = rules.carry_capacity > 0.0f ? load / rules.carry_capacity : 0.0f;
+    outfit->load_       = load;
+    outfit->capacity_   = rules.carry_capacity;
+    outfit->vitality_   = vitality;
+    outfit->pace_       = share > 1.0f ? rules.overloaded_pace : (share > rules.loaded_from ? rules.loaded_pace : 1.0f);
+    world_->system<humanoid_system>().burden(fighter, outfit->pace_);
+
+    dodge_kind dodge = dodge_kind::roll;
+    if (const auto* own = world_->try_get<class_component>(fighter)) {
+        const class_table& classes = world_->system<fighter_system>().classes();
+        if (own->get_kind() == class_kind::warrior) {
+            dodge = classes.warrior.dodge;
+        } else if (own->get_kind() == class_kind::archer) {
+            dodge = classes.archer.dodge;
+        }
+    }
+    if (const auto& chest = worn(item_slot::body)) {
+        dodge = catalog_.kind(chest->kind).line == armor_line::heavy ? dodge_kind::dash : dodge_kind::roll;
+    }
+    world_->system<dodge_system>().change(fighter, dodge, share > 1.0f);
+}
+
+}  // namespace vw::game

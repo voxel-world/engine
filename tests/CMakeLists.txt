@@ -189,6 +189,7 @@ add_executable(game_tests
     game/sword.test.cpp
     game/hud.test.cpp
     game/items.test.cpp
+    game/outfit.test.cpp
 )
 
 target_link_libraries(game_tests PRIVATE

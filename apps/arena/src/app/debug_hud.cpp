@@ -599,6 +599,102 @@ auto class_bar(const ecs::world& world, ecs::entity fighter) -> void {
     );
 }
 
+// см. docs/ENGINE.md#сумка-и-надетое
+auto render_gear(ecs::world& world, ecs::entity player) -> void {
+    const auto* outfit = world.try_get<game::outfit_component>(player);
+    const auto* bag    = world.try_get<game::inventory_component>(player);
+    if (outfit == nullptr || bag == nullptr || !ImGui::CollapsingHeader("Gear")) {
+        return;
+    }
+    auto& wearing     = world.system<game::outfit_system>();
+    const auto& items = wearing.catalog();
+    if (const auto* stats = world.try_get<game::combat_stats_component>(player)) {
+        ImGui::Text(
+            "damage %.0f + %.0f   armour %.0f   crit %.0f%%", stats->weapon_damage, stats->main_attribute,
+            stats->armor, stats->crit_chance * 100.0f
+        );
+    }
+    ImGui::Text(
+        "vitality %.0f   load %.0f / %.0f   pace %.0f%%", outfit->get_vitality(), outfit->get_load(),
+        outfit->get_capacity(), outfit->get_pace() * 100.0f
+    );
+
+    const auto label = [&](const game::item& one) {
+        const game::item_template& kind = items.kind(one.kind);
+        return std::format(
+            "{} [{}] dmg {:.0f} arm {:.0f} +{} main +{} vit crit {:.0f}%", kind.id, game::name_of(one.rarity),
+            one.damage, one.armor, one.main_attribute, one.vitality_bonus, one.crit_chance * 100.0f
+        );
+    };
+
+    ImGui::SeparatorText("worn");
+    for (std::size_t index = 0; index < game::item_slot_count; ++index) {
+        const auto slot  = static_cast<game::item_slot>(index);
+        const auto& worn = outfit->get_worn(slot);
+        ImGui::PushID(static_cast<int>(index));
+        if (worn) {
+            if (ImGui::SmallButton("off")) {
+                static_cast<void>(wearing.take_off(player, slot));
+            }
+            ImGui::SameLine();
+            ImGui::TextUnformatted(label(*worn).c_str());
+        } else {
+            const std::string_view name = game::name_of(slot);
+            ImGui::TextDisabled("%.*s: empty", static_cast<int>(name.size()), name.data());
+        }
+        ImGui::PopID();
+    }
+
+    ImGui::SeparatorText("bag");
+    const auto slots = bag->get_bag();
+    for (std::size_t index = 0; index < slots.size(); ++index) {
+        if (!slots[index]) {
+            continue;
+        }
+        const std::string text = label(*slots[index]);
+        ImGui::PushID(static_cast<int>(100 + index));
+        if (ImGui::SmallButton("wear")) {
+            static_cast<void>(wearing.wear(player, index));
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("x")) {
+            static_cast<void>(wearing.discard(player, index));
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted(text.c_str());
+        ImGui::PopID();
+    }
+
+    ImGui::SeparatorText("give");
+    static int chosen_kind   = 0;
+    static int chosen_rarity = 0;
+    static std::mt19937 dice{std::random_device{}()};
+    const auto kinds = items.kinds();
+    if (!kinds.empty()) {
+        chosen_kind = std::clamp(chosen_kind, 0, static_cast<int>(kinds.size()) - 1);
+        if (ImGui::BeginCombo("##kind", kinds[static_cast<std::size_t>(chosen_kind)].id.c_str())) {
+            for (std::size_t index = 0; index < kinds.size(); ++index) {
+                if (ImGui::Selectable(kinds[index].id.c_str(), static_cast<int>(index) == chosen_kind)) {
+                    chosen_kind = static_cast<int>(index);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::RadioButton("white", &chosen_rarity, 0);
+        ImGui::SameLine();
+        ImGui::RadioButton("green", &chosen_rarity, 1);
+        ImGui::SameLine();
+        ImGui::RadioButton("blue", &chosen_rarity, 2);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("give")) {
+            static_cast<void>(wearing.give(
+                player,
+                items.roll(static_cast<uint32>(chosen_kind), static_cast<game::item_rarity>(chosen_rarity), dice)
+            ));
+        }
+    }
+}
+
 auto result_name(game::blow_result result) -> const char* {
     switch (result) {
         case game::blow_result::killed:
@@ -648,7 +744,7 @@ auto render_debug_hud(
     ImGui::TextDisabled("Esc menu");
     ImGui::TextDisabled("F1  cursor");
     ImGui::TextDisabled("F2  boxes and paths (%s)", show_colliders ? "on" : "off");
-    ImGui::TextDisabled("F3  armour: none, medium, heavy");
+    ImGui::TextDisabled("F3  armour of the class into the bag");
     ImGui::TextDisabled("F6  everyone to posts");
     ImGui::TextDisabled("F7  revive all");
     ImGui::TextDisabled("F8  skeleton body");
@@ -665,6 +761,7 @@ auto render_debug_hud(
     }
     health_bar(world, "you", player);
     class_bar(world, player);
+    render_gear(world, player);
 
     static constexpr std::array<const char*, 8> brain_states{
         "idle", "chasing", "striking", "guarding", "searching", "retreating", "waiting", "shooting"
