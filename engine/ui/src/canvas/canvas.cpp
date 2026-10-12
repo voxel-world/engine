@@ -107,4 +107,82 @@ auto canvas::bar(
     frame(fill, {inside.low, {inside.low.x + std::min(shown, full), inside.high.y}}, tint);
 }
 
+// см. docs/ui.md#текст
+auto canvas::measure(
+    const font& from, std::string_view line, const text_style& style
+) const -> vec2f {
+    const float32 pixel = screen_.units(1.0f);
+    const int32 thicker = style.bold ? 1 : 0;
+
+    int32 widest = 0;
+    int32 run    = 0;
+    int32 lines  = 1;
+    for (std::size_t at = 0; at < line.size();) {
+        const char32_t code = decode_utf8(line, at);
+        if (code == U'\n') {
+            widest = std::max(widest, run);
+            run    = 0;
+            ++lines;
+            continue;
+        }
+        const auto shape = from.find_or_missing(code);
+        run += (shape ? shape->advance : 0) + thicker;
+    }
+    widest = std::max(widest, run);
+
+    const int32 margin = glyph_sheet::margin * 2;
+    return {
+        static_cast<float32>(widest + margin) * pixel,
+        static_cast<float32>(lines * (from.line_height() + margin)) * pixel,
+    };
+}
+
+auto canvas::text(
+    glyph_sheet& glyphs, std::string_view line, vec2f low, const text_style& style
+) -> void {
+    const float32 pixel  = screen_.units(1.0f);
+    const auto sheet     = static_cast<float32>(glyph_sheet::side);
+    const float32 height =
+        static_cast<float32>(glyphs.source().line_height() + (glyph_sheet::margin * 2)) * pixel;
+    const vec2f start{std::round(low.x), std::round(low.y)};
+
+    const auto pass = [&](bool outline) {
+        vec2f pen = start;
+        for (std::size_t at = 0; at < line.size();) {
+            const char32_t code = decode_utf8(line, at);
+            if (code == U'\n') {
+                pen = {start.x, pen.y + height};
+                continue;
+            }
+            const auto cells      = glyphs.cells_of(code);
+            const sheet_cell& one = outline ? cells.outline : cells.fill;
+            const int32 copies    = style.bold ? 2 : 1;
+            for (int32 copy = 0; copy < copies && one.size.x > 0; ++copy) {
+                const float32 left = pen.x + (static_cast<float32>(copy + one.offset.x) * pixel);
+                const float32 top  = pen.y + (static_cast<float32>(one.offset.y) * pixel);
+                quads_.push_back({
+                    .low  = {left, top},
+                    .high = {
+                        left + (static_cast<float32>(one.size.x) * pixel),
+                        top + (static_cast<float32>(one.size.y) * pixel),
+                    },
+                    .uv_low  = {static_cast<float32>(one.at.x) / sheet, static_cast<float32>(one.at.y) / sheet},
+                    .uv_high = {
+                        static_cast<float32>(one.at.x + one.size.x) / sheet,
+                        static_cast<float32>(one.at.y + one.size.y) / sheet,
+                    },
+                    .tint  = outline ? style.outline : style.fill,
+                    .sheet = sheet_kind::glyphs,
+                });
+            }
+            pen.x += static_cast<float32>(one.advance + (style.bold ? 1 : 0)) * pixel;
+        }
+    };
+
+    if (style.outlined) {
+        pass(true);
+    }
+    pass(false);
+}
+
 }  // namespace vw::ui

@@ -33,9 +33,6 @@ TEST_CASE("the screen grows its pixels by whole steps and text one step behind",
     CHECK(ui::screen::fit({1919.0F, 1080.0F}).scale == 2);
     CHECK(ui::screen::fit({300.0F, 200.0F}).scale == 1);
 
-    CHECK(ui::screen::fit({1280.0F, 720.0F}).text_scale == 1);
-    CHECK(ui::screen::fit({1920.0F, 1080.0F}).text_scale == 2);
-    CHECK(ui::screen::fit({640.0F, 360.0F}).text_scale == 1);
 }
 
 TEST_CASE("a box is placed against the side or corner it is anchored to", "[ui][layout]") {

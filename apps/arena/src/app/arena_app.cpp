@@ -213,8 +213,43 @@ auto arena_app::send_to_posts_() -> void {
     }
 }
 
+namespace {
+
+auto whole_file(std::string_view path) -> std::string {
+    std::ifstream file{std::string{path}, std::ios::binary};
+    return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+}
+
+}  // namespace
+
+// см. docs/ui.md#строки-по-ключам
+auto arena_app::load_words_() -> void {
+    const std::string_view path = ui_in_russian_ ? "assets/lang/ru.json" : "assets/lang/en.json";
+    auto words = ui::text_table::parse(whole_file(path));
+    if (!words) {
+        log::warn("the lines in {} are refused: {}", path, words.error());
+        return;
+    }
+    ui_words_ = std::move(*words);
+}
+
 // см. docs/ui.md#атлас
 auto arena_app::load_interface_() -> void {
+    if (!ui_font_) {
+        constexpr std::string_view font_path = "assets/ui/fonts/fusion-pixel-10.bdf";
+        const auto started                   = std::chrono::steady_clock::now();
+        auto letters                         = ui::font::parse_bdf(whole_file(font_path));
+        if (letters) {
+            const std::chrono::duration<float64, std::milli> spent = std::chrono::steady_clock::now() - started;
+            log::info("the font {} is read in {:.1f} ms, {} glyphs", font_path, spent.count(), letters->glyph_count());
+            ui_font_ = std::make_unique<ui::font>(std::move(*letters));
+            ui_glyphs_.emplace(*ui_font_);
+        } else {
+            log::warn("the font {} is refused: {}", font_path, letters.error());
+        }
+    }
+    load_words_();
+
     constexpr std::string_view sheet_path  = "assets/ui/ui.png";
     constexpr std::string_view layout_path = "assets/ui/ui.json";
 
@@ -223,9 +258,7 @@ auto arena_app::load_interface_() -> void {
         log::warn("the interface sheet {} did not load", sheet_path);
         return;
     }
-    std::ifstream file{std::string{layout_path}};
-    const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-    auto described = ui::atlas::parse(text);
+    auto described = ui::atlas::parse(whole_file(layout_path));
     if (!described) {
         log::warn("the interface layout {} is refused: {}", layout_path, described.error());
         return;
@@ -303,14 +336,87 @@ auto arena_app::draw_interface_() -> void {
         ui_canvas_.sprite(*crosshair, shown.place(ui::anchor::centre, size));
     }
 
-    ui_quads_.clear();
-    for (const ui::quad& one : ui_canvas_.quads()) {
-        ui_quads_.push_back({
-            .low = one.low, .high = one.high, .uv_low = one.uv_low, .uv_high = one.uv_high,
-            .tint = one.tint,
-        });
+    if (ui_glyphs_) {
+        const auto centred = [&](std::string_view line, const ui::rect& within, const ui::text_style& style) {
+            const vec2f size = ui_canvas_.measure(*ui_font_, line, style);
+            ui_canvas_.text(*ui_glyphs_, line, ui::place_in(within, ui::anchor::centre, size).low, style);
+        };
+
+        const auto bar_at = [&](float32 aside) {
+            return shown.place(ui::anchor::bottom, {bar_width, bar_height}, {aside, bars_lift});
+        };
+        centred(
+            std::format("{} / {}", fighter.vigor().get_health(), fighter.vigor().get_max_health()),
+            bar_at(-bar_aside), {}
+        );
+        centred(
+            std::format("{:.0f} / {:.0f}", fighter.resource().get_value(), fighter.resource().get_max()),
+            bar_at(bar_aside), {}
+        );
+
+        constexpr std::array<std::string_view, 3> keys{"Q", "E", "R"};
+        for (std::size_t at = 0; at < keys.size(); ++at) {
+            const float32 aside = (static_cast<float32>(at) - 1.0f) * (slot_side + gap);
+            centred(
+                keys[at], shown.place(ui::anchor::bottom, {slot_side, slot_side}, {aside, -margin}), {}
+            );
+        }
+
+        const std::string_view sample = ui_words_.get("demo.scripts");
+        ui_canvas_.text(
+            *ui_glyphs_, sample,
+            shown.place(ui::anchor::top, ui_canvas_.measure(*ui_font_, sample) * (1.0f / shown.units(1.0f)), {0.0f, 4.0f}).low
+        );
+        const std::string named = std::format(
+            "{}: {}  ·  {}: {}", ui_words_.get("language.name"), "F11", ui_words_.get("hud.health"),
+            ui_words_.get(fighter.resource().get_kind() == game::resource_kind::rage ? "hud.rage" : "hud.energy")
+        );
+        ui_canvas_.text(
+            *ui_glyphs_, named,
+            shown.place(
+                ui::anchor::top,
+                ui_canvas_.measure(*ui_font_, named, {.bold = true}) * (1.0f / shown.units(1.0f)),
+                {0.0f, 20.0f}
+            ).low,
+            {.fill = color{248, 220, 132, 255}, .bold = true}
+        );
     }
-    renderer.sprites().submit(ui_sheet_, ui_quads_);
+
+    show_interface_();
+}
+
+// см. docs/ui.md#слои
+auto arena_app::show_interface_() -> void {
+    auto& sprites = get_engine().get_renderer().sprites();
+
+    if (ui_glyphs_ && ui_glyphs_->revision() != ui_glyphs_shown_) {
+        gfx::image_rgba letters;
+        letters.width  = static_cast<uint32>(ui::glyph_sheet::side);
+        letters.height = static_cast<uint32>(ui::glyph_sheet::side);
+        letters.pixels.assign(ui_glyphs_->pixels().begin(), ui_glyphs_->pixels().end());
+        if (ui_glyph_sheet_.is_valid()) {
+            sprites.replace_sheet(ui_glyph_sheet_, letters);
+        } else {
+            ui_glyph_sheet_ = sprites.add_sheet(letters);
+        }
+        ui_glyphs_shown_ = ui_glyphs_->revision();
+    }
+
+    const auto quads = ui_canvas_.quads();
+    for (std::size_t first = 0; first < quads.size();) {
+        std::size_t last = first;
+        ui_quads_.clear();
+        while (last < quads.size() && quads[last].sheet == quads[first].sheet) {
+            const ui::quad& one = quads[last];
+            ui_quads_.push_back({
+                .low = one.low, .high = one.high, .uv_low = one.uv_low, .uv_high = one.uv_high,
+                .tint = one.tint,
+            });
+            ++last;
+        }
+        sprites.submit(quads[first].sheet == ui::sheet_kind::glyphs ? ui_glyph_sheet_ : ui_sheet_, ui_quads_);
+        first = last;
+    }
 }
 
 auto arena_app::is_player_placed_() const -> bool {
@@ -442,6 +548,10 @@ auto arena_app::handle_key_press(
             break;
         case plat::keyboard::keys::F10:
             load_interface_();
+            break;
+        case plat::keyboard::keys::F11:
+            ui_in_russian_ = !ui_in_russian_;
+            load_words_();
             break;
         case plat::keyboard::keys::F6:
             if (ground_staffed_) {

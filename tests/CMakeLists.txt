@@ -208,12 +208,17 @@ catch_discover_tests(game_tests)
 
 add_executable(ui_tests
     ui/canvas.test.cpp
+    ui/text.test.cpp
 )
 
 target_link_libraries(ui_tests PRIVATE
     vw_core
     vw_ui
     Catch2::Catch2WithMain
+)
+
+target_compile_definitions(ui_tests PRIVATE
+    VW_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets"
 )
 
 target_compile_features(ui_tests PRIVATE cxx_std_23)

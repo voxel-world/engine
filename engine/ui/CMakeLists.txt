@@ -6,10 +6,14 @@ target_sources(vw_ui
             src/ui.cppm
             src/layout/layout.cppm
             src/atlas/atlas.cppm
+            src/font/font.cppm
+            src/text/text.cppm
             src/canvas/canvas.cppm
     PRIVATE
         src/layout/layout.cpp
         src/atlas/atlas.cpp
+        src/font/font.cpp
+        src/text/text.cpp
         src/canvas/canvas.cpp
 )
 

@@ -34,9 +34,9 @@
   `input_mapper`. Зависит от `vw.world`, собирается без Vulkan; каталоги по
   слоям бойца (`input/ control/ humanoid/ equipment/ moves/ combat/ spawn/ brain/`)
 - **vw.ui** (`engine/ui/src/`, таргет `vw_ui`) — интерфейс игры: сетка 640×360 с
-  целым масштабом, атлас с разметкой, холст с рамками и полосами. Зависит только
+  целым масштабом, атлас с разметкой, растровый шрифт, строки по ключам, холст. Зависит только
   от `vw.core`, собирается без Vulkan; рисует его `sprite_renderer` из `vw.gfx`;
-  каталоги `layout/ atlas/ canvas/`
+  каталоги `layout/ atlas/ font/ text/ canvas/`
 - **vw.platform** (`engine/platform/src/`, таргет `vw_platform`) — окно, сырой
   ввод, события; GLFW и перевод его кодов живут ровно в одном `.cpp`; каталоги `input/ window/`
 - **vw.gfx** (`engine/gfx/src/`, таргет `vw_gfx`) — рендер на `vk::` через

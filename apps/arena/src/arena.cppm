@@ -80,6 +80,8 @@ private:
     auto send_to_posts_() -> void;
     auto load_interface_() -> void;
     auto draw_interface_() -> void;
+    auto load_words_() -> void;
+    auto show_interface_() -> void;
 
     asset::vox_parser_plain parser_;
     asset::model_library model_library_;
@@ -105,6 +107,12 @@ private:
     std::optional<ui::atlas> ui_atlas_;
     ui::canvas ui_canvas_;
     std::vector<gfx::sprite_quad> ui_quads_;
+    std::unique_ptr<ui::font> ui_font_;
+    std::optional<ui::glyph_sheet> ui_glyphs_;
+    gfx::sprite_sheet ui_glyph_sheet_;
+    uint64 ui_glyphs_shown_ = 0;
+    ui::text_table ui_words_;
+    bool ui_in_russian_ = true;
 };
 
 }  // namespace vw::arena

@@ -10,9 +10,8 @@ auto screen::fit(
 ) -> screen {
     const float32 fits = std::min(extent.x / design.x, extent.y / design.y);
     screen made;
-    made.extent     = extent;
-    made.scale      = std::max(static_cast<int32>(std::floor(fits)), 1);
-    made.text_scale = std::max(made.scale - 1, 1);
+    made.extent = extent;
+    made.scale  = std::max(static_cast<int32>(std::floor(fits)), 1);
     return made;
 }
 

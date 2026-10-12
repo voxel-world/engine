@@ -46,8 +46,7 @@ struct screen final {
     static constexpr vec2f design{640.0f, 360.0f};
 
     vec2f extent{640.0f, 360.0f};
-    int32 scale      = 1;
-    int32 text_scale = 1;
+    int32 scale = 1;
 
     [[nodiscard]] static auto fit(vec2f extent) -> screen;
 
