@@ -267,6 +267,9 @@ vfx_system::vfx_system(
     guard_break_ = catalog_.find("guard_break");
     whirl_dust_  = catalog_.find("whirl_dust");
     charge_dust_ = catalog_.find("charge_dust");
+    stun_trail_  = catalog_.find("stun_trail");
+    stun_burst_  = catalog_.find("stun_burst");
+    arrow_dirt_  = catalog_.find("arrow_dirt");
 }
 
 auto vfx_system::update(
@@ -281,6 +284,74 @@ auto vfx_system::update(
     if (charge_dust_) {
         raise_charge_dust_(delta_time);
     }
+    answer_arrows_();
+    if (stun_trail_) {
+        trail_arrows_(delta_time);
+    }
+}
+
+auto vfx_system::ground_at_(
+    const vec3f& point, const vec3f& heading
+) const -> voxel {
+    const auto* grid = world_->system<ecs::world_grid_system>().grid();
+    if (grid == nullptr) {
+        return tuning_.bare_ground;
+    }
+    const vec3f inside = point + (heading * (static_cast<float32>(grid->world_units_per_voxel()) * 0.25f));
+    const voxel found  = grid->get_voxel({
+        static_cast<int32>(std::floor(inside.x)), static_cast<int32>(std::floor(inside.y)),
+        static_cast<int32>(std::floor(inside.z))
+    });
+    return found.is_empty() ? tuning_.bare_ground : found;
+}
+
+// см. docs/ENGINE.md#стрелы
+auto vfx_system::answer_arrows_() -> void {
+    for (const projectile_hit& hit : world_->system<projectile_system>().hits()) {
+        const float32 speed = math::length(hit.velocity);
+        const vec3f heading = speed > math::epsilon ? hit.velocity * (1.0f / speed) : vec3f{0.0f, -1.0f, 0.0f};
+        if (hit.stun_seconds > 0.0f && stun_burst_) {
+            play(*stun_burst_, {.position = hit.point, .direction = heading, .against = heading * -1.0f});
+        }
+        if (!hit.target.is_valid() && arrow_dirt_) {
+            play(
+                *arrow_dirt_,
+                {
+                    .position = hit.point - heading, .direction = heading * -1.0f,
+                    .look = ground_at_(hit.point, heading), .against = heading,
+                }
+            );
+        }
+    }
+}
+
+auto vfx_system::trail_arrows_(
+    float32 delta_time
+) -> void {
+    for (trail_mark& mark : arrows_) {
+        mark.seen = false;
+    }
+    world_->for_each<projectile_component, ecs::transform_component>(
+        [&](ecs::entity ent, const projectile_component& shot, const ecs::transform_component& placed) {
+            if (shot.is_stuck() || !shot.stuns()) {
+                return;
+            }
+            const vec3f at = placed.get_position();
+            auto mark      = std::ranges::find(arrows_, ent, &trail_mark::owner);
+            if (mark == arrows_.end()) {
+                arrows_.push_back({.owner = ent, .trail = {.last = at, .carried = 0.0f}, .seen = true});
+                return;
+            }
+            mark->seen = true;
+            mark->trail.advance(
+                at, tuning_.stun_trail_spacing, delta_time,
+                [&](const vec3f& point, float32 age) {
+                    play(*stun_trail_, {.position = point, .direction = shot.get_velocity() * -1.0f, .age = age});
+                }
+            );
+        }
+    );
+    std::erase_if(arrows_, [](const trail_mark& mark) { return !mark.seen; });
 }
 
 // см. docs/ENGINE.md#эффекты-и-частота-кадров
@@ -302,7 +373,7 @@ auto vfx_system::raise_whirl_dust_(
 auto vfx_system::raise_charge_dust_(
     float32 delta_time
 ) -> void {
-    for (charge_mark& mark : charging_) {
+    for (trail_mark& mark : charging_) {
         mark.seen = false;
     }
     world_->for_each<shield_moves_component, ecs::transform_component>(
@@ -311,9 +382,9 @@ auto vfx_system::raise_charge_dust_(
                 return;
             }
             const vec3f feet = placed.get_position() + vec3f{0.0f, tuning_.feet_lift, 0.0f};
-            auto mark        = std::ranges::find(charging_, ent, &charge_mark::fighter);
+            auto mark        = std::ranges::find(charging_, ent, &trail_mark::owner);
             if (mark == charging_.end()) {
-                charging_.push_back({.fighter = ent, .trail = {.last = feet, .carried = 0.0f}, .seen = true});
+                charging_.push_back({.owner = ent, .trail = {.last = feet, .carried = 0.0f}, .seen = true});
                 play(*charge_dust_, {.position = feet});
                 return;
             }
@@ -324,7 +395,7 @@ auto vfx_system::raise_charge_dust_(
             );
         }
     );
-    std::erase_if(charging_, [](const charge_mark& mark) { return !mark.seen; });
+    std::erase_if(charging_, [](const trail_mark& mark) { return !mark.seen; });
 }
 
 auto vfx_system::is_shattered(

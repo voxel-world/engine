@@ -65,6 +65,8 @@ struct vfx_tuning final {
     float32 whirl_dust_seconds = 0.08f;
     float32 charge_dust_spacing = 7.0f;
     float32 feet_lift           = 1.5f;
+    float32 stun_trail_spacing  = 6.0f;
+    voxel bare_ground           = voxels::gray[10];
 };
 
 // см. docs/ENGINE.md#эффекты-и-частота-кадров
@@ -168,11 +170,15 @@ private:
     };
 
     auto answer_blows_() -> void;
-    struct charge_mark final {
-        ecs::entity fighter;
+    struct trail_mark final {
+        ecs::entity owner;
         vfx_trail trail;
         bool seen = false;
     };
+
+    auto answer_arrows_() -> void;
+    auto trail_arrows_(float32 delta_time) -> void;
+    [[nodiscard]] auto ground_at_(const vec3f& point, const vec3f& heading) const -> voxel;
 
     auto raise_whirl_dust_(float32 age) -> void;
     auto raise_charge_dust_(float32 delta_time) -> void;
@@ -189,7 +195,11 @@ private:
     std::optional<uint32> whirl_dust_;
     std::optional<uint32> charge_dust_;
     vfx_pulse whirl_pulse_;
-    std::vector<charge_mark> charging_;
+    std::vector<trail_mark> charging_;
+    std::vector<trail_mark> arrows_;
+    std::optional<uint32> stun_trail_;
+    std::optional<uint32> stun_burst_;
+    std::optional<uint32> arrow_dirt_;
     float32 birth_age_ = 0.0f;
     std::vector<shattered_body> shattered_;
     std::vector<ecs::entity> walk_;

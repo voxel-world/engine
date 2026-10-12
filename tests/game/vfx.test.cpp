@@ -48,7 +48,7 @@ TEST_CASE("the shipped effects are read and name their bursts", "[game][vfx]") {
     }
     for (const std::string_view id : {
              "death", "hit_slash", "hit_thrust", "hit_blunt", "block", "parry", "guard_break", "whirl_dust",
-             "charge_dust", "dust_ring", "sparks",
+             "charge_dust", "stun_trail", "stun_burst", "arrow_dirt", "dust_ring", "sparks",
          }) {
         INFO(id);
         CHECK(shipped->find(id).has_value());
@@ -371,4 +371,42 @@ TEST_CASE("an order can be born aged, and its particles start that much older", 
     CHECK(set.pool().stats().alive == 32);
     set.pool().step(0.1F, -300.0F, nullptr);
     CHECK(set.pool().stats().alive == 0);
+}
+
+// см. docs/ENGINE.md#стрелы
+TEST_CASE("a stunning arrow leaves a trail of smoke and embers along its flight and a plain one none", "[game][vfx]") {
+    const auto trail_of = [](float32 stun_seconds) {
+        duel fight;
+        fight.pool().clear();
+        const auto arrow = fight.assets.get_model("p_arrow", "root");
+        REQUIRE(arrow != nullptr);
+        static_cast<void>(fight.world.system<game::projectile_system>().launch({
+            .model = arrow, .position = {0.0F, 60.0F, 200.0F}, .velocity = {0.0F, 0.0F, 300.0F},
+            .owner = fight.hero, .weight = {.stun_seconds = stun_seconds},
+        }));
+        for (int32 tick = 0; tick < 12; ++tick) {
+            fight.world.update(1.0F / 60.0F);
+        }
+        std::vector<vec3f> laid;
+        for (uint32 slot = 0; slot < fight.pool().slot_count(); ++slot) {
+            if (fight.pool().is_alive(slot)) {
+                laid.push_back(fight.pool().position(slot));
+            }
+        }
+        return laid;
+    };
+
+    CHECK(trail_of(0.0F).empty());
+
+    const auto laid = trail_of(5.0F);
+    REQUIRE(laid.size() >= 6);
+    float32 nearest  = laid.front().z;
+    float32 farthest = laid.front().z;
+    for (const vec3f& at : laid) {
+        nearest  = std::min(nearest, at.z);
+        farthest = std::max(farthest, at.z);
+        CHECK(std::abs(at.x) < 6.0F);
+    }
+    CHECK(nearest > 195.0F);
+    CHECK(farthest - nearest > 30.0F);
 }

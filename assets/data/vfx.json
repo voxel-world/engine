@@ -78,6 +78,44 @@
         }
       }
     ],
+    "stun_trail": [
+      {
+        "shape": "sphere", "count": 1, "radius": 1, "spread": 180, "speed": [0, 8], "lift": [4, 14],
+        "look": "gray_13",
+        "particle": {
+          "seconds": 0.75, "fade": 0.4, "size": 1.2, "size_at_end": 3.4, "gravity": -0.02, "drag": 2.5,
+          "collides": false
+        }
+      },
+      {
+        "shape": "point", "count": 1, "spread": 180, "speed": [0, 20], "look": "amber_9",
+        "particle": { "seconds": 0.18, "fade": 0.15, "size": 0.9, "gravity": 0, "glow": 1.0, "collides": false }
+      }
+    ],
+    "stun_burst": [
+      {
+        "shape": "sphere", "count": 30, "radius": 1, "spread": 180, "speed": [80, 200], "look": "amber_9",
+        "particle": { "seconds": 0.45, "fade": 0.3, "size": 1.0, "gravity": 0.5, "bounce": 0.5, "glow": 0.9 }
+      },
+      {
+        "shape": "sphere", "count": 8, "radius": 1, "spread": 180, "speed": [30, 90], "look": "gray_18",
+        "particle": { "seconds": 0.25, "fade": 0.2, "size": 1.2, "gravity": 0, "drag": 3.0, "glow": 1.0, "collides": false }
+      },
+      {
+        "shape": "sphere", "count": 9, "radius": 3, "spread": 180, "speed": [12, 40], "lift": [6, 20],
+        "stagger": 0.1, "look": "gray_13",
+        "particle": {
+          "seconds": 1.0, "fade": 0.45, "size": 2.0, "size_at_end": 6.0, "gravity": -0.02, "drag": 3.0,
+          "collides": false
+        }
+      }
+    ],
+    "arrow_dirt": [
+      {
+        "shape": "point", "count": 7, "spread": 50, "speed": [30, 80], "lift": [20, 60], "stagger": 0.3,
+        "particle": { "seconds": 1.6, "fade": 0.4, "size": 1.4, "bounce": 0.2, "slide": 0.5 }
+      }
+    ],
     "dust_ring": [
       {
         "shape": "ring", "count": 40, "radius": 8, "speed": [40, 90], "lift": [5, 25], "swirl": 60,

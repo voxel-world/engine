@@ -69,6 +69,10 @@ struct projectile_component final {
         return age_seconds_;
     }
 
+    [[nodiscard]] auto stuns() const -> bool {
+        return weight_.stun_seconds > 0.0f;
+    }
+
 private:
     friend class projectile_system;
 
