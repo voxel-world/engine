@@ -334,6 +334,11 @@ auto arena_app::draw_interface_() -> void {
     game::draw_combat_panel(ui_canvas_, skin, game::read_combat_panel(world, player_));
 
     game::draw_crosshair(ui_canvas_, skin);
+    if (overlay_ == overlay_kind::none && is_player_placed_()) {
+        game::hud_skin worded = skin;
+        worded.words          = &ui_words_;
+        game::draw_pickup_hint(ui_canvas_, worded, game::read_pickup_hint(world, player_));
+    }
     if (overlay_ != overlay_kind::none) {
         draw_overlay_();
     }
@@ -797,10 +802,13 @@ auto arena_app::handle_key_press(
                     thrown.push_back(rolled());
                     thrown.push_back(rolled());
                 }
-                static_cast<void>(world.system<game::drop_system>().drop(
-                    feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f}, thrown,
-                    (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}
-                ));
+                auto& drops     = world.system<game::drop_system>();
+                const vec3f out = feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f};
+                if (thrown.size() > 1) {
+                    drops.scatter(out + (ahead * 30.0f), thrown);
+                } else {
+                    static_cast<void>(drops.drop(out, thrown.front(), (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}));
+                }
             }
             break;
         case plat::keyboard::keys::F10:

@@ -92,6 +92,7 @@ public:
 
     auto grant(ecs::entity fighter) -> void;
     auto give(ecs::entity fighter, const item& given) -> uint32;
+    [[nodiscard]] auto room_for(ecs::entity fighter, const item& given) const -> uint32;
     auto wear(ecs::entity fighter, std::size_t bag_index) -> outcome;
     auto take_off(ecs::entity fighter, item_slot slot) -> outcome;
     auto discard(ecs::entity fighter, std::size_t bag_index) -> std::optional<item>;

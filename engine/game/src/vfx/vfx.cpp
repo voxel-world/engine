@@ -272,6 +272,8 @@ vfx_system::vfx_system(
     arrow_dirt_  = catalog_.find("arrow_dirt");
     auras_[std::to_underlying(effect_kind::fury)]  = catalog_.find("fury_aura");
     auras_[std::to_underlying(effect_kind::focus)] = catalog_.find("focus_aura");
+    loot_glows_[std::to_underlying(item_rarity::uncommon)] = catalog_.find("loot_glow_uncommon");
+    loot_glows_[std::to_underlying(item_rarity::rare)]     = catalog_.find("loot_glow_rare");
 }
 
 auto vfx_system::update(
@@ -288,6 +290,7 @@ auto vfx_system::update(
         raise_charge_dust_(delta_time);
     }
     aura_pulse_.advance(delta_time, tuning_.aura_seconds, [&](float32 age) { raise_auras_(age); });
+    loot_glow_pulse_.advance(delta_time, tuning_.loot_glow_seconds, [&](float32 age) { raise_loot_glow_(age); });
     answer_arrows_();
     if (stun_trail_) {
         trail_arrows_(delta_time);
@@ -401,6 +404,24 @@ auto vfx_system::raise_auras_(
                     play(*auras_[kind], {.position = ecs::model_matrix(*placed, *shown) * inside, .age = age});
                 }
             }
+        }
+    );
+}
+
+// см. docs/ENGINE.md#свечение-редкости
+auto vfx_system::raise_loot_glow_(
+    float32 age
+) -> void {
+    world_->for_each<dropped_component, ecs::transform_component, ecs::box_collider_component>(
+        [&](ecs::entity, const dropped_component& lying, const ecs::transform_component& placed,
+            const ecs::box_collider_component& box) {
+            const auto& glow = loot_glows_[std::to_underlying(lying.get_rarity())];
+            if (!glow) {
+                return;
+            }
+            const vec3f size = box.get_extents();
+            const vec3f inside{(unit_() - 0.5f) * size.x, (unit_() - 0.5f) * size.y, (unit_() - 0.5f) * size.z};
+            play(*glow, {.position = placed.get_position() + box.get_offset() + inside, .age = age});
         }
     );
 }

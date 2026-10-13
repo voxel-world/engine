@@ -6,6 +6,7 @@ export import :humanoid;
 export import :equipment;
 export import :items;
 export import :outfit;
+export import :interaction;
 export import :drops;
 export import :moves;
 export import :combat.strike;

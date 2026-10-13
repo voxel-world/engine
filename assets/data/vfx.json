@@ -98,6 +98,24 @@
         }
       }
     ],
+    "loot_glow_uncommon": [
+      {
+        "shape": "point", "count": 1, "spread": 25, "speed": [2, 6], "lift": [8, 18], "look": "green_8",
+        "particle": {
+          "seconds": 0.9, "fade": 0.6, "size": 1.0, "size_at_end": 0.3, "gravity": -0.03, "drag": 1.0,
+          "glow": 0.8, "collides": false
+        }
+      }
+    ],
+    "loot_glow_rare": [
+      {
+        "shape": "point", "count": 1, "spread": 25, "speed": [2, 6], "lift": [8, 18], "look": "blue_8",
+        "particle": {
+          "seconds": 0.9, "fade": 0.6, "size": 1.0, "size_at_end": 0.3, "gravity": -0.03, "drag": 1.0,
+          "glow": 0.8, "collides": false
+        }
+      }
+    ],
     "stun_trail": [
       {
         "shape": "sphere", "count": 1, "radius": 1, "spread": 180, "speed": [0, 8], "lift": [4, 14],

@@ -116,6 +116,25 @@ auto outfit_system::give(
     return taken;
 }
 
+auto outfit_system::room_for(
+    ecs::entity fighter, const item& given
+) const -> uint32 {
+    const auto* bag = world_->try_get<inventory_component>(fighter);
+    if (bag == nullptr) {
+        return 0;
+    }
+    const uint32 limit = std::max(catalog_.kind(given.kind).stack, 1U);
+    uint32 room        = 0;
+    for (const auto& one : bag->get_bag()) {
+        if (!one) {
+            room += limit;
+        } else if (limit > 1 && one->kind == given.kind && one->count < limit) {
+            room += limit - one->count;
+        }
+    }
+    return std::min(room, given.count);
+}
+
 auto outfit_system::discard(
     ecs::entity fighter, std::size_t bag_index
 ) -> std::optional<item> {

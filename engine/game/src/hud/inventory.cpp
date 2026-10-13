@@ -55,10 +55,113 @@ constexpr std::array<std::string_view, item_slot_count> empty_icons{
 };
 constexpr std::size_t worn_rows = (item_slot_count + worn_columns - 1) / worn_columns;
 
-struct text_line final {
-    std::string text;
-    color fill;
-};
+}  // namespace
+
+auto tint_of(item_rarity rarity) -> color {
+    return rarity_tint[std::to_underlying(rarity)];
+}
+
+// см. docs/ui.md#карточка-вещи
+auto item_card_lines(
+    const hud_skin& skin, const item_entry& shown, class_kind cls, std::vector<card_line>& into
+) -> void {
+    if (shown.kind == nullptr) {
+        return;
+    }
+    const auto word = [&](std::string_view key) -> std::string_view {
+        return skin.words != nullptr ? skin.words->get(key) : key;
+    };
+    const std::string_view main_name = word(cls == class_kind::archer ? "stat.agility" : "stat.strength");
+    const item& made                 = shown.made;
+    const item_template& kind        = *shown.kind;
+    const color bonus                = rarity_tint[1];
+    into.push_back({std::string{word(std::format("item.{}", kind.id))}, rarity_tint[std::to_underlying(made.rarity)]});
+    const bool loose = !kind.is_worn();
+    if (loose) {
+        into.push_back({std::format("{} {} / {}", word("stat.count"), made.count, kind.stack), faint_text});
+    } else {
+        into.push_back({
+            std::format(
+                "{} {} {}", word("stat.tier"), kind.tier, word(std::format("rarity.{}", name_of(made.rarity)))
+            ),
+            faint_text,
+        });
+    }
+    if (made.damage > 0.0f) {
+        into.push_back({std::format("{} {:.0f}", word("stat.damage"), made.damage), plain_text});
+    }
+    if (made.armor > 0.0f) {
+        into.push_back({std::format("{} {:.0f}", word("stat.armor"), made.armor), plain_text});
+    }
+    if (made.block_durability > 0.0f) {
+        into.push_back({
+            std::format("{} {:.0f} / {:.0f}", word("stat.block"), made.block_threshold, made.block_durability),
+            plain_text,
+        });
+    }
+    if (kind.vitality > 0.0f) {
+        into.push_back({std::format("{} {:.0f}", word("stat.vitality"), kind.vitality), plain_text});
+    }
+    if (kind.capacity > 0) {
+        into.push_back({std::format("{} +{}", word("stat.slots"), kind.capacity), plain_text});
+    }
+    if (made.main_attribute > 0) {
+        into.push_back({std::format("+{} {}", made.main_attribute, main_name), bonus});
+    }
+    if (made.vitality_bonus > 0) {
+        into.push_back({std::format("+{} {}", made.vitality_bonus, word("stat.vitality")), bonus});
+    }
+    if (made.crit_chance > 0.0f) {
+        into.push_back({std::format("{} +{:.0f}%", word("stat.crit"), made.crit_chance * 100.0f), bonus});
+    }
+    const float32 weight = kind.weight * static_cast<float32>(made.count);
+    into.push_back({
+        loose ? std::format("{} {:.1f}", word("stat.weight"), weight)
+              : std::format("{} {:.0f}", word("stat.weight"), weight),
+        faint_text,
+    });
+}
+
+auto item_card_size(
+    ui::canvas& on, const hud_skin& skin, std::span<const card_line> lines
+) -> vec2f {
+    const float32 unit = on.shown().units(1.0f);
+    float32 widest     = 0.0f;
+    if (skin.glyphs != nullptr) {
+        for (const card_line& line : lines) {
+            widest = std::max(widest, on.measure(skin.glyphs->source(), line.text).x);
+        }
+    }
+    return {
+        widest + (tip_pad * 2.0f * unit),
+        ((static_cast<float32>(lines.size()) * line_height) + (tip_pad * 2.0f)) * unit,
+    };
+}
+
+auto draw_item_card(
+    ui::canvas& on, const hud_skin& skin, std::span<const card_line> lines, vec2f low
+) -> void {
+    if (skin.atlas == nullptr || lines.empty()) {
+        return;
+    }
+    const float32 unit = on.shown().units(1.0f);
+    const vec2f size   = item_card_size(on, skin, lines);
+    if (const auto* panel = skin.atlas->find("panel")) {
+        on.frame(*panel, {low, {low.x + size.x, low.y + size.y}});
+    }
+    if (skin.glyphs == nullptr) {
+        return;
+    }
+    float32 line_y = low.y + (tip_pad * unit) - unit;
+    for (const card_line& line : lines) {
+        on.text(
+            *skin.glyphs, line.text, {std::round(low.x + (tip_pad * unit)), std::round(line_y)}, {.fill = line.fill}
+        );
+        line_y += line_height * unit;
+    }
+}
+
+namespace {
 
 auto grid_width(std::size_t columns) -> float32 {
     const auto count = static_cast<float32>(columns);
@@ -383,57 +486,10 @@ auto draw_inventory(
         }
     }
 
-    std::vector<text_line> card;
+    std::vector<card_line> card;
     if (focused != nullptr) {
-        const item& made          = focused->made;
-        const item_template& kind = *focused->kind;
-        const color bonus         = rarity_tint[1];
-        card.push_back({std::string{word(std::format("item.{}", kind.id))}, rarity_tint[std::to_underlying(made.rarity)]});
-        const bool loose          = !kind.is_worn();
-        if (loose) {
-            card.push_back({std::format("{} {} / {}", word("stat.count"), made.count, kind.stack), faint_text});
-        } else {
-            card.push_back({
-                std::format(
-                    "{} · {} {}", word(std::format("rarity.{}", name_of(made.rarity))), word("stat.tier"), kind.tier
-                ),
-                faint_text,
-            });
-        }
-        if (made.damage > 0.0f) {
-            card.push_back({std::format("{} {:.0f}", word("stat.damage"), made.damage), plain_text});
-        }
-        if (made.armor > 0.0f) {
-            card.push_back({std::format("{} {:.0f}", word("stat.armor"), made.armor), plain_text});
-        }
-        if (made.block_durability > 0.0f) {
-            card.push_back({
-                std::format("{} {:.0f} / {:.0f}", word("stat.block"), made.block_threshold, made.block_durability),
-                plain_text,
-            });
-        }
-        if (kind.vitality > 0.0f) {
-            card.push_back({std::format("{} {:.0f}", word("stat.vitality"), kind.vitality), plain_text});
-        }
-        if (kind.capacity > 0) {
-            card.push_back({std::format("{} +{}", word("stat.slots"), kind.capacity), plain_text});
-        }
-        if (made.main_attribute > 0) {
-            card.push_back({std::format("+{} {}", made.main_attribute, main_name), bonus});
-        }
-        if (made.vitality_bonus > 0) {
-            card.push_back({std::format("+{} {}", made.vitality_bonus, word("stat.vitality")), bonus});
-        }
-        if (made.crit_chance > 0.0f) {
-            card.push_back({std::format("{} +{:.0f}%", word("stat.crit"), made.crit_chance * 100.0f), bonus});
-        }
-        const float32 weight = kind.weight * static_cast<float32>(made.count);
-        card.push_back({
-            loose ? std::format("{} {:.1f}", word("stat.weight"), weight)
-                  : std::format("{} {:.0f}", word("stat.weight"), weight),
-            faint_text,
-        });
-        if (!loose) {
+        item_card_lines(skin, *focused, shown.cls, card);
+        if (focused->kind->is_worn()) {
             card.push_back({std::string{word(focused_is_worn ? "inventory.take_off" : "inventory.wear")}, faint_text});
         }
         if (!look.refusal.empty()) {
@@ -442,13 +498,7 @@ auto draw_inventory(
     }
 
     if (!card.empty()) {
-        float32 widest = 0.0f;
-        for (const text_line& line : card) {
-            widest = std::max(widest, width_of(line.text));
-        }
-        const vec2f size{
-            widest + (tip_pad * 2.0f * unit), ((static_cast<float32>(card.size()) * line_height) + (tip_pad * 2.0f)) * unit
-        };
+        const vec2f size   = item_card_size(on, skin, card);
         const bool hovered = input.pointer.x >= focused_at.low.x && input.pointer.x < focused_at.high.x &&
             input.pointer.y >= focused_at.low.y && input.pointer.y < focused_at.high.y;
         vec2f low = hovered
@@ -456,14 +506,7 @@ auto draw_inventory(
             : vec2f{bag_at.low.x, std::max(worn_at.high.y, bag_at.high.y) + (window_gap * unit)};
         low.x = std::round(std::clamp(low.x, 0.0f, std::max(screen.extent.x - size.x, 0.0f)) / unit) * unit;
         low.y = std::round(std::clamp(low.y, 0.0f, std::max(screen.extent.y - size.y, 0.0f)) / unit) * unit;
-        if (const auto* panel = skin.atlas->find("panel")) {
-            on.frame(*panel, {low, {low.x + size.x, low.y + size.y}});
-        }
-        float32 line_y = low.y + (tip_pad * unit) - unit;
-        for (const text_line& line : card) {
-            write(line.text, {low.x + (tip_pad * unit), line_y}, line.fill);
-            line_y += line_height * unit;
-        }
+        draw_item_card(on, skin, card, low);
     }
     return chosen;
 }

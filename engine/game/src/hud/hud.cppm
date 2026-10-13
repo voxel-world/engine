@@ -60,6 +60,7 @@ struct hud_skin final {
     ui::glyph_sheet* glyphs = nullptr;
     std::array<std::string_view, ability_slot_count> keys{"Q", "E", "R", "Z"};
     std::string_view blocked_word = "block";
+    std::string_view interact_key = "F";
     const ui::text_table* words   = nullptr;
 };
 
@@ -207,6 +208,31 @@ struct inventory_choice final {
 inline constexpr std::size_t inventory_cell_count = item_slot_count + 1 + inventory_component::most_slots;
 
 [[nodiscard]] auto read_inventory(const ecs::world& w, ecs::entity fighter) -> inventory_view;
+
+// см. docs/ui.md#карточка-вещи
+struct card_line final {
+    std::string text;
+    color fill;
+};
+
+[[nodiscard]] auto tint_of(item_rarity rarity) -> color;
+
+auto item_card_lines(const hud_skin& skin, const item_entry& shown, class_kind cls, std::vector<card_line>& into)
+    -> void;
+[[nodiscard]] auto item_card_size(ui::canvas& on, const hud_skin& skin, std::span<const card_line> lines) -> vec2f;
+auto draw_item_card(ui::canvas& on, const hud_skin& skin, std::span<const card_line> lines, vec2f low) -> void;
+
+// см. docs/ui.md#подсказка-подбора
+struct pickup_hint final {
+    item_entry thing;
+    class_kind cls = class_kind::none;
+    bool fits      = true;
+    bool shown     = false;
+};
+
+[[nodiscard]] auto read_pickup_hint(ecs::world& w, ecs::entity viewer) -> pickup_hint;
+
+auto draw_pickup_hint(ui::canvas& on, const hud_skin& skin, const pickup_hint& hint) -> void;
 
 // см. docs/ui.md#кукла
 [[nodiscard]] auto read_doll(const ecs::world& w, ecs::entity fighter) -> showcase_shape;

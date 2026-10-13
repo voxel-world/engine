@@ -14,6 +14,7 @@ target_sources(vw_game
             src/equipment/equipment.cppm
             src/items/items.cppm
             src/outfit/outfit.cppm
+            src/interaction/interaction.cppm
             src/drops/drops.cppm
             src/moves/moves.cppm
             src/moves/table.cppm
@@ -44,6 +45,7 @@ target_sources(vw_game
         src/equipment/equipment.cpp
         src/items/items.cpp
         src/outfit/outfit.cpp
+        src/interaction/interaction.cpp
         src/drops/drops.cpp
         src/moves/sword.cpp
         src/moves/shield.cpp
@@ -61,6 +63,7 @@ target_sources(vw_game
         src/brain/brain.cpp
         src/hud/hud.cpp
         src/hud/inventory.cpp
+        src/hud/pickup.cpp
         src/hud/showcase.cpp
         src/vfx/vfx.cpp
 )

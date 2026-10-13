@@ -47,6 +47,29 @@ struct yard {
         return made;
     }
 
+    [[nodiscard]] auto taker(const vec3f& at = {0.0F, 0.0F, 0.0F}) -> ecs::entity {
+        const auto fighter = world.system<game::fighter_system>().spawn();
+        world.system<game::outfit_system>().grant(fighter);
+        world.system<game::control_system>().control_locally(fighter);
+        world.system<ecs::transform_system>().modify(fighter).set_position(at);
+        return fighter;
+    }
+
+    [[nodiscard]] auto bag_of(ecs::entity fighter) -> std::span<const std::optional<game::item>> {
+        return world.get<game::inventory_component>(fighter).get_bag();
+    }
+
+    [[nodiscard]] auto count_of(ecs::entity fighter, std::string_view id) -> uint32 {
+        const auto& items = world.system<game::outfit_system>().catalog();
+        uint32 count      = 0;
+        for (const auto& one : bag_of(fighter)) {
+            if (one && items.kind(one->kind).id == id) {
+                count += one->count;
+            }
+        }
+        return count;
+    }
+
     [[nodiscard]] auto model_of(ecs::entity dropped) -> const asset::model* {
         const ecs::entity shown = world.get<game::dropped_component>(dropped).get_shown();
         return world.get<ecs::model_component>(shown).get_model().get();
@@ -84,7 +107,7 @@ struct field : yard {
         grid.modify_view(viewer).set_view_distance(2);
 
         const std::array probe{thing("helmet_heavy_1")};
-        const auto landed = drops().drop({40.0F, 200.0F, 24.0F}, probe);
+        const auto landed = drops().drop({40.0F, 200.0F, 24.0F}, probe.front());
         for (int32 frame = 0; frame < 20000 && !body_of(landed).is_grounded(); ++frame) {
             tick();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -116,11 +139,145 @@ struct field : yard {
 
 }  // namespace
 
+// см. docs/ENGINE.md#взаимодействие
+TEST_CASE("a thing is offered only when the fighter looks at it or close beside it", "[game][drops]") {
+    yard place;
+    const auto fighter = place.taker();
+    auto& interaction  = place.world.system<game::interaction_system>();
+    auto& control      = place.world.system<game::control_system>();
+    control.aim_from(fighter, {0.0F, 3.0F, -20.0F});
+    CHECK_FALSE(interaction.focus_of(fighter).is_valid());
+
+    const auto at_feet = place.drops().drop({8.0F, 0.0F, 0.0F}, place.thing("helmet_heavy_1"));
+    CHECK_FALSE(interaction.focus_of(fighter).is_valid());
+
+    const auto beside = place.drops().drop({6.0F, 0.0F, 30.0F}, place.thing("potion"));
+    CHECK(interaction.focus_of(fighter) == beside);
+
+    const auto ahead = place.drops().drop({0.0F, 0.0F, 34.0F}, place.thing("helmet_heavy_1"));
+    CHECK(interaction.focus_of(fighter) == ahead);
+
+    const auto beyond = place.drops().drop({0.0F, 0.0F, 200.0F}, place.thing("helmet_heavy_1"));
+    place.drops().remove(ahead);
+    place.drops().remove(beside);
+    CHECK_FALSE(interaction.focus_of(fighter).is_valid());
+    CHECK(place.world.has<game::dropped_component>(beyond));
+    CHECK(place.world.has<game::dropped_component>(at_feet));
+
+    control.aim_from(fighter, {-12.0F, 3.0F, 0.0F});
+    CHECK_FALSE(interaction.focus_of(fighter).is_valid());
+    control.aim_from(fighter, {8.0F, 3.0F, -20.0F});
+    CHECK(interaction.focus_of(fighter) == at_feet);
+}
+
+// см. docs/ENGINE.md#подбор
+TEST_CASE("the interact action moves a lying thing into the bag", "[game][drops]") {
+    yard place;
+    const auto fighter = place.taker();
+    place.world.system<game::control_system>().aim_from(fighter, {0.0F, 12.0F, 30.0F});
+    const std::array one{place.thing("helmet_heavy_1")};
+    const auto helmet       = place.drops().drop({0.0F, 0.0F, 8.0F}, one.front());
+    const ecs::entity shown = place.world.get<game::dropped_component>(helmet).get_shown();
+    CHECK(place.world.get<game::dropped_component>(helmet).get_thing().kind == one.front().kind);
+
+    place.world.update(0.016F);
+    CHECK(place.count_of(fighter, "helmet_heavy_1") == 0);
+    REQUIRE(place.world.has<game::dropped_component>(helmet));
+
+    place.world.system<game::control_system>().mapper().key(keyboard::keys::F, true);
+    place.world.update(0.016F);
+    CHECK(place.count_of(fighter, "helmet_heavy_1") == 1);
+    CHECK_FALSE(place.world.has<game::dropped_component>(helmet));
+    CHECK_FALSE(place.world.has<ecs::model_component>(shown));
+}
+
+TEST_CASE("a full bag leaves what does not fit lying", "[game][drops]") {
+    yard place;
+    const auto fighter = place.taker();
+    auto& outfit       = place.world.system<game::outfit_system>();
+    REQUIRE(outfit.give(fighter, place.thing("cloth", 4)) == 4);
+    while (place.world.get<game::inventory_component>(fighter).free_slots() > 0) {
+        REQUIRE(outfit.give(fighter, place.thing("boots_heavy_1")) == 1);
+    }
+    const auto rest = place.drops().drop({10.0F, 0.0F, 0.0F}, place.thing("cloth", 9));
+    CHECK(place.drops().pick_up(fighter, rest) == 6);
+    CHECK(place.count_of(fighter, "cloth") == 10);
+    REQUIRE(place.world.has<game::dropped_component>(rest));
+    CHECK(place.world.get<game::dropped_component>(rest).get_thing().count == 3);
+
+    const auto helmet = place.drops().drop({-10.0F, 0.0F, 0.0F}, place.thing("helmet_heavy_1"));
+    CHECK(place.drops().pick_up(fighter, helmet) == 0);
+    CHECK(place.world.has<game::dropped_component>(helmet));
+}
+
+TEST_CASE("several things scattered from one point lie each on its own", "[game][drops]") {
+    yard place;
+    const std::array many{place.thing("helmet_heavy_1"), place.thing("sword_1"), place.thing("cloth", 4)};
+    place.drops().scatter({0.0F, 50.0F, 0.0F}, many);
+
+    uint32 lying = 0;
+    std::set<uint32> kinds;
+    place.world.for_each<game::dropped_component, ecs::rigid_body_component>(
+        [&](ecs::entity, const game::dropped_component& one, const ecs::rigid_body_component& body) {
+            ++lying;
+            kinds.insert(one.get_thing().kind);
+            const vec3f toss = body.get_velocity();
+            CHECK(toss.y > 0.0F);
+            CHECK(std::hypot(toss.x, toss.z) > 1.0F);
+        }
+    );
+    CHECK(lying == 3);
+    CHECK(kinds.size() == 3);
+}
+
+// см. docs/ui.md#подсказка-подбора
+TEST_CASE("the pickup hint shows the card of the thing and whether it fits", "[game][drops]") {
+    yard place;
+    const auto fighter = place.taker();
+    place.world.system<game::control_system>().aim_from(fighter, {0.0F, 3.0F, -20.0F});
+    CHECK_FALSE(game::read_pickup_hint(place.world, fighter).shown);
+
+    game::item rare = place.thing("helmet_heavy_1");
+    rare.rarity     = game::item_rarity::rare;
+    rare.armor      = 7.0F;
+    const auto helmet = place.drops().drop({0.0F, 0.0F, 25.0F}, rare);
+    CHECK(place.world.get<game::dropped_component>(helmet).get_rarity() == game::item_rarity::rare);
+    const auto hint = game::read_pickup_hint(place.world, fighter);
+    REQUIRE(hint.shown);
+    REQUIRE(hint.thing.kind != nullptr);
+    CHECK(hint.thing.kind->id == "helmet_heavy_1");
+    CHECK(hint.thing.made.rarity == game::item_rarity::rare);
+    CHECK(hint.fits);
+
+    std::vector<game::card_line> card;
+    game::item_card_lines({}, hint.thing, hint.cls, card);
+    REQUIRE(card.size() >= 3);
+    CHECK(card.front().text == "item.helmet_heavy_1");
+    CHECK(card.front().fill.value == game::tint_of(game::item_rarity::rare).value);
+    CHECK(std::ranges::any_of(card, [](const game::card_line& line) { return line.text == "stat.armor 7"; }));
+
+    auto& outfit = place.world.system<game::outfit_system>();
+    while (place.world.get<game::inventory_component>(fighter).free_slots() > 0) {
+        REQUIRE(outfit.give(fighter, place.thing("boots_heavy_1")) == 1);
+    }
+    CHECK_FALSE(game::read_pickup_hint(place.world, fighter).fits);
+}
+
+// см. docs/ENGINE.md#свечение-редкости
+TEST_CASE("the effects file has a glow for each rarity above common", "[game][drops]") {
+    yard place;
+    const auto effects =
+        game::vfx_catalog::load(std::string{VW_ASSET_DIR} + "/data/vfx.json", place.world.voxel_types());
+    REQUIRE(effects.has_value());
+    CHECK(effects->find("loot_glow_uncommon").has_value());
+    CHECK(effects->find("loot_glow_rare").has_value());
+}
+
 // см. docs/ENGINE.md#вещь-на-земле
 TEST_CASE("a tossed thing lands, slows on the ground and comes to rest", "[game][drops]") {
     field place;
     const std::array one{place.thing("helmet_heavy_1")};
-    const auto helmet = place.drops().drop({40.0F, 200.0F, 24.0F}, one, {120.0F, 40.0F, 0.0F});
+    const auto helmet = place.drops().drop({40.0F, 200.0F, 24.0F}, one.front(), {120.0F, 40.0F, 0.0F});
 
     place.run_for(4.0F);
     REQUIRE(place.body_of(helmet).is_grounded());
@@ -136,12 +293,12 @@ TEST_CASE("a tossed thing lands, slows on the ground and comes to rest", "[game]
 TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drops]") {
     field place;
     const std::array one{place.thing("chestplate_heavy_1")};
-    const auto lower = place.drops().drop({40.0F, 200.0F, 24.0F}, one);
+    const auto lower = place.drops().drop({40.0F, 200.0F, 24.0F}, one.front());
     place.run_for(2.0F);
     REQUIRE(place.body_of(lower).is_grounded());
     const vec3f ground = place.place_of(lower);
 
-    const auto upper = place.drops().drop({40.0F, 200.0F, 24.0F}, one);
+    const auto upper = place.drops().drop({40.0F, 200.0F, 24.0F}, one.front());
     place.run_for(3.0F);
     REQUIRE(place.body_of(upper).is_grounded());
 
@@ -156,12 +313,97 @@ TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drop
     CHECK(place.place_of(upper).y == Catch::Approx(settled.y).margin(0.01F));
 }
 
+// см. docs/ENGINE.md#неустойчивая-стопка
+TEST_CASE("a large thing slides off a support much smaller than itself", "[game][drops]") {
+    field place;
+    const auto small = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("potion"));
+    place.run_for(2.0F);
+    REQUIRE(place.body_of(small).is_grounded());
+    const vec3f ground = place.place_of(small);
+
+    const auto large = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_1"));
+    place.run_for(5.0F);
+    REQUIRE(place.body_of(large).is_grounded());
+    CHECK(place.place_of(large).y == Catch::Approx(ground.y).margin(0.5F));
+    CHECK(place.place_of(small).x == Catch::Approx(ground.x).margin(0.01F));
+
+    const vec3f settled = place.place_of(large);
+    place.run_for(1.0F);
+    CHECK(place.place_of(large).x == Catch::Approx(settled.x).margin(0.001F));
+
+    const auto upper = place.drops().drop(settled + vec3f{0.0F, 80.0F, 0.0F}, place.thing("potion"));
+    place.run_for(3.0F);
+    REQUIRE(place.body_of(upper).is_grounded());
+    CHECK(place.place_of(upper).y > ground.y + 2.0F);
+}
+
+// см. docs/ENGINE.md#вещи-под-ногами
+TEST_CASE("a body walking through a lying thing knocks it aside and one standing does not", "[game][drops]") {
+    field place;
+    const auto lying = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_1"));
+    place.run_for(2.0F);
+    REQUIRE(place.body_of(lying).is_grounded());
+    const vec3f rested = place.place_of(lying);
+
+    const auto walker = place.world.create()
+        .with<ecs::hierarchy_component>()
+        .with<ecs::transform_component>()
+        .with<ecs::spatial_component>()
+        .with<ecs::rigid_body_component>()
+        .with<ecs::box_collider_component>()
+        .with<ecs::character_controller_component>()
+        .get_entity();
+    place.world.system<ecs::spatial_system>().modify(walker).set_layer(ecs::spatial_layer::character);
+    auto& physics = place.world.system<ecs::physics_system>();
+    physics.modify_collider(walker).set_extents({10.0F, 27.0F, 10.0F}).set_offset({0.0F, 13.5F, 0.0F});
+    place.world.system<ecs::transform_system>().modify(walker).set_position(rested - vec3f{4.0F, 0.0F, 0.0F});
+
+    place.run_for(0.5F);
+    CHECK(place.place_of(lying).x == Catch::Approx(rested.x).margin(0.01F));
+
+    place.world.system<ecs::transform_system>().modify(walker).set_position(rested - vec3f{4.0F, 0.0F, 0.0F});
+    physics.modify(walker).set_velocity({60.0F, 0.0F, 0.0F});
+    place.tick();
+    CHECK(place.body_of(lying).get_velocity().x > 20.0F);
+    place.run_for(2.0F);
+    CHECK(place.place_of(lying).x > rested.x + 3.0F);
+    CHECK(place.body_of(lying).is_grounded());
+}
+
+// см. docs/ENGINE.md#вещи-под-ногами
+TEST_CASE("a body rushing through a lying thing knocks it no harder than the cap", "[game][drops]") {
+    field place;
+    const auto lying = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_1"));
+    place.run_for(2.0F);
+    REQUIRE(place.body_of(lying).is_grounded());
+    const vec3f rested = place.place_of(lying);
+
+    const auto rusher = place.world.create()
+        .with<ecs::hierarchy_component>()
+        .with<ecs::transform_component>()
+        .with<ecs::spatial_component>()
+        .with<ecs::rigid_body_component>()
+        .with<ecs::box_collider_component>()
+        .with<ecs::character_controller_component>()
+        .get_entity();
+    place.world.system<ecs::spatial_system>().modify(rusher).set_layer(ecs::spatial_layer::character);
+    auto& physics = place.world.system<ecs::physics_system>();
+    physics.modify_collider(rusher).set_extents({10.0F, 27.0F, 10.0F}).set_offset({0.0F, 13.5F, 0.0F});
+    place.world.system<ecs::transform_system>().modify(rusher).set_position(rested - vec3f{4.0F, 0.0F, 0.0F});
+    physics.modify(rusher).set_velocity({600.0F, 0.0F, 0.0F});
+    place.tick();
+
+    const vec3f kicked = place.body_of(lying).get_velocity();
+    CHECK(kicked.x > 20.0F);
+    CHECK(std::sqrt((kicked.x * kicked.x) + (kicked.z * kicked.z)) <= place.drops().tuning().kick_most_speed + 0.5F);
+}
+
 TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
     yard place;
     const std::array one{place.thing("sword_1")};
     std::set<int32> seen;
     for (uint32 made = 0; made < 40; ++made) {
-        const auto dropped      = place.drops().drop({0.0F, 50.0F, 0.0F}, one);
+        const auto dropped      = place.drops().drop({0.0F, 50.0F, 0.0F}, one.front());
         const ecs::entity shown = place.world.get<game::dropped_component>(dropped).get_shown();
         const mat4f turned      =
             math::rotation_matrix(place.world.get<ecs::transform_component>(shown).get_rotation());
@@ -176,40 +418,23 @@ TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
 }
 
 // см. docs/ENGINE.md#вещь-в-мире
-TEST_CASE("one thing lies as its own model and several lie as a bag", "[game][drops]") {
+TEST_CASE("a thing lies as its own model, and what has none as the loot bag", "[game][drops]") {
     yard place;
-    const std::array one{place.thing("helmet_heavy_1")};
-    const auto helmet = place.drops().drop({0.0F, 50.0F, 0.0F}, one);
+    const auto helmet = place.drops().drop({0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_1"));
     REQUIRE(helmet.is_valid());
-    const auto& lying = place.world.get<game::dropped_component>(helmet);
-    REQUIRE(lying.get_things().size() == 1);
-    CHECK_FALSE(lying.is_bag());
     CHECK(place.model_of(helmet) == place.assets.get_model("p_helmet_heavy_1", "root").get());
 
-    const std::array held{place.thing("sword_1")};
-    const auto sword = place.drops().drop({20.0F, 50.0F, 0.0F}, held);
+    const auto sword = place.drops().drop({20.0F, 50.0F, 0.0F}, place.thing("sword_1"));
     CHECK(place.model_of(sword) == place.assets.get_model("p_sword", "root").get());
 
-    const std::array many{place.thing("helmet_heavy_1"), place.thing("sword_1"), place.thing("cloth", 4)};
-    const auto bag = place.drops().drop({40.0F, 50.0F, 0.0F}, many);
-    CHECK(place.world.get<game::dropped_component>(bag).is_bag());
-    CHECK(place.world.get<game::dropped_component>(bag).get_things().size() == 3);
-    CHECK(place.model_of(bag) == place.assets.get_model("p_loot_bag", "root").get());
+    const auto cloth = place.drops().drop({40.0F, 50.0F, 0.0F}, place.thing("cloth", 7));
+    CHECK(place.world.get<game::dropped_component>(cloth).get_thing().count == 7);
+    CHECK(place.model_of(cloth) == place.assets.get_model("p_loot_bag", "root").get());
 
-    CHECK_FALSE(place.drops().drop({0.0F, 0.0F, 0.0F}, std::span<const game::item>{}).is_valid());
-}
-
-TEST_CASE("what stacks lies as a bag even alone, and arrows as an arrow", "[game][drops]") {
-    yard place;
-    const std::array cloth{place.thing("cloth", 7)};
-    const auto heap = place.drops().drop({0.0F, 50.0F, 0.0F}, cloth);
-    CHECK(place.world.get<game::dropped_component>(heap).is_bag());
-    CHECK(place.world.get<game::dropped_component>(heap).get_things().front().count == 7);
-
-    const std::array arrows{place.thing("arrows", 12)};
-    const auto sheaf = place.drops().drop({20.0F, 50.0F, 0.0F}, arrows);
-    CHECK_FALSE(place.world.get<game::dropped_component>(sheaf).is_bag());
+    const auto sheaf = place.drops().drop({60.0F, 50.0F, 0.0F}, place.thing("arrows", 12));
     CHECK(place.model_of(sheaf) == place.assets.get_model("p_arrow", "root").get());
+
+    CHECK_FALSE(place.drops().drop({0.0F, 0.0F, 0.0F}, place.thing("cloth", 0)).is_valid());
 }
 
 TEST_CASE("a dropped thing rests its model on the ground point and meets only other things", "[game][drops]") {
@@ -217,7 +442,7 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets only ot
     for (const std::string_view id : {"sword_1", "helmet_heavy_1", "backpack_1", "chestplate_heavy_1"}) {
         INFO(id);
         const std::array one{place.thing(id)};
-        const auto dropped = place.drops().drop({10.0F, 30.0F, -5.0F}, one, {0.0F, 20.0F, 0.0F});
+        const auto dropped = place.drops().drop({10.0F, 30.0F, -5.0F}, one.front(), {0.0F, 20.0F, 0.0F});
 
         const auto& box = place.world.get<ecs::box_collider_component>(dropped);
         CHECK_FALSE(box.is_passable());
@@ -251,7 +476,7 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets only ot
 TEST_CASE("a removed drop leaves nothing behind", "[game][drops]") {
     yard place;
     const std::array one{place.thing("helmet_heavy_1")};
-    const auto dropped      = place.drops().drop({0.0F, 50.0F, 0.0F}, one);
+    const auto dropped      = place.drops().drop({0.0F, 50.0F, 0.0F}, one.front());
     const ecs::entity shown = place.world.get<game::dropped_component>(dropped).get_shown();
     place.drops().remove(dropped);
     CHECK_FALSE(place.world.has<game::dropped_component>(dropped));
