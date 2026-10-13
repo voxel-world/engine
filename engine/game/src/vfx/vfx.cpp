@@ -469,7 +469,11 @@ auto vfx_system::shatter_body_(
     if (is_shattered(fighter)) {
         return;
     }
-    shattered_body gone{.fighter = fighter, .hidden = {}};
+    shattered_body gone{.fighter = fighter, .hidden = {}, .shadow = {}};
+    if (const auto* shadow = world_->try_get<ecs::blob_shadow_component>(fighter)) {
+        gone.shadow = *shadow;
+        world_->modify(fighter).without<ecs::blob_shadow_component>();
+    }
     auto& models = world_->system<ecs::model_system>();
 
     walk_.clear();
@@ -542,6 +546,9 @@ auto vfx_system::restore_revived_() -> void {
             if (world_->has<ecs::model_component>(node)) {
                 models.modify(node).set_visible(true);
             }
+        }
+        if (gone.shadow && body != nullptr) {
+            world_->modify(gone.fighter).with(ecs::blob_shadow_component{*gone.shadow});
         }
         return true;
     });

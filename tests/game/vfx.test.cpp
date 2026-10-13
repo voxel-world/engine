@@ -473,3 +473,19 @@ TEST_CASE("a fighter that dies without a blow crumbles where it stands", "[game]
     }
     CHECK(std::abs(drift / static_cast<float32>(pieces)) < 10.0F);
 }
+
+TEST_CASE("the shadow under a fighter goes with the body and comes back with it", "[game][vfx]") {
+    duel fight;
+    fight.world.modify(fight.bones).with(ecs::blob_shadow_component{10.0F, 48.0F, 0.6F});
+    auto& reactions = fight.world.system<game::humanoid_reaction_system>();
+    auto& effects   = fight.world.system<game::vfx_system>();
+
+    REQUIRE(reactions.die(fight.bones));
+    effects.update(1.0F / 60.0F);
+    CHECK_FALSE(fight.world.has<ecs::blob_shadow_component>(fight.bones));
+
+    REQUIRE(reactions.revive(fight.bones));
+    effects.update(1.0F / 60.0F);
+    REQUIRE(fight.world.has<ecs::blob_shadow_component>(fight.bones));
+    CHECK(fight.world.get<ecs::blob_shadow_component>(fight.bones).get_radius() == 10.0F);
+}

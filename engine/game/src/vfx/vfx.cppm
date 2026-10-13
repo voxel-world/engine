@@ -167,6 +167,7 @@ private:
     struct shattered_body final {
         ecs::entity fighter;
         std::vector<ecs::entity> hidden;
+        std::optional<ecs::blob_shadow_component> shadow;
     };
 
     auto answer_blows_() -> void;
