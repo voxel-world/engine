@@ -34,12 +34,18 @@ struct box_collider_component final {
         return passable_;
     }
 
+    // см. docs/world.md#с-кем-сталкивается-тело
+    [[nodiscard]] auto get_collides_with() const -> spatial_layer_mask {
+        return collides_with_;
+    }
+
 private:
     friend class physics_system;
 
     vec3f extents_{1.0F, 1.0F, 1.0F};
     vec3f offset_{0.0F, 0.0F, 0.0F};
-    bool passable_ = false;
+    spatial_layer_mask collides_with_ = spatial_layer::character;
+    bool passable_                    = false;
 };
 
 struct ride_probe final {
@@ -75,6 +81,11 @@ struct rigid_body_component final {
         return drag_;
     }
 
+    // см. docs/world.md#трение-об-опору
+    [[nodiscard]] auto get_ground_friction() const -> float32 {
+        return ground_friction_;
+    }
+
     [[nodiscard]] auto is_grounded() const -> bool {
         return grounded_;
     }
@@ -90,6 +101,7 @@ private:
     vec3f impulse_{0.0F, 0.0F, 0.0F};
     float32 gravity_scale_ = 1.0F;
     float32 drag_          = 5.0F;
+    float32 ground_friction_ = 0.0F;
     bool grounded_         = false;
     bool frozen_           = false;
     vec3f stepped_from_{0.0F, 0.0F, 0.0F};

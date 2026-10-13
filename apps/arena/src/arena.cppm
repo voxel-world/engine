@@ -136,6 +136,7 @@ private:
     overlay_kind overlay_  = overlay_kind::none;
     bool captured_before_overlay_ = false;
     float32 dead_seconds_  = 0.0f;
+    uint32 drops_thrown_   = 0;
     ui::menu ui_slots_;
     std::string_view ui_refusal_;
     float32 ui_refusal_left_ = 0.0f;

@@ -191,6 +191,7 @@ add_executable(game_tests
     game/hud.test.cpp
     game/items.test.cpp
     game/outfit.test.cpp
+    game/drops.test.cpp
     game/showcase.test.cpp
     game/effects.test.cpp
     game/vfx.test.cpp

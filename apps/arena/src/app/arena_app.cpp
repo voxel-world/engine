@@ -778,6 +778,31 @@ auto arena_app::handle_key_press(
                 }
             }
             break;
+        case plat::keyboard::keys::F5:
+            if (is_player_placed_()) {
+                const auto& items = world.system<game::outfit_system>().catalog();
+                const auto& feet  = world.get<ecs::transform_component>(player_);
+                const vec3f ahead = math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
+                const auto rolled = [&] {
+                    const auto kind = std::uniform_int_distribution<std::size_t>{0, items.kinds().size() - 1}(item_dice_);
+                    const auto rarity = static_cast<game::item_rarity>(
+                        std::uniform_int_distribution<int32>{0, 2}(item_dice_)
+                    );
+                    game::item made = items.roll(static_cast<uint32>(kind), rarity, item_dice_);
+                    made.count      = std::uniform_int_distribution<uint32>{1, items.kinds()[kind].stack}(item_dice_);
+                    return made;
+                };
+                std::vector<game::item> thrown{rolled()};
+                if (++drops_thrown_ % 3 == 0) {
+                    thrown.push_back(rolled());
+                    thrown.push_back(rolled());
+                }
+                static_cast<void>(world.system<game::drop_system>().drop(
+                    feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f}, thrown,
+                    (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}
+                ));
+            }
+            break;
         case plat::keyboard::keys::F10:
             load_interface_();
             break;

@@ -586,6 +586,7 @@ auto render_debug_hud(
     ImGui::TextDisabled("F2  boxes and paths (%s)", show_colliders ? "on" : "off");
     ImGui::TextDisabled("F3  armour of the class into the bag");
     ImGui::TextDisabled("F4  a random item into the bag");
+    ImGui::TextDisabled("F5  throw a thing ahead, every third a bag");
     ImGui::TextDisabled("F6  everyone to posts");
     ImGui::TextDisabled("F7  revive all");
     ImGui::TextDisabled("F8  skeleton body");

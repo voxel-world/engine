@@ -14,6 +14,7 @@ target_sources(vw_game
             src/equipment/equipment.cppm
             src/items/items.cppm
             src/outfit/outfit.cppm
+            src/drops/drops.cppm
             src/moves/moves.cppm
             src/moves/table.cppm
             src/moves/sword.cppm
@@ -43,6 +44,7 @@ target_sources(vw_game
         src/equipment/equipment.cpp
         src/items/items.cpp
         src/outfit/outfit.cpp
+        src/drops/drops.cpp
         src/moves/sword.cpp
         src/moves/shield.cpp
         src/moves/bow.cpp

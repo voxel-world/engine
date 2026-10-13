@@ -182,6 +182,15 @@ auto physics_system::step(
             if (!rb.grounded_ && rb.velocity_.y <= 0.0f) {
                 rb.grounded_ = rests_on_body_(ent, new_position, half, col.offset_);
             }
+            // см. docs/world.md#трение-об-опору
+            if (rb.grounded_ && rb.ground_friction_ > 0.0f) {
+                const float32 speed =
+                    std::sqrt((rb.velocity_.x * rb.velocity_.x) + (rb.velocity_.z * rb.velocity_.z));
+                const float32 kept =
+                    speed > 0.0f ? std::max(speed - (rb.ground_friction_ * dt), 0.0f) / speed : 0.0f;
+                rb.velocity_.x *= kept;
+                rb.velocity_.z *= kept;
+            }
 
         }
 
@@ -408,15 +417,16 @@ auto physics_system::rests_on_body_(
     constexpr float32 skin = 1.0f;
     const vec3f center     = position + offset;
     const float32 feet     = center.y - half_extents.y;
+    auto& reg              = world_->registry();
+    const auto* own        = reg.try_get<box_collider_component>(ent);
     world_->system<spatial_system>().query_all(
         spatial::aabb{
             {center.x - half_extents.x, feet - skin, center.z - half_extents.z},
             {center.x + half_extents.x, feet + skin, center.z + half_extents.z},
         },
-        entity_query_cache_, spatial_layer::character
+        entity_query_cache_, own != nullptr ? own->collides_with_ : spatial_layer::character
     );
 
-    auto& reg = world_->registry();
     for (const auto other : entity_query_cache_) {
         if (other == ent) {
             continue;
@@ -655,17 +665,18 @@ auto physics_system::resolve_entity_collisions(
     entity ent, vec3f& position, vec3f& velocity,
     const vec3f& half_extents, const vec3f& offset
 ) -> void {
-    auto& reg = world_->registry();
-    if (const auto* own = reg.try_get<box_collider_component>(ent); own != nullptr && own->passable_) {
+    auto& reg       = world_->registry();
+    const auto* own = reg.try_get<box_collider_component>(ent);
+    if (own != nullptr && own->passable_) {
         return;
     }
+    const spatial_layer_mask met = own != nullptr ? own->collides_with_ : spatial_layer::character;
 
     auto center = position + offset;
     spatial::aabb entity_aabb{center - half_extents, center + half_extents};
 
     measure_into(detailed_active_, stats_.entity_query_ms, [&] {
-        world_->system<spatial_system>().query_all(
-            entity_aabb, entity_query_cache_, spatial_layer::character);
+        world_->system<spatial_system>().query_all(entity_aabb, entity_query_cache_, met);
     });
     stats_.entity_query_results += static_cast<int32>(entity_query_cache_.size());
 
@@ -813,6 +824,15 @@ auto physics_system::rigid_body_modifier::set_drag(
     return *this;
 }
 
+auto physics_system::rigid_body_modifier::set_ground_friction(
+    float32 slowing_per_second
+) -> rigid_body_modifier& {
+    if (auto* comp = system_->world_->registry().try_get<rigid_body_component>(entity_)) {
+        comp->ground_friction_ = std::max(slowing_per_second, 0.0f);
+    }
+    return *this;
+}
+
 physics_system::collider_modifier::collider_modifier(
     physics_system* system, entity ent
 )
@@ -853,6 +873,15 @@ auto physics_system::collider_modifier::set_passable(
 ) -> collider_modifier& {
     if (auto* comp = system_->world_->registry().try_get<box_collider_component>(entity_)) {
         comp->passable_ = passable;
+    }
+    return *this;
+}
+
+auto physics_system::collider_modifier::set_collides_with(
+    spatial_layer_mask layers
+) -> collider_modifier& {
+    if (auto* comp = system_->world_->registry().try_get<box_collider_component>(entity_)) {
+        comp->collides_with_ = layers;
     }
     return *this;
 }

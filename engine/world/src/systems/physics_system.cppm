@@ -57,6 +57,7 @@ public:
         auto add_impulse(const vec3f& impulse) -> rigid_body_modifier&;
         auto add_external_impulse(const vec3f& impulse) -> rigid_body_modifier&;
         auto set_drag(float32 drag) -> rigid_body_modifier&;
+        auto set_ground_friction(float32 slowing_per_second) -> rigid_body_modifier&;
         auto soften_descent(
             entity model, float32 seconds, float32 seconds_in_the_air, float32 lift_limit
         ) -> rigid_body_modifier&;
@@ -74,6 +75,7 @@ public:
         auto set_extents(const vec3f& ext) -> collider_modifier&;
         auto set_offset(const vec3f& offset) -> collider_modifier&;
         auto set_passable(bool passable) -> collider_modifier&;
+        auto set_collides_with(spatial_layer_mask layers) -> collider_modifier&;
 
     private:
         friend class physics_system;
