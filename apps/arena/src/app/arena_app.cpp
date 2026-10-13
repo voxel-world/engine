@@ -505,7 +505,9 @@ auto arena_app::draw_overlay_() -> void {
             ui_stats_open_ = !ui_stats_open_;
         }
         if (!done) {
-            ui_refusal_ = done.error() == game::wear_refusal::not_for_class ? "wear.not_for_class" : "wear.no_room";
+            ui_refusal_ = done.error() == game::wear_refusal::not_for_class ? "wear.not_for_class"
+                : done.error() == game::wear_refusal::not_worn                ? "wear.not_worn"
+                                                                              : "wear.no_room";
             ui_refusal_left_ = 2.0f;
         }
         return;
@@ -770,9 +772,9 @@ auto arena_app::handle_key_press(
                     const auto rarity = static_cast<game::item_rarity>(
                         std::uniform_int_distribution<int32>{0, 2}(item_dice_)
                     );
-                    static_cast<void>(
-                        outfit.give(player_, items.roll(static_cast<uint32>(kind), rarity, item_dice_))
-                    );
+                    game::item given = items.roll(static_cast<uint32>(kind), rarity, item_dice_);
+                    given.count      = std::uniform_int_distribution<uint32>{1, items.kinds()[kind].stack}(item_dice_);
+                    static_cast<void>(outfit.give(player_, given));
                 }
             }
             break;

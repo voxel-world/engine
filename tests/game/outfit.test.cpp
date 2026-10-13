@@ -259,6 +259,9 @@ TEST_CASE("the gear screen wears from the bag and takes off from the body", "[ga
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}).what == game::inventory_choice::kind::none);
 
     for (const auto& kind : stand.items().kinds()) {
+        if (!kind.is_worn()) {
+            continue;
+        }
         INFO(kind.id);
         CHECK(atlas.find(std::format("item_{}", kind.id)) != nullptr);
     }
@@ -338,4 +341,57 @@ TEST_CASE("the doll is the fighter's own body with what it wears, upright whiche
     CHECK(moved.radius == Catch::Approx(dressed.radius).margin(1.0F));
 
     CHECK(game::read_doll(stand.world, ecs::invalid_entity).is_empty());
+}
+
+// см. docs/ENGINE.md#пачки
+TEST_CASE("what stacks tops up a stack before it takes a new slot", "[game][outfit]") {
+    wardrobe stand;
+    const uint32 cloth_kind = *stand.items().find("cloth");
+    game::item cloth        = stand.items().plain(cloth_kind);
+    const auto bag          = [&] { return stand.world.get<game::inventory_component>(stand.fighter).get_bag(); };
+    const std::size_t held  = stand.in_bag();
+
+    cloth.count = 6;
+    CHECK(stand.outfit().give(stand.fighter, cloth) == 6);
+    CHECK(stand.in_bag() == held + 1);
+
+    cloth.count = 7;
+    CHECK(stand.outfit().give(stand.fighter, cloth) == 7);
+    CHECK(stand.in_bag() == held + 2);
+    std::vector<uint32> stacks;
+    for (const auto& one : bag()) {
+        if (one && one->kind == cloth_kind) {
+            stacks.push_back(one->count);
+        }
+    }
+    CHECK(stacks == std::vector<uint32>{10, 3});
+    CHECK(stand.worn().get_load() == Catch::Approx(13.0F * stand.items().kind(cloth_kind).weight));
+
+    const game::item sword = stand.items().plain(*stand.items().find("sword_1"));
+    CHECK(stand.outfit().give(stand.fighter, sword) == 1);
+    CHECK(stand.outfit().give(stand.fighter, sword) == 1);
+    CHECK(stand.in_bag() == held + 4);
+}
+
+TEST_CASE("a full bag takes what still fits into its stacks and leaves the rest", "[game][outfit]") {
+    wardrobe stand;
+    const game::item sword = stand.items().plain(*stand.items().find("sword_1"));
+    game::item gold        = stand.items().plain(*stand.items().find("gold"));
+    gold.count             = 45;
+    REQUIRE(stand.outfit().give(stand.fighter, gold) == 45);
+    while (stand.outfit().give(stand.fighter, sword) == 1) {
+    }
+    REQUIRE(stand.world.get<game::inventory_component>(stand.fighter).free_slots() == 0);
+
+    gold.count = 20;
+    CHECK(stand.outfit().give(stand.fighter, gold) == 5);
+    CHECK(stand.outfit().give(stand.fighter, gold) == 0);
+    CHECK(stand.outfit().give(stand.fighter, sword) == 0);
+}
+
+TEST_CASE("what is not worn cannot be put on", "[game][outfit]") {
+    wardrobe stand;
+    const auto worn = stand.put_on("potion");
+    REQUIRE_FALSE(worn.has_value());
+    CHECK(worn.error() == game::wear_refusal::not_worn);
 }

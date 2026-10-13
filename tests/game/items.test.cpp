@@ -35,7 +35,7 @@ constexpr std::string_view two_tiers = R"({
 // см. docs/ENGINE.md#предметы
 TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[game][items]") {
     const auto catalog = shipped();
-    CHECK(catalog.kinds().size() == 11);
+    CHECK(catalog.kinds().size() == 19);
 
     const auto sword = catalog.find("sword_1");
     REQUIRE(sword.has_value());
@@ -201,4 +201,55 @@ TEST_CASE("a showcase that names something unknown or holds no parts is refused"
     CHECK_FALSE(with(R"({"parts": [{"prefab": "p_sword", "at": [1, 2]}]})").has_value());
     CHECK_FALSE(with(R"({"parts": [{"prefab": "p_sword", "size": 2}]})").has_value());
     CHECK_FALSE(with(R"({"parts": [{"at": [0, 0, 0]}]})").has_value());
+}
+
+// см. docs/ENGINE.md#пачки
+TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and a potion", "[game][items]") {
+    const auto catalog = shipped();
+    for (const std::string_view id : {"cloth", "iron", "wood", "spark", "clot", "arrows", "gold", "potion"}) {
+        INFO(id);
+        const auto found = catalog.find(id);
+        REQUIRE(found.has_value());
+        const game::item_template& kind = catalog.kind(*found);
+        CHECK_FALSE(kind.is_worn());
+        CHECK(kind.stack > 1);
+        CHECK(kind.showcase.parts.size() == 1);
+        for (std::size_t cls = 0; cls < game::gear_class_count; ++cls) {
+            CHECK_FALSE(catalog.gear_of(cls).allows(kind));
+        }
+    }
+    CHECK(catalog.kind(*catalog.find("cloth")).stack == 10);
+    CHECK(catalog.kind(*catalog.find("gold")).stack == 50);
+
+    const game::item_template& potion = catalog.kind(*catalog.find("potion"));
+    CHECK(potion.pocket_stack == 3);
+    CHECK(potion.use == game::item_use::heal);
+    CHECK(potion.use_share == Catch::Approx(0.4F));
+    CHECK(catalog.kind(*catalog.find("sword_1")).stack == 1);
+
+    std::mt19937 dice{7};
+    const game::item rolled = catalog.roll(*catalog.find("cloth"), game::item_rarity::rare, dice);
+    CHECK(rolled.rarity == game::item_rarity::common);
+    CHECK(rolled.count == 1);
+}
+
+TEST_CASE("a catalog refuses a stack of what is worn and a pocket for what cannot be used", "[game][items]") {
+    const auto with = [](std::string_view described) {
+        return game::item_catalog::parse(std::format(
+            R"({{"rules": {{"attribute_units": {{"uncommon": [1,1,2,2,3], "rare": [0,3,4,5,7]}},
+                 "first_tier": {{"uncommon": 1, "rare": 2}},
+                 "crit": {{"uncommon": [0.02, 0.04], "rare": [0.04, 0.06]}}}},
+                 "items": {{"thing": {}}}}})",
+            described
+        ));
+    };
+    CHECK(with(R"({"slot": "none", "stack": 10, "prefabs": ["p"]})").has_value());
+    CHECK_FALSE(with(R"({"slot": "none", "stack": 10})").has_value());
+    CHECK_FALSE(with(R"({"slot": "none", "stack": 0, "prefabs": ["p"]})").has_value());
+    CHECK_FALSE(with(R"({"slot": "weapon", "holds": "sword", "tier": 1, "stack": 5})").has_value());
+    CHECK_FALSE(with(R"({"slot": "none", "stack": 5, "pocket_stack": 3, "prefabs": ["p"]})").has_value());
+    CHECK_FALSE(with(R"({"slot": "none", "stack": 2, "pocket_stack": 3, "use": {"heal": 0.4}, "prefabs": ["p"]})")
+                    .has_value());
+    CHECK_FALSE(with(R"({"slot": "none", "stack": 5, "use": {"burn": 1}, "prefabs": ["p"]})").has_value());
+    CHECK_FALSE(with(R"({"slot": "weapon", "holds": "sword"})").has_value());
 }

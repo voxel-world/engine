@@ -73,6 +73,7 @@ enum class wear_refusal : uint8 {
     not_for_class,
     no_room,
     not_a_wearer,
+    not_worn,
 };
 
 class outfit_system final {
@@ -85,7 +86,7 @@ public:
     auto update(float32 delta_time) -> void;
 
     auto grant(ecs::entity fighter) -> void;
-    auto give(ecs::entity fighter, const item& given) -> bool;
+    auto give(ecs::entity fighter, const item& given) -> uint32;
     auto wear(ecs::entity fighter, std::size_t bag_index) -> outcome;
     auto take_off(ecs::entity fighter, item_slot slot) -> outcome;
     auto discard(ecs::entity fighter, std::size_t bag_index) -> std::optional<item>;

@@ -50,6 +50,17 @@
     "gloves_medium_1": { "slot": "hands", "line": "medium", "tier": 1, "armor": 3, "vitality": 1, "weight": 1, "prefabs": ["p_glove_r_medium_1", "p_glove_l_medium_1"],
                          "showcase": { "parts": [ { "prefab": "p_glove_r_medium_1", "at": [3.5, 0, 0] }, { "prefab": "p_glove_l_medium_1", "at": [-3.5, 0, 0] } ] } },
     "boots_medium_1": { "slot": "feet", "line": "medium", "tier": 1, "armor": 3, "vitality": 1, "weight": 1, "prefabs": ["p_boot_medium_1"],
-                        "showcase": { "yaw": 40, "parts": [ { "prefab": "p_boot_medium_1", "at": [4.5, 0, 0] }, { "prefab": "p_boot_medium_1", "at": [-4.5, 0, 0], "mirror": true } ] } }
+                        "showcase": { "yaw": 40, "parts": [ { "prefab": "p_boot_medium_1", "at": [4.5, 0, 0] }, { "prefab": "p_boot_medium_1", "at": [-4.5, 0, 0], "mirror": true } ] } },
+
+    "cloth": { "slot": "none", "stack": 10, "weight": 0.2, "prefabs": ["p_loot_bag"] },
+    "iron": { "slot": "none", "stack": 10, "weight": 0.5, "prefabs": ["p_loot_bag"] },
+    "wood": { "slot": "none", "stack": 10, "weight": 0.4, "prefabs": ["p_loot_bag"] },
+    "spark": { "slot": "none", "stack": 5, "weight": 0.1, "prefabs": ["p_loot_bag"] },
+    "clot": { "slot": "none", "stack": 5, "weight": 0.1, "prefabs": ["p_loot_bag"] },
+    "arrows": { "slot": "none", "stack": 20, "weight": 0.05, "prefabs": ["p_arrow"],
+                "showcase": { "yaw": 40, "pitch": 20, "roll": -45 } },
+    "gold": { "slot": "none", "stack": 50, "weight": 0.02, "prefabs": ["p_loot_bag"] },
+    "potion": { "slot": "none", "stack": 5, "pocket_stack": 3, "weight": 0.3, "use": { "heal": 0.4 },
+                "prefabs": ["p_potion"] }
   }
 }

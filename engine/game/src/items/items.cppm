@@ -15,9 +15,15 @@ enum class item_slot : uint8 {
     feet,
     weapon,
     offhand,
+    none,
 };
 
 inline constexpr std::size_t item_slot_count = 6;
+
+enum class item_use : uint8 {
+    none,
+    heal,
+};
 
 enum class armor_line : uint8 {
     none,
@@ -64,8 +70,16 @@ struct item_template final {
     float32 block_threshold  = 0.0f;
     float32 block_durability = 0.0f;
     bool two_handed   = false;
+    uint32 stack        = 1;
+    uint32 pocket_stack = 0;
+    item_use use        = item_use::none;
+    float32 use_share   = 0.0f;
     std::vector<std::string> prefabs;
     item_showcase showcase;
+
+    [[nodiscard]] auto is_worn() const -> bool {
+        return slot != item_slot::none;
+    }
 };
 
 struct item_rules final {
@@ -96,6 +110,9 @@ struct class_gear final {
     std::vector<uint32> kit;
 
     [[nodiscard]] auto allows(const item_template& kind) const -> bool {
+        if (!kind.is_worn()) {
+            return false;
+        }
         const bool worn = kind.slot != item_slot::weapon && kind.slot != item_slot::offhand;
         if (worn) {
             return lines.empty() || std::ranges::contains(lines, kind.line);
@@ -106,6 +123,7 @@ struct class_gear final {
 
 struct item final {
     uint32 kind         = 0;
+    uint32 count        = 1;
     item_rarity rarity  = item_rarity::common;
     float32 damage      = 0.0f;
     float32 armor       = 0.0f;

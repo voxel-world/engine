@@ -7,8 +7,8 @@ namespace vw::game {
 
 namespace {
 
-constexpr std::array<std::string_view, item_slot_count> slot_names{
-    "head", "body", "hands", "feet", "weapon", "offhand",
+constexpr std::array<std::string_view, item_slot_count + 1> slot_names{
+    "head", "body", "hands", "feet", "weapon", "offhand", "none",
 };
 constexpr std::array<std::string_view, item_rarity_count> rarity_names{"common", "uncommon", "rare"};
 constexpr std::array<std::string_view, 3> line_names{"none", "medium", "heavy"};
@@ -53,6 +53,20 @@ auto number_or(const json::cursor& at, float32 fallback) -> std::expected<float3
         return std::unexpected{json::describe(read.error())};
     }
     return static_cast<float32>(*read);
+}
+
+auto count_or(const json::cursor& at, uint32 fallback) -> std::expected<uint32, std::string> {
+    if (!at.exists()) {
+        return fallback;
+    }
+    const auto read = at.integer();
+    if (!read) {
+        return std::unexpected{json::describe(read.error())};
+    }
+    if (*read < 0 || *read > 9999) {
+        return failure(at, "a count is 0 to 9999");
+    }
+    return static_cast<uint32>(*read);
 }
 
 auto read_triple(const json::cursor& at, vec3f fallback) -> std::expected<vec3f, std::string> {
@@ -155,9 +169,10 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
     }
-    constexpr std::array<std::string_view, 13> known{
+    constexpr std::array<std::string_view, 16> known{
         "slot", "line", "holds", "tier", "damage", "armor", "vitality", "weight",
         "block_threshold", "block_durability", "two_handed", "prefabs", "showcase",
+        "stack", "pocket_stack", "use",
     };
     for (const auto& [name, field] : *fields) {
         if (!std::ranges::contains(known, name)) {
@@ -189,14 +204,14 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
         made.holds = static_cast<item_kind>(*held);
     }
 
-    const auto tier = from["tier"].integer();
+    const auto tier = count_or(from["tier"], made.slot == item_slot::none ? 1 : 0);
     if (!tier) {
-        return std::unexpected{json::describe(tier.error())};
+        return std::unexpected{tier.error()};
     }
-    if (*tier < 1 || *tier > static_cast<int64>(item_tier_count)) {
+    if (*tier < 1 || *tier > item_tier_count) {
         return failure(from["tier"], std::format("a tier is 1 to {}", item_tier_count));
     }
-    made.tier = static_cast<uint32>(*tier);
+    made.tier = *tier;
 
     const std::array<std::pair<std::string_view, float32*>, 6> numbers{{
         {"damage", &made.damage},
@@ -238,15 +253,53 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
         }
     }
 
-    const bool worn = made.slot != item_slot::weapon && made.slot != item_slot::offhand;
+    // см. docs/ENGINE.md#пачки
+    const auto stack = count_or(from["stack"], made.stack);
+    if (!stack) {
+        return std::unexpected{stack.error()};
+    }
+    const auto pocket_stack = count_or(from["pocket_stack"], made.pocket_stack);
+    if (!pocket_stack) {
+        return std::unexpected{pocket_stack.error()};
+    }
+    made.stack        = *stack;
+    made.pocket_stack = *pocket_stack;
+    if (from["use"].exists()) {
+        const auto use_fields = from["use"].fields();
+        if (!use_fields) {
+            return std::unexpected{json::describe(use_fields.error())};
+        }
+        if (use_fields->size() != 1 || use_fields->front().first != "heal") {
+            return failure(from["use"], "a use is one of: heal");
+        }
+        const auto share = from["use"]["heal"].number();
+        if (!share || *share <= 0.0 || *share > 1.0) {
+            return failure(from["use"]["heal"], "a share of health above 0 and up to 1");
+        }
+        made.use       = item_use::heal;
+        made.use_share = static_cast<float32>(*share);
+    }
+
+    const bool loose = made.slot == item_slot::none;
+    const bool held  = made.slot == item_slot::weapon || made.slot == item_slot::offhand;
+    const bool worn  = !loose && !held;
     if (worn && (made.line == armor_line::none || made.prefabs.empty() || made.prefabs.size() > 2)) {
         return failure(from, "armour names its line and one or two prefabs");
     }
-    if (!worn && made.holds == item_kind::none) {
+    if (held && made.holds == item_kind::none) {
         return failure(from, "a weapon or a shield names what the hand holds");
     }
+    if (loose && (made.prefabs.size() != 1 || made.line != armor_line::none || made.holds != item_kind::none)) {
+        return failure(from, "a thing that is not worn names the one prefab it is shown by and nothing to wear");
+    }
+    if (made.stack < 1 || (!loose && made.stack != 1)) {
+        return failure(from, "a stack holds at least one, and only what is not worn stacks");
+    }
+    if (made.pocket_stack > made.stack || (made.pocket_stack > 0 && made.use == item_use::none)) {
+        return failure(from, "a pocket holds only what can be used, and no more than a bag slot");
+    }
 
-    if (worn) {
+    if (worn || loose) {
         for (const std::string& prefab : made.prefabs) {
             made.showcase.parts.push_back({.prefab = prefab});
         }
@@ -495,7 +548,10 @@ auto item_catalog::roll(
 ) const -> item {
     const item_template& from = kinds_[kind_index];
     item made                 = plain(kind_index);
-    made.rarity               = highest_rarity(from.tier, wanted);
+    if (!from.is_worn()) {
+        return made;
+    }
+    made.rarity = highest_rarity(from.tier, wanted);
 
     const float32 share = 1.0f + std::uniform_real_distribution<float32>{-rules_.base_spread, rules_.base_spread}(dice);
     made.damage           = std::round(from.damage * share);

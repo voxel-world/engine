@@ -262,6 +262,13 @@ auto draw_inventory(
             const vec2f size{unit * static_cast<float32>(icon->size.x), unit * static_cast<float32>(icon->size.y)};
             on.sprite(*icon, ui::place_in(at, ui::anchor::centre, size), held.kind != nullptr ? ui::plain_tint : empty_hint);
         }
+        if (held.kind != nullptr && held.made.count > 1 && skin.glyphs != nullptr) {
+            std::array<char, 12> digits{};
+            const auto written = std::format_to_n(digits.data(), digits.size(), "{}", held.made.count);
+            const std::string_view amount{digits.data(), static_cast<std::size_t>(written.out - digits.data())};
+            const vec2f size = on.measure(skin.glyphs->source(), amount);
+            write(amount, {at.high.x - size.x - (3.0f * unit), at.high.y - size.y - unit}, title_text);
+        }
         if (state.focused && held.kind != nullptr) {
             focused    = &held;
             focused_at = at;
@@ -326,7 +333,7 @@ auto draw_inventory(
     const vec2f bag_origin{bag_at.low.x + (side_pad * unit), bag_at.low.y + (top_pad * unit)};
     for (std::size_t index = 0; index < shown.bag.size(); ++index) {
         const ui::item_state state = cell(slot_at(bag_origin, bag_columns, index), shown.bag[index], {});
-        if (state.chosen && shown.bag[index].kind != nullptr) {
+        if (state.chosen && shown.bag[index].kind != nullptr && shown.bag[index].kind->is_worn()) {
             chosen.what      = inventory_choice::kind::wear;
             chosen.bag_index = index;
         }
@@ -376,10 +383,17 @@ auto draw_inventory(
         const item_template& kind = *focused->kind;
         const color bonus         = rarity_tint[1];
         card.push_back({std::string{word(std::format("item.{}", kind.id))}, rarity_tint[std::to_underlying(made.rarity)]});
-        card.push_back({
-            std::format("{} · {} {}", word(std::format("rarity.{}", name_of(made.rarity))), word("stat.tier"), kind.tier),
-            faint_text,
-        });
+        const bool loose          = !kind.is_worn();
+        if (loose) {
+            card.push_back({std::format("{} {} / {}", word("stat.count"), made.count, kind.stack), faint_text});
+        } else {
+            card.push_back({
+                std::format(
+                    "{} · {} {}", word(std::format("rarity.{}", name_of(made.rarity))), word("stat.tier"), kind.tier
+                ),
+                faint_text,
+            });
+        }
         if (made.damage > 0.0f) {
             card.push_back({std::format("{} {:.0f}", word("stat.damage"), made.damage), plain_text});
         }
@@ -404,8 +418,15 @@ auto draw_inventory(
         if (made.crit_chance > 0.0f) {
             card.push_back({std::format("{} +{:.0f}%", word("stat.crit"), made.crit_chance * 100.0f), bonus});
         }
-        card.push_back({std::format("{} {:.0f}", word("stat.weight"), kind.weight), faint_text});
-        card.push_back({std::string{word(focused_is_worn ? "inventory.take_off" : "inventory.wear")}, faint_text});
+        const float32 weight = kind.weight * static_cast<float32>(made.count);
+        card.push_back({
+            loose ? std::format("{} {:.1f}", word("stat.weight"), weight)
+                  : std::format("{} {:.0f}", word("stat.weight"), weight),
+            faint_text,
+        });
+        if (!loose) {
+            card.push_back({std::string{word(focused_is_worn ? "inventory.take_off" : "inventory.wear")}, faint_text});
+        }
         if (!look.refusal.empty()) {
             card.push_back({std::string{word(look.refusal)}, refusal_text});
         }

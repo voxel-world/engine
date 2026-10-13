@@ -24,7 +24,8 @@ auto places_of(const humanoid_component& body, item_slot slot) -> std::array<wor
         case item_slot::feet:
             return {{{"foot_right", body.get_foot_right()}, {"foot_left", body.get_foot_left()}}};
         case item_slot::weapon:
-        case item_slot::offhand: break;
+        case item_slot::offhand:
+        case item_slot::none: break;
     }
     return {};
 }
@@ -54,20 +55,40 @@ auto outfit_system::grant(
     refresh(fighter);
 }
 
+// см. docs/ENGINE.md#пачки
 auto outfit_system::give(
     ecs::entity fighter, const item& given
-) -> bool {
+) -> uint32 {
     auto* bag = world_->try_get<inventory_component>(fighter);
     if (bag == nullptr) {
-        return false;
+        return 0;
     }
-    const auto free = first_free(bag->bag_);
-    if (!free) {
-        return false;
+    const uint32 limit = std::max(catalog_.kind(given.kind).stack, 1U);
+    uint32 left        = given.count;
+    if (limit > 1) {
+        for (auto& one : bag->bag_) {
+            if (left > 0 && one && one->kind == given.kind && one->count < limit) {
+                const uint32 moved = std::min(limit - one->count, left);
+                one->count += moved;
+                left -= moved;
+            }
+        }
     }
-    bag->bag_[*free] = given;
-    refresh(fighter);
-    return true;
+    while (left > 0) {
+        const auto free = first_free(bag->bag_);
+        if (!free) {
+            break;
+        }
+        item put         = given;
+        put.count        = std::min(left, limit);
+        bag->bag_[*free] = put;
+        left -= put.count;
+    }
+    const uint32 taken = given.count - left;
+    if (taken > 0) {
+        refresh(fighter);
+    }
+    return taken;
 }
 
 auto outfit_system::discard(
@@ -97,6 +118,9 @@ auto outfit_system::wear(
 
     const item taken          = *bag->bag_[bag_index];
     const item_template& kind = catalog_.kind(taken.kind);
+    if (!kind.is_worn()) {
+        return std::unexpected{wear_refusal::not_worn};
+    }
     const auto* own           = world_->try_get<class_component>(fighter);
     const auto cls            = own != nullptr ? std::to_underlying(own->get_kind()) : std::size_t{0};
     if (!catalog_.gear_of(cls).allows(kind)) {
@@ -256,11 +280,11 @@ auto outfit_system::refresh(
         vitality += kind.vitality + static_cast<float32>(one->vitality_bonus);
         main += static_cast<float32>(one->main_attribute);
         crit += one->crit_chance;
-        load += kind.weight;
+        load += kind.weight * static_cast<float32>(one->count);
     }
     if (const auto* bag = world_->try_get<inventory_component>(fighter)) {
         for (const auto& one : bag->bag_) {
-            load += one ? catalog_.kind(one->kind).weight : 0.0f;
+            load += one ? catalog_.kind(one->kind).weight * static_cast<float32>(one->count) : 0.0f;
         }
     }
 
