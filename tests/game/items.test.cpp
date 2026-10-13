@@ -35,7 +35,7 @@ constexpr std::string_view two_tiers = R"({
 // см. docs/ENGINE.md#предметы
 TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[game][items]") {
     const auto catalog = shipped();
-    CHECK(catalog.kinds().size() == 19);
+    CHECK(catalog.kinds().size() == 20);
 
     const auto sword = catalog.find("sword_1");
     REQUIRE(sword.has_value());

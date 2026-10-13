@@ -161,7 +161,8 @@ struct item_entry final {
 
 struct inventory_view final {
     std::array<item_entry, item_slot_count> worn{};
-    std::array<item_entry, inventory_component::bag_size> bag{};
+    std::array<item_entry, inventory_component::most_slots> bag{};
+    std::size_t bag_open   = 0;
     class_kind cls         = class_kind::none;
     int32 health           = 0;
     int32 max_health       = 0;
@@ -203,7 +204,7 @@ struct inventory_choice final {
     item_slot slot        = item_slot::head;
 };
 
-inline constexpr std::size_t inventory_cell_count = item_slot_count + 1 + inventory_component::bag_size;
+inline constexpr std::size_t inventory_cell_count = item_slot_count + 1 + inventory_component::most_slots;
 
 [[nodiscard]] auto read_inventory(const ecs::world& w, ecs::entity fighter) -> inventory_view;
 

@@ -13,6 +13,8 @@
   "wear.no_room": "No room in the bag",
   "wear.not_worn": "This is not worn",
   "stat.count": "Amount",
+  "stat.slots": "Bag slots",
+  "item.backpack_1": "Backpack",
   "item.cloth": "Cloth",
   "item.iron": "Iron",
   "item.wood": "Wood",

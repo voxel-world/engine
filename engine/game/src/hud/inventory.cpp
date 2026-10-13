@@ -51,7 +51,9 @@ constexpr std::array<color, item_rarity_count> rarity_tint{
 constexpr std::array<std::string_view, item_slot_count> empty_icons{
     "item_helmet_heavy_1", "item_chestplate_heavy_1", "item_gloves_heavy_1",
     "item_boots_heavy_1",  "item_sword_1",            "item_shield_1",
+    "",
 };
+constexpr std::size_t worn_rows = (item_slot_count + worn_columns - 1) / worn_columns;
 
 struct text_line final {
     std::string text;
@@ -87,6 +89,7 @@ auto read_inventory(
         made.worn[index] = entry(outfit->get_worn(static_cast<item_slot>(index)));
     }
     const auto slots = bag->get_bag();
+    made.bag_open    = slots.size();
     for (std::size_t index = 0; index < slots.size(); ++index) {
         made.bag[index] = entry(slots[index]);
     }
@@ -197,9 +200,10 @@ auto draw_inventory(
         }
     };
 
-    const float32 worn_height = top_pad + grid_height(3) + slot_gap + button_height + bottom_pad;
-    const float32 bag_width   = (side_pad * 2.0f) + grid_width(bag_columns);
-    const float32 bag_height  = top_pad + grid_height(3) + bottom_pad;
+    const std::size_t bag_rows = std::max<std::size_t>((shown.bag_open + bag_columns - 1) / bag_columns, 1);
+    const float32 worn_height  = top_pad + grid_height(worn_rows) + bottom_pad;
+    const float32 bag_width    = (side_pad * 2.0f) + grid_width(bag_columns);
+    const float32 bag_height   = top_pad + grid_height(bag_rows) + bottom_pad;
     const float32 whole       = worn_width + window_gap + bag_width;
     const float32 left        = std::max(
         std::round(((screen.extent.x / unit) - whole) * 0.5f), stats_width + window_gap + edge_room
@@ -320,9 +324,11 @@ auto draw_inventory(
         }
     }
 
+    const float32 last_row = worn_origin.y +
+        ((grid_height(worn_rows) - slot_side + std::round((slot_side - button_height) * 0.5f)) * unit);
     const ui::rect stats_button{
-        {worn_at.low.x + (side_pad * unit), worn_origin.y + ((grid_height(3) + slot_gap) * unit)},
-        {worn_at.high.x - (side_pad * unit), worn_origin.y + ((grid_height(3) + slot_gap + button_height) * unit)},
+        {worn_origin.x + ((slot_side + doll_gap) * unit), last_row},
+        {worn_at.high.x - (side_pad * unit), last_row + (button_height * unit)},
     };
     const ui::item_state stats_state = slots.item(stats_button);
     ui::draw_button(on, *skin.atlas, skin.glyphs, stats_button, word("inventory.stats"), stats_state);
@@ -331,7 +337,7 @@ auto draw_inventory(
     }
 
     const vec2f bag_origin{bag_at.low.x + (side_pad * unit), bag_at.low.y + (top_pad * unit)};
-    for (std::size_t index = 0; index < shown.bag.size(); ++index) {
+    for (std::size_t index = 0; index < std::min(shown.bag_open, shown.bag.size()); ++index) {
         const ui::item_state state = cell(slot_at(bag_origin, bag_columns, index), shown.bag[index], {});
         if (state.chosen && shown.bag[index].kind != nullptr && shown.bag[index].kind->is_worn()) {
             chosen.what      = inventory_choice::kind::wear;
@@ -408,6 +414,9 @@ auto draw_inventory(
         }
         if (kind.vitality > 0.0f) {
             card.push_back({std::format("{} {:.0f}", word("stat.vitality"), kind.vitality), plain_text});
+        }
+        if (kind.capacity > 0) {
+            card.push_back({std::format("{} +{}", word("stat.slots"), kind.capacity), plain_text});
         }
         if (made.main_attribute > 0) {
             card.push_back({std::format("+{} {}", made.main_attribute, main_name), bonus});

@@ -8,7 +8,7 @@ namespace vw::game {
 namespace {
 
 constexpr std::array<std::string_view, item_slot_count + 1> slot_names{
-    "head", "body", "hands", "feet", "weapon", "offhand", "none",
+    "head", "body", "hands", "feet", "weapon", "offhand", "back", "none",
 };
 constexpr std::array<std::string_view, item_rarity_count> rarity_names{"common", "uncommon", "rare"};
 constexpr std::array<std::string_view, 3> line_names{"none", "medium", "heavy"};
@@ -169,10 +169,10 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
     }
-    constexpr std::array<std::string_view, 16> known{
+    constexpr std::array<std::string_view, 17> known{
         "slot", "line", "holds", "tier", "damage", "armor", "vitality", "weight",
         "block_threshold", "block_durability", "two_handed", "prefabs", "showcase",
-        "stack", "pocket_stack", "use",
+        "stack", "pocket_stack", "use", "capacity",
     };
     for (const auto& [name, field] : *fields) {
         if (!std::ranges::contains(known, name)) {
@@ -262,8 +262,13 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     if (!pocket_stack) {
         return std::unexpected{pocket_stack.error()};
     }
+    const auto capacity = count_or(from["capacity"], made.capacity);
+    if (!capacity) {
+        return std::unexpected{capacity.error()};
+    }
     made.stack        = *stack;
     made.pocket_stack = *pocket_stack;
+    made.capacity     = *capacity;
     if (from["use"].exists()) {
         const auto use_fields = from["use"].fields();
         if (!use_fields) {
@@ -282,7 +287,8 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
 
     const bool loose = made.slot == item_slot::none;
     const bool held  = made.slot == item_slot::weapon || made.slot == item_slot::offhand;
-    const bool worn  = !loose && !held;
+    const bool pack  = made.slot == item_slot::back;
+    const bool worn  = !loose && !held && !pack;
     if (worn && (made.line == armor_line::none || made.prefabs.empty() || made.prefabs.size() > 2)) {
         return failure(from, "armour names its line and one or two prefabs");
     }
@@ -292,6 +298,14 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     if (loose && (made.prefabs.size() != 1 || made.line != armor_line::none || made.holds != item_kind::none)) {
         return failure(from, "a thing that is not worn names the one prefab it is shown by and nothing to wear");
     }
+    // см. docs/ENGINE.md#рюкзак
+    if (pack && (made.prefabs.size() != 1 || made.capacity == 0 || made.line != armor_line::none ||
+                 made.holds != item_kind::none)) {
+        return failure(from, "a backpack names one prefab and the bag slots it adds");
+    }
+    if (!pack && made.capacity != 0) {
+        return failure(from, "only a backpack adds bag slots");
+    }
     if (made.stack < 1 || (!loose && made.stack != 1)) {
         return failure(from, "a stack holds at least one, and only what is not worn stacks");
     }
@@ -299,7 +313,7 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
         return failure(from, "a pocket holds only what can be used, and no more than a bag slot");
     }
 
-    if (worn || loose) {
+    if (worn || loose || pack) {
         for (const std::string& prefab : made.prefabs) {
             made.showcase.parts.push_back({.prefab = prefab});
         }
@@ -384,6 +398,11 @@ auto read_character(const json::cursor& from, character_rules& rules) -> outcome
         }
         *into = *read;
     }
+    const auto slots = count_or(from["bag_slots"], rules.bag_slots);
+    if (!slots) {
+        return std::unexpected{slots.error()};
+    }
+    rules.bag_slots = *slots;
     return {};
 }
 
@@ -548,7 +567,7 @@ auto item_catalog::roll(
 ) const -> item {
     const item_template& from = kinds_[kind_index];
     item made                 = plain(kind_index);
-    if (!from.is_worn()) {
+    if (!from.is_worn() || from.slot == item_slot::back) {
         return made;
     }
     made.rarity = highest_rarity(from.tier, wanted);

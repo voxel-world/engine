@@ -15,10 +15,11 @@ enum class item_slot : uint8 {
     feet,
     weapon,
     offhand,
+    back,
     none,
 };
 
-inline constexpr std::size_t item_slot_count = 6;
+inline constexpr std::size_t item_slot_count = 7;
 
 enum class item_use : uint8 {
     none,
@@ -72,6 +73,7 @@ struct item_template final {
     bool two_handed   = false;
     uint32 stack        = 1;
     uint32 pocket_stack = 0;
+    uint32 capacity     = 0;
     item_use use        = item_use::none;
     float32 use_share   = 0.0f;
     std::vector<std::string> prefabs;
@@ -100,6 +102,7 @@ struct character_rules final {
     float32 loaded_from         = 0.5f;
     float32 loaded_pace         = 0.9f;
     float32 overloaded_pace     = 0.6f;
+    uint32 bag_slots            = 8;
 };
 
 inline constexpr std::size_t gear_class_count = 3;
@@ -112,6 +115,9 @@ struct class_gear final {
     [[nodiscard]] auto allows(const item_template& kind) const -> bool {
         if (!kind.is_worn()) {
             return false;
+        }
+        if (kind.slot == item_slot::back) {
+            return true;
         }
         const bool worn = kind.slot != item_slot::weapon && kind.slot != item_slot::offhand;
         if (worn) {

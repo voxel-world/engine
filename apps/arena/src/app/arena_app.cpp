@@ -756,7 +756,7 @@ auto arena_app::handle_key_press(
                 const auto cls    = std::to_underlying(game::fighter_view{world, player_}.cls());
                 for (std::size_t kind = 0; kind < items.kinds().size(); ++kind) {
                     const game::item_template& one = items.kinds()[kind];
-                    const bool armour = one.line != game::armor_line::none;
+                    const bool armour = one.line != game::armor_line::none || one.slot == game::item_slot::back;
                     if (armour && items.gear_of(cls).allows(one)) {
                         static_cast<void>(outfit.give(player_, items.plain(static_cast<uint32>(kind))));
                     }

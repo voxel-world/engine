@@ -24,7 +24,8 @@
     "carry_capacity": 40,
     "loaded_from": 0.5,
     "loaded_pace": 0.9,
-    "overloaded_pace": 0.6
+    "overloaded_pace": 0.6,
+    "bag_slots": 8
   },
   "classes": {
     "warrior": { "lines": ["heavy"], "holds": ["sword", "shield"], "kit": ["sword_1", "shield_1"] },
@@ -51,6 +52,9 @@
                          "showcase": { "parts": [ { "prefab": "p_glove_r_medium_1", "at": [3.5, 0, 0] }, { "prefab": "p_glove_l_medium_1", "at": [-3.5, 0, 0] } ] } },
     "boots_medium_1": { "slot": "feet", "line": "medium", "tier": 1, "armor": 3, "vitality": 1, "weight": 1, "prefabs": ["p_boot_medium_1"],
                         "showcase": { "yaw": 40, "parts": [ { "prefab": "p_boot_medium_1", "at": [4.5, 0, 0] }, { "prefab": "p_boot_medium_1", "at": [-4.5, 0, 0], "mirror": true } ] } },
+
+    "backpack_1": { "slot": "back", "tier": 1, "capacity": 8, "weight": 1, "prefabs": ["p_backpack_1"],
+                    "showcase": { "yaw": 150, "pitch": 18 } },
 
     "cloth": { "slot": "none", "stack": 10, "weight": 0.2, "prefabs": ["p_loot_bag"] },
     "iron": { "slot": "none", "stack": 10, "weight": 0.5, "prefabs": ["p_loot_bag"] },

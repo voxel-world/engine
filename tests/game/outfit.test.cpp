@@ -72,7 +72,8 @@ struct wardrobe {
     }
 
     [[nodiscard]] auto in_bag() -> std::size_t {
-        return game::inventory_component::bag_size - world.get<game::inventory_component>(fighter).free_slots();
+        const auto& bag = world.get<game::inventory_component>(fighter);
+        return bag.get_bag().size() - bag.free_slots();
     }
 };
 
@@ -245,7 +246,8 @@ TEST_CASE("the gear screen wears from the bag and takes off from the body", "[ga
     CHECK(off.what == game::inventory_choice::kind::take_off);
     CHECK(off.slot == game::item_slot::weapon);
 
-    CHECK(pass({.pointer = nowhere, .step = 2, .accept = true}).what == game::inventory_choice::kind::toggle_stats);
+    CHECK(pass({.pointer = nowhere, .step = 2, .accept = true}).what == game::inventory_choice::kind::none);
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}).what == game::inventory_choice::kind::toggle_stats);
 
     const auto on = pass({.pointer = nowhere, .step = 1, .accept = true});
     CHECK(on.what == game::inventory_choice::kind::wear);
@@ -259,7 +261,7 @@ TEST_CASE("the gear screen wears from the bag and takes off from the body", "[ga
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}).what == game::inventory_choice::kind::none);
 
     for (const auto& kind : stand.items().kinds()) {
-        if (!kind.is_worn()) {
+        if (!kind.is_worn() || kind.slot == game::item_slot::back) {
             continue;
         }
         INFO(kind.id);
@@ -394,4 +396,52 @@ TEST_CASE("what is not worn cannot be put on", "[game][outfit]") {
     const auto worn = stand.put_on("potion");
     REQUIRE_FALSE(worn.has_value());
     CHECK(worn.error() == game::wear_refusal::not_worn);
+}
+
+// см. docs/ENGINE.md#рюкзак
+TEST_CASE("a backpack adds bag slots and comes off only when the rest fits without it", "[game][outfit]") {
+    wardrobe stand;
+    const auto slots = [&] { return stand.world.get<game::inventory_component>(stand.fighter).get_bag().size(); };
+    const auto free  = [&] { return stand.world.get<game::inventory_component>(stand.fighter).free_slots(); };
+    const game::item sword = stand.items().plain(*stand.items().find("sword_1"));
+    REQUIRE(slots() == 8);
+    const std::size_t held = stand.in_bag();
+
+    REQUIRE(stand.put_on("backpack_1").has_value());
+    CHECK(slots() == 16);
+    CHECK(stand.in_bag() == held);
+    CHECK(stand.worn().get_worn(game::item_slot::back).has_value());
+
+    while (free() > 0) {
+        REQUIRE(stand.outfit().give(stand.fighter, sword) == 1);
+    }
+    const auto full = stand.outfit().take_off(stand.fighter, game::item_slot::back);
+    REQUIRE_FALSE(full.has_value());
+    CHECK(full.error() == game::wear_refusal::no_room);
+    CHECK(slots() == 16);
+
+    for (std::size_t index = 0; index < 9; ++index) {
+        REQUIRE(stand.outfit().discard(stand.fighter, index).has_value());
+    }
+    REQUIRE(stand.in_bag() == 7);
+    REQUIRE(stand.outfit().take_off(stand.fighter, game::item_slot::back).has_value());
+    CHECK(slots() == 8);
+    CHECK(free() == 0);
+    CHECK_FALSE(stand.worn().get_worn(game::item_slot::back).has_value());
+
+    const auto shown = game::read_inventory(stand.world, stand.fighter);
+    CHECK(shown.bag_open == 8);
+}
+
+TEST_CASE("every class wears a backpack, and it is rolled plain", "[game][outfit]") {
+    wardrobe stand;
+    const game::item_template& pack = stand.items().kind(*stand.items().find("backpack_1"));
+    CHECK(pack.capacity == 8);
+    for (std::size_t cls = 0; cls < game::gear_class_count; ++cls) {
+        CHECK(stand.items().gear_of(cls).allows(pack));
+    }
+    std::mt19937 dice{3};
+    CHECK(stand.items().roll(*stand.items().find("backpack_1"), game::item_rarity::rare, dice).rarity ==
+          game::item_rarity::common);
+    CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/p_backpack_1.vox"));
 }

@@ -13,6 +13,8 @@
   "wear.no_room": "В сумке нет места",
   "wear.not_worn": "Это не надевается",
   "stat.count": "Количество",
+  "stat.slots": "Места в сумке",
+  "item.backpack_1": "Рюкзак",
   "item.cloth": "Ткань",
   "item.iron": "Железо",
   "item.wood": "Дерево",

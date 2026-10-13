@@ -16,22 +16,27 @@ export namespace vw::game {
 class outfit_system;
 
 struct inventory_component final {
-    static constexpr std::size_t bag_size = 12;
+    static constexpr std::size_t most_slots = 24;
 
     [[nodiscard]] auto get_bag() const -> std::span<const std::optional<item>> {
-        return bag_;
+        return {bag_.data(), open_count_};
     }
 
     [[nodiscard]] auto free_slots() const -> std::size_t {
         return static_cast<std::size_t>(
-            std::ranges::count_if(bag_, [](const std::optional<item>& one) { return !one.has_value(); })
+            std::ranges::count_if(get_bag(), [](const std::optional<item>& one) { return !one.has_value(); })
         );
     }
 
 private:
     friend class outfit_system;
 
-    std::array<std::optional<item>, bag_size> bag_{};
+    [[nodiscard]] auto slots_() -> std::span<std::optional<item>> {
+        return {bag_.data(), open_count_};
+    }
+
+    std::array<std::optional<item>, most_slots> bag_{};
+    std::size_t open_count_ = 0;
 };
 
 struct outfit_component final {
@@ -99,6 +104,8 @@ public:
 
 private:
     auto show_(ecs::entity fighter, outfit_component& outfit) -> void;
+    [[nodiscard]] auto slots_with_(const std::optional<item>& pack) const -> std::size_t;
+    auto shrink_(inventory_component& bag, std::size_t open) -> void;
 
     ecs::world* world_;
     item_catalog catalog_;
