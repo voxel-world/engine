@@ -6,6 +6,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import :combat.effects;
 
 // см. docs/ENGINE.md#визуальные-эффекты
 export namespace vw::game {
@@ -66,6 +67,7 @@ struct vfx_tuning final {
     float32 charge_dust_spacing = 7.0f;
     float32 feet_lift           = 1.5f;
     float32 stun_trail_spacing  = 6.0f;
+    float32 aura_seconds        = 0.04f;
     voxel bare_ground           = voxels::gray[10];
 };
 
@@ -183,6 +185,7 @@ private:
 
     auto raise_whirl_dust_(float32 age) -> void;
     auto raise_charge_dust_(float32 delta_time) -> void;
+    auto raise_auras_(float32 age) -> void;
     auto shatter_body_(ecs::entity fighter, const vec3f& push) -> void;
     auto restore_revived_() -> void;
     auto shatter_fallen_() -> void;
@@ -197,6 +200,8 @@ private:
     std::optional<uint32> whirl_dust_;
     std::optional<uint32> charge_dust_;
     vfx_pulse whirl_pulse_;
+    std::array<std::optional<uint32>, effect_kind_count> auras_;
+    vfx_pulse aura_pulse_;
     std::vector<trail_mark> charging_;
     std::vector<trail_mark> arrows_;
     std::optional<uint32> stun_trail_;

@@ -48,7 +48,7 @@ TEST_CASE("the shipped effects are read and name their bursts", "[game][vfx]") {
     }
     for (const std::string_view id : {
              "death", "hit_slash", "hit_thrust", "hit_blunt", "block", "parry", "guard_break", "whirl_dust",
-             "charge_dust", "stun_trail", "stun_burst", "arrow_dirt", "dust_ring", "sparks",
+             "charge_dust", "fury_aura", "focus_aura", "stun_trail", "stun_burst", "arrow_dirt", "dust_ring", "sparks",
          }) {
         INFO(id);
         CHECK(shipped->find(id).has_value());
@@ -488,4 +488,39 @@ TEST_CASE("the shadow under a fighter goes with the body and comes back with it"
     effects.update(1.0F / 60.0F);
     REQUIRE(fight.world.has<ecs::blob_shadow_component>(fight.bones));
     CHECK(fight.world.get<ecs::blob_shadow_component>(fight.bones).get_radius() == 10.0F);
+}
+
+// см. docs/ENGINE.md#сила-класса
+TEST_CASE("a class ability wraps the fighter in glowing motes that rise while it lasts", "[game][vfx]") {
+    duel fight;
+    auto& held = fight.world.system<game::effects_system>();
+    held.grant(fight.hero);
+    fight.pool().clear();
+    for (int32 tick = 0; tick < 20; ++tick) {
+        fight.world.update(1.0F / 60.0F);
+    }
+    CHECK(fight.pool().stats().alive == 0);
+
+    held.start(fight.hero, game::effect_kind::fury, 0.5F);
+    for (int32 tick = 0; tick < 20; ++tick) {
+        fight.world.update(1.0F / 60.0F);
+    }
+    const auto motes = fight.pool().stats().alive;
+    REQUIRE(motes > 20);
+    const vec3f feet = fight.world.get<ecs::transform_component>(fight.hero).get_position();
+    float32 rising   = 0.0F;
+    for (uint32 slot = 0; slot < fight.pool().slot_count(); ++slot) {
+        if (!fight.pool().is_alive(slot)) {
+            continue;
+        }
+        CHECK(fight.pool().glow(slot) > 0.0F);
+        CHECK(std::abs(fight.pool().position(slot).x - feet.x) < 30.0F);
+        rising += fight.pool().velocity(slot).y;
+    }
+    CHECK(rising / static_cast<float32>(motes) > 0.5F);
+
+    for (int32 tick = 0; tick < 120; ++tick) {
+        fight.world.update(1.0F / 60.0F);
+    }
+    CHECK(fight.pool().stats().alive == 0);
 }

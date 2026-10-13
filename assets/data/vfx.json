@@ -78,6 +78,26 @@
         }
       }
     ],
+    "fury_aura": [
+      {
+        "shape": "point", "count": 1, "spread": 180, "speed": [3, 9], "lift": [2, 8], "stagger": 0.04,
+        "look": "red_7",
+        "particle": {
+          "seconds": 0.45, "fade": 0.35, "size": 1.3, "size_at_end": 0.3, "gravity": -0.05, "drag": 1.0,
+          "glow": 0.5, "collides": false
+        }
+      }
+    ],
+    "focus_aura": [
+      {
+        "shape": "point", "count": 1, "spread": 35, "speed": [4, 12], "lift": [14, 30], "stagger": 0.04,
+        "look": "blue_7",
+        "particle": {
+          "seconds": 0.45, "fade": 0.4, "size": 1.3, "size_at_end": 0.3, "gravity": -0.05, "drag": 1.0,
+          "glow": 0.5, "collides": false
+        }
+      }
+    ],
     "stun_trail": [
       {
         "shape": "sphere", "count": 1, "radius": 1, "spread": 180, "speed": [0, 8], "lift": [4, 14],

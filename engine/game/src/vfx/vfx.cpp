@@ -270,6 +270,8 @@ vfx_system::vfx_system(
     stun_trail_  = catalog_.find("stun_trail");
     stun_burst_  = catalog_.find("stun_burst");
     arrow_dirt_  = catalog_.find("arrow_dirt");
+    auras_[std::to_underlying(effect_kind::fury)]  = catalog_.find("fury_aura");
+    auras_[std::to_underlying(effect_kind::focus)] = catalog_.find("focus_aura");
 }
 
 auto vfx_system::update(
@@ -285,6 +287,7 @@ auto vfx_system::update(
     if (charge_dust_) {
         raise_charge_dust_(delta_time);
     }
+    aura_pulse_.advance(delta_time, tuning_.aura_seconds, [&](float32 age) { raise_auras_(age); });
     answer_arrows_();
     if (stun_trail_) {
         trail_arrows_(delta_time);
@@ -366,6 +369,37 @@ auto vfx_system::raise_whirl_dust_(
                     *whirl_dust_,
                     {.position = placed.get_position() + vec3f{0.0f, tuning_.feet_lift, 0.0f}, .age = age}
                 );
+            }
+        }
+    );
+}
+
+// см. docs/ENGINE.md#сила-класса
+auto vfx_system::raise_auras_(
+    float32 age
+) -> void {
+    world_->for_each<effects_component, humanoid_component>(
+        [&](ecs::entity, const effects_component& held, const humanoid_component& body) {
+            if (body.is_dead()) {
+                return;
+            }
+            for (std::size_t kind = 0; kind < auras_.size(); ++kind) {
+                if (!auras_[kind] || !held.is_active(static_cast<effect_kind>(kind))) {
+                    continue;
+                }
+                for (const ecs::entity part : body.get_parts()) {
+                    const auto* placed = world_->try_get<ecs::transform_component>(part);
+                    const auto* shown  = world_->try_get<ecs::model_component>(part);
+                    if (placed == nullptr || shown == nullptr || !shown->has_model()) {
+                        continue;
+                    }
+                    const vec3i size = shown->get_model()->size();
+                    const vec3f inside{
+                        static_cast<float32>(size.x) * unit_(), static_cast<float32>(size.y) * unit_(),
+                        static_cast<float32>(size.z) * unit_(),
+                    };
+                    play(*auras_[kind], {.position = ecs::model_matrix(*placed, *shown) * inside, .age = age});
+                }
             }
         }
     );
