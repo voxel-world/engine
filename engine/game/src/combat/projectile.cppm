@@ -96,6 +96,7 @@ public:
     auto update(float32 delta_time) -> void;
 
     auto launch(const projectile_launch& shot) -> ecs::entity;
+    auto discard(ecs::entity projectile) -> void;
 
     [[nodiscard]] auto hits() const -> std::span<const projectile_hit> {
         return hits_;

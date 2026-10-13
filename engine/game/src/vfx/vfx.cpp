@@ -277,6 +277,7 @@ auto vfx_system::update(
 ) -> void {
     restore_revived_();
     answer_blows_();
+    shatter_fallen_();
 
     if (whirl_dust_) {
         whirl_pulse_.advance(delta_time, tuning_.whirl_dust_seconds, [&](float32 age) { raise_whirl_dust_(age); });
@@ -465,7 +466,7 @@ auto vfx_system::answer_blows_() -> void {
 auto vfx_system::shatter_body_(
     ecs::entity fighter, const vec3f& push
 ) -> void {
-    if (!death_ || is_shattered(fighter)) {
+    if (is_shattered(fighter)) {
         return;
     }
     shattered_body gone{.fighter = fighter, .hidden = {}};
@@ -485,11 +486,46 @@ auto vfx_system::shatter_body_(
         if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->is_visible()) {
             continue;
         }
-        shatter(*death_, *shown->get_model(), ecs::model_matrix(*placed, *shown), push);
+        if (death_) {
+            shatter(*death_, *shown->get_model(), ecs::model_matrix(*placed, *shown), push);
+        }
         models.modify(node).set_visible(false);
         gone.hidden.push_back(node);
     }
+
+    // см. docs/ENGINE.md#смерть-и-попадание
+    walk_.clear();
+    world_->for_each<projectile_component, ecs::transform_component, ecs::model_component>(
+        [&](ecs::entity arrow, const projectile_component& shot, const ecs::transform_component& placed,
+            const ecs::model_component& shown) {
+            if (shot.get_stuck_in() != fighter || !shown.has_model()) {
+                return;
+            }
+            if (death_) {
+                shatter(*death_, *shown.get_model(), ecs::model_matrix(placed, shown), push);
+            }
+            walk_.push_back(arrow);
+        }
+    );
+    auto& arrows = world_->system<projectile_system>();
+    for (const ecs::entity arrow : walk_) {
+        models.modify(arrow).set_visible(false);
+        arrows.discard(arrow);
+    }
+    walk_.clear();
     shattered_.push_back(std::move(gone));
+}
+
+auto vfx_system::shatter_fallen_() -> void {
+    fallen_.clear();
+    world_->for_each<humanoid_component>([&](ecs::entity ent, const humanoid_component& body) {
+        if (body.is_dead() && !is_shattered(ent)) {
+            fallen_.push_back(ent);
+        }
+    });
+    for (const ecs::entity ent : fallen_) {
+        shatter_body_(ent, {0.0f, 0.0f, 0.0f});
+    }
 }
 
 auto vfx_system::restore_revived_() -> void {
@@ -628,10 +664,14 @@ auto vfx_system::shatter(
         if (burst.shape != vfx_shape::model) {
             continue;
         }
-        const auto step = static_cast<int32>(burst.step);
-        for (int32 z = 0; z < size.z; z += step) {
-            for (int32 y = 0; y < size.y; y += step) {
-                for (int32 x = 0; x < size.x; x += step) {
+        const auto stride = [&](int32 side) {
+            const auto asked = static_cast<int32>(burst.step);
+            return side <= asked * 2 ? 1 : asked;
+        };
+        const vec3i step{stride(size.x), stride(size.y), stride(size.z)};
+        for (int32 z = 0; z < size.z; z += step.z) {
+            for (int32 y = 0; y < size.y; y += step.y) {
+                for (int32 x = 0; x < size.x; x += step.x) {
                     const voxel own = voxels.get_voxel(x, y, z);
                     if (own.is_empty() || buried(x, y, z)) {
                         continue;

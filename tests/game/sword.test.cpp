@@ -587,7 +587,7 @@ TEST_CASE("the guard breaks only while it is up", "[game][blow]") {
     REQUIRE(f.body_state() == "guard_break");
 }
 
-TEST_CASE("the dead lie still until revived", "[game][blow]") {
+TEST_CASE("the dead stay locked until revived", "[game][blow]") {
     fencer f;
     REQUIRE_FALSE(f.world.system<game::humanoid_reaction_system>().revive(f.player));
     REQUIRE(f.world.system<game::humanoid_reaction_system>().die(f.player));
@@ -595,7 +595,6 @@ TEST_CASE("the dead lie still until revived", "[game][blow]") {
     f.tick();
     f.tick();
     REQUIRE(f.state().body().is_dead());
-    REQUIRE(f.body_state() == "death");
     REQUIRE_FALSE(f.world.system<game::humanoid_reaction_system>().take_hit(f.player));
 
     f.mapper().key(keys::W, true);
@@ -603,7 +602,6 @@ TEST_CASE("the dead lie still until revived", "[game][blow]") {
     f.click();
     f.tap(keys::SPACE);
     f.run_for(3.0F);
-    REQUIRE(f.body_state() == "dead");
     REQUIRE(f.state().body().is_body_locked());
     REQUIRE_FALSE(f.state().body().is_in_stance());
     REQUIRE_FALSE(f.state().sword().is_swinging());
@@ -617,37 +615,6 @@ TEST_CASE("the dead lie still until revived", "[game][blow]") {
     REQUIRE_FALSE(f.state().body().is_dead());
     REQUIRE_FALSE(f.state().body().is_body_locked());
     REQUIRE(f.body_state() == "idle");
-}
-
-TEST_CASE("the dead rise when revived in the middle of the fall", "[game][blow]") {
-    for (const auto fall : {game::death_fall::backward, game::death_fall::forward}) {
-        fencer f;
-        REQUIRE(f.world.system<game::humanoid_reaction_system>().die(f.player, fall));
-        f.run_for(0.1F);
-        REQUIRE(f.body_state() == (fall == game::death_fall::forward ? "death_front" : "death"));
-
-        REQUIRE(f.world.system<game::humanoid_reaction_system>().revive(f.player));
-        f.run_for(0.5F);
-        REQUIRE_FALSE(f.state().body().is_dead());
-        REQUIRE(f.body_state() == "idle");
-    }
-}
-
-TEST_CASE("the dead fall the way they were told to", "[game][blow]") {
-    fencer f;
-    REQUIRE(f.world.system<game::humanoid_reaction_system>().die(f.player, game::death_fall::forward));
-    f.tick();
-    f.tick();
-    REQUIRE(f.body_state() == "death_front");
-    f.run_for(1.5F);
-    REQUIRE(f.body_state() == "dead_front");
-
-    REQUIRE(f.world.system<game::humanoid_reaction_system>().revive(f.player));
-    f.run_for(0.5F);
-    REQUIRE(f.world.system<game::humanoid_reaction_system>().die(f.player));
-    f.tick();
-    f.tick();
-    REQUIRE(f.body_state() == "death");
 }
 
 TEST_CASE("the player can wear another body of the same rig and keep moving", "[game][body]") {
@@ -2493,26 +2460,24 @@ TEST_CASE("a fighter that lands on another's head stands there instead of fallin
     );
 }
 
-// см. docs/ENGINE.md#тело-упавшего
-TEST_CASE("a fallen fighter's body is low until it rises", "[game][combat]") {
+// см. docs/ENGINE.md#тело-погибшего
+TEST_CASE("a dead fighter keeps its box and stays where it died", "[game][combat]") {
     duel d{false};
     const auto target   = d.stand_ahead(60.0F);
     auto& reactions     = d.f.world.system<game::humanoid_reaction_system>();
     const auto box      = [&] { return d.f.world.get<ecs::box_collider_component>(target); };
     const vec3f upright = box().get_extents();
-    const float32 feet  = (upright.y * 0.5F) - box().get_offset().y;
     d.f.run_for(0.3F);
 
-    REQUIRE(reactions.die(target, game::death_fall::backward));
-    REQUIRE(box().get_extents().y < 4.0F);
-    REQUIRE(box().get_extents().x == upright.x);
-    REQUIRE((box().get_extents().y * 0.5F) - box().get_offset().y == Catch::Approx(feet));
-    const float32 lay_at = d.f.world.get<ecs::transform_component>(target).get_position().y;
+    REQUIRE(reactions.die(target));
+    REQUIRE(box().is_passable());
+    REQUIRE(box().get_extents().y == upright.y);
+    const float32 died_at = d.f.world.get<ecs::transform_component>(target).get_position().y;
     d.f.run_for(1.0F);
-    REQUIRE(d.f.world.get<ecs::transform_component>(target).get_position().y == Catch::Approx(lay_at).margin(1.0F));
+    REQUIRE(d.f.world.get<ecs::transform_component>(target).get_position().y == Catch::Approx(died_at).margin(1.0F));
 
     REQUIRE(reactions.revive(target));
-    REQUIRE(box().get_extents().y == upright.y);
+    REQUIRE_FALSE(box().is_passable());
 }
 
 namespace {
@@ -2812,14 +2777,14 @@ TEST_CASE("a path jumps onto a low wall and drops off it instead of going round"
     REQUIRE(top_of(blocked) < from.y + units_per_voxel);
 }
 
-// см. docs/ENGINE.md#тело-упавшего
-TEST_CASE("the living walk through a fallen body", "[game][brain]") {
+// см. docs/ENGINE.md#тело-погибшего
+TEST_CASE("the living walk through the place where a fighter died", "[game][brain]") {
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
     const auto fallen   = armed_undead_ahead(d, 60.0F);
     const auto skeleton = armed_undead_ahead(d, 120.0F);
     auto& reactions     = d.f.world.system<game::humanoid_reaction_system>();
-    REQUIRE(reactions.die(fallen, game::death_fall::backward));
+    REQUIRE(reactions.die(fallen));
     REQUIRE(d.f.world.get<ecs::box_collider_component>(fallen).is_passable());
 
     d.f.world.system<game::brain_system>().grant(skeleton);

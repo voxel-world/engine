@@ -410,3 +410,66 @@ TEST_CASE("a stunning arrow leaves a trail of smoke and embers along its flight 
     CHECK(nearest > 195.0F);
     CHECK(farthest - nearest > 30.0F);
 }
+
+TEST_CASE("arrows stuck in a body shatter with it instead of hanging in the air", "[game][vfx]") {
+    duel fight;
+    const auto model = fight.assets.get_model("p_arrow", "root");
+    REQUIRE(model != nullptr);
+    auto& shots = fight.world.system<game::projectile_system>();
+    const auto arrow = shots.launch({
+        .model = model, .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
+    });
+    for (int32 tick = 0; tick < 30; ++tick) {
+        fight.world.update(1.0F / 60.0F);
+    }
+    REQUIRE(fight.world.registry().alive(arrow));
+    REQUIRE(fight.world.get<game::projectile_component>(arrow).get_stuck_in() == fight.bones);
+    REQUIRE_FALSE(fight.world.get<game::humanoid_component>(fight.bones).is_dead());
+
+    const auto before  = fight.pool().stats().alive;
+    const auto outcome = fight.strike(100.0F);
+    REQUIRE(outcome.result == game::blow_result::killed);
+    CHECK(fight.pool().stats().alive > before);
+    CHECK_FALSE(fight.world.get<ecs::model_component>(arrow).is_visible());
+
+    fight.world.update(1.0F / 60.0F);
+    CHECK_FALSE(fight.world.registry().alive(arrow));
+
+    const auto late = shots.launch({
+        .model = model, .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
+    });
+    for (int32 tick = 0; tick < 30; ++tick) {
+        fight.world.update(1.0F / 60.0F);
+    }
+    REQUIRE(fight.world.registry().alive(late));
+    CHECK_FALSE(fight.world.get<game::projectile_component>(late).is_stuck());
+    CHECK(fight.world.get<ecs::transform_component>(late).get_position().x > 60.0F);
+}
+
+TEST_CASE("a thin model still shatters into a visible handful, not into a couple of specks", "[game][vfx]") {
+    duel fight;
+    fight.pool().clear();
+    const auto model = fight.assets.get_model("p_arrow", "root");
+    REQUIRE(model != nullptr);
+    auto& effects = fight.world.system<game::vfx_system>();
+    effects.shatter(*effects.find("death"), *model, math::identity_matrix(), {0.0F, 0.0F, 0.0F});
+    CHECK(fight.pool().stats().alive >= 10);
+}
+
+TEST_CASE("a fighter that dies without a blow crumbles where it stands", "[game][vfx]") {
+    duel fight;
+    fight.pool().clear();
+    REQUIRE(fight.world.system<game::humanoid_reaction_system>().die(fight.bones));
+    auto& effects = fight.world.system<game::vfx_system>();
+    effects.update(1.0F / 60.0F);
+
+    CHECK(effects.is_shattered(fight.bones));
+    CHECK(fight.shown_models(fight.bones) == 0);
+    const auto pieces = fight.pool().stats().alive;
+    REQUIRE(pieces > 100);
+    float32 drift = 0.0F;
+    for (uint32 slot = 0; slot < fight.pool().slot_count(); ++slot) {
+        drift += fight.pool().velocity(slot).x;
+    }
+    CHECK(std::abs(drift / static_cast<float32>(pieces)) < 10.0F);
+}

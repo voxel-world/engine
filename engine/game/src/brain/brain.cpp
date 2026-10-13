@@ -683,11 +683,7 @@ auto brain_system::walker_of_(
     ecs::entity ent
 ) const -> walker_shape {
     walker_shape walker;
-    if (const auto* body = world_->try_get<humanoid_component>(ent);
-        body != nullptr && body->get_standing_extents().y > 0.0f) {
-        walker.half_width = body->get_standing_extents().x * 0.5f;
-        walker.height     = body->get_standing_extents().y;
-    } else if (const auto* box = world_->try_get<ecs::box_collider_component>(ent)) {
+    if (const auto* box = world_->try_get<ecs::box_collider_component>(ent)) {
         walker.half_width = box->get_extents().x * 0.5f;
         walker.height     = box->get_extents().y;
     }

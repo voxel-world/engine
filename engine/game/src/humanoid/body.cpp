@@ -141,14 +141,12 @@ auto humanoid_reaction_system::update(
             state.body_locked_         = true;
             state.body_locked_seconds_ = 0.0f;
             machines.modify(ent).fire_trigger("dodge");
-            machines.modify(ent).set_parameter(
-                "death_fall", static_cast<float32>(std::to_underlying(state.death_fall_))
-            );
-            const std::string_view reaction = state.blow_ == blow_kind::death ? "death"
-                : state.stagger_ == stagger_kind::guard_break                     ? "guard_break"
-                : state.stagger_ == stagger_kind::parried                         ? "parried"
-                                                                                   : "hit";
-            machines.modify(ent).fire_trigger(std::string{reaction});
+            if (state.blow_ == blow_kind::stagger) {
+                const std::string_view reaction = state.stagger_ == stagger_kind::guard_break ? "guard_break"
+                    : state.stagger_ == stagger_kind::parried                                 ? "parried"
+                                                                                               : "hit";
+                machines.modify(ent).fire_trigger(std::string{reaction});
+            }
             state.blow_ = blow_kind::none;
         }
         if (state.dead_) {
@@ -217,30 +215,18 @@ auto humanoid_reaction_system::take_hit(
     return stagger(fighter);
 }
 
+// см. docs/ENGINE.md#тело-погибшего
 auto humanoid_reaction_system::die(
-    ecs::entity fighter, death_fall fall
+    ecs::entity fighter
 ) -> bool {
     auto* state = world_->try_get<humanoid_component>(fighter);
     if (state == nullptr || state->dead_) {
         return false;
     }
-    state->dead_       = true;
-    state->death_fall_ = fall;
-    state->blow_       = blow_kind::death;
-
-    // см. docs/ENGINE.md#тело-упавшего
-    if (const auto* box = world_->try_get<ecs::box_collider_component>(fighter)) {
-        const float32 low        = world_->system<humanoid_system>().tuning().fallen_body_height;
-        const vec3f extents      = box->get_extents();
-        const vec3f offset       = box->get_offset();
-        const float32 feet_below = (extents.y * 0.5f) - offset.y;
-        state->standing_extents_ = extents;
-        state->standing_offset_  = offset;
-        world_->system<ecs::physics_system>()
-            .modify_collider(fighter)
-            .set_extents({extents.x, low, extents.z})
-            .set_offset({offset.x, (low * 0.5f) - feet_below, offset.z})
-            .set_passable(true);
+    state->dead_ = true;
+    state->blow_ = blow_kind::death;
+    if (world_->has<ecs::box_collider_component>(fighter)) {
+        world_->system<ecs::physics_system>().modify_collider(fighter).set_passable(true);
     }
     return true;
 }
@@ -255,14 +241,9 @@ auto humanoid_reaction_system::revive(
     state->dead_        = false;
     state->blow_        = blow_kind::none;
     state->body_locked_ = false;
-    if (state->standing_extents_.y > 0.0f) {
-        world_->system<ecs::physics_system>()
-            .modify_collider(fighter)
-            .set_extents(state->standing_extents_)
-            .set_offset(state->standing_offset_);
+    if (world_->has<ecs::box_collider_component>(fighter)) {
+        world_->system<ecs::physics_system>().modify_collider(fighter).set_passable(false);
     }
-    world_->system<ecs::physics_system>().modify_collider(fighter).set_passable(false);
-    world_->system<ecs::animation_fsm_system>().modify(fighter).fire_trigger("revive");
     return true;
 }
 

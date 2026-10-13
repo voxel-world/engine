@@ -40,11 +40,6 @@ enum class blow_kind : uint8 {
     death,
 };
 
-enum class death_fall : uint8 {
-    backward,
-    forward,
-};
-
 struct humanoid_tuning final {
     float32 run_turn_degrees_per_second    = 360.0f;
     float32 attack_turn_degrees_per_second = 800.0f;
@@ -62,7 +57,6 @@ struct humanoid_tuning final {
     float32 model_sink_seconds             = 0.12f;
     float32 model_air_sink_seconds         = 0.03f;
     float32 model_lift_limit               = 16.0f;
-    float32 fallen_body_height             = 2.0f;
     float32 stun_memory_seconds            = 15.0f;
     std::array<float32, 4> stun_shares{1.0f, 0.5f, 0.25f, 0.0f};
     float32 ride_lead_voxels               = 1.0f;
@@ -178,10 +172,6 @@ struct humanoid_component final {
         return watchful_;
     }
 
-    [[nodiscard]] auto get_standing_extents() const -> const vec3f& {
-        return standing_extents_;
-    }
-
     [[nodiscard]] auto get_stun_tier() const -> uint32 {
         return stun_tier_;
     }
@@ -204,10 +194,6 @@ struct humanoid_component final {
 
     [[nodiscard]] auto get_freeze_seconds_left() const -> float32 {
         return freeze_left_;
-    }
-
-    [[nodiscard]] auto get_death_fall() const -> death_fall {
-        return death_fall_;
     }
 
     [[nodiscard]] auto get_staggers() const -> uint32 {
@@ -309,9 +295,7 @@ private:
     body_orders orders_;
 
     vec3f previous_planar_velocity_{0.0f, 0.0f, 0.0f};
-    vec3f standing_extents_{0.0f, 0.0f, 0.0f};
     bool watchful_ = false;
-    vec3f standing_offset_{0.0f, 0.0f, 0.0f};
     float32 lean_forward_degrees_ = 0.0f;
     float32 lean_right_degrees_   = 0.0f;
     float32 head_yaw_degrees_     = 0.0f;
@@ -333,7 +317,6 @@ private:
     uint32 turn_steps_       = 0;
     uint32 staggers_         = 0;
     uint32 flinches_         = 0;
-    death_fall death_fall_   = death_fall::backward;
     blow_kind blow_          = blow_kind::none;
     stagger_kind stagger_    = stagger_kind::hit;
     bool pushed_with_left_   = true;
@@ -364,7 +347,7 @@ public:
     ) -> bool;
     auto flinch(ecs::entity fighter) -> bool;
     auto take_hit(ecs::entity fighter) -> bool;
-    auto die(ecs::entity fighter, death_fall fall = death_fall::backward) -> bool;
+    auto die(ecs::entity fighter) -> bool;
     auto revive(ecs::entity fighter) -> bool;
     auto freeze(ecs::entity fighter, float32 seconds) -> void;
     auto root(ecs::entity fighter, float32 seconds) -> void;

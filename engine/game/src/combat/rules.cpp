@@ -300,17 +300,7 @@ auto combat_system::settle_(
     outcome.result = blocked ? blow_result::blocked : blow_result::hurt;
 
     if (vigor->is_spent()) {
-        const auto* own   = world_->try_get<ecs::transform_component>(struck.attacker);
-        const auto* their = world_->try_get<ecs::transform_component>(struck.target);
-        bool from_behind  = false;
-        if (own != nullptr && their != nullptr) {
-            const vec3f facing = turned(their->get_rotation(), {0.0f, 0.0f, 1.0f});
-            const vec3f toward = own->get_position() - their->get_position();
-            from_behind        = (facing.x * toward.x) + (facing.z * toward.z) < 0.0f;
-        }
-        static_cast<void>(
-            reactions.die(struck.target, from_behind ? death_fall::forward : death_fall::backward)
-        );
+        static_cast<void>(reactions.die(struck.target));
         outcome.result = blow_result::killed;
     } else if (gave_way) {
         give_way();

@@ -105,6 +105,11 @@ auto projectile_system::first_hit_(
     if (ignored_owner.is_valid()) {
         std::erase_if(candidates_, [&](ecs::entity ent) { return root_of_(ent) == ignored_owner; });
     }
+    // см. docs/ENGINE.md#снаряды
+    std::erase_if(candidates_, [&](ecs::entity ent) {
+        const auto* body = world_->try_get<humanoid_component>(root_of_(ent));
+        return body != nullptr && body->is_dead();
+    });
 
     // см. docs/ENGINE.md#касания
     std::optional<projectile_hit> boxed;
@@ -341,6 +346,14 @@ auto projectile_system::hold_(
         .modify(ent)
         .set_position(at)
         .set_rotation(facing_along((placing * (shot.held_at_ + shot.held_heading_)) - at));
+}
+
+auto projectile_system::discard(
+    ecs::entity projectile
+) -> void {
+    if (world_->has<projectile_component>(projectile) && !std::ranges::contains(dropped_, projectile)) {
+        drop_(projectile);
+    }
 }
 
 auto projectile_system::drop_(

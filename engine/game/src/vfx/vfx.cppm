@@ -184,6 +184,7 @@ private:
     auto raise_charge_dust_(float32 delta_time) -> void;
     auto shatter_body_(ecs::entity fighter, const vec3f& push) -> void;
     auto restore_revived_() -> void;
+    auto shatter_fallen_() -> void;
 
     ecs::world* world_;
     vfx_tuning tuning_;
@@ -203,6 +204,7 @@ private:
     float32 birth_age_ = 0.0f;
     std::vector<shattered_body> shattered_;
     std::vector<ecs::entity> walk_;
+    std::vector<ecs::entity> fallen_;
     vfx_catalog catalog_;
     std::vector<std::vector<ecs::particle_kind>> kinds_;
     std::mt19937 dice_{0x5EEDU};
