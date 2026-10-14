@@ -24,6 +24,16 @@ auto pass(ui::menu& buttons, const ui::menu_input& input) -> std::array<ui::item
     return made;
 }
 
+auto carry(ui::menu& buttons, const ui::menu_input& input) -> std::array<ui::item_state, 3> {
+    std::array<ui::item_state, 3> made;
+    buttons.begin(input);
+    for (std::size_t at = 0; at < rows.size(); ++at) {
+        made[at] = buttons.item(rows[at], at != 1);
+    }
+    buttons.end();
+    return made;
+}
+
 constexpr vec2f nowhere{500.0F, 500.0F};
 
 }  // namespace
@@ -84,6 +94,47 @@ TEST_CASE("a click chooses the item it was pressed and released on", "[ui][menu]
     static_cast<void>(pass(buttons, {.pointer = nowhere, .pointer_held = true}));
     seen = pass(buttons, {.pointer = {50.0F, 10.0F}});
     CHECK_FALSE(seen[0].chosen);
+}
+
+// см. docs/ui.md#перетаскивание
+TEST_CASE("an item pressed and led away is lifted and dropped where it is let go", "[ui][menu]") {
+    ui::menu buttons;
+    static_cast<void>(carry(buttons, {.pointer = {50.0F, 10.0F}, .pointer_held = true}));
+    auto seen = carry(buttons, {.pointer = {52.0F, 12.0F}, .pointer_held = true});
+    CHECK_FALSE(seen[0].lifted);
+    CHECK(buttons.lifted() == -1);
+
+    seen = carry(buttons, {.pointer = {50.0F, 70.0F}, .pointer_held = true});
+    CHECK(seen[0].lifted);
+    CHECK(buttons.lifted() == 0);
+    CHECK_FALSE(seen[2].held);
+
+    seen = carry(buttons, {.pointer = {50.0F, 70.0F}});
+    CHECK_FALSE(seen[0].chosen);
+    CHECK_FALSE(seen[2].chosen);
+    REQUIRE(buttons.dropped().has_value());
+    CHECK(buttons.dropped()->from == 0);
+    CHECK(buttons.dropped()->to == 2);
+    CHECK(buttons.lifted() == -1);
+
+    static_cast<void>(carry(buttons, {.pointer = {50.0F, 70.0F}}));
+    CHECK_FALSE(buttons.dropped().has_value());
+}
+
+TEST_CASE("an item let go outside every item is dropped nowhere, and a fixed one is never lifted", "[ui][menu]") {
+    ui::menu buttons;
+    static_cast<void>(carry(buttons, {.pointer = {50.0F, 70.0F}, .pointer_held = true}));
+    static_cast<void>(carry(buttons, {.pointer = nowhere, .pointer_held = true}));
+    static_cast<void>(carry(buttons, {.pointer = nowhere}));
+    REQUIRE(buttons.dropped().has_value());
+    CHECK(buttons.dropped()->from == 2);
+    CHECK(buttons.dropped()->to == -1);
+
+    static_cast<void>(carry(buttons, {.pointer = {50.0F, 40.0F}, .pointer_held = true}));
+    const auto seen = carry(buttons, {.pointer = nowhere, .pointer_held = true});
+    CHECK_FALSE(seen[1].lifted);
+    static_cast<void>(carry(buttons, {.pointer = nowhere}));
+    CHECK_FALSE(buttons.dropped().has_value());
 }
 
 TEST_CASE("a button is its plate by state with the label in the middle", "[ui][menu]") {

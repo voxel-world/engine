@@ -445,3 +445,64 @@ TEST_CASE("every class wears a backpack, and it is rolled plain", "[game][outfit
           game::item_rarity::common);
     CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/p_backpack_1.vox"));
 }
+
+// см. docs/ENGINE.md#перестановка-в-сумке
+TEST_CASE("a stack let onto the same stack fills it and anything else swaps places", "[game][outfit]") {
+    wardrobe stand;
+    auto cloth  = stand.items().plain(*stand.items().find("cloth"));
+    cloth.count = 6;
+    REQUIRE(stand.outfit().give(stand.fighter, cloth, 0) == 6);
+    cloth.count = 7;
+    REQUIRE(stand.outfit().give(stand.fighter, cloth, 3) == 7);
+    const auto bag = [&] { return stand.world.get<game::inventory_component>(stand.fighter).get_bag(); };
+    REQUIRE(bag()[3].has_value());
+    CHECK(bag()[3]->count == 7);
+
+    REQUIRE(stand.outfit().shift(stand.fighter, 3, 0));
+    CHECK(bag()[0]->count == 10);
+    CHECK(bag()[3]->count == 3);
+
+    REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("helmet_heavy_1")), 5));
+    REQUIRE(stand.outfit().shift(stand.fighter, 5, 3));
+    CHECK(stand.items().kind(bag()[3]->kind).id == "helmet_heavy_1");
+    CHECK(stand.items().kind(bag()[5]->kind).id == "cloth");
+    CHECK_FALSE(stand.outfit().shift(stand.fighter, 6, 1));
+}
+
+TEST_CASE("a worn thing comes off into the chosen cell, or swaps with one for its slot", "[game][outfit]") {
+    wardrobe stand;
+    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    REQUIRE(stand.put_on("helmet_heavy_1").has_value());
+    REQUIRE(stand.outfit().take_off(stand.fighter, game::item_slot::head, 5).has_value());
+    const auto bag = [&] { return stand.world.get<game::inventory_component>(stand.fighter).get_bag(); };
+    REQUIRE(bag()[5].has_value());
+    CHECK_FALSE(stand.worn().get_worn(game::item_slot::head).has_value());
+
+    REQUIRE(stand.outfit().wear(stand.fighter, 5).has_value());
+    auto other   = stand.items().plain(*stand.items().find("helmet_heavy_1"));
+    other.rarity = game::item_rarity::uncommon;
+    REQUIRE(stand.outfit().give(stand.fighter, other, 2));
+    REQUIRE(stand.outfit().take_off(stand.fighter, game::item_slot::head, 2).has_value());
+    CHECK(stand.worn().get_worn(game::item_slot::head)->rarity == game::item_rarity::uncommon);
+    CHECK(bag()[2]->rarity == game::item_rarity::common);
+}
+
+TEST_CASE("a worn thing can be thrown off unless the bag would not hold what it carries", "[game][outfit]") {
+    wardrobe stand;
+    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    REQUIRE(stand.put_on("helmet_heavy_1").has_value());
+    const auto gone = stand.outfit().discard(stand.fighter, game::item_slot::head);
+    REQUIRE(gone.has_value());
+    CHECK(stand.items().kind(gone->kind).id == "helmet_heavy_1");
+    CHECK_FALSE(stand.worn().get_worn(game::item_slot::head).has_value());
+    CHECK(stand.stats().armor == 0.0F);
+    CHECK(stand.outfit().discard(stand.fighter, game::item_slot::head).error() == game::wear_refusal::nothing_there);
+
+    REQUIRE(stand.put_on("backpack_1").has_value());
+    const auto open = stand.world.get<game::inventory_component>(stand.fighter).get_bag().size();
+    for (std::size_t index = 0; index < open; ++index) {
+        REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("helmet_heavy_1"))));
+    }
+    CHECK(stand.outfit().discard(stand.fighter, game::item_slot::back).error() == game::wear_refusal::no_room);
+    CHECK(stand.worn().get_worn(game::item_slot::back).has_value());
+}

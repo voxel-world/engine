@@ -44,7 +44,7 @@ private:
 
     vec3f extents_{1.0F, 1.0F, 1.0F};
     vec3f offset_{0.0F, 0.0F, 0.0F};
-    spatial_layer_mask collides_with_ = spatial_layer::character;
+    spatial_layer_mask collides_with_ = spatial_layer::character | spatial_layer::fixture;
     bool passable_                    = false;
 };
 

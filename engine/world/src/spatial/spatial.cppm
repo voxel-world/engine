@@ -17,6 +17,7 @@ inline constexpr spatial_layer_mask character  = 1 << 1;
 inline constexpr spatial_layer_mask prop       = 1 << 2;
 inline constexpr spatial_layer_mask trigger    = 1 << 3;
 inline constexpr spatial_layer_mask projectile = 1 << 4;
+inline constexpr spatial_layer_mask fixture    = 1 << 5;
 inline constexpr spatial_layer_mask all        = 0xFFFF;
 
 }  // namespace spatial_layer

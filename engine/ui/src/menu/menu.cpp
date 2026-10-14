@@ -24,6 +24,12 @@ auto menu::begin(
     index_   = 0;
     hovered_ = false;
     accepts_ = input.accept;
+    drop_to_ = -1;
+    dropped_.reset();
+    if (armed_ >= 0 && armed_movable_ && input.pointer_held && !lifting_) {
+        const vec2f moved = input.pointer - press_at_;
+        lifting_          = (moved.x * moved.x) + (moved.y * moved.y) > input.drag_reach * input.drag_reach;
+    }
     if (input.pointer_moved) {
         by_pointer_ = true;
     }
@@ -39,7 +45,7 @@ auto menu::begin(
 }
 
 auto menu::item(
-    const rect& at
+    const rect& at, bool movable
 ) -> item_state {
     const int32 own   = index_++;
     const bool inside = holds(at, input_.pointer);
@@ -52,18 +58,30 @@ auto menu::item(
         by_pointer_ = true;
     }
     if (inside && pressed) {
-        armed_ = own;
+        armed_         = own;
+        armed_movable_ = movable;
+        press_at_      = input_.pointer;
+    }
+    if (lifting_ && released && inside) {
+        drop_to_ = own;
     }
 
     item_state made;
     made.focused = focus_ == own;
-    made.held    = armed_ == own && input_.pointer_held && inside;
-    made.chosen  = (released && inside && armed_ == own) || (accepts_ && focus_ == own);
+    made.held    = armed_ == own && input_.pointer_held && inside && !lifting_;
+    made.chosen  = (released && inside && armed_ == own && !lifting_) || (accepts_ && focus_ == own);
+    made.lifted  = lifting_ && armed_ == own;
     return made;
 }
 
 auto menu::end() -> void {
     count_ = index_;
+    if (lifting_ && !input_.pointer_held) {
+        if (armed_ >= 0 && armed_ != drop_to_) {
+            dropped_ = menu_drop{.from = armed_, .to = drop_to_};
+        }
+        lifting_ = false;
+    }
     if (!input_.pointer_held) {
         armed_ = -1;
     }
@@ -81,6 +99,9 @@ auto menu::reset() -> void {
     was_held_   = false;
     by_pointer_ = false;
     hovered_    = false;
+    lifting_    = false;
+    drop_to_    = -1;
+    dropped_.reset();
 }
 
 auto draw_button(

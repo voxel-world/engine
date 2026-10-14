@@ -388,7 +388,8 @@ auto physics_system::ride_footing_(
         });
         x = pushed.x;
         z = pushed.z;
-        if (!riding) {
+        // см. docs/ENGINE.md#опора-на-чужом-теле
+        if (!riding || pushed.y - feet_below > feet) {
             feet = pushed.y - feet_below;
         }
     }

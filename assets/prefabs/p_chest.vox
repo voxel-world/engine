@@ -1,4 +1,6 @@
 # Vox File Version 4.1
+rig chest
+fsm fsm/chest_lid.voxf
 root root
 entity root
 	transform 0 0 0	-0 -0 -0	1 1 1

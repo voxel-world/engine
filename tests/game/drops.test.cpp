@@ -25,7 +25,7 @@ struct yard {
     yard() {
         auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
         REQUIRE(items.has_value());
-        for (const std::string_view name : {"p_humanoid", "p_skeleton", "p_sword", "p_shield", "p_bow", "p_arrow", "p_loot_bag"}) {
+        for (const std::string_view name : {"p_humanoid", "p_skeleton", "p_sword", "p_shield", "p_bow", "p_arrow", "p_loot_bag", "p_chest"}) {
             assets.load_prefab(std::string{name}, asset::asset_ref{std::format("prefabs/{}.vox", name)});
         }
         for (const game::item_template& kind : items->kinds()) {
@@ -78,6 +78,33 @@ struct yard {
             }
         }
         return count;
+    }
+
+    [[nodiscard]] auto chest() -> std::pair<ecs::entity, ecs::entity> {
+        const auto node = [&](std::string_view name) {
+            const auto made = world.create()
+                .with<ecs::hierarchy_component>()
+                .with<ecs::transform_component>()
+                .with<ecs::spatial_component>()
+                .get_entity();
+            ecs::apply_node(world, made, assets.get_entity("p_chest", name), assets.library());
+            return made;
+        };
+        const auto root = node("root");
+        const auto lid  = node("lid");
+        world.system<ecs::hierarchy_system>().modify(lid).set_parent(root);
+        drops().make_chest(root, "p_chest");
+        return {root, lid};
+    }
+
+    [[nodiscard]] auto held_in(ecs::entity chest) -> std::vector<game::item> {
+        std::vector<game::item> found;
+        for (const auto& one : world.get<game::chest_component>(chest).get_contents()) {
+            if (one) {
+                found.push_back(*one);
+            }
+        }
+        return found;
     }
 
     [[nodiscard]] auto model_of(ecs::entity dropped) -> const asset::model* {
@@ -144,6 +171,31 @@ struct field : yard {
 
     [[nodiscard]] auto body_of(ecs::entity dropped) -> const ecs::rigid_body_component& {
         return world.get<ecs::rigid_body_component>(dropped);
+    }
+
+    [[nodiscard]] auto settled_chest(const vec3f& above) -> ecs::entity {
+        const auto [root, lid] = chest();
+        world.system<ecs::transform_system>().modify(root).set_position(above);
+        run_for(2.0F);
+        REQUIRE(body_of(root).is_grounded());
+        return root;
+    }
+
+    [[nodiscard]] auto walker(const vec3f& at) -> ecs::entity {
+        const auto made = world.create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .with<ecs::rigid_body_component>()
+            .with<ecs::box_collider_component>()
+            .with<ecs::character_controller_component>()
+            .get_entity();
+        world.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::character);
+        world.system<ecs::physics_system>().modify_collider(made).set_extents({10.0F, 27.0F, 10.0F}).set_offset(
+            {0.0F, 13.5F, 0.0F}
+        );
+        world.system<ecs::transform_system>().modify(made).set_position(at);
+        return made;
     }
 };
 
@@ -503,7 +555,7 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets only ot
 
         const auto& box = place.world.get<ecs::box_collider_component>(dropped);
         CHECK_FALSE(box.is_passable());
-        CHECK(box.get_collides_with() == ecs::spatial_layer::prop);
+        CHECK(box.get_collides_with() == (ecs::spatial_layer::prop | ecs::spatial_layer::fixture));
         CHECK(box.get_offset().y == Catch::Approx(box.get_extents().y * 0.5F));
         CHECK(place.world.get<ecs::rigid_body_component>(dropped).get_velocity().y == Catch::Approx(20.0F));
 
@@ -538,4 +590,208 @@ TEST_CASE("a removed drop leaves nothing behind", "[game][drops]") {
     place.drops().remove(dropped);
     CHECK_FALSE(place.world.has<game::dropped_component>(dropped));
     CHECK_FALSE(place.world.has<ecs::model_component>(shown));
+}
+
+// см. docs/ENGINE.md#сундук
+TEST_CASE("a chest rolls what it holds when it is first opened, and only then", "[game][drops]") {
+    yard place;
+    const auto [chest, lid] = place.chest();
+    const auto opener       = place.taker();
+    CHECK(place.held_in(chest).empty());
+    CHECK_FALSE(place.world.get<game::chest_component>(chest).is_open());
+    CHECK(place.world.has<game::interactable_component>(chest));
+    CHECK(place.world.get<ecs::spatial_component>(chest).get_layer() == ecs::spatial_layer::fixture);
+
+    REQUIRE(place.drops().open(opener, chest));
+    const auto first = place.held_in(chest);
+    const auto& items = place.world.system<game::outfit_system>().catalog();
+    const auto has = [&](std::string_view id) {
+        return std::ranges::any_of(first, [&](const game::item& one) { return items.kind(one.kind).id == id; });
+    };
+    CHECK(has("cloth"));
+    CHECK(has("iron"));
+    CHECK(has("wood"));
+    const auto worn = std::ranges::count_if(first, [&](const game::item& one) { return items.kind(one.kind).is_worn(); });
+    CHECK(worn >= 1);
+    CHECK(worn <= 2);
+    REQUIRE(place.drops().opened().size() == 1);
+    CHECK(place.drops().opened().front().actor == opener);
+
+    REQUIRE(place.drops().open(opener, chest));
+    CHECK(place.held_in(chest).size() == first.size());
+    CHECK(place.lying().empty());
+}
+
+TEST_CASE("the lid of a chest lifts its front edge while open and comes down when closed", "[game][drops]") {
+    yard place;
+    const auto [chest, lid] = place.chest();
+    const quat rest = place.world.get<ecs::transform_component>(lid).get_rotation();
+    constexpr float32 opens_by = 70.0F;
+    const auto front_height = [&] {
+        const mat4f turned = math::rotation_matrix(place.world.get<ecs::transform_component>(lid).get_rotation());
+        return (turned * vec3f{0.0F, 0.0F, 10.0F}).y;
+    };
+    REQUIRE(place.drops().open(place.taker(), chest));
+    const auto turned = [&] {
+        const quat now = place.world.get<ecs::transform_component>(lid).get_rotation();
+        return std::abs((now.x * rest.x) + (now.y * rest.y) + (now.z * rest.z) + (now.w * rest.w));
+    };
+    for (int32 tick = 0; tick < 3; ++tick) {
+        place.world.update(tick_seconds);
+    }
+    const float32 early = turned();
+    CHECK(early < 1.0F);
+    for (int32 tick = 0; tick < 120; ++tick) {
+        place.world.update(tick_seconds);
+    }
+    const float32 late = turned();
+    CHECK(late < early);
+    CHECK(late == Catch::Approx(std::cos(math::radians(opens_by * 0.5F))).margin(0.01F));
+    CHECK(front_height() == Catch::Approx(10.0F * std::sin(math::radians(opens_by))).margin(0.05F));
+    place.world.update(tick_seconds);
+    CHECK(turned() == Catch::Approx(late));
+
+    place.drops().close(chest);
+    CHECK_FALSE(place.world.get<game::chest_component>(chest).is_open());
+    for (int32 tick = 0; tick < 120; ++tick) {
+        place.world.update(tick_seconds);
+    }
+    CHECK(turned() == Catch::Approx(1.0F).margin(0.0001F));
+    CHECK(front_height() == Catch::Approx(0.0F).margin(0.01F));
+}
+
+TEST_CASE("things move between the bag and an open chest both ways, into the chosen cell", "[game][drops]") {
+    yard place;
+    const auto [chest, lid] = place.chest();
+    const auto fighter      = place.taker();
+    REQUIRE(place.drops().open(fighter, chest));
+    const auto& contents = place.world.get<game::chest_component>(chest).get_contents();
+    REQUIRE(contents[0].has_value());
+    const game::item first = *contents[0];
+
+    CHECK(place.drops().take(fighter, chest, 0, 4) == first.count);
+    CHECK_FALSE(contents[0].has_value());
+    REQUIRE(place.bag_of(fighter)[4].has_value());
+    CHECK(place.bag_of(fighter)[4]->kind == first.kind);
+
+    CHECK(place.drops().store(fighter, 4, chest, 7) == first.count);
+    CHECK_FALSE(place.bag_of(fighter)[4].has_value());
+    REQUIRE(contents[7].has_value());
+    CHECK(contents[7]->kind == first.kind);
+
+    REQUIRE(place.drops().shift(chest, 7, 0));
+    CHECK(contents[0].has_value());
+    CHECK_FALSE(contents[7].has_value());
+    CHECK(place.drops().take(fighter, chest, 7) == 0);
+}
+
+TEST_CASE("a thing let go outside the windows is tossed ahead of the one who carried it", "[game][drops]") {
+    yard place;
+    const auto fighter = place.taker({100.0F, 0.0F, 100.0F});
+    REQUIRE(place.world.system<game::outfit_system>().give(fighter, place.thing("helmet_heavy_1")) == 1);
+
+    game::inventory_choice chosen;
+    chosen.what = game::inventory_choice::kind::throw_away;
+    chosen.from = {.where = game::inventory_cell::place::bag, .index = 0};
+    REQUIRE(game::apply_inventory_choice(place.world, fighter, ecs::invalid_entity, chosen).has_value());
+    CHECK_FALSE(place.bag_of(fighter)[0].has_value());
+    const auto lying = place.lying();
+    REQUIRE(lying.size() == 1);
+    place.world.for_each<game::dropped_component, ecs::transform_component>(
+        [&](ecs::entity, const game::dropped_component&, const ecs::transform_component& placed) {
+            const vec3f gap = placed.get_position() - vec3f{100.0F, 0.0F, 100.0F};
+            CHECK(std::sqrt((gap.x * gap.x) + (gap.z * gap.z)) == Catch::Approx(14.0F).margin(0.5F));
+        }
+    );
+}
+
+TEST_CASE("a thing let go out of an open chest is tossed ahead of the one who opened it", "[game][drops]") {
+    yard place;
+    const auto [chest, lid] = place.chest();
+    const auto fighter      = place.taker();
+    REQUIRE(place.drops().open(fighter, chest));
+    const auto& contents = place.world.get<game::chest_component>(chest).get_contents();
+    REQUIRE(contents[0].has_value());
+    const game::item first = *contents[0];
+    const std::size_t before = place.lying().size();
+
+    game::inventory_choice chosen;
+    chosen.what = game::inventory_choice::kind::throw_away;
+    chosen.from = {.where = game::inventory_cell::place::chest, .index = 0};
+    REQUIRE(game::apply_inventory_choice(place.world, fighter, chest, chosen).has_value());
+    CHECK_FALSE(contents[0].has_value());
+    const auto lying = place.lying();
+    REQUIRE(lying.size() == before + 1);
+    CHECK(lying.back().kind == first.kind);
+    CHECK(std::ranges::none_of(place.bag_of(fighter), [](const auto& cell) { return cell.has_value(); }));
+}
+
+TEST_CASE("a thing let onto a worn slot it does not fit is refused and stays", "[game][drops]") {
+    yard place;
+    const auto fighter = place.taker();
+    REQUIRE(place.world.system<game::outfit_system>().give(fighter, place.thing("cloth", 3)) == 3);
+    game::inventory_choice chosen;
+    chosen.what = game::inventory_choice::kind::move;
+    chosen.from = {.where = game::inventory_cell::place::bag, .index = 0};
+    chosen.to   = {.where = game::inventory_cell::place::worn, .index = std::to_underlying(game::item_slot::head)};
+    const auto done = game::apply_inventory_choice(place.world, fighter, ecs::invalid_entity, chosen);
+    REQUIRE_FALSE(done.has_value());
+    CHECK(done.error() == game::wear_refusal::not_worn);
+    CHECK(place.count_of(fighter, "cloth") == 3);
+}
+
+// см. docs/ENGINE.md#сундук
+TEST_CASE("a chest covers its lid with a solid box, stops a walker and holds one standing on it", "[game][drops]") {
+    field place;
+    const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
+    const vec3f ground = place.place_of(chest);
+    const auto& box    = place.world.get<ecs::box_collider_component>(chest);
+    CHECK_FALSE(box.is_passable());
+    CHECK(box.get_extents().x == Catch::Approx(15.0F));
+    CHECK(box.get_extents().y == Catch::Approx(11.0F));
+    CHECK(box.get_extents().z == Catch::Approx(11.0F));
+
+    const auto walker = place.walker(ground - vec3f{30.0F, 0.0F, 0.0F});
+    auto& physics     = place.world.system<ecs::physics_system>();
+    for (float32 elapsed = 0.0F; elapsed < 1.5F; elapsed += tick_seconds) {
+        physics.modify(walker).set_velocity({60.0F, place.body_of(walker).get_velocity().y, 0.0F});
+        place.tick();
+    }
+    CHECK(place.place_of(walker).x == Catch::Approx(ground.x - 12.5F).margin(0.5F));
+    CHECK(place.place_of(chest).x == Catch::Approx(ground.x));
+
+    place.world.system<ecs::transform_system>().modify(walker).set_position(ground + vec3f{0.0F, 14.0F, 0.0F});
+    physics.modify(walker).set_velocity({0.0F, 0.0F, 0.0F});
+    place.run_for(1.0F);
+    CHECK(place.place_of(walker).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
+    CHECK(place.body_of(walker).is_grounded());
+}
+
+// см. docs/ENGINE.md#сундук
+TEST_CASE("a thing thrown onto a chest lies on its lid", "[game][drops]") {
+    field place;
+    const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
+    const vec3f ground = place.place_of(chest);
+    const auto thing   = place.drops().drop(ground + vec3f{0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_1"));
+    place.run_for(3.0F);
+    CHECK(place.body_of(thing).is_grounded());
+    CHECK(place.place_of(thing).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
+}
+
+// см. docs/ENGINE.md#сундук
+TEST_CASE("a chest falls when the ground under it is gone", "[game][drops]") {
+    field place;
+    const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
+    const vec3f ground = place.place_of(chest);
+    auto& grid         = *place.world.system<ecs::world_grid_system>().grid();
+    const int32 voxel  = grid.world_units_per_voxel();
+    const auto cell    = [&](float32 units) { return static_cast<int32>(std::floor(units / static_cast<float32>(voxel))); };
+    for (int32 x = cell(ground.x - 8.0F); x <= cell(ground.x + 8.0F); ++x) {
+        for (int32 z = cell(ground.z - 6.0F); z <= cell(ground.z + 6.0F); ++z) {
+            grid.set_voxel({x * voxel, cell(ground.y - 1.0F) * voxel, z * voxel}, voxels::air);
+        }
+    }
+    place.run_for(2.0F);
+    CHECK(place.body_of(chest).is_grounded());
+    CHECK(place.place_of(chest).y == Catch::Approx(ground.y - static_cast<float32>(voxel)).margin(0.5F));
 }

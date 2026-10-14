@@ -82,7 +82,7 @@ auto outfit_system::shrink_(
 
 // см. docs/ENGINE.md#пачки
 auto outfit_system::give(
-    ecs::entity fighter, const item& given
+    ecs::entity fighter, const item& given, std::optional<std::size_t> into
 ) -> uint32 {
     auto* bag = world_->try_get<inventory_component>(fighter);
     if (bag == nullptr) {
@@ -90,6 +90,19 @@ auto outfit_system::give(
     }
     const uint32 limit = std::max(catalog_.kind(given.kind).stack, 1U);
     uint32 left        = given.count;
+    if (into && *into < bag->open_count_) {
+        auto& chosen = bag->bag_[*into];
+        if (!chosen) {
+            item put  = given;
+            put.count = std::min(left, limit);
+            chosen    = put;
+            left -= put.count;
+        } else if (limit > 1 && chosen->kind == given.kind && chosen->count < limit) {
+            const uint32 moved = std::min(limit - chosen->count, left);
+            chosen->count += moved;
+            left -= moved;
+        }
+    }
     if (limit > 1) {
         for (auto& one : bag->slots_()) {
             if (left > 0 && one && one->kind == given.kind && one->count < limit) {
@@ -146,6 +159,57 @@ auto outfit_system::discard(
     bag->bag_[bag_index].reset();
     refresh(fighter);
     return gone;
+}
+
+auto outfit_system::discard(
+    ecs::entity fighter, item_slot slot
+) -> std::expected<item, wear_refusal> {
+    auto* bag    = world_->try_get<inventory_component>(fighter);
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (bag == nullptr || outfit == nullptr) {
+        return std::unexpected{wear_refusal::not_a_wearer};
+    }
+    auto& worn = outfit->worn_[std::to_underlying(slot)];
+    if (!worn) {
+        return std::unexpected{wear_refusal::nothing_there};
+    }
+    if (slot == item_slot::back) {
+        const std::size_t bare    = slots_with_(std::nullopt);
+        const std::size_t carried = bag->open_count_ - bag->free_slots();
+        if (carried > bare) {
+            return std::unexpected{wear_refusal::no_room};
+        }
+        shrink_(*bag, bare);
+    }
+    const item gone = *worn;
+    worn.reset();
+    refresh(fighter);
+    return gone;
+}
+
+// см. docs/ENGINE.md#перестановка-в-сумке
+auto outfit_system::shift(
+    ecs::entity fighter, std::size_t from, std::size_t to
+) -> bool {
+    auto* bag = world_->try_get<inventory_component>(fighter);
+    if (bag == nullptr || from >= bag->open_count_ || to >= bag->open_count_ || from == to || !bag->bag_[from]) {
+        return false;
+    }
+    auto& source = bag->bag_[from];
+    auto& target = bag->bag_[to];
+    const uint32 limit = std::max(catalog_.kind(source->kind).stack, 1U);
+    if (target && limit > 1 && target->kind == source->kind && target->count < limit) {
+        const uint32 moved = std::min(limit - target->count, source->count);
+        target->count += moved;
+        source->count -= moved;
+        if (source->count == 0) {
+            source.reset();
+        }
+    } else {
+        std::swap(source, target);
+    }
+    refresh(fighter);
+    return true;
 }
 
 auto outfit_system::wear(
@@ -211,7 +275,7 @@ auto outfit_system::wear(
 }
 
 auto outfit_system::take_off(
-    ecs::entity fighter, item_slot slot
+    ecs::entity fighter, item_slot slot, std::optional<std::size_t> into
 ) -> outcome {
     auto* bag    = world_->try_get<inventory_component>(fighter);
     auto* outfit = world_->try_get<outfit_component>(fighter);
@@ -222,6 +286,12 @@ auto outfit_system::take_off(
     if (!worn) {
         return std::unexpected{wear_refusal::nothing_there};
     }
+    if (into && *into < bag->open_count_ && bag->bag_[*into]) {
+        const item_template& there = catalog_.kind(bag->bag_[*into]->kind);
+        if (there.is_worn() && there.slot == slot) {
+            return wear(fighter, *into);
+        }
+    }
     if (slot == item_slot::back) {
         const std::size_t bare    = slots_with_(std::nullopt);
         const std::size_t carried = bag->open_count_ - bag->free_slots();
@@ -230,7 +300,8 @@ auto outfit_system::take_off(
         }
         shrink_(*bag, bare);
     }
-    const auto free = first_free(bag->slots_());
+    const auto free = into && *into < bag->open_count_ && !bag->bag_[*into] ? std::optional{*into}
+                                                                           : first_free(bag->slots_());
     if (!free) {
         return std::unexpected{wear_refusal::no_room};
     }

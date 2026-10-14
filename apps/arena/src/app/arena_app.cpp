@@ -244,10 +244,10 @@ struct prop_spot final {
     float32 ahead = 0.0f;
 };
 
-constexpr std::array<prop_spot, 4> prop_spots{{
+constexpr std::string_view chest_prefab = "p_chest";
+
+constexpr std::array<prop_spot, 2> prop_spots{{
     {.prefab = "p_chest", .child = "lid", .aside = -40.0f, .ahead = 40.0f},
-    {.prefab = "p_loot_bag", .child = "", .aside = -15.0f, .ahead = 40.0f},
-    {.prefab = "p_potion", .child = "", .aside = 5.0f, .ahead = 40.0f},
     {.prefab = "p_altar", .child = "", .aside = 35.0f, .ahead = 40.0f},
 }};
 
@@ -423,6 +423,24 @@ auto arena_app::update(
 
     const bool dead = is_player_placed_() && game::fighter_view{world, player_}.body().is_dead();
     dead_seconds_   = dead ? dead_seconds_ + delta_time : 0.0f;
+
+    for (const game::interaction_use& use : world.system<game::drop_system>().opened()) {
+        if (use.actor == player_ && !dead && (overlay_ == overlay_kind::none || overlay_ == overlay_kind::inventory)) {
+            ui_slots_.reset();
+            show_overlay_(overlay_kind::inventory);
+            ui_chest_ = use.target;
+        }
+    }
+    if (ui_chest_.is_valid()) {
+        const auto* chest = world.try_get<ecs::transform_component>(ui_chest_);
+        const auto* own   = world.try_get<ecs::transform_component>(player_);
+        constexpr float32 leave_share = 1.5f;
+        const float32 reach = world.system<game::interaction_system>().tuning().reach * leave_share;
+        if (chest == nullptr || own == nullptr ||
+            math::length(chest->get_position() - own->get_position()) > reach) {
+            show_overlay_(overlay_kind::none);
+        }
+    }
     if (dead && overlay_ != overlay_kind::death) {
         show_overlay_(overlay_kind::death);
     } else if (!dead && overlay_ == overlay_kind::death) {
@@ -439,6 +457,10 @@ auto arena_app::show_overlay_(
     }
     const bool was_shown = overlay_ != overlay_kind::none;
     overlay_             = wanted;
+    if (ui_chest_.is_valid()) {
+        get_engine().get_world().system<game::drop_system>().close(ui_chest_);
+    }
+    ui_chest_ = ecs::invalid_entity;
     if (wanted != overlay_kind::none) {
         if (!was_shown) {
             captured_before_overlay_ = mouse_captured_;
@@ -476,6 +498,7 @@ auto arena_app::draw_overlay_() -> void {
         .pointer_held  = ui_pointer_held_,
         .step          = ui_step_,
         .accept        = ui_accept_,
+        .drag_reach    = 4.0f * ui::screen::fit({static_cast<float32>(extent.x), static_cast<float32>(extent.y)}).units(1.0f),
     };
     ui_pointer_moved_ = false;
     ui_step_          = 0;
@@ -488,9 +511,8 @@ auto arena_app::draw_overlay_() -> void {
         ui_doll_radius_ = 0.0f;
     }
     if (overlay_ == overlay_kind::inventory) {
-        auto& world   = get_engine().get_world();
-        auto& wearing = world.system<game::outfit_system>();
-        ui_doll_ = game::read_doll(world, player_);
+        auto& world = get_engine().get_world();
+        ui_doll_    = game::read_doll(world, player_);
         if (ui_doll_radius_ <= 0.0f) {
             ui_doll_centre_ = ui_doll_.centre;
             ui_doll_radius_ = ui_doll_.radius;
@@ -498,7 +520,7 @@ auto arena_app::draw_overlay_() -> void {
         ui_doll_.centre = ui_doll_centre_;
         ui_doll_.radius = ui_doll_radius_;
         const auto picked = game::draw_inventory(
-            ui_canvas_, skin, ui_slots_, input, game::read_inventory(world, player_),
+            ui_canvas_, skin, ui_slots_, input, game::read_inventory(world, player_, ui_chest_),
             {
                 .refusal    = ui_refusal_left_ > 0.0f ? ui_refusal_ : std::string_view{},
                 .stats_open = ui_stats_open_,
@@ -508,14 +530,10 @@ auto arena_app::draw_overlay_() -> void {
                 },
             }
         );
-        game::outfit_system::outcome done{};
-        if (picked.what == game::inventory_choice::kind::wear) {
-            done = wearing.wear(player_, picked.bag_index);
-        } else if (picked.what == game::inventory_choice::kind::take_off) {
-            done = wearing.take_off(player_, picked.slot);
-        } else if (picked.what == game::inventory_choice::kind::toggle_stats) {
+        if (picked.what == game::inventory_choice::kind::toggle_stats) {
             ui_stats_open_ = !ui_stats_open_;
         }
+        const game::outfit_system::outcome done = game::apply_inventory_choice(world, player_, ui_chest_, picked);
         if (!done) {
             ui_refusal_ = done.error() == game::wear_refusal::not_for_class ? "wear.not_for_class"
                 : done.error() == game::wear_refusal::not_worn                ? "wear.not_worn"
@@ -702,15 +720,49 @@ auto arena_app::place_props_() -> void {
         return made;
     };
     for (const prop_spot& prop : prop_spots) {
+        if (prop.prefab == chest_prefab) {
+            continue;
+        }
         const auto made = node(prop.prefab, "root");
         const vec2f at{start.x + prop.aside, start.y + prop.ahead};
         world.system<ecs::transform_system>().modify(made).set_position({at.x, 500.0f, at.y});
-        world.system<game::surface_placement_system>().place(made, at, 0.0f);
+        world.system<game::surface_placement_system>().place(made, at, 1.0f);
         if (!prop.child.empty()) {
             world.system<ecs::hierarchy_system>().modify(node(prop.prefab, prop.child)).set_parent(made);
         }
     }
+    place_chest_();
     props_placed_ = true;
+}
+
+// см. docs/ENGINE.md#сундук
+auto arena_app::place_chest_() -> void {
+    auto& world = get_engine().get_world();
+    if (chest_.is_valid()) {
+        if (ui_chest_ == chest_) {
+            show_overlay_(overlay_kind::none);
+        }
+        world.destroy(chest_lid_);
+        world.destroy(chest_);
+    }
+    const auto spot = std::ranges::find(prop_spots, chest_prefab, &prop_spot::prefab);
+    const auto node = [&](std::string_view name) {
+        const auto made = world.create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
+        ecs::apply_node(world, made, assets_.get_entity(chest_prefab, name), assets_.library());
+        return made;
+    };
+    const vec2f start = ground_->player_post();
+    const vec2f at{start.x + spot->aside, start.y + spot->ahead};
+    chest_     = node("root");
+    chest_lid_ = node(spot->child);
+    world.system<ecs::transform_system>().modify(chest_).set_position({at.x, 500.0f, at.y});
+    world.system<game::surface_placement_system>().place(chest_, at, 1.0f);
+    world.system<ecs::hierarchy_system>().modify(chest_lid_).set_parent(chest_);
+    world.system<game::drop_system>().make_chest(chest_, chest_prefab);
 }
 
 auto arena_app::handle_key_press(
@@ -849,6 +901,9 @@ auto arena_app::handle_key_press(
         case plat::keyboard::keys::F6:
             if (ground_staffed_) {
                 send_to_posts_();
+            }
+            if (props_placed_) {
+                place_chest_();
             }
             break;
         case plat::keyboard::keys::F7:

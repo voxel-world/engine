@@ -26,7 +26,12 @@ auto read_pickup_hint(
 ) -> pickup_hint {
     pickup_hint hint;
     const ecs::entity focus = w.system<interaction_system>().focus_of(viewer);
-    const auto* lying       = focus.is_valid() ? w.try_get<dropped_component>(focus) : nullptr;
+    if (focus.is_valid() && w.has<chest_component>(focus)) {
+        hint.opens = true;
+        hint.shown = true;
+        return hint;
+    }
+    const auto* lying = focus.is_valid() ? w.try_get<dropped_component>(focus) : nullptr;
     if (lying == nullptr) {
         return hint;
     }
@@ -51,12 +56,25 @@ auto draw_pickup_hint(
     };
     const ui::screen& screen = on.shown();
     const float32 unit       = screen.units(1.0f);
+    const float32 prompt_y   = std::round((screen.extent.y * hint_from_top) / unit) * unit;
+    const auto prompt = [&](float32 left, std::string_view action_key) {
+        const std::string key    = std::format("[{}]", skin.interact_key);
+        const std::string action = std::format(" {}", word(action_key));
+        on.text(*skin.glyphs, key, {left, prompt_y}, {.fill = hint_key_text});
+        on.text(
+            *skin.glyphs, action, {left + on.measure(skin.glyphs->source(), key).x, prompt_y},
+            {.fill = hint_plain_text}
+        );
+    };
+    if (hint.opens) {
+        prompt(std::round((screen.extent.x * hint_from_left) / unit) * unit, "hud.open");
+        return;
+    }
 
     std::vector<card_line> card;
     item_card_lines(skin, hint.thing, hint.cls, card);
     const vec2f size     = item_card_size(on, skin, card);
-    const float32 above    = (hint_line + hint_line_gap) * unit;
-    const float32 prompt_y = std::round((screen.extent.y * hint_from_top) / unit) * unit;
+    const float32 above = (hint_line + hint_line_gap) * unit;
     const vec2f low{
         std::round(
             std::clamp(screen.extent.x * hint_from_left, 0.0f, std::max(screen.extent.x - size.x, 0.0f)) / unit
@@ -64,14 +82,7 @@ auto draw_pickup_hint(
         prompt_y + above,
     };
     draw_item_card(on, skin, card, low);
-
-    const std::string key    = std::format("[{}]", skin.interact_key);
-    const std::string action = std::format(" {}", word("hud.pick_up"));
-    on.text(*skin.glyphs, key, {low.x, prompt_y}, {.fill = hint_key_text});
-    on.text(
-        *skin.glyphs, action, {low.x + on.measure(skin.glyphs->source(), key).x, prompt_y},
-        {.fill = hint_plain_text}
-    );
+    prompt(low.x, "hud.pick_up");
     if (!hint.fits) {
         on.text(
             *skin.glyphs, word("wear.no_room"), {low.x, low.y + size.y + (hint_line_gap * unit)},

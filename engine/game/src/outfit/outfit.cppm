@@ -91,11 +91,13 @@ public:
     auto update(float32 delta_time) -> void;
 
     auto grant(ecs::entity fighter) -> void;
-    auto give(ecs::entity fighter, const item& given) -> uint32;
+    auto give(ecs::entity fighter, const item& given, std::optional<std::size_t> into = std::nullopt) -> uint32;
     [[nodiscard]] auto room_for(ecs::entity fighter, const item& given) const -> uint32;
     auto wear(ecs::entity fighter, std::size_t bag_index) -> outcome;
-    auto take_off(ecs::entity fighter, item_slot slot) -> outcome;
+    auto take_off(ecs::entity fighter, item_slot slot, std::optional<std::size_t> into = std::nullopt) -> outcome;
+    auto shift(ecs::entity fighter, std::size_t from, std::size_t to) -> bool;
     auto discard(ecs::entity fighter, std::size_t bag_index) -> std::optional<item>;
+    auto discard(ecs::entity fighter, item_slot slot) -> std::expected<item, wear_refusal>;
     auto start_as(ecs::entity fighter, class_kind cls) -> void;
     auto refresh(ecs::entity fighter) -> void;
 

@@ -93,6 +93,7 @@ private:
     auto draw_overlay_() -> void;
     auto respawn_player_() -> void;
     auto place_props_() -> void;
+    auto place_chest_() -> void;
     auto show_interface_() -> void;
 
     asset::vox_parser_plain parser_;
@@ -141,6 +142,9 @@ private:
     std::string_view ui_refusal_;
     float32 ui_refusal_left_ = 0.0f;
     bool ui_stats_open_      = false;
+    ecs::entity ui_chest_;
+    ecs::entity chest_;
+    ecs::entity chest_lid_;
     std::mt19937 item_dice_{std::random_device{}()};
     game::item_catalog items_;
     bool props_placed_     = false;

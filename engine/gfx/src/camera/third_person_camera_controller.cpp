@@ -132,7 +132,7 @@ auto third_person_camera_controller::free_length_(const vec3f& from, const vec3f
     }
 
     const vw::spatial::ray path{from, to};
-    constexpr spatial_layer_mask camera_mask = spatial_layer::terrain | spatial_layer::prop;
+    constexpr spatial_layer_mask camera_mask = spatial_layer::terrain | spatial_layer::prop | spatial_layer::fixture;
     const auto& tree = world_->system<spatial_system>();
 
     // см. docs/ENGINE.md#камера-от-третьего-лица

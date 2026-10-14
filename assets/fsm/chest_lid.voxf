@@ -1,0 +1,29 @@
+# Voxf File Version 1.0
+rig chest
+entry closed
+param open bool
+state closed
+	playback loop
+	to opening
+		when open == true
+state opening
+	clip animations/a_chest_open.voxa
+	playback once
+	to closing
+		when open == false
+		blend 0.15
+	to opened
+		wait end
+state opened
+	clip animations/a_chest_opened.voxa
+	playback loop
+	to closing
+		when open == false
+state closing
+	clip animations/a_chest_close.voxa
+	playback once
+	to opening
+		when open == true
+		blend 0.15
+	to closed
+		wait end

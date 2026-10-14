@@ -189,16 +189,18 @@ TEST_CASE("voxel scale reaches the bounds once", "[world]") {
     REQUIRE(bounds.size().z == static_cast<float32>(side * world_units_per_voxel));
 }
 
-TEST_CASE("a model outranks a collider when an entity has both", "[world]") {
+TEST_CASE("an entity with both a model and a collider is bounded by both", "[world]") {
     world w;
     auto& models = w.resource<asset::model_registry>();
 
     const auto ent = make_cube(w, models, "cube");
     w.modify(ent).with<box_collider_component>();
-    w.system<physics_system>().modify_collider(ent).set_extents(vec3f{100.0F, 100.0F, 100.0F});
+    w.system<physics_system>().modify_collider(ent).set_extents(vec3f{2.0F, 100.0F, 2.0F});
     w.update(0.016F);
 
-    REQUIRE(w.get<spatial_component>(ent).get_bounds().size().x == 4.0F);
+    const auto bounds = w.get<spatial_component>(ent).get_bounds();
+    REQUIRE(bounds.size().x >= 4.0F);
+    REQUIRE(bounds.size().y >= 100.0F);
 }
 
 TEST_CASE("every system reports its own timing", "[world]") {

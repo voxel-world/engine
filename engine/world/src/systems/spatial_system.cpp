@@ -62,9 +62,21 @@ auto spatial_system::update_entity(
 
     const auto& transform_comp = reg.get<transform_component>(ent);
 
-    const spatial::aabb new_bounds = reg.has<model_component>(ent)
-        ? calculate_aabb_from_model(ent, reg.get<model_component>(ent), transform_comp)
-        : calculate_aabb_from_collider(reg.get<box_collider_component>(ent), transform_comp);
+    const auto* model    = reg.try_get<model_component>(ent);
+    const auto* collider = reg.try_get<box_collider_component>(ent);
+    spatial::aabb new_bounds = model != nullptr
+        ? calculate_aabb_from_model(ent, *model, transform_comp)
+        : calculate_aabb_from_collider(*collider, transform_comp);
+    // см. docs/world.md#рамка-тела-в-индексе
+    if (model != nullptr && collider != nullptr) {
+        const spatial::aabb boxed = calculate_aabb_from_collider(*collider, transform_comp);
+        new_bounds = {
+            .min = {std::min(new_bounds.min.x, boxed.min.x), std::min(new_bounds.min.y, boxed.min.y),
+                    std::min(new_bounds.min.z, boxed.min.z)},
+            .max = {std::max(new_bounds.max.x, boxed.max.x), std::max(new_bounds.max.y, boxed.max.y),
+                    std::max(new_bounds.max.z, boxed.max.z)},
+        };
+    }
 
     const bool bounds_changed =  //
         spatial.bounds_.min != new_bounds.min || spatial.bounds_.max != new_bounds.max;

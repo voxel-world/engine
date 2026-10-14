@@ -1,0 +1,7 @@
+# Voxa File Version 2.1
+rig chest
+
+track lid 60
+  channel rotation
+    k 0 0 0 0 1 ease_in_out 0 1
+    k 0.8 -0.573576 0 0 0.819152 linear 0 1

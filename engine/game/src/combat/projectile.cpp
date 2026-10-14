@@ -13,7 +13,8 @@ constexpr uint32 most_flight_steps = 32;
 constexpr float32 thinnest_step   = 0.5f;
 
 constexpr ecs::spatial_layer_mask struck_layers =
-    ecs::spatial_layer::terrain | ecs::spatial_layer::character | ecs::spatial_layer::prop;
+    ecs::spatial_layer::terrain | ecs::spatial_layer::character | ecs::spatial_layer::prop |
+    ecs::spatial_layer::fixture;
 
 auto reversed(const quat& q) -> quat {
     return {-q.x, -q.y, -q.z, q.w};

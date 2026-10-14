@@ -8,6 +8,7 @@ import vw.world;
 import vw.ui;
 import :combat.resource;
 import :combat.effects;
+import :drops;
 import :items;
 import :hud.showcase;
 import :outfit;
@@ -163,7 +164,9 @@ struct item_entry final {
 struct inventory_view final {
     std::array<item_entry, item_slot_count> worn{};
     std::array<item_entry, inventory_component::most_slots> bag{};
+    std::array<item_entry, chest_component::slots> chest{};
     std::size_t bag_open   = 0;
+    bool chest_shown       = false;
     class_kind cls         = class_kind::none;
     int32 health           = 0;
     int32 max_health       = 0;
@@ -192,22 +195,46 @@ struct inventory_look final {
     inventory_models models;
 };
 
+// см. docs/ui.md#перетаскивание
+struct inventory_cell final {
+    enum class place : uint8 {
+        none,
+        worn,
+        bag,
+        chest,
+    };
+
+    place where       = place::none;
+    std::size_t index = 0;
+};
+
 struct inventory_choice final {
     enum class kind : uint8 {
         none,
         wear,
         take_off,
         toggle_stats,
+        take,
+        store,
+        move,
+        throw_away,
     };
 
     kind what             = kind::none;
     std::size_t bag_index = 0;
     item_slot slot        = item_slot::head;
+    inventory_cell from;
+    inventory_cell to;
 };
 
-inline constexpr std::size_t inventory_cell_count = item_slot_count + 1 + inventory_component::most_slots;
+inline constexpr std::size_t inventory_cell_count =
+    item_slot_count + 1 + inventory_component::most_slots + chest_component::slots;
 
-[[nodiscard]] auto read_inventory(const ecs::world& w, ecs::entity fighter) -> inventory_view;
+[[nodiscard]] auto read_inventory(const ecs::world& w, ecs::entity fighter, ecs::entity chest = ecs::invalid_entity)
+    -> inventory_view;
+
+auto apply_inventory_choice(ecs::world& w, ecs::entity fighter, ecs::entity chest, const inventory_choice& chosen)
+    -> outfit_system::outcome;
 
 // см. docs/ui.md#карточка-вещи
 struct card_line final {
@@ -227,6 +254,7 @@ struct pickup_hint final {
     item_entry thing;
     class_kind cls = class_kind::none;
     bool fits      = true;
+    bool opens     = false;
     bool shown     = false;
 };
 

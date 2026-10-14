@@ -176,7 +176,7 @@ auto grid_height(std::size_t rows) -> float32 {
 
 // см. docs/ui.md#экран-снаряжения
 auto read_inventory(
-    const ecs::world& w, ecs::entity fighter
+    const ecs::world& w, ecs::entity fighter, ecs::entity chest
 ) -> inventory_view {
     inventory_view made;
     const auto* outfit = w.try_get<outfit_component>(fighter);
@@ -195,6 +195,13 @@ auto read_inventory(
     made.bag_open    = slots.size();
     for (std::size_t index = 0; index < slots.size(); ++index) {
         made.bag[index] = entry(slots[index]);
+    }
+    if (const auto* held = chest.is_valid() ? w.try_get<chest_component>(chest) : nullptr) {
+        made.chest_shown = true;
+        const auto contents = held->get_contents();
+        for (std::size_t index = 0; index < contents.size(); ++index) {
+            made.chest[index] = entry(contents[index]);
+        }
     }
 
     made.is_open  = true;
@@ -216,6 +223,87 @@ auto read_inventory(
         made.crit_chance    = stats->crit_chance;
     }
     return made;
+}
+
+// см. docs/ui.md#перетаскивание
+auto apply_inventory_choice(
+    ecs::world& w, ecs::entity fighter, ecs::entity chest, const inventory_choice& chosen
+) -> outfit_system::outcome {
+    using place = inventory_cell::place;
+    auto& outfit = w.system<outfit_system>();
+    auto& drops  = w.system<drop_system>();
+    const inventory_cell& from = chosen.from;
+    const inventory_cell& to   = chosen.to;
+    const auto slot_of         = [](const inventory_cell& cell) { return static_cast<item_slot>(cell.index); };
+
+    switch (chosen.what) {
+        case inventory_choice::kind::wear: return outfit.wear(fighter, chosen.bag_index);
+        case inventory_choice::kind::take_off: return outfit.take_off(fighter, chosen.slot);
+        case inventory_choice::kind::take:
+            if (drops.take(fighter, chest, chosen.from.index) == 0) {
+                return std::unexpected{wear_refusal::no_room};
+            }
+            return {};
+        case inventory_choice::kind::store:
+            if (drops.store(fighter, chosen.from.index, chest) == 0) {
+                return std::unexpected{wear_refusal::no_room};
+            }
+            return {};
+        case inventory_choice::kind::throw_away: {
+            std::optional<item> gone;
+            if (from.where == place::bag) {
+                gone = outfit.discard(fighter, from.index);
+            } else if (from.where == place::worn) {
+                auto stripped = outfit.discard(fighter, slot_of(from));
+                if (!stripped) {
+                    return std::unexpected{stripped.error()};
+                }
+                gone = *stripped;
+            } else if (from.where == place::chest) {
+                gone = drops.take_out(chest, from.index);
+            }
+            if (gone) {
+                static_cast<void>(drops.toss(fighter, *gone));
+            }
+            return {};
+        }
+        case inventory_choice::kind::move: break;
+        case inventory_choice::kind::none:
+        case inventory_choice::kind::toggle_stats: return {};
+    }
+
+    if (from.where == place::bag && to.where == place::bag) {
+        static_cast<void>(outfit.shift(fighter, from.index, to.index));
+    } else if (from.where == place::bag && to.where == place::worn) {
+        const auto* bag   = w.try_get<inventory_component>(fighter);
+        const auto& there = bag != nullptr && from.index < bag->get_bag().size() ? bag->get_bag()[from.index]
+                                                                                : std::optional<item>{};
+        if (!there || outfit.catalog().kind(there->kind).slot != slot_of(to)) {
+            return std::unexpected{wear_refusal::not_worn};
+        }
+        return outfit.wear(fighter, from.index);
+    } else if (from.where == place::worn && to.where == place::bag) {
+        return outfit.take_off(fighter, slot_of(from), to.index);
+    } else if (from.where == place::bag && to.where == place::chest) {
+        if (drops.store(fighter, from.index, chest, to.index) == 0) {
+            return std::unexpected{wear_refusal::no_room};
+        }
+    } else if (from.where == place::worn && to.where == place::chest) {
+        if (drops.store(fighter, slot_of(from), chest, to.index) == 0) {
+            return std::unexpected{wear_refusal::no_room};
+        }
+    } else if (from.where == place::chest && to.where == place::bag) {
+        if (drops.take(fighter, chest, from.index, to.index) == 0) {
+            return std::unexpected{wear_refusal::no_room};
+        }
+    } else if (from.where == place::chest && to.where == place::worn) {
+        if (drops.take(fighter, chest, from.index) == 0) {
+            return std::unexpected{wear_refusal::no_room};
+        }
+    } else if (from.where == place::chest && to.where == place::chest) {
+        static_cast<void>(drops.shift(chest, from.index, to.index));
+    }
+    return {};
 }
 
 auto read_doll(
@@ -304,25 +392,40 @@ auto draw_inventory(
     };
 
     const std::size_t bag_rows = std::max<std::size_t>((shown.bag_open + bag_columns - 1) / bag_columns, 1);
+    const std::size_t chest_rows = (shown.chest.size() + bag_columns - 1) / bag_columns;
     const float32 worn_height  = top_pad + grid_height(worn_rows) + bottom_pad;
     const float32 bag_width    = (side_pad * 2.0f) + grid_width(bag_columns);
     const float32 bag_height   = top_pad + grid_height(bag_rows) + bottom_pad;
-    const float32 whole       = worn_width + window_gap + bag_width;
+    const float32 worn_part   = shown.chest_shown ? 0.0f : worn_width + window_gap;
+    const float32 whole       = worn_part + bag_width + (shown.chest_shown ? window_gap + bag_width : 0.0f);
     const float32 left        = std::max(
-        std::round(((screen.extent.x / unit) - whole) * 0.5f), stats_width + window_gap + edge_room
+        std::round(((screen.extent.x / unit) - whole) * 0.5f),
+        shown.chest_shown ? edge_room : stats_width + window_gap + edge_room
     );
     const float32 top         = std::round(((screen.extent.y / unit) - worn_height) * 0.5f);
 
     const ui::rect worn_at{{left * unit, top * unit}, {(left + worn_width) * unit, (top + worn_height) * unit}};
     const ui::rect bag_at{
-        {worn_at.high.x + (window_gap * unit), top * unit},
-        {worn_at.high.x + ((window_gap + bag_width) * unit), (top + bag_height) * unit},
+        {(left + worn_part) * unit, top * unit},
+        {(left + worn_part + bag_width) * unit, (top + bag_height) * unit},
     };
-    window(worn_at, word("inventory.worn"));
+    const ui::rect chest_at{
+        {bag_at.high.x + (window_gap * unit), top * unit},
+        {bag_at.high.x + ((window_gap + bag_width) * unit), (top + top_pad + grid_height(chest_rows) + bottom_pad) * unit},
+    };
+    if (!shown.chest_shown) {
+        window(worn_at, word("inventory.worn"));
+    }
     window(bag_at, word("inventory.bag"));
+    if (shown.chest_shown) {
+        window(chest_at, word("inventory.chest"));
+    }
 
     const item_entry* focused = nullptr;
     ui::rect focused_at{};
+    const item_entry* lifted  = nullptr;
+    std::array<inventory_cell, inventory_cell_count> places{};
+    std::size_t registered = 0;
 
     slots.begin(input);
     const auto slot_at = [&](vec2f origin, std::size_t columns, std::size_t index) {
@@ -333,12 +436,7 @@ auto draw_inventory(
         };
         return ui::rect{low, {low.x + (slot_side * unit), low.y + (slot_side * unit)}};
     };
-    const auto cell = [&](const ui::rect& at, const item_entry& held, std::string_view hint) {
-        const ui::item_state state = slots.item(at);
-        const auto* around         = state.focused && focus_slot != nullptr ? focus_slot : plain_slot;
-        if (around != nullptr) {
-            on.frame(*around, at, held.kind != nullptr ? rarity_tint[std::to_underlying(held.made.rarity)] : ui::plain_tint);
-        }
+    const auto picture = [&](const ui::rect& at, const item_entry& held, std::string_view hint, bool spinning) {
         std::array<char, 64> name{};
         std::string_view icon_name = hint;
         if (held.kind != nullptr) {
@@ -357,7 +455,7 @@ auto draw_inventory(
             place_showcase(
                 *shape,
                 {
-                    .yaw_degrees   = posed.yaw_degrees + (state.focused ? look.models.spin_degrees : 0.0f),
+                    .yaw_degrees   = posed.yaw_degrees + (spinning ? look.models.spin_degrees : 0.0f),
                     .pitch_degrees = posed.pitch_degrees,
                     .roll_degrees  = posed.roll_degrees,
                 },
@@ -375,6 +473,26 @@ auto draw_inventory(
             const vec2f size = on.measure(skin.glyphs->source(), amount);
             write(amount, {at.high.x - size.x - (3.0f * unit), at.high.y - size.y - unit}, title_text);
         }
+    };
+    const auto cell = [&](const ui::rect& at, const item_entry& held, std::string_view hint, inventory_cell place) {
+        const ui::item_state state = slots.item(at, held.kind != nullptr);
+        if (registered < places.size()) {
+            places[registered] = place;
+        }
+        ++registered;
+        const auto* around = state.focused && focus_slot != nullptr ? focus_slot : plain_slot;
+        if (around != nullptr) {
+            on.frame(
+                *around, at,
+                held.kind != nullptr && !state.lifted ? rarity_tint[std::to_underlying(held.made.rarity)] : ui::plain_tint
+            );
+        }
+        if (state.lifted) {
+            lifted = &held;
+            picture(at, {}, hint, false);
+            return state;
+        }
+        picture(at, held, hint, state.focused);
         if (state.focused && held.kind != nullptr) {
             focused    = &held;
             focused_at = at;
@@ -394,10 +512,11 @@ auto draw_inventory(
         {worn_origin.x + ((slot_side + doll_gap) * unit), worn_origin.y},
         {worn_at.high.x - ((side_pad + slot_side + doll_gap) * unit), worn_origin.y + (grid_height(3) * unit)},
     };
-    if (plain_slot != nullptr) {
+    if (plain_slot != nullptr && !shown.chest_shown) {
         on.frame(*plain_slot, doll_at);
     }
-    if (look.models.doll != nullptr && look.models.pieces != nullptr && !look.models.doll->is_empty()) {
+    if (look.models.doll != nullptr && look.models.pieces != nullptr && !look.models.doll->is_empty() &&
+        !shown.chest_shown) {
         const float32 inset = model_inset * unit;
         const ui::rect inner{
             {doll_at.low.x + inset, doll_at.low.y + inset}, {doll_at.high.x - inset, doll_at.high.y - inset}
@@ -417,8 +536,10 @@ auto draw_inventory(
         on.showcase(inner);
     }
 
-    for (std::size_t index = 0; index < shown.worn.size(); ++index) {
-        const ui::item_state state = cell(worn_slot(index), shown.worn[index], empty_icons[index]);
+    for (std::size_t index = 0; index < (shown.chest_shown ? 0 : shown.worn.size()); ++index) {
+        const ui::item_state state = cell(
+            worn_slot(index), shown.worn[index], empty_icons[index], {.where = inventory_cell::place::worn, .index = index}
+        );
         if (state.chosen && shown.worn[index].kind != nullptr) {
             chosen.what = inventory_choice::kind::take_off;
             chosen.slot = static_cast<item_slot>(index);
@@ -431,25 +552,52 @@ auto draw_inventory(
         {worn_origin.x + ((slot_side + doll_gap) * unit), last_row},
         {worn_at.high.x - (side_pad * unit), last_row + (button_height * unit)},
     };
-    const ui::item_state stats_state = slots.item(stats_button);
-    ui::draw_button(on, *skin.atlas, skin.glyphs, stats_button, word("inventory.stats"), stats_state);
-    if (stats_state.chosen) {
-        chosen.what = inventory_choice::kind::toggle_stats;
+    if (!shown.chest_shown) {
+        const ui::item_state stats_state = slots.item(stats_button);
+        ++registered;
+        ui::draw_button(on, *skin.atlas, skin.glyphs, stats_button, word("inventory.stats"), stats_state);
+        if (stats_state.chosen) {
+            chosen.what = inventory_choice::kind::toggle_stats;
+        }
     }
 
     const vec2f bag_origin{bag_at.low.x + (side_pad * unit), bag_at.low.y + (top_pad * unit)};
     for (std::size_t index = 0; index < std::min(shown.bag_open, shown.bag.size()); ++index) {
-        const ui::item_state state = cell(slot_at(bag_origin, bag_columns, index), shown.bag[index], {});
-        if (state.chosen && shown.bag[index].kind != nullptr && shown.bag[index].kind->is_worn()) {
+        const ui::item_state state = cell(
+            slot_at(bag_origin, bag_columns, index), shown.bag[index], {},
+            {.where = inventory_cell::place::bag, .index = index}
+        );
+        if (!state.chosen || shown.bag[index].kind == nullptr) {
+            continue;
+        }
+        if (shown.chest_shown) {
+            chosen.what = inventory_choice::kind::store;
+            chosen.from = {.where = inventory_cell::place::bag, .index = index};
+        } else if (shown.bag[index].kind->is_worn()) {
             chosen.what      = inventory_choice::kind::wear;
             chosen.bag_index = index;
         }
     }
+    if (shown.chest_shown) {
+        const vec2f chest_origin{chest_at.low.x + (side_pad * unit), chest_at.low.y + (top_pad * unit)};
+        for (std::size_t index = 0; index < shown.chest.size(); ++index) {
+            const ui::item_state state = cell(
+                slot_at(chest_origin, bag_columns, index), shown.chest[index], {},
+                {.where = inventory_cell::place::chest, .index = index}
+            );
+            if (state.chosen && shown.chest[index].kind != nullptr) {
+                chosen.what = inventory_choice::kind::take;
+                chosen.from = {.where = inventory_cell::place::chest, .index = index};
+            }
+        }
+    }
     slots.end();
+    std::vector<ui::rect> windows{bag_at};
+    windows.push_back(shown.chest_shown ? chest_at : worn_at);
 
     const std::string_view main_name = word(shown.cls == class_kind::archer ? "stat.agility" : "stat.strength");
 
-    if (look.stats_open) {
+    if (look.stats_open && !shown.chest_shown) {
         const std::array<std::pair<std::string, std::string>, 8> rows{{
             {std::string{word("stat.health")}, std::format("{} / {}", shown.health, shown.max_health)},
             {std::string{word("stat.vitality")}, std::format("{:.0f}", shown.vitality)},
@@ -466,6 +614,7 @@ auto draw_inventory(
             {worn_at.low.x - (window_gap * unit), worn_at.low.y + (height * unit)},
         };
         window(stats_at, word("inventory.stats"));
+        windows.push_back(stats_at);
         for (std::size_t index = 0; index < rows.size(); ++index) {
             const float32 row_top = stats_at.low.y + ((top_pad + (static_cast<float32>(index) * row_height)) * unit);
             const ui::rect row{
@@ -482,6 +631,30 @@ auto draw_inventory(
                 warns ? refusal_text : title_text
             );
         }
+    }
+
+    if (const auto drop = slots.dropped(); drop && drop->from >= 0 && static_cast<std::size_t>(drop->from) < places.size()) {
+        const auto inside = [&](const ui::rect& at) {
+            return input.pointer.x >= at.low.x && input.pointer.x < at.high.x && input.pointer.y >= at.low.y &&
+                input.pointer.y < at.high.y;
+        };
+        chosen.from = places[static_cast<std::size_t>(drop->from)];
+        if (drop->to >= 0 && static_cast<std::size_t>(drop->to) < places.size()) {
+            chosen.what = inventory_choice::kind::move;
+            chosen.to   = places[static_cast<std::size_t>(drop->to)];
+        } else if (std::ranges::none_of(windows, inside)) {
+            chosen.what = inventory_choice::kind::throw_away;
+        }
+    }
+
+    if (lifted != nullptr) {
+        const float32 half = slot_side * 0.5f * unit;
+        const ui::rect carried{
+            {std::round(input.pointer.x - half), std::round(input.pointer.y - half)},
+            {std::round(input.pointer.x + half), std::round(input.pointer.y + half)},
+        };
+        picture(carried, *lifted, {}, false);
+        return chosen;
     }
 
     std::vector<card_line> card;
