@@ -57,7 +57,14 @@ arena_app::arena_app(
     if (!effects) {
         log::warn("the effect catalog is refused: {}", effects.error());
     }
-    game::install_systems(world, assets_, items_, effects ? std::move(*effects) : game::vfx_catalog{});
+    auto loot = game::loot_catalog::load("assets/data/loot.json", items_);
+    if (!loot) {
+        log::warn("the loot rules are refused: {}", loot.error());
+    }
+    game::install_systems(
+        world, assets_, items_, effects ? std::move(*effects) : game::vfx_catalog{},
+        loot ? std::move(*loot) : game::loot_catalog{}
+    );
 
     load_input_bindings_();
     enable_class_keys_();
@@ -797,17 +804,12 @@ auto arena_app::handle_key_press(
                     made.count      = std::uniform_int_distribution<uint32>{1, items.kinds()[kind].stack}(item_dice_);
                     return made;
                 };
-                std::vector<game::item> thrown{rolled()};
-                if (++drops_thrown_ % 3 == 0) {
-                    thrown.push_back(rolled());
-                    thrown.push_back(rolled());
-                }
                 auto& drops     = world.system<game::drop_system>();
                 const vec3f out = feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f};
-                if (thrown.size() > 1) {
-                    drops.scatter(out + (ahead * 30.0f), thrown);
+                if (++drops_thrown_ % 3 == 0) {
+                    static_cast<void>(drops.loot(out + (ahead * 30.0f), {.who = "debug"}, player_));
                 } else {
-                    static_cast<void>(drops.drop(out, thrown.front(), (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}));
+                    static_cast<void>(drops.drop(out, rolled(), (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}));
                 }
             }
             break;

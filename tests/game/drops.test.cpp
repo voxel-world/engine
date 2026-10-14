@@ -25,7 +25,7 @@ struct yard {
     yard() {
         auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
         REQUIRE(items.has_value());
-        for (const std::string_view name : {"p_humanoid", "p_sword", "p_shield", "p_bow", "p_arrow", "p_loot_bag"}) {
+        for (const std::string_view name : {"p_humanoid", "p_skeleton", "p_sword", "p_shield", "p_bow", "p_arrow", "p_loot_bag"}) {
             assets.load_prefab(std::string{name}, asset::asset_ref{std::format("prefabs/{}.vox", name)});
         }
         for (const game::item_template& kind : items->kinds()) {
@@ -33,7 +33,17 @@ struct yard {
                 assets.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
             }
         }
-        game::install_systems(world, assets, std::move(*items));
+        auto loot = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", *items);
+        REQUIRE(loot.has_value());
+        game::install_systems(world, assets, std::move(*items), {}, std::move(*loot));
+    }
+
+    [[nodiscard]] auto lying() -> std::vector<game::item> {
+        std::vector<game::item> found;
+        world.for_each<game::dropped_component>([&](ecs::entity, const game::dropped_component& one) {
+            found.push_back(one.get_thing());
+        });
+        return found;
     }
 
     [[nodiscard]] auto drops() -> game::drop_system& {
@@ -138,6 +148,53 @@ struct field : yard {
 };
 
 }  // namespace
+
+// см. docs/ENGINE.md#выпадение-с-убитого
+TEST_CASE("a slain creature drops what its table gives and only once", "[game][drops][loot]") {
+    yard place;
+    const auto hero = place.taker();
+    game::fighter_recipe sure = game::skeleton_recipe;
+    sure.kind                 = "debug";
+    const auto bones = place.world.system<game::fighter_system>().spawn(sure);
+    place.world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
+    CHECK(place.world.get<game::fighter_component>(bones).get_kind() == "debug");
+
+    place.world.update(tick_seconds);
+    CHECK(place.lying().empty());
+
+    const auto outcome = place.world.system<game::combat_system>().land({
+        .attacker = hero, .target = bones, .action_multiplier = 1000.0F, .point = {40.0F, 14.0F, 0.0F},
+        .unarmed = true,
+    });
+    REQUIRE(outcome.result == game::blow_result::killed);
+    place.world.update(tick_seconds);
+    place.world.update(tick_seconds);
+
+    const auto fallen = place.lying();
+    CHECK(fallen.size() >= 6);
+    const auto& items = place.world.system<game::outfit_system>().catalog();
+    CHECK(std::ranges::count_if(fallen, [&](const game::item& one) { return items.kind(one.kind).is_worn(); }) == 3);
+
+    place.world.update(tick_seconds);
+    place.world.update(tick_seconds);
+    CHECK(place.lying().size() == fallen.size());
+}
+
+TEST_CASE("a creature with no kind drops nothing", "[game][drops][loot]") {
+    yard place;
+    const auto hero  = place.taker();
+    game::fighter_recipe nameless;
+    nameless.side    = game::faction::undead;
+    const auto other = place.world.system<game::fighter_system>().spawn(nameless);
+    place.world.update(tick_seconds);
+    const auto outcome = place.world.system<game::combat_system>().land({
+        .attacker = hero, .target = other, .action_multiplier = 1000.0F, .unarmed = true,
+    });
+    REQUIRE(outcome.result == game::blow_result::killed);
+    place.world.update(tick_seconds);
+    place.world.update(tick_seconds);
+    CHECK(place.lying().empty());
+}
 
 // см. docs/ENGINE.md#взаимодействие
 TEST_CASE("a thing is offered only when the fighter looks at it or close beside it", "[game][drops]") {

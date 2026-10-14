@@ -190,6 +190,7 @@ add_executable(game_tests
     game/sword.test.cpp
     game/hud.test.cpp
     game/items.test.cpp
+    game/loot.test.cpp
     game/outfit.test.cpp
     game/drops.test.cpp
     game/showcase.test.cpp

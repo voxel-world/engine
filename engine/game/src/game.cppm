@@ -5,6 +5,7 @@ export import :control;
 export import :humanoid;
 export import :equipment;
 export import :items;
+export import :loot;
 export import :outfit;
 export import :interaction;
 export import :drops;
@@ -29,7 +30,8 @@ export namespace vw::game {
 
 // см. docs/ENGINE.md#игра
 auto install_systems(
-    ecs::world& world, asset::asset_storage& assets, item_catalog items = {}, vfx_catalog effects = {}
+    ecs::world& world, asset::asset_storage& assets, item_catalog items = {}, vfx_catalog effects = {},
+    loot_catalog loot = {}
 ) -> void;
 
 }  // namespace vw::game

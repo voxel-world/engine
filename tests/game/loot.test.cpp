@@ -1,0 +1,202 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+import std;
+
+import vw.core;
+import vw.game;
+
+using namespace vw;
+
+namespace {
+
+auto items_of_game() -> game::item_catalog {
+    auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
+    REQUIRE(items.has_value());
+    return std::move(*items);
+}
+
+auto rules_from(std::string_view text, const game::item_catalog& items) -> game::loot_catalog {
+    auto made = game::loot_catalog::parse(text, items);
+    if (!made) {
+        FAIL(made.error());
+    }
+    return std::move(*made);
+}
+
+constexpr std::string_view layered = R"({
+  "tables": {
+    "bones": [ { "item": "cloth", "count": 2 } ],
+    "elite_bones": [ { "item": "iron", "count": 3 } ],
+    "anyone": [ { "item": "wood" } ],
+    "marsh": [ { "item": "spark" } ],
+    "deep": [ { "item": "clot" } ]
+  },
+  "rules": [
+    { "origin": "creature", "who": "skeleton", "rank": "elite", "table": "elite_bones" },
+    { "origin": "creature", "who": "skeleton", "table": "bones" },
+    { "region": "rotten_marsh", "extra": true, "table": "marsh" },
+    { "floor": [2, 9], "extra": true, "table": "deep" },
+    { "origin": "creature", "table": "anyone" }
+  ]
+})";
+
+auto ids_of(const game::item_catalog& items, std::span<const game::item> things) -> std::vector<std::string> {
+    std::vector<std::string> ids;
+    for (const game::item& one : things) {
+        ids.push_back(items.kind(one.kind).id);
+    }
+    return ids;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#добыча
+TEST_CASE("the loot rules of the game load against its items", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", items);
+    if (!loot) {
+        FAIL(loot.error());
+    }
+    CHECK(loot->class_share() == Catch::Approx(0.75F));
+    CHECK(loot->last_common_tier() == 2);
+
+    std::vector<uint32> chosen;
+    loot->tables_for({.origin = game::loot_origin::creature, .who = "skeleton"}, chosen);
+    REQUIRE(chosen.size() == 1);
+    CHECK(loot->tables()[chosen.front()].id == "skeleton");
+    loot->tables_for({.origin = game::loot_origin::chest}, chosen);
+    REQUIRE(chosen.size() == 1);
+    CHECK(loot->tables()[chosen.front()].id == "chest");
+    loot->tables_for({.origin = game::loot_origin::creature, .who = "zombie"}, chosen);
+    CHECK(chosen.empty());
+}
+
+// см. docs/ENGINE.md#правила-выбора
+TEST_CASE("the first rule that suits gives the table and every extra rule adds its own", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = rules_from(layered, items);
+    std::mt19937 dice{1};
+    std::vector<game::item> got;
+
+    loot.roll({.who = "skeleton"}, items, nullptr, dice, got);
+    CHECK(ids_of(items, got) == std::vector<std::string>{"cloth"});
+    CHECK(got.front().count == 2);
+
+    got.clear();
+    loot.roll({.who = "skeleton", .rank = game::loot_rank::elite}, items, nullptr, dice, got);
+    CHECK(ids_of(items, got) == std::vector<std::string>{"iron"});
+
+    got.clear();
+    loot.roll({.who = "zombie"}, items, nullptr, dice, got);
+    CHECK(ids_of(items, got) == std::vector<std::string>{"wood"});
+
+    got.clear();
+    loot.roll({.who = "skeleton", .place = {.floor = 3}, .region = "rotten_marsh"}, items, nullptr, dice, got);
+    CHECK(ids_of(items, got) == std::vector<std::string>{"cloth", "spark", "clot"});
+
+    got.clear();
+    loot.roll({.origin = game::loot_origin::chest, .place = {.floor = 1}}, items, nullptr, dice, got);
+    CHECK(got.empty());
+}
+
+TEST_CASE("a count above the stack limit falls as several stacks", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = rules_from(
+        R"({ "tables": { "pile": [ { "item": "spark", "count": 12 } ] }, "rules": [ { "table": "pile" } ] })", items
+    );
+    std::mt19937 dice{1};
+    std::vector<game::item> got;
+    loot.roll({}, items, nullptr, dice, got);
+    REQUIRE(got.size() == 3);
+    CHECK(got[0].count == 5);
+    CHECK(got[1].count == 5);
+    CHECK(got[2].count == 2);
+}
+
+TEST_CASE("a chance decides how often an entry falls", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = rules_from(
+        R"({ "tables": { "rare": [ { "chance": 0.25, "item": "spark" } ] }, "rules": [ { "table": "rare" } ] })", items
+    );
+    std::mt19937 dice{7};
+    std::vector<game::item> got;
+    for (int32 turn = 0; turn < 4000; ++turn) {
+        loot.roll({}, items, nullptr, dice, got);
+    }
+    CHECK(static_cast<float32>(got.size()) / 4000.0F == Catch::Approx(0.25F).margin(0.03F));
+}
+
+// см. docs/ENGINE.md#снаряжение-под-класс
+TEST_CASE("three quarters of the gear suit the class of the one it falls to", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = rules_from(
+        R"({ "gear": { "class_share": 0.75 },
+             "tables": { "kit": [ { "gear": [79, 20, 1] } ] }, "rules": [ { "table": "kit" } ] })",
+        items
+    );
+    std::mt19937 dice{11};
+    for (const std::size_t cls : {std::size_t{1}, std::size_t{2}}) {
+        const game::class_gear& wearer = items.gear_of(cls);
+        std::vector<game::item> got;
+        for (int32 turn = 0; turn < 4000; ++turn) {
+            loot.roll({}, items, &wearer, dice, got);
+        }
+        REQUIRE(got.size() == 4000);
+        const auto own = std::ranges::count_if(got, [&](const game::item& one) {
+            return wearer.allows(items.kind(one.kind));
+        });
+        CHECK(static_cast<float32>(own) / 4000.0F == Catch::Approx(0.75F).margin(0.03F));
+        for (const game::item& one : got) {
+            const game::item_template& kind = items.kind(one.kind);
+            CHECK(kind.is_worn());
+            CHECK(kind.slot != game::item_slot::back);
+            CHECK(kind.tier == 1);
+        }
+    }
+}
+
+TEST_CASE("the weights of an entry set how rare the gear is", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = rules_from(
+        R"({ "tables": { "kit": [ { "gear": [60, 40, 0] } ] }, "rules": [ { "table": "kit" } ] })", items
+    );
+    std::mt19937 dice{3};
+    std::vector<game::item> got;
+    for (int32 turn = 0; turn < 4000; ++turn) {
+        loot.roll({}, items, nullptr, dice, got);
+    }
+    const auto green = std::ranges::count(got, game::item_rarity::uncommon, &game::item::rarity);
+    CHECK(static_cast<float32>(green) / 4000.0F == Catch::Approx(0.4F).margin(0.03F));
+    CHECK(std::ranges::count(got, game::item_rarity::rare, &game::item::rarity) == 0);
+}
+
+TEST_CASE("gear of a tier nobody made falls as nothing", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = rules_from(
+        R"({ "tables": { "kit": [ { "gear": [1, 0, 0] } ] }, "rules": [ { "table": "kit" } ] })", items
+    );
+    std::mt19937 dice{3};
+    std::vector<game::item> got;
+    loot.roll({.tier = 5}, items, nullptr, dice, got);
+    CHECK(got.empty());
+}
+
+TEST_CASE("loot rules with a mistake are refused with the place of it", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto refused = [&](std::string_view text, std::string_view about) {
+        const auto made = game::loot_catalog::parse(text, items);
+        REQUIRE_FALSE(made.has_value());
+        INFO(made.error());
+        CHECK(made.error().contains(about));
+    };
+    refused(R"({ "tables": { "a": [ { "item": "nothing" } ] }, "rules": [] })", "not an item");
+    refused(R"({ "tables": { "a": [ { "item": "cloth", "gear": [1, 0, 0] } ] }, "rules": [] })", "either");
+    refused(R"({ "tables": { "a": [ { "gear": [0, 0, 0] } ] }, "rules": [] })", "weight");
+    refused(R"({ "tables": { "a": [ { "item": "cloth", "chance": 2 } ] }, "rules": [] })", "chance");
+    refused(R"({ "tables": { "a": [ { "item": "cloth", "count": [3, 1] } ] }, "rules": [] })", "above");
+    refused(R"({ "tables": { "a": [ { "item": "cloth", "luck": 1 } ] }, "rules": [] })", "luck");
+    refused(R"({ "tables": {}, "rules": [ { "table": "gone" } ] })", "not a loot table");
+    refused(R"({ "tables": { "a": [] }, "rules": [ { "rank": "king", "table": "a" } ] })", "king");
+    refused(R"({ "tables": { "a": [] }, "rules": [ { "tier": 9, "table": "a" } ] })", "1 to 5");
+}

@@ -54,6 +54,8 @@ auto fighter_system::spawn(
         made.moves_        = recipe.moves;
         made.parries_      = recipe.parries;
         made.innards_      = recipe.innards;
+        made.kind_         = std::string{recipe.kind};
+        made.rank_         = recipe.rank;
     }
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);

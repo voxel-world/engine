@@ -9,7 +9,7 @@ import vw.world;
 namespace vw::game {
 
 auto install_systems(
-    ecs::world& world, asset::asset_storage& assets, item_catalog items, vfx_catalog effects
+    ecs::world& world, asset::asset_storage& assets, item_catalog items, vfx_catalog effects, loot_catalog loot
 ) -> void {
     world.add_system<surface_placement_system>(ecs::tick_stage::before_engine);
     world.add_system<brain_system>(ecs::tick_stage::before_engine);
@@ -26,7 +26,7 @@ auto install_systems(
     world.add_system<fighter_system>(ecs::tick_stage::before_engine);
     world.add_system<outfit_system>(ecs::tick_stage::before_engine, std::move(items));
     world.add_system<interaction_system>(ecs::tick_stage::before_engine);
-    world.add_system<drop_system>(ecs::tick_stage::before_engine, assets);
+    world.add_system<drop_system>(ecs::tick_stage::before_engine, assets, std::move(loot));
     world.add_system<strike_system>(ecs::tick_stage::after_engine);
     world.add_system<projectile_system>(ecs::tick_stage::after_engine);
     world.add_system<combat_system>(ecs::tick_stage::after_engine);

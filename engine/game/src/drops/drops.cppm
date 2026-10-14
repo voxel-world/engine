@@ -8,6 +8,7 @@ import vw.ecs;
 import vw.world;
 import :equipment;
 import :items;
+import :loot;
 import :outfit;
 
 // см. docs/ENGINE.md#вещь-в-мире
@@ -50,13 +51,14 @@ struct drop_tuning final {
     float32 kick_lift                = 30.0f;
     float32 kick_least_speed         = 10.0f;
     float32 kick_most_speed          = 100.0f;
+    float32 loot_height              = 14.0f;
 };
 
 class drop_system final {
 public:
     static constexpr std::string_view system_name = "drops";
 
-    drop_system(ecs::world& w, asset::asset_storage& assets);
+    drop_system(ecs::world& w, asset::asset_storage& assets, loot_catalog loot = {});
 
     auto update(float32 delta_time) -> void;
 
@@ -64,6 +66,11 @@ public:
     auto scatter(const vec3f& at, std::span<const item> things) -> void;
     auto remove(ecs::entity dropped) -> void;
     auto pick_up(ecs::entity taker, ecs::entity dropped) -> uint32;
+    auto loot(const vec3f& at, const loot_source& source, ecs::entity receiver = ecs::invalid_entity) -> uint32;
+
+    [[nodiscard]] auto loot_rules() const -> const loot_catalog& {
+        return loot_;
+    }
 
     [[nodiscard]] auto tuning() -> drop_tuning& {
         return tuning_;
@@ -86,10 +93,13 @@ private:
 
     auto slide_off_small_supports_() -> void;
     auto yield_to_walkers_() -> void;
+    auto loot_slain_(ecs::entity slain, ecs::entity slayer) -> void;
 
     ecs::world* world_;
     asset::asset_storage* assets_;
     drop_tuning tuning_;
+    loot_catalog loot_;
+    std::vector<item> looted_;
     std::vector<resting> resting_;
     std::vector<walker> walkers_;
     std::mt19937 dice_{0x10075eedU};

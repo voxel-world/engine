@@ -9,15 +9,20 @@ import vw.world;
 namespace vw::game {
 
 drop_system::drop_system(
-    ecs::world& w, asset::asset_storage& assets
+    ecs::world& w, asset::asset_storage& assets, loot_catalog loot
 )
-    : world_{&w}, assets_{&assets} {}
+    : world_{&w}, assets_{&assets}, loot_{std::move(loot)} {}
 
 // см. docs/ENGINE.md#подбор
 auto drop_system::update(float32) -> void {
     for (const interaction_use& use : world_->system<interaction_system>().uses()) {
         if (world_->has<dropped_component>(use.target)) {
             static_cast<void>(pick_up(use.actor, use.target));
+        }
+    }
+    for (const blow_outcome& outcome : world_->system<combat_system>().outcomes()) {
+        if (outcome.result == blow_result::killed) {
+            loot_slain_(outcome.target, outcome.attacker);
         }
     }
     resting_.clear();
@@ -146,6 +151,42 @@ auto drop_system::pick_up(
         remove(dropped);
     }
     return taken;
+}
+
+// см. docs/ENGINE.md#выпадение-с-убитого
+auto drop_system::loot_slain_(
+    ecs::entity slain, ecs::entity slayer
+) -> void {
+    const auto* kit    = world_->try_get<fighter_component>(slain);
+    const auto* placed = world_->try_get<ecs::transform_component>(slain);
+    if (kit == nullptr || placed == nullptr || kit->get_kind().empty()) {
+        return;
+    }
+    const auto* stats = world_->try_get<combat_stats_component>(slain);
+    static_cast<void>(loot(
+        placed->get_position() + vec3f{0.0f, tuning_.loot_height, 0.0f},
+        {
+            .origin = loot_origin::creature,
+            .who    = kit->get_kind(),
+            .rank   = kit->get_rank(),
+            .tier   = stats != nullptr ? static_cast<uint32>(stats->tier) : 1U,
+        },
+        slayer
+    ));
+}
+
+auto drop_system::loot(
+    const vec3f& at, const loot_source& source, ecs::entity receiver
+) -> uint32 {
+    const item_catalog& items = world_->system<outfit_system>().catalog();
+    const auto* cls           = receiver.is_valid() ? world_->try_get<class_component>(receiver) : nullptr;
+    const class_gear* wearer  = cls != nullptr && cls->get_kind() != class_kind::none
+        ? &items.gear_of(std::to_underlying(cls->get_kind()))
+        : nullptr;
+    looted_.clear();
+    loot_.roll(source, items, wearer, dice_, looted_);
+    scatter(at, looted_);
+    return static_cast<uint32>(looted_.size());
 }
 
 auto drop_system::scatter(

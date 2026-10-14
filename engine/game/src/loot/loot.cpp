@@ -1,0 +1,362 @@
+module vw.game;
+
+import std;
+import vw.core;
+
+namespace vw::game {
+
+namespace {
+
+constexpr std::array<std::string_view, 2> origin_names{"creature", "chest"};
+constexpr std::array<std::string_view, 3> rank_names{"common", "elite", "boss"};
+
+using outcome = std::expected<void, std::string>;
+
+auto failure(const json::cursor& at, std::string_view message) -> std::unexpected<std::string> {
+    return std::unexpected{std::format("{}: {}", at.path(), message)};
+}
+
+template <std::size_t Count>
+auto one_of(const json::cursor& at, const std::array<std::string_view, Count>& names)
+    -> std::expected<std::size_t, std::string> {
+    const auto text = at.string();
+    if (!text) {
+        return std::unexpected{json::describe(text.error())};
+    }
+    const auto found = std::ranges::find(names, *text);
+    if (found == names.end()) {
+        return failure(at, std::format("'{}' is not known here", *text));
+    }
+    return static_cast<std::size_t>(found - names.begin());
+}
+
+auto known_only(const json::cursor& from, std::span<const std::string_view> known, std::string_view owner) -> outcome {
+    const auto fields = from.fields();
+    if (!fields) {
+        return std::unexpected{json::describe(fields.error())};
+    }
+    for (const auto& [name, field] : *fields) {
+        if (!std::ranges::contains(known, name)) {
+            return failure(field, std::format("'{}' is not a field of {}", name, owner));
+        }
+    }
+    return {};
+}
+
+auto read_span(const json::cursor& at, uint32 lowest, uint32 highest, uint32& from, uint32& to) -> outcome {
+    if (!at.exists()) {
+        return {};
+    }
+    const auto whole = [&](const json::cursor& one) -> std::expected<uint32, std::string> {
+        const auto read = one.integer();
+        if (!read) {
+            return std::unexpected{json::describe(read.error())};
+        }
+        if (*read < static_cast<int64>(lowest) || *read > static_cast<int64>(highest)) {
+            return failure(one, std::format("a number from {} to {}", lowest, highest));
+        }
+        return static_cast<uint32>(*read);
+    };
+    if (const auto listed = at.elements()) {
+        if (listed->size() != 2) {
+            return failure(at, "one number or two: from and to");
+        }
+        const auto low  = whole((*listed)[0]);
+        const auto high = whole((*listed)[1]);
+        if (!low || !high) {
+            return std::unexpected{!low ? low.error() : high.error()};
+        }
+        if (*low > *high) {
+            return failure(at, "from is not above to");
+        }
+        from = *low;
+        to   = *high;
+        return {};
+    }
+    const auto single = whole(at);
+    if (!single) {
+        return std::unexpected{single.error()};
+    }
+    from = *single;
+    to   = *single;
+    return {};
+}
+
+auto read_entry(const json::cursor& from, const item_catalog& items) -> std::expected<loot_entry, std::string> {
+    constexpr std::array<std::string_view, 4> known{"chance", "count", "item", "gear"};
+    if (const auto checked = known_only(from, known, "a loot entry"); !checked) {
+        return std::unexpected{checked.error()};
+    }
+
+    loot_entry made;
+    if (from["chance"].exists()) {
+        const auto chance = from["chance"].number();
+        if (!chance || *chance <= 0.0 || *chance > 1.0) {
+            return failure(from["chance"], "a chance above 0 and up to 1");
+        }
+        made.chance = static_cast<float32>(*chance);
+    }
+    if (const auto count = read_span(from["count"], 1, 9999, made.least, made.most); !count) {
+        return std::unexpected{count.error()};
+    }
+
+    if (from["item"].exists() == from["gear"].exists()) {
+        return failure(from, "a loot entry names either an item or gear");
+    }
+    if (from["item"].exists()) {
+        const auto id = from["item"].string();
+        if (!id) {
+            return std::unexpected{json::describe(id.error())};
+        }
+        const auto found = items.find(*id);
+        if (!found) {
+            return failure(from["item"], std::format("'{}' is not an item", *id));
+        }
+        made.kind = *found;
+        return made;
+    }
+
+    made.gear         = true;
+    const auto listed = from["gear"].elements();
+    if (!listed) {
+        return std::unexpected{json::describe(listed.error())};
+    }
+    if (listed->size() != item_rarity_count) {
+        return failure(from["gear"], std::format("one weight for each of {} rarities", item_rarity_count));
+    }
+    float32 total = 0.0f;
+    for (std::size_t rarity = 0; rarity < item_rarity_count; ++rarity) {
+        const auto weight = (*listed)[rarity].number();
+        if (!weight || *weight < 0.0) {
+            return failure((*listed)[rarity], "a weight is not negative");
+        }
+        made.rarity_weights[rarity] = static_cast<float32>(*weight);
+        total += made.rarity_weights[rarity];
+    }
+    if (total <= 0.0f) {
+        return failure(from["gear"], "at least one rarity has a weight");
+    }
+    return made;
+}
+
+auto read_rule(const json::cursor& from, std::span<const loot_table> tables) -> std::expected<loot_rule, std::string> {
+    constexpr std::array<std::string_view, 8> known{
+        "origin", "who", "rank", "tier", "floor", "region", "extra", "table",
+    };
+    if (const auto checked = known_only(from, known, "a loot rule"); !checked) {
+        return std::unexpected{checked.error()};
+    }
+
+    loot_rule made;
+    if (from["origin"].exists()) {
+        const auto origin = one_of(from["origin"], origin_names);
+        if (!origin) {
+            return std::unexpected{origin.error()};
+        }
+        made.origin = static_cast<loot_origin>(*origin);
+    }
+    if (from["rank"].exists()) {
+        const auto rank = one_of(from["rank"], rank_names);
+        if (!rank) {
+            return std::unexpected{rank.error()};
+        }
+        made.rank = static_cast<loot_rank>(*rank);
+    }
+    const std::array<std::pair<std::string_view, std::string*>, 2> names{{
+        {"who", &made.who},
+        {"region", &made.region},
+    }};
+    for (const auto& [name, into] : names) {
+        if (!from[name].exists()) {
+            continue;
+        }
+        const auto text = from[name].string();
+        if (!text) {
+            return std::unexpected{json::describe(text.error())};
+        }
+        *into = std::string{*text};
+    }
+    if (const auto tier = read_span(from["tier"], 1, item_tier_count, made.tier_from, made.tier_to); !tier) {
+        return std::unexpected{tier.error()};
+    }
+    if (const auto floor = read_span(from["floor"], 0, 9999, made.floor_from, made.floor_to); !floor) {
+        return std::unexpected{floor.error()};
+    }
+    if (from["extra"].exists()) {
+        const auto flag = from["extra"].boolean();
+        if (!flag) {
+            return std::unexpected{json::describe(flag.error())};
+        }
+        made.extra = *flag;
+    }
+
+    const auto table = from["table"].string();
+    if (!table) {
+        return std::unexpected{json::describe(table.error())};
+    }
+    const auto found = std::ranges::find(tables, *table, &loot_table::id);
+    if (found == tables.end()) {
+        return failure(from["table"], std::format("'{}' is not a loot table", *table));
+    }
+    made.table = static_cast<uint32>(found - tables.begin());
+    return made;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#добыча
+auto loot_catalog::parse(
+    std::string_view text, const item_catalog& items
+) -> std::expected<loot_catalog, std::string> {
+    const auto document = json::parse(text);
+    if (!document) {
+        return std::unexpected{json::describe(document.error())};
+    }
+    const json::cursor root{*document};
+
+    loot_catalog made;
+    if (root["gear"].exists()) {
+        constexpr std::array<std::string_view, 2> known{"class_share", "last_common_tier"};
+        if (const auto checked = known_only(root["gear"], known, "the gear rules"); !checked) {
+            return std::unexpected{checked.error()};
+        }
+        if (root["gear"]["class_share"].exists()) {
+            const auto share = root["gear"]["class_share"].number();
+            if (!share || *share < 0.0 || *share > 1.0) {
+                return failure(root["gear"]["class_share"], "a share from 0 to 1");
+            }
+            made.class_share_ = static_cast<float32>(*share);
+        }
+        if (root["gear"]["last_common_tier"].exists()) {
+            const auto tier = root["gear"]["last_common_tier"].integer();
+            if (!tier || *tier < 0 || *tier > static_cast<int64>(item_tier_count)) {
+                return failure(root["gear"]["last_common_tier"], std::format("a tier from 0 to {}", item_tier_count));
+            }
+            made.last_common_tier_ = static_cast<uint32>(*tier);
+        }
+    }
+
+    const auto tables = root["tables"].fields();
+    if (!tables) {
+        return std::unexpected{json::describe(tables.error())};
+    }
+    for (const auto& [id, described] : *tables) {
+        const auto listed = described.elements();
+        if (!listed) {
+            return std::unexpected{json::describe(listed.error())};
+        }
+        loot_table table;
+        table.id = std::string{id};
+        for (const json::cursor& one : *listed) {
+            auto entry = read_entry(one, items);
+            if (!entry) {
+                return std::unexpected{entry.error()};
+            }
+            table.entries.push_back(*entry);
+        }
+        made.tables_.push_back(std::move(table));
+    }
+
+    const auto rules = root["rules"].elements();
+    if (!rules) {
+        return std::unexpected{json::describe(rules.error())};
+    }
+    for (const json::cursor& one : *rules) {
+        auto rule = read_rule(one, made.tables_);
+        if (!rule) {
+            return std::unexpected{rule.error()};
+        }
+        made.rules_.push_back(std::move(*rule));
+    }
+    return made;
+}
+
+auto loot_catalog::load(
+    const std::filesystem::path& file, const item_catalog& items
+) -> std::expected<loot_catalog, std::string> {
+    std::ifstream stream{file, std::ios::binary};
+    if (!stream) {
+        return std::unexpected{std::format("cannot open {}", file.generic_string())};
+    }
+    const std::string text{std::istreambuf_iterator<char>{stream}, {}};
+    return parse(text, items);
+}
+
+// см. docs/ENGINE.md#правила-выбора
+auto loot_catalog::tables_for(
+    const loot_source& source, std::vector<uint32>& chosen
+) const -> void {
+    chosen.clear();
+    bool has_main = false;
+    for (const loot_rule& rule : rules_) {
+        if (!rule.suits(source) || (!rule.extra && has_main)) {
+            continue;
+        }
+        has_main = has_main || !rule.extra;
+        chosen.push_back(rule.table);
+    }
+}
+
+auto loot_catalog::roll(
+    const loot_source& source, const item_catalog& items, const class_gear* wearer, std::mt19937& dice,
+    std::vector<item>& into
+) const -> void {
+    std::vector<uint32> chosen;
+    tables_for(source, chosen);
+    for (const uint32 table : chosen) {
+        for (const loot_entry& entry : tables_[table].entries) {
+            if (entry.chance < 1.0f && !std::bernoulli_distribution{entry.chance}(dice)) {
+                continue;
+            }
+            uint32 count = std::uniform_int_distribution<uint32>{entry.least, entry.most}(dice);
+            if (entry.gear) {
+                for (; count > 0; --count) {
+                    roll_gear_(entry, source.tier, items, wearer, dice, into);
+                }
+                continue;
+            }
+            const uint32 stack = std::max(items.kind(entry.kind).stack, 1U);
+            while (count > 0) {
+                item made  = items.plain(entry.kind);
+                made.count = std::min(count, stack);
+                count     -= made.count;
+                into.push_back(made);
+            }
+        }
+    }
+}
+
+// см. docs/ENGINE.md#снаряжение-под-класс
+auto loot_catalog::roll_gear_(
+    const loot_entry& entry, uint32 tier, const item_catalog& items, const class_gear* wearer, std::mt19937& dice,
+    std::vector<item>& into
+) const -> void {
+    std::vector<uint32> fitting;
+    std::vector<uint32> foreign;
+    const auto kinds = items.kinds();
+    for (std::size_t index = 0; index < kinds.size(); ++index) {
+        const item_template& kind = kinds[index];
+        if (!kind.is_worn() || kind.slot == item_slot::back || kind.tier != tier) {
+            continue;
+        }
+        const bool fits = wearer == nullptr || wearer->allows(kind);
+        (fits ? fitting : foreign).push_back(static_cast<uint32>(index));
+    }
+    if (fitting.empty() && foreign.empty()) {
+        return;
+    }
+    const bool own = foreign.empty() ||
+        (!fitting.empty() && std::bernoulli_distribution{class_share_}(dice));
+    const std::vector<uint32>& pool = own ? fitting : foreign;
+    const uint32 kind = pool[std::uniform_int_distribution<std::size_t>{0, pool.size() - 1}(dice)];
+
+    auto rarity = static_cast<item_rarity>(
+        std::discrete_distribution<std::size_t>{entry.rarity_weights.begin(), entry.rarity_weights.end()}(dice)
+    );
+    if (rarity == item_rarity::common && tier > last_common_tier_) {
+        rarity = item_rarity::uncommon;
+    }
+    into.push_back(items.roll(kind, rarity, dice));
+}
+
+}  // namespace vw::game

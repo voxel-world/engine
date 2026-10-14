@@ -8,6 +8,7 @@ import vw.world;
 import :humanoid.body;
 import :humanoid.dodge;
 import :equipment;
+import :loot;
 import :moves.table;
 import :moves.sword;
 import :moves.shield;
@@ -98,6 +99,9 @@ struct fighter_recipe final {
     };
     // см. docs/ENGINE.md#смерть-и-попадание
     voxel innards = voxels::red[5];
+    // см. docs/ENGINE.md#выпадение-с-убитого
+    std::string_view kind;
+    loot_rank rank = loot_rank::common;
 };
 
 inline constexpr fighter_recipe skeleton_recipe{
@@ -120,6 +124,7 @@ inline constexpr fighter_recipe skeleton_recipe{
         .aims_at_zones  = false,
     },
     .innards = voxels::gray[16],
+    .kind    = "skeleton",
 };
 
 inline constexpr fighter_recipe skeleton_archer_recipe{
@@ -140,6 +145,7 @@ inline constexpr fighter_recipe skeleton_archer_recipe{
         .aims_at_zones  = false,
     },
     .innards = voxels::gray[16],
+    .kind    = "skeleton",
 };
 
 struct fighter_component final {
@@ -151,10 +157,20 @@ struct fighter_component final {
         return innards_;
     }
 
+    [[nodiscard]] auto get_kind() const -> std::string_view {
+        return kind_;
+    }
+
+    [[nodiscard]] auto get_rank() const -> loot_rank {
+        return rank_;
+    }
+
 private:
     friend class fighter_system;
 
     voxel innards_ = voxels::red[5];
+    std::string kind_;
+    loot_rank rank_ = loot_rank::common;
 
     loadout loadout_      = loadout::unarmed;
     float32 shield_block_ = 0.0f;

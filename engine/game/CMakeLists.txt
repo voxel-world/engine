@@ -13,6 +13,7 @@ target_sources(vw_game
             src/humanoid/dodge.cppm
             src/equipment/equipment.cppm
             src/items/items.cppm
+            src/loot/loot.cppm
             src/outfit/outfit.cppm
             src/interaction/interaction.cppm
             src/drops/drops.cppm
@@ -44,6 +45,7 @@ target_sources(vw_game
         src/humanoid/dodge.cpp
         src/equipment/equipment.cpp
         src/items/items.cpp
+        src/loot/loot.cpp
         src/outfit/outfit.cpp
         src/interaction/interaction.cpp
         src/drops/drops.cpp
