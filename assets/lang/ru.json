@@ -8,8 +8,6 @@
   "inventory.worn": "Надето",
   "inventory.bag": "Сумка",
   "inventory.stats": "Характеристики",
-  "inventory.wear": "Enter — надеть",
-  "inventory.take_off": "Enter — снять",
   "wear.not_for_class": "Не для этого класса",
   "wear.no_room": "В сумке нет места",
   "wear.not_worn": "Это не надевается",

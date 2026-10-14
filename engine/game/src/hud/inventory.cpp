@@ -323,7 +323,6 @@ auto draw_inventory(
 
     const item_entry* focused = nullptr;
     ui::rect focused_at{};
-    bool focused_is_worn = false;
 
     slots.begin(input);
     const auto slot_at = [&](vec2f origin, std::size_t columns, std::size_t index) {
@@ -420,7 +419,6 @@ auto draw_inventory(
 
     for (std::size_t index = 0; index < shown.worn.size(); ++index) {
         const ui::item_state state = cell(worn_slot(index), shown.worn[index], empty_icons[index]);
-        focused_is_worn            = focused_is_worn || (state.focused && shown.worn[index].kind != nullptr);
         if (state.chosen && shown.worn[index].kind != nullptr) {
             chosen.what = inventory_choice::kind::take_off;
             chosen.slot = static_cast<item_slot>(index);
@@ -489,9 +487,6 @@ auto draw_inventory(
     std::vector<card_line> card;
     if (focused != nullptr) {
         item_card_lines(skin, *focused, shown.cls, card);
-        if (focused->kind->is_worn()) {
-            card.push_back({std::string{word(focused_is_worn ? "inventory.take_off" : "inventory.wear")}, faint_text});
-        }
         if (!look.refusal.empty()) {
             card.push_back({std::string{word(look.refusal)}, refusal_text});
         }

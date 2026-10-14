@@ -11,7 +11,7 @@ namespace vw::game {
 namespace {
 
 constexpr float32 hint_from_left = 0.64f;
-constexpr float32 hint_from_top  = 0.34f;
+constexpr float32 hint_from_top  = 0.5f;
 constexpr float32 hint_line_gap = 3.0f;
 constexpr float32 hint_line     = 11.0f;
 constexpr color hint_key_text{250, 224, 136, 255};
