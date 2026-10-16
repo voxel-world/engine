@@ -121,6 +121,14 @@ auto read_combat_panel(
         card(ability_slot::first, "icon_volley", bow.volley_cost);
         card(ability_slot::second, "icon_pin", bow.pin_cost);
         card(ability_slot::third, "icon_backstep", bow.backstep_cost);
+        const auto* outfit = w.try_system<outfit_system>();
+        const auto kind    = outfit != nullptr ? outfit->catalog().arrow_kind() : std::nullopt;
+        if (kind && w.has<inventory_component>(fighter)) {
+            made.arrows = outfit->count_of(fighter, *kind);
+        }
+        if (const auto* bow_state = w.try_get<bow_moves_component>(fighter)) {
+            made.arrows_short = bow_state->get_dry_seconds_left() > 0.0f;
+        }
     }
 
     if (const auto ability = w.system<effects_system>().ability_of(fighter)) {
@@ -565,13 +573,32 @@ auto draw_combat_panel(
 
     const bool rage           = shown.resource == resource_kind::rage;
     const auto* resource_fill = skin.atlas->find(rage ? "fill_rage" : "fill_energy");
+    const ui::rect resource_at = screen.place(
+        ui::anchor::bottom, {bar_width, bar_height}, {bars_left + bar_part + group_gap + bar_centre, bars_lift}
+    );
     if (bar != nullptr && resource_fill != nullptr && has_resource) {
-        const ui::rect at = screen.place(
-            ui::anchor::bottom, {bar_width, bar_height}, {bars_left + bar_part + group_gap + bar_centre, bars_lift}
-        );
+        const ui::rect& at = resource_at;
         on.bar(*bar, *resource_fill, at, share(shown.resource_value, shown.resource_max));
         centred(pair_of(digits, shown.resource_value, shown.resource_max), at, {});
         sign_before(at, rage ? "icon_rage" : "icon_energy");
+    }
+
+    // см. docs/ui.md#счёт-стрел
+    if (shown.arrows && skin.glyphs != nullptr) {
+        const ui::rect& beside = has_resource ? resource_at : health_at;
+        float32 left           = beside.high.x + (group_gap * unit);
+        if (const auto* sign = skin.atlas->find("icon_arrows")) {
+            const vec2f size{unit * static_cast<float32>(sign->size.x), unit * static_cast<float32>(sign->size.y)};
+            const ui::rect room{{left, beside.low.y}, {left + size.x, beside.high.y}};
+            on.sprite(*sign, ui::place_in(room, ui::anchor::centre, size));
+            left += size.x + (sign_gap * unit);
+        }
+        const bool empty = *shown.arrows == 0 || shown.arrows_short;
+        const ui::text_style style{.fill = empty ? broken_guard : ui::plain_tint};
+        const std::string_view count = number(digits, static_cast<float32>(*shown.arrows));
+        const vec2f size             = on.measure(skin.glyphs->source(), count, style);
+        const ui::rect room{{left, beside.low.y}, {left + size.x, beside.high.y}};
+        on.text(*skin.glyphs, count, ui::place_in(room, ui::anchor::centre, size).low, style);
     }
 
     constexpr std::size_t weapon_slots = 3;

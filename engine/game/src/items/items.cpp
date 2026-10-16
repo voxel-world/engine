@@ -13,7 +13,6 @@ constexpr std::array<std::string_view, item_slot_count + 1> slot_names{
 constexpr std::array<std::string_view, item_rarity_count> rarity_names{"common", "uncommon", "rare"};
 constexpr std::array<std::string_view, 3> line_names{"none", "medium", "heavy"};
 constexpr std::array<std::string_view, 4> held_names{"none", "sword", "shield", "bow"};
-constexpr std::array<std::string_view, gear_class_count> class_names{"none", "warrior", "archer"};
 
 using outcome = std::expected<void, std::string>;
 
@@ -470,6 +469,7 @@ auto item_catalog::parse(
     if (made.kinds_.empty()) {
         return failure(root["items"], "the catalog holds no items");
     }
+    made.arrow_kind_ = made.find(arrow_item);
 
     if (const auto character = read_character(root["character"], made.character_); !character) {
         return std::unexpected{character.error()};
@@ -480,7 +480,7 @@ auto item_catalog::parse(
             return std::unexpected{json::describe(classes.error())};
         }
         for (const auto& [name, described] : *classes) {
-            const auto index = index_of(class_names, name);
+            const auto index = index_of(gear_class_names, name);
             if (!index || *index == 0) {
                 return failure(described, std::format("'{}' is not a class", name));
             }

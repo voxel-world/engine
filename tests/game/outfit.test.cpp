@@ -108,7 +108,35 @@ TEST_CASE("a class starts with its kit worn", "[game][outfit]") {
     CHECK(stand.view().kit().get_loadout() == game::loadout::bow);
     CHECK(stand.view().hands().has_bow());
     CHECK_FALSE(stand.view().hands().has_shield());
-    CHECK(stand.in_bag() == 2);
+    CHECK(stand.in_bag() == 3);
+    const uint32 arrows = *stand.items().arrow_kind();
+    CHECK(stand.outfit().count_of(stand.fighter, arrows) == 20);
+
+    REQUIRE(stand.outfit().spend(stand.fighter, arrows, 15));
+    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::archer);
+    CHECK(stand.outfit().count_of(stand.fighter, arrows) == 20);
+}
+
+// см. docs/ENGINE.md#расход-стрел
+TEST_CASE("arrows are spent from the smallest stack first", "[game][outfit]") {
+    wardrobe stand;
+    const uint32 arrows   = *stand.items().arrow_kind();
+    game::item few        = stand.items().plain(arrows);
+    few.count             = 3;
+    game::item full       = stand.items().plain(arrows);
+    full.count            = 20;
+    REQUIRE(stand.outfit().give(stand.fighter, full, 0) == 20);
+    REQUIRE(stand.outfit().give(stand.fighter, few, 1) == 3);
+    CHECK(stand.outfit().count_of(stand.fighter, arrows) == 23);
+
+    REQUIRE(stand.outfit().spend(stand.fighter, arrows, 4));
+    const auto bag = stand.world.get<game::inventory_component>(stand.fighter).get_bag();
+    CHECK_FALSE(bag[1].has_value());
+    REQUIRE(bag[0].has_value());
+    CHECK(bag[0]->count == 19);
+
+    CHECK_FALSE(stand.outfit().spend(stand.fighter, arrows, 20));
+    CHECK(stand.outfit().count_of(stand.fighter, arrows) == 19);
 }
 
 TEST_CASE("armour put on adds its numbers and taken off gives them back", "[game][outfit]") {
@@ -145,7 +173,7 @@ TEST_CASE("a class wears only its own line and weapons", "[game][outfit]") {
     REQUIRE_FALSE(heavy.has_value());
     CHECK(heavy.error() == game::wear_refusal::not_for_class);
     CHECK(stand.stats().armor == 0.0F);
-    CHECK(stand.in_bag() == 1);
+    CHECK(stand.in_bag() == 2);
 
     CHECK(stand.put_on("helmet_medium_1").has_value());
     CHECK(stand.stats().armor == 4.0F);

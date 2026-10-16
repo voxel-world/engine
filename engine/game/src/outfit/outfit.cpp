@@ -215,6 +215,46 @@ auto outfit_system::room_for(
     return std::min(room, given.count);
 }
 
+auto outfit_system::count_of(
+    ecs::entity fighter, uint32 kind
+) const -> uint32 {
+    const auto* bag = world_->try_get<inventory_component>(fighter);
+    if (bag == nullptr) {
+        return 0;
+    }
+    uint32 total = 0;
+    for (const auto& one : bag->get_bag()) {
+        total += one && one->kind == kind ? one->count : 0;
+    }
+    return total;
+}
+
+// см. docs/ENGINE.md#расход-стрел
+auto outfit_system::spend(
+    ecs::entity fighter, uint32 kind, uint32 count
+) -> bool {
+    auto* bag = world_->try_get<inventory_component>(fighter);
+    if (bag == nullptr || count_of(fighter, kind) < count) {
+        return false;
+    }
+    while (count > 0) {
+        std::optional<item>* smallest = nullptr;
+        for (auto& one : bag->slots_()) {
+            if (one && one->kind == kind && (smallest == nullptr || one->count < (*smallest)->count)) {
+                smallest = &one;
+            }
+        }
+        const uint32 taken = std::min((*smallest)->count, count);
+        (*smallest)->count -= taken;
+        count -= taken;
+        if ((*smallest)->count == 0) {
+            smallest->reset();
+        }
+    }
+    refresh(fighter);
+    return true;
+}
+
 auto outfit_system::discard(
     ecs::entity fighter, std::size_t bag_index
 ) -> std::optional<item> {
@@ -566,7 +606,18 @@ auto outfit_system::start_as(
         }
     }
     for (const uint32 kind_index : gear.kit) {
-        auto& worn = outfit->worn_[std::to_underlying(catalog_.kind(kind_index).slot)];
+        const item_template& kind = catalog_.kind(kind_index);
+        if (!kind.is_worn()) {
+            const uint32 full = std::max(kind.stack, 1U);
+            const uint32 held = count_of(fighter, kind_index);
+            if (held < full) {
+                item stack  = catalog_.plain(kind_index);
+                stack.count = full - held;
+                static_cast<void>(give_to_bag_(fighter, stack, std::nullopt));
+            }
+            continue;
+        }
+        auto& worn = outfit->worn_[std::to_underlying(kind.slot)];
         if (!worn) {
             worn = catalog_.plain(kind_index);
         }

@@ -136,6 +136,8 @@ private:
     };
 
     auto slide_off_small_supports_() -> void;
+    auto pick_up_kept_arrows_() -> void;
+    auto pin_(ecs::entity stuck, const item& thing) -> void;
     auto yield_to_walkers_() -> void;
     auto loot_slain_(ecs::entity slain, ecs::entity slayer) -> void;
     auto roll_(const loot_source& source, ecs::entity receiver) -> void;

@@ -115,6 +115,8 @@ public:
     auto grant(ecs::entity fighter) -> void;
     auto give(ecs::entity fighter, const item& given, std::optional<std::size_t> into = std::nullopt) -> uint32;
     [[nodiscard]] auto room_for(ecs::entity fighter, const item& given) const -> uint32;
+    [[nodiscard]] auto count_of(ecs::entity fighter, uint32 kind) const -> uint32;
+    auto spend(ecs::entity fighter, uint32 kind, uint32 count) -> bool;
     auto wear(ecs::entity fighter, std::size_t bag_index) -> outcome;
     auto take_off(ecs::entity fighter, item_slot slot, std::optional<std::size_t> into = std::nullopt) -> outcome;
     auto shift(ecs::entity fighter, std::size_t from, std::size_t to) -> bool;

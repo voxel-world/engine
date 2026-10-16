@@ -23,6 +23,7 @@
     "icon_health": {"rect": [108, 16, 11, 10]},
     "icon_rage": {"rect": [92, 104, 11, 14]},
     "icon_energy": {"rect": [104, 104, 9, 14]},
+    "icon_arrows": {"rect": [118, 0, 9, 14]},
     "icon_lock": {"rect": [114, 102, 9, 11]},
     "icon_weight": {"rect": [114, 114, 11, 11]},
     "arrow_left": {"rect": [0, 24, 6, 7]},

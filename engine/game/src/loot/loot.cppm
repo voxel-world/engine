@@ -43,6 +43,11 @@ struct loot_entry final {
     bool gear      = false;
     uint32 kind    = 0;
     std::array<float32, item_rarity_count> rarity_weights{1.0f, 0.0f, 0.0f};
+    std::array<std::optional<float32>, gear_class_count> class_chance{};
+
+    [[nodiscard]] auto chance_for(std::size_t wearer_class) const -> float32 {
+        return wearer_class < gear_class_count ? class_chance[wearer_class].value_or(chance) : chance;
+    }
 };
 
 struct loot_table final {
@@ -95,7 +100,7 @@ public:
 
     auto tables_for(const loot_source& source, std::vector<uint32>& chosen) const -> void;
     auto roll(
-        const loot_source& source, const item_catalog& items, const class_gear* wearer, std::mt19937& dice,
+        const loot_source& source, const item_catalog& items, std::size_t wearer_class, std::mt19937& dice,
         std::vector<item>& into
     ) const -> void;
 

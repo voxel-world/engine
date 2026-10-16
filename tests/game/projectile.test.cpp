@@ -72,9 +72,17 @@ struct range {
         }
     }
 
-    [[nodiscard]] auto loose(const vec3f& from, const vec3f& velocity, ecs::entity owner = {})
+    [[nodiscard]] auto loose(const vec3f& from, const vec3f& velocity, ecs::entity owner = {}, float32 keep = 1.0F)
         -> ecs::entity {
-        return shots().launch({.model = arrow, .position = from, .velocity = velocity, .owner = owner});
+        return shots().launch({
+            .model          = arrow,
+            .position       = from,
+            .velocity       = velocity,
+            .owner          = owner,
+            .leaves         = 0U,
+            .keep_in_ground = keep,
+            .keep_in_body   = keep,
+        });
     }
 
     [[nodiscard]] auto at(ecs::entity ent) const -> vec3f {
@@ -131,7 +139,8 @@ TEST_CASE("an arrow sticks in the first voxel on its way and stays there", "[gam
     REQUIRE_FALSE(r.seen.front().target.is_valid());
     REQUIRE(r.seen.front().velocity.x == Catch::Approx(600.0F));
     REQUIRE(r.shots().get_entity_hit_count() == 0);
-    REQUIRE(r.shots().get_stuck_count() == 1);
+    REQUIRE(stuck.is_kept());
+    REQUIRE(r.shots().get_stuck_count() == 0);
 
     const vec3f rested = r.at(shot);
     r.run_for(0.5F);
@@ -187,47 +196,87 @@ TEST_CASE("an arrow passes through whoever loosed it, held things included", "[g
     REQUIRE(r.at(shot).z > 150.0F);
 }
 
-TEST_CASE("arrows do not live forever: neither in flight nor stuck", "[game][projectile]") {
+TEST_CASE("an arrow does not fly forever", "[game][projectile]") {
     range r;
     r.shots().tuning().gravity_scale  = 0.0F;
     r.shots().tuning().flight_seconds = 0.3F;
-    r.shots().tuning().stuck_seconds  = 0.4F;
-    static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, ecs::spatial_layer::terrain));
-    r.tick();
 
-    const auto lost  = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 300.0F, 0.0F});
-    const auto stuck = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
-
+    const auto lost = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 300.0F, 0.0F});
     r.run_for(0.25F);
     REQUIRE(r.alive(lost));
-    REQUIRE(r.world.get<game::projectile_component>(stuck).is_stuck());
-
     r.run_for(0.1F);
     REQUIRE_FALSE(r.alive(lost));
-    REQUIRE(r.alive(stuck));
-
-    r.run_for(0.4F);
-    REQUIRE_FALSE(r.alive(stuck));
-    REQUIRE(r.shots().get_stuck_count() == 0);
 }
 
-TEST_CASE("only so many arrows stay stuck; the oldest go first", "[game][projectile]") {
+// см. docs/ENGINE.md#стрела-остаётся
+TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or in a body", "[game][projectile]") {
+    for (const bool in_body : {false, true}) {
+        range r;
+        r.shots().tuning().gravity_scale = 0.0F;
+        const ecs::spatial_layer_mask layer = in_body ? ecs::spatial_layer::character : ecs::spatial_layer::terrain;
+        static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, layer));
+        r.tick();
+
+        const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, {}, 0.0F);
+        std::size_t broken = 0;
+        vec3f broke_at{0.0F, 0.0F, 0.0F};
+        for (float32 elapsed = 0.0F; elapsed < 0.5F; elapsed += tick_seconds) {
+            r.tick();
+            for (const auto& gone : r.shots().broken()) {
+                ++broken;
+                broke_at = gone.placement * vec3f{0.5F, 0.5F, 4.0F};
+                CHECK(gone.model == r.arrow);
+                CHECK(gone.velocity.z == Catch::Approx(500.0F));
+            }
+        }
+        INFO("in a body " << in_body);
+        CHECK(r.seen.size() == 1);
+        CHECK(broken == 1);
+        CHECK(broke_at.z > 85.0F);
+        CHECK(broke_at.z < 97.0F);
+        CHECK_FALSE(r.alive(shot));
+        CHECK(r.shots().get_stuck_count() == 0);
+    }
+}
+
+TEST_CASE("an arrow kept in a body stays as long as the body does", "[game][projectile]") {
+    range r;
+    r.shots().tuning().gravity_scale = 0.0F;
+    static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, ecs::spatial_layer::character));
+    r.tick();
+
+    const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
+    r.run_for(60.0F);
+    REQUIRE(r.alive(shot));
+    CHECK(r.world.get<game::projectile_component>(shot).is_kept());
+    CHECK(r.shots().get_stuck_count() == 1);
+}
+
+TEST_CASE("only so many arrows stay in bodies; the oldest fall out first", "[game][projectile]") {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     r.shots().tuning().stuck_limit   = 3;
-    static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, ecs::spatial_layer::terrain));
+    static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, ecs::spatial_layer::character));
     r.tick();
 
     std::vector<ecs::entity> loosed;
+    std::size_t fell_out = 0;
     for (int32 index = 0; index < 5; ++index) {
         loosed.push_back(
             r.loose({static_cast<float32>(index) * 6.0F - 12.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F})
         );
-        r.run_for(0.3F);
+        for (float32 elapsed = 0.0F; elapsed < 0.3F; elapsed += tick_seconds) {
+            r.tick();
+            for (const auto& kept : r.shots().kept()) {
+                CHECK_FALSE(kept.pinned);
+                ++fell_out;
+            }
+        }
     }
 
     REQUIRE(r.shots().get_stuck_count() == 3);
     REQUIRE(r.shots().get_launched_count() == 5);
+    CHECK(fell_out == 2);
     REQUIRE_FALSE(r.alive(loosed[0]));
     REQUIRE_FALSE(r.alive(loosed[1]));
     REQUIRE(r.alive(loosed[2]));

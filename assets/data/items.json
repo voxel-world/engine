@@ -29,7 +29,7 @@
   },
   "classes": {
     "warrior": { "lines": ["heavy"], "holds": ["sword", "shield"], "kit": ["sword_1", "shield_1"] },
-    "archer": { "lines": ["medium"], "holds": ["bow"], "kit": ["bow_1"] }
+    "archer": { "lines": ["medium"], "holds": ["bow"], "kit": ["bow_1", "arrows"] }
   },
   "items": {
     "sword_1": { "slot": "weapon", "holds": "sword", "tier": 1, "damage": 10, "weight": 3,

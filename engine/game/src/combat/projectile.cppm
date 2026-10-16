@@ -16,7 +16,6 @@ class projectile_system;
 struct projectile_tuning final {
     float32 gravity_scale  = 0.4f;
     float32 flight_seconds = 6.0f;
-    float32 stuck_seconds  = 20.0f;
     float32 sink_units     = 4.0f;
     uint32 stuck_limit     = 32;
 };
@@ -28,6 +27,23 @@ struct projectile_launch final {
     ecs::entity owner;
     strike_weight weight;
     std::vector<ecs::hitbox> boxes;
+    std::optional<uint32> leaves;
+    float32 keep_in_ground = 0.0f;
+    float32 keep_in_body   = 0.0f;
+};
+
+// см. docs/ENGINE.md#стрела-остаётся
+struct projectile_kept final {
+    ecs::entity projectile;
+    vec3f at{0.0f, 0.0f, 0.0f};
+    uint32 kind = 0;
+    bool pinned = false;
+};
+
+struct projectile_broken final {
+    std::shared_ptr<asset::model> model;
+    mat4f placement = math::identity_matrix();
+    vec3f velocity{0.0f, 0.0f, 0.0f};
 };
 
 struct projectile_hit final {
@@ -73,6 +89,10 @@ struct projectile_component final {
         return weight_.stun_seconds > 0.0f;
     }
 
+    [[nodiscard]] auto is_kept() const -> bool {
+        return kept_;
+    }
+
 private:
     friend class projectile_system;
 
@@ -83,8 +103,12 @@ private:
     vec3f held_at_{0.0f, 0.0f, 0.0f};
     vec3f held_heading_{0.0f, 0.0f, 1.0f};
     strike_weight weight_;
-    float32 age_seconds_ = 0.0f;
-    bool stuck_          = false;
+    std::optional<uint32> leaves_;
+    float32 keep_in_ground_ = 0.0f;
+    float32 keep_in_body_   = 0.0f;
+    float32 age_seconds_    = 0.0f;
+    bool stuck_             = false;
+    bool kept_              = false;
 };
 
 class projectile_system final {
@@ -96,10 +120,17 @@ public:
     auto update(float32 delta_time) -> void;
 
     auto launch(const projectile_launch& shot) -> ecs::entity;
-    auto discard(ecs::entity projectile) -> void;
 
     [[nodiscard]] auto hits() const -> std::span<const projectile_hit> {
         return hits_;
+    }
+
+    [[nodiscard]] auto kept() const -> std::span<const projectile_kept> {
+        return kept_;
+    }
+
+    [[nodiscard]] auto broken() const -> std::span<const projectile_broken> {
+        return broken_;
     }
 
     [[nodiscard]] auto get_launched_count() const -> uint32 {
@@ -136,9 +167,11 @@ private:
     ) -> std::optional<projectile_hit>;
     [[nodiscard]] auto root_of_(ecs::entity ent) const -> ecs::entity;
     auto fly_(ecs::entity ent, projectile_component& shot, float32 delta_time) -> void;
-    auto hold_(ecs::entity ent, projectile_component& shot, float32 delta_time) -> void;
+    auto hold_(ecs::entity ent, projectile_component& shot) -> void;
     auto stick_(ecs::entity ent, projectile_component& shot, const projectile_hit& hit) -> void;
     auto drop_(ecs::entity ent) -> void;
+    auto let_go_(ecs::entity ent, const projectile_component& shot) -> void;
+    auto break_(ecs::entity ent, const vec3f& velocity) -> void;
 
     ecs::world* world_;
     projectile_tuning tuning_;
@@ -147,7 +180,10 @@ private:
     std::vector<oriented_box> target_boxes_;
     std::vector<ecs::entity> dropped_;
     std::vector<projectile_hit> hits_;
+    std::vector<projectile_kept> kept_;
+    std::vector<projectile_broken> broken_;
     std::deque<ecs::entity> stuck_;
+    std::mt19937 dice_{0xa7703e5dU};
     uint32 launched_count_   = 0;
     uint32 entity_hit_count_ = 0;
     uint32 flying_count_     = 0;

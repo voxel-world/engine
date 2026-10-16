@@ -154,6 +154,12 @@
         "particle": { "seconds": 1.6, "fade": 0.4, "size": 1.4, "bounce": 0.2, "slide": 0.5 }
       }
     ],
+    "arrow_break": [
+      {
+        "shape": "model", "step": 1, "speed": [10, 35], "lift": [10, 40], "stagger": 0.2,
+        "particle": { "seconds": 1.4, "fade": 0.5, "size": 1.0, "bounce": 0.25, "slide": 0.5 }
+      }
+    ],
     "dust_ring": [
       {
         "shape": "ring", "count": 40, "radius": 8, "speed": [40, 90], "lift": [5, 25], "swirl": 60,

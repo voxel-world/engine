@@ -39,6 +39,7 @@ enum class item_rarity : uint8 {
 };
 
 inline constexpr std::size_t item_rarity_count = 3;
+inline constexpr std::string_view arrow_item     = "arrows";
 inline constexpr std::size_t item_tier_count   = 5;
 
 struct showcase_part final {
@@ -106,6 +107,7 @@ struct character_rules final {
 };
 
 inline constexpr std::size_t gear_class_count = 3;
+inline constexpr std::array<std::string_view, gear_class_count> gear_class_names{"none", "warrior", "archer"};
 
 struct class_gear final {
     std::vector<armor_line> lines;
@@ -149,6 +151,10 @@ public:
 
     [[nodiscard]] auto find(std::string_view id) const -> std::optional<uint32>;
 
+    [[nodiscard]] auto arrow_kind() const -> std::optional<uint32> {
+        return arrow_kind_;
+    }
+
     [[nodiscard]] auto kinds() const -> std::span<const item_template> {
         return kinds_;
     }
@@ -178,6 +184,7 @@ private:
     item_rules rules_;
     character_rules character_;
     std::array<class_gear, gear_class_count> gear_;
+    std::optional<uint32> arrow_kind_;
 };
 
 [[nodiscard]] auto name_of(item_slot slot) -> std::string_view;

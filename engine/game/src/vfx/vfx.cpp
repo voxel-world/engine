@@ -270,6 +270,7 @@ vfx_system::vfx_system(
     stun_trail_  = catalog_.find("stun_trail");
     stun_burst_  = catalog_.find("stun_burst");
     arrow_dirt_  = catalog_.find("arrow_dirt");
+    arrow_break_ = catalog_.find("arrow_break");
     auras_[std::to_underlying(effect_kind::fury)]  = catalog_.find("fury_aura");
     auras_[std::to_underlying(effect_kind::focus)] = catalog_.find("focus_aura");
     loot_glows_[std::to_underlying(item_rarity::uncommon)] = catalog_.find("loot_glow_uncommon");
@@ -329,6 +330,12 @@ auto vfx_system::answer_arrows_() -> void {
                 }
             );
         }
+    }
+    if (!arrow_break_) {
+        return;
+    }
+    for (const projectile_broken& gone : world_->system<projectile_system>().broken()) {
+        shatter(*arrow_break_, *gone.model, gone.placement, {0.0f, 0.0f, 0.0f});
     }
 }
 
@@ -552,26 +559,6 @@ auto vfx_system::shatter_body_(
         gone.hidden.push_back(node);
     }
 
-    // см. docs/ENGINE.md#смерть-и-попадание
-    walk_.clear();
-    world_->for_each<projectile_component, ecs::transform_component, ecs::model_component>(
-        [&](ecs::entity arrow, const projectile_component& shot, const ecs::transform_component& placed,
-            const ecs::model_component& shown) {
-            if (shot.get_stuck_in() != fighter || !shown.has_model()) {
-                return;
-            }
-            if (death_) {
-                shatter(*death_, *shown.get_model(), ecs::model_matrix(placed, shown), push);
-            }
-            walk_.push_back(arrow);
-        }
-    );
-    auto& arrows = world_->system<projectile_system>();
-    for (const ecs::entity arrow : walk_) {
-        models.modify(arrow).set_visible(false);
-        arrows.discard(arrow);
-    }
-    walk_.clear();
     shattered_.push_back(std::move(gone));
 }
 

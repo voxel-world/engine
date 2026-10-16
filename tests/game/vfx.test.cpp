@@ -411,28 +411,58 @@ TEST_CASE("a stunning arrow leaves a trail of smoke and embers along its flight 
     CHECK(farthest - nearest > 30.0F);
 }
 
-TEST_CASE("arrows stuck in a body shatter with it instead of hanging in the air", "[game][vfx]") {
+// см. docs/ENGINE.md#стрела-остаётся
+TEST_CASE("an arrow that breaks crumbles into voxels where it struck", "[game][vfx]") {
+    duel fight;
+    const auto model = fight.assets.get_model("p_arrow", "root");
+    REQUIRE(model != nullptr);
+    auto& shots = fight.world.system<game::projectile_system>();
+    fight.pool().clear();
+    const auto arrow = shots.launch({
+        .model = model, .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
+    });
+    std::size_t broken = 0;
+    for (int32 tick = 0; tick < 30; ++tick) {
+        fight.world.update(1.0F / 60.0F);
+        broken += shots.broken().size();
+    }
+    CHECK(broken == 1);
+    CHECK_FALSE(fight.world.registry().alive(arrow));
+    CHECK(fight.pool().stats().alive >= 10);
+}
+
+TEST_CASE("an arrow kept in a body falls out when the body dies instead of crumbling with it", "[game][vfx]") {
     duel fight;
     const auto model = fight.assets.get_model("p_arrow", "root");
     REQUIRE(model != nullptr);
     auto& shots = fight.world.system<game::projectile_system>();
     const auto arrow = shots.launch({
         .model = model, .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
+        .leaves = 0U, .keep_in_body = 1.0F,
     });
     for (int32 tick = 0; tick < 30; ++tick) {
         fight.world.update(1.0F / 60.0F);
     }
     REQUIRE(fight.world.registry().alive(arrow));
     REQUIRE(fight.world.get<game::projectile_component>(arrow).get_stuck_in() == fight.bones);
-    REQUIRE_FALSE(fight.world.get<game::humanoid_component>(fight.bones).is_dead());
+    REQUIRE(fight.world.get<game::projectile_component>(arrow).is_kept());
 
-    const auto before  = fight.pool().stats().alive;
     const auto outcome = fight.strike(100.0F);
     REQUIRE(outcome.result == game::blow_result::killed);
-    CHECK(fight.pool().stats().alive > before);
-    CHECK_FALSE(fight.world.get<ecs::model_component>(arrow).is_visible());
 
-    fight.world.update(1.0F / 60.0F);
+    std::size_t fell_out = 0;
+    std::size_t broken   = 0;
+    for (int32 tick = 0; tick < 3; ++tick) {
+        fight.world.update(1.0F / 60.0F);
+        for (const auto& kept : shots.kept()) {
+            CHECK(kept.projectile == arrow);
+            CHECK_FALSE(kept.pinned);
+            ++fell_out;
+        }
+        broken += shots.broken().size();
+    }
+    CHECK(fell_out == 1);
+    CHECK(broken == 0);
     CHECK_FALSE(fight.world.registry().alive(arrow));
 
     const auto late = shots.launch({

@@ -123,6 +123,23 @@ ENERGY = [
     ".........",
 ]
 
+QUIVER = [
+    ".........",
+    "....W....",
+    "...SWs...",
+    "..SSWss..",
+    "....B....",
+    "....B....",
+    "....B....",
+    "....B....",
+    "....b....",
+    "...RbR...",
+    "..RRbRr..",
+    "..R.b.r..",
+    "....b....",
+    ".........",
+]
+
 LOCK = [
     ".........",
     "...SSS...",
@@ -333,6 +350,8 @@ def build(icon_folder):
     region("icon_rage", 92, 104, 11, 14)
     stamp(pixels, 104, 104, ENERGY, True)
     region("icon_energy", 104, 104, 9, 14)
+    stamp(pixels, 118, 0, QUIVER, True)
+    region("icon_arrows", 118, 0, 9, 14)
 
     stamp(pixels, 114, 102, LOCK, True)
     region("icon_lock", 114, 102, 9, 11)

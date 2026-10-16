@@ -74,6 +74,26 @@ auto lay_backpacks(ecs::world& world, ecs::entity player) -> void {
     }
 }
 
+auto render_arrow_count(ecs::world& world, ecs::entity player) -> void {
+    auto& outfit    = world.system<game::outfit_system>();
+    const auto kind = outfit.catalog().arrow_kind();
+    if (!kind || !world.has<game::inventory_component>(player)) {
+        return;
+    }
+    const auto held = static_cast<int32>(outfit.count_of(player, *kind));
+    int32 wanted    = held;
+    if (!ImGui::SliderInt("arrows in the bag", &wanted, 0, 100) || wanted == held) {
+        return;
+    }
+    if (wanted < held) {
+        static_cast<void>(outfit.spend(player, *kind, static_cast<uint32>(held - wanted)));
+        return;
+    }
+    game::item more = outfit.catalog().plain(*kind);
+    more.count      = static_cast<uint32>(wanted - held);
+    static_cast<void>(outfit.give(player, more));
+}
+
 auto render_input_panel(ecs::world& world, ecs::entity player) -> void {
     const auto* input = world.try_get<game::control_component>(player);
     if (input == nullptr) {
@@ -294,7 +314,6 @@ auto render_bow_panel(
     ImGui::SliderFloat("arrow gravity, share", &arrows.gravity_scale, 0.0f, 2.0f, "%.2f");
     ImGui::SliderFloat("arrow sinks in, units", &arrows.sink_units, 0.0f, 8.0f, "%.1f");
     ImGui::SliderFloat("arrow flies at most, s", &arrows.flight_seconds, 1.0f, 20.0f, "%.1f");
-    ImGui::SliderFloat("arrow stays stuck, s", &arrows.stuck_seconds, 1.0f, 120.0f, "%.0f");
 
     constexpr uint32 fewest_stuck = 1;
     constexpr uint32 most_stuck   = 256;
@@ -554,7 +573,8 @@ auto register_debug_panels(
     tool.add_panel(menu, "Camera", [&camera_controller] {
         render_camera_panel(camera_controller);
     });
-    tool.add_panel(menu, "Bow", [&world, tuning, &camera_controller] {
+    tool.add_panel(menu, "Bow", [&world, tuning, &camera_controller, player] {
+        render_arrow_count(world, player);
         render_bow_panel(world, tuning, camera_controller);
     });
     tool.add_panel(menu, "Input", [&world, player] { render_input_panel(world, player); });
@@ -616,7 +636,7 @@ auto render_debug_hud(
     ImGui::TextDisabled("Z   class ability");
     ImGui::TextDisabled("F1  cursor");
     ImGui::TextDisabled("F2  boxes and paths (%s)", show_colliders ? "on" : "off");
-    ImGui::TextDisabled("F3  armour of the class into the bag");
+    ImGui::TextDisabled("F3  armour of the class and arrows into the bag");
     ImGui::TextDisabled("F4  a random item into the bag");
     ImGui::TextDisabled("F5  throw a thing ahead, every third the debug loot");
     ImGui::TextDisabled("F6  everyone to posts, a fresh chest");

@@ -27,13 +27,24 @@ struct archer {
     asset::asset_storage assets{parser, library};
     ecs::entity player;
 
-    archer() {
+    explicit archer(bool with_bag = false) {
         assets.load_prefab("p_humanoid", asset::asset_ref{"prefabs/p_humanoid.vox"});
         assets.load_prefab("p_sword", asset::asset_ref{"prefabs/p_sword.vox"});
         assets.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
         assets.load_prefab("p_bow", asset::asset_ref{"prefabs/p_bow.vox"});
         assets.load_prefab("p_arrow", asset::asset_ref{"prefabs/p_arrow.vox"});
-        game::install_systems(world, assets);
+        if (with_bag) {
+            auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
+            REQUIRE(items.has_value());
+            for (const game::item_template& kind : items->kinds()) {
+                for (const std::string& piece : kind.prefabs) {
+                    assets.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
+                }
+            }
+            game::install_systems(world, assets, std::move(*items));
+        } else {
+            game::install_systems(world, assets);
+        }
         start_streaming_();
 
         player = world.system<game::fighter_system>().spawn();
@@ -42,8 +53,30 @@ struct archer {
         world.system<game::surface_placement_system>().place(player, {40.0F, 24.0F}, 1.0F);
 
         settle_();
-        world.system<game::fighter_system>().arm(player, game::loadout::bow);
+        if (with_bag) {
+            world.system<game::outfit_system>().grant(player);
+            world.system<game::fighter_system>().become(player, game::class_kind::archer);
+        } else {
+            world.system<game::fighter_system>().arm(player, game::loadout::bow);
+        }
         run_for(0.2F);
+    }
+
+    [[nodiscard]] auto arrows() -> uint32 {
+        auto& outfit = world.system<game::outfit_system>();
+        return outfit.count_of(player, *outfit.catalog().arrow_kind());
+    }
+
+    auto keep_arrows(uint32 count) -> void {
+        auto& outfit = world.system<game::outfit_system>();
+        const uint32 kind = *outfit.catalog().arrow_kind();
+        if (arrows() < count) {
+            game::item more = outfit.catalog().plain(kind);
+            more.count      = count - arrows();
+            REQUIRE(outfit.give(player, more) == more.count);
+            return;
+        }
+        REQUIRE(outfit.spend(player, kind, arrows() - count));
     }
 
     auto tick() -> void {
@@ -465,4 +498,95 @@ TEST_CASE("the second arrow in a row is drawn without lowering the bow", "[game]
     a.run_for(0.1F);
     REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
     REQUIRE(a.action_state() == "bow_redraw");
+}
+
+// см. docs/ENGINE.md#расход-стрел
+TEST_CASE("a shot takes one arrow from the bag and a dropped draw takes none", "[game][bow]") {
+    archer a{true};
+    REQUIRE(a.state().hands().has_bow());
+    REQUIRE(a.arrows() == 20);
+
+    a.pull(true);
+    a.run_for(0.4F);
+    a.mapper().key(keys::LEFT_SHIFT, true);
+    a.tick();
+    a.mapper().key(keys::LEFT_SHIFT, false);
+    a.pull(false);
+    a.run_for(1.5F);
+    REQUIRE(a.shots().get_launched_count() == 0);
+    CHECK(a.arrows() == 20);
+
+    a.pull(true);
+    a.run_for(1.2F);
+    a.pull(false);
+    REQUIRE(a.wait_for_arrow(1.0F) < 1.0F);
+    a.tick();
+    CHECK(a.shots().get_launched_count() == 1);
+    CHECK(a.arrows() == 19);
+}
+
+TEST_CASE("with no arrows in the bag the bow is not drawn", "[game][bow]") {
+    archer a{true};
+    a.keep_arrows(0);
+
+    a.pull(true);
+    a.run_for(0.4F);
+    CHECK(a.state().bow().get_bow_phase() == game::bow_phase::rest);
+    CHECK_FALSE(a.state().bow().has_nocked_arrow());
+    CHECK(a.state().bow().get_dry_count() == 1);
+    CHECK(a.state().bow().get_dry_seconds_left() > 0.0F);
+    a.pull(false);
+    a.run_for(1.0F);
+    CHECK(a.shots().get_launched_count() == 0);
+    CHECK(a.state().bow().get_dry_seconds_left() == 0.0F);
+}
+
+TEST_CASE("a draw is let down when the last arrow leaves the bag", "[game][bow]") {
+    archer a{true};
+    a.keep_arrows(1);
+
+    a.pull(true);
+    a.run_for(0.3F);
+    REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
+    a.keep_arrows(0);
+    a.tick();
+    CHECK(a.state().bow().get_bow_phase() == game::bow_phase::rest);
+    a.pull(false);
+    a.run_for(1.0F);
+    CHECK(a.shots().get_launched_count() == 0);
+}
+
+TEST_CASE("the volley looses what the bag holds, from the middle of its fan outwards", "[game][bow]") {
+    archer a{true};
+    const game::fighter_tuning tuning{a.world};
+    const uint32 volley = tuning.bow().volley_arrows;
+    REQUIRE(volley >= 3);
+    const float32 step = tuning.bow().volley_cone_degrees / static_cast<float32>(volley - 1);
+    a.keep_arrows(0);
+    a.run_for(0.3F);
+    const float32 energy = a.state().resource().get_value();
+
+    a.tap(keys::Q);
+    a.run_for(0.5F);
+    CHECK(a.state().bow().get_volley_count() == 0);
+    CHECK(a.state().bow().get_dry_count() == 1);
+    CHECK(a.state().resource().get_value() >= energy);
+
+    a.keep_arrows(2);
+    a.tap(keys::Q);
+    for (float32 waited = 0.0F; a.shots().get_launched_count() < 2 && waited < 1.0F; waited += tick_seconds) {
+        a.tick();
+    }
+    CHECK(a.state().bow().get_volley_count() == 1);
+    REQUIRE(a.shots().get_launched_count() == 2);
+    CHECK(a.arrows() == 0);
+
+    std::vector<vec3f> headings;
+    a.world.for_each<game::projectile_component>([&](ecs::entity, const game::projectile_component& shot) {
+        const vec3f flat{shot.get_velocity().x, 0.0F, shot.get_velocity().z};
+        headings.push_back(math::normalize(flat));
+    });
+    REQUIRE(headings.size() == 2);
+    const float32 apart = math::degrees(std::acos(std::clamp(math::dot(headings[0], headings[1]), -1.0F, 1.0F)));
+    CHECK(apart == Catch::Approx(step).margin(0.5F));
 }

@@ -83,7 +83,7 @@ auto read_span(const json::cursor& at, uint32 lowest, uint32 highest, uint32& fr
 }
 
 auto read_entry(const json::cursor& from, const item_catalog& items) -> std::expected<loot_entry, std::string> {
-    constexpr std::array<std::string_view, 4> known{"chance", "count", "item", "gear"};
+    constexpr std::array<std::string_view, 5> known{"chance", "class_chance", "count", "item", "gear"};
     if (const auto checked = known_only(from, known, "a loot entry"); !checked) {
         return std::unexpected{checked.error()};
     }
@@ -95,6 +95,23 @@ auto read_entry(const json::cursor& from, const item_catalog& items) -> std::exp
             return failure(from["chance"], "a chance above 0 and up to 1");
         }
         made.chance = static_cast<float32>(*chance);
+    }
+    if (from["class_chance"].exists()) {
+        const auto classes = from["class_chance"].fields();
+        if (!classes) {
+            return std::unexpected{json::describe(classes.error())};
+        }
+        for (const auto& [name, field] : *classes) {
+            const auto found = std::ranges::find(gear_class_names, name);
+            if (found == gear_class_names.end()) {
+                return failure(field, std::format("'{}' is not a class", name));
+            }
+            const auto chance = field.number();
+            if (!chance || *chance < 0.0 || *chance > 1.0) {
+                return failure(field, "a chance from 0 to 1");
+            }
+            made.class_chance[static_cast<std::size_t>(found - gear_class_names.begin())] = static_cast<float32>(*chance);
+        }
     }
     if (const auto count = read_span(from["count"], 1, 9999, made.least, made.most); !count) {
         return std::unexpected{count.error()};
@@ -298,14 +315,16 @@ auto loot_catalog::tables_for(
 }
 
 auto loot_catalog::roll(
-    const loot_source& source, const item_catalog& items, const class_gear* wearer, std::mt19937& dice,
+    const loot_source& source, const item_catalog& items, std::size_t wearer_class, std::mt19937& dice,
     std::vector<item>& into
 ) const -> void {
+    const class_gear* wearer = wearer_class != 0 ? &items.gear_of(wearer_class) : nullptr;
     std::vector<uint32> chosen;
     tables_for(source, chosen);
     for (const uint32 table : chosen) {
         for (const loot_entry& entry : tables_[table].entries) {
-            if (entry.chance < 1.0f && !std::bernoulli_distribution{entry.chance}(dice)) {
+            const float32 chance = entry.chance_for(wearer_class);
+            if (chance < 1.0f && !std::bernoulli_distribution{chance}(dice)) {
                 continue;
             }
             uint32 count = std::uniform_int_distribution<uint32>{entry.least, entry.most}(dice);

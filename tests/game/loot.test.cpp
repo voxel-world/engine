@@ -79,24 +79,24 @@ TEST_CASE("the first rule that suits gives the table and every extra rule adds i
     std::mt19937 dice{1};
     std::vector<game::item> got;
 
-    loot.roll({.who = "skeleton"}, items, nullptr, dice, got);
+    loot.roll({.who = "skeleton"}, items, 0, dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"cloth"});
     CHECK(got.front().count == 2);
 
     got.clear();
-    loot.roll({.who = "skeleton", .rank = game::loot_rank::elite}, items, nullptr, dice, got);
+    loot.roll({.who = "skeleton", .rank = game::loot_rank::elite}, items, 0, dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"iron"});
 
     got.clear();
-    loot.roll({.who = "zombie"}, items, nullptr, dice, got);
+    loot.roll({.who = "zombie"}, items, 0, dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"wood"});
 
     got.clear();
-    loot.roll({.who = "skeleton", .place = {.floor = 3}, .region = "rotten_marsh"}, items, nullptr, dice, got);
+    loot.roll({.who = "skeleton", .place = {.floor = 3}, .region = "rotten_marsh"}, items, 0, dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"cloth", "spark", "clot"});
 
     got.clear();
-    loot.roll({.origin = game::loot_origin::chest, .place = {.floor = 1}}, items, nullptr, dice, got);
+    loot.roll({.origin = game::loot_origin::chest, .place = {.floor = 1}}, items, 0, dice, got);
     CHECK(got.empty());
 }
 
@@ -107,7 +107,7 @@ TEST_CASE("a count above the stack limit falls as several stacks", "[game][loot]
     );
     std::mt19937 dice{1};
     std::vector<game::item> got;
-    loot.roll({}, items, nullptr, dice, got);
+    loot.roll({}, items, 0, dice, got);
     REQUIRE(got.size() == 3);
     CHECK(got[0].count == 5);
     CHECK(got[1].count == 5);
@@ -122,7 +122,7 @@ TEST_CASE("a chance decides how often an entry falls", "[game][loot]") {
     std::mt19937 dice{7};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 4000; ++turn) {
-        loot.roll({}, items, nullptr, dice, got);
+        loot.roll({}, items, 0, dice, got);
     }
     CHECK(static_cast<float32>(got.size()) / 4000.0F == Catch::Approx(0.25F).margin(0.03F));
 }
@@ -140,7 +140,7 @@ TEST_CASE("three quarters of the gear suit the class of the one it falls to", "[
         const game::class_gear& wearer = items.gear_of(cls);
         std::vector<game::item> got;
         for (int32 turn = 0; turn < 4000; ++turn) {
-            loot.roll({}, items, &wearer, dice, got);
+            loot.roll({}, items, cls, dice, got);
         }
         REQUIRE(got.size() == 4000);
         const auto own = std::ranges::count_if(got, [&](const game::item& one) {
@@ -164,7 +164,7 @@ TEST_CASE("the weights of an entry set how rare the gear is", "[game][loot]") {
     std::mt19937 dice{3};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 4000; ++turn) {
-        loot.roll({}, items, nullptr, dice, got);
+        loot.roll({}, items, 0, dice, got);
     }
     const auto green = std::ranges::count(got, game::item_rarity::uncommon, &game::item::rarity);
     CHECK(static_cast<float32>(green) / 4000.0F == Catch::Approx(0.4F).margin(0.03F));
@@ -178,7 +178,7 @@ TEST_CASE("gear of a tier nobody made falls as nothing", "[game][loot]") {
     );
     std::mt19937 dice{3};
     std::vector<game::item> got;
-    loot.roll({.tier = 5}, items, nullptr, dice, got);
+    loot.roll({.tier = 5}, items, 0, dice, got);
     CHECK(got.empty());
 }
 
@@ -199,4 +199,27 @@ TEST_CASE("loot rules with a mistake are refused with the place of it", "[game][
     refused(R"({ "tables": {}, "rules": [ { "table": "gone" } ] })", "not a loot table");
     refused(R"({ "tables": { "a": [] }, "rules": [ { "rank": "king", "table": "a" } ] })", "king");
     refused(R"({ "tables": { "a": [] }, "rules": [ { "tier": 9, "table": "a" } ] })", "1 to 5");
+    refused(R"({ "tables": { "a": [ { "item": "cloth", "class_chance": { "mage": 1 } } ] }, "rules": [] })", "mage");
+    refused(R"({ "tables": { "a": [ { "item": "cloth", "class_chance": { "archer": 3 } } ] }, "rules": [] })", "0 to 1");
+}
+
+// см. docs/ENGINE.md#добыча
+TEST_CASE("an entry may fall more often to one class than to the others", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = rules_from(
+        R"({ "tables": { "quiver": [ { "chance": 0.25, "class_chance": { "archer": 0.6 }, "item": "arrows" } ] },
+             "rules": [ { "table": "quiver" } ] })",
+        items
+    );
+    const auto share_for = [&](std::size_t cls) {
+        std::mt19937 dice{5};
+        std::vector<game::item> got;
+        for (int32 turn = 0; turn < 4000; ++turn) {
+            loot.roll({}, items, cls, dice, got);
+        }
+        return static_cast<float32>(got.size()) / 4000.0F;
+    };
+    CHECK(share_for(0) == Catch::Approx(0.25F).margin(0.03F));
+    CHECK(share_for(1) == Catch::Approx(0.25F).margin(0.03F));
+    CHECK(share_for(2) == Catch::Approx(0.6F).margin(0.03F));
 }

@@ -68,6 +68,8 @@ struct combat_panel final {
     float32 guard_share  = 0.0f;
     bool guard_shown     = false;
     bool guard_broken    = false;
+    std::optional<uint32> arrows;
+    bool arrows_short    = false;
 };
 
 [[nodiscard]] auto read_combat_panel(const ecs::world& w, ecs::entity fighter) -> combat_panel;

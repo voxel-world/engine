@@ -62,6 +62,9 @@ struct bow_tuning final {
     float32 backstep_multiplier          = 1.0f;
     float32 backstep_cost                = 15.0f;
     float32 backstep_cooldown_seconds    = 8.0f;
+    float32 arrow_keep_ground            = 0.5f;
+    float32 arrow_keep_body              = 0.3f;
+    float32 dry_flash_seconds            = 0.6f;
 };
 
 struct bow_moves_component final {
@@ -109,6 +112,14 @@ struct bow_moves_component final {
         return refused_count_;
     }
 
+    [[nodiscard]] auto get_dry_count() const -> uint32 {
+        return dry_count_;
+    }
+
+    [[nodiscard]] auto get_dry_seconds_left() const -> float32 {
+        return dry_seconds_;
+    }
+
 private:
     friend class bow_moves_system;
 
@@ -137,6 +148,8 @@ private:
     uint32 pin_count_          = 0;
     uint32 backstep_count_     = 0;
     uint32 refused_count_      = 0;
+    uint32 dry_count_          = 0;
+    float32 dry_seconds_       = 0.0f;
     bow_ability ability_       = bow_ability::none;
     bool ability_fired_        = false;
 };
@@ -190,6 +203,11 @@ private:
     auto unnock_(ecs::entity fighter) const -> void;
     auto loose_(ecs::entity fighter) const -> void;
     auto shoot_(ecs::entity fighter, float32 yaw_degrees, const strike_weight& weight) -> void;
+    [[nodiscard]] auto arrows_left_(ecs::entity fighter) const -> std::optional<uint32>;
+    [[nodiscard]] auto has_arrows_(ecs::entity fighter, uint32 wanted) const -> bool;
+    auto take_arrows_(ecs::entity fighter, uint32 wanted) const -> uint32;
+    [[nodiscard]] auto arrow_left_behind_() const -> std::optional<uint32>;
+    auto run_dry_(bow_moves_component& state) const -> void;
     auto cast_(
         ecs::entity ent, bow_moves_component& state, const input_frame& frame, bool free_hands,
         float32 delta_time

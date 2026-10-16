@@ -212,6 +212,7 @@ private:
     std::optional<uint32> stun_trail_;
     std::optional<uint32> stun_burst_;
     std::optional<uint32> arrow_dirt_;
+    std::optional<uint32> arrow_break_;
     float32 birth_age_ = 0.0f;
     std::vector<shattered_body> shattered_;
     std::vector<ecs::entity> walk_;

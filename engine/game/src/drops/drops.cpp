@@ -28,6 +28,7 @@ auto drop_system::update(float32) -> void {
             loot_slain_(outcome.target, outcome.attacker);
         }
     }
+    pick_up_kept_arrows_();
     resting_.clear();
     world_->for_each<
         dropped_component, ecs::rigid_body_component, ecs::transform_component, ecs::box_collider_component
@@ -141,6 +142,38 @@ auto drop_system::slide_off_small_supports_() -> void {
     }
 }
 
+// см. docs/ENGINE.md#стрела-остаётся
+auto drop_system::pick_up_kept_arrows_() -> void {
+    const auto* projectiles = world_->try_system<projectile_system>();
+    if (projectiles == nullptr) {
+        return;
+    }
+    const item_catalog& items = world_->system<outfit_system>().catalog();
+    for (const projectile_kept& one : projectiles->kept()) {
+        if (one.kind >= items.kinds().size()) {
+            continue;
+        }
+        if (one.pinned) {
+            pin_(one.projectile, items.plain(one.kind));
+        } else {
+            static_cast<void>(drop(one.at, items.plain(one.kind)));
+        }
+    }
+}
+
+auto drop_system::pin_(
+    ecs::entity stuck, const item& thing
+) -> void {
+    if (!world_->registry().alive(stuck) || !world_->has<projectile_component>(stuck)) {
+        return;
+    }
+    world_->modify(stuck).without<projectile_component>();
+    dropped_component lying;
+    lying.thing_ = thing;
+    world_->modify(stuck).with<dropped_component>(std::move(lying));
+    world_->system<interaction_system>().offer(stuck);
+}
+
 auto drop_system::pick_up(
     ecs::entity taker, ecs::entity dropped
 ) -> uint32 {
@@ -181,13 +214,12 @@ auto drop_system::loot_slain_(
 auto drop_system::roll_(
     const loot_source& source, ecs::entity receiver
 ) -> void {
-    const item_catalog& items = world_->system<outfit_system>().catalog();
-    const auto* cls           = receiver.is_valid() ? world_->try_get<class_component>(receiver) : nullptr;
-    const class_gear* wearer  = cls != nullptr && cls->get_kind() != class_kind::none
-        ? &items.gear_of(std::to_underlying(cls->get_kind()))
-        : nullptr;
+    const auto* cls = receiver.is_valid() ? world_->try_get<class_component>(receiver) : nullptr;
     looted_.clear();
-    loot_.roll(source, items, wearer, dice_, looted_);
+    loot_.roll(
+        source, world_->system<outfit_system>().catalog(),
+        cls != nullptr ? std::size_t{std::to_underlying(cls->get_kind())} : 0, dice_, looted_
+    );
 }
 
 auto drop_system::loot(

@@ -88,7 +88,11 @@ auto interaction_system::focus_of(
                 return;
             }
             const float32 reach = offered.get_reach() > 0.0f ? offered.get_reach() : tuning_.reach;
-            const vec3f gap     = placed.get_position() - from;
+            const vec3f spot    = placed.get_position();
+            const vec3f stands_by{
+                from.x, std::clamp(spot.y, from.y, from.y + tuning_.eye_height), from.z
+            };
+            const vec3f gap     = spot - stands_by;
             const float32 far   = math::dot(gap, gap);
             if (far > reach * reach) {
                 return;

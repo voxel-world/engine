@@ -869,6 +869,11 @@ auto arena_app::handle_key_press(
                         static_cast<void>(outfit.give(player_, items.plain(static_cast<uint32>(kind))));
                     }
                 }
+                if (const auto arrows = items.arrow_kind()) {
+                    game::item quiver = items.plain(*arrows);
+                    quiver.count      = items.kind(*arrows).stack;
+                    static_cast<void>(outfit.give(player_, quiver));
+                }
                 if (const auto potion = items.find("potion")) {
                     game::item potions = items.plain(*potion);
                     potions.count      = items.kind(*potion).pocket_stack;
