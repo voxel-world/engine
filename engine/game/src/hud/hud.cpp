@@ -45,7 +45,9 @@ constexpr float32 bars_lift  = slots_lift - slot_side - gap;
 constexpr color dimmed{150, 150, 164, 255};
 constexpr color absent{84, 84, 96, 255};
 constexpr color active_frame{250, 224, 136, 255};
-constexpr float32 class_slot_gap = 6.0f;
+constexpr float32 group_gap      = 10.0f;
+constexpr float32 sign_column    = 12.0f;
+constexpr float32 sign_gap       = 2.0f;
 constexpr color key_text{226, 222, 208, 255};
 constexpr color broken_guard{232, 96, 88, 255};
 constexpr color number_dealt{246, 248, 252, 255};
@@ -128,6 +130,16 @@ auto read_combat_panel(
         );
         made.abilities[std::to_underlying(ability_slot::class_ability)].active_left =
             w.get<effects_component>(fighter).get_seconds_left(ability->effect);
+    }
+
+    if (const auto* outfit = w.try_get<outfit_component>(fighter)) {
+        const item_catalog& items = w.system<outfit_system>().catalog();
+        made.pockets_open         = outfit->get_open_pockets();
+        for (std::size_t index = 0; index < outfit_component::pocket_count; ++index) {
+            if (const auto& held = outfit->get_pocket(index)) {
+                made.pockets[index] = {.kind = &items.kind(held->kind), .made = *held};
+            }
+        }
     }
 
     if (const auto* dodge = w.try_get<dodge_component>(fighter)) {
@@ -417,6 +429,38 @@ auto draw_game_menu(
     return button_column(on, skin, buttons, input, window, menu_pad + menu_title, rows);
 }
 
+// см. docs/ui.md#выбор-класса
+auto draw_class_choice(
+    ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
+    const class_choice_words& words
+) -> menu_choice {
+    if (skin.atlas == nullptr) {
+        return menu_choice::none;
+    }
+    const ui::screen& screen = on.shown();
+    const float32 unit       = screen.units(1.0f);
+    if (const auto* veil = skin.atlas->find("veil")) {
+        on.sprite(*veil, {{0.0f, 0.0f}, screen.extent});
+    }
+
+    const std::array<menu_row, 2> rows{{
+        {words.warrior, menu_choice::warrior},
+        {words.archer, menu_choice::archer},
+    }};
+    const float32 height  = (menu_pad * 2.0f) + menu_title + column_height(rows.size());
+    const ui::rect window = screen.place(ui::anchor::centre, {menu_width, height});
+    if (const auto* panel = skin.atlas->find("panel")) {
+        on.frame(*panel, window);
+    }
+    if (skin.glyphs != nullptr) {
+        const ui::text_style style{.fill = color{250, 224, 136, 255}};
+        const vec2f size = on.measure(skin.glyphs->source(), words.title, style);
+        const ui::rect head{window.low, {window.high.x, window.low.y + ((menu_pad + menu_title) * unit)}};
+        on.text(*skin.glyphs, words.title, ui::place_in(head, ui::anchor::centre, size, {0.0f, 2.0f * unit}).low, style);
+    }
+    return button_column(on, skin, buttons, input, window, menu_pad + menu_title, rows);
+}
+
 // см. docs/ui.md#экран-смерти
 auto draw_death_screen(
     ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
@@ -470,7 +514,7 @@ auto draw_crosshair(
 }
 
 auto draw_combat_panel(
-    ui::canvas& on, const hud_skin& skin, const combat_panel& shown
+    ui::canvas& on, const hud_skin& skin, const combat_panel& shown, const inventory_models& models
 ) -> void {
     if (skin.atlas == nullptr) {
         return;
@@ -493,12 +537,22 @@ auto draw_combat_panel(
     const auto share = [](float32 value, float32 most) { return most > 0.0f ? value / most : 0.0f; };
 
     number_buffer digits{};
-    const float32 bar_aside = (bar_width + gap) * 0.5f;
+    const float32 unit      = screen.units(1.0f);
     const bool has_resource = shown.resource != resource_kind::none;
+    const auto sign_before  = [&](const ui::rect& at, std::string_view name) {
+        if (const auto* sign = skin.atlas->find(name)) {
+            const vec2f size{unit * static_cast<float32>(sign->size.x), unit * static_cast<float32>(sign->size.y)};
+            on.sprite(*sign, ui::place_in(at, ui::anchor::left, size, {-size.x - (sign_gap * unit), 0.0f}));
+        }
+    };
 
-    const auto* health_fill = skin.atlas->find("fill_health");
+    const float32 bar_part   = sign_column + sign_gap + bar_width;
+    const float32 bars_left  = -(has_resource ? (bar_part * 2.0f) + group_gap : bar_part) * 0.5f;
+    const float32 bar_centre = sign_column + sign_gap + (bar_width * 0.5f);
+
+    const auto* health_fill  = skin.atlas->find("fill_health");
     const ui::rect health_at = screen.place(
-        ui::anchor::bottom, {bar_width, bar_height}, {has_resource ? -bar_aside : 0.0f, bars_lift}
+        ui::anchor::bottom, {bar_width, bar_height}, {bars_left + bar_centre, bars_lift}
     );
     if (bar != nullptr && health_fill != nullptr) {
         const ui::rect& at = health_at;
@@ -506,23 +560,42 @@ auto draw_combat_panel(
         const auto most   = static_cast<float32>(shown.max_health);
         on.bar(*bar, *health_fill, at, share(health, most));
         centred(pair_of(digits, health, most), at, {});
+        sign_before(at, "icon_health");
     }
 
-    const auto* resource_fill =
-        skin.atlas->find(shown.resource == resource_kind::rage ? "fill_rage" : "fill_energy");
+    const bool rage           = shown.resource == resource_kind::rage;
+    const auto* resource_fill = skin.atlas->find(rage ? "fill_rage" : "fill_energy");
     if (bar != nullptr && resource_fill != nullptr && has_resource) {
-        const ui::rect at = screen.place(ui::anchor::bottom, {bar_width, bar_height}, {bar_aside, bars_lift});
+        const ui::rect at = screen.place(
+            ui::anchor::bottom, {bar_width, bar_height}, {bars_left + bar_part + group_gap + bar_centre, bars_lift}
+        );
         on.bar(*bar, *resource_fill, at, share(shown.resource_value, shown.resource_max));
         centred(pair_of(digits, shown.resource_value, shown.resource_max), at, {});
+        sign_before(at, rage ? "icon_rage" : "icon_energy");
     }
 
-    const float32 unit = screen.units(1.0f);
+    constexpr std::size_t weapon_slots = 3;
+    const std::size_t pockets_shown    = std::min(shown.pockets_open, shown.pockets.size());
+    const bool class_shown = shown.abilities[std::to_underlying(ability_slot::class_ability)].held;
+    const auto run         = [](std::size_t count) {
+        return count == 0 ? 0.0f : (static_cast<float32>(count) * (slot_side + gap)) - gap;
+    };
+    const float32 pockets_run = pockets_shown > 0 ? run(pockets_shown) + group_gap : 0.0f;
+    const float32 row_left =
+        -(pockets_run + run(weapon_slots) + (class_shown ? group_gap + slot_side : 0.0f)) * 0.5f;
+    const auto slot_at = [&](float32 from_left) {
+        return screen.place(
+            ui::anchor::bottom, {slot_side, slot_side}, {row_left + from_left + (slot_side * 0.5f), slots_lift}
+        );
+    };
+
     for (std::size_t index = 0; index < shown.abilities.size(); ++index) {
         const ability_card& card = shown.abilities[index];
         const bool of_class      = index == std::to_underlying(ability_slot::class_ability);
-        const float32 aside      = ((static_cast<float32>(index) - 1.0f) * (slot_side + gap)) +
-            (of_class ? class_slot_gap : 0.0f);
-        const ui::rect at        = screen.place(ui::anchor::bottom, {slot_side, slot_side}, {aside, slots_lift});
+        const ui::rect at        = slot_at(
+            pockets_run +
+            (of_class ? run(weapon_slots) + group_gap : static_cast<float32>(index) * (slot_side + gap))
+        );
         const bool usable        = card.held && (card.is_active() || (card.affordable && !card.is_cooling()));
         if (!card.held && of_class) {
             continue;
@@ -574,6 +647,33 @@ auto draw_combat_panel(
         }
     }
 
+    const auto keycap_under = [&](const ui::rect& at, std::string_view key, bool usable) {
+        if (keycap == nullptr || skin.glyphs == nullptr || key.empty()) {
+            return;
+        }
+        const ui::text_style plain{.fill = usable ? key_text : dimmed, .outlined = false};
+        const float32 wide = std::max(
+            keycap_width, std::ceil(on.measure(skin.glyphs->source(), key, plain).x / unit) + 2.0f
+        );
+        const ui::rect cap = ui::place_in(
+            at, ui::anchor::bottom, {wide * unit, keycap_height * unit}, {0.0f, (keycap_height - keycap_overlap) * unit}
+        );
+        on.frame(*keycap, cap);
+        centred(key, cap, plain);
+    };
+    // см. docs/ui.md#карманы-в-панели
+    for (std::size_t index = 0; index < pockets_shown; ++index) {
+        const ui::rect at = slot_at(static_cast<float32>(index) * (slot_side + gap));
+        const bool filled = shown.pockets[index].kind != nullptr;
+        if (slot != nullptr) {
+            on.frame(*slot, at, filled ? ui::plain_tint : dimmed);
+        }
+        if (filled) {
+            draw_item_picture(on, skin, models, at, shown.pockets[index], {}, false);
+        }
+        keycap_under(at, skin.pocket_keys[index], filled);
+    }
+
     const auto* own_frame = skin.atlas->find("mark_bar");
     const auto* own_guard = skin.atlas->find("mark_guard");
     if (shown.guard_shown && own_frame != nullptr && own_guard != nullptr) {
@@ -582,17 +682,12 @@ auto draw_combat_panel(
             {0.0f, -(mark_height + own_guard_gap) * unit}
         );
         on.bar(*own_frame, *own_guard, at, shown.guard_share, shown.guard_broken ? broken_guard : ui::plain_tint);
-        if (const auto* sign = skin.atlas->find("icon_guard")) {
-            const vec2f size{unit * static_cast<float32>(sign->size.x), unit * static_cast<float32>(sign->size.y)};
-            on.sprite(*sign, ui::place_in(at, ui::anchor::left, size, {-size.x - (own_guard_gap * unit), 0.0f}));
-        }
+        sign_before(at, "icon_guard");
     }
 
     const bool recharging = shown.most_dodge_charges > 0 && shown.dodge_charges < shown.most_dodge_charges;
     if (pip != nullptr && pip_fill != nullptr && recharging) {
-        const ui::rect first = screen.place(
-            ui::anchor::bottom, {slot_side, slot_side}, {-(slot_side + gap), slots_lift}
-        );
+        const ui::rect first     = slot_at(0.0f);
         const ui::rect whole_bar = ui::place_in(
             first, ui::anchor::left, {dodge_length * unit, dodge_height * unit},
             {-(dodge_length + dodge_aside) * unit, 0.0f}

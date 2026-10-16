@@ -20,17 +20,19 @@ enum class input_action : uint8 {
     interact,
     inventory,
     compass,
-    loadout_melee,
-    loadout_bow,
+    pocket_1,
+    pocket_2,
+    pocket_3,
+    pocket_4,
 };
 
 inline constexpr std::size_t input_action_count =
-    std::to_underlying(input_action::loadout_bow) + 1;
+    std::to_underlying(input_action::pocket_4) + 1;
 
 inline constexpr std::array<std::string_view, input_action_count> input_action_names{
     "jump",      "sprint",    "attack",   "block",     "dodge",   "ability_1",
     "ability_2", "ability_3", "ability_class", "interact", "inventory", "compass",
-    "loadout_melee", "loadout_bow",
+    "pocket_1", "pocket_2", "pocket_3", "pocket_4",
 };
 
 [[nodiscard]] constexpr auto input_action_name(input_action action) -> std::string_view {

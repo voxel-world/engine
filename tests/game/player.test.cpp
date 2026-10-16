@@ -183,10 +183,9 @@ TEST_CASE("a standing attack strikes where the camera looks, not where the body 
         }
     };
 
-    g.mapper().key(keys::KEY_1, true);
+    g.world.system<game::fighter_system>().arm(player, game::loadout::melee);
     g.mapper().key(keys::W, true);
     run_for(1.0F);
-    g.mapper().key(keys::KEY_1, false);
     g.mapper().key(keys::W, false);
     run_for(1.0F);
     REQUIRE(state.hands().has_weapon());
@@ -223,9 +222,8 @@ TEST_CASE("an attack while moving strikes where the camera looks and steps there
         }
     };
 
-    g.mapper().key(keys::KEY_1, true);
+    g.world.system<game::fighter_system>().arm(player, game::loadout::melee);
     g.world.update(0.016F);
-    g.mapper().key(keys::KEY_1, false);
     run_for(0.5F);
 
     g.mapper().key(keys::D, true);
@@ -281,9 +279,8 @@ struct swordsman {
     const game::fighter_view state{g.world, player};
 
     swordsman() {
-        g.mapper().key(keys::KEY_1, true);
+        g.world.system<game::fighter_system>().arm(player, game::loadout::melee);
         tick();
-        g.mapper().key(keys::KEY_1, false);
         tick();
     }
 
@@ -549,34 +546,15 @@ TEST_CASE("the machines read the move in the body's own frame", "[game][player]"
     REQUIRE(board.get("dir_x") == Catch::Approx(0.0F).margin(1.0e-3F));
 }
 
-TEST_CASE("the weapon key takes the sword out and puts it away", "[game][player]") {
-    game_world g;
-    const auto player = g.spawn_controlled();
-
-    g.mapper().key(keys::KEY_1, true);
-    g.world.update(0.016F);
-    REQUIRE(game::fighter_view{g.world, player}.hands().has_weapon());
-
-    g.world.update(0.016F);
-    REQUIRE(game::fighter_view{g.world, player}.hands().has_weapon());
-
-    g.mapper().key(keys::KEY_1, false);
-    g.mapper().key(keys::KEY_1, true);
-    g.world.update(0.016F);
-    REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
-}
-
 TEST_CASE("a player still waiting for the ground ignores input", "[game][player]") {
     game_world g;
     const auto player = g.spawn_controlled();
     g.world.system<game::surface_placement_system>().place(player, {0.0F, 0.0F});
 
     g.mapper().key(keys::W, true);
-    g.mapper().key(keys::KEY_1, true);
     g.world.update(0.016F);
 
     const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
     REQUIRE(wish.x == 0.0F);
     REQUIRE(wish.z == 0.0F);
-    REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
 }

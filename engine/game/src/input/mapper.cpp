@@ -21,8 +21,10 @@ auto default_input_bindings() -> input_bindings {
                 {keys::F, input_action::interact},
                 {keys::TAB, input_action::inventory},
                 {keys::C, input_action::compass},
-                {keys::KEY_1, input_action::loadout_melee},
-                {keys::KEY_2, input_action::loadout_bow},
+                {keys::KEY_1, input_action::pocket_1},
+                {keys::KEY_2, input_action::pocket_2},
+                {keys::KEY_3, input_action::pocket_3},
+                {keys::KEY_4, input_action::pocket_4},
             },
         .button_actions =
             {

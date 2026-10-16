@@ -66,6 +66,7 @@ enum class overlay_kind : uint8 {
     menu,
     death,
     inventory,
+    class_choice,
 };
 
 class arena_app final : public gfx::app {
@@ -80,7 +81,6 @@ private:
     auto handle_key_press(plat::keyboard::keys key) -> void;
     auto load_assets() -> void;
     auto load_input_bindings_() -> void;
-    auto enable_class_keys_() -> void;
     auto forward_input_() -> void;
     auto set_mouse_captured_(bool captured) -> void;
     [[nodiscard]] auto is_player_placed_() const -> bool;
@@ -92,6 +92,7 @@ private:
     auto show_overlay_(overlay_kind wanted) -> void;
     auto draw_overlay_() -> void;
     auto respawn_player_() -> void;
+    auto start_as_(game::class_kind chosen) -> void;
     auto place_props_() -> void;
     auto place_chest_() -> void;
     auto show_interface_() -> void;
@@ -110,7 +111,7 @@ private:
 
     ecs::perlin_terrain_generator::params generator_params_;
     bool skeleton_worn_ = false;
-    bool skeletons_think_ = true;
+    bool skeletons_think_ = false;
     bool ground_staffed_  = false;
     int32 staffing_wait_  = 0;
     bool show_colliders_ = false;
@@ -132,6 +133,7 @@ private:
     vec2f ui_pointer_{0.0f, 0.0f};
     bool ui_pointer_moved_ = false;
     bool ui_pointer_held_  = false;
+    bool ui_alt_click_     = false;
     int32 ui_step_         = 0;
     bool ui_accept_        = false;
     overlay_kind overlay_  = overlay_kind::none;
@@ -142,6 +144,8 @@ private:
     std::string_view ui_refusal_;
     float32 ui_refusal_left_ = 0.0f;
     bool ui_stats_open_      = false;
+    std::size_t ui_stats_first_ = 0;
+    float32 ui_wheel_        = 0.0f;
     ecs::entity ui_chest_;
     ecs::entity chest_;
     ecs::entity chest_lid_;

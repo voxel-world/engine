@@ -54,6 +54,20 @@ auto covers(const ui::quad& one, vec2f low, vec2f high) -> bool {
     return one.low == low && one.high == high;
 }
 
+auto spread_of(const std::vector<ui::quad>& quads, vec2f sheet_low, vec2f sheet_high) -> ui::rect {
+    ui::rect over{{1.0e9F, 1.0e9F}, {-1.0e9F, -1.0e9F}};
+    for (const ui::quad& one : quads) {
+        const vec2f from{one.uv_low.x * 128.0F, one.uv_low.y * 128.0F};
+        const vec2f to{one.uv_high.x * 128.0F, one.uv_high.y * 128.0F};
+        if (one.sheet == ui::sheet_kind::atlas && from.x >= sheet_low.x && from.y >= sheet_low.y &&
+            to.x <= sheet_high.x && to.y <= sheet_high.y) {
+            over.low  = {std::min(over.low.x, one.low.x), std::min(over.low.y, one.low.y)};
+            over.high = {std::max(over.high.x, one.high.x), std::max(over.high.y, one.high.y)};
+        }
+    }
+    return over;
+}
+
 }  // namespace
 
 // см. docs/ui.md#нижняя-панель
@@ -140,8 +154,10 @@ TEST_CASE("the panel puts health left of the resource and slots under them", "[g
         return over;
     };
 
-    CHECK(spread({72.0F, 0.0F}, {76.0F, 10.0F}) == ui::rect{{261.0F, 304.0F}, {289.0F, 318.0F}});
-    CHECK(spread({80.0F, 0.0F}, {84.0F, 10.0F}) == ui::rect{{325.0F, 304.0F}, {379.0F, 318.0F}});
+    CHECK(spread({72.0F, 0.0F}, {76.0F, 10.0F}) == ui::rect{{258.0F, 304.0F}, {286.0F, 318.0F}});
+    CHECK(spread({80.0F, 0.0F}, {84.0F, 10.0F}) == ui::rect{{342.0F, 304.0F}, {396.0F, 318.0F}});
+    CHECK(spread_of(quads, {108.0F, 16.0F}, {119.0F, 26.0F}) == ui::rect{{242.0F, 306.0F}, {253.0F, 316.0F}});
+    CHECK(spread_of(quads, {92.0F, 104.0F}, {103.0F, 118.0F}) == ui::rect{{326.0F, 304.0F}, {337.0F, 318.0F}});
     CHECK(std::ranges::none_of(quads, [](const ui::quad& one) { return one.high.y > 360.0F; }));
     CHECK(std::ranges::none_of(quads, [](const ui::quad& one) { return one.sheet == ui::sheet_kind::glyphs; }));
 }
@@ -237,8 +253,29 @@ TEST_CASE("the own guard bar shows while the shield is up or worn", "[game][hud]
     const auto held = drawn(game::combat_panel{.max_health = 1, .guard_share = 0.5F, .guard_shown = true});
     CHECK(held.size() > calm.size());
     CHECK(std::ranges::any_of(held, [](const ui::quad& one) {
-        return covers(one, {291.0F, 296.0F}, {320.0F, 299.0F});
+        return covers(one, {298.0F, 296.0F}, {327.0F, 299.0F});
     }));
+}
+
+// см. docs/ui.md#карманы-в-панели
+TEST_CASE("open pockets stand left of the abilities and the whole row stays centred", "[game][hud]") {
+    game::combat_panel shown;
+    shown.max_health = 1;
+    for (auto& card : shown.abilities) {
+        card.held = true;
+    }
+    const auto row = [&](std::size_t open) {
+        shown.pockets_open = open;
+        return spread_of(drawn(shown), {24.0F, 0.0F}, {48.0F, 24.0F});
+    };
+
+    CHECK(row(0) == ui::rect{{263.0F, 324.0F}, {377.0F, 348.0F}});
+    CHECK(row(1) == ui::rect{{246.0F, 324.0F}, {394.0F, 348.0F}});
+    CHECK(row(2) == ui::rect{{232.0F, 324.0F}, {408.0F, 348.0F}});
+    CHECK(row(4) == ui::rect{{204.0F, 324.0F}, {436.0F, 348.0F}});
+
+    shown.abilities[std::to_underlying(game::ability_slot::class_ability)].held = false;
+    CHECK(row(1) == ui::rect{{263.0F, 324.0F}, {377.0F, 348.0F}});
 }
 
 TEST_CASE("a mark sits over the creature on the screen, shield under health", "[game][hud]") {
@@ -409,4 +446,26 @@ TEST_CASE("the game menu resumes, switches the language or quits", "[game][hud]"
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::language);
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::quit);
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::resume);
+}
+
+// см. docs/ui.md#выбор-класса
+TEST_CASE("the class choice offers the warrior and the archer and nothing else", "[game][hud]") {
+    std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
+    const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    const auto atlas = *ui::atlas::parse(layout);
+    const game::hud_skin skin{.atlas = &atlas};
+    const game::class_choice_words words{.title = "Choose", .warrior = "Warrior", .archer = "Archer"};
+    constexpr vec2f nowhere{-50.0F, -50.0F};
+
+    ui::menu buttons;
+    ui::canvas canvas;
+    const auto pass = [&](const ui::menu_input& input) {
+        canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+        return game::draw_class_choice(canvas, skin, buttons, input, words);
+    };
+
+    CHECK(pass({.pointer = nowhere}) == game::menu_choice::none);
+    CHECK(pass({.pointer = nowhere, .accept = true}) == game::menu_choice::warrior);
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::archer);
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::warrior);
 }

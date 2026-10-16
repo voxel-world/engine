@@ -12,8 +12,10 @@
     "interact": ["f"],
     "inventory": ["tab"],
     "compass": ["c"],
-    "loadout_melee": ["1"],
-    "loadout_bow": ["2"]
+    "pocket_1": ["1"],
+    "pocket_2": ["2"],
+    "pocket_3": ["3"],
+    "pocket_4": ["4"]
   },
   "move": {
     "forward": ["w"],

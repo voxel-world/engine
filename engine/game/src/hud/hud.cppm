@@ -39,7 +39,23 @@ struct ability_card final {
     }
 };
 
+// см. docs/ui.md#экран-снаряжения
+struct item_entry final {
+    const item_template* kind = nullptr;
+    item made;
+};
+
+// см. docs/ui.md#витрина
+struct inventory_models final {
+    std::span<const showcase_shape> shapes;
+    std::vector<showcase_piece>* pieces = nullptr;
+    float32 spin_degrees                = 0.0f;
+    const showcase_shape* doll          = nullptr;
+};
+
 struct combat_panel final {
+    std::array<item_entry, outfit_component::pocket_count> pockets{};
+    std::size_t pockets_open = 0;
     int32 health            = 0;
     int32 max_health        = 0;
     resource_kind resource  = resource_kind::none;
@@ -60,12 +76,15 @@ struct hud_skin final {
     const ui::atlas* atlas  = nullptr;
     ui::glyph_sheet* glyphs = nullptr;
     std::array<std::string_view, ability_slot_count> keys{"Q", "E", "R", "Z"};
+    std::array<std::string_view, outfit_component::pocket_count> pocket_keys{"1", "2", "3", "4"};
     std::string_view blocked_word = "block";
     std::string_view interact_key = "F";
     const ui::text_table* words   = nullptr;
 };
 
-auto draw_combat_panel(ui::canvas& on, const hud_skin& skin, const combat_panel& shown) -> void;
+auto draw_combat_panel(
+    ui::canvas& on, const hud_skin& skin, const combat_panel& shown, const inventory_models& models = {}
+) -> void;
 
 // см. docs/ui.md#полосы-над-существами
 struct creature_mark final {
@@ -129,6 +148,8 @@ enum class menu_choice : uint8 {
     language,
     respawn,
     quit,
+    warrior,
+    archer,
 };
 
 struct menu_words final {
@@ -143,6 +164,18 @@ struct menu_words final {
     const menu_words& words
 ) -> menu_choice;
 
+// см. docs/ui.md#выбор-класса
+struct class_choice_words final {
+    std::string_view title;
+    std::string_view warrior;
+    std::string_view archer;
+};
+
+[[nodiscard]] auto draw_class_choice(
+    ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
+    const class_choice_words& words
+) -> menu_choice;
+
 // см. docs/ui.md#экран-смерти
 struct death_words final {
     std::string_view title;
@@ -155,14 +188,10 @@ struct death_words final {
     const death_words& words, float32 shown_share = 1.0f
 ) -> menu_choice;
 
-// см. docs/ui.md#экран-снаряжения
-struct item_entry final {
-    const item_template* kind = nullptr;
-    item made;
-};
-
 struct inventory_view final {
     std::array<item_entry, item_slot_count> worn{};
+    std::array<item_entry, outfit_component::pocket_count> pockets{};
+    std::size_t pockets_open = 0;
     std::array<item_entry, inventory_component::most_slots> bag{};
     std::array<item_entry, chest_component::slots> chest{};
     std::size_t bag_open   = 0;
@@ -176,22 +205,16 @@ struct inventory_view final {
     float32 crit_chance    = 0.0f;
     float32 load           = 0.0f;
     float32 capacity       = 0.0f;
+    float32 loaded_from    = 0.0f;
     float32 pace           = 1.0f;
     float32 vitality       = 0.0f;
     bool is_open           = false;
 };
 
-// см. docs/ui.md#витрина
-struct inventory_models final {
-    std::span<const showcase_shape> shapes;
-    std::vector<showcase_piece>* pieces = nullptr;
-    float32 spin_degrees                = 0.0f;
-    const showcase_shape* doll          = nullptr;
-};
-
 struct inventory_look final {
     std::string_view refusal;
-    bool stats_open = false;
+    bool stats_open         = false;
+    std::size_t stats_first = 0;
     inventory_models models;
 };
 
@@ -202,6 +225,7 @@ struct inventory_cell final {
         worn,
         bag,
         chest,
+        pocket,
     };
 
     place where       = place::none;
@@ -225,10 +249,11 @@ struct inventory_choice final {
     item_slot slot        = item_slot::head;
     inventory_cell from;
     inventory_cell to;
+    std::size_t stats_first = 0;
 };
 
 inline constexpr std::size_t inventory_cell_count =
-    item_slot_count + 1 + inventory_component::most_slots + chest_component::slots;
+    item_slot_count + 1 + outfit_component::pocket_count + inventory_component::most_slots + chest_component::slots;
 
 [[nodiscard]] auto read_inventory(const ecs::world& w, ecs::entity fighter, ecs::entity chest = ecs::invalid_entity)
     -> inventory_view;
@@ -269,5 +294,14 @@ auto draw_pickup_hint(ui::canvas& on, const hud_skin& skin, const pickup_hint& h
     ui::canvas& on, const hud_skin& skin, ui::menu& slots, const ui::menu_input& input,
     const inventory_view& shown, const inventory_look& look = {}
 ) -> inventory_choice;
+
+}  // namespace vw::game
+
+namespace vw::game {
+
+auto draw_item_picture(
+    ui::canvas& on, const hud_skin& skin, const inventory_models& models, const ui::rect& at, const item_entry& held,
+    std::string_view hint, bool spinning
+) -> void;
 
 }  // namespace vw::game

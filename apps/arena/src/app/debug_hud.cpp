@@ -55,6 +55,25 @@ auto bound_inputs(const game::input_bindings& bindings, game::input_action actio
     return out;
 }
 
+auto lay_backpacks(ecs::world& world, ecs::entity player) -> void {
+    const auto* feet = world.try_get<ecs::transform_component>(player);
+    if (feet == nullptr) {
+        return;
+    }
+    const game::item_catalog& catalog = world.system<game::outfit_system>().catalog();
+    const vec3f ahead  = math::rotation_matrix(feet->get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
+    const vec3f aside{ahead.z, 0.0f, -ahead.x};
+    float32 offset = 0.0f;
+    for (uint32 index = 0; index < catalog.kinds().size(); ++index) {
+        if (catalog.kind(index).slot != game::item_slot::back) {
+            continue;
+        }
+        const vec3f at = feet->get_position() + (ahead * 30.0f) + (aside * offset) + vec3f{0.0f, 10.0f, 0.0f};
+        static_cast<void>(world.system<game::drop_system>().drop(at, catalog.plain(index)));
+        offset += 14.0f;
+    }
+}
+
 auto render_input_panel(ecs::world& world, ecs::entity player) -> void {
     const auto* input = world.try_get<game::control_component>(player);
     if (input == nullptr) {
@@ -550,6 +569,19 @@ auto register_debug_panels(
     tool.add_panel(menu, "Body", [&world, player, &camera_controller] {
         render_body_panel(world, player, camera_controller);
     });
+    tool.add_panel(menu, "Pockets", [&world, player] {
+        const auto* outfit = world.try_get<game::outfit_component>(player);
+        if (outfit == nullptr) {
+            return;
+        }
+        auto open = static_cast<int32>(outfit->get_open_pockets());
+        if (ImGui::SliderInt("open", &open, 1, static_cast<int32>(game::outfit_component::pocket_count))) {
+            world.system<game::outfit_system>().open_pockets(player, static_cast<std::size_t>(open));
+        }
+        if (ImGui::Button("lay backpacks")) {
+            lay_backpacks(world, player);
+        }
+    });
 }
 
 auto render_debug_hud(
@@ -594,8 +626,7 @@ auto render_debug_hud(
     ImGui::TextDisabled("F10 reload the interface atlas");
     ImGui::TextDisabled("F12 trial effects: death, hit, sparks, dust");
     ImGui::TextDisabled("F11 interface language");
-    ImGui::TextDisabled("1   warrior");
-    ImGui::TextDisabled("2   archer");
+    ImGui::TextDisabled("1-4 pockets");
     ImGui::TextDisabled("Debug Tool > %.*s", static_cast<int>(game_menu.size()), game_menu.data());
     ImGui::Separator();
 

@@ -188,40 +188,6 @@ auto fighter_system::become(
     }
 }
 
-auto fighter_system::update(float32) -> void {
-    arming_.clear();
-
-    world_->for_each<fighter_component, control_component>(
-        [&](ecs::entity ent, const fighter_component& state, const control_component& input) {
-            if (world_->has<surface_placement_component>(ent)) {
-                return;
-            }
-
-            const auto& frame = input.get_frame();
-            const auto* own   = world_->try_get<class_component>(ent);
-            const auto current = own != nullptr ? own->get_kind() : class_kind::none;
-            const auto asked   = [&](input_action key, loadout arms, class_kind cls) {
-                if (!frame.was_pressed(key)) {
-                    return;
-                }
-                if (keys_pick_class_ && current != cls) {
-                    arming_.push_back({ent, arms, cls});
-                } else if (!world_->has<outfit_component>(ent)) {
-                    arming_.push_back({ent, state.loadout_ == arms ? loadout::unarmed : arms});
-                }
-            };
-            asked(input_action::loadout_melee, loadout::melee, class_kind::warrior);
-            asked(input_action::loadout_bow, loadout::bow, class_kind::archer);
-        }
-    );
-
-    for (const auto& pending : arming_) {
-        if (pending.cls != class_kind::none) {
-            become(pending.fighter, pending.cls);
-        } else {
-            arm(pending.fighter, pending.wanted);
-        }
-    }
-}
+auto fighter_system::update(float32) -> void {}
 
 }  // namespace vw::game

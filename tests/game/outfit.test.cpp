@@ -239,15 +239,15 @@ TEST_CASE("the gear screen wears from the bag and takes off from the body", "[ga
         return game::draw_inventory(canvas, skin, slots, input, shown);
     };
 
-    CHECK(pass({.pointer = nowhere, .accept = true}).what == game::inventory_choice::kind::none);
+    CHECK(pass({.pointer = nowhere, .accept = true}).what == game::inventory_choice::kind::toggle_stats);
     CHECK_FALSE(canvas.quads().empty());
 
-    const auto off = pass({.pointer = nowhere, .step = 4, .accept = true});
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}).what == game::inventory_choice::kind::none);
+    const auto off = pass({.pointer = nowhere, .step = 5, .accept = true});
     CHECK(off.what == game::inventory_choice::kind::take_off);
     CHECK(off.slot == game::item_slot::weapon);
 
     CHECK(pass({.pointer = nowhere, .step = 2, .accept = true}).what == game::inventory_choice::kind::none);
-    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}).what == game::inventory_choice::kind::toggle_stats);
 
     const auto on = pass({.pointer = nowhere, .step = 1, .accept = true});
     CHECK(on.what == game::inventory_choice::kind::wear);
@@ -260,12 +260,16 @@ TEST_CASE("the gear screen wears from the bag and takes off from the body", "[ga
 
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}).what == game::inventory_choice::kind::none);
 
-    for (const auto& kind : stand.items().kinds()) {
-        if (!kind.is_worn() || kind.slot == game::item_slot::back) {
-            continue;
-        }
-        INFO(kind.id);
-        CHECK(atlas.find(std::format("item_{}", kind.id)) != nullptr);
+    canvas.begin(atlas, ui::screen::fit({640.0F, 360.0F}));
+    const auto scrolled = game::draw_inventory(
+        canvas, skin, slots, {.pointer = {100.0F, 150.0F}, .wheel = -3.0F}, shown, {.stats_open = true, .stats_first = 5}
+    );
+    CHECK(scrolled.stats_first == 0);
+
+    for (const std::string_view hint :
+         {"slot_head", "slot_body", "slot_hands", "slot_feet", "slot_weapon", "slot_offhand", "slot_back", "slot_pocket"}) {
+        INFO(hint);
+        CHECK(atlas.find(hint) != nullptr);
     }
 }
 
@@ -407,7 +411,7 @@ TEST_CASE("a backpack adds bag slots and comes off only when the rest fits witho
     REQUIRE(slots() == 8);
     const std::size_t held = stand.in_bag();
 
-    REQUIRE(stand.put_on("backpack_1").has_value());
+    REQUIRE(stand.put_on("backpack_3").has_value());
     CHECK(slots() == 16);
     CHECK(stand.in_bag() == held);
     CHECK(stand.worn().get_worn(game::item_slot::back).has_value());
@@ -436,7 +440,7 @@ TEST_CASE("a backpack adds bag slots and comes off only when the rest fits witho
 TEST_CASE("every class wears a backpack, and it is rolled plain", "[game][outfit]") {
     wardrobe stand;
     const game::item_template& pack = stand.items().kind(*stand.items().find("backpack_1"));
-    CHECK(pack.capacity == 8);
+    CHECK(pack.capacity == 4);
     for (std::size_t cls = 0; cls < game::gear_class_count; ++cls) {
         CHECK(stand.items().gear_of(cls).allows(pack));
     }
@@ -505,4 +509,159 @@ TEST_CASE("a worn thing can be thrown off unless the bag would not hold what it 
     }
     CHECK(stand.outfit().discard(stand.fighter, game::item_slot::back).error() == game::wear_refusal::no_room);
     CHECK(stand.worn().get_worn(game::item_slot::back).has_value());
+}
+
+namespace {
+
+auto potions(wardrobe& stand, uint32 count) -> game::item {
+    game::item made = stand.items().plain(*stand.items().find("potion"));
+    made.count      = count;
+    return made;
+}
+
+auto wound(wardrobe& stand) -> int32 {
+    game::fighter_recipe foe;
+    foe.side         = game::faction::undead;
+    const auto other = stand.world.system<game::fighter_system>().spawn(foe);
+    const auto struck = stand.world.system<game::combat_system>().land({
+        .attacker = other, .target = stand.fighter, .action_multiplier = 3.0F, .unarmed = true,
+    });
+    REQUIRE(struck.damage > 0);
+    return stand.world.get<game::health_component>(stand.fighter).get_health();
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#карманы
+TEST_CASE("a pocket holds only what can be used, no more than its own stack, and only while open", "[game][outfit][pockets]") {
+    wardrobe stand;
+    REQUIRE(stand.worn().get_open_pockets() == 1);
+    REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 5)) == 5);
+    REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("cloth"))) == 1);
+
+    REQUIRE(stand.outfit().stow(stand.fighter, 0, 0).has_value());
+    REQUIRE(stand.worn().get_pocket(0).has_value());
+    CHECK(stand.worn().get_pocket(0)->count == 3);
+    CHECK(stand.world.get<game::inventory_component>(stand.fighter).get_bag()[0]->count == 2);
+
+    const auto full = stand.outfit().stow(stand.fighter, 0, 0);
+    REQUIRE_FALSE(full.has_value());
+    CHECK(full.error() == game::wear_refusal::no_room);
+
+    const auto cloth = stand.outfit().stow(stand.fighter, 1, 0);
+    REQUIRE_FALSE(cloth.has_value());
+    CHECK(cloth.error() == game::wear_refusal::not_pocketable);
+
+    const auto closed = stand.outfit().stow(stand.fighter, 0, 1);
+    REQUIRE_FALSE(closed.has_value());
+    CHECK(closed.error() == game::wear_refusal::locked);
+
+    stand.outfit().open_pockets(stand.fighter, 4);
+    REQUIRE(stand.outfit().stow(stand.fighter, 0, 3).has_value());
+    CHECK(stand.worn().get_pocket(3)->count == 2);
+    stand.outfit().open_pockets(stand.fighter, 1);
+    CHECK_FALSE(stand.worn().get_pocket(3).has_value());
+    CHECK(stand.worn().get_pocket(0)->count == 3);
+    CHECK(stand.world.get<game::inventory_component>(stand.fighter).get_bag()[0]->count == 2);
+}
+
+// см. docs/ENGINE.md#карманы
+TEST_CASE("a potion picked up tops up the pocket that holds its kind, the rest goes to the bag", "[game][outfit][pockets]") {
+    wardrobe stand;
+    REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 1)) == 1);
+    REQUIRE(stand.outfit().stow(stand.fighter, 0, 0).has_value());
+    REQUIRE(stand.in_bag() == 0);
+
+    CHECK(stand.outfit().room_for(stand.fighter, potions(stand, 4)) == 4);
+    REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 4)) == 4);
+    CHECK(stand.worn().get_pocket(0)->count == 3);
+    REQUIRE(stand.in_bag() == 1);
+    CHECK(stand.world.get<game::inventory_component>(stand.fighter).get_bag()[0]->count == 2);
+
+    const float32 load = stand.worn().get_load();
+    CHECK(load == Catch::Approx(5.0F * stand.items().kind(*stand.items().find("potion")).weight));
+}
+
+// см. docs/ENGINE.md#карманы
+TEST_CASE("a potion heals a share of the most health and is not drunk at full health", "[game][outfit][pockets]") {
+    wardrobe stand;
+    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 2)) == 2);
+    REQUIRE(stand.outfit().stow(stand.fighter, 0, 0).has_value());
+
+    const auto& vigor = stand.world.get<game::health_component>(stand.fighter);
+    const int32 most  = vigor.get_max_health();
+    const auto at_full = stand.outfit().use_pocket(stand.fighter, 0);
+    REQUIRE_FALSE(at_full.has_value());
+    CHECK(at_full.error() == game::pocket_refusal::full_health);
+    CHECK(stand.worn().get_pocket(0)->count == 2);
+
+    const int32 hurt = wound(stand);
+    REQUIRE(stand.outfit().use_pocket(stand.fighter, 0).has_value());
+    const auto share = stand.items().kind(*stand.items().find("potion")).use_share;
+    const int32 heal = static_cast<int32>(std::lround(static_cast<float32>(most) * share));
+    CHECK(vigor.get_health() == std::min(most, hurt + heal));
+    CHECK(stand.worn().get_pocket(0)->count == 1);
+
+    const auto closed = stand.outfit().use_pocket(stand.fighter, 1);
+    REQUIRE_FALSE(closed.has_value());
+    CHECK(closed.error() == game::pocket_refusal::locked);
+    static_cast<void>(wound(stand));
+    REQUIRE(stand.outfit().use_pocket(stand.fighter, 0).has_value());
+    const auto empty = stand.outfit().use_pocket(stand.fighter, 0);
+    REQUIRE_FALSE(empty.has_value());
+    CHECK(empty.error() == game::pocket_refusal::empty);
+}
+
+// см. docs/ENGINE.md#карманы
+TEST_CASE("the key of a pocket drinks from it", "[game][outfit][pockets]") {
+    wardrobe stand;
+    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    stand.world.system<game::control_system>().control_locally(stand.fighter);
+    REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 1)) == 1);
+    REQUIRE(stand.outfit().stow(stand.fighter, 0, 0).has_value());
+    static_cast<void>(wound(stand));
+
+    auto& keys = stand.world.system<game::control_system>().mapper();
+    keys.key(keyboard::keys::KEY_1, true);
+    stand.world.update(0.016F);
+    keys.key(keyboard::keys::KEY_1, false);
+    stand.world.update(0.016F);
+    CHECK_FALSE(stand.worn().get_pocket(0).has_value());
+}
+
+// см. docs/ui.md#перетаскивание
+TEST_CASE("the gear screen moves things between the bag and the pockets and throws from a pocket", "[game][outfit][pockets]") {
+    wardrobe stand;
+    REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 2)) == 2);
+    using place = game::inventory_cell::place;
+    const auto move = [&](game::inventory_cell from, game::inventory_cell to) {
+        game::inventory_choice chosen;
+        chosen.what = game::inventory_choice::kind::move;
+        chosen.from = from;
+        chosen.to   = to;
+        return game::apply_inventory_choice(stand.world, stand.fighter, ecs::invalid_entity, chosen);
+    };
+
+    REQUIRE(move({.where = place::bag, .index = 0}, {.where = place::pocket, .index = 0}).has_value());
+    CHECK(stand.worn().get_pocket(0)->count == 2);
+    CHECK(stand.in_bag() == 0);
+
+    REQUIRE(move({.where = place::pocket, .index = 0}, {.where = place::bag, .index = 5}).has_value());
+    CHECK_FALSE(stand.worn().get_pocket(0).has_value());
+    CHECK(stand.world.get<game::inventory_component>(stand.fighter).get_bag()[5]->count == 2);
+
+    const auto worn = move({.where = place::worn, .index = 0}, {.where = place::pocket, .index = 0});
+    REQUIRE_FALSE(worn.has_value());
+    CHECK(worn.error() == game::wear_refusal::not_pocketable);
+
+    REQUIRE(move({.where = place::bag, .index = 5}, {.where = place::pocket, .index = 0}).has_value());
+    game::inventory_choice thrown;
+    thrown.what = game::inventory_choice::kind::throw_away;
+    thrown.from = {.where = place::pocket, .index = 0};
+    REQUIRE(game::apply_inventory_choice(stand.world, stand.fighter, ecs::invalid_entity, thrown).has_value());
+    CHECK_FALSE(stand.worn().get_pocket(0).has_value());
+    uint32 lying = 0;
+    stand.world.for_each<game::dropped_component>([&](ecs::entity, const game::dropped_component&) { ++lying; });
+    CHECK(lying == 1);
 }

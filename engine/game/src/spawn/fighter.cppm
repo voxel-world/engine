@@ -282,25 +282,13 @@ public:
     auto hold(ecs::entity fighter, const held_kit& kit) -> void;
     auto become(ecs::entity fighter, class_kind wanted) -> void;
 
-    auto pick_class_by_keys(bool enabled) -> void {
-        keys_pick_class_ = enabled;
-    }
-
     [[nodiscard]] auto classes() -> class_table& {
         return classes_;
     }
 
 private:
-    struct pending_loadout {
-        ecs::entity fighter;
-        loadout wanted;
-        class_kind cls = class_kind::none;
-    };
-
     ecs::world* world_;
     class_table classes_;
-    std::vector<pending_loadout> arming_;
-    bool keys_pick_class_ = false;
 };
 
 }  // namespace vw::game

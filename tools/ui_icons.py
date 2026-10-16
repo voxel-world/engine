@@ -250,19 +250,7 @@ ARROW = [
     "F.F",
 ]
 
-SHIELD = [
-    ".KKKKKK.",
-    "KDDDDDDk",
-    "KDDDDDDk",
-    "KDDDDDdk",
-    "KDDDDddk",
-    "KdDDdddk",
-    "Kddddddk",
-    ".Kddddk.",
-    ".Kddddk.",
-    "..kddk..",
-    "...kk...",
-]
+SHIELD = ui_atlas.SHIELD
 
 CHEVRONS = [
     "....C....C",
@@ -438,52 +426,59 @@ GLOVE = [
 
 BOOT = [
     "................",
-    "....33333.......",
-    "....31112.......",
-    "....31112.......",
-    "....31112.......",
-    "....31112.......",
+    "................",
+    "................",
+    "...33333333.....",
+    "...22222222.....",
+    "....311112......",
     "....311112......",
     "....3111112.....",
-    "....31111111....",
-    "....311111111...",
-    "....3111111112..",
-    "....3111111112..",
-    "....2222222222..",
-    "................",
-    "................",
-    "................",
-]
-
-BOW = [
-    "................",
-    "........BB......",
-    "......BB.F......",
-    ".....B...F......",
-    "....B....F......",
-    "....B....F......",
-    "...B.....F......",
-    "...B.....F......",
-    "...B.....F......",
-    "....B....F......",
-    "....B....F......",
-    ".....B...F......",
-    "......BB.F......",
-    "........BB......",
+    "....31111112....",
+    "....311111112...",
+    "...33111111112..",
+    "...31111111112..",
+    "...22222222222..",
+    "...222.....222..",
     "................",
     "................",
 ]
 
-LEATHER_HELMET = [
-    "...LLmLL...",
-    "..MMMmMMM..",
-    ".MMMMmMMMM.",
-    ".IIIiiiIII.",
-    "MMMMIiIMMMM",
-    "MMMoooooMMM",
-    "MMMoooooMMM",
-    "MMMoooooMMM",
-    "NNN.....NNN",
+POTION = [
+    "................",
+    "................",
+    "......BBBb......",
+    "......bbbb......",
+    ".......SS.......",
+    ".......SS.......",
+    "......SRRs......",
+    ".....SRRRRs.....",
+    "....SRWRRRRs....",
+    "....SRWRRRRs....",
+    "....SRRRRRrs....",
+    "....SRRRRrrs....",
+    ".....SRrrrs.....",
+    "......ssss......",
+    "................",
+    "................",
+]
+
+BACKPACK = [
+    "................",
+    "......2222......",
+    ".....2....2.....",
+    "...3333333333...",
+    "..311111111112..",
+    "..311111111112..",
+    "..222222222222..",
+    "..31111YY11112..",
+    "..31111YY11112..",
+    "..311111111112..",
+    "..31oooooooo12..",
+    "..31o222222o12..",
+    "..31o222222o12..",
+    "..31oooooooo12..",
+    "...2222222222...",
+    "................",
 ]
 
 LINES = {
@@ -502,15 +497,16 @@ def centred(rows):
     return joined(made)
 
 
-ITEM_ICONS = {
-    "item_sword_1": lambda: centred(SWORD),
-    "item_shield_1": lambda: centred(SHIELD),
-    "item_bow_1": lambda: BOW,
+SLOT_ICONS = {
+    "slot_head": lambda: toned(HELMET, "heavy"),
+    "slot_body": lambda: toned(CHESTPLATE, "heavy"),
+    "slot_hands": lambda: toned(GLOVE, "heavy"),
+    "slot_feet": lambda: toned(BOOT, "heavy"),
+    "slot_weapon": lambda: centred(SWORD),
+    "slot_offhand": lambda: centred(SHIELD),
+    "slot_pocket": lambda: POTION,
+    "slot_back": lambda: toned(BACKPACK, "medium"),
 }
-ITEM_ICONS["item_helmet_medium_1"] = lambda: centred(LEATHER_HELMET)
-for line in ("medium", "heavy"):
-    for name, rows in (("helmet", HELMET), ("chestplate", CHESTPLATE), ("gloves", GLOVE), ("boots", BOOT)):
-        ITEM_ICONS.setdefault("item_%s_%s_1" % (name, line), lambda shape=rows, tone=line: toned(shape, tone))
 
 FURY = [
     "................",
@@ -575,7 +571,8 @@ def picture(rows):
 def main():
     folder = sys.argv[1]
     os.makedirs(folder, exist_ok=True)
-    made = {name: picture(draw()) for name, draw in (ICONS | ITEM_ICONS).items()}
+    made = {name: picture(draw()) for name, draw in ICONS.items()}
+    made |= {name: picture(draw()) for name, draw in SLOT_ICONS.items()}
     for name, image in made.items():
         path = os.path.join(folder, name + ".png")
         if not os.path.exists(path):

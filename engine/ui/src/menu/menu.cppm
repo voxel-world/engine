@@ -18,6 +18,8 @@ struct menu_input final {
     int32 step         = 0;
     bool accept        = false;
     float32 drag_reach = 6.0f;
+    float32 wheel      = 0.0f;
+    bool alt_click     = false;
 };
 
 struct item_state final {
@@ -51,6 +53,10 @@ public:
         return dropped_;
     }
 
+    [[nodiscard]] auto by_pointer() const -> bool {
+        return by_pointer_;
+    }
+
 private:
     menu_input input_;
     int32 focus_   = 0;
@@ -63,6 +69,7 @@ private:
     bool accepts_    = false;
     bool armed_movable_ = false;
     bool lifting_       = false;
+    bool carried_       = false;
     int32 drop_to_      = -1;
     vec2f press_at_{0.0f, 0.0f};
     std::optional<menu_drop> dropped_;

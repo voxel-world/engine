@@ -43,7 +43,7 @@ struct fencer {
 
         settle_();
         if (armed) {
-            tap(keys::KEY_1);
+            world.system<game::fighter_system>().arm(player, game::loadout::melee);
             run_for(0.2F);
         }
     }
@@ -372,7 +372,7 @@ TEST_CASE("the whirl and the pommel strike need a sword in the hand", "[game][sw
     REQUIRE(bare.action_state() == "none");
 
     fencer archer{false};
-    archer.tap(keys::KEY_2);
+    archer.world.system<game::fighter_system>().arm(archer.player, game::loadout::bow);
     archer.run_for(0.2F);
     archer.tap(keys::Q);
     archer.tap(keys::E);
@@ -1638,7 +1638,7 @@ TEST_CASE("taking a weapon takes the fists away, and putting it down brings them
     const auto hand = d.f.state().body().get_hand_right();
     REQUIRE(d.f.world.has<game::strike_component>(hand));
 
-    d.f.tap(keys::KEY_1);
+    d.f.world.system<game::fighter_system>().arm(d.f.player, game::loadout::melee);
     d.f.run_for(0.2F);
     REQUIRE(d.f.state().hands().has_weapon());
     REQUIRE_FALSE(d.f.world.has<game::unarmed_moves_component>(d.f.player));
@@ -1648,7 +1648,7 @@ TEST_CASE("taking a weapon takes the fists away, and putting it down brings them
     REQUIRE(d.f.state().sword().get_swing_count() == 1);
     d.f.run_for(1.0F);
 
-    d.f.tap(keys::KEY_1);
+    d.f.world.system<game::fighter_system>().arm(d.f.player, game::loadout::unarmed);
     d.f.run_for(0.2F);
     REQUIRE_FALSE(d.f.state().hands().has_weapon());
     REQUIRE(d.f.world.has<game::unarmed_moves_component>(d.f.player));
@@ -1816,34 +1816,6 @@ TEST_CASE("a class sets arms, armour, poise, dodge and resource at once", "[game
     REQUIRE(f.state().dodge().is_rolling());
 }
 
-TEST_CASE("the loadout keys pick a class only where the game says so", "[game][class]") {
-    fencer f{false};
-    f.tap(keys::KEY_1);
-    f.run_for(0.2F);
-    REQUIRE(f.state().hands().has_weapon());
-    REQUIRE(f.state().cls() == game::class_kind::none);
-    f.tap(keys::KEY_1);
-    f.run_for(0.2F);
-
-    f.world.system<game::fighter_system>().pick_class_by_keys(true);
-    f.tap(keys::KEY_2);
-    f.run_for(0.2F);
-    REQUIRE(f.state().cls() == game::class_kind::archer);
-    REQUIRE(f.state().hands().has_bow());
-
-    f.tap(keys::KEY_2);
-    f.run_for(0.2F);
-    REQUIRE(f.state().cls() == game::class_kind::archer);
-    REQUIRE_FALSE(f.state().hands().has_bow());
-    REQUIRE(f.world.has<game::unarmed_moves_component>(f.player));
-
-    f.tap(keys::KEY_1);
-    f.run_for(0.2F);
-    REQUIRE(f.state().cls() == game::class_kind::warrior);
-    REQUIRE(f.state().hands().has_weapon());
-}
-
-// см. docs/ENGINE.md#ресурс-и-откаты
 TEST_CASE("rage comes from blows landed, blocked and taken, and leaks away out of a fight", "[game][resource]") {
     duel d{false};
     without_luck(d);
@@ -1967,7 +1939,7 @@ auto along_look(const duel& d, ecs::entity fighter) -> float32 {
 }
 
 auto archer(duel& d) -> void {
-    d.f.tap(keys::KEY_2);
+    d.f.world.system<game::fighter_system>().arm(d.f.player, game::loadout::bow);
     d.f.run_for(0.2F);
     REQUIRE(d.f.state().hands().has_bow());
 }

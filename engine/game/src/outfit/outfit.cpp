@@ -46,7 +46,28 @@ outfit_system::outfit_system(
 )
     : world_{&w}, catalog_{std::move(catalog)} {}
 
-auto outfit_system::update(float32) -> void {}
+// см. docs/ENGINE.md#карманы
+auto outfit_system::update(float32) -> void {
+    constexpr std::array<input_action, outfit_component::pocket_count> keys{
+        input_action::pocket_1, input_action::pocket_2, input_action::pocket_3, input_action::pocket_4,
+    };
+    pressed_.clear();
+    world_->for_each<outfit_component, control_component>(
+        [&](ecs::entity fighter, const outfit_component&, const control_component& input) {
+            if (world_->has<surface_placement_component>(fighter)) {
+                return;
+            }
+            for (std::size_t pocket = 0; pocket < keys.size(); ++pocket) {
+                if (input.get_frame().was_pressed(keys[pocket])) {
+                    pressed_.push_back({.fighter = fighter, .pocket = pocket});
+                }
+            }
+        }
+    );
+    for (const pocket_press& press : pressed_) {
+        static_cast<void>(use_pocket(press.fighter, press.pocket));
+    }
+}
 
 // см. docs/ENGINE.md#сумка-и-надетое
 auto outfit_system::grant(
@@ -82,6 +103,43 @@ auto outfit_system::shrink_(
 
 // см. docs/ENGINE.md#пачки
 auto outfit_system::give(
+    ecs::entity fighter, const item& given, std::optional<std::size_t> into
+) -> uint32 {
+    uint32 pocketed = 0;
+    if (auto* outfit = world_->try_get<outfit_component>(fighter); outfit != nullptr && !into) {
+        pocketed = top_up_pockets_(*outfit, given);
+    }
+    if (pocketed == given.count) {
+        refresh(fighter);
+        return pocketed;
+    }
+    item rest           = given;
+    rest.count          = given.count - pocketed;
+    const uint32 bagged = give_to_bag_(fighter, rest, into);
+    if (pocketed > 0 && bagged == 0) {
+        refresh(fighter);
+    }
+    return pocketed + bagged;
+}
+
+// см. docs/ENGINE.md#карманы
+auto outfit_system::top_up_pockets_(
+    outfit_component& outfit, const item& given
+) const -> uint32 {
+    const uint32 limit = catalog_.kind(given.kind).pocket_stack;
+    uint32 left        = given.count;
+    for (std::size_t index = 0; index < outfit.open_pockets_ && left > 0; ++index) {
+        auto& pocket = outfit.pockets_[index];
+        if (pocket && pocket->kind == given.kind && pocket->count < limit) {
+            const uint32 moved = std::min(limit - pocket->count, left);
+            pocket->count += moved;
+            left -= moved;
+        }
+    }
+    return given.count - left;
+}
+
+auto outfit_system::give_to_bag_(
     ecs::entity fighter, const item& given, std::optional<std::size_t> into
 ) -> uint32 {
     auto* bag = world_->try_get<inventory_component>(fighter);
@@ -138,6 +196,15 @@ auto outfit_system::room_for(
     }
     const uint32 limit = std::max(catalog_.kind(given.kind).stack, 1U);
     uint32 room        = 0;
+    if (const auto* outfit = world_->try_get<outfit_component>(fighter)) {
+        const uint32 pocket_limit = catalog_.kind(given.kind).pocket_stack;
+        for (std::size_t index = 0; index < outfit->open_pockets_; ++index) {
+            const auto& pocket = outfit->pockets_[index];
+            if (pocket && pocket->kind == given.kind && pocket->count < pocket_limit) {
+                room += pocket_limit - pocket->count;
+            }
+        }
+    }
     for (const auto& one : bag->get_bag()) {
         if (!one) {
             room += limit;
@@ -185,6 +252,175 @@ auto outfit_system::discard(
     worn.reset();
     refresh(fighter);
     return gone;
+}
+
+// см. docs/ENGINE.md#карманы
+auto outfit_system::open_pockets(
+    ecs::entity fighter, std::size_t count
+) -> void {
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (outfit == nullptr) {
+        return;
+    }
+    outfit->open_pockets_ = std::clamp<std::size_t>(count, 1, outfit_component::pocket_count);
+    for (std::size_t index = outfit->open_pockets_; index < outfit_component::pocket_count; ++index) {
+        auto& pocket = outfit->pockets_[index];
+        if (!pocket) {
+            continue;
+        }
+        pocket->count -= give_to_bag_(fighter, *pocket, std::nullopt);
+        if (pocket->count == 0) {
+            pocket.reset();
+        }
+    }
+    refresh(fighter);
+}
+
+auto outfit_system::stow(
+    ecs::entity fighter, std::size_t bag_index, std::size_t pocket
+) -> outcome {
+    auto* bag    = world_->try_get<inventory_component>(fighter);
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (bag == nullptr || outfit == nullptr) {
+        return std::unexpected{wear_refusal::not_a_wearer};
+    }
+    if (pocket >= outfit->open_pockets_) {
+        return std::unexpected{wear_refusal::locked};
+    }
+    if (bag_index >= bag->open_count_ || !bag->bag_[bag_index]) {
+        return std::unexpected{wear_refusal::nothing_there};
+    }
+    auto& source       = bag->bag_[bag_index];
+    auto& target       = outfit->pockets_[pocket];
+    const uint32 limit = catalog_.kind(source->kind).pocket_stack;
+    if (limit == 0) {
+        return std::unexpected{wear_refusal::not_pocketable};
+    }
+    if (!target || target->kind == source->kind) {
+        const uint32 held  = target ? std::min(target->count, limit) : 0;
+        const uint32 moved = std::min(limit - held, source->count);
+        if (moved == 0) {
+            return std::unexpected{wear_refusal::no_room};
+        }
+        if (!target) {
+            target        = *source;
+            target->count = 0;
+        }
+        target->count += moved;
+        source->count -= moved;
+        if (source->count == 0) {
+            source.reset();
+        }
+    } else if (source->count <= limit) {
+        std::swap(source, target);
+    } else {
+        return std::unexpected{wear_refusal::no_room};
+    }
+    refresh(fighter);
+    return {};
+}
+
+auto outfit_system::unstow(
+    ecs::entity fighter, std::size_t pocket, std::optional<std::size_t> into
+) -> outcome {
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (outfit == nullptr) {
+        return std::unexpected{wear_refusal::not_a_wearer};
+    }
+    if (pocket >= outfit->open_pockets_) {
+        return std::unexpected{wear_refusal::locked};
+    }
+    auto& held = outfit->pockets_[pocket];
+    if (!held) {
+        return std::unexpected{wear_refusal::nothing_there};
+    }
+    const uint32 moved = give_to_bag_(fighter, *held, into);
+    if (moved == 0) {
+        return std::unexpected{wear_refusal::no_room};
+    }
+    held->count -= moved;
+    if (held->count == 0) {
+        held.reset();
+    }
+    refresh(fighter);
+    return {};
+}
+
+auto outfit_system::shift_pocket(
+    ecs::entity fighter, std::size_t from, std::size_t to
+) -> outcome {
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (outfit == nullptr) {
+        return std::unexpected{wear_refusal::not_a_wearer};
+    }
+    if (from >= outfit->open_pockets_ || to >= outfit->open_pockets_) {
+        return std::unexpected{wear_refusal::locked};
+    }
+    auto& source = outfit->pockets_[from];
+    auto& target = outfit->pockets_[to];
+    if (from == to || !source) {
+        return {};
+    }
+    const uint32 limit = catalog_.kind(source->kind).pocket_stack;
+    if (target && target->kind == source->kind && target->count < limit) {
+        const uint32 moved = std::min(limit - target->count, source->count);
+        target->count += moved;
+        source->count -= moved;
+        if (source->count == 0) {
+            source.reset();
+        }
+    } else {
+        std::swap(source, target);
+    }
+    return {};
+}
+
+auto outfit_system::discard_pocket(
+    ecs::entity fighter, std::size_t pocket
+) -> std::optional<item> {
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (outfit == nullptr || pocket >= outfit->open_pockets_) {
+        return std::nullopt;
+    }
+    const std::optional<item> gone = std::exchange(outfit->pockets_[pocket], std::nullopt);
+    refresh(fighter);
+    return gone;
+}
+
+auto outfit_system::use_pocket(
+    ecs::entity fighter, std::size_t pocket
+) -> std::expected<void, pocket_refusal> {
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (outfit == nullptr) {
+        return std::unexpected{pocket_refusal::cannot_act};
+    }
+    if (pocket >= outfit->open_pockets_) {
+        return std::unexpected{pocket_refusal::locked};
+    }
+    auto& held = outfit->pockets_[pocket];
+    if (!held) {
+        return std::unexpected{pocket_refusal::empty};
+    }
+    const auto* body  = world_->try_get<humanoid_component>(fighter);
+    const auto* vigor = world_->try_get<health_component>(fighter);
+    if (vigor == nullptr || vigor->is_spent() || (body != nullptr && body->is_dead())) {
+        return std::unexpected{pocket_refusal::cannot_act};
+    }
+    const item_template& kind = catalog_.kind(held->kind);
+    if (kind.use == item_use::heal) {
+        if (vigor->get_health() >= vigor->get_max_health()) {
+            return std::unexpected{pocket_refusal::full_health};
+        }
+        const auto amount = static_cast<int32>(
+            std::lround(static_cast<float32>(vigor->get_max_health()) * kind.use_share)
+        );
+        static_cast<void>(world_->system<combat_system>().heal(fighter, std::max(amount, 1)));
+    }
+    if (--held->count == 0) {
+        held.reset();
+    }
+    refresh(fighter);
+    return {};
 }
 
 // см. docs/ENGINE.md#перестановка-в-сумке
@@ -423,6 +659,9 @@ auto outfit_system::refresh(
         for (const auto& one : bag->get_bag()) {
             load += one ? catalog_.kind(one->kind).weight * static_cast<float32>(one->count) : 0.0f;
         }
+    }
+    for (const auto& one : outfit->pockets_) {
+        load += one ? catalog_.kind(one->kind).weight * static_cast<float32>(one->count) : 0.0f;
     }
 
     if (auto* stats = world_->try_get<combat_stats_component>(fighter)) {

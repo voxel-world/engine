@@ -137,6 +137,61 @@ TEST_CASE("an item let go outside every item is dropped nowhere, and a fixed one
     CHECK_FALSE(buttons.dropped().has_value());
 }
 
+TEST_CASE("a click lifts a movable item, and the next click puts it down", "[ui][menu]") {
+    ui::menu buttons;
+    static_cast<void>(carry(buttons, {.pointer = {50.0F, 10.0F}, .pointer_held = true}));
+    auto seen = carry(buttons, {.pointer = {50.0F, 10.0F}});
+    CHECK_FALSE(seen[0].chosen);
+    CHECK(seen[0].lifted);
+
+    seen = carry(buttons, {.pointer = {50.0F, 70.0F}, .pointer_moved = true});
+    CHECK(seen[0].lifted);
+    CHECK(buttons.lifted() == 0);
+    CHECK_FALSE(buttons.dropped().has_value());
+
+    static_cast<void>(carry(buttons, {.pointer = {50.0F, 70.0F}, .pointer_held = true}));
+    REQUIRE(buttons.dropped().has_value());
+    CHECK(buttons.dropped()->from == 0);
+    CHECK(buttons.dropped()->to == 2);
+    CHECK(buttons.lifted() == -1);
+    seen = carry(buttons, {.pointer = {50.0F, 70.0F}});
+    CHECK_FALSE(seen[2].chosen);
+    CHECK_FALSE(seen[2].lifted);
+
+    static_cast<void>(carry(buttons, {.pointer = {50.0F, 40.0F}, .pointer_held = true}));
+    seen = carry(buttons, {.pointer = {50.0F, 40.0F}});
+    CHECK(seen[1].chosen);
+    CHECK_FALSE(seen[1].lifted);
+
+    static_cast<void>(carry(buttons, {.pointer = {50.0F, 10.0F}, .pointer_held = true}));
+    static_cast<void>(carry(buttons, {.pointer = {50.0F, 10.0F}}));
+    static_cast<void>(carry(buttons, {.pointer = nowhere, .pointer_held = true}));
+    REQUIRE(buttons.dropped().has_value());
+    CHECK(buttons.dropped()->to == -1);
+}
+
+TEST_CASE("a right click chooses the item under the pointer, movable or not", "[ui][menu]") {
+    ui::menu buttons;
+    auto seen = carry(buttons, {.pointer = {50.0F, 10.0F}, .pointer_moved = true, .alt_click = true});
+    CHECK(seen[0].chosen);
+    CHECK_FALSE(seen[0].lifted);
+    seen = carry(buttons, {.pointer = nowhere, .alt_click = true});
+    CHECK_FALSE(seen[0].chosen);
+    CHECK_FALSE(seen[1].chosen);
+}
+
+TEST_CASE("under the pointer only the item beneath it is focused", "[ui][menu]") {
+    ui::menu buttons;
+    static_cast<void>(pass(buttons, {.pointer = {50.0F, 40.0F}, .pointer_moved = true}));
+    auto seen = pass(buttons, {.pointer = {50.0F, 25.0F}, .pointer_moved = true});
+    CHECK_FALSE(seen[1].focused);
+    CHECK(buttons.by_pointer());
+
+    seen = pass(buttons, {.pointer = {50.0F, 25.0F}, .step = 1});
+    CHECK_FALSE(buttons.by_pointer());
+    CHECK(seen[0].focused);
+}
+
 TEST_CASE("a button is its plate by state with the label in the middle", "[ui][menu]") {
     const auto atlas = *ui::atlas::parse(R"({
       "size": [64, 16],

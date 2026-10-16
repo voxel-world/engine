@@ -77,6 +77,18 @@ auto combat_system::restore(
     }
 }
 
+auto combat_system::heal(
+    ecs::entity fighter, int32 amount
+) -> int32 {
+    auto* vigor = world_->try_get<health_component>(fighter);
+    if (vigor == nullptr || vigor->is_spent() || amount <= 0) {
+        return 0;
+    }
+    const int32 healed = std::min(amount, vigor->max_health_ - vigor->health_);
+    vigor->health_ += healed;
+    return healed;
+}
+
 auto combat_system::resize(
     ecs::entity fighter, int32 health
 ) -> void {

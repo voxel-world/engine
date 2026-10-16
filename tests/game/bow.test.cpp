@@ -42,7 +42,7 @@ struct archer {
         world.system<game::surface_placement_system>().place(player, {40.0F, 24.0F}, 1.0F);
 
         settle_();
-        tap(keys::KEY_2);
+        world.system<game::fighter_system>().arm(player, game::loadout::bow);
         run_for(0.2F);
     }
 
@@ -164,18 +164,18 @@ TEST_CASE("the bow and the sword with the shield take each other's place", "[gam
     REQUIRE(a.state().kit().get_loadout() == game::loadout::bow);
     REQUIRE_FALSE(a.state().hands().has_weapon());
 
-    a.tap(keys::KEY_1);
+    a.world.system<game::fighter_system>().arm(a.player, game::loadout::melee);
     REQUIRE(a.state().kit().get_loadout() == game::loadout::melee);
     REQUIRE(a.state().hands().has_weapon());
     REQUIRE(a.state().hands().has_shield());
     REQUIRE_FALSE(a.state().hands().has_bow());
 
-    a.tap(keys::KEY_2);
+    a.world.system<game::fighter_system>().arm(a.player, game::loadout::bow);
     REQUIRE(a.state().hands().has_bow());
     REQUIRE_FALSE(a.state().hands().has_weapon());
     REQUIRE_FALSE(a.state().hands().has_shield());
 
-    a.tap(keys::KEY_2);
+    a.world.system<game::fighter_system>().arm(a.player, game::loadout::unarmed);
     REQUIRE(a.state().kit().get_loadout() == game::loadout::unarmed);
     REQUIRE_FALSE(a.state().hands().has_bow());
 }

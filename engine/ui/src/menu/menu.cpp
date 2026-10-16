@@ -57,32 +57,43 @@ auto menu::item(
         hovered_    = true;
         by_pointer_ = true;
     }
-    if (inside && pressed) {
+    if (inside && pressed && carried_) {
+        drop_to_ = own;
+    } else if (inside && pressed) {
         armed_         = own;
         armed_movable_ = movable;
         press_at_      = input_.pointer;
     }
-    if (lifting_ && released && inside) {
+    if (lifting_ && !carried_ && released && inside) {
         drop_to_ = own;
+    }
+    const bool clicked = released && inside && armed_ == own && !lifting_;
+    if (clicked && armed_movable_) {
+        lifting_ = true;
+        carried_ = true;
     }
 
     item_state made;
-    made.focused = focus_ == own;
+    made.focused = focus_ == own && (inside || !by_pointer_);
     made.held    = armed_ == own && input_.pointer_held && inside && !lifting_;
-    made.chosen  = (released && inside && armed_ == own && !lifting_) || (accepts_ && focus_ == own);
+    made.chosen  = (clicked && !armed_movable_) || (accepts_ && focus_ == own && !lifting_) ||
+                  (input_.alt_click && inside && !lifting_);
     made.lifted  = lifting_ && armed_ == own;
     return made;
 }
 
 auto menu::end() -> void {
     count_ = index_;
-    if (lifting_ && !input_.pointer_held) {
+    const bool pressed = input_.pointer_held && !was_held_;
+    if (lifting_ && (carried_ ? pressed : !input_.pointer_held)) {
         if (armed_ >= 0 && armed_ != drop_to_) {
             dropped_ = menu_drop{.from = armed_, .to = drop_to_};
         }
         lifting_ = false;
+        carried_ = false;
+        armed_   = -1;
     }
-    if (!input_.pointer_held) {
+    if (!input_.pointer_held && !carried_) {
         armed_ = -1;
     }
     was_held_ = input_.pointer_held;
@@ -100,6 +111,7 @@ auto menu::reset() -> void {
     by_pointer_ = false;
     hovered_    = false;
     lifting_    = false;
+    carried_    = false;
     drop_to_    = -1;
     dropped_.reset();
 }

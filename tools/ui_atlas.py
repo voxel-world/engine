@@ -36,6 +36,7 @@ INKS = {
     "r": (140, 36, 40, 255),
     "Y": (250, 224, 136, 255),
     "A": (234, 170, 56, 255),
+    "a": (160, 104, 30, 255),
     "C": (140, 196, 248, 255),
     "c": (64, 128, 216, 255),
     "n": (36, 72, 140, 255),
@@ -75,21 +76,112 @@ STUN = [
     ".............",
 ]
 
-CRACKED = [
+HEART = [
     "...........",
-    "..KKK.KKK..",
-    ".KDDD.DDDk.",
-    ".KDD.DDDDk.",
-    ".KDDD.DDDk.",
-    ".KDD.DDddk.",
-    ".KdDD.dddk.",
-    "..Kd.dddk..",
-    "...Kd.dk...",
-    "....kkk....",
+    "..RR...RR..",
+    ".RWRR.RRRr.",
+    ".RRRRRRRRr.",
+    ".RRRRRRRRr.",
+    "..RRRRRRr..",
+    "...RRRRr...",
+    "....RRr....",
+    ".....r.....",
     "...........",
 ]
 
+RAGE = [
+    "...........",
+    ".....A.....",
+    "....AA.....",
+    "....AYA....",
+    "...AAYA.A..",
+    "..AAYYAAA..",
+    "..AYYWYAA..",
+    ".AAYWWYYAA.",
+    ".AAYWWWYAA.",
+    ".AAYYWYYAa.",
+    "..AAYYYAa..",
+    "...aAAAa...",
+    "....aaa....",
+    "...........",
+]
+
+ENERGY = [
+    ".........",
+    ".....CCc.",
+    "....CCc..",
+    "....CCc..",
+    "...CCc...",
+    "...CCc...",
+    "..CWCCCc.",
+    "..CCCCCc.",
+    ".....Cc..",
+    "....Cc...",
+    "....Cc...",
+    "...Cc....",
+    "...c.....",
+    ".........",
+]
+
+LOCK = [
+    ".........",
+    "...SSS...",
+    "..S...S..",
+    "..S...S..",
+    ".AAAAAAA.",
+    ".AYYYYYa.",
+    ".AYYoYYa.",
+    ".AYYoYYa.",
+    ".AYYYYYa.",
+    ".aaaaaaa.",
+    ".........",
+]
+
+WEIGHT = [
+    "...........",
+    "...SSSSs...",
+    "..S.....s..",
+    "..S.....s..",
+    "..sSSSSSs..",
+    ".SSWSSSSSs.",
+    ".SWSSSSSSs.",
+    ".SSSSSSSSs.",
+    ".sSSSSSSss.",
+    "..sssssss..",
+    "...........",
+]
+
+ARROW = [
+    "......",
+    "...YY.",
+    "..YY..",
+    ".YY...",
+    "..YY..",
+    "...YY.",
+    "......",
+]
+
 ICON_SIDE = 16
+
+SHIELD = [
+    ".KKKKKK.",
+    "KDDDDDDk",
+    "KDDDDDDk",
+    "KDDDDDdk",
+    "KDDDDddk",
+    "KdDDdddk",
+    "Kddddddk",
+    ".Kddddk.",
+    ".Kddddk.",
+    "..kddk..",
+    "...kk...",
+]
+
+
+def padded(rows):
+    blank = "." * (len(rows[0]) + 2)
+    return [blank] + ["." + row + "." for row in rows] + [blank]
+
 ICON_NAMES = [
     "icon_whirl", "icon_pommel", "icon_charge", "icon_volley", "icon_pin", "icon_backstep", "icon_fury",
     "icon_focus",
@@ -232,8 +324,26 @@ def build(icon_folder):
     plate(pixels, 48, 48, 24, 16, 1, [ink, (TRIM_DARK, TRIM_LIGHT)], IRON_DARK)
     region("button_down", 48, 48, 24, 16, [3, 3, 3, 3])
 
-    stamp(pixels, 96, 16, CRACKED, True)
-    region("icon_guard", 96, 16, 11, 11)
+    stamp(pixels, 96, 16, padded(SHIELD), True)
+    region("icon_guard", 96, 16, len(SHIELD[0]) + 2, len(SHIELD) + 2)
+
+    stamp(pixels, 108, 16, HEART, True)
+    region("icon_health", 108, 16, 11, 10)
+    stamp(pixels, 92, 104, RAGE, True)
+    region("icon_rage", 92, 104, 11, 14)
+    stamp(pixels, 104, 104, ENERGY, True)
+    region("icon_energy", 104, 104, 9, 14)
+
+    stamp(pixels, 114, 102, LOCK, True)
+    region("icon_lock", 114, 102, 9, 11)
+    stamp(pixels, 114, 114, WEIGHT, True)
+    region("icon_weight", 114, 114, 11, 11)
+    stamp(pixels, 0, 24, ARROW, True)
+    region("arrow_left", 0, 24, 6, 7)
+    stamp(pixels, 8, 24, [row[::-1] for row in ARROW], True)
+    region("arrow_right", 8, 24, 6, 7)
+    fill(pixels, 92, 118, (214, 206, 186, 255), (168, 160, 140, 255), (110, 104, 92, 255), (236, 230, 214, 255))
+    region("fill_load", 92, 118, 4, 10, [1, 3, 1, 3])
 
     stamp(pixels, 48, 16, DODGE, True)
     region("icon_dodge", 48, 16, 15, 12)
@@ -254,15 +364,8 @@ def build(icon_folder):
 
     stone = (36, 34, 46, 255)
     bevel = (56, 54, 70, 255)
-    bright = (250, 224, 136, 255)
     plate(pixels, 24, 96, 32, 32, 2, [ink, gold, (TRIM, TRIM), ink, (bevel, bevel)], stone)
     region("window", 24, 96, 32, 32, [6, 6, 6, 6])
-
-    plate(pixels, 60, 96, 32, 17, 3, [ink, gold, (TRIM, TRIM), ink], (48, 44, 60, 255))
-    for side_x in (67, 84):
-        for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
-            pixels[104 + dy][side_x + dx] = bright
-    region("title_plate", 60, 96, 32, 17, [9, 4, 9, 4])
 
     for y in range(2):
         for x in range(2):

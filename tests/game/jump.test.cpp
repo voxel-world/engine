@@ -639,9 +639,8 @@ struct guard_stand {
 
     explicit guard_stand(float32 tick = display_tick_seconds) : g{tick} {
         static_cast<void>(g.settle());
-        mapper.key(keys::KEY_1, true);
+        g.world.system<game::fighter_system>().arm(g.player, game::loadout::melee);
         g.tick();
-        mapper.key(keys::KEY_1, false);
         g.run_for(0.3F);
     }
 
@@ -1443,9 +1442,8 @@ TEST_CASE("the lunges of a sword chain carry the body onto a step", "[game][walk
     riding_track track{[](int32 along) { return along >= step_at ? 1 : 0; }};
     const game::fighter_view fighter{track.g.world, track.g.player};
 
-    track.mapper().key(keys::KEY_1, true);
+    track.g.world.system<game::fighter_system>().arm(track.g.player, game::loadout::melee);
     track.g.tick();
-    track.mapper().key(keys::KEY_1, false);
     track.g.run_for(0.2F);
     REQUIRE(fighter.hands().has_weapon());
 
