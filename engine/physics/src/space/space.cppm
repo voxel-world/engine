@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import :geometry;
 import :voxels;
+import :contact;
 
 // см. docs/physics-plan.md#1-запросы
 export namespace vw::physics {
@@ -41,6 +42,15 @@ struct query_hit final {
 
     [[nodiscard]] auto is_voxel() const -> bool {
         return !body.is_valid();
+    }
+};
+
+struct body_contact final {
+    body_id other;
+    contact_manifold manifold;
+
+    [[nodiscard]] auto is_voxel() const -> bool {
+        return !other.is_valid();
     }
 };
 
@@ -87,6 +97,9 @@ public:
         const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers
     ) const -> std::optional<query_hit>;
 
+    auto touching(const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out) const
+        -> void;
+
 private:
     struct slot final {
         oriented_box box;
@@ -119,6 +132,8 @@ private:
     mutable uint32 stamp_ = 0;
     mutable std::vector<uint32> gathered_;
     mutable voxel_block block_;
+    mutable voxel_contact_finder finder_;
+    mutable std::vector<contact_manifold> found_manifolds_;
 };
 
 }  // namespace vw::physics

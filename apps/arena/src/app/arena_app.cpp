@@ -699,6 +699,25 @@ auto arena_app::render(
                 }
             }
         );
+        // см. docs/physics-plan.md#2-контакты
+        if (const auto* grid = world.system<ecs::world_grid_system>().grid()) {
+            const ecs::grid_voxels voxels{*grid};
+            const auto& physics = world.system<ecs::physics_system>();
+            std::vector<physics::body_contact> touching;
+            world.for_each<ecs::box_collider_component, ecs::rigid_body_component>(
+                [&](ecs::entity ent, const ecs::box_collider_component& col, const ecs::rigid_body_component&) {
+                    physics.space().touching(&voxels, physics.body_of(ent), col.get_collides_with(), touching);
+                    for (const auto& one : touching) {
+                        const color tint = one.is_voxel() ? colors::amber_8 : colors::red_8;
+                        for (uint32 index = 0; index < one.manifold.count; ++index) {
+                            const vec3f at = one.manifold.points[index].position;
+                            renderer.draw_box(at - vec3f{0.5f, 0.5f, 0.5f}, {1.0f, 1.0f, 1.0f}, tint);
+                            renderer.draw_line(at, at + one.manifold.normal * 4.0f, tint);
+                        }
+                    }
+                }
+            );
+        }
         world.for_each<game::brain_component>([&](ecs::entity, const game::brain_component& mind) {
             constexpr float32 mark = 3.0f;
             for (const vec3f& at : mind.get_path()) {

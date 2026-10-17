@@ -444,4 +444,36 @@ auto space::sweep(
     };
 }
 
+// см. docs/physics-plan.md#2-контакты
+auto space::touching(
+    const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out
+) const -> void {
+    out.clear();
+    if (!contains(body)) {
+        return;
+    }
+    const oriented_box& box = slots_[body.index].box;
+    gather_(slots_[body.index].bounds, layers);
+    for (const uint32 index : gathered_) {
+        if (index == body.index) {
+            continue;
+        }
+        if (const auto made = box_contact(box, slots_[index].box)) {
+            out.push_back({.other = {.index = index, .generation = slots_[index].generation}, .manifold = *made});
+        }
+    }
+    if (voxels == nullptr) {
+        return;
+    }
+    const float32 units = voxels->cell_units();
+    if (!block_.load(*voxels, voxel_contact_finder::region_for(box, units))) {
+        return;
+    }
+    found_manifolds_.clear();
+    finder_.find(box, block_, units, found_manifolds_);
+    for (const contact_manifold& made : found_manifolds_) {
+        out.push_back({.manifold = made});
+    }
+}
+
 }  // namespace vw::physics
