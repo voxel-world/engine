@@ -6,6 +6,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 import :combat.strike;
 
 // см. docs/ENGINE.md#снаряды
@@ -159,7 +160,7 @@ public:
 
 private:
     struct flying_head {
-        oriented_box box;
+        physics::oriented_box box;
         float32 travel = 0.0f;
     };
 
@@ -178,7 +179,7 @@ private:
     projectile_tuning tuning_;
     std::vector<ecs::entity> candidates_;
     std::vector<ecs::entity> nearby_;
-    std::vector<oriented_box> target_boxes_;
+    std::vector<physics::oriented_box> target_boxes_;
     std::vector<ecs::entity> dropped_;
     std::vector<projectile_hit> hits_;
     std::vector<projectile_kept> kept_;

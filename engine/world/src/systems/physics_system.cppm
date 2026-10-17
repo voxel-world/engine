@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import vw.physics;
 import :components;
 import :grid;
 import :spatial;
@@ -29,8 +30,7 @@ public:
     static constexpr std::string_view system_name = "physics";
 
     static constexpr int32 max_collision_iterations = 4;
-    static constexpr float32 fixed_dt               = 1.0F / 60.0F;
-    static constexpr int32 max_steps_per_frame      = 5;
+    static constexpr float32 fixed_dt               = physics::step_clock::step_seconds;
     static constexpr float32 max_substep_voxels     = 0.5F;
     static constexpr float32 longest_shown_step     = 4.0F;
     static constexpr float32 ride_drop_slack        = 0.05F;
@@ -43,6 +43,10 @@ public:
 
     auto set_gravity(float32 g) -> void;
     [[nodiscard]] auto get_gravity() const -> float32;
+
+    [[nodiscard]] auto get_tick() const -> uint64 {
+        return clock_.get_tick();
+    }
 
     auto update(float32 delta_time) -> void;
     [[nodiscard]] auto get_stats() const -> const physics_stats&;
@@ -113,7 +117,7 @@ private:
 
     world* world_;
     float32 gravity_          = -300.0F;
-    float32 accumulated_time_ = 0.0F;
+    physics::step_clock clock_;
     bool detailed_requested_  = false;
     bool detailed_active_     = false;
     physics_stats stats_;

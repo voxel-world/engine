@@ -253,6 +253,10 @@ def main() -> int:
         elif re.search(r"^\s*(?:export )?namespace vw::asset\b", text, re.M):
             problems.append("%s: opens namespace vw::asset outside vw.asset" % name)
 
+        if name.startswith("engine/physics/src") and re.search(
+                r"^\s*(?:export )?import vw\.(?:ecs|world);", text, re.M):
+            problems.append("%s: vw.physics must not import vw.ecs or vw.world" % name)
+
         if path.suffix == ".cppm":
             for line in exported_details(raw):
                 problems.append("%s:%d: detail is exported -- declare it outside the export block"

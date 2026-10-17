@@ -11,7 +11,7 @@
 
 ## Architecture
 
-Всё — именованные модули C++: движок из семи библиотек, игра `vw.game`, интерфейс `vw.ui` плюс
+Всё — именованные модули C++: движок из восьми библиотек, игра `vw.game`, интерфейс `vw.ui` плюс
 приложения `vw.sculptor` и `vw.arena`. Заголовков движка не существует, только `import`.
 
 - **vw.core** (`engine/core/src/`, таргет `vw_core`) — типы, math, transform,
@@ -24,6 +24,10 @@
 - **vw.net** (`engine/net/src/`, таргет `vw_net`) — адреса, сокеты TCP и UDP,
   сервер HTTP. Зависит только от `vw.core`, собирается без Vulkan; системные
   сокеты живут ровно в одном `.cpp`; каталоги `socket/ http/`
+- **vw.physics** (`engine/physics/src/`, таргет `vw_physics`) — единая физика без
+  мира: повёрнутая коробка, интерфейс вокселей `physics::voxel_field`, часы шага.
+  Зависит только от `vw.core`; переходник к сетке — `ecs::grid_voxels` в
+  `vw.world`. План — `docs/physics-plan.md`; каталоги `geometry/ voxels/ clock/`
 - **vw.ecs** (`engine/ecs/src/`, таргет `vw_ecs`) — entity, type-erased пул,
   реестр с рантайм-идентификаторами компонентов
 - **vw.world** (`engine/world/src/`, таргет `vw_world`) — компоненты, системы,
@@ -56,7 +60,7 @@
 (`vw.world:systems.transform`), а крупные партиции — агрегаторы из `export import`.
 
 Пространства имён: `vw` (core), `vw::spatial` (геометрия), `vw::json`, `vw::asset` (данные
-ассетов), `vw::net` и `vw::net::http` (сеть), `vw::ecs` (реестр, мир, компоненты,
+ассетов), `vw::net` и `vw::net::http` (сеть), `vw::physics` (физика), `vw::ecs` (реестр, мир, компоненты,
 системы), `vw::game` (игра), `vw::ui` (интерфейс игры), `vw::plat` (окно и ввод), `vw::gfx`, `vw::sculptor` и вложенное
 `vw::sculptor::mcp` (сервер MCP). Модуль ≠ namespace: `vw.world` экспортирует `vw::ecs`,
 включая сериализацию сцены в `:scene.*`, а `vw.asset` — одноимённое `vw::asset`.

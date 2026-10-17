@@ -5,6 +5,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 
 namespace vw::game {
 namespace {
@@ -139,7 +140,7 @@ auto projectile_system::first_hit_(
                     static_cast<uint32>(std::ceil(head->travel / thin)), 1U, most_flight_steps
                 );
                 for (uint32 step = 0; step <= steps && !entered; ++step) {
-                    oriented_box moved = head->box;
+                    physics::oriented_box moved = head->box;
                     moved.center       = head->box.center + path.direction *
                         (head->travel * static_cast<float32>(step) / static_cast<float32>(steps));
                     if (boxes_overlap(moved, target)) {

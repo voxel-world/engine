@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 
 // см. docs/ENGINE.md#касания
 export namespace vw::game {
@@ -41,21 +42,7 @@ inline constexpr std::string_view blade_box_name  = "blade";
 inline constexpr std::string_view pommel_box_name = "pommel";
 inline constexpr std::string_view plate_box_name  = "plate";
 
-struct oriented_box final {
-    vec3f center{0.0f, 0.0f, 0.0f};
-    std::array<vec3f, 3> axes{
-        vec3f{1.0f, 0.0f, 0.0f}, vec3f{0.0f, 1.0f, 0.0f}, vec3f{0.0f, 0.0f, 1.0f}
-    };
-    vec3f half{0.0f, 0.0f, 0.0f};
-};
-
-[[nodiscard]] auto placed_box(const mat4f& node, const ecs::hitbox& box) -> oriented_box;
-[[nodiscard]] auto grown(const oriented_box& box, float32 margin) -> oriented_box;
-[[nodiscard]] auto box_placing(const oriented_box& box) -> mat4f;
-[[nodiscard]] auto boxes_overlap(const oriented_box& a, const oriented_box& b) -> bool;
-[[nodiscard]] auto closest_point(const oriented_box& box, const vec3f& point) -> vec3f;
-[[nodiscard]] auto box_entry(const oriented_box& box, const vec3f& from, const vec3f& to)
-    -> std::optional<float32>;
+[[nodiscard]] auto placed_box(const mat4f& node, const ecs::hitbox& box) -> physics::oriented_box;
 
 struct hurtbox_component final {
     hurtbox_component() = default;
@@ -81,10 +68,10 @@ private:
     hurtbox_shape shape_ = hurtbox_shape::model;
 };
 
-auto hurtbox_boxes(const ecs::world& w, ecs::entity part, std::vector<oriented_box>& out) -> void;
+auto hurtbox_boxes(const ecs::world& w, ecs::entity part, std::vector<physics::oriented_box>& out) -> void;
 
 [[nodiscard]] auto dealing_box(const ecs::world& w, ecs::entity item, std::string_view name = {})
-    -> std::optional<oriented_box>;
+    -> std::optional<physics::oriented_box>;
 
 [[nodiscard]] auto hurtbox_entry(
     const ecs::world& w, ecs::entity part, const vec3f& from, const vec3f& to, float32 radius
@@ -148,7 +135,7 @@ private:
 
     ecs::entity owner_;
     std::string box_{blade_box_name};
-    oriented_box swept_from_;
+    physics::oriented_box swept_from_;
     std::vector<ecs::entity> touched_;
     strike_weight weight_;
     uint32 swing_        = 0;
@@ -172,7 +159,7 @@ public:
         std::string_view box = blade_box_name
     ) -> void;
 
-    [[nodiscard]] auto box_of(ecs::entity weapon) const -> std::optional<oriented_box>;
+    [[nodiscard]] auto box_of(ecs::entity weapon) const -> std::optional<physics::oriented_box>;
 
     [[nodiscard]] auto touches() const -> std::span<const strike_touch> {
         return touches_;
@@ -183,12 +170,12 @@ public:
     }
 
 private:
-    auto sweep_(ecs::entity weapon, strike_component& state, const oriented_box& now) -> void;
+    auto sweep_(ecs::entity weapon, strike_component& state, const physics::oriented_box& now) -> void;
 
     ecs::world* world_;
     strike_tuning tuning_;
     std::vector<ecs::entity> candidates_;
-    std::vector<oriented_box> target_boxes_;
+    std::vector<physics::oriented_box> target_boxes_;
     std::vector<strike_touch> touches_;
 };
 

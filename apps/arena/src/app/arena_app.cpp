@@ -6,6 +6,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 import vw.game;
 import vw.platform;
 import vw.gfx;
@@ -667,7 +668,7 @@ auto arena_app::render(
         renderer.draw_colliders(world);
 
         // см. docs/ENGINE.md#касания
-        std::vector<game::oriented_box> shown;
+        std::vector<physics::oriented_box> shown;
         world.for_each<game::hurtbox_component>(
             [&](ecs::entity part, const game::hurtbox_component& box) {
                 shown.clear();
@@ -676,7 +677,7 @@ auto arena_app::render(
                     : box.get_zone() == game::body_zone::shield            ? colors::blue_8
                                                                            : colors::white;
                 for (const auto& placed : shown) {
-                    renderer.draw_box(game::box_placing(placed), placed.half * 2.0f, tint);
+                    renderer.draw_box(physics::box_placing(placed), placed.half * 2.0f, tint);
                 }
             }
         );
@@ -685,7 +686,7 @@ auto arena_app::render(
             [&](ecs::entity weapon, const game::strike_component& blade) {
                 if (const auto box = strikes.box_of(weapon)) {
                     renderer.draw_box(
-                        game::box_placing(*box), box->half * 2.0f,
+                        physics::box_placing(*box), box->half * 2.0f,
                         blade.is_open() ? colors::red_8 : colors::purple_8
                     );
                 }
@@ -694,7 +695,7 @@ auto arena_app::render(
         world.for_each<game::projectile_component>(
             [&](ecs::entity arrow, const game::projectile_component&) {
                 if (const auto box = game::dealing_box(world, arrow)) {
-                    renderer.draw_box(game::box_placing(*box), box->half * 2.0f, colors::purple_8);
+                    renderer.draw_box(physics::box_placing(*box), box->half * 2.0f, colors::purple_8);
                 }
             }
         );

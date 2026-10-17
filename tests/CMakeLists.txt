@@ -109,6 +109,23 @@ vw_use_std_module(net_tests)
 
 catch_discover_tests(net_tests)
 
+add_executable(physics_tests
+    physics/geometry.test.cpp
+    physics/voxels.test.cpp
+    physics/clock.test.cpp
+)
+
+target_link_libraries(physics_tests PRIVATE
+    vw_core
+    vw_physics
+    Catch2::Catch2WithMain
+)
+
+target_compile_features(physics_tests PRIVATE cxx_std_23)
+vw_use_std_module(physics_tests)
+
+catch_discover_tests(physics_tests)
+
 add_executable(ecs_tests
     ecs/entity_pool.test.cpp
     ecs/component_pool.test.cpp
@@ -160,11 +177,13 @@ add_executable(world_tests
     world/rig.test.cpp
     world/character_controller.test.cpp
     world/particle.test.cpp
+    world/grid_voxels.test.cpp
 )
 
 target_link_libraries(world_tests PRIVATE
     vw_core
     vw_asset
+    vw_physics
     vw_ecs
     vw_world
     Catch2::Catch2WithMain

@@ -41,6 +41,7 @@ target_sources(vw_world
             src/flora/trees.cppm
             src/grid/chunk.cppm
             src/grid/world_grid.cppm
+            src/grid/grid_voxels.cppm
             src/systems/systems.cppm
             src/systems/hooks.cppm
             src/systems/extension.cppm
@@ -75,6 +76,7 @@ target_sources(vw_world
         src/grid/terrain_settings.cpp
         src/grid/chunk.cpp
         src/grid/world_grid.cpp
+        src/grid/grid_voxels.cpp
         src/flora/grass_tuft.cpp
         src/flora/trees.cpp
         src/systems/animation_fsm_system.cpp
@@ -95,7 +97,7 @@ target_sources(vw_world
         src/systems/particle_system.cpp
 )
 
-target_link_libraries(vw_world PUBLIC vw_core vw_asset vw_ecs)
+target_link_libraries(vw_world PUBLIC vw_core vw_asset vw_ecs vw_physics)
 target_compile_features(vw_world PUBLIC cxx_std_23)
 vw_use_std_module(vw_world)
 vw_set_warnings(vw_world)

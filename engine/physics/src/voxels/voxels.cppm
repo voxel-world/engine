@@ -1,0 +1,76 @@
+export module vw.physics:voxels;
+
+import std;
+
+import vw.core;
+
+// см. docs/physics-plan.md#принципы
+export namespace vw::physics {
+
+struct cell_box final {
+    vec3i low{0, 0, 0};
+    vec3i high{-1, -1, -1};
+
+    [[nodiscard]] auto is_empty() const -> bool {
+        return high.x < low.x || high.y < low.y || high.z < low.z;
+    }
+
+    [[nodiscard]] auto cell_count() const -> std::size_t {
+        if (is_empty()) {
+            return 0;
+        }
+        return static_cast<std::size_t>(high.x - low.x + 1) * static_cast<std::size_t>(high.y - low.y + 1) *
+            static_cast<std::size_t>(high.z - low.z + 1);
+    }
+
+    [[nodiscard]] auto contains(const vec3i& cell) const -> bool {
+        return cell.x >= low.x && cell.x <= high.x && cell.y >= low.y && cell.y <= high.y && cell.z >= low.z &&
+            cell.z <= high.z;
+    }
+
+    [[nodiscard]] auto index_of(const vec3i& cell) const -> std::size_t {
+        const auto wide = static_cast<std::size_t>(high.x - low.x + 1);
+        const auto deep = static_cast<std::size_t>(high.z - low.z + 1);
+        return (static_cast<std::size_t>(cell.y - low.y) * deep + static_cast<std::size_t>(cell.z - low.z)) * wide +
+            static_cast<std::size_t>(cell.x - low.x);
+    }
+};
+
+class voxel_field {
+public:
+    voxel_field()                                        = default;
+    voxel_field(const voxel_field&)                      = default;
+    voxel_field(voxel_field&&)                           = default;
+    auto operator=(const voxel_field&) -> voxel_field&   = default;
+    auto operator=(voxel_field&&) -> voxel_field&        = default;
+    virtual ~voxel_field()                               = default;
+
+    [[nodiscard]] virtual auto cell_units() const -> float32 = 0;
+    [[nodiscard]] virtual auto read(const cell_box& region, std::span<uint8> solid) const -> bool = 0;
+};
+
+[[nodiscard]] auto cells_under(const vec3f& low, const vec3f& high, float32 cell_units) -> cell_box;
+
+class voxel_block final {
+public:
+    auto load(const voxel_field& field, const cell_box& region) -> bool;
+
+    [[nodiscard]] auto region() const -> const cell_box& {
+        return region_;
+    }
+
+    [[nodiscard]] auto is_loaded() const -> bool {
+        return loaded_;
+    }
+
+    [[nodiscard]] auto is_solid(const vec3i& cell) const -> bool {
+        return loaded_ && region_.contains(cell) && solid_[region_.index_of(cell)] != 0;
+    }
+
+private:
+    cell_box region_;
+    std::vector<uint8> solid_;
+    bool loaded_ = false;
+};
+
+}  // namespace vw::physics

@@ -5,6 +5,7 @@ project(vwengine)
 add_subdirectory(core)
 add_subdirectory(asset)
 add_subdirectory(net)
+add_subdirectory(physics)
 add_subdirectory(ecs)
 add_subdirectory(world)
 add_subdirectory(game)
@@ -25,6 +26,7 @@ target_link_libraries(${PROJECT_NAME} INTERFACE
         vw_core
         vw_asset
         vw_net
+        vw_physics
         vw_ecs
         vw_world
         vw_platform

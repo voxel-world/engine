@@ -10,6 +10,7 @@
 | `vw.core` | `engine/core/src/` | `vw_core` | типы, векторы и матрицы, цвет, math+transform, логгер, воксели, геометрия `vw::spatial`, коды клавиш |
 | `vw.asset` | `engine/asset/src/` | `vw_asset` | модели и их объёмы, анимации, форматы `.vox`/`.voxm`/`.voxa`, ссылки, раскладка каталогов и хранилище ассетов |
 | `vw.net` | `engine/net/src/` | `vw_net` | адреса, сокеты TCP и UDP, сервер HTTP; системные сокеты ровно в одном `.cpp` |
+| `vw.physics` | `engine/physics/src/` | `vw_physics` | физика без мира: повёрнутая коробка, интерфейс вокселей, часы шага; план — [`physics-plan.md`](physics-plan.md) |
 | `vw.ecs` | `engine/ecs/src/` | `vw_ecs` | `entity`, пулы, реестр с рантайм-идентификаторами компонентов |
 | `vw.world` | `engine/world/src/` | `vw_world` | компоненты, системы, сетка чанков, свет, чтение и запись сцены |
 | `vw.game` | `engine/game/src/` | `vw_game` | правила игры: системы и компоненты поверх мира, см. [Игра](#игра) |
@@ -22,8 +23,11 @@
 Зависимости строго односторонние: `core ← asset ← world ← gfx` и `core ← ecs ←
 world`, `platform` стоит между `core` и `gfx`. `vw.net` зависит только от
 `core`, и от него самого в движке не зависит никто: сеть берёт приложение.
+`vw.physics` тоже зависит только от `core`: воксели мира он видит через
+`physics::voxel_field`, а переходник к сетке (`ecs::grid_voxels`) живёт в
+`vw.world`, как и часы шага в `physics_system`.
 `vw.game` стоит над `world` и рядом с `gfx`: друг о друге они не знают, сводит их
-приложение. `vw.asset`, `vw.net`, `vw.world` и `vw.game` собираются и тестируются
+приложение. `vw.asset`, `vw.net`, `vw.physics`, `vw.world` и `vw.game` собираются и тестируются
 без Vulkan — на этом держится headless-конфигурация.
 
 `vw.asset` не знает про ECS: данные ассета — модель, анимация, файл на диске —
@@ -32,6 +36,7 @@ world`, `platform` стоит между `core` и `gfx`. `vw.net` зависи�
 
 Границу стережёт `scripts/lint_modules.py` с обеих сторон: в `engine/asset/`
 нельзя назвать `vw::ecs`, а за его пределами — открыть `namespace vw::asset`.
+В `engine/physics/` нельзя импортировать `vw.ecs` и `vw.world`.
 Звать чужие имена это не запрещает: `vw.world:light.column` и `vw.gfx` берут их
 через `using namespace`, как и заведено в движке.
 
@@ -47,6 +52,7 @@ world`, `platform` стоит между `core` и `gfx`. `vw.net` зависи�
 |---|---|
 | `vw.core` | `types/`, `math/`, `utils/`, `spatial/`, `voxels/`, `log/`, `json/`, `input/` |
 | `vw.asset` | `model/`, `anim/`, `serial/` |
+| `vw.physics` | `geometry/`, `voxels/`, `clock/` |
 | `vw.ecs` | плоско: четыре юнита |
 | `vw.world` | `scene/`, `components/`, `systems/`, `grid/`, `light/`, `spatial/` |
 | `vw.game` | по слоям бойца: `input/`, `control/`, `humanoid/`, `equipment/`, `moves/`, `combat/`, `spawn/`, `brain/`; HUD боя — `hud/` ([`ui.md`](ui.md#hud-боя)) |

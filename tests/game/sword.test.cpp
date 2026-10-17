@@ -7,6 +7,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 import vw.game;
 
 using namespace vw;
@@ -1134,7 +1135,7 @@ TEST_CASE("the items a fighter holds carry the boxes of their prefabs", "[game][
     REQUIRE(blade.find("pommel") != nullptr);
     REQUIRE(ecs::has_flag(blade.find("blade")->flags, ecs::hitbox_flags::deals_hits));
 
-    std::vector<game::oriented_box> taken;
+    std::vector<physics::oriented_box> taken;
     game::hurtbox_boxes(d.f.world, shield, taken);
     REQUIRE(taken.size() == 1);
     REQUIRE(std::min({taken[0].half.x, taken[0].half.y, taken[0].half.z}) < 1.5F);
@@ -1155,37 +1156,6 @@ TEST_CASE("the models of the body parts are trimmed to their voxels", "[game][st
             REQUIRE(solid->size() == model->size());
         }
     }
-}
-
-TEST_CASE("two boxes overlap when no axis keeps them apart, turned or not", "[game][strike]") {
-    const game::oriented_box still{.center = {0.0F, 0.0F, 0.0F}, .half = {1.0F, 1.0F, 1.0F}};
-
-    game::oriented_box beside = still;
-    beside.center             = {2.5F, 0.0F, 0.0F};
-    REQUIRE_FALSE(game::boxes_overlap(still, beside));
-    beside.center = {1.9F, 0.0F, 0.0F};
-    REQUIRE(game::boxes_overlap(still, beside));
-
-    const float32 diagonal = std::sqrt(0.5F);
-    game::oriented_box turned_box{
-        .center = {2.3F, 0.0F, 0.0F},
-        .axes   = {vec3f{diagonal, diagonal, 0.0F}, vec3f{-diagonal, diagonal, 0.0F}, vec3f{0.0F, 0.0F, 1.0F}},
-        .half   = {1.0F, 1.0F, 1.0F},
-    };
-    REQUIRE(game::boxes_overlap(still, turned_box));
-    turned_box.center = {2.5F, 0.0F, 0.0F};
-    REQUIRE_FALSE(game::boxes_overlap(still, turned_box));
-
-    turned_box.center = {1.6F, 1.6F, 0.0F};
-    REQUIRE(game::boxes_overlap(still, turned_box));
-    turned_box.center = {1.8F, 1.8F, 0.0F};
-    REQUIRE_FALSE(game::boxes_overlap(still, turned_box));
-
-    REQUIRE(game::closest_point(still, {5.0F, 0.5F, -9.0F}).x == 1.0F);
-    REQUIRE(game::closest_point(still, {5.0F, 0.5F, -9.0F}).z == -1.0F);
-    REQUIRE(game::box_entry(still, {-5.0F, 0.0F, 0.0F}, {5.0F, 0.0F, 0.0F}) == Catch::Approx(4.0F));
-    REQUIRE_FALSE(game::box_entry(still, {-5.0F, 3.0F, 0.0F}, {5.0F, 3.0F, 0.0F}).has_value());
-    REQUIRE_FALSE(game::box_entry(still, {-5.0F, 0.0F, 0.0F}, {-2.0F, 0.0F, 0.0F}).has_value());
 }
 
 TEST_CASE("the pommel reaches a fighter standing at arm's length", "[game][strike]") {

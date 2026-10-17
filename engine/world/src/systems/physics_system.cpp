@@ -66,18 +66,14 @@ auto physics_system::update(
     stats_           = {};
     detailed_active_ = std::exchange(detailed_requested_, false);
 
-    accumulated_time_ += delta_time;
-    auto max_accumulated = fixed_dt * static_cast<float32>(max_steps_per_frame);
-    if (accumulated_time_ > max_accumulated) {
-        accumulated_time_ = max_accumulated;
-    }
+    clock_.advance(delta_time);
 
     using clock = std::chrono::high_resolution_clock;
     const auto step_start = clock::now();
 
-    while (accumulated_time_ >= fixed_dt) {
+    while (clock_.owes_step()) {
+        static_cast<void>(clock_.take_step());
         step(fixed_dt);
-        accumulated_time_ -= fixed_dt;
         ++stats_.step_count;
     }
 
@@ -452,7 +448,7 @@ auto physics_system::rests_on_body_(
 
 // см. docs/ENGINE.md#положение-для-показа
 auto physics_system::show_between_steps_(float32 frame_seconds) -> void {
-    const float32 into_step = std::clamp(accumulated_time_ / fixed_dt, 0.0f, 1.0f);
+    const float32 into_step = clock_.into_step();
     const float32 behind    = 1.0f - into_step;
 
     auto& reg        = world_->registry();

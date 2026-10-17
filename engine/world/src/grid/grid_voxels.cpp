@@ -1,0 +1,54 @@
+module vw.world;
+
+import std;
+import vw.core;
+import vw.physics;
+
+namespace vw::ecs {
+
+grid_voxels::grid_voxels(
+    const world_grid& grid
+)
+    : grid_{&grid} {}
+
+auto grid_voxels::cell_units() const -> float32 {
+    return static_cast<float32>(grid_->world_units_per_voxel());
+}
+
+auto grid_voxels::read(
+    const physics::cell_box& region, std::span<uint8> solid
+) const -> bool {
+    const int32 units = grid_->world_units_per_voxel();
+    const auto chunk_of = [&](int32 x, int32 y, int32 z) {
+        return grid_->world_to_chunk_coord({x * units, y * units, z * units});
+    };
+    const vec3i first = chunk_of(region.low.x, 0, region.low.z);
+    const vec3i last  = chunk_of(region.high.x, 0, region.high.z);
+    for (int32 cx = first.x; cx <= last.x; ++cx) {
+        for (int32 cz = first.z; cz <= last.z; ++cz) {
+            if (!grid_->has_column({cx, cz})) {
+                return false;
+            }
+        }
+    }
+
+    vec3i held_coord{std::numeric_limits<int32>::min(), 0, 0};
+    const chunk* held = nullptr;
+    for (int32 y = region.low.y; y <= region.high.y; ++y) {
+        for (int32 z = region.low.z; z <= region.high.z; ++z) {
+            for (int32 x = region.low.x; x <= region.high.x; ++x) {
+                const vec3i at{x * units, y * units, z * units};
+                const vec3i coord = grid_->world_to_chunk_coord(at);
+                if (coord != held_coord) {
+                    held_coord = coord;
+                    held       = grid_->find_chunk(coord);
+                }
+                const bool filled = held != nullptr && !held->get_voxel(grid_->world_to_local_coord(at) / units).is_empty();
+                solid[region.index_of({x, y, z})] = filled ? 1 : 0;
+            }
+        }
+    }
+    return true;
+}
+
+}  // namespace vw::ecs
