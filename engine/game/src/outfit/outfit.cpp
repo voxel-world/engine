@@ -792,6 +792,10 @@ auto outfit_system::refresh(
 
     const float32 share = rules.carry_capacity > 0.0f ? load / rules.carry_capacity : 0.0f;
     outfit->load_       = load;
+    // см. docs/physics-plan.md#7-существа-в-решателе
+    if (const auto* kit = world_->try_get<fighter_component>(fighter)) {
+        world_->system<ecs::physics_system>().modify(fighter).set_mass(kit->get_mass() + load);
+    }
     outfit->capacity_   = rules.carry_capacity;
     outfit->vitality_   = vitality;
     outfit->pace_       = share > 1.0f ? rules.overloaded_pace : (share > rules.loaded_from ? rules.loaded_pace : 1.0f);

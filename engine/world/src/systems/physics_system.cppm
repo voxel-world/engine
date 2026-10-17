@@ -92,6 +92,8 @@ public:
         auto add_impulse(const vec3f& impulse) -> rigid_body_modifier&;
         auto add_external_impulse(const vec3f& impulse) -> rigid_body_modifier&;
         auto set_drag(float32 drag) -> rigid_body_modifier&;
+        auto set_mass(float32 mass) -> rigid_body_modifier&;
+        auto set_shoving(bool shoving) -> rigid_body_modifier&;
         auto set_ground_friction(float32 slowing_per_second) -> rigid_body_modifier&;
         auto soften_descent(
             entity model, float32 seconds, float32 seconds_in_the_air, float32 lift_limit
@@ -152,6 +154,8 @@ private:
     auto settle_loose_() -> void;
     auto remove_subtree_(entity ent) -> void;
     auto release_undriven_() -> void;
+    auto settle_walkers_() -> void;
+    [[nodiscard]] auto is_walker_(entity ent) const -> bool;
 
     struct driven_box final {
         entity owner;

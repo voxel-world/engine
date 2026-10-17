@@ -56,7 +56,9 @@ auto fighter_system::spawn(
         made.innards_      = recipe.innards;
         made.kind_         = std::string{recipe.kind};
         made.rank_         = recipe.rank;
+        made.mass_         = recipe.mass;
     }
+    world_->system<ecs::physics_system>().modify(fighter).set_mass(recipe.mass);
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);
     }

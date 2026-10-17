@@ -102,6 +102,8 @@ struct fighter_recipe final {
     // см. docs/ENGINE.md#выпадение-с-убитого
     std::string_view kind;
     loot_rank rank = loot_rank::common;
+    // см. docs/physics-plan.md#7-существа-в-решателе
+    float32 mass = 60.0f;
 };
 
 inline constexpr fighter_recipe skeleton_recipe{
@@ -165,12 +167,17 @@ struct fighter_component final {
         return rank_;
     }
 
+    [[nodiscard]] auto get_mass() const -> float32 {
+        return mass_;
+    }
+
 private:
     friend class fighter_system;
 
     voxel innards_ = voxels::red[5];
     std::string kind_;
     loot_rank rank_ = loot_rank::common;
+    float32 mass_   = 60.0f;
 
     loadout loadout_      = loadout::unarmed;
     float32 shield_block_ = 0.0f;

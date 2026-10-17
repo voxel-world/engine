@@ -32,11 +32,17 @@ enum class body_motion : uint8 {
     fixed,
     driven,
     loose,
+    walker,
 };
+
+[[nodiscard]] constexpr auto moves_itself(body_motion motion) -> bool {
+    return motion == body_motion::driven || motion == body_motion::walker;
+}
 
 struct body_matter final {
     float32 mass        = 1.0f;
     float32 friction    = 0.7f;
+    bool shoves         = true;
 };
 
 struct body_desc final {

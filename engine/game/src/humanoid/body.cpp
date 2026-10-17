@@ -723,6 +723,7 @@ auto humanoid_system::update(
             state.braced_    = state.in_stance_ && !orders.striking && !state.body_locked_;
             state.committed_ = orders.committed;
             state.attacking_ = action_playing || orders.busy;
+            world_->system<ecs::physics_system>().modify(ent).set_shoving(!orders.striking);
             machines.modify(ent).set_parameter("stance", state.in_stance_ ? 1.0f : 0.0f);
 
             auto controller = controllers.modify(ent);

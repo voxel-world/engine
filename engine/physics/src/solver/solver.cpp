@@ -40,6 +40,94 @@ auto inverse_inertia_of(const oriented_box& box, float32 mass) -> vec3f {
 
 }  // namespace
 
+// см. docs/physics-plan.md#7-существа-в-решателе
+auto solver::part_walkers(
+    space& bodies, const voxel_field* voxels
+) -> void {
+    auto& slots = bodies.slots_;
+    walkers_.clear();
+    for (uint32 index = 0; index < slots.size(); ++index) {
+        const auto& one = slots[index];
+        if (one.alive && one.motion == body_motion::walker && !one.frozen) {
+            walkers_.push_back(index);
+        }
+    }
+    pinned_.assign(slots.size(), 0);
+
+    const auto inverse_of = [&](uint32 index) {
+        const auto& one = slots[index];
+        return one.motion == body_motion::walker && pinned_[index] == 0 ? 1.0f / std::max(one.matter.mass, 1.0e-3f)
+                                                                       : 0.0f;
+    };
+    const auto shares = [&](uint32 a_index, uint32 b_index, bool b_walker) {
+        const float32 own   = inverse_of(a_index);
+        const float32 their = b_walker ? inverse_of(b_index) : 0.0f;
+        if (!b_walker || slots[a_index].matter.shoves == slots[b_index].matter.shoves) {
+            return std::pair{own, their};
+        }
+        const std::pair firm = slots[a_index].matter.shoves ? std::pair{0.0f, their} : std::pair{own, 0.0f};
+        return firm.first + firm.second > 0.0f ? firm : std::pair{own, their};
+    };
+    const auto shift = [&](uint32 index, const vec3f& by) {
+        auto& one = slots[index];
+        vec3f moved_by = by;
+        if (voxels != nullptr) {
+            if (const auto hit = bodies.sweep(voxels, one.box, by, 0U)) {
+                moved_by        = by * hit->share;
+                pinned_[index]  = 1;
+            }
+        }
+        oriented_box moved = one.box;
+        moved.center       = one.box.center + moved_by;
+        bodies.place({.index = index, .generation = one.generation}, moved);
+    };
+
+    for (uint32 round = 0; round < tuning_.crowd_iterations; ++round) {
+        for (const uint32 a_index : walkers_) {
+            auto& a = slots[a_index];
+            static_cast<void>(bodies.overlap(nullptr, a.box, a.collides_with, nearby_));
+            for (const body_id near : nearby_) {
+                if (near.index == a_index) {
+                    continue;
+                }
+                auto& b             = slots[near.index];
+                const bool b_walker = b.motion == body_motion::walker;
+                if (b.motion == body_motion::loose || (b_walker && near.index < a_index)) {
+                    continue;
+                }
+                const auto parting = box_parted(a.box, b.box);
+                if (!parting || parting->depth <= tuning_.crowd_slop) {
+                    continue;
+                }
+                const auto [inverse_a, inverse_b] = shares(a_index, near.index, b_walker);
+                const float32 inverse             = inverse_a + inverse_b;
+                if (inverse <= 0.0f) {
+                    continue;
+                }
+                const vec3f apart = parting->normal * (parting->depth - tuning_.crowd_slop);
+                if (inverse_a > 0.0f) {
+                    shift(a_index, apart * (inverse_a / inverse));
+                }
+                if (inverse_b > 0.0f) {
+                    shift(near.index, apart * -(inverse_b / inverse));
+                }
+
+                const auto [after_a, after_b] = shares(a_index, near.index, b_walker);
+                const float32 resists         = after_a + after_b;
+                const vec3f other     = b_walker ? b.velocity : vec3f{0.0f, 0.0f, 0.0f};
+                const float32 closing = math::dot(a.velocity - other, parting->normal);
+                if (closing < 0.0f && resists > 0.0f) {
+                    const float32 change = -closing / resists;
+                    a.velocity           = a.velocity + parting->normal * (change * after_a);
+                    if (b_walker) {
+                        b.velocity = b.velocity - parting->normal * (change * after_b);
+                    }
+                }
+            }
+        }
+    }
+}
+
 auto solver::root_(
     uint32 index
 ) -> uint32 {
@@ -129,7 +217,7 @@ auto solver::step(
 
     for (uint32 index = 0; index < slots.size(); ++index) {
         const auto& one = slots[index];
-        if (!one.alive || one.motion != body_motion::driven ||
+        if (!one.alive || !moves_itself(one.motion) ||
             math::dot(one.velocity, one.velocity) <= tuning_.sleep_speed * tuning_.sleep_speed) {
             continue;
         }
@@ -243,7 +331,7 @@ auto solver::gather_rows_(
 
         // см. docs/physics-plan.md#5-быстрые-тела
         const auto is_driven = [&](const body_contact& touch) {
-            return touch.other.is_valid() && slots[touch.other.index].motion == body_motion::driven;
+            return touch.other.is_valid() && moves_itself(slots[touch.other.index].motion);
         };
         const auto is_firm = [&](const body_contact& touch) {
             if (!touch.other.is_valid()) {
@@ -289,7 +377,7 @@ auto solver::gather_rows_(
                 if (solvable) {
                     b_index   = touch.other.index;
                     inverse_b = 1.0f / std::max(other.matter.mass, 1.0e-3f);
-                } else if (other.motion == body_motion::driven) {
+                } else if (moves_itself(other.motion)) {
                     carried = other.velocity;
                     carrier = touch.other.index;
                     // см. docs/physics-plan.md#5-быстрые-тела
@@ -344,9 +432,9 @@ auto solver::gather_rows_(
                     .key              = mixed_key(pair_key, point.key),
                     .rank             = static_cast<uint8>(
                         !touch.other.is_valid() ? 2U : b_index != body_id::no_index ? 1U
-                        : slots[touch.other.index].motion == body_motion::driven ? 0U : 2U
+                        : moves_itself(slots[touch.other.index].motion) ? 0U : 2U
                     ),
-                    .driven           = touch.other.is_valid() && slots[touch.other.index].motion == body_motion::driven,
+                    .driven           = touch.other.is_valid() && moves_itself(slots[touch.other.index].motion),
                 };
                 row.normal_mass = row_mass_(row, row.normal);
                 row.first_mass  = row_mass_(row, first);

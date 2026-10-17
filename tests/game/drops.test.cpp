@@ -665,6 +665,103 @@ TEST_CASE("a fighter's parts and weapon stand in physics as driven bodies that t
     CHECK(found.empty());
 }
 
+namespace {
+
+auto walk_for(field& place, std::span<const std::pair<ecs::entity, float32>> paces, float32 seconds) -> void {
+    auto& physics = place.world.system<ecs::physics_system>();
+    for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += tick_seconds) {
+        for (const auto& [body, pace] : paces) {
+            physics.modify(body).set_velocity({pace, place.body_of(body).get_velocity().y, 0.0F});
+        }
+        place.tick();
+    }
+}
+
+}  // namespace
+
+// см. docs/physics-plan.md#7-существа-в-решателе
+TEST_CASE("two walkers meeting head on stop against each other, neither passes through", "[game][crowd]") {
+    field place;
+    const auto left  = place.walker({0.0F, 200.0F, 24.0F});
+    const auto right = place.walker({60.0F, 200.0F, 24.0F});
+    place.run_for(1.5F);
+    const std::array paces{std::pair{left, 60.0F}, std::pair{right, -60.0F}};
+    walk_for(place, paces, 2.0F);
+    CHECK(place.place_of(right).x - place.place_of(left).x >= 9.5F);
+    CHECK(place.place_of(left).x > 10.0F);
+    CHECK(place.place_of(right).x < 50.0F);
+}
+
+TEST_CASE("a walker pushing a standing one moves it along", "[game][crowd]") {
+    field place;
+    const auto pusher   = place.walker({0.0F, 200.0F, 24.0F});
+    const auto standing = place.walker({20.0F, 200.0F, 24.0F});
+    place.run_for(1.5F);
+    const float32 stood = place.place_of(standing).x;
+    const std::array paces{std::pair{pusher, 60.0F}};
+    walk_for(place, paces, 1.5F);
+    CHECK(place.place_of(standing).x > stood + 10.0F);
+    CHECK(place.place_of(standing).x - place.place_of(pusher).x >= 9.5F);
+}
+
+TEST_CASE("the heavier of two walkers meeting head on gives less ground", "[game][crowd]") {
+    field place;
+    const auto heavy = place.walker({0.0F, 200.0F, 24.0F});
+    const auto light = place.walker({60.0F, 200.0F, 24.0F});
+    place.world.system<ecs::physics_system>().modify(heavy).set_mass(180.0F);
+    place.world.system<ecs::physics_system>().modify(light).set_mass(60.0F);
+    place.run_for(1.5F);
+    const std::array paces{std::pair{heavy, 60.0F}, std::pair{light, -60.0F}};
+    walk_for(place, paces, 2.0F);
+    const float32 met = (place.place_of(heavy).x + place.place_of(light).x) * 0.5F;
+    CHECK(met > 45.0F);
+    CHECK(place.place_of(light).x - place.place_of(heavy).x >= 9.5F);
+}
+
+TEST_CASE("a walker that strikes leans in and does not shove", "[game][crowd]") {
+    field place;
+    const auto striker  = place.walker({0.0F, 200.0F, 24.0F});
+    const auto standing = place.walker({20.0F, 200.0F, 24.0F});
+    place.run_for(1.5F);
+    const float32 stood = place.place_of(standing).x;
+    place.world.system<ecs::physics_system>().modify(striker).set_shoving(false);
+    const std::array paces{std::pair{striker, 60.0F}};
+    walk_for(place, paces, 1.5F);
+    CHECK(place.place_of(standing).x == Catch::Approx(stood).margin(0.5F));
+    CHECK(place.place_of(standing).x - place.place_of(striker).x >= 9.5F);
+}
+
+TEST_CASE("a body pushed against a wall stays out of the wall", "[game][crowd]") {
+    field place;
+    const auto pusher   = place.walker({0.0F, 200.0F, 24.0F});
+    const auto standing = place.walker({20.0F, 200.0F, 24.0F});
+    place.run_for(1.5F);
+    auto& grid        = *place.world.system<ecs::world_grid_system>().grid();
+    const int32 units = grid.world_units_per_voxel();
+    const int32 floor = static_cast<int32>(std::floor(place.place_of(standing).y / static_cast<float32>(units)));
+    const int32 wall  = 40 / units;
+    static_cast<void>(grid.fill_voxels({wall, floor, 0}, {wall + 1, floor + 6, 6}, voxels::gray[8]));
+    place.tick();
+
+    const std::array paces{std::pair{pusher, 60.0F}};
+    walk_for(place, paces, 2.0F);
+    const float32 face = static_cast<float32>(wall * units);
+    CHECK(place.place_of(standing).x + 5.0F <= face + 0.5F);
+    CHECK(place.place_of(standing).x - place.place_of(pusher).x >= 9.5F);
+}
+
+TEST_CASE("a walker stands on another one's head", "[game][crowd]") {
+    field place;
+    const auto below = place.walker({40.0F, 200.0F, 24.0F});
+    place.run_for(1.5F);
+    const vec3f under = place.place_of(below);
+    const auto above  = place.walker(under + vec3f{0.0F, 40.0F, 0.0F});
+    place.run_for(1.5F);
+    CHECK(place.place_of(above).y == Catch::Approx(under.y + 27.0F).margin(1.0F));
+    CHECK(place.place_of(below).y == Catch::Approx(under.y).margin(0.5F));
+    CHECK(place.body_of(above).is_grounded());
+}
+
 TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
     yard place;
     const std::array one{place.thing("sword_1")};

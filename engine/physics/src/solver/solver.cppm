@@ -33,6 +33,8 @@ struct solver_tuning final {
     float32 most_rise_speed    = 25.0f;
     float32 most_spin          = 12.0f;
     float32 squeeze_alignment  = 0.5f;
+    uint32 crowd_iterations    = 4;
+    float32 crowd_slop         = 0.01f;
 };
 
 struct solver_report final {
@@ -47,6 +49,7 @@ struct solver_report final {
 class solver final {
 public:
     auto step(space& bodies, const voxel_field* voxels, float32 delta_seconds, const vec3f& gravity) -> void;
+    auto part_walkers(space& bodies, const voxel_field* voxels) -> void;
 
     [[nodiscard]] auto tuning() -> solver_tuning& {
         return tuning_;
@@ -139,6 +142,8 @@ private:
     std::vector<uint32> island_size_;
     std::vector<uint32> level_;
     std::vector<uint32> shock_order_;
+    std::vector<uint32> walkers_;
+    std::vector<uint8> pinned_;
     std::unordered_map<uint64, carried_impulse> carried_;
     std::unordered_map<uint64, carried_impulse> next_carried_;
     uint32 next_sleep_group_ = 1;

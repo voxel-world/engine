@@ -94,9 +94,20 @@ struct rigid_body_component final {
         return frozen_;
     }
 
+    // см. docs/physics-plan.md#7-существа-в-решателе
+    [[nodiscard]] auto get_mass() const -> float32 {
+        return mass_;
+    }
+
+    [[nodiscard]] auto is_shoving() const -> bool {
+        return shoving_;
+    }
+
 private:
     friend class physics_system;
 
+    float32 mass_ = 1.0F;
+    bool shoving_ = true;
     vec3f velocity_{0.0F, 0.0F, 0.0F};
     vec3f impulse_{0.0F, 0.0F, 0.0F};
     float32 gravity_scale_ = 1.0F;

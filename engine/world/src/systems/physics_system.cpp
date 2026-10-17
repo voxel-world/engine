@@ -128,10 +128,16 @@ auto physics_system::refit_body_(
     auto& reg                 = world_->registry();
     const auto* moving        = reg.try_get<rigid_body_component>(ent);
     const auto* loose         = moving != nullptr ? reg.try_get<loose_body_component>(ent) : nullptr;
+    const bool walks          = moving != nullptr && loose == nullptr && !col.passable_ &&
+        reg.try_get<character_controller_component>(ent) != nullptr;
     const auto motion         = loose != nullptr    ? physics::body_motion::loose
+                              : walks             ? physics::body_motion::walker
                               : moving != nullptr ? physics::body_motion::driven
                                                   : physics::body_motion::fixed;
-    const physics::body_matter matter{.mass = loose != nullptr ? loose->mass_ : 1.0f};
+    const physics::body_matter matter{
+        .mass   = loose != nullptr ? loose->mass_ : moving != nullptr ? moving->mass_ : 1.0f,
+        .shoves = moving == nullptr || moving->shoving_,
+    };
     const auto collides_with  = static_cast<physics::layer_mask>(col.collides_with_);
 
     physics::body_id& body = bodies_of_[ent.index];
@@ -153,7 +159,7 @@ auto physics_system::refit_body_(
     space_.place(body, shape);
     space_.set_layer(body, layer);
     space_.set_motion(body, motion, matter, collides_with);
-    if (motion == physics::body_motion::driven) {
+    if (physics::moves_itself(motion)) {
         space_.set_velocity(body, moving->velocity_);
     }
 }
@@ -298,6 +304,32 @@ auto physics_system::wake_under_edits_() -> void {
         }
     }
     occupancy_seen_ = now;
+}
+
+auto physics_system::is_walker_(
+    entity ent
+) const -> bool {
+    const physics::body_id body = body_of(ent);
+    return space_.contains(body) && space_.motion_of(body) == physics::body_motion::walker;
+}
+
+// см. docs/physics-plan.md#7-существа-в-решателе
+auto physics_system::settle_walkers_() -> void {
+    world_->registry().for_each<character_controller_component, rigid_body_component, transform_component, box_collider_component>(
+        [&](entity ent, const character_controller_component&, rigid_body_component& rb, const transform_component& placed,
+            const box_collider_component& col) {
+            if (!is_walker_(ent)) {
+                return;
+            }
+            const physics::body_id body = body_of(ent);
+            const vec3f now             = space_.box_of(body).center - col.offset_;
+            rb.velocity_                = space_.velocity_of(body);
+            if (now != placed.get_position()) {
+                rb.stepped_to_ = now;
+                world_->system<transform_system>().modify(ent).set_position(now);
+            }
+        }
+    );
 }
 
 auto physics_system::remove_subtree_(
@@ -544,6 +576,8 @@ auto physics_system::step(
     }
 
     const grid_voxels voxels{*world_->system<world_grid_system>().grid()};
+    solver_.part_walkers(space_, &voxels);
+    settle_walkers_();
     solver_.step(space_, &voxels, dt, {0.0f, gravity_, 0.0f});
     settle_loose_();
 }
@@ -1030,9 +1064,11 @@ auto physics_system::resolve_entity_collisions(
     });
     stats_.entity_query_results += static_cast<int32>(entity_query_cache_.size());
 
+    // см. docs/physics-plan.md#7-существа-в-решателе
+    const bool walks = is_walker_(ent);
     measure_into(detailed_active_, stats_.entity_resolve_ms, [&] {
         for (const auto other : entity_query_cache_) {
-            if (other == ent) {
+            if (other == ent || (walks && is_walker_(other))) {
                 continue;
             }
 
@@ -1159,6 +1195,24 @@ auto physics_system::rigid_body_modifier::add_external_impulse(
     }
     auto& comp = reg.get<rigid_body_component>(entity_);
     comp.impulse_ = comp.impulse_ + impulse;
+    return *this;
+}
+
+auto physics_system::rigid_body_modifier::set_mass(
+    float32 mass
+) -> rigid_body_modifier& {
+    if (auto* comp = system_->world_->registry().try_get<rigid_body_component>(entity_)) {
+        comp->mass_ = std::max(mass, least_loose_mass);
+    }
+    return *this;
+}
+
+auto physics_system::rigid_body_modifier::set_shoving(
+    bool shoving
+) -> rigid_body_modifier& {
+    if (auto* comp = system_->world_->registry().try_get<rigid_body_component>(entity_)) {
+        comp->shoving_ = shoving;
+    }
     return *this;
 }
 
