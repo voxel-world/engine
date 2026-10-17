@@ -16,6 +16,7 @@ class projectile_system;
 struct projectile_tuning final {
     float32 gravity_scale  = 0.4f;
     float32 flight_seconds = 6.0f;
+    float32 stuck_seconds  = 20.0f;
     float32 sink_units     = 4.0f;
     uint32 stuck_limit     = 32;
 };
@@ -167,7 +168,7 @@ private:
     ) -> std::optional<projectile_hit>;
     [[nodiscard]] auto root_of_(ecs::entity ent) const -> ecs::entity;
     auto fly_(ecs::entity ent, projectile_component& shot, float32 delta_time) -> void;
-    auto hold_(ecs::entity ent, projectile_component& shot) -> void;
+    auto hold_(ecs::entity ent, projectile_component& shot, float32 delta_time) -> void;
     auto stick_(ecs::entity ent, projectile_component& shot, const projectile_hit& hit) -> void;
     auto drop_(ecs::entity ent) -> void;
     auto let_go_(ecs::entity ent, const projectile_component& shot) -> void;

@@ -649,6 +649,45 @@ auto outfit_system::start_as(
     refresh(fighter);
 }
 
+// см. docs/ENGINE.md#снаряжение-под-класс
+auto outfit_system::dress_as(
+    ecs::entity fighter, class_kind cls
+) -> void {
+    auto* bag    = world_->try_get<inventory_component>(fighter);
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (bag == nullptr || outfit == nullptr) {
+        return;
+    }
+    bag->bag_.fill(std::nullopt);
+    outfit->worn_.fill(std::nullopt);
+    outfit->pockets_.fill(std::nullopt);
+    bag->open_count_ = slots_with_(std::nullopt);
+    start_as(fighter, cls);
+
+    const class_gear& gear = catalog_.gear_of(std::to_underlying(cls));
+    for (std::size_t index = 0; index < catalog_.kinds().size(); ++index) {
+        const item_template& kind = catalog_.kinds()[index];
+        if (!gear.allows(kind)) {
+            continue;
+        }
+        auto& worn = outfit->worn_[std::to_underlying(kind.slot)];
+        if (!worn || (!std::ranges::contains(gear.kit, worn->kind) && catalog_.kind(worn->kind).tier > kind.tier)) {
+            worn = catalog_.plain(static_cast<uint32>(index));
+        }
+    }
+    bag->open_count_ = slots_with_(outfit->worn_[std::to_underlying(item_slot::back)]);
+
+    const auto drink = std::ranges::find_if(catalog_.kinds(), [](const item_template& kind) {
+        return kind.pocket_stack > 0 && kind.use != item_use::none;
+    });
+    if (drink != catalog_.kinds().end() && outfit->open_pockets_ > 0) {
+        item filled  = catalog_.plain(static_cast<uint32>(std::distance(catalog_.kinds().begin(), drink)));
+        filled.count = drink->pocket_stack;
+        outfit->pockets_[0] = filled;
+    }
+    refresh(fighter);
+}
+
 auto outfit_system::show_(
     ecs::entity fighter, outfit_component& outfit
 ) -> void {

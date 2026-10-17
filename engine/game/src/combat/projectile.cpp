@@ -346,9 +346,14 @@ auto projectile_system::stick_(
 }
 
 auto projectile_system::hold_(
-    ecs::entity ent, projectile_component& shot
+    ecs::entity ent, projectile_component& shot, float32 delta_time
 ) -> void {
     if (!shot.stuck_in_.is_valid()) {
+        return;
+    }
+    shot.age_seconds_ += delta_time;
+    if (shot.age_seconds_ > tuning_.stuck_seconds) {
+        let_go_(ent, shot);
         return;
     }
 
@@ -417,7 +422,7 @@ auto projectile_system::update(
             return;
         }
         if (shot.stuck_) {
-            hold_(ent, shot);
+            hold_(ent, shot, delta_time);
         } else {
             fly_(ent, shot, delta_time);
         }

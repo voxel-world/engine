@@ -117,6 +117,48 @@ TEST_CASE("a class starts with its kit worn", "[game][outfit]") {
     CHECK(stand.outfit().count_of(stand.fighter, arrows) == 20);
 }
 
+// см. docs/ENGINE.md#снаряжение-под-класс
+TEST_CASE("dressing for a class replaces everything carried with the lowest tier of that class", "[game][outfit]") {
+    for (const auto cls : {game::class_kind::warrior, game::class_kind::archer}) {
+        wardrobe stand;
+        stand.world.system<game::fighter_system>().become(stand.fighter, cls);
+        REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("gold"))) == 1);
+        REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("backpack_3"))) == 1);
+        const auto foreign = cls == game::class_kind::warrior ? "helmet_medium_1" : "helmet_heavy_1";
+        REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find(foreign))) == 1);
+
+        stand.outfit().dress_as(stand.fighter, cls);
+        INFO("class " << std::to_underlying(cls));
+
+        const auto& gear = stand.items().gear_of(std::to_underlying(cls));
+        for (std::size_t slot = 0; slot < game::item_slot_count; ++slot) {
+            const auto& one = stand.worn().get_worn(static_cast<game::item_slot>(slot));
+            if (static_cast<game::item_slot>(slot) == game::item_slot::offhand && cls == game::class_kind::archer) {
+                CHECK_FALSE(one.has_value());
+                continue;
+            }
+            REQUIRE(one.has_value());
+            const auto& kind = stand.items().kind(one->kind);
+            CHECK(gear.allows(kind));
+            CHECK(kind.tier == 1);
+        }
+        CHECK(stand.items().kind(stand.worn().get_worn(game::item_slot::back)->kind).id == "backpack_1");
+
+        const auto bag = stand.world.get<game::inventory_component>(stand.fighter).get_bag();
+        CHECK(bag.size() == 12);
+        const uint32 arrows = *stand.items().arrow_kind();
+        CHECK(stand.in_bag() == (cls == game::class_kind::archer ? 1U : 0U));
+        CHECK(stand.outfit().count_of(stand.fighter, arrows) == (cls == game::class_kind::archer ? 20U : 0U));
+
+        const auto& pocket = stand.worn().get_pocket(0);
+        REQUIRE(pocket.has_value());
+        CHECK(stand.items().kind(pocket->kind).id == "potion");
+        CHECK(pocket->count == stand.items().kind(pocket->kind).pocket_stack);
+        CHECK(stand.stats().armor > 0.0F);
+        CHECK(stand.view().vigor().get_max_health() > 60);
+    }
+}
+
 // см. docs/ENGINE.md#расход-стрел
 TEST_CASE("arrows are spent from the smallest stack first", "[game][outfit]") {
     wardrobe stand;

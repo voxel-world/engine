@@ -859,33 +859,7 @@ auto arena_app::handle_key_press(
             break;
         case plat::keyboard::keys::F3:
             if (is_player_placed_()) {
-                auto& outfit      = world.system<game::outfit_system>();
-                const auto& items = outfit.catalog();
-                const auto cls    = std::to_underlying(game::fighter_view{world, player_}.cls());
-                for (std::size_t kind = 0; kind < items.kinds().size(); ++kind) {
-                    const game::item_template& one = items.kinds()[kind];
-                    const bool armour = one.line != game::armor_line::none || one.slot == game::item_slot::back;
-                    if (armour && items.gear_of(cls).allows(one)) {
-                        static_cast<void>(outfit.give(player_, items.plain(static_cast<uint32>(kind))));
-                    }
-                }
-                if (const auto arrows = items.arrow_kind()) {
-                    game::item quiver = items.plain(*arrows);
-                    quiver.count      = items.kind(*arrows).stack;
-                    static_cast<void>(outfit.give(player_, quiver));
-                }
-                if (const auto potion = items.find("potion")) {
-                    game::item potions = items.plain(*potion);
-                    potions.count      = items.kind(*potion).pocket_stack;
-                    static_cast<void>(outfit.give(player_, potions));
-                    const auto bag = world.get<game::inventory_component>(player_).get_bag();
-                    for (std::size_t index = 0; index < bag.size(); ++index) {
-                        if (bag[index] && bag[index]->kind == *potion) {
-                            static_cast<void>(outfit.stow(player_, index, 0));
-                            break;
-                        }
-                    }
-                }
+                world.system<game::outfit_system>().dress_as(player_, game::fighter_view{world, player_}.cls());
             }
             break;
         case plat::keyboard::keys::F4:

@@ -314,6 +314,7 @@ auto render_bow_panel(
     ImGui::SliderFloat("arrow gravity, share", &arrows.gravity_scale, 0.0f, 2.0f, "%.2f");
     ImGui::SliderFloat("arrow sinks in, units", &arrows.sink_units, 0.0f, 8.0f, "%.1f");
     ImGui::SliderFloat("arrow flies at most, s", &arrows.flight_seconds, 1.0f, 20.0f, "%.1f");
+    ImGui::SliderFloat("arrow stays in a body, s", &arrows.stuck_seconds, 1.0f, 120.0f, "%.0f");
 
     constexpr uint32 fewest_stuck = 1;
     constexpr uint32 most_stuck   = 256;
@@ -636,7 +637,7 @@ auto render_debug_hud(
     ImGui::TextDisabled("Z   class ability");
     ImGui::TextDisabled("F1  cursor");
     ImGui::TextDisabled("F2  boxes and paths (%s)", show_colliders ? "on" : "off");
-    ImGui::TextDisabled("F3  armour of the class and arrows into the bag");
+    ImGui::TextDisabled("F3  dress for the class anew, the bag emptied");
     ImGui::TextDisabled("F4  a random item into the bag");
     ImGui::TextDisabled("F5  throw a thing ahead, every third the debug loot");
     ImGui::TextDisabled("F6  everyone to posts, a fresh chest");

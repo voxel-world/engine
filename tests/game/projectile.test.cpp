@@ -239,17 +239,43 @@ TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or i
     }
 }
 
-TEST_CASE("an arrow kept in a body stays as long as the body does", "[game][projectile]") {
+TEST_CASE("an arrow kept in a body falls out of it after a while", "[game][projectile]") {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
+    r.shots().tuning().stuck_seconds = 0.5F;
     static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, ecs::spatial_layer::character));
     r.tick();
 
     const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
-    r.run_for(60.0F);
+    r.run_for(0.4F);
     REQUIRE(r.alive(shot));
-    CHECK(r.world.get<game::projectile_component>(shot).is_kept());
+    REQUIRE(r.world.get<game::projectile_component>(shot).is_kept());
     CHECK(r.shots().get_stuck_count() == 1);
+
+    std::size_t fell_out = 0;
+    for (float32 elapsed = 0.0F; elapsed < 0.5F; elapsed += tick_seconds) {
+        r.tick();
+        for (const auto& kept : r.shots().kept()) {
+            CHECK(kept.projectile == shot);
+            CHECK_FALSE(kept.pinned);
+            ++fell_out;
+        }
+    }
+    CHECK(fell_out == 1);
+    CHECK_FALSE(r.alive(shot));
+    CHECK(r.shots().get_stuck_count() == 0);
+}
+
+TEST_CASE("an arrow kept in the ground has no time limit", "[game][projectile]") {
+    range r;
+    r.shots().tuning().gravity_scale = 0.0F;
+    r.shots().tuning().stuck_seconds = 0.2F;
+    static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, ecs::spatial_layer::terrain));
+    r.tick();
+
+    const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
+    r.run_for(1.0F);
+    CHECK(r.alive(shot));
 }
 
 TEST_CASE("only so many arrows stay in bodies; the oldest fall out first", "[game][projectile]") {
