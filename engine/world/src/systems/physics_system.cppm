@@ -40,6 +40,7 @@ public:
     static constexpr float32 longest_leg_share      = 0.75F;
     static constexpr int32 simulation_columns       = 8;
     static constexpr float32 least_loose_mass       = 0.05F;
+    static constexpr std::size_t most_driven_boxes  = 4;
 
     explicit physics_system(world& w);
 
@@ -58,6 +59,9 @@ public:
     [[nodiscard]] auto body_of(entity ent) const -> physics::body_id;
 
     auto make_loose(entity ent, float32 mass) -> void;
+    auto drive_box(entity owner, std::size_t slot, const physics::oriented_box& box, spatial_layer_mask layer)
+        -> void;
+    auto push_around(const vec3f& centre, float32 radius, float32 speed) -> void;
     auto set_spin(entity ent, const vec3f& spin) -> void;
 
     [[nodiscard]] auto solver_tuning() -> physics::solver_tuning& {
@@ -147,6 +151,14 @@ private:
     [[nodiscard]] auto outside_zones_(const vec3f& position) const -> bool;
     auto settle_loose_() -> void;
     auto remove_subtree_(entity ent) -> void;
+    auto release_undriven_() -> void;
+
+    struct driven_box final {
+        entity owner;
+        physics::body_id body;
+        physics::oriented_box last;
+        bool seen = false;
+    };
     auto refit_body_(entity ent, const vec3f& position, const box_collider_component& col) -> void;
     auto drop_body_(entity ent) -> void;
     auto gather_bodies_(const spatial::aabb& bounds, spatial_layer_mask layers) -> void;
@@ -165,6 +177,8 @@ private:
     std::vector<entity> fallen_;
     std::vector<entity> subtree_;
     std::optional<uint64> occupancy_seen_;
+    std::vector<std::array<driven_box, most_driven_boxes>> driven_of_;
+    float32 frame_seconds_ = 0.0F;
     std::vector<physics::body_id> bodies_of_;
     std::vector<physics::body_id> found_bodies_;
 };

@@ -31,6 +31,7 @@ auto install_systems(
     world.add_system<projectile_system>(ecs::tick_stage::after_engine);
     world.add_system<combat_system>(ecs::tick_stage::after_engine);
     world.add_system<impact_system>(ecs::tick_stage::after_engine);
+    world.add_system<body_push_system>(ecs::tick_stage::after_engine);
     world.add_system<resource_system>(ecs::tick_stage::after_engine);
     world.add_system<vfx_system>(ecs::tick_stage::after_engine, std::move(effects));
 }

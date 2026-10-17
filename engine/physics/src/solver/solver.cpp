@@ -274,6 +274,7 @@ auto solver::gather_rows_(
             uint32 b_index               = body_id::no_index;
             float32 inverse_b            = 0.0f;
             vec3f carried{0.0f, 0.0f, 0.0f};
+            uint32 carrier = body_id::no_index;
             float32 friction = a.matter.friction;
             uint64 pair_key  = mixed_key(mixed_key(a_index, a.generation), made.key);
 
@@ -290,6 +291,7 @@ auto solver::gather_rows_(
                     inverse_b = 1.0f / std::max(other.matter.mass, 1.0e-3f);
                 } else if (other.motion == body_motion::driven) {
                     carried = other.velocity;
+                    carrier = touch.other.index;
                     // см. docs/physics-plan.md#5-быстрые-тела
                     const vec3f stride = other.velocity * delta_seconds;
                     oriented_box before = other.box;
@@ -330,7 +332,9 @@ auto solver::gather_rows_(
                     .arm_a            = point.position - a.box.center,
                     .arm_b            = b_index != body_id::no_index ? point.position - slots[b_index].box.center
                                                                      : vec3f{0.0f, 0.0f, 0.0f},
-                    .carried_velocity = carried,
+                    .carried_velocity = carrier != body_id::no_index
+                        ? carried + math::cross(slots[carrier].spin, point.position - slots[carrier].box.center)
+                        : carried,
                     .depth            = point.depth,
                     .inverse_a        = own_inverse,
                     .inverse_b        = their_inverse,

@@ -80,6 +80,36 @@ auto turned_by(
     return {first, second, math::cross(first, second)};
 }
 
+// см. docs/physics-plan.md#6-ведомые-тела
+auto spin_between(
+    const std::array<vec3f, 3>& before, const std::array<vec3f, 3>& after, float32 seconds
+) -> vec3f {
+    if (seconds <= 0.0f) {
+        return {0.0f, 0.0f, 0.0f};
+    }
+    std::array<std::array<float32, 3>, 3> turn{};
+    for (std::size_t row = 0; row < 3; ++row) {
+        for (std::size_t column = 0; column < 3; ++column) {
+            float32 sum = 0.0f;
+            for (std::size_t k = 0; k < 3; ++k) {
+                sum += component(after[k], row) * component(before[k], column);
+            }
+            turn[row][column] = sum;
+        }
+    }
+    const float32 trace = turn[0][0] + turn[1][1] + turn[2][2];
+    const float32 angle = std::acos(std::clamp((trace - 1.0f) * 0.5f, -1.0f, 1.0f));
+    if (angle < 1.0e-5f) {
+        return {0.0f, 0.0f, 0.0f};
+    }
+    const vec3f around{turn[2][1] - turn[1][2], turn[0][2] - turn[2][0], turn[1][0] - turn[0][1]};
+    const float32 length = math::length(around);
+    if (length < 1.0e-6f) {
+        return {0.0f, 0.0f, 0.0f};
+    }
+    return around * (angle / (length * seconds));
+}
+
 auto bounds_of(
     const oriented_box& box
 ) -> spatial::aabb {

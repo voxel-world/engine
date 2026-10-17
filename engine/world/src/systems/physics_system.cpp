@@ -65,6 +65,8 @@ auto physics_system::update(
 
     stats_           = {};
     detailed_active_ = std::exchange(detailed_requested_, false);
+    release_undriven_();
+    frame_seconds_ = delta_time;
 
     clock_.advance(delta_time);
 
@@ -153,6 +155,77 @@ auto physics_system::refit_body_(
     space_.set_motion(body, motion, matter, collides_with);
     if (motion == physics::body_motion::driven) {
         space_.set_velocity(body, moving->velocity_);
+    }
+}
+
+// см. docs/physics-plan.md#6-ведомые-тела
+auto physics_system::drive_box(
+    entity owner, std::size_t slot, const physics::oriented_box& box, spatial_layer_mask layer
+) -> void {
+    if (slot >= most_driven_boxes) {
+        return;
+    }
+    if (driven_of_.size() <= owner.index) {
+        driven_of_.resize(static_cast<std::size_t>(owner.index) + 1);
+    }
+    driven_box& held = driven_of_[owner.index][slot];
+    if (!space_.contains(held.body) || held.owner != owner) {
+        if (space_.contains(held.body)) {
+            space_.remove(held.body);
+        }
+        held.owner = owner;
+        held.body  = space_.add({
+            .box    = box,
+            .layer  = static_cast<physics::layer_mask>(layer),
+            .owner  = (static_cast<uint64>(owner.generation) << 32U) | owner.index,
+            .motion = physics::body_motion::driven,
+        });
+    } else if (frame_seconds_ > 0.0f) {
+        space_.place(held.body, box);
+        space_.set_velocity(held.body, (box.center - held.last.center) / frame_seconds_);
+        space_.set_spin(held.body, physics::spin_between(held.last.axes, box.axes, frame_seconds_));
+    }
+    held.last = box;
+    held.seen = true;
+}
+
+auto physics_system::release_undriven_() -> void {
+    for (auto& boxes : driven_of_) {
+        for (driven_box& held : boxes) {
+            if (!held.seen && space_.contains(held.body)) {
+                space_.remove(held.body);
+                held.body = {};
+            }
+            held.seen = false;
+        }
+    }
+}
+
+// см. docs/physics-plan.md#6-ведомые-тела
+auto physics_system::push_around(
+    const vec3f& centre, float32 radius, float32 speed
+) -> void {
+    const vec3f reach{radius, radius, radius};
+    static_cast<void>(space_.overlap(
+        nullptr, physics::upright_box(centre - reach, centre + reach), physics::every_layer, found_bodies_
+    ));
+    for (const physics::body_id near : found_bodies_) {
+        if (space_.motion_of(near) != physics::body_motion::loose) {
+            continue;
+        }
+        vec3f away           = space_.box_of(near).center - centre;
+        const float32 far    = math::length(away);
+        if (far >= radius) {
+            continue;
+        }
+        away                 = far > 1.0e-3f ? away / far : vec3f{0.0f, 1.0f, 0.0f};
+        away                 = math::normalize(away + vec3f{0.0f, 0.5f, 0.0f});
+        const entity owner   = owner_entity(space_.owner_of(near));
+        const auto* loose    = world_->registry().try_get<loose_body_component>(owner);
+        const float32 weight = loose != nullptr ? std::max(loose->mass_, 1.0f) : 1.0f;
+        const float32 gained = speed * (1.0f - far / radius) / std::sqrt(weight);
+        space_.set_velocity(near, space_.velocity_of(near) + away * gained);
+        space_.wake(near);
     }
 }
 

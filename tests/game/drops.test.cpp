@@ -613,6 +613,58 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
     }
 }
 
+// см. docs/physics-plan.md#6-ведомые-тела
+TEST_CASE("a blast throws lying things away from it, the heavy ones less", "[game][drops]") {
+    field place;
+    const auto light = place.drops().drop({60.0F, 200.0F, 24.0F}, place.thing("potion"));
+    const auto heavy = place.drops().drop({20.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_1"));
+    place.run_for(3.0F);
+    REQUIRE(place.world.get<ecs::loose_body_component>(light).is_asleep());
+    const vec3f light_at = place.place_of(light);
+    const vec3f heavy_at = place.place_of(heavy);
+
+    const vec3f blast{40.0F, light_at.y + 2.0F, 24.0F};
+    place.world.system<ecs::physics_system>().push_around(blast, 48.0F, 160.0F);
+    place.tick();
+    place.tick();
+    const vec3f light_kick = place.body_of(light).get_velocity();
+    const vec3f heavy_kick = place.body_of(heavy).get_velocity();
+    CHECK(light_kick.x > 10.0F);
+    CHECK(heavy_kick.x < -1.0F);
+    CHECK(std::abs(heavy_kick.x) < std::abs(light_kick.x));
+    place.run_for(3.0F);
+    CHECK(place.place_of(light).x > light_at.x + 2.0F);
+    CHECK(place.place_of(heavy).x < heavy_at.x);
+}
+
+TEST_CASE("a fighter's parts and weapon stand in physics as driven bodies that things meet", "[game][drops]") {
+    field place;
+    const auto fighter = place.world.system<game::fighter_system>().spawn();
+    place.world.system<game::fighter_system>().become(fighter, game::class_kind::warrior);
+    place.world.system<ecs::transform_system>().modify(fighter).set_position({40.0F, 200.0F, 24.0F});
+    place.run_for(2.0F);
+
+    const auto& physics = place.world.system<ecs::physics_system>();
+    const vec3f at      = place.world.get<ecs::transform_component>(fighter).get_position();
+    std::vector<physics::body_id> found;
+    static_cast<void>(physics.space().overlap(
+        nullptr, physics::upright_box(at - vec3f{40.0F, 10.0F, 40.0F}, at + vec3f{40.0F, 60.0F, 40.0F}),
+        ecs::spatial_layer::limb, found
+    ));
+    CHECK(found.size() >= 7);
+    for (const auto body : found) {
+        CHECK(physics.space().motion_of(body) == physics::body_motion::driven);
+    }
+
+    REQUIRE(place.world.system<game::humanoid_reaction_system>().die(fighter));
+    place.run_for(0.5F);
+    static_cast<void>(physics.space().overlap(
+        nullptr, physics::upright_box(at - vec3f{40.0F, 10.0F, 40.0F}, at + vec3f{40.0F, 60.0F, 40.0F}),
+        ecs::spatial_layer::limb, found
+    ));
+    CHECK(found.empty());
+}
+
 TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
     yard place;
     const std::array one{place.thing("sword_1")};
@@ -662,7 +714,8 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets things,
         const auto& box = place.world.get<ecs::box_collider_component>(dropped);
         CHECK_FALSE(box.is_passable());
         CHECK(box.get_collides_with() ==
-              (ecs::spatial_layer::prop | ecs::spatial_layer::fixture | ecs::spatial_layer::character));
+              (ecs::spatial_layer::prop | ecs::spatial_layer::fixture | ecs::spatial_layer::character |
+               ecs::spatial_layer::limb));
         CHECK(place.world.has<ecs::loose_body_component>(dropped));
         CHECK(box.get_offset().y == Catch::Approx(box.get_extents().y * 0.5F));
         CHECK(place.world.get<ecs::rigid_body_component>(dropped).get_velocity().y == Catch::Approx(20.0F));

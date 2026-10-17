@@ -404,6 +404,53 @@ TEST_CASE("a heap that has settled stops creeping and falls asleep", "[physics][
     CHECK(b.steps.report().awake == 0);
 }
 
+// см. docs/physics-plan.md#6-ведомые-тела
+TEST_CASE("a turning driven bar sweeps a lying box along with its tip", "[physics][solver]") {
+    bench b;
+    const auto crate = b.drop({30.0F, 3.0F, 8.0F}, {3.0F, 3.0F, 3.0F});
+    b.run_for(0.5F);
+    REQUIRE(b.bodies.is_asleep(crate));
+
+    const float32 length = 36.0F;
+    const auto bar       = b.bodies.add({
+        .box    = {.center = {8.0F + length * 0.5F, 3.0F, 8.0F - 12.0F}, .half = {length * 0.5F, 1.0F, 1.0F}},
+        .layer  = items,
+        .motion = physics::body_motion::driven,
+    });
+    const vec3f pivot{8.0F, 3.0F, -4.0F};
+    const float32 turn_rate = 4.0F;
+    for (int32 tick = 0; tick < 30; ++tick) {
+        const float32 angle = turn_rate * step_seconds * static_cast<float32>(tick + 1);
+        const vec3f along{std::cos(angle), 0.0F, std::sin(angle)};
+        physics::oriented_box placed{
+            .center = pivot + along * (length * 0.5F),
+            .axes   = {along, vec3f{0.0F, 1.0F, 0.0F}, math::cross(along, vec3f{0.0F, 1.0F, 0.0F})},
+            .half   = {length * 0.5F, 1.0F, 1.0F},
+        };
+        const physics::oriented_box before = b.bodies.box_of(bar);
+        b.bodies.place(bar, placed);
+        b.bodies.set_velocity(bar, (placed.center - before.center) / step_seconds);
+        b.bodies.set_spin(bar, {0.0F, -turn_rate, 0.0F});
+        b.steps.step(b.bodies, &b.field, step_seconds, pull);
+    }
+    CHECK(math::length(b.at(crate) - vec3f{30.0F, 3.0F, 8.0F}) > 5.0F);
+    CHECK(b.at(crate).z > 12.0F);
+}
+
+TEST_CASE("the spin between two poses turns the first into the second", "[physics][geometry]") {
+    const float32 angle = 0.3F;
+    const std::array<vec3f, 3> before{vec3f{1.0F, 0.0F, 0.0F}, vec3f{0.0F, 1.0F, 0.0F}, vec3f{0.0F, 0.0F, 1.0F}};
+    const std::array<vec3f, 3> after{
+        vec3f{std::cos(angle), std::sin(angle), 0.0F}, vec3f{-std::sin(angle), std::cos(angle), 0.0F},
+        vec3f{0.0F, 0.0F, 1.0F}
+    };
+    const vec3f spin = physics::spin_between(before, after, 0.5F);
+    CHECK(spin.z == Approx(0.6F).margin(1.0e-4F));
+    CHECK(std::abs(spin.x) < 1.0e-4F);
+    const auto turned = physics::turned_by(before, spin, 0.5F);
+    CHECK(math::length(turned[0] - after[0]) < 1.0e-4F);
+}
+
 TEST_CASE("solver cost on heaps", "[.physics_measure]") {
     for (const int32 count : {20, 100, 300}) {
         bench b;

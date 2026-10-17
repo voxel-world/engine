@@ -529,7 +529,10 @@ auto drop_system::drop(
     physics.modify_collider(root)
         .set_extents(box)
         .set_offset({0.0f, box.y * 0.5f, 0.0f})
-        .set_collides_with(ecs::spatial_layer::prop | ecs::spatial_layer::fixture | ecs::spatial_layer::character);
+        .set_collides_with(
+            ecs::spatial_layer::prop | ecs::spatial_layer::fixture | ecs::spatial_layer::character |
+            ecs::spatial_layer::limb
+        );
     physics.modify(root).set_velocity(toss);
     // см. docs/physics-plan.md#3-решатель-без-вращения
     physics.make_loose(root, kind.weight * static_cast<float32>(thing.count));

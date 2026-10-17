@@ -27,6 +27,7 @@ target_sources(vw_game
             src/combat/rules.cppm
             src/combat/projectile.cppm
             src/combat/impact.cppm
+            src/combat/push.cppm
             src/combat/resource.cppm
             src/combat/effects.cppm
             src/spawn/surface_placement.cppm
@@ -57,6 +58,7 @@ target_sources(vw_game
         src/combat/rules.cpp
         src/combat/projectile.cpp
         src/combat/impact.cpp
+        src/combat/push.cpp
         src/combat/resource.cpp
         src/combat/effects.cpp
         src/spawn/surface_placement.cpp
