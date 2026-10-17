@@ -533,6 +533,10 @@ auto drop_system::drop(
     physics.modify(root).set_velocity(toss);
     // см. docs/physics-plan.md#3-решатель-без-вращения
     physics.make_loose(root, kind.weight * static_cast<float32>(thing.count));
+    if (math::dot(toss, toss) > 0.0f && tuning_.throw_spin > 0.0f) {
+        std::uniform_real_distribution<float32> turn{-tuning_.throw_spin, tuning_.throw_spin};
+        physics.set_spin(root, {turn(dice_), turn(dice_), turn(dice_)});
+    }
     transforms.modify(root).set_position(at);
 
     auto& spatial = world_->system<ecs::spatial_system>();

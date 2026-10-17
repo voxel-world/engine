@@ -106,10 +106,17 @@ auto physics_system::owner_entity(
 auto physics_system::refit_body_(
     entity ent, const vec3f& position, const box_collider_component& col
 ) -> void {
-    const vec3f center  = position + col.offset_;
     const vec3f half    = col.extents_ * 0.5f;
-    const auto shape    = physics::upright_box(center - half, center + half);
+    auto shape          = physics::upright_box(position + col.offset_ - half, position + col.offset_ + half);
     const auto* placed  = world_->registry().try_get<spatial_component>(ent);
+    // см. docs/physics-plan.md#4-вращение
+    if (world_->registry().try_get<loose_body_component>(ent) != nullptr) {
+        if (const auto* turned = world_->registry().try_get<transform_component>(ent)) {
+            shape.axes   = physics::axes_of(turned->get_rotation());
+            shape.center = position + shape.axes[0] * col.offset_.x + shape.axes[1] * col.offset_.y +
+                shape.axes[2] * col.offset_.z;
+        }
+    }
     const auto layer    = static_cast<physics::layer_mask>(
         col.passable_ || placed == nullptr ? spatial_layer::none : placed->get_layer()
     );
@@ -155,6 +162,14 @@ auto physics_system::make_loose(
     loose_body_component made;
     made.mass_ = std::max(mass, least_loose_mass);
     world_->modify(ent).with<loose_body_component>(std::move(made));
+}
+
+auto physics_system::set_spin(
+    entity ent, const vec3f& spin
+) -> void {
+    if (auto* loose = world_->registry().try_get<loose_body_component>(ent)) {
+        loose->spin_ = spin;
+    }
 }
 
 // см. docs/physics-plan.md#большой-мир-зоны-симуляции
@@ -241,16 +256,21 @@ auto physics_system::settle_loose_() -> void {
             if (!space_.contains(body)) {
                 return;
             }
+            const physics::oriented_box& box = space_.box_of(body);
             const vec3f was         = placed.get_position();
-            const vec3f now         = space_.box_of(body).center - col.offset_;
+            const vec3f now         = box.center - box.axes[0] * col.offset_.x - box.axes[1] * col.offset_.y -
+                box.axes[2] * col.offset_.z;
             rb.stepped_from_        = was;
             rb.stepped_to_          = now;
             rb.velocity_            = space_.velocity_of(body);
             rb.grounded_            = space_.is_supported(body);
             loose.written_velocity_ = rb.velocity_;
+            loose.spin_             = space_.spin_of(body);
+            loose.written_spin_     = loose.spin_;
             loose.asleep_           = space_.is_asleep(body);
-            if (now != was) {
-                world_->system<transform_system>().modify(ent).set_position(now);
+            const quat turned       = physics::orientation_of(box.axes);
+            if (now != was || !math::approx_equal(turned, placed.get_rotation())) {
+                world_->system<transform_system>().modify(ent).set_position(now).set_rotation(turned);
             }
 
             const vec3i chunk = grid->world_to_chunk_coord({
@@ -312,6 +332,11 @@ auto physics_system::sync_bodies_() -> void {
                 space_.set_velocity(body, wanted);
                 space_.wake(body);
                 loose.written_velocity_ = wanted;
+            }
+            if (loose.spin_ != loose.written_spin_) {
+                space_.set_spin(body, loose.spin_);
+                space_.wake(body);
+                loose.written_spin_ = loose.spin_;
             }
             const bool frozen = outside_zones_(placed.get_position());
             space_.set_frozen(body, frozen);

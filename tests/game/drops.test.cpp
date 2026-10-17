@@ -7,6 +7,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 import vw.game;
 
 using namespace vw;
@@ -518,10 +519,10 @@ TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drop
     REQUIRE(place.body_of(upper).is_grounded());
 
     const float32 height = place.world.get<ecs::box_collider_component>(lower).get_extents().y;
-    CHECK(place.place_of(lower).y == Catch::Approx(ground.y).margin(0.01F));
+    CHECK(place.place_of(lower).y == Catch::Approx(ground.y).margin(0.1F));
     CHECK(place.place_of(upper).y == Catch::Approx(ground.y + height).margin(0.5F));
-    CHECK(place.place_of(upper).x == Catch::Approx(40.0F).margin(0.01F));
-    CHECK(place.place_of(upper).z == Catch::Approx(24.0F).margin(0.01F));
+    CHECK(place.place_of(upper).x == Catch::Approx(40.0F).margin(0.1F));
+    CHECK(place.place_of(upper).z == Catch::Approx(24.0F).margin(0.1F));
 
     const vec3f settled = place.place_of(upper);
     place.run_for(1.0F);
@@ -529,7 +530,7 @@ TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drop
 }
 
 // см. docs/physics-plan.md#3-решатель-без-вращения
-TEST_CASE("a large thing slides off a support much smaller than itself", "[game][drops]") {
+TEST_CASE("a large thing does not stay balanced on a support much smaller than itself", "[game][drops]") {
     field place;
     const auto small = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("potion"));
     place.run_for(2.0F);
@@ -538,18 +539,12 @@ TEST_CASE("a large thing slides off a support much smaller than itself", "[game]
 
     const auto large = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_1"));
     place.run_for(5.0F);
-    REQUIRE(place.body_of(large).is_grounded());
-    CHECK(place.place_of(large).y == Catch::Approx(ground.y).margin(0.5F));
-    CHECK(place.place_of(small).x == Catch::Approx(ground.x).margin(0.5F));
+    REQUIRE(place.world.get<ecs::loose_body_component>(large).is_asleep());
 
-    const vec3f settled = place.place_of(large);
-    place.run_for(1.0F);
-    CHECK(place.place_of(large).x == Catch::Approx(settled.x).margin(0.001F));
-
-    const auto upper = place.drops().drop(settled + vec3f{0.0F, 80.0F, 0.0F}, place.thing("potion"));
-    place.run_for(3.0F);
-    REQUIRE(place.body_of(upper).is_grounded());
-    CHECK(place.place_of(upper).y > ground.y + 2.0F);
+    auto& physics       = place.world.system<ecs::physics_system>();
+    const auto corners  = physics::corners_of(physics.space().box_of(physics.body_of(large)));
+    const float32 lowest = std::ranges::min(corners, {}, &vec3f::y).y;
+    CHECK(lowest == Catch::Approx(ground.y).margin(1.0F));
 }
 
 // см. docs/physics-plan.md#3-решатель-без-вращения

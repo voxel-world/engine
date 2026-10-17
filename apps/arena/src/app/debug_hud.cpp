@@ -224,6 +224,8 @@ auto render_things_panel(ecs::world& world) -> void {
     ImGui::SliderFloat("sleep below, u/s", &solving.sleep_speed, 0.0f, 20.0f, "%.1f");
     ImGui::SliderFloat("sleep after, s", &solving.sleep_seconds, 0.0f, 3.0f, "%.2f");
     ImGui::SliderFloat("wake from, u/s", &solving.wake_speed, 0.0f, 100.0f, "%.0f");
+    ImGui::SliderFloat("sleep below, rad/s", &solving.sleep_spin, 0.0f, 5.0f, "%.2f");
+    ImGui::SliderFloat("spin damping, per s", &solving.spin_damping, 0.0f, 5.0f, "%.2f");
     ImGui::SliderFloat("slide off, u/s", &solving.slide_speed, 0.0f, 200.0f, "%.0f");
     ImGui::SliderFloat("least support, share", &solving.least_support_share, 0.0f, 1.0f, "%.2f");
     ImGui::SliderFloat("mass ratio at most", &solving.most_mass_ratio, 1.0f, 100.0f, "%.0f");

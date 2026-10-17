@@ -106,6 +106,7 @@ public:
 
     auto set_motion(body_id body, body_motion motion, const body_matter& matter, layer_mask collides_with) -> void;
     auto set_velocity(body_id body, const vec3f& velocity) -> void;
+    auto set_spin(body_id body, const vec3f& spin) -> void;
     auto set_frozen(body_id body, bool frozen) -> void;
     auto wake(body_id body) -> void;
 
@@ -115,6 +116,10 @@ public:
 
     [[nodiscard]] auto velocity_of(body_id body) const -> const vec3f& {
         return slots_[body.index].velocity;
+    }
+
+    [[nodiscard]] auto spin_of(body_id body) const -> const vec3f& {
+        return slots_[body.index].spin;
     }
 
     [[nodiscard]] auto is_asleep(body_id body) const -> bool {
@@ -157,6 +162,7 @@ private:
         body_matter matter       = {};
         layer_mask collides_with = 0;
         vec3f velocity{0.0f, 0.0f, 0.0f};
+        vec3f spin{0.0f, 0.0f, 0.0f};
         float32 still_seconds = 0.0f;
         uint32 sleep_group    = 0;
         bool asleep           = false;

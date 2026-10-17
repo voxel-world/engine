@@ -66,6 +66,7 @@ struct drop_tuning final {
     float32 scatter_speed            = 45.0f;
     float32 scatter_lift             = 70.0f;
     float32 scatter_crowd            = 4.0f;
+    float32 throw_spin               = 6.0f;
     float32 loot_height              = 14.0f;
     std::string_view lid_open_parameter = "open";
     float32 toss_ahead               = 14.0f;

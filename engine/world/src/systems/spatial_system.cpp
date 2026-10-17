@@ -132,10 +132,16 @@ auto spatial_system::expand_aabb_for_fat(
 auto spatial_system::calculate_aabb_from_collider(
     const box_collider_component& collider, const transform_component& transform_comp
 ) -> spatial::aabb {
-    const vec3f centre = transform_comp.get_position() + collider.get_offset();
+    const mat4f turn   = math::rotation_matrix(transform_comp.get_rotation());
+    const vec3f centre = transform_comp.get_position() + turn * collider.get_offset();
     const vec3f half   = collider.get_extents() * 0.5f;
-
-    return spatial::aabb{centre - half, centre + half};
+    vec3f reach{0.0f, 0.0f, 0.0f};
+    for (int32 row = 0; row < 3; ++row) {
+        const float32 spread = std::abs(turn[row, 0]) * half.x + std::abs(turn[row, 1]) * half.y +
+            std::abs(turn[row, 2]) * half.z;
+        (row == 0 ? reach.x : row == 1 ? reach.y : reach.z) = spread;
+    }
+    return spatial::aabb{centre - reach, centre + reach};
 }
 
 auto spatial_system::calculate_aabb_from_model(

@@ -126,11 +126,17 @@ struct loose_body_component final {
         return asleep_;
     }
 
+    [[nodiscard]] auto get_spin() const -> const vec3f& {
+        return spin_;
+    }
+
 private:
     friend class physics_system;
 
     float32 mass_ = 1.0F;
     vec3f written_velocity_{0.0F, 0.0F, 0.0F};
+    vec3f spin_{0.0F, 0.0F, 0.0F};
+    vec3f written_spin_{0.0F, 0.0F, 0.0F};
     bool asleep_ = false;
 };
 

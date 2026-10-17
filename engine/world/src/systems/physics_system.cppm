@@ -58,6 +58,7 @@ public:
     [[nodiscard]] auto body_of(entity ent) const -> physics::body_id;
 
     auto make_loose(entity ent, float32 mass) -> void;
+    auto set_spin(entity ent, const vec3f& spin) -> void;
 
     [[nodiscard]] auto solver_tuning() -> physics::solver_tuning& {
         return solver_.tuning();

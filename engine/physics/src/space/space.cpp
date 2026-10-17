@@ -225,6 +225,14 @@ auto space::set_velocity(
     }
 }
 
+auto space::set_spin(
+    body_id body, const vec3f& spin
+) -> void {
+    if (contains(body)) {
+        slots_[body.index].spin = spin;
+    }
+}
+
 auto space::set_frozen(
     body_id body, bool frozen
 ) -> void {

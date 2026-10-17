@@ -16,6 +16,15 @@ auto mixed_key(uint64 seed, uint64 value) -> uint64 {
     return seed ^ (value + 0x9E3779B97F4A7C15ULL + (seed << 6U) + (seed >> 2U));
 }
 
+auto inverse_inertia_of(const oriented_box& box, float32 mass) -> vec3f {
+    const float32 xx = box.half.x * box.half.x;
+    const float32 yy = box.half.y * box.half.y;
+    const float32 zz = box.half.z * box.half.z;
+    const float32 third = mass / 3.0f;
+    const auto inverse  = [](float32 moment) { return moment > 1.0e-6f ? 1.0f / moment : 0.0f; };
+    return {inverse(third * (yy + zz)), inverse(third * (xx + zz)), inverse(third * (xx + yy))};
+}
+
 struct flat_point final {
     float32 x = 0.0f;
     float32 z = 0.0f;
@@ -25,23 +34,12 @@ auto turn(const flat_point& o, const flat_point& a, const flat_point& b) -> floa
     return (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
 }
 
-auto nearest_on_segment(const flat_point& p, const flat_point& a, const flat_point& b) -> flat_point {
-    const float32 dx     = b.x - a.x;
-    const float32 dz     = b.z - a.z;
-    const float32 length = dx * dx + dz * dz;
-    const float32 share  = length > 1.0e-8f ? std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / length, 0.0f, 1.0f)
-                                            : 0.0f;
-    return {a.x + dx * share, a.z + dz * share};
-}
-
 struct support_shape final {
-    std::optional<flat_point> nearest_edge;
     float32 area = 0.0f;
     flat_point middle;
 };
 
-auto shape_of_support(std::span<flat_point> points, const flat_point& centre) -> support_shape {
-    constexpr float32 inside_slack = 1.0e-3f;
+auto shape_of_support(std::span<flat_point> points) -> support_shape {
     std::ranges::sort(points, [](const flat_point& l, const flat_point& r) { return l.x != r.x ? l.x < r.x : l.z < r.z; });
     std::array<flat_point, 130> hull{};
     std::size_t count = 0;
@@ -63,35 +61,13 @@ auto shape_of_support(std::span<flat_point> points, const flat_point& centre) ->
         --count;
     }
     support_shape made;
-    for (std::size_t index = 0; index < std::max<std::size_t>(count, 1); ++index) {
-        made.middle.x += hull[index].x / static_cast<float32>(std::max<std::size_t>(count, 1));
-        made.middle.z += hull[index].z / static_cast<float32>(std::max<std::size_t>(count, 1));
+    const std::size_t corners = std::max<std::size_t>(count, 1);
+    for (std::size_t index = 0; index < corners; ++index) {
+        made.middle.x += hull[index].x / static_cast<float32>(corners);
+        made.middle.z += hull[index].z / static_cast<float32>(corners);
     }
-    if (count >= 3) {
-        for (std::size_t index = 0; index < count; ++index) {
-            made.area += 0.5f * turn(hull[0], hull[index], hull[(index + 1) % count]);
-        }
-        bool inside = true;
-        for (std::size_t index = 0; index < count && inside; ++index) {
-            inside = turn(hull[index], hull[(index + 1) % count], centre) >= -inside_slack;
-        }
-        if (inside) {
-            return made;
-        }
-    }
-    flat_point nearest = hull[0];
-    float32 closest    = std::numeric_limits<float32>::max();
-    const std::size_t edges = std::max<std::size_t>(count, 1);
-    for (std::size_t index = 0; index < edges; ++index) {
-        const flat_point on = nearest_on_segment(centre, hull[index], hull[(index + 1) % edges]);
-        const float32 far   = (on.x - centre.x) * (on.x - centre.x) + (on.z - centre.z) * (on.z - centre.z);
-        if (far < closest) {
-            closest = far;
-            nearest = on;
-        }
-    }
-    if (count >= 3 || closest > inside_slack * inside_slack) {
-        made.nearest_edge = nearest;
+    for (std::size_t index = 1; index + 1 < count; ++index) {
+        made.area += 0.5f * turn(hull[0], hull[index], hull[index + 1]);
     }
     return made;
 }
@@ -108,6 +84,68 @@ auto solver::root_(
     return index;
 }
 
+auto solver::turned_impulse_(
+    uint32 body, float32 scale, const vec3f& torque
+) const -> vec3f {
+    const body_frame& frame = frames_[body];
+    vec3f turned{0.0f, 0.0f, 0.0f};
+    const std::array<float32, 3> inverse{frame.inverse_inertia.x, frame.inverse_inertia.y, frame.inverse_inertia.z};
+    for (std::size_t index = 0; index < 3; ++index) {
+        turned = turned + frame.axes[index] * (inverse[index] * math::dot(frame.axes[index], torque));
+    }
+    return turned * scale;
+}
+
+// см. docs/physics-plan.md#4-вращение
+auto solver::row_mass_(
+    const contact_row& row, const vec3f& direction
+) const -> float32 {
+    const vec3f lever_a = math::cross(row.arm_a, direction);
+    float32 resisting   = row.inverse_a + math::dot(turned_impulse_(row.a, row.turning_a, lever_a), lever_a);
+    if (row.b != body_id::no_index) {
+        const vec3f lever_b = math::cross(row.arm_b, direction);
+        resisting += row.inverse_b + math::dot(turned_impulse_(row.b, row.turning_b, lever_b), lever_b);
+    }
+    return resisting > 1.0e-9f ? 1.0f / resisting : 0.0f;
+}
+
+auto solver::relative_velocity_(
+    const space& bodies, const contact_row& row
+) const -> vec3f {
+    const auto& a     = bodies.slots_[row.a];
+    const vec3f own   = a.velocity + math::cross(a.spin, row.arm_a);
+    if (row.b == body_id::no_index) {
+        return own - row.carried_velocity;
+    }
+    const auto& b = bodies.slots_[row.b];
+    return own - (b.velocity + math::cross(b.spin, row.arm_b));
+}
+
+auto solver::push_(
+    space& bodies, const contact_row& row, const vec3f& impulse
+) -> void {
+    auto& a    = bodies.slots_[row.a];
+    a.velocity = a.velocity + impulse * row.inverse_a;
+    a.spin     = a.spin + turned_impulse_(row.a, row.turning_a, math::cross(row.arm_a, impulse));
+    if (row.b != body_id::no_index) {
+        auto& b    = bodies.slots_[row.b];
+        b.velocity = b.velocity - impulse * row.inverse_b;
+        b.spin     = b.spin - turned_impulse_(row.b, row.turning_b, math::cross(row.arm_b, impulse));
+    }
+}
+
+auto solver::push_depth_(
+    const contact_row& row, const vec3f& impulse
+) -> void {
+    pseudo_[row.a]      = pseudo_[row.a] + impulse * row.inverse_a;
+    pseudo_spin_[row.a] = pseudo_spin_[row.a] + turned_impulse_(row.a, row.turning_a, math::cross(row.arm_a, impulse));
+    if (row.b != body_id::no_index) {
+        pseudo_[row.b]      = pseudo_[row.b] - impulse * row.inverse_b;
+        pseudo_spin_[row.b] =
+            pseudo_spin_[row.b] - turned_impulse_(row.b, row.turning_b, math::cross(row.arm_b, impulse));
+    }
+}
+
 // см. docs/physics-plan.md#3-решатель-без-вращения
 auto solver::step(
     space& bodies, const voxel_field* voxels, float32 delta_seconds, const vec3f& gravity
@@ -116,7 +154,10 @@ auto solver::step(
     awake_.clear();
     auto& slots = bodies.slots_;
     pseudo_.assign(slots.size(), vec3f{0.0f, 0.0f, 0.0f});
+    pseudo_spin_.assign(slots.size(), vec3f{0.0f, 0.0f, 0.0f});
     held_.assign(slots.size(), 0);
+    frames_.resize(slots.size());
+
     for (uint32 index = 0; index < slots.size(); ++index) {
         const auto& one = slots[index];
         if (!one.alive || one.motion != body_motion::driven ||
@@ -130,6 +171,8 @@ auto solver::step(
             }
         }
     }
+
+    const float32 damping = std::max(1.0f - tuning_.spin_damping * delta_seconds, 0.0f);
     for (uint32 index = 0; index < slots.size(); ++index) {
         auto& one = slots[index];
         if (!one.alive || one.motion != body_motion::loose) {
@@ -145,12 +188,17 @@ auto solver::step(
             continue;
         }
         awake_.push_back(index);
-        one.velocity = one.velocity + gravity * delta_seconds;
+        one.velocity   = one.velocity + gravity * delta_seconds;
+        one.spin       = one.spin * damping;
+        frames_[index] = {
+            .inverse_inertia = inverse_inertia_of(one.box, std::max(one.matter.mass, 1.0e-3f)),
+            .axes            = one.box.axes,
+        };
     }
     report_.awake = static_cast<uint32>(awake_.size());
 
     gather_rows_(bodies, voxels, delta_seconds);
-    keep_on_support_(bodies);
+    nudge_off_small_supports_(bodies);
     for (uint32 round = 0; round < tuning_.velocity_iterations; ++round) {
         solve_velocities_(bodies);
     }
@@ -165,6 +213,7 @@ auto solver::step(
         }
         oriented_box moved = one.box;
         moved.center       = one.box.center + (one.velocity + pseudo_[index]) * delta_seconds;
+        moved.axes         = turned_by(one.box.axes, one.spin + pseudo_spin_[index], delta_seconds);
         bodies.place({.index = index, .generation = one.generation}, moved);
     }
 
@@ -191,6 +240,7 @@ auto solver::gather_rows_(
         if (!bodies.touching(voxels, own, a.collides_with, touching_, tuning_.contact_margin)) {
             held_[a_index] = 1;
             a.velocity     = {0.0f, 0.0f, 0.0f};
+            a.spin         = {0.0f, 0.0f, 0.0f};
             ++report_.unloaded;
             continue;
         }
@@ -228,16 +278,13 @@ auto solver::gather_rows_(
             }
 
             float32 own_inverse = inverse_a;
+            float32 their_inverse = inverse_b;
             if (inverse_b > 0.0f) {
-                own_inverse = std::max(own_inverse, inverse_b / tuning_.most_mass_ratio);
-                inverse_b   = std::max(inverse_b, own_inverse / tuning_.most_mass_ratio);
+                own_inverse   = std::max(inverse_a, inverse_b / tuning_.most_mass_ratio);
+                their_inverse = std::max(inverse_b, own_inverse / tuning_.most_mass_ratio);
             }
 
             const auto [first, second] = tangents_of(made.normal);
-            const vec3f other_velocity = b_index != body_id::no_index ? slots[b_index].velocity : carried;
-            const float32 closing      = math::dot(a.velocity - other_velocity, made.normal);
-            const float32 bounce       = -closing > tuning_.bounce_speed ? -closing * a.matter.restitution : 0.0f;
-
             for (uint32 index = 0; index < made.count; ++index) {
                 const contact_point& point = made.points[index];
                 contact_row row{
@@ -246,26 +293,32 @@ auto solver::gather_rows_(
                     .normal           = made.normal,
                     .first_tangent    = first,
                     .second_tangent   = second,
-                    .point            = point.position,
+                    .arm_a            = point.position - a.box.center,
+                    .arm_b            = b_index != body_id::no_index ? point.position - slots[b_index].box.center
+                                                                     : vec3f{0.0f, 0.0f, 0.0f},
                     .carried_velocity = carried,
                     .depth            = point.depth,
                     .inverse_a        = own_inverse,
-                    .inverse_b        = inverse_b,
-                    .mass             = 1.0f / (own_inverse + inverse_b),
-                    .target_speed     = point.depth < 0.0f ? point.depth / delta_seconds : bounce,
+                    .inverse_b        = their_inverse,
+                    .turning_a        = own_inverse / inverse_a,
+                    .turning_b        = inverse_b > 0.0f ? their_inverse / inverse_b : 1.0f,
                     .friction         = friction,
                     .key              = mixed_key(pair_key, point.key),
                     .on_voxels        = !touch.other.is_valid(),
                 };
+                row.normal_mass = row_mass_(row, row.normal);
+                row.first_mass  = row_mass_(row, first);
+                row.second_mass = row_mass_(row, second);
+
+                const float32 closing = math::dot(relative_velocity_(bodies, row), row.normal);
+                const float32 bounce  = -closing > tuning_.bounce_speed ? -closing * a.matter.restitution : 0.0f;
+                row.target_speed      = point.depth < 0.0f ? point.depth / delta_seconds : bounce;
+
                 if (const auto found = carried_.find(row.key); found != carried_.end()) {
                     row.pushed        = found->second.pushed;
                     row.first_rubbed  = math::dot(found->second.rubbed, first);
                     row.second_rubbed = math::dot(found->second.rubbed, second);
-                    const vec3f kick  = made.normal * row.pushed + first * row.first_rubbed + second * row.second_rubbed;
-                    a.velocity        = a.velocity + kick * own_inverse;
-                    if (b_index != body_id::no_index) {
-                        slots[b_index].velocity = slots[b_index].velocity - kick * inverse_b;
-                    }
+                    push_(bodies, row, made.normal * row.pushed + first * row.first_rubbed + second * row.second_rubbed);
                 }
                 rows_.push_back(row);
             }
@@ -280,73 +333,17 @@ auto solver::gather_rows_(
     report_.contacts = static_cast<uint32>(rows_.size());
 }
 
-auto solver::solve_velocities_(
-    space& bodies
-) -> void {
-    auto& slots = bodies.slots_;
-    for (contact_row& row : rows_) {
-        vec3f& va        = slots[row.a].velocity;
-        const bool paired = row.b != body_id::no_index;
-        const vec3f vb   = paired ? slots[row.b].velocity : row.carried_velocity;
-
-        const float32 closing = math::dot(va - vb, row.normal);
-        const float32 wanted  = (row.target_speed - closing) * row.mass;
-        const float32 total   = std::max(row.pushed + wanted, 0.0f);
-        const float32 change  = total - row.pushed;
-        row.pushed            = total;
-        va                    = va + row.normal * (change * row.inverse_a);
-        if (paired) {
-            slots[row.b].velocity = slots[row.b].velocity - row.normal * (change * row.inverse_b);
-        }
-
-        const float32 limit = row.friction * row.pushed;
-        for (const bool first : {true, false}) {
-            const vec3f& tangent  = first ? row.first_tangent : row.second_tangent;
-            float32& rubbed       = first ? row.first_rubbed : row.second_rubbed;
-            const vec3f other     = paired ? slots[row.b].velocity : row.carried_velocity;
-            const float32 sliding = math::dot(va - other, tangent);
-            const float32 next    = std::clamp(rubbed - sliding * row.mass, -limit, limit);
-            const float32 applied = next - rubbed;
-            rubbed                = next;
-            va                    = va + tangent * (applied * row.inverse_a);
-            if (paired) {
-                slots[row.b].velocity = slots[row.b].velocity - tangent * (applied * row.inverse_b);
-            }
-        }
-    }
-}
-
-auto solver::solve_depths_(
-    float32 delta_seconds
-) -> void {
-    for (contact_row& row : rows_) {
-        if (row.depth <= tuning_.allowed_depth) {
-            continue;
-        }
-        const bool paired     = row.b != body_id::no_index;
-        const float32 wanted  = tuning_.depth_correction * (row.depth - tuning_.allowed_depth) / delta_seconds;
-        const vec3f pb        = paired ? pseudo_[row.b] : vec3f{0.0f, 0.0f, 0.0f};
-        const float32 closing = math::dot(pseudo_[row.a] - pb, row.normal);
-        const float32 total   = std::max(row.corrected + (wanted - closing) * row.mass, 0.0f);
-        const float32 change  = total - row.corrected;
-        row.corrected         = total;
-        pseudo_[row.a]        = pseudo_[row.a] + row.normal * (change * row.inverse_a);
-        if (paired) {
-            pseudo_[row.b] = pseudo_[row.b] - row.normal * (change * row.inverse_b);
-        }
-    }
-}
-
-// см. docs/physics-plan.md#3-решатель-без-вращения
-auto solver::keep_on_support_(
+// см. docs/physics-plan.md#4-вращение
+auto solver::nudge_off_small_supports_(
     space& bodies
 ) -> void {
     supports_.clear();
     for (const contact_row& row : rows_) {
+        const vec3f point = bodies.slots_[row.a].box.center + row.arm_a;
         if (row.normal.y > tuning_.support_slope) {
-            supports_.push_back({.body = row.a, .point = row.point, .on_voxels = row.on_voxels});
+            supports_.push_back({.body = row.a, .point = point, .on_voxels = row.on_voxels});
         } else if (row.b != body_id::no_index && row.normal.y < -tuning_.support_slope) {
-            supports_.push_back({.body = row.b, .point = row.point});
+            supports_.push_back({.body = row.b, .point = point});
         }
     }
     std::ranges::sort(supports_, {}, &support_point::body);
@@ -366,18 +363,18 @@ auto solver::keep_on_support_(
             ++end;
         }
         start = end;
-
-        auto& one              = slots[owner];
-        const flat_point centre{one.box.center.x, one.box.center.z};
-        const support_shape held = shape_of_support({points.data(), count}, centre);
-        const spatial::aabb seat = bounds_of(one.box);
-        const float32 base       = (seat.max.x - seat.min.x) * (seat.max.z - seat.min.z);
-        const bool too_small     = !on_voxels && held.area < tuning_.least_support_share * base;
-        if (!held.nearest_edge && !too_small) {
+        if (on_voxels) {
             continue;
         }
-        const flat_point from = held.nearest_edge.value_or(held.middle);
-        vec3f away{centre.x - from.x, 0.0f, centre.z - from.z};
+
+        auto& one                = slots[owner];
+        const support_shape held = shape_of_support({points.data(), count});
+        const spatial::aabb seat = bounds_of(one.box);
+        const float32 base       = (seat.max.x - seat.min.x) * (seat.max.z - seat.min.z);
+        if (held.area >= tuning_.least_support_share * base) {
+            continue;
+        }
+        vec3f away{one.box.center.x - held.middle.x, 0.0f, one.box.center.z - held.middle.z};
         const float32 length = math::length(away);
         const float32 spin   = static_cast<float32>(owner % 8U) * (std::numbers::pi_v<float32> / 4.0f);
         away                 = length > 1.0e-3f ? away / length : vec3f{std::cos(spin), 0.0f, std::sin(spin)};
@@ -385,6 +382,50 @@ auto solver::keep_on_support_(
         if (going < tuning_.slide_speed) {
             one.velocity = one.velocity + away * (tuning_.slide_speed - going);
         }
+    }
+}
+
+auto solver::solve_velocities_(
+    space& bodies
+) -> void {
+    for (contact_row& row : rows_) {
+        const float32 closing = math::dot(relative_velocity_(bodies, row), row.normal);
+        const float32 total   = std::max(row.pushed + (row.target_speed - closing) * row.normal_mass, 0.0f);
+        const float32 change  = total - row.pushed;
+        row.pushed            = total;
+        push_(bodies, row, row.normal * change);
+
+        const float32 limit = row.friction * row.pushed;
+        for (const bool first : {true, false}) {
+            const vec3f& tangent  = first ? row.first_tangent : row.second_tangent;
+            float32& rubbed       = first ? row.first_rubbed : row.second_rubbed;
+            const float32 mass    = first ? row.first_mass : row.second_mass;
+            const float32 sliding = math::dot(relative_velocity_(bodies, row), tangent);
+            const float32 next    = std::clamp(rubbed - sliding * mass, -limit, limit);
+            const float32 applied = next - rubbed;
+            rubbed                = next;
+            push_(bodies, row, tangent * applied);
+        }
+    }
+}
+
+auto solver::solve_depths_(
+    float32 delta_seconds
+) -> void {
+    for (contact_row& row : rows_) {
+        if (row.depth <= tuning_.allowed_depth) {
+            continue;
+        }
+        const float32 wanted = tuning_.depth_correction * (row.depth - tuning_.allowed_depth) / delta_seconds;
+        vec3f closing_velocity = pseudo_[row.a] + math::cross(pseudo_spin_[row.a], row.arm_a);
+        if (row.b != body_id::no_index) {
+            closing_velocity = closing_velocity - (pseudo_[row.b] + math::cross(pseudo_spin_[row.b], row.arm_b));
+        }
+        const float32 closing = math::dot(closing_velocity, row.normal);
+        const float32 total   = std::max(row.corrected + (wanted - closing) * row.normal_mass, 0.0f);
+        const float32 change  = total - row.corrected;
+        row.corrected         = total;
+        push_depth_(row, row.normal * change);
     }
 }
 
@@ -414,9 +455,11 @@ auto solver::settle_(
         }
     }
     const float32 still_squared = tuning_.sleep_speed * tuning_.sleep_speed;
+    const float32 calm_squared  = tuning_.sleep_spin * tuning_.sleep_spin;
     for (const uint32 index : awake_) {
-        const vec3f& speed = slots[index].velocity;
-        if (math::dot(speed, speed) > still_squared || held_[index] != 0) {
+        const auto& one = slots[index];
+        if (math::dot(one.velocity, one.velocity) > still_squared || math::dot(one.spin, one.spin) > calm_squared ||
+            held_[index] != 0) {
             moving_[root_(index)] = 1;
         }
     }
@@ -441,6 +484,7 @@ auto solver::settle_(
         one.asleep      = true;
         one.sleep_group = group_of_root_[group];
         one.velocity    = {0.0f, 0.0f, 0.0f};
+        one.spin        = {0.0f, 0.0f, 0.0f};
     }
 }
 

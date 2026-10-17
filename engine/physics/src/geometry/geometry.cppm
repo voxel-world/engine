@@ -26,6 +26,10 @@ struct box_parting final {
 };
 
 [[nodiscard]] auto upright_box(const vec3f& low, const vec3f& high) -> oriented_box;
+[[nodiscard]] auto axes_of(const quat& orientation) -> std::array<vec3f, 3>;
+[[nodiscard]] auto orientation_of(const std::array<vec3f, 3>& axes) -> quat;
+[[nodiscard]] auto turned_by(const std::array<vec3f, 3>& axes, const vec3f& spin, float32 seconds)
+    -> std::array<vec3f, 3>;
 [[nodiscard]] auto bounds_of(const oriented_box& box) -> spatial::aabb;
 
 [[nodiscard]] auto grown(const oriented_box& box, float32 margin) -> oriented_box;

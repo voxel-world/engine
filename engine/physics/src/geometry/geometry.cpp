@@ -18,6 +18,68 @@ auto upright_box(
     return {.center = (low + high) * 0.5f, .half = (high - low) * 0.5f};
 }
 
+auto axes_of(
+    const quat& orientation
+) -> std::array<vec3f, 3> {
+    const mat4f turn = math::rotation_matrix(orientation);
+    return {
+        vec3f{turn[0, 0], turn[1, 0], turn[2, 0]},
+        vec3f{turn[0, 1], turn[1, 1], turn[2, 1]},
+        vec3f{turn[0, 2], turn[1, 2], turn[2, 2]},
+    };
+}
+
+// см. docs/physics-plan.md#4-вращение
+auto orientation_of(
+    const std::array<vec3f, 3>& axes
+) -> quat {
+    const float32 m00 = axes[0].x;
+    const float32 m11 = axes[1].y;
+    const float32 m22 = axes[2].z;
+    const float32 m01 = axes[1].x;
+    const float32 m10 = axes[0].y;
+    const float32 m02 = axes[2].x;
+    const float32 m20 = axes[0].z;
+    const float32 m12 = axes[2].y;
+    const float32 m21 = axes[1].z;
+    const float32 trace = m00 + m11 + m22;
+    quat made;
+    if (trace > 0.0f) {
+        const float32 s = std::sqrt(trace + 1.0f) * 2.0f;
+        made            = {(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25f * s};
+    } else if (m00 > m11 && m00 > m22) {
+        const float32 s = std::sqrt(1.0f + m00 - m11 - m22) * 2.0f;
+        made            = {0.25f * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s};
+    } else if (m11 > m22) {
+        const float32 s = std::sqrt(1.0f + m11 - m00 - m22) * 2.0f;
+        made            = {(m01 + m10) / s, 0.25f * s, (m12 + m21) / s, (m02 - m20) / s};
+    } else {
+        const float32 s = std::sqrt(1.0f + m22 - m00 - m11) * 2.0f;
+        made            = {(m02 + m20) / s, (m12 + m21) / s, 0.25f * s, (m10 - m01) / s};
+    }
+    return math::normalize(made);
+}
+
+auto turned_by(
+    const std::array<vec3f, 3>& axes, const vec3f& spin, float32 seconds
+) -> std::array<vec3f, 3> {
+    const float32 rate = math::length(spin);
+    if (rate * seconds <= 1.0e-7f) {
+        return axes;
+    }
+    const vec3f around  = spin / rate;
+    const float32 angle = rate * seconds;
+    const float32 c     = std::cos(angle);
+    const float32 s     = std::sin(angle);
+    const auto rotate   = [&](const vec3f& v) {
+        return v * c + math::cross(around, v) * s + around * (math::dot(around, v) * (1.0f - c));
+    };
+    const vec3f first  = math::normalize(rotate(axes[0]));
+    vec3f second       = rotate(axes[1]);
+    second             = math::normalize(second - first * math::dot(second, first));
+    return {first, second, math::cross(first, second)};
+}
+
 auto bounds_of(
     const oriented_box& box
 ) -> spatial::aabb {
