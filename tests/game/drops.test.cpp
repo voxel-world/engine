@@ -298,6 +298,93 @@ TEST_CASE("a thing above the head is in reach as if it lay at the feet", "[game]
     CHECK(place.world.has<game::dropped_component>(far_off));
 }
 
+namespace {
+
+auto carried(yard& place, ecs::entity fighter) -> std::vector<game::item> {
+    std::vector<game::item> found;
+    for (const auto& one : place.bag_of(fighter)) {
+        if (one) {
+            found.push_back(*one);
+        }
+    }
+    const auto& outfit = place.world.get<game::outfit_component>(fighter);
+    for (std::size_t slot = 0; slot < game::item_slot_count; ++slot) {
+        if (const auto& one = outfit.get_worn(static_cast<game::item_slot>(slot))) {
+            found.push_back(*one);
+        }
+    }
+    for (std::size_t pocket = 0; pocket < game::outfit_component::pocket_count; ++pocket) {
+        if (const auto& one = outfit.get_pocket(pocket)) {
+            found.push_back(*one);
+        }
+    }
+    return found;
+}
+
+auto bag_index_of(yard& place, ecs::entity fighter, std::string_view id) -> std::size_t {
+    const auto& items = place.world.system<game::outfit_system>().catalog();
+    const auto bag    = place.bag_of(fighter);
+    for (std::size_t index = 0; index < bag.size(); ++index) {
+        if (bag[index] && items.kind(bag[index]->kind).id == id) {
+            return index;
+        }
+    }
+    FAIL("no " << id << " in the bag");
+    return 0;
+}
+
+auto total(std::span<const game::item> things) -> uint32 {
+    uint32 sum = 0;
+    for (const game::item& one : things) {
+        sum += one.count;
+    }
+    return sum;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#смерть-роняет-всё
+TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as a heap", "[game][drops]") {
+    yard place;
+    const auto hero = place.taker();
+    auto& outfit    = place.world.system<game::outfit_system>();
+    place.world.system<game::fighter_system>().become(hero, game::class_kind::archer);
+    REQUIRE(outfit.give(hero, place.thing("backpack_1")) == 1);
+    REQUIRE(outfit.wear(hero, bag_index_of(place, hero, "backpack_1")).has_value());
+    REQUIRE(outfit.give(hero, place.thing("helmet_medium_1")) == 1);
+    REQUIRE(outfit.wear(hero, bag_index_of(place, hero, "helmet_medium_1")).has_value());
+    REQUIRE(outfit.give(hero, place.thing("potion", 2)) == 2);
+    REQUIRE(outfit.stow(hero, bag_index_of(place, hero, "potion"), 0).has_value());
+    REQUIRE(outfit.give(hero, place.thing("gold", 30)) == 30);
+    REQUIRE(outfit.give(hero, place.thing("helmet_heavy_1")) == 1);
+    place.world.update(tick_seconds);
+
+    const auto before = carried(place, hero);
+    REQUIRE(before.size() == 7);
+    REQUIRE(place.bag_of(hero).size() > 8);
+    CHECK(place.lying().empty());
+
+    REQUIRE(place.world.system<game::humanoid_reaction_system>().die(hero));
+    place.world.update(tick_seconds);
+    const auto fallen = place.lying();
+    CHECK(fallen.size() == before.size());
+    CHECK(total(fallen) == total(before));
+    CHECK(carried(place, hero).empty());
+    CHECK(place.bag_of(hero).size() == 8);
+    CHECK_FALSE(place.world.get<game::equipment_component>(hero).has_bow());
+
+    place.world.system<game::combat_system>().restore(hero);
+    REQUIRE(place.world.system<game::humanoid_reaction_system>().revive(hero));
+    place.world.update(tick_seconds);
+    CHECK(place.world.get<game::health_component>(hero).get_health() == 60);
+    CHECK(place.world.get<game::class_component>(hero).get_kind() == game::class_kind::archer);
+
+    REQUIRE(place.world.system<game::humanoid_reaction_system>().die(hero));
+    place.world.update(tick_seconds);
+    place.world.update(tick_seconds);
+    CHECK(place.lying().size() == fallen.size());
+}
+
 // см. docs/ENGINE.md#подбор
 TEST_CASE("the interact action moves a lying thing into the bag", "[game][drops]") {
     yard place;

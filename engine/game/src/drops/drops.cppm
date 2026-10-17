@@ -66,6 +66,7 @@ struct drop_tuning final {
     uint32 facings                   = 4;
     float32 scatter_speed            = 45.0f;
     float32 scatter_lift             = 70.0f;
+    float32 scatter_crowd            = 4.0f;
     float32 support_share            = 0.6f;
     float32 support_skin             = 1.0f;
     float32 slide_speed              = 40.0f;
@@ -140,6 +141,7 @@ private:
     auto pin_(ecs::entity stuck, const item& thing) -> void;
     auto yield_to_walkers_() -> void;
     auto loot_slain_(ecs::entity slain, ecs::entity slayer) -> void;
+    auto spill_fallen_() -> void;
     auto roll_(const loot_source& source, ecs::entity receiver) -> void;
     auto show_lid_(ecs::entity chest, bool open) -> void;
     [[nodiscard]] auto room_in_(const chest_component& chest, const item& thing) const -> uint32;
@@ -152,6 +154,7 @@ private:
     std::vector<item> looted_;
     std::vector<resting> resting_;
     std::vector<walker> walkers_;
+    std::vector<ecs::entity> fallen_;
     std::vector<interaction_use> opened_;
     std::mt19937 dice_{0x10075eedU};
 };

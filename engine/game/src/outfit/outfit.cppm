@@ -129,6 +129,7 @@ public:
     auto discard_pocket(ecs::entity fighter, std::size_t pocket) -> std::optional<item>;
     auto use_pocket(ecs::entity fighter, std::size_t pocket) -> std::expected<void, pocket_refusal>;
     auto start_as(ecs::entity fighter, class_kind cls) -> void;
+    auto spill(ecs::entity fighter) -> std::vector<item>;
     auto refresh(ecs::entity fighter) -> void;
 
     [[nodiscard]] auto catalog() const -> const item_catalog& {

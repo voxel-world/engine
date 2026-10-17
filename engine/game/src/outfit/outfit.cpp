@@ -294,6 +294,30 @@ auto outfit_system::discard(
     return gone;
 }
 
+// см. docs/ENGINE.md#смерть-роняет-всё
+auto outfit_system::spill(
+    ecs::entity fighter
+) -> std::vector<item> {
+    std::vector<item> gone;
+    auto* bag    = world_->try_get<inventory_component>(fighter);
+    auto* outfit = world_->try_get<outfit_component>(fighter);
+    if (bag == nullptr || outfit == nullptr) {
+        return gone;
+    }
+    const auto take = [&](std::optional<item>& one) {
+        if (one) {
+            gone.push_back(*one);
+            one.reset();
+        }
+    };
+    std::ranges::for_each(bag->bag_, take);
+    std::ranges::for_each(outfit->worn_, take);
+    std::ranges::for_each(outfit->pockets_, take);
+    bag->open_count_ = slots_with_(std::nullopt);
+    refresh(fighter);
+    return gone;
+}
+
 // см. docs/ENGINE.md#карманы
 auto outfit_system::open_pockets(
     ecs::entity fighter, std::size_t count

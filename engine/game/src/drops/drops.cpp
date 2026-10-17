@@ -7,6 +7,27 @@ import vw.ecs;
 import vw.world;
 
 namespace vw::game {
+namespace {
+
+auto carries_anything(const inventory_component& bag, const outfit_component& outfit) -> bool {
+    const auto held = [](const std::optional<item>& one) { return one.has_value(); };
+    if (std::ranges::any_of(bag.get_bag(), held)) {
+        return true;
+    }
+    for (std::size_t slot = 0; slot < item_slot_count; ++slot) {
+        if (outfit.get_worn(static_cast<item_slot>(slot))) {
+            return true;
+        }
+    }
+    for (std::size_t pocket = 0; pocket < outfit_component::pocket_count; ++pocket) {
+        if (outfit.get_pocket(pocket)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
 
 drop_system::drop_system(
     ecs::world& w, asset::asset_storage& assets, loot_catalog loot
@@ -28,6 +49,7 @@ auto drop_system::update(float32) -> void {
             loot_slain_(outcome.target, outcome.attacker);
         }
     }
+    spill_fallen_();
     pick_up_kept_arrows_();
     resting_.clear();
     world_->for_each<
@@ -209,6 +231,28 @@ auto drop_system::loot_slain_(
         },
         slayer
     ));
+}
+
+// см. docs/ENGINE.md#смерть-роняет-всё
+auto drop_system::spill_fallen_() -> void {
+    fallen_.clear();
+    world_->for_each<humanoid_component, inventory_component, outfit_component>(
+        [&](ecs::entity fighter, const humanoid_component& body, const inventory_component& bag,
+            const outfit_component& outfit) {
+            if (body.is_dead() && carries_anything(bag, outfit)) {
+                fallen_.push_back(fighter);
+            }
+        }
+    );
+    for (const ecs::entity fighter : fallen_) {
+        const auto* placed = world_->try_get<ecs::transform_component>(fighter);
+        if (placed == nullptr) {
+            continue;
+        }
+        const vec3f at                = placed->get_position() + vec3f{0.0f, tuning_.loot_height, 0.0f};
+        const std::vector<item> things = world_->system<outfit_system>().spill(fighter);
+        scatter(at, things);
+    }
 }
 
 auto drop_system::roll_(
@@ -513,12 +557,13 @@ auto drop_system::take_out(
 auto drop_system::scatter(
     const vec3f& at, std::span<const item> things
 ) -> void {
+    const float32 crowd =
+        std::sqrt(std::max(1.0f, static_cast<float32>(things.size()) / std::max(tuning_.scatter_crowd, 1.0f)));
     for (const item& thing : things) {
         const float32 turn = std::uniform_real_distribution<float32>{0.0f, 2.0f * std::numbers::pi_v<float32>}(dice_);
-        static_cast<void>(drop(
-            at, thing,
-            {std::cos(turn) * tuning_.scatter_speed, tuning_.scatter_lift, std::sin(turn) * tuning_.scatter_speed}
-        ));
+        const float32 speed =
+            tuning_.scatter_speed * (crowd > 1.0f ? std::uniform_real_distribution<float32>{0.3f, crowd}(dice_) : 1.0f);
+        static_cast<void>(drop(at, thing, {std::cos(turn) * speed, tuning_.scatter_lift, std::sin(turn) * speed}));
     }
 }
 
