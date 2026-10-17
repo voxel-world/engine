@@ -12,22 +12,27 @@ import :space;
 export namespace vw::physics {
 
 struct solver_tuning final {
-    uint32 velocity_iterations = 12;
+    uint32 least_iterations    = 8;
+    uint32 most_iterations     = 16;
+    float32 iterations_per_doubling = 1.0f;
+    uint32 shock_iterations    = 2;
     uint32 position_iterations = 4;
     float32 contact_margin     = 0.5f;
     float32 allowed_depth      = 0.05f;
-    float32 depth_correction   = 0.2f;
-    float32 bounce_speed       = 30.0f;
+    float32 depth_correction   = 0.1f;
+    float32 most_correction_speed = 20.0f;
     float32 sleep_speed        = 4.0f;
-    float32 sleep_spin         = 0.5f;
     float32 sleep_seconds      = 0.5f;
     float32 sleep_depth        = 0.25f;
     float32 wake_speed         = 15.0f;
     float32 support_slope      = 0.7f;
-    float32 most_mass_ratio    = 10.0f;
+    float32 most_mass_ratio    = 4.0f;
     float32 spin_damping       = 0.5f;
-    float32 slide_speed        = 40.0f;
-    float32 least_support_share = 0.6f;
+    float32 lookahead_reach    = 64.0f;
+    float32 sweep_share        = 0.5f;
+    float32 most_rise_speed    = 25.0f;
+    float32 most_spin          = 12.0f;
+    float32 squeeze_alignment  = 0.5f;
 };
 
 struct solver_report final {
@@ -36,6 +41,7 @@ struct solver_report final {
     uint32 frozen   = 0;
     uint32 contacts = 0;
     uint32 unloaded = 0;
+    uint32 swept    = 0;
 };
 
 class solver final {
@@ -75,13 +81,14 @@ private:
         float32 second_rubbed = 0.0f;
         float32 corrected     = 0.0f;
         uint64 key            = 0;
-        bool on_voxels        = false;
-    };
-
-    struct support_point final {
-        uint32 body = 0;
-        vec3f point{0.0f, 0.0f, 0.0f};
-        bool on_voxels = false;
+        uint8 rank            = 0;
+        uint8 lower           = 0;
+        uint32 island         = 0;
+        uint32 floor_level    = 0;
+        float32 shock_normal_mass = 0.0f;
+        float32 shock_first_mass  = 0.0f;
+        float32 shock_second_mass = 0.0f;
+        bool driven           = false;
     };
 
     struct carried_impulse final {
@@ -100,10 +107,17 @@ private:
     auto push_depth_(const contact_row& row, const vec3f& impulse) -> void;
     [[nodiscard]] auto relative_velocity_(const space& bodies, const contact_row& row) const -> vec3f;
     auto gather_rows_(space& bodies, const voxel_field* voxels, float32 delta_seconds) -> void;
-    auto nudge_off_small_supports_(space& bodies) -> void;
+    auto group_islands_() -> void;
+    auto lay_levels_() -> void;
+    auto solve_row_(space& bodies, contact_row& row) -> void;
+    auto solve_on_lower_(space& bodies, contact_row& row) -> void;
+    auto push_upper_(space& bodies, const contact_row& row, const vec3f& impulse) -> void;
+    [[nodiscard]] auto upper_mass_(const contact_row& row, const vec3f& direction) const -> float32;
     auto solve_velocities_(space& bodies) -> void;
     auto solve_depths_(float32 delta_seconds) -> void;
+    auto cap_contact_gains_(space& bodies) -> void;
     auto settle_(space& bodies, float32 delta_seconds) -> void;
+    auto move_(space& bodies, const voxel_field* voxels, float32 delta_seconds) -> void;
     [[nodiscard]] auto root_(uint32 index) -> uint32;
 
     solver_tuning tuning_;
@@ -115,12 +129,16 @@ private:
     std::vector<body_frame> frames_;
     std::vector<vec3f> pseudo_;
     std::vector<vec3f> pseudo_spin_;
+    std::vector<vec3f> before_;
+    std::vector<vec3f> before_spin_;
     std::vector<uint32> parent_;
     std::vector<uint8> moving_;
     std::vector<uint8> held_;
     std::vector<float32> stillest_;
     std::vector<uint32> group_of_root_;
-    std::vector<support_point> supports_;
+    std::vector<uint32> island_size_;
+    std::vector<uint32> level_;
+    std::vector<uint32> shock_order_;
     std::unordered_map<uint64, carried_impulse> carried_;
     std::unordered_map<uint64, carried_impulse> next_carried_;
     uint32 next_sleep_group_ = 1;

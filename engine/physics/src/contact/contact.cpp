@@ -280,6 +280,44 @@ auto box_contact(
     return made;
 }
 
+// см. docs/physics-plan.md#5-быстрые-тела
+auto box_contact_facing(
+    const oriented_box& a, const oriented_box& b, const vec3f& toward_a
+) -> contact_manifold {
+    std::size_t face_axis = 0;
+    float32 most_along    = -1.0f;
+    for (std::size_t index = 0; index < 3; ++index) {
+        const float32 along = std::abs(math::dot(b.axes[index], toward_a));
+        if (along > most_along) {
+            most_along = along;
+            face_axis  = index;
+        }
+    }
+    const float32 side    = sign_of(math::dot(b.axes[face_axis], toward_a));
+    const vec3f out       = b.axes[face_axis] * side;
+    const float32 surface = math::dot(out, b.center) + half_of(b, face_axis);
+    const polygon face    = face_contact(b, face_axis, toward_a, a);
+
+    std::array<contact_point, most_clipped> found{};
+    std::size_t found_count = 0;
+    for (std::size_t index = 0; index < face.count; ++index) {
+        const vec3f& point = face.points[index];
+        found[found_count++] = {
+            .position = point, .depth = surface - math::dot(out, point), .key = point_key(a, point)
+        };
+    }
+    contact_manifold made;
+    made.normal = out;
+    made.key    = 3U + static_cast<uint32>(face_axis);
+    reduced({found.data(), found_count}, made.normal, made);
+    if (made.count == 0) {
+        const vec3f middle = closest_point(b, a.center);
+        made.points[0]     = {.position = middle, .depth = surface - math::dot(out, middle), .key = point_key(a, middle)};
+        made.count         = 1;
+    }
+    return made;
+}
+
 auto voxel_contact_finder::region_for(
     const oriented_box& box, float32 cell_units
 ) -> cell_box {

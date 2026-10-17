@@ -311,6 +311,7 @@ auto space::overlap(
     if (voxels == nullptr) {
         return false;
     }
+    skipped_cells_.clear();
     const spatial::aabb bounds = bounds_of(box);
     if (!block_.load(*voxels, cells_under(bounds.min, bounds.max, voxels->cell_units()))) {
         return true;
@@ -334,13 +335,32 @@ auto space::touches_voxels_(
                 if (!block_.region().contains(cell)) {
                     return cell;
                 }
-                if (block_.is_solid(cell) && boxes_overlap(box, cell_shape(cell, units))) {
+                if (block_.is_solid(cell) && boxes_overlap(box, cell_shape(cell, units)) &&
+                    !std::ranges::contains(skipped_cells_, cell)) {
                     return cell;
                 }
             }
         }
     }
     return std::nullopt;
+}
+
+auto space::collect_voxels_(
+    const voxel_field& voxels, const oriented_box& box, std::vector<vec3i>& out
+) const -> void {
+    const float32 units        = voxels.cell_units();
+    const spatial::aabb bounds = bounds_of(box);
+    const cell_box cells       = cells_under(bounds.min, bounds.max, units);
+    for (int32 y = cells.low.y; y <= cells.high.y; ++y) {
+        for (int32 z = cells.low.z; z <= cells.high.z; ++z) {
+            for (int32 x = cells.low.x; x <= cells.high.x; ++x) {
+                const vec3i cell{x, y, z};
+                if (block_.is_solid(cell) && boxes_overlap(box, cell_shape(cell, units))) {
+                    out.push_back(cell);
+                }
+            }
+        }
+    }
 }
 
 auto space::touches_bodies_(
@@ -439,14 +459,20 @@ auto space::cast_ray(
 }
 
 auto space::sweep(
-    const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers
+    const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers, body_id ignored
 ) const -> std::optional<query_hit> {
     const oriented_box moving = shrunk(box, resting_skin);
     const spatial::aabb swept = joined(bounds_of(moving), bounds_of(moved(moving, motion)));
     gather_(swept, layers);
+    if (ignored.is_valid()) {
+        std::erase(gathered_, ignored.index);
+    }
+    std::erase_if(gathered_, [&](uint32 index) { return boxes_overlap(moving, slots_[index].box); });
     const bool sees_voxels = voxels != nullptr;
+    skipped_cells_.clear();
     if (sees_voxels) {
         static_cast<void>(block_.load(*voxels, cells_under(swept.min, swept.max, voxels->cell_units())));
+        collect_voxels_(*voxels, moving, skipped_cells_);
     }
 
     const auto struck = [&](float32 share) -> std::optional<std::pair<std::optional<body_id>, vec3i>> {
@@ -492,6 +518,7 @@ auto space::sweep(
         }
     }
 
+    skipped_cells_.clear();
     const oriented_box at = moved(box, motion * hit_share);
     const auto& [body, cell] = *touched;
     const oriented_box other = body ? slots_[body->index].box : cell_shape(cell, voxels->cell_units());
@@ -520,8 +547,10 @@ auto space::touching(
             continue;
         }
         if (auto made = box_contact(box, slots_[index].box)) {
+            const float32 back_onto = made->key < 3 ? 0.0f : made->key < 6 ? margin : margin * 0.5f;
             for (uint32 point = 0; point < made->count; ++point) {
                 made->points[point].depth -= margin;
+                made->points[point].position = made->points[point].position + made->normal * back_onto;
             }
             out.push_back({.other = {.index = index, .generation = slots_[index].generation}, .manifold = *made});
         }
@@ -538,6 +567,7 @@ auto space::touching(
     for (contact_manifold& made : found_manifolds_) {
         for (uint32 point = 0; point < made.count; ++point) {
             made.points[point].depth -= margin;
+            made.points[point].position = made.points[point].position + made.normal * margin;
         }
         out.push_back({.manifold = made});
     }

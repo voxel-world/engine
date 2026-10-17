@@ -36,7 +36,6 @@ enum class body_motion : uint8 {
 
 struct body_matter final {
     float32 mass        = 1.0f;
-    float32 restitution = 0.1f;
     float32 friction    = 0.7f;
 };
 
@@ -138,7 +137,8 @@ public:
         -> std::optional<query_hit>;
 
     [[nodiscard]] auto sweep(
-        const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers
+        const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers,
+        body_id ignored = {}
     ) const -> std::optional<query_hit>;
 
     auto touching(
@@ -176,6 +176,7 @@ private:
     auto gather_(const spatial::aabb& bounds, layer_mask layers) const -> void;
     [[nodiscard]] auto touches_voxels_(const voxel_field& voxels, const oriented_box& box) const
         -> std::optional<vec3i>;
+    auto collect_voxels_(const voxel_field& voxels, const oriented_box& box, std::vector<vec3i>& out) const -> void;
     [[nodiscard]] auto touches_bodies_(const oriented_box& box, layer_mask layers) const -> std::optional<body_id>;
     [[nodiscard]] auto ray_through_voxels_(const voxel_field& voxels, const vec3f& from, const vec3f& to) const
         -> std::optional<query_hit>;
@@ -191,6 +192,7 @@ private:
     mutable std::vector<uint32> gathered_;
     mutable voxel_block block_;
     mutable voxel_contact_finder finder_;
+    mutable std::vector<vec3i> skipped_cells_;
     mutable std::vector<contact_manifold> found_manifolds_;
 };
 

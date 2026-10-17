@@ -33,6 +33,8 @@ struct contact_manifold final {
 };
 
 [[nodiscard]] auto box_contact(const oriented_box& a, const oriented_box& b) -> std::optional<contact_manifold>;
+[[nodiscard]] auto box_contact_facing(const oriented_box& a, const oriented_box& b, const vec3f& toward_a)
+    -> contact_manifold;
 
 class voxel_contact_finder final {
 public:

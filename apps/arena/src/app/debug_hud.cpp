@@ -220,18 +220,17 @@ auto render_things_panel(ecs::world& world) -> void {
     auto& solving = physics.solver_tuning();
     ImGui::SliderFloat("contact margin", &solving.contact_margin, 0.0f, 2.0f, "%.2f");
     ImGui::SliderFloat("depth correction, share", &solving.depth_correction, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("bounce from, u/s", &solving.bounce_speed, 0.0f, 200.0f, "%.0f");
     ImGui::SliderFloat("sleep below, u/s", &solving.sleep_speed, 0.0f, 20.0f, "%.1f");
     ImGui::SliderFloat("sleep after, s", &solving.sleep_seconds, 0.0f, 3.0f, "%.2f");
     ImGui::SliderFloat("wake from, u/s", &solving.wake_speed, 0.0f, 100.0f, "%.0f");
-    ImGui::SliderFloat("sleep below, rad/s", &solving.sleep_spin, 0.0f, 5.0f, "%.2f");
     ImGui::SliderFloat("spin damping, per s", &solving.spin_damping, 0.0f, 5.0f, "%.2f");
-    ImGui::SliderFloat("slide off, u/s", &solving.slide_speed, 0.0f, 200.0f, "%.0f");
-    ImGui::SliderFloat("least support, share", &solving.least_support_share, 0.0f, 1.0f, "%.2f");
     ImGui::SliderFloat("mass ratio at most", &solving.most_mass_ratio, 1.0f, 100.0f, "%.0f");
     constexpr uint32 fewest = 1;
     constexpr uint32 most   = 32;
-    ImGui::SliderScalar("velocity passes", ImGuiDataType_U32, &solving.velocity_iterations, &fewest, &most);
+    ImGui::SliderScalar("passes for one thing", ImGuiDataType_U32, &solving.least_iterations, &fewest, &most);
+    ImGui::SliderScalar("passes at most", ImGuiDataType_U32, &solving.most_iterations, &fewest, &most);
+    ImGui::SliderFloat("passes per doubling", &solving.iterations_per_doubling, 0.0f, 4.0f, "%.1f");
+    ImGui::SliderScalar("bottom-up passes", ImGuiDataType_U32, &solving.shock_iterations, &fewest, &most);
     ImGui::SliderScalar("depth passes", ImGuiDataType_U32, &solving.position_iterations, &fewest, &most);
 }
 
