@@ -115,6 +115,7 @@ add_executable(physics_tests
     physics/clock.test.cpp
     physics/space.test.cpp
     physics/contact.test.cpp
+    physics/solver.test.cpp
 )
 
 target_link_libraries(physics_tests PRIVATE

@@ -154,12 +154,18 @@ auto space::add(
         index = static_cast<uint32>(slots_.size());
         slots_.emplace_back();
     }
-    slot& one  = slots_[index];
-    one.box    = desc.box;
-    one.bounds = bounds_of(desc.box);
-    one.layer  = desc.layer;
-    one.owner  = desc.owner;
-    one.alive  = true;
+    slot& one          = slots_[index];
+    const uint32 kept  = one.generation;
+    one                = {};
+    one.generation     = kept;
+    one.box            = desc.box;
+    one.bounds         = bounds_of(desc.box);
+    one.layer          = desc.layer;
+    one.owner          = desc.owner;
+    one.motion         = desc.motion;
+    one.matter         = desc.matter;
+    one.collides_with  = desc.collides_with;
+    one.alive          = true;
     enter_cells_(index);
     ++alive_count_;
     return {.index = index, .generation = one.generation};
@@ -192,6 +198,53 @@ auto space::place(
     if (low != one.low_cell || high != one.high_cell) {
         leave_cells_(body.index);
         enter_cells_(body.index);
+    }
+}
+
+auto space::set_motion(
+    body_id body, body_motion motion, const body_matter& matter, layer_mask collides_with
+) -> void {
+    if (!contains(body)) {
+        return;
+    }
+    slot& one = slots_[body.index];
+    if (one.motion != motion) {
+        one.asleep        = false;
+        one.still_seconds = 0.0f;
+    }
+    one.motion        = motion;
+    one.matter        = matter;
+    one.collides_with = collides_with;
+}
+
+auto space::set_velocity(
+    body_id body, const vec3f& velocity
+) -> void {
+    if (contains(body)) {
+        slots_[body.index].velocity = velocity;
+    }
+}
+
+auto space::set_frozen(
+    body_id body, bool frozen
+) -> void {
+    if (contains(body)) {
+        slots_[body.index].frozen = frozen;
+    }
+}
+
+auto space::wake(
+    body_id body
+) -> void {
+    if (!contains(body) || !slots_[body.index].asleep) {
+        return;
+    }
+    const uint32 group = slots_[body.index].sleep_group;
+    for (slot& one : slots_) {
+        if (one.alive && one.asleep && one.sleep_group == group) {
+            one.asleep        = false;
+            one.still_seconds = 0.0f;
+        }
     }
 }
 
@@ -446,34 +499,41 @@ auto space::sweep(
 
 // см. docs/physics-plan.md#2-контакты
 auto space::touching(
-    const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out
-) const -> void {
+    const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin
+) const -> bool {
     out.clear();
     if (!contains(body)) {
-        return;
+        return true;
     }
-    const oriented_box& box = slots_[body.index].box;
-    gather_(slots_[body.index].bounds, layers);
+    const oriented_box box = grown(slots_[body.index].box, margin);
+    gather_(bounds_of(box), layers);
     for (const uint32 index : gathered_) {
         if (index == body.index) {
             continue;
         }
-        if (const auto made = box_contact(box, slots_[index].box)) {
+        if (auto made = box_contact(box, slots_[index].box)) {
+            for (uint32 point = 0; point < made->count; ++point) {
+                made->points[point].depth -= margin;
+            }
             out.push_back({.other = {.index = index, .generation = slots_[index].generation}, .manifold = *made});
         }
     }
     if (voxels == nullptr) {
-        return;
+        return true;
     }
     const float32 units = voxels->cell_units();
     if (!block_.load(*voxels, voxel_contact_finder::region_for(box, units))) {
-        return;
+        return false;
     }
     found_manifolds_.clear();
     finder_.find(box, block_, units, found_manifolds_);
-    for (const contact_manifold& made : found_manifolds_) {
+    for (contact_manifold& made : found_manifolds_) {
+        for (uint32 point = 0; point < made.count; ++point) {
+            made.points[point].depth -= margin;
+        }
         out.push_back({.manifold = made});
     }
+    return true;
 }
 
 }  // namespace vw::physics

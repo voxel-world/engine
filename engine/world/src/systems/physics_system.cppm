@@ -38,6 +38,8 @@ public:
     static constexpr float32 ride_look_past         = 0.02F;
     static constexpr std::size_t ride_crossings     = 12;
     static constexpr float32 longest_leg_share      = 0.75F;
+    static constexpr int32 simulation_columns       = 8;
+    static constexpr float32 least_loose_mass       = 0.05F;
 
     explicit physics_system(world& w);
 
@@ -54,6 +56,16 @@ public:
     }
 
     [[nodiscard]] auto body_of(entity ent) const -> physics::body_id;
+
+    auto make_loose(entity ent, float32 mass) -> void;
+
+    [[nodiscard]] auto solver_tuning() -> physics::solver_tuning& {
+        return solver_.tuning();
+    }
+
+    [[nodiscard]] auto solver_report() const -> const physics::solver_report& {
+        return solver_.report();
+    }
     [[nodiscard]] static auto owner_entity(uint64 owner) -> entity;
 
     template <typename C>
@@ -130,6 +142,10 @@ private:
                                    const vec3f& half_extents, const vec3f& offset) -> void;
 
     auto sync_bodies_() -> void;
+    auto wake_under_edits_() -> void;
+    [[nodiscard]] auto outside_zones_(const vec3f& position) const -> bool;
+    auto settle_loose_() -> void;
+    auto remove_subtree_(entity ent) -> void;
     auto refit_body_(entity ent, const vec3f& position, const box_collider_component& col) -> void;
     auto drop_body_(entity ent) -> void;
     auto gather_bodies_(const spatial::aabb& bounds, spatial_layer_mask layers) -> void;
@@ -142,6 +158,12 @@ private:
     physics_stats stats_;
     std::vector<entity> entity_query_cache_;
     physics::space space_;
+    physics::solver solver_;
+    std::vector<vec3i> viewers_;
+    std::vector<int32> viewer_reach_;
+    std::vector<entity> fallen_;
+    std::vector<entity> subtree_;
+    std::optional<uint64> occupancy_seen_;
     std::vector<physics::body_id> bodies_of_;
     std::vector<physics::body_id> found_bodies_;
 };

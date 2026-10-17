@@ -27,11 +27,29 @@ struct body_id final {
     [[nodiscard]] auto operator==(const body_id&) const -> bool = default;
 };
 
+// см. docs/physics-plan.md#3-решатель-без-вращения
+enum class body_motion : uint8 {
+    fixed,
+    driven,
+    loose,
+};
+
+struct body_matter final {
+    float32 mass        = 1.0f;
+    float32 restitution = 0.1f;
+    float32 friction    = 0.7f;
+};
+
 struct body_desc final {
     oriented_box box;
-    layer_mask layer = 0;
-    uint64 owner     = 0;
+    layer_mask layer         = 0;
+    uint64 owner             = 0;
+    body_motion motion       = body_motion::fixed;
+    body_matter matter       = {};
+    layer_mask collides_with = 0;
 };
+
+class solver;
 
 struct query_hit final {
     float32 share = 0.0f;
@@ -86,6 +104,27 @@ public:
         return alive_count_;
     }
 
+    auto set_motion(body_id body, body_motion motion, const body_matter& matter, layer_mask collides_with) -> void;
+    auto set_velocity(body_id body, const vec3f& velocity) -> void;
+    auto set_frozen(body_id body, bool frozen) -> void;
+    auto wake(body_id body) -> void;
+
+    [[nodiscard]] auto motion_of(body_id body) const -> body_motion {
+        return slots_[body.index].motion;
+    }
+
+    [[nodiscard]] auto velocity_of(body_id body) const -> const vec3f& {
+        return slots_[body.index].velocity;
+    }
+
+    [[nodiscard]] auto is_asleep(body_id body) const -> bool {
+        return slots_[body.index].asleep;
+    }
+
+    [[nodiscard]] auto is_supported(body_id body) const -> bool {
+        return slots_[body.index].supported;
+    }
+
     [[nodiscard]] auto overlap(
         const voxel_field* voxels, const oriented_box& box, layer_mask layers, std::vector<body_id>& bodies_out
     ) const -> bool;
@@ -97,10 +136,14 @@ public:
         const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers
     ) const -> std::optional<query_hit>;
 
-    auto touching(const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out) const
-        -> void;
+    auto touching(
+        const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out,
+        float32 margin = 0.0f
+    ) const -> bool;
 
 private:
+    friend class solver;
+
     struct slot final {
         oriented_box box;
         spatial::aabb bounds;
@@ -110,6 +153,15 @@ private:
         uint64 owner      = 0;
         uint32 generation = 0;
         bool alive        = false;
+        body_motion motion       = body_motion::fixed;
+        body_matter matter       = {};
+        layer_mask collides_with = 0;
+        vec3f velocity{0.0f, 0.0f, 0.0f};
+        float32 still_seconds = 0.0f;
+        uint32 sleep_group    = 0;
+        bool asleep           = false;
+        bool frozen           = false;
+        bool supported        = false;
     };
 
     [[nodiscard]] auto broad_cells_of_(const spatial::aabb& bounds) const -> std::pair<vec3i, vec3i>;

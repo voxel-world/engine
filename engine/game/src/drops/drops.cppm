@@ -62,18 +62,10 @@ struct drop_tuning final {
     std::string_view fallback_prefab = "p_loot_bag";
     float32 least_side               = 4.0f;
     float32 held_tilt_degrees        = 90.0f;
-    float32 ground_friction          = 500.0f;
     uint32 facings                   = 4;
     float32 scatter_speed            = 45.0f;
     float32 scatter_lift             = 70.0f;
     float32 scatter_crowd            = 4.0f;
-    float32 support_share            = 0.6f;
-    float32 support_skin             = 1.0f;
-    float32 slide_speed              = 40.0f;
-    float32 kick_share               = 0.9f;
-    float32 kick_lift                = 30.0f;
-    float32 kick_least_speed         = 10.0f;
-    float32 kick_most_speed          = 100.0f;
     float32 loot_height              = 14.0f;
     std::string_view lid_open_parameter = "open";
     float32 toss_ahead               = 14.0f;
@@ -122,24 +114,8 @@ public:
     }
 
 private:
-    struct resting final {
-        ecs::entity thing;
-        vec3f centre;
-        vec3f half;
-        vec3f velocity;
-        bool grounded = false;
-    };
-
-    struct walker final {
-        vec3f centre;
-        vec3f half;
-        vec3f velocity;
-    };
-
-    auto slide_off_small_supports_() -> void;
     auto pick_up_kept_arrows_() -> void;
     auto pin_(ecs::entity stuck, const item& thing) -> void;
-    auto yield_to_walkers_() -> void;
     auto loot_slain_(ecs::entity slain, ecs::entity slayer) -> void;
     auto spill_fallen_() -> void;
     auto roll_(const loot_source& source, ecs::entity receiver) -> void;
@@ -152,8 +128,6 @@ private:
     drop_tuning tuning_;
     loot_catalog loot_;
     std::vector<item> looted_;
-    std::vector<resting> resting_;
-    std::vector<walker> walkers_;
     std::vector<ecs::entity> fallen_;
     std::vector<interaction_use> opened_;
     std::mt19937 dice_{0x10075eedU};

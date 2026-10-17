@@ -116,6 +116,24 @@ private:
     entity model_node_{};
 };
 
+// см. docs/physics-plan.md#3-решатель-без-вращения
+struct loose_body_component final {
+    [[nodiscard]] auto get_mass() const -> float32 {
+        return mass_;
+    }
+
+    [[nodiscard]] auto is_asleep() const -> bool {
+        return asleep_;
+    }
+
+private:
+    friend class physics_system;
+
+    float32 mass_ = 1.0F;
+    vec3f written_velocity_{0.0F, 0.0F, 0.0F};
+    bool asleep_ = false;
+};
+
 using axis_flags = uint8;
 
 namespace axis_flag {

@@ -51,117 +51,6 @@ auto drop_system::update(float32) -> void {
     }
     spill_fallen_();
     pick_up_kept_arrows_();
-    resting_.clear();
-    world_->for_each<
-        dropped_component, ecs::rigid_body_component, ecs::transform_component, ecs::box_collider_component
-    >([&](ecs::entity thing, const dropped_component&, const ecs::rigid_body_component& body,
-          const ecs::transform_component& placed, const ecs::box_collider_component& box) {
-        if (body.is_frozen()) {
-            return;
-        }
-        resting_.push_back({
-            .thing    = thing,
-            .centre   = placed.get_position() + box.get_offset(),
-            .half     = box.get_extents() * 0.5f,
-            .velocity = body.get_velocity(),
-            .grounded = body.is_grounded(),
-        });
-    });
-    slide_off_small_supports_();
-    yield_to_walkers_();
-}
-
-// см. docs/ENGINE.md#вещи-под-ногами
-auto drop_system::yield_to_walkers_() -> void {
-    walkers_.clear();
-    world_->for_each<
-        ecs::character_controller_component, ecs::rigid_body_component, ecs::transform_component,
-        ecs::box_collider_component
-    >([&](ecs::entity, const ecs::character_controller_component&, const ecs::rigid_body_component& body,
-          const ecs::transform_component& placed, const ecs::box_collider_component& box) {
-        const vec3f pace = body.get_velocity();
-        if (box.is_passable() ||
-            (pace.x * pace.x) + (pace.z * pace.z) < tuning_.kick_least_speed * tuning_.kick_least_speed) {
-            return;
-        }
-        walkers_.push_back({
-            .centre = placed.get_position() + box.get_offset(), .half = box.get_extents() * 0.5f, .velocity = pace
-        });
-    });
-    if (walkers_.empty()) {
-        return;
-    }
-
-    auto& physics = world_->system<ecs::physics_system>();
-    for (const resting& mine : resting_) {
-        for (const walker& passing : walkers_) {
-            const vec3f gap = mine.centre - passing.centre;
-            if (std::abs(gap.x) >= mine.half.x + passing.half.x || std::abs(gap.y) >= mine.half.y + passing.half.y ||
-                std::abs(gap.z) >= mine.half.z + passing.half.z) {
-                continue;
-            }
-            const float32 pace = std::sqrt(
-                (passing.velocity.x * passing.velocity.x) + (passing.velocity.z * passing.velocity.z)
-            );
-            const float32 off = std::sqrt((gap.x * gap.x) + (gap.z * gap.z));
-            const vec3f way   = off > 0.05f
-                ? vec3f{gap.x / off, 0.0f, gap.z / off}
-                : vec3f{passing.velocity.x / pace, 0.0f, passing.velocity.z / pace};
-            const float32 lacks =
-                std::min(pace * tuning_.kick_share, tuning_.kick_most_speed) -
-                ((mine.velocity.x * way.x) + (mine.velocity.z * way.z));
-            if (lacks <= 0.0f) {
-                continue;
-            }
-            vec3f kicked = mine.velocity + (way * lacks);
-            if (mine.grounded) {
-                kicked.y = std::max(kicked.y, tuning_.kick_lift);
-            }
-            physics.modify(mine.thing).set_velocity(kicked);
-            break;
-        }
-    }
-}
-
-// см. docs/ENGINE.md#неустойчивая-стопка
-auto drop_system::slide_off_small_supports_() -> void {
-    auto& physics = world_->system<ecs::physics_system>();
-    for (std::size_t own = 0; own < resting_.size(); ++own) {
-        const resting& mine = resting_[own];
-        if (!mine.grounded) {
-            continue;
-        }
-        const float32 bottom = mine.centre.y - mine.half.y;
-        float32 covered      = 0.0f;
-        vec3f under{0.0f, 0.0f, 0.0f};
-        for (std::size_t other = 0; other < resting_.size(); ++other) {
-            const resting& theirs = resting_[other];
-            if (other == own || !theirs.grounded ||
-                std::abs((theirs.centre.y + theirs.half.y) - bottom) > tuning_.support_skin) {
-                continue;
-            }
-            const float32 across = std::min(mine.centre.x + mine.half.x, theirs.centre.x + theirs.half.x) -
-                std::max(mine.centre.x - mine.half.x, theirs.centre.x - theirs.half.x);
-            const float32 along = std::min(mine.centre.z + mine.half.z, theirs.centre.z + theirs.half.z) -
-                std::max(mine.centre.z - mine.half.z, theirs.centre.z - theirs.half.z);
-            if (across <= 0.0f || along <= 0.0f) {
-                continue;
-            }
-            covered += across * along;
-            under    = under + (theirs.centre * (across * along));
-        }
-        if (covered <= 0.0f || covered >= tuning_.support_share * 4.0f * mine.half.x * mine.half.z) {
-            continue;
-        }
-        under = under * (1.0f / covered);
-        const vec3f gap{mine.centre.x - under.x, 0.0f, mine.centre.z - under.z};
-        const float32 off   = math::length(gap);
-        const vec3f way     = off > 0.05f ? gap * (1.0f / off) : vec3f{1.0f, 0.0f, 0.0f};
-        const float32 lacks = tuning_.slide_speed - ((mine.velocity.x * way.x) + (mine.velocity.z * way.z));
-        if (lacks > 0.0f) {
-            physics.modify(mine.thing).set_velocity(mine.velocity + (way * lacks));
-        }
-    }
 }
 
 // см. docs/ENGINE.md#стрела-остаётся
@@ -640,8 +529,10 @@ auto drop_system::drop(
     physics.modify_collider(root)
         .set_extents(box)
         .set_offset({0.0f, box.y * 0.5f, 0.0f})
-        .set_collides_with(ecs::spatial_layer::prop | ecs::spatial_layer::fixture);
-    physics.modify(root).set_velocity(toss).set_ground_friction(tuning_.ground_friction);
+        .set_collides_with(ecs::spatial_layer::prop | ecs::spatial_layer::fixture | ecs::spatial_layer::character);
+    physics.modify(root).set_velocity(toss);
+    // см. docs/physics-plan.md#3-решатель-без-вращения
+    physics.make_loose(root, kind.weight * static_cast<float32>(thing.count));
     transforms.modify(root).set_position(at);
 
     auto& spatial = world_->system<ecs::spatial_system>();

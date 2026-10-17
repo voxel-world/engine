@@ -209,6 +209,30 @@ auto render_jump_panel(ecs::world& world, const game::fighter_tuning& tuning) ->
     );
 }
 
+// см. docs/physics-plan.md#3-решатель-без-вращения
+auto render_things_panel(ecs::world& world) -> void {
+    auto& physics      = world.system<ecs::physics_system>();
+    const auto& report = physics.solver_report();
+    ImGui::Text(
+        "awake %u, asleep %u, frozen %u, contacts %u, unloaded %u", report.awake, report.asleep, report.frozen,
+        report.contacts, report.unloaded
+    );
+    auto& solving = physics.solver_tuning();
+    ImGui::SliderFloat("contact margin", &solving.contact_margin, 0.0f, 2.0f, "%.2f");
+    ImGui::SliderFloat("depth correction, share", &solving.depth_correction, 0.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat("bounce from, u/s", &solving.bounce_speed, 0.0f, 200.0f, "%.0f");
+    ImGui::SliderFloat("sleep below, u/s", &solving.sleep_speed, 0.0f, 20.0f, "%.1f");
+    ImGui::SliderFloat("sleep after, s", &solving.sleep_seconds, 0.0f, 3.0f, "%.2f");
+    ImGui::SliderFloat("wake from, u/s", &solving.wake_speed, 0.0f, 100.0f, "%.0f");
+    ImGui::SliderFloat("slide off, u/s", &solving.slide_speed, 0.0f, 200.0f, "%.0f");
+    ImGui::SliderFloat("least support, share", &solving.least_support_share, 0.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat("mass ratio at most", &solving.most_mass_ratio, 1.0f, 100.0f, "%.0f");
+    constexpr uint32 fewest = 1;
+    constexpr uint32 most   = 32;
+    ImGui::SliderScalar("velocity passes", ImGuiDataType_U32, &solving.velocity_iterations, &fewest, &most);
+    ImGui::SliderScalar("depth passes", ImGuiDataType_U32, &solving.position_iterations, &fewest, &most);
+}
+
 auto render_strike_panel(const game::fighter_tuning& tuning) -> void {
     ImGui::SliderFloat("attack speed", &tuning.sword().attack_playback_rate, 0.3f, 1.5f, "%.2f");
     ImGui::SliderFloat(
@@ -566,6 +590,7 @@ auto register_debug_panels(
     tool.add_panel(menu, "Run", [tuning] { render_run_panel(tuning); });
     tool.add_panel(menu, "Lean and head", [tuning] { render_lean_panel(tuning); });
     tool.add_panel(menu, "Jump", [&world, tuning] { render_jump_panel(world, tuning); });
+    tool.add_panel(menu, "Things", [&world] { render_things_panel(world); });
     tool.add_panel(menu, "Strike", [tuning] { render_strike_panel(tuning); });
     tool.add_panel(menu, "Guard", [tuning] { render_guard_tuning(tuning); });
     tool.add_panel(menu, "Hits", [&world] { render_hits_panel(world); });

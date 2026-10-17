@@ -9,12 +9,14 @@ target_sources(vw_physics
             src/clock/clock.cppm
             src/contact/contact.cppm
             src/space/space.cppm
+            src/solver/solver.cppm
     PRIVATE
         src/geometry/geometry.cpp
         src/voxels/voxels.cpp
         src/clock/clock.cpp
         src/contact/contact.cpp
         src/space/space.cpp
+        src/solver/solver.cpp
 )
 
 target_link_libraries(vw_physics PUBLIC vw_core)
