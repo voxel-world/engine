@@ -15,6 +15,19 @@ struct oriented_box final {
     vec3f half{0.0f, 0.0f, 0.0f};
 };
 
+struct box_crossing final {
+    float32 share = 0.0f;
+    vec3f normal{0.0f, 0.0f, 0.0f};
+};
+
+struct box_parting final {
+    float32 depth = 0.0f;
+    vec3f normal{0.0f, 0.0f, 0.0f};
+};
+
+[[nodiscard]] auto upright_box(const vec3f& low, const vec3f& high) -> oriented_box;
+[[nodiscard]] auto bounds_of(const oriented_box& box) -> spatial::aabb;
+
 [[nodiscard]] auto grown(const oriented_box& box, float32 margin) -> oriented_box;
 [[nodiscard]] auto box_placing(const oriented_box& box) -> mat4f;
 [[nodiscard]] auto corners_of(const oriented_box& box) -> std::array<vec3f, 8>;
@@ -22,5 +35,8 @@ struct oriented_box final {
 [[nodiscard]] auto closest_point(const oriented_box& box, const vec3f& point) -> vec3f;
 [[nodiscard]] auto box_entry(const oriented_box& box, const vec3f& from, const vec3f& to)
     -> std::optional<float32>;
+[[nodiscard]] auto box_crossed(const oriented_box& box, const vec3f& from, const vec3f& to)
+    -> std::optional<box_crossing>;
+[[nodiscard]] auto box_parted(const oriented_box& a, const oriented_box& b) -> std::optional<box_parting>;
 
 }  // namespace vw::physics

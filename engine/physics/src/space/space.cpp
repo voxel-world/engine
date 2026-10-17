@@ -1,0 +1,447 @@
+module vw.physics;
+
+import std;
+import vw.core;
+
+namespace vw::physics {
+namespace {
+
+constexpr float32 resting_skin = 0.01f;
+
+auto joined(const spatial::aabb& a, const spatial::aabb& b) -> spatial::aabb {
+    return {
+        .min = {std::min(a.min.x, b.min.x), std::min(a.min.y, b.min.y), std::min(a.min.z, b.min.z)},
+        .max = {std::max(a.max.x, b.max.x), std::max(a.max.y, b.max.y), std::max(a.max.z, b.max.z)},
+    };
+}
+
+auto bounds_meet(const spatial::aabb& a, const spatial::aabb& b) -> bool {
+    return a.min.x <= b.max.x && a.max.x >= b.min.x && a.min.y <= b.max.y && a.max.y >= b.min.y &&
+        a.min.z <= b.max.z && a.max.z >= b.min.z;
+}
+
+auto moved(const oriented_box& box, const vec3f& by) -> oriented_box {
+    oriented_box shifted = box;
+    shifted.center       = box.center + by;
+    return shifted;
+}
+
+auto shrunk(const oriented_box& box, float32 skin) -> oriented_box {
+    oriented_box thinner = box;
+    thinner.half         = {
+        std::max(box.half.x - skin, 0.0f), std::max(box.half.y - skin, 0.0f), std::max(box.half.z - skin, 0.0f)
+    };
+    return thinner;
+}
+
+auto cell_shape(const vec3i& cell, float32 units) -> oriented_box {
+    const vec3f low{
+        static_cast<float32>(cell.x) * units, static_cast<float32>(cell.y) * units,
+        static_cast<float32>(cell.z) * units
+    };
+    return upright_box(low, low + vec3f{units, units, units});
+}
+
+auto axis_of(const vec3f& v, std::size_t index) -> float32 {
+    return index == 0 ? v.x : index == 1 ? v.y : v.z;
+}
+
+auto cell_axis(const vec3i& v, std::size_t index) -> int32 {
+    return index == 0 ? v.x : index == 1 ? v.y : v.z;
+}
+
+auto with_axis(vec3i v, std::size_t index, int32 value) -> vec3i {
+    (index == 0 ? v.x : index == 1 ? v.y : v.z) = value;
+    return v;
+}
+
+struct cell_march final {
+    vec3i cell{0, 0, 0};
+    std::array<int32, 3> step{};
+    std::array<float32, 3> next{};
+    std::array<float32, 3> stride{};
+    vec3f normal{0.0f, 0.0f, 0.0f};
+    float32 entered = 0.0f;
+
+    cell_march(const vec3f& from, const vec3f& path, float32 units) {
+        cell = {
+            static_cast<int32>(std::floor(from.x / units)), static_cast<int32>(std::floor(from.y / units)),
+            static_cast<int32>(std::floor(from.z / units))
+        };
+        for (std::size_t index = 0; index < 3; ++index) {
+            const float32 along = axis_of(path, index);
+            const float32 start = axis_of(from, index);
+            if (std::abs(along) <= math::epsilon) {
+                step[index]   = 0;
+                next[index]   = std::numeric_limits<float32>::max();
+                stride[index] = std::numeric_limits<float32>::max();
+                continue;
+            }
+            step[index]          = along > 0.0f ? 1 : -1;
+            const float32 border = static_cast<float32>(cell_axis(cell, index) + (along > 0.0f ? 1 : 0)) * units;
+            next[index]          = (border - start) / along;
+            stride[index]        = units / std::abs(along);
+        }
+    }
+
+    auto advance() -> void {
+        std::size_t axis = 0;
+        if (next[1] < next[axis]) {
+            axis = 1;
+        }
+        if (next[2] < next[axis]) {
+            axis = 2;
+        }
+        entered = next[axis];
+        cell    = with_axis(cell, axis, cell_axis(cell, axis) + step[axis]);
+        next[axis] += stride[axis];
+        normal = {0.0f, 0.0f, 0.0f};
+        (axis == 0 ? normal.x : axis == 1 ? normal.y : normal.z) = static_cast<float32>(-step[axis]);
+    }
+};
+
+}  // namespace
+
+auto space::broad_cells_of_(
+    const spatial::aabb& bounds
+) const -> std::pair<vec3i, vec3i> {
+    const cell_box cells = cells_under(bounds.min, bounds.max, broad_cell_units);
+    return {cells.low, cells.high};
+}
+
+auto space::enter_cells_(
+    uint32 index
+) -> void {
+    slot& one                   = slots_[index];
+    std::tie(one.low_cell, one.high_cell) = broad_cells_of_(one.bounds);
+    for (int32 y = one.low_cell.y; y <= one.high_cell.y; ++y) {
+        for (int32 z = one.low_cell.z; z <= one.high_cell.z; ++z) {
+            for (int32 x = one.low_cell.x; x <= one.high_cell.x; ++x) {
+                cells_[{x, y, z}].push_back(index);
+            }
+        }
+    }
+}
+
+auto space::leave_cells_(
+    uint32 index
+) -> void {
+    const slot& one = slots_[index];
+    for (int32 y = one.low_cell.y; y <= one.high_cell.y; ++y) {
+        for (int32 z = one.low_cell.z; z <= one.high_cell.z; ++z) {
+            for (int32 x = one.low_cell.x; x <= one.high_cell.x; ++x) {
+                const auto found = cells_.find({x, y, z});
+                if (found == cells_.end()) {
+                    continue;
+                }
+                std::erase(found->second, index);
+                if (found->second.empty()) {
+                    cells_.erase(found);
+                }
+            }
+        }
+    }
+}
+
+auto space::add(
+    const body_desc& desc
+) -> body_id {
+    uint32 index = 0;
+    if (!free_slots_.empty()) {
+        index = free_slots_.back();
+        free_slots_.pop_back();
+    } else {
+        index = static_cast<uint32>(slots_.size());
+        slots_.emplace_back();
+    }
+    slot& one  = slots_[index];
+    one.box    = desc.box;
+    one.bounds = bounds_of(desc.box);
+    one.layer  = desc.layer;
+    one.owner  = desc.owner;
+    one.alive  = true;
+    enter_cells_(index);
+    ++alive_count_;
+    return {.index = index, .generation = one.generation};
+}
+
+auto space::remove(
+    body_id body
+) -> void {
+    if (!contains(body)) {
+        return;
+    }
+    leave_cells_(body.index);
+    slot& one  = slots_[body.index];
+    one.alive  = false;
+    ++one.generation;
+    free_slots_.push_back(body.index);
+    --alive_count_;
+}
+
+auto space::place(
+    body_id body, const oriented_box& box
+) -> void {
+    if (!contains(body)) {
+        return;
+    }
+    slot& one                  = slots_[body.index];
+    one.box                    = box;
+    one.bounds                 = bounds_of(box);
+    const auto [low, high]     = broad_cells_of_(one.bounds);
+    if (low != one.low_cell || high != one.high_cell) {
+        leave_cells_(body.index);
+        enter_cells_(body.index);
+    }
+}
+
+auto space::set_layer(
+    body_id body, layer_mask layer
+) -> void {
+    if (contains(body)) {
+        slots_[body.index].layer = layer;
+    }
+}
+
+auto space::gather_(
+    const spatial::aabb& bounds, layer_mask layers
+) const -> void {
+    gathered_.clear();
+    if (seen_stamp_.size() < slots_.size()) {
+        seen_stamp_.resize(slots_.size(), 0);
+    }
+    if (++stamp_ == 0) {
+        std::ranges::fill(seen_stamp_, 0);
+        stamp_ = 1;
+    }
+    const auto [low, high] = broad_cells_of_(bounds);
+    for (int32 y = low.y; y <= high.y; ++y) {
+        for (int32 z = low.z; z <= high.z; ++z) {
+            for (int32 x = low.x; x <= high.x; ++x) {
+                const auto found = cells_.find({x, y, z});
+                if (found == cells_.end()) {
+                    continue;
+                }
+                for (const uint32 index : found->second) {
+                    if (seen_stamp_[index] == stamp_) {
+                        continue;
+                    }
+                    seen_stamp_[index] = stamp_;
+                    const slot& one    = slots_[index];
+                    if ((one.layer & layers) != 0 && bounds_meet(one.bounds, bounds)) {
+                        gathered_.push_back(index);
+                    }
+                }
+            }
+        }
+    }
+}
+
+auto space::overlap(
+    const voxel_field* voxels, const oriented_box& box, layer_mask layers, std::vector<body_id>& bodies_out
+) const -> bool {
+    bodies_out.clear();
+    gather_(bounds_of(box), layers);
+    for (const uint32 index : gathered_) {
+        if (boxes_overlap(box, slots_[index].box)) {
+            bodies_out.push_back({.index = index, .generation = slots_[index].generation});
+        }
+    }
+    if (voxels == nullptr) {
+        return false;
+    }
+    const spatial::aabb bounds = bounds_of(box);
+    if (!block_.load(*voxels, cells_under(bounds.min, bounds.max, voxels->cell_units()))) {
+        return true;
+    }
+    return touches_voxels_(*voxels, box).has_value();
+}
+
+auto space::touches_voxels_(
+    const voxel_field& voxels, const oriented_box& box
+) const -> std::optional<vec3i> {
+    const float32 units        = voxels.cell_units();
+    const spatial::aabb bounds = bounds_of(box);
+    const cell_box cells       = cells_under(bounds.min, bounds.max, units);
+    if (!block_.is_loaded()) {
+        return cells.low;
+    }
+    for (int32 y = cells.low.y; y <= cells.high.y; ++y) {
+        for (int32 z = cells.low.z; z <= cells.high.z; ++z) {
+            for (int32 x = cells.low.x; x <= cells.high.x; ++x) {
+                const vec3i cell{x, y, z};
+                if (!block_.region().contains(cell)) {
+                    return cell;
+                }
+                if (block_.is_solid(cell) && boxes_overlap(box, cell_shape(cell, units))) {
+                    return cell;
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+auto space::touches_bodies_(
+    const oriented_box& box, layer_mask layers
+) const -> std::optional<body_id> {
+    for (const uint32 index : gathered_) {
+        if ((slots_[index].layer & layers) != 0 && boxes_overlap(box, slots_[index].box)) {
+            return body_id{.index = index, .generation = slots_[index].generation};
+        }
+    }
+    return std::nullopt;
+}
+
+auto space::ray_through_voxels_(
+    const voxel_field& voxels, const vec3f& from, const vec3f& to
+) const -> std::optional<query_hit> {
+    const float32 units  = voxels.cell_units();
+    const vec3f path     = to - from;
+    const float32 length = math::length(path);
+    cell_march march{from, path, units};
+    const auto most_cells = static_cast<uint32>(std::ceil(length / units)) * 3 + 3;
+    for (uint32 visited = 0; visited < most_cells && march.entered <= 1.0f; ++visited) {
+        uint8 solid = 0;
+        if (!voxels.read({.low = march.cell, .high = march.cell}, {&solid, 1})) {
+            return std::nullopt;
+        }
+        if (solid != 0) {
+            const vec3f normal = visited == 0 && length > math::epsilon ? path * (-1.0f / length) : march.normal;
+            return query_hit{
+                .share  = march.entered,
+                .point  = from + path * march.entered,
+                .normal = normal,
+                .cell   = march.cell,
+            };
+        }
+        march.advance();
+    }
+    return std::nullopt;
+}
+
+auto space::ray_through_bodies_(
+    const vec3f& from, const vec3f& to, layer_mask layers
+) const -> std::optional<query_hit> {
+    const vec3f path = to - from;
+    if (seen_stamp_.size() < slots_.size()) {
+        seen_stamp_.resize(slots_.size(), 0);
+    }
+    if (++stamp_ == 0) {
+        std::ranges::fill(seen_stamp_, 0);
+        stamp_ = 1;
+    }
+    std::optional<query_hit> best;
+    cell_march march{from, path, broad_cell_units};
+    const auto most_cells = static_cast<uint32>(std::ceil(math::length(path) / broad_cell_units)) * 3 + 3;
+    for (uint32 visited = 0; visited < most_cells && march.entered <= 1.0f; ++visited) {
+        if (best && best->share <= march.entered) {
+            break;
+        }
+        if (const auto found = cells_.find(march.cell); found != cells_.end()) {
+            for (const uint32 index : found->second) {
+                if (seen_stamp_[index] == stamp_) {
+                    continue;
+                }
+                seen_stamp_[index] = stamp_;
+                const slot& one    = slots_[index];
+                if ((one.layer & layers) == 0) {
+                    continue;
+                }
+                const auto crossed = box_crossed(one.box, from, to);
+                if (crossed && (!best || crossed->share < best->share)) {
+                    best = query_hit{
+                        .share  = crossed->share,
+                        .point  = from + path * crossed->share,
+                        .normal = crossed->normal,
+                        .body   = {.index = index, .generation = one.generation},
+                    };
+                }
+            }
+        }
+        march.advance();
+    }
+    return best;
+}
+
+auto space::cast_ray(
+    const voxel_field* voxels, const vec3f& from, const vec3f& to, layer_mask layers
+) const -> std::optional<query_hit> {
+    auto hit = ray_through_bodies_(from, to, layers);
+    if (voxels != nullptr) {
+        const auto ground = ray_through_voxels_(*voxels, from, to);
+        if (ground && (!hit || ground->share < hit->share)) {
+            hit = ground;
+        }
+    }
+    return hit;
+}
+
+auto space::sweep(
+    const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers
+) const -> std::optional<query_hit> {
+    const oriented_box moving = shrunk(box, resting_skin);
+    const spatial::aabb swept = joined(bounds_of(moving), bounds_of(moved(moving, motion)));
+    gather_(swept, layers);
+    const bool sees_voxels = voxels != nullptr;
+    if (sees_voxels) {
+        static_cast<void>(block_.load(*voxels, cells_under(swept.min, swept.max, voxels->cell_units())));
+    }
+
+    const auto struck = [&](float32 share) -> std::optional<std::pair<std::optional<body_id>, vec3i>> {
+        const oriented_box at = moved(moving, motion * share);
+        if (const auto body = touches_bodies_(at, layers)) {
+            return std::pair{std::optional{*body}, vec3i{0, 0, 0}};
+        }
+        if (sees_voxels) {
+            if (const auto cell = touches_voxels_(*voxels, at)) {
+                return std::pair{std::optional<body_id>{}, *cell};
+            }
+        }
+        return std::nullopt;
+    };
+
+    const float32 thinnest = std::max(2.0f * std::min({moving.half.x, moving.half.y, moving.half.z}), 0.5f);
+    const auto steps       = std::clamp(
+        static_cast<uint32>(std::ceil(math::length(motion) / thinnest)), 1U, most_sweep_steps
+    );
+
+    float32 free_share = 0.0f;
+    auto touched       = struck(0.0f);
+    float32 hit_share  = 0.0f;
+    for (uint32 step = 1; step <= steps && !touched; ++step) {
+        const float32 share = static_cast<float32>(step) / static_cast<float32>(steps);
+        touched             = struck(share);
+        if (touched) {
+            hit_share = share;
+        } else {
+            free_share = share;
+        }
+    }
+    if (!touched) {
+        return std::nullopt;
+    }
+    for (uint32 round = 0; round < sweep_refinements && hit_share > 0.0f; ++round) {
+        const float32 middle = (free_share + hit_share) * 0.5f;
+        if (const auto closer = struck(middle)) {
+            touched   = closer;
+            hit_share = middle;
+        } else {
+            free_share = middle;
+        }
+    }
+
+    const oriented_box at = moved(box, motion * hit_share);
+    const auto& [body, cell] = *touched;
+    const oriented_box other = body ? slots_[body->index].box : cell_shape(cell, voxels->cell_units());
+    const auto parting       = box_parted(at, other);
+    return query_hit{
+        .share  = free_share,
+        .point  = closest_point(other, at.center),
+        .normal = parting ? parting->normal : vec3f{0.0f, 1.0f, 0.0f},
+        .body   = body.value_or(body_id{}),
+        .cell   = cell,
+    };
+}
+
+}  // namespace vw::physics

@@ -113,6 +113,7 @@ add_executable(physics_tests
     physics/geometry.test.cpp
     physics/voxels.test.cpp
     physics/clock.test.cpp
+    physics/space.test.cpp
 )
 
 target_link_libraries(physics_tests PRIVATE

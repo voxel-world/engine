@@ -1,0 +1,124 @@
+export module vw.physics:space;
+
+import std;
+
+import vw.core;
+import :geometry;
+import :voxels;
+
+// см. docs/physics-plan.md#1-запросы
+export namespace vw::physics {
+
+using layer_mask = uint32;
+
+inline constexpr layer_mask every_layer = std::numeric_limits<layer_mask>::max();
+
+struct body_id final {
+    static constexpr uint32 no_index = std::numeric_limits<uint32>::max();
+
+    uint32 index      = no_index;
+    uint32 generation = 0;
+
+    [[nodiscard]] auto is_valid() const -> bool {
+        return index != no_index;
+    }
+
+    [[nodiscard]] auto operator==(const body_id&) const -> bool = default;
+};
+
+struct body_desc final {
+    oriented_box box;
+    layer_mask layer = 0;
+    uint64 owner     = 0;
+};
+
+struct query_hit final {
+    float32 share = 0.0f;
+    vec3f point{0.0f, 0.0f, 0.0f};
+    vec3f normal{0.0f, 0.0f, 0.0f};
+    body_id body;
+    vec3i cell{0, 0, 0};
+
+    [[nodiscard]] auto is_voxel() const -> bool {
+        return !body.is_valid();
+    }
+};
+
+class space final {
+public:
+    static constexpr float32 broad_cell_units = 64.0f;
+    static constexpr uint32 most_sweep_steps  = 4096;
+    static constexpr uint32 sweep_refinements = 10;
+
+    auto add(const body_desc& desc) -> body_id;
+    auto remove(body_id body) -> void;
+    auto place(body_id body, const oriented_box& box) -> void;
+    auto set_layer(body_id body, layer_mask layer) -> void;
+
+    [[nodiscard]] auto contains(body_id body) const -> bool {
+        return body.index < slots_.size() && slots_[body.index].generation == body.generation &&
+            slots_[body.index].alive;
+    }
+
+    [[nodiscard]] auto box_of(body_id body) const -> const oriented_box& {
+        return slots_[body.index].box;
+    }
+
+    [[nodiscard]] auto layer_of(body_id body) const -> layer_mask {
+        return slots_[body.index].layer;
+    }
+
+    [[nodiscard]] auto owner_of(body_id body) const -> uint64 {
+        return slots_[body.index].owner;
+    }
+
+    [[nodiscard]] auto body_count() const -> std::size_t {
+        return alive_count_;
+    }
+
+    [[nodiscard]] auto overlap(
+        const voxel_field* voxels, const oriented_box& box, layer_mask layers, std::vector<body_id>& bodies_out
+    ) const -> bool;
+
+    [[nodiscard]] auto cast_ray(const voxel_field* voxels, const vec3f& from, const vec3f& to, layer_mask layers) const
+        -> std::optional<query_hit>;
+
+    [[nodiscard]] auto sweep(
+        const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers
+    ) const -> std::optional<query_hit>;
+
+private:
+    struct slot final {
+        oriented_box box;
+        spatial::aabb bounds;
+        vec3i low_cell{0, 0, 0};
+        vec3i high_cell{-1, -1, -1};
+        layer_mask layer  = 0;
+        uint64 owner      = 0;
+        uint32 generation = 0;
+        bool alive        = false;
+    };
+
+    [[nodiscard]] auto broad_cells_of_(const spatial::aabb& bounds) const -> std::pair<vec3i, vec3i>;
+    auto enter_cells_(uint32 index) -> void;
+    auto leave_cells_(uint32 index) -> void;
+    auto gather_(const spatial::aabb& bounds, layer_mask layers) const -> void;
+    [[nodiscard]] auto touches_voxels_(const voxel_field& voxels, const oriented_box& box) const
+        -> std::optional<vec3i>;
+    [[nodiscard]] auto touches_bodies_(const oriented_box& box, layer_mask layers) const -> std::optional<body_id>;
+    [[nodiscard]] auto ray_through_voxels_(const voxel_field& voxels, const vec3f& from, const vec3f& to) const
+        -> std::optional<query_hit>;
+    [[nodiscard]] auto ray_through_bodies_(const vec3f& from, const vec3f& to, layer_mask layers) const
+        -> std::optional<query_hit>;
+
+    std::vector<slot> slots_;
+    std::vector<uint32> free_slots_;
+    std::unordered_map<vec3i, std::vector<uint32>> cells_;
+    std::size_t alive_count_ = 0;
+    mutable std::vector<uint32> seen_stamp_;
+    mutable uint32 stamp_ = 0;
+    mutable std::vector<uint32> gathered_;
+    mutable voxel_block block_;
+};
+
+}  // namespace vw::physics

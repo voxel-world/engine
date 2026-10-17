@@ -90,11 +90,85 @@ auto physics_system::request_detailed_stats() -> void {
     detailed_requested_ = true;
 }
 
+auto physics_system::body_of(
+    entity ent
+) const -> physics::body_id {
+    return ent.index < bodies_of_.size() ? bodies_of_[ent.index] : physics::body_id{};
+}
+
+auto physics_system::owner_entity(
+    uint64 owner
+) -> entity {
+    return {.index = static_cast<uint32>(owner & 0xFFFFFFFFULL), .generation = static_cast<uint32>(owner >> 32U)};
+}
+
+// см. docs/physics-plan.md#1-запросы
+auto physics_system::refit_body_(
+    entity ent, const vec3f& position, const box_collider_component& col
+) -> void {
+    const vec3f center  = position + col.offset_;
+    const vec3f half    = col.extents_ * 0.5f;
+    const auto shape    = physics::upright_box(center - half, center + half);
+    const auto* placed  = world_->registry().try_get<spatial_component>(ent);
+    const auto layer    = static_cast<physics::layer_mask>(
+        col.passable_ || placed == nullptr ? spatial_layer::none : placed->get_layer()
+    );
+    if (bodies_of_.size() <= ent.index) {
+        bodies_of_.resize(static_cast<std::size_t>(ent.index) + 1);
+    }
+    physics::body_id& body = bodies_of_[ent.index];
+    if (!space_.contains(body) ||
+        owner_entity(space_.owner_of(body)) != ent) {
+        body = space_.add({
+            .box   = shape,
+            .layer = layer,
+            .owner = (static_cast<uint64>(ent.generation) << 32U) | ent.index,
+        });
+        return;
+    }
+    space_.place(body, shape);
+    space_.set_layer(body, layer);
+}
+
+auto physics_system::drop_body_(
+    entity ent
+) -> void {
+    if (ent.index >= bodies_of_.size()) {
+        return;
+    }
+    physics::body_id& body = bodies_of_[ent.index];
+    if (space_.contains(body) && owner_entity(space_.owner_of(body)) == ent) {
+        space_.remove(body);
+    }
+    body = {};
+}
+
+auto physics_system::sync_bodies_() -> void {
+    world_->registry().for_each<box_collider_component, transform_component>(
+        [&](entity ent, const box_collider_component& col, const transform_component& placed) {
+            refit_body_(ent, placed.get_position(), col);
+        }
+    );
+}
+
+auto physics_system::gather_bodies_(
+    const spatial::aabb& bounds, spatial_layer_mask layers
+) -> void {
+    entity_query_cache_.clear();
+    static_cast<void>(space_.overlap(
+        nullptr, physics::upright_box(bounds.min, bounds.max), static_cast<physics::layer_mask>(layers), found_bodies_
+    ));
+    for (const physics::body_id body : found_bodies_) {
+        entity_query_cache_.push_back(owner_entity(space_.owner_of(body)));
+    }
+}
+
 auto physics_system::step(
     float32 dt
 ) -> void {
     constexpr float32 impulse_epsilon = 0.01f;
 
+    sync_bodies_();
     auto& reg = world_->registry();
     for (auto [ent, rb, tc] :
          reg.view<rigid_body_component, transform_component>()) {
@@ -151,6 +225,7 @@ auto physics_system::step(
                 new_position   = ride_footing_(ent, rb, col, *rider, position, dt);
                 rb.stepped_to_ = new_position;
                 world_->system<transform_system>().modify(ent).set_position(new_position);
+                refit_body_(ent, new_position, col);
                 continue;
             }
             const auto substeps = std::max(
@@ -192,6 +267,9 @@ auto physics_system::step(
 
         rb.stepped_to_ = new_position;
         world_->system<transform_system>().modify(ent).set_position(new_position);
+        if (const auto* col = reg.try_get<box_collider_component>(ent)) {
+            refit_body_(ent, new_position, *col);
+        }
     }
 }
 
@@ -416,12 +494,12 @@ auto physics_system::rests_on_body_(
     const float32 feet     = center.y - half_extents.y;
     auto& reg              = world_->registry();
     const auto* own        = reg.try_get<box_collider_component>(ent);
-    world_->system<spatial_system>().query_all(
+    gather_bodies_(
         spatial::aabb{
             {center.x - half_extents.x, feet - skin, center.z - half_extents.z},
             {center.x + half_extents.x, feet + skin, center.z + half_extents.z},
         },
-        entity_query_cache_, own != nullptr ? own->collides_with_ : spatial_layer::character
+        own != nullptr ? own->collides_with_ : spatial_layer::character
     );
 
     for (const auto other : entity_query_cache_) {
@@ -673,7 +751,7 @@ auto physics_system::resolve_entity_collisions(
     spatial::aabb entity_aabb{center - half_extents, center + half_extents};
 
     measure_into(detailed_active_, stats_.entity_query_ms, [&] {
-        world_->system<spatial_system>().query_all(entity_aabb, entity_query_cache_, met);
+        gather_bodies_(entity_aabb, met);
     });
     stats_.entity_query_results += static_cast<int32>(entity_query_cache_.size());
 

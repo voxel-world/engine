@@ -12,6 +12,23 @@ auto component(const vec3f& v, std::size_t index) -> float32 {
 
 }  // namespace
 
+auto upright_box(
+    const vec3f& low, const vec3f& high
+) -> oriented_box {
+    return {.center = (low + high) * 0.5f, .half = (high - low) * 0.5f};
+}
+
+auto bounds_of(
+    const oriented_box& box
+) -> spatial::aabb {
+    vec3f reach{0.0f, 0.0f, 0.0f};
+    for (std::size_t index = 0; index < 3; ++index) {
+        const vec3f along = box.axes[index] * component(box.half, index);
+        reach             = reach + vec3f{std::abs(along.x), std::abs(along.y), std::abs(along.z)};
+    }
+    return {.min = box.center - reach, .max = box.center + reach};
+}
+
 auto grown(
     const oriented_box& box, float32 margin
 ) -> oriented_box {
@@ -145,6 +162,81 @@ auto box_entry(
         }
     }
     return enters * length;
+}
+
+
+auto box_crossed(
+    const oriented_box& box, const vec3f& from, const vec3f& to
+) -> std::optional<box_crossing> {
+    const vec3f path  = to - from;
+    const vec3f apart = from - box.center;
+
+    float32 enters = 0.0f;
+    float32 leaves = 1.0f;
+    vec3f normal{0.0f, 0.0f, 0.0f};
+    for (std::size_t index = 0; index < 3; ++index) {
+        const float32 start = math::dot(apart, box.axes[index]);
+        const float32 step  = math::dot(path, box.axes[index]);
+        const float32 reach = component(box.half, index);
+        if (std::abs(step) <= math::epsilon) {
+            if (std::abs(start) > reach) {
+                return std::nullopt;
+            }
+            continue;
+        }
+        const float32 near = (-reach - start) / step;
+        const float32 far  = (reach - start) / step;
+        const float32 in   = std::min(near, far);
+        if (in > enters) {
+            enters = in;
+            normal = box.axes[index] * (step > 0.0f ? -1.0f : 1.0f);
+        }
+        leaves = std::min(leaves, std::max(near, far));
+        if (enters > leaves) {
+            return std::nullopt;
+        }
+    }
+    return box_crossing{.share = enters, .normal = normal};
+}
+
+// см. docs/physics-plan.md#1-запросы
+auto box_parted(
+    const oriented_box& a, const oriented_box& b
+) -> std::optional<box_parting> {
+    std::array<vec3f, 15> axes{};
+    std::size_t count = 0;
+    for (std::size_t index = 0; index < 3; ++index) {
+        axes[count++] = a.axes[index];
+        axes[count++] = b.axes[index];
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            const vec3f across   = math::cross(a.axes[i], b.axes[j]);
+            const float32 length = math::length(across);
+            if (length > 1.0e-4f) {
+                axes[count++] = across / length;
+            }
+        }
+    }
+
+    const vec3f apart = b.center - a.center;
+    const auto reach  = [](const oriented_box& box, const vec3f& axis) {
+        return std::abs(math::dot(box.axes[0], axis)) * box.half.x + std::abs(math::dot(box.axes[1], axis)) * box.half.y +
+            std::abs(math::dot(box.axes[2], axis)) * box.half.z;
+    };
+    box_parting least{.depth = std::numeric_limits<float32>::max(), .normal = {0.0f, 1.0f, 0.0f}};
+    for (std::size_t index = 0; index < count; ++index) {
+        const vec3f& axis   = axes[index];
+        const float32 along = math::dot(apart, axis);
+        const float32 depth = reach(a, axis) + reach(b, axis) - std::abs(along);
+        if (depth < 0.0f) {
+            return std::nullopt;
+        }
+        if (depth < least.depth - 1.0e-5f) {
+            least = {.depth = depth, .normal = along > 0.0f ? axis * -1.0f : axis};
+        }
+    }
+    return least;
 }
 
 }  // namespace vw::physics

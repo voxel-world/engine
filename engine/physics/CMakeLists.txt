@@ -7,10 +7,12 @@ target_sources(vw_physics
             src/geometry/geometry.cppm
             src/voxels/voxels.cppm
             src/clock/clock.cppm
+            src/space/space.cppm
     PRIVATE
         src/geometry/geometry.cpp
         src/voxels/voxels.cpp
         src/clock/clock.cpp
+        src/space/space.cpp
 )
 
 target_link_libraries(vw_physics PUBLIC vw_core)

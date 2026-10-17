@@ -48,6 +48,20 @@ public:
         return clock_.get_tick();
     }
 
+    // см. docs/physics-plan.md#1-запросы
+    [[nodiscard]] auto space() const -> const physics::space& {
+        return space_;
+    }
+
+    [[nodiscard]] auto body_of(entity ent) const -> physics::body_id;
+    [[nodiscard]] static auto owner_entity(uint64 owner) -> entity;
+
+    template <typename C>
+        requires std::same_as<C, box_collider_component>
+    auto on_remove(entity e) -> void {
+        drop_body_(e);
+    }
+
     auto update(float32 delta_time) -> void;
     [[nodiscard]] auto get_stats() const -> const physics_stats&;
 
@@ -115,6 +129,11 @@ private:
     auto resolve_entity_collisions(entity ent, vec3f& position, vec3f& velocity,
                                    const vec3f& half_extents, const vec3f& offset) -> void;
 
+    auto sync_bodies_() -> void;
+    auto refit_body_(entity ent, const vec3f& position, const box_collider_component& col) -> void;
+    auto drop_body_(entity ent) -> void;
+    auto gather_bodies_(const spatial::aabb& bounds, spatial_layer_mask layers) -> void;
+
     world* world_;
     float32 gravity_          = -300.0F;
     physics::step_clock clock_;
@@ -122,6 +141,9 @@ private:
     bool detailed_active_     = false;
     physics_stats stats_;
     std::vector<entity> entity_query_cache_;
+    physics::space space_;
+    std::vector<physics::body_id> bodies_of_;
+    std::vector<physics::body_id> found_bodies_;
 };
 
 }  // namespace vw::ecs
