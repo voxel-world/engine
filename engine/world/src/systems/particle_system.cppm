@@ -4,7 +4,9 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import vw.physics;
 import :grid;
+import :spatial;
 
 // см. docs/ENGINE.md#частицы
 export namespace vw::ecs {
@@ -24,6 +26,7 @@ struct particle_recipe final {
     float32 size_at_end     = 0.0f;
     float32 spin_degrees_per_second = 0.0f;
     float32 widen_per_second        = 0.0f;
+    spatial_layer_mask meets        = spatial_layer::none;
 };
 
 struct particle_kind final {
@@ -41,15 +44,19 @@ struct particle_seed final {
 };
 
 struct particle_stats final {
-    uint32 alive    = 0;
-    uint32 asleep   = 0;
-    uint32 capacity = 0;
+    uint32 alive       = 0;
+    uint32 asleep      = 0;
+    uint32 capacity    = 0;
+    uint32 blocks_read = 0;
 };
 
 class particle_pool final {
 public:
     static constexpr uint32 default_capacity = 16384;
     static constexpr float32 rest_speed      = 12.0f;
+    static constexpr int32 block_cells       = 8;
+    static constexpr std::size_t held_blocks = 256;
+    static constexpr std::size_t block_ways  = 4;
 
     explicit particle_pool(uint32 capacity = default_capacity);
 
@@ -62,7 +69,9 @@ public:
     }
 
     auto spawn(particle_kind kind, const particle_seed& seed) -> void;
-    auto step(float32 delta_time, float32 gravity, const world_grid* grid) -> void;
+    // см. docs/ENGINE.md#частицы
+    auto step(float32 delta_time, float32 gravity, const physics::voxel_field* voxels, const physics::space* bodies)
+        -> void;
 
     [[nodiscard]] auto slot_count() const -> uint32 {
         return used_;
@@ -102,7 +111,12 @@ public:
     }
 
     [[nodiscard]] auto stats() const -> particle_stats {
-        return {.alive = alive_, .asleep = asleep_count_, .capacity = static_cast<uint32>(state_.size())};
+        return {
+            .alive       = alive_,
+            .asleep      = asleep_count_,
+            .capacity    = static_cast<uint32>(state_.size()),
+            .blocks_read = blocks_read_,
+        };
     }
 
 private:
@@ -110,7 +124,16 @@ private:
     static constexpr uint8 flying = 1;
     static constexpr uint8 asleep = 2;
 
+    struct held_block final {
+        vec3i block{0, 0, 0};
+        physics::voxel_block cells;
+        uint64 revision = 0;
+        uint64 used     = 0;
+        bool filled     = false;
+    };
+
     auto retire_(uint32 slot) -> void;
+    [[nodiscard]] auto is_solid_(const physics::voxel_field& voxels, const vec3f& at) -> bool;
 
     std::vector<particle_recipe> recipes_;
     std::vector<vec3f> position_;
@@ -124,6 +147,9 @@ private:
     uint32 used_         = 0;
     uint32 alive_        = 0;
     uint32 asleep_count_ = 0;
+    std::vector<held_block> blocks_{held_blocks};
+    uint64 steps_       = 0;
+    uint32 blocks_read_ = 0;
 };
 
 class particle_system final {

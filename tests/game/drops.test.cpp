@@ -1120,6 +1120,33 @@ TEST_CASE("a chest breaks when the ground under it is gone, spills what it held,
     CHECK(place.place_of(thing).y < ground.y);
 }
 
+// см. docs/ENGINE.md#частицы-и-тела
+TEST_CASE("a particle that meets fixtures lies on a chest lid and falls when the chest breaks", "[game][drops]") {
+    field place;
+    const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
+    const vec3f ground = place.place_of(chest);
+    auto& pool         = place.world.system<ecs::particle_system>().pool();
+    const auto spark   = pool.add_recipe({.seconds = 10.0F, .size = 1.0F, .meets = ecs::spatial_layer::fixture});
+    pool.spawn(spark, {.position = ground + vec3f{0.0F, 30.0F, 0.0F}});
+    uint32 slot = 0;
+    while (!pool.is_alive(slot)) {
+        ++slot;
+    }
+    place.run_for(1.0F);
+    REQUIRE(pool.position(slot).y == Catch::Approx(ground.y + 11.5F).margin(0.2F));
+
+    auto& grid        = *place.world.system<ecs::world_grid_system>().grid();
+    const int32 voxel = grid.world_units_per_voxel();
+    const auto cell   = [&](float32 units) { return static_cast<int32>(std::floor(units / static_cast<float32>(voxel))); };
+    grid.fill_voxels(
+        {cell(ground.x - 8.0F), cell(ground.y - 1.0F), cell(ground.z - 6.0F)},
+        {cell(ground.x + 8.0F), cell(ground.y - 1.0F), cell(ground.z + 6.0F)}, voxels::air
+    );
+    place.run_for(1.0F);
+    CHECK_FALSE(place.world.registry().alive(chest));
+    CHECK(pool.position(slot).y < ground.y + 1.0F);
+}
+
 // см. docs/world.md#мебель-в-чанке
 TEST_CASE("a fixture smaller than a cell and one wider than two cells meet bodies by their own box", "[game][drops]") {
     field place;

@@ -15,6 +15,7 @@ public:
 
     [[nodiscard]] auto cell_units() const -> float32 override;
     [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override;
+    [[nodiscard]] auto revision() const -> uint64 override;
 
 private:
     const world_grid* grid_;

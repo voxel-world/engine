@@ -76,10 +76,38 @@ auto read_count(const json::cursor& at, uint32& into, uint32 most) -> outcome {
     return {};
 }
 
+// см. docs/ENGINE.md#частицы-и-тела
+auto read_meets(const json::cursor& at, ecs::spatial_layer_mask& into) -> outcome {
+    constexpr std::array<std::pair<std::string_view, ecs::spatial_layer_mask>, 4> layers{{
+        {"prop", ecs::spatial_layer::prop},
+        {"fixture", ecs::spatial_layer::fixture},
+        {"character", ecs::spatial_layer::character},
+        {"limb", ecs::spatial_layer::limb},
+    }};
+    if (!at.exists()) {
+        return {};
+    }
+    const auto listed = at.elements();
+    if (!listed) {
+        return std::unexpected{json::describe(listed.error())};
+    }
+    into = ecs::spatial_layer::none;
+    for (const json::cursor& one : *listed) {
+        const auto name  = one.string();
+        const auto found = name ? std::ranges::find(layers, *name, &std::pair<std::string_view, ecs::spatial_layer_mask>::first)
+                                : layers.end();
+        if (found == layers.end()) {
+            return failure(one, "a layer of bodies: prop, fixture, character or limb");
+        }
+        into |= found->second;
+    }
+    return {};
+}
+
 auto read_particle(const json::cursor& from, ecs::particle_recipe& made) -> outcome {
-    constexpr std::array<std::string_view, 12> known{
+    constexpr std::array<std::string_view, 13> known{
         "seconds", "fade", "size", "gravity", "drag", "bounce", "slide", "glow", "collides", "size_at_end",
-        "spin", "widen",
+        "spin", "widen", "meets",
     };
     if (const auto checked = known_fields(from, known, "a particle"); !checked) {
         return checked;
@@ -112,7 +140,7 @@ auto read_particle(const json::cursor& from, ecs::particle_recipe& made) -> outc
         }
         made.collides = *flag;
     }
-    return {};
+    return read_meets(from["meets"], made.meets);
 }
 
 auto read_burst(const json::cursor& from, const voxel_registry& voxels, vfx_burst& made) -> outcome {

@@ -367,9 +367,9 @@ TEST_CASE("an order can be born aged, and its particles start that much older", 
     stage set;
     set.effects.play("ring", {.age = 0.4F});
     REQUIRE(set.pool().stats().alive == 32);
-    set.pool().step(0.55F, -300.0F, nullptr);
+    set.pool().step(0.55F, -300.0F, nullptr, nullptr);
     CHECK(set.pool().stats().alive == 32);
-    set.pool().step(0.1F, -300.0F, nullptr);
+    set.pool().step(0.1F, -300.0F, nullptr, nullptr);
     CHECK(set.pool().stats().alive == 0);
 }
 

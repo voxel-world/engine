@@ -15,6 +15,10 @@ auto grid_voxels::cell_units() const -> float32 {
     return static_cast<float32>(grid_->world_units_per_voxel());
 }
 
+auto grid_voxels::revision() const -> uint64 {
+    return grid_->occupancy_serial();
+}
+
 auto grid_voxels::read(
     const physics::cell_box& region, std::span<uint8> solid
 ) const -> bool {

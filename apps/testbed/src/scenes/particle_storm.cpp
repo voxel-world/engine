@@ -8,6 +8,7 @@ import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -30,7 +31,8 @@ particle_storm_scene::particle_storm_scene(
 )
     : scene{stand}
     , alive_asked_{std::max(args.integer("--particles", 8000), 1)}
-    , per_frame_asked_{std::max(args.integer("--particles-per-frame", 100), 1)} {}
+    , per_frame_asked_{std::max(args.integer("--particles-per-frame", 100), 1)}
+    , meets_bodies_{args.flag("--particles-meet")} {}
 
 auto particle_storm_scene::is_ready() const -> bool {
     const auto alive = stand().world().system<ecs::particle_system>().pool().stats().alive;
@@ -50,10 +52,27 @@ auto particle_storm_scene::tick(float32) -> void {
         pool.resize(std::max(static_cast<uint32>(alive_asked_) * 2U, ecs::particle_pool::default_capacity));
         const float32 seconds =
             static_cast<float32>(alive_asked_) / (static_cast<float32>(per_frame_asked_) * frames_a_second);
-        debris_ = pool.add_recipe({.seconds = seconds, .fade_seconds = 0.5f, .size = 2.0f});
+        debris_ = pool.add_recipe({
+            .seconds      = seconds,
+            .fade_seconds = 0.5f,
+            .size         = 2.0f,
+            .meets        = meets_bodies_ ? ecs::spatial_layer::fixture : ecs::spatial_layer::none,
+        });
+        if (meets_bodies_) {
+            auto& physics      = stand().world().system<ecs::physics_system>();
+            const vec3f corner = vec3f{crate_side, crate_side, crate_side} * 0.5f;
+            for (int32 index = 0; index < crates; ++index) {
+                const float32 angle = static_cast<float32>(index) * 2.0f * math::pi / static_cast<float32>(crates);
+                const vec3f middle{std::cos(angle) * crate_ring, *ground_ + corner.y, std::sin(angle) * crate_ring};
+                static_cast<void>(physics.add_fixed_box(
+                    ecs::invalid_entity, physics::upright_box(middle - corner, middle + corner),
+                    ecs::spatial_layer::fixture
+                ));
+            }
+        }
         log::info(
-            "particle-storm: {} particles alive at {} a frame, each lives {:.1f} s", alive_asked_,
-            per_frame_asked_, seconds
+            "particle-storm: {} particles alive at {} a frame, each lives {:.1f} s, {}", alive_asked_,
+            per_frame_asked_, seconds, meets_bodies_ ? "meeting 16 crates" : "through bodies"
         );
     }
 

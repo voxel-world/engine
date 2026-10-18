@@ -35,9 +35,13 @@ private:
     static constexpr float32 fountain_rise   = 120.0f;
     static constexpr float32 fountain_spread = 160.0f;
     static constexpr float32 frames_a_second = 60.0f;
+    static constexpr int32 crates            = 16;
+    static constexpr float32 crate_ring      = 120.0f;
+    static constexpr float32 crate_side      = 24.0f;
 
     int32 alive_asked_     = 8000;
     int32 per_frame_asked_ = 100;
+    bool meets_bodies_     = false;
 
     std::optional<float32> ground_;
     std::optional<ecs::particle_kind> debris_;

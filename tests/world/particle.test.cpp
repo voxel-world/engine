@@ -6,6 +6,7 @@ import std;
 import vw.core;
 import vw.asset;
 import vw.ecs;
+import vw.physics;
 import vw.world;
 
 using namespace vw;
@@ -30,6 +31,7 @@ auto ground_chunk(world& w) -> std::shared_ptr<asset::chunk_volume> {
 struct field {
     world w;
     world_grid grid{w};
+    grid_voxels voxels{grid};
     particle_pool pool{64};
     float32 floor_top;
 
@@ -40,7 +42,7 @@ struct field {
 
     auto run(float32 seconds) -> void {
         for (float32 passed = 0.0F; passed < seconds; passed += tick) {
-            pool.step(tick, gravity, &grid);
+            pool.step(tick, gravity, &voxels, nullptr);
         }
     }
 };
@@ -53,7 +55,7 @@ TEST_CASE("a particle falls, lands on the ground and goes to sleep there", "[wor
     const auto debris = stand.pool.add_recipe({.seconds = 10.0F, .size = 4.0F});
     stand.pool.spawn(debris, {.position = {100.0F, 80.0F, 100.0F}, .velocity = {30.0F, 0.0F, 0.0F}});
 
-    stand.pool.step(tick, gravity, &stand.grid);
+    stand.pool.step(tick, gravity, &stand.voxels, nullptr);
     CHECK(stand.pool.velocity(0).y == Catch::Approx(gravity * tick));
     CHECK(stand.pool.position(0).x > 100.0F);
     CHECK_FALSE(stand.pool.is_asleep(0));
@@ -99,7 +101,7 @@ TEST_CASE("drag slows a particle and gravity can be scaled away", "[world][parti
     const auto mote = pool.add_recipe({.seconds = 10.0F, .gravity_scale = 0.0F, .drag_per_second = 4.0F});
     pool.spawn(mote, {.velocity = {100.0F, 0.0F, 0.0F}});
     for (int32 step = 0; step < 60; ++step) {
-        pool.step(tick, gravity, nullptr);
+        pool.step(tick, gravity, nullptr, nullptr);
     }
     CHECK(pool.velocity(0).y == 0.0F);
     CHECK(pool.velocity(0).x < 5.0F);
@@ -116,11 +118,11 @@ TEST_CASE("a particle lives its seconds and shrinks over the last of them", "[wo
     CHECK(pool.shown_size(0) == 2.0F);
     CHECK(pool.glow(0) == 1.0F);
 
-    pool.step(0.75F, gravity, nullptr);
+    pool.step(0.75F, gravity, nullptr, nullptr);
     CHECK(pool.shown_size(0) == Catch::Approx(1.0F));
     CHECK(pool.stats().alive == 1);
 
-    pool.step(0.3F, gravity, nullptr);
+    pool.step(0.3F, gravity, nullptr, nullptr);
     CHECK_FALSE(pool.is_alive(0));
     CHECK(pool.stats().alive == 0);
 }
@@ -132,9 +134,9 @@ TEST_CASE("a particle can grow over its life before it fades", "[world][particle
     });
     pool.spawn(puff, {});
     CHECK(pool.shown_size(0) == 1.0F);
-    pool.step(1.0F, gravity, nullptr);
+    pool.step(1.0F, gravity, nullptr, nullptr);
     CHECK(pool.shown_size(0) == Catch::Approx(3.0F));
-    pool.step(0.75F, gravity, nullptr);
+    pool.step(0.75F, gravity, nullptr, nullptr);
     CHECK(pool.shown_size(0) == Catch::Approx(4.5F * 0.5F));
 }
 
@@ -147,7 +149,7 @@ TEST_CASE("a spinning particle circles its anchor, widens and keeps rising", "[w
     const vec3f anchor{50.0F, 0.0F, -20.0F};
     pool.spawn(whirl, {.position = anchor + vec3f{10.0F, 0.0F, 0.0F}, .velocity = {0.0F, 30.0F, 0.0F}, .anchor = anchor});
     for (int32 step = 0; step < 60; ++step) {
-        pool.step(tick, gravity, nullptr);
+        pool.step(tick, gravity, nullptr, nullptr);
     }
     const vec3f out = pool.position(0) - anchor;
     CHECK(out.y == Catch::Approx(30.0F).margin(0.01F));
@@ -181,4 +183,133 @@ TEST_CASE("the world steps its particles with the gravity of its physics", "[wor
     particles.pool().spawn(debris, {.position = {0.0F, 100.0F, 0.0F}});
     w.update(tick);
     CHECK(particles.pool().velocity(0).y == Catch::Approx(w.system<physics_system>().get_gravity() * tick));
+}
+
+namespace {
+
+class floor_below_zero final : public physics::voxel_field {
+public:
+    [[nodiscard]] auto cell_units() const -> float32 override {
+        return 4.0F;
+    }
+
+    [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override {
+        ++reads;
+        for (int32 y = region.low.y; y <= region.high.y; ++y) {
+            for (int32 z = region.low.z; z <= region.high.z; ++z) {
+                for (int32 x = region.low.x; x <= region.high.x; ++x) {
+                    solid[region.index_of({x, y, z})] = y < 0 ? 1 : 0;
+                }
+            }
+        }
+        return true;
+    }
+
+    [[nodiscard]] auto revision() const -> uint64 override {
+        return edits;
+    }
+
+    mutable uint32 reads = 0;
+    uint64 edits         = 0;
+};
+
+struct crate_yard {
+    physics::space bodies;
+    physics::body_id crate = bodies.add({
+        .box    = physics::upright_box({0.0F, 0.0F, 0.0F}, {20.0F, 20.0F, 20.0F}),
+        .layer  = spatial_layer::prop,
+        .motion = physics::body_motion::fixed,
+    });
+    particle_pool pool{8};
+
+    auto run(float32 seconds) -> void {
+        for (float32 passed = 0.0F; passed < seconds; passed += tick) {
+            pool.step(tick, gravity, nullptr, &bodies);
+        }
+    }
+};
+
+}  // namespace
+
+// см. docs/ENGINE.md#частицы
+TEST_CASE("the pool steps over any voxel field, not only the world grid", "[world][particle]") {
+    const floor_below_zero ground;
+    particle_pool pool{8};
+    const auto debris = pool.add_recipe({.seconds = 10.0F, .size = 2.0F});
+    pool.spawn(debris, {.position = {10.0F, 30.0F, 10.0F}});
+    for (int32 step = 0; step < 180; ++step) {
+        pool.step(tick, gravity, &ground, nullptr);
+    }
+    CHECK(pool.is_asleep(0));
+    CHECK(pool.position(0).y >= 1.0F);
+    CHECK(pool.position(0).y < 2.0F);
+}
+
+TEST_CASE("a burst in one place reads one block of voxels, and again only after an edit", "[world][particle]") {
+    floor_below_zero ground;
+    particle_pool pool{64};
+    const auto debris = pool.add_recipe({.seconds = 10.0F, .size = 1.0F});
+    for (int32 index = 0; index < 40; ++index) {
+        pool.spawn(debris, {.position = {10.0F, 10.0F, 10.0F}, .velocity = {static_cast<float32>(index), 0.0F, 0.0F}});
+    }
+    pool.step(tick, gravity, &ground, nullptr);
+    CHECK(pool.stats().blocks_read == 1);
+    CHECK(ground.reads == 1);
+    pool.step(tick, gravity, &ground, nullptr);
+    CHECK(pool.stats().blocks_read == 0);
+    CHECK(ground.reads == 1);
+
+    ++ground.edits;
+    pool.step(tick, gravity, &ground, nullptr);
+    CHECK(pool.stats().blocks_read == 1);
+    CHECK(ground.reads == 2);
+}
+
+// см. docs/ENGINE.md#частицы-и-тела
+TEST_CASE("a particle that meets props bounces off a lying thing and comes to lie on it", "[world][particle]") {
+    crate_yard yard;
+    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .bounce = 0.5F, .meets = spatial_layer::prop});
+    yard.pool.spawn(spark, {.position = {10.0F, 40.0F, 10.0F}});
+
+    bool bounced = false;
+    for (int32 step = 0; step < 120 && !bounced; ++step) {
+        yard.pool.step(tick, gravity, nullptr, &yard.bodies);
+        bounced = yard.pool.velocity(0).y > 0.0F;
+    }
+    CHECK(bounced);
+    CHECK(yard.pool.position(0).y >= 21.0F - 0.01F);
+
+    yard.run(2.0F);
+    CHECK(yard.pool.position(0).y == Catch::Approx(21.0F).margin(0.1F));
+    CHECK_FALSE(yard.pool.is_asleep(0));
+}
+
+TEST_CASE("a particle that does not meet a layer flies through its bodies", "[world][particle]") {
+    crate_yard yard;
+    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .meets = spatial_layer::fixture});
+    yard.pool.spawn(spark, {.position = {10.0F, 40.0F, 10.0F}});
+    yard.run(1.0F);
+    CHECK(yard.pool.position(0).y < 0.0F);
+}
+
+TEST_CASE("a particle born inside a body flies out of it", "[world][particle]") {
+    crate_yard yard;
+    const auto spark = yard.pool.add_recipe({
+        .seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F, .meets = spatial_layer::prop
+    });
+    yard.pool.spawn(spark, {.position = {10.0F, 10.0F, 10.0F}, .velocity = {100.0F, 0.0F, 0.0F}});
+    yard.run(0.5F);
+    CHECK(yard.pool.position(0).x > 40.0F);
+}
+
+TEST_CASE("a particle lying on a body falls once the body is gone", "[world][particle]") {
+    crate_yard yard;
+    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .meets = spatial_layer::prop});
+    yard.pool.spawn(spark, {.position = {10.0F, 30.0F, 10.0F}});
+    yard.run(1.0F);
+    REQUIRE(yard.pool.position(0).y == Catch::Approx(21.0F).margin(0.1F));
+
+    yard.bodies.remove(yard.crate);
+    yard.run(0.5F);
+    CHECK(yard.pool.position(0).y < 10.0F);
 }

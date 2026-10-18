@@ -47,6 +47,11 @@ public:
 
     [[nodiscard]] virtual auto cell_units() const -> float32 = 0;
     [[nodiscard]] virtual auto read(const cell_box& region, std::span<uint8> solid) const -> bool = 0;
+
+    // см. docs/physics-plan.md#9-частицы
+    [[nodiscard]] virtual auto revision() const -> uint64 {
+        return 0;
+    }
 };
 
 [[nodiscard]] auto cells_under(const vec3f& low, const vec3f& high, float32 cell_units) -> cell_box;
