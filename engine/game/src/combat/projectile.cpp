@@ -227,7 +227,7 @@ auto projectile_system::launch(
         .set_rotation(facing_along(shot.velocity));
 
     if (!shot.boxes.empty()) {
-        world_->modify(ent).with(ecs::hitbox_component{shot.boxes});
+        world_->modify(ent).with(ecs::collider_component{shot.boxes});
     }
 
     projectile_component flying;

@@ -133,14 +133,11 @@ TEST_CASE("a collider without a model still gets spatial bounds", "[world]") {
     const auto ent = w.create()
                          .with<transform_component>()
                          .with<spatial_component>()
-                         .with<box_collider_component>()
+                         .with<collider_component>()
                          .get_entity();
 
     w.system<spatial_system>().modify(ent).set_layer(spatial_layer::character);
-    w.system<physics_system>()
-        .modify_collider(ent)
-        .set_extents(vec3f{12.0F, 24.0F, 12.0F})
-        .set_offset(vec3f{0.0F, 12.0F, 0.0F});
+    w.system<collider_system>().modify(ent).set_body(vec3f{12.0F, 24.0F, 12.0F}, vec3f{0.0F, 12.0F, 0.0F});
     w.system<transform_system>().modify(ent).set_position(vec3f{100.0F, 40.0F, -20.0F});
     w.update(0.016F);
 
@@ -194,8 +191,8 @@ TEST_CASE("an entity with both a model and a collider is bounded by both", "[wor
     auto& models = w.resource<asset::model_registry>();
 
     const auto ent = make_cube(w, models, "cube");
-    w.modify(ent).with<box_collider_component>();
-    w.system<physics_system>().modify_collider(ent).set_extents(vec3f{2.0F, 100.0F, 2.0F});
+    w.modify(ent).with<collider_component>();
+    w.system<collider_system>().modify(ent).set_body(vec3f{2.0F, 100.0F, 2.0F}, vec3f{0.0F, 0.0F, 0.0F});
     w.update(0.016F);
 
     const auto bounds = w.get<spatial_component>(ent).get_bounds();

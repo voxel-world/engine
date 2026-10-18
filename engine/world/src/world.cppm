@@ -22,7 +22,7 @@ using world_systems = std::tuple< //
     hierarchy_system, character_controller_system, animation_fsm_system,
     physics_system, transform_system, model_system, spatial_system, lod_system,
     light_system, socket_system, world_grid_system, animation_system,
-    variant_system, structure_system, hitbox_system, particle_system
+    variant_system, structure_system, collider_system, particle_system
 >;
 
 inline constexpr std::size_t world_system_count = std::tuple_size_v<world_systems>;

@@ -1085,7 +1085,7 @@ TEST_CASE("a heavy blow shakes the view of both fighters, a light one does not",
     REQUIRE(impacts.shake_of(d.f.player) == 0.0F);
 }
 
-// см. docs/ENGINE.md#коробки-попаданий
+// см. docs/ENGINE.md#коллайдер
 TEST_CASE("the pommel strikes with the pommel box and the chain with the blade", "[game][strike]") {
     duel d;
     d.f.click();
@@ -1115,8 +1115,8 @@ TEST_CASE("a weapon without a striking box touches nobody", "[game][strike]") {
     const auto weapon = d.f.world.get<game::equipment_component>(d.f.player).get_item_entity(
         game::hand_side::right
     );
-    REQUIRE(d.f.world.has<ecs::hitbox_component>(weapon));
-    d.f.world.modify(weapon).without<ecs::hitbox_component>();
+    REQUIRE(d.f.world.has<ecs::collider_component>(weapon));
+    d.f.world.modify(weapon).without<ecs::collider_component>();
     d.f.run_for(0.3F);
 
     d.swing_once();
@@ -1130,10 +1130,10 @@ TEST_CASE("the items a fighter holds carry the boxes of their prefabs", "[game][
     const auto sword  = hands.get_item_entity(game::hand_side::right);
     const auto shield = hands.get_item_entity(game::hand_side::left);
 
-    const auto& blade = d.f.world.get<ecs::hitbox_component>(sword);
+    const auto& blade = d.f.world.get<ecs::collider_component>(sword);
     REQUIRE(blade.find("blade") != nullptr);
     REQUIRE(blade.find("pommel") != nullptr);
-    REQUIRE(ecs::has_flag(blade.find("blade")->flags, ecs::hitbox_flags::deals_hits));
+    REQUIRE(ecs::has_flag(blade.find("blade")->flags, ecs::collider_flags::deals_hits));
 
     std::vector<physics::oriented_box> taken;
     game::hurtbox_boxes(d.f.world, shield, taken);
@@ -2407,13 +2407,13 @@ TEST_CASE("a dead fighter keeps its box and stays where it died", "[game][combat
     duel d{false};
     const auto target   = d.stand_ahead(60.0F);
     auto& reactions     = d.f.world.system<game::humanoid_reaction_system>();
-    const auto box      = [&] { return d.f.world.get<ecs::box_collider_component>(target); };
-    const vec3f upright = box().get_extents();
+    const auto box      = [&] { return d.f.world.get<ecs::collider_component>(target); };
+    const vec3f upright = box().get_body()->size;
     d.f.run_for(0.3F);
 
     REQUIRE(reactions.die(target));
     REQUIRE(box().is_passable());
-    REQUIRE(box().get_extents().y == upright.y);
+    REQUIRE(box().get_body()->size.y == upright.y);
     const float32 died_at = d.f.world.get<ecs::transform_component>(target).get_position().y;
     d.f.run_for(1.0F);
     REQUIRE(d.f.world.get<ecs::transform_component>(target).get_position().y == Catch::Approx(died_at).margin(1.0F));
@@ -2727,7 +2727,7 @@ TEST_CASE("the living walk through the place where a fighter died", "[game][brai
     const auto skeleton = armed_undead_ahead(d, 120.0F);
     auto& reactions     = d.f.world.system<game::humanoid_reaction_system>();
     REQUIRE(reactions.die(fallen));
-    REQUIRE(d.f.world.get<ecs::box_collider_component>(fallen).is_passable());
+    REQUIRE(d.f.world.get<ecs::collider_component>(fallen).is_passable());
 
     d.f.world.system<game::brain_system>().grant(skeleton);
     float32 widest = 0.0F;
@@ -2745,7 +2745,7 @@ TEST_CASE("the living walk through the place where a fighter died", "[game][brai
     REQUIRE(widest < 6.0F);
 
     REQUIRE(reactions.revive(fallen));
-    REQUIRE_FALSE(d.f.world.get<ecs::box_collider_component>(fallen).is_passable());
+    REQUIRE_FALSE(d.f.world.get<ecs::collider_component>(fallen).is_passable());
 }
 
 // см. docs/ENGINE.md#бой-по-ситуации

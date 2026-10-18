@@ -38,7 +38,7 @@ enum class panels : uint8 {
     properties,
     entity_tree,
     sockets,
-    hitboxes,
+    colliders,
     timeline,
     keyframe,
     fsm,
@@ -63,7 +63,7 @@ struct ui_state {
     bool show_timeline          = false;
     bool show_sockets           = true;
     bool show_fitting           = false;
-    bool show_hitboxes          = true;
+    bool show_colliders          = true;
 
     bool need_enter_animation   = false;
     std::string need_add_model_for;
@@ -198,7 +198,7 @@ struct context_state {
                 return kind() == edit_kind::prefab || kind() == edit_kind::model;
 
             case panels::sockets: return in_prefab();
-            case panels::hitboxes: return in_prefab();
+            case panels::colliders: return in_prefab();
 
             case panels::timeline:
             case panels::keyframe: return in_clip();

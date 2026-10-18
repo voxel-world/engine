@@ -1088,13 +1088,13 @@ auto zigzag_over_bumps(uint32 seed) -> zigzag_report {
     float32 height_before = g.world.get<ecs::transform_component>(g.player).get_position().y;
     bool grounded_before  = false;
 
-    const auto& collider = g.world.get<ecs::box_collider_component>(g.player);
-    const vec3f half     = collider.get_extents() * 0.5F;
+    const auto& collider = *ecs::body_box_of(g.world, g.player);
+    const vec3f half     = collider.size * 0.5F;
     const auto solid     = [&](int32 vx, int32 vy, int32 vz) {
         return !grid.get_voxel(vec3i{vx, vy, vz} * units_per_voxel).is_empty();
     };
     const auto stood_on = [&](const vec3f& at) {
-        const float32 feet = at.y + collider.get_offset().y - half.y;
+        const float32 feet = at.y + collider.position.y - half.y;
         return ecs::footing_under(
             solid, vs, {.x = at.x, .z = at.z, .half_x = half.x, .half_z = half.z}, feet, vs
         ).stand;
@@ -1132,7 +1132,7 @@ auto zigzag_over_bumps(uint32 seed) -> zigzag_report {
 
         const vec3f placed  = g.world.get<ecs::transform_component>(g.player).get_position();
         const float32 under = stood_on(placed);
-        const float32 lift  = (placed.y + collider.get_offset().y - half.y) - under;
+        const float32 lift  = (placed.y + collider.position.y - half.y) - under;
         if (!body.is_grounded()) {
             rising = false;
         } else if (!rising && lift < settled) {

@@ -225,15 +225,15 @@ auto animated_crowd_scene::spawn_() -> void {
                               .with<ecs::transform_component>()
                               .with<ecs::spatial_component>()
                               .with<ecs::rigid_body_component>()
-                              .with<ecs::box_collider_component>()
+                              .with<ecs::collider_component>()
                               .with<ecs::animation_player_component>()
                               .with(ecs::blob_shadow_component{8.0f, 20.0f, 0.55f})
                               .get_entity();
 
         transform_sys.modify(root).set_position({x, ground_at_(x, z) + drop_height, z});
-        physics_sys.modify_collider(root)
-            .set_extents(collider_extents)
-            .set_offset({0.0f, collider_extents.y * 0.5f, 0.0f});
+        world.system<ecs::collider_system>().modify(root).set_body(
+            collider_extents, {0.0f, collider_extents.y * 0.5f, 0.0f}
+        );
         world.system<ecs::spatial_system>().modify(root).set_layer(
             ecs::spatial_layer::character
         );

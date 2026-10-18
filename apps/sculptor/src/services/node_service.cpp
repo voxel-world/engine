@@ -483,7 +483,7 @@ auto node_service::plan_components_(
 ) const -> outcome {
     for (const auto plan :
          {&node_service::plan_volume_, &node_service::plan_anim_target_, &node_service::plan_sockets_,
-          &node_service::plan_hitboxes_,
+          &node_service::plan_colliders_,
           &node_service::plan_variant_, &node_service::plan_structure_, &node_service::plan_points_}) {
         if (auto planned = (this->*plan)(name, existing, changes, steps); !planned) {
             return planned;
@@ -697,51 +697,51 @@ auto node_service::plan_sockets_(
     return {};
 }
 
-// см. docs/mcp.md#коробки-попаданий
-auto node_service::plan_hitboxes_(
+// см. docs/mcp.md#коллайдер
+auto node_service::plan_colliders_(
     const std::string& name, std::optional<ecs::entity> existing, const component_changes& changes,
     parts& steps
 ) const -> outcome {
-    if (!changes.hitboxes.requested) {
+    if (!changes.colliders.requested) {
         return {};
     }
 
     auto& world    = engine_->get_world();
-    const bool has = existing && world.has<ecs::hitbox_component>(*existing);
+    const bool has = existing && world.has<ecs::collider_component>(*existing);
 
-    if (!changes.hitboxes.value) {
+    if (!changes.colliders.value) {
         if (has) {
-            steps.push_back(std::make_unique<set_hitboxes_operation>(
-                *engine_, *state_, set_hitboxes_params{.entity_name = name, .boxes = std::nullopt}
+            steps.push_back(std::make_unique<set_colliders_operation>(
+                *engine_, *state_, set_colliders_params{.entity_name = name, .boxes = std::nullopt}
             ));
         }
         return {};
     }
 
-    const std::vector<ecs::hitbox>& wanted = *changes.hitboxes.value;
+    const std::vector<ecs::collider_box>& wanted = *changes.colliders.value;
     for (std::size_t index = 0; index < wanted.size(); ++index) {
-        const ecs::hitbox& box = wanted[index];
+        const ecs::collider_box& box = wanted[index];
         if (!is_plain_name(box.name)) {
             return refuse(std::format(
-                "hitboxes[{}].name: '{}' cannot name a box: use letters, digits, '_', '-' and '.'",
+                "colliders[{}].name: '{}' cannot name a box: use letters, digits, '_', '-' and '.'",
                 index, box.name
             ));
         }
-        if (std::ranges::count(wanted, box.name, &ecs::hitbox::name) > 1) {
-            return refuse(std::format("hitboxes: the name '{}' is given twice", box.name));
+        if (std::ranges::count(wanted, box.name, &ecs::collider_box::name) > 1) {
+            return refuse(std::format("colliders: the name '{}' is given twice", box.name));
         }
         if (box.size.x <= 0.0F || box.size.y <= 0.0F || box.size.z <= 0.0F) {
             return refuse(std::format(
-                "hitboxes[{}].size: every side of '{}' must be above zero", index, box.name
+                "colliders[{}].size: every side of '{}' must be above zero", index, box.name
             ));
         }
     }
 
-    if (has && world.get<ecs::hitbox_component>(*existing).get_boxes() == wanted) {
+    if (has && world.get<ecs::collider_component>(*existing).get_boxes() == wanted) {
         return {};
     }
-    steps.push_back(std::make_unique<set_hitboxes_operation>(
-        *engine_, *state_, set_hitboxes_params{.entity_name = name, .boxes = wanted}
+    steps.push_back(std::make_unique<set_colliders_operation>(
+        *engine_, *state_, set_colliders_params{.entity_name = name, .boxes = wanted}
     ));
     return {};
 }

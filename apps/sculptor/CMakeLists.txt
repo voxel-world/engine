@@ -55,7 +55,7 @@ target_sources(${PROJECT_NAME}
         src/operations/remove_socket_operation.cpp
         src/operations/remove_track_operation.cpp
         src/operations/remove_voxel_operation.cpp
-        src/operations/set_hitboxes_operation.cpp
+        src/operations/set_colliders_operation.cpp
         src/operations/set_socket_transform_operation.cpp
         src/operations/set_clip_tracks_operation.cpp
         src/operations/set_clip_events_operation.cpp
@@ -128,7 +128,7 @@ target_sources(${PROJECT_NAME}
         src/ui/gizmo_panel.cpp
         src/ui/shortcuts_modal.cpp
         src/ui/save_clip_as_modal.cpp
-        src/ui/hitbox_panel.cpp
+        src/ui/collider_panel.cpp
         src/ui/socket_panel.cpp
         src/ui/fitting_panel.cpp
         src/ui/startup_modal.cpp

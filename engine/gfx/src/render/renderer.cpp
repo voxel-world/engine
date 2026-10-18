@@ -455,11 +455,15 @@ auto renderer::get_cascade_texel_sizes() const
 auto renderer::draw_colliders(
     world& w, color col
 ) -> void {
-    for (auto [ent, box, tc] :
-         w.registry().view<box_collider_component, transform_component>()) {
-        auto pos  = tc.get_shown_position() + box.get_offset();
-        auto half = box.get_extents() * 0.5f;
-        draw_box(pos - half, box.get_extents(), col);
+    for (auto [ent, collider, tc] :
+         w.registry().view<collider_component, transform_component>()) {
+        const auto* box = collider.get_body();
+        if (box == nullptr) {
+            continue;
+        }
+        auto pos  = tc.get_shown_position() + box->position;
+        auto half = box->size * 0.5f;
+        draw_box(pos - half, box->size, col);
     }
 }
 

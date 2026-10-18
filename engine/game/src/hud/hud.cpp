@@ -201,8 +201,8 @@ auto read_creature_marks(
             }
 
             float32 top = 0.0f;
-            if (const auto* box = w.try_get<ecs::box_collider_component>(ent)) {
-                top = box->get_offset().y + (box->get_extents().y * 0.5f);
+            if (const auto* box = ecs::body_box_of(w, ent)) {
+                top = box->position.y + (box->size.y * 0.5f);
             }
             made.anchor = placed.get_shown_position() + vec3f{0.0f, top + mark_lift, 0.0f};
             into.push_back(made);
@@ -296,8 +296,8 @@ auto remember_blows(
         made.at     = outcome.point + vec3f{0.0f, number_lift, 0.0f};
         if (math::length(outcome.point) <= math::epsilon) {
             if (const auto* placed = w.try_get<ecs::transform_component>(outcome.target)) {
-                const auto* box = w.try_get<ecs::box_collider_component>(outcome.target);
-                const float32 top = box != nullptr ? box->get_offset().y + (box->get_extents().y * 0.5f) : 0.0f;
+                const auto* box   = ecs::body_box_of(w, outcome.target);
+                const float32 top = box != nullptr ? box->position.y + (box->size.y * 0.5f) : 0.0f;
                 made.at = placed->get_shown_position() + vec3f{0.0f, top, 0.0f};
             }
         }

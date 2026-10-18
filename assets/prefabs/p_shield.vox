@@ -1,9 +1,9 @@
-# Vox File Version 4.1
+# Vox File Version 4.2
 root root
 entity root
 	transform 0 0 0	-0 -0 -0	1 1 1
 	model models/p_shield/m_root.voxm
-	hitbox plate
+	collider plate
 		pos -3 0 0
 		rot 0 0 0
 		size 2 16 10

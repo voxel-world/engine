@@ -20,34 +20,6 @@ class spatial_system;
 class transform_system;
 class world_grid_system;
 
-struct box_collider_component final {
-    [[nodiscard]] auto get_extents() const -> const vec3f& {
-        return extents_;
-    }
-
-    [[nodiscard]] auto get_offset() const -> const vec3f& {
-        return offset_;
-    }
-
-    // см. docs/world.md#проходимое-тело
-    [[nodiscard]] auto is_passable() const -> bool {
-        return passable_;
-    }
-
-    // см. docs/world.md#с-кем-сталкивается-тело
-    [[nodiscard]] auto get_collides_with() const -> spatial_layer_mask {
-        return collides_with_;
-    }
-
-private:
-    friend class physics_system;
-
-    vec3f extents_{1.0F, 1.0F, 1.0F};
-    vec3f offset_{0.0F, 0.0F, 0.0F};
-    spatial_layer_mask collides_with_ = spatial_layer::character | spatial_layer::fixture;
-    bool passable_                    = false;
-};
-
 struct ride_probe final {
     vec3f ahead_corner{0.0F, 0.0F, 0.0F};
     vec3f behind_corner{0.0F, 0.0F, 0.0F};

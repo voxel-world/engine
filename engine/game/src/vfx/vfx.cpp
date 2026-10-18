@@ -419,16 +419,17 @@ auto vfx_system::raise_auras_(
 auto vfx_system::raise_loot_glow_(
     float32 age
 ) -> void {
-    world_->for_each<dropped_component, ecs::transform_component, ecs::box_collider_component>(
+    world_->for_each<dropped_component, ecs::transform_component, ecs::collider_component>(
         [&](ecs::entity, const dropped_component& lying, const ecs::transform_component& placed,
-            const ecs::box_collider_component& box) {
+            const ecs::collider_component& collider) {
             const auto& glow = loot_glows_[std::to_underlying(lying.get_rarity())];
-            if (!glow) {
+            const auto* box  = collider.get_body();
+            if (!glow || box == nullptr) {
                 return;
             }
-            const vec3f size = box.get_extents();
+            const vec3f size = box->size;
             const vec3f inside{(unit_() - 0.5f) * size.x, (unit_() - 0.5f) * size.y, (unit_() - 0.5f) * size.z};
-            play(*glow, {.position = placed.get_position() + box.get_offset() + inside, .age = age});
+            play(*glow, {.position = placed.get_position() + box->position + inside, .age = age});
         }
     );
 }

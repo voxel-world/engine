@@ -179,44 +179,44 @@ auto register_model(component_drawer_registry& drawers) -> void {
     drawers.register_for<ecs::model_component>(std::move(drawer));
 }
 
-// см. docs/ENGINE.md#коробки-попаданий
-auto register_hitboxes(component_drawer_registry& drawers) -> void {
+// см. docs/ENGINE.md#коллайдер
+auto register_colliders(component_drawer_registry& drawers) -> void {
     component_drawer drawer;
-    drawer.tag   = "hitbox";
-    drawer.title = "Hitboxes";
+    drawer.tag   = "collider";
+    drawer.title = "Colliders";
 
     drawer.draw = [](const component_drawer_context& in) {
-        const auto& boxes = in.engine.get_world().get<ecs::hitbox_component>(in.ent).get_boxes();
+        const auto& boxes = in.engine.get_world().get<ecs::collider_component>(in.ent).get_boxes();
 
         field_label("Boxes");
         ImGui::TextDisabled("%d", static_cast<int32>(boxes.size()));
 
-        if (!in.state.ui.show_hitboxes && ImGui::Button("Show")) {
-            in.state.ui.show_hitboxes = true;
+        if (!in.state.ui.show_colliders && ImGui::Button("Show")) {
+            in.state.ui.show_colliders = true;
         }
     };
 
     drawer.summary = [](const component_drawer_context& in) {
-        const auto count = in.engine.get_world().get<ecs::hitbox_component>(in.ent).get_boxes().size();
+        const auto count = in.engine.get_world().get<ecs::collider_component>(in.ent).get_boxes().size();
         return std::format("{} box(es)", count);
     };
 
     drawer.make_add = [](gfx::engine& eng, app_state& st, const std::string& node_name) {
-        return std::make_unique<set_hitboxes_operation>(
+        return std::make_unique<set_colliders_operation>(
             eng, st,
-            set_hitboxes_params{.entity_name = node_name, .boxes = std::vector<ecs::hitbox>{}}
+            set_colliders_params{.entity_name = node_name, .boxes = std::vector<ecs::collider_box>{}}
         );
     };
     add_by_operation(drawer);
 
     drawer.remove = [](const component_drawer_context& in) {
-        in.ops.execute(std::make_unique<set_hitboxes_operation>(
+        in.ops.execute(std::make_unique<set_colliders_operation>(
             in.engine, in.state,
-            set_hitboxes_params{.entity_name = in.node_name, .boxes = std::nullopt}
+            set_colliders_params{.entity_name = in.node_name, .boxes = std::nullopt}
         ));
     };
 
-    drawers.register_for<ecs::hitbox_component>(std::move(drawer));
+    drawers.register_for<ecs::collider_component>(std::move(drawer));
 }
 
 auto register_sockets(component_drawer_registry& drawers) -> void {
@@ -706,7 +706,7 @@ component_drawer_registry::component_drawer_registry() {
     register_transform(*this);
     register_model(*this);
     register_sockets(*this);
-    register_hitboxes(*this);
+    register_colliders(*this);
     register_variant(*this);
     register_rig(*this);
     register_anim_target(*this);

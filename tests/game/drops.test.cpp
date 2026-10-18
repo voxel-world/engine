@@ -188,13 +188,11 @@ struct field : yard {
             .with<ecs::transform_component>()
             .with<ecs::spatial_component>()
             .with<ecs::rigid_body_component>()
-            .with<ecs::box_collider_component>()
+            .with<ecs::collider_component>()
             .with<ecs::character_controller_component>()
             .get_entity();
         world.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::character);
-        world.system<ecs::physics_system>().modify_collider(made).set_extents({10.0F, 27.0F, 10.0F}).set_offset(
-            {0.0F, 13.5F, 0.0F}
-        );
+        world.system<ecs::collider_system>().modify(made).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
         world.system<ecs::transform_system>().modify(made).set_position(at);
         return made;
     }
@@ -518,7 +516,7 @@ TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drop
     place.run_for(3.0F);
     REQUIRE(place.body_of(upper).is_grounded());
 
-    const float32 height = place.world.get<ecs::box_collider_component>(lower).get_extents().y;
+    const float32 height = ecs::body_box_of(place.world, lower)->size.y;
     CHECK(place.place_of(lower).y == Catch::Approx(ground.y).margin(0.1F));
     CHECK(place.place_of(upper).y == Catch::Approx(ground.y + height).margin(0.5F));
     CHECK(place.place_of(upper).x == Catch::Approx(40.0F).margin(0.5F));
@@ -561,11 +559,11 @@ TEST_CASE("a body standing over a lying thing only presses it out, one walking t
         .with<ecs::transform_component>()
         .with<ecs::spatial_component>()
         .with<ecs::rigid_body_component>()
-        .with<ecs::box_collider_component>()
+        .with<ecs::collider_component>()
         .get_entity();
     place.world.system<ecs::spatial_system>().modify(walker).set_layer(ecs::spatial_layer::character);
     auto& physics = place.world.system<ecs::physics_system>();
-    physics.modify_collider(walker).set_extents({10.0F, 27.0F, 10.0F}).set_offset({0.0F, 13.5F, 0.0F});
+    place.world.system<ecs::collider_system>().modify(walker).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
     place.world.system<ecs::transform_system>().modify(walker).set_position(rested - vec3f{4.0F, 0.0F, 0.0F});
 
     place.run_for(0.5F);
@@ -597,11 +595,11 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
             .with<ecs::transform_component>()
             .with<ecs::spatial_component>()
             .with<ecs::rigid_body_component>()
-            .with<ecs::box_collider_component>()
+            .with<ecs::collider_component>()
             .get_entity();
         place.world.system<ecs::spatial_system>().modify(rusher).set_layer(ecs::spatial_layer::character);
         auto& physics = place.world.system<ecs::physics_system>();
-        physics.modify_collider(rusher).set_extents({10.0F, 27.0F, 10.0F}).set_offset({0.0F, 13.5F, 0.0F});
+        place.world.system<ecs::collider_system>().modify(rusher).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
         place.world.system<ecs::transform_system>().modify(rusher).set_position(rested - vec3f{11.0F, 0.0F, 0.0F});
         physics.modify(rusher).set_velocity({pace, 0.0F, 0.0F});
         place.run_for(0.1F);
@@ -678,6 +676,30 @@ auto walk_for(field& place, std::span<const std::pair<ecs::entity, float32>> pac
 }
 
 }  // namespace
+
+// см. docs/ENGINE.md#коллайдер
+TEST_CASE("a collider is a body for physics only while it has a solid box", "[game][crowd]") {
+    field place;
+    const auto ent = place.world.create()
+        .with<ecs::hierarchy_component>()
+        .with<ecs::transform_component>()
+        .with<ecs::spatial_component>()
+        .with<ecs::collider_component>()
+        .get_entity();
+    auto& colliders = place.world.system<ecs::collider_system>();
+    auto& physics   = place.world.system<ecs::physics_system>();
+    colliders.modify(ent).add_box({.name = "blade", .flags = ecs::collider_flags::deals_hits});
+    place.run_for(0.1F);
+    CHECK_FALSE(physics.space().contains(physics.body_of(ent)));
+
+    colliders.modify(ent).set_body({2.0F, 2.0F, 2.0F}, {0.0F, 1.0F, 0.0F});
+    place.run_for(0.1F);
+    CHECK(physics.space().contains(physics.body_of(ent)));
+
+    colliders.modify(ent).remove_box(ecs::collider_component::body_name);
+    place.run_for(0.1F);
+    CHECK_FALSE(physics.space().contains(physics.body_of(ent)));
+}
 
 // см. docs/physics-plan.md#7-существа-в-решателе
 TEST_CASE("two walkers meeting head on stop against each other, neither passes through", "[game][crowd]") {
@@ -774,7 +796,7 @@ TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
         const vec3f blade = turned * vec3f{0.0F, 1.0F, 0.0F};
         CHECK(std::abs(blade.y) < 0.01F);
         seen.insert((static_cast<int32>(std::lround(blade.x)) * 2) + static_cast<int32>(std::lround(blade.z)));
-        const auto& box = place.world.get<ecs::box_collider_component>(dropped).get_extents();
+        const auto& box = ecs::body_box_of(place.world, dropped)->size;
         CHECK(std::max(box.x, box.z) == Catch::Approx(27.0F).margin(0.1F));
         place.drops().remove(dropped);
     }
@@ -808,13 +830,14 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets things,
         const std::array one{place.thing(id)};
         const auto dropped = place.drops().drop({10.0F, 30.0F, -5.0F}, one.front(), {0.0F, 20.0F, 0.0F});
 
-        const auto& box = place.world.get<ecs::box_collider_component>(dropped);
+        const auto& box  = place.world.get<ecs::collider_component>(dropped);
+        const auto& body = *box.get_body();
         CHECK_FALSE(box.is_passable());
         CHECK(box.get_collides_with() ==
               (ecs::spatial_layer::prop | ecs::spatial_layer::fixture | ecs::spatial_layer::character |
                ecs::spatial_layer::limb));
         CHECK(place.world.has<ecs::loose_body_component>(dropped));
-        CHECK(box.get_offset().y == Catch::Approx(box.get_extents().y * 0.5F));
+        CHECK(body.position.y == Catch::Approx(body.size.y * 0.5F));
         CHECK(place.world.get<ecs::rigid_body_component>(dropped).get_velocity().y == Catch::Approx(20.0F));
 
         place.world.system<ecs::transform_system>().update(0.0F);
@@ -1003,11 +1026,12 @@ TEST_CASE("a chest covers its lid with a solid box, stops a walker and holds one
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
     const vec3f ground = place.place_of(chest);
-    const auto& box    = place.world.get<ecs::box_collider_component>(chest);
+    const auto& box    = place.world.get<ecs::collider_component>(chest);
     CHECK_FALSE(box.is_passable());
-    CHECK(box.get_extents().x == Catch::Approx(15.0F));
-    CHECK(box.get_extents().y == Catch::Approx(11.0F));
-    CHECK(box.get_extents().z == Catch::Approx(11.0F));
+    REQUIRE(box.get_body() != nullptr);
+    CHECK(box.get_body()->size.x == Catch::Approx(15.0F));
+    CHECK(box.get_body()->size.y == Catch::Approx(11.0F));
+    CHECK(box.get_body()->size.z == Catch::Approx(11.0F));
 
     const auto walker = place.walker(ground - vec3f{30.0F, 0.0F, 0.0F});
     auto& physics     = place.world.system<ecs::physics_system>();

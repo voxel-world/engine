@@ -126,8 +126,8 @@ auto duplicate_entity_operation::execute() -> void {
         if (world.has<ecs::socket_component>(original)) {
             node.sockets = world.get<ecs::socket_component>(original).get_sockets();
         }
-        if (world.has<ecs::hitbox_component>(original)) {
-            node.hitboxes = world.get<ecs::hitbox_component>(original).get_boxes();
+        if (world.has<ecs::collider_component>(original)) {
+            node.colliders = world.get<ecs::collider_component>(original).get_boxes();
         }
 
         if (params_.mirror) {
@@ -136,7 +136,7 @@ auto duplicate_entity_operation::execute() -> void {
                 point.position = mirrored(point.position, *params_.mirror);
                 point.rotation = mirrored(point.rotation, *params_.mirror);
             }
-            for (ecs::hitbox& box : node.hitboxes) {
+            for (ecs::collider_box& box : node.colliders) {
                 box.position = mirrored(box.position, *params_.mirror);
                 box.rotation = mirrored(box.rotation, *params_.mirror);
             }
@@ -189,9 +189,9 @@ auto duplicate_entity_operation::execute() -> void {
             model_sys.modify(ent).set_model(node.volume, asset::asset_ref{});
         }
 
-        if (params_.mirror && world.has<ecs::hitbox_component>(ent)) {
-            for (const ecs::hitbox& box : node.hitboxes) {
-                world.system<ecs::hitbox_system>().modify(ent).set_box(box.name, box);
+        if (params_.mirror && world.has<ecs::collider_component>(ent)) {
+            for (const ecs::collider_box& box : node.colliders) {
+                world.system<ecs::collider_system>().modify(ent).set_box(box.name, box);
             }
         }
 

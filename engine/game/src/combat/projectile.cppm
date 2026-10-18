@@ -28,7 +28,7 @@ struct projectile_launch final {
     vec3f velocity{0.0f, 0.0f, 1.0f};
     ecs::entity owner;
     strike_weight weight;
-    std::vector<ecs::hitbox> boxes;
+    std::vector<ecs::collider_box> boxes;
     std::optional<uint32> leaves;
     float32 keep_in_ground = 0.0f;
     float32 keep_in_body   = 0.0f;

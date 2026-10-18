@@ -106,21 +106,21 @@ auto physics_system::owner_entity(
 
 // см. docs/physics-plan.md#1-запросы
 auto physics_system::refit_body_(
-    entity ent, const vec3f& position, const box_collider_component& col
+    entity ent, const vec3f& position, const body_shape& col
 ) -> void {
-    const vec3f half    = col.extents_ * 0.5f;
-    auto shape          = physics::upright_box(position + col.offset_ - half, position + col.offset_ + half);
+    const vec3f half    = col.extents * 0.5f;
+    auto shape          = physics::upright_box(position + col.offset - half, position + col.offset + half);
     const auto* placed  = world_->registry().try_get<spatial_component>(ent);
     // см. docs/physics-plan.md#4-вращение
     if (world_->registry().try_get<loose_body_component>(ent) != nullptr) {
         if (const auto* turned = world_->registry().try_get<transform_component>(ent)) {
             shape.axes   = physics::axes_of(turned->get_rotation());
-            shape.center = position + shape.axes[0] * col.offset_.x + shape.axes[1] * col.offset_.y +
-                shape.axes[2] * col.offset_.z;
+            shape.center = position + shape.axes[0] * col.offset.x + shape.axes[1] * col.offset.y +
+                shape.axes[2] * col.offset.z;
         }
     }
     const auto layer    = static_cast<physics::layer_mask>(
-        col.passable_ || placed == nullptr ? spatial_layer::none : placed->get_layer()
+        col.passable || placed == nullptr ? spatial_layer::none : placed->get_layer()
     );
     if (bodies_of_.size() <= ent.index) {
         bodies_of_.resize(static_cast<std::size_t>(ent.index) + 1);
@@ -128,7 +128,7 @@ auto physics_system::refit_body_(
     auto& reg                 = world_->registry();
     const auto* moving        = reg.try_get<rigid_body_component>(ent);
     const auto* loose         = moving != nullptr ? reg.try_get<loose_body_component>(ent) : nullptr;
-    const bool walks          = moving != nullptr && loose == nullptr && !col.passable_ &&
+    const bool walks          = moving != nullptr && loose == nullptr && !col.passable &&
         reg.try_get<character_controller_component>(ent) != nullptr;
     const auto motion         = loose != nullptr    ? physics::body_motion::loose
                               : walks             ? physics::body_motion::walker
@@ -138,7 +138,7 @@ auto physics_system::refit_body_(
         .mass   = loose != nullptr ? loose->mass_ : moving != nullptr ? moving->mass_ : 1.0f,
         .shoves = moving == nullptr || moving->shoving_,
     };
-    const auto collides_with  = static_cast<physics::layer_mask>(col.collides_with_);
+    const auto collides_with  = static_cast<physics::layer_mask>(col.collides_with);
 
     physics::body_id& body = bodies_of_[ent.index];
     if (!space_.contains(body) ||
@@ -315,14 +315,16 @@ auto physics_system::is_walker_(
 
 // см. docs/physics-plan.md#7-существа-в-решателе
 auto physics_system::settle_walkers_() -> void {
-    world_->registry().for_each<character_controller_component, rigid_body_component, transform_component, box_collider_component>(
+    world_->registry().for_each<character_controller_component, rigid_body_component, transform_component, collider_component>(
         [&](entity ent, const character_controller_component&, rigid_body_component& rb, const transform_component& placed,
-            const box_collider_component& col) {
-            if (!is_walker_(ent)) {
+            const collider_component& collider) {
+            const auto shape = shape_of_(collider);
+            if (!shape || !is_walker_(ent)) {
                 return;
             }
+            const body_shape& col = *shape;
             const physics::body_id body = body_of(ent);
-            const vec3f now             = space_.box_of(body).center - col.offset_;
+            const vec3f now             = space_.box_of(body).center - col.offset;
             rb.velocity_                = space_.velocity_of(body);
             if (now != placed.get_position()) {
                 rb.stepped_to_ = now;
@@ -354,17 +356,19 @@ auto physics_system::settle_loose_() -> void {
     auto& reg        = world_->registry();
     const auto* grid = world_->system<world_grid_system>().grid();
     fallen_.clear();
-    reg.for_each<loose_body_component, rigid_body_component, transform_component, box_collider_component>(
+    reg.for_each<loose_body_component, rigid_body_component, transform_component, collider_component>(
         [&](entity ent, loose_body_component& loose, rigid_body_component& rb, transform_component& placed,
-            const box_collider_component& col) {
+            const collider_component& collider) {
             const physics::body_id body = body_of(ent);
-            if (!space_.contains(body)) {
+            const auto shape            = shape_of_(collider);
+            if (!shape || !space_.contains(body)) {
                 return;
             }
+            const body_shape& col = *shape;
             const physics::oriented_box& box = space_.box_of(body);
             const vec3f was         = placed.get_position();
-            const vec3f now         = box.center - box.axes[0] * col.offset_.x - box.axes[1] * col.offset_.y -
-                box.axes[2] * col.offset_.z;
+            const vec3f now         = box.center - box.axes[0] * col.offset.x - box.axes[1] * col.offset.y -
+                box.axes[2] * col.offset.z;
             rb.stepped_from_        = was;
             rb.stepped_to_          = now;
             rb.velocity_            = space_.velocity_of(body);
@@ -420,9 +424,13 @@ auto physics_system::sync_bodies_() -> void {
     });
 
     auto& reg = world_->registry();
-    reg.for_each<box_collider_component, transform_component>(
-        [&](entity ent, const box_collider_component& col, const transform_component& placed) {
-            refit_body_(ent, placed.get_position(), col);
+    reg.for_each<collider_component, transform_component>(
+        [&](entity ent, const collider_component& collider, const transform_component& placed) {
+            if (const auto shape = shape_of_(collider)) {
+                refit_body_(ent, placed.get_position(), *shape);
+            } else {
+                drop_body_(ent);
+            }
         }
     );
     reg.for_each<loose_body_component, rigid_body_component, transform_component>(
@@ -507,11 +515,11 @@ auto physics_system::step(
 
         auto new_position = position + rb.velocity_ * dt;
 
-        if (const auto* col_ptr = reg.try_get<box_collider_component>(ent)) {
-            const auto& col = *col_ptr;
-            auto half = col.extents_ * 0.5f;
+        if (const auto shape = body_shape_of_(ent)) {
+            const body_shape& col = *shape;
+            auto half = col.extents * 0.5f;
 
-            if (!are_chunks_loaded(new_position + col.offset_, col.extents_)) {
+            if (!are_chunks_loaded(new_position + col.offset, col.extents)) {
                 rb.frozen_ = true;
                 rb.velocity_ = {0.0f, 0.0f, 0.0f};
                 rb.impulse_ = {0.0f, 0.0f, 0.0f};
@@ -543,18 +551,18 @@ auto physics_system::step(
 
                 collision_result result{};
                 measure_into(detailed_active_, stats_.voxel_collision_ms, [&] {
-                    result = resolve_box_voxel(new_position + col.offset_, half, rb.velocity_);
+                    result = resolve_box_voxel(new_position + col.offset, half, rb.velocity_);
                 });
 
-                new_position = result.resolved_position - col.offset_;
+                new_position = result.resolved_position - col.offset;
                 rb.grounded_ = rb.grounded_ || result.grounded;
 
                 measure_into(detailed_active_, stats_.entity_collision_ms, [&] {
-                    resolve_entity_collisions(ent, new_position, rb.velocity_, half, col.offset_);
+                    resolve_entity_collisions(ent, new_position, rb.velocity_, half, col.offset);
                 });
             }
             if (!rb.grounded_ && rb.velocity_.y <= 0.0f) {
-                rb.grounded_ = rests_on_body_(ent, new_position, half, col.offset_);
+                rb.grounded_ = rests_on_body_(ent, new_position, half, col.offset);
             }
             // см. docs/world.md#трение-об-опору
             if (rb.grounded_ && rb.ground_friction_ > 0.0f) {
@@ -570,8 +578,8 @@ auto physics_system::step(
 
         rb.stepped_to_ = new_position;
         world_->system<transform_system>().modify(ent).set_position(new_position);
-        if (const auto* col = reg.try_get<box_collider_component>(ent)) {
-            refit_body_(ent, new_position, *col);
+        if (const auto shape = body_shape_of_(ent)) {
+            refit_body_(ent, new_position, *shape);
         }
     }
 
@@ -584,17 +592,17 @@ auto physics_system::step(
 
 // см. docs/ENGINE.md#езда-по-опоре
 auto physics_system::ride_footing_(
-    entity ent, rigid_body_component& rb, const box_collider_component& col,
+    entity ent, rigid_body_component& rb, const body_shape& col,
     const character_controller_component& walker, const vec3f& from, float32 dt
 ) -> vec3f {
     auto& grid               = *world_->system<world_grid_system>().grid();
     const float32 voxel_size = static_cast<float32>(grid.world_units_per_voxel());
     const solid_in_grid solid{grid};
 
-    const vec3f half         = col.extents_ * 0.5f;
-    const float32 height     = col.extents_.y;
+    const vec3f half         = col.extents * 0.5f;
+    const float32 height     = col.extents.y;
     const float32 leg        = std::min(walker.get_leg_voxels() * voxel_size, height * longest_leg_share);
-    const float32 feet_below = half.y - col.offset_.y;
+    const float32 feet_below = half.y - col.offset.y;
     const bool may_climb     = walker.get_step_hop_voxels() > 0.0f;
     const float32 rise       = walker.get_ride_rise_speed();
     const float32 sink       = walker.get_ride_sink_speed();
@@ -609,7 +617,7 @@ auto physics_system::ride_footing_(
 
     const auto under = [&](float32 x, float32 z) {
         return footprint{
-            .x = x + col.offset_.x, .z = z + col.offset_.z, .half_x = half.x, .half_z = half.z
+            .x = x + col.offset.x, .z = z + col.offset.z, .half_x = half.x, .half_z = half.z
         };
     };
 
@@ -653,8 +661,8 @@ auto physics_system::ride_footing_(
                     crossings[count++] = reached;
                 }
             };
-            collect(x + col.offset_.x, half.x, along_x);
-            collect(z + col.offset_.z, half.z, along_z);
+            collect(x + col.offset.x, half.x, along_x);
+            collect(z + col.offset.z, half.z, along_z);
 
             for (std::size_t at = 0; at < count; ++at) {
                 const float32 gone = crossings[at] + ride_look_past;
@@ -746,17 +754,17 @@ auto physics_system::ride_footing_(
             rb.velocity_.y = 0.0f;
         } else {
             const vec3f centre{
-                x + col.offset_.x + (rb.velocity_.x * sub_dt),
+                x + col.offset.x + (rb.velocity_.x * sub_dt),
                 feet + half.y + (rb.velocity_.y * sub_dt),
-                z + col.offset_.z + (rb.velocity_.z * sub_dt)
+                z + col.offset.z + (rb.velocity_.z * sub_dt)
             };
 
             collision_result result{};
             measure_into(detailed_active_, stats_.voxel_collision_ms, [&] {
                 result = resolve_box_voxel(centre, half, rb.velocity_);
             });
-            x    = result.resolved_position.x - col.offset_.x;
-            z    = result.resolved_position.z - col.offset_.z;
+            x    = result.resolved_position.x - col.offset.x;
+            z    = result.resolved_position.z - col.offset.z;
             feet = result.resolved_position.y - half.y;
 
             if (result.grounded) {
@@ -767,7 +775,7 @@ auto physics_system::ride_footing_(
 
         vec3f pushed{x, feet + feet_below, z};
         measure_into(detailed_active_, stats_.entity_collision_ms, [&] {
-            resolve_entity_collisions(ent, pushed, rb.velocity_, half, col.offset_);
+            resolve_entity_collisions(ent, pushed, rb.velocity_, half, col.offset);
         });
         x = pushed.x;
         z = pushed.z;
@@ -779,11 +787,11 @@ auto physics_system::ride_footing_(
 
     const bool looking = riding && lead > ride_look_past;
     const vec3f reach{heading.x * lead, 0.0f, heading.z * lead};
-    const vec3f corner{x + col.offset_.x - half.x, feet - leg, z + col.offset_.z - half.z};
+    const vec3f corner{x + col.offset.x - half.x, feet - leg, z + col.offset.z - half.z};
     rb.ride_probe_ = {
         .ahead_corner  = corner + reach,
         .behind_corner = corner - reach,
-        .size          = {col.extents_.x, 2.0f * leg, col.extents_.z},
+        .size          = {col.extents.x, 2.0f * leg, col.extents.z},
         .looks_ahead   = looking && may_climb,
         .looks_behind  = looking,
     };
@@ -791,7 +799,7 @@ auto physics_system::ride_footing_(
     // см. docs/ENGINE.md#опора-на-чужом-теле
     const vec3f settled{x, feet + feet_below, z};
     rb.grounded_ = riding ||
-        (rb.velocity_.y <= 0.0f && rests_on_body_(ent, settled, half, col.offset_));
+        (rb.velocity_.y <= 0.0f && rests_on_body_(ent, settled, half, col.offset));
     return settled;
 }
 
@@ -802,26 +810,26 @@ auto physics_system::rests_on_body_(
     const vec3f center     = position + offset;
     const float32 feet     = center.y - half_extents.y;
     auto& reg              = world_->registry();
-    const auto* own        = reg.try_get<box_collider_component>(ent);
+    const auto* own        = reg.try_get<collider_component>(ent);
     gather_bodies_(
         spatial::aabb{
             {center.x - half_extents.x, feet - skin, center.z - half_extents.z},
             {center.x + half_extents.x, feet + skin, center.z + half_extents.z},
         },
-        own != nullptr ? own->collides_with_ : spatial_layer::character
+        own != nullptr ? own->get_collides_with() : spatial_layer::character
     );
 
     for (const auto other : entity_query_cache_) {
         if (other == ent) {
             continue;
         }
-        const auto* body   = reg.try_get<box_collider_component>(other);
+        const auto body    = body_shape_of_(other);
         const auto* placed = reg.try_get<transform_component>(other);
-        if (body == nullptr || placed == nullptr || body->passable_) {
+        if (!body || placed == nullptr || body->passable) {
             continue;
         }
-        const vec3f their_half   = body->extents_ * 0.5f;
-        const vec3f their_center = placed->get_position() + body->offset_;
+        const vec3f their_half   = body->extents * 0.5f;
+        const vec3f their_center = placed->get_position() + body->offset;
         const bool under_feet    = std::abs(their_center.y + their_half.y - feet) <= skin;
         const bool beneath       =
             std::abs(their_center.x - center.x) < their_half.x + half_extents.x &&
@@ -1050,11 +1058,11 @@ auto physics_system::resolve_entity_collisions(
     const vec3f& half_extents, const vec3f& offset
 ) -> void {
     auto& reg       = world_->registry();
-    const auto* own = reg.try_get<box_collider_component>(ent);
-    if (own != nullptr && own->passable_) {
+    const auto* own = reg.try_get<collider_component>(ent);
+    if (own != nullptr && own->is_passable()) {
         return;
     }
-    const spatial_layer_mask met = own != nullptr ? own->collides_with_ : spatial_layer::character;
+    const spatial_layer_mask met = own != nullptr ? own->get_collides_with() : spatial_layer::character;
 
     auto center = position + offset;
     spatial::aabb entity_aabb{center - half_extents, center + half_extents};
@@ -1072,17 +1080,17 @@ auto physics_system::resolve_entity_collisions(
                 continue;
             }
 
-            const auto* other_col_ptr = reg.try_get<box_collider_component>(other);
-            const auto* other_tc_ptr  = reg.try_get<transform_component>(other);
-            if (other_col_ptr == nullptr || other_tc_ptr == nullptr || other_col_ptr->passable_) {
+            const auto other_col_ptr = body_shape_of_(other);
+            const auto* other_tc_ptr = reg.try_get<transform_component>(other);
+            if (!other_col_ptr || other_tc_ptr == nullptr || other_col_ptr->passable) {
                 continue;
             }
 
             const auto& other_col = *other_col_ptr;
             const auto& other_tc  = *other_tc_ptr;
 
-            auto other_half   = other_col.extents_ * 0.5f;
-            auto other_center = other_tc.get_position() + other_col.offset_;
+            auto other_half   = other_col.extents * 0.5f;
+            auto other_center = other_tc.get_position() + other_col.offset;
 
             auto overlap_x = std::min(center.x + half_extents.x, other_center.x + other_half.x)
                            - std::max(center.x - half_extents.x, other_center.x - other_half.x);
@@ -1237,57 +1245,26 @@ auto physics_system::rigid_body_modifier::set_ground_friction(
     return *this;
 }
 
-physics_system::collider_modifier::collider_modifier(
-    physics_system* system, entity ent
-)
-    : system_(system), entity_(ent) {}
+auto physics_system::shape_of_(
+    const collider_component& collider
+) -> std::optional<body_shape> {
+    const collider_box* body = collider.get_body();
+    if (body == nullptr) {
+        return std::nullopt;
+    }
+    return body_shape{
+        .extents       = body->size,
+        .offset        = body->position,
+        .passable      = collider.is_passable(),
+        .collides_with = collider.get_collides_with(),
+    };
+}
 
-auto physics_system::modify_collider(
+auto physics_system::body_shape_of_(
     entity ent
-) -> collider_modifier {
-    return collider_modifier(this, ent);
-}
-
-auto physics_system::collider_modifier::set_extents(
-    const vec3f& ext
-) -> collider_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<box_collider_component>(entity_)) {
-        return *this;
-    }
-    auto& comp = reg.get<box_collider_component>(entity_);
-    comp.extents_ = ext;
-    return *this;
-}
-
-auto physics_system::collider_modifier::set_offset(
-    const vec3f& offset
-) -> collider_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<box_collider_component>(entity_)) {
-        return *this;
-    }
-    auto& comp = reg.get<box_collider_component>(entity_);
-    comp.offset_ = offset;
-    return *this;
-}
-
-auto physics_system::collider_modifier::set_passable(
-    bool passable
-) -> collider_modifier& {
-    if (auto* comp = system_->world_->registry().try_get<box_collider_component>(entity_)) {
-        comp->passable_ = passable;
-    }
-    return *this;
-}
-
-auto physics_system::collider_modifier::set_collides_with(
-    spatial_layer_mask layers
-) -> collider_modifier& {
-    if (auto* comp = system_->world_->registry().try_get<box_collider_component>(entity_)) {
-        comp->collides_with_ = layers;
-    }
-    return *this;
+) const -> std::optional<body_shape> {
+    const auto* collider = world_->registry().try_get<collider_component>(ent);
+    return collider != nullptr ? shape_of_(*collider) : std::nullopt;
 }
 
 }  // namespace vw::ecs

@@ -225,8 +225,8 @@ auto humanoid_reaction_system::die(
     }
     state->dead_ = true;
     state->blow_ = blow_kind::death;
-    if (world_->has<ecs::box_collider_component>(fighter)) {
-        world_->system<ecs::physics_system>().modify_collider(fighter).set_passable(true);
+    if (world_->has<ecs::collider_component>(fighter)) {
+        world_->system<ecs::collider_system>().modify(fighter).set_passable(true);
     }
     return true;
 }
@@ -241,8 +241,8 @@ auto humanoid_reaction_system::revive(
     state->dead_        = false;
     state->blow_        = blow_kind::none;
     state->body_locked_ = false;
-    if (world_->has<ecs::box_collider_component>(fighter)) {
-        world_->system<ecs::physics_system>().modify_collider(fighter).set_passable(false);
+    if (world_->has<ecs::collider_component>(fighter)) {
+        world_->system<ecs::collider_system>().modify(fighter).set_passable(false);
     }
     return true;
 }
@@ -298,7 +298,7 @@ auto humanoid_system::spawn(
         .with<ecs::transform_component>()
         .with<ecs::spatial_component>()
         .with<ecs::rigid_body_component>()
-        .with<ecs::box_collider_component>()
+        .with<ecs::collider_component>()
         .with<ecs::character_controller_component>()
         .with<ecs::movement_intent_component>()
         .with<ecs::world_view_component>()
@@ -306,10 +306,7 @@ auto humanoid_system::spawn(
         .with<ecs::animation_fsm_component>()
         .get_entity();
 
-    world_->system<ecs::physics_system>()
-        .modify_collider(root)
-        .set_extents({12.0f, 28.0f, 12.0f})
-        .set_offset({0.0f, 13.5f, 0.0f});
+    world_->system<ecs::collider_system>().modify(root).set_body({12.0f, 28.0f, 12.0f}, {0.0f, 13.5f, 0.0f});
 
     world_->system<ecs::spatial_system>().modify(root).set_layer(ecs::spatial_layer::character);
 

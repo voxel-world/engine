@@ -704,8 +704,8 @@ auto arena_app::render(
             const ecs::grid_voxels voxels{*grid};
             const auto& physics = world.system<ecs::physics_system>();
             std::vector<physics::body_contact> touching;
-            world.for_each<ecs::box_collider_component, ecs::rigid_body_component>(
-                [&](ecs::entity ent, const ecs::box_collider_component& col, const ecs::rigid_body_component&) {
+            world.for_each<ecs::collider_component, ecs::rigid_body_component>(
+                [&](ecs::entity ent, const ecs::collider_component& col, const ecs::rigid_body_component&) {
                     physics.space().touching(&voxels, physics.body_of(ent), col.get_collides_with(), touching);
                     for (const auto& one : touching) {
                         const color tint = one.is_voxel() ? colors::amber_8 : colors::red_8;

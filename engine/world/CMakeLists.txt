@@ -15,7 +15,7 @@ target_sources(vw_world
             src/components/light_component.cppm
             src/components/physics_components.cppm
             src/components/socket_component.cppm
-            src/components/hitbox_component.cppm
+            src/components/collider_component.cppm
             src/components/animation_components.cppm
             src/components/variant_component.cppm
             src/components/structure_components.cppm
@@ -53,7 +53,7 @@ target_sources(vw_world
             src/systems/physics_system.cppm
             src/systems/character_controller_system.cppm
             src/systems/socket_system.cppm
-            src/systems/hitbox_system.cppm
+            src/systems/collider_system.cppm
             src/systems/animation_system.cppm
             src/systems/animation_fsm_system.cppm
             src/systems/variant_system.cppm
@@ -89,7 +89,7 @@ target_sources(vw_world
         src/systems/model_system.cpp
         src/systems/physics_system.cpp
         src/systems/socket_system.cpp
-        src/systems/hitbox_system.cpp
+        src/systems/collider_system.cpp
         src/systems/spatial_system.cpp
         src/systems/transform_system.cpp
         src/systems/world_grid_system.cpp

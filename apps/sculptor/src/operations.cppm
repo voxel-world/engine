@@ -886,7 +886,7 @@ private:
         transform placement;
         std::shared_ptr<asset::model> volume;
         std::vector<ecs::socket_point> sockets;
-        std::vector<ecs::hitbox> hitboxes;
+        std::vector<ecs::collider_box> colliders;
     };
 
     engine_type* engine_;
@@ -1433,28 +1433,28 @@ private:
 
 export namespace vw::sculptor {
 
-// см. docs/ENGINE.md#коробки-попаданий
-struct set_hitboxes_params {
+// см. docs/ENGINE.md#коллайдер
+struct set_colliders_params {
     std::string entity_name;
-    std::optional<std::vector<ecs::hitbox>> boxes;
+    std::optional<std::vector<ecs::collider_box>> boxes;
 };
 
-class set_hitboxes_operation final : public base_operation {
+class set_colliders_operation final : public base_operation {
 public:
     using engine_type = gfx::engine;
 
-    set_hitboxes_operation(engine_type& engine, app_state& st, set_hitboxes_params params);
+    set_colliders_operation(engine_type& engine, app_state& st, set_colliders_params params);
 
     auto execute() -> void override;
     auto undo() -> void override;
 
 private:
-    auto apply_(const std::optional<std::vector<ecs::hitbox>>& boxes) -> void;
+    auto apply_(const std::optional<std::vector<ecs::collider_box>>& boxes) -> void;
 
     engine_type* engine_;
     app_state* state_;
-    set_hitboxes_params params_;
-    std::optional<std::vector<ecs::hitbox>> previous_;
+    set_colliders_params params_;
+    std::optional<std::vector<ecs::collider_box>> previous_;
 };
 
 }  // namespace vw::sculptor

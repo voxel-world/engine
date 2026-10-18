@@ -773,11 +773,11 @@ private:
 
 export namespace vw::sculptor {
 
-class hitbox_panel final {
+class collider_panel final {
 public:
     using engine_type = gfx::engine;
 
-    hitbox_panel(engine_type& eng, app_state& st, operation_manager& op_manager);
+    collider_panel(engine_type& eng, app_state& st, operation_manager& op_manager);
 
     auto render(float delta_time) -> void;
 

@@ -17,10 +17,10 @@ namespace {
 
 constexpr std::size_t name_capacity = 64;
 
-auto fresh_name(const std::vector<ecs::hitbox>& boxes) -> std::string {
+auto fresh_name(const std::vector<ecs::collider_box>& boxes) -> std::string {
     for (uint32 number = 1;; ++number) {
         std::string name = number == 1 ? std::string{"box"} : std::format("box_{}", number);
-        if (!std::ranges::contains(boxes, name, &ecs::hitbox::name)) {
+        if (!std::ranges::contains(boxes, name, &ecs::collider_box::name)) {
             return name;
         }
     }
@@ -42,13 +42,13 @@ auto drag_three(const char* label, vec3f& value, float32 speed) -> bool {
 
 }  // namespace
 
-hitbox_panel::hitbox_panel(
+collider_panel::collider_panel(
     engine_type& eng, app_state& st, operation_manager& op_manager
 )
     : engine_(&eng), state_(&st), op_manager_(&op_manager) {}
 
-// см. docs/ENGINE.md#коробки-попаданий
-auto hitbox_panel::render(
+// см. docs/ENGINE.md#коллайдер
+auto collider_panel::render(
     float
 ) -> void {
     if (state_->scene.selected_name.empty()) {
@@ -57,21 +57,21 @@ auto hitbox_panel::render(
 
     auto& world    = engine_->get_world();
     const auto ent = state_->scene.name_to_entity[state_->scene.selected_name];
-    if (!world.has<ecs::hitbox_component>(ent)) {
+    if (!world.has<ecs::collider_component>(ent)) {
         return;
     }
 
     bool still_open = true;
-    begin_panel(*state_, panel_slot::right, "Hitboxes", &still_open);
+    begin_panel(*state_, panel_slot::right, "Colliders", &still_open);
     if (!still_open) {
-        state_->ui.show_hitboxes = false;
+        state_->ui.show_colliders = false;
     }
 
-    std::vector<ecs::hitbox> boxes = world.get<ecs::hitbox_component>(ent).get_boxes();
+    std::vector<ecs::collider_box> boxes = world.get<ecs::collider_component>(ent).get_boxes();
     bool changed                   = false;
 
     if (ImGui::Button("Add box")) {
-        boxes.push_back({.name = fresh_name(boxes), .flags = ecs::hitbox_flags::takes_hits});
+        boxes.push_back({.name = fresh_name(boxes), .flags = ecs::collider_flags::takes_hits});
         changed = true;
     }
     ImGui::SameLine();
@@ -87,7 +87,7 @@ auto hitbox_panel::render(
 
     std::optional<std::size_t> removed;
     for (std::size_t index = 0; index < boxes.size(); ++index) {
-        ecs::hitbox& box = boxes[index];
+        ecs::collider_box& box = boxes[index];
         ImGui::PushID(static_cast<int32>(index));
 
         constexpr ImGuiTreeNodeFlags flags =
@@ -103,7 +103,7 @@ auto hitbox_panel::render(
                     "##name", typed.data(), typed.size(), ImGuiInputTextFlags_EnterReturnsTrue
                 )) {
                 const std::string wanted{typed.data()};
-                const bool taken = std::ranges::contains(boxes, wanted, &ecs::hitbox::name);
+                const bool taken = std::ranges::contains(boxes, wanted, &ecs::collider_box::name);
                 if (!wanted.empty() && !taken) {
                     box.name = wanted;
                     changed  = true;
@@ -134,14 +134,18 @@ auto hitbox_panel::render(
             }
             ImGui::PopItemWidth();
 
-            bool takes = ecs::has_flag(box.flags, ecs::hitbox_flags::takes_hits);
-            bool deals = ecs::has_flag(box.flags, ecs::hitbox_flags::deals_hits);
-            bool ticked = ImGui::Checkbox("takes hits", &takes);
+            bool solid  = ecs::has_flag(box.flags, ecs::collider_flags::solid);
+            bool takes  = ecs::has_flag(box.flags, ecs::collider_flags::takes_hits);
+            bool deals  = ecs::has_flag(box.flags, ecs::collider_flags::deals_hits);
+            bool ticked = ImGui::Checkbox("solid", &solid);
+            ImGui::SameLine();
+            ticked |= ImGui::Checkbox("takes hits", &takes);
             ImGui::SameLine();
             ticked |= ImGui::Checkbox("deals hits", &deals);
             if (ticked) {
-                box.flags = (takes ? ecs::hitbox_flags::takes_hits : ecs::hitbox_flags::none) |
-                    (deals ? ecs::hitbox_flags::deals_hits : ecs::hitbox_flags::none);
+                box.flags = (solid ? ecs::collider_flags::solid : ecs::collider_flags::none) |
+                    (takes ? ecs::collider_flags::takes_hits : ecs::collider_flags::none) |
+                    (deals ? ecs::collider_flags::deals_hits : ecs::collider_flags::none);
                 changed = true;
             }
 
@@ -160,9 +164,9 @@ auto hitbox_panel::render(
     }
 
     if (changed) {
-        op_manager_->execute(std::make_unique<set_hitboxes_operation>(
+        op_manager_->execute(std::make_unique<set_colliders_operation>(
             *engine_, *state_,
-            set_hitboxes_params{.entity_name = state_->scene.selected_name, .boxes = std::move(boxes)}
+            set_colliders_params{.entity_name = state_->scene.selected_name, .boxes = std::move(boxes)}
         ));
     }
 

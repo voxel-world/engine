@@ -42,7 +42,7 @@ inline constexpr std::string_view blade_box_name  = "blade";
 inline constexpr std::string_view pommel_box_name = "pommel";
 inline constexpr std::string_view plate_box_name  = "plate";
 
-[[nodiscard]] auto placed_box(const mat4f& node, const ecs::hitbox& box) -> physics::oriented_box;
+[[nodiscard]] auto placed_box(const mat4f& node, const ecs::collider_box& box) -> physics::oriented_box;
 
 struct hurtbox_component final {
     hurtbox_component() = default;

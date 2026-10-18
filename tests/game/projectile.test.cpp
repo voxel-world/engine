@@ -337,7 +337,7 @@ TEST_CASE("a stuck arrow has its head inside what it hit, however it is held", "
     }
 }
 
-// см. docs/ENGINE.md#коробки-попаданий
+// см. docs/ENGINE.md#коллайдер
 TEST_CASE("an item is hit only where its authored box says, whatever its model fills", "[game][projectile]") {
     range r;
     const auto bearer = r.world.create().with<ecs::hierarchy_component>().get_entity();
@@ -349,18 +349,18 @@ TEST_CASE("an item is hit only where its authored box says, whatever its model f
 
     REQUIRE_FALSE(r.shots().first_hit({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 300.0F}, {}).has_value());
 
-    r.world.modify(shield).with(ecs::hitbox_component{{
-        ecs::hitbox{
+    r.world.modify(shield).with(ecs::collider_component{{
+        ecs::collider_box{
             .name     = "plate",
             .position = {0.0F, 0.0F, -7.5F},
             .size     = {16.0F, 16.0F, 1.0F},
-            .flags    = ecs::hitbox_flags::takes_hits,
+            .flags    = ecs::collider_flags::takes_hits,
         },
-        ecs::hitbox{
+        ecs::collider_box{
             .name     = "rim",
             .position = {0.0F, 0.0F, 6.0F},
             .size     = {16.0F, 16.0F, 2.0F},
-            .flags    = ecs::hitbox_flags::deals_hits,
+            .flags    = ecs::collider_flags::deals_hits,
         },
     }});
 
@@ -398,13 +398,13 @@ TEST_CASE("an arrow with a head box hits what its box touches; a bare arrow is a
         r.world.modify(part).with(game::hurtbox_component{owner, game::body_zone::torso});
         r.tick();
 
-        std::vector<ecs::hitbox> boxes;
+        std::vector<ecs::collider_box> boxes;
         if (boxed) {
             boxes.push_back({
                 .name     = "head",
                 .position = {0.0F, 0.0F, 3.0F},
                 .size     = {6.0F, 6.0F, 2.0F},
-                .flags    = ecs::hitbox_flags::deals_hits,
+                .flags    = ecs::collider_flags::deals_hits,
             });
         }
         static_cast<void>(r.shots().launch({

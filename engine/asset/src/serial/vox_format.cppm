@@ -67,7 +67,7 @@ struct vox_prefab_data {
 
 [[nodiscard]] auto parse_floats(std::string_view text, std::span<float32> out) -> bool;
 
-inline constexpr std::string_view vox_file_version = "4.1";
+inline constexpr std::string_view vox_file_version = "4.2";
 
 class vox_parser {
 public:

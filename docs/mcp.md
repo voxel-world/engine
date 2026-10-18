@@ -189,17 +189,18 @@ Claude Code берёт адрес из `.mcp.json` в корне репозит�
 | `volume` | `{"size": [x, y, z]}` — новый пустой объём, `{"ref": "models/….voxm"}` — файл; в ответе ещё `pivot` |
 | `anim_target` | имя цели для клипов; `true` при записи берёт имя узла |
 | `sockets` | список целиком: `name`, `position`, `rotation_degrees`, `scale` |
-| `hitboxes` | список целиком: `name`, `position` (центр), `rotation_degrees`, `size`, `takes_hits`, `deals_hits`; `[]` оставляет компонент без коробок |
+| `colliders` | список целиком: `name`, `position` (центр), `rotation_degrees`, `size`, `solid`, `takes_hits`, `deals_hits`; `[]` оставляет компонент без коробок |
 | `variant` | `candidates` (`.voxm` или `.vox`) и `selected` |
 | `structure` | `type`, `races`, `tier` 0–5, `size` из `S`, `M`, `L`, `XL` |
 | `furniture`, `connection` | категория и профиль точки |
 
 В `node_set_components` трогаются только названные компоненты; `null` снимает
-компонент. `sockets`, `hitboxes` и `structure` заменяются целиком, а не по полю.
+компонент. `sockets`, `colliders` и `structure` заменяются целиком, а не по полю.
 
-#### Коробки попаданий
+#### Коллайдер
 
-`hitboxes` — где узел принимает удары и где наносит их (`docs/ENGINE.md#коробки-попаданий`). Положение — центр коробки в осях узла, в
+`colliders` — твёрдые коробки узла (тело для физики) и где он принимает удары и
+наносит их (`docs/ENGINE.md#коллайдер`). Положение — центр коробки в осях узла, в
 вокселях. Отказы: имя не из букв, цифр, `_`, `-` и `.`; два одинаковых имени; сторона
 размера не больше нуля. Вся правка списка — один шаг undo.
 

@@ -56,7 +56,7 @@ auto equipment_system::attach(
         .with<ecs::spatial_component>()
         .get_entity();
 
-    // см. docs/ENGINE.md#коробки-попаданий
+    // см. docs/ENGINE.md#коллайдер
     ecs::apply_node(*world_, item, assets_->get_entity(prefab, item_model_node), assets_->library());
     world_->system<ecs::socket_system>().modify(part).attach(std::string{socket}, item);
     world_->system<ecs::spatial_system>().modify(item).set_layer(ecs::spatial_layer::character);

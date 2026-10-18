@@ -683,9 +683,9 @@ auto brain_system::walker_of_(
     ecs::entity ent
 ) const -> walker_shape {
     walker_shape walker;
-    if (const auto* box = world_->try_get<ecs::box_collider_component>(ent)) {
-        walker.half_width = box->get_extents().x * 0.5f;
-        walker.height     = box->get_extents().y;
+    if (const auto* box = ecs::body_box_of(*world_, ent)) {
+        walker.half_width = box->size.x * 0.5f;
+        walker.height     = box->size.y;
     }
     if (const auto* legs = world_->try_get<ecs::character_controller_component>(ent)) {
         walker.leg_voxels = legs->get_leg_voxels();

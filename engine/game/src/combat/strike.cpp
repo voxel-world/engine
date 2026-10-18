@@ -35,9 +35,9 @@ auto between(const physics::oriented_box& before, const physics::oriented_box& n
 
 }  // namespace
 
-// см. docs/ENGINE.md#коробки-попаданий
+// см. docs/ENGINE.md#коллайдер
 auto placed_box(
-    const mat4f& node, const ecs::hitbox& box
+    const mat4f& node, const ecs::collider_box& box
 ) -> physics::oriented_box {
     physics::oriented_box placed;
     placed.center = node * box.position;
@@ -67,12 +67,12 @@ auto hurtbox_boxes(
     }
 
     if (box->get_shape() == hurtbox_shape::authored) {
-        const auto* authored = w.try_get<ecs::hitbox_component>(part);
+        const auto* authored = w.try_get<ecs::collider_component>(part);
         if (authored == nullptr) {
             return;
         }
         for (const auto& shape : authored->get_boxes()) {
-            if (ecs::has_flag(shape.flags, ecs::hitbox_flags::takes_hits)) {
+            if (ecs::has_flag(shape.flags, ecs::collider_flags::takes_hits)) {
                 out.push_back(placed_box(placed->get_world_matrix(), shape));
             }
         }
@@ -86,7 +86,7 @@ auto hurtbox_boxes(
     const vec3i size = shape->get_model()->size();
     const vec3f full{static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)};
     out.push_back(placed_box(
-        ecs::model_matrix(*placed, *shape), ecs::hitbox{.position = full * 0.5f, .size = full}
+        ecs::model_matrix(*placed, *shape), ecs::collider_box{.position = full * 0.5f, .size = full}
     ));
 }
 
@@ -94,12 +94,12 @@ auto dealing_box(
     const ecs::world& w, ecs::entity item, std::string_view name
 ) -> std::optional<physics::oriented_box> {
     const auto* placed   = w.try_get<ecs::transform_component>(item);
-    const auto* authored = w.try_get<ecs::hitbox_component>(item);
+    const auto* authored = w.try_get<ecs::collider_component>(item);
     if (placed == nullptr || authored == nullptr) {
         return std::nullopt;
     }
     for (const auto& shape : authored->get_boxes()) {
-        if (ecs::has_flag(shape.flags, ecs::hitbox_flags::deals_hits) &&
+        if (ecs::has_flag(shape.flags, ecs::collider_flags::deals_hits) &&
             (name.empty() || shape.name == name)) {
             return placed_box(placed->get_world_matrix(), shape);
         }

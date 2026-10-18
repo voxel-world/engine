@@ -31,6 +31,7 @@ struct component_write {
 
 struct component_codec {
     std::string tag;
+    std::string former_tag;
     apply_phase phase = apply_phase::general;
 
     std::function<void(const component_read&)> read;

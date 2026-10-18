@@ -46,8 +46,8 @@ constexpr std::string_view component_properties = R"(
                 "additionalProperties": false
             }
         },
-        "hitboxes": {
-            "description": "Every hit box of the node: where it takes hits and where it deals them. Positions are box centres in the node's own space, in voxels. The list replaces the current one; [] keeps the component with no boxes; null removes it.",
+        "colliders": {
+            "description": "Every collider box of the node: solid ones are its body for physics, the others say where it takes hits and where it deals them; one box may do several. Positions are box centres in the node's own space, in voxels. The list replaces the current one; [] keeps the component with no boxes; null removes it.",
             "type": ["array", "null"],
             "items": {
                 "type": "object",
@@ -56,6 +56,7 @@ constexpr std::string_view component_properties = R"(
                     "position": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                     "rotation_degrees": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                     "size": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                    "solid": {"type": "boolean"},
                     "takes_hits": {"type": "boolean"},
                     "deals_hits": {"type": "boolean"}
                 },
@@ -314,42 +315,44 @@ auto read_sockets(argument_reader& in, component_changes& changes) -> void {
     changes.sockets.value = std::move(sockets);
 }
 
-auto read_hitboxes(argument_reader& in, component_changes& changes) -> void {
-    if (!in.has("hitboxes")) {
+auto read_colliders(argument_reader& in, component_changes& changes) -> void {
+    if (!in.has("colliders")) {
         return;
     }
-    changes.hitboxes.requested = true;
-    if (in.is_null("hitboxes")) {
+    changes.colliders.requested = true;
+    if (in.is_null("colliders")) {
         return;
     }
 
-    const auto elements = in.at("hitboxes").elements();
+    const auto elements = in.at("colliders").elements();
     if (!elements) {
         in.fail(json::describe(elements.error()));
         return;
     }
 
-    std::vector<ecs::hitbox> boxes;
+    std::vector<ecs::collider_box> boxes;
     for (const json::cursor& element : *elements) {
         argument_reader box{element};
-        box.allow({"name", "position", "rotation_degrees", "size", "takes_hits", "deals_hits"});
+        box.allow({"name", "position", "rotation_degrees", "size", "solid", "takes_hits", "deals_hits"});
 
+        const bool solid = box.flag_or("solid", false);
         const bool takes = box.flag_or("takes_hits", false);
         const bool deals = box.flag_or("deals_hits", false);
-        boxes.push_back(ecs::hitbox{
+        boxes.push_back(ecs::collider_box{
             .name     = box.text("name"),
             .position = box.optional_vec3f("position").value_or(vec3f{}),
             .rotation = rotation_of(box.optional_vec3f("rotation_degrees").value_or(vec3f{})),
             .size     = box.optional_vec3f("size").value_or(vec3f{}),
-            .flags    = (takes ? ecs::hitbox_flags::takes_hits : ecs::hitbox_flags::none) |
-                (deals ? ecs::hitbox_flags::deals_hits : ecs::hitbox_flags::none),
+            .flags    = (solid ? ecs::collider_flags::solid : ecs::collider_flags::none) |
+                (takes ? ecs::collider_flags::takes_hits : ecs::collider_flags::none) |
+                (deals ? ecs::collider_flags::deals_hits : ecs::collider_flags::none),
         });
         if (box.failed()) {
             in.fail(box.error());
             return;
         }
     }
-    changes.hitboxes.value = std::move(boxes);
+    changes.colliders.value = std::move(boxes);
 }
 
 auto read_variant(argument_reader& in, component_changes& changes) -> void {
@@ -437,7 +440,7 @@ auto read_point(
     read_volume(in, changes);
     read_anim_target(in, node_name, changes);
     read_sockets(in, changes);
-    read_hitboxes(in, changes);
+    read_colliders(in, changes);
     read_variant(in, changes);
     read_structure(in, changes);
     read_point(in, "furniture", changes.furniture);
@@ -447,7 +450,7 @@ auto read_point(
 
 [[nodiscard]] auto requests_anything(const component_changes& changes) -> bool {
     return changes.volume.requested || changes.anim_target.requested ||
-        changes.sockets.requested || changes.hitboxes.requested || changes.variant.requested ||
+        changes.sockets.requested || changes.colliders.requested || changes.variant.requested ||
         changes.structure.requested ||
         changes.furniture.requested || changes.connection.requested;
 }
@@ -522,19 +525,20 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
         node.set("sockets", std::move(sockets));
     }
 
-    if (world.has<ecs::hitbox_component>(ent)) {
+    if (world.has<ecs::collider_component>(ent)) {
         json::array boxes;
-        for (const ecs::hitbox& box : world.get<ecs::hitbox_component>(ent).get_boxes()) {
+        for (const ecs::collider_box& box : world.get<ecs::collider_component>(ent).get_boxes()) {
             boxes.emplace_back(json::object{
                 {"name", box.name},
                 {"position", json_of(box.position)},
                 {"rotation_degrees", json_of(degrees_of(box.rotation))},
                 {"size", json_of(box.size)},
-                {"takes_hits", ecs::has_flag(box.flags, ecs::hitbox_flags::takes_hits)},
-                {"deals_hits", ecs::has_flag(box.flags, ecs::hitbox_flags::deals_hits)},
+                {"solid", ecs::has_flag(box.flags, ecs::collider_flags::solid)},
+                {"takes_hits", ecs::has_flag(box.flags, ecs::collider_flags::takes_hits)},
+                {"deals_hits", ecs::has_flag(box.flags, ecs::collider_flags::deals_hits)},
             });
         }
-        node.set("hitboxes", std::move(boxes));
+        node.set("colliders", std::move(boxes));
     }
 
     if (world.has<ecs::variant_slot_component>(ent)) {
@@ -609,7 +613,7 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 argument_reader in{arguments};
                 in.allow({
                     "name", "parent", "position", "rotation_degrees", "scale", "volume",
-                    "anim_target", "sockets", "hitboxes", "variant", "structure", "furniture",
+                    "anim_target", "sockets", "colliders", "variant", "structure", "furniture",
                     "connection",
                 });
 
@@ -823,7 +827,7 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
             [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({
-                    "name", "volume", "anim_target", "sockets", "hitboxes", "variant", "structure",
+                    "name", "volume", "anim_target", "sockets", "colliders", "variant", "structure",
                     "furniture", "connection",
                 });
                 const std::string name          = in.text("name");
@@ -833,7 +837,7 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 }
                 if (!requests_anything(changes)) {
                     return tool_failure(
-                        "name at least one component: volume, anim_target, sockets, hitboxes, "
+                        "name at least one component: volume, anim_target, sockets, colliders, "
                         "variant, structure, furniture or connection"
                     );
                 }

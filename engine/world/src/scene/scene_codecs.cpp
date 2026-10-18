@@ -349,16 +349,17 @@ auto register_socket(component_registry& codecs) -> void {
     codecs.register_for<socket_component>(std::move(codec));
 }
 
-constexpr std::array<std::pair<std::string_view, hitbox_flags>, 2> hitbox_flag_words{{
-    {"takes_hits", hitbox_flags::takes_hits},
-    {"deals_hits", hitbox_flags::deals_hits},
+constexpr std::array<std::pair<std::string_view, collider_flags>, 3> collider_flag_words{{
+    {"solid", collider_flags::solid},
+    {"takes_hits", collider_flags::takes_hits},
+    {"deals_hits", collider_flags::deals_hits},
 }};
 
-auto read_hitbox_flags(std::string_view text) -> hitbox_flags {
-    hitbox_flags flags = hitbox_flags::none;
+auto read_collider_flags(std::string_view text) -> collider_flags {
+    collider_flags flags = collider_flags::none;
     for (const auto word : std::views::split(text, ' ')) {
         const std::string_view name{word.begin(), word.end()};
-        for (const auto& [known, flag] : hitbox_flag_words) {
+        for (const auto& [known, flag] : collider_flag_words) {
             if (name == known) {
                 flags = flags | flag;
             }
@@ -367,9 +368,9 @@ auto read_hitbox_flags(std::string_view text) -> hitbox_flags {
     return flags;
 }
 
-auto write_hitbox_flags(hitbox_flags flags) -> std::string {
+auto write_collider_flags(collider_flags flags) -> std::string {
     std::string text;
-    for (const auto& [known, flag] : hitbox_flag_words) {
+    for (const auto& [known, flag] : collider_flag_words) {
         if (has_flag(flags, flag)) {
             text += text.empty() ? "" : " ";
             text += known;
@@ -378,36 +379,37 @@ auto write_hitbox_flags(hitbox_flags flags) -> std::string {
     return text;
 }
 
-// см. docs/ENGINE.md#коробки-попаданий
-auto register_hitbox(component_registry& codecs) -> void {
+// см. docs/ENGINE.md#коллайдер
+auto register_collider(component_registry& codecs) -> void {
     component_codec codec;
-    codec.tag = "hitbox";
+    codec.tag        = "collider";
+    codec.former_tag = "hitbox";
 
     codec.read = [](const component_read& in) {
-        in.target.modify(in.ent).with<hitbox_component>();
-        auto& boxes = in.target.system<hitbox_system>();
+        in.target.modify(in.ent).with<collider_component>();
+        auto& boxes = in.target.system<collider_system>();
         for (const auto* tag : in.tags) {
             boxes.modify(in.ent).add_box({
                 .name     = tag->value,
                 .position = read_vec3f(tag->prop("pos"), vec3f{}),
                 .rotation = math::euler_to_quat(read_vec3f(tag->prop("rot"), vec3f{})),
                 .size     = read_vec3f(tag->prop("size"), vec3f{1.0F, 1.0F, 1.0F}),
-                .flags    = read_hitbox_flags(tag->prop("flags")),
+                .flags    = read_collider_flags(tag->prop("flags")),
             });
         }
     };
 
     codec.write = [](const component_write& out) {
-        for (const auto& box : out.source.get<hitbox_component>(out.ent).get_boxes()) {
-            out.out.add("hitbox", box.name)
+        for (const auto& box : out.source.get<collider_component>(out.ent).get_boxes()) {
+            out.out.add("collider", box.name)
                 .set_prop("pos", write_vec3f(box.position))
                 .set_prop("rot", write_vec3f(math::quat_to_euler(box.rotation)))
                 .set_prop("size", write_vec3f(box.size))
-                .set_prop("flags", write_hitbox_flags(box.flags));
+                .set_prop("flags", write_collider_flags(box.flags));
         }
     };
 
-    codecs.register_for<hitbox_component>(std::move(codec));
+    codecs.register_for<collider_component>(std::move(codec));
 }
 
 }  // namespace
@@ -417,7 +419,7 @@ component_registry::component_registry() {
     register_model(*this);
     register_anim_target(*this);
     register_socket(*this);
-    register_hitbox(*this);
+    register_collider(*this);
     register_variant(*this);
     register_structure(*this);
     register_furniture(*this);
@@ -460,7 +462,7 @@ auto apply_node_phase(
 
         tags.clear();
         for (const auto& tag : data.tags) {
-            if (tag.name == codec.tag) {
+            if (tag.name == codec.tag || (!codec.former_tag.empty() && tag.name == codec.former_tag)) {
                 tags.push_back(&tag);
             }
         }

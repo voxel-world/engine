@@ -74,7 +74,7 @@ public:
     [[nodiscard]] static auto owner_entity(uint64 owner) -> entity;
 
     template <typename C>
-        requires std::same_as<C, box_collider_component>
+        requires std::same_as<C, collider_component>
     auto on_remove(entity e) -> void {
         drop_body_(e);
     }
@@ -107,25 +107,16 @@ public:
         entity entity_;
     };
 
-    class collider_modifier {
-    public:
-        auto set_extents(const vec3f& ext) -> collider_modifier&;
-        auto set_offset(const vec3f& offset) -> collider_modifier&;
-        auto set_passable(bool passable) -> collider_modifier&;
-        auto set_collides_with(spatial_layer_mask layers) -> collider_modifier&;
-
-    private:
-        friend class physics_system;
-        collider_modifier(physics_system* system, entity ent);
-
-        physics_system* system_;
-        entity entity_;
-    };
-
     auto modify(entity ent) -> rigid_body_modifier;
-    auto modify_collider(entity ent) -> collider_modifier;
 
 private:
+    struct body_shape final {
+        vec3f extents{1.0F, 1.0F, 1.0F};
+        vec3f offset{0.0F, 0.0F, 0.0F};
+        bool passable                    = false;
+        spatial_layer_mask collides_with = spatial_layer::none;
+    };
+
     auto step(float32 dt) -> void;
     [[nodiscard]] auto are_chunks_loaded(const vec3f& position, const vec3f& extents) const -> bool;
 
@@ -137,7 +128,7 @@ private:
     [[nodiscard]] auto resolve_box_voxel(vec3f center, const vec3f& half_extents,
                                          vec3f& velocity) const -> collision_result;
     [[nodiscard]] auto ride_footing_(
-        entity ent, rigid_body_component& rb, const box_collider_component& col,
+        entity ent, rigid_body_component& rb, const body_shape& col,
         const character_controller_component& walker, const vec3f& from, float32 dt
     ) -> vec3f;
     auto show_between_steps_(float32 frame_seconds) -> void;
@@ -163,7 +154,9 @@ private:
         physics::oriented_box last;
         bool seen = false;
     };
-    auto refit_body_(entity ent, const vec3f& position, const box_collider_component& col) -> void;
+    [[nodiscard]] static auto shape_of_(const collider_component& collider) -> std::optional<body_shape>;
+    [[nodiscard]] auto body_shape_of_(entity ent) const -> std::optional<body_shape>;
+    auto refit_body_(entity ent, const vec3f& position, const body_shape& col) -> void;
     auto drop_body_(entity ent) -> void;
     auto gather_bodies_(const spatial::aabb& bounds, spatial_layer_mask layers) -> void;
 

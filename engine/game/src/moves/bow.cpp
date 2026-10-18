@@ -135,7 +135,7 @@ auto bow_moves_system::sighted_heading_(
     return math::length(towards) > 1.0f ? math::normalize(towards) : look;
 }
 
-auto bow_moves_system::arrow_boxes_() -> const std::vector<ecs::hitbox>& {
+auto bow_moves_system::arrow_boxes_() -> const std::vector<ecs::collider_box>& {
     if (!arrow_boxes_cache_) {
         arrow_boxes_cache_.emplace();
         const auto scratch = world_->create()
@@ -146,7 +146,7 @@ auto bow_moves_system::arrow_boxes_() -> const std::vector<ecs::hitbox>& {
         ecs::apply_node(
             *world_, scratch, assets_->get_entity(arrow_prefab, item_model_node), assets_->library()
         );
-        if (const auto* authored = world_->try_get<ecs::hitbox_component>(scratch)) {
+        if (const auto* authored = world_->try_get<ecs::collider_component>(scratch)) {
             *arrow_boxes_cache_ = authored->get_boxes();
         }
         world_->destroy(scratch);
@@ -396,8 +396,8 @@ auto bow_moves_system::loose_(
     const vec3f heading = sighted_heading_(*input, feet, from, fighter);
     const float32 speed = arrow_speed(tuning_, state->shot_power_);
 
-    std::vector<ecs::hitbox> boxes;
-    if (const auto* authored = world_->try_get<ecs::hitbox_component>(state->nocked_arrow_)) {
+    std::vector<ecs::collider_box> boxes;
+    if (const auto* authored = world_->try_get<ecs::collider_component>(state->nocked_arrow_)) {
         boxes = authored->get_boxes();
     }
     const auto weight = arrow_weight(tuning_, state->shot_power_);

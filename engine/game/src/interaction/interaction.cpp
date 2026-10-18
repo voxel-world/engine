@@ -106,9 +106,9 @@ auto interaction_system::focus_of(
             }
             vec3f centre = placed.get_position();
             vec3f half{tuning_.aim_slack, tuning_.aim_slack, tuning_.aim_slack};
-            if (const auto* box = world_->try_get<ecs::box_collider_component>(target)) {
-                centre = centre + math::rotation_matrix(placed.get_rotation()) * box->get_offset();
-                half   = half + (box->get_extents() * 0.5f);
+            if (const auto* box = ecs::body_box_of(*world_, target)) {
+                centre = centre + math::rotation_matrix(placed.get_rotation()) * box->position;
+                half   = half + (box->size * 0.5f);
             }
             const auto along = ray_enters(eye, look, centre - half, centre + half);
             if (along && *along < aimed_along) {

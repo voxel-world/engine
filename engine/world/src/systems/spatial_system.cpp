@@ -43,7 +43,7 @@ auto spatial_system::update(float32) -> void {
         const bool can_be_updated =  //
             reg.has<transform_component>(ent) &&
             reg.has<spatial_component>(ent) &&
-            (reg.has<model_component>(ent) || reg.has<box_collider_component>(ent));
+            (reg.has<model_component>(ent) || body_of_(reg, ent) != nullptr);
         if (!can_be_updated) {
             continue;
         }
@@ -63,7 +63,7 @@ auto spatial_system::update_entity(
     const auto& transform_comp = reg.get<transform_component>(ent);
 
     const auto* model    = reg.try_get<model_component>(ent);
-    const auto* collider = reg.try_get<box_collider_component>(ent);
+    const auto* collider = body_of_(reg, ent);
     spatial::aabb new_bounds = model != nullptr
         ? calculate_aabb_from_model(ent, *model, transform_comp)
         : calculate_aabb_from_collider(*collider, transform_comp);
@@ -129,12 +129,19 @@ auto spatial_system::expand_aabb_for_fat(
     };
 }
 
+auto spatial_system::body_of_(
+    const registry& reg, entity ent
+) -> const collider_box* {
+    const auto* collider = reg.try_get<collider_component>(ent);
+    return collider != nullptr ? collider->get_body() : nullptr;
+}
+
 auto spatial_system::calculate_aabb_from_collider(
-    const box_collider_component& collider, const transform_component& transform_comp
+    const collider_box& body, const transform_component& transform_comp
 ) -> spatial::aabb {
     const mat4f turn   = math::rotation_matrix(transform_comp.get_rotation());
-    const vec3f centre = transform_comp.get_position() + turn * collider.get_offset();
-    const vec3f half   = collider.get_extents() * 0.5f;
+    const vec3f centre = transform_comp.get_position() + turn * body.position;
+    const vec3f half   = body.size * 0.5f;
     vec3f reach{0.0f, 0.0f, 0.0f};
     for (int32 row = 0; row < 3; ++row) {
         const float32 spread = std::abs(turn[row, 0]) * half.x + std::abs(turn[row, 1]) * half.y +

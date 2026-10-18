@@ -7,7 +7,7 @@ export import :components.spatial;
 export import :components.light;
 export import :components.physics;
 export import :components.socket;
-export import :components.hitbox;
+export import :components.collider;
 export import :components.animation;
 export import :components.variant;
 export import :components.world_view;

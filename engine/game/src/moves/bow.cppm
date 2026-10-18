@@ -215,12 +215,12 @@ private:
     [[nodiscard]] auto sighted_heading_(
         const control_component& input, const vec3f& feet, const vec3f& from, ecs::entity fighter
     ) const -> vec3f;
-    [[nodiscard]] auto arrow_boxes_() -> const std::vector<ecs::hitbox>&;
+    [[nodiscard]] auto arrow_boxes_() -> const std::vector<ecs::collider_box>&;
 
     ecs::world* world_;
     asset::asset_storage* assets_;
     std::vector<pending_chore> chores_;
-    std::optional<std::vector<ecs::hitbox>> arrow_boxes_cache_;
+    std::optional<std::vector<ecs::collider_box>> arrow_boxes_cache_;
     bow_tuning tuning_;
 };
 

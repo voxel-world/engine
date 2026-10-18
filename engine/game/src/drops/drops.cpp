@@ -251,11 +251,10 @@ auto drop_system::make_chest(
         }
     }
     if (!first) {
-        world_->modify(chest).with<ecs::box_collider_component>().with<ecs::rigid_body_component>();
-        auto& physics = world_->system<ecs::physics_system>();
-        physics.modify_collider(chest)
-            .set_extents(high - low)
-            .set_offset((low + high) * 0.5f)
+        world_->modify(chest).with<ecs::collider_component>().with<ecs::rigid_body_component>();
+        world_->system<ecs::collider_system>()
+            .modify(chest)
+            .set_body(high - low, (low + high) * 0.5f)
             .set_collides_with(ecs::spatial_layer::fixture);
         world_->system<ecs::spatial_system>().modify(chest).set_layer(ecs::spatial_layer::fixture);
     }
@@ -477,7 +476,7 @@ auto drop_system::drop(
         .with<ecs::transform_component>()
         .with<ecs::spatial_component>()
         .with<ecs::rigid_body_component>()
-        .with<ecs::box_collider_component>()
+        .with<ecs::collider_component>()
         .get_entity();
     const auto shown = world_->create()
         .with<ecs::hierarchy_component>()
@@ -525,14 +524,14 @@ auto drop_system::drop(
         std::max(high.x - low.x, tuning_.least_side), std::max(high.y - low.y, tuning_.least_side),
         std::max(high.z - low.z, tuning_.least_side),
     };
-    auto& physics = world_->system<ecs::physics_system>();
-    physics.modify_collider(root)
-        .set_extents(box)
-        .set_offset({0.0f, box.y * 0.5f, 0.0f})
+    world_->system<ecs::collider_system>()
+        .modify(root)
+        .set_body(box, {0.0f, box.y * 0.5f, 0.0f})
         .set_collides_with(
             ecs::spatial_layer::prop | ecs::spatial_layer::fixture | ecs::spatial_layer::character |
             ecs::spatial_layer::limb
         );
+    auto& physics = world_->system<ecs::physics_system>();
     physics.modify(root).set_velocity(toss);
     // см. docs/physics-plan.md#3-решатель-без-вращения
     physics.make_loose(root, kind.weight * static_cast<float32>(thing.count));
