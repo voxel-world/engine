@@ -352,6 +352,32 @@ TEST_CASE("a thing pressed against a wall by a body walking into it lies still",
     }
 }
 
+// см. docs/physics-plan.md#3-решатель-без-вращения
+TEST_CASE("things leaning into a body that stands still fall asleep, and wake when it walks off", "[physics][solver]") {
+    for (const auto motion : {physics::body_motion::driven, physics::body_motion::walker}) {
+        bench b;
+        const auto leaning = b.drop({10.5F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
+        const auto beside  = b.drop({19.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
+        const auto stands  = b.bodies.add({
+            .box    = {.center = {0.0F, 14.0F, 8.0F}, .half = {8.0F, 14.0F, 6.0F}},
+            .layer  = items,
+            .motion = motion,
+        });
+        b.run_for(2.0F);
+        std::vector<physics::body_contact> touched;
+        static_cast<void>(b.bodies.touching(nullptr, leaning, items, touched));
+        INFO("walker " << (motion == physics::body_motion::walker));
+        REQUIRE(touched.size() >= 1);
+        CHECK(touched.front().manifold.deepest() > b.steps.tuning().sleep_depth);
+        CHECK(b.bodies.is_asleep(leaning));
+        CHECK(b.bodies.is_asleep(beside));
+
+        b.bodies.set_velocity(stands, {20.0F, 0.0F, 0.0F});
+        b.steps.step(b.bodies, &b.field, step_seconds, pull);
+        CHECK_FALSE(b.bodies.is_asleep(leaning));
+    }
+}
+
 TEST_CASE("things knocked about in a heap neither leap up nor spin wildly", "[physics][solver]") {
     bench b;
     std::mt19937 dice{3U};

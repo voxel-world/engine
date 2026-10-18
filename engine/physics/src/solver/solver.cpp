@@ -728,8 +728,9 @@ auto solver::settle_(
             }
         }
     }
+    // см. docs/physics-plan.md#3-решатель-без-вращения
     for (const contact_row& row : rows_) {
-        if (row.depth > tuning_.sleep_depth) {
+        if (row.depth > tuning_.sleep_depth && !row.driven) {
             moving_[root_(row.a)] = 1;
         }
     }
