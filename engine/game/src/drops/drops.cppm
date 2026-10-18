@@ -119,6 +119,8 @@ private:
     auto pin_(ecs::entity stuck, const item& thing) -> void;
     auto loot_slain_(ecs::entity slain, ecs::entity slayer) -> void;
     auto spill_fallen_() -> void;
+    auto seat_chests_() -> void;
+    auto spill_broken_chests_() -> void;
     auto roll_(const loot_source& source, ecs::entity receiver) -> void;
     auto show_lid_(ecs::entity chest, bool open) -> void;
     [[nodiscard]] auto room_in_(const chest_component& chest, const item& thing) const -> uint32;
@@ -130,6 +132,7 @@ private:
     loot_catalog loot_;
     std::vector<item> looted_;
     std::vector<ecs::entity> fallen_;
+    std::vector<ecs::entity> unseated_;
     std::vector<interaction_use> opened_;
     std::mt19937 dice_{0x10075eedU};
 };

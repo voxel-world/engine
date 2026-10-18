@@ -47,6 +47,15 @@ public:
     auto plant_cover(vec3i at, uint8 form) -> std::expected<void, std::string>;
     auto clear_cell(vec3i at) -> void;
 
+    // см. docs/world.md#мебель-в-чанке
+    auto seat_fixture(entity owner) -> bool;
+    auto unseat_fixture(entity owner) -> void;
+    [[nodiscard]] auto fixture_at(vec3i at) const -> entity;
+    [[nodiscard]] auto take_broken_fixtures() -> std::vector<entity>;
+
+    // см. docs/world.md#вырезка
+    auto carve(vec3i low, vec3i high) -> uint32;
+
     [[nodiscard]] auto has_chunk(vec3i chunk_coord) const -> bool;
     [[nodiscard]] auto get_chunk(vec3i chunk_coord) -> chunk*;
     [[nodiscard]] auto find_chunk(vec3i chunk_coord) const -> const chunk*;
@@ -92,8 +101,17 @@ private:
     auto set_cover_(vec3i support, uint8 form) -> void;
     auto renew_seam_(vec3i chunk_coord) -> void;
     auto note_occupancy_change_(const occupancy_change& change) -> void;
+    [[nodiscard]] auto cells_of_(const fixture_entry& entry) const -> std::pair<vec3i, vec3i>;
+    auto cover_cells_(const fixture_entry& entry, std::optional<vec3i> only_chunk) -> void;
+    auto uncover_cells_(const fixture_entry& entry) -> void;
+    auto cover_from_neighbours_(vec3i chunk_coord) -> void;
+    auto check_support_near_(std::span<const vec3i> chunk_coords) -> void;
+    auto break_fixture_(entity owner) -> void;
+    auto note_broken_(const fixture_entry& entry, vec3i chunk_coord) -> void;
 
     std::vector<vec3i> filled_;
+    std::vector<fixture_entry> broken_scratch_;
+    std::vector<entity> broken_fixtures_;
 
     world* world_;
     int32 world_units_per_voxel_{1};

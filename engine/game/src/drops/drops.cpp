@@ -9,6 +9,8 @@ import vw.world;
 namespace vw::game {
 namespace {
 
+constexpr log::log_category drops_lc{"drops"};
+
 auto carries_anything(const inventory_component& bag, const outfit_component& outfit) -> bool {
     const auto held = [](const std::optional<item>& one) { return one.has_value(); };
     if (std::ranges::any_of(bag.get_bag(), held)) {
@@ -51,6 +53,60 @@ auto drop_system::update(float32) -> void {
     }
     spill_fallen_();
     pick_up_kept_arrows_();
+    seat_chests_();
+    spill_broken_chests_();
+}
+
+// см. docs/ENGINE.md#сундук
+auto drop_system::seat_chests_() -> void {
+    const auto& placement = world_->system<surface_placement_system>();
+    std::erase_if(unseated_, [&](ecs::entity chest) {
+        if (!world_->registry().alive(chest)) {
+            return true;
+        }
+        if (placement.is_waiting(chest)) {
+            return false;
+        }
+        world_->modify(chest).with<ecs::fixture_component>();
+        return true;
+    });
+}
+
+// см. docs/ENGINE.md#сундук
+auto drop_system::spill_broken_chests_() -> void {
+    auto* grid = world_->system<ecs::world_grid_system>().grid();
+    if (grid == nullptr) {
+        return;
+    }
+    for (const ecs::entity broken : grid->take_broken_fixtures()) {
+        auto* held         = world_->try_get<chest_component>(broken);
+        const auto* placed = world_->try_get<ecs::transform_component>(broken);
+        if (held == nullptr || placed == nullptr) {
+            continue;
+        }
+        if (!held->rolled_) {
+            held->rolled_ = true;
+            roll_({.origin = loot_origin::chest, .tier = held->tier_}, ecs::invalid_entity);
+            for (const item& thing : looted_) {
+                static_cast<void>(put_(*held, thing, std::nullopt));
+            }
+        }
+        std::vector<item> things;
+        for (const auto& one : held->contents_) {
+            if (one) {
+                things.push_back(*one);
+            }
+        }
+        scatter(placed->get_position() + vec3f{0.0f, tuning_.loot_height, 0.0f}, things);
+        std::vector<ecs::entity> parts;
+        if (const auto* links = world_->try_get<ecs::hierarchy_component>(broken)) {
+            parts.assign(links->get_children().begin(), links->get_children().end());
+        }
+        for (const ecs::entity part : parts) {
+            world_->destroy(part);
+        }
+        world_->destroy(broken);
+    }
 }
 
 // см. docs/ENGINE.md#стрела-остаётся
@@ -205,58 +261,11 @@ auto drop_system::make_chest(
         }
     }
 
-    const auto* placed = world_->try_get<ecs::transform_component>(chest);
-    if (placed == nullptr) {
-        world_->system<interaction_system>().offer(chest);
-        return;
-    }
-    vec3f low{0.0f, 0.0f, 0.0f};
-    vec3f high{0.0f, 0.0f, 0.0f};
-    bool first       = true;
-    const auto cover = [&](ecs::entity part, const vec3f& at, const quat& turn, const vec3f& scale) {
-        const auto* model = world_->try_get<ecs::model_component>(part);
-        if (model == nullptr || !model->has_model()) {
-            return;
-        }
-        const vec3i size   = model->get_model()->size();
-        const mat4f turned = math::rotation_matrix(turn);
-        for (uint32 corner = 0; corner < 8; ++corner) {
-            const vec3f inside{
-                (corner & 1U) != 0 ? static_cast<float32>(size.x) : 0.0f,
-                (corner & 2U) != 0 ? static_cast<float32>(size.y) : 0.0f,
-                (corner & 4U) != 0 ? static_cast<float32>(size.z) : 0.0f,
-            };
-            const vec3f from_pivot = inside - model->get_pivot();
-            const vec3f out = at + (turned * vec3f{from_pivot.x * scale.x, from_pivot.y * scale.y, from_pivot.z * scale.z});
-            low  = first ? out : vec3f{std::min(low.x, out.x), std::min(low.y, out.y), std::min(low.z, out.z)};
-            high = first ? out : vec3f{std::max(high.x, out.x), std::max(high.y, out.y), std::max(high.z, out.z)};
-            first = false;
-        }
-    };
-    const quat upright = placed->get_rotation();
-    const vec3f scale  = placed->get_scale();
-    cover(chest, {0.0f, 0.0f, 0.0f}, upright, scale);
-    if (const auto* links = world_->try_get<ecs::hierarchy_component>(chest)) {
-        const mat4f turned = math::rotation_matrix(upright);
-        for (const ecs::entity part : links->get_children()) {
-            if (const auto* fitted = world_->try_get<ecs::transform_component>(part)) {
-                const vec3f at = fitted->get_position();
-                const vec3f fitted_scale = fitted->get_scale();
-                cover(
-                    part, turned * vec3f{at.x * scale.x, at.y * scale.y, at.z * scale.z},
-                    upright * fitted->get_rotation(),
-                    vec3f{scale.x * fitted_scale.x, scale.y * fitted_scale.y, scale.z * fitted_scale.z}
-                );
-            }
-        }
-    }
-    if (!first) {
-        world_->modify(chest).with<ecs::collider_component>().with<ecs::rigid_body_component>();
-        world_->system<ecs::collider_system>()
-            .modify(chest)
-            .set_body(high - low, (low + high) * 0.5f)
-            .set_collides_with(ecs::spatial_layer::fixture);
-        world_->system<ecs::spatial_system>().modify(chest).set_layer(ecs::spatial_layer::fixture);
+    world_->system<ecs::spatial_system>().modify(chest).set_layer(ecs::spatial_layer::fixture);
+    if (ecs::body_box_of(*world_, chest) == nullptr) {
+        log::warn(drops_lc, "chest prefab '{}' has no solid collider box, the chest stands without collision", prefab);
+    } else {
+        unseated_.push_back(chest);
     }
     world_->system<interaction_system>().offer(chest);
 }

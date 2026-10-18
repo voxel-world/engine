@@ -3,14 +3,22 @@ module vw.world;
 import std;
 import vw.core;
 import vw.asset;
+import vw.physics;
 
 namespace vw::ecs {
 
 namespace {
 
+constexpr float32 fixture_edge = 0.01f;
+
 auto fresh_occupancy_serial() -> uint64 {
     static std::atomic<uint64> grids_made{1};
     return grids_made.fetch_add(1) << 32;
+}
+
+auto overlaps(const vec3f& low_a, const vec3f& high_a, const vec3f& low_b, const vec3f& high_b) -> bool {
+    return low_a.x < high_b.x && low_b.x < high_a.x && low_a.y < high_b.y && low_b.y < high_a.y &&
+        low_a.z < high_b.z && low_b.z < high_a.z;
 }
 
 }  // namespace
@@ -66,6 +74,7 @@ auto world_grid::set_voxel(
             renew_seam_(cc + offset_of(face));
         }
     }
+    check_support_near_(std::span{&cc, 1});
 }
 
 // см. docs/world.md#шов-после-правки
@@ -147,6 +156,7 @@ auto world_grid::fill_voxels(
     for (const vec3i cc : seams) {
         renew_seam_(cc);
     }
+    check_support_near_(touched);
     return written;
 }
 
@@ -218,6 +228,10 @@ auto world_grid::cell_at(
         if (!own.is_empty()) {
             return cell{.kind = occupant_kind::terrain, .look = own};
         }
+        if (holder->fixture_at(world_to_local_coord(at * world_units_per_voxel_) / world_units_per_voxel_) !=
+            invalid_entity) {
+            return cell{.kind = occupant_kind::fixture};
+        }
     }
 
     const vec3i support = at - vec3i{0, 1, 0};
@@ -250,6 +264,9 @@ auto world_grid::plant_cover(
     if (here->kind == occupant_kind::terrain) {
         return std::unexpected{"the cell is taken by terrain"};
     }
+    if (here->kind == occupant_kind::fixture) {
+        return std::unexpected{"the cell is taken by a fixture"};
+    }
     const auto below = cell_at(at - vec3i{0, 1, 0});
     if (!below || below->kind != occupant_kind::terrain) {
         return std::unexpected{"there is no ground under the cell"};
@@ -273,8 +290,289 @@ auto world_grid::clear_cell(
         case occupant_kind::flower:
             set_cover_(at - vec3i{0, 1, 0}, 0);
             break;
+        case occupant_kind::fixture:
+            break_fixture_(fixture_at(at));
+            break;
         case occupant_kind::empty:
             break;
+    }
+}
+
+// см. docs/world.md#мебель-в-чанке
+auto world_grid::seat_fixture(
+    entity owner
+) -> bool {
+    auto& reg            = world_->registry();
+    auto* fixture        = reg.try_get<fixture_component>(owner);
+    const auto* collider = reg.try_get<collider_component>(owner);
+    const auto* placed   = reg.try_get<transform_component>(owner);
+    if (fixture == nullptr || collider == nullptr || placed == nullptr || fixture->broken_) {
+        return false;
+    }
+    if (fixture->seated_) {
+        return true;
+    }
+
+    fixture_entry entry{.owner = owner};
+    const quat turn    = placed->get_rotation();
+    const vec3f scale  = placed->get_scale();
+    const mat4f turned = math::rotation_matrix(turn);
+    for (const collider_box& box : collider->get_boxes()) {
+        if (!has_flag(box.flags, collider_flags::solid)) {
+            continue;
+        }
+        const physics::oriented_box made{
+            .center = placed->get_position() +
+                (turned * vec3f{box.position.x * scale.x, box.position.y * scale.y, box.position.z * scale.z}),
+            .axes = physics::axes_of(turn * box.rotation),
+            .half = vec3f{box.size.x * scale.x, box.size.y * scale.y, box.size.z * scale.z} * 0.5f,
+        };
+        const spatial::aabb bounds = physics::bounds_of(made);
+        entry.low  = entry.boxes.empty() ? bounds.min : math::min(entry.low, bounds.min);
+        entry.high = entry.boxes.empty() ? bounds.max : math::max(entry.high, bounds.max);
+        entry.boxes.push_back(made);
+    }
+    if (entry.boxes.empty()) {
+        return false;
+    }
+
+    const auto unit  = static_cast<float32>(world_units_per_voxel_);
+    const auto below = [&](float32 at) { return static_cast<int32>(std::floor(at / unit)); };
+    entry.under_low  = {below(entry.low.x + fixture_edge), below(entry.low.y - fixture_edge), below(entry.low.z + fixture_edge)};
+    entry.under_high = {below(entry.high.x - fixture_edge), entry.under_low.y, below(entry.high.z - fixture_edge)};
+
+    const vec3i middle{
+        below((entry.low.x + entry.high.x) * 0.5f), entry.under_low.y, below((entry.low.z + entry.high.z) * 0.5f)
+    };
+    const vec3i anchor_coord = world_to_chunk_coord(middle * world_units_per_voxel_);
+    if (!column_chunks_.contains(vec2i{anchor_coord.x, anchor_coord.z})) {
+        return false;
+    }
+    vec3i coord = anchor_coord;
+    if (!chunks_.contains(coord)) {
+        coord = world_to_chunk_coord((middle + vec3i{0, 1, 0}) * world_units_per_voxel_);
+    }
+    chunk* holder = get_chunk(coord);
+    if (holder == nullptr) {
+        return false;
+    }
+
+    const auto* layered = reg.try_get<spatial_component>(owner);
+    entry.layer = static_cast<physics::layer_mask>(layered != nullptr ? layered->get_layer() : spatial_layer::fixture);
+    cover_cells_(entry, std::nullopt);
+    holder->seat_fixture(std::move(entry));
+    fixture->chunk_  = coord;
+    fixture->seated_ = true;
+    note_occupancy_change_({.chunk = coord});
+    check_support_near_(std::span{&coord, 1});
+    return true;
+}
+
+auto world_grid::unseat_fixture(
+    entity owner
+) -> void {
+    auto* fixture = world_->registry().try_get<fixture_component>(owner);
+    if (fixture == nullptr || !fixture->seated_) {
+        return;
+    }
+    fixture->seated_ = false;
+    chunk* holder    = get_chunk(fixture->chunk_);
+    if (holder == nullptr) {
+        return;
+    }
+    if (const auto gone = holder->unseat_fixture(owner)) {
+        uncover_cells_(*gone);
+        note_occupancy_change_({.chunk = fixture->chunk_});
+    }
+}
+
+auto world_grid::fixture_at(
+    vec3i at
+) const -> entity {
+    const chunk* holder = chunk_holding_(at);
+    return holder != nullptr
+        ? holder->fixture_at(world_to_local_coord(at * world_units_per_voxel_) / world_units_per_voxel_)
+        : invalid_entity;
+}
+
+auto world_grid::take_broken_fixtures() -> std::vector<entity> {
+    return std::exchange(broken_fixtures_, {});
+}
+
+// см. docs/world.md#вырезка
+auto world_grid::carve(
+    vec3i low, vec3i high
+) -> uint32 {
+    const auto unit = static_cast<float32>(world_units_per_voxel_);
+    const vec3f from{static_cast<float32>(low.x) * unit, static_cast<float32>(low.y) * unit, static_cast<float32>(low.z) * unit};
+    const vec3f to{
+        static_cast<float32>(high.x + 1) * unit, static_cast<float32>(high.y + 1) * unit,
+        static_cast<float32>(high.z + 1) * unit
+    };
+    const vec3i first = world_to_chunk_coord(low * world_units_per_voxel_) - vec3i{1, 1, 1};
+    const vec3i last  = world_to_chunk_coord(high * world_units_per_voxel_) + vec3i{1, 1, 1};
+    std::vector<entity> struck;
+    for (int32 cy = first.y; cy <= last.y; ++cy) {
+        for (int32 cz = first.z; cz <= last.z; ++cz) {
+            for (int32 cx = first.x; cx <= last.x; ++cx) {
+                const chunk* holder = find_chunk({cx, cy, cz});
+                if (holder == nullptr) {
+                    continue;
+                }
+                for (const fixture_entry& entry : holder->get_fixtures()) {
+                    if (overlaps(entry.low, entry.high, from, to)) {
+                        struck.push_back(entry.owner);
+                    }
+                }
+            }
+        }
+    }
+    for (const entity owner : struck) {
+        break_fixture_(owner);
+    }
+    return fill_voxels(low, high, voxels::air);
+}
+
+auto world_grid::cells_of_(
+    const fixture_entry& entry
+) const -> std::pair<vec3i, vec3i> {
+    const auto unit = static_cast<float32>(world_units_per_voxel_);
+    const auto cell = [&](const vec3f& at) {
+        return vec3i{
+            static_cast<int32>(std::floor(at.x / unit)), static_cast<int32>(std::floor(at.y / unit)),
+            static_cast<int32>(std::floor(at.z / unit))
+        };
+    };
+    const vec3f edge{fixture_edge, fixture_edge, fixture_edge};
+    return {cell(entry.low + edge), cell(entry.high - edge)};
+}
+
+auto world_grid::cover_cells_(
+    const fixture_entry& entry, std::optional<vec3i> only_chunk
+) -> void {
+    const auto [low, high] = cells_of_(entry);
+    for (int32 y = low.y; y <= high.y; ++y) {
+        for (int32 z = low.z; z <= high.z; ++z) {
+            for (int32 x = low.x; x <= high.x; ++x) {
+                const vec3i at{x, y, z};
+                const vec3i coord = world_to_chunk_coord(at * world_units_per_voxel_);
+                if (only_chunk && coord != *only_chunk) {
+                    continue;
+                }
+                if (chunk* holder = get_chunk(coord)) {
+                    holder->cover(world_to_local_coord(at * world_units_per_voxel_) / world_units_per_voxel_, entry.owner);
+                }
+            }
+        }
+    }
+}
+
+auto world_grid::uncover_cells_(
+    const fixture_entry& entry
+) -> void {
+    const auto [low, high] = cells_of_(entry);
+    const vec3i first      = world_to_chunk_coord(low * world_units_per_voxel_);
+    const vec3i last       = world_to_chunk_coord(high * world_units_per_voxel_);
+    for (int32 cy = first.y; cy <= last.y; ++cy) {
+        for (int32 cz = first.z; cz <= last.z; ++cz) {
+            for (int32 cx = first.x; cx <= last.x; ++cx) {
+                if (chunk* holder = get_chunk({cx, cy, cz})) {
+                    holder->uncover(entry.owner);
+                }
+            }
+        }
+    }
+}
+
+auto world_grid::cover_from_neighbours_(
+    vec3i chunk_coord
+) -> void {
+    for (int32 dy = -1; dy <= 1; ++dy) {
+        for (int32 dz = -1; dz <= 1; ++dz) {
+            for (int32 dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0 && dz == 0) {
+                    continue;
+                }
+                const chunk* beside = find_chunk(chunk_coord + vec3i{dx, dy, dz});
+                if (beside == nullptr) {
+                    continue;
+                }
+                for (const fixture_entry& entry : beside->get_fixtures()) {
+                    cover_cells_(entry, chunk_coord);
+                }
+            }
+        }
+    }
+}
+
+// см. docs/world.md#опора-мебели
+auto world_grid::check_support_near_(
+    std::span<const vec3i> chunk_coords
+) -> void {
+    std::vector<vec3i> checked;
+    for (const vec3i coord : chunk_coords) {
+        for (const vec3i one : {coord, coord + vec3i{0, 1, 0}}) {
+            if (std::ranges::find(checked, one) == checked.end()) {
+                checked.push_back(one);
+            }
+        }
+    }
+    const auto solid_cell = [this](vec3i at) {
+        const chunk* holder = chunk_holding_(at);
+        return holder != nullptr &&
+            !holder->get_voxel(world_to_local_coord(at * world_units_per_voxel_) / world_units_per_voxel_).is_empty();
+    };
+    for (const vec3i coord : checked) {
+        chunk* holder = get_chunk(coord);
+        if (holder == nullptr || holder->get_fixtures().empty()) {
+            continue;
+        }
+        broken_scratch_.clear();
+        holder->check_support(solid_cell, broken_scratch_);
+        for (const fixture_entry& entry : broken_scratch_) {
+            note_broken_(entry, coord);
+        }
+    }
+}
+
+auto world_grid::break_fixture_(
+    entity owner
+) -> void {
+    const auto* fixture = world_->registry().try_get<fixture_component>(owner);
+    if (fixture == nullptr || !fixture->seated_) {
+        return;
+    }
+    const vec3i coord = fixture->chunk_;
+    chunk* holder     = get_chunk(coord);
+    if (holder == nullptr) {
+        return;
+    }
+    if (const auto gone = holder->unseat_fixture(owner)) {
+        note_broken_(*gone, coord);
+    }
+}
+
+auto world_grid::note_broken_(
+    const fixture_entry& entry, vec3i chunk_coord
+) -> void {
+    uncover_cells_(entry);
+    if (auto* fixture = world_->registry().try_get<fixture_component>(entry.owner)) {
+        fixture->seated_ = false;
+        fixture->broken_ = true;
+    }
+    broken_fixtures_.push_back(entry.owner);
+    note_occupancy_change_({.chunk = chunk_coord});
+    const auto [low, high] = cells_of_(entry);
+    const vec3i first      = world_to_chunk_coord(low * world_units_per_voxel_);
+    const vec3i last       = world_to_chunk_coord((high + vec3i{0, 1, 0}) * world_units_per_voxel_);
+    for (int32 cy = first.y; cy <= last.y; ++cy) {
+        for (int32 cz = first.z; cz <= last.z; ++cz) {
+            for (int32 cx = first.x; cx <= last.x; ++cx) {
+                if (const vec3i over{cx, cy, cz}; over != chunk_coord && chunks_.contains(over)) {
+                    note_occupancy_change_({.chunk = over});
+                }
+            }
+        }
     }
 }
 
@@ -417,6 +715,7 @@ auto world_grid::place_chunk(
         ++drawn_chunks_;
     }
     note_occupancy_change_({.chunk = chunk_coord});
+    cover_from_neighbours_(chunk_coord);
 
     return it->second.get();
 }
@@ -440,6 +739,13 @@ auto world_grid::unload_column(
             }
             if (it->second->is_drawn()) {
                 --drawn_chunks_;
+            }
+            std::vector<entity> owners;
+            for (const fixture_entry& entry : it->second->get_fixtures()) {
+                owners.push_back(entry.owner);
+            }
+            for (const entity owner : owners) {
+                unseat_fixture(owner);
             }
             chunks_.erase(it);
             note_occupancy_change_({.chunk = chunk_coord});

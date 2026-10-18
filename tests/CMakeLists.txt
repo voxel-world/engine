@@ -174,6 +174,7 @@ add_executable(world_tests
     world/scene_serial.test.cpp
     world/component_codec.test.cpp
     world/collider.test.cpp
+    world/fixture.test.cpp
     world/structure.test.cpp
     world/variant.test.cpp
     world/variant_subtree.test.cpp

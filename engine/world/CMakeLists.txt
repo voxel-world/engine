@@ -16,6 +16,7 @@ target_sources(vw_world
             src/components/physics_components.cppm
             src/components/socket_component.cppm
             src/components/collider_component.cppm
+            src/components/fixture_component.cppm
             src/components/animation_components.cppm
             src/components/variant_component.cppm
             src/components/structure_components.cppm

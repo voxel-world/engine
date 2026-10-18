@@ -80,7 +80,9 @@ chunk::chunk(
     , ent_(other.ent_)
     , volume_(std::move(other.volume_))
     , fill_(other.fill_)
-    , known_neighbors_(other.known_neighbors_) {
+    , known_neighbors_(other.known_neighbors_)
+    , fixtures_(std::move(other.fixtures_))
+    , covered_(std::move(other.covered_)) {
     other.world_ = nullptr;
     other.ent_   = invalid_entity;
 }
@@ -99,6 +101,8 @@ auto chunk::operator=(
         volume_          = std::move(other.volume_);
         fill_            = other.fill_;
         known_neighbors_ = other.known_neighbors_;
+        fixtures_        = std::move(other.fixtures_);
+        covered_         = std::move(other.covered_);
         other.world_ = nullptr;
         other.ent_   = invalid_entity;
     }
@@ -216,6 +220,99 @@ auto chunk::known_neighbors() const -> uint8 {
 
 auto chunk::set_known_neighbors(uint8 mask) -> void {
     known_neighbors_ = mask;
+}
+
+auto chunk::seat_fixture(
+    fixture_entry entry
+) -> void {
+    if (world_ == nullptr) {
+        return;
+    }
+    auto& physics = world_->system<physics_system>();
+    entry.bodies.clear();
+    for (const physics::oriented_box& box : entry.boxes) {
+        entry.bodies.push_back(physics.add_fixed_box(entry.owner, box, entry.layer));
+    }
+    fixtures_.push_back(std::move(entry));
+}
+
+auto chunk::release_bodies_(
+    fixture_entry& entry
+) -> void {
+    if (world_ != nullptr) {
+        auto& physics = world_->system<physics_system>();
+        for (const physics::body_id body : entry.bodies) {
+            physics.remove_fixed_box(body);
+        }
+    }
+    entry.bodies.clear();
+}
+
+auto chunk::unseat_fixture(
+    entity owner
+) -> std::optional<fixture_entry> {
+    const auto found = std::ranges::find(fixtures_, owner, &fixture_entry::owner);
+    if (found == fixtures_.end()) {
+        return std::nullopt;
+    }
+    fixture_entry gone = std::move(*found);
+    fixtures_.erase(found);
+    release_bodies_(gone);
+    return gone;
+}
+
+auto chunk::get_fixtures() const -> std::span<const fixture_entry> {
+    return fixtures_;
+}
+
+// см. docs/world.md#опора-мебели
+auto chunk::check_support(
+    const std::function<bool(vec3i)>& solid_cell, std::vector<fixture_entry>& broken
+) -> void {
+    const auto stands = [&](const fixture_entry& entry) {
+        for (int32 z = entry.under_low.z; z <= entry.under_high.z; ++z) {
+            for (int32 x = entry.under_low.x; x <= entry.under_high.x; ++x) {
+                if (solid_cell({x, entry.under_low.y, z})) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    for (auto it = fixtures_.begin(); it != fixtures_.end();) {
+        if (stands(*it)) {
+            ++it;
+            continue;
+        }
+        release_bodies_(*it);
+        broken.push_back(std::move(*it));
+        it = fixtures_.erase(it);
+    }
+}
+
+auto chunk::fixture_at(
+    vec3i local
+) const -> entity {
+    for (const auto& [at, owner] : covered_) {
+        if (at == local) {
+            return owner;
+        }
+    }
+    return invalid_entity;
+}
+
+auto chunk::cover(
+    vec3i local, entity owner
+) -> void {
+    if (fixture_at(local) == invalid_entity) {
+        covered_.emplace_back(local, owner);
+    }
+}
+
+auto chunk::uncover(
+    entity owner
+) -> void {
+    std::erase_if(covered_, [&](const std::pair<vec3i, entity>& one) { return one.second == owner; });
 }
 
 }  // namespace vw::ecs

@@ -62,6 +62,11 @@ public:
     auto drive_box(entity owner, std::size_t slot, const physics::oriented_box& box, spatial_layer_mask layer)
         -> void;
     auto push_around(const vec3f& centre, float32 radius, float32 speed) -> void;
+
+    // см. docs/world.md#мебель-в-чанке
+    auto add_fixed_box(entity owner, const physics::oriented_box& box, physics::layer_mask layer)
+        -> physics::body_id;
+    auto remove_fixed_box(physics::body_id body) -> void;
     auto set_spin(entity ent, const vec3f& spin) -> void;
 
     [[nodiscard]] auto solver_tuning() -> physics::solver_tuning& {
@@ -125,6 +130,11 @@ private:
         bool grounded = false;
     };
 
+    struct met_box final {
+        vec3f center;
+        vec3f half;
+    };
+
     [[nodiscard]] auto resolve_box_voxel(vec3f center, const vec3f& half_extents,
                                          vec3f& velocity) const -> collision_result;
     [[nodiscard]] auto ride_footing_(
@@ -156,6 +166,7 @@ private:
     };
     [[nodiscard]] static auto shape_of_(const collider_component& collider) -> std::optional<body_shape>;
     [[nodiscard]] auto body_shape_of_(entity ent) const -> std::optional<body_shape>;
+    [[nodiscard]] auto met_box_of_(physics::body_id body) const -> std::optional<met_box>;
     auto refit_body_(entity ent, const vec3f& position, const body_shape& col) -> void;
     auto drop_body_(entity ent) -> void;
     auto gather_bodies_(const spatial::aabb& bounds, spatial_layer_mask layers) -> void;

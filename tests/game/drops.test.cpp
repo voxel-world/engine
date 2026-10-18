@@ -177,9 +177,40 @@ struct field : yard {
     [[nodiscard]] auto settled_chest(const vec3f& above) -> ecs::entity {
         const auto [root, lid] = chest();
         world.system<ecs::transform_system>().modify(root).set_position(above);
-        run_for(2.0F);
-        REQUIRE(body_of(root).is_grounded());
+        world.system<game::surface_placement_system>().place(root, {above.x, above.z}, 1.0F);
+        run_for(0.5F);
+        REQUIRE(world.get<ecs::fixture_component>(root).is_seated());
         return root;
+    }
+
+    [[nodiscard]] auto floor_at(float32 x, float32 z) -> float32 {
+        const auto& grid  = *world.system<ecs::world_grid_system>().grid();
+        const int32 voxel = grid.world_units_per_voxel();
+        const auto top    = grid.get_surface_voxel_y(
+            static_cast<int32>(std::floor(x / static_cast<float32>(voxel))),
+            static_cast<int32>(std::floor(z / static_cast<float32>(voxel)))
+        );
+        REQUIRE(top.has_value());
+        return static_cast<float32>((*top + 1) * voxel);
+    }
+
+    [[nodiscard]] auto fixture(float32 x, float32 z, const vec3f& size) -> ecs::entity {
+        const auto made = world.create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
+        world.modify(made).with(ecs::collider_component{{
+            ecs::collider_box{
+                .name = "body", .position = {0.0F, size.y * 0.5F, 0.0F}, .size = size, .flags = ecs::collider_flags::solid
+            },
+        }});
+        world.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::fixture);
+        world.system<ecs::transform_system>().modify(made).set_position({x, floor_at(x, z), z});
+        world.modify(made).with<ecs::fixture_component>();
+        tick();
+        REQUIRE(world.get<ecs::fixture_component>(made).is_seated());
+        return made;
     }
 
     [[nodiscard]] auto walker(const vec3f& at) -> ecs::entity {
@@ -1026,9 +1057,11 @@ TEST_CASE("a chest covers its lid with a solid box, stops a walker and holds one
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
     const vec3f ground = place.place_of(chest);
-    const auto& box    = place.world.get<ecs::collider_component>(chest);
-    CHECK_FALSE(box.is_passable());
+    CHECK(ground.y == Catch::Approx(place.floor_at(40.0F, 24.0F)));
+    CHECK_FALSE(place.world.has<ecs::rigid_body_component>(chest));
+    const auto& box = place.world.get<ecs::collider_component>(chest);
     REQUIRE(box.get_body() != nullptr);
+    CHECK(ecs::has_flag(box.get_body()->flags, ecs::collider_flags::solid));
     CHECK(box.get_body()->size.x == Catch::Approx(15.0F));
     CHECK(box.get_body()->size.y == Catch::Approx(11.0F));
     CHECK(box.get_body()->size.z == Catch::Approx(11.0F));
@@ -1061,21 +1094,70 @@ TEST_CASE("a thing thrown onto a chest lies on its lid", "[game][drops]") {
 }
 
 // см. docs/ENGINE.md#сундук
-TEST_CASE("a chest falls when the ground under it is gone", "[game][drops]") {
+TEST_CASE("a chest breaks when the ground under it is gone, spills what it held, and what lay on it falls", "[game][drops]") {
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
     const vec3f ground = place.place_of(chest);
-    auto& grid         = *place.world.system<ecs::world_grid_system>().grid();
-    const int32 voxel  = grid.world_units_per_voxel();
-    const auto cell    = [&](float32 units) { return static_cast<int32>(std::floor(units / static_cast<float32>(voxel))); };
+    const auto opener  = place.taker(ground + vec3f{-60.0F, 0.0F, 0.0F});
+    REQUIRE(place.drops().open(opener, chest));
+    place.drops().close(chest);
+    const std::size_t held = place.held_in(chest).size();
+    const auto thing       = place.drops().drop(ground + vec3f{0.0F, 30.0F, 0.0F}, place.thing("helmet_heavy_1"));
+    place.run_for(2.0F);
+    REQUIRE(place.place_of(thing).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
+
+    auto& grid        = *place.world.system<ecs::world_grid_system>().grid();
+    const int32 voxel = grid.world_units_per_voxel();
+    const auto cell   = [&](float32 units) { return static_cast<int32>(std::floor(units / static_cast<float32>(voxel))); };
     for (int32 x = cell(ground.x - 8.0F); x <= cell(ground.x + 8.0F); ++x) {
         for (int32 z = cell(ground.z - 6.0F); z <= cell(ground.z + 6.0F); ++z) {
             grid.set_voxel({x * voxel, cell(ground.y - 1.0F) * voxel, z * voxel}, voxels::air);
         }
     }
     place.run_for(2.0F);
-    CHECK(place.body_of(chest).is_grounded());
-    CHECK(place.place_of(chest).y == Catch::Approx(ground.y - static_cast<float32>(voxel)).margin(0.5F));
+    CHECK_FALSE(place.world.registry().alive(chest));
+    CHECK(place.lying().size() == held + 1);
+    CHECK(place.place_of(thing).y < ground.y);
+}
+
+// см. docs/world.md#мебель-в-чанке
+TEST_CASE("a fixture smaller than a cell and one wider than two cells meet bodies by their own box", "[game][drops]") {
+    field place;
+    const auto small    = place.fixture(44.0F, 28.0F, {4.0F, 6.0F, 4.0F});
+    const vec3f post    = place.place_of(small);
+    const auto walker   = place.walker(post - vec3f{30.0F, 0.0F, 0.0F});
+    auto& physics       = place.world.system<ecs::physics_system>();
+    for (float32 elapsed = 0.0F; elapsed < 1.5F; elapsed += tick_seconds) {
+        physics.modify(walker).set_velocity({60.0F, place.body_of(walker).get_velocity().y, 0.0F});
+        place.tick();
+    }
+    CHECK(place.place_of(walker).x == Catch::Approx(post.x - 7.0F).margin(0.5F));
+
+    const auto wide  = place.fixture(124.0F, 28.0F, {20.0F, 6.0F, 20.0F});
+    const vec3f base = place.place_of(wide);
+    const auto thing = place.drops().drop(base + vec3f{0.0F, 30.0F, 0.0F}, place.thing("helmet_heavy_1"));
+    place.run_for(2.0F);
+    CHECK(place.body_of(thing).is_grounded());
+    CHECK(place.place_of(thing).y == Catch::Approx(base.y + 6.0F).margin(1.0F));
+}
+
+// см. docs/ENGINE.md#поиск-пути
+TEST_CASE("a path that ran straight goes around a chest set down across it", "[game][drops][path]") {
+    field place;
+    const auto& grid = *place.world.system<ecs::world_grid_system>().grid();
+    game::path_search search;
+    const game::walker_shape walker;
+    const vec3f from{-40.0F, place.floor_at(-40.0F, 24.0F), 24.0F};
+    const vec3f to{120.0F, place.floor_at(120.0F, 24.0F), 24.0F};
+    REQUIRE(search.walks_straight(grid, walker, from, to));
+
+    static_cast<void>(place.settled_chest({40.0F, 200.0F, 24.0F}));
+    CHECK_FALSE(search.walks_straight(grid, walker, from, to));
+    std::vector<vec3f> path;
+    REQUIRE(search.find(grid, walker, from, to, path) == game::path_outcome::reached);
+    for (const vec3f& step : path) {
+        CHECK((std::abs(step.x - 40.0F) > 7.5F || std::abs(step.z - 24.0F) > 5.5F));
+    }
 }
 
 namespace {

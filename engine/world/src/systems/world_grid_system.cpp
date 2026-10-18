@@ -71,6 +71,7 @@ auto world_grid_system::shutdown() -> void {
 }
 
 auto world_grid_system::update(float32) -> void {
+    seat_fixtures_();
     if (!columns_.grid || !columns_.loader) {
         return;
     }
@@ -100,6 +101,18 @@ auto world_grid_system::update(float32) -> void {
     }
 
     reg.clear_requested<world_view_component>();
+}
+
+// см. docs/world.md#мебель-в-чанке
+auto world_grid_system::seat_fixtures_() -> void {
+    if (!columns_.grid) {
+        return;
+    }
+    world_->registry().for_each<fixture_component>([&](entity ent, const fixture_component& fixture) {
+        if (!fixture.is_seated() && !fixture.is_broken()) {
+            static_cast<void>(columns_.grid->seat_fixture(ent));
+        }
+    });
 }
 
 auto world_grid_system::run_layer_(

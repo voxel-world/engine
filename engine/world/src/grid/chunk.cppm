@@ -6,9 +6,22 @@ import std;
 import vw.core;
 import vw.asset;
 import vw.ecs;
+import vw.physics;
 import :light;
 
 export namespace vw::ecs {
+
+// см. docs/world.md#мебель-в-чанке
+struct fixture_entry final {
+    entity owner;
+    std::vector<physics::oriented_box> boxes;
+    vec3f low{};
+    vec3f high{};
+    vec3i under_low{};
+    vec3i under_high{};
+    physics::layer_mask layer = 0;
+    std::vector<physics::body_id> bodies;
+};
 
 class chunk {
 public:
@@ -55,8 +68,22 @@ public:
 
     auto set_known_neighbors(uint8 mask) -> void;
 
+    // см. docs/world.md#мебель-в-чанке
+    auto seat_fixture(fixture_entry entry) -> void;
+    auto unseat_fixture(entity owner) -> std::optional<fixture_entry>;
+    [[nodiscard]] auto get_fixtures() const -> std::span<const fixture_entry>;
+
+    // см. docs/world.md#опора-мебели
+    auto check_support(const std::function<bool(vec3i)>& solid_cell, std::vector<fixture_entry>& broken)
+        -> void;
+
+    [[nodiscard]] auto fixture_at(vec3i local) const -> entity;
+    auto cover(vec3i local, entity owner) -> void;
+    auto uncover(entity owner) -> void;
+
 private:
     auto create_entity_() -> void;
+    auto release_bodies_(fixture_entry& entry) -> void;
 
     world* world_;
     vec3i coord_{};
@@ -65,6 +92,8 @@ private:
     std::shared_ptr<asset::chunk_volume> volume_;
     asset::model_fill fill_ = asset::model_fill::mixed;
     uint8 known_neighbors_  = 0;
+    std::vector<fixture_entry> fixtures_;
+    std::vector<std::pair<vec3i, entity>> covered_;
 };
 
 }  // namespace vw::ecs

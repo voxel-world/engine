@@ -45,6 +45,7 @@ enum class occupant_kind : uint8 {
     terrain,
     grass,
     flower,
+    fixture,
 };
 
 struct cell_traits {
@@ -60,6 +61,8 @@ struct cell_traits {
     switch (kind) {
         case occupant_kind::terrain:
             return {.solid = true, .opaque = true, .shades = true};
+        case occupant_kind::fixture:
+            return {.solid = true};
         case occupant_kind::empty:
         case occupant_kind::grass:
         case occupant_kind::flower:

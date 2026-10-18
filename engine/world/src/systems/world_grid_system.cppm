@@ -60,6 +60,14 @@ public:
     auto update(float32 dt) -> void;
     auto shutdown() -> void;
 
+    template <typename C>
+        requires std::same_as<C, fixture_component>
+    auto on_remove(entity e) -> void {
+        if (columns_.grid) {
+            columns_.grid->unseat_fixture(e);
+        }
+    }
+
     [[nodiscard]] auto get_stats() const -> const world_grid_system_stats&;
     [[nodiscard]] auto get_loader_stats() const -> column_gen_stats;
 
@@ -95,6 +103,7 @@ private:
         std::vector<vec2i> ready_columns;
     };
 
+    auto seat_fixtures_() -> void;
     auto process_dirty_entity_(entity ent) -> bool;
     auto process_dirty_entities_() -> bool;
     auto stage_completed_columns_(column_layer& layer) -> void;
