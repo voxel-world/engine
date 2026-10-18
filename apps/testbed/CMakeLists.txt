@@ -24,6 +24,7 @@ target_sources(${PROJECT_NAME}
             src/scenes/particle_storm.cppm
             src/scenes/lod_probe.cppm
             src/scenes/animated_crowd.cppm
+            src/scenes/physics_pile.cppm
             src/scenes/terrain_lab.cppm
     PRIVATE
         src/main.cpp
@@ -43,6 +44,7 @@ target_sources(${PROJECT_NAME}
         src/scenes/particle_storm.cpp
         src/scenes/lod_probe.cpp
         src/scenes/animated_crowd.cpp
+        src/scenes/physics_pile.cpp
         src/scenes/terrain_lab.cpp
 )
 

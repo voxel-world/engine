@@ -8,6 +8,7 @@ export import :scenes.blob_shadows;
 export import :scenes.particle_storm;
 export import :scenes.lod_probe;
 export import :scenes.animated_crowd;
+export import :scenes.physics_pile;
 export import :scenes.terrain_lab;
 
 import std;
