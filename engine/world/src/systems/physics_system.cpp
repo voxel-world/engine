@@ -112,7 +112,8 @@ auto physics_system::refit_body_(
     auto shape          = physics::upright_box(position + col.offset - half, position + col.offset + half);
     const auto* placed  = world_->registry().try_get<spatial_component>(ent);
     // см. docs/physics-plan.md#4-вращение
-    if (world_->registry().try_get<loose_body_component>(ent) != nullptr) {
+    if (world_->registry().try_get<loose_body_component>(ent) != nullptr ||
+        world_->registry().try_get<rigid_body_component>(ent) == nullptr) {
         if (const auto* turned = world_->registry().try_get<transform_component>(ent)) {
             shape.axes   = physics::axes_of(turned->get_rotation());
             shape.center = position + shape.axes[0] * col.offset.x + shape.axes[1] * col.offset.y +

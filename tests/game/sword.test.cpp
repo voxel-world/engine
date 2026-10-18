@@ -1986,7 +1986,7 @@ TEST_CASE("the stunning shot leaves what it wounds dazed for five seconds", "[ga
     duel d{false};
     archer(d);
     without_luck(d);
-    const auto skeleton = undead_ahead(d, 80.0F);
+    const auto skeleton = undead_ahead(d, 60.0F);
     d.f.run_for(0.3F);
 
     d.f.tap(keys::E);

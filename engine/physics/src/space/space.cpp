@@ -402,7 +402,7 @@ auto space::ray_through_voxels_(
 }
 
 auto space::ray_through_bodies_(
-    const vec3f& from, const vec3f& to, layer_mask layers
+    const vec3f& from, const vec3f& to, layer_mask layers, const body_filter* counts
 ) const -> std::optional<query_hit> {
     const vec3f path = to - from;
     if (seen_stamp_.size() < slots_.size()) {
@@ -426,7 +426,8 @@ auto space::ray_through_bodies_(
                 }
                 seen_stamp_[index] = stamp_;
                 const slot& one    = slots_[index];
-                if ((one.layer & layers) == 0) {
+                if ((one.layer & layers) == 0 ||
+                    (counts != nullptr && !(*counts)({.index = index, .generation = one.generation}))) {
                     continue;
                 }
                 const auto crossed = box_crossed(one.box, from, to);
@@ -448,7 +449,19 @@ auto space::ray_through_bodies_(
 auto space::cast_ray(
     const voxel_field* voxels, const vec3f& from, const vec3f& to, layer_mask layers
 ) const -> std::optional<query_hit> {
-    auto hit = ray_through_bodies_(from, to, layers);
+    return cast_ray_(voxels, from, to, layers, nullptr);
+}
+
+auto space::cast_ray(
+    const voxel_field* voxels, const vec3f& from, const vec3f& to, layer_mask layers, const body_filter& counts
+) const -> std::optional<query_hit> {
+    return cast_ray_(voxels, from, to, layers, &counts);
+}
+
+auto space::cast_ray_(
+    const voxel_field* voxels, const vec3f& from, const vec3f& to, layer_mask layers, const body_filter* counts
+) const -> std::optional<query_hit> {
+    auto hit = ray_through_bodies_(from, to, layers, counts);
     if (voxels != nullptr) {
         const auto ground = ray_through_voxels_(*voxels, from, to);
         if (ground && (!hit || ground->share < hit->share)) {
@@ -461,11 +474,30 @@ auto space::cast_ray(
 auto space::sweep(
     const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers, body_id ignored
 ) const -> std::optional<query_hit> {
+    return sweep_(voxels, box, motion, layers, ignored, nullptr);
+}
+
+auto space::sweep(
+    const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers,
+    const body_filter& counts
+) const -> std::optional<query_hit> {
+    return sweep_(voxels, box, motion, layers, {}, &counts);
+}
+
+auto space::sweep_(
+    const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers, body_id ignored,
+    const body_filter* counts
+) const -> std::optional<query_hit> {
     const oriented_box moving = shrunk(box, resting_skin);
     const spatial::aabb swept = joined(bounds_of(moving), bounds_of(moved(moving, motion)));
     gather_(swept, layers);
     if (ignored.is_valid()) {
         std::erase(gathered_, ignored.index);
+    }
+    if (counts != nullptr) {
+        std::erase_if(gathered_, [&](uint32 index) {
+            return !(*counts)({.index = index, .generation = slots_[index].generation});
+        });
     }
     std::erase_if(gathered_, [&](uint32 index) { return boxes_overlap(moving, slots_[index].box); });
     const bool sees_voxels = voxels != nullptr;

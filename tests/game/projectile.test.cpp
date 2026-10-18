@@ -7,6 +7,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 import vw.game;
 
 using namespace vw;
@@ -14,6 +15,8 @@ using namespace vw;
 namespace {
 
 constexpr float32 tick_seconds = 1.0F / 120.0F;
+constexpr int32 cell_units     = 4;
+constexpr int32 reach_columns  = 4;
 
 struct range {
     ecs::world world;
@@ -24,16 +27,64 @@ struct range {
     asset::asset_storage assets{parser, library};
     std::shared_ptr<asset::model> arrow;
     std::vector<game::projectile_hit> seen;
+    ecs::world_grid* grid = nullptr;
 
     range() {
         game::install_systems(world, assets);
         arrow = world.resource<asset::model_registry>().create_unnamed(1, 1, 8);
         arrow->fill(voxels::brown[5]);
         arrow->set_pivot({0.5F, 0.5F, 4.0F});
+
+        auto made = std::make_unique<ecs::world_grid>(world, cell_units);
+        grid      = made.get();
+        world.system<ecs::world_grid_system>().set_grid(std::move(made));
+        for (int32 x = -reach_columns; x <= reach_columns; ++x) {
+            for (int32 z = -reach_columns; z <= reach_columns; ++z) {
+                grid->register_column({x, z}, {-1, 0});
+            }
+        }
     }
 
     [[nodiscard]] auto shots() -> game::projectile_system& {
         return world.system<game::projectile_system>();
+    }
+
+    auto wall(const vec3f& at, const vec3i& size) -> void {
+        const vec3f half{
+            static_cast<float32>(size.x) * 0.5F, static_cast<float32>(size.y) * 0.5F,
+            static_cast<float32>(size.z) * 0.5F,
+        };
+        const auto cell = [](float32 units) {
+            return static_cast<int32>(std::floor(units / static_cast<float32>(cell_units)));
+        };
+        const vec3i low{cell(at.x - half.x), cell(at.y - half.y), cell(at.z - half.z)};
+        const vec3i high{cell(at.x + half.x) - 1, cell(at.y + half.y) - 1, cell(at.z + half.z) - 1};
+        const auto chunk = [](int32 at_cell) {
+            return at_cell >= 0 ? at_cell / ecs::chunk::size : ((at_cell + 1) / ecs::chunk::size) - 1;
+        };
+        for (int32 cy = chunk(low.y); cy <= chunk(high.y); ++cy) {
+            for (int32 cz = chunk(low.z); cz <= chunk(high.z); ++cz) {
+                for (int32 cx = chunk(low.x); cx <= chunk(high.x); ++cx) {
+                    if (!grid->has_chunk({cx, cy, cz})) {
+                        auto empty = world.resource<asset::model_registry>().create_unnamed(
+                            ecs::chunk::size, ecs::chunk::size, ecs::chunk::size
+                        );
+                        static_cast<void>(
+                            grid->place_chunk({cx, cy, cz}, std::make_shared<asset::chunk_volume>(empty))
+                        );
+                    }
+                }
+            }
+        }
+        REQUIRE(grid->fill_voxels(low, high, voxels::gray[9]) > 0);
+    }
+
+    [[nodiscard]] auto part(
+        const vec3f& at, const vec3i& size, ecs::entity owner = {}, game::body_zone zone = game::body_zone::torso
+    ) -> ecs::entity {
+        const auto ent = block(at, size, ecs::spatial_layer::character);
+        world.modify(ent).with(game::hurtbox_component{owner.is_valid() ? owner : ent, zone});
+        return ent;
     }
 
     [[nodiscard]] auto block(const vec3f& at, const vec3i& size, ecs::spatial_layer_mask layer)
@@ -122,7 +173,7 @@ TEST_CASE("an arrow flies in an arc: steady ahead, faster and faster down", "[ga
 TEST_CASE("an arrow sticks in the first voxel on its way and stays there", "[game][projectile]") {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
-    static_cast<void>(r.block({200.0F, 0.0F, 0.0F}, {8, 64, 64}, ecs::spatial_layer::terrain));
+    r.wall({200.0F, 0.0F, 0.0F}, {8, 64, 64});
     r.tick();
 
     const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {600.0F, 0.0F, 0.0F});
@@ -151,7 +202,7 @@ TEST_CASE("an arrow in a body is reported with its owner and travels with the bo
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     const auto archer = r.world.create().with<ecs::hierarchy_component>().get_entity();
-    const auto body   = r.block({0.0F, 0.0F, 150.0F}, {16, 32, 16}, ecs::spatial_layer::character);
+    const auto body   = r.part({0.0F, 0.0F, 150.0F}, {16, 32, 16});
     r.tick();
 
     const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, archer);
@@ -181,10 +232,10 @@ TEST_CASE("an arrow in a body is reported with its owner and travels with the bo
 TEST_CASE("an arrow passes through whoever loosed it, held things included", "[game][projectile]") {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
-    const auto archer = r.block({0.0F, 0.0F, 0.0F}, {16, 32, 16}, ecs::spatial_layer::character);
-    const auto held   = r.block({0.0F, 0.0F, 20.0F}, {4, 24, 4}, ecs::spatial_layer::character);
+    const auto archer = r.part({0.0F, 0.0F, 0.0F}, {16, 32, 16});
+    const auto held   = r.part({0.0F, 0.0F, 20.0F}, {4, 24, 4});
     r.world.system<ecs::hierarchy_system>().modify(held).set_parent(archer);
-    const auto wall = r.block({0.0F, 0.0F, 200.0F}, {64, 64, 8}, ecs::spatial_layer::terrain);
+    r.wall({0.0F, 0.0F, 200.0F}, {64, 64, 8});
     r.tick();
 
     const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 400.0F}, archer);
@@ -192,7 +243,8 @@ TEST_CASE("an arrow passes through whoever loosed it, held things included", "[g
 
     REQUIRE(r.world.get<game::projectile_component>(shot).is_stuck());
     REQUIRE(r.seen.size() == 1);
-    REQUIRE(r.seen.front().part == wall);
+    REQUIRE_FALSE(r.seen.front().target.is_valid());
+    REQUIRE(r.seen.front().point.z == Catch::Approx(196.0F).margin(0.01F));
     REQUIRE(r.at(shot).z > 150.0F);
 }
 
@@ -213,8 +265,11 @@ TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or i
     for (const bool in_body : {false, true}) {
         range r;
         r.shots().tuning().gravity_scale = 0.0F;
-        const ecs::spatial_layer_mask layer = in_body ? ecs::spatial_layer::character : ecs::spatial_layer::terrain;
-        static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, layer));
+        if (in_body) {
+            static_cast<void>(r.part({0.0F, 0.0F, 100.0F}, {64, 64, 8}));
+        } else {
+            r.wall({0.0F, 0.0F, 100.0F}, {64, 64, 8});
+        }
         r.tick();
 
         const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, {}, 0.0F);
@@ -243,7 +298,7 @@ TEST_CASE("an arrow kept in a body falls out of it after a while", "[game][proje
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     r.shots().tuning().stuck_seconds = 0.5F;
-    static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, ecs::spatial_layer::character));
+    static_cast<void>(r.part({0.0F, 0.0F, 100.0F}, {64, 64, 8}));
     r.tick();
 
     const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
@@ -270,7 +325,7 @@ TEST_CASE("an arrow kept in the ground has no time limit", "[game][projectile]")
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     r.shots().tuning().stuck_seconds = 0.2F;
-    static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, ecs::spatial_layer::terrain));
+    r.wall({0.0F, 0.0F, 100.0F}, {64, 64, 8});
     r.tick();
 
     const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
@@ -282,7 +337,7 @@ TEST_CASE("only so many arrows stay in bodies; the oldest fall out first", "[gam
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     r.shots().tuning().stuck_limit   = 3;
-    static_cast<void>(r.block({0.0F, 0.0F, 100.0F}, {64, 64, 8}, ecs::spatial_layer::character));
+    static_cast<void>(r.part({0.0F, 0.0F, 100.0F}, {64, 64, 8}));
     r.tick();
 
     std::vector<ecs::entity> loosed;
@@ -318,8 +373,8 @@ TEST_CASE("a stuck arrow has its head inside what it hit, however it is held", "
         const float32 length = 8.0F - held_at;
         REQUIRE(sink >= 3.0F);
 
-        static_cast<void>(r.block({0.0F, -100.0F, 0.0F}, {128, 16, 128}, ecs::spatial_layer::terrain));
-        const auto body = r.block({0.0F, 0.0F, 150.0F}, {16, 32, 16}, ecs::spatial_layer::character);
+        r.wall({0.0F, -100.0F, 0.0F}, {128, 16, 128});
+        const auto body = r.part({0.0F, 0.0F, 150.0F}, {16, 32, 16});
         r.tick();
 
         const float32 slant = std::sqrt(0.5F);
@@ -363,6 +418,7 @@ TEST_CASE("an item is hit only where its authored box says, whatever its model f
             .flags    = ecs::collider_flags::deals_hits,
         },
     }});
+    r.tick();
 
     const auto behind = r.shots().first_hit({-100.0F, 0.0F, 156.0F}, {100.0F, 0.0F, 156.0F}, {});
     REQUIRE_FALSE(behind.has_value());

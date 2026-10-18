@@ -9,8 +9,6 @@ import vw.world;
 namespace vw::game {
 namespace {
 
-constexpr log::log_category drops_lc{"drops"};
-
 auto carries_anything(const inventory_component& bag, const outfit_component& outfit) -> bool {
     const auto held = [](const std::optional<item>& one) { return one.has_value(); };
     if (std::ranges::any_of(bag.get_bag(), held)) {
@@ -53,23 +51,8 @@ auto drop_system::update(float32) -> void {
     }
     spill_fallen_();
     pick_up_kept_arrows_();
-    seat_chests_();
+    loosen_pinned_();
     spill_broken_chests_();
-}
-
-// см. docs/ENGINE.md#сундук
-auto drop_system::seat_chests_() -> void {
-    const auto& placement = world_->system<surface_placement_system>();
-    std::erase_if(unseated_, [&](ecs::entity chest) {
-        if (!world_->registry().alive(chest)) {
-            return true;
-        }
-        if (placement.is_waiting(chest)) {
-            return false;
-        }
-        world_->modify(chest).with<ecs::fixture_component>();
-        return true;
-    });
 }
 
 // см. docs/ENGINE.md#сундук
@@ -121,7 +104,7 @@ auto drop_system::pick_up_kept_arrows_() -> void {
             continue;
         }
         if (one.pinned) {
-            pin_(one.projectile, items.plain(one.kind));
+            pin_(one.projectile, items.plain(one.kind), one.cell);
         } else {
             static_cast<void>(drop(one.at, items.plain(one.kind)));
         }
@@ -129,7 +112,7 @@ auto drop_system::pick_up_kept_arrows_() -> void {
 }
 
 auto drop_system::pin_(
-    ecs::entity stuck, const item& thing
+    ecs::entity stuck, const item& thing, const vec3i& cell
 ) -> void {
     if (!world_->registry().alive(stuck) || !world_->has<projectile_component>(stuck)) {
         return;
@@ -138,7 +121,43 @@ auto drop_system::pin_(
     dropped_component lying;
     lying.thing_ = thing;
     world_->modify(stuck).with<dropped_component>(std::move(lying));
+
+    if (const auto* shape = world_->try_get<ecs::model_component>(stuck); shape != nullptr && shape->has_model()) {
+        const vec3i size = shape->get_model()->size();
+        const vec3f full{static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)};
+        if (!world_->has<ecs::collider_component>(stuck)) {
+            world_->modify(stuck).with<ecs::collider_component>();
+        }
+        world_->system<ecs::collider_system>().modify(stuck).set_body(full, (full * 0.5f) - shape->get_pivot());
+    }
+    world_->system<ecs::spatial_system>().modify(stuck).set_layer(ecs::spatial_layer::prop);
+    pinned_.push_back({.arrow = stuck, .cell = cell});
     world_->system<interaction_system>().offer(stuck);
+}
+
+// см. docs/ENGINE.md#стрела-остаётся
+auto drop_system::loosen_pinned_() -> void {
+    const auto* grid = world_->system<ecs::world_grid_system>().grid();
+    if (grid == nullptr || pinned_.empty() || pinned_serial_ == grid->occupancy_serial()) {
+        return;
+    }
+    pinned_serial_ = grid->occupancy_serial();
+    std::erase_if(pinned_, [&](const pinned_arrow& one) {
+        const auto* lying =
+            world_->registry().alive(one.arrow) ? world_->try_get<dropped_component>(one.arrow) : nullptr;
+        if (lying == nullptr) {
+            return true;
+        }
+        const auto held = grid->cell_at(one.cell);
+        if (!held || ecs::traits_of(held->kind).solid) {
+            return false;
+        }
+        const vec3f at   = world_->get<ecs::transform_component>(one.arrow).get_position();
+        const item thing = lying->thing_;
+        remove(one.arrow);
+        static_cast<void>(drop(at, thing));
+        return true;
+    });
 }
 
 auto drop_system::pick_up(
@@ -262,11 +281,6 @@ auto drop_system::make_chest(
     }
 
     world_->system<ecs::spatial_system>().modify(chest).set_layer(ecs::spatial_layer::fixture);
-    if (ecs::body_box_of(*world_, chest) == nullptr) {
-        log::warn(drops_lc, "chest prefab '{}' has no solid collider box, the chest stands without collision", prefab);
-    } else {
-        unseated_.push_back(chest);
-    }
     world_->system<interaction_system>().offer(chest);
 }
 

@@ -10,12 +10,9 @@ import vw.physics;
 namespace vw::game {
 namespace {
 
-constexpr uint32 most_flight_steps = 32;
-constexpr float32 thinnest_step   = 0.5f;
-
-constexpr ecs::spatial_layer_mask struck_layers =
-    ecs::spatial_layer::terrain | ecs::spatial_layer::character | ecs::spatial_layer::prop |
-    ecs::spatial_layer::fixture;
+constexpr auto struck_layers = static_cast<physics::layer_mask>(
+    ecs::spatial_layer::limb | ecs::spatial_layer::prop | ecs::spatial_layer::fixture
+);
 
 auto reversed(const quat& q) -> quat {
     return {-q.x, -q.y, -q.z, q.w};
@@ -71,142 +68,78 @@ auto projectile_system::first_hit(
     return first_hit_(from, to, ignored_owner, nullptr);
 }
 
+// см. docs/ENGINE.md#снаряды
+auto projectile_system::counts_(
+    physics::body_id body, ecs::entity shooter
+) const -> bool {
+    const auto& space     = world_->system<ecs::physics_system>().space();
+    const ecs::entity ent = ecs::physics_system::owner_entity(space.owner_of(body));
+    if (!world_->registry().alive(ent)) {
+        return false;
+    }
+    const ecs::entity root   = root_of_(ent);
+    const auto* box          = world_->try_get<hurtbox_component>(ent);
+    const ecs::entity holder = box != nullptr ? box->get_owner() : root;
+    if (shooter.is_valid() && (root == shooter || holder == shooter)) {
+        return false;
+    }
+    const auto* fighter = world_->try_get<humanoid_component>(holder);
+    return fighter == nullptr || !fighter->is_dead();
+}
+
+// см. docs/ENGINE.md#касания
 auto projectile_system::first_hit_(
     const vec3f& from, const vec3f& to, ecs::entity ignored_owner, const flying_head* head
 ) -> std::optional<projectile_hit> {
-    if (math::distance_squared(from, to) <= math::epsilon) {
+    const float32 length = math::distance(from, to);
+    if (length <= math::epsilon) {
+        return std::nullopt;
+    }
+    const vec3f direction = (to - from) / length;
+
+    const auto& physics = world_->system<ecs::physics_system>();
+    const auto* grid    = world_->system<ecs::world_grid_system>().grid();
+    std::optional<ecs::grid_voxels> ground;
+    if (grid != nullptr) {
+        ground.emplace(*grid);
+    }
+    const physics::voxel_field* voxels = ground ? &*ground : nullptr;
+    const physics::body_filter counts  = [&](physics::body_id body) { return counts_(body, ignored_owner); };
+
+    std::optional<physics::query_hit> nearest = physics.space().cast_ray(voxels, from, to, struck_layers, counts);
+    float32 along = nearest ? nearest->share * length : length;
+    if (head != nullptr) {
+        auto swept = physics.space().sweep(voxels, head->box, direction * head->travel, struck_layers, counts);
+        if (swept && swept->is_voxel() && !voxels->solid_at(swept->cell)) {
+            swept.reset();
+        }
+        if (swept) {
+            const float32 reach = math::clamp(math::dot(swept->point - from, direction), 0.0f, length);
+            if (!nearest || reach < along) {
+                nearest = swept;
+                along   = reach;
+            }
+        }
+    }
+    if (!nearest) {
         return std::nullopt;
     }
 
-    const auto& tree = world_->system<ecs::spatial_system>();
-    const spatial::ray path{from, to};
-
-    candidates_.clear();
-    tree.query_all(path, candidates_, struck_layers);
-    if (head != nullptr) {
-        const vec3f reach = head->box.axes[0] * head->box.half.x + head->box.axes[1] * head->box.half.y +
-            head->box.axes[2] * head->box.half.z;
-        const float32 wide = math::length(reach);
-        const vec3f ends   = head->box.center + path.direction * head->travel;
-        const vec3f grown{wide, wide, wide};
-        const spatial::aabb swept{
-            .min = vec3f{std::min(head->box.center.x, ends.x), std::min(head->box.center.y, ends.y),
-                         std::min(head->box.center.z, ends.z)} - grown,
-            .max = vec3f{std::max(head->box.center.x, ends.x), std::max(head->box.center.y, ends.y),
-                         std::max(head->box.center.z, ends.z)} + grown,
-        };
-        nearby_.clear();
-        tree.query_all(swept, nearby_, ecs::spatial_layer::character | ecs::spatial_layer::prop);
-        for (const ecs::entity ent : nearby_) {
-            if (world_->has<hurtbox_component>(ent) &&
-                std::ranges::find(candidates_, ent) == candidates_.end()) {
-                candidates_.push_back(ent);
-            }
-        }
-    }
-    if (ignored_owner.is_valid()) {
-        std::erase_if(candidates_, [&](ecs::entity ent) { return root_of_(ent) == ignored_owner; });
-    }
-    // см. docs/ENGINE.md#снаряды
-    std::erase_if(candidates_, [&](ecs::entity ent) {
-        const auto* body = world_->try_get<humanoid_component>(root_of_(ent));
-        return body != nullptr && body->is_dead();
-    });
-
-    // см. docs/ENGINE.md#касания
-    std::optional<projectile_hit> boxed;
-    float32 boxed_along = std::numeric_limits<float32>::max();
-    std::erase_if(candidates_, [&](ecs::entity ent) {
-        const auto* box = world_->try_get<hurtbox_component>(ent);
-        if (box == nullptr) {
-            return false;
-        }
-        if (box->get_owner() == ignored_owner) {
-            return true;
-        }
-
-        target_boxes_.clear();
-        hurtbox_boxes(*world_, ent, target_boxes_);
-        for (const auto& target : target_boxes_) {
-            std::optional<float32> entered;
-            if (head == nullptr) {
-                entered = box_entry(target, from, to);
-            } else {
-                const float32 thin = std::max(
-                    2.0f * std::min({head->box.half.x, head->box.half.y, head->box.half.z}),
-                    thinnest_step
-                );
-                const uint32 steps = std::clamp(
-                    static_cast<uint32>(std::ceil(head->travel / thin)), 1U, most_flight_steps
-                );
-                for (uint32 step = 0; step <= steps && !entered; ++step) {
-                    physics::oriented_box moved = head->box;
-                    moved.center       = head->box.center + path.direction *
-                        (head->travel * static_cast<float32>(step) / static_cast<float32>(steps));
-                    if (boxes_overlap(moved, target)) {
-                        const vec3f met = closest_point(target, moved.center);
-                        entered = math::clamp(math::dot(met - from, path.direction), 0.0f, path.length());
-                    }
-                }
-            }
-            if (entered && *entered < boxed_along) {
-                boxed_along = *entered;
-                boxed       = projectile_hit{
-                    .projectile = ecs::invalid_entity,
-                    .owner      = ignored_owner,
-                    .target     = box->get_owner(),
-                    .part       = ent,
-                    .point      = from + path.direction * *entered,
-                    .velocity   = {0.0f, 0.0f, 0.0f},
-                    .zone       = box->get_zone(),
-                };
-            }
-        }
-        return true;
-    });
-
-    const auto struck = tree.closest_voxel_hit(path, candidates_);
-    if (!struck) {
-        return boxed;
-    }
-
-    const auto& placed = world_->get<ecs::transform_component>(struck->ent);
-    const auto& shape  = world_->get<ecs::model_component>(struck->ent);
-    const mat4f placing = ecs::model_matrix(placed, shape);
-    const mat4f back    = math::inverse_matrix(placing).value_or(math::identity_matrix());
-
-    const vec3f corner{
-        static_cast<float32>(struck->voxel_pos.x), static_cast<float32>(struck->voxel_pos.y),
-        static_cast<float32>(struck->voxel_pos.z)
-    };
-    const spatial::aabb cell{.min = corner, .max = corner + vec3f{1.0f, 1.0f, 1.0f}};
-    const spatial::ray inside{back * from, back * to};
-
-    // см. docs/ENGINE.md#снаряды
-    float32 entered  = 0.0f;
-    const vec3f met  = inside.intersects_at(cell, entered) ? inside.point_at(entered) : cell.center();
-    const float32 length = path.length();
-    const float32 reach  = math::dot(placing * met - from, path.direction);
-    if (reach > length) {
-        return boxed;
-    }
-    const float32 along = math::clamp(reach, 0.0f, length);
-    if (boxed && boxed_along <= along) {
-        return boxed;
-    }
-
-    const auto* bounds = world_->try_get<ecs::spatial_component>(struck->ent);
-    const bool ground  = bounds != nullptr && (bounds->get_layer() & ecs::spatial_layer::terrain) != 0;
-
-    return projectile_hit{
+    projectile_hit found{
         .projectile = ecs::invalid_entity,
         .owner      = ignored_owner,
-        .target     = ground ? ecs::invalid_entity : root_of_(struck->ent),
-        .part       = struck->ent,
-        .point      = from + path.direction * along,
+        .point      = from + direction * along,
         .velocity   = {0.0f, 0.0f, 0.0f},
-        .zone       = body_zone::none,
+        .cell       = nearest->cell,
     };
+    if (!nearest->is_voxel()) {
+        const ecs::entity ent = ecs::physics_system::owner_entity(physics.space().owner_of(nearest->body));
+        const auto* box       = world_->try_get<hurtbox_component>(ent);
+        found.target          = box != nullptr ? box->get_owner() : root_of_(ent);
+        found.part            = ent;
+        found.zone            = box != nullptr ? box->get_zone() : body_zone::none;
+    }
+    return found;
 }
 
 auto projectile_system::launch(
@@ -317,6 +250,7 @@ auto projectile_system::stick_(
         kept_.push_back({
             .projectile = ent,
             .at         = world_->get<ecs::transform_component>(ent).get_position(),
+            .cell       = hit.cell,
             .kind       = *shot.leaves_,
             .pinned     = true,
         });

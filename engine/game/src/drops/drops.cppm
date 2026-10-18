@@ -115,11 +115,16 @@ public:
     }
 
 private:
+    struct pinned_arrow final {
+        ecs::entity arrow;
+        vec3i cell{0, 0, 0};
+    };
+
     auto pick_up_kept_arrows_() -> void;
-    auto pin_(ecs::entity stuck, const item& thing) -> void;
+    auto pin_(ecs::entity stuck, const item& thing, const vec3i& cell) -> void;
+    auto loosen_pinned_() -> void;
     auto loot_slain_(ecs::entity slain, ecs::entity slayer) -> void;
     auto spill_fallen_() -> void;
-    auto seat_chests_() -> void;
     auto spill_broken_chests_() -> void;
     auto roll_(const loot_source& source, ecs::entity receiver) -> void;
     auto show_lid_(ecs::entity chest, bool open) -> void;
@@ -132,7 +137,8 @@ private:
     loot_catalog loot_;
     std::vector<item> looted_;
     std::vector<ecs::entity> fallen_;
-    std::vector<ecs::entity> unseated_;
+    std::vector<pinned_arrow> pinned_;
+    std::optional<uint64> pinned_serial_;
     std::vector<interaction_use> opened_;
     std::mt19937 dice_{0x10075eedU};
 };

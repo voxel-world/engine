@@ -26,7 +26,7 @@ struct yard {
     yard() {
         auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
         REQUIRE(items.has_value());
-        for (const std::string_view name : {"p_humanoid", "p_skeleton", "p_sword", "p_shield", "p_bow", "p_arrow", "p_loot_bag", "p_chest"}) {
+        for (const std::string_view name : {"p_humanoid", "p_skeleton", "p_sword", "p_shield", "p_bow", "p_arrow", "p_loot_bag", "p_chest", "p_altar"}) {
             assets.load_prefab(std::string{name}, asset::asset_ref{std::format("prefabs/{}.vox", name)});
         }
         for (const game::item_template& kind : items->kinds()) {
@@ -177,7 +177,7 @@ struct field : yard {
     [[nodiscard]] auto settled_chest(const vec3f& above) -> ecs::entity {
         const auto [root, lid] = chest();
         world.system<ecs::transform_system>().modify(root).set_position(above);
-        world.system<game::surface_placement_system>().place(root, {above.x, above.z}, 1.0F);
+        world.system<game::surface_placement_system>().place_fixture(root, {above.x, above.z}, 1.0F);
         run_for(0.5F);
         REQUIRE(world.get<ecs::fixture_component>(root).is_seated());
         return root;
@@ -1189,17 +1189,32 @@ TEST_CASE("a path that ran straight goes around a chest set down across it", "[g
 
 namespace {
 
-struct butts : yard {
+struct butts : field {
     std::shared_ptr<asset::model> shaft;
+    float32 height = 0.0F;
 
     butts() {
         world.system<game::projectile_system>().tuning().gravity_scale = 0.0F;
         shaft = world.resource<asset::model_registry>().create_unnamed(1, 1, 8);
         shaft->fill(voxels::brown[5]);
         shaft->set_pivot({0.5F, 0.5F, 4.0F});
+        height = floor_at(0.0F, 0.0F) + 24.0F;
     }
 
-    auto block(const vec3f& at, const vec3i& size, ecs::spatial_layer_mask layer) -> ecs::entity {
+    [[nodiscard]] auto cell(float32 units) const -> int32 {
+        const auto& grid = *world.system<ecs::world_grid_system>().grid();
+        return static_cast<int32>(std::floor(units / static_cast<float32>(grid.world_units_per_voxel())));
+    }
+
+    auto wall(float32 face_z, matter stuff = voxels::gray[9]) -> void {
+        auto& grid = *world.system<ecs::world_grid_system>().grid();
+        static_cast<void>(grid.fill_voxels(
+            {cell(-32.0F), cell(height - 32.0F), cell(face_z)},
+            {cell(31.0F), cell(height + 31.0F), cell(face_z) + 1}, stuff
+        ));
+    }
+
+    [[nodiscard]] auto part(const vec3f& at, const vec3i& size) -> ecs::entity {
         auto model = world.resource<asset::model_registry>().create_unnamed(size.x, size.y, size.z);
         model->fill(voxels::gray[9]);
         model->set_pivot({
@@ -1213,27 +1228,27 @@ struct butts : yard {
             .with<ecs::model_component>()
             .get_entity();
         world.system<ecs::model_system>().modify(ent).set_model(model);
-        world.system<ecs::spatial_system>().modify(ent).set_layer(layer);
+        world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::character);
         world.system<ecs::transform_system>().modify(ent).set_position(at);
+        world.modify(ent).with(game::hurtbox_component{ent, game::body_zone::torso});
         return ent;
     }
 
-    auto loose(float32 keep_in_ground, float32 keep_in_body) -> ecs::entity {
+    auto loose(float32 keep_in_ground, float32 keep_in_body, const vec3f& velocity = {0.0F, 0.0F, 500.0F})
+        -> ecs::entity {
+        return loose_from({0.0F, height, 0.0F}, velocity, keep_in_ground, keep_in_body);
+    }
+
+    auto loose_from(const vec3f& from, const vec3f& velocity, float32 keep_in_ground, float32 keep_in_body)
+        -> ecs::entity {
         return world.system<game::projectile_system>().launch({
             .model          = shaft,
-            .position       = {0.0F, 0.0F, 0.0F},
-            .velocity       = {0.0F, 0.0F, 500.0F},
+            .position       = from,
+            .velocity       = velocity,
             .leaves         = world.system<game::outfit_system>().catalog().arrow_kind(),
             .keep_in_ground = keep_in_ground,
             .keep_in_body   = keep_in_body,
         });
-    }
-
-    auto run_for(float32 seconds) -> void {
-        for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += tick_seconds) {
-            world.update(tick_seconds);
-            world.clear_changed();
-        }
     }
 };
 
@@ -1242,8 +1257,8 @@ struct butts : yard {
 // см. docs/ENGINE.md#стрела-остаётся
 TEST_CASE("an arrow kept in the wall stays where it struck and is picked up as one arrow", "[game][drops]") {
     butts place;
-    static_cast<void>(place.block({0.0F, 0.0F, 150.0F}, {64, 64, 8}, ecs::spatial_layer::terrain));
-    place.run_for(0.02F);
+    place.wall(152.0F);
+    place.tick();
 
     const auto arrow = place.loose(1.0F, 0.0F);
     place.run_for(0.6F);
@@ -1253,21 +1268,81 @@ TEST_CASE("an arrow kept in the wall stays where it struck and is picked up as o
     CHECK_FALSE(place.world.has<ecs::rigid_body_component>(arrow));
     CHECK(place.world.get<game::dropped_component>(arrow).get_thing().kind == place.thing("arrows").kind);
     const vec3f stuck_at = place.world.get<ecs::transform_component>(arrow).get_position();
+    CHECK(stuck_at.z == Catch::Approx(152.0F).margin(0.5F));
 
     place.run_for(0.5F);
     REQUIRE(place.world.registry().alive(arrow));
     CHECK(place.world.get<ecs::transform_component>(arrow).get_position() == stuck_at);
 
-    const auto taker = place.taker({0.0F, 0.0F, 120.0F});
+    const auto taker = place.taker({0.0F, place.floor_at(0.0F, 120.0F), 120.0F});
     CHECK(place.drops().pick_up(taker, arrow) == 1);
     CHECK(place.count_of(taker, "arrows") == 1);
     CHECK_FALSE(place.world.registry().alive(arrow));
 }
 
+// см. docs/ENGINE.md#стрела-остаётся
+TEST_CASE("an arrow kept in the wall is a fixed body along its shaft, turned as the arrow flew", "[game][drops]") {
+    butts place;
+    place.wall(152.0F);
+    place.tick();
+
+    const vec3f flight{0.0F, -150.0F, 500.0F};
+    const auto arrow = place.loose_from({0.0F, place.height + 30.0F, 0.0F}, flight, 1.0F, 0.0F);
+    place.run_for(0.6F);
+    REQUIRE(place.world.has<game::dropped_component>(arrow));
+    CHECK(place.world.get<ecs::spatial_component>(arrow).get_layer() == ecs::spatial_layer::prop);
+
+    const auto& physics = place.world.system<ecs::physics_system>();
+    const auto body     = physics.body_of(arrow);
+    REQUIRE(physics.space().contains(body));
+    CHECK(physics.space().motion_of(body) == physics::body_motion::fixed);
+    CHECK(physics.space().layer_of(body) == ecs::spatial_layer::prop);
+    const physics::oriented_box& shaft = physics.space().box_of(body);
+    CHECK(math::dot(shaft.axes[2], math::normalize(flight)) == Catch::Approx(1.0F).margin(0.001F));
+    CHECK(shaft.half.z == Catch::Approx(4.0F));
+    CHECK(shaft.half.x == Catch::Approx(0.5F));
+
+    const vec3f down_from = shaft.center + vec3f{0.0F, 20.0F, 0.0F};
+    const auto met        = physics.space().cast_ray(nullptr, down_from, shaft.center, physics::every_layer);
+    REQUIRE(met.has_value());
+    CHECK(met->body == body);
+}
+
+// см. docs/ENGINE.md#стрела-остаётся
+TEST_CASE("an arrow kept in the wall falls out as a lying arrow when its voxel is dug away", "[game][drops]") {
+    butts place;
+    place.wall(152.0F);
+    place.tick();
+
+    const auto arrow = place.loose(1.0F, 0.0F);
+    place.run_for(0.6F);
+    REQUIRE(place.world.has<game::dropped_component>(arrow));
+    CHECK(place.lying().size() == 1);
+
+    place.wall(176.0F);
+    place.run_for(0.1F);
+    REQUIRE(place.world.registry().alive(arrow));
+
+    place.wall(152.0F, voxels::air);
+    place.run_for(0.1F);
+    CHECK_FALSE(place.world.registry().alive(arrow));
+    ecs::entity fallen;
+    place.world.for_each<game::dropped_component>([&](ecs::entity ent, const game::dropped_component&) {
+        fallen = ent;
+    });
+    REQUIRE(fallen.is_valid());
+    CHECK(place.world.has<ecs::rigid_body_component>(fallen));
+    CHECK(place.lying().size() == 1);
+    CHECK(place.lying().front().kind == place.thing("arrows").kind);
+
+    place.run_for(2.0F);
+    CHECK(place.place_of(fallen).y < place.height - 10.0F);
+}
+
 TEST_CASE("an arrow not kept leaves nothing behind", "[game][drops]") {
     butts place;
-    static_cast<void>(place.block({0.0F, 0.0F, 150.0F}, {64, 64, 8}, ecs::spatial_layer::terrain));
-    place.run_for(0.02F);
+    place.wall(152.0F);
+    place.tick();
 
     const auto arrow = place.loose(0.0F, 0.0F);
     place.run_for(0.6F);
@@ -1277,8 +1352,8 @@ TEST_CASE("an arrow not kept leaves nothing behind", "[game][drops]") {
 
 TEST_CASE("an arrow kept in a body falls out as a lying arrow when the body is gone", "[game][drops]") {
     butts place;
-    const auto body = place.block({0.0F, 0.0F, 150.0F}, {16, 32, 16}, ecs::spatial_layer::character);
-    place.run_for(0.02F);
+    const auto body = place.part({0.0F, place.height, 150.0F}, {16, 32, 16});
+    place.tick();
 
     const auto arrow = place.loose(0.0F, 1.0F);
     place.run_for(0.6F);
@@ -1293,4 +1368,69 @@ TEST_CASE("an arrow kept in a body falls out as a lying arrow when the body is g
     REQUIRE(fallen.size() == 1);
     CHECK(fallen.front().count == 1);
     CHECK(place.world.system<game::outfit_system>().catalog().kind(fallen.front().kind).id == "arrows");
+}
+
+// см. docs/ENGINE.md#снаряды
+TEST_CASE("an arrow sticks in a chest and in a lying thing by their bodies", "[game][drops]") {
+    butts place;
+    const auto chest   = place.settled_chest({0.0F, 200.0F, 150.0F});
+    const vec3f ground = place.place_of(chest);
+    const auto into_chest = place.loose_from({0.0F, ground.y + 6.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, 0.0F, 1.0F);
+    place.run_for(0.6F);
+    REQUIRE(place.world.get<game::projectile_component>(into_chest).is_stuck());
+    CHECK(place.world.get<game::projectile_component>(into_chest).get_stuck_in() == chest);
+    CHECK(place.place_of(into_chest).z == Catch::Approx(ground.z - 5.5F).margin(0.5F));
+
+    const auto thing = place.drops().drop({-100.0F, ground.y + 20.0F, 150.0F}, place.thing("helmet_heavy_1"));
+    place.run_for(2.0F);
+    REQUIRE(place.body_of(thing).is_grounded());
+    const float32 tall    = place.world.get<ecs::collider_component>(thing).get_body()->size.y;
+    const vec3f lies      = place.place_of(thing);
+    const auto into_thing = place.loose_from({-100.0F, lies.y + (tall * 0.5F), 0.0F}, {0.0F, 0.0F, 500.0F}, 0.0F, 1.0F);
+    place.run_for(0.6F);
+    REQUIRE(place.world.get<game::projectile_component>(into_thing).is_stuck());
+    CHECK(place.world.get<game::projectile_component>(into_thing).get_stuck_in() == thing);
+}
+
+// см. docs/world.md#мебель-в-чанке
+TEST_CASE("the altar is set down as furniture and stops a walker", "[game][drops]") {
+    field place;
+    const auto altar = place.world.create()
+        .with<ecs::hierarchy_component>()
+        .with<ecs::transform_component>()
+        .with<ecs::spatial_component>()
+        .get_entity();
+    ecs::apply_node(place.world, altar, place.assets.get_entity("p_altar", "root"), place.assets.library());
+    place.world.system<ecs::transform_system>().modify(altar).set_position({40.0F, 200.0F, 24.0F});
+    place.world.system<game::surface_placement_system>().place_fixture(altar, {40.0F, 24.0F}, 1.0F);
+    place.run_for(0.5F);
+    REQUIRE(place.world.has<ecs::fixture_component>(altar));
+    REQUIRE(place.world.get<ecs::fixture_component>(altar).is_seated());
+    CHECK(place.world.get<ecs::spatial_component>(altar).get_layer() == ecs::spatial_layer::fixture);
+    const vec3f ground = place.place_of(altar);
+    CHECK(ground.y == Catch::Approx(place.floor_at(40.0F, 24.0F)));
+
+    const auto walker = place.walker(ground - vec3f{30.0F, 0.0F, 0.0F});
+    auto& physics     = place.world.system<ecs::physics_system>();
+    for (float32 elapsed = 0.0F; elapsed < 1.5F; elapsed += tick_seconds) {
+        physics.modify(walker).set_velocity({60.0F, place.body_of(walker).get_velocity().y, 0.0F});
+        place.tick();
+    }
+    CHECK(place.place_of(walker).x == Catch::Approx(ground.x - 13.5F).margin(0.5F));
+}
+
+// см. docs/world.md#мебель-в-чанке
+TEST_CASE("a thing set down as furniture without a solid box stands where it landed and seats nothing", "[game][drops]") {
+    field place;
+    const auto bare = place.world.create()
+        .with<ecs::hierarchy_component>()
+        .with<ecs::transform_component>()
+        .with<ecs::spatial_component>()
+        .get_entity();
+    place.world.system<ecs::transform_system>().modify(bare).set_position({40.0F, 200.0F, 24.0F});
+    place.world.system<game::surface_placement_system>().place_fixture(bare, {40.0F, 24.0F}, 1.0F);
+    place.run_for(0.2F);
+    CHECK_FALSE(place.world.system<game::surface_placement_system>().is_waiting(bare));
+    CHECK_FALSE(place.world.has<ecs::fixture_component>(bare));
+    CHECK(place.place_of(bare).y == Catch::Approx(place.floor_at(40.0F, 24.0F)));
 }

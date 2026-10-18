@@ -56,6 +56,9 @@ struct body_desc final {
 
 class solver;
 
+// см. docs/physics-plan.md#10-снаряды
+using body_filter = std::function<bool(body_id)>;
+
 struct query_hit final {
     float32 share = 0.0f;
     vec3f point{0.0f, 0.0f, 0.0f};
@@ -141,10 +144,17 @@ public:
 
     [[nodiscard]] auto cast_ray(const voxel_field* voxels, const vec3f& from, const vec3f& to, layer_mask layers) const
         -> std::optional<query_hit>;
+    [[nodiscard]] auto cast_ray(
+        const voxel_field* voxels, const vec3f& from, const vec3f& to, layer_mask layers, const body_filter& counts
+    ) const -> std::optional<query_hit>;
 
     [[nodiscard]] auto sweep(
         const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers,
         body_id ignored = {}
+    ) const -> std::optional<query_hit>;
+    [[nodiscard]] auto sweep(
+        const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers,
+        const body_filter& counts
     ) const -> std::optional<query_hit>;
 
     auto touching(
@@ -186,8 +196,16 @@ private:
     [[nodiscard]] auto touches_bodies_(const oriented_box& box, layer_mask layers) const -> std::optional<body_id>;
     [[nodiscard]] auto ray_through_voxels_(const voxel_field& voxels, const vec3f& from, const vec3f& to) const
         -> std::optional<query_hit>;
-    [[nodiscard]] auto ray_through_bodies_(const vec3f& from, const vec3f& to, layer_mask layers) const
-        -> std::optional<query_hit>;
+    [[nodiscard]] auto ray_through_bodies_(
+        const vec3f& from, const vec3f& to, layer_mask layers, const body_filter* counts
+    ) const -> std::optional<query_hit>;
+    [[nodiscard]] auto cast_ray_(
+        const voxel_field* voxels, const vec3f& from, const vec3f& to, layer_mask layers, const body_filter* counts
+    ) const -> std::optional<query_hit>;
+    [[nodiscard]] auto sweep_(
+        const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers,
+        body_id ignored, const body_filter* counts
+    ) const -> std::optional<query_hit>;
 
     std::vector<slot> slots_;
     std::vector<uint32> free_slots_;

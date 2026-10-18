@@ -22,6 +22,16 @@ auto surface_placement_system::place(
     world_->modify(ent).with<surface_placement_component>(std::move(request));
 }
 
+auto surface_placement_system::place_fixture(
+    ecs::entity ent, const vec2f& world_xz, float32 clearance_voxels
+) -> void {
+    place(ent, world_xz, clearance_voxels);
+    world_->get<surface_placement_component>(ent).seats_ = true;
+    if (world_->has<ecs::spatial_component>(ent)) {
+        world_->system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::fixture);
+    }
+}
+
 auto surface_placement_system::is_waiting(
     ecs::entity ent
 ) const -> bool {
@@ -62,7 +72,20 @@ auto surface_placement_system::update(
     );
 
     for (const ecs::entity ent : placed_) {
+        const bool seats = world_->get<surface_placement_component>(ent).seats_;
         world_->modify(ent).without<surface_placement_component>();
+        if (!seats) {
+            continue;
+        }
+        if (ecs::body_box_of(*world_, ent) == nullptr) {
+            const vec3f at = world_->get<ecs::transform_component>(ent).get_position();
+            log::warn(
+                "fixture at ({:.0f}, {:.0f}, {:.0f}) has no solid collider box, it stands without collision", at.x,
+                at.y, at.z
+            );
+            continue;
+        }
+        world_->modify(ent).with<ecs::fixture_component>();
     }
 }
 

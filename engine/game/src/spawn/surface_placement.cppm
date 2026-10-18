@@ -24,6 +24,7 @@ private:
 
     vec2f world_xz_{0.0f, 0.0f};
     float32 clearance_voxels_ = 0.0f;
+    bool seats_               = false;
 };
 
 class surface_placement_system final {
@@ -40,6 +41,10 @@ public:
         ecs::entity ent, const vec2f& world_xz,
         float32 clearance_voxels = default_clearance_voxels
     ) -> void;
+
+    // см. docs/world.md#мебель-в-чанке
+    auto place_fixture(ecs::entity ent, const vec2f& world_xz, float32 clearance_voxels = default_clearance_voxels)
+        -> void;
 
     [[nodiscard]] auto is_waiting(ecs::entity ent) const -> bool;
 

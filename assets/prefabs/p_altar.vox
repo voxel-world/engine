@@ -1,5 +1,10 @@
-# Vox File Version 4.1
+# Vox File Version 4.2
 root root
 entity root
 	transform 0 0 0	-0 -0 -0	1 1 1
 	model models/p_altar/m_root.voxm
+	collider body
+		pos 0 7 0
+		rot 0 0 0
+		size 17 14 11
+		flags solid

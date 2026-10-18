@@ -790,7 +790,7 @@ auto arena_app::place_props_() -> void {
         const auto made = node(prop.prefab, "root");
         const vec2f at{start.x + prop.aside, start.y + prop.ahead};
         world.system<ecs::transform_system>().modify(made).set_position({at.x, 500.0f, at.y});
-        world.system<game::surface_placement_system>().place(made, at, 1.0f);
+        world.system<game::surface_placement_system>().place_fixture(made, at, 1.0f);
         if (!prop.child.empty()) {
             world.system<ecs::hierarchy_system>().modify(node(prop.prefab, prop.child)).set_parent(made);
         }
@@ -824,7 +824,7 @@ auto arena_app::place_chest_() -> void {
     chest_     = node("root");
     chest_lid_ = node(spot->child);
     world.system<ecs::transform_system>().modify(chest_).set_position({at.x, 500.0f, at.y});
-    world.system<game::surface_placement_system>().place(chest_, at, 1.0f);
+    world.system<game::surface_placement_system>().place_fixture(chest_, at, 1.0f);
     world.system<ecs::hierarchy_system>().modify(chest_lid_).set_parent(chest_);
     world.system<game::drop_system>().make_chest(chest_, chest_prefab);
 }
