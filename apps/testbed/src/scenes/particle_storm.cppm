@@ -29,6 +29,7 @@ public:
 
     [[nodiscard]] auto is_ready() const -> bool override;
 
+    auto collect_report(gfx::report& out) const -> void override;
     auto ui() -> void override;
 
 private:
@@ -42,8 +43,14 @@ private:
     int32 alive_asked_     = 8000;
     int32 per_frame_asked_ = 100;
     bool meets_bodies_     = false;
+    int32 storms_          = 1;
+    float32 storm_spacing_ = 1024.0f;
 
-    std::optional<float32> ground_;
+    [[nodiscard]] auto storm_xz_(int32 storm) const -> vec2f;
+    [[nodiscard]] auto settle_grounds_() -> bool;
+
+    std::vector<float32> grounds_;
+    bool ground_ = false;
     std::optional<ecs::particle_kind> debris_;
     uint32 spawned_ = 0;
 };

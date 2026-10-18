@@ -205,12 +205,7 @@ public:
         return true;
     }
 
-    [[nodiscard]] auto revision() const -> uint64 override {
-        return edits;
-    }
-
     mutable uint32 reads = 0;
-    uint64 edits         = 0;
 };
 
 struct crate_yard {
@@ -243,26 +238,6 @@ TEST_CASE("the pool steps over any voxel field, not only the world grid", "[worl
     CHECK(pool.is_asleep(0));
     CHECK(pool.position(0).y >= 1.0F);
     CHECK(pool.position(0).y < 2.0F);
-}
-
-TEST_CASE("a burst in one place reads one block of voxels, and again only after an edit", "[world][particle]") {
-    floor_below_zero ground;
-    particle_pool pool{64};
-    const auto debris = pool.add_recipe({.seconds = 10.0F, .size = 1.0F});
-    for (int32 index = 0; index < 40; ++index) {
-        pool.spawn(debris, {.position = {10.0F, 10.0F, 10.0F}, .velocity = {static_cast<float32>(index), 0.0F, 0.0F}});
-    }
-    pool.step(tick, gravity, &ground, nullptr);
-    CHECK(pool.stats().blocks_read == 1);
-    CHECK(ground.reads == 1);
-    pool.step(tick, gravity, &ground, nullptr);
-    CHECK(pool.stats().blocks_read == 0);
-    CHECK(ground.reads == 1);
-
-    ++ground.edits;
-    pool.step(tick, gravity, &ground, nullptr);
-    CHECK(pool.stats().blocks_read == 1);
-    CHECK(ground.reads == 2);
 }
 
 // см. docs/ENGINE.md#частицы-и-тела

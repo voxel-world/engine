@@ -49,8 +49,9 @@ public:
     [[nodiscard]] virtual auto read(const cell_box& region, std::span<uint8> solid) const -> bool = 0;
 
     // см. docs/physics-plan.md#9-частицы
-    [[nodiscard]] virtual auto revision() const -> uint64 {
-        return 0;
+    [[nodiscard]] virtual auto solid_at(const vec3i& cell) const -> bool {
+        std::array<uint8, 1> one{};
+        return read({.low = cell, .high = cell}, one) && one[0] != 0;
     }
 };
 

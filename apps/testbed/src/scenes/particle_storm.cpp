@@ -32,22 +32,51 @@ particle_storm_scene::particle_storm_scene(
     : scene{stand}
     , alive_asked_{std::max(args.integer("--particles", 8000), 1)}
     , per_frame_asked_{std::max(args.integer("--particles-per-frame", 100), 1)}
-    , meets_bodies_{args.flag("--particles-meet")} {}
+    , meets_bodies_{args.flag("--particles-meet")}
+    , storms_{std::max(args.integer("--storms", 1), 1)}
+    , storm_spacing_{std::max(args.real("--storm-spacing", 1024.0f), 1.0f)} {}
 
 auto particle_storm_scene::is_ready() const -> bool {
     const auto alive = stand().world().system<ecs::particle_system>().pool().stats().alive;
-    return ground_.has_value() && alive * 20U >= static_cast<uint32>(alive_asked_) * 19U;
+    return ground_ && alive * 20U >= static_cast<uint32>(alive_asked_) * 19U;
+}
+
+// см. docs/rendering.md#частицы
+auto particle_storm_scene::storm_xz_(
+    int32 storm
+) const -> vec2f {
+    const auto side   = static_cast<int32>(std::ceil(std::sqrt(static_cast<float32>(storms_))));
+    const float32 mid = static_cast<float32>(side - 1) * 0.5f;
+    return {
+        (static_cast<float32>(storm % side) - mid) * storm_spacing_,
+        (static_cast<float32>(storm / side) - mid) * storm_spacing_,
+    };
+}
+
+auto particle_storm_scene::settle_grounds_() -> bool {
+    const float32 units = static_cast<float32>(stand().world_units_per_voxel());
+    grounds_.clear();
+    for (int32 storm = 0; storm < storms_; ++storm) {
+        const vec2f at     = storm_xz_(storm);
+        const auto surface = stand().grid().get_surface_voxel_y(
+            static_cast<int32>(std::floor(at.x / units)), static_cast<int32>(std::floor(at.y / units))
+        );
+        if (!surface) {
+            return false;
+        }
+        grounds_.push_back(static_cast<float32>(*surface + 1) * units);
+    }
+    return true;
 }
 
 auto particle_storm_scene::tick(float32) -> void {
     auto& pool = stand().world().system<ecs::particle_system>().pool();
 
     if (!ground_) {
-        const auto surface = stand().grid().get_surface_voxel_y(0, 0);
-        if (!surface) {
+        if (!settle_grounds_()) {
             return;
         }
-        ground_ = static_cast<float32>(*surface + 1) * static_cast<float32>(stand().world_units_per_voxel());
+        ground_ = true;
 
         pool.resize(std::max(static_cast<uint32>(alive_asked_) * 2U, ecs::particle_pool::default_capacity));
         const float32 seconds =
@@ -61,29 +90,38 @@ auto particle_storm_scene::tick(float32) -> void {
         if (meets_bodies_) {
             auto& physics      = stand().world().system<ecs::physics_system>();
             const vec3f corner = vec3f{crate_side, crate_side, crate_side} * 0.5f;
-            for (int32 index = 0; index < crates; ++index) {
-                const float32 angle = static_cast<float32>(index) * 2.0f * math::pi / static_cast<float32>(crates);
-                const vec3f middle{std::cos(angle) * crate_ring, *ground_ + corner.y, std::sin(angle) * crate_ring};
-                static_cast<void>(physics.add_fixed_box(
-                    ecs::invalid_entity, physics::upright_box(middle - corner, middle + corner),
-                    ecs::spatial_layer::fixture
-                ));
+            for (int32 storm = 0; storm < storms_; ++storm) {
+                const vec2f at = storm_xz_(storm);
+                for (int32 index = 0; index < crates; ++index) {
+                    const float32 angle = static_cast<float32>(index) * 2.0f * math::pi / static_cast<float32>(crates);
+                    const vec3f middle{
+                        at.x + (std::cos(angle) * crate_ring), grounds_[static_cast<std::size_t>(storm)] + corner.y,
+                        at.y + (std::sin(angle) * crate_ring)
+                    };
+                    static_cast<void>(physics.add_fixed_box(
+                        ecs::invalid_entity, physics::upright_box(middle - corner, middle + corner),
+                        ecs::spatial_layer::fixture
+                    ));
+                }
             }
         }
         log::info(
-            "particle-storm: {} particles alive at {} a frame, each lives {:.1f} s, {}", alive_asked_,
-            per_frame_asked_, seconds, meets_bodies_ ? "meeting 16 crates" : "through bodies"
+            "particle-storm: {} particles alive at {} a frame in {} storms {} apart, each lives {:.1f} s, {}",
+            alive_asked_, per_frame_asked_, storms_, storm_spacing_, seconds,
+            meets_bodies_ ? "meeting 16 crates a storm" : "through bodies"
         );
     }
 
     for (int32 index = 0; index < per_frame_asked_; ++index) {
         const uint32 counter = spawned_++;
+        const auto storm     = static_cast<int32>(counter % static_cast<uint32>(storms_));
+        const vec2f at       = storm_xz_(storm);
         const float32 angle  = unit_of(counter, 0) * 2.0f * math::pi;
         const float32 push   = fountain_spread * unit_of(counter, 1);
         pool.spawn(
             *debris_,
             {
-                .position = {0.0f, *ground_ + fountain_rise, 0.0f},
+                .position = {at.x, grounds_[static_cast<std::size_t>(storm)] + fountain_rise, at.y},
                 .velocity = {
                     std::cos(angle) * push, 120.0f + (160.0f * unit_of(counter, 2)), std::sin(angle) * push
                 },
@@ -91,6 +129,16 @@ auto particle_storm_scene::tick(float32) -> void {
             }
         );
     }
+}
+
+auto particle_storm_scene::collect_report(gfx::report& out) const -> void {
+    const auto stats = stand().world().system<ecs::particle_system>().pool().stats();
+    out.section(name())
+        .value("storms", static_cast<int64>(storms_))
+        .value("storm_spacing", static_cast<float64>(storm_spacing_), 0)
+        .value("meets_bodies", meets_bodies_ ? "yes" : "no")
+        .value("alive", static_cast<int64>(stats.alive))
+        .value("asleep", static_cast<int64>(stats.asleep));
 }
 
 auto particle_storm_scene::ui() -> void {

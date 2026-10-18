@@ -6,14 +6,6 @@ import vw.ecs;
 
 namespace vw::ecs {
 
-namespace {
-
-auto block_of(int32 cell) -> int32 {
-    constexpr int32 side = particle_pool::block_cells;
-    return cell >= 0 ? cell / side : ((cell + 1) / side) - 1;
-}
-
-}  // namespace
 
 particle_pool::particle_pool(
     uint32 capacity
@@ -83,56 +75,19 @@ auto particle_pool::spawn(
     ++alive_;
 }
 
-// см. docs/ENGINE.md#частицы
-auto particle_pool::is_solid_(
-    const physics::voxel_field& voxels, const vec3f& at
-) -> bool {
-    const float32 units = voxels.cell_units();
-    const vec3i cell{
-        static_cast<int32>(std::floor(at.x / units)), static_cast<int32>(std::floor(at.y / units)),
-        static_cast<int32>(std::floor(at.z / units))
-    };
-    const vec3i block{block_of(cell.x), block_of(cell.y), block_of(cell.z)};
-    uint64 spread = (static_cast<uint64>(static_cast<uint32>(block.x)) * 0x9E3779B97F4A7C15ULL) ^
-        (static_cast<uint64>(static_cast<uint32>(block.y)) * 0xC2B2AE3D27D4EB4FULL) ^
-        (static_cast<uint64>(static_cast<uint32>(block.z)) * 0x165667B19E3779F9ULL);
-    spread ^= spread >> 29U;
-    const std::size_t first = static_cast<std::size_t>(spread % (held_blocks / block_ways)) * block_ways;
-    const uint64 revision   = voxels.revision();
-
-    held_block* chosen = &blocks_[first];
-    for (std::size_t way = 0; way < block_ways; ++way) {
-        held_block& one = blocks_[first + way];
-        if (one.filled && one.block == block) {
-            chosen = &one;
-            break;
-        }
-        if (!one.filled || (chosen->filled && one.used < chosen->used)) {
-            chosen = &one;
-        }
-    }
-    if (!chosen->filled || chosen->block != block || chosen->revision != revision) {
-        chosen->block    = block;
-        chosen->revision = revision;
-        chosen->filled   = true;
-        const vec3i low  = block * block_cells;
-        static_cast<void>(chosen->cells.load(
-            voxels, {.low = low, .high = low + vec3i{block_cells - 1, block_cells - 1, block_cells - 1}}
-        ));
-        ++blocks_read_;
-    }
-    chosen->used = steps_;
-    return chosen->cells.is_solid(cell);
-}
-
 auto particle_pool::step(
     float32 delta_time, float32 gravity, const physics::voxel_field* voxels, const physics::space* bodies
 ) -> void {
     constexpr float32 rest_speed_squared = rest_speed * rest_speed;
     constexpr float32 lying_slope        = 0.7f;
-    ++steps_;
-    blocks_read_     = 0;
-    const auto solid = [&](const vec3f& at) { return voxels != nullptr && is_solid_(*voxels, at); };
+    const float32 per_unit = voxels != nullptr ? 1.0f / voxels->cell_units() : 1.0f;
+    const auto solid       = [&](const vec3f& at) {
+        return voxels != nullptr &&
+            voxels->solid_at({
+                static_cast<int32>(std::floor(at.x * per_unit)), static_cast<int32>(std::floor(at.y * per_unit)),
+                static_cast<int32>(std::floor(at.z * per_unit))
+            });
+    };
 
     for (uint32 slot = 0; slot < used_; ++slot) {
         if (state_[slot] == dead) {

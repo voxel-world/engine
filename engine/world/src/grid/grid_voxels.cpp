@@ -15,8 +15,19 @@ auto grid_voxels::cell_units() const -> float32 {
     return static_cast<float32>(grid_->world_units_per_voxel());
 }
 
-auto grid_voxels::revision() const -> uint64 {
-    return grid_->occupancy_serial();
+auto grid_voxels::solid_at(
+    const vec3i& cell
+) const -> bool {
+    static_assert(std::has_single_bit(static_cast<uint32>(chunk::size)));
+    constexpr int32 shift = std::countr_zero(static_cast<uint32>(chunk::size));
+    constexpr int32 mask  = chunk::size - 1;
+    const vec3i coord{cell.x >> shift, cell.y >> shift, cell.z >> shift};
+    if (!held_known_ || coord != held_coord_) {
+        held_       = grid_->find_chunk(coord);
+        held_coord_ = coord;
+        held_known_ = true;
+    }
+    return held_ != nullptr && !held_->get_voxel(cell.x & mask, cell.y & mask, cell.z & mask).is_empty();
 }
 
 auto grid_voxels::read(

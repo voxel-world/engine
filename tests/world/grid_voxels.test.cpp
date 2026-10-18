@@ -48,6 +48,7 @@ TEST_CASE("physics reads the grid's voxels as the grid holds them", "[world][phy
             for (int32 x = side - 2; x <= side + 1; ++x) {
                 INFO(x << " " << y << " " << z);
                 CHECK(block.is_solid({x, y, z}) == !grid.get_voxel({x * units, y * units, z * units}).is_empty());
+                CHECK(field.solid_at({x, y, z}) == block.is_solid({x, y, z}));
             }
         }
     }
@@ -56,4 +57,5 @@ TEST_CASE("physics reads the grid's voxels as the grid holds them", "[world][phy
     CHECK_FALSE(block.is_solid({side - 1, 1, 0}));
 
     CHECK_FALSE(block.load(field, {.low = {side * 2 - 1, 0, 0}, .high = {side * 2, 0, 0}}));
+    CHECK_FALSE(field.solid_at({side * 2, 0, 0}));
 }
