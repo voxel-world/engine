@@ -211,6 +211,79 @@ auto boxes_overlap(
     return true;
 }
 
+// см. docs/physics-plan.md#коробка-против-клеток
+cell_overlap::cell_overlap(
+    const oriented_box& box, float32 cell_units
+)
+    : axes_{box.axes}, units_{cell_units} {
+    constexpr float32 slack = 1.0e-4f;
+    constexpr std::array<vec3f, 3> upright{vec3f{1.0f, 0.0f, 0.0f}, vec3f{0.0f, 1.0f, 0.0f}, vec3f{0.0f, 0.0f, 1.0f}};
+
+    std::array<std::array<float32, 3>, 3> spread{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            turn_[i][j]  = math::dot(box.axes[i], upright[j]);
+            spread[i][j] = std::abs(turn_[i][j]) + slack;
+        }
+    }
+    const std::array<float32, 3> ha{box.half.x, box.half.y, box.half.z};
+    const float32 side = cell_units * 0.5f;
+    const std::array<float32, 3> hb{side, side, side};
+
+    for (std::size_t i = 0; i < 3; ++i) {
+        reach_[i] = ha[i] + hb[0] * spread[i][0] + hb[1] * spread[i][1] + hb[2] * spread[i][2];
+    }
+    for (std::size_t j = 0; j < 3; ++j) {
+        reach_[3 + j] = ha[0] * spread[0][j] + ha[1] * spread[1][j] + ha[2] * spread[2][j] + hb[j];
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+        const std::size_t i1 = (i + 1) % 3;
+        const std::size_t i2 = (i + 2) % 3;
+        for (std::size_t j = 0; j < 3; ++j) {
+            const std::size_t j1 = (j + 1) % 3;
+            const std::size_t j2 = (j + 2) % 3;
+            reach_[6 + i * 3 + j] =
+                ha[i1] * spread[i2][j] + ha[i2] * spread[i1][j] + hb[j1] * spread[i][j2] + hb[j2] * spread[i][j1];
+        }
+    }
+}
+
+auto cell_overlap::meets(
+    const vec3f& center, const vec3i& cell
+) const -> bool {
+    const vec3f low{
+        static_cast<float32>(cell.x) * units_, static_cast<float32>(cell.y) * units_,
+        static_cast<float32>(cell.z) * units_
+    };
+    const vec3f high  = low + vec3f{units_, units_, units_};
+    const vec3f apart = (low + high) * 0.5f - center;
+    const std::array<float32, 3> gap{
+        math::dot(apart, axes_[0]), math::dot(apart, axes_[1]), math::dot(apart, axes_[2])
+    };
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (std::abs(gap[i]) > reach_[i]) {
+            return false;
+        }
+    }
+    for (std::size_t j = 0; j < 3; ++j) {
+        const float32 along = gap[0] * turn_[0][j] + gap[1] * turn_[1][j] + gap[2] * turn_[2][j];
+        if (std::abs(along) > reach_[3 + j]) {
+            return false;
+        }
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+        const std::size_t i1 = (i + 1) % 3;
+        const std::size_t i2 = (i + 2) % 3;
+        for (std::size_t j = 0; j < 3; ++j) {
+            const float32 along = gap[i2] * turn_[i1][j] - gap[i1] * turn_[i2][j];
+            if (std::abs(along) > reach_[6 + i * 3 + j]) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 auto closest_point(
     const oriented_box& box, const vec3f& point
 ) -> vec3f {

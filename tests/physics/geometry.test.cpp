@@ -57,3 +57,41 @@ TEST_CASE("a box has its eight corners at the ends of its half sizes", "[physics
     const vec3f low_corner = physics::box_placing(turned) * vec3f{0.0F, 0.0F, 0.0F};
     CHECK(std::ranges::any_of(corners, [&](const vec3f& corner) { return math::length(corner - low_corner) < 1.0e-4F; }));
 }
+
+// см. docs/physics-plan.md#коробка-против-клеток
+TEST_CASE("a box tested against cells once set up answers as the general box test does", "[physics][geometry]") {
+    std::mt19937 dice{21U};
+    std::uniform_real_distribution<float32> unit{-1.0F, 1.0F};
+    std::uniform_real_distribution<float32> size{0.5F, 20.0F};
+    constexpr float32 cell_units = 16.0F;
+    uint32 met    = 0;
+    uint32 missed = 0;
+    for (int32 round = 0; round < 2000; ++round) {
+        const quat turn = math::normalize(quat{unit(dice), unit(dice), unit(dice), unit(dice)});
+        const physics::oriented_box box{
+            .center = {unit(dice) * 200.0F, unit(dice) * 200.0F, unit(dice) * 200.0F},
+            .axes   = physics::axes_of(turn),
+            .half   = {size(dice), size(dice), size(dice)},
+        };
+        const physics::cell_overlap meeting{box, cell_units};
+        const auto bounds = physics::bounds_of(box);
+        const physics::cell_box cells = physics::cells_under(bounds.min - vec3f{16.0F, 16.0F, 16.0F},
+                                                             bounds.max + vec3f{16.0F, 16.0F, 16.0F}, cell_units);
+        for (int32 y = cells.low.y; y <= cells.high.y; ++y) {
+            for (int32 z = cells.low.z; z <= cells.high.z; ++z) {
+                for (int32 x = cells.low.x; x <= cells.high.x; ++x) {
+                    const vec3f low{static_cast<float32>(x) * cell_units, static_cast<float32>(y) * cell_units,
+                                    static_cast<float32>(z) * cell_units};
+                    const bool general =
+                        physics::boxes_overlap(box, physics::upright_box(low, low + vec3f{cell_units, cell_units, cell_units}));
+                    if (meeting.meets(box.center, {x, y, z}) != general) {
+                        FAIL("round " << round << " cell " << x << " " << y << " " << z);
+                    }
+                    (general ? met : missed) += 1;
+                }
+            }
+        }
+    }
+    CHECK(met > 10000);
+    CHECK(missed > 10000);
+}

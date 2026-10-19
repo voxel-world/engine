@@ -474,11 +474,11 @@ auto space::overlap(
     if (!block_.load(*voxels, cells_under(bounds.min, bounds.max, voxels->cell_units()))) {
         return true;
     }
-    return touches_voxels_(*voxels, box).has_value();
+    return touches_voxels_(*voxels, box, cell_overlap{box, voxels->cell_units()}).has_value();
 }
 
 auto space::touches_voxels_(
-    const voxel_field& voxels, const oriented_box& box
+    const voxel_field& voxels, const oriented_box& box, const cell_overlap& meeting
 ) const -> std::optional<vec3i> {
     const float32 units        = voxels.cell_units();
     const spatial::aabb bounds = bounds_of(box);
@@ -493,7 +493,7 @@ auto space::touches_voxels_(
                 if (!block_.region().contains(cell)) {
                     return cell;
                 }
-                if (block_.is_solid(cell) && boxes_overlap(box, cell_shape(cell, units)) &&
+                if (block_.is_solid(cell) && meeting.meets(box.center, cell) &&
                     !std::ranges::contains(skipped_cells_, cell)) {
                     return cell;
                 }
@@ -509,11 +509,12 @@ auto space::collect_voxels_(
     const float32 units        = voxels.cell_units();
     const spatial::aabb bounds = bounds_of(box);
     const cell_box cells       = cells_under(bounds.min, bounds.max, units);
+    const cell_overlap meeting{box, units};
     for (int32 y = cells.low.y; y <= cells.high.y; ++y) {
         for (int32 z = cells.low.z; z <= cells.high.z; ++z) {
             for (int32 x = cells.low.x; x <= cells.high.x; ++x) {
                 const vec3i cell{x, y, z};
-                if (block_.is_solid(cell) && boxes_overlap(box, cell_shape(cell, units))) {
+                if (block_.is_solid(cell) && meeting.meets(box.center, cell)) {
                     out.push_back(cell);
                 }
             }
@@ -664,6 +665,7 @@ auto space::sweep_(
     }
     std::erase_if(gathered_, [&](uint32 index) { return boxes_overlap(moving, slots_[index].box); });
     const bool sees_voxels = voxels != nullptr;
+    const cell_overlap meeting{moving, sees_voxels ? voxels->cell_units() : 1.0f};
     skipped_cells_.clear();
     if (sees_voxels) {
         static_cast<void>(block_.load(*voxels, cells_under(swept.min, swept.max, voxels->cell_units())));
@@ -676,7 +678,7 @@ auto space::sweep_(
             return std::pair{std::optional{*body}, vec3i{0, 0, 0}};
         }
         if (sees_voxels) {
-            if (const auto cell = touches_voxels_(*voxels, at)) {
+            if (const auto cell = touches_voxels_(*voxels, at, meeting)) {
                 return std::pair{std::optional<body_id>{}, *cell};
             }
         }

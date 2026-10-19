@@ -226,8 +226,9 @@ private:
     auto enter_cells_(uint32 index) -> void;
     auto leave_cells_(uint32 index) -> void;
     auto gather_(const spatial::aabb& bounds, layer_mask layers) const -> void;
-    [[nodiscard]] auto touches_voxels_(const voxel_field& voxels, const oriented_box& box) const
-        -> std::optional<vec3i>;
+    [[nodiscard]] auto touches_voxels_(
+        const voxel_field& voxels, const oriented_box& box, const cell_overlap& meeting
+    ) const -> std::optional<vec3i>;
     auto collect_voxels_(const voxel_field& voxels, const oriented_box& box, std::vector<vec3i>& out) const -> void;
     [[nodiscard]] auto touches_bodies_(const oriented_box& box, layer_mask layers) const -> std::optional<body_id>;
     [[nodiscard]] auto ray_through_voxels_(const voxel_field& voxels, const vec3f& from, const vec3f& to) const

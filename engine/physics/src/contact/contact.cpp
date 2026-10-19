@@ -338,6 +338,7 @@ auto voxel_contact_finder::find(
     const cell_box cells       = cells_under(bounds.min, bounds.max, cell_units);
     const vec3f extent{reach_along(box, {1.0f, 0.0f, 0.0f}), reach_along(box, {0.0f, 1.0f, 0.0f}),
                        reach_along(box, {0.0f, 0.0f, 1.0f})};
+    const cell_overlap meeting{box, cell_units};
 
     for (int32 y = cells.low.y; y <= cells.high.y; ++y) {
         for (int32 z = cells.low.z; z <= cells.high.z; ++z) {
@@ -351,7 +352,7 @@ auto voxel_contact_finder::find(
                     static_cast<float32>(z) * cell_units
                 };
                 const oriented_box shape = upright_box(low, low + vec3f{cell_units, cell_units, cell_units});
-                if (!boxes_overlap(box, shape)) {
+                if (!meeting.meets(box.center, cell)) {
                     continue;
                 }
                 const vec3f apart = box.center - shape.center;

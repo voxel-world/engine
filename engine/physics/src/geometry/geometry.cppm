@@ -46,4 +46,18 @@ struct box_parting final {
     -> std::optional<box_crossing>;
 [[nodiscard]] auto box_parted(const oriented_box& a, const oriented_box& b) -> std::optional<box_parting>;
 
+// см. docs/physics-plan.md#коробка-против-клеток
+class cell_overlap final {
+public:
+    cell_overlap(const oriented_box& box, float32 cell_units);
+
+    [[nodiscard]] auto meets(const vec3f& center, const vec3i& cell) const -> bool;
+
+private:
+    std::array<vec3f, 3> axes_{};
+    std::array<std::array<float32, 3>, 3> turn_{};
+    std::array<float32, 15> reach_{};
+    float32 units_ = 1.0f;
+};
+
 }  // namespace vw::physics
