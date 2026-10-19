@@ -275,6 +275,54 @@ auto measure_heap(terrain_world& land, uint32 count) -> void {
     });
 }
 
+auto measure_particles(terrain_world& land) -> void {
+    constexpr uint32 fountains     = 25;
+    constexpr uint32 born_per_step = 96;
+    constexpr uint32 warm_steps    = 240;
+    constexpr uint32 timed_steps   = 600;
+    const ecs::grid_voxels field{land.grid};
+    const physics::space bodies;
+    ecs::particle_pool pool;
+    const ecs::particle_kind spark = pool.add_recipe({
+        .seconds = 3.0f, .size = 2.0f, .drag_per_second = 0.2f, .bounce = 0.3f, .slide = 0.5f,
+    });
+    std::mt19937 dice{19U};
+    std::uniform_real_distribution<float32> unit{-1.0f, 1.0f};
+    std::vector<vec3f> springs;
+    for (uint32 index = 0; index < fountains; ++index) {
+        const float32 x = static_cast<float32>(index % 5) * 600.0f - 1200.0f;
+        const float32 z = static_cast<float32>(index / 5) * 600.0f - 1200.0f;
+        springs.push_back({x, land.surface(x, z) + 40.0f, z});
+    }
+    float64 spent = 0.0;
+    uint64 alive  = 0;
+    for (uint32 tick = 0; tick < warm_steps + timed_steps; ++tick) {
+        for (uint32 born = 0; born < born_per_step; ++born) {
+            pool.spawn(spark, {
+                .position = springs[born % fountains],
+                .velocity = {unit(dice) * 120.0f, 200.0f + unit(dice) * 80.0f, unit(dice) * 120.0f},
+            });
+        }
+        const auto start = bench_clock::now();
+        pool.step(step_seconds, pull.y, &field, &bodies);
+        if (tick >= warm_steps) {
+            spent += std::chrono::duration<float64, std::nano>(bench_clock::now() - start).count();
+            alive += pool.stats().alive;
+        }
+    }
+    float64 check = 0.0;
+    for (uint32 slot = 0; slot < pool.slot_count(); ++slot) {
+        if (pool.is_alive(slot)) {
+            check += static_cast<float64>(pool.position(slot).y);
+        }
+    }
+    std::println(
+        "{:<26} {:>10.1f} ns/particle  {:.3f} ms/step   alive {:>6.0f}   asleep at end {}   check {:.0f}",
+        "particle.storm", spent / static_cast<float64>(alive), spent / timed_steps * 1.0e-6,
+        static_cast<float64>(alive) / timed_steps, pool.stats().asleep, check
+    );
+}
+
 auto measure_edits(terrain_world& land) -> void {
     std::mt19937 dice{13U};
     std::uniform_real_distribution<float32> across{-land.reach(), land.reach()};
@@ -315,6 +363,7 @@ auto main() -> int {
     measure_queries(land);
     measure_heap(land, 100);
     measure_heap(land, 300);
+    measure_particles(land);
     measure_edits(land);
     return 0;
 }
