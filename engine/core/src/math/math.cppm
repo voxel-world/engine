@@ -38,72 +38,387 @@ constexpr auto clamp(T value, T min_val, T max_val) -> T;
 template <typename T>
 constexpr auto sign(T value) -> T;
 
-auto length(const vec2f& v) -> float;
-auto length_squared(const vec2f& v) -> float;
-auto normalize(const vec2f& v) -> vec2f;
-auto dot(const vec2f& a, const vec2f& b) -> float;
-auto cross(const vec2f& a, const vec2f& b) -> float;
-auto lerp(const vec2f& a, const vec2f& b, float t) -> vec2f;
+inline auto length(
+    const vec2f& v
+) -> float {
+    return std::sqrt((v.x * v.x) + (v.y * v.y));
+}
 
-auto min(const vec2f& a, const vec2f& b) -> vec2f;
-auto max(const vec2f& a, const vec2f& b) -> vec2f;
-auto abs(const vec2f& v) -> vec2f;
-auto floor(const vec2f& v) -> vec2f;
-auto ceil(const vec2f& v) -> vec2f;
-auto round(const vec2f& v) -> vec2f;
-auto fract(const vec2f& v) -> vec2f;
-auto sign(const vec2f& v) -> vec2f;
-auto clamp(const vec2f& v, const vec2f& min_v, const vec2f& max_v) -> vec2f;
+inline auto length_squared(
+    const vec2f& v
+) -> float {
+    return (v.x * v.x) + (v.y * v.y);
+}
 
-auto length(const vec3f& v) -> float;
-auto length_squared(const vec3f& v) -> float;
-auto normalize(const vec3f& v) -> vec3f;
-auto cross(const vec3f& a, const vec3f& b) -> vec3f;
-auto dot(const vec3f& a, const vec3f& b) -> float;
-auto lerp(const vec3f& a, const vec3f& b, float t) -> vec3f;
+inline auto normalize(
+    const vec2f& v
+) -> vec2f {
+    float len = length(v);
+    if (len > 0.0f) {
+        return {v.x / len, v.y / len};
+    }
+    return v;
+}
 
-auto min(const vec3f& a, const vec3f& b) -> vec3f;
-auto max(const vec3f& a, const vec3f& b) -> vec3f;
-auto abs(const vec3f& v) -> vec3f;
-auto floor(const vec3f& v) -> vec3f;
-auto ceil(const vec3f& v) -> vec3f;
-auto round(const vec3f& v) -> vec3f;
-auto fract(const vec3f& v) -> vec3f;
-auto sign(const vec3f& v) -> vec3f;
-auto clamp(const vec3f& v, const vec3f& min_v, const vec3f& max_v) -> vec3f;
+inline auto dot(
+    const vec2f& a, const vec2f& b
+) -> float {
+    return (a.x * b.x) + (a.y * b.y);
+}
 
-auto distance(const vec3f& a, const vec3f& b) -> float;
-auto distance_squared(const vec3f& a, const vec3f& b) -> float;
+inline auto cross(
+    const vec2f& a, const vec2f& b
+) -> float {
+    return (a.x * b.y) - (a.y * b.x);
+}
+
+inline auto lerp(
+    const vec2f& a, const vec2f& b, float t
+) -> vec2f {
+    return {a.x + (t * (b.x - a.x)), a.y + (t * (b.y - a.y))};
+}
+
+inline auto min(
+    const vec2f& a, const vec2f& b
+) -> vec2f {
+    return {std::min(a.x, b.x), std::min(a.y, b.y)};
+}
+
+inline auto max(
+    const vec2f& a, const vec2f& b
+) -> vec2f {
+    return {std::max(a.x, b.x), std::max(a.y, b.y)};
+}
+
+inline auto abs(
+    const vec2f& v
+) -> vec2f {
+    return {std::abs(v.x), std::abs(v.y)};
+}
+
+inline auto floor(
+    const vec2f& v
+) -> vec2f {
+    return {std::floor(v.x), std::floor(v.y)};
+}
+
+inline auto ceil(
+    const vec2f& v
+) -> vec2f {
+    return {std::ceil(v.x), std::ceil(v.y)};
+}
+
+inline auto round(
+    const vec2f& v
+) -> vec2f {
+    return {std::round(v.x), std::round(v.y)};
+}
+
+inline auto fract(
+    const vec2f& v
+) -> vec2f {
+    return {v.x - std::floor(v.x), v.y - std::floor(v.y)};
+}
+
+inline auto sign(
+    const vec2f& v
+) -> vec2f {
+    return {
+        (v.x > 0.0f) ? 1.0f : ((v.x < 0.0f) ? -1.0f : 0.0f),
+        (v.y > 0.0f) ? 1.0f : ((v.y < 0.0f) ? -1.0f : 0.0f)
+    };
+}
+
+inline auto clamp(
+    const vec2f& v, const vec2f& min_v, const vec2f& max_v
+) -> vec2f {
+    return {clamp(v.x, min_v.x, max_v.x), clamp(v.y, min_v.y, max_v.y)};
+}
+
+inline auto length(
+    const vec3f& v
+) -> float {
+    return std::sqrt((v.x * v.x) + (v.y * v.y) + (v.z * v.z));
+}
+
+inline auto length_squared(
+    const vec3f& v
+) -> float {
+    return (v.x * v.x) + (v.y * v.y) + (v.z * v.z);
+}
+
+inline auto normalize(
+    const vec3f& v
+) -> vec3f {
+    float len = length(v);
+    if (len > 0.0f) {
+        return {v.x / len, v.y / len, v.z / len};
+    }
+    return v;
+}
+
+inline auto cross(
+    const vec3f& a, const vec3f& b
+) -> vec3f {
+    return {(a.y * b.z) - (a.z * b.y), (a.z * b.x) - (a.x * b.z), (a.x * b.y) - (a.y * b.x)};
+}
+
+inline auto dot(
+    const vec3f& a, const vec3f& b
+) -> float {
+    return (a.x * b.x) + (a.y * b.y) + (a.z * b.z);
+}
+
+inline auto lerp(
+    const vec3f& a, const vec3f& b, float t
+) -> vec3f {
+    return {a.x + (t * (b.x - a.x)), a.y + (t * (b.y - a.y)), a.z + (t * (b.z - a.z))};
+}
+
+inline auto min(
+    const vec3f& a, const vec3f& b
+) -> vec3f {
+    return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
+}
+
+inline auto max(
+    const vec3f& a, const vec3f& b
+) -> vec3f {
+    return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+}
+
+inline auto abs(
+    const vec3f& v
+) -> vec3f {
+    return {std::abs(v.x), std::abs(v.y), std::abs(v.z)};
+}
+
+inline auto floor(
+    const vec3f& v
+) -> vec3f {
+    return {std::floor(v.x), std::floor(v.y), std::floor(v.z)};
+}
+
+inline auto ceil(
+    const vec3f& v
+) -> vec3f {
+    return {std::ceil(v.x), std::ceil(v.y), std::ceil(v.z)};
+}
+
+inline auto round(
+    const vec3f& v
+) -> vec3f {
+    return {std::round(v.x), std::round(v.y), std::round(v.z)};
+}
+
+inline auto fract(
+    const vec3f& v
+) -> vec3f {
+    return {v.x - std::floor(v.x), v.y - std::floor(v.y), v.z - std::floor(v.z)};
+}
+
+inline auto sign(
+    const vec3f& v
+) -> vec3f {
+    return {
+        (v.x > 0.0f) ? 1.0f : ((v.x < 0.0f) ? -1.0f : 0.0f),
+        (v.y > 0.0f) ? 1.0f : ((v.y < 0.0f) ? -1.0f : 0.0f),
+        (v.z > 0.0f) ? 1.0f : ((v.z < 0.0f) ? -1.0f : 0.0f)
+    };
+}
+
+inline auto clamp(
+    const vec3f& v, const vec3f& min_v, const vec3f& max_v
+) -> vec3f {
+    return {
+        clamp(v.x, min_v.x, max_v.x), clamp(v.y, min_v.y, max_v.y), clamp(v.z, min_v.z, max_v.z)
+    };
+}
+
+inline auto distance(
+    const vec3f& a, const vec3f& b
+) -> float {
+    return length(b - a);
+}
+
+inline auto distance_squared(
+    const vec3f& a, const vec3f& b
+) -> float {
+    return length_squared(b - a);
+}
+
 auto angle(const vec3f& a, const vec3f& b) -> float;
-auto reflect(const vec3f& incident, const vec3f& normal) -> vec3f;
+
+inline auto reflect(
+    const vec3f& incident, const vec3f& normal
+) -> vec3f {
+    return incident - normal * (2.0f * dot(incident, normal));
+}
+
 auto refract(const vec3f& incident, const vec3f& normal, float eta) -> vec3f;
-auto project(const vec3f& a, const vec3f& onto) -> vec3f;
-auto reject(const vec3f& a, const vec3f& from) -> vec3f;
 
-auto length(const vec4f& v) -> float;
-auto length_squared(const vec4f& v) -> float;
-auto normalize(const vec4f& v) -> vec4f;
-auto dot(const vec4f& a, const vec4f& b) -> float;
-auto lerp(const vec4f& a, const vec4f& b, float t) -> vec4f;
+inline auto project(
+    const vec3f& a, const vec3f& onto
+) -> vec3f {
+    float len_sq = length_squared(onto);
+    if (len_sq > 0.0f) {
+        return onto * (dot(a, onto) / len_sq);
+    }
+    return vec3f{0.0f, 0.0f, 0.0f};
+}
 
-auto min(const vec4f& a, const vec4f& b) -> vec4f;
-auto max(const vec4f& a, const vec4f& b) -> vec4f;
-auto abs(const vec4f& v) -> vec4f;
-auto floor(const vec4f& v) -> vec4f;
-auto ceil(const vec4f& v) -> vec4f;
-auto round(const vec4f& v) -> vec4f;
-auto fract(const vec4f& v) -> vec4f;
-auto sign(const vec4f& v) -> vec4f;
-auto clamp(const vec4f& v, const vec4f& min_v, const vec4f& max_v) -> vec4f;
+inline auto reject(
+    const vec3f& a, const vec3f& from
+) -> vec3f {
+    return a - project(a, from);
+}
 
-auto approx_equal(float a, float b, float tolerance = 1e-5f) -> bool;
-auto approx_equal(const vec2f& a, const vec2f& b, float tolerance = 1e-5f) -> bool;
-auto approx_equal(const vec3f& a, const vec3f& b, float tolerance = 1e-5f) -> bool;
-auto approx_equal(const vec4f& a, const vec4f& b, float tolerance = 1e-5f) -> bool;
+inline auto length(
+    const vec4f& v
+) -> float {
+    return std::sqrt((v.x * v.x) + (v.y * v.y) + (v.z * v.z) + (v.w * v.w));
+}
+
+inline auto length_squared(
+    const vec4f& v
+) -> float {
+    return (v.x * v.x) + (v.y * v.y) + (v.z * v.z) + (v.w * v.w);
+}
+
+inline auto normalize(
+    const vec4f& v
+) -> vec4f {
+    float len = length(v);
+    if (len > 0.0f) {
+        return {v.x / len, v.y / len, v.z / len, v.w / len};
+    }
+    return v;
+}
+
+inline auto dot(
+    const vec4f& a, const vec4f& b
+) -> float {
+    return (a.x * b.x) + (a.y * b.y) + (a.z * b.z) + (a.w * b.w);
+}
+
+inline auto lerp(
+    const vec4f& a, const vec4f& b, float t
+) -> vec4f {
+    return {
+        a.x + (t * (b.x - a.x)),
+        a.y + (t * (b.y - a.y)),
+        a.z + (t * (b.z - a.z)),
+        a.w + (t * (b.w - a.w))
+    };
+}
+
+inline auto min(
+    const vec4f& a, const vec4f& b
+) -> vec4f {
+    return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z), std::min(a.w, b.w)};
+}
+
+inline auto max(
+    const vec4f& a, const vec4f& b
+) -> vec4f {
+    return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z), std::max(a.w, b.w)};
+}
+
+inline auto abs(
+    const vec4f& v
+) -> vec4f {
+    return {std::abs(v.x), std::abs(v.y), std::abs(v.z), std::abs(v.w)};
+}
+
+inline auto floor(
+    const vec4f& v
+) -> vec4f {
+    return {std::floor(v.x), std::floor(v.y), std::floor(v.z), std::floor(v.w)};
+}
+
+inline auto ceil(
+    const vec4f& v
+) -> vec4f {
+    return {std::ceil(v.x), std::ceil(v.y), std::ceil(v.z), std::ceil(v.w)};
+}
+
+inline auto round(
+    const vec4f& v
+) -> vec4f {
+    return {std::round(v.x), std::round(v.y), std::round(v.z), std::round(v.w)};
+}
+
+inline auto fract(
+    const vec4f& v
+) -> vec4f {
+    return {
+        v.x - std::floor(v.x), v.y - std::floor(v.y), v.z - std::floor(v.z), v.w - std::floor(v.w)
+    };
+}
+
+inline auto sign(
+    const vec4f& v
+) -> vec4f {
+    return {
+        (v.x > 0.0f) ? 1.0f : ((v.x < 0.0f) ? -1.0f : 0.0f),
+        (v.y > 0.0f) ? 1.0f : ((v.y < 0.0f) ? -1.0f : 0.0f),
+        (v.z > 0.0f) ? 1.0f : ((v.z < 0.0f) ? -1.0f : 0.0f),
+        (v.w > 0.0f) ? 1.0f : ((v.w < 0.0f) ? -1.0f : 0.0f)
+    };
+}
+
+inline auto clamp(
+    const vec4f& v, const vec4f& min_v, const vec4f& max_v
+) -> vec4f {
+    return {
+        clamp(v.x, min_v.x, max_v.x),
+        clamp(v.y, min_v.y, max_v.y),
+        clamp(v.z, min_v.z, max_v.z),
+        clamp(v.w, min_v.w, max_v.w)
+    };
+}
+
+inline auto approx_equal(
+    float a, float b, float tolerance = 1e-5f
+) -> bool {
+    return std::abs(a - b) < tolerance;
+}
+
+inline auto approx_equal(
+    const vec2f& a, const vec2f& b, float tolerance = 1e-5f
+) -> bool {
+    return approx_equal(a.x, b.x, tolerance) && approx_equal(a.y, b.y, tolerance);
+}
+
+inline auto approx_equal(
+    const vec3f& a, const vec3f& b, float tolerance = 1e-5f
+) -> bool {
+    return approx_equal(a.x, b.x, tolerance) && approx_equal(a.y, b.y, tolerance) &&
+        approx_equal(a.z, b.z, tolerance);
+}
+
+inline auto approx_equal(
+    const vec4f& a, const vec4f& b, float tolerance = 1e-5f
+) -> bool {
+    return approx_equal(a.x, b.x, tolerance) && approx_equal(a.y, b.y, tolerance) &&
+        approx_equal(a.z, b.z, tolerance) && approx_equal(a.w, b.w, tolerance);
+}
+
 auto approx_equal(const mat4f& a, const mat4f& b, float tolerance = 1e-5f) -> bool;
-auto approx_equal(const quat& a, const quat& b, float tolerance = 1e-5f) -> bool;
 
-auto lerp(float a, float b, float t) -> float;
+inline auto approx_equal(
+    const quat& a, const quat& b, float tolerance = 1e-5f
+) -> bool {
+    return approx_equal(a.x, b.x, tolerance) && approx_equal(a.y, b.y, tolerance) &&
+        approx_equal(a.z, b.z, tolerance) && approx_equal(a.w, b.w, tolerance);
+}
+
+inline auto lerp(
+    float a, float b, float t
+) -> float {
+    return a + (t * (b - a));
+}
+
 auto lerp(const transform& a, const transform& b, float t) -> transform;
 
 auto ease_in(const vec3f& a, const vec3f& b, float t) -> vec3f;
@@ -126,8 +441,23 @@ auto interpolate(
     color a, color b, float t, interpolation_type type, float control1 = 0.0f, float control2 = 1.0f
 ) -> color;
 
-auto dot(const quat& a, const quat& b) -> float;
-auto normalize(const quat& q) -> quat;
+inline auto dot(
+    const quat& a, const quat& b
+) -> float {
+    return (a.x * b.x) + (a.y * b.y) + (a.z * b.z) + (a.w * b.w);
+}
+
+inline auto normalize(
+    const quat& q
+) -> quat {
+    const float len = std::sqrt(dot(q, q));
+    if (len > 0.0f) {
+        const float inv = 1.0f / len;
+        return {q.x * inv, q.y * inv, q.z * inv, q.w * inv};
+    }
+    return q;
+}
+
 auto slerp(const quat& a, const quat& b, float t) -> quat;
 auto euler_to_quat(const vec3f& euler) -> quat;
 auto quat_to_euler(const quat& q) -> vec3f;
@@ -151,8 +481,11 @@ auto smoothstep(const vec3f& edge0, const vec3f& edge1, const vec3f& x) -> vec3f
 auto smoothstep(const vec4f& edge0, const vec4f& edge1, const vec4f& x) -> vec4f;
 
 inline auto mix(float a, float b, float t) -> float { return lerp(a, b, t); }
+
 inline auto mix(const vec2f& a, const vec2f& b, float t) -> vec2f { return lerp(a, b, t); }
+
 inline auto mix(const vec3f& a, const vec3f& b, float t) -> vec3f { return lerp(a, b, t); }
+
 inline auto mix(const vec4f& a, const vec4f& b, float t) -> vec4f { return lerp(a, b, t); }
 
 auto perspective_matrix(float fov, float aspect, float near, float far) -> mat4f;
