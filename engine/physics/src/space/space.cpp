@@ -244,15 +244,10 @@ auto space::set_frozen(
 auto space::wake(
     body_id body
 ) -> void {
-    if (!contains(body) || !slots_[body.index].asleep) {
-        return;
-    }
-    const uint32 group = slots_[body.index].sleep_group;
-    for (slot& one : slots_) {
-        if (one.alive && one.asleep && one.sleep_group == group) {
-            one.asleep        = false;
-            one.still_seconds = 0.0f;
-        }
+    if (contains(body) && slots_[body.index].asleep) {
+        slot& one         = slots_[body.index];
+        one.asleep        = false;
+        one.still_seconds = 0.0f;
     }
 }
 

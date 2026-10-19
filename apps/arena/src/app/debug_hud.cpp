@@ -214,8 +214,8 @@ auto render_things_panel(ecs::world& world) -> void {
     auto& physics      = world.system<ecs::physics_system>();
     const auto& report = physics.solver_report();
     ImGui::Text(
-        "awake %u, asleep %u, frozen %u, contacts %u, unloaded %u", report.awake, report.asleep, report.frozen,
-        report.contacts, report.unloaded
+        "awake %u, asleep %u, frozen %u, contacts %u, unloaded %u, woken %u", report.awake, report.asleep,
+        report.frozen, report.contacts, report.unloaded, report.woken
     );
     auto& solving = physics.solver_tuning();
     ImGui::SliderFloat("contact margin", &solving.contact_margin, 0.0f, 2.0f, "%.2f");

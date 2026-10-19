@@ -180,7 +180,6 @@ private:
         vec3f velocity{0.0f, 0.0f, 0.0f};
         vec3f spin{0.0f, 0.0f, 0.0f};
         float32 still_seconds = 0.0f;
-        uint32 sleep_group    = 0;
         bool asleep           = false;
         bool frozen           = false;
         bool supported        = false;

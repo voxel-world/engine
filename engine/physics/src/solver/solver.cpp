@@ -225,6 +225,7 @@ auto solver::step(
         for (const body_id near : nearby_) {
             if (bodies.motion_of(near) == body_motion::loose && bodies.is_asleep(near)) {
                 bodies.wake(near);
+                ++report_.woken;
             }
         }
     }
@@ -314,6 +315,7 @@ auto solver::gather_rows_(
     space& bodies, const voxel_field* voxels, float32 delta_seconds
 ) -> void {
     rows_.clear();
+    sleeping_touches_.clear();
     auto& slots = bodies.slots_;
     for (const uint32 a_index : awake_) {
         auto& a = slots[a_index];
@@ -391,9 +393,15 @@ auto solver::gather_rows_(
                     }
                 } else if (other.motion == body_motion::loose && other.asleep) {
                     const float32 closing = -math::dot(a.velocity, made.normal);
-                    if (closing > tuning_.wake_speed) {
-                        bodies.wake(touch.other);
+                    float32 deepest       = 0.0f;
+                    for (uint32 index = 0; index < made.count; ++index) {
+                        deepest = std::max(deepest, made.points[index].depth);
                     }
+                    sleeping_touches_.push_back({
+                        .toucher = a_index,
+                        .sleeper = touch.other,
+                        .shaken  = closing > tuning_.wake_speed || deepest > tuning_.sleep_depth,
+                    });
                 }
             } else {
                 pair_key = mixed_key(pair_key, 0xFFFFFFFFULL);
@@ -714,13 +722,34 @@ auto solver::settle_(
     auto& slots = bodies.slots_;
     parent_.resize(slots.size());
     moving_.assign(slots.size(), 0);
-    stillest_.assign(slots.size(), std::numeric_limits<float32>::max());
-    group_of_root_.assign(slots.size(), 0);
+    // см. docs/physics-plan.md#5-быстрые-тела
     for (const uint32 index : awake_) {
-        parent_[index] = index;
+        parent_[index]        = index;
+        const auto& one       = slots[index];
+        const float32 reach   = std::max({one.box.half.x, one.box.half.y, one.box.half.z});
+        const float32 surface = math::length(one.velocity) + math::length(one.spin) * reach;
+        if (surface > tuning_.sleep_speed || held_[index] != 0) {
+            moving_[index] = 1;
+        }
+    }
+    // см. docs/physics-plan.md#3-решатель-без-вращения
+    for (const contact_row& row : rows_) {
+        if (row.depth > tuning_.sleep_depth && !row.driven) {
+            moving_[row.a] = 1;
+            if (row.b != body_id::no_index) {
+                moving_[row.b] = 1;
+            }
+        }
+    }
+    // см. docs/physics-plan.md#сон-по-окрестности-движения
+    for (const sleeping_touch& touch : sleeping_touches_) {
+        if ((touch.shaken || moving_[touch.toucher] != 0) && bodies.is_asleep(touch.sleeper)) {
+            bodies.wake(touch.sleeper);
+            ++report_.woken;
+        }
     }
     for (const contact_row& row : rows_) {
-        if (row.b != body_id::no_index) {
+        if (row.b != body_id::no_index && (moving_[row.a] != 0 || moving_[row.b] != 0)) {
             const uint32 left  = root_(row.a);
             const uint32 right = root_(row.b);
             if (left != right) {
@@ -728,43 +757,38 @@ auto solver::settle_(
             }
         }
     }
-    // см. docs/physics-plan.md#3-решатель-без-вращения
-    for (const contact_row& row : rows_) {
-        if (row.depth > tuning_.sleep_depth && !row.driven) {
-            moving_[root_(row.a)] = 1;
-        }
-    }
-    // см. docs/physics-plan.md#5-быстрые-тела
     for (const uint32 index : awake_) {
-        const auto& one       = slots[index];
-        const float32 reach   = std::max({one.box.half.x, one.box.half.y, one.box.half.z});
-        const float32 surface = math::length(one.velocity) + math::length(one.spin) * reach;
-        if (surface > tuning_.sleep_speed || held_[index] != 0) {
+        if (moving_[index] != 0) {
             moving_[root_(index)] = 1;
         }
     }
     for (const uint32 index : awake_) {
-        auto& one          = slots[index];
-        const uint32 group = root_(index);
-        one.still_seconds  = moving_[group] != 0 ? 0.0f : one.still_seconds + delta_seconds;
-        stillest_[group]   = std::min(stillest_[group], one.still_seconds);
+        auto& one         = slots[index];
+        one.still_seconds = moving_[root_(index)] != 0 ? 0.0f : one.still_seconds + delta_seconds;
     }
-    for (const uint32 index : awake_) {
-        auto& one          = slots[index];
-        const uint32 group = root_(index);
-        if (stillest_[group] < tuning_.sleep_seconds) {
-            continue;
-        }
-        if (group_of_root_[group] == 0) {
-            group_of_root_[group] = next_sleep_group_++;
-            if (next_sleep_group_ == 0) {
-                next_sleep_group_ = 1;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (const contact_row& row : rows_) {
+            if (row.b == body_id::no_index || std::abs(row.normal.y) <= tuning_.support_slope) {
+                continue;
+            }
+            const bool a_above = row.normal.y > 0.0f;
+            auto& upper        = slots[a_above ? row.a : row.b];
+            const auto& lower  = slots[a_above ? row.b : row.a];
+            if (upper.still_seconds > lower.still_seconds) {
+                upper.still_seconds = lower.still_seconds;
+                changed             = true;
             }
         }
-        one.asleep      = true;
-        one.sleep_group = group_of_root_[group];
-        one.velocity    = {0.0f, 0.0f, 0.0f};
-        one.spin        = {0.0f, 0.0f, 0.0f};
+    }
+    for (const uint32 index : awake_) {
+        auto& one = slots[index];
+        if (one.still_seconds < tuning_.sleep_seconds) {
+            continue;
+        }
+        one.asleep   = true;
+        one.velocity = {0.0f, 0.0f, 0.0f};
+        one.spin     = {0.0f, 0.0f, 0.0f};
     }
 }
 

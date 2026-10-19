@@ -44,6 +44,7 @@ struct solver_report final {
     uint32 contacts = 0;
     uint32 unloaded = 0;
     uint32 swept    = 0;
+    uint32 woken    = 0;
 };
 
 class solver final {
@@ -99,6 +100,12 @@ private:
         vec3f rubbed{0.0f, 0.0f, 0.0f};
     };
 
+    struct sleeping_touch final {
+        uint32 toucher = 0;
+        body_id sleeper;
+        bool shaken = false;
+    };
+
     struct body_frame final {
         vec3f inverse_inertia{0.0f, 0.0f, 0.0f};
         std::array<vec3f, 3> axes{};
@@ -137,8 +144,7 @@ private:
     std::vector<uint32> parent_;
     std::vector<uint8> moving_;
     std::vector<uint8> held_;
-    std::vector<float32> stillest_;
-    std::vector<uint32> group_of_root_;
+    std::vector<sleeping_touch> sleeping_touches_;
     std::vector<uint32> island_size_;
     std::vector<uint32> level_;
     std::vector<uint32> shock_order_;
@@ -146,7 +152,6 @@ private:
     std::vector<uint8> pinned_;
     std::unordered_map<uint64, carried_impulse> carried_;
     std::unordered_map<uint64, carried_impulse> next_carried_;
-    uint32 next_sleep_group_ = 1;
 };
 
 }  // namespace vw::physics

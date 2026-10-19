@@ -95,6 +95,7 @@ private:
     uint64 awake_sum_      = 0;
     uint64 contacts_sum_   = 0;
     uint64 swept_sum_      = 0;
+    uint64 woken_sum_      = 0;
 };
 
 }  // namespace vw::testbed

@@ -165,7 +165,7 @@ auto particle_storm_scene::collect_report(gfx::report& out) const -> void {
     out.section(name())
         .value("storms", static_cast<int64>(storms_))
         .value("storm_spacing", static_cast<float64>(storm_spacing_), 0)
-        .value("meets_bodies", meets_bodies_ ? "yes" : "no")
+        .value("meets_bodies", meets_bodies_ ? std::string_view{"yes"} : std::string_view{"no"})
         .value("alive", static_cast<int64>(stats.alive))
         .value("asleep", static_cast<int64>(stats.asleep));
 }

@@ -430,6 +430,74 @@ TEST_CASE("a heap that has settled stops creeping and falls asleep", "[physics][
     CHECK(b.steps.report().awake == 0);
 }
 
+// см. docs/physics-plan.md#сон-по-окрестности-движения
+TEST_CASE("things in a row fall asleep away from one that keeps moving, and stay where they lay", "[physics][solver]") {
+    bench b;
+    std::vector<physics::body_id> row;
+    for (int32 index = 0; index < 6; ++index) {
+        row.push_back(b.drop({8.0F + static_cast<float32>(index) * 8.1F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F}));
+    }
+    b.run_for(1.0F);
+    std::vector<vec3f> lay;
+    for (const auto one : row) {
+        lay.push_back(b.at(one));
+    }
+
+    uint32 woken = 0;
+    for (int32 tick = 0; tick < 180; ++tick) {
+        const float32 way = (tick / 15) % 2 == 0 ? 20.0F : -20.0F;
+        b.bodies.wake(row.front());
+        b.bodies.set_velocity(row.front(), {0.0F, b.bodies.velocity_of(row.front()).y, way});
+        b.steps.step(b.bodies, &b.field, step_seconds, pull);
+        if (tick >= 120) {
+            woken += b.steps.report().woken;
+        }
+    }
+    CHECK_FALSE(b.bodies.is_asleep(row[0]));
+    CHECK_FALSE(b.bodies.is_asleep(row[1]));
+    for (std::size_t index = 3; index < row.size(); ++index) {
+        INFO("thing " << index);
+        CHECK(b.bodies.is_asleep(row[index]));
+        CHECK(math::length(b.at(row[index]) - lay[index]) < 0.2F);
+    }
+    CHECK(b.steps.report().awake <= 3);
+    CHECK(woken <= 2);
+}
+
+TEST_CASE("a thing lying on a sleeping one falls when the one below is knocked out from under it", "[physics][solver]") {
+    bench b;
+    const auto low = b.drop({8.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
+    const auto top = b.drop({8.0F, 12.05F, 8.0F}, {4.0F, 4.0F, 4.0F});
+    b.run_for(1.0F);
+    REQUIRE(b.bodies.is_asleep(low));
+    REQUIRE(b.bodies.is_asleep(top));
+
+    b.bodies.wake(low);
+    b.bodies.set_velocity(low, {200.0F, 0.0F, 0.0F});
+    b.run_for(2.0F);
+    CHECK(b.at(low).x > 30.0F);
+    CHECK(b.at(top).y == Approx(4.0F).margin(0.3F));
+    CHECK(b.bodies.is_asleep(top));
+}
+
+TEST_CASE("a thing riding on a moving one stays awake and rides along", "[physics][solver]") {
+    bench b;
+    const auto low = b.drop({8.0F, 4.0F, 8.0F}, {8.0F, 4.0F, 8.0F}, 5.0F);
+    const auto top = b.drop({8.0F, 12.05F, 8.0F}, {3.0F, 4.0F, 3.0F});
+    b.run_for(1.0F);
+    REQUIRE(b.bodies.is_asleep(top));
+
+    const vec3f carried{10.0F, 0.0F, 0.0F};
+    for (int32 tick = 0; tick < 120; ++tick) {
+        b.bodies.wake(low);
+        b.bodies.set_velocity(low, {carried.x, b.bodies.velocity_of(low).y, 0.0F});
+        b.steps.step(b.bodies, &b.field, step_seconds, pull);
+    }
+    CHECK_FALSE(b.bodies.is_asleep(top));
+    CHECK(b.at(top).x - b.at(low).x == Approx(0.0F).margin(1.0F));
+    CHECK(b.at(top).y == Approx(12.0F).margin(0.3F));
+}
+
 // см. docs/physics-plan.md#6-ведомые-тела
 TEST_CASE("a turning driven bar sweeps a lying box along with its tip", "[physics][solver]") {
     bench b;

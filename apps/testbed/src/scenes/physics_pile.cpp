@@ -286,6 +286,7 @@ auto physics_pile_scene::tick(float32) -> void {
         awake_sum_ += report.awake;
         contacts_sum_ += report.contacts;
         swept_sum_ += report.swept;
+        woken_sum_ += report.woken;
     }
 }
 
@@ -297,12 +298,13 @@ auto physics_pile_scene::collect_report(gfx::report& out) const -> void {
         .value("tossed", static_cast<int64>(tossed_asked_))
         .value("walkers", static_cast<int64>(walkers_asked_))
         .value("zones", static_cast<int64>(things_.size()))
-        .value("standing", standing_ ? "yes" : "no")
+        .value("standing", standing_ ? std::string_view{"yes"} : std::string_view{"no"})
         .value("awake", static_cast<float64>(awake_sum_) / counted, 1)
         .value("asleep", static_cast<int64>(report.asleep))
         .value("frozen", static_cast<int64>(report.frozen))
         .value("contacts", static_cast<float64>(contacts_sum_) / counted, 1)
-        .value("swept", static_cast<float64>(swept_sum_) / counted, 2);
+        .value("swept", static_cast<float64>(swept_sum_) / counted, 2)
+        .value("woken", static_cast<float64>(woken_sum_) / counted, 2);
 }
 
 auto physics_pile_scene::ui() -> void {
