@@ -61,6 +61,13 @@ public:
     }
 
 private:
+    struct row_lever final {
+        vec3f lever_a{0.0f, 0.0f, 0.0f};
+        vec3f lever_b{0.0f, 0.0f, 0.0f};
+        vec3f turn_a{0.0f, 0.0f, 0.0f};
+        vec3f turn_b{0.0f, 0.0f, 0.0f};
+    };
+
     struct contact_row final {
         uint32 a = 0;
         uint32 b = body_id::no_index;
@@ -93,11 +100,22 @@ private:
         float32 shock_first_mass  = 0.0f;
         float32 shock_second_mass = 0.0f;
         bool driven           = false;
+        std::array<row_lever, 3> levers{};
     };
 
     struct carried_impulse final {
         float32 pushed = 0.0f;
         vec3f rubbed{0.0f, 0.0f, 0.0f};
+    };
+
+    struct carried_slot final {
+        uint64 key = 0;
+        carried_impulse impulse;
+    };
+
+    struct solver_motion final {
+        vec3f velocity{0.0f, 0.0f, 0.0f};
+        vec3f spin{0.0f, 0.0f, 0.0f};
     };
 
     struct sleeping_touch final {
@@ -113,17 +131,22 @@ private:
 
     [[nodiscard]] auto turned_impulse_(uint32 body, float32 scale, const vec3f& torque) const -> vec3f;
     [[nodiscard]] auto row_mass_(const contact_row& row, const vec3f& direction) const -> float32;
-    auto push_(space& bodies, const contact_row& row, const vec3f& impulse) -> void;
-    auto push_depth_(const contact_row& row, const vec3f& impulse) -> void;
-    [[nodiscard]] auto relative_velocity_(const space& bodies, const contact_row& row) const -> vec3f;
+    [[nodiscard]] auto lever_of_(const contact_row& row, const vec3f& direction) const -> row_lever;
+    [[nodiscard]] auto lever_mass_(const contact_row& row, std::size_t axis) const -> float32;
+    [[nodiscard]] auto closing_(const contact_row& row, std::size_t axis, const vec3f& direction) const -> float32;
+    auto push_along_(const contact_row& row, std::size_t axis, const vec3f& direction, float32 amount) -> void;
+    auto push_(const contact_row& row, const vec3f& impulse) -> void;
+    [[nodiscard]] auto relative_velocity_(const contact_row& row) const -> vec3f;
+    [[nodiscard]] auto carried_of_(uint64 key) const -> const carried_impulse*;
+    auto keep_carried_() -> void;
     auto gather_rows_(space& bodies, const voxel_field* voxels, float32 delta_seconds) -> void;
     auto group_islands_() -> void;
     auto lay_levels_() -> void;
-    auto solve_row_(space& bodies, contact_row& row) -> void;
-    auto solve_on_lower_(space& bodies, contact_row& row) -> void;
-    auto push_upper_(space& bodies, const contact_row& row, const vec3f& impulse) -> void;
-    [[nodiscard]] auto upper_mass_(const contact_row& row, const vec3f& direction) const -> float32;
-    auto solve_velocities_(space& bodies) -> void;
+    auto solve_row_(contact_row& row) -> void;
+    auto solve_on_lower_(contact_row& row) -> void;
+    auto push_upper_along_(const contact_row& row, std::size_t axis, const vec3f& direction, float32 amount) -> void;
+    [[nodiscard]] auto upper_mass_(const contact_row& row, std::size_t axis) const -> float32;
+    auto solve_velocities_() -> void;
     auto solve_depths_(float32 delta_seconds) -> void;
     auto cap_contact_gains_(space& bodies) -> void;
     auto settle_(space& bodies, float32 delta_seconds) -> void;
@@ -134,6 +157,11 @@ private:
     solver_report report_;
     std::vector<uint32> awake_;
     std::vector<contact_row> rows_;
+    std::vector<contact_row> sorted_rows_;
+    std::vector<uint32> island_ordinal_;
+    std::vector<uint32> sort_counts_;
+    std::vector<uint64> shock_keys_;
+    std::vector<solver_motion> motions_;
     std::vector<body_contact> touching_;
     std::vector<body_id> nearby_;
     std::vector<body_frame> frames_;
@@ -150,8 +178,8 @@ private:
     std::vector<uint32> shock_order_;
     std::vector<uint32> walkers_;
     std::vector<uint8> pinned_;
-    std::unordered_map<uint64, carried_impulse> carried_;
-    std::unordered_map<uint64, carried_impulse> next_carried_;
+    std::vector<carried_slot> carried_;
+    std::vector<carried_slot> next_carried_;
 };
 
 }  // namespace vw::physics

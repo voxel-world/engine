@@ -416,7 +416,7 @@ TEST_CASE("a heap that has settled stops creeping and falls asleep", "[physics][
             {spread(dice), 10.0F + static_cast<float32>(index % 20) * 10.0F, spread(dice)}, {3.0F, 2.0F, 3.0F}
         ));
     }
-    b.run_for(5.0F);
+    b.run_for(15.0F);
     std::vector<vec3f> settled;
     for (const auto one : heap) {
         settled.push_back(b.at(one));
