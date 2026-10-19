@@ -98,6 +98,46 @@ struct cell_march final {
         normal = {0.0f, 0.0f, 0.0f};
         (axis == 0 ? normal.x : axis == 1 ? normal.y : normal.z) = static_cast<float32>(-step[axis]);
     }
+
+    // см. docs/physics-plan.md#луч-по-пустым-кубам
+    auto leave(int32 side, const vec3f& from, const vec3f& path, float32 units) -> void {
+        const vec3i low{cell.x & -side, cell.y & -side, cell.z & -side};
+        std::size_t axis = 3;
+        float32 leaves   = std::numeric_limits<float32>::max();
+        for (std::size_t index = 0; index < 3; ++index) {
+            if (step[index] == 0) {
+                continue;
+            }
+            const int32 border = cell_axis(low, index) + (step[index] > 0 ? side : 0);
+            const float32 at   = (static_cast<float32>(border) * units - axis_of(from, index)) / axis_of(path, index);
+            if (at < leaves) {
+                leaves = at;
+                axis   = index;
+            }
+        }
+        if (axis == 3) {
+            entered = leaves;
+            return;
+        }
+        entered          = leaves;
+        const vec3f here = from + path * leaves;
+        for (std::size_t index = 0; index < 3; ++index) {
+            const int32 first = cell_axis(low, index);
+            const int32 value = index == axis
+                ? (step[index] > 0 ? first + side : first - 1)
+                : std::clamp(static_cast<int32>(std::floor(axis_of(here, index) / units)), first, first + side - 1);
+            cell = with_axis(cell, index, value);
+        }
+        for (std::size_t index = 0; index < 3; ++index) {
+            if (step[index] == 0) {
+                continue;
+            }
+            const int32 border = cell_axis(cell, index) + (step[index] > 0 ? 1 : 0);
+            next[index] = (static_cast<float32>(border) * units - axis_of(from, index)) / axis_of(path, index);
+        }
+        normal = {0.0f, 0.0f, 0.0f};
+        (axis == 0 ? normal.x : axis == 1 ? normal.y : normal.z) = static_cast<float32>(-step[axis]);
+    }
 };
 
 }  // namespace
@@ -378,11 +418,15 @@ auto space::ray_through_voxels_(
     cell_march march{from, path, units};
     const auto most_cells = static_cast<uint32>(std::ceil(length / units)) * 3 + 3;
     for (uint32 visited = 0; visited < most_cells && march.entered <= 1.0f; ++visited) {
-        uint8 solid = 0;
-        if (!voxels.read({.low = march.cell, .high = march.cell}, {&solid, 1})) {
+        const cell_cube here = voxels.cube_at(march.cell);
+        if (here.kind == cell_kind::unloaded) {
             return std::nullopt;
         }
-        if (solid != 0) {
+        if (here.kind == cell_kind::open && here.side > 1) {
+            march.leave(here.side, from, path, units);
+            continue;
+        }
+        if (here.kind == cell_kind::solid) {
             const vec3f normal = visited == 0 && length > math::epsilon ? path * (-1.0f / length) : march.normal;
             return query_hit{
                 .share  = march.entered,
@@ -399,6 +443,9 @@ auto space::ray_through_voxels_(
 auto space::ray_through_bodies_(
     const vec3f& from, const vec3f& to, layer_mask layers, const body_filter* counts
 ) const -> std::optional<query_hit> {
+    if (layers == 0) {
+        return std::nullopt;
+    }
     const vec3f path = to - from;
     if (seen_stamp_.size() < slots_.size()) {
         seen_stamp_.resize(slots_.size(), 0);

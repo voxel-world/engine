@@ -2,6 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
+import vw.asset;
 import vw.physics;
 
 namespace vw::ecs {
@@ -27,6 +28,19 @@ auto grid_voxels::chunk_of_(
         held_known_ = true;
     }
     return held_;
+}
+
+auto grid_voxels::column_loaded_(
+    const vec3i& cell
+) const -> bool {
+    constexpr int32 shift = std::countr_zero(static_cast<uint32>(chunk::size));
+    const vec2i column{cell.x >> shift, cell.z >> shift};
+    if (!seen_column_known_ || column != seen_column_) {
+        seen_column_        = column;
+        seen_column_loaded_ = grid_->has_column(column);
+        seen_column_known_  = true;
+    }
+    return seen_column_loaded_;
 }
 
 auto grid_voxels::solid_at(
@@ -58,39 +72,130 @@ auto grid_voxels::probe(
     return {.solid = !held->get_voxel(local).is_empty(), .fixture = held->holds_fixture(local)};
 }
 
+// см. docs/physics-plan.md#луч-по-пустым-кубам
+auto grid_voxels::cube_at(
+    const vec3i& cell
+) const -> physics::cell_cube {
+    constexpr int32 mask      = chunk::size - 1;
+    constexpr int32 page      = asset::voxel_page_size;
+    constexpr int32 page_mask = page - 1;
+    constexpr int32 to_page   = std::countr_zero(static_cast<uint32>(page));
+    if (!column_loaded_(cell)) {
+        return {};
+    }
+    const chunk* held = chunk_of_(cell);
+    if (held == nullptr || held->get_fill() == asset::model_fill::air) {
+        return {.kind = physics::cell_kind::open, .side = chunk::size};
+    }
+    if (held->get_fill() == asset::model_fill::solid) {
+        return {.kind = physics::cell_kind::solid};
+    }
+    const asset::model& voxels = *held->get_model();
+    const vec3i local{cell.x & mask, cell.y & mask, cell.z & mask};
+    const vec3i at_page{local.x >> to_page, local.y >> to_page, local.z >> to_page};
+    switch (voxels.get_page_mode(at_page.x, at_page.y, at_page.z)) {
+        case asset::page_mode::empty:
+            return {.kind = physics::cell_kind::open, .side = page};
+        case asset::page_mode::uniform:
+            return voxels.get_page_fill(at_page.x, at_page.y, at_page.z).is_empty()
+                ? physics::cell_cube{.kind = physics::cell_kind::open, .side = page}
+                : physics::cell_cube{.kind = physics::cell_kind::solid};
+        default:
+            break;
+    }
+    const bool filled = !voxels.get_page(at_page.x, at_page.y, at_page.z)
+                             .voxel_at(local.x & page_mask, local.y & page_mask, local.z & page_mask)
+                             .is_empty();
+    return {.kind = filled ? physics::cell_kind::solid : physics::cell_kind::open};
+}
+
+// см. docs/physics-plan.md#чтение-блока-по-страницам
 auto grid_voxels::read(
     const physics::cell_box& region, std::span<uint8> solid
 ) const -> bool {
-    const int32 units = grid_->world_units_per_voxel();
-    const auto chunk_of = [&](int32 x, int32 y, int32 z) {
-        return grid_->world_to_chunk_coord({x * units, y * units, z * units});
-    };
-    const vec3i first = chunk_of(region.low.x, 0, region.low.z);
-    const vec3i last  = chunk_of(region.high.x, 0, region.high.z);
-    for (int32 cx = first.x; cx <= last.x; ++cx) {
-        for (int32 cz = first.z; cz <= last.z; ++cz) {
+    constexpr int32 shift     = std::countr_zero(static_cast<uint32>(chunk::size));
+    constexpr int32 mask      = chunk::size - 1;
+    constexpr int32 page      = asset::voxel_page_size;
+    constexpr int32 page_mask = page - 1;
+    constexpr int32 to_page   = std::countr_zero(static_cast<uint32>(page));
+    for (int32 cx = region.low.x >> shift; cx <= region.high.x >> shift; ++cx) {
+        for (int32 cz = region.low.z >> shift; cz <= region.high.z >> shift; ++cz) {
             if (!grid_->has_column({cx, cz})) {
                 return false;
             }
         }
     }
+    std::ranges::fill(solid, uint8{0});
 
-    vec3i held_coord{std::numeric_limits<int32>::min(), 0, 0};
-    const chunk* held = nullptr;
-    for (int32 y = region.low.y; y <= region.high.y; ++y) {
-        for (int32 z = region.low.z; z <= region.high.z; ++z) {
-            for (int32 x = region.low.x; x <= region.high.x; ++x) {
-                const vec3i at{x * units, y * units, z * units};
-                const vec3i coord = grid_->world_to_chunk_coord(at);
-                if (coord != held_coord) {
-                    held_coord = coord;
-                    held       = grid_->find_chunk(coord);
-                }
-                const bool filled = held != nullptr && !held->get_voxel(grid_->world_to_local_coord(at) / units).is_empty();
-                solid[region.index_of({x, y, z})] = filled ? 1 : 0;
+    const auto wide = static_cast<std::size_t>(region.high.x - region.low.x + 1);
+    const auto deep = static_cast<std::size_t>(region.high.z - region.low.z + 1);
+    const auto row_of = [&](int32 y, int32 z) {
+        return solid.data() +
+            ((static_cast<std::size_t>(y - region.low.y) * deep + static_cast<std::size_t>(z - region.low.z)) * wide);
+    };
+    const auto mark = [&](int32 x0, int32 x1, int32 y, int32 z, uint32 bits, int32 bits_from) {
+        uint8* row = row_of(y, z);
+        for (int32 x = x0; x <= x1; ++x) {
+            row[x - region.low.x] = static_cast<uint8>((bits >> (x - bits_from)) & 1U);
+        }
+    };
+    const auto split = [](int32 low, int32 high, int32 side, auto&& each) {
+        for (int32 from = low; from <= high;) {
+            const int32 to = std::min(high, (from & -side) + side - 1);
+            each(from, to);
+            from = to + 1;
+        }
+    };
+    const auto fill_rows = [&](int32 x0, int32 x1, int32 y0, int32 y1, int32 z0, int32 z1) {
+        for (int32 y = y0; y <= y1; ++y) {
+            for (int32 z = z0; z <= z1; ++z) {
+                uint8* row = row_of(y, z);
+                std::fill(row + (x0 - region.low.x), row + (x1 - region.low.x + 1), uint8{1});
             }
         }
-    }
+    };
+
+    split(region.low.y, region.high.y, chunk::size, [&](int32 y0, int32 y1) {
+        split(region.low.z, region.high.z, chunk::size, [&](int32 z0, int32 z1) {
+            split(region.low.x, region.high.x, chunk::size, [&](int32 x0, int32 x1) {
+                const chunk* held = grid_->find_chunk({x0 >> shift, y0 >> shift, z0 >> shift});
+                if (held == nullptr || held->get_fill() == asset::model_fill::air) {
+                    return;
+                }
+                if (held->get_fill() == asset::model_fill::solid) {
+                    fill_rows(x0, x1, y0, y1, z0, z1);
+                    return;
+                }
+                const asset::model& voxels = *held->get_model();
+                split(y0, y1, page, [&](int32 py0, int32 py1) {
+                    split(z0, z1, page, [&](int32 pz0, int32 pz1) {
+                        split(x0, x1, page, [&](int32 px0, int32 px1) {
+                            const vec3i at_page{
+                                (px0 & mask) >> to_page, (py0 & mask) >> to_page, (pz0 & mask) >> to_page
+                            };
+                            const asset::page_mode mode = voxels.get_page_mode(at_page.x, at_page.y, at_page.z);
+                            if (mode == asset::page_mode::empty) {
+                                return;
+                            }
+                            if (mode == asset::page_mode::uniform) {
+                                if (!voxels.get_page_fill(at_page.x, at_page.y, at_page.z).is_empty()) {
+                                    fill_rows(px0, px1, py0, py1, pz0, pz1);
+                                }
+                                return;
+                            }
+                            const asset::page_view view = voxels.get_page(at_page.x, at_page.y, at_page.z);
+                            const int32 page_x0         = px0 & -page;
+                            for (int32 y = py0; y <= py1; ++y) {
+                                for (int32 z = pz0; z <= pz1; ++z) {
+                                    mark(px0, px1, y, z, view.row_bits(y & page_mask, z & page_mask), page_x0);
+                                }
+                            }
+                        });
+                    });
+                });
+            });
+        });
+    });
     return true;
 }
 

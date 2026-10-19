@@ -19,14 +19,19 @@ public:
     [[nodiscard]] auto solid_at(const vec3i& cell) const -> bool override;
     [[nodiscard]] auto holds_fixture(const vec3i& cell) const -> bool override;
     [[nodiscard]] auto probe(const vec3i& cell) const -> physics::cell_probe override;
+    [[nodiscard]] auto cube_at(const vec3i& cell) const -> physics::cell_cube override;
 
 private:
     [[nodiscard]] auto chunk_of_(const vec3i& cell) const -> const chunk*;
+    [[nodiscard]] auto column_loaded_(const vec3i& cell) const -> bool;
 
     const world_grid* grid_;
     mutable const chunk* held_ = nullptr;
     mutable vec3i held_coord_{0, 0, 0};
     mutable bool held_known_ = false;
+    mutable vec2i seen_column_{0, 0};
+    mutable bool seen_column_loaded_ = false;
+    mutable bool seen_column_known_  = false;
 };
 
 }  // namespace vw::ecs

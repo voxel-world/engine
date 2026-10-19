@@ -37,8 +37,14 @@ public:
     chunk(chunk&& other) noexcept;
     auto operator=(chunk&& other) noexcept -> chunk&;
 
-    [[nodiscard]] auto get_voxel(int32 x, int32 y, int32 z) const -> voxel;
-    [[nodiscard]] auto get_voxel(vec3i local) const -> voxel;
+    [[nodiscard]] auto get_voxel(int32 x, int32 y, int32 z) const -> voxel {
+        return volume_->voxels().get_voxel(x, y, z);
+    }
+
+    [[nodiscard]] auto get_voxel(vec3i local) const -> voxel {
+        return volume_->voxels().get_voxel(local);
+    }
+
     [[nodiscard]] auto get_matter(vec3i local) const -> matter;
     auto set_voxel(int32 x, int32 y, int32 z, matter v) -> void;
     auto set_voxel(vec3i local, matter v) -> void;
@@ -46,9 +52,14 @@ public:
     // см. docs/world.md#заливка-коробкой
     auto fill_box(vec3i from, vec3i to, matter v, bool only_empty, std::vector<vec3i>& written)
         -> void;
-    [[nodiscard]] auto is_empty(int32 x, int32 y, int32 z) const -> bool;
+    [[nodiscard]] auto is_empty(int32 x, int32 y, int32 z) const -> bool {
+        return volume_->voxels().is_empty(x, y, z);
+    }
 
-    [[nodiscard]] auto get_model() const -> const std::shared_ptr<asset::model>&;
+    [[nodiscard]] auto get_model() const -> const std::shared_ptr<asset::model>& {
+        return volume_->shared_voxels();
+    }
+
     [[nodiscard]] auto get_volume() const -> const std::shared_ptr<asset::chunk_volume>&;
 
     [[nodiscard]] auto get_entity() const -> entity;

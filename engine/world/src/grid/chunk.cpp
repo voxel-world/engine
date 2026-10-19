@@ -111,18 +111,6 @@ auto chunk::operator=(
     return *this;
 }
 
-auto chunk::get_voxel(
-    int32 x, int32 y, int32 z
-) const -> voxel {
-    return volume_->voxels().get_voxel(x, y, z);
-}
-
-auto chunk::get_voxel(
-    vec3i local
-) const -> voxel {
-    return volume_->voxels().get_voxel(local);
-}
-
 auto chunk::get_matter(
     vec3i local
 ) const -> matter {
@@ -188,16 +176,6 @@ auto chunk::set_voxel(
     vec3i local, matter v
 ) -> void {
     set_voxel(local.x, local.y, local.z, v);
-}
-
-auto chunk::is_empty(
-    int32 x, int32 y, int32 z
-) const -> bool {
-    return volume_->voxels().is_empty(x, y, z);
-}
-
-auto chunk::get_model() const -> const std::shared_ptr<asset::model>& {
-    return volume_->shared_voxels();
 }
 
 auto chunk::get_volume() const -> const std::shared_ptr<asset::chunk_volume>& {

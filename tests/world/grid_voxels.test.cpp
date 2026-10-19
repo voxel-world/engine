@@ -1,3 +1,4 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 import std;
@@ -58,4 +59,160 @@ TEST_CASE("physics reads the grid's voxels as the grid holds them", "[world][phy
 
     CHECK_FALSE(block.load(field, {.low = {side * 2 - 1, 0, 0}, .high = {side * 2, 0, 0}}));
     CHECK_FALSE(field.solid_at({side * 2, 0, 0}));
+}
+
+namespace {
+
+struct generated_land final {
+    world w;
+    asset::model_identity_pool identities;
+    asset::page_pool pages;
+    perlin_terrain_generator generator{identities, pages, perlin_terrain_generator::params{}};
+    world_grid grid{w, perlin_terrain_generator::params{}.world_units_per_voxel};
+
+    generated_land() {
+        for (int32 cx = -1; cx <= 0; ++cx) {
+            for (int32 cz = -1; cz <= 0; ++cz) {
+                gen_column column{cx, cz};
+                terrain_context made{
+                    .cx           = cx,
+                    .cz           = cz,
+                    .create_chunk = [&column](int32 y) -> chunk_data& {
+                        return column.create_chunk(y, chunk_data{});
+                    },
+                };
+                generator.generate(made);
+                std::vector<int32> levels;
+                for (auto& [y, data] : column.get_all_chunk_data()) {
+                    static_cast<void>(grid.place_chunk(data.coord, std::move(data.volume)));
+                    levels.push_back(y);
+                }
+                std::ranges::sort(levels);
+                grid.register_column({cx, cz}, std::move(levels));
+            }
+        }
+    }
+
+    [[nodiscard]] auto solid(const vec3i& cell) const -> bool {
+        const int32 units = grid.world_units_per_voxel();
+        return !grid.get_voxel(cell * units).is_empty();
+    }
+
+    [[nodiscard]] auto surface(int32 x, int32 z) const -> int32 {
+        return grid.get_surface_voxel_y(x, z).value_or(0);
+    }
+};
+
+struct cell_by_cell final : physics::voxel_field {
+    explicit cell_by_cell(const grid_voxels& field) : inner{&field} {}
+
+    const grid_voxels* inner;
+
+    [[nodiscard]] auto cell_units() const -> float32 override {
+        return inner->cell_units();
+    }
+
+    [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override {
+        return inner->read(region, solid);
+    }
+};
+
+}  // namespace
+
+// см. docs/physics-plan.md#чтение-блока-по-страницам
+TEST_CASE("a block read page by page holds what the grid holds, across chunk and page seams", "[world][physics]") {
+    const generated_land land;
+    const grid_voxels field{land.grid};
+    std::mt19937 dice{3U};
+    std::uniform_int_distribution<int32> across{-60, 50};
+    std::uniform_int_distribution<int32> span{1, 20};
+    physics::voxel_block block;
+    for (int32 round = 0; round < 200; ++round) {
+        const int32 x = across(dice);
+        const int32 z = across(dice);
+        const int32 y = land.surface(x, z) - 6;
+        const physics::cell_box region{.low = {x, y, z}, .high = {x + span(dice), y + span(dice), z + span(dice)}};
+        if (region.high.x >= 64 || region.high.z >= 64) {
+            continue;
+        }
+        REQUIRE(block.load(field, region));
+        for (int32 cy = region.low.y; cy <= region.high.y; ++cy) {
+            for (int32 cz = region.low.z; cz <= region.high.z; ++cz) {
+                for (int32 cx = region.low.x; cx <= region.high.x; ++cx) {
+                    if (block.is_solid({cx, cy, cz}) != land.solid({cx, cy, cz})) {
+                        FAIL("cell " << cx << " " << cy << " " << cz << " of round " << round);
+                    }
+                }
+            }
+        }
+    }
+    CHECK_FALSE(block.load(field, {.low = {60, 0, 0}, .high = {70, 1, 1}}));
+}
+
+// см. docs/physics-plan.md#луч-по-пустым-кубам
+TEST_CASE("an open cube the grid reports holds no solid cell", "[world][physics]") {
+    const generated_land land;
+    const grid_voxels field{land.grid};
+    std::mt19937 dice{5U};
+    std::uniform_int_distribution<int32> across{-64, 63};
+    std::uniform_int_distribution<int32> height{-40, 40};
+    uint32 wide_cubes = 0;
+    for (int32 round = 0; round < 3000; ++round) {
+        const int32 x = across(dice);
+        const int32 z = across(dice);
+        const vec3i cell{x, land.surface(x, z) + height(dice), z};
+        const physics::cell_cube cube = field.cube_at(cell);
+        REQUIRE(cube.kind != physics::cell_kind::unloaded);
+        CHECK((cube.kind == physics::cell_kind::solid) == land.solid(cell));
+        if (cube.kind != physics::cell_kind::open || cube.side == 1) {
+            continue;
+        }
+        ++wide_cubes;
+        const vec3i low{cell.x & -cube.side, cell.y & -cube.side, cell.z & -cube.side};
+        for (int32 cy = low.y; cy < low.y + cube.side; cy += cube.side == 64 ? 7 : 1) {
+            for (int32 cz = low.z; cz < low.z + cube.side; cz += cube.side == 64 ? 5 : 1) {
+                for (int32 cx = low.x; cx < low.x + cube.side; ++cx) {
+                    if (land.solid({cx, cy, cz})) {
+                        FAIL("cube of " << cube.side << " at " << low.x << " " << low.y << " " << low.z);
+                    }
+                }
+            }
+        }
+    }
+    CHECK(wide_cubes > 100);
+    CHECK(field.cube_at({64, 0, 0}).kind == physics::cell_kind::unloaded);
+}
+
+// см. docs/physics-plan.md#луч-по-пустым-кубам
+TEST_CASE("a ray leaping over open cubes meets what a ray going cell by cell meets", "[world][physics]") {
+    const generated_land land;
+    const grid_voxels field{land.grid};
+    const cell_by_cell plain{field};
+    const physics::space bodies;
+    const float32 units = field.cell_units();
+    std::mt19937 dice{9U};
+    std::uniform_real_distribution<float32> across{-60.0f * units, 60.0f * units};
+    std::uniform_real_distribution<float32> unit{0.0f, 1.0f};
+    uint32 hits = 0;
+    for (int32 round = 0; round < 3000; ++round) {
+        const float32 x = across(dice);
+        const float32 z = across(dice);
+        const auto ground =
+            static_cast<float32>(land.surface(static_cast<int32>(std::floor(x / units)), static_cast<int32>(std::floor(z / units))));
+        const vec3f from{x, (ground + 1.0f + 90.0f * unit(dice)) * units, z};
+        const vec3f way{unit(dice) - 0.5f, unit(dice) - 0.8f, unit(dice) - 0.5f};
+        const vec3f to = from + math::normalize(way) * (units * (2.0f + 120.0f * unit(dice)));
+        const auto leaping = bodies.cast_ray(&field, from, to, 0);
+        const auto walking = bodies.cast_ray(&plain, from, to, 0);
+        INFO("round " << round);
+        REQUIRE(leaping.has_value() == walking.has_value());
+        if (!leaping) {
+            continue;
+        }
+        ++hits;
+        CHECK(leaping->cell == walking->cell);
+        CHECK(leaping->normal == walking->normal);
+        CHECK(leaping->share == Catch::Approx(walking->share).margin(1.0e-4));
+    }
+    CHECK(hits > 500);
 }

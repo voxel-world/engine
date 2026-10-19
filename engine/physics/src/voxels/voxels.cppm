@@ -41,6 +41,17 @@ struct cell_probe final {
     bool fixture = false;
 };
 
+enum class cell_kind : uint8 {
+    unloaded,
+    solid,
+    open,
+};
+
+struct cell_cube final {
+    cell_kind kind = cell_kind::unloaded;
+    int32 side     = 1;
+};
+
 class voxel_field {
 public:
     voxel_field()                                        = default;
@@ -66,6 +77,15 @@ public:
 
     [[nodiscard]] virtual auto probe(const vec3i& cell) const -> cell_probe {
         return {.solid = solid_at(cell), .fixture = holds_fixture(cell)};
+    }
+
+    // см. docs/physics-plan.md#луч-по-пустым-кубам
+    [[nodiscard]] virtual auto cube_at(const vec3i& cell) const -> cell_cube {
+        std::array<uint8, 1> one{};
+        if (!read({.low = cell, .high = cell}, one)) {
+            return {};
+        }
+        return {.kind = one[0] != 0 ? cell_kind::solid : cell_kind::open};
     }
 };
 
