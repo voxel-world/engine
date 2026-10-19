@@ -7,6 +7,39 @@ import :geometry;
 import :voxels;
 import :contact;
 
+namespace vw::physics {
+
+// см. docs/physics-plan.md#широкая-фаза-без-узлов
+class broad_grid final {
+public:
+    auto add(const vec3i& cell, uint32 body) -> void;
+    auto remove(const vec3i& cell, uint32 body) -> void;
+
+    [[nodiscard]] auto bodies_in(const vec3i& cell) const -> std::span<const uint32>;
+
+private:
+    struct cell_slot final {
+        vec3i cell{0, 0, 0};
+        uint32 offset   = 0;
+        uint32 count    = 0;
+        uint32 capacity = 0;
+    };
+
+    [[nodiscard]] auto home_of_(const vec3i& cell) const -> std::size_t;
+    [[nodiscard]] auto find_(const vec3i& cell) const -> std::size_t;
+    auto grow_() -> void;
+    auto erase_slot_(std::size_t at) -> void;
+    auto compact_() -> void;
+
+    std::vector<cell_slot> slots_;
+    std::vector<uint32> bodies_;
+    std::vector<uint32> compacted_;
+    std::size_t used_   = 0;
+    std::size_t wasted_ = 0;
+};
+
+}  // namespace vw::physics
+
 // см. docs/physics-plan.md#1-запросы
 export namespace vw::physics {
 
@@ -208,7 +241,7 @@ private:
 
     std::vector<slot> slots_;
     std::vector<uint32> free_slots_;
-    std::unordered_map<vec3i, std::vector<uint32>> cells_;
+    broad_grid cells_;
     std::size_t alive_count_ = 0;
     mutable std::vector<uint32> seen_stamp_;
     mutable uint32 stamp_ = 0;

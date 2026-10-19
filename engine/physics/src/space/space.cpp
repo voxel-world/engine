@@ -142,6 +142,140 @@ struct cell_march final {
 
 }  // namespace
 
+auto broad_grid::home_of_(
+    const vec3i& cell
+) const -> std::size_t {
+    const uint32 mixed = (static_cast<uint32>(cell.x) * 73856093U) ^ (static_cast<uint32>(cell.y) * 19349663U) ^
+        (static_cast<uint32>(cell.z) * 83492791U);
+    return static_cast<std::size_t>((mixed * 2654435769U) >> 7U) & (slots_.size() - 1);
+}
+
+auto broad_grid::find_(
+    const vec3i& cell
+) const -> std::size_t {
+    if (slots_.empty()) {
+        return slots_.size();
+    }
+    const std::size_t mask = slots_.size() - 1;
+    for (std::size_t at = home_of_(cell);; at = (at + 1) & mask) {
+        const cell_slot& one = slots_[at];
+        if (one.capacity == 0) {
+            return slots_.size();
+        }
+        if (one.cell == cell) {
+            return at;
+        }
+    }
+}
+
+auto broad_grid::bodies_in(
+    const vec3i& cell
+) const -> std::span<const uint32> {
+    const std::size_t at = find_(cell);
+    if (at == slots_.size()) {
+        return {};
+    }
+    return {bodies_.data() + slots_[at].offset, slots_[at].count};
+}
+
+auto broad_grid::grow_() -> void {
+    std::vector<cell_slot> kept = std::move(slots_);
+    slots_.assign(std::max<std::size_t>(kept.size() * 2, 64), cell_slot{});
+    const std::size_t mask = slots_.size() - 1;
+    for (const cell_slot& one : kept) {
+        if (one.capacity == 0) {
+            continue;
+        }
+        std::size_t at = home_of_(one.cell);
+        while (slots_[at].capacity != 0) {
+            at = (at + 1) & mask;
+        }
+        slots_[at] = one;
+    }
+}
+
+auto broad_grid::add(
+    const vec3i& cell, uint32 body
+) -> void {
+    constexpr uint32 first_capacity = 4;
+    if ((used_ + 1) * 2 > slots_.size()) {
+        grow_();
+    }
+    const std::size_t mask = slots_.size() - 1;
+    std::size_t at         = home_of_(cell);
+    while (slots_[at].capacity != 0 && slots_[at].cell != cell) {
+        at = (at + 1) & mask;
+    }
+    if (slots_[at].capacity == 0) {
+        slots_[at] = {.cell = cell, .offset = static_cast<uint32>(bodies_.size()), .capacity = first_capacity};
+        bodies_.resize(bodies_.size() + first_capacity);
+        ++used_;
+    } else if (slots_[at].count == slots_[at].capacity) {
+        cell_slot& one        = slots_[at];
+        const auto moved_to   = static_cast<uint32>(bodies_.size());
+        bodies_.resize(bodies_.size() + static_cast<std::size_t>(one.capacity) * 2);
+        std::copy_n(bodies_.begin() + one.offset, one.count, bodies_.begin() + moved_to);
+        wasted_ += one.capacity;
+        one.offset   = moved_to;
+        one.capacity *= 2;
+    }
+    cell_slot& one                 = slots_[at];
+    bodies_[one.offset + one.count] = body;
+    ++one.count;
+    if (wasted_ * 2 > bodies_.size() && bodies_.size() > 4096) {
+        compact_();
+    }
+}
+
+auto broad_grid::remove(
+    const vec3i& cell, uint32 body
+) -> void {
+    const std::size_t at = find_(cell);
+    if (at == slots_.size()) {
+        return;
+    }
+    cell_slot& one   = slots_[at];
+    const auto first = bodies_.begin() + one.offset;
+    const auto kept  = std::remove(first, first + one.count, body);
+    one.count        = static_cast<uint32>(kept - first);
+    if (one.count == 0) {
+        wasted_ += one.capacity;
+        erase_slot_(at);
+    }
+}
+
+auto broad_grid::erase_slot_(
+    std::size_t at
+) -> void {
+    const std::size_t mask = slots_.size() - 1;
+    slots_[at]             = cell_slot{};
+    --used_;
+    for (std::size_t next = (at + 1) & mask; slots_[next].capacity != 0; next = (next + 1) & mask) {
+        const std::size_t home = home_of_(slots_[next].cell);
+        const bool movable     = at <= next ? (home <= at || home > next) : (home <= at && home > next);
+        if (movable) {
+            slots_[at]   = slots_[next];
+            slots_[next] = cell_slot{};
+            at           = next;
+        }
+    }
+}
+
+auto broad_grid::compact_() -> void {
+    compacted_.clear();
+    for (cell_slot& one : slots_) {
+        if (one.capacity == 0) {
+            continue;
+        }
+        const auto moved_to = static_cast<uint32>(compacted_.size());
+        compacted_.insert(compacted_.end(), bodies_.begin() + one.offset, bodies_.begin() + one.offset + one.count);
+        compacted_.resize(compacted_.size() + (one.capacity - one.count));
+        one.offset = moved_to;
+    }
+    bodies_.swap(compacted_);
+    wasted_ = 0;
+}
+
 auto space::broad_cells_of_(
     const spatial::aabb& bounds
 ) const -> std::pair<vec3i, vec3i> {
@@ -157,7 +291,7 @@ auto space::enter_cells_(
     for (int32 y = one.low_cell.y; y <= one.high_cell.y; ++y) {
         for (int32 z = one.low_cell.z; z <= one.high_cell.z; ++z) {
             for (int32 x = one.low_cell.x; x <= one.high_cell.x; ++x) {
-                cells_[{x, y, z}].push_back(index);
+                cells_.add({x, y, z}, index);
             }
         }
     }
@@ -170,14 +304,7 @@ auto space::leave_cells_(
     for (int32 y = one.low_cell.y; y <= one.high_cell.y; ++y) {
         for (int32 z = one.low_cell.z; z <= one.high_cell.z; ++z) {
             for (int32 x = one.low_cell.x; x <= one.high_cell.x; ++x) {
-                const auto found = cells_.find({x, y, z});
-                if (found == cells_.end()) {
-                    continue;
-                }
-                std::erase(found->second, index);
-                if (found->second.empty()) {
-                    cells_.erase(found);
-                }
+                cells_.remove({x, y, z}, index);
             }
         }
     }
@@ -314,11 +441,7 @@ auto space::gather_(
     for (int32 y = low.y; y <= high.y; ++y) {
         for (int32 z = low.z; z <= high.z; ++z) {
             for (int32 x = low.x; x <= high.x; ++x) {
-                const auto found = cells_.find({x, y, z});
-                if (found == cells_.end()) {
-                    continue;
-                }
-                for (const uint32 index : found->second) {
+                for (const uint32 index : cells_.bodies_in({x, y, z})) {
                     if (seen_stamp_[index] == stamp_) {
                         continue;
                     }
@@ -461,26 +584,24 @@ auto space::ray_through_bodies_(
         if (best && best->share <= march.entered) {
             break;
         }
-        if (const auto found = cells_.find(march.cell); found != cells_.end()) {
-            for (const uint32 index : found->second) {
-                if (seen_stamp_[index] == stamp_) {
-                    continue;
-                }
-                seen_stamp_[index] = stamp_;
-                const slot& one    = slots_[index];
-                if ((one.layer & layers) == 0 ||
-                    (counts != nullptr && !(*counts)({.index = index, .generation = one.generation}))) {
-                    continue;
-                }
-                const auto crossed = box_crossed(one.box, from, to);
-                if (crossed && (!best || crossed->share < best->share)) {
-                    best = query_hit{
-                        .share  = crossed->share,
-                        .point  = from + path * crossed->share,
-                        .normal = crossed->normal,
-                        .body   = {.index = index, .generation = one.generation},
-                    };
-                }
+        for (const uint32 index : cells_.bodies_in(march.cell)) {
+            if (seen_stamp_[index] == stamp_) {
+                continue;
+            }
+            seen_stamp_[index] = stamp_;
+            const slot& one    = slots_[index];
+            if ((one.layer & layers) == 0 ||
+                (counts != nullptr && !(*counts)({.index = index, .generation = one.generation}))) {
+                continue;
+            }
+            const auto crossed = box_crossed(one.box, from, to);
+            if (crossed && (!best || crossed->share < best->share)) {
+                best = query_hit{
+                    .share  = crossed->share,
+                    .point  = from + path * crossed->share,
+                    .normal = crossed->normal,
+                    .body   = {.index = index, .generation = one.generation},
+                };
             }
         }
         march.advance();
