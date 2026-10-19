@@ -66,7 +66,9 @@ cmake -S . -B build/headless -G Ninja -DCMAKE_BUILD_TYPE=Release \
 | `physics_bench` | запросы физики и решатель на настоящем рельефе: лучи, чтение блока, касания, `sweep`, проба частицы, кучи 100 и 300, правка вокселя (`docs/optimization.md#c8-запросы-физики-и-решатель`); собирать в Release |
 | `vox_parse_fuzzer` `voxa_parse_fuzzer` `json_parse_fuzzer` `http_head_fuzzer` | фаззеры разборщиков; только при `VW_BUILD_FUZZERS=ON`, см. «Фаззинг» |
 
-Опции: `VW_BUILD_GFX` (по умолчанию ON), `VW_BUILD_APPS`, `VW_BUILD_TESTS`,
+Опции: `VW_AVX2` (по умолчанию ON: `/arch:AVX2`, у Clang `-mavx2 -mfma`; ставится
+до `vw_std_module`, потому что модули с разным `/arch` несовместимы; минимум —
+процессоры с AVX2, Haswell / Excavator, с 2013 года), `VW_BUILD_GFX` (по умолчанию ON), `VW_BUILD_APPS`, `VW_BUILD_TESTS`,
 `VW_BUILD_FUZZERS` (OFF, только Clang), `VW_WARNINGS_AS_ERRORS` (OFF),
 `VW_LOG_MIN_LEVEL`, `ENABLE_CLANG_TIDY` (таргет `sculptor_clang_tidy`).
 `VW_BUILD_APPS=ON` при `VW_BUILD_GFX=OFF` — ошибка конфигурации: приложениям
