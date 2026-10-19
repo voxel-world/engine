@@ -34,7 +34,6 @@ physics_pile_scene::physics_pile_scene(
     , things_asked_{std::max(args.count("--things", 100), 1U)}
     , tossed_asked_{args.count("--tossed", 10)}
     , walkers_asked_{args.count("--walkers", 10)}
-    , particles_asked_{args.count("--particles", 0)}
     , standing_{args.flag("--standing")} {
     tossed_asked_ = std::min(tossed_asked_, things_asked_);
 }
@@ -114,8 +113,8 @@ auto physics_pile_scene::spawn_piles_() -> bool {
         }
     }
     log::info(
-        "physics-pile: {} piles of {} things, {} tossed, {} walkers each, {} particles",
-        piles, things_asked_, tossed_asked_, walkers_asked_, particles_asked_
+        "physics-pile: {} piles of {} things, {} tossed, {} walkers each", piles, things_asked_, tossed_asked_,
+        walkers_asked_
     );
     return true;
 }
@@ -237,38 +236,6 @@ auto physics_pile_scene::walk_() -> void {
     }
 }
 
-auto physics_pile_scene::spray_() -> void {
-    if (particles_asked_ == 0) {
-        return;
-    }
-    auto& pool = stand().world().system<ecs::particle_system>().pool();
-    if (!spark_) {
-        pool.resize(std::max(particles_asked_ + (particles_asked_ / 8U), ecs::particle_pool::default_capacity));
-        spark_ = pool.add_recipe({
-            .seconds =
-                static_cast<float32>(particles_asked_) / (static_cast<float32>(particles_a_frame) * frames_a_second),
-            .fade_seconds = 0.5f,
-            .size         = 2.0f,
-            .meets        = ecs::spatial_layer::prop,
-        });
-    }
-    for (uint32 index = 0; index < particles_a_frame; ++index) {
-        const uint32 counter = sprayed_++;
-        const std::size_t pile = counter % things_.size();
-        const vec2f middle     = pile_xz_(pile);
-        const float32 angle    = unit_of(counter, 3) * 2.0f * math::pi;
-        const float32 push     = fountain_spread * unit_of(counter, 4);
-        pool.spawn(
-            *spark_,
-            {
-                .position = {middle.x, grounds_[pile] + fountain_rise, middle.y},
-                .velocity = {std::cos(angle) * push, 80.0f + (120.0f * unit_of(counter, 5)), std::sin(angle) * push},
-                .look     = voxel{static_cast<uint8>(1U + (counter % 80U))},
-            }
-        );
-    }
-}
-
 auto physics_pile_scene::settled_count_() const -> uint32 {
     const auto& physics = stand().world().system<ecs::physics_system>();
     uint32 settled      = 0;
@@ -288,8 +255,7 @@ auto physics_pile_scene::has_settled_() const -> bool {
 }
 
 auto physics_pile_scene::is_ready() const -> bool {
-    const auto alive = stand().world().system<ecs::particle_system>().pool().stats().alive;
-    return walking_ && alive * 20U >= particles_asked_ * 19U;
+    return walking_;
 }
 
 // см. docs/optimization.md#c7-физика-под-нагрузкой
@@ -305,7 +271,6 @@ auto physics_pile_scene::tick(float32) -> void {
 
     ++frame_;
     toss_();
-    spray_();
     if (!walking_ && has_settled_()) {
         walking_ = true;
         if (frame_ - spawned_frame_ >= most_settle_frames) {
@@ -337,8 +302,7 @@ auto physics_pile_scene::collect_report(gfx::report& out) const -> void {
         .value("asleep", static_cast<int64>(report.asleep))
         .value("frozen", static_cast<int64>(report.frozen))
         .value("contacts", static_cast<float64>(contacts_sum_) / counted, 1)
-        .value("swept", static_cast<float64>(swept_sum_) / counted, 2)
-        .value("particles", static_cast<int64>(stand().world().system<ecs::particle_system>().pool().stats().alive));
+        .value("swept", static_cast<float64>(swept_sum_) / counted, 2);
 }
 
 auto physics_pile_scene::ui() -> void {

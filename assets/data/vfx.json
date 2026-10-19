@@ -3,69 +3,59 @@
     "death": [
       {
         "shape": "model", "step": 2, "speed": [15, 60], "lift": [20, 90], "stagger": 1.5,
-        "particle": { "seconds": 5.0, "fade": 0.8, "size": 2.0, "bounce": 0.25, "slide": 0.6,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 5.0, "fade": 0.8, "size": 2.0, "bounce": 0.25, "slide": 0.6 }
       }
     ],
     "hit_slash": [
       {
         "shape": "point", "count": 12, "spread": 28, "speed": [70, 150], "lift": [10, 50], "stagger": 0.5,
-        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
       },
       {
         "shape": "point", "against": true, "count": 5, "spread": 45, "speed": [40, 90], "lift": [10, 40],
         "stagger": 0.5,
-        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
       }
     ],
     "hit_thrust": [
       {
         "shape": "point", "count": 10, "spread": 12, "speed": [110, 200], "lift": [0, 30], "stagger": 0.5,
-        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
       },
       {
         "shape": "point", "against": true, "count": 4, "spread": 40, "speed": [40, 80], "lift": [10, 40],
         "stagger": 0.5,
-        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
       }
     ],
     "hit_blunt": [
       {
         "shape": "point", "against": true, "count": 5, "spread": 70, "speed": [30, 70], "lift": [10, 40],
         "stagger": 0.4,
-        "particle": { "seconds": 1.8, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 1.8, "fade": 0.5, "size": 1.2, "bounce": 0.2, "slide": 0.5 }
       }
     ],
     "block": [
       {
         "shape": "point", "count": 10, "spread": 55, "speed": [70, 160], "lift": [0, 50], "look": "amber_9",
-        "particle": { "seconds": 0.35, "fade": 0.25, "size": 0.9, "gravity": 0.5, "bounce": 0.5, "glow": 0.8,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 0.35, "fade": 0.25, "size": 0.9, "gravity": 0.5, "bounce": 0.5, "glow": 0.8 }
       }
     ],
     "parry": [
       {
         "shape": "point", "count": 24, "spread": 80, "speed": [100, 240], "lift": [0, 70], "look": "gray_18",
-        "particle": { "seconds": 0.5, "fade": 0.35, "size": 1.0, "gravity": 0.5, "bounce": 0.5, "glow": 1.0,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 0.5, "fade": 0.35, "size": 1.0, "gravity": 0.5, "bounce": 0.5, "glow": 1.0 }
       }
     ],
     "guard_break": [
       {
         "shape": "model", "step": 3, "speed": [30, 80], "lift": [20, 70], "stagger": 0.8,
-        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.6, "bounce": 0.3, "slide": 0.6,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 2.5, "fade": 0.5, "size": 1.6, "bounce": 0.3, "slide": 0.6 }
       },
       {
         "shape": "sphere", "count": 14, "radius": 3, "spread": 180, "speed": [80, 180], "lift": [0, 60],
         "look": "amber_9",
-        "particle": { "seconds": 0.4, "fade": 0.3, "size": 0.9, "gravity": 0.5, "bounce": 0.5, "glow": 0.8,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 0.4, "fade": 0.3, "size": 0.9, "gravity": 0.5, "bounce": 0.5, "glow": 0.8 }
       }
     ],
     "whirl_dust": [
@@ -181,8 +171,7 @@
       {
         "shape": "point", "count": 18, "spread": 70, "speed": [80, 200], "lift": [0, 60],
         "look": "amber_8",
-        "particle": { "seconds": 0.45, "fade": 0.3, "size": 0.9, "gravity": 0.5, "bounce": 0.5, "glow": 1.0,
-          "meets": ["prop", "fixture"] }
+        "particle": { "seconds": 0.45, "fade": 0.3, "size": 0.9, "gravity": 0.5, "bounce": 0.5, "glow": 1.0 }
       }
     ]
   }

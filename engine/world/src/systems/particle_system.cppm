@@ -26,7 +26,6 @@ struct particle_recipe final {
     float32 size_at_end     = 0.0f;
     float32 spin_degrees_per_second = 0.0f;
     float32 widen_per_second        = 0.0f;
-    spatial_layer_mask meets        = spatial_layer::none;
 };
 
 struct particle_kind final {

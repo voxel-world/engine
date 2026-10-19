@@ -1120,13 +1120,13 @@ TEST_CASE("a chest breaks when the ground under it is gone, spills what it held,
     CHECK(place.place_of(thing).y < ground.y);
 }
 
-// см. docs/ENGINE.md#частицы-и-тела
-TEST_CASE("a particle that meets fixtures lies on a chest lid and falls when the chest breaks", "[game][drops]") {
+// см. docs/ENGINE.md#частицы-и-мебель
+TEST_CASE("a particle lies on a chest lid and falls when the chest breaks", "[game][drops]") {
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
     const vec3f ground = place.place_of(chest);
     auto& pool         = place.world.system<ecs::particle_system>().pool();
-    const auto spark   = pool.add_recipe({.seconds = 10.0F, .size = 1.0F, .meets = ecs::spatial_layer::fixture});
+    const auto spark   = pool.add_recipe({.seconds = 10.0F, .size = 1.0F});
     pool.spawn(spark, {.position = ground + vec3f{0.0F, 30.0F, 0.0F}});
     uint32 slot = 0;
     while (!pool.is_alive(slot)) {

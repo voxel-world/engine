@@ -81,7 +81,17 @@ public:
     auto cover(vec3i local, entity owner) -> void;
     auto uncover(entity owner) -> void;
 
+    [[nodiscard]] auto holds_fixture(vec3i local) const -> bool {
+        const std::size_t bit = cell_bit_(local);
+        return !fixture_cells_.empty() && ((fixture_cells_[bit / 64] >> (bit % 64)) & 1U) != 0;
+    }
+
 private:
+    [[nodiscard]] static constexpr auto cell_bit_(vec3i local) -> std::size_t {
+        return static_cast<std::size_t>((((local.y * size) + local.z) * size) + local.x);
+    }
+
+    auto mark_fixture_cell_(vec3i local) -> void;
     auto create_entity_() -> void;
     auto release_bodies_(fixture_entry& entry) -> void;
 
@@ -94,6 +104,7 @@ private:
     uint8 known_neighbors_  = 0;
     std::vector<fixture_entry> fixtures_;
     std::vector<std::pair<vec3i, entity>> covered_;
+    std::vector<uint64> fixture_cells_;
 };
 
 }  // namespace vw::ecs

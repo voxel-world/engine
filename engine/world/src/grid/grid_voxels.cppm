@@ -17,8 +17,12 @@ public:
     [[nodiscard]] auto cell_units() const -> float32 override;
     [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override;
     [[nodiscard]] auto solid_at(const vec3i& cell) const -> bool override;
+    [[nodiscard]] auto holds_fixture(const vec3i& cell) const -> bool override;
+    [[nodiscard]] auto probe(const vec3i& cell) const -> physics::cell_probe override;
 
 private:
+    [[nodiscard]] auto chunk_of_(const vec3i& cell) const -> const chunk*;
+
     const world_grid* grid_;
     mutable const chunk* held_ = nullptr;
     mutable vec3i held_coord_{0, 0, 0};

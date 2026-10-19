@@ -82,7 +82,8 @@ chunk::chunk(
     , fill_(other.fill_)
     , known_neighbors_(other.known_neighbors_)
     , fixtures_(std::move(other.fixtures_))
-    , covered_(std::move(other.covered_)) {
+    , covered_(std::move(other.covered_))
+    , fixture_cells_(std::move(other.fixture_cells_)) {
     other.world_ = nullptr;
     other.ent_   = invalid_entity;
 }
@@ -103,6 +104,7 @@ auto chunk::operator=(
         known_neighbors_ = other.known_neighbors_;
         fixtures_        = std::move(other.fixtures_);
         covered_         = std::move(other.covered_);
+        fixture_cells_   = std::move(other.fixture_cells_);
         other.world_ = nullptr;
         other.ent_   = invalid_entity;
     }
@@ -301,18 +303,36 @@ auto chunk::fixture_at(
     return invalid_entity;
 }
 
+// см. docs/world.md#мебель-в-чанке
 auto chunk::cover(
     vec3i local, entity owner
 ) -> void {
-    if (fixture_at(local) == invalid_entity) {
-        covered_.emplace_back(local, owner);
+    const std::pair<vec3i, entity> one{local, owner};
+    if (std::ranges::find(covered_, one) != covered_.end()) {
+        return;
     }
+    covered_.push_back(one);
+    mark_fixture_cell_(local);
 }
 
 auto chunk::uncover(
     entity owner
 ) -> void {
     std::erase_if(covered_, [&](const std::pair<vec3i, entity>& one) { return one.second == owner; });
+    fixture_cells_.clear();
+    for (const auto& one : covered_) {
+        mark_fixture_cell_(one.first);
+    }
+}
+
+auto chunk::mark_fixture_cell_(
+    vec3i local
+) -> void {
+    if (fixture_cells_.empty()) {
+        fixture_cells_.assign(volume / 64, 0);
+    }
+    const std::size_t bit = cell_bit_(local);
+    fixture_cells_[bit / 64] |= uint64{1} << (bit % 64);
 }
 
 }  // namespace vw::ecs

@@ -139,6 +139,34 @@ TEST_CASE("a fixture smaller than a cell takes one cell, one wider than two cell
     REQUIRE(y.fixture_cells({33, ground + 1, 33}, {41, ground + 3, 41}) == 3 * 3);
 }
 
+TEST_CASE("a fixture marks its cells for particles, and a cell two fixtures share stays theirs while either stands",
+          "[fixture]") {
+    yard y;
+    const grid_voxels field{y.grid()};
+    const vec3i shared{12, ground + 1, 12};
+    REQUIRE_FALSE(field.holds_fixture(shared));
+
+    const auto first  = y.standing(100.0F, 100.0F, {4.0F, 4.0F, 4.0F});
+    const auto second = y.standing(101.0F, 101.0F, {4.0F, 4.0F, 4.0F});
+    REQUIRE(y.grid().seat_fixture(first));
+    REQUIRE(y.grid().seat_fixture(second));
+    REQUIRE(field.holds_fixture(shared));
+    REQUIRE_FALSE(field.holds_fixture(shared + vec3i{0, 1, 0}));
+    REQUIRE_FALSE(field.holds_fixture(shared + vec3i{1, 0, 0}));
+    REQUIRE(field.probe(shared).fixture);
+    REQUIRE_FALSE(field.probe(shared).solid);
+    REQUIRE(field.probe(shared - vec3i{0, 1, 0}).solid);
+    REQUIRE_FALSE(field.probe(shared - vec3i{0, 1, 0}).fixture);
+
+    y.grid().unseat_fixture(first);
+    REQUIRE(field.holds_fixture(shared));
+    REQUIRE(y.grid().fixture_at(shared) == second);
+
+    y.grid().unseat_fixture(second);
+    REQUIRE_FALSE(field.holds_fixture(shared));
+    REQUIRE(y.kind_at(shared) == occupant_kind::empty);
+}
+
 TEST_CASE("a fixture with no solid box takes no seat, no cells and no body", "[fixture]") {
     yard y;
     const auto bare = y.standing(100.0F, 100.0F, {15.0F, 11.0F, 11.0F}, collider_flags::takes_hits);

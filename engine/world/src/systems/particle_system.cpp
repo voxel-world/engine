@@ -81,13 +81,13 @@ auto particle_pool::step(
     constexpr float32 rest_speed_squared = rest_speed * rest_speed;
     constexpr float32 lying_slope        = 0.7f;
     const float32 per_unit = voxels != nullptr ? 1.0f / voxels->cell_units() : 1.0f;
-    const auto solid       = [&](const vec3f& at) {
-        return voxels != nullptr &&
-            voxels->solid_at({
-                static_cast<int32>(std::floor(at.x * per_unit)), static_cast<int32>(std::floor(at.y * per_unit)),
-                static_cast<int32>(std::floor(at.z * per_unit))
-            });
+    const auto cell_of     = [&](const vec3f& at) {
+        return vec3i{
+            static_cast<int32>(std::floor(at.x * per_unit)), static_cast<int32>(std::floor(at.y * per_unit)),
+            static_cast<int32>(std::floor(at.z * per_unit))
+        };
     };
+    const auto solid = [&](const vec3f& at) { return voxels != nullptr && voxels->solid_at(cell_of(at)); };
 
     for (uint32 slot = 0; slot < used_; ++slot) {
         if (state_[slot] == dead) {
@@ -123,8 +123,10 @@ auto particle_pool::step(
         }
         const float32 half = made.size * 0.5f;
         const auto leading = [&](float32 moving) { return moving < 0.0f ? -half : half; };
-        if (made.collides &&
-            solid(into + vec3f{leading(speed.x), leading(speed.y), leading(speed.z)})) {
+        const physics::cell_probe ahead = made.collides && voxels != nullptr
+            ? voxels->probe(cell_of(into + vec3f{leading(speed.x), leading(speed.y), leading(speed.z)}))
+            : physics::cell_probe{};
+        if (ahead.solid) {
             vec3f moved   = from;
             bool grounded = false;
             const auto along = [&](float32 vec3f::* axis) {
@@ -153,13 +155,13 @@ auto particle_pool::step(
             }
             into = moved;
         }
-        // см. docs/ENGINE.md#частицы-и-тела
-        if (made.meets != spatial_layer::none && bodies != nullptr && state_[slot] == flying) {
+        // см. docs/ENGINE.md#частицы-и-мебель
+        if (ahead.fixture && bodies != nullptr && state_[slot] == flying) {
             const vec3f way   = into - from;
             const float32 far = math::length(way);
             if (far > math::epsilon) {
                 const auto hit = bodies->cast_ray(
-                    nullptr, from, into + (way * (half / far)), static_cast<physics::layer_mask>(made.meets)
+                    nullptr, from, into + (way * (half / far)), static_cast<physics::layer_mask>(spatial_layer::fixture)
                 );
                 if (hit && math::dot(hit->normal, hit->normal) > 0.5f) {
                     into                = hit->point + (hit->normal * half);

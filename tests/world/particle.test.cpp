@@ -208,18 +208,37 @@ public:
     mutable uint32 reads = 0;
 };
 
+class fixture_cells final : public physics::voxel_field {
+public:
+    [[nodiscard]] auto cell_units() const -> float32 override {
+        return 4.0F;
+    }
+
+    [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override {
+        std::ranges::fill(solid.first(region.cell_count()), uint8{0});
+        return true;
+    }
+
+    [[nodiscard]] auto holds_fixture(const vec3i& cell) const -> bool override {
+        return marked.contains(cell);
+    }
+
+    physics::cell_box marked{.low = {0, 0, 0}, .high = {4, 4, 4}};
+};
+
 struct crate_yard {
+    fixture_cells field;
     physics::space bodies;
     physics::body_id crate = bodies.add({
         .box    = physics::upright_box({0.0F, 0.0F, 0.0F}, {20.0F, 20.0F, 20.0F}),
-        .layer  = spatial_layer::prop,
+        .layer  = spatial_layer::fixture,
         .motion = physics::body_motion::fixed,
     });
     particle_pool pool{8};
 
     auto run(float32 seconds) -> void {
         for (float32 passed = 0.0F; passed < seconds; passed += tick) {
-            pool.step(tick, gravity, nullptr, &bodies);
+            pool.step(tick, gravity, &field, &bodies);
         }
     }
 };
@@ -240,15 +259,15 @@ TEST_CASE("the pool steps over any voxel field, not only the world grid", "[worl
     CHECK(pool.position(0).y < 2.0F);
 }
 
-// см. docs/ENGINE.md#частицы-и-тела
-TEST_CASE("a particle that meets props bounces off a lying thing and comes to lie on it", "[world][particle]") {
+// см. docs/ENGINE.md#частицы-и-мебель
+TEST_CASE("a particle bounces off a fixture and comes to lie on it", "[world][particle]") {
     crate_yard yard;
-    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .bounce = 0.5F, .meets = spatial_layer::prop});
+    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .bounce = 0.5F});
     yard.pool.spawn(spark, {.position = {10.0F, 40.0F, 10.0F}});
 
     bool bounced = false;
     for (int32 step = 0; step < 120 && !bounced; ++step) {
-        yard.pool.step(tick, gravity, nullptr, &yard.bodies);
+        yard.pool.step(tick, gravity, &yard.field, &yard.bodies);
         bounced = yard.pool.velocity(0).y > 0.0F;
     }
     CHECK(bounced);
@@ -259,27 +278,42 @@ TEST_CASE("a particle that meets props bounces off a lying thing and comes to li
     CHECK_FALSE(yard.pool.is_asleep(0));
 }
 
-TEST_CASE("a particle that does not meet a layer flies through its bodies", "[world][particle]") {
+TEST_CASE("a particle flies through a fixture outside the cells the field marks", "[world][particle]") {
     crate_yard yard;
-    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .meets = spatial_layer::fixture});
+    yard.field.marked = {};
+    const auto spark  = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F});
     yard.pool.spawn(spark, {.position = {10.0F, 40.0F, 10.0F}});
+    yard.run(1.0F);
+    CHECK(yard.pool.position(0).y < 0.0F);
+}
+
+TEST_CASE("a particle flies through bodies other than fixtures, and through all of them when it does not collide",
+          "[world][particle]") {
+    crate_yard thing;
+    thing.bodies.set_layer(thing.crate, spatial_layer::prop);
+    const auto spark = thing.pool.add_recipe({.seconds = 10.0F, .size = 2.0F});
+    thing.pool.spawn(spark, {.position = {10.0F, 40.0F, 10.0F}});
+    thing.run(1.0F);
+    CHECK(thing.pool.position(0).y < 0.0F);
+
+    crate_yard yard;
+    const auto ghost = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .collides = false});
+    yard.pool.spawn(ghost, {.position = {10.0F, 40.0F, 10.0F}});
     yard.run(1.0F);
     CHECK(yard.pool.position(0).y < 0.0F);
 }
 
 TEST_CASE("a particle born inside a body flies out of it", "[world][particle]") {
     crate_yard yard;
-    const auto spark = yard.pool.add_recipe({
-        .seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F, .meets = spatial_layer::prop
-    });
+    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F});
     yard.pool.spawn(spark, {.position = {10.0F, 10.0F, 10.0F}, .velocity = {100.0F, 0.0F, 0.0F}});
     yard.run(0.5F);
     CHECK(yard.pool.position(0).x > 40.0F);
 }
 
-TEST_CASE("a particle lying on a body falls once the body is gone", "[world][particle]") {
+TEST_CASE("a particle lying on a fixture falls once the fixture is gone", "[world][particle]") {
     crate_yard yard;
-    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .meets = spatial_layer::prop});
+    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F});
     yard.pool.spawn(spark, {.position = {10.0F, 30.0F, 10.0F}});
     yard.run(1.0F);
     REQUIRE(yard.pool.position(0).y == Catch::Approx(21.0F).margin(0.1F));

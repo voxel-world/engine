@@ -36,6 +36,11 @@ struct cell_box final {
     }
 };
 
+struct cell_probe final {
+    bool solid   = false;
+    bool fixture = false;
+};
+
 class voxel_field {
 public:
     voxel_field()                                        = default;
@@ -52,6 +57,15 @@ public:
     [[nodiscard]] virtual auto solid_at(const vec3i& cell) const -> bool {
         std::array<uint8, 1> one{};
         return read({.low = cell, .high = cell}, one) && one[0] != 0;
+    }
+
+    // см. docs/physics-plan.md#9-частицы
+    [[nodiscard]] virtual auto holds_fixture(const vec3i&) const -> bool {
+        return false;
+    }
+
+    [[nodiscard]] virtual auto probe(const vec3i& cell) const -> cell_probe {
+        return {.solid = solid_at(cell), .fixture = holds_fixture(cell)};
     }
 };
 

@@ -47,9 +47,12 @@ private:
     float32 storm_spacing_ = 1024.0f;
 
     [[nodiscard]] auto storm_xz_(int32 storm) const -> vec2f;
+    [[nodiscard]] auto surface_at_(const vec2f& at) const -> std::optional<float32>;
     [[nodiscard]] auto settle_grounds_() -> bool;
+    auto seat_crate_(const vec3f& foot) -> void;
 
     std::vector<float32> grounds_;
+    std::vector<vec3f> crate_feet_;
     bool ground_ = false;
     std::optional<ecs::particle_kind> debris_;
     uint32 spawned_ = 0;

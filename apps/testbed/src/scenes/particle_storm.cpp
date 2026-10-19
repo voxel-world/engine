@@ -53,20 +53,65 @@ auto particle_storm_scene::storm_xz_(
     };
 }
 
-auto particle_storm_scene::settle_grounds_() -> bool {
+auto particle_storm_scene::surface_at_(
+    const vec2f& at
+) const -> std::optional<float32> {
     const float32 units = static_cast<float32>(stand().world_units_per_voxel());
+    const auto surface  = stand().grid().get_surface_voxel_y(
+        static_cast<int32>(std::floor(at.x / units)), static_cast<int32>(std::floor(at.y / units))
+    );
+    if (!surface) {
+        return std::nullopt;
+    }
+    return static_cast<float32>(*surface + 1) * units;
+}
+
+auto particle_storm_scene::settle_grounds_() -> bool {
     grounds_.clear();
+    crate_feet_.clear();
     for (int32 storm = 0; storm < storms_; ++storm) {
         const vec2f at     = storm_xz_(storm);
-        const auto surface = stand().grid().get_surface_voxel_y(
-            static_cast<int32>(std::floor(at.x / units)), static_cast<int32>(std::floor(at.y / units))
-        );
+        const auto surface = surface_at_(at);
         if (!surface) {
             return false;
         }
-        grounds_.push_back(static_cast<float32>(*surface + 1) * units);
+        grounds_.push_back(*surface);
+        for (int32 index = 0; meets_bodies_ && index < crates; ++index) {
+            const float32 angle = static_cast<float32>(index) * 2.0f * math::pi / static_cast<float32>(crates);
+            const vec2f spot{at.x + (std::cos(angle) * crate_ring), at.y + (std::sin(angle) * crate_ring)};
+            const auto under = surface_at_(spot);
+            if (!under) {
+                return false;
+            }
+            crate_feet_.push_back({spot.x, *under, spot.y});
+        }
     }
     return true;
+}
+
+auto particle_storm_scene::seat_crate_(
+    const vec3f& foot
+) -> void {
+    auto& w         = stand().world();
+    const auto made = w.create()
+        .with<ecs::hierarchy_component>()
+        .with<ecs::transform_component>()
+        .with<ecs::spatial_component>()
+        .get_entity();
+    w.modify(made).with(ecs::collider_component{{
+        ecs::collider_box{
+            .name     = "body",
+            .position = {0.0f, crate_side * 0.5f, 0.0f},
+            .size     = {crate_side, crate_side, crate_side},
+            .flags    = ecs::collider_flags::solid,
+        },
+    }});
+    w.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::fixture);
+    w.system<ecs::transform_system>().modify(made).set_position(foot);
+    w.modify(made).with<ecs::fixture_component>();
+    if (!stand().grid().seat_fixture(made)) {
+        log::warn("particle-storm: crate at ({:.0f}, {:.0f}, {:.0f}) took no seat", foot.x, foot.y, foot.z);
+    }
 }
 
 auto particle_storm_scene::tick(float32) -> void {
@@ -85,25 +130,9 @@ auto particle_storm_scene::tick(float32) -> void {
             .seconds      = seconds,
             .fade_seconds = 0.5f,
             .size         = 2.0f,
-            .meets        = meets_bodies_ ? ecs::spatial_layer::fixture : ecs::spatial_layer::none,
         });
-        if (meets_bodies_) {
-            auto& physics      = stand().world().system<ecs::physics_system>();
-            const vec3f corner = vec3f{crate_side, crate_side, crate_side} * 0.5f;
-            for (int32 storm = 0; storm < storms_; ++storm) {
-                const vec2f at = storm_xz_(storm);
-                for (int32 index = 0; index < crates; ++index) {
-                    const float32 angle = static_cast<float32>(index) * 2.0f * math::pi / static_cast<float32>(crates);
-                    const vec3f middle{
-                        at.x + (std::cos(angle) * crate_ring), grounds_[static_cast<std::size_t>(storm)] + corner.y,
-                        at.y + (std::sin(angle) * crate_ring)
-                    };
-                    static_cast<void>(physics.add_fixed_box(
-                        ecs::invalid_entity, physics::upright_box(middle - corner, middle + corner),
-                        ecs::spatial_layer::fixture
-                    ));
-                }
-            }
+        for (const vec3f& foot : crate_feet_) {
+            seat_crate_(foot);
         }
         log::info(
             "particle-storm: {} particles alive at {} a frame in {} storms {} apart, each lives {:.1f} s, {}",
