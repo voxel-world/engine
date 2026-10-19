@@ -292,3 +292,8 @@ add_executable(view_bench ecs/view_bench.cpp)
 target_link_libraries(view_bench PRIVATE vw_core vw_ecs)
 target_compile_features(view_bench PRIVATE cxx_std_23)
 vw_use_std_module(view_bench)
+
+add_executable(physics_bench world/physics_bench.cpp)
+target_link_libraries(physics_bench PRIVATE vw_core vw_asset vw_physics vw_ecs vw_world)
+target_compile_features(physics_bench PRIVATE cxx_std_23)
+vw_use_std_module(physics_bench)

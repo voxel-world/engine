@@ -63,6 +63,7 @@ cmake -S . -B build/headless -G Ninja -DCMAKE_BUILD_TYPE=Release \
 | `core_tests` `asset_tests` `net_tests` `physics_tests` `ecs_tests` `world_tests` `game_tests` `ui_tests` | тесты Catch2; линкуются на модульные таргеты, никогда на `vwengine` |
 | `gfx_tests` | тесты мешера и камеры на CPU; только при `VW_BUILD_GFX=ON` |
 | `view_bench` | микробенчмарк обхода ECS (регрессионный сторож из M2) |
+| `physics_bench` | запросы физики и решатель на настоящем рельефе: лучи, чтение блока, касания, `sweep`, проба частицы, кучи 100 и 300, правка вокселя (`docs/optimization.md#c8-запросы-физики-и-решатель`); собирать в Release |
 | `vox_parse_fuzzer` `voxa_parse_fuzzer` `json_parse_fuzzer` `http_head_fuzzer` | фаззеры разборщиков; только при `VW_BUILD_FUZZERS=ON`, см. «Фаззинг» |
 
 Опции: `VW_BUILD_GFX` (по умолчанию ON), `VW_BUILD_APPS`, `VW_BUILD_TESTS`,
