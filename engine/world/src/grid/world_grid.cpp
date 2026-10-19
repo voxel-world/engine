@@ -67,11 +67,11 @@ auto world_grid::set_voxel(
     set_cover_(v.is_empty() ? at : at - vec3i{0, 1, 0}, 0);
 
     note_occupancy_change_({.chunk = cc, .voxel = at, .whole_chunk = false});
-    refresh_chunk(cc);
+    redraw_chunk_(cc);
 
     for (const face_direction face : all_face_directions) {
         if (lc[axis_of(face)] == boundary_layer(face, chunk::size)) {
-            renew_seam_(cc + offset_of(face));
+            renew_seam_(cc + offset_of(face), opposite(face));
         }
     }
     check_support_near_(std::span{&cc, 1});
@@ -79,16 +79,35 @@ auto world_grid::set_voxel(
 
 // см. docs/world.md#шов-после-правки
 auto world_grid::renew_seam_(
+    vec3i chunk_coord, face_direction face
+) -> void {
+    const auto it     = chunks_.find(chunk_coord);
+    const auto source = chunks_.find(chunk_coord + offset_of(face));
+    if (it == chunks_.end() || source == chunks_.end()) {
+        return;
+    }
+    it->second->get_volume()->set_boundary_slice(face, source->second->get_volume()->voxels());
+    if (const auto& shape = it->second->get_model()) {
+        shape->mark_changed();
+    }
+    redraw_chunk_(chunk_coord);
+}
+
+// см. docs/world.md#шов-после-правки
+auto world_grid::redraw_chunk_(
     vec3i chunk_coord
 ) -> void {
     const auto it = chunks_.find(chunk_coord);
     if (it == chunks_.end()) {
         return;
     }
-    if (const auto& shape = it->second->get_model()) {
-        shape->mark_changed();
+    chunk& held = *it->second;
+    if (held.ensure_entity()) {
+        ++drawn_chunks_;
     }
-    refresh_chunk(chunk_coord);
+    if (held.get_entity().is_valid()) {
+        world_->registry().request_change<model_component>(held.get_entity());
+    }
 }
 
 // см. docs/world.md#заливка-коробкой
@@ -140,21 +159,11 @@ auto world_grid::fill_voxels(
         }
     }
 
-    std::vector<vec3i> seams;
     for (const vec3i cc : touched) {
+        redraw_chunk_(cc);
         for (const face_direction face : all_face_directions) {
-            const vec3i beside = cc + offset_of(face);
-            if (std::ranges::find(touched, beside) == touched.end() &&
-                std::ranges::find(seams, beside) == seams.end()) {
-                seams.push_back(beside);
-            }
+            renew_seam_(cc + offset_of(face), opposite(face));
         }
-    }
-    for (const vec3i cc : touched) {
-        refresh_chunk(cc);
-    }
-    for (const vec3i cc : seams) {
-        renew_seam_(cc);
     }
     check_support_near_(touched);
     return written;
@@ -188,7 +197,7 @@ auto world_grid::set_state(
     }
 
     voxels.set_state(lc, state);
-    refresh_chunk(cc);
+    redraw_chunk_(cc);
 }
 
 auto world_grid::cell_of(
@@ -609,14 +618,7 @@ auto world_grid::refresh_chunk(
     }
 
     c.set_known_neighbors(mask);
-
-    if (c.ensure_entity()) {
-        ++drawn_chunks_;
-    }
-
-    if (c.get_entity().is_valid()) {
-        world_->registry().request_change<model_component>(c.get_entity());
-    }
+    redraw_chunk_(chunk_coord);
 }
 
 auto world_grid::has_chunk(

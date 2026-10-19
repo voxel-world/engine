@@ -244,3 +244,60 @@ TEST_CASE("how long a box fill takes over rough ground", "[.fill_measure]") {
     );
     REQUIRE(cleared > 0);
 }
+
+// см. docs/world.md#шов-после-правки
+TEST_CASE("after edits and fills every seam slice is what a full refresh would take", "[world][grid]") {
+    world w;
+    world_grid grid{w};
+    const int32 units = grid.world_units_per_voxel();
+    std::vector<vec3i> coords;
+    for (int32 cy = 0; cy < 2; ++cy) {
+        for (int32 cz = 0; cz < 2; ++cz) {
+            for (int32 cx = 0; cx < 3; ++cx) {
+                static_cast<void>(grid.place_chunk({cx, cy, cz}, ground_chunk(w)));
+                coords.push_back({cx, cy, cz});
+            }
+        }
+    }
+    for (int32 cz = 0; cz < 2; ++cz) {
+        for (int32 cx = 0; cx < 3; ++cx) {
+            grid.register_column({cx, cz}, {0, 1});
+        }
+    }
+    for (const vec3i& coord : coords) {
+        grid.refresh_chunk(coord);
+    }
+
+    std::mt19937 dice{17U};
+    std::uniform_int_distribution<int32> edge{0, 3};
+    std::uniform_int_distribution<int32> anywhere{0, side - 1};
+    std::uniform_int_distribution<int32> chunk_x{0, 2};
+    std::uniform_int_distribution<int32> chunk_yz{0, 1};
+    std::uniform_int_distribution<int32> axis{0, 2};
+    const std::array<int32, 4> near_border{0, 1, side - 2, side - 1};
+    for (int32 round = 0; round < 400; ++round) {
+        vec3i local{anywhere(dice), anywhere(dice), anywhere(dice)};
+        local[axis(dice)] = near_border[static_cast<std::size_t>(edge(dice))];
+        const vec3i cell = vec3i{chunk_x(dice), chunk_yz(dice), chunk_yz(dice)} * side + local;
+        grid.set_voxel(cell * units, round % 3 == 0 ? matter{} : matter{voxels::gray[8]});
+    }
+    static_cast<void>(grid.fill_voxels({60, 10, 20}, {70, 70, 40}, voxels::green[4]));
+    static_cast<void>(grid.fill_voxels({100, 60, 60}, {140, 66, 70}, voxels::air));
+
+    for (const vec3i& coord : coords) {
+        const auto& volume = *grid.find_chunk(coord)->get_volume();
+        std::vector<std::array<uint64, side>> kept;
+        for (const face_direction face : all_face_directions) {
+            kept.push_back(volume.has_boundary_slice(face) ? volume.get_boundary_face(face).rows : std::array<uint64, side>{});
+        }
+        grid.refresh_chunk(coord);
+        std::size_t index = 0;
+        for (const face_direction face : all_face_directions) {
+            const auto fresh =
+                volume.has_boundary_slice(face) ? volume.get_boundary_face(face).rows : std::array<uint64, side>{};
+            INFO("chunk " << coord.x << " " << coord.y << " " << coord.z << " face " << static_cast<int32>(face));
+            CHECK(kept[index] == fresh);
+            ++index;
+        }
+    }
+}
