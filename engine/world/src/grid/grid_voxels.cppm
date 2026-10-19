@@ -3,6 +3,7 @@ export module vw.world:grid.voxels;
 import std;
 
 import vw.core;
+import vw.asset;
 import vw.physics;
 import :grid.chunk;
 import :grid.world_grid;
@@ -24,9 +25,11 @@ public:
 private:
     [[nodiscard]] auto chunk_of_(const vec3i& cell) const -> const chunk*;
     [[nodiscard]] auto column_loaded_(const vec3i& cell) const -> bool;
+    [[nodiscard]] auto filled_(const chunk& held, const vec3i& local) const -> bool;
 
     const world_grid* grid_;
     mutable const chunk* held_ = nullptr;
+    mutable const asset::model* held_model_ = nullptr;
     mutable vec3i held_coord_{0, 0, 0};
     mutable bool held_known_ = false;
     mutable vec2i seen_column_{0, 0};

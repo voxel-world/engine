@@ -24,10 +24,25 @@ auto grid_voxels::chunk_of_(
     const vec3i coord{cell.x >> shift, cell.y >> shift, cell.z >> shift};
     if (!held_known_ || coord != held_coord_) {
         held_       = grid_->find_chunk(coord);
+        held_model_ = held_ != nullptr ? held_->get_model().get() : nullptr;
         held_coord_ = coord;
         held_known_ = true;
     }
     return held_;
+}
+
+// см. docs/physics-plan.md#луч-по-пустым-кубам
+auto grid_voxels::filled_(
+    const chunk& held, const vec3i& local
+) const -> bool {
+    switch (held.get_fill()) {
+        case asset::model_fill::air:
+            return false;
+        case asset::model_fill::solid:
+            return true;
+        default:
+            return !held_model_->get_voxel(local).is_empty();
+    }
 }
 
 auto grid_voxels::column_loaded_(
@@ -48,7 +63,7 @@ auto grid_voxels::solid_at(
 ) const -> bool {
     constexpr int32 mask = chunk::size - 1;
     const chunk* held    = chunk_of_(cell);
-    return held != nullptr && !held->get_voxel(cell.x & mask, cell.y & mask, cell.z & mask).is_empty();
+    return held != nullptr && filled_(*held, {cell.x & mask, cell.y & mask, cell.z & mask});
 }
 
 // см. docs/world.md#мебель-в-чанке
@@ -69,7 +84,7 @@ auto grid_voxels::probe(
         return {};
     }
     const vec3i local{cell.x & mask, cell.y & mask, cell.z & mask};
-    return {.solid = !held->get_voxel(local).is_empty(), .fixture = held->holds_fixture(local)};
+    return {.solid = filled_(*held, local), .fixture = held->holds_fixture(local)};
 }
 
 // см. docs/physics-plan.md#луч-по-пустым-кубам
