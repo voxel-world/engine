@@ -4,6 +4,7 @@ import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 
 namespace vw::game {
 namespace {
@@ -79,24 +80,8 @@ auto brain_system::clear_between_(
     if (grid == nullptr) {
         return true;
     }
-    const vec3f path     = to - from;
-    const float32 length = math::length(path);
-    const float32 pace   = static_cast<float32>(grid->world_units_per_voxel()) * 0.5f;
-    if (length <= pace) {
-        return true;
-    }
-    const vec3f along = path * (1.0f / length);
-    for (float32 gone = pace; gone < length; gone += pace) {
-        const vec3f at = from + along * gone;
-        const vec3i cell{
-            static_cast<int32>(std::floor(at.x)), static_cast<int32>(std::floor(at.y)),
-            static_cast<int32>(std::floor(at.z))
-        };
-        if (!grid->get_voxel(cell).is_empty()) {
-            return false;
-        }
-    }
-    return true;
+    const ecs::grid_voxels field{*grid};
+    return !world_->system<ecs::physics_system>().space().cast_ray(&field, from, to, 0).has_value();
 }
 
 auto brain_system::notices_(

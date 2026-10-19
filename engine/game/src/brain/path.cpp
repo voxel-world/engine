@@ -59,7 +59,7 @@ struct ground_reader final {
             return false;
         }
         const vec3i local{x - (coord.x * side), y - (coord.y * side), z - (coord.z * side)};
-        return !near_chunk->get_voxel(local).is_empty() || near_chunk->fixture_at(local) != ecs::invalid_entity;
+        return !near_chunk->get_voxel(local).is_empty() || near_chunk->holds_fixture(local);
     }
 
     [[nodiscard]] auto crowded(const vec3i& cell) const -> bool {
