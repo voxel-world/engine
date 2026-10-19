@@ -731,6 +731,14 @@ auto space::sweep_(
 auto space::touching(
     const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin
 ) const -> bool {
+    return touching_(voxels, body, layers, out, margin, 0);
+}
+
+// см. docs/physics-plan.md#строка-с-готовыми-рычагами
+auto space::touching_(
+    const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin,
+    uint32 awake_below
+) const -> bool {
     out.clear();
     if (!contains(body)) {
         return true;
@@ -738,7 +746,9 @@ auto space::touching(
     const oriented_box box = grown(slots_[body.index].box, margin);
     gather_(bounds_of(box), layers);
     for (const uint32 index : gathered_) {
-        if (index == body.index) {
+        const slot& other = slots_[index];
+        if (index == body.index ||
+            (index < awake_below && other.motion == body_motion::loose && !other.asleep && !other.frozen)) {
             continue;
         }
         if (auto made = box_contact(box, slots_[index].box)) {

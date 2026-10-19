@@ -404,7 +404,7 @@ auto solver::gather_rows_(
         solver_motion& a_motion = motions_[a_index];
         const float32 lookahead =
             tuning_.contact_margin + std::min(math::length(a_motion.velocity) * delta_seconds, tuning_.lookahead_reach);
-        if (!bodies.touching(voxels, own, a.collides_with, touching_, lookahead)) {
+        if (!bodies.touching_(voxels, own, a.collides_with, touching_, lookahead, a_index)) {
             held_[a_index] = 1;
             a_motion       = {};
             ++report_.unloaded;
