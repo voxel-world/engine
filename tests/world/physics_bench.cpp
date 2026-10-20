@@ -215,11 +215,32 @@ auto measure_queries(const terrain_world& land) -> void {
     });
 }
 
-auto measure_heap(terrain_world& land, uint32 count) -> void {
+struct heap_tally final {
+    float64 spent = 0.0;
+    float64 worst = 0.0;
+    uint64 awake  = 0;
+    uint64 ticks  = 0;
+    std::vector<uint32> asleep;
+
+    auto print(std::string_view name) const -> void {
+        const auto [fewest, most] = std::ranges::minmax(asleep);
+        float64 sum               = 0.0;
+        for (const uint32 one : asleep) {
+            sum += one;
+        }
+        std::println(
+            "{:<26} {:>10.3f} ms/step  worst {:>7.3f}   awake {:>6.1f}   asleep at end {:.1f} ({}..{})", name,
+            spent / static_cast<float64>(ticks), worst, static_cast<float64>(awake) / static_cast<float64>(ticks),
+            sum / static_cast<float64>(asleep.size()), fewest, most
+        );
+    }
+};
+
+auto heap_round(terrain_world& land, uint32 count, uint32 seed, heap_tally& settle, heap_tally& walked) -> void {
     const ecs::grid_voxels field{land.grid};
     physics::space bodies;
     physics::solver steps;
-    std::mt19937 dice{11U};
+    std::mt19937 dice{seed};
     std::uniform_real_distribution<float32> spread{-48.0f, 48.0f};
     constexpr std::array<vec3f, 3> halves{vec3f{6.0f, 6.0f, 6.0f}, vec3f{10.0f, 8.0f, 12.0f}, vec3f{16.0f, 10.0f, 16.0f}};
     const float32 ground = land.surface(0.0f, 0.0f);
@@ -236,27 +257,21 @@ auto measure_heap(terrain_world& land, uint32 count) -> void {
         }));
     }
 
-    const auto run = [&](std::string_view name, uint32 ticks, auto&& before_step) {
-        float64 spent = 0.0;
-        float64 worst = 0.0;
-        uint64 awake  = 0;
+    const auto run = [&](heap_tally& tally, uint32 ticks, auto&& before_step) {
         for (uint32 tick = 0; tick < ticks; ++tick) {
             before_step(tick);
             const auto start = bench_clock::now();
             steps.step(bodies, &field, step_seconds, pull);
             const float64 took = std::chrono::duration<float64, std::milli>(bench_clock::now() - start).count();
-            spent += took;
-            worst = std::max(worst, took);
-            awake += steps.report().awake;
+            tally.spent += took;
+            tally.worst = std::max(tally.worst, took);
+            tally.awake += steps.report().awake;
         }
-        std::println(
-            "{:<26} {:>10.3f} ms/step  worst {:>7.3f}   awake {:>6.1f}   asleep at end {}", name,
-            spent / static_cast<float64>(ticks), worst, static_cast<float64>(awake) / static_cast<float64>(ticks),
-            steps.report().asleep
-        );
+        tally.ticks += ticks;
+        tally.asleep.push_back(steps.report().asleep);
     };
 
-    run(std::format("solver.heap{}.settle", count), 900, [](uint32) {});
+    run(settle, 900, [](uint32) {});
 
     const vec3f walker_half{10.0f, 27.0f, 10.0f};
     const physics::body_id walker = bodies.add({
@@ -265,7 +280,7 @@ auto measure_heap(terrain_world& land, uint32 count) -> void {
         .motion        = physics::body_motion::driven,
         .collides_with = things,
     });
-    run(std::format("solver.heap{}.walked", count), 900, [&](uint32 tick) {
+    run(walked, 900, [&](uint32 tick) {
         const float32 way = (tick / 180) % 2 == 0 ? 60.0f : -60.0f;
         physics::oriented_box moved = bodies.box_of(walker);
         moved.center.x += way * step_seconds;
@@ -273,6 +288,17 @@ auto measure_heap(terrain_world& land, uint32 count) -> void {
         bodies.place(walker, moved);
         bodies.set_velocity(walker, {way, 0.0f, 0.0f});
     });
+}
+
+auto measure_heap(terrain_world& land, uint32 count) -> void {
+    constexpr std::array<uint32, 5> seeds{11U, 12U, 13U, 14U, 15U};
+    heap_tally settle;
+    heap_tally walked;
+    for (const uint32 seed : seeds) {
+        heap_round(land, count, seed, settle, walked);
+    }
+    settle.print(std::format("solver.heap{}.settle", count));
+    walked.print(std::format("solver.heap{}.walked", count));
 }
 
 auto measure_particles(terrain_world& land, std::string_view name, uint32 edits_per_fountain) -> void {
