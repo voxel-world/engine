@@ -106,6 +106,8 @@ struct mesh_allocation {
     // см. docs/rendering.md#тесные-коробки
     vec3f reach_min{0.0F, 0.0F, 0.0F};
     vec3f reach_max{0.0F, 0.0F, 0.0F};
+
+    std::vector<instance_key> users;
 };
 
 struct combined_buffer_stats {

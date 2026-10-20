@@ -262,6 +262,7 @@ auto combined_buffer::allocate(
     instance_keys_[instance_index] = instance;
 
     mesh_alloc.ref_count++;
+    mesh_alloc.users.push_back(instance);
 }
 
 auto combined_buffer::write_bounds_(
@@ -391,13 +392,11 @@ auto combined_buffer::write_mesh(
     mesh_alloc.face_counts = mesh_data.face_counts;
     std::tie(mesh_alloc.reach_min, mesh_alloc.reach_max) = reach_of(mesh_data);
 
-    for (const auto& [instance, allocation] : allocations_) {
-        if (allocation.key == key) {
-            write_draw_command_(allocation.instance_index, mesh_alloc);
-            write_bounds_(
-                allocation.instance_index, allocation.transform, allocation.bounds, mesh_alloc
-            );
-        }
+    // см. docs/rendering.md#инстансы-меша
+    for (const instance_key user : mesh_alloc.users) {
+        const auto& allocation = allocations_.at(user);
+        write_draw_command_(allocation.instance_index, mesh_alloc);
+        write_bounds_(allocation.instance_index, allocation.transform, allocation.bounds, mesh_alloc);
     }
 }
 
@@ -450,6 +449,10 @@ auto combined_buffer::free(
 
     auto& mesh_alloc = mesh_allocations_[allocation.key];
     mesh_alloc.ref_count--;
+    if (const auto user = std::ranges::find(mesh_alloc.users, instance); user != mesh_alloc.users.end()) {
+        *user = mesh_alloc.users.back();
+        mesh_alloc.users.pop_back();
+    }
 
     if (mesh_alloc.ref_count <= 0) {
         free_slots_.push_back({.quad_offset = mesh_alloc.quad_offset});
