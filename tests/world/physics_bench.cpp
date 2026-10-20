@@ -323,6 +323,55 @@ auto measure_particles(terrain_world& land) -> void {
     );
 }
 
+struct wide_world final {
+    static constexpr int32 across = 64;
+    static constexpr int32 levels = 4;
+
+    ecs::world world;
+    ecs::world_grid grid{world, 16};
+
+    wide_world() {
+        const auto air = world.resource<asset::model_registry>().create_unnamed(
+            ecs::chunk::size, ecs::chunk::size, ecs::chunk::size
+        );
+        for (int32 cx = -across / 2; cx < across / 2; ++cx) {
+            for (int32 cz = -across / 2; cz < across / 2; ++cz) {
+                std::vector<int32> held;
+                for (int32 cy = 0; cy < levels; ++cy) {
+                    static_cast<void>(grid.place_chunk({cx, cy, cz}, std::make_shared<asset::chunk_volume>(air)));
+                    held.push_back(cy);
+                }
+                grid.register_column({cx, cz}, std::move(held));
+            }
+        }
+    }
+};
+
+auto measure_lookups(const ecs::world_grid& grid, std::string_view name, int32 across, int32 levels) -> void {
+    std::mt19937 dice{17U};
+    std::uniform_int_distribution<int32> sideways{-across / 2 - 1, across / 2};
+    std::uniform_int_distribution<int32> level{-2, levels + 1};
+    std::vector<vec3i> coords;
+    coords.reserve(query_count);
+    while (coords.size() < query_count) {
+        coords.push_back({sideways(dice), level(dice), sideways(dice)});
+    }
+    measure(std::format("{}.find_chunk", name), query_count, [&] {
+        uint64 found = 0;
+        for (const vec3i& coord : coords) {
+            found += grid.find_chunk(coord) != nullptr ? 1U : 0U;
+        }
+        return found;
+    });
+    measure(std::format("{}.has_column", name), query_count, [&] {
+        uint64 found = 0;
+        for (const vec3i& coord : coords) {
+            found += grid.has_column({coord.x, coord.z}) ? 1U : 0U;
+        }
+        return found;
+    });
+}
+
 auto measure_edits(terrain_world& land) -> void {
     std::mt19937 dice{13U};
     std::uniform_real_distribution<float32> across{-land.reach(), land.reach()};
@@ -361,6 +410,11 @@ auto main() -> int {
         std::chrono::duration<float64, std::milli>(bench_clock::now() - start).count()
     );
     measure_queries(land);
+    measure_lookups(land.grid, "grid", columns_across, 12);
+    {
+        const wide_world wide;
+        measure_lookups(wide.grid, "wide", wide_world::across, wide_world::levels);
+    }
     measure_heap(land, 100);
     measure_heap(land, 300);
     measure_particles(land);
