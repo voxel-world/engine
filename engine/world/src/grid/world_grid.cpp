@@ -369,10 +369,10 @@ auto world_grid::seat_fixture(
     const auto* layered = reg.try_get<spatial_component>(owner);
     entry.layer = static_cast<physics::layer_mask>(layered != nullptr ? layered->get_layer() : spatial_layer::fixture);
     cover_cells_(entry, std::nullopt);
+    note_fixture_chunks_(entry, coord);
     holder->seat_fixture(std::move(entry));
     fixture->chunk_  = coord;
     fixture->seated_ = true;
-    note_occupancy_change_({.chunk = coord});
     check_support_near_(std::span{&coord, 1});
     return true;
 }
@@ -391,7 +391,7 @@ auto world_grid::unseat_fixture(
     }
     if (const auto gone = holder->unseat_fixture(owner)) {
         uncover_cells_(*gone);
-        note_occupancy_change_({.chunk = fixture->chunk_});
+        note_fixture_chunks_(*gone, fixture->chunk_);
     }
 }
 
@@ -570,6 +570,13 @@ auto world_grid::note_broken_(
         fixture->broken_ = true;
     }
     broken_fixtures_.push_back(entry.owner);
+    note_fixture_chunks_(entry, chunk_coord);
+}
+
+// см. docs/world.md#журнал-занятости
+auto world_grid::note_fixture_chunks_(
+    const fixture_entry& entry, vec3i chunk_coord
+) -> void {
     note_occupancy_change_({.chunk = chunk_coord});
     const auto [low, high] = cells_of_(entry);
     const vec3i first      = world_to_chunk_coord(low * world_units_per_voxel_);

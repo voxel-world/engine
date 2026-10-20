@@ -292,3 +292,25 @@ TEST_CASE("a fixture reaching into a neighbour chunk marks its cells there, also
     REQUIRE(y.kind_at({64, ground + 1, 12}) == occupant_kind::empty);
     REQUIRE(y.kind_at({63, ground + 1, 12}) == occupant_kind::empty);
 }
+
+// см. docs/world.md#мебель-в-чанке
+TEST_CASE("seating and unseating a fixture across a chunk seam names both chunks in the occupancy log", "[fixture]") {
+    yard y;
+    y.load({1, 0});
+    const auto chest = y.standing(510.0F, 100.0F, {15.0F, 11.0F, 11.0F});
+    const auto names = [&](uint64 since, vec3i chunk) {
+        const auto noted = y.grid().occupancy_changes_since(since);
+        return noted && std::ranges::contains(*noted, occupancy_change{.chunk = chunk});
+    };
+
+    const uint64 before_seat = y.grid().occupancy_serial();
+    REQUIRE(y.grid().seat_fixture(chest));
+    REQUIRE(y.kind_at({64, ground + 1, 12}) == occupant_kind::fixture);
+    CHECK(names(before_seat, {0, 0, 0}));
+    CHECK(names(before_seat, {1, 0, 0}));
+
+    const uint64 before_unseat = y.grid().occupancy_serial();
+    y.grid().unseat_fixture(chest);
+    CHECK(names(before_unseat, {0, 0, 0}));
+    CHECK(names(before_unseat, {1, 0, 0}));
+}

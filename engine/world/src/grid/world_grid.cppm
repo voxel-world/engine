@@ -107,6 +107,7 @@ private:
     auto check_support_near_(std::span<const vec3i> chunk_coords) -> void;
     auto break_fixture_(entity owner) -> void;
     auto note_broken_(const fixture_entry& entry, vec3i chunk_coord) -> void;
+    auto note_fixture_chunks_(const fixture_entry& entry, vec3i chunk_coord) -> void;
 
     std::vector<vec3i> filled_;
     std::vector<fixture_entry> broken_scratch_;
