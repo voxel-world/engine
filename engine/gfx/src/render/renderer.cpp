@@ -513,23 +513,26 @@ auto renderer::sync_meshes_(world_type& world) -> void {
 
     auto& registry = world.registry();
 
-    for (auto it = pending_mesh_entities_.begin(); it != pending_mesh_entities_.end();) {
-        auto ent         = *it;
+    const auto drop_pending = [this](std::size_t at) {
+        const entity gone                  = pending_mesh_entities_[at];
+        const entity last                  = pending_mesh_entities_.back();
+        pending_mesh_entities_[at]         = last;
+        pending_mesh_slots_[last.index]    = static_cast<uint32>(at);
+        pending_mesh_slots_[gone.index]    = no_pending_slot;
+        pending_mesh_entities_.pop_back();
+    };
+    for (std::size_t at = 0; at < pending_mesh_entities_.size();) {
+        const entity ent = pending_mesh_entities_[at];
         const auto* held = registry.try_get<model_component>(ent);
-        if (held == nullptr) {
-            it = pending_mesh_entities_.erase(it);
+        if (held == nullptr || !held->has_model()) {
+            drop_pending(at);
             continue;
         }
-        const auto& comp = *held;
-        if (!comp.has_model()) {
-            it = pending_mesh_entities_.erase(it);
-            continue;
-        }
-        if (mesh_pool_.has(comp.get_identity(), entity_lod_step(comp))) {
-            it = pending_mesh_entities_.erase(it);
+        if (mesh_pool_.has(held->get_identity(), entity_lod_step(*held))) {
+            drop_pending(at);
             combined_buffer_pool_->mark_mesh_ready(ent);
         } else {
-            ++it;
+            ++at;
         }
     }
 
@@ -554,7 +557,16 @@ auto renderer::sync_meshes_(world_type& world) -> void {
                     .lod_step    = step,
                 }
             );
-            pending_mesh_entities_.insert(ent);
+            if (ent.index >= pending_mesh_slots_.size()) {
+                pending_mesh_slots_.resize(static_cast<std::size_t>(ent.index) + 1, no_pending_slot);
+            }
+            uint32& slot = pending_mesh_slots_[ent.index];
+            if (slot == no_pending_slot) {
+                slot = static_cast<uint32>(pending_mesh_entities_.size());
+                pending_mesh_entities_.push_back(ent);
+            } else {
+                pending_mesh_entities_[slot] = ent;
+            }
         }
     }
     changed_model_entities_.clear();

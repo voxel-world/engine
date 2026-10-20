@@ -395,7 +395,9 @@ private:
     std::unique_ptr<shader> debug_fragment_shader_;
 
     mesh_pool mesh_pool_;
-    std::unordered_set<entity> pending_mesh_entities_;
+    static constexpr uint32 no_pending_slot = std::numeric_limits<uint32>::max();
+    std::vector<entity> pending_mesh_entities_;
+    std::vector<uint32> pending_mesh_slots_;
     std::vector<entity> changed_model_entities_;
 
     deletion_queue deletion_queue_;
