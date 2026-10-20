@@ -94,6 +94,7 @@ private:
     auto sweep_orphaned_() -> void;
     auto record_chunk_(uint64 elapsed_ns, uint64 quads) -> void;
 
+    [[nodiscard]] auto slot_of_(mesh_key key) const -> uint32;
     [[nodiscard]] auto live_slot_(mesh_key key, uint32 generation) -> mesh_slot*;
     [[nodiscard]] auto live_slot_(mesh_key key, uint32 generation) const -> const mesh_slot*;
     [[nodiscard]] auto acquire_slot_(mesh_key key, uint32 generation) -> uint32;
@@ -105,7 +106,8 @@ private:
     const voxel_registry* registry_;
 
     std::vector<mesh_slot> slots_;
-    std::unordered_map<mesh_key, uint32> slot_of_;
+    static constexpr uint32 no_slot = std::numeric_limits<uint32>::max();
+    std::vector<std::array<uint32, lod_level_count>> slots_by_model_;
     std::vector<uint32> free_slots_;
     std::vector<uint32> pending_slots_;
     uint32 held_ = 0;

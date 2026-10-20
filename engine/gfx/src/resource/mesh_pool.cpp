@@ -23,27 +23,33 @@ auto mesh_pool::stop_gen_threads() -> void {
     jobs_->close(vw::job_lane::mesh);
 }
 
+auto mesh_pool::slot_of_(
+    mesh_key key
+) const -> uint32 {
+    return key.model_index < slots_by_model_.size() ? slots_by_model_[key.model_index][key.level] : no_slot;
+}
+
 auto mesh_pool::live_slot_(
     mesh_key key, uint32 generation
 ) -> mesh_slot* {
-    const auto it = slot_of_.find(key);
-    if (it == slot_of_.end()) {
+    const uint32 at = slot_of_(key);
+    if (at == no_slot) {
         return nullptr;
     }
 
-    auto& slot = slots_[it->second];
+    auto& slot = slots_[at];
     return slot.generation == generation ? &slot : nullptr;
 }
 
 auto mesh_pool::live_slot_(
     mesh_key key, uint32 generation
 ) const -> const mesh_slot* {
-    const auto it = slot_of_.find(key);
-    if (it == slot_of_.end()) {
+    const uint32 at = slot_of_(key);
+    if (at == no_slot) {
         return nullptr;
     }
 
-    const auto& slot = slots_[it->second];
+    const auto& slot = slots_[at];
     return slot.generation == generation ? &slot : nullptr;
 }
 
@@ -81,7 +87,7 @@ auto mesh_pool::release_slot_(
     drop_mesh_(slot);
     drop_pending_(slot_index);
 
-    slot_of_.erase(slot.key);
+    slots_by_model_[slot.key.model_index][slot.key.level] = no_slot;
     slot.live = false;
     slot.key  = {};
     slot.model_ref.reset();
@@ -94,11 +100,11 @@ auto mesh_pool::retire_stale_(
     uint32 model_index, uint32 generation
 ) -> void {
     for (int32 level = 0; level < lod_level_count; ++level) {
-        const auto it = slot_of_.find(mesh_key{model_index, static_cast<uint32>(level)});
-        if (it == slot_of_.end() || slots_[it->second].generation == generation) {
+        const uint32 at = slot_of_(mesh_key{model_index, static_cast<uint32>(level)});
+        if (at == no_slot || slots_[at].generation == generation) {
             continue;
         }
-        release_slot_(it->second);
+        release_slot_(at);
     }
 }
 
@@ -107,8 +113,8 @@ auto mesh_pool::acquire_slot_(
 ) -> uint32 {
     retire_stale_(key.model_index, generation);
 
-    if (const auto it = slot_of_.find(key); it != slot_of_.end()) {
-        return it->second;
+    if (const uint32 at = slot_of_(key); at != no_slot) {
+        return at;
     }
 
     uint32 slot_index = 0;
@@ -126,7 +132,12 @@ auto mesh_pool::acquire_slot_(
     slot.live       = true;
     slot.generation = generation;
 
-    slot_of_[key] = slot_index;
+    if (key.model_index >= slots_by_model_.size()) {
+        std::array<uint32, lod_level_count> none{};
+        none.fill(no_slot);
+        slots_by_model_.resize(static_cast<std::size_t>(key.model_index) + 1, none);
+    }
+    slots_by_model_[key.model_index][key.level] = slot_index;
     return slot_index;
 }
 
@@ -204,11 +215,10 @@ auto mesh_pool::remove(
     const vw::asset::model_identity& identity
 ) -> void {
     for (int32 level = 0; level < lod_level_count; ++level) {
-        const auto it = slot_of_.find(mesh_key{identity.index, static_cast<uint32>(level)});
-        if (it == slot_of_.end()) {
-            continue;
+        const uint32 at = slot_of_(mesh_key{identity.index, static_cast<uint32>(level)});
+        if (at != no_slot) {
+            release_slot_(at);
         }
-        release_slot_(it->second);
     }
 }
 
