@@ -85,7 +85,6 @@ private:
     vk::Pipeline pipeline_              = nullptr;
 
     std::array<frame_buffers, frames_in_flight> frames_{};
-    std::vector<particle_instance> shown_;
     particle_draw_stats stats_;
     uint32 warming_frames_left_ = frames_in_flight + 1;
 };

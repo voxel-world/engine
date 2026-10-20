@@ -175,29 +175,30 @@ auto particle_renderer::ensure_capacity_(
 auto particle_renderer::prepare(
     const ecs::particle_pool& pool, uint32 frame
 ) -> void {
-    shown_.clear();
     const uint32 slots = pool.slot_count();
+    stats_.instances   = 0;
+    if (slots == 0 && warming_frames_left_ == 0) {
+        return;
+    }
+    frame_buffers& buffers = frames_[frame];
+    ensure_capacity_(buffers, std::max(slots, 1U));
+    auto* shown    = static_cast<particle_instance*>(buffers.instances->map());
+    uint32 written = 0;
     for (uint32 slot = 0; slot < slots; ++slot) {
         if (!pool.is_alive(slot)) {
             continue;
         }
         const vec3f& at = pool.position(slot);
-        shown_.push_back({
+        shown[written++] = {
             .place = {at.x, at.y, at.z, pool.shown_size(slot)},
             .look  = {static_cast<float32>(pool.look(slot).value), pool.glow(slot), 0.0F, 0.0F},
-        });
+        };
     }
-    if (shown_.empty() && warming_frames_left_ > 0) {
+    if (written == 0 && warming_frames_left_ > 0) {
         --warming_frames_left_;
-        shown_.push_back({.place = {0.0F, 0.0F, 0.0F, 0.0F}, .look = {0.0F, 0.0F, 0.0F, 0.0F}});
+        shown[written++] = {.place = {0.0F, 0.0F, 0.0F, 0.0F}, .look = {0.0F, 0.0F, 0.0F, 0.0F}};
     }
-    stats_.instances = static_cast<uint32>(shown_.size());
-    if (shown_.empty()) {
-        return;
-    }
-    frame_buffers& buffers = frames_[frame];
-    ensure_capacity_(buffers, stats_.instances);
-    buffers.instances->copy_from(shown_.data(), shown_.size() * sizeof(particle_instance));
+    stats_.instances = written;
 }
 
 auto particle_renderer::draw(
