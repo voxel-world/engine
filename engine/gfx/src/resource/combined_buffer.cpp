@@ -60,12 +60,35 @@ auto instance_shading_column(
     return {shading.flash, 0.0f, shading.corners.packed_size, shading.corners.word_offset};
 }
 
+// см. docs/rendering.md#заливка-трансформов
 auto normal_matrix_of(
     const mat4f& transform_matrix, const instance_shading& shading
 ) -> mat4f {
-    auto normal = math::transpose_matrix(
-        math::inverse_matrix(transform_matrix).value_or(transform_matrix)
-    );
+    const mat4f& m = transform_matrix;
+    std::array<std::array<float32, 3>, 3> cofactor{};
+    for (int32 row = 0; row < 3; ++row) {
+        const int32 r1 = (row + 1) % 3;
+        const int32 r2 = (row + 2) % 3;
+        for (int32 col = 0; col < 3; ++col) {
+            const int32 c1 = (col + 1) % 3;
+            const int32 c2 = (col + 2) % 3;
+            cofactor[row][col] = (m[r1, c1] * m[r2, c2]) - (m[r1, c2] * m[r2, c1]);
+        }
+    }
+    const float32 det = (m[0, 0] * cofactor[0][0]) + (m[0, 1] * cofactor[0][1]) + (m[0, 2] * cofactor[0][2]);
+
+    mat4f normal = math::transpose_matrix(transform_matrix);
+    if (!math::is_safe_zero(det)) {
+        const float32 inverse_det = 1.0f / det;
+        for (int32 row = 0; row < 3; ++row) {
+            for (int32 col = 0; col < 3; ++col) {
+                normal[row, col] = cofactor[row][col] * inverse_det;
+            }
+        }
+        for (int32 col = 0; col < 3; ++col) {
+            normal[3, col] = -((normal[0, col] * m[0, 3]) + (normal[1, col] * m[1, 3]) + (normal[2, col] * m[2, 3]));
+        }
+    }
     const auto column = instance_shading_column(shading);
     for (int32 row = 0; row < 4; ++row) {
         normal[row, 3] = column[static_cast<std::size_t>(row)];
@@ -248,21 +271,21 @@ auto combined_buffer::write_bounds_(
     vec3f lo = bounds.min;
     vec3f hi = bounds.max;
 
+    // см. docs/rendering.md#заливка-трансформов
     if (mesh_alloc.quad_count > 0) {
-        constexpr float32 huge = std::numeric_limits<float32>::max();
-
-        lo = vec3f{huge, huge, huge};
-        hi = vec3f{-huge, -huge, -huge};
-        for (uint32 corner = 0; corner < 8; ++corner) {
-            const vec4f at = transform_matrix * vec4f{
-                (corner & 1U) != 0 ? mesh_alloc.reach_max.x : mesh_alloc.reach_min.x,
-                (corner & 2U) != 0 ? mesh_alloc.reach_max.y : mesh_alloc.reach_min.y,
-                (corner & 4U) != 0 ? mesh_alloc.reach_max.z : mesh_alloc.reach_min.z,
-                1.0f
-            };
-            lo = vec3f{std::min(lo.x, at.x), std::min(lo.y, at.y), std::min(lo.z, at.z)};
-            hi = vec3f{std::max(hi.x, at.x), std::max(hi.y, at.y), std::max(hi.z, at.z)};
+        const vec3f middle = (mesh_alloc.reach_min + mesh_alloc.reach_max) * 0.5f;
+        const vec3f half   = (mesh_alloc.reach_max - mesh_alloc.reach_min) * 0.5f;
+        const mat4f& m     = transform_matrix;
+        std::array<float32, 3> centre{};
+        std::array<float32, 3> reach{};
+        for (int32 row = 0; row < 3; ++row) {
+            centre[static_cast<std::size_t>(row)] =
+                (m[row, 0] * middle.x) + (m[row, 1] * middle.y) + (m[row, 2] * middle.z) + m[row, 3];
+            reach[static_cast<std::size_t>(row)] = (std::abs(m[row, 0]) * half.x) +
+                (std::abs(m[row, 1]) * half.y) + (std::abs(m[row, 2]) * half.z);
         }
+        lo = vec3f{centre[0] - reach[0], centre[1] - reach[1], centre[2] - reach[2]};
+        hi = vec3f{centre[0] + reach[0], centre[1] + reach[1], centre[2] + reach[2]};
     }
 
     const std::array<vec4f, 2> aabb_data{

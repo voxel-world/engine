@@ -168,7 +168,9 @@ private:
     bool chunk_cull_enabled_ = false;
     std::vector<std::vector<uint32>> visibility_flags_;
 
-    std::unordered_set<entity> hidden_entities_;
+    static constexpr uint32 no_hidden_slot = std::numeric_limits<uint32>::max();
+    std::vector<entity> hidden_entities_;
+    std::vector<uint32> hidden_slot_;
     std::vector<uint64> written_layouts_;
     bool hidden_changed_ = true;
     bool flags_culled_   = false;

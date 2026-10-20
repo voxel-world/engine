@@ -78,7 +78,24 @@ private:
     vk::DeviceSize write_offset_      = 0;
     vk::DeviceSize frame_end_offset_  = 0;
 
+    struct buffer_pair {
+        vk::Buffer src;
+        vk::Buffer dst;
+    };
+
+    struct flush_key {
+        uint32 pair = 0;
+        uint32 order = 0;
+        vk::DeviceSize offset = 0;
+        vk::DeviceSize size   = 0;
+    };
+
     std::vector<pending_copy> pending_copies_;
+    std::vector<pending_copy> sorted_copies_;
+    std::vector<buffer_pair> flush_pairs_;
+    std::vector<uint32> pair_order_;
+    std::vector<uint32> pair_ranks_;
+    std::vector<flush_key> flush_keys_;
     std::vector<vk::BufferCopy> flush_regions_;
     std::vector<vk::Buffer> born_this_frame_;
 };

@@ -132,25 +132,63 @@ auto staging_buffer::flush(
     }
 
     // см. docs/rendering.md#staging
-    std::ranges::stable_sort(
-        pending_copies_, [this](const pending_copy& a, const pending_copy& b) {
-            const bool a_is_staging = (a.src == buffer_);
-            const bool b_is_staging = (b.src == buffer_);
-            if (a_is_staging != b_is_staging) return !a_is_staging;
-            if (a.src != b.src) return a.src < b.src;
-            if (a.dst != b.dst) return a.dst < b.dst;
-            if (a.region.dstOffset != b.region.dstOffset) {
-                return a.region.dstOffset < b.region.dstOffset;
+    constexpr uint32 no_pair = std::numeric_limits<uint32>::max();
+    flush_pairs_.clear();
+    flush_keys_.clear();
+    uint32 last = no_pair;
+    for (std::size_t at = 0; at < pending_copies_.size(); ++at) {
+        const pending_copy& copy = pending_copies_[at];
+        if (last == no_pair || flush_pairs_[last].src != copy.src || flush_pairs_[last].dst != copy.dst) {
+            const auto found = std::ranges::find_if(flush_pairs_, [&](const buffer_pair& pair) {
+                return pair.src == copy.src && pair.dst == copy.dst;
+            });
+            last = static_cast<uint32>(found - flush_pairs_.begin());
+            if (found == flush_pairs_.end()) {
+                flush_pairs_.push_back({.src = copy.src, .dst = copy.dst});
             }
-            return a.region.size < b.region.size;
         }
-    );
+        flush_keys_.push_back({
+            .pair   = last,
+            .order  = static_cast<uint32>(at),
+            .offset = copy.region.dstOffset,
+            .size   = copy.region.size,
+        });
+    }
+
+    pair_order_.resize(flush_pairs_.size());
+    std::iota(pair_order_.begin(), pair_order_.end(), 0U);
+    std::ranges::sort(pair_order_, [this](uint32 a, uint32 b) {
+        const buffer_pair& left  = flush_pairs_[a];
+        const buffer_pair& right = flush_pairs_[b];
+        const bool left_staged   = left.src == buffer_;
+        const bool right_staged  = right.src == buffer_;
+        if (left_staged != right_staged) return !left_staged;
+        if (left.src != right.src) return left.src < right.src;
+        return left.dst < right.dst;
+    });
+    pair_ranks_.resize(flush_pairs_.size());
+    for (uint32 rank = 0; rank < pair_order_.size(); ++rank) {
+        pair_ranks_[pair_order_[rank]] = rank;
+    }
+    for (flush_key& key : flush_keys_) {
+        key.pair = pair_ranks_[key.pair];
+    }
+    std::ranges::sort(flush_keys_, [](const flush_key& a, const flush_key& b) {
+        if (a.pair != b.pair) return a.pair < b.pair;
+        if (a.offset != b.offset) return a.offset < b.offset;
+        if (a.size != b.size) return a.size < b.size;
+        return a.order < b.order;
+    });
+    sorted_copies_.clear();
+    for (const flush_key& key : flush_keys_) {
+        sorted_copies_.push_back(pending_copies_[key.order]);
+    }
 
     bool saw_device_copy = false;
     bool barrier_emitted = false;
 
-    for (auto it = pending_copies_.begin(); it != pending_copies_.end();) {
-        auto batch_end = std::find_if(it + 1, pending_copies_.end(), [&](const pending_copy& c) {
+    for (auto it = sorted_copies_.begin(); it != sorted_copies_.end();) {
+        auto batch_end = std::find_if(it + 1, sorted_copies_.end(), [&](const pending_copy& c) {
             return c.src != it->src || c.dst != it->dst;
         });
 

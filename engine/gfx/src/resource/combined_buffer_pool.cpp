@@ -445,8 +445,31 @@ auto combined_buffer_pool::evict_uploaded_(
 auto combined_buffer_pool::set_hidden_(
     entity ent, bool hidden
 ) -> void {
-    const bool changed = hidden ? hidden_entities_.insert(ent).second : hidden_entities_.erase(ent) != 0;
-    hidden_changed_    = hidden_changed_ || changed;
+    if (ent.index >= hidden_slot_.size()) {
+        if (!hidden) {
+            return;
+        }
+        hidden_slot_.resize(static_cast<std::size_t>(ent.index) + 1, no_hidden_slot);
+    }
+    uint32& slot = hidden_slot_[ent.index];
+    if (hidden == (slot != no_hidden_slot && hidden_entities_[slot] == ent)) {
+        return;
+    }
+    if (hidden) {
+        if (slot != no_hidden_slot) {
+            hidden_entities_[slot] = ent;
+        } else {
+            slot = static_cast<uint32>(hidden_entities_.size());
+            hidden_entities_.push_back(ent);
+        }
+    } else {
+        const entity last          = hidden_entities_.back();
+        hidden_entities_[slot]     = last;
+        hidden_slot_[last.index]   = slot;
+        hidden_entities_.pop_back();
+        slot = no_hidden_slot;
+    }
+    hidden_changed_ = true;
 }
 
 // см. docs/rendering.md#флаги-видимости
@@ -692,9 +715,8 @@ auto combined_buffer_pool::update_transforms_(
             continue;
         }
 
-        const bool has_model     = world.has<model_component>(ent);
-        const bool has_transform = world.has<transform_component>(ent);
-        if (!has_model || !has_transform) {
+        const auto* placed = world.try_get<transform_component>(ent);
+        if (shown == nullptr || placed == nullptr) {
             continue;
         }
 
@@ -707,13 +729,12 @@ auto combined_buffer_pool::update_transforms_(
         }
 
         auto& info = *stored_info;
-        const auto& transform_comp = world.get<transform_component>(ent);
         vw::spatial::aabb tr_bounds{};
-        if (world.has<spatial_component>(ent)) {
-            tr_bounds = world.get<spatial_component>(ent).get_bounds();
+        if (const auto* bounded = world.try_get<spatial_component>(ent)) {
+            tr_bounds = bounded->get_bounds();
         }
         buffers_[info.buffer_index]->write_transform(
-            key_of(ent), model_matrix(transform_comp, world.get<model_component>(ent)), tr_bounds,
+            key_of(ent), model_matrix(*placed, *shown), tr_bounds,
             instance_shading{.corners = info.corners, .flash = flash_of(world, ent)});
         touched_bounds_.push_back(info.bounds);
         touched_bounds_.push_back(tr_bounds);
