@@ -372,7 +372,8 @@ auto grass_renderer::prepare(
     // см. docs/rendering.md#бюджет-заливки-во-времени
     constexpr std::chrono::microseconds refresh_time_budget{1000};
 
-    std::vector<const chunk_grass*> visible;
+    auto& visible = visible_;
+    visible.clear();
     int32 refreshes           = 0;
     tufts_built_              = 0;
     tufts_began_              = std::chrono::steady_clock::now();
@@ -441,7 +442,8 @@ auto grass_renderer::prepare(
     auto& buffers = frames_[frame];
     ensure_frame_buffers_(buffers, std::max(total, 1U));
 
-    std::vector<uint32> cursor(meshes_.size(), 0);
+    auto& cursor = cursor_;
+    cursor.assign(meshes_.size(), 0);
     uint32 running = 0;
     for (uint32 m = 0; m < meshes_.size(); ++m) {
         cursor[m] = running;

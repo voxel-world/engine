@@ -145,6 +145,8 @@ private:
     mesh_generation_storage mesh_scratch_;
 
     std::unordered_map<vec3i, chunk_grass> chunks_;
+    std::vector<const chunk_grass*> visible_;
+    std::vector<uint32> cursor_;
     uint64 frame_number_ = 0;
     std::vector<std::pair<uint16, grass_instance>> fresh_instances_;
     std::chrono::steady_clock::time_point tufts_began_;
