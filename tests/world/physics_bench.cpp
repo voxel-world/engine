@@ -275,12 +275,11 @@ auto measure_heap(terrain_world& land, uint32 count) -> void {
     });
 }
 
-auto measure_particles(terrain_world& land) -> void {
+auto measure_particles(terrain_world& land, std::string_view name, uint32 edits_per_fountain) -> void {
     constexpr uint32 fountains     = 25;
     constexpr uint32 born_per_step = 96;
     constexpr uint32 warm_steps    = 240;
     constexpr uint32 timed_steps   = 600;
-    const ecs::grid_voxels field{land.grid};
     const physics::space bodies;
     ecs::particle_pool pool;
     const ecs::particle_kind spark = pool.add_recipe({
@@ -288,27 +287,56 @@ auto measure_particles(terrain_world& land) -> void {
     });
     std::mt19937 dice{19U};
     std::uniform_real_distribution<float32> unit{-1.0f, 1.0f};
+    std::uniform_int_distribution<int32> around{-12, 12};
+    const int32 units = land.grid.world_units_per_voxel();
     std::vector<vec3f> springs;
     for (uint32 index = 0; index < fountains; ++index) {
         const float32 x = static_cast<float32>(index % 5) * 600.0f - 1200.0f;
         const float32 z = static_cast<float32>(index / 5) * 600.0f - 1200.0f;
         springs.push_back({x, land.surface(x, z) + 40.0f, z});
     }
+    std::vector<std::pair<vec3i, matter>> dug;
+    const auto edit = [&] {
+        for (const auto& [spot, kept] : dug) {
+            land.grid.set_voxel(spot, kept);
+        }
+        dug.clear();
+        for (const vec3f& spring : springs) {
+            for (uint32 index = 0; index < edits_per_fountain; ++index) {
+                const float32 x = spring.x + static_cast<float32>(around(dice) * units);
+                const float32 z = spring.z + static_cast<float32>(around(dice) * units);
+                const vec3i spot{
+                    static_cast<int32>(std::floor(x / land.units())) * units,
+                    static_cast<int32>(land.surface(x, z)) - units,
+                    static_cast<int32>(std::floor(z / land.units())) * units,
+                };
+                dug.emplace_back(spot, land.grid.get_matter(spot));
+                land.grid.set_voxel(spot, matter{});
+            }
+        }
+    };
     float64 spent = 0.0;
     uint64 alive  = 0;
     for (uint32 tick = 0; tick < warm_steps + timed_steps; ++tick) {
+        if (edits_per_fountain > 0) {
+            edit();
+        }
         for (uint32 born = 0; born < born_per_step; ++born) {
             pool.spawn(spark, {
                 .position = springs[born % fountains],
                 .velocity = {unit(dice) * 120.0f, 200.0f + unit(dice) * 80.0f, unit(dice) * 120.0f},
             });
         }
+        const ecs::grid_voxels field{land.grid};
         const auto start = bench_clock::now();
         pool.step(step_seconds, pull.y, &field, &bodies);
         if (tick >= warm_steps) {
             spent += std::chrono::duration<float64, std::nano>(bench_clock::now() - start).count();
             alive += pool.stats().alive;
         }
+    }
+    for (const auto& [spot, kept] : dug) {
+        land.grid.set_voxel(spot, kept);
     }
     float64 check = 0.0;
     for (uint32 slot = 0; slot < pool.slot_count(); ++slot) {
@@ -318,7 +346,7 @@ auto measure_particles(terrain_world& land) -> void {
     }
     std::println(
         "{:<26} {:>10.1f} ns/particle  {:.3f} ms/step   alive {:>6.0f}   asleep at end {}   check {:.0f}",
-        "particle.storm", spent / static_cast<float64>(alive), spent / timed_steps * 1.0e-6,
+        name, spent / static_cast<float64>(alive), spent / timed_steps * 1.0e-6,
         static_cast<float64>(alive) / timed_steps, pool.stats().asleep, check
     );
 }
@@ -417,7 +445,8 @@ auto main() -> int {
     }
     measure_heap(land, 100);
     measure_heap(land, 300);
-    measure_particles(land);
+    measure_particles(land, "particle.storm", 0);
+    measure_particles(land, "particle.storm.dug", 2);
     measure_edits(land);
     return 0;
 }
