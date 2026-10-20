@@ -169,8 +169,26 @@ private:
     [[nodiscard]] auto compute_track_transform(const asset::animation_layer& layer,
                                                const asset::animation_track& track,
                                                const std::string& target_name,
-                                               const transform& rest) const
+                                               const transform& rest,
+                                               const asset::animation_track* prev_track) const
         -> std::optional<transform>;
+
+    struct clip_binding {
+        entity root;
+        const asset::animation_clip* clip = nullptr;
+        uint64 clip_revision              = 0;
+        const asset::animation_clip* prev = nullptr;
+        uint64 prev_revision              = 0;
+        std::vector<entity> targets;
+        std::vector<const asset::animation_track*> prev_tracks;
+        std::vector<entity> prev_targets;
+    };
+
+    [[nodiscard]] auto bind_(
+        entity root_ent, const asset::animation_layer& base,
+        const std::unordered_map<std::string, entity>& target_map
+    ) -> const clip_binding&;
+    auto forget_binding_(entity root_ent) -> void;
 
     static auto merge_with_rest(const transform& anim, const asset::animation_track& track,
                                 const transform& rest) -> transform;
@@ -183,6 +201,10 @@ private:
     std::vector<uint32> slot_by_entity_;
     std::vector<const asset::animation_event*> crossed_events_;
     std::vector<entity> entities_with_fired_events_;
+    std::vector<clip_binding> bindings_;
+    std::vector<uint32> binding_of_entity_;
+    std::vector<uint32> free_bindings_;
+    static constexpr uint32 no_binding = std::numeric_limits<uint32>::max();
     static constexpr uint32 max_steps_per_update_ = 8;
 
     float32 accumulated_delta_time_ = 0.0F;

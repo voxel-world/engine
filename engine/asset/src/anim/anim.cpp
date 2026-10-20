@@ -184,7 +184,16 @@ auto animation_track::has_channel(animation_property prop) const -> bool {
     return get_channel(prop) != nullptr;
 }
 
-animation_clip::animation_clip(std::string name) : name_(std::move(name)) {}
+namespace {
+
+auto next_clip_revision() -> uint64 {
+    static std::atomic<uint64> counter{0};
+    return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+}  // namespace
+
+animation_clip::animation_clip(std::string name) : name_(std::move(name)), revision_(next_clip_revision()) {}
 
 auto animation_clip::add_track(animation_track track) -> void {
     const std::string_view target_name = track.get_target_name();
@@ -197,6 +206,7 @@ auto animation_clip::add_track(animation_track track) -> void {
     }
 
     tracks_.push_back(std::move(track));
+    revision_ = next_clip_revision();
 }
 
 auto animation_clip::get_track(std::string_view target_name) const -> const animation_track* {
@@ -226,6 +236,7 @@ auto animation_clip::remove_track(std::string_view target_name) -> void {
         return track.get_target_name() == target_name;
     });
     tracks_.erase(removed.begin(), removed.end());
+    revision_ = next_clip_revision();
 }
 
 auto animation_clip::get_duration() const -> float32 {

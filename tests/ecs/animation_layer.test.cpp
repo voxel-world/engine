@@ -117,6 +117,45 @@ TEST_CASE("single layer plays animation", "[animation_layer]") {
     REQUIRE(pos.y > 0.0f);
 }
 
+TEST_CASE("a track added to a playing clip moves its target", "[animation_layer]") {
+    anim_test_fixture f;
+    auto root = f.create_root();
+    auto body = f.create_child(root, "body");
+    auto head = f.create_child(root, "head");
+
+    auto clip = f.make_clip("walk", {"body"});
+
+    auto layer = f.anim_sys.modify_player(root).layer(0);
+    layer.blend_to(clip);
+    layer.set_loop_mode(animation_loop_mode::loop);
+    layer.play();
+    f.anim_sys.set_target_fps(60.0f);
+
+    for (int32 i = 0; i < 10; ++i) {
+        f.anim_sys.update(1.0f / 60.0f);
+    }
+    REQUIRE(f.reg.get<transform_component>(body).get_transform().get_position().y > 0.0f);
+    REQUIRE(f.reg.get<transform_component>(head).get_transform().get_position().y == 0.0f);
+
+    animation_track track("head", 60.0f);
+    auto rise = make_animation_channel<animation_property::position>();
+    rise.add({0.0f, vec3f{0.0f, 2.0f, 0.0f}});
+    rise.add({1.0f, vec3f{0.0f, 2.0f, 0.0f}});
+    track.add<animation_property::position>(std::move(rise));
+    clip->add_track(std::move(track));
+
+    for (int32 i = 0; i < 10; ++i) {
+        f.anim_sys.update(1.0f / 60.0f);
+    }
+    REQUIRE(f.reg.get<transform_component>(head).get_transform().get_position().y == 2.0f);
+
+    clip->remove_track("head");
+    clip->remove_track("body");
+    for (int32 i = 0; i < 10; ++i) {
+        f.anim_sys.update(1.0f / 60.0f);
+    }
+}
+
 TEST_CASE("auto mask computed from clip", "[animation_layer]") {
     anim_test_fixture f;
     auto root = f.create_root();

@@ -55,11 +55,17 @@ public:
     auto add_event(animation_event event) -> void;
     auto set_events(std::vector<animation_event> events) -> void;
 
+    // см. docs/ENGINE.md#привязка-дорожек
+    [[nodiscard]] auto revision() const -> uint64 {
+        return revision_;
+    }
+
 private:
     std::string name_;
     std::string rig_;
     std::vector<animation_track> tracks_;
     std::vector<animation_event> events_;
+    uint64 revision_ = 0;
 };
 
 [[nodiscard]] auto find_problems(const animation_clip& clip) -> std::vector<std::string>;

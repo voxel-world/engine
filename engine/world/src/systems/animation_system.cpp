@@ -84,12 +84,14 @@ auto animation_system::remove_active_entity(
     active_entities_.erase(root_ent);
     target_maps_.erase(root_ent);
     warned_targets_.erase(root_ent);
+    forget_binding_(root_ent);
 }
 
 auto animation_system::build_and_cache_target_map(
     entity root_ent
 ) -> void {
     target_maps_[root_ent] = collect_target_map_(root_ent);
+    forget_binding_(root_ent);
 
     warned_targets_.erase(root_ent);
 }
@@ -209,6 +211,78 @@ auto animation_system::get_cached_target_map(
         return &it->second;
     }
     return nullptr;
+}
+
+// см. docs/ENGINE.md#привязка-дорожек
+auto animation_system::bind_(
+    entity root_ent, const asset::animation_layer& base,
+    const std::unordered_map<std::string, entity>& target_map
+) -> const clip_binding& {
+    if (root_ent.index >= binding_of_entity_.size()) {
+        binding_of_entity_.resize(static_cast<std::size_t>(root_ent.index) + 1, no_binding);
+    }
+    uint32& at = binding_of_entity_[root_ent.index];
+    if (at == no_binding) {
+        if (free_bindings_.empty()) {
+            at = static_cast<uint32>(bindings_.size());
+            bindings_.emplace_back();
+        } else {
+            at = free_bindings_.back();
+            free_bindings_.pop_back();
+        }
+        bindings_[at] = {.root = root_ent};
+    }
+    clip_binding& bound = bindings_[at];
+
+    const auto target_of = [&](const std::string& name) -> entity {
+        const auto it = target_map.find(name);
+        return it != target_map.end() ? it->second : invalid_entity;
+    };
+
+    const asset::animation_clip* prev = base.blend_prev_clip.get();
+    const uint64 prev_revision        = prev != nullptr ? prev->revision() : 0;
+    const bool clip_moved             = bound.root != root_ent || bound.clip != base.clip.get() ||
+        bound.clip_revision != base.clip->revision();
+    const bool prev_moved = clip_moved || bound.prev != prev || bound.prev_revision != prev_revision;
+
+    if (clip_moved) {
+        bound.root          = root_ent;
+        bound.clip          = base.clip.get();
+        bound.clip_revision = base.clip->revision();
+        bound.targets.clear();
+        for (const auto& track : base.clip->get_tracks()) {
+            bound.targets.push_back(target_of(track.get_target_name()));
+        }
+    }
+    if (prev_moved) {
+        bound.prev          = prev;
+        bound.prev_revision = prev_revision;
+        bound.prev_tracks.clear();
+        bound.prev_targets.clear();
+        for (const auto& track : base.clip->get_tracks()) {
+            bound.prev_tracks.push_back(prev != nullptr ? prev->get_track(track.get_target_name()) : nullptr);
+        }
+        if (prev != nullptr) {
+            for (const auto& track : prev->get_tracks()) {
+                bound.prev_targets.push_back(target_of(track.get_target_name()));
+            }
+        }
+    }
+    return bound;
+}
+
+auto animation_system::forget_binding_(
+    entity root_ent
+) -> void {
+    if (root_ent.index >= binding_of_entity_.size()) {
+        return;
+    }
+    uint32& at = binding_of_entity_[root_ent.index];
+    if (at != no_binding) {
+        bindings_[at] = {};
+        free_bindings_.push_back(at);
+        at = no_binding;
+    }
 }
 
 auto animation_system::update_layer_time(
@@ -344,12 +418,13 @@ auto animation_system::compute_layer_transform(
         return std::nullopt;
     }
 
-    return compute_track_transform(layer, *track, target_name, rest);
+    const auto* prev_track = layer.blend_prev_clip ? layer.blend_prev_clip->get_track(target_name) : nullptr;
+    return compute_track_transform(layer, *track, target_name, rest, prev_track);
 }
 
 auto animation_system::compute_track_transform(
     const asset::animation_layer& layer, const asset::animation_track& track,
-    const std::string& target_name, const transform& rest
+    const std::string& target_name, const transform& rest, const asset::animation_track* prev_track
 ) const -> std::optional<transform> {
     auto transform_result = track.get_transform(layer.time);
     if (!transform_result) {
@@ -374,7 +449,6 @@ auto animation_system::compute_track_transform(
         if (snapshot_it != layer.blend_snapshot.end()) {
             t = math::lerp(snapshot_it->second, t, blend_factor);
         } else if (layer.blend_prev_clip) {
-            auto* prev_track = layer.blend_prev_clip->get_track(target_name);
             if (prev_track) {
                 auto prev_result = prev_track->get_transform(layer.blend_prev_time);
                 if (prev_result) {
@@ -455,14 +529,18 @@ auto animation_system::apply_animation(
     if (!anim_comp.layers_.empty()) {
         const auto& base = anim_comp.layers_[0];
         if (base.clip) {
-            for (const auto& track : base.clip->get_tracks()) {
-                const auto& name  = track.get_target_name();
-                const auto target = target_of(name);
+            const clip_binding& bound = bind_(root_ent, base, *target_map);
+            const auto& tracks        = base.clip->get_tracks();
+            for (std::size_t index = 0; index < tracks.size(); ++index) {
+                const auto& track = tracks[index];
+                const auto target = bound.targets[index];
                 if (!target.is_valid()) {
                     continue;
                 }
                 auto rest = rest_of(target);
-                auto t    = compute_track_transform(base, track, name, rest);
+                auto t    = compute_track_transform(
+                    base, track, track.get_target_name(), rest, bound.prev_tracks[index]
+                );
                 if (t) {
                     add_slot(target, *t);
                 }
@@ -478,9 +556,11 @@ auto animation_system::apply_animation(
                     base.blend_transition.tangent_out
                 );
 
-                for (const auto& prev_track : base.blend_prev_clip->get_tracks()) {
-                    const auto& name  = prev_track.get_target_name();
-                    const auto target = target_of(name);
+                const auto& prev_tracks = base.blend_prev_clip->get_tracks();
+                for (std::size_t index = 0; index < prev_tracks.size(); ++index) {
+                    const auto& prev_track = prev_tracks[index];
+                    const auto& name       = prev_track.get_target_name();
+                    const auto target      = bound.prev_targets[index];
                     if (!target.is_valid() || slot_of(target) != nullptr) {
                         continue;
                     }
@@ -529,8 +609,12 @@ auto animation_system::apply_animation(
         }
     }
 
+    const auto* adjustments = reg.try_pool_of<pose_adjustment_component>();
     for (const auto& [name, target] : *target_map) {
-        const auto* adjustment = reg.try_get<pose_adjustment_component>(target);
+        if (adjustments == nullptr || adjustments->size() == 0) {
+            break;
+        }
+        const auto* adjustment = adjustments->get(target);
         if (adjustment == nullptr) {
             continue;
         }
