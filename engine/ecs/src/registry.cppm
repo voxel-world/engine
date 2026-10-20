@@ -242,6 +242,7 @@ private:
     uint32 change_actor_ = no_change_actor;
 };
 
+// см. docs/ENGINE.md#обход
 template <typename... Cs>
 class component_view {
     template <typename C>
@@ -249,20 +250,9 @@ class component_view {
         C* dense                = nullptr;
         const uint32* sparse    = nullptr;
         std::size_t sparse_size = 0;
-        const entity* owners    = nullptr;
 
         [[nodiscard]] auto slot_of(entity e) const -> uint32 {
-            if (e.index >= sparse_size) {
-                return entity::invalid_index;
-            }
-            const uint32 slot = sparse[e.index];
-            return slot != entity::invalid_index && owners[slot] == e ? slot
-                                                                      : entity::invalid_index;
-        }
-
-        [[nodiscard]] auto locate(entity e, uint32& slot_out) const -> bool {
-            slot_out = slot_of(e);
-            return slot_out != entity::invalid_index;
+            return e.index < sparse_size ? sparse[e.index] : entity::invalid_index;
         }
     };
 
@@ -303,7 +293,10 @@ public:
     private:
         template <std::size_t... Is>
         [[nodiscard]] auto locate_all_(entity e, std::index_sequence<Is...>) -> bool {
-            return (std::get<Is>(view->cursors_).locate(e, slots[Is]) && ...);
+            ((slots[Is] = Is == view->driver_ ? static_cast<uint32>(index)
+                                               : std::get<Is>(view->cursors_).slot_of(e)),
+             ...);
+            return ((slots[Is] != entity::invalid_index) && ...);
         }
 
         template <std::size_t... Is>
@@ -332,12 +325,19 @@ public:
 private:
     template <typename Fn, std::size_t... Is>
     auto for_each_(Fn&& fn, std::index_sequence<Is...>) const -> void {
-        for (std::size_t i = 0; i < count_; ++i) {
-            const entity e = owners_[i];
-            const std::array<uint32, sizeof...(Cs)> slots{
-                std::get<Is>(cursors_).slot_of(e)...};
-            if (((slots[Is] != entity::invalid_index) && ...)) {
-                fn(e, std::get<Is>(cursors_).dense[slots[Is]]...);
+        if constexpr (sizeof...(Cs) == 1) {
+            auto* dense = std::get<0>(cursors_).dense;
+            for (std::size_t i = 0; i < count_; ++i) {
+                fn(owners_[i], dense[i]);
+            }
+        } else {
+            for (std::size_t i = 0; i < count_; ++i) {
+                const entity e = owners_[i];
+                const std::array<uint32, sizeof...(Cs)> slots{
+                    (Is == driver_ ? static_cast<uint32>(i) : std::get<Is>(cursors_).slot_of(e))...};
+                if (((slots[Is] != entity::invalid_index) && ...)) {
+                    fn(e, std::get<Is>(cursors_).dense[slots[Is]]...);
+                }
             }
         }
     }
@@ -348,7 +348,6 @@ private:
             .dense       = pool.data(),
             .sparse      = pool.sparse().data(),
             .sparse_size = pool.sparse().size(),
-            .owners      = pool.entities().data(),
         };
     }
 
@@ -377,11 +376,12 @@ private:
                 },
                 pools);
 
-            const auto* smallest = *std::ranges::min_element(
+            const auto smallest = std::ranges::min_element(
                 sized,
                 [](const pool_base* a, const pool_base* b) -> bool { return a->size() < b->size(); });
-            owners_ = smallest->entities().data();
-            count_  = smallest->size();
+            driver_ = static_cast<std::size_t>(smallest - sized.begin());
+            owners_ = (*smallest)->entities().data();
+            count_  = (*smallest)->size();
         }
     }
 
@@ -389,6 +389,7 @@ private:
     std::tuple<cursor<Cs>...> cursors_;
     const entity* owners_ = nullptr;
     std::size_t count_    = 0;
+    std::size_t driver_   = 0;
 };
 
 }  // namespace vw::ecs
