@@ -329,8 +329,10 @@ auto voxel_contact_finder::region_for(
 }
 
 // см. docs/physics-plan.md#2-контакты
+// см. docs/physics-plan.md#касание-раздутой-коробки
 auto voxel_contact_finder::find(
-    const oriented_box& box, const voxel_block& block, float32 cell_units, std::vector<contact_manifold>& out
+    const oriented_box& box, const voxel_block& block, float32 cell_units, std::vector<contact_manifold>& out,
+    float32 inflated
 ) -> void {
     groups_.clear();
     touched_.clear();
@@ -339,6 +341,12 @@ auto voxel_contact_finder::find(
     const vec3f extent{reach_along(box, {1.0f, 0.0f, 0.0f}), reach_along(box, {0.0f, 1.0f, 0.0f}),
                        reach_along(box, {0.0f, 0.0f, 1.0f})};
     const cell_overlap meeting{box, cell_units};
+    oriented_box real = box;
+    real.half         = {
+        std::max(box.half.x - inflated, 0.0f), std::max(box.half.y - inflated, 0.0f),
+        std::max(box.half.z - inflated, 0.0f)
+    };
+    std::optional<cell_overlap> meeting_real;
 
     for (int32 y = cells.low.y; y <= cells.high.y; ++y) {
         for (int32 z = cells.low.z; z <= cells.high.z; ++z) {
@@ -365,6 +373,14 @@ auto voxel_contact_finder::find(
                     (axis == 0 ? beside.x : axis == 1 ? beside.y : beside.z) += step;
                     open[axis]         = !block.is_solid(beside);
                     any_open           = any_open || open[axis];
+                }
+                if (!any_open && inflated > 0.0f) {
+                    if (!meeting_real) {
+                        meeting_real.emplace(real, cell_units);
+                    }
+                    if (!meeting_real->meets(real.center, cell)) {
+                        continue;
+                    }
                 }
 
                 float32 least       = std::numeric_limits<float32>::max();

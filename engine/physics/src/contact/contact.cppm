@@ -40,8 +40,10 @@ class voxel_contact_finder final {
 public:
     [[nodiscard]] static auto region_for(const oriented_box& box, float32 cell_units) -> cell_box;
 
+    // см. docs/physics-plan.md#касание-раздутой-коробки
     auto find(
-        const oriented_box& box, const voxel_block& block, float32 cell_units, std::vector<contact_manifold>& out
+        const oriented_box& box, const voxel_block& block, float32 cell_units, std::vector<contact_manifold>& out,
+        float32 inflated = 0.0f
     ) -> void;
 
 private:

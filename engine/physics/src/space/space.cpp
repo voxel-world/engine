@@ -733,13 +733,13 @@ auto space::sweep_(
 auto space::touching(
     const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin
 ) const -> bool {
-    return touching_(voxels, body, layers, out, margin, 0);
+    return touching_(voxels, body, layers, out, margin, {});
 }
 
 // см. docs/physics-plan.md#строка-с-готовыми-рычагами
 auto space::touching_(
     const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin,
-    uint32 awake_below
+    std::span<const float32> awake_reach
 ) const -> bool {
     out.clear();
     if (!contains(body)) {
@@ -749,8 +749,10 @@ auto space::touching_(
     gather_(bounds_of(box), layers);
     for (const uint32 index : gathered_) {
         const slot& other = slots_[index];
+        const bool reaches_further = index < awake_reach.size() &&
+            (awake_reach[index] > margin || (awake_reach[index] == margin && index < body.index));
         if (index == body.index ||
-            (index < awake_below && other.motion == body_motion::loose && !other.asleep && !other.frozen)) {
+            (reaches_further && other.motion == body_motion::loose && !other.asleep && !other.frozen)) {
             continue;
         }
         if (auto made = box_contact(box, slots_[index].box)) {
@@ -770,7 +772,7 @@ auto space::touching_(
         return false;
     }
     found_manifolds_.clear();
-    finder_.find(box, block_, units, found_manifolds_);
+    finder_.find(box, block_, units, found_manifolds_, margin);
     for (contact_manifold& made : found_manifolds_) {
         for (uint32 point = 0; point < made.count; ++point) {
             made.points[point].depth -= margin;

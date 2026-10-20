@@ -220,7 +220,7 @@ private:
 
     auto touching_(
         const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin,
-        uint32 awake_below
+        std::span<const float32> awake_reach
     ) const -> bool;
     [[nodiscard]] auto broad_cells_of_(const spatial::aabb& bounds) const -> std::pair<vec3i, vec3i>;
     auto enter_cells_(uint32 index) -> void;

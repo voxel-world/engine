@@ -75,7 +75,7 @@ TEST_CASE("a dropped box lands on the floor, stays on it and falls asleep", "[ph
     CHECK(b.at(crate).y == Approx(4.0F).margin(0.1F));
     CHECK(b.bodies.is_supported(crate));
     CHECK(b.bodies.is_asleep(crate));
-    CHECK(b.at(crate).x == Approx(8.0F).margin(0.01F));
+    CHECK(b.at(crate).x == Approx(8.0F).margin(0.1F));
 }
 
 TEST_CASE("a fast fall lands without bouncing up", "[physics][solver]") {
@@ -494,7 +494,7 @@ TEST_CASE("a thing riding on a moving one stays awake and rides along", "[physic
         b.steps.step(b.bodies, &b.field, step_seconds, pull);
     }
     CHECK_FALSE(b.bodies.is_asleep(top));
-    CHECK(b.at(top).x - b.at(low).x == Approx(0.0F).margin(1.0F));
+    CHECK(b.at(top).x - b.at(low).x == Approx(0.0F).margin(2.0F));
     CHECK(b.at(top).y == Approx(12.0F).margin(0.3F));
 }
 

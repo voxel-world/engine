@@ -17,6 +17,7 @@ target_sources(vw_physics
         src/contact/contact.cpp
         src/space/space.cpp
         src/solver/solver.cpp
+        src/solver/bundles.cpp
 )
 
 target_link_libraries(vw_physics PUBLIC vw_core)

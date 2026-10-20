@@ -11,15 +11,13 @@ import :space;
 // см. docs/physics-plan.md#3-решатель-без-вращения
 export namespace vw::physics {
 
+// см. docs/physics-plan.md#решатель-подшагами
 struct solver_tuning final {
-    uint32 least_iterations    = 8;
-    uint32 most_iterations     = 16;
-    float32 iterations_per_doubling = 1.0f;
-    uint32 shock_iterations    = 2;
-    uint32 position_iterations = 4;
+    uint32 substeps            = 8;
+    float32 contact_hertz      = 60.0f;
+    float32 contact_damping    = 10.0f;
     float32 contact_margin     = 0.5f;
     float32 allowed_depth      = 0.05f;
-    float32 depth_correction   = 0.1f;
     float32 most_correction_speed = 20.0f;
     float32 sleep_speed        = 4.0f;
     float32 sleep_seconds      = 0.5f;
@@ -61,6 +59,48 @@ public:
     }
 
 private:
+    static constexpr std::size_t lane_count = 8;
+    static constexpr uint32 most_colors     = 24;
+
+    struct lanes final {
+        alignas(32) std::array<float32, lane_count> at{};
+    };
+
+    struct lane_vector final {
+        lanes x;
+        lanes y;
+        lanes z;
+    };
+
+    struct bundle_axis final {
+        lane_vector lever_a;
+        lane_vector lever_b;
+        lane_vector turn_a;
+        lane_vector turn_b;
+        lanes mass;
+        lanes carried;
+        lanes impulse;
+    };
+
+    struct bundle_point final {
+        std::array<bundle_axis, 3> along;
+        lanes depth;
+    };
+
+    struct contact_bundle final {
+        std::array<lane_vector, 3> directions;
+        lanes inverse_a;
+        lanes inverse_b;
+        lanes friction;
+        lanes rigid;
+        std::array<bundle_point, most_contact_points> points;
+        std::array<uint32, lane_count> a{};
+        std::array<uint32, lane_count> b{};
+        std::array<uint32, lane_count> first_row{};
+        std::array<uint32, lane_count> row_count{};
+        uint32 point_count = 0;
+    };
+
     struct row_lever final {
         vec3f lever_a{0.0f, 0.0f, 0.0f};
         vec3f lever_b{0.0f, 0.0f, 0.0f};
@@ -85,20 +125,11 @@ private:
         float32 normal_mass   = 0.0f;
         float32 first_mass    = 0.0f;
         float32 second_mass   = 0.0f;
-        float32 target_speed  = 0.0f;
         float32 friction      = 0.0f;
         float32 pushed        = 0.0f;
         float32 first_rubbed  = 0.0f;
         float32 second_rubbed = 0.0f;
-        float32 corrected     = 0.0f;
         uint64 key            = 0;
-        uint8 rank            = 0;
-        uint8 lower           = 0;
-        uint32 island         = 0;
-        uint32 floor_level    = 0;
-        float32 shock_normal_mass = 0.0f;
-        float32 shock_first_mass  = 0.0f;
-        float32 shock_second_mass = 0.0f;
         bool driven           = false;
         std::array<row_lever, 3> levers{};
     };
@@ -114,8 +145,7 @@ private:
     };
 
     struct solver_motion final {
-        vec3f velocity{0.0f, 0.0f, 0.0f};
-        vec3f spin{0.0f, 0.0f, 0.0f};
+        alignas(32) std::array<float32, lane_count> at{};
     };
 
     struct sleeping_touch final {
@@ -130,52 +160,44 @@ private:
     };
 
     [[nodiscard]] auto turned_impulse_(uint32 body, float32 scale, const vec3f& torque) const -> vec3f;
-    [[nodiscard]] auto row_mass_(const contact_row& row, const vec3f& direction) const -> float32;
     [[nodiscard]] auto lever_of_(const contact_row& row, const vec3f& direction) const -> row_lever;
     [[nodiscard]] auto lever_mass_(const contact_row& row, std::size_t axis) const -> float32;
-    [[nodiscard]] auto closing_(const contact_row& row, std::size_t axis, const vec3f& direction) const -> float32;
-    auto push_along_(const contact_row& row, std::size_t axis, const vec3f& direction, float32 amount) -> void;
-    auto push_(const contact_row& row, const vec3f& impulse) -> void;
-    [[nodiscard]] auto relative_velocity_(const contact_row& row) const -> vec3f;
     [[nodiscard]] auto carried_of_(uint64 key) const -> const carried_impulse*;
     auto keep_carried_() -> void;
     auto gather_rows_(space& bodies, const voxel_field* voxels, float32 delta_seconds) -> void;
-    auto group_islands_() -> void;
-    auto lay_levels_() -> void;
-    auto solve_row_(contact_row& row) -> void;
-    auto solve_on_lower_(contact_row& row) -> void;
-    auto push_upper_along_(const contact_row& row, std::size_t axis, const vec3f& direction, float32 amount) -> void;
-    [[nodiscard]] auto upper_mass_(const contact_row& row, std::size_t axis) const -> float32;
-    auto solve_velocities_() -> void;
-    auto solve_depths_(float32 delta_seconds) -> void;
+    auto bundle_pairs_(std::size_t body_count) -> void;
+    auto fill_lane_(contact_bundle& bundle, std::size_t lane, uint32 pair) -> void;
+    auto substep_(float32 delta_seconds, uint32 index, const vec3f& gravity) -> void;
+    auto warm_start_() -> void;
+    auto solve_bundles_(float32 substep_seconds, float32 elapsed, bool push_apart) -> void;
+    auto keep_impulses_() -> void;
     auto cap_contact_gains_(space& bodies) -> void;
     auto settle_(space& bodies, float32 delta_seconds) -> void;
-    auto move_(space& bodies, const voxel_field* voxels, float32 delta_seconds) -> void;
+    auto move_(space& bodies, const voxel_field* voxels) -> void;
     [[nodiscard]] auto root_(uint32 index) -> uint32;
 
     solver_tuning tuning_;
     solver_report report_;
     std::vector<uint32> awake_;
     std::vector<contact_row> rows_;
-    std::vector<contact_row> sorted_rows_;
-    std::vector<uint32> island_ordinal_;
-    std::vector<uint32> sort_counts_;
-    std::vector<uint64> shock_keys_;
+    std::vector<uint32> pair_starts_;
+    std::vector<uint32> pair_colors_;
+    std::vector<uint32> body_colors_;
+    std::vector<uint32> color_counts_;
+    std::vector<uint32> pair_order_;
+    std::vector<contact_bundle> bundles_;
     std::vector<solver_motion> motions_;
+    std::vector<solver_motion> shifts_;
     std::vector<body_contact> touching_;
     std::vector<body_id> nearby_;
     std::vector<body_frame> frames_;
-    std::vector<vec3f> pseudo_;
-    std::vector<vec3f> pseudo_spin_;
     std::vector<vec3f> before_;
+    std::vector<float32> reach_;
     std::vector<vec3f> before_spin_;
     std::vector<uint32> parent_;
     std::vector<uint8> moving_;
     std::vector<uint8> held_;
     std::vector<sleeping_touch> sleeping_touches_;
-    std::vector<uint32> island_size_;
-    std::vector<uint32> level_;
-    std::vector<uint32> shock_order_;
     std::vector<uint32> walkers_;
     std::vector<uint8> pinned_;
     std::vector<carried_slot> carried_;
