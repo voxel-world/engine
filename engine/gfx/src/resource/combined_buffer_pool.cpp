@@ -134,7 +134,7 @@ const std::vector<std::unique_ptr<combined_buffer>>& combined_buffer_pool::get_b
 
 auto combined_buffer_pool::process_destroyed_(world_type& world) -> void {
     for (auto ent : destroyed_pending_entities_) {
-        hidden_entities_.erase(ent);
+        set_hidden_(ent, false);
         if (auto* info = entity_buffer_infos_.get(ent)) {
             touched_bounds_.push_back(info->bounds);
             release_volume_(*info);
@@ -287,7 +287,7 @@ auto combined_buffer_pool::update_meshes_(
         const bool has_transform = world.has<transform_component>(ent);
 
         if (!has_model || !has_transform) {
-            hidden_entities_.erase(ent);
+            set_hidden_(ent, false);
 
             if (auto* buffer_info = entity_buffer_infos_.get(ent)) {
                 release_volume_(*buffer_info);
@@ -442,6 +442,26 @@ auto combined_buffer_pool::evict_uploaded_(
     }
 }
 
+auto combined_buffer_pool::set_hidden_(
+    entity ent, bool hidden
+) -> void {
+    const bool changed = hidden ? hidden_entities_.insert(ent).second : hidden_entities_.erase(ent) != 0;
+    hidden_changed_    = hidden_changed_ || changed;
+}
+
+// см. docs/rendering.md#флаги-видимости
+auto combined_buffer_pool::flags_current_() const -> bool {
+    if (hidden_changed_ || flags_culled_ || written_layouts_.size() != buffers_.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < buffers_.size(); ++i) {
+        if (written_layouts_[i] != buffers_[i]->layout_revision()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 auto combined_buffer_pool::hide_marked_() -> void {
     for (const auto ent : hidden_entities_) {
         const auto* info = entity_buffer_infos_.get(ent);
@@ -458,17 +478,28 @@ auto combined_buffer_pool::hide_marked_() -> void {
 auto combined_buffer_pool::update_chunk_visibility_(
     world_type& world, const vec3f& camera_pos, bool sight_starts_at_a_point
 ) -> void {
+    stats_.chunk_cull = chunk_cull_stats{};
+
+    auto* grid           = world.system<ecs::world_grid_system>().grid();
+    const bool culling   = chunk_cull_enabled_ && grid != nullptr && sight_starts_at_a_point;
+    if (!culling && flags_current_()) {
+        return;
+    }
+
     visibility_flags_.resize(buffers_.size());
     for (std::size_t i = 0; i < buffers_.size(); ++i) {
         visibility_flags_[i].assign(buffers_[i]->get_stats().instance_capacity, 1U);
     }
 
     hide_marked_();
+    hidden_changed_ = false;
+    flags_culled_   = culling;
+    written_layouts_.resize(buffers_.size());
+    for (std::size_t i = 0; i < buffers_.size(); ++i) {
+        written_layouts_[i] = buffers_[i]->layout_revision();
+    }
 
-    stats_.chunk_cull = chunk_cull_stats{};
-
-    auto* grid = world.system<ecs::world_grid_system>().grid();
-    if (!chunk_cull_enabled_ || grid == nullptr || !sight_starts_at_a_point) {
+    if (!culling) {
         for (std::size_t i = 0; i < buffers_.size(); ++i) {
             buffers_[i]->write_visibility(visibility_flags_[i]);
         }
@@ -653,11 +684,8 @@ auto combined_buffer_pool::update_transforms_(
     for (std::size_t i = 0; i < entities_to_process_.size(); ++i) {
         entity ent = entities_to_process_[i];
 
-        if (world.has<model_component>(ent) && !world.get<model_component>(ent).is_visible()) {
-            hidden_entities_.insert(ent);
-        } else {
-            hidden_entities_.erase(ent);
-        }
+        const auto* shown = world.try_get<model_component>(ent);
+        set_hidden_(ent, shown != nullptr && !shown->is_visible());
 
         auto* stored_info = entity_buffer_infos_.get(ent);
         if (stored_info == nullptr) {

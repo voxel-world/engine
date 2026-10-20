@@ -197,6 +197,7 @@ auto combined_buffer::allocate(
     if (instance_index >= instance_capacity_) {
         expand_instance_buffers_();
     }
+    ++layout_revision_;
 
     const auto instance_staged = staging_->stage_struct(instance_index);
     staging_->copy_to(
@@ -421,6 +422,7 @@ auto combined_buffer::write_visibility(
 auto combined_buffer::free(
     instance_key instance
 ) -> std::optional<instance_key> {
+    ++layout_revision_;
     auto& allocation = allocations_[instance];
 
     auto& mesh_alloc = mesh_allocations_[allocation.key];

@@ -133,6 +133,8 @@ private:
         world_type& world, const vec3f& camera_pos, bool sight_starts_at_a_point
     ) -> void;
     auto hide_marked_() -> void;
+    auto set_hidden_(entity ent, bool hidden) -> void;
+    [[nodiscard]] auto flags_current_() const -> bool;
     auto evict_uploaded_(world_type& world, mesh_pool& pool) -> void;
 
     vulkan_context* context_;
@@ -167,6 +169,9 @@ private:
     std::vector<std::vector<uint32>> visibility_flags_;
 
     std::unordered_set<entity> hidden_entities_;
+    std::vector<uint64> written_layouts_;
+    bool hidden_changed_ = true;
+    bool flags_culled_   = false;
 
     std::unordered_map<entity, vw::asset::chunk_links> chunk_links_;
 

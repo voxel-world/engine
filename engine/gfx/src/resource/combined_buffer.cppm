@@ -177,6 +177,11 @@ public:
     [[nodiscard]] auto get_count_buffer() const -> vk::Buffer;
     [[nodiscard]] auto is_empty() const -> bool;
     [[nodiscard]] auto get_stats() const -> const combined_buffer_stats&;
+
+    // см. docs/rendering.md#флаги-видимости
+    [[nodiscard]] auto layout_revision() const -> uint64 {
+        return layout_revision_;
+    }
     [[nodiscard]] auto get_descriptor_set(uint32 frame) -> vk::DescriptorSet;
     [[nodiscard]] auto get_compute_descriptor_set(uint32 frame) -> vk::DescriptorSet;
 
@@ -222,6 +227,7 @@ private:
     std::vector<free_slot> free_slots_;
     uint32 quad_used_{0};
     uint32 mesh_peak_{0};
+    uint64 layout_revision_{1};
 
     std::array<vk::DescriptorSet, frames_in_flight> descriptor_sets_{};
     std::array<vk::DescriptorSet, frames_in_flight> compute_descriptor_sets_{};
