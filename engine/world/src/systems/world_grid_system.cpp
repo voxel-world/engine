@@ -413,16 +413,10 @@ auto world_grid_system::process_dirty_entities_() -> bool {
 }
 
 auto world_grid_system::rebuild_active_set_() -> void {
-    columns_.pending_active_columns.clear();
-
-    const auto dist = columns_.draw_distance + apron_columns;
-    for (int32 dx = -dist; dx <= dist; ++dx) {
-        for (int32 dz = -dist; dz <= dist; ++dz) {
-            columns_.pending_active_columns.insert(
-                {columns_.camera_column.x + dx, columns_.camera_column.y + dz}
-            );
-        }
-    }
+    columns_.pending_active_columns = {
+        .middle = columns_.camera_column,
+        .reach  = columns_.draw_distance + apron_columns,
+    };
 }
 
 auto world_grid_system::demote_column_(
@@ -446,13 +440,13 @@ auto world_grid_system::demote_column_(
 auto world_grid_system::unload_inactive_columns_(
     column_layer& layer
 ) -> void {
-    for (const auto& coord : layer.active_columns) {
+    layer.active_columns.for_each([&](vec2i coord) {
         if (!layer.pending_active_columns.contains(coord)) {
             layer.grid->unload_column(coord);
         } else if (!within_draw_(layer, coord) && layer.grid->has_column(coord)) {
             demote_column_(layer, coord);
         }
-    }
+    });
 
     std::erase_if(layer.staged_columns, [&layer](const auto& entry) -> bool {
         return !layer.pending_active_columns.contains(entry.first);
@@ -491,7 +485,8 @@ auto world_grid_system::process_dirty_entity_(
         static_cast<int32>(pos.z)
     });
 
-    bool changed    = wv.dirty_ || wv.chunk_coord_ != new_chunk_coord;
+    const bool changed = wv.dirty_ || wv.chunk_coord_.x != new_chunk_coord.x ||
+        wv.chunk_coord_.z != new_chunk_coord.z;
     wv.chunk_coord_ = new_chunk_coord;
     wv.dirty_       = false;
 
@@ -532,11 +527,11 @@ auto world_grid_system::rebuild_pending_requests_(
 ) -> void {
     layer.pending_requests.clear();
 
-    for (const auto& coord : layer.active_columns) {
+    layer.active_columns.for_each([&](vec2i coord) {
         if (!column_available_(layer, coord) && !layer.loader->is_pending(coord)) {
             layer.pending_requests.push_back(coord);
         }
-    }
+    });
 
     std::sort(
         layer.pending_requests.begin(), layer.pending_requests.end(),
@@ -556,8 +551,8 @@ auto world_grid_system::clear_grid_transient_state_(
     layer.pending_requests.clear();
     layer.staged_columns.clear();
     layer.ready_columns.clear();
-    layer.active_columns.clear();
-    layer.pending_active_columns.clear();
+    layer.active_columns         = {};
+    layer.pending_active_columns = {};
 }
 
 auto world_grid_system::clear_loader_transient_state_(

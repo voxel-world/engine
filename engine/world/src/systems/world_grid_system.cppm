@@ -88,6 +88,29 @@ public:
 private:
     static constexpr int32 apron_columns = 1;
 
+    // см. docs/world.md#активный-квадрат
+    struct column_square {
+        vec2i middle{};
+        int32 reach = -1;
+
+        [[nodiscard]] auto contains(vec2i coord) const -> bool {
+            return reach >= 0 && std::abs(coord.x - middle.x) <= reach && std::abs(coord.y - middle.y) <= reach;
+        }
+
+        [[nodiscard]] auto size() const -> uint32 {
+            return reach < 0 ? 0U : static_cast<uint32>(((2 * reach) + 1) * ((2 * reach) + 1));
+        }
+
+        template <typename Each>
+        auto for_each(Each&& each) const -> void {
+            for (int32 dx = -reach; dx <= reach; ++dx) {
+                for (int32 dz = -reach; dz <= reach; ++dz) {
+                    each(vec2i{middle.x + dx, middle.y + dz});
+                }
+            }
+        }
+    };
+
     struct column_layer {
         vec2i camera_column{};
         int32 draw_distance = 0;
@@ -96,8 +119,8 @@ private:
         std::unique_ptr<world_grid> grid;
         std::unique_ptr<chunk_loader> loader;
 
-        std::unordered_set<vec2i> active_columns;
-        std::unordered_set<vec2i> pending_active_columns;
+        column_square active_columns;
+        column_square pending_active_columns;
         std::vector<vec2i> pending_requests;
         std::unordered_map<vec2i, std::unique_ptr<gen_column>> staged_columns;
         std::vector<vec2i> ready_columns;
