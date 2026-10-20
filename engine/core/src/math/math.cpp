@@ -270,16 +270,35 @@ auto scale_matrix(
     return matrix;
 }
 
+namespace {
+
+auto placed_and_scaled(
+    mat4f turned, const vec3f& position, const vec3f& scale
+) -> mat4f {
+    for (int32 row = 0; row < 3; ++row) {
+        turned[row, 0] *= scale.x;
+        turned[row, 1] *= scale.y;
+        turned[row, 2] *= scale.z;
+    }
+    turned[0, 3] = position.x;
+    turned[1, 3] = position.y;
+    turned[2, 3] = position.z;
+    return turned;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#матрица-трансформа
 auto transform_matrix(
     const vec3f& position, const vec3f& rotation, const vec3f& scale
 ) -> mat4f {
-    return translation_matrix(position) * rotation_matrix(rotation) * scale_matrix(scale);
+    return placed_and_scaled(rotation_matrix(rotation), position, scale);
 }
 
 auto transform_matrix(
     const vec3f& position, const quat& rotation, const vec3f& scale
 ) -> mat4f {
-    return translation_matrix(position) * rotation_matrix(rotation) * scale_matrix(scale);
+    return placed_and_scaled(rotation_matrix(rotation), position, scale);
 }
 
 auto transpose_matrix(

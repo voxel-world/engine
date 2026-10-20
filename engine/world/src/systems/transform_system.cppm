@@ -56,11 +56,12 @@ public:
 
 private:
     auto mark_children_world_dirty(entity ent) -> void;
-    auto update_entity_world_matrix(entity ent, const transform_component& transform_comp) -> void;
+    auto settle_(entity ent, transform_component& comp, uint32 depth) -> void;
+
+    static constexpr uint32 most_settle_depth = 64;
 
     world* world_;
     uint32 subtree_stamp_ = 1;
-    std::vector<std::pair<std::size_t, entity>> sorted_entities_;
 };
 
 }  // namespace vw::ecs

@@ -147,6 +147,7 @@ auto transform_system::transform_modifier::set_transform_with_matrix(
     return moved_(false);
 }
 
+// см. docs/ENGINE.md#порядок-пересчёта-трансформов
 auto transform_system::update(float32) -> void {
     auto& reg       = world_->registry();
     auto& requested = reg.requested<transform_component>();
@@ -154,40 +155,48 @@ auto transform_system::update(float32) -> void {
         return;
     }
 
-    auto& hierarchy = world_->system<hierarchy_system>();
-
-    sorted_entities_.clear();
-    sorted_entities_.reserve(requested.size());
     for (entity ent : requested) {
-        sorted_entities_.emplace_back(hierarchy.get_hierarchy_depth(ent), ent);
+        if (auto* comp = reg.try_get<transform_component>(ent)) {
+            settle_(ent, *comp, 0);
+        }
     }
 
-    std::ranges::sort(sorted_entities_, {}, &std::pair<std::size_t, entity>::first);
-
-    for (const auto& [depth, ent] : sorted_entities_) {
-        auto* comp = reg.try_get<transform_component>(ent);
-        if (comp == nullptr) {
-            continue;
-        }
-
-        auto& transform_comp = *comp;
-
-        if (transform_comp.local_dirty_) {
-            transform_comp.local_matrix_ = transform_comp.transform_.calc_matrix();
-            transform_comp.local_dirty_  = false;
-        }
-
-        if (transform_comp.world_dirty_) {
-            update_entity_world_matrix(ent, transform_comp);
-            transform_comp.world_dirty_ = false;
-        }
-
-        reg.notify_changed<transform_component>(ent);
-    }
-
-    sorted_entities_.clear();
     reg.clear_requested<transform_component>();
     ++subtree_stamp_;
+}
+
+auto transform_system::settle_(
+    entity ent, transform_component& comp, uint32 depth
+) -> void {
+    auto& reg = world_->registry();
+    if (comp.local_dirty_) {
+        comp.local_matrix_ = comp.transform_.calc_matrix();
+        comp.local_dirty_  = false;
+    }
+
+    if (comp.world_dirty_) {
+        const transform_component* parent_comp = nullptr;
+        if (const auto* hierarchy_comp = reg.try_get<hierarchy_component>(ent)) {
+            if (hierarchy_comp->has_parent()) {
+                const entity parent = hierarchy_comp->get_parent();
+                auto* above         = reg.try_get<transform_component>(parent);
+                if (above != nullptr && (above->local_dirty_ || above->world_dirty_) &&
+                    depth < most_settle_depth) {
+                    settle_(parent, *above, depth + 1);
+                }
+                parent_comp = above;
+            }
+        }
+        comp.world_matrix_ = parent_comp != nullptr ? parent_comp->get_world_matrix() * comp.local_matrix_
+                                                    : comp.local_matrix_;
+        const vec3f& shown = comp.shown_offset_;
+        if (shown.x != 0.0f || shown.y != 0.0f || shown.z != 0.0f) {
+            comp.world_matrix_ = math::translation_matrix(shown) * comp.world_matrix_;
+        }
+        comp.world_dirty_ = false;
+    }
+
+    reg.notify_changed<transform_component>(ent);
 }
 
 auto transform_system::mark_children_world_dirty(
@@ -212,29 +221,6 @@ auto transform_system::mark_children_world_dirty(
         mark_children_world_dirty(child);
     }
 }
-auto transform_system::update_entity_world_matrix(
-    entity ent, const transform_component& transform_comp
-) -> void {
-    mat4f local_matrix           = transform_comp.get_local_matrix();
-    transform_comp.world_matrix_ = local_matrix;
-
-    auto& reg = world_->registry();
-    if (const auto* hierarchy_comp = reg.try_get<hierarchy_component>(ent)) {
-        if (hierarchy_comp->has_parent()) {
-            entity parent = hierarchy_comp->get_parent();
-            if (const auto* parent_comp = reg.try_get<transform_component>(parent)) {
-                transform_comp.world_matrix_ =
-                    parent_comp->get_world_matrix() * local_matrix;
-            }
-        }
-    }
-
-    const vec3f& shown = transform_comp.shown_offset_;
-    if (shown.x != 0.0f || shown.y != 0.0f || shown.z != 0.0f) {
-        transform_comp.world_matrix_ = math::translation_matrix(shown) * transform_comp.world_matrix_;
-    }
-}
-
 template void transform_system::on_add<transform_component>(entity);
 template void transform_system::on_add<spatial_component>(entity);
 
