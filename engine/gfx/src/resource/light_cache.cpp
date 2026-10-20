@@ -102,6 +102,9 @@ light_cache::light_cache(
 
         cascades_[cascade].slots.resize(slots);
         cascades_[cascade].owing[0] = static_cast<uint32>(slots);
+        for (auto& wave : cascades_[cascade].waves) {
+            wave.assign((slots + 63) / 64, 0);
+        }
     }
     for (auto& frame : frames_) {
         frame.queue = std::make_unique<storage_buffer>(
@@ -440,6 +443,15 @@ auto light_cache::slot_index_(int32 cascade, vec3i brick) -> std::size_t {
     );
 }
 
+// см. docs/lighting.md#выбор-блоков
+auto light_cache::move_wave_(
+    cascade_state& state, std::size_t index, uint8 from, uint8 to
+) -> void {
+    const uint64 bit = uint64{1} << (index % 64);
+    state.waves[from][index / 64] &= ~bit;
+    state.waves[to][index / 64] |= bit;
+}
+
 auto light_cache::arm_(int32 cascade, slot& held) -> void {
     auto& state = cascades_[static_cast<std::size_t>(cascade)];
 
@@ -449,9 +461,11 @@ auto light_cache::arm_(int32 cascade, slot& held) -> void {
         return;
     }
 
+    const uint8 was = held.passes_left;
     --state.owing[held.passes_left];
     held.passes_left = shapes[static_cast<std::size_t>(cascade)].passes_to_settle;
     ++state.owing[held.passes_left];
+    move_wave_(state, static_cast<std::size_t>(&held - state.slots.data()), was, held.passes_left);
 }
 
 auto light_cache::move_window_(int32 cascade, vec3i origin) -> void {
@@ -772,37 +786,44 @@ auto light_cache::choose_bricks(
             uint32 left = state.owing[wave] - taken_above;
             taken_above = 0;
 
-            for (std::size_t index = 0; left > 0 && chosen_.size() < budget; ++index) {
-                slot& held = state.slots[index];
-                if (held.passes_left != wave || held.chosen_at == serial_) {
-                    continue;
-                }
-                --left;
-                ++taken_above;
+            const auto& waiting_bits = state.waves[wave];
+            for (std::size_t word = 0; word < waiting_bits.size() && left > 0 && chosen_.size() < budget;
+                 ++word) {
+                for (uint64 bits = waiting_bits[word]; bits != 0 && left > 0 && chosen_.size() < budget;
+                     bits &= bits - 1) {
+                    const std::size_t index = (word * 64) + static_cast<std::size_t>(std::countr_zero(bits));
+                    slot& held              = state.slots[index];
+                    if (held.chosen_at == serial_) {
+                        continue;
+                    }
+                    --left;
+                    ++taken_above;
 
-                int32 flags = (wave == passes ? seeds_from_sky : 0) | (wave == 1 ? last_pass : 0);
-                if (wave == passes && held.fresh) {
-                    flags      |= wipes_sources;
-                    held.fresh = false;
-                    seed_sources_(cascade, held.brick);
-                }
-                if (!source_reach_.empty() &&
-                    source_reach_.contains(chunk_of({
-                        held.brick.x << brick_reach, held.brick.y << brick_reach,
-                        held.brick.z << brick_reach
-                    }))) {
-                    flags |= near_sources;
-                }
-                chosen_.push_back({held.brick.x, held.brick.y, held.brick.z, cascade | flags});
+                    int32 flags = (wave == passes ? seeds_from_sky : 0) | (wave == 1 ? last_pass : 0);
+                    if (wave == passes && held.fresh) {
+                        flags      |= wipes_sources;
+                        held.fresh = false;
+                        seed_sources_(cascade, held.brick);
+                    }
+                    if (!source_reach_.empty() &&
+                        source_reach_.contains(chunk_of({
+                            held.brick.x << brick_reach, held.brick.y << brick_reach,
+                            held.brick.z << brick_reach
+                        }))) {
+                        flags |= near_sources;
+                    }
+                    chosen_.push_back({held.brick.x, held.brick.y, held.brick.z, cascade | flags});
 
-                --state.owing[wave];
-                --held.passes_left;
-                if (held.passes_left == 0 && held.armed_again) {
-                    held.armed_again = false;
-                    held.passes_left = passes;
+                    --state.owing[wave];
+                    --held.passes_left;
+                    if (held.passes_left == 0 && held.armed_again) {
+                        held.armed_again = false;
+                        held.passes_left = passes;
+                    }
+                    ++state.owing[held.passes_left];
+                    move_wave_(state, index, wave, held.passes_left);
+                    held.chosen_at = serial_;
                 }
-                ++state.owing[held.passes_left];
-                held.chosen_at = serial_;
             }
         }
 

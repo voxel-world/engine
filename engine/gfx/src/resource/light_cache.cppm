@@ -135,7 +135,10 @@ private:
         bool placed = false;
         std::vector<slot> slots;
         std::array<uint32, most_passes + 1> owing{};
+        std::array<std::vector<uint64>, most_passes + 1> waves;
     };
+
+    static auto move_wave_(cascade_state& state, std::size_t index, uint8 from, uint8 to) -> void;
 
     struct frame_state {
         std::unique_ptr<storage_buffer> queue;
