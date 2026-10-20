@@ -36,10 +36,6 @@ auto registry::batch_destroy(const std::vector<entity>& entities) -> void {
     entity_pool_.batch_destroy(entities);
 }
 
-auto registry::alive(entity e) const -> bool {
-    return entity_pool_.has(e);
-}
-
 auto registry::alive_entities() const -> std::vector<entity> {
     return entity_pool_.alive_entities();
 }
@@ -59,14 +55,6 @@ auto registry::ensure_pool(uint32 component_id, component_layout layout) -> dyna
 auto registry::pool_slot_(uint32 component_id) -> std::unique_ptr<pool_base>& {
     ensure_id_slot_(component_id);
     return pools_[component_id];
-}
-
-auto registry::try_pool(uint32 component_id) -> pool_base* {
-    return component_id < pools_.size() ? pools_[component_id].get() : nullptr;
-}
-
-auto registry::try_pool(uint32 component_id) const -> const pool_base* {
-    return component_id < pools_.size() ? pools_[component_id].get() : nullptr;
 }
 
 auto registry::pool_count() const -> uint32 {

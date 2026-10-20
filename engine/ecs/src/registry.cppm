@@ -67,14 +67,21 @@ public:
     auto destroy(entity e) -> void;
     auto batch_destroy(const std::vector<entity>& entities) -> void;
 
-    [[nodiscard]] auto alive(entity e) const -> bool;
+    [[nodiscard]] auto alive(entity e) const -> bool {
+        return entity_pool_.has(e);
+    }
     [[nodiscard]] auto alive_entities() const -> std::vector<entity>;
     [[nodiscard]] auto destroyed() const -> const std::vector<entity>&;
 
     auto ensure_pool(uint32 component_id, component_layout layout) -> dynamic_pool&;
 
-    [[nodiscard]] auto try_pool(uint32 component_id) -> pool_base*;
-    [[nodiscard]] auto try_pool(uint32 component_id) const -> const pool_base*;
+    [[nodiscard]] auto try_pool(uint32 component_id) -> pool_base* {
+        return component_id < pools_.size() ? pools_[component_id].get() : nullptr;
+    }
+
+    [[nodiscard]] auto try_pool(uint32 component_id) const -> const pool_base* {
+        return component_id < pools_.size() ? pools_[component_id].get() : nullptr;
+    }
     [[nodiscard]] auto pool_count() const -> uint32;
 
     auto remove_all(entity e) -> void;
@@ -136,29 +143,21 @@ public:
         }
     }
 
+    // см. docs/ENGINE.md#поиск-компонента
     template <typename T>
     [[nodiscard]] auto has(entity e) const -> bool {
-        if (!alive(e)) {
-            return false;
-        }
         const auto* pool = try_pool_of<T>();
         return pool != nullptr && pool->has(e);
     }
 
     template <typename T>
     [[nodiscard]] auto try_get(entity e) -> T* {
-        if (!alive(e)) {
-            return nullptr;
-        }
         auto* pool = try_pool_of<T>();
         return pool != nullptr ? pool->get(e) : nullptr;
     }
 
     template <typename T>
     [[nodiscard]] auto try_get(entity e) const -> const T* {
-        if (!alive(e)) {
-            return nullptr;
-        }
         const auto* pool = try_pool_of<T>();
         return pool != nullptr ? pool->get(e) : nullptr;
     }

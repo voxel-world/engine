@@ -30,11 +30,6 @@ auto entity_pool::batch_create(uint32 count) -> std::vector<entity> {
     return result;
 }
 
-auto entity_pool::has(entity e) const -> bool {
-    return e.index != entity::invalid_index && e.index < generations_.size() &&
-        generations_[e.index] == e.generation;
-}
-
 auto entity_pool::destroy(entity e) -> void {
     if (has(e)) [[likely]] {
         ++generations_[e.index];

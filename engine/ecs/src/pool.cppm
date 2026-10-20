@@ -32,9 +32,15 @@ public:
     }
 
     [[nodiscard]] auto has(entity e) const -> bool {
-        return e.index != entity::invalid_index && e.index < sparse_indices_.size() &&
-            sparse_indices_[e.index] != entity::invalid_index &&
-            dense_entities_[sparse_indices_[e.index]] == e;
+        return find_slot(e) != entity::invalid_index;
+    }
+
+    [[nodiscard]] auto find_slot(entity e) const -> uint32 {
+        if (e.index >= sparse_indices_.size()) {
+            return entity::invalid_index;
+        }
+        const uint32 slot = sparse_indices_[e.index];
+        return slot != entity::invalid_index && dense_entities_[slot] == e ? slot : entity::invalid_index;
     }
 
     [[nodiscard]] auto slot_of(entity e) const -> uint32 {
@@ -125,11 +131,13 @@ public:
     }
 
     [[nodiscard]] auto get(entity e) -> T* {
-        return has(e) ? std::addressof(dense_[slot_of(e)]) : nullptr;
+        const uint32 slot = find_slot(e);
+        return slot != entity::invalid_index ? std::addressof(dense_[slot]) : nullptr;
     }
 
     [[nodiscard]] auto get(entity e) const -> const T* {
-        return has(e) ? std::addressof(dense_[slot_of(e)]) : nullptr;
+        const uint32 slot = find_slot(e);
+        return slot != entity::invalid_index ? std::addressof(dense_[slot]) : nullptr;
     }
 
     [[nodiscard]] auto get_unchecked(entity e) -> T& {

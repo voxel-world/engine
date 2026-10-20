@@ -39,7 +39,9 @@ public:
 
     [[nodiscard]] auto create() -> entity;
     [[nodiscard]] auto batch_create(uint32 count) -> std::vector<entity>;
-    [[nodiscard]] auto has(entity e) const -> bool;
+    [[nodiscard]] auto has(entity e) const -> bool {
+        return e.index < generations_.size() && generations_[e.index] == e.generation;
+    }
 
     auto destroy(entity e) -> void;
     auto batch_destroy(const std::vector<entity>& entities) -> void;
