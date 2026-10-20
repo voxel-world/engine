@@ -392,3 +392,10 @@ testbed `physics-pile`. Панель Things в арене: вместо прох
 ## `fa0408d` gfx: keep grass prepare's visible list and cursors as scratch
 
 - [ ] Трава вокруг игрока видна, колышется и пропадает вдали как раньше.
+
+## `b8e2c04` gfx: keep the renderer's pending meshes in a flat list, not a hash set
+
+- [ ] Прогулка по миру и правки вокселей: каждый новый или изменённый чанк
+      появляется, ничего не остаётся «невидимым» до следующей правки.
+- [ ] Sculptor: смена модели узла несколько раз подряд — показывается
+      последняя.
