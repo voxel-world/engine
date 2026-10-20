@@ -221,6 +221,7 @@ struct mesh_generation_storage {
     std::vector<voxel> lod_indices;
     std::vector<material> lod_materials;
     std::vector<uint8> lod_state_codes;
+    std::vector<uint64> lod_known;
     vw::asset::model_boundary lod_boundary;
 
     vw::asset::chunk_link_scratch link_scratch;

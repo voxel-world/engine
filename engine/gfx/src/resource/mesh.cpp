@@ -541,50 +541,56 @@ auto build_cell_occupancy(
     }
 }
 
-auto build_cell_indices(
-    const vw::asset::model& voxels, const vw::asset::chunk_occupancy& fine, int32 step,
-    std::vector<voxel>& out, std::vector<material>& made_of, std::vector<uint8>& state_codes
+// см. docs/lod-plan.md#цвет-клетки-по-требованию
+auto forget_cell_indices(
+    int32 step, std::vector<voxel>& out, std::vector<material>& made_of, std::vector<uint8>& state_codes,
+    std::vector<uint64>& known
 ) -> void {
+    const auto cells = static_cast<std::size_t>(vw::asset::chunk_occupancy::side / step);
+    const std::size_t count = cells * cells * cells;
+    out.resize(count);
+    made_of.resize(count);
+    state_codes.resize(count);
+    known.assign((count + 63) / 64, 0);
+}
+
+auto pick_cell_index(
+    mesh_generation_storage& storage, const vw::asset::model& voxels, int32 step, int32 cx, int32 cy, int32 cz
+) -> std::size_t {
     const int32 cells = vw::asset::chunk_occupancy::side / step;
+    const auto at     = (((static_cast<std::size_t>(cz) * cells) + cy) * cells) + cx;
+    uint64& known     = storage.lod_known[at / 64];
+    const uint64 bit  = uint64{1} << (at % 64);
+    if ((known & bit) != 0) {
+        return at;
+    }
+    known |= bit;
+
+    const auto& fine  = *storage.occupancy;
     const uint64 span = cell_span_mask(step);
+    voxel pick{};
+    material pick_made_of{};
+    uint8 pick_state_code = 0;
 
-    out.assign(
-        static_cast<std::size_t>(cells) * static_cast<std::size_t>(cells) *
-            static_cast<std::size_t>(cells),
-        voxel{}
-    );
-    made_of.assign(out.size(), material{});
-    state_codes.assign(out.size(), uint8{0});
-
-    for (int32 cz = 0; cz < cells; ++cz) {
-        for (int32 cy = 0; cy < cells; ++cy) {
-            for (int32 cx = 0; cx < cells; ++cx) {
-                voxel pick{};
-                material pick_made_of{};
-                uint8 pick_state_code = 0;
-
-                for (int32 dy = step - 1; dy >= 0 && pick.is_empty(); --dy) {
-                    for (int32 dz = 0; dz < step && pick.is_empty(); ++dz) {
-                        const int32 fy    = (cy * step) + dy;
-                        const int32 fz    = (cz * step) + dz;
-                        const uint64 bits = (fine.row(fy, fz) >> (cx * step)) & span;
-                        if (bits == 0) {
-                            continue;
-                        }
-                        const int32 fx = (cx * step) + static_cast<int32>(std::countr_zero(bits));
-                        pick           = voxels.get_voxel(fx, fy, fz);
-                        pick_made_of    = voxels.get_material(fx, fy, fz);
-                        pick_state_code = shown_code(voxels.get_state(fx, fy, fz));
-                    }
-                }
-
-                const auto at = (((static_cast<std::size_t>(cz) * cells) + cy) * cells) + cx;
-                out[at]       = pick;
-                made_of[at]   = pick_made_of;
-                state_codes[at] = pick_state_code;
+    for (int32 dy = step - 1; dy >= 0 && pick.is_empty(); --dy) {
+        for (int32 dz = 0; dz < step && pick.is_empty(); ++dz) {
+            const int32 fy    = (cy * step) + dy;
+            const int32 fz    = (cz * step) + dz;
+            const uint64 bits = (fine.row(fy, fz) >> (cx * step)) & span;
+            if (bits == 0) {
+                continue;
             }
+            const int32 fx  = (cx * step) + static_cast<int32>(std::countr_zero(bits));
+            pick            = voxels.get_voxel(fx, fy, fz);
+            pick_made_of    = voxels.get_material(fx, fy, fz);
+            pick_state_code = shown_code(voxels.get_state(fx, fy, fz));
         }
     }
+
+    storage.lod_indices[at]     = pick;
+    storage.lod_materials[at]   = pick_made_of;
+    storage.lod_state_codes[at] = pick_state_code;
+    return at;
 }
 
 auto build_cell_boundary(
@@ -820,9 +826,8 @@ auto greedy_mesh_generator::generate_mesh_data(
         }
 
         detail::build_cell_occupancy(*storage.occupancy, step, *storage.lod_cells);
-        detail::build_cell_indices(
-            src.voxels, *storage.occupancy, step, storage.lod_indices, storage.lod_materials,
-            storage.lod_state_codes
+        detail::forget_cell_indices(
+            step, storage.lod_indices, storage.lod_materials, storage.lod_state_codes, storage.lod_known
         );
 
         if (src.boundary != nullptr) {
@@ -1051,6 +1056,15 @@ auto greedy_mesh_generator::generate_face_quads(
                     bits &= bits - 1;
 
                     auto [mx, my, mz] = axes.to_model_coords(u, v, layer);
+
+                    if (src.lod_step > 1) {
+                        const auto at =
+                            detail::pick_cell_index(storage, src.voxels, src.lod_step, mx, my, mz);
+                        storage.mask[idx(u, v)] = {
+                            storage.lod_indices[at], storage.lod_materials[at], storage.lod_state_codes[at]
+                        };
+                        continue;
+                    }
 
                     storage.mask[idx(u, v)] = {
                         src.cell_index(mx, my, mz), src.cell_material(mx, my, mz),
