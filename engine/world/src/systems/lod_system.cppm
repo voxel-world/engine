@@ -85,6 +85,11 @@ private:
     bool any_override_  = false;
     std::vector<entity> changed_;
     lod_system_stats stats_;
+    std::optional<vec3f> settled_eye_;
+    std::optional<vec3f> last_eye_;
+    float32 settled_margin_ = 0.0F;
+    uint32 settled_count_   = 0;
+    bool settings_moved_    = true;
 };
 
 }  // namespace vw::ecs

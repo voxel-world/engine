@@ -258,3 +258,66 @@ TEST_CASE("a model without the component keeps its full detail", "[world][lod]")
     REQUIRE(w.get<model_component>(prop).get_lod_level() == 0);
     REQUIRE(lod.get_stats().entities == 1);
 }
+
+TEST_CASE("a model moved while the viewer stands still takes its new level", "[world][lod]") {
+    world w;
+    auto& models = w.resource<asset::model_registry>();
+    w.system<lod_system>().set_default_base_distance(base);
+    place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
+    const auto near  = place(w, models, "near", vec3f{base * 0.5F, 0.0F, 0.0F});
+    const auto other = place(w, models, "other", vec3f{base * 4.0F, 0.0F, 0.0F});
+
+    w.update(0.016F);
+    REQUIRE(w.get<model_component>(near).get_lod_level() == 0);
+    REQUIRE(w.get<model_component>(other).get_lod_level() == 2);
+
+    w.update(0.016F);
+    w.system<transform_system>().modify(near).set_position(vec3f{base * 4.0F, 0.0F, 0.0F});
+    w.update(0.016F);
+    REQUIRE(w.get<model_component>(near).get_lod_level() == 2);
+}
+
+TEST_CASE("a viewer stepping past the nearest threshold moves the levels", "[world][lod]") {
+    world w;
+    auto& models = w.resource<asset::model_registry>();
+    w.system<lod_system>().set_default_base_distance(base);
+    const auto viewer = place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
+    const auto model  = place(w, models, "model", vec3f{base * 2.5F, 0.0F, 0.0F});
+
+    w.update(0.016F);
+    REQUIRE(w.get<model_component>(model).get_lod_level() == 1);
+
+    for (int32 step = 1; step <= 20; ++step) {
+        w.system<transform_system>().modify(viewer).set_position(
+            vec3f{-base * 0.1F * static_cast<float32>(step), 0.0F, 0.0F}
+        );
+        w.update(0.016F);
+    }
+    REQUIRE(w.get<model_component>(model).get_lod_level() == 2);
+
+    for (int32 step = 0; step <= 20; ++step) {
+        w.system<transform_system>().modify(viewer).set_position(
+            vec3f{-base * 2.0F + (base * 0.1F * static_cast<float32>(step)), 0.0F, 0.0F}
+        );
+        w.update(0.016F);
+    }
+    REQUIRE(w.get<model_component>(model).get_lod_level() == 1);
+}
+
+TEST_CASE("a world with a viewer and no levelled models steps safely", "[world][lod]") {
+    world w;
+    auto& models = w.resource<asset::model_registry>();
+    w.system<lod_system>().set_default_base_distance(base);
+    const auto viewer = place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
+
+    for (int32 i = 0; i < 4; ++i) {
+        w.update(0.016F);
+    }
+    w.system<transform_system>().modify(viewer).set_position(vec3f{1.0F, 0.0F, 0.0F});
+    w.update(0.016F);
+    w.update(0.016F);
+
+    const auto model = place(w, models, "late", vec3f{base * 5.0F, 0.0F, 0.0F});
+    w.update(0.016F);
+    REQUIRE(w.get<model_component>(model).get_lod_level() == 2);
+}
