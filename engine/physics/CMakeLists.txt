@@ -18,6 +18,7 @@ target_sources(vw_physics
         src/space/space.cpp
         src/solver/solver.cpp
         src/solver/bundles.cpp
+        src/solver/touches.cpp
 )
 
 target_link_libraries(vw_physics PUBLIC vw_core)

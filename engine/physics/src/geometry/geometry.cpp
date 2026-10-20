@@ -129,6 +129,14 @@ auto grown(
     return wider;
 }
 
+// см. docs/physics-plan.md#касания-из-прошлого-шага
+auto drift_between(
+    const oriented_box& from, const oriented_box& to
+) -> float32 {
+    return math::length(to.center - from.center) + to.half.x * math::length(to.axes[0] - from.axes[0]) +
+        to.half.y * math::length(to.axes[1] - from.axes[1]) + to.half.z * math::length(to.axes[2] - from.axes[2]);
+}
+
 auto box_placing(
     const oriented_box& box
 ) -> mat4f {

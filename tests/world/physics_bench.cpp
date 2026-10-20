@@ -220,6 +220,7 @@ struct heap_tally final {
     float64 worst = 0.0;
     uint64 awake  = 0;
     uint64 ticks  = 0;
+    uint64 reused = 0;
     std::vector<uint32> asleep;
 
     auto print(std::string_view name) const -> void {
@@ -229,9 +230,10 @@ struct heap_tally final {
             sum += one;
         }
         std::println(
-            "{:<26} {:>10.3f} ms/step  worst {:>7.3f}   awake {:>6.1f}   asleep at end {:.1f} ({}..{})", name,
-            spent / static_cast<float64>(ticks), worst, static_cast<float64>(awake) / static_cast<float64>(ticks),
-            sum / static_cast<float64>(asleep.size()), fewest, most
+            "{:<26} {:>10.3f} ms/step  worst {:>7.3f}   awake {:>6.1f}   reused {:>6.1f}   asleep at end {:.1f} ({}..{})",
+            name, spent / static_cast<float64>(ticks), worst, static_cast<float64>(awake) / static_cast<float64>(ticks),
+            static_cast<float64>(reused) / static_cast<float64>(ticks), sum / static_cast<float64>(asleep.size()),
+            fewest, most
         );
     }
 };
@@ -266,6 +268,7 @@ auto heap_round(terrain_world& land, uint32 count, uint32 seed, heap_tally& sett
             tally.spent += took;
             tally.worst = std::max(tally.worst, took);
             tally.awake += steps.report().awake;
+            tally.reused += steps.report().reused;
         }
         tally.ticks += ticks;
         tally.asleep.push_back(steps.report().asleep);

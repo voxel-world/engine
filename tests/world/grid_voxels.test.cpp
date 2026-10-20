@@ -61,6 +61,32 @@ TEST_CASE("physics reads the grid's voxels as the grid holds them", "[world][phy
     CHECK_FALSE(field.solid_at({side * 2, 0, 0}));
 }
 
+// см. docs/physics-plan.md#касания-из-прошлого-шага
+TEST_CASE("the grid tells physics whether cells near a body changed since a revision", "[world][physics]") {
+    world w;
+    world_grid grid{w};
+    static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
+    static_cast<void>(grid.place_chunk({1, 0, 0}, ground_chunk(w)));
+    grid.register_column({0, 0}, {0});
+    grid.register_column({1, 0}, {0});
+    const int32 units = grid.world_units_per_voxel();
+    const grid_voxels field{grid};
+    const physics::cell_box near{.low = {2, 0, 2}, .high = {6, 4, 6}};
+    const physics::cell_box beside{.low = {side + 2, 0, 2}, .high = {side + 6, 4, 6}};
+
+    const uint64 seen = field.revision();
+    CHECK_FALSE(field.changed_since(seen, near));
+    grid.set_voxel({4 * units, 1 * units, 4 * units}, voxels::gray[8]);
+    CHECK(field.changed_since(seen, near));
+    CHECK_FALSE(field.changed_since(seen, beside));
+    CHECK_FALSE(field.changed_since(field.revision(), near));
+
+    const uint64 before_load = field.revision();
+    static_cast<void>(grid.place_chunk({0, 3, 0}, ground_chunk(w)));
+    CHECK(field.changed_since(before_load, near));
+    CHECK_FALSE(field.changed_since(before_load, beside));
+}
+
 namespace {
 
 struct generated_land final {

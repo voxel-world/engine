@@ -243,4 +243,32 @@ auto grid_voxels::read(
     return true;
 }
 
+auto grid_voxels::revision() const -> uint64 {
+    return grid_->occupancy_serial();
+}
+
+// см. docs/physics-plan.md#касания-из-прошлого-шага
+auto grid_voxels::changed_since(
+    uint64 revision, const physics::cell_box& region
+) const -> bool {
+    if (revision == grid_->occupancy_serial()) {
+        return false;
+    }
+    const auto changes = grid_->occupancy_changes_since(revision);
+    if (!changes) {
+        return true;
+    }
+    constexpr int32 shift = std::countr_zero(static_cast<uint32>(chunk::size));
+    const vec3i low{region.low.x >> shift, region.low.y >> shift, region.low.z >> shift};
+    const vec3i high{region.high.x >> shift, region.high.y >> shift, region.high.z >> shift};
+    for (const occupancy_change& change : *changes) {
+        const vec3i& at = change.chunk;
+        const bool level = change.whole_chunk || (at.y >= low.y && at.y <= high.y);
+        if (level && at.x >= low.x && at.x <= high.x && at.z >= low.z && at.z <= high.z) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace vw::ecs

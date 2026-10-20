@@ -33,6 +33,7 @@ struct solver_tuning final {
     float32 squeeze_alignment  = 0.5f;
     uint32 crowd_iterations    = 4;
     float32 crowd_slop         = 0.01f;
+    float32 touch_slack        = 0.05f;
 };
 
 struct solver_report final {
@@ -43,6 +44,7 @@ struct solver_report final {
     uint32 unloaded = 0;
     uint32 swept    = 0;
     uint32 woken    = 0;
+    uint32 reused   = 0;
 };
 
 class solver final {
@@ -61,6 +63,8 @@ public:
 private:
     static constexpr std::size_t lane_count = 8;
     static constexpr uint32 most_colors     = 24;
+    static constexpr float32 even_travel    = 0.1f;
+    static constexpr uint32 most_kept_steps = 30;
 
     struct lanes final {
         alignas(32) std::array<float32, lane_count> at{};
@@ -159,12 +163,45 @@ private:
         std::array<vec3f, 3> axes{};
     };
 
+    struct cached_touch final {
+        body_contact touch;
+        vec3f other_center{0.0f, 0.0f, 0.0f};
+        std::array<vec3f, 3> other_axes{};
+    };
+
+    struct touch_part final {
+        oriented_box box;
+        float32 reach = 0.0f;
+        uint32 step   = 0;
+        uint32 since  = 0;
+        uint32 first  = 0;
+        uint32 count  = 0;
+    };
+
+    struct touch_cache final {
+        touch_part bodies;
+        touch_part voxels;
+        spatial::aabb reached;
+        cell_box cells;
+        const voxel_field* field = nullptr;
+        uint64 revision          = 0;
+        uint32 generation        = 0;
+    };
+
     [[nodiscard]] auto turned_impulse_(uint32 body, float32 scale, const vec3f& torque) const -> vec3f;
     [[nodiscard]] auto lever_of_(const contact_row& row, const vec3f& direction) const -> row_lever;
     [[nodiscard]] auto lever_mass_(const contact_row& row, std::size_t axis) const -> float32;
     [[nodiscard]] auto carried_of_(uint64 key) const -> const carried_impulse*;
     auto keep_carried_() -> void;
-    auto gather_rows_(space& bodies, const voxel_field* voxels, float32 delta_seconds) -> void;
+    auto forget_moved_touches_(space& bodies) -> void;
+    [[nodiscard]] auto part_kept_(const touch_part& part, const space& bodies, uint32 index) const -> bool;
+    [[nodiscard]] auto bodies_kept_(const space& bodies, uint32 index) const -> bool;
+    [[nodiscard]] auto voxels_kept_(const space& bodies, const voxel_field* voxels, uint32 index) const -> bool;
+    auto refresh_bodies_(space& bodies, uint32 index, float32 delta_seconds) -> void;
+    auto refresh_voxels_(space& bodies, const voxel_field* voxels, uint32 index, float32 delta_seconds) -> void;
+    auto replay_part_(const space& bodies, uint32 index, touch_part& part, bool fresh) -> void;
+    auto collect_touches_(space& bodies, const voxel_field* voxels, float32 delta_seconds) -> void;
+    auto gather_rows_(space& bodies, float32 delta_seconds) -> void;
     auto bundle_pairs_(std::size_t body_count) -> void;
     auto fill_lane_(contact_bundle& bundle, std::size_t lane, uint32 pair) -> void;
     auto substep_(float32 delta_seconds, uint32 index, const vec3f& gravity) -> void;
@@ -202,6 +239,16 @@ private:
     std::vector<uint8> pinned_;
     std::vector<carried_slot> carried_;
     std::vector<carried_slot> next_carried_;
+    std::vector<touch_cache> caches_;
+    std::vector<cached_touch> cached_touches_;
+    std::vector<cached_touch> fresh_touches_;
+    std::vector<cached_touch> next_touches_;
+    std::vector<body_contact> touches_;
+    std::vector<uint32> touch_starts_;
+    std::vector<uint32> refreshing_;
+    std::vector<uint8> bodies_state_;
+    std::vector<uint8> voxels_fresh_;
+    uint32 touch_step_ = 0;
 };
 
 }  // namespace vw::physics

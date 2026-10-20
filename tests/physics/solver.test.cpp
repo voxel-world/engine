@@ -19,6 +19,7 @@ struct ground final : physics::voxel_field {
     std::set<std::array<int32, 3>> solid_cells;
     int32 floor_top    = 0;
     int32 loaded_reach = 1000;
+    uint64 edits       = 0;
 
     [[nodiscard]] auto cell_units() const -> float32 override {
         return 16.0F;
@@ -36,6 +37,14 @@ struct ground final : physics::voxel_field {
             }
         }
         return true;
+    }
+
+    [[nodiscard]] auto revision() const -> uint64 override {
+        return edits;
+    }
+
+    [[nodiscard]] auto changed_since(uint64 revision, const physics::cell_box&) const -> bool override {
+        return revision != edits;
     }
 };
 
@@ -302,6 +311,49 @@ TEST_CASE("a box thrown fast at a resting box pushes it instead of passing throu
     b.run_for(2.0F);
     CHECK(b.at(thrown).x < b.at(resting).x);
     CHECK(b.at(resting).x > 200.5F);
+}
+
+// см. docs/physics-plan.md#касания-из-прошлого-шага
+TEST_CASE("a box lying awake takes its touches from the last step and stays on the floor", "[physics][solver]") {
+    bench b;
+    const auto crate = b.drop({8.0F, 4.05F, 8.0F}, {4.0F, 4.0F, 4.0F});
+    uint32 reused    = 0;
+    for (int32 tick = 0; tick < 20; ++tick) {
+        b.steps.step(b.bodies, &b.field, step_seconds, pull);
+        reused += b.steps.report().reused;
+    }
+    REQUIRE_FALSE(b.bodies.is_asleep(crate));
+    CHECK(reused > 10);
+    CHECK(b.at(crate).y == Approx(4.0F).margin(0.1F));
+    CHECK(b.at(crate).x == Approx(8.0F).margin(0.01F));
+}
+
+TEST_CASE("a floor taken away under a box lying awake lets it fall", "[physics][solver]") {
+    bench b;
+    const auto crate = b.drop({8.0F, 4.05F, 8.0F}, {4.0F, 4.0F, 4.0F});
+    b.run_for(0.25F);
+    REQUIRE_FALSE(b.bodies.is_asleep(crate));
+    REQUIRE(b.steps.report().reused > 0);
+    b.field.floor_top = -20;
+    ++b.field.edits;
+    b.run_for(0.3F);
+    CHECK(b.at(crate).y < -5.0F);
+}
+
+TEST_CASE("a fixed body set down against a box lying awake pushes it aside", "[physics][solver]") {
+    bench b;
+    const auto crate = b.drop({8.0F, 4.05F, 8.0F}, {4.0F, 4.0F, 4.0F});
+    const auto wall  = b.bodies.add({
+        .box           = {.center = {200.0F, 8.0F, 8.0F}, .half = {2.0F, 8.0F, 8.0F}},
+        .layer         = items,
+        .collides_with = items,
+    });
+    b.run_for(0.25F);
+    REQUIRE_FALSE(b.bodies.is_asleep(crate));
+    REQUIRE(b.steps.report().reused > 0);
+    b.bodies.place(wall, {.center = {13.0F, 8.0F, 8.0F}, .half = {2.0F, 8.0F, 8.0F}});
+    b.run_for(0.25F);
+    CHECK(b.at(crate).x < 7.2F);
 }
 
 TEST_CASE("a driven body crossing a box faster than half of it in one step drives it ahead", "[physics][solver]") {

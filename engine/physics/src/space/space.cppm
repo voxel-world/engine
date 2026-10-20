@@ -216,12 +216,19 @@ private:
         bool asleep           = false;
         bool frozen           = false;
         bool supported        = false;
+        bool marked_moved     = false;
+        oriented_box marked_box;
     };
 
-    auto touching_(
-        const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin,
+    auto touching_bodies_(
+        body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin, float32 reach,
         std::span<const float32> awake_reach
+    ) const -> void;
+    auto touching_voxels_(
+        const voxel_field* voxels, body_id body, std::vector<body_contact>& out, float32 margin
     ) const -> bool;
+    auto mark_moved_(uint32 index) -> void;
+    auto clear_moved_() -> void;
     [[nodiscard]] auto broad_cells_of_(const spatial::aabb& bounds) const -> std::pair<vec3i, vec3i>;
     auto enter_cells_(uint32 index) -> void;
     auto leave_cells_(uint32 index) -> void;
@@ -248,6 +255,7 @@ private:
     std::vector<uint32> free_slots_;
     broad_grid cells_;
     std::size_t alive_count_ = 0;
+    std::vector<uint32> moved_;
     mutable std::vector<uint32> seen_stamp_;
     mutable uint32 stamp_ = 0;
     mutable std::vector<uint32> gathered_;

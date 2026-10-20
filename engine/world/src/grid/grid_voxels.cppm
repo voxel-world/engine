@@ -21,6 +21,8 @@ public:
     [[nodiscard]] auto holds_fixture(const vec3i& cell) const -> bool override;
     [[nodiscard]] auto probe(const vec3i& cell) const -> physics::cell_probe override;
     [[nodiscard]] auto cube_at(const vec3i& cell) const -> physics::cell_cube override;
+    [[nodiscard]] auto revision() const -> uint64 override;
+    [[nodiscard]] auto changed_since(uint64 revision, const physics::cell_box& region) const -> bool override;
 
 private:
     [[nodiscard]] auto chunk_of_(const vec3i& cell) const -> const chunk*;

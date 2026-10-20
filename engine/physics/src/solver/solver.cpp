@@ -29,8 +29,6 @@ auto thinnest_of(const oriented_box& box) -> float32 {
     return 2.0f * std::min({box.half.x, box.half.y, box.half.z});
 }
 
-constexpr float32 even_travel = 0.1f;
-
 auto velocity_of(const std::array<float32, 8>& motion) -> vec3f {
     return {motion[0], motion[1], motion[2]};
 }
@@ -298,7 +296,8 @@ auto solver::step(
         reach_[index]        = tuning_.contact_margin + std::clamp(travel, even_travel, tuning_.lookahead_reach);
     }
 
-    gather_rows_(bodies, voxels, delta_seconds);
+    collect_touches_(bodies, voxels, delta_seconds);
+    gather_rows_(bodies, delta_seconds);
     bundle_pairs_(slots.size());
     const uint32 substeps = std::max(tuning_.substeps, 1U);
     for (uint32 index = 0; index < substeps; ++index) {
@@ -312,6 +311,7 @@ auto solver::step(
     cap_contact_gains_(bodies);
 
     move_(bodies, voxels);
+    bodies.clear_moved_();
     settle_(bodies, delta_seconds);
     keep_carried_();
 }
@@ -349,24 +349,23 @@ auto solver::move_(
 }
 
 auto solver::gather_rows_(
-    space& bodies, const voxel_field* voxels, float32 delta_seconds
+    space& bodies, float32 delta_seconds
 ) -> void {
     rows_.clear();
     pair_starts_.clear();
     sleeping_touches_.clear();
     auto& slots = bodies.slots_;
-    for (const uint32 a_index : awake_) {
-        auto& a = slots[a_index];
-        const body_id own{.index = a_index, .generation = a.generation};
-        solver_motion& a_motion = motions_[a_index];
-        const vec3f a_velocity  = velocity_of(a_motion.at);
-        const float32 lookahead = reach_[a_index];
-        if (!bodies.touching_(voxels, own, a.collides_with, touching_, lookahead, reach_)) {
-            held_[a_index] = 1;
-            a_motion       = {};
-            ++report_.unloaded;
+    for (std::size_t order = 0; order < awake_.size(); ++order) {
+        const uint32 a_index = awake_[order];
+        if (held_[a_index] != 0) {
             continue;
         }
+        auto& a                 = slots[a_index];
+        const vec3f a_velocity  = velocity_of(motions_[a_index].at);
+        const float32 lookahead = reach_[a_index];
+        const std::span<const body_contact> touches{
+            touches_.data() + touch_starts_[order], touch_starts_[order + 1] - touch_starts_[order]
+        };
         const float32 inverse_a = 1.0f / std::max(a.matter.mass, 1.0e-3f);
 
         // см. docs/physics-plan.md#5-быстрые-тела
@@ -382,11 +381,11 @@ auto solver::gather_rows_(
                 (other.motion == body_motion::loose && (other.asleep || other.frozen));
         };
         bool squeezed = false;
-        for (const body_contact& pressing : touching_) {
+        for (const body_contact& pressing : touches) {
             if (!is_driven(pressing)) {
                 continue;
             }
-            for (const body_contact& holding : touching_) {
+            for (const body_contact& holding : touches) {
                 if (is_firm(holding) &&
                     math::dot(pressing.manifold.normal, holding.manifold.normal) < -tuning_.squeeze_alignment) {
                     squeezed = true;
@@ -394,7 +393,7 @@ auto solver::gather_rows_(
             }
         }
 
-        for (const body_contact& touch : touching_) {
+        for (const body_contact& touch : touches) {
             if (squeezed && is_driven(touch)) {
                 continue;
             }

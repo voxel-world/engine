@@ -214,8 +214,8 @@ auto render_things_panel(ecs::world& world) -> void {
     auto& physics      = world.system<ecs::physics_system>();
     const auto& report = physics.solver_report();
     ImGui::Text(
-        "awake %u, asleep %u, frozen %u, contacts %u, unloaded %u, woken %u", report.awake, report.asleep,
-        report.frozen, report.contacts, report.unloaded, report.woken
+        "awake %u, asleep %u, frozen %u, contacts %u, unloaded %u, woken %u, reused %u", report.awake, report.asleep,
+        report.frozen, report.contacts, report.unloaded, report.woken, report.reused
     );
     auto& solving = physics.solver_tuning();
     ImGui::SliderFloat("contact margin", &solving.contact_margin, 0.0f, 2.0f, "%.2f");
@@ -226,6 +226,7 @@ auto render_things_panel(ecs::world& world) -> void {
     ImGui::SliderFloat("wake from, u/s", &solving.wake_speed, 0.0f, 100.0f, "%.0f");
     ImGui::SliderFloat("spin damping, per s", &solving.spin_damping, 0.0f, 5.0f, "%.2f");
     ImGui::SliderFloat("mass ratio at most", &solving.most_mass_ratio, 1.0f, 100.0f, "%.0f");
+    ImGui::SliderFloat("keep touches within", &solving.touch_slack, 0.0f, 0.15f, "%.2f");
     constexpr uint32 fewest = 1;
     constexpr uint32 most   = 32;
     ImGui::SliderScalar("substeps", ImGuiDataType_U32, &solving.substeps, &fewest, &most);

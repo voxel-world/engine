@@ -36,6 +36,7 @@ struct box_parting final {
 [[nodiscard]] auto bounds_of(const oriented_box& box) -> spatial::aabb;
 
 [[nodiscard]] auto grown(const oriented_box& box, float32 margin) -> oriented_box;
+[[nodiscard]] auto drift_between(const oriented_box& from, const oriented_box& to) -> float32;
 [[nodiscard]] auto box_placing(const oriented_box& box) -> mat4f;
 [[nodiscard]] auto corners_of(const oriented_box& box) -> std::array<vec3f, 8>;
 [[nodiscard]] auto boxes_overlap(const oriented_box& a, const oriented_box& b) -> bool;

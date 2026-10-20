@@ -7,6 +7,7 @@ namespace vw::physics {
 namespace {
 
 constexpr float32 resting_skin = 0.01f;
+constexpr float32 moved_epsilon = 1.0e-3f;
 
 auto joined(const spatial::aabb& a, const spatial::aabb& b) -> spatial::aabb {
     return {
@@ -334,6 +335,7 @@ auto space::add(
     one.collides_with  = desc.collides_with;
     one.alive          = true;
     enter_cells_(index);
+    mark_moved_(index);
     ++alive_count_;
     return {.index = index, .generation = one.generation};
 }
@@ -366,6 +368,28 @@ auto space::place(
         leave_cells_(body.index);
         enter_cells_(body.index);
     }
+    if (drift_between(one.marked_box, box) > moved_epsilon) {
+        mark_moved_(body.index);
+    }
+}
+
+// см. docs/physics-plan.md#касания-из-прошлого-шага
+auto space::mark_moved_(
+    uint32 index
+) -> void {
+    slot& one       = slots_[index];
+    one.marked_box  = one.box;
+    if (!one.marked_moved) {
+        one.marked_moved = true;
+        moved_.push_back(index);
+    }
+}
+
+auto space::clear_moved_() -> void {
+    for (const uint32 index : moved_) {
+        slots_[index].marked_moved = false;
+    }
+    moved_.clear();
 }
 
 auto space::set_motion(
@@ -378,6 +402,9 @@ auto space::set_motion(
     if (one.motion != motion) {
         one.asleep        = false;
         one.still_seconds = 0.0f;
+    }
+    if (one.motion != motion || one.collides_with != collides_with) {
+        mark_moved_(body.index);
     }
     one.motion        = motion;
     one.matter        = matter;
@@ -421,8 +448,9 @@ auto space::wake(
 auto space::set_layer(
     body_id body, layer_mask layer
 ) -> void {
-    if (contains(body)) {
+    if (contains(body) && slots_[body.index].layer != layer) {
         slots_[body.index].layer = layer;
+        mark_moved_(body.index);
     }
 }
 
@@ -733,41 +761,52 @@ auto space::sweep_(
 auto space::touching(
     const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin
 ) const -> bool {
-    return touching_(voxels, body, layers, out, margin, {});
-}
-
-// см. docs/physics-plan.md#строка-с-готовыми-рычагами
-auto space::touching_(
-    const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin,
-    std::span<const float32> awake_reach
-) const -> bool {
     out.clear();
     if (!contains(body)) {
         return true;
     }
+    touching_bodies_(body, layers, out, margin, margin, {});
+    return touching_voxels_(voxels, body, out, margin);
+}
+
+// см. docs/physics-plan.md#строка-с-готовыми-рычагами
+auto space::touching_bodies_(
+    body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin, float32 reach,
+    std::span<const float32> awake_reach
+) const -> void {
     const oriented_box box = grown(slots_[body.index].box, margin);
     gather_(bounds_of(box), layers);
     for (const uint32 index : gathered_) {
         const slot& other = slots_[index];
         const bool reaches_further = index < awake_reach.size() &&
-            (awake_reach[index] > margin || (awake_reach[index] == margin && index < body.index));
-        if (index == body.index ||
-            (reaches_further && other.motion == body_motion::loose && !other.asleep && !other.frozen)) {
+            (awake_reach[index] > reach || (awake_reach[index] == reach && index < body.index));
+        if (index == body.index) {
             continue;
         }
-        if (auto made = box_contact(box, slots_[index].box)) {
+        // см. docs/physics-plan.md#касания-из-прошлого-шага
+        if (reaches_further && other.motion == body_motion::loose && !other.asleep && !other.frozen) {
+            out.push_back({.other = {.index = index, .generation = other.generation}, .manifold = {.count = 0}});
+            continue;
+        }
+        if (auto made = box_contact(box, other.box)) {
             const float32 back_onto = made->key < 3 ? 0.0f : made->key < 6 ? margin : margin * 0.5f;
             for (uint32 point = 0; point < made->count; ++point) {
                 made->points[point].depth -= margin;
                 made->points[point].position = made->points[point].position + made->normal * back_onto;
             }
-            out.push_back({.other = {.index = index, .generation = slots_[index].generation}, .manifold = *made});
+            out.push_back({.other = {.index = index, .generation = other.generation}, .manifold = *made});
         }
     }
+}
+
+auto space::touching_voxels_(
+    const voxel_field* voxels, body_id body, std::vector<body_contact>& out, float32 margin
+) const -> bool {
     if (voxels == nullptr) {
         return true;
     }
-    const float32 units = voxels->cell_units();
+    const oriented_box box = grown(slots_[body.index].box, margin);
+    const float32 units    = voxels->cell_units();
     if (!block_.load(*voxels, voxel_contact_finder::region_for(box, units))) {
         return false;
     }

@@ -89,6 +89,15 @@ public:
         }
         return {.kind = one[0] != 0 ? cell_kind::solid : cell_kind::open};
     }
+
+    // см. docs/physics-plan.md#касания-из-прошлого-шага
+    [[nodiscard]] virtual auto revision() const -> uint64 {
+        return 0;
+    }
+
+    [[nodiscard]] virtual auto changed_since(uint64, const cell_box&) const -> bool {
+        return true;
+    }
 };
 
 [[nodiscard]] auto cells_under(const vec3f& low, const vec3f& high, float32 cell_units) -> cell_box;
