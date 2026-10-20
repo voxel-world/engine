@@ -6,6 +6,26 @@ import vw.core;
 namespace vw::asset {
 namespace {
 constexpr log::log_category lc_pool_{"page_pool"};
+
+// см. docs/rendering.md#строки-вдоль-z
+auto transposed_bytes(uint64 rows) -> uint64 {
+    uint64 swapped = (rows ^ (rows >> 7)) & 0x00AA00AA00AA00AAULL;
+    rows           = rows ^ swapped ^ (swapped << 7);
+    swapped        = (rows ^ (rows >> 14)) & 0x0000CCCC0000CCCCULL;
+    rows           = rows ^ swapped ^ (swapped << 14);
+    swapped        = (rows ^ (rows >> 28)) & 0x00000000F0F0F0F0ULL;
+    return rows ^ swapped ^ (swapped << 28);
+}
+
+auto spread_columns(chunk_occupancy& out, int32 y, int32 x0, int32 z0, uint64 rows) -> void {
+    const uint64 columns = transposed_bytes(rows);
+    for (int32 lx = 0; lx < voxel_page_size; ++lx) {
+        const uint64 column = (columns >> (lx * 8)) & 0xFFU;
+        if (column != 0) {
+            out.set_zrow(y, x0 + lx, column << z0);
+        }
+    }
+}
 constexpr log::log_category lc_registry_{"model_registry"};
 
 auto drop_owned(std::vector<uint32>& owned, uint32 slot) -> void {
@@ -347,18 +367,18 @@ auto model::build_occupancy(chunk_occupancy& out) const -> bool {
 
                 const auto page = get_page(px, py, pz);
                 for (int32 ly = 0; ly < ps; ++ly) {
+                    uint64 rows = 0;
                     for (int32 lz = 0; lz < ps; ++lz) {
-                        const uint64 bits = page.row_bits(ly, lz);
+                        const uint64 bits = page.row_bits(ly, lz) & 0xFFU;
                         if (bits == 0) {
                             continue;
                         }
 
                         out.set_row(y0 + ly, z0 + lz, bits << x0);
-                        for (int32 lx = 0; lx < ps; ++lx) {
-                            if (((bits >> lx) & 1U) != 0) {
-                                out.set_zrow(y0 + ly, x0 + lx, uint64{1} << (z0 + lz));
-                            }
-                        }
+                        rows |= bits << (lz * 8);
+                    }
+                    if (rows != 0) {
+                        spread_columns(out, y0 + ly, x0, z0, rows);
                     }
                 }
             }
@@ -967,6 +987,7 @@ auto model::build_rows_of(
 
                 const auto& cells = materials_.cells_of(at);
                 for (int32 ly = 0; ly < ps; ++ly) {
+                    uint64 rows = 0;
                     for (int32 lz = 0; lz < ps; ++lz) {
                         uint64 bits = 0;
                         for (int32 lx = 0; lx < ps; ++lx) {
@@ -974,13 +995,16 @@ auto model::build_rows_of(
                                 cells[static_cast<std::size_t>(voxel_page_local_index(lx, ly, lz))];
                             if (wanted.test(held.value)) {
                                 bits |= uint64{1} << lx;
-                                out.set_zrow(y0 + ly, x0 + lx, uint64{1} << (z0 + lz));
                             }
                         }
                         if (bits != 0) {
                             any = true;
                             out.set_row(y0 + ly, z0 + lz, bits << x0);
+                            rows |= bits << (lz * 8);
                         }
+                    }
+                    if (rows != 0) {
+                        spread_columns(out, y0 + ly, x0, z0, rows);
                     }
                 }
             }
