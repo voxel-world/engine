@@ -75,16 +75,45 @@ auto grid_voxels::holds_fixture(
     return held != nullptr && held->holds_fixture({cell.x & mask, cell.y & mask, cell.z & mask});
 }
 
+// см. docs/ENGINE.md#открытый-куб-частицы
 auto grid_voxels::probe(
     const vec3i& cell
 ) const -> physics::cell_probe {
-    constexpr int32 mask = chunk::size - 1;
-    const chunk* held    = chunk_of_(cell);
+    constexpr int32 mask      = chunk::size - 1;
+    constexpr int32 page      = asset::voxel_page_size;
+    constexpr int32 page_mask = page - 1;
+    constexpr int32 to_page   = std::countr_zero(static_cast<uint32>(page));
+    const chunk* held         = chunk_of_(cell);
     if (held == nullptr) {
-        return {};
+        return {.open_side = chunk::size};
     }
     const vec3i local{cell.x & mask, cell.y & mask, cell.z & mask};
-    return {.solid = filled_(*held, local), .fixture = held->holds_fixture(local)};
+    if (held->has_fixture_cells()) {
+        return {.solid = filled_(*held, local), .fixture = held->holds_fixture(local)};
+    }
+    switch (held->get_fill()) {
+        case asset::model_fill::air:
+            return {.open_side = chunk::size};
+        case asset::model_fill::solid:
+            return {.solid = true};
+        default:
+            break;
+    }
+    const vec3i at_page{local.x >> to_page, local.y >> to_page, local.z >> to_page};
+    switch (held_model_->get_page_mode(at_page.x, at_page.y, at_page.z)) {
+        case asset::page_mode::empty:
+            return {.open_side = page};
+        case asset::page_mode::uniform:
+            return held_model_->get_page_fill(at_page.x, at_page.y, at_page.z).is_empty()
+                ? physics::cell_probe{.open_side = page}
+                : physics::cell_probe{.solid = true};
+        default:
+            break;
+    }
+    const bool filled = !held_model_->get_page(at_page.x, at_page.y, at_page.z)
+                             .voxel_at(local.x & page_mask, local.y & page_mask, local.z & page_mask)
+                             .is_empty();
+    return filled ? physics::cell_probe{.solid = true} : physics::cell_probe{.open_side = 1};
 }
 
 // см. docs/physics-plan.md#луч-по-пустым-кубам

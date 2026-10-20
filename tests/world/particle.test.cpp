@@ -322,3 +322,108 @@ TEST_CASE("a particle lying on a fixture falls once the fixture is gone", "[worl
     yard.run(0.5F);
     CHECK(yard.pool.position(0).y < 10.0F);
 }
+
+namespace {
+
+class probe_count final : public physics::voxel_field {
+public:
+    probe_count(const grid_voxels& inner, bool keeps_open) : inner_{&inner}, keeps_open_{keeps_open} {}
+
+    [[nodiscard]] auto cell_units() const -> float32 override {
+        return inner_->cell_units();
+    }
+
+    [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override {
+        return inner_->read(region, solid);
+    }
+
+    [[nodiscard]] auto solid_at(const vec3i& cell) const -> bool override {
+        return inner_->solid_at(cell);
+    }
+
+    [[nodiscard]] auto probe(const vec3i& cell) const -> physics::cell_probe override {
+        ++probes;
+        physics::cell_probe found = inner_->probe(cell);
+        found.open_side           = keeps_open_ ? found.open_side : 0;
+        return found;
+    }
+
+    mutable uint32 probes = 0;
+
+private:
+    const grid_voxels* inner_;
+    bool keeps_open_;
+};
+
+}  // namespace
+
+// см. docs/ENGINE.md#открытый-куб-частицы
+TEST_CASE("a particle that skips probes inside open cubes goes exactly where one probing every step goes",
+          "[world][particle]") {
+    field stand;
+    const int32 units = stand.grid.world_units_per_voxel();
+    for (int32 pillar = 0; pillar < 12; ++pillar) {
+        for (int32 y = 1; y < 4 + pillar; ++y) {
+            stand.grid.set_voxel({(6 + pillar * 4) * units, y * units, (10 + pillar * 3) * units}, voxels::gray[8]);
+        }
+    }
+    const grid_voxels voxels{stand.grid};
+    const probe_count skipping{voxels, true};
+    const probe_count probing{voxels, false};
+    particle_pool skips{64};
+    particle_pool probes{64};
+    const particle_recipe debris{.seconds = 10.0F, .size = 2.0F, .bounce = 0.4F, .slide = 0.7F};
+    const auto in_skips  = skips.add_recipe(debris);
+    const auto in_probes = probes.add_recipe(debris);
+    std::mt19937 dice{23U};
+    std::uniform_real_distribution<float32> unit{-1.0F, 1.0F};
+    for (int32 index = 0; index < 64; ++index) {
+        const particle_seed seed{
+            .position = {500.0F + unit(dice) * 300.0F, 700.0F + unit(dice) * 200.0F, 500.0F + unit(dice) * 300.0F},
+            .velocity = {unit(dice) * 80.0F, unit(dice) * 200.0F, unit(dice) * 80.0F},
+        };
+        skips.spawn(in_skips, seed);
+        probes.spawn(in_probes, seed);
+    }
+    for (int32 step = 0; step < 300; ++step) {
+        skips.step(tick, gravity, &skipping, nullptr);
+        probes.step(tick, gravity, &probing, nullptr);
+    }
+    for (uint32 slot = 0; slot < 64; ++slot) {
+        INFO("slot " << slot);
+        CHECK(skips.position(slot) == probes.position(slot));
+        CHECK(skips.velocity(slot) == probes.velocity(slot));
+        CHECK(skips.is_asleep(slot) == probes.is_asleep(slot));
+    }
+    CHECK(skips.stats().asleep > 16);
+    CHECK(skipping.probes * 2 < probing.probes);
+}
+
+// см. docs/ENGINE.md#открытый-куб-частицы
+TEST_CASE("a voxel put into the open cube a particle remembers stops it", "[world][particle]") {
+    world w;
+    auto made         = std::make_unique<world_grid>(w, 8);
+    world_grid& grid  = *made;
+    w.system<world_grid_system>().set_grid(std::move(made));
+    static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
+    grid.register_column({0, 0}, {0});
+    auto& particles    = w.system<particle_system>();
+    const auto falling = particles.pool().add_recipe({.seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F});
+    particles.pool().spawn(falling, {.position = {100.0F, 150.0F, 100.0F}, .velocity = {0.0F, -30.0F, 0.0F}});
+
+    for (int32 step = 0; step < 10; ++step) {
+        particles.update(tick);
+    }
+    REQUIRE(particles.pool().position(0).y < 150.0F);
+    REQUIRE(particles.pool().position(0).y > 136.0F);
+    grid.set_voxel({96, 128, 96}, voxels::gray[8]);
+
+    float32 lowest = particles.pool().position(0).y;
+    for (int32 step = 0; step < 120; ++step) {
+        particles.update(tick);
+        lowest = std::min(lowest, particles.pool().position(0).y);
+    }
+    CHECK(lowest >= 137.0F);
+    CHECK(particles.pool().is_asleep(0));
+    CHECK(particles.pool().position(0).y < 140.0F);
+}

@@ -68,6 +68,10 @@ public:
     auto step(float32 delta_time, float32 gravity, const physics::voxel_field* voxels, const physics::space* bodies)
         -> void;
 
+    // см. docs/ENGINE.md#открытый-куб-частицы
+    auto forget_open_cubes(std::span<const occupancy_change> changes) -> void;
+    auto forget_all_open_cubes() -> void;
+
     [[nodiscard]] auto slot_count() const -> uint32 {
         return used_;
     }
@@ -115,6 +119,8 @@ private:
     static constexpr uint8 asleep = 2;
 
     auto retire_(uint32 slot) -> void;
+    auto clear_forgotten_() -> void;
+    [[nodiscard]] auto forgotten_(const vec3i& low, int32 side) const -> bool;
 
     std::vector<particle_recipe> recipes_;
     std::vector<vec3f> position_;
@@ -124,6 +130,12 @@ private:
     std::vector<uint16> kind_;
     std::vector<voxel> look_;
     std::vector<uint8> state_;
+    std::vector<vec3i> open_low_;
+    std::vector<int32> open_side_;
+    std::array<uint64, 64> forgotten_chunks_{};
+    std::array<uint64, 64> forgotten_whole_{};
+    std::array<uint64, 64> forgotten_pages_{};
+    bool forgets_ = false;
     uint32 next_         = 0;
     uint32 used_         = 0;
     uint32 alive_        = 0;
@@ -147,8 +159,12 @@ public:
     }
 
 private:
+    auto forget_changed_cubes_(const world_grid* grid) -> void;
+
     world* world_;
     particle_pool pool_;
+    const world_grid* seen_grid_ = nullptr;
+    uint64 seen_serial_          = 0;
 };
 
 }  // namespace vw::ecs

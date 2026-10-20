@@ -216,3 +216,53 @@ TEST_CASE("a ray leaping over open cubes meets what a ray going cell by cell mee
     }
     CHECK(hits > 500);
 }
+
+// см. docs/ENGINE.md#открытый-куб-частицы
+TEST_CASE("a probe names an open cube only where no voxel and no fixture lies", "[world][physics]") {
+    generated_land land;
+    const grid_voxels field{land.grid};
+    std::mt19937 dice{7U};
+    std::uniform_int_distribution<int32> across{-64, 63};
+    std::uniform_int_distribution<int32> height{-40, 40};
+    uint32 wide_cubes = 0;
+    for (int32 round = 0; round < 3000; ++round) {
+        const int32 x = across(dice);
+        const int32 z = across(dice);
+        const vec3i cell{x, land.surface(x, z) + height(dice), z};
+        const physics::cell_probe probe = field.probe(cell);
+        CHECK(probe.solid == land.solid(cell));
+        if (probe.open_side == 0) {
+            CHECK(probe.solid);
+            continue;
+        }
+        CHECK_FALSE(probe.solid);
+        CHECK(std::has_single_bit(static_cast<uint32>(probe.open_side)));
+        wide_cubes += probe.open_side > 1 ? 1U : 0U;
+        const int32 reach = probe.open_side;
+        const vec3i low{cell.x & -reach, cell.y & -reach, cell.z & -reach};
+        for (int32 cy = low.y; cy < low.y + reach; cy += reach == 64 ? 7 : 1) {
+            for (int32 cz = low.z; cz < low.z + reach; cz += reach == 64 ? 5 : 1) {
+                for (int32 cx = low.x; cx < low.x + reach; ++cx) {
+                    if (land.solid({cx, cy, cz})) {
+                        FAIL("cube of " << reach << " at " << low.x << " " << low.y << " " << low.z);
+                    }
+                }
+            }
+        }
+    }
+    CHECK(wide_cubes > 100);
+    CHECK(field.probe({64, 0, 0}).open_side == chunk::size);
+
+    vec3i sky{3, land.surface(3, 3) + 2, 3};
+    while (field.probe(sky).open_side != asset::voxel_page_size) {
+        ++sky.y;
+        REQUIRE(sky.y < land.surface(3, 3) + 64);
+    }
+    chunk* holder = land.grid.get_chunk({0, sky.y >> 6, 0});
+    REQUIRE(holder != nullptr);
+    holder->cover({sky.x & 63, sky.y & 63, sky.z & 63}, land.w.create().get_entity());
+    const grid_voxels after{land.grid};
+    CHECK(after.probe(sky).fixture);
+    CHECK(after.probe(sky).open_side == 0);
+    CHECK(after.probe(sky + vec3i{1, 0, 0}).open_side == 0);
+}

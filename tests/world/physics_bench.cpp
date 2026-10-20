@@ -317,6 +317,7 @@ auto measure_particles(terrain_world& land, std::string_view name, uint32 edits_
     };
     float64 spent = 0.0;
     uint64 alive  = 0;
+    uint64 seen   = land.grid.occupancy_serial();
     for (uint32 tick = 0; tick < warm_steps + timed_steps; ++tick) {
         if (edits_per_fountain > 0) {
             edit();
@@ -329,6 +330,12 @@ auto measure_particles(terrain_world& land, std::string_view name, uint32 edits_
         }
         const ecs::grid_voxels field{land.grid};
         const auto start = bench_clock::now();
+        if (const auto changes = land.grid.occupancy_changes_since(seen)) {
+            pool.forget_open_cubes(*changes);
+        } else {
+            pool.forget_all_open_cubes();
+        }
+        seen = land.grid.occupancy_serial();
         pool.step(step_seconds, pull.y, &field, &bodies);
         if (tick >= warm_steps) {
             spent += std::chrono::duration<float64, std::nano>(bench_clock::now() - start).count();

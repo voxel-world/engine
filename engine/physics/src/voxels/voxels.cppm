@@ -36,9 +36,11 @@ struct cell_box final {
     }
 };
 
+// см. docs/ENGINE.md#открытый-куб-частицы
 struct cell_probe final {
-    bool solid   = false;
-    bool fixture = false;
+    bool solid      = false;
+    bool fixture    = false;
+    int32 open_side = 0;
 };
 
 enum class cell_kind : uint8 {

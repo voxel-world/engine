@@ -92,6 +92,10 @@ public:
     auto cover(vec3i local, entity owner) -> void;
     auto uncover(entity owner) -> void;
 
+    [[nodiscard]] auto has_fixture_cells() const -> bool {
+        return !fixture_cells_.empty();
+    }
+
     [[nodiscard]] auto holds_fixture(vec3i local) const -> bool {
         const std::size_t bit = cell_bit_(local);
         return !fixture_cells_.empty() && ((fixture_cells_[bit / 64] >> (bit % 64)) & 1U) != 0;
