@@ -86,9 +86,7 @@ public:
 
     template <typename F>
     auto for_each_chunk(F&& f) const -> void {
-        for (const auto& [coord, ptr] : chunks_) {
-            f(coord, *ptr);
-        }
+        chunks_.for_each([&](const vec3i& coord, const std::unique_ptr<chunk>& held) { f(coord, *held); });
     }
 
     [[nodiscard]] auto world_to_chunk_coord(vec3i world_pos) const -> vec3i;
@@ -116,8 +114,8 @@ private:
 
     world* world_;
     int32 world_units_per_voxel_{1};
-    std::unordered_map<vec3i, std::unique_ptr<chunk>> chunks_;
-    std::unordered_map<vec2i, std::vector<int32>> column_chunks_;
+    coord_map<vec3i, std::unique_ptr<chunk>> chunks_;
+    coord_map<vec2i, std::vector<int32>> column_chunks_;
     uint32 drawn_chunks_ = 0;
 
     uint64 occupancy_first_serial_;

@@ -34,34 +34,34 @@ auto world_grid::get_voxel(
     vec3i world_pos
 ) const -> voxel {
     auto cc = world_to_chunk_coord(world_pos);
-    auto it = chunks_.find(cc);
-    if (it == chunks_.end()) {
+    const chunk* it = find_chunk(cc);
+    if (it == nullptr) {
         return voxels::air;
     }
     auto lc = world_to_local_coord(world_pos);
-    return it->second->get_voxel(lc / world_units_per_voxel_);
+    return it->get_voxel(lc / world_units_per_voxel_);
 }
 
 auto world_grid::get_matter(
     vec3i world_pos
 ) const -> matter {
-    const auto it = chunks_.find(world_to_chunk_coord(world_pos));
-    if (it == chunks_.end()) {
+    const chunk* it = find_chunk(world_to_chunk_coord(world_pos));
+    if (it == nullptr) {
         return matter{};
     }
-    return it->second->get_matter(world_to_local_coord(world_pos) / world_units_per_voxel_);
+    return it->get_matter(world_to_local_coord(world_pos) / world_units_per_voxel_);
 }
 
 auto world_grid::set_voxel(
     vec3i world_pos, matter v
 ) -> void {
     auto cc = world_to_chunk_coord(world_pos);
-    auto it = chunks_.find(cc);
-    if (it == chunks_.end()) {
+    chunk* it = get_chunk(cc);
+    if (it == nullptr) {
         return;
     }
     const auto lc = world_to_local_coord(world_pos) / world_units_per_voxel_;
-    it->second->set_voxel(lc, v);
+    it->set_voxel(lc, v);
 
     const vec3i at = (cc * chunk::size) + lc;
     set_cover_(v.is_empty() ? at : at - vec3i{0, 1, 0}, 0);
@@ -81,13 +81,13 @@ auto world_grid::set_voxel(
 auto world_grid::renew_seam_(
     vec3i chunk_coord, face_direction face
 ) -> void {
-    const auto it     = chunks_.find(chunk_coord);
-    const auto source = chunks_.find(chunk_coord + offset_of(face));
-    if (it == chunks_.end() || source == chunks_.end()) {
+    chunk* it = get_chunk(chunk_coord);
+    chunk* source = get_chunk(chunk_coord + offset_of(face));
+    if (it == nullptr || source == nullptr) {
         return;
     }
-    it->second->get_volume()->set_boundary_slice(face, source->second->get_volume()->voxels());
-    if (const auto& shape = it->second->get_model()) {
+    it->get_volume()->set_boundary_slice(face, source->get_volume()->voxels());
+    if (const auto& shape = it->get_model()) {
         shape->mark_changed();
     }
     redraw_chunk_(chunk_coord);
@@ -97,11 +97,11 @@ auto world_grid::renew_seam_(
 auto world_grid::redraw_chunk_(
     vec3i chunk_coord
 ) -> void {
-    const auto it = chunks_.find(chunk_coord);
-    if (it == chunks_.end()) {
+    chunk* it = get_chunk(chunk_coord);
+    if (it == nullptr) {
         return;
     }
-    chunk& held = *it->second;
+    chunk& held = *it;
     if (held.ensure_entity()) {
         ++drawn_chunks_;
     }
@@ -123,8 +123,8 @@ auto world_grid::fill_voxels(
         for (int32 cz = chunk_of(low.z); cz <= chunk_of(high.z); ++cz) {
             for (int32 cx = chunk_of(low.x); cx <= chunk_of(high.x); ++cx) {
                 const vec3i cc{cx, cy, cz};
-                const auto it = chunks_.find(cc);
-                if (it == chunks_.end()) {
+                chunk* it = get_chunk(cc);
+                if (it == nullptr) {
                     continue;
                 }
                 const vec3i base = cc * side;
@@ -136,15 +136,15 @@ auto world_grid::fill_voxels(
                     std::min(high.z - base.z, side - 1)
                 };
 
-                it->second->fill_box(from, to, v, only_empty, filled_);
+                it->fill_box(from, to, v, only_empty, filled_);
                 if (!filled_.empty()) {
                     const int32 under = v.is_empty() ? 0 : 1;
-                    it->second->get_volume()->cover().clear_box(
+                    it->get_volume()->cover().clear_box(
                         {from.x, std::max(from.y - under, 0), from.z}, to
                     );
                     if (under == 1 && from.y == 0) {
-                        if (const auto below = chunks_.find(cc - vec3i{0, 1, 0}); below != chunks_.end()) {
-                            below->second->get_volume()->cover().clear_box(
+                        if (chunk* below = get_chunk(cc - vec3i{0, 1, 0}); below != nullptr) {
+                            below->get_volume()->cover().clear_box(
                                 {from.x, side - 1, from.z}, {to.x, side - 1, to.z}
                             );
                         }
@@ -172,11 +172,11 @@ auto world_grid::fill_voxels(
 auto world_grid::get_state(
     vec3i world_pos
 ) const -> voxel_state {
-    const auto it = chunks_.find(world_to_chunk_coord(world_pos));
-    if (it == chunks_.end()) {
+    const chunk* it = find_chunk(world_to_chunk_coord(world_pos));
+    if (it == nullptr) {
         return voxel_state{};
     }
-    return it->second->get_model()->get_state(
+    return it->get_model()->get_state(
         world_to_local_coord(world_pos) / world_units_per_voxel_
     );
 }
@@ -185,13 +185,13 @@ auto world_grid::set_state(
     vec3i world_pos, voxel_state state
 ) -> void {
     const auto cc = world_to_chunk_coord(world_pos);
-    const auto it = chunks_.find(cc);
-    if (it == chunks_.end()) {
+    chunk* it = get_chunk(cc);
+    if (it == nullptr) {
         return;
     }
 
     const auto lc = world_to_local_coord(world_pos) / world_units_per_voxel_;
-    auto& voxels  = *it->second->get_model();
+    auto& voxels  = *it->get_model();
     if (voxels.get_state(lc) == state || voxels.is_empty(lc)) {
         return;
     }
@@ -213,15 +213,15 @@ auto world_grid::cell_of(
 auto world_grid::chunk_holding_(
     vec3i at
 ) const -> const chunk* {
-    const auto it = chunks_.find(world_to_chunk_coord(at * world_units_per_voxel_));
-    return it != chunks_.end() ? it->second.get() : nullptr;
+    const chunk* it = find_chunk(world_to_chunk_coord(at * world_units_per_voxel_));
+    return it != nullptr ? it : nullptr;
 }
 
 auto world_grid::chunk_holding_(
     vec3i at
 ) -> chunk* {
-    const auto it = chunks_.find(world_to_chunk_coord(at * world_units_per_voxel_));
-    return it != chunks_.end() ? it->second.get() : nullptr;
+    chunk* it = get_chunk(world_to_chunk_coord(at * world_units_per_voxel_));
+    return it != nullptr ? it : nullptr;
 }
 
 auto world_grid::cell_at(
@@ -599,21 +599,21 @@ auto world_grid::set_cover_(
 auto world_grid::refresh_chunk(
     vec3i chunk_coord
 ) -> void {
-    const auto it = chunks_.find(chunk_coord);
-    if (it == chunks_.end()) {
+    chunk* it = get_chunk(chunk_coord);
+    if (it == nullptr) {
         return;
     }
 
-    auto& c    = *it->second;
+    auto& c    = *it;
     auto& vol  = *c.get_volume();
     uint8 mask = 0;
 
     for (const face_direction face : all_face_directions) {
-        const auto neighbor = chunks_.find(chunk_coord + offset_of(face));
-        if (neighbor == chunks_.end()) {
+        chunk* neighbor = get_chunk(chunk_coord + offset_of(face));
+        if (neighbor == nullptr) {
             continue;
         }
-        vol.set_boundary_slice(face, neighbor->second->get_volume()->voxels());
+        vol.set_boundary_slice(face, neighbor->get_volume()->voxels());
         mask |= face_bit(face);
     }
 
@@ -630,15 +630,15 @@ auto world_grid::has_chunk(
 auto world_grid::get_chunk(
     vec3i chunk_coord
 ) -> chunk* {
-    auto it = chunks_.find(chunk_coord);
-    return it != chunks_.end() ? it->second.get() : nullptr;
+    const auto held = chunks_.find(chunk_coord);
+    return held != nullptr ? held->get() : nullptr;
 }
 
 auto world_grid::find_chunk(
     vec3i chunk_coord
 ) const -> const chunk* {
-    const auto it = chunks_.find(chunk_coord);
-    return it != chunks_.end() ? it->second.get() : nullptr;
+    const auto held = chunks_.find(chunk_coord);
+    return held != nullptr ? held->get() : nullptr;
 }
 
 auto world_grid::get_surface_voxel_y(
@@ -651,12 +651,12 @@ auto world_grid::get_surface_voxel_y(
     int32 cz       = floor_div(voxel_z, s);
     vec2i col_coord{cx, cz};
 
-    auto col_it = column_chunks_.find(col_coord);
-    if (col_it == column_chunks_.end() || col_it->second.empty()) {
+    const std::vector<int32>* held_levels = column_chunks_.find(col_coord);
+    if (held_levels == nullptr || held_levels->empty()) {
         return std::nullopt;
     }
 
-    const auto& y_levels = col_it->second;
+    const auto& y_levels = *held_levels;
 
     int32 local_x = ((voxel_x % s) + s) % s;
     int32 local_z = ((voxel_z % s) + s) % s;
@@ -664,13 +664,13 @@ auto world_grid::get_surface_voxel_y(
     for (auto it = y_levels.rbegin(); it != y_levels.rend(); ++it) {
         int32 cy = *it;
         vec3i chunk_coord{cx, cy, cz};
-        auto chunk_it = chunks_.find(chunk_coord);
-        if (chunk_it == chunks_.end()) {
+        const chunk* chunk_it = find_chunk(chunk_coord);
+        if (chunk_it == nullptr) {
             continue;
         }
 
         for (int32 local_y = s - 1; local_y >= 0; --local_y) {
-            if (!chunk_it->second->get_voxel(local_x, local_y, local_z).is_empty()) {
+            if (!chunk_it->get_voxel(local_x, local_y, local_z).is_empty()) {
                 return (cy * s) + local_y;
             }
         }
@@ -688,17 +688,16 @@ auto world_grid::has_column(
 auto world_grid::column_levels(
     vec2i coord
 ) const -> std::span<const int32> {
-    const auto it = column_chunks_.find(coord);
-    return it != column_chunks_.end() ? std::span<const int32>{it->second}
-                                      : std::span<const int32>{};
+    const std::vector<int32>* levels = column_chunks_.find(coord);
+    return levels != nullptr ? std::span<const int32>{*levels} : std::span<const int32>{};
 }
 
 auto world_grid::column_count() const -> uint32 {
-    return static_cast<uint32>(column_chunks_.size());
+    return column_chunks_.size();
 }
 
 auto world_grid::chunk_count() const -> uint32 {
-    return static_cast<uint32>(chunks_.size());
+    return chunks_.size();
 }
 
 auto world_grid::drawn_chunk_count() const -> uint32 {
@@ -708,51 +707,50 @@ auto world_grid::drawn_chunk_count() const -> uint32 {
 auto world_grid::place_chunk(
     vec3i chunk_coord, std::shared_ptr<asset::chunk_volume> volume
 ) -> chunk* {
-    auto [it, inserted] = chunks_.emplace(
-        chunk_coord,
-        std::make_unique<chunk>(*world_, chunk_coord, std::move(volume), world_units_per_voxel_)
-    );
-
-    if (inserted && it->second->is_drawn()) {
-        ++drawn_chunks_;
+    auto [held, inserted] = chunks_.try_emplace(chunk_coord);
+    if (inserted) {
+        *held = std::make_unique<chunk>(*world_, chunk_coord, std::move(volume), world_units_per_voxel_);
+        if ((*held)->is_drawn()) {
+            ++drawn_chunks_;
+        }
     }
+    chunk* placed = held->get();
     note_occupancy_change_({.chunk = chunk_coord});
     cover_from_neighbours_(chunk_coord);
 
-    return it->second.get();
+    return placed;
 }
 
 auto world_grid::register_column(
     vec2i coord, std::vector<int32> y_levels
 ) -> void {
-    column_chunks_[coord] = std::move(y_levels);
+    *column_chunks_.try_emplace(coord).first = std::move(y_levels);
 }
 
 auto world_grid::unload_column(
     vec2i coord
 ) -> void {
-    auto col_it = column_chunks_.find(coord);
-    if (col_it != column_chunks_.end()) {
-        for (int32 y : col_it->second) {
+    if (const std::vector<int32>* levels = column_chunks_.find(coord); levels != nullptr) {
+        for (int32 y : *levels) {
             vec3i chunk_coord{coord.x, y, coord.y};
-            const auto it = chunks_.find(chunk_coord);
-            if (it == chunks_.end()) {
+            chunk* it = get_chunk(chunk_coord);
+            if (it == nullptr) {
                 continue;
             }
-            if (it->second->is_drawn()) {
+            if (it->is_drawn()) {
                 --drawn_chunks_;
             }
             std::vector<entity> owners;
-            for (const fixture_entry& entry : it->second->get_fixtures()) {
+            for (const fixture_entry& entry : it->get_fixtures()) {
                 owners.push_back(entry.owner);
             }
             for (const entity owner : owners) {
                 unseat_fixture(owner);
             }
-            chunks_.erase(it);
+            chunks_.erase(chunk_coord);
             note_occupancy_change_({.chunk = chunk_coord});
         }
-        column_chunks_.erase(col_it);
+        column_chunks_.erase(coord);
     }
 }
 

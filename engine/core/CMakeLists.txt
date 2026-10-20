@@ -11,6 +11,7 @@ target_sources(vw_core
             src/types/types.cppm
             src/types/color.cppm
             src/utils/timing.cppm
+            src/utils/coord_map.cppm
             src/utils/latency.cppm
             src/utils/jobs.cppm
             src/utils/build_info.cppm

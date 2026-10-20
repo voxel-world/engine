@@ -29,6 +29,7 @@ add_executable(core_tests
     core/transform.test.cpp
     core/cluster_grid.test.cpp
     core/occupancy_march.test.cpp
+    core/coord_map.test.cpp
     core/log.test.cpp
     core/latency.test.cpp
     core/jobs.test.cpp
