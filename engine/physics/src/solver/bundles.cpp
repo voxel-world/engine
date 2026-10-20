@@ -248,9 +248,15 @@ auto solver::bundle_pairs_(
 ) -> void {
     const auto pairs = static_cast<uint32>(pair_starts_.size());
     const auto dummy = static_cast<uint32>(body_count);
+    constexpr auto groups_per_color = static_cast<uint32>(most_contact_points);
+    const auto group_of = [&](uint32 pair, uint32 color) {
+        const uint32 last   = pair + 1 < pairs ? pair_starts_[pair + 1] : static_cast<uint32>(rows_.size());
+        const uint32 points = last - pair_starts_[pair];
+        return (color * groups_per_color) + (color < most_colors ? groups_per_color - points : 0U);
+    };
     body_colors_.assign(body_count, 0);
-    pair_colors_.resize(pairs);
-    color_counts_.assign(most_colors + 2, 0);
+    pair_groups_.resize(pairs);
+    group_counts_.assign(((most_colors + 1) * groups_per_color) + 1, 0);
     for (uint32 pair = 0; pair < pairs; ++pair) {
         const contact_row& head = rows_[pair_starts_[pair]];
         const bool shared       = head.b != body_id::no_index;
@@ -262,20 +268,24 @@ auto solver::bundle_pairs_(
                 body_colors_[head.b] |= 1U << color;
             }
         }
-        pair_colors_[pair] = color;
-        ++color_counts_[color + 1];
+        pair_groups_[pair] = group_of(pair, color);
+        ++group_counts_[pair_groups_[pair] + 1];
     }
     std::size_t bundle_count = 0;
     for (uint32 color = 0; color <= most_colors; ++color) {
         const uint32 width = color < most_colors ? static_cast<uint32>(lane_count) : 1U;
-        bundle_count += (color_counts_[color + 1] + width - 1) / width;
+        uint32 count       = 0;
+        for (uint32 group = 0; group < groups_per_color; ++group) {
+            count += group_counts_[(color * groups_per_color) + group + 1];
+        }
+        bundle_count += (count + width - 1) / width;
     }
-    for (std::size_t color = 1; color < color_counts_.size(); ++color) {
-        color_counts_[color] += color_counts_[color - 1];
+    for (std::size_t group = 1; group < group_counts_.size(); ++group) {
+        group_counts_[group] += group_counts_[group - 1];
     }
     pair_order_.resize(pairs);
     for (uint32 pair = 0; pair < pairs; ++pair) {
-        pair_order_[color_counts_[pair_colors_[pair]]++] = pair;
+        pair_order_[group_counts_[pair_groups_[pair]]++] = pair;
     }
     bundles_.assign(bundle_count, contact_bundle{});
 
@@ -283,7 +293,7 @@ auto solver::bundle_pairs_(
     uint32 begin       = 0;
     for (uint32 color = 0; color <= most_colors; ++color) {
         const uint32 width = color < most_colors ? static_cast<uint32>(lane_count) : 1U;
-        const uint32 end   = color_counts_[color];
+        const uint32 end   = group_counts_[((color + 1) * groups_per_color) - 1];
         for (uint32 at = begin; at < end; at += width) {
             contact_bundle& filling = bundles_[bundle++];
             filling.a.fill(dummy);

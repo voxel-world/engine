@@ -218,9 +218,9 @@ private:
     std::vector<uint32> awake_;
     std::vector<contact_row> rows_;
     std::vector<uint32> pair_starts_;
-    std::vector<uint32> pair_colors_;
+    std::vector<uint32> pair_groups_;
     std::vector<uint32> body_colors_;
-    std::vector<uint32> color_counts_;
+    std::vector<uint32> group_counts_;
     std::vector<uint32> pair_order_;
     std::vector<contact_bundle> bundles_;
     std::vector<solver_motion> motions_;
