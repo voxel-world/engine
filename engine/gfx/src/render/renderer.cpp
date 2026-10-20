@@ -514,12 +514,13 @@ auto renderer::sync_meshes_(world_type& world) -> void {
     auto& registry = world.registry();
 
     for (auto it = pending_mesh_entities_.begin(); it != pending_mesh_entities_.end();) {
-        auto ent = *it;
-        if (!registry.has<model_component>(ent)) {
+        auto ent         = *it;
+        const auto* held = registry.try_get<model_component>(ent);
+        if (held == nullptr) {
             it = pending_mesh_entities_.erase(it);
             continue;
         }
-        auto& comp = registry.get<model_component>(ent);
+        const auto& comp = *held;
         if (!comp.has_model()) {
             it = pending_mesh_entities_.erase(it);
             continue;
@@ -539,9 +540,9 @@ auto renderer::sync_meshes_(world_type& world) -> void {
     );
 
     for (auto ent : changed_model_entities_) {
-        if (!registry.has<model_component>(ent)) continue;
-        auto& comp = registry.get<model_component>(ent);
-        if (!comp.has_model()) continue;
+        const auto* held = registry.try_get<model_component>(ent);
+        if (held == nullptr || !held->has_model()) continue;
+        const auto& comp = *held;
         auto identity    = comp.get_identity();
         const int32 step = entity_lod_step(comp);
         if (!mesh_pool_.has(identity, step) && !mesh_pool_.is_pending(identity, step)) {

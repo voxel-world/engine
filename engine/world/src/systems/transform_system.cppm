@@ -41,8 +41,11 @@ public:
         friend class transform_system;
         transform_modifier(transform_system* system, entity ent);
 
+        auto moved_(bool local) -> transform_modifier&;
+
         transform_system* system_;
         entity entity_;
+        transform_component* comp_;
     };
 
     [[nodiscard]] auto modify(entity ent) -> transform_modifier;

@@ -108,13 +108,15 @@ auto physics_system::owner_entity(
 auto physics_system::refit_body_(
     entity ent, const vec3f& position, const body_shape& col
 ) -> void {
+    auto& reg           = world_->registry();
     const vec3f half    = col.extents * 0.5f;
     auto shape          = physics::upright_box(position + col.offset - half, position + col.offset + half);
-    const auto* placed  = world_->registry().try_get<spatial_component>(ent);
+    const auto* placed  = reg.try_get<spatial_component>(ent);
+    const auto* moving  = reg.try_get<rigid_body_component>(ent);
+    const auto* loose   = moving != nullptr ? reg.try_get<loose_body_component>(ent) : nullptr;
     // см. docs/physics-plan.md#4-вращение
-    if (world_->registry().try_get<loose_body_component>(ent) != nullptr ||
-        world_->registry().try_get<rigid_body_component>(ent) == nullptr) {
-        if (const auto* turned = world_->registry().try_get<transform_component>(ent)) {
+    if (loose != nullptr || moving == nullptr) {
+        if (const auto* turned = reg.try_get<transform_component>(ent)) {
             shape.axes   = physics::axes_of(turned->get_rotation());
             shape.center = position + shape.axes[0] * col.offset.x + shape.axes[1] * col.offset.y +
                 shape.axes[2] * col.offset.z;
@@ -126,9 +128,6 @@ auto physics_system::refit_body_(
     if (bodies_of_.size() <= ent.index) {
         bodies_of_.resize(static_cast<std::size_t>(ent.index) + 1);
     }
-    auto& reg                 = world_->registry();
-    const auto* moving        = reg.try_get<rigid_body_component>(ent);
-    const auto* loose         = moving != nullptr ? reg.try_get<loose_body_component>(ent) : nullptr;
     const bool walks          = moving != nullptr && loose == nullptr && !col.passable &&
         reg.try_get<character_controller_component>(ent) != nullptr;
     const auto motion         = loose != nullptr    ? physics::body_motion::loose

@@ -23,12 +23,9 @@ spatial_system::spatial_modifier::spatial_modifier(
 auto spatial_system::spatial_modifier::set_layer(
     spatial_layer_mask layer
 ) -> spatial_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<spatial_component>(entity_)) {
-        return *this;
+    if (auto* spatial = system_->world_->registry().try_get<spatial_component>(entity_)) {
+        spatial->layer_ = layer;
     }
-    auto& spatial = reg.get<spatial_component>(entity_);
-    spatial.layer_ = layer;
     return *this;
 }
 
@@ -40,30 +37,22 @@ auto spatial_system::update(float32) -> void {
     }
 
     for (entity ent : requested) {
-        const bool can_be_updated =  //
-            reg.has<transform_component>(ent) &&
-            reg.has<spatial_component>(ent) &&
-            (reg.has<model_component>(ent) || body_of_(reg, ent) != nullptr);
-        if (!can_be_updated) {
-            continue;
+        const auto* placed   = reg.try_get<transform_component>(ent);
+        auto* spatial        = reg.try_get<spatial_component>(ent);
+        const auto* model    = reg.try_get<model_component>(ent);
+        const auto* collider = body_of_(reg, ent);
+        if (placed != nullptr && spatial != nullptr && (model != nullptr || collider != nullptr)) {
+            update_entity(ent, *spatial, *placed, model, collider);
         }
-        update_entity(ent);
-        reg.notify_changed<spatial_component>(ent);
     }
 
     reg.clear_requested<spatial_component>();
 }
 
 auto spatial_system::update_entity(
-    entity ent
+    entity ent, spatial_component& spatial, const transform_component& transform_comp,
+    const model_component* model, const collider_box* collider
 ) -> void {
-    auto& reg     = world_->registry();
-    auto& spatial = reg.get<spatial_component>(ent);
-
-    const auto& transform_comp = reg.get<transform_component>(ent);
-
-    const auto* model    = reg.try_get<model_component>(ent);
-    const auto* collider = body_of_(reg, ent);
     spatial::aabb new_bounds = model != nullptr
         ? calculate_aabb_from_model(ent, *model, transform_comp)
         : calculate_aabb_from_collider(*collider, transform_comp);

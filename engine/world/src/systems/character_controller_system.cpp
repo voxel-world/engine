@@ -76,8 +76,9 @@ auto character_controller_system::update(float32 delta_time) -> void {
         }
 
         auto facing_len = math::length(cc.facing_direction_);
-        if (facing_len > 0.001f && reg.has<transform_component>(ent)) {
-            const auto& tc = reg.get<transform_component>(ent);
+        const auto* turned = facing_len > 0.001f ? reg.try_get<transform_component>(ent) : nullptr;
+        if (turned != nullptr) {
+            const auto& tc = *turned;
             const auto target  = math::quat_look_y(cc.facing_direction_);
             const auto current = tc.get_rotation();
             const float32 alignment =

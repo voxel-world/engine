@@ -17,7 +17,9 @@ auto transform_system::on_add(entity e) -> void {
 transform_system::transform_modifier::transform_modifier(
     transform_system* system, entity ent
 )
-    : system_(system), entity_(ent) {}
+    : system_(system)
+    , entity_(ent)
+    , comp_(system->world_->registry().try_get<transform_component>(ent)) {}
 
 auto transform_system::modify(
     entity ent
@@ -25,194 +27,124 @@ auto transform_system::modify(
     return transform_modifier(this, ent);
 }
 
+auto transform_system::transform_modifier::moved_(
+    bool local
+) -> transform_modifier& {
+    comp_->local_dirty_ = comp_->local_dirty_ || local;
+    comp_->world_dirty_ = true;
+    system_->world_->registry().request_change<transform_component>(entity_);
+    system_->mark_children_world_dirty(entity_);
+    return *this;
+}
+
 auto transform_system::transform_modifier::set_position(
     const vec3f& position
 ) -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->transform_.set_position(position);
-    comp->local_dirty_ = true;
-    comp->world_dirty_ = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    comp_->transform_.set_position(position);
+    return moved_(true);
 }
 
 auto transform_system::transform_modifier::set_rotation(
     const quat& rotation
 ) -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->transform_.set_rotation(rotation);
-    comp->local_dirty_ = true;
-    comp->world_dirty_ = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    comp_->transform_.set_rotation(rotation);
+    return moved_(true);
 }
 
 auto transform_system::transform_modifier::set_rotation_euler(
     const vec3f& euler
 ) -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->transform_.set_rotation_euler(euler);
-    comp->local_dirty_ = true;
-    comp->world_dirty_ = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    comp_->transform_.set_rotation_euler(euler);
+    return moved_(true);
 }
 
 auto transform_system::transform_modifier::set_scale(
     const vec3f& scale
 ) -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->transform_.set_scale(scale);
-    comp->local_dirty_ = true;
-    comp->world_dirty_ = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    comp_->transform_.set_scale(scale);
+    return moved_(true);
 }
 
 auto transform_system::transform_modifier::translate(
     const vec3f& offset
 ) -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->transform_.translate(offset);
-    comp->local_dirty_ = true;
-    comp->world_dirty_ = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    comp_->transform_.translate(offset);
+    return moved_(true);
 }
 
 auto transform_system::transform_modifier::rotate(
     const vec3f& angles
 ) -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->transform_.rotate(angles);
-    comp->local_dirty_ = true;
-    comp->world_dirty_ = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    comp_->transform_.rotate(angles);
+    return moved_(true);
 }
 
 auto transform_system::transform_modifier::scale(
     const vec3f& factor
 ) -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->transform_.scale(factor);
-    comp->local_dirty_ = true;
-    comp->world_dirty_ = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    comp_->transform_.scale(factor);
+    return moved_(true);
 }
 
 auto transform_system::transform_modifier::mark_world_dirty() -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->world_dirty_ = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    return moved_(false);
 }
 
 auto transform_system::transform_modifier::set_shown_offset(
     const vec3f& offset
 ) -> transform_modifier& {
-    auto* comp = system_->world_->registry().try_get<transform_component>(entity_);
-    if (comp == nullptr || comp->shown_offset_ == offset) {
+    if (comp_ == nullptr || comp_->shown_offset_ == offset) {
         return *this;
     }
-
-    comp->shown_offset_ = offset;
-    return mark_world_dirty();
+    comp_->shown_offset_ = offset;
+    return moved_(false);
 }
 
 auto transform_system::transform_modifier::set_transform(
     const transform& transform
 ) -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->transform_   = transform;
-    comp->local_dirty_ = true;
-    comp->world_dirty_ = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    comp_->transform_ = transform;
+    return moved_(true);
 }
 
 auto transform_system::transform_modifier::set_transform_with_matrix(
     const transform& transform,
     const mat4f& local_matrix
 ) -> transform_modifier& {
-    auto& reg  = system_->world_->registry();
-    auto* comp = reg.try_get<transform_component>(entity_);
-    if (comp == nullptr) {
+    if (comp_ == nullptr) {
         return *this;
     }
-    comp->transform_     = transform;
-    comp->local_matrix_  = local_matrix;
-    comp->local_dirty_   = false;
-    comp->world_dirty_   = true;
-
-    reg.request_change<transform_component>(entity_);
-    system_->mark_children_world_dirty(entity_);
-
-    return *this;
+    comp_->transform_    = transform;
+    comp_->local_matrix_ = local_matrix;
+    comp_->local_dirty_  = false;
+    return moved_(false);
 }
 
 auto transform_system::update(float32) -> void {

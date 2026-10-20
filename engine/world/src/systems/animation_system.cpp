@@ -46,12 +46,13 @@ auto animation_system::update(
 
     auto& reg = world_->registry();
     for (entity ent : active_entities_) {
-        if (!reg.has<animation_player_component>(ent)) {
+        auto* playing = reg.try_get<animation_player_component>(ent);
+        if (playing == nullptr) {
             to_remove_.push_back(ent);
             continue;
         }
 
-        auto& anim_comp = reg.get<animation_player_component>(ent);
+        auto& anim_comp = *playing;
 
         process_animation(ent, anim_comp, effective_delta * anim_comp.time_scale_);
 
@@ -219,8 +220,8 @@ auto animation_system::update_layer_time(
 auto animation_system::clear_fired_events_() -> void {
     auto& reg = world_->registry();
     for (const entity ent : entities_with_fired_events_) {
-        if (reg.has<animation_player_component>(ent)) {
-            reg.get<animation_player_component>(ent).fired_events_.clear();
+        if (auto* playing = reg.try_get<animation_player_component>(ent)) {
+            playing->fired_events_.clear();
         }
     }
     entities_with_fired_events_.clear();

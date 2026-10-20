@@ -70,7 +70,10 @@ public:
     auto modify(entity ent) -> spatial_modifier;
 
 private:
-    auto update_entity(entity ent) -> void;
+    auto update_entity(
+        entity ent, spatial_component& spatial, const transform_component& transform_comp,
+        const model_component* model, const collider_box* collider
+    ) -> void;
     auto calculate_aabb_from_model(entity ent, const model_component& model_comp,
                                    const transform_component& transform_comp) const
         -> spatial::aabb;
