@@ -15,6 +15,7 @@ namespace {
 constexpr uint32 max_tuft_quads        = 2048;
 constexpr uint32 initial_instances     = 1024;
 constexpr uint32 initial_quads         = 4096;
+constexpr uint32 initial_commands      = 64;
 constexpr int32 refreshes_per_frame    = 3;
 constexpr int32 column_side            = ecs::chunk::size;
 constexpr float32 quarter_turn         = 1.5707963F;
@@ -92,7 +93,7 @@ grass_renderer::grass_renderer(
     );
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
         frames_[frame].set = sets[frame];
-        ensure_frame_buffers_(frames_[frame], initial_instances);
+        ensure_frame_buffers_(frames_[frame], initial_instances, initial_commands);
     }
 }
 
@@ -193,9 +194,21 @@ auto grass_renderer::create_pipeline_(
 }
 
 auto grass_renderer::ensure_frame_buffers_(
-    frame_buffers& buffers, uint32 instances
+    frame_buffers& buffers, uint32 instances, uint32 commands
 ) -> void {
     bool rebound = false;
+
+    if (commands > buffers.command_capacity) {
+        uint32 capacity = std::max(buffers.command_capacity, initial_commands);
+        while (capacity < commands) {
+            capacity *= 2;
+        }
+        buffers.commands = std::make_unique<storage_buffer>(
+            *context_, static_cast<vk::DeviceSize>(capacity) * sizeof(vk::DrawIndexedIndirectCommand),
+            vk::BufferUsageFlagBits::eIndirectBuffer
+        );
+        buffers.command_capacity = capacity;
+    }
 
     if (instances > buffers.instance_capacity) {
         uint32 capacity = std::max(buffers.instance_capacity, initial_instances);
@@ -348,7 +361,7 @@ auto grass_renderer::prepare(
     float32 wind_time, uint32 frame
 ) -> void {
     ++frame_number_;
-    draws_.clear();
+    commands_.clear();
     stats_ = {};
 
     const ecs::world_grid* grid = world.system<ecs::world_grid_system>().grid();
@@ -435,19 +448,27 @@ auto grass_renderer::prepare(
         }
     }
 
-    auto& buffers = frames_[frame];
-    ensure_frame_buffers_(buffers, std::max(total, 1U));
-
     auto& cursor = cursor_;
     cursor.assign(meshes_.size(), 0);
     uint32 running = 0;
     for (uint32 m = 0; m < meshes_.size(); ++m) {
         cursor[m] = running;
-        if (mesh_counts_[m] > 0) {
-            draws_.push_back({.mesh = static_cast<uint16>(m), .first_instance = running, .count = mesh_counts_[m]});
+        const tuft_mesh& tuft = meshes_[m];
+        if (mesh_counts_[m] > 0 && tuft.quad_count > 0) {
+            commands_.push_back({
+                .indexCount    = tuft.quad_count * 6,
+                .instanceCount = mesh_counts_[m],
+                .firstIndex    = 0,
+                .vertexOffset  = static_cast<int32>(tuft.quad_offset * 4),
+                .firstInstance = running,
+            });
         }
         running += mesh_counts_[m];
     }
+
+    auto& buffers = frames_[frame];
+    ensure_frame_buffers_(buffers, std::max(total, 1U), static_cast<uint32>(commands_.size()));
+    buffers.commands->copy_from(commands_.data(), commands_.size() * sizeof(vk::DrawIndexedIndirectCommand));
 
     auto* out = static_cast<grass_instance*>(buffers.instances->map());
     for (const chunk_grass* entry : visible) {
@@ -468,14 +489,14 @@ auto grass_renderer::prepare(
 
     stats_.instances = total;
     stats_.meshes    = static_cast<uint32>(meshes_.size());
-    stats_.draws     = static_cast<uint32>(draws_.size());
+    stats_.draws     = static_cast<uint32>(commands_.size());
     stats_.chunks    = static_cast<uint32>(visible.size());
 }
 
 auto grass_renderer::draw(
     vk::CommandBuffer cmd, uint32 frame, const grass_bound_sets& sets
 ) -> void {
-    if (draws_.empty()) {
+    if (commands_.empty()) {
         return;
     }
 
@@ -490,13 +511,10 @@ auto grass_renderer::draw(
     );
     cmd.bindIndexBuffer(indices_->get_buffer(), 0, vk::IndexType::eUint32);
 
-    for (const mesh_draw& d : draws_) {
-        const tuft_mesh& m = meshes_[d.mesh];
-        if (m.quad_count == 0) {
-            continue;
-        }
-        cmd.drawIndexed(m.quad_count * 6, d.count, 0, static_cast<int32>(m.quad_offset * 4), d.first_instance);
-    }
+    cmd.drawIndexedIndirect(
+        frames_[frame].commands->get_buffer(), 0, static_cast<uint32>(commands_.size()),
+        sizeof(vk::DrawIndexedIndirectCommand)
+    );
 }
 
 }  // namespace vw::gfx

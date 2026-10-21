@@ -32,7 +32,7 @@ auto pipeline_probe::collect(
         commands_hidden  += frame.commands_hidden;
         draw_calls       += renderer.get_stats().draw_call_count;
         draws_filled     += frame.draws_filled;
-        grass_calls      += renderer.get_grass_stats().draws;
+        grass_calls      += renderer.get_grass_stats().draws != 0 ? 1U : 0U;
     }
     if (frame.hidden_counted) {
         ++hidden_frames;

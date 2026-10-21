@@ -103,16 +103,12 @@ private:
     struct frame_buffers {
         std::unique_ptr<storage_buffer> instances;
         std::unique_ptr<storage_buffer> quads;
+        std::unique_ptr<storage_buffer> commands;
         uint32 instance_capacity = 0;
         uint32 quad_capacity     = 0;
+        uint32 command_capacity  = 0;
         uint64 quads_written     = 0;
         vk::DescriptorSet set    = nullptr;
-    };
-
-    struct mesh_draw {
-        uint16 mesh           = 0;
-        uint32 first_instance = 0;
-        uint32 count          = 0;
     };
 
     auto create_pipeline_(
@@ -125,7 +121,7 @@ private:
     ) -> bool;
     [[nodiscard]] auto mesh_for_(ecs::world& world, uint8 form, voxel look)
         -> std::optional<uint16>;
-    auto ensure_frame_buffers_(frame_buffers& buffers, uint32 instances) -> void;
+    auto ensure_frame_buffers_(frame_buffers& buffers, uint32 instances, uint32 commands) -> void;
 
     vulkan_context* context_;
     model_occupancy_buffer* model_volumes_;
@@ -152,7 +148,7 @@ private:
     std::optional<budget_slice> tufts_;
 
     std::array<frame_buffers, frames_in_flight> frames_{};
-    std::vector<mesh_draw> draws_;
+    std::vector<vk::DrawIndexedIndirectCommand> commands_;
     std::vector<uint32> mesh_counts_;
     grass_push_constants push_{};
 

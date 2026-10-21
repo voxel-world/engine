@@ -67,7 +67,7 @@ auto testbed_app::render_ui() -> void {
         ImGui::SliderFloat("Grass bend", &wind.grass_bend, 0.0f, 8.0f, "%.1f");
         ImGui::SliderFloat("Leaf sway, voxels", &wind.leaf_sway_voxels, 0.0f, 0.5f, "%.2f");
         ImGui::Text(
-            "%u tufts, %u meshes, %u draws, %u chunks", stats.instances, stats.meshes, stats.draws,
+            "%u tufts, %u meshes, %u commands, %u chunks", stats.instances, stats.meshes, stats.draws,
             stats.chunks
         );
     }

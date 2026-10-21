@@ -2354,7 +2354,7 @@ auto renderer::render_world(
                 .light_cache = light_cache_ds,
             }
         );
-        draw_call_count_ += grass_->get_stats().draws;
+        draw_call_count_ += grass_->get_stats().draws != 0 ? 1U : 0U;
 
         particles_->draw(
             command_buffers_[current_frame_], current_frame_,
