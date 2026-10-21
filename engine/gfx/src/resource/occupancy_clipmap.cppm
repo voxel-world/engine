@@ -17,6 +17,17 @@ import vulkan;
 
 export namespace vw::gfx {
 
+// см. docs/lighting.md#что-будит-каскад
+struct packed_change {
+    static constexpr int32 every_level = -1;
+
+    ecs::occupancy_change change;
+    int32 level       = every_level;
+    uint8 known_below = 0;
+
+    auto operator==(const packed_change&) const -> bool = default;
+};
+
 struct occupancy_params {
     alignas(16) std::array<vec4<int32>, spatial::occupancy_clipmap_layout::level_count> origin;
     alignas(16) std::array<vec4<uint32>, 80> valid;
@@ -80,7 +91,7 @@ public:
         return centre_voxel_;
     }
 
-    [[nodiscard]] auto packed_changes() const -> std::span<const ecs::occupancy_change> {
+    [[nodiscard]] auto packed_changes() const -> std::span<const packed_change> {
         return packed_changes_;
     }
 
@@ -126,8 +137,9 @@ private:
     auto enqueue_(level_state& state, int32 index) -> void;
     auto pack_queued_(const ecs::world_grid& grid, frame_state& frame) -> void;
     [[nodiscard]] auto read_chunk_(const ecs::world_grid& grid, vec3i chunk) -> asset::model_fill;
-    auto stage_(frame_state& frame, int32 level, slot& held, asset::model_fill fill) -> void;
-    auto report_packed_(const ecs::occupancy_change& change) -> void;
+    auto stage_(frame_state& frame, int32 level, slot& held, asset::model_fill fill) -> bool;
+    auto report_packed_(const packed_change& change) -> void;
+    [[nodiscard]] auto known_below_(vec3i chunk, int32 level) const -> uint8;
     [[nodiscard]] auto has_room_for_(int32 level) const -> bool;
     [[nodiscard]] auto coarsest_slot_(vec3i chunk) -> slot&;
     auto write_params_(frame_state& frame) -> void;
@@ -147,7 +159,7 @@ private:
     float32 units_per_voxel_     = 1.0F;
     vec3i centre_chunk_{};
     vec3i centre_voxel_{};
-    std::vector<ecs::occupancy_change> packed_changes_;
+    std::vector<packed_change> packed_changes_;
 
     std::vector<ecs::occupancy_change> touched_;
     std::size_t touched_head_ = 0;

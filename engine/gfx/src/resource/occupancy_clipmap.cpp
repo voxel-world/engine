@@ -343,7 +343,7 @@ auto occupancy_clipmap::touch_(const ecs::occupancy_change& change) -> void {
     touched_.push_back(change);
 }
 
-auto occupancy_clipmap::report_packed_(const ecs::occupancy_change& change) -> void {
+auto occupancy_clipmap::report_packed_(const packed_change& change) -> void {
     if (!packed_changes_.empty() && packed_changes_.back() == change) {
         return;
     }
@@ -424,7 +424,8 @@ auto occupancy_clipmap::has_room_for_(int32 level) const -> bool {
 
 auto occupancy_clipmap::stage_(
     frame_state& frame, int32 level, slot& held, asset::model_fill fill
-) -> void {
+) -> bool {
+    const bool seen_before = held.valid && !held.hollow;
     const int32 across = layout::bricks_per_chunk(level);
     const auto bytes   = asset::occupancy_brick_count(level);
 
@@ -457,7 +458,24 @@ auto occupancy_clipmap::stage_(
         true, fill == asset::model_fill::air
     );
     ++stats_.packed_frame;
+    return seen_before || fill != asset::model_fill::air;
+}
 
+auto occupancy_clipmap::known_below_(vec3i chunk, int32 level) const -> uint8 {
+    uint8 known = 0;
+    for (int32 finer = 0; finer < level; ++finer) {
+        const auto& state = levels_[static_cast<std::size_t>(finer)];
+        if (!spatial::occupancy_window_holds(chunk, state.origin, finer)) {
+            continue;
+        }
+        const slot& held = state.slots[static_cast<std::size_t>(spatial::occupancy_slot_index(
+            spatial::occupancy_slot_of(chunk, finer), finer
+        ))];
+        if (held.assigned && held.chunk == chunk && held.valid && !held.hollow) {
+            known |= static_cast<uint8>(1U << finer);
+        }
+    }
+    return known;
 }
 
 auto occupancy_clipmap::pack_queued_(const ecs::world_grid& grid, frame_state& frame) -> void {
@@ -481,7 +499,7 @@ auto occupancy_clipmap::pack_queued_(const ecs::world_grid& grid, frame_state& f
         const ecs::occupancy_change change = touched_[touched_head_++];
         const vec3i chunk                  = change.chunk;
         coarsest_slot_(chunk).touched      = false;
-        report_packed_(change);
+        report_packed_({.change = change});
 
         const auto fill = read_chunk_(grid, chunk);
         for (int32 level = 0; level < layout::level_count; ++level) {
@@ -522,8 +540,14 @@ auto occupancy_clipmap::pack_queued_(const ecs::world_grid& grid, frame_state& f
             held.queued       = false;
 
             const auto fill = read_chunk_(grid, held.chunk);
-            stage_(frame, level, held, fill);
-            report_packed_({.chunk = held.chunk});
+            // см. docs/lighting.md#что-будит-каскад
+            if (stage_(frame, level, held, fill)) {
+                report_packed_({
+                    .change      = {.chunk = held.chunk},
+                    .level       = level,
+                    .known_below = known_below_(held.chunk, level),
+                });
+            }
 
             out_of_budget = fill == asset::model_fill::mixed && over_time();
         }

@@ -494,10 +494,10 @@ auto light_cache::move_window_(int32 cascade, vec3i origin) -> void {
     }
 }
 
-auto light_cache::mark_box_(vec3i low_voxel, vec3i high_voxel) -> void {
+auto light_cache::mark_box_(vec3i low_voxel, vec3i high_voxel, uint8 cascades) -> void {
     for (int32 cascade = 0; cascade < cascade_count; ++cascade) {
         auto& state = cascades_[static_cast<std::size_t>(cascade)];
-        if (!state.placed) {
+        if (!state.placed || ((cascades >> cascade) & 1U) == 0) {
             continue;
         }
 
@@ -521,7 +521,27 @@ auto light_cache::mark_box_(vec3i low_voxel, vec3i high_voxel) -> void {
     }
 }
 
-auto light_cache::mark_changed_(const ecs::occupancy_change& change) -> void {
+// см. docs/lighting.md#что-будит-каскад
+auto light_cache::cascades_reading_(const packed_change& packed) -> uint8 {
+    constexpr uint8 every_cascade = (1U << cascade_count) - 1;
+    if (packed.level == packed_change::every_level) {
+        return every_cascade;
+    }
+
+    uint8 cascades = 0;
+    for (int32 cascade = 0; cascade < cascade_count; ++cascade) {
+        const int32 ray_level = ray_levels[static_cast<std::size_t>(cascade)];
+        const bool read_as_solid = packed.level == cascade;
+        const bool read_by_ray   = packed.level >= ray_level && (packed.known_below >> ray_level) == 0;
+        if (read_as_solid || read_by_ray) {
+            cascades |= static_cast<uint8>(1U << cascade);
+        }
+    }
+    return cascades;
+}
+
+auto light_cache::mark_changed_(const packed_change& packed) -> void {
+    const ecs::occupancy_change& change = packed.change;
     vec3i low  = change.voxel;
     vec3i high = change.voxel;
     if (change.whole_chunk) {
@@ -537,7 +557,8 @@ auto light_cache::mark_changed_(const ecs::occupancy_change& change) -> void {
             low.x - flood_reach_voxels, low.y - shaft_depth_voxels - flood_reach_voxels,
             low.z - flood_reach_voxels
         },
-        {high.x + flood_reach_voxels, high.y + flood_reach_voxels, high.z + flood_reach_voxels}
+        {high.x + flood_reach_voxels, high.y + flood_reach_voxels, high.z + flood_reach_voxels},
+        cascades_reading_(packed)
     );
 }
 
@@ -748,7 +769,7 @@ auto light_cache::flush_sources_(frame_state& current) -> void {
 
 auto light_cache::choose_bricks(
     const ecs::world_grid* grid, vec3i centre_voxel,
-    std::span<const ecs::occupancy_change> changes, const light_cache_settings& settings,
+    std::span<const packed_change> changes, const light_cache_settings& settings,
     uint32 frame
 ) -> void {
     for (int32 cascade = 0; cascade < cascade_count; ++cascade) {
@@ -763,7 +784,7 @@ auto light_cache::choose_bricks(
     for (const auto& change : changes) {
         mark_changed_(change);
         if (grid != nullptr) {
-            note_sources_(*grid, change);
+            note_sources_(*grid, change.change);
         }
     }
     refresh_source_reach_();

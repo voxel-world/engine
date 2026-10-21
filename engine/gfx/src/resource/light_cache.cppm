@@ -11,6 +11,7 @@ import vw.asset;
 import :frames_in_flight;
 import :gpu_buffers;
 import :renderer.settings;
+import :resource.occupancy_clipmap;
 import vw.ecs;
 import vw.world;
 import vulkan;
@@ -64,6 +65,8 @@ public:
         {.texture_side = 128, .cell_shift = 3, .passes_to_settle = 3},
     }};
 
+    static constexpr std::array<int32, cascade_count> ray_levels{0, 0, 1};
+
     static constexpr uint32 most_bricks_a_frame  = 4096;
     static constexpr uint32 most_sources_a_frame = 16384;
 
@@ -88,7 +91,7 @@ public:
 
     auto choose_bricks(
         const ecs::world_grid* grid, vec3i centre_voxel,
-        std::span<const ecs::occupancy_change> changes, const light_cache_settings& settings,
+        std::span<const packed_change> changes, const light_cache_settings& settings,
         uint32 frame
     ) -> void;
 
@@ -165,8 +168,9 @@ private:
     auto create_sets_() -> void;
 
     auto move_window_(int32 cascade, vec3i origin) -> void;
-    auto mark_box_(vec3i low_voxel, vec3i high_voxel) -> void;
-    auto mark_changed_(const ecs::occupancy_change& change) -> void;
+    auto mark_box_(vec3i low_voxel, vec3i high_voxel, uint8 cascades) -> void;
+    auto mark_changed_(const packed_change& packed) -> void;
+    [[nodiscard]] static auto cascades_reading_(const packed_change& packed) -> uint8;
     auto arm_(int32 cascade, slot& held) -> void;
 
     auto note_sources_(const ecs::world_grid& grid, const ecs::occupancy_change& change) -> void;
