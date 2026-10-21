@@ -618,7 +618,10 @@ auto renderer::render(
         if (const auto* grid = world.system<ecs::world_grid_system>().grid(); grid != nullptr) {
             light_cache_->choose_bricks(
                 grid, occupancy_->centre_voxel(), occupancy_->packed_changes(),
-                light_cache_settings_, current_frame_
+                light_cache_settings_, current_frame_,
+                stats_.timing.gpu.supported
+                    ? stats_.timing.gpu.ms[static_cast<std::size_t>(gpu_stage::light_cache)]
+                    : 0.0F
             );
             light_cache_->dispatch(
                 cmd, occupancy_->get_descriptor_set(current_frame_), occupancy_->centre_chunk(),

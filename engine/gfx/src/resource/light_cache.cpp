@@ -770,7 +770,7 @@ auto light_cache::flush_sources_(frame_state& current) -> void {
 auto light_cache::choose_bricks(
     const ecs::world_grid* grid, vec3i centre_voxel,
     std::span<const packed_change> changes, const light_cache_settings& settings,
-    uint32 frame
+    uint32 frame, float32 measured_gpu_ms
 ) -> void {
     for (int32 cascade = 0; cascade < cascade_count; ++cascade) {
         const vec3i origin = window_origin(centre_voxel, cascade);
@@ -789,7 +789,18 @@ auto light_cache::choose_bricks(
     }
     refresh_source_reach_();
 
-    const uint32 budget = std::min(settings.bricks_per_frame, most_bricks_a_frame);
+    // см. docs/lighting.md#бюджет-во-времени-gpu
+    constexpr float32 cost_memory    = 0.999F;
+    constexpr float32 most_cost_rise = 2.0F;
+    if (const uint32 sent = frames_[frame].bricks; sent >= fewest_bricks_a_frame && measured_gpu_ms > 0.0F) {
+        const float32 cost   = measured_gpu_ms / static_cast<float32>(sent);
+        const float32 steady = std::min(cost, std::exchange(last_brick_cost_, cost));
+        ms_per_brick_        = std::max(ms_per_brick_ * cost_memory, std::min(steady, ms_per_brick_ * most_cost_rise));
+    }
+    const auto affordable = static_cast<uint32>(settings.gpu_ms_per_frame / ms_per_brick_);
+    const uint32 budget   = std::min(
+        std::max(affordable, fewest_bricks_a_frame), std::min(settings.bricks_per_frame, most_bricks_a_frame)
+    );
 
     chosen_.clear();
     ++serial_;

@@ -129,7 +129,8 @@ struct tonemap_settings {
 
 // см. docs/lighting.md#кеш-освещённости
 struct light_cache_settings {
-    uint32 bricks_per_frame = 1024;
+    uint32 bricks_per_frame  = 1024;
+    float32 gpu_ms_per_frame = 0.15f;
 };
 
 struct bloom_settings {

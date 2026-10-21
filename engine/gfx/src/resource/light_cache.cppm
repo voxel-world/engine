@@ -67,7 +67,8 @@ public:
 
     static constexpr std::array<int32, cascade_count> ray_levels{0, 0, 1};
 
-    static constexpr uint32 most_bricks_a_frame  = 4096;
+    static constexpr uint32 most_bricks_a_frame   = 4096;
+    static constexpr uint32 fewest_bricks_a_frame = 16;
     static constexpr uint32 most_sources_a_frame = 16384;
 
     static constexpr vk::Format format = vk::Format::eR8G8B8A8Unorm;
@@ -92,7 +93,7 @@ public:
     auto choose_bricks(
         const ecs::world_grid* grid, vec3i centre_voxel,
         std::span<const packed_change> changes, const light_cache_settings& settings,
-        uint32 frame
+        uint32 frame, float32 measured_gpu_ms
     ) -> void;
 
     auto dispatch(
@@ -209,7 +210,9 @@ private:
     std::vector<source_cell> touched_cells_;
     std::vector<source_cell> late_cells_;
     std::vector<vec4<int32>> source_entries_;
-    uint32 serial_ = 0;
+    uint32 serial_           = 0;
+    float32 ms_per_brick_    = 0.002F;
+    float32 last_brick_cost_ = 0.002F;
     bool ready_    = false;
 
     light_cache_stats stats_;
