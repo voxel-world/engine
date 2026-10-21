@@ -1,8 +1,27 @@
+module;
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#endif
+
 module vw.core;
 
 import std;
 
 namespace vw {
+
+namespace {
+
+// см. docs/optimization.md#приоритет-воркеров
+auto yield_to_frame_thread() -> void {
+#ifdef _WIN32
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+#endif
+}
+
+}  // namespace
 
 auto job_system::default_worker_count() -> uint32 {
     const auto hardware = std::thread::hardware_concurrency();
@@ -81,6 +100,8 @@ auto job_system::take_(job& taken, uint32& lane_index) -> bool {
 }
 
 auto job_system::worker_(uint32 index) -> void {
+    yield_to_frame_thread();
+
     while (true) {
         job work;
         uint32 lane_index = 0;
