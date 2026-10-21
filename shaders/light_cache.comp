@@ -60,7 +60,8 @@ vec4 lightAt(int cascade, ivec3 texel) {
     return readCascade(cascade, texel & SIDE_MASK[cascade]);
 }
 
-vec2 lightInsideSolid(ivec3 lowVoxel, ivec3 texel, int cascade, bool widened) {
+// см. docs/lighting.md#замурованная-клетка
+vec2 lightInsideSolid(ivec3 lowVoxel, ivec3 texel, int cascade, bool widened, vec2 kept) {
     int cellVoxels = 1 << CELL_SHIFT[cascade];
 
     vec2 gathered = vec2(0.0);
@@ -76,7 +77,7 @@ vec2 lightInsideSolid(ivec3 lowVoxel, ivec3 texel, int cascade, bool widened) {
         return gathered / open;
     }
     if (!widened) {
-        return vec2(0.0);
+        return kept;
     }
 
     for (int z = -1; z <= 1; ++z) {
@@ -235,7 +236,7 @@ void main() {
     float source = (brick.w & WIPES_SOURCES) != 0 ? 0.0 : own.r;
 
     if (cellHoldsSolid(lowVoxel, cascade)) {
-        vec2 around = lightInsideSolid(lowVoxel, texel, cascade, closing);
+        vec2 around = lightInsideSolid(lowVoxel, texel, cascade, closing || (brick.w & WIPES_SOURCES) != 0, own.ga);
         writeCascade(cascade, stored, vec4(source, lamps ? around.x : 0.0, 0.0, around.y));
         return;
     }
