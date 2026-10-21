@@ -34,6 +34,7 @@ private:
     uint64 commands_hidden  = 0;
     uint64 draw_calls       = 0;
     uint64 draws_filled     = 0;
+    uint64 grass_calls      = 0;
 
     uint64 hidden_frames       = 0;
     uint64 hidden_samples      = 0;
