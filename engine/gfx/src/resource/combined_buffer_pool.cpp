@@ -259,7 +259,7 @@ auto combined_buffer_pool::update_meshes_(
     }
 
     // см. docs/rendering.md#бюджет-заливки-во-времени
-    constexpr std::chrono::microseconds write_time_budget{2000};
+    constexpr std::chrono::microseconds write_time_budget{150};
 
     const uint32 max_mesh_writes = mesh_write_budget();
     uint32 mesh_writes           = 0;

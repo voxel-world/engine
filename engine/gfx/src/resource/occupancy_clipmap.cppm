@@ -97,7 +97,7 @@ public:
 
 private:
     static constexpr vk::DeviceSize staging_bytes = vk::DeviceSize{2} << 20;
-    static constexpr float32 pack_budget_ms       = 0.4F;
+    static constexpr float32 pack_budget_ms       = 0.15F;
 
     struct slot {
         vec3i chunk{};

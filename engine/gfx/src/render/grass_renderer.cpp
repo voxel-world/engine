@@ -257,7 +257,7 @@ auto grass_renderer::ensure_frame_buffers_(
 auto grass_renderer::mesh_for_(
     ecs::world& world, uint8 form, voxel look
 ) -> std::optional<uint16> {
-    constexpr std::chrono::microseconds tuft_time_budget{1000};
+    constexpr std::chrono::microseconds tuft_time_budget{100};
 
     const auto kind = static_cast<uint16>((static_cast<uint32>(form) << 8U) | look.value);
     if (const auto it = mesh_by_kind_.find(kind); it != mesh_by_kind_.end()) {
@@ -370,7 +370,7 @@ auto grass_renderer::prepare(
     const int32 r   = settings.radius_columns;
 
     // см. docs/rendering.md#бюджет-заливки-во-времени
-    constexpr std::chrono::microseconds refresh_time_budget{1000};
+    constexpr std::chrono::microseconds refresh_time_budget{100};
 
     auto& visible = visible_;
     visible.clear();
