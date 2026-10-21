@@ -189,6 +189,8 @@ private:
     float32 frame_seconds_ = 0.0F;
     std::vector<physics::body_id> bodies_of_;
     std::vector<physics::body_id> found_bodies_;
+    std::vector<physics::body_id> loose_bodies_;
+    std::vector<vec3i> edited_chunks_;
 };
 
 }  // namespace vw::ecs

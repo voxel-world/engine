@@ -1120,6 +1120,25 @@ TEST_CASE("a chest breaks when the ground under it is gone, spills what it held,
     CHECK(place.place_of(thing).y < ground.y);
 }
 
+// см. docs/physics-plan.md#что-будит-правка
+TEST_CASE("a thing asleep on the ground falls when the ground under it is dug", "[game][drops]") {
+    field place;
+    const auto thing = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_1"));
+    place.run_for(4.0F);
+    REQUIRE(place.world.get<ecs::loose_body_component>(thing).is_asleep());
+    const vec3f ground = place.place_of(thing);
+
+    auto& grid        = *place.world.system<ecs::world_grid_system>().grid();
+    const int32 voxel = grid.world_units_per_voxel();
+    const auto cell   = [&](float32 units) { return static_cast<int32>(std::floor(units / static_cast<float32>(voxel))); };
+    grid.fill_voxels(
+        {cell(ground.x - 12.0F), cell(ground.y - 1.0F) - 2, cell(ground.z - 12.0F)},
+        {cell(ground.x + 12.0F), cell(ground.y - 1.0F), cell(ground.z + 12.0F)}, voxels::air
+    );
+    place.run_for(1.0F);
+    CHECK(place.place_of(thing).y < ground.y - static_cast<float32>(voxel));
+}
+
 // см. docs/ENGINE.md#частицы-и-мебель
 TEST_CASE("a particle lies on a chest lid and falls when the chest breaks", "[game][drops]") {
     field place;

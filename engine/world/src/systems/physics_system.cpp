@@ -291,39 +291,58 @@ auto physics_system::outside_zones_(
     return true;
 }
 
+// см. docs/physics-plan.md#что-будит-правка
 auto physics_system::wake_under_edits_() -> void {
-    const auto* grid = world_->system<world_grid_system>().grid();
-    const uint64 now = grid->occupancy_serial();
-    if (occupancy_seen_ && *occupancy_seen_ != now) {
-        const auto changes = grid->occupancy_changes_since(*occupancy_seen_);
-        if (!changes) {
-            for (const physics::body_id held : bodies_of_) {
-                if (space_.contains(held) && space_.motion_of(held) == physics::body_motion::loose) {
-                    space_.wake(held);
-                }
-            }
-        } else {
-            const vec3i corner = grid->chunk_to_world_coord({1, 1, 1}) - grid->chunk_to_world_coord({0, 0, 0});
-            const vec3f size{
-                static_cast<float32>(corner.x), static_cast<float32>(corner.y), static_cast<float32>(corner.z)
-            };
-            const vec3f margin{1.0f, 1.0f, 1.0f};
-            for (const occupancy_change& change : *changes) {
-                const vec3i low = grid->chunk_to_world_coord(change.chunk);
-                const vec3f from{static_cast<float32>(low.x), static_cast<float32>(low.y), static_cast<float32>(low.z)};
-                static_cast<void>(space_.overlap(
-                    nullptr, physics::upright_box(from - margin, from + size + margin), physics::every_layer,
-                    found_bodies_
-                ));
-                for (const physics::body_id near : found_bodies_) {
-                    if (space_.motion_of(near) == physics::body_motion::loose) {
-                        space_.wake(near);
+    const auto* grid  = world_->system<world_grid_system>().grid();
+    const auto seen   = std::exchange(occupancy_seen_, grid->occupancy_serial());
+    if (!seen || *seen == *occupancy_seen_ || loose_bodies_.empty()) {
+        return;
+    }
+
+    const auto changes = grid->occupancy_changes_since(*seen);
+    if (!changes) {
+        for (const physics::body_id held : loose_bodies_) {
+            space_.wake(held);
+        }
+        return;
+    }
+
+    const auto chunk_less = [](const vec3i& a, const vec3i& b) {
+        return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z);
+    };
+    edited_chunks_.clear();
+    for (const occupancy_change& change : *changes) {
+        edited_chunks_.push_back(change.chunk);
+    }
+    std::ranges::sort(edited_chunks_, chunk_less);
+
+    const auto chunk_at = [grid](const vec3f& at) {
+        return grid->world_to_chunk_coord({
+            static_cast<int32>(std::floor(at.x)),
+            static_cast<int32>(std::floor(at.y)),
+            static_cast<int32>(std::floor(at.z)),
+        });
+    };
+    const auto edited = [&](const vec3i& low, const vec3i& high) {
+        for (int32 y = low.y; y <= high.y; ++y) {
+            for (int32 z = low.z; z <= high.z; ++z) {
+                for (int32 x = low.x; x <= high.x; ++x) {
+                    if (std::ranges::binary_search(edited_chunks_, vec3i{x, y, z}, chunk_less)) {
+                        return true;
                     }
                 }
             }
         }
+        return false;
+    };
+
+    const vec3f margin{1.0f, 1.0f, 1.0f};
+    for (const physics::body_id held : loose_bodies_) {
+        const spatial::aabb bounds = physics::bounds_of(space_.box_of(held));
+        if (edited(chunk_at(bounds.min - margin), chunk_at(bounds.max + margin))) {
+            space_.wake(held);
+        }
     }
-    occupancy_seen_ = now;
 }
 
 auto physics_system::is_walker_(
@@ -455,11 +474,15 @@ auto physics_system::sync_bodies_() -> void {
             }
         }
     );
+    loose_bodies_.clear();
     reg.for_each<loose_body_component, rigid_body_component, transform_component>(
         [&](entity ent, loose_body_component& loose, rigid_body_component& rb, const transform_component& placed) {
             const physics::body_id body = body_of(ent);
             if (!space_.contains(body)) {
                 return;
+            }
+            if (space_.motion_of(body) == physics::body_motion::loose) {
+                loose_bodies_.push_back(body);
             }
             const vec3f wanted = rb.velocity_ + rb.impulse_;
             rb.impulse_        = {0.0f, 0.0f, 0.0f};
