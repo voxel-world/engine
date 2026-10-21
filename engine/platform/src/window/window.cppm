@@ -65,6 +65,7 @@ public:
     auto set_position(vec2i pos) const -> void;
     auto set_position(int32 x, int32 y) const -> void;
 
+    auto show() const -> void;
     auto maximize() const -> void;
     auto minimize() const -> void;
     auto restore() const -> void;

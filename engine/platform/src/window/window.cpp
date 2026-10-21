@@ -280,6 +280,7 @@ window::window(int32 width, int32 height, std::string_view title) : size_(width,
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
 
     handle_ = glfwCreateWindow(width, height, std::string(title).c_str(), nullptr, nullptr);
     if (handle_ == nullptr) {
@@ -486,6 +487,10 @@ auto window::set_position(vec2i pos) const -> void {
 
 auto window::set_position(int32 x, int32 y) const -> void {
     set_position({x, y});
+}
+
+auto window::show() const -> void {
+    glfwShowWindow(as_glfw(handle_));
 }
 
 auto window::maximize() const -> void {

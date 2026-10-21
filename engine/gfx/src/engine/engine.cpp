@@ -125,6 +125,9 @@ auto engine::get_debug_tool() const -> debug_window_type& {
 }
 
 auto engine::main_loop() -> void {
+    // см. docs/rendering.md#окно-до-первого-кадра
+    window_->show();
+
     running_         = true;
     last_frame_time_ = std::chrono::high_resolution_clock::now();
 
