@@ -71,7 +71,6 @@ auto frame_probe::reset(
     frame_state& frame = frames_[frame_index];
 
     recording_frame_       = frame_index;
-    recording_             = enabled_ || watching_hidden_;
     frame.queried          = false;
     frame.hidden_queried   = false;
     frame.hidden_reset     = false;
@@ -96,10 +95,6 @@ auto frame_probe::copy_cull_counts(
     vk::CommandBuffer cmd, std::span<const std::unique_ptr<combined_buffer>> buffers,
     uint32 frame_index
 ) -> void {
-    if (!recording_) {
-        return;
-    }
-
     frame_state& frame = frames_[frame_index];
 
     cmd.pipelineBarrier(
@@ -190,6 +185,7 @@ auto frame_probe::resolve(
             const uint32* regions = &drawn[std::size_t{buffer} * combined_buffer::cull_region_count];
             for (uint32 ring = 0; ring < combined_buffer::cull_ring_count; ++ring) {
                 stats_.commands_drawn += regions[ring];
+                stats_.draws_filled += regions[ring] != 0 ? 1U : 0U;
             }
             stats_.commands_hidden += regions[combined_buffer::cull_hidden_region];
         }

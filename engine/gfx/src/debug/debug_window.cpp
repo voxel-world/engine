@@ -85,7 +85,14 @@ auto debug_window::render_main_window() -> void {
             eng_stats.vram_usage_bytes / (1024.0f * 1024.0f)
         );
 
-        ImGui::Text("draw calls %u", engine_->get_renderer().get_stats().draw_call_count);
+        // см. docs/rendering.md#счёт-вызовов
+        const auto& renderer = engine_->get_renderer();
+        const auto& probed   = renderer.get_frame_probe_stats();
+        ImGui::Text("draw calls %u", renderer.get_stats().draw_call_count);
+        ImGui::Text(
+            "world calls drawing %u, commands %u of %u", probed.draws_filled,
+            probed.commands_drawn, probed.commands_offered
+        );
 
         ImGui::Spacing();
         render_frame_plot();

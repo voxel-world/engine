@@ -22,6 +22,7 @@ struct frame_probe_stats {
 
     uint32 commands_offered = 0;
     uint32 commands_drawn   = 0;
+    uint32 draws_filled     = 0;
 
     // см. docs/rendering.md#отсев-по-заслонам
     bool hidden_counted = false;
@@ -89,7 +90,6 @@ private:
     bool watching_hidden_      = false;
     std::vector<frame_state> frames_;
     uint32 recording_frame_ = 0;
-    bool recording_         = false;
     bool enabled_           = false;
     frame_probe_stats stats_{};
 };

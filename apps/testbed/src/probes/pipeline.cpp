@@ -30,6 +30,8 @@ auto pipeline_probe::collect(
         commands_offered += frame.commands_offered;
         commands_drawn   += frame.commands_drawn;
         commands_hidden  += frame.commands_hidden;
+        draw_calls       += renderer.get_stats().draw_call_count;
+        draws_filled     += frame.draws_filled;
     }
     if (frame.hidden_counted) {
         ++hidden_frames;
@@ -72,7 +74,9 @@ auto pipeline_probe::collect_report(
 
         section.value("commands_offered_per_frame", offered, 0)
             .value("commands_drawn_per_frame", drawn, 0)
-            .value("commands_drawn_percent", offered > 0.0 ? 100.0 * drawn / offered : 0.0, 1);
+            .value("commands_drawn_percent", offered > 0.0 ? 100.0 * drawn / offered : 0.0, 1)
+            .value("draw_calls_per_frame", static_cast<float64>(draw_calls) / frames, 1)
+            .value("world_calls_drawing_per_frame", static_cast<float64>(draws_filled) / frames, 1);
     }
 
     // см. docs/rendering.md#отсев-по-заслонам
