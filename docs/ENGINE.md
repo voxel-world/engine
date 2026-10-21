@@ -4152,4 +4152,4 @@ ctest --test-dir build/release --output-on-failure
 
 Способ мерить кадровое время — навык `render-bench`; что в этом времени ещё
 стоит править — `docs/optimization.md`. Продукт, ради которого всё это, —
-`docs/PRD.md`.
+хранилище Obsidian «Voxel World» вне репозитория.
