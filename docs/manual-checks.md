@@ -445,3 +445,19 @@ testbed `physics-pile`. Панель Things в арене: вместо прох
 - [ ] `testbed --camera=nod --trace=nod.csv --quit-after=10`: окно закрывается
       само через 10 секунд, `trace_report.py nod.csv` печатает две части.
 - [ ] `testbed --vsync`: частота кадров равна частоте монитора.
+
+## `b48ca43` gfx: hand buffers pieces of shared memory blocks instead of their own allocations
+
+- [ ] `testbed`, арена и Sculptor запускаются, мир, трава, частицы, тени и
+      интерфейс рисуются как раньше; при закрытии нет ошибок в логе.
+- [ ] `testbed`: на старте нет рывков при появлении первых чанков; в логе
+      несколько строк `[memory] block N of 32 MB`.
+- [ ] Sculptor: большая модель грузится и правится, снимок экрана (если есть)
+      сохраняется не пустым.
+- [ ] Смена размера окна в `testbed` и арене не роняет приложение.
+
+## `b773727` core: run pool workers at the lowest thread priority so the frame wins
+
+- [ ] `testbed` без ключей: мир догружается так же быстро, как раньше, а
+      первые секунды плавнее.
+- [ ] Арена: бой и загрузка идут без новых подвисаний.
