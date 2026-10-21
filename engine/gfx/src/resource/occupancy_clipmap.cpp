@@ -74,9 +74,6 @@ occupancy_clipmap::occupancy_clipmap(
 occupancy_clipmap::~occupancy_clipmap() {
     const vk::Device device = context_->get_device();
 
-    for (auto& frame : frames_) {
-        frame.staging->unmap();
-    }
     for (const auto set : sets_) {
         static_cast<void>(device.freeDescriptorSets(descriptor_pool_, set));
     }

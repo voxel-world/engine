@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vulkan;
+import :resource.memory_blocks;
 
 export namespace vw::gfx {
 class vulkan_context;
@@ -30,19 +31,12 @@ public:
     }
 
     [[nodiscard]]
-    auto get_memory() const -> vk::DeviceMemory {
-        return memory_;
-    }
-
-    [[nodiscard]]
     auto get_size() const -> vk::DeviceSize {
         return size_;
     }
 
     [[nodiscard]]
     auto map() -> void*;
-
-    auto unmap() -> void;
 
     auto copy_from(const void* data, vk::DeviceSize size, vk::DeviceSize offset = 0) -> void;
 
@@ -75,14 +69,10 @@ protected:
 private:
     auto cleanup() -> void;
 
-    [[nodiscard]]
-    auto find_memory_type(uint32 type_filter, vk::MemoryPropertyFlags properties) const -> uint32;
-
     vulkan_context* context_;
 
     vk::Buffer buffer_;
-    vk::DeviceMemory memory_;
-    void* mapped_memory_;
+    memory_piece piece_;
 };
 
 class vertex_buffer final : public buffer {

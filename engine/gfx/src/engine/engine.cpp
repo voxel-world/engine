@@ -394,6 +394,15 @@ auto engine::write_bench_report_() const -> void {
         static_cast<float32>(stats_.vram_peak_bytes) * to_mb
     );
 
+    const auto blocks = vulkan_context_->get_memory_blocks().get_stats();
+    std::format_to(
+        std::back_inserter(report_text),
+        "memory blocks: {}, {:.0f} MB reserved, {:.0f} MB of it in buffers\n",
+        blocks.blocks,
+        static_cast<float32>(blocks.reserved) * to_mb,
+        static_cast<float32>(blocks.handed_out) * to_mb
+    );
+
     const auto& registry = world_->registry();
     std::format_to(
         std::back_inserter(report_text),

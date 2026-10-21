@@ -922,7 +922,6 @@ auto renderer::resolve_capture_() -> void {
         static_cast<std::size_t>(frame.width) * frame.height * image_rgba::channels
     );
     capture_buffer_->copy_to(frame.pixels.data(), frame.pixels.size());
-    capture_buffer_->unmap();
 
     const bool blue_first = swapchain_image_format_ == vk::Format::eB8G8R8A8Srgb ||
         swapchain_image_format_ == vk::Format::eB8G8R8A8Unorm;

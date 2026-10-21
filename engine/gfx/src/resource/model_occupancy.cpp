@@ -14,10 +14,6 @@ model_occupancy_buffer::model_occupancy_buffer(vulkan_context& context)
       )}
     , mapped_{static_cast<uint32*>(words_->map())} {}
 
-model_occupancy_buffer::~model_occupancy_buffer() {
-    words_->unmap();
-}
-
 auto model_occupancy_buffer::words_for_(vec3i size) -> uint32 {
     return asset::bit_row_words(size.x) * static_cast<uint32>(size.y) *
            static_cast<uint32>(size.z);

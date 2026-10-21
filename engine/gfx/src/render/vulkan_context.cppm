@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.platform;
 import vulkan;
+import :resource.memory_blocks;
 
 namespace vw::gfx {
 using namespace ::vw::plat;
@@ -47,6 +48,8 @@ public:
     [[nodiscard]] auto get_queue_families() const -> queue_family_indices;
     [[nodiscard]] auto query_swapchain_support_() const -> swapchain_support_details;
 
+    [[nodiscard]] auto get_memory_blocks() const -> memory_blocks&;
+
     [[nodiscard]] auto get_timestamp_period() const -> float32;
     [[nodiscard]] auto get_timestamp_valid_bits() const -> uint32;
 
@@ -85,6 +88,8 @@ private:
     bool counts_samples_exactly_     = false;
 
     std::vector<const char*> device_extensions_;
+
+    std::unique_ptr<memory_blocks> memory_blocks_;
 
 #ifndef NDEBUG
     vk::DebugUtilsMessengerEXT debug_messenger_;

@@ -23,6 +23,7 @@ target_sources(vw_gfx
             src/resource/mesh_pool.cppm
             src/resource/gpu_buffers.cppm
             src/resource/shader.cppm
+            src/resource/memory_blocks.cppm
             src/resource/buffer.cppm
             src/resource/deletion_queue.cppm
             src/resource/staging_buffer.cppm
@@ -67,6 +68,7 @@ target_sources(vw_gfx
         src/camera/free_camera_controller.cpp
         src/camera/third_person_camera_controller.cpp
         src/resource/shader.cpp
+        src/resource/memory_blocks.cpp
         src/resource/buffer.cpp
         src/resource/staging_buffer.cpp
         src/resource/deletion_queue.cpp

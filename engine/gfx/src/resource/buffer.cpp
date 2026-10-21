@@ -17,8 +17,7 @@ buffer::buffer(
     vk::MemoryPropertyFlags properties
 )
     : size_(size),
-      context_(&context),
-      mapped_memory_(nullptr) {
+      context_(&context) {
     const vk::Device device = context_->get_device();
 
     buffer_ = vk_must(
@@ -30,17 +29,9 @@ buffer::buffer(
         "create buffer"
     );
 
-    const vk::MemoryRequirements mem_requirements = device.getBufferMemoryRequirements(buffer_);
+    piece_ = context_->get_memory_blocks().take(device.getBufferMemoryRequirements(buffer_), properties);
 
-    memory_ = vk_must(
-        device.allocateMemory({
-            .allocationSize  = mem_requirements.size,
-            .memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, properties),
-        }),
-        "allocate buffer memory"
-    );
-
-    vk_must(device.bindBufferMemory(buffer_, memory_, 0), "bind buffer memory");
+    vk_must(device.bindBufferMemory(buffer_, piece_.memory, piece_.offset), "bind buffer memory");
 }
 
 buffer::~buffer() {
@@ -51,34 +42,22 @@ buffer::buffer(buffer&& other) noexcept
     : size_(std::exchange(other.size_, 0)),
       context_(std::exchange(other.context_, nullptr)),
       buffer_(std::exchange(other.buffer_, nullptr)),
-      memory_(std::exchange(other.memory_, nullptr)),
-      mapped_memory_(std::exchange(other.mapped_memory_, nullptr)) {}
+      piece_(std::exchange(other.piece_, memory_piece{})) {}
 
 auto buffer::operator=(buffer&& other) noexcept -> buffer& {
     if (this != &other) {
         cleanup();
 
-        size_          = std::exchange(other.size_, 0);
-        buffer_        = std::exchange(other.buffer_, nullptr);
-        memory_        = std::exchange(other.memory_, nullptr);
-        mapped_memory_ = std::exchange(other.mapped_memory_, nullptr);
+        size_    = std::exchange(other.size_, 0);
+        context_ = std::exchange(other.context_, nullptr);
+        buffer_  = std::exchange(other.buffer_, nullptr);
+        piece_   = std::exchange(other.piece_, memory_piece{});
     }
     return *this;
 }
 
 auto buffer::map() -> void* {
-    if (mapped_memory_ == nullptr) {
-        mapped_memory_ =
-            vk_must(context_->get_device().mapMemory(memory_, 0, size_), "map buffer memory");
-    }
-    return mapped_memory_;
-}
-
-auto buffer::unmap() -> void {
-    if (mapped_memory_ != nullptr) {
-        context_->get_device().unmapMemory(memory_);
-        mapped_memory_ = nullptr;
-    }
+    return piece_.mapped;
 }
 
 auto buffer::copy_from(const void* data, vk::DeviceSize size, vk::DeviceSize offset) -> void {
@@ -95,30 +74,14 @@ auto buffer::copy_to(
     std::memcpy(data, static_cast<char*>(mapped) + offset, size);
 }
 
-auto buffer::find_memory_type(uint32 type_filter, vk::MemoryPropertyFlags properties) const
-    -> uint32 {
-    const vk::PhysicalDeviceMemoryProperties mem_properties =
-        context_->get_physical_device().getMemoryProperties();
-
-    for (uint32 i = 0; i < mem_properties.memoryTypeCount; i++) {
-        if ((type_filter & (1 << i)) &&
-            (mem_properties.memoryTypes[i].propertyFlags & properties) == properties) {
-            return i;
-        }
-    }
-
-    throw std::runtime_error("failed to find suitable memory type");
-}
-
 auto buffer::cleanup() -> void {
-    if (mapped_memory_ != nullptr) {
-        unmap();
-    }
     if (buffer_) {
         context_->get_device().destroyBuffer(buffer_);
+        buffer_ = nullptr;
     }
-    if (memory_) {
-        context_->get_device().freeMemory(memory_);
+    if (piece_.memory) {
+        context_->get_memory_blocks().give_back(piece_);
+        piece_ = memory_piece{};
     }
 }
 

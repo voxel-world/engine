@@ -64,9 +64,12 @@ vulkan_context::vulkan_context(
     pick_physical_device_();
     create_logical_device_();
     create_command_pool_();
+
+    memory_blocks_ = std::make_unique<memory_blocks>(*this);
 }
 
 vulkan_context::~vulkan_context() {
+    memory_blocks_.reset();
     device_.destroyCommandPool(command_pool_);
     device_.destroy();
 #ifndef NDEBUG
@@ -74,6 +77,10 @@ vulkan_context::~vulkan_context() {
 #endif
     instance_.destroySurfaceKHR(surface_);
     instance_.destroy();
+}
+
+auto vulkan_context::get_memory_blocks() const -> memory_blocks& {
+    return *memory_blocks_;
 }
 
 auto vulkan_context::get_instance() const -> vk::Instance {

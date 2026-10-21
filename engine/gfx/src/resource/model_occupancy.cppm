@@ -42,7 +42,7 @@ public:
     static constexpr int32 longest_side    = 128;
 
     explicit model_occupancy_buffer(vulkan_context& context);
-    ~model_occupancy_buffer();
+    ~model_occupancy_buffer() = default;
 
     model_occupancy_buffer(const model_occupancy_buffer&)                    = delete;
     auto operator=(const model_occupancy_buffer&) -> model_occupancy_buffer& = delete;
