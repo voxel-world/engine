@@ -542,13 +542,24 @@ auto renderer::sync_meshes_(world_type& world) -> void {
         changed_model_entities_.end()
     );
 
-    for (auto ent : changed_model_entities_) {
+    // см. docs/rendering.md#бюджет-заливки-во-времени
+    constexpr std::chrono::microseconds request_time_budget{100};
+
+    const auto requests_began = std::chrono::steady_clock::now();
+    bool requested            = false;
+    std::size_t handled       = 0;
+    for (; handled < changed_model_entities_.size(); ++handled) {
+        const entity ent = changed_model_entities_[handled];
         const auto* held = registry.try_get<model_component>(ent);
         if (held == nullptr || !held->has_model()) continue;
         const auto& comp = *held;
         auto identity    = comp.get_identity();
         const int32 step = entity_lod_step(comp);
         if (!mesh_pool_.has(identity, step) && !mesh_pool_.is_pending(identity, step)) {
+            if (requested && std::chrono::steady_clock::now() - requests_began > request_time_budget) {
+                break;
+            }
+            requested = true;
             mesh_pool_.request_mesh(
                 comp.get_model(),
                 comp.get_chunk(),
@@ -569,7 +580,10 @@ auto renderer::sync_meshes_(world_type& world) -> void {
             }
         }
     }
-    changed_model_entities_.clear();
+    changed_model_entities_.erase(
+        changed_model_entities_.begin(),
+        changed_model_entities_.begin() + static_cast<std::ptrdiff_t>(handled)
+    );
 }
 
 auto renderer::render(
