@@ -42,13 +42,7 @@ auto debug_window::render_systems_panel() -> void {
             ImGui::Indent();
             metric_row("step", physics.step_ms);
             metric_row("voxel_col", physics.voxel_collision_ms);
-            metric_row("entity_col", physics.entity_collision_ms);
-            metric_row("query", physics.entity_query_ms);
-            metric_row("resolve", physics.entity_resolve_ms);
-            ImGui::Text(
-                "%-14s %6d  steps %d", "query hits", physics.entity_query_results,
-                physics.step_count
-            );
+            ImGui::Text("%-14s %6d", "steps", physics.step_count);
             ImGui::Unindent();
         } else if (name == ecs::world_grid_system::system_name) {
             const auto& grid = world.system<ecs::world_grid_system>().get_stats();

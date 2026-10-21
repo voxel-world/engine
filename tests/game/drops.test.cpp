@@ -1082,6 +1082,42 @@ TEST_CASE("a chest covers its lid with a solid box, stops a walker and holds one
     CHECK(place.body_of(walker).is_grounded());
 }
 
+// см. docs/physics-plan.md#касания-существа-с-телами
+TEST_CASE("a walker falling from high onto a chest lands on its lid and stands there still", "[game][drops]") {
+    field place;
+    const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
+    const vec3f ground = place.place_of(chest);
+    const auto walker  = place.walker(ground + vec3f{0.0F, 300.0F, 0.0F});
+    place.run_for(2.0F);
+    REQUIRE(place.place_of(walker).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
+
+    for (float32 elapsed = 0.0F; elapsed < 1.0F; elapsed += tick_seconds) {
+        place.tick();
+        CHECK(place.place_of(walker).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
+        CHECK(place.body_of(walker).is_grounded());
+    }
+    CHECK(place.place_of(walker).x == Catch::Approx(ground.x).margin(0.5F));
+}
+
+TEST_CASE("a walker on a chest lid walks off its edge and comes down to the ground", "[game][drops]") {
+    field place;
+    const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
+    const vec3f ground = place.place_of(chest);
+    const auto walker  = place.walker(ground + vec3f{0.0F, 14.0F, 0.0F});
+    place.run_for(1.0F);
+    REQUIRE(place.body_of(walker).is_grounded());
+
+    auto& physics = place.world.system<ecs::physics_system>();
+    for (float32 elapsed = 0.0F; elapsed < 1.0F; elapsed += tick_seconds) {
+        physics.modify(walker).set_velocity({60.0F, place.body_of(walker).get_velocity().y, 0.0F});
+        place.tick();
+    }
+    place.run_for(1.0F);
+    CHECK(place.place_of(walker).x > ground.x + 20.0F);
+    CHECK(place.place_of(walker).y == Catch::Approx(place.floor_at(place.place_of(walker).x, 24.0F)).margin(1.0F));
+    CHECK(place.body_of(walker).is_grounded());
+}
+
 // см. docs/ENGINE.md#сундук
 TEST_CASE("a thing thrown onto a chest lies on its lid", "[game][drops]") {
     field place;

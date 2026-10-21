@@ -18,11 +18,7 @@ class world;
 struct physics_stats {
     float32 step_ms             = 0.0F;
     float32 voxel_collision_ms  = 0.0F;
-    float32 entity_collision_ms = 0.0F;
-    float32 entity_query_ms     = 0.0F;
-    float32 entity_resolve_ms   = 0.0F;
     int32 step_count            = 0;
-    int32 entity_query_results  = 0;
 };
 
 class physics_system final {
@@ -146,8 +142,6 @@ private:
     [[nodiscard]] auto rests_on_body_(
         entity ent, const vec3f& position, const vec3f& half_extents, const vec3f& offset
     ) -> bool;
-    auto resolve_entity_collisions(entity ent, vec3f& position, vec3f& velocity,
-                                   const vec3f& half_extents, const vec3f& offset) -> void;
 
     auto sync_bodies_() -> void;
     auto wake_under_edits_() -> void;

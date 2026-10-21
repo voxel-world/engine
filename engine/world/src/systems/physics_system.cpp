@@ -601,10 +601,6 @@ auto physics_system::step(
 
                 new_position = result.resolved_position - col.offset;
                 rb.grounded_ = rb.grounded_ || result.grounded;
-
-                measure_into(detailed_active_, stats_.entity_collision_ms, [&] {
-                    resolve_entity_collisions(ent, new_position, rb.velocity_, half, col.offset);
-                });
             }
             if (!rb.grounded_ && rb.velocity_.y <= 0.0f) {
                 rb.grounded_ = rests_on_body_(ent, new_position, half, col.offset);
@@ -818,16 +814,6 @@ auto physics_system::ride_footing_(
             }
         }
 
-        vec3f pushed{x, feet + feet_below, z};
-        measure_into(detailed_active_, stats_.entity_collision_ms, [&] {
-            resolve_entity_collisions(ent, pushed, rb.velocity_, half, col.offset);
-        });
-        x = pushed.x;
-        z = pushed.z;
-        // см. docs/ENGINE.md#опора-на-чужом-теле
-        if (!riding || pushed.y - feet_below > feet) {
-            feet = pushed.y - feet_below;
-        }
     }
 
     const bool looking = riding && lead > ride_look_past;
@@ -1094,82 +1080,6 @@ auto physics_system::resolve_box_voxel(
     }
 
     return {center, grounded};
-}
-
-auto physics_system::resolve_entity_collisions(
-    entity ent, vec3f& position, vec3f& velocity,
-    const vec3f& half_extents, const vec3f& offset
-) -> void {
-    auto& reg       = world_->registry();
-    const auto* own = reg.try_get<collider_component>(ent);
-    if (own != nullptr && own->is_passable()) {
-        return;
-    }
-    const spatial_layer_mask met = own != nullptr ? own->get_collides_with() : spatial_layer::character;
-
-    auto center = position + offset;
-    spatial::aabb entity_aabb{center - half_extents, center + half_extents};
-
-    measure_into(detailed_active_, stats_.entity_query_ms, [&] {
-        gather_bodies_(entity_aabb, met);
-    });
-    stats_.entity_query_results += static_cast<int32>(entity_query_cache_.size());
-
-    // см. docs/physics-plan.md#7-существа-в-решателе
-    const bool walks = is_walker_(ent);
-    measure_into(detailed_active_, stats_.entity_resolve_ms, [&] {
-        for (std::size_t index = 0; index < entity_query_cache_.size(); ++index) {
-            const entity other = entity_query_cache_[index];
-            if (other == ent || (walks && is_walker_(other))) {
-                continue;
-            }
-
-            const auto met = met_box_of_(found_bodies_[index]);
-            if (!met) {
-                continue;
-            }
-
-            auto other_half   = met->half;
-            auto other_center = met->center;
-
-            auto overlap_x = std::min(center.x + half_extents.x, other_center.x + other_half.x)
-                           - std::max(center.x - half_extents.x, other_center.x - other_half.x);
-            auto overlap_y = std::min(center.y + half_extents.y, other_center.y + other_half.y)
-                           - std::max(center.y - half_extents.y, other_center.y - other_half.y);
-            auto overlap_z = std::min(center.z + half_extents.z, other_center.z + other_half.z)
-                           - std::max(center.z - half_extents.z, other_center.z - other_half.z);
-
-            if (overlap_x <= 0.0f || overlap_y <= 0.0f || overlap_z <= 0.0f) {
-                continue;
-            }
-
-            auto dir = center - other_center;
-
-            vec3f push{0.0f, 0.0f, 0.0f};
-            float32 penetration = 0.0f;
-
-            if (overlap_x <= overlap_y && overlap_x <= overlap_z) {
-                penetration = overlap_x;
-                push.x = dir.x >= 0.0f ? 1.0f : -1.0f;
-            } else if (overlap_y <= overlap_x && overlap_y <= overlap_z) {
-                penetration = overlap_y;
-                push.y = dir.y >= 0.0f ? 1.0f : -1.0f;
-            } else {
-                penetration = overlap_z;
-                push.z = dir.z >= 0.0f ? 1.0f : -1.0f;
-            }
-
-            center = center + push * penetration;
-            entity_aabb = {center - half_extents, center + half_extents};
-
-            auto vel_along = math::dot(velocity, push);
-            if (vel_along < 0.0f) {
-                velocity = velocity - push * vel_along;
-            }
-        }
-
-    });
-    position = center - offset;
 }
 
 physics_system::rigid_body_modifier::rigid_body_modifier(
