@@ -444,7 +444,8 @@ testbed `physics-pile`. Панель Things в арене: вместо прох
 - [ ] `testbed --camera=nod`: то же плюс взгляд качается от земли к небу.
 - [ ] `testbed --camera=nod --trace=nod.csv --quit-after=10`: окно закрывается
       само через 10 секунд, `trace_report.py nod.csv` печатает две части.
-- [ ] `testbed --vsync`: частота кадров равна частоте монитора.
+- [ ] `testbed --present=display` (был `--vsync`, заменён в `e9509a6`): частота
+      кадров равна частоте монитора.
 
 ## `b48ca43` gfx: hand buffers pieces of shared memory blocks instead of their own allocations
 
@@ -490,3 +491,15 @@ testbed `physics-pile`. Панель Things в арене: вместо прох
 - [ ] Быстрый подъём и спуск камеры (Space/Shift на высокой скорости): свет
       догоняет, тёмных пятен, которые долго не светлеют, нет.
 - [ ] Лампа в `testbed`: свет от неё появляется почти сразу.
+
+## `e9509a6` gfx: add frame pacing modes, matched to the monitor or capped, beside unbound and vsync
+
+- [ ] Отладочное окно (CTRL+F12), вкладка рендера, `present`: переключить по
+      очереди `unbound`, `display`, `matched`, `capped` — приложение не падает,
+      счётчик fps меняется (тысячи, частота монитора, частота монитора, 240).
+- [ ] `capped`: ползунок `frames a second` меняет частоту на лету.
+- [ ] `testbed --present=matched`: полёт камерой выглядит ровнее, чем в
+      `display`; заметно ли отличие от `unbound` — на глаз.
+- [ ] Перетащить окно `matched` на другой монитор: через секунду частота
+      становится частотой нового монитора.
+- [ ] Арена `--vsync` работает как раньше.
