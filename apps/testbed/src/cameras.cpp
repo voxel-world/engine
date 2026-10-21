@@ -13,6 +13,19 @@ auto eye(const testbed_app& stand, const camera_hint& hint) -> vec3f {
     return vec3f{hint.offset.x, stand.altitude() + hint.offset.y, hint.offset.z};
 }
 
+constexpr float32 rise_height           = 3000.0f;
+constexpr float32 rise_units_per_second = 1500.0f;
+
+auto back_and_forth(float32 travelled, float32 span) -> float32 {
+    const float32 along = std::fmod(travelled, 2.0f * span);
+    return along < span ? along : (2.0f * span) - along;
+}
+
+auto risen_eye(const testbed_app& stand, const camera_hint& hint, float32 seconds) -> vec3f {
+    const auto from = eye(stand, hint);
+    return {from.x, from.y + back_and_forth(seconds * rise_units_per_second, rise_height), from.z};
+}
+
 struct camera_entry {
     std::string_view name;
     auto (*build)(testbed_app&) -> std::unique_ptr<camera_rig>;
@@ -25,12 +38,14 @@ constexpr auto entry_for(std::string_view name) -> camera_entry {
             }};
 }
 
-const std::array<camera_entry, 6> camera_table{{
+const std::array<camera_entry, 8> camera_table{{
     entry_for<parked_rig>("parked"),
     entry_for<spin_rig>("spin"),
     entry_for<walk_rig>("walk"),
     entry_for<orbit_rig>("orbit"),
     entry_for<cave_rig>("cave"),
+    entry_for<rise_rig>("rise"),
+    entry_for<nod_rig>("nod"),
     entry_for<free_rig>("free"),
 }};
 
@@ -194,6 +209,29 @@ auto orbit_rig::drive(
         from.z + (std::cos(rad) * radius),
     });
     camera.set_rotation(hint.pitch, angle + 90.0f);
+}
+
+auto rise_rig::drive(
+    const camera_hint& hint, float32 delta_time
+) -> void {
+    seconds_ += delta_time;
+
+    auto& camera = stand().camera();
+    camera.set_position(risen_eye(stand(), hint, seconds_));
+    camera.set_rotation(hint.pitch, hint.yaw);
+}
+
+auto nod_rig::drive(
+    const camera_hint& hint, float32 delta_time
+) -> void {
+    seconds_ += delta_time;
+
+    const float32 pitch =
+        back_and_forth(seconds_ * degrees_per_second, 2.0f * swing_degrees) - swing_degrees;
+
+    auto& camera = stand().camera();
+    camera.set_position(risen_eye(stand(), hint, seconds_));
+    camera.set_rotation(pitch, hint.yaw);
 }
 
 auto free_rig::drive(

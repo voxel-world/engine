@@ -92,6 +92,37 @@ private:
     uint64 frame_ = 0;
 };
 
+class rise_rig final : public camera_rig {
+public:
+    using camera_rig::camera_rig;
+
+    [[nodiscard]] auto name() const -> std::string_view override {
+        return "rise";
+    }
+
+    auto drive(const camera_hint& hint, float32 delta_time) -> void override;
+
+private:
+    float32 seconds_ = 0.0f;
+};
+
+class nod_rig final : public camera_rig {
+public:
+    using camera_rig::camera_rig;
+
+    [[nodiscard]] auto name() const -> std::string_view override {
+        return "nod";
+    }
+
+    auto drive(const camera_hint& hint, float32 delta_time) -> void override;
+
+private:
+    static constexpr float32 swing_degrees      = 80.0f;
+    static constexpr float32 degrees_per_second = 60.0f;
+
+    float32 seconds_ = 0.0f;
+};
+
 class free_rig final : public camera_rig {
 public:
     using camera_rig::camera_rig;

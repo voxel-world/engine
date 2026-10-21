@@ -11,7 +11,12 @@ namespace {
 auto bench_from(const testbed::arg_reader& args) -> gfx::bench_config {
     gfx::bench_config bench;
 
-    bench.workers = args.count("--workers", 0);
+    bench.workers           = args.count("--workers", 0);
+    bench.waits_for_display = args.flag("--vsync");
+
+    if (const auto path = args.text("--trace")) {
+        bench.trace_path = std::string{*path};
+    }
 
     if (!args.flag("--bench")) {
         return bench;

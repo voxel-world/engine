@@ -22,6 +22,7 @@ testbed_app::testbed_app(
     , lod_distance_{args.real("--lod-distance", ecs::lod_base_chunks_behind_fog(view_distance_))}
     , lod_level_{args.text("--lod-level") ? args.integer("--lod-level", 0) : -1}
     , benching_{args.flag("--bench")}
+    , quit_after_seconds_{args.real("--quit-after", 0.0f)}
     , clusters_{args.flag("--cluster-stats"), args.count("--verify-lights", 0)}
     , pipeline_{args.flag("--pipeline-stats") || args.text("--occlusion") == "check"} {
     if (const auto shot = args.text("--shot")) {
@@ -237,6 +238,12 @@ auto testbed_app::is_bench_ready() const -> bool {
 auto testbed_app::render(
     float32 delta_time
 ) -> void {
+    run_seconds_ += delta_time;
+    if (quit_after_seconds_ > 0.0f && run_seconds_ >= quit_after_seconds_) {
+        get_engine().shutdown();
+        return;
+    }
+
     if (camera_placed_ || !rig_->needs_ground()) {
         rig_->drive(aimed_(scene_->default_camera()), delta_time);
     }

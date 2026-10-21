@@ -171,6 +171,9 @@ private:
     bool benching_            = false;
     bool skips_fog_           = false;
 
+    float32 quit_after_seconds_ = 0.0f;
+    float32 run_seconds_        = 0.0f;
+
     cluster_probe clusters_;
     pipeline_probe pipeline_;
 
