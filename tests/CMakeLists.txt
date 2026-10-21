@@ -272,6 +272,7 @@ if(VW_BUILD_GFX)
         gfx/third_person_camera.test.cpp
         gfx/image.test.cpp
         gfx/tonemap.test.cpp
+        gfx/cull_rings.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

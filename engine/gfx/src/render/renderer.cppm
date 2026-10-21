@@ -452,6 +452,7 @@ private:
 
     mutable renderer_stats stats_;
     uint32 draw_call_count_ = 0;
+    uint32 drawn_rings_     = combined_buffer::cull_ring_count;
 
 };
 }  // namespace vw::gfx

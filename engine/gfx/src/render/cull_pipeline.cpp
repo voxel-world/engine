@@ -177,6 +177,19 @@ static_assert(
     "one cull pass for the camera and one per shadow cascade"
 );
 
+// см. docs/rendering.md#кольца-расстояния
+auto cull_pipeline::rings_reaching(float32 farthest, float32 first_width) -> uint32 {
+    constexpr uint32 all_rings = combined_buffer::cull_ring_count;
+    if (!std::isfinite(farthest) || first_width <= 0.0F) {
+        return all_rings;
+    }
+    if (farthest < first_width) {
+        return 1;
+    }
+    const float32 beyond = 1.0F + std::floor(std::log2(farthest / first_width) * rings_per_doubling);
+    return beyond + 1.0F >= static_cast<float32>(all_rings) ? all_rings : static_cast<uint32>(beyond) + 1U;
+}
+
 auto cull_pipeline::update_frustums(
     uint32 frame_index,
     const vw::spatial::frustum& view_frustum,
@@ -194,6 +207,7 @@ auto cull_pipeline::update_frustums(
     ubo.ring_count         = combined_buffer::cull_ring_count;
     ubo.rings_per_doubling = rings_per_doubling;
     ubo.rings = vec4f{rings.origin.x, rings.origin.y, rings.origin.z, rings.first_width};
+    ubo.drawn_rings = rings.drawn;
 
     ubo.hidden_region = combined_buffer::cull_hidden_region;
     ubo.view_eye      = vec4f{

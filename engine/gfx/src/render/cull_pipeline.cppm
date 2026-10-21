@@ -48,6 +48,7 @@ struct cull_frustum_ubo {
 
     alignas(16) vec4<int32> occluder_levels[occluder_pyramid::most_levels];
     alignas(4) uint32 occluder_level_count;
+    alignas(4) uint32 drawn_rings;
 };
 
 static_assert(offsetof(cull_frustum_ubo, planes) == 0);
@@ -63,12 +64,14 @@ static_assert(offsetof(cull_frustum_ubo, view_right) == 656);
 static_assert(offsetof(cull_frustum_ubo, view_up) == 672);
 static_assert(offsetof(cull_frustum_ubo, occluder_levels) == 688);
 static_assert(offsetof(cull_frustum_ubo, occluder_level_count) == 880);
+static_assert(offsetof(cull_frustum_ubo, drawn_rings) == 884);
 static_assert(sizeof(cull_frustum_ubo) == 896);
 
 // см. docs/rendering.md#кольца-расстояния
 struct cull_rings {
     vec3f origin{0.0F, 0.0F, 0.0F};
     float32 first_width = 1.0F;
+    uint32 drawn        = combined_buffer::cull_ring_count;
 };
 
 // см. docs/rendering.md#отсев-по-заслонам
@@ -85,6 +88,8 @@ class cull_pipeline {
 public:
 
     static constexpr float32 rings_per_doubling = 2.0F;
+
+    [[nodiscard]] static auto rings_reaching(float32 farthest, float32 first_width) -> uint32;
 
     explicit cull_pipeline(
         vulkan_context& context,

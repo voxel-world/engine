@@ -731,12 +731,21 @@ auto renderer::render(
 
         constexpr auto chunk_voxels =
             static_cast<float32>(spatial::occupancy_clipmap_layout::chunk_voxels);
+        const float32 first_ring = chunk_voxels * occupancy_->world_units_per_voxel();
+
+        // см. docs/rendering.md#кольца-расстояния
+        float32 farthest = 0.0f;
+        for (const vec3f& corner : camera.frustum_corners(camera.get_near(), camera.get_far())) {
+            farthest = std::max(farthest, math::length(corner - camera.get_position()));
+        }
+        drawn_rings_ = cull_pipeline::rings_reaching(farthest, first_ring);
 
         cull_pipeline_->update_frustums(
             current_frame_, view_frustum, cull_cascades, camera.culling_eye(),
             cull_rings{
                 .origin      = camera.get_position(),
-                .first_width = chunk_voxels * occupancy_->world_units_per_voxel(),
+                .first_width = first_ring,
+                .drawn       = drawn_rings_,
             },
             cull_occlusion{
                 .mode            = occlusion,
@@ -2236,7 +2245,7 @@ auto renderer::render_world(
     bool index_bound = false;
 
     // см. docs/rendering.md#кольца-расстояния
-    for (uint32 ring = 0; ring < combined_buffer::cull_ring_count; ++ring) {
+    for (uint32 ring = 0; ring < drawn_rings_; ++ring) {
         for (const auto& buffer : buffers) {
             const uint32 max_draws = buffer->is_empty() ? 0 : buffer->get_draw_command_count();
             if (max_draws == 0) {

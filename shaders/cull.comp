@@ -29,6 +29,7 @@ layout(set = 0, binding = 0) uniform CullFrustumData {
     vec4 view_up;
     ivec4 occluder_levels[12];
     uint occluder_level_count;
+    uint drawn_rings;
 } frustum_data;
 
 layout(set = 0, binding = 1, std430) readonly buffer OccluderDepths {
@@ -103,7 +104,7 @@ uint ring_of(vec3 bmin, vec3 bmax) {
         return 0u;
     }
     uint beyond = 1u + uint(log2(away / first) * frustum_data.rings_per_doubling);
-    return min(beyond, frustum_data.ring_count - 1u);
+    return min(beyond, frustum_data.drawn_rings - 1u);
 }
 
 // см. docs/rendering.md#отсев-по-заслонам
