@@ -32,6 +32,7 @@ add_executable(core_tests
     core/coord_map.test.cpp
     core/log.test.cpp
     core/latency.test.cpp
+    core/frame_budget.test.cpp
     core/jobs.test.cpp
     core/build_info.test.cpp
     core/json.test.cpp

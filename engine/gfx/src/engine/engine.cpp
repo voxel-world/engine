@@ -621,6 +621,10 @@ auto engine::write_bench_report_() const -> void {
 auto engine::render(
     float delta_time
 ) -> bool {
+    // см. docs/optimization.md#общий-бюджет-загрузки
+    constexpr float32 loading_ms_per_frame = 0.2F;
+    world_->resource<frame_budget>().start(loading_ms_per_frame);
+
     stats_.world_update_ms = measure_ms([&] { world_->update(delta_time); });
 
     stats_.app_update_ms = measure_ms([&] { app_->update(delta_time); });

@@ -257,16 +257,14 @@ auto grass_renderer::ensure_frame_buffers_(
 auto grass_renderer::mesh_for_(
     ecs::world& world, uint8 form, voxel look
 ) -> std::optional<uint16> {
-    constexpr std::chrono::microseconds tuft_time_budget{100};
-
     const auto kind = static_cast<uint16>((static_cast<uint32>(form) << 8U) | look.value);
     if (const auto it = mesh_by_kind_.find(kind); it != mesh_by_kind_.end()) {
         return it->second;
     }
-    if (tufts_built_ > 0 && std::chrono::steady_clock::now() - tufts_began_ > tuft_time_budget) {
+    if (tufts_->exhausted()) {
         return std::nullopt;
     }
-    ++tufts_built_;
+    tufts_->done_one();
 
     const auto tuft = ecs::grow_grass_tuft(world.resource<asset::model_registry>(), form, look);
     const mesh built = greedy_mesh_generator::generate_mesh_data(mesh_scratch_, mesh_source{.voxels = *tuft});
@@ -370,18 +368,15 @@ auto grass_renderer::prepare(
     const int32 r   = settings.radius_columns;
 
     // см. docs/rendering.md#бюджет-заливки-во-времени
-    constexpr std::chrono::microseconds refresh_time_budget{100};
+    constexpr float32 refresh_ms = 0.1F;
+    constexpr float32 tuft_ms    = 0.1F;
 
     auto& visible = visible_;
     visible.clear();
-    int32 refreshes           = 0;
-    tufts_built_              = 0;
-    tufts_began_              = std::chrono::steady_clock::now();
-    const auto refreshes_began = std::chrono::steady_clock::now();
-    const auto has_time        = [&] {
-        return refreshes == 0 ||
-            std::chrono::steady_clock::now() - refreshes_began < refresh_time_budget;
-    };
+    int32 refreshes = 0;
+    const auto& budget = world.resource<frame_budget>();
+    budget_slice refresh_slice{budget, refresh_ms};
+    tufts_.emplace(budget, tuft_ms);
 
     for (int32 dx = -r; dx <= r; ++dx) {
         for (int32 dz = -r; dz <= r; ++dz) {
@@ -406,9 +401,10 @@ auto grass_renderer::prepare(
                 const bool built = entry.seen != 0;
                 const bool stale = !built || entry.revision != volume.cover().revision();
                 bool refreshed = false;
-                if (stale && refreshes < refreshes_per_frame && has_time()) {
+                if (stale && refreshes < refreshes_per_frame && !refresh_slice.exhausted()) {
                     refreshed = refresh_chunk_(world, *grid, coord, *c, entry);
                     ++refreshes;
+                    refresh_slice.done_one();
                 }
                 if (!built && !refreshed) {
                     chunks_.erase(coord);

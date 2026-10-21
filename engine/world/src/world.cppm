@@ -44,7 +44,7 @@ class world final {
 public:
     using systems = world_systems;
 
-    using resources = std::tuple<asset::model_registry, asset::animation_clip_registry>;
+    using resources = std::tuple<asset::model_registry, asset::animation_clip_registry, frame_budget>;
 
     class modifier {
     public:

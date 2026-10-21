@@ -396,7 +396,7 @@ auto occupancy_clipmap::update(ecs::world& world, const vec3f& eye, uint32 frame
     }
     seen_serial_ = grid->occupancy_serial();
 
-    pack_queued_(*grid, current);
+    pack_queued_(*grid, world.resource<frame_budget>(), current);
     write_params_(current);
 }
 
@@ -475,14 +475,13 @@ auto occupancy_clipmap::known_below_(vec3i chunk, int32 level) const -> uint8 {
     return known;
 }
 
-auto occupancy_clipmap::pack_queued_(const ecs::world_grid& grid, frame_state& frame) -> void {
+// см. docs/rendering.md#бюджет-заливки-во-времени
+auto occupancy_clipmap::pack_queued_(
+    const ecs::world_grid& grid, const frame_budget& budget, frame_state& frame
+) -> void {
     const auto started = std::chrono::steady_clock::now();
 
-    const auto over_time = [&] {
-        const std::chrono::duration<float32, std::milli> spent =
-            std::chrono::steady_clock::now() - started;
-        return spent.count() > pack_budget_ms;
-    };
+    budget_slice slice{budget, pack_budget_ms};
 
     staged_            = 0;
     bool out_of_budget = false;
@@ -513,7 +512,8 @@ auto occupancy_clipmap::pack_queued_(const ecs::world_grid& grid, frame_state& f
             );
         }
 
-        out_of_budget = fill == asset::model_fill::mixed && over_time();
+        slice.done_one();
+        out_of_budget = fill == asset::model_fill::mixed && slice.exhausted();
     }
 
     if (touched_head_ == touched_.size()) {
@@ -546,7 +546,8 @@ auto occupancy_clipmap::pack_queued_(const ecs::world_grid& grid, frame_state& f
                 });
             }
 
-            out_of_budget = fill == asset::model_fill::mixed && over_time();
+            slice.done_one();
+            out_of_budget = fill == asset::model_fill::mixed && slice.exhausted();
         }
 
         if (state.queue_head == state.queue.size()) {

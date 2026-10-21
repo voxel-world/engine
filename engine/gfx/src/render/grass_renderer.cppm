@@ -149,8 +149,7 @@ private:
     std::vector<uint32> cursor_;
     uint64 frame_number_ = 0;
     std::vector<std::pair<uint16, grass_instance>> fresh_instances_;
-    std::chrono::steady_clock::time_point tufts_began_;
-    uint32 tufts_built_ = 0;
+    std::optional<budget_slice> tufts_;
 
     std::array<frame_buffers, frames_in_flight> frames_{};
     std::vector<mesh_draw> draws_;

@@ -259,14 +259,11 @@ auto combined_buffer_pool::update_meshes_(
     }
 
     // см. docs/rendering.md#бюджет-заливки-во-времени
-    constexpr std::chrono::microseconds write_time_budget{150};
+    constexpr float32 write_ms = 0.15F;
 
     const uint32 max_mesh_writes = mesh_write_budget();
     uint32 mesh_writes           = 0;
-    const auto writes_began      = std::chrono::steady_clock::now();
-    const auto out_of_time       = [&] {
-        return mesh_writes > 0 && std::chrono::steady_clock::now() - writes_began > write_time_budget;
-    };
+    budget_slice slice{world.resource<frame_budget>(), write_ms};
 
     merge_buffer_.clear();
     merge_buffer_.reserve(entities_to_process_.size());
@@ -275,7 +272,7 @@ auto combined_buffer_pool::update_meshes_(
     for (std::size_t i = 0; i < entities_to_process_.size(); ++i) {
         entity ent = entities_to_process_[i];
 
-        if (mesh_writes >= max_mesh_writes || out_of_time()) {
+        if (mesh_writes >= max_mesh_writes || slice.exhausted()) {
             merge_buffer_.insert(
                 merge_buffer_.end(),
                 entities_to_process_.begin() + static_cast<std::ptrdiff_t>(i),
@@ -362,6 +359,7 @@ auto combined_buffer_pool::update_meshes_(
                     touched_bounds_.push_back(ent_bounds);
                     buffer_info.bounds = ent_bounds;
                     ++mesh_writes;
+                    slice.done_one();
                     continue;
                 }
             }
@@ -408,6 +406,7 @@ auto combined_buffer_pool::update_meshes_(
         );
         touched_bounds_.push_back(ent_bounds);
         ++mesh_writes;
+        slice.done_one();
     }
 
     std::sort(merge_buffer_.begin(), merge_buffer_.end());

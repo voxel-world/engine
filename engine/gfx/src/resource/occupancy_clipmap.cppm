@@ -135,7 +135,8 @@ private:
     auto move_window_(int32 level, vec3i origin) -> void;
     auto touch_(const ecs::occupancy_change& change) -> void;
     auto enqueue_(level_state& state, int32 index) -> void;
-    auto pack_queued_(const ecs::world_grid& grid, frame_state& frame) -> void;
+    auto pack_queued_(const ecs::world_grid& grid, const frame_budget& budget, frame_state& frame)
+        -> void;
     [[nodiscard]] auto read_chunk_(const ecs::world_grid& grid, vec3i chunk) -> asset::model_fill;
     auto stage_(frame_state& frame, int32 level, slot& held, asset::model_fill fill) -> bool;
     auto report_packed_(const packed_change& change) -> void;

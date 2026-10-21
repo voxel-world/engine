@@ -551,11 +551,10 @@ auto renderer::sync_meshes_(world_type& world) -> void {
     );
 
     // см. docs/rendering.md#бюджет-заливки-во-времени
-    constexpr std::chrono::microseconds request_time_budget{100};
+    constexpr float32 request_ms = 0.1F;
 
-    const auto requests_began = std::chrono::steady_clock::now();
-    bool requested            = false;
-    std::size_t handled       = 0;
+    budget_slice slice{world.resource<frame_budget>(), request_ms};
+    std::size_t handled = 0;
     for (; handled < changed_model_entities_.size(); ++handled) {
         const entity ent = changed_model_entities_[handled];
         const auto* held = registry.try_get<model_component>(ent);
@@ -564,10 +563,10 @@ auto renderer::sync_meshes_(world_type& world) -> void {
         auto identity    = comp.get_identity();
         const int32 step = entity_lod_step(comp);
         if (!mesh_pool_.has(identity, step) && !mesh_pool_.is_pending(identity, step)) {
-            if (requested && std::chrono::steady_clock::now() - requests_began > request_time_budget) {
+            if (slice.exhausted()) {
                 break;
             }
-            requested = true;
+            slice.done_one();
             mesh_pool_.request_mesh(
                 comp.get_model(),
                 comp.get_chunk(),
