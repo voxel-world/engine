@@ -436,3 +436,12 @@ testbed `physics-pile`. Панель Things в арене: вместо прох
 - [ ] Sculptor с большой сценой и отдалённой камерой: дальние модели видны,
       как раньше.
 - [ ] Ортогональный вид в Sculptor: рисуется весь мир, как раньше.
+
+## `bf6f1eb` testbed: trace frames from the start on rising and nodding camera paths
+
+- [ ] `testbed --camera=rise`: камера с первого кадра ходит вверх-вниз на
+      3000 единиц, взгляд не меняется.
+- [ ] `testbed --camera=nod`: то же плюс взгляд качается от земли к небу.
+- [ ] `testbed --camera=nod --trace=nod.csv --quit-after=10`: окно закрывается
+      само через 10 секунд, `trace_report.py nod.csv` печатает две части.
+- [ ] `testbed --vsync`: частота кадров равна частоте монитора.
