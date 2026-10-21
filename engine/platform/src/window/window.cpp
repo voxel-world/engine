@@ -382,6 +382,38 @@ auto window::framebuffer_size() const -> vec2i {
     return {width, height};
 }
 
+auto window::refresh_rate() const -> uint32 {
+    int x      = 0;
+    int y      = 0;
+    int width  = 0;
+    int height = 0;
+    glfwGetWindowPos(as_glfw(handle_), &x, &y);
+    glfwGetWindowSize(as_glfw(handle_), &width, &height);
+    const int centre_x = x + (width / 2);
+    const int centre_y = y + (height / 2);
+
+    int count              = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    uint32 primary         = 0;
+    for (int i = 0; i < count; ++i) {
+        const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]);
+        if (mode == nullptr) {
+            continue;
+        }
+        if (i == 0) {
+            primary = static_cast<uint32>(mode->refreshRate);
+        }
+        int left = 0;
+        int top  = 0;
+        glfwGetMonitorPos(monitors[i], &left, &top);
+        if (centre_x >= left && centre_x < left + mode->width && centre_y >= top &&
+            centre_y < top + mode->height) {
+            return static_cast<uint32>(mode->refreshRate);
+        }
+    }
+    return primary;
+}
+
 auto window::create_surface(uint64 instance) const -> uint64 {
     VkSurfaceKHR surface = VK_NULL_HANDLE;
 

@@ -28,6 +28,8 @@ public:
 
     [[nodiscard]] auto framebuffer_size() const -> vec2i;
 
+    [[nodiscard]] auto refresh_rate() const -> uint32;
+
     [[nodiscard]] auto create_surface(uint64 instance) const -> uint64;
 
     [[nodiscard]] static auto required_extensions() -> std::vector<const char*>;

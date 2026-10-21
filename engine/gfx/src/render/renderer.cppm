@@ -38,7 +38,7 @@ public:
 
     renderer(vulkan_context& context, window& window, const voxel_registry& registry,
              vw::job_system& jobs, uint32 wanted_msaa_samples = msaa_sample_count,
-             present_pace pace = present_pace::unbound);
+             present_settings present = {});
     ~renderer();
 
     renderer(const renderer&)            = delete;
@@ -73,6 +73,11 @@ public:
     [[nodiscard]] auto get_stats() const -> const renderer_stats&;
 
     [[nodiscard]] auto get_present_mode_name() const -> std::string_view;
+
+    [[nodiscard]] auto get_present_settings() const -> const present_settings& {
+        return present_;
+    }
+    auto set_present_settings(const present_settings& present) -> void;
     [[nodiscard]] auto get_msaa_samples() const -> uint32 {
         return static_cast<uint32>(msaa_samples_);
     }
@@ -313,7 +318,7 @@ private:
     vk::Format swapchain_image_format_ = vk::Format::eUndefined;
     vk::Extent2D swapchain_extent_{};
     vk::PresentModeKHR present_mode_   = vk::PresentModeKHR::eFifo;
-    present_pace present_pace_         = present_pace::unbound;
+    present_settings present_;
     std::vector<vk::ImageView> swapchain_image_views_;
 
     uint32 wanted_msaa_samples_           = msaa_sample_count;

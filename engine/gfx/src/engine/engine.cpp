@@ -48,7 +48,7 @@ engine::engine(
     vulkan_context_ = std::make_unique<vulkan_context>(*window_);
     renderer_       = std::make_unique<renderer_type>(
         *vulkan_context_, *window_, voxel_registry_, *jobs_, msaa_samples,
-        bench_.waits_for_display ? present_pace::display : present_pace::unbound);
+        bench_.present);
     camera_ =
         std::make_unique<camera>(45.0f, static_cast<float>(width) / static_cast<float>(height));
     world_      = std::make_unique<world_type>(voxel_registry_);
@@ -78,10 +78,16 @@ engine::engine(
     });
 
     last_memory_update_time_ = std::chrono::high_resolution_clock::now();
+    display_hz_              = window_->refresh_rate();
 }
 
 engine::~engine() {
     shutdown();
+#ifdef _WIN32
+    if (pace_timer_ != nullptr) {
+        CloseHandle(pace_timer_);
+    }
+#endif
 }
 
 auto engine::shutdown() -> void {
@@ -123,6 +129,8 @@ auto engine::main_loop() -> void {
     last_frame_time_ = std::chrono::high_resolution_clock::now();
 
     while (running_ && !window_->should_close()) {
+        pace_frame_();
+
         frame_start_time_ = std::chrono::high_resolution_clock::now();
         if (frame_index_ > 0) {
             stats_.between_frames_ms =
@@ -156,6 +164,53 @@ auto engine::main_loop() -> void {
         if (!presented && !renderer_->has_drawable_surface()) {
             std::this_thread::sleep_for(hidden_window_tick);
         }
+    }
+}
+
+// см. docs/rendering.md#режим-показа
+auto engine::pace_frame_() -> void {
+    const auto& present = renderer_->get_present_settings();
+    const float32 hz    = present.pace == present_pace::capped    ? present.capped_hz
+                        : present.pace == present_pace::matched ? static_cast<float32>(display_hz_)
+                                                                : 0.0f;
+    if (hz <= 0.0f) {
+        next_frame_at_ = {};
+        return;
+    }
+
+    const auto interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+        std::chrono::duration<float64>(1.0 / static_cast<float64>(hz))
+    );
+    const auto now = std::chrono::steady_clock::now();
+    if (next_frame_at_ == std::chrono::steady_clock::time_point{} || now - next_frame_at_ > interval) {
+        next_frame_at_ = now;
+    }
+    sleep_until_(next_frame_at_);
+    next_frame_at_ += interval;
+}
+
+auto engine::sleep_until_(std::chrono::steady_clock::time_point wake) -> void {
+    constexpr auto spun = std::chrono::microseconds{600};
+
+#ifdef _WIN32
+    if (pace_timer_ == nullptr) {
+        pace_timer_ = CreateWaitableTimerExW(
+            nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS
+        );
+    }
+    if (const auto left = wake - std::chrono::steady_clock::now(); pace_timer_ != nullptr && left > spun) {
+        LARGE_INTEGER due{};
+        due.QuadPart = -std::chrono::duration_cast<std::chrono::nanoseconds>(left - spun).count() / 100;
+        if (SetWaitableTimer(pace_timer_, &due, 0, nullptr, nullptr, FALSE) != 0) {
+            WaitForSingleObject(pace_timer_, INFINITE);
+        }
+    }
+#else
+    std::this_thread::sleep_until(wake - spun);
+#endif
+
+    while (std::chrono::steady_clock::now() < wake) {
+        std::this_thread::yield();
     }
 }
 
@@ -610,6 +665,7 @@ auto engine::update_stats() -> void {
         stats_.commit_peak_bytes = std::max(stats_.commit_peak_bytes, stats_.commit_bytes);
         stats_.vram_peak_bytes   = std::max(stats_.vram_peak_bytes, stats_.vram_usage_bytes);
         last_memory_update_time_ = current_time;
+        display_hz_              = window_->refresh_rate();
         measure_cpu_load_();
     }
 }

@@ -81,6 +81,25 @@ auto debug_window::render_view_panel() -> void {
     if (ImGui::Checkbox("chunk cull", &chunk_cull)) {
         renderer.set_chunk_cull_enabled(chunk_cull);
     }
+
+    // см. docs/rendering.md#режим-показа
+    auto present = renderer.get_present_settings();
+    ImGui::PushItemWidth(item_width);
+    if (ImGui::BeginCombo("present", present_pace_names[static_cast<std::size_t>(present.pace)].data())) {
+        for (std::size_t i = 0; i < present_pace_names.size(); ++i) {
+            const bool selected = i == static_cast<std::size_t>(present.pace);
+            if (ImGui::Selectable(present_pace_names[i].data(), selected)) {
+                present.pace = static_cast<present_pace>(i);
+                renderer.set_present_settings(present);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (present.pace == present_pace::capped &&
+        ImGui::DragFloat("frames a second", &present.capped_hz, 1.0f, 30.0f, 2000.0f, "%.0f")) {
+        renderer.set_present_settings(present);
+    }
+    ImGui::PopItemWidth();
 }
 
 auto debug_window::render_lighting_panel() -> void {

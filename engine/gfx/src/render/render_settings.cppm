@@ -14,7 +14,14 @@ inline constexpr std::array<std::string_view, 2> render_mode_names{"lit", "wiref
 inline constexpr uint32 msaa_sample_count = 4;
 
 // см. docs/rendering.md#режим-показа
-enum class present_pace : uint8 { unbound, display };
+enum class present_pace : uint8 { unbound, display, matched, capped };
+
+inline constexpr std::array<std::string_view, 4> present_pace_names{"unbound", "display", "matched", "capped"};
+
+struct present_settings {
+    present_pace pace = present_pace::unbound;
+    float32 capped_hz = 240.0f;
+};
 
 enum class quality_tier : uint8 { low, medium, high };
 

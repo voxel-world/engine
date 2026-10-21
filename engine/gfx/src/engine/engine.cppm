@@ -75,6 +75,8 @@ private:
     [[nodiscard]] static auto calculate_commit_usage() -> uint64;
     [[nodiscard]] auto calculate_vram_usage() const -> uint64;
     auto measure_cpu_load_() -> void;
+    auto pace_frame_() -> void;
+    auto sleep_until_(std::chrono::steady_clock::time_point wake) -> void;
 
     std::unique_ptr<vw::job_system> jobs_;
     std::unique_ptr<window> window_;
@@ -98,6 +100,9 @@ private:
     std::array<uint64, 3> cpu_ticks_seen_{};
     uint32 cpu_readings_ = 0;
     std::chrono::high_resolution_clock::time_point frame_end_time_;
+    std::chrono::steady_clock::time_point next_frame_at_;
+    void* pace_timer_  = nullptr;
+    uint32 display_hz_ = 0;
 
     bench_config bench_;
     std::unique_ptr<frame_recorder> recorder_;

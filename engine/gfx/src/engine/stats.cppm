@@ -3,6 +3,7 @@ export module vw.gfx:engine.stats;
 import std;
 
 import vw.core;
+import :renderer.settings;
 
 export namespace vw::gfx {
 
@@ -49,7 +50,7 @@ struct bench_config {
     float32 fixed_delta_seconds = 0.0f;
 
     // см. docs/rendering.md#режим-показа
-    bool waits_for_display = false;
+    present_settings present;
 
     [[nodiscard]] auto enabled() const -> bool {
         return measure_frames > 0;

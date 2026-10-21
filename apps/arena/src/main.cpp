@@ -16,7 +16,7 @@ auto bench_from(std::span<char*> args) -> vw::gfx::bench_config {
             bench.trace_path = std::string{arg.substr(trace_flag.size())};
         }
         if (arg == vsync_flag) {
-            bench.waits_for_display = true;
+            bench.present.pace = vw::gfx::present_pace::display;
         }
     }
     return bench;

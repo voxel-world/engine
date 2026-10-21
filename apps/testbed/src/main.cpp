@@ -8,11 +8,33 @@ using namespace vw;
 
 namespace {
 
+auto joined(const std::vector<std::string_view>& names) -> std::string {
+    std::string all;
+    for (const auto name : names) {
+        if (!all.empty()) {
+            all += ", ";
+        }
+        all += name;
+    }
+    return all;
+}
+
 auto bench_from(const testbed::arg_reader& args) -> gfx::bench_config {
     gfx::bench_config bench;
 
-    bench.workers           = args.count("--workers", 0);
-    bench.waits_for_display = args.flag("--vsync");
+    bench.workers = args.count("--workers", 0);
+
+    if (const auto pace = args.text("--present")) {
+        const auto found = std::ranges::find(gfx::present_pace_names, *pace);
+        if (found == gfx::present_pace_names.end()) {
+            throw std::runtime_error(std::format(
+                "unknown present pace '{}'; known paces are: {}", *pace,
+                joined({gfx::present_pace_names.begin(), gfx::present_pace_names.end()})
+            ));
+        }
+        bench.present.pace = static_cast<gfx::present_pace>(found - gfx::present_pace_names.begin());
+    }
+    bench.present.capped_hz = args.real("--fps", bench.present.capped_hz);
 
     if (const auto path = args.text("--trace")) {
         bench.trace_path = std::string{*path};
@@ -37,17 +59,6 @@ auto bench_from(const testbed::arg_reader& args) -> gfx::bench_config {
     }
 
     return bench;
-}
-
-auto joined(const std::vector<std::string_view>& names) -> std::string {
-    std::string all;
-    for (const auto name : names) {
-        if (!all.empty()) {
-            all += ", ";
-        }
-        all += name;
-    }
-    return all;
 }
 
 }  // namespace

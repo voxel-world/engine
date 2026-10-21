@@ -18,12 +18,12 @@ namespace vw::gfx {
 
 renderer::renderer(
     vulkan_context& context, window& window, const voxel_registry& registry, vw::job_system& jobs,
-    uint32 wanted_msaa_samples, present_pace pace
+    uint32 wanted_msaa_samples, present_settings present
 )
     : context_(&context)
     , window_(&window)
     , wanted_msaa_samples_(wanted_msaa_samples)
-    , present_pace_(pace)
+    , present_(present)
     , mesh_pool_(registry, jobs)
     , voxel_registry_(&registry) {
     vertex_shader_ =
@@ -304,6 +304,14 @@ auto renderer::end_frame() -> void {
     current_frame_ = (current_frame_ + 1) % frames_in_flight;
     ++frame_counter_;
 }
+
+auto renderer::set_present_settings(const present_settings& present) -> void {
+    if ((present.pace == present_pace::display) != (present_.pace == present_pace::display)) {
+        swapchain_stale_ = true;
+    }
+    present_ = present;
+}
+
 
 auto renderer::get_present_mode_name() const -> std::string_view {
     switch (present_mode_) {
@@ -1014,7 +1022,7 @@ auto renderer::create_swapchain() -> void {
     vk::Extent2D extent                 = choose_swap_extent(swapchain_support.capabilities);
 
     // см. docs/rendering.md#режим-показа
-    present_mode_ = present_pace_ == gfx::present_pace::display
+    present_mode_ = present_.pace == gfx::present_pace::display
         ? vk::PresentModeKHR::eFifo
         : choose_swap_present_mode(swapchain_support.present_modes);
 
