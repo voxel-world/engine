@@ -585,6 +585,85 @@ TEST_CASE("a column is placed once its four side neighbours are in, whatever the
     REQUIRE_FALSE(gs.grid()->has_column(corner + vec2i{1, 1}));
 }
 
+// см. docs/world.md#интеграция-колонки-по-шагам
+TEST_CASE("an edit beside a column placed over several frames reaches its seam", "[world][grid]") {
+    std::atomic<bool> released{false};
+
+    job_system jobs{4};
+    world w;
+
+    auto& models = w.resource<asset::model_registry>();
+    auto& gs     = w.system<world_grid_system>();
+
+    const vec2i late{2, 0};
+    const vec2i beside{1, 0};
+
+    gs.set_grid(std::make_unique<world_grid>(w, 8));
+    gs.set_loader(
+        std::make_unique<chunk_loader>(
+            std::make_unique<stalling_generator>(
+                std::make_unique<perlin_terrain_generator>(
+                    models.get_identity_pool(), models.get_page_pool(), shallow_params()
+                ),
+                late, released
+            ),
+            jobs
+        )
+    );
+
+    const release_on_exit guard{&released};
+
+    const entity viewer =
+        w.create().with<transform_component>().with<world_view_component>().get_entity();
+    gs.modify_view(viewer).set_view_distance(view_distance);
+
+    const auto settled_apart = [&] {
+        return gs.grid()->has_column({0, 0}) && gs.grid()->has_column({1, 1}) &&
+            gs.grid()->has_column({1, -1});
+    };
+    for (int32 frame = 0; frame < 4000 && !settled_apart(); ++frame) {
+        w.update(0.016F);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(settled_apart());
+    REQUIRE_FALSE(gs.grid()->has_column(beside));
+
+    released.store(true);
+    auto& budget    = w.resource<frame_budget>();
+    const auto step = [&] {
+        budget.start(0.0F);
+        w.update(0.016F);
+    };
+    for (int32 frame = 0; frame < 4000 && !gs.grid()->has_column(beside); ++frame) {
+        step();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(gs.grid()->has_column(beside));
+    REQUIRE_FALSE(gs.grid()->has_column(late));
+
+    auto& grid       = *gs.grid();
+    const int32 seam = ((beside.x + 1) * chunk::size) - 1;
+    for (int32 frame = 0; frame < 400; ++frame) {
+        step();
+        if (grid.has_column(late)) {
+            break;
+        }
+        const matter wall = frame % 2 == 0 ? matter{} : matter{voxels::gray[8]};
+        static_cast<void>(grid.fill_voxels({seam, -190, 10}, {seam, 190, 20}, wall));
+    }
+    REQUIRE(grid.has_column(late));
+
+    for (const int32 level : grid.column_levels(late)) {
+        const vec3i coord{late.x, level, late.y};
+        const auto& volume = *grid.find_chunk(coord)->get_volume();
+        REQUIRE(volume.has_boundary_slice(face_direction::neg_x));
+        const auto kept = volume.get_boundary_face(face_direction::neg_x).rows;
+        grid.refresh_chunk(coord);
+        INFO("level " << level);
+        CHECK(kept == volume.get_boundary_face(face_direction::neg_x).rows);
+    }
+}
+
 TEST_CASE("columns are placed from the viewer outwards", "[world][grid]") {
     constexpr int32 wide_view = 5;
 

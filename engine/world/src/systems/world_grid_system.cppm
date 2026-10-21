@@ -124,6 +124,9 @@ private:
         std::vector<vec2i> pending_requests;
         std::unordered_map<vec2i, std::unique_ptr<gen_column>> staged_columns;
         std::vector<vec2i> ready_columns;
+        std::optional<vec2i> integrating;
+        std::optional<int32> faced_through;
+        uint64 faced_since = 0;
     };
 
     auto seat_fixtures_() -> void;
@@ -131,6 +134,8 @@ private:
     auto process_dirty_entities_() -> bool;
     auto stage_completed_columns_(column_layer& layer) -> void;
     auto integrate_completed_columns_(column_layer& layer) -> void;
+    [[nodiscard]] auto next_column_to_integrate_(column_layer& layer) -> std::optional<vec2i>;
+    auto refill_edited_sides_(column_layer& layer, gen_column& column) -> void;
     [[nodiscard]] auto column_available_(column_layer& layer, vec2i coord) const -> bool;
     [[nodiscard]] auto column_ready_(column_layer& layer, vec2i coord) const -> bool;
     [[nodiscard]] auto within_draw_(const column_layer& layer, vec2i coord) const -> bool;

@@ -303,65 +303,118 @@ auto world_grid_system::model_at_(
     return data != nullptr ? data->volume->shared_voxels().get() : nullptr;
 }
 
+auto world_grid_system::next_column_to_integrate_(
+    column_layer& layer
+) -> std::optional<vec2i> {
+    if (layer.ready_columns.empty()) {
+        return std::nullopt;
+    }
+    // см. docs/world.md#путь-колонки
+    const auto nearest = std::ranges::min_element(
+        layer.ready_columns, {}, [&layer](vec2i at) -> int64 {
+            const vec2i away = at - layer.camera_column;
+            return (int64{away.x} * away.x) + (int64{away.y} * away.y);
+        }
+    );
+    const auto coord = *nearest;
+    *nearest         = layer.ready_columns.back();
+    layer.ready_columns.pop_back();
+    return coord;
+}
+
+auto world_grid_system::refill_edited_sides_(
+    column_layer& layer, gen_column& column
+) -> void {
+    const auto changes = layer.grid->occupancy_changes_since(layer.faced_since);
+    auto& chunks       = column.get_all_chunk_data();
+
+    if (!changes) {
+        for (auto& [y, cd] : chunks) {
+            for (const face_direction face : all_face_directions) {
+                static_cast<void>(fill_face_(layer, *cd.volume, cd.coord, face));
+            }
+        }
+        return;
+    }
+
+    const vec2i own = column.get_coord();
+    for (const occupancy_change& change : *changes) {
+        for (const face_direction face : all_face_directions) {
+            const vec3i step = offset_of(face);
+            if (step.y != 0 || change.chunk.x != own.x + step.x || change.chunk.z != own.y + step.z) {
+                continue;
+            }
+            if (auto* cd = column.get_chunk_data(change.chunk.y)) {
+                static_cast<void>(fill_face_(layer, *cd->volume, cd->coord, face));
+            }
+        }
+    }
+}
+
+// см. docs/world.md#интеграция-колонки-по-шагам
 auto world_grid_system::integrate_completed_columns_(
     column_layer& layer
 ) -> void {
-    static constexpr int32 max_columns_per_frame = 1;
+    static constexpr float32 own_ms = 0.15F;
+
+    budget_slice slice{world_->resource<frame_budget>(), own_ms};
 
     float32 boundary_from_total = 0.0f;
     float32 chunk_create_total  = 0.0f;
-    int32 processed_columns     = 0;
 
-    while (processed_columns < max_columns_per_frame && !layer.ready_columns.empty()) {
-        // см. docs/world.md#путь-колонки
-        const auto nearest = std::ranges::min_element(
-            layer.ready_columns, {}, [&layer](vec2i at) -> int64 {
-                const vec2i away = at - layer.camera_column;
-                return (int64{away.x} * away.x) + (int64{away.y} * away.y);
+    while (!slice.exhausted()) {
+        if (!layer.integrating) {
+            layer.integrating   = next_column_to_integrate_(layer);
+            layer.faced_through = std::nullopt;
+            layer.faced_since   = layer.grid->occupancy_serial();
+            if (!layer.integrating) {
+                break;
             }
-        );
-        const auto coord = *nearest;
-        *nearest         = layer.ready_columns.back();
-        layer.ready_columns.pop_back();
-
-        const auto it = layer.staged_columns.find(coord);
-        if (it == layer.staged_columns.end()) {
-            continue;
         }
 
-        if (!within_draw_(layer, coord)) {
+        const vec2i coord = *layer.integrating;
+        const auto it     = layer.staged_columns.find(coord);
+        if (it == layer.staged_columns.end() || !within_draw_(layer, coord)) {
+            layer.integrating.reset();
             continue;
         }
-
         if (!column_ready_(layer, coord)) {
             it->second->set_phase(column_phase::terrain);
+            layer.integrating.reset();
             continue;
         }
 
-        boundary_from_total += measure_ms([&] -> auto {
-            for (auto& [y, cd] : it->second->get_all_chunk_data()) {
+        auto& chunks    = it->second->get_all_chunk_data();
+        const auto next = layer.faced_through ? chunks.upper_bound(*layer.faced_through) : chunks.begin();
+        if (next != chunks.end()) {
+            auto& [y, cd] = *next;
+            boundary_from_total += measure_ms([&] -> auto {
                 for (const face_direction face : all_face_directions) {
                     static_cast<void>(fill_face_(layer, *cd.volume, cd.coord, face));
                 }
-            }
-        });
+            });
+            layer.faced_through = y;
+            slice.done_one();
+            continue;
+        }
+
+        boundary_from_total += measure_ms([&] -> auto { refill_edited_sides_(layer, *it->second); });
 
         auto col = std::move(it->second);
         layer.staged_columns.erase(it);
+        layer.integrating.reset();
 
         std::vector<int32> y_levels;
-
         for (auto& [y, cd] : col->get_all_chunk_data()) {
             chunk_create_total += measure_ms([&] -> auto {
                 layer.grid->place_chunk(cd.coord, std::move(cd.volume));
             });
-
             y_levels.push_back(y);
         }
 
         std::sort(y_levels.begin(), y_levels.end());
         layer.grid->register_column(coord, std::move(y_levels));
-        ++processed_columns;
+        slice.done_one();
     }
 
     stats_.boundary_from_ms = boundary_from_total;
@@ -551,6 +604,7 @@ auto world_grid_system::clear_grid_transient_state_(
     layer.pending_requests.clear();
     layer.staged_columns.clear();
     layer.ready_columns.clear();
+    layer.integrating.reset();
     layer.active_columns         = {};
     layer.pending_active_columns = {};
 }
