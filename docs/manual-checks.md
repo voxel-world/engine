@@ -545,3 +545,10 @@ testbed `physics-pile`. Панель Things в арене: вместо прох
       скелетов и стояние на голове — без изменений.
 - [ ] Debug Tool, панель систем, `physics`: строки `entity_col`, `query`,
       `resolve` исчезли, `steps` на месте.
+
+## `451bb4c` gfx: show one draw call counter in the debug window
+
+- [ ] Отладочное окно (CTRL+F12) в `testbed` и в арене: под памятью одна строка
+      `draw calls N`, строки `world calls drawing` больше нет.
+- [ ] Отчёт `testbed --pipeline-stats` по-прежнему печатает
+      `world_calls_drawing_per_frame` и `commands_drawn_per_frame`.
