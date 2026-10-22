@@ -38,8 +38,21 @@ auto testbed_app::render_ui() -> void {
     }
 
     float speed = camera_controller_->get_camera_speed();
-    if (ImGui::SliderFloat("Speed", &speed, 1.0f, 5000.0f, "%.0f")) {
+    if (ImGui::SliderFloat("Speed", &speed, 1.0f, 10000.0f, "%.0f")) {
         camera_controller_->set_camera_speed(speed);
+    }
+
+    // см. docs/world.md#прибор-подгрузки
+    bool holes = streaming_.wanted();
+    if (ImGui::Checkbox("Loading holes", &holes)) {
+        streaming_.set_wanted(holes);
+    }
+    if (holes) {
+        const auto& seen = streaming_.last();
+        ImGui::Text(
+            "%u columns, %u chunks, nearest %.1f", seen.missing_columns, seen.unwritten_chunks,
+            seen.nearest_columns.value_or(0.0f)
+        );
     }
 
     if (ImGui::CollapsingHeader("Controls")) {

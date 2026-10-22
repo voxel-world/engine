@@ -25,6 +25,12 @@ using namespace ::vw::plat;
 export namespace vw::gfx {
 
 
+struct mesh_backlog {
+    std::span<const entity> waiting;
+    std::span<const entity> meshing;
+    std::span<const entity> writing;
+};
+
 struct frame_capture_request {
     bool with_interface = false;
     bool with_overlays  = false;
@@ -187,6 +193,19 @@ public:
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& { return mesh_pool_; }
     [[nodiscard]] auto get_mesh_pool() const -> const mesh_pool& { return mesh_pool_; }
+
+    // см. docs/world.md#прибор-подгрузки
+    [[nodiscard]] auto get_mesh_backlog() const -> mesh_backlog {
+        return {
+            .waiting = changed_model_entities_,
+            .meshing = pending_mesh_entities_,
+            .writing = combined_buffer_pool_->meshes_to_write(),
+        };
+    }
+
+    [[nodiscard]] auto holds_mesh(entity ent) const -> bool {
+        return combined_buffer_pool_->holds_mesh(ent);
+    }
 
     auto set_chunk_cull_enabled(bool enabled) -> void {
         combined_buffer_pool_->set_chunk_cull_enabled(enabled);

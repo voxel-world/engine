@@ -107,6 +107,14 @@ public:
 
     [[nodiscard]] auto get_stats() const -> const combined_buffer_pool_stats&;
 
+    [[nodiscard]] auto holds_mesh(entity ent) const -> bool {
+        return entity_buffer_infos_.has(ent);
+    }
+
+    [[nodiscard]] auto meshes_to_write() const -> std::span<const entity> {
+        return mesh_pending_entities_;
+    }
+
     auto set_chunk_cull_enabled(bool enabled) -> void {
         chunk_cull_enabled_ = enabled;
     }

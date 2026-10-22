@@ -22,9 +22,11 @@ testbed_app::testbed_app(
     , lod_distance_{args.real("--lod-distance", ecs::lod_base_chunks_behind_fog(view_distance_))}
     , lod_level_{args.text("--lod-level") ? args.integer("--lod-level", 0) : -1}
     , benching_{args.flag("--bench")}
+    , fly_speed_{args.real("--fly-speed", 10000.0f)}
     , quit_after_seconds_{args.real("--quit-after", 0.0f)}
     , clusters_{args.flag("--cluster-stats"), args.count("--verify-lights", 0)}
-    , pipeline_{args.flag("--pipeline-stats") || args.text("--occlusion") == "check"} {
+    , pipeline_{args.flag("--pipeline-stats") || args.text("--occlusion") == "check"}
+    , streaming_{args.flag("--streaming-stats")} {
     if (const auto shot = args.text("--shot")) {
         shot_path_ = std::filesystem::path{*shot};
     }
@@ -188,6 +190,9 @@ testbed_app::testbed_app(
 
     scene_ = make_scene(*this);
     rig_   = make_camera ? make_camera(*this) : scene_camera_();
+    if (rig_->name() == "fly") {
+        streaming_.set_wanted(true);
+    }
 }
 
 auto testbed_app::scene_camera_() -> std::unique_ptr<camera_rig> {
@@ -258,6 +263,10 @@ auto testbed_app::render(
     scene_->tick(delta_time);
     clusters_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
     pipeline_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
+    streaming_.collect(
+        get_engine().get_renderer(), get_engine().get_world(), get_engine().get_camera(),
+        *generator_, view_distance_, !benching_ || bench_ready_
+    );
     tick_day_night_(delta_time);
 
     const auto cam_pos = get_engine().get_camera().get_position();
@@ -333,6 +342,7 @@ auto testbed_app::collect_report(gfx::report& out) const -> void {
     scene_->collect_report(out);
     clusters_.collect_report(out);
     pipeline_.collect_report(out);
+    streaming_.collect_report(out);
 
     const auto& parts = get_engine().get_renderer().get_shading_parts();
     out.section("shading parts")

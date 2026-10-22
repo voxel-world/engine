@@ -50,6 +50,29 @@ private:
     uint64 frame_ = 0;
 };
 
+// см. docs/world.md#прибор-подгрузки
+class fly_rig final : public camera_rig {
+public:
+    using camera_rig::camera_rig;
+
+    [[nodiscard]] auto name() const -> std::string_view override {
+        return "fly";
+    }
+
+    auto drive(const camera_hint& hint, float32 delta_time) -> void override;
+
+private:
+    static constexpr float32 clearance          = 1200.0f;
+    static constexpr int32 columns_ahead        = 4;
+    static constexpr float32 climbs_per_second  = 4.0f;
+
+    [[nodiscard]] auto ground_ahead_(float32 x, float32 z) const -> std::optional<float32>;
+
+    std::optional<std::chrono::steady_clock::time_point> last_;
+    std::optional<float32> height_;
+    float32 travelled_ = 0.0f;
+};
+
 class orbit_rig final : public camera_rig {
 public:
     using camera_rig::camera_rig;

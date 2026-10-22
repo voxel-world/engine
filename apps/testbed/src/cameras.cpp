@@ -2,6 +2,7 @@ module vw.testbed;
 
 import std;
 import vw.core;
+import vw.world;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -38,10 +39,11 @@ constexpr auto entry_for(std::string_view name) -> camera_entry {
             }};
 }
 
-const std::array<camera_entry, 8> camera_table{{
+const std::array<camera_entry, 9> camera_table{{
     entry_for<parked_rig>("parked"),
     entry_for<spin_rig>("spin"),
     entry_for<walk_rig>("walk"),
+    entry_for<fly_rig>("fly"),
     entry_for<orbit_rig>("orbit"),
     entry_for<cave_rig>("cave"),
     entry_for<rise_rig>("rise"),
@@ -83,6 +85,52 @@ auto walk_rig::drive(
         from.z,
     });
     camera.set_rotation(hint.pitch, 90.0f);
+}
+
+auto fly_rig::drive(
+    const camera_hint& hint, float32
+) -> void {
+    const auto now     = std::chrono::steady_clock::now();
+    const float32 real = last_ ? std::chrono::duration<float32>(now - *last_).count() : 0.0f;
+    last_              = now;
+
+    if (stand().is_bench_ready()) {
+        travelled_ += stand().fly_speed() * real;
+    }
+
+    const auto from = eye(stand(), hint);
+    const float32 x = from.x + travelled_;
+
+    const auto cleared   = [](float32 ground) -> float32 { return ground + clearance; };
+    const float32 wanted = ground_ahead_(x, from.z)
+                               .transform(cleared)
+                               .value_or(height_.value_or(from.y + clearance));
+    height_ = height_ ? *height_ + ((wanted - *height_) * std::min(1.0f, real * climbs_per_second))
+                      : wanted;
+
+    auto& camera = stand().camera();
+    camera.set_position({x, *height_, from.z});
+    camera.set_rotation(hint.pitch, 90.0f);
+}
+
+auto fly_rig::ground_ahead_(
+    float32 x, float32 z
+) const -> std::optional<float32> {
+    const auto scale    = static_cast<float32>(stand().world_units_per_voxel());
+    const auto voxel_x  = static_cast<int32>(std::floor(x / scale));
+    const auto voxel_z  = static_cast<int32>(std::floor(z / scale));
+
+    std::optional<int32> highest;
+    for (int32 ahead = 0; ahead <= columns_ahead; ++ahead) {
+        const auto surface =
+            stand().terrain().surface_height_at(voxel_x + (ahead * ecs::chunk::size), voxel_z);
+        if (surface) {
+            highest = highest ? std::max(*highest, *surface) : *surface;
+        }
+    }
+    return highest.transform([scale](int32 voxels) -> float32 {
+        return static_cast<float32>(voxels) * scale;
+    });
 }
 
 auto cave_rig::find_pocket_() const -> std::optional<vec3f> {

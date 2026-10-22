@@ -12,6 +12,7 @@ import :args;
 import :camera;
 import :probes.clusters;
 import :probes.pipeline;
+import :probes.streaming;
 import :scene;
 
 export namespace vw::testbed {
@@ -114,6 +115,10 @@ public:
         return benching_;
     }
 
+    [[nodiscard]] auto fly_speed() const -> float32 {
+        return fly_speed_;
+    }
+
     auto drop_emitter(matter id, int32 radius) -> void;
 
 private:
@@ -171,11 +176,13 @@ private:
     bool benching_            = false;
     bool skips_fog_           = false;
 
+    float32 fly_speed_          = 10000.0f;
     float32 quit_after_seconds_ = 0.0f;
     float32 run_seconds_        = 0.0f;
 
     cluster_probe clusters_;
     pipeline_probe pipeline_;
+    streaming_probe streaming_;
 
     std::optional<std::filesystem::path> shot_path_;
     std::optional<float32> pitch_;
