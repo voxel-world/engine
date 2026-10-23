@@ -104,9 +104,12 @@ auto testbed_app::try_place_camera() -> void {
 }
 
 [[nodiscard]] auto testbed_app::streaming_settled() const -> bool {
-    const auto& stats = get_engine().get_world().system<ecs::world_grid_system>().get_stats();
+    const auto& stats    = get_engine().get_world().system<ecs::world_grid_system>().get_stats();
+    const auto& renderer = get_engine().get_renderer();
+    const auto backlog   = renderer.get_mesh_backlog();
     return stats.pending_count == 0 && stats.ready_count == 0 &&
-           get_engine().get_renderer().get_mesh_pool().get_pending_count() == 0;
+           renderer.get_mesh_pool().get_pending_count() == 0 && backlog.waiting.empty() &&
+           backlog.meshing.empty() && backlog.writing.empty();
 }
 
 }  // namespace vw::testbed

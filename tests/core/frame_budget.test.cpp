@@ -7,7 +7,7 @@ import vw.core;
 using namespace vw;
 
 TEST_CASE("a budget nobody started never runs out", "[core][budget]") {
-    const frame_budget budget;
+    frame_budget budget;
     REQUIRE(budget.has_time());
 
     budget_slice slice{budget, 1000.0F};
@@ -55,4 +55,47 @@ TEST_CASE("starting the budget again gives the next frame its time back", "[core
 
     budget.start(1000.0F);
     REQUIRE(budget.has_time());
+}
+
+TEST_CASE("a slice charges the frame for the time it worked", "[core][budget]") {
+    frame_budget budget;
+    budget.start(1000.0F);
+    {
+        budget_slice slice{budget, 1000.0F};
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        slice.done_one();
+    }
+    REQUIRE(budget.spent_ms() >= 2.0F);
+    REQUIRE(budget.has_time());
+}
+
+TEST_CASE("time between slices is not loading work", "[core][budget]") {
+    frame_budget budget;
+    budget.start(5.0F);
+    {
+        budget_slice slice{budget, 1000.0F};
+        slice.done_one();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+    budget_slice later{budget, 1000.0F};
+    later.done_one();
+    REQUIRE(budget.has_time());
+    REQUIRE_FALSE(later.exhausted());
+}
+
+TEST_CASE("a later slice only gets what earlier ones left", "[core][budget]") {
+    frame_budget budget;
+    budget.start(2.0F);
+    {
+        budget_slice slice{budget, 1000.0F};
+        std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        slice.done_one();
+    }
+    REQUIRE_FALSE(budget.has_time());
+
+    budget_slice later{budget, 1000.0F};
+    REQUIRE_FALSE(later.exhausted());
+    later.done_one();
+    REQUIRE(later.exhausted());
 }

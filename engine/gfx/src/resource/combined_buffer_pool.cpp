@@ -247,38 +247,37 @@ auto combined_buffer_pool::update_meshes_(
             const auto diff = world.get<spatial_component>(ent).get_bounds().center() - camera_pos;
             dist_sq = (diff.x * diff.x) + (diff.y * diff.y) + (diff.z * diff.z);
         }
-        sort_keys_.emplace_back(dist_sq, ent);
-    }
-
-    std::ranges::sort(sort_keys_, {}, &std::pair<float32, entity>::first);
-
-    entities_to_process_.clear();
-    entities_to_process_.reserve(sort_keys_.size());
-    for (const auto& [dist_sq, ent] : sort_keys_) {
-        entities_to_process_.push_back(ent);
+        sort_keys_.push_back(
+            {.held = entity_buffer_infos_.has(ent), .dist_sq = dist_sq, .ent = ent}
+        );
     }
 
     // см. docs/rendering.md#бюджет-заливки-во-времени
-    constexpr float32 write_ms = 0.15F;
+    constexpr float32 write_ms         = 0.15F;
+    constexpr std::size_t write_window = 64;
 
     const uint32 max_mesh_writes = mesh_write_budget();
     uint32 mesh_writes           = 0;
     budget_slice slice{world.resource<frame_budget>(), write_ms};
+    stats_.meshes_placed    = 0;
+    stats_.meshes_rewritten = 0;
 
-    merge_buffer_.clear();
-    merge_buffer_.reserve(entities_to_process_.size());
+    settled_entities_.clear();
     uploaded_models_.clear();
 
-    for (std::size_t i = 0; i < entities_to_process_.size(); ++i) {
-        entity ent = entities_to_process_[i];
-
+    std::size_t ordered = 0;
+    for (std::size_t i = 0; i < sort_keys_.size(); ++i) {
         if (mesh_writes >= max_mesh_writes || slice.exhausted()) {
-            merge_buffer_.insert(
-                merge_buffer_.end(),
-                entities_to_process_.begin() + static_cast<std::ptrdiff_t>(i),
-                entities_to_process_.end());
             break;
         }
+        if (i == ordered) {
+            ordered = i == 0 ? std::min(sort_keys_.size(), write_window) : sort_keys_.size();
+            std::partial_sort(
+                sort_keys_.begin() + static_cast<std::ptrdiff_t>(i),
+                sort_keys_.begin() + static_cast<std::ptrdiff_t>(ordered), sort_keys_.end()
+            );
+        }
+        const entity ent = sort_keys_[i].ent;
 
         const bool has_model     = world.has<model_component>(ent);
         const bool has_transform = world.has<transform_component>(ent);
@@ -293,12 +292,12 @@ auto combined_buffer_pool::update_meshes_(
                 }
                 entity_buffer_infos_.remove(ent);
             }
+            settled_entities_.push_back(ent);
             continue;
         }
 
         const auto& model_comp = world.get<model_component>(ent);
         if (!model_comp.has_model()) {
-            merge_buffer_.push_back(ent);
             continue;
         }
 
@@ -306,7 +305,6 @@ auto combined_buffer_pool::update_meshes_(
         const int32 step = entity_lod_step(model_comp);
         auto mesh_ptr    = pool.get(model_id, step);
         if (!mesh_ptr) {
-            merge_buffer_.push_back(ent);
             continue;
         }
 
@@ -315,6 +313,7 @@ auto combined_buffer_pool::update_meshes_(
         const auto quad_count = static_cast<uint32>(mesh_ptr->quads.size());
 
         if (quad_count == 0) {
+            settled_entities_.push_back(ent);
             continue;
         }
 
@@ -332,6 +331,7 @@ auto combined_buffer_pool::update_meshes_(
             ent_bounds = world.get<spatial_component>(ent).get_bounds();
         }
 
+        const bool replacing = sort_keys_[i].held;
         if (auto* existing = entity_buffer_infos_.get(ent)) {
             auto& buffer_info = *existing;
             auto& buffer      = buffers_[buffer_info.buffer_index];
@@ -340,7 +340,6 @@ auto combined_buffer_pool::update_meshes_(
                 const auto& ent_alloc = buffer->get_allocation(key_of(ent));
                 if (ent_alloc.key == mesh_key_of(model_id, mesh_ptr->lod_step)) {
                     if (staging_.available() < mesh_staging_cost) {
-                        merge_buffer_.push_back(ent);
                         continue;
                     }
                     buffer->write_mesh(model_id, *mesh_ptr);
@@ -359,13 +358,14 @@ auto combined_buffer_pool::update_meshes_(
                     touched_bounds_.push_back(ent_bounds);
                     buffer_info.bounds = ent_bounds;
                     ++mesh_writes;
+                    ++stats_.meshes_rewritten;
+                    settled_entities_.push_back(ent);
                     slice.done_one();
                     continue;
                 }
             }
 
             if (staging_.available() < mesh_staging_cost) {
-                merge_buffer_.push_back(ent);
                 continue;
             }
 
@@ -376,7 +376,6 @@ auto combined_buffer_pool::update_meshes_(
                 rewrite_swapped_(world, buffer_info.buffer_index, entity_of(*swapped));
             }
         } else if (staging_.available() < mesh_staging_cost) {
-            merge_buffer_.push_back(ent);
             continue;
         }
 
@@ -406,11 +405,15 @@ auto combined_buffer_pool::update_meshes_(
         );
         touched_bounds_.push_back(ent_bounds);
         ++mesh_writes;
+        ++(replacing ? stats_.meshes_rewritten : stats_.meshes_placed);
+        settled_entities_.push_back(ent);
         slice.done_one();
     }
 
-    std::sort(merge_buffer_.begin(), merge_buffer_.end());
-    mesh_pending_entities_.swap(merge_buffer_);
+    std::sort(settled_entities_.begin(), settled_entities_.end());
+    std::erase_if(mesh_pending_entities_, [this](entity ent) {
+        return std::binary_search(settled_entities_.begin(), settled_entities_.end(), ent);
+    });
     stats_.mesh_pending = static_cast<uint32>(mesh_pending_entities_.size());
 
     evict_uploaded_(world, pool);
@@ -423,20 +426,26 @@ auto combined_buffer_pool::evict_uploaded_(
         return;
     }
 
-    awaited_models_.clear();
+    upload_awaited_.assign(uploaded_models_.size(), 0);
     for (entity ent : mesh_pending_entities_) {
         if (!world.has<model_component>(ent)) {
             continue;
         }
         const auto& model_comp = world.get<model_component>(ent);
-        if (model_comp.has_model()) {
-            awaited_models_.insert(model_comp.get_identity());
+        if (!model_comp.has_model()) {
+            continue;
+        }
+        const auto identity = model_comp.get_identity();
+        for (std::size_t i = 0; i < uploaded_models_.size(); ++i) {
+            if (uploaded_models_[i].first == identity) {
+                upload_awaited_[i] = 1;
+            }
         }
     }
 
-    for (const auto& [model_id, step] : uploaded_models_) {
-        if (!awaited_models_.contains(model_id)) {
-            pool.evict(model_id, step);
+    for (std::size_t i = 0; i < uploaded_models_.size(); ++i) {
+        if (upload_awaited_[i] == 0) {
+            pool.evict(uploaded_models_[i].first, uploaded_models_[i].second);
         }
     }
 }

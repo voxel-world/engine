@@ -387,7 +387,7 @@ auto grass_renderer::prepare(
     auto& visible = visible_;
     visible.clear();
     int32 refreshes = 0;
-    const auto& budget = world.resource<frame_budget>();
+    auto& budget = world.resource<frame_budget>();
     budget_slice refresh_slice{budget, refresh_ms};
     tufts_.emplace(budget, tuft_ms);
 
@@ -437,6 +437,7 @@ auto grass_renderer::prepare(
         }
     }
 
+    tufts_.reset();
     std::erase_if(chunks_, [this](const auto& item) { return item.second.seen != frame_number_; });
 
     mesh_counts_.assign(meshes_.size(), 0);

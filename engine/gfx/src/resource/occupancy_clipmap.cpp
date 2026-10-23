@@ -477,7 +477,7 @@ auto occupancy_clipmap::known_below_(vec3i chunk, int32 level) const -> uint8 {
 
 // см. docs/rendering.md#бюджет-заливки-во-времени
 auto occupancy_clipmap::pack_queued_(
-    const ecs::world_grid& grid, const frame_budget& budget, frame_state& frame
+    const ecs::world_grid& grid, frame_budget& budget, frame_state& frame
 ) -> void {
     const auto started = std::chrono::steady_clock::now();
 

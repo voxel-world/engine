@@ -61,6 +61,8 @@ struct combined_buffer_pool_stats {
 
     uint32 mesh_pending     = 0;
     uint32 transform_pending = 0;
+    uint32 meshes_placed    = 0;
+    uint32 meshes_rewritten = 0;
 
     std::vector<combined_buffer_stats> buffers;
     buffer_pool_timing_stats timing;
@@ -130,6 +132,17 @@ public:
     [[nodiscard]] auto mesh_write_budget() const -> uint32;
 
 private:
+    // см. docs/rendering.md#бюджет-заливки-во-времени
+    struct write_candidate {
+        bool held       = false;
+        float32 dist_sq = 0.0f;
+        entity ent;
+
+        [[nodiscard]] auto operator<(const write_candidate& other) const -> bool {
+            return held != other.held ? !held : dist_sq < other.dist_sq;
+        }
+    };
+
     auto get_or_create_buffer(const buffer_chunk_size& chunk_size) -> combined_buffer*;
 
     auto process_destroyed_(world_type& world) -> void;
@@ -168,10 +181,11 @@ private:
     std::vector<entity> transform_pending_entities_;
     std::vector<entity> merge_buffer_;
     std::vector<vw::spatial::aabb> touched_bounds_;
-    std::vector<std::pair<float32, entity>> sort_keys_;
+    std::vector<write_candidate> sort_keys_;
+    std::vector<entity> settled_entities_;
 
     std::vector<std::pair<vw::asset::model_identity, int32>> uploaded_models_;
-    std::unordered_set<vw::asset::model_identity> awaited_models_;
+    std::vector<uint8> upload_awaited_;
 
     bool chunk_cull_enabled_ = false;
     std::vector<std::vector<uint32>> visibility_flags_;

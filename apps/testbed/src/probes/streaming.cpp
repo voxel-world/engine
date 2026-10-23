@@ -58,6 +58,11 @@ auto streaming_probe::collect(
     meshes_meshing_.add(backlog.meshing.size());
     meshes_writing_.add(backlog.writing.size());
     occupancy_queued_.add(renderer.get_stats().occupancy.queued);
+
+    const auto& buffers = renderer.get_stats().combined_buffers;
+    meshes_placed_.add(buffers.meshes_placed);
+    meshes_rewritten_.add(buffers.meshes_rewritten);
+    write_ms_ += static_cast<float64>(buffers.timing.meshes_ms);
 }
 
 auto streaming_probe::look_(
@@ -167,6 +172,10 @@ auto streaming_probe::collect_report(
     };
     const float64 seconds =
         first_frame_ ? std::chrono::duration<float64>(last_frame_ - *first_frame_).count() : 0.0;
+    const auto per_second = [seconds](const tally& counted) -> float64 {
+        return seconds > 0.0 ? static_cast<float64>(counted.sum) / seconds : 0.0;
+    };
+    const auto written = static_cast<float64>(meshes_placed_.sum + meshes_rewritten_.sum);
 
     section
         .value("frames_with_holes_percent", 100.0 * static_cast<float64>(frames_holed_) / frames, 1)
@@ -194,7 +203,12 @@ auto streaming_probe::collect_report(
         .value("meshes_writing_per_frame", mean(meshes_writing_), 1)
         .value("meshes_writing_peak", meshes_writing_.peak)
         .value("occupancy_queued_per_frame", mean(occupancy_queued_), 1)
-        .value("occupancy_queued_peak", occupancy_queued_.peak);
+        .value("occupancy_queued_peak", occupancy_queued_.peak)
+        .value("meshes_placed_per_second", per_second(meshes_placed_), 0)
+        .value("meshes_rewritten_per_second", per_second(meshes_rewritten_), 0)
+        .value("meshes_written_peak", std::max(meshes_placed_.peak, meshes_rewritten_.peak))
+        .value("write_ms_per_frame", write_ms_ / frames, 3)
+        .value("write_us_per_mesh", written > 0.0 ? 1000.0 * write_ms_ / written : 0.0, 1);
 }
 
 }  // namespace vw::testbed

@@ -73,6 +73,9 @@ private:
     tally meshes_meshing_;
     tally meshes_writing_;
     tally occupancy_queued_;
+    tally meshes_placed_;
+    tally meshes_rewritten_;
+    float64 write_ms_ = 0.0;
 
     std::optional<vec3f> last_eye_;
     std::optional<std::chrono::steady_clock::time_point> first_frame_;
