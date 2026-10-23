@@ -63,7 +63,6 @@ public:
 
 private:
     [[nodiscard]] auto free_length_(const vec3f& from, const vec3f& to) -> float32;
-    [[nodiscard]] auto belongs_to_target_(entity ent) const -> bool;
 
     camera* camera_;
     world_type* world_;
@@ -75,8 +74,6 @@ private:
     float32 followed_height_   = 0.0f;
     bool height_known_         = false;
     entity target_;
-
-    std::vector<entity> collision_candidates_;
 };
 
 }  // namespace vw::gfx

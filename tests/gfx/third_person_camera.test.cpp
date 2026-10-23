@@ -41,8 +41,40 @@ struct stage {
         .with<ecs::hierarchy_component>()
         .with<ecs::transform_component>()
         .get_entity();
+    ecs::world_grid* grid = nullptr;
 
-    auto wall(const vec3f& centre, const vec3i& size) -> ecs::entity {
+    stage() {
+        constexpr int32 side = ecs::chunk::size;
+        auto made            = std::make_unique<ecs::world_grid>(world, 1);
+        grid                 = made.get();
+        world.system<ecs::world_grid_system>().set_grid(std::move(made));
+        auto& models = world.resource<asset::model_registry>();
+        for (int32 cz = -2; cz <= 1; ++cz) {
+            for (int32 cx = -2; cx <= 1; ++cx) {
+                for (int32 cy = -1; cy <= 0; ++cy) {
+                    auto empty = models.create_unnamed(side, side, side);
+                    static_cast<void>(grid->place_chunk(
+                        {cx, cy, cz}, std::make_shared<asset::chunk_volume>(std::move(empty))
+                    ));
+                }
+                grid->register_column({cx, cz}, {-1, 0});
+            }
+        }
+    }
+
+    auto wall(const vec3i& centre, const vec3i& size) -> void {
+        const vec3i low = centre - (size / 2);
+        static_cast<void>(grid->fill_voxels(low, low + size - vec3i{1, 1, 1}, voxels::gray[9]));
+        settle();
+    }
+
+    auto clear(const vec3i& centre, const vec3i& size) -> void {
+        const vec3i low = centre - (size / 2);
+        static_cast<void>(grid->fill_voxels(low, low + size - vec3i{1, 1, 1}, voxels::air));
+        settle();
+    }
+
+    auto model(const vec3f& centre, const vec3i& size) -> ecs::entity {
         auto model = world.resource<asset::model_registry>().create_unnamed(size.x, size.y, size.z);
         model->fill(voxels::gray[9]);
         model->set_pivot({
@@ -58,7 +90,7 @@ struct stage {
             .with<ecs::model_component>()
             .get_entity();
         world.system<ecs::model_system>().modify(ent).set_model(model);
-        world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::terrain);
+        world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::prop);
         world.system<ecs::transform_system>().modify(ent).set_position(centre);
         settle();
         return ent;
@@ -123,7 +155,7 @@ TEST_CASE("looking up does not sink the camera under the feet", "[camera][third_
 
 TEST_CASE("a wall behind stops the camera in front of its face", "[camera][third_person]") {
     stage s;
-    s.wall({0.0F, 15.0F, -28.0F}, {64, 64, 16});
+    s.wall({0, 15, -28}, {64, 64, 16});
     const float32 face = -20.0F;
 
     const vec3f eye = s.look(0.0F);
@@ -133,7 +165,7 @@ TEST_CASE("a wall behind stops the camera in front of its face", "[camera][third
 
 TEST_CASE("a ledge beside the line of sight still stops the camera", "[camera][third_person]") {
     stage s;
-    s.wall({10.0F, 15.0F, -28.0F}, {16, 64, 16});
+    s.wall({10, 15, -28}, {16, 64, 16});
     const float32 face = -20.0F;
 
     const vec3f eye = s.look(0.0F);
@@ -144,11 +176,10 @@ TEST_CASE("a ledge beside the line of sight still stops the camera", "[camera][t
 
 TEST_CASE("the camera snaps in at a wall and eases back out", "[camera][third_person]") {
     stage s;
-    const auto block = s.wall({0.0F, 15.0F, -28.0F}, {64, 64, 16});
+    s.wall({0, 15, -28}, {64, 64, 16});
     const float32 near = s.look(0.0F).z;
 
-    s.world.system<ecs::transform_system>().modify(block).set_position({0.0F, 15.0F, -500.0F});
-    s.settle();
+    s.clear({0, 15, -28}, {64, 64, 16});
 
     const float32 just_after = s.look(0.0F).z;
     CHECK(just_after < near);
@@ -163,7 +194,7 @@ TEST_CASE("the camera snaps in at a wall and eases back out", "[camera][third_pe
 
 TEST_CASE("the shoulder shift does not carry the pivot into a wall", "[camera][third_person]") {
     stage s;
-    s.wall({16.0F, 15.0F, 0.0F}, {16, 64, 128});
+    s.wall({16, 15, 0}, {16, 64, 128});
     const float32 face = 8.0F;
 
     vec3f eye{};
@@ -179,7 +210,7 @@ TEST_CASE("under a ceiling lower than the head the camera stays below it", "[cam
     stage s;
     s.rig.get_params().pivot_rise = 0.0F;
     const float32 ceiling = head_height - 2.0F;
-    s.wall({0.0F, ceiling + 8.0F, 0.0F}, {256, 16, 256});
+    s.wall({0, static_cast<int32>(ceiling) + 8, 0}, {256, 16, 256});
 
     const vec3f eye = s.look(0.0F);
 
@@ -188,10 +219,14 @@ TEST_CASE("under a ceiling lower than the head the camera stays below it", "[cam
     CHECK(eye.z < -arm * 0.25F);
 }
 
-TEST_CASE("the body the camera follows never stops its rays", "[camera][third_person]") {
+TEST_CASE(
+    "neither the body the camera follows nor a thing on the ground stops its rays",
+    "[camera][third_person]"
+) {
     stage s;
-    const auto skull = s.wall({0.0F, head_height - 2.0F, 0.0F}, {8, 4, 8});
+    const auto skull = s.model({0.0F, head_height - 2.0F, 0.0F}, {8, 4, 8});
     s.world.system<ecs::hierarchy_system>().modify(skull).set_parent(s.hero);
+    static_cast<void>(s.model({0.0F, head_height + pivot_rise, -20.0F}, {16, 16, 16}));
     s.settle();
 
     const vec3f eye = s.look(0.0F);

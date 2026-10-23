@@ -4,6 +4,7 @@ import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 import vw.platform;
 
 namespace vw::gfx {
@@ -131,49 +132,21 @@ auto third_person_camera_controller::free_length_(const vec3f& from, const vec3f
         return 0.0f;
     }
 
-    const vw::spatial::ray path{from, to};
-    constexpr spatial_layer_mask camera_mask = spatial_layer::terrain | spatial_layer::prop | spatial_layer::fixture;
-    const auto& tree = world_->system<spatial_system>();
-
     // см. docs/ENGINE.md#камера-от-третьего-лица
-    collision_candidates_.clear();
-    tree.query_all(path, collision_candidates_, camera_mask);
-    std::erase_if(collision_candidates_, [this](entity ent) { return belongs_to_target_(ent); });
-    const auto hit = tree.closest_voxel_hit(path, collision_candidates_);
+    constexpr auto camera_layers = static_cast<physics::layer_mask>(spatial_layer::fixture);
+    const auto* grid             = world_->system<world_grid_system>().grid();
+    std::optional<grid_voxels> ground;
+    if (grid != nullptr) {
+        ground.emplace(*grid);
+    }
+    const physics::voxel_field* voxels = ground ? &*ground : nullptr;
+
+    const auto& space = world_->system<physics_system>().space();
+    const auto hit    = space.cast_ray(voxels, from, to, camera_layers);
     if (!hit) {
         return whole;
     }
-
-    auto& registry      = world_->registry();
-    const mat4f placing = model_matrix(
-        registry.get<transform_component>(hit->ent), registry.get<model_component>(hit->ent)
-    );
-    const mat4f back = math::inverse_matrix(placing).value_or(math::identity_matrix());
-
-    const vec3f corner{
-        static_cast<float32>(hit->voxel_pos.x), static_cast<float32>(hit->voxel_pos.y),
-        static_cast<float32>(hit->voxel_pos.z)
-    };
-    const vw::spatial::aabb cell{.min = corner, .max = corner + vec3f{1.0f, 1.0f, 1.0f}};
-    const vw::spatial::ray inside{back * from, back * to};
-
-    float32 entered  = 0.0f;
-    const vec3f met  = inside.intersects_at(cell, entered) ? inside.point_at(entered) : cell.center();
-    const float32 to_wall = math::dot(placing * met - from, path.direction);
-
-    return math::clamp(to_wall - params_.collision_skin, 0.0f, whole);
-}
-
-auto third_person_camera_controller::belongs_to_target_(entity ent) const -> bool {
-    auto top = ent;
-    while (top != target_) {
-        const auto* links = world_->try_get<hierarchy_component>(top);
-        if (links == nullptr || !links->has_parent()) {
-            return false;
-        }
-        top = links->get_parent();
-    }
-    return true;
+    return math::clamp((hit->share * whole) - params_.collision_skin, 0.0f, whole);
 }
 
 auto third_person_camera_controller::get_params() -> third_person_camera_params& {
