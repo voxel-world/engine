@@ -10,6 +10,7 @@ target_sources(vw_physics
             src/contact/contact.cppm
             src/space/space.cppm
             src/solver/solver.cppm
+            src/walker/walker.cppm
     PRIVATE
         src/geometry/geometry.cpp
         src/voxels/voxels.cpp
@@ -19,6 +20,7 @@ target_sources(vw_physics
         src/solver/solver.cpp
         src/solver/bundles.cpp
         src/solver/touches.cpp
+        src/walker/walker.cpp
 )
 
 target_link_libraries(vw_physics PUBLIC vw_core)

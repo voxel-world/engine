@@ -6,3 +6,4 @@ export import :clock;
 export import :contact;
 export import :space;
 export import :solver;
+export import :walker;

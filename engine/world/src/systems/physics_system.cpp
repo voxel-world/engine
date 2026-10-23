@@ -20,29 +20,6 @@ auto measure_into(bool enabled, float32& sink, F&& body) -> void {
     sink += std::chrono::duration<float32>(clock::now() - started).count() * 1000.0F;
 }
 
-class solid_in_grid final {
-public:
-    explicit solid_in_grid(world_grid& grid) : grid_{&grid}, units_{grid.world_units_per_voxel()} {}
-
-    [[nodiscard]] auto operator()(int32 vx, int32 vy, int32 vz) const -> bool {
-        const vec3i at{vx * units_, vy * units_, vz * units_};
-
-        const auto coord = grid_->world_to_chunk_coord(at);
-        if (coord != cached_coord_) {
-            cached_coord_ = coord;
-            cached_chunk_ = grid_->get_chunk(coord);
-        }
-        return cached_chunk_ != nullptr &&
-               !cached_chunk_->get_voxel(grid_->world_to_local_coord(at) / units_).is_empty();
-    }
-
-private:
-    world_grid* grid_;
-    int32 units_;
-    mutable vec3i cached_coord_{std::numeric_limits<int32>::min(), 0, 0};
-    mutable chunk* cached_chunk_ = nullptr;
-};
-
 }  // namespace
 
 physics_system::physics_system(world& w)
@@ -574,18 +551,40 @@ auto physics_system::step(
             rb.frozen_     = false;
             rb.ride_probe_ = {};
 
-            const auto voxel_size =
-                static_cast<float32>(world_->system<world_grid_system>().grid()->world_units_per_voxel());
+            const grid_voxels ground{*world_->system<world_grid_system>().grid()};
             if (const auto* rider = reg.try_get<character_controller_component>(ent);
                 rider != nullptr && rider->get_leg_voxels() > 0.0f) {
-                new_position   = ride_footing_(ent, rb, col, *rider, position, dt);
+                physics::walker_state state{
+                    .position = position, .velocity = rb.velocity_, .riding = rb.grounded_
+                };
+                measure_into(detailed_active_, stats_.voxel_collision_ms, [&] {
+                    rb.ride_probe_ = physics::walk(
+                        ground, physics::walker_box{.extents = col.extents, .offset = col.offset},
+                        physics::walker_gait{
+                            .leg_voxels      = rider->get_leg_voxels(),
+                            .step_hop_voxels = rider->get_step_hop_voxels(),
+                            .rise_speed      = rider->get_ride_rise_speed(),
+                            .sink_speed      = rider->get_ride_sink_speed(),
+                            .move_speed      = rider->get_move_speed(),
+                            .lead_voxels     = rider->get_ride_lead_voxels(),
+                        },
+                        state, dt
+                    );
+                });
+                new_position = state.position;
+                rb.velocity_ = state.velocity;
+                // см. docs/ENGINE.md#опора-на-чужом-теле
+                rb.grounded_ = state.riding ||
+                    (rb.velocity_.y <= 0.0f && rests_on_body_(ent, new_position, half, col.offset));
                 rb.stepped_to_ = new_position;
                 world_->system<transform_system>().modify(ent).set_position(new_position);
                 refit_body_(ent, new_position, col);
                 continue;
             }
             const auto substeps = std::max(
-                1, static_cast<int32>(std::ceil(math::length(rb.velocity_ * dt) / (voxel_size * max_substep_voxels)))
+                1, static_cast<int32>(std::ceil(
+                       math::length(rb.velocity_ * dt) / (ground.cell_units() * physics::max_substep_voxels)
+                   ))
             );
             const float32 sub_dt = dt / static_cast<float32>(substeps);
 
@@ -594,13 +593,13 @@ auto physics_system::step(
             for (int32 sub = 0; sub < substeps; ++sub) {
                 new_position = new_position + (rb.velocity_ * sub_dt);
 
-                collision_result result{};
+                physics::box_slide slid{};
                 measure_into(detailed_active_, stats_.voxel_collision_ms, [&] {
-                    result = resolve_box_voxel(new_position + col.offset, half, rb.velocity_);
+                    slid = physics::slide_box(ground, new_position + col.offset, half, rb.velocity_);
                 });
 
-                new_position = result.resolved_position - col.offset;
-                rb.grounded_ = rb.grounded_ || result.grounded;
+                new_position = slid.centre - col.offset;
+                rb.grounded_ = rb.grounded_ || slid.grounded;
             }
             if (!rb.grounded_ && rb.velocity_.y <= 0.0f) {
                 rb.grounded_ = rests_on_body_(ent, new_position, half, col.offset);
@@ -629,209 +628,6 @@ auto physics_system::step(
     settle_walkers_();
     solver_.step(space_, &voxels, dt, {0.0f, gravity_, 0.0f});
     settle_loose_();
-}
-
-// см. docs/ENGINE.md#езда-по-опоре
-auto physics_system::ride_footing_(
-    entity ent, rigid_body_component& rb, const body_shape& col,
-    const character_controller_component& walker, const vec3f& from, float32 dt
-) -> vec3f {
-    auto& grid               = *world_->system<world_grid_system>().grid();
-    const float32 voxel_size = static_cast<float32>(grid.world_units_per_voxel());
-    const solid_in_grid solid{grid};
-
-    const vec3f half         = col.extents * 0.5f;
-    const float32 height     = col.extents.y;
-    const float32 leg        = std::min(walker.get_leg_voxels() * voxel_size, height * longest_leg_share);
-    const float32 feet_below = half.y - col.offset.y;
-    const bool may_climb     = walker.get_step_hop_voxels() > 0.0f;
-    const float32 rise       = walker.get_ride_rise_speed();
-    const float32 sink       = walker.get_ride_sink_speed();
-
-    const vec3f wish{rb.velocity_.x, 0.0f, rb.velocity_.z};
-    const float32 wish_speed = math::length(wish);
-    const float32 pace       = walker.get_move_speed() > 0.0f
-        ? std::clamp(wish_speed / walker.get_move_speed(), 0.0f, 1.0f)
-        : 0.0f;
-    const float32 lead       = walker.get_ride_lead_voxels() * voxel_size * pace;
-    const vec3f heading      = wish_speed > 1.0f ? wish * (1.0f / wish_speed) : vec3f{0.0f, 0.0f, 0.0f};
-
-    const auto under = [&](float32 x, float32 z) {
-        return footprint{
-            .x = x + col.offset.x, .z = z + col.offset.z, .half_x = half.x, .half_z = half.z
-        };
-    };
-
-    struct ground {
-        float32 stand = 0.0f;
-        float32 ride  = 0.0f;
-        bool found    = false;
-    };
-    const auto ground_at = [&](float32 x, float32 z, float32 feet) -> ground {
-        const auto here = footing_under(solid, voxel_size, under(x, z), feet, leg);
-        if (!here.found) {
-            return {};
-        }
-
-        float32 ride = here.stand;
-        if (lead <= ride_look_past) {
-            return {.stand = here.stand, .ride = ride, .found = true};
-        }
-        for (const float32 way : {1.0f, -1.0f}) {
-            if (way > 0.0f && !may_climb) {
-                continue;
-            }
-            const float32 along_x = heading.x * way;
-            const float32 along_z = heading.z * way;
-
-            std::array<float32, ride_crossings> crossings{};
-            std::size_t count = 0;
-            const auto collect = [&](float32 centre, float32 half_width, float32 along) {
-                if (std::abs(along) < 1.0e-4f) {
-                    return;
-                }
-                const float32 edge = centre + (along > 0.0f ? half_width : -half_width);
-                float32 wall       = along > 0.0f
-                    ? std::ceil((edge - ride_look_past) / voxel_size) * voxel_size
-                    : std::floor((edge + ride_look_past) / voxel_size) * voxel_size;
-                for (; count < crossings.size(); wall += along > 0.0f ? voxel_size : -voxel_size) {
-                    const float32 reached = std::max((wall - edge) / along, 0.0f);
-                    if (reached > lead) {
-                        break;
-                    }
-                    crossings[count++] = reached;
-                }
-            };
-            collect(x + col.offset.x, half.x, along_x);
-            collect(z + col.offset.z, half.z, along_z);
-
-            for (std::size_t at = 0; at < count; ++at) {
-                const float32 gone = crossings[at] + ride_look_past;
-                const auto spot    = under(x + (along_x * gone), z + (along_z * gone));
-                const auto there   = footing_under(solid, voxel_size, spot, feet, leg);
-                if (!there.found || there.stand > here.stand + leg + footing_reach_slack) {
-                    continue;
-                }
-                const float32 lifted = there.stand - (leg * crossings[at] / lead);
-                if (lifted > ride && (way < 0.0f || body_fits(solid, voxel_size, spot, there.stand + leg,
-                                                             there.stand + height))) {
-                    ride = lifted;
-                }
-            }
-        }
-        return {.stand = here.stand, .ride = ride, .found = true};
-    };
-
-    float32 x    = from.x;
-    float32 z    = from.z;
-    float32 feet = from.y - feet_below;
-    bool riding  = rb.grounded_ && rb.velocity_.y <= 0.0f;
-
-    const auto substeps = std::max(
-        1, static_cast<int32>(std::ceil(math::length(rb.velocity_ * dt) / (voxel_size * max_substep_voxels)))
-    );
-    const float32 sub_dt = dt / static_cast<float32>(substeps);
-    const auto towards   = [&](float32 now, float32 goal) {
-        return now + std::clamp(goal - now, -sink * sub_dt, rise * sub_dt);
-    };
-
-    for (int32 sub = 0; sub < substeps; ++sub) {
-        if (riding) {
-            const float32 wanted_x = rb.velocity_.x * sub_dt;
-            const float32 wanted_z = rb.velocity_.z * sub_dt;
-            const std::array<std::pair<float32, float32>, 3> tries{
-                std::pair{wanted_x, wanted_z}, std::pair{wanted_x, 0.0f}, std::pair{0.0f, wanted_z}
-            };
-
-            bool moved = false;
-            for (const auto& [move_x, move_z] : tries) {
-                if (moved || (move_x == 0.0f && move_z == 0.0f)) {
-                    continue;
-                }
-                const auto there = ground_at(x + move_x, z + move_z, feet);
-                const bool off   = !there.found || there.ride < feet - leg - ride_drop_slack;
-                const float32 stood = off ? feet : towards(feet, there.ride);
-
-                if (!off && there.stand > stood + ride_climb_slack) {
-                    continue;
-                }
-                if (!off && !may_climb && there.stand > feet + ride_climb_slack) {
-                    continue;
-                }
-                if (!body_fits(
-                        solid, voxel_size, under(x + move_x, z + move_z), stood + leg, stood + height
-                    )) {
-                    continue;
-                }
-
-                x += move_x;
-                z += move_z;
-                feet = stood;
-                if (move_x == 0.0f) {
-                    rb.velocity_.x = 0.0f;
-                }
-                if (move_z == 0.0f) {
-                    rb.velocity_.z = 0.0f;
-                }
-                riding = !off;
-                moved  = true;
-            }
-
-            if (!moved) {
-                rb.velocity_.x = 0.0f;
-                rb.velocity_.z = 0.0f;
-
-                const auto here = ground_at(x, z, feet);
-                if (!here.found || here.ride < feet - leg - ride_drop_slack) {
-                    riding = false;
-                } else {
-                    const float32 stood = towards(feet, here.ride);
-                    if (stood <= feet ||
-                        body_fits(solid, voxel_size, under(x, z), stood + leg, stood + height)) {
-                        feet = stood;
-                    }
-                }
-            }
-            rb.velocity_.y = 0.0f;
-        } else {
-            const vec3f centre{
-                x + col.offset.x + (rb.velocity_.x * sub_dt),
-                feet + half.y + (rb.velocity_.y * sub_dt),
-                z + col.offset.z + (rb.velocity_.z * sub_dt)
-            };
-
-            collision_result result{};
-            measure_into(detailed_active_, stats_.voxel_collision_ms, [&] {
-                result = resolve_box_voxel(centre, half, rb.velocity_);
-            });
-            x    = result.resolved_position.x - col.offset.x;
-            z    = result.resolved_position.z - col.offset.z;
-            feet = result.resolved_position.y - half.y;
-
-            if (result.grounded) {
-                riding         = true;
-                rb.velocity_.y = 0.0f;
-            }
-        }
-
-    }
-
-    const bool looking = riding && lead > ride_look_past;
-    const vec3f reach{heading.x * lead, 0.0f, heading.z * lead};
-    const vec3f corner{x + col.offset.x - half.x, feet - leg, z + col.offset.z - half.z};
-    rb.ride_probe_ = {
-        .ahead_corner  = corner + reach,
-        .behind_corner = corner - reach,
-        .size          = {col.extents.x, 2.0f * leg, col.extents.z},
-        .looks_ahead   = looking && may_climb,
-        .looks_behind  = looking,
-    };
-
-    // см. docs/ENGINE.md#опора-на-чужом-теле
-    const vec3f settled{x, feet + feet_below, z};
-    rb.grounded_ = riding ||
-        (rb.velocity_.y <= 0.0f && rests_on_body_(ent, settled, half, col.offset));
-    return settled;
 }
 
 auto physics_system::rests_on_body_(
@@ -956,130 +752,6 @@ auto physics_system::are_chunks_loaded(
     }
 
     return true;
-}
-
-auto physics_system::resolve_box_voxel(
-    vec3f center, const vec3f& half_extents, vec3f& velocity
-) const -> collision_result {
-    auto* grid = world_->system<world_grid_system>().grid();
-    auto vs = static_cast<float32>(grid->world_units_per_voxel());
-    auto vs_i = grid->world_units_per_voxel();
-    bool grounded = false;
-
-    vec3i cached_coord{std::numeric_limits<int32>::min(), 0, 0};
-    chunk* cached_chunk = nullptr;
-
-    const auto holds = [&](int32 vx, int32 vy, int32 vz) -> bool {
-        const vec3i world_pos{vx * vs_i, vy * vs_i, vz * vs_i};
-
-        const auto chunk_coord = grid->world_to_chunk_coord(world_pos);
-        if (chunk_coord != cached_coord) {
-            cached_coord = chunk_coord;
-            cached_chunk = grid->get_chunk(chunk_coord);
-        }
-        return cached_chunk != nullptr &&
-               !cached_chunk->get_voxel(grid->world_to_local_coord(world_pos) / vs_i).is_empty();
-    };
-
-    for (int32 iter = 0; iter < max_collision_iterations; ++iter) {
-        auto entity_min = center - half_extents;
-        auto entity_max = center + half_extents;
-
-        auto min_vx = static_cast<int32>(std::floor(entity_min.x / vs));
-        auto min_vy = static_cast<int32>(std::floor(entity_min.y / vs));
-        auto min_vz = static_cast<int32>(std::floor(entity_min.z / vs));
-        auto max_vx = static_cast<int32>(std::floor(entity_max.x / vs));
-        auto max_vy = static_cast<int32>(std::floor(entity_max.y / vs));
-        auto max_vz = static_cast<int32>(std::floor(entity_max.z / vs));
-
-        float32 min_penetration = std::numeric_limits<float32>::max();
-        vec3f push_direction{0.0f, 0.0f, 0.0f};
-        bool found_collision = false;
-
-        for (int32 vx = min_vx; vx <= max_vx; ++vx) {
-            for (int32 vy = min_vy; vy <= max_vy; ++vy) {
-                for (int32 vz = min_vz; vz <= max_vz; ++vz) {
-                    if (!holds(vx, vy, vz)) {
-                        continue;
-                    }
-
-                    auto voxel_min = vec3f{
-                        static_cast<float32>(vx) * vs,
-                        static_cast<float32>(vy) * vs,
-                        static_cast<float32>(vz) * vs
-                    };
-                    auto voxel_max = vec3f{
-                        voxel_min.x + vs,
-                        voxel_min.y + vs,
-                        voxel_min.z + vs
-                    };
-
-                    auto overlap_x = std::min(entity_max.x, voxel_max.x) - std::max(entity_min.x, voxel_min.x);
-                    auto overlap_y = std::min(entity_max.y, voxel_max.y) - std::max(entity_min.y, voxel_min.y);
-                    auto overlap_z = std::min(entity_max.z, voxel_max.z) - std::max(entity_min.z, voxel_min.z);
-
-                    if (overlap_x <= 0.0f || overlap_y <= 0.0f || overlap_z <= 0.0f) {
-                        continue;
-                    }
-
-                    auto voxel_center = (voxel_min + voxel_max) * 0.5f;
-                    auto dir = center - voxel_center;
-
-                    // см. docs/ENGINE.md#стык-вокселей-не-толкает-вбок
-                    const int32 out_x = dir.x >= 0.0f ? 1 : -1;
-                    const int32 out_y = dir.y >= 0.0f ? 1 : -1;
-                    const int32 out_z = dir.z >= 0.0f ? 1 : -1;
-
-                    const bool open_x = !holds(vx + out_x, vy, vz);
-                    const bool open_y = !holds(vx, vy + out_y, vz);
-                    const bool open_z = !holds(vx, vy, vz + out_z);
-                    const bool buried = !open_x && !open_y && !open_z;
-
-                    constexpr float32 no_way = std::numeric_limits<float32>::max();
-                    const float32 cost_x = open_x || buried ? overlap_x : no_way;
-                    const float32 cost_y = open_y || buried ? overlap_y : no_way;
-                    const float32 cost_z = open_z || buried ? overlap_z : no_way;
-
-                    vec3f push{0.0f, 0.0f, 0.0f};
-                    float32 penetration = 0.0f;
-
-                    if (cost_x <= cost_y && cost_x <= cost_z) {
-                        penetration = overlap_x;
-                        push.x      = static_cast<float32>(out_x);
-                    } else if (cost_y <= cost_x && cost_y <= cost_z) {
-                        penetration = overlap_y;
-                        push.y      = static_cast<float32>(out_y);
-                    } else {
-                        penetration = overlap_z;
-                        push.z      = static_cast<float32>(out_z);
-                    }
-
-                    if (penetration < min_penetration) {
-                        min_penetration = penetration;
-                        push_direction = push;
-                        found_collision = true;
-                    }
-                }
-            }
-        }
-
-        if (!found_collision) {
-            break;
-        }
-
-        center = center + push_direction * min_penetration;
-
-        auto vel_along_normal = math::dot(velocity, push_direction);
-        if (vel_along_normal < 0.0f) {
-            velocity = velocity - push_direction * vel_along_normal;
-        }
-
-        if (push_direction.y > 0.7f && velocity.y <= 0.0f) {
-            grounded = true;
-        }
-    }
-
-    return {center, grounded};
 }
 
 physics_system::rigid_body_modifier::rigid_body_modifier(

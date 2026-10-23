@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import vw.physics;
 import :spatial;
 
 export namespace vw::ecs {
@@ -20,20 +21,12 @@ class spatial_system;
 class transform_system;
 class world_grid_system;
 
-struct ride_probe final {
-    vec3f ahead_corner{0.0F, 0.0F, 0.0F};
-    vec3f behind_corner{0.0F, 0.0F, 0.0F};
-    vec3f size{0.0F, 0.0F, 0.0F};
-    bool looks_ahead  = false;
-    bool looks_behind = false;
-};
-
 struct rigid_body_component final {
     [[nodiscard]] auto get_model_lift() const -> float32 {
         return model_lift_;
     }
 
-    [[nodiscard]] auto get_ride_probe() const -> const ride_probe& {
+    [[nodiscard]] auto get_ride_probe() const -> const physics::ride_probe& {
         return ride_probe_;
     }
 
@@ -89,7 +82,7 @@ private:
     bool frozen_           = false;
     vec3f stepped_from_{0.0F, 0.0F, 0.0F};
     vec3f stepped_to_{0.0F, 0.0F, 0.0F};
-    ride_probe ride_probe_{};
+    physics::ride_probe ride_probe_{};
     float32 model_sink_seconds_     = 0.0F;
     float32 model_air_sink_seconds_ = 0.0F;
     float32 model_lift_limit_       = 0.0F;

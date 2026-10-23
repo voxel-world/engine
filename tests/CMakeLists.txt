@@ -118,6 +118,8 @@ add_executable(physics_tests
     physics/space.test.cpp
     physics/contact.test.cpp
     physics/solver.test.cpp
+    physics/footing.test.cpp
+    physics/walker.test.cpp
 )
 
 target_link_libraries(physics_tests PRIVATE
@@ -160,7 +162,6 @@ add_executable(world_tests
     world/column_staging.test.cpp
     world/occupancy_log.test.cpp
     world/surface.test.cpp
-    world/footing.test.cpp
     world/cover.test.cpp
     world/grass_tuft.test.cpp
     world/trees.test.cpp

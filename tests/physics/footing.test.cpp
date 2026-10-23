@@ -5,11 +5,10 @@
 import std;
 
 import vw.core;
-import vw.ecs;
-import vw.world;
+import vw.physics;
 
 using namespace vw;
-using namespace vw::ecs;
+using namespace vw::physics;
 using Catch::Approx;
 
 namespace {
@@ -35,7 +34,7 @@ auto step_along_x(int32 from_voxel, int32 rise) -> heights {
 
 }  // namespace
 
-TEST_CASE("on flat ground the body stands at the ground", "[world][footing]") {
+TEST_CASE("on flat ground the body stands at the ground", "[physics][footing]") {
     const float32 voxel = GENERATE(8.0F, 16.0F);
     const heights flat{[](int32, int32) { return 3; }};
 
@@ -46,7 +45,7 @@ TEST_CASE("on flat ground the body stands at the ground", "[world][footing]") {
     REQUIRE(seen.stand == Approx(3.0F * voxel));
 }
 
-TEST_CASE("a step counts from the moment the footprint touches it", "[world][footing]") {
+TEST_CASE("a step counts from the moment the footprint touches it", "[physics][footing]") {
     const float32 voxel = GENERATE(8.0F, 16.0F);
     const heights step  = step_along_x(4, 1);
     const float32 face  = 4.0F * voxel;
@@ -57,7 +56,7 @@ TEST_CASE("a step counts from the moment the footprint touches it", "[world][foo
     REQUIRE(footing_under(step, voxel, under(face + half + 0.5F, 0.0F), voxel, voxel).stand == Approx(voxel));
 }
 
-TEST_CASE("the edge of a cliff holds until the whole body is past it", "[world][footing]") {
+TEST_CASE("the edge of a cliff holds until the whole body is past it", "[physics][footing]") {
     const float32 voxel = GENERATE(8.0F, 16.0F);
     const heights cliff = step_along_x(4, -9);
     const float32 face  = 4.0F * voxel;
@@ -75,7 +74,7 @@ TEST_CASE("the edge of a cliff holds until the whole body is past it", "[world][
     REQUIRE_FALSE(past.found);
 }
 
-TEST_CASE("a wall is not footing, from beside it or from inside, and the body does not fit into it", "[world][footing]") {
+TEST_CASE("a wall is not footing, from beside it or from inside, and the body does not fit into it", "[physics][footing]") {
     const float32 voxel = GENERATE(8.0F, 16.0F);
     const heights wall  = step_along_x(4, 2);
     const float32 face  = 4.0F * voxel;
@@ -95,7 +94,7 @@ TEST_CASE("a wall is not footing, from beside it or from inside, and the body do
     REQUIRE(body_fits(a_step, voxel, inside, voxel, body_height));
 }
 
-TEST_CASE("a roof overhead is not footing", "[world][footing]") {
+TEST_CASE("a roof overhead is not footing", "[physics][footing]") {
     const float32 voxel = 8.0F;
     const auto bridged  = [](int32, int32 vy, int32) { return vy < 0 || vy == 6; };
 

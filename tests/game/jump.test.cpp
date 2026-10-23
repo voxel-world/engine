@@ -7,6 +7,7 @@ import std;
 import vw.core;
 import vw.asset;
 import vw.ecs;
+import vw.physics;
 import vw.world;
 import vw.game;
 
@@ -1095,7 +1096,7 @@ auto zigzag_over_bumps(uint32 seed) -> zigzag_report {
     };
     const auto stood_on = [&](const vec3f& at) {
         const float32 feet = at.y + collider.position.y - half.y;
-        return ecs::footing_under(
+        return physics::footing_under(
             solid, vs, {.x = at.x, .z = at.z, .half_x = half.x, .half_z = half.z}, feet, vs
         ).stand;
     };

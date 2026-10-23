@@ -3,6 +3,7 @@ module vw.game;
 import std;
 import vw.core;
 import vw.ecs;
+import vw.physics;
 import vw.world;
 
 namespace vw::game {
@@ -100,9 +101,9 @@ struct ground_reader final {
         const vec3f at      = centre(cell);
         const float32 leg   = std::min(walker.leg_voxels * unit, walker.height * 0.75f);
         const auto is_solid = [this](int32 x, int32 y, int32 z) { return solid(x, y, z); };
-        return ecs::body_fits(
+        return physics::body_fits(
             is_solid, unit,
-            ecs::footprint{.x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width},
+            physics::footprint{.x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width},
             at.y + leg, at.y + walker.height
         );
     }
@@ -149,9 +150,9 @@ struct ground_reader final {
             const vec3f at      = centre(from);
             const auto is_solid = [this](int32 sx, int32 sy, int32 sz) { return solid(sx, sy, sz); };
             const float32 lift  = static_cast<float32>(cell.y - from.y) * unit;
-            if (ecs::body_fits(
+            if (physics::body_fits(
                     is_solid, unit,
-                    ecs::footprint{
+                    physics::footprint{
                         .x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width
                     },
                     at.y + walker.height, at.y + walker.height + lift
@@ -181,9 +182,9 @@ struct ground_reader final {
             const vec3f at      = centre(from);
             const auto is_solid = [this](int32 x, int32 y, int32 z) { return solid(x, y, z); };
             const float32 lift  = static_cast<float32>(there->y - from.y) * unit;
-            if (!ecs::body_fits(
+            if (!physics::body_fits(
                     is_solid, unit,
-                    ecs::footprint{
+                    physics::footprint{
                         .x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width
                     },
                     at.y + walker.height, at.y + walker.height + lift
@@ -194,9 +195,9 @@ struct ground_reader final {
         if (there->y < from.y) {
             const vec3f at      = centre(*there);
             const auto is_solid = [this](int32 x, int32 y, int32 z) { return solid(x, y, z); };
-            if (!ecs::body_fits(
+            if (!physics::body_fits(
                     is_solid, unit,
-                    ecs::footprint{
+                    physics::footprint{
                         .x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width
                     },
                     at.y + walker.height, (static_cast<float32>(from.y) * unit) + walker.height
