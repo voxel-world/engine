@@ -11,6 +11,7 @@ namespace {
 
 constexpr uint32 most_sweep_steps  = 16;
 constexpr float32 thinnest_step    = 0.5f;
+constexpr auto struck_layers       = static_cast<physics::layer_mask>(ecs::spatial_layer::limb);
 
 auto between(const physics::oriented_box& before, const physics::oriented_box& now, float32 share) -> physics::oriented_box {
     physics::oriented_box mixed = now;
@@ -193,10 +194,17 @@ auto strike_system::sweep_(
         static_cast<uint32>(std::ceil(travel / thin)), 1U, most_sweep_steps
     );
 
+    const auto& space = world_->system<ecs::physics_system>().space();
+    met_bodies_.clear();
+    static_cast<void>(space.overlap(
+        nullptr, physics::upright_box(reach.min, reach.max), struck_layers, met_bodies_
+    ));
     candidates_.clear();
-    world_->system<ecs::spatial_system>().query_all(
-        reach, candidates_, ecs::spatial_layer::character | ecs::spatial_layer::prop
-    );
+    for (const physics::body_id body : met_bodies_) {
+        candidates_.push_back(ecs::physics_system::owner_entity(space.owner_of(body)));
+    }
+    std::sort(candidates_.begin(), candidates_.end());
+    candidates_.erase(std::unique(candidates_.begin(), candidates_.end()), candidates_.end());
 
     for (uint32 step = 1; step <= steps; ++step) {
         const float32 share = static_cast<float32>(step) / static_cast<float32>(steps);

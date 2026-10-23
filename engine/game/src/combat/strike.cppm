@@ -174,6 +174,7 @@ private:
 
     ecs::world* world_;
     strike_tuning tuning_;
+    std::vector<physics::body_id> met_bodies_;
     std::vector<ecs::entity> candidates_;
     std::vector<physics::oriented_box> target_boxes_;
     std::vector<strike_touch> touches_;

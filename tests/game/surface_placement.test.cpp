@@ -78,7 +78,7 @@ TEST_CASE("the game installs its systems into a world", "[game]") {
     const auto timings = w.get_extension_timings();
     const std::array<std::string_view, 23> in_tick_order{
         "surface_place", "brain", "control", "effects", "humanoid_reaction", "dodge",   "bow_moves",  "sword_moves",
-        "shield_moves",  "unarmed_moves", "humanoid", "equipment", "fighter", "outfit", "interaction", "drops", "strike", "body_push",
+        "shield_moves",  "unarmed_moves", "humanoid", "equipment", "fighter", "outfit", "interaction", "drops", "body_push", "strike",
         "projectile",
         "combat",
         "impact",
