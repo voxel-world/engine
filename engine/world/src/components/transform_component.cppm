@@ -20,6 +20,8 @@ class spatial_system;
 class transform_system;
 class world_grid_system;
 
+struct shown_transform final {};
+
 struct transform_component final {
     [[nodiscard]] auto get_local_matrix() const -> mat4f {
         if (local_dirty_) {
@@ -54,12 +56,12 @@ struct transform_component final {
     }
 
     // см. docs/ENGINE.md#положение-для-показа
-    [[nodiscard]] auto get_shown_offset() const -> const vec3f& {
-        return shown_offset_;
+    [[nodiscard]] auto get_shown_matrix() const -> const mat4f& {
+        return shown_matrix_;
     }
 
     [[nodiscard]] auto get_shown_position() const -> vec3f {
-        return transform_.get_position() + shown_offset_;
+        return shown_matrix_ * vec3f{0.0F, 0.0F, 0.0F};
     }
 
 private:
@@ -67,13 +69,18 @@ private:
     friend class transform_system;
 
     transform transform_;
-    vec3f shown_offset_{0.0F, 0.0F, 0.0F};
+    transform prior_;
+    uint64 prior_tick_ = 0;
+    uint64 snap_tick_  = 0;
 
     mutable mat4f local_matrix_;
     mutable bool local_dirty_ = true;
 
     mutable mat4f world_matrix_;
     mutable bool world_dirty_ = true;
+
+    mat4f shown_matrix_ = math::identity_matrix();
+    uint32 shown_stamp_ = 0;
 
     uint32 subtree_stamp_ = 0;
 };

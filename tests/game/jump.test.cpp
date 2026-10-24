@@ -418,7 +418,7 @@ TEST_CASE("a roll carries the body two heights and turns it over once", "[game][
 }
 
 TEST_CASE(
-    "the roll centre moves smoothly from tick to tick when frames outpace them", "[game][dodge]"
+    "the shown roll centre moves smoothly when frames outpace the tick", "[game][dodge]"
 ) {
     grounded_world g{1.0F / 240.0F};
     REQUIRE(g.settle());
@@ -432,19 +432,29 @@ TEST_CASE(
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
     std::vector<float32> heights;
+    std::vector<float32> stepped;
+    const vec3f pivot{0.0F, tuning.dodge().roll_pivot_height, 0.0F};
+    const ecs::entity pose  = state.body().get_pose();
+    const ecs::entity above = g.world.get<ecs::hierarchy_component>(pose).get_parent();
     for (int32 tail = 0; tail < 24; tail += state.dodge().is_rolling() ? 0 : 1) {
-        g.next_tick();
-        const auto& placed   = g.world.get<ecs::transform_component>(state.body().get_pose());
-        const auto turn      = placed.get_rotation();
-        const float32 cosine = 1.0F - 2.0F * turn.x * turn.x;
-        heights.push_back(placed.get_position().y + tuning.dodge().roll_pivot_height * cosine);
+        g.tick();
+        const auto& placed = g.world.get<ecs::transform_component>(pose);
+        const auto back    = math::inverse_matrix(
+            g.world.get<ecs::transform_component>(above).get_shown_matrix()
+        );
+        REQUIRE(back.has_value());
+        heights.push_back((*back * placed.get_shown_matrix() * pivot).y);
+        stepped.push_back((placed.get_local_matrix() * pivot).y);
     }
-    float32 worst = 0.0F;
-    for (std::size_t i = 2; i < heights.size(); ++i) {
-        worst = std::max(worst, std::abs(heights[i] - 2.0F * heights[i - 1] + heights[i - 2]));
-    }
-    constexpr float32 frames_per_tick = 4.0F;
-    REQUIRE(worst < 0.2F * frames_per_tick * frames_per_tick);
+    const auto sharpest = [](const std::vector<float32>& curve) {
+        float32 worst = 0.0F;
+        for (std::size_t i = 2; i < curve.size(); ++i) {
+            worst = std::max(worst, std::abs(curve[i] - 2.0F * curve[i - 1] + curve[i - 2]));
+        }
+        return worst;
+    };
+    REQUIRE(sharpest(stepped) > 0.6F);
+    REQUIRE(sharpest(heights) < sharpest(stepped) / 3.0F);
 }
 
 TEST_CASE("a roll is invulnerable for the window its clip marks", "[game][dodge]") {

@@ -50,6 +50,7 @@ auto physics_system::update(
 
     step(delta_time);
     ++stats_.step_count;
+    ease_model_descent_(delta_time);
 
     stats_.step_ms = std::chrono::duration<float32>(clock::now() - step_start).count() * 1000.0f;
 }
@@ -659,39 +660,26 @@ auto physics_system::rests_on_body_(
     return false;
 }
 
-// см. docs/ENGINE.md#положение-для-показа
-auto physics_system::show_between_steps(float32 frame_seconds) -> void {
-    if (!world_->system<world_grid_system>().grid()) {
-        return;
-    }
-
-    const float32 into_step = world_->into_tick();
-    const float32 behind    = 1.0f - into_step;
-
+// см. docs/ENGINE.md#модель-опускается-мягче-тела
+auto physics_system::ease_model_descent_(float32 seconds_passed) -> void {
     auto& reg        = world_->registry();
     auto& transforms = world_->system<transform_system>();
     const auto voxel = static_cast<float32>(
         world_->system<world_grid_system>().grid()->world_units_per_voxel()
     );
+    const float32 longest = transform_system::longest_shown_step * voxel;
 
     for (auto [ent, rb, tc] : reg.view<rigid_body_component, transform_component>()) {
         const vec3f back = rb.stepped_from_ - rb.stepped_to_;
 
         const bool moved_by_hand = tc.get_position() != rb.stepped_to_;
-        const bool too_far =
-            math::dot(back, back) > (longest_shown_step * voxel) * (longest_shown_step * voxel);
+        const bool too_far       = math::dot(back, back) > longest * longest;
+        const bool held          = moved_by_hand || too_far || rb.frozen_;
 
-        const bool held    = moved_by_hand || too_far || rb.frozen_;
-        const vec3f offset = held ? vec3f{0.0f, 0.0f, 0.0f} : back * behind;
-        if (tc.get_shown_offset() != offset) {
-            transforms.modify(ent).set_shown_offset(offset);
-        }
-
-        // см. docs/ENGINE.md#модель-опускается-мягче-тела
         float32 lift = 0.0f;
         if (rb.model_sink_seconds_ > 0.0f &&
             reg.try_get<transform_component>(rb.model_node_) != nullptr) {
-            const float32 shown = tc.get_position().y + offset.y;
+            const float32 shown = tc.get_position().y;
             if (!rb.model_height_known_ || held) {
                 rb.model_height_       = shown;
                 rb.model_height_known_ = true;
@@ -699,7 +687,7 @@ auto physics_system::show_between_steps(float32 frame_seconds) -> void {
                 const float32 seconds =
                     rb.grounded_ ? rb.model_sink_seconds_ : rb.model_air_sink_seconds_;
                 const float32 closer =
-                    seconds > 0.0f ? 1.0f - std::exp(-frame_seconds / seconds) : 1.0f;
+                    seconds > 0.0f ? 1.0f - std::exp(-seconds_passed / seconds) : 1.0f;
                 rb.model_height_ += (shown - rb.model_height_) * closer;
                 rb.model_height_ =
                     std::clamp(rb.model_height_, shown, shown + rb.model_lift_limit_);

@@ -12,6 +12,12 @@ template <typename C>
     requires (std::same_as<C, transform_component> || std::same_as<C, spatial_component>)
 auto transform_system::on_add(entity e) -> void {
     world_->registry().request_change<transform_component>(e);
+    if constexpr (std::same_as<C, transform_component>) {
+        if (auto* comp = world_->registry().try_get<transform_component>(e)) {
+            comp->prior_tick_ = 0;
+            snapped_.push_back(e);
+        }
+    }
 }
 
 transform_system::transform_modifier::transform_modifier(
@@ -27,9 +33,29 @@ auto transform_system::modify(
     return transform_modifier(this, ent);
 }
 
+// см. docs/ENGINE.md#положение-для-показа
+auto transform_system::transform_modifier::remember_() -> void {
+    const world& w = *system_->world_;
+    if (!w.is_ticking()) {
+        return;
+    }
+    const uint64 tick = w.tick_count();
+    if (comp_->prior_tick_ != tick && comp_->snap_tick_ != tick) {
+        comp_->prior_      = comp_->transform_;
+        comp_->prior_tick_ = tick;
+        system_->touched_.push_back(entity_);
+    }
+}
+
 auto transform_system::transform_modifier::moved_(
     bool local
 ) -> transform_modifier& {
+    const world& w = *system_->world_;
+    if (!w.is_ticking() || !local) {
+        comp_->prior_tick_ = 0;
+        comp_->snap_tick_  = w.is_ticking() ? w.tick_count() : 0;
+        system_->snapped_.push_back(entity_);
+    }
     comp_->local_dirty_ = comp_->local_dirty_ || local;
     comp_->world_dirty_ = true;
     system_->world_->registry().request_change<transform_component>(entity_);
@@ -43,6 +69,7 @@ auto transform_system::transform_modifier::set_position(
     if (comp_ == nullptr) {
         return *this;
     }
+    remember_();
     comp_->transform_.set_position(position);
     return moved_(true);
 }
@@ -53,6 +80,7 @@ auto transform_system::transform_modifier::set_rotation(
     if (comp_ == nullptr) {
         return *this;
     }
+    remember_();
     comp_->transform_.set_rotation(rotation);
     return moved_(true);
 }
@@ -63,6 +91,7 @@ auto transform_system::transform_modifier::set_rotation_euler(
     if (comp_ == nullptr) {
         return *this;
     }
+    remember_();
     comp_->transform_.set_rotation_euler(euler);
     return moved_(true);
 }
@@ -73,6 +102,7 @@ auto transform_system::transform_modifier::set_scale(
     if (comp_ == nullptr) {
         return *this;
     }
+    remember_();
     comp_->transform_.set_scale(scale);
     return moved_(true);
 }
@@ -83,6 +113,7 @@ auto transform_system::transform_modifier::translate(
     if (comp_ == nullptr) {
         return *this;
     }
+    remember_();
     comp_->transform_.translate(offset);
     return moved_(true);
 }
@@ -93,6 +124,7 @@ auto transform_system::transform_modifier::rotate(
     if (comp_ == nullptr) {
         return *this;
     }
+    remember_();
     comp_->transform_.rotate(angles);
     return moved_(true);
 }
@@ -103,6 +135,7 @@ auto transform_system::transform_modifier::scale(
     if (comp_ == nullptr) {
         return *this;
     }
+    remember_();
     comp_->transform_.scale(factor);
     return moved_(true);
 }
@@ -114,22 +147,13 @@ auto transform_system::transform_modifier::mark_world_dirty() -> transform_modif
     return moved_(false);
 }
 
-auto transform_system::transform_modifier::set_shown_offset(
-    const vec3f& offset
-) -> transform_modifier& {
-    if (comp_ == nullptr || comp_->shown_offset_ == offset) {
-        return *this;
-    }
-    comp_->shown_offset_ = offset;
-    return moved_(false);
-}
-
 auto transform_system::transform_modifier::set_transform(
     const transform& transform
 ) -> transform_modifier& {
     if (comp_ == nullptr) {
         return *this;
     }
+    remember_();
     comp_->transform_ = transform;
     return moved_(true);
 }
@@ -141,6 +165,7 @@ auto transform_system::transform_modifier::set_transform_with_matrix(
     if (comp_ == nullptr) {
         return *this;
     }
+    remember_();
     comp_->transform_    = transform;
     comp_->local_matrix_ = local_matrix;
     comp_->local_dirty_  = false;
@@ -189,14 +214,86 @@ auto transform_system::settle_(
         }
         comp.world_matrix_ = parent_comp != nullptr ? parent_comp->get_world_matrix() * comp.local_matrix_
                                                     : comp.local_matrix_;
-        const vec3f& shown = comp.shown_offset_;
-        if (shown.x != 0.0f || shown.y != 0.0f || shown.z != 0.0f) {
-            comp.world_matrix_ = math::translation_matrix(shown) * comp.world_matrix_;
-        }
         comp.world_dirty_ = false;
     }
 
     reg.notify_changed<transform_component>(ent);
+}
+
+// см. docs/ENGINE.md#положение-для-показа
+auto transform_system::show(float32 between) -> void {
+    auto& reg         = world_->registry();
+    const uint64 tick = world_->tick_count();
+
+    shown_queue_.clear();
+    shown_queue_.insert(shown_queue_.end(), blending_.begin(), blending_.end());
+    shown_queue_.insert(shown_queue_.end(), touched_.begin(), touched_.end());
+    shown_queue_.insert(shown_queue_.end(), snapped_.begin(), snapped_.end());
+    touched_.clear();
+    snapped_.clear();
+    blending_.clear();
+    std::sort(shown_queue_.begin(), shown_queue_.end());
+    shown_queue_.erase(std::unique(shown_queue_.begin(), shown_queue_.end()), shown_queue_.end());
+
+    ++shown_stamp_;
+    shown_jump_ = longest_shown_jump_();
+    for (const entity ent : shown_queue_) {
+        auto* comp = reg.try_get<transform_component>(ent);
+        if (comp == nullptr || comp->shown_stamp_ == shown_stamp_) {
+            continue;
+        }
+        const mat4f* above = nullptr;
+        if (const auto* hierarchy = reg.try_get<hierarchy_component>(ent);
+            hierarchy != nullptr && hierarchy->has_parent()) {
+            if (const auto* parent = reg.try_get<transform_component>(hierarchy->get_parent())) {
+                above = &parent->shown_matrix_;
+            }
+        }
+        show_subtree_(ent, *comp, above, tick, between);
+    }
+}
+
+auto transform_system::show_subtree_(
+    entity ent, transform_component& comp, const mat4f* above, uint64 tick, float32 between
+) -> void {
+    auto& reg = world_->registry();
+
+    bool blends = comp.prior_tick_ == tick && tick != 0;
+    if (blends) {
+        const vec3f jump = comp.transform_.get_position() - comp.prior_.get_position();
+        blends           = math::dot(jump, jump) <= shown_jump_ * shown_jump_;
+    }
+
+    const mat4f local = blends
+        ? math::transform_matrix(
+              math::lerp(comp.prior_.get_position(), comp.transform_.get_position(), between),
+              math::slerp(comp.prior_.get_rotation(), comp.transform_.get_rotation(), between),
+              math::lerp(comp.prior_.get_scale(), comp.transform_.get_scale(), between)
+          )
+        : comp.get_local_matrix();
+    comp.shown_matrix_ = above != nullptr ? *above * local : local;
+    comp.shown_stamp_  = shown_stamp_;
+    reg.notify_changed<shown_transform>(ent);
+    if (blends) {
+        blending_.push_back(ent);
+    }
+
+    const auto* hierarchy = reg.try_get<hierarchy_component>(ent);
+    if (hierarchy == nullptr) {
+        return;
+    }
+    for (const entity child : hierarchy->get_children()) {
+        if (auto* below = reg.try_get<transform_component>(child)) {
+            show_subtree_(child, *below, &comp.shown_matrix_, tick, between);
+        }
+    }
+}
+
+auto transform_system::longest_shown_jump_() const -> float32 {
+    const auto* grid = world_->system<world_grid_system>().grid();
+    const int32 unit =
+        grid != nullptr ? grid->world_units_per_voxel() : default_world_units_per_voxel;
+    return longest_shown_step * static_cast<float32>(unit);
 }
 
 auto transform_system::mark_children_world_dirty(

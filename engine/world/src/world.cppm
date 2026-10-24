@@ -132,6 +132,10 @@ public:
         return clock_.into_step();
     }
 
+    [[nodiscard]] auto is_ticking() const -> bool {
+        return ticking_;
+    }
+
     [[nodiscard]] auto voxel_types() const -> const voxel_registry& {
         return *voxel_types_;
     }
@@ -438,6 +442,7 @@ private:
 
     world_update_stats update_stats_;
     physics::step_clock clock_;
+    bool ticking_ = false;
 
     const voxel_registry* voxel_types_;
 

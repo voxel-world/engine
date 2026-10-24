@@ -159,6 +159,7 @@ add_executable(world_tests
     world/headless.test.cpp
     world/extension.test.cpp
     world/hierarchy.test.cpp
+    world/shown.test.cpp
     world/column_staging.test.cpp
     world/occupancy_log.test.cpp
     world/surface.test.cpp
@@ -208,6 +209,7 @@ catch_discover_tests(world_tests)
 add_executable(game_tests
     game/surface_placement.test.cpp
     game/input.test.cpp
+    game/tick.test.cpp
     game/input_bindings.test.cpp
     game/player.test.cpp
     game/jump.test.cpp

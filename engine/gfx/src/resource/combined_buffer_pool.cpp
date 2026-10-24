@@ -40,6 +40,19 @@ auto sorted_merge_range(
     dst.erase(std::unique(dst.begin(), dst.end()), dst.end());
 }
 
+// см. docs/ENGINE.md#положение-для-показа
+auto shown_bounds(
+    const world& scene, entity ent, const transform_component& placed
+) -> vw::spatial::aabb {
+    const auto* bounded = scene.try_get<spatial_component>(ent);
+    if (bounded == nullptr) {
+        return {};
+    }
+    const vec3f lag = placed.get_shown_position() - (placed.get_world_matrix() * vec3f{});
+    const auto& tick_bounds = bounded->get_bounds();
+    return {tick_bounds.min + lag, tick_bounds.max + lag};
+}
+
 }  // namespace
 
 combined_buffer_pool::combined_buffer_pool(
@@ -84,9 +97,8 @@ auto combined_buffer_pool::track(
     const auto& model_changed = world.changed<model_component>();
     sorted_merge_range(mesh_pending_entities_, model_changed.begin(), model_changed.end());
 
-    const auto& transform_changed = world.changed<transform_component>();
-    sorted_merge_range(
-        transform_pending_entities_, transform_changed.begin(), transform_changed.end());
+    const auto& shown_changed = world.changed<shown_transform>();
+    sorted_merge_range(transform_pending_entities_, shown_changed.begin(), shown_changed.end());
 }
 
 auto combined_buffer_pool::mark_mesh_ready(
@@ -324,12 +336,8 @@ auto combined_buffer_pool::update_meshes_(
 
         const auto& transform_comp = world.get<transform_component>(ent);
         const mat4f transform_matrix =
-            model_matrix(transform_comp, world.get<model_component>(ent));
-
-        vw::spatial::aabb ent_bounds{};
-        if (world.has<spatial_component>(ent)) {
-            ent_bounds = world.get<spatial_component>(ent).get_bounds();
-        }
+            shown_model_matrix(transform_comp, world.get<model_component>(ent));
+        const vw::spatial::aabb ent_bounds = shown_bounds(world, ent, transform_comp);
 
         const bool replacing = sort_keys_[i].held;
         if (auto* existing = entity_buffer_infos_.get(ent)) {
@@ -736,13 +744,10 @@ auto combined_buffer_pool::update_transforms_(
             break;
         }
 
-        auto& info = *stored_info;
-        vw::spatial::aabb tr_bounds{};
-        if (const auto* bounded = world.try_get<spatial_component>(ent)) {
-            tr_bounds = bounded->get_bounds();
-        }
+        auto& info                         = *stored_info;
+        const vw::spatial::aabb tr_bounds = shown_bounds(world, ent, *placed);
         buffers_[info.buffer_index]->write_transform(
-            key_of(ent), model_matrix(*placed, *shown), tr_bounds,
+            key_of(ent), shown_model_matrix(*placed, *shown), tr_bounds,
             instance_shading{.corners = info.corners, .flash = flash_of(world, ent)});
         touched_bounds_.push_back(info.bounds);
         touched_bounds_.push_back(tr_bounds);
@@ -761,10 +766,8 @@ auto combined_buffer_pool::rewrite_swapped_(
         return;
     }
 
-    vw::spatial::aabb bounds{};
-    if (world.has<spatial_component>(swapped)) {
-        bounds = world.get<spatial_component>(swapped).get_bounds();
-    }
+    const auto& placed             = world.get<transform_component>(swapped);
+    const vw::spatial::aabb bounds = shown_bounds(world, swapped, placed);
 
     instance_shading shading{.flash = flash_of(world, swapped)};
     if (const auto* info = entity_buffer_infos_.get(swapped)) {
@@ -772,9 +775,8 @@ auto combined_buffer_pool::rewrite_swapped_(
     }
 
     buffers_[buffer_index]->write_transform(
-        key_of(swapped),
-        model_matrix(world.get<transform_component>(swapped), world.get<model_component>(swapped)),
-        bounds, shading
+        key_of(swapped), shown_model_matrix(placed, world.get<model_component>(swapped)), bounds,
+        shading
     );
 }
 

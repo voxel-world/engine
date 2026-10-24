@@ -730,7 +730,8 @@ auto arena_app::render(
         if (is_player_placed_()) {
             const auto& body  = world.get<ecs::rigid_body_component>(player_);
             const auto& probe = body.get_ride_probe();
-            const vec3f shown = world.get<ecs::transform_component>(player_).get_shown_offset();
+            const auto& placed = world.get<ecs::transform_component>(player_);
+            const vec3f shown  = placed.get_shown_position() - placed.get_position();
             if (probe.looks_ahead) {
                 renderer.draw_box(probe.ahead_corner + shown, probe.size, colors::red_8);
             }

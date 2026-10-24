@@ -89,10 +89,10 @@ TEST_CASE("moving the root reaches every level of a deep chain", "[world][hierar
         chain.push_back(node);
     }
 
-    w.update(0.0F);
+    w.step();
 
     transform.modify(chain.front()).set_position({10.0F, step, 0.0F});
-    w.update(0.0F);
+    w.step();
 
     for (std::size_t i = 0; i < chain_length; ++i) {
         const auto world_matrix = w.get<transform_component>(chain[i]).get_world_matrix();
@@ -118,11 +118,11 @@ TEST_CASE("a node moved after its parent in the same frame stays correct", "[wor
     transform.modify(root).set_position({1.0F, 0.0F, 0.0F});
     transform.modify(middle).set_position({0.0F, 1.0F, 0.0F});
     transform.modify(leaf).set_position({0.0F, 0.0F, 1.0F});
-    w.update(0.0F);
+    w.step();
 
     transform.modify(root).set_position({5.0F, 0.0F, 0.0F});
     transform.modify(middle).set_position({0.0F, 3.0F, 0.0F});
-    w.update(0.0F);
+    w.step();
 
     const auto leaf_at = w.get<transform_component>(leaf).get_world_matrix() *
         vec3f{0.0F, 0.0F, 0.0F};

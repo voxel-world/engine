@@ -26,7 +26,6 @@ public:
     static constexpr std::string_view system_name = "physics";
 
     static constexpr float32 fixed_dt               = physics::step_clock::step_seconds;
-    static constexpr float32 longest_shown_step     = 4.0F;
     static constexpr int32 simulation_columns       = 8;
     static constexpr float32 least_loose_mass       = 0.05F;
     static constexpr std::size_t most_driven_boxes  = 4;
@@ -70,8 +69,6 @@ public:
     }
 
     auto update(float32 delta_time) -> void;
-    // см. docs/ENGINE.md#положение-для-показа
-    auto show_between_steps(float32 frame_seconds) -> void;
     [[nodiscard]] auto get_stats() const -> const physics_stats&;
 
     auto request_detailed_stats() -> void;
@@ -116,6 +113,8 @@ private:
         vec3f center;
         vec3f half;
     };
+
+    auto ease_model_descent_(float32 seconds_passed) -> void;
 
     [[nodiscard]] auto rests_on_body_(
         entity ent, const vec3f& position, const vec3f& half_extents, const vec3f& offset

@@ -27,6 +27,15 @@ auto extension_actor(uint32 system_id) -> uint32 {
     return static_cast<uint32>(world_system_count) + system_id;
 }
 
+template <typename S, std::size_t I = 0>
+consteval auto engine_index() -> std::size_t {
+    if constexpr (std::same_as<std::tuple_element_t<I, world_systems>, S>) {
+        return I;
+    } else {
+        return engine_index<S, I + 1>();
+    }
+}
+
 template <typename S>
 constexpr bool runs_each_frame = std::same_as<S, lod_system> || std::same_as<S, light_system> ||
                                  std::same_as<S, world_grid_system> ||
@@ -98,18 +107,22 @@ auto world::open_frame_() -> void {
 auto world::tick_() -> void {
     constexpr float32 seconds = physics::step_clock::step_seconds;
     registry_.open_change_tick();
+    ticking_ = true;
 
     std::size_t timing_index = 0;
     run_stage_(tick_stage::before_engine, seconds, timing_index);
     run_engine_(false, seconds);
     run_stage_(tick_stage::after_engine, seconds, timing_index);
+    ticking_ = false;
 }
 
 auto world::show_(float32 frame_seconds) -> void {
     registry_.open_change_tick();
-    registry_.set_change_actor(no_change_actor);
-    std::get<physics_system>(systems_).show_between_steps(frame_seconds);
     run_engine_(true, frame_seconds);
+    registry_.set_change_actor(static_cast<uint32>(engine_index<transform_system>()));
+    update_stats_.ms[engine_index<transform_system>()] += measure_ms([&] {
+        std::get<transform_system>(systems_).show(clock_.into_step());
+    });
     registry_.set_change_actor(no_change_actor);
 
     update_stats_.total_ms =
@@ -124,7 +137,7 @@ auto world::show_(float32 frame_seconds) -> void {
 auto world::run_engine_(bool frame_pass, float32 seconds) -> void {
     std::size_t index = 0;
     const auto run    = [&]<typename S>(S& s) {
-        if (runs_each_frame<S> == frame_pass || std::same_as<S, transform_system>) {
+        if (runs_each_frame<S> == frame_pass) {
             registry_.set_change_actor(static_cast<uint32>(index));
             update_stats_.ms[index] += measure_ms([&] { s.update(seconds); });
         }
