@@ -150,7 +150,7 @@ private:
     [[nodiscard]] auto get_cached_target_map(entity root_ent) const
         -> const std::unordered_map<std::string, entity>*;
 
-    auto process_animation(entity ent, animation_player_component& anim_comp, float32 delta_time) -> void;
+    auto advance_layers(entity ent, animation_player_component& anim_comp, float32 delta_time) -> void;
 
     auto update_layer_time(asset::animation_layer& layer, float32 delta_time) -> void;
 

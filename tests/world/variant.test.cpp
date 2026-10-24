@@ -37,7 +37,7 @@ struct variant_fixture final {
         -> vox_deserializer::result {
         vox_deserializer deserializer{w, parser, library};
         auto res = deserializer.instantiate(prefab, {});
-        w.update(0.016F);
+        w.step();
         return res;
     }
 };
@@ -109,7 +109,7 @@ TEST_CASE("switching a variant leaves the node and its subtree in place", "[vari
     const auto helmet_before = fx.w.get<transform_component>(helmet).get_world_matrix();
 
     REQUIRE(fx.w.system<variant_system>().apply(head, fx.library, 1).has_value());
-    fx.w.update(0.016F);
+    fx.w.step();
 
     REQUIRE(fx.w.get<model_component>(head).get_source() == big_ref);
     REQUIRE(fx.w.get<model_component>(head).size() == vec3i{8, 10, 8});

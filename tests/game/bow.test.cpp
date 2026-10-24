@@ -15,7 +15,7 @@ using keyboard::keys;
 namespace {
 
 constexpr int32 units_per_voxel = 8;
-constexpr float32 tick_seconds  = 0.016F;
+constexpr float32 tick_seconds  = 1.0F / 60.0F;
 
 struct archer {
     job_system jobs;
@@ -80,7 +80,7 @@ struct archer {
     }
 
     auto tick() -> void {
-        world.update(tick_seconds);
+        world.step();
         world.clear_changed();
     }
 

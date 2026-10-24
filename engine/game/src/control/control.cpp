@@ -62,9 +62,8 @@ auto control_system::update(
             frame               = input.incoming_;
             input.has_incoming_ = false;
         } else {
-            frame.pressed    = 0;
-            frame.released   = 0;
-            frame.zoom_delta = 0.0f;
+            frame.pressed  = 0;
+            frame.released = 0;
         }
 
         for (std::size_t i = 0; i < input_action_count; ++i) {

@@ -2,6 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
+import vw.physics;
 
 namespace vw::ecs {
 namespace detail {
@@ -25,6 +26,11 @@ auto make_systems(world& w, std::index_sequence<Is...>) -> Tuple {
 auto extension_actor(uint32 system_id) -> uint32 {
     return static_cast<uint32>(world_system_count) + system_id;
 }
+
+template <typename S>
+constexpr bool runs_each_frame = std::same_as<S, lod_system> || std::same_as<S, light_system> ||
+                                 std::same_as<S, world_grid_system> ||
+                                 std::same_as<S, particle_system>;
 
 }  // namespace
 
@@ -63,21 +69,47 @@ world::~world() {
     }
 }
 
-auto world::update(float32 delta_time) -> void {
+// см. docs/ENGINE.md#тик-и-кадр
+auto world::update(float32 frame_seconds) -> void {
+    open_frame_();
+    clock_.advance(frame_seconds);
+    while (clock_.owes_step()) {
+        static_cast<void>(clock_.take_step());
+        tick_();
+    }
+    show_(frame_seconds);
+}
+
+auto world::step() -> void {
+    open_frame_();
+    clock_.advance(physics::step_clock::step_seconds);
+    static_cast<void>(clock_.take_step());
+    tick_();
+    show_(physics::step_clock::step_seconds);
+}
+
+auto world::open_frame_() -> void {
+    update_stats_.ms.fill(0.0f);
+    for (auto& timing : extension_timings_) {
+        timing.ms = 0.0f;
+    }
+}
+
+auto world::tick_() -> void {
+    constexpr float32 seconds = physics::step_clock::step_seconds;
     registry_.open_change_tick();
 
     std::size_t timing_index = 0;
-    run_stage_(tick_stage::before_engine, delta_time, timing_index);
+    run_stage_(tick_stage::before_engine, seconds, timing_index);
+    run_engine_(false, seconds);
+    run_stage_(tick_stage::after_engine, seconds, timing_index);
+}
 
-    std::size_t index = 0;
-    const auto tick   = [&](auto& s) {
-        registry_.set_change_actor(static_cast<uint32>(index));
-        update_stats_.ms[index] = measure_ms([&] { s.update(delta_time); });
-        ++index;
-    };
-    std::apply([&](auto&... s) { (tick(s), ...); }, systems_);
-
-    run_stage_(tick_stage::after_engine, delta_time, timing_index);
+auto world::show_(float32 frame_seconds) -> void {
+    registry_.open_change_tick();
+    registry_.set_change_actor(no_change_actor);
+    std::get<physics_system>(systems_).show_between_steps(frame_seconds);
+    run_engine_(true, frame_seconds);
     registry_.set_change_actor(no_change_actor);
 
     update_stats_.total_ms =
@@ -89,13 +121,25 @@ auto world::update(float32 delta_time) -> void {
     report_late_changes_();
 }
 
+auto world::run_engine_(bool frame_pass, float32 seconds) -> void {
+    std::size_t index = 0;
+    const auto run    = [&]<typename S>(S& s) {
+        if (runs_each_frame<S> == frame_pass || std::same_as<S, transform_system>) {
+            registry_.set_change_actor(static_cast<uint32>(index));
+            update_stats_.ms[index] += measure_ms([&] { s.update(seconds); });
+        }
+        ++index;
+    };
+    std::apply([&](auto&... s) { (run(s), ...); }, systems_);
+}
+
 auto world::run_stage_(
     tick_stage stage, float32 delta_time, std::size_t& timing_index
 ) -> void {
     for (const uint32 system_id : stage_order_[std::to_underlying(stage)]) {
         const auto& slot = extensions_[system_id];
         registry_.set_change_actor(extension_actor(system_id));
-        extension_timings_[timing_index].ms =
+        extension_timings_[timing_index].ms +=
             measure_ms([&] { slot.update(slot.instance, delta_time); });
         ++timing_index;
     }

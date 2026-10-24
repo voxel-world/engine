@@ -30,7 +30,7 @@ TEST_CASE("world runs without a graphics device", "[world]") {
     auto& models = w.resource<asset::model_registry>();
 
     const auto ent = make_cube(w, models, "cube");
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(w.has<spatial_component>(ent));
     REQUIRE(w.get<spatial_component>(ent).get_bounds().size().x > 0.0F);
@@ -41,12 +41,12 @@ TEST_CASE("moving a transform refreshes the spatial bounds", "[world]") {
     auto& models = w.resource<asset::model_registry>();
 
     const auto ent = make_cube(w, models, "cube");
-    w.update(0.016F);
+    w.step();
 
     const auto before = w.get<spatial_component>(ent).get_bounds();
 
     w.system<transform_system>().modify(ent).set_position(vec3f{100.0F, 0.0F, 0.0F});
-    w.update(0.016F);
+    w.step();
 
     const auto after = w.get<spatial_component>(ent).get_bounds();
     REQUIRE(after.min.x > before.min.x + 50.0F);
@@ -57,11 +57,11 @@ TEST_CASE("a moved viewer is reported to the world grid", "[world]") {
 
     const auto ent =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
-    w.update(0.016F);
+    w.step();
     w.registry().clear_requested<world_view_component>();
 
     w.system<transform_system>().modify(ent).set_position(vec3f{0.0F, 0.0F, 64.0F});
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(std::ranges::contains(w.registry().requested<world_view_component>(), ent));
 }
@@ -139,7 +139,7 @@ TEST_CASE("a collider without a model still gets spatial bounds", "[world]") {
     w.system<spatial_system>().modify(ent).set_layer(spatial_layer::character);
     w.system<collider_system>().modify(ent).set_body(vec3f{12.0F, 24.0F, 12.0F}, vec3f{0.0F, 12.0F, 0.0F});
     w.system<transform_system>().modify(ent).set_position(vec3f{100.0F, 40.0F, -20.0F});
-    w.update(0.016F);
+    w.step();
 
     const auto bounds = w.get<spatial_component>(ent).get_bounds();
 
@@ -178,7 +178,7 @@ TEST_CASE("voxel scale reaches the bounds once", "[world]") {
             static_cast<float32>(world_units_per_voxel)
         }
     );
-    w.update(0.016F);
+    w.step();
 
     const auto bounds = w.get<spatial_component>(ent).get_bounds();
     REQUIRE(bounds.size().x == static_cast<float32>(side * world_units_per_voxel));
@@ -193,7 +193,7 @@ TEST_CASE("an entity with both a model and a collider is bounded by both", "[wor
     const auto ent = make_cube(w, models, "cube");
     w.modify(ent).with<collider_component>();
     w.system<collider_system>().modify(ent).set_body(vec3f{2.0F, 100.0F, 2.0F}, vec3f{0.0F, 0.0F, 0.0F});
-    w.update(0.016F);
+    w.step();
 
     const auto bounds = w.get<spatial_component>(ent).get_bounds();
     REQUIRE(bounds.size().x >= 4.0F);
@@ -202,7 +202,7 @@ TEST_CASE("an entity with both a model and a collider is bounded by both", "[wor
 
 TEST_CASE("every system reports its own timing", "[world]") {
     world w;
-    w.update(0.016F);
+    w.step();
 
     const auto& stats = w.get_update_stats();
 
@@ -224,11 +224,11 @@ TEST_CASE("removing a model is reported as a model change", "[world]") {
     auto& models = w.resource<asset::model_registry>();
 
     const auto ent = make_cube(w, models, "cube");
-    w.update(0.016F);
+    w.step();
     w.clear_changed();
 
     w.modify(ent).without<model_component>();
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(std::ranges::contains(w.changed<model_component>(), ent));
 }
@@ -240,7 +240,7 @@ TEST_CASE("a hidden model lets the picking ray through", "[world]") {
     const auto front = make_cube(w, models, "front");
     const auto back  = make_cube(w, models, "back");
     w.system<transform_system>().modify(back).set_position(vec3f{0.0F, 0.0F, 10.0F});
-    w.update(0.016F);
+    w.step();
 
     const spatial::ray ray{vec3f{2.0F, 2.0F, -10.0F}, vec3f{2.0F, 2.0F, 30.0F}};
     std::vector<entity> candidates;

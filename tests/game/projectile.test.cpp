@@ -14,7 +14,7 @@ using namespace vw;
 
 namespace {
 
-constexpr float32 tick_seconds = 1.0F / 120.0F;
+constexpr float32 tick_seconds = 1.0F / 60.0F;
 constexpr int32 cell_units     = 4;
 constexpr int32 reach_columns  = 4;
 
@@ -110,7 +110,7 @@ struct range {
     }
 
     auto tick() -> void {
-        world.update(tick_seconds);
+        world.step();
         for (const auto& hit : shots().hits()) {
             seen.push_back(hit);
         }

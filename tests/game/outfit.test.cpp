@@ -402,19 +402,19 @@ TEST_CASE("the gear screen is written out as quads for a look without the game",
 TEST_CASE("the doll is the fighter's own body with what it wears, upright whichever way it faces", "[game][outfit][hud]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
-    stand.world.update(1.0F / 60.0F);
+    stand.world.step();
     const auto bare = game::read_doll(stand.world, stand.fighter);
     REQUIRE_FALSE(bare.is_empty());
 
     REQUIRE(stand.put_on("helmet_heavy_1"));
-    stand.world.update(1.0F / 60.0F);
+    stand.world.step();
     const auto dressed = game::read_doll(stand.world, stand.fighter);
     CHECK(dressed.parts.size() == bare.parts.size() + 1);
 
     stand.world.system<ecs::transform_system>().modify(stand.fighter).set_position({40.0F, 7.0F, -12.0F}).set_rotation_euler(
         {0.0F, 1.2F, 0.0F}
     );
-    stand.world.update(1.0F / 60.0F);
+    stand.world.step();
     const auto moved = game::read_doll(stand.world, stand.fighter);
     CHECK(moved.centre.x == Catch::Approx(dressed.centre.x).margin(1.0F));
     CHECK(moved.centre.y == Catch::Approx(dressed.centre.y).margin(1.0F));
@@ -699,9 +699,9 @@ TEST_CASE("the key of a pocket drinks from it", "[game][outfit][pockets]") {
 
     auto& keys = stand.world.system<game::control_system>().mapper();
     keys.key(keyboard::keys::KEY_1, true);
-    stand.world.update(0.016F);
+    stand.world.step();
     keys.key(keyboard::keys::KEY_1, false);
-    stand.world.update(0.016F);
+    stand.world.step();
     CHECK_FALSE(stand.worn().get_pocket(0).has_value());
 }
 

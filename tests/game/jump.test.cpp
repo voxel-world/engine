@@ -52,6 +52,13 @@ struct grounded_world {
         world.clear_changed();
     }
 
+    auto next_tick() -> void {
+        const uint64 before = world.tick_count();
+        while (world.tick_count() == before) {
+            tick();
+        }
+    }
+
     auto run_for(float32 seconds) -> void {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += tick_seconds) {
             tick();
@@ -410,7 +417,9 @@ TEST_CASE("a roll carries the body two heights and turns it over once", "[game][
     REQUIRE(std::abs(rest.get_position().z) < 0.01F);
 }
 
-TEST_CASE("the roll centre moves smoothly when frames outpace animation", "[game][dodge]") {
+TEST_CASE(
+    "the roll centre moves smoothly from tick to tick when frames outpace them", "[game][dodge]"
+) {
     grounded_world g{1.0F / 240.0F};
     REQUIRE(g.settle());
     g.run_for(0.3F);
@@ -419,12 +428,12 @@ TEST_CASE("the roll centre moves smoothly when frames outpace animation", "[game
     auto& mapper       = g.world.system<game::control_system>().mapper();
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
-    g.tick();
+    g.next_tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
     std::vector<float32> heights;
     for (int32 tail = 0; tail < 24; tail += state.dodge().is_rolling() ? 0 : 1) {
-        g.tick();
+        g.next_tick();
         const auto& placed   = g.world.get<ecs::transform_component>(state.body().get_pose());
         const auto turn      = placed.get_rotation();
         const float32 cosine = 1.0F - 2.0F * turn.x * turn.x;
@@ -434,7 +443,8 @@ TEST_CASE("the roll centre moves smoothly when frames outpace animation", "[game
     for (std::size_t i = 2; i < heights.size(); ++i) {
         worst = std::max(worst, std::abs(heights[i] - 2.0F * heights[i - 1] + heights[i - 2]));
     }
-    REQUIRE(worst < 0.2F);
+    constexpr float32 frames_per_tick = 4.0F;
+    REQUIRE(worst < 0.2F * frames_per_tick * frames_per_tick);
 }
 
 TEST_CASE("a roll is invulnerable for the window its clip marks", "[game][dodge]") {
@@ -541,7 +551,7 @@ TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "
 
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
-    g.tick();
+    g.next_tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().is_dodging());
@@ -758,7 +768,7 @@ TEST_CASE("a hit on the shield plays the recoil only while guarding", "[game][gu
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.2F);
     REQUIRE(shields.take_hit(s.g.player));
-    s.g.tick();
+    s.g.next_tick();
     REQUIRE(s.action_state() == "block_impact");
     REQUIRE(s.state.shield().get_blocked_hits() == 1);
 

@@ -70,7 +70,7 @@ TEST_CASE("a second fighter obeys frames written from outside, not the keyboard"
     REQUIRE_FALSE(g.world.has<game::dodge_component>(skeleton));
 
     const auto step = [&] {
-        g.world.update(1.0F / 60.0F);
+        g.world.step();
         g.world.clear_changed();
     };
 
@@ -105,12 +105,12 @@ TEST_CASE("the player walks where the look points", "[game][player]") {
 
     const auto run_for = [&](float32 seconds) {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += 0.016F) {
-            g.world.update(0.016F);
+            g.world.step();
         }
     };
 
     g.mapper().key(keys::W, true);
-    g.world.update(0.016F);
+    g.world.step();
 
     const float32 speed = g.world.get<ecs::character_controller_component>(player).get_move_speed();
     auto wish           = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
@@ -139,7 +139,7 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
 
     const auto run_for = [&](float32 seconds) {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += 0.016F) {
-            g.world.update(0.016F);
+            g.world.step();
         }
     };
 
@@ -179,7 +179,7 @@ TEST_CASE("a standing attack strikes where the camera looks, not where the body 
 
     const auto run_for = [&](float32 seconds) {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += 0.016F) {
-            g.world.update(0.016F);
+            g.world.step();
         }
     };
 
@@ -191,10 +191,10 @@ TEST_CASE("a standing attack strikes where the camera looks, not where the body 
     REQUIRE(state.hands().has_weapon());
 
     g.mapper().cursor_at(0.0, 0.0);
-    g.world.update(0.016F);
+    g.world.step();
     g.mapper().cursor_at(900.0, 0.0);
     g.mapper().button(mouse::buttons::LEFT, true);
-    g.world.update(0.016F);
+    g.world.step();
     g.mapper().button(mouse::buttons::LEFT, false);
 
     REQUIRE(state.sword().is_swinging());
@@ -218,12 +218,12 @@ TEST_CASE("an attack while moving strikes where the camera looks and steps there
 
     const auto run_for = [&](float32 seconds) {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += 0.016F) {
-            g.world.update(0.016F);
+            g.world.step();
         }
     };
 
     g.world.system<game::fighter_system>().arm(player, game::loadout::melee);
-    g.world.update(0.016F);
+    g.world.step();
     run_for(0.5F);
 
     g.mapper().key(keys::D, true);
@@ -234,7 +234,7 @@ TEST_CASE("an attack while moving strikes where the camera looks and steps there
     int32 frames        = 0;
     int32 hit_frames    = 0;
     do {
-        g.world.update(0.016F);
+        g.world.step();
         g.mapper().button(mouse::buttons::LEFT, false);
         const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
         travelled_x += wish.x * 0.016F;
@@ -285,7 +285,7 @@ struct swordsman {
     }
 
     auto tick() -> void {
-        g.world.update(0.016F);
+        g.world.step();
     }
 
     auto ticks(int32 count) -> void {
@@ -319,12 +319,12 @@ TEST_CASE("the head turns toward the look within its reach", "[game][player]") {
     const float32 reach = game::fighter_tuning{g.world}.body().head_turn_degrees;
 
     g.mapper().cursor_at(0.0, 0.0);
-    g.world.update(0.016F);
+    g.world.step();
     REQUIRE(state.body().get_head_yaw_degrees() == 0.0F);
 
     g.mapper().cursor_at(1500.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
-        g.world.update(0.016F);
+        g.world.step();
     }
     REQUIRE(state.body().get_head_yaw_degrees() == Catch::Approx(-30.0F).margin(0.5F));
     const auto& adjustment = g.world.get<ecs::pose_adjustment_component>(state.body().get_head());
@@ -332,13 +332,13 @@ TEST_CASE("the head turns toward the look within its reach", "[game][player]") {
 
     g.mapper().cursor_at(1100.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
-        g.world.update(0.016F);
+        g.world.step();
     }
     REQUIRE(state.body().get_head_yaw_degrees() == Catch::Approx(-reach).margin(0.5F));
 
     g.mapper().cursor_at(1800.0 + 1500.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
-        g.world.update(0.016F);
+        g.world.step();
     }
     REQUIRE(state.body().get_head_yaw_degrees() == Catch::Approx(0.0F).margin(0.5F));
 }
@@ -501,28 +501,28 @@ TEST_CASE("a pinned parameter drives the machines against the game", "[game][pla
     REQUIRE(attack->type == asset::voxf_param_type::trigger);
 
     machines.modify(player).pin_parameter("air_state", 0.0F);
-    g.world.update(0.016F);
+    g.world.step();
     REQUIRE(fsm.get_board().get("air_state") == 0.0F);
     REQUIRE(fsm.get_machine(0).get_current_state() == "idle");
 
     machines.modify(player).pin_parameter("speed", 50.0F);
     REQUIRE(fsm.is_pinned("speed"));
-    g.world.update(0.016F);
-    g.world.update(0.016F);
+    g.world.step();
+    g.world.step();
     REQUIRE(fsm.get_board().get("speed") == 50.0F);
     REQUIRE(fsm.get_machine(0).get_current_state() == "run");
 
     machines.modify(player).unpin_parameter("speed");
     REQUIRE_FALSE(fsm.is_pinned("speed"));
-    g.world.update(0.016F);
-    g.world.update(0.016F);
+    g.world.step();
+    g.world.step();
     REQUIRE(fsm.get_board().get("speed") == 0.0F);
     REQUIRE(fsm.get_machine(0).get_current_state() == "idle");
 
     machines.modify(player).unpin_all_parameters();
-    g.world.update(0.016F);
+    g.world.step();
     REQUIRE(fsm.get_board().get("air_state") == 2.0F);
-    g.world.update(0.016F);
+    g.world.step();
     REQUIRE(fsm.get_machine(0).get_current_state() == "fall");
 }
 
@@ -531,16 +531,16 @@ TEST_CASE("the machines read the move in the body's own frame", "[game][player]"
     const auto player = g.spawn_controlled();
     const auto& board = g.world.get<ecs::animation_fsm_component>(player).get_board();
 
-    g.world.update(0.016F);
+    g.world.step();
     REQUIRE(board.get("dir_x") == 0.0F);
     REQUIRE(board.get("dir_z") == 0.0F);
 
     g.mapper().key(keys::W, true);
-    g.world.update(0.016F);
+    g.world.step();
     REQUIRE(board.get("dir_z") < -0.9F);
 
     for (int32 tick_index = 0; tick_index < 90; ++tick_index) {
-        g.world.update(0.016F);
+        g.world.step();
     }
     REQUIRE(board.get("dir_z") == Catch::Approx(1.0F).margin(1.0e-3F));
     REQUIRE(board.get("dir_x") == Catch::Approx(0.0F).margin(1.0e-3F));
@@ -552,7 +552,7 @@ TEST_CASE("a player still waiting for the ground ignores input", "[game][player]
     g.world.system<game::surface_placement_system>().place(player, {0.0F, 0.0F});
 
     g.mapper().key(keys::W, true);
-    g.world.update(0.016F);
+    g.world.step();
 
     const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
     REQUIRE(wish.x == 0.0F);

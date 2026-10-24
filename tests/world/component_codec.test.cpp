@@ -53,7 +53,7 @@ struct codec_fixture final {
         -> vox_deserializer::result {
         vox_deserializer deserializer{w, parser, library, codecs};
         auto res = deserializer.instantiate(prefab, {});
-        w.update(0.016F);
+        w.step();
         return res;
     }
 };

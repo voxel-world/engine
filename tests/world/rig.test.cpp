@@ -45,7 +45,7 @@ struct rig_fixture final {
 
         vox_deserializer deserializer{w, parser, library};
         res = deserializer.instantiate(prefab, {});
-        w.update(0.016F);
+        w.step();
     }
 
     [[nodiscard]] auto root() const -> entity {

@@ -99,11 +99,11 @@ TEST_CASE("a subtree candidate hangs under the node", "[variant]") {
 
     auto deserializer = fx.deserializer();
     const auto res    = deserializer.instantiate(make_prefab(), {});
-    fx.w.update(0.016F);
+    fx.w.step();
 
     const auto head = res.name_to_entity.at("head");
     REQUIRE(deserializer.put_variant(head, 0).has_value());
-    fx.w.update(0.016F);
+    fx.w.step();
 
     const auto& slot = fx.w.get<variant_slot_component>(head);
     REQUIRE(slot.get_content().size() == 1);
@@ -121,11 +121,11 @@ TEST_CASE("a candidate that does not close the slot is refused", "[variant]") {
 
     auto deserializer = fx.deserializer();
     const auto res    = deserializer.instantiate(make_prefab(), {});
-    fx.w.update(0.016F);
+    fx.w.step();
 
     const auto head = res.name_to_entity.at("head");
     REQUIRE(deserializer.put_variant(head, 0).has_value());
-    fx.w.update(0.016F);
+    fx.w.step();
 
     const auto before = fx.w.get<variant_slot_component>(head).get_content();
 
@@ -143,11 +143,11 @@ TEST_CASE("content by reference stays out of the file", "[variant]") {
 
     auto deserializer = fx.deserializer();
     const auto res    = deserializer.instantiate(make_prefab(), {});
-    fx.w.update(0.016F);
+    fx.w.step();
 
     const auto head = res.name_to_entity.at("head");
     REQUIRE(deserializer.put_variant(head, 0).has_value());
-    fx.w.update(0.016F);
+    fx.w.step();
 
     asset::vox_writer_plain writer;
     vox_serializer serializer{fx.w, writer, head, {.entity_names = res.entity_to_name}};

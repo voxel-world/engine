@@ -16,7 +16,7 @@ using keyboard::keys;
 namespace {
 
 constexpr int32 units_per_voxel = 8;
-constexpr float32 tick_seconds  = 0.016F;
+constexpr float32 tick_seconds  = 1.0F / 60.0F;
 
 struct fencer {
     job_system jobs;
@@ -50,7 +50,7 @@ struct fencer {
     }
 
     auto tick() -> void {
-        world.update(tick_seconds);
+        world.step();
         world.clear_changed();
     }
 
@@ -3469,7 +3469,7 @@ TEST_CASE("the cost of a crowd of fighters with brains", "[.brain_measure]") {
             float64 worst_brain = 0.0;
             for (int32 tick = 0; tick < ticks; ++tick) {
                 const auto before = std::chrono::steady_clock::now();
-                d.f.world.update(tick_seconds);
+                d.f.world.step();
                 const float64 took = std::chrono::duration<float64, std::milli>(
                     std::chrono::steady_clock::now() - before
                 ).count();

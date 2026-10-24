@@ -136,7 +136,7 @@ TEST_CASE("the pivot of a parent does not move its child", "[scene]") {
 
     auto deserializer = fx.deserializer();
     const auto res    = deserializer.instantiate(prefab, {});
-    w.update(0.016F);
+    w.step();
 
     const auto ent = res.name_to_entity.at("hand_right");
 
@@ -165,7 +165,7 @@ TEST_CASE("a rig name survives a round trip through the world", "[scene]") {
 
     auto deserializer = fx.deserializer();
     const auto res    = deserializer.instantiate(prefab, {});
-    w.update(0.016F);
+    w.step();
 
     const auto root_ent = res.name_to_entity.at("root");
     REQUIRE(w.has<rig_component>(root_ent));
@@ -195,7 +195,7 @@ TEST_CASE("a prefab keeps the machines it names through a round trip", "[scene]"
 
     auto deserializer = fx.deserializer();
     const auto res    = deserializer.instantiate(prefab, {});
-    w.update(0.016F);
+    w.step();
 
     const auto root_ent = res.name_to_entity.at("root");
     REQUIRE(w.has<animation_machines_component>(root_ent));
@@ -245,7 +245,7 @@ TEST_CASE("a model ref survives a round trip through the world", "[scene]") {
 
     auto deserializer = fx.deserializer();
     const auto res    = deserializer.instantiate(prefab, {});
-    w.update(0.016F);
+    w.step();
 
     asset::vox_writer_plain writer;
     vox_serializer serializer{
@@ -277,7 +277,7 @@ TEST_CASE("a node with a missing model still loads", "[scene]") {
     prefab.entities.push_back(body);
 
     const auto res = deserializer.instantiate(prefab, {});
-    w.update(0.016F);
+    w.step();
 
     const auto ent = res.name_to_entity.at("body");
     REQUIRE(res.entities.size() == 1);
@@ -298,11 +298,11 @@ TEST_CASE("moving the pivot reports a transform change", "[scene]") {
         .get_entity();
 
     w.system<model_system>().modify(ent).set_model(model);
-    w.update(0.016F);
+    w.step();
     w.clear_changed();
 
     w.system<model_system>().modify(ent).set_pivot(vec3f{2.0F, 0.0F, 0.0F});
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(std::ranges::contains(w.changed<transform_component>(), ent));
     REQUIRE(w.get<model_component>(ent).get_pivot() == vec3f{2.0F, 0.0F, 0.0F});

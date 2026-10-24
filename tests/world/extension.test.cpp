@@ -194,12 +194,12 @@ TEST_CASE("added systems tick around the engine in the order they were added", "
     static_cast<void>(first);
 
     const auto ent = w.create().with<transform_component>().get_entity();
-    w.update(0.016F);
+    w.step();
     w.clear_changed();
 
     second.push(ent);
     journal.ticks.clear();
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(journal.ticks == std::vector<std::string_view>{"first_before", "second_before", "after"});
     REQUIRE(after.moved_this_tick() == 1);
@@ -284,14 +284,14 @@ TEST_CASE("a change is seen in the same tick by a system that runs later", "[wor
 
     const auto ent = w.create().with<charge_component>().get_entity();
     writer.aim(ent);
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(reader.seen() == 1);
     REQUIRE(w.registry().late_changes().empty());
 
     w.clear_changed();
     writer.aim(invalid_entity);
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(reader.seen() == 0);
 }
@@ -303,9 +303,9 @@ TEST_CASE("a reader that runs before the writer is reported", "[world][ext]") {
 
     const auto ent = w.create().with<charge_component>().get_entity();
     writer.aim(ent);
-    w.update(0.016F);
+    w.step();
     w.clear_changed();
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(reader.seen() == 0);
 
@@ -321,7 +321,7 @@ TEST_CASE("added systems report their timing in tick order", "[world][ext]") {
 
     w.add_system<after_system>(tick_stage::after_engine, journal);
     w.add_system<first_before_system>(tick_stage::before_engine, journal);
-    w.update(0.016F);
+    w.step();
 
     const auto timings = w.get_extension_timings();
     REQUIRE(timings.size() == 2);

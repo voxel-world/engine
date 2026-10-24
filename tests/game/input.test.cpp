@@ -27,6 +27,12 @@ struct game_world {
     }
 };
 
+auto run_ticks(game_world& g, int32 count) -> void {
+    for (int32 tick = 0; tick < count; ++tick) {
+        g.world.step();
+    }
+}
+
 }  // namespace
 
 TEST_CASE("a held key shows as held in every frame and as pressed once", "[game][input]") {
@@ -180,8 +186,20 @@ TEST_CASE("scroll is handed out once", "[game][input]") {
     mapper.scroll(1.0F);
     mapper.scroll(2.0F);
 
-    REQUIRE(mapper.take_frame().zoom_delta == 3.0F);
-    REQUIRE(mapper.take_frame().zoom_delta == 0.0F);
+    static_cast<void>(mapper.take_frame());
+
+    REQUIRE(mapper.take_zoom() == 3.0F);
+    REQUIRE(mapper.take_zoom() == 0.0F);
+}
+
+TEST_CASE("a peeked frame keeps the presses for the tick", "[game][input]") {
+    game::input_mapper mapper;
+
+    mapper.button(mouse::buttons::LEFT, true);
+
+    REQUIRE(mapper.peek_frame().was_pressed(game::input_action::attack));
+    REQUIRE(mapper.take_frame().was_pressed(game::input_action::attack));
+    REQUIRE_FALSE(mapper.take_frame().was_pressed(game::input_action::attack));
 }
 
 TEST_CASE("a rebound key drives the action", "[game][input]") {
@@ -227,13 +245,13 @@ TEST_CASE("the local frame reaches the controlled entity each tick", "[game][inp
     REQUIRE(input.locally_controlled() == ent);
 
     input.mapper().key(keys::W, true);
-    g.world.update(0.016F);
+    g.world.step();
 
     const auto& frame = g.world.get<game::control_component>(ent).get_frame();
     REQUIRE(frame.move_forward == 1.0F);
 
     input.mapper().key(keys::W, false);
-    g.world.update(0.016F);
+    g.world.step();
 
     REQUIRE(g.world.get<game::control_component>(ent).get_frame().move_forward == 0.0F);
 }
@@ -252,23 +270,23 @@ TEST_CASE("the length of a hold is counted while it lasts and kept for the relea
     };
 
     input.mapper().button(mouse::buttons::RIGHT, true);
-    g.world.update(0.25F);
+    g.world.step();
     REQUIRE(held_for() == 0.0F);
 
-    g.world.update(0.25F);
+    run_ticks(g, 15);
     REQUIRE(held_for() == Catch::Approx(0.25F));
 
-    g.world.update(0.5F);
+    run_ticks(g, 30);
     REQUIRE(held_for() == Catch::Approx(0.75F));
 
     input.mapper().button(mouse::buttons::RIGHT, false);
-    g.world.update(0.25F);
+    g.world.step();
     REQUIRE(g.world.get<game::control_component>(ent).get_frame().was_released(
         game::input_action::block
     ));
     REQUIRE(held_for() == Catch::Approx(0.75F));
 
-    g.world.update(0.25F);
+    g.world.step();
     REQUIRE(held_for() == 0.0F);
 }
 
@@ -281,7 +299,7 @@ TEST_CASE("a tap has no length", "[game][input]") {
 
     input.mapper().key(keys::Q, true);
     input.mapper().key(keys::Q, false);
-    g.world.update(0.25F);
+    g.world.step();
 
     const auto& state = g.world.get<game::control_component>(ent);
     REQUIRE(state.get_frame().was_released(game::input_action::ability_1));
@@ -300,11 +318,11 @@ TEST_CASE("a frame that is not renewed keeps what is held and drops its edges", 
     frame.pressed      = game::action_bit(game::input_action::block);
     input.submit(remote, frame);
 
-    g.world.update(0.25F);
+    g.world.step();
     const auto& state = g.world.get<game::control_component>(remote);
     REQUIRE(state.get_frame().was_pressed(game::input_action::block));
 
-    g.world.update(0.25F);
+    run_ticks(g, 15);
     REQUIRE_FALSE(state.get_frame().was_pressed(game::input_action::block));
     REQUIRE(state.get_frame().is_held(game::input_action::block));
     REQUIRE(state.get_frame().move_forward == 1.0F);
@@ -320,7 +338,7 @@ TEST_CASE("a submitted frame drives an entity that is not local", "[game][input]
     game::input_frame frame;
     frame.move_right = 1.0F;
     input.submit(remote, frame);
-    g.world.update(0.016F);
+    g.world.step();
 
     REQUIRE(g.world.get<game::control_component>(remote).get_frame().move_right == 1.0F);
 }

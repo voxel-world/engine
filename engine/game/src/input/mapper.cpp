@@ -129,11 +129,10 @@ auto input_mapper::release_all() -> void {
     released_ |= before;
 }
 
-auto input_mapper::take_frame() -> input_frame {
+auto input_mapper::peek_frame() const -> input_frame {
     input_frame frame{
         .look_yaw_degrees   = look_yaw_degrees_,
         .look_pitch_degrees = look_pitch_degrees_,
-        .zoom_delta         = zoom_delta_,
         .held               = held_actions_(),
         .pressed            = pressed_,
         .released           = released_,
@@ -167,11 +166,18 @@ auto input_mapper::take_frame() -> input_frame {
         frame.move_right *= inverse_length;
     }
 
-    pressed_    = 0;
-    released_   = 0;
-    zoom_delta_ = 0.0f;
-
     return frame;
+}
+
+auto input_mapper::take_frame() -> input_frame {
+    const input_frame frame = peek_frame();
+    pressed_                = 0;
+    released_               = 0;
+    return frame;
+}
+
+auto input_mapper::take_zoom() -> float32 {
+    return std::exchange(zoom_delta_, 0.0f);
 }
 
 auto input_mapper::bindings() const -> const input_bindings& {

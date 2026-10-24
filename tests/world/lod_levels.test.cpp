@@ -95,7 +95,7 @@ TEST_CASE("the system measures distance without height", "[world][lod]") {
     const auto high = place(w, models, "high", vec3f{base * 4.0F, base * 40.0F, 0.0F});
     const auto near = place(w, models, "near", vec3f{0.0F, base * 40.0F, 0.0F});
 
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(w.get<model_component>(low).get_lod_level() == 2);
     REQUIRE(w.get<model_component>(high).get_lod_level() == 2);
@@ -111,18 +111,18 @@ TEST_CASE("a level change asks the renderer for a new mesh", "[world][lod]") {
     const auto viewer = place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
     const auto ent    = place(w, models, "block", vec3f{0.0F, 0.0F, 0.0F});
 
-    w.update(0.016F);
+    w.step();
     REQUIRE(w.get<model_component>(ent).get_lod_level() == 0);
 
     w.system<transform_system>().modify(viewer).set_position(vec3f{base * 8.0F, 0.0F, 0.0F});
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(w.get<model_component>(ent).get_lod_level() == 3);
 
     const auto& changed = w.changed<model_component>();
     REQUIRE(std::ranges::find(changed, ent) != changed.end());
 
-    w.update(0.016F);
+    w.step();
     REQUIRE(lod.get_stats().raised == 0);
     REQUIRE(lod.get_stats().lowered == 0);
 }
@@ -140,7 +140,7 @@ TEST_CASE("a per-entity distance overrides the default", "[world][lod]") {
 
     lod.set_base_distance(patient, base * 4.0F);
 
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(w.get<model_component>(plain).get_lod_level() == 2);
     REQUIRE(w.get<model_component>(patient).get_lod_level() == 0);
@@ -160,7 +160,7 @@ TEST_CASE("the stats count every model at the level it holds", "[world][lod]") {
     place(w, models, "two_far", vec3f{base * 5.0F, 0.0F, 0.0F});
     place(w, models, "three", vec3f{base * 8.0F, 0.0F, 0.0F});
 
-    w.update(0.016F);
+    w.step();
 
     const auto& stats = lod.get_stats();
 
@@ -173,7 +173,7 @@ TEST_CASE("the stats count every model at the level it holds", "[world][lod]") {
     const auto counted = std::accumulate(stats.at_level.begin(), stats.at_level.end(), 0U);
     REQUIRE(counted == stats.entities);
 
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(lod.get_stats().raised == 0);
     REQUIRE(lod.get_stats().at_level[2] == 2);
@@ -192,7 +192,7 @@ TEST_CASE("a per-level distance overrides the geometric ladder", "[world][lod]")
 
     const auto ent = place(w, models, "block", vec3f{base * 2.0F, 0.0F, 0.0F});
 
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(w.get<model_component>(ent).get_lod_level() == 3);
     REQUIRE(lod.get_level_distances()[1] == base * 2.0F);
@@ -212,7 +212,7 @@ TEST_CASE("a level parked at zero stops the ladder there", "[world][lod]") {
     const auto near = place(w, models, "near", vec3f{base * 2.0F, 0.0F, 0.0F});
     const auto far  = place(w, models, "far", vec3f{base * 1000.0F, 0.0F, 0.0F});
 
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(w.get<model_component>(near).get_lod_level() == 1);
     REQUIRE(w.get<model_component>(far).get_lod_level() == 1);
@@ -252,7 +252,7 @@ TEST_CASE("a model without the component keeps its full detail", "[world][lod]")
 
     const auto chunk = place(w, models, "chunk", vec3f{base * 8.0F, 0.0F, 0.0F});
 
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(w.get<model_component>(chunk).get_lod_level() == 3);
     REQUIRE(w.get<model_component>(prop).get_lod_level() == 0);
@@ -267,13 +267,13 @@ TEST_CASE("a model moved while the viewer stands still takes its new level", "[w
     const auto near  = place(w, models, "near", vec3f{base * 0.5F, 0.0F, 0.0F});
     const auto other = place(w, models, "other", vec3f{base * 4.0F, 0.0F, 0.0F});
 
-    w.update(0.016F);
+    w.step();
     REQUIRE(w.get<model_component>(near).get_lod_level() == 0);
     REQUIRE(w.get<model_component>(other).get_lod_level() == 2);
 
-    w.update(0.016F);
+    w.step();
     w.system<transform_system>().modify(near).set_position(vec3f{base * 4.0F, 0.0F, 0.0F});
-    w.update(0.016F);
+    w.step();
     REQUIRE(w.get<model_component>(near).get_lod_level() == 2);
 }
 
@@ -284,14 +284,14 @@ TEST_CASE("a viewer stepping past the nearest threshold moves the levels", "[wor
     const auto viewer = place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
     const auto model  = place(w, models, "model", vec3f{base * 2.5F, 0.0F, 0.0F});
 
-    w.update(0.016F);
+    w.step();
     REQUIRE(w.get<model_component>(model).get_lod_level() == 1);
 
     for (int32 step = 1; step <= 20; ++step) {
         w.system<transform_system>().modify(viewer).set_position(
             vec3f{-base * 0.1F * static_cast<float32>(step), 0.0F, 0.0F}
         );
-        w.update(0.016F);
+        w.step();
     }
     REQUIRE(w.get<model_component>(model).get_lod_level() == 2);
 
@@ -299,7 +299,7 @@ TEST_CASE("a viewer stepping past the nearest threshold moves the levels", "[wor
         w.system<transform_system>().modify(viewer).set_position(
             vec3f{-base * 2.0F + (base * 0.1F * static_cast<float32>(step)), 0.0F, 0.0F}
         );
-        w.update(0.016F);
+        w.step();
     }
     REQUIRE(w.get<model_component>(model).get_lod_level() == 1);
 }
@@ -311,13 +311,13 @@ TEST_CASE("a world with a viewer and no levelled models steps safely", "[world][
     const auto viewer = place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
 
     for (int32 i = 0; i < 4; ++i) {
-        w.update(0.016F);
+        w.step();
     }
     w.system<transform_system>().modify(viewer).set_position(vec3f{1.0F, 0.0F, 0.0F});
-    w.update(0.016F);
-    w.update(0.016F);
+    w.step();
+    w.step();
 
     const auto model = place(w, models, "late", vec3f{base * 5.0F, 0.0F, 0.0F});
-    w.update(0.016F);
+    w.step();
     REQUIRE(w.get<model_component>(model).get_lod_level() == 2);
 }

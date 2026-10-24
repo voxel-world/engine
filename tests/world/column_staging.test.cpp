@@ -381,7 +381,7 @@ TEST_CASE(
     }
 
     lod.set_default_base_distance(1.0F);
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(w.get<model_component>(owner).get_lod_level() > 0);
 
@@ -577,7 +577,7 @@ TEST_CASE("a column is placed once its four side neighbours are in, whatever the
 
     const vec2i corner{view_distance, view_distance};
     for (int32 frame = 0; frame < 4000 && !gs.grid()->has_column(corner); ++frame) {
-        w.update(0.016F);
+        w.step();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
@@ -622,7 +622,7 @@ TEST_CASE("an edit beside a column placed over several frames reaches its seam",
             gs.grid()->has_column({1, -1});
     };
     for (int32 frame = 0; frame < 4000 && !settled_apart(); ++frame) {
-        w.update(0.016F);
+        w.step();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     REQUIRE(settled_apart());
@@ -632,7 +632,7 @@ TEST_CASE("an edit beside a column placed over several frames reaches its seam",
     auto& budget    = w.resource<frame_budget>();
     const auto step = [&] {
         budget.start(0.0F);
-        w.update(0.016F);
+        w.step();
     };
     for (int32 frame = 0; frame < 4000 && !gs.grid()->has_column(beside); ++frame) {
         step();
@@ -690,7 +690,7 @@ TEST_CASE("columns are placed from the viewer outwards", "[world][grid]") {
     uint32 backlog = 0;
     int32 quiet    = 0;
     for (int32 frame = 0; frame < 4000 && quiet < 120; ++frame) {
-        w.update(0.016F);
+        w.step();
 
         bool placed = false;
         gs.grid()->for_each_chunk([&](vec3i coord, const chunk&) {

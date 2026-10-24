@@ -114,7 +114,7 @@ struct yard {
     }
 };
 
-constexpr float32 tick_seconds = 0.016F;
+constexpr float32 tick_seconds = 1.0F / 60.0F;
 
 struct field : yard {
     field() {
@@ -156,7 +156,7 @@ struct field : yard {
     }
 
     auto tick() -> void {
-        world.update(tick_seconds);
+        world.step();
         world.clear_changed();
     }
 
@@ -241,7 +241,7 @@ TEST_CASE("a slain creature drops what its table gives and only once", "[game][d
     place.world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
     CHECK(place.world.get<game::fighter_component>(bones).get_kind() == "debug");
 
-    place.world.update(tick_seconds);
+    place.world.step();
     CHECK(place.lying().empty());
 
     const auto outcome = place.world.system<game::combat_system>().land({
@@ -249,16 +249,16 @@ TEST_CASE("a slain creature drops what its table gives and only once", "[game][d
         .unarmed = true,
     });
     REQUIRE(outcome.result == game::blow_result::killed);
-    place.world.update(tick_seconds);
-    place.world.update(tick_seconds);
+    place.world.step();
+    place.world.step();
 
     const auto fallen = place.lying();
     CHECK(fallen.size() >= 6);
     const auto& items = place.world.system<game::outfit_system>().catalog();
     CHECK(std::ranges::count_if(fallen, [&](const game::item& one) { return items.kind(one.kind).is_worn(); }) == 3);
 
-    place.world.update(tick_seconds);
-    place.world.update(tick_seconds);
+    place.world.step();
+    place.world.step();
     CHECK(place.lying().size() == fallen.size());
 }
 
@@ -268,13 +268,13 @@ TEST_CASE("a creature with no kind drops nothing", "[game][drops][loot]") {
     game::fighter_recipe nameless;
     nameless.side    = game::faction::undead;
     const auto other = place.world.system<game::fighter_system>().spawn(nameless);
-    place.world.update(tick_seconds);
+    place.world.step();
     const auto outcome = place.world.system<game::combat_system>().land({
         .attacker = hero, .target = other, .action_multiplier = 1000.0F, .unarmed = true,
     });
     REQUIRE(outcome.result == game::blow_result::killed);
-    place.world.update(tick_seconds);
-    place.world.update(tick_seconds);
+    place.world.step();
+    place.world.step();
     CHECK(place.lying().empty());
 }
 
@@ -387,7 +387,7 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
     REQUIRE(outfit.stow(hero, bag_index_of(place, hero, "potion"), 0).has_value());
     REQUIRE(outfit.give(hero, place.thing("gold", 30)) == 30);
     REQUIRE(outfit.give(hero, place.thing("helmet_heavy_1")) == 1);
-    place.world.update(tick_seconds);
+    place.world.step();
 
     const auto before = carried(place, hero);
     REQUIRE(before.size() == 7);
@@ -395,7 +395,7 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
     CHECK(place.lying().empty());
 
     REQUIRE(place.world.system<game::humanoid_reaction_system>().die(hero));
-    place.world.update(tick_seconds);
+    place.world.step();
     const auto fallen = place.lying();
     CHECK(fallen.size() == before.size());
     CHECK(total(fallen) == total(before));
@@ -405,13 +405,13 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
 
     place.world.system<game::combat_system>().restore(hero);
     REQUIRE(place.world.system<game::humanoid_reaction_system>().revive(hero));
-    place.world.update(tick_seconds);
+    place.world.step();
     CHECK(place.world.get<game::health_component>(hero).get_health() == 60);
     CHECK(place.world.get<game::class_component>(hero).get_kind() == game::class_kind::archer);
 
     REQUIRE(place.world.system<game::humanoid_reaction_system>().die(hero));
-    place.world.update(tick_seconds);
-    place.world.update(tick_seconds);
+    place.world.step();
+    place.world.step();
     CHECK(place.lying().size() == fallen.size());
 }
 
@@ -425,12 +425,12 @@ TEST_CASE("the interact action moves a lying thing into the bag", "[game][drops]
     const ecs::entity shown = place.world.get<game::dropped_component>(helmet).get_shown();
     CHECK(place.world.get<game::dropped_component>(helmet).get_thing().kind == one.front().kind);
 
-    place.world.update(0.016F);
+    place.world.step();
     CHECK(place.count_of(fighter, "helmet_heavy_1") == 0);
     REQUIRE(place.world.has<game::dropped_component>(helmet));
 
     place.world.system<game::control_system>().mapper().key(keyboard::keys::F, true);
-    place.world.update(0.016F);
+    place.world.step();
     CHECK(place.count_of(fighter, "helmet_heavy_1") == 1);
     CHECK_FALSE(place.world.has<game::dropped_component>(helmet));
     CHECK_FALSE(place.world.has<ecs::model_component>(shown));
@@ -949,24 +949,24 @@ TEST_CASE("the lid of a chest lifts its front edge while open and comes down whe
         return std::abs((now.x * rest.x) + (now.y * rest.y) + (now.z * rest.z) + (now.w * rest.w));
     };
     for (int32 tick = 0; tick < 3; ++tick) {
-        place.world.update(tick_seconds);
+        place.world.step();
     }
     const float32 early = turned();
     CHECK(early < 1.0F);
     for (int32 tick = 0; tick < 120; ++tick) {
-        place.world.update(tick_seconds);
+        place.world.step();
     }
     const float32 late = turned();
     CHECK(late < early);
     CHECK(late == Catch::Approx(std::cos(math::radians(opens_by * 0.5F))).margin(0.01F));
     CHECK(front_height() == Catch::Approx(10.0F * std::sin(math::radians(opens_by))).margin(0.05F));
-    place.world.update(tick_seconds);
+    place.world.step();
     CHECK(turned() == Catch::Approx(late));
 
     place.drops().close(chest);
     CHECK_FALSE(place.world.get<game::chest_component>(chest).is_open());
     for (int32 tick = 0; tick < 120; ++tick) {
-        place.world.update(tick_seconds);
+        place.world.step();
     }
     CHECK(turned() == Catch::Approx(1.0F).margin(0.0001F));
     CHECK(front_height() == Catch::Approx(0.0F).margin(0.01F));

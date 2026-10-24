@@ -43,20 +43,13 @@ auto physics_system::update(
     stats_           = {};
     detailed_active_ = std::exchange(detailed_requested_, false);
     release_undriven_();
-    frame_seconds_ = delta_time;
-
-    clock_.advance(delta_time);
+    step_seconds_ = delta_time;
 
     using clock = std::chrono::high_resolution_clock;
     const auto step_start = clock::now();
 
-    while (clock_.owes_step()) {
-        static_cast<void>(clock_.take_step());
-        step(fixed_dt);
-        ++stats_.step_count;
-    }
-
-    show_between_steps_(delta_time);
+    step(delta_time);
+    ++stats_.step_count;
 
     stats_.step_ms = std::chrono::duration<float32>(clock::now() - step_start).count() * 1000.0f;
 }
@@ -163,10 +156,10 @@ auto physics_system::drive_box(
             .owner  = (static_cast<uint64>(owner.generation) << 32U) | owner.index,
             .motion = physics::body_motion::driven,
         });
-    } else if (frame_seconds_ > 0.0f) {
+    } else if (step_seconds_ > 0.0f) {
         space_.place(held.body, box);
-        space_.set_velocity(held.body, (box.center - held.last.center) / frame_seconds_);
-        space_.set_spin(held.body, physics::spin_between(held.last.axes, box.axes, frame_seconds_));
+        space_.set_velocity(held.body, (box.center - held.last.center) / step_seconds_);
+        space_.set_spin(held.body, physics::spin_between(held.last.axes, box.axes, step_seconds_));
     }
     held.last = box;
     held.seen = true;
@@ -667,8 +660,12 @@ auto physics_system::rests_on_body_(
 }
 
 // см. docs/ENGINE.md#положение-для-показа
-auto physics_system::show_between_steps_(float32 frame_seconds) -> void {
-    const float32 into_step = clock_.into_step();
+auto physics_system::show_between_steps(float32 frame_seconds) -> void {
+    if (!world_->system<world_grid_system>().grid()) {
+        return;
+    }
+
+    const float32 into_step = world_->into_tick();
     const float32 behind    = 1.0f - into_step;
 
     auto& reg        = world_->registry();

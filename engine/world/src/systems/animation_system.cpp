@@ -40,8 +40,6 @@ auto animation_system::update(
     }
     accumulated_delta_time_ = std::min(accumulated_delta_time_, target_frame_time_);
 
-    const float32 effective_delta = target_frame_time_ * static_cast<float32>(steps);
-
     to_remove_.clear();
 
     auto& reg = world_->registry();
@@ -54,7 +52,14 @@ auto animation_system::update(
 
         auto& anim_comp = *playing;
 
-        process_animation(ent, anim_comp, effective_delta * anim_comp.time_scale_);
+        // см. docs/ENGINE.md#тик-и-кадр
+        for (uint32 step = 0; step < steps; ++step) {
+            advance_layers(ent, anim_comp, target_frame_time_ * anim_comp.time_scale_);
+            if (!anim_comp.is_any_playing()) {
+                break;
+            }
+        }
+        apply_animation(ent, anim_comp);
 
         if (!anim_comp.is_any_playing()) {
             to_remove_.push_back(ent);
@@ -462,7 +467,7 @@ auto animation_system::compute_track_transform(
     return t;
 }
 
-auto animation_system::process_animation(
+auto animation_system::advance_layers(
     entity ent, animation_player_component& anim_comp, float32 delta_time
 ) -> void {
     for (std::size_t i = 0; i < anim_comp.layers_.size(); ++i) {
@@ -470,8 +475,6 @@ auto animation_system::process_animation(
         process_layer(anim_comp.layers_[i], delta_time, i == 0);
         collect_fired_events_(ent, anim_comp, i);
     }
-
-    apply_animation(ent, anim_comp);
 }
 
 auto animation_system::apply_animation(

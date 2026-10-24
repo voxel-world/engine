@@ -639,9 +639,10 @@ auto arena_app::render(
     }
 
     if (is_player_placed_()) {
-        const auto& frame = world.get<game::control_component>(player_).get_frame();
+        auto& mapper      = world.system<game::control_system>().mapper();
+        const auto frame  = mapper.peek_frame();
         camera_controller_.update(
-            player_, frame.look_yaw_degrees, frame.look_pitch_degrees, frame.zoom_delta,
+            player_, frame.look_yaw_degrees, frame.look_pitch_degrees, mapper.take_zoom(),
             game::fighter_view{world, player_}.bow().is_aiming(), delta_time
         );
         world.system<game::control_system>().aim_from(

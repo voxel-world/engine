@@ -36,10 +36,6 @@ public:
     auto set_gravity(float32 g) -> void;
     [[nodiscard]] auto get_gravity() const -> float32;
 
-    [[nodiscard]] auto get_tick() const -> uint64 {
-        return clock_.get_tick();
-    }
-
     // см. docs/physics-plan.md#1-запросы
     [[nodiscard]] auto space() const -> const physics::space& {
         return space_;
@@ -74,6 +70,8 @@ public:
     }
 
     auto update(float32 delta_time) -> void;
+    // см. docs/ENGINE.md#положение-для-показа
+    auto show_between_steps(float32 frame_seconds) -> void;
     [[nodiscard]] auto get_stats() const -> const physics_stats&;
 
     auto request_detailed_stats() -> void;
@@ -119,8 +117,6 @@ private:
         vec3f half;
     };
 
-    auto show_between_steps_(float32 frame_seconds) -> void;
-
     [[nodiscard]] auto rests_on_body_(
         entity ent, const vec3f& position, const vec3f& half_extents, const vec3f& offset
     ) -> bool;
@@ -149,7 +145,6 @@ private:
 
     world* world_;
     float32 gravity_          = -300.0F;
-    physics::step_clock clock_;
     bool detailed_requested_  = false;
     bool detailed_active_     = false;
     physics_stats stats_;
@@ -162,7 +157,7 @@ private:
     std::vector<entity> subtree_;
     std::optional<uint64> occupancy_seen_;
     std::vector<std::array<driven_box, most_driven_boxes>> driven_of_;
-    float32 frame_seconds_ = 0.0F;
+    float32 step_seconds_ = 0.0F;
     std::vector<physics::body_id> bodies_of_;
     std::vector<physics::body_id> found_bodies_;
     std::vector<physics::body_id> loose_bodies_;

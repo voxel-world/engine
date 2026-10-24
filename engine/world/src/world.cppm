@@ -15,6 +15,7 @@ export import :systems;
 import vw.core;
 import vw.asset;
 import vw.ecs;
+import vw.physics;
 
 export namespace vw::ecs {
 
@@ -118,8 +119,18 @@ public:
     world(world&&)                         = delete;
     auto operator=(world&&) -> world&      = delete;
 
-    auto update(float32 delta_time) -> void;
+    // см. docs/ENGINE.md#тик-и-кадр
+    auto update(float32 frame_seconds) -> void;
+    auto step() -> void;
     auto clear_changed() -> void;
+
+    [[nodiscard]] auto tick_count() const -> uint64 {
+        return clock_.get_tick();
+    }
+
+    [[nodiscard]] auto into_tick() const -> float32 {
+        return clock_.into_step();
+    }
 
     [[nodiscard]] auto voxel_types() const -> const voxel_registry& {
         return *voxel_types_;
@@ -339,6 +350,10 @@ private:
     auto add_extension_hook_(
         detail::component_hook_table& hooks, uint32 component_id, detail::component_hook hook
     ) -> void;
+    auto open_frame_() -> void;
+    auto tick_() -> void;
+    auto show_(float32 frame_seconds) -> void;
+    auto run_engine_(bool frame_pass, float32 seconds) -> void;
     auto run_stage_(tick_stage stage, float32 delta_time, std::size_t& timing_index) -> void;
     auto report_late_changes_() -> void;
     [[nodiscard]] auto change_actor_name_(uint32 actor) const -> std::string_view;
@@ -422,6 +437,7 @@ private:
     auto detach_components_(entity ent) noexcept -> void;
 
     world_update_stats update_stats_;
+    physics::step_clock clock_;
 
     const voxel_registry* voxel_types_;
 

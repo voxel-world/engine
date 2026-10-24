@@ -54,7 +54,7 @@ auto tick_until_placed(ecs::world& w, ecs::entity ent) -> bool {
     const auto& placement = w.system<game::surface_placement_system>();
 
     for (int32 frame = 0; frame < 4000 && placement.is_waiting(ent); ++frame) {
-        w.update(0.016F);
+        w.step();
         w.clear_changed();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -100,7 +100,7 @@ TEST_CASE("an entity waits for the ground when there is no terrain yet", "[game]
     w.system<ecs::transform_system>().modify(ent).set_position({0.0F, 500.0F, 0.0F});
     w.system<game::surface_placement_system>().place(ent, {0.0F, 0.0F});
 
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(w.system<game::surface_placement_system>().is_waiting(ent));
     REQUIRE(w.get<ecs::transform_component>(ent).get_position().y == 500.0F);

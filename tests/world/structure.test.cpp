@@ -24,7 +24,7 @@ struct structure_fixture final {
         -> vox_deserializer::result {
         vox_deserializer deserializer{w, parser, library};
         auto res = deserializer.instantiate(prefab, {});
-        w.update(0.016F);
+        w.step();
         return res;
     }
 

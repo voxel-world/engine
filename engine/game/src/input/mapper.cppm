@@ -60,7 +60,6 @@ struct input_frame {
     float32 move_right         = 0.0f;
     float32 look_yaw_degrees   = 0.0f;
     float32 look_pitch_degrees = 0.0f;
-    float32 zoom_delta         = 0.0f;
 
     input_action_mask held     = 0;
     input_action_mask pressed  = 0;
@@ -174,7 +173,10 @@ public:
     auto scroll(float32 delta) -> void;
     auto release_all() -> void;
 
+    // см. docs/ENGINE.md#тик-и-кадр
+    [[nodiscard]] auto peek_frame() const -> input_frame;
     [[nodiscard]] auto take_frame() -> input_frame;
+    [[nodiscard]] auto take_zoom() -> float32;
 
     [[nodiscard]] auto bindings() const -> const input_bindings&;
     auto set_bindings(input_bindings bindings) -> void;

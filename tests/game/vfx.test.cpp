@@ -173,7 +173,7 @@ struct duel {
         hero  = world.system<game::fighter_system>().spawn();
         bones = world.system<game::fighter_system>().spawn(game::skeleton_recipe);
         world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
-        world.update(1.0F / 60.0F);
+        world.step();
     }
 
     [[nodiscard]] auto pool() -> ecs::particle_pool& {
@@ -288,7 +288,7 @@ TEST_CASE("the killing blow shatters the body into its own voxels and hides it u
 TEST_CASE("a blow turned by a shield throws glowing sparks back at the attacker and no innards", "[game][vfx]") {
     duel fight;
     fight.world.system<ecs::transform_system>().modify(fight.bones).set_position({0.0F, 0.0F, -40.0F});
-    fight.world.update(1.0F / 60.0F);
+    fight.world.step();
     auto& combat = fight.world.system<game::combat_system>();
     REQUIRE(combat.hold_guard(fight.bones, true));
     fight.pool().clear();
@@ -385,7 +385,7 @@ TEST_CASE("a stunning arrow leaves a trail of smoke and embers along its flight 
             .owner = fight.hero, .weight = {.stun_seconds = stun_seconds},
         }));
         for (int32 tick = 0; tick < 12; ++tick) {
-            fight.world.update(1.0F / 60.0F);
+            fight.world.step();
         }
         std::vector<vec3f> laid;
         for (uint32 slot = 0; slot < fight.pool().slot_count(); ++slot) {
@@ -423,7 +423,7 @@ TEST_CASE("an arrow that breaks crumbles into voxels where it struck", "[game][v
     });
     std::size_t broken = 0;
     for (int32 tick = 0; tick < 30; ++tick) {
-        fight.world.update(1.0F / 60.0F);
+        fight.world.step();
         broken += shots.broken().size();
     }
     CHECK(broken == 1);
@@ -441,7 +441,7 @@ TEST_CASE("an arrow kept in a body falls out when the body dies instead of crumb
         .leaves = 0U, .keep_in_body = 1.0F,
     });
     for (int32 tick = 0; tick < 30; ++tick) {
-        fight.world.update(1.0F / 60.0F);
+        fight.world.step();
     }
     REQUIRE(fight.world.registry().alive(arrow));
     REQUIRE(fight.world.get<game::projectile_component>(arrow).get_stuck_in() == fight.bones);
@@ -453,7 +453,7 @@ TEST_CASE("an arrow kept in a body falls out when the body dies instead of crumb
     std::size_t fell_out = 0;
     std::size_t broken   = 0;
     for (int32 tick = 0; tick < 3; ++tick) {
-        fight.world.update(1.0F / 60.0F);
+        fight.world.step();
         for (const auto& kept : shots.kept()) {
             CHECK(kept.projectile == arrow);
             CHECK_FALSE(kept.pinned);
@@ -469,7 +469,7 @@ TEST_CASE("an arrow kept in a body falls out when the body dies instead of crumb
         .model = model, .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
     });
     for (int32 tick = 0; tick < 30; ++tick) {
-        fight.world.update(1.0F / 60.0F);
+        fight.world.step();
     }
     REQUIRE(fight.world.registry().alive(late));
     CHECK_FALSE(fight.world.get<game::projectile_component>(late).is_stuck());
@@ -527,13 +527,13 @@ TEST_CASE("a class ability wraps the fighter in glowing motes that rise while it
     held.grant(fight.hero);
     fight.pool().clear();
     for (int32 tick = 0; tick < 20; ++tick) {
-        fight.world.update(1.0F / 60.0F);
+        fight.world.step();
     }
     CHECK(fight.pool().stats().alive == 0);
 
     held.start(fight.hero, game::effect_kind::fury, 0.5F);
     for (int32 tick = 0; tick < 20; ++tick) {
-        fight.world.update(1.0F / 60.0F);
+        fight.world.step();
     }
     const auto motes = fight.pool().stats().alive;
     REQUIRE(motes > 20);
@@ -550,7 +550,7 @@ TEST_CASE("a class ability wraps the fighter in glowing motes that rise while it
     CHECK(rising / static_cast<float32>(motes) > 0.5F);
 
     for (int32 tick = 0; tick < 120; ++tick) {
-        fight.world.update(1.0F / 60.0F);
+        fight.world.step();
     }
     CHECK(fight.pool().stats().alive == 0);
 }

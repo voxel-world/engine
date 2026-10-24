@@ -206,7 +206,8 @@ auto whirl_turn_of(const sword_moves_component& state) -> uint32 {
         return 0;
     }
     const float32 turns = std::abs(state.get_whirl_turn_degrees()) / 360.0f;
-    return std::min(static_cast<uint32>(turns), swings_per_strike - 1);
+    const auto begun    = static_cast<uint32>(std::max(std::ceil(turns), 1.0f)) - 1;
+    return std::min(begun, swings_per_strike - 1);
 }
 
 }  // namespace
