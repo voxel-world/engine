@@ -116,33 +116,37 @@ struct yard {
 
 constexpr float32 tick_seconds = 1.0F / 60.0F;
 
+auto lay_flat_ground(yard& place) -> void {
+    auto& models = place.world.resource<asset::model_registry>();
+    auto& grid   = place.world.system<ecs::world_grid_system>();
+
+    ecs::perlin_terrain_generator::params terrain{};
+    terrain.world_bottom_y = -192;
+    terrain.island         = false;
+
+    ecs::plains_biome level{};
+    level.height   = 0.0F;
+    terrain.biomes = {level};
+
+    grid.set_grid(std::make_unique<ecs::world_grid>(place.world, 8));
+    grid.set_loader(
+        std::make_unique<ecs::chunk_loader>(
+            std::make_unique<ecs::perlin_terrain_generator>(
+                models.get_identity_pool(), models.get_page_pool(), terrain
+            ),
+            place.jobs
+        )
+    );
+    const auto viewer = place.world.create()
+                            .with<ecs::transform_component>()
+                            .with<ecs::world_view_component>()
+                            .get_entity();
+    grid.modify_view(viewer).set_view_distance(2);
+}
+
 struct field : yard {
     field() {
-        auto& models = world.resource<asset::model_registry>();
-        auto& grid   = world.system<ecs::world_grid_system>();
-
-        ecs::perlin_terrain_generator::params terrain{};
-        terrain.world_bottom_y = -192;
-        terrain.island         = false;
-
-        ecs::plains_biome level{};
-        level.height   = 0.0F;
-        terrain.biomes = {level};
-
-        grid.set_grid(std::make_unique<ecs::world_grid>(world, 8));
-        grid.set_loader(
-            std::make_unique<ecs::chunk_loader>(
-                std::make_unique<ecs::perlin_terrain_generator>(
-                    models.get_identity_pool(), models.get_page_pool(), terrain
-                ),
-                jobs
-            )
-        );
-        const auto viewer = world.create()
-                                .with<ecs::transform_component>()
-                                .with<ecs::world_view_component>()
-                                .get_entity();
-        grid.modify_view(viewer).set_view_distance(2);
+        lay_flat_ground(*this);
 
         const std::array probe{thing("helmet_heavy_1")};
         const auto landed = drops().drop({40.0F, 200.0F, 24.0F}, probe.front());
@@ -275,6 +279,163 @@ auto fight_with(uint64 seed) -> fought {
     return made;
 }
 
+struct traced_blow {
+    uint32 attacker = 0;
+    uint32 target   = 0;
+    int32 damage    = 0;
+    bool crit       = false;
+    game::blow_result result = game::blow_result::ignored;
+    game::body_zone zone     = game::body_zone::none;
+    vec3f point{};
+
+    [[nodiscard]] auto operator==(const traced_blow&) const -> bool = default;
+};
+
+struct battle_end {
+    std::vector<traced_blow> blows;
+    std::vector<vec3f> places;
+    std::vector<int32> healths;
+    std::vector<game::item> lying;
+    std::vector<vec3f> resting;
+    std::vector<std::optional<game::item>> bag;
+};
+
+class battle_trace_system final {
+public:
+    static constexpr std::string_view system_name = "battle_trace";
+
+    explicit battle_trace_system(
+        ecs::world& w
+    )
+        : world_{&w} {}
+
+    auto watch(
+        std::span<const ecs::entity> fighters, uint64 last_tick
+    ) -> void {
+        fighters_.assign(fighters.begin(), fighters.end());
+        last_tick_ = last_tick;
+    }
+
+    auto update(
+        float32
+    ) -> void {
+        if (world_->tick_count() > last_tick_) {
+            return;
+        }
+        for (const game::blow_outcome& blow : world_->system<game::combat_system>().outcomes()) {
+            end_.blows.push_back({
+                .attacker = blow.attacker.index, .target = blow.target.index,
+                .damage = blow.damage, .crit = blow.crit, .result = blow.result,
+                .zone = blow.zone, .point = blow.point,
+            });
+        }
+        for (const ecs::entity fighter : fighters_) {
+            end_.places.push_back(world_->get<ecs::transform_component>(fighter).get_position());
+            end_.healths.push_back(game::fighter_view{*world_, fighter}.vigor().get_health());
+        }
+        if (world_->tick_count() < last_tick_) {
+            return;
+        }
+        world_->for_each<game::dropped_component, ecs::transform_component>(
+            [&](ecs::entity, const game::dropped_component& one, const ecs::transform_component& placed) {
+                end_.lying.push_back(one.get_thing());
+                end_.resting.push_back(placed.get_position());
+            }
+        );
+        const auto bag = world_->get<game::inventory_component>(fighters_.front()).get_bag();
+        end_.bag.assign(bag.begin(), bag.end());
+    }
+
+    [[nodiscard]] auto end() const -> const battle_end& {
+        return end_;
+    }
+
+private:
+    ecs::world* world_;
+    std::vector<ecs::entity> fighters_;
+    uint64 last_tick_ = 0;
+    battle_end end_;
+};
+
+constexpr uint64 battle_ticks = 1200;
+
+auto hero_frame_at(
+    uint64 tick
+) -> game::input_frame {
+    game::input_frame frame;
+    frame.tick             = tick;
+    frame.look_yaw_degrees   = static_cast<float32>((tick * 3) % 360);
+    frame.look_pitch_degrees = -50.0F;
+    const auto attack      = game::action_bit(game::input_action::attack);
+    const auto interact    = game::action_bit(game::input_action::interact);
+    if (tick >= 60 && tick % 20 == 0) {
+        frame.held    = attack;
+        frame.pressed = attack;
+    } else if (tick >= 60 && tick % 20 == 1) {
+        frame.released = attack;
+    }
+    if (tick >= 30 && tick % 4 == 2) {
+        frame.held    |= interact;
+        frame.pressed |= interact;
+    }
+    return frame;
+}
+
+auto battle_at(
+    float32 frame_seconds
+) -> battle_end {
+    yard place;
+    auto& w = place.world;
+    lay_flat_ground(place);
+    const auto& streaming = w.system<ecs::world_grid_system>();
+    uint32 steady         = 0;
+    uint32 loaded         = 0;
+    for (int32 frame = 0; frame < 20000 && steady < 200; ++frame) {
+        w.update(0.0F);
+        w.clear_changed();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const auto& stats = streaming.get_stats();
+        const bool idle   = stats.pending_count == 0 && stats.ready_count == 0;
+        steady            = idle && stats.loaded_count == loaded && loaded > 0 ? steady + 1 : 0;
+        loaded            = stats.loaded_count;
+    }
+    REQUIRE(steady >= 200);
+    REQUIRE(w.tick_count() == 0);
+
+    w.system<game::dice_system>().set_seed(15);
+    auto& fighters  = w.system<game::fighter_system>();
+    auto& placement = w.system<game::surface_placement_system>();
+    const auto hero = fighters.spawn();
+    w.system<game::outfit_system>().grant(hero);
+    w.system<game::outfit_system>().start_as(hero, game::class_kind::warrior);
+    w.system<game::combat_system>().resize(hero, 10000);
+    placement.place(hero, {40.0F, 24.0F}, 1.0F);
+    static_cast<void>(place.drops().drop({40.0F, 180.0F, 34.0F}, place.thing("helmet_heavy_1")));
+
+    game::fighter_recipe rich = game::skeleton_recipe;
+    rich.kind                 = "debug";
+    const std::array foes{fighters.spawn(rich), fighters.spawn(game::skeleton_recipe)};
+    placement.place(foes[0], {25.0F, 84.0F}, 1.0F);
+    placement.place(foes[1], {55.0F, 84.0F}, 1.0F);
+    for (const ecs::entity foe : foes) {
+        w.system<game::brain_system>().grant(foe);
+    }
+
+    auto& trace = w.add_system<battle_trace_system>(ecs::tick_stage::after_engine);
+    const std::array watched{hero, foes[0], foes[1]};
+    trace.watch(watched, battle_ticks);
+
+    auto& control = w.system<game::control_system>();
+    for (uint64 tick = 1; tick <= battle_ticks; ++tick) {
+        control.submit(hero, hero_frame_at(tick));
+    }
+    while (w.tick_count() < battle_ticks) {
+        w.update(frame_seconds);
+        w.clear_changed();
+    }
+    return trace.end();
+}
+
 }  // namespace
 
 // см. docs/ENGINE.md#случайность
@@ -289,6 +450,24 @@ TEST_CASE("a fight with one seed ends the same way and another seed ends otherwi
     CHECK(first.lying == again.lying);
     CHECK(first.resting == again.resting);
     CHECK((first.lying != other.lying || first.resting != other.resting));
+}
+
+// см. docs/ENGINE.md#тик-и-кадр
+TEST_CASE("a fight with loot ends the same at any frame length", "[game][drops][tick]") {
+    const auto slow = battle_at(1.0F / 30.0F);
+    const auto fast = battle_at(1.0F / 144.0F);
+
+    const auto last = std::span{slow.healths}.last(3);
+    REQUIRE(last[1] == 0);
+    REQUIRE(last[2] == 0);
+    REQUIRE_FALSE(slow.lying.empty());
+    REQUIRE(std::ranges::any_of(slow.bag, [](const auto& held) { return held.has_value(); }));
+    CHECK(slow.blows == fast.blows);
+    CHECK(slow.places == fast.places);
+    CHECK(slow.healths == fast.healths);
+    CHECK(slow.lying == fast.lying);
+    CHECK(slow.resting == fast.resting);
+    CHECK(slow.bag == fast.bag);
 }
 
 // см. docs/ENGINE.md#выпадение-с-убитого
