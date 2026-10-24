@@ -31,6 +31,7 @@ target_sources(vw_game
             src/combat/push.cppm
             src/combat/resource.cppm
             src/combat/effects.cppm
+            src/abilities/abilities.cppm
             src/spawn/surface_placement.cppm
             src/spawn/fighter.cppm
             src/brain/path.cppm
@@ -63,6 +64,7 @@ target_sources(vw_game
         src/combat/push.cpp
         src/combat/resource.cpp
         src/combat/effects.cpp
+        src/abilities/abilities.cpp
         src/spawn/surface_placement.cpp
         src/spawn/fighter.cpp
         src/brain/path.cpp

@@ -43,6 +43,10 @@ struct shield_moves_component final {
         return guard_breaks_;
     }
 
+    [[nodiscard]] auto get_moves() const -> const move_table& {
+        return moves_;
+    }
+
 private:
     friend class shield_moves_system;
 

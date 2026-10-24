@@ -8,6 +8,7 @@ import vw.world;
 import vw.ui;
 import :combat.resource;
 import :combat.effects;
+import :abilities;
 import :drops;
 import :items;
 import :hud.showcase;

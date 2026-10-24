@@ -51,6 +51,26 @@ constexpr float32 sign_gap       = 2.0f;
 constexpr color key_text{226, 222, 208, 255};
 constexpr color broken_guard{232, 96, 88, 255};
 constexpr color ally_tint{128, 232, 120, 255};
+
+constexpr std::array<std::pair<std::string_view, std::string_view>, 8> ability_icons{{
+    {"whirl", "icon_whirl"},
+    {"pommel", "icon_pommel"},
+    {"charge", "icon_charge"},
+    {"volley", "icon_volley"},
+    {"pin", "icon_pin"},
+    {"backstep", "icon_backstep"},
+    {"fury", "icon_fury"},
+    {"focus", "icon_focus"},
+}};
+
+auto icon_of(
+    std::string_view ability
+) -> std::string_view {
+    const auto found = std::ranges::find(
+        ability_icons, ability, &std::pair<std::string_view, std::string_view>::first
+    );
+    return found != ability_icons.end() ? found->second : std::string_view{};
+}
 constexpr color number_dealt{246, 248, 252, 255};
 constexpr color number_crit{250, 224, 136, 255};
 constexpr color number_blocked{150, 150, 164, 255};
@@ -95,33 +115,24 @@ auto read_combat_panel(
         made.resource_max   = held->get_max();
     }
 
-    const auto* waits = w.try_get<cooldown_component>(fighter);
-    const auto card   = [&](ability_slot slot, std::string_view icon, float32 cost) {
-        ability_card& one = made.abilities[std::to_underlying(slot)];
-        one.held          = true;
-        one.icon          = icon;
-        one.cost          = cost;
-        one.affordable    = held == nullptr || cost <= 0.0f || held->get_value() >= cost;
-        if (waits != nullptr) {
-            one.seconds_left = waits->get_seconds_left(slot);
-            one.seconds_full = waits->get_seconds_full(slot);
+    const ability_states states = abilities_of(w, fighter);
+    for (std::size_t slot = 0; slot < states.size(); ++slot) {
+        const ability_state& state = states[slot];
+        if (!state.held) {
+            continue;
         }
-    };
+        ability_card& one = made.abilities[slot];
+        one.held          = true;
+        one.icon          = icon_of(state.name);
+        one.cost          = state.cost;
+        one.affordable    = state.affordable;
+        one.seconds_left  = state.seconds_left;
+        one.seconds_full  = state.seconds_full;
+        one.active_left   = state.active_left;
+    }
 
     const auto* kit = w.try_get<fighter_component>(fighter);
-    if (kit != nullptr && kit->get_loadout() == loadout::melee) {
-        const sword_tuning& sword = w.system<sword_moves_system>().tuning();
-        card(ability_slot::first, "icon_whirl", sword.whirl_cost);
-        card(ability_slot::second, "icon_pommel", sword.pommel_cost);
-        const auto* hands = w.try_get<equipment_component>(fighter);
-        if (hands != nullptr && hands->get_item_entity(hand_side::left).is_valid()) {
-            card(ability_slot::third, "icon_charge", -w.system<shield_moves_system>().tuning().charge_gain);
-        }
-    } else if (kit != nullptr && kit->get_loadout() == loadout::bow) {
-        const bow_tuning& bow = w.system<bow_moves_system>().tuning();
-        card(ability_slot::first, "icon_volley", bow.volley_cost);
-        card(ability_slot::second, "icon_pin", bow.pin_cost);
-        card(ability_slot::third, "icon_backstep", bow.backstep_cost);
+    if (kit != nullptr && kit->get_loadout() == loadout::bow) {
         const auto* outfit = w.try_system<outfit_system>();
         const auto kind    = outfit != nullptr ? outfit->catalog().arrow_kind() : std::nullopt;
         if (kind && w.has<inventory_component>(fighter)) {
@@ -130,15 +141,6 @@ auto read_combat_panel(
         if (const auto* bow_state = w.try_get<bow_moves_component>(fighter)) {
             made.arrows_short = bow_state->get_dry_seconds_left() > 0.0f;
         }
-    }
-
-    if (const auto ability = w.system<effects_system>().ability_of(fighter)) {
-        card(
-            ability_slot::class_ability, ability->effect == effect_kind::fury ? "icon_fury" : "icon_focus",
-            ability->cost
-        );
-        made.abilities[std::to_underlying(ability_slot::class_ability)].active_left =
-            w.get<effects_component>(fighter).get_seconds_left(ability->effect);
     }
 
     if (const auto* outfit = w.try_get<outfit_component>(fighter)) {

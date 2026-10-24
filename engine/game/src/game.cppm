@@ -18,6 +18,7 @@ export import :combat.impact;
 export import :combat.push;
 export import :combat.resource;
 export import :combat.effects;
+export import :abilities;
 export import :spawn.surface_placement;
 export import :spawn.fighter;
 export import :brain;

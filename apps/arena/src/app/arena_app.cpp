@@ -271,10 +271,17 @@ auto ally_mind(
     game::class_kind kind
 ) -> game::brain_profile {
     if (kind == game::class_kind::archer) {
-        return {.behavior = game::brain_behavior::ranged, .leader_offset = {50.0f, 40.0f}};
+        return {
+            .behavior      = game::brain_behavior::ranged,
+            .leader_offset = {50.0f, 40.0f},
+            .skills        = game::archer_skills(),
+        };
     }
     return {
-        .behavior = game::brain_behavior::melee, .charges_heavy = true, .leader_offset = {-50.0f, 40.0f}
+        .behavior      = game::brain_behavior::melee,
+        .charges_heavy = true,
+        .leader_offset = {-50.0f, 40.0f},
+        .skills        = game::warrior_skills(),
     };
 }
 

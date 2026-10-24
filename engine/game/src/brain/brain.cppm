@@ -30,6 +30,32 @@ enum class brain_state : uint8 {
     following,
 };
 
+// см. docs/ENGINE.md#способности-мозга
+enum class skill_cue : uint8 {
+    fighting,
+    target_within,
+    crowd_near,
+    crowd_ahead,
+    target_guarding,
+    enemy_close,
+    blow_coming,
+    heavy_coming,
+};
+
+inline constexpr std::string_view dodge_skill = "dodge";
+
+struct brain_skill final {
+    std::string_view ability;
+    skill_cue cue          = skill_cue::fighting;
+    float32 least_range    = 0.0f;
+    float32 most_range     = 0.0f;
+    uint32 crowd           = 0;
+    float32 half_degrees   = 0.0f;
+    bool instead_of_strike = false;
+
+    [[nodiscard]] auto operator==(const brain_skill&) const -> bool = default;
+};
+
 struct brain_profile final {
     brain_behavior behavior      = brain_behavior::melee;
     float32 sight_range          = 700.0f;
@@ -79,9 +105,43 @@ struct brain_profile final {
     vec2f leader_offset{0.0f, 0.0f};
     float32 leader_near          = 60.0f;
     float32 leash_range          = 500.0f;
+    std::vector<brain_skill> skills;
 
     [[nodiscard]] auto operator==(const brain_profile&) const -> bool = default;
 };
+
+// см. docs/ENGINE.md#способности-мозга
+inline auto warrior_skills() -> std::vector<brain_skill> {
+    return {
+        {.ability = dodge_skill, .cue = skill_cue::heavy_coming},
+        {.ability = "fury", .cue = skill_cue::fighting},
+        {
+            .ability = "charge", .cue = skill_cue::target_within, .least_range = 80.0f,
+            .most_range = 180.0f,
+        },
+        {
+            .ability = "pommel", .cue = skill_cue::target_guarding, .most_range = 45.0f,
+            .instead_of_strike = true,
+        },
+        {
+            .ability = "whirl", .cue = skill_cue::crowd_near, .most_range = 45.0f, .crowd = 2,
+            .instead_of_strike = true,
+        },
+    };
+}
+
+inline auto archer_skills() -> std::vector<brain_skill> {
+    return {
+        {.ability = "backstep", .cue = skill_cue::enemy_close, .most_range = 70.0f},
+        {.ability = dodge_skill, .cue = skill_cue::blow_coming},
+        {.ability = "pin", .cue = skill_cue::enemy_close, .most_range = 110.0f},
+        {.ability = "focus", .cue = skill_cue::fighting},
+        {
+            .ability = "volley", .cue = skill_cue::crowd_ahead, .most_range = 450.0f, .crowd = 2,
+            .half_degrees = 20.0f, .instead_of_strike = true,
+        },
+    };
+}
 
 // см. docs/ENGINE.md#толпа
 struct brain_crowd final {
@@ -119,9 +179,12 @@ struct brain_wish final {
     bool heavy    = false;
     bool charge   = false;
     bool guard    = false;
+    bool opens_attack = false;
     bool back_off = false;
     bool draw     = false;
     std::optional<vec3f> aim_at;
+    std::optional<input_action> skill;
+    std::optional<vec3f> dodge_from;
 };
 
 struct brain_component final {
@@ -143,6 +206,10 @@ struct brain_component final {
 
     [[nodiscard]] auto get_strike_count() const -> uint32 {
         return strikes_;
+    }
+
+    [[nodiscard]] auto get_skill_count() const -> uint32 {
+        return skills_used_;
     }
 
     [[nodiscard]] auto holds_token() const -> bool {
@@ -228,6 +295,8 @@ private:
     float32 token_rest_       = 0.0f;
     float32 token_wait_       = 0.0f;
     float32 charge_left_      = 0.0f;
+    float32 skill_wait_       = 0.0f;
+    uint32 skills_used_       = 0;
     int32 ring_slot_          = -1;
     int32 anchored_slot_      = -1;
     float32 ring_delay_       = 0.0f;
@@ -336,6 +405,9 @@ private:
     auto lay_trails_() -> void;
     [[nodiscard]] auto within_leash_(const brain_component& mind, const vec3f& at) const -> bool;
     [[nodiscard]] auto follow_(ecs::entity ent, brain_component& mind) const -> brain_wish;
+    auto choose_skill_(
+        ecs::entity ent, brain_component& mind, brain_wish& wish, float32 delta_time
+    ) const -> void;
     [[nodiscard]] auto trail_spot_(ecs::entity leader, uint32 rank) const -> std::optional<vec3f>;
     [[nodiscard]] auto ring_spot_(const vec3f& centre, int32 slot, ecs::entity brain) const -> vec3f;
     auto note_crowd_(ecs::entity ent) -> void;

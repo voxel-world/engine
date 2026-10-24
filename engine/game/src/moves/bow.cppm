@@ -112,6 +112,10 @@ struct bow_moves_component final {
         return refused_count_;
     }
 
+    [[nodiscard]] auto get_moves() const -> const move_table& {
+        return moves_;
+    }
+
     [[nodiscard]] auto get_dry_count() const -> uint32 {
         return dry_count_;
     }

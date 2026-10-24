@@ -13,6 +13,7 @@ constexpr uint32 searches_per_tick = 2;
 constexpr uint32 nodes_per_tick    = 400;
 constexpr float32 longest_charge_seconds = 2.5f;
 constexpr float32 leader_moving_pace     = 10.0f;
+constexpr float32 skill_pause_seconds    = 0.5f;
 
 auto share_of(uint32 seed, uint32 salt) -> float32 {
     const uint32 mixed = ((seed + 1U) * 2654435761U) ^ ((salt + 1U) * 2246822519U);
@@ -597,6 +598,7 @@ auto brain_system::decide_melee_(
     if (mind.wait_left_ <= 0.0f && !world_->get<humanoid_component>(ent).is_body_locked() &&
         !ally_in_the_way_(*self, *target, profile.ally_lane_width)) {
         ++mind.strikes_;
+        wish.opens_attack = true;
         wish.heavy  = profile.heavy_every > 0 && mind.strikes_ % profile.heavy_every == 0;
         wish.strike = !wish.heavy;
         if (wish.heavy && profile.charges_heavy) {
@@ -830,6 +832,7 @@ auto brain_system::decide_ranged_(
         mind.draw_wait_       = 0.0f;
         mind.aim_left_        = profile.aim_seconds;
         wish.draw             = true;
+        wish.opens_attack     = true;
         wish.aim_at           = arc_aim_(*self, *target, profile.lead_share);
     }
     return wish;
@@ -1027,6 +1030,29 @@ auto brain_system::steer_(
     if (wish.charge) {
         held |= action_bit(input_action::attack);
     }
+    if (wish.skill) {
+        held |= action_bit(*wish.skill);
+    }
+    if (wish.dodge_from && self != nullptr) {
+        const vec3f from{
+            self->position.x - wish.dodge_from->x, 0.0f, self->position.z - wish.dodge_from->z
+        };
+        const float32 length = math::length(from);
+        const vec3f away =
+            length > math::epsilon ? from * (1.0f / length) : vec3f{0.0f, 0.0f, -1.0f};
+        const vec3f left{-away.z, 0.0f, away.x};
+        const auto* grid   = world_->system<ecs::world_grid_system>().grid();
+        const float32 unit =
+            grid != nullptr ? static_cast<float32>(grid->world_units_per_voxel()) : 0.0f;
+        const vec3f aside = self->position + left * (unit * 3.0f);
+        const bool room   = grid == nullptr ||
+            paths_.walks_straight(*grid, walker_of_(ent), self->position, aside);
+        const vec3f way     = room ? left : left * -1.0f;
+        const float32 yaw   = math::radians(frame.look_yaw_degrees);
+        frame.move_forward  = (way.x * std::sin(yaw)) + (way.z * std::cos(yaw));
+        frame.move_right    = (way.x * std::cos(yaw)) - (way.z * std::sin(yaw));
+        held |= action_bit(input_action::dodge);
+    }
     if (leaps) {
         held |= action_bit(input_action::jump);
     }
@@ -1035,6 +1061,163 @@ auto brain_system::steer_(
     frame.released = mind.held_ & ~held;
     mind.held_     = held;
     return frame;
+}
+
+// см. docs/ENGINE.md#способности-мозга
+auto brain_system::choose_skill_(
+    ecs::entity ent, brain_component& mind, brain_wish& wish, float32 delta_time
+) const -> void {
+    mind.skill_wait_    = std::max(mind.skill_wait_ - delta_time, 0.0f);
+    const auto& profile = mind.profile_;
+    const auto* self    = place_of_(ent);
+    const auto* target  = place_of_(mind.target_);
+    if (profile.skills.empty() || mind.skill_wait_ > 0.0f || self == nullptr || target == nullptr ||
+        !mind.sees_ || world_->get<humanoid_component>(ent).is_body_locked()) {
+        return;
+    }
+    const ability_states held = abilities_of(*world_, ent);
+    const auto* dodge         = world_->try_get<dodge_component>(ent);
+    const auto* grid          = world_->system<ecs::world_grid_system>().grid();
+    const float32 away        = flat_distance(self->position, target->position);
+    const vec3f toward{
+        target->position.x - self->position.x, 0.0f, target->position.z - self->position.z
+    };
+
+    const auto enemies = [&](auto&& each) {
+        for (const auto& other : seen_) {
+            if (other.side != self->side) {
+                each(other);
+            }
+        }
+    };
+    const auto within = [&](const seen_fighter& other, float32 least, float32 most) {
+        const float32 gap = flat_distance(self->position, other.position);
+        return gap >= least && gap <= most;
+    };
+
+    const bool attacks = wish.opens_attack || wish.draw;
+    for (const brain_skill& skill : profile.skills) {
+        if (skill.instead_of_strike && !attacks) {
+            continue;
+        }
+        const bool dodges = skill.ability == dodge_skill;
+        std::optional<ability_slot> slot;
+        if (dodges) {
+            if (dodge == nullptr || dodge->is_mid_dodge() || dodge->get_dodge_charges() == 0) {
+                continue;
+            }
+        } else {
+            const auto found = std::ranges::find(held, skill.ability, &ability_state::name);
+            if (found == held.end() || !found->is_ready()) {
+                continue;
+            }
+            slot = static_cast<ability_slot>(std::distance(held.begin(), found));
+        }
+
+        const seen_fighter* about = target;
+        bool holds                = false;
+        switch (skill.cue) {
+            case skill_cue::fighting:
+                holds = mind.state_ == brain_state::striking ||
+                    mind.state_ == brain_state::shooting || mind.state_ == brain_state::guarding;
+                break;
+            case skill_cue::target_within:
+                holds = within(*target, skill.least_range, skill.most_range) &&
+                    (grid == nullptr || paths_.walks_straight(
+                                            *grid, walker_of_(ent), self->position, target->position
+                                        ));
+                break;
+            case skill_cue::crowd_near: {
+                uint32 near = 0;
+                enemies([&](const seen_fighter& other) {
+                    near += within(other, 0.0f, skill.most_range) ? 1 : 0;
+                });
+                holds = near >= skill.crowd;
+                break;
+            }
+            case skill_cue::crowd_ahead: {
+                const float32 length = math::length(toward);
+                const float32 edge   = std::cos(math::radians(skill.half_degrees));
+                uint32 ahead         = 0;
+                enemies([&](const seen_fighter& other) {
+                    const vec3f to{
+                        other.position.x - self->position.x, 0.0f,
+                        other.position.z - self->position.z
+                    };
+                    const float32 gap = math::length(to);
+                    if (length > math::epsilon && gap > math::epsilon &&
+                        within(other, skill.least_range, skill.most_range) &&
+                        math::dot(to, toward) / (gap * length) >= edge) {
+                        ++ahead;
+                    }
+                });
+                holds = ahead >= skill.crowd;
+                break;
+            }
+            case skill_cue::target_guarding: {
+                const auto* guard = world_->try_get<guard_component>(target->fighter);
+                holds = guard != nullptr && guard->is_raised() && away <= skill.most_range;
+                break;
+            }
+            case skill_cue::enemy_close: {
+                float32 nearest = skill.most_range;
+                enemies([&](const seen_fighter& other) {
+                    const float32 gap = flat_distance(self->position, other.position);
+                    if (gap <= nearest) {
+                        nearest = gap;
+                        about   = &other;
+                        holds   = true;
+                    }
+                });
+                break;
+            }
+            case skill_cue::blow_coming:
+            case skill_cue::heavy_coming: {
+                const bool heavy_only = skill.cue == skill_cue::heavy_coming;
+                enemies([&](const seen_fighter& other) {
+                    if (holds) {
+                        return;
+                    }
+                    const threat danger = threat_from_(*self, other, profile);
+                    const auto* sword   = world_->try_get<sword_moves_component>(other.fighter);
+                    const bool warns    = sword != nullptr && sword->is_warning() &&
+                        flat_distance(self->position, other.position) <= profile.threat_range;
+                    const bool heavy    = danger.kind == threat_kind::charge || warns;
+                    if (heavy || (!heavy_only && danger.kind != threat_kind::none)) {
+                        about = &other;
+                        holds = true;
+                    }
+                });
+                break;
+            }
+        }
+        if (!holds) {
+            continue;
+        }
+
+        if (skill.instead_of_strike) {
+            wish.strike      = false;
+            wish.heavy       = false;
+            wish.charge      = false;
+            wish.draw        = false;
+            mind.charging_   = false;
+            mind.drawing_    = false;
+            mind.combo_owed_ = false;
+        }
+        if (dodges) {
+            wish.dodge_from = about->position;
+        } else {
+            wish.skill = action_of(*slot);
+            wish.go_to.reset();
+            wish.face = about->position - self->position;
+            if (profile.behavior == brain_behavior::ranged) {
+                wish.aim_at = arc_aim_(*self, *about, profile.lead_share);
+            }
+        }
+        mind.skill_wait_ = skill_pause_seconds;
+        ++mind.skills_used_;
+        return;
+    }
 }
 
 // см. docs/ENGINE.md#толпа
@@ -1360,6 +1543,7 @@ auto brain_system::update(
                     wish = decide_ranged_(ent, mind, delta_time);
                     break;
             }
+            choose_skill_(ent, mind, wish, delta_time);
             frames_.push_back({ent, steer_(ent, mind, wish, delta_time)});
         }
     );

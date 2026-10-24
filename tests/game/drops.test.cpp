@@ -746,6 +746,131 @@ TEST_CASE("followers in a corridor give way to a leader coming back", "[game][cr
     CHECK(led <= alone + 30);
 }
 
+namespace {
+
+class skill_watch_system final {
+public:
+    static constexpr std::string_view system_name = "skill_watch";
+
+    explicit skill_watch_system(
+        ecs::world& w
+    )
+        : world_{&w} {}
+
+    auto watch(
+        ecs::entity fighter
+    ) -> void {
+        fighter_ = fighter;
+    }
+
+    auto update(
+        float32
+    ) -> void {
+        const game::ability_states held = game::abilities_of(*world_, fighter_);
+        for (std::size_t slot = 0; slot < held.size(); ++slot) {
+            if (held[slot].seconds_left > 0.0F || held[slot].active_left > 0.0F) {
+                used_.insert(std::string{held[slot].name});
+            }
+        }
+    }
+
+    [[nodiscard]] auto has_used(
+        std::string_view ability
+    ) const -> bool {
+        return used_.contains(std::string{ability});
+    }
+
+private:
+    ecs::world* world_;
+    ecs::entity fighter_;
+    std::set<std::string> used_;
+};
+
+auto skilled_fight(
+    yard& place, game::class_kind kind, std::span<const vec2f> foes
+) -> ecs::entity {
+    auto& w        = place.world;
+    auto& fighters = w.system<game::fighter_system>();
+    auto& brains   = w.system<game::brain_system>();
+    settle_flat_ground(place);
+
+    const auto hero = fighters.spawn();
+    fighters.become(hero, kind);
+    w.system<game::combat_system>().resize(hero, 10000);
+    stand_facing(w, hero, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    const bool archer = kind == game::class_kind::archer;
+    brains.grant(hero, {
+        .behavior      = archer ? game::brain_behavior::ranged : game::brain_behavior::melee,
+        .charges_heavy = !archer,
+        .skills        = archer ? game::archer_skills() : game::warrior_skills(),
+    });
+    w.add_system<skill_watch_system>(ecs::tick_stage::after_engine).watch(hero);
+
+    for (const vec2f& at : foes) {
+        const auto skeleton = fighters.spawn(game::skeleton_recipe);
+        w.system<game::combat_system>().resize(skeleton, 400);
+        stand_facing(w, skeleton, at, {0.0F, 0.0F, -1.0F});
+        brains.grant(skeleton);
+    }
+    for (int32 tick = 0; tick < 60 * 40; ++tick) {
+        w.step();
+    }
+    return hero;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#способности-мозга
+TEST_CASE("a warrior brain uses each of its abilities and dodges a heavy blow", "[game][crowd][brain]") {
+    yard place;
+    const std::array foes{vec2f{-30.0F, 150.0F}, vec2f{0.0F, 170.0F}, vec2f{30.0F, 150.0F}};
+    const auto hero  = skilled_fight(place, game::class_kind::warrior, foes);
+    const auto& seen = place.world.system<skill_watch_system>();
+    const game::fighter_view its{place.world, hero};
+
+    CHECK(seen.has_used("whirl"));
+    CHECK(seen.has_used("pommel"));
+    CHECK(seen.has_used("charge"));
+    CHECK(seen.has_used("fury"));
+    CHECK(place.world.get<game::dodge_component>(hero).get_dodge_count() >= 1);
+    CHECK(its.sword().get_refused_count() == 0);
+}
+
+TEST_CASE("an archer brain uses each of its abilities and dodges", "[game][crowd][brain]") {
+    yard place;
+    const std::array foes{vec2f{-20.0F, 300.0F}, vec2f{20.0F, 300.0F}};
+    const auto hero  = skilled_fight(place, game::class_kind::archer, foes);
+    const auto& seen = place.world.system<skill_watch_system>();
+    const game::fighter_view its{place.world, hero};
+
+    CHECK(seen.has_used("volley"));
+    CHECK(seen.has_used("pin"));
+    CHECK(seen.has_used("backstep"));
+    CHECK(seen.has_used("focus"));
+    CHECK(place.world.get<game::dodge_component>(hero).get_dodge_count() >= 1);
+    CHECK(its.bow().get_refused_count() == 0);
+}
+
+TEST_CASE("a skeleton given the warrior's list presses nothing its moves do not hold", "[game][crowd][brain]") {
+    yard place;
+    auto& w = place.world;
+    settle_flat_ground(place);
+    auto& fighters = w.system<game::fighter_system>();
+
+    const auto dummy = fighters.spawn();
+    w.system<game::combat_system>().resize(dummy, 10000);
+    stand_facing(w, dummy, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    const auto skeleton = fighters.spawn(game::skeleton_recipe);
+    stand_facing(w, skeleton, {0.0F, 150.0F}, {0.0F, 0.0F, -1.0F});
+    w.system<game::brain_system>().grant(skeleton, {.skills = game::warrior_skills()});
+
+    for (int32 tick = 0; tick < 60 * 20; ++tick) {
+        w.step();
+    }
+    CHECK(w.get<game::brain_component>(skeleton).get_strike_count() > 0);
+    CHECK(w.get<game::brain_component>(skeleton).get_skill_count() == 0);
+}
+
 TEST_CASE("five against five fight it out, and no fighter is struck by more than two at once", "[game][crowd][brain]") {
     yard place;
     auto& w = place.world;
