@@ -229,6 +229,12 @@ struct field : yard {
     }
 };
 
+auto looking_from(yard& place, ecs::entity fighter, const vec3f& eye) -> game::input_frame {
+    game::input_frame frame = place.world.get<game::control_component>(fighter).get_frame();
+    frame.aim_origin        = eye;
+    return frame;
+}
+
 }  // namespace
 
 // см. docs/ENGINE.md#выпадение-с-убитого
@@ -283,48 +289,47 @@ TEST_CASE("a thing is offered only when the fighter looks at it or close beside 
     yard place;
     const auto fighter = place.taker();
     auto& interaction  = place.world.system<game::interaction_system>();
-    auto& control      = place.world.system<game::control_system>();
-    control.aim_from(fighter, {0.0F, 3.0F, -20.0F});
-    CHECK_FALSE(interaction.focus_of(fighter).is_valid());
+    auto seen          = looking_from(place, fighter, {0.0F, 3.0F, -20.0F});
+    CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
 
     const auto at_feet = place.drops().drop({8.0F, 0.0F, 0.0F}, place.thing("helmet_heavy_1"));
-    CHECK_FALSE(interaction.focus_of(fighter).is_valid());
+    CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
 
     const auto beside = place.drops().drop({6.0F, 0.0F, 30.0F}, place.thing("potion"));
-    CHECK(interaction.focus_of(fighter) == beside);
+    CHECK(interaction.focus_of(fighter, seen) == beside);
 
     const auto ahead = place.drops().drop({0.0F, 0.0F, 34.0F}, place.thing("helmet_heavy_1"));
-    CHECK(interaction.focus_of(fighter) == ahead);
+    CHECK(interaction.focus_of(fighter, seen) == ahead);
 
     const auto beyond = place.drops().drop({0.0F, 0.0F, 200.0F}, place.thing("helmet_heavy_1"));
     place.drops().remove(ahead);
     place.drops().remove(beside);
-    CHECK_FALSE(interaction.focus_of(fighter).is_valid());
+    CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
     CHECK(place.world.has<game::dropped_component>(beyond));
     CHECK(place.world.has<game::dropped_component>(at_feet));
 
-    control.aim_from(fighter, {-12.0F, 3.0F, 0.0F});
-    CHECK_FALSE(interaction.focus_of(fighter).is_valid());
-    control.aim_from(fighter, {8.0F, 3.0F, -20.0F});
-    CHECK(interaction.focus_of(fighter) == at_feet);
+    seen.aim_origin = vec3f{-12.0F, 3.0F, 0.0F};
+    CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
+    seen.aim_origin = vec3f{8.0F, 3.0F, -20.0F};
+    CHECK(interaction.focus_of(fighter, seen) == at_feet);
 }
 
 TEST_CASE("a thing above the head is in reach as if it lay at the feet", "[game][drops]") {
     yard place;
     const auto fighter = place.taker();
     auto& interaction  = place.world.system<game::interaction_system>();
-    place.world.system<game::control_system>().aim_from(fighter, {0.0F, 48.0F, 0.0F});
+    const auto seen    = looking_from(place, fighter, {0.0F, 48.0F, 0.0F});
     const float32 eye  = interaction.tuning().eye_height;
     const float32 reach = interaction.tuning().reach;
 
     const auto far_off = place.drops().drop({0.0F, 48.0F, reach + 5.0F}, place.thing("potion"));
-    CHECK_FALSE(interaction.focus_of(fighter).is_valid());
+    CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
 
     const vec3f overhead{0.0F, 48.0F, 24.0F};
     REQUIRE(math::length(overhead) > reach);
     REQUIRE(math::length(overhead - vec3f{0.0F, eye, 0.0F}) < reach);
     const auto above = place.drops().drop(overhead, place.thing("potion"));
-    CHECK(interaction.focus_of(fighter) == above);
+    CHECK(interaction.focus_of(fighter, seen) == above);
     CHECK(place.world.has<game::dropped_component>(far_off));
 }
 
@@ -419,7 +424,7 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
 TEST_CASE("the interact action moves a lying thing into the bag", "[game][drops]") {
     yard place;
     const auto fighter = place.taker();
-    place.world.system<game::control_system>().aim_from(fighter, {0.0F, 12.0F, 30.0F});
+    place.world.system<game::control_system>().mapper().aim_from({0.0F, 12.0F, 30.0F});
     const std::array one{place.thing("helmet_heavy_1")};
     const auto helmet       = place.drops().drop({0.0F, 0.0F, 8.0F}, one.front());
     const ecs::entity shown = place.world.get<game::dropped_component>(helmet).get_shown();
@@ -434,6 +439,36 @@ TEST_CASE("the interact action moves a lying thing into the bag", "[game][drops]
     CHECK(place.count_of(fighter, "helmet_heavy_1") == 1);
     CHECK_FALSE(place.world.has<game::dropped_component>(helmet));
     CHECK_FALSE(place.world.has<ecs::model_component>(shown));
+}
+
+// см. docs/ENGINE.md#взаимодействие
+TEST_CASE("the interact action takes what the frame points at", "[game][drops]") {
+    yard place;
+    const auto fighter = place.taker();
+    auto& mapper       = place.world.system<game::control_system>().mapper();
+    mapper.aim_from({0.0F, 12.0F, 30.0F});
+    const auto helmet  = place.drops().drop({0.0F, 0.0F, 8.0F}, place.thing("helmet_heavy_1"));
+    const auto potion  = place.drops().drop({10.0F, 0.0F, 0.0F}, place.thing("potion"));
+    const auto far_off = place.drops().drop({0.0F, 0.0F, 200.0F}, place.thing("potion"));
+    const auto potions = place.count_of(fighter, "potion");
+    place.world.step();
+    const auto& interaction = place.world.system<game::interaction_system>();
+    REQUIRE(interaction.focus_of(fighter, mapper.peek_frame()) == helmet);
+
+    mapper.focus_on(far_off);
+    mapper.key(keyboard::keys::F, true);
+    place.world.step();
+    CHECK(place.world.has<game::dropped_component>(far_off));
+    CHECK(place.world.has<game::dropped_component>(helmet));
+    mapper.key(keyboard::keys::F, false);
+    place.world.step();
+
+    mapper.focus_on(potion);
+    mapper.key(keyboard::keys::F, true);
+    place.world.step();
+    CHECK(place.count_of(fighter, "potion") == potions + 1);
+    CHECK_FALSE(place.world.has<game::dropped_component>(potion));
+    CHECK(place.world.has<game::dropped_component>(helmet));
 }
 
 TEST_CASE("a full bag leaves what does not fit lying", "[game][drops]") {
@@ -479,15 +514,19 @@ TEST_CASE("several things scattered from one point lie each on its own", "[game]
 TEST_CASE("the pickup hint shows the card of the thing and whether it fits", "[game][drops]") {
     yard place;
     const auto fighter = place.taker();
-    place.world.system<game::control_system>().aim_from(fighter, {0.0F, 3.0F, -20.0F});
-    CHECK_FALSE(game::read_pickup_hint(place.world, fighter).shown);
+    const auto seen     = looking_from(place, fighter, {0.0F, 3.0F, -20.0F});
+    const auto hint_for = [&] {
+        const auto focus = place.world.system<game::interaction_system>().focus_of(fighter, seen);
+        return game::read_pickup_hint(place.world, fighter, focus);
+    };
+    CHECK_FALSE(hint_for().shown);
 
     game::item rare = place.thing("helmet_heavy_1");
     rare.rarity     = game::item_rarity::rare;
     rare.armor      = 7.0F;
     const auto helmet = place.drops().drop({0.0F, 0.0F, 25.0F}, rare);
     CHECK(place.world.get<game::dropped_component>(helmet).get_rarity() == game::item_rarity::rare);
-    const auto hint = game::read_pickup_hint(place.world, fighter);
+    const auto hint = hint_for();
     REQUIRE(hint.shown);
     REQUIRE(hint.thing.kind != nullptr);
     CHECK(hint.thing.kind->id == "helmet_heavy_1");
@@ -505,7 +544,7 @@ TEST_CASE("the pickup hint shows the card of the thing and whether it fits", "[g
     while (place.world.get<game::inventory_component>(fighter).free_slots() > 0) {
         REQUIRE(outfit.give(fighter, place.thing("boots_heavy_1")) == 1);
     }
-    CHECK_FALSE(game::read_pickup_hint(place.world, fighter).fits);
+    CHECK_FALSE(hint_for().fits);
 }
 
 // см. docs/ENGINE.md#свечение-редкости

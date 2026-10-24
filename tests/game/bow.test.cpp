@@ -365,12 +365,14 @@ TEST_CASE("drawing or aiming puts the archer in the stance, facing the look", "[
 TEST_CASE("the arrow is sighted from where the app says the eye is", "[game][bow]") {
     archer a;
     auto& input = a.world.system<game::control_system>();
-    REQUIRE_FALSE(a.world.get<game::control_component>(a.player).get_aim_origin().has_value());
+    const auto& frame = a.world.get<game::control_component>(a.player).get_frame();
+    REQUIRE_FALSE(frame.aim_origin.has_value());
 
     const vec3f feet = a.world.get<ecs::transform_component>(a.player).get_position();
     const vec3f eye  = feet + vec3f{0.0F, 150.0F, 0.0F};
-    input.aim_from(a.player, eye);
-    REQUIRE(a.world.get<game::control_component>(a.player).get_aim_origin() == eye);
+    input.mapper().aim_from(eye);
+    a.tick();
+    REQUIRE(frame.aim_origin == eye);
 
     a.pull(true);
     a.run_for(1.2F);

@@ -33,49 +33,47 @@ auto control_system::submit(
     ecs::entity ent, const input_frame& frame
 ) -> void {
     if (auto* input = world_->try_get<control_component>(ent)) {
-        const input_action_mask pressed  = input->has_incoming_ ? input->incoming_.pressed : 0;
-        const input_action_mask released = input->has_incoming_ ? input->incoming_.released : 0;
-        input->incoming_           = frame;
-        input->incoming_.pressed  |= pressed;
-        input->incoming_.released |= released;
-        input->has_incoming_       = true;
+        input->incoming_.push_back(frame);
     }
 }
 
-auto control_system::aim_from(
-    ecs::entity ent, const vec3f& origin
-) -> void {
-    if (auto* input = world_->try_get<control_component>(ent)) {
-        input->aim_origin_ = origin;
-    }
-}
+// см. docs/ENGINE.md#кадр-ввода
+auto control_system::update(float32) -> void {
+    const uint64 tick = world_->tick_count();
+    input_frame local = mapper_.take_frame();
+    local.tick        = tick;
+    submit(local_, local);
 
-auto control_system::update(
-    float32 delta_time
-) -> void {
-    submit(local_, mapper_.take_frame());
-
-    world_->for_each<control_component>([delta_time](ecs::entity, control_component& input) {
-        auto& frame = input.frame_;
-
-        if (input.has_incoming_) {
-            frame               = input.incoming_;
-            input.has_incoming_ = false;
-        } else {
-            frame.pressed  = 0;
-            frame.released = 0;
+    world_->for_each<control_component>([tick](ecs::entity, control_component& input) {
+        auto& frame                = input.frame_;
+        auto& queue                = input.incoming_;
+        input_action_mask pressed  = 0;
+        input_action_mask released = 0;
+        std::size_t kept           = 0;
+        for (std::size_t i = 0; i < queue.size(); ++i) {
+            if (queue[i].tick > tick) {
+                queue[kept++] = queue[i];
+                continue;
+            }
+            pressed  |= queue[i].pressed;
+            released |= queue[i].released;
+            frame     = queue[i];
         }
+        queue.resize(kept);
+        frame.tick     = tick;
+        frame.pressed  = pressed;
+        frame.released = released;
 
         for (std::size_t i = 0; i < input_action_count; ++i) {
             const auto action = static_cast<input_action>(i);
-            auto& seconds     = input.hold_seconds_[i];
+            auto& ticks       = input.hold_ticks_[i];
 
             if (frame.was_pressed(action)) {
-                seconds = 0.0f;
+                ticks = 0;
             } else if (frame.is_held(action)) {
-                seconds += delta_time;
+                ++ticks;
             } else if (!frame.was_released(action)) {
-                seconds = 0.0f;
+                ticks = 0;
             }
         }
     });

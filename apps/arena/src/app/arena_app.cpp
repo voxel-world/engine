@@ -349,7 +349,8 @@ auto arena_app::draw_interface_() -> void {
     if (overlay_ == overlay_kind::none && is_player_placed_()) {
         game::hud_skin worded = skin;
         worded.words          = &ui_words_;
-        game::draw_pickup_hint(ui_canvas_, worded, game::read_pickup_hint(world, player_));
+        const ecs::entity focus = world.system<game::control_system>().mapper().peek_frame().focus;
+        game::draw_pickup_hint(ui_canvas_, worded, game::read_pickup_hint(world, player_, focus));
     }
     if (overlay_ != overlay_kind::none) {
         draw_overlay_();
@@ -645,8 +646,9 @@ auto arena_app::render(
             player_, frame.look_yaw_degrees, frame.look_pitch_degrees, mapper.take_zoom(),
             game::fighter_view{world, player_}.bow().is_aiming(), delta_time
         );
-        world.system<game::control_system>().aim_from(
-            player_, get_engine().get_camera().get_position()
+        mapper.aim_from(get_engine().get_camera().get_position());
+        mapper.focus_on(
+            world.system<game::interaction_system>().focus_of(player_, mapper.peek_frame())
         );
 
         // см. docs/ENGINE.md#отдача

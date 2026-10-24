@@ -123,7 +123,8 @@ auto bow_moves_system::sighted_heading_(
     const control_component& input, const vec3f& feet, const vec3f& from, ecs::entity fighter
 ) const -> vec3f {
     const vec3f look   = input.get_frame().look_direction();
-    const vec3f origin = input.get_aim_origin().value_or(feet + vec3f{0.0f, aim_origin_height, 0.0f});
+    const vec3f origin =
+        input.get_frame().aim_origin.value_or(feet + vec3f{0.0f, aim_origin_height, 0.0f});
     const float32 past = std::max(math::dot(from - origin, look), 0.0f);
 
     const vec3f far    = origin + look * (past + tuning_.bow_aim_reach);

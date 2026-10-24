@@ -48,6 +48,51 @@ private:
     std::vector<vec3f> trace_;
 };
 
+struct held_tick {
+    uint32 hold    = 0;
+    uint32 charges = 0;
+    uint32 heavy   = 0;
+
+    [[nodiscard]] auto operator==(const held_tick&) const -> bool = default;
+};
+
+class hold_trace_system final {
+public:
+    static constexpr std::string_view system_name = "hold_trace";
+
+    explicit hold_trace_system(
+        ecs::world& w
+    )
+        : world_{&w} {}
+
+    auto watch(
+        ecs::entity ent
+    ) -> void {
+        fighter_ = ent;
+    }
+
+    auto update(
+        float32
+    ) -> void {
+        const game::fighter_view fighter{*world_, fighter_};
+        const auto& input = world_->get<game::control_component>(fighter_);
+        trace_.push_back({
+            .hold    = input.hold_ticks(game::input_action::attack),
+            .charges = fighter.sword().get_charge_count(),
+            .heavy   = fighter.sword().get_heavy_strike_count(),
+        });
+    }
+
+    [[nodiscard]] auto trace() const -> const std::vector<held_tick>& {
+        return trace_;
+    }
+
+private:
+    ecs::world* world_;
+    ecs::entity fighter_ = ecs::invalid_entity;
+    std::vector<held_tick> trace_;
+};
+
 struct duelist {
     ecs::world world;
     asset::vox_parser_plain parser;
@@ -95,6 +140,50 @@ auto trace_at(
     return kept;
 }
 
+constexpr uint64 charge_from   = 10;
+constexpr uint64 charge_until  = 70;
+constexpr uint64 charged_ticks = 100;
+
+struct charged_run {
+    std::vector<held_tick> holds;
+    std::vector<vec3f> places;
+};
+
+auto charge_at(
+    float32 frame_seconds
+) -> charged_run {
+    duelist d;
+    auto& control = d.world.system<game::control_system>();
+    control.control_locally(ecs::invalid_entity);
+    auto& holds  = d.world.add_system<hold_trace_system>(ecs::tick_stage::after_engine);
+    auto& places = d.world.add_system<tick_trace_system>(ecs::tick_stage::after_engine);
+    const game::fighter_view fighter{d.world, d.player};
+    holds.watch(d.player);
+    places.watch(d.player);
+    places.watch(fighter.hands().get_item_entity(game::hand_side::right));
+
+    game::input_frame pressing;
+    pressing.tick    = charge_from;
+    pressing.held    = game::action_bit(game::input_action::attack);
+    pressing.pressed = game::action_bit(game::input_action::attack);
+    control.submit(d.player, pressing);
+
+    game::input_frame letting_go;
+    letting_go.tick     = charge_until;
+    letting_go.released = game::action_bit(game::input_action::attack);
+    control.submit(d.player, letting_go);
+
+    while (d.world.tick_count() < charged_ticks) {
+        d.world.update(frame_seconds);
+        d.world.clear_changed();
+    }
+
+    charged_run run{.holds = holds.trace(), .places = places.trace()};
+    run.holds.resize(charged_ticks);
+    run.places.resize(charged_ticks * 2 * 2);
+    return run;
+}
+
 }  // namespace
 
 // см. docs/ENGINE.md#тик-и-кадр
@@ -108,4 +197,22 @@ TEST_CASE(
 
     const auto blade_at = [&](uint64 tick) { return slow[(tick * 3 * 2) + 4]; };
     REQUIRE(blade_at(0) != blade_at(traced_ticks / 2));
+}
+
+// см. docs/ENGINE.md#кадр-ввода
+TEST_CASE(
+    "a charged attack held for the same ticks is the same at any frame length", "[game][tick]"
+) {
+    const auto slow = charge_at(1.0F / 30.0F);
+    const auto fast = charge_at(1.0F / 144.0F);
+
+    REQUIRE(slow.holds == fast.holds);
+    REQUIRE(slow.places == fast.places);
+
+    const auto at = [&](uint64 tick) { return slow.holds[tick - 1]; };
+    REQUIRE(at(charge_until - 1).hold == charge_until - 1 - charge_from);
+    REQUIRE(at(charge_until).hold == charge_until - 1 - charge_from);
+    REQUIRE(at(charge_until + 1).hold == 0);
+    REQUIRE(at(charged_ticks).charges == 1);
+    REQUIRE(at(charged_ticks).heavy == 1);
 }

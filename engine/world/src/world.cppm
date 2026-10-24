@@ -119,6 +119,8 @@ public:
     world(world&&)                         = delete;
     auto operator=(world&&) -> world&      = delete;
 
+    static constexpr float32 tick_seconds = physics::step_clock::step_seconds;
+
     // см. docs/ENGINE.md#тик-и-кадр
     auto update(float32 frame_seconds) -> void;
     auto step() -> void;

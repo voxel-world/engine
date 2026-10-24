@@ -22,10 +22,9 @@ constexpr color hint_refusal_text{232, 96, 88, 255};
 
 // см. docs/ui.md#подсказка-подбора
 auto read_pickup_hint(
-    ecs::world& w, ecs::entity viewer
+    ecs::world& w, ecs::entity viewer, ecs::entity focus
 ) -> pickup_hint {
     pickup_hint hint;
-    const ecs::entity focus = w.system<interaction_system>().focus_of(viewer);
     if (focus.is_valid() && w.has<chest_component>(focus)) {
         hint.opens = true;
         hint.shown = true;

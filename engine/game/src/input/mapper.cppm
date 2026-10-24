@@ -3,6 +3,7 @@ export module vw.game:input.mapper;
 import std;
 
 import vw.core;
+import vw.ecs;
 
 // см. docs/ENGINE.md#ввод
 export namespace vw::game {
@@ -56,6 +57,7 @@ using input_action_mask = uint32;
 }
 
 struct input_frame {
+    uint64 tick                = 0;
     float32 move_forward       = 0.0f;
     float32 move_right         = 0.0f;
     float32 look_yaw_degrees   = 0.0f;
@@ -64,6 +66,10 @@ struct input_frame {
     input_action_mask held     = 0;
     input_action_mask pressed  = 0;
     input_action_mask released = 0;
+
+    // см. docs/ENGINE.md#луч-прицела
+    std::optional<vec3f> aim_origin;
+    ecs::entity focus = ecs::invalid_entity;
 
     [[nodiscard]] constexpr auto is_held(input_action action) const -> bool {
         return (held & action_bit(action)) != 0;
@@ -172,6 +178,8 @@ public:
     auto drop_cursor() -> void;
     auto scroll(float32 delta) -> void;
     auto release_all() -> void;
+    auto aim_from(const vec3f& origin) -> void;
+    auto focus_on(ecs::entity target) -> void;
 
     // см. docs/ENGINE.md#тик-и-кадр
     [[nodiscard]] auto peek_frame() const -> input_frame;
@@ -199,6 +207,8 @@ private:
     float32 look_yaw_degrees_;
     float32 look_pitch_degrees_;
     float32 zoom_delta_ = 0.0f;
+    std::optional<vec3f> aim_origin_;
+    ecs::entity focus_ = ecs::invalid_entity;
 
     float64 cursor_x_  = 0.0;
     float64 cursor_y_  = 0.0;

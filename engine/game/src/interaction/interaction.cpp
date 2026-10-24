@@ -40,13 +40,20 @@ interaction_system::interaction_system(
 )
     : world_{&w} {}
 
+// см. docs/ENGINE.md#взаимодействие
 auto interaction_system::update(float32) -> void {
     uses_.clear();
     world_->for_each<control_component>([&](ecs::entity actor, const control_component& input) {
-        if (!input.get_frame().was_pressed(input_action::interact)) {
+        const input_frame& frame = input.get_frame();
+        if (!frame.was_pressed(input_action::interact)) {
             return;
         }
-        const ecs::entity target = focus_of(actor);
+        ecs::entity target = frame.focus;
+        if (!target.is_valid()) {
+            target = focus_of(actor, frame);
+        } else if (!still_reaches_(actor, target)) {
+            target = ecs::invalid_entity;
+        }
         if (target.is_valid()) {
             uses_.push_back({.actor = actor, .target = target});
         }
@@ -61,47 +68,56 @@ auto interaction_system::offer(
     world_->modify(target).with<interactable_component>(std::move(offered));
 }
 
-auto interaction_system::focus_of(
+auto interaction_system::standing_of_(
     ecs::entity actor
+) const -> const ecs::transform_component* {
+    const auto* body = world_->try_get<humanoid_component>(actor);
+    if (body != nullptr && body->is_dead()) {
+        return nullptr;
+    }
+    return world_->try_get<ecs::transform_component>(actor);
+}
+
+auto interaction_system::reaches_(
+    const vec3f& from,
+    const interactable_component& offered,
+    const ecs::transform_component& placed
+) const -> bool {
+    const float32 reach = offered.get_reach() > 0.0f ? offered.get_reach() : tuning_.reach;
+    const vec3f spot    = placed.get_position();
+    const vec3f stands_by{from.x, std::clamp(spot.y, from.y, from.y + tuning_.eye_height), from.z};
+    const vec3f gap = spot - stands_by;
+    return math::dot(gap, gap) <= reach * reach;
+}
+
+auto interaction_system::still_reaches_(
+    ecs::entity actor, ecs::entity target
+) const -> bool {
+    const auto* stands  = standing_of_(actor);
+    const auto* offered = world_->try_get<interactable_component>(target);
+    const auto* placed  = world_->try_get<ecs::transform_component>(target);
+    return target != actor && stands != nullptr && offered != nullptr && placed != nullptr &&
+        reaches_(stands->get_position(), *offered, *placed);
+}
+
+auto interaction_system::focus_of(
+    ecs::entity actor, const input_frame& frame
 ) const -> ecs::entity {
-    const auto* stands = world_->try_get<ecs::transform_component>(actor);
-    const auto* body   = world_->try_get<humanoid_component>(actor);
-    if (stands == nullptr || (body != nullptr && body->is_dead())) {
+    const auto* stands = standing_of_(actor);
+    if (stands == nullptr) {
         return ecs::invalid_entity;
     }
-    const vec3f from  = stands->get_position();
-    const auto* input = world_->try_get<control_component>(actor);
-    const vec3f eye   = input != nullptr
-        ? input->get_aim_origin().value_or(from + vec3f{0.0f, tuning_.eye_height, 0.0f})
-        : from;
-    const vec3f look  = input != nullptr ? input->get_frame().look_direction() : vec3f{0.0f, 0.0f, 0.0f};
+    const vec3f from = stands->get_position();
+    const vec3f eye  = frame.aim_origin.value_or(from + vec3f{0.0f, tuning_.eye_height, 0.0f});
+    const vec3f look = frame.look_direction();
 
-    ecs::entity nearest = ecs::invalid_entity;
-    float32 nearest_far = std::numeric_limits<float32>::max();
     ecs::entity aimed   = ecs::invalid_entity;
     float32 aimed_along = std::numeric_limits<float32>::max();
     ecs::entity beside  = ecs::invalid_entity;
     float32 beside_turn = std::cos(math::radians(tuning_.aim_cone_degrees));
     world_->for_each<interactable_component, ecs::transform_component>(
         [&](ecs::entity target, const interactable_component& offered, const ecs::transform_component& placed) {
-            if (target == actor) {
-                return;
-            }
-            const float32 reach = offered.get_reach() > 0.0f ? offered.get_reach() : tuning_.reach;
-            const vec3f spot    = placed.get_position();
-            const vec3f stands_by{
-                from.x, std::clamp(spot.y, from.y, from.y + tuning_.eye_height), from.z
-            };
-            const vec3f gap     = spot - stands_by;
-            const float32 far   = math::dot(gap, gap);
-            if (far > reach * reach) {
-                return;
-            }
-            if (far < nearest_far) {
-                nearest     = target;
-                nearest_far = far;
-            }
-            if (input == nullptr) {
+            if (target == actor || !reaches_(from, offered, placed)) {
                 return;
             }
             vec3f centre = placed.get_position();
@@ -124,9 +140,6 @@ auto interaction_system::focus_of(
             }
         }
     );
-    if (input == nullptr) {
-        return nearest;
-    }
     return aimed.is_valid() ? aimed : beside;
 }
 

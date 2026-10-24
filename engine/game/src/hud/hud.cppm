@@ -286,7 +286,8 @@ struct pickup_hint final {
     bool shown     = false;
 };
 
-[[nodiscard]] auto read_pickup_hint(ecs::world& w, ecs::entity viewer) -> pickup_hint;
+[[nodiscard]] auto read_pickup_hint(ecs::world& w, ecs::entity viewer, ecs::entity focus)
+    -> pickup_hint;
 
 auto draw_pickup_hint(ui::canvas& on, const hud_skin& skin, const pickup_hint& hint) -> void;
 

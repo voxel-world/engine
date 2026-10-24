@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
+import :input.mapper;
 
 // см. docs/ENGINE.md#взаимодействие
 export namespace vw::game {
@@ -44,7 +45,7 @@ public:
 
     auto offer(ecs::entity target, float32 reach = 0.0f) -> void;
 
-    [[nodiscard]] auto focus_of(ecs::entity actor) const -> ecs::entity;
+    [[nodiscard]] auto focus_of(ecs::entity actor, const input_frame& frame) const -> ecs::entity;
 
     [[nodiscard]] auto uses() const -> std::span<const interaction_use> {
         return uses_;
@@ -55,6 +56,14 @@ public:
     }
 
 private:
+    [[nodiscard]] auto standing_of_(ecs::entity actor) const -> const ecs::transform_component*;
+    [[nodiscard]] auto reaches_(
+        const vec3f& from,
+        const interactable_component& offered,
+        const ecs::transform_component& placed
+    ) const -> bool;
+    [[nodiscard]] auto still_reaches_(ecs::entity actor, ecs::entity target) const -> bool;
+
     ecs::world* world_;
     interaction_tuning tuning_;
     std::vector<interaction_use> uses_;

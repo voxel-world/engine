@@ -2,6 +2,7 @@ module vw.game;
 
 import std;
 import vw.core;
+import vw.ecs;
 
 namespace vw::game {
 
@@ -129,6 +130,18 @@ auto input_mapper::release_all() -> void {
     released_ |= before;
 }
 
+auto input_mapper::aim_from(
+    const vec3f& origin
+) -> void {
+    aim_origin_ = origin;
+}
+
+auto input_mapper::focus_on(
+    ecs::entity target
+) -> void {
+    focus_ = target;
+}
+
 auto input_mapper::peek_frame() const -> input_frame {
     input_frame frame{
         .look_yaw_degrees   = look_yaw_degrees_,
@@ -136,6 +149,8 @@ auto input_mapper::peek_frame() const -> input_frame {
         .held               = held_actions_(),
         .pressed            = pressed_,
         .released           = released_,
+        .aim_origin         = aim_origin_,
+        .focus              = focus_,
     };
 
     for (const auto& binding : bindings_.key_moves) {
