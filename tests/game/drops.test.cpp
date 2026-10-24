@@ -291,7 +291,18 @@ struct traced_blow {
     [[nodiscard]] auto operator==(const traced_blow&) const -> bool = default;
 };
 
+struct heard_in_frames {
+    std::vector<uint32> struck;
+    std::vector<uint32> slain;
+    std::vector<uint32> takers;
+    std::vector<game::item> dropped;
+
+    [[nodiscard]] auto operator==(const heard_in_frames&) const -> bool = default;
+};
+
 struct battle_end {
+    heard_in_frames heard;
+    uint32 numbers = 0;
     std::vector<traced_blow> blows;
     std::vector<vec3f> places;
     std::vector<int32> healths;
@@ -434,11 +445,33 @@ auto battle_at(
     for (uint64 tick = 1; tick <= battle_ticks; ++tick) {
         control.submit(hero, hero_frame_at(tick));
     }
+    game::hud_memory memory;
+    heard_in_frames heard;
+    ecs::tick_event_cursor blows;
+    ecs::tick_event_cursor deaths;
+    ecs::tick_event_cursor pickups;
+    ecs::tick_event_cursor drops;
     while (w.tick_count() < battle_ticks) {
         w.update(frame_seconds);
+        game::remember_blows(w, hero, memory, frame_seconds);
+        for (const game::blow_outcome& one : w.tick_events<game::blow_outcome>(blows)) {
+            heard.struck.push_back(one.target.index);
+        }
+        for (const game::tick_death& one : w.tick_events<game::tick_death>(deaths)) {
+            heard.slain.push_back(one.fighter.index);
+        }
+        for (const game::tick_pickup& one : w.tick_events<game::tick_pickup>(pickups)) {
+            heard.takers.push_back(one.taker.index);
+        }
+        for (const game::tick_drop& one : w.tick_events<game::tick_drop>(drops)) {
+            heard.dropped.push_back(one.thing);
+        }
         w.clear_changed();
     }
-    return trace.end();
+    battle_end ended = trace.end();
+    ended.heard      = std::move(heard);
+    ended.numbers    = memory.shown_count;
+    return ended;
 }
 
 }  // namespace
@@ -473,6 +506,20 @@ TEST_CASE("a fight with loot ends the same at any frame length", "[game][drops][
     CHECK(slow.lying == fast.lying);
     CHECK(slow.resting == fast.resting);
     CHECK(slow.bag == fast.bag);
+}
+
+// см. docs/ENGINE.md#события-тика
+TEST_CASE("a fight read once a frame gives the same tick events and damage numbers at any frame length", "[game][drops][tick]") {
+    const auto slow = battle_at(1.0F / 30.0F);
+    const auto fast = battle_at(1.0F / 144.0F);
+
+    REQUIRE(slow.heard.struck.size() == slow.blows.size());
+    REQUIRE(slow.heard.slain.size() == 2);
+    REQUIRE_FALSE(slow.heard.takers.empty());
+    REQUIRE(slow.heard.dropped.size() > 1);
+    REQUIRE(slow.numbers > 0);
+    CHECK(slow.heard == fast.heard);
+    CHECK(slow.numbers == fast.numbers);
 }
 
 namespace {

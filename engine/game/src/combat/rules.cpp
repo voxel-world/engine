@@ -381,6 +381,17 @@ auto combat_system::update(
 
     outcomes_.swap(landed_);
     landed_.clear();
+    for (const blow_outcome& outcome : outcomes_) {
+        world_->post_tick_event(outcome);
+        if (outcome.result == blow_result::killed) {
+            const auto* placed = world_->try_get<ecs::transform_component>(outcome.target);
+            world_->post_tick_event(tick_death{
+                .fighter = outcome.target,
+                .slayer  = outcome.attacker,
+                .at      = placed != nullptr ? placed->get_position() : outcome.point,
+            });
+        }
+    }
 
     world_->for_each<guard_component>([&](ecs::entity, guard_component& guard) {
         if (guard.raised_) {

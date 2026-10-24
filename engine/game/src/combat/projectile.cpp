@@ -238,6 +238,7 @@ auto projectile_system::stick_(
         ++entity_hit_count_;
     }
     hits_.push_back(hit);
+    world_->post_tick_event(hit);
 
     // см. docs/ENGINE.md#стрела-остаётся
     const float32 keep = hit.target.is_valid() ? shot.keep_in_body_ : shot.keep_in_ground_;
@@ -248,13 +249,15 @@ auto projectile_system::stick_(
         return;
     }
     if (!hit.target.is_valid()) {
-        kept_.push_back({
+        const projectile_kept pinned{
             .projectile = ent,
             .at         = world_->get<ecs::transform_component>(ent).get_position(),
             .cell       = hit.cell,
             .kind       = *shot.leaves_,
             .pinned     = true,
-        });
+        };
+        kept_.push_back(pinned);
+        world_->post_tick_event(pinned);
         return;
     }
 
@@ -321,11 +324,13 @@ auto projectile_system::let_go_(
     ecs::entity ent, const projectile_component& shot
 ) -> void {
     if (shot.kept_ && shot.leaves_) {
-        kept_.push_back({
+        const projectile_kept fallen{
             .projectile = ent,
             .at         = world_->get<ecs::transform_component>(ent).get_position(),
             .kind       = *shot.leaves_,
-        });
+        };
+        kept_.push_back(fallen);
+        world_->post_tick_event(fallen);
     }
     drop_(ent);
 }
@@ -335,12 +340,14 @@ auto projectile_system::break_(
 ) -> void {
     const auto& shown = world_->get<ecs::model_component>(ent);
     if (shown.has_model()) {
-        broken_.push_back({
+        const projectile_broken gone{
             .model     = shown.get_model(),
             .placement = world_->get<ecs::transform_component>(ent).get_local_matrix() *
                 math::translation_matrix(-shown.get_pivot()),
             .velocity  = velocity,
-        });
+        };
+        broken_.push_back(gone);
+        world_->post_tick_event(gone);
     }
     drop_(ent);
 }

@@ -503,6 +503,7 @@ auto zone_name(game::body_zone zone) -> const char* {
 }
 
 game::body_zone last_arrow_zone = game::body_zone::none;
+ecs::tick_event_cursor arrow_cursor;
 
 auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
     const game::fighter_view fighter{world, player};
@@ -540,7 +541,7 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
             zone_name(blade->get_last_zone()), blade->is_open() ? ", OPEN" : ""
         );
     }
-    for (const auto& hit : arrows.hits()) {
+    for (const auto& hit : world.tick_events<game::projectile_hit>(arrow_cursor)) {
         last_arrow_zone = hit.zone;
     }
     ImGui::Text("Arrow: last struck %s", zone_name(last_arrow_zone));

@@ -230,7 +230,7 @@ auto strike_system::sweep_(
             state.touched_.push_back(box->get_owner());
             ++state.touch_count_;
             state.last_zone_ = box->get_zone();
-            touches_.push_back({
+            const strike_touch touch{
                 .striker    = state.owner_,
                 .weapon     = weapon,
                 .target     = box->get_owner(),
@@ -245,7 +245,9 @@ auto strike_system::sweep_(
                 .stun_seconds = state.weight_.stun_seconds,
                 .manner     = state.weight_.manner,
                 .travel     = now.center - before.center,
-            });
+            };
+            touches_.push_back(touch);
+            world_->post_tick_event(touch);
         }
     }
 }

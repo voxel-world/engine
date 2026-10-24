@@ -58,6 +58,23 @@ private:
     bool rolled_ = false;
 };
 
+struct tick_drop final {
+    ecs::entity dropped;
+    item thing;
+    vec3f at{0.0f, 0.0f, 0.0f};
+};
+
+struct tick_pickup final {
+    ecs::entity taker;
+    item thing;
+    vec3f at{0.0f, 0.0f, 0.0f};
+};
+
+struct tick_chest_open final {
+    ecs::entity opener;
+    ecs::entity chest;
+};
+
 struct drop_tuning final {
     std::string_view fallback_prefab = "p_loot_bag";
     float32 least_side               = 4.0f;

@@ -213,6 +213,12 @@ struct blow_outcome final {
     vec3f travel{0.0f, 0.0f, 0.0f};
 };
 
+struct tick_death final {
+    ecs::entity fighter;
+    ecs::entity slayer;
+    vec3f at{0.0f, 0.0f, 0.0f};
+};
+
 class combat_system final {
 public:
     static constexpr std::string_view system_name = "combat";

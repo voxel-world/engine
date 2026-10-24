@@ -56,6 +56,7 @@ auto interaction_system::update(float32) -> void {
         }
         if (target.is_valid()) {
             uses_.push_back({.actor = actor, .target = target});
+            world_->post_tick_event(interaction_use{.actor = actor, .target = target});
         }
     });
 }

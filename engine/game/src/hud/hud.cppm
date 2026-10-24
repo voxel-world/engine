@@ -137,7 +137,7 @@ struct damage_number final {
 struct hud_memory final {
     std::vector<damage_number> numbers;
     uint32 shown_count = 0;
-    uint64 read_tick   = 0;
+    ecs::tick_event_cursor blow_cursor;
 };
 
 auto remember_blows(ecs::world& w, ecs::entity viewer, hud_memory& memory, float32 delta_time) -> void;

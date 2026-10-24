@@ -315,7 +315,7 @@ auto vfx_system::ground_at_(
 
 // см. docs/ENGINE.md#стрелы
 auto vfx_system::answer_arrows_() -> void {
-    for (const projectile_hit& hit : world_->system<projectile_system>().hits()) {
+    for (const projectile_hit& hit : world_->tick_events<projectile_hit>(hit_cursor_)) {
         const float32 speed = math::length(hit.velocity);
         const vec3f heading = speed > math::epsilon ? hit.velocity * (1.0f / speed) : vec3f{0.0f, -1.0f, 0.0f};
         if (hit.stun_seconds > 0.0f && stun_burst_) {
@@ -331,11 +331,10 @@ auto vfx_system::answer_arrows_() -> void {
             );
         }
     }
-    if (!arrow_break_) {
-        return;
-    }
-    for (const projectile_broken& gone : world_->system<projectile_system>().broken()) {
-        shatter(*arrow_break_, *gone.model, gone.placement, {0.0f, 0.0f, 0.0f});
+    for (const projectile_broken& gone : world_->tick_events<projectile_broken>(broken_cursor_)) {
+        if (arrow_break_) {
+            shatter(*arrow_break_, *gone.model, gone.placement, {0.0f, 0.0f, 0.0f});
+        }
     }
 }
 
@@ -470,30 +469,32 @@ auto vfx_system::is_shattered(
 
 // см. docs/ENGINE.md#смерть-и-попадание
 auto vfx_system::answer_blows_() -> void {
-    for (const blow_outcome& outcome : world_->system<combat_system>().outcomes()) {
+    const auto away_from = [&](ecs::entity striker, ecs::entity struck) -> vec3f {
+        const auto* theirs = world_->try_get<ecs::transform_component>(struck);
+        const auto* own    = world_->try_get<ecs::transform_component>(striker);
+        if (theirs == nullptr || own == nullptr) {
+            return {0.0f, 0.0f, 0.0f};
+        }
+        const vec3f apart{
+            theirs->get_position().x - own->get_position().x, 0.0f,
+            theirs->get_position().z - own->get_position().z
+        };
+        const float32 far = math::length(apart);
+        return far > math::epsilon ? apart * (1.0f / far) : vec3f{0.0f, 0.0f, 0.0f};
+    };
+
+    for (const tick_death& death : world_->tick_events<tick_death>(death_cursor_)) {
+        shatter_body_(death.fighter, away_from(death.slayer, death.fighter) * tuning_.death_push_speed);
+    }
+    for (const blow_outcome& outcome : world_->tick_events<blow_outcome>(blow_cursor_)) {
         const bool wounded = outcome.result == blow_result::hurt || outcome.result == blow_result::staggered ||
             outcome.result == blow_result::guard_broken;
         const bool turned = outcome.result == blow_result::blocked || outcome.result == blow_result::parried ||
             outcome.result == blow_result::guard_broken;
-        if (!wounded && !turned && outcome.result != blow_result::killed) {
+        if (!wounded && !turned) {
             continue;
         }
-        const auto* theirs = world_->try_get<ecs::transform_component>(outcome.target);
-        const auto* own    = world_->try_get<ecs::transform_component>(outcome.attacker);
-        vec3f away{0.0f, 0.0f, 0.0f};
-        if (theirs != nullptr && own != nullptr) {
-            const vec3f apart{
-                theirs->get_position().x - own->get_position().x, 0.0f,
-                theirs->get_position().z - own->get_position().z
-            };
-            const float32 far = math::length(apart);
-            away              = far > math::epsilon ? apart * (1.0f / far) : away;
-        }
-
-        if (outcome.result == blow_result::killed) {
-            shatter_body_(outcome.target, away * tuning_.death_push_speed);
-            continue;
-        }
+        const vec3f away = away_from(outcome.attacker, outcome.target);
         if (turned) {
             const auto sparks = outcome.result == blow_result::parried ? parry_ : block_;
             if (sparks) {

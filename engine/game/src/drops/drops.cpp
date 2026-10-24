@@ -168,6 +168,15 @@ auto drop_system::pick_up(
         return 0;
     }
     const uint32 taken = world_->system<outfit_system>().give(taker, lying->thing_);
+    if (taken > 0) {
+        item thing  = lying->thing_;
+        thing.count = taken;
+        world_->post_tick_event(tick_pickup{
+            .taker = taker,
+            .thing = std::move(thing),
+            .at    = world_->get<ecs::transform_component>(dropped).get_position(),
+        });
+    }
     lying->thing_.count -= taken;
     if (lying->thing_.count == 0) {
         remove(dropped);
@@ -302,6 +311,7 @@ auto drop_system::open(
         }
     }
     opened_.push_back({.actor = opener, .target = chest});
+    world_->post_tick_event(tick_chest_open{.opener = opener, .chest = chest});
     return true;
 }
 
@@ -577,6 +587,7 @@ auto drop_system::drop(
     lying.shown_ = shown;
     world_->modify(root).with<dropped_component>(std::move(lying));
     world_->system<interaction_system>().offer(root);
+    world_->post_tick_event(tick_drop{.dropped = root, .thing = thing, .at = at});
     return root;
 }
 

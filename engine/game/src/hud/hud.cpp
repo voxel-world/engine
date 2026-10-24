@@ -291,10 +291,7 @@ auto remember_blows(
     }
     std::erase_if(memory.numbers, [](const damage_number& one) { return one.age >= damage_number::life_seconds; });
 
-    if (std::exchange(memory.read_tick, w.tick_count()) == w.tick_count()) {
-        return;
-    }
-    for (const blow_outcome& outcome : w.system<combat_system>().outcomes()) {
+    for (const blow_outcome& outcome : w.tick_events<blow_outcome>(memory.blow_cursor)) {
         const bool dealt = outcome.attacker == viewer && outcome.target != viewer;
         const bool taken = outcome.target == viewer;
         if ((!dealt && !taken) || outcome.result == blow_result::ignored) {
