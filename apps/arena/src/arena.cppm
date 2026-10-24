@@ -24,6 +24,7 @@ public:
     [[nodiscard]] auto built_share() const -> float32;
     [[nodiscard]] auto player_post() const -> vec2f;
     [[nodiscard]] auto skeleton_posts() const -> std::span<const vec2f>;
+    [[nodiscard]] auto ally_posts() const -> std::span<const vec2f>;
     [[nodiscard]] auto is_archer_post(std::size_t index) const -> bool;
 
 private:
@@ -42,6 +43,7 @@ private:
     vec2i centre_;
     std::vector<fill> fills_;
     std::vector<vec2f> skeleton_posts_;
+    std::vector<vec2f> ally_posts_;
     std::size_t next_fill_ = 0;
     int32 frames_waited_   = 0;
     bool planned_ = false;
@@ -86,6 +88,9 @@ private:
     [[nodiscard]] auto is_player_placed_() const -> bool;
     auto staff_ground_() -> void;
     auto send_to_posts_() -> void;
+    auto spawn_allies_() -> void;
+    auto revive_allies_() -> void;
+    auto refill_quivers_() -> void;
     auto load_interface_() -> void;
     auto draw_interface_() -> void;
     auto load_words_() -> void;
@@ -108,6 +113,7 @@ private:
     std::optional<training_ground> ground_;
     std::vector<ecs::entity> skeletons_;
     std::vector<game::brain_profile> minds_;
+    std::vector<ecs::entity> allies_;
 
     ecs::perlin_terrain_generator::params generator_params_;
     bool skeleton_worn_ = false;

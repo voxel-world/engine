@@ -50,6 +50,7 @@ constexpr float32 sign_column    = 12.0f;
 constexpr float32 sign_gap       = 2.0f;
 constexpr color key_text{226, 222, 208, 255};
 constexpr color broken_guard{232, 96, 88, 255};
+constexpr color ally_tint{128, 232, 120, 255};
 constexpr color number_dealt{246, 248, 252, 255};
 constexpr color number_crit{250, 224, 136, 255};
 constexpr color number_blocked{150, 150, 164, 255};
@@ -181,6 +182,10 @@ auto read_creature_marks(
             }
             creature_mark made;
             made.has_bars = ent != viewer;
+            const auto* side    = w.try_get<faction_component>(ent);
+            const auto* watcher = w.try_get<faction_component>(viewer);
+            made.is_ally        = side != nullptr && watcher != nullptr &&
+                side->get_faction() == watcher->get_faction();
             made.health_share =
                 static_cast<float32>(vigor.get_health()) / static_cast<float32>(vigor.get_max_health());
 
@@ -263,7 +268,11 @@ auto draw_creature_marks(
             on.bar(*frame, *guard, row(), mark.guard_share, mark.guard_broken ? broken_guard : ui::plain_tint);
         }
         const ui::rect over = row();
-        on.bar(*frame, *health, over, mark.health_share);
+        if (mark.is_ally && guard != nullptr) {
+            on.bar(*frame, *guard, over, mark.health_share, ally_tint);
+        } else {
+            on.bar(*frame, *health, over, mark.health_share);
+        }
         if (mark.stunned && stun != nullptr) {
             const vec2f sign{unit * static_cast<float32>(stun->size.x), unit * static_cast<float32>(stun->size.y)};
             on.sprite(*stun, ui::place_in(over, ui::anchor::top, sign, {0.0f, -sign.y - unit}));

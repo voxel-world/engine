@@ -43,6 +43,8 @@ training_ground::training_ground(
     post(39, 33);
     post(54, 31);
     post(-40, -49);
+    ally_posts_.push_back(post_of_(-4, -3));
+    ally_posts_.push_back(post_of_(4, -3));
 }
 
 auto training_ground::post_of_(
@@ -63,6 +65,10 @@ auto training_ground::player_post() const -> vec2f {
 
 auto training_ground::skeleton_posts() const -> std::span<const vec2f> {
     return skeleton_posts_;
+}
+
+auto training_ground::ally_posts() const -> std::span<const vec2f> {
+    return ally_posts_;
 }
 
 auto training_ground::is_archer_post(

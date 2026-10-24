@@ -579,6 +579,36 @@ TEST_CASE("skeletons waiting for a turn go for another fighter that has one free
     CHECK(turns.most_on_one() == 2);
 }
 
+// см. docs/ENGINE.md#тяжёлый-удар-мозга
+TEST_CASE("a warrior brain strikes heavy by a charge, as the player does", "[game][crowd][brain]") {
+    yard place;
+    auto& w = place.world;
+    settle_flat_ground(place);
+
+    auto& fighters    = w.system<game::fighter_system>();
+    const auto warrior = fighters.spawn();
+    fighters.become(warrior, game::class_kind::warrior);
+    stand_facing(w, warrior, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    w.system<game::brain_system>().grant(
+        warrior, {.behavior = game::brain_behavior::melee, .heavy_every = 2, .charges_heavy = true}
+    );
+
+    game::fighter_recipe sturdy = game::skeleton_recipe;
+    sturdy.arms                 = game::loadout::unarmed;
+    const auto skeleton         = fighters.spawn(sturdy);
+    w.system<game::combat_system>().resize(skeleton, 10000);
+    stand_facing(w, skeleton, {0.0F, 60.0F}, {0.0F, 0.0F, -1.0F});
+
+    const game::fighter_view its{w, warrior};
+    for (int32 tick = 0; tick < 60 * 12 && its.sword().get_heavy_strike_count() < 2; ++tick) {
+        w.step();
+    }
+    CHECK(its.sword().get_charge_count() >= 2);
+    CHECK(its.sword().get_heavy_strike_count() >= 2);
+    CHECK(its.sword().get_refused_count() == 0);
+    CHECK(its.sword().get_whirl_count() == 0);
+}
+
 TEST_CASE("five against five fight it out, and no fighter is struck by more than two at once", "[game][crowd][brain]") {
     yard place;
     auto& w = place.world;

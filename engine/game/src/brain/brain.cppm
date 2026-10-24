@@ -64,6 +64,7 @@ struct brain_profile final {
     float32 first_strike_seconds = 0.3f;
     float32 strike_pause_seconds = 1.4f;
     uint32 heavy_every           = 3;
+    bool charges_heavy           = false;
     uint32 combo_every           = 2;
     float32 threat_range         = 70.0f;
     float32 guard_share          = 0.6f;
@@ -108,6 +109,7 @@ struct brain_wish final {
     std::optional<vec3f> face;
     bool strike = false;
     bool heavy    = false;
+    bool charge   = false;
     bool guard    = false;
     bool back_off = false;
     bool draw     = false;
@@ -211,6 +213,7 @@ private:
     float32 spacing_seconds_  = 0.0f;
     float32 token_rest_       = 0.0f;
     float32 token_wait_       = 0.0f;
+    float32 charge_left_      = 0.0f;
     int32 ring_slot_          = -1;
     int32 anchored_slot_      = -1;
     float32 ring_delay_       = 0.0f;
@@ -228,6 +231,7 @@ private:
     bool loosing_             = false;
     bool has_fire_spot_       = false;
     bool retreat_owed_        = false;
+    bool charging_            = false;
     bool combo_owed_          = false;
     bool sees_                = false;
     bool path_direct_         = false;

@@ -11,6 +11,7 @@ namespace {
 
 constexpr uint32 searches_per_tick = 2;
 constexpr uint32 nodes_per_tick    = 400;
+constexpr float32 longest_charge_seconds = 2.5f;
 
 auto share_of(uint32 seed, uint32 salt) -> float32 {
     const uint32 mixed = ((seed + 1U) * 2654435761U) ^ ((salt + 1U) * 2246822519U);
@@ -257,6 +258,7 @@ auto brain_system::decide_melee_(
         mind.threat_id_    = 0;
         mind.combo_owed_   = false;
         mind.retreat_owed_ = false;
+        mind.charging_     = false;
     };
     if (self == nullptr || target == nullptr) {
         mind.state_ = brain_state::idle;
@@ -285,6 +287,19 @@ auto brain_system::decide_melee_(
     const float32 away = flat_distance(self->position, target->position);
     if (away > math::epsilon) {
         wish.face = target->position - self->position;
+    }
+
+    // см. docs/ENGINE.md#тяжёлый-удар-мозга
+    if (mind.charging_) {
+        mind.charge_left_ -= delta_time;
+        const bool ready  = sword == nullptr || sword->is_charge_ready();
+        const bool locked = world_->get<humanoid_component>(ent).is_body_locked();
+        if (!ready && !locked && mind.charge_left_ > 0.0f) {
+            mind.state_ = brain_state::striking;
+            wish.charge = true;
+            return wish;
+        }
+        mind.charging_ = false;
     }
 
     // см. docs/ENGINE.md#бой-по-ситуации
@@ -434,6 +449,12 @@ auto brain_system::decide_melee_(
         ++mind.strikes_;
         wish.heavy  = profile.heavy_every > 0 && mind.strikes_ % profile.heavy_every == 0;
         wish.strike = !wish.heavy;
+        if (wish.heavy && profile.charges_heavy) {
+            wish.heavy        = false;
+            wish.charge       = true;
+            mind.charging_    = true;
+            mind.charge_left_ = longest_charge_seconds;
+        }
         if (wish.strike) {
             ++mind.plain_strikes_;
             mind.combo_owed_ = profile.combo_every > 0 && mind.plain_strikes_ % profile.combo_every == 0;
@@ -852,6 +873,9 @@ auto brain_system::steer_(
     }
     if (wish.heavy) {
         held |= action_bit(input_action::ability_1);
+    }
+    if (wish.charge) {
+        held |= action_bit(input_action::attack);
     }
     if (leaps) {
         held |= action_bit(input_action::jump);

@@ -234,10 +234,15 @@ auto arena_app::send_to_posts_() -> void {
         transforms.modify(fighter).set_position({post.x, 500.0f, post.y});
         placement.place(fighter, post, drop_voxels);
     };
+    revive_allies_();
     send(player_, ground_->player_post());
     const auto posts = ground_->skeleton_posts();
     for (std::size_t index = 0; index < skeletons_.size() && index < posts.size(); ++index) {
         send(skeletons_[index], posts[index]);
+    }
+    const auto ally_posts = ground_->ally_posts();
+    for (std::size_t index = 0; index < allies_.size() && index < ally_posts.size(); ++index) {
+        send(allies_[index], ally_posts[index]);
     }
 }
 
@@ -257,12 +262,78 @@ constexpr std::array<prop_spot, 2> prop_spots{{
     {.prefab = "p_altar", .child = "", .aside = 35.0f, .ahead = 40.0f},
 }};
 
+constexpr std::array<game::class_kind, 2> ally_classes{
+    game::class_kind::warrior,
+    game::class_kind::archer,
+};
+
+auto ally_mind(
+    game::class_kind kind
+) -> game::brain_profile {
+    if (kind == game::class_kind::archer) {
+        return {.behavior = game::brain_behavior::ranged};
+    }
+    return {.behavior = game::brain_behavior::melee, .charges_heavy = true};
+}
+
 auto whole_file(std::string_view path) -> std::string {
     std::ifstream file{std::string{path}, std::ios::binary};
     return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 }
 
 }  // namespace
+
+// см. docs/ENGINE.md#союзники-в-арене
+auto arena_app::spawn_allies_() -> void {
+    auto& world      = get_engine().get_world();
+    auto& fighters   = world.system<game::fighter_system>();
+    const auto posts = ground_->ally_posts();
+    for (std::size_t index = 0; index < ally_classes.size() && index < posts.size(); ++index) {
+        const vec2f post = posts[index];
+        const auto ally  = fighters.spawn();
+        world.system<game::outfit_system>().grant(ally);
+        world.modify(ally).with(player_shadow());
+        world.system<ecs::transform_system>().modify(ally).set_position({post.x, 500.0f, post.y});
+        world.system<game::surface_placement_system>().place(ally, post, 1.0f);
+        fighters.become(ally, ally_classes[index]);
+        if (skeletons_think_) {
+            world.system<game::brain_system>().grant(ally, ally_mind(ally_classes[index]));
+        }
+        allies_.push_back(ally);
+    }
+    log::info("{} allies stand by the player", allies_.size());
+}
+
+auto arena_app::revive_allies_() -> void {
+    auto& world = get_engine().get_world();
+    for (std::size_t index = 0; index < allies_.size(); ++index) {
+        const ecs::entity ally = allies_[index];
+        if (!world.get<game::humanoid_component>(ally).is_dead()) {
+            continue;
+        }
+        world.system<game::combat_system>().restore(ally);
+        static_cast<void>(world.system<game::humanoid_reaction_system>().revive(ally));
+        world.system<game::outfit_system>().dress_as(ally, ally_classes[index]);
+    }
+}
+
+auto arena_app::refill_quivers_() -> void {
+    auto& world       = get_engine().get_world();
+    auto& outfit      = world.system<game::outfit_system>();
+    const auto arrows = outfit.catalog().find("arrows");
+    if (!arrows) {
+        return;
+    }
+    for (const ecs::entity ally : allies_) {
+        if (world.get<game::humanoid_component>(ally).is_dead() ||
+            outfit.count_of(ally, *arrows) > 0) {
+            continue;
+        }
+        game::item quiver = outfit.catalog().plain(*arrows);
+        quiver.count      = std::max(outfit.catalog().kind(*arrows).stack, 1U);
+        static_cast<void>(outfit.give(ally, quiver));
+    }
+}
 
 // см. docs/ui.md#строки-по-ключам
 auto arena_app::load_words_() -> void {
@@ -499,6 +570,12 @@ auto arena_app::start_as_(
         for (std::size_t index = 0; index < skeletons_.size(); ++index) {
             brains.grant(skeletons_[index], minds_[index]);
         }
+        for (std::size_t index = 0; index < allies_.size(); ++index) {
+            brains.grant(allies_[index], ally_mind(ally_classes[index]));
+        }
+    }
+    if (allies_.empty()) {
+        spawn_allies_();
     }
     show_overlay_(overlay_kind::none);
 }
@@ -508,6 +585,7 @@ auto arena_app::respawn_player_() -> void {
     auto& world = get_engine().get_world();
     world.system<game::combat_system>().restore(player_);
     static_cast<void>(world.system<game::humanoid_reaction_system>().revive(player_));
+    revive_allies_();
     show_overlay_(overlay_kind::none);
 }
 
@@ -641,6 +719,7 @@ auto arena_app::render(
     if (ground_->is_built() && !props_placed_) {
         place_props_();
     }
+    refill_quivers_();
 
     if (is_player_placed_()) {
         auto& mapper      = world.system<game::control_system>().mapper();
@@ -978,6 +1057,7 @@ auto arena_app::handle_key_press(
                     combat.restore(risen);
                     static_cast<void>(reactions.revive(risen));
                 }
+                revive_allies_();
             }
             break;
         case plat::keyboard::keys::F8:
@@ -996,6 +1076,13 @@ auto arena_app::handle_key_press(
                     brains.grant(skeletons_[index], minds_[index]);
                 } else {
                     brains.revoke(skeletons_[index]);
+                }
+            }
+            for (std::size_t index = 0; index < allies_.size(); ++index) {
+                if (skeletons_think_) {
+                    brains.grant(allies_[index], ally_mind(ally_classes[index]));
+                } else {
+                    brains.revoke(allies_[index]);
                 }
             }
             break;

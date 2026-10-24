@@ -97,6 +97,7 @@ struct creature_mark final {
     bool guard_broken    = false;
     bool stunned         = false;
     bool has_bars        = true;
+    bool is_ally         = false;
 };
 
 auto read_creature_marks(ecs::world& w, ecs::entity viewer, std::vector<creature_mark>& into) -> void;
