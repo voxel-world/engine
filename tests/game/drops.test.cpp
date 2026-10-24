@@ -357,6 +357,25 @@ private:
     battle_end end_;
 };
 
+auto settle_flat_ground(yard& place) -> void {
+    auto& w = place.world;
+    lay_flat_ground(place);
+    const auto& streaming = w.system<ecs::world_grid_system>();
+    uint32 steady         = 0;
+    uint32 loaded         = 0;
+    for (int32 frame = 0; frame < 20000 && steady < 200; ++frame) {
+        w.update(0.0F);
+        w.clear_changed();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const auto& stats = streaming.get_stats();
+        const bool idle   = stats.pending_count == 0 && stats.ready_count == 0;
+        steady            = idle && stats.loaded_count == loaded && loaded > 0 ? steady + 1 : 0;
+        loaded            = stats.loaded_count;
+    }
+    REQUIRE(steady >= 200);
+    REQUIRE(w.tick_count() == 0);
+}
+
 constexpr uint64 battle_ticks = 1200;
 
 auto hero_frame_at(
@@ -386,21 +405,7 @@ auto battle_at(
 ) -> battle_end {
     yard place;
     auto& w = place.world;
-    lay_flat_ground(place);
-    const auto& streaming = w.system<ecs::world_grid_system>();
-    uint32 steady         = 0;
-    uint32 loaded         = 0;
-    for (int32 frame = 0; frame < 20000 && steady < 200; ++frame) {
-        w.update(0.0F);
-        w.clear_changed();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        const auto& stats = streaming.get_stats();
-        const bool idle   = stats.pending_count == 0 && stats.ready_count == 0;
-        steady            = idle && stats.loaded_count == loaded && loaded > 0 ? steady + 1 : 0;
-        loaded            = stats.loaded_count;
-    }
-    REQUIRE(steady >= 200);
-    REQUIRE(w.tick_count() == 0);
+    settle_flat_ground(place);
 
     w.system<game::dice_system>().set_seed(15);
     auto& fighters  = w.system<game::fighter_system>();
@@ -468,6 +473,146 @@ TEST_CASE("a fight with loot ends the same at any frame length", "[game][drops][
     CHECK(slow.lying == fast.lying);
     CHECK(slow.resting == fast.resting);
     CHECK(slow.bag == fast.bag);
+}
+
+namespace {
+
+class turn_watch_system final {
+public:
+    static constexpr std::string_view system_name = "turn_watch";
+
+    explicit turn_watch_system(
+        ecs::world& w
+    )
+        : world_{&w} {}
+
+    auto update(
+        float32
+    ) -> void {
+        counts_.clear();
+        world_->for_each<game::brain_component>([&](ecs::entity, const game::brain_component& mind) {
+            if (!mind.holds_token()) {
+                return;
+            }
+            const auto found = std::ranges::find(counts_, mind.get_target(), &turn_count::target);
+            const uint32 now = found != counts_.end() ? ++found->taken : 1;
+            if (found == counts_.end()) {
+                counts_.push_back({.target = mind.get_target(), .taken = 1});
+            }
+            most_ = std::max(most_, now);
+        });
+    }
+
+    [[nodiscard]] auto taken_on(
+        ecs::entity target
+    ) const -> uint32 {
+        const auto found = std::ranges::find(counts_, target, &turn_count::target);
+        return found != counts_.end() ? found->taken : 0;
+    }
+
+    [[nodiscard]] auto most_on_one() const -> uint32 {
+        return most_;
+    }
+
+private:
+    struct turn_count {
+        ecs::entity target;
+        uint32 taken = 0;
+    };
+
+    ecs::world* world_;
+    std::vector<turn_count> counts_;
+    uint32 most_ = 0;
+};
+
+auto stand_facing(
+    ecs::world& w, ecs::entity fighter, const vec2f& spot, const vec3f& facing
+) -> void {
+    w.system<game::surface_placement_system>().place(fighter, spot, 1.0F);
+    w.system<ecs::transform_system>().modify(fighter).set_rotation(math::quat_look_y(facing));
+    w.system<ecs::character_controller_system>().modify(fighter).set_facing_direction(facing);
+}
+
+auto alive(const ecs::world& w, std::span<const ecs::entity> fighters) -> uint32 {
+    return static_cast<uint32>(std::ranges::count_if(fighters, [&](ecs::entity fighter) {
+        return !w.get<game::humanoid_component>(fighter).is_dead();
+    }));
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#толпа
+TEST_CASE("skeletons waiting for a turn go for another fighter that has one free", "[game][crowd][brain]") {
+    yard place;
+    auto& w = place.world;
+    settle_flat_ground(place);
+
+    auto& fighters = w.system<game::fighter_system>();
+    const std::array targets{fighters.spawn(), fighters.spawn()};
+    for (const ecs::entity target : targets) {
+        w.system<game::combat_system>().resize(target, 10000);
+    }
+    stand_facing(w, targets[0], {-40.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    stand_facing(w, targets[1], {40.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+
+    std::array<ecs::entity, 4> skeletons{};
+    for (std::size_t at = 0; at < skeletons.size(); ++at) {
+        skeletons[at] = fighters.spawn(game::skeleton_recipe);
+        const float32 x = -70.0F + (20.0F * static_cast<float32>(at));
+        stand_facing(w, skeletons[at], {x, 110.0F}, {0.0F, 0.0F, -1.0F});
+        w.system<game::brain_system>().grant(skeletons[at]);
+    }
+    auto& turns = w.add_system<turn_watch_system>(ecs::tick_stage::after_engine);
+
+    for (int32 tick = 0; tick < 30; ++tick) {
+        w.step();
+    }
+    for (const ecs::entity skeleton : skeletons) {
+        REQUIRE(w.get<game::brain_component>(skeleton).get_target() == targets[0]);
+    }
+
+    for (int32 tick = 0; tick < 240; ++tick) {
+        w.step();
+    }
+    CHECK(turns.taken_on(targets[0]) == 2);
+    CHECK(turns.taken_on(targets[1]) == 2);
+    CHECK(turns.most_on_one() == 2);
+}
+
+TEST_CASE("five against five fight it out, and no fighter is struck by more than two at once", "[game][crowd][brain]") {
+    yard place;
+    auto& w = place.world;
+    settle_flat_ground(place);
+
+    auto& fighters = w.system<game::fighter_system>();
+    auto& brains   = w.system<game::brain_system>();
+    std::array<ecs::entity, 5> ours{};
+    std::array<ecs::entity, 5> theirs{};
+    for (std::size_t at = 0; at < ours.size(); ++at) {
+        const bool archer = at >= 3;
+        const float32 x   = -80.0F + (40.0F * static_cast<float32>(at));
+        const float32 back = archer ? 120.0F : 0.0F;
+        const auto behavior = archer ? game::brain_behavior::ranged : game::brain_behavior::melee;
+        game::fighter_recipe recipe = archer ? game::skeleton_archer_recipe : game::skeleton_recipe;
+
+        recipe.side = game::faction::players;
+        ours[at]    = fighters.spawn(recipe);
+        stand_facing(w, ours[at], {x, -100.0F - back}, {0.0F, 0.0F, 1.0F});
+        brains.grant(ours[at], {.behavior = behavior});
+
+        recipe.side = game::faction::undead;
+        theirs[at]  = fighters.spawn(recipe);
+        stand_facing(w, theirs[at], {x, 100.0F + back}, {0.0F, 0.0F, -1.0F});
+        brains.grant(theirs[at], {.behavior = behavior});
+    }
+    auto& turns = w.add_system<turn_watch_system>(ecs::tick_stage::after_engine);
+
+    int32 ticks = 0;
+    for (; ticks < 60 * 90 && alive(w, ours) > 0 && alive(w, theirs) > 0; ++ticks) {
+        w.step();
+    }
+    CHECK((alive(w, ours) == 0 || alive(w, theirs) == 0));
+    CHECK(turns.most_on_one() <= 2);
 }
 
 // см. docs/ENGINE.md#выпадение-с-убитого

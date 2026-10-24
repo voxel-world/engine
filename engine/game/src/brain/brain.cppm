@@ -98,6 +98,7 @@ struct brain_crowd final {
     float32 follow_patience_seconds = 1.5f;
     float32 follow_push_seconds = 1.0f;
     float32 volley_gap_seconds  = 0.6f;
+    float32 wait_before_switch_seconds = 1.0f;
 
     [[nodiscard]] auto operator==(const brain_crowd&) const -> bool = default;
 };
@@ -209,6 +210,7 @@ private:
     float32 spot_wait_        = 0.0f;
     float32 spacing_seconds_  = 0.0f;
     float32 token_rest_       = 0.0f;
+    float32 token_wait_       = 0.0f;
     int32 ring_slot_          = -1;
     int32 anchored_slot_      = -1;
     float32 ring_delay_       = 0.0f;
@@ -281,6 +283,11 @@ private:
         float32 away = 0.0f;
     };
 
+    struct target_turns {
+        ecs::entity target;
+        uint32 taken = 0;
+    };
+
     struct written_frame {
         ecs::entity fighter;
         input_frame frame;
@@ -299,6 +306,7 @@ private:
     ) const -> bool;
     [[nodiscard]] auto walker_of_(ecs::entity ent) const -> walker_shape;
     auto share_turns_(float32 delta_time) -> void;
+    auto spread_waiting_(float32 delta_time) -> void;
     [[nodiscard]] auto ring_spot_(const vec3f& centre, int32 slot, ecs::entity brain) const -> vec3f;
     auto note_crowd_(ecs::entity ent) -> void;
     [[nodiscard]] auto decide_melee_(ecs::entity ent, brain_component& mind, float32 delta_time) const
@@ -331,6 +339,7 @@ private:
     path_search paths_;
     brain_crowd crowd_;
     std::vector<turn_claim> claims_;
+    std::vector<target_turns> turns_;
     std::vector<vec3f> standing_;
     uint32 searches_left_ = 0;
     uint32 nodes_left_    = 0;

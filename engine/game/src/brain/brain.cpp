@@ -931,6 +931,7 @@ auto brain_system::share_turns_(
     });
 
     const auto slots = static_cast<int32>(std::clamp(crowd_.ring_slots, 1U, 31U));
+    turns_.clear();
     for (std::size_t first = 0; first < claims_.size();) {
         std::size_t last = first;
         while (last < claims_.size() && claims_[last].target == claims_[first].target) {
@@ -994,7 +995,57 @@ auto brain_system::share_turns_(
                 taken |= 1U << mind.ring_slot_;
             }
         }
+        turns_.push_back({.target = claims_[first].target, .taken = granted});
         first = last;
+    }
+    spread_waiting_(delta_time);
+}
+
+// см. docs/ENGINE.md#толпа
+auto brain_system::spread_waiting_(
+    float32 delta_time
+) -> void {
+    const auto turns_on = [&](ecs::entity target) {
+        return std::ranges::find(turns_, target, &target_turns::target);
+    };
+    for (const turn_claim& claim : claims_) {
+        auto& mind = *claim.mind;
+        if (mind.has_token_) {
+            mind.token_wait_ = 0.0f;
+            continue;
+        }
+        mind.token_wait_ += delta_time;
+        if (mind.token_wait_ < crowd_.wait_before_switch_seconds) {
+            continue;
+        }
+        mind.token_wait_ = 0.0f;
+        const auto* self = place_of_(claim.brain);
+        const seen_fighter* free = nullptr;
+        float32 nearest          = std::numeric_limits<float32>::max();
+        for (const auto& other : seen_) {
+            const auto turns = turns_on(other.fighter);
+            if (other.side == self->side || other.fighter == claim.target ||
+                (turns != turns_.end() && turns->taken >= crowd_.attackers_per_target)) {
+                continue;
+            }
+            const float32 away = flat_distance(self->position, other.position);
+            if (away < nearest && notices_(*self, other, mind.profile_, false)) {
+                nearest = away;
+                free    = &other;
+            }
+        }
+        if (free == nullptr) {
+            continue;
+        }
+        if (const auto turns = turns_on(free->fighter); turns != turns_.end()) {
+            ++turns->taken;
+        } else {
+            turns_.push_back({.target = free->fighter, .taken = 1});
+        }
+        mind.target_         = free->fighter;
+        mind.last_seen_      = free->position;
+        mind.unseen_seconds_ = 0.0f;
+        mind.ring_slot_      = -1;
     }
 }
 
