@@ -47,10 +47,6 @@ public:
 
     [[nodiscard]] auto focus_of(ecs::entity actor, const input_frame& frame) const -> ecs::entity;
 
-    [[nodiscard]] auto uses() const -> std::span<const interaction_use> {
-        return uses_;
-    }
-
     [[nodiscard]] auto tuning() -> interaction_tuning& {
         return tuning_;
     }
@@ -66,7 +62,6 @@ private:
 
     ecs::world* world_;
     interaction_tuning tuning_;
-    std::vector<interaction_use> uses_;
 };
 
 }  // namespace vw::game

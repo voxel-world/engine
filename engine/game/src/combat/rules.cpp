@@ -337,7 +337,7 @@ auto combat_system::update(
     float32 delta_time
 ) -> void {
     bounced_.clear();
-    for (const auto& touch : world_->system<strike_system>().touches()) {
+    for (const auto& touch : world_->tick_events<strike_touch>(touch_cursor_)) {
         if (std::ranges::find(bounced_, touch.weapon) != bounced_.end()) {
             continue;
         }
@@ -360,7 +360,7 @@ auto combat_system::update(
         }
     }
 
-    for (const auto& hit : world_->system<projectile_system>().hits()) {
+    for (const auto& hit : world_->tick_events<projectile_hit>(hit_cursor_)) {
         if (!hit.target.is_valid() || hit.zone == body_zone::none) {
             continue;
         }
@@ -379,9 +379,7 @@ auto combat_system::update(
         }));
     }
 
-    outcomes_.swap(landed_);
-    landed_.clear();
-    for (const blow_outcome& outcome : outcomes_) {
+    for (const blow_outcome& outcome : landed_) {
         world_->post_tick_event(outcome);
         if (outcome.result == blow_result::killed) {
             const auto* placed = world_->try_get<ecs::transform_component>(outcome.target);
@@ -392,6 +390,7 @@ auto combat_system::update(
             });
         }
     }
+    landed_.clear();
 
     world_->for_each<guard_component>([&](ecs::entity, guard_component& guard) {
         if (guard.raised_) {

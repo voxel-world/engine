@@ -53,7 +53,7 @@ auto impact_system::update(
 ) -> void {
     auto& reactions = world_->system<humanoid_reaction_system>();
 
-    for (const auto& outcome : world_->system<combat_system>().outcomes()) {
+    for (const auto& outcome : world_->tick_events<blow_outcome>(blow_cursor_)) {
         const bool heavy = std::to_underlying(outcome.power) >= std::to_underlying(strike_power::heavy);
         const float32 stop = (heavy ? tuning_.heavy_stop_seconds : tuning_.light_stop_seconds) *
             (outcome.crit ? tuning_.crit_stop_scale : 1.0f);

@@ -86,6 +86,7 @@ public:
 private:
     ecs::world* world_;
     shield_tuning tuning_;
+    ecs::tick_event_cursor blow_cursor_;
 };
 
 }  // namespace vw::game

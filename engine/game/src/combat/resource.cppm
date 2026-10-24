@@ -114,6 +114,7 @@ private:
 
     ecs::world* world_;
     resource_rules rules_;
+    ecs::tick_event_cursor blow_cursor_;
 };
 
 }  // namespace vw::game

@@ -514,11 +514,12 @@ auto arena_app::update(
     const bool dead = is_player_placed_() && game::fighter_view{world, player_}.body().is_dead();
     dead_seconds_   = dead ? dead_seconds_ + delta_time : 0.0f;
 
-    for (const game::interaction_use& use : world.system<game::drop_system>().opened()) {
-        if (use.actor == player_ && !dead && (overlay_ == overlay_kind::none || overlay_ == overlay_kind::inventory)) {
+    for (const game::tick_chest_open& opened : world.tick_events<game::tick_chest_open>(chest_cursor_)) {
+        if (opened.opener == player_ && !dead &&
+            (overlay_ == overlay_kind::none || overlay_ == overlay_kind::inventory)) {
             ui_slots_.reset();
             show_overlay_(overlay_kind::inventory);
-            ui_chest_ = use.target;
+            ui_chest_ = opened.chest;
         }
     }
     if (ui_chest_.is_valid()) {

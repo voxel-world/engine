@@ -61,10 +61,10 @@ auto unarmed_moves_system::end_swing_(
 auto unarmed_moves_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines = world_->system<ecs::animation_fsm_system>();
-    auto& bodies   = world_->system<humanoid_system>();
-    auto& strikes  = world_->system<strike_system>();
-    auto& combat   = world_->system<combat_system>();
+    auto& machines   = world_->system<ecs::animation_fsm_system>();
+    auto& bodies     = world_->system<humanoid_system>();
+    auto& strikes    = world_->system<strike_system>();
+    const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
     world_->for_each<unarmed_moves_component, humanoid_component, control_component>(
         [&](ecs::entity ent, unarmed_moves_component& state, humanoid_component& body,
@@ -114,7 +114,7 @@ auto unarmed_moves_system::update(
                 end_swing_(state);
                 state.attack_buffered_ = -1.0f;
             }
-            for (const auto& outcome : combat.outcomes()) {
+            for (const auto& outcome : blows) {
                 if (outcome.attacker != ent || !outcome.recoils || outcome.ranged) {
                     continue;
                 }

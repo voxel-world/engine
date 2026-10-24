@@ -119,10 +119,6 @@ public:
     auto shift(ecs::entity chest, std::size_t from, std::size_t to) -> bool;
     auto take_out(ecs::entity chest, std::size_t index) -> std::optional<item>;
 
-    [[nodiscard]] auto opened() const -> std::span<const interaction_use> {
-        return opened_;
-    }
-
     [[nodiscard]] auto loot_rules() const -> const loot_catalog& {
         return loot_;
     }
@@ -156,7 +152,9 @@ private:
     std::vector<ecs::entity> fallen_;
     std::vector<pinned_arrow> pinned_;
     std::optional<uint64> pinned_serial_;
-    std::vector<interaction_use> opened_;
+    ecs::tick_event_cursor use_cursor_;
+    ecs::tick_event_cursor death_cursor_;
+    ecs::tick_event_cursor kept_cursor_;
 };
 
 }  // namespace vw::game

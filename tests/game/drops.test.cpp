@@ -333,7 +333,7 @@ public:
         if (world_->tick_count() > last_tick_) {
             return;
         }
-        for (const game::blow_outcome& blow : world_->system<game::combat_system>().outcomes()) {
+        for (const game::blow_outcome& blow : world_->tick_events<game::blow_outcome>(blows_)) {
             end_.blows.push_back({
                 .attacker = blow.attacker.index, .target = blow.target.index,
                 .damage = blow.damage, .crit = blow.crit, .result = blow.result,
@@ -366,6 +366,7 @@ private:
     std::vector<ecs::entity> fighters_;
     uint64 last_tick_ = 0;
     battle_end end_;
+    ecs::tick_event_cursor blows_;
 };
 
 auto settle_flat_ground(yard& place) -> void {
@@ -1670,6 +1671,7 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     CHECK(place.world.has<game::interactable_component>(chest));
     CHECK(place.world.get<ecs::spatial_component>(chest).get_layer() == ecs::spatial_layer::fixture);
 
+    ecs::tick_event_cursor opened;
     REQUIRE(place.drops().open(opener, chest));
     const auto first = place.held_in(chest);
     const auto& items = place.world.system<game::outfit_system>().catalog();
@@ -1682,8 +1684,10 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     const auto worn = std::ranges::count_if(first, [&](const game::item& one) { return items.kind(one.kind).is_worn(); });
     CHECK(worn >= 1);
     CHECK(worn <= 2);
-    REQUIRE(place.drops().opened().size() == 1);
-    CHECK(place.drops().opened().front().actor == opener);
+    const auto opens = place.world.tick_events<game::tick_chest_open>(opened);
+    REQUIRE(opens.size() == 1);
+    CHECK(opens.front().opener == opener);
+    CHECK(opens.front().chest == chest);
 
     REQUIRE(place.drops().open(opener, chest));
     CHECK(place.held_in(chest).size() == first.size());

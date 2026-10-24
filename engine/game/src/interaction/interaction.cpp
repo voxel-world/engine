@@ -42,7 +42,6 @@ interaction_system::interaction_system(
 
 // см. docs/ENGINE.md#взаимодействие
 auto interaction_system::update(float32) -> void {
-    uses_.clear();
     world_->for_each<control_component>([&](ecs::entity actor, const control_component& input) {
         const input_frame& frame = input.get_frame();
         if (!frame.was_pressed(input_action::interact)) {
@@ -55,7 +54,6 @@ auto interaction_system::update(float32) -> void {
             target = ecs::invalid_entity;
         }
         if (target.is_valid()) {
-            uses_.push_back({.actor = actor, .target = target});
             world_->post_tick_event(interaction_use{.actor = actor, .target = target});
         }
     });

@@ -85,7 +85,7 @@ auto resource_system::pay(
 auto resource_system::update(
     float32 delta_time
 ) -> void {
-    for (const auto& outcome : world_->system<combat_system>().outcomes()) {
+    for (const auto& outcome : world_->tick_events<blow_outcome>(blow_cursor_)) {
         const bool landed = outcome.result != blow_result::ignored &&
             outcome.result != blow_result::parried;
         const bool held_off = outcome.result == blow_result::blocked ||

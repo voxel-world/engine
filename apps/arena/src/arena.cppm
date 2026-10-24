@@ -153,6 +153,7 @@ private:
     std::size_t ui_stats_first_ = 0;
     float32 ui_wheel_        = 0.0f;
     ecs::entity ui_chest_;
+    ecs::tick_event_cursor chest_cursor_;
     ecs::entity chest_;
     ecs::entity chest_lid_;
     game::item_catalog items_;

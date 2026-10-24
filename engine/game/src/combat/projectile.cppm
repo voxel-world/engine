@@ -125,18 +125,6 @@ public:
 
     auto launch(const projectile_launch& shot) -> ecs::entity;
 
-    [[nodiscard]] auto hits() const -> std::span<const projectile_hit> {
-        return hits_;
-    }
-
-    [[nodiscard]] auto kept() const -> std::span<const projectile_kept> {
-        return kept_;
-    }
-
-    [[nodiscard]] auto broken() const -> std::span<const projectile_broken> {
-        return broken_;
-    }
-
     [[nodiscard]] auto get_launched_count() const -> uint32 {
         return launched_count_;
     }
@@ -181,9 +169,6 @@ private:
     ecs::world* world_;
     projectile_tuning tuning_;
     std::vector<ecs::entity> dropped_;
-    std::vector<projectile_hit> hits_;
-    std::vector<projectile_kept> kept_;
-    std::vector<projectile_broken> broken_;
     std::deque<ecs::entity> stuck_;
     uint32 launched_count_   = 0;
     uint32 entity_hit_count_ = 0;

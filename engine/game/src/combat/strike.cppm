@@ -161,10 +161,6 @@ public:
 
     [[nodiscard]] auto box_of(ecs::entity weapon) const -> std::optional<physics::oriented_box>;
 
-    [[nodiscard]] auto touches() const -> std::span<const strike_touch> {
-        return touches_;
-    }
-
     [[nodiscard]] auto tuning() -> strike_tuning& {
         return tuning_;
     }
@@ -177,7 +173,6 @@ private:
     std::vector<physics::body_id> met_bodies_;
     std::vector<ecs::entity> candidates_;
     std::vector<physics::oriented_box> target_boxes_;
-    std::vector<strike_touch> touches_;
 };
 
 }  // namespace vw::game

@@ -2764,11 +2764,12 @@ TEST_CASE("a brain raises its shield against a strike it sees coming, and never 
     bool raised = false;
     bool blocked = false;
     int32 held_after = 0;
+    ecs::tick_event_cursor blows;
     for (int32 tick = 0; tick < 90; ++tick) {
         d.f.tick();
         raised = raised || its().guard().is_raised();
         held_after += its().guard().is_raised() && !d.f.state().sword().is_swinging() ? 1 : 0;
-        for (const auto& outcome : d.f.world.system<game::combat_system>().outcomes()) {
+        for (const auto& outcome : d.f.world.tick_events<game::blow_outcome>(blows)) {
             blocked = blocked || (outcome.target == skeleton && outcome.result == game::blow_result::blocked);
             REQUIRE(outcome.result != game::blow_result::parried);
         }

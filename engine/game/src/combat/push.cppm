@@ -32,6 +32,7 @@ private:
     ecs::world* world_;
     body_push_tuning tuning_;
     std::vector<physics::oriented_box> boxes_;
+    ecs::tick_event_cursor hit_cursor_;
 };
 
 }  // namespace vw::game

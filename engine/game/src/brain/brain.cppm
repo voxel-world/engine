@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
+import :combat.rules;
 import :input.mapper;
 export import :brain.path;
 
@@ -452,6 +453,8 @@ private:
     std::vector<vec3f> found_path_;
     std::vector<seen_fighter> seen_;
     std::vector<written_frame> frames_;
+    ecs::tick_event_cursor blow_cursor_;
+    std::span<const blow_outcome> blows_;
 };
 
 }  // namespace vw::game

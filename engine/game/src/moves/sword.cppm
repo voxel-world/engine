@@ -232,6 +232,7 @@ private:
     ecs::world* world_;
     sword_tuning tuning_;
     std::vector<warned_blade> warnings_;
+    ecs::tick_event_cursor blow_cursor_;
 };
 
 }  // namespace vw::game

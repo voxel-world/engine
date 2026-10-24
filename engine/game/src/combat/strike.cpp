@@ -246,15 +246,12 @@ auto strike_system::sweep_(
                 .manner     = state.weight_.manner,
                 .travel     = now.center - before.center,
             };
-            touches_.push_back(touch);
             world_->post_tick_event(touch);
         }
     }
 }
 
 auto strike_system::update(float32) -> void {
-    touches_.clear();
-
     world_->for_each<strike_component>([&](ecs::entity weapon, strike_component& state) {
         if (!state.open_) {
             state.swept_ = false;

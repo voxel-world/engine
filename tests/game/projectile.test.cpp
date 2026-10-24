@@ -27,6 +27,7 @@ struct range {
     asset::asset_storage assets{parser, library};
     std::shared_ptr<asset::model> arrow;
     std::vector<game::projectile_hit> seen;
+    ecs::tick_event_cursor hit_cursor;
     ecs::world_grid* grid = nullptr;
 
     range() {
@@ -111,7 +112,7 @@ struct range {
 
     auto tick() -> void {
         world.step();
-        for (const auto& hit : shots().hits()) {
+        for (const auto& hit : world.tick_events<game::projectile_hit>(hit_cursor)) {
             seen.push_back(hit);
         }
         world.clear_changed();
@@ -275,9 +276,11 @@ TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or i
         const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, {}, 0.0F);
         std::size_t broken = 0;
         vec3f broke_at{0.0F, 0.0F, 0.0F};
+        ecs::tick_event_cursor gone_cursor;
+        static_cast<void>(r.world.tick_events<game::projectile_broken>(gone_cursor));
         for (float32 elapsed = 0.0F; elapsed < 0.5F; elapsed += tick_seconds) {
             r.tick();
-            for (const auto& gone : r.shots().broken()) {
+            for (const auto& gone : r.world.tick_events<game::projectile_broken>(gone_cursor)) {
                 ++broken;
                 broke_at = gone.placement * vec3f{0.5F, 0.5F, 4.0F};
                 CHECK(gone.model == r.arrow);
@@ -308,9 +311,11 @@ TEST_CASE("an arrow kept in a body falls out of it after a while", "[game][proje
     CHECK(r.shots().get_stuck_count() == 1);
 
     std::size_t fell_out = 0;
+    ecs::tick_event_cursor left;
+    static_cast<void>(r.world.tick_events<game::projectile_kept>(left));
     for (float32 elapsed = 0.0F; elapsed < 0.5F; elapsed += tick_seconds) {
         r.tick();
-        for (const auto& kept : r.shots().kept()) {
+        for (const auto& kept : r.world.tick_events<game::projectile_kept>(left)) {
             CHECK(kept.projectile == shot);
             CHECK_FALSE(kept.pinned);
             ++fell_out;
@@ -342,13 +347,14 @@ TEST_CASE("only so many arrows stay in bodies; the oldest fall out first", "[gam
 
     std::vector<ecs::entity> loosed;
     std::size_t fell_out = 0;
+    ecs::tick_event_cursor left;
     for (int32 index = 0; index < 5; ++index) {
         loosed.push_back(
             r.loose({static_cast<float32>(index) * 6.0F - 12.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F})
         );
         for (float32 elapsed = 0.0F; elapsed < 0.3F; elapsed += tick_seconds) {
             r.tick();
-            for (const auto& kept : r.shots().kept()) {
+            for (const auto& kept : r.world.tick_events<game::projectile_kept>(left)) {
                 CHECK_FALSE(kept.pinned);
                 ++fell_out;
             }

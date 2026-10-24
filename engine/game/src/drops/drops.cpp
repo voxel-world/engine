@@ -36,18 +36,15 @@ drop_system::drop_system(
 
 // см. docs/ENGINE.md#подбор
 auto drop_system::update(float32) -> void {
-    opened_.clear();
-    for (const interaction_use& use : world_->system<interaction_system>().uses()) {
+    for (const interaction_use& use : world_->tick_events<interaction_use>(use_cursor_)) {
         if (world_->has<dropped_component>(use.target)) {
             static_cast<void>(pick_up(use.actor, use.target));
         } else if (world_->has<chest_component>(use.target)) {
             static_cast<void>(open(use.actor, use.target));
         }
     }
-    for (const blow_outcome& outcome : world_->system<combat_system>().outcomes()) {
-        if (outcome.result == blow_result::killed) {
-            loot_slain_(outcome.target, outcome.attacker);
-        }
+    for (const tick_death& death : world_->tick_events<tick_death>(death_cursor_)) {
+        loot_slain_(death.fighter, death.slayer);
     }
     spill_fallen_();
     pick_up_kept_arrows_();
@@ -94,12 +91,8 @@ auto drop_system::spill_broken_chests_() -> void {
 
 // см. docs/ENGINE.md#стрела-остаётся
 auto drop_system::pick_up_kept_arrows_() -> void {
-    const auto* projectiles = world_->try_system<projectile_system>();
-    if (projectiles == nullptr) {
-        return;
-    }
     const item_catalog& items = world_->system<outfit_system>().catalog();
-    for (const projectile_kept& one : projectiles->kept()) {
+    for (const projectile_kept& one : world_->tick_events<projectile_kept>(kept_cursor_)) {
         if (one.kind >= items.kinds().size()) {
             continue;
         }
@@ -310,7 +303,6 @@ auto drop_system::open(
             static_cast<void>(put_(*held, thing, std::nullopt));
         }
     }
-    opened_.push_back({.actor = opener, .target = chest});
     world_->post_tick_event(tick_chest_open{.opener = opener, .chest = chest});
     return true;
 }

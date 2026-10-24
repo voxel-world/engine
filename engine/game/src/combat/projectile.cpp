@@ -237,7 +237,6 @@ auto projectile_system::stick_(
     if (hit.target.is_valid()) {
         ++entity_hit_count_;
     }
-    hits_.push_back(hit);
     world_->post_tick_event(hit);
 
     // см. docs/ENGINE.md#стрела-остаётся
@@ -256,7 +255,6 @@ auto projectile_system::stick_(
             .kind       = *shot.leaves_,
             .pinned     = true,
         };
-        kept_.push_back(pinned);
         world_->post_tick_event(pinned);
         return;
     }
@@ -329,7 +327,6 @@ auto projectile_system::let_go_(
             .at         = world_->get<ecs::transform_component>(ent).get_position(),
             .kind       = *shot.leaves_,
         };
-        kept_.push_back(fallen);
         world_->post_tick_event(fallen);
     }
     drop_(ent);
@@ -346,7 +343,6 @@ auto projectile_system::break_(
                 math::translation_matrix(-shown.get_pivot()),
             .velocity  = velocity,
         };
-        broken_.push_back(gone);
         world_->post_tick_event(gone);
     }
     drop_(ent);
@@ -355,9 +351,6 @@ auto projectile_system::break_(
 auto projectile_system::update(
     float32 delta_time
 ) -> void {
-    hits_.clear();
-    kept_.clear();
-    broken_.clear();
     flying_count_ = 0;
 
     world_->for_each<projectile_component>([&](ecs::entity ent, projectile_component& shot) {

@@ -266,7 +266,7 @@ auto brain_system::sense_(
     }
     const auto& profile = mind.profile_;
 
-    for (const auto& outcome : world_->system<combat_system>().outcomes()) {
+    for (const auto& outcome : blows_) {
         if (outcome.target != ent || outcome.result == blow_result::ignored) {
             continue;
         }
@@ -1496,6 +1496,7 @@ auto brain_system::run_search_() -> void {
 auto brain_system::update(
     float32 delta_time
 ) -> void {
+    blows_ = world_->tick_events<blow_outcome>(blow_cursor_);
     seen_.clear();
     world_->for_each<faction_component, humanoid_component, ecs::transform_component>(
         [&](ecs::entity ent, const faction_component& side, const humanoid_component& body,

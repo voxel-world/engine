@@ -63,11 +63,12 @@ auto shield_moves_system::break_guard(
 auto shield_moves_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines  = world_->system<ecs::animation_fsm_system>();
-    auto& combat    = world_->system<combat_system>();
-    auto& bodies    = world_->system<humanoid_system>();
-    auto& strikes   = world_->system<strike_system>();
-    auto& resources = world_->system<resource_system>();
+    auto& machines   = world_->system<ecs::animation_fsm_system>();
+    auto& combat     = world_->system<combat_system>();
+    auto& bodies     = world_->system<humanoid_system>();
+    auto& strikes    = world_->system<strike_system>();
+    auto& resources  = world_->system<resource_system>();
+    const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
     world_->for_each<shield_moves_component, humanoid_component, control_component>(
         [&](ecs::entity ent, shield_moves_component& state, humanoid_component& body,
@@ -76,7 +77,7 @@ auto shield_moves_system::update(
                 return;
             }
 
-            for (const auto& outcome : combat.outcomes()) {
+            for (const auto& outcome : blows) {
                 if (outcome.target != ent) {
                     continue;
                 }
@@ -110,7 +111,7 @@ auto shield_moves_system::update(
             const auto* hands = world_->try_get<equipment_component>(ent);
             const auto plate  = hands != nullptr ? hands->get_item_entity(hand_side::left) : ecs::invalid_entity;
             if (state.charging_) {
-                const bool met = std::ranges::any_of(combat.outcomes(), [&](const blow_outcome& outcome) {
+                const bool met = std::ranges::any_of(blows, [&](const blow_outcome& outcome) {
                     return outcome.attacker == ent && !outcome.ranged;
                 });
                 if (met) {

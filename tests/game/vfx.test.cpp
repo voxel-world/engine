@@ -422,9 +422,10 @@ TEST_CASE("an arrow that breaks crumbles into voxels where it struck", "[game][v
         .model = model, .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
     });
     std::size_t broken = 0;
+    ecs::tick_event_cursor gone;
     for (int32 tick = 0; tick < 30; ++tick) {
         fight.world.step();
-        broken += shots.broken().size();
+        broken += fight.world.tick_events<game::projectile_broken>(gone).size();
     }
     CHECK(broken == 1);
     CHECK_FALSE(fight.world.registry().alive(arrow));
@@ -452,14 +453,18 @@ TEST_CASE("an arrow kept in a body falls out when the body dies instead of crumb
 
     std::size_t fell_out = 0;
     std::size_t broken   = 0;
+    ecs::tick_event_cursor left;
+    ecs::tick_event_cursor gone;
+    static_cast<void>(fight.world.tick_events<game::projectile_kept>(left));
+    static_cast<void>(fight.world.tick_events<game::projectile_broken>(gone));
     for (int32 tick = 0; tick < 3; ++tick) {
         fight.world.step();
-        for (const auto& kept : shots.kept()) {
+        for (const auto& kept : fight.world.tick_events<game::projectile_kept>(left)) {
             CHECK(kept.projectile == arrow);
             CHECK_FALSE(kept.pinned);
             ++fell_out;
         }
-        broken += shots.broken().size();
+        broken += fight.world.tick_events<game::projectile_broken>(gone).size();
     }
     CHECK(fell_out == 1);
     CHECK(broken == 0);

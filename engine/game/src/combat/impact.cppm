@@ -83,6 +83,7 @@ private:
     impact_tuning tuning_;
     std::vector<shown_flash> flashes_;
     std::vector<due_push> pushes_;
+    ecs::tick_event_cursor blow_cursor_;
 };
 
 }  // namespace vw::game

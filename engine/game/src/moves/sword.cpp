@@ -264,6 +264,7 @@ auto sword_moves_system::update(
     auto& bodies   = world_->system<humanoid_system>();
 
     warnings_.clear();
+    const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
     world_->for_each<sword_moves_component, humanoid_component, control_component>(
         [&](ecs::entity ent, sword_moves_component& state, humanoid_component& body,
@@ -331,7 +332,7 @@ auto sword_moves_system::update(
             }
 
             // см. docs/ENGINE.md#блок-и-парирование
-            for (const auto& outcome : world_->system<combat_system>().outcomes()) {
+            for (const auto& outcome : blows) {
                 if (outcome.attacker != ent || !outcome.recoils || outcome.ranged) {
                     continue;
                 }
