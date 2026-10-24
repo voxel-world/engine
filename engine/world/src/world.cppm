@@ -11,6 +11,7 @@ export import :grid;
 export import :flora.grass;
 export import :flora.trees;
 export import :systems;
+export import :tick_events;
 
 import vw.core;
 import vw.asset;
@@ -280,6 +281,25 @@ public:
 
     [[nodiscard]] auto destroyed() const -> const std::vector<entity>&;
 
+    // см. docs/ENGINE.md#события-тика
+    template <typename T>
+    auto post_tick_event(
+        T body
+    ) -> void {
+        tick_event_channel_<T>().post(ticking_ ? tick_count() : tick_count() + 1, std::move(body));
+    }
+
+    template <typename T>
+    [[nodiscard]] auto tick_events(
+        tick_event_cursor& cursor
+    ) const -> std::span<const T> {
+        const uint32 id = tick_event_id_of<T>();
+        if (id >= tick_events_.size() || tick_events_[id] == nullptr) {
+            return {};
+        }
+        return static_cast<const tick_event_channel<T>&>(*tick_events_[id]).read(cursor);
+    }
+
     [[nodiscard]] auto get_update_stats() const -> const world_update_stats&;
     [[nodiscard]] auto get_extension_timings() const -> std::span<const extension_timing>;
 
@@ -442,6 +462,20 @@ private:
 
     auto detach_components_(entity ent) noexcept -> void;
 
+    template <typename T>
+    auto tick_event_channel_() -> tick_event_channel<T>& {
+        const uint32 id = tick_event_id_of<T>();
+        if (id >= tick_events_.size()) {
+            tick_events_.resize(static_cast<std::size_t>(id) + 1);
+        }
+        if (tick_events_[id] == nullptr) {
+            tick_events_[id] = std::make_unique<tick_event_channel<T>>();
+        }
+        return static_cast<tick_event_channel<T>&>(*tick_events_[id]);
+    }
+
+    auto forget_tick_events_() -> void;
+
     world_update_stats update_stats_;
     physics::step_clock clock_;
     bool ticking_ = false;
@@ -460,5 +494,6 @@ private:
     detail::component_hook_table extension_add_hooks_;
     detail::component_hook_table extension_remove_hooks_;
     std::size_t reported_late_changes_ = 0;
+    std::vector<std::unique_ptr<tick_event_channel_base>> tick_events_;
 };
 }  // namespace vw::ecs

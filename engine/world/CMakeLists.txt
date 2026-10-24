@@ -43,6 +43,7 @@ target_sources(vw_world
             src/grid/world_grid.cppm
             src/grid/grid_voxels.cppm
             src/systems/systems.cppm
+            src/tick_events/tick_events.cppm
             src/systems/hooks.cppm
             src/systems/extension.cppm
             src/systems/hierarchy_system.cppm

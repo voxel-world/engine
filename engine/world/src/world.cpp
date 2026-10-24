@@ -12,6 +12,11 @@ auto next_system_id() -> uint32 {
     return counter.fetch_add(1, std::memory_order_relaxed);
 }
 
+auto next_tick_event_id() -> uint32 {
+    static std::atomic<uint32> counter{0};
+    return counter.fetch_add(1, std::memory_order_relaxed);
+}
+
 }  // namespace detail
 
 namespace {
@@ -107,6 +112,7 @@ auto world::open_frame_() -> void {
 auto world::tick_() -> void {
     constexpr float32 seconds = physics::step_clock::step_seconds;
     registry_.open_change_tick();
+    forget_tick_events_();
     ticking_ = true;
 
     std::size_t timing_index = 0;
@@ -132,6 +138,18 @@ auto world::show_(float32 frame_seconds) -> void {
     }
 
     report_late_changes_();
+}
+
+auto world::forget_tick_events_() -> void {
+    const uint64 tick = tick_count();
+    if (tick < tick_event_kept_ticks) {
+        return;
+    }
+    for (const auto& channel : tick_events_) {
+        if (channel != nullptr) {
+            channel->forget_before(tick - tick_event_kept_ticks + 1);
+        }
+    }
 }
 
 auto world::run_engine_(bool frame_pass, float32 seconds) -> void {
