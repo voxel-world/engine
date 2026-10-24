@@ -52,12 +52,6 @@ combat_system::combat_system(
 )
     : world_{&w} {}
 
-auto combat_system::reseed(
-    uint32 seed
-) -> void {
-    dice_.seed(seed);
-}
-
 auto combat_system::enlist(
     ecs::entity fighter, faction side, int32 health, const combat_stats_component& stats
 ) -> void {
@@ -228,12 +222,9 @@ auto combat_system::settle_(
         return outcome;
     }
 
-    const auto roll = [&] {
-        return static_cast<float32>(dice_() - std::mt19937::min()) /
-            static_cast<float32>(std::mt19937::max() - std::mt19937::min());
-    };
-    const float32 spread = 1.0f + rules_.damage_spread * (2.0f * roll() - 1.0f);
-    outcome.crit         = roll() < attack->crit_chance;
+    auto& dice           = world_->system<dice_system>().dice_for(dice_stream::combat);
+    const float32 spread = 1.0f + rules_.damage_spread * (2.0f * dice.unit() - 1.0f);
+    outcome.crit         = dice.unit() < attack->crit_chance;
 
     const float32 outgoing = outgoing_damage(rules_, {
         .weapon_damage     = struck.unarmed ? rules_.unarmed_damage : attack->weapon_damage,

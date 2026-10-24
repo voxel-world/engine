@@ -140,7 +140,6 @@ private:
     std::vector<pinned_arrow> pinned_;
     std::optional<uint64> pinned_serial_;
     std::vector<interaction_use> opened_;
-    std::mt19937 dice_{0x10075eedU};
 };
 
 }  // namespace vw::game

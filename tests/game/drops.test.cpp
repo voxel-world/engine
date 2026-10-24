@@ -235,7 +235,61 @@ auto looking_from(yard& place, ecs::entity fighter, const vec3f& eye) -> game::i
     return frame;
 }
 
+struct fought {
+    std::vector<int32> damage;
+    std::vector<bool> crits;
+    std::vector<game::item> lying;
+    std::vector<vec3f> resting;
+};
+
+auto fight_with(uint64 seed) -> fought {
+    yard place;
+    place.world.system<game::dice_system>().set_seed(seed);
+    const auto hero = place.taker();
+    game::fighter_recipe sure = game::skeleton_recipe;
+    sure.kind                 = "debug";
+    const auto bones = place.world.system<game::fighter_system>().spawn(sure);
+    place.world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
+    place.world.step();
+
+    fought made;
+    auto& combat = place.world.system<game::combat_system>();
+    for (const float32 multiplier : {0.4F, 0.4F, 1000.0F}) {
+        const auto outcome = combat.land({
+            .attacker = hero, .target = bones, .action_multiplier = multiplier,
+            .point = {40.0F, 14.0F, 0.0F}, .unarmed = true,
+        });
+        made.damage.push_back(outcome.damage);
+        made.crits.push_back(outcome.crit);
+        place.world.step();
+    }
+    for (uint32 tick = 0; tick < 90; ++tick) {
+        place.world.step();
+    }
+    place.world.for_each<game::dropped_component, ecs::transform_component>(
+        [&](ecs::entity, const game::dropped_component& one, const ecs::transform_component& placed) {
+            made.lying.push_back(one.get_thing());
+            made.resting.push_back(placed.get_position());
+        }
+    );
+    return made;
+}
+
 }  // namespace
+
+// см. docs/ENGINE.md#случайность
+TEST_CASE("a fight with one seed ends the same way and another seed ends otherwise", "[game][drops][dice]") {
+    const auto first = fight_with(1);
+    const auto again = fight_with(1);
+    const auto other = fight_with(2);
+
+    REQUIRE(first.lying.size() >= 6);
+    CHECK(first.damage == again.damage);
+    CHECK(first.crits == again.crits);
+    CHECK(first.lying == again.lying);
+    CHECK(first.resting == again.resting);
+    CHECK((first.lying != other.lying || first.resting != other.resting));
+}
 
 // см. docs/ENGINE.md#выпадение-с-убитого
 TEST_CASE("a slain creature drops what its table gives and only once", "[game][drops][loot]") {

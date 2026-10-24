@@ -6,6 +6,7 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 import :combat.strike;
+import :dice;
 
 // см. docs/ENGINE.md#урон-и-здоровье
 export namespace vw::game {
@@ -231,7 +232,6 @@ public:
     auto unshield(ecs::entity fighter) -> void;
     auto hold_guard(ecs::entity fighter, bool raised) -> bool;
     auto break_guard(ecs::entity fighter) -> bool;
-    auto reseed(uint32 seed) -> void;
 
     [[nodiscard]] auto outcomes() const -> std::span<const blow_outcome> {
         return outcomes_;
@@ -250,7 +250,6 @@ private:
 
     ecs::world* world_;
     combat_rules rules_;
-    std::mt19937 dice_{7};
     std::vector<blow_outcome> outcomes_;
     std::vector<blow_outcome> landed_;
     std::vector<ecs::entity> bounced_;

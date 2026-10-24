@@ -16,6 +16,7 @@ namespace vw::arena {
 namespace {
 
 constexpr float32 day_length_seconds = 300.0f;
+constexpr uint64 arena_seed          = 0x5EED0A2E4AULL;
 
 auto player_shadow() -> ecs::blob_shadow_component {
     return ecs::blob_shadow_component{10.0f, 48.0f, 0.6f};
@@ -66,6 +67,8 @@ arena_app::arena_app(
         world, assets_, items_, effects ? std::move(*effects) : game::vfx_catalog{},
         loot ? std::move(*loot) : game::loot_catalog{}
     );
+    world.system<game::dice_system>().set_seed(arena_seed);
+    log::info("the arena rolls its dice from seed {:#x}", arena_seed);
 
     load_input_bindings_();
     forward_input_();
@@ -891,12 +894,12 @@ auto arena_app::handle_key_press(
                 auto& outfit      = world.system<game::outfit_system>();
                 const auto& items = outfit.catalog();
                 if (!items.kinds().empty()) {
-                    const auto kind = std::uniform_int_distribution<std::size_t>{0, items.kinds().size() - 1}(item_dice_);
-                    const auto rarity = static_cast<game::item_rarity>(
-                        std::uniform_int_distribution<int32>{0, 2}(item_dice_)
-                    );
-                    game::item given = items.roll(static_cast<uint32>(kind), rarity, item_dice_);
-                    given.count      = std::uniform_int_distribution<uint32>{1, items.kinds()[kind].stack}(item_dice_);
+                    auto& dice = world.system<game::dice_system>().dice_for(game::dice_stream::app);
+                    const auto last   = static_cast<uint32>(items.kinds().size() - 1);
+                    const uint32 kind = dice.whole(0, last);
+                    const auto rarity = static_cast<game::item_rarity>(dice.whole(0, 2));
+                    game::item given  = items.roll(kind, rarity, dice);
+                    given.count       = dice.whole(1, items.kinds()[kind].stack);
                     static_cast<void>(outfit.give(player_, given));
                 }
             }
@@ -907,12 +910,12 @@ auto arena_app::handle_key_press(
                 const auto& feet  = world.get<ecs::transform_component>(player_);
                 const vec3f ahead = math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
                 const auto rolled = [&] {
-                    const auto kind = std::uniform_int_distribution<std::size_t>{0, items.kinds().size() - 1}(item_dice_);
-                    const auto rarity = static_cast<game::item_rarity>(
-                        std::uniform_int_distribution<int32>{0, 2}(item_dice_)
-                    );
-                    game::item made = items.roll(static_cast<uint32>(kind), rarity, item_dice_);
-                    made.count      = std::uniform_int_distribution<uint32>{1, items.kinds()[kind].stack}(item_dice_);
+                    auto& dice = world.system<game::dice_system>().dice_for(game::dice_stream::app);
+                    const auto last   = static_cast<uint32>(items.kinds().size() - 1);
+                    const uint32 kind = dice.whole(0, last);
+                    const auto rarity = static_cast<game::item_rarity>(dice.whole(0, 2));
+                    game::item made   = items.roll(kind, rarity, dice);
+                    made.count        = dice.whole(1, items.kinds()[kind].stack);
                     return made;
                 };
                 auto& drops     = world.system<game::drop_system>();

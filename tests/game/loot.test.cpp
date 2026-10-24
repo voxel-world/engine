@@ -76,7 +76,7 @@ TEST_CASE("the loot rules of the game load against its items", "[game][loot]") {
 TEST_CASE("the first rule that suits gives the table and every extra rule adds its own", "[game][loot]") {
     const auto items = items_of_game();
     const auto loot  = rules_from(layered, items);
-    std::mt19937 dice{1};
+    game::dice dice{1, game::dice_stream::loot};
     std::vector<game::item> got;
 
     loot.roll({.who = "skeleton"}, items, 0, dice, got);
@@ -105,7 +105,7 @@ TEST_CASE("a count above the stack limit falls as several stacks", "[game][loot]
     const auto loot  = rules_from(
         R"({ "tables": { "pile": [ { "item": "spark", "count": 12 } ] }, "rules": [ { "table": "pile" } ] })", items
     );
-    std::mt19937 dice{1};
+    game::dice dice{1, game::dice_stream::loot};
     std::vector<game::item> got;
     loot.roll({}, items, 0, dice, got);
     REQUIRE(got.size() == 3);
@@ -119,7 +119,7 @@ TEST_CASE("a chance decides how often an entry falls", "[game][loot]") {
     const auto loot  = rules_from(
         R"({ "tables": { "rare": [ { "chance": 0.25, "item": "spark" } ] }, "rules": [ { "table": "rare" } ] })", items
     );
-    std::mt19937 dice{7};
+    game::dice dice{7, game::dice_stream::loot};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 4000; ++turn) {
         loot.roll({}, items, 0, dice, got);
@@ -135,7 +135,7 @@ TEST_CASE("three quarters of the gear suit the class of the one it falls to", "[
              "tables": { "kit": [ { "gear": [79, 20, 1] } ] }, "rules": [ { "table": "kit" } ] })",
         items
     );
-    std::mt19937 dice{11};
+    game::dice dice{11, game::dice_stream::loot};
     for (const std::size_t cls : {std::size_t{1}, std::size_t{2}}) {
         const game::class_gear& wearer = items.gear_of(cls);
         std::vector<game::item> got;
@@ -161,7 +161,7 @@ TEST_CASE("the weights of an entry set how rare the gear is", "[game][loot]") {
     const auto loot  = rules_from(
         R"({ "tables": { "kit": [ { "gear": [60, 40, 0] } ] }, "rules": [ { "table": "kit" } ] })", items
     );
-    std::mt19937 dice{3};
+    game::dice dice{3, game::dice_stream::loot};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 4000; ++turn) {
         loot.roll({}, items, 0, dice, got);
@@ -176,7 +176,7 @@ TEST_CASE("gear of a tier nobody made falls as nothing", "[game][loot]") {
     const auto loot  = rules_from(
         R"({ "tables": { "kit": [ { "gear": [1, 0, 0] } ] }, "rules": [ { "table": "kit" } ] })", items
     );
-    std::mt19937 dice{3};
+    game::dice dice{3, game::dice_stream::loot};
     std::vector<game::item> got;
     loot.roll({.tier = 5}, items, 0, dice, got);
     CHECK(got.empty());
@@ -212,7 +212,7 @@ TEST_CASE("an entry may fall more often to one class than to the others", "[game
         items
     );
     const auto share_for = [&](std::size_t cls) {
-        std::mt19937 dice{5};
+        game::dice dice{5, game::dice_stream::loot};
         std::vector<game::item> got;
         for (int32 turn = 0; turn < 4000; ++turn) {
             loot.roll({}, items, cls, dice, got);

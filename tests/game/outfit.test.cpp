@@ -355,7 +355,7 @@ TEST_CASE("the gear screen is written out as quads for a look without the game",
 
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
-    std::mt19937 dice{4};
+    game::dice dice{4, game::dice_stream::loot};
     for (const std::string_view id : {"helmet_heavy_1", "chestplate_heavy_1", "boots_heavy_1"}) {
         REQUIRE(stand.put_on(id).has_value());
     }
@@ -519,7 +519,7 @@ TEST_CASE("every class wears a backpack, and it is rolled plain", "[game][outfit
     for (std::size_t cls = 0; cls < game::gear_class_count; ++cls) {
         CHECK(stand.items().gear_of(cls).allows(pack));
     }
-    std::mt19937 dice{3};
+    game::dice dice{3, game::dice_stream::loot};
     CHECK(stand.items().roll(*stand.items().find("backpack_1"), game::item_rarity::rare, dice).rarity ==
           game::item_rarity::common);
     CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/p_backpack_1.vox"));

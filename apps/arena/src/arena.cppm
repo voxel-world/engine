@@ -149,7 +149,6 @@ private:
     ecs::entity ui_chest_;
     ecs::entity chest_;
     ecs::entity chest_lid_;
-    std::mt19937 item_dice_{std::random_device{}()};
     game::item_catalog items_;
     bool props_placed_     = false;
     std::unique_ptr<ui::font> ui_font_;

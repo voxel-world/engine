@@ -315,7 +315,7 @@ auto loot_catalog::tables_for(
 }
 
 auto loot_catalog::roll(
-    const loot_source& source, const item_catalog& items, std::size_t wearer_class, std::mt19937& dice,
+    const loot_source& source, const item_catalog& items, std::size_t wearer_class, dice& dice,
     std::vector<item>& into
 ) const -> void {
     const class_gear* wearer = wearer_class != 0 ? &items.gear_of(wearer_class) : nullptr;
@@ -324,10 +324,10 @@ auto loot_catalog::roll(
     for (const uint32 table : chosen) {
         for (const loot_entry& entry : tables_[table].entries) {
             const float32 chance = entry.chance_for(wearer_class);
-            if (chance < 1.0f && !std::bernoulli_distribution{chance}(dice)) {
+            if (chance < 1.0f && !dice.chance(chance)) {
                 continue;
             }
-            uint32 count = std::uniform_int_distribution<uint32>{entry.least, entry.most}(dice);
+            uint32 count = dice.whole(entry.least, entry.most);
             if (entry.gear) {
                 for (; count > 0; --count) {
                     roll_gear_(entry, source.tier, items, wearer, dice, into);
@@ -347,7 +347,7 @@ auto loot_catalog::roll(
 
 // см. docs/ENGINE.md#снаряжение-под-класс
 auto loot_catalog::roll_gear_(
-    const loot_entry& entry, uint32 tier, const item_catalog& items, const class_gear* wearer, std::mt19937& dice,
+    const loot_entry& entry, uint32 tier, const item_catalog& items, const class_gear* wearer, dice& dice,
     std::vector<item>& into
 ) const -> void {
     std::vector<uint32> fitting;
@@ -365,13 +365,11 @@ auto loot_catalog::roll_gear_(
         return;
     }
     const bool own = foreign.empty() ||
-        (!fitting.empty() && std::bernoulli_distribution{class_share_}(dice));
+        (!fitting.empty() && dice.chance(class_share_));
     const std::vector<uint32>& pool = own ? fitting : foreign;
-    const uint32 kind = pool[std::uniform_int_distribution<std::size_t>{0, pool.size() - 1}(dice)];
+    const uint32 kind = pool[dice.whole(0, static_cast<uint32>(pool.size() - 1))];
 
-    auto rarity = static_cast<item_rarity>(
-        std::discrete_distribution<std::size_t>{entry.rarity_weights.begin(), entry.rarity_weights.end()}(dice)
-    );
+    auto rarity = static_cast<item_rarity>(dice.weighted(entry.rarity_weights));
     if (rarity == item_rarity::common && tier > last_common_tier_) {
         rarity = item_rarity::uncommon;
     }

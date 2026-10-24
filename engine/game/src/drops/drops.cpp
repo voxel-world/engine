@@ -226,7 +226,8 @@ auto drop_system::roll_(
     looted_.clear();
     loot_.roll(
         source, world_->system<outfit_system>().catalog(),
-        cls != nullptr ? std::size_t{std::to_underlying(cls->get_kind())} : 0, dice_, looted_
+        cls != nullptr ? std::size_t{std::to_underlying(cls->get_kind())} : 0,
+        world_->system<dice_system>().dice_for(dice_stream::loot), looted_
     );
 }
 
@@ -470,10 +471,11 @@ auto drop_system::scatter(
 ) -> void {
     const float32 crowd =
         std::sqrt(std::max(1.0f, static_cast<float32>(things.size()) / std::max(tuning_.scatter_crowd, 1.0f)));
+    auto& dice = world_->system<dice_system>().dice_for(dice_stream::drops);
     for (const item& thing : things) {
-        const float32 turn = std::uniform_real_distribution<float32>{0.0f, 2.0f * std::numbers::pi_v<float32>}(dice_);
-        const float32 speed =
-            tuning_.scatter_speed * (crowd > 1.0f ? std::uniform_real_distribution<float32>{0.3f, crowd}(dice_) : 1.0f);
+        const float32 turn  = dice.within(0.0f, 2.0f * std::numbers::pi_v<float32>);
+        const float32 share = crowd > 1.0f ? dice.within(0.3f, crowd) : 1.0f;
+        const float32 speed = tuning_.scatter_speed * share;
         static_cast<void>(drop(at, thing, {std::cos(turn) * speed, tuning_.scatter_lift, std::sin(turn) * speed}));
     }
 }
@@ -509,9 +511,10 @@ auto drop_system::drop(
     ecs::apply_node(*world_, shown, assets_->get_entity(prefab, item_model_node), assets_->library());
 
     auto& transforms = world_->system<ecs::transform_system>();
+    auto& dice           = world_->system<dice_system>().dice_for(dice_stream::drops);
     const float32 facing = tuning_.facings > 0
         ? math::radians(360.0f / static_cast<float32>(tuning_.facings)) *
-            static_cast<float32>(dice_() % tuning_.facings)
+            static_cast<float32>(dice.whole(0, tuning_.facings - 1))
         : 0.0f;
     const float32 tilt = held ? math::radians(tuning_.held_tilt_degrees) : 0.0f;
     transforms.modify(shown).set_rotation(
@@ -559,8 +562,9 @@ auto drop_system::drop(
     // см. docs/physics-plan.md#3-решатель-без-вращения
     physics.make_loose(root, kind.weight * static_cast<float32>(thing.count));
     if (math::dot(toss, toss) > 0.0f && tuning_.throw_spin > 0.0f) {
-        std::uniform_real_distribution<float32> turn{-tuning_.throw_spin, tuning_.throw_spin};
-        physics.set_spin(root, {turn(dice_), turn(dice_), turn(dice_)});
+        const float32 far = tuning_.throw_spin;
+        const vec3f spin{dice.within(-far, far), dice.within(-far, far), dice.within(-far, far)};
+        physics.set_spin(root, spin);
     }
     transforms.modify(root).set_position(at);
 

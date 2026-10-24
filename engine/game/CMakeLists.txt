@@ -12,6 +12,7 @@ target_sources(vw_game
             src/humanoid/body.cppm
             src/humanoid/dodge.cppm
             src/equipment/equipment.cppm
+            src/dice/dice.cppm
             src/items/items.cppm
             src/loot/loot.cppm
             src/outfit/outfit.cppm
@@ -45,6 +46,7 @@ target_sources(vw_game
         src/humanoid/body.cpp
         src/humanoid/dodge.cpp
         src/equipment/equipment.cpp
+        src/dice/dice.cpp
         src/items/items.cpp
         src/loot/loot.cpp
         src/outfit/outfit.cpp

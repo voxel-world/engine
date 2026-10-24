@@ -4,6 +4,7 @@ export import :input;
 export import :control;
 export import :humanoid;
 export import :equipment;
+export import :dice;
 export import :items;
 export import :loot;
 export import :outfit;

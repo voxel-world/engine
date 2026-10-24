@@ -85,7 +85,7 @@ TEST_CASE("a catalog that does not describe items is refused with the place", "[
 TEST_CASE("a rolled item stays within a tenth of its base", "[game][items]") {
     const auto catalog = *game::item_catalog::parse(two_tiers);
     const auto sword   = *catalog.find("sword_2");
-    std::mt19937 dice{11};
+    game::dice dice{11, game::dice_stream::loot};
 
     float32 lowest  = 1000.0F;
     float32 highest = 0.0F;
@@ -110,7 +110,7 @@ TEST_CASE("rarity gives attribute units: green to one attribute, blue split betw
     const auto sword   = *catalog.find("sword_2");
     const auto bow     = *catalog.find("bow_2");
     const auto helmet  = *catalog.find("helmet_heavy_2");
-    std::mt19937 dice{5};
+    game::dice dice{5, game::dice_stream::loot};
 
     bool to_main     = false;
     bool to_vitality = false;
@@ -141,7 +141,7 @@ TEST_CASE("rarity gives attribute units: green to one attribute, blue split betw
 TEST_CASE("a rarity that does not drop at a tier falls to the one below", "[game][items]") {
     const auto catalog = shipped();
     const auto sword   = *catalog.find("sword_1");
-    std::mt19937 dice{3};
+    game::dice dice{3, game::dice_stream::loot};
 
     CHECK(catalog.highest_rarity(1, game::item_rarity::rare) == game::item_rarity::uncommon);
     CHECK(catalog.highest_rarity(2, game::item_rarity::rare) == game::item_rarity::rare);
@@ -227,7 +227,7 @@ TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and a 
     CHECK(potion.use_share == Catch::Approx(0.4F));
     CHECK(catalog.kind(*catalog.find("sword_1")).stack == 1);
 
-    std::mt19937 dice{7};
+    game::dice dice{7, game::dice_stream::loot};
     const game::item rolled = catalog.roll(*catalog.find("cloth"), game::item_rarity::rare, dice);
     CHECK(rolled.rarity == game::item_rarity::common);
     CHECK(rolled.count == 1);

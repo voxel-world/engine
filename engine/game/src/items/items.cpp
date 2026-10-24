@@ -563,7 +563,7 @@ auto item_catalog::plain(
 }
 
 auto item_catalog::roll(
-    uint32 kind_index, item_rarity wanted, std::mt19937& dice
+    uint32 kind_index, item_rarity wanted, dice& dice
 ) const -> item {
     const item_template& from = kinds_[kind_index];
     item made                 = plain(kind_index);
@@ -572,7 +572,7 @@ auto item_catalog::roll(
     }
     made.rarity = highest_rarity(from.tier, wanted);
 
-    const float32 share = 1.0f + std::uniform_real_distribution<float32>{-rules_.base_spread, rules_.base_spread}(dice);
+    const float32 share = 1.0f + dice.within(-rules_.base_spread, rules_.base_spread);
     made.damage           = std::round(from.damage * share);
     made.armor            = std::round(from.armor * share);
     made.block_threshold  = std::round(from.block_threshold * share);
@@ -584,20 +584,20 @@ auto item_catalog::roll(
         units *= 2;
     }
     if (made.rarity == item_rarity::uncommon) {
-        const bool to_main = std::bernoulli_distribution{0.5}(dice);
+        const bool to_main = dice.chance(0.5f);
         made.main_attribute = to_main ? units : 0;
         made.vitality_bonus = to_main ? 0 : units;
     } else if (made.rarity == item_rarity::rare && units >= 2) {
-        made.main_attribute = std::uniform_int_distribution<uint32>{1, units - 1}(dice);
+        made.main_attribute = dice.whole(1, units - 1);
         made.vitality_bonus = units - made.main_attribute;
     } else {
         made.main_attribute = units;
     }
 
     const bool crits = from.slot == item_slot::weapon || from.slot == item_slot::hands;
-    if (crits && made.rarity != item_rarity::common && std::bernoulli_distribution{rules_.crit_roll_chance}(dice)) {
+    if (crits && made.rarity != item_rarity::common && dice.chance(rules_.crit_roll_chance)) {
         const vec2f range = rules_.crit_range[rarity];
-        const float32 raw = std::uniform_real_distribution<float32>{range.x, range.y}(dice);
+        const float32 raw = dice.within(range.x, range.y);
         made.crit_chance  = std::round(raw * 100.0f) / 100.0f;
     }
     return made;

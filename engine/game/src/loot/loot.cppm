@@ -3,6 +3,7 @@ export module vw.game:loot;
 import std;
 
 import vw.core;
+import :dice;
 import :items;
 
 // см. docs/ENGINE.md#добыча
@@ -100,13 +101,13 @@ public:
 
     auto tables_for(const loot_source& source, std::vector<uint32>& chosen) const -> void;
     auto roll(
-        const loot_source& source, const item_catalog& items, std::size_t wearer_class, std::mt19937& dice,
+        const loot_source& source, const item_catalog& items, std::size_t wearer_class, dice& dice,
         std::vector<item>& into
     ) const -> void;
 
 private:
     auto roll_gear_(
-        const loot_entry& entry, uint32 tier, const item_catalog& items, const class_gear* wearer, std::mt19937& dice,
+        const loot_entry& entry, uint32 tier, const item_catalog& items, const class_gear* wearer, dice& dice,
         std::vector<item>& into
     ) const -> void;
 

@@ -820,7 +820,7 @@ TEST_CASE("a skeleton falls to the fourth blow of the sword and the spread never
         without_luck(d);
         const auto target = undead_ahead(d, 60.0F);
         auto& combat      = d.f.world.system<game::combat_system>();
-        combat.reseed(seed);
+        d.f.world.system<game::dice_system>().set_seed(seed);
         const auto blow = [&](float32 multiplier) {
             return combat.land({.attacker = d.f.player, .target = target, .action_multiplier = multiplier});
         };

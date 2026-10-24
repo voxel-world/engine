@@ -11,6 +11,7 @@ namespace vw::game {
 auto install_systems(
     ecs::world& world, asset::asset_storage& assets, item_catalog items, vfx_catalog effects, loot_catalog loot
 ) -> void {
+    world.add_system<dice_system>(ecs::tick_stage::before_engine);
     world.add_system<surface_placement_system>(ecs::tick_stage::before_engine);
     world.add_system<brain_system>(ecs::tick_stage::before_engine);
     world.add_system<control_system>(ecs::tick_stage::before_engine);

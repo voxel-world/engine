@@ -185,7 +185,6 @@ private:
     std::vector<projectile_kept> kept_;
     std::vector<projectile_broken> broken_;
     std::deque<ecs::entity> stuck_;
-    std::mt19937 dice_{0xa7703e5dU};
     uint32 launched_count_   = 0;
     uint32 entity_hit_count_ = 0;
     uint32 flying_count_     = 0;

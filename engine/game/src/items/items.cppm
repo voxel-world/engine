@@ -3,6 +3,7 @@ export module vw.game:items;
 import std;
 
 import vw.core;
+import :dice;
 import :equipment;
 
 // см. docs/ENGINE.md#предметы
@@ -176,7 +177,7 @@ public:
     }
 
     [[nodiscard]] auto highest_rarity(uint32 tier, item_rarity wanted) const -> item_rarity;
-    [[nodiscard]] auto roll(uint32 kind_index, item_rarity wanted, std::mt19937& dice) const -> item;
+    [[nodiscard]] auto roll(uint32 kind_index, item_rarity wanted, dice& dice) const -> item;
     [[nodiscard]] auto plain(uint32 kind_index) const -> item;
 
 private:

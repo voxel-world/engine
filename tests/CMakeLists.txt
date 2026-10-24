@@ -210,6 +210,7 @@ add_executable(game_tests
     game/surface_placement.test.cpp
     game/input.test.cpp
     game/tick.test.cpp
+    game/dice.test.cpp
     game/input_bindings.test.cpp
     game/player.test.cpp
     game/jump.test.cpp

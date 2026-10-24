@@ -241,7 +241,8 @@ auto projectile_system::stick_(
 
     // см. docs/ENGINE.md#стрела-остаётся
     const float32 keep = hit.target.is_valid() ? shot.keep_in_body_ : shot.keep_in_ground_;
-    shot.kept_         = shot.leaves_ && keep > 0.0f && std::bernoulli_distribution{std::min(keep, 1.0f)}(dice_);
+    auto& dice         = world_->system<dice_system>().dice_for(dice_stream::projectile);
+    shot.kept_         = shot.leaves_ && keep > 0.0f && dice.chance(keep);
     if (!shot.kept_) {
         break_(ent, hit.velocity);
         return;
