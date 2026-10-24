@@ -609,6 +609,143 @@ TEST_CASE("a warrior brain strikes heavy by a charge, as the player does", "[gam
     CHECK(its.sword().get_whirl_count() == 0);
 }
 
+namespace {
+
+auto follower_of(
+    ecs::world& w, ecs::entity leader, const vec2f& from, const vec2f& offset
+) -> ecs::entity {
+    const auto made = w.system<game::fighter_system>().spawn();
+    stand_facing(w, made, from, {0.0F, 0.0F, 1.0F});
+    auto& brains = w.system<game::brain_system>();
+    brains.grant(made, {.behavior = game::brain_behavior::melee, .leader_offset = offset});
+    brains.follow(made, leader);
+    return made;
+}
+
+auto flat_gap(const ecs::world& w, ecs::entity one, const vec3f& to) -> float32 {
+    const vec3f at = w.get<ecs::transform_component>(one).get_position();
+    return std::hypot(at.x - to.x, at.z - to.z);
+}
+
+auto place_of(const ecs::world& w, ecs::entity one) -> vec3f {
+    return w.get<ecs::transform_component>(one).get_position();
+}
+
+auto drive(
+    ecs::world& w, ecs::entity fighter, float32 yaw_degrees, float32 forward
+) -> void {
+    game::input_frame frame;
+    frame.tick             = w.tick_count() + 1;
+    frame.look_yaw_degrees = yaw_degrees;
+    frame.move_forward     = forward;
+    w.system<game::control_system>().submit(fighter, frame);
+    w.step();
+}
+
+constexpr float32 corridor_from = 64.0F;
+constexpr float32 corridor_to   = 240.0F;
+
+auto dig_corridor(ecs::world& w) -> void {
+    auto& grid        = *w.system<ecs::world_grid_system>().grid();
+    const int32 units = grid.world_units_per_voxel();
+    const int32 floor = *grid.get_surface_voxel_y(0, 0) + 1;
+    const int32 from  = static_cast<int32>(corridor_from) / units;
+    const int32 to    = static_cast<int32>(corridor_to) / units;
+    static_cast<void>(grid.fill_voxels({-2, floor, from}, {-2, floor + 5, to}, voxels::gray[8]));
+    static_cast<void>(grid.fill_voxels({2, floor, from}, {2, floor + 5, to}, voxels::gray[8]));
+    static_cast<void>(grid.fill_voxels({1, floor, from + 10}, {1, floor + 5, from + 12}, voxels::gray[8]));
+    w.step();
+}
+
+struct column {
+    ecs::world* world = nullptr;
+    ecs::entity leader;
+    std::array<ecs::entity, 2> followers{};
+};
+
+auto lead_through(yard& place, bool followed) -> column {
+    auto& w = place.world;
+    settle_flat_ground(place);
+    dig_corridor(w);
+    column made{.world = &w};
+    made.leader = w.system<game::fighter_system>().spawn();
+    stand_facing(w, made.leader, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    if (followed) {
+        made.followers = {
+            follower_of(w, made.leader, {-40.0F, -40.0F}, {-50.0F, 40.0F}),
+            follower_of(w, made.leader, {40.0F, -40.0F}, {50.0F, 40.0F}),
+        };
+    }
+    for (int32 tick = 0; tick < 60; ++tick) {
+        w.step();
+    }
+    return made;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#следование
+TEST_CASE("followers stand on their places beside a standing leader", "[game][crowd][brain]") {
+    yard place;
+    auto& w = place.world;
+    settle_flat_ground(place);
+    const auto leader = w.system<game::fighter_system>().spawn();
+    stand_facing(w, leader, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    const auto left  = follower_of(w, leader, {-150.0F, 200.0F}, {-50.0F, 40.0F});
+    const auto right = follower_of(w, leader, {150.0F, 200.0F}, {50.0F, 40.0F});
+
+    for (int32 tick = 0; tick < 60 * 6; ++tick) {
+        w.step();
+    }
+    const vec3f at = place_of(w, leader);
+    CHECK(flat_gap(w, left, at + vec3f{-50.0F, 0.0F, -40.0F}) < 60.0F);
+    CHECK(flat_gap(w, right, at + vec3f{50.0F, 0.0F, -40.0F}) < 60.0F);
+    CHECK(flat_gap(w, left, place_of(w, right)) > 20.0F);
+    CHECK(w.get<game::brain_component>(left).get_state() == game::brain_state::following);
+}
+
+TEST_CASE("followers come after the leader through a narrow corridor", "[game][crowd][brain]") {
+    yard place;
+    const column line = lead_through(place, true);
+    auto& w           = place.world;
+
+    int32 ticks = 0;
+    for (; ticks < 60 * 20 && place_of(w, line.leader).z < corridor_to + 60.0F; ++ticks) {
+        drive(w, line.leader, 0.0F, 1.0F);
+    }
+    REQUIRE(place_of(w, line.leader).z >= corridor_to + 60.0F);
+    for (int32 tick = 0; tick < 60 * 5; ++tick) {
+        drive(w, line.leader, 0.0F, 0.0F);
+    }
+    for (const ecs::entity follower : line.followers) {
+        CHECK(flat_gap(w, follower, place_of(w, line.leader)) < 120.0F);
+        CHECK(place_of(w, follower).z > corridor_to);
+    }
+}
+
+TEST_CASE("followers in a corridor give way to a leader coming back", "[game][crowd][brain]") {
+    const auto walk_back = [](bool followed) {
+        yard place;
+        const column line = lead_through(place, followed);
+        auto& w           = place.world;
+        for (int32 tick = 0; tick < 60 * 20 && place_of(w, line.leader).z < 200.0F; ++tick) {
+            drive(w, line.leader, 0.0F, 1.0F);
+        }
+        for (int32 tick = 0; tick < 60 * 3; ++tick) {
+            drive(w, line.leader, 0.0F, 0.0F);
+        }
+        int32 ticks = 0;
+        for (; ticks < 60 * 20 && place_of(w, line.leader).z > 0.0F; ++ticks) {
+            drive(w, line.leader, 180.0F, 1.0F);
+        }
+        return ticks;
+    };
+    const int32 alone = walk_back(false);
+    const int32 led   = walk_back(true);
+    REQUIRE(alone < 60 * 20);
+    CHECK(led <= alone + 30);
+}
+
 TEST_CASE("five against five fight it out, and no fighter is struck by more than two at once", "[game][crowd][brain]") {
     yard place;
     auto& w = place.world;

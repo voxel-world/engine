@@ -27,6 +27,7 @@ enum class brain_state : uint8 {
     retreating,
     waiting,
     shooting,
+    following,
 };
 
 struct brain_profile final {
@@ -75,6 +76,9 @@ struct brain_profile final {
     float32 retreat_seconds      = 0.8f;
     float32 retreat_range        = 90.0f;
     float32 ally_lane_width      = 14.0f;
+    vec2f leader_offset{0.0f, 0.0f};
+    float32 leader_near          = 60.0f;
+    float32 leash_range          = 500.0f;
 
     [[nodiscard]] auto operator==(const brain_profile&) const -> bool = default;
 };
@@ -100,6 +104,10 @@ struct brain_crowd final {
     float32 follow_push_seconds = 1.0f;
     float32 volley_gap_seconds  = 0.6f;
     float32 wait_before_switch_seconds = 1.0f;
+    float32 trail_step          = 16.0f;
+    uint32 trail_points         = 32;
+    float32 yield_range         = 50.0f;
+    float32 yield_aside         = 30.0f;
 
     [[nodiscard]] auto operator==(const brain_crowd&) const -> bool = default;
 };
@@ -127,6 +135,10 @@ struct brain_component final {
 
     [[nodiscard]] auto get_target() const -> ecs::entity {
         return target_;
+    }
+
+    [[nodiscard]] auto get_leader() const -> ecs::entity {
+        return leader_;
     }
 
     [[nodiscard]] auto get_strike_count() const -> uint32 {
@@ -178,6 +190,8 @@ private:
 
     brain_profile profile_;
     ecs::entity target_;
+    ecs::entity leader_;
+    uint32 follow_rank_ = 0;
     vec3f last_seen_{0.0f, 0.0f, 0.0f};
     vec3f path_goal_{0.0f, 0.0f, 0.0f};
     vec3f ring_anchor_{0.0f, 0.0f, 0.0f};
@@ -232,6 +246,7 @@ private:
     bool has_fire_spot_       = false;
     bool retreat_owed_        = false;
     bool charging_            = false;
+    bool catching_up_         = false;
     bool combo_owed_          = false;
     bool sees_                = false;
     bool path_direct_         = false;
@@ -249,6 +264,7 @@ public:
 
     auto grant(ecs::entity fighter, const brain_profile& profile = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
+    auto follow(ecs::entity fighter, ecs::entity leader) -> void;
 
     [[nodiscard]] auto paths() -> path_search& {
         return paths_;
@@ -287,6 +303,12 @@ private:
         float32 away = 0.0f;
     };
 
+    struct leader_trail {
+        ecs::entity leader;
+        std::vector<vec3f> points;
+        bool followed = false;
+    };
+
     struct target_turns {
         ecs::entity target;
         uint32 taken = 0;
@@ -311,6 +333,10 @@ private:
     [[nodiscard]] auto walker_of_(ecs::entity ent) const -> walker_shape;
     auto share_turns_(float32 delta_time) -> void;
     auto spread_waiting_(float32 delta_time) -> void;
+    auto lay_trails_() -> void;
+    [[nodiscard]] auto within_leash_(const brain_component& mind, const vec3f& at) const -> bool;
+    [[nodiscard]] auto follow_(ecs::entity ent, brain_component& mind) const -> brain_wish;
+    [[nodiscard]] auto trail_spot_(ecs::entity leader, uint32 rank) const -> std::optional<vec3f>;
     [[nodiscard]] auto ring_spot_(const vec3f& centre, int32 slot, ecs::entity brain) const -> vec3f;
     auto note_crowd_(ecs::entity ent) -> void;
     [[nodiscard]] auto decide_melee_(ecs::entity ent, brain_component& mind, float32 delta_time) const
@@ -344,6 +370,7 @@ private:
     brain_crowd crowd_;
     std::vector<turn_claim> claims_;
     std::vector<target_turns> turns_;
+    std::vector<leader_trail> trails_;
     std::vector<vec3f> standing_;
     uint32 searches_left_ = 0;
     uint32 nodes_left_    = 0;

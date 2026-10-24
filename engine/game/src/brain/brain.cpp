@@ -12,6 +12,7 @@ namespace {
 constexpr uint32 searches_per_tick = 2;
 constexpr uint32 nodes_per_tick    = 400;
 constexpr float32 longest_charge_seconds = 2.5f;
+constexpr float32 leader_moving_pace     = 10.0f;
 
 auto share_of(uint32 seed, uint32 salt) -> float32 {
     const uint32 mixed = ((seed + 1U) * 2654435761U) ^ ((salt + 1U) * 2246822519U);
@@ -64,6 +65,149 @@ auto brain_system::revoke(
     world_->modify(fighter).without<brain_component>();
     world_->system<humanoid_system>().keep_watch(fighter, false);
     world_->system<control_system>().submit(fighter, rest);
+}
+
+// см. docs/ENGINE.md#следование
+auto brain_system::follow(
+    ecs::entity fighter, ecs::entity leader
+) -> void {
+    auto* mind = world_->try_get<brain_component>(fighter);
+    if (mind == nullptr) {
+        return;
+    }
+    uint32 rank = 0;
+    world_->for_each<brain_component>([&](ecs::entity other, const brain_component& theirs) {
+        if (other != fighter && leader.is_valid() && theirs.leader_ == leader) {
+            ++rank;
+        }
+    });
+    mind->leader_      = leader;
+    mind->follow_rank_ = rank;
+    mind->catching_up_ = false;
+}
+
+auto brain_system::within_leash_(
+    const brain_component& mind, const vec3f& at
+) const -> bool {
+    const auto* leader = place_of_(mind.leader_);
+    return leader == nullptr || flat_distance(leader->position, at) <= mind.profile_.leash_range;
+}
+
+auto brain_system::lay_trails_() -> void {
+    for (auto& trail : trails_) {
+        trail.followed = false;
+    }
+    world_->for_each<brain_component>([&](ecs::entity, const brain_component& mind) {
+        const auto* leader = place_of_(mind.leader_);
+        if (leader == nullptr) {
+            return;
+        }
+        auto found = std::ranges::find(trails_, mind.leader_, &leader_trail::leader);
+        if (found == trails_.end()) {
+            found = trails_.insert(trails_.end(), leader_trail{.leader = mind.leader_});
+        }
+        found->followed = true;
+        auto& points    = found->points;
+        if (points.empty() || flat_distance(points.back(), leader->position) >= crowd_.trail_step ||
+            std::abs(points.back().y - leader->position.y) >= crowd_.trail_step) {
+            points.push_back(leader->position);
+            if (points.size() > crowd_.trail_points) {
+                points.erase(points.begin());
+            }
+        }
+    });
+    std::erase_if(trails_, [](const leader_trail& trail) { return !trail.followed; });
+}
+
+auto brain_system::trail_spot_(
+    ecs::entity leader, uint32 rank
+) const -> std::optional<vec3f> {
+    const auto found = std::ranges::find(trails_, leader, &leader_trail::leader);
+    if (found == trails_.end() || found->points.empty()) {
+        return std::nullopt;
+    }
+    const auto& points   = found->points;
+    const float32 wanted = crowd_.follow_gap * static_cast<float32>(rank + 1);
+    float32 gone         = 0.0f;
+    for (std::size_t at = points.size() - 1; at > 0; --at) {
+        gone += flat_distance(points[at], points[at - 1]);
+        if (gone >= wanted) {
+            return points[at - 1];
+        }
+    }
+    return points.front();
+}
+
+// см. docs/ENGINE.md#следование
+auto brain_system::follow_(
+    ecs::entity ent, brain_component& mind
+) const -> brain_wish {
+    brain_wish wish;
+    const auto* self   = place_of_(ent);
+    const auto* leader = place_of_(mind.leader_);
+    if (self == nullptr || leader == nullptr) {
+        mind.catching_up_ = false;
+        return wish;
+    }
+    const auto& profile = mind.profile_;
+    mind.state_         = brain_state::following;
+
+    const vec3f looks{leader->facing.x, 0.0f, leader->facing.z};
+    const float32 facing = math::length(looks);
+    const vec3f ahead    = facing > math::epsilon ? looks * (1.0f / facing) : vec3f{0.0f, 0.0f, 1.0f};
+    const vec3f right{ahead.z, 0.0f, -ahead.x};
+    const auto* grid          = world_->system<ecs::world_grid_system>().grid();
+    const walker_shape walker = walker_of_(ent);
+    const auto walks          = [&](const vec3f& from, const vec3f& to) {
+        return grid == nullptr || paths_.walks_straight(*grid, walker, from, to);
+    };
+
+    if (const auto* body = world_->try_get<ecs::rigid_body_component>(mind.leader_)) {
+        const vec3f going{body->get_velocity().x, 0.0f, body->get_velocity().z};
+        const float32 pace = math::length(going);
+        const vec3f to{self->position.x - leader->position.x, 0.0f, self->position.z - leader->position.z};
+        const vec3f heading = pace > math::epsilon ? going * (1.0f / pace) : ahead;
+        const float32 along = math::dot(to, heading);
+        const vec3f aside   = to - heading * along;
+        const float32 off   = math::length(aside);
+        if (pace > leader_moving_pace && along > 0.0f && along < crowd_.yield_range &&
+            off < crowd_.follow_lane_width) {
+            const vec3f away =
+                off > math::epsilon ? aside * (1.0f / off) : vec3f{heading.z, 0.0f, -heading.x};
+            const vec3f step = self->position + away * crowd_.yield_aside;
+            wish.go_to       = walks(self->position, step)
+                ? step
+                : self->position + heading * crowd_.yield_range;
+            mind.catching_up_ = true;
+            return wish;
+        }
+    }
+
+    std::optional<vec3f> spot;
+    for (const float32 share : {1.0f, 0.5f}) {
+        const vec3f at = leader->position + right * (profile.leader_offset.x * share) -
+            ahead * (profile.leader_offset.y * share);
+        if (walks(leader->position, at)) {
+            spot = at;
+            break;
+        }
+    }
+    if (!spot) {
+        spot = trail_spot_(mind.leader_, mind.follow_rank_);
+    }
+    const vec3f place = spot.value_or(leader->position);
+    const float32 off = flat_distance(self->position, place);
+    if (off > profile.leader_near) {
+        mind.catching_up_ = true;
+    } else if (off < profile.arrive_range) {
+        mind.catching_up_ = false;
+    }
+    if (mind.catching_up_) {
+        wish.go_to = place;
+    } else {
+        wish.face = ahead;
+    }
+    return wish;
 }
 
 auto brain_system::place_of_(
@@ -145,7 +289,7 @@ auto brain_system::sense_(
         if (seen == nullptr) {
             float32 nearest = std::numeric_limits<float32>::max();
             for (const auto& other : seen_) {
-                if (other.side == self->side) {
+                if (other.side == self->side || !within_leash_(mind, other.position)) {
                     continue;
                 }
                 const float32 away = flat_distance(self->position, other.position);
@@ -174,6 +318,12 @@ auto brain_system::sense_(
         if (place_of_(mind.target_) == nullptr || mind.unseen_seconds_ >= profile.forget_seconds) {
             mind.target_ = ecs::invalid_entity;
         }
+    }
+
+    // см. docs/ENGINE.md#следование
+    if (mind.target_.is_valid() && !within_leash_(mind, self->position)) {
+        mind.target_ = ecs::invalid_entity;
+        mind.sees_   = false;
     }
 }
 
@@ -263,7 +413,7 @@ auto brain_system::decide_melee_(
     if (self == nullptr || target == nullptr) {
         mind.state_ = brain_state::idle;
         calm();
-        return wish;
+        return follow_(ent, mind);
     }
 
     const auto& profile = mind.profile_;
@@ -544,7 +694,7 @@ auto brain_system::decide_ranged_(
         mind.state_   = brain_state::idle;
         mind.drawing_ = false;
         mind.loosing_ = false;
-        return wish;
+        return follow_(ent, mind);
     }
     const auto& profile = mind.profile_;
 
@@ -1049,7 +1199,8 @@ auto brain_system::spread_waiting_(
         for (const auto& other : seen_) {
             const auto turns = turns_on(other.fighter);
             if (other.side == self->side || other.fighter == claim.target ||
-                (turns != turns_.end() && turns->taken >= crowd_.attackers_per_target)) {
+                (turns != turns_.end() && turns->taken >= crowd_.attackers_per_target) ||
+                !within_leash_(mind, other.position)) {
                 continue;
             }
             const float32 away = flat_distance(self->position, other.position);
@@ -1175,6 +1326,7 @@ auto brain_system::update(
         }
     );
 
+    lay_trails_();
     world_->for_each<brain_component, control_component>(
         [&](ecs::entity ent, brain_component& mind, const control_component&) {
             if (!world_->has<surface_placement_component>(ent)) {

@@ -271,9 +271,11 @@ auto ally_mind(
     game::class_kind kind
 ) -> game::brain_profile {
     if (kind == game::class_kind::archer) {
-        return {.behavior = game::brain_behavior::ranged};
+        return {.behavior = game::brain_behavior::ranged, .leader_offset = {50.0f, 40.0f}};
     }
-    return {.behavior = game::brain_behavior::melee, .charges_heavy = true};
+    return {
+        .behavior = game::brain_behavior::melee, .charges_heavy = true, .leader_offset = {-50.0f, 40.0f}
+    };
 }
 
 auto whole_file(std::string_view path) -> std::string {
@@ -298,6 +300,7 @@ auto arena_app::spawn_allies_() -> void {
         fighters.become(ally, ally_classes[index]);
         if (skeletons_think_) {
             world.system<game::brain_system>().grant(ally, ally_mind(ally_classes[index]));
+            world.system<game::brain_system>().follow(ally, player_);
         }
         allies_.push_back(ally);
     }
@@ -572,6 +575,7 @@ auto arena_app::start_as_(
         }
         for (std::size_t index = 0; index < allies_.size(); ++index) {
             brains.grant(allies_[index], ally_mind(ally_classes[index]));
+            brains.follow(allies_[index], player_);
         }
     }
     if (allies_.empty()) {
@@ -1081,6 +1085,7 @@ auto arena_app::handle_key_press(
             for (std::size_t index = 0; index < allies_.size(); ++index) {
                 if (skeletons_think_) {
                     brains.grant(allies_[index], ally_mind(ally_classes[index]));
+                    brains.follow(allies_[index], player_);
                 } else {
                     brains.revoke(allies_[index]);
                 }
