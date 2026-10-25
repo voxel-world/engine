@@ -788,6 +788,48 @@ TEST_CASE("a follower near its leader stays put, and comes after it once it walk
     CHECK(place_of(w, follower).z < place_of(w, leader).z);
 }
 
+TEST_CASE("a follower by a standing leader looks about and shifts on its own", "[game][crowd][brain]") {
+    yard place;
+    auto& w = place.world;
+    settle_flat_ground(place);
+    const auto leader = w.system<game::fighter_system>().spawn();
+    stand_facing(w, leader, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    const auto follower = follower_of(w, leader, {-150.0F, -200.0F});
+    const auto& crowd   = w.system<game::brain_system>().crowd();
+    for (int32 tick = 0; tick < 60 * 5; ++tick) {
+        w.step();
+    }
+
+    const auto yaw_of = [&](ecs::entity one) {
+        return w.get<game::control_component>(one).get_frame().look_yaw_degrees;
+    };
+    const vec3f began  = place_of(w, follower);
+    float32 last_yaw   = yaw_of(follower);
+    float32 moved      = 0.0F;
+    int32 copied       = 0;
+    int32 turns        = 0;
+    int32 ticks        = 0;
+    for (; ticks < 60 * 20; ++ticks) {
+        const float32 leader_yaw = static_cast<float32>(ticks) * 0.6F;
+        const vec3f facing{std::sin(math::radians(leader_yaw)), 0.0F, std::cos(math::radians(leader_yaw))};
+        w.system<ecs::transform_system>().modify(leader).set_rotation(math::quat_look_y(facing));
+        w.system<ecs::character_controller_system>().modify(leader).set_facing_direction(facing);
+        w.step();
+        const float32 yaw = yaw_of(follower);
+        copied += std::abs(std::remainder(yaw - leader_yaw, 360.0F)) < 5.0F ? 1 : 0;
+        if (std::abs(std::remainder(yaw - last_yaw, 360.0F)) > 0.5F) {
+            ++turns;
+        }
+        last_yaw = yaw;
+        moved    = std::max(moved, flat_gap(w, follower, began));
+        CHECK(flat_gap(w, follower, place_of(w, leader)) < crowd.follow_settle_range);
+    }
+    INFO("copied " << copied << " turning ticks " << turns << " moved " << moved);
+    CHECK(copied < ticks / 4);
+    CHECK(turns > 20);
+    CHECK(moved > 5.0F);
+}
+
 TEST_CASE("followers come after the leader through a narrow corridor", "[game][crowd][brain]") {
     yard place;
     const column line = lead_through(place, true);

@@ -16,6 +16,10 @@ constexpr float32 leader_moving_pace     = 10.0f;
 constexpr float32 skill_pause_seconds    = 0.5f;
 constexpr float32 min_turning_pace       = 0.2f;
 constexpr float32 aim_tolerance_degrees  = 15.0f;
+constexpr float32 leader_glance_share    = 0.25f;
+constexpr uint32 idle_salt               = 0x9E3779B1U;
+constexpr float32 shortest_shuffle       = 8.0f;
+constexpr float32 shuffle_arrive_share   = 0.25f;
 
 auto share_of(uint32 seed, uint32 salt) -> float32 {
     const uint32 mixed = ((seed + 1U) * 2654435761U) ^ ((salt + 1U) * 2246822519U);
@@ -150,7 +154,7 @@ auto brain_system::trail_spot_(
 
 // см. docs/ENGINE.md#следование
 auto brain_system::follow_(
-    ecs::entity ent, brain_component& mind
+    ecs::entity ent, brain_component& mind, float32 delta_time
 ) const -> brain_wish {
     brain_wish wish;
     const auto* self   = place_of_(ent);
@@ -234,6 +238,7 @@ auto brain_system::follow_(
     const float32 apart = flat_distance(self->position, leader->position);
     if (!mind.catching_up_ && apart > crowd_.follow_settle_range) {
         mind.catching_up_ = true;
+        mind.shuffling_   = false;
         roll_offset();
     }
     if (mind.catching_up_ && mind.follow_offset_ &&
@@ -247,13 +252,69 @@ auto brain_system::follow_(
         spot = trail_spot_(mind.leader_, mind.follow_rank_);
     }
     const vec3f place = spot.value_or(leader->position);
-    if (mind.catching_up_ && flat_distance(self->position, place) < profile.arrive_range) {
+    const float32 arrive =
+        profile.arrive_range * (mind.shuffling_ ? shuffle_arrive_share : 1.0f);
+    if (mind.catching_up_ && flat_distance(self->position, place) < arrive) {
         mind.catching_up_ = false;
+        mind.shuffling_   = false;
     }
     if (mind.catching_up_) {
+        mind.idle_face_.reset();
         wish.go_to = place;
-    } else {
-        wish.face = ahead;
+        return wish;
+    }
+
+    // см. docs/ENGINE.md#своя-жизнь-у-ведущего
+    const auto roll = [&](uint32 part) {
+        return share_of(ent.index, idle_salt + mind.idle_rolls_ * 4U + part);
+    };
+    const auto between = [](const vec2f& range, float32 share) {
+        return range.x + (range.y - range.x) * share;
+    };
+    mind.idle_left_ -= delta_time;
+    mind.shuffle_left_ -= delta_time;
+    if (mind.idle_left_ <= 0.0f) {
+        ++mind.idle_rolls_;
+        mind.idle_left_ = between(crowd_.follow_idle_seconds, roll(0));
+        const vec3f out{
+            self->position.x - leader->position.x, 0.0f, self->position.z - leader->position.z
+        };
+        const float32 reach = math::length(out);
+        const vec3f outward = reach > math::epsilon ? out * (1.0f / reach) : ahead * -1.0f;
+        if (roll(1) < leader_glance_share) {
+            mind.idle_face_ = outward * -1.0f;
+        } else {
+            const float32 turn = (roll(2) * 2.0f - 1.0f) * math::radians(crowd_.follow_arc_degrees);
+            const vec3f side{outward.z, 0.0f, -outward.x};
+            mind.idle_face_ = outward * std::cos(turn) + side * std::sin(turn);
+        }
+    }
+    if (mind.shuffle_left_ <= 0.0f && mind.follow_offset_) {
+        mind.shuffle_left_ = between(crowd_.follow_shuffle_seconds, roll(3));
+        const vec3f from   = *mind.follow_offset_;
+        const float32 edge = std::cos(math::radians(crowd_.follow_arc_degrees));
+        const float32 widest = crowd_.follow_shuffle_range - shortest_shuffle;
+        for (uint32 attempt = 0; attempt < crowd_.follow_spot_tries; ++attempt) {
+            if (mind.catching_up_) {
+                break;
+            }
+            ++mind.idle_rolls_;
+            const float32 bearing = roll(1) * 2.0f * std::numbers::pi_v<float32>;
+            const float32 step    = shortest_shuffle + roll(2) * widest;
+            const vec3f offset    = from + vec3f{std::cos(bearing), 0.0f, std::sin(bearing)} * step;
+            const float32 reach   = math::length(vec3f{offset.x, 0.0f, offset.z});
+            const bool in_ring    = reach >= crowd_.follow_near && reach <= crowd_.follow_far;
+            const bool behind     =
+                reach > math::epsilon && math::dot(offset, ahead * -1.0f) / reach >= edge;
+            if (in_ring && behind && spot_free(leader->position + offset)) {
+                mind.follow_offset_ = offset;
+                mind.catching_up_   = true;
+                mind.shuffling_     = true;
+            }
+        }
+    }
+    if (mind.idle_face_) {
+        wish.face = *mind.idle_face_;
     }
     return wish;
 }
@@ -461,7 +522,7 @@ auto brain_system::decide_melee_(
     if (self == nullptr || target == nullptr) {
         mind.state_ = brain_state::idle;
         calm();
-        return follow_(ent, mind);
+        return follow_(ent, mind, delta_time);
     }
 
     const auto& profile = mind.profile_;
@@ -743,7 +804,7 @@ auto brain_system::decide_ranged_(
         mind.state_   = brain_state::idle;
         mind.drawing_ = false;
         mind.loosing_ = false;
-        return follow_(ent, mind);
+        return follow_(ent, mind, delta_time);
     }
     const auto& profile = mind.profile_;
 

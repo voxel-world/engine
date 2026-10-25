@@ -167,6 +167,9 @@ struct brain_crowd final {
     float32 follow_settle_range = 120.0f;
     float32 follow_spot_gap     = 30.0f;
     uint32 follow_spot_tries    = 6;
+    vec2f follow_idle_seconds{3.0f, 8.0f};
+    vec2f follow_shuffle_seconds{6.0f, 12.0f};
+    float32 follow_shuffle_range = 25.0f;
     float32 follow_close_gap    = 26.0f;
     float32 follow_lane_width   = 16.0f;
     float32 follow_patience_seconds = 1.5f;
@@ -269,7 +272,12 @@ private:
     ecs::entity leader_;
     uint32 follow_rank_ = 0;
     std::optional<vec3f> follow_offset_;
-    uint32 follow_rolls_ = 0;
+    std::optional<vec3f> idle_face_;
+    uint32 follow_rolls_  = 0;
+    uint32 idle_rolls_    = 0;
+    float32 idle_left_    = 0.0f;
+    float32 shuffle_left_ = 0.0f;
+    bool shuffling_       = false;
     vec3f last_seen_{0.0f, 0.0f, 0.0f};
     vec3f path_goal_{0.0f, 0.0f, 0.0f};
     vec3f ring_anchor_{0.0f, 0.0f, 0.0f};
@@ -416,7 +424,8 @@ private:
     auto spread_waiting_(float32 delta_time) -> void;
     auto lay_trails_() -> void;
     [[nodiscard]] auto within_leash_(const brain_component& mind, const vec3f& at) const -> bool;
-    [[nodiscard]] auto follow_(ecs::entity ent, brain_component& mind) const -> brain_wish;
+    [[nodiscard]] auto follow_(ecs::entity ent, brain_component& mind, float32 delta_time) const
+        -> brain_wish;
     auto choose_skill_(
         ecs::entity ent, brain_component& mind, brain_wish& wish, float32 delta_time
     ) const -> void;
