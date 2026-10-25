@@ -99,7 +99,7 @@ struct grounded_world {
 
     auto press_jump() -> void {
         world.system<game::control_system>().mapper().key(keys::SPACE, true);
-        tick();
+        next_tick();
         world.system<game::control_system>().mapper().key(keys::SPACE, false);
     }
 
@@ -379,7 +379,7 @@ TEST_CASE("a roll carries the body two heights and turns it over once", "[game][
 
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
-    g.tick();
+    g.next_tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().is_rolling());
@@ -468,7 +468,7 @@ TEST_CASE("a roll is invulnerable for the window its clip marks", "[game][dodge]
 
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
-    g.tick();
+    g.next_tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().is_rolling());
@@ -504,7 +504,7 @@ TEST_CASE("a dash lunges one height without turning over and is invulnerable bri
 
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
-    g.tick();
+    g.next_tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().is_dashing());
@@ -586,7 +586,7 @@ TEST_CASE("a dodge spends its charge and gets it back after the recharge", "[gam
     auto& mapper       = g.world.system<game::control_system>().mapper();
     const auto press_dodge = [&] {
         mapper.key(keys::LEFT_SHIFT, true);
-        g.tick();
+        g.next_tick();
         mapper.key(keys::LEFT_SHIFT, false);
     };
 
@@ -623,7 +623,7 @@ TEST_CASE("a dodge pressed just before the charge returns is taken when it does"
 
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_SHIFT, true);
-    g.tick();
+    g.next_tick();
     mapper.key(keys::LEFT_SHIFT, false);
     mapper.key(keys::W, false);
     while (state.dodge().is_rolling()) {
@@ -634,7 +634,7 @@ TEST_CASE("a dodge pressed just before the charge returns is taken when it does"
     }
 
     mapper.key(keys::LEFT_SHIFT, true);
-    g.tick();
+    g.next_tick();
     mapper.key(keys::LEFT_SHIFT, false);
     REQUIRE(state.dodge().get_dodge_count() == 1);
     g.run_for(tuning.body().input_buffer_seconds);
@@ -870,7 +870,7 @@ TEST_CASE("a strike leaves the guard at once, goes where the body looks and the 
     s.mapper.key(keys::D, true);
     s.g.run_for(0.3F);
     s.mapper.button(mouse::buttons::LEFT, true);
-    s.g.tick();
+    s.g.next_tick();
     s.mapper.button(mouse::buttons::LEFT, false);
 
     REQUIRE(s.state.sword().is_swinging());
@@ -1442,7 +1442,7 @@ TEST_CASE("a roll goes over a step instead of stopping at it", "[game][walker]")
     track.mapper().key(keys::W, true);
     track.g.run_for(0.1F);
     track.mapper().key(keys::LEFT_SHIFT, true);
-    track.g.tick();
+    track.g.next_tick();
     track.mapper().key(keys::LEFT_SHIFT, false);
     track.mapper().key(keys::W, false);
     REQUIRE(fighter.dodge().is_rolling());
@@ -1475,7 +1475,7 @@ TEST_CASE("the lunges of a sword chain carry the body onto a step", "[game][walk
 
     for (int32 strike = 0; strike < 3; ++strike) {
         track.mapper().button(mouse::buttons::LEFT, true);
-        track.g.tick();
+        track.g.next_tick();
         track.mapper().button(mouse::buttons::LEFT, false);
         for (int32 tick = 0; tick < 200 && !fighter.sword().can_cancel(); ++tick) {
             track.g.tick();
