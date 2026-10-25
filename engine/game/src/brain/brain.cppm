@@ -74,6 +74,7 @@ struct brain_profile final {
     float32 jump_clearance       = 3.0f;
     float32 drop_height          = 80.0f;
     float32 keep_min_range       = 200.0f;
+    float32 backpedal_range      = 60.0f;
     float32 keep_max_range       = 450.0f;
     float32 aim_seconds          = 0.25f;
     float32 shot_pause_seconds   = 1.6f;

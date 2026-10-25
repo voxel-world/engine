@@ -935,6 +935,49 @@ TEST_CASE("an archer brain uses each of its abilities and dodges", "[game][crowd
     CHECK(its.bow().get_refused_count() == 0);
 }
 
+// см. docs/ENGINE.md#лучник-целится-до-выстрела
+TEST_CASE("an archer chased by a skeleton looses every arrow at it, not where it runs", "[game][crowd][brain]") {
+    yard place;
+    auto& w        = place.world;
+    auto& fighters = w.system<game::fighter_system>();
+    auto& brains   = w.system<game::brain_system>();
+    settle_flat_ground(place);
+
+    const auto archer = fighters.spawn();
+    fighters.become(archer, game::class_kind::archer);
+    w.system<game::combat_system>().resize(archer, 10000);
+    stand_facing(w, archer, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    brains.grant(archer, {.behavior = game::brain_behavior::ranged, .skills = game::archer_skills()});
+    const auto skeleton = fighters.spawn(game::skeleton_recipe);
+    w.system<game::combat_system>().resize(skeleton, 10000);
+    stand_facing(w, skeleton, {0.0F, 150.0F}, {0.0F, 0.0F, -1.0F});
+    brains.grant(skeleton);
+
+    std::set<uint32> seen;
+    uint32 loosed = 0;
+    uint32 astray = 0;
+    for (int32 tick = 0; tick < 60 * 20; ++tick) {
+        w.step();
+        const vec3f to = place_of(w, skeleton) - place_of(w, archer);
+        w.for_each<game::projectile_component>([&](ecs::entity arrow, const game::projectile_component& shot) {
+            if (shot.is_stuck() || !seen.insert(arrow.index).second) {
+                return;
+            }
+            const vec3f flying = shot.get_velocity();
+            const float32 lengths = std::hypot(flying.x, flying.z) * std::hypot(to.x, to.z);
+            if (lengths <= 0.0F) {
+                return;
+            }
+            ++loosed;
+            const float32 along = (flying.x * to.x + flying.z * to.z) / lengths;
+            astray += along < std::cos(math::radians(30.0F)) ? 1U : 0U;
+        });
+    }
+    INFO(loosed << " arrows, " << astray << " astray");
+    CHECK(loosed >= 5);
+    CHECK(astray == 0);
+}
+
 TEST_CASE("a skeleton given the warrior's list presses nothing its moves do not hold", "[game][crowd][brain]") {
     yard place;
     auto& w = place.world;

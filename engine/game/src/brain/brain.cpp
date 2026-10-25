@@ -768,7 +768,15 @@ auto brain_system::decide_ranged_(
 
     const auto* bow  = world_->try_get<bow_moves_component>(ent);
     const auto phase = bow != nullptr ? bow->get_bow_phase() : bow_phase::rest;
+    // см. docs/ENGINE.md#лучник-целится-до-выстрела
+    if (bow != nullptr && bow->get_ability() != bow_ability::none) {
+        wish.aim_at = arc_aim_(*self, *target, profile.lead_share);
+        mind.state_ = brain_state::shooting;
+        return wish;
+    }
+    const bool backs_off = away < profile.backpedal_range;
     if (mind.loosing_) {
+        wish.back_off = backs_off;
         wish.aim_at = arc_aim_(*self, *target, profile.lead_share);
         mind.state_ = brain_state::shooting;
         if (bow == nullptr || bow->get_arrows_loosed() != mind.loosed_before_ || phase == bow_phase::rest) {
@@ -778,8 +786,9 @@ auto brain_system::decide_ranged_(
         return wish;
     }
     if (mind.drawing_) {
-        wish.aim_at = arc_aim_(*self, *target, profile.lead_share);
-        mind.state_ = brain_state::shooting;
+        wish.aim_at   = arc_aim_(*self, *target, profile.lead_share);
+        wish.back_off = backs_off;
+        mind.state_   = brain_state::shooting;
         mind.draw_wait_ = phase == bow_phase::rest ? mind.draw_wait_ + delta_time : 0.0f;
         if (bow == nullptr || mind.draw_wait_ > profile.cornered_seconds) {
             mind.drawing_ = false;
@@ -826,6 +835,40 @@ auto brain_system::decide_ranged_(
     mind.hold_left_    = std::max(mind.hold_left_ - delta_time, 0.0f);
     mind.spot_wait_ -= delta_time;
 
+    const bool can_draw = clear_now && mind.wait_left_ <= 0.0f && phase == bow_phase::rest &&
+        bow != nullptr && !ally_in_the_way_(*self, *target, profile.ally_lane_width);
+    const auto begin_draw = [&] {
+        // см. docs/ENGINE.md#очередь-на-выстрел
+        const auto begun = std::ranges::find(
+            draws_begun_, mind.target_, &std::pair<ecs::entity, float32>::first
+        );
+        const float32 gap = crowd_.volley_gap_seconds;
+        if (begun != draws_begun_.end() && clock_seconds_ - begun->second < gap) {
+            return false;
+        }
+        if (begun != draws_begun_.end()) {
+            begun->second = clock_seconds_;
+        } else {
+            draws_begun_.emplace_back(mind.target_, clock_seconds_);
+        }
+        mind.drawing_     = true;
+        mind.draw_wait_   = 0.0f;
+        mind.aim_left_    = profile.aim_seconds;
+        wish.draw         = true;
+        wish.opens_attack = true;
+        wish.aim_at       = arc_aim_(*self, *target, profile.lead_share);
+        return true;
+    };
+    // см. docs/ENGINE.md#лучник-целится-до-выстрела
+    if (backs_off && can_draw) {
+        mind.state_         = brain_state::retreating;
+        mind.has_fire_spot_ = false;
+        if (looks_at(mind.look_yaw_degrees_, self->position, target->position)) {
+            wish.back_off = begin_draw();
+        }
+        return wish;
+    }
+
     const bool walking = mind.has_fire_spot_ &&
         flat_distance(self->position, mind.fire_spot_) >= profile.arrive_range &&
         mind.spot_wait_ > -profile.lost_path_seconds;
@@ -863,25 +906,8 @@ auto brain_system::decide_ranged_(
     }
 
     mind.state_ = brain_state::shooting;
-    if (clear_now && mind.wait_left_ <= 0.0f && phase == bow_phase::rest && bow != nullptr &&
-        looks_at(mind.look_yaw_degrees_, self->position, target->position) &&
-        !ally_in_the_way_(*self, *target, profile.ally_lane_width)) {
-        // см. docs/ENGINE.md#очередь-на-выстрел
-        const auto begun = std::ranges::find(draws_begun_, mind.target_, &std::pair<ecs::entity, float32>::first);
-        if (begun != draws_begun_.end() && clock_seconds_ - begun->second < crowd_.volley_gap_seconds) {
-            return wish;
-        }
-        if (begun != draws_begun_.end()) {
-            begun->second = clock_seconds_;
-        } else {
-            draws_begun_.emplace_back(mind.target_, clock_seconds_);
-        }
-        mind.drawing_         = true;
-        mind.draw_wait_       = 0.0f;
-        mind.aim_left_        = profile.aim_seconds;
-        wish.draw             = true;
-        wish.opens_attack     = true;
-        wish.aim_at           = arc_aim_(*self, *target, profile.lead_share);
+    if (can_draw && looks_at(mind.look_yaw_degrees_, self->position, target->position)) {
+        static_cast<void>(begin_draw());
     }
     return wish;
 }
