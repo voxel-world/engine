@@ -29,17 +29,11 @@ struct spatial_component final {
         return layer_;
     }
 
-    [[nodiscard]] auto is_dirty() const -> bool {
-        return dirty_;
-    }
-
 private:
     friend class spatial_system;
 
     spatial::aabb bounds_;
-    spatial::aabb fat_bounds_;
     spatial_layer_mask layer_ = spatial_layer::prop;
-    bool dirty_               = true;
 };
 
 }  // namespace vw::ecs

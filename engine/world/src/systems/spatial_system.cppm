@@ -29,17 +29,11 @@ public:
 
     auto update(float32 dt) -> void;
 
-    auto query_all(const spatial::frustum& f, std::vector<entity>& result_out,
-                   spatial_layer_mask layer_mask = spatial_layer::all) const -> void;
-
     auto query_all(const spatial::ray& r, std::vector<entity>& result_out,
                    spatial_layer_mask layer_mask = spatial_layer::all) const -> void;
 
     auto query_all(const spatial::aabb& bounds, std::vector<entity>& result_out,
                    spatial_layer_mask layer_mask = spatial_layer::all) const -> void;
-
-    auto query_all_any(std::span<const spatial::frustum> frustums,
-                       std::vector<entity>& result_out) const -> void;
 
     [[nodiscard]] auto voxel_ray_cast(const spatial::ray& r, std::vector<entity>& candidates,
                                       spatial_layer_mask layer_mask = spatial_layer::all) const
@@ -82,7 +76,6 @@ private:
     static auto calculate_aabb_from_collider(const collider_box& body,
                                              const transform_component& transform_comp)
         -> spatial::aabb;
-    static auto expand_aabb_for_fat(const spatial::aabb& bounds) -> spatial::aabb;
     auto place_shape_(
         entity ent, const spatial_component& spatial, const transform_component& transform_comp,
         const model_component* model, const collider_box* collider
@@ -91,7 +84,6 @@ private:
     auto gather_entities_(std::vector<entity>& out) const -> void;
 
     world* world_;
-    dynamic_aabb_tree tree_;
     physics::space shapes_;
     std::vector<physics::body_id> shape_of_;
     mutable std::vector<physics::body_id> found_;

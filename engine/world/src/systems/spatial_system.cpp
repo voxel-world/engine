@@ -124,53 +124,6 @@ auto spatial_system::update_entity(
         spatial.bounds_ = new_bounds;
         place_shape_(ent, spatial, transform_comp, model, collider);
     }
-
-    if (bounds_changed) {
-        const bool needs_tree_update = spatial.dirty_ || new_bounds.min.x < spatial.fat_bounds_.min.x ||
-            new_bounds.min.y < spatial.fat_bounds_.min.y ||
-            new_bounds.min.z < spatial.fat_bounds_.min.z ||
-            new_bounds.max.x > spatial.fat_bounds_.max.x ||
-            new_bounds.max.y > spatial.fat_bounds_.max.y ||
-            new_bounds.max.z > spatial.fat_bounds_.max.z;
-
-        if (needs_tree_update) {
-            spatial::aabb new_fat_bounds = expand_aabb_for_fat(new_bounds);
-
-            if (!spatial.dirty_) {
-                tree_.update(ent, new_fat_bounds, spatial.layer_);
-            } else {
-                tree_.insert(ent, new_fat_bounds, spatial.layer_);
-            }
-
-            spatial.bounds_     = new_bounds;
-            spatial.fat_bounds_ = new_fat_bounds;
-            spatial.dirty_      = false;
-        } else {
-            spatial.bounds_ = new_bounds;
-            spatial.dirty_  = false;
-        }
-    } else {
-        spatial.dirty_ = false;
-    }
-}
-
-auto spatial_system::expand_aabb_for_fat(
-    const spatial::aabb& bounds
-) -> spatial::aabb {
-    constexpr float expansion_factor = 0.1f;
-    constexpr float min_expansion    = 0.1f;
-
-    const vec3f size = bounds.size();
-    vec3f expansion{
-        std::max(size.x * expansion_factor, min_expansion),
-        std::max(size.y * expansion_factor, min_expansion),
-        std::max(size.z * expansion_factor, min_expansion)
-    };
-
-    return spatial::aabb{
-        vec3f{bounds.min.x - expansion.x, bounds.min.y - expansion.y, bounds.min.z - expansion.z},
-        vec3f{bounds.max.x + expansion.x, bounds.max.y + expansion.y, bounds.max.z + expansion.z}
-    };
 }
 
 auto spatial_system::body_of_(
@@ -241,19 +194,6 @@ auto spatial_system::calculate_aabb_from_model(
     return spatial::aabb{min_point, max_point};
 }
 
-auto spatial_system::query_all(
-    const spatial::frustum& f, std::vector<entity>& result_out, spatial_layer_mask layer_mask
-) const -> void {
-    tree_.query_all(f, result_out, layer_mask);
-}
-
-auto spatial_system::query_all_any(
-    std::span<const spatial::frustum> frustums, std::vector<entity>& result_out
-) const -> void {
-    tree_.query_all_any(frustums, result_out);
-    std::sort(result_out.begin(), result_out.end());
-}
-
 // см. docs/world.md#фигуры-в-пространстве
 auto spatial_system::query_all(
     const spatial::ray& r, std::vector<entity>& result_out, spatial_layer_mask layer_mask
@@ -319,7 +259,6 @@ auto spatial_system::place_shape_(
 auto spatial_system::cleanup(
     entity ent
 ) -> void {
-    tree_.remove(ent);
     if (const auto shape = shape_body_(ent); shape.is_valid()) {
         shapes_.remove(shape);
     }

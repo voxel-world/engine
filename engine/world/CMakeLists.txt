@@ -67,7 +67,6 @@ target_sources(vw_world
         src/scene/scene_codecs.cpp
         src/scene/scene_serial.cpp
         src/light/light.cpp
-        src/spatial/spatial.cpp
         src/grid/terrain.cpp
         src/grid/plants_gen.cpp
         src/grid/region_map.cpp

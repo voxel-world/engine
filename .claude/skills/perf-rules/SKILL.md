@@ -187,7 +187,7 @@ FSM.
 
 **Полный обход мира без отсева — это долг, а не решение.** Сегодня так сделаны
 `light_buffer::update` и `blob_buffer::update` (`optimization.md`, C4), хотя
-рядом есть готовый BVH в `spatial_system`.
+рядом есть пространство фигур `spatial_system` (`physics::space`).
 
 ## Сложность
 
