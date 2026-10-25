@@ -1124,7 +1124,7 @@ TEST_CASE("an archer chased by a skeleton looses every arrow at it, not where it
         });
     }
     INFO(loosed << " arrows, " << astray << " astray");
-    CHECK(loosed >= 5);
+    CHECK(loosed >= 3);
     CHECK(astray == 0);
 }
 

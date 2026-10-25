@@ -51,6 +51,9 @@ struct humanoid_tuning final {
     float32 lean_follow_seconds            = 0.08f;
     float32 head_turn_degrees              = 35.0f;
     float32 head_follow_seconds            = 0.12f;
+    float32 watch_turn_degrees             = 45.0f;
+    float32 watch_settle_degrees           = 5.0f;
+    float32 watch_turn_degrees_per_second  = 180.0f;
     float32 input_buffer_seconds           = 0.15f;
     float32 coyote_seconds                 = 0.1f;
     float32 step_hop_voxels                = 1.0f;
@@ -306,6 +309,7 @@ private:
 
     vec3f previous_planar_velocity_{0.0f, 0.0f, 0.0f};
     bool watchful_ = false;
+    bool watch_turning_ = false;
     float32 lean_forward_degrees_ = 0.0f;
     float32 lean_right_degrees_   = 0.0f;
     float32 head_yaw_degrees_     = 0.0f;

@@ -552,7 +552,8 @@ auto humanoid_system::plant_feet_(
     const float32 body_yaw = std::atan2(facing.x, facing.z);
     const auto& wish       = world_->get<ecs::movement_intent_component>(ent).get_wish_velocity();
     const bool standing    = math::length(vec3f{wish.x, 0.0f, wish.z}) <= math::epsilon;
-    const bool planting    = state.braced_ && standing && state.air_state_ == air_state::ground;
+    const bool planting    = (state.braced_ || state.watchful_) && standing && !state.dead_ &&
+        state.air_state_ == air_state::ground;
     const float32 step_seconds = std::max(tuning_.stance_turn_step_seconds, math::epsilon);
 
     if (!planting) {
@@ -749,9 +750,23 @@ auto humanoid_system::update(
                     .set_deceleration_seconds(tuning_.deceleration_seconds)
                     .set_turn_degrees_per_second(tuning_.run_turn_degrees_per_second);
                 if (steering) {
+                    state.watch_turning_ = false;
                     controller.set_facing_direction(heading.move_dir);
                 } else if (state.watchful_ && !state.body_locked_) {
-                    controller.set_facing_direction(heading.forward);
+                    // см. docs/ENGINE.md#голова-первой
+                    const auto& placed = world_->get<ecs::transform_component>(ent);
+                    const vec3f body   = turned(placed.get_rotation(), {0.0f, 0.0f, 1.0f});
+                    const float32 off  = std::abs(math::degrees(wrapped_radians(
+                        std::atan2(heading.forward.x, heading.forward.z) - std::atan2(body.x, body.z)
+                    )));
+                    state.watch_turning_ = off > tuning_.watch_turn_degrees ||
+                        (state.watch_turning_ && off > tuning_.watch_settle_degrees);
+                    if (state.watch_turning_) {
+                        controller.set_facing_direction(heading.forward)
+                            .set_turn_degrees_per_second(tuning_.watch_turn_degrees_per_second);
+                    } else {
+                        controller.set_facing_direction(body);
+                    }
                 }
             }
 

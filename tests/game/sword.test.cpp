@@ -3040,7 +3040,10 @@ TEST_CASE("brains that wait do not shadow every step of the enemy, only a real m
         const vec3f facing = placed.get_world_matrix() * vec3f{0.0F, 0.0F, 1.0F} -
             placed.get_world_matrix() * vec3f{0.0F, 0.0F, 0.0F};
         const vec3f toward = math::normalize(flat_spot(d, d.f.player) - flat_spot(d, one));
-        REQUIRE(math::dot(math::normalize(vec3f{facing.x, 0.0F, facing.z}), toward) > 0.9F);
+        const vec3f looks  = d.f.world.get<game::control_component>(one).get_frame().look_forward_flat();
+        const float32 body_lag = d.f.world.system<game::humanoid_system>().tuning().watch_turn_degrees + 5.0F;
+        REQUIRE(math::dot(math::normalize(looks), toward) > 0.9F);
+        REQUIRE(math::dot(math::normalize(vec3f{facing.x, 0.0F, facing.z}), toward) > std::cos(math::radians(body_lag)));
     }
 
     auto& moved      = d.f.world.system<ecs::transform_system>();
@@ -3178,6 +3181,40 @@ TEST_CASE("an archer that has backed away stands facing its enemy", "[game][brai
 
     REQUIRE(standing > 60);
     REQUIRE(longest_away <= longest);
+}
+
+// см. docs/ENGINE.md#голова-первой
+TEST_CASE("a watchful fighter turns its head for a glance and its body with steps for a turn", "[game][body]") {
+    duel d{false};
+    const auto watcher = d.stand_ahead(60.0F);
+    d.f.world.system<game::humanoid_system>().keep_watch(watcher, true);
+    const auto& tuning = d.f.world.system<game::humanoid_system>().tuning();
+    const auto yaw_of_body = [&] {
+        const vec3f ahead = math::rotation_matrix(d.f.world.get<ecs::transform_component>(watcher).get_rotation()) *
+            vec3f{0.0F, 0.0F, 1.0F};
+        return math::degrees(std::atan2(ahead.x, ahead.z));
+    };
+    const auto look_for = [&](float32 yaw, float32 seconds) {
+        for (float32 passed = 0.0F; passed < seconds; passed += tick_seconds) {
+            game::input_frame frame;
+            frame.tick             = d.f.world.tick_count() + 1;
+            frame.look_yaw_degrees = yaw;
+            d.f.world.system<game::control_system>().submit(watcher, frame);
+            d.f.tick();
+        }
+    };
+    const float32 start = yaw_of_body();
+    look_for(start, 0.5F);
+    const uint32 steps = game::fighter_view{d.f.world, watcher}.body().get_turn_steps();
+
+    look_for(start + 20.0F, 1.0F);
+    CHECK(std::abs(std::remainder(yaw_of_body() - start, 360.0F)) < 1.0F);
+    CHECK(std::abs(game::fighter_view{d.f.world, watcher}.body().get_head_yaw_degrees()) > 15.0F);
+    CHECK(game::fighter_view{d.f.world, watcher}.body().get_turn_steps() == steps);
+
+    look_for(start + 140.0F, 2.0F);
+    CHECK(std::abs(std::remainder(yaw_of_body() - (start + 140.0F), 360.0F)) <= tuning.watch_settle_degrees + 0.5F);
+    CHECK(game::fighter_view{d.f.world, watcher}.body().get_turn_steps() >= steps + 2);
 }
 
 // см. docs/ENGINE.md#поворот-мозга
