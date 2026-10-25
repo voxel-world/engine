@@ -272,15 +272,13 @@ auto ally_mind(
 ) -> game::brain_profile {
     if (kind == game::class_kind::archer) {
         return {
-            .behavior      = game::brain_behavior::ranged,
-            .leader_offset = {50.0f, 40.0f},
-            .skills        = game::archer_skills(),
+            .behavior = game::brain_behavior::ranged,
+            .skills   = game::archer_skills(),
         };
     }
     return {
         .behavior      = game::brain_behavior::melee,
         .charges_heavy = true,
-        .leader_offset = {-50.0f, 40.0f},
         .skills        = game::warrior_skills(),
     };
 }
@@ -975,26 +973,6 @@ auto arena_app::handle_key_press(
         case plat::keyboard::keys::F2:
             show_colliders_ = !show_colliders_;
             break;
-        case plat::keyboard::keys::F3:
-            if (is_player_placed_()) {
-                world.system<game::outfit_system>().dress_as(player_, game::fighter_view{world, player_}.cls());
-            }
-            break;
-        case plat::keyboard::keys::F4:
-            if (is_player_placed_()) {
-                auto& outfit      = world.system<game::outfit_system>();
-                const auto& items = outfit.catalog();
-                if (!items.kinds().empty()) {
-                    auto& dice = world.system<game::dice_system>().dice_for(game::dice_stream::app);
-                    const auto last   = static_cast<uint32>(items.kinds().size() - 1);
-                    const uint32 kind = dice.whole(0, last);
-                    const auto rarity = static_cast<game::item_rarity>(dice.whole(0, 2));
-                    game::item given  = items.roll(kind, rarity, dice);
-                    given.count       = dice.whole(1, items.kinds()[kind].stack);
-                    static_cast<void>(outfit.give(player_, given));
-                }
-            }
-            break;
         case plat::keyboard::keys::F5:
             if (is_player_placed_()) {
                 const auto& items = world.system<game::outfit_system>().catalog();
@@ -1018,39 +996,6 @@ auto arena_app::handle_key_press(
                 }
             }
             break;
-        case plat::keyboard::keys::F10:
-            load_interface_();
-            break;
-        case plat::keyboard::keys::F11:
-            ui_in_russian_ = !ui_in_russian_;
-            load_words_();
-            break;
-        case plat::keyboard::keys::F12:
-            if (is_player_placed_()) {
-                auto& effects    = world.system<game::vfx_system>();
-                const auto& feet = world.get<ecs::transform_component>(player_);
-                const vec3f ahead =
-                    (math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f}) * 40.0f;
-                if (const auto death = effects.find("death")) {
-                    const auto doll = game::read_doll(world, player_);
-                    const mat4f moved =
-                        math::translation_matrix(feet.get_position() + ahead) * math::rotation_matrix(feet.get_rotation());
-                    for (const auto& part : doll.parts) {
-                        effects.shatter(*death, *part.model, moved * part.local, ahead * 0.5f);
-                    }
-                }
-                const vec3f chest = feet.get_position() + vec3f{0.0f, 16.0f, 0.0f};
-                effects.play(
-                    "hit_slash",
-                    {
-                        .position = chest + (ahead * 0.5f), .direction = {ahead.z, 0.0f, -ahead.x},
-                        .look = voxels::red[5], .against = ahead * -1.0f,
-                    }
-                );
-                effects.play("sparks", {.position = chest + (ahead * 0.5f), .direction = ahead});
-                effects.play("dust_ring", {.position = feet.get_position() + vec3f{0.0f, 2.0f, 0.0f}});
-            }
-            break;
         case plat::keyboard::keys::F6:
             if (ground_staffed_) {
                 send_to_posts_();
@@ -1070,14 +1015,6 @@ auto arena_app::handle_key_press(
                     static_cast<void>(reactions.revive(risen));
                 }
                 revive_allies_();
-            }
-            break;
-        case plat::keyboard::keys::F8:
-            if (is_player_placed_()) {
-                skeleton_worn_ = !skeleton_worn_;
-                static_cast<void>(world.system<game::humanoid_system>().wear(
-                    player_, skeleton_worn_ ? "p_skeleton" : "p_humanoid"
-                ));
             }
             break;
         case plat::keyboard::keys::F9: {

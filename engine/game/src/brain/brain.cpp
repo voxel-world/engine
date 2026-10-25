@@ -85,6 +85,7 @@ auto brain_system::follow(
     mind->leader_      = leader;
     mind->follow_rank_ = rank;
     mind->catching_up_ = false;
+    mind->follow_offset_.reset();
 }
 
 auto brain_system::within_leash_(
@@ -184,23 +185,61 @@ auto brain_system::follow_(
         }
     }
 
-    std::optional<vec3f> spot;
-    for (const float32 share : {1.0f, 0.5f}) {
-        const vec3f at = leader->position + right * (profile.leader_offset.x * share) -
-            ahead * (profile.leader_offset.y * share);
-        if (walks(leader->position, at)) {
-            spot = at;
-            break;
+    const auto spot_free = [&](const vec3f& at) {
+        if (!walks(leader->position, at)) {
+            return false;
         }
+        const float32 gap = crowd_.follow_spot_gap;
+        bool free         = true;
+        world_->for_each<brain_component>([&](ecs::entity other, const brain_component& theirs) {
+            if (other == ent || theirs.leader_ != mind.leader_) {
+                return;
+            }
+            const auto* their = place_of_(other);
+            if (theirs.follow_offset_) {
+                free = free && flat_distance(leader->position + *theirs.follow_offset_, at) >= gap;
+            } else if (their != nullptr) {
+                free = free && flat_distance(their->position, at) >= gap;
+            }
+        });
+        return free;
+    };
+    const auto roll_offset = [&] {
+        const float32 arc  = math::radians(crowd_.follow_arc_degrees);
+        const float32 span = crowd_.follow_far - crowd_.follow_near;
+        for (uint32 attempt = 0; attempt < crowd_.follow_spot_tries; ++attempt) {
+            ++mind.follow_rolls_;
+            const float32 side  = share_of(ent.index, mind.follow_rolls_ * 2U);
+            const float32 far   = share_of(ent.index, mind.follow_rolls_ * 2U + 1U);
+            const float32 turn  = (side * 2.0f - 1.0f) * arc;
+            const float32 reach = crowd_.follow_near + span * far;
+            const vec3f back    = ahead * -std::cos(turn) + right * std::sin(turn);
+            const vec3f offset  = back * reach;
+            if (spot_free(leader->position + offset)) {
+                mind.follow_offset_ = offset;
+                return;
+            }
+        }
+        mind.follow_offset_.reset();
+    };
+
+    const float32 apart = flat_distance(self->position, leader->position);
+    if (!mind.catching_up_ && apart > crowd_.follow_settle_range) {
+        mind.catching_up_ = true;
+        roll_offset();
     }
-    if (!spot) {
+    if (mind.catching_up_ && mind.follow_offset_ &&
+        !walks(leader->position, leader->position + *mind.follow_offset_)) {
+        roll_offset();
+    }
+    std::optional<vec3f> spot;
+    if (mind.follow_offset_) {
+        spot = leader->position + *mind.follow_offset_;
+    } else {
         spot = trail_spot_(mind.leader_, mind.follow_rank_);
     }
     const vec3f place = spot.value_or(leader->position);
-    const float32 off = flat_distance(self->position, place);
-    if (off > profile.leader_near) {
-        mind.catching_up_ = true;
-    } else if (off < profile.arrive_range) {
+    if (mind.catching_up_ && flat_distance(self->position, place) < profile.arrive_range) {
         mind.catching_up_ = false;
     }
     if (mind.catching_up_) {

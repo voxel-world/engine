@@ -103,8 +103,6 @@ struct brain_profile final {
     float32 retreat_seconds      = 0.8f;
     float32 retreat_range        = 90.0f;
     float32 ally_lane_width      = 14.0f;
-    vec2f leader_offset{0.0f, 0.0f};
-    float32 leader_near          = 60.0f;
     float32 leash_range          = 500.0f;
     std::vector<brain_skill> skills;
 
@@ -159,6 +157,12 @@ struct brain_crowd final {
     float32 separation_range    = 34.0f;
     float32 separation_weight   = 0.8f;
     float32 follow_gap          = 44.0f;
+    float32 follow_near         = 40.0f;
+    float32 follow_far          = 90.0f;
+    float32 follow_arc_degrees  = 100.0f;
+    float32 follow_settle_range = 120.0f;
+    float32 follow_spot_gap     = 30.0f;
+    uint32 follow_spot_tries    = 6;
     float32 follow_close_gap    = 26.0f;
     float32 follow_lane_width   = 16.0f;
     float32 follow_patience_seconds = 1.5f;
@@ -260,6 +264,8 @@ private:
     ecs::entity target_;
     ecs::entity leader_;
     uint32 follow_rank_ = 0;
+    std::optional<vec3f> follow_offset_;
+    uint32 follow_rolls_ = 0;
     vec3f last_seen_{0.0f, 0.0f, 0.0f};
     vec3f path_goal_{0.0f, 0.0f, 0.0f};
     vec3f ring_anchor_{0.0f, 0.0f, 0.0f};

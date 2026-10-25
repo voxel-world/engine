@@ -660,12 +660,12 @@ TEST_CASE("a warrior brain strikes heavy by a charge, as the player does", "[gam
 namespace {
 
 auto follower_of(
-    ecs::world& w, ecs::entity leader, const vec2f& from, const vec2f& offset
+    ecs::world& w, ecs::entity leader, const vec2f& from
 ) -> ecs::entity {
     const auto made = w.system<game::fighter_system>().spawn();
     stand_facing(w, made, from, {0.0F, 0.0F, 1.0F});
     auto& brains = w.system<game::brain_system>();
-    brains.grant(made, {.behavior = game::brain_behavior::melee, .leader_offset = offset});
+    brains.grant(made, {.behavior = game::brain_behavior::melee});
     brains.follow(made, leader);
     return made;
 }
@@ -720,8 +720,8 @@ auto lead_through(yard& place, bool followed) -> column {
     stand_facing(w, made.leader, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
     if (followed) {
         made.followers = {
-            follower_of(w, made.leader, {-40.0F, -40.0F}, {-50.0F, 40.0F}),
-            follower_of(w, made.leader, {40.0F, -40.0F}, {50.0F, 40.0F}),
+            follower_of(w, made.leader, {-40.0F, -40.0F}),
+            follower_of(w, made.leader, {40.0F, -40.0F}),
         };
     }
     for (int32 tick = 0; tick < 60; ++tick) {
@@ -733,23 +733,59 @@ auto lead_through(yard& place, bool followed) -> column {
 }  // namespace
 
 // см. docs/ENGINE.md#следование
-TEST_CASE("followers stand on their places beside a standing leader", "[game][crowd][brain]") {
+TEST_CASE("followers come to random spots behind and beside a standing leader", "[game][crowd][brain]") {
     yard place;
     auto& w = place.world;
     settle_flat_ground(place);
     const auto leader = w.system<game::fighter_system>().spawn();
     stand_facing(w, leader, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
-    const auto left  = follower_of(w, leader, {-150.0F, 200.0F}, {-50.0F, 40.0F});
-    const auto right = follower_of(w, leader, {150.0F, 200.0F}, {50.0F, 40.0F});
+    const auto left  = follower_of(w, leader, {-150.0F, 200.0F});
+    const auto right = follower_of(w, leader, {150.0F, 200.0F});
+    const auto& crowd = w.system<game::brain_system>().crowd();
 
     for (int32 tick = 0; tick < 60 * 6; ++tick) {
         w.step();
     }
     const vec3f at = place_of(w, leader);
-    CHECK(flat_gap(w, left, at + vec3f{-50.0F, 0.0F, -40.0F}) < 60.0F);
-    CHECK(flat_gap(w, right, at + vec3f{50.0F, 0.0F, -40.0F}) < 60.0F);
+    for (const ecs::entity follower : {left, right}) {
+        const vec3f stood = place_of(w, follower);
+        const vec3f away{stood.x - at.x, 0.0F, stood.z - at.z};
+        const float32 gap = std::hypot(away.x, away.z);
+        INFO("at " << stood.x << ", " << stood.z);
+        CHECK(gap > crowd.follow_near - 25.0F);
+        CHECK(gap < crowd.follow_far + 25.0F);
+        CHECK(away.z / gap < std::cos(math::radians(180.0F - crowd.follow_arc_degrees)) + 0.3F);
+        CHECK(w.get<game::brain_component>(follower).get_state() == game::brain_state::following);
+    }
     CHECK(flat_gap(w, left, place_of(w, right)) > 20.0F);
-    CHECK(w.get<game::brain_component>(left).get_state() == game::brain_state::following);
+}
+
+TEST_CASE("a follower near its leader stays put, and comes after it once it walks off", "[game][crowd][brain]") {
+    yard place;
+    auto& w = place.world;
+    settle_flat_ground(place);
+    const auto leader = w.system<game::fighter_system>().spawn();
+    stand_facing(w, leader, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    const auto follower = follower_of(w, leader, {70.0F, 30.0F});
+    for (int32 tick = 0; tick < 30; ++tick) {
+        w.step();
+    }
+    const vec3f stood = place_of(w, follower);
+    for (int32 tick = 0; tick < 60 * 3; ++tick) {
+        w.step();
+    }
+    CHECK(flat_gap(w, follower, stood) < 5.0F);
+
+    for (int32 tick = 0; tick < 60 * 3; ++tick) {
+        drive(w, leader, 0.0F, 1.0F);
+    }
+    for (int32 tick = 0; tick < 60 * 4; ++tick) {
+        drive(w, leader, 0.0F, 0.0F);
+    }
+    const auto& crowd = w.system<game::brain_system>().crowd();
+    CHECK(place_of(w, leader).z > 200.0F);
+    CHECK(flat_gap(w, follower, place_of(w, leader)) < crowd.follow_far + 25.0F);
+    CHECK(place_of(w, follower).z < place_of(w, leader).z);
 }
 
 TEST_CASE("followers come after the leader through a narrow corridor", "[game][crowd][brain]") {
@@ -758,10 +794,10 @@ TEST_CASE("followers come after the leader through a narrow corridor", "[game][c
     auto& w           = place.world;
 
     int32 ticks = 0;
-    for (; ticks < 60 * 20 && place_of(w, line.leader).z < corridor_to + 60.0F; ++ticks) {
+    for (; ticks < 60 * 20 && place_of(w, line.leader).z < corridor_to + 160.0F; ++ticks) {
         drive(w, line.leader, 0.0F, 1.0F);
     }
-    REQUIRE(place_of(w, line.leader).z >= corridor_to + 60.0F);
+    REQUIRE(place_of(w, line.leader).z >= corridor_to + 160.0F);
     for (int32 tick = 0; tick < 60 * 5; ++tick) {
         drive(w, line.leader, 0.0F, 0.0F);
     }

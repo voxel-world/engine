@@ -116,7 +116,6 @@ private:
     std::vector<ecs::entity> allies_;
 
     ecs::perlin_terrain_generator::params generator_params_;
-    bool skeleton_worn_ = false;
     bool skeletons_think_ = false;
     bool ground_staffed_  = false;
     int32 staffing_wait_  = 0;
