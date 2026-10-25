@@ -13,6 +13,14 @@ auto next_component_id() -> uint32 {
 }  // namespace vw::ecs::detail
 
 namespace vw::ecs {
+namespace {
+
+constexpr uint32 read_reader_bits = 24;
+constexpr uint64 read_reader_mask = (uint64{1} << read_reader_bits) - 1;
+
+const std::vector<entity> no_entities;
+
+}  // namespace
 
 auto registry::create() -> entity {
     return entity_pool_.create();
@@ -90,11 +98,12 @@ auto registry::notify_changed(uint32 component_id, entity e) -> void {
     ensure_id_slot_(component_id);
     changed_sets_[component_id].insert(e);
 
-    const auto& read = changed_reads_[component_id];
-    if (read.tick == change_tick_ && change_actor_ != no_change_actor &&
-        read.reader != change_actor_) [[unlikely]] {
+    const uint64 read   = changed_reads_[component_id].load(std::memory_order_relaxed);
+    const uint32 reader = static_cast<uint32>(read & read_reader_mask);
+    if ((read >> read_reader_bits) == change_tick_ && change_actor_ != no_change_actor &&
+        reader != change_actor_) [[unlikely]] {
         const late_change late{
-            .component_id = component_id, .reader = read.reader, .writer = change_actor_};
+            .component_id = component_id, .reader = reader, .writer = change_actor_};
         if (!std::ranges::contains(late_changes_, late)) {
             late_changes_.push_back(late);
         }
@@ -113,15 +122,27 @@ auto registry::request_change(uint32 component_id, entity e) -> void {
     request_sets_[component_id].insert(e);
 }
 
-auto registry::changed_set(uint32 component_id) -> const std::vector<entity>& {
-    ensure_id_slot_(component_id);
-
-    auto& read = changed_reads_[component_id];
-    if (change_actor_ != no_change_actor && read.tick != change_tick_) {
-        read = {.tick = change_tick_, .reader = change_actor_};
+// см. docs/ENGINE.md#чтение-без-записи
+auto registry::changed_set(uint32 component_id) const -> const std::vector<entity>& {
+    if (component_id >= changed_sets_.size()) {
+        return no_entities;
     }
-
+    mark_read_(component_id);
     return changed_sets_[component_id].view();
+}
+
+auto registry::mark_read_(uint32 component_id) const -> void {
+    if (change_actor_ == no_change_actor) {
+        return;
+    }
+    auto& mark       = changed_reads_[component_id];
+    const uint64 now = (change_tick_ << read_reader_bits) | (change_actor_ & read_reader_mask);
+    uint64 seen      = mark.load(std::memory_order_relaxed);
+    while ((seen >> read_reader_bits) != change_tick_) {
+        if (mark.compare_exchange_weak(seen, now, std::memory_order_relaxed)) {
+            return;
+        }
+    }
 }
 
 auto registry::open_change_tick() -> void {
@@ -136,8 +157,10 @@ auto registry::late_changes() const -> std::span<const late_change> {
     return late_changes_;
 }
 
-auto registry::requested_set(uint32 component_id) -> const std::vector<entity>& {
-    ensure_id_slot_(component_id);
+auto registry::requested_set(uint32 component_id) const -> const std::vector<entity>& {
+    if (component_id >= request_sets_.size()) {
+        return no_entities;
+    }
     return request_sets_[component_id].view();
 }
 
@@ -170,7 +193,9 @@ auto registry::ensure_id_slot_(uint32 component_id) -> void {
         change_deps_.resize(needed);
         request_sets_.resize(needed);
         changed_sets_.resize(needed);
-        changed_reads_.resize(needed);
+        while (changed_reads_.size() < needed) {
+            changed_reads_.emplace_back(0);
+        }
     }
 }
 

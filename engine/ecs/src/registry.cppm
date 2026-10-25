@@ -13,27 +13,31 @@ auto next_component_id() -> uint32;
 class change_set final {
 public:
     auto insert(entity e) -> void {
+        if (e.index >= slots_.size()) {
+            slots_.resize(static_cast<std::size_t>(e.index) + 1, 0);
+        }
+        const uint32 slot = slots_[e.index];
+        if (slot != 0 && entities_[slot - 1] == e) {
+            return;
+        }
         entities_.push_back(e);
-        deduplicated_ = false;
+        slots_[e.index] = static_cast<uint32>(entities_.size());
     }
 
     auto clear() -> void {
+        for (const entity e : entities_) {
+            slots_[e.index] = 0;
+        }
         entities_.clear();
-        deduplicated_ = true;
     }
 
-    [[nodiscard]] auto view() -> const std::vector<entity>& {
-        if (!deduplicated_) {
-            std::sort(entities_.begin(), entities_.end());
-            entities_.erase(std::unique(entities_.begin(), entities_.end()), entities_.end());
-            deduplicated_ = true;
-        }
+    [[nodiscard]] auto view() const -> const std::vector<entity>& {
         return entities_;
     }
 
 private:
     std::vector<entity> entities_;
-    bool deduplicated_ = true;
+    std::vector<uint32> slots_;
 };
 }  // namespace vw::ecs::detail
 
@@ -90,8 +94,8 @@ public:
     auto add_change_dep(uint32 component_id, uint32 dependent_id) -> void;
     auto notify_changed(uint32 component_id, entity e) -> void;
     auto request_change(uint32 component_id, entity e) -> void;
-    [[nodiscard]] auto changed_set(uint32 component_id) -> const std::vector<entity>&;
-    [[nodiscard]] auto requested_set(uint32 component_id) -> const std::vector<entity>&;
+    [[nodiscard]] auto changed_set(uint32 component_id) const -> const std::vector<entity>&;
+    [[nodiscard]] auto requested_set(uint32 component_id) const -> const std::vector<entity>&;
     auto clear_requested(uint32 component_id) -> void;
     auto clear_changed() -> void;
 
@@ -202,7 +206,7 @@ public:
     }
 
     template <typename T>
-    [[nodiscard]] auto requested() -> const std::vector<entity>& {
+    [[nodiscard]] auto requested() const -> const std::vector<entity>& {
         return requested_set(component_id_of<T>());
     }
 
@@ -217,7 +221,7 @@ public:
     }
 
     template <typename T>
-    [[nodiscard]] auto changed() -> const std::vector<entity>& {
+    [[nodiscard]] auto changed() const -> const std::vector<entity>& {
         return changed_set(component_id_of<T>());
     }
 
@@ -225,17 +229,14 @@ private:
     auto ensure_id_slot_(uint32 component_id) -> void;
     auto pool_slot_(uint32 component_id) -> std::unique_ptr<pool_base>&;
 
-    struct change_read {
-        uint64 tick   = 0;
-        uint32 reader = no_change_actor;
-    };
+    auto mark_read_(uint32 component_id) const -> void;
 
     entity_pool entity_pool_;
     std::vector<std::unique_ptr<pool_base>> pools_;
     std::vector<std::vector<uint32>> change_deps_;
     std::vector<detail::change_set> request_sets_;
     std::vector<detail::change_set> changed_sets_;
-    std::vector<change_read> changed_reads_;
+    mutable std::deque<std::atomic<uint64>> changed_reads_;
     std::vector<late_change> late_changes_;
     std::vector<entity> destroyed_set_;
     uint64 change_tick_  = 1;

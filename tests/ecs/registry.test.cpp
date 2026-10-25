@@ -283,6 +283,49 @@ TEST_CASE("registry ignores reads and writes made outside of an actor", "[regist
     REQUIRE(reg.late_changes().empty());
 }
 
+TEST_CASE("a change set holds each entity once, in the order it first changed", "[registry]") {
+    registry reg;
+    const auto first  = reg.create();
+    const auto second = reg.create();
+    reg.add<position_component>(first);
+    reg.add<position_component>(second);
+
+    reg.notify_changed<position_component>(second);
+    reg.notify_changed<position_component>(first);
+    reg.notify_changed<position_component>(second);
+    REQUIRE(reg.changed<position_component>() == std::vector<entity>{second, first});
+
+    reg.clear_changed();
+    reg.notify_changed<position_component>(first);
+    reg.notify_changed<position_component>(first);
+    REQUIRE(reg.changed<position_component>() == std::vector<entity>{first});
+}
+
+TEST_CASE("an entity born again on a freed index enters the change set apart from the old one", "[registry]") {
+    registry reg;
+    const auto old_one = reg.create();
+    reg.add<position_component>(old_one);
+    reg.notify_changed<position_component>(old_one);
+    reg.destroy(old_one);
+
+    const auto new_one = reg.create();
+    REQUIRE(new_one.index == old_one.index);
+    REQUIRE(new_one != old_one);
+    reg.add<position_component>(new_one);
+    reg.notify_changed<position_component>(new_one);
+    REQUIRE(reg.changed<position_component>() == std::vector<entity>{old_one, new_one});
+}
+
+TEST_CASE("reading the sets of a component never seen changes nothing in the registry", "[registry]") {
+    registry reg;
+    const registry& seen = reg;
+    const uint32 pools   = reg.pool_count();
+
+    REQUIRE(seen.changed<struct never_changed_tag>().empty());
+    REQUIRE(seen.requested<struct never_requested_tag>().empty());
+    REQUIRE(reg.pool_count() == pools);
+}
+
 TEST_CASE("registry accepts a component registered without its type", "[registry]") {
     registry reg;
 
