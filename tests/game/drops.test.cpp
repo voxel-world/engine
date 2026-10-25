@@ -946,6 +946,114 @@ auto skilled_fight(
 
 }  // namespace
 
+namespace {
+
+class aim_watch_system final {
+public:
+    static constexpr std::string_view system_name = "aim_watch";
+
+    explicit aim_watch_system(
+        ecs::world& w
+    )
+        : world_{&w} {}
+
+    auto watch(
+        ecs::entity fighter
+    ) -> void {
+        fighter_ = fighter;
+    }
+
+    auto update(
+        float32
+    ) -> void {
+        const auto* mind = world_->try_get<game::brain_component>(fighter_);
+        const auto* sword = world_->try_get<game::sword_moves_component>(fighter_);
+        if (mind == nullptr || sword == nullptr || !mind->get_target().is_valid()) {
+            return;
+        }
+        const game::ability_states held = game::abilities_of(*world_, fighter_);
+        float32 charge_left = 0.0F;
+        for (const auto& one : held) {
+            if (one.name == "charge") {
+                charge_left = one.seconds_left;
+            }
+        }
+        const bool swung   = sword->get_swing_count() != swings_;
+        const bool charged = charge_left > 0.0F && charge_left_before_ <= 0.0F;
+        swings_            = sword->get_swing_count();
+        charge_left_before_ = charge_left;
+        if (!swung && !charged) {
+            return;
+        }
+        const vec3f at = world_->get<ecs::transform_component>(fighter_).get_position();
+        const vec3f to = world_->get<ecs::transform_component>(mind->get_target()).get_position() - at;
+        const vec3f looks = world_->get<game::control_component>(fighter_).get_frame().look_forward_flat();
+        const float32 length = std::hypot(to.x, to.z);
+        if (length <= 0.0F) {
+            return;
+        }
+        const float32 along = (looks.x * to.x + looks.z * to.z) / length;
+        worst_  = std::min(worst_, along);
+        starts_ += 1;
+        charges_ += charged ? 1U : 0U;
+    }
+
+    [[nodiscard]] auto worst() const -> float32 {
+        return worst_;
+    }
+
+    [[nodiscard]] auto starts() const -> uint32 {
+        return starts_;
+    }
+
+    [[nodiscard]] auto charges() const -> uint32 {
+        return charges_;
+    }
+
+private:
+    ecs::world* world_;
+    ecs::entity fighter_;
+    uint32 swings_              = 0;
+    float32 charge_left_before_ = 0.0F;
+    float32 worst_              = 1.0F;
+    uint32 starts_              = 0;
+    uint32 charges_             = 0;
+};
+
+}  // namespace
+
+// см. docs/ENGINE.md#поворот-мозга
+TEST_CASE("a warrior brain strikes and charges only once turned to its target", "[game][crowd][brain]") {
+    yard place;
+    auto& w        = place.world;
+    auto& fighters = w.system<game::fighter_system>();
+    auto& brains   = w.system<game::brain_system>();
+    settle_flat_ground(place);
+
+    const auto hero = fighters.spawn();
+    fighters.become(hero, game::class_kind::warrior);
+    w.system<game::combat_system>().resize(hero, 100000);
+    stand_facing(w, hero, {0.0F, 0.0F}, {0.0F, 0.0F, -1.0F});
+    brains.grant(hero, {
+        .behavior = game::brain_behavior::melee, .charges_heavy = true, .skills = game::warrior_skills(),
+    });
+    auto& watch = w.add_system<aim_watch_system>(ecs::tick_stage::after_engine);
+    watch.watch(hero);
+    for (const vec2f& at : {vec2f{-80.0F, 160.0F}, vec2f{80.0F, 200.0F}, vec2f{0.0F, 260.0F}}) {
+        const auto skeleton = fighters.spawn(game::skeleton_recipe);
+        w.system<game::combat_system>().resize(skeleton, 100000);
+        stand_facing(w, skeleton, at, {0.0F, 0.0F, -1.0F});
+        brains.grant(skeleton);
+    }
+    for (int32 tick = 0; tick < 60 * 40; ++tick) {
+        w.step();
+    }
+    INFO(watch.starts() << " starts, " << watch.charges() << " charges, worst cosine " << watch.worst());
+    CHECK(watch.starts() >= 10);
+    CHECK(watch.charges() >= 1);
+    CHECK(watch.worst() >= std::cos(math::radians(20.0F)));
+}
+
 // см. docs/ENGINE.md#способности-мозга
 TEST_CASE("a warrior brain uses each of its abilities and dodges a heavy blow", "[game][crowd][brain]") {
     yard place;

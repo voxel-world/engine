@@ -374,12 +374,19 @@ auto brain_system::sense_(
     }
     const auto& profile = mind.profile_;
 
+    // см. docs/ENGINE.md#поворот-мозга
+    mind.retarget_left_ = std::max(mind.retarget_left_ - delta_time, 0.0f);
     for (const auto& outcome : blows_) {
         if (outcome.target != ent || outcome.result == blow_result::ignored) {
             continue;
         }
+        const bool kept = mind.sees_ && place_of_(mind.target_) != nullptr &&
+            outcome.attacker != mind.target_ && mind.retarget_left_ > 0.0f;
         if (const auto* striker = place_of_(outcome.attacker);
-            striker != nullptr && striker->side != self->side) {
+            striker != nullptr && striker->side != self->side && !kept) {
+            if (outcome.attacker != mind.target_) {
+                mind.retarget_left_ = profile.retarget_seconds;
+            }
             mind.target_         = outcome.attacker;
             mind.sees_           = true;
             mind.last_seen_      = striker->position;
@@ -553,7 +560,8 @@ auto brain_system::decide_melee_(
         mind.charge_left_ -= delta_time;
         const bool ready  = sword == nullptr || sword->is_charge_ready();
         const bool locked = world_->get<humanoid_component>(ent).is_body_locked();
-        if (!ready && !locked && mind.charge_left_ > 0.0f) {
+        const bool aimed  = looks_at(mind.look_yaw_degrees_, self->position, target->position);
+        if ((!ready || !aimed) && !locked && mind.charge_left_ > 0.0f) {
             mind.state_ = brain_state::striking;
             wish.charge = true;
             return wish;
@@ -672,7 +680,8 @@ auto brain_system::decide_melee_(
     }
     mind.state_ = brain_state::striking;
     if (swinging) {
-        if (mind.combo_owed_ && sword->can_cancel()) {
+        if (mind.combo_owed_ && sword->can_cancel() &&
+            looks_at(mind.look_yaw_degrees_, self->position, target->position)) {
             mind.combo_owed_ = false;
             wish.strike      = true;
         }
@@ -704,6 +713,7 @@ auto brain_system::decide_melee_(
     }
 
     if (mind.wait_left_ <= 0.0f && !world_->get<humanoid_component>(ent).is_body_locked() &&
+        looks_at(mind.look_yaw_degrees_, self->position, target->position) &&
         !ally_in_the_way_(*self, *target, profile.ally_lane_width)) {
         ++mind.strikes_;
         wish.opens_attack = true;
@@ -1375,9 +1385,11 @@ auto brain_system::choose_skill_(
             wish.face = about->position - self->position;
             if (profile.behavior == brain_behavior::ranged) {
                 wish.aim_at = arc_aim_(*self, *about, profile.lead_share);
-                if (!looks_at(mind.look_yaw_degrees_, self->position, about->position)) {
-                    return;
-                }
+            }
+            // см. docs/ENGINE.md#поворот-мозга
+            if (skill.cue != skill_cue::fighting &&
+                !looks_at(mind.look_yaw_degrees_, self->position, about->position)) {
+                return;
             }
             wish.skill = action_of(*slot);
         }

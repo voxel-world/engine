@@ -3562,7 +3562,7 @@ TEST_CASE("two fighters striking a skeleton by turns cannot keep it from strikin
         const auto hurt = [&](ecs::entity fighter) {
             return game::fighter_view{d.f.world, fighter}.vigor().get_health() < 10000;
         };
-        for (int32 tick = 0; tick < 6 * 60; ++tick) {
+        for (int32 tick = 0; tick < 10 * 60; ++tick) {
             if (tick % 9 == 0) {
                 const auto striker = tick % 18 == 0 ? d.f.player : ally;
                 static_cast<void>(combat.land({.attacker = striker, .target = skeleton}));
