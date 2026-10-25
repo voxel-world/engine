@@ -15,6 +15,8 @@ constexpr float32 anchor_lift_voxels          = 0.05f;
 constexpr float32 longest_lock_seconds        = 2.0f;
 constexpr float32 head_ignore_beyond_degrees  = 110.0f;
 
+constexpr std::array<std::string_view, 3> hit_reactions{"hit", "hit_half", "hit_quarter"};
+
 constexpr std::array<std::string_view, 6> part_names{
     "body", "head", "hand_right", "hand_left", "foot_right", "foot_left",
 };
@@ -108,6 +110,13 @@ auto humanoid_reaction_system::update(
         state.struck_ = false;
         state.root_left_        = std::max(state.root_left_ - delta_time, 0.0f);
         state.untouchable_left_ = std::max(state.untouchable_left_ - delta_time, 0.0f);
+        state.stagger_immunity_left_ = std::max(state.stagger_immunity_left_ - delta_time, 0.0f);
+        if (state.stagger_tier_ > 0) {
+            state.stagger_memory_left_ -= delta_time;
+            if (state.stagger_memory_left_ <= 0.0f) {
+                state.stagger_tier_ = 0;
+            }
+        }
 
         for (const auto& event : world_->get<ecs::animation_player_component>(ent).get_fired_events()) {
             if (event.layer != humanoid_locomotion_layer) {
@@ -142,9 +151,14 @@ auto humanoid_reaction_system::update(
             state.body_locked_seconds_ = 0.0f;
             machines.modify(ent).fire_trigger("dodge");
             if (state.blow_ == blow_kind::stagger) {
-                const std::string_view reaction = state.stagger_ == stagger_kind::guard_break ? "guard_break"
-                    : state.stagger_ == stagger_kind::parried                                 ? "parried"
-                                                                                               : "hit";
+                const std::size_t hit_tier =
+                    std::clamp<std::size_t>(state.stagger_tier_, 1, hit_reactions.size()) - 1;
+                std::string_view reaction = hit_reactions[hit_tier];
+                if (state.stagger_ == stagger_kind::guard_break) {
+                    reaction = "guard_break";
+                } else if (state.stagger_ == stagger_kind::parried) {
+                    reaction = "parried";
+                }
                 machines.modify(ent).fire_trigger(std::string{reaction});
             }
             state.blow_ = blow_kind::none;
@@ -177,10 +191,23 @@ auto humanoid_reaction_system::stagger(
     if (state == nullptr || state->dead_) {
         return false;
     }
+    const auto& tuning = world_->system<humanoid_system>().tuning();
+    // см. docs/ENGINE.md#убывающее-сбивание
+    if (kind == stagger_kind::hit) {
+        if (state->stagger_immunity_left_ > 0.0f) {
+            return false;
+        }
+        if (state->stagger_tier_ >= hit_reactions.size()) {
+            state->stagger_tier_          = 0;
+            state->stagger_immunity_left_ = tuning.stagger_immunity_seconds;
+            return false;
+        }
+        ++state->stagger_tier_;
+        state->stagger_memory_left_ = tuning.stagger_memory_seconds;
+    }
     // см. docs/ENGINE.md#убывающее-оглушение
     float32 held = stun_seconds;
     if (kind == stagger_kind::hit && stun_seconds > 0.0f) {
-        const auto& tuning = world_->system<humanoid_system>().tuning();
         const auto last    = static_cast<uint32>(tuning.stun_shares.size() - 1);
         held *= tuning.stun_shares[std::min(state->stun_tier_, last)];
         state->stun_tier_        = std::min(state->stun_tier_ + 1, last);
@@ -241,6 +268,8 @@ auto humanoid_reaction_system::revive(
     state->dead_        = false;
     state->blow_        = blow_kind::none;
     state->body_locked_ = false;
+    state->stagger_tier_          = 0;
+    state->stagger_immunity_left_ = 0.0f;
     if (world_->has<ecs::collider_component>(fighter)) {
         world_->system<ecs::collider_system>().modify(fighter).set_passable(false);
     }

@@ -59,6 +59,8 @@ struct humanoid_tuning final {
     float32 model_lift_limit               = 16.0f;
     float32 stun_memory_seconds            = 15.0f;
     std::array<float32, 4> stun_shares{1.0f, 0.5f, 0.25f, 0.0f};
+    float32 stagger_memory_seconds         = 5.0f;
+    float32 stagger_immunity_seconds       = 1.0f;
     float32 ride_lead_voxels               = 1.0f;
     float32 ride_rise_speed                = 250.0f;
     float32 ride_sink_speed                = 200.0f;
@@ -178,6 +180,14 @@ struct humanoid_component final {
 
     [[nodiscard]] auto get_stun_seconds_left() const -> float32 {
         return stun_left_;
+    }
+
+    [[nodiscard]] auto get_stagger_tier() const -> uint32 {
+        return stagger_tier_;
+    }
+
+    [[nodiscard]] auto is_stagger_immune() const -> bool {
+        return stagger_immunity_left_ > 0.0f;
     }
 
     [[nodiscard]] auto is_rooted() const -> bool {
@@ -308,6 +318,9 @@ private:
     float32 stun_left_            = 0.0f;
     float32 stun_memory_left_     = 0.0f;
     uint32 stun_tier_             = 0;
+    float32 stagger_memory_left_  = 0.0f;
+    float32 stagger_immunity_left_ = 0.0f;
+    uint32 stagger_tier_          = 0;
     float32 root_left_            = 0.0f;
     float32 untouchable_left_     = 0.0f;
     uint32 soft_landings_         = 0;

@@ -11,6 +11,8 @@ param dir_x float
 param dir_z float
 param stance bool
 param hit trigger
+param hit_half trigger
+param hit_quarter trigger
 param guard_break trigger
 param parried trigger
 param stunned bool
@@ -128,9 +130,37 @@ any
 	to hit_react
 		on hit
 		blend 0.04
+	to hit_react_half
+		on hit_half
+		blend 0.04
+	to hit_react_quarter
+		on hit_quarter
+		blend 0.04
 state hit_react
 	clip animations/a_humanoid_hit_react.voxa
 	playback once
+	to stunned
+		when stunned == 1
+		wait end
+		blend 0.1
+	to idle
+		wait end
+		blend 0.1
+state hit_react_half
+	clip animations/a_humanoid_hit_react.voxa
+	playback once
+	rate 2
+	to stunned
+		when stunned == 1
+		wait end
+		blend 0.1
+	to idle
+		wait end
+		blend 0.1
+state hit_react_quarter
+	clip animations/a_humanoid_hit_react.voxa
+	playback once
+	rate 4
 	to stunned
 		when stunned == 1
 		wait end

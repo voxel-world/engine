@@ -315,6 +315,8 @@ auto combat_system::settle_(
                )) {
         if (reactions.stagger(struck.target, struck.stun_seconds)) {
             outcome.result = blow_result::staggered;
+        } else {
+            static_cast<void>(flinches());
         }
     } else {
         static_cast<void>(flinches());

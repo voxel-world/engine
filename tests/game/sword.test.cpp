@@ -1627,9 +1627,14 @@ TEST_CASE("taking a weapon takes the fists away, and putting it down brings them
 
 namespace {
 
-auto clips_of(std::string_view machine) -> std::map<std::string, std::string> {
+struct state_clip final {
+    std::string path;
+    bool rated = false;
+};
+
+auto clips_of(std::string_view machine) -> std::map<std::string, state_clip> {
     std::ifstream file{std::filesystem::path{VW_ASSET_DIR} / "fsm" / machine};
-    std::map<std::string, std::string> clips;
+    std::map<std::string, state_clip> clips;
     std::string line;
     std::string state;
     while (std::getline(file, line)) {
@@ -1639,7 +1644,9 @@ auto clips_of(std::string_view machine) -> std::map<std::string, std::string> {
         if (line.starts_with("state ")) {
             state = line.substr(6);
         } else if (line.starts_with("	clip ") && !state.empty()) {
-            clips[state] = line.substr(6);
+            clips[state].path = line.substr(6);
+        } else if (line.starts_with("\trate ") && !state.empty()) {
+            clips[state].rated = true;
         }
     }
     return clips;
@@ -1655,12 +1662,16 @@ TEST_CASE("every state of the fighter's machines plays a clip of its own", "[gam
 
         std::map<std::string, std::string> owner;
         for (const auto& [state, clip] : clips) {
-            const auto taken = owner.find(clip);
-            INFO(machine << ": " << state << " shares " << clip << " with "
+            const auto taken = owner.find(clip.path);
+            INFO(machine << ": " << state << " shares " << clip.path << " with "
                          << (taken != owner.end() ? taken->second : std::string{}));
-            REQUIRE(taken == owner.end());
-            owner[clip] = state;
-            REQUIRE(std::filesystem::exists(std::filesystem::path{VW_ASSET_DIR} / clip));
+            if (taken != owner.end()) {
+                REQUIRE(state.starts_with(taken->second + "_"));
+                REQUIRE(clip.rated);
+                continue;
+            }
+            owner[clip.path] = state;
+            REQUIRE(std::filesystem::exists(std::filesystem::path{VW_ASSET_DIR} / clip.path));
         }
     }
 }
@@ -3411,6 +3422,122 @@ TEST_CASE("a broken guard and a parried blow stun in full every time", "[game][c
         d.f.run_for(1.1F);
     }
     REQUIRE(body().get_stun_tier() == 0);
+    REQUIRE(body().get_stagger_tier() == 0);
+}
+
+// см. docs/ENGINE.md#убывающее-сбивание
+TEST_CASE("each stagger by a blow that follows another is shorter, and the fourth gives a second of immunity", "[game][combat]") {
+    duel d{false};
+    const auto target = d.stand_ahead(60.0F);
+    auto& reactions   = d.f.world.system<game::humanoid_reaction_system>();
+    const auto body   = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    d.f.run_for(0.3F);
+
+    const auto locked_seconds = [&] {
+        d.f.tick();
+        int32 ticks = 0;
+        while (body().is_body_locked() && ticks < 120) {
+            d.f.tick();
+            ++ticks;
+        }
+        return static_cast<float32>(ticks) * tick_seconds;
+    };
+    for (const float32 held : {0.32F, 0.16F, 0.08F}) {
+        REQUIRE(reactions.stagger(target));
+        CHECK(locked_seconds() == Catch::Approx(held).margin(2.0F * tick_seconds));
+    }
+    REQUIRE(body().get_stagger_tier() == 3);
+
+    const uint32 staggers = body().get_staggers();
+    REQUIRE_FALSE(reactions.stagger(target));
+    REQUIRE(body().is_stagger_immune());
+    REQUIRE(body().get_stagger_tier() == 0);
+    d.f.run_for(0.9F);
+    REQUIRE_FALSE(reactions.stagger(target, 5.0F));
+    REQUIRE(body().get_staggers() == staggers);
+    REQUIRE(body().get_stun_seconds_left() <= 0.0F);
+
+    d.f.run_for(0.2F);
+    REQUIRE_FALSE(body().is_stagger_immune());
+    REQUIRE(reactions.stagger(target));
+    REQUIRE(body().get_stagger_tier() == 1);
+}
+
+TEST_CASE("a fighter left unstaggered for five seconds is staggered in full again", "[game][combat]") {
+    duel d{false};
+    const auto target = d.stand_ahead(60.0F);
+    auto& reactions   = d.f.world.system<game::humanoid_reaction_system>();
+    const auto body   = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    d.f.run_for(0.3F);
+
+    REQUIRE(reactions.stagger(target));
+    d.f.run_for(0.5F);
+    REQUIRE(reactions.stagger(target));
+    d.f.run_for(4.8F);
+    REQUIRE(body().get_stagger_tier() == 2);
+    d.f.run_for(0.3F);
+    REQUIRE(body().get_stagger_tier() == 0);
+}
+
+TEST_CASE("a blow on a fighter immune to staggers makes it flinch, and its swing goes on", "[game][combat]") {
+    duel d;
+    without_luck(d);
+    const auto skeleton = armed_undead_ahead(d, 18.0F);
+    auto& reactions     = d.f.world.system<game::humanoid_reaction_system>();
+    const auto its      = [&] { return game::fighter_view{d.f.world, skeleton}; };
+    d.f.run_for(0.3F);
+
+    for (int32 blow = 0; blow < 3; ++blow) {
+        REQUIRE(reactions.stagger(skeleton));
+    }
+    REQUIRE_FALSE(reactions.stagger(skeleton));
+    d.f.run_for(0.2F);
+    order(d, skeleton, game::input_action::attack);
+    d.f.ticks_until([&] { return its().sword().is_swinging(); });
+    REQUIRE(its().sword().is_swinging());
+    REQUIRE(its().body().is_stagger_immune());
+
+    const uint32 flinches = its().body().get_flinches();
+    const auto outcome    = d.f.world.system<game::combat_system>().land(
+        {.attacker = d.f.player, .target = skeleton}
+    );
+    REQUIRE(outcome.result == game::blow_result::hurt);
+    d.f.tick();
+    REQUIRE(its().body().get_flinches() == flinches + 1);
+    REQUIRE_FALSE(its().body().is_struck());
+    REQUIRE(its().sword().is_swinging());
+}
+
+TEST_CASE("two fighters striking a skeleton by turns cannot keep it from striking back", "[game][combat]") {
+    const auto strikes_back = [](float32 memory_seconds) {
+        duel d;
+        d.f.world.system<game::humanoid_system>().tuning().stagger_memory_seconds = memory_seconds;
+        auto& combat = d.f.world.system<game::combat_system>();
+        combat.resize(d.f.player, 10000);
+        const auto skeleton = armed_undead_ahead(d, 30.0F);
+        combat.resize(skeleton, 10000);
+        const auto ally = d.stand_ahead(10.0F, 30.0F);
+        combat.resize(ally, 10000);
+        d.f.world.system<game::brain_system>().grant(skeleton);
+        d.f.run_for(0.3F);
+
+        const auto hurt = [&](ecs::entity fighter) {
+            return game::fighter_view{d.f.world, fighter}.vigor().get_health() < 10000;
+        };
+        for (int32 tick = 0; tick < 6 * 60; ++tick) {
+            if (tick % 9 == 0) {
+                const auto striker = tick % 18 == 0 ? d.f.player : ally;
+                static_cast<void>(combat.land({.attacker = striker, .target = skeleton}));
+            }
+            d.f.tick();
+            if (hurt(d.f.player) || hurt(ally)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    REQUIRE_FALSE(strikes_back(0.0F));
+    REQUIRE(strikes_back(5.0F));
 }
 
 // см. docs/optimization.md#цена-толпы-с-мозгами
