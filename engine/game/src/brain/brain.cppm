@@ -67,6 +67,7 @@ struct brain_profile final {
     float32 forget_range         = 1000.0f;
     float32 forget_seconds       = 4.0f;
     float32 arrive_range         = 20.0f;
+    float32 turn_degrees_per_second = 240.0f;
     float32 path_seconds         = 0.5f;
     float32 lost_path_seconds    = 2.0f;
     bool jumps                   = true;

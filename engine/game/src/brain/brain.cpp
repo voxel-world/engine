@@ -14,6 +14,8 @@ constexpr uint32 nodes_per_tick    = 400;
 constexpr float32 longest_charge_seconds = 2.5f;
 constexpr float32 leader_moving_pace     = 10.0f;
 constexpr float32 skill_pause_seconds    = 0.5f;
+constexpr float32 min_turning_pace       = 0.2f;
+constexpr float32 aim_tolerance_degrees  = 15.0f;
 
 auto share_of(uint32 seed, uint32 salt) -> float32 {
     const uint32 mixed = ((seed + 1U) * 2654435761U) ^ ((salt + 1U) * 2246822519U);
@@ -22,6 +24,12 @@ auto share_of(uint32 seed, uint32 salt) -> float32 {
 
 auto wrapped(float32 angle) -> float32 {
     return std::atan2(std::sin(angle), std::cos(angle));
+}
+
+auto looks_at(float32 look_yaw_degrees, const vec3f& from, const vec3f& to) -> bool {
+    const float32 yaw = std::atan2(to.x - from.x, to.z - from.z);
+    const float32 off = math::degrees(wrapped(yaw - math::radians(look_yaw_degrees)));
+    return std::abs(off) <= aim_tolerance_degrees;
 }
 
 auto flat_distance(const vec3f& from, const vec3f& to) -> float32 {
@@ -856,6 +864,7 @@ auto brain_system::decide_ranged_(
 
     mind.state_ = brain_state::shooting;
     if (clear_now && mind.wait_left_ <= 0.0f && phase == bow_phase::rest && bow != nullptr &&
+        looks_at(mind.look_yaw_degrees_, self->position, target->position) &&
         !ally_in_the_way_(*self, *target, profile.ally_lane_width)) {
         // см. docs/ENGINE.md#очередь-на-выстрел
         const auto begun = std::ranges::find(draws_begun_, mind.target_, &std::pair<ecs::entity, float32>::first);
@@ -983,6 +992,9 @@ auto brain_system::steer_(
 
     const auto* self = place_of_(ent);
     paths_.set_crowd({});
+    std::optional<float32> wanted_yaw;
+    float32 pace = 0.0f;
+    bool sharp   = false;
     if (aim && self != nullptr && flat_distance(self->position, *aim) > math::epsilon) {
         const float32 run = flat_distance(self->position, *aim);
         vec3f heading{(aim->x - self->position.x) / run, 0.0f, (aim->z - self->position.z) / run};
@@ -1013,8 +1025,10 @@ auto brain_system::steer_(
                 heading = aside;
             }
         }
-        mind.look_yaw_degrees_ = math::degrees(std::atan2(heading.x, heading.z));
-        frame.move_forward     = pace_behind_(ent, mind, *self, heading, delta_time);
+        wanted_yaw = math::degrees(std::atan2(heading.x, heading.z));
+        pace       = pace_behind_(ent, mind, *self, heading, delta_time);
+        sharp      = grid != nullptr && !mind.path_direct_ &&
+            run < static_cast<float32>(grid->world_units_per_voxel());
 
         // см. docs/ENGINE.md#прыжок-и-спуск
         if (grid != nullptr && !mind.path_direct_) {
@@ -1025,7 +1039,31 @@ auto brain_system::steer_(
                 body != nullptr && body->is_grounded();
         }
     } else if (wish.face) {
-        mind.look_yaw_degrees_ = math::degrees(std::atan2(wish.face->x, wish.face->z));
+        wanted_yaw = math::degrees(std::atan2(wish.face->x, wish.face->z));
+    }
+    mind.look_pitch_degrees_ = 0.0f;
+    if (wish.aim_at && self != nullptr && !wish.go_to) {
+        constexpr float32 eye_above_feet = 30.0f;
+        const vec3f from = self->position + vec3f{0.0f, eye_above_feet, 0.0f};
+        const vec3f line = *wish.aim_at - from;
+        const float32 flat = std::sqrt((line.x * line.x) + (line.z * line.z));
+        if (flat > math::epsilon) {
+            wanted_yaw               = math::degrees(std::atan2(line.x, line.z));
+            mind.look_pitch_degrees_ = math::degrees(std::atan2(line.y, flat));
+        }
+    }
+    // см. docs/ENGINE.md#поворот-мозга
+    if (wanted_yaw) {
+        const float32 turn = *wanted_yaw - mind.look_yaw_degrees_;
+        const float32 left = math::degrees(wrapped(math::radians(turn)));
+        const float32 step = mind.profile_.turn_degrees_per_second * delta_time;
+        mind.look_yaw_degrees_ = sharp || std::abs(left) <= step
+            ? *wanted_yaw
+            : mind.look_yaw_degrees_ + (left > 0.0f ? step : -step);
+        if (pace > 0.0f) {
+            const float32 still = math::radians(*wanted_yaw - mind.look_yaw_degrees_);
+            frame.move_forward  = pace * std::max(std::cos(still), min_turning_pace);
+        }
     }
     if (wish.back_off && wish.face && self != nullptr) {
         const auto* grid   = world_->system<ecs::world_grid_system>().grid();
@@ -1037,17 +1075,6 @@ auto brain_system::steer_(
             if (grid == nullptr || paths_.walks_straight(*grid, walker_of_(ent), self->position, behind)) {
                 frame.move_forward = -1.0f;
             }
-        }
-    }
-    mind.look_pitch_degrees_ = 0.0f;
-    if (wish.aim_at && self != nullptr && !wish.go_to) {
-        constexpr float32 eye_above_feet = 30.0f;
-        const vec3f from = self->position + vec3f{0.0f, eye_above_feet, 0.0f};
-        const vec3f line = *wish.aim_at - from;
-        const float32 flat = std::sqrt((line.x * line.x) + (line.z * line.z));
-        if (flat > math::epsilon) {
-            mind.look_yaw_degrees_   = math::degrees(std::atan2(line.x, line.z));
-            mind.look_pitch_degrees_ = math::degrees(std::atan2(line.y, flat));
         }
     }
     frame.look_yaw_degrees   = mind.look_yaw_degrees_;
@@ -1246,12 +1273,15 @@ auto brain_system::choose_skill_(
         if (dodges) {
             wish.dodge_from = about->position;
         } else {
-            wish.skill = action_of(*slot);
             wish.go_to.reset();
             wish.face = about->position - self->position;
             if (profile.behavior == brain_behavior::ranged) {
                 wish.aim_at = arc_aim_(*self, *about, profile.lead_share);
+                if (!looks_at(mind.look_yaw_degrees_, self->position, about->position)) {
+                    return;
+                }
             }
+            wish.skill = action_of(*slot);
         }
         mind.skill_wait_ = skill_pause_seconds;
         ++mind.skills_used_;

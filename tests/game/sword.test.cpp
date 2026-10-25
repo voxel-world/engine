@@ -3157,21 +3157,59 @@ TEST_CASE("an archer that has backed away stands facing its enemy", "[game][brai
         bowman, {.behavior = game::brain_behavior::ranged, .shot_pause_seconds = 60.0F}
     );
 
-    int32 turned_away = 0;
-    int32 standing    = 0;
+    const float32 turn = d.f.world.get<game::brain_component>(bowman).get_profile().turn_degrees_per_second;
+    const auto longest = static_cast<int32>(std::ceil(180.0F / turn / tick_seconds)) + 2;
+    int32 turned_away  = 0;
+    int32 longest_away = 0;
+    int32 standing     = 0;
     for (int32 tick = 0; tick < 480; ++tick) {
         d.f.tick();
         const auto& frame = d.f.world.get<game::control_component>(bowman).get_frame();
         if (frame.move_forward != 0.0F || tick < 30) {
+            turned_away = 0;
             continue;
         }
         ++standing;
         const vec3f to_enemy = flat_spot(d, d.f.player) - flat_spot(d, bowman);
-        turned_away += math::dot(frame.look_forward_flat(), math::normalize(to_enemy)) < 0.9F ? 1 : 0;
+        const bool away      = math::dot(frame.look_forward_flat(), math::normalize(to_enemy)) < 0.9F;
+        turned_away          = away ? turned_away + 1 : 0;
+        longest_away         = std::max(longest_away, turned_away);
     }
 
     REQUIRE(standing > 60);
-    REQUIRE(turned_away == 0);
+    REQUIRE(longest_away <= longest);
+}
+
+// см. docs/ENGINE.md#поворот-мозга
+TEST_CASE("a brain turns its look no faster than its limit, however the enemy darts about", "[game][brain]") {
+    duel d{false};
+    d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
+    auto& brains        = d.f.world.system<game::brain_system>();
+    const auto bowman   = archer_ahead(d, 90.0F);
+    const auto skeleton = armed_undead_ahead(d, 50.0F);
+    brains.grant(bowman, {.behavior = game::brain_behavior::ranged});
+    brains.grant(skeleton);
+    const float32 turn = d.f.world.get<game::brain_component>(bowman).get_profile().turn_degrees_per_second;
+    d.f.tick();
+
+    const auto yaw_of = [&](ecs::entity fighter) {
+        return d.f.world.get<game::control_component>(fighter).get_frame().look_yaw_degrees;
+    };
+    std::array<float32, 2> last{yaw_of(bowman), yaw_of(skeleton)};
+    float32 fastest = 0.0F;
+    for (int32 tick = 0; tick < 60 * 10; ++tick) {
+        const bool left = (tick / 40) % 2 == 0;
+        d.f.mapper().key(keys::A, left);
+        d.f.mapper().key(keys::D, !left);
+        d.f.tick();
+        const std::array<float32, 2> now{yaw_of(bowman), yaw_of(skeleton)};
+        for (std::size_t one = 0; one < now.size(); ++one) {
+            fastest = std::max(fastest, std::abs(std::remainder(now[one] - last[one], 360.0F)));
+        }
+        last = now;
+    }
+    CHECK(fastest > 0.0F);
+    CHECK(fastest <= turn * tick_seconds + 0.01F);
 }
 
 // см. docs/ENGINE.md#место-лучника
