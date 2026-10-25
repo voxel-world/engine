@@ -174,6 +174,94 @@ TEST_CASE("a fast thin box does not pass through a one-voxel wall", "[physics][s
     CHECK(hit->cell == vec3i{10, 0, 0});
 }
 
+// см. docs/physics-plan.md#уровни-и-неподвижные-тела
+TEST_CASE("bodies from a stone to past a chunk are found by overlap, ray and sweep alike", "[physics][space]") {
+    physics::space bodies;
+    const std::array<float32, 4> halves{4.0F, 60.0F, 512.0F, 1500.0F};
+    std::vector<physics::body_id> placed;
+    float32 along = 0.0F;
+    for (const float32 half : halves) {
+        along += half;
+        placed.push_back(bodies.add({.box = cube({along, half, 0.0F}, half), .layer = items}));
+        along += half + 100.0F;
+    }
+
+    std::vector<physics::body_id> found;
+    along = 0.0F;
+    for (std::size_t at = 0; at < halves.size(); ++at) {
+        const float32 half = halves[at];
+        INFO("half " << half);
+        const vec3f corner{along + 2.0F * half - 1.0F, 1.0F, half - 1.0F};
+        CHECK_FALSE(bodies.overlap(nullptr, cube(corner, 0.5F), items, found));
+        CHECK(found == std::vector{placed[at]});
+
+        const vec3f above{along + half, 2.0F * half + 50.0F, 0.0F};
+        const auto hit = bodies.cast_ray(nullptr, above, above - vec3f{0.0F, 100.0F, 0.0F}, items);
+        REQUIRE(hit);
+        CHECK(hit->body == placed[at]);
+        CHECK(hit->point.y == Approx(2.0F * half));
+
+        const auto met = bodies.sweep(nullptr, cube(above, 2.0F), {0.0F, -100.0F, 0.0F}, items);
+        REQUIRE(met);
+        CHECK(met->body == placed[at]);
+        along += 2.0F * half + 100.0F;
+    }
+
+    CHECK_FALSE(bodies.overlap(nullptr, cube({along, 3000.0F, 0.0F}, 5000.0F), items, found));
+    CHECK(found.size() == placed.size());
+}
+
+TEST_CASE("a ray stops at the nearest body whatever the level of the one behind", "[physics][space]") {
+    physics::space bodies;
+    const auto stone = bodies.add({.box = cube({0.0F, 0.0F, 100.0F}, 4.0F), .layer = items});
+    const auto chunk = bodies.add({.box = cube({0.0F, 0.0F, 700.0F}, 512.0F), .layer = items, .still = true});
+
+    const auto near = bodies.cast_ray(nullptr, {0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 2000.0F}, items);
+    REQUIRE(near);
+    CHECK(near->body == stone);
+
+    const auto far = bodies.cast_ray(nullptr, {0.0F, 0.0F, 2000.0F}, {0.0F, 0.0F, 0.0F}, items);
+    REQUIRE(far);
+    CHECK(far->body == chunk);
+}
+
+TEST_CASE("a still body is found and follows where it is placed, like a moving one", "[physics][space]") {
+    physics::space bodies;
+    const auto chest  = bodies.add({.box = cube({0.0F, 8.0F, 0.0F}, 8.0F), .layer = items, .still = true});
+    const auto walker = bodies.add({.box = cube({10.0F, 8.0F, 0.0F}, 4.0F), .layer = creatures});
+
+    std::vector<physics::body_id> found;
+    CHECK_FALSE(bodies.overlap(nullptr, cube({5.0F, 8.0F, 0.0F}, 6.0F), physics::every_layer, found));
+    CHECK(found.size() == 2);
+    CHECK(std::ranges::contains(found, chest));
+    CHECK(std::ranges::contains(found, walker));
+
+    bodies.place(chest, cube({400.0F, 8.0F, 0.0F}, 8.0F));
+    CHECK_FALSE(bodies.overlap(nullptr, cube({0.0F, 8.0F, 0.0F}, 2.0F), items, found));
+    CHECK(found.empty());
+    CHECK_FALSE(bodies.overlap(nullptr, cube({400.0F, 8.0F, 0.0F}, 2.0F), items, found));
+    CHECK(found == std::vector{chest});
+}
+
+TEST_CASE("a body that grows past its cell is still found, and a removed huge body leaves nothing", "[physics][space]") {
+    physics::space bodies;
+    const auto body = bodies.add({.box = cube({0.0F, 0.0F, 0.0F}, 4.0F), .layer = items});
+    bodies.place(body, cube({0.0F, 0.0F, 0.0F}, 300.0F));
+
+    std::vector<physics::body_id> found;
+    CHECK_FALSE(bodies.overlap(nullptr, cube({290.0F, 290.0F, 290.0F}, 2.0F), items, found));
+    CHECK(found == std::vector{body});
+
+    bodies.place(body, cube({0.0F, 0.0F, 0.0F}, 3000.0F));
+    CHECK_FALSE(bodies.overlap(nullptr, cube({2900.0F, 0.0F, 0.0F}, 2.0F), items, found));
+    CHECK(found == std::vector{body});
+
+    bodies.remove(body);
+    CHECK_FALSE(bodies.overlap(nullptr, cube({0.0F, 0.0F, 0.0F}, 2.0F), items, found));
+    CHECK(found.empty());
+    CHECK_FALSE(bodies.cast_ray(nullptr, {-5000.0F, 0.0F, 0.0F}, {5000.0F, 0.0F, 0.0F}, items));
+}
+
 TEST_CASE("broad phase cost against a plain scan", "[.physics_measure]") {
     for (const uint32 count : {300U, 3000U}) {
         physics::space bodies;
@@ -217,5 +305,21 @@ TEST_CASE("broad phase cost against a plain scan", "[.physics_measure]") {
         }
         const auto move_time = std::chrono::duration<float64, std::micro>(clock::now() - move_start).count();
         std::cout << count << " bodies: place " << move_time / count << " us per body\n";
+        std::size_t struck   = 0;
+        const auto ray_start = clock::now();
+        for (const auto& box : boxes) {
+            const vec3f from{box.center.x, 8.0F, -100.0F};
+            struck += bodies.cast_ray(nullptr, from, from + vec3f{0.0F, 0.0F, 2200.0F}, items) ? 1U : 0U;
+        }
+        const auto ray_time = std::chrono::duration<float64, std::micro>(clock::now() - ray_start).count();
+        std::cout << count << " bodies: ray " << ray_time / count << " us per ray, " << struck << " struck\n";
+        std::size_t missed    = 0;
+        const auto miss_start = clock::now();
+        for (const auto& box : boxes) {
+            const vec3f from{box.center.x, 40.0F, -100.0F};
+            missed += bodies.cast_ray(nullptr, from, from + vec3f{0.0F, 0.0F, 2200.0F}, items) ? 0U : 1U;
+        }
+        const auto miss_time = std::chrono::duration<float64, std::micro>(clock::now() - miss_start).count();
+        std::cout << count << " bodies: empty ray " << miss_time / count << " us per ray, " << missed << " missed\n";
     }
 }

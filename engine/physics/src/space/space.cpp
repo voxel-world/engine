@@ -277,22 +277,57 @@ auto broad_grid::compact_() -> void {
     wasted_ = 0;
 }
 
-auto space::broad_cells_of_(
+// см. docs/physics-plan.md#уровни-и-неподвижные-тела
+auto space::level_of_(
     const spatial::aabb& bounds
-) const -> std::pair<vec3i, vec3i> {
-    const cell_box cells = cells_under(bounds.min, bounds.max, broad_cell_units);
+) -> uint8 {
+    const vec3f size     = bounds.max - bounds.min;
+    const float32 extent = std::max({size.x, size.y, size.z});
+    for (std::size_t level = 0; level < level_cell_units.size(); ++level) {
+        if (extent <= level_cell_units[level]) {
+            return static_cast<uint8>(level);
+        }
+    }
+    return static_cast<uint8>(level_cell_units.size());
+}
+
+auto space::broad_cells_of_(
+    uint8 level, const spatial::aabb& bounds
+) -> std::pair<vec3i, vec3i> {
+    const cell_box cells = cells_under(bounds.min, bounds.max, level_cell_units[level]);
     return {cells.low, cells.high};
+}
+
+auto space::grid_of_(
+    const slot& one
+) -> broad_grid& {
+    auto& level = levels_[one.level];
+    return one.still ? level.still : level.moving;
+}
+
+auto space::count_of_(
+    const slot& one
+) -> uint32& {
+    auto& level = levels_[one.level];
+    return one.still ? level.still_bodies : level.moving_bodies;
 }
 
 auto space::enter_cells_(
     uint32 index
 ) -> void {
-    slot& one                   = slots_[index];
-    std::tie(one.low_cell, one.high_cell) = broad_cells_of_(one.bounds);
+    slot& one = slots_[index];
+    one.level = level_of_(one.bounds);
+    if (one.level == level_cell_units.size()) {
+        oversized_.push_back(index);
+        return;
+    }
+    ++count_of_(one);
+    std::tie(one.low_cell, one.high_cell) = broad_cells_of_(one.level, one.bounds);
+    auto& grid = grid_of_(one);
     for (int32 y = one.low_cell.y; y <= one.high_cell.y; ++y) {
         for (int32 z = one.low_cell.z; z <= one.high_cell.z; ++z) {
             for (int32 x = one.low_cell.x; x <= one.high_cell.x; ++x) {
-                cells_.add({x, y, z}, index);
+                grid.add({x, y, z}, index);
             }
         }
     }
@@ -302,10 +337,16 @@ auto space::leave_cells_(
     uint32 index
 ) -> void {
     const slot& one = slots_[index];
+    if (one.level == level_cell_units.size()) {
+        std::erase(oversized_, index);
+        return;
+    }
+    --count_of_(one);
+    auto& grid = grid_of_(one);
     for (int32 y = one.low_cell.y; y <= one.high_cell.y; ++y) {
         for (int32 z = one.low_cell.z; z <= one.high_cell.z; ++z) {
             for (int32 x = one.low_cell.x; x <= one.high_cell.x; ++x) {
-                cells_.remove({x, y, z}, index);
+                grid.remove({x, y, z}, index);
             }
         }
     }
@@ -333,6 +374,7 @@ auto space::add(
     one.motion         = desc.motion;
     one.matter         = desc.matter;
     one.collides_with  = desc.collides_with;
+    one.still          = desc.still;
     one.alive          = true;
     enter_cells_(index);
     mark_moved_(index);
@@ -360,13 +402,19 @@ auto space::place(
     if (!contains(body)) {
         return;
     }
-    slot& one                  = slots_[body.index];
-    one.box                    = box;
-    one.bounds                 = bounds_of(box);
-    const auto [low, high]     = broad_cells_of_(one.bounds);
-    if (low != one.low_cell || high != one.high_cell) {
+    slot& one         = slots_[body.index];
+    one.box           = box;
+    one.bounds        = bounds_of(box);
+    const uint8 level = level_of_(one.bounds);
+    if (level != one.level) {
         leave_cells_(body.index);
         enter_cells_(body.index);
+    } else if (level < level_cell_units.size()) {
+        const auto [low, high] = broad_cells_of_(level, one.bounds);
+        if (low != one.low_cell || high != one.high_cell) {
+            leave_cells_(body.index);
+            enter_cells_(body.index);
+        }
     }
     if (drift_between(one.marked_box, box) > moved_epsilon) {
         mark_moved_(body.index);
@@ -465,22 +513,42 @@ auto space::gather_(
         std::ranges::fill(seen_stamp_, 0);
         stamp_ = 1;
     }
-    const auto [low, high] = broad_cells_of_(bounds);
-    for (int32 y = low.y; y <= high.y; ++y) {
-        for (int32 z = low.z; z <= high.z; ++z) {
-            for (int32 x = low.x; x <= high.x; ++x) {
-                for (const uint32 index : cells_.bodies_in({x, y, z})) {
-                    if (seen_stamp_[index] == stamp_) {
-                        continue;
-                    }
-                    seen_stamp_[index] = stamp_;
-                    const slot& one    = slots_[index];
-                    if ((one.layer & layers) != 0 && bounds_meet(one.bounds, bounds)) {
-                        gathered_.push_back(index);
+    const auto take = [&](uint32 index) {
+        if (seen_stamp_[index] == stamp_) {
+            return;
+        }
+        seen_stamp_[index] = stamp_;
+        const slot& one    = slots_[index];
+        if ((one.layer & layers) != 0 && bounds_meet(one.bounds, bounds)) {
+            gathered_.push_back(index);
+        }
+    };
+    const auto scan = [&](const broad_grid& grid, const vec3i& low, const vec3i& high) {
+        for (int32 y = low.y; y <= high.y; ++y) {
+            for (int32 z = low.z; z <= high.z; ++z) {
+                for (int32 x = low.x; x <= high.x; ++x) {
+                    for (const uint32 index : grid.bodies_in({x, y, z})) {
+                        take(index);
                     }
                 }
             }
         }
+    };
+    for (std::size_t at = 0; at < levels_.size(); ++at) {
+        const level& one_level = levels_[at];
+        if (one_level.still_bodies + one_level.moving_bodies == 0) {
+            continue;
+        }
+        const auto [low, high] = broad_cells_of_(static_cast<uint8>(at), bounds);
+        if (one_level.still_bodies != 0) {
+            scan(one_level.still, low, high);
+        }
+        if (one_level.moving_bodies != 0) {
+            scan(one_level.moving, low, high);
+        }
+    }
+    for (const uint32 index : oversized_) {
+        take(index);
     }
 }
 
@@ -607,33 +675,53 @@ auto space::ray_through_bodies_(
         stamp_ = 1;
     }
     std::optional<query_hit> best;
-    cell_march march{from, path, broad_cell_units};
-    const auto most_cells = static_cast<uint32>(std::ceil(math::length(path) / broad_cell_units)) * 3 + 3;
-    for (uint32 visited = 0; visited < most_cells && march.entered <= 1.0f; ++visited) {
-        if (best && best->share <= march.entered) {
-            break;
+    const auto test = [&](uint32 index) {
+        if (seen_stamp_[index] == stamp_) {
+            return;
         }
-        for (const uint32 index : cells_.bodies_in(march.cell)) {
-            if (seen_stamp_[index] == stamp_) {
-                continue;
-            }
-            seen_stamp_[index] = stamp_;
-            const slot& one    = slots_[index];
-            if ((one.layer & layers) == 0 ||
-                (counts != nullptr && !(*counts)({.index = index, .generation = one.generation}))) {
-                continue;
-            }
-            const auto crossed = box_crossed(one.box, from, to);
-            if (crossed && (!best || crossed->share < best->share)) {
-                best = query_hit{
-                    .share  = crossed->share,
-                    .point  = from + path * crossed->share,
-                    .normal = crossed->normal,
-                    .body   = {.index = index, .generation = one.generation},
-                };
-            }
+        seen_stamp_[index] = stamp_;
+        const slot& one    = slots_[index];
+        if ((one.layer & layers) == 0 ||
+            (counts != nullptr && !(*counts)({.index = index, .generation = one.generation}))) {
+            return;
         }
-        march.advance();
+        const auto crossed = box_crossed(one.box, from, to);
+        if (crossed && (!best || crossed->share < best->share)) {
+            best = query_hit{
+                .share  = crossed->share,
+                .point  = from + path * crossed->share,
+                .normal = crossed->normal,
+                .body   = {.index = index, .generation = one.generation},
+            };
+        }
+    };
+    for (std::size_t at = 0; at < levels_.size(); ++at) {
+        const level& one_level = levels_[at];
+        if (one_level.still_bodies + one_level.moving_bodies == 0) {
+            continue;
+        }
+        const float32 units   = level_cell_units[at];
+        cell_march march{from, path, units};
+        const auto most_cells = static_cast<uint32>(std::ceil(math::length(path) / units)) * 3 + 3;
+        for (uint32 visited = 0; visited < most_cells && march.entered <= 1.0f; ++visited) {
+            if (best && best->share <= march.entered) {
+                break;
+            }
+            if (one_level.still_bodies != 0) {
+                for (const uint32 index : one_level.still.bodies_in(march.cell)) {
+                    test(index);
+                }
+            }
+            if (one_level.moving_bodies != 0) {
+                for (const uint32 index : one_level.moving.bodies_in(march.cell)) {
+                    test(index);
+                }
+            }
+            march.advance();
+        }
+    }
+    for (const uint32 index : oversized_) {
+        test(index);
     }
     return best;
 }

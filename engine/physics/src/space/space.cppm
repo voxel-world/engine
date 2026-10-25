@@ -85,6 +85,7 @@ struct body_desc final {
     body_motion motion       = body_motion::fixed;
     body_matter matter       = {};
     layer_mask collides_with = 0;
+    bool still               = false;
 };
 
 class solver;
@@ -115,7 +116,8 @@ struct body_contact final {
 
 class space final {
 public:
-    static constexpr float32 broad_cell_units = 64.0f;
+    // см. docs/physics-plan.md#уровни-и-неподвижные-тела
+    static constexpr std::array<float32, 3> level_cell_units{64.0f, 256.0f, 1024.0f};
     static constexpr uint32 most_sweep_steps  = 4096;
     static constexpr uint32 sweep_refinements = 10;
 
@@ -203,6 +205,8 @@ private:
         spatial::aabb bounds;
         vec3i low_cell{0, 0, 0};
         vec3i high_cell{-1, -1, -1};
+        uint8 level       = 0;
+        bool still        = false;
         layer_mask layer  = 0;
         uint64 owner      = 0;
         uint32 generation = 0;
@@ -229,7 +233,18 @@ private:
     ) const -> bool;
     auto mark_moved_(uint32 index) -> void;
     auto clear_moved_() -> void;
-    [[nodiscard]] auto broad_cells_of_(const spatial::aabb& bounds) const -> std::pair<vec3i, vec3i>;
+    struct level final {
+        broad_grid still;
+        broad_grid moving;
+        uint32 still_bodies  = 0;
+        uint32 moving_bodies = 0;
+    };
+
+    [[nodiscard]] static auto level_of_(const spatial::aabb& bounds) -> uint8;
+    [[nodiscard]] static auto broad_cells_of_(uint8 level, const spatial::aabb& bounds)
+        -> std::pair<vec3i, vec3i>;
+    [[nodiscard]] auto grid_of_(const slot& one) -> broad_grid&;
+    [[nodiscard]] auto count_of_(const slot& one) -> uint32&;
     auto enter_cells_(uint32 index) -> void;
     auto leave_cells_(uint32 index) -> void;
     auto gather_(const spatial::aabb& bounds, layer_mask layers) const -> void;
@@ -253,7 +268,8 @@ private:
 
     std::vector<slot> slots_;
     std::vector<uint32> free_slots_;
-    broad_grid cells_;
+    std::array<level, level_cell_units.size()> levels_;
+    std::vector<uint32> oversized_;
     std::size_t alive_count_ = 0;
     std::vector<uint32> moved_;
     mutable std::vector<uint32> seen_stamp_;
