@@ -25,6 +25,16 @@ struct dodge_tuning final {
     float32 roll_dive_lift           = 1.5f;
     float32 roll_height_rise_seconds = 0.02f;
     float32 roll_height_fall_seconds = 0.06f;
+    // см. docs/ENGINE.md#высота-переката
+    std::array<float32, 49> roll_floor{
+        0.00f, -0.38f, -1.14f, -2.33f, -3.45f, -3.74f, -3.83f, -3.82f,
+        -3.79f, -3.69f, -3.54f, -3.34f, -3.07f, -5.65f, -10.39f, -13.83f,
+        -15.82f, -19.24f, -22.43f, -24.13f, -25.61f, -26.86f, -26.55f, -24.83f,
+        -21.91f, -18.06f, -13.55f, -9.79f, -7.31f, -5.73f, -4.04f, -2.33f,
+        -0.67f, -0.30f, -0.12f, -0.06f, -0.10f, -0.24f, -0.37f, -0.42f,
+        -0.40f, -0.33f, -0.23f, -0.12f, -0.03f, -0.14f, -0.16f, -0.15f,
+        -0.14f,
+    };
     dodge_kind dodge                 = dodge_kind::roll;
     float32 dash_distance            = 75.0f;
     float32 dash_seconds             = 0.25f;
@@ -32,6 +42,8 @@ struct dodge_tuning final {
     uint32 dodge_charges             = 1;
     float32 dodge_recharge_seconds   = 1.2f;
 };
+
+[[nodiscard]] auto floor_at(std::span<const float32> floor, float32 position) -> float32;
 
 struct dodge_component final {
     [[nodiscard]] auto is_dodging() const -> bool {

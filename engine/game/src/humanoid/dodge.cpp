@@ -70,6 +70,20 @@ auto dodge_trigger(dodge_kind kind) -> std::string_view {
 
 }  // namespace
 
+auto floor_at(std::span<const float32> floor, float32 position) -> float32 {
+    if (floor.empty()) {
+        return 0.0f;
+    }
+    const float32 last = static_cast<float32>(floor.size() - 1);
+    const float32 at   = math::clamp(position, 0.0f, last);
+    const auto below   = static_cast<std::size_t>(at);
+    if (below + 1 >= floor.size()) {
+        return floor.back();
+    }
+    const float32 share = at - static_cast<float32>(below);
+    return floor[below] + (floor[below + 1] - floor[below]) * share;
+}
+
 dodge_system::dodge_system(
     ecs::world& w
 )
@@ -206,7 +220,8 @@ auto dodge_system::update(
                 const quat turn{std::sin(half), 0.0f, 0.0f, std::cos(half)};
                 const vec3f pivot{0.0f, tuning_.roll_pivot_height, 0.0f};
                 const vec3f swung = pivot - turned(turn, pivot);
-                const float32 rest_on_ground = -(swung.y + bodies.lowest_point(body, turn));
+                const float32 ticks_in = state.elapsed_ / ecs::world::tick_seconds;
+                const float32 rest_on_ground = -(swung.y + floor_at(tuning_.roll_floor, ticks_in));
                 const float32 target = rest_on_ground + roll_lift(tuning_, state.elapsed_);
                 state.roll_height_ += (target - state.roll_height_) *
                     roll_height_follow(tuning_, target > state.roll_height_, delta_time);

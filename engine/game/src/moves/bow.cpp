@@ -360,7 +360,8 @@ auto bow_moves_system::cast_(
         const vec3f swung    = pivot - turned(turn, pivot);
         orders.tumble        = turn;
         orders.tumble_offset = swung;
-        orders.lift          = -(swung.y + world_->system<humanoid_system>().lowest_point(body, turn)) +
+        const auto steps     = static_cast<float32>(tuning_.backstep_floor.size() - 1);
+        orders.lift          = -(swung.y + floor_at(tuning_.backstep_floor, rolled * steps)) +
             tuning_.backstep_hop_height * std::sin(std::numbers::pi_v<float32> * rolled);
     }
 

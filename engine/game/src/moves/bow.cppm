@@ -59,6 +59,13 @@ struct bow_tuning final {
     float32 backstep_recovery_seconds    = 0.1f;
     float32 backstep_pivot_height        = 13.0f;
     float32 backstep_hop_height          = 6.0f;
+    std::array<float32, 37> backstep_floor{
+        0.00f, -2.62f, -4.22f, -4.65f, -5.18f, -5.95f, -7.08f, -10.47f,
+        -14.46f, -19.69f, -23.70f, -26.33f, -27.51f, -27.26f, -26.09f, -25.42f,
+        -23.73f, -21.03f, -17.97f, -16.07f, -13.95f, -11.48f, -8.94f, -7.14f,
+        -6.10f, -5.01f, -3.91f, -2.85f, -1.86f, -0.95f, -0.15f, 0.53f,
+        0.99f, 1.16f, 1.04f, 0.71f, 0.42f,
+    };
     float32 backstep_multiplier          = 1.0f;
     float32 backstep_cost                = 15.0f;
     float32 backstep_cooldown_seconds    = 8.0f;

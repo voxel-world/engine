@@ -189,7 +189,83 @@ private:
     }
 };
 
+auto pose_lowest_point(const archer& a) -> float32 {
+    float32 lowest = std::numeric_limits<float32>::max();
+    for (const ecs::entity part : a.state().body().get_parts()) {
+        if (!part.is_valid() || !a.world.has<ecs::model_component>(part)) {
+            continue;
+        }
+        const auto& model = a.world.get<ecs::model_component>(part).get_model();
+        if (!model) {
+            continue;
+        }
+        const float32 unit = static_cast<float32>(model->world_units_per_voxel());
+        const vec3i size   = model->size();
+        const vec3f low    = model->pivot() * -unit;
+        const vec3f high   = vec3f{static_cast<float32>(size.x), static_cast<float32>(size.y),
+                                   static_cast<float32>(size.z)} * unit + low;
+        const mat4f placed = a.world.get<ecs::transform_component>(part).get_world_matrix();
+        for (const float32 x : {low.x, high.x}) {
+            for (const float32 y : {low.y, high.y}) {
+                for (const float32 z : {low.z, high.z}) {
+                    lowest = std::min(lowest, (placed * vec3f{x, y, z}).y);
+                }
+            }
+        }
+    }
+    return lowest - a.world.get<ecs::transform_component>(a.player).get_position().y;
+}
+
 }  // namespace
+
+// см. docs/ENGINE.md#высота-переката
+TEST_CASE("a roll from a stand and from a run keeps the body at the ground", "[game][dodge]") {
+    for (const bool running : {false, true}) {
+        archer a{true};
+        if (running) {
+            a.mapper().key(keys::W, true);
+            a.run_for(0.5F);
+        }
+        a.mapper().key(keys::LEFT_SHIFT, true);
+        a.tick();
+        a.mapper().key(keys::LEFT_SHIFT, false);
+        REQUIRE(a.state().dodge().is_rolling());
+
+        float32 lowest  = std::numeric_limits<float32>::max();
+        float32 highest = std::numeric_limits<float32>::lowest();
+        while (a.state().dodge().is_dodging()) {
+            a.tick();
+            lowest  = std::min(lowest, pose_lowest_point(a));
+            highest = std::max(highest, pose_lowest_point(a));
+        }
+        a.mapper().key(keys::W, false);
+        INFO("running " << running << ": " << lowest << " .. " << highest);
+        CHECK(lowest > -1.5F);
+        CHECK(lowest < 0.5F);
+        CHECK(highest < 5.0F);
+    }
+}
+
+TEST_CASE("the backstep keeps the body at the ground and lifts it no higher than its hop", "[game][ability]") {
+    archer a{true};
+    a.tap(keys::R);
+    for (int32 tick = 0; tick < 60 && a.state().bow().get_ability() != game::bow_ability::backstep; ++tick) {
+        a.tick();
+    }
+    REQUIRE(a.state().bow().get_ability() == game::bow_ability::backstep);
+
+    float32 lowest  = std::numeric_limits<float32>::max();
+    float32 highest = std::numeric_limits<float32>::lowest();
+    while (a.state().bow().get_ability() == game::bow_ability::backstep) {
+        a.tick();
+        lowest  = std::min(lowest, pose_lowest_point(a));
+        highest = std::max(highest, pose_lowest_point(a));
+    }
+    INFO(lowest << " .. " << highest);
+    CHECK(lowest > -1.5F);
+    CHECK(lowest < 0.5F);
+    CHECK(highest < a.world.system<game::bow_moves_system>().tuning().backstep_hop_height + 1.0F);
+}
 
 TEST_CASE("the bow and the sword with the shield take each other's place", "[game][bow]") {
     archer a;

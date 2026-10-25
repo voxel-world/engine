@@ -385,9 +385,6 @@ public:
     // см. docs/ENGINE.md#толпа
     auto keep_watch(ecs::entity fighter, bool watchful) -> void;
 
-    [[nodiscard]] auto lowest_point(const humanoid_component& state, const quat& turn) const
-        -> float32;
-
     [[nodiscard]] auto tuning() -> humanoid_tuning& {
         return tuning_;
     }

@@ -511,40 +511,6 @@ auto humanoid_system::keep_watch(
     }
 }
 
-auto humanoid_system::lowest_point(
-    const humanoid_component& state, const quat& turn
-) const -> float32 {
-    float32 lowest = std::numeric_limits<float32>::max();
-    for (const ecs::entity part : state.get_parts()) {
-        if (!part.is_valid() || !world_->has<ecs::model_component>(part)) {
-            continue;
-        }
-        const auto& model = world_->get<ecs::model_component>(part).get_model();
-        if (!model) {
-            continue;
-        }
-
-        const auto& placed  = world_->get<ecs::transform_component>(part);
-        const float32 unit  = static_cast<float32>(model->world_units_per_voxel());
-        const vec3i size    = model->size();
-        const vec3f low     = model->pivot() * -unit;
-        const vec3f high    = vec3f{static_cast<float32>(size.x), static_cast<float32>(size.y),
-                                    static_cast<float32>(size.z)} * unit + low;
-        const vec3f& scale  = placed.get_scale();
-
-        for (const float32 x : {low.x, high.x}) {
-            for (const float32 y : {low.y, high.y}) {
-                for (const float32 z : {low.z, high.z}) {
-                    const vec3f corner{x * scale.x, y * scale.y, z * scale.z};
-                    const vec3f in_pose = placed.get_position() + turned(placed.get_rotation(), corner);
-                    lowest = std::min(lowest, turned(turn, in_pose).y);
-                }
-            }
-        }
-    }
-    return lowest == std::numeric_limits<float32>::max() ? 0.0f : lowest;
-}
-
 auto humanoid_system::turn_head_(
     ecs::entity ent, humanoid_component& state, const vec3f& look, float32 delta_time
 ) const -> void {
