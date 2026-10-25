@@ -1159,7 +1159,8 @@ auto brain_system::steer_(
 auto brain_system::choose_skill_(
     ecs::entity ent, brain_component& mind, brain_wish& wish, float32 delta_time
 ) const -> void {
-    mind.skill_wait_    = std::max(mind.skill_wait_ - delta_time, 0.0f);
+    mind.skill_wait_      = std::max(mind.skill_wait_ - delta_time, 0.0f);
+    mind.dodge_rest_left_ = std::max(mind.dodge_rest_left_ - delta_time, 0.0f);
     const auto& profile = mind.profile_;
     const auto* self    = place_of_(ent);
     const auto* target  = place_of_(mind.target_);
@@ -1195,7 +1196,8 @@ auto brain_system::choose_skill_(
         const bool dodges = skill.ability == dodge_skill;
         std::optional<ability_slot> slot;
         if (dodges) {
-            if (dodge == nullptr || dodge->is_mid_dodge() || dodge->get_dodge_charges() == 0) {
+            if (dodge == nullptr || dodge->is_mid_dodge() || dodge->get_dodge_charges() == 0 ||
+                mind.dodge_rest_left_ > 0.0f) {
                 continue;
             }
         } else {
@@ -1263,6 +1265,7 @@ auto brain_system::choose_skill_(
                 });
                 break;
             }
+            // см. docs/ENGINE.md#уклонение-мозга
             case skill_cue::blow_coming:
             case skill_cue::heavy_coming: {
                 const bool heavy_only = skill.cue == skill_cue::heavy_coming;
@@ -1272,10 +1275,17 @@ auto brain_system::choose_skill_(
                     }
                     const threat danger = threat_from_(*self, other, profile);
                     const auto* sword   = world_->try_get<sword_moves_component>(other.fighter);
+                    const auto* bow     = world_->try_get<bow_moves_component>(other.fighter);
                     const bool warns    = sword != nullptr && sword->is_warning() &&
                         flat_distance(self->position, other.position) <= profile.threat_range;
                     const bool heavy    = danger.kind == threat_kind::charge || warns;
-                    if (heavy || (!heavy_only && danger.kind != threat_kind::none)) {
+                    const bool loosing  = danger.kind != threat_kind::shot ||
+                        (bow != nullptr && bow->get_bow_phase() == bow_phase::holding);
+                    if (!(heavy || (!heavy_only && danger.kind != threat_kind::none && loosing))) {
+                        return;
+                    }
+                    const uint32 id = danger.id != 0 ? danger.id : sword->get_swing_count() + 1;
+                    if (share_of(id, ent.index) < profile.dodge_share) {
                         about = &other;
                         holds = true;
                     }
@@ -1297,7 +1307,8 @@ auto brain_system::choose_skill_(
             mind.combo_owed_ = false;
         }
         if (dodges) {
-            wish.dodge_from = about->position;
+            wish.dodge_from       = about->position;
+            mind.dodge_rest_left_ = profile.dodge_rest_seconds;
         } else {
             wish.go_to.reset();
             wish.face = about->position - self->position;

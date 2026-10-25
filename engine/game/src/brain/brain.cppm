@@ -98,6 +98,8 @@ struct brain_profile final {
     uint32 combo_every           = 2;
     float32 threat_range         = 70.0f;
     float32 guard_share          = 0.6f;
+    float32 dodge_share          = 0.3f;
+    float32 dodge_rest_seconds   = 4.0f;
     float32 react_seconds        = 0.12f;
     float32 strike_linger_seconds = 0.6f;
     float32 shot_linger_seconds  = 0.9f;
@@ -304,6 +306,7 @@ private:
     float32 token_rest_       = 0.0f;
     float32 token_wait_       = 0.0f;
     float32 charge_left_      = 0.0f;
+    float32 dodge_rest_left_  = 0.0f;
     float32 skill_wait_       = 0.0f;
     uint32 skills_used_       = 0;
     int32 ring_slot_          = -1;

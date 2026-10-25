@@ -978,6 +978,52 @@ TEST_CASE("an archer chased by a skeleton looses every arrow at it, not where it
     CHECK(astray == 0);
 }
 
+// см. docs/ENGINE.md#уклонение-мозга
+TEST_CASE("allies dodge now and then to escape a blow, not at every threat", "[game][crowd][brain]") {
+    yard place;
+    auto& w        = place.world;
+    auto& fighters = w.system<game::fighter_system>();
+    auto& brains   = w.system<game::brain_system>();
+    settle_flat_ground(place);
+
+    std::array<ecs::entity, 2> allies{};
+    for (std::size_t at = 0; at < allies.size(); ++at) {
+        const bool archer = at == 1;
+        allies[at]        = fighters.spawn();
+        fighters.become(allies[at], archer ? game::class_kind::archer : game::class_kind::warrior);
+        w.system<game::combat_system>().resize(allies[at], 100000);
+        stand_facing(w, allies[at], {archer ? 40.0F : -40.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+        brains.grant(allies[at], {
+            .behavior      = archer ? game::brain_behavior::ranged : game::brain_behavior::melee,
+            .charges_heavy = !archer,
+            .skills        = archer ? game::archer_skills() : game::warrior_skills(),
+        });
+    }
+    const std::array<vec2f, 3> foes{vec2f{-60.0F, 140.0F}, vec2f{60.0F, 140.0F}, vec2f{0.0F, 260.0F}};
+    for (std::size_t at = 0; at < foes.size(); ++at) {
+        const auto skeleton = fighters.spawn(at == 2 ? game::skeleton_archer_recipe : game::skeleton_recipe);
+        w.system<game::combat_system>().resize(skeleton, 100000);
+        stand_facing(w, skeleton, foes[at], {0.0F, 0.0F, -1.0F});
+        brains.grant(skeleton, {.behavior = at == 2 ? game::brain_behavior::ranged : game::brain_behavior::melee});
+    }
+
+    constexpr float32 fight_seconds = 40.0F;
+    for (int32 tick = 0; tick < static_cast<int32>(fight_seconds * 60.0F); ++tick) {
+        w.step();
+    }
+    const float32 rest = w.get<game::brain_component>(allies[0]).get_profile().dodge_rest_seconds;
+    uint32 all_dodges  = 0;
+    for (const ecs::entity ally : allies) {
+        const uint32 dodges = game::fighter_view{w, ally}.dodge().get_dodge_count();
+        INFO("dodges " << dodges);
+        CHECK(static_cast<float32>(dodges) <= fight_seconds / rest + 1.0F);
+        all_dodges += dodges;
+    }
+    INFO("all dodges " << all_dodges);
+    CHECK(all_dodges >= 1);
+    CHECK(all_dodges <= 6);
+}
+
 TEST_CASE("a skeleton given the warrior's list presses nothing its moves do not hold", "[game][crowd][brain]") {
     yard place;
     auto& w = place.world;
