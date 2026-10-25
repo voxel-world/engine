@@ -502,10 +502,7 @@ auto space::set_layer(
     }
 }
 
-auto space::gather_(
-    const spatial::aabb& bounds, layer_mask layers
-) const -> void {
-    gathered_.clear();
+auto space::fresh_stamp_() const -> void {
     if (seen_stamp_.size() < slots_.size()) {
         seen_stamp_.resize(slots_.size(), 0);
     }
@@ -513,6 +510,48 @@ auto space::gather_(
         std::ranges::fill(seen_stamp_, 0);
         stamp_ = 1;
     }
+}
+
+template <typename Visit>
+auto space::march_levels_(
+    const vec3f& from, const vec3f& to, const query_hit* const& best, Visit&& visit
+) const -> void {
+    const vec3f path = to - from;
+    for (std::size_t at = 0; at < levels_.size(); ++at) {
+        const level& one_level = levels_[at];
+        if (one_level.still_bodies + one_level.moving_bodies == 0) {
+            continue;
+        }
+        const float32 units   = level_cell_units[at];
+        cell_march march{from, path, units};
+        const auto most_cells = static_cast<uint32>(std::ceil(math::length(path) / units)) * 3 + 3;
+        for (uint32 visited = 0; visited < most_cells && march.entered <= 1.0f; ++visited) {
+            if (best != nullptr && best->share <= march.entered) {
+                break;
+            }
+            if (one_level.still_bodies != 0) {
+                for (const uint32 index : one_level.still.bodies_in(march.cell)) {
+                    visit(index);
+                }
+            }
+            if (one_level.moving_bodies != 0) {
+                for (const uint32 index : one_level.moving.bodies_in(march.cell)) {
+                    visit(index);
+                }
+            }
+            march.advance();
+        }
+    }
+    for (const uint32 index : oversized_) {
+        visit(index);
+    }
+}
+
+auto space::gather_(
+    const spatial::aabb& bounds, layer_mask layers
+) const -> void {
+    gathered_.clear();
+    fresh_stamp_();
     const auto take = [&](uint32 index) {
         if (seen_stamp_[index] == stamp_) {
             return;
@@ -667,14 +706,9 @@ auto space::ray_through_bodies_(
         return std::nullopt;
     }
     const vec3f path = to - from;
-    if (seen_stamp_.size() < slots_.size()) {
-        seen_stamp_.resize(slots_.size(), 0);
-    }
-    if (++stamp_ == 0) {
-        std::ranges::fill(seen_stamp_, 0);
-        stamp_ = 1;
-    }
+    fresh_stamp_();
     std::optional<query_hit> best;
+    const query_hit* nearest = nullptr;
     const auto test = [&](uint32 index) {
         if (seen_stamp_[index] == stamp_) {
             return;
@@ -693,37 +727,33 @@ auto space::ray_through_bodies_(
                 .normal = crossed->normal,
                 .body   = {.index = index, .generation = one.generation},
             };
+            nearest = &*best;
         }
     };
-    for (std::size_t at = 0; at < levels_.size(); ++at) {
-        const level& one_level = levels_[at];
-        if (one_level.still_bodies + one_level.moving_bodies == 0) {
-            continue;
-        }
-        const float32 units   = level_cell_units[at];
-        cell_march march{from, path, units};
-        const auto most_cells = static_cast<uint32>(std::ceil(math::length(path) / units)) * 3 + 3;
-        for (uint32 visited = 0; visited < most_cells && march.entered <= 1.0f; ++visited) {
-            if (best && best->share <= march.entered) {
-                break;
-            }
-            if (one_level.still_bodies != 0) {
-                for (const uint32 index : one_level.still.bodies_in(march.cell)) {
-                    test(index);
-                }
-            }
-            if (one_level.moving_bodies != 0) {
-                for (const uint32 index : one_level.moving.bodies_in(march.cell)) {
-                    test(index);
-                }
-            }
-            march.advance();
-        }
-    }
-    for (const uint32 index : oversized_) {
-        test(index);
-    }
+    march_levels_(from, to, nearest, test);
     return best;
+}
+
+// см. docs/physics-plan.md#уровни-и-неподвижные-тела
+auto space::bodies_along(
+    const vec3f& from, const vec3f& to, layer_mask layers, std::vector<body_id>& out
+) const -> void {
+    out.clear();
+    if (layers == 0) {
+        return;
+    }
+    fresh_stamp_();
+    const query_hit* none = nullptr;
+    march_levels_(from, to, none, [&](uint32 index) {
+        if (seen_stamp_[index] == stamp_) {
+            return;
+        }
+        seen_stamp_[index] = stamp_;
+        const slot& one    = slots_[index];
+        if ((one.layer & layers) != 0 && box_crossed(one.box, from, to)) {
+            out.push_back({.index = index, .generation = one.generation});
+        }
+    });
 }
 
 auto space::cast_ray(

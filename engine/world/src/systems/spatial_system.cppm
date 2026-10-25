@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import vw.physics;
 import :components;
 import :grid;
 import :spatial;
@@ -82,9 +83,18 @@ private:
                                              const transform_component& transform_comp)
         -> spatial::aabb;
     static auto expand_aabb_for_fat(const spatial::aabb& bounds) -> spatial::aabb;
+    auto place_shape_(
+        entity ent, const spatial_component& spatial, const transform_component& transform_comp,
+        const model_component* model, const collider_box* collider
+    ) -> void;
+    [[nodiscard]] auto shape_body_(entity ent) const -> physics::body_id;
+    auto gather_entities_(std::vector<entity>& out) const -> void;
 
     world* world_;
     dynamic_aabb_tree tree_;
+    physics::space shapes_;
+    std::vector<physics::body_id> shape_of_;
+    mutable std::vector<physics::body_id> found_;
 };
 
 }  // namespace vw::ecs

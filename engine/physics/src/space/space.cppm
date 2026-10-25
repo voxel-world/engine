@@ -183,6 +183,10 @@ public:
         const voxel_field* voxels, const vec3f& from, const vec3f& to, layer_mask layers, const body_filter& counts
     ) const -> std::optional<query_hit>;
 
+    auto bodies_along(
+        const vec3f& from, const vec3f& to, layer_mask layers, std::vector<body_id>& out
+    ) const -> void;
+
     [[nodiscard]] auto sweep(
         const voxel_field* voxels, const oriented_box& box, const vec3f& motion, layer_mask layers,
         body_id ignored = {}
@@ -248,6 +252,11 @@ private:
     auto enter_cells_(uint32 index) -> void;
     auto leave_cells_(uint32 index) -> void;
     auto gather_(const spatial::aabb& bounds, layer_mask layers) const -> void;
+    auto fresh_stamp_() const -> void;
+    template <typename Visit>
+    auto march_levels_(
+        const vec3f& from, const vec3f& to, const query_hit* const& best, Visit&& visit
+    ) const -> void;
     [[nodiscard]] auto touches_voxels_(
         const voxel_field& voxels, const oriented_box& box, const cell_overlap& meeting
     ) const -> std::optional<vec3i>;

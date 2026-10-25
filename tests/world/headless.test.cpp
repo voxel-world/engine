@@ -233,6 +233,74 @@ TEST_CASE("removing a model is reported as a model change", "[world]") {
     REQUIRE(std::ranges::contains(w.changed<model_component>(), ent));
 }
 
+// см. docs/world.md#фигуры-в-пространстве
+TEST_CASE("picking through shapes finds the voxel a check of every model finds", "[world]") {
+    world w;
+    auto& models = w.resource<asset::model_registry>();
+
+    std::vector<entity> all;
+    for (int32 index = 0; index < 6; ++index) {
+        all.push_back(make_cube(w, models, std::format("cube{}", index).c_str()));
+    }
+    auto& placing = w.system<transform_system>();
+    placing.modify(all[1]).set_position(vec3f{6.0F, 1.0F, 3.0F});
+    placing.modify(all[1]).set_rotation(math::quat_look_y(vec3f{1.0F, 0.0F, 1.0F}));
+    placing.modify(all[2]).set_position(vec3f{-5.0F, 2.0F, 8.0F});
+    placing.modify(all[2]).set_scale(vec3f{3.0F, 1.0F, 2.0F});
+    placing.modify(all[3]).set_position(vec3f{2.0F, -3.0F, 14.0F});
+    placing.modify(all[3]).set_rotation(math::quat_look_y(vec3f{-1.0F, 0.0F, 2.0F}));
+    w.modify(all[3]).with<hierarchy_component>();
+    w.modify(all[4]).with<hierarchy_component>();
+    w.system<hierarchy_system>().modify(all[4]).set_parent(all[3]);
+    placing.modify(all[4]).set_position(vec3f{0.0F, 4.0F, 0.0F});
+    placing.modify(all[5]).set_position(vec3f{300.0F, 0.0F, 300.0F});
+    placing.modify(all[5]).set_scale(vec3f{100.0F, 100.0F, 100.0F});
+    w.step();
+
+    auto& spatial = w.system<spatial_system>();
+    std::vector<entity> candidates;
+    std::mt19937 dice{5U};
+    std::uniform_real_distribution<float32> spread{-12.0F, 24.0F};
+    uint32 hits = 0;
+    for (int32 shot = 0; shot < 400; ++shot) {
+        const vec3f from{spread(dice), spread(dice), -40.0F};
+        const vec3f to{spread(dice) * 20.0F, spread(dice), 700.0F};
+        const spatial::ray ray{from, to};
+        const auto picked   = spatial.voxel_ray_cast(ray, candidates);
+        const auto expected = spatial.closest_voxel_hit(ray, all);
+        REQUIRE(picked.has_value() == expected.has_value());
+        if (picked) {
+            ++hits;
+            CHECK(picked->ent == expected->ent);
+            CHECK(picked->voxel_pos == expected->voxel_pos);
+        }
+    }
+    CHECK(hits > 50);
+}
+
+TEST_CASE("a moved model is picked where it went, and a destroyed one is not picked", "[world]") {
+    world w;
+    auto& models = w.resource<asset::model_registry>();
+
+    const auto cube = make_cube(w, models, "cube");
+    w.step();
+    const spatial::ray there{vec3f{2.0F, 2.0F, -10.0F}, vec3f{2.0F, 2.0F, 30.0F}};
+    const spatial::ray here{vec3f{502.0F, 2.0F, -10.0F}, vec3f{502.0F, 2.0F, 30.0F}};
+    std::vector<entity> candidates;
+    REQUIRE(w.system<spatial_system>().voxel_ray_cast(there, candidates));
+
+    w.system<transform_system>().modify(cube).set_position(vec3f{500.0F, 0.0F, 0.0F});
+    w.step();
+    CHECK_FALSE(w.system<spatial_system>().voxel_ray_cast(there, candidates));
+    const auto moved = w.system<spatial_system>().voxel_ray_cast(here, candidates);
+    REQUIRE(moved);
+    CHECK(moved->ent == cube);
+
+    w.destroy(cube);
+    w.step();
+    CHECK_FALSE(w.system<spatial_system>().voxel_ray_cast(here, candidates));
+}
+
 TEST_CASE("a hidden model lets the picking ray through", "[world]") {
     world w;
     auto& models = w.resource<asset::model_registry>();

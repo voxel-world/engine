@@ -262,6 +262,27 @@ TEST_CASE("a body that grows past its cell is still found, and a removed huge bo
     CHECK_FALSE(bodies.cast_ray(nullptr, {-5000.0F, 0.0F, 0.0F}, {5000.0F, 0.0F, 0.0F}, items));
 }
 
+TEST_CASE("bodies along a segment are every body it crosses on any level, once each", "[physics][space]") {
+    physics::space bodies;
+    const auto stone = bodies.add({.box = cube({0.0F, 0.0F, 100.0F}, 4.0F), .layer = items});
+    const auto crate = bodies.add({.box = cube({0.0F, 0.0F, 300.0F}, 100.0F), .layer = items});
+    const auto chunk = bodies.add({.box = cube({0.0F, 0.0F, 1200.0F}, 512.0F), .layer = items, .still = true});
+    const auto aside = bodies.add({.box = cube({200.0F, 0.0F, 100.0F}, 4.0F), .layer = items});
+    const auto other = bodies.add({.box = cube({0.0F, 0.0F, 200.0F}, 4.0F), .layer = creatures});
+
+    std::vector<physics::body_id> along;
+    bodies.bodies_along({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 2000.0F}, items, along);
+    CHECK(along.size() == 3);
+    CHECK(std::ranges::contains(along, stone));
+    CHECK(std::ranges::contains(along, crate));
+    CHECK(std::ranges::contains(along, chunk));
+    CHECK_FALSE(std::ranges::contains(along, aside));
+    CHECK_FALSE(std::ranges::contains(along, other));
+
+    bodies.bodies_along({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 150.0F}, items, along);
+    CHECK(along == std::vector{stone});
+}
+
 TEST_CASE("broad phase cost against a plain scan", "[.physics_measure]") {
     for (const uint32 count : {300U, 3000U}) {
         physics::space bodies;

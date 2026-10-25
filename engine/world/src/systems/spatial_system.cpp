@@ -4,6 +4,54 @@ import std;
 import vw.core;
 
 namespace vw::ecs {
+namespace {
+
+constexpr spatial_layer_mask still_layers = spatial_layer::terrain | spatial_layer::fixture;
+
+auto owner_of(entity ent) -> uint64 {
+    return (static_cast<uint64>(ent.generation) << 32U) | ent.index;
+}
+
+auto entity_of(uint64 owner) -> entity {
+    return {
+        .index      = static_cast<uint32>(owner & 0xFFFFFFFFULL),
+        .generation = static_cast<uint32>(owner >> 32U),
+    };
+}
+
+auto box_of_model(const model_component& model, const transform_component& placed)
+    -> physics::oriented_box {
+    const mat4f matrix = model_matrix(placed, model);
+    const vec3i size   = model.size();
+    const vec3f middle{
+        static_cast<float32>(size.x) * 0.5f, static_cast<float32>(size.y) * 0.5f,
+        static_cast<float32>(size.z) * 0.5f
+    };
+    physics::oriented_box box;
+    box.center = matrix * middle;
+    for (int32 column = 0; column < 3; ++column) {
+        const vec3f edge{matrix[0, column], matrix[1, column], matrix[2, column]};
+        const float32 stretch = math::length(edge);
+        const float32 half    = column == 0 ? middle.x : column == 1 ? middle.y : middle.z;
+        if (stretch > math::epsilon) {
+            box.axes[static_cast<std::size_t>(column)] = edge / stretch;
+        }
+        (column == 0 ? box.half.x : column == 1 ? box.half.y : box.half.z) = half * stretch;
+    }
+    return box;
+}
+
+auto box_of_collider(const collider_box& body, const transform_component& placed)
+    -> physics::oriented_box {
+    physics::oriented_box box;
+    box.axes   = physics::axes_of(placed.get_rotation());
+    box.center = placed.get_position() + box.axes[0] * body.position.x +
+        box.axes[1] * body.position.y + box.axes[2] * body.position.z;
+    box.half   = body.size * 0.5f;
+    return box;
+}
+
+}  // namespace
 
 spatial_system::spatial_system(
     world& w
@@ -25,6 +73,9 @@ auto spatial_system::spatial_modifier::set_layer(
 ) -> spatial_modifier& {
     if (auto* spatial = system_->world_->registry().try_get<spatial_component>(entity_)) {
         spatial->layer_ = layer;
+        if (const auto shape = system_->shape_body_(entity_); shape.is_valid()) {
+            system_->shapes_.set_layer(shape, layer);
+        }
     }
     return *this;
 }
@@ -69,6 +120,10 @@ auto spatial_system::update_entity(
 
     const bool bounds_changed =  //
         spatial.bounds_.min != new_bounds.min || spatial.bounds_.max != new_bounds.max;
+    if (bounds_changed || !shape_body_(ent).is_valid()) {
+        spatial.bounds_ = new_bounds;
+        place_shape_(ent, spatial, transform_comp, model, collider);
+    }
 
     if (bounds_changed) {
         const bool needs_tree_update = spatial.dirty_ || new_bounds.min.x < spatial.fat_bounds_.min.x ||
@@ -199,22 +254,75 @@ auto spatial_system::query_all_any(
     std::sort(result_out.begin(), result_out.end());
 }
 
+// см. docs/world.md#фигуры-в-пространстве
 auto spatial_system::query_all(
     const spatial::ray& r, std::vector<entity>& result_out, spatial_layer_mask layer_mask
 ) const -> void {
-    tree_.query_all(r, result_out, layer_mask);
+    shapes_.bodies_along(r.start, r.end, static_cast<physics::layer_mask>(layer_mask), found_);
+    gather_entities_(result_out);
 }
 
 auto spatial_system::query_all(
     const spatial::aabb& bounds, std::vector<entity>& result_out, spatial_layer_mask layer_mask
 ) const -> void {
-    tree_.query_all(bounds, result_out, layer_mask);
+    const auto box = physics::upright_box(bounds.min, bounds.max);
+    static_cast<void>(
+        shapes_.overlap(nullptr, box, static_cast<physics::layer_mask>(layer_mask), found_)
+    );
+    gather_entities_(result_out);
+}
+
+auto spatial_system::gather_entities_(
+    std::vector<entity>& out
+) const -> void {
+    out.clear();
+    for (const physics::body_id body : found_) {
+        out.push_back(entity_of(shapes_.owner_of(body)));
+    }
+}
+
+auto spatial_system::shape_body_(
+    entity ent
+) const -> physics::body_id {
+    if (ent.index >= shape_of_.size()) {
+        return {};
+    }
+    const physics::body_id body = shape_of_[ent.index];
+    const bool ours = shapes_.contains(body) && shapes_.owner_of(body) == owner_of(ent);
+    return ours ? body : physics::body_id{};
+}
+
+auto spatial_system::place_shape_(
+    entity ent, const spatial_component& spatial, const transform_component& transform_comp,
+    const model_component* model, const collider_box* collider
+) -> void {
+    const physics::oriented_box box = model != nullptr && collider != nullptr
+        ? physics::upright_box(spatial.bounds_.min, spatial.bounds_.max)
+        : model != nullptr ? box_of_model(*model, transform_comp)
+                           : box_of_collider(*collider, transform_comp);
+    if (const auto shape = shape_body_(ent); shape.is_valid()) {
+        shapes_.place(shape, box);
+        shapes_.set_layer(shape, static_cast<physics::layer_mask>(spatial.layer_));
+        return;
+    }
+    if (shape_of_.size() <= ent.index) {
+        shape_of_.resize(static_cast<std::size_t>(ent.index) + 1);
+    }
+    shape_of_[ent.index] = shapes_.add({
+        .box   = box,
+        .layer = static_cast<physics::layer_mask>(spatial.layer_),
+        .owner = owner_of(ent),
+        .still = (spatial.layer_ & still_layers) != 0,
+    });
 }
 
 auto spatial_system::cleanup(
     entity ent
 ) -> void {
     tree_.remove(ent);
+    if (const auto shape = shape_body_(ent); shape.is_valid()) {
+        shapes_.remove(shape);
+    }
 }
 
 auto spatial_system::voxel_ray_cast(
