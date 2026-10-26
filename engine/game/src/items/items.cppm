@@ -87,7 +87,7 @@ struct item_template final {
     uint32 pocket_stack = 0;
     uint32 capacity     = 0;
     item_use use        = item_use::none;
-    float32 use_share   = 0.0f;
+    float32 use_amount  = 0.0f;
     std::vector<std::string> prefabs;
     item_showcase showcase;
 

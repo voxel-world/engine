@@ -152,7 +152,7 @@ TEST_CASE("dressing for a class replaces everything carried with the lowest tier
 
         const auto& pocket = stand.worn().get_pocket(0);
         REQUIRE(pocket.has_value());
-        CHECK(stand.items().kind(pocket->kind).id == "potion");
+        CHECK(stand.items().kind(pocket->kind).id == "potion_1");
         CHECK(pocket->count == stand.items().kind(pocket->kind).pocket_stack);
         CHECK(stand.stats().armor > 0.0F);
         CHECK(stand.view().vigor().get_max_health() > 60);
@@ -511,7 +511,7 @@ TEST_CASE("a full bag takes what still fits into its stacks and leaves the rest"
 
 TEST_CASE("what is not worn cannot be put on", "[game][outfit]") {
     wardrobe stand;
-    const auto worn = stand.put_on("potion");
+    const auto worn = stand.put_on("potion_1");
     REQUIRE_FALSE(worn.has_value());
     CHECK(worn.error() == game::wear_refusal::not_worn);
 }
@@ -628,7 +628,7 @@ TEST_CASE("a worn thing can be thrown off unless the bag would not hold what it 
 namespace {
 
 auto potions(wardrobe& stand, uint32 count) -> game::item {
-    game::item made = stand.items().plain(*stand.items().find("potion"));
+    game::item made = stand.items().plain(*stand.items().find("potion_1"));
     made.count      = count;
     return made;
 }
@@ -693,11 +693,11 @@ TEST_CASE("a potion picked up tops up the pocket that holds its kind, the rest g
     CHECK(stand.world.get<game::inventory_component>(stand.fighter).get_bag()[0]->count == 2);
 
     const float32 load = stand.worn().get_load();
-    CHECK(load == Catch::Approx(5.0F * stand.items().kind(*stand.items().find("potion")).weight));
+    CHECK(load == Catch::Approx(5.0F * stand.items().kind(*stand.items().find("potion_1")).weight));
 }
 
 // см. docs/ENGINE.md#карманы
-TEST_CASE("a potion heals a share of the most health and is not drunk at full health", "[game][outfit][pockets]") {
+TEST_CASE("a potion heals its own number and is not drunk at full health", "[game][outfit][pockets]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
     REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 2)) == 2);
@@ -710,11 +710,12 @@ TEST_CASE("a potion heals a share of the most health and is not drunk at full he
     CHECK(at_full.error() == game::pocket_refusal::full_health);
     CHECK(stand.worn().get_pocket(0)->count == 2);
 
+    static_cast<void>(wound(stand));
+    static_cast<void>(wound(stand));
     const int32 hurt = wound(stand);
+    REQUIRE(hurt + 40 < most);
     REQUIRE(stand.outfit().use_pocket(stand.fighter, 0).has_value());
-    const auto share = stand.items().kind(*stand.items().find("potion")).use_share;
-    const int32 heal = static_cast<int32>(std::lround(static_cast<float32>(most) * share));
-    CHECK(vigor.get_health() == std::min(most, hurt + heal));
+    CHECK(stand.world.get<game::health_component>(stand.fighter).get_health() == hurt + 40);
     CHECK(stand.worn().get_pocket(0)->count == 1);
 
     const auto closed = stand.outfit().use_pocket(stand.fighter, 1);

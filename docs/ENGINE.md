@@ -604,8 +604,9 @@ auto on_remove(ecs::entity e) -> void;
 - **Вес** карманов идёт в нагрузку, как вес сумки.
 - **Применение.** `outfit_system::update` читает нажатые клавиши карманов у бойцов с
   управлением и зовёт `use_pocket(боец, карман)`. Зелье (`item_use::heal`) лечит
-  мгновенно на `use_share` (40 %) от наибольшего здоровья, но не меньше единицы,
-  через `combat_system::heal`, и тратит одну штуку. Отказы `pocket_refusal`:
+  мгновенно на `use_amount` здоровья — число из `"use": { "heal": 40 }`, у зелий
+  тиров 1–3 (`potion_1` … `potion_3`) 40 / 64 / 102, — через `combat_system::heal`,
+  и тратит одну штуку. Отказы `pocket_refusal`:
   `locked`, `empty`, `full_health` (при полном здоровье не пьётся), `cannot_act`
   (мёртвый или не носит вещей). Пить можно в любой момент, даже посреди удара.
 
@@ -776,7 +777,7 @@ auto on_remove(ecs::entity e) -> void;
 строк `loot_entry`:
 
 ```json
-{ "chance": 0.35, "item": "cloth", "count": [1, 3] }
+{ "chance": 0.35, "item": "leather", "count": [1, 3] }
 { "chance": 0.10, "gear": [79, 20, 1] }
 ```
 

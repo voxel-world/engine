@@ -14,7 +14,7 @@ DROPS = {
     "gear_uncommon": "зелёных",
     "gear_rare": "синих",
     "gear_older": "прошлого тира",
-    "cloth": "ткань",
+    "leather": "кожа",
     "iron": "железо",
     "wood": "дерево",
     "spark": "искр",

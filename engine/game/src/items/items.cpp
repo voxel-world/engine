@@ -278,12 +278,12 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
         if (use_fields->size() != 1 || use_fields->front().first != "heal") {
             return failure(from["use"], "a use is one of: heal");
         }
-        const auto share = from["use"]["heal"].number();
-        if (!share || *share <= 0.0 || *share > 1.0) {
-            return failure(from["use"]["heal"], "a share of health above 0 and up to 1");
+        const auto amount = from["use"]["heal"].number();
+        if (!amount || *amount <= 0.0) {
+            return failure(from["use"]["heal"], "health to restore, above 0");
         }
-        made.use       = item_use::heal;
-        made.use_share = static_cast<float32>(*share);
+        made.use        = item_use::heal;
+        made.use_amount = static_cast<float32>(*amount);
     }
 
     const bool loose = made.slot == item_slot::none;

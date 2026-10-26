@@ -475,9 +475,7 @@ auto outfit_system::use_pocket(
         if (vigor->get_health() >= vigor->get_max_health()) {
             return std::unexpected{pocket_refusal::full_health};
         }
-        const auto amount = static_cast<int32>(
-            std::lround(static_cast<float32>(vigor->get_max_health()) * kind.use_share)
-        );
+        const auto amount = static_cast<int32>(std::lround(kind.use_amount));
         static_cast<void>(world_->system<combat_system>().heal(fighter, std::max(amount, 1)));
     }
     if (--held->count == 0) {

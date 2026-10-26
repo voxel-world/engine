@@ -35,7 +35,7 @@ constexpr std::string_view two_tiers = R"({
 // см. docs/ENGINE.md#предметы
 TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[game][items]") {
     const auto catalog = shipped();
-    CHECK(catalog.kinds().size() == 22);
+    CHECK(catalog.kinds().size() == 25);
 
     const auto sword = catalog.find("sword_1");
     REQUIRE(sword.has_value());
@@ -204,9 +204,10 @@ TEST_CASE("a showcase that names something unknown or holds no parts is refused"
 }
 
 // см. docs/ENGINE.md#пачки
-TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and a potion", "[game][items]") {
+TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and potions", "[game][items]") {
     const auto catalog = shipped();
-    for (const std::string_view id : {"cloth", "iron", "wood", "spark", "clot", "arrows", "gold", "potion"}) {
+    const std::array stacked{"cloth", "leather", "iron", "wood", "spark", "clot", "arrows", "gold", "potion_1"};
+    for (const std::string_view id : stacked) {
         INFO(id);
         const auto found = catalog.find(id);
         REQUIRE(found.has_value());
@@ -221,10 +222,17 @@ TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and a 
     CHECK(catalog.kind(*catalog.find("cloth")).stack == 10);
     CHECK(catalog.kind(*catalog.find("gold")).stack == 50);
 
-    const game::item_template& potion = catalog.kind(*catalog.find("potion"));
-    CHECK(potion.pocket_stack == 3);
-    CHECK(potion.use == game::item_use::heal);
-    CHECK(potion.use_share == Catch::Approx(0.4F));
+    const std::array potions{
+        std::tuple{"potion_1", 1U, 40.0F}, std::tuple{"potion_2", 2U, 64.0F}, std::tuple{"potion_3", 3U, 102.0F},
+    };
+    for (const auto& [id, tier, heal] : potions) {
+        INFO(id);
+        const game::item_template& potion = catalog.kind(*catalog.find(id));
+        CHECK(potion.tier == tier);
+        CHECK(potion.pocket_stack == 3);
+        CHECK(potion.use == game::item_use::heal);
+        CHECK(potion.use_amount == heal);
+    }
     CHECK(catalog.kind(*catalog.find("sword_1")).stack == 1);
 
     game::dice dice{7, game::dice_stream::loot};

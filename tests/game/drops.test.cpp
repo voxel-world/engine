@@ -1316,7 +1316,7 @@ TEST_CASE("a thing is offered only when the fighter looks at it or close beside 
     const auto at_feet = place.drops().drop({8.0F, 0.0F, 0.0F}, place.thing("helmet_heavy_1"));
     CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
 
-    const auto beside = place.drops().drop({6.0F, 0.0F, 30.0F}, place.thing("potion"));
+    const auto beside = place.drops().drop({6.0F, 0.0F, 30.0F}, place.thing("potion_1"));
     CHECK(interaction.focus_of(fighter, seen) == beside);
 
     const auto ahead = place.drops().drop({0.0F, 0.0F, 34.0F}, place.thing("helmet_heavy_1"));
@@ -1343,13 +1343,13 @@ TEST_CASE("a thing above the head is in reach as if it lay at the feet", "[game]
     const float32 eye  = interaction.tuning().eye_height;
     const float32 reach = interaction.tuning().reach;
 
-    const auto far_off = place.drops().drop({0.0F, 48.0F, reach + 5.0F}, place.thing("potion"));
+    const auto far_off = place.drops().drop({0.0F, 48.0F, reach + 5.0F}, place.thing("potion_1"));
     CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
 
     const vec3f overhead{0.0F, 48.0F, 24.0F};
     REQUIRE(math::length(overhead) > reach);
     REQUIRE(math::length(overhead - vec3f{0.0F, eye, 0.0F}) < reach);
-    const auto above = place.drops().drop(overhead, place.thing("potion"));
+    const auto above = place.drops().drop(overhead, place.thing("potion_1"));
     CHECK(interaction.focus_of(fighter, seen) == above);
     CHECK(place.world.has<game::dropped_component>(far_off));
 }
@@ -1409,8 +1409,8 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
     REQUIRE(outfit.wear(hero, bag_index_of(place, hero, "backpack_1")).has_value());
     REQUIRE(outfit.give(hero, place.thing("helmet_medium_1")) == 1);
     REQUIRE(outfit.wear(hero, bag_index_of(place, hero, "helmet_medium_1")).has_value());
-    REQUIRE(outfit.give(hero, place.thing("potion", 2)) == 2);
-    REQUIRE(outfit.stow(hero, bag_index_of(place, hero, "potion"), 0).has_value());
+    REQUIRE(outfit.give(hero, place.thing("potion_1", 2)) == 2);
+    REQUIRE(outfit.stow(hero, bag_index_of(place, hero, "potion_1"), 0).has_value());
     REQUIRE(outfit.give(hero, place.thing("gold", 30)) == 30);
     REQUIRE(outfit.give(hero, place.thing("helmet_heavy_1")) == 1);
     place.world.step();
@@ -1469,9 +1469,9 @@ TEST_CASE("the interact action takes what the frame points at", "[game][drops]")
     auto& mapper       = place.world.system<game::control_system>().mapper();
     mapper.aim_from({0.0F, 12.0F, 30.0F});
     const auto helmet  = place.drops().drop({0.0F, 0.0F, 8.0F}, place.thing("helmet_heavy_1"));
-    const auto potion  = place.drops().drop({10.0F, 0.0F, 0.0F}, place.thing("potion"));
-    const auto far_off = place.drops().drop({0.0F, 0.0F, 200.0F}, place.thing("potion"));
-    const auto potions = place.count_of(fighter, "potion");
+    const auto potion  = place.drops().drop({10.0F, 0.0F, 0.0F}, place.thing("potion_1"));
+    const auto far_off = place.drops().drop({0.0F, 0.0F, 200.0F}, place.thing("potion_1"));
+    const auto potions = place.count_of(fighter, "potion_1");
     place.world.step();
     const auto& interaction = place.world.system<game::interaction_system>();
     REQUIRE(interaction.focus_of(fighter, mapper.peek_frame()) == helmet);
@@ -1487,7 +1487,7 @@ TEST_CASE("the interact action takes what the frame points at", "[game][drops]")
     mapper.focus_on(potion);
     mapper.key(keyboard::keys::F, true);
     place.world.step();
-    CHECK(place.count_of(fighter, "potion") == potions + 1);
+    CHECK(place.count_of(fighter, "potion_1") == potions + 1);
     CHECK_FALSE(place.world.has<game::dropped_component>(potion));
     CHECK(place.world.has<game::dropped_component>(helmet));
 }
@@ -1622,7 +1622,7 @@ TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drop
 // см. docs/physics-plan.md#4-вращение
 TEST_CASE("a large thing landing off the centre of a small one tips off it", "[game][drops]") {
     field place;
-    const auto small = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("potion"));
+    const auto small = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("potion_1"));
     place.run_for(2.0F);
     REQUIRE(place.body_of(small).is_grounded());
     const vec3f ground = place.place_of(small);
@@ -1705,7 +1705,7 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
 // см. docs/physics-plan.md#6-ведомые-тела
 TEST_CASE("a blast throws lying things away from it, the heavy ones less", "[game][drops]") {
     field place;
-    const auto light = place.drops().drop({60.0F, 200.0F, 24.0F}, place.thing("potion"));
+    const auto light = place.drops().drop({60.0F, 200.0F, 24.0F}, place.thing("potion_1"));
     const auto heavy = place.drops().drop({20.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_1"));
     place.run_for(3.0F);
     REQUIRE(place.world.get<ecs::loose_body_component>(light).is_asleep());
@@ -1981,7 +1981,7 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     const auto has = [&](std::string_view id) {
         return std::ranges::any_of(first, [&](const game::item& one) { return items.kind(one.kind).id == id; });
     };
-    CHECK(has("cloth"));
+    CHECK(has("leather"));
     CHECK(has("iron"));
     CHECK(has("wood"));
     const auto worn = std::ranges::count_if(first, [&](const game::item& one) { return items.kind(one.kind).is_worn(); });
@@ -2009,7 +2009,7 @@ TEST_CASE("a cache holds one piece of gear, materials and gold", "[game][drops]"
     };
     CHECK(std::ranges::count_if(held, [&](const game::item& one) { return items.kind(one.kind).is_worn(); }) == 1);
     CHECK(count("gold") == 1);
-    CHECK(count("cloth") == 1);
+    CHECK(count("leather") == 1);
     CHECK(count("iron") == 1);
     CHECK(count("spark") == 0);
 }

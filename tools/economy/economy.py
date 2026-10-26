@@ -20,8 +20,8 @@ RARITY_VALUE = {WHITE: 1.0, GREEN: 2.2, BLUE: 5.0}
 WHITE_VALUE = 4
 SALE_SHARE = 0.25
 
-MATERIALS = ("iron", "cloth", "wood")
-MATERIAL_NAMES = {"iron": "Железо", "cloth": "Ткань", "wood": "Дерево"}
+MATERIALS = ("iron", "leather", "wood")
+MATERIAL_NAMES = {"iron": "Железо", "leather": "Кожа", "wood": "Дерево"}
 
 ARMOR_SLOTS = ("Голова", "Тело", "Руки", "Ноги")
 WARRIOR_SLOTS = ARMOR_SLOTS + ("Оружие", "Вторая рука")
@@ -110,7 +110,7 @@ class Target:
 
 
 WARRIOR = Klass("warrior", "Воин", WARRIOR_SLOTS, {s: "iron" for s in WARRIOR_SLOTS}, False)
-ARCHER = Klass("archer", "Лучник", ARCHER_SLOTS, {**{s: "cloth" for s in ARMOR_SLOTS}, "Лук": "wood"}, True)
+ARCHER = Klass("archer", "Лучник", ARCHER_SLOTS, {**{s: "leather" for s in ARMOR_SLOTS}, "Лук": "wood"}, True)
 CLASSES = (WARRIOR, ARCHER)
 
 
