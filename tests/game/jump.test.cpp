@@ -1725,3 +1725,34 @@ TEST_CASE("a block, a strike and too heavy a load stop the sprint", "[game][spri
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.mapper.key(keys::W, false);
 }
+
+TEST_CASE("a jump from a sprint keeps its speed, and a dodge waits for the bar to refill",
+          "[game][sprint][dodge]") {
+    guard_stand s;
+    const game::fighter_tuning tuning{s.g.world};
+    const auto& controller = s.g.world.get<ecs::character_controller_component>(s.g.player);
+    const float32 sprint   = controller.get_move_speed() * tuning.body().sprint_pace;
+    s.mapper.key(keys::W, true);
+    s.mapper.key(keys::LEFT_SHIFT, true);
+    s.g.run_for(0.5F);
+    REQUIRE(s.state.body().is_sprinting());
+
+    s.mapper.key(keys::SPACE, true);
+    s.g.next_tick();
+    s.mapper.key(keys::SPACE, false);
+    s.g.run_for(0.15F);
+    REQUIRE(s.state.body().get_air_state() != game::air_state::ground);
+    CHECK(s.state.body().is_sprinting());
+    CHECK(s.planar_speed() == Catch::Approx(sprint).epsilon(0.02));
+    REQUIRE(s.g.settle());
+
+    s.mapper.key(keys::LEFT_SHIFT, false);
+    const auto& dodge = tuning.dodge();
+    s.g.run_for(dodge.stamina_regen_delay + (dodge.stamina_segment / dodge.stamina_regen) + 0.1F);
+    s.mapper.key(keys::LEFT_CONTROL, true);
+    s.g.next_tick();
+    s.mapper.key(keys::LEFT_CONTROL, false);
+    CHECK(s.state.dodge().is_dodging());
+    CHECK_FALSE(s.state.body().is_sprinting());
+    s.mapper.key(keys::W, false);
+}
