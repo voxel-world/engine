@@ -59,12 +59,12 @@ def expect(data: dict, entries: list[dict], klass: str, tier: int) -> dict[str, 
     return out
 
 
-def descent_loot(data: dict, tally: dict, klass: str, tier: int, chest_rolls: float) -> dict[str, float]:
+def descent_loot(data: dict, tally: dict, klass: str, tier: int, players: int) -> dict[str, float]:
     sources = [
         (table(data, "creature", "skeleton"), tally["enemies"]),
-        (table(data, "chest"), tally["chests"] * chest_rolls),
-        (ELITE_TABLE, tally["elites"]),
-        (BOSS_TABLE, tally["bosses"]),
+        (table(data, "chest"), tally["chests"] * players),
+        (ELITE_TABLE, tally["elites"] * players),
+        (BOSS_TABLE, tally["bosses"] * players),
     ]
     out: dict[str, float] = {}
     for entries, times in sources:

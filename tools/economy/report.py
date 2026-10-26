@@ -5,7 +5,7 @@ from economy import combat, dungeon, loot
 
 TRIALS = 1000
 SEED = 11
-PLAYERS = (1, 2, 4, 8)
+PLAYERS = (1, 2, 3, 4)
 CLASSES = {"warrior": "Воин", "archer": "Лучник"}
 KINDS = {"unarmed": "безоружный", "sword": "меч", "sword_shield": "меч и щит", "archer": "лучник"}
 BAND_NAMES = {"easy": "лёгкие", "moderate": "средние", "deadly": "грозные"}
@@ -64,7 +64,6 @@ def stat(values: list[float]) -> Stat:
 
 def measure(gen: dict, drops: dict, tier: int, players: int) -> dict[str, Stat]:
     rng = random.Random(f"{SEED}:{tier}:{players}")
-    factor = dungeon.party_factor(gen, players)
     rows: dict[str, list[float]] = {}
     for _ in range(TRIALS):
         tally = dungeon.tally(gen, dungeon.descent(gen, tier, players, rng))
@@ -77,7 +76,7 @@ def measure(gen: dict, drops: dict, tier: int, players: int) -> dict[str, Stat]:
             sample[f"{klass}.hits"] = work.hits / players
             for name in ("shots", "in_body", "in_shield", "in_wall"):
                 sample[f"{klass}.{name}"] = getattr(work, name) / players
-            for key, value in loot.descent_loot(drops, tally, klass, tier, factor).items():
+            for key, value in loot.descent_loot(drops, tally, klass, tier, players).items():
                 sample[f"{klass}.{key}"] = value / players
         for key, value in sample.items():
             rows.setdefault(key, []).append(value)

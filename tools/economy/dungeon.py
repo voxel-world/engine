@@ -82,21 +82,16 @@ def compose(data: dict, tier: int, band: str, rng: random.Random) -> tuple[str, 
 
 
 def party_factor(data: dict, players: int) -> float:
-    steps = data["party"]["enemies"]
-    return steps[min(players, len(steps)) - 1]
+    if not 1 <= players <= data["party"]["max"]:
+        raise SystemExit(f"игроков {players}, а в мире не больше {data['party']['max']}")
+    return data["party"]["enemies"][players - 1]
 
 
 def populate(data: dict, tier: int, solo: list[str], points: int, players: int, rng: random.Random) -> tuple[list[str], bool]:
-    party = data["party"]
     mix = data["tiers"][str(tier)]["mix"]
     wanted = round(len(solo) * party_factor(data, players))
     count = min(wanted, max(points, len(solo)))
     enemies = (solo + [weighted(rng, mix) for _ in range(max(0, count - len(solo)))])[:count]
-    for _ in range(max(0, players - party["upgrade_from"] + 1)):
-        enemies = [
-            data["kinds"][k].get("upgrade", k) if rng.random() < party["upgrade_chance"] else k
-            for k in enemies
-        ]
     return enemies, wanted > count
 
 
@@ -156,12 +151,6 @@ def make_floor(data: dict, tier: int, depth: int, last: bool, owed: list[str], p
         enemies, capped = populate(data, tier, solo, data["rooms"][size]["points"], players, crowd)
         rooms.append(Room("fight", band=band, size=size, enemies=enemies, capped=capped))
     rooms += [Room("empty") for _ in range(max(0, free - len(bands)))]
-
-    extra_elites = max(0, players - data["party"]["elites_from"] + 1)
-    fighting = [r for r in rooms if r.role == "fight"]
-    for _ in range(extra_elites):
-        if fighting:
-            crowd.choice(fighting).elites += 1
     return Floor(depth, rooms, dead_ends)
 
 
