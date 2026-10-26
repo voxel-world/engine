@@ -15,16 +15,18 @@ def worn(drops: dict) -> list[dict]:
     return [k for k in kinds if k.get("tier") == 1 and k.get("slot") not in (None, "none", "back")]
 
 
-def allows(klass: dict, kind: dict) -> bool:
-    return kind.get("line") in klass["lines"] or kind.get("holds") in klass["holds"]
+def slots_for(drops: dict, attribute: str) -> int:
+    held = drops["items"]["rules"]["held_attributes"]
+    armour = {k["slot"] for k in worn(drops) if "line" in k}
+    weapons = {k["holds"] for k in worn(drops) if "holds" in k and held[k["holds"]] == attribute}
+    return len(armour) + len(weapons)
 
 
 def slot_shares(drops: dict, klass: str) -> tuple[float, float]:
-    rules = drops["items"]["classes"][klass]
+    own = drops["items"]["classes"][klass]["attribute"]
+    other = next(a for a in drops["items"]["rules"]["line_attributes"].values() if a != own)
     share = drops["loot"]["gear"]["class_share"]
-    kinds = worn(drops)
-    own = sum(allows(rules, k) for k in kinds)
-    return share / own, (1 - share) / (len(kinds) - own)
+    return share / slots_for(drops, own), (1 - share) / slots_for(drops, other)
 
 
 def per_slot(drops: dict, results: dict, klass: str, tier: int, runs: float) -> tuple[float, float]:

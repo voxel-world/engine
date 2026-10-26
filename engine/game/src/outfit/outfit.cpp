@@ -665,9 +665,13 @@ auto outfit_system::dress_as(
     start_as(fighter, cls);
 
     const class_gear& gear = catalog_.gear_of(std::to_underlying(cls));
+    const auto& lines      = catalog_.rules().line_attributes;
     for (std::size_t index = 0; index < catalog_.kinds().size(); ++index) {
         const item_template& kind = catalog_.kinds()[index];
-        if (!gear.allows(kind)) {
+        const attribute_kind line = lines[std::to_underlying(kind.line)];
+        const bool foreign_line   = kind.line != armor_line::none &&
+            gear.attribute != attribute_kind::none && line != gear.attribute;
+        if (!gear.allows(kind) || foreign_line) {
             continue;
         }
         auto& worn = outfit->worn_[std::to_underlying(kind.slot)];
@@ -736,6 +740,9 @@ auto outfit_system::refresh(
     const auto worn = [&](item_slot slot) -> const std::optional<item>& {
         return outfit->worn_[std::to_underlying(slot)];
     };
+    const auto* own        = world_->try_get<class_component>(fighter);
+    const std::size_t cls  = own != nullptr ? std::to_underlying(own->get_kind()) : 0;
+    const class_gear& gear = catalog_.gear_of(cls);
 
     show_(fighter, *outfit);
 
@@ -758,6 +765,7 @@ auto outfit_system::refresh(
     float32 main     = 0.0f;
     float32 crit     = rules.base_crit;
     float32 load     = 0.0f;
+    float32 plates   = 0.0f;
     for (const auto& one : outfit->worn_) {
         if (!one) {
             continue;
@@ -765,9 +773,12 @@ auto outfit_system::refresh(
         const item_template& kind = catalog_.kind(one->kind);
         armor += one->armor;
         vitality += kind.vitality + static_cast<float32>(one->vitality_bonus);
-        main += static_cast<float32>(one->main_attribute);
+        if (gear.attribute == attribute_kind::none || one->attribute == gear.attribute) {
+            main += static_cast<float32>(one->main_attribute);
+        }
         crit += one->crit_chance;
         load += kind.weight * static_cast<float32>(one->count);
+        plates += kind.line != armor_line::none ? kind.weight : 0.0f;
     }
     if (const auto* bag = world_->try_get<inventory_component>(fighter)) {
         for (const auto& one : bag->get_bag()) {
@@ -790,29 +801,20 @@ auto outfit_system::refresh(
         fighter, static_cast<int32>(std::lround(rules.base_health + (rules.health_per_vitality * vitality)))
     );
 
-    const float32 share = rules.carry_capacity > 0.0f ? load / rules.carry_capacity : 0.0f;
+    const float32 capacity = gear.carry_capacity > 0.0f ? gear.carry_capacity
+                                                        : rules.carry_capacity;
+    const float32 share    = capacity > 0.0f ? load / capacity : 0.0f;
     outfit->load_       = load;
     // см. docs/physics-plan.md#7-существа-в-решателе
     if (const auto* kit = world_->try_get<fighter_component>(fighter)) {
         world_->system<ecs::physics_system>().modify(fighter).set_mass(kit->get_mass() + load);
     }
-    outfit->capacity_   = rules.carry_capacity;
+    outfit->capacity_   = capacity;
     outfit->vitality_   = vitality;
     outfit->pace_       = share > 1.0f ? rules.overloaded_pace : (share > rules.loaded_from ? rules.loaded_pace : 1.0f);
     world_->system<humanoid_system>().burden(fighter, outfit->pace_);
 
-    dodge_kind dodge = dodge_kind::roll;
-    if (const auto* own = world_->try_get<class_component>(fighter)) {
-        const class_table& classes = world_->system<fighter_system>().classes();
-        if (own->get_kind() == class_kind::warrior) {
-            dodge = classes.warrior.dodge;
-        } else if (own->get_kind() == class_kind::archer) {
-            dodge = classes.archer.dodge;
-        }
-    }
-    if (const auto& chest = worn(item_slot::body)) {
-        dodge = catalog_.kind(chest->kind).line == armor_line::heavy ? dodge_kind::dash : dodge_kind::roll;
-    }
+    const dodge_kind dodge = plates >= rules.dash_weight ? dodge_kind::dash : dodge_kind::roll;
     world_->system<dodge_system>().change(fighter, dodge, share > 1.0f);
 }
 

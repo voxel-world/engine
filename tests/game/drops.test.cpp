@@ -2569,3 +2569,39 @@ TEST_CASE("a thing set down as furniture without a solid box stands where it lan
     CHECK_FALSE(place.world.has<ecs::fixture_component>(bare));
     CHECK(place.place_of(bare).y == Catch::Approx(place.floor_at(40.0F, 24.0F)));
 }
+
+// см. docs/ENGINE.md#числа-из-вещей
+TEST_CASE("the weight of the armour worn picks a roll or a dash", "[game][drops][dodge]") {
+    const auto dashes_in = [](std::initializer_list<std::string_view> armour) {
+        field place;
+        const auto hero = place.taker({0.0F, place.floor_at(0.0F, 0.0F) + 2.0F, 0.0F});
+        place.world.system<game::dodge_system>().grant(hero);
+        auto& outfit = place.world.system<game::outfit_system>();
+        for (const std::string_view id : armour) {
+            REQUIRE(outfit.give(hero, place.thing(id)));
+            REQUIRE(outfit.wear(hero, bag_index_of(place, hero, id)).has_value());
+        }
+        place.run_for(0.5F);
+
+        auto& control     = place.world.system<game::control_system>();
+        const auto dodge  = game::action_bit(game::input_action::dodge);
+        const uint64 next = place.world.tick_count() + 1;
+        for (uint64 tick = next; tick < next + 3; ++tick) {
+            game::input_frame frame;
+            frame.tick    = tick;
+            frame.held    = dodge;
+            frame.pressed = tick == next ? dodge : 0;
+            control.submit(hero, frame);
+        }
+        const game::fighter_view state{place.world, hero};
+        for (int32 tick = 0; tick < 30 && !state.dodge().is_dodging(); ++tick) {
+            place.tick();
+        }
+        REQUIRE(state.dodge().is_dodging());
+        return state.dodge().is_dashing();
+    };
+    CHECK_FALSE(dashes_in({}));
+    CHECK_FALSE(dashes_in({"chestplate_medium_1", "helmet_heavy_1"}));
+    CHECK(dashes_in({"chestplate_heavy_1"}));
+    CHECK(dashes_in({"chestplate_medium_1", "helmet_heavy_1", "boots_heavy_1"}));
+}

@@ -40,6 +40,16 @@ enum class item_rarity : uint8 {
 };
 
 inline constexpr std::size_t item_rarity_count = 3;
+
+enum class attribute_kind : uint8 {
+    none,
+    strength,
+    agility,
+};
+
+inline constexpr std::size_t attribute_kind_count = 3;
+inline constexpr std::size_t armor_line_count     = 3;
+inline constexpr std::size_t held_kind_count      = 4;
 inline constexpr std::string_view arrow_item     = "arrows";
 inline constexpr std::size_t item_tier_count   = 5;
 
@@ -89,6 +99,9 @@ struct item_template final {
 struct item_rules final {
     float32 base_spread = 0.1f;
     std::array<float32, item_rarity_count> base_floor{-0.1f, -0.1f, -0.1f};
+    std::array<attribute_kind, armor_line_count> line_attributes{};
+    std::array<attribute_kind, held_kind_count> held_attributes{};
+    float32 attribute_share = 0.8f;
     std::array<std::array<uint32, item_tier_count>, item_rarity_count> attribute_units{};
     std::array<uint32, item_rarity_count> first_tier{1, 1, 2};
     float32 crit_roll_chance = 0.5f;
@@ -105,15 +118,19 @@ struct character_rules final {
     float32 loaded_from         = 0.5f;
     float32 loaded_pace         = 0.9f;
     float32 overloaded_pace     = 0.6f;
+    float32 dash_weight         = 10.0f;
     uint32 bag_slots            = 8;
 };
 
 inline constexpr std::size_t gear_class_count = 3;
 inline constexpr std::array<std::string_view, gear_class_count> gear_class_names{"none", "warrior", "archer"};
-inline constexpr std::array<std::string_view, 4> held_names{"none", "sword", "shield", "bow"};
+inline constexpr std::array<std::string_view, held_kind_count> held_names{
+    "none", "sword", "shield", "bow",
+};
 
 struct class_gear final {
-    std::vector<armor_line> lines;
+    attribute_kind attribute = attribute_kind::none;
+    float32 carry_capacity   = 0.0f;
     std::vector<item_kind> holds;
     std::vector<uint32> kit;
 
@@ -121,12 +138,8 @@ struct class_gear final {
         if (!kind.is_worn()) {
             return false;
         }
-        if (kind.slot == item_slot::back) {
+        if (kind.slot != item_slot::weapon && kind.slot != item_slot::offhand) {
             return true;
-        }
-        const bool worn = kind.slot != item_slot::weapon && kind.slot != item_slot::offhand;
-        if (worn) {
-            return lines.empty() || std::ranges::contains(lines, kind.line);
         }
         return holds.empty() || std::ranges::contains(holds, kind.holds);
     }
@@ -140,9 +153,10 @@ struct item final {
     float32 armor       = 0.0f;
     float32 block_threshold  = 0.0f;
     float32 block_durability = 0.0f;
-    uint32 main_attribute = 0;
-    uint32 vitality_bonus = 0;
-    float32 crit_chance   = 0.0f;
+    attribute_kind attribute = attribute_kind::none;
+    uint32 main_attribute    = 0;
+    uint32 vitality_bonus    = 0;
+    float32 crit_chance      = 0.0f;
 
     [[nodiscard]] auto operator==(const item&) const -> bool = default;
 };
@@ -179,7 +193,10 @@ public:
     }
 
     [[nodiscard]] auto highest_rarity(uint32 tier, item_rarity wanted) const -> item_rarity;
-    [[nodiscard]] auto roll(uint32 kind_index, item_rarity wanted, dice& dice) const -> item;
+    [[nodiscard]] auto roll(
+        uint32 kind_index, item_rarity wanted, dice& dice,
+        attribute_kind attribute = attribute_kind::none
+    ) const -> item;
     [[nodiscard]] auto plain(uint32 kind_index) const -> item;
 
 private:

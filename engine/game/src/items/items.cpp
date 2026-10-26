@@ -11,7 +11,10 @@ constexpr std::array<std::string_view, item_slot_count + 1> slot_names{
     "head", "body", "hands", "feet", "weapon", "offhand", "back", "none",
 };
 constexpr std::array<std::string_view, item_rarity_count> rarity_names{"common", "uncommon", "rare"};
-constexpr std::array<std::string_view, 3> line_names{"none", "medium", "heavy"};
+constexpr std::array<std::string_view, armor_line_count> line_names{"none", "medium", "heavy"};
+constexpr std::array<std::string_view, attribute_kind_count> attribute_names{
+    "none", "strength", "agility",
+};
 
 using outcome = std::expected<void, std::string>;
 
@@ -327,6 +330,48 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     return made;
 }
 
+template <std::size_t Count>
+auto read_attributes(
+    const json::cursor& from, const std::array<std::string_view, Count>& names,
+    std::array<attribute_kind, Count>& into
+) -> outcome {
+    if (!from.exists()) {
+        return {};
+    }
+    const auto fields = from.fields();
+    if (!fields) {
+        return std::unexpected{json::describe(fields.error())};
+    }
+    for (const auto& [name, field] : *fields) {
+        const auto owner = index_of(names, name);
+        if (!owner || *owner == 0) {
+            return failure(field, std::format("'{}' is not known here", name));
+        }
+        const auto attribute = one_of(field, attribute_names);
+        if (!attribute) {
+            return std::unexpected{attribute.error()};
+        }
+        into[*owner] = static_cast<attribute_kind>(*attribute);
+    }
+    return {};
+}
+
+auto natural_of(const item_rules& rules, const item_template& kind) -> attribute_kind {
+    if (kind.line != armor_line::none) {
+        return rules.line_attributes[std::to_underlying(kind.line)];
+    }
+    return rules.held_attributes[std::to_underlying(kind.holds)];
+}
+
+auto other_than(const item_rules& rules, attribute_kind own) -> attribute_kind {
+    for (const attribute_kind one : rules.line_attributes) {
+        if (one != attribute_kind::none && one != own) {
+            return one;
+        }
+    }
+    return own;
+}
+
 auto read_rules(const json::cursor& from, item_rules& rules) -> outcome {
     const auto spread = number_or(from["base_spread"], rules.base_spread);
     if (!spread) {
@@ -382,14 +427,24 @@ auto read_rules(const json::cursor& from, item_rules& rules) -> outcome {
         return std::unexpected{chance.error()};
     }
     rules.crit_roll_chance = *chance;
-    return {};
+
+    const auto share = number_or(from["attribute_share"], rules.attribute_share);
+    if (!share || *share < 0.0f || *share > 1.0f) {
+        return failure(from["attribute_share"], "a share from 0 to 1");
+    }
+    rules.attribute_share = *share;
+    const auto lines = read_attributes(from["line_attributes"], line_names, rules.line_attributes);
+    if (!lines) {
+        return std::unexpected{lines.error()};
+    }
+    return read_attributes(from["held_attributes"], held_names, rules.held_attributes);
 }
 
 auto read_character(const json::cursor& from, character_rules& rules) -> outcome {
     if (!from.exists()) {
         return {};
     }
-    const std::array<std::pair<std::string_view, float32*>, 9> numbers{{
+    const std::array<std::pair<std::string_view, float32*>, 10> numbers{{
         {"base_health", &rules.base_health},
         {"health_per_vitality", &rules.health_per_vitality},
         {"body_vitality", &rules.body_vitality},
@@ -399,6 +454,7 @@ auto read_character(const json::cursor& from, character_rules& rules) -> outcome
         {"loaded_from", &rules.loaded_from},
         {"loaded_pace", &rules.loaded_pace},
         {"overloaded_pace", &rules.overloaded_pace},
+        {"dash_weight", &rules.dash_weight},
     }};
     for (const auto& [name, into] : numbers) {
         const auto read = number_or(from[name], *into);
@@ -495,22 +551,25 @@ auto item_catalog::parse(
                 return failure(described, std::format("'{}' is not a class", name));
             }
             class_gear& gear = made.gear_[*index];
-            auto read        = each_name(described["lines"], [&](std::string_view line) {
-                const auto found = index_of(line_names, line);
+            if (described["attribute"].exists()) {
+                const auto attribute = one_of(described["attribute"], attribute_names);
+                if (!attribute) {
+                    return std::unexpected{attribute.error()};
+                }
+                gear.attribute = static_cast<attribute_kind>(*attribute);
+            }
+            const auto carry = number_or(described["carry_capacity"], 0.0f);
+            if (!carry || *carry < 0.0f) {
+                return failure(described["carry_capacity"], "a carry capacity is not negative");
+            }
+            gear.carry_capacity = *carry;
+            auto read = each_name(described["holds"], [&](std::string_view held) {
+                const auto found = index_of(held_names, held);
                 if (found) {
-                    gear.lines.push_back(static_cast<armor_line>(*found));
+                    gear.holds.push_back(static_cast<item_kind>(*found));
                 }
                 return found.has_value();
             });
-            if (read) {
-                read = each_name(described["holds"], [&](std::string_view held) {
-                    const auto found = index_of(held_names, held);
-                    if (found) {
-                        gear.holds.push_back(static_cast<item_kind>(*found));
-                    }
-                    return found.has_value();
-                });
-            }
             if (read) {
                 read = each_name(described["kit"], [&](std::string_view id) {
                     const auto found = made.find(id);
@@ -569,11 +628,13 @@ auto item_catalog::plain(
         .armor            = from.armor,
         .block_threshold  = from.block_threshold,
         .block_durability = from.block_durability,
+        .attribute        = from.is_worn() ? natural_of(rules_, from) : attribute_kind::none,
     };
 }
 
+// см. docs/ENGINE.md#атрибут-вещи
 auto item_catalog::roll(
-    uint32 kind_index, item_rarity wanted, dice& dice
+    uint32 kind_index, item_rarity wanted, dice& dice, attribute_kind attribute
 ) const -> item {
     const item_template& from = kinds_[kind_index];
     item made                 = plain(kind_index);
@@ -610,6 +671,12 @@ auto item_catalog::roll(
         const vec2f range = rules_.crit_range[rarity];
         const float32 raw = dice.within(range.x, range.y);
         made.crit_chance  = std::round(raw * 100.0f) / 100.0f;
+    }
+
+    if (attribute != attribute_kind::none) {
+        made.attribute = attribute;
+    } else if (from.line != armor_line::none && !dice.chance(rules_.attribute_share)) {
+        made.attribute = other_than(rules_, made.attribute);
     }
     return made;
 }

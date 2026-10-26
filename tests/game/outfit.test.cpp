@@ -207,22 +207,61 @@ TEST_CASE("armour put on adds its numbers and taken off gives them back", "[game
     CHECK(stand.worn().get_load() == 25.0F);
 }
 
-TEST_CASE("a class wears only its own line and weapons", "[game][outfit]") {
+// см. docs/ENGINE.md#сумка-и-надетое
+TEST_CASE("any class wears armour of any line, but only its own weapons", "[game][outfit]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::archer);
 
-    const auto heavy = stand.put_on("helmet_heavy_1");
-    REQUIRE_FALSE(heavy.has_value());
-    CHECK(heavy.error() == game::wear_refusal::not_for_class);
-    CHECK(stand.stats().armor == 0.0F);
-    CHECK(stand.in_bag() == 2);
-
-    CHECK(stand.put_on("helmet_medium_1").has_value());
-    CHECK(stand.stats().armor == 4.0F);
+    CHECK(stand.put_on("helmet_heavy_1").has_value());
+    CHECK(stand.stats().armor == 5.0F);
+    CHECK(stand.put_on("chestplate_medium_1").has_value());
+    CHECK(stand.stats().armor == 12.0F);
 
     const auto blade = stand.put_on("sword_1");
     REQUIRE_FALSE(blade.has_value());
     CHECK(blade.error() == game::wear_refusal::not_for_class);
+}
+
+// см. docs/ENGINE.md#числа-из-вещей
+TEST_CASE("only the units of the class's own attribute add to damage", "[game][outfit]") {
+    wardrobe stand;
+    auto& fighters = stand.world.system<game::fighter_system>();
+    fighters.become(stand.fighter, game::class_kind::warrior);
+
+    auto strong           = stand.items().plain(*stand.items().find("helmet_heavy_1"));
+    strong.rarity         = game::item_rarity::uncommon;
+    strong.attribute      = game::attribute_kind::strength;
+    strong.main_attribute = 2;
+    auto agile            = stand.items().plain(*stand.items().find("gloves_medium_1"));
+    agile.rarity          = game::item_rarity::uncommon;
+    agile.attribute       = game::attribute_kind::agility;
+    agile.main_attribute  = 3;
+    agile.vitality_bonus  = 1;
+    for (const game::item& one : {strong, agile}) {
+        REQUIRE(stand.outfit().give(stand.fighter, one));
+        const auto bag = stand.world.get<game::inventory_component>(stand.fighter).get_bag();
+        const auto at  = std::ranges::find(bag, std::optional<game::item>{one});
+        REQUIRE(at != bag.end());
+        const auto index = static_cast<std::size_t>(at - bag.begin());
+        REQUIRE(stand.outfit().wear(stand.fighter, index).has_value());
+    }
+    CHECK(stand.stats().main_attribute == 2.0F);
+    CHECK(stand.worn().get_vitality() == 7.0F);
+
+    fighters.become(stand.fighter, game::class_kind::archer);
+    CHECK(stand.stats().main_attribute == 3.0F);
+    CHECK(stand.worn().get_vitality() == 7.0F);
+}
+
+TEST_CASE("each class carries as much as its own capacity", "[game][outfit]") {
+    wardrobe stand;
+    auto& fighters = stand.world.system<game::fighter_system>();
+    stand.outfit().refresh(stand.fighter);
+    CHECK(stand.worn().get_capacity() == 40.0F);
+    fighters.become(stand.fighter, game::class_kind::warrior);
+    CHECK(stand.worn().get_capacity() == 45.0F);
+    fighters.become(stand.fighter, game::class_kind::archer);
+    CHECK(stand.worn().get_capacity() == 40.0F);
 }
 
 TEST_CASE("a two-handed weapon sends the shield to the bag", "[game][outfit]") {

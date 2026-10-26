@@ -372,30 +372,64 @@ auto loot_catalog::roll_gear_(
     if (entry.older_chance > 0.0f && tier > 1 && dice.chance(entry.older_chance)) {
         --tier;
     }
-    std::vector<uint32> fitting;
-    std::vector<uint32> foreign;
-    const auto kinds = items.kinds();
-    for (std::size_t index = 0; index < kinds.size(); ++index) {
-        const item_template& kind = kinds[index];
-        if (!kind.is_worn() || kind.slot == item_slot::back || kind.tier != tier) {
-            continue;
+    const item_rules& rules = items.rules();
+    const auto other        = [&](attribute_kind own) {
+        for (const attribute_kind one : rules.line_attributes) {
+            if (one != attribute_kind::none && one != own) {
+                return one;
+            }
         }
-        const bool fits = wearer == nullptr || wearer->allows(kind);
-        (fits ? fitting : foreign).push_back(static_cast<uint32>(index));
+        return own;
+    };
+    std::vector<uint32> pool;
+    std::vector<float32> weights;
+    const auto gather = [&](attribute_kind wanted, bool own) {
+        pool.clear();
+        weights.clear();
+        const auto kinds = items.kinds();
+        for (std::size_t index = 0; index < kinds.size(); ++index) {
+            const item_template& kind = kinds[index];
+            if (!kind.is_worn() || kind.slot == item_slot::back || kind.tier != tier) {
+                continue;
+            }
+            float32 weight = 1.0f;
+            if (kind.line != armor_line::none) {
+                const bool natural = rules.line_attributes[std::to_underlying(kind.line)] == wanted;
+                weight = wanted == attribute_kind::none ? 1.0f
+                    : (natural ? rules.attribute_share : 1.0f - rules.attribute_share);
+            } else if (wanted != attribute_kind::none) {
+                const bool held = rules.held_attributes[std::to_underlying(kind.holds)] == wanted;
+                weight = held && (!own || wearer->allows(kind)) ? 1.0f : 0.0f;
+            }
+            if (weight > 0.0f) {
+                pool.push_back(static_cast<uint32>(index));
+                weights.push_back(weight);
+            }
+        }
+    };
+
+    attribute_kind wanted = attribute_kind::none;
+    if (wearer != nullptr && wearer->attribute != attribute_kind::none) {
+        const bool own = dice.chance(class_share_);
+        wanted         = own ? wearer->attribute : other(wearer->attribute);
+        gather(wanted, own);
+        if (pool.empty()) {
+            wanted = own ? other(wearer->attribute) : wearer->attribute;
+            gather(wanted, !own);
+        }
+    } else {
+        gather(wanted, false);
     }
-    if (fitting.empty() && foreign.empty()) {
+    if (pool.empty()) {
         return;
     }
-    const bool own = foreign.empty() ||
-        (!fitting.empty() && dice.chance(class_share_));
-    const std::vector<uint32>& pool = own ? fitting : foreign;
-    const uint32 kind = pool[dice.whole(0, static_cast<uint32>(pool.size() - 1))];
+    const uint32 kind = pool[dice.weighted(weights)];
 
     auto rarity = static_cast<item_rarity>(dice.weighted(entry.rarity_weights));
     if (rarity == item_rarity::common && tier > last_common_tier_) {
         rarity = item_rarity::uncommon;
     }
-    into.push_back(items.roll(kind, rarity, dice));
+    into.push_back(items.roll(kind, rarity, dice, wanted));
 }
 
 }  // namespace vw::game

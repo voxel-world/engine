@@ -2,6 +2,9 @@
   "rules": {
     "base_spread": 0.2,
     "base_floor": { "common": -0.2, "uncommon": -0.1, "rare": 0.0 },
+    "attribute_share": 0.8,
+    "line_attributes": { "heavy": "strength", "medium": "agility" },
+    "held_attributes": { "sword": "strength", "shield": "strength", "bow": "agility" },
     "attribute_units": {
       "uncommon": [1, 1, 2, 2, 3],
       "rare": [0, 3, 4, 5, 7]
@@ -26,11 +29,12 @@
     "loaded_from": 0.5,
     "loaded_pace": 0.9,
     "overloaded_pace": 0.6,
+    "dash_weight": 10,
     "bag_slots": 8
   },
   "classes": {
-    "warrior": { "lines": ["heavy"], "holds": ["sword", "shield"], "kit": ["sword_1", "shield_1"] },
-    "archer": { "lines": ["medium"], "holds": ["bow"], "kit": ["bow_1", "arrows"] }
+    "warrior": { "attribute": "strength", "carry_capacity": 45, "holds": ["sword", "shield"], "kit": ["sword_1", "shield_1"] },
+    "archer": { "attribute": "agility", "carry_capacity": 40, "holds": ["bow"], "kit": ["bow_1", "arrows"] }
   },
   "items": {
     "sword_1": { "slot": "weapon", "holds": "sword", "tier": 1, "damage": 10, "weight": 3,

@@ -84,8 +84,10 @@ auto item_card_lines(
     const auto word = [&](std::string_view key) -> std::string_view {
         return skin.words != nullptr ? skin.words->get(key) : key;
     };
-    const std::string_view main_name = word(cls == class_kind::archer ? "stat.agility" : "stat.strength");
     const item& made                 = shown.made;
+    const bool agile                 = made.attribute == attribute_kind::agility;
+    const std::string_view main_name = word(agile ? "stat.agility" : "stat.strength");
+    const bool foreign = cls != class_kind::none && (cls == class_kind::archer) != agile;
     const item_template& kind        = *shown.kind;
     const color bonus                = rarity_tint[1];
     into.push_back({std::string{word(std::format("item.{}", kind.id))}, rarity_tint[std::to_underlying(made.rarity)]});
@@ -119,7 +121,8 @@ auto item_card_lines(
         into.push_back({std::format("{} +{}", word("stat.slots"), kind.capacity), plain_text});
     }
     if (made.main_attribute > 0) {
-        into.push_back({std::format("+{} {}", made.main_attribute, main_name), bonus});
+        const color tint = foreign ? faint_text : bonus;
+        into.push_back({std::format("+{} {}", made.main_attribute, main_name), tint});
     }
     if (made.vitality_bonus > 0) {
         into.push_back({std::format("+{} {}", made.vitality_bonus, word("stat.vitality")), bonus});

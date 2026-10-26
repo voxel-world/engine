@@ -137,13 +137,15 @@ TEST_CASE("a chance decides how often an entry falls", "[game][loot]") {
 }
 
 // см. docs/ENGINE.md#снаряжение-под-класс
-TEST_CASE("three quarters of the gear suit the class of the one it falls to", "[game][loot]") {
+TEST_CASE("three quarters of the gear carry the attribute of the class it falls to",
+          "[game][loot]") {
     const auto items = items_of_game();
     const auto loot  = rules_from(
         R"({ "gear": { "class_share": 0.75 },
              "tables": { "kit": [ { "gear": [79, 20, 1] } ] }, "rules": [ { "table": "kit" } ] })",
         items
     );
+    const auto& lines = items.rules().line_attributes;
     game::dice dice{11, game::dice_stream::loot};
     for (const std::size_t cls : {std::size_t{1}, std::size_t{2}}) {
         const game::class_gear& wearer = items.gear_of(cls);
@@ -152,10 +154,25 @@ TEST_CASE("three quarters of the gear suit the class of the one it falls to", "[
             loot.roll({}, items, cls, dice, got);
         }
         REQUIRE(got.size() == 4000);
-        const auto own = std::ranges::count_if(got, [&](const game::item& one) {
-            return wearer.allows(items.kind(one.kind));
-        });
+        const auto own = std::ranges::count(got, wearer.attribute, &game::item::attribute);
         CHECK(static_cast<float32>(own) / 4000.0F == Catch::Approx(0.75F).margin(0.03F));
+
+        int32 armour  = 0;
+        int32 natural = 0;
+        for (const game::item& one : got) {
+            const game::item_template& kind = items.kind(one.kind);
+            if (one.attribute != wearer.attribute) {
+                continue;
+            }
+            if (kind.line == game::armor_line::none) {
+                CHECK(wearer.allows(kind));
+                continue;
+            }
+            ++armour;
+            natural += lines[std::to_underlying(kind.line)] == wearer.attribute ? 1 : 0;
+        }
+        const float32 share = static_cast<float32>(natural) / static_cast<float32>(armour);
+        CHECK(share == Catch::Approx(0.8F).margin(0.03F));
         for (const game::item& one : got) {
             const game::item_template& kind = items.kind(one.kind);
             CHECK(kind.is_worn());

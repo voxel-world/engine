@@ -286,3 +286,35 @@ TEST_CASE("rarity lifts the floor of the base and keeps its top", "[game][items]
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().contains("base_floor"));
 }
+
+// см. docs/ENGINE.md#атрибут-вещи
+TEST_CASE("armour takes the attribute of its line four times in five, a weapon that of its hand",
+          "[game][items]") {
+    const auto catalog = shipped();
+    const auto helmet  = *catalog.find("helmet_heavy_1");
+    const auto bow     = *catalog.find("bow_1");
+    const auto agility = game::attribute_kind::agility;
+    game::dice dice{17, game::dice_stream::loot};
+
+    int32 strong = 0;
+    for (int32 count = 0; count < 4000; ++count) {
+        const game::item made = catalog.roll(helmet, game::item_rarity::uncommon, dice);
+        CHECK(made.attribute != game::attribute_kind::none);
+        strong += made.attribute == game::attribute_kind::strength ? 1 : 0;
+        const game::item shot = catalog.roll(bow, game::item_rarity::uncommon, dice);
+        CHECK(shot.attribute == game::attribute_kind::agility);
+    }
+    CHECK(static_cast<float32>(strong) / 4000.0F == Catch::Approx(0.8F).margin(0.03F));
+
+    const game::item asked = catalog.roll(helmet, game::item_rarity::uncommon, dice, agility);
+    CHECK(asked.attribute == game::attribute_kind::agility);
+    CHECK(catalog.plain(helmet).attribute == game::attribute_kind::strength);
+    CHECK(catalog.plain(*catalog.find("gloves_medium_1")).attribute == agility);
+    CHECK(catalog.plain(*catalog.find("shield_1")).attribute == game::attribute_kind::strength);
+
+    CHECK(catalog.gear_of(1).attribute == game::attribute_kind::strength);
+    CHECK(catalog.gear_of(1).carry_capacity == 45.0F);
+    CHECK(catalog.gear_of(2).attribute == game::attribute_kind::agility);
+    CHECK(catalog.gear_of(2).carry_capacity == 40.0F);
+    CHECK(catalog.character().dash_weight == 10.0F);
+}
