@@ -42,7 +42,7 @@
       "mix": { "unarmed": 15, "sword": 25, "sword_shield": 35, "archer": 25 }
     },
     "3": {
-      "floors": 6,
+      "floors": 5,
       "rooms": [12, 16],
       "dead_ends": [3, 5],
       "floor_min": { "moderate": 2, "deadly": 1 },

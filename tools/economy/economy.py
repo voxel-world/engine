@@ -33,7 +33,7 @@ IRON_VEINS_PER_FLOOR = 2
 WOOD_VEINS_PER_FLOOR = 1
 VEIN_MATERIALS = (2, 4)
 
-SERVICE_GROWTH = 2.5
+SERVICE_GROWTH = 3.0
 POTIONS_PER_FLOOR = 0.8
 POTION_PRICE = 0.25
 ARROW_PRICE = 0.05
@@ -54,7 +54,7 @@ CLOTS_PER_RUN = (1.0, 1.0)
 MATERIAL_HEADROOM = (1.5, 12.0)
 RUNS_TO_BASE = (1.0, 3.0)
 RUNS_TO_GREEN = (2.0, 3.0)
-RUNS_TO_BLUE = (3.0, 7.0)
+RUNS_TO_BLUE = (2.5, 7.0)
 HOURS_PER_TIER = (1.5, 3.5)
 HOURLY_GROWTH = (1.5, 2.8)
 BLUE_PRICE_SHARE = (0.3, 1.0)
@@ -143,7 +143,7 @@ def service(share: float, tier: int) -> int:
 
 
 def potion_price(tier: int) -> int:
-    return coins(POTION_PRICE * unit(tier))
+    return coins(POTION_PRICE * service_unit(tier))
 
 
 def rank(item: Item) -> int:
@@ -502,7 +502,7 @@ def targets(data: dict, drops: dict) -> list[Target]:
         Target("Спусков до базы своего тира: 1–3", *RUNS_TO_BASE, each(data, lambda p, k, t: round(p["to_base"], 1))),
         Target("Спусков до полного зелёного без синего: 2–3", *RUNS_TO_GREEN,
                each(data, lambda p, k, t: round(p["runs"], 1), green)),
-        Target("Спусков до полного синего: 3–7", *RUNS_TO_BLUE, each(data, lambda p, k, t: round(p["runs"], 1), blue)),
+        Target("Спусков до полного синего: 2.5–7", *RUNS_TO_BLUE, each(data, lambda p, k, t: round(p["runs"], 1), blue)),
         Target("Чистый доход в час растёт за тир ×1.5–2.8", *HOURLY_GROWTH,
                each(data, lambda p, k, t: round(hourly(data[k.key][t + 1]) / hourly(p), 2), MVP_TIERS[:-1])),
         Target("Цена синего к доходу за спуск: 0.3–1", *BLUE_PRICE_SHARE,
