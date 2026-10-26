@@ -67,8 +67,9 @@ def main() -> int:
         return 0
 
     apply(args.set, gen, drops)
-    report.print_model(gen, drops, report.run(gen, drops, tiers), tiers)
-    return economy.main()
+    data = economy.averaged(gen, drops)
+    report.print_model(gen, drops, report.run(gen, drops, tiers), tiers, economy.runs_per_tier(data))
+    return economy.main(data, drops)
 
 
 if __name__ == "__main__":

@@ -216,14 +216,14 @@ def arrows_table(drops: dict, results: dict, tiers: list[int]) -> str:
     return table(header, rows)
 
 
-def slots_table(drops: dict, results: dict, tiers: list[int]) -> str:
+def slots_table(drops: dict, results: dict, tiers: list[int], runs: dict[str, dict[int, float]]) -> str:
     rows = []
     for klass, name in CLASSES.items():
         for tier in tiers:
-            own, other = variety.per_slot(drops, results, klass, tier)
+            own, other = variety.per_slot(drops, results, klass, tier, runs[klass][tier])
             rows.append([
                 f"{name} · т{tier}",
-                f"{variety.DESCENTS[tier]}",
+                f"{runs[klass][tier]:.1f}",
                 number(own),
                 number(other),
                 *[f"+{100 * variety.best_found(w, own):.0f} %" for w in variety.WIDTHS],
@@ -254,14 +254,14 @@ def spread_table(drops: dict) -> str:
     return table(header, rows)
 
 
-def print_model(gen: dict, drops: dict, results: dict, tiers: list[int]) -> None:
+def print_model(gen: dict, drops: dict, results: dict, tiers: list[int], runs: dict[str, dict[int, float]]) -> None:
     sections = [
         ("Подземелье", dungeon_table(results, tiers)),
         ("Группа", party_table(gen, results, tiers)),
         ("Бой одного игрока за спуск", fight_table(results, tiers)),
         *[(f"Добыча на игрока за спуск, {name.lower()}", loot_table(results, tiers, k)) for k, name in CLASSES.items()],
         ("Стрелы лучника за спуск, на игрока", arrows_table(drops, results, tiers)),
-        ("Вещей своего слота за тир, один игрок", slots_table(drops, results, tiers)),
+        ("Вещей своего слота за тир, один игрок", slots_table(drops, results, tiers, runs)),
         ("Меч тира против скелета тира: ударов до смерти, доля боёв", spread_table(drops)),
     ]
     for title, body in sections:

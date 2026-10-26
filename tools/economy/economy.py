@@ -1,10 +1,14 @@
+import math
 import random
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from economy import arrows, combat, dungeon, loot
 
 MVP_TIERS = (1, 2, 3)
 TIER_GROWTH = 1.6
-TRIALS = 2000
+TRIALS = 1000
+POOL = 300
 SEED = 11
 RUN_CAP = 40
 
@@ -13,57 +17,26 @@ GREEN = "Зелёный"
 BLUE = "Синий"
 RARITIES = (WHITE, GREEN, BLUE)
 RARITY_VALUE = {WHITE: 1.0, GREEN: 2.2, BLUE: 5.0}
-WHITE_VALUE = 40
+WHITE_VALUE = 4
 SALE_SHARE = 0.25
-NO_WHITE_FROM_TIER = 3
 
-IRON = "Железо"
-CLOTH = "Ткань"
-WOOD = "Дерево"
-MATERIALS = (IRON, CLOTH, WOOD)
-MATERIAL_VALUE = 2
+MATERIALS = ("iron", "cloth", "wood")
+MATERIAL_NAMES = {"iron": "Железо", "cloth": "Ткань", "wood": "Дерево"}
 
 ARMOR_SLOTS = ("Голова", "Тело", "Руки", "Ноги")
 WARRIOR_SLOTS = ARMOR_SLOTS + ("Оружие", "Вторая рука")
 ARCHER_SLOTS = ARMOR_SLOTS + ("Лук",)
 SLOT_WEIGHT = {"Лук": 2}
 
-FLOORS_BY_TIER = {1: 2, 2: 4, 3: 6}
-MINUTES_PER_FLOOR = 6
-BOSS_MINUTES = 3
 TRAVEL_MINUTES = 4
-
-ENEMIES_PER_FLOOR = 12
-ENEMY_ITEM_CHANCE = 0.10
-ENEMY_MATERIAL_CHANCE = 0.35
-ENEMY_MATERIALS = (1, 3)
 IRON_VEINS_PER_FLOOR = 2
 WOOD_VEINS_PER_FLOOR = 1
 VEIN_MATERIALS = (2, 4)
-CHESTS_PER_FLOOR = 1
-CHEST_ITEMS = (1, 2)
-CHEST_MATERIALS = (5, 10)
-CHEST_SPARK_CHANCE = 0.25
-ELITE_SPARK_CHANCE = 0.40
-BOSS_ITEMS = 2
-BOSS_CLOTS = 1
-CLASS_SHARE = 0.75
-
-DROP_RARITY = {
-    "враг": {WHITE: 0.79, GREEN: 0.20, BLUE: 0.01},
-    "элита": {WHITE: 0.32, GREEN: 0.62, BLUE: 0.06},
-    "босс": {WHITE: 0.0, GREEN: 0.80, BLUE: 0.20},
-    "сундук": {WHITE: 0.57, GREEN: 0.40, BLUE: 0.03},
-}
 
 SERVICE_GROWTH = 2.5
-
 POTIONS_PER_FLOOR = 0.8
 POTION_PRICE = 0.25
-ARROWS_PER_FLOOR = 60
-ARROW_PRICE = 0.15
-ENEMY_ARROW_CHANCE = 0.25
-ENEMY_ARROWS = 5
+ARROW_PRICE = 0.05
 
 REFORGE_GOLD = 0.4
 REFORGE_MATERIALS = 3
@@ -72,7 +45,6 @@ TO_GREEN_MATERIALS = 5
 TO_BLUE_GOLD = 2.6
 TO_BLUE_MATERIALS = 8
 OFFERING_VALUE = 1.6
-CULT_FLAW = 0.10
 
 CONSUMABLE_SHARE = (0.08, 0.30)
 REFORGES_PER_RUN = (6.0, 16.0)
@@ -81,6 +53,7 @@ SPARKS_PER_RUN = (0.8, 4.0)
 CLOTS_PER_RUN = (1.0, 1.0)
 MATERIAL_HEADROOM = (1.5, 12.0)
 RUNS_TO_BASE = (1.0, 3.0)
+RUNS_TO_GREEN = (2.0, 3.0)
 RUNS_TO_BLUE = (3.0, 7.0)
 HOURS_PER_TIER = (1.5, 3.5)
 HOURLY_GROWTH = (1.5, 2.8)
@@ -97,10 +70,28 @@ class Item:
 
 @dataclass(frozen=True)
 class Klass:
+    key: str
     name: str
     slots: tuple[str, ...]
     line: dict[str, str]
     arrows: bool
+
+
+@dataclass(frozen=True)
+class Descent:
+    tally: dict[str, float]
+    minutes: dict[str, float]
+    shots: float
+    recovered: float
+
+
+@dataclass
+class Haul:
+    gear: list[tuple[Item, bool]] = field(default_factory=list)
+    stacks: dict[str, int] = field(default_factory=dict)
+
+    def add(self, item: str, count: int) -> None:
+        self.stacks[item] = self.stacks.get(item, 0) + count
 
 
 @dataclass(frozen=True)
@@ -118,9 +109,13 @@ class Target:
         return f"{low:g}" if low == high else f"{low:g}–{high:g}"
 
 
-WARRIOR = Klass("Воин", WARRIOR_SLOTS, {s: IRON for s in WARRIOR_SLOTS}, False)
-ARCHER = Klass("Лучник", ARCHER_SLOTS, {**{s: CLOTH for s in ARMOR_SLOTS}, "Лук": WOOD}, True)
+WARRIOR = Klass("warrior", "Воин", WARRIOR_SLOTS, {s: "iron" for s in WARRIOR_SLOTS}, False)
+ARCHER = Klass("archer", "Лучник", ARCHER_SLOTS, {**{s: "cloth" for s in ARMOR_SLOTS}, "Лук": "wood"}, True)
 CLASSES = (WARRIOR, ARCHER)
+
+
+def coins(value: float) -> int:
+    return max(1, math.floor(value + 0.5))
 
 
 def unit(tier: int) -> float:
@@ -135,191 +130,241 @@ def weight(slot: str) -> int:
     return SLOT_WEIGHT.get(slot, 1)
 
 
-def item_value(item: Item, slot: str) -> float:
-    return unit(item.tier) * RARITY_VALUE[item.rarity] * weight(slot)
+def price(item: Item, slot: str) -> int:
+    return coins(unit(item.tier) * RARITY_VALUE[item.rarity] * weight(slot))
 
 
-def rank(item: Item, slot: str) -> float:
+def sale(item: Item, slot: str) -> int:
+    return coins(unit(item.tier) * RARITY_VALUE[item.rarity] * weight(slot) * SALE_SHARE)
+
+
+def service(share: float, tier: int) -> int:
+    return coins(share * service_unit(tier))
+
+
+def potion_price(tier: int) -> int:
+    return coins(POTION_PRICE * unit(tier))
+
+
+def rank(item: Item) -> int:
     return item.tier * 100 + RARITIES.index(item.rarity)
 
 
-def run_minutes(tier: int) -> float:
-    return FLOORS_BY_TIER[tier] * MINUTES_PER_FLOOR + BOSS_MINUTES + TRAVEL_MINUTES
+def top_rarity(drops: dict, tier: int) -> str:
+    first = drops["items"]["rules"]["first_tier"]
+    return BLUE if tier >= first["rare"] else GREEN
 
 
-def potion_price(tier: int) -> float:
-    return POTION_PRICE * unit(tier)
+def bag(drops: dict, tier: int) -> int:
+    items = drops["items"]
+    return items["character"]["bag_slots"] + items["items"][f"backpack_{tier}"]["capacity"]
 
 
-def arrow_cost(tier: int) -> float:
-    floors = FLOORS_BY_TIER[tier]
-    found = ENEMIES_PER_FLOOR * floors * ENEMY_ARROW_CHANCE * ENEMY_ARROWS
-    bought = max(0.0, ARROWS_PER_FLOOR * floors - found)
-    return bought * ARROW_PRICE
+def stack(drops: dict, item: str) -> int:
+    return drops["items"]["items"][item]["stack"]
 
 
-def consumable_cost(klass: Klass, tier: int) -> float:
-    cost = POTIONS_PER_FLOOR * FLOORS_BY_TIER[tier] * potion_price(tier)
-    if klass.arrows:
-        cost += arrow_cost(tier)
-    return cost
+def places(drops: dict, haul: Haul) -> int:
+    return len(haul.gear) + sum(math.ceil(n / stack(drops, k)) for k, n in haul.stacks.items() if n > 0)
 
 
-def rarity_roll(kind: str, tier: int, rng: random.Random) -> str:
-    table = dict(DROP_RARITY[kind])
-    if tier >= NO_WHITE_FROM_TIER:
-        table[GREEN] += table.pop(WHITE, 0.0)
-    names = list(table)
-    return rng.choices(names, weights=[table[n] for n in names])[0]
+def gear_rarity(drops: dict, weights: list[float], tier: int, rng: random.Random) -> str:
+    index = rng.choices(range(len(RARITIES)), weights=weights)[0]
+    if index == 0 and tier > drops["loot"]["gear"]["last_common_tier"]:
+        index = 1
+    first = drops["items"]["rules"]["first_tier"]
+    while index > 0 and tier < first.get(loot.RARITIES[index], 1):
+        index -= 1
+    return RARITIES[index]
 
 
-def price_to_green(tier: int, slot: str) -> tuple[float, int]:
-    return TO_GREEN_GOLD * service_unit(tier) * weight(slot), TO_GREEN_MATERIALS * weight(slot)
-
-
-def price_to_blue(tier: int, slot: str) -> tuple[float, int]:
-    return TO_BLUE_GOLD * service_unit(tier) * weight(slot), TO_BLUE_MATERIALS * weight(slot)
-
-
-def simulate_run(tier: int, rng: random.Random) -> tuple[list[Item], dict[str, int], int, int]:
-    floors = FLOORS_BY_TIER[tier]
-    items: list[Item] = []
-    materials = {m: 0 for m in MATERIALS}
-    sparks = clots = 0
-    for floor in range(floors):
-        for _ in range(ENEMIES_PER_FLOOR):
-            if rng.random() < ENEMY_ITEM_CHANCE:
-                items.append(Item(tier, rarity_roll("враг", tier, rng)))
-            if rng.random() < ENEMY_MATERIAL_CHANCE:
-                materials[CLOTH] += rng.randint(*ENEMY_MATERIALS)
-        for _ in range(IRON_VEINS_PER_FLOOR):
-            materials[IRON] += rng.randint(*VEIN_MATERIALS)
-        for _ in range(WOOD_VEINS_PER_FLOOR):
-            materials[WOOD] += rng.randint(*VEIN_MATERIALS)
-        for _ in range(CHESTS_PER_FLOOR):
-            for _ in range(rng.randint(*CHEST_ITEMS)):
-                items.append(Item(tier, rarity_roll("сундук", tier, rng)))
-            materials[rng.choice(MATERIALS)] += rng.randint(*CHEST_MATERIALS)
-            if rng.random() < CHEST_SPARK_CHANCE:
-                sparks += 1
-        if floor == floors - 1:
-            for _ in range(BOSS_ITEMS):
-                items.append(Item(tier, rarity_roll("босс", tier, rng)))
-            clots += BOSS_CLOTS
-        else:
-            items.append(Item(tier, rarity_roll("элита", tier, rng)))
-            if rng.random() < ELITE_SPARK_CHANCE:
-                sparks += 1
-    return items, materials, sparks, clots
-
-
-def sort_drops(klass: Klass, items: list[Item], gear: dict[str, Item], keep: set[str], rng: random.Random) -> float:
-    sold = 0.0
-    for item in items:
-        if rng.random() >= CLASS_SHARE:
-            sold += unit(item.tier) * RARITY_VALUE[item.rarity] * SALE_SHARE
+def roll(drops: dict, entries: list[dict], klass: Klass, tier: int, rng: random.Random, haul: Haul) -> None:
+    share = drops["loot"]["gear"]["class_share"]
+    for entry in entries:
+        chance = entry.get("class_chance", {}).get(klass.key, entry.get("chance", 1.0))
+        if chance < 1.0 and rng.random() >= chance:
             continue
+        count = entry.get("count", 1)
+        count = rng.randint(*count) if isinstance(count, list) else count
+        if "gear" not in entry:
+            haul.add(entry["item"], count)
+            continue
+        older = entry.get("older_chance", 0.0)
+        for _ in range(count):
+            at = tier - 1 if tier > 1 and older and rng.random() < older else tier
+            haul.gear.append((Item(at, gear_rarity(drops, entry["gear"], at, rng)), rng.random() < share))
+
+
+def sources(gen: dict, drops: dict, tally: dict, tier: int) -> list[tuple[list[dict], int]]:
+    out = []
+    for kind, described in gen["kinds"].items():
+        seen = loot.source("creature", "skeleton", tier, described.get("arms", "none"))
+        out += [(entries, round(tally[kind])) for entries in loot.tables(drops, seen)]
+    for who, count in (("treasury", tally["chests"] - tally["caches"]), ("cache", tally["caches"])):
+        out += [(entries, round(count)) for entries in loot.tables(drops, loot.source("chest", who, tier))]
+    out += [(loot.ELITE_TABLE, round(tally["elites"])), (loot.BOSS_TABLE, round(tally["bosses"]))]
+    return out
+
+
+def haul_of(gen: dict, drops: dict, descent: Descent, klass: Klass, tier: int, rng: random.Random) -> Haul:
+    haul = Haul()
+    for entries, times in sources(gen, drops, descent.tally, tier):
+        for _ in range(times):
+            roll(drops, entries, klass, tier, rng, haul)
+    floors = round(descent.tally["floors"])
+    for material, veins in (("iron", IRON_VEINS_PER_FLOOR), ("wood", WOOD_VEINS_PER_FLOOR)):
+        for _ in range(veins * floors):
+            haul.add(material, rng.randint(*VEIN_MATERIALS))
+    return haul
+
+
+def pool(gen: dict, tier: int) -> list[Descent]:
+    rng = random.Random(f"{SEED}:pool:{tier}")
+    made = []
+    for _ in range(POOL):
+        tally = dungeon.tally(gen, dungeon.descent(gen, tier, 1, rng))
+        minutes: dict[str, float] = {}
+        shots = recovered = 0.0
+        for klass in CLASSES:
+            work = combat.descent_work(gen, tally, klass.key, 1)
+            minutes[klass.key] = combat.minutes(tally, work, 1) + TRAVEL_MINUTES
+            if klass.arrows:
+                shots, recovered = work.shots, arrows.recovered(work)
+        made.append(Descent(tally, minutes, shots, recovered))
+    return made
+
+
+def arrow_cost(drops: dict, descent: Descent, haul: Haul) -> float:
+    short = descent.shots - descent.recovered - haul.stacks.get("arrows", 0)
+    pack = stack(drops, "arrows")
+    return math.ceil(max(short, 0.0) / pack) * pack * ARROW_PRICE
+
+
+def sort_drops(klass: Klass, found: list[tuple[Item, bool]], gear: dict[str, Item], keep: set[str],
+               rng: random.Random) -> float:
+    sold = 0.0
+    for item, own in found:
         slot = rng.choice(klass.slots)
-        if rank(item, slot) > rank(gear[slot], slot):
+        if own and rank(item) > rank(gear[slot]):
             if slot not in keep:
-                sold += item_value(gear[slot], slot) * SALE_SHARE
+                sold += sale(gear[slot], slot)
             keep.add(slot)
             gear[slot] = item
         else:
-            sold += item_value(item, slot) * SALE_SHARE
+            sold += sale(item, slot)
     return sold
 
 
-def raise_rarity(klass: Klass, tier: int, gear: dict[str, Item], purse: dict) -> None:
+def raise_rarity(klass: Klass, tier: int, top: str, gear: dict[str, Item], purse: dict) -> None:
     while True:
         done = True
         for slot in sorted(klass.slots, key=lambda s: RARITIES.index(gear[s].rarity)):
             item = gear[slot]
-            if item.tier != tier or item.rarity == BLUE:
+            if item.tier != tier or item.rarity == top:
                 continue
             step = RARITIES.index(item.rarity)
-            gold, need = price_to_green(tier, slot) if step == 0 else price_to_blue(tier, slot)
-            token = "sparks" if step == 0 else "clots"
+            share, need = (TO_GREEN_GOLD, TO_GREEN_MATERIALS) if step == 0 else (TO_BLUE_GOLD, TO_BLUE_MATERIALS)
+            gold = service(share, tier) * weight(slot)
+            token = "spark" if step == 0 else "clot"
             line = klass.line[slot]
-            if purse[token] >= weight(slot) and purse["gold"] >= gold and purse[line] >= need:
+            if purse[token] >= weight(slot) and purse["gold"] >= gold and purse[line] >= need * weight(slot):
                 purse[token] -= weight(slot)
                 purse["gold"] -= gold
-                purse[line] -= need
+                purse[line] -= need * weight(slot)
                 gear[slot] = Item(tier, RARITIES[step + 1])
                 done = False
         if done:
             return
 
 
-def simulate_campaign(klass: Klass, rng: random.Random) -> dict[int, dict]:
+def simulate_campaign(gen: dict, drops: dict, pools: dict, klass: Klass, rng: random.Random) -> dict[int, dict]:
     gear = {s: Item(1, WHITE) for s in klass.slots}
     starting = set(klass.slots)
-    purse = {"gold": 0.0, "sparks": 0, "clots": 0, IRON: 0, CLOTH: 0, WOOD: 0}
+    purse = {"gold": 0.0, "spark": 0, "clot": 0, **{m: 0 for m in MATERIALS}}
+    gold_stack = stack(drops, "gold")
     phases: dict[int, dict] = {}
     for tier in MVP_TIERS:
+        top = top_rarity(drops, tier)
         runs = 0
-        income = spend = 0.0
-        sparks = clots = 0
-        mined = {m: 0 for m in MATERIALS}
         to_base = None
+        sums = {k: 0.0 for k in (
+            "income", "spend", "arrows", "sparks", "clots", "minutes", "places", "revenue_stacks", "older",
+        )}
+        mined = {m: 0.0 for m in MATERIALS}
         while runs < RUN_CAP:
             runs += 1
-            items, materials, got_sparks, got_clots = simulate_run(tier, rng)
-            sold = sort_drops(klass, items, gear, starting, rng)
-            cost = consumable_cost(klass, tier)
-            purse["gold"] += sold - cost
-            income += sold
-            spend += cost
-            sparks += got_sparks
-            clots += got_clots
-            purse["sparks"] += got_sparks
-            purse["clots"] += got_clots
+            descent = rng.choice(pools[tier])
+            haul = haul_of(gen, drops, descent, klass, tier, rng)
+            income = sort_drops(klass, haul.gear, gear, starting, rng) + haul.stacks.get("gold", 0)
+            shooting = arrow_cost(drops, descent, haul) if klass.arrows else 0.0
+            spend = shooting + POTIONS_PER_FLOOR * descent.tally["floors"] * potion_price(tier)
+            purse["gold"] += income - spend
+            for token in ("spark", "clot"):
+                purse[token] += haul.stacks.get(token, 0)
             for m in MATERIALS:
-                purse[m] += materials[m]
-                mined[m] += materials[m]
-            raise_rarity(klass, tier, gear, purse)
+                purse[m] += haul.stacks.get(m, 0)
+                mined[m] += haul.stacks.get(m, 0)
+            raise_rarity(klass, tier, top, gear, purse)
+            for key, value in (
+                ("income", income), ("spend", spend), ("arrows", shooting),
+                ("sparks", haul.stacks.get("spark", 0)), ("clots", haul.stacks.get("clot", 0)),
+                ("minutes", descent.minutes[klass.key]), ("places", places(drops, haul)),
+                ("revenue_stacks", math.ceil(income / gold_stack)),
+                ("older", sum(item.tier < tier for item, _ in haul.gear)),
+            ):
+                sums[key] += value
             if to_base is None and all(gear[s].tier == tier for s in klass.slots):
                 to_base = runs
-            if all(gear[s].tier == tier and gear[s].rarity == BLUE for s in klass.slots):
+            if all(gear[s].tier == tier and gear[s].rarity == top for s in klass.slots):
                 break
         phases[tier] = {
             "runs": runs,
             "to_base": to_base or runs,
-            "income": income / runs,
-            "spend": spend / runs,
-            "sparks": sparks / runs,
-            "clots": clots / runs,
+            **{k: v / runs for k, v in sums.items()},
             "materials": {m: mined[m] / runs for m in MATERIALS},
-            "left": purse["gold"],
         }
         starting = set()
     return phases
 
 
-def averaged() -> dict[str, dict[int, dict]]:
+def averaged(gen: dict, drops: dict) -> dict[str, dict[int, dict]]:
+    pools = {tier: pool(gen, tier) for tier in MVP_TIERS}
     out: dict[str, dict[int, dict]] = {}
     for klass in CLASSES:
-        rng = random.Random(SEED)
+        rng = random.Random(f"{SEED}:{klass.key}")
         totals: dict[int, dict] = {}
         for _ in range(TRIALS):
-            phases = simulate_campaign(klass, rng)
-            for tier, phase in phases.items():
+            for tier, phase in simulate_campaign(gen, drops, pools, klass, rng).items():
                 acc = totals.setdefault(tier, {})
                 for key, value in phase.items():
                     if key == "materials":
                         pot = acc.setdefault(key, {m: 0.0 for m in MATERIALS})
                         for m in MATERIALS:
-                            pot[m] += value[m]
+                            pot[m] += value[m] / TRIALS
                     else:
-                        acc[key] = acc.get(key, 0.0) + value
-        for tier, acc in totals.items():
-            for key in list(acc):
-                if key == "materials":
-                    acc[key] = {m: acc[key][m] / TRIALS for m in MATERIALS}
-                else:
-                    acc[key] = acc[key] / TRIALS
-        out[klass.name] = totals
+                        acc[key] = acc.get(key, 0.0) + value / TRIALS
+        out[klass.key] = totals
     return out
+
+
+def runs_per_tier(data: dict) -> dict[str, dict[int, float]]:
+    return {klass: {tier: phase["runs"] for tier, phase in phases.items()} for klass, phases in data.items()}
+
+
+def net(phase: dict) -> float:
+    return phase["income"] - phase["spend"]
+
+
+def hours(phase: dict) -> float:
+    return phase["runs"] * phase["minutes"] / 60
+
+
+def hourly(phase: dict) -> float:
+    return net(phase) * 60 / phase["minutes"]
+
+
+def blue_tiers(drops: dict) -> tuple[int, ...]:
+    return tuple(t for t in MVP_TIERS if top_rarity(drops, t) == BLUE)
 
 
 def markdown_table(header: list[str], rows: list[list[str]]) -> str:
@@ -331,24 +376,20 @@ def markdown_table(header: list[str], rows: list[list[str]]) -> str:
 def price_table() -> str:
     header = ["Услуга", "Тир 1", "Тир 2", "Тир 3", "Материалы"]
     rows = [
-        ["Перековать", *[f"{REFORGE_GOLD * service_unit(t):.0f} з" for t in MVP_TIERS], f"{REFORGE_MATERIALS} базовых"],
-        ["Белый → зелёный", *[f"{TO_GREEN_GOLD * service_unit(t):.0f} з" for t in MVP_TIERS], f"{TO_GREEN_MATERIALS} базовых + искра"],
-        ["Зелёный → синий", *[f"{TO_BLUE_GOLD * service_unit(t):.0f} з" for t in MVP_TIERS], f"{TO_BLUE_MATERIALS} базовых + сгусток"],
-        ["Подношение", *[f"{OFFERING_VALUE * service_unit(t):.0f} з" for t in MVP_TIERS], "добычей"],
-        ["Зелье", *[f"{potion_price(t):.0f} з" for t in MVP_TIERS], "—"],
-        ["Стрела", *[f"{ARROW_PRICE:.2f} з" for _ in MVP_TIERS], "—"],
+        ["Перековать", *[f"{service(REFORGE_GOLD, t)} з" for t in MVP_TIERS], f"{REFORGE_MATERIALS} базовых"],
+        ["Белый → зелёный", *[f"{service(TO_GREEN_GOLD, t)} з" for t in MVP_TIERS], f"{TO_GREEN_MATERIALS} базовых + искра"],
+        ["Зелёный → синий", *[f"{service(TO_BLUE_GOLD, t)} з" for t in MVP_TIERS], f"{TO_BLUE_MATERIALS} базовых + сгусток"],
+        ["Подношение", *[f"{service(OFFERING_VALUE, t)} з" for t in MVP_TIERS], "добычей"],
+        ["Зелье", *[f"{potion_price(t)} з" for t in MVP_TIERS], "—"],
+        ["Пачка стрел", *[f"{ARROW_PRICE * 20:g} з" for _ in MVP_TIERS], "—"],
     ]
     return markdown_table(header, rows)
 
 
 def value_table() -> str:
     header = ["Что", "Тир 1", "Тир 2", "Тир 3"]
-    rows = []
-    for rarity in RARITIES:
-        rows.append([f"{rarity} предмет", *[f"{unit(t) * RARITY_VALUE[rarity]:.0f} з" for t in MVP_TIERS]])
-    for rarity in RARITIES:
-        rows.append([f"{rarity}: скупщик даёт", *[f"{unit(t) * RARITY_VALUE[rarity] * SALE_SHARE:.0f} з" for t in MVP_TIERS]])
-    rows.append(["Базовый материал", *[f"{MATERIAL_VALUE} з" for _ in MVP_TIERS]])
+    rows = [[f"{r} предмет", *[f"{price(Item(t, r), '')} з" for t in MVP_TIERS]] for r in RARITIES]
+    rows += [[f"{r}: скупщик даёт", *[f"{sale(Item(t, r), '')} з" for t in MVP_TIERS]] for r in RARITIES]
     return markdown_table(header, rows)
 
 
@@ -357,33 +398,29 @@ def income_table(data: dict) -> str:
     rows = []
     for klass in CLASSES:
         for tier in MVP_TIERS:
-            phase = data[klass.name][tier]
-            net = phase["income"] - phase["spend"]
-            minutes = run_minutes(tier)
+            phase = data[klass.key][tier]
             rows.append([
                 f"{klass.name} · т{tier}",
                 f"{phase['income']:.0f} з",
-                f"{phase['spend']:.0f} з",
-                f"{net:.0f} з",
-                f"{minutes:.0f}",
-                f"{net * 60 / minutes:.0f} з",
-                f"{net / (REFORGE_GOLD * service_unit(tier)):.1f}",
+                f"{phase['spend']:.1f} з",
+                f"{net(phase):.0f} з",
+                f"{phase['minutes']:.0f}",
+                f"{hourly(phase):.0f} з",
+                f"{net(phase) / service(REFORGE_GOLD, tier):.1f}",
             ])
     return markdown_table(header, rows)
 
 
 def material_table(data: dict) -> str:
-    header = ["Класс · тир", "Железо", "Ткань", "Дерево", "Искра", "Сгусток", "Хватает редкостей"]
+    header = ["Класс · тир", *MATERIAL_NAMES.values(), "Искра", "Сгусток", "Хватает синих"]
     rows = []
     for klass in CLASSES:
         for tier in MVP_TIERS:
-            phase = data[klass.name][tier]
+            phase = data[klass.key][tier]
             line = klass.line[ARMOR_SLOTS[0]]
             rows.append([
                 f"{klass.name} · т{tier}",
-                f"{phase['materials'][IRON]:.0f}",
-                f"{phase['materials'][CLOTH]:.0f}",
-                f"{phase['materials'][WOOD]:.0f}",
+                *[f"{phase['materials'][m]:.0f}" for m in MATERIALS],
                 f"{phase['sparks']:.1f}",
                 f"{phase['clots']:.1f}",
                 f"{phase['materials'][line] / TO_BLUE_MATERIALS:.1f}",
@@ -391,116 +428,98 @@ def material_table(data: dict) -> str:
     return markdown_table(header, rows)
 
 
-def bottleneck_table(data: dict) -> str:
+def bottleneck_table(data: dict, tiers: tuple[int, ...]) -> str:
     header = ["Класс · тир", "Синих на золото", "Синих на сгустки", "Золото свободнее в"]
     rows = []
     for klass in CLASSES:
-        for tier in MVP_TIERS:
-            phase = data[klass.name][tier]
-            net = phase["income"] - phase["spend"]
-            by_gold = net / (TO_BLUE_GOLD * service_unit(tier))
-            by_clots = phase["clots"]
+        for tier in tiers:
+            phase = data[klass.key][tier]
+            by_gold = net(phase) / service(TO_BLUE_GOLD, tier)
             rows.append([
-                f"{klass.name} · т{tier}",
-                f"{by_gold:.1f}",
-                f"{by_clots:.1f}",
-                f"×{by_gold / by_clots:.1f}",
+                f"{klass.name} · т{tier}", f"{by_gold:.1f}", f"{phase['clots']:.1f}",
+                f"×{by_gold / phase['clots']:.1f}",
             ])
     return markdown_table(header, rows)
 
 
-def set_value(klass: Klass, tier: int, rarity: str) -> float:
-    return sum(unit(tier) * RARITY_VALUE[rarity] * weight(s) for s in klass.slots)
+def progress_table(data: dict, drops: dict) -> str:
+    header = ["Класс · тир", "Спусков до базы тира", "Спусков до полного", "Часов на тир"]
+    rows = []
+    for klass in CLASSES:
+        for tier in MVP_TIERS:
+            phase = data[klass.key][tier]
+            rows.append([
+                f"{klass.name} · т{tier}",
+                f"{phase['to_base']:.1f}",
+                f"{phase['runs']:.1f} ({top_rarity(drops, tier).lower()})",
+                f"{hours(phase):.1f}",
+            ])
+    return markdown_table(header, rows)
+
+
+def bag_table(data: dict, drops: dict) -> str:
+    header = ["Класс · тир", "Мест в сумке", "Добыча спуска, мест", "Лишних", "Вещей прошлого тира", "Выручка, пачек золота"]
+    rows = []
+    for klass in CLASSES:
+        for tier in MVP_TIERS:
+            phase = data[klass.key][tier]
+            room = bag(drops, tier)
+            rows.append([
+                f"{klass.name} · т{tier}", f"{room}", f"{phase['places']:.0f}",
+                f"{phase['places'] - room:+.0f}", f"{phase['older']:.1f}", f"{phase['revenue_stacks']:.1f}",
+            ])
+    return markdown_table(header, rows)
 
 
 def set_table(data: dict) -> str:
     header = ["Комплект", "Тир 1", "Тир 2", "Тир 3"]
-    rows = []
-    for rarity in RARITIES:
-        rows.append([f"{rarity}, цена", *[f"{set_value(WARRIOR, t, rarity):.0f} з" for t in MVP_TIERS]])
-    rows.append(["Синий, скупщик даёт", *[f"{set_value(WARRIOR, t, BLUE) * SALE_SHARE:.0f} з" for t in MVP_TIERS]])
-    rows.append([
-        "Синий, в спусках дохода",
-        *[f"{set_value(WARRIOR, t, BLUE) * SALE_SHARE / (data[WARRIOR.name][t]['income'] - data[WARRIOR.name][t]['spend']):.1f}" for t in MVP_TIERS],
-    ])
+    worth = {(t, r): sum(price(Item(t, r), s) for s in WARRIOR.slots) for t in MVP_TIERS for r in RARITIES}
+    sold = {t: sum(sale(Item(t, BLUE), s) for s in WARRIOR.slots) for t in MVP_TIERS}
+    rows = [[f"{r}, цена", *[f"{worth[(t, r)]} з" for t in MVP_TIERS]] for r in RARITIES]
+    rows.append(["Синий, скупщик даёт", *[f"{sold[t]} з" for t in MVP_TIERS]])
+    rows.append(["Синий, в спусках дохода", *[f"{sold[t] / net(data[WARRIOR.key][t]):.1f}" for t in MVP_TIERS]])
     return markdown_table(header, rows)
 
 
-def hours_per_tier(data: dict, klass: Klass, tier: int) -> float:
-    return data[klass.name][tier]["runs"] * run_minutes(tier) / 60
+def each(data: dict, value, tiers: tuple[int, ...] = MVP_TIERS) -> tuple[float, ...]:
+    return tuple(value(data[k.key][t], k, t) for k in CLASSES for t in tiers)
 
 
-def progress_table(data: dict) -> str:
-    header = ["Класс · тир", "Спусков до базы тира", "Спусков до полного синего", "Часов на тир"]
-    rows = []
-    for klass in CLASSES:
-        for tier in MVP_TIERS:
-            phase = data[klass.name][tier]
-            rows.append([
-                f"{klass.name} · т{tier}",
-                f"{phase['to_base']:.1f}",
-                f"{phase['runs']:.1f}",
-                f"{phase['runs'] * run_minutes(tier) / 60:.1f}",
-            ])
-    return markdown_table(header, rows)
-
-
-def hourly(data: dict, klass: Klass, tier: int) -> float:
-    phase = data[klass.name][tier]
-    return (phase["income"] - phase["spend"]) * 60 / run_minutes(tier)
-
-
-def targets(data: dict) -> list[Target]:
-    consumable = tuple(
-        round(data[k.name][t]["spend"] / data[k.name][t]["income"], 2) for k in CLASSES for t in MVP_TIERS
-    )
-    reforges = tuple(
-        round((data[k.name][t]["income"] - data[k.name][t]["spend"]) / (REFORGE_GOLD * service_unit(t)), 1)
-        for k in CLASSES for t in MVP_TIERS
-    )
-    headroom = tuple(
-        round((data[k.name][t]["income"] - data[k.name][t]["spend"]) / (TO_BLUE_GOLD * service_unit(t)) / data[k.name][t]["clots"], 1)
-        for k in CLASSES for t in MVP_TIERS
-    )
-    sparks = tuple(round(data[k.name][t]["sparks"], 1) for k in CLASSES for t in MVP_TIERS)
-    clots = tuple(round(data[k.name][t]["clots"], 1) for k in CLASSES for t in MVP_TIERS)
-    material = tuple(
-        round(data[k.name][t]["materials"][k.line[ARMOR_SLOTS[0]]] / TO_BLUE_MATERIALS, 1)
-        for k in CLASSES for t in MVP_TIERS
-    )
-    to_base = tuple(round(data[k.name][t]["to_base"], 1) for k in CLASSES for t in MVP_TIERS)
-    to_blue = tuple(round(data[k.name][t]["runs"], 1) for k in CLASSES for t in MVP_TIERS)
-    growth = tuple(
-        round(hourly(data, k, t + 1) / hourly(data, k, t), 2) for k in CLASSES for t in MVP_TIERS[:-1]
-    )
-    blue_share = tuple(
-        round(TO_BLUE_GOLD * service_unit(t) / (data[k.name][t]["income"] - data[k.name][t]["spend"]), 2)
-        for k in CLASSES for t in MVP_TIERS
-    )
-    offering = tuple(
-        round(OFFERING_VALUE * service_unit(t) / (data[k.name][t]["income"] - data[k.name][t]["spend"]), 2)
-        for k in CLASSES for t in MVP_TIERS
-    )
-    arrows = tuple(round(arrow_cost(t) / data[ARCHER.name][t]["income"], 2) for t in MVP_TIERS)
-    hours = tuple(round(hours_per_tier(data, k, t), 1) for k in CLASSES for t in MVP_TIERS)
-    deeper = tuple(
-        round(hours_per_tier(data, k, t + 1) - hours_per_tier(data, k, t), 1) for k in CLASSES for t in MVP_TIERS[:-1]
-    )
+def targets(data: dict, drops: dict) -> list[Target]:
+    blue = blue_tiers(drops)
+    green = tuple(t for t in MVP_TIERS if t not in blue)
+    overflow = {t: data[WARRIOR.key][t]["places"] - bag(drops, t) for t in MVP_TIERS}
     return [
-        Target("Расходники: 8–30% дохода", *CONSUMABLE_SHARE, consumable),
-        Target("Перековок на чистый доход за спуск: 6–16", *REFORGES_PER_RUN, reforges),
-        Target("Золото свободнее сгустков в ×1–3", *GOLD_HEADROOM, headroom),
-        Target("Искр за спуск: 0.8–4", *SPARKS_PER_RUN, sparks),
-        Target("Сгустков за спуск: ровно 1", *CLOTS_PER_RUN, clots),
-        Target("Базовых хватает на 1.5–12 поднятий", *MATERIAL_HEADROOM, material),
-        Target("Спусков до базы своего тира: 1–3", *RUNS_TO_BASE, to_base),
-        Target("Спусков до полного синего: 3–7", *RUNS_TO_BLUE, to_blue),
-        Target("Чистый доход в час растёт за тир ×1.5–2.8", *HOURLY_GROWTH, growth),
-        Target("Цена синего к доходу за спуск: 0.3–1", *BLUE_PRICE_SHARE, blue_share),
-        Target("Подношение: 0.2–0.7 дохода за спуск", *OFFERING_SHARE, offering),
-        Target("Стрелы лучника: не больше 12% дохода", 0.0, ARROW_SHARE, arrows),
-        Target("Часов на полный синий тира: 1.5–3.5", *HOURS_PER_TIER, hours),
-        Target("Глубже тир — дольше тир", 0.1, float("inf"), deeper),
+        Target("Расходники: 8–30% дохода", *CONSUMABLE_SHARE, each(data, lambda p, k, t: round(p["spend"] / p["income"], 2))),
+        Target("Перековок на чистый доход за спуск: 6–16", *REFORGES_PER_RUN,
+               each(data, lambda p, k, t: round(net(p) / service(REFORGE_GOLD, t), 1))),
+        Target("Золото свободнее сгустков в ×1–3", *GOLD_HEADROOM,
+               each(data, lambda p, k, t: round(net(p) / service(TO_BLUE_GOLD, t) / p["clots"], 1), blue)),
+        Target("Искр за спуск: 0.8–4", *SPARKS_PER_RUN, each(data, lambda p, k, t: round(p["sparks"], 1))),
+        Target("Сгустков за спуск: ровно 1", *CLOTS_PER_RUN, each(data, lambda p, k, t: round(p["clots"], 1))),
+        Target("Базовых хватает на 1.5–12 поднятий", *MATERIAL_HEADROOM,
+               each(data, lambda p, k, t: round(p["materials"][k.line[ARMOR_SLOTS[0]]] / TO_BLUE_MATERIALS, 1))),
+        Target("Спусков до базы своего тира: 1–3", *RUNS_TO_BASE, each(data, lambda p, k, t: round(p["to_base"], 1))),
+        Target("Спусков до полного зелёного без синего: 2–3", *RUNS_TO_GREEN,
+               each(data, lambda p, k, t: round(p["runs"], 1), green)),
+        Target("Спусков до полного синего: 3–7", *RUNS_TO_BLUE, each(data, lambda p, k, t: round(p["runs"], 1), blue)),
+        Target("Чистый доход в час растёт за тир ×1.5–2.8", *HOURLY_GROWTH,
+               each(data, lambda p, k, t: round(hourly(data[k.key][t + 1]) / hourly(p), 2), MVP_TIERS[:-1])),
+        Target("Цена синего к доходу за спуск: 0.3–1", *BLUE_PRICE_SHARE,
+               each(data, lambda p, k, t: round(service(TO_BLUE_GOLD, t) / net(p), 2), blue)),
+        Target("Подношение: 0.2–0.7 дохода за спуск", *OFFERING_SHARE,
+               each(data, lambda p, k, t: round(service(OFFERING_VALUE, t) / net(p), 2))),
+        Target("Стрелы лучника: не больше 12% дохода", 0.0, ARROW_SHARE,
+               tuple(round(data[ARCHER.key][t]["arrows"] / data[ARCHER.key][t]["income"], 2) for t in MVP_TIERS)),
+        Target("Часов на полный синий тира: 1.5–3.5", *HOURS_PER_TIER, each(data, lambda p, k, t: round(hours(p), 1), blue)),
+        Target("Глубже тир — дольше тир", 0.1, float("inf"),
+               each(data, lambda p, k, t: round(hours(data[k.key][t + 1]) - hours(p), 1), MVP_TIERS[:-1])),
+        Target("Выручка спуска помещается в сумку пачками золота", 0.0, float("inf"),
+               each(data, lambda p, k, t: round(bag(drops, t) - p["revenue_stacks"], 1))),
+        Target("Добыча спуска на тирах 2–3 не помещается в сумку", 0.1, float("inf"),
+               each(data, lambda p, k, t: round(p["places"] - bag(drops, t), 1), (2, 3))),
+        Target("Переполнение сумки растёт с тиром", 0.1, float("inf"),
+               (round(overflow[3] - overflow[2], 1), round(overflow[2] - overflow[1], 1))),
     ]
 
 
@@ -509,17 +528,17 @@ def targets_table(checked: list[Target]) -> str:
     return markdown_table(["Цель", "Результат", "Попадает"], rows)
 
 
-def main() -> int:
-    data = averaged()
-    checked = targets(data)
+def main(data: dict, drops: dict) -> int:
+    checked = targets(data, drops)
     sections = [
         ("Цены услуг", price_table()),
         ("Стоимость предметов", value_table()),
         ("Доход со спуска", income_table(data)),
         ("Материалы за спуск", material_table(data)),
-        ("Что ограничивает редкость", bottleneck_table(data)),
-        ("Сколько спусков на тир", progress_table(data)),
-        ("Цена комплекта", set_table(data)),
+        ("Что ограничивает синий", bottleneck_table(data, blue_tiers(drops))),
+        ("Сколько спусков на тир", progress_table(data, drops)),
+        ("Сумка за спуск", bag_table(data, drops)),
+        ("Цена комплекта воина", set_table(data)),
         ("Сверка с целями", targets_table(checked)),
     ]
     for title, table in sections:
@@ -528,4 +547,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    gen, drops = dungeon.load(), loot.load()
+    sys.exit(main(averaged(gen, drops), drops))

@@ -2,7 +2,6 @@ import random
 
 from economy import combat
 
-DESCENTS = {1: 3, 2: 4, 3: 4}
 WIDTHS = (0.1, 0.15, 0.2, 0.25)
 HIT_SPREAD = 0.05
 CRIT_POWER = 2.0
@@ -28,10 +27,9 @@ def slot_shares(drops: dict, klass: str) -> tuple[float, float]:
     return share / own, (1 - share) / (len(kinds) - own)
 
 
-def per_slot(drops: dict, results: dict, klass: str, tier: int) -> tuple[float, float]:
+def per_slot(drops: dict, results: dict, klass: str, tier: int, runs: float) -> tuple[float, float]:
     gear = sum(results[(tier, 1)][f"{klass}.{key}"].mean for key in GEAR)
     own, other = slot_shares(drops, klass)
-    runs = DESCENTS[tier]
     return gear * own * runs, gear * other * runs
 
 
