@@ -253,3 +253,36 @@ TEST_CASE("a catalog refuses a stack of what is worn and a pocket for what canno
     CHECK_FALSE(with(R"({"slot": "none", "stack": 5, "use": {"burn": 1}, "prefabs": ["p"]})").has_value());
     CHECK_FALSE(with(R"({"slot": "weapon", "holds": "sword"})").has_value());
 }
+
+TEST_CASE("rarity lifts the floor of the base and keeps its top", "[game][items]") {
+    std::string text{two_tiers};
+    const std::string spread = "\"base_spread\": 0.1,";
+    text.replace(
+        text.find(spread), spread.size(),
+        "\"base_spread\": 0.2, \"base_floor\": {\"common\": -0.2, \"uncommon\": -0.1, \"rare\": 0.0},"
+    );
+    const auto catalog = game::item_catalog::parse(text);
+    REQUIRE(catalog.has_value());
+    const auto sword = *catalog->find("sword_2");
+    game::dice dice{13, game::dice_stream::loot};
+
+    const auto bounds = [&](game::item_rarity rarity) {
+        float32 lowest  = 1000.0F;
+        float32 highest = 0.0F;
+        for (int32 count = 0; count < 600; ++count) {
+            const game::item made = catalog->roll(sword, rarity, dice);
+            lowest                = std::min(lowest, made.damage);
+            highest               = std::max(highest, made.damage);
+        }
+        return std::pair{lowest, highest};
+    };
+    CHECK(bounds(game::item_rarity::common) == std::pair{13.0F, 19.0F});
+    CHECK(bounds(game::item_rarity::uncommon) == std::pair{14.0F, 19.0F});
+    CHECK(bounds(game::item_rarity::rare) == std::pair{16.0F, 19.0F});
+
+    std::string above{two_tiers};
+    above.replace(above.find(spread), spread.size(), "\"base_spread\": 0.1, \"base_floor\": {\"rare\": 0.3},");
+    const auto refused = game::item_catalog::parse(above);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().contains("base_floor"));
+}

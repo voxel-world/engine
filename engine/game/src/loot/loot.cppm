@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import :dice;
+import :equipment;
 import :items;
 
 // см. docs/ENGINE.md#добыча
@@ -31,6 +32,7 @@ struct loot_place final {
 struct loot_source final {
     loot_origin origin = loot_origin::creature;
     std::string_view who;
+    item_kind arms = item_kind::none;
     loot_rank rank = loot_rank::common;
     uint32 tier    = 1;
     loot_place place;
@@ -38,11 +40,12 @@ struct loot_source final {
 };
 
 struct loot_entry final {
-    float32 chance = 1.0f;
-    uint32 least   = 1;
-    uint32 most    = 1;
-    bool gear      = false;
-    uint32 kind    = 0;
+    float32 chance       = 1.0f;
+    float32 older_chance = 0.0f;
+    uint32 least         = 1;
+    uint32 most          = 1;
+    bool gear            = false;
+    uint32 kind          = 0;
     std::array<float32, item_rarity_count> rarity_weights{1.0f, 0.0f, 0.0f};
     std::array<std::optional<float32>, gear_class_count> class_chance{};
 
@@ -59,6 +62,7 @@ struct loot_table final {
 struct loot_rule final {
     std::optional<loot_origin> origin;
     std::string who;
+    std::optional<item_kind> arms;
     std::optional<loot_rank> rank;
     uint32 tier_from  = 1;
     uint32 tier_to    = item_tier_count;
@@ -70,7 +74,8 @@ struct loot_rule final {
 
     [[nodiscard]] auto suits(const loot_source& source) const -> bool {
         return (!origin || *origin == source.origin) && (who.empty() || who == source.who) &&
-            (!rank || *rank == source.rank) && source.tier >= tier_from && source.tier <= tier_to &&
+            (!arms || *arms == source.arms) && (!rank || *rank == source.rank) &&
+            source.tier >= tier_from && source.tier <= tier_to &&
             source.place.floor >= floor_from && source.place.floor <= floor_to &&
             (region.empty() || region == source.region);
     }

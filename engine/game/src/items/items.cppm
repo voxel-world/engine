@@ -88,6 +88,7 @@ struct item_template final {
 
 struct item_rules final {
     float32 base_spread = 0.1f;
+    std::array<float32, item_rarity_count> base_floor{-0.1f, -0.1f, -0.1f};
     std::array<std::array<uint32, item_tier_count>, item_rarity_count> attribute_units{};
     std::array<uint32, item_rarity_count> first_tier{1, 1, 2};
     float32 crit_roll_chance = 0.5f;
@@ -109,6 +110,7 @@ struct character_rules final {
 
 inline constexpr std::size_t gear_class_count = 3;
 inline constexpr std::array<std::string_view, gear_class_count> gear_class_names{"none", "warrior", "archer"};
+inline constexpr std::array<std::string_view, 4> held_names{"none", "sword", "shield", "bow"};
 
 struct class_gear final {
     std::vector<armor_line> lines;

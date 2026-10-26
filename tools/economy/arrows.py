@@ -2,9 +2,9 @@ import math
 
 from economy.combat import Work
 
-KEEP_WALL = 0.5
-KEEP_BODY = 0.3
-KEEP_SHIELD = 0.3
+KEEP_WALL = 0.85
+KEEP_BODY = 0.85
+KEEP_SHIELD = 0.85
 PICKUP = 0.9
 
 

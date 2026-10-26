@@ -69,8 +69,8 @@ struct bow_tuning final {
     float32 backstep_multiplier          = 1.0f;
     float32 backstep_cost                = 15.0f;
     float32 backstep_cooldown_seconds    = 8.0f;
-    float32 arrow_keep_ground            = 0.5f;
-    float32 arrow_keep_body              = 0.3f;
+    float32 arrow_keep_ground            = 0.85f;
+    float32 arrow_keep_body              = 0.85f;
     float32 dry_flash_seconds            = 0.6f;
 };
 

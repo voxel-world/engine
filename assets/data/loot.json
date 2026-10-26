@@ -5,16 +5,26 @@
   },
   "tables": {
     "skeleton": [
-      { "chance": 0.10, "gear": [79, 20, 1] },
-      { "chance": 0.35, "item": "cloth", "count": [1, 3] },
-      { "chance": 0.25, "class_chance": { "archer": 0.6 }, "item": "arrows", "count": 5 }
+      { "chance": 0.02, "gear": [79, 20, 1] },
+      { "chance": 0.35, "item": "cloth", "count": [1, 3] }
     ],
-    "chest": [
+    "quiver": [
+      { "item": "arrows", "count": [2, 4] }
+    ],
+    "treasury": [
       { "gear": [57, 40, 3], "count": [1, 2] },
       { "item": "cloth", "count": [2, 4] },
       { "item": "iron", "count": [2, 3] },
       { "item": "wood", "count": [1, 3] },
+      { "item": "gold", "count": [2, 5] },
       { "chance": 0.25, "item": "spark" }
+    ],
+    "cache": [
+      { "gear": [57, 40, 3], "older_chance": 0.25 },
+      { "item": "cloth", "count": [1, 2] },
+      { "item": "iron", "count": [1, 2] },
+      { "chance": 0.5, "item": "wood", "count": [1, 2] },
+      { "item": "gold", "count": [1, 3] }
     ],
     "debug": [
       { "gear": [34, 33, 33], "count": 3 },
@@ -26,6 +36,8 @@
   "rules": [
     { "who": "debug", "table": "debug" },
     { "origin": "creature", "who": "skeleton", "rank": "common", "table": "skeleton" },
-    { "origin": "chest", "table": "chest" }
+    { "origin": "creature", "who": "skeleton", "arms": "bow", "extra": true, "table": "quiver" },
+    { "origin": "chest", "who": "cache", "table": "cache" },
+    { "origin": "chest", "table": "treasury" }
   ]
 }

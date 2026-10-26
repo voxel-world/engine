@@ -83,7 +83,9 @@ auto read_span(const json::cursor& at, uint32 lowest, uint32 highest, uint32& fr
 }
 
 auto read_entry(const json::cursor& from, const item_catalog& items) -> std::expected<loot_entry, std::string> {
-    constexpr std::array<std::string_view, 5> known{"chance", "class_chance", "count", "item", "gear"};
+    constexpr std::array<std::string_view, 6> known{
+        "chance", "older_chance", "class_chance", "count", "item", "gear",
+    };
     if (const auto checked = known_only(from, known, "a loot entry"); !checked) {
         return std::unexpected{checked.error()};
     }
@@ -95,6 +97,16 @@ auto read_entry(const json::cursor& from, const item_catalog& items) -> std::exp
             return failure(from["chance"], "a chance above 0 and up to 1");
         }
         made.chance = static_cast<float32>(*chance);
+    }
+    if (from["older_chance"].exists()) {
+        const auto older = from["older_chance"].number();
+        if (!older || *older < 0.0 || *older > 1.0) {
+            return failure(from["older_chance"], "a chance from 0 to 1");
+        }
+        if (!from["gear"].exists()) {
+            return failure(from["older_chance"], "an older tier is for gear only");
+        }
+        made.older_chance = static_cast<float32>(*older);
     }
     if (from["class_chance"].exists()) {
         const auto classes = from["class_chance"].fields();
@@ -157,8 +169,8 @@ auto read_entry(const json::cursor& from, const item_catalog& items) -> std::exp
 }
 
 auto read_rule(const json::cursor& from, std::span<const loot_table> tables) -> std::expected<loot_rule, std::string> {
-    constexpr std::array<std::string_view, 8> known{
-        "origin", "who", "rank", "tier", "floor", "region", "extra", "table",
+    constexpr std::array<std::string_view, 9> known{
+        "origin", "who", "arms", "rank", "tier", "floor", "region", "extra", "table",
     };
     if (const auto checked = known_only(from, known, "a loot rule"); !checked) {
         return std::unexpected{checked.error()};
@@ -171,6 +183,13 @@ auto read_rule(const json::cursor& from, std::span<const loot_table> tables) -> 
             return std::unexpected{origin.error()};
         }
         made.origin = static_cast<loot_origin>(*origin);
+    }
+    if (from["arms"].exists()) {
+        const auto arms = one_of(from["arms"], held_names);
+        if (!arms) {
+            return std::unexpected{arms.error()};
+        }
+        made.arms = static_cast<item_kind>(*arms);
     }
     if (from["rank"].exists()) {
         const auto rank = one_of(from["rank"], rank_names);
@@ -350,6 +369,9 @@ auto loot_catalog::roll_gear_(
     const loot_entry& entry, uint32 tier, const item_catalog& items, const class_gear* wearer, dice& dice,
     std::vector<item>& into
 ) const -> void {
+    if (entry.older_chance > 0.0f && tier > 1 && dice.chance(entry.older_chance)) {
+        --tier;
+    }
     std::vector<uint32> fitting;
     std::vector<uint32> foreign;
     const auto kinds = items.kinds();

@@ -27,6 +27,18 @@ auto carries_anything(const inventory_component& bag, const outfit_component& ou
     return false;
 }
 
+auto arms_of(loadout kit) -> item_kind {
+    switch (kit) {
+        case loadout::melee:
+            return item_kind::sword;
+        case loadout::bow:
+            return item_kind::bow;
+        case loadout::unarmed:
+            break;
+    }
+    return item_kind::none;
+}
+
 }  // namespace
 
 drop_system::drop_system(
@@ -66,7 +78,9 @@ auto drop_system::spill_broken_chests_() -> void {
         }
         if (!held->rolled_) {
             held->rolled_ = true;
-            roll_({.origin = loot_origin::chest, .tier = held->tier_}, ecs::invalid_entity);
+            roll_(
+                {.origin = loot_origin::chest, .who = held->kind_, .tier = held->tier_}, ecs::invalid_entity
+            );
             for (const item& thing : looted_) {
                 static_cast<void>(put_(*held, thing, std::nullopt));
             }
@@ -192,6 +206,7 @@ auto drop_system::loot_slain_(
         {
             .origin = loot_origin::creature,
             .who    = kit->get_kind(),
+            .arms   = arms_of(kit->get_loadout()),
             .rank   = kit->get_rank(),
             .tier   = stats != nullptr ? static_cast<uint32>(stats->tier) : 1U,
         },
@@ -266,9 +281,10 @@ auto drop_system::toss(
 
 // см. docs/ENGINE.md#сундук
 auto drop_system::make_chest(
-    ecs::entity chest, std::string_view prefab, uint32 tier
+    ecs::entity chest, std::string_view prefab, uint32 tier, std::string_view kind
 ) -> void {
     chest_component made;
+    made.kind_ = std::string{kind};
     made.tier_ = std::max(tier, 1U);
     world_->modify(chest).with<chest_component>(std::move(made));
 
@@ -298,7 +314,7 @@ auto drop_system::open(
     show_lid_(chest, true);
     if (!held->rolled_) {
         held->rolled_ = true;
-        roll_({.origin = loot_origin::chest, .tier = held->tier_}, opener);
+        roll_({.origin = loot_origin::chest, .who = held->kind_, .tier = held->tier_}, opener);
         for (const item& thing : looted_) {
             static_cast<void>(put_(*held, thing, std::nullopt));
         }

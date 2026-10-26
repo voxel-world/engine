@@ -13,12 +13,14 @@ DROPS = {
     "gear_common": "белых",
     "gear_uncommon": "зелёных",
     "gear_rare": "синих",
+    "gear_older": "прошлого тира",
     "cloth": "ткань",
     "iron": "железо",
     "wood": "дерево",
     "spark": "искр",
     "clot": "сгустков",
     "arrows": "стрел",
+    "gold": "золота",
 }
 METRICS = {
     "floors": "этажей",
@@ -80,7 +82,7 @@ def measure(gen: dict, drops: dict, tier: int, players: int) -> dict[str, Stat]:
             sample[f"{klass}.hits"] = work.hits / players
             for name in ("shots", "in_body", "in_shield", "in_wall"):
                 sample[f"{klass}.{name}"] = getattr(work, name) / players
-            for key, value in loot.descent_loot(drops, tally, klass, tier, players).items():
+            for key, value in loot.descent_loot(gen, drops, tally, klass, tier, players).items():
                 sample[f"{klass}.{key}"] = value / players
             if work.shots:
                 back = arrows.recovered(work) / players

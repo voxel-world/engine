@@ -81,7 +81,7 @@ struct yard {
         return count;
     }
 
-    [[nodiscard]] auto chest() -> std::pair<ecs::entity, ecs::entity> {
+    [[nodiscard]] auto chest(std::string_view kind = {}) -> std::pair<ecs::entity, ecs::entity> {
         const auto node = [&](std::string_view name) {
             const auto made = world.create()
                 .with<ecs::hierarchy_component>()
@@ -94,7 +94,7 @@ struct yard {
         const auto root = node("root");
         const auto lid  = node("lid");
         world.system<ecs::hierarchy_system>().modify(lid).set_parent(root);
-        drops().make_chest(root, "p_chest");
+        drops().make_chest(root, "p_chest", 1, kind);
         return {root, lid};
     }
 
@@ -1261,6 +1261,34 @@ TEST_CASE("a slain creature drops what its table gives and only once", "[game][d
     CHECK(place.lying().size() == fallen.size());
 }
 
+// см. docs/ENGINE.md#выпадение-с-убитого
+TEST_CASE("a slain skeleton archer drops its quiver, a skeleton with a sword none", "[game][drops][loot]") {
+    const auto arrows_from = [](const game::fighter_recipe& recipe) {
+        yard place;
+        const auto hero  = place.taker();
+        const auto bones = place.world.system<game::fighter_system>().spawn(recipe);
+        place.world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
+        place.world.step();
+        const auto outcome = place.world.system<game::combat_system>().land({
+            .attacker = hero, .target = bones, .action_multiplier = 1000.0F, .point = {40.0F, 14.0F, 0.0F},
+            .unarmed = true,
+        });
+        REQUIRE(outcome.result == game::blow_result::killed);
+        place.world.step();
+        place.world.step();
+        const auto& items = place.world.system<game::outfit_system>().catalog();
+        uint32 arrows     = 0;
+        for (const game::item& one : place.lying()) {
+            arrows += items.kind(one.kind).id == game::arrow_item ? one.count : 0;
+        }
+        return arrows;
+    };
+    const uint32 quiver = arrows_from(game::skeleton_archer_recipe);
+    CHECK(quiver >= 2);
+    CHECK(quiver <= 4);
+    CHECK(arrows_from(game::skeleton_recipe) == 0);
+}
+
 TEST_CASE("a creature with no kind drops nothing", "[game][drops][loot]") {
     yard place;
     const auto hero  = place.taker();
@@ -1967,6 +1995,23 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     REQUIRE(place.drops().open(opener, chest));
     CHECK(place.held_in(chest).size() == first.size());
     CHECK(place.lying().empty());
+}
+
+// см. docs/ENGINE.md#сундук
+TEST_CASE("a cache holds one piece of gear, materials and gold", "[game][drops]") {
+    yard place;
+    const auto [chest, lid] = place.chest("cache");
+    REQUIRE(place.drops().open(place.taker(), chest));
+    const auto held   = place.held_in(chest);
+    const auto& items = place.world.system<game::outfit_system>().catalog();
+    const auto count  = [&](std::string_view id) {
+        return std::ranges::count_if(held, [&](const game::item& one) { return items.kind(one.kind).id == id; });
+    };
+    CHECK(std::ranges::count_if(held, [&](const game::item& one) { return items.kind(one.kind).is_worn(); }) == 1);
+    CHECK(count("gold") == 1);
+    CHECK(count("cloth") == 1);
+    CHECK(count("iron") == 1);
+    CHECK(count("spark") == 0);
 }
 
 TEST_CASE("the lid of a chest lifts its front edge while open and comes down when closed", "[game][drops]") {

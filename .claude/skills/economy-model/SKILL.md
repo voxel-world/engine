@@ -24,7 +24,7 @@ python tools/economy_balance.py --diff --set ... # только то, что с�
 |---|---|---|
 | `dungeon.py` | этажи, комнаты, назначение по угрозе, состав врагов, тайники, сундуки, население при группе | `assets/data/dungeons.json` |
 | `combat.py` | попадания и выстрелы на убийство, куда легли стрелы, минуты боя и спуска | константы модуля |
-| `loot.py` | ожидаемая добыча спуска по источникам | `loot.json`, `items.json`; элита и босс — константы `ELITE_TABLE`, `BOSS_TABLE` до шага 21 |
+| `loot.py` | ожидаемая добыча спуска по источникам; таблицы выбирают правила `loot.json`, как в игре: по оружию врага (`arms` у вида в `dungeons.json`) и по виду сундука — тайник или сокровищница | `loot.json`, `items.json`; элита и босс — константы `ELITE_TABLE`, `BOSS_TABLE` до шага 21 |
 | `arrows.py` | сколько стрел уцелело и поднято, сколько лучнику не хватило за спуск | `KEEP_*` повторяют `bow_tuning` в `bow.cppm`, `PICKUP` — догадка; пачка — `items.json` |
 | `variety.py` | сколько вещей своего слота игрок видит за тир, лучшая база из найденных, удары меча при разной ширине разброса | `DESCENTS` — спусков на тир до этапа C, `WIDTHS`, `HIT_SPREAD` |
 | `report.py` | прогоны, таблицы, разница | `TRIALS`, `SEED`, `PLAYERS` |
@@ -59,8 +59,8 @@ python tools/economy_balance.py --diff --set ... # только то, что с�
 | Тайников мало | `tiers.N.dead_ends`, `depth.dead_ends`, `special.cache.chance` |
 | Вдвоём скучно или тяжело | `party.enemies`, `party.health_per_player` |
 | Добычи мало или много | `loot:tables.*` |
-| Стрел не хватает или лишние | `loot:tables.skeleton.2.class_chance.archer`, `arrows.PICKUP`; щит — `arrows.KEEP_SHIELD` |
-| Находки одинаковые, перековка ни к чему | `items:rules.base_spread`; вещей на слот — `loot:tables.chest.0.count`, `variety.DESCENTS` |
+| Стрел не хватает или лишние | `loot:tables.quiver.0.count`, `arrows.PICKUP`; поломка — `arrows.KEEP_*` и `bow_tuning` в `bow.cppm` |
+| Находки одинаковые, перековка ни к чему | `items:rules.base_spread`, `items:rules.base_floor`; вещей на слот — `loot:tables.skeleton.0.chance`, `loot:tables.treasury.0.count`, `loot:tables.cache.0.older_chance`, `variety.DESCENTS` |
 
 Сначала замерь, потом пересчитай: впиши в `--set` то, что измерено на плейтесте
 (минуты спуска, доля попаданий), и только потом крути баланс.
@@ -83,6 +83,7 @@ python tools/economy_balance.py --diff --set ... # только то, что с�
 - Кто в группе что забирает: куча делится поровну, вся группа одного класса. Сундук, элита
   и босс бросают таблицу по разу на игрока, сгусток — каждому (Р-129)
 - Перехода между тирами: доход и темп — у калькулятора
+- Редкости вещей прошлого тира: они идут одной строкой «прошлого тира»
 - Порядка стрел внутри спуска: «не хватило» — итог спуска, а не самая глубокая яма по ходу
 - Пути по этажу: минуты спуска — комнаты × `ROOM_SECONDS` плюс бой, поделённый на
   группу, без возвратов в тупики

@@ -12,7 +12,6 @@ constexpr std::array<std::string_view, item_slot_count + 1> slot_names{
 };
 constexpr std::array<std::string_view, item_rarity_count> rarity_names{"common", "uncommon", "rare"};
 constexpr std::array<std::string_view, 3> line_names{"none", "medium", "heavy"};
-constexpr std::array<std::string_view, 4> held_names{"none", "sword", "shield", "bow"};
 
 using outcome = std::expected<void, std::string>;
 
@@ -334,6 +333,17 @@ auto read_rules(const json::cursor& from, item_rules& rules) -> outcome {
         return std::unexpected{spread.error()};
     }
     rules.base_spread = *spread;
+    for (std::size_t rarity = 0; rarity < item_rarity_count; ++rarity) {
+        const json::cursor floor = from["base_floor"][rarity_names[rarity]];
+        const auto read          = number_or(floor, -rules.base_spread);
+        if (!read) {
+            return std::unexpected{read.error()};
+        }
+        if (*read < -1.0f || *read > rules.base_spread) {
+            return failure(floor, "a floor of the base from -1 up to the spread");
+        }
+        rules.base_floor[rarity] = *read;
+    }
 
     for (std::size_t rarity = 1; rarity < item_rarity_count; ++rarity) {
         const json::cursor units = from["attribute_units"][rarity_names[rarity]];
@@ -572,7 +582,8 @@ auto item_catalog::roll(
     }
     made.rarity = highest_rarity(from.tier, wanted);
 
-    const float32 share = 1.0f + dice.within(-rules_.base_spread, rules_.base_spread);
+    const float32 lowest = rules_.base_floor[std::to_underlying(made.rarity)];
+    const float32 share  = 1.0f + dice.within(lowest, rules_.base_spread);
     made.damage           = std::round(from.damage * share);
     made.armor            = std::round(from.armor * share);
     made.block_threshold  = std::round(from.block_threshold * share);

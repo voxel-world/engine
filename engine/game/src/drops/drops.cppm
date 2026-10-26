@@ -53,6 +53,7 @@ private:
     friend class drop_system;
 
     std::array<std::optional<item>, slots> contents_{};
+    std::string kind_;
     uint32 tier_ = 1;
     bool opened_ = false;
     bool rolled_ = false;
@@ -106,7 +107,9 @@ public:
     auto loot(const vec3f& at, const loot_source& source, ecs::entity receiver = ecs::invalid_entity) -> uint32;
     auto toss(ecs::entity fighter, const item& thing) -> ecs::entity;
 
-    auto make_chest(ecs::entity chest, std::string_view prefab, uint32 tier = 1) -> void;
+    auto make_chest(
+        ecs::entity chest, std::string_view prefab, uint32 tier = 1, std::string_view kind = {}
+    ) -> void;
     auto open(ecs::entity opener, ecs::entity chest) -> bool;
     auto close(ecs::entity chest) -> void;
     auto take(ecs::entity taker, ecs::entity chest, std::size_t index, std::optional<std::size_t> into = std::nullopt)

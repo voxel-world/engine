@@ -13,16 +13,28 @@ def load() -> dict:
     return {"loot": loot, "items": items}
 
 
-def table(data: dict, origin: str, who: str | None = None) -> list[dict]:
+def source(origin: str, who: str, tier: int, arms: str = "none") -> dict:
+    return {"origin": origin, "who": who, "arms": arms, "rank": "common", "tier": tier}
+
+
+def suits(rule: dict, seen: dict) -> bool:
+    if any(key in rule and rule[key] != seen[key] for key in ("origin", "who", "arms", "rank")):
+        return False
+    tier = rule.get("tier", [1, seen["tier"]])
+    low, high = (tier, tier) if isinstance(tier, int) else tier
+    return low <= seen["tier"] <= high
+
+
+def tables(data: dict, seen: dict) -> list[list[dict]]:
+    chosen = []
+    main = False
     for rule in data["loot"]["rules"]:
-        if rule.get("origin") != origin:
+        extra = rule.get("extra", False)
+        if not suits(rule, seen) or (main and not extra):
             continue
-        if who is not None and rule.get("who") not in (None, who):
-            continue
-        if rule.get("rank", "common") != "common":
-            continue
-        return data["loot"]["tables"][rule["table"]]
-    raise SystemExit(f"loot.json: нет правила для {origin} {who or ''}")
+        main = main or not extra
+        chosen.append(data["loot"]["tables"][rule["table"]])
+    return chosen
 
 
 def mean_count(entry: dict) -> float:
@@ -51,21 +63,25 @@ def expect(data: dict, entries: list[dict], klass: str, tier: int) -> dict[str, 
         chance = entry.get("class_chance", {}).get(klass, entry.get("chance", 1.0))
         count = chance * mean_count(entry)
         if "gear" in entry:
+            older = entry.get("older_chance", 0.0) if tier > 1 else 0.0
             for rarity, share in rarity_shares(data, entry["gear"], tier).items():
                 key = f"gear_{rarity}"
-                out[key] = out.get(key, 0.0) + count * share
+                out[key] = out.get(key, 0.0) + count * (1 - older) * share
+            if older:
+                out["gear_older"] = out.get("gear_older", 0.0) + count * older
         else:
             out[entry["item"]] = out.get(entry["item"], 0.0) + count
     return out
 
 
-def descent_loot(data: dict, tally: dict, klass: str, tier: int, players: int) -> dict[str, float]:
-    sources = [
-        (table(data, "creature", "skeleton"), tally["enemies"]),
-        (table(data, "chest"), tally["chests"] * players),
-        (ELITE_TABLE, tally["elites"] * players),
-        (BOSS_TABLE, tally["bosses"] * players),
-    ]
+def descent_loot(gen: dict, data: dict, tally: dict, klass: str, tier: int, players: int) -> dict[str, float]:
+    sources = []
+    for kind, described in gen["kinds"].items():
+        seen = source("creature", "skeleton", tier, described.get("arms", "none"))
+        sources += [(entries, tally[kind]) for entries in tables(data, seen)]
+    for who, count in (("treasury", tally["chests"] - tally["caches"]), ("cache", tally["caches"])):
+        sources += [(entries, count * players) for entries in tables(data, source("chest", who, tier))]
+    sources += [(ELITE_TABLE, tally["elites"] * players), (BOSS_TABLE, tally["bosses"] * players)]
     out: dict[str, float] = {}
     for entries, times in sources:
         for key, value in expect(data, entries, klass, tier).items():

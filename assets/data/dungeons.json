@@ -3,7 +3,7 @@
     "unarmed": { "threat": 0.3 },
     "sword": { "threat": 0.7 },
     "sword_shield": { "threat": 1.0 },
-    "archer": { "threat": 1.0 }
+    "archer": { "threat": 1.0, "arms": "bow" }
   },
   "bands": { "easy": 2.5, "moderate": 4.5, "deadly": 7.0 },
   "rooms": {

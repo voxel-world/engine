@@ -65,9 +65,18 @@ TEST_CASE("the loot rules of the game load against its items", "[game][loot]") {
     loot->tables_for({.origin = game::loot_origin::creature, .who = "skeleton"}, chosen);
     REQUIRE(chosen.size() == 1);
     CHECK(loot->tables()[chosen.front()].id == "skeleton");
+    loot->tables_for(
+        {.origin = game::loot_origin::creature, .who = "skeleton", .arms = game::item_kind::bow}, chosen
+    );
+    REQUIRE(chosen.size() == 2);
+    CHECK(loot->tables()[chosen[0]].id == "skeleton");
+    CHECK(loot->tables()[chosen[1]].id == "quiver");
     loot->tables_for({.origin = game::loot_origin::chest}, chosen);
     REQUIRE(chosen.size() == 1);
-    CHECK(loot->tables()[chosen.front()].id == "chest");
+    CHECK(loot->tables()[chosen.front()].id == "treasury");
+    loot->tables_for({.origin = game::loot_origin::chest, .who = "cache"}, chosen);
+    REQUIRE(chosen.size() == 1);
+    CHECK(loot->tables()[chosen.front()].id == "cache");
     loot->tables_for({.origin = game::loot_origin::creature, .who = "zombie"}, chosen);
     CHECK(chosen.empty());
 }
@@ -198,6 +207,9 @@ TEST_CASE("loot rules with a mistake are refused with the place of it", "[game][
     refused(R"({ "tables": { "a": [ { "item": "cloth", "luck": 1 } ] }, "rules": [] })", "luck");
     refused(R"({ "tables": {}, "rules": [ { "table": "gone" } ] })", "not a loot table");
     refused(R"({ "tables": { "a": [] }, "rules": [ { "rank": "king", "table": "a" } ] })", "king");
+    refused(R"({ "tables": { "a": [] }, "rules": [ { "arms": "axe", "table": "a" } ] })", "axe");
+    refused(R"({ "tables": { "a": [ { "item": "cloth", "older_chance": 0.5 } ] }, "rules": [] })", "gear only");
+    refused(R"({ "tables": { "a": [ { "gear": [1, 0, 0], "older_chance": 2 } ] }, "rules": [] })", "0 to 1");
     refused(R"({ "tables": { "a": [] }, "rules": [ { "tier": 9, "table": "a" } ] })", "1 to 5");
     refused(R"({ "tables": { "a": [ { "item": "cloth", "class_chance": { "mage": 1 } } ] }, "rules": [] })", "mage");
     refused(R"({ "tables": { "a": [ { "item": "cloth", "class_chance": { "archer": 3 } } ] }, "rules": [] })", "0 to 1");
@@ -222,4 +234,46 @@ TEST_CASE("an entry may fall more often to one class than to the others", "[game
     CHECK(share_for(0) == Catch::Approx(0.25F).margin(0.03F));
     CHECK(share_for(1) == Catch::Approx(0.25F).margin(0.03F));
     CHECK(share_for(2) == Catch::Approx(0.6F).margin(0.03F));
+}
+
+// см. docs/ENGINE.md#правила-выбора
+TEST_CASE("a rule may ask what the creature holds", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = rules_from(
+        R"({ "tables": { "bones": [ { "item": "cloth" } ], "quiver": [ { "item": "arrows", "count": 3 } ] },
+             "rules": [ { "who": "skeleton", "table": "bones" },
+                        { "who": "skeleton", "arms": "bow", "extra": true, "table": "quiver" } ] })",
+        items
+    );
+    game::dice dice{1, game::dice_stream::loot};
+    std::vector<game::item> got;
+    loot.roll({.who = "skeleton", .arms = game::item_kind::sword}, items, 0, dice, got);
+    CHECK(ids_of(items, got) == std::vector<std::string>{"cloth"});
+
+    got.clear();
+    loot.roll({.who = "skeleton", .arms = game::item_kind::bow}, items, 0, dice, got);
+    CHECK(ids_of(items, got) == std::vector<std::string>{"cloth", "arrows"});
+    CHECK(got.back().count == 3);
+}
+
+// см. docs/ENGINE.md#снаряжение-под-класс
+TEST_CASE("gear with an older chance falls a tier lower that often, and never below the first", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = rules_from(
+        R"({ "tables": { "kit": [ { "gear": [1, 0, 0], "older_chance": 0.25 } ] }, "rules": [ { "table": "kit" } ] })",
+        items
+    );
+    game::dice dice{9, game::dice_stream::loot};
+    std::vector<game::item> got;
+    for (int32 turn = 0; turn < 4000; ++turn) {
+        loot.roll({.tier = 2}, items, 0, dice, got);
+    }
+    CHECK(static_cast<float32>(got.size()) / 4000.0F == Catch::Approx(0.25F).margin(0.03F));
+    CHECK(std::ranges::all_of(got, [&](const game::item& one) { return items.kind(one.kind).tier == 1; }));
+
+    got.clear();
+    for (int32 turn = 0; turn < 400; ++turn) {
+        loot.roll({.tier = 1}, items, 0, dice, got);
+    }
+    CHECK(got.size() == 400);
 }

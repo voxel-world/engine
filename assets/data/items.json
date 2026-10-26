@@ -1,6 +1,7 @@
 {
   "rules": {
-    "base_spread": 0.1,
+    "base_spread": 0.2,
+    "base_floor": { "common": -0.2, "uncommon": -0.1, "rare": 0.0 },
     "attribute_units": {
       "uncommon": [1, 1, 2, 2, 3],
       "rare": [0, 3, 4, 5, 7]
