@@ -10,6 +10,7 @@ namespace vw::game {
 namespace {
 
 constexpr std::string_view stance_step_prefix = "walk_";
+constexpr std::string_view run_state          = "run";
 constexpr float32 anchor_twist_radians        = 0.02f;
 constexpr float32 anchor_lift_voxels          = 0.05f;
 constexpr float32 longest_lock_seconds        = 2.0f;
@@ -420,7 +421,7 @@ auto humanoid_system::attach_machines_(
     }
 }
 
-auto humanoid_system::pace_stance_steps_(
+auto humanoid_system::pace_steps_(
     ecs::entity ent
 ) const -> void {
     const auto& machines = world_->get<ecs::animation_fsm_component>(ent);
@@ -428,8 +429,16 @@ auto humanoid_system::pace_stance_steps_(
         return;
     }
     const auto* stepping = machines.get_machine(humanoid_locomotion_layer).get_current_state_node();
-    if (stepping == nullptr || !stepping->name.starts_with(stance_step_prefix) ||
-        tuning_.stance_step_speed <= 0.0f) {
+    if (stepping == nullptr) {
+        return;
+    }
+    float32 authored = 0.0f;
+    if (stepping->name.starts_with(stance_step_prefix)) {
+        authored = tuning_.stance_step_speed;
+    } else if (stepping->name == run_state) {
+        authored = tuning_.run_step_speed;
+    }
+    if (authored <= 0.0f) {
         return;
     }
 
@@ -438,7 +447,7 @@ auto humanoid_system::pace_stance_steps_(
     world_->system<ecs::animation_system>()
         .modify_player(ent)
         .layer(humanoid_locomotion_layer)
-        .set_playback_speed(stepping->playback_speed * planar / tuning_.stance_step_speed);
+        .set_playback_speed(stepping->playback_speed * planar / authored);
 }
 
 auto humanoid_system::lean_(
@@ -778,7 +787,7 @@ auto humanoid_system::update(
                 controller.set_move_input({0.0f, 0.0f, 0.0f});
             }
 
-            pace_stance_steps_(ent);
+            pace_steps_(ent);
 
             const uint32 jump_count =
                 world_->get<ecs::character_controller_component>(ent).get_jump_count();

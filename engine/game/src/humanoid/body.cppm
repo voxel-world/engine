@@ -80,6 +80,7 @@ struct humanoid_tuning final {
     float32 guard_side_speed_scale         = 0.35f;
     float32 guard_turn_degrees_per_second  = 720.0f;
     float32 stance_step_speed              = 40.0f;
+    float32 run_step_speed                 = 100.0f;
     float32 stance_turn_step_degrees       = 35.0f;
     float32 stance_turn_follow_degrees     = 10.0f;
     float32 stance_turn_step_seconds       = 0.15f;
@@ -408,7 +409,7 @@ private:
     auto turn_head_(
         ecs::entity ent, humanoid_component& state, const vec3f& look, float32 delta_time
     ) const -> void;
-    auto pace_stance_steps_(ecs::entity ent) const -> void;
+    auto pace_steps_(ecs::entity ent) const -> void;
 
     ecs::world* world_;
     asset::asset_storage* assets_;

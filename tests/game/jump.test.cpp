@@ -380,6 +380,11 @@ TEST_CASE("a running jump splits the legs, the swing leg is the one not on the g
     float32 widest = 0.0F;
     for (float32 elapsed = 0.0F; elapsed < 0.4F; elapsed += g.tick_seconds) {
         g.tick();
+        for (const auto& event : layers.get_fired_events()) {
+            if (event.name == "footstep") {
+                planted = event.payload;
+            }
+        }
         if (std::abs(state.body().get_stride()) > std::abs(widest)) {
             widest = state.body().get_stride();
         }
@@ -758,6 +763,26 @@ TEST_CASE("in the guard the body faces the look and walks slower aside than ahea
     s.g.run_for(0.6F);
     REQUIRE(s.planar_speed() == Catch::Approx(run_speed * tuning.body().guard_speed_scale).epsilon(0.02));
     REQUIRE(s.faces_the_look());
+}
+
+// см. docs/ENGINE.md#шаги-стойки-и-бег
+TEST_CASE("the run clip keeps pace with how fast the body runs", "[game][jump]") {
+    guard_stand s;
+    const game::fighter_tuning tuning{s.g.world};
+    const auto& layers = s.g.world.get<ecs::animation_player_component>(s.g.player);
+    const auto& fsm    = s.g.world.get<ecs::animation_fsm_component>(s.g.player);
+
+    s.mapper.key(keys::W, true);
+    s.g.run_for(0.6F);
+    REQUIRE(fsm.get_machine(0).get_current_state() == "run");
+    CHECK(layers.get_layer(0).playback_speed ==
+          Catch::Approx(s.planar_speed() / tuning.body().run_step_speed).epsilon(0.02));
+    CHECK(layers.get_layer(0).playback_speed == Catch::Approx(1.0F).epsilon(0.02));
+
+    tuning.body().run_step_speed = 50.0F;
+    s.g.run_for(0.1F);
+    CHECK(layers.get_layer(0).playback_speed == Catch::Approx(2.0F).epsilon(0.02));
+    s.mapper.key(keys::W, false);
 }
 
 TEST_CASE("the stance steps pick a clip by the side the body moves to", "[game][guard]") {
