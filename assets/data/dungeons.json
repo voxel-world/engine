@@ -1,0 +1,63 @@
+{
+  "kinds": {
+    "unarmed": { "threat": 0.3, "upgrade": "sword" },
+    "sword": { "threat": 0.7, "upgrade": "sword_shield" },
+    "sword_shield": { "threat": 1.0 },
+    "archer": { "threat": 1.0 }
+  },
+  "bands": { "easy": 2.5, "moderate": 4.5, "deadly": 7.0 },
+  "rooms": {
+    "small": { "points": 4, "enemies": [1, 2] },
+    "medium": { "points": 8, "enemies": [2, 4] },
+    "large": { "points": 12, "enemies": [4, 6] },
+    "hall": { "points": 16, "enemies": [6, 9], "from_tier": 2 }
+  },
+  "special": {
+    "treasury": { "per_floor": 1, "points": 12, "guards": [2, 4] },
+    "cache": { "chance": 0.5, "points": 4, "guards": [0, 1] },
+    "elite": { "per_floor": 1, "last_floor": false },
+    "boss": { "retinue": 2, "retinue_from": 3 }
+  },
+  "empty_share": 0.2,
+  "depth": { "rooms": 1, "dead_ends": 0.5 },
+  "tiers": {
+    "1": {
+      "floors": 2,
+      "rooms": [8, 10],
+      "dead_ends": [1, 2],
+      "floor_min": { "moderate": 1 },
+      "floor_max": { "deadly": 1 },
+      "dungeon_min": { "deadly": 1 },
+      "weights": { "easy": 65, "moderate": 35, "deadly": 0 },
+      "mix": { "unarmed": 35, "sword": 30, "sword_shield": 20, "archer": 15 }
+    },
+    "2": {
+      "floors": 4,
+      "rooms": [10, 13],
+      "dead_ends": [2, 3],
+      "floor_min": { "moderate": 1 },
+      "floor_max": { "deadly": 2 },
+      "dungeon_min": { "deadly": 2 },
+      "weights": { "easy": 50, "moderate": 38, "deadly": 12 },
+      "mix": { "unarmed": 15, "sword": 25, "sword_shield": 35, "archer": 25 }
+    },
+    "3": {
+      "floors": 6,
+      "rooms": [12, 16],
+      "dead_ends": [3, 5],
+      "floor_min": { "moderate": 2, "deadly": 1 },
+      "floor_max": { "deadly": 3 },
+      "dungeon_min": {},
+      "weights": { "easy": 35, "moderate": 42, "deadly": 23 },
+      "mix": { "unarmed": 5, "sword": 20, "sword_shield": 40, "archer": 35 }
+    }
+  },
+  "party": {
+    "max": 8,
+    "enemies": [1.0, 1.6, 2.2, 2.8],
+    "upgrade_from": 5,
+    "upgrade_chance": 0.5,
+    "elites_from": 5,
+    "health_per_player": 0.7
+  }
+}
