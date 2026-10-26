@@ -94,7 +94,7 @@ auto dodge_system::grant(
 ) -> void {
     dodge_component dodge;
     dodge.own_     = own;
-    dodge.charges_ = tuning_.dodge_charges;
+    dodge.stamina_ = tuning_.most_stamina();
     world_->modify(fighter).with<dodge_component>(std::move(dodge));
 }
 
@@ -159,11 +159,13 @@ auto dodge_system::update(
                 state.buffered_ = bodies.tuning().input_buffer_seconds;
             }
 
+            const bool rested  = state.stamina_ >= tuning_.stamina_segment;
             const bool allowed = !state.dodging_ && !body.is_body_locked() && !body.is_committed() &&
-                body.get_air_state() == air_state::ground && state.charges_ > 0 && !state.barred_;
+                body.get_air_state() == air_state::ground && rested && !state.barred_;
             if (state.buffered_ >= 0.0f && allowed) {
-                state.buffered_ = -1.0f;
-                --state.charges_;
+                state.buffered_  = -1.0f;
+                state.stamina_  -= tuning_.stamina_segment;
+                state.rest_left_ = tuning_.stamina_regen_delay;
                 ++state.count_;
                 state.invulnerable_ = false;
                 const auto facing = world_->get<ecs::transform_component>(ent).get_rotation();
@@ -198,19 +200,14 @@ auto dodge_system::update(
                 state.invulnerable_ = state.invulnerable_ && !state.ended_;
             }
 
-            state.charges_ = std::min(state.charges_, tuning_.dodge_charges);
-            if (state.is_dodging() || state.charges_ >= tuning_.dodge_charges) {
-                state.recharge_left_ = 0.0f;
+            // см. docs/ENGINE.md#выносливость
+            const float32 most = tuning_.most_stamina();
+            if (state.rest_left_ > 0.0f) {
+                state.rest_left_ = std::max(state.rest_left_ - delta_time, 0.0f);
             } else {
-                if (state.recharge_left_ <= 0.0f) {
-                    state.recharge_left_ = tuning_.dodge_recharge_seconds;
-                }
-                state.recharge_left_ -= delta_time;
-                if (state.recharge_left_ <= 0.0f) {
-                    state.recharge_left_ = 0.0f;
-                    ++state.charges_;
-                }
+                state.stamina_ += tuning_.stamina_regen * delta_time;
             }
+            state.stamina_ = std::clamp(state.stamina_, 0.0f, most);
 
             age_input_buffer(state.buffered_, delta_time);
 

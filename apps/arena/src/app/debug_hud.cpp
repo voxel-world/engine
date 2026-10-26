@@ -293,18 +293,19 @@ auto render_dodge_panel(const game::fighter_tuning& tuning) -> void {
     ImGui::SliderFloat("dash time, s", &tuning.dodge().dash_seconds, 0.05f, 0.8f, "%.2f");
     ImGui::SliderFloat("dash recovery, s", &tuning.dodge().dash_recovery_seconds, 0.0f, 0.6f, "%.2f");
 
-    constexpr uint32 fewest_dodge_charges = 1;
-    constexpr uint32 most_dodge_charges   = 4;
+    constexpr uint32 fewest_segments = 1;
+    constexpr uint32 most_segments   = 4;
     ImGui::SliderScalar(
-        "dodge charges", ImGuiDataType_U32, &tuning.dodge().dodge_charges, &fewest_dodge_charges,
-        &most_dodge_charges
+        "stamina segments", ImGuiDataType_U32, &tuning.dodge().stamina_segments, &fewest_segments,
+        &most_segments
     );
-    ImGui::SliderFloat("dodge recharge, s", &tuning.dodge().dodge_recharge_seconds, 0.0f, 5.0f, "%.2f");
+    ImGui::SliderFloat("stamina regen, /s", &tuning.dodge().stamina_regen, 10.0f, 300.0f, "%.0f");
+    ImGui::SliderFloat("stamina regen delay, s", &tuning.dodge().stamina_regen_delay, 0.0f, 2.0f, "%.2f");
 
     if (ImGui::Button("defaults")) {
         const game::dodge_tuning defaults{};
         tuning.dodge().dodge = defaults.dodge;
-        tuning.dodge().dodge_charges = defaults.dodge_charges;
+        tuning.dodge().stamina_segments = defaults.stamina_segments;
         reset_fields(
             tuning.dodge(),
              {&game::dodge_tuning::roll_distance, &game::dodge_tuning::roll_seconds,
@@ -315,7 +316,7 @@ auto render_dodge_panel(const game::fighter_tuning& tuning) -> void {
               &game::dodge_tuning::roll_height_fall_seconds,
               &game::dodge_tuning::dash_distance, &game::dodge_tuning::dash_seconds,
               &game::dodge_tuning::dash_recovery_seconds,
-              &game::dodge_tuning::dodge_recharge_seconds}
+              &game::dodge_tuning::stamina_regen, &game::dodge_tuning::stamina_regen_delay}
         );
     }
 }
@@ -563,9 +564,9 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
         fighter.body().is_body_locked() ? ", LOCKED" : ""
     );
     ImGui::Text(
-        "Dodge: charges %u/%u, recharge %.2f s, dodges %u%s%s", fighter.dodge().get_dodge_charges(),
-        game::fighter_tuning{world}.dodge().dodge_charges,
-        fighter.dodge().get_dodge_recharge_left(), fighter.dodge().get_dodge_count(),
+        "Dodge: stamina %.0f/%.0f, rest %.2f s, dodges %u%s%s", fighter.dodge().get_stamina(),
+        game::fighter_tuning{world}.dodge().most_stamina(),
+        fighter.dodge().get_stamina_rest_left(), fighter.dodge().get_dodge_count(),
         fighter.dodge().is_rolling() ? ", ROLL" : fighter.dodge().is_dashing() ? ", DASH" : "",
         fighter.dodge().is_invulnerable() ? ", IFRAME" : ""
     );

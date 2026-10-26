@@ -39,8 +39,14 @@ struct dodge_tuning final {
     float32 dash_distance            = 75.0f;
     float32 dash_seconds             = 0.25f;
     float32 dash_recovery_seconds    = 0.05f;
-    uint32 dodge_charges             = 1;
-    float32 dodge_recharge_seconds   = 1.2f;
+    uint32 stamina_segments          = 1;
+    float32 stamina_segment          = 100.0f;
+    float32 stamina_regen            = 85.0f;
+    float32 stamina_regen_delay      = 0.4f;
+
+    [[nodiscard]] auto most_stamina() const -> float32 {
+        return stamina_segment * static_cast<float32>(stamina_segments);
+    }
 };
 
 [[nodiscard]] auto floor_at(std::span<const float32> floor, float32 position) -> float32;
@@ -78,12 +84,12 @@ struct dodge_component final {
         return invulnerable_;
     }
 
-    [[nodiscard]] auto get_dodge_charges() const -> uint32 {
-        return charges_;
+    [[nodiscard]] auto get_stamina() const -> float32 {
+        return stamina_;
     }
 
-    [[nodiscard]] auto get_dodge_recharge_left() const -> float32 {
-        return recharge_left_;
+    [[nodiscard]] auto get_stamina_rest_left() const -> float32 {
+        return rest_left_;
     }
 
     [[nodiscard]] auto get_dodge_count() const -> uint32 {
@@ -101,8 +107,8 @@ private:
     float32 elapsed_       = 0.0f;
     float32 roll_height_   = 0.0f;
     float32 buffered_      = -1.0f;
-    float32 recharge_left_ = 0.0f;
-    uint32 charges_        = 1;
+    float32 stamina_       = 0.0f;
+    float32 rest_left_     = 0.0f;
     uint32 count_          = 0;
     dodge_kind kind_       = dodge_kind::roll;
     std::optional<dodge_kind> own_;

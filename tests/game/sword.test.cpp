@@ -326,7 +326,7 @@ TEST_CASE("a charged strike goes where the fencer looks, not where it strafes", 
 }
 
 TEST_CASE("a dodge drops the charge without a strike", "[game][sword]") {
-    for (const keys escape : {keys::LEFT_SHIFT}) {
+    for (const keys escape : {keys::LEFT_CONTROL}) {
         fencer f;
 
         f.hold(true);
@@ -543,7 +543,7 @@ TEST_CASE("a hit staggers: it drops what the hands did and locks the body", "[ga
     const uint32 swings = f.state().sword().get_swing_count();
     const uint32 dodges = f.state().dodge().get_dodge_count();
     f.click();
-    f.tap(keys::LEFT_SHIFT);
+    f.tap(keys::LEFT_CONTROL);
     f.tap(keys::Q);
     REQUIRE(f.state().sword().get_swing_count() == swings);
     REQUIRE(f.state().dodge().get_dodge_count() == dodges);
@@ -561,9 +561,9 @@ TEST_CASE("a hit staggers: it drops what the hands did and locks the body", "[ga
 
 TEST_CASE("a dodge's invulnerable frames shrug a hit off", "[game][blow]") {
     fencer f;
-    f.mapper().key(keys::LEFT_SHIFT, true);
+    f.mapper().key(keys::LEFT_CONTROL, true);
     f.tick();
-    f.mapper().key(keys::LEFT_SHIFT, false);
+    f.mapper().key(keys::LEFT_CONTROL, false);
     f.ticks_until([&] { return f.state().dodge().is_invulnerable(); });
     REQUIRE(f.state().dodge().is_invulnerable());
 
@@ -1779,7 +1779,7 @@ TEST_CASE("a class sets arms, armour, poise, dodge and resource at once", "[game
     REQUIRE(f.world.get<game::combat_stats_component>(f.player).steadiness == game::poise::steady);
     REQUIRE(f.state().resource().get_kind() == game::resource_kind::rage);
     REQUIRE(f.state().resource().get_value() == 0.0F);
-    f.tap(keys::LEFT_SHIFT);
+    f.tap(keys::LEFT_CONTROL);
     f.ticks_until([&] { return f.state().dodge().is_dodging(); });
     REQUIRE(f.state().dodge().is_dashing());
     f.run_for(1.0F);
@@ -1792,7 +1792,7 @@ TEST_CASE("a class sets arms, armour, poise, dodge and resource at once", "[game
     REQUIRE(f.world.get<game::combat_stats_component>(f.player).steadiness == game::poise::none);
     REQUIRE(f.state().resource().get_kind() == game::resource_kind::energy);
     REQUIRE(f.state().resource().get_value() == 100.0F);
-    f.tap(keys::LEFT_SHIFT);
+    f.tap(keys::LEFT_CONTROL);
     f.ticks_until([&] { return f.state().dodge().is_dodging(); });
     REQUIRE(f.state().dodge().is_rolling());
 }

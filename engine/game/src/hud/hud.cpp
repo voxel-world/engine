@@ -155,11 +155,10 @@ auto read_combat_panel(
 
     if (const auto* dodge = w.try_get<dodge_component>(fighter)) {
         const dodge_tuning& tuning = w.system<dodge_system>().tuning();
-        made.most_dodge_charges    = tuning.dodge_charges;
-        made.dodge_charges         = std::min(dodge->get_dodge_charges(), tuning.dodge_charges);
-        const float32 left         = dodge->get_dodge_recharge_left();
-        if (left > 0.0f && tuning.dodge_recharge_seconds > 0.0f) {
-            made.dodge_recharge_share = std::clamp(1.0f - (left / tuning.dodge_recharge_seconds), 0.0f, 1.0f);
+        made.stamina_segments      = tuning.stamina_segments;
+        if (tuning.stamina_segment > 0.0f) {
+            const auto most = static_cast<float32>(tuning.stamina_segments);
+            made.stamina    = std::clamp(dodge->get_stamina() / tuning.stamina_segment, 0.0f, most);
         }
     }
     const auto* own = w.try_get<guard_component>(fighter);
@@ -723,20 +722,19 @@ auto draw_combat_panel(
         sign_before(at, "icon_guard");
     }
 
-    const bool recharging = shown.most_dodge_charges > 0 && shown.dodge_charges < shown.most_dodge_charges;
+    const auto most       = static_cast<float32>(shown.stamina_segments);
+    const bool recharging = shown.stamina_segments > 0 && shown.stamina < most;
     if (pip != nullptr && pip_fill != nullptr && recharging) {
         const ui::rect first     = slot_at(0.0f);
         const ui::rect whole_bar = ui::place_in(
             first, ui::anchor::left, {dodge_length * unit, dodge_height * unit},
             {-(dodge_length + dodge_aside) * unit, 0.0f}
         );
-        const auto count      = static_cast<float32>(shown.most_dodge_charges);
-        const float32 segment = std::floor((dodge_length - ((count - 1.0f) * dodge_gap)) / count);
-        for (uint32 index = 0; index < shown.most_dodge_charges; ++index) {
-            const float32 from   = whole_bar.low.x + (static_cast<float32>(index) * (segment + dodge_gap) * unit);
-            const float32 filled = index < shown.dodge_charges
-                ? 1.0f
-                : (index == shown.dodge_charges ? shown.dodge_recharge_share : 0.0f);
+        const float32 segment = std::floor((dodge_length - ((most - 1.0f) * dodge_gap)) / most);
+        for (uint32 index = 0; index < shown.stamina_segments; ++index) {
+            const auto place     = static_cast<float32>(index);
+            const float32 from   = whole_bar.low.x + (place * (segment + dodge_gap) * unit);
+            const float32 filled = std::clamp(shown.stamina - place, 0.0f, 1.0f);
             on.bar(*pip, *pip_fill, {{from, whole_bar.low.y}, {from + (segment * unit), whole_bar.high.y}}, filled);
         }
         if (const auto* sign = skin.atlas->find("icon_dodge")) {

@@ -99,8 +99,8 @@ TEST_CASE("a warrior holds three abilities priced in rage he does not have yet",
     CHECK_FALSE(shown.abilities[0].affordable);
     CHECK(shown.abilities[2].cost < 0.0F);
     CHECK(shown.abilities[2].affordable);
-    CHECK(shown.most_dodge_charges >= 1);
-    CHECK(shown.dodge_charges == shown.most_dodge_charges);
+    CHECK(shown.stamina_segments >= 1);
+    CHECK(shown.stamina == static_cast<float32>(shown.stamina_segments));
 }
 
 TEST_CASE("a paid ability counts its cooldown down against the whole of it", "[game][hud]") {
@@ -177,12 +177,12 @@ TEST_CASE("a cooling slot is veiled from the bottom by the share of the wait lef
     CHECK(ready.size() + 1 == quads.size());
 }
 
-TEST_CASE("dodge charges fill a bar left of the slots, and a full bar is hidden", "[game][hud]") {
+TEST_CASE("stamina fills a bar of segments left of the slots, and a full bar is hidden",
+          "[game][hud]") {
     game::combat_panel shown;
-    shown.max_health           = 1;
-    shown.most_dodge_charges   = 3;
-    shown.dodge_charges        = 1;
-    shown.dodge_recharge_share = 1.0F / 3.0F;
+    shown.max_health       = 1;
+    shown.stamina_segments = 3;
+    shown.stamina          = 1.0F + (1.0F / 3.0F);
 
     const auto quads = drawn(shown);
     CHECK(std::ranges::any_of(quads, [](const ui::quad& one) {
@@ -198,7 +198,7 @@ TEST_CASE("dodge charges fill a bar left of the slots, and a full bar is hidden"
         return covers(one, {227.0F, 330.0F}, {242.0F, 342.0F});
     }));
 
-    shown.dodge_charges = 3;
+    shown.stamina   = 3.0F;
     const auto full = drawn(shown);
     CHECK(full.size() < quads.size());
     CHECK(std::ranges::none_of(full, [](const ui::quad& one) { return one.high.x <= 272.0F; }));

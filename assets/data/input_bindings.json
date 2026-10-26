@@ -1,10 +1,10 @@
 {
   "actions": {
     "jump": ["space"],
-    "sprint": ["left_control"],
+    "sprint": ["left_shift"],
     "attack": ["mouse_left"],
     "block": ["mouse_right"],
-    "dodge": ["left_shift"],
+    "dodge": ["left_control"],
     "ability_1": ["q"],
     "ability_2": ["e"],
     "ability_3": ["r"],

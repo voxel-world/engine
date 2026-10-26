@@ -63,9 +63,8 @@ struct combat_panel final {
     float32 resource_value  = 0.0f;
     float32 resource_max    = 0.0f;
     std::array<ability_card, ability_slot_count> abilities{};
-    uint32 dodge_charges     = 0;
-    uint32 most_dodge_charges = 0;
-    float32 dodge_recharge_share = 0.0f;
+    uint32 stamina_segments = 0;
+    float32 stamina         = 0.0f;
     float32 guard_share  = 0.0f;
     bool guard_shown     = false;
     bool guard_broken    = false;

@@ -226,9 +226,9 @@ TEST_CASE("a roll from a stand and from a run keeps the body at the ground", "[g
             a.mapper().key(keys::W, true);
             a.run_for(0.5F);
         }
-        a.mapper().key(keys::LEFT_SHIFT, true);
+        a.mapper().key(keys::LEFT_CONTROL, true);
         a.tick();
-        a.mapper().key(keys::LEFT_SHIFT, false);
+        a.mapper().key(keys::LEFT_CONTROL, false);
         REQUIRE(a.state().dodge().is_rolling());
 
         float32 lowest  = std::numeric_limits<float32>::max();
@@ -391,9 +391,9 @@ TEST_CASE("a dodge drops the draw and no arrow leaves", "[game][bow]") {
     a.run_for(0.4F);
     REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::drawing);
 
-    a.mapper().key(keys::LEFT_SHIFT, true);
+    a.mapper().key(keys::LEFT_CONTROL, true);
     a.tick();
-    a.mapper().key(keys::LEFT_SHIFT, false);
+    a.mapper().key(keys::LEFT_CONTROL, false);
     a.tick();
 
     REQUIRE(a.state().dodge().is_dodging());
@@ -547,9 +547,9 @@ TEST_CASE("a pull held through a dodge draws again when the dodge ends", "[game]
     a.pull(true);
     a.run_for(0.4F);
 
-    a.mapper().key(keys::LEFT_SHIFT, true);
+    a.mapper().key(keys::LEFT_CONTROL, true);
     a.tick();
-    a.mapper().key(keys::LEFT_SHIFT, false);
+    a.mapper().key(keys::LEFT_CONTROL, false);
     a.tick();
     REQUIRE(a.state().dodge().is_dodging());
     REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::rest);
@@ -586,9 +586,9 @@ TEST_CASE("a shot takes one arrow from the bag and a dropped draw takes none", "
 
     a.pull(true);
     a.run_for(0.4F);
-    a.mapper().key(keys::LEFT_SHIFT, true);
+    a.mapper().key(keys::LEFT_CONTROL, true);
     a.tick();
-    a.mapper().key(keys::LEFT_SHIFT, false);
+    a.mapper().key(keys::LEFT_CONTROL, false);
     a.pull(false);
     a.run_for(1.5F);
     REQUIRE(a.shots().get_launched_count() == 0);

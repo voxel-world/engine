@@ -410,9 +410,9 @@ TEST_CASE("a roll carries the body two heights and turns it over once", "[game][
     auto& mapper        = g.world.system<game::control_system>().mapper();
 
     mapper.key(keys::W, true);
-    mapper.key(keys::LEFT_SHIFT, true);
+    mapper.key(keys::LEFT_CONTROL, true);
     g.next_tick();
-    mapper.key(keys::LEFT_SHIFT, false);
+    mapper.key(keys::LEFT_CONTROL, false);
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().is_rolling());
     REQUIRE(state.dodge().get_dodge_direction().z < -0.99F);
@@ -459,9 +459,9 @@ TEST_CASE(
     const game::fighter_tuning tuning{g.world};
     auto& mapper       = g.world.system<game::control_system>().mapper();
     mapper.key(keys::W, true);
-    mapper.key(keys::LEFT_SHIFT, true);
+    mapper.key(keys::LEFT_CONTROL, true);
     g.next_tick();
-    mapper.key(keys::LEFT_SHIFT, false);
+    mapper.key(keys::LEFT_CONTROL, false);
     mapper.key(keys::W, false);
     std::vector<float32> heights;
     std::vector<float32> stepped;
@@ -499,9 +499,9 @@ TEST_CASE("a roll is invulnerable for the window its clip marks", "[game][dodge]
     REQUIRE_FALSE(state.dodge().is_invulnerable());
 
     mapper.key(keys::W, true);
-    mapper.key(keys::LEFT_SHIFT, true);
+    mapper.key(keys::LEFT_CONTROL, true);
     g.next_tick();
-    mapper.key(keys::LEFT_SHIFT, false);
+    mapper.key(keys::LEFT_CONTROL, false);
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().is_rolling());
 
@@ -535,9 +535,9 @@ TEST_CASE("a dash lunges one height without turning over and is invulnerable bri
     const vec3f start = g.world.get<ecs::transform_component>(g.player).get_position();
 
     mapper.key(keys::W, true);
-    mapper.key(keys::LEFT_SHIFT, true);
+    mapper.key(keys::LEFT_CONTROL, true);
     g.next_tick();
-    mapper.key(keys::LEFT_SHIFT, false);
+    mapper.key(keys::LEFT_CONTROL, false);
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().is_dashing());
     REQUIRE_FALSE(state.dodge().is_rolling());
@@ -561,7 +561,7 @@ TEST_CASE("a dash lunges one height without turning over and is invulnerable bri
     const float32 moved = std::sqrt((end.x - start.x) * (end.x - start.x) + (end.z - start.z) * (end.z - start.z));
     REQUIRE(moved > tuning.dodge().dash_distance * 0.85F);
     REQUIRE(moved < tuning.dodge().dash_distance * 1.15F);
-    REQUIRE(state.dodge().get_dodge_charges() == tuning.dodge().dodge_charges - 1);
+    REQUIRE(state.dodge().get_stamina() < tuning.dodge().stamina_segment);
 }
 
 TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "[game][dodge]") {
@@ -592,9 +592,9 @@ TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "
     }
 
     mapper.key(keys::W, true);
-    mapper.key(keys::LEFT_SHIFT, true);
+    mapper.key(keys::LEFT_CONTROL, true);
     g.next_tick();
-    mapper.key(keys::LEFT_SHIFT, false);
+    mapper.key(keys::LEFT_CONTROL, false);
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().is_dodging());
     while (state.dodge().is_dodging()) {
@@ -609,7 +609,9 @@ TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "
     REQUIRE(end.y < static_cast<float32>(top_y * unit));
 }
 
-TEST_CASE("a dodge spends its charge and gets it back after the recharge", "[game][dodge]") {
+// см. docs/ENGINE.md#выносливость
+TEST_CASE("a dodge spends a whole segment of stamina and waits for it to fill again",
+          "[game][dodge]") {
     grounded_world g;
     REQUIRE(g.settle());
     g.run_for(0.3F);
@@ -617,35 +619,38 @@ TEST_CASE("a dodge spends its charge and gets it back after the recharge", "[gam
     const game::fighter_tuning tuning{g.world};
     auto& mapper       = g.world.system<game::control_system>().mapper();
     const auto press_dodge = [&] {
-        mapper.key(keys::LEFT_SHIFT, true);
+        mapper.key(keys::LEFT_CONTROL, true);
         g.next_tick();
-        mapper.key(keys::LEFT_SHIFT, false);
+        mapper.key(keys::LEFT_CONTROL, false);
     };
 
-    REQUIRE(state.dodge().get_dodge_charges() == tuning.dodge().dodge_charges);
+    const float32 segment = tuning.dodge().stamina_segment;
+    REQUIRE(state.dodge().get_stamina() == tuning.dodge().most_stamina());
     mapper.key(keys::W, true);
     press_dodge();
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().get_dodge_count() == 1);
-    REQUIRE(state.dodge().get_dodge_charges() == tuning.dodge().dodge_charges - 1);
+    REQUIRE(state.dodge().get_stamina() == tuning.dodge().most_stamina() - segment);
+    REQUIRE(state.dodge().get_stamina_rest_left() > 0.0F);
     while (state.dodge().is_rolling()) {
         g.tick();
     }
 
     press_dodge();
-    g.run_for(tuning.dodge().dodge_recharge_seconds - 0.2F);
+    g.run_for(0.5F);
     REQUIRE(state.dodge().get_dodge_count() == 1);
     REQUIRE_FALSE(state.dodge().is_rolling());
-    REQUIRE(state.dodge().get_dodge_recharge_left() > 0.0F);
+    REQUIRE(state.dodge().get_stamina() > 0.0F);
+    REQUIRE(state.dodge().get_stamina() < segment);
 
-    g.run_for(0.3F);
-    REQUIRE(state.dodge().get_dodge_charges() == tuning.dodge().dodge_charges);
+    g.run_for(0.4F);
+    REQUIRE(state.dodge().get_stamina() == segment);
     press_dodge();
     REQUIRE(state.dodge().get_dodge_count() == 2);
     REQUIRE(state.dodge().is_rolling());
 }
 
-TEST_CASE("a dodge pressed just before the charge returns is taken when it does", "[game][dodge]") {
+TEST_CASE("a dodge pressed just before the segment fills is taken when it does", "[game][dodge]") {
     grounded_world g;
     REQUIRE(g.settle());
     g.run_for(0.3F);
@@ -654,23 +659,47 @@ TEST_CASE("a dodge pressed just before the charge returns is taken when it does"
     auto& mapper       = g.world.system<game::control_system>().mapper();
 
     mapper.key(keys::W, true);
-    mapper.key(keys::LEFT_SHIFT, true);
+    mapper.key(keys::LEFT_CONTROL, true);
     g.next_tick();
-    mapper.key(keys::LEFT_SHIFT, false);
+    mapper.key(keys::LEFT_CONTROL, false);
     mapper.key(keys::W, false);
     while (state.dodge().is_rolling()) {
         g.tick();
     }
-    while (state.dodge().get_dodge_recharge_left() > tuning.body().input_buffer_seconds * 0.5F) {
+    const auto& dodge = tuning.dodge();
+    while ((dodge.stamina_segment - state.dodge().get_stamina()) / dodge.stamina_regen >
+           tuning.body().input_buffer_seconds * 0.5F) {
         g.tick();
     }
 
-    mapper.key(keys::LEFT_SHIFT, true);
+    mapper.key(keys::LEFT_CONTROL, true);
     g.next_tick();
-    mapper.key(keys::LEFT_SHIFT, false);
+    mapper.key(keys::LEFT_CONTROL, false);
     REQUIRE(state.dodge().get_dodge_count() == 1);
     g.run_for(tuning.body().input_buffer_seconds);
     REQUIRE(state.dodge().get_dodge_count() == 2);
+}
+
+TEST_CASE("two segments of stamina give two dodges in a row", "[game][dodge]") {
+    grounded_world g;
+    REQUIRE(g.settle());
+    const game::fighter_view state{g.world, g.player};
+    const game::fighter_tuning tuning{g.world};
+    auto& mapper = g.world.system<game::control_system>().mapper();
+    tuning.dodge().stamina_segments = 2;
+    g.run_for(0.3F + (tuning.dodge().stamina_segment / tuning.dodge().stamina_regen));
+    REQUIRE(state.dodge().get_stamina() == tuning.dodge().most_stamina());
+
+    for (const uint32 count : {1U, 2U}) {
+        mapper.key(keys::LEFT_CONTROL, true);
+        g.next_tick();
+        mapper.key(keys::LEFT_CONTROL, false);
+        REQUIRE(state.dodge().get_dodge_count() == count);
+        while (state.dodge().is_rolling()) {
+            g.tick();
+        }
+    }
+    CHECK(state.dodge().get_stamina() < tuning.dodge().stamina_segment);
 }
 
 TEST_CASE("holding jump does not hop again", "[game][jump]") {
@@ -1493,9 +1522,9 @@ TEST_CASE("a roll goes over a step instead of stopping at it", "[game][walker]")
 
     track.mapper().key(keys::W, true);
     track.g.run_for(0.1F);
-    track.mapper().key(keys::LEFT_SHIFT, true);
+    track.mapper().key(keys::LEFT_CONTROL, true);
     track.g.next_tick();
-    track.mapper().key(keys::LEFT_SHIFT, false);
+    track.mapper().key(keys::LEFT_CONTROL, false);
     track.mapper().key(keys::W, false);
     REQUIRE(fighter.dodge().is_rolling());
 

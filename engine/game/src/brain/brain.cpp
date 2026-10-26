@@ -1267,7 +1267,8 @@ auto brain_system::choose_skill_(
         const bool dodges = skill.ability == dodge_skill;
         std::optional<ability_slot> slot;
         if (dodges) {
-            if (dodge == nullptr || dodge->is_mid_dodge() || dodge->get_dodge_charges() == 0 ||
+            const float32 segment = world_->system<dodge_system>().tuning().stamina_segment;
+            if (dodge == nullptr || dodge->is_mid_dodge() || dodge->get_stamina() < segment ||
                 mind.dodge_rest_left_ > 0.0f) {
                 continue;
             }
