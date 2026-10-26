@@ -90,6 +90,7 @@ struct drop_tuning final {
     float32 toss_ahead               = 14.0f;
     float32 toss_speed               = 50.0f;
     float32 toss_lift                = 40.0f;
+    float32 arrow_reach              = 16.0f;
 };
 
 class drop_system final {
@@ -137,6 +138,7 @@ private:
     };
 
     auto pick_up_kept_arrows_() -> void;
+    auto gather_arrows_() -> void;
     auto pin_(ecs::entity stuck, const item& thing, const vec3i& cell) -> void;
     auto loosen_pinned_() -> void;
     auto loot_slain_(ecs::entity slain, ecs::entity slayer) -> void;
@@ -154,6 +156,8 @@ private:
     std::vector<item> looted_;
     std::vector<ecs::entity> fallen_;
     std::vector<pinned_arrow> pinned_;
+    std::vector<std::pair<ecs::entity, vec3f>> gatherers_;
+    std::vector<std::pair<ecs::entity, ecs::entity>> gathered_;
     std::optional<uint64> pinned_serial_;
     ecs::tick_event_cursor use_cursor_;
     ecs::tick_event_cursor death_cursor_;

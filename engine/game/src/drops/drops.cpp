@@ -61,7 +61,54 @@ auto drop_system::update(float32) -> void {
     spill_fallen_();
     pick_up_kept_arrows_();
     loosen_pinned_();
+    gather_arrows_();
     spill_broken_chests_();
+}
+
+// см. docs/ENGINE.md#подбор-проходом
+auto drop_system::gather_arrows_() -> void {
+    const std::optional<uint32> arrow = world_->system<outfit_system>().catalog().arrow_kind();
+    if (!arrow) {
+        return;
+    }
+    gatherers_.clear();
+    world_->for_each<inventory_component, outfit_component, ecs::transform_component>(
+        [&](ecs::entity fighter, const inventory_component&, const outfit_component&,
+            const ecs::transform_component& placed) {
+            const auto* body = world_->try_get<humanoid_component>(fighter);
+            if (world_->has<brain_component>(fighter) || (body != nullptr && body->is_dead())) {
+                return;
+            }
+            gatherers_.emplace_back(fighter, placed.get_position());
+        }
+    );
+    if (gatherers_.empty()) {
+        return;
+    }
+    const float32 reach = tuning_.arrow_reach;
+    gathered_.clear();
+    world_->for_each<dropped_component, ecs::transform_component>(
+        [&](ecs::entity lying, const dropped_component& one,
+            const ecs::transform_component& placed) {
+            if (one.thing_.kind != *arrow) {
+                return;
+            }
+            const vec3f at = placed.get_position();
+            for (const auto& [fighter, feet] : gatherers_) {
+                const float32 dx    = at.x - feet.x;
+                const float32 dz    = at.z - feet.z;
+                const float32 above = at.y - feet.y;
+                const bool beside = (dx * dx) + (dz * dz) <= reach * reach;
+                if (beside && above >= -reach && above <= 2.0f * reach) {
+                    gathered_.emplace_back(lying, fighter);
+                    return;
+                }
+            }
+        }
+    );
+    for (const auto& [lying, fighter] : gathered_) {
+        static_cast<void>(pick_up(fighter, lying));
+    }
 }
 
 // см. docs/ENGINE.md#сундук

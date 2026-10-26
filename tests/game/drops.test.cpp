@@ -2605,3 +2605,45 @@ TEST_CASE("the weight of the armour worn picks a roll or a dash", "[game][drops]
     CHECK(dashes_in({"chestplate_heavy_1"}));
     CHECK(dashes_in({"chestplate_medium_1", "helmet_heavy_1", "boots_heavy_1"}));
 }
+
+// см. docs/ENGINE.md#подбор-проходом
+TEST_CASE("a player walking by lying arrows takes them without a key", "[game][drops][arrows]") {
+    field place;
+    const float32 ground = place.floor_at(0.0F, 0.0F);
+    auto& drops          = place.drops();
+    const auto near_by   = drops.drop({8.0F, ground + 20.0F, 0.0F}, place.thing("arrows", 3));
+    const auto far_off   = drops.drop({60.0F, ground + 20.0F, 0.0F}, place.thing("arrows", 2));
+    place.run_for(1.0F);
+    REQUIRE(place.world.has<game::dropped_component>(near_by));
+
+    const auto hero = place.taker({0.0F, ground, 0.0F});
+    place.tick();
+    CHECK(place.count_of(hero, "arrows") == 3);
+    CHECK_FALSE(place.world.registry().alive(near_by));
+    CHECK(place.world.has<game::dropped_component>(far_off));
+}
+
+TEST_CASE("a follower with a brain and a full bag leave lying arrows where they are",
+          "[game][drops][arrows]") {
+    field place;
+    const float32 ground = place.floor_at(0.0F, 0.0F);
+    const auto arrows    = place.drops().drop({4.0F, ground + 20.0F, 0.0F}, place.thing("arrows"));
+    place.run_for(1.0F);
+
+    const auto ally = place.taker({0.0F, ground, 0.0F});
+    place.world.system<game::brain_system>().grant(ally);
+    place.tick();
+    CHECK(place.count_of(ally, "arrows") == 0);
+    REQUIRE(place.world.has<game::dropped_component>(arrows));
+    place.world.system<ecs::transform_system>().modify(ally).set_position({200.0F, ground, 200.0F});
+
+    const auto full = place.taker({300.0F, ground, 300.0F});
+    auto& outfit    = place.world.system<game::outfit_system>();
+    while (place.world.get<game::inventory_component>(full).free_slots() > 0) {
+        REQUIRE(outfit.give(full, place.thing("boots_heavy_1")) == 1);
+    }
+    place.world.system<ecs::transform_system>().modify(full).set_position({0.0F, ground, 0.0F});
+    place.tick();
+    CHECK(place.count_of(full, "arrows") == 0);
+    CHECK(place.world.has<game::dropped_component>(arrows));
+}
