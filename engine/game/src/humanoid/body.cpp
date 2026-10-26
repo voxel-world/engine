@@ -678,6 +678,10 @@ auto humanoid_system::update(
 ) -> void {
     auto& controllers = world_->system<ecs::character_controller_system>();
     auto& machines    = world_->system<ecs::animation_fsm_system>();
+    const auto* grid  = world_->system<ecs::world_grid_system>().grid();
+    const auto block  = static_cast<float32>(
+        grid != nullptr ? grid->world_units_per_voxel() : ecs::default_world_units_per_voxel
+    );
 
     world_->for_each<humanoid_component, control_component>(
         [&](ecs::entity ent, humanoid_component& state, const control_component& input) {
@@ -810,11 +814,15 @@ auto humanoid_system::update(
                 "air_state", static_cast<float32>(std::to_underlying(state.air_state_))
             );
 
+            // см. docs/ENGINE.md#приземление
+            const float32 height = world_->get<ecs::transform_component>(ent).get_position().y;
             if (state.air_state_ != air_state::ground) {
-                state.fall_speed_ = std::max(state.fall_speed_, -body.get_velocity().y);
+                state.air_top_       = std::max(state.air_top_, height);
+                state.air_from_jump_ = state.air_from_jump_ || cc.left_ground_by_jump();
             } else if (before != air_state::ground) {
-                const bool hard   = state.fall_speed_ >= tuning_.hard_landing_speed;
-                state.fall_speed_ = 0.0f;
+                const float32 from   = state.air_from_jump_ ? state.ground_height_ : state.air_top_;
+                const bool hard      = from - height > tuning_.hard_landing_voxels * block;
+                state.air_from_jump_ = false;
                 if (hard) {
                     ++state.hard_landings_;
                     machines.modify(ent).fire_trigger("land_hard");
@@ -822,6 +830,10 @@ auto humanoid_system::update(
                     ++state.soft_landings_;
                     machines.modify(ent).fire_trigger("land");
                 }
+            }
+            if (body.is_grounded()) {
+                state.ground_height_ = height;
+                state.air_top_       = height;
             }
 
             age_input_buffer(state.jump_buffered_, delta_time);

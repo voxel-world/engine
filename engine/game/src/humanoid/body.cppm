@@ -69,7 +69,7 @@ struct humanoid_tuning final {
     float32 ride_sink_speed                = 200.0f;
     float32 fall_after_seconds             = 0.1f;
     float32 jump_impulse                   = 150.0f;
-    float32 hard_landing_speed             = 155.0f;
+    float32 hard_landing_voxels            = 2.0f;
     float32 stride_voxels                  = 5.0f;
     float32 stride_lead_pitch_degrees      = 15.0f;
     float32 stride_trail_pitch_degrees     = 25.0f;
@@ -316,7 +316,9 @@ private:
     float32 jump_buffered_        = -1.0f;
     uint32 seen_jump_count_       = 0;
     air_state air_state_          = air_state::ground;
-    float32 fall_speed_           = 0.0f;
+    float32 ground_height_        = 0.0f;
+    float32 air_top_              = 0.0f;
+    bool air_from_jump_           = false;
     float32 body_locked_seconds_  = 0.0f;
     float32 freeze_left_          = 0.0f;
     float32 stun_left_            = 0.0f;

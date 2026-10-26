@@ -472,7 +472,7 @@ TEST_CASE("walking off a ledge keeps the draw and the aim", "[game][bow]") {
 
     const vec3f stood = a.world.get<ecs::transform_component>(a.player).get_position();
     a.world.system<ecs::transform_system>().modify(a.player).set_position(
-        stood + vec3f{0.0F, 40.0F, 0.0F}
+        stood + vec3f{0.0F, static_cast<float32>(units_per_voxel) * 1.5F, 0.0F}
     );
     a.run_for(0.2F);
 

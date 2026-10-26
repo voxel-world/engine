@@ -236,7 +236,7 @@ TEST_CASE("a jump rises, falls and lands, a drop only falls", "[game][jump]") {
     REQUIRE(phases(2.0F) == std::vector<std::string>{"idle", "rise", "fall", "land", "idle"});
     REQUIRE(state.body().get_air_state() == game::air_state::ground);
 
-    g.lift(drop_height * 2.0F);
+    g.lift(static_cast<float32>(units_per_voxel) * 1.5F);
     REQUIRE(phases(2.0F) == std::vector<std::string>{"idle", "fall", "land", "idle"});
 
     g.lift(drop_height * 8.0F);
@@ -288,7 +288,7 @@ TEST_CASE("a landing is soft from a jump or a short drop and hard from a tall on
     REQUIRE(state.body().get_soft_landings() == soft + 1);
     REQUIRE(state.body().get_hard_landings() == hard);
 
-    g.lift(drop_height * 2.0F);
+    g.lift(static_cast<float32>(units_per_voxel) * 1.5F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
     REQUIRE(state.body().get_soft_landings() == soft + 2);
@@ -298,6 +298,33 @@ TEST_CASE("a landing is soft from a jump or a short drop and hard from a tall on
     REQUIRE(g.settle());
     REQUIRE(state.body().get_soft_landings() == soft + 2);
     REQUIRE(state.body().get_hard_landings() == hard + 1);
+}
+
+// см. docs/ENGINE.md#приземление
+TEST_CASE("a landing is hard by the height of the fall, not by the speed of it", "[game][jump]") {
+    grounded_world g;
+    REQUIRE(g.settle());
+    g.run_for(0.3F);
+    const game::fighter_view state{g.world, g.player};
+    const game::fighter_tuning tuning{g.world};
+    const float32 block = static_cast<float32>(units_per_voxel);
+
+    tuning.body().jump_impulse *= 2.0F;
+    const uint32 hard = state.body().get_hard_landings();
+    g.press_jump();
+    g.run_for(0.1F);
+    REQUIRE(g.settle());
+    CHECK(state.body().get_hard_landings() == hard);
+
+    g.lift(block * 1.9F);
+    g.run_for(0.15F);
+    REQUIRE(g.settle());
+    CHECK(state.body().get_hard_landings() == hard);
+
+    g.lift(block * 3.0F);
+    g.run_for(0.15F);
+    REQUIRE(g.settle());
+    CHECK(state.body().get_hard_landings() == hard + 1);
 }
 
 TEST_CASE("a jump rises through its takeoff and cannot jump again when frames outpace physics", "[game][jump]") {

@@ -191,7 +191,7 @@ auto render_jump_panel(ecs::world& world, const game::fighter_tuning& tuning) ->
     ImGui::SliderFloat("model sinks in, s (0 off)", &tuning.body().model_sink_seconds, 0.0f, 0.6f, "%.2f");
     ImGui::SliderFloat("model stays above by at most", &tuning.body().model_lift_limit, 0.0f, 32.0f, "%.0f");
     ImGui::SliderFloat("fall after, s", &tuning.body().fall_after_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("hard landing, u/s", &tuning.body().hard_landing_speed, 50.0f, 400.0f, "%.0f");
+    ImGui::SliderFloat("hard landing, voxels", &tuning.body().hard_landing_voxels, 0.5f, 10.0f, "%.1f");
     ImGui::SliderFloat("stride, voxels", &tuning.body().stride_voxels, 0.0f, 10.0f, "%.1f");
     ImGui::SliderFloat("stride lead toe, deg", &tuning.body().stride_lead_pitch_degrees, 0.0f, 45.0f, "%.0f");
     ImGui::SliderFloat("stride trail toe, deg", &tuning.body().stride_trail_pitch_degrees, 0.0f, 60.0f, "%.0f");
@@ -201,7 +201,7 @@ auto render_jump_panel(ecs::world& world, const game::fighter_tuning& tuning) ->
         tuning.body(),
         {&game::humanoid_tuning::jump_impulse, &game::humanoid_tuning::input_buffer_seconds,
          &game::humanoid_tuning::coyote_seconds, &game::humanoid_tuning::step_hop_voxels,
-         &game::humanoid_tuning::fall_after_seconds, &game::humanoid_tuning::hard_landing_speed,
+         &game::humanoid_tuning::fall_after_seconds, &game::humanoid_tuning::hard_landing_voxels,
          &game::humanoid_tuning::stride_voxels, &game::humanoid_tuning::stride_lead_pitch_degrees,
          &game::humanoid_tuning::stride_trail_pitch_degrees,
          &game::humanoid_tuning::stride_arm_swing_voxels,
