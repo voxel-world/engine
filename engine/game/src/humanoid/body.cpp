@@ -473,9 +473,10 @@ auto humanoid_system::lean_(
     const float32 full_loss =
         tuning_.deceleration_seconds > 0.0f ? speed / tuning_.deceleration_seconds : 0.0f;
 
-    const float32 target_forward = forward >= 0.0f
+    const float32 sprint_lean    = state.sprinting_ ? tuning_.sprint_lean_degrees : 0.0f;
+    const float32 target_forward = sprint_lean + (forward >= 0.0f
         ? lean_degrees(forward, full_gain, tuning_.lean_forward_degrees)
-        : lean_degrees(forward, full_loss, tuning_.lean_back_degrees);
+        : lean_degrees(forward, full_loss, tuning_.lean_back_degrees));
     const float32 target_right = lean_degrees(sideways, full_gain, tuning_.lean_side_degrees);
 
     const float32 follow = tuning_.lean_follow_seconds > 0.0f
@@ -700,6 +701,7 @@ auto humanoid_system::update(
 
             const auto& frame = input.get_frame();
             if (state.frozen_) {
+                state.sprinting_ = false;
                 if (frame.was_pressed(input_action::jump)) {
                     state.jump_buffered_ = tuning_.input_buffer_seconds;
                 }
@@ -732,7 +734,11 @@ auto humanoid_system::update(
             world_->system<ecs::physics_system>().modify(ent).set_shoving(!orders.striking);
             machines.modify(ent).set_parameter("stance", state.in_stance_ ? 1.0f : 0.0f);
 
-            auto controller = controllers.modify(ent);
+            auto controller          = controllers.modify(ent);
+            const bool wants_sprint  = frame.is_held(input_action::sprint);
+            const bool was_sprinting = state.sprinting_;
+            state.sprint_spent_      = state.sprint_spent_ && wants_sprint;
+            state.sprinting_         = false;
             if (orders.drive) {
                 controller.set_move_input(orders.drive->move_input)
                     .set_acceleration_seconds(orders.drive->acceleration_seconds)
@@ -755,11 +761,26 @@ auto humanoid_system::update(
                     .set_turn_degrees_per_second(tuning_.guard_turn_degrees_per_second);
             } else {
                 const bool steering = heading.moving && !state.body_locked_;
+                // см. docs/ENGINE.md#спринт
+                const bool free   = !state.attacking_ && !state.committed_;
+                const bool footed = state.air_state_ == air_state::ground || was_sprinting;
+                state.sprinting_  = steering && wants_sprint && !state.sprint_spent_ && free && footed;
+                if (state.sprinting_) {
+                    auto& stamina       = world_->system<dodge_system>();
+                    const float32 cost  = stamina.tuning().sprint_stamina * delta_time;
+                    state.sprinting_    = stamina.drain(ent, cost);
+                    state.sprint_spent_ = !state.sprinting_;
+                }
+                const float32 sprint   = state.sprinting_ ? tuning_.sprint_pace : 1.0f;
+                const float32 speed_up = state.sprinting_
+                    ? tuning_.sprint_acceleration_seconds / tuning_.sprint_pace
+                    : tuning_.acceleration_seconds;
                 controller
                     .set_move_input(
-                        steering ? heading.move_dir * (heading.pace * state.burden_pace_) : vec3f{0.0f, 0.0f, 0.0f}
+                        steering ? heading.move_dir * (heading.pace * state.burden_pace_ * sprint)
+                                 : vec3f{0.0f, 0.0f, 0.0f}
                     )
-                    .set_acceleration_seconds(tuning_.acceleration_seconds)
+                    .set_acceleration_seconds(speed_up)
                     .set_deceleration_seconds(tuning_.deceleration_seconds)
                     .set_turn_degrees_per_second(tuning_.run_turn_degrees_per_second);
                 if (steering) {

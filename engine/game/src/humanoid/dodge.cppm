@@ -43,6 +43,7 @@ struct dodge_tuning final {
     float32 stamina_segment          = 100.0f;
     float32 stamina_regen            = 85.0f;
     float32 stamina_regen_delay      = 0.4f;
+    float32 sprint_stamina           = 20.0f;
 
     [[nodiscard]] auto most_stamina() const -> float32 {
         return stamina_segment * static_cast<float32>(stamina_segments);
@@ -129,6 +130,7 @@ public:
 
     auto grant(ecs::entity fighter, std::optional<dodge_kind> own = std::nullopt) -> void;
     auto change(ecs::entity fighter, dodge_kind own, bool barred) -> void;
+    auto drain(ecs::entity fighter, float32 amount) -> bool;
 
     [[nodiscard]] auto tuning() -> dodge_tuning& {
         return tuning_;

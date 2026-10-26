@@ -108,6 +108,19 @@ auto dodge_system::change(
     }
 }
 
+// см. docs/ENGINE.md#выносливость
+auto dodge_system::drain(
+    ecs::entity fighter, float32 amount
+) -> bool {
+    auto* state = world_->try_get<dodge_component>(fighter);
+    if (state == nullptr || state->barred_ || state->stamina_ <= 0.0f) {
+        return false;
+    }
+    state->stamina_   = std::max(state->stamina_ - amount, 0.0f);
+    state->rest_left_ = tuning_.stamina_regen_delay;
+    return true;
+}
+
 // см. docs/ENGINE.md#слои-бойца
 auto dodge_system::update(
     float32 delta_time

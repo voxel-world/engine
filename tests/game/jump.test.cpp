@@ -1626,3 +1626,102 @@ TEST_CASE("a jump does not carry the body into a gap lower than itself", "[game]
     REQUIRE(track.g.grounded());
     REQUIRE(track.risen() == Catch::Approx(0.0F).margin(0.02F));
 }
+
+// см. docs/ENGINE.md#спринт
+TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][sprint]") {
+    guard_stand s;
+    const game::fighter_tuning tuning{s.g.world};
+    const auto& controller = s.g.world.get<ecs::character_controller_component>(s.g.player);
+    const float32 run      = controller.get_move_speed();
+
+    s.mapper.key(keys::W, true);
+    s.g.run_for(0.6F);
+    REQUIRE(s.planar_speed() == Catch::Approx(run).epsilon(0.02));
+    REQUIRE_FALSE(s.state.body().is_sprinting());
+
+    const float32 full = s.state.dodge().get_stamina();
+    s.mapper.key(keys::LEFT_SHIFT, true);
+    s.g.run_for(0.5F);
+    CHECK(s.state.body().is_sprinting());
+    CHECK(s.planar_speed() == Catch::Approx(run * tuning.body().sprint_pace).epsilon(0.02));
+    const float32 spent = full - s.state.dodge().get_stamina();
+    CHECK(spent == Catch::Approx(0.5F * tuning.dodge().sprint_stamina).epsilon(0.1));
+
+    s.mapper.key(keys::LEFT_SHIFT, false);
+    s.g.run_for(0.5F);
+    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK(s.planar_speed() == Catch::Approx(run).epsilon(0.02));
+    s.mapper.key(keys::W, false);
+}
+
+TEST_CASE("a spent bar ends the sprint until Shift is pressed again", "[game][sprint]") {
+    guard_stand s;
+    const game::fighter_tuning tuning{s.g.world};
+    tuning.dodge().sprint_stamina = 400.0F;
+
+    s.mapper.key(keys::W, true);
+    s.mapper.key(keys::LEFT_SHIFT, true);
+    s.g.run_for(0.4F);
+    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK(s.state.dodge().get_stamina() == 0.0F);
+
+    s.g.run_for(1.0F);
+    CHECK(s.state.dodge().get_stamina() > 0.0F);
+    CHECK_FALSE(s.state.body().is_sprinting());
+
+    s.mapper.key(keys::LEFT_SHIFT, false);
+    s.g.next_tick();
+    s.mapper.key(keys::LEFT_SHIFT, true);
+    s.g.next_tick();
+    s.g.tick();
+    CHECK(s.state.body().is_sprinting());
+    s.mapper.key(keys::LEFT_SHIFT, false);
+    s.mapper.key(keys::W, false);
+}
+
+TEST_CASE("a dodge after a sprint waits for a whole segment", "[game][sprint][dodge]") {
+    guard_stand s;
+    s.mapper.key(keys::W, true);
+    s.mapper.key(keys::LEFT_SHIFT, true);
+    s.g.run_for(0.5F);
+    REQUIRE(s.state.body().is_sprinting());
+
+    s.mapper.key(keys::LEFT_CONTROL, true);
+    s.g.tick();
+    s.mapper.key(keys::LEFT_CONTROL, false);
+    CHECK(s.state.dodge().get_dodge_count() == 0);
+    s.mapper.key(keys::LEFT_SHIFT, false);
+    s.mapper.key(keys::W, false);
+}
+
+TEST_CASE("a block, a strike and too heavy a load stop the sprint", "[game][sprint]") {
+    guard_stand s;
+    const game::fighter_tuning tuning{s.g.world};
+    const auto& controller = s.g.world.get<ecs::character_controller_component>(s.g.player);
+    const float32 run      = controller.get_move_speed();
+    s.mapper.key(keys::W, true);
+    s.mapper.key(keys::LEFT_SHIFT, true);
+    s.g.run_for(0.4F);
+    REQUIRE(s.state.body().is_sprinting());
+
+    s.mapper.button(mouse::buttons::RIGHT, true);
+    s.g.run_for(0.4F);
+    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK(s.planar_speed() == Catch::Approx(run * tuning.body().guard_speed_scale).epsilon(0.02));
+    s.mapper.button(mouse::buttons::RIGHT, false);
+    s.g.run_for(0.4F);
+    REQUIRE(s.state.body().is_sprinting());
+
+    s.mapper.button(mouse::buttons::LEFT, true);
+    s.g.tick();
+    s.mapper.button(mouse::buttons::LEFT, false);
+    s.g.run_for(0.1F);
+    CHECK_FALSE(s.state.body().is_sprinting());
+    s.g.run_for(1.0F);
+
+    s.g.world.system<game::dodge_system>().change(s.g.player, game::dodge_kind::roll, true);
+    s.g.run_for(0.2F);
+    CHECK_FALSE(s.state.body().is_sprinting());
+    s.mapper.key(keys::LEFT_SHIFT, false);
+    s.mapper.key(keys::W, false);
+}

@@ -447,6 +447,10 @@ auto render_guard_tuning(const game::fighter_tuning& tuning) -> void {
     ImGui::SliderFloat("guard turn, deg/s", &tuning.body().guard_turn_degrees_per_second, 90.0f, 1440.0f, "%.0f");
     ImGui::SliderFloat("stance step pace, u/s", &tuning.body().stance_step_speed, 10.0f, 100.0f, "%.0f");
     ImGui::SliderFloat("run clip pace, u/s", &tuning.body().run_step_speed, 30.0f, 200.0f, "%.0f");
+    ImGui::SliderFloat("sprint pace, x run", &tuning.body().sprint_pace, 1.0f, 2.5f, "%.2f");
+    ImGui::SliderFloat("sprint speed-up, s", &tuning.body().sprint_acceleration_seconds, 0.05f, 1.0f, "%.2f");
+    ImGui::SliderFloat("sprint lean, deg", &tuning.body().sprint_lean_degrees, 0.0f, 20.0f, "%.0f");
+    ImGui::SliderFloat("sprint stamina, /s", &tuning.dodge().sprint_stamina, 0.0f, 100.0f, "%.0f");
     ImGui::SliderFloat("turn step after, deg", &tuning.body().stance_turn_step_degrees, 10.0f, 90.0f, "%.0f");
     ImGui::SliderFloat("other foot follows after, deg", &tuning.body().stance_turn_follow_degrees, 0.0f, 45.0f, "%.0f");
     ImGui::SliderFloat("turn step time, s", &tuning.body().stance_turn_step_seconds, 0.05f, 0.5f, "%.2f");
@@ -460,6 +464,9 @@ auto render_guard_tuning(const game::fighter_tuning& tuning) -> void {
         tuning.body().guard_turn_degrees_per_second = defaults.guard_turn_degrees_per_second;
         tuning.body().stance_step_speed             = defaults.stance_step_speed;
         tuning.body().run_step_speed                = defaults.run_step_speed;
+        tuning.body().sprint_pace                   = defaults.sprint_pace;
+        tuning.body().sprint_acceleration_seconds   = defaults.sprint_acceleration_seconds;
+        tuning.body().sprint_lean_degrees           = defaults.sprint_lean_degrees;
         tuning.body().stance_turn_step_degrees      = defaults.stance_turn_step_degrees;
         tuning.body().stance_turn_follow_degrees    = defaults.stance_turn_follow_degrees;
         tuning.body().stance_turn_step_seconds      = defaults.stance_turn_step_seconds;

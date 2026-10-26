@@ -81,6 +81,9 @@ struct humanoid_tuning final {
     float32 guard_turn_degrees_per_second  = 720.0f;
     float32 stance_step_speed              = 40.0f;
     float32 run_step_speed                 = 100.0f;
+    float32 sprint_pace                    = 1.5f;
+    float32 sprint_acceleration_seconds    = 0.3f;
+    float32 sprint_lean_degrees            = 6.0f;
     float32 stance_turn_step_degrees       = 35.0f;
     float32 stance_turn_follow_degrees     = 10.0f;
     float32 stance_turn_step_seconds       = 0.15f;
@@ -222,6 +225,10 @@ struct humanoid_component final {
         return body_locked_;
     }
 
+    [[nodiscard]] auto is_sprinting() const -> bool {
+        return sprinting_;
+    }
+
     [[nodiscard]] auto is_in_stance() const -> bool {
         return in_stance_;
     }
@@ -343,6 +350,8 @@ private:
     bool body_locked_        = false;
     bool leapt_              = false;
     bool in_stance_          = false;
+    bool sprinting_          = false;
+    bool sprint_spent_       = false;
     bool braced_             = false;
     bool attacking_          = false;
     bool committed_          = false;
