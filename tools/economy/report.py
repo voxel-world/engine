@@ -1,7 +1,7 @@
 import random
 from dataclasses import dataclass
 
-from economy import combat, dungeon, loot
+from economy import arrows, combat, dungeon, loot, variety
 
 TRIALS = 1000
 SEED = 11
@@ -40,6 +40,9 @@ METRICS = {
     "in_body": "стрел в тело",
     "in_shield": "стрел в щит",
     "in_wall": "стрел в стену",
+    "recovered": "стрел подобрано",
+    "short": "стрел не хватило",
+    "restock": "спусков с закупкой пачки",
     **DROPS,
     **BAND_NAMES,
     **KINDS,
@@ -64,6 +67,7 @@ def stat(values: list[float]) -> Stat:
 
 def measure(gen: dict, drops: dict, tier: int, players: int) -> dict[str, Stat]:
     rng = random.Random(f"{SEED}:{tier}:{players}")
+    stack = arrows.stack_of(drops)
     rows: dict[str, list[float]] = {}
     for _ in range(TRIALS):
         tally = dungeon.tally(gen, dungeon.descent(gen, tier, players, rng))
@@ -78,6 +82,12 @@ def measure(gen: dict, drops: dict, tier: int, players: int) -> dict[str, Stat]:
                 sample[f"{klass}.{name}"] = getattr(work, name) / players
             for key, value in loot.descent_loot(drops, tally, klass, tier, players).items():
                 sample[f"{klass}.{key}"] = value / players
+            if work.shots:
+                back = arrows.recovered(work) / players
+                short = sample[f"{klass}.shots"] - back - sample.get(f"{klass}.arrows", 0.0)
+                sample[f"{klass}.recovered"] = back
+                sample[f"{klass}.short"] = short
+                sample[f"{klass}.restock"] = float(short >= stack)
         for key, value in sample.items():
             rows.setdefault(key, []).append(value)
     return {key: stat(values) for key, values in rows.items()}
@@ -181,12 +191,76 @@ def loot_table(results: dict, tiers: list[int], klass: str) -> str:
     return table(["Тир · игроков", *DROPS.values()], rows)
 
 
-def print_model(gen: dict, results: dict, tiers: list[int]) -> None:
+def arrows_table(drops: dict, results: dict, tiers: list[int]) -> str:
+    stack = arrows.stack_of(drops)
+    rows = []
+    for (tier, players), r in results.items():
+        if tier not in tiers:
+            continue
+        short = r["archer.short"]
+        rows.append([
+            f"т{tier} · {players}",
+            number(r["archer.shots"].mean),
+            number(r["archer.recovered"].mean),
+            number(r["archer.arrows"].mean),
+            f"{number(short.mean)} ({short.low:.0f}…{short.high:.0f})",
+            f"{arrows.stacks(short.mean, stack)}",
+            f"{100 * r['archer.restock'].mean:.0f} %",
+        ])
+    header = [
+        "Тир · игроков", "Выстрелов", "Подобрано уцелевших", "Найдено", "Не хватило (10…90 %)",
+        f"Пачек по {stack} докупить", "Спусков с закупкой пачки",
+    ]
+    return table(header, rows)
+
+
+def slots_table(drops: dict, results: dict, tiers: list[int]) -> str:
+    rows = []
+    for klass, name in CLASSES.items():
+        for tier in tiers:
+            own, other = variety.per_slot(drops, results, klass, tier)
+            rows.append([
+                f"{name} · т{tier}",
+                f"{variety.DESCENTS[tier]}",
+                number(own),
+                number(other),
+                *[f"+{100 * variety.best_found(w, own):.0f} %" for w in variety.WIDTHS],
+                number(own + 1),
+            ])
+    header = [
+        "Класс · тир", "Спусков", "Своих вещей на слот", "Чужой линейки на слот",
+        *[f"Лучшая база при ±{100 * w:.0f} %" for w in variety.WIDTHS],
+        "Перековок, чтобы обойти лучшую",
+    ]
+    return table(header, rows)
+
+
+def hits_cell(shares: dict[int, float]) -> str:
+    return ", ".join(f"{hits}: {100 * share:.0f} %" for hits, share in shares.items() if share >= 0.01)
+
+
+def spread_table(drops: dict) -> str:
+    rows = []
+    for width in variety.WIDTHS:
+        rows.append([
+            f"±{100 * width:.0f} %",
+            *[hits_cell(variety.hits_shares(drops, roll, bonus)) for bonus in (0, 1) for roll in (-width, width)],
+        ])
+    header = [
+        "Разброс базы", "Белый худший", "Белый лучший", "Зелёный +1, худший", "Зелёный +1, лучший",
+    ]
+    return table(header, rows)
+
+
+def print_model(gen: dict, drops: dict, results: dict, tiers: list[int]) -> None:
     sections = [
         ("Подземелье", dungeon_table(results, tiers)),
         ("Группа", party_table(gen, results, tiers)),
         ("Бой одного игрока за спуск", fight_table(results, tiers)),
         *[(f"Добыча на игрока за спуск, {name.lower()}", loot_table(results, tiers, k)) for k, name in CLASSES.items()],
+        ("Стрелы лучника за спуск, на игрока", arrows_table(drops, results, tiers)),
+        ("Вещей своего слота за тир, один игрок", slots_table(drops, results, tiers)),
+        ("Меч тира против скелета тира: ударов до смерти, доля боёв", spread_table(drops)),
     ]
     for title, body in sections:
         print(f"**{title}:**\n\n{body}\n")

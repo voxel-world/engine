@@ -4,9 +4,12 @@ import json
 import re
 import sys
 
-from economy import combat, dungeon, economy, loot, report
+from economy import arrows, combat, dungeon, economy, loot, report, variety
 
-MODULES = {"combat": combat, "dungeon": dungeon, "economy": economy, "loot": loot, "report": report}
+MODULES = {
+    "arrows": arrows, "combat": combat, "dungeon": dungeon, "economy": economy, "loot": loot,
+    "report": report, "variety": variety,
+}
 CONSTANT = re.compile(r"^(\w+)\.([A-Z][A-Z0-9_]*)$")
 
 
@@ -64,7 +67,7 @@ def main() -> int:
         return 0
 
     apply(args.set, gen, drops)
-    report.print_model(gen, report.run(gen, drops, tiers), tiers)
+    report.print_model(gen, drops, report.run(gen, drops, tiers), tiers)
     return economy.main()
 
 
