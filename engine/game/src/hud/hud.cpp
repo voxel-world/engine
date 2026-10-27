@@ -71,6 +71,22 @@ auto icon_of(
     );
     return found != ability_icons.end() ? found->second : std::string_view{};
 }
+
+auto effect_icon_of(
+    effect_kind kind
+) -> std::string_view {
+    switch (kind) {
+        case effect_kind::fury:
+            return "icon_fury";
+        case effect_kind::focus:
+            return "icon_focus";
+        case effect_kind::stun:
+        case effect_kind::guard_broken:
+        case effect_kind::parried:
+            break;
+    }
+    return "icon_stun";
+}
 constexpr color number_dealt{246, 248, 252, 255};
 constexpr color number_crit{250, 224, 136, 255};
 constexpr color number_blocked{150, 150, 164, 255};
@@ -166,6 +182,11 @@ auto read_combat_panel(
         made.guard_share  = std::clamp(own->get_durability() / own->get_max_durability(), 0.0f, 1.0f);
         made.guard_broken = own->is_broken();
         made.guard_shown  = own->is_raised() || own->is_broken() || made.guard_share < 1.0f;
+    }
+    if (const auto* running = w.try_get<effects_component>(fighter)) {
+        for (std::size_t index = 0; index < effect_kind_count; ++index) {
+            made.effects[index] = running->is_active(static_cast<effect_kind>(index));
+        }
     }
     return made;
 }
@@ -720,6 +741,27 @@ auto draw_combat_panel(
         );
         on.bar(*own_frame, *own_guard, at, shown.guard_share, shown.guard_broken ? broken_guard : ui::plain_tint);
         sign_before(at, "icon_guard");
+    }
+
+    // см. docs/ui.md#эффекты-на-панели
+    const ui::rect& effects_over = has_resource ? resource_at : health_at;
+    const float32 effects_lift   = has_resource ? own_guard_gap : (own_guard_gap * 2.0f) + mark_height;
+    float32 effects_left         = effects_over.low.x;
+    std::array<const ui::region*, effect_kind_count> effects_drawn{};
+    std::size_t effects_count = 0;
+    for (std::size_t index = 0; index < effect_kind_count; ++index) {
+        if (!shown.effects[index]) {
+            continue;
+        }
+        const auto* sign = skin.atlas->find(effect_icon_of(static_cast<effect_kind>(index)));
+        if (sign == nullptr || std::ranges::contains(effects_drawn, sign)) {
+            continue;
+        }
+        effects_drawn[effects_count++] = sign;
+        const vec2f size{unit * static_cast<float32>(sign->size.x), unit * static_cast<float32>(sign->size.y)};
+        const float32 bottom = effects_over.low.y - (effects_lift * unit);
+        on.sprite(*sign, {{effects_left, bottom - size.y}, {effects_left + size.x, bottom}});
+        effects_left += size.x + (sign_gap * unit);
     }
 
     const auto most       = static_cast<float32>(shown.stamina_segments);

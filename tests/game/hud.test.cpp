@@ -469,3 +469,55 @@ TEST_CASE("the class choice offers the warrior and the archer and nothing else",
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::archer);
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::warrior);
 }
+
+// см. docs/ui.md#эффекты-на-панели
+TEST_CASE("the panel reads fury and a stun running on the fighter at once", "[game][hud]") {
+    ring stand;
+    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    CHECK(std::ranges::none_of(stand.panel().effects, std::identity{}));
+
+    auto& effects = stand.world.system<game::effects_system>();
+    effects.start(stand.fighter, game::effect_kind::fury, 8.0F, game::effect_source::ability);
+    effects.start(stand.fighter, game::effect_kind::stun, 2.0F, game::effect_source::hit);
+    const auto shown = stand.panel();
+
+    CHECK(shown.effects[std::to_underlying(game::effect_kind::fury)]);
+    CHECK(shown.effects[std::to_underlying(game::effect_kind::stun)]);
+    CHECK_FALSE(shown.effects[std::to_underlying(game::effect_kind::focus)]);
+    CHECK_FALSE(shown.effects[std::to_underlying(game::effect_kind::guard_broken)]);
+}
+
+TEST_CASE("running effects stand in a row over the resource, holds sharing one stun sign",
+          "[game][hud]") {
+    game::combat_panel shown;
+    shown.max_health     = 1;
+    shown.resource       = game::resource_kind::rage;
+    shown.resource_max   = 100.0F;
+    const auto stuns     = [](const std::vector<ui::quad>& quads) {
+        return std::ranges::count_if(quads, [](const ui::quad& one) {
+            return one.uv_low == vec2f{80.0F / 128.0F, 16.0F / 128.0F};
+        });
+    };
+
+    const auto calm = drawn(shown);
+    CHECK(stuns(calm) == 0);
+    CHECK(spread_of(calm, {96.0F, 32.0F}, {112.0F, 48.0F}).low.x == 1.0e9F);
+
+    shown.effects[std::to_underlying(game::effect_kind::fury)]         = true;
+    shown.effects[std::to_underlying(game::effect_kind::stun)]         = true;
+    shown.effects[std::to_underlying(game::effect_kind::guard_broken)] = true;
+    const auto quads = drawn(shown);
+
+    CHECK(spread_of(quads, {96.0F, 32.0F}, {112.0F, 48.0F}) == ui::rect{{339.0F, 284.0F}, {355.0F, 300.0F}});
+    CHECK(spread_of(quads, {80.0F, 16.0F}, {93.0F, 25.0F}) == ui::rect{{357.0F, 291.0F}, {370.0F, 300.0F}});
+    CHECK(stuns(quads) == 1);
+}
+
+TEST_CASE("without a resource the effects row clears the guard strip over health", "[game][hud]") {
+    game::combat_panel shown;
+    shown.max_health                                              = 1;
+    shown.effects[std::to_underlying(game::effect_kind::parried)] = true;
+
+    const auto quads = drawn(shown);
+    CHECK(spread_of(quads, {80.0F, 16.0F}, {93.0F, 25.0F}) == ui::rect{{297.0F, 284.0F}, {310.0F, 293.0F}});
+}

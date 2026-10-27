@@ -70,6 +70,7 @@ struct combat_panel final {
     bool guard_broken    = false;
     std::optional<uint32> arrows;
     bool arrows_short    = false;
+    std::array<bool, effect_kind_count> effects{};
 };
 
 [[nodiscard]] auto read_combat_panel(const ecs::world& w, ecs::entity fighter) -> combat_panel;
