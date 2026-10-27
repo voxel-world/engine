@@ -142,6 +142,15 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
             g.world.step();
         }
     };
+    const auto pose_up = [&] {
+        const quat root = g.world.get<ecs::transform_component>(player).get_rotation();
+        const quat pose = g.world.get<ecs::transform_component>(state.body().get_pose()).get_rotation();
+        return math::rotation_matrix(root * pose) * vec3f{0.0F, 1.0F, 0.0F};
+    };
+    const auto facing = [&] {
+        return math::rotation_matrix(g.world.get<ecs::transform_component>(player).get_rotation()) *
+            vec3f{0.0F, 0.0F, 1.0F};
+    };
 
     g.mapper().key(keys::W, true);
     run_for(1.0F);
@@ -152,6 +161,7 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
     run_for(0.1F);
     REQUIRE(state.body().get_lean_forward_degrees() > 1.0F);
     REQUIRE(state.body().get_lean_right_degrees() == Catch::Approx(0.0F).margin(0.1F));
+    REQUIRE(math::dot(pose_up(), facing()) > 0.01F);
 
     run_for(1.0F);
     REQUIRE(state.body().get_lean_forward_degrees() == Catch::Approx(0.0F).margin(0.1F));
@@ -159,6 +169,7 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
     g.mapper().key(keys::W, false);
     run_for(0.1F);
     REQUIRE(state.body().get_lean_forward_degrees() < -1.0F);
+    REQUIRE(math::dot(pose_up(), facing()) < -0.01F);
 
     run_for(1.0F);
     g.mapper().key(keys::W, true);
@@ -167,9 +178,9 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
     g.mapper().key(keys::D, true);
     run_for(0.05F);
     REQUIRE(state.body().get_lean_right_degrees() > 1.0F);
-
-    const auto pose_rotation = g.world.get<ecs::transform_component>(state.body().get_pose()).get_rotation();
-    REQUIRE_FALSE(math::approx_equal(pose_rotation, quat{0.0F, 0.0F, 0.0F, 1.0F}));
+    const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
+    REQUIRE(wish.x < 0.0F);
+    REQUIRE(pose_up().x < -0.01F);
 }
 
 TEST_CASE("a standing attack strikes where the camera looks, not where the body faces", "[game][player]") {

@@ -507,7 +507,7 @@ auto humanoid_system::lean_(
     pose.set_rotation(
         quat{0.0f, std::sin(half_spin), 0.0f, std::cos(half_spin)} *
         math::euler_to_quat(
-            {math::radians(state.lean_forward_degrees_), 0.0f, -math::radians(state.lean_right_degrees_)}
+            {-math::radians(state.lean_forward_degrees_), 0.0f, math::radians(state.lean_right_degrees_)}
         )
     );
     pose.set_position({0.0f, orders.lift + model_lift, 0.0f});

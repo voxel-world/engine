@@ -1646,6 +1646,11 @@ TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][
     CHECK(s.planar_speed() == Catch::Approx(run * tuning.body().sprint_pace).epsilon(0.02));
     const float32 spent = full - s.state.dodge().get_stamina();
     CHECK(spent == Catch::Approx(0.5F * tuning.dodge().sprint_stamina).epsilon(0.1));
+    const quat root  = s.g.world.get<ecs::transform_component>(s.g.player).get_rotation();
+    const quat pose  = s.g.world.get<ecs::transform_component>(s.state.body().get_pose()).get_rotation();
+    const vec3f up   = math::rotation_matrix(root * pose) * vec3f{0.0F, 1.0F, 0.0F};
+    const vec3f face = math::rotation_matrix(root) * vec3f{0.0F, 0.0F, 1.0F};
+    CHECK(math::dot(up, face) > 0.05F);
 
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.g.run_for(0.5F);
