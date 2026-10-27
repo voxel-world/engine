@@ -182,6 +182,39 @@ TEST_CASE("three quarters of the gear carry the attribute of the class it falls 
     }
 }
 
+TEST_CASE("a slot falls as often with several styles in it as with one", "[game][loot]") {
+    const auto items = game::item_catalog::parse(R"({
+      "rules": {
+        "base_spread": 0.1,
+        "attribute_units": {"uncommon": [1, 1, 2, 2, 3], "rare": [0, 3, 4, 5, 7]},
+        "first_tier": {"uncommon": 1, "rare": 2},
+        "crit": {"roll_chance": 1.0, "uncommon": [0.02, 0.04], "rare": [0.04, 0.06]}
+      },
+      "items": {
+        "helmet_heavy_templar_1": {"slot": "head", "line": "heavy", "tier": 1, "armor": 5, "weight": 3, "prefabs": ["p"]},
+        "helmet_heavy_boar_1": {"slot": "head", "line": "heavy", "tier": 1, "armor": 5, "weight": 3, "prefabs": ["p"]},
+        "helmet_heavy_kettle_1": {"slot": "head", "line": "heavy", "tier": 1, "armor": 5, "weight": 3, "prefabs": ["p"]},
+        "chestplate_heavy_1": {"slot": "body", "line": "heavy", "tier": 1, "armor": 15, "weight": 10, "prefabs": ["p"]}
+      }
+    })");
+    REQUIRE(items.has_value());
+    const auto loot = rules_from(
+        R"({ "tables": { "kit": [ { "gear": [1, 0, 0] } ] }, "rules": [ { "table": "kit" } ] })", *items
+    );
+    game::dice dice{5, game::dice_stream::loot};
+    std::vector<game::item> got;
+    for (int32 turn = 0; turn < 4000; ++turn) {
+        loot.roll({}, *items, 0, dice, got);
+    }
+    REQUIRE(got.size() == 4000);
+    const auto heads = std::ranges::count_if(got, [&](const game::item& one) {
+        return items->kind(one.kind).slot == game::item_slot::head;
+    });
+    CHECK(static_cast<float32>(heads) / 4000.0F == Catch::Approx(0.5F).margin(0.03F));
+    const auto boars = std::ranges::count(got, *items->find("helmet_heavy_boar_1"), &game::item::kind);
+    CHECK(static_cast<float32>(boars) / 4000.0F == Catch::Approx(0.5F / 3.0F).margin(0.03F));
+}
+
 TEST_CASE("the weights of an entry set how rare the gear is", "[game][loot]") {
     const auto items = items_of_game();
     const auto loot  = rules_from(

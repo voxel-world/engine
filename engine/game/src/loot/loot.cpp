@@ -383,10 +383,16 @@ auto loot_catalog::roll_gear_(
     };
     std::vector<uint32> pool;
     std::vector<float32> weights;
+    const auto kinds       = items.kinds();
+    const auto styles_like = [&](const item_template& kind) {
+        return std::ranges::count_if(kinds, [&](const item_template& other) {
+            return other.slot == kind.slot && other.line == kind.line && other.holds == kind.holds &&
+                other.tier == kind.tier;
+        });
+    };
     const auto gather = [&](attribute_kind wanted, bool own) {
         pool.clear();
         weights.clear();
-        const auto kinds = items.kinds();
         for (std::size_t index = 0; index < kinds.size(); ++index) {
             const item_template& kind = kinds[index];
             if (!kind.is_worn() || kind.slot == item_slot::back || kind.tier != tier) {
@@ -403,7 +409,7 @@ auto loot_catalog::roll_gear_(
             }
             if (weight > 0.0f) {
                 pool.push_back(static_cast<uint32>(index));
-                weights.push_back(weight);
+                weights.push_back(weight / static_cast<float32>(styles_like(kind)));
             }
         }
     };
