@@ -7,37 +7,12 @@ import vw.world;
 
 namespace vw::game {
 
-effects_system::effects_system(
+class_ability_system::class_ability_system(
     ecs::world& w
 )
     : world_(&w) {}
 
-auto effects_system::grant(
-    ecs::entity fighter
-) -> void {
-    if (!world_->has<effects_component>(fighter)) {
-        world_->modify(fighter).with<effects_component>();
-    }
-}
-
-auto effects_system::start(
-    ecs::entity fighter, effect_kind kind, float32 seconds
-) -> void {
-    if (auto* held = world_->try_get<effects_component>(fighter)) {
-        held->left_[std::to_underlying(kind)] = std::max(seconds, 0.0f);
-        held->full_[std::to_underlying(kind)] = std::max(seconds, 0.0f);
-    }
-}
-
-auto effects_system::stop(
-    ecs::entity fighter
-) -> void {
-    if (auto* held = world_->try_get<effects_component>(fighter)) {
-        held->left_.fill(0.0f);
-    }
-}
-
-auto effects_system::ability_of(
+auto class_ability_system::ability_of(
     ecs::entity fighter
 ) const -> std::optional<class_ability> {
     const auto* own = world_->try_get<class_component>(fighter);
@@ -66,47 +41,46 @@ auto effects_system::ability_of(
 }
 
 // см. docs/ENGINE.md#временные-эффекты
-auto effects_system::use_class_ability(
+auto class_ability_system::use_class_ability(
     ecs::entity fighter
 ) -> bool {
     const auto ability = ability_of(fighter);
     if (!ability) {
         return false;
     }
+    auto& effects     = world_->system<effects_system>();
     const auto* vigor = world_->try_get<health_component>(fighter);
-    if ((vigor != nullptr && vigor->is_spent()) || is_active(fighter, ability->effect)) {
+    if ((vigor != nullptr && vigor->is_spent()) || effects.is_active(fighter, ability->effect)) {
         return false;
     }
     if (!world_->system<resource_system>().pay(fighter, ability_slot::class_ability, ability->cost, 0.0f)) {
         return false;
     }
-    start(fighter, ability->effect, ability->seconds);
+    effects.start(fighter, ability->effect, ability->seconds, effect_source::ability);
     return true;
 }
 
-auto effects_system::cooldown_of(
+auto class_ability_system::cooldown_of(
     effect_kind kind
 ) const -> float32 {
     return kind == effect_kind::fury ? rules_.fury_cooldown_seconds : rules_.focus_cooldown_seconds;
 }
 
-auto effects_system::update(
-    float32 delta_time
+auto class_ability_system::update(
+    float32
 ) -> void {
+    auto& effects   = world_->system<effects_system>();
     auto& resources = world_->system<resource_system>();
     world_->for_each<effects_component>([&](ecs::entity ent, effects_component& held) {
         const auto* vigor = world_->try_get<health_component>(ent);
-        const bool spent  = vigor != nullptr && vigor->is_spent();
-        for (std::size_t index = 0; index < effect_kind_count; ++index) {
-            float32& left = held.left_[index];
-            if (left <= 0.0f) {
-                continue;
-            }
-            left = spent ? 0.0f : std::max(left - delta_time, 0.0f);
-            if (left <= 0.0f) {
-                static_cast<void>(resources.pay(
-                    ent, ability_slot::class_ability, 0.0f, cooldown_of(static_cast<effect_kind>(index))
-                ));
+        if (vigor != nullptr && vigor->is_spent()) {
+            effects.stop(ent);
+        }
+        for (const effect_kind kind : {effect_kind::fury, effect_kind::focus}) {
+            if (held.has_ended(kind)) {
+                static_cast<void>(
+                    resources.pay(ent, ability_slot::class_ability, 0.0f, cooldown_of(kind))
+                );
             }
         }
     });
@@ -121,23 +95,19 @@ auto effects_system::update(
     );
 }
 
-auto effects_system::is_active(
-    ecs::entity fighter, effect_kind kind
-) const -> bool {
-    const auto* held = world_->try_get<effects_component>(fighter);
-    return held != nullptr && held->is_active(kind);
-}
-
-auto effects_system::damage_multiplier(
+auto class_ability_system::damage_multiplier(
     ecs::entity attacker
 ) const -> float32 {
-    return is_active(attacker, effect_kind::fury) ? rules_.fury_damage_multiplier : 1.0f;
+    return world_->system<effects_system>().is_active(attacker, effect_kind::fury)
+        ? rules_.fury_damage_multiplier
+        : 1.0f;
 }
 
-auto effects_system::steadiness_of(
+auto class_ability_system::steadiness_of(
     ecs::entity target, poise own
 ) const -> poise {
-    if (!is_active(target, effect_kind::fury) || own == poise::unbreakable) {
+    if (!world_->system<effects_system>().is_active(target, effect_kind::fury) ||
+        own == poise::unbreakable) {
         return own;
     }
     return static_cast<poise>(std::to_underlying(own) + 1);

@@ -2,6 +2,7 @@ export module vw.game;
 
 export import :input;
 export import :control;
+export import :effects;
 export import :humanoid;
 export import :equipment;
 export import :dice;
@@ -17,7 +18,7 @@ export import :combat.projectile;
 export import :combat.impact;
 export import :combat.push;
 export import :combat.resource;
-export import :combat.effects;
+export import :combat.class_ability;
 export import :abilities;
 export import :spawn.surface_placement;
 export import :spawn.fighter;

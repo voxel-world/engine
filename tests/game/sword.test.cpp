@@ -1180,7 +1180,7 @@ TEST_CASE("the pommel stuns for five seconds, and the struck fighter stands daze
 
     d.f.tap(keys::E);
     d.f.ticks_until([&] { return game::fighter_view{d.f.world, skeleton}.body().get_staggers() == 1; });
-    REQUIRE(game::fighter_view{d.f.world, skeleton}.body().get_stun_seconds_left() > 4.8F);
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.effects().get_seconds_left(game::effect_kind::stun) > 4.8F);
 
     const auto body_of = [&] {
         return d.f.world.get<ecs::animation_fsm_component>(skeleton).get_machine(0).get_current_state();
@@ -1265,7 +1265,7 @@ TEST_CASE("the fifth plain blow of a skeleton breaks the guard, and the shield s
     REQUIRE(last.damage == 0);
     REQUIRE(d.f.state().guard().is_broken());
     REQUIRE_FALSE(d.f.state().guard().is_raised());
-    REQUIRE(d.f.state().body().get_stun_seconds_left() == Catch::Approx(1.0F));
+    REQUIRE(d.f.state().effects().get_seconds_left(game::effect_kind::guard_broken) == Catch::Approx(1.0F));
 
     d.f.run_for(0.5F);
     REQUIRE(d.f.state().body().is_body_locked());
@@ -1358,7 +1358,7 @@ TEST_CASE("a shield raised just before the blow turns away whatever it could hav
     REQUIRE(d.f.state().vigor().get_health() == 100);
     REQUIRE(d.f.state().guard().get_durability() == 120.0F);
     REQUIRE(d.f.state().guard().get_parries() == 1);
-    REQUIRE(game::fighter_view{d.f.world, skeleton}.body().get_stun_seconds_left() == Catch::Approx(0.8F));
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.effects().get_seconds_left(game::effect_kind::parried) == Catch::Approx(0.8F));
 
     REQUIRE(strike().result == game::blow_result::blocked);
 
@@ -2002,7 +2002,7 @@ TEST_CASE("the stunning shot leaves what it wounds dazed for five seconds", "[ga
 
     d.f.tap(keys::E);
     d.f.ticks_until([&] { return game::fighter_view{d.f.world, skeleton}.body().get_staggers() == 1; });
-    REQUIRE(game::fighter_view{d.f.world, skeleton}.body().get_stun_seconds_left() > 4.8F);
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.effects().get_seconds_left(game::effect_kind::stun) > 4.8F);
     REQUIRE_FALSE(game::fighter_view{d.f.world, skeleton}.body().is_rooted());
     d.f.run_for(0.9F);
     REQUIRE(
@@ -3457,55 +3457,58 @@ TEST_CASE("an archer that sees its enemy over a low wall finds a place the arrow
 // см. docs/ENGINE.md#убывающее-оглушение
 TEST_CASE("each stun that follows another on the same fighter is shorter, until it holds no more", "[game][combat]") {
     duel d{false};
-    const auto target = d.stand_ahead(60.0F);
-    auto& reactions   = d.f.world.system<game::humanoid_reaction_system>();
-    const auto body   = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto target  = d.stand_ahead(60.0F);
+    auto& reactions    = d.f.world.system<game::humanoid_reaction_system>();
+    const auto body    = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto effects = [&] { return game::fighter_view{d.f.world, target}.effects(); };
     d.f.run_for(0.3F);
 
     for (const float32 held : {5.0F, 2.5F, 1.25F}) {
         REQUIRE(reactions.stagger(target, 5.0F));
-        REQUIRE(body().get_stun_seconds_left() == Catch::Approx(held));
+        REQUIRE(effects().get_seconds_left(game::effect_kind::stun) == Catch::Approx(held));
         d.f.run_for(held + 0.3F);
-        REQUIRE(body().get_stun_seconds_left() <= 0.0F);
+        REQUIRE(effects().get_seconds_left(game::effect_kind::stun) <= 0.0F);
     }
     const uint32 staggers = body().get_staggers();
     REQUIRE(reactions.stagger(target, 5.0F));
     REQUIRE(body().get_staggers() == staggers + 1);
-    REQUIRE(body().get_stun_seconds_left() <= 0.0F);
+    REQUIRE(effects().get_seconds_left(game::effect_kind::stun) <= 0.0F);
 
     d.f.run_for(14.0F);
-    REQUIRE(body().get_stun_tier() > 0);
+    REQUIRE(effects().get_stun_tier() > 0);
     d.f.run_for(1.5F);
-    REQUIRE(body().get_stun_tier() == 0);
+    REQUIRE(effects().get_stun_tier() == 0);
     REQUIRE(reactions.stagger(target, 5.0F));
-    REQUIRE(body().get_stun_seconds_left() == Catch::Approx(5.0F));
+    REQUIRE(effects().get_seconds_left(game::effect_kind::stun) == Catch::Approx(5.0F));
 }
 
 TEST_CASE("a broken guard and a parried blow stun in full every time", "[game][combat]") {
     duel d{false};
-    const auto target = d.stand_ahead(60.0F);
-    auto& reactions   = d.f.world.system<game::humanoid_reaction_system>();
-    const auto body   = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto target  = d.stand_ahead(60.0F);
+    auto& reactions    = d.f.world.system<game::humanoid_reaction_system>();
+    const auto body    = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto effects = [&] { return game::fighter_view{d.f.world, target}.effects(); };
     d.f.run_for(0.3F);
 
     for (int32 round = 0; round < 3; ++round) {
         REQUIRE(reactions.stagger(target, 1.0F, game::stagger_kind::guard_break));
-        REQUIRE(body().get_stun_seconds_left() == Catch::Approx(1.0F));
+        REQUIRE(effects().get_seconds_left(game::effect_kind::guard_broken) == Catch::Approx(1.0F));
         d.f.run_for(1.3F);
         REQUIRE(reactions.stagger(target, 0.8F, game::stagger_kind::parried));
-        REQUIRE(body().get_stun_seconds_left() == Catch::Approx(0.8F));
+        REQUIRE(effects().get_seconds_left(game::effect_kind::parried) == Catch::Approx(0.8F));
         d.f.run_for(1.1F);
     }
-    REQUIRE(body().get_stun_tier() == 0);
+    REQUIRE(effects().get_stun_tier() == 0);
     REQUIRE(body().get_stagger_tier() == 0);
 }
 
 // см. docs/ENGINE.md#убывающее-сбивание
 TEST_CASE("each stagger by a blow that follows another is shorter, and the fourth gives a second of immunity", "[game][combat]") {
     duel d{false};
-    const auto target = d.stand_ahead(60.0F);
-    auto& reactions   = d.f.world.system<game::humanoid_reaction_system>();
-    const auto body   = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto target  = d.stand_ahead(60.0F);
+    auto& reactions    = d.f.world.system<game::humanoid_reaction_system>();
+    const auto body    = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto effects = [&] { return game::fighter_view{d.f.world, target}.effects(); };
     d.f.run_for(0.3F);
 
     const auto locked_seconds = [&] {
@@ -3530,7 +3533,7 @@ TEST_CASE("each stagger by a blow that follows another is shorter, and the fourt
     d.f.run_for(0.9F);
     REQUIRE_FALSE(reactions.stagger(target, 5.0F));
     REQUIRE(body().get_staggers() == staggers);
-    REQUIRE(body().get_stun_seconds_left() <= 0.0F);
+    REQUIRE(effects().get_seconds_left(game::effect_kind::stun) <= 0.0F);
 
     d.f.run_for(0.2F);
     REQUIRE_FALSE(body().is_stagger_immune());

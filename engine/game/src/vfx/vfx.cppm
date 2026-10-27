@@ -6,7 +6,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
-import :combat.effects;
+import :effects;
 import :items;
 
 // см. docs/ENGINE.md#визуальные-эффекты

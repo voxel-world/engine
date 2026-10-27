@@ -196,7 +196,7 @@ auto read_creature_marks(
                 made.guard_share  = std::clamp(guard->get_durability() / guard->get_max_durability(), 0.0f, 1.0f);
                 made.has_guard    = made.guard_broken || made.guard_share < 1.0f;
             }
-            made.stunned = body.get_stun_seconds_left() > 0.0f;
+            made.stunned = w.system<effects_system>().is_held_still(ent);
 
             const auto* mind   = w.try_get<brain_component>(ent);
             const bool engaged = mind != nullptr && mind->get_state() != brain_state::idle &&

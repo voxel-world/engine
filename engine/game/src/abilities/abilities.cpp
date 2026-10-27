@@ -76,7 +76,7 @@ auto abilities_of(
         }
     }
 
-    if (const auto ability = w.system<effects_system>().ability_of(fighter)) {
+    if (const auto ability = w.system<class_ability_system>().ability_of(fighter)) {
         auto& one = hold(
             ability_slot::class_ability, ability->effect == effect_kind::fury ? "fury" : "focus",
             ability->cost

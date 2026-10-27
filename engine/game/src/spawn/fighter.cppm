@@ -7,6 +7,7 @@ import vw.ecs;
 import vw.world;
 import :humanoid.body;
 import :humanoid.dodge;
+import :effects;
 import :equipment;
 import :loot;
 import :moves.table;
@@ -249,6 +250,10 @@ struct fighter_view final {
 
     [[nodiscard]] auto vigor() const -> const health_component& {
         return part_<health_component>();
+    }
+
+    [[nodiscard]] auto effects() const -> const effects_component& {
+        return part_<effects_component>();
     }
 
 private:

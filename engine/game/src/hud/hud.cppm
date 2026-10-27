@@ -7,7 +7,7 @@ import vw.ecs;
 import vw.world;
 import vw.ui;
 import :combat.resource;
-import :combat.effects;
+import :effects;
 import :abilities;
 import :drops;
 import :items;

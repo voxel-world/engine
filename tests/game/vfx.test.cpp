@@ -536,7 +536,7 @@ TEST_CASE("a class ability wraps the fighter in glowing motes that rise while it
     }
     CHECK(fight.pool().stats().alive == 0);
 
-    held.start(fight.hero, game::effect_kind::fury, 0.5F);
+    held.start(fight.hero, game::effect_kind::fury, 0.5F, game::effect_source::ability);
     for (int32 tick = 0; tick < 20; ++tick) {
         fight.world.step();
     }

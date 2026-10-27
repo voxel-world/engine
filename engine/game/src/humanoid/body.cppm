@@ -7,6 +7,7 @@ import vw.asset;
 import vw.ecs;
 import vw.world;
 import :input.mapper;
+import :effects;
 
 // см. docs/ENGINE.md#слои-бойца
 export namespace vw::game {
@@ -60,8 +61,6 @@ struct humanoid_tuning final {
     float32 model_sink_seconds             = 0.12f;
     float32 model_air_sink_seconds         = 0.03f;
     float32 model_lift_limit               = 16.0f;
-    float32 stun_memory_seconds            = 15.0f;
-    std::array<float32, 4> stun_shares{1.0f, 0.5f, 0.25f, 0.0f};
     float32 stagger_memory_seconds         = 5.0f;
     float32 stagger_immunity_seconds       = 1.0f;
     float32 ride_lead_voxels               = 1.0f;
@@ -179,14 +178,6 @@ struct humanoid_component final {
 
     [[nodiscard]] auto is_watchful() const -> bool {
         return watchful_;
-    }
-
-    [[nodiscard]] auto get_stun_tier() const -> uint32 {
-        return stun_tier_;
-    }
-
-    [[nodiscard]] auto get_stun_seconds_left() const -> float32 {
-        return stun_left_;
     }
 
     [[nodiscard]] auto get_stagger_tier() const -> uint32 {
@@ -329,9 +320,6 @@ private:
     bool air_from_jump_           = false;
     float32 body_locked_seconds_  = 0.0f;
     float32 freeze_left_          = 0.0f;
-    float32 stun_left_            = 0.0f;
-    float32 stun_memory_left_     = 0.0f;
-    uint32 stun_tier_             = 0;
     float32 stagger_memory_left_  = 0.0f;
     float32 stagger_immunity_left_ = 0.0f;
     uint32 stagger_tier_          = 0;

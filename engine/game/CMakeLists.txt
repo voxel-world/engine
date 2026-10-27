@@ -8,6 +8,7 @@ target_sources(vw_game
             src/input/mapper.cppm
             src/input/bindings_file.cppm
             src/control/control.cppm
+            src/effects/effects.cppm
             src/humanoid/humanoid.cppm
             src/humanoid/body.cppm
             src/humanoid/dodge.cppm
@@ -30,7 +31,7 @@ target_sources(vw_game
             src/combat/impact.cppm
             src/combat/push.cppm
             src/combat/resource.cppm
-            src/combat/effects.cppm
+            src/combat/class_ability.cppm
             src/abilities/abilities.cppm
             src/spawn/surface_placement.cppm
             src/spawn/fighter.cppm
@@ -44,6 +45,7 @@ target_sources(vw_game
         src/input/mapper.cpp
         src/input/bindings_file.cpp
         src/control/control.cpp
+        src/effects/effects.cpp
         src/humanoid/body.cpp
         src/humanoid/dodge.cpp
         src/equipment/equipment.cpp
@@ -63,7 +65,7 @@ target_sources(vw_game
         src/combat/impact.cpp
         src/combat/push.cpp
         src/combat/resource.cpp
-        src/combat/effects.cpp
+        src/combat/class_ability.cpp
         src/abilities/abilities.cpp
         src/spawn/surface_placement.cpp
         src/spawn/fighter.cpp
