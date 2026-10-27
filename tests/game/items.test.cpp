@@ -35,7 +35,7 @@ constexpr std::string_view two_tiers = R"({
 // см. docs/ENGINE.md#предметы
 TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[game][items]") {
     const auto catalog = shipped();
-    CHECK(catalog.kinds().size() == 44);
+    CHECK(catalog.kinds().size() == 52);
 
     const auto sword = catalog.find("sword_1");
     REQUIRE(sword.has_value());
@@ -61,7 +61,7 @@ TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[g
         }
     }
     CHECK(heavy == 48.0F);
-    CHECK(medium == 17.0F);
+    CHECK(medium == 33.0F);
 }
 
 TEST_CASE("the shipped catalog holds the second tier of gear on the models of the first", "[game][items]") {
@@ -106,9 +106,9 @@ TEST_CASE("the shipped catalog holds the second tier of gear on the models of th
         heavy += kind.line == game::armor_line::heavy ? kind.armor : 0.0F;
         medium += kind.line == game::armor_line::medium ? kind.armor : 0.0F;
     }
-    CHECK(worn == 15);
+    CHECK(worn == 19);
     CHECK(heavy == 76.0F);
-    CHECK(medium == 27.0F);
+    CHECK(medium == 51.0F);
 }
 
 TEST_CASE("blue gear of the second tier carries both its attribute and vitality", "[game][items]") {

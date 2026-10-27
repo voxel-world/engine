@@ -124,7 +124,7 @@ TEST_CASE("dressing for a class replaces everything carried with the lowest tier
         stand.world.system<game::fighter_system>().become(stand.fighter, cls);
         REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("gold"))) == 1);
         REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("backpack_3"))) == 1);
-        const auto foreign = cls == game::class_kind::warrior ? "helmet_medium_1" : "helmet_heavy_templar_1";
+        const auto foreign = cls == game::class_kind::warrior ? "helmet_medium_hood_1" : "helmet_heavy_templar_1";
         REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find(foreign))) == 1);
 
         stand.outfit().dress_as(stand.fighter, cls);
@@ -398,7 +398,7 @@ TEST_CASE("the gear screen is written out as quads for a look without the game",
     for (const std::string_view id : {"helmet_heavy_templar_1", "chestplate_heavy_1", "boots_heavy_1"}) {
         REQUIRE(stand.put_on(id).has_value());
     }
-    for (const std::string_view id : {"gloves_heavy_1", "sword_1", "helmet_medium_1", "bow_1", "boots_medium_1"}) {
+    for (const std::string_view id : {"gloves_heavy_1", "sword_1", "helmet_medium_hood_1", "bow_1", "boots_medium_1"}) {
         REQUIRE(stand.outfit().give(
             stand.fighter, stand.items().roll(*stand.items().find(id), game::item_rarity::uncommon, dice)
         ));

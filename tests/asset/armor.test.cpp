@@ -42,8 +42,12 @@ struct piece final {
     bool is_boot = false;
 };
 
-constexpr std::array<piece, 28> pieces{{
-    {"p_humanoid/m_head.voxm", "p_helmet_medium_1/m_root.voxm"},
+constexpr std::array<piece, 36> pieces{{
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_hood_1/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_arming_1/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_hunter_1/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_bandit_1/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_wolf_1/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_templar_1/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_boar_1/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_spartan_1/m_root.voxm"},
@@ -57,7 +61,11 @@ constexpr std::array<piece, 28> pieces{{
     {"p_humanoid/m_hand_l.voxm", "p_glove_l_heavy_1/m_root.voxm"},
     {"p_humanoid/m_foot_r.voxm", "p_boot_medium_1/m_root.voxm", true},
     {"p_humanoid/m_foot_r.voxm", "p_boot_heavy_1/m_root.voxm", true},
-    {"p_humanoid/m_head.voxm", "p_helmet_medium_2/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_hood_2/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_arming_2/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_hunter_2/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_bandit_2/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_wolf_2/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_templar_2/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_boar_2/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_spartan_2/m_root.voxm"},

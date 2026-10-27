@@ -1408,8 +1408,8 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
     place.world.system<game::fighter_system>().become(hero, game::class_kind::archer);
     REQUIRE(outfit.give(hero, place.thing("backpack_1")) == 1);
     REQUIRE(outfit.wear(hero, bag_index_of(place, hero, "backpack_1")).has_value());
-    REQUIRE(outfit.give(hero, place.thing("helmet_medium_1")) == 1);
-    REQUIRE(outfit.wear(hero, bag_index_of(place, hero, "helmet_medium_1")).has_value());
+    REQUIRE(outfit.give(hero, place.thing("helmet_medium_hood_1")) == 1);
+    REQUIRE(outfit.wear(hero, bag_index_of(place, hero, "helmet_medium_hood_1")).has_value());
     REQUIRE(outfit.give(hero, place.thing("potion_1", 2)) == 2);
     REQUIRE(outfit.stow(hero, bag_index_of(place, hero, "potion_1"), 0).has_value());
     REQUIRE(outfit.give(hero, place.thing("gold", 30)) == 30);
