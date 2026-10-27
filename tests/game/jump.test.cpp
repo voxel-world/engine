@@ -1800,7 +1800,7 @@ TEST_CASE("a guard turned by the mouse keeps an even lag behind the camera", "[g
 
 TEST_CASE("a guard turned by a 125 Hz mouse stays on the camera every frame", "[game][guard][shown]") {
     const float32 frame   = GENERATE(1.0F / 144.0F, 1.0F / 240.0F);
-    const float32 turning = GENERATE(180.0F, 360.0F);
+    const float32 turning = GENERATE(180.0F, 360.0F, 540.0F);
     guard_stand s{frame};
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.5F);
@@ -1888,4 +1888,56 @@ TEST_CASE("a body not facing the look is not shown turned by the mouse", "[game]
     REQUIRE_FALSE(s.moved.state.shield().is_guarding());
     s.jump_look_within_a_frame(20.0F);
     CHECK(s.turned_apart(s.moved.g.player) == Catch::Approx(0.0F).margin(0.001F));
+}
+
+
+TEST_CASE("a guard flicked past its turn limit turns smoothly, without jumping back", "[game][guard][shown]") {
+    const float32 frame     = 1.0F / 144.0F;
+    const auto [amplitude, period] = GENERATE(std::pair{60.0F, 0.5F}, std::pair{90.0F, 0.3F});
+    guard_stand s{frame};
+    s.mapper.button(mouse::buttons::RIGHT, true);
+    s.g.run_for(0.5F);
+    REQUIRE(s.state.shield().is_guarding());
+
+    constexpr float32 report_seconds = 0.008F;
+    const float32 per_count          = s.mapper.settings().look_degrees_per_count;
+    s.mapper.cursor_at(0.0, 0.0);
+    const auto shown_yaw = [&] {
+        const mat4f& shown = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
+        const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
+        return math::degrees(std::atan2(ahead.x, ahead.z));
+    };
+    float32 elapsed  = 0.0F;
+    float32 reported = 0.0F;
+    float32 before   = shown_yaw();
+    float32 heading  = 0.0F;
+    float32 largest  = 0.0F;
+    uint32 reversals = 0;
+    while (elapsed < 2.5F) {
+        elapsed += frame;
+        if (elapsed - reported >= report_seconds) {
+            reported += report_seconds * std::floor((elapsed - reported) / report_seconds);
+            const float32 wanted = amplitude * std::sin(2.0F * std::numbers::pi_v<float32> * reported / period);
+            s.mapper.cursor_at(wanted / per_count, 0.0);
+        }
+        s.g.world.update(frame);
+        const float32 now   = shown_yaw();
+        const float32 moved = std::remainder(now - before, 360.0F);
+        before              = now;
+        if (elapsed < 0.5F) {
+            continue;
+        }
+        largest = std::max(largest, std::abs(moved));
+        if (std::abs(moved) > 0.3F) {
+            reversals += heading * moved < 0.0F ? 1 : 0;
+            heading = moved;
+        }
+    }
+    const float32 limit = s.g.world.get<ecs::character_controller_component>(s.g.player).get_turn_degrees_per_second();
+    const auto turns    = static_cast<uint32>(std::ceil(2.0F * 2.0F / period));
+    INFO("flick " << amplitude << " deg every " << period << " s: largest step " << largest << ", reversals "
+                  << reversals << " of " << turns);
+    const float32 report_step = amplitude * 2.0F * std::numbers::pi_v<float32> / period * report_seconds;
+    CHECK(largest < std::max(limit * frame, report_step) + 0.3F);
+    CHECK(reversals <= turns);
 }

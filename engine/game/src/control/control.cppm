@@ -41,6 +41,8 @@ public:
     explicit control_system(ecs::world& w);
 
     static constexpr float32 turn_shown_fade_seconds = 0.1f;
+    static constexpr float32 turn_shown_full_degrees = 1.0f;
+    static constexpr float32 turn_shown_none_degrees = 5.0f;
 
     auto update(float32 delta_time) -> void;
     // см. docs/ENGINE.md#доворот-к-взгляду
@@ -63,14 +65,17 @@ private:
 
     auto look_at_tick_(input_frame& frame) -> void;
     auto turn_shown_(float32 frame_seconds) -> void;
+    [[nodiscard]] auto behind_degrees_() const -> float32;
 
     ecs::world* world_;
     input_mapper mapper_;
     ecs::entity local_ = ecs::invalid_entity;
     look_sample earlier_;
     look_sample latest_;
-    std::array<float32, 2> tick_looks_{};
-    float32 turn_weight_ = 0.0f;
+    float32 tick_look_ = 0.0f;
+    float32 turn_weight_         = 0.0f;
+    float32 last_behind_degrees_ = 0.0f;
+    bool turn_locked_            = false;
 };
 
 }  // namespace vw::game
