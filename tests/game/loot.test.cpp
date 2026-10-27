@@ -283,14 +283,45 @@ TEST_CASE("gear with an older chance falls a tier lower that often, and never be
     game::dice dice{9, game::dice_stream::loot};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 4000; ++turn) {
-        loot.roll({.tier = 2}, items, 0, dice, got);
+        loot.roll({.tier = 3}, items, 0, dice, got);
     }
     CHECK(static_cast<float32>(got.size()) / 4000.0F == Catch::Approx(0.25F).margin(0.03F));
-    CHECK(std::ranges::all_of(got, [&](const game::item& one) { return items.kind(one.kind).tier == 1; }));
+    CHECK(std::ranges::all_of(got, [&](const game::item& one) { return items.kind(one.kind).tier == 2; }));
 
     got.clear();
     for (int32 turn = 0; turn < 400; ++turn) {
         loot.roll({.tier = 1}, items, 0, dice, got);
     }
     CHECK(got.size() == 400);
+}
+
+TEST_CASE("the debug table of the arena throws gear of both tiers and blue only on the second", "[game][loot]") {
+    const auto items = items_of_game();
+    const auto loot  = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", items);
+    if (!loot) {
+        FAIL(loot.error());
+    }
+    game::dice dice{17, game::dice_stream::loot};
+    std::vector<game::item> got;
+    for (int32 turn = 0; turn < 400; ++turn) {
+        loot->roll({.who = "debug", .tier = 2}, items, 0, dice, got);
+    }
+    std::array<int32, 3> by_tier{};
+    int32 blue_second = 0;
+    for (const game::item& one : got) {
+        const game::item_template& kind = items.kind(one.kind);
+        if (!kind.is_worn()) {
+            continue;
+        }
+        ++by_tier[std::min<std::size_t>(kind.tier, 2)];
+        if (kind.tier == 1) {
+            CHECK(one.rarity != game::item_rarity::rare);
+        } else if (one.rarity == game::item_rarity::rare) {
+            ++blue_second;
+        }
+    }
+    const auto gear = static_cast<float32>(by_tier[1] + by_tier[2]);
+    REQUIRE(gear > 0.0F);
+    CHECK(static_cast<float32>(by_tier[2]) / gear == Catch::Approx(0.5F).margin(0.06F));
+    CHECK(blue_second > 0);
 }

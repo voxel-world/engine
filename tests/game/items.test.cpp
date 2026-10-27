@@ -35,7 +35,7 @@ constexpr std::string_view two_tiers = R"({
 // см. docs/ENGINE.md#предметы
 TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[game][items]") {
     const auto catalog = shipped();
-    CHECK(catalog.kinds().size() == 25);
+    CHECK(catalog.kinds().size() == 36);
 
     const auto sword = catalog.find("sword_1");
     REQUIRE(sword.has_value());
@@ -52,8 +52,9 @@ TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[g
     float32 heavy  = 0.0F;
     float32 medium = 0.0F;
     for (const auto& kind : catalog.kinds()) {
-        heavy += kind.line == game::armor_line::heavy ? kind.armor : 0.0F;
-        medium += kind.line == game::armor_line::medium ? kind.armor : 0.0F;
+        const bool first = kind.tier == 1;
+        heavy += first && kind.line == game::armor_line::heavy ? kind.armor : 0.0F;
+        medium += first && kind.line == game::armor_line::medium ? kind.armor : 0.0F;
         for (const std::string& prefab : kind.prefabs) {
             INFO(prefab);
             CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/" + prefab + ".vox"));
@@ -61,6 +62,71 @@ TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[g
     }
     CHECK(heavy == 28.0F);
     CHECK(medium == 17.0F);
+}
+
+TEST_CASE("the shipped catalog holds the second tier of gear on the models of the first", "[game][items]") {
+    const auto catalog = shipped();
+    const auto kind_of = [&](std::string_view id) -> const game::item_template& {
+        const auto found = catalog.find(id);
+        REQUIRE(found.has_value());
+        return catalog.kind(*found);
+    };
+
+    CHECK(kind_of("sword_2").damage == 16.0F);
+    CHECK(kind_of("bow_2").damage == 16.0F);
+    CHECK(kind_of("bow_2").two_handed);
+    CHECK(kind_of("shield_2").block_threshold == 48.0F);
+    CHECK(kind_of("shield_2").block_durability == 190.0F);
+
+    float32 heavy  = 0.0F;
+    float32 medium = 0.0F;
+    std::size_t worn = 0;
+    for (const auto& kind : catalog.kinds()) {
+        if (kind.tier != 2 || !kind.is_worn() || kind.slot == game::item_slot::back) {
+            continue;
+        }
+        ++worn;
+        INFO(kind.id);
+        std::string first_id = kind.id;
+        first_id.back()      = '1';
+        const game::item_template& first = kind_of(first_id);
+        CHECK(kind.slot == first.slot);
+        CHECK(kind.holds == first.holds);
+        CHECK(kind.line == first.line);
+        CHECK(kind.weight == first.weight);
+        CHECK(kind.prefabs == first.prefabs);
+        if (kind.line != game::armor_line::none) {
+            CHECK(kind.vitality == 2);
+        }
+        heavy += kind.line == game::armor_line::heavy ? kind.armor : 0.0F;
+        medium += kind.line == game::armor_line::medium ? kind.armor : 0.0F;
+    }
+    CHECK(worn == 11);
+    CHECK(heavy == 44.0F);
+    CHECK(medium == 27.0F);
+}
+
+TEST_CASE("blue gear of the second tier carries both its attribute and vitality", "[game][items]") {
+    const auto catalog = shipped();
+    game::dice dice{11, game::dice_stream::loot};
+    const auto kinds = catalog.kinds();
+    for (std::size_t index = 0; index < kinds.size(); ++index) {
+        const game::item_template& kind = kinds[index];
+        if (!kind.is_worn() || kind.slot == game::item_slot::back) {
+            continue;
+        }
+        INFO(kind.id);
+        for (int32 turn = 0; turn < 20; ++turn) {
+            const game::item made = catalog.roll(static_cast<uint32>(index), game::item_rarity::rare, dice);
+            if (kind.tier == 1) {
+                CHECK(made.rarity == game::item_rarity::uncommon);
+                continue;
+            }
+            CHECK(made.rarity == game::item_rarity::rare);
+            CHECK(made.main_attribute >= 1);
+            CHECK(made.vitality_bonus >= 1);
+        }
+    }
 }
 
 TEST_CASE("a catalog that does not describe items is refused with the place", "[game][items]") {

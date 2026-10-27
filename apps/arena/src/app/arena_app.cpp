@@ -1013,7 +1013,7 @@ auto arena_app::handle_key_press(
                 auto& drops     = world.system<game::drop_system>();
                 const vec3f out = feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f};
                 if (++drops_thrown_ % 3 == 0) {
-                    static_cast<void>(drops.loot(out + (ahead * 30.0f), {.who = "debug"}, player_));
+                    static_cast<void>(drops.loot(out + (ahead * 30.0f), {.who = "debug", .tier = 2}, player_));
                 } else {
                     static_cast<void>(drops.drop(out, rolled(), (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}));
                 }
