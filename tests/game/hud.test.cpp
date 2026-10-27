@@ -508,8 +508,8 @@ TEST_CASE("running effects stand in a row over the resource, holds sharing one s
     shown.effects[std::to_underlying(game::effect_kind::guard_broken)] = true;
     const auto quads = drawn(shown);
 
-    CHECK(spread_of(quads, {96.0F, 32.0F}, {112.0F, 48.0F}) == ui::rect{{339.0F, 284.0F}, {355.0F, 300.0F}});
-    CHECK(spread_of(quads, {80.0F, 16.0F}, {93.0F, 25.0F}) == ui::rect{{357.0F, 291.0F}, {370.0F, 300.0F}});
+    CHECK(spread_of(quads, {96.0F, 32.0F}, {112.0F, 48.0F}) == ui::rect{{383.0F, 284.0F}, {399.0F, 300.0F}});
+    CHECK(spread_of(quads, {80.0F, 16.0F}, {93.0F, 25.0F}) == ui::rect{{368.0F, 291.0F}, {381.0F, 300.0F}});
     CHECK(stuns(quads) == 1);
 }
 
@@ -519,5 +519,5 @@ TEST_CASE("without a resource the effects row clears the guard strip over health
     shown.effects[std::to_underlying(game::effect_kind::parried)] = true;
 
     const auto quads = drawn(shown);
-    CHECK(spread_of(quads, {80.0F, 16.0F}, {93.0F, 25.0F}) == ui::rect{{297.0F, 284.0F}, {310.0F, 293.0F}});
+    CHECK(spread_of(quads, {80.0F, 16.0F}, {93.0F, 25.0F}) == ui::rect{{344.0F, 284.0F}, {357.0F, 293.0F}});
 }

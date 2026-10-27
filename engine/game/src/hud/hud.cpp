@@ -746,7 +746,7 @@ auto draw_combat_panel(
     // см. docs/ui.md#эффекты-на-панели
     const ui::rect& effects_over = has_resource ? resource_at : health_at;
     const float32 effects_lift   = has_resource ? own_guard_gap : (own_guard_gap * 2.0f) + mark_height;
-    float32 effects_left         = effects_over.low.x;
+    float32 effects_right        = effects_over.high.x;
     std::array<const ui::region*, effect_kind_count> effects_drawn{};
     std::size_t effects_count = 0;
     for (std::size_t index = 0; index < effect_kind_count; ++index) {
@@ -760,8 +760,8 @@ auto draw_combat_panel(
         effects_drawn[effects_count++] = sign;
         const vec2f size{unit * static_cast<float32>(sign->size.x), unit * static_cast<float32>(sign->size.y)};
         const float32 bottom = effects_over.low.y - (effects_lift * unit);
-        on.sprite(*sign, {{effects_left, bottom - size.y}, {effects_left + size.x, bottom}});
-        effects_left += size.x + (sign_gap * unit);
+        on.sprite(*sign, {{effects_right - size.x, bottom - size.y}, {effects_right, bottom}});
+        effects_right -= size.x + (sign_gap * unit);
     }
 
     const auto most       = static_cast<float32>(shown.stamina_segments);
