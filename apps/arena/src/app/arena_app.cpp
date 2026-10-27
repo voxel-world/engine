@@ -22,6 +22,26 @@ auto player_shadow() -> ecs::blob_shadow_component {
     return ecs::blob_shadow_component{10.0f, 48.0f, 0.6f};
 }
 
+// см. docs/ENGINE.md#положение-для-показа
+auto shown_box(
+    const ecs::world& world, ecs::entity ent, const physics::oriented_box& box
+) -> physics::oriented_box {
+    const auto* placed = world.try_get<ecs::transform_component>(ent);
+    if (placed == nullptr) {
+        return box;
+    }
+    const auto ticked = math::inverse_matrix(placed->get_world_matrix());
+    if (!ticked) {
+        return box;
+    }
+    const mat4f moved = placed->get_shown_matrix() * *ticked;
+    physics::oriented_box shown{.center = moved * box.center, .half = box.half};
+    for (std::size_t axis = 0; axis < shown.axes.size(); ++axis) {
+        shown.axes[axis] = math::normalize((moved * (box.center + box.axes[axis])) - shown.center);
+    }
+    return shown;
+}
+
 }  // namespace
 
 arena_app::arena_app(
@@ -772,16 +792,18 @@ auto arena_app::render(
                     : box.get_zone() == game::body_zone::shield            ? colors::blue_8
                                                                            : colors::white;
                 for (const auto& placed : shown) {
-                    renderer.draw_box(physics::box_placing(placed), placed.half * 2.0f, tint);
+                    const auto box = shown_box(world, part, placed);
+                    renderer.draw_box(physics::box_placing(box), box.half * 2.0f, tint);
                 }
             }
         );
         const auto& strikes = world.system<game::strike_system>();
         world.for_each<game::strike_component>(
             [&](ecs::entity weapon, const game::strike_component& blade) {
-                if (const auto box = strikes.box_of(weapon)) {
+                if (const auto struck = strikes.box_of(weapon)) {
+                    const auto box = shown_box(world, weapon, *struck);
                     renderer.draw_box(
-                        physics::box_placing(*box), box->half * 2.0f,
+                        physics::box_placing(box), box.half * 2.0f,
                         blade.is_open() ? colors::red_8 : colors::purple_8
                     );
                 }
@@ -789,8 +811,9 @@ auto arena_app::render(
         );
         world.for_each<game::projectile_component>(
             [&](ecs::entity arrow, const game::projectile_component&) {
-                if (const auto box = game::dealing_box(world, arrow)) {
-                    renderer.draw_box(physics::box_placing(*box), box->half * 2.0f, colors::purple_8);
+                if (const auto dealt = game::dealing_box(world, arrow)) {
+                    const auto box = shown_box(world, arrow, *dealt);
+                    renderer.draw_box(physics::box_placing(box), box.half * 2.0f, colors::purple_8);
                 }
             }
         );
