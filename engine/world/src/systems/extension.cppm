@@ -12,6 +12,7 @@ auto next_system_id() -> uint32;
 struct extension_slot {
     void* instance                 = nullptr;
     void (*update)(void*, float32) = nullptr;
+    void (*show)(void*, float32)   = nullptr;
     void (*shutdown)(void*)        = nullptr;
     void (*destroy)(void*)         = nullptr;
     std::string_view name;
@@ -35,9 +36,9 @@ inline constexpr bool tuple_has<S, std::tuple<Ts...>> = (std::same_as<S, Ts> || 
 // см. docs/ENGINE.md#расширение-мира
 export namespace vw::ecs {
 
-enum class tick_stage : uint8 { before_engine, after_engine };
+enum class tick_stage : uint8 { before_engine, after_engine, shown };
 
-inline constexpr std::size_t tick_stage_count = 2;
+inline constexpr std::size_t tick_stage_count = 3;
 
 template <typename... Cs>
 struct component_list final {};
@@ -52,6 +53,11 @@ template <typename S>
 concept extension_system = requires(S& s, float32 delta_time) {
     { S::system_name } -> std::convertible_to<std::string_view>;
     { s.update(delta_time) } -> std::same_as<void>;
+};
+
+template <typename S>
+concept shows_each_frame = requires(S& s, float32 frame_seconds) {
+    { s.show(frame_seconds) } -> std::same_as<void>;
 };
 
 template <typename S>

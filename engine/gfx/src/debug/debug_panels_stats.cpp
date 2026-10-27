@@ -59,6 +59,7 @@ auto debug_window::render_systems_panel() -> void {
     }
 
     extension_rows(ecs::tick_stage::after_engine);
+    extension_rows(ecs::tick_stage::shown);
 
     ImGui::Spacing();
     if (ImGui::Button("reset##systems")) {

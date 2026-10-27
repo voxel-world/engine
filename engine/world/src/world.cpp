@@ -131,6 +131,9 @@ auto world::show_(float32 frame_seconds) -> void {
     update_stats_.ms[engine_index<transform_system>()] += measure_ms([&] {
         std::get<transform_system>(systems_).show(clock_.into_step());
     });
+    std::size_t timing_index = stage_order_[std::to_underlying(tick_stage::before_engine)].size() +
+        stage_order_[std::to_underlying(tick_stage::after_engine)].size();
+    run_stage_(tick_stage::shown, frame_seconds, timing_index);
     registry_.set_change_actor(no_change_actor);
 
     update_stats_.total_ms =
@@ -171,9 +174,9 @@ auto world::run_stage_(
 ) -> void {
     for (const uint32 system_id : stage_order_[std::to_underlying(stage)]) {
         const auto& slot = extensions_[system_id];
+        const auto run   = stage == tick_stage::shown && slot.show != nullptr ? slot.show : slot.update;
         registry_.set_change_actor(extension_actor(system_id));
-        extension_timings_[timing_index].ms +=
-            measure_ms([&] { slot.update(slot.instance, delta_time); });
+        extension_timings_[timing_index].ms += measure_ms([&] { run(slot.instance, delta_time); });
         ++timing_index;
     }
 }
@@ -212,6 +215,9 @@ auto world::install_extension_(
     extensions_[system_id] = slot;
     extension_order_.push_back(system_id);
     stage_order_[std::to_underlying(stage)].push_back(system_id);
+    if (slot.show != nullptr && stage != tick_stage::shown) {
+        stage_order_[std::to_underlying(tick_stage::shown)].push_back(system_id);
+    }
 
     extension_timings_.clear();
     for (std::size_t i = 0; i < tick_stage_count; ++i) {

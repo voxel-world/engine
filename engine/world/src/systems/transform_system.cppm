@@ -25,6 +25,8 @@ public:
     auto update(float32 dt) -> void;
     // см. docs/ENGINE.md#положение-для-показа
     auto show(float32 between) -> void;
+    // см. docs/ENGINE.md#доворот-показа
+    auto turn_shown(entity ent, float32 yaw_radians, std::span<const entity> kept = {}) -> void;
 
     class transform_modifier {
     public:
@@ -62,7 +64,8 @@ private:
     auto mark_children_world_dirty(entity ent) -> void;
     auto settle_(entity ent, transform_component& comp, uint32 depth) -> void;
     auto show_subtree_(
-        entity ent, transform_component& comp, const mat4f* above, uint64 tick, float32 between
+        entity ent, transform_component& comp, const mat4f* above, uint64 tick, float32 between,
+        float32 yaw_radians = 0.0F, std::span<const entity> kept = {}
     ) -> void;
     [[nodiscard]] auto longest_shown_jump_() const -> float32;
 
@@ -72,6 +75,7 @@ private:
     uint32 subtree_stamp_ = 1;
     uint32 shown_stamp_   = 0;
     float32 shown_jump_   = 0.0F;
+    float32 between_      = 0.0F;
     std::vector<entity> touched_;
     std::vector<entity> snapped_;
     std::vector<entity> blending_;

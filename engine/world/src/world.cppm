@@ -221,6 +221,7 @@ public:
                 .instance = owned.get(),
                 .update =
                     +[](void* self, float32 dt) { static_cast<S*>(self)->update(dt); },
+                .show     = show_thunk_<S>(),
                 .shutdown = shutdown_thunk_<S>(),
                 .destroy  = +[](void* self) { delete static_cast<S*>(self); },
                 .name     = S::system_name,
@@ -312,6 +313,15 @@ public:
     [[nodiscard]] auto get_extension_timings() const -> std::span<const extension_timing>;
 
 private:
+    template <typename S>
+    [[nodiscard]] static auto show_thunk_() -> void (*)(void*, float32) {
+        if constexpr (shows_each_frame<S>) {
+            return +[](void* self, float32 seconds) { static_cast<S*>(self)->show(seconds); };
+        } else {
+            return nullptr;
+        }
+    }
+
     template <typename S>
     [[nodiscard]] static auto shutdown_thunk_() -> void (*)(void*) {
         if constexpr (has_shutdown<S>) {
