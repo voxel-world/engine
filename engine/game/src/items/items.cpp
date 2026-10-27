@@ -563,6 +563,13 @@ auto item_catalog::parse(
                 return failure(described["carry_capacity"], "a carry capacity is not negative");
             }
             gear.carry_capacity = *carry;
+            if (described["gathers_arrows"].exists()) {
+                const auto gathers = described["gathers_arrows"].boolean();
+                if (!gathers) {
+                    return std::unexpected{json::describe(gathers.error())};
+                }
+                gear.gathers_arrows = *gathers;
+            }
             auto read = each_name(described["holds"], [&](std::string_view held) {
                 const auto found = index_of(held_names, held);
                 if (found) {

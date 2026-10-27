@@ -131,6 +131,7 @@ inline constexpr std::array<std::string_view, held_kind_count> held_names{
 struct class_gear final {
     attribute_kind attribute = attribute_kind::none;
     float32 carry_capacity   = 0.0f;
+    bool gathers_arrows      = false;
     std::vector<item_kind> holds;
     std::vector<uint32> kit;
 

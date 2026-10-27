@@ -47,7 +47,7 @@ drop_system::drop_system(
     : world_{&w}, assets_{&assets}, loot_{std::move(loot)} {}
 
 // см. docs/ENGINE.md#подбор
-auto drop_system::update(float32) -> void {
+auto drop_system::update(float32 delta_time) -> void {
     for (const interaction_use& use : world_->tick_events<interaction_use>(use_cursor_)) {
         if (world_->has<dropped_component>(use.target)) {
             static_cast<void>(pick_up(use.actor, use.target));
@@ -61,36 +61,36 @@ auto drop_system::update(float32) -> void {
     spill_fallen_();
     pick_up_kept_arrows_();
     loosen_pinned_();
-    gather_arrows_();
+    gather_arrows_(delta_time);
     spill_broken_chests_();
 }
 
 // см. docs/ENGINE.md#подбор-проходом
-auto drop_system::gather_arrows_() -> void {
-    const std::optional<uint32> arrow = world_->system<outfit_system>().catalog().arrow_kind();
-    if (!arrow) {
-        return;
-    }
+auto drop_system::gather_arrows_(float32 delta_time) -> void {
+    const item_catalog& items          = world_->system<outfit_system>().catalog();
+    const std::optional<uint32> arrow = items.arrow_kind();
     gatherers_.clear();
-    world_->for_each<inventory_component, outfit_component, ecs::transform_component>(
-        [&](ecs::entity fighter, const inventory_component&, const outfit_component&,
+    world_->for_each<inventory_component, outfit_component, class_component, ecs::transform_component>(
+        [&](ecs::entity fighter, const inventory_component&, const outfit_component&, const class_component& cls,
             const ecs::transform_component& placed) {
             const auto* body = world_->try_get<humanoid_component>(fighter);
             if (world_->has<brain_component>(fighter) || (body != nullptr && body->is_dead())) {
                 return;
             }
-            gatherers_.emplace_back(fighter, placed.get_position());
+            if (items.gear_of(std::to_underlying(cls.get_kind())).gathers_arrows) {
+                gatherers_.emplace_back(fighter, placed.get_position());
+            }
         }
     );
-    if (gatherers_.empty()) {
-        return;
-    }
     const float32 reach = tuning_.arrow_reach;
     gathered_.clear();
     world_->for_each<dropped_component, ecs::transform_component>(
-        [&](ecs::entity lying, const dropped_component& one,
-            const ecs::transform_component& placed) {
-            if (one.thing_.kind != *arrow) {
+        [&](ecs::entity lying, dropped_component& one, const ecs::transform_component& placed) {
+            if (one.tossed_ > 0.0f) {
+                one.tossed_ = std::max(one.tossed_ - delta_time, 0.0f);
+                return;
+            }
+            if (!arrow || one.thing_.kind != *arrow) {
                 return;
             }
             const vec3f at = placed.get_position();
@@ -98,8 +98,8 @@ auto drop_system::gather_arrows_() -> void {
                 const float32 dx    = at.x - feet.x;
                 const float32 dz    = at.z - feet.z;
                 const float32 above = at.y - feet.y;
-                const bool beside = (dx * dx) + (dz * dz) <= reach * reach;
-                if (beside && above >= -reach && above <= 2.0f * reach) {
+                const bool beside   = (dx * dx) + (dz * dz) <= reach * reach;
+                if (beside && above >= -tuning_.arrow_reach_down && above <= tuning_.arrow_reach_up) {
                     gathered_.emplace_back(lying, fighter);
                     return;
                 }
@@ -320,10 +320,14 @@ auto drop_system::toss(
             ahead = flat * (1.0f / length);
         }
     }
-    return drop(
+    const ecs::entity tossed = drop(
         placed->get_position() + (ahead * tuning_.toss_ahead) + vec3f{0.0f, tuning_.loot_height, 0.0f}, thing,
         (ahead * tuning_.toss_speed) + vec3f{0.0f, tuning_.toss_lift, 0.0f}
     );
+    if (auto* lying = world_->try_get<dropped_component>(tossed)) {
+        lying->tossed_ = tuning_.toss_keep_seconds;
+    }
+    return tossed;
 }
 
 // см. docs/ENGINE.md#сундук

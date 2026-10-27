@@ -30,11 +30,16 @@ struct dropped_component final {
         return thing_.rarity;
     }
 
+    [[nodiscard]] auto is_tossed() const -> bool {
+        return tossed_ > 0.0f;
+    }
+
 private:
     friend class drop_system;
 
     item thing_;
     ecs::entity shown_;
+    float32 tossed_ = 0.0f;
 };
 
 // см. docs/ENGINE.md#сундук
@@ -90,7 +95,10 @@ struct drop_tuning final {
     float32 toss_ahead               = 14.0f;
     float32 toss_speed               = 50.0f;
     float32 toss_lift                = 40.0f;
-    float32 arrow_reach              = 16.0f;
+    float32 toss_keep_seconds        = 1.5f;
+    float32 arrow_reach              = 32.0f;
+    float32 arrow_reach_up           = 32.0f;
+    float32 arrow_reach_down         = 16.0f;
 };
 
 class drop_system final {
@@ -138,7 +146,7 @@ private:
     };
 
     auto pick_up_kept_arrows_() -> void;
-    auto gather_arrows_() -> void;
+    auto gather_arrows_(float32 delta_time) -> void;
     auto pin_(ecs::entity stuck, const item& thing, const vec3i& cell) -> void;
     auto loosen_pinned_() -> void;
     auto loot_slain_(ecs::entity slain, ecs::entity slayer) -> void;

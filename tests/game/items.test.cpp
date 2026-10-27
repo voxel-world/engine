@@ -324,5 +324,7 @@ TEST_CASE("armour takes the attribute of its line four times in five, a weapon t
     CHECK(catalog.gear_of(1).carry_capacity == 45.0F);
     CHECK(catalog.gear_of(2).attribute == game::attribute_kind::agility);
     CHECK(catalog.gear_of(2).carry_capacity == 40.0F);
+    CHECK_FALSE(catalog.gear_of(1).gathers_arrows);
+    CHECK(catalog.gear_of(2).gathers_arrows);
     CHECK(catalog.character().dash_weight == 10.0F);
 }

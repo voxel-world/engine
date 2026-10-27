@@ -1,4 +1,5 @@
 #include <catch2/catch_approx.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 import std;
@@ -2607,43 +2608,108 @@ TEST_CASE("the weight of the armour worn picks a roll or a dash", "[game][drops]
 }
 
 // см. docs/ENGINE.md#подбор-проходом
-TEST_CASE("a player walking by lying arrows takes them without a key", "[game][drops][arrows]") {
+TEST_CASE("an archer walking by lying arrows takes them without a key, a warrior does not", "[game][drops][arrows]") {
     field place;
     const float32 ground = place.floor_at(0.0F, 0.0F);
     auto& drops          = place.drops();
-    const auto near_by   = drops.drop({8.0F, ground + 20.0F, 0.0F}, place.thing("arrows", 3));
+    const auto near_by   = drops.drop({24.0F, ground + 20.0F, 0.0F}, place.thing("arrows", 3));
     const auto far_off   = drops.drop({60.0F, ground + 20.0F, 0.0F}, place.thing("arrows", 2));
     place.run_for(1.0F);
     REQUIRE(place.world.has<game::dropped_component>(near_by));
 
-    const auto hero = place.taker({0.0F, ground, 0.0F});
+    auto& fighters      = place.world.system<game::fighter_system>();
+    const auto warrior  = place.taker({0.0F, ground, 0.0F});
+    fighters.become(warrior, game::class_kind::warrior);
+    const uint32 before = place.count_of(warrior, "arrows");
     place.tick();
-    CHECK(place.count_of(hero, "arrows") == 3);
+    CHECK(place.count_of(warrior, "arrows") == before);
+    REQUIRE(place.world.has<game::dropped_component>(near_by));
+    place.world.system<ecs::transform_system>().modify(warrior).set_position({200.0F, ground, 200.0F});
+
+    const auto hero    = place.taker({0.0F, ground, 0.0F});
+    fighters.become(hero, game::class_kind::archer);
+    const uint32 carried = place.count_of(hero, "arrows");
+    place.tick();
+    CHECK(place.count_of(hero, "arrows") == carried + 3);
     CHECK_FALSE(place.world.registry().alive(near_by));
     CHECK(place.world.has<game::dropped_component>(far_off));
 }
 
-TEST_CASE("a follower with a brain and a full bag leave lying arrows where they are",
+TEST_CASE("an archer running at a lying arrow takes it before the body pushes it", "[game][drops][arrows]") {
+    field place;
+    const float32 ground = place.floor_at(0.0F, 0.0F);
+    const float32 aside = GENERATE(0.0F, 6.0F, 10.0F, 13.0F, 16.0F, 19.0F, 26.0F);
+    const float32 ahead = GENERATE(-80.0F, -83.0F, -87.0F);
+    INFO("aside " << aside << " ahead " << ahead);
+    const auto arrow     = place.drops().drop({aside, ground + 20.0F, ahead}, place.thing("arrows"));
+    place.run_for(1.0F);
+    const vec3f lay = place.world.get<ecs::transform_component>(arrow).get_position();
+
+    const auto hero = place.taker({0.0F, ground, 0.0F});
+    place.world.system<game::fighter_system>().become(hero, game::class_kind::archer);
+    const uint32 carried = place.count_of(hero, "arrows");
+    place.world.system<game::control_system>().mapper().key(keyboard::keys::W, true);
+    float32 pushed = 0.0F;
+    for (int32 tick = 0; tick < 120 && place.world.registry().alive(arrow); ++tick) {
+        const vec3f at = place.world.get<ecs::transform_component>(arrow).get_position();
+        pushed         = std::max(pushed, math::length(vec3f{at.x - lay.x, 0.0F, at.z - lay.z}));
+        place.tick();
+    }
+    place.world.system<game::control_system>().mapper().key(keyboard::keys::W, false);
+    CHECK(place.count_of(hero, "arrows") == carried + 1);
+    CHECK(pushed < 1.0F);
+}
+
+TEST_CASE("arrows thrown out of the bag lie a moment before walking by takes them back", "[game][drops][arrows]") {
+    field place;
+    const float32 ground = place.floor_at(0.0F, 0.0F);
+    const auto hero      = place.taker({0.0F, ground, 0.0F});
+    place.world.system<game::fighter_system>().become(hero, game::class_kind::archer);
+    place.tick();
+    const uint32 carried = place.count_of(hero, "arrows");
+
+    auto& drops        = place.drops();
+    const auto thrown  = drops.toss(hero, place.thing("arrows", 4));
+    REQUIRE(place.world.get<game::dropped_component>(thrown).is_tossed());
+    const float32 keep = drops.tuning().toss_keep_seconds;
+    place.run_for(keep * 0.5F);
+    const vec3f lying = place.world.get<ecs::transform_component>(thrown).get_position();
+    place.world.system<ecs::transform_system>().modify(hero).set_position({lying.x, ground, lying.z});
+    place.run_for(keep * 0.3F);
+    CHECK(place.count_of(hero, "arrows") == carried);
+    REQUIRE(place.world.has<game::dropped_component>(thrown));
+
+    place.run_for(keep * 0.4F);
+    CHECK(place.count_of(hero, "arrows") == carried + 4);
+    CHECK_FALSE(place.world.registry().alive(thrown));
+}
+
+TEST_CASE("an archer with a brain and an archer with a full bag leave lying arrows where they are",
           "[game][drops][arrows]") {
     field place;
     const float32 ground = place.floor_at(0.0F, 0.0F);
     const auto arrows    = place.drops().drop({4.0F, ground + 20.0F, 0.0F}, place.thing("arrows"));
     place.run_for(1.0F);
 
-    const auto ally = place.taker({0.0F, ground, 0.0F});
+    auto& fighters      = place.world.system<game::fighter_system>();
+    const auto ally     = place.taker({0.0F, ground, 0.0F});
+    fighters.become(ally, game::class_kind::archer);
+    const uint32 before = place.count_of(ally, "arrows");
     place.world.system<game::brain_system>().grant(ally);
     place.tick();
-    CHECK(place.count_of(ally, "arrows") == 0);
+    CHECK(place.count_of(ally, "arrows") == before);
     REQUIRE(place.world.has<game::dropped_component>(arrows));
     place.world.system<ecs::transform_system>().modify(ally).set_position({200.0F, ground, 200.0F});
 
     const auto full = place.taker({300.0F, ground, 300.0F});
+    fighters.become(full, game::class_kind::archer);
     auto& outfit    = place.world.system<game::outfit_system>();
     while (place.world.get<game::inventory_component>(full).free_slots() > 0) {
         REQUIRE(outfit.give(full, place.thing("boots_heavy_1")) == 1);
     }
+    const uint32 carried = place.count_of(full, "arrows");
     place.world.system<ecs::transform_system>().modify(full).set_position({0.0F, ground, 0.0F});
     place.tick();
-    CHECK(place.count_of(full, "arrows") == 0);
+    CHECK(place.count_of(full, "arrows") == carried);
     CHECK(place.world.has<game::dropped_component>(arrows));
 }

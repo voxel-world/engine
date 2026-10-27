@@ -34,7 +34,7 @@
   },
   "classes": {
     "warrior": { "attribute": "strength", "carry_capacity": 45, "holds": ["sword", "shield"], "kit": ["sword_1", "shield_1"] },
-    "archer": { "attribute": "agility", "carry_capacity": 40, "holds": ["bow"], "kit": ["bow_1", "arrows"] }
+    "archer": { "attribute": "agility", "carry_capacity": 40, "gathers_arrows": true, "holds": ["bow"], "kit": ["bow_1", "arrows"] }
   },
   "items": {
     "sword_1": { "slot": "weapon", "holds": "sword", "tier": 1, "damage": 10, "weight": 3,
