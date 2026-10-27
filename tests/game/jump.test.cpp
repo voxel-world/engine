@@ -1796,3 +1796,96 @@ TEST_CASE("a guard turned by the mouse keeps an even lag behind the camera", "[g
                   << least << ".." << most);
     CHECK(most - least < turning * 0.002F);
 }
+
+
+TEST_CASE("a guard turned by a 125 Hz mouse stays on the camera every frame", "[game][guard][shown]") {
+    const float32 frame   = GENERATE(1.0F / 144.0F, 1.0F / 240.0F);
+    const float32 turning = GENERATE(180.0F, 360.0F);
+    guard_stand s{frame};
+    s.mapper.button(mouse::buttons::RIGHT, true);
+    s.g.run_for(0.5F);
+    REQUIRE(s.state.shield().is_guarding());
+
+    constexpr float32 report_seconds = 0.008F;
+    const float32 per_count          = s.mapper.settings().look_degrees_per_count;
+    float64 cursor                   = 0.0;
+    s.mapper.cursor_at(cursor, 0.0);
+    const auto yaw_of = [](const vec3f& along) { return math::degrees(std::atan2(along.x, along.z)); };
+    float32 most      = 0.0F;
+    float32 elapsed   = 0.0F;
+    float32 reported  = 0.0F;
+    while (elapsed < 1.5F) {
+        elapsed += frame;
+        if (elapsed - reported >= report_seconds) {
+            reported += report_seconds * std::floor((elapsed - reported) / report_seconds);
+            cursor = static_cast<float64>(turning * reported / per_count);
+            s.mapper.cursor_at(cursor, 0.0);
+        }
+        s.g.world.update(frame);
+        const mat4f& shown = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
+        const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
+        const float32 lag  = std::remainder(yaw_of(s.mapper.peek_frame().look_forward_flat()) - yaw_of(ahead), 360.0F);
+        if (elapsed > 0.5F) {
+            most = std::max(most, std::abs(lag));
+        }
+    }
+    INFO("frame " << 1.0F / frame << " Hz, turning " << turning << " deg/s, most lag " << most);
+    CHECK(most < 0.05F);
+}
+
+namespace {
+
+struct twin_stands {
+    guard_stand moved;
+    guard_stand still;
+    float64 cursor = 0.0;
+
+    twin_stands(bool guarding, float32 look_degrees) {
+        for (guard_stand* s : {&moved, &still}) {
+            cursor = look_degrees / s->mapper.settings().look_degrees_per_count;
+            s->mapper.cursor_at(0.0, 0.0);
+            s->mapper.cursor_at(cursor, 0.0);
+            s->mapper.button(mouse::buttons::RIGHT, guarding);
+            s->g.run_for(0.5F);
+        }
+    }
+
+    auto jump_look_within_a_frame(float32 degrees) -> void {
+        moved.mapper.cursor_at(cursor + (degrees / moved.mapper.settings().look_degrees_per_count), 0.0);
+        const uint64 tick = moved.g.world.tick_count();
+        moved.g.world.update(0.001F);
+        still.g.world.update(0.001F);
+        REQUIRE(moved.g.world.tick_count() == tick);
+    }
+
+    [[nodiscard]] static auto shown_yaw(const guard_stand& s, ecs::entity ent) -> float32 {
+        const mat4f& shown = s.g.world.get<ecs::transform_component>(ent).get_shown_matrix();
+        const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
+        return math::degrees(std::atan2(ahead.x, ahead.z));
+    }
+
+    [[nodiscard]] auto turned_apart(ecs::entity ent) const -> float32 {
+        return std::remainder(shown_yaw(moved, ent) - shown_yaw(still, ent), 360.0F);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("a guard shown on the camera leaves its planted feet where they stand", "[game][guard][shown]") {
+    twin_stands s{true, 0.0F};
+    REQUIRE(s.moved.state.shield().is_guarding());
+    s.jump_look_within_a_frame(20.0F);
+
+    const auto& body = s.moved.g.world.get<game::humanoid_component>(s.moved.g.player);
+    CHECK(s.turned_apart(s.moved.g.player) == Catch::Approx(20.0F).margin(0.01F));
+    CHECK(s.turned_apart(body.get_body()) == Catch::Approx(20.0F).margin(0.01F));
+    CHECK(s.turned_apart(body.get_foot_left()) == Catch::Approx(0.0F).margin(0.001F));
+    CHECK(s.turned_apart(body.get_foot_right()) == Catch::Approx(0.0F).margin(0.001F));
+}
+
+TEST_CASE("a body not facing the look is not shown turned by the mouse", "[game][guard][shown]") {
+    twin_stands s{false, 30.0F};
+    REQUIRE_FALSE(s.moved.state.shield().is_guarding());
+    s.jump_look_within_a_frame(20.0F);
+    CHECK(s.turned_apart(s.moved.g.player) == Catch::Approx(0.0F).margin(0.001F));
+}

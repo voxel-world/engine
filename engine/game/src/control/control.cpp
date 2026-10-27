@@ -56,12 +56,60 @@ auto control_system::look_at_tick_(
     frame.look_pitch_degrees = earlier_.pitch + ((latest_.pitch - earlier_.pitch) * share);
 }
 
+auto control_system::show(
+    float32 frame_seconds
+) -> void {
+    turn_shown_(frame_seconds);
+}
+
+// см. docs/ENGINE.md#доворот-к-взгляду
+auto control_system::turn_shown_(
+    float32 frame_seconds
+) -> void {
+    const auto* controller = world_->try_get<ecs::character_controller_component>(local_);
+    if (controller == nullptr || !world_->has<ecs::transform_component>(local_)) {
+        turn_weight_ = 0.0f;
+        return;
+    }
+    const vec3f facing     = controller->get_facing_direction();
+    const float32 tick_yaw = math::radians(tick_looks_[1]);
+    const vec3f looked{std::sin(tick_yaw), 0.0f, std::cos(tick_yaw)};
+    const float32 planar = math::length(vec3f{facing.x, 0.0f, facing.z});
+    const bool follows   = controller->get_turn_degrees_per_second() > 0.0f && planar > math::epsilon &&
+        math::dot(vec3f{facing.x, 0.0f, facing.z} / planar, looked) > 0.9999f;
+    const float32 fade = frame_seconds / turn_shown_fade_seconds;
+    turn_weight_       = follows ? std::min(turn_weight_ + fade, 1.0f) : std::max(turn_weight_ - fade, 0.0f);
+    if (turn_weight_ <= 0.0f) {
+        return;
+    }
+
+    const float32 between = world_->into_tick();
+    const float32 shown   = tick_looks_[0] + ((tick_looks_[1] - tick_looks_[0]) * between);
+    const float32 turn    = math::radians(mapper_.peek_frame().look_yaw_degrees - shown) * turn_weight_;
+
+    std::array<ecs::entity, 2> planted{};
+    std::size_t kept = 0;
+    const auto* body = world_->try_get<humanoid_component>(local_);
+    const auto* wish = world_->try_get<ecs::movement_intent_component>(local_);
+    if (body != nullptr && wish != nullptr) {
+        const vec3f wanted = wish->get_wish_velocity();
+        if (math::length(vec3f{wanted.x, 0.0f, wanted.z}) <= math::epsilon) {
+            planted = {body->get_foot_left(), body->get_foot_right()};
+            kept    = planted.size();
+        }
+    }
+    world_->system<ecs::transform_system>().turn_shown(
+        local_, turn, std::span<const ecs::entity>{planted.data(), kept}
+    );
+}
+
 // см. docs/ENGINE.md#кадр-ввода
 auto control_system::update(float32) -> void {
     const uint64 tick = world_->tick_count();
     input_frame local = mapper_.take_frame();
     local.tick        = tick;
     look_at_tick_(local);
+    tick_looks_ = {tick_looks_[1], local.look_yaw_degrees};
     submit(local_, local);
 
     world_->for_each<control_component>([tick](ecs::entity, control_component& input) {
