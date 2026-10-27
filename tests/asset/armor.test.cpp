@@ -46,7 +46,7 @@ struct piece final {
     bool is_cast = true;
 };
 
-constexpr std::array<piece, 10> pieces{{
+constexpr std::array<piece, 20> pieces{{
     {"p_humanoid/m_head.voxm", "p_helmet_medium_1/m_root.voxm", false},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_1/m_root.voxm", false},
     {"p_humanoid/m_body.voxm", "p_chestplate_medium_1/m_root.voxm"},
@@ -57,6 +57,16 @@ constexpr std::array<piece, 10> pieces{{
     {"p_humanoid/m_hand_l.voxm", "p_glove_l_heavy_1/m_root.voxm"},
     {"p_humanoid/m_foot_r.voxm", "p_boot_medium_1/m_root.voxm"},
     {"p_humanoid/m_foot_r.voxm", "p_boot_heavy_1/m_root.voxm"},
+    {"p_humanoid/m_head.voxm", "p_helmet_medium_2/m_root.voxm", false},
+    {"p_humanoid/m_head.voxm", "p_helmet_heavy_2/m_root.voxm", false},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_2/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_heavy_2/m_root.voxm"},
+    {"p_humanoid/m_hand_r.voxm", "p_glove_r_medium_2/m_root.voxm"},
+    {"p_humanoid/m_hand_r.voxm", "p_glove_r_heavy_2/m_root.voxm"},
+    {"p_humanoid/m_hand_l.voxm", "p_glove_l_medium_2/m_root.voxm"},
+    {"p_humanoid/m_hand_l.voxm", "p_glove_l_heavy_2/m_root.voxm"},
+    {"p_humanoid/m_foot_r.voxm", "p_boot_medium_2/m_root.voxm"},
+    {"p_humanoid/m_foot_r.voxm", "p_boot_heavy_2/m_root.voxm"},
 }};
 
 }  // namespace

@@ -1,0 +1,5 @@
+# Vox File Version 4.2
+root root
+entity root
+	transform 0 0 0	1.5707963 -0 -0	1.0202 1.0202 1.0202
+	model models/p_glove_r_heavy_2/m_root.voxm

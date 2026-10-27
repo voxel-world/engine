@@ -94,7 +94,12 @@ TEST_CASE("the shipped catalog holds the second tier of gear on the models of th
         CHECK(kind.holds == first.holds);
         CHECK(kind.line == first.line);
         CHECK(kind.weight == first.weight);
-        CHECK(kind.prefabs == first.prefabs);
+        REQUIRE(kind.prefabs.size() == first.prefabs.size());
+        for (std::size_t part = 0; part < kind.prefabs.size(); ++part) {
+            std::string second = first.prefabs[part];
+            second.back()      = '2';
+            CHECK(kind.prefabs[part] == second);
+        }
         if (kind.line != game::armor_line::none) {
             CHECK(kind.vitality == 2);
         }
