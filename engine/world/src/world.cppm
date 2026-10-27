@@ -135,6 +135,14 @@ public:
         return clock_.into_step();
     }
 
+    [[nodiscard]] auto elapsed_seconds() const -> float64 {
+        return elapsed_seconds_;
+    }
+
+    [[nodiscard]] auto tick_lag_seconds() const -> float32 {
+        return clock_.get_owed_seconds();
+    }
+
     [[nodiscard]] auto is_ticking() const -> bool {
         return ticking_;
     }
@@ -478,7 +486,8 @@ private:
 
     world_update_stats update_stats_;
     physics::step_clock clock_;
-    bool ticking_ = false;
+    float64 elapsed_seconds_ = 0.0;
+    bool ticking_            = false;
 
     const voxel_registry* voxel_types_;
 

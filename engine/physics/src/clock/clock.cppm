@@ -23,6 +23,10 @@ public:
         return tick_;
     }
 
+    [[nodiscard]] auto get_owed_seconds() const -> float32 {
+        return owed_seconds_;
+    }
+
     [[nodiscard]] auto into_step() const -> float32 {
         return std::clamp(owed_seconds_ / step_seconds, 0.0f, 1.0f);
     }

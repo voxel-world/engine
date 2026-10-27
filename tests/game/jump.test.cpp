@@ -775,7 +775,7 @@ TEST_CASE("in the guard the body faces the look and walks slower aside than ahea
     s.g.tick();
     const vec3f look_before = s.look();
     s.mapper.cursor_at(900.0, 0.0);
-    s.g.tick();
+    s.g.run_for(0.05F);
     REQUIRE(math::dot(look_before, s.look()) < 0.5F);
     REQUIRE_FALSE(s.faces_the_look());
 
@@ -1760,4 +1760,39 @@ TEST_CASE("a jump from a sprint keeps its speed, and a dodge waits for the bar t
     CHECK(s.state.dodge().is_dodging());
     CHECK_FALSE(s.state.body().is_sprinting());
     s.mapper.key(keys::W, false);
+}
+
+TEST_CASE("a guard turned by the mouse keeps an even lag behind the camera", "[game][guard][shown]") {
+    const float32 frame   = GENERATE(1.0F / 144.0F, 1.0F / 165.0F);
+    const float32 turning = GENERATE(180.0F, 540.0F);
+    const bool uneven     = GENERATE(false, true);
+    guard_stand s{frame};
+    s.mapper.button(mouse::buttons::RIGHT, true);
+    s.g.run_for(0.5F);
+    REQUIRE(s.state.shield().is_guarding());
+
+    const float32 per_count = s.mapper.settings().look_degrees_per_count;
+    float64 cursor          = 0.0;
+    s.mapper.cursor_at(cursor, 0.0);
+    const auto yaw_of = [](const vec3f& along) { return math::degrees(std::atan2(along.x, along.z)); };
+    float32 least = std::numeric_limits<float32>::max();
+    float32 most  = std::numeric_limits<float32>::lowest();
+    float32 elapsed = 0.0F;
+    for (int32 index = 0; elapsed < 1.5F; ++index) {
+        const float32 lasted = uneven ? frame * (index % 2 == 0 ? 0.6F : 1.4F) : frame;
+        elapsed += lasted;
+        cursor += turning * lasted / per_count;
+        s.mapper.cursor_at(cursor, 0.0);
+        s.g.world.update(lasted);
+        const mat4f& shown  = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
+        const vec3f ahead   = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
+        const float32 lag   = std::remainder(yaw_of(s.mapper.peek_frame().look_forward_flat()) - yaw_of(ahead), 360.0F);
+        if (elapsed > 0.5F) {
+            least = std::min(least, lag);
+            most  = std::max(most, lag);
+        }
+    }
+    INFO("frame " << 1.0F / frame << " Hz" << (uneven ? " uneven" : "") << ", turning " << turning << " deg/s, lag "
+                  << least << ".." << most);
+    CHECK(most - least < turning * 0.002F);
 }

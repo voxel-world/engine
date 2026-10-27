@@ -51,9 +51,19 @@ public:
     auto submit(ecs::entity ent, const input_frame& frame) -> void;
 
 private:
+    struct look_sample final {
+        float64 seconds = -1.0;
+        float32 yaw     = 0.0f;
+        float32 pitch   = 0.0f;
+    };
+
+    auto look_at_tick_(input_frame& frame) -> void;
+
     ecs::world* world_;
     input_mapper mapper_;
     ecs::entity local_ = ecs::invalid_entity;
+    look_sample earlier_;
+    look_sample latest_;
 };
 
 }  // namespace vw::game

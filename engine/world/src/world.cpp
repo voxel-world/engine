@@ -87,6 +87,7 @@ world::~world() {
 auto world::update(float32 frame_seconds) -> void {
     open_frame_();
     clock_.advance(frame_seconds);
+    elapsed_seconds_ += static_cast<float64>(std::max(frame_seconds, 0.0f));
     while (clock_.owes_step()) {
         static_cast<void>(clock_.take_step());
         tick_();
@@ -97,6 +98,7 @@ auto world::update(float32 frame_seconds) -> void {
 auto world::step() -> void {
     open_frame_();
     clock_.advance(physics::step_clock::step_seconds);
+    elapsed_seconds_ += static_cast<float64>(physics::step_clock::step_seconds);
     static_cast<void>(clock_.take_step());
     tick_();
     show_(physics::step_clock::step_seconds);
