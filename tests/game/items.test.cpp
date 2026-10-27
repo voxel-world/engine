@@ -35,7 +35,7 @@ constexpr std::string_view two_tiers = R"({
 // см. docs/ENGINE.md#предметы
 TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[game][items]") {
     const auto catalog = shipped();
-    CHECK(catalog.kinds().size() == 36);
+    CHECK(catalog.kinds().size() == 44);
 
     const auto sword = catalog.find("sword_1");
     REQUIRE(sword.has_value());
@@ -60,7 +60,7 @@ TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[g
             CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/" + prefab + ".vox"));
         }
     }
-    CHECK(heavy == 28.0F);
+    CHECK(heavy == 48.0F);
     CHECK(medium == 17.0F);
 }
 
@@ -106,8 +106,8 @@ TEST_CASE("the shipped catalog holds the second tier of gear on the models of th
         heavy += kind.line == game::armor_line::heavy ? kind.armor : 0.0F;
         medium += kind.line == game::armor_line::medium ? kind.armor : 0.0F;
     }
-    CHECK(worn == 11);
-    CHECK(heavy == 44.0F);
+    CHECK(worn == 15);
+    CHECK(heavy == 76.0F);
     CHECK(medium == 27.0F);
 }
 
@@ -227,9 +227,9 @@ TEST_CASE("a rarity that does not drop at a tier falls to the one below", "[game
 TEST_CASE("an item shows its own prefabs unless the showcase arranges them", "[game][items]") {
     const auto catalog = shipped();
 
-    const auto& helmet = catalog.kind(*catalog.find("helmet_heavy_1"));
+    const auto& helmet = catalog.kind(*catalog.find("helmet_heavy_templar_1"));
     REQUIRE(helmet.showcase.parts.size() == 1);
-    CHECK(helmet.showcase.parts[0].prefab == "p_helmet_heavy_1");
+    CHECK(helmet.showcase.parts[0].prefab == "p_helmet_heavy_templar_1");
     CHECK(helmet.showcase.yaw_degrees == 28.0F);
 
     const auto& sword = catalog.kind(*catalog.find("sword_1"));
@@ -370,7 +370,7 @@ TEST_CASE("rarity lifts the floor of the base and keeps its top", "[game][items]
 TEST_CASE("armour takes the attribute of its line four times in five, a weapon that of its hand",
           "[game][items]") {
     const auto catalog = shipped();
-    const auto helmet  = *catalog.find("helmet_heavy_1");
+    const auto helmet  = *catalog.find("helmet_heavy_templar_1");
     const auto bow     = *catalog.find("bow_1");
     const auto agility = game::attribute_kind::agility;
     game::dice dice{17, game::dice_stream::loot};

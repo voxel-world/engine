@@ -71,7 +71,7 @@ TEST_CASE("every shipped item has a shape to show", "[game][showcase]") {
 
 TEST_CASE("a shape stays inside its cell however it is turned", "[game][showcase]") {
     const shelf stand;
-    for (const std::string_view id : {"sword_1", "bow_1", "boots_medium_1", "gloves_heavy_1", "helmet_heavy_1"}) {
+    for (const std::string_view id : {"sword_1", "bow_1", "boots_medium_1", "gloves_heavy_1", "helmet_heavy_templar_1"}) {
         const auto shape = stand.shape_of(id);
         for (const float32 yaw : {0.0F, 28.0F, 90.0F, 215.0F}) {
             for (const float32 pitch : {-60.0F, 0.0F, 22.0F}) {
@@ -113,7 +113,7 @@ TEST_CASE("a shape fills its cell: some corner comes close to the edge of the ci
 
 TEST_CASE("what faces the viewer gets the smaller depth, and up stays up", "[game][showcase]") {
     const shelf stand;
-    const auto shape = stand.shape_of("helmet_heavy_1");
+    const auto shape = stand.shape_of("helmet_heavy_templar_1");
     std::vector<game::showcase_piece> pieces;
     game::place_showcase(shape, {}, cell, pieces);
     const vec3i size = pieces[0].model->size();

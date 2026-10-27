@@ -1,0 +1,5 @@
+# Vox File Version 4.2
+root root
+entity root
+	transform 0 0 0	-0 -0 -0	1.01 1.01 1.01
+	model models/p_helmet_heavy_boar_2/m_root.voxm

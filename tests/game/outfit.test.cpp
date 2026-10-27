@@ -124,7 +124,7 @@ TEST_CASE("dressing for a class replaces everything carried with the lowest tier
         stand.world.system<game::fighter_system>().become(stand.fighter, cls);
         REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("gold"))) == 1);
         REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("backpack_3"))) == 1);
-        const auto foreign = cls == game::class_kind::warrior ? "helmet_medium_1" : "helmet_heavy_1";
+        const auto foreign = cls == game::class_kind::warrior ? "helmet_medium_1" : "helmet_heavy_templar_1";
         REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find(foreign))) == 1);
 
         stand.outfit().dress_as(stand.fighter, cls);
@@ -185,7 +185,7 @@ TEST_CASE("armour put on adds its numbers and taken off gives them back", "[game
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
 
-    REQUIRE(stand.put_on("helmet_heavy_1").has_value());
+    REQUIRE(stand.put_on("helmet_heavy_templar_1").has_value());
     CHECK(stand.stats().armor == 5.0F);
     CHECK(stand.view().vigor().get_max_health() == 70);
     CHECK(stand.view().vigor().get_health() == 70);
@@ -212,7 +212,7 @@ TEST_CASE("any class wears armour of any line, but only its own weapons", "[game
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::archer);
 
-    CHECK(stand.put_on("helmet_heavy_1").has_value());
+    CHECK(stand.put_on("helmet_heavy_templar_1").has_value());
     CHECK(stand.stats().armor == 5.0F);
     CHECK(stand.put_on("chestplate_medium_1").has_value());
     CHECK(stand.stats().armor == 12.0F);
@@ -228,7 +228,7 @@ TEST_CASE("only the units of the class's own attribute add to damage", "[game][o
     auto& fighters = stand.world.system<game::fighter_system>();
     fighters.become(stand.fighter, game::class_kind::warrior);
 
-    auto strong           = stand.items().plain(*stand.items().find("helmet_heavy_1"));
+    auto strong           = stand.items().plain(*stand.items().find("helmet_heavy_templar_1"));
     strong.rarity         = game::item_rarity::uncommon;
     strong.attribute      = game::attribute_kind::strength;
     strong.main_attribute = 2;
@@ -329,7 +329,7 @@ TEST_CASE("a fighter without an outfit keeps the numbers of its recipe and class
 TEST_CASE("the gear screen wears from the bag and takes off from the body", "[game][outfit][hud]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
-    REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("helmet_heavy_1"))));
+    REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("helmet_heavy_templar_1"))));
 
     const game::inventory_view shown = game::read_inventory(stand.world, stand.fighter);
     REQUIRE(shown.is_open);
@@ -337,7 +337,7 @@ TEST_CASE("the gear screen wears from the bag and takes off from the body", "[ga
     CHECK(shown.worn[std::to_underlying(game::item_slot::weapon)].kind->id == "sword_1");
     CHECK(shown.worn[std::to_underlying(game::item_slot::head)].kind == nullptr);
     REQUIRE(shown.bag[0].kind != nullptr);
-    CHECK(shown.bag[0].kind->id == "helmet_heavy_1");
+    CHECK(shown.bag[0].kind->id == "helmet_heavy_templar_1");
     CHECK(shown.max_health == 60);
     CHECK(shown.cls == game::class_kind::warrior);
 
@@ -395,7 +395,7 @@ TEST_CASE("the gear screen is written out as quads for a look without the game",
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
     game::dice dice{4, game::dice_stream::loot};
-    for (const std::string_view id : {"helmet_heavy_1", "chestplate_heavy_1", "boots_heavy_1"}) {
+    for (const std::string_view id : {"helmet_heavy_templar_1", "chestplate_heavy_1", "boots_heavy_1"}) {
         REQUIRE(stand.put_on(id).has_value());
     }
     for (const std::string_view id : {"gloves_heavy_1", "sword_1", "helmet_medium_1", "bow_1", "boots_medium_1"}) {
@@ -445,7 +445,7 @@ TEST_CASE("the doll is the fighter's own body with what it wears, upright whiche
     const auto bare = game::read_doll(stand.world, stand.fighter);
     REQUIRE_FALSE(bare.is_empty());
 
-    REQUIRE(stand.put_on("helmet_heavy_1"));
+    REQUIRE(stand.put_on("helmet_heavy_templar_1"));
     stand.world.step();
     const auto dressed = game::read_doll(stand.world, stand.fighter);
     CHECK(dressed.parts.size() == bare.parts.size() + 1);
@@ -580,9 +580,9 @@ TEST_CASE("a stack let onto the same stack fills it and anything else swaps plac
     CHECK(bag()[0]->count == 10);
     CHECK(bag()[3]->count == 3);
 
-    REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("helmet_heavy_1")), 5));
+    REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("helmet_heavy_templar_1")), 5));
     REQUIRE(stand.outfit().shift(stand.fighter, 5, 3));
-    CHECK(stand.items().kind(bag()[3]->kind).id == "helmet_heavy_1");
+    CHECK(stand.items().kind(bag()[3]->kind).id == "helmet_heavy_templar_1");
     CHECK(stand.items().kind(bag()[5]->kind).id == "cloth");
     CHECK_FALSE(stand.outfit().shift(stand.fighter, 6, 1));
 }
@@ -590,14 +590,14 @@ TEST_CASE("a stack let onto the same stack fills it and anything else swaps plac
 TEST_CASE("a worn thing comes off into the chosen cell, or swaps with one for its slot", "[game][outfit]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
-    REQUIRE(stand.put_on("helmet_heavy_1").has_value());
+    REQUIRE(stand.put_on("helmet_heavy_templar_1").has_value());
     REQUIRE(stand.outfit().take_off(stand.fighter, game::item_slot::head, 5).has_value());
     const auto bag = [&] { return stand.world.get<game::inventory_component>(stand.fighter).get_bag(); };
     REQUIRE(bag()[5].has_value());
     CHECK_FALSE(stand.worn().get_worn(game::item_slot::head).has_value());
 
     REQUIRE(stand.outfit().wear(stand.fighter, 5).has_value());
-    auto other   = stand.items().plain(*stand.items().find("helmet_heavy_1"));
+    auto other   = stand.items().plain(*stand.items().find("helmet_heavy_templar_1"));
     other.rarity = game::item_rarity::uncommon;
     REQUIRE(stand.outfit().give(stand.fighter, other, 2));
     REQUIRE(stand.outfit().take_off(stand.fighter, game::item_slot::head, 2).has_value());
@@ -608,10 +608,10 @@ TEST_CASE("a worn thing comes off into the chosen cell, or swaps with one for it
 TEST_CASE("a worn thing can be thrown off unless the bag would not hold what it carries", "[game][outfit]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
-    REQUIRE(stand.put_on("helmet_heavy_1").has_value());
+    REQUIRE(stand.put_on("helmet_heavy_templar_1").has_value());
     const auto gone = stand.outfit().discard(stand.fighter, game::item_slot::head);
     REQUIRE(gone.has_value());
-    CHECK(stand.items().kind(gone->kind).id == "helmet_heavy_1");
+    CHECK(stand.items().kind(gone->kind).id == "helmet_heavy_templar_1");
     CHECK_FALSE(stand.worn().get_worn(game::item_slot::head).has_value());
     CHECK(stand.stats().armor == 0.0F);
     CHECK(stand.outfit().discard(stand.fighter, game::item_slot::head).error() == game::wear_refusal::nothing_there);
@@ -619,7 +619,7 @@ TEST_CASE("a worn thing can be thrown off unless the bag would not hold what it 
     REQUIRE(stand.put_on("backpack_1").has_value());
     const auto open = stand.world.get<game::inventory_component>(stand.fighter).get_bag().size();
     for (std::size_t index = 0; index < open; ++index) {
-        REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("helmet_heavy_1"))));
+        REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("helmet_heavy_templar_1"))));
     }
     CHECK(stand.outfit().discard(stand.fighter, game::item_slot::back).error() == game::wear_refusal::no_room);
     CHECK(stand.worn().get_worn(game::item_slot::back).has_value());
