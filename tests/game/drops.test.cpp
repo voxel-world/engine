@@ -1598,7 +1598,7 @@ TEST_CASE("a tossed thing lands, slows on the ground and comes to rest", "[game]
 
 TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drops]") {
     field place;
-    const std::array one{place.thing("chestplate_heavy_1")};
+    const std::array one{place.thing("chestplate_heavy_templar_1")};
     const auto lower = place.drops().drop({40.0F, 200.0F, 24.0F}, one.front());
     place.run_for(2.0F);
     REQUIRE(place.body_of(lower).is_grounded());
@@ -1628,7 +1628,7 @@ TEST_CASE("a large thing landing off the centre of a small one tips off it", "[g
     REQUIRE(place.body_of(small).is_grounded());
     const vec3f ground = place.place_of(small);
 
-    const auto large = place.drops().drop({46.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_1"));
+    const auto large = place.drops().drop({46.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_templar_1"));
     place.run_for(5.0F);
     REQUIRE(place.world.get<ecs::loose_body_component>(large).is_asleep());
 
@@ -1707,7 +1707,7 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
 TEST_CASE("a blast throws lying things away from it, the heavy ones less", "[game][drops]") {
     field place;
     const auto light = place.drops().drop({60.0F, 200.0F, 24.0F}, place.thing("potion_1"));
-    const auto heavy = place.drops().drop({20.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_1"));
+    const auto heavy = place.drops().drop({20.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_templar_1"));
     place.run_for(3.0F);
     REQUIRE(place.world.get<ecs::loose_body_component>(light).is_asleep());
     const vec3f light_at = place.place_of(light);
@@ -1917,7 +1917,7 @@ TEST_CASE("a thing lies as its own model, and what has none as the loot bag", "[
 
 TEST_CASE("a dropped thing rests its model on the ground point and meets things, furniture and bodies", "[game][drops]") {
     yard place;
-    for (const std::string_view id : {"sword_1", "helmet_heavy_templar_1", "backpack_1", "chestplate_heavy_1"}) {
+    for (const std::string_view id : {"sword_1", "helmet_heavy_templar_1", "backpack_1", "chestplate_heavy_templar_1"}) {
         INFO(id);
         const std::array one{place.thing(id)};
         const auto dropped = place.drops().drop({10.0F, 30.0F, -5.0F}, one.front(), {0.0F, 20.0F, 0.0F});
@@ -2603,7 +2603,7 @@ TEST_CASE("the weight of the armour worn picks a roll or a dash", "[game][drops]
     };
     CHECK_FALSE(dashes_in({}));
     CHECK_FALSE(dashes_in({"chestplate_medium_1", "helmet_heavy_templar_1"}));
-    CHECK(dashes_in({"chestplate_heavy_1"}));
+    CHECK(dashes_in({"chestplate_heavy_templar_1"}));
     CHECK(dashes_in({"chestplate_medium_1", "helmet_heavy_templar_1", "boots_heavy_1"}));
 }
 

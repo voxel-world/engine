@@ -191,7 +191,7 @@ TEST_CASE("armour put on adds its numbers and taken off gives them back", "[game
     CHECK(stand.view().vigor().get_health() == 70);
     CHECK(stand.in_bag() == 0);
 
-    REQUIRE(stand.put_on("chestplate_heavy_1").has_value());
+    REQUIRE(stand.put_on("chestplate_heavy_templar_1").has_value());
     REQUIRE(stand.put_on("gloves_heavy_1").has_value());
     REQUIRE(stand.put_on("boots_heavy_1").has_value());
     CHECK(stand.stats().armor == 28.0F);
@@ -286,7 +286,7 @@ TEST_CASE("a two-handed weapon sends the shield to the bag", "[game][outfit]") {
 TEST_CASE("everything carried weighs, and too much of it takes the dodge away", "[game][outfit]") {
     wardrobe stand;
     stand.world.system<game::dodge_system>().grant(stand.fighter);
-    const auto chest = stand.items().plain(*stand.items().find("chestplate_heavy_1"));
+    const auto chest = stand.items().plain(*stand.items().find("chestplate_heavy_templar_1"));
 
     REQUIRE(stand.outfit().give(stand.fighter, chest));
     REQUIRE(stand.outfit().give(stand.fighter, chest));
@@ -395,7 +395,7 @@ TEST_CASE("the gear screen is written out as quads for a look without the game",
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
     game::dice dice{4, game::dice_stream::loot};
-    for (const std::string_view id : {"helmet_heavy_templar_1", "chestplate_heavy_1", "boots_heavy_1"}) {
+    for (const std::string_view id : {"helmet_heavy_templar_1", "chestplate_heavy_templar_1", "boots_heavy_1"}) {
         REQUIRE(stand.put_on(id).has_value());
     }
     for (const std::string_view id : {"gloves_heavy_1", "sword_1", "helmet_medium_hood_1", "bow_1", "boots_medium_1"}) {
