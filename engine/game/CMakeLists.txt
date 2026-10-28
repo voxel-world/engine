@@ -37,6 +37,7 @@ target_sources(vw_game
             src/spawn/fighter.cppm
             src/brain/path.cppm
             src/brain/brain.cppm
+            src/classes/classes.cppm
             src/vfx/vfx.cppm
             src/hud/showcase.cppm
             src/hud/hud.cppm
@@ -71,6 +72,7 @@ target_sources(vw_game
         src/spawn/fighter.cpp
         src/brain/path.cpp
         src/brain/brain.cpp
+        src/classes/classes.cpp
         src/hud/hud.cpp
         src/hud/inventory.cpp
         src/hud/pickup.cpp

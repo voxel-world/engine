@@ -471,27 +471,6 @@ auto read_character(const json::cursor& from, character_rules& rules) -> outcome
     return {};
 }
 
-template <typename Add>
-auto each_name(const json::cursor& list, Add&& add) -> outcome {
-    if (!list.exists()) {
-        return {};
-    }
-    const auto listed = list.elements();
-    if (!listed) {
-        return std::unexpected{json::describe(listed.error())};
-    }
-    for (const json::cursor& one : *listed) {
-        const auto name = one.string();
-        if (!name) {
-            return std::unexpected{json::describe(name.error())};
-        }
-        if (!add(*name)) {
-            return failure(one, std::format("'{}' is not known here", *name));
-        }
-    }
-    return {};
-}
-
 }  // namespace
 
 auto name_of(item_slot slot) -> std::string_view {
@@ -539,57 +518,6 @@ auto item_catalog::parse(
 
     if (const auto character = read_character(root["character"], made.character_); !character) {
         return std::unexpected{character.error()};
-    }
-    if (root["classes"].exists()) {
-        const auto classes = root["classes"].fields();
-        if (!classes) {
-            return std::unexpected{json::describe(classes.error())};
-        }
-        for (const auto& [name, described] : *classes) {
-            const auto index = index_of(gear_class_names, name);
-            if (!index || *index == 0) {
-                return failure(described, std::format("'{}' is not a class", name));
-            }
-            class_gear& gear = made.gear_[*index];
-            if (described["attribute"].exists()) {
-                const auto attribute = one_of(described["attribute"], attribute_names);
-                if (!attribute) {
-                    return std::unexpected{attribute.error()};
-                }
-                gear.attribute = static_cast<attribute_kind>(*attribute);
-            }
-            const auto carry = number_or(described["carry_capacity"], 0.0f);
-            if (!carry || *carry < 0.0f) {
-                return failure(described["carry_capacity"], "a carry capacity is not negative");
-            }
-            gear.carry_capacity = *carry;
-            if (described["gathers_arrows"].exists()) {
-                const auto gathers = described["gathers_arrows"].boolean();
-                if (!gathers) {
-                    return std::unexpected{json::describe(gathers.error())};
-                }
-                gear.gathers_arrows = *gathers;
-            }
-            auto read = each_name(described["holds"], [&](std::string_view held) {
-                const auto found = index_of(held_names, held);
-                if (found) {
-                    gear.holds.push_back(static_cast<item_kind>(*found));
-                }
-                return found.has_value();
-            });
-            if (read) {
-                read = each_name(described["kit"], [&](std::string_view id) {
-                    const auto found = made.find(id);
-                    if (found) {
-                        gear.kit.push_back(*found);
-                    }
-                    return found.has_value();
-                });
-            }
-            if (!read) {
-                return std::unexpected{read.error()};
-            }
-        }
     }
     return made;
 }

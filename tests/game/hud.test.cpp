@@ -14,6 +14,21 @@ using namespace vw;
 
 namespace {
 
+auto classes_of_game() -> const game::class_catalog& {
+    static const game::class_catalog loaded = [] {
+        auto read = game::class_catalog::load(std::string{VW_ASSET_DIR} + "/data/classes.json");
+        REQUIRE(read.has_value());
+        return std::move(*read);
+    }();
+    return loaded;
+}
+
+auto class_named(std::string_view id) -> game::class_kind {
+    const auto found = classes_of_game().find(id);
+    REQUIRE(found.has_value());
+    return *found;
+}
+
 struct ring {
     job_system jobs;
     ecs::world world;
@@ -31,7 +46,7 @@ struct ring {
         assets.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
         assets.load_prefab("p_bow", asset::asset_ref{"prefabs/p_bow.vox"});
         assets.load_prefab("p_arrow", asset::asset_ref{"prefabs/p_arrow.vox"});
-        game::install_systems(world, assets);
+        game::install_systems(world, assets, {}, {}, {}, classes_of_game());
         fighter = world.system<game::fighter_system>().spawn();
     }
 
@@ -85,7 +100,7 @@ TEST_CASE("a fighter without a class shows health and no abilities", "[game][hud
 
 TEST_CASE("a warrior holds three abilities priced in rage he does not have yet", "[game][hud]") {
     ring stand;
-    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    stand.world.system<game::fighter_system>().become(stand.fighter, class_named("warrior"));
     const auto shown = stand.panel();
 
     CHECK(shown.resource == game::resource_kind::rage);
@@ -105,7 +120,7 @@ TEST_CASE("a warrior holds three abilities priced in rage he does not have yet",
 
 TEST_CASE("a paid ability counts its cooldown down against the whole of it", "[game][hud]") {
     ring stand;
-    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::archer);
+    stand.world.system<game::fighter_system>().become(stand.fighter, class_named("archer"));
     auto& resources = stand.world.system<game::resource_system>();
 
     const auto before = stand.panel();
@@ -473,7 +488,7 @@ TEST_CASE("the class choice offers the warrior and the archer and nothing else",
 // см. docs/ui.md#эффекты-на-панели
 TEST_CASE("the panel reads fury and a stun running on the fighter at once", "[game][hud]") {
     ring stand;
-    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::warrior);
+    stand.world.system<game::fighter_system>().become(stand.fighter, class_named("warrior"));
     CHECK(std::ranges::none_of(stand.panel().effects, std::identity{}));
 
     auto& effects = stand.world.system<game::effects_system>();

@@ -10,6 +10,15 @@ using namespace vw;
 
 namespace {
 
+auto classes_of_game() -> const game::class_catalog& {
+    static const game::class_catalog loaded = [] {
+        auto read = game::class_catalog::load(std::string{VW_ASSET_DIR} + "/data/classes.json");
+        REQUIRE(read.has_value());
+        return std::move(*read);
+    }();
+    return loaded;
+}
+
 auto shipped() -> game::item_catalog {
     auto loaded = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
     REQUIRE(loaded.has_value());
@@ -286,8 +295,8 @@ TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and po
         CHECK_FALSE(kind.is_worn());
         CHECK(kind.stack > 1);
         CHECK(kind.showcase.parts.size() == 1);
-        for (std::size_t cls = 0; cls < game::gear_class_count; ++cls) {
-            CHECK_FALSE(catalog.gear_of(cls).allows(kind));
+        for (const game::class_def& one : classes_of_game().defs()) {
+            CHECK_FALSE(one.gear.allows(kind));
         }
     }
     CHECK(catalog.kind(*catalog.find("cloth")).stack == 10);
@@ -391,11 +400,80 @@ TEST_CASE("armour takes the attribute of its line four times in five, a weapon t
     CHECK(catalog.plain(*catalog.find("gloves_medium_1")).attribute == agility);
     CHECK(catalog.plain(*catalog.find("shield_1")).attribute == game::attribute_kind::strength);
 
-    CHECK(catalog.gear_of(1).attribute == game::attribute_kind::strength);
-    CHECK(catalog.gear_of(1).carry_capacity == 45.0F);
-    CHECK(catalog.gear_of(2).attribute == game::attribute_kind::agility);
-    CHECK(catalog.gear_of(2).carry_capacity == 40.0F);
-    CHECK_FALSE(catalog.gear_of(1).gathers_arrows);
-    CHECK(catalog.gear_of(2).gathers_arrows);
     CHECK(catalog.character().dash_weight == 10.0F);
+}
+
+// см. docs/ENGINE.md#каталог-классов
+TEST_CASE("the shipped classes come from classes.json with their numbers, kit and brain", "[game][classes]") {
+    const auto& classes = classes_of_game();
+    const auto items    = shipped();
+    REQUIRE(classes.defs().size() == 2);
+
+    const auto warrior = classes.find("warrior");
+    REQUIRE(warrior.has_value());
+    const game::class_def& fighter = classes.get(*warrior);
+    CHECK(fighter.resource == game::resource_kind::rage);
+    CHECK(fighter.arms == game::loadout::melee);
+    CHECK(fighter.dodge == game::dodge_kind::dash);
+    CHECK(fighter.steadiness == game::poise::steady);
+    CHECK(fighter.armor == 28.0F);
+    CHECK(fighter.health == 100);
+    CHECK(fighter.gear.attribute == game::attribute_kind::strength);
+    CHECK(fighter.gear.carry_capacity == 45.0F);
+    CHECK_FALSE(fighter.gear.gathers_arrows);
+    REQUIRE(fighter.ability.has_value());
+    CHECK(fighter.ability->id == game::ability_id::fury);
+    CHECK(fighter.ability->effect == game::effect_kind::fury);
+    CHECK(fighter.ability->cost == 50.0F);
+    CHECK(fighter.ability->seconds == 8.0F);
+    CHECK(fighter.ability->cooldown_seconds == 30.0F);
+    CHECK(fighter.brain.behavior == game::brain_behavior::melee);
+    CHECK(fighter.brain.charges_heavy);
+    REQUIRE(fighter.brain.skills.size() == 5);
+    CHECK(fighter.brain.skills.front().dodges);
+
+    const auto archer = classes.find("archer");
+    REQUIRE(archer.has_value());
+    const game::class_def& shooter = classes.get(*archer);
+    CHECK(shooter.resource == game::resource_kind::energy);
+    CHECK(shooter.arms == game::loadout::bow);
+    CHECK(shooter.armor == 17.0F);
+    CHECK(shooter.gear.attribute == game::attribute_kind::agility);
+    CHECK(shooter.gear.carry_capacity == 40.0F);
+    CHECK(shooter.gear.gathers_arrows);
+    REQUIRE(shooter.ability.has_value());
+    CHECK(shooter.ability->effect == game::effect_kind::focus);
+    CHECK(shooter.ability->seconds == 6.0F);
+    CHECK(shooter.brain.behavior == game::brain_behavior::ranged);
+    CHECK(shooter.brain.skills.size() == 5);
+
+    for (const game::class_def& one : classes.defs()) {
+        for (const std::string& id : one.gear.kit) {
+            INFO(one.id << " " << id);
+            CHECK(items.find(id).has_value());
+        }
+    }
+    CHECK_FALSE(classes.find("none").has_value());
+    CHECK(classes.get(game::class_kind::none).id.empty());
+}
+
+TEST_CASE("a class catalog refuses what it does not know", "[game][classes]") {
+    const auto refused = [](std::string_view text, std::string_view about) {
+        const auto made = game::class_catalog::parse(text);
+        REQUIRE_FALSE(made.has_value());
+        INFO(made.error());
+        CHECK(made.error().contains(about));
+    };
+    refused(R"({ "classes": {} })", "no classes");
+    refused(R"({ "classes": { "none": {} } })", "cannot name");
+    refused(R"({ "classes": { "mage": { "mana": 1 } } })", "mana");
+    refused(R"({ "classes": { "mage": { "resource": "mana" } } })", "mana");
+    refused(R"({ "classes": { "mage": { "holds": ["staff"] } } })", "staff");
+    refused(R"({ "classes": { "mage": { "ability": { "id": "whirl", "effect": "fury" } } } })", "not a class ability");
+    refused(R"({ "classes": { "mage": { "ability": { "id": "fury", "effect": "rage" } } } })", "not an effect");
+    refused(
+        R"({ "classes": { "mage": { "brain": { "skills": [ { "ability": "pin", "dodges": true } ] } } } })",
+        "one of the two"
+    );
+    refused(R"({ "classes": { "mage": { "brain": { "skills": [ { "ability": "pin", "cue": "dusk" } ] } } } })", "dusk");
 }

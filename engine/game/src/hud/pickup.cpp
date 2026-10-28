@@ -39,7 +39,7 @@ auto read_pickup_hint(
     hint.fits          = outfit.room_for(viewer, lying->get_thing()) > 0;
     hint.shown         = true;
     if (const auto* own = w.try_get<class_component>(viewer)) {
-        hint.cls = own->get_kind();
+        hint.attribute = w.system<fighter_system>().classes().get(own->get_kind()).gear.attribute;
     }
     return hint;
 }
@@ -71,7 +71,7 @@ auto draw_pickup_hint(
     }
 
     std::vector<card_line> card;
-    item_card_lines(skin, hint.thing, hint.cls, card);
+    item_card_lines(skin, hint.thing, hint.attribute, card);
     const vec2f size     = item_card_size(on, skin, card);
     const float32 above = (hint_line + hint_line_gap) * unit;
     const vec2f low{

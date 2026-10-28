@@ -76,7 +76,7 @@ auto tint_of(item_rarity rarity) -> color {
 
 // см. docs/ui.md#карточка-вещи
 auto item_card_lines(
-    const hud_skin& skin, const item_entry& shown, class_kind cls, std::vector<card_line>& into
+    const hud_skin& skin, const item_entry& shown, attribute_kind wearer, std::vector<card_line>& into
 ) -> void {
     if (shown.kind == nullptr) {
         return;
@@ -87,7 +87,7 @@ auto item_card_lines(
     const item& made                 = shown.made;
     const bool agile                 = made.attribute == attribute_kind::agility;
     const std::string_view main_name = word(agile ? "stat.agility" : "stat.strength");
-    const bool foreign = cls != class_kind::none && (cls == class_kind::archer) != agile;
+    const bool foreign = wearer != attribute_kind::none && (wearer == attribute_kind::agility) != agile;
     const item_template& kind        = *shown.kind;
     const color bonus                = rarity_tint[1];
     into.push_back({std::string{word(std::format("item.{}", kind.id))}, rarity_tint[std::to_underlying(made.rarity)]});
@@ -283,7 +283,7 @@ auto read_inventory(
     made.pace     = outfit->get_pace();
     made.vitality = outfit->get_vitality();
     if (const auto* own = w.try_get<class_component>(fighter)) {
-        made.cls = own->get_kind();
+        made.attribute = w.system<fighter_system>().classes().get(own->get_kind()).gear.attribute;
     }
     if (const auto* vigor = w.try_get<health_component>(fighter)) {
         made.health     = vigor->get_health();
@@ -742,7 +742,7 @@ auto draw_inventory(
 
     // см. docs/ui.md#характеристики
     if (look.stats_open && gear) {
-        const std::string_view main_name = word(shown.cls == class_kind::archer ? "stat.agility" : "stat.strength");
+        const std::string_view main_name = word(shown.attribute == attribute_kind::agility ? "stat.agility" : "stat.strength");
         const std::array<std::pair<std::string, std::string>, 8> rows{{
             {std::string{word("stat.health")}, std::format("{} / {}", shown.health, shown.max_health)},
             {std::string{word("stat.vitality")}, std::format("{:.0f}", shown.vitality)},
@@ -820,7 +820,7 @@ auto draw_inventory(
 
     std::vector<card_line> card;
     if (focused != nullptr) {
-        item_card_lines(skin, *focused, shown.cls, card);
+        item_card_lines(skin, *focused, shown.attribute, card);
         if (!look.refusal.empty()) {
             card.push_back({std::string{word(look.refusal)}, refusal_text});
         }

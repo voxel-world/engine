@@ -13,6 +13,21 @@ using namespace vw;
 
 namespace {
 
+auto classes_of_game() -> const game::class_catalog& {
+    static const game::class_catalog loaded = [] {
+        auto read = game::class_catalog::load(std::string{VW_ASSET_DIR} + "/data/classes.json");
+        REQUIRE(read.has_value());
+        return std::move(*read);
+    }();
+    return loaded;
+}
+
+auto class_named(std::string_view id) -> game::class_kind {
+    const auto found = classes_of_game().find(id);
+    REQUIRE(found.has_value());
+    return *found;
+}
+
 struct ring {
     job_system jobs;
     ecs::world world;
@@ -27,7 +42,7 @@ struct ring {
         for (const std::string_view name : {"p_humanoid", "p_sword", "p_shield", "p_bow", "p_arrow"}) {
             assets.load_prefab(std::string{name}, asset::asset_ref{std::format("prefabs/{}.vox", name)});
         }
-        game::install_systems(world, assets);
+        game::install_systems(world, assets, {}, {}, {}, classes_of_game());
         fighter = world.system<game::fighter_system>().spawn();
         world.system<game::fighter_system>().become(fighter, as);
     }
@@ -54,7 +69,7 @@ struct ring {
 
 // см. docs/ENGINE.md#временные-эффекты
 TEST_CASE("fury costs half the rage, lasts eight seconds and waits thirty once it has ended", "[game][effects]") {
-    ring stand{game::class_kind::warrior};
+    ring stand{class_named("warrior")};
     CHECK_FALSE(stand.abilities().use_class_ability(stand.fighter));
     CHECK_FALSE(stand.effects().is_active(stand.fighter, game::effect_kind::fury));
 
@@ -84,7 +99,7 @@ TEST_CASE("fury costs half the rage, lasts eight seconds and waits thirty once i
 }
 
 TEST_CASE("fury adds a third to damage and lifts poise by a step", "[game][effects]") {
-    ring stand{game::class_kind::warrior};
+    ring stand{class_named("warrior")};
     CHECK(stand.abilities().damage_multiplier(stand.fighter) == 1.0F);
     CHECK(stand.abilities().steadiness_of(stand.fighter, game::poise::steady) == game::poise::steady);
 
@@ -99,7 +114,7 @@ TEST_CASE("fury adds a third to damage and lifts poise by a step", "[game][effec
 }
 
 TEST_CASE("the archer's class ability is focus, paid from a full bar of energy", "[game][effects]") {
-    ring stand{game::class_kind::archer};
+    ring stand{class_named("archer")};
     const auto ability = stand.abilities().ability_of(stand.fighter);
     REQUIRE(ability.has_value());
     CHECK(ability->effect == game::effect_kind::focus);
@@ -113,14 +128,14 @@ TEST_CASE("the archer's class ability is focus, paid from a full bar of energy",
 }
 
 TEST_CASE("changing the class drops the effect of the old one", "[game][effects]") {
-    ring stand{game::class_kind::warrior};
+    ring stand{class_named("warrior")};
     stand.effects().start(stand.fighter, game::effect_kind::fury, 8.0F, game::effect_source::ability);
-    stand.world.system<game::fighter_system>().become(stand.fighter, game::class_kind::archer);
+    stand.world.system<game::fighter_system>().become(stand.fighter, class_named("archer"));
     CHECK_FALSE(stand.effects().is_active(stand.fighter, game::effect_kind::fury));
 }
 
 TEST_CASE("the panel shows the class ability as a fourth card with the time it has left", "[game][effects][hud]") {
-    ring stand{game::class_kind::warrior};
+    ring stand{class_named("warrior")};
     auto shown = game::read_combat_panel(stand.world, stand.fighter);
     const auto& card = shown.abilities[std::to_underlying(game::ability_slot::class_ability)];
     REQUIRE(card.held);
@@ -143,7 +158,7 @@ TEST_CASE("the panel shows the class ability as a fourth card with the time it h
 
 // см. docs/ENGINE.md#наложение-эффекта
 TEST_CASE("fury and a stun hold on the same fighter at once, each for its own time", "[game][effects]") {
-    ring stand{game::class_kind::warrior};
+    ring stand{class_named("warrior")};
     stand.world.system<game::resource_system>().give(stand.fighter, 50.0F);
     REQUIRE(stand.abilities().use_class_ability(stand.fighter));
     REQUIRE(stand.world.system<game::humanoid_reaction_system>().stagger(stand.fighter, 2.0F));
@@ -163,7 +178,7 @@ TEST_CASE("fury and a stun hold on the same fighter at once, each for its own ti
 }
 
 TEST_CASE("a stun takes the longer time, fury starts over when started again", "[game][effects]") {
-    ring stand{game::class_kind::warrior};
+    ring stand{class_named("warrior")};
     auto& effects    = stand.effects();
     const auto& held = stand.world.get<game::effects_component>(stand.fighter);
 

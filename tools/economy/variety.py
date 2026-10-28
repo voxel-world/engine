@@ -23,7 +23,7 @@ def slots_for(drops: dict, attribute: str) -> int:
 
 
 def slot_shares(drops: dict, klass: str) -> tuple[float, float]:
-    own = drops["items"]["classes"][klass]["attribute"]
+    own = drops["classes"][klass]["attribute"]
     other = next(a for a in drops["items"]["rules"]["line_attributes"].values() if a != own)
     share = drops["loot"]["gear"]["class_share"]
     return share / slots_for(drops, own), (1 - share) / slots_for(drops, other)

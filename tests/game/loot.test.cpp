@@ -10,6 +10,21 @@ using namespace vw;
 
 namespace {
 
+auto classes_of_game() -> const game::class_catalog& {
+    static const game::class_catalog loaded = [] {
+        auto read = game::class_catalog::load(std::string{VW_ASSET_DIR} + "/data/classes.json");
+        REQUIRE(read.has_value());
+        return std::move(*read);
+    }();
+    return loaded;
+}
+
+auto class_named(std::string_view id) -> game::class_kind {
+    const auto found = classes_of_game().find(id);
+    REQUIRE(found.has_value());
+    return *found;
+}
+
 auto items_of_game() -> game::item_catalog {
     auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
     REQUIRE(items.has_value());
@@ -17,7 +32,7 @@ auto items_of_game() -> game::item_catalog {
 }
 
 auto rules_from(std::string_view text, const game::item_catalog& items) -> game::loot_catalog {
-    auto made = game::loot_catalog::parse(text, items);
+    auto made = game::loot_catalog::parse(text, items, classes_of_game());
     if (!made) {
         FAIL(made.error());
     }
@@ -54,7 +69,7 @@ auto ids_of(const game::item_catalog& items, std::span<const game::item> things)
 // см. docs/ENGINE.md#добыча
 TEST_CASE("the loot rules of the game load against its items", "[game][loot]") {
     const auto items = items_of_game();
-    const auto loot  = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", items);
+    const auto loot  = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", items, classes_of_game());
     if (!loot) {
         FAIL(loot.error());
     }
@@ -88,24 +103,24 @@ TEST_CASE("the first rule that suits gives the table and every extra rule adds i
     game::dice dice{1, game::dice_stream::loot};
     std::vector<game::item> got;
 
-    loot.roll({.who = "skeleton"}, items, 0, dice, got);
+    loot.roll({.who = "skeleton"}, items, classes_of_game().get(game::class_kind::none), dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"cloth"});
     CHECK(got.front().count == 2);
 
     got.clear();
-    loot.roll({.who = "skeleton", .rank = game::loot_rank::elite}, items, 0, dice, got);
+    loot.roll({.who = "skeleton", .rank = game::loot_rank::elite}, items, classes_of_game().get(game::class_kind::none), dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"iron"});
 
     got.clear();
-    loot.roll({.who = "zombie"}, items, 0, dice, got);
+    loot.roll({.who = "zombie"}, items, classes_of_game().get(game::class_kind::none), dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"wood"});
 
     got.clear();
-    loot.roll({.who = "skeleton", .place = {.floor = 3}, .region = "rotten_marsh"}, items, 0, dice, got);
+    loot.roll({.who = "skeleton", .place = {.floor = 3}, .region = "rotten_marsh"}, items, classes_of_game().get(game::class_kind::none), dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"cloth", "spark", "clot"});
 
     got.clear();
-    loot.roll({.origin = game::loot_origin::chest, .place = {.floor = 1}}, items, 0, dice, got);
+    loot.roll({.origin = game::loot_origin::chest, .place = {.floor = 1}}, items, classes_of_game().get(game::class_kind::none), dice, got);
     CHECK(got.empty());
 }
 
@@ -116,7 +131,7 @@ TEST_CASE("a count above the stack limit falls as several stacks", "[game][loot]
     );
     game::dice dice{1, game::dice_stream::loot};
     std::vector<game::item> got;
-    loot.roll({}, items, 0, dice, got);
+    loot.roll({}, items, classes_of_game().get(game::class_kind::none), dice, got);
     REQUIRE(got.size() == 3);
     CHECK(got[0].count == 5);
     CHECK(got[1].count == 5);
@@ -131,7 +146,7 @@ TEST_CASE("a chance decides how often an entry falls", "[game][loot]") {
     game::dice dice{7, game::dice_stream::loot};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 4000; ++turn) {
-        loot.roll({}, items, 0, dice, got);
+        loot.roll({}, items, classes_of_game().get(game::class_kind::none), dice, got);
     }
     CHECK(static_cast<float32>(got.size()) / 4000.0F == Catch::Approx(0.25F).margin(0.03F));
 }
@@ -147,11 +162,11 @@ TEST_CASE("three quarters of the gear carry the attribute of the class it falls 
     );
     const auto& lines = items.rules().line_attributes;
     game::dice dice{11, game::dice_stream::loot};
-    for (const std::size_t cls : {std::size_t{1}, std::size_t{2}}) {
-        const game::class_gear& wearer = items.gear_of(cls);
+    for (const game::class_def& one : classes_of_game().defs()) {
+        const game::class_gear& wearer = one.gear;
         std::vector<game::item> got;
         for (int32 turn = 0; turn < 4000; ++turn) {
-            loot.roll({}, items, cls, dice, got);
+            loot.roll({}, items, one, dice, got);
         }
         REQUIRE(got.size() == 4000);
         const auto own = std::ranges::count(got, wearer.attribute, &game::item::attribute);
@@ -204,7 +219,7 @@ TEST_CASE("a slot falls as often with several styles in it as with one", "[game]
     game::dice dice{5, game::dice_stream::loot};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 4000; ++turn) {
-        loot.roll({}, *items, 0, dice, got);
+        loot.roll({}, *items, classes_of_game().get(game::class_kind::none), dice, got);
     }
     REQUIRE(got.size() == 4000);
     const auto heads = std::ranges::count_if(got, [&](const game::item& one) {
@@ -223,7 +238,7 @@ TEST_CASE("the weights of an entry set how rare the gear is", "[game][loot]") {
     game::dice dice{3, game::dice_stream::loot};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 4000; ++turn) {
-        loot.roll({}, items, 0, dice, got);
+        loot.roll({}, items, classes_of_game().get(game::class_kind::none), dice, got);
     }
     const auto green = std::ranges::count(got, game::item_rarity::uncommon, &game::item::rarity);
     CHECK(static_cast<float32>(green) / 4000.0F == Catch::Approx(0.4F).margin(0.03F));
@@ -237,14 +252,14 @@ TEST_CASE("gear of a tier nobody made falls as nothing", "[game][loot]") {
     );
     game::dice dice{3, game::dice_stream::loot};
     std::vector<game::item> got;
-    loot.roll({.tier = 5}, items, 0, dice, got);
+    loot.roll({.tier = 5}, items, classes_of_game().get(game::class_kind::none), dice, got);
     CHECK(got.empty());
 }
 
 TEST_CASE("loot rules with a mistake are refused with the place of it", "[game][loot]") {
     const auto items = items_of_game();
     const auto refused = [&](std::string_view text, std::string_view about) {
-        const auto made = game::loot_catalog::parse(text, items);
+        const auto made = game::loot_catalog::parse(text, items, classes_of_game());
         REQUIRE_FALSE(made.has_value());
         INFO(made.error());
         CHECK(made.error().contains(about));
@@ -273,17 +288,17 @@ TEST_CASE("an entry may fall more often to one class than to the others", "[game
              "rules": [ { "table": "quiver" } ] })",
         items
     );
-    const auto share_for = [&](std::size_t cls) {
+    const auto share_for = [&](game::class_kind cls) {
         game::dice dice{5, game::dice_stream::loot};
         std::vector<game::item> got;
         for (int32 turn = 0; turn < 4000; ++turn) {
-            loot.roll({}, items, cls, dice, got);
+            loot.roll({}, items, classes_of_game().get(cls), dice, got);
         }
         return static_cast<float32>(got.size()) / 4000.0F;
     };
-    CHECK(share_for(0) == Catch::Approx(0.25F).margin(0.03F));
-    CHECK(share_for(1) == Catch::Approx(0.25F).margin(0.03F));
-    CHECK(share_for(2) == Catch::Approx(0.6F).margin(0.03F));
+    CHECK(share_for(game::class_kind::none) == Catch::Approx(0.25F).margin(0.03F));
+    CHECK(share_for(class_named("warrior")) == Catch::Approx(0.25F).margin(0.03F));
+    CHECK(share_for(class_named("archer")) == Catch::Approx(0.6F).margin(0.03F));
 }
 
 // см. docs/ENGINE.md#правила-выбора
@@ -297,11 +312,11 @@ TEST_CASE("a rule may ask what the creature holds", "[game][loot]") {
     );
     game::dice dice{1, game::dice_stream::loot};
     std::vector<game::item> got;
-    loot.roll({.who = "skeleton", .arms = game::item_kind::sword}, items, 0, dice, got);
+    loot.roll({.who = "skeleton", .arms = game::item_kind::sword}, items, classes_of_game().get(game::class_kind::none), dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"cloth"});
 
     got.clear();
-    loot.roll({.who = "skeleton", .arms = game::item_kind::bow}, items, 0, dice, got);
+    loot.roll({.who = "skeleton", .arms = game::item_kind::bow}, items, classes_of_game().get(game::class_kind::none), dice, got);
     CHECK(ids_of(items, got) == std::vector<std::string>{"cloth", "arrows"});
     CHECK(got.back().count == 3);
 }
@@ -316,28 +331,28 @@ TEST_CASE("gear with an older chance falls a tier lower that often, and never be
     game::dice dice{9, game::dice_stream::loot};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 4000; ++turn) {
-        loot.roll({.tier = 3}, items, 0, dice, got);
+        loot.roll({.tier = 3}, items, classes_of_game().get(game::class_kind::none), dice, got);
     }
     CHECK(static_cast<float32>(got.size()) / 4000.0F == Catch::Approx(0.25F).margin(0.03F));
     CHECK(std::ranges::all_of(got, [&](const game::item& one) { return items.kind(one.kind).tier == 2; }));
 
     got.clear();
     for (int32 turn = 0; turn < 400; ++turn) {
-        loot.roll({.tier = 1}, items, 0, dice, got);
+        loot.roll({.tier = 1}, items, classes_of_game().get(game::class_kind::none), dice, got);
     }
     CHECK(got.size() == 400);
 }
 
 TEST_CASE("the debug table of the arena throws gear of both tiers and blue only on the second", "[game][loot]") {
     const auto items = items_of_game();
-    const auto loot  = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", items);
+    const auto loot  = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", items, classes_of_game());
     if (!loot) {
         FAIL(loot.error());
     }
     game::dice dice{17, game::dice_stream::loot};
     std::vector<game::item> got;
     for (int32 turn = 0; turn < 400; ++turn) {
-        loot->roll({.who = "debug", .tier = 2}, items, 0, dice, got);
+        loot->roll({.who = "debug", .tier = 2}, items, classes_of_game().get(game::class_kind::none), dice, got);
     }
     std::array<int32, 3> by_tier{};
     int32 blue_second = 0;

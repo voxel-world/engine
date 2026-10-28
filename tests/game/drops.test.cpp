@@ -15,6 +15,21 @@ using namespace vw;
 
 namespace {
 
+auto classes_of_game() -> const game::class_catalog& {
+    static const game::class_catalog loaded = [] {
+        auto read = game::class_catalog::load(std::string{VW_ASSET_DIR} + "/data/classes.json");
+        REQUIRE(read.has_value());
+        return std::move(*read);
+    }();
+    return loaded;
+}
+
+auto class_named(std::string_view id) -> game::class_kind {
+    const auto found = classes_of_game().find(id);
+    REQUIRE(found.has_value());
+    return *found;
+}
+
 struct yard {
     job_system jobs;
     ecs::world world;
@@ -35,9 +50,9 @@ struct yard {
                 assets.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
             }
         }
-        auto loot = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", *items);
+        auto loot = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", *items, classes_of_game());
         REQUIRE(loot.has_value());
-        game::install_systems(world, assets, std::move(*items), {}, std::move(*loot));
+        game::install_systems(world, assets, std::move(*items), {}, std::move(*loot), classes_of_game());
     }
 
     [[nodiscard]] auto lying() -> std::vector<game::item> {
@@ -425,7 +440,7 @@ auto battle_at(
     auto& placement = w.system<game::surface_placement_system>();
     const auto hero = fighters.spawn();
     w.system<game::outfit_system>().grant(hero);
-    w.system<game::outfit_system>().start_as(hero, game::class_kind::warrior);
+    w.system<game::outfit_system>().start_as(hero, class_named("warrior"));
     w.system<game::combat_system>().resize(hero, 10000);
     placement.place(hero, {40.0F, 24.0F}, 1.0F);
     static_cast<void>(place.drops().drop({40.0F, 180.0F, 34.0F}, place.thing("helmet_heavy_templar_1")));
@@ -636,7 +651,7 @@ TEST_CASE("a warrior brain strikes heavy by a charge, as the player does", "[gam
 
     auto& fighters    = w.system<game::fighter_system>();
     const auto warrior = fighters.spawn();
-    fighters.become(warrior, game::class_kind::warrior);
+    fighters.become(warrior, class_named("warrior"));
     stand_facing(w, warrior, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
     w.system<game::brain_system>().grant(
         warrior, {.behavior = game::brain_behavior::melee, .heavy_every = 2, .charges_heavy = true}
@@ -925,11 +940,11 @@ auto skilled_fight(
     fighters.become(hero, kind);
     w.system<game::combat_system>().resize(hero, 10000);
     stand_facing(w, hero, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
-    const bool archer = kind == game::class_kind::archer;
+    const bool archer = kind == class_named("archer");
     brains.grant(hero, {
         .behavior      = archer ? game::brain_behavior::ranged : game::brain_behavior::melee,
         .charges_heavy = !archer,
-        .skills        = archer ? game::archer_skills() : game::warrior_skills(),
+        .skills        = archer ? classes_of_game().get(class_named("archer")).brain.skills : classes_of_game().get(class_named("warrior")).brain.skills,
     });
     w.add_system<skill_watch_system>(ecs::tick_stage::after_engine).watch(hero);
 
@@ -1032,11 +1047,11 @@ TEST_CASE("a warrior brain strikes and charges only once turned to its target", 
     settle_flat_ground(place);
 
     const auto hero = fighters.spawn();
-    fighters.become(hero, game::class_kind::warrior);
+    fighters.become(hero, class_named("warrior"));
     w.system<game::combat_system>().resize(hero, 100000);
     stand_facing(w, hero, {0.0F, 0.0F}, {0.0F, 0.0F, -1.0F});
     brains.grant(hero, {
-        .behavior = game::brain_behavior::melee, .charges_heavy = true, .skills = game::warrior_skills(),
+        .behavior = game::brain_behavior::melee, .charges_heavy = true, .skills = classes_of_game().get(class_named("warrior")).brain.skills,
     });
     auto& watch = w.add_system<aim_watch_system>(ecs::tick_stage::after_engine);
     watch.watch(hero);
@@ -1059,7 +1074,7 @@ TEST_CASE("a warrior brain strikes and charges only once turned to its target", 
 TEST_CASE("a warrior brain uses each of its abilities and dodges a heavy blow", "[game][crowd][brain]") {
     yard place;
     const std::array foes{vec2f{-30.0F, 150.0F}, vec2f{0.0F, 170.0F}, vec2f{30.0F, 150.0F}};
-    const auto hero  = skilled_fight(place, game::class_kind::warrior, foes);
+    const auto hero  = skilled_fight(place, class_named("warrior"), foes);
     const auto& seen = place.world.system<skill_watch_system>();
     const game::fighter_view its{place.world, hero};
 
@@ -1074,7 +1089,7 @@ TEST_CASE("a warrior brain uses each of its abilities and dodges a heavy blow", 
 TEST_CASE("an archer brain uses each of its abilities and dodges", "[game][crowd][brain]") {
     yard place;
     const std::array foes{vec2f{-20.0F, 300.0F}, vec2f{20.0F, 300.0F}};
-    const auto hero  = skilled_fight(place, game::class_kind::archer, foes);
+    const auto hero  = skilled_fight(place, class_named("archer"), foes);
     const auto& seen = place.world.system<skill_watch_system>();
     const game::fighter_view its{place.world, hero};
 
@@ -1095,10 +1110,10 @@ TEST_CASE("an archer chased by a skeleton looses every arrow at it, not where it
     settle_flat_ground(place);
 
     const auto archer = fighters.spawn();
-    fighters.become(archer, game::class_kind::archer);
+    fighters.become(archer, class_named("archer"));
     w.system<game::combat_system>().resize(archer, 10000);
     stand_facing(w, archer, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
-    brains.grant(archer, {.behavior = game::brain_behavior::ranged, .skills = game::archer_skills()});
+    brains.grant(archer, {.behavior = game::brain_behavior::ranged, .skills = classes_of_game().get(class_named("archer")).brain.skills});
     const auto skeleton = fighters.spawn(game::skeleton_recipe);
     w.system<game::combat_system>().resize(skeleton, 10000);
     stand_facing(w, skeleton, {0.0F, 150.0F}, {0.0F, 0.0F, -1.0F});
@@ -1141,13 +1156,13 @@ TEST_CASE("allies dodge now and then to escape a blow, not at every threat", "[g
     for (std::size_t at = 0; at < allies.size(); ++at) {
         const bool archer = at == 1;
         allies[at]        = fighters.spawn();
-        fighters.become(allies[at], archer ? game::class_kind::archer : game::class_kind::warrior);
+        fighters.become(allies[at], archer ? class_named("archer") : class_named("warrior"));
         w.system<game::combat_system>().resize(allies[at], 100000);
         stand_facing(w, allies[at], {archer ? 40.0F : -40.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
         brains.grant(allies[at], {
             .behavior      = archer ? game::brain_behavior::ranged : game::brain_behavior::melee,
             .charges_heavy = !archer,
-            .skills        = archer ? game::archer_skills() : game::warrior_skills(),
+            .skills        = archer ? classes_of_game().get(class_named("archer")).brain.skills : classes_of_game().get(class_named("warrior")).brain.skills,
         });
     }
     const std::array<vec2f, 3> foes{vec2f{-60.0F, 140.0F}, vec2f{60.0F, 140.0F}, vec2f{0.0F, 260.0F}};
@@ -1186,7 +1201,7 @@ TEST_CASE("a skeleton given the warrior's list presses nothing its moves do not 
     stand_facing(w, dummy, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
     const auto skeleton = fighters.spawn(game::skeleton_recipe);
     stand_facing(w, skeleton, {0.0F, 150.0F}, {0.0F, 0.0F, -1.0F});
-    w.system<game::brain_system>().grant(skeleton, {.skills = game::warrior_skills()});
+    w.system<game::brain_system>().grant(skeleton, {.skills = classes_of_game().get(class_named("warrior")).brain.skills});
 
     for (int32 tick = 0; tick < 60 * 20; ++tick) {
         w.step();
@@ -1405,7 +1420,7 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
     yard place;
     const auto hero = place.taker();
     auto& outfit    = place.world.system<game::outfit_system>();
-    place.world.system<game::fighter_system>().become(hero, game::class_kind::archer);
+    place.world.system<game::fighter_system>().become(hero, class_named("archer"));
     REQUIRE(outfit.give(hero, place.thing("backpack_1")) == 1);
     REQUIRE(outfit.wear(hero, bag_index_of(place, hero, "backpack_1")).has_value());
     REQUIRE(outfit.give(hero, place.thing("helmet_medium_hood_1")) == 1);
@@ -1434,7 +1449,7 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
     REQUIRE(place.world.system<game::humanoid_reaction_system>().revive(hero));
     place.world.step();
     CHECK(place.world.get<game::health_component>(hero).get_health() == 60);
-    CHECK(place.world.get<game::class_component>(hero).get_kind() == game::class_kind::archer);
+    CHECK(place.world.get<game::class_component>(hero).get_kind() == class_named("archer"));
 
     REQUIRE(place.world.system<game::humanoid_reaction_system>().die(hero));
     place.world.step();
@@ -1556,7 +1571,7 @@ TEST_CASE("the pickup hint shows the card of the thing and whether it fits", "[g
     CHECK(hint.fits);
 
     std::vector<game::card_line> card;
-    game::item_card_lines({}, hint.thing, hint.cls, card);
+    game::item_card_lines({}, hint.thing, hint.attribute, card);
     REQUIRE(card.size() >= 3);
     CHECK(card.front().text == "item.helmet_heavy_templar_1");
     CHECK(card.front().fill.value == game::tint_of(game::item_rarity::rare).value);
@@ -1730,7 +1745,7 @@ TEST_CASE("a blast throws lying things away from it, the heavy ones less", "[gam
 TEST_CASE("a fighter's parts and weapon stand in physics as driven bodies that things meet", "[game][drops]") {
     field place;
     const auto fighter = place.world.system<game::fighter_system>().spawn();
-    place.world.system<game::fighter_system>().become(fighter, game::class_kind::warrior);
+    place.world.system<game::fighter_system>().become(fighter, class_named("warrior"));
     place.world.system<ecs::transform_system>().modify(fighter).set_position({40.0F, 200.0F, 24.0F});
     place.run_for(2.0F);
 
@@ -2619,7 +2634,7 @@ TEST_CASE("an archer walking by lying arrows takes them without a key, a warrior
 
     auto& fighters      = place.world.system<game::fighter_system>();
     const auto warrior  = place.taker({0.0F, ground, 0.0F});
-    fighters.become(warrior, game::class_kind::warrior);
+    fighters.become(warrior, class_named("warrior"));
     const uint32 before = place.count_of(warrior, "arrows");
     place.tick();
     CHECK(place.count_of(warrior, "arrows") == before);
@@ -2627,7 +2642,7 @@ TEST_CASE("an archer walking by lying arrows takes them without a key, a warrior
     place.world.system<ecs::transform_system>().modify(warrior).set_position({200.0F, ground, 200.0F});
 
     const auto hero    = place.taker({0.0F, ground, 0.0F});
-    fighters.become(hero, game::class_kind::archer);
+    fighters.become(hero, class_named("archer"));
     const uint32 carried = place.count_of(hero, "arrows");
     place.tick();
     CHECK(place.count_of(hero, "arrows") == carried + 3);
@@ -2646,7 +2661,7 @@ TEST_CASE("an archer running at a lying arrow takes it before the body pushes it
     const vec3f lay = place.world.get<ecs::transform_component>(arrow).get_position();
 
     const auto hero = place.taker({0.0F, ground, 0.0F});
-    place.world.system<game::fighter_system>().become(hero, game::class_kind::archer);
+    place.world.system<game::fighter_system>().become(hero, class_named("archer"));
     const uint32 carried = place.count_of(hero, "arrows");
     place.world.system<game::control_system>().mapper().key(keyboard::keys::W, true);
     float32 pushed = 0.0F;
@@ -2664,7 +2679,7 @@ TEST_CASE("arrows thrown out of the bag lie a moment before walking by takes the
     field place;
     const float32 ground = place.floor_at(0.0F, 0.0F);
     const auto hero      = place.taker({0.0F, ground, 0.0F});
-    place.world.system<game::fighter_system>().become(hero, game::class_kind::archer);
+    place.world.system<game::fighter_system>().become(hero, class_named("archer"));
     place.tick();
     const uint32 carried = place.count_of(hero, "arrows");
 
@@ -2693,7 +2708,7 @@ TEST_CASE("an archer with a brain and an archer with a full bag leave lying arro
 
     auto& fighters      = place.world.system<game::fighter_system>();
     const auto ally     = place.taker({0.0F, ground, 0.0F});
-    fighters.become(ally, game::class_kind::archer);
+    fighters.become(ally, class_named("archer"));
     const uint32 before = place.count_of(ally, "arrows");
     place.world.system<game::brain_system>().grant(ally);
     place.tick();
@@ -2702,7 +2717,7 @@ TEST_CASE("an archer with a brain and an archer with a full bag leave lying arro
     place.world.system<ecs::transform_system>().modify(ally).set_position({200.0F, ground, 200.0F});
 
     const auto full = place.taker({300.0F, ground, 300.0F});
-    fighters.become(full, game::class_kind::archer);
+    fighters.become(full, class_named("archer"));
     auto& outfit    = place.world.system<game::outfit_system>();
     while (place.world.get<game::inventory_component>(full).free_slots() > 0) {
         REQUIRE(outfit.give(full, place.thing("boots_heavy_1")) == 1);

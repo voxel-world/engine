@@ -201,7 +201,7 @@ struct inventory_view final {
     std::array<item_entry, chest_component::slots> chest{};
     std::size_t bag_open   = 0;
     bool chest_shown       = false;
-    class_kind cls         = class_kind::none;
+    attribute_kind attribute = attribute_kind::none;
     int32 health           = 0;
     int32 max_health       = 0;
     float32 damage         = 0.0f;
@@ -274,15 +274,16 @@ struct card_line final {
 
 [[nodiscard]] auto tint_of(item_rarity rarity) -> color;
 
-auto item_card_lines(const hud_skin& skin, const item_entry& shown, class_kind cls, std::vector<card_line>& into)
-    -> void;
+auto item_card_lines(
+    const hud_skin& skin, const item_entry& shown, attribute_kind wearer, std::vector<card_line>& into
+) -> void;
 [[nodiscard]] auto item_card_size(ui::canvas& on, const hud_skin& skin, std::span<const card_line> lines) -> vec2f;
 auto draw_item_card(ui::canvas& on, const hud_skin& skin, std::span<const card_line> lines, vec2f low) -> void;
 
 // см. docs/ui.md#подсказка-подбора
 struct pickup_hint final {
     item_entry thing;
-    class_kind cls = class_kind::none;
+    attribute_kind attribute = attribute_kind::none;
     bool fits      = true;
     bool opens     = false;
     bool shown     = false;

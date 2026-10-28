@@ -79,13 +79,17 @@ arena_app::arena_app(
     if (!effects) {
         log::warn("the effect catalog is refused: {}", effects.error());
     }
-    auto loot = game::loot_catalog::load("assets/data/loot.json", items_);
+    auto classes = game::class_catalog::load("assets/data/classes.json");
+    if (!classes) {
+        log::warn("the class catalog is refused: {}", classes.error());
+    }
+    auto loot = game::loot_catalog::load("assets/data/loot.json", items_, classes ? *classes : game::class_catalog{});
     if (!loot) {
         log::warn("the loot rules are refused: {}", loot.error());
     }
     game::install_systems(
         world, assets_, items_, effects ? std::move(*effects) : game::vfx_catalog{},
-        loot ? std::move(*loot) : game::loot_catalog{}
+        loot ? std::move(*loot) : game::loot_catalog{}, classes ? std::move(*classes) : game::class_catalog{}
     );
     world.system<game::dice_system>().set_seed(arena_seed);
     log::info("the arena rolls its dice from seed {:#x}", arena_seed);
@@ -282,25 +286,10 @@ constexpr std::array<prop_spot, 2> prop_spots{{
     {.prefab = "p_altar", .child = "", .aside = 35.0f, .ahead = 40.0f},
 }};
 
-constexpr std::array<game::class_kind, 2> ally_classes{
-    game::class_kind::warrior,
-    game::class_kind::archer,
-};
-
-auto ally_mind(
-    game::class_kind kind
-) -> game::brain_profile {
-    if (kind == game::class_kind::archer) {
-        return {
-            .behavior = game::brain_behavior::ranged,
-            .skills   = game::archer_skills(),
-        };
-    }
-    return {
-        .behavior      = game::brain_behavior::melee,
-        .charges_heavy = true,
-        .skills        = game::warrior_skills(),
-    };
+auto ally_class(
+    const ecs::world& world, std::size_t index
+) -> const game::class_def& {
+    return world.system<game::fighter_system>().classes().defs()[index];
 }
 
 }  // namespace
@@ -310,16 +299,17 @@ auto arena_app::spawn_allies_() -> void {
     auto& world      = get_engine().get_world();
     auto& fighters   = world.system<game::fighter_system>();
     const auto posts = ground_->ally_posts();
-    for (std::size_t index = 0; index < ally_classes.size() && index < posts.size(); ++index) {
+    const std::size_t count = fighters.classes().defs().size();
+    for (std::size_t index = 0; index < count && index < posts.size(); ++index) {
         const vec2f post = posts[index];
         const auto ally  = fighters.spawn();
         world.system<game::outfit_system>().grant(ally);
         world.modify(ally).with(player_shadow());
         world.system<ecs::transform_system>().modify(ally).set_position({post.x, 500.0f, post.y});
         world.system<game::surface_placement_system>().place(ally, post, 1.0f);
-        fighters.become(ally, ally_classes[index]);
+        fighters.become(ally, ally_class(world, index).kind);
         if (skeletons_think_) {
-            world.system<game::brain_system>().grant(ally, ally_mind(ally_classes[index]));
+            world.system<game::brain_system>().grant(ally, ally_class(world, index).brain);
             world.system<game::brain_system>().follow(ally, player_);
         }
         allies_.push_back(ally);
@@ -336,7 +326,7 @@ auto arena_app::revive_allies_() -> void {
         }
         world.system<game::combat_system>().restore(ally);
         static_cast<void>(world.system<game::humanoid_reaction_system>().revive(ally));
-        world.system<game::outfit_system>().dress_as(ally, ally_classes[index]);
+        world.system<game::outfit_system>().dress_as(ally, ally_class(world, index).kind);
     }
 }
 
@@ -636,7 +626,7 @@ auto arena_app::start_as_(
             brains.grant(skeletons_[index], minds_[index]);
         }
         for (std::size_t index = 0; index < allies_.size(); ++index) {
-            brains.grant(allies_[index], ally_mind(ally_classes[index]));
+            brains.grant(allies_[index], ally_class(world, index).brain);
             brains.follow(allies_[index], player_);
         }
     }
@@ -765,10 +755,10 @@ auto arena_app::draw_overlay_() -> void {
         respawn_player_();
     } else if (chosen == game::menu_choice::quit) {
         get_engine().shutdown();
-    } else if (chosen == game::menu_choice::warrior) {
-        start_as_(game::class_kind::warrior);
-    } else if (chosen == game::menu_choice::archer) {
-        start_as_(game::class_kind::archer);
+    } else if (chosen == game::menu_choice::warrior || chosen == game::menu_choice::archer) {
+        const auto& classes = get_engine().get_world().system<game::fighter_system>().classes();
+        const auto named    = classes.find(chosen == game::menu_choice::warrior ? "warrior" : "archer");
+        start_as_(named.value_or(game::class_kind::none));
     }
 }
 
@@ -1051,7 +1041,7 @@ auto arena_app::handle_key_press(
             }
             for (std::size_t index = 0; index < allies_.size(); ++index) {
                 if (skeletons_think_) {
-                    brains.grant(allies_[index], ally_mind(ally_classes[index]));
+                    brains.grant(allies_[index], ally_class(world, index).brain);
                     brains.follow(allies_[index], player_);
                 } else {
                     brains.revoke(allies_[index]);

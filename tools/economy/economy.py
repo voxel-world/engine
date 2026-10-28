@@ -114,6 +114,13 @@ ARCHER = Klass("archer", "Лучник", ARCHER_SLOTS, {**{s: "leather" for s in
 CLASSES = (WARRIOR, ARCHER)
 
 
+def check_classes(drops: dict) -> None:
+    shipped = list(drops["classes"])
+    modelled = [klass.key for klass in CLASSES]
+    if shipped != modelled:
+        raise ValueError(f"classes.json holds {shipped}, the model knows {modelled}: give each class its Klass")
+
+
 def coins(value: float) -> int:
     return max(1, math.floor(value + 0.5))
 
@@ -328,6 +335,7 @@ def simulate_campaign(gen: dict, drops: dict, pools: dict, klass: Klass, rng: ra
 
 
 def averaged(gen: dict, drops: dict) -> dict[str, dict[int, dict]]:
+    check_classes(drops)
     pools = {tier: pool(gen, tier) for tier in MVP_TIERS}
     out: dict[str, dict[int, dict]] = {}
     for klass in CLASSES:

@@ -19,27 +19,7 @@ auto class_ability_system::ability_of(
     if (own == nullptr || !world_->has<effects_component>(fighter)) {
         return std::nullopt;
     }
-    switch (own->get_kind()) {
-        case class_kind::warrior:
-            return class_ability{
-                .id               = ability_id::fury,
-                .effect           = effect_kind::fury,
-                .cost             = rules_.fury_cost,
-                .seconds          = rules_.fury_seconds,
-                .cooldown_seconds = rules_.fury_cooldown_seconds,
-            };
-        case class_kind::archer:
-            return class_ability{
-                .id               = ability_id::focus,
-                .effect           = effect_kind::focus,
-                .cost             = rules_.focus_cost,
-                .seconds          = rules_.focus_seconds,
-                .cooldown_seconds = rules_.focus_cooldown_seconds,
-            };
-        case class_kind::none:
-            break;
-    }
-    return std::nullopt;
+    return world_->system<fighter_system>().classes().get(own->get_kind()).ability;
 }
 
 // см. docs/ENGINE.md#временные-эффекты
@@ -62,12 +42,6 @@ auto class_ability_system::use_class_ability(
     return true;
 }
 
-auto class_ability_system::cooldown_of(
-    effect_kind kind
-) const -> float32 {
-    return kind == effect_kind::fury ? rules_.fury_cooldown_seconds : rules_.focus_cooldown_seconds;
-}
-
 auto class_ability_system::update(
     float32
 ) -> void {
@@ -78,12 +52,11 @@ auto class_ability_system::update(
         if (vigor != nullptr && vigor->is_spent()) {
             effects.stop(ent);
         }
-        for (const effect_kind kind : {effect_kind::fury, effect_kind::focus}) {
-            if (held.has_ended(kind)) {
-                static_cast<void>(
-                    resources.pay(ent, ability_slot::class_ability, 0.0f, cooldown_of(kind))
-                );
-            }
+        const auto ability = ability_of(ent);
+        if (ability && held.has_ended(ability->effect)) {
+            static_cast<void>(resources.pay(
+                ent, ability_def_of(ability->id).slot, 0.0f, ability->cooldown_seconds
+            ));
         }
     });
 

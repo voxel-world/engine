@@ -23,6 +23,7 @@ export import :abilities;
 export import :spawn.surface_placement;
 export import :spawn.fighter;
 export import :brain;
+export import :classes;
 export import :vfx;
 export import :hud.showcase;
 export import :hud;
@@ -35,7 +36,7 @@ export namespace vw::game {
 // см. docs/ENGINE.md#игра
 auto install_systems(
     ecs::world& world, asset::asset_storage& assets, item_catalog items = {}, vfx_catalog effects = {},
-    loot_catalog loot = {}
+    loot_catalog loot = {}, class_catalog classes = {}
 ) -> void;
 
 }  // namespace vw::game

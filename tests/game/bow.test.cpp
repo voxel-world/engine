@@ -14,6 +14,21 @@ using keyboard::keys;
 
 namespace {
 
+auto classes_of_game() -> const game::class_catalog& {
+    static const game::class_catalog loaded = [] {
+        auto read = game::class_catalog::load(std::string{VW_ASSET_DIR} + "/data/classes.json");
+        REQUIRE(read.has_value());
+        return std::move(*read);
+    }();
+    return loaded;
+}
+
+auto class_named(std::string_view id) -> game::class_kind {
+    const auto found = classes_of_game().find(id);
+    REQUIRE(found.has_value());
+    return *found;
+}
+
 constexpr int32 units_per_voxel = 8;
 constexpr float32 tick_seconds  = 1.0F / 60.0F;
 
@@ -41,9 +56,9 @@ struct archer {
                     assets.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
                 }
             }
-            game::install_systems(world, assets, std::move(*items));
+            game::install_systems(world, assets, std::move(*items), {}, {}, classes_of_game());
         } else {
-            game::install_systems(world, assets);
+            game::install_systems(world, assets, {}, {}, {}, classes_of_game());
         }
         start_streaming_();
 
@@ -55,7 +70,7 @@ struct archer {
         settle_();
         if (with_bag) {
             world.system<game::outfit_system>().grant(player);
-            world.system<game::fighter_system>().become(player, game::class_kind::archer);
+            world.system<game::fighter_system>().become(player, class_named("archer"));
         } else {
             world.system<game::fighter_system>().arm(player, game::loadout::bow);
         }

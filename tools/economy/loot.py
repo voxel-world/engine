@@ -10,7 +10,8 @@ BOSS_TABLE = [{"gear": [0, 80, 20], "count": 2}, {"item": "clot"}]
 def load() -> dict:
     loot = json.loads((DATA / "loot.json").read_text(encoding="utf-8"))
     items = json.loads((DATA / "items.json").read_text(encoding="utf-8"))
-    return {"loot": loot, "items": items}
+    classes = json.loads((DATA / "classes.json").read_text(encoding="utf-8"))
+    return {"loot": loot, "items": items, "classes": classes["classes"]}
 
 
 def source(origin: str, who: str, tier: int, arms: str = "none") -> dict:

@@ -15,6 +15,21 @@ using keyboard::keys;
 
 namespace {
 
+auto classes_of_game() -> const game::class_catalog& {
+    static const game::class_catalog loaded = [] {
+        auto read = game::class_catalog::load(std::string{VW_ASSET_DIR} + "/data/classes.json");
+        REQUIRE(read.has_value());
+        return std::move(*read);
+    }();
+    return loaded;
+}
+
+auto class_named(std::string_view id) -> game::class_kind {
+    const auto found = classes_of_game().find(id);
+    REQUIRE(found.has_value());
+    return *found;
+}
+
 constexpr int32 units_per_voxel = 8;
 constexpr float32 tick_seconds  = 1.0F / 60.0F;
 
@@ -34,7 +49,7 @@ struct fencer {
         assets.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
         assets.load_prefab("p_bow", asset::asset_ref{"prefabs/p_bow.vox"});
         assets.load_prefab("p_arrow", asset::asset_ref{"prefabs/p_arrow.vox"});
-        game::install_systems(world, assets);
+        game::install_systems(world, assets, {}, {}, {}, classes_of_game());
         start_streaming_();
 
         player = world.system<game::fighter_system>().spawn();
@@ -1774,9 +1789,9 @@ TEST_CASE("a class sets arms, armour, poise, dodge and resource at once", "[game
     REQUIRE(f.state().cls() == game::class_kind::none);
     REQUIRE_FALSE(f.world.has<game::resource_component>(f.player));
 
-    fighters.become(f.player, game::class_kind::warrior);
+    fighters.become(f.player, class_named("warrior"));
     f.run_for(0.2F);
-    REQUIRE(f.state().cls() == game::class_kind::warrior);
+    REQUIRE(f.state().cls() == class_named("warrior"));
     REQUIRE(f.state().hands().has_weapon());
     REQUIRE(f.state().hands().has_shield());
     REQUIRE(f.world.get<game::combat_stats_component>(f.player).armor == 28.0F);
@@ -1788,7 +1803,7 @@ TEST_CASE("a class sets arms, armour, poise, dodge and resource at once", "[game
     REQUIRE(f.state().dodge().is_dashing());
     f.run_for(1.0F);
 
-    fighters.become(f.player, game::class_kind::archer);
+    fighters.become(f.player, class_named("archer"));
     f.run_for(0.2F);
     REQUIRE(f.state().hands().has_bow());
     REQUIRE_FALSE(f.state().hands().has_shield());
@@ -1804,7 +1819,7 @@ TEST_CASE("a class sets arms, armour, poise, dodge and resource at once", "[game
 TEST_CASE("rage comes from blows landed, blocked and taken, and leaks away out of a fight", "[game][resource]") {
     duel d{false};
     without_luck(d);
-    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::warrior);
+    d.f.world.system<game::fighter_system>().become(d.f.player, class_named("warrior"));
     const auto skeleton = undead_ahead(d, 60.0F);
     auto& combat        = d.f.world.system<game::combat_system>();
     const auto rage     = [&] { return d.f.state().resource().get_value(); };
@@ -1836,7 +1851,7 @@ TEST_CASE("rage comes from blows landed, blocked and taken, and leaks away out o
 
 TEST_CASE("an ability costs its resource, starts its cooldown and is refused without either", "[game][resource]") {
     duel d{false};
-    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::warrior);
+    d.f.world.system<game::fighter_system>().become(d.f.player, class_named("warrior"));
     auto& resources = d.f.world.system<game::resource_system>();
     d.f.run_for(0.3F);
 
@@ -1873,7 +1888,7 @@ TEST_CASE("an ability costs its resource, starts its cooldown and is refused wit
 TEST_CASE("energy starts full, comes back by itself and stalls when the archer is wounded", "[game][resource]") {
     duel d{false};
     without_luck(d);
-    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::archer);
+    d.f.world.system<game::fighter_system>().become(d.f.player, class_named("archer"));
     auto& resources     = d.f.world.system<game::resource_system>();
     auto& combat        = d.f.world.system<game::combat_system>();
     const auto skeleton = undead_ahead(d, 60.0F);
@@ -1934,7 +1949,7 @@ auto archer(duel& d) -> void {
 // см. docs/ENGINE.md#новые-способности
 TEST_CASE("the shield charge carries the fighter six heights ahead and gives rage", "[game][ability]") {
     duel d{false};
-    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::warrior);
+    d.f.world.system<game::fighter_system>().become(d.f.player, class_named("warrior"));
     d.f.run_for(0.3F);
     const float32 stood_at = along_look(d, d.f.player);
 
@@ -1977,7 +1992,7 @@ TEST_CASE("the shield charge stops at the first fighter it meets and breaks its 
 
 TEST_CASE("the volley looses five arrows at once and costs energy", "[game][ability]") {
     duel d{false};
-    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::archer);
+    d.f.world.system<game::fighter_system>().become(d.f.player, class_named("archer"));
     d.f.run_for(0.3F);
     auto& shots         = d.f.world.system<game::projectile_system>();
     const uint32 before = shots.get_launched_count();
@@ -2055,7 +2070,7 @@ TEST_CASE("the stunning shot looses one heavy arrow, and a rooting blow forbids 
 
 TEST_CASE("the backstep shoots, then rolls five heights back, and no blow lands on the way", "[game][ability]") {
     duel d{false};
-    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::archer);
+    d.f.world.system<game::fighter_system>().become(d.f.player, class_named("archer"));
     d.f.run_for(0.3F);
     const auto skeleton = undead_ahead(d, 30.0F);
     auto& combat        = d.f.world.system<game::combat_system>();
@@ -2369,7 +2384,7 @@ TEST_CASE("a draw asked for in the air and let go before landing is forgotten", 
 TEST_CASE("a shield charge that lands leaves enough rage for the whirl and then the pommel after one more blow", "[game][resource]") {
     duel d{false};
     without_luck(d);
-    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::warrior);
+    d.f.world.system<game::fighter_system>().become(d.f.player, class_named("warrior"));
     static_cast<void>(undead_ahead(d, 45.0F));
     d.f.run_for(0.3F);
 
@@ -2382,7 +2397,7 @@ TEST_CASE("a shield charge that lands leaves enough rage for the whirl and then 
 
 TEST_CASE("a parry feeds twice the rage of a plain block", "[game][resource]") {
     duel d;
-    d.f.world.system<game::fighter_system>().become(d.f.player, game::class_kind::warrior);
+    d.f.world.system<game::fighter_system>().become(d.f.player, class_named("warrior"));
     d.f.world.system<ecs::transform_system>().modify(d.f.player).set_rotation(math::quat_look_y(d.look()));
     const auto skeleton = undead_ahead(d, 60.0F);
     auto& combat        = d.f.world.system<game::combat_system>();

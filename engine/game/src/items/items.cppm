@@ -122,28 +122,8 @@ struct character_rules final {
     uint32 bag_slots            = 8;
 };
 
-inline constexpr std::size_t gear_class_count = 3;
-inline constexpr std::array<std::string_view, gear_class_count> gear_class_names{"none", "warrior", "archer"};
 inline constexpr std::array<std::string_view, held_kind_count> held_names{
     "none", "sword", "shield", "bow",
-};
-
-struct class_gear final {
-    attribute_kind attribute = attribute_kind::none;
-    float32 carry_capacity   = 0.0f;
-    bool gathers_arrows      = false;
-    std::vector<item_kind> holds;
-    std::vector<uint32> kit;
-
-    [[nodiscard]] auto allows(const item_template& kind) const -> bool {
-        if (!kind.is_worn()) {
-            return false;
-        }
-        if (kind.slot != item_slot::weapon && kind.slot != item_slot::offhand) {
-            return true;
-        }
-        return holds.empty() || std::ranges::contains(holds, kind.holds);
-    }
 };
 
 struct item final {
@@ -189,10 +169,6 @@ public:
         return character_;
     }
 
-    [[nodiscard]] auto gear_of(std::size_t class_index) const -> const class_gear& {
-        return gear_[class_index < gear_class_count ? class_index : 0];
-    }
-
     [[nodiscard]] auto highest_rarity(uint32 tier, item_rarity wanted) const -> item_rarity;
     [[nodiscard]] auto roll(
         uint32 kind_index, item_rarity wanted, dice& dice,
@@ -204,7 +180,6 @@ private:
     std::vector<item_template> kinds_;
     item_rules rules_;
     character_rules character_;
-    std::array<class_gear, gear_class_count> gear_;
     std::optional<uint32> arrow_kind_;
 };
 

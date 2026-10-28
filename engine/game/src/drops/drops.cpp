@@ -68,6 +68,7 @@ auto drop_system::update(float32 delta_time) -> void {
 // см. docs/ENGINE.md#подбор-проходом
 auto drop_system::gather_arrows_(float32 delta_time) -> void {
     const item_catalog& items          = world_->system<outfit_system>().catalog();
+    const class_catalog& classes       = world_->system<fighter_system>().classes();
     const std::optional<uint32> arrow = items.arrow_kind();
     gatherers_.clear();
     world_->for_each<inventory_component, outfit_component, class_component, ecs::transform_component>(
@@ -77,7 +78,7 @@ auto drop_system::gather_arrows_(float32 delta_time) -> void {
             if (world_->has<brain_component>(fighter) || (body != nullptr && body->is_dead())) {
                 return;
             }
-            if (items.gear_of(std::to_underlying(cls.get_kind())).gathers_arrows) {
+            if (classes.get(cls.get_kind()).gear.gathers_arrows) {
                 gatherers_.emplace_back(fighter, placed.get_position());
             }
         }
@@ -290,7 +291,7 @@ auto drop_system::roll_(
     looted_.clear();
     loot_.roll(
         source, world_->system<outfit_system>().catalog(),
-        cls != nullptr ? std::size_t{std::to_underlying(cls->get_kind())} : 0,
+        world_->system<fighter_system>().classes().get(cls != nullptr ? cls->get_kind() : class_kind::none),
         world_->system<dice_system>().dice_for(dice_stream::loot), looted_
     );
 }

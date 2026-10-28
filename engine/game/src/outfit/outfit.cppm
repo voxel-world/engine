@@ -9,6 +9,7 @@ import vw.world;
 import :equipment;
 import :items;
 import :spawn.fighter;
+import :classes;
 
 // см. docs/ENGINE.md#сумка-и-надетое
 export namespace vw::game {
@@ -143,6 +144,7 @@ private:
     auto shrink_(inventory_component& bag, std::size_t open) -> void;
     auto top_up_pockets_(outfit_component& outfit, const item& given) const -> uint32;
     auto give_to_bag_(ecs::entity fighter, const item& given, std::optional<std::size_t> into) -> uint32;
+    [[nodiscard]] auto gear_of_(class_kind cls) const -> const class_gear&;
 
     struct pocket_press final {
         ecs::entity fighter;

@@ -1,0 +1,34 @@
+{
+  "classes": {
+    "warrior": {
+      "resource": "rage", "arms": "melee", "dodge": "dash", "steadiness": "steady", "armor": 28, "health": 100,
+      "attribute": "strength", "carry_capacity": 45, "holds": ["sword", "shield"], "kit": ["sword_1", "shield_1"],
+      "ability": { "id": "fury", "effect": "fury", "cost": 50, "seconds": 8, "cooldown_seconds": 30 },
+      "brain": {
+        "behavior": "melee", "charges_heavy": true,
+        "skills": [
+          { "dodges": true, "cue": "heavy_coming" },
+          { "ability": "fury", "cue": "fighting" },
+          { "ability": "charge", "cue": "target_within", "least_range": 80, "most_range": 180 },
+          { "ability": "pommel", "cue": "target_guarding", "most_range": 45, "instead_of_strike": true },
+          { "ability": "whirl", "cue": "crowd_near", "most_range": 45, "crowd": 2, "instead_of_strike": true }
+        ]
+      }
+    },
+    "archer": {
+      "resource": "energy", "arms": "bow", "dodge": "roll", "steadiness": "none", "armor": 17, "health": 100,
+      "attribute": "agility", "carry_capacity": 40, "gathers_arrows": true, "holds": ["bow"], "kit": ["bow_1", "arrows"],
+      "ability": { "id": "focus", "effect": "focus", "cost": 50, "seconds": 6, "cooldown_seconds": 30 },
+      "brain": {
+        "behavior": "ranged",
+        "skills": [
+          { "ability": "backstep", "cue": "enemy_close", "most_range": 70 },
+          { "dodges": true, "cue": "blow_coming" },
+          { "ability": "pin", "cue": "enemy_close", "most_range": 110 },
+          { "ability": "focus", "cue": "fighting" },
+          { "ability": "volley", "cue": "crowd_ahead", "most_range": 450, "crowd": 2, "half_degrees": 20, "instead_of_strike": true }
+        ]
+      }
+    }
+  }
+}

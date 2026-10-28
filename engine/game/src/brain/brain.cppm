@@ -115,39 +115,6 @@ struct brain_profile final {
     [[nodiscard]] auto operator==(const brain_profile&) const -> bool = default;
 };
 
-// см. docs/ENGINE.md#способности-мозга
-inline auto warrior_skills() -> std::vector<brain_skill> {
-    return {
-        {.dodges = true, .cue = skill_cue::heavy_coming},
-        {.ability = ability_id::fury, .cue = skill_cue::fighting},
-        {
-            .ability = ability_id::charge, .cue = skill_cue::target_within, .least_range = 80.0f,
-            .most_range = 180.0f,
-        },
-        {
-            .ability = ability_id::pommel, .cue = skill_cue::target_guarding, .most_range = 45.0f,
-            .instead_of_strike = true,
-        },
-        {
-            .ability = ability_id::whirl, .cue = skill_cue::crowd_near, .most_range = 45.0f, .crowd = 2,
-            .instead_of_strike = true,
-        },
-    };
-}
-
-inline auto archer_skills() -> std::vector<brain_skill> {
-    return {
-        {.ability = ability_id::backstep, .cue = skill_cue::enemy_close, .most_range = 70.0f},
-        {.dodges = true, .cue = skill_cue::blow_coming},
-        {.ability = ability_id::pin, .cue = skill_cue::enemy_close, .most_range = 110.0f},
-        {.ability = ability_id::focus, .cue = skill_cue::fighting},
-        {
-            .ability = ability_id::volley, .cue = skill_cue::crowd_ahead, .most_range = 450.0f, .crowd = 2,
-            .half_degrees = 20.0f, .instead_of_strike = true,
-        },
-    };
-}
-
 // см. docs/ENGINE.md#толпа
 struct brain_crowd final {
     uint32 attackers_per_target = 2;

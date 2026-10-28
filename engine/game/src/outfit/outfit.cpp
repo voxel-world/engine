@@ -528,8 +528,8 @@ auto outfit_system::wear(
         return std::unexpected{wear_refusal::not_worn};
     }
     const auto* own           = world_->try_get<class_component>(fighter);
-    const auto cls            = own != nullptr ? std::to_underlying(own->get_kind()) : std::size_t{0};
-    if (!catalog_.gear_of(cls).allows(kind)) {
+    const auto cls            = own != nullptr ? own->get_kind() : class_kind::none;
+    if (!gear_of_(cls).allows(kind)) {
         return std::unexpected{wear_refusal::not_for_class};
     }
 
@@ -609,6 +609,12 @@ auto outfit_system::take_off(
     return {};
 }
 
+auto outfit_system::gear_of_(
+    class_kind cls
+) const -> const class_gear& {
+    return world_->system<fighter_system>().classes().get(cls).gear;
+}
+
 auto outfit_system::start_as(
     ecs::entity fighter, class_kind cls
 ) -> void {
@@ -617,7 +623,7 @@ auto outfit_system::start_as(
     if (bag == nullptr || outfit == nullptr) {
         return;
     }
-    const class_gear& gear = catalog_.gear_of(std::to_underlying(cls));
+    const class_gear& gear = gear_of_(cls);
 
     for (auto& worn : outfit->worn_) {
         if (worn && !gear.allows(catalog_.kind(worn->kind))) {
@@ -627,7 +633,12 @@ auto outfit_system::start_as(
             worn.reset();
         }
     }
-    for (const uint32 kind_index : gear.kit) {
+    for (const std::string& id : gear.kit) {
+        const auto found = catalog_.find(id);
+        if (!found) {
+            continue;
+        }
+        const uint32 kind_index   = *found;
         const item_template& kind = catalog_.kind(kind_index);
         if (!kind.is_worn()) {
             const uint32 full = std::max(kind.stack, 1U);
@@ -662,7 +673,7 @@ auto outfit_system::dress_as(
     bag->open_count_ = slots_with_(std::nullopt);
     start_as(fighter, cls);
 
-    const class_gear& gear = catalog_.gear_of(std::to_underlying(cls));
+    const class_gear& gear = gear_of_(cls);
     const auto& lines      = catalog_.rules().line_attributes;
     for (std::size_t index = 0; index < catalog_.kinds().size(); ++index) {
         const item_template& kind = catalog_.kinds()[index];
@@ -673,7 +684,8 @@ auto outfit_system::dress_as(
             continue;
         }
         auto& worn = outfit->worn_[std::to_underlying(kind.slot)];
-        if (!worn || (!std::ranges::contains(gear.kit, worn->kind) && catalog_.kind(worn->kind).tier > kind.tier)) {
+        if (!worn || (!std::ranges::contains(gear.kit, catalog_.kind(worn->kind).id) &&
+                      catalog_.kind(worn->kind).tier > kind.tier)) {
             worn = catalog_.plain(static_cast<uint32>(index));
         }
     }
@@ -739,8 +751,7 @@ auto outfit_system::refresh(
         return outfit->worn_[std::to_underlying(slot)];
     };
     const auto* own        = world_->try_get<class_component>(fighter);
-    const std::size_t cls  = own != nullptr ? std::to_underlying(own->get_kind()) : 0;
-    const class_gear& gear = catalog_.gear_of(cls);
+    const class_gear& gear = gear_of_(own != nullptr ? own->get_kind() : class_kind::none);
 
     show_(fighter, *outfit);
 

@@ -17,50 +17,12 @@ import :moves.unarmed;
 import :moves.bow;
 import :combat.rules;
 import :combat.resource;
+import :classes;
 
 // см. docs/ENGINE.md#слои-бойца
 export namespace vw::game {
 
 class fighter_system;
-
-enum class class_kind : uint8 {
-    none,
-    warrior,
-    archer,
-};
-
-// см. docs/ENGINE.md#класс
-struct class_spec final {
-    resource_kind resource = resource_kind::none;
-    loadout arms           = loadout::unarmed;
-    dodge_kind dodge       = dodge_kind::roll;
-    poise steadiness       = poise::none;
-    float32 armor          = 0.0f;
-    int32 health           = 100;
-
-    [[nodiscard]] auto operator==(const class_spec&) const -> bool = default;
-};
-
-struct class_table final {
-    class_spec warrior{
-        .resource   = resource_kind::rage,
-        .arms       = loadout::melee,
-        .dodge      = dodge_kind::dash,
-        .steadiness = poise::steady,
-        .armor      = 28.0f,
-        .health     = 100,
-    };
-    class_spec archer{
-        .resource   = resource_kind::energy,
-        .arms       = loadout::bow,
-        .dodge      = dodge_kind::roll,
-        .steadiness = poise::none,
-        .armor      = 17.0f,
-        .health     = 100,
-    };
-
-    [[nodiscard]] auto operator==(const class_table&) const -> bool = default;
-};
 
 struct class_component final {
     [[nodiscard]] auto get_kind() const -> class_kind {
@@ -268,7 +230,7 @@ class fighter_system final {
 public:
     static constexpr std::string_view system_name = "fighter";
 
-    explicit fighter_system(ecs::world& w);
+    fighter_system(ecs::world& w, class_catalog classes);
 
     auto update(float32 delta_time) -> void;
 
@@ -282,7 +244,7 @@ public:
         return move_sets_;
     }
 
-    [[nodiscard]] auto classes() -> class_table& {
+    [[nodiscard]] auto classes() const -> const class_catalog& {
         return classes_;
     }
 
@@ -290,7 +252,7 @@ private:
     auto give_(ecs::entity fighter, item_kind item, const move_table& moves) -> void;
 
     ecs::world* world_;
-    class_table classes_;
+    class_catalog classes_;
     std::vector<move_set> move_sets_;
 };
 

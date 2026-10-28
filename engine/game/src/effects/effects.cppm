@@ -36,6 +36,7 @@ enum class effect_stack : uint8 {
 
 struct effect_def final {
     effect_kind kind{};
+    std::string_view name;
     effect_stack stack = effect_stack::refresh;
     bool holds_still   = false;
     std::string_view icon;
@@ -44,22 +45,25 @@ struct effect_def final {
 
 // см. docs/ENGINE.md#таблица-эффектов
 inline constexpr auto effect_defs = std::to_array<effect_def>({
-    {.kind = effect_kind::fury, .icon = "icon_fury", .aura = "fury_aura"},
-    {.kind = effect_kind::focus, .icon = "icon_focus", .aura = "focus_aura"},
+    {.kind = effect_kind::fury, .name = "fury", .icon = "icon_fury", .aura = "fury_aura"},
+    {.kind = effect_kind::focus, .name = "focus", .icon = "icon_focus", .aura = "focus_aura"},
     {.kind        = effect_kind::stun,
+     .name        = "stun",
      .stack       = effect_stack::diminish,
      .holds_still = true,
      .icon        = "icon_stun"},
     {.kind        = effect_kind::guard_broken,
+     .name        = "guard_broken",
      .stack       = effect_stack::strongest,
      .holds_still = true,
      .icon        = "icon_stun"},
     {.kind        = effect_kind::parried,
+     .name        = "parried",
      .stack       = effect_stack::strongest,
      .holds_still = true,
      .icon        = "icon_stun"},
-    {.kind = effect_kind::rooted, .stack = effect_stack::strongest},
-    {.kind = effect_kind::untouchable, .stack = effect_stack::strongest},
+    {.kind = effect_kind::rooted, .name = "rooted", .stack = effect_stack::strongest},
+    {.kind = effect_kind::untouchable, .name = "untouchable", .stack = effect_stack::strongest},
 });
 
 inline constexpr std::size_t effect_kind_count = effect_defs.size();

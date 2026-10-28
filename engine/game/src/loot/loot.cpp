@@ -82,7 +82,8 @@ auto read_span(const json::cursor& at, uint32 lowest, uint32 highest, uint32& fr
     return {};
 }
 
-auto read_entry(const json::cursor& from, const item_catalog& items) -> std::expected<loot_entry, std::string> {
+auto read_entry(const json::cursor& from, const item_catalog& items, const class_catalog& classes)
+    -> std::expected<loot_entry, std::string> {
     constexpr std::array<std::string_view, 6> known{
         "chance", "older_chance", "class_chance", "count", "item", "gear",
     };
@@ -109,20 +110,20 @@ auto read_entry(const json::cursor& from, const item_catalog& items) -> std::exp
         made.older_chance = static_cast<float32>(*older);
     }
     if (from["class_chance"].exists()) {
-        const auto classes = from["class_chance"].fields();
-        if (!classes) {
-            return std::unexpected{json::describe(classes.error())};
+        const auto chances = from["class_chance"].fields();
+        if (!chances) {
+            return std::unexpected{json::describe(chances.error())};
         }
-        for (const auto& [name, field] : *classes) {
-            const auto found = std::ranges::find(gear_class_names, name);
-            if (found == gear_class_names.end()) {
+        for (const auto& [name, field] : *chances) {
+            const auto found = classes.find(name);
+            if (!found) {
                 return failure(field, std::format("'{}' is not a class", name));
             }
             const auto chance = field.number();
             if (!chance || *chance < 0.0 || *chance > 1.0) {
                 return failure(field, "a chance from 0 to 1");
             }
-            made.class_chance[static_cast<std::size_t>(found - gear_class_names.begin())] = static_cast<float32>(*chance);
+            made.class_chance.emplace_back(*found, static_cast<float32>(*chance));
         }
     }
     if (const auto count = read_span(from["count"], 1, 9999, made.least, made.most); !count) {
@@ -242,7 +243,7 @@ auto read_rule(const json::cursor& from, std::span<const loot_table> tables) -> 
 
 // см. docs/ENGINE.md#добыча
 auto loot_catalog::parse(
-    std::string_view text, const item_catalog& items
+    std::string_view text, const item_catalog& items, const class_catalog& classes
 ) -> std::expected<loot_catalog, std::string> {
     const auto document = json::parse(text);
     if (!document) {
@@ -284,7 +285,7 @@ auto loot_catalog::parse(
         loot_table table;
         table.id = std::string{id};
         for (const json::cursor& one : *listed) {
-            auto entry = read_entry(one, items);
+            auto entry = read_entry(one, items, classes);
             if (!entry) {
                 return std::unexpected{entry.error()};
             }
@@ -308,13 +309,13 @@ auto loot_catalog::parse(
 }
 
 auto loot_catalog::load(
-    const std::filesystem::path& file, const item_catalog& items
+    const std::filesystem::path& file, const item_catalog& items, const class_catalog& classes
 ) -> std::expected<loot_catalog, std::string> {
     const auto text = read_text_file(file);
     if (!text) {
         return std::unexpected{std::format("cannot open {}", file.generic_string())};
     }
-    return parse(*text, items);
+    return parse(*text, items, classes);
 }
 
 // см. docs/ENGINE.md#правила-выбора
@@ -333,22 +334,22 @@ auto loot_catalog::tables_for(
 }
 
 auto loot_catalog::roll(
-    const loot_source& source, const item_catalog& items, std::size_t wearer_class, dice& dice,
+    const loot_source& source, const item_catalog& items, const class_def& wearer, dice& dice,
     std::vector<item>& into
 ) const -> void {
-    const class_gear* wearer = wearer_class != 0 ? &items.gear_of(wearer_class) : nullptr;
+    const class_gear* gear = wearer.kind != class_kind::none ? &wearer.gear : nullptr;
     std::vector<uint32> chosen;
     tables_for(source, chosen);
     for (const uint32 table : chosen) {
         for (const loot_entry& entry : tables_[table].entries) {
-            const float32 chance = entry.chance_for(wearer_class);
+            const float32 chance = entry.chance_for(wearer.kind);
             if (chance < 1.0f && !dice.chance(chance)) {
                 continue;
             }
             uint32 count = dice.whole(entry.least, entry.most);
             if (entry.gear) {
                 for (; count > 0; --count) {
-                    roll_gear_(entry, source.tier, items, wearer, dice, into);
+                    roll_gear_(entry, source.tier, items, gear, dice, into);
                 }
                 continue;
             }

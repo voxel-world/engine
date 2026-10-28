@@ -24,9 +24,9 @@ auto fighter_tuning::bow() const -> bow_tuning& {
 }
 
 fighter_system::fighter_system(
-    ecs::world& w
+    ecs::world& w, class_catalog classes
 )
-    : world_{&w} {}
+    : world_{&w}, classes_{std::move(classes)} {}
 
 auto fighter_system::spawn(
     const fighter_recipe& recipe
@@ -127,10 +127,10 @@ auto fighter_system::hold(
 auto fighter_system::become(
     ecs::entity fighter, class_kind wanted
 ) -> void {
-    if (!world_->has<fighter_component>(fighter) || wanted == class_kind::none) {
+    const class_def& spec = classes_.get(wanted);
+    if (!world_->has<fighter_component>(fighter) || spec.kind == class_kind::none) {
         return;
     }
-    const class_spec& spec = wanted == class_kind::warrior ? classes_.warrior : classes_.archer;
 
     class_component chosen;
     chosen.kind_ = wanted;

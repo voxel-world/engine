@@ -6,6 +6,7 @@ import vw.core;
 import :dice;
 import :equipment;
 import :items;
+import :classes;
 
 // см. docs/ENGINE.md#добыча
 export namespace vw::game {
@@ -47,10 +48,11 @@ struct loot_entry final {
     bool gear            = false;
     uint32 kind          = 0;
     std::array<float32, item_rarity_count> rarity_weights{1.0f, 0.0f, 0.0f};
-    std::array<std::optional<float32>, gear_class_count> class_chance{};
+    std::vector<std::pair<class_kind, float32>> class_chance;
 
-    [[nodiscard]] auto chance_for(std::size_t wearer_class) const -> float32 {
-        return wearer_class < gear_class_count ? class_chance[wearer_class].value_or(chance) : chance;
+    [[nodiscard]] auto chance_for(class_kind wearer) const -> float32 {
+        const auto found = std::ranges::find(class_chance, wearer, &std::pair<class_kind, float32>::first);
+        return found != class_chance.end() ? found->second : chance;
     }
 };
 
@@ -83,10 +85,12 @@ struct loot_rule final {
 
 class loot_catalog final {
 public:
-    [[nodiscard]] static auto parse(std::string_view text, const item_catalog& items)
-        -> std::expected<loot_catalog, std::string>;
-    [[nodiscard]] static auto load(const std::filesystem::path& file, const item_catalog& items)
-        -> std::expected<loot_catalog, std::string>;
+    [[nodiscard]] static auto parse(
+        std::string_view text, const item_catalog& items, const class_catalog& classes
+    ) -> std::expected<loot_catalog, std::string>;
+    [[nodiscard]] static auto load(
+        const std::filesystem::path& file, const item_catalog& items, const class_catalog& classes
+    ) -> std::expected<loot_catalog, std::string>;
 
     [[nodiscard]] auto tables() const -> std::span<const loot_table> {
         return tables_;
@@ -106,7 +110,7 @@ public:
 
     auto tables_for(const loot_source& source, std::vector<uint32>& chosen) const -> void;
     auto roll(
-        const loot_source& source, const item_catalog& items, std::size_t wearer_class, dice& dice,
+        const loot_source& source, const item_catalog& items, const class_def& wearer, dice& dice,
         std::vector<item>& into
     ) const -> void;
 
