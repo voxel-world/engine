@@ -1833,6 +1833,44 @@ TEST_CASE("a guard turned by a 125 Hz mouse stays on the camera every frame", "[
     CHECK(most < 0.05F);
 }
 
+TEST_CASE("a body walking sideways stays at its angle to the camera under a 125 Hz mouse", "[game][shown]") {
+    const float32 frame   = GENERATE(1.0F / 144.0F, 1.0F / 240.0F);
+    const float32 turning = GENERATE(90.0F, 180.0F, 270.0F);
+    const auto [key, side] = GENERATE(std::pair{keys::D, 90.0F}, std::pair{keys::A, -90.0F});
+    guard_stand s{frame};
+    s.mapper.key(key, true);
+    s.g.run_for(0.5F);
+    REQUIRE_FALSE(s.state.shield().is_guarding());
+
+    constexpr float32 report_seconds = 0.008F;
+    const float32 per_count          = s.mapper.settings().look_degrees_per_count;
+    float64 cursor                   = 0.0;
+    s.mapper.cursor_at(cursor, 0.0);
+    const auto yaw_of = [](const vec3f& along) { return math::degrees(std::atan2(along.x, along.z)); };
+    float32 most      = 0.0F;
+    float32 elapsed   = 0.0F;
+    float32 reported  = 0.0F;
+    while (elapsed < 1.5F) {
+        elapsed += frame;
+        if (elapsed - reported >= report_seconds) {
+            reported += report_seconds * std::floor((elapsed - reported) / report_seconds);
+            cursor = static_cast<float64>(turning * reported / per_count);
+            s.mapper.cursor_at(cursor, 0.0);
+        }
+        s.g.world.update(frame);
+        const mat4f& shown = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
+        const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
+        const float32 lag =
+            std::remainder(yaw_of(s.mapper.peek_frame().look_forward_flat()) + side - yaw_of(ahead), 360.0F);
+        if (elapsed > 0.5F) {
+            most = std::max(most, std::abs(lag));
+        }
+    }
+    s.mapper.key(key, false);
+    INFO("frame " << 1.0F / frame << " Hz, turning " << turning << " deg/s, side " << side << ", most lag " << most);
+    CHECK(most < 0.05F);
+}
+
 namespace {
 
 struct twin_stands {

@@ -73,6 +73,7 @@ private:
     look_sample earlier_;
     look_sample latest_;
     float32 tick_look_ = 0.0f;
+    float32 tick_stride_ = 0.0f;
     float32 turn_weight_         = 0.0f;
     float32 last_behind_degrees_ = 0.0f;
     bool turn_locked_            = false;

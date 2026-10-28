@@ -71,12 +71,17 @@ auto control_system::turn_shown_(
         turn_weight_ = 0.0f;
         return;
     }
-    const vec3f facing     = controller->get_facing_direction();
-    const float32 tick_yaw = math::radians(tick_look_);
-    const vec3f looked{std::sin(tick_yaw), 0.0f, std::cos(tick_yaw)};
+    const vec3f facing   = controller->get_facing_direction();
     const float32 planar = math::length(vec3f{facing.x, 0.0f, facing.z});
-    const bool follows   = controller->get_turn_degrees_per_second() > 0.0f && planar > math::epsilon &&
-        math::dot(vec3f{facing.x, 0.0f, facing.z} / planar, looked) > 0.9999f;
+    const auto faces     = [&](float32 offset) {
+        const float32 yaw = math::radians(tick_look_ + offset);
+        return planar > math::epsilon &&
+            math::dot(vec3f{facing.x, 0.0f, facing.z} / planar, vec3f{std::sin(yaw), 0.0f, std::cos(yaw)}) >
+            0.9999f;
+    };
+    const bool striding  = faces(tick_stride_);
+    const float32 offset = striding ? tick_stride_ : 0.0f;
+    const bool follows   = controller->get_turn_degrees_per_second() > 0.0f && (striding || faces(0.0f));
     const float32 behind = behind_degrees_();
     if (!follows || behind > turn_shown_none_degrees) {
         turn_locked_ = false;
@@ -92,7 +97,7 @@ auto control_system::turn_shown_(
     const mat4f& shown = world_->get<ecs::transform_component>(local_).get_shown_matrix();
     const vec3f facing_shown = (shown * vec3f{0.0f, 0.0f, 1.0f}) - (shown * vec3f{0.0f, 0.0f, 0.0f});
     const float32 apart      = std::remainder(
-        mapper_.peek_frame().look_yaw_degrees - math::degrees(std::atan2(facing_shown.x, facing_shown.z)), 360.0f
+        mapper_.peek_frame().look_yaw_degrees + offset - math::degrees(std::atan2(facing_shown.x, facing_shown.z)), 360.0f
     );
     const float32 turn = math::radians(apart) * turn_weight_;
 
@@ -113,12 +118,16 @@ auto control_system::turn_shown_(
 }
 
 auto control_system::behind_degrees_() const -> float32 {
-    const auto* placed = world_->try_get<ecs::transform_component>(local_);
-    if (placed == nullptr) {
+    const auto* placed     = world_->try_get<ecs::transform_component>(local_);
+    const auto* controller = world_->try_get<ecs::character_controller_component>(local_);
+    if (placed == nullptr || controller == nullptr) {
         return 0.0f;
     }
-    const vec3f ahead = math::rotation_matrix(placed->get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
-    return std::abs(std::remainder(tick_look_ - math::degrees(std::atan2(ahead.x, ahead.z)), 360.0f));
+    const vec3f ahead  = math::rotation_matrix(placed->get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
+    const vec3f facing = controller->get_facing_direction();
+    return std::abs(std::remainder(
+        math::degrees(std::atan2(facing.x, facing.z)) - math::degrees(std::atan2(ahead.x, ahead.z)), 360.0f
+    ));
 }
 
 // см. docs/ENGINE.md#кадр-ввода
@@ -129,6 +138,9 @@ auto control_system::update(float32) -> void {
     look_at_tick_(local);
     last_behind_degrees_ = behind_degrees_();
     tick_look_           = local.look_yaw_degrees;
+    tick_stride_         = std::abs(local.move_forward) + std::abs(local.move_right) > math::epsilon
+                ? math::degrees(std::atan2(local.move_right, local.move_forward))
+                : 0.0f;
     submit(local_, local);
 
     world_->for_each<control_component>([tick](ecs::entity, control_component& input) {
