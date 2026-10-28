@@ -42,7 +42,7 @@ struct piece final {
     bool is_boot = false;
 };
 
-constexpr std::array<piece, 44> pieces{{
+constexpr std::array<piece, 52> pieces{{
     {"p_humanoid/m_head.voxm", "p_helmet_medium_hood_1/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_medium_arming_1/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_medium_hunter_1/m_root.voxm"},
@@ -53,7 +53,11 @@ constexpr std::array<piece, 44> pieces{{
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_spartan_1/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_norman_1/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_kettle_1/m_root.voxm"},
-    {"p_humanoid/m_body.voxm", "p_chestplate_medium_1/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_hood_1/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_arming_1/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_hunter_1/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_bandit_1/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_wolf_1/m_root.voxm"},
     {"p_humanoid/m_body.voxm", "p_chestplate_heavy_templar_1/m_root.voxm"},
     {"p_humanoid/m_body.voxm", "p_chestplate_heavy_boar_1/m_root.voxm"},
     {"p_humanoid/m_body.voxm", "p_chestplate_heavy_spartan_1/m_root.voxm"},
@@ -75,7 +79,11 @@ constexpr std::array<piece, 44> pieces{{
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_spartan_2/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_norman_2/m_root.voxm"},
     {"p_humanoid/m_head.voxm", "p_helmet_heavy_kettle_2/m_root.voxm"},
-    {"p_humanoid/m_body.voxm", "p_chestplate_medium_2/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_hood_2/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_arming_2/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_hunter_2/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_bandit_2/m_root.voxm"},
+    {"p_humanoid/m_body.voxm", "p_chestplate_medium_wolf_2/m_root.voxm"},
     {"p_humanoid/m_body.voxm", "p_chestplate_heavy_templar_2/m_root.voxm"},
     {"p_humanoid/m_body.voxm", "p_chestplate_heavy_boar_2/m_root.voxm"},
     {"p_humanoid/m_body.voxm", "p_chestplate_heavy_spartan_2/m_root.voxm"},

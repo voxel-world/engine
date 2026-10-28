@@ -214,7 +214,7 @@ TEST_CASE("any class wears armour of any line, but only its own weapons", "[game
 
     CHECK(stand.put_on("helmet_heavy_templar_1").has_value());
     CHECK(stand.stats().armor == 5.0F);
-    CHECK(stand.put_on("chestplate_medium_1").has_value());
+    CHECK(stand.put_on("chestplate_medium_hood_1").has_value());
     CHECK(stand.stats().armor == 12.0F);
 
     const auto blade = stand.put_on("sword_1");

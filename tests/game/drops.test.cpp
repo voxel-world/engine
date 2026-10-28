@@ -2602,9 +2602,9 @@ TEST_CASE("the weight of the armour worn picks a roll or a dash", "[game][drops]
         return state.dodge().is_dashing();
     };
     CHECK_FALSE(dashes_in({}));
-    CHECK_FALSE(dashes_in({"chestplate_medium_1", "helmet_heavy_templar_1"}));
+    CHECK_FALSE(dashes_in({"chestplate_medium_hood_1", "helmet_heavy_templar_1"}));
     CHECK(dashes_in({"chestplate_heavy_templar_1"}));
-    CHECK(dashes_in({"chestplate_medium_1", "helmet_heavy_templar_1", "boots_heavy_1"}));
+    CHECK(dashes_in({"chestplate_medium_hood_1", "helmet_heavy_templar_1", "boots_heavy_1"}));
 }
 
 // см. docs/ENGINE.md#подбор-проходом
