@@ -525,6 +525,46 @@ auto arena_app::update(
     float32 delta_time
 ) -> void {
     auto& world = get_engine().get_world();
+
+    day_night_.tick(delta_time, get_engine().get_renderer());
+    ground_->build_some();
+    if (ground_->is_built() && !ground_staffed_) {
+        staff_ground_();
+    }
+    if (ground_->is_built() && !props_placed_) {
+        place_props_();
+    }
+    refill_quivers_();
+
+    if (is_player_placed_()) {
+        auto& control = world.system<game::control_system>();
+        auto& mapper  = control.mapper();
+        // см. docs/ENGINE.md#взгляд-для-показа
+        camera_controller_.update(
+            player_, control.shown_look_yaw_degrees(), control.shown_look_pitch_degrees(),
+            mapper.take_zoom(),
+            game::fighter_view{world, player_}.bow().is_aiming(), delta_time
+        );
+        mapper.aim_from(get_engine().get_camera().get_position());
+        mapper.focus_on(
+            world.system<game::interaction_system>().focus_of(player_, mapper.peek_frame())
+        );
+
+        // см. docs/ENGINE.md#отдача
+        const float32 shake = world.system<game::impact_system>().shake_of(player_);
+        if (shake > 0.0f) {
+            constexpr float32 sideways_rate = 61.0f;
+            constexpr float32 upward_rate   = 47.0f;
+            auto& view = get_engine().get_camera();
+            shake_clock_ += delta_time;
+            view.set_position(
+                view.get_position() +
+                view.get_right() * (std::sin(shake_clock_ * sideways_rate) * shake) +
+                view.get_up() * (std::cos(shake_clock_ * upward_rate) * shake)
+            );
+        }
+    }
+
     game::remember_blows(world, player_, ui_memory_, delta_time);
     ui_refusal_left_ = std::max(ui_refusal_left_ - delta_time, 0.0f);
     ui_spin_degrees_ = std::fmod(ui_spin_degrees_ + (delta_time * 60.0f), 360.0f);
@@ -737,48 +777,9 @@ auto arena_app::draw_overlay_() -> void {
 }
 
 auto arena_app::render(
-    float delta_time
+    float
 ) -> void {
     auto& world = get_engine().get_world();
-
-    day_night_.tick(delta_time, get_engine().get_renderer());
-    ground_->build_some();
-    if (ground_->is_built() && !ground_staffed_) {
-        staff_ground_();
-    }
-    if (ground_->is_built() && !props_placed_) {
-        place_props_();
-    }
-    refill_quivers_();
-
-    if (is_player_placed_()) {
-        auto& control = world.system<game::control_system>();
-        auto& mapper  = control.mapper();
-        // см. docs/ENGINE.md#взгляд-для-показа
-        camera_controller_.update(
-            player_, control.shown_look_yaw_degrees(), control.shown_look_pitch_degrees(),
-            mapper.take_zoom(),
-            game::fighter_view{world, player_}.bow().is_aiming(), delta_time
-        );
-        mapper.aim_from(get_engine().get_camera().get_position());
-        mapper.focus_on(
-            world.system<game::interaction_system>().focus_of(player_, mapper.peek_frame())
-        );
-
-        // см. docs/ENGINE.md#отдача
-        const float32 shake = world.system<game::impact_system>().shake_of(player_);
-        if (shake > 0.0f) {
-            constexpr float32 sideways_rate = 61.0f;
-            constexpr float32 upward_rate   = 47.0f;
-            auto& view = get_engine().get_camera();
-            shake_clock_ += delta_time;
-            view.set_position(
-                view.get_position() +
-                view.get_right() * (std::sin(shake_clock_ * sideways_rate) * shake) +
-                view.get_up() * (std::cos(shake_clock_ * upward_rate) * shake)
-            );
-        }
-    }
 
     if (show_colliders_) {
         auto& renderer = get_engine().get_renderer();
