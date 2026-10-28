@@ -44,7 +44,7 @@ auto floor_div(float32 value, float32 step) -> int32 {
 
 grass_renderer::grass_renderer(
     vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples, const grass_pipeline_layouts& layouts,
+    vk::SampleCountFlagBits samples, const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage, model_occupancy_buffer& model_volumes
 )
     : context_(&context)
@@ -111,7 +111,7 @@ grass_renderer::~grass_renderer() {
 
 auto grass_renderer::create_pipeline_(
     vk::RenderPass render_pass, vk::SampleCountFlagBits samples,
-    const grass_pipeline_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
+    const lit_pass_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
 ) -> void {
     const std::array<vk::DescriptorSetLayout, 7> set_layouts{
         layouts.uniform, set_layout_, layouts.shadow, layouts.lights, layouts.palette,
@@ -495,7 +495,7 @@ auto grass_renderer::prepare(
 }
 
 auto grass_renderer::draw(
-    vk::CommandBuffer cmd, uint32 frame, const grass_bound_sets& sets
+    vk::CommandBuffer cmd, uint32 frame, const lit_pass_sets& sets
 ) -> void {
     if (commands_.empty()) {
         return;

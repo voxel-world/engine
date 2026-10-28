@@ -18,7 +18,7 @@ constexpr uint32 vertices_per_cube  = 36;
 
 particle_renderer::particle_renderer(
     vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples, const particle_pipeline_layouts& layouts,
+    vk::SampleCountFlagBits samples, const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage
 )
     : context_(&context)
@@ -68,7 +68,7 @@ particle_renderer::~particle_renderer() {
 
 auto particle_renderer::create_pipeline_(
     vk::RenderPass render_pass, vk::SampleCountFlagBits samples,
-    const particle_pipeline_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
+    const lit_pass_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
 ) -> void {
     const std::array<vk::DescriptorSetLayout, 7> set_layouts{
         layouts.uniform, set_layout_, layouts.shadow, layouts.lights, layouts.palette,
@@ -202,7 +202,7 @@ auto particle_renderer::prepare(
 }
 
 auto particle_renderer::draw(
-    vk::CommandBuffer cmd, uint32 frame, const particle_bound_sets& sets
+    vk::CommandBuffer cmd, uint32 frame, const lit_pass_sets& sets
 ) -> void {
     if (stats_.instances == 0) {
         return;

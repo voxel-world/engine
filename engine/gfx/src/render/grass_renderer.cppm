@@ -14,6 +14,7 @@ import vw.world;
 import :camera;
 import :resource;
 import :render.vulkan_context;
+import :render.lit_pass;
 import :renderer.settings;
 import vulkan;
 
@@ -44,30 +45,12 @@ struct grass_stats {
     uint32 chunks    = 0;
 };
 
-struct grass_pipeline_layouts {
-    vk::DescriptorSetLayout uniform;
-    vk::DescriptorSetLayout shadow;
-    vk::DescriptorSetLayout lights;
-    vk::DescriptorSetLayout palette;
-    vk::DescriptorSetLayout occupancy;
-    vk::DescriptorSetLayout light_cache;
-};
-
-struct grass_bound_sets {
-    vk::DescriptorSet uniform;
-    vk::DescriptorSet shadow;
-    vk::DescriptorSet lights;
-    vk::DescriptorSet palette;
-    vk::DescriptorSet occupancy;
-    vk::DescriptorSet light_cache;
-};
-
 // см. docs/rendering.md#трава
 class grass_renderer {
 public:
     grass_renderer(
         vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::RenderPass render_pass,
-        vk::SampleCountFlagBits samples, const grass_pipeline_layouts& layouts,
+        vk::SampleCountFlagBits samples, const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage,
         model_occupancy_buffer& model_volumes
     );
@@ -81,7 +64,7 @@ public:
     auto prepare(ecs::world& world, const camera& camera, const grass_settings& settings,
                  const wind_settings& wind, float32 wind_time, uint32 frame)
         -> void;
-    auto draw(vk::CommandBuffer cmd, uint32 frame, const grass_bound_sets& sets) -> void;
+    auto draw(vk::CommandBuffer cmd, uint32 frame, const lit_pass_sets& sets) -> void;
 
     [[nodiscard]] auto get_stats() const -> const grass_stats& {
         return stats_;
@@ -113,7 +96,7 @@ private:
 
     auto create_pipeline_(
         vk::RenderPass render_pass, vk::SampleCountFlagBits samples,
-        const grass_pipeline_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
+        const lit_pass_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
     ) -> void;
     auto refresh_chunk_(
         ecs::world& world, const ecs::world_grid& grid, vec3i coord, const ecs::chunk& c,

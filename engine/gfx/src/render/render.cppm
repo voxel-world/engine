@@ -6,6 +6,7 @@ export import :render.frame_probe;
 export import :render.shadow_map;
 export import :render.cull_pipeline;
 export import :render.occluder_pass;
+export import :render.lit_pass;
 export import :render.grass;
 export import :render.post_process;
 export import :render.sprite_renderer;

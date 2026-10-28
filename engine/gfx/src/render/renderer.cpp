@@ -127,7 +127,7 @@ renderer::renderer(
 
     grass_ = std::make_unique<grass_renderer>(
         *context_, descriptor_pool_, render_pass_, msaa_samples_,
-        grass_pipeline_layouts{
+        lit_pass_layouts{
             .uniform = uniform_descriptor_set_layout_,
             .shadow  = shadow_descriptor_set_layout_,
             .lights  = point_lights_descriptor_set_layout_,
@@ -140,7 +140,7 @@ renderer::renderer(
 
     particles_ = std::make_unique<particle_renderer>(
         *context_, descriptor_pool_, render_pass_, msaa_samples_,
-        particle_pipeline_layouts{
+        lit_pass_layouts{
             .uniform     = uniform_descriptor_set_layout_,
             .shadow      = shadow_descriptor_set_layout_,
             .lights      = point_lights_descriptor_set_layout_,
@@ -2345,7 +2345,7 @@ auto renderer::render_world(
     if (current_render_mode_ == render_mode::lit && !counts_overdraw) {
         grass_->draw(
             command_buffers_[current_frame_], current_frame_,
-            grass_bound_sets{
+            lit_pass_sets{
                 .uniform = descriptor_sets_[current_frame_],
                 .shadow  = shadow_map_descriptor_sets_[current_frame_],
                 .lights  = point_lights_descriptor_set,
@@ -2358,7 +2358,7 @@ auto renderer::render_world(
 
         particles_->draw(
             command_buffers_[current_frame_], current_frame_,
-            particle_bound_sets{
+            lit_pass_sets{
                 .uniform     = descriptor_sets_[current_frame_],
                 .shadow      = shadow_map_descriptor_sets_[current_frame_],
                 .lights      = point_lights_descriptor_set,

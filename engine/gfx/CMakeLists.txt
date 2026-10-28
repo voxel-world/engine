@@ -43,6 +43,7 @@ target_sources(vw_gfx
             src/render/shadow_map.cppm
             src/render/cull_pipeline.cppm
             src/render/occluder_pass.cppm
+            src/render/lit_pass.cppm
             src/render/grass_renderer.cppm
             src/render/post_process.cppm
             src/render/sprite_renderer.cppm
