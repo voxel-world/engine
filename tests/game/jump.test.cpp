@@ -851,14 +851,24 @@ TEST_CASE("the stance steps pick a clip by the side the body moves to", "[game][
 
 TEST_CASE("a hit on the shield plays the recoil only while guarding", "[game][guard]") {
     guard_stand s;
-    auto& shields = s.g.world.system<game::shield_moves_system>();
+    auto& combat = s.g.world.system<game::combat_system>();
+    auto recipe  = game::skeleton_recipe;
+    recipe.body  = "p_humanoid";
+    recipe.arms  = game::loadout::unarmed;
+    const auto skeleton = s.g.world.system<game::fighter_system>().spawn(recipe);
+    s.g.world.modify(skeleton).without<game::brain_component>();
+    const vec3f at = s.g.world.get<ecs::transform_component>(s.g.player).get_position();
+    s.g.world.system<ecs::transform_system>().modify(skeleton).set_position(at + s.look() * 60.0F);
 
-    REQUIRE_FALSE(shields.take_hit(s.g.player));
+    REQUIRE(combat.land({.attacker = skeleton, .target = s.g.player}).result != game::blow_result::blocked);
+    s.g.next_tick();
+    s.g.next_tick();
     REQUIRE(s.state.shield().get_blocked_hits() == 0);
 
     s.mapper.button(mouse::buttons::RIGHT, true);
-    s.g.run_for(0.2F);
-    REQUIRE(shields.take_hit(s.g.player));
+    s.g.run_for(0.4F);
+    REQUIRE(combat.land({.attacker = skeleton, .target = s.g.player}).result == game::blow_result::blocked);
+    s.g.next_tick();
     s.g.next_tick();
     REQUIRE(s.action_state() == "block_impact");
     REQUIRE(s.state.shield().get_blocked_hits() == 1);

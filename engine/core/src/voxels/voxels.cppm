@@ -62,11 +62,6 @@ struct voxel_span {
     }
 };
 
-enum class voxel_surface : uint8 {
-    invisible,
-    opaque,
-};
-
 struct voxel_material {
     color clr = colors::empty;
 
@@ -77,7 +72,6 @@ struct voxel_desc {
     voxel id;
     std::string_view name;
     voxel_material material;
-    voxel_surface surface = voxel_surface::opaque;
 };
 
 struct voxel_group {
@@ -96,7 +90,6 @@ struct voxel_type {
     voxel id;
     std::string_view name;
     voxel_material material;
-    voxel_surface surface = voxel_surface::invisible;
 };
 
 class voxel_registry {

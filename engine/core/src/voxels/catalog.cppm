@@ -34,7 +34,7 @@ inline constexpr std::array groups = {
 export namespace vw {
 
 inline constexpr std::array default_voxel_catalog = {
-    voxel_desc{voxels::air, "air", {}, voxel_surface::invisible},
+    voxel_desc{voxels::air, "air", {}},
     voxel_desc{voxels::blue[0], "blue_0", {colors::blue_0}},
     voxel_desc{voxels::blue[1], "blue_1", {colors::blue_1}},
     voxel_desc{voxels::blue[2], "blue_2", {colors::blue_2}},

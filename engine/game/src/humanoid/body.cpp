@@ -235,16 +235,6 @@ auto humanoid_reaction_system::flinch(
     return true;
 }
 
-auto humanoid_reaction_system::take_hit(
-    ecs::entity fighter
-) -> bool {
-    const auto* dodge = world_->try_get<dodge_component>(fighter);
-    if (dodge != nullptr && dodge->is_invulnerable()) {
-        return false;
-    }
-    return stagger(fighter);
-}
-
 // см. docs/ENGINE.md#тело-погибшего
 auto humanoid_reaction_system::die(
     ecs::entity fighter

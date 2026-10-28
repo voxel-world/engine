@@ -72,7 +72,6 @@ public:
     auto grant(ecs::entity fighter, const move_table& moves = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
 
-    auto take_hit(ecs::entity fighter) -> bool;
     auto break_guard(ecs::entity fighter) -> bool;
 
     [[nodiscard]] auto tuning() -> shield_tuning& {

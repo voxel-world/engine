@@ -531,7 +531,7 @@ TEST_CASE("a hit staggers: it drops what the hands did and locks the body", "[ga
     f.ticks_until([&] { return f.state().sword().is_charging(); });
     REQUIRE(f.state().sword().is_charging());
 
-    REQUIRE(f.world.system<game::humanoid_reaction_system>().take_hit(f.player));
+    REQUIRE(f.world.system<game::humanoid_reaction_system>().stagger(f.player));
     f.tick();
     f.tick();
     REQUIRE(f.state().body().get_staggers() == 1);
@@ -559,19 +559,6 @@ TEST_CASE("a hit staggers: it drops what the hands did and locks the body", "[ga
     REQUIRE(f.state().sword().get_swing_count() == swings + 1);
 }
 
-TEST_CASE("a dodge's invulnerable frames shrug a hit off", "[game][blow]") {
-    fencer f;
-    f.mapper().key(keys::LEFT_CONTROL, true);
-    f.tick();
-    f.mapper().key(keys::LEFT_CONTROL, false);
-    f.ticks_until([&] { return f.state().dodge().is_invulnerable(); });
-    REQUIRE(f.state().dodge().is_invulnerable());
-
-    REQUIRE_FALSE(f.world.system<game::humanoid_reaction_system>().take_hit(f.player));
-    f.tick();
-    REQUIRE(f.state().body().get_staggers() == 0);
-}
-
 TEST_CASE("the guard breaks only while it is up", "[game][blow]") {
     fencer f;
     REQUIRE_FALSE(f.world.system<game::shield_moves_system>().break_guard(f.player));
@@ -596,7 +583,7 @@ TEST_CASE("the dead stay locked until revived", "[game][blow]") {
     f.tick();
     f.tick();
     REQUIRE(f.state().body().is_dead());
-    REQUIRE_FALSE(f.world.system<game::humanoid_reaction_system>().take_hit(f.player));
+    REQUIRE_FALSE(f.world.system<game::humanoid_reaction_system>().stagger(f.player));
 
     f.mapper().key(keys::W, true);
     f.mapper().button(mouse::buttons::RIGHT, true);
@@ -859,6 +846,23 @@ TEST_CASE("a light blow does not break the stride of a steady fighter, a heavy o
     REQUIRE(heavy.result == game::blow_result::staggered);
     d.f.run_for(0.05F);
     REQUIRE(d.f.state().body().is_body_locked());
+}
+
+TEST_CASE("a dodge's invulnerable frames shrug a hit off", "[game][blow]") {
+    duel d;
+    const auto skeleton = undead_ahead(d, 60.0F);
+    d.f.mapper().key(keys::LEFT_CONTROL, true);
+    d.f.tick();
+    d.f.mapper().key(keys::LEFT_CONTROL, false);
+    d.f.ticks_until([&] { return d.f.state().dodge().is_invulnerable(); });
+    REQUIRE(d.f.state().dodge().is_invulnerable());
+
+    const auto shrugged = d.f.world.system<game::combat_system>().land(
+        {.attacker = skeleton, .target = d.f.player, .power = game::strike_power::heavy}
+    );
+    REQUIRE(shrugged.result == game::blow_result::ignored);
+    d.f.tick();
+    REQUIRE(d.f.state().body().get_staggers() == 0);
 }
 
 TEST_CASE("a zone changes the damage of an arrow and never of a blade", "[game][combat]") {

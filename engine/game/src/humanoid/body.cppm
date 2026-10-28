@@ -363,7 +363,6 @@ public:
         ecs::entity fighter, float32 stun_seconds = 0.0f, stagger_kind kind = stagger_kind::hit
     ) -> bool;
     auto flinch(ecs::entity fighter) -> bool;
-    auto take_hit(ecs::entity fighter) -> bool;
     auto die(ecs::entity fighter) -> bool;
     auto revive(ecs::entity fighter) -> bool;
     auto freeze(ecs::entity fighter, float32 seconds) -> void;

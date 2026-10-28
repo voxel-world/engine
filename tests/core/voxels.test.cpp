@@ -35,13 +35,6 @@ TEST_CASE("value zero is empty and nothing else is", "[voxels]") {
     REQUIRE(voxels::blue[0].value >= 1);
 }
 
-TEST_CASE("air draws nothing", "[voxels]") {
-    const voxel_registry registry;
-
-    REQUIRE(registry.get(voxels::air).surface == voxel_surface::invisible);
-    REQUIRE(registry.get(voxels::green[4]).surface == voxel_surface::opaque);
-}
-
 TEST_CASE("names are unique and resolve back to their voxel", "[voxels]") {
     const voxel_registry registry;
 

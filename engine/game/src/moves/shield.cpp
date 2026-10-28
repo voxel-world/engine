@@ -31,18 +31,6 @@ auto shield_moves_system::revoke(
     world_->system<ecs::animation_fsm_system>().modify(fighter).set_parameter("block", 0.0f);
 }
 
-auto shield_moves_system::take_hit(
-    ecs::entity fighter
-) -> bool {
-    auto* state = world_->try_get<shield_moves_component>(fighter);
-    if (state == nullptr || !state->guarding_) {
-        return false;
-    }
-    ++state->blocked_hits_;
-    world_->system<ecs::animation_fsm_system>().modify(fighter).fire_trigger("block_impact");
-    return true;
-}
-
 // см. docs/ENGINE.md#удар-по-персонажу-и-смерть
 auto shield_moves_system::break_guard(
     ecs::entity fighter
