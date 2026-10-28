@@ -153,8 +153,6 @@ enum class menu_choice : uint8 {
     language,
     respawn,
     quit,
-    warrior,
-    archer,
 };
 
 struct menu_words final {
@@ -172,14 +170,13 @@ struct menu_words final {
 // см. docs/ui.md#выбор-класса
 struct class_choice_words final {
     std::string_view title;
-    std::string_view warrior;
-    std::string_view archer;
+    std::span<const std::string_view> classes;
 };
 
 [[nodiscard]] auto draw_class_choice(
     ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
     const class_choice_words& words
-) -> menu_choice;
+) -> std::optional<std::size_t>;
 
 // см. docs/ui.md#экран-смерти
 struct death_words final {

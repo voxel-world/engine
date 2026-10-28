@@ -714,15 +714,21 @@ auto arena_app::draw_overlay_() -> void {
     }
     auto chosen = game::menu_choice::none;
     if (overlay_ == overlay_kind::class_choice) {
-        chosen = game::draw_class_choice(
+        const auto& classes = get_engine().get_world().system<game::fighter_system>().classes();
+        class_words_.clear();
+        for (const game::class_def& one : classes.defs()) {
+            class_words_.push_back(ui_words_.get(std::format("class.{}", one.id)));
+        }
+        const auto picked = game::draw_class_choice(
             ui_canvas_, skin, ui_buttons_, input,
-            {
-                .title   = ui_words_.get("start.title"),
-                .warrior = ui_words_.get("class.warrior"),
-                .archer  = ui_words_.get("class.archer"),
-            }
+            {.title = ui_words_.get("start.title"), .classes = class_words_}
         );
-    } else if (overlay_ == overlay_kind::death) {
+        if (picked) {
+            start_as_(classes.defs()[*picked].kind);
+        }
+        return;
+    }
+    if (overlay_ == overlay_kind::death) {
         chosen = game::draw_death_screen(
             ui_canvas_, skin, ui_buttons_, input,
             {
@@ -755,10 +761,6 @@ auto arena_app::draw_overlay_() -> void {
         respawn_player_();
     } else if (chosen == game::menu_choice::quit) {
         get_engine().shutdown();
-    } else if (chosen == game::menu_choice::warrior || chosen == game::menu_choice::archer) {
-        const auto& classes = get_engine().get_world().system<game::fighter_system>().classes();
-        const auto named    = classes.find(chosen == game::menu_choice::warrior ? "warrior" : "archer");
-        start_as_(named.value_or(game::class_kind::none));
     }
 }
 

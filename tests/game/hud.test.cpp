@@ -464,12 +464,13 @@ TEST_CASE("the game menu resumes, switches the language or quits", "[game][hud]"
 }
 
 // см. docs/ui.md#выбор-класса
-TEST_CASE("the class choice offers the warrior and the archer and nothing else", "[game][hud]") {
+TEST_CASE("the class choice offers one button per class, in the order given", "[game][hud]") {
     std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
     const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     const auto atlas = *ui::atlas::parse(layout);
     const game::hud_skin skin{.atlas = &atlas};
-    const game::class_choice_words words{.title = "Choose", .warrior = "Warrior", .archer = "Archer"};
+    const std::array<std::string_view, 3> names{"Warrior", "Archer", "Mage"};
+    const game::class_choice_words words{.title = "Choose", .classes = names};
     constexpr vec2f nowhere{-50.0F, -50.0F};
 
     ui::menu buttons;
@@ -479,10 +480,11 @@ TEST_CASE("the class choice offers the warrior and the archer and nothing else",
         return game::draw_class_choice(canvas, skin, buttons, input, words);
     };
 
-    CHECK(pass({.pointer = nowhere}) == game::menu_choice::none);
-    CHECK(pass({.pointer = nowhere, .accept = true}) == game::menu_choice::warrior);
-    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::archer);
-    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::warrior);
+    CHECK_FALSE(pass({.pointer = nowhere}).has_value());
+    CHECK(pass({.pointer = nowhere, .accept = true}) == 0);
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == 1);
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == 2);
+    CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == 0);
 }
 
 // см. docs/ui.md#эффекты-на-панели

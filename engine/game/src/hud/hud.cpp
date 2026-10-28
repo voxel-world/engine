@@ -363,15 +363,13 @@ auto draw_damage_numbers(
 
 namespace {
 
-using menu_row = std::pair<std::string_view, menu_choice>;
-
 auto button_column(
     ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
-    const ui::rect& within, float32 drop, std::span<const menu_row> rows, uint8 opacity = 255
-) -> menu_choice {
+    const ui::rect& within, float32 drop, std::span<const std::string_view> rows, uint8 opacity = 255
+) -> std::optional<std::size_t> {
     const float32 unit = on.shown().units(1.0f);
     const bool listens = opacity == 255;
-    menu_choice chosen = menu_choice::none;
+    std::optional<std::size_t> chosen;
     buttons.begin(input);
     for (std::size_t index = 0; index < rows.size(); ++index) {
         const float32 down = drop + (static_cast<float32>(index) * (button_height + button_gap));
@@ -380,9 +378,9 @@ auto button_column(
             {0.0f, down * unit}
         );
         const ui::item_state state = listens ? buttons.item(at) : ui::item_state{.focused = index == 0};
-        ui::draw_button(on, *skin.atlas, skin.glyphs, at, rows[index].first, state, opacity);
+        ui::draw_button(on, *skin.atlas, skin.glyphs, at, rows[index], state, opacity);
         if (state.chosen) {
-            chosen = rows[index].second;
+            chosen = index;
         }
     }
     buttons.end();
@@ -410,11 +408,8 @@ auto draw_game_menu(
         on.sprite(*veil, {{0.0f, 0.0f}, screen.extent});
     }
 
-    const std::array<menu_row, 3> rows{{
-        {words.resume, menu_choice::resume},
-        {words.language, menu_choice::language},
-        {words.quit, menu_choice::quit},
-    }};
+    const std::array<std::string_view, 3> rows{words.resume, words.language, words.quit};
+    constexpr std::array<menu_choice, 3> choices{menu_choice::resume, menu_choice::language, menu_choice::quit};
     const float32 height  = (menu_pad * 2.0f) + menu_title + column_height(rows.size());
     const ui::rect window = screen.place(ui::anchor::centre, {menu_width, height});
     if (const auto* panel = skin.atlas->find("panel")) {
@@ -426,16 +421,17 @@ auto draw_game_menu(
         const ui::rect head{window.low, {window.high.x, window.low.y + ((menu_pad + menu_title) * unit)}};
         on.text(*skin.glyphs, words.title, ui::place_in(head, ui::anchor::centre, size, {0.0f, 2.0f * unit}).low, style);
     }
-    return button_column(on, skin, buttons, input, window, menu_pad + menu_title, rows);
+    const auto picked = button_column(on, skin, buttons, input, window, menu_pad + menu_title, rows);
+    return picked ? choices[*picked] : menu_choice::none;
 }
 
 // см. docs/ui.md#выбор-класса
 auto draw_class_choice(
     ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
     const class_choice_words& words
-) -> menu_choice {
+) -> std::optional<std::size_t> {
     if (skin.atlas == nullptr) {
-        return menu_choice::none;
+        return std::nullopt;
     }
     const ui::screen& screen = on.shown();
     const float32 unit       = screen.units(1.0f);
@@ -443,10 +439,7 @@ auto draw_class_choice(
         on.sprite(*veil, {{0.0f, 0.0f}, screen.extent});
     }
 
-    const std::array<menu_row, 2> rows{{
-        {words.warrior, menu_choice::warrior},
-        {words.archer, menu_choice::archer},
-    }};
+    const std::span<const std::string_view> rows = words.classes;
     const float32 height  = (menu_pad * 2.0f) + menu_title + column_height(rows.size());
     const ui::rect window = screen.place(ui::anchor::centre, {menu_width, height});
     if (const auto* panel = skin.atlas->find("panel")) {
@@ -478,10 +471,8 @@ auto draw_death_screen(
         on.sprite(*veil, {{0.0f, 0.0f}, screen.extent}, color{255, 255, 255, alpha});
     }
 
-    const std::array<menu_row, 2> rows{{
-        {words.respawn, menu_choice::respawn},
-        {words.quit, menu_choice::quit},
-    }};
+    const std::array<std::string_view, 2> rows{words.respawn, words.quit};
+    constexpr std::array<menu_choice, 2> choices{menu_choice::respawn, menu_choice::quit};
     const ui::rect column = screen.place(
         ui::anchor::centre, {menu_width, column_height(rows.size())}, {0.0f, death_buttons_drop}
     );
@@ -495,7 +486,8 @@ auto draw_death_screen(
         const ui::rect head{{0.0f, column.low.y - (death_title_gap * unit) - size.y}, {screen.extent.x, column.low.y - (death_title_gap * unit)}};
         on.text(*skin.glyphs, words.title, ui::place_in(head, ui::anchor::centre, size).low, style);
     }
-    return button_column(on, skin, buttons, input, column, 0.0f, rows, alpha);
+    const auto picked = button_column(on, skin, buttons, input, column, 0.0f, rows, alpha);
+    return picked ? choices[*picked] : menu_choice::none;
 }
 
 // см. docs/ui.md#прицел
