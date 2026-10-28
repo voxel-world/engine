@@ -1,7 +1,3 @@
-module;
-
-#include <imgui.h>
-
 module vw.sculptor;
 
 import std;
@@ -256,20 +252,7 @@ auto editor_busy_reason(const app_state& state) -> std::string_view {
     if (state.paste.active()) {
         return "a paste is being placed; confirm or cancel it in the editor";
     }
-    if (ImGui::IsAnyMouseDown()) {
-        return "a mouse button is held in the editor; try again in a moment";
-    }
-    if (ImGui::IsAnyItemActive()) {
-        return "a field is being edited in the editor; try again in a moment";
-    }
-
-    constexpr ImGuiPopupFlags any_popup =
-        ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
-    if (!state.ui.startup_modal_open &&
-        ImGui::IsPopupOpen(static_cast<const char*>(nullptr), any_popup)) {
-        return "a dialog is open in the editor; close it first";
-    }
-    return {};
+    return state.activity.busy_reason;
 }
 
 auto when_idle(const editor_bindings& bindings, tool_body body) -> tool_body {

@@ -444,6 +444,10 @@ struct server_status {
 
 }  // namespace mcp
 
+struct editor_activity {
+    std::string_view busy_reason;
+};
+
 struct app_state {
     static constexpr std::string_view asset_root_name = VW_SCULPTOR_ASSET_ROOT;
 
@@ -465,6 +469,7 @@ struct app_state {
     socket_state sockets;
     fitting_state fitting;
     mcp::server_status mcp;
+    editor_activity activity;
 
     [[nodiscard]] auto edited_node() const -> const std::string& {
         if (!ctx.stack.empty() && !ctx.stack.back().node_name.empty()) {

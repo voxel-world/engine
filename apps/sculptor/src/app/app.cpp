@@ -260,6 +260,16 @@ auto app::render(
         update_title_();
     }
 
+    // см. docs/mcp.md#инструменты
+    constexpr ImGuiPopupFlags any_popup = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
+    const bool dialog_open =
+        !state_.ui.startup_modal_open && ImGui::IsPopupOpen(static_cast<const char*>(nullptr), any_popup);
+    state_.activity.busy_reason =
+        ImGui::IsAnyMouseDown()    ? "a mouse button is held in the editor; try again in a moment"
+        : ImGui::IsAnyItemActive() ? "a field is being edited in the editor; try again in a moment"
+        : dialog_open              ? "a dialog is open in the editor; close it first"
+                                   : std::string_view{};
+
 #if 0
     ImGui::Begin("Shadow Map Debug");
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
