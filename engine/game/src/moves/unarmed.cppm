@@ -6,6 +6,7 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 import :combat.strike;
+import :moves.table;
 
 // см. docs/ENGINE.md#без-оружия
 export namespace vw::game {
@@ -80,6 +81,7 @@ public:
 
     auto grant(ecs::entity fighter) -> void;
     auto revoke(ecs::entity fighter) -> void;
+    [[nodiscard]] auto as_move_set() -> move_set;
 
     [[nodiscard]] auto tuning() -> unarmed_tuning& {
         return tuning_;

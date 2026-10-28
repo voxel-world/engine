@@ -47,7 +47,7 @@ auto abilities_of(
     const auto* kit = w.try_get<fighter_component>(fighter);
     if (kit != nullptr && kit->get_loadout() == loadout::melee) {
         const auto* sword          = w.try_get<sword_moves_component>(fighter);
-        const move_table moves     = sword != nullptr ? sword->get_moves() : move_table{};
+        const sword_table moves    = sword != nullptr ? sword->get_moves() : sword_table{};
         const sword_tuning& tuning = w.system<sword_moves_system>().tuning();
         if (moves.whirls) {
             hold(ability_slot::first, "whirl", tuning.whirl_cost);
@@ -58,13 +58,13 @@ auto abilities_of(
         const auto* hands  = w.try_get<equipment_component>(fighter);
         const auto* shield = w.try_get<shield_moves_component>(fighter);
         if (hands != nullptr && hands->get_item_entity(hand_side::left).is_valid() &&
-            (shield == nullptr || shield->get_moves().shield_charges)) {
+            (shield == nullptr || shield->get_moves().charges)) {
             const float32 gain = w.system<shield_moves_system>().tuning().charge_gain;
             hold(ability_slot::third, "charge", -gain);
         }
     } else if (kit != nullptr && kit->get_loadout() == loadout::bow) {
         const auto* bow = w.try_get<bow_moves_component>(fighter);
-        if (bow == nullptr || bow->get_moves().bow_abilities) {
+        if (bow == nullptr || bow->get_moves().abilities) {
             const auto& bows         = w.system<bow_moves_system>();
             const bow_tuning& tuning = bows.tuning();
             const auto arrows        = bows.arrows_left(fighter);

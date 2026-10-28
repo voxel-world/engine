@@ -42,7 +42,7 @@ bow_moves_system::bow_moves_system(
     : world_{&w}, assets_{&assets} {}
 
 auto bow_moves_system::grant(
-    ecs::entity fighter, const move_table& moves
+    ecs::entity fighter, const bow_table& moves
 ) -> void {
     if (!world_->has<bow_moves_component>(fighter)) {
         world_->modify(fighter).with<bow_moves_component>();
@@ -59,6 +59,15 @@ auto bow_moves_system::revoke(
     unnock_(fighter);
     world_->modify(fighter).without<bow_moves_component>();
     world_->system<ecs::animation_fsm_system>().modify(fighter).set_parameter("bow_state", 0.0f);
+}
+
+auto bow_moves_system::as_move_set() -> move_set {
+    return {
+        .item   = item_kind::bow,
+        .arms   = loadout::bow,
+        .grant  = [this](ecs::entity fighter, const move_table& moves) { grant(fighter, moves.bow); },
+        .revoke = [this](ecs::entity fighter) { revoke(fighter); },
+    };
 }
 
 auto bow_moves_system::rest_(
@@ -525,7 +534,7 @@ auto bow_moves_system::update(
             const auto& frame  = input.get_frame();
             const auto& layers = world_->get<ecs::animation_player_component>(ent);
             const float32 remembered = bodies.tuning().input_buffer_seconds;
-            if (state.moves_.bow_abilities) {
+            if (state.moves_.abilities) {
                 if (frame.was_pressed(input_action::ability_1)) {
                     state.volley_buffered_ = remembered;
                 }

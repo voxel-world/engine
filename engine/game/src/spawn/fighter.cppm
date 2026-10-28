@@ -23,12 +23,6 @@ export namespace vw::game {
 
 class fighter_system;
 
-enum class loadout : uint8 {
-    unarmed,
-    melee,
-    bow,
-};
-
 enum class class_kind : uint8 {
     none,
     warrior,
@@ -85,9 +79,6 @@ struct fighter_recipe final {
     bool dodges           = true;
     faction side          = faction::players;
     int32 health          = 100;
-    float32 shield_block  = 30.0f;
-    float32 shield_guard  = 120.0f;
-    bool parries          = true;
     move_table moves;
     combat_stats_component stats{
         .weapon_damage  = 10.0f,
@@ -113,9 +104,6 @@ inline constexpr fighter_recipe skeleton_recipe{
     .dodges = false,
     .side   = faction::undead,
     .health = 40,
-    .shield_block = 8.0f,
-    .shield_guard = 40.0f,
-    .parries = false,
     .moves  = skeleton_moves,
     .stats  = {
         .weapon_damage  = 26.0f,
@@ -136,7 +124,6 @@ inline constexpr fighter_recipe skeleton_archer_recipe{
     .dodges = false,
     .side   = faction::undead,
     .health = 32,
-    .parries = false,
     .moves  = skeleton_moves,
     .stats  = {
         .weapon_damage  = 10.0f,
@@ -180,10 +167,7 @@ private:
     loot_rank rank_ = loot_rank::common;
     float32 mass_   = 60.0f;
 
-    loadout loadout_      = loadout::unarmed;
-    float32 shield_block_ = 0.0f;
-    float32 shield_guard_ = 0.0f;
-    bool parries_         = true;
+    loadout loadout_ = loadout::unarmed;
     move_table moves_;
 };
 
@@ -290,17 +274,20 @@ public:
 
     [[nodiscard]] auto spawn(const fighter_recipe& recipe = {}) -> ecs::entity;
     auto arm(ecs::entity fighter, loadout wanted) -> void;
-    auto give(ecs::entity fighter, item_kind item) -> void;
     auto hold(ecs::entity fighter, const held_kit& kit) -> void;
     auto become(ecs::entity fighter, class_kind wanted) -> void;
+    auto add_move_set(move_set set) -> void;
 
     [[nodiscard]] auto classes() -> class_table& {
         return classes_;
     }
 
 private:
+    auto give_(ecs::entity fighter, item_kind item, const move_table& moves) -> void;
+
     ecs::world* world_;
     class_table classes_;
+    std::vector<move_set> move_sets_;
 };
 
 }  // namespace vw::game

@@ -13,22 +13,38 @@ shield_moves_system::shield_moves_system(
     : world_{&w} {}
 
 auto shield_moves_system::grant(
-    ecs::entity fighter, const move_table& moves
+    ecs::entity fighter, const shield_table& moves
 ) -> void {
     if (!world_->has<shield_moves_component>(fighter)) {
         world_->modify(fighter).with<shield_moves_component>();
     }
     world_->get<shield_moves_component>(fighter).moves_ = moves;
+    world_->system<combat_system>().shield(fighter, moves.block, moves.guard, moves.parries);
+    if (const auto* hands = world_->try_get<equipment_component>(fighter)) {
+        const ecs::entity plate = hands->get_item_entity(hand_side::left);
+        world_->modify(plate).with(hurtbox_component{fighter, body_zone::shield, hurtbox_shape::authored});
+        world_->system<strike_system>().fit(plate, fighter);
+    }
 }
 
 auto shield_moves_system::revoke(
     ecs::entity fighter
 ) -> void {
+    world_->system<combat_system>().unshield(fighter);
     if (!world_->has<shield_moves_component>(fighter)) {
         return;
     }
     world_->modify(fighter).without<shield_moves_component>();
     world_->system<ecs::animation_fsm_system>().modify(fighter).set_parameter("block", 0.0f);
+}
+
+auto shield_moves_system::as_move_set() -> move_set {
+    return {
+        .item   = item_kind::shield,
+        .arms   = loadout::melee,
+        .grant  = [this](ecs::entity fighter, const move_table& moves) { grant(fighter, moves.shield); },
+        .revoke = [this](ecs::entity fighter) { revoke(fighter); },
+    };
 }
 
 // см. docs/ENGINE.md#удар-по-персонажу-и-смерть
@@ -79,7 +95,7 @@ auto shield_moves_system::update(
                 }
             }
             const auto& frame = input.get_frame();
-            if (frame.was_pressed(input_action::ability_3) && state.moves_.shield_charges) {
+            if (frame.was_pressed(input_action::ability_3) && state.moves_.charges) {
                 state.charge_buffered_ = bodies.tuning().input_buffer_seconds;
             }
             if (body.is_frozen()) {

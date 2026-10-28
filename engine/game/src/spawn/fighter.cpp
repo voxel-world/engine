@@ -49,10 +49,7 @@ auto fighter_system::spawn(
     world_->system<combat_system>().enlist(fighter, recipe.side, recipe.health, recipe.stats);
     {
         auto& made         = world_->get<fighter_component>(fighter);
-        made.shield_block_ = recipe.shield_block;
-        made.shield_guard_ = recipe.shield_guard;
         made.moves_        = recipe.moves;
-        made.parries_      = recipe.parries;
         made.innards_      = recipe.innards;
         made.kind_         = std::string{recipe.kind};
         made.rank_         = recipe.rank;
@@ -66,66 +63,39 @@ auto fighter_system::spawn(
     return fighter;
 }
 
-auto fighter_system::give(
-    ecs::entity fighter, item_kind item
+auto fighter_system::add_move_set(
+    move_set set
 ) -> void {
-    if (!world_->system<equipment_system>().hold(fighter, item)) {
+    move_sets_.push_back(std::move(set));
+}
+
+auto fighter_system::give_(
+    ecs::entity fighter, item_kind item, const move_table& moves
+) -> void {
+    const auto set = std::ranges::find(move_sets_, item, &move_set::item);
+    if (set == move_sets_.end()) {
         return;
     }
-    const auto* made      = world_->try_get<fighter_component>(fighter);
-    const move_table moves = made != nullptr ? made->moves_ : move_table{};
-    const auto& hands = world_->get<equipment_component>(fighter);
-    switch (item) {
-        case item_kind::sword:
-            world_->system<sword_moves_system>().grant(fighter, moves);
-            world_->system<strike_system>().fit(hands.get_item_entity(hand_side::right), fighter);
-            break;
-        case item_kind::shield:
-            world_->system<shield_moves_system>().grant(fighter, moves);
-            if (const auto* armed = world_->try_get<fighter_component>(fighter)) {
-                world_->system<combat_system>().shield(
-                    fighter, armed->shield_block_, armed->shield_guard_, armed->parries_
-                );
-            }
-            world_->modify(hands.get_item_entity(hand_side::left))
-                .with(hurtbox_component{fighter, body_zone::shield, hurtbox_shape::authored});
-            world_->system<strike_system>().fit(hands.get_item_entity(hand_side::left), fighter);
-            break;
-        case item_kind::bow:
-            world_->system<bow_moves_system>().grant(fighter, moves);
-            break;
-        case item_kind::none:
-            break;
+    if (item != item_kind::none && !world_->system<equipment_system>().hold(fighter, item)) {
+        return;
     }
+    set->grant(fighter, moves);
 }
 
 auto fighter_system::arm(
     ecs::entity fighter, loadout wanted
 ) -> void {
-    if (!world_->has<humanoid_component>(fighter) || !world_->has<fighter_component>(fighter)) {
-        return;
-    }
-
-    world_->system<sword_moves_system>().revoke(fighter);
-    world_->system<shield_moves_system>().revoke(fighter);
-    world_->system<combat_system>().unshield(fighter);
-    world_->system<bow_moves_system>().revoke(fighter);
-    world_->system<unarmed_moves_system>().revoke(fighter);
-    world_->system<equipment_system>().put_away(fighter);
-
+    held_kit kit;
     if (wanted == loadout::melee) {
-        give(fighter, item_kind::sword);
-        give(fighter, item_kind::shield);
+        kit.weapon  = item_kind::sword;
+        kit.offhand = item_kind::shield;
     } else if (wanted == loadout::bow) {
-        give(fighter, item_kind::bow);
-    } else {
-        world_->system<unarmed_moves_system>().grant(fighter);
+        kit.weapon = item_kind::bow;
     }
-
-    world_->get<fighter_component>(fighter).loadout_ = wanted;
+    hold(fighter, kit);
 }
 
-// см. docs/ENGINE.md#числа-из-вещей
+// см. docs/ENGINE.md#наборы-приёмов
 auto fighter_system::hold(
     ecs::entity fighter, const held_kit& kit
 ) -> void {
@@ -133,32 +103,24 @@ auto fighter_system::hold(
         return;
     }
 
-    world_->system<sword_moves_system>().revoke(fighter);
-    world_->system<shield_moves_system>().revoke(fighter);
-    world_->system<combat_system>().unshield(fighter);
-    world_->system<bow_moves_system>().revoke(fighter);
-    world_->system<unarmed_moves_system>().revoke(fighter);
+    for (const move_set& set : move_sets_) {
+        set.revoke(fighter);
+    }
     world_->system<equipment_system>().put_away(fighter);
 
-    give(fighter, kit.weapon);
-    give(fighter, kit.offhand);
-    if (kit.offhand == item_kind::shield && kit.block_durability > 0.0f) {
-        world_->system<combat_system>().shield(
-            fighter, kit.block_threshold, kit.block_durability,
-            world_->get<fighter_component>(fighter).parries_
-        );
+    auto& made       = world_->get<fighter_component>(fighter);
+    move_table moves = made.moves_;
+    if (kit.block_durability > 0.0f) {
+        moves.shield.block = kit.block_threshold;
+        moves.shield.guard = kit.block_durability;
     }
-    if (kit.weapon == item_kind::none) {
-        world_->system<unarmed_moves_system>().grant(fighter);
+    give_(fighter, kit.weapon, moves);
+    if (kit.offhand != item_kind::none) {
+        give_(fighter, kit.offhand, moves);
     }
 
-    loadout held = loadout::unarmed;
-    if (kit.weapon == item_kind::sword) {
-        held = loadout::melee;
-    } else if (kit.weapon == item_kind::bow) {
-        held = loadout::bow;
-    }
-    world_->get<fighter_component>(fighter).loadout_ = held;
+    const auto held = std::ranges::find(move_sets_, kit.weapon, &move_set::item);
+    made.loadout_   = held != move_sets_.end() ? held->arms : loadout::unarmed;
 }
 
 // см. docs/ENGINE.md#класс

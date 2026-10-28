@@ -147,7 +147,7 @@ struct sword_moves_component final {
         return attack_facing_;
     }
 
-    [[nodiscard]] auto get_moves() const -> const move_table& {
+    [[nodiscard]] auto get_moves() const -> const sword_table& {
         return moves_;
     }
 
@@ -158,7 +158,7 @@ struct sword_moves_component final {
 private:
     friend class sword_moves_system;
 
-    move_table moves_;
+    sword_table moves_;
     vec3f attack_facing_{0.0f, 0.0f, 0.0f};
     float32 heavy_buffered_      = -1.0f;
     float32 swing_seconds_       = 0.0f;
@@ -204,8 +204,9 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    auto grant(ecs::entity fighter, const move_table& moves = {}) -> void;
+    auto grant(ecs::entity fighter, const sword_table& moves = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
+    [[nodiscard]] auto as_move_set() -> move_set;
 
     [[nodiscard]] auto tuning() -> sword_tuning& {
         return tuning_;

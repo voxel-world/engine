@@ -43,14 +43,14 @@ struct shield_moves_component final {
         return guard_breaks_;
     }
 
-    [[nodiscard]] auto get_moves() const -> const move_table& {
+    [[nodiscard]] auto get_moves() const -> const shield_table& {
         return moves_;
     }
 
 private:
     friend class shield_moves_system;
 
-    move_table moves_;
+    shield_table moves_;
     vec3f charge_facing_{0.0f, 0.0f, 1.0f};
     float32 charge_buffered_ = -1.0f;
     float32 charge_elapsed_  = 0.0f;
@@ -69,8 +69,9 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    auto grant(ecs::entity fighter, const move_table& moves = {}) -> void;
+    auto grant(ecs::entity fighter, const shield_table& moves = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
+    [[nodiscard]] auto as_move_set() -> move_set;
 
     auto break_guard(ecs::entity fighter) -> bool;
 

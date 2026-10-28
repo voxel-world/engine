@@ -61,12 +61,24 @@ sword_moves_system::sword_moves_system(
     : world_{&w} {}
 
 auto sword_moves_system::grant(
-    ecs::entity fighter, const move_table& moves
+    ecs::entity fighter, const sword_table& moves
 ) -> void {
     if (!world_->has<sword_moves_component>(fighter)) {
         world_->modify(fighter).with<sword_moves_component>();
     }
     world_->get<sword_moves_component>(fighter).moves_ = moves;
+    if (const auto* hands = world_->try_get<equipment_component>(fighter)) {
+        world_->system<strike_system>().fit(hands->get_item_entity(hand_side::right), fighter);
+    }
+}
+
+auto sword_moves_system::as_move_set() -> move_set {
+    return {
+        .item   = item_kind::sword,
+        .arms   = loadout::melee,
+        .grant  = [this](ecs::entity fighter, const move_table& moves) { grant(fighter, moves.sword); },
+        .revoke = [this](ecs::entity fighter) { revoke(fighter); },
+    };
 }
 
 auto sword_moves_system::revoke(

@@ -36,6 +36,12 @@ auto install_systems(
     world.add_system<impact_system>(ecs::tick_stage::after_engine);
     world.add_system<resource_system>(ecs::tick_stage::after_engine);
     world.add_system<vfx_system>(ecs::tick_stage::after_engine, std::move(effects));
+
+    auto& fighters = world.system<fighter_system>();
+    fighters.add_move_set(world.system<sword_moves_system>().as_move_set());
+    fighters.add_move_set(world.system<shield_moves_system>().as_move_set());
+    fighters.add_move_set(world.system<bow_moves_system>().as_move_set());
+    fighters.add_move_set(world.system<unarmed_moves_system>().as_move_set());
 }
 
 }  // namespace vw::game

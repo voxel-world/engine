@@ -49,6 +49,15 @@ auto unarmed_moves_system::revoke(
     }
 }
 
+auto unarmed_moves_system::as_move_set() -> move_set {
+    return {
+        .item   = item_kind::none,
+        .arms   = loadout::unarmed,
+        .grant  = [this](ecs::entity fighter, const move_table&) { grant(fighter); },
+        .revoke = [this](ecs::entity fighter) { revoke(fighter); },
+    };
+}
+
 auto unarmed_moves_system::end_swing_(
     unarmed_moves_component& state
 ) -> void {
