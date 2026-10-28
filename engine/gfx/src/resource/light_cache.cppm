@@ -79,7 +79,7 @@ public:
 
     light_cache(
         vulkan_context& context, vk::DescriptorPool descriptor_pool,
-        vk::DescriptorSetLayout occupancy_layout
+        vk::DescriptorSetLayout occupancy_layout, const voxel_registry& voxels
     );
     ~light_cache();
 

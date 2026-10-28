@@ -90,7 +90,7 @@ auto window_origin(vec3i centre_voxel, int32 cascade) -> vec3i {
 
 light_cache::light_cache(
     vulkan_context& context, vk::DescriptorPool descriptor_pool,
-    vk::DescriptorSetLayout occupancy_layout
+    vk::DescriptorSetLayout occupancy_layout, const voxel_registry& voxels
 )
     : context_{&context}
     , descriptor_pool_{descriptor_pool}
@@ -117,7 +117,7 @@ light_cache::light_cache(
     chosen_.reserve(most_bricks_a_frame);
     source_entries_.reserve(most_sources_a_frame);
 
-    for (const voxel_type& type : default_voxel_registry().all()) {
+    for (const voxel_type& type : voxels.all()) {
         tint_of_voxel_[type.id.value] = packed_tint_of(type.material.clr);
     }
 
