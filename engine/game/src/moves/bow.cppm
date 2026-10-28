@@ -176,6 +176,8 @@ public:
     auto grant(ecs::entity fighter, const move_table& moves = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
 
+    [[nodiscard]] auto arrows_left(ecs::entity fighter) const -> std::optional<uint32>;
+
     [[nodiscard]] auto tuning() -> bow_tuning& {
         return tuning_;
     }
@@ -214,7 +216,6 @@ private:
     auto unnock_(ecs::entity fighter) const -> void;
     auto loose_(ecs::entity fighter) const -> void;
     auto shoot_(ecs::entity fighter, float32 yaw_degrees, const strike_weight& weight) -> void;
-    [[nodiscard]] auto arrows_left_(ecs::entity fighter) const -> std::optional<uint32>;
     [[nodiscard]] auto has_arrows_(ecs::entity fighter, uint32 wanted) const -> bool;
     auto take_arrows_(ecs::entity fighter, uint32 wanted) const -> uint32;
     [[nodiscard]] auto arrow_left_behind_() const -> std::optional<uint32>;

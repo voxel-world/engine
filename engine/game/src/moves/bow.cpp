@@ -193,7 +193,7 @@ auto bow_moves_system::shoot_(
 }
 
 // см. docs/ENGINE.md#расход-стрел
-auto bow_moves_system::arrows_left_(
+auto bow_moves_system::arrows_left(
     ecs::entity fighter
 ) const -> std::optional<uint32> {
     const auto* outfit = world_->try_system<outfit_system>();
@@ -210,14 +210,14 @@ auto bow_moves_system::arrows_left_(
 auto bow_moves_system::has_arrows_(
     ecs::entity fighter, uint32 wanted
 ) const -> bool {
-    const auto left = arrows_left_(fighter);
+    const auto left = arrows_left(fighter);
     return !left || *left >= wanted;
 }
 
 auto bow_moves_system::take_arrows_(
     ecs::entity fighter, uint32 wanted
 ) const -> uint32 {
-    const auto left = arrows_left_(fighter);
+    const auto left = arrows_left(fighter);
     if (!left) {
         return wanted;
     }

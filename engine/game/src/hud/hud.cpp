@@ -149,11 +149,7 @@ auto read_combat_panel(
 
     const auto* kit = w.try_get<fighter_component>(fighter);
     if (kit != nullptr && kit->get_loadout() == loadout::bow) {
-        const auto* outfit = w.try_system<outfit_system>();
-        const auto kind    = outfit != nullptr ? outfit->catalog().arrow_kind() : std::nullopt;
-        if (kind && w.has<inventory_component>(fighter)) {
-            made.arrows = outfit->count_of(fighter, *kind);
-        }
+        made.arrows = w.system<bow_moves_system>().arrows_left(fighter);
         if (const auto* bow_state = w.try_get<bow_moves_component>(fighter)) {
             made.arrows_short = bow_state->get_dry_seconds_left() > 0.0f;
         }

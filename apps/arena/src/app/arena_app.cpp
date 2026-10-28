@@ -348,13 +348,14 @@ auto arena_app::revive_allies_() -> void {
 auto arena_app::refill_quivers_() -> void {
     auto& world       = get_engine().get_world();
     auto& outfit      = world.system<game::outfit_system>();
-    const auto arrows = outfit.catalog().find("arrows");
+    const auto& bows  = world.system<game::bow_moves_system>();
+    const auto arrows = outfit.catalog().arrow_kind();
     if (!arrows) {
         return;
     }
     for (const ecs::entity ally : allies_) {
-        if (world.get<game::humanoid_component>(ally).is_dead() ||
-            outfit.count_of(ally, *arrows) > 0) {
+        const auto left = bows.arrows_left(ally);
+        if (world.get<game::humanoid_component>(ally).is_dead() || !left || *left > 0) {
             continue;
         }
         game::item quiver = outfit.catalog().plain(*arrows);

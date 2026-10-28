@@ -65,11 +65,10 @@ auto abilities_of(
     } else if (kit != nullptr && kit->get_loadout() == loadout::bow) {
         const auto* bow = w.try_get<bow_moves_component>(fighter);
         if (bow == nullptr || bow->get_moves().bow_abilities) {
-            const bow_tuning& tuning = w.system<bow_moves_system>().tuning();
-            const auto* outfit       = w.try_system<outfit_system>();
-            const auto arrows = outfit != nullptr ? outfit->catalog().arrow_kind() : std::nullopt;
-            const bool quiver = arrows && w.has<inventory_component>(fighter);
-            const bool stocked = !quiver || outfit->count_of(fighter, *arrows) > 0;
+            const auto& bows         = w.system<bow_moves_system>();
+            const bow_tuning& tuning = bows.tuning();
+            const auto arrows        = bows.arrows_left(fighter);
+            const bool stocked       = !arrows || *arrows > 0;
             hold(ability_slot::first, "volley", tuning.volley_cost).stocked = stocked;
             hold(ability_slot::second, "pin", tuning.pin_cost).stocked      = stocked;
             hold(ability_slot::third, "backstep", tuning.backstep_cost);
