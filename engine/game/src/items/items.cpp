@@ -597,12 +597,11 @@ auto item_catalog::parse(
 auto item_catalog::load(
     const std::filesystem::path& file
 ) -> std::expected<item_catalog, std::string> {
-    std::ifstream stream{file, std::ios::binary};
-    if (!stream) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return std::unexpected{std::format("cannot open {}", file.generic_string())};
     }
-    const std::string text{std::istreambuf_iterator<char>{stream}, {}};
-    return parse(text);
+    return parse(*text);
 }
 
 auto item_catalog::find(

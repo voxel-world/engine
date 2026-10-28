@@ -128,14 +128,12 @@ auto parse_input_bindings(std::string_view text) -> std::expected<input_bindings
 
 auto load_input_bindings(const std::filesystem::path& file)
     -> std::expected<input_bindings, std::string> {
-    std::ifstream stream{file, std::ios::binary};
-    if (!stream) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return std::unexpected{std::format("cannot open {}", file.generic_string())};
     }
 
-    const std::string text{std::istreambuf_iterator<char>{stream}, {}};
-
-    auto bindings = parse_input_bindings(text);
+    auto bindings = parse_input_bindings(*text);
     if (!bindings) {
         return std::unexpected{std::format("{}: {}", file.generic_string(), bindings.error())};
     }

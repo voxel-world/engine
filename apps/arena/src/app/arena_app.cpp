@@ -303,11 +303,6 @@ auto ally_mind(
     };
 }
 
-auto whole_file(std::string_view path) -> std::string {
-    std::ifstream file{std::string{path}, std::ios::binary};
-    return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-}
-
 }  // namespace
 
 // см. docs/ENGINE.md#союзники-в-арене
@@ -367,7 +362,7 @@ auto arena_app::refill_quivers_() -> void {
 // см. docs/ui.md#строки-по-ключам
 auto arena_app::load_words_() -> void {
     const std::string_view path = ui_in_russian_ ? "assets/lang/ru.json" : "assets/lang/en.json";
-    auto words = ui::text_table::parse(whole_file(path));
+    auto words = ui::text_table::parse(read_text_file(path).value_or(""));
     if (!words) {
         log::warn("the lines in {} are refused: {}", path, words.error());
         return;
@@ -380,7 +375,7 @@ auto arena_app::load_interface_() -> void {
     if (!ui_font_) {
         constexpr std::string_view font_path = "assets/ui/fonts/fusion-pixel-10.bdf";
         const auto started                   = std::chrono::steady_clock::now();
-        auto letters                         = ui::font::parse_bdf(whole_file(font_path));
+        auto letters                         = ui::font::parse_bdf(read_text_file(font_path).value_or(""));
         if (letters) {
             const std::chrono::duration<float64, std::milli> spent = std::chrono::steady_clock::now() - started;
             log::info("the font {} is read in {:.1f} ms, {} glyphs", font_path, spent.count(), letters->glyph_count());
@@ -400,7 +395,7 @@ auto arena_app::load_interface_() -> void {
         log::warn("the interface sheet {} did not load", sheet_path);
         return;
     }
-    auto described = ui::atlas::parse(whole_file(layout_path));
+    auto described = ui::atlas::parse(read_text_file(layout_path).value_or(""));
     if (!described) {
         log::warn("the interface layout {} is refused: {}", layout_path, described.error());
         return;

@@ -7,7 +7,7 @@
 
 | Модуль | Каталог | Таргет | Содержимое |
 |---|---|---|---|
-| `vw.core` | `engine/core/src/` | `vw_core` | типы, векторы и матрицы, цвет, math+transform, логгер, воксели, геометрия `vw::spatial`, коды клавиш |
+| `vw.core` | `engine/core/src/` | `vw_core` | типы, векторы и матрицы, цвет, math+transform, логгер, воксели, геометрия `vw::spatial`, коды клавиш, чтение текстового файла целиком (`read_text_file`) |
 | `vw.asset` | `engine/asset/src/` | `vw_asset` | модели и их объёмы, анимации, форматы `.vox`/`.voxm`/`.voxa`, ссылки, раскладка каталогов и хранилище ассетов |
 | `vw.net` | `engine/net/src/` | `vw_net` | адреса, сокеты TCP и UDP, сервер HTTP; системные сокеты ровно в одном `.cpp` |
 | `vw.physics` | `engine/physics/src/` | `vw_physics` | физика без мира: повёрнутая коробка, интерфейс вокселей, часы шага; план — [`physics-plan.md`](physics-plan.md) |

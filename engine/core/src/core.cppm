@@ -6,6 +6,7 @@ export import :latency;
 export import :jobs;
 export import :coord_map;
 export import :build_info;
+export import :files;
 export import :log;
 export import :json;
 export import :vector;

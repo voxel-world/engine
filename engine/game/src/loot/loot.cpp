@@ -310,12 +310,11 @@ auto loot_catalog::parse(
 auto loot_catalog::load(
     const std::filesystem::path& file, const item_catalog& items
 ) -> std::expected<loot_catalog, std::string> {
-    std::ifstream stream{file, std::ios::binary};
-    if (!stream) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return std::unexpected{std::format("cannot open {}", file.generic_string())};
     }
-    const std::string text{std::istreambuf_iterator<char>{stream}, {}};
-    return parse(text, items);
+    return parse(*text, items);
 }
 
 // см. docs/ENGINE.md#правила-выбора

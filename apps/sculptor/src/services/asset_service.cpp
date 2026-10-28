@@ -72,11 +72,8 @@ constexpr std::string_view machine_extension = ".voxf";
             continue;
         }
 
-        std::ifstream file{entry.path(), std::ios::binary};
-        const std::string text{
-            std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}
-        };
-        if (text.contains(needle)) {
+        const auto text = read_text_file(entry.path());
+        if (text && text->contains(needle)) {
             users.push_back(entry.path().filename().string());
         }
     }

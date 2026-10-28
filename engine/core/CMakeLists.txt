@@ -15,6 +15,7 @@ target_sources(vw_core
             src/utils/latency.cppm
             src/utils/jobs.cppm
             src/utils/build_info.cppm
+            src/utils/files.cppm
             src/math/vector.cppm
             src/math/matrix.cppm
             src/math/transform.cppm
@@ -31,6 +32,7 @@ target_sources(vw_core
     PRIVATE
         src/utils/latency.cpp
         src/utils/jobs.cpp
+        src/utils/files.cpp
         src/math/math.cpp
         src/math/transform.cpp
         src/spatial/spatial.cpp

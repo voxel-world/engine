@@ -230,12 +230,11 @@ auto vfx_catalog::parse(
 auto vfx_catalog::load(
     const std::filesystem::path& file, const voxel_registry& voxels
 ) -> std::expected<vfx_catalog, std::string> {
-    std::ifstream stream{file, std::ios::binary};
-    if (!stream) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return std::unexpected{std::format("cannot open {}", file.generic_string())};
     }
-    const std::string text{std::istreambuf_iterator<char>{stream}, {}};
-    return parse(text, voxels);
+    return parse(*text, voxels);
 }
 
 auto vfx_catalog::find(

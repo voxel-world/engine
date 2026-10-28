@@ -358,13 +358,11 @@ auto parse_terrain_settings(
 auto load_terrain_settings(
     const std::filesystem::path& file, const voxel_registry& voxels, terrain_params base
 ) -> std::expected<terrain_params, std::string> {
-    std::ifstream stream{file, std::ios::binary};
-    if (!stream) {
+    const auto text = read_text_file(file);
+    if (!text) {
         return std::unexpected{std::format("cannot open {}", file.generic_string())};
     }
-
-    const std::string text{std::istreambuf_iterator<char>{stream}, {}};
-    auto params = parse_terrain_settings(text, voxels, std::move(base));
+    auto params = parse_terrain_settings(*text, voxels, std::move(base));
     if (!params) {
         return std::unexpected{std::format("{}: {}", file.generic_string(), params.error())};
     }

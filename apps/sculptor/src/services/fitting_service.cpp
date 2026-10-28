@@ -41,12 +41,11 @@ constexpr std::string_view memory_file = "sculptor_fittings.json";
 }
 
 [[nodiscard]] auto read_memory() -> json::object {
-    std::ifstream file{std::string{memory_file}, std::ios::binary};
-    if (!file) {
+    const auto text = read_text_file(std::string{memory_file});
+    if (!text) {
         return {};
     }
-    const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-    auto parsed = json::parse(text);
+    auto parsed = json::parse(*text);
     if (!parsed || !parsed->is_object()) {
         return {};
     }
