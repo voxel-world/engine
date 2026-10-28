@@ -752,10 +752,12 @@ auto arena_app::render(
     refill_quivers_();
 
     if (is_player_placed_()) {
-        auto& mapper      = world.system<game::control_system>().mapper();
-        const auto frame  = mapper.peek_frame();
+        auto& control = world.system<game::control_system>();
+        auto& mapper  = control.mapper();
+        // см. docs/ENGINE.md#взгляд-для-показа
         camera_controller_.update(
-            player_, frame.look_yaw_degrees, frame.look_pitch_degrees, mapper.take_zoom(),
+            player_, control.shown_look_yaw_degrees(), control.shown_look_pitch_degrees(),
+            mapper.take_zoom(),
             game::fighter_view{world, player_}.bow().is_aiming(), delta_time
         );
         mapper.aim_from(get_engine().get_camera().get_position());

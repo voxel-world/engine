@@ -204,6 +204,7 @@ TEST_CASE("a standing attack strikes where the camera looks, not where the body 
     g.mapper().cursor_at(0.0, 0.0);
     g.world.step();
     g.mapper().cursor_at(900.0, 0.0);
+    g.world.step();
     g.mapper().button(mouse::buttons::LEFT, true);
     g.world.step();
     g.mapper().button(mouse::buttons::LEFT, false);

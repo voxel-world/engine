@@ -64,21 +64,19 @@ private:
     std::optional<quat> rotation_;
 };
 
-class turner_system final {
+class watcher_system final {
 public:
-    static constexpr std::string_view system_name = "turner";
+    static constexpr std::string_view system_name = "watcher";
 
-    explicit turner_system(
+    explicit watcher_system(
         world& w
     )
         : world_{&w} {}
 
-    auto turn(
-        entity ent, float32 yaw_radians, std::vector<entity> kept
+    auto watch(
+        entity ent
     ) -> void {
         target_ = ent;
-        yaw_    = yaw_radians;
-        kept_   = std::move(kept);
     }
 
     auto update(
@@ -93,7 +91,6 @@ public:
         ++frames_;
         if (target_.is_valid()) {
             seen_shown_x_ = world_->get<transform_component>(target_).get_shown_position().x;
-            world_->system<transform_system>().turn_shown(target_, yaw_, kept_);
         }
     }
 
@@ -112,8 +109,6 @@ public:
 private:
     world* world_;
     entity target_;
-    float32 yaw_ = 0.0F;
-    std::vector<entity> kept_;
     uint32 ticks_         = 0;
     uint32 frames_        = 0;
     float32 seen_shown_x_ = 0.0F;
@@ -239,52 +234,19 @@ TEST_CASE(
 ) {
     world w;
     auto& mover    = w.add_system<mover_system>(tick_stage::before_engine);
-    auto& turner   = w.add_system<turner_system>(tick_stage::before_engine);
+    auto& watcher  = w.add_system<watcher_system>(tick_stage::before_engine);
     const auto ent = make_node(w);
     w.step();
-    turner.turn(ent, 0.0F, {});
-    const uint32 ticks  = turner.ticks();
-    const uint32 frames = turner.frames();
+    watcher.watch(ent);
+    const uint32 ticks  = watcher.ticks();
+    const uint32 frames = watcher.frames();
 
     mover.place(ent, {16.0F, 0.0F, 0.0F});
     w.step();
     w.update(tick_seconds / 2.0F);
     w.update(0.0F);
 
-    REQUIRE(turner.ticks() == ticks + 1);
-    REQUIRE(turner.frames() == frames + 3);
-    REQUIRE(turner.seen_shown_x() == Approx(8.0F));
-}
-
-TEST_CASE(
-    "a node turned for the show turns its children but not the kept ones, for that frame only",
-    "[world][shown]"
-) {
-    world w;
-    auto& turner      = w.add_system<turner_system>(tick_stage::before_engine);
-    const auto parent = make_node(w);
-    const auto turned = make_node(w);
-    const auto kept   = make_node(w);
-    w.system<hierarchy_system>().modify(turned).set_parent(parent);
-    w.system<hierarchy_system>().modify(kept).set_parent(parent);
-    w.system<transform_system>().modify(parent).set_position({5.0F, 0.0F, 0.0F});
-    w.system<transform_system>().modify(turned).set_position({10.0F, 0.0F, 0.0F});
-    w.system<transform_system>().modify(kept).set_position({0.0F, 0.0F, 10.0F});
-    w.step();
-
-    turner.turn(parent, std::numbers::pi_v<float32> * 0.5F, {kept});
-    w.update(0.0F);
-    const vec3f turned_at = shown_position(w, turned);
-    const vec3f kept_at   = shown_position(w, kept);
-    REQUIRE(turned_at.x == Approx(5.0F));
-    REQUIRE(turned_at.z == Approx(-10.0F));
-    REQUIRE(kept_at.x == Approx(5.0F));
-    REQUIRE(kept_at.z == Approx(10.0F));
-    REQUIRE(shown_position(w, parent).x == Approx(5.0F));
-    REQUIRE(world_position(w, turned).x == Approx(15.0F));
-
-    turner.turn(invalid_entity, 0.0F, {});
-    w.update(0.0F);
-    REQUIRE(shown_position(w, turned).x == Approx(15.0F));
-    REQUIRE(shown_position(w, turned).z == Approx(0.0F).margin(1e-4));
+    REQUIRE(watcher.ticks() == ticks + 1);
+    REQUIRE(watcher.frames() == frames + 3);
+    REQUIRE(watcher.seen_shown_x() == Approx(8.0F));
 }

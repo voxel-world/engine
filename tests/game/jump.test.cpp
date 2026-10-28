@@ -1762,41 +1762,73 @@ TEST_CASE("a jump from a sprint keeps its speed, and a dodge waits for the bar t
     s.mapper.key(keys::W, false);
 }
 
-TEST_CASE("a guard turned by the mouse keeps an even lag behind the camera", "[game][guard][shown]") {
-    const float32 frame   = GENERATE(1.0F / 144.0F, 1.0F / 165.0F);
-    const float32 turning = GENERATE(180.0F, 540.0F);
-    const bool uneven     = GENERATE(false, true);
-    guard_stand s{frame};
-    s.mapper.button(mouse::buttons::RIGHT, true);
-    s.g.run_for(0.5F);
-    REQUIRE(s.state.shield().is_guarding());
+namespace {
 
-    const float32 per_count = s.mapper.settings().look_degrees_per_count;
-    float64 cursor          = 0.0;
-    s.mapper.cursor_at(cursor, 0.0);
-    const auto yaw_of = [](const vec3f& along) { return math::degrees(std::atan2(along.x, along.z)); };
-    float32 least = std::numeric_limits<float32>::max();
-    float32 most  = std::numeric_limits<float32>::lowest();
-    float32 elapsed = 0.0F;
-    for (int32 index = 0; elapsed < 1.5F; ++index) {
-        const float32 lasted = uneven ? frame * (index % 2 == 0 ? 0.6F : 1.4F) : frame;
-        elapsed += lasted;
-        cursor += turning * lasted / per_count;
-        s.mapper.cursor_at(cursor, 0.0);
-        s.g.world.update(lasted);
-        const mat4f& shown  = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
-        const vec3f ahead   = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
-        const float32 lag   = std::remainder(yaw_of(s.mapper.peek_frame().look_forward_flat()) - yaw_of(ahead), 360.0F);
-        if (elapsed > 0.5F) {
-            least = std::min(least, lag);
-            most  = std::max(most, lag);
+struct mouse_turn {
+    guard_stand& s;
+    float32 frame;
+    float32 report_seconds;
+
+    template <typename Wanted, typename Seen>
+    auto run(float32 seconds, Wanted wanted, Seen seen) -> void {
+        const float32 per_count = s.mapper.settings().look_degrees_per_count;
+        s.mapper.cursor_at(0.0, 0.0);
+        float32 elapsed  = 0.0F;
+        float32 reported = 0.0F;
+        while (elapsed < seconds) {
+            elapsed += frame;
+            if (elapsed - reported >= report_seconds) {
+                reported += report_seconds * std::floor((elapsed - reported) / report_seconds);
+                s.mapper.cursor_at(static_cast<float64>(wanted(reported) / per_count), 0.0);
+            }
+            s.g.world.update(frame);
+            seen(elapsed);
         }
     }
-    INFO("frame " << 1.0F / frame << " Hz" << (uneven ? " uneven" : "") << ", turning " << turning << " deg/s, lag "
-                  << least << ".." << most);
-    CHECK(most - least < turning * 0.002F);
+};
+
+[[nodiscard]] auto shown_body_yaw(const guard_stand& s) -> float32 {
+    const mat4f& shown = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
+    const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
+    return math::degrees(std::atan2(ahead.x, ahead.z));
 }
 
+[[nodiscard]] auto shown_camera_yaw(guard_stand& s) -> float32 {
+    return s.g.world.system<game::control_system>().shown_look_yaw_degrees();
+}
+
+}  // namespace
+
+TEST_CASE("the camera turns as evenly under a 125 Hz mouse as under a 1000 Hz one", "[game][shown]") {
+    const float32 frame   = GENERATE(1.0F / 144.0F, 1.0F / 240.0F, 1.0F / 1000.0F);
+    const float32 turning = GENERATE(180.0F, 540.0F);
+    std::vector<float32> seen[2];
+    for (const auto [index, report] : {std::pair{0, 0.008F}, std::pair{1, 0.001F}}) {
+        guard_stand s{frame};
+        mouse_turn{s, frame, report}.run(
+            1.5F, [&](float32 at) { return turning * at; },
+            [&](float32) { seen[index].push_back(shown_camera_yaw(s)); }
+        );
+    }
+    float32 apart   = 0.0F;
+    float32 slowest = std::numeric_limits<float32>::max();
+    float32 fastest = 0.0F;
+    const std::size_t from = seen[0].size() / 3;
+    for (std::size_t i = from; i < seen[0].size(); ++i) {
+        apart = std::max(apart, std::abs(seen[0][i] - seen[1][i]));
+    }
+    const std::size_t per_tick = std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(ecs::world::tick_seconds / frame)));
+    for (std::size_t i = from + per_tick; i < seen[0].size(); i += per_tick) {
+        const float32 rate = (seen[0][i] - seen[0][i - per_tick]) / (static_cast<float32>(per_tick) * frame);
+        slowest = std::min(slowest, rate);
+        fastest = std::max(fastest, rate);
+    }
+    INFO("frame " << 1.0F / frame << " Hz, turning " << turning << " deg/s: apart " << apart << ", rate " << slowest
+                  << ".." << fastest);
+    CHECK(apart < turning * 0.01F);
+    CHECK(slowest > turning * 0.9F);
+    CHECK(fastest < turning * 1.1F);
+}
 
 TEST_CASE("a guard turned by a 125 Hz mouse stays on the camera every frame", "[game][guard][shown]") {
     const float32 frame   = GENERATE(1.0F / 144.0F, 1.0F / 240.0F);
@@ -1806,128 +1838,69 @@ TEST_CASE("a guard turned by a 125 Hz mouse stays on the camera every frame", "[
     s.g.run_for(0.5F);
     REQUIRE(s.state.shield().is_guarding());
 
-    constexpr float32 report_seconds = 0.008F;
-    const float32 per_count          = s.mapper.settings().look_degrees_per_count;
-    float64 cursor                   = 0.0;
-    s.mapper.cursor_at(cursor, 0.0);
-    const auto yaw_of = [](const vec3f& along) { return math::degrees(std::atan2(along.x, along.z)); };
-    float32 most      = 0.0F;
-    float32 elapsed   = 0.0F;
-    float32 reported  = 0.0F;
-    while (elapsed < 1.5F) {
-        elapsed += frame;
-        if (elapsed - reported >= report_seconds) {
-            reported += report_seconds * std::floor((elapsed - reported) / report_seconds);
-            cursor = static_cast<float64>(turning * reported / per_count);
-            s.mapper.cursor_at(cursor, 0.0);
+    float32 most = 0.0F;
+    mouse_turn{s, frame, 0.008F}.run(
+        1.5F, [&](float32 at) { return turning * at; },
+        [&](float32 at) {
+            if (at > 0.5F) {
+                most = std::max(most, std::abs(std::remainder(shown_camera_yaw(s) - shown_body_yaw(s), 360.0F)));
+            }
         }
-        s.g.world.update(frame);
-        const mat4f& shown = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
-        const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
-        const float32 lag  = std::remainder(yaw_of(s.mapper.peek_frame().look_forward_flat()) - yaw_of(ahead), 360.0F);
-        if (elapsed > 0.5F) {
-            most = std::max(most, std::abs(lag));
-        }
-    }
+    );
     INFO("frame " << 1.0F / frame << " Hz, turning " << turning << " deg/s, most lag " << most);
     CHECK(most < 0.05F);
 }
 
 TEST_CASE("a body walking sideways stays at its angle to the camera under a 125 Hz mouse", "[game][shown]") {
-    const float32 frame   = GENERATE(1.0F / 144.0F, 1.0F / 240.0F);
-    const float32 turning = GENERATE(90.0F, 180.0F, 270.0F);
+    const float32 frame    = GENERATE(1.0F / 144.0F, 1.0F / 240.0F);
+    const float32 turning  = GENERATE(90.0F, 180.0F, 270.0F);
     const auto [key, side] = GENERATE(std::pair{keys::D, 90.0F}, std::pair{keys::A, -90.0F});
     guard_stand s{frame};
     s.mapper.key(key, true);
     s.g.run_for(0.5F);
     REQUIRE_FALSE(s.state.shield().is_guarding());
 
-    constexpr float32 report_seconds = 0.008F;
-    const float32 per_count          = s.mapper.settings().look_degrees_per_count;
-    float64 cursor                   = 0.0;
-    s.mapper.cursor_at(cursor, 0.0);
-    const auto yaw_of = [](const vec3f& along) { return math::degrees(std::atan2(along.x, along.z)); };
-    float32 most      = 0.0F;
-    float32 elapsed   = 0.0F;
-    float32 reported  = 0.0F;
-    while (elapsed < 1.5F) {
-        elapsed += frame;
-        if (elapsed - reported >= report_seconds) {
-            reported += report_seconds * std::floor((elapsed - reported) / report_seconds);
-            cursor = static_cast<float64>(turning * reported / per_count);
-            s.mapper.cursor_at(cursor, 0.0);
+    float32 most = 0.0F;
+    mouse_turn{s, frame, 0.008F}.run(
+        1.5F, [&](float32 at) { return turning * at; },
+        [&](float32 at) {
+            if (at > 0.5F) {
+                most = std::max(
+                    most, std::abs(std::remainder(shown_camera_yaw(s) + side - shown_body_yaw(s), 360.0F))
+                );
+            }
         }
-        s.g.world.update(frame);
-        const mat4f& shown = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
-        const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
-        const float32 lag =
-            std::remainder(yaw_of(s.mapper.peek_frame().look_forward_flat()) + side - yaw_of(ahead), 360.0F);
-        if (elapsed > 0.5F) {
-            most = std::max(most, std::abs(lag));
-        }
-    }
+    );
     s.mapper.key(key, false);
     INFO("frame " << 1.0F / frame << " Hz, turning " << turning << " deg/s, side " << side << ", most lag " << most);
     CHECK(most < 0.05F);
 }
 
-namespace {
+TEST_CASE("a body walking sideways and flicked back and forth turns no faster than its limit", "[game][shown]") {
+    const float32 frame            = 1.0F / 144.0F;
+    const auto [amplitude, period] = GENERATE(std::pair{20.0F, 1.0F}, std::pair{40.0F, 0.6F}, std::pair{60.0F, 0.5F});
+    guard_stand s{frame};
+    s.mapper.key(keys::D, true);
+    s.g.run_for(0.5F);
 
-struct twin_stands {
-    guard_stand moved;
-    guard_stand still;
-    float64 cursor = 0.0;
-
-    twin_stands(bool guarding, float32 look_degrees) {
-        for (guard_stand* s : {&moved, &still}) {
-            cursor = look_degrees / s->mapper.settings().look_degrees_per_count;
-            s->mapper.cursor_at(0.0, 0.0);
-            s->mapper.cursor_at(cursor, 0.0);
-            s->mapper.button(mouse::buttons::RIGHT, guarding);
-            s->g.run_for(0.5F);
+    float32 before  = shown_body_yaw(s);
+    float32 largest = 0.0F;
+    mouse_turn{s, frame, 0.008F}.run(
+        2.5F,
+        [&](float32 at) { return amplitude * std::sin(2.0F * std::numbers::pi_v<float32> * at / period); },
+        [&](float32 at) {
+            const float32 now = shown_body_yaw(s);
+            if (at > 0.5F) {
+                largest = std::max(largest, std::abs(std::remainder(now - before, 360.0F)));
+            }
+            before = now;
         }
-    }
-
-    auto jump_look_within_a_frame(float32 degrees) -> void {
-        moved.mapper.cursor_at(cursor + (degrees / moved.mapper.settings().look_degrees_per_count), 0.0);
-        const uint64 tick = moved.g.world.tick_count();
-        moved.g.world.update(0.001F);
-        still.g.world.update(0.001F);
-        REQUIRE(moved.g.world.tick_count() == tick);
-    }
-
-    [[nodiscard]] static auto shown_yaw(const guard_stand& s, ecs::entity ent) -> float32 {
-        const mat4f& shown = s.g.world.get<ecs::transform_component>(ent).get_shown_matrix();
-        const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
-        return math::degrees(std::atan2(ahead.x, ahead.z));
-    }
-
-    [[nodiscard]] auto turned_apart(ecs::entity ent) const -> float32 {
-        return std::remainder(shown_yaw(moved, ent) - shown_yaw(still, ent), 360.0F);
-    }
-};
-
-}  // namespace
-
-TEST_CASE("a guard shown on the camera leaves its planted feet where they stand", "[game][guard][shown]") {
-    twin_stands s{true, 0.0F};
-    REQUIRE(s.moved.state.shield().is_guarding());
-    s.jump_look_within_a_frame(20.0F);
-
-    const auto& body = s.moved.g.world.get<game::humanoid_component>(s.moved.g.player);
-    CHECK(s.turned_apart(s.moved.g.player) == Catch::Approx(20.0F).margin(0.01F));
-    CHECK(s.turned_apart(body.get_body()) == Catch::Approx(20.0F).margin(0.01F));
-    CHECK(s.turned_apart(body.get_foot_left()) == Catch::Approx(0.0F).margin(0.001F));
-    CHECK(s.turned_apart(body.get_foot_right()) == Catch::Approx(0.0F).margin(0.001F));
+    );
+    s.mapper.key(keys::D, false);
+    const float32 limit = s.g.world.get<ecs::character_controller_component>(s.g.player).get_turn_degrees_per_second();
+    INFO("flick " << amplitude << " deg every " << period << " s: largest step " << largest);
+    CHECK(largest <= (limit * frame) + 0.01F);
 }
-
-TEST_CASE("a body not facing the look is not shown turned by the mouse", "[game][guard][shown]") {
-    twin_stands s{false, 30.0F};
-    REQUIRE_FALSE(s.moved.state.shield().is_guarding());
-    s.jump_look_within_a_frame(20.0F);
-    CHECK(s.turned_apart(s.moved.g.player) == Catch::Approx(0.0F).margin(0.001F));
-}
-
 
 TEST_CASE("a guard flicked past its turn limit turns smoothly, without jumping back", "[game][guard][shown]") {
     const float32 frame     = 1.0F / 144.0F;

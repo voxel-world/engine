@@ -236,7 +236,6 @@ auto transform_system::show(float32 between) -> void {
     shown_queue_.erase(std::unique(shown_queue_.begin(), shown_queue_.end()), shown_queue_.end());
 
     ++shown_stamp_;
-    between_    = between;
     shown_jump_ = longest_shown_jump_();
     for (const entity ent : shown_queue_) {
         auto* comp = reg.try_get<transform_component>(ent);
@@ -254,28 +253,8 @@ auto transform_system::show(float32 between) -> void {
     }
 }
 
-auto transform_system::turn_shown(
-    entity ent, float32 yaw_radians, std::span<const entity> kept
-) -> void {
-    auto& reg  = world_->registry();
-    auto* comp = reg.try_get<transform_component>(ent);
-    if (comp == nullptr) {
-        return;
-    }
-    const mat4f* above = nullptr;
-    if (const auto* hierarchy = reg.try_get<hierarchy_component>(ent);
-        hierarchy != nullptr && hierarchy->has_parent()) {
-        if (const auto* parent = reg.try_get<transform_component>(hierarchy->get_parent())) {
-            above = &parent->shown_matrix_;
-        }
-    }
-    show_subtree_(ent, *comp, above, world_->tick_count(), between_, yaw_radians, kept);
-    blending_.push_back(ent);
-}
-
 auto transform_system::show_subtree_(
-    entity ent, transform_component& comp, const mat4f* above, uint64 tick, float32 between,
-    float32 yaw_radians, std::span<const entity> kept
+    entity ent, transform_component& comp, const mat4f* above, uint64 tick, float32 between
 ) -> void {
     auto& reg = world_->registry();
 
@@ -293,14 +272,6 @@ auto transform_system::show_subtree_(
           )
         : comp.get_local_matrix();
     comp.shown_matrix_ = above != nullptr ? *above * local : local;
-    if (yaw_radians != 0.0F) {
-        const vec3f pivot = comp.shown_matrix_ * vec3f{0.0F, 0.0F, 0.0F};
-        const float32 half = yaw_radians * 0.5F;
-        comp.shown_matrix_ = math::transform_matrix(
-                                 pivot, quat{0.0F, std::sin(half), 0.0F, std::cos(half)}, vec3f{1.0F, 1.0F, 1.0F}
-                             ) *
-            math::translation_matrix(-pivot) * comp.shown_matrix_;
-    }
     comp.shown_stamp_  = shown_stamp_;
     reg.notify_changed<shown_transform>(ent);
     if (blends) {
@@ -312,11 +283,8 @@ auto transform_system::show_subtree_(
         return;
     }
     for (const entity child : hierarchy->get_children()) {
-        if (std::ranges::contains(kept, child)) {
-            continue;
-        }
         if (auto* below = reg.try_get<transform_component>(child)) {
-            show_subtree_(child, *below, &comp.shown_matrix_, tick, between, 0.0F, kept);
+            show_subtree_(child, *below, &comp.shown_matrix_, tick, between);
         }
     }
 }
