@@ -2007,7 +2007,7 @@ TEST_CASE("the stunning shot leaves what it wounds dazed for five seconds", "[ga
     d.f.tap(keys::E);
     d.f.ticks_until([&] { return game::fighter_view{d.f.world, skeleton}.body().get_staggers() == 1; });
     REQUIRE(game::fighter_view{d.f.world, skeleton}.effects().get_seconds_left(game::effect_kind::stun) > 4.8F);
-    REQUIRE_FALSE(game::fighter_view{d.f.world, skeleton}.body().is_rooted());
+    REQUIRE_FALSE(game::fighter_view{d.f.world, skeleton}.effects().is_active(game::effect_kind::rooted));
     d.f.run_for(0.9F);
     REQUIRE(
         d.f.world.get<ecs::animation_fsm_component>(skeleton).get_machine(0).get_current_state() == "stunned"
@@ -2039,16 +2039,16 @@ TEST_CASE("the stunning shot looses one heavy arrow, and a rooting blow forbids 
         .root_seconds      = 2.0F,
     });
     REQUIRE(pinned.damage > 0);
-    REQUIRE(d.f.state().body().is_rooted());
+    REQUIRE(d.f.state().effects().is_active(game::effect_kind::rooted));
 
     d.f.mapper().key(keys::W, true);
     d.f.run_for(1.0F);
     const auto wish = d.f.world.get<ecs::movement_intent_component>(d.f.player).get_wish_velocity();
     REQUIRE(std::abs(wish.x) + std::abs(wish.z) < 1.0e-3F);
-    REQUIRE(d.f.state().body().is_rooted());
+    REQUIRE(d.f.state().effects().is_active(game::effect_kind::rooted));
 
     d.f.run_for(1.3F);
-    REQUIRE_FALSE(d.f.state().body().is_rooted());
+    REQUIRE_FALSE(d.f.state().effects().is_active(game::effect_kind::rooted));
     const auto freed = d.f.world.get<ecs::movement_intent_component>(d.f.player).get_wish_velocity();
     REQUIRE(std::abs(freed.x) + std::abs(freed.z) > 1.0F);
 }
@@ -2066,7 +2066,7 @@ TEST_CASE("the backstep shoots, then rolls five heights back, and no blow lands 
 
     d.f.tap(keys::R);
     d.f.ticks_until([&] { return d.f.state().bow().get_ability() == game::bow_ability::backstep; });
-    REQUIRE(d.f.state().body().is_untouchable());
+    REQUIRE(d.f.state().effects().is_active(game::effect_kind::untouchable));
     REQUIRE(combat.land({.attacker = skeleton, .target = d.f.player}).result == game::blow_result::ignored);
     REQUIRE(d.f.state().vigor().get_health() == 100);
     d.f.run_for(0.08F);
@@ -2075,7 +2075,7 @@ TEST_CASE("the backstep shoots, then rolls five heights back, and no blow lands 
     REQUIRE(stood_at - along_look(d, d.f.player) < 1.0F);
     d.f.run_for(0.25F);
     REQUIRE(d.f.body_state() == "backstep");
-    REQUIRE(d.f.state().body().is_untouchable());
+    REQUIRE(d.f.state().effects().is_active(game::effect_kind::untouchable));
     REQUIRE(shots.get_launched_count() == before + 1);
     const auto pose = d.f.world.get<ecs::transform_component>(d.f.state().body().get_pose()).get_rotation();
     REQUIRE(std::abs(pose.x) > 0.3F);
@@ -2084,7 +2084,7 @@ TEST_CASE("the backstep shoots, then rolls five heights back, and no blow lands 
     REQUIRE(d.f.state().bow().get_backstep_count() == 1);
     REQUIRE(shots.get_launched_count() == before + 1);
     REQUIRE(stood_at - along_look(d, d.f.player) == Catch::Approx(150.0F).margin(20.0F));
-    REQUIRE_FALSE(d.f.state().body().is_untouchable());
+    REQUIRE_FALSE(d.f.state().effects().is_active(game::effect_kind::untouchable));
     REQUIRE(combat.land({.attacker = skeleton, .target = d.f.player}).result != game::blow_result::ignored);
     REQUIRE(d.f.state().cooldowns().get_seconds_left(game::ability_slot::third) > 6.0F);
 }

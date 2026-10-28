@@ -17,9 +17,9 @@ enum class effect_kind : uint8 {
     stun,
     guard_broken,
     parried,
+    rooted,
+    untouchable,
 };
-
-inline constexpr std::size_t effect_kind_count = 5;
 
 enum class effect_source : uint8 {
     ability,
@@ -31,12 +31,42 @@ enum class effect_source : uint8 {
 enum class effect_stack : uint8 {
     refresh,
     strongest,
-    add,
     diminish,
 };
 
-[[nodiscard]] auto stack_of(effect_kind kind) -> effect_stack;
-[[nodiscard]] auto holds_still(effect_kind kind) -> bool;
+struct effect_def final {
+    effect_kind kind{};
+    effect_stack stack = effect_stack::refresh;
+    bool holds_still   = false;
+    std::string_view icon;
+    std::string_view aura;
+};
+
+// см. docs/ENGINE.md#таблица-эффектов
+inline constexpr auto effect_defs = std::to_array<effect_def>({
+    {.kind = effect_kind::fury, .icon = "icon_fury", .aura = "fury_aura"},
+    {.kind = effect_kind::focus, .icon = "icon_focus", .aura = "focus_aura"},
+    {.kind        = effect_kind::stun,
+     .stack       = effect_stack::diminish,
+     .holds_still = true,
+     .icon        = "icon_stun"},
+    {.kind        = effect_kind::guard_broken,
+     .stack       = effect_stack::strongest,
+     .holds_still = true,
+     .icon        = "icon_stun"},
+    {.kind        = effect_kind::parried,
+     .stack       = effect_stack::strongest,
+     .holds_still = true,
+     .icon        = "icon_stun"},
+    {.kind = effect_kind::rooted, .stack = effect_stack::strongest},
+    {.kind = effect_kind::untouchable, .stack = effect_stack::strongest},
+});
+
+inline constexpr std::size_t effect_kind_count = effect_defs.size();
+
+[[nodiscard]] constexpr auto effect_def_of(effect_kind kind) -> const effect_def& {
+    return effect_defs[std::to_underlying(kind)];
+}
 
 struct effects_rules final {
     float32 stun_memory_seconds = 15.0f;

@@ -121,8 +121,6 @@ auto humanoid_reaction_system::update(
 
         state.orders_ = body_orders{};
         state.struck_ = false;
-        state.root_left_        = std::max(state.root_left_ - delta_time, 0.0f);
-        state.untouchable_left_ = std::max(state.untouchable_left_ - delta_time, 0.0f);
         state.stagger_immunity_left_ = std::max(state.stagger_immunity_left_ - delta_time, 0.0f);
         if (state.stagger_tier_ > 0) {
             state.stagger_memory_left_ -= delta_time;
@@ -267,23 +265,6 @@ auto humanoid_reaction_system::revive(
         world_->system<ecs::collider_system>().modify(fighter).set_passable(false);
     }
     return true;
-}
-
-// см. docs/ENGINE.md#новые-способности
-auto humanoid_reaction_system::root(
-    ecs::entity fighter, float32 seconds
-) -> void {
-    if (auto* state = world_->try_get<humanoid_component>(fighter); state != nullptr && !state->dead_) {
-        state->root_left_ = std::max(state->root_left_, seconds);
-    }
-}
-
-auto humanoid_reaction_system::shelter(
-    ecs::entity fighter, float32 seconds
-) -> void {
-    if (auto* state = world_->try_get<humanoid_component>(fighter)) {
-        state->untouchable_left_ = std::max(state->untouchable_left_, seconds);
-    }
 }
 
 auto humanoid_reaction_system::freeze(
@@ -796,7 +777,7 @@ auto humanoid_system::update(
                 }
             }
 
-            if (state.root_left_ > 0.0f) {
+            if (world_->system<effects_system>().is_active(ent, effect_kind::rooted)) {
                 controller.set_move_input({0.0f, 0.0f, 0.0f});
             }
 

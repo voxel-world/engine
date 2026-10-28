@@ -217,8 +217,8 @@ auto combat_system::settle_(
     }
 
     const auto* dodge = world_->try_get<dodge_component>(struck.target);
-    const auto* body  = world_->try_get<humanoid_component>(struck.target);
-    if ((dodge != nullptr && dodge->is_invulnerable()) || (body != nullptr && body->is_untouchable())) {
+    if ((dodge != nullptr && dodge->is_invulnerable()) ||
+        world_->system<effects_system>().is_active(struck.target, effect_kind::untouchable)) {
         return outcome;
     }
 
@@ -298,7 +298,9 @@ auto combat_system::settle_(
 
     outcome.damage = taken > 0.0f ? whole_damage(taken) : 0;
     if (struck.root_seconds > 0.0f && outcome.damage > 0) {
-        reactions.root(struck.target, struck.root_seconds);
+        world_->system<effects_system>().start(
+            struck.target, effect_kind::rooted, struck.root_seconds, effect_source::hit
+        );
     }
     vigor->health_ = std::max(vigor->health_ - outcome.damage, 0);
     outcome.result = blocked ? blow_result::blocked : blow_result::hurt;

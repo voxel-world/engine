@@ -289,8 +289,9 @@ auto bow_moves_system::cast_(
         drop_draw_(ent, state);
         state.draw_owed_ = false;
         state.backstep_facing_ = heading_of(frame).forward;
-        world_->system<humanoid_reaction_system>().shelter(
-            ent, tuning_.backstep_windup_seconds + tuning_.backstep_seconds
+        world_->system<effects_system>().start(
+            ent, effect_kind::untouchable,
+            tuning_.backstep_windup_seconds + tuning_.backstep_seconds, effect_source::ability
         );
     }
 

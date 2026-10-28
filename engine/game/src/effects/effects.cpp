@@ -7,32 +7,20 @@ import vw.world;
 
 namespace vw::game {
 
-auto stack_of(
-    effect_kind kind
-) -> effect_stack {
-    switch (kind) {
-        case effect_kind::stun:
-            return effect_stack::diminish;
-        case effect_kind::guard_broken:
-        case effect_kind::parried:
-            return effect_stack::strongest;
-        case effect_kind::fury:
-        case effect_kind::focus:
-            break;
-    }
-    return effect_stack::refresh;
-}
-
-auto holds_still(
-    effect_kind kind
-) -> bool {
-    return kind == effect_kind::stun || kind == effect_kind::guard_broken ||
-        kind == effect_kind::parried;
-}
+static_assert(
+    [] {
+        for (std::size_t index = 0; index < effect_defs.size(); ++index) {
+            if (std::to_underlying(effect_defs[index].kind) != index) {
+                return false;
+            }
+        }
+        return true;
+    }()
+);
 
 auto effects_component::is_held_still() const -> bool {
     for (std::size_t index = 0; index < effect_kind_count; ++index) {
-        if (left_[index] > 0.0f && holds_still(static_cast<effect_kind>(index))) {
+        if (left_[index] > 0.0f && effect_defs[index].holds_still) {
             return true;
         }
     }
@@ -41,7 +29,7 @@ auto effects_component::is_held_still() const -> bool {
 
 auto effects_component::has_let_go() const -> bool {
     for (std::size_t index = 0; index < effect_kind_count; ++index) {
-        if (ended_[index] && holds_still(static_cast<effect_kind>(index))) {
+        if (ended_[index] && effect_defs[index].holds_still) {
             return true;
         }
     }
@@ -71,11 +59,8 @@ auto effects_system::start(
     }
     const auto index = std::to_underlying(kind);
     float32 given    = seconds;
-    switch (stack_of(kind)) {
+    switch (effect_def_of(kind).stack) {
         case effect_stack::refresh:
-            break;
-        case effect_stack::add:
-            given += held->left_[index];
             break;
         case effect_stack::diminish: {
             const auto last = static_cast<uint32>(rules_.stun_shares.size() - 1);

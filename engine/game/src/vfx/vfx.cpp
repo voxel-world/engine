@@ -270,8 +270,11 @@ vfx_system::vfx_system(
     stun_burst_  = catalog_.find("stun_burst");
     arrow_dirt_  = catalog_.find("arrow_dirt");
     arrow_break_ = catalog_.find("arrow_break");
-    auras_[std::to_underlying(effect_kind::fury)]  = catalog_.find("fury_aura");
-    auras_[std::to_underlying(effect_kind::focus)] = catalog_.find("focus_aura");
+    for (const effect_def& effect : effect_defs) {
+        if (!effect.aura.empty()) {
+            auras_[std::to_underlying(effect.kind)] = catalog_.find(effect.aura);
+        }
+    }
     loot_glows_[std::to_underlying(item_rarity::uncommon)] = catalog_.find("loot_glow_uncommon");
     loot_glows_[std::to_underlying(item_rarity::rare)]     = catalog_.find("loot_glow_rare");
 }

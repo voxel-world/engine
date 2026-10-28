@@ -72,21 +72,6 @@ auto icon_of(
     return found != ability_icons.end() ? found->second : std::string_view{};
 }
 
-auto effect_icon_of(
-    effect_kind kind
-) -> std::string_view {
-    switch (kind) {
-        case effect_kind::fury:
-            return "icon_fury";
-        case effect_kind::focus:
-            return "icon_focus";
-        case effect_kind::stun:
-        case effect_kind::guard_broken:
-        case effect_kind::parried:
-            break;
-    }
-    return "icon_stun";
-}
 constexpr color number_dealt{246, 248, 252, 255};
 constexpr color number_crit{250, 224, 136, 255};
 constexpr color number_blocked{150, 150, 164, 255};
@@ -746,10 +731,10 @@ auto draw_combat_panel(
     std::array<const ui::region*, effect_kind_count> effects_drawn{};
     std::size_t effects_count = 0;
     for (std::size_t index = 0; index < effect_kind_count; ++index) {
-        if (!shown.effects[index]) {
+        if (!shown.effects[index] || effect_defs[index].icon.empty()) {
             continue;
         }
-        const auto* sign = skin.atlas->find(effect_icon_of(static_cast<effect_kind>(index)));
+        const auto* sign = skin.atlas->find(effect_defs[index].icon);
         if (sign == nullptr || std::ranges::contains(effects_drawn, sign)) {
             continue;
         }

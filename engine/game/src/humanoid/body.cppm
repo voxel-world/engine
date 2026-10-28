@@ -188,14 +188,6 @@ struct humanoid_component final {
         return stagger_immunity_left_ > 0.0f;
     }
 
-    [[nodiscard]] auto is_rooted() const -> bool {
-        return root_left_ > 0.0f;
-    }
-
-    [[nodiscard]] auto is_untouchable() const -> bool {
-        return untouchable_left_ > 0.0f;
-    }
-
     [[nodiscard]] auto is_frozen() const -> bool {
         return frozen_;
     }
@@ -323,8 +315,6 @@ private:
     float32 stagger_memory_left_  = 0.0f;
     float32 stagger_immunity_left_ = 0.0f;
     uint32 stagger_tier_          = 0;
-    float32 root_left_            = 0.0f;
-    float32 untouchable_left_     = 0.0f;
     uint32 soft_landings_         = 0;
     uint32 hard_landings_         = 0;
     float32 stride_               = 0.0f;
@@ -366,8 +356,6 @@ public:
     auto die(ecs::entity fighter) -> bool;
     auto revive(ecs::entity fighter) -> bool;
     auto freeze(ecs::entity fighter, float32 seconds) -> void;
-    auto root(ecs::entity fighter, float32 seconds) -> void;
-    auto shelter(ecs::entity fighter, float32 seconds) -> void;
 
 private:
     ecs::world* world_;
