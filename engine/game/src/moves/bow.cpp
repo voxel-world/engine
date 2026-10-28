@@ -48,11 +48,17 @@ auto bow_moves_system::grant(
         world_->modify(fighter).with<bow_moves_component>();
     }
     world_->get<bow_moves_component>(fighter).moves_ = moves;
+    if (!world_->has<combat_tell_component>(fighter)) {
+        world_->modify(fighter).with<combat_tell_component>();
+    }
 }
 
 auto bow_moves_system::revoke(
     ecs::entity fighter
 ) -> void {
+    if (auto* tell = world_->try_get<combat_tell_component>(fighter)) {
+        *tell = {};
+    }
     if (!world_->has<bow_moves_component>(fighter)) {
         return;
     }
@@ -662,6 +668,22 @@ auto bow_moves_system::update(
                 break;
         }
     }
+
+    // см. docs/ENGINE.md#что-видно-со-стороны
+    constexpr uint32 shot_ids = 0x40000000U;
+    world_->for_each<bow_moves_component, combat_tell_component, control_component>(
+        [&](ecs::entity, const bow_moves_component& state, combat_tell_component& tell,
+            const control_component& input) {
+            tell = {};
+            const bow_phase phase = state.get_bow_phase();
+            if (phase == bow_phase::drawing || phase == bow_phase::holding) {
+                tell.kind     = threat_kind::shot;
+                tell.aim      = input.get_frame().look_forward_flat();
+                tell.id       = shot_ids + state.get_arrows_loosed() + 1;
+                tell.imminent = phase == bow_phase::holding;
+            }
+        }
+    );
 }
 
 }  // namespace vw::game

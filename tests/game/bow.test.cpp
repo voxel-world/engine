@@ -289,6 +289,32 @@ TEST_CASE("the bow and the sword with the shield take each other's place", "[gam
     REQUIRE_FALSE(a.state().hands().has_bow());
 }
 
+TEST_CASE("the drawn bow tells a shot, and only the held draw tells it is about to fly", "[game][bow]") {
+    archer a;
+    const auto tell = [&] { return a.world.get<game::combat_tell_component>(a.player); };
+    REQUIRE(tell().kind == game::threat_kind::none);
+
+    a.pull(true);
+    a.run_for(0.2F);
+    REQUIRE(tell().kind == game::threat_kind::shot);
+    REQUIRE_FALSE(tell().imminent);
+    const uint32 first = tell().id;
+
+    a.run_for(1.0F);
+    REQUIRE(tell().imminent);
+    a.pull(false);
+    REQUIRE(a.wait_for_arrow(1.0F) < 1.0F);
+    a.run_for(1.5F);
+    REQUIRE(tell().kind == game::threat_kind::none);
+
+    a.pull(true);
+    a.run_for(0.2F);
+    REQUIRE(tell().id != first);
+
+    a.world.system<game::fighter_system>().arm(a.player, game::loadout::unarmed);
+    REQUIRE(tell().kind == game::threat_kind::none);
+}
+
 TEST_CASE("a held pull draws the bow to the full and the arrow leaves on release", "[game][bow]") {
     archer a;
 

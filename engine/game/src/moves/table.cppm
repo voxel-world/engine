@@ -55,6 +55,22 @@ enum class loadout : uint8 {
     bow,
 };
 
+enum class threat_kind : uint8 {
+    none,
+    strike,
+    charge,
+    shot,
+};
+
+// см. docs/ENGINE.md#что-видно-со-стороны
+struct combat_tell_component final {
+    threat_kind kind = threat_kind::none;
+    vec3f aim{0.0f, 0.0f, 1.0f};
+    uint32 id     = 0;
+    bool warning  = false;
+    bool imminent = false;
+};
+
 // см. docs/ENGINE.md#наборы-приёмов
 struct move_set final {
     item_kind item = item_kind::none;

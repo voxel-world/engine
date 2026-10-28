@@ -67,6 +67,9 @@ auto sword_moves_system::grant(
         world_->modify(fighter).with<sword_moves_component>();
     }
     world_->get<sword_moves_component>(fighter).moves_ = moves;
+    if (!world_->has<combat_tell_component>(fighter)) {
+        world_->modify(fighter).with<combat_tell_component>();
+    }
     if (const auto* hands = world_->try_get<equipment_component>(fighter)) {
         world_->system<strike_system>().fit(hands->get_item_entity(hand_side::right), fighter);
     }
@@ -84,6 +87,9 @@ auto sword_moves_system::as_move_set() -> move_set {
 auto sword_moves_system::revoke(
     ecs::entity fighter
 ) -> void {
+    if (auto* tell = world_->try_get<combat_tell_component>(fighter)) {
+        *tell = {};
+    }
     const auto* state = world_->try_get<sword_moves_component>(fighter);
     if (state == nullptr) {
         return;
@@ -599,6 +605,23 @@ auto sword_moves_system::update(
             models.flash(warned.blade, tuning_.warning_color, warned.lit ? 1.0f : 0.0f);
         }
     }
+
+    // см. docs/ENGINE.md#что-видно-со-стороны
+    constexpr uint32 charge_ids = 0x20000000U;
+    world_->for_each<sword_moves_component, combat_tell_component, control_component>(
+        [&](ecs::entity, const sword_moves_component& state, combat_tell_component& tell,
+            const control_component& input) {
+            tell = {.id = state.get_swing_count() + 1, .warning = state.is_warning()};
+            if (state.is_charging()) {
+                tell.kind = threat_kind::charge;
+                tell.aim  = input.get_frame().look_forward_flat();
+                tell.id   = charge_ids + state.get_charge_count();
+            } else if (state.is_swinging() && !state.can_cancel()) {
+                tell.kind = threat_kind::strike;
+                tell.aim  = state.get_attack_direction();
+            }
+        }
+    );
 }
 
 }  // namespace vw::game

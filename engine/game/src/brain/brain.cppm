@@ -7,6 +7,7 @@ import vw.ecs;
 import vw.world;
 import :combat.rules;
 import :input.mapper;
+import :moves.table;
 export import :brain.path;
 
 // см. docs/ENGINE.md#мозг
@@ -371,13 +372,6 @@ private:
         vec3f position;
         vec3f facing{0.0f, 0.0f, 1.0f};
         uint8 side = 0;
-    };
-
-    enum class threat_kind : uint8 {
-        none,
-        strike,
-        charge,
-        shot,
     };
 
     struct threat {

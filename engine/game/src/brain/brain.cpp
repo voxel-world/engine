@@ -447,10 +447,7 @@ auto brain_system::sense_(
 auto brain_system::threat_from_(
     const seen_fighter& self, const seen_fighter& target, const brain_profile& profile
 ) const -> threat {
-    constexpr float32 faces_me   = 0.5f;
-    constexpr uint32 fist_ids    = 0x10000000U;
-    constexpr uint32 charge_ids  = 0x20000000U;
-    constexpr uint32 shot_ids    = 0x40000000U;
+    constexpr float32 faces_me = 0.5f;
 
     const vec3f to_me{self.position.x - target.position.x, 0.0f, self.position.z - target.position.z};
     const float32 away = math::length(to_me);
@@ -460,30 +457,12 @@ auto brain_system::threat_from_(
         return away <= math::epsilon || faced <= math::epsilon ||
             math::dot(ahead, to_me) / (faced * away) >= faces_me;
     };
-    const auto* input = world_->try_get<control_component>(target.fighter);
-    const vec3f looks = input != nullptr ? input->get_frame().look_forward_flat() : target.facing;
-
-    if (const auto* bow = world_->try_get<bow_moves_component>(target.fighter);
-        bow != nullptr && aimed_at_me(looks) &&
-        (bow->get_bow_phase() == bow_phase::drawing || bow->get_bow_phase() == bow_phase::holding)) {
-        return {threat_kind::shot, shot_ids + bow->get_arrows_loosed() + 1};
-    }
-    if (away > profile.threat_range) {
+    const auto* tell = world_->try_get<combat_tell_component>(target.fighter);
+    if (tell == nullptr || tell->kind == threat_kind::none ||
+        (tell->kind != threat_kind::shot && away > profile.threat_range) || !aimed_at_me(tell->aim)) {
         return {};
     }
-    if (const auto* sword = world_->try_get<sword_moves_component>(target.fighter)) {
-        if (sword->is_charging() && aimed_at_me(looks)) {
-            return {threat_kind::charge, charge_ids + sword->get_charge_count()};
-        }
-        if (sword->is_swinging() && !sword->can_cancel() && aimed_at_me(sword->get_attack_direction())) {
-            return {threat_kind::strike, sword->get_swing_count() + 1};
-        }
-    }
-    if (const auto* fists = world_->try_get<unarmed_moves_component>(target.fighter);
-        fists != nullptr && fists->is_swinging() && !fists->can_cancel() && aimed_at_me(looks)) {
-        return {threat_kind::strike, fist_ids + fists->get_swing_count()};
-    }
-    return {};
+    return {tell->kind, tell->id};
 }
 
 auto brain_system::ally_in_the_way_(
@@ -1346,17 +1325,16 @@ auto brain_system::choose_skill_(
                         return;
                     }
                     const threat danger = threat_from_(*self, other, profile);
-                    const auto* sword   = world_->try_get<sword_moves_component>(other.fighter);
-                    const auto* bow     = world_->try_get<bow_moves_component>(other.fighter);
-                    const bool warns    = sword != nullptr && sword->is_warning() &&
+                    const auto* tell    = world_->try_get<combat_tell_component>(other.fighter);
+                    const bool warns    = tell != nullptr && tell->warning &&
                         flat_distance(self->position, other.position) <= profile.threat_range;
                     const bool heavy    = danger.kind == threat_kind::charge || warns;
                     const bool loosing  = danger.kind != threat_kind::shot ||
-                        (bow != nullptr && bow->get_bow_phase() == bow_phase::holding);
+                        (tell != nullptr && tell->imminent);
                     if (!(heavy || (!heavy_only && danger.kind != threat_kind::none && loosing))) {
                         return;
                     }
-                    const uint32 id = danger.id != 0 ? danger.id : sword->get_swing_count() + 1;
+                    const uint32 id = danger.id != 0 ? danger.id : tell->id;
                     if (share_of(id, ent.index) < profile.dodge_share) {
                         about = &other;
                         holds = true;

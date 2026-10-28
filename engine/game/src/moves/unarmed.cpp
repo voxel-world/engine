@@ -28,6 +28,9 @@ auto unarmed_moves_system::grant(
     if (!world_->has<unarmed_moves_component>(fighter)) {
         world_->modify(fighter).with<unarmed_moves_component>();
     }
+    if (!world_->has<combat_tell_component>(fighter)) {
+        world_->modify(fighter).with<combat_tell_component>();
+    }
     auto& strikes = world_->system<strike_system>();
     strikes.fit(body->get_hand_right(), fighter);
     strikes.fit(body->get_hand_left(), fighter);
@@ -36,6 +39,9 @@ auto unarmed_moves_system::grant(
 auto unarmed_moves_system::revoke(
     ecs::entity fighter
 ) -> void {
+    if (auto* tell = world_->try_get<combat_tell_component>(fighter)) {
+        *tell = {};
+    }
     if (!world_->has<unarmed_moves_component>(fighter)) {
         return;
     }
@@ -203,6 +209,20 @@ auto unarmed_moves_system::update(
                 body.get_hand_left(), state.hit_window_ && with_left, state.swing_count_, weight,
                 fist_box_name
             );
+        }
+    );
+
+    // см. docs/ENGINE.md#что-видно-со-стороны
+    constexpr uint32 fist_ids = 0x10000000U;
+    world_->for_each<unarmed_moves_component, combat_tell_component, control_component>(
+        [&](ecs::entity, const unarmed_moves_component& state, combat_tell_component& tell,
+            const control_component& input) {
+            tell = {};
+            if (state.is_swinging() && !state.can_cancel()) {
+                tell.kind = threat_kind::strike;
+                tell.aim  = input.get_frame().look_forward_flat();
+                tell.id   = fist_ids + state.get_swing_count();
+            }
         }
     );
 }
