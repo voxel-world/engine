@@ -256,6 +256,28 @@ TEST_CASE("the local frame reaches the controlled entity each tick", "[game][inp
     REQUIRE(g.world.get<game::control_component>(ent).get_frame().move_forward == 0.0F);
 }
 
+TEST_CASE("only the locally controlled body views the world", "[game][input]") {
+    game_world g;
+    g.assets.load_prefab("p_humanoid", asset::asset_ref{"prefabs/p_humanoid.vox"});
+    auto& input = g.world.system<game::control_system>();
+
+    const auto first  = g.world.system<game::humanoid_system>().spawn();
+    const auto second = g.world.system<game::humanoid_system>().spawn();
+    REQUIRE_FALSE(g.world.has<ecs::world_view_component>(first));
+    REQUIRE_FALSE(g.world.has<ecs::world_view_component>(second));
+
+    input.control_locally(first);
+    REQUIRE(g.world.has<ecs::world_view_component>(first));
+    REQUIRE_FALSE(g.world.has<ecs::world_view_component>(second));
+
+    input.control_locally(second);
+    REQUIRE_FALSE(g.world.has<ecs::world_view_component>(first));
+    REQUIRE(g.world.has<ecs::world_view_component>(second));
+
+    input.control_locally(ecs::invalid_entity);
+    REQUIRE_FALSE(g.world.has<ecs::world_view_component>(second));
+}
+
 TEST_CASE("the length of a hold is counted while it lasts and kept for the release", "[game][input]") {
     game_world g;
     auto& input = g.world.system<game::control_system>();

@@ -19,9 +19,18 @@ auto control_system::mapper() -> input_mapper& {
 auto control_system::control_locally(
     ecs::entity ent
 ) -> void {
+    if (local_ != ent && local_.is_valid() && world_->has<ecs::world_view_component>(local_)) {
+        world_->modify(local_).without<ecs::world_view_component>();
+    }
     local_ = ent;
-    if (ent.is_valid() && !world_->has<control_component>(ent)) {
+    if (!ent.is_valid()) {
+        return;
+    }
+    if (!world_->has<control_component>(ent)) {
         world_->modify(ent).with<control_component>();
+    }
+    if (!world_->has<ecs::world_view_component>(ent)) {
+        world_->modify(ent).with<ecs::world_view_component>();
     }
 }
 

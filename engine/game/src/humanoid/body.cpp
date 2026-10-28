@@ -333,7 +333,6 @@ auto humanoid_system::spawn(
         .with<ecs::collider_component>()
         .with<ecs::character_controller_component>()
         .with<ecs::movement_intent_component>()
-        .with<ecs::world_view_component>()
         .with<ecs::animation_player_component>()
         .with<ecs::animation_fsm_component>()
         .with<effects_component>()
