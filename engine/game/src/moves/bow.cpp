@@ -73,6 +73,17 @@ auto bow_moves_system::as_move_set() -> move_set {
         .arms   = loadout::bow,
         .grant  = [this](ecs::entity fighter, const move_table& moves) { grant(fighter, moves.bow); },
         .revoke = [this](ecs::entity fighter) { revoke(fighter); },
+        .offer  = [this](ecs::entity fighter, ability_states& offered) {
+            const auto* state = world_->try_get<bow_moves_component>(fighter);
+            if (state == nullptr || !state->moves_.abilities) {
+                return;
+            }
+            const auto arrows  = arrows_left(fighter);
+            const bool stocked = !arrows || *arrows > 0;
+            offer(offered, ability_id::volley, tuning_.volley_cost).stocked = stocked;
+            offer(offered, ability_id::pin, tuning_.pin_cost).stocked       = stocked;
+            offer(offered, ability_id::backstep, tuning_.backstep_cost);
+        },
     };
 }
 
@@ -267,7 +278,7 @@ auto bow_moves_system::cast_(
     const bool ready = free_hands && state.ability_ == bow_ability::none &&
         body.get_air_state() == air_state::ground;
     const bool idle  = ready && state.phase_ == bow_phase::rest;
-    const auto begun = [&](float32& buffered, ability_slot slot, float32 cost, float32 wait,
+    const auto begun = [&](float32& buffered, ability_id paid, float32 cost, float32 wait,
                            bow_ability ability, std::string_view trigger, bool allowed, uint32 arrows) {
         if (buffered < 0.0f || !allowed || state.ability_ != bow_ability::none) {
             return false;
@@ -277,7 +288,7 @@ auto bow_moves_system::cast_(
             run_dry_(state);
             return false;
         }
-        if (!resources.pay(ent, slot, cost, wait)) {
+        if (!resources.pay(ent, ability_def_of(paid).slot, cost, wait)) {
             ++state.refused_count_;
             return false;
         }
@@ -290,15 +301,15 @@ auto bow_moves_system::cast_(
     };
 
     static_cast<void>(begun(
-        state.volley_buffered_, ability_slot::first, tuning_.volley_cost,
+        state.volley_buffered_, ability_id::volley, tuning_.volley_cost,
         tuning_.volley_cooldown_seconds, bow_ability::volley, "volley", idle, 1
     ));
     static_cast<void>(begun(
-        state.pin_buffered_, ability_slot::second, tuning_.pin_cost, tuning_.pin_cooldown_seconds,
+        state.pin_buffered_, ability_id::pin, tuning_.pin_cost, tuning_.pin_cooldown_seconds,
         bow_ability::pin, "pin", idle, 1
     ));
     if (begun(
-            state.backstep_buffered_, ability_slot::third, tuning_.backstep_cost,
+            state.backstep_buffered_, ability_id::backstep, tuning_.backstep_cost,
             tuning_.backstep_cooldown_seconds, bow_ability::backstep, "bow_backstep", ready, 0
         )) {
         drop_draw_(ent, state);
@@ -541,13 +552,13 @@ auto bow_moves_system::update(
             const auto& layers = world_->get<ecs::animation_player_component>(ent);
             const float32 remembered = bodies.tuning().input_buffer_seconds;
             if (state.moves_.abilities) {
-                if (frame.was_pressed(input_action::ability_1)) {
+                if (frame.was_pressed(ability_def_of(ability_id::volley).action())) {
                     state.volley_buffered_ = remembered;
                 }
-                if (frame.was_pressed(input_action::ability_2)) {
+                if (frame.was_pressed(ability_def_of(ability_id::pin).action())) {
                     state.pin_buffered_ = remembered;
                 }
-                if (frame.was_pressed(input_action::ability_3)) {
+                if (frame.was_pressed(ability_def_of(ability_id::backstep).action())) {
                     state.backstep_buffered_ = remembered;
                 }
             }

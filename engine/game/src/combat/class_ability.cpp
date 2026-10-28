@@ -22,6 +22,7 @@ auto class_ability_system::ability_of(
     switch (own->get_kind()) {
         case class_kind::warrior:
             return class_ability{
+                .id               = ability_id::fury,
                 .effect           = effect_kind::fury,
                 .cost             = rules_.fury_cost,
                 .seconds          = rules_.fury_seconds,
@@ -29,6 +30,7 @@ auto class_ability_system::ability_of(
             };
         case class_kind::archer:
             return class_ability{
+                .id               = ability_id::focus,
                 .effect           = effect_kind::focus,
                 .cost             = rules_.focus_cost,
                 .seconds          = rules_.focus_seconds,
@@ -53,7 +55,7 @@ auto class_ability_system::use_class_ability(
     if ((vigor != nullptr && vigor->is_spent()) || effects.is_active(fighter, ability->effect)) {
         return false;
     }
-    if (!world_->system<resource_system>().pay(fighter, ability_slot::class_ability, ability->cost, 0.0f)) {
+    if (!world_->system<resource_system>().pay(fighter, ability_def_of(ability->id).slot, ability->cost, 0.0f)) {
         return false;
     }
     effects.start(fighter, ability->effect, ability->seconds, effect_source::ability);
@@ -87,7 +89,8 @@ auto class_ability_system::update(
 
     world_->for_each<effects_component, control_component>(
         [&](ecs::entity ent, effects_component&, const control_component& input) {
-            if (input.get_frame().was_pressed(input_action::ability_class) &&
+            const auto ability = ability_of(ent);
+            if (ability && input.get_frame().was_pressed(ability_def_of(ability->id).action()) &&
                 !world_->has<surface_placement_component>(ent)) {
                 static_cast<void>(use_class_ability(ent));
             }

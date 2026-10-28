@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.ecs;
 import :equipment;
+import :abilities;
 
 // см. docs/ENGINE.md#таблица-приёмов
 export namespace vw::game {
@@ -77,6 +78,7 @@ struct move_set final {
     loadout arms   = loadout::unarmed;
     std::function<void(ecs::entity, const move_table&)> grant;
     std::function<void(ecs::entity)> revoke;
+    std::function<void(ecs::entity, ability_states&)> offer;
 };
 
 }  // namespace vw::game

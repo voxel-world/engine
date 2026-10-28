@@ -6,6 +6,7 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 import :effects;
+import :abilities;
 import :combat.rules;
 import :combat.resource;
 
@@ -23,6 +24,7 @@ struct class_ability_rules final {
 };
 
 struct class_ability final {
+    ability_id id            = ability_id::fury;
     effect_kind effect       = effect_kind::fury;
     float32 cost             = 0.0f;
     float32 seconds          = 0.0f;

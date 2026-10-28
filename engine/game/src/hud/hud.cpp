@@ -52,26 +52,6 @@ constexpr color key_text{226, 222, 208, 255};
 constexpr color broken_guard{232, 96, 88, 255};
 constexpr color ally_tint{128, 232, 120, 255};
 
-constexpr std::array<std::pair<std::string_view, std::string_view>, 8> ability_icons{{
-    {"whirl", "icon_whirl"},
-    {"pommel", "icon_pommel"},
-    {"charge", "icon_charge"},
-    {"volley", "icon_volley"},
-    {"pin", "icon_pin"},
-    {"backstep", "icon_backstep"},
-    {"fury", "icon_fury"},
-    {"focus", "icon_focus"},
-}};
-
-auto icon_of(
-    std::string_view ability
-) -> std::string_view {
-    const auto found = std::ranges::find(
-        ability_icons, ability, &std::pair<std::string_view, std::string_view>::first
-    );
-    return found != ability_icons.end() ? found->second : std::string_view{};
-}
-
 constexpr color number_dealt{246, 248, 252, 255};
 constexpr color number_crit{250, 224, 136, 255};
 constexpr color number_blocked{150, 150, 164, 255};
@@ -124,7 +104,7 @@ auto read_combat_panel(
         }
         ability_card& one = made.abilities[slot];
         one.held          = true;
-        one.icon          = icon_of(state.name);
+        one.icon          = ability_def_of(state.id).icon;
         one.cost          = state.cost;
         one.affordable    = state.affordable;
         one.seconds_left  = state.seconds_left;

@@ -7,20 +7,25 @@ import vw.world;
 
 namespace vw::game {
 
-auto action_of(
-    ability_slot slot
-) -> input_action {
-    switch (slot) {
-        case ability_slot::first:
-            return input_action::ability_1;
-        case ability_slot::second:
-            return input_action::ability_2;
-        case ability_slot::third:
-            return input_action::ability_3;
-        case ability_slot::class_ability:
-            return input_action::ability_class;
-    }
-    return input_action::ability_class;
+static_assert(
+    [] {
+        for (std::size_t index = 0; index < ability_defs.size(); ++index) {
+            if (std::to_underlying(ability_defs[index].id) != index) {
+                return false;
+            }
+        }
+        return true;
+    }()
+);
+
+auto offer(
+    ability_states& offered, ability_id id, float32 cost
+) -> ability_state& {
+    ability_state& one = offered[std::to_underlying(ability_def_of(id).slot)];
+    one.held           = true;
+    one.id             = id;
+    one.cost           = cost;
+    return one;
 }
 
 // см. docs/ENGINE.md#способности-бойца
@@ -28,60 +33,30 @@ auto abilities_of(
     const ecs::world& w, ecs::entity fighter
 ) -> ability_states {
     ability_states made{};
-    const auto* waits = w.try_get<cooldown_component>(fighter);
-    const auto* held  = w.try_get<resource_component>(fighter);
-    const auto hold   = [&](ability_slot slot, std::string_view name, float32 cost)
-        -> ability_state& {
-        ability_state& one = made[std::to_underlying(slot)];
-        one.held           = true;
-        one.name           = name;
-        one.cost           = cost;
-        one.affordable     = held == nullptr || cost <= 0.0f || held->get_value() >= cost;
-        if (waits != nullptr) {
-            one.seconds_left = waits->get_seconds_left(slot);
-            one.seconds_full = waits->get_seconds_full(slot);
+    for (const move_set& set : w.system<fighter_system>().move_sets()) {
+        if (set.offer) {
+            set.offer(fighter, made);
         }
-        return one;
-    };
-
-    const auto* kit = w.try_get<fighter_component>(fighter);
-    if (kit != nullptr && kit->get_loadout() == loadout::melee) {
-        const auto* sword          = w.try_get<sword_moves_component>(fighter);
-        const sword_table moves    = sword != nullptr ? sword->get_moves() : sword_table{};
-        const sword_tuning& tuning = w.system<sword_moves_system>().tuning();
-        if (moves.whirls) {
-            hold(ability_slot::first, "whirl", tuning.whirl_cost);
-        }
-        if (moves.pommels) {
-            hold(ability_slot::second, "pommel", tuning.pommel_cost);
-        }
-        const auto* hands  = w.try_get<equipment_component>(fighter);
-        const auto* shield = w.try_get<shield_moves_component>(fighter);
-        if (hands != nullptr && hands->get_item_entity(hand_side::left).is_valid() &&
-            (shield == nullptr || shield->get_moves().charges)) {
-            const float32 gain = w.system<shield_moves_system>().tuning().charge_gain;
-            hold(ability_slot::third, "charge", -gain);
-        }
-    } else if (kit != nullptr && kit->get_loadout() == loadout::bow) {
-        const auto* bow = w.try_get<bow_moves_component>(fighter);
-        if (bow == nullptr || bow->get_moves().abilities) {
-            const auto& bows         = w.system<bow_moves_system>();
-            const bow_tuning& tuning = bows.tuning();
-            const auto arrows        = bows.arrows_left(fighter);
-            const bool stocked       = !arrows || *arrows > 0;
-            hold(ability_slot::first, "volley", tuning.volley_cost).stocked = stocked;
-            hold(ability_slot::second, "pin", tuning.pin_cost).stocked      = stocked;
-            hold(ability_slot::third, "backstep", tuning.backstep_cost);
+    }
+    if (const auto ability = w.system<class_ability_system>().ability_of(fighter)) {
+        ability_state& one = offer(made, ability->id, ability->cost);
+        if (const auto* effects = w.try_get<effects_component>(fighter)) {
+            one.active_left = effects->get_seconds_left(ability->effect);
         }
     }
 
-    if (const auto ability = w.system<class_ability_system>().ability_of(fighter)) {
-        auto& one = hold(
-            ability_slot::class_ability, ability->effect == effect_kind::fury ? "fury" : "focus",
-            ability->cost
-        );
-        if (const auto* effects = w.try_get<effects_component>(fighter)) {
-            one.active_left = effects->get_seconds_left(ability->effect);
+    const auto* waits = w.try_get<cooldown_component>(fighter);
+    const auto* held  = w.try_get<resource_component>(fighter);
+    for (std::size_t index = 0; index < made.size(); ++index) {
+        ability_state& one = made[index];
+        if (!one.held) {
+            continue;
+        }
+        one.affordable = held == nullptr || one.cost <= 0.0f || held->get_value() >= one.cost;
+        if (waits != nullptr) {
+            const auto slot  = static_cast<ability_slot>(index);
+            one.seconds_left = waits->get_seconds_left(slot);
+            one.seconds_full = waits->get_seconds_full(slot);
         }
     }
     return made;

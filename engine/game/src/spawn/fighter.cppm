@@ -278,6 +278,10 @@ public:
     auto become(ecs::entity fighter, class_kind wanted) -> void;
     auto add_move_set(move_set set) -> void;
 
+    [[nodiscard]] auto move_sets() const -> std::span<const move_set> {
+        return move_sets_;
+    }
+
     [[nodiscard]] auto classes() -> class_table& {
         return classes_;
     }

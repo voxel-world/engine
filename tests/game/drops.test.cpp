@@ -896,21 +896,21 @@ public:
         const game::ability_states held = game::abilities_of(*world_, fighter_);
         for (std::size_t slot = 0; slot < held.size(); ++slot) {
             if (held[slot].seconds_left > 0.0F || held[slot].active_left > 0.0F) {
-                used_.insert(std::string{held[slot].name});
+                used_.insert(held[slot].id);
             }
         }
     }
 
     [[nodiscard]] auto has_used(
-        std::string_view ability
+        game::ability_id ability
     ) const -> bool {
-        return used_.contains(std::string{ability});
+        return used_.contains(ability);
     }
 
 private:
     ecs::world* world_;
     ecs::entity fighter_;
-    std::set<std::string> used_;
+    std::set<game::ability_id> used_;
 };
 
 auto skilled_fight(
@@ -975,7 +975,7 @@ public:
         const game::ability_states held = game::abilities_of(*world_, fighter_);
         float32 charge_left = 0.0F;
         for (const auto& one : held) {
-            if (one.name == "charge") {
+            if (one.held && one.id == game::ability_id::charge) {
                 charge_left = one.seconds_left;
             }
         }
@@ -1063,10 +1063,10 @@ TEST_CASE("a warrior brain uses each of its abilities and dodges a heavy blow", 
     const auto& seen = place.world.system<skill_watch_system>();
     const game::fighter_view its{place.world, hero};
 
-    CHECK(seen.has_used("whirl"));
-    CHECK(seen.has_used("pommel"));
-    CHECK(seen.has_used("charge"));
-    CHECK(seen.has_used("fury"));
+    CHECK(seen.has_used(game::ability_id::whirl));
+    CHECK(seen.has_used(game::ability_id::pommel));
+    CHECK(seen.has_used(game::ability_id::charge));
+    CHECK(seen.has_used(game::ability_id::fury));
     CHECK(place.world.get<game::dodge_component>(hero).get_dodge_count() >= 1);
     CHECK(its.sword().get_refused_count() == 0);
 }
@@ -1078,10 +1078,10 @@ TEST_CASE("an archer brain uses each of its abilities and dodges", "[game][crowd
     const auto& seen = place.world.system<skill_watch_system>();
     const game::fighter_view its{place.world, hero};
 
-    CHECK(seen.has_used("volley"));
-    CHECK(seen.has_used("pin"));
-    CHECK(seen.has_used("backstep"));
-    CHECK(seen.has_used("focus"));
+    CHECK(seen.has_used(game::ability_id::volley));
+    CHECK(seen.has_used(game::ability_id::pin));
+    CHECK(seen.has_used(game::ability_id::backstep));
+    CHECK(seen.has_used(game::ability_id::focus));
     CHECK(place.world.get<game::dodge_component>(hero).get_dodge_count() >= 1);
     CHECK(its.bow().get_refused_count() == 0);
 }

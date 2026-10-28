@@ -44,6 +44,12 @@ auto shield_moves_system::as_move_set() -> move_set {
         .arms   = loadout::melee,
         .grant  = [this](ecs::entity fighter, const move_table& moves) { grant(fighter, moves.shield); },
         .revoke = [this](ecs::entity fighter) { revoke(fighter); },
+        .offer  = [this](ecs::entity fighter, ability_states& offered) {
+            const auto* state = world_->try_get<shield_moves_component>(fighter);
+            if (state != nullptr && state->moves_.charges) {
+                offer(offered, ability_id::charge, -tuning_.charge_gain);
+            }
+        },
     };
 }
 
@@ -95,7 +101,7 @@ auto shield_moves_system::update(
                 }
             }
             const auto& frame = input.get_frame();
-            if (frame.was_pressed(input_action::ability_3) && state.moves_.charges) {
+            if (state.moves_.charges && frame.was_pressed(ability_def_of(ability_id::charge).action())) {
                 state.charge_buffered_ = bodies.tuning().input_buffer_seconds;
             }
             if (body.is_frozen()) {
@@ -131,7 +137,8 @@ auto shield_moves_system::update(
             if (state.charge_buffered_ >= 0.0f && may_charge) {
                 state.charge_buffered_ = -1.0f;
                 if (resources.pay(
-                        ent, ability_slot::third, -tuning_.charge_gain, tuning_.charge_cooldown_seconds
+                        ent, ability_def_of(ability_id::charge).slot, -tuning_.charge_gain,
+                        tuning_.charge_cooldown_seconds
                     )) {
                     state.charging_       = true;
                     state.charge_elapsed_ = 0.0f;

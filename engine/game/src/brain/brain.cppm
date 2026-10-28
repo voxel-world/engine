@@ -8,6 +8,7 @@ import vw.world;
 import :combat.rules;
 import :input.mapper;
 import :moves.table;
+import :abilities;
 export import :brain.path;
 
 // см. docs/ENGINE.md#мозг
@@ -44,10 +45,9 @@ enum class skill_cue : uint8 {
     heavy_coming,
 };
 
-inline constexpr std::string_view dodge_skill = "dodge";
-
 struct brain_skill final {
-    std::string_view ability;
+    ability_id ability{};
+    bool dodges            = false;
     skill_cue cue          = skill_cue::fighting;
     float32 least_range    = 0.0f;
     float32 most_range     = 0.0f;
@@ -118,18 +118,18 @@ struct brain_profile final {
 // см. docs/ENGINE.md#способности-мозга
 inline auto warrior_skills() -> std::vector<brain_skill> {
     return {
-        {.ability = dodge_skill, .cue = skill_cue::heavy_coming},
-        {.ability = "fury", .cue = skill_cue::fighting},
+        {.dodges = true, .cue = skill_cue::heavy_coming},
+        {.ability = ability_id::fury, .cue = skill_cue::fighting},
         {
-            .ability = "charge", .cue = skill_cue::target_within, .least_range = 80.0f,
+            .ability = ability_id::charge, .cue = skill_cue::target_within, .least_range = 80.0f,
             .most_range = 180.0f,
         },
         {
-            .ability = "pommel", .cue = skill_cue::target_guarding, .most_range = 45.0f,
+            .ability = ability_id::pommel, .cue = skill_cue::target_guarding, .most_range = 45.0f,
             .instead_of_strike = true,
         },
         {
-            .ability = "whirl", .cue = skill_cue::crowd_near, .most_range = 45.0f, .crowd = 2,
+            .ability = ability_id::whirl, .cue = skill_cue::crowd_near, .most_range = 45.0f, .crowd = 2,
             .instead_of_strike = true,
         },
     };
@@ -137,12 +137,12 @@ inline auto warrior_skills() -> std::vector<brain_skill> {
 
 inline auto archer_skills() -> std::vector<brain_skill> {
     return {
-        {.ability = "backstep", .cue = skill_cue::enemy_close, .most_range = 70.0f},
-        {.ability = dodge_skill, .cue = skill_cue::blow_coming},
-        {.ability = "pin", .cue = skill_cue::enemy_close, .most_range = 110.0f},
-        {.ability = "focus", .cue = skill_cue::fighting},
+        {.ability = ability_id::backstep, .cue = skill_cue::enemy_close, .most_range = 70.0f},
+        {.dodges = true, .cue = skill_cue::blow_coming},
+        {.ability = ability_id::pin, .cue = skill_cue::enemy_close, .most_range = 110.0f},
+        {.ability = ability_id::focus, .cue = skill_cue::fighting},
         {
-            .ability = "volley", .cue = skill_cue::crowd_ahead, .most_range = 450.0f, .crowd = 2,
+            .ability = ability_id::volley, .cue = skill_cue::crowd_ahead, .most_range = 450.0f, .crowd = 2,
             .half_degrees = 20.0f, .instead_of_strike = true,
         },
     };

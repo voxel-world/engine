@@ -81,6 +81,18 @@ auto sword_moves_system::as_move_set() -> move_set {
         .arms   = loadout::melee,
         .grant  = [this](ecs::entity fighter, const move_table& moves) { grant(fighter, moves.sword); },
         .revoke = [this](ecs::entity fighter) { revoke(fighter); },
+        .offer  = [this](ecs::entity fighter, ability_states& offered) {
+            const auto* state = world_->try_get<sword_moves_component>(fighter);
+            if (state == nullptr) {
+                return;
+            }
+            if (state->moves_.whirls) {
+                offer(offered, ability_id::whirl, tuning_.whirl_cost);
+            }
+            if (state->moves_.pommels) {
+                offer(offered, ability_id::pommel, tuning_.pommel_cost);
+            }
+        },
     };
 }
 
@@ -298,14 +310,12 @@ auto sword_moves_system::update(
                 if (frame.was_pressed(input_action::attack)) {
                     state.attack_buffered_ = body_tuning.input_buffer_seconds;
                 }
-                if (frame.was_pressed(input_action::ability_1)) {
-                    if (moves.telegraphs) {
-                        state.heavy_buffered_ = body_tuning.input_buffer_seconds;
-                    } else if (moves.whirls) {
-                        state.whirl_buffered_ = body_tuning.input_buffer_seconds;
-                    }
+                if (moves.telegraphs && frame.was_pressed(input_action::ability_1)) {
+                    state.heavy_buffered_ = body_tuning.input_buffer_seconds;
+                } else if (moves.whirls && frame.was_pressed(ability_def_of(ability_id::whirl).action())) {
+                    state.whirl_buffered_ = body_tuning.input_buffer_seconds;
                 }
-                if (frame.was_pressed(input_action::ability_2) && moves.pommels) {
+                if (moves.pommels && frame.was_pressed(ability_def_of(ability_id::pommel).action())) {
                     state.pommel_buffered_ = body_tuning.input_buffer_seconds;
                 }
             };
@@ -451,11 +461,11 @@ auto sword_moves_system::update(
                 return false;
             };
             const bool whirls = paid_for(
-                state.whirl_buffered_, ability_slot::first, tuning_.whirl_cost,
+                state.whirl_buffered_, ability_def_of(ability_id::whirl).slot, tuning_.whirl_cost,
                 tuning_.whirl_cooldown_seconds
             );
             const bool pommels = !whirls && paid_for(
-                state.pommel_buffered_, ability_slot::second, tuning_.pommel_cost,
+                state.pommel_buffered_, ability_def_of(ability_id::pommel).slot, tuning_.pommel_cost,
                 tuning_.pommel_cooldown_seconds
             );
             // см. docs/ENGINE.md#таблица-приёмов

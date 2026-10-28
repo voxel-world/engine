@@ -1243,7 +1243,7 @@ auto brain_system::choose_skill_(
         if (skill.instead_of_strike && !attacks) {
             continue;
         }
-        const bool dodges = skill.ability == dodge_skill;
+        const bool dodges = skill.dodges;
         std::optional<ability_slot> slot;
         if (dodges) {
             const float32 segment = world_->system<dodge_system>().tuning().stamina_segment;
@@ -1252,11 +1252,11 @@ auto brain_system::choose_skill_(
                 continue;
             }
         } else {
-            const auto found = std::ranges::find(held, skill.ability, &ability_state::name);
-            if (found == held.end() || !found->is_ready()) {
+            const ability_state& found = held[std::to_underlying(ability_def_of(skill.ability).slot)];
+            if (found.id != skill.ability || !found.is_ready()) {
                 continue;
             }
-            slot = static_cast<ability_slot>(std::distance(held.begin(), found));
+            slot = ability_def_of(skill.ability).slot;
         }
 
         const seen_fighter* about = target;
