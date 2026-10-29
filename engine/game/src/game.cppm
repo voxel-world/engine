@@ -30,6 +30,7 @@ export import :hud.showcase;
 export import :hud;
 export import :camera;
 export import :player;
+export import :debug;
 
 import vw.asset;
 import vw.world;

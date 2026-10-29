@@ -7,6 +7,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 import vw.game;
 
 using namespace vw;
@@ -705,4 +706,25 @@ TEST_CASE("load_content loads every prefab the game and its items name", "[game]
             CHECK(g.assets.get_prefab(name) != nullptr);
         }
     }
+}
+
+// см. docs/ENGINE.md#рамки-отладки
+TEST_CASE("the debug shapes show at least every hurtbox of a fighter", "[game][debug]") {
+    game_world g;
+    static_cast<void>(g.world.system<game::fighter_system>().spawn());
+    g.world.step();
+
+    std::vector<game::debug_shape> shapes;
+    game::collect_debug_shapes(g.world, shapes);
+    std::size_t boxes = 0;
+    g.world.for_each<game::hurtbox_component>([&](ecs::entity part, const game::hurtbox_component&) {
+        std::vector<physics::oriented_box> one;
+        game::hurtbox_boxes(g.world, part, one);
+        boxes += one.size();
+    });
+    CHECK(boxes > 0);
+    CHECK(shapes.size() >= boxes);
+    CHECK(std::ranges::all_of(shapes, [](const game::debug_shape& one) {
+        return one.box.half.x > 0.0F && one.box.half.y > 0.0F && one.box.half.z > 0.0F;
+    }));
 }

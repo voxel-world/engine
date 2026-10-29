@@ -51,6 +51,7 @@ target_sources(vw_game
             src/vfx/vfx.cppm
             src/camera/camera.cppm
             src/player/player.cppm
+            src/debug/debug.cppm
             src/hud/showcase.cppm
             src/hud/views.cppm
             src/hud/draw.cppm
@@ -109,6 +110,7 @@ target_sources(vw_game
         src/hud/pickup.cpp
         src/camera/camera.cpp
         src/player/player.cpp
+        src/debug/debug.cpp
         src/hud/showcase.cpp
         src/vfx/vfx.cpp
 )

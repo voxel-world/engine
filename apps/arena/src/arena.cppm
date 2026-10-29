@@ -63,6 +63,15 @@ auto setup_world_grid(gfx::engine& engine) -> world_setup_result;
 
 export namespace vw::arena {
 
+// см. docs/ENGINE.md#клавиши-отладки
+struct debug_key final {
+    plat::keyboard::keys key;
+    std::string_view name;
+    std::string_view label;
+    std::function<void()> act;
+    std::function<bool()> state;
+};
+
 class arena_app final : public gfx::app {
 public:
     explicit arena_app(gfx::engine& eng);
@@ -89,6 +98,10 @@ private:
     auto screens_changed_(bool was_open) -> void;
     auto draw_screens_() -> void;
     auto start_ground_() -> void;
+    auto throw_debug_thing_() -> void;
+    auto reset_ground_() -> void;
+    auto revive_everyone_() -> void;
+    auto toggle_brains_() -> void;
     auto place_props_() -> void;
     auto place_chest_() -> void;
     auto show_interface_() -> void;
@@ -126,6 +139,8 @@ private:
     int32 ui_step_         = 0;
     bool ui_accept_        = false;
     game::screen_stack screens_;
+    std::vector<debug_key> debug_keys_;
+    std::vector<game::debug_shape> debug_shapes_;
     game::screen_hooks screen_hooks_;
     bool captured_before_screens_ = false;
     bool was_dead_         = false;
@@ -158,8 +173,7 @@ auto register_debug_panels(
 ) -> void;
 
 auto render_debug_hud(
-    const gfx::engine& engine, std::span<const ecs::entity> skeletons, bool show_colliders,
-    bool mouse_captured, float32 ground_built_share
+    const gfx::engine& engine, std::span<const debug_key> keys, bool mouse_captured, float32 ground_built_share
 ) -> void;
 
 }  // namespace vw::arena

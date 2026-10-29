@@ -22,26 +22,6 @@ auto player_shadow() -> ecs::blob_shadow_component {
     return ecs::blob_shadow_component{10.0f, 48.0f, 0.6f};
 }
 
-// см. docs/ENGINE.md#положение-для-показа
-auto shown_box(
-    const ecs::world& world, ecs::entity ent, const physics::oriented_box& box
-) -> physics::oriented_box {
-    const auto* placed = world.try_get<ecs::transform_component>(ent);
-    if (placed == nullptr) {
-        return box;
-    }
-    const auto ticked = math::inverse_matrix(placed->get_world_matrix());
-    if (!ticked) {
-        return box;
-    }
-    const mat4f moved = placed->get_shown_matrix() * *ticked;
-    physics::oriented_box shown{.center = moved * box.center, .half = box.half};
-    for (std::size_t axis = 0; axis < shown.axes.size(); ++axis) {
-        shown.axes[axis] = math::normalize((moved * (box.center + box.axes[axis])) - shown.center);
-    }
-    return shown;
-}
-
 }  // namespace
 
 arena_app::arena_app(
@@ -98,6 +78,16 @@ arena_app::arena_app(
         },
     };
     open_screen_(std::make_unique<game::class_choice_screen>());
+    debug_keys_ = {
+        {plat::keyboard::keys::F1, "F1", "cursor", [this] { set_mouse_captured_(!mouse_captured_); }, {}},
+        {plat::keyboard::keys::F2, "F2", "boxes and paths", [this] { show_colliders_ = !show_colliders_; },
+         [this] { return show_colliders_; }},
+        {plat::keyboard::keys::F5, "F5", "throw a thing ahead, every third the debug loot",
+         [this] { throw_debug_thing_(); }, {}},
+        {plat::keyboard::keys::F6, "F6", "everyone to posts, a fresh chest", [this] { reset_ground_(); }, {}},
+        {plat::keyboard::keys::F7, "F7", "revive all", [this] { revive_everyone_(); }, {}},
+        {plat::keyboard::keys::F9, "F9", "brains", [this] { toggle_brains_(); }, [this] { return skeletons_think_; }},
+    };
 
     const auto result = setup_world_grid(get_engine());
     generator_params_ = result.generator_params;
@@ -639,41 +629,12 @@ auto arena_app::render(
         auto& renderer = get_engine().get_renderer();
         renderer.draw_colliders(world);
 
-        // см. docs/ENGINE.md#касания
-        std::vector<physics::oriented_box> shown;
-        world.for_each<game::hurtbox_component>(
-            [&](ecs::entity part, const game::hurtbox_component& box) {
-                shown.clear();
-                game::hurtbox_boxes(world, part, shown);
-                const color tint = box.get_zone() == game::body_zone::head ? colors::amber_8
-                    : box.get_zone() == game::body_zone::shield            ? colors::blue_8
-                                                                           : colors::white;
-                for (const auto& placed : shown) {
-                    const auto box = shown_box(world, part, placed);
-                    renderer.draw_box(physics::box_placing(box), box.half * 2.0f, tint);
-                }
-            }
-        );
-        const auto& strikes = world.system<game::strike_system>();
-        world.for_each<game::strike_component>(
-            [&](ecs::entity weapon, const game::strike_component& blade) {
-                if (const auto struck = strikes.box_of(weapon)) {
-                    const auto box = shown_box(world, weapon, *struck);
-                    renderer.draw_box(
-                        physics::box_placing(box), box.half * 2.0f,
-                        blade.is_open() ? colors::red_8 : colors::purple_8
-                    );
-                }
-            }
-        );
-        world.for_each<game::projectile_component>(
-            [&](ecs::entity arrow, const game::projectile_component&) {
-                if (const auto dealt = game::dealing_box(world, arrow)) {
-                    const auto box = shown_box(world, arrow, *dealt);
-                    renderer.draw_box(physics::box_placing(box), box.half * 2.0f, colors::purple_8);
-                }
-            }
-        );
+        // см. docs/ENGINE.md#рамки-отладки
+        debug_shapes_.clear();
+        game::collect_debug_shapes(world, debug_shapes_);
+        for (const game::debug_shape& one : debug_shapes_) {
+            renderer.draw_box(physics::box_placing(one.box), one.box.half * 2.0f, one.tint);
+        }
         // см. docs/physics-plan.md#2-контакты
         if (const auto* grid = world.system<ecs::world_grid_system>().grid()) {
             const ecs::grid_voxels voxels{*grid};
@@ -693,14 +654,6 @@ auto arena_app::render(
                 }
             );
         }
-        world.for_each<game::brain_component>([&](ecs::entity, const game::brain_component& mind) {
-            constexpr float32 mark = 3.0f;
-            for (const vec3f& at : mind.get_path()) {
-                renderer.draw_box(
-                    at - vec3f{mark * 0.5f, 0.0f, mark * 0.5f}, {mark, mark, mark}, colors::green_8
-                );
-            }
-        });
         if (session_->is_placed()) {
             const auto& body  = world.get<ecs::rigid_body_component>(session_->body());
             const auto& probe = body.get_ride_probe();
@@ -717,7 +670,7 @@ auto arena_app::render(
 
     draw_interface_();
 
-    render_debug_hud(get_engine(), skeletons_, show_colliders_, mouse_captured_, ground_->built_share());
+    render_debug_hud(get_engine(), debug_keys_, mouse_captured_, ground_->built_share());
 }
 
 auto arena_app::load_assets() -> game::item_catalog {
@@ -837,66 +790,72 @@ auto arena_app::handle_key_press(
         case plat::keyboard::keys::SPACE:
             ui_accept_ = screens_.is_open();
             break;
-        case plat::keyboard::keys::F1:
-            set_mouse_captured_(!mouse_captured_);
-            break;
-        case plat::keyboard::keys::F2:
-            show_colliders_ = !show_colliders_;
-            break;
-        case plat::keyboard::keys::F5:
-            if (session_->is_placed()) {
-                const auto& items = world.system<game::item_system>().catalog();
-                const auto& feet  = world.get<ecs::transform_component>(session_->body());
-                const vec3f ahead = math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
-                const auto rolled = [&] {
-                    auto& dice = world.system<game::dice_system>().dice_for(game::dice_stream::app);
-                    const auto last   = static_cast<uint32>(items.kinds().size() - 1);
-                    const uint32 kind = dice.whole(0, last);
-                    const auto rarity = static_cast<game::item_rarity>(dice.whole(0, 2));
-                    game::item made   = items.roll(kind, rarity, dice);
-                    made.count        = dice.whole(1, items.kinds()[kind].stack.bag);
-                    return made;
-                };
-                auto& drops     = world.system<game::ground_item_system>();
-                const vec3f out = feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f};
-                if (++drops_thrown_ % 3 == 0) {
-                    static_cast<void>(world.system<game::loot_drop_system>().loot(out + (ahead * 30.0f), {.who = "debug", .tier = 2}, session_->body()));
-                } else {
-                    static_cast<void>(drops.drop(out, rolled(), (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}));
-                }
-            }
-            break;
-        case plat::keyboard::keys::F6:
-            if (ground_staffed_) {
-                send_to_posts_();
-            }
-            if (props_placed_) {
-                place_chest_();
-            }
-            break;
-        case plat::keyboard::keys::F7:
-            if (session_->is_placed()) {
-                auto& fighters = world.system<game::fighter_system>();
-                fighters.revive(session_->body());
-                for (const ecs::entity risen : skeletons_) {
-                    fighters.revive(risen);
-                }
-                revive_allies_();
-            }
-            break;
-        case plat::keyboard::keys::F9: {
-            auto& brains     = world.system<game::brain_system>();
-            skeletons_think_ = !skeletons_think_;
-            for (const ecs::entity one : skeletons_) {
-                brains.set_asleep(one, !skeletons_think_);
-            }
-            for (const ecs::entity one : allies_) {
-                brains.set_asleep(one, !skeletons_think_);
-            }
-            break;
-        }
         default:
             break;
+    }
+    const auto found = std::ranges::find(debug_keys_, key, &debug_key::key);
+    if (found != debug_keys_.end()) {
+        found->act();
+    }
+}
+
+auto arena_app::throw_debug_thing_() -> void {
+    if (!session_->is_placed()) {
+        return;
+    }
+    auto& world       = get_engine().get_world();
+    const auto& items = world.system<game::item_system>().catalog();
+    const auto& feet  = world.get<ecs::transform_component>(session_->body());
+    const vec3f ahead = math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
+    const auto rolled = [&] {
+        auto& dice = world.system<game::dice_system>().dice_for(game::dice_stream::app);
+        const auto last   = static_cast<uint32>(items.kinds().size() - 1);
+        const uint32 kind = dice.whole(0, last);
+        const auto rarity = static_cast<game::item_rarity>(dice.whole(0, 2));
+        game::item made   = items.roll(kind, rarity, dice);
+        made.count        = dice.whole(1, items.kinds()[kind].stack.bag);
+        return made;
+    };
+    auto& drops     = world.system<game::ground_item_system>();
+    const vec3f out = feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f};
+    if (++drops_thrown_ % 3 == 0) {
+        static_cast<void>(world.system<game::loot_drop_system>().loot(out + (ahead * 30.0f), {.who = "debug", .tier = 2}, session_->body()));
+    } else {
+        static_cast<void>(drops.drop(out, rolled(), (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}));
+    }
+}
+
+auto arena_app::reset_ground_() -> void {
+    if (ground_staffed_) {
+        send_to_posts_();
+    }
+    if (props_placed_) {
+        place_chest_();
+    }
+}
+
+auto arena_app::revive_everyone_() -> void {
+    if (!session_->is_placed()) {
+        return;
+    }
+    auto& world    = get_engine().get_world();
+    auto& fighters = world.system<game::fighter_system>();
+    fighters.revive(session_->body());
+    for (const ecs::entity risen : skeletons_) {
+        fighters.revive(risen);
+    }
+    revive_allies_();
+}
+
+auto arena_app::toggle_brains_() -> void {
+    auto& world      = get_engine().get_world();
+    auto& brains     = world.system<game::brain_system>();
+    skeletons_think_ = !skeletons_think_;
+    for (const ecs::entity one : skeletons_) {
+        brains.set_asleep(one, !skeletons_think_);
+    }
+    for (const ecs::entity one : allies_) {
+        brains.set_asleep(one, !skeletons_think_);
     }
 }
 

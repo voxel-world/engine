@@ -8,6 +8,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import vw.physics;
 import vw.world;
 import vw.game;
 import vw.platform;
@@ -18,19 +19,45 @@ namespace {
 
 constexpr std::string_view game_menu = "Game";
 
-template <typename Tuning>
-auto reset_fields(Tuning& tuning, std::initializer_list<float32 Tuning::*> fields) -> void {
-    const Tuning defaults{};
-    for (const auto field : fields) {
-        tuning.*field = defaults.*field;
-    }
-}
+// см. docs/ENGINE.md#панели-настроек
+struct tuning_slider final {
+    const char* label  = nullptr;
+    float32* value     = nullptr;
+    float32 least      = 0.0f;
+    float32 most       = 1.0f;
+    const char* format = "%.2f";
+    float32 fallback   = 0.0f;
+};
 
 template <typename Tuning>
-auto defaults_button(Tuning& tuning, std::initializer_list<float32 Tuning::*> fields) -> void {
-    if (ImGui::Button("defaults")) {
-        reset_fields(tuning, fields);
+auto slider(
+    const char* label, Tuning& tuning, float32 Tuning::* field, float32 least, float32 most, const char* format
+) -> tuning_slider {
+    return {.label = label, .value = &(tuning.*field), .least = least, .most = most, .format = format,
+            .fallback = Tuning{}.*field};
+}
+
+auto divider() -> tuning_slider {
+    return {};
+}
+
+auto render_sliders(std::span<const tuning_slider> sliders, bool resettable = true) -> bool {
+    for (const tuning_slider& one : sliders) {
+        if (one.value == nullptr) {
+            ImGui::Separator();
+            continue;
+        }
+        ImGui::SliderFloat(one.label, one.value, one.least, one.most, one.format);
     }
+    if (!resettable || !ImGui::Button("defaults")) {
+        return false;
+    }
+    for (const tuning_slider& one : sliders) {
+        if (one.value != nullptr) {
+            *one.value = one.fallback;
+        }
+    }
+    return true;
 }
 
 auto bound_inputs(const game::input_bindings& bindings, game::input_action action) -> std::string {
@@ -148,135 +175,142 @@ auto render_body_panel(
     ImGui::Text("Arm length: %.1f", camera_controller.get_actual_arm_length());
 }
 
-auto render_run_panel(const game::fighter_tuning& tuning) -> void {
-    ImGui::SliderFloat("turn, deg/s", &tuning.drive().run_turn_degrees_per_second, 90.0f, 1440.0f, "%.0f");
-    ImGui::SliderFloat("acceleration, s", &tuning.drive().acceleration_seconds, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("deceleration, s", &tuning.drive().deceleration_seconds, 0.0f, 1.0f, "%.2f");
-    defaults_button(
-        tuning.drive(),
-        {&game::drive_tuning::run_turn_degrees_per_second, &game::drive_tuning::acceleration_seconds,
-         &game::drive_tuning::deceleration_seconds}
-    );
+auto run_sliders(const game::fighter_tuning& tuning) -> std::vector<tuning_slider> {
+    auto& drive = tuning.drive();
+    return {
+        slider("turn, deg/s", drive, &game::drive_tuning::run_turn_degrees_per_second, 90.0f, 1440.0f, "%.0f"),
+        slider("acceleration, s", drive, &game::drive_tuning::acceleration_seconds, 0.0f, 1.0f, "%.2f"),
+        slider("deceleration, s", drive, &game::drive_tuning::deceleration_seconds, 0.0f, 1.0f, "%.2f"),
+    };
 }
 
-auto render_lean_panel(const game::fighter_tuning& tuning) -> void {
-    ImGui::SliderFloat("lean forward, deg", &tuning.pose().lean_forward_degrees, 0.0f, 20.0f, "%.1f");
-    ImGui::SliderFloat("lean back, deg", &tuning.pose().lean_back_degrees, 0.0f, 20.0f, "%.1f");
-    ImGui::SliderFloat("lean side, deg", &tuning.pose().lean_side_degrees, 0.0f, 25.0f, "%.1f");
-    ImGui::SliderFloat("lean follow, s", &tuning.pose().lean_follow_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("head turn, deg", &tuning.pose().head_turn_degrees, 0.0f, 90.0f, "%.0f");
-    ImGui::SliderFloat("head follow, s", &tuning.pose().head_follow_seconds, 0.0f, 0.5f, "%.2f");
-    defaults_button(
-        tuning.pose(),
-        {&game::pose_tuning::lean_forward_degrees, &game::pose_tuning::lean_back_degrees,
-         &game::pose_tuning::lean_side_degrees, &game::pose_tuning::lean_follow_seconds,
-         &game::pose_tuning::head_turn_degrees, &game::pose_tuning::head_follow_seconds}
-    );
+auto lean_sliders(const game::fighter_tuning& tuning) -> std::vector<tuning_slider> {
+    auto& pose = tuning.pose();
+    return {
+        slider("lean forward, deg", pose, &game::pose_tuning::lean_forward_degrees, 0.0f, 20.0f, "%.1f"),
+        slider("lean back, deg", pose, &game::pose_tuning::lean_back_degrees, 0.0f, 20.0f, "%.1f"),
+        slider("lean side, deg", pose, &game::pose_tuning::lean_side_degrees, 0.0f, 25.0f, "%.1f"),
+        slider("lean follow, s", pose, &game::pose_tuning::lean_follow_seconds, 0.0f, 0.5f, "%.2f"),
+        slider("head turn, deg", pose, &game::pose_tuning::head_turn_degrees, 0.0f, 90.0f, "%.0f"),
+        slider("head follow, s", pose, &game::pose_tuning::head_follow_seconds, 0.0f, 0.5f, "%.2f"),
+    };
 }
 
-auto render_jump_panel(ecs::world& world, const game::fighter_tuning& tuning) -> void {
-    auto& physics = world.system<ecs::physics_system>();
+auto jump_sliders(const game::fighter_tuning& tuning) -> std::vector<tuning_slider> {
+    auto& air   = tuning.air();
+    auto& drive = tuning.drive();
+    auto& pose  = tuning.pose();
+    return {
+        slider("jump impulse, u/s", air, &game::air_tuning::jump_impulse, 50.0f, 1000.0f, "%.0f"),
+        slider("input buffer, s", drive, &game::drive_tuning::input_buffer_seconds, 0.0f, 0.5f, "%.2f"),
+        slider("coyote time, s", air, &game::air_tuning::coyote_seconds, 0.0f, 0.5f, "%.2f"),
+        slider("step height, voxels (0 off)", air, &game::air_tuning::step_hop_voxels, 0.0f, 2.0f, "%.1f"),
+        slider("ramp starts ahead, voxels", air, &game::air_tuning::ride_lead_voxels, 0.0f, 3.0f, "%.2f"),
+        slider("body rises at most, u/s", air, &game::air_tuning::ride_rise_speed, 50.0f, 1000.0f, "%.0f"),
+        slider("body sinks at most, u/s", air, &game::air_tuning::ride_sink_speed, 50.0f, 1000.0f, "%.0f"),
+        slider("model sinks in, s (0 off)", pose, &game::pose_tuning::model_sink_seconds, 0.0f, 0.6f, "%.2f"),
+        slider("model stays above by at most", pose, &game::pose_tuning::model_lift_limit, 0.0f, 32.0f, "%.0f"),
+        slider("fall after, s", air, &game::air_tuning::fall_after_seconds, 0.0f, 0.5f, "%.2f"),
+        slider("hard landing, voxels", air, &game::air_tuning::hard_landing_voxels, 0.5f, 10.0f, "%.1f"),
+        slider("stride, voxels", pose, &game::pose_tuning::stride_voxels, 0.0f, 10.0f, "%.1f"),
+        slider("stride lead toe, deg", pose, &game::pose_tuning::stride_lead_pitch_degrees, 0.0f, 45.0f, "%.0f"),
+        slider("stride trail toe, deg", pose, &game::pose_tuning::stride_trail_pitch_degrees, 0.0f, 60.0f, "%.0f"),
+        slider("stride arms, voxels", pose, &game::pose_tuning::stride_arm_swing_voxels, 0.0f, 8.0f, "%.1f"),
+        slider("stride follow, s", pose, &game::pose_tuning::stride_follow_seconds, 0.0f, 0.5f, "%.2f"),
+    };
+}
 
+auto render_gravity(ecs::world& world) -> void {
+    auto& physics   = world.system<ecs::physics_system>();
     float32 gravity = -physics.get_gravity();
     if (ImGui::SliderFloat("gravity, u/s2", &gravity, 100.0f, 4000.0f, "%.0f")) {
         physics.set_gravity(-gravity);
     }
-    ImGui::SliderFloat("jump impulse, u/s", &tuning.air().jump_impulse, 50.0f, 1000.0f, "%.0f");
-    ImGui::SliderFloat("input buffer, s", &tuning.drive().input_buffer_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("coyote time, s", &tuning.air().coyote_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("step height, voxels (0 off)", &tuning.air().step_hop_voxels, 0.0f, 2.0f, "%.1f");
-    ImGui::SliderFloat("ramp starts ahead, voxels", &tuning.air().ride_lead_voxels, 0.0f, 3.0f, "%.2f");
-    ImGui::SliderFloat("body rises at most, u/s", &tuning.air().ride_rise_speed, 50.0f, 1000.0f, "%.0f");
-    ImGui::SliderFloat("body sinks at most, u/s", &tuning.air().ride_sink_speed, 50.0f, 1000.0f, "%.0f");
-    ImGui::SliderFloat("model sinks in, s (0 off)", &tuning.pose().model_sink_seconds, 0.0f, 0.6f, "%.2f");
-    ImGui::SliderFloat("model stays above by at most", &tuning.pose().model_lift_limit, 0.0f, 32.0f, "%.0f");
-    ImGui::SliderFloat("fall after, s", &tuning.air().fall_after_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("hard landing, voxels", &tuning.air().hard_landing_voxels, 0.5f, 10.0f, "%.1f");
-    ImGui::SliderFloat("stride, voxels", &tuning.pose().stride_voxels, 0.0f, 10.0f, "%.1f");
-    ImGui::SliderFloat("stride lead toe, deg", &tuning.pose().stride_lead_pitch_degrees, 0.0f, 45.0f, "%.0f");
-    ImGui::SliderFloat("stride trail toe, deg", &tuning.pose().stride_trail_pitch_degrees, 0.0f, 60.0f, "%.0f");
-    ImGui::SliderFloat("stride arms, voxels", &tuning.pose().stride_arm_swing_voxels, 0.0f, 8.0f, "%.1f");
-    ImGui::SliderFloat("stride follow, s", &tuning.pose().stride_follow_seconds, 0.0f, 0.5f, "%.2f");
-    if (ImGui::Button("defaults")) {
-        reset_fields(tuning.drive(), {&game::drive_tuning::input_buffer_seconds});
-        reset_fields(
-            tuning.air(),
-            {&game::air_tuning::jump_impulse, &game::air_tuning::coyote_seconds,
-             &game::air_tuning::step_hop_voxels, &game::air_tuning::fall_after_seconds,
-             &game::air_tuning::hard_landing_voxels}
-        );
-        reset_fields(
-            tuning.pose(),
-            {&game::pose_tuning::stride_voxels, &game::pose_tuning::stride_lead_pitch_degrees,
-             &game::pose_tuning::stride_trail_pitch_degrees, &game::pose_tuning::stride_arm_swing_voxels,
-             &game::pose_tuning::stride_follow_seconds}
-        );
-    }
+}
+
+auto things_sliders(ecs::world& world) -> std::vector<tuning_slider> {
+    auto& solving = world.system<ecs::physics_system>().solver_tuning();
+    using solver  = physics::solver_tuning;
+    return {
+        slider("contact margin", solving, &solver::contact_margin, 0.0f, 2.0f, "%.2f"),
+        slider("contact stiffness, Hz", solving, &solver::contact_hertz, 1.0f, 120.0f, "%.0f"),
+        slider("contact damping", solving, &solver::contact_damping, 0.0f, 20.0f, "%.1f"),
+        slider("sleep below, u/s", solving, &solver::sleep_speed, 0.0f, 20.0f, "%.1f"),
+        slider("sleep after, s", solving, &solver::sleep_seconds, 0.0f, 3.0f, "%.2f"),
+        slider("wake from, u/s", solving, &solver::wake_speed, 0.0f, 100.0f, "%.0f"),
+        slider("spin damping, per s", solving, &solver::spin_damping, 0.0f, 5.0f, "%.2f"),
+        slider("mass ratio at most", solving, &solver::most_mass_ratio, 1.0f, 100.0f, "%.0f"),
+        slider("keep touches within", solving, &solver::touch_slack, 0.0f, 0.15f, "%.2f"),
+    };
 }
 
 // см. docs/physics-plan.md#3-решатель-без-вращения
-auto render_things_panel(ecs::world& world) -> void {
+auto render_things_report(ecs::world& world) -> void {
     auto& physics      = world.system<ecs::physics_system>();
     const auto& report = physics.solver_report();
     ImGui::Text(
         "awake %u, asleep %u, frozen %u, contacts %u, unloaded %u, woken %u, reused %u", report.awake, report.asleep,
         report.frozen, report.contacts, report.unloaded, report.woken, report.reused
     );
-    auto& solving = physics.solver_tuning();
-    ImGui::SliderFloat("contact margin", &solving.contact_margin, 0.0f, 2.0f, "%.2f");
-    ImGui::SliderFloat("contact stiffness, Hz", &solving.contact_hertz, 1.0f, 120.0f, "%.0f");
-    ImGui::SliderFloat("contact damping", &solving.contact_damping, 0.0f, 20.0f, "%.1f");
-    ImGui::SliderFloat("sleep below, u/s", &solving.sleep_speed, 0.0f, 20.0f, "%.1f");
-    ImGui::SliderFloat("sleep after, s", &solving.sleep_seconds, 0.0f, 3.0f, "%.2f");
-    ImGui::SliderFloat("wake from, u/s", &solving.wake_speed, 0.0f, 100.0f, "%.0f");
-    ImGui::SliderFloat("spin damping, per s", &solving.spin_damping, 0.0f, 5.0f, "%.2f");
-    ImGui::SliderFloat("mass ratio at most", &solving.most_mass_ratio, 1.0f, 100.0f, "%.0f");
-    ImGui::SliderFloat("keep touches within", &solving.touch_slack, 0.0f, 0.15f, "%.2f");
+}
+
+auto render_substeps(ecs::world& world) -> void {
     constexpr uint32 fewest = 1;
     constexpr uint32 most   = 32;
-    ImGui::SliderScalar("substeps", ImGuiDataType_U32, &solving.substeps, &fewest, &most);
-}
-
-auto render_strike_panel(const game::fighter_tuning& tuning) -> void {
-    ImGui::SliderFloat("attack speed", &tuning.sword().attack_playback_rate, 0.3f, 1.5f, "%.2f");
-    ImGui::SliderFloat(
-        "attack turn, deg/s", &tuning.drive().attack_turn_degrees_per_second, 360.0f, 4000.0f, "%.0f"
+    ImGui::SliderScalar(
+        "substeps", ImGuiDataType_U32, &world.system<ecs::physics_system>().solver_tuning().substeps, &fewest, &most
     );
-    ImGui::SliderFloat("lunge time, s", &tuning.sword().lunge_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("lunge distance", &tuning.sword().lunge_distance, 0.0f, 40.0f, "%.1f");
-    ImGui::SliderFloat("thrust lunge distance", &tuning.sword().finisher_lunge_distance, 0.0f, 60.0f, "%.1f");
-    ImGui::SliderFloat("chain reset, s", &tuning.sword().chain_reset_seconds, 0.0f, 1.0f, "%.2f");
-    ImGui::Separator();
-    ImGui::SliderFloat("charge decided at, s", &tuning.sword().charge_decide_seconds, 0.05f, 0.4f, "%.2f");
-    ImGui::SliderFloat("charge full at, s", &tuning.sword().charge_full_seconds, 0.2f, 1.5f, "%.2f");
-    ImGui::SliderFloat("charge pace, share of guard", &tuning.sword().charge_move_scale, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("charged lunge distance", &tuning.sword().charged_lunge_distance, 0.0f, 60.0f, "%.1f");
-    ImGui::SliderFloat("whirl turns", &tuning.sword().whirl_turns, 1.0f, 5.0f, "%.0f");
-    ImGui::SliderFloat("whirl one turn, s", &tuning.sword().whirl_turn_seconds, 0.1f, 0.8f, "%.2f");
-    ImGui::SliderFloat("whirl gathers pace, s", &tuning.sword().whirl_gather_seconds, 0.0f, 0.6f, "%.2f");
-    ImGui::SliderFloat("whirl brakes, s", &tuning.sword().whirl_brake_seconds, 0.0f, 0.6f, "%.2f");
-    ImGui::SliderFloat("whirl move share", &tuning.sword().whirl_move_scale, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("pommel lunge distance", &tuning.sword().pommel_lunge_distance, 0.0f, 40.0f, "%.1f");
-    if (ImGui::Button("defaults")) {
-        reset_fields(tuning.drive(), {&game::drive_tuning::attack_turn_degrees_per_second});
-        reset_fields(
-            tuning.sword(),
-        {&game::sword_tuning::attack_playback_rate,
-         &game::sword_tuning::lunge_seconds, &game::sword_tuning::lunge_distance,
-         &game::sword_tuning::finisher_lunge_distance,
-         &game::sword_tuning::chain_reset_seconds,
-         &game::sword_tuning::charge_decide_seconds,
-         &game::sword_tuning::charge_full_seconds, &game::sword_tuning::charge_move_scale,
-         &game::sword_tuning::charged_lunge_distance,
-         &game::sword_tuning::whirl_turns, &game::sword_tuning::whirl_turn_seconds,
-         &game::sword_tuning::whirl_gather_seconds, &game::sword_tuning::whirl_brake_seconds,
-         &game::sword_tuning::whirl_move_scale,
-         &game::sword_tuning::pommel_lunge_distance}
-        );
-    }
 }
 
-auto render_dodge_panel(const game::fighter_tuning& tuning) -> void {
+auto strike_sliders(const game::fighter_tuning& tuning) -> std::vector<tuning_slider> {
+    auto& sword = tuning.sword();
+    auto& drive = tuning.drive();
+    using blade = game::sword_tuning;
+    return {
+        slider("attack speed", sword, &blade::attack_playback_rate, 0.3f, 1.5f, "%.2f"),
+        slider("attack turn, deg/s", drive, &game::drive_tuning::attack_turn_degrees_per_second, 360.0f, 4000.0f, "%.0f"),
+        slider("lunge time, s", sword, &blade::lunge_seconds, 0.0f, 0.5f, "%.2f"),
+        slider("lunge distance", sword, &blade::lunge_distance, 0.0f, 40.0f, "%.1f"),
+        slider("thrust lunge distance", sword, &blade::finisher_lunge_distance, 0.0f, 60.0f, "%.1f"),
+        slider("chain reset, s", sword, &blade::chain_reset_seconds, 0.0f, 1.0f, "%.2f"),
+        divider(),
+        slider("charge decided at, s", sword, &blade::charge_decide_seconds, 0.05f, 0.4f, "%.2f"),
+        slider("charge full at, s", sword, &blade::charge_full_seconds, 0.2f, 1.5f, "%.2f"),
+        slider("charge pace, share of guard", sword, &blade::charge_move_scale, 0.0f, 1.0f, "%.2f"),
+        slider("charged lunge distance", sword, &blade::charged_lunge_distance, 0.0f, 60.0f, "%.1f"),
+        slider("whirl turns", sword, &blade::whirl_turns, 1.0f, 5.0f, "%.0f"),
+        slider("whirl one turn, s", sword, &blade::whirl_turn_seconds, 0.1f, 0.8f, "%.2f"),
+        slider("whirl gathers pace, s", sword, &blade::whirl_gather_seconds, 0.0f, 0.6f, "%.2f"),
+        slider("whirl brakes, s", sword, &blade::whirl_brake_seconds, 0.0f, 0.6f, "%.2f"),
+        slider("whirl move share", sword, &blade::whirl_move_scale, 0.0f, 1.0f, "%.2f"),
+        slider("pommel lunge distance", sword, &blade::pommel_lunge_distance, 0.0f, 40.0f, "%.1f"),
+    };
+}
+
+auto dodge_sliders(const game::fighter_tuning& tuning) -> std::vector<tuning_slider> {
+    auto& dodge   = tuning.dodge();
+    auto& stamina = tuning.stamina();
+    using dodging = game::dodge_tuning;
+    return {
+        slider("roll distance", dodge, &dodging::roll_distance, 10.0f, 120.0f, "%.0f"),
+        slider("roll time, s", dodge, &dodging::roll_seconds, 0.1f, 1.5f, "%.2f"),
+        slider("roll recovery, s", dodge, &dodging::roll_recovery_seconds, 0.0f, 0.6f, "%.2f"),
+        slider("roll pivot height", dodge, &dodging::roll_pivot_height, 0.0f, 25.0f, "%.1f"),
+        slider("roll dive, s", dodge, &dodging::roll_dive_seconds, 0.0f, 0.4f, "%.2f"),
+        slider("roll dive, deg", dodge, &dodging::roll_dive_degrees, 0.0f, 90.0f, "%.0f"),
+        slider("roll dive lift", dodge, &dodging::roll_dive_lift, 0.0f, 8.0f, "%.1f"),
+        slider("roll height up, s", dodge, &dodging::roll_height_rise_seconds, 0.0f, 0.2f, "%.3f"),
+        slider("roll height down, s", dodge, &dodging::roll_height_fall_seconds, 0.0f, 0.3f, "%.3f"),
+        slider("dash distance", dodge, &dodging::dash_distance, 5.0f, 80.0f, "%.0f"),
+        slider("dash time, s", dodge, &dodging::dash_seconds, 0.05f, 0.8f, "%.2f"),
+        slider("dash recovery, s", dodge, &dodging::dash_recovery_seconds, 0.0f, 0.6f, "%.2f"),
+        divider(),
+        slider("stamina regen, /s", stamina, &game::stamina_tuning::regen, 10.0f, 300.0f, "%.0f"),
+        slider("stamina regen delay, s", stamina, &game::stamina_tuning::regen_delay, 0.0f, 2.0f, "%.2f"),
+    };
+}
+
+auto render_dodge_kind(const game::fighter_tuning& tuning) -> void {
     if (ImGui::RadioButton("roll (light)", tuning.dodge().dodge == game::dodge_kind::roll)) {
         tuning.dodge().dodge = game::dodge_kind::roll;
     }
@@ -284,113 +318,121 @@ auto render_dodge_panel(const game::fighter_tuning& tuning) -> void {
     if (ImGui::RadioButton("dash (heavy)", tuning.dodge().dodge == game::dodge_kind::dash)) {
         tuning.dodge().dodge = game::dodge_kind::dash;
     }
-
-    ImGui::SliderFloat("roll distance", &tuning.dodge().roll_distance, 10.0f, 120.0f, "%.0f");
-    ImGui::SliderFloat("roll time, s", &tuning.dodge().roll_seconds, 0.1f, 1.5f, "%.2f");
-    ImGui::SliderFloat("roll recovery, s", &tuning.dodge().roll_recovery_seconds, 0.0f, 0.6f, "%.2f");
-    ImGui::SliderFloat("roll pivot height", &tuning.dodge().roll_pivot_height, 0.0f, 25.0f, "%.1f");
-    ImGui::SliderFloat("roll dive, s", &tuning.dodge().roll_dive_seconds, 0.0f, 0.4f, "%.2f");
-    ImGui::SliderFloat("roll dive, deg", &tuning.dodge().roll_dive_degrees, 0.0f, 90.0f, "%.0f");
-    ImGui::SliderFloat("roll dive lift", &tuning.dodge().roll_dive_lift, 0.0f, 8.0f, "%.1f");
-    ImGui::SliderFloat("roll height up, s", &tuning.dodge().roll_height_rise_seconds, 0.0f, 0.2f, "%.3f");
-    ImGui::SliderFloat("roll height down, s", &tuning.dodge().roll_height_fall_seconds, 0.0f, 0.3f, "%.3f");
-    ImGui::SliderFloat("dash distance", &tuning.dodge().dash_distance, 5.0f, 80.0f, "%.0f");
-    ImGui::SliderFloat("dash time, s", &tuning.dodge().dash_seconds, 0.05f, 0.8f, "%.2f");
-    ImGui::SliderFloat("dash recovery, s", &tuning.dodge().dash_recovery_seconds, 0.0f, 0.6f, "%.2f");
-
     constexpr uint32 fewest_segments = 1;
     constexpr uint32 most_segments   = 4;
     ImGui::SliderScalar(
-        "stamina segments", ImGuiDataType_U32, &tuning.stamina().segments, &fewest_segments,
-        &most_segments
+        "stamina segments", ImGuiDataType_U32, &tuning.stamina().segments, &fewest_segments, &most_segments
     );
-    ImGui::SliderFloat("stamina regen, /s", &tuning.stamina().regen, 10.0f, 300.0f, "%.0f");
-    ImGui::SliderFloat("stamina regen delay, s", &tuning.stamina().regen_delay, 0.0f, 2.0f, "%.2f");
-
-    if (ImGui::Button("defaults")) {
-        const game::dodge_tuning defaults{};
-        tuning.dodge().dodge = defaults.dodge;
-        tuning.stamina().segments = game::stamina_tuning{}.segments;
-        reset_fields(tuning.stamina(), {&game::stamina_tuning::regen, &game::stamina_tuning::regen_delay});
-        reset_fields(
-            tuning.dodge(),
-             {&game::dodge_tuning::roll_distance, &game::dodge_tuning::roll_seconds,
-              &game::dodge_tuning::roll_recovery_seconds,
-              &game::dodge_tuning::roll_pivot_height, &game::dodge_tuning::roll_dive_seconds,
-              &game::dodge_tuning::roll_dive_degrees, &game::dodge_tuning::roll_dive_lift,
-              &game::dodge_tuning::roll_height_rise_seconds,
-              &game::dodge_tuning::roll_height_fall_seconds,
-              &game::dodge_tuning::dash_distance, &game::dodge_tuning::dash_seconds,
-              &game::dodge_tuning::dash_recovery_seconds}
-        );
-    }
 }
 
-auto render_bow_panel(
-    ecs::world& world,
-    const game::fighter_tuning& tuning,
-    game::third_person_camera_controller& camera_controller
-) -> void {
+auto bow_sliders(
+    ecs::world& world, const game::fighter_tuning& tuning, game::third_person_camera_controller& camera_controller
+) -> std::vector<tuning_slider> {
+    auto& bow    = tuning.bow();
     auto& arrows = world.system<game::projectile_system>().tuning();
     auto& camera = camera_controller.get_params();
+    using bowing = game::bow_tuning;
+    using flight = game::projectile_tuning;
+    using view   = game::third_person_camera_params;
+    return {
+        slider("draw speed", bow, &bowing::bow_draw_playback_rate, 0.3f, 2.0f, "%.2f"),
+        slider("full draw, s", bow, &bowing::bow_full_draw_seconds, 0.2f, 2.0f, "%.2f"),
+        slider("quick draw, s", bow, &bowing::bow_quick_draw_seconds, 0.0f, 1.0f, "%.2f"),
+        slider("quick arrow, u/s", bow, &bowing::bow_quick_arrow_speed, 100.0f, 2000.0f, "%.0f"),
+        slider("full arrow, u/s", bow, &bowing::bow_full_arrow_speed, 100.0f, 3000.0f, "%.0f"),
+        slider("aim reach", bow, &bowing::bow_aim_reach, 500.0f, 10000.0f, "%.0f"),
+        slider("arrow gravity, share", arrows, &flight::gravity_scale, 0.0f, 2.0f, "%.2f"),
+        slider("arrow sinks in, units", arrows, &flight::sink_units, 0.0f, 8.0f, "%.1f"),
+        slider("arrow flies at most, s", arrows, &flight::flight_seconds, 1.0f, 20.0f, "%.1f"),
+        slider("arrow stays in a body, s", arrows, &flight::stuck_seconds, 1.0f, 120.0f, "%.0f"),
+        divider(),
+        slider("shoulder arm", camera, &view::shoulder_arm_length, 10.0f, 120.0f, "%.0f"),
+        slider("shoulder aside", camera, &view::shoulder_offset, -30.0f, 30.0f, "%.1f"),
+        slider("shoulder up", camera, &view::shoulder_rise, -20.0f, 20.0f, "%.1f"),
+        slider("shoulder follow, s", camera, &view::shoulder_follow_seconds, 0.0f, 0.5f, "%.2f"),
+    };
+}
 
-    ImGui::SliderFloat("draw speed", &tuning.bow().bow_draw_playback_rate, 0.3f, 2.0f, "%.2f");
-    ImGui::SliderFloat("full draw, s", &tuning.bow().bow_full_draw_seconds, 0.2f, 2.0f, "%.2f");
-    ImGui::SliderFloat("quick draw, s", &tuning.bow().bow_quick_draw_seconds, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("quick arrow, u/s", &tuning.bow().bow_quick_arrow_speed, 100.0f, 2000.0f, "%.0f");
-    ImGui::SliderFloat("full arrow, u/s", &tuning.bow().bow_full_arrow_speed, 100.0f, 3000.0f, "%.0f");
-    ImGui::SliderFloat("aim reach", &tuning.bow().bow_aim_reach, 500.0f, 10000.0f, "%.0f");
-    ImGui::SliderFloat("arrow gravity, share", &arrows.gravity_scale, 0.0f, 2.0f, "%.2f");
-    ImGui::SliderFloat("arrow sinks in, units", &arrows.sink_units, 0.0f, 8.0f, "%.1f");
-    ImGui::SliderFloat("arrow flies at most, s", &arrows.flight_seconds, 1.0f, 20.0f, "%.1f");
-    ImGui::SliderFloat("arrow stays in a body, s", &arrows.stuck_seconds, 1.0f, 120.0f, "%.0f");
-
+auto render_stuck_limit(ecs::world& world) -> void {
     constexpr uint32 fewest_stuck = 1;
     constexpr uint32 most_stuck   = 256;
     ImGui::SliderScalar(
-        "stuck arrows at most", ImGuiDataType_U32, &arrows.stuck_limit, &fewest_stuck, &most_stuck
+        "stuck arrows at most", ImGuiDataType_U32, &world.system<game::projectile_system>().tuning().stuck_limit,
+        &fewest_stuck, &most_stuck
     );
+}
 
-    ImGui::Separator();
-    ImGui::SliderFloat("shoulder arm", &camera.shoulder_arm_length, 10.0f, 120.0f, "%.0f");
-    ImGui::SliderFloat("shoulder aside", &camera.shoulder_offset, -30.0f, 30.0f, "%.1f");
-    ImGui::SliderFloat("shoulder up", &camera.shoulder_rise, -20.0f, 20.0f, "%.1f");
-    ImGui::SliderFloat("shoulder follow, s", &camera.shoulder_follow_seconds, 0.0f, 0.5f, "%.2f");
+auto camera_sliders(game::third_person_camera_controller& camera_controller) -> std::vector<tuning_slider> {
+    auto& camera = camera_controller.get_params();
+    using view   = game::third_person_camera_params;
+    return {
+        slider("arm", camera, &view::arm_length, camera.arm_length_min, camera.arm_length_max, "%.0f"),
+        slider("pivot above head", camera, &view::pivot_rise, -10.0f, 40.0f, "%.1f"),
+        slider("arm share looking up", camera, &view::look_up_arm_share, 0.1f, 1.5f, "%.2f"),
+        slider("full at, degrees up", camera, &view::look_up_full_degrees, 5.0f, 90.0f, "%.0f"),
+        slider("arm share looking down", camera, &view::look_down_arm_share, 0.5f, 2.0f, "%.2f"),
+        slider("full at, degrees down", camera, &view::look_down_full_degrees, 5.0f, 90.0f, "%.0f"),
+        slider("probe radius", camera, &view::probe_radius, 0.0f, 12.0f, "%.1f"),
+        slider("wall skin", camera, &view::collision_skin, 0.0f, 12.0f, "%.1f"),
+        slider("arm returns in, s", camera, &view::arm_return_seconds, 0.0f, 1.0f, "%.2f"),
+        slider("height follows in, s (0 off)", camera, &view::height_follow_seconds, 0.0f, 0.5f, "%.2f"),
+    };
+}
 
-    if (ImGui::Button("defaults")) {
-        reset_fields(
-            tuning.bow(),
-             {&game::bow_tuning::bow_draw_playback_rate,
-              &game::bow_tuning::bow_full_draw_seconds,
-              &game::bow_tuning::bow_quick_draw_seconds,
-              &game::bow_tuning::bow_quick_arrow_speed,
-              &game::bow_tuning::bow_full_arrow_speed,
-              &game::bow_tuning::bow_aim_reach}
-        );
-        arrows = game::projectile_tuning{};
+auto hits_sliders(ecs::world& world) -> std::vector<tuning_slider> {
+    auto& blade = world.system<game::strike_system>().tuning();
+    return {slider("grow the striking box, units", blade, &game::strike_tuning::padding, 0.0f, 4.0f, "%.1f")};
+}
 
-        const game::third_person_camera_params shoulder{};
-        camera.shoulder_arm_length     = shoulder.shoulder_arm_length;
-        camera.shoulder_offset         = shoulder.shoulder_offset;
-        camera.shoulder_rise           = shoulder.shoulder_rise;
-        camera.shoulder_follow_seconds = shoulder.shoulder_follow_seconds;
+// см. docs/ENGINE.md#отдача
+auto impact_sliders(ecs::world& world) -> std::vector<tuning_slider> {
+    auto& impact = world.system<game::impact_system>().tuning();
+    auto& sword  = world.system<game::sword_moves_system>().tuning();
+    using felt   = game::impact_tuning;
+    return {
+        slider("stop on a light blow, s", impact, &felt::light_stop_seconds, 0.0f, 0.3f, "%.3f"),
+        slider("stop on a heavy blow, s", impact, &felt::heavy_stop_seconds, 0.0f, 0.3f, "%.3f"),
+        slider("a crit stops longer, times", impact, &felt::crit_stop_scale, 1.0f, 4.0f, "%.1f"),
+        divider(),
+        slider("flash, s", impact, &felt::flash_seconds, 0.0f, 0.5f, "%.3f"),
+        divider(),
+        slider("push of the third blow", sword, &game::sword_tuning::finisher_push, 0.0f, 1000.0f, "%.0f"),
+        slider("push of the whirl", sword, &game::sword_tuning::whirl_push, 0.0f, 1000.0f, "%.0f"),
+        divider(),
+        slider("camera shake, units", impact, &felt::shake_distance, 0.0f, 10.0f, "%.1f"),
+        slider("camera shake, s", impact, &felt::shake_seconds, 0.05f, 1.0f, "%.2f"),
+    };
+}
+
+auto render_flash_color(ecs::world& world) -> void {
+    auto& impact      = world.system<game::impact_system>().tuning();
+    int32 flash_color = impact.flash_color.value;
+    if (ImGui::SliderInt("flash colour, palette slot", &flash_color, 1, 87)) {
+        impact.flash_color = voxel{static_cast<uint8>(flash_color)};
     }
 }
 
-auto render_camera_panel(game::third_person_camera_controller& camera_controller) -> void {
-    auto& camera = camera_controller.get_params();
-
-    ImGui::SliderFloat("arm", &camera.arm_length, camera.arm_length_min, camera.arm_length_max, "%.0f");
-    ImGui::SliderFloat("pivot above head", &camera.pivot_rise, -10.0f, 40.0f, "%.1f");
-    ImGui::SliderFloat("arm share looking up", &camera.look_up_arm_share, 0.1f, 1.5f, "%.2f");
-    ImGui::SliderFloat("full at, degrees up", &camera.look_up_full_degrees, 5.0f, 90.0f, "%.0f");
-    ImGui::SliderFloat("arm share looking down", &camera.look_down_arm_share, 0.5f, 2.0f, "%.2f");
-    ImGui::SliderFloat("full at, degrees down", &camera.look_down_full_degrees, 5.0f, 90.0f, "%.0f");
-    ImGui::SliderFloat("probe radius", &camera.probe_radius, 0.0f, 12.0f, "%.1f");
-    ImGui::SliderFloat("wall skin", &camera.collision_skin, 0.0f, 12.0f, "%.1f");
-    ImGui::SliderFloat("arm returns in, s", &camera.arm_return_seconds, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("height follows in, s (0 off)", &camera.height_follow_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::Text("arm now: %.1f", camera_controller.get_actual_arm_length());
+auto guard_sliders(const game::fighter_tuning& tuning) -> std::vector<tuning_slider> {
+    auto& drive   = tuning.drive();
+    auto& pose    = tuning.pose();
+    using driving = game::drive_tuning;
+    using posing  = game::pose_tuning;
+    return {
+        slider("guard speed forward", drive, &driving::guard_speed_scale, 0.2f, 1.0f, "%.2f"),
+        slider("guard speed back", drive, &driving::guard_back_speed_scale, 0.2f, 1.0f, "%.2f"),
+        slider("guard speed aside", drive, &driving::guard_side_speed_scale, 0.2f, 1.0f, "%.2f"),
+        slider("guard turn, deg/s", drive, &driving::guard_turn_degrees_per_second, 90.0f, 1440.0f, "%.0f"),
+        slider("stance step pace, u/s", pose, &posing::stance_step_speed, 10.0f, 100.0f, "%.0f"),
+        slider("run clip pace, u/s", pose, &posing::run_step_speed, 30.0f, 200.0f, "%.0f"),
+        slider("sprint pace, x run", drive, &driving::sprint_pace, 1.0f, 2.5f, "%.2f"),
+        slider("sprint speed-up, s", drive, &driving::sprint_acceleration_seconds, 0.05f, 1.0f, "%.2f"),
+        slider("sprint lean, deg", pose, &posing::sprint_lean_degrees, 0.0f, 20.0f, "%.0f"),
+        slider("sprint stamina, /s", tuning.stamina(), &game::stamina_tuning::sprint_per_second, 0.0f, 100.0f, "%.0f"),
+        slider("turn step after, deg", pose, &posing::stance_turn_step_degrees, 10.0f, 90.0f, "%.0f"),
+        slider("other foot follows after, deg", pose, &posing::stance_turn_follow_degrees, 0.0f, 45.0f, "%.0f"),
+        slider("turn step time, s", pose, &posing::stance_turn_step_seconds, 0.05f, 0.5f, "%.2f"),
+        slider("turn step lift", pose, &posing::stance_turn_step_lift, 0.0f, 4.0f, "%.1f"),
+    };
 }
 
 auto bow_phase_name(game::bow_phase phase) -> const char* {
@@ -405,77 +447,6 @@ auto bow_phase_name(game::bow_phase phase) -> const char* {
             return "RELEASE";
     }
     return "";
-}
-
-auto render_hits_panel(ecs::world& world) -> void {
-    auto& blade = world.system<game::strike_system>().tuning();
-    ImGui::TextDisabled("F2 shows the boxes: the striking one is purple, red while it cuts");
-    ImGui::TextDisabled("The boxes themselves are drawn in Sculptor, on the item's node");
-    ImGui::SliderFloat("grow the striking box, units", &blade.padding, 0.0f, 4.0f, "%.1f");
-    if (ImGui::Button("defaults")) {
-        blade = game::strike_tuning{};
-    }
-}
-
-// см. docs/ENGINE.md#отдача
-auto render_impact_panel(ecs::world& world) -> void {
-    auto& impact = world.system<game::impact_system>().tuning();
-    auto& sword  = world.system<game::sword_moves_system>().tuning();
-    ImGui::SliderFloat("stop on a light blow, s", &impact.light_stop_seconds, 0.0f, 0.3f, "%.3f");
-    ImGui::SliderFloat("stop on a heavy blow, s", &impact.heavy_stop_seconds, 0.0f, 0.3f, "%.3f");
-    ImGui::SliderFloat("a crit stops longer, times", &impact.crit_stop_scale, 1.0f, 4.0f, "%.1f");
-    ImGui::Separator();
-    ImGui::SliderFloat("flash, s", &impact.flash_seconds, 0.0f, 0.5f, "%.3f");
-    int32 flash_color = impact.flash_color.value;
-    if (ImGui::SliderInt("flash colour, palette slot", &flash_color, 1, 87)) {
-        impact.flash_color = voxel{static_cast<uint8>(flash_color)};
-    }
-    ImGui::Separator();
-    ImGui::SliderFloat("push of the third blow", &sword.finisher_push, 0.0f, 1000.0f, "%.0f");
-    ImGui::SliderFloat("push of the whirl", &sword.whirl_push, 0.0f, 1000.0f, "%.0f");
-    ImGui::Separator();
-    ImGui::SliderFloat("camera shake, units", &impact.shake_distance, 0.0f, 10.0f, "%.1f");
-    ImGui::SliderFloat("camera shake, s", &impact.shake_seconds, 0.05f, 1.0f, "%.2f");
-    if (ImGui::Button("defaults")) {
-        const game::sword_tuning fresh;
-        impact              = game::impact_tuning{};
-        sword.finisher_push = fresh.finisher_push;
-        sword.whirl_push    = fresh.whirl_push;
-    }
-}
-
-auto render_guard_tuning(const game::fighter_tuning& tuning) -> void {
-
-    ImGui::SliderFloat("guard speed forward", &tuning.drive().guard_speed_scale, 0.2f, 1.0f, "%.2f");
-    ImGui::SliderFloat("guard speed back", &tuning.drive().guard_back_speed_scale, 0.2f, 1.0f, "%.2f");
-    ImGui::SliderFloat("guard speed aside", &tuning.drive().guard_side_speed_scale, 0.2f, 1.0f, "%.2f");
-    ImGui::SliderFloat("guard turn, deg/s", &tuning.drive().guard_turn_degrees_per_second, 90.0f, 1440.0f, "%.0f");
-    ImGui::SliderFloat("stance step pace, u/s", &tuning.pose().stance_step_speed, 10.0f, 100.0f, "%.0f");
-    ImGui::SliderFloat("run clip pace, u/s", &tuning.pose().run_step_speed, 30.0f, 200.0f, "%.0f");
-    ImGui::SliderFloat("sprint pace, x run", &tuning.drive().sprint_pace, 1.0f, 2.5f, "%.2f");
-    ImGui::SliderFloat("sprint speed-up, s", &tuning.drive().sprint_acceleration_seconds, 0.05f, 1.0f, "%.2f");
-    ImGui::SliderFloat("sprint lean, deg", &tuning.pose().sprint_lean_degrees, 0.0f, 20.0f, "%.0f");
-    ImGui::SliderFloat("sprint stamina, /s", &tuning.stamina().sprint_per_second, 0.0f, 100.0f, "%.0f");
-    ImGui::SliderFloat("turn step after, deg", &tuning.pose().stance_turn_step_degrees, 10.0f, 90.0f, "%.0f");
-    ImGui::SliderFloat("other foot follows after, deg", &tuning.pose().stance_turn_follow_degrees, 0.0f, 45.0f, "%.0f");
-    ImGui::SliderFloat("turn step time, s", &tuning.pose().stance_turn_step_seconds, 0.05f, 0.5f, "%.2f");
-    ImGui::SliderFloat("turn step lift", &tuning.pose().stance_turn_step_lift, 0.0f, 4.0f, "%.1f");
-
-    if (ImGui::Button("defaults")) {
-        reset_fields(
-            tuning.drive(),
-            {&game::drive_tuning::guard_speed_scale, &game::drive_tuning::guard_back_speed_scale,
-             &game::drive_tuning::guard_side_speed_scale, &game::drive_tuning::guard_turn_degrees_per_second,
-             &game::drive_tuning::sprint_pace, &game::drive_tuning::sprint_acceleration_seconds}
-        );
-        reset_fields(
-            tuning.pose(),
-            {&game::pose_tuning::stance_step_speed, &game::pose_tuning::run_step_speed,
-             &game::pose_tuning::sprint_lean_degrees, &game::pose_tuning::stance_turn_step_degrees,
-             &game::pose_tuning::stance_turn_follow_degrees, &game::pose_tuning::stance_turn_step_seconds,
-             &game::pose_tuning::stance_turn_step_lift}
-        );
-    }
 }
 
 auto strike_name(game::strike_kind strike) -> const char* {
@@ -601,21 +572,47 @@ auto register_debug_panels(
     const game::fighter_tuning tuning{world};
     const std::string menu{game_menu};
 
-    tool.add_panel(menu, "Run", [tuning] { render_run_panel(tuning); });
-    tool.add_panel(menu, "Lean and head", [tuning] { render_lean_panel(tuning); });
-    tool.add_panel(menu, "Jump", [&world, tuning] { render_jump_panel(world, tuning); });
-    tool.add_panel(menu, "Things", [&world] { render_things_panel(world); });
-    tool.add_panel(menu, "Strike", [tuning] { render_strike_panel(tuning); });
-    tool.add_panel(menu, "Guard", [tuning] { render_guard_tuning(tuning); });
-    tool.add_panel(menu, "Hits", [&world] { render_hits_panel(world); });
-    tool.add_panel(menu, "Impact", [&world] { render_impact_panel(world); });
-    tool.add_panel(menu, "Dodge", [tuning] { render_dodge_panel(tuning); });
-    tool.add_panel(menu, "Camera", [&camera_controller] {
-        render_camera_panel(camera_controller);
+    tool.add_panel(menu, "Run", [sliders = run_sliders(tuning)] { render_sliders(sliders); });
+    tool.add_panel(menu, "Lean and head", [sliders = lean_sliders(tuning)] { render_sliders(sliders); });
+    tool.add_panel(menu, "Jump", [&world, sliders = jump_sliders(tuning)] {
+        render_gravity(world);
+        render_sliders(sliders);
     });
-    tool.add_panel(menu, "Bow", [&world, tuning, &camera_controller, player] {
+    tool.add_panel(menu, "Things", [&world, sliders = things_sliders(world)] {
+        render_things_report(world);
+        render_sliders(sliders, false);
+        render_substeps(world);
+    });
+    tool.add_panel(menu, "Strike", [sliders = strike_sliders(tuning)] { render_sliders(sliders); });
+    tool.add_panel(menu, "Guard", [sliders = guard_sliders(tuning)] { render_sliders(sliders); });
+    tool.add_panel(menu, "Hits", [&world, sliders = hits_sliders(world)] {
+        ImGui::TextDisabled("F2 shows the boxes: the striking one is purple, red while it cuts");
+        ImGui::TextDisabled("The boxes themselves are drawn in Sculptor, on the item's node");
+        render_sliders(sliders);
+    });
+    tool.add_panel(menu, "Impact", [&world, sliders = impact_sliders(world)] {
+        render_flash_color(world);
+        if (render_sliders(sliders)) {
+            world.system<game::impact_system>().tuning().flash_color = game::impact_tuning{}.flash_color;
+        }
+    });
+    tool.add_panel(menu, "Dodge", [tuning, sliders = dodge_sliders(tuning)] {
+        render_dodge_kind(tuning);
+        if (render_sliders(sliders)) {
+            tuning.dodge().dodge      = game::dodge_tuning{}.dodge;
+            tuning.stamina().segments = game::stamina_tuning{}.segments;
+        }
+    });
+    tool.add_panel(menu, "Camera", [&camera_controller, sliders = camera_sliders(camera_controller)] {
+        render_sliders(sliders, false);
+        ImGui::Text("arm now: %.1f", camera_controller.get_actual_arm_length());
+    });
+    tool.add_panel(menu, "Bow", [&world, player, sliders = bow_sliders(world, tuning, camera_controller)] {
         render_arrow_count(world, player);
-        render_bow_panel(world, tuning, camera_controller);
+        render_stuck_limit(world);
+        if (render_sliders(sliders)) {
+            world.system<game::projectile_system>().tuning().stuck_limit = game::projectile_tuning{}.stuck_limit;
+        }
     });
     tool.add_panel(menu, "Input", [&world, player] { render_input_panel(world, player); });
     tool.add_panel(menu, "Sky", [&day_night, &renderer = engine.get_renderer()] {
@@ -645,8 +642,7 @@ auto register_debug_panels(
 }
 
 auto render_debug_hud(
-    const gfx::engine& engine, std::span<const ecs::entity> skeletons, bool show_colliders,
-    bool mouse_captured, float32 ground_built_share
+    const gfx::engine& engine, std::span<const debug_key> keys, bool mouse_captured, float32 ground_built_share
 ) -> void {
     ImGuiIO& io = ImGui::GetIO();
     if (mouse_captured) {
@@ -669,9 +665,7 @@ auto render_debug_hud(
         ImGuiWindowFlags_NoFocusOnAppearing;
 
     ImGui::Begin("Arena", nullptr, window_flags);
-    auto& world = engine.get_world();
-    const auto* front   = skeletons.empty() ? nullptr : world.try_get<game::brain_component>(skeletons.front());
-    const bool thinking = front != nullptr && !front->is_asleep();
+    static_cast<void>(engine);
     ImGui::TextDisabled("Esc   menu");
     ImGui::TextDisabled("Tab   gear");
     ImGui::TextDisabled("Shift sprint");
@@ -682,12 +676,12 @@ auto render_debug_hud(
     ImGui::TextDisabled("C     compass");
     ImGui::TextDisabled("1-4   pockets");
     ImGui::Separator();
-    ImGui::TextDisabled("F1  cursor");
-    ImGui::TextDisabled("F2  boxes and paths (%s)", show_colliders ? "on" : "off");
-    ImGui::TextDisabled("F5  throw a thing ahead, every third the debug loot");
-    ImGui::TextDisabled("F6  everyone to posts, a fresh chest");
-    ImGui::TextDisabled("F7  revive all");
-    ImGui::TextDisabled("F9  brains (%s)", thinking ? "on" : "off");
+    for (const debug_key& one : keys) {
+        const std::string line = one.state
+            ? std::format("{:<3} {} ({})", one.name, one.label, one.state() ? "on" : "off")
+            : std::format("{:<3} {}", one.name, one.label);
+        ImGui::TextDisabled("%s", line.c_str());
+    }
     ImGui::TextDisabled("Debug Tool > %.*s", static_cast<int>(game_menu.size()), game_menu.data());
     ImGui::Separator();
 
