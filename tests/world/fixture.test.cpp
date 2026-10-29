@@ -43,7 +43,7 @@ public:
         return *grid_;
     }
 
-    [[nodiscard]] auto standing(float32 x, float32 z, const vec3f& size, collider_flags flags = collider_flags::solid)
+    [[nodiscard]] auto standing(float32 x, float32 z, const vec3f& size, layer_mask layers = spatial_layer::solid)
         -> entity {
         const auto made = world.create()
             .with<hierarchy_component>()
@@ -51,7 +51,7 @@ public:
             .with<spatial_component>()
             .get_entity();
         world.modify(made).with(collider_component{{
-            collider_box{.name = "body", .position = {0.0F, size.y * 0.5F, 0.0F}, .size = size, .flags = flags},
+            collider_box{.name = "body", .position = {0.0F, size.y * 0.5F, 0.0F}, .size = size, .layers = layers},
         }});
         world.system<spatial_system>().modify(made).set_layer(spatial_layer::fixture);
         world.edit<ecs::transform_component>(made).set_position({x, floor_y, z});
@@ -169,7 +169,7 @@ TEST_CASE("a fixture marks its cells for particles, and a cell two fixtures shar
 
 TEST_CASE("a fixture with no solid box takes no seat, no cells and no body", "[fixture]") {
     yard y;
-    const auto bare = y.standing(100.0F, 100.0F, {15.0F, 11.0F, 11.0F}, collider_flags::takes_hits);
+    const auto bare = y.standing(100.0F, 100.0F, {15.0F, 11.0F, 11.0F}, spatial_layer::prop);
     REQUIRE_FALSE(y.grid().seat_fixture(bare));
     REQUIRE_FALSE(y.world.get<fixture_component>(bare).is_seated());
     REQUIRE(y.fixture_cells({9, ground + 1, 9}, {15, ground + 3, 15}) == 0);

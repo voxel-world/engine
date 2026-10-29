@@ -32,13 +32,13 @@ public:
     auto update(float32 dt) -> void;
 
     auto query_all(const spatial::ray& r, std::vector<entity>& result_out,
-                   spatial_layer_mask layer_mask = spatial_layer::all) const -> void;
+                   layer_mask layer_mask = spatial_layer::all) const -> void;
 
     auto query_all(const spatial::aabb& bounds, std::vector<entity>& result_out,
-                   spatial_layer_mask layer_mask = spatial_layer::all) const -> void;
+                   layer_mask layer_mask = spatial_layer::all) const -> void;
 
     [[nodiscard]] auto voxel_ray_cast(const spatial::ray& r, std::vector<entity>& candidates,
-                                      spatial_layer_mask layer_mask = spatial_layer::all) const
+                                      layer_mask layer_mask = spatial_layer::all) const
         -> std::optional<voxel_ray_hit>;
 
     [[nodiscard]] auto closest_voxel_hit(const spatial::ray& r, std::span<const entity> among) const
@@ -54,7 +54,7 @@ public:
 
     class spatial_modifier {
     public:
-        auto set_layer(spatial_layer_mask layer) -> spatial_modifier&;
+        auto set_layer(layer_mask layer) -> spatial_modifier&;
 
     private:
         friend class spatial_system;

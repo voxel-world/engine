@@ -3,6 +3,7 @@ add_library(vw_game STATIC)
 target_sources(vw_game
     PUBLIC
         FILE_SET CXX_MODULES BASE_DIRS src FILES
+            src/layers/layers.cppm
             src/game.cppm
             src/input/input.cppm
             src/input/mapper.cppm

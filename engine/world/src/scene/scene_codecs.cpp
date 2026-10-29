@@ -345,34 +345,27 @@ auto register_socket(component_registry& codecs) -> void {
     codecs.register_for<socket_component>(std::move(codec));
 }
 
-constexpr std::array<std::pair<std::string_view, collider_flags>, 3> collider_flag_words{{
-    {"solid", collider_flags::solid},
-    {"takes_hits", collider_flags::takes_hits},
-    {"deals_hits", collider_flags::deals_hits},
+constexpr std::array<std::pair<std::string_view, std::string_view>, 3> former_collider_flags{{
+    {"solid", "solid"},
+    {"takes_hits", "hurtbox"},
+    {"deals_hits", "hitbox"},
 }};
 
-auto read_collider_flags(std::string_view text) -> collider_flags {
-    collider_flags flags = collider_flags::none;
-    for (const auto word : std::views::split(text, ' ')) {
+auto read_collider_layers(const asset::vox_tag& tag, layer_table& table) -> layer_mask {
+    layer_mask mask = 0;
+    for (const auto word : std::views::split(tag.prop("layers"), ' ')) {
+        mask |= table.ensure(std::string_view{word.begin(), word.end()});
+    }
+    for (const auto word : std::views::split(tag.prop("flags"), ' ')) {
         const std::string_view name{word.begin(), word.end()};
-        for (const auto& [known, flag] : collider_flag_words) {
-            if (name == known) {
-                flags = flags | flag;
-            }
+        const auto former = std::ranges::find(
+            former_collider_flags, name, &std::pair<std::string_view, std::string_view>::first
+        );
+        if (former != former_collider_flags.end()) {
+            mask |= table.ensure(former->second);
         }
     }
-    return flags;
-}
-
-auto write_collider_flags(collider_flags flags) -> std::string {
-    std::string text;
-    for (const auto& [known, flag] : collider_flag_words) {
-        if (has_flag(flags, flag)) {
-            text += text.empty() ? "" : " ";
-            text += known;
-        }
-    }
-    return text;
+    return mask;
 }
 
 // см. docs/ENGINE.md#коллайдер
@@ -383,25 +376,26 @@ auto register_collider(component_registry& codecs) -> void {
 
     codec.read = [](const component_read& in) {
         in.target.modify(in.ent).with<collider_component>();
-        auto& boxes = in.target.system<collider_system>();
+        auto& table = in.target.resource<layer_table>();
         for (const auto* tag : in.tags) {
-            boxes.modify(in.ent).add_box({
+            in.target.edit<ecs::collider_component>(in.ent).add_box({
                 .name     = tag->value,
                 .position = read_vec3f(tag->prop("pos"), vec3f{}),
                 .rotation = math::euler_to_quat(read_vec3f(tag->prop("rot"), vec3f{})),
                 .size     = read_vec3f(tag->prop("size"), vec3f{1.0F, 1.0F, 1.0F}),
-                .flags    = read_collider_flags(tag->prop("flags")),
+                .layers   = read_collider_layers(*tag, table),
             });
         }
     };
 
     codec.write = [](const component_write& out) {
-        for (const auto& box : out.source.get<collider_component>(out.ent).get_boxes()) {
+        const auto& table = out.source.resource<layer_table>();
+        for (const auto& box : out.source.get<collider_component>(out.ent).boxes) {
             out.out.add("collider", box.name)
                 .set_prop("pos", write_vec3f(box.position))
                 .set_prop("rot", write_vec3f(math::quat_to_euler(box.rotation)))
                 .set_prop("size", write_vec3f(box.size))
-                .set_prop("flags", write_collider_flags(box.flags));
+                .set_prop("layers", table.words_of(box.layers));
         }
     };
 

@@ -19,6 +19,7 @@ world::world(
     resources_.add<asset::model_registry>();
     resources_.add<asset::animation_clip_registry>();
     resources_.add<frame_budget>();
+    resources_.add<layer_table>();
     add_engine_systems_();
 
     const uint32 transform_id = component_id_of<transform_component>();
@@ -48,7 +49,6 @@ auto world::add_engine_systems_() -> void {
     add_system<animation_system>(tick_stage::pose);
     add_system<variant_system>(tick_stage::pose);
     add_system<structure_system>(tick_stage::pose);
-    add_system<collider_system>(tick_stage::pose);
     add_system<lod_system>(tick_stage::stream);
     add_system<light_system>(tick_stage::stream);
     add_system<world_grid_system>(tick_stage::stream);

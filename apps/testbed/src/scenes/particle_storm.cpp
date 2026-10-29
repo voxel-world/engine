@@ -103,7 +103,7 @@ auto particle_storm_scene::seat_crate_(
             .name     = "body",
             .position = {0.0f, crate_side * 0.5f, 0.0f},
             .size     = {crate_side, crate_side, crate_side},
-            .flags    = ecs::collider_flags::solid,
+            .layers   = ecs::spatial_layer::solid,
         },
     }});
     w.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::fixture);

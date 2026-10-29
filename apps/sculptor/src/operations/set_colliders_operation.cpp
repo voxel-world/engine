@@ -21,7 +21,7 @@ auto set_colliders_operation::execute() -> void {
 
     previous_.reset();
     if (const auto* held = world.try_get<ecs::collider_component>(ent)) {
-        previous_ = held->get_boxes();
+        previous_ = held->boxes;
     }
     apply_(params_.boxes);
 }

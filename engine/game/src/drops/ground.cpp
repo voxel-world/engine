@@ -157,13 +157,9 @@ auto ground_item_system::drop(
         std::max(high.x - low.x, tuning_.least_side), std::max(high.y - low.y, tuning_.least_side),
         std::max(high.z - low.z, tuning_.least_side),
     };
-    world_->system<ecs::collider_system>()
-        .modify(root)
-        .set_body(box, {0.0f, box.y * 0.5f, 0.0f})
-        .set_collides_with(
-            ecs::spatial_layer::prop | ecs::spatial_layer::fixture | ecs::spatial_layer::character |
-            ecs::spatial_layer::limb
-        );
+    world_->edit<ecs::collider_component>(root).set_body(box, {0.0f, box.y * 0.5f, 0.0f});
+    world_->edit<ecs::collider_component>(root).collides_with = ecs::spatial_layer::prop | ecs::spatial_layer::fixture |
+        ecs::spatial_layer::character | world_->resource<game_layers>().limb;
     auto& physics = world_->system<ecs::physics_system>();
     world_->edit<ecs::rigid_body_component>(root).velocity = toss;
     // см. docs/physics-plan.md#3-решатель-без-вращения

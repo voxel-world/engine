@@ -425,7 +425,7 @@ auto vfx_system::raise_loot_glow_(
         [&](ecs::entity, const dropped_component& lying, const ecs::transform_component& placed,
             const ecs::collider_component& collider) {
             const auto& glow = loot_glows_[std::to_underlying(lying.get_rarity())];
-            const auto* box  = collider.get_body();
+            const auto* box  = collider.body();
             if (!glow || box == nullptr) {
                 return;
             }

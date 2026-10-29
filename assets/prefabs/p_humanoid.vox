@@ -1,4 +1,4 @@
-# Vox File Version 4.2
+# Vox File Version 4.3
 rig humanoid
 fsm fsm/humanoid_locomotion.voxf
 fsm fsm/humanoid_action.voxf
@@ -34,7 +34,7 @@ entity hand_right
 		pos 0 0 0
 		rot 0 0 0
 		size 6 8 6
-		flags deals_hits
+		layers hitbox
 	socket hand_right
 		pos 0 0 0
 		rot -1.570796 -0 -0
@@ -48,7 +48,7 @@ entity hand_left
 		pos 0 0 0
 		rot 0 0 0
 		size 6 8 6
-		flags deals_hits
+		layers hitbox
 	socket hand_left
 		pos 0 0 0
 		rot -1.570796 -0 -0

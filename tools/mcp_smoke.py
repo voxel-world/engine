@@ -464,39 +464,41 @@ def run_node_scenario(probe):
     )
 
     boxes = [
-        {"name": "blade", "position": [0, 6, 0], "rotation_degrees": [0, 0, 45], "size": [2, 12, 4], "deals_hits": True},
-        {"name": "plate", "size": [2, 8, 8], "takes_hits": True, "deals_hits": True},
+        {"name": "blade", "position": [0, 6, 0], "rotation_degrees": [0, 0, 45], "size": [2, 12, 4], "layers": ["hitbox"]},
+        {"name": "plate", "size": [2, 8, 8], "layers": ["hurtbox", "hitbox", "solid"]},
     ]
-    ok, boxed = tool(probe, "node_set_components", {"name": "head", "hitboxes": boxes})
-    held = {box["name"]: box for box in boxed.get("hitboxes", [])} if ok else {}
+    ok, boxed = tool(probe, "node_set_components", {"name": "head", "colliders": boxes})
+    held = {box["name"]: box for box in boxed.get("colliders", [])} if ok else {}
     probe.check(
-        "hitboxes are set as a list",
+        "colliders are set as a list",
         ok
         and set(held) == {"blade", "plate"}
         and held["blade"]["size"] == [2, 12, 4]
         and close_to(held["blade"]["rotation_degrees"], [0, 0, 45])
-        and held["blade"]["deals_hits"] is True
-        and held["blade"]["takes_hits"] is False
-        and held["plate"]["takes_hits"] is True
-        and held["plate"]["deals_hits"] is True,
+        and held["blade"]["layers"] == ["hitbox"]
+        and set(held["plate"]["layers"]) == {"hurtbox", "hitbox", "solid"},
         str(held),
     )
-    ok, text = tool(probe, "node_set_components", {"name": "head", "hitboxes": [{"name": "flat", "size": [2, 0, 2]}]})
+    ok, text = tool(
+        probe, "node_set_components", {"name": "head", "colliders": [{"name": "odd", "size": [1, 1, 1], "layers": ["nowhere"]}]}
+    )
+    probe.check("a layer the table does not know is refused", not ok and "unknown layer" in str(text), str(text))
+    ok, text = tool(probe, "node_set_components", {"name": "head", "colliders": [{"name": "flat", "size": [2, 0, 2]}]})
     probe.check("a box with an empty side is refused", not ok and "above zero" in str(text), str(text))
     ok, text = tool(
         probe,
         "node_set_components",
-        {"name": "head", "hitboxes": [{"name": "twin", "size": [1, 1, 1]}, {"name": "twin", "size": [1, 1, 1]}]},
+        {"name": "head", "colliders": [{"name": "twin", "size": [1, 1, 1]}, {"name": "twin", "size": [1, 1, 1]}]},
     )
     probe.check("two boxes of one name are refused", not ok and "twice" in str(text), str(text))
     ok, _ = tool(probe, "undo")
-    probe.check("undo takes the hitboxes away", ok and "hitboxes" not in nodes_of(probe).get("head", {}), str(nodes_of(probe).get("head")))
+    probe.check("undo takes the colliders away", ok and "colliders" not in nodes_of(probe).get("head", {}), str(nodes_of(probe).get("head")))
     ok, _ = tool(probe, "redo")
-    probe.check("redo brings the hitboxes back", ok and len(nodes_of(probe).get("head", {}).get("hitboxes", [])) == 2, str(nodes_of(probe).get("head")))
-    ok, emptied = tool(probe, "node_set_components", {"name": "head", "hitboxes": []})
-    probe.check("an empty list keeps the component without boxes", ok and emptied.get("hitboxes") == [], str(emptied))
-    ok, bare = tool(probe, "node_set_components", {"name": "head", "hitboxes": None})
-    probe.check("null removes the hitboxes", ok and "hitboxes" not in bare, str(bare))
+    probe.check("redo brings the colliders back", ok and len(nodes_of(probe).get("head", {}).get("colliders", [])) == 2, str(nodes_of(probe).get("head")))
+    ok, emptied = tool(probe, "node_set_components", {"name": "head", "colliders": []})
+    probe.check("an empty list keeps the component without boxes", ok and emptied.get("colliders") == [], str(emptied))
+    ok, bare = tool(probe, "node_set_components", {"name": "head", "colliders": None})
+    probe.check("null removes the colliders", ok and "colliders" not in bare, str(bare))
 
     ok, text = tool(probe, "node_move", {"name": "root", "parent": "head"})
     probe.check("the root cannot be moved", not ok and "root node" in text, str(text))

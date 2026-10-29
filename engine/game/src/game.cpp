@@ -12,6 +12,7 @@ auto install_systems(
     ecs::world& world, asset::asset_storage& assets, item_catalog items, vfx_catalog effects, loot_catalog loot,
     class_catalog classes, character_rules character
 ) -> void {
+    world.add_resource<game_layers>(game_layers::from(world.resource<ecs::layer_table>()));
     world.add_resource<item_catalog>(std::move(items));
     world.add_resource<character_rules>(character);
 

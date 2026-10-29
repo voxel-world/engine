@@ -6,21 +6,43 @@ import vw.core;
 
 export namespace vw::ecs {
 
-using spatial_layer_mask = uint16;
+// см. docs/ENGINE.md#слои
+using layer_mask = uint32;
 
 namespace spatial_layer {
 
-inline constexpr spatial_layer_mask none       = 0;
-inline constexpr spatial_layer_mask terrain    = 1 << 0;
-inline constexpr spatial_layer_mask character  = 1 << 1;
-inline constexpr spatial_layer_mask prop       = 1 << 2;
-inline constexpr spatial_layer_mask trigger    = 1 << 3;
-inline constexpr spatial_layer_mask projectile = 1 << 4;
-inline constexpr spatial_layer_mask fixture    = 1 << 5;
-inline constexpr spatial_layer_mask limb       = 1 << 6;
-inline constexpr spatial_layer_mask all        = 0xFFFF;
+inline constexpr layer_mask none      = 0;
+inline constexpr layer_mask terrain   = 1U << 0U;
+inline constexpr layer_mask fixture   = 1U << 1U;
+inline constexpr layer_mask character = 1U << 2U;
+inline constexpr layer_mask prop      = 1U << 3U;
+inline constexpr layer_mask solid     = 1U << 4U;
+inline constexpr layer_mask all       = 0xFFFFFFFFU;
 
 }  // namespace spatial_layer
+
+inline constexpr std::array<std::string_view, 5> builtin_layers{"terrain", "fixture", "character", "prop", "solid"};
+inline constexpr uint32 most_layers = 32;
+
+class layer_table final {
+public:
+    layer_table();
+
+    [[nodiscard]] static auto parse(std::string_view text) -> std::expected<layer_table, std::string>;
+    [[nodiscard]] static auto load(const std::filesystem::path& file) -> std::expected<layer_table, std::string>;
+
+    auto ensure(std::string_view name) -> layer_mask;
+    [[nodiscard]] auto bit(std::string_view name) const -> layer_mask;
+    [[nodiscard]] auto mask_of(std::string_view words) const -> layer_mask;
+    [[nodiscard]] auto words_of(layer_mask mask) const -> std::string;
+
+    [[nodiscard]] auto names() const -> std::span<const std::string> {
+        return names_;
+    }
+
+private:
+    std::vector<std::string> names_;
+};
 
 // см. docs/ENGINE.md#камера-от-третьего-лица
 struct camera_pose final {

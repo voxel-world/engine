@@ -47,7 +47,7 @@ constexpr std::string_view component_properties = R"(
             }
         },
         "colliders": {
-            "description": "Every collider box of the node: solid ones are its body for physics, the others say where it takes hits and where it deals them; one box may do several. Positions are box centres in the node's own space, in voxels. The list replaces the current one; [] keeps the component with no boxes; null removes it.",
+            "description": "Every collider box of the node and the layers it sits on: a box on solid is the node's body for physics; the game reads hurtbox as where it takes hits and hitbox as where it deals them; one box may sit on several. Layer names come from assets/data/layers.json and the engine's own. Positions are box centres in the node's own space, in voxels. The list replaces the current one; [] keeps the component with no boxes; null removes it.",
             "type": ["array", "null"],
             "items": {
                 "type": "object",
@@ -56,9 +56,7 @@ constexpr std::string_view component_properties = R"(
                     "position": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                     "rotation_degrees": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                     "size": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
-                    "solid": {"type": "boolean"},
-                    "takes_hits": {"type": "boolean"},
-                    "deals_hits": {"type": "boolean"}
+                    "layers": {"type": "array", "items": {"type": "string"}}
                 },
                 "required": ["name", "size"],
                 "additionalProperties": false
@@ -315,7 +313,9 @@ auto read_sockets(argument_reader& in, component_changes& changes) -> void {
     changes.sockets.value = std::move(sockets);
 }
 
-auto read_colliders(argument_reader& in, component_changes& changes) -> void {
+auto read_colliders(
+    argument_reader& in, const ecs::layer_table& table, component_changes& changes
+) -> void {
     if (!in.has("colliders")) {
         return;
     }
@@ -333,19 +333,23 @@ auto read_colliders(argument_reader& in, component_changes& changes) -> void {
     std::vector<ecs::collider_box> boxes;
     for (const json::cursor& element : *elements) {
         argument_reader box{element};
-        box.allow({"name", "position", "rotation_degrees", "size", "solid", "takes_hits", "deals_hits"});
+        box.allow({"name", "position", "rotation_degrees", "size", "layers"});
 
-        const bool solid = box.flag_or("solid", false);
-        const bool takes = box.flag_or("takes_hits", false);
-        const bool deals = box.flag_or("deals_hits", false);
+        ecs::layer_mask layers = ecs::spatial_layer::none;
+        for (const std::string& layer : box.text_list("layers")) {
+            const ecs::layer_mask bit = table.bit(layer);
+            if (bit == 0) {
+                in.fail(std::format("unknown layer '{}'", layer));
+                return;
+            }
+            layers |= bit;
+        }
         boxes.push_back(ecs::collider_box{
             .name     = box.text("name"),
             .position = box.optional_vec3f("position").value_or(vec3f{}),
             .rotation = rotation_of(box.optional_vec3f("rotation_degrees").value_or(vec3f{})),
             .size     = box.optional_vec3f("size").value_or(vec3f{}),
-            .flags    = (solid ? ecs::collider_flags::solid : ecs::collider_flags::none) |
-                (takes ? ecs::collider_flags::takes_hits : ecs::collider_flags::none) |
-                (deals ? ecs::collider_flags::deals_hits : ecs::collider_flags::none),
+            .layers   = layers,
         });
         if (box.failed()) {
             in.fail(box.error());
@@ -434,13 +438,14 @@ auto read_point(
     }
 }
 
-[[nodiscard]] auto read_components(argument_reader& in, const std::string& node_name)
-    -> component_changes {
+[[nodiscard]] auto read_components(
+    argument_reader& in, const ecs::layer_table& table, const std::string& node_name
+) -> component_changes {
     component_changes changes;
     read_volume(in, changes);
     read_anim_target(in, node_name, changes);
     read_sockets(in, changes);
-    read_colliders(in, changes);
+    read_colliders(in, table, changes);
     read_variant(in, changes);
     read_structure(in, changes);
     read_point(in, "furniture", changes.furniture);
@@ -526,16 +531,21 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
     }
 
     if (world.has<ecs::collider_component>(ent)) {
+        const auto& table = world.resource<ecs::layer_table>();
         json::array boxes;
-        for (const ecs::collider_box& box : world.get<ecs::collider_component>(ent).get_boxes()) {
+        for (const ecs::collider_box& box : world.get<ecs::collider_component>(ent).boxes) {
+            json::array layers;
+            for (std::size_t at = 0; at < table.names().size(); ++at) {
+                if ((box.layers & (1U << static_cast<uint32>(at))) != 0) {
+                    layers.emplace_back(table.names()[at]);
+                }
+            }
             boxes.emplace_back(json::object{
                 {"name", box.name},
                 {"position", json_of(box.position)},
                 {"rotation_degrees", json_of(degrees_of(box.rotation))},
                 {"size", json_of(box.size)},
-                {"solid", ecs::has_flag(box.flags, ecs::collider_flags::solid)},
-                {"takes_hits", ecs::has_flag(box.flags, ecs::collider_flags::takes_hits)},
-                {"deals_hits", ecs::has_flag(box.flags, ecs::collider_flags::deals_hits)},
+                {"layers", std::move(layers)},
             });
         }
         node.set("colliders", std::move(boxes));
@@ -621,7 +631,9 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 spec.name       = in.text("name");
                 spec.parent     = in.optional_text("parent").value_or(std::string{});
                 spec.placement  = read_placement(in, transform{});
-                spec.components = read_components(in, spec.name);
+                spec.components = read_components(
+                    in, bindings.engine->get_world().resource<ecs::layer_table>(), spec.name
+                );
                 if (in.failed()) {
                     return tool_failure(in.error());
                 }
@@ -831,7 +843,9 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     "furniture", "connection",
                 });
                 const std::string name          = in.text("name");
-                const component_changes changes = read_components(in, name);
+                const component_changes changes = read_components(
+                    in, bindings.engine->get_world().resource<ecs::layer_table>(), name
+                );
                 if (in.failed()) {
                     return tool_failure(in.error());
                 }

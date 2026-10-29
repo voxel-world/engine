@@ -32,6 +32,11 @@ arena_app::arena_app(
           eng.get_world().resource<asset::model_registry>(), eng.get_voxel_registry(), "assets"
       )
     , assets_(parser_, model_library_) {
+    if (auto layers = ecs::layer_table::load("assets/data/layers.json")) {
+        eng.get_world().resource<ecs::layer_table>() = std::move(*layers);
+    } else {
+        log::warn("the layer table is refused: {}", layers.error());
+    }
     get_engine().get_debug_tool().set_visible(true);
     load_interface_();
     day_night_.set_day_length_seconds(day_length_seconds);
@@ -641,7 +646,7 @@ auto arena_app::render(
             std::vector<physics::body_contact> touching;
             world.for_each<ecs::collider_component, ecs::rigid_body_component>(
                 [&](ecs::entity ent, const ecs::collider_component& col, const ecs::rigid_body_component&) {
-                    physics.space().touching(&voxels, physics.body_of(ent), col.get_collides_with(), touching);
+                    physics.space().touching(&voxels, physics.body_of(ent), col.collides_with, touching);
                     for (const auto& one : touching) {
                         const color tint = one.is_voxel() ? colors::amber_8 : colors::red_8;
                         for (uint32 index = 0; index < one.manifold.count; ++index) {

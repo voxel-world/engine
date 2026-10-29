@@ -1,4 +1,4 @@
-# Vox File Version 4.2
+# Vox File Version 4.3
 root root
 entity root
 	transform 0 0 0	-0 -0 -0	1 1 1
@@ -7,4 +7,4 @@ entity root
 		pos 0 7 0
 		rot 0 0 0
 		size 17 14 11
-		flags solid
+		layers solid

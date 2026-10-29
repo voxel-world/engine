@@ -88,7 +88,7 @@ struct range {
         return ent;
     }
 
-    [[nodiscard]] auto block(const vec3f& at, const vec3i& size, ecs::spatial_layer_mask layer)
+    [[nodiscard]] auto block(const vec3f& at, const vec3i& size, ecs::layer_mask layer)
         -> ecs::entity {
         auto model = world.resource<asset::model_registry>().create_unnamed(size.x, size.y, size.z);
         model->fill(voxels::gray[9]);
@@ -415,13 +415,13 @@ TEST_CASE("an item is hit only where its authored box says, whatever its model f
             .name     = "plate",
             .position = {0.0F, 0.0F, -7.5F},
             .size     = {16.0F, 16.0F, 1.0F},
-            .flags    = ecs::collider_flags::takes_hits,
+            .layers   = r.world.resource<game::game_layers>().hurtbox,
         },
         ecs::collider_box{
             .name     = "rim",
             .position = {0.0F, 0.0F, 6.0F},
             .size     = {16.0F, 16.0F, 2.0F},
-            .flags    = ecs::collider_flags::deals_hits,
+            .layers   = r.world.resource<game::game_layers>().hitbox,
         },
     }});
     r.tick();
@@ -466,7 +466,7 @@ TEST_CASE("an arrow with a head box hits what its box touches; a bare arrow is a
                 .name     = "head",
                 .position = {0.0F, 0.0F, 3.0F},
                 .size     = {6.0F, 6.0F, 2.0F},
-                .flags    = ecs::collider_flags::deals_hits,
+                .layers   = r.world.resource<game::game_layers>().hitbox,
             });
         }
         static_cast<void>(r.shots().launch({

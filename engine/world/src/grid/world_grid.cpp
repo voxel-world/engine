@@ -326,8 +326,8 @@ auto world_grid::seat_fixture(
     const quat turn    = placed->get_rotation();
     const vec3f scale  = placed->get_scale();
     const mat4f turned = math::rotation_matrix(turn);
-    for (const collider_box& box : collider->get_boxes()) {
-        if (!has_flag(box.flags, collider_flags::solid)) {
+    for (const collider_box& box : collider->boxes) {
+        if ((box.layers & spatial_layer::solid) == 0) {
             continue;
         }
         const physics::oriented_box made{

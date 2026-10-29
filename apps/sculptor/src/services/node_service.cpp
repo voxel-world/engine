@@ -737,7 +737,7 @@ auto node_service::plan_colliders_(
         }
     }
 
-    if (has && world.get<ecs::collider_component>(*existing).get_boxes() == wanted) {
+    if (has && world.get<ecs::collider_component>(*existing).boxes == wanted) {
         return {};
     }
     steps.push_back(std::make_unique<set_colliders_operation>(

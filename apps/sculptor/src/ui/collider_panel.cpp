@@ -16,6 +16,7 @@ namespace vw::sculptor {
 namespace {
 
 constexpr std::size_t name_capacity = 64;
+constexpr std::size_t layers_per_row = 3;
 
 auto fresh_name(const std::vector<ecs::collider_box>& boxes) -> std::string {
     for (uint32 number = 1;; ++number) {
@@ -67,15 +68,16 @@ auto collider_panel::render(
         state_->ui.show_colliders = false;
     }
 
-    std::vector<ecs::collider_box> boxes = world.get<ecs::collider_component>(ent).get_boxes();
-    bool changed                   = false;
+    const auto& table                    = world.resource<ecs::layer_table>();
+    std::vector<ecs::collider_box> boxes = world.get<ecs::collider_component>(ent).boxes;
+    bool changed                         = false;
 
     if (ImGui::Button("Add box")) {
-        boxes.push_back({.name = fresh_name(boxes), .flags = ecs::collider_flags::takes_hits});
+        boxes.push_back({.name = fresh_name(boxes), .layers = table.bit("hurtbox")});
         changed = true;
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("blue takes, red deals, purple both");
+    ImGui::TextDisabled("blue hurtbox, red hitbox, purple both, green solid");
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -134,19 +136,14 @@ auto collider_panel::render(
             }
             ImGui::PopItemWidth();
 
-            bool solid  = ecs::has_flag(box.flags, ecs::collider_flags::solid);
-            bool takes  = ecs::has_flag(box.flags, ecs::collider_flags::takes_hits);
-            bool deals  = ecs::has_flag(box.flags, ecs::collider_flags::deals_hits);
-            bool ticked = ImGui::Checkbox("solid", &solid);
-            ImGui::SameLine();
-            ticked |= ImGui::Checkbox("takes hits", &takes);
-            ImGui::SameLine();
-            ticked |= ImGui::Checkbox("deals hits", &deals);
-            if (ticked) {
-                box.flags = (solid ? ecs::collider_flags::solid : ecs::collider_flags::none) |
-                    (takes ? ecs::collider_flags::takes_hits : ecs::collider_flags::none) |
-                    (deals ? ecs::collider_flags::deals_hits : ecs::collider_flags::none);
-                changed = true;
+            const auto names = table.names();
+            for (std::size_t at = 0; at < names.size(); ++at) {
+                if (at % layers_per_row != 0) {
+                    ImGui::SameLine();
+                }
+                changed |= ImGui::CheckboxFlags(
+                    names[at].c_str(), &box.layers, 1U << static_cast<uint32>(at)
+                );
             }
 
             ImGui::Spacing();

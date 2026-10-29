@@ -11,7 +11,6 @@ export import :systems.light;
 export import :systems.spatial;
 export import :systems.physics;
 export import :systems.socket;
-export import :systems.collider;
 export import :systems.animation;
 export import :systems.animation_fsm;
 export import :systems.variant;

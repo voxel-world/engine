@@ -137,7 +137,7 @@ TEST_CASE("a collider without a model still gets spatial bounds", "[world]") {
                          .get_entity();
 
     w.system<spatial_system>().modify(ent).set_layer(spatial_layer::character);
-    w.system<collider_system>().modify(ent).set_body(vec3f{12.0F, 24.0F, 12.0F}, vec3f{0.0F, 12.0F, 0.0F});
+    w.edit<ecs::collider_component>(ent).set_body(vec3f{12.0F, 24.0F, 12.0F}, vec3f{0.0F, 12.0F, 0.0F});
     w.edit<ecs::transform_component>(ent).set_position(vec3f{100.0F, 40.0F, -20.0F});
     w.step();
 
@@ -190,7 +190,7 @@ TEST_CASE("an entity with both a model and a collider is bounded by both", "[wor
 
     const auto ent = make_cube(w, models, "cube");
     w.modify(ent).with<collider_component>();
-    w.system<collider_system>().modify(ent).set_body(vec3f{2.0F, 100.0F, 2.0F}, vec3f{0.0F, 0.0F, 0.0F});
+    w.edit<ecs::collider_component>(ent).set_body(vec3f{2.0F, 100.0F, 2.0F}, vec3f{0.0F, 0.0F, 0.0F});
     w.step();
 
     const auto bounds = w.get<spatial_component>(ent).get_bounds();
@@ -204,7 +204,7 @@ TEST_CASE("every system reports its own timing", "[world]") {
 
     const auto timings = w.get_system_timings();
 
-    REQUIRE(timings.size() == 15);
+    REQUIRE(timings.size() == 14);
     for (const auto& timing : timings) {
         REQUIRE_FALSE(timing.name.empty());
         REQUIRE(timing.ms >= 0.0F);

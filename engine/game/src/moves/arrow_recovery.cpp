@@ -49,7 +49,7 @@ auto arrow_recovery_system::pin_(
         if (!world_->has<ecs::collider_component>(stuck)) {
             world_->modify(stuck).with<ecs::collider_component>();
         }
-        world_->system<ecs::collider_system>().modify(stuck).set_body(full, (full * 0.5f) - shape->get_pivot());
+        world_->edit<ecs::collider_component>(stuck).set_body(full, (full * 0.5f) - shape->get_pivot());
     }
     world_->system<ecs::spatial_system>().modify(stuck).set_layer(ecs::spatial_layer::prop);
     pinned_.push_back({.arrow = stuck, .cell = cell});

@@ -226,9 +226,7 @@ auto animated_crowd_scene::spawn_() -> void {
                               .get_entity();
 
         world.edit<ecs::transform_component>(root).set_position({x, ground_at_(x, z) + drop_height, z});
-        world.system<ecs::collider_system>().modify(root).set_body(
-            collider_extents, {0.0f, collider_extents.y * 0.5f, 0.0f}
-        );
+        world.edit<ecs::collider_component>(root).set_body(collider_extents, {0.0f, collider_extents.y * 0.5f, 0.0f});
         world.system<ecs::spatial_system>().modify(root).set_layer(
             ecs::spatial_layer::character
         );

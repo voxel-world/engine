@@ -136,13 +136,9 @@ auto physics_pile_scene::spawn_thing_(
     const vec3f size{
         static_cast<float32>(kind.size.x), static_cast<float32>(kind.size.y), static_cast<float32>(kind.size.z)
     };
-    world.system<ecs::collider_system>()
-        .modify(ent)
-        .set_body(size, {0.0f, size.y * 0.5f, 0.0f})
-        .set_collides_with(
-            ecs::spatial_layer::prop | ecs::spatial_layer::fixture | ecs::spatial_layer::character |
-            ecs::spatial_layer::limb
-        );
+    world.edit<ecs::collider_component>(ent).set_body(size, {0.0f, size.y * 0.5f, 0.0f});
+    world.edit<ecs::collider_component>(ent).collides_with = ecs::spatial_layer::prop | ecs::spatial_layer::fixture |
+        ecs::spatial_layer::character | world.resource<ecs::layer_table>().ensure("limb");
     world.system<ecs::physics_system>().make_loose(ent, kind.mass);
     world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::prop);
     world.edit<ecs::transform_component>(ent).set_position({at.x, height, at.y});
@@ -166,7 +162,7 @@ auto physics_pile_scene::spawn_walker_(
         .with<ecs::walker_gait_component>()
         .get_entity();
     world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::character);
-    world.system<ecs::collider_system>().modify(ent).set_body(walker_extents, {0.0f, walker_extents.y * 0.5f, 0.0f});
+    world.edit<ecs::collider_component>(ent).set_body(walker_extents, {0.0f, walker_extents.y * 0.5f, 0.0f});
     world.edit<ecs::transform_component>(ent).set_position({
         middle.x + (std::cos(phase) * ring), height, middle.y + (std::sin(phase) * ring)
     });
@@ -199,6 +195,7 @@ auto physics_pile_scene::toss_() -> void {
 auto physics_pile_scene::walk_() -> void {
     auto& world         = stand().world();
     auto& physics       = world.system<ecs::physics_system>();
+    const ecs::layer_mask limb = world.resource<ecs::layer_table>().ensure("limb");
     const float32 ring  = pile_radius_();
     const float32 swing = standing_ ? 0.0f : std::sin(static_cast<float32>(frame_) * arm_swing);
     for (const walker& one : walkers_) {
@@ -229,7 +226,7 @@ auto physics_pile_scene::walk_() -> void {
              .half = {2.0f, 4.0f, 2.0f}},
         }};
         for (std::size_t slot = 0; slot < limbs.size(); ++slot) {
-            physics.drive_box(one.ent, slot, limbs[slot], ecs::spatial_layer::limb);
+            physics.drive_box(one.ent, slot, limbs[slot], limb);
         }
     }
 }

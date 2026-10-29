@@ -127,7 +127,7 @@ auto duplicate_entity_operation::execute() -> void {
             node.sockets = world.get<ecs::socket_component>(original).sockets;
         }
         if (world.has<ecs::collider_component>(original)) {
-            node.colliders = world.get<ecs::collider_component>(original).get_boxes();
+            node.colliders = world.get<ecs::collider_component>(original).boxes;
         }
 
         if (params_.mirror) {
@@ -189,7 +189,7 @@ auto duplicate_entity_operation::execute() -> void {
 
         if (params_.mirror && world.has<ecs::collider_component>(ent)) {
             for (const ecs::collider_box& box : node.colliders) {
-                world.system<ecs::collider_system>().modify(ent).set_box(box.name, box);
+                world.edit<ecs::collider_component>(ent).set_box(box.name, box);
             }
         }
 

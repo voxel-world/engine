@@ -1150,7 +1150,7 @@ TEST_CASE("the items a fighter holds carry the boxes of their prefabs", "[game][
     const auto& blade = d.f.world.get<ecs::collider_component>(sword);
     REQUIRE(blade.find("blade") != nullptr);
     REQUIRE(blade.find("pommel") != nullptr);
-    REQUIRE(ecs::has_flag(blade.find("blade")->flags, ecs::collider_flags::deals_hits));
+    REQUIRE((blade.find("blade")->layers & d.f.world.resource<game::game_layers>().hitbox) != 0);
 
     std::vector<physics::oriented_box> taken;
     game::hurtbox_boxes(d.f.world, shield, taken);
@@ -2482,18 +2482,18 @@ TEST_CASE("a dead fighter keeps its box and stays where it died", "[game][combat
     const auto target   = d.stand_ahead(60.0F);
     auto& reactions     = d.f.world.system<game::humanoid_reaction_system>();
     const auto box      = [&] { return d.f.world.get<ecs::collider_component>(target); };
-    const vec3f upright = box().get_body()->size;
+    const vec3f upright = box().body()->size;
     d.f.run_for(0.3F);
 
     REQUIRE(reactions.die(target));
-    REQUIRE(box().is_passable());
-    REQUIRE(box().get_body()->size.y == upright.y);
+    REQUIRE(box().passable);
+    REQUIRE(box().body()->size.y == upright.y);
     const float32 died_at = d.f.world.get<ecs::transform_component>(target).get_position().y;
     d.f.run_for(1.0F);
     REQUIRE(d.f.world.get<ecs::transform_component>(target).get_position().y == Catch::Approx(died_at).margin(1.0F));
 
     REQUIRE(reactions.revive(target));
-    REQUIRE_FALSE(box().is_passable());
+    REQUIRE_FALSE(box().passable);
 }
 
 namespace {
@@ -2801,7 +2801,7 @@ TEST_CASE("the living walk through the place where a fighter died", "[game][brai
     const auto skeleton = armed_undead_ahead(d, 120.0F);
     auto& reactions     = d.f.world.system<game::humanoid_reaction_system>();
     REQUIRE(reactions.die(fallen));
-    REQUIRE(d.f.world.get<ecs::collider_component>(fallen).is_passable());
+    REQUIRE(d.f.world.get<ecs::collider_component>(fallen).passable);
 
     d.f.world.system<game::brain_system>().grant(skeleton);
     float32 widest = 0.0F;
@@ -2819,7 +2819,7 @@ TEST_CASE("the living walk through the place where a fighter died", "[game][brai
     REQUIRE(widest < 6.0F);
 
     REQUIRE(reactions.revive(fallen));
-    REQUIRE_FALSE(d.f.world.get<ecs::collider_component>(fallen).is_passable());
+    REQUIRE_FALSE(d.f.world.get<ecs::collider_component>(fallen).passable);
 }
 
 // см. docs/ENGINE.md#бой-по-ситуации

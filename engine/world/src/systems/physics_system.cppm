@@ -45,7 +45,7 @@ public:
     [[nodiscard]] auto body_of(entity ent) const -> physics::body_id;
 
     auto make_loose(entity ent, float32 mass) -> void;
-    auto drive_box(entity owner, std::size_t slot, const physics::oriented_box& box, spatial_layer_mask layer)
+    auto drive_box(entity owner, std::size_t slot, const physics::oriented_box& box, layer_mask layer)
         -> void;
     auto push_around(const vec3f& centre, float32 radius, float32 speed) -> void;
 
@@ -88,7 +88,7 @@ private:
         vec3f extents{1.0F, 1.0F, 1.0F};
         vec3f offset{0.0F, 0.0F, 0.0F};
         bool passable                    = false;
-        spatial_layer_mask collides_with = spatial_layer::none;
+        layer_mask collides_with = spatial_layer::none;
     };
 
     auto step(float32 dt) -> void;
@@ -124,7 +124,7 @@ private:
     [[nodiscard]] auto met_box_of_(physics::body_id body) const -> std::optional<met_box>;
     auto refit_body_(entity ent, const vec3f& position, const body_shape& col) -> void;
     auto drop_body_(entity ent) -> void;
-    auto gather_bodies_(const spatial::aabb& bounds, spatial_layer_mask layers) -> void;
+    auto gather_bodies_(const spatial::aabb& bounds, layer_mask layers) -> void;
 
     world* world_;
     float32 gravity_          = -300.0F;

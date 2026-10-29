@@ -36,7 +36,7 @@ auto body_push_system::update(float32) -> void {
         boxes_.clear();
         hurtbox_boxes(*world_, part, boxes_);
         for (std::size_t slot = 0; slot < std::min(boxes_.size(), weapon_slot); ++slot) {
-            physics.drive_box(part, slot, boxes_[slot], ecs::spatial_layer::limb);
+            physics.drive_box(part, slot, boxes_[slot], world_->resource<game_layers>().limb);
         }
     });
 
@@ -47,7 +47,7 @@ auto body_push_system::update(float32) -> void {
             return;
         }
         if (const auto box = strikes.box_of(weapon)) {
-            physics.drive_box(weapon, weapon_slot, *box, ecs::spatial_layer::limb);
+            physics.drive_box(weapon, weapon_slot, *box, world_->resource<game_layers>().limb);
         }
     });
 

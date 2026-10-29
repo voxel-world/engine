@@ -186,7 +186,7 @@ auto register_colliders(component_drawer_registry& drawers) -> void {
     drawer.title = "Colliders";
 
     drawer.draw = [](const component_drawer_context& in) {
-        const auto& boxes = in.engine.get_world().get<ecs::collider_component>(in.ent).get_boxes();
+        const auto& boxes = in.engine.get_world().get<ecs::collider_component>(in.ent).boxes;
 
         field_label("Boxes");
         ImGui::TextDisabled("%d", static_cast<int32>(boxes.size()));
@@ -197,7 +197,7 @@ auto register_colliders(component_drawer_registry& drawers) -> void {
     };
 
     drawer.summary = [](const component_drawer_context& in) {
-        const auto count = in.engine.get_world().get<ecs::collider_component>(in.ent).get_boxes().size();
+        const auto count = in.engine.get_world().get<ecs::collider_component>(in.ent).boxes.size();
         return std::format("{} box(es)", count);
     };
 

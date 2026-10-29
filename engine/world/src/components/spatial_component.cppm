@@ -24,7 +24,7 @@ struct spatial_component final {
         return bounds_;
     }
 
-    [[nodiscard]] auto get_layer() const -> spatial_layer_mask {
+    [[nodiscard]] auto get_layer() const -> layer_mask {
         return layer_;
     }
 
@@ -32,7 +32,7 @@ private:
     friend class spatial_system;
 
     spatial::aabb bounds_;
-    spatial_layer_mask layer_ = spatial_layer::prop;
+    layer_mask layer_ = spatial_layer::prop;
 };
 
 }  // namespace vw::ecs

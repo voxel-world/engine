@@ -174,7 +174,7 @@ auto bow_moves_system::arrow_boxes_() -> const std::vector<ecs::collider_box>& {
             *world_, scratch, assets_->get_entity(arrow_prefab, item_model_node), assets_->library()
         );
         if (const auto* authored = world_->try_get<ecs::collider_component>(scratch)) {
-            *arrow_boxes_cache_ = authored->get_boxes();
+            *arrow_boxes_cache_ = authored->boxes;
         }
         world_->destroy(scratch);
     }
@@ -398,7 +398,7 @@ auto bow_moves_system::loose_(
 
     std::vector<ecs::collider_box> boxes;
     if (const auto* authored = world_->try_get<ecs::collider_component>(state->nocked_arrow)) {
-        boxes = authored->get_boxes();
+        boxes = authored->boxes;
     }
     const auto weight = arrow_weight(tuning_, state->shot_power);
 

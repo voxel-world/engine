@@ -136,7 +136,7 @@ auto physics_system::refit_body_(
 
 // см. docs/physics-plan.md#6-ведомые-тела
 auto physics_system::drive_box(
-    entity owner, std::size_t slot, const physics::oriented_box& box, spatial_layer_mask layer
+    entity owner, std::size_t slot, const physics::oriented_box& box, layer_mask layer
 ) -> void {
     if (slot >= most_driven_boxes) {
         return;
@@ -482,7 +482,7 @@ auto physics_system::sync_bodies_() -> void {
 }
 
 auto physics_system::gather_bodies_(
-    const spatial::aabb& bounds, spatial_layer_mask layers
+    const spatial::aabb& bounds, layer_mask layers
 ) -> void {
     entity_query_cache_.clear();
     static_cast<void>(space_.overlap(
@@ -635,7 +635,7 @@ auto physics_system::rests_on_body_(
             {center.x - half_extents.x, feet - skin, center.z - half_extents.z},
             {center.x + half_extents.x, feet + skin, center.z + half_extents.z},
         },
-        own != nullptr ? own->get_collides_with() : spatial_layer::character
+        own != nullptr ? own->collides_with : spatial_layer::character
     );
 
     for (std::size_t index = 0; index < entity_query_cache_.size(); ++index) {
@@ -723,15 +723,15 @@ template void physics_system::on_remove<loose_body_component>(entity);
 auto physics_system::shape_of_(
     const collider_component& collider
 ) -> std::optional<body_shape> {
-    const collider_box* body = collider.get_body();
+    const collider_box* body = collider.body();
     if (body == nullptr) {
         return std::nullopt;
     }
     return body_shape{
         .extents       = body->size,
         .offset        = body->position,
-        .passable      = collider.is_passable(),
-        .collides_with = collider.get_collides_with(),
+        .passable      = collider.passable,
+        .collides_with = collider.collides_with,
     };
 }
 

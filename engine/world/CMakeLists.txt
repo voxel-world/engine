@@ -54,7 +54,6 @@ target_sources(vw_world
             src/systems/spatial_system.cppm
             src/systems/physics_system.cppm
             src/systems/socket_system.cppm
-            src/systems/collider_system.cppm
             src/systems/animation_system.cppm
             src/systems/animation_fsm_system.cppm
             src/systems/variant_system.cppm
@@ -65,6 +64,7 @@ target_sources(vw_world
     PRIVATE
         src/world.cpp
         src/systems/scheduler.cpp
+        src/spatial/layers.cpp
         src/systems/resources.cpp
         src/tick_events/tick_events.cpp
         src/scene/scene_codecs.cpp
@@ -91,7 +91,6 @@ target_sources(vw_world
         src/systems/model_system.cpp
         src/systems/physics_system.cpp
         src/systems/socket_system.cpp
-        src/systems/collider_system.cpp
         src/systems/spatial_system.cpp
         src/systems/transform_system.cpp
         src/systems/world_grid_system.cpp

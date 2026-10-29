@@ -465,7 +465,7 @@ auto renderer::draw_colliders(
 ) -> void {
     for (auto [ent, collider, tc] :
          w.registry().view<collider_component, transform_component>()) {
-        const auto* box = collider.get_body();
+        const auto* box = collider.body();
         if (box == nullptr) {
             continue;
         }

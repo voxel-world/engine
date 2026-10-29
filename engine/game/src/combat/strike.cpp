@@ -11,7 +11,6 @@ namespace {
 
 constexpr uint32 most_sweep_steps  = 16;
 constexpr float32 thinnest_step    = 0.5f;
-constexpr auto struck_layers       = static_cast<physics::layer_mask>(ecs::spatial_layer::limb);
 
 auto between(const physics::oriented_box& before, const physics::oriented_box& now, float32 share) -> physics::oriented_box {
     physics::oriented_box mixed = now;
@@ -72,8 +71,8 @@ auto hurtbox_boxes(
         if (authored == nullptr) {
             return;
         }
-        for (const auto& shape : authored->get_boxes()) {
-            if (ecs::has_flag(shape.flags, ecs::collider_flags::takes_hits)) {
+        for (const auto& shape : authored->boxes) {
+            if ((shape.layers & w.resource<game_layers>().hurtbox) != 0) {
                 out.push_back(placed_box(ecs::world_matrix_of(w, part), shape));
             }
         }
@@ -99,8 +98,8 @@ auto dealing_box(
     if (placed == nullptr || authored == nullptr) {
         return std::nullopt;
     }
-    for (const auto& shape : authored->get_boxes()) {
-        if (ecs::has_flag(shape.flags, ecs::collider_flags::deals_hits) &&
+    for (const auto& shape : authored->boxes) {
+        if ((shape.layers & w.resource<game_layers>().hitbox) != 0 &&
             (name.empty() || shape.name == name)) {
             return placed_box(ecs::world_matrix_of(w, item), shape);
         }
@@ -197,7 +196,7 @@ auto strike_system::sweep_(
     const auto& space = world_->system<ecs::physics_system>().space();
     met_bodies_.clear();
     static_cast<void>(space.overlap(
-        nullptr, physics::upright_box(reach.min, reach.max), struck_layers, met_bodies_
+        nullptr, physics::upright_box(reach.min, reach.max), world_->resource<game_layers>().limb, met_bodies_
     ));
     candidates_.clear();
     for (const physics::body_id body : met_bodies_) {

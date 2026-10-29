@@ -10,10 +10,6 @@ import vw.physics;
 namespace vw::game {
 namespace {
 
-constexpr auto struck_layers = static_cast<physics::layer_mask>(
-    ecs::spatial_layer::limb | ecs::spatial_layer::prop | ecs::spatial_layer::fixture
-);
-
 auto reversed(const quat& q) -> quat {
     return {-q.x, -q.y, -q.z, q.w};
 }
@@ -105,11 +101,14 @@ auto projectile_system::first_hit_(
     }
     const physics::voxel_field* voxels = ground ? &*ground : nullptr;
     const physics::body_filter counts  = [&](physics::body_id body) { return counts_(body, ignored_owner); };
+    const auto struck = static_cast<physics::layer_mask>(
+        world_->resource<game_layers>().limb | ecs::spatial_layer::prop | ecs::spatial_layer::fixture
+    );
 
-    std::optional<physics::query_hit> nearest = physics.space().cast_ray(voxels, from, to, struck_layers, counts);
+    std::optional<physics::query_hit> nearest = physics.space().cast_ray(voxels, from, to, struck, counts);
     float32 along = nearest ? nearest->share * length : length;
     if (head != nullptr) {
-        auto swept = physics.space().sweep(voxels, head->box, direction * head->travel, struck_layers, counts);
+        auto swept = physics.space().sweep(voxels, head->box, direction * head->travel, struck, counts);
         if (swept && swept->is_voxel() && !voxels->solid_at(swept->cell)) {
             swept.reset();
         }
@@ -153,7 +152,7 @@ auto projectile_system::launch(
         .get_entity();
 
     world_->edit<ecs::model_component>(ent).set_model(shot.model);
-    world_->system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::projectile);
+    world_->system<ecs::spatial_system>().modify(ent).set_layer(world_->resource<game_layers>().projectile);
     world_->edit<ecs::transform_component>(ent).set_position(shot.position);
     world_->edit<ecs::transform_component>(ent).set_rotation(facing_along(shot.velocity));
 

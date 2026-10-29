@@ -6,7 +6,7 @@ import vw.core;
 namespace vw::ecs {
 namespace {
 
-constexpr spatial_layer_mask still_layers = spatial_layer::terrain | spatial_layer::fixture;
+constexpr layer_mask still_layers = spatial_layer::terrain | spatial_layer::fixture;
 
 auto owner_of(entity ent) -> uint64 {
     return (static_cast<uint64>(ent.generation) << 32U) | ent.index;
@@ -69,7 +69,7 @@ spatial_system::spatial_modifier::spatial_modifier(
     , entity_(ent) {}
 
 auto spatial_system::spatial_modifier::set_layer(
-    spatial_layer_mask layer
+    layer_mask layer
 ) -> spatial_modifier& {
     if (auto* spatial = system_->world_->registry().try_get<spatial_component>(entity_)) {
         spatial->layer_ = layer;
@@ -130,7 +130,7 @@ auto spatial_system::body_of_(
     const registry& reg, entity ent
 ) -> const collider_box* {
     const auto* collider = reg.try_get<collider_component>(ent);
-    return collider != nullptr ? collider->get_body() : nullptr;
+    return collider != nullptr ? collider->body() : nullptr;
 }
 
 auto spatial_system::calculate_aabb_from_collider(
@@ -196,14 +196,14 @@ auto spatial_system::calculate_aabb_from_model(
 
 // см. docs/world.md#фигуры-в-пространстве
 auto spatial_system::query_all(
-    const spatial::ray& r, std::vector<entity>& result_out, spatial_layer_mask layer_mask
+    const spatial::ray& r, std::vector<entity>& result_out, layer_mask layer_mask
 ) const -> void {
     shapes_.bodies_along(r.start, r.end, static_cast<physics::layer_mask>(layer_mask), found_);
     gather_entities_(result_out);
 }
 
 auto spatial_system::query_all(
-    const spatial::aabb& bounds, std::vector<entity>& result_out, spatial_layer_mask layer_mask
+    const spatial::aabb& bounds, std::vector<entity>& result_out, layer_mask layer_mask
 ) const -> void {
     const auto box = physics::upright_box(bounds.min, bounds.max);
     static_cast<void>(
@@ -265,7 +265,7 @@ auto spatial_system::cleanup(
 }
 
 auto spatial_system::voxel_ray_cast(
-    const spatial::ray& r, std::vector<entity>& candidates, spatial_layer_mask layer_mask
+    const spatial::ray& r, std::vector<entity>& candidates, layer_mask layer_mask
 ) const -> std::optional<voxel_ray_hit> {
     query_all(r, candidates, layer_mask);
     return closest_voxel_hit(r, candidates);

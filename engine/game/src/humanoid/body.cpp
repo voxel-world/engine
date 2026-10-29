@@ -292,7 +292,7 @@ auto humanoid_reaction_system::die(
     state->dead = true;
     state->blow = blow_kind::death;
     if (world_->has<ecs::collider_component>(fighter)) {
-        world_->system<ecs::collider_system>().modify(fighter).set_passable(true);
+        world_->edit<ecs::collider_component>(fighter).passable = true;
     }
     return true;
 }
@@ -310,7 +310,7 @@ auto humanoid_reaction_system::revive(
     state->stagger_tier          = 0;
     state->stagger_immunity_left = 0.0f;
     if (world_->has<ecs::collider_component>(fighter)) {
-        world_->system<ecs::collider_system>().modify(fighter).set_passable(false);
+        world_->edit<ecs::collider_component>(fighter).passable = false;
     }
     return true;
 }
@@ -388,7 +388,7 @@ auto humanoid_system::spawn(
         .with<effects_component>()
         .get_entity();
 
-    world_->system<ecs::collider_system>().modify(root).set_body({12.0f, 28.0f, 12.0f}, {0.0f, 13.5f, 0.0f});
+    world_->edit<ecs::collider_component>(root).set_body({12.0f, 28.0f, 12.0f}, {0.0f, 13.5f, 0.0f});
     world_->edit<ecs::walker_gait_component>(root).gait = world_->system<body_air_system>().gait();
 
     world_->system<ecs::spatial_system>().modify(root).set_layer(ecs::spatial_layer::character);

@@ -65,6 +65,11 @@ app::app(
     , create_clip_modal_(eng, state_, op_manager_)
     , open_clip_modal_(eng, state_, clip_service_) {
     init_asset_dirs_();
+    if (auto layers = ecs::layer_table::load(std::filesystem::path{app_state::asset_root_name} / "data" / "layers.json")) {
+        eng.get_world().resource<ecs::layer_table>() = std::move(*layers);
+    } else {
+        log::warn("the layer table is refused: {}", layers.error());
+    }
 
     auto& window   = eng.get_window();
     auto& camera   = eng.get_camera();
@@ -704,6 +709,8 @@ auto app::render_collider_overlay_() -> void {
 
     auto& world    = get_engine().get_world();
     auto& renderer = get_engine().get_renderer();
+    const ecs::layer_mask hurtbox = world.resource<ecs::layer_table>().bit("hurtbox");
+    const ecs::layer_mask hitbox  = world.resource<ecs::layer_table>().bit("hitbox");
     for (const auto& [name, ent] : state_.scene.name_to_entity) {
         const auto* held   = world.try_get<ecs::collider_component>(ent);
         const auto* placed = world.try_get<ecs::transform_component>(ent);
@@ -711,10 +718,10 @@ auto app::render_collider_overlay_() -> void {
             continue;
         }
         const bool chosen = name == state_.scene.selected_name;
-        for (const ecs::collider_box& box : held->get_boxes()) {
-            const bool takes = ecs::has_flag(box.flags, ecs::collider_flags::takes_hits);
-            const bool deals = ecs::has_flag(box.flags, ecs::collider_flags::deals_hits);
-            const bool solid = ecs::has_flag(box.flags, ecs::collider_flags::solid);
+        for (const ecs::collider_box& box : held->boxes) {
+            const bool takes = (box.layers & hurtbox) != 0;
+            const bool deals = (box.layers & hitbox) != 0;
+            const bool solid = (box.layers & ecs::spatial_layer::solid) != 0;
             const color tint = takes && deals ? (chosen ? colors::purple_8 : colors::purple_5)
                 : takes                       ? (chosen ? colors::blue_8 : colors::blue_5)
                 : deals                       ? (chosen ? colors::red_8 : colors::red_5)

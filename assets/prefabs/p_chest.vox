@@ -1,4 +1,4 @@
-# Vox File Version 4.2
+# Vox File Version 4.3
 rig chest
 fsm fsm/chest_lid.voxf
 root root
@@ -9,7 +9,7 @@ entity root
 		pos 0 5.5 0
 		rot 0 0 0
 		size 15 11 11
-		flags solid
+		layers solid
 entity lid
 	parent root
 	transform 0 7 -5.5	-0 -0 -0	1 1 1

@@ -522,4 +522,12 @@ private:
     std::size_t reported_late_changes_ = 0;
     tick_event_bus tick_events_;
 };
+// см. docs/ENGINE.md#коллайдер
+[[nodiscard]] inline auto body_box_of(
+    const world& w, entity ent
+) -> const collider_box* {
+    const auto* collider = w.try_get<collider_component>(ent);
+    return collider != nullptr ? collider->body() : nullptr;
+}
+
 }  // namespace vw::ecs

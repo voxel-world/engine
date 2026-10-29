@@ -1,5 +1,6 @@
 export module vw.game;
 
+export import :layers;
 export import :input;
 export import :control;
 export import :effects;
