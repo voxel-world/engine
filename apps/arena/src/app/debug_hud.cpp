@@ -148,29 +148,28 @@ auto render_body_panel(
 }
 
 auto render_run_panel(const game::fighter_tuning& tuning) -> void {
-    ImGui::SliderFloat("turn, deg/s", &tuning.body().run_turn_degrees_per_second, 90.0f, 1440.0f, "%.0f");
-    ImGui::SliderFloat("acceleration, s", &tuning.body().acceleration_seconds, 0.0f, 1.0f, "%.2f");
-    ImGui::SliderFloat("deceleration, s", &tuning.body().deceleration_seconds, 0.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat("turn, deg/s", &tuning.drive().run_turn_degrees_per_second, 90.0f, 1440.0f, "%.0f");
+    ImGui::SliderFloat("acceleration, s", &tuning.drive().acceleration_seconds, 0.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat("deceleration, s", &tuning.drive().deceleration_seconds, 0.0f, 1.0f, "%.2f");
     defaults_button(
-        tuning.body(),
-        {&game::humanoid_tuning::run_turn_degrees_per_second,
-         &game::humanoid_tuning::acceleration_seconds,
-         &game::humanoid_tuning::deceleration_seconds}
+        tuning.drive(),
+        {&game::drive_tuning::run_turn_degrees_per_second, &game::drive_tuning::acceleration_seconds,
+         &game::drive_tuning::deceleration_seconds}
     );
 }
 
 auto render_lean_panel(const game::fighter_tuning& tuning) -> void {
-    ImGui::SliderFloat("lean forward, deg", &tuning.body().lean_forward_degrees, 0.0f, 20.0f, "%.1f");
-    ImGui::SliderFloat("lean back, deg", &tuning.body().lean_back_degrees, 0.0f, 20.0f, "%.1f");
-    ImGui::SliderFloat("lean side, deg", &tuning.body().lean_side_degrees, 0.0f, 25.0f, "%.1f");
-    ImGui::SliderFloat("lean follow, s", &tuning.body().lean_follow_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("head turn, deg", &tuning.body().head_turn_degrees, 0.0f, 90.0f, "%.0f");
-    ImGui::SliderFloat("head follow, s", &tuning.body().head_follow_seconds, 0.0f, 0.5f, "%.2f");
+    ImGui::SliderFloat("lean forward, deg", &tuning.pose().lean_forward_degrees, 0.0f, 20.0f, "%.1f");
+    ImGui::SliderFloat("lean back, deg", &tuning.pose().lean_back_degrees, 0.0f, 20.0f, "%.1f");
+    ImGui::SliderFloat("lean side, deg", &tuning.pose().lean_side_degrees, 0.0f, 25.0f, "%.1f");
+    ImGui::SliderFloat("lean follow, s", &tuning.pose().lean_follow_seconds, 0.0f, 0.5f, "%.2f");
+    ImGui::SliderFloat("head turn, deg", &tuning.pose().head_turn_degrees, 0.0f, 90.0f, "%.0f");
+    ImGui::SliderFloat("head follow, s", &tuning.pose().head_follow_seconds, 0.0f, 0.5f, "%.2f");
     defaults_button(
-        tuning.body(),
-        {&game::humanoid_tuning::lean_forward_degrees, &game::humanoid_tuning::lean_back_degrees,
-         &game::humanoid_tuning::lean_side_degrees, &game::humanoid_tuning::lean_follow_seconds,
-         &game::humanoid_tuning::head_turn_degrees, &game::humanoid_tuning::head_follow_seconds}
+        tuning.pose(),
+        {&game::pose_tuning::lean_forward_degrees, &game::pose_tuning::lean_back_degrees,
+         &game::pose_tuning::lean_side_degrees, &game::pose_tuning::lean_follow_seconds,
+         &game::pose_tuning::head_turn_degrees, &game::pose_tuning::head_follow_seconds}
     );
 }
 
@@ -181,32 +180,37 @@ auto render_jump_panel(ecs::world& world, const game::fighter_tuning& tuning) ->
     if (ImGui::SliderFloat("gravity, u/s2", &gravity, 100.0f, 4000.0f, "%.0f")) {
         physics.set_gravity(-gravity);
     }
-    ImGui::SliderFloat("jump impulse, u/s", &tuning.body().jump_impulse, 50.0f, 1000.0f, "%.0f");
-    ImGui::SliderFloat("input buffer, s", &tuning.body().input_buffer_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("coyote time, s", &tuning.body().coyote_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("step height, voxels (0 off)", &tuning.body().step_hop_voxels, 0.0f, 2.0f, "%.1f");
-    ImGui::SliderFloat("ramp starts ahead, voxels", &tuning.body().ride_lead_voxels, 0.0f, 3.0f, "%.2f");
-    ImGui::SliderFloat("body rises at most, u/s", &tuning.body().ride_rise_speed, 50.0f, 1000.0f, "%.0f");
-    ImGui::SliderFloat("body sinks at most, u/s", &tuning.body().ride_sink_speed, 50.0f, 1000.0f, "%.0f");
-    ImGui::SliderFloat("model sinks in, s (0 off)", &tuning.body().model_sink_seconds, 0.0f, 0.6f, "%.2f");
-    ImGui::SliderFloat("model stays above by at most", &tuning.body().model_lift_limit, 0.0f, 32.0f, "%.0f");
-    ImGui::SliderFloat("fall after, s", &tuning.body().fall_after_seconds, 0.0f, 0.5f, "%.2f");
-    ImGui::SliderFloat("hard landing, voxels", &tuning.body().hard_landing_voxels, 0.5f, 10.0f, "%.1f");
-    ImGui::SliderFloat("stride, voxels", &tuning.body().stride_voxels, 0.0f, 10.0f, "%.1f");
-    ImGui::SliderFloat("stride lead toe, deg", &tuning.body().stride_lead_pitch_degrees, 0.0f, 45.0f, "%.0f");
-    ImGui::SliderFloat("stride trail toe, deg", &tuning.body().stride_trail_pitch_degrees, 0.0f, 60.0f, "%.0f");
-    ImGui::SliderFloat("stride arms, voxels", &tuning.body().stride_arm_swing_voxels, 0.0f, 8.0f, "%.1f");
-    ImGui::SliderFloat("stride follow, s", &tuning.body().stride_follow_seconds, 0.0f, 0.5f, "%.2f");
-    defaults_button(
-        tuning.body(),
-        {&game::humanoid_tuning::jump_impulse, &game::humanoid_tuning::input_buffer_seconds,
-         &game::humanoid_tuning::coyote_seconds, &game::humanoid_tuning::step_hop_voxels,
-         &game::humanoid_tuning::fall_after_seconds, &game::humanoid_tuning::hard_landing_voxels,
-         &game::humanoid_tuning::stride_voxels, &game::humanoid_tuning::stride_lead_pitch_degrees,
-         &game::humanoid_tuning::stride_trail_pitch_degrees,
-         &game::humanoid_tuning::stride_arm_swing_voxels,
-         &game::humanoid_tuning::stride_follow_seconds}
-    );
+    ImGui::SliderFloat("jump impulse, u/s", &tuning.air().jump_impulse, 50.0f, 1000.0f, "%.0f");
+    ImGui::SliderFloat("input buffer, s", &tuning.drive().input_buffer_seconds, 0.0f, 0.5f, "%.2f");
+    ImGui::SliderFloat("coyote time, s", &tuning.air().coyote_seconds, 0.0f, 0.5f, "%.2f");
+    ImGui::SliderFloat("step height, voxels (0 off)", &tuning.air().step_hop_voxels, 0.0f, 2.0f, "%.1f");
+    ImGui::SliderFloat("ramp starts ahead, voxels", &tuning.air().ride_lead_voxels, 0.0f, 3.0f, "%.2f");
+    ImGui::SliderFloat("body rises at most, u/s", &tuning.air().ride_rise_speed, 50.0f, 1000.0f, "%.0f");
+    ImGui::SliderFloat("body sinks at most, u/s", &tuning.air().ride_sink_speed, 50.0f, 1000.0f, "%.0f");
+    ImGui::SliderFloat("model sinks in, s (0 off)", &tuning.pose().model_sink_seconds, 0.0f, 0.6f, "%.2f");
+    ImGui::SliderFloat("model stays above by at most", &tuning.pose().model_lift_limit, 0.0f, 32.0f, "%.0f");
+    ImGui::SliderFloat("fall after, s", &tuning.air().fall_after_seconds, 0.0f, 0.5f, "%.2f");
+    ImGui::SliderFloat("hard landing, voxels", &tuning.air().hard_landing_voxels, 0.5f, 10.0f, "%.1f");
+    ImGui::SliderFloat("stride, voxels", &tuning.pose().stride_voxels, 0.0f, 10.0f, "%.1f");
+    ImGui::SliderFloat("stride lead toe, deg", &tuning.pose().stride_lead_pitch_degrees, 0.0f, 45.0f, "%.0f");
+    ImGui::SliderFloat("stride trail toe, deg", &tuning.pose().stride_trail_pitch_degrees, 0.0f, 60.0f, "%.0f");
+    ImGui::SliderFloat("stride arms, voxels", &tuning.pose().stride_arm_swing_voxels, 0.0f, 8.0f, "%.1f");
+    ImGui::SliderFloat("stride follow, s", &tuning.pose().stride_follow_seconds, 0.0f, 0.5f, "%.2f");
+    if (ImGui::Button("defaults")) {
+        reset_fields(tuning.drive(), {&game::drive_tuning::input_buffer_seconds});
+        reset_fields(
+            tuning.air(),
+            {&game::air_tuning::jump_impulse, &game::air_tuning::coyote_seconds,
+             &game::air_tuning::step_hop_voxels, &game::air_tuning::fall_after_seconds,
+             &game::air_tuning::hard_landing_voxels}
+        );
+        reset_fields(
+            tuning.pose(),
+            {&game::pose_tuning::stride_voxels, &game::pose_tuning::stride_lead_pitch_degrees,
+             &game::pose_tuning::stride_trail_pitch_degrees, &game::pose_tuning::stride_arm_swing_voxels,
+             &game::pose_tuning::stride_follow_seconds}
+        );
+    }
 }
 
 // см. docs/physics-plan.md#3-решатель-без-вращения
@@ -235,7 +239,7 @@ auto render_things_panel(ecs::world& world) -> void {
 auto render_strike_panel(const game::fighter_tuning& tuning) -> void {
     ImGui::SliderFloat("attack speed", &tuning.sword().attack_playback_rate, 0.3f, 1.5f, "%.2f");
     ImGui::SliderFloat(
-        "attack turn, deg/s", &tuning.body().attack_turn_degrees_per_second, 360.0f, 4000.0f, "%.0f"
+        "attack turn, deg/s", &tuning.drive().attack_turn_degrees_per_second, 360.0f, 4000.0f, "%.0f"
     );
     ImGui::SliderFloat("lunge time, s", &tuning.sword().lunge_seconds, 0.0f, 0.5f, "%.2f");
     ImGui::SliderFloat("lunge distance", &tuning.sword().lunge_distance, 0.0f, 40.0f, "%.1f");
@@ -253,7 +257,7 @@ auto render_strike_panel(const game::fighter_tuning& tuning) -> void {
     ImGui::SliderFloat("whirl move share", &tuning.sword().whirl_move_scale, 0.0f, 1.0f, "%.2f");
     ImGui::SliderFloat("pommel lunge distance", &tuning.sword().pommel_lunge_distance, 0.0f, 40.0f, "%.1f");
     if (ImGui::Button("defaults")) {
-        reset_fields(tuning.body(), {&game::humanoid_tuning::attack_turn_degrees_per_second});
+        reset_fields(tuning.drive(), {&game::drive_tuning::attack_turn_degrees_per_second});
         reset_fields(
             tuning.sword(),
         {&game::sword_tuning::attack_playback_rate,
@@ -441,36 +445,35 @@ auto render_impact_panel(ecs::world& world) -> void {
 
 auto render_guard_tuning(const game::fighter_tuning& tuning) -> void {
 
-    ImGui::SliderFloat("guard speed forward", &tuning.body().guard_speed_scale, 0.2f, 1.0f, "%.2f");
-    ImGui::SliderFloat("guard speed back", &tuning.body().guard_back_speed_scale, 0.2f, 1.0f, "%.2f");
-    ImGui::SliderFloat("guard speed aside", &tuning.body().guard_side_speed_scale, 0.2f, 1.0f, "%.2f");
-    ImGui::SliderFloat("guard turn, deg/s", &tuning.body().guard_turn_degrees_per_second, 90.0f, 1440.0f, "%.0f");
-    ImGui::SliderFloat("stance step pace, u/s", &tuning.body().stance_step_speed, 10.0f, 100.0f, "%.0f");
-    ImGui::SliderFloat("run clip pace, u/s", &tuning.body().run_step_speed, 30.0f, 200.0f, "%.0f");
-    ImGui::SliderFloat("sprint pace, x run", &tuning.body().sprint_pace, 1.0f, 2.5f, "%.2f");
-    ImGui::SliderFloat("sprint speed-up, s", &tuning.body().sprint_acceleration_seconds, 0.05f, 1.0f, "%.2f");
-    ImGui::SliderFloat("sprint lean, deg", &tuning.body().sprint_lean_degrees, 0.0f, 20.0f, "%.0f");
+    ImGui::SliderFloat("guard speed forward", &tuning.drive().guard_speed_scale, 0.2f, 1.0f, "%.2f");
+    ImGui::SliderFloat("guard speed back", &tuning.drive().guard_back_speed_scale, 0.2f, 1.0f, "%.2f");
+    ImGui::SliderFloat("guard speed aside", &tuning.drive().guard_side_speed_scale, 0.2f, 1.0f, "%.2f");
+    ImGui::SliderFloat("guard turn, deg/s", &tuning.drive().guard_turn_degrees_per_second, 90.0f, 1440.0f, "%.0f");
+    ImGui::SliderFloat("stance step pace, u/s", &tuning.pose().stance_step_speed, 10.0f, 100.0f, "%.0f");
+    ImGui::SliderFloat("run clip pace, u/s", &tuning.pose().run_step_speed, 30.0f, 200.0f, "%.0f");
+    ImGui::SliderFloat("sprint pace, x run", &tuning.drive().sprint_pace, 1.0f, 2.5f, "%.2f");
+    ImGui::SliderFloat("sprint speed-up, s", &tuning.drive().sprint_acceleration_seconds, 0.05f, 1.0f, "%.2f");
+    ImGui::SliderFloat("sprint lean, deg", &tuning.pose().sprint_lean_degrees, 0.0f, 20.0f, "%.0f");
     ImGui::SliderFloat("sprint stamina, /s", &tuning.stamina().sprint_per_second, 0.0f, 100.0f, "%.0f");
-    ImGui::SliderFloat("turn step after, deg", &tuning.body().stance_turn_step_degrees, 10.0f, 90.0f, "%.0f");
-    ImGui::SliderFloat("other foot follows after, deg", &tuning.body().stance_turn_follow_degrees, 0.0f, 45.0f, "%.0f");
-    ImGui::SliderFloat("turn step time, s", &tuning.body().stance_turn_step_seconds, 0.05f, 0.5f, "%.2f");
-    ImGui::SliderFloat("turn step lift", &tuning.body().stance_turn_step_lift, 0.0f, 4.0f, "%.1f");
+    ImGui::SliderFloat("turn step after, deg", &tuning.pose().stance_turn_step_degrees, 10.0f, 90.0f, "%.0f");
+    ImGui::SliderFloat("other foot follows after, deg", &tuning.pose().stance_turn_follow_degrees, 0.0f, 45.0f, "%.0f");
+    ImGui::SliderFloat("turn step time, s", &tuning.pose().stance_turn_step_seconds, 0.05f, 0.5f, "%.2f");
+    ImGui::SliderFloat("turn step lift", &tuning.pose().stance_turn_step_lift, 0.0f, 4.0f, "%.1f");
 
     if (ImGui::Button("defaults")) {
-        const game::humanoid_tuning defaults{};
-        tuning.body().guard_speed_scale             = defaults.guard_speed_scale;
-        tuning.body().guard_back_speed_scale        = defaults.guard_back_speed_scale;
-        tuning.body().guard_side_speed_scale        = defaults.guard_side_speed_scale;
-        tuning.body().guard_turn_degrees_per_second = defaults.guard_turn_degrees_per_second;
-        tuning.body().stance_step_speed             = defaults.stance_step_speed;
-        tuning.body().run_step_speed                = defaults.run_step_speed;
-        tuning.body().sprint_pace                   = defaults.sprint_pace;
-        tuning.body().sprint_acceleration_seconds   = defaults.sprint_acceleration_seconds;
-        tuning.body().sprint_lean_degrees           = defaults.sprint_lean_degrees;
-        tuning.body().stance_turn_step_degrees      = defaults.stance_turn_step_degrees;
-        tuning.body().stance_turn_follow_degrees    = defaults.stance_turn_follow_degrees;
-        tuning.body().stance_turn_step_seconds      = defaults.stance_turn_step_seconds;
-        tuning.body().stance_turn_step_lift         = defaults.stance_turn_step_lift;
+        reset_fields(
+            tuning.drive(),
+            {&game::drive_tuning::guard_speed_scale, &game::drive_tuning::guard_back_speed_scale,
+             &game::drive_tuning::guard_side_speed_scale, &game::drive_tuning::guard_turn_degrees_per_second,
+             &game::drive_tuning::sprint_pace, &game::drive_tuning::sprint_acceleration_seconds}
+        );
+        reset_fields(
+            tuning.pose(),
+            {&game::pose_tuning::stance_step_speed, &game::pose_tuning::run_step_speed,
+             &game::pose_tuning::sprint_lean_degrees, &game::pose_tuning::stance_turn_step_degrees,
+             &game::pose_tuning::stance_turn_follow_degrees, &game::pose_tuning::stance_turn_step_seconds,
+             &game::pose_tuning::stance_turn_step_lift}
+        );
     }
 }
 

@@ -80,7 +80,7 @@ auto unarmed_moves_system::update(
     float32 delta_time
 ) -> void {
     auto& machines   = world_->system<ecs::animation_fsm_system>();
-    auto& bodies     = world_->system<humanoid_system>();
+    auto& bodies     = world_->system<body_drive_system>();
     auto& strikes    = world_->system<strike_system>();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 

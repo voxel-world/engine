@@ -366,7 +366,7 @@ auto bow_moves_system::cast_(
     if (state.ability_ == bow_ability::backstep && state.ability_fired_ &&
         into_roll < tuning_.backstep_seconds) {
         const float32 seconds = std::max(tuning_.backstep_seconds, math::epsilon);
-        const float32 pace    = world_->get<ecs::character_controller_component>(ent).get_move_speed();
+        const float32 pace    = world_->system<body_drive_system>().tuning().run_speed;
         const float32 share   = math::clamp(
             (into_roll - delta_time * 0.5f) / seconds, 0.0f, 1.0f
         );
@@ -376,7 +376,7 @@ auto bow_moves_system::cast_(
             .move_input              = state.backstep_facing_ * (-speed / pace),
             .acceleration_seconds    = 0.0f,
             .deceleration_seconds    = 0.0f,
-            .turn_degrees_per_second = world_->system<humanoid_system>().tuning().attack_turn_degrees_per_second,
+            .turn_degrees_per_second = world_->system<body_drive_system>().tuning().attack_turn_degrees_per_second,
             .facing                  = state.backstep_facing_,
             .rank                    = drive_rank::rush,
         });
@@ -537,7 +537,7 @@ auto bow_moves_system::update(
     float32 delta_time
 ) -> void {
     auto& machines = world_->system<ecs::animation_fsm_system>();
-    auto& bodies   = world_->system<humanoid_system>();
+    auto& bodies   = world_->system<body_drive_system>();
 
     chores_.clear();
 

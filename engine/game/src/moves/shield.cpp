@@ -78,7 +78,7 @@ auto shield_moves_system::update(
 ) -> void {
     auto& machines   = world_->system<ecs::animation_fsm_system>();
     auto& combat     = world_->system<combat_system>();
-    auto& bodies     = world_->system<humanoid_system>();
+    auto& bodies     = world_->system<body_drive_system>();
     auto& strikes    = world_->system<strike_system>();
     auto& resources  = world_->system<resource_system>();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
@@ -158,7 +158,7 @@ auto shield_moves_system::update(
                     math::clamp((state.charge_elapsed_ + delta_time * 0.5f) / seconds, 0.0f, 1.0f);
                 const float32 speed   = 1.5f * tuning_.charge_distance / seconds * (1.0f - share * share);
                 const float32 pace    =
-                    world_->get<ecs::character_controller_component>(ent).get_move_speed();
+                    world_->system<body_drive_system>().tuning().run_speed;
                 orders.striking  = true;
                 orders.busy      = true;
                 orders.committed = true;

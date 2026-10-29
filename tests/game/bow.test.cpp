@@ -534,7 +534,7 @@ TEST_CASE("walking off a ledge keeps the draw and the aim", "[game][bow]") {
 TEST_CASE("the archer still hops onto a step while aiming or drawing", "[game][bow]") {
     archer a;
     const auto hop = [&] {
-        return a.world.get<ecs::character_controller_component>(a.player).get_step_hop_voxels();
+        return a.world.get<ecs::walker_gait_component>(a.player).gait.step_hop_voxels;
     };
     const float32 free_hop = hop();
     REQUIRE(free_hop > 0.0F);

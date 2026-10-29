@@ -48,7 +48,7 @@ TEST_CASE("a spawned player is a controllable character without a weapon", "[gam
     const auto player = g.world.system<game::fighter_system>().spawn();
 
     REQUIRE(g.world.has<game::humanoid_rig_component>(player));
-    REQUIRE(g.world.has<ecs::character_controller_component>(player));
+    REQUIRE(g.world.has<ecs::walker_gait_component>(player));
     REQUIRE(g.world.has<ecs::animation_fsm_component>(player));
     REQUIRE(g.world.get<ecs::animation_fsm_component>(player).machine_count() > 0);
     const auto pose = game::fighter_view{g.world, player}.rig().get_pose();
@@ -112,7 +112,7 @@ TEST_CASE("the player walks where the look points", "[game][player]") {
     g.mapper().key(keys::W, true);
     g.world.step();
 
-    const float32 speed = g.world.get<ecs::character_controller_component>(player).get_move_speed();
+    const float32 speed = g.world.system<game::body_drive_system>().tuning().run_speed;
     auto wish           = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
     REQUIRE(-wish.z > 0.0F);
     REQUIRE(-wish.z < speed * 0.5F);
@@ -328,7 +328,7 @@ TEST_CASE("the head turns toward the look within its reach", "[game][player]") {
     game_world g;
     const auto player = g.spawn_controlled();
     const game::fighter_view state{g.world, player};
-    const float32 reach = game::fighter_tuning{g.world}.body().head_turn_degrees;
+    const float32 reach = game::fighter_tuning{g.world}.pose().head_turn_degrees;
 
     g.mapper().cursor_at(0.0, 0.0);
     g.world.step();
@@ -357,7 +357,7 @@ TEST_CASE("the head turns toward the look within its reach", "[game][player]") {
 
 TEST_CASE("a strike pressed early in a swing is dropped", "[game][player]") {
     swordsman s;
-    game::fighter_tuning{s.g.world}.body().input_buffer_seconds = 0.05F;
+    game::fighter_tuning{s.g.world}.drive().input_buffer_seconds = 0.05F;
 
     s.click();
     s.ticks(2);
@@ -610,4 +610,60 @@ TEST_CASE("the orders are cleared every tick, a frozen body too, but a claim sta
     CHECK_FALSE(after.stance);
     CHECK(after.lift == 0.0F);
     CHECK(after.action_claim == "sword");
+}
+
+namespace {
+
+auto degrees_left(const quat& now, const vec3f& facing) -> float32 {
+    const float32 alignment = math::clamp(std::abs(math::dot(now, math::quat_look_y(facing))), 0.0F, 1.0F);
+    return math::degrees(2.0F * std::acos(alignment));
+}
+
+auto turned_after(quat now, const vec3f& facing, float32 rate, int32 ticks) -> quat {
+    for (int32 tick = 0; tick < ticks; ++tick) {
+        now = game::turned_toward(now, facing, rate, 1.0F / 60.0F);
+    }
+    return now;
+}
+
+}  // namespace
+
+// см. docs/ENGINE.md#ход-и-прыжок
+TEST_CASE("a walker gathers speed over its speed-up time and sheds it over its slow-down", "[game][body]") {
+    const vec3f top{0.0F, 0.0F, 100.0F};
+    const float32 dt = 1.0F / 60.0F;
+    vec3f now{0.0F, 0.0F, 0.0F};
+    now = game::approach_planar(now, top, 100.0F, 0.1F, 0.15F, dt);
+    CHECK(math::length(now) == Catch::Approx(100.0F / 6.0F));
+    for (int32 tick = 0; tick < 5; ++tick) {
+        now = game::approach_planar(now, top, 100.0F, 0.1F, 0.15F, dt);
+    }
+    CHECK(math::length(now) == Catch::Approx(100.0F));
+    CHECK(game::approach_planar(now, top, 100.0F, 0.1F, 0.15F, dt) == top);
+
+    for (int32 tick = 0; tick < 3; ++tick) {
+        now = game::approach_planar(now, {}, 100.0F, 0.1F, 0.15F, dt);
+    }
+    CHECK(math::length(now) == Catch::Approx(100.0F * 2.0F / 3.0F));
+    for (int32 tick = 0; tick < 7; ++tick) {
+        now = game::approach_planar(now, {}, 100.0F, 0.1F, 0.15F, dt);
+    }
+    CHECK(math::length(now) == 0.0F);
+    CHECK(game::approach_planar(now, top, 100.0F, 0.0F, 0.15F, dt) == top);
+}
+
+TEST_CASE("a walker turns to its facing at a constant rate and not past it", "[game][body]") {
+    const quat ahead = math::quat_look_y({0.0F, 0.0F, 1.0F});
+    const vec3f right{1.0F, 0.0F, 0.0F};
+    CHECK(degrees_left(turned_after(ahead, right, 600.0F, 3), right) == Catch::Approx(60.0F).margin(0.1F));
+    CHECK(degrees_left(turned_after(ahead, right, 600.0F, 9), right) == Catch::Approx(0.0F).margin(0.1F));
+
+    const vec3f aside{1.0F, 0.0F, 1.0F};
+    const quat there = turned_after(ahead, aside, 900.0F, 60);
+    CHECK(degrees_left(there, aside) == Catch::Approx(0.0F).margin(0.1F));
+    CHECK(degrees_left(game::turned_toward(there, aside, 900.0F, 1.0F / 60.0F), aside) == Catch::Approx(0.0F).margin(0.1F));
+
+    const vec3f behind{0.0F, 0.0F, -1.0F};
+    CHECK(degrees_left(turned_after(ahead, behind, 900.0F, 6), behind) == Catch::Approx(90.0F).margin(0.5F));
+    CHECK(game::turned_toward(ahead, {}, 900.0F, 1.0F) == ahead);
 }

@@ -100,7 +100,7 @@ auto physics_system::refit_body_(
         bodies_of_.resize(static_cast<std::size_t>(ent.index) + 1);
     }
     const bool walks          = moving != nullptr && loose == nullptr && !col.passable &&
-        reg.try_get<character_controller_component>(ent) != nullptr;
+        reg.try_get<walker_gait_component>(ent) != nullptr;
     const auto motion         = loose != nullptr    ? physics::body_motion::loose
                               : walks             ? physics::body_motion::walker
                               : moving != nullptr ? physics::body_motion::driven
@@ -325,8 +325,8 @@ auto physics_system::is_walker_(
 
 // см. docs/physics-plan.md#7-существа-в-решателе
 auto physics_system::settle_walkers_() -> void {
-    world_->registry().for_each<character_controller_component, rigid_body_component, transform_component, collider_component>(
-        [&](entity ent, const character_controller_component&, rigid_body_component& rb, const transform_component& placed,
+    world_->registry().for_each<walker_gait_component, rigid_body_component, transform_component, collider_component>(
+        [&](entity ent, const walker_gait_component&, rigid_body_component& rb, const transform_component& placed,
             const collider_component& collider) {
             const auto shape = shape_of_(collider);
             if (!shape || !is_walker_(ent)) {
@@ -546,22 +546,15 @@ auto physics_system::step(
             rb.ride_probe_ = {};
 
             const grid_voxels ground{*world_->system<world_grid_system>().grid()};
-            if (const auto* rider = reg.try_get<character_controller_component>(ent);
-                rider != nullptr && rider->get_leg_voxels() > 0.0f) {
+            if (const auto* rider = reg.try_get<walker_gait_component>(ent);
+                rider != nullptr && rider->gait.leg_voxels > 0.0f) {
                 physics::walker_state state{
                     .position = position, .velocity = rb.velocity_, .riding = rb.grounded_
                 };
                 measure_into(detailed_active_, stats_.voxel_collision_ms, [&] {
                     rb.ride_probe_ = physics::walk(
                         ground, physics::walker_box{.extents = col.extents, .offset = col.offset},
-                        physics::walker_gait{
-                            .leg_voxels      = rider->get_leg_voxels(),
-                            .step_hop_voxels = rider->get_step_hop_voxels(),
-                            .rise_speed      = rider->get_ride_rise_speed(),
-                            .sink_speed      = rider->get_ride_sink_speed(),
-                            .move_speed      = rider->get_move_speed(),
-                            .lead_voxels     = rider->get_ride_lead_voxels(),
-                        },
+                        rider->gait,
                         state, dt
                     );
                 });
@@ -827,6 +820,28 @@ auto physics_system::rigid_body_modifier::set_shoving(
 ) -> rigid_body_modifier& {
     if (auto* comp = system_->world_->registry().try_get<rigid_body_component>(entity_)) {
         comp->shoving_ = shoving;
+    }
+    return *this;
+}
+
+// см. docs/ENGINE.md#ход-и-прыжок
+auto physics_system::rigid_body_modifier::set_wish_velocity(
+    const vec3f& planar
+) -> rigid_body_modifier& {
+    if (auto* wish = system_->world_->registry().try_get<movement_intent_component>(entity_)) {
+        wish->wish_velocity_.x = planar.x;
+        wish->wish_velocity_.z = planar.z;
+        wish->wish_axes_ = static_cast<axis_flags>(axis_flag::xz | (wish->wish_axes_ & axis_flag::y));
+    }
+    return *this;
+}
+
+auto physics_system::rigid_body_modifier::launch(
+    float32 vertical_speed
+) -> rigid_body_modifier& {
+    if (auto* wish = system_->world_->registry().try_get<movement_intent_component>(entity_)) {
+        wish->wish_velocity_.y = vertical_speed;
+        wish->wish_axes_       = axis_flag::xz | axis_flag::y;
     }
     return *this;
 }

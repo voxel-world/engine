@@ -52,7 +52,6 @@ target_sources(vw_world
             src/systems/light_system.cppm
             src/systems/spatial_system.cppm
             src/systems/physics_system.cppm
-            src/systems/character_controller_system.cppm
             src/systems/socket_system.cppm
             src/systems/collider_system.cppm
             src/systems/animation_system.cppm
@@ -83,7 +82,6 @@ target_sources(vw_world
         src/systems/variant_system.cpp
         src/systems/structure_system.cpp
         src/systems/animation_system.cpp
-        src/systems/character_controller_system.cpp
         src/systems/hierarchy_system.cpp
         src/systems/light_system.cpp
         src/systems/model_system.cpp

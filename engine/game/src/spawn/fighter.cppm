@@ -234,7 +234,9 @@ private:
 struct fighter_tuning final {
     explicit fighter_tuning(ecs::world& w) : world_{&w} {}
 
-    [[nodiscard]] auto body() const -> humanoid_tuning&;
+    [[nodiscard]] auto drive() const -> drive_tuning&;
+    [[nodiscard]] auto air() const -> air_tuning&;
+    [[nodiscard]] auto pose() const -> pose_tuning&;
     [[nodiscard]] auto dodge() const -> dodge_tuning&;
     [[nodiscard]] auto stamina() const -> stamina_tuning&;
     [[nodiscard]] auto sword() const -> sword_tuning&;

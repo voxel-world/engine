@@ -62,7 +62,7 @@ auto brain_system::grant(
         mind.look_yaw_degrees_ = math::degrees(std::atan2(facing.x, facing.z));
     }
     world_->modify(fighter).with(std::move(mind));
-    world_->system<humanoid_system>().keep_watch(fighter, true);
+    world_->system<body_drive_system>().keep_watch(fighter, true);
 }
 
 auto brain_system::revoke(
@@ -76,7 +76,7 @@ auto brain_system::revoke(
     rest.look_yaw_degrees = mind->look_yaw_degrees_;
     rest.released         = mind->held_;
     world_->modify(fighter).without<brain_component>();
-    world_->system<humanoid_system>().keep_watch(fighter, false);
+    world_->system<body_drive_system>().keep_watch(fighter, false);
     world_->system<control_system>().submit(fighter, rest);
 }
 
@@ -970,8 +970,8 @@ auto brain_system::walker_of_(
         walker.half_width = box->size.x * 0.5f;
         walker.height     = box->size.y;
     }
-    if (const auto* legs = world_->try_get<ecs::character_controller_component>(ent)) {
-        walker.leg_voxels = legs->get_leg_voxels();
+    if (const auto* legs = world_->try_get<ecs::walker_gait_component>(ent)) {
+        walker.leg_voxels = legs->gait.leg_voxels;
     }
 
     // см. docs/ENGINE.md#прыжок-и-спуск
@@ -979,7 +979,7 @@ auto brain_system::walker_of_(
     const auto* mind = world_->try_get<brain_component>(ent);
     if (grid != nullptr && mind != nullptr) {
         const float32 unit    = static_cast<float32>(grid->world_units_per_voxel());
-        const float32 impulse = world_->system<humanoid_system>().tuning().jump_impulse;
+        const float32 impulse = world_->system<body_air_system>().tuning().jump_impulse;
         const float32 pull    = std::abs(world_->system<ecs::physics_system>().get_gravity());
         const float32 rise    = pull > math::epsilon ? (impulse * impulse) / (2.0f * pull) : 0.0f;
         if (mind->profile_.jumps) {

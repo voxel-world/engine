@@ -183,7 +183,6 @@ add_executable(world_tests
     world/variant.test.cpp
     world/variant_subtree.test.cpp
     world/rig.test.cpp
-    world/character_controller.test.cpp
     world/particle.test.cpp
     world/grid_voxels.test.cpp
 )

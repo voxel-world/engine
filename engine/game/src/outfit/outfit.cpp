@@ -819,7 +819,7 @@ auto outfit_system::refresh(
     outfit->capacity_   = capacity;
     outfit->vitality_   = vitality;
     outfit->pace_       = share > 1.0f ? rules.overloaded_pace : (share > rules.loaded_from ? rules.loaded_pace : 1.0f);
-    world_->system<humanoid_system>().burden(fighter, outfit->pace_);
+    world_->system<body_drive_system>().burden(fighter, outfit->pace_);
 
     const dodge_kind dodge = plates >= rules.dash_weight ? dodge_kind::dash : dodge_kind::roll;
     world_->system<dodge_system>().change(fighter, dodge);

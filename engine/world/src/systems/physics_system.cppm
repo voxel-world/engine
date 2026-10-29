@@ -83,6 +83,8 @@ public:
         auto set_drag(float32 drag) -> rigid_body_modifier&;
         auto set_mass(float32 mass) -> rigid_body_modifier&;
         auto set_shoving(bool shoving) -> rigid_body_modifier&;
+        auto set_wish_velocity(const vec3f& planar) -> rigid_body_modifier&;
+        auto launch(float32 vertical_speed) -> rigid_body_modifier&;
         auto set_ground_friction(float32 slowing_per_second) -> rigid_body_modifier&;
         auto soften_descent(
             entity model, float32 seconds, float32 seconds_in_the_air, float32 lift_limit

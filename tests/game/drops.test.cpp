@@ -240,7 +240,7 @@ struct field : yard {
             .with<ecs::spatial_component>()
             .with<ecs::rigid_body_component>()
             .with<ecs::collider_component>()
-            .with<ecs::character_controller_component>()
+            .with<ecs::walker_gait_component>()
             .get_entity();
         world.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::character);
         world.system<ecs::collider_system>().modify(made).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
@@ -594,7 +594,7 @@ auto stand_facing(
 ) -> void {
     w.system<game::surface_placement_system>().place(fighter, spot, 1.0F);
     w.system<ecs::transform_system>().modify(fighter).set_rotation(math::quat_look_y(facing));
-    w.system<ecs::character_controller_system>().modify(fighter).set_facing_direction(facing);
+    w.system<game::body_drive_system>().face(fighter, facing);
 }
 
 auto alive(const ecs::world& w, std::span<const ecs::entity> fighters) -> uint32 {
@@ -829,7 +829,7 @@ TEST_CASE("a follower by a standing leader looks about and shifts on its own", "
         const float32 leader_yaw = static_cast<float32>(ticks) * 0.6F;
         const vec3f facing{std::sin(math::radians(leader_yaw)), 0.0F, std::cos(math::radians(leader_yaw))};
         w.system<ecs::transform_system>().modify(leader).set_rotation(math::quat_look_y(facing));
-        w.system<ecs::character_controller_system>().modify(leader).set_facing_direction(facing);
+        w.system<game::body_drive_system>().face(leader, facing);
         w.step();
         const float32 yaw = yaw_of(follower);
         copied += std::abs(std::remainder(yaw - leader_yaw, 360.0F)) < 5.0F ? 1 : 0;

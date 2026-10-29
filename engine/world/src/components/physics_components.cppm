@@ -11,7 +11,6 @@ export namespace vw::ecs {
 
 class animation_fsm_system;
 class animation_system;
-class character_controller_system;
 class hierarchy_system;
 class light_system;
 class model_system;
@@ -138,94 +137,21 @@ struct movement_intent_component final {
 
 private:
     friend class physics_system;
-    friend class character_controller_system;
 
     vec3f wish_velocity_{0.0F, 0.0F, 0.0F};
     axis_flags wish_axes_ = axis_flag::xz;
 };
 
-struct character_controller_component final {
-    [[nodiscard]] auto get_move_speed() const -> float32 {
-        return move_speed_;
-    }
-
-    [[nodiscard]] auto get_acceleration_seconds() const -> float32 {
-        return acceleration_seconds_;
-    }
-
-    [[nodiscard]] auto get_deceleration_seconds() const -> float32 {
-        return deceleration_seconds_;
-    }
-
-    [[nodiscard]] auto get_jump_impulse() const -> float32 {
-        return jump_impulse_;
-    }
-
-    [[nodiscard]] auto get_turn_degrees_per_second() const -> float32 {
-        return turn_degrees_per_second_;
-    }
-
-    [[nodiscard]] auto get_facing_direction() const -> const vec3f& {
-        return facing_direction_;
-    }
-
-    [[nodiscard]] auto get_coyote_seconds() const -> float32 {
-        return coyote_seconds_;
-    }
-
-    [[nodiscard]] auto get_jump_count() const -> uint32 {
-        return jump_count_;
-    }
-
-    [[nodiscard]] auto left_ground_by_jump() const -> bool {
-        return left_ground_by_jump_;
-    }
-
-    [[nodiscard]] auto get_seconds_off_ground() const -> float32 {
-        return seconds_off_ground_;
-    }
-
-    [[nodiscard]] auto get_step_hop_voxels() const -> float32 {
-        return step_hop_voxels_;
-    }
-
-    [[nodiscard]] auto get_leg_voxels() const -> float32 {
-        return leg_voxels_;
-    }
-
-    [[nodiscard]] auto get_ride_lead_voxels() const -> float32 {
-        return ride_lead_voxels_;
-    }
-
-    [[nodiscard]] auto get_ride_rise_speed() const -> float32 {
-        return ride_rise_speed_;
-    }
-
-    [[nodiscard]] auto get_ride_sink_speed() const -> float32 {
-        return ride_sink_speed_;
-    }
-
-
-private:
-    friend class character_controller_system;
-
-    vec3f move_input_{0.0F, 0.0F, 0.0F};
-    vec3f facing_direction_{0.0F, 0.0F, 1.0F};
-    float32 move_speed_              = 100.0F;
-    float32 acceleration_seconds_    = 0.1F;
-    float32 deceleration_seconds_    = 0.15F;
-    float32 jump_impulse_            = 150.0F;
-    float32 turn_degrees_per_second_ = 900.0F;
-    float32 coyote_seconds_          = 0.1F;
-    float32 seconds_off_ground_      = std::numeric_limits<float32>::max();
-    float32 step_hop_voxels_         = 0.0F;
-    float32 leg_voxels_              = 1.0F;
-    float32 ride_lead_voxels_        = 1.0F;
-    float32 ride_rise_speed_         = 250.0F;
-    float32 ride_sink_speed_         = 200.0F;
-    uint32 jump_count_               = 0;
-    bool left_ground_by_jump_        = false;
-    bool jump_requested_             = false;
+// см. docs/physics-plan.md#7-существа-в-решателе
+struct walker_gait_component final {
+    physics::walker_gait gait{
+        .leg_voxels      = 1.0F,
+        .step_hop_voxels = 0.0F,
+        .rise_speed      = 250.0F,
+        .sink_speed      = 200.0F,
+        .move_speed      = 100.0F,
+        .lead_voxels     = 1.0F,
+    };
 };
 
 }  // namespace vw::ecs

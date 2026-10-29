@@ -70,7 +70,7 @@ struct grounded_world {
     }
 
     [[nodiscard]] auto jumps() const -> uint32 {
-        return world.get<ecs::character_controller_component>(player).get_jump_count();
+        return world.get<game::locomotion_component>(player).get_jump_count();
     }
 
     [[nodiscard]] auto settle() -> bool {
@@ -177,7 +177,7 @@ TEST_CASE("a jump pressed just before landing is taken on landing", "[game][jump
 
 TEST_CASE("without a buffer the same early press is lost", "[game][jump]") {
     grounded_world g;
-    game::fighter_tuning{g.world}.body().input_buffer_seconds = 0.0F;
+    game::fighter_tuning{g.world}.drive().input_buffer_seconds = 0.0F;
     REQUIRE(g.settle());
 
     const uint32 before = g.jumps();
@@ -309,7 +309,7 @@ TEST_CASE("a landing is hard by the height of the fall, not by the speed of it",
     const game::fighter_tuning tuning{g.world};
     const float32 block = static_cast<float32>(units_per_voxel);
 
-    tuning.body().jump_impulse *= 2.0F;
+    tuning.air().jump_impulse *= 2.0F;
     const uint32 hard = state.locomotion().get_hard_landings();
     g.press_jump();
     g.run_for(0.1F);
@@ -668,7 +668,7 @@ TEST_CASE("a dodge pressed just before the segment fills is taken when it does",
     }
     const auto& stamina = tuning.stamina();
     while ((stamina.segment - state.stamina().get_stamina()) / stamina.regen >
-           tuning.body().input_buffer_seconds * 0.5F) {
+           tuning.drive().input_buffer_seconds * 0.5F) {
         g.tick();
     }
 
@@ -676,7 +676,7 @@ TEST_CASE("a dodge pressed just before the segment fills is taken when it does",
     g.next_tick();
     mapper.key(keys::LEFT_CONTROL, false);
     REQUIRE(state.dodge().get_dodge_count() == 1);
-    g.run_for(tuning.body().input_buffer_seconds);
+    g.run_for(tuning.drive().input_buffer_seconds);
     REQUIRE(state.dodge().get_dodge_count() == 2);
 }
 
@@ -769,7 +769,7 @@ TEST_CASE("in the guard the body faces the look and walks slower aside than ahea
     guard_stand s;
     const game::fighter_tuning tuning{s.g.world};
     const float32 run_speed =
-        s.g.world.get<ecs::character_controller_component>(s.g.player).get_move_speed();
+        s.g.world.system<game::body_drive_system>().tuning().run_speed;
 
     s.mapper.cursor_at(0.0, 0.0);
     s.g.tick();
@@ -785,12 +785,12 @@ TEST_CASE("in the guard the body faces the look and walks slower aside than ahea
 
     s.mapper.key(keys::D, true);
     s.g.run_for(0.6F);
-    REQUIRE(s.planar_speed() == Catch::Approx(run_speed * tuning.body().guard_side_speed_scale).epsilon(0.02));
+    REQUIRE(s.planar_speed() == Catch::Approx(run_speed * tuning.drive().guard_side_speed_scale).epsilon(0.02));
     s.mapper.key(keys::D, false);
 
     s.mapper.key(keys::W, true);
     s.g.run_for(0.6F);
-    REQUIRE(s.planar_speed() == Catch::Approx(run_speed * tuning.body().guard_speed_scale).epsilon(0.02));
+    REQUIRE(s.planar_speed() == Catch::Approx(run_speed * tuning.drive().guard_speed_scale).epsilon(0.02));
     REQUIRE(s.faces_the_look());
 }
 
@@ -805,10 +805,10 @@ TEST_CASE("the run clip keeps pace with how fast the body runs", "[game][jump]")
     s.g.run_for(0.6F);
     REQUIRE(fsm.get_machine(0).get_current_state() == "run");
     CHECK(layers.get_layer(0).playback_speed ==
-          Catch::Approx(s.planar_speed() / tuning.body().run_step_speed).epsilon(0.02));
+          Catch::Approx(s.planar_speed() / tuning.pose().run_step_speed).epsilon(0.02));
     CHECK(layers.get_layer(0).playback_speed == Catch::Approx(1.0F).epsilon(0.02));
 
-    tuning.body().run_step_speed = 50.0F;
+    tuning.pose().run_step_speed = 50.0F;
     s.g.run_for(0.1F);
     CHECK(layers.get_layer(0).playback_speed == Catch::Approx(2.0F).epsilon(0.02));
     s.mapper.key(keys::W, false);
@@ -830,13 +830,13 @@ TEST_CASE("the stance steps pick a clip by the side the body moves to", "[game][
     s.g.run_for(0.6F);
     REQUIRE(locomotion_state() == "walk_b");
     REQUIRE(layers.get_layer(0).playback_speed ==
-            Catch::Approx(s.planar_speed() / tuning.body().stance_step_speed).epsilon(0.02));
+            Catch::Approx(s.planar_speed() / tuning.pose().stance_step_speed).epsilon(0.02));
     s.mapper.key(keys::S, false);
 
     s.mapper.key(keys::D, true);
     s.g.run_for(0.6F);
     REQUIRE(locomotion_state() == "walk_r");
-    REQUIRE(layers.get_layer(0).playback_speed > s.planar_speed() / tuning.body().stance_step_speed);
+    REQUIRE(layers.get_layer(0).playback_speed > s.planar_speed() / tuning.pose().stance_step_speed);
 
     s.mapper.key(keys::A, true);
     s.mapper.key(keys::D, false);
@@ -907,7 +907,7 @@ TEST_CASE("standing in the stance the feet hold the ground and step after a wide
     REQUIRE(s.state.pose().turn_steps >= steps_before + 2);
     for (const std::size_t foot : {std::size_t{0}, std::size_t{1}}) {
         REQUIRE_FALSE(s.state.pose().is_foot_stepping(foot));
-        REQUIRE(std::abs(s.state.pose().foot_twist_degrees(foot)) < tuning.body().stance_turn_step_degrees);
+        REQUIRE(std::abs(s.state.pose().foot_twist_degrees(foot)) < tuning.pose().stance_turn_step_degrees);
     }
 
     s.mapper.button(mouse::buttons::RIGHT, false);
@@ -1135,7 +1135,7 @@ TEST_CASE("between physics steps a running body is shown moving, though it stand
     }
     mapper.key(keys::W, false);
 
-    const float32 run_speed = g.world.get<ecs::character_controller_component>(g.player).get_move_speed();
+    const float32 run_speed = g.world.system<game::body_drive_system>().tuning().run_speed;
     const float32 physics_stride = run_speed / 60.0F;
 
     REQUIRE(frames_the_body_stood > 150);
@@ -1269,7 +1269,7 @@ TEST_CASE("the body never moves up or down faster than it may", "[game][walker]"
     for (const uint32 seed : {1U, 2U, 3U}) {
         INFO("seed " << seed);
         const zigzag_report seen = zigzag_over_bumps(seed);
-        const game::humanoid_tuning tuning{};
+        const game::air_tuning tuning{};
         const float32 a_step = ecs::physics_system::fixed_dt * steps_in_a_tick;
 
         REQUIRE(seen.fastest_rise <= (tuning.ride_rise_speed * a_step) + 0.05F);
@@ -1641,8 +1641,8 @@ TEST_CASE("a jump does not carry the body into a gap lower than itself", "[game]
 TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][sprint]") {
     guard_stand s;
     const game::fighter_tuning tuning{s.g.world};
-    const auto& controller = s.g.world.get<ecs::character_controller_component>(s.g.player);
-    const float32 run      = controller.get_move_speed();
+    const auto& controller = s.g.world.system<game::body_drive_system>().tuning();
+    const float32 run      = controller.run_speed;
 
     s.mapper.key(keys::W, true);
     s.g.run_for(0.6F);
@@ -1653,7 +1653,7 @@ TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.5F);
     CHECK(s.state.locomotion().is_sprinting());
-    CHECK(s.planar_speed() == Catch::Approx(run * tuning.body().sprint_pace).epsilon(0.02));
+    CHECK(s.planar_speed() == Catch::Approx(run * tuning.drive().sprint_pace).epsilon(0.02));
     const float32 spent = full - s.state.stamina().get_stamina();
     CHECK(spent == Catch::Approx(0.5F * tuning.stamina().sprint_per_second).epsilon(0.1));
     const quat root  = s.g.world.get<ecs::transform_component>(s.g.player).get_rotation();
@@ -1712,8 +1712,8 @@ TEST_CASE("a dodge after a sprint waits for a whole segment", "[game][sprint][do
 TEST_CASE("a block, a strike and too heavy a load stop the sprint", "[game][sprint]") {
     guard_stand s;
     const game::fighter_tuning tuning{s.g.world};
-    const auto& controller = s.g.world.get<ecs::character_controller_component>(s.g.player);
-    const float32 run      = controller.get_move_speed();
+    const auto& controller = s.g.world.system<game::body_drive_system>().tuning();
+    const float32 run      = controller.run_speed;
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.4F);
@@ -1722,7 +1722,7 @@ TEST_CASE("a block, a strike and too heavy a load stop the sprint", "[game][spri
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.4F);
     CHECK_FALSE(s.state.locomotion().is_sprinting());
-    CHECK(s.planar_speed() == Catch::Approx(run * tuning.body().guard_speed_scale).epsilon(0.02));
+    CHECK(s.planar_speed() == Catch::Approx(run * tuning.drive().guard_speed_scale).epsilon(0.02));
     s.mapper.button(mouse::buttons::RIGHT, false);
     s.g.run_for(0.4F);
     REQUIRE(s.state.locomotion().is_sprinting());
@@ -1745,8 +1745,8 @@ TEST_CASE("a jump from a sprint keeps its speed, and a dodge waits for the bar t
           "[game][sprint][dodge]") {
     guard_stand s;
     const game::fighter_tuning tuning{s.g.world};
-    const auto& controller = s.g.world.get<ecs::character_controller_component>(s.g.player);
-    const float32 sprint   = controller.get_move_speed() * tuning.body().sprint_pace;
+    const auto& controller = s.g.world.system<game::body_drive_system>().tuning();
+    const float32 sprint   = controller.run_speed * tuning.drive().sprint_pace;
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.5F);
@@ -1907,7 +1907,7 @@ TEST_CASE("a body walking sideways and flicked back and forth turns no faster th
         }
     );
     s.mapper.key(keys::D, false);
-    const float32 limit = s.g.world.get<ecs::character_controller_component>(s.g.player).get_turn_degrees_per_second();
+    const float32 limit = s.g.world.get<game::locomotion_component>(s.g.player).get_turn_degrees_per_second();
     INFO("flick " << amplitude << " deg every " << period << " s: largest step " << largest);
     CHECK(largest <= (limit * frame) + 0.01F);
 }
@@ -1954,7 +1954,7 @@ TEST_CASE("a guard flicked past its turn limit turns smoothly, without jumping b
             heading = moved;
         }
     }
-    const float32 limit = s.g.world.get<ecs::character_controller_component>(s.g.player).get_turn_degrees_per_second();
+    const float32 limit = s.g.world.get<game::locomotion_component>(s.g.player).get_turn_degrees_per_second();
     const auto turns    = static_cast<uint32>(std::ceil(2.0F * 2.0F / period));
     INFO("flick " << amplitude << " deg every " << period << " s: largest step " << largest << ", reversals "
                   << reversals << " of " << turns);

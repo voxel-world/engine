@@ -165,7 +165,7 @@ auto physics_pile_scene::spawn_walker_(
         .with<ecs::spatial_component>()
         .with<ecs::rigid_body_component>()
         .with<ecs::collider_component>()
-        .with<ecs::character_controller_component>()
+        .with<ecs::walker_gait_component>()
         .get_entity();
     world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::character);
     world.system<ecs::collider_system>().modify(ent).set_body(walker_extents, {0.0f, walker_extents.y * 0.5f, 0.0f});

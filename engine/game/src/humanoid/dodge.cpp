@@ -111,7 +111,7 @@ auto dodge_system::update(
     float32 delta_time
 ) -> void {
     auto& machines = world_->system<ecs::animation_fsm_system>();
-    auto& bodies   = world_->system<humanoid_system>();
+    auto& bodies   = world_->system<body_drive_system>();
     auto& stamina  = world_->system<stamina_system>();
 
     world_->for_each<dodge_component, body_status_component, control_component>(
@@ -181,7 +181,7 @@ auto dodge_system::update(
             auto& orders = world_->get<body_orders_component>(ent);
             if (state.dodging_) {
                 const float32 move_speed =
-                    world_->get<ecs::character_controller_component>(ent).get_move_speed();
+                    world_->system<body_drive_system>().tuning().run_speed;
                 const float32 speed =
                     dodge_speed(tuning_, state.kind_, state.elapsed_ + delta_time * 0.5f);
                 orders.offer_drive({

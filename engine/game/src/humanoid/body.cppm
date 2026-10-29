@@ -6,6 +6,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
+import vw.physics;
 import :input.mapper;
 import :effects;
 
@@ -14,6 +15,9 @@ export namespace vw::game {
 
 class humanoid_system;
 class humanoid_reaction_system;
+class body_drive_system;
+class body_air_system;
+class locomotion_system;
 
 inline constexpr std::string_view humanoid_prefab = "p_humanoid";
 
@@ -46,55 +50,73 @@ struct reaction_tuning final {
     float32 stagger_immunity_seconds = 1.0f;
 };
 
-struct humanoid_tuning final {
+struct drive_tuning final {
+    float32 run_speed                      = 100.0f;
     float32 run_turn_degrees_per_second    = 360.0f;
     float32 attack_turn_degrees_per_second = 800.0f;
     float32 acceleration_seconds           = 0.15f;
     float32 deceleration_seconds           = 0.2f;
-    float32 lean_forward_degrees           = 5.0f;
-    float32 lean_back_degrees              = 4.0f;
-    float32 lean_side_degrees              = 8.0f;
-    float32 lean_follow_seconds            = 0.08f;
-    float32 head_turn_degrees              = 35.0f;
-    float32 head_follow_seconds            = 0.12f;
     float32 watch_turn_degrees             = 45.0f;
     float32 watch_settle_degrees           = 5.0f;
     float32 watch_turn_degrees_per_second  = 180.0f;
     float32 input_buffer_seconds           = 0.15f;
-    float32 coyote_seconds                 = 0.1f;
-    float32 step_hop_voxels                = 1.0f;
-    float32 model_sink_seconds             = 0.12f;
-    float32 model_air_sink_seconds         = 0.03f;
-    float32 model_lift_limit               = 16.0f;
-    float32 ride_lead_voxels               = 1.0f;
-    float32 ride_rise_speed                = 250.0f;
-    float32 ride_sink_speed                = 200.0f;
-    float32 fall_after_seconds             = 0.1f;
-    float32 jump_impulse                   = 150.0f;
-    float32 hard_landing_voxels            = 2.0f;
-    float32 stride_voxels                  = 5.0f;
-    float32 stride_lead_pitch_degrees      = 15.0f;
-    float32 stride_trail_pitch_degrees     = 25.0f;
-    float32 stride_arm_swing_voxels        = 3.0f;
-    float32 stride_follow_seconds          = 0.1f;
     float32 guard_speed_scale              = 0.5f;
     float32 guard_back_speed_scale         = 0.35f;
     float32 guard_side_speed_scale         = 0.35f;
     float32 guard_turn_degrees_per_second  = 720.0f;
-    float32 stance_step_speed              = 40.0f;
-    float32 run_step_speed                 = 100.0f;
     float32 sprint_pace                    = 1.5f;
     float32 sprint_acceleration_seconds    = 0.3f;
-    float32 sprint_lean_degrees            = 6.0f;
-    float32 stance_turn_step_degrees       = 35.0f;
-    float32 stance_turn_follow_degrees     = 10.0f;
-    float32 stance_turn_step_seconds       = 0.15f;
-    float32 stance_turn_step_lift          = 1.5f;
+};
+
+struct air_tuning final {
+    float32 coyote_seconds      = 0.1f;
+    float32 jump_impulse        = 150.0f;
+    float32 fall_after_seconds  = 0.1f;
+    float32 hard_landing_voxels = 2.0f;
+    float32 leg_voxels          = 1.0f;
+    float32 step_hop_voxels     = 1.0f;
+    float32 ride_lead_voxels    = 1.0f;
+    float32 ride_rise_speed     = 250.0f;
+    float32 ride_sink_speed     = 200.0f;
+};
+
+struct pose_tuning final {
+    float32 lean_forward_degrees       = 5.0f;
+    float32 lean_back_degrees          = 4.0f;
+    float32 lean_side_degrees          = 8.0f;
+    float32 lean_follow_seconds        = 0.08f;
+    float32 sprint_lean_degrees        = 6.0f;
+    float32 head_turn_degrees          = 35.0f;
+    float32 head_follow_seconds        = 0.12f;
+    float32 model_sink_seconds         = 0.12f;
+    float32 model_air_sink_seconds     = 0.03f;
+    float32 model_lift_limit           = 16.0f;
+    float32 stride_voxels              = 5.0f;
+    float32 stride_lead_pitch_degrees  = 15.0f;
+    float32 stride_trail_pitch_degrees = 25.0f;
+    float32 stride_arm_swing_voxels    = 3.0f;
+    float32 stride_follow_seconds      = 0.1f;
+    float32 stance_step_speed          = 40.0f;
+    float32 run_step_speed             = 100.0f;
+    float32 stance_turn_step_degrees   = 35.0f;
+    float32 stance_turn_follow_degrees = 10.0f;
+    float32 stance_turn_step_seconds   = 0.15f;
+    float32 stance_turn_step_lift      = 1.5f;
 };
 
 [[nodiscard]] auto stance_pace(
-    const humanoid_tuning& tuning, const vec3f& move_dir, const vec3f& forward, const vec3f& right
+    const drive_tuning& tuning, const vec3f& move_dir, const vec3f& forward, const vec3f& right
 ) -> float32;
+
+// см. docs/ENGINE.md#ход-и-прыжок
+[[nodiscard]] auto approach_planar(
+    const vec3f& now, const vec3f& goal, float32 speed, float32 speed_up_seconds,
+    float32 slow_down_seconds, float32 delta_time
+) -> vec3f;
+
+[[nodiscard]] auto turned_toward(
+    const quat& now, const vec3f& facing, float32 degrees_per_second, float32 delta_time
+) -> quat;
 
 auto age_input_buffer(float32& seconds_left, float32 delta_time) -> void;
 
@@ -127,10 +149,10 @@ struct body_orders_component final {
         return !action_claim.empty() && action_claim != by;
     }
 
-    auto claim(std::string_view by, bool busy) -> void {
-        if (busy && action_claim.empty()) {
+    auto claim(std::string_view by, bool holding) -> void {
+        if (holding && action_claim.empty()) {
             action_claim = by;
-        } else if (!busy && action_claim == by) {
+        } else if (!holding && action_claim == by) {
             action_claim = {};
         }
     }
@@ -267,6 +289,10 @@ struct locomotion_component final {
         return braced_;
     }
 
+    [[nodiscard]] auto is_watchful() const -> bool {
+        return watchful_;
+    }
+
     [[nodiscard]] auto is_attacking() const -> bool {
         return attacking_;
     }
@@ -291,12 +317,31 @@ struct locomotion_component final {
         return hard_landings_;
     }
 
-private:
-    friend class humanoid_system;
+    [[nodiscard]] auto get_jump_count() const -> uint32 {
+        return jump_count_;
+    }
 
+    [[nodiscard]] auto get_turn_degrees_per_second() const -> float32 {
+        return drive_.turn_degrees_per_second;
+    }
+
+private:
+    friend class body_drive_system;
+    friend class body_air_system;
+    friend class locomotion_system;
+
+    body_drive drive_{
+        .acceleration_seconds    = 0.1f,
+        .deceleration_seconds    = 0.15f,
+        .turn_degrees_per_second = 900.0f,
+    };
+    vec3f facing_{0.0f, 0.0f, 1.0f};
+    bool jump_wanted_      = false;
     float32 burden_pace_   = 1.0f;
     float32 jump_buffered_ = -1.0f;
-    uint32 seen_jump_count_ = 0;
+    float32 seconds_off_ground_ = std::numeric_limits<float32>::max();
+    uint32 jump_count_     = 0;
+    bool left_ground_by_jump_ = false;
     air_state air_state_   = air_state::ground;
     float32 ground_height_ = 0.0f;
     float32 air_top_       = 0.0f;
@@ -394,20 +439,85 @@ public:
     [[nodiscard]] auto spawn(std::string_view body_prefab = humanoid_prefab) -> ecs::entity;
     auto wear(ecs::entity fighter, std::string_view body_prefab) -> bool;
 
-    // см. docs/ENGINE.md#толпа
-    auto keep_watch(ecs::entity fighter, bool watchful) -> void;
-
-    [[nodiscard]] auto tuning() -> humanoid_tuning& {
-        return tuning_;
-    }
-
-    auto burden(ecs::entity fighter, float32 pace_share) -> void;
-
 private:
     [[nodiscard]] auto create_body_part_(
         ecs::entity parent, std::string_view body_prefab, std::string_view part_name
     ) const -> ecs::entity;
     auto attach_machines_(ecs::entity root, std::string_view body_prefab) const -> void;
+
+    ecs::world* world_;
+    asset::asset_storage* assets_;
+};
+
+// см. docs/ENGINE.md#ход-и-прыжок
+class body_drive_system final {
+public:
+    static constexpr std::string_view system_name = "body_drive";
+
+    explicit body_drive_system(ecs::world& w);
+
+    auto update(float32 delta_time) -> void;
+
+    // см. docs/ENGINE.md#толпа
+    auto keep_watch(ecs::entity fighter, bool watchful) -> void;
+    auto burden(ecs::entity fighter, float32 pace_share) -> void;
+    auto face(ecs::entity fighter, const vec3f& direction) -> void;
+
+    [[nodiscard]] auto tuning() -> drive_tuning& {
+        return tuning_;
+    }
+
+private:
+    ecs::world* world_;
+    drive_tuning tuning_;
+};
+
+class body_air_system final {
+public:
+    static constexpr std::string_view system_name = "body_air";
+
+    explicit body_air_system(ecs::world& w);
+
+    auto update(float32 delta_time) -> void;
+
+    [[nodiscard]] auto gait() const -> physics::walker_gait;
+
+    [[nodiscard]] auto tuning() -> air_tuning& {
+        return tuning_;
+    }
+
+private:
+    ecs::world* world_;
+    air_tuning tuning_;
+    physics::walker_gait sent_;
+};
+
+// см. docs/ENGINE.md#ход-и-прыжок
+class locomotion_system final {
+public:
+    static constexpr std::string_view system_name = "locomotion";
+
+    explicit locomotion_system(ecs::world& w);
+
+    auto update(float32 delta_time) -> void;
+
+private:
+    ecs::world* world_;
+};
+
+class body_pose_system final {
+public:
+    static constexpr std::string_view system_name = "body_pose";
+
+    explicit body_pose_system(ecs::world& w);
+
+    auto update(float32 delta_time) -> void;
+
+    [[nodiscard]] auto tuning() -> pose_tuning& {
+        return tuning_;
+    }
+
+private:
     auto lean_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
     auto swing_legs_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
     auto plant_feet_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
@@ -415,8 +525,7 @@ private:
     auto pace_steps_(ecs::entity ent) const -> void;
 
     ecs::world* world_;
-    asset::asset_storage* assets_;
-    humanoid_tuning tuning_;
+    pose_tuning tuning_;
 };
 
 }  // namespace vw::game

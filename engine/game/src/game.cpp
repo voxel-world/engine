@@ -27,6 +27,10 @@ auto install_systems(
     world.add_system<shield_moves_system>(ecs::tick_stage::before_engine);
     world.add_system<unarmed_moves_system>(ecs::tick_stage::before_engine);
     world.add_system<humanoid_system>(ecs::tick_stage::before_engine, assets);
+    world.add_system<body_drive_system>(ecs::tick_stage::before_engine);
+    world.add_system<body_air_system>(ecs::tick_stage::before_engine);
+    world.add_system<body_pose_system>(ecs::tick_stage::before_engine);
+    world.add_system<locomotion_system>(ecs::tick_stage::before_engine);
     world.add_system<equipment_system>(ecs::tick_stage::before_engine, assets);
     world.add_system<fighter_system>(ecs::tick_stage::before_engine, std::move(classes));
     world.add_system<outfit_system>(ecs::tick_stage::before_engine, std::move(items));

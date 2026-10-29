@@ -9,7 +9,6 @@ export import :systems.lod;
 export import :systems.light;
 export import :systems.spatial;
 export import :systems.physics;
-export import :systems.character_controller;
 export import :systems.socket;
 export import :systems.collider;
 export import :systems.animation;

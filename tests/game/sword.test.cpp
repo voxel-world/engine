@@ -413,7 +413,7 @@ TEST_CASE("the whirl and the pommel strike need a sword in the hand", "[game][sw
 
 TEST_CASE("an ability pressed mid-swing waits for the cancel window", "[game][sword]") {
     fencer f;
-    f.tuning().body().input_buffer_seconds = 0.03F;
+    f.tuning().drive().input_buffer_seconds = 0.03F;
 
     f.click();
     f.ticks_until([&] { return f.state().sword().is_hitting(); });
@@ -506,7 +506,7 @@ TEST_CASE("the pommel strike takes a step forward", "[game][sword]") {
 
 TEST_CASE("the charge lets the fencer walk at a slowed pace", "[game][sword]") {
     fencer f;
-    const float32 speed = f.world.get<ecs::character_controller_component>(f.player).get_move_speed();
+    const float32 speed = f.world.system<game::body_drive_system>().tuning().run_speed;
 
     f.mapper().key(keys::W, true);
     f.hold(true);
@@ -520,14 +520,14 @@ TEST_CASE("the charge lets the fencer walk at a slowed pace", "[game][sword]") {
     REQUIRE_FALSE(f.state().shield().is_guarding());
     REQUIRE(
         pace ==
-        Catch::Approx(speed * f.tuning().body().guard_speed_scale * f.tuning().sword().charge_move_scale)
+        Catch::Approx(speed * f.tuning().drive().guard_speed_scale * f.tuning().sword().charge_move_scale)
             .margin(speed * 0.1F)
     );
 }
 
 TEST_CASE("the whirl lets the fencer walk at half pace", "[game][sword]") {
     fencer f;
-    const float32 speed = f.world.get<ecs::character_controller_component>(f.player).get_move_speed();
+    const float32 speed = f.world.system<game::body_drive_system>().tuning().run_speed;
 
     f.mapper().key(keys::W, true);
     f.run_for(0.6F);
@@ -970,7 +970,7 @@ TEST_CASE("a strike pressed while the blow holds the fighters still is not lost"
     duel d;
     without_luck(d);
     d.f.world.system<game::impact_system>().tuning().light_stop_seconds = 0.2F;
-    d.f.tuning().body().input_buffer_seconds                            = 1.0F;
+    d.f.tuning().drive().input_buffer_seconds                            = 1.0F;
     static_cast<void>(undead_ahead(d, 18.0F));
     d.f.run_for(0.3F);
 
@@ -2112,7 +2112,7 @@ auto armed_undead_ahead(duel& d, float32 ahead) -> ecs::entity {
     const auto target = d.f.world.system<game::fighter_system>().spawn(recipe);
     d.f.world.system<ecs::transform_system>().modify(target).set_position(d.spot_ahead(ahead));
     d.f.world.system<ecs::transform_system>().modify(target).set_rotation(math::quat_look_y(d.look() * -1.0F));
-    d.f.world.system<ecs::character_controller_system>().modify(target).set_facing_direction(d.look() * -1.0F);
+    d.f.world.system<game::body_drive_system>().face(target, d.look() * -1.0F);
     d.f.run_for(0.4F);
     return target;
 }
@@ -2474,7 +2474,7 @@ auto wall_ahead(duel& d, float32 ahead, voxel with, int32 tall = 8) -> void {
 
 auto turn_away(duel& d, ecs::entity fighter) -> void {
     d.f.world.system<ecs::transform_system>().modify(fighter).set_rotation(math::quat_look_y(d.look()));
-    d.f.world.system<ecs::character_controller_system>().modify(fighter).set_facing_direction(d.look());
+    d.f.world.system<game::body_drive_system>().face(fighter, d.look());
 }
 
 auto mind_of(const duel& d, ecs::entity fighter) -> const game::brain_component& {
@@ -2902,7 +2902,7 @@ TEST_CASE("no more than two brains press one enemy at a time, and the rest wait 
         recipe.body = "p_humanoid";
         const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
         d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(150.0F, aside));
-        d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+        d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
         pack.push_back(one);
     }
     d.f.run_for(0.4F);
@@ -2948,7 +2948,7 @@ TEST_CASE("a brain that steps back gives its turn to one that waited", "[game][b
         recipe.body = "p_humanoid";
         const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
         d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(120.0F, aside));
-        d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+        d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
         pack.push_back(one);
     }
     d.f.run_for(0.4F);
@@ -2996,7 +2996,7 @@ auto pack_ahead(duel& d, std::initializer_list<std::pair<float32, float32>> spot
         recipe.body = "p_humanoid";
         const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
         d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(ahead, aside));
-        d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+        d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
         pack.push_back(one);
     }
     d.f.run_for(0.4F);
@@ -3060,7 +3060,7 @@ TEST_CASE("brains that wait do not shadow every step of the enemy, only a real m
             placed.get_world_matrix() * vec3f{0.0F, 0.0F, 0.0F};
         const vec3f toward = math::normalize(flat_spot(d, d.f.player) - flat_spot(d, one));
         const vec3f looks  = d.f.world.get<game::control_component>(one).get_frame().look_forward_flat();
-        const float32 body_lag = d.f.world.system<game::humanoid_system>().tuning().watch_turn_degrees + 5.0F;
+        const float32 body_lag = d.f.world.system<game::body_drive_system>().tuning().watch_turn_degrees + 5.0F;
         REQUIRE(math::dot(math::normalize(looks), toward) > 0.9F);
         REQUIRE(math::dot(math::normalize(vec3f{facing.x, 0.0F, facing.z}), toward) > std::cos(math::radians(body_lag)));
     }
@@ -3145,7 +3145,7 @@ auto archer_ahead(duel& d, float32 ahead) -> ecs::entity {
     const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
     d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(ahead));
     d.f.world.system<ecs::transform_system>().modify(one).set_rotation(math::quat_look_y(d.look() * -1.0F));
-    d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+    d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
     d.f.run_for(0.4F);
     return one;
 }
@@ -3206,8 +3206,8 @@ TEST_CASE("an archer that has backed away stands facing its enemy", "[game][brai
 TEST_CASE("a watchful fighter turns its head for a glance and its body with steps for a turn", "[game][body]") {
     duel d{false};
     const auto watcher = d.stand_ahead(60.0F);
-    d.f.world.system<game::humanoid_system>().keep_watch(watcher, true);
-    const auto& tuning = d.f.world.system<game::humanoid_system>().tuning();
+    d.f.world.system<game::body_drive_system>().keep_watch(watcher, true);
+    const auto& tuning = d.f.world.system<game::body_drive_system>().tuning();
     const auto yaw_of_body = [&] {
         const vec3f ahead = math::rotation_matrix(d.f.world.get<ecs::transform_component>(watcher).get_rotation()) *
             vec3f{0.0F, 0.0F, 1.0F};
@@ -3323,7 +3323,7 @@ TEST_CASE("archers on one target do not start their draws together", "[game][bra
         recipe.body = "p_humanoid";
         const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
         d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(300.0F, aside));
-        d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(d.look() * -1.0F);
+        d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
         bowmen.push_back(one);
     }
     d.f.run_for(0.4F);
@@ -3673,7 +3673,7 @@ TEST_CASE("the cost of a crowd of fighters with brains", "[.brain_measure]") {
                 const float32 ahead = 150.0F + (30.0F * static_cast<float32>(index / 10));
                 const float32 aside = -135.0F + (30.0F * static_cast<float32>(index % 10));
                 d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(ahead, aside));
-                d.f.world.system<ecs::character_controller_system>().modify(one).set_facing_direction(
+                d.f.world.system<game::body_drive_system>().face(one, 
                     d.look() * -1.0F
                 );
                 pack.push_back(one);

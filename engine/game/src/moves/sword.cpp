@@ -294,7 +294,7 @@ auto sword_moves_system::update(
     float32 delta_time
 ) -> void {
     auto& machines = world_->system<ecs::animation_fsm_system>();
-    auto& bodies   = world_->system<humanoid_system>();
+    auto& bodies   = world_->system<body_drive_system>();
 
     warnings_.clear();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
@@ -568,7 +568,7 @@ auto sword_moves_system::update(
                       )
                     : 0.0f;
                 const float32 move_speed =
-                    world_->get<ecs::character_controller_component>(ent).get_move_speed();
+                    world_->system<body_drive_system>().tuning().run_speed;
                 orders.offer_drive({
                     .move_input              = state.attack_facing_ * (lunge / move_speed),
                     .acceleration_seconds    = 0.0f,

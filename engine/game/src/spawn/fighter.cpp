@@ -7,8 +7,16 @@ import vw.world;
 
 namespace vw::game {
 
-auto fighter_tuning::body() const -> humanoid_tuning& {
-    return world_->system<humanoid_system>().tuning();
+auto fighter_tuning::drive() const -> drive_tuning& {
+    return world_->system<body_drive_system>().tuning();
+}
+
+auto fighter_tuning::air() const -> air_tuning& {
+    return world_->system<body_air_system>().tuning();
+}
+
+auto fighter_tuning::pose() const -> pose_tuning& {
+    return world_->system<body_pose_system>().tuning();
 }
 
 auto fighter_tuning::dodge() const -> dodge_tuning& {
