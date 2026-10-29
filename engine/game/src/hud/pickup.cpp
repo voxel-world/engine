@@ -2,12 +2,9 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
-import vw.world;
 import vw.ui;
 
 namespace vw::game {
-
 namespace {
 
 constexpr float32 hint_from_left = 0.64f;
@@ -19,30 +16,6 @@ constexpr color hint_plain_text{226, 222, 208, 255};
 constexpr color hint_refusal_text{232, 96, 88, 255};
 
 }  // namespace
-
-// см. docs/ui.md#подсказка-подбора
-auto read_pickup_hint(
-    ecs::world& w, ecs::entity viewer, ecs::entity focus
-) -> pickup_hint {
-    pickup_hint hint;
-    if (focus.is_valid() && w.has<chest_component>(focus)) {
-        hint.opens = true;
-        hint.shown = true;
-        return hint;
-    }
-    const auto* lying = focus.is_valid() ? w.try_get<dropped_component>(focus) : nullptr;
-    if (lying == nullptr) {
-        return hint;
-    }
-    const auto& outfit = w.system<outfit_system>();
-    hint.thing         = {.kind = &w.system<item_system>().catalog().kind(lying->get_thing().kind), .made = lying->get_thing()};
-    hint.fits          = outfit.room_for(viewer, lying->get_thing()) > 0;
-    hint.shown         = true;
-    if (const auto* own = w.try_get<class_component>(viewer)) {
-        hint.attribute = w.system<fighter_system>().classes().get(own->get_kind()).gear.attribute;
-    }
-    return hint;
-}
 
 auto draw_pickup_hint(
     ui::canvas& on, const hud_skin& skin, const pickup_hint& hint

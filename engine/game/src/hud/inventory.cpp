@@ -2,12 +2,9 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
-import vw.world;
 import vw.ui;
 
 namespace vw::game {
-
 namespace {
 
 constexpr float32 window_pad   = 12.0f;
@@ -42,7 +39,6 @@ constexpr float32 model_inset  = 2.0f;
 constexpr float32 edge_room    = 4.0f;
 constexpr std::size_t armour_rows = 3;
 constexpr std::size_t bag_columns  = 4;
-
 constexpr color title_text{250, 224, 136, 255};
 constexpr color plain_text{226, 222, 208, 255};
 constexpr color faint_text{150, 150, 164, 255};
@@ -67,6 +63,14 @@ constexpr std::array<item_slot, item_slot_count> worn_order{
     item_slot::feet, item_slot::weapon, item_slot::offhand,
 };
 constexpr std::string_view pocket_hint = "slot_pocket";
+auto grid_width(std::size_t columns) -> float32 {
+    const auto count = static_cast<float32>(columns);
+    return (count * slot_side) + ((count - 1.0f) * slot_gap);
+}
+auto grid_height(std::size_t rows) -> float32 {
+    return grid_width(rows);
+}
+constexpr float32 weapons_width = (4.0f * slot_side) + (2.0f * slot_gap) + pair_gap;
 
 }  // namespace
 
@@ -225,201 +229,6 @@ auto draw_item_picture(
             {.fill = title_text}
         );
     }
-}
-
-namespace {
-
-auto grid_width(std::size_t columns) -> float32 {
-    const auto count = static_cast<float32>(columns);
-    return (count * slot_side) + ((count - 1.0f) * slot_gap);
-}
-
-auto grid_height(std::size_t rows) -> float32 {
-    return grid_width(rows);
-}
-
-constexpr float32 weapons_width = (4.0f * slot_side) + (2.0f * slot_gap) + pair_gap;
-
-}  // namespace
-
-// см. docs/ui.md#экран-снаряжения
-auto read_inventory(
-    const ecs::world& w, ecs::entity fighter, ecs::entity chest
-) -> inventory_view {
-    inventory_view made;
-    const auto* outfit = w.try_get<outfit_component>(fighter);
-    const auto* bag    = w.try_get<inventory_component>(fighter);
-    if (outfit == nullptr || bag == nullptr) {
-        return made;
-    }
-    const item_catalog& items = w.system<item_system>().catalog();
-    const auto entry = [&](const std::optional<item>& held) {
-        return held ? item_entry{.kind = &items.kind(held->kind), .made = *held} : item_entry{};
-    };
-    for (std::size_t index = 0; index < item_slot_count; ++index) {
-        made.worn[index] = entry(outfit->get_worn(static_cast<item_slot>(index)));
-    }
-    made.pockets_open = outfit->get_open_pockets();
-    for (std::size_t index = 0; index < outfit_component::pocket_count; ++index) {
-        made.pockets[index] = entry(outfit->get_pocket(index));
-    }
-    const auto slots = bag->get_bag();
-    made.bag_open    = slots.size();
-    for (std::size_t index = 0; index < slots.size(); ++index) {
-        made.bag[index] = entry(slots[index]);
-    }
-    if (const auto* held = chest.is_valid() ? w.try_get<chest_component>(chest) : nullptr) {
-        made.chest_shown = true;
-        const auto contents = held->get_contents();
-        for (std::size_t index = 0; index < contents.size(); ++index) {
-            made.chest[index] = entry(contents[index]);
-        }
-    }
-
-    made.is_open  = true;
-    made.load     = outfit->get_load();
-    made.capacity = outfit->get_capacity();
-    made.loaded_from = w.system<item_system>().character().loaded_from;
-    made.pace     = outfit->get_pace();
-    made.vitality = outfit->get_vitality();
-    if (const auto* own = w.try_get<class_component>(fighter)) {
-        made.attribute = w.system<fighter_system>().classes().get(own->get_kind()).gear.attribute;
-    }
-    if (const auto* vigor = w.try_get<health_component>(fighter)) {
-        made.health     = vigor->get_health();
-        made.max_health = vigor->get_max_health();
-    }
-    if (const auto* stats = w.try_get<combat_stats_component>(fighter)) {
-        made.damage         = stats->weapon_damage;
-        made.main_attribute = stats->main_attribute;
-        made.armor          = stats->armor;
-        made.crit_chance    = stats->crit_chance;
-    }
-    return made;
-}
-
-// см. docs/ui.md#перетаскивание
-auto apply_inventory_choice(
-    ecs::world& w, ecs::entity fighter, ecs::entity chest, const inventory_choice& chosen
-) -> outfit_system::outcome {
-    using place = inventory_cell::place;
-    auto& outfit = w.system<outfit_system>();
-    auto& chests = w.system<chest_system>();
-    const inventory_cell& from = chosen.from;
-    const inventory_cell& to   = chosen.to;
-    const auto slot_of         = [](const inventory_cell& cell) { return static_cast<item_slot>(cell.index); };
-
-    switch (chosen.what) {
-        case inventory_choice::kind::wear: return outfit.wear(fighter, chosen.bag_index);
-        case inventory_choice::kind::take_off: return outfit.take_off(fighter, chosen.slot);
-        case inventory_choice::kind::take:
-            if (chests.take(fighter, chest, chosen.from.index) == 0) {
-                return std::unexpected{wear_refusal::no_room};
-            }
-            return {};
-        case inventory_choice::kind::store:
-            if (chests.store(fighter, chosen.from.index, chest) == 0) {
-                return std::unexpected{wear_refusal::no_room};
-            }
-            return {};
-        case inventory_choice::kind::throw_away: {
-            std::optional<item> gone;
-            if (from.where == place::bag) {
-                gone = outfit.discard(fighter, from.index);
-            } else if (from.where == place::worn) {
-                auto stripped = outfit.discard(fighter, slot_of(from));
-                if (!stripped) {
-                    return std::unexpected{stripped.error()};
-                }
-                gone = *stripped;
-            } else if (from.where == place::chest) {
-                gone = chests.take_out(chest, from.index);
-            } else if (from.where == place::pocket) {
-                gone = outfit.discard_pocket(fighter, from.index);
-            }
-            if (gone) {
-                static_cast<void>(w.system<ground_item_system>().toss(fighter, *gone));
-            }
-            return {};
-        }
-        case inventory_choice::kind::move: break;
-        case inventory_choice::kind::none:
-        case inventory_choice::kind::toggle_stats: return {};
-    }
-
-    if (from.where == place::bag && to.where == place::bag) {
-        static_cast<void>(outfit.shift(fighter, from.index, to.index));
-    } else if (from.where == place::bag && to.where == place::worn) {
-        const auto* bag   = w.try_get<inventory_component>(fighter);
-        const auto& there = bag != nullptr && from.index < bag->get_bag().size() ? bag->get_bag()[from.index]
-                                                                                : std::optional<item>{};
-        if (!there || w.system<item_system>().catalog().kind(there->kind).wear.slot != slot_of(to)) {
-            return std::unexpected{wear_refusal::not_worn};
-        }
-        return outfit.wear(fighter, from.index);
-    } else if (from.where == place::worn && to.where == place::bag) {
-        return outfit.take_off(fighter, slot_of(from), to.index);
-    } else if (from.where == place::bag && to.where == place::chest) {
-        if (chests.store(fighter, from.index, chest, to.index) == 0) {
-            return std::unexpected{wear_refusal::no_room};
-        }
-    } else if (from.where == place::worn && to.where == place::chest) {
-        if (chests.store(fighter, slot_of(from), chest, to.index) == 0) {
-            return std::unexpected{wear_refusal::no_room};
-        }
-    } else if (from.where == place::chest && to.where == place::bag) {
-        if (chests.take(fighter, chest, from.index, to.index) == 0) {
-            return std::unexpected{wear_refusal::no_room};
-        }
-    } else if (from.where == place::chest && to.where == place::worn) {
-        if (chests.take(fighter, chest, from.index) == 0) {
-            return std::unexpected{wear_refusal::no_room};
-        }
-    } else if (from.where == place::chest && to.where == place::chest) {
-        static_cast<void>(chests.shift(chest, from.index, to.index));
-    } else if (from.where == place::bag && to.where == place::pocket) {
-        return outfit.stow(fighter, from.index, to.index);
-    } else if (from.where == place::pocket && to.where == place::bag) {
-        return outfit.unstow(fighter, from.index, to.index);
-    } else if (from.where == place::pocket && to.where == place::pocket) {
-        return outfit.shift_pocket(fighter, from.index, to.index);
-    } else if (from.where == place::worn && to.where == place::pocket) {
-        return std::unexpected{wear_refusal::not_pocketable};
-    } else if (from.where == place::pocket && to.where == place::worn) {
-        return std::unexpected{wear_refusal::not_worn};
-    }
-    return {};
-}
-
-auto read_doll(
-    const ecs::world& w, ecs::entity fighter
-) -> showcase_shape {
-    showcase_shape made;
-    const auto* root = w.try_get<ecs::transform_component>(fighter);
-    if (root == nullptr) {
-        return made;
-    }
-    const auto upright = math::inverse_matrix(root->get_world_matrix());
-    if (!upright) {
-        return made;
-    }
-    std::vector<ecs::entity> waiting{fighter};
-    while (!waiting.empty()) {
-        const ecs::entity node = waiting.back();
-        waiting.pop_back();
-        if (const auto* links = w.try_get<ecs::hierarchy_component>(node)) {
-            const auto& children = links->get_children();
-            waiting.insert(waiting.end(), children.begin(), children.end());
-        }
-        const auto* placed = w.try_get<ecs::transform_component>(node);
-        const auto* shown  = w.try_get<ecs::model_component>(node);
-        if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->is_visible()) {
-            continue;
-        }
-        made.parts.push_back({.model = shown->get_model(), .local = *upright * ecs::model_matrix(*placed, *shown)});
-    }
-    enclose_showcase(made);
-    return made;
 }
 
 auto draw_inventory(

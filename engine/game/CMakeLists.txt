@@ -18,6 +18,7 @@ target_sources(vw_game
             src/items/items.cppm
             src/loot/loot.cppm
             src/outfit/outfit.cppm
+            src/outfit/inventory_actions.cppm
             src/interaction/interaction.cppm
             src/drops/drops.cppm
             src/drops/ground.cppm
@@ -49,6 +50,9 @@ target_sources(vw_game
             src/classes/classes.cppm
             src/vfx/vfx.cppm
             src/hud/showcase.cppm
+            src/hud/views.cppm
+            src/hud/draw.cppm
+            src/hud/menus.cppm
             src/hud/hud.cppm
     PRIVATE
         src/game.cpp
@@ -64,6 +68,7 @@ target_sources(vw_game
         src/items/items.cpp
         src/loot/loot.cpp
         src/outfit/outfit.cpp
+        src/outfit/inventory_actions.cpp
         src/interaction/interaction.cpp
         src/drops/ground.cpp
         src/drops/chest.cpp
@@ -93,7 +98,9 @@ target_sources(vw_game
         src/brain/melee.cpp
         src/brain/ranged.cpp
         src/classes/classes.cpp
-        src/hud/hud.cpp
+        src/hud/views.cpp
+        src/hud/draw.cpp
+        src/hud/menus.cpp
         src/hud/inventory.cpp
         src/hud/pickup.cpp
         src/hud/showcase.cpp

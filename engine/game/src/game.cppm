@@ -11,6 +11,7 @@ export import :loot;
 export import :outfit;
 export import :interaction;
 export import :drops;
+export import :outfit.inventory_actions;
 export import :moves;
 export import :combat.strike;
 export import :combat.rules;
