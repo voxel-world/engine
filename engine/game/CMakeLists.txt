@@ -22,6 +22,7 @@ target_sources(vw_game
             src/drops/drops.cppm
             src/moves/moves.cppm
             src/moves/table.cppm
+            src/moves/common.cppm
             src/moves/sword.cppm
             src/moves/shield.cppm
             src/moves/bow.cppm
@@ -58,6 +59,7 @@ target_sources(vw_game
         src/outfit/outfit.cpp
         src/interaction/interaction.cpp
         src/drops/drops.cpp
+        src/moves/common.cpp
         src/moves/sword.cpp
         src/moves/shield.cpp
         src/moves/bow.cpp

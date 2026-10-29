@@ -78,17 +78,17 @@ auto shield_moves_system::update(
 ) -> void {
     auto& machines   = world_->system<ecs::animation_fsm_system>();
     auto& combat     = world_->system<combat_system>();
-    auto& bodies     = world_->system<body_drive_system>();
     auto& strikes    = world_->system<strike_system>();
     auto& resources  = world_->system<resource_system>();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
-    world_->for_each<shield_moves_component, body_status_component, control_component>(
-        [&](ecs::entity ent, shield_moves_component& state, const body_status_component& body,
-            const control_component& input) {
+    world_->for_each<shield_moves_component, control_component>(
+        [&](ecs::entity ent, shield_moves_component& state, const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
             }
+            const move_context ctx = move_context_of(*world_, ent, input);
+            const auto& body       = *ctx.status;
 
             for (const auto& outcome : blows) {
                 if (outcome.target != ent) {
@@ -103,23 +103,20 @@ auto shield_moves_system::update(
                     ++state.guard_breaks_;
                 }
             }
-            const auto& frame = input.get_frame();
+            const auto& frame = *ctx.frame;
             if (state.moves_.charges && frame.was_pressed(ability_def_of(ability_id::charge).action())) {
-                state.charge_buffered_ = bodies.tuning().input_buffer_seconds;
+                state.charge_buffered_.hold(ctx.drive->input_buffer_seconds);
             }
             if (body.is_frozen()) {
                 return;
             }
 
-            const auto* dodge    = world_->try_get<dodge_component>(ent);
-            const auto& moving   = world_->get<locomotion_component>(ent);
-            const bool on_feet   = !(dodge != nullptr && dodge->is_mid_dodge()) && !moving.has_leapt() &&
-                !body.is_dead();
+            const bool on_feet   = !ctx.dodging && !ctx.moving->has_leapt() && !body.is_dead();
             const auto* guard    = world_->try_get<guard_component>(ent);
-            const bool shield_up = input.get_frame().is_held(input_action::block) && !state.charging_ &&
+            const bool shield_up = frame.is_held(input_action::block) && !state.charging_ &&
                 (guard == nullptr || !guard->is_broken());
 
-            auto& orders = world_->get<body_orders_component>(ent);
+            auto& orders = *ctx.orders;
 
             // см. docs/ENGINE.md#новые-способности
             const auto* hands = world_->try_get<equipment_component>(ent);
@@ -136,17 +133,17 @@ auto shield_moves_system::update(
                 }
             }
             const bool may_charge = on_feet && !body.is_body_locked() && !state.charging_ &&
-                !orders.held_by_other(system_name) && moving.get_air_state() == air_state::ground &&
+                !orders.held_by_other(system_name) && ctx.grounded() &&
                 plate.is_valid();
-            if (state.charge_buffered_ >= 0.0f && may_charge) {
-                state.charge_buffered_ = -1.0f;
+            if (state.charge_buffered_.is_waiting() && may_charge) {
+                state.charge_buffered_.forget();
                 if (resources.pay(
                         ent, ability_def_of(ability_id::charge).slot, -tuning_.charge_gain,
                         tuning_.charge_cooldown_seconds
                     )) {
                     state.charging_       = true;
                     state.charge_elapsed_ = 0.0f;
-                    state.charge_facing_  = heading_of(frame).forward;
+                    state.charge_facing_  = ctx.heading.forward;
                     ++state.charge_count_;
                     machines.modify(ent).fire_trigger("shield_charge");
                     machines.modify(ent).fire_trigger("charge");
@@ -154,22 +151,13 @@ auto shield_moves_system::update(
             }
             if (state.charging_) {
                 const float32 seconds = std::max(tuning_.charge_seconds, math::epsilon);
-                const float32 share   =
-                    math::clamp((state.charge_elapsed_ + delta_time * 0.5f) / seconds, 0.0f, 1.0f);
-                const float32 speed   = 1.5f * tuning_.charge_distance / seconds * (1.0f - share * share);
-                const float32 pace    =
-                    world_->system<body_drive_system>().tuning().run_speed;
                 orders.striking  = true;
                 orders.busy      = true;
                 orders.committed = true;
-                orders.offer_drive({
-                    .move_input              = state.charge_facing_ * (speed / pace),
-                    .acceleration_seconds    = 0.0f,
-                    .deceleration_seconds    = 0.0f,
-                    .turn_degrees_per_second = bodies.tuning().attack_turn_degrees_per_second,
-                    .facing                  = state.charge_facing_,
-                    .rank                    = drive_rank::rush,
-                });
+                orders.offer_drive(dash_drive(
+                    state.charge_facing_, tuning_.charge_distance, seconds, state.charge_elapsed_, delta_time,
+                    *ctx.drive, drive_rank::rush
+                ));
                 state.charge_elapsed_ += delta_time;
                 state.charging_ = state.charge_elapsed_ < seconds;
             }
@@ -185,7 +173,7 @@ auto shield_moves_system::update(
                     plate_box_name
                 );
             }
-            age_input_buffer(state.charge_buffered_, delta_time);
+            state.charge_buffered_.age(delta_time);
 
             orders.stance   = orders.stance || shield_up;
             state.guarding_ = combat.hold_guard(

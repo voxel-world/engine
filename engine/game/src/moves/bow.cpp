@@ -278,12 +278,12 @@ auto bow_moves_system::cast_(
     const bool ready = free_hands && state.ability_ == bow_ability::none &&
         world_->get<locomotion_component>(ent).get_air_state() == air_state::ground;
     const bool idle  = ready && state.phase_ == bow_phase::rest;
-    const auto begun = [&](float32& buffered, ability_id paid, float32 cost, float32 wait,
+    const auto begun = [&](press_buffer& buffered, ability_id paid, float32 cost, float32 wait,
                            bow_ability ability, std::string_view trigger, bool allowed, uint32 arrows) {
-        if (buffered < 0.0f || !allowed || state.ability_ != bow_ability::none) {
+        if (!buffered.is_waiting() || !allowed || state.ability_ != bow_ability::none) {
             return false;
         }
-        buffered = -1.0f;
+        buffered.forget();
         if (!has_arrows_(ent, arrows)) {
             run_dry_(state);
             return false;
@@ -295,7 +295,7 @@ auto bow_moves_system::cast_(
         state.ability_         = ability;
         state.ability_seconds_ = 0.0f;
         state.ability_fired_   = false;
-        state.attack_buffered_ = -1.0f;
+        state.attack_buffered_.forget();
         machines.modify(ent).fire_trigger(std::string{trigger});
         return true;
     };
@@ -321,9 +321,9 @@ auto bow_moves_system::cast_(
         );
     }
 
-    age_input_buffer(state.volley_buffered_, delta_time);
-    age_input_buffer(state.pin_buffered_, delta_time);
-    age_input_buffer(state.backstep_buffered_, delta_time);
+    state.volley_buffered_.age(delta_time);
+    state.pin_buffered_.age(delta_time);
+    state.backstep_buffered_.age(delta_time);
 
     if (state.ability_ == bow_ability::none) {
         return;
@@ -366,20 +366,13 @@ auto bow_moves_system::cast_(
     if (state.ability_ == bow_ability::backstep && state.ability_fired_ &&
         into_roll < tuning_.backstep_seconds) {
         const float32 seconds = std::max(tuning_.backstep_seconds, math::epsilon);
-        const float32 pace    = world_->system<body_drive_system>().tuning().run_speed;
-        const float32 share   = math::clamp(
-            (into_roll - delta_time * 0.5f) / seconds, 0.0f, 1.0f
-        );
-        const float32 speed   = 1.5f * tuning_.backstep_distance / seconds * (1.0f - share * share);
         orders.committed      = true;
-        orders.offer_drive({
-            .move_input              = state.backstep_facing_ * (-speed / pace),
-            .acceleration_seconds    = 0.0f,
-            .deceleration_seconds    = 0.0f,
-            .turn_degrees_per_second = world_->system<body_drive_system>().tuning().attack_turn_degrees_per_second,
-            .facing                  = state.backstep_facing_,
-            .rank                    = drive_rank::rush,
-        });
+        body_drive back       = dash_drive(
+            state.backstep_facing_ * -1.0f, tuning_.backstep_distance, seconds, into_roll, delta_time,
+            world_->system<body_drive_system>().tuning(), drive_rank::rush
+        );
+        back.facing = state.backstep_facing_;
+        orders.offer_drive(back);
 
         const float32 rolled = math::clamp(into_roll / seconds, 0.0f, 1.0f);
         const float32 half   = -std::numbers::pi_v<float32> * 1.5f * (rolled - rolled * rolled * rolled / 3.0f);
@@ -460,15 +453,15 @@ auto bow_moves_system::draw_(
     const bool rested = state.phase_ == bow_phase::rest;
     const bool chains = state.phase_ == bow_phase::releasing && state.arrow_loosed_ &&
         state.cancel_open_;
-    const bool asked  = state.attack_buffered_ >= 0.0f || (state.draw_owed_ && rested);
+    const bool asked  = state.attack_buffered_.is_waiting() || (state.draw_owed_ && rested);
     if (asked && now.on_feet && (rested || chains) && !has_arrows_(ent, 1)) {
         state.draw_owed_       = false;
-        state.attack_buffered_ = -1.0f;
+        state.attack_buffered_.forget();
         run_dry_(state);
     } else if (asked && now.on_feet && (rested || chains)) {
         state.draw_owed_ = false;
         rest_(state);
-        state.attack_buffered_ = -1.0f;
+        state.attack_buffered_.forget();
         state.phase_           = bow_phase::drawing;
         chores_.push_back({ent, bow_chore::nock});
     }
@@ -537,35 +530,35 @@ auto bow_moves_system::update(
     float32 delta_time
 ) -> void {
     auto& machines = world_->system<ecs::animation_fsm_system>();
-    auto& bodies   = world_->system<body_drive_system>();
 
     chores_.clear();
 
-    world_->for_each<bow_moves_component, body_status_component, control_component>(
-        [&](ecs::entity ent, bow_moves_component& state, const body_status_component& body,
-            const control_component& input) {
+    world_->for_each<bow_moves_component, control_component>(
+        [&](ecs::entity ent, bow_moves_component& state, const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
             }
 
-            state.dry_seconds_ = std::max(state.dry_seconds_ - delta_time, 0.0f);
-            const auto& frame  = input.get_frame();
-            const auto& layers = world_->get<ecs::animation_player_component>(ent);
-            const float32 remembered = bodies.tuning().input_buffer_seconds;
+            const move_context ctx   = move_context_of(*world_, ent, input);
+            const auto& body         = *ctx.status;
+            state.dry_seconds_       = std::max(state.dry_seconds_ - delta_time, 0.0f);
+            const auto& frame        = *ctx.frame;
+            const auto& layers       = world_->get<ecs::animation_player_component>(ent);
+            const float32 remembered = ctx.drive->input_buffer_seconds;
             if (state.moves_.abilities) {
                 if (frame.was_pressed(ability_def_of(ability_id::volley).action())) {
-                    state.volley_buffered_ = remembered;
+                    state.volley_buffered_.hold(remembered);
                 }
                 if (frame.was_pressed(ability_def_of(ability_id::pin).action())) {
-                    state.pin_buffered_ = remembered;
+                    state.pin_buffered_.hold(remembered);
                 }
                 if (frame.was_pressed(ability_def_of(ability_id::backstep).action())) {
-                    state.backstep_buffered_ = remembered;
+                    state.backstep_buffered_.hold(remembered);
                 }
             }
             if (body.is_frozen()) {
                 if (frame.was_pressed(input_action::attack)) {
-                    state.attack_buffered_ = remembered;
+                    state.attack_buffered_.hold(remembered);
                     state.draw_owed_       = true;
                 }
                 return;
@@ -587,39 +580,37 @@ auto bow_moves_system::update(
             if (body.is_struck()) {
                 drop_draw_(ent, state);
                 state.draw_owed_       = false;
-                state.attack_buffered_ = -1.0f;
+                state.attack_buffered_.forget();
             }
             if (frame.was_pressed(input_action::attack)) {
-                state.attack_buffered_ = bodies.tuning().input_buffer_seconds;
+                state.attack_buffered_.hold(remembered);
                 state.draw_owed_       = true;
             }
 
-            const auto* dodge  = world_->try_get<dodge_component>(ent);
-            const bool dodging = dodge != nullptr && dodge->is_mid_dodge();
-            if (dodge != nullptr && dodge->has_just_started()) {
-                state.attack_buffered_ = -1.0f;
+            const bool dodging = ctx.dodging;
+            if (ctx.dodge_started) {
+                state.attack_buffered_.forget();
                 drop_draw_(ent, state);
             }
 
-            const auto& moving = world_->get<locomotion_component>(ent);
+            const auto& moving = *ctx.moving;
             const bearing now{
                 .on_feet        = !dodging && !body.is_body_locked() && !moving.has_leapt(),
                 .held           = frame.is_held(input_action::attack),
-                .action_playing = layers.has_layer(humanoid_action_layer) &&
-                    layers.get_layer(humanoid_action_layer).is_active(),
+                .action_playing = ctx.action_playing,
             };
             cast_(ent, state, frame, now.on_feet, delta_time);
             if (state.ability_ == bow_ability::none) {
                 draw_(ent, state, now, delta_time);
             } else {
-                state.attack_buffered_ = -1.0f;
+                state.attack_buffered_.forget();
             }
 
             const bool standing = !dodging && !moving.has_leapt() && !body.is_dead();
             state.aiming_       = frame.is_held(input_action::block) && standing;
 
             const bool drawn = state.phase_ != bow_phase::rest;
-            auto& orders     = world_->get<body_orders_component>(ent);
+            auto& orders     = *ctx.orders;
             orders.stance    = orders.stance || state.aiming_ || drawn;
             orders.unslowed  = orders.unslowed ||
                 world_->system<effects_system>().is_active(ent, effect_kind::focus);
@@ -628,7 +619,7 @@ auto bow_moves_system::update(
                 "bow_state", static_cast<float32>(std::to_underlying(state.phase_))
             );
 
-            age_input_buffer(state.attack_buffered_, delta_time);
+            state.attack_buffered_.age(delta_time);
         }
     );
 

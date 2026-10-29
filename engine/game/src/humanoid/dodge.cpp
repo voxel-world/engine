@@ -50,20 +50,6 @@ auto dodge_total_seconds(const dodge_tuning& tuning, dodge_kind kind) -> float32
                                     : tuning.dash_seconds + tuning.dash_recovery_seconds;
 }
 
-auto dodge_speed(const dodge_tuning& tuning, dodge_kind kind, float32 seconds_into_dodge)
-    -> float32 {
-    const float32 seconds  = dodge_travel_seconds(tuning, kind);
-    const float32 distance = kind == dodge_kind::roll ? tuning.roll_distance : tuning.dash_distance;
-    if (seconds <= 0.0f) {
-        return 0.0f;
-    }
-    const float32 u = seconds_into_dodge / seconds;
-    if (u < 0.0f || u >= 1.0f) {
-        return 0.0f;
-    }
-    return 1.5f * distance / seconds * (1.0f - u * u);
-}
-
 auto dodge_trigger(dodge_kind kind) -> std::string_view {
     return kind == dodge_kind::roll ? "dodge_roll" : "dodge_dash";
 }
@@ -180,18 +166,12 @@ auto dodge_system::update(
 
             auto& orders = world_->get<body_orders_component>(ent);
             if (state.dodging_) {
-                const float32 move_speed =
-                    world_->system<body_drive_system>().tuning().run_speed;
-                const float32 speed =
-                    dodge_speed(tuning_, state.kind_, state.elapsed_ + delta_time * 0.5f);
-                orders.offer_drive({
-                    .move_input              = state.facing_ * (speed / move_speed),
-                    .acceleration_seconds    = 0.0f,
-                    .deceleration_seconds    = 0.0f,
-                    .turn_degrees_per_second = bodies.tuning().attack_turn_degrees_per_second,
-                    .facing                  = state.facing_,
-                    .rank                    = drive_rank::dodge,
-                });
+                const bool rolls = state.kind_ == dodge_kind::roll;
+                orders.offer_drive(dash_drive(
+                    state.facing_, rolls ? tuning_.roll_distance : tuning_.dash_distance,
+                    dodge_travel_seconds(tuning_, state.kind_), state.elapsed_, delta_time, bodies.tuning(),
+                    drive_rank::dodge
+                ));
 
                 state.elapsed_ += delta_time;
                 state.ended_        = state.elapsed_ >= dodge_total_seconds(tuning_, state.kind_);

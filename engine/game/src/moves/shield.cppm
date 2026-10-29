@@ -7,6 +7,7 @@ import vw.ecs;
 import vw.world;
 import :combat.strike;
 import :moves.table;
+import :moves.common;
 
 export namespace vw::game {
 
@@ -52,7 +53,7 @@ private:
 
     shield_table moves_;
     vec3f charge_facing_{0.0f, 0.0f, 1.0f};
-    float32 charge_buffered_ = -1.0f;
+    press_buffer charge_buffered_;
     float32 charge_elapsed_  = 0.0f;
     uint32 blocked_hits_     = 0;
     uint32 guard_breaks_     = 0;

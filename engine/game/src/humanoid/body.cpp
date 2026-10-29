@@ -89,6 +89,25 @@ auto turned_toward(
     return remaining > 0.0f ? target : now;
 }
 
+auto dash_drive(
+    const vec3f& direction, float32 distance, float32 seconds, float32 elapsed, float32 delta_time,
+    const drive_tuning& drive, drive_rank rank
+) -> body_drive {
+    float32 speed = 0.0f;
+    if (seconds > 0.0f) {
+        const float32 share = math::clamp((elapsed + delta_time * 0.5f) / seconds, 0.0f, 1.0f);
+        speed               = 1.5f * distance / seconds * (1.0f - share * share);
+    }
+    return {
+        .move_input              = direction * (speed / drive.run_speed),
+        .acceleration_seconds    = 0.0f,
+        .deceleration_seconds    = 0.0f,
+        .turn_degrees_per_second = drive.attack_turn_degrees_per_second,
+        .facing                  = direction,
+        .rank                    = rank,
+    };
+}
+
 auto age_input_buffer(float32& seconds_left, float32 delta_time) -> void {
     if (seconds_left < 0.0f) {
         return;

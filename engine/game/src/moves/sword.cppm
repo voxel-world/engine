@@ -8,6 +8,7 @@ import vw.world;
 import :combat.strike;
 import :combat.resource;
 import :moves.table;
+import :moves.common;
 
 // см. docs/ENGINE.md#заряженный-удар-и-способности-меча
 export namespace vw::game {
@@ -68,15 +69,15 @@ struct sword_tuning final {
 
 struct sword_moves_component final {
     [[nodiscard]] auto is_swinging() const -> bool {
-        return swinging_;
+        return swing_.swinging;
     }
 
     [[nodiscard]] auto is_hitting() const -> bool {
-        return hit_window_;
+        return swing_.hit_window;
     }
 
     [[nodiscard]] auto can_cancel() const -> bool {
-        return cancel_open_;
+        return swing_.cancel_open;
     }
 
     [[nodiscard]] auto get_swing_count() const -> uint32 {
@@ -158,14 +159,15 @@ struct sword_moves_component final {
 private:
     friend class sword_moves_system;
 
+    swing_track swing_;
+
     sword_table moves_;
     vec3f attack_facing_{0.0f, 0.0f, 0.0f};
-    float32 heavy_buffered_      = -1.0f;
-    float32 swing_seconds_       = 0.0f;
+    press_buffer heavy_buffered_;
     float32 lunge_seconds_       = 0.0f;
-    float32 attack_buffered_     = -1.0f;
-    float32 whirl_buffered_      = -1.0f;
-    float32 pommel_buffered_     = -1.0f;
+    press_buffer attack_buffered_;
+    press_buffer whirl_buffered_;
+    press_buffer pommel_buffered_;
     float32 since_swing_seconds_ = 0.0f;
     float32 charge_seconds_      = 0.0f;
     float32 whirl_spin_elapsed_  = -1.0f;
@@ -186,12 +188,8 @@ private:
     bool charge_ready_           = false;
     bool charge_heard_           = false;
     bool charge_frozen_          = false;
-    bool swinging_               = false;
-    bool swing_started_          = false;
     bool lunging_                = false;
     bool lunged_                 = false;
-    bool hit_window_             = false;
-    bool cancel_open_            = false;
     bool hit_opened_             = false;
     bool warning_                = false;
 };

@@ -7,6 +7,7 @@ import vw.ecs;
 import vw.world;
 import :combat.strike;
 import :moves.table;
+import :moves.common;
 
 // см. docs/ENGINE.md#без-оружия
 export namespace vw::game {
@@ -23,15 +24,15 @@ struct unarmed_tuning final {
 
 struct unarmed_moves_component final {
     [[nodiscard]] auto is_swinging() const -> bool {
-        return swinging_;
+        return swing_.swinging;
     }
 
     [[nodiscard]] auto is_hitting() const -> bool {
-        return hit_window_;
+        return swing_.hit_window;
     }
 
     [[nodiscard]] auto can_cancel() const -> bool {
-        return cancel_open_;
+        return swing_.cancel_open;
     }
 
     [[nodiscard]] auto is_recoiling() const -> bool {
@@ -57,18 +58,15 @@ struct unarmed_moves_component final {
 private:
     friend class unarmed_moves_system;
 
+    swing_track swing_;
+
     vec3f attack_facing_{0.0f, 0.0f, 0.0f};
-    float32 swing_seconds_       = 0.0f;
-    float32 attack_buffered_     = -1.0f;
+    press_buffer attack_buffered_;
     float32 since_swing_seconds_ = 0.0f;
     float32 recoil_left_         = 0.0f;
     uint32 swing_count_          = 0;
     uint32 chain_step_           = 0;
     uint32 recoil_count_         = 0;
-    bool swinging_               = false;
-    bool swing_started_          = false;
-    bool hit_window_             = false;
-    bool cancel_open_            = false;
 };
 
 class unarmed_moves_system final {
@@ -88,8 +86,6 @@ public:
     }
 
 private:
-    static auto end_swing_(unarmed_moves_component& state) -> void;
-
     ecs::world* world_;
     unarmed_tuning tuning_;
     ecs::tick_event_cursor blow_cursor_;

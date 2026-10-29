@@ -137,6 +137,12 @@ struct body_drive final {
     drive_rank rank = drive_rank::swing;
 };
 
+// см. docs/ENGINE.md#общее-у-приёмов
+[[nodiscard]] auto dash_drive(
+    const vec3f& direction, float32 distance, float32 seconds, float32 elapsed, float32 delta_time,
+    const drive_tuning& drive, drive_rank rank
+) -> body_drive;
+
 // см. docs/ENGINE.md#заказы-телу
 struct body_orders_component final {
     auto offer_drive(const body_drive& wanted) -> void {

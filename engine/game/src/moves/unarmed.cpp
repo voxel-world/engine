@@ -8,7 +8,6 @@ import vw.world;
 namespace vw::game {
 namespace {
 
-constexpr float32 longest_swing_seconds = 2.0f;
 constexpr uint32 chain_length           = 2;
 
 }  // namespace
@@ -67,110 +66,75 @@ auto unarmed_moves_system::as_move_set() -> move_set {
     };
 }
 
-auto unarmed_moves_system::end_swing_(
-    unarmed_moves_component& state
-) -> void {
-    state.swinging_    = false;
-    state.hit_window_  = false;
-    state.cancel_open_ = false;
-}
-
 // см. docs/ENGINE.md#без-оружия
 auto unarmed_moves_system::update(
     float32 delta_time
 ) -> void {
     auto& machines   = world_->system<ecs::animation_fsm_system>();
-    auto& bodies     = world_->system<body_drive_system>();
     auto& strikes    = world_->system<strike_system>();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
-    world_->for_each<unarmed_moves_component, body_status_component, control_component>(
-        [&](ecs::entity ent, unarmed_moves_component& state, const body_status_component& body,
-            const control_component& input) {
+    world_->for_each<unarmed_moves_component, control_component>(
+        [&](ecs::entity ent, unarmed_moves_component& state, const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
             }
 
-            const auto& body_tuning = bodies.tuning();
-            const auto& frame       = input.get_frame();
-            if (body.is_frozen()) {
+            const move_context ctx = move_context_of(*world_, ent, input);
+            const auto& frame      = *ctx.frame;
+            const auto remember    = [&] {
                 if (frame.was_pressed(input_action::attack)) {
-                    state.attack_buffered_ = body_tuning.input_buffer_seconds;
+                    state.attack_buffered_.hold(ctx.drive->input_buffer_seconds);
                 }
+            };
+            if (ctx.status->is_frozen()) {
+                remember();
                 return;
             }
 
-            const auto& layers = world_->get<ecs::animation_player_component>(ent);
-            const bool action_playing = layers.has_layer(humanoid_action_layer) &&
-                layers.get_layer(humanoid_action_layer).is_active();
-
-            for (const auto& event : layers.get_fired_events()) {
-                if (event.layer != humanoid_action_layer) {
-                    continue;
-                }
-                if (event.name == "control.lock") {
-                    state.swing_started_ = true;
-                } else if (event.name == "control.unlock") {
-                    end_swing_(state);
-                } else if (event.name == "hit.start" && state.swinging_) {
-                    state.hit_window_ = true;
-                } else if (event.name == "hit.end") {
-                    state.hit_window_ = false;
-                } else if (event.name == "cancel.ok" && state.swinging_) {
-                    state.cancel_open_ = true;
+            for (const auto& event : world_->get<ecs::animation_player_component>(ent).get_fired_events()) {
+                if (event.layer == humanoid_action_layer) {
+                    state.swing_.hear(event.name);
                 }
             }
-            if (state.swinging_) {
-                state.swing_started_ = state.swing_started_ || action_playing;
-                const bool clip_gone = state.swing_started_ && !action_playing;
-                if (clip_gone || state.swing_seconds_ > longest_swing_seconds) {
-                    end_swing_(state);
-                }
+            if (state.swing_.outlived(ctx.action_playing)) {
+                state.swing_.end();
             }
 
-            if (body.is_struck()) {
-                end_swing_(state);
-                state.attack_buffered_ = -1.0f;
+            if (ctx.status->is_struck()) {
+                state.swing_.end();
+                state.attack_buffered_.forget();
             }
             for (const auto& outcome : blows) {
                 if (outcome.attacker != ent || !outcome.recoils || outcome.ranged) {
                     continue;
                 }
-                end_swing_(state);
-                state.attack_buffered_ = -1.0f;
-                state.chain_step_      = 0;
-                state.recoil_left_     = tuning_.recoil_seconds;
+                state.swing_.end();
+                state.attack_buffered_.forget();
+                state.chain_step_  = 0;
+                state.recoil_left_ = tuning_.recoil_seconds;
                 ++state.recoil_count_;
                 machines.modify(ent).fire_trigger("recoil");
             }
             state.recoil_left_ = std::max(state.recoil_left_ - delta_time, 0.0f);
 
-            if (frame.was_pressed(input_action::attack)) {
-                state.attack_buffered_ = body_tuning.input_buffer_seconds;
+            remember();
+            if (ctx.dodge_started) {
+                state.swing_.end();
+                state.attack_buffered_.forget();
             }
 
-            const auto* dodge  = world_->try_get<dodge_component>(ent);
-            const bool dodging = dodge != nullptr && dodge->is_mid_dodge();
-            if (dodge != nullptr && dodge->has_just_started()) {
-                end_swing_(state);
-                state.attack_buffered_ = -1.0f;
-            }
-
-            auto& orders       = world_->get<body_orders_component>(ent);
-            const bool allowed = !dodging && !body.is_body_locked() && state.recoil_left_ <= 0.0f &&
-                !orders.held_by_other(system_name) && (!state.swinging_ || state.cancel_open_);
-            if (state.attack_buffered_ >= 0.0f && allowed) {
-                const bool chaining = state.swinging_ ||
+            auto& orders       = *ctx.orders;
+            const bool allowed = !ctx.dodging && !ctx.status->is_body_locked() && state.recoil_left_ <= 0.0f &&
+                !orders.held_by_other(system_name) && (!state.swing_.swinging || state.swing_.cancel_open);
+            if (state.attack_buffered_.is_waiting() && allowed) {
+                const bool chaining = state.swing_.swinging ||
                     state.since_swing_seconds_ <= tuning_.chain_reset_seconds;
                 state.chain_step_ =
                     chaining && state.chain_step_ < chain_length ? state.chain_step_ + 1 : 1;
-                state.attack_buffered_ = -1.0f;
-                state.cancel_open_     = false;
-                state.hit_window_      = false;
-                state.swinging_        = true;
-                state.swing_started_   = false;
-                state.swing_seconds_   = 0.0f;
-                state.attack_facing_   = heading_of(frame).forward;
+                state.attack_buffered_.forget();
+                state.swing_.begin();
+                state.attack_facing_ = ctx.heading.forward;
                 ++state.swing_count_;
                 machines.modify(ent).set_parameter(
                     "punch_chain", static_cast<float32>(state.chain_step_)
@@ -178,24 +142,24 @@ auto unarmed_moves_system::update(
                 machines.modify(ent).fire_trigger("punch");
             }
             state.since_swing_seconds_ =
-                state.swinging_ ? 0.0f : state.since_swing_seconds_ + delta_time;
+                state.swing_.swinging ? 0.0f : state.since_swing_seconds_ + delta_time;
 
-            orders.striking  = orders.striking || state.swinging_;
-            orders.busy      = orders.busy || state.swinging_ || state.recoil_left_ > 0.0f;
-            orders.committed = orders.committed || state.hit_window_;
-            orders.claim(system_name, state.swinging_);
-            if (state.swinging_ && !dodging) {
+            orders.striking  = orders.striking || state.swing_.swinging;
+            orders.busy      = orders.busy || state.swing_.swinging || state.recoil_left_ > 0.0f;
+            orders.committed = orders.committed || state.swing_.hit_window;
+            orders.claim(system_name, state.swing_.swinging);
+            if (state.swing_.swinging && !ctx.dodging) {
                 orders.offer_drive({
                     .move_input              = {0.0f, 0.0f, 0.0f},
                     .acceleration_seconds    = 0.0f,
-                    .deceleration_seconds    = body_tuning.deceleration_seconds,
-                    .turn_degrees_per_second = body_tuning.attack_turn_degrees_per_second,
+                    .deceleration_seconds    = ctx.drive->deceleration_seconds,
+                    .turn_degrees_per_second = ctx.drive->attack_turn_degrees_per_second,
                     .facing                  = state.attack_facing_,
                 });
-                state.swing_seconds_ += delta_time;
+                state.swing_.seconds += delta_time;
             }
 
-            age_input_buffer(state.attack_buffered_, delta_time);
+            state.attack_buffered_.age(delta_time);
 
             const bool with_left = state.chain_step_ == chain_length;
             const auto& rig      = world_->get<humanoid_rig_component>(ent);
@@ -207,11 +171,11 @@ auto unarmed_moves_system::update(
                 .manner     = strike_manner::blunt,
             };
             strikes.swing(
-                rig.get_hand_right(), state.hit_window_ && !with_left, state.swing_count_, weight,
+                rig.get_hand_right(), state.swing_.hit_window && !with_left, state.swing_count_, weight,
                 fist_box_name
             );
             strikes.swing(
-                rig.get_hand_left(), state.hit_window_ && with_left, state.swing_count_, weight,
+                rig.get_hand_left(), state.swing_.hit_window && with_left, state.swing_count_, weight,
                 fist_box_name
             );
         }

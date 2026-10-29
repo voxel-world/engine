@@ -11,6 +11,7 @@ import :control;
 import :combat.strike;
 import :combat.resource;
 import :moves.table;
+import :moves.common;
 
 // см. docs/ENGINE.md#лук
 export namespace vw::game {
@@ -141,7 +142,7 @@ private:
     float32 draw_share_      = 0.0f;
     float32 shot_power_      = 0.0f;
     float32 release_seconds_ = 0.0f;
-    float32 attack_buffered_ = -1.0f;
+    press_buffer attack_buffered_;
     uint32 arrows_loosed_    = 0;
     bool draw_ready_         = false;
     bool release_fired_      = false;
@@ -151,9 +152,9 @@ private:
     bool draw_owed_          = false;
 
     vec3f backstep_facing_{0.0f, 0.0f, 1.0f};
-    float32 volley_buffered_   = -1.0f;
-    float32 pin_buffered_      = -1.0f;
-    float32 backstep_buffered_ = -1.0f;
+    press_buffer volley_buffered_;
+    press_buffer pin_buffered_;
+    press_buffer backstep_buffered_;
     float32 ability_seconds_   = 0.0f;
     uint32 volley_count_       = 0;
     uint32 pin_count_          = 0;
