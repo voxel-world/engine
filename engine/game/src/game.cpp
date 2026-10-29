@@ -59,4 +59,30 @@ auto install_systems(
     fighters.add_move_set(world.system<unarmed_moves_system>().as_move_set());
 }
 
+auto load_content(
+    asset::asset_storage& assets, const item_catalog& items
+) -> void {
+    std::vector<std::string_view> named{
+        humanoid_prefab, skeleton_recipe.body, skeleton_archer_recipe.body, arrow_prefab,
+        ground_item_tuning{}.fallback_prefab,
+    };
+    for (const item_kind held : {item_kind::sword, item_kind::shield, item_kind::bow}) {
+        named.push_back(held_prefab(held));
+    }
+    for (const item_template& kind : items.kinds()) {
+        named.insert(named.end(), kind.looks.prefabs.begin(), kind.looks.prefabs.end());
+        for (const showcase_part& part : kind.looks.showcase.parts) {
+            named.push_back(part.prefab);
+        }
+    }
+    std::ranges::sort(named);
+    const auto repeated = std::ranges::unique(named);
+    named.erase(repeated.begin(), repeated.end());
+    for (const std::string_view name : named) {
+        if (!name.empty() && assets.get_prefab(name) == nullptr) {
+            assets.load_prefab(name, asset::asset_ref{std::format("prefabs/{}.vox", name)});
+        }
+    }
+}
+
 }  // namespace vw::game

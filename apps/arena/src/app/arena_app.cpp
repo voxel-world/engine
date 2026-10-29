@@ -721,22 +721,12 @@ auto arena_app::render(
 }
 
 auto arena_app::load_assets() -> game::item_catalog {
-    assets_.load_prefab("p_humanoid", asset::asset_ref{"prefabs/p_humanoid.vox"});
-    assets_.load_prefab("p_skeleton", asset::asset_ref{"prefabs/p_skeleton.vox"});
-    assets_.load_prefab("p_sword", asset::asset_ref{"prefabs/p_sword.vox"});
-    assets_.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
-    assets_.load_prefab("p_bow", asset::asset_ref{"prefabs/p_bow.vox"});
-    assets_.load_prefab("p_arrow", asset::asset_ref{"prefabs/p_arrow.vox"});
     auto loaded = game::item_catalog::load("assets/data/items.json");
     if (!loaded) {
         log::warn("the item catalog is refused: {}", loaded.error());
     }
     game::item_catalog items = loaded ? std::move(*loaded) : game::item_catalog{};
-    for (const game::item_template& kind : items.kinds()) {
-        for (const std::string& piece : kind.looks.prefabs) {
-            assets_.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
-        }
-    }
+    game::load_content(assets_, items);
     for (const prop_spot& prop : prop_spots) {
         assets_.load_prefab(std::string{prop.prefab}, asset::asset_ref{std::format("prefabs/{}.vox", prop.prefab)});
     }

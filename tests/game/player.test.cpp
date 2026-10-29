@@ -684,3 +684,25 @@ TEST_CASE("a walker turns to its facing at a constant rate and not past it", "[g
     CHECK(degrees_left(turned_after(ahead, behind, 900.0F, 6), behind) == Catch::Approx(90.0F).margin(0.5F));
     CHECK(game::turned_toward(ahead, {}, 900.0F, 1.0F) == ahead);
 }
+
+// см. docs/ENGINE.md#контент-игры
+TEST_CASE("load_content loads every prefab the game and its items name", "[game][content]") {
+    game_world g;
+    const auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
+    REQUIRE(items.has_value());
+    game::load_content(g.assets, *items);
+
+    for (const std::string_view name : {
+             game::humanoid_prefab, game::skeleton_recipe.body, game::arrow_prefab,
+             game::ground_item_tuning{}.fallback_prefab, game::held_prefab(game::item_kind::bow),
+         }) {
+        INFO(name);
+        CHECK(g.assets.get_prefab(name) != nullptr);
+    }
+    for (const game::item_template& kind : items->kinds()) {
+        for (const std::string& name : kind.looks.prefabs) {
+            INFO(kind.id << " " << name);
+            CHECK(g.assets.get_prefab(name) != nullptr);
+        }
+    }
+}

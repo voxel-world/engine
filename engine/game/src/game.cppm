@@ -42,4 +42,7 @@ auto install_systems(
     loot_catalog loot = {}, class_catalog classes = {}, character_rules character = {}
 ) -> void;
 
+// см. docs/ENGINE.md#контент-игры
+auto load_content(asset::asset_storage& assets, const item_catalog& items) -> void;
+
 }  // namespace vw::game
