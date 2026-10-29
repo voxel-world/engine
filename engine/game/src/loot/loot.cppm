@@ -40,6 +40,12 @@ struct loot_source final {
     std::string_view region;
 };
 
+// см. docs/ENGINE.md#выпадение-с-убитого
+struct loot_identity_component final {
+    std::string kind;
+    loot_rank rank = loot_rank::common;
+};
+
 struct loot_entry final {
     float32 chance       = 1.0f;
     float32 older_chance = 0.0f;

@@ -1258,7 +1258,7 @@ TEST_CASE("a slain creature drops what its table gives and only once", "[game][d
     sure.kind                 = "debug";
     const auto bones = place.world.system<game::fighter_system>().spawn(sure);
     place.world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
-    CHECK(place.world.get<game::fighter_component>(bones).get_kind() == "debug");
+    CHECK(place.world.get<game::loot_identity_component>(bones).kind == "debug");
 
     place.world.step();
     CHECK(place.lying().empty());

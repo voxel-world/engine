@@ -56,19 +56,20 @@ auto loot_drop_system::update(float32) -> void {
 auto loot_drop_system::loot_slain_(
     ecs::entity slain, ecs::entity slayer
 ) -> void {
-    const auto* kit    = world_->try_get<fighter_component>(slain);
+    const auto* who    = world_->try_get<loot_identity_component>(slain);
     const auto* placed = world_->try_get<ecs::transform_component>(slain);
-    if (kit == nullptr || placed == nullptr || kit->get_kind().empty()) {
+    if (who == nullptr || placed == nullptr || who->kind.empty()) {
         return;
     }
+    const auto* kit = world_->try_get<fighter_component>(slain);
     const auto* stats = world_->try_get<combat_stats_component>(slain);
     static_cast<void>(loot(
         placed->get_position() + vec3f{0.0f, world_->system<ground_item_system>().tuning().loot_height, 0.0f},
         {
             .origin = loot_origin::creature,
-            .who    = kit->get_kind(),
-            .arms   = arms_of(kit->get_loadout()),
-            .rank   = kit->get_rank(),
+            .who    = who->kind,
+            .arms   = kit != nullptr ? arms_of(kit->get_loadout()) : item_kind::none,
+            .rank   = who->rank,
             .tier   = stats != nullptr ? static_cast<uint32>(stats->tier) : 1U,
         },
         slayer

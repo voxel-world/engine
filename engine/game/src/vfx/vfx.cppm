@@ -121,6 +121,11 @@ struct vfx_trail final {
     }
 };
 
+// см. docs/ENGINE.md#смерть-и-попадание
+struct gore_component final {
+    voxel innards = voxels::red[5];
+};
+
 struct vfx_order final {
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f direction{0.0f, 1.0f, 0.0f};

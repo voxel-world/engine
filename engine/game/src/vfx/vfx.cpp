@@ -514,15 +514,15 @@ auto vfx_system::answer_blows_() -> void {
                 shatter(*guard_break_, *shown->get_model(), ecs::model_matrix(*placed, *shown), away * -20.0f);
             }
         }
-        const auto* kit = world_->try_get<fighter_component>(outcome.target);
-        const auto hit  = hits_[std::to_underlying(outcome.manner)];
-        if (hit && kit != nullptr && outcome.damage > 0) {
+        const auto* gore = world_->try_get<gore_component>(outcome.target);
+        const auto hit   = hits_[std::to_underlying(outcome.manner)];
+        if (hit && gore != nullptr && outcome.damage > 0) {
             play(
                 *hit,
                 {
                     .position  = outcome.point - (away * tuning_.hit_back_off),
                     .direction = math::length(outcome.travel) > math::epsilon ? outcome.travel : away,
-                    .look      = kit->get_innards(),
+                    .look      = gore->innards,
                     .against   = away * -1.0f,
                 }
             );

@@ -60,12 +60,13 @@ auto fighter_system::spawn(
     }
     world_->system<combat_system>().enlist(fighter, recipe.side, recipe.health, recipe.stats);
     {
-        auto& made         = world_->get<fighter_component>(fighter);
-        made.moves_        = recipe.moves;
-        made.innards_      = recipe.innards;
-        made.kind_         = std::string{recipe.kind};
-        made.rank_         = recipe.rank;
-        made.mass_         = recipe.mass;
+        auto& made  = world_->get<fighter_component>(fighter);
+        made.moves_ = recipe.moves;
+        made.mass_  = recipe.mass;
+    }
+    world_->modify(fighter).with(gore_component{.innards = recipe.innards});
+    if (!recipe.kind.empty()) {
+        world_->modify(fighter).with(loot_identity_component{.kind = std::string{recipe.kind}, .rank = recipe.rank});
     }
     world_->system<ecs::physics_system>().modify(fighter).set_mass(recipe.mass);
     if (recipe.dodges) {

@@ -106,18 +106,6 @@ struct fighter_component final {
         return loadout_;
     }
 
-    [[nodiscard]] auto get_innards() const -> voxel {
-        return innards_;
-    }
-
-    [[nodiscard]] auto get_kind() const -> std::string_view {
-        return kind_;
-    }
-
-    [[nodiscard]] auto get_rank() const -> loot_rank {
-        return rank_;
-    }
-
     [[nodiscard]] auto get_mass() const -> float32 {
         return mass_;
     }
@@ -125,10 +113,7 @@ struct fighter_component final {
 private:
     friend class fighter_system;
 
-    voxel innards_ = voxels::red[5];
-    std::string kind_;
-    loot_rank rank_ = loot_rank::common;
-    float32 mass_   = 60.0f;
+    float32 mass_ = 60.0f;
 
     loadout loadout_ = loadout::unarmed;
     move_table moves_;
