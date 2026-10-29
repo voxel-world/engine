@@ -372,13 +372,14 @@ auto bow_moves_system::cast_(
         );
         const float32 speed   = 1.5f * tuning_.backstep_distance / seconds * (1.0f - share * share);
         orders.committed      = true;
-        orders.drive          = body_drive{
+        orders.offer_drive({
             .move_input              = state.backstep_facing_ * (-speed / pace),
             .acceleration_seconds    = 0.0f,
             .deceleration_seconds    = 0.0f,
             .turn_degrees_per_second = world_->system<humanoid_system>().tuning().attack_turn_degrees_per_second,
             .facing                  = state.backstep_facing_,
-        };
+            .rank                    = drive_rank::rush,
+        });
 
         const float32 rolled = math::clamp(into_roll / seconds, 0.0f, 1.0f);
         const float32 half   = -std::numbers::pi_v<float32> * 1.5f * (rolled - rolled * rolled * rolled / 3.0f);
@@ -600,8 +601,9 @@ auto bow_moves_system::update(
                 drop_draw_(ent, state);
             }
 
+            const auto& moving = world_->get<locomotion_component>(ent);
             const bearing now{
-                .on_feet        = !dodging && !body.is_body_locked() && !world_->get<locomotion_component>(ent).has_leapt(),
+                .on_feet        = !dodging && !body.is_body_locked() && !moving.has_leapt(),
                 .held           = frame.is_held(input_action::attack),
                 .action_playing = layers.has_layer(humanoid_action_layer) &&
                     layers.get_layer(humanoid_action_layer).is_active(),
@@ -613,7 +615,7 @@ auto bow_moves_system::update(
                 state.attack_buffered_ = -1.0f;
             }
 
-            const bool standing = !dodging && !world_->get<locomotion_component>(ent).has_leapt() && !body.is_dead();
+            const bool standing = !dodging && !moving.has_leapt() && !body.is_dead();
             state.aiming_       = frame.is_held(input_action::block) && standing;
 
             const bool drawn = state.phase_ != bow_phase::rest;

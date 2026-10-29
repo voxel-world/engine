@@ -19,6 +19,7 @@ auto install_systems(
     world.add_system<effects_system>(ecs::tick_stage::before_engine);
     world.add_system<class_ability_system>(ecs::tick_stage::before_engine);
     world.add_system<humanoid_reaction_system>(ecs::tick_stage::before_engine, assets);
+    world.add_system<body_orders_system>(ecs::tick_stage::before_engine);
     world.add_system<dodge_system>(ecs::tick_stage::before_engine);
     world.add_system<stamina_system>(ecs::tick_stage::before_engine);
     world.add_system<bow_moves_system>(ecs::tick_stage::before_engine, assets);

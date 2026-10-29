@@ -119,7 +119,6 @@ auto humanoid_reaction_system::update(
             }
         }
 
-        world_->get<body_orders_component>(ent) = {};
         state.struck_ = false;
         state.stagger_immunity_left_ = std::max(state.stagger_immunity_left_ - delta_time, 0.0f);
         if (state.stagger_tier_ > 0) {
@@ -273,6 +272,20 @@ auto humanoid_reaction_system::freeze(
     state->freeze_left_  = std::max(state->freeze_left_, seconds);
     state->freeze_fresh_ = true;
     world_->system<ecs::animation_system>().modify_player(fighter).set_time_scale(0.0f);
+}
+
+body_orders_system::body_orders_system(
+    ecs::world& w
+)
+    : world_{&w} {}
+
+// см. docs/ENGINE.md#заказы-телу
+auto body_orders_system::update(
+    float32
+) -> void {
+    world_->for_each<body_orders_component>([](ecs::entity, body_orders_component& orders) {
+        orders = {.action_claim = orders.action_claim};
+    });
 }
 
 humanoid_system::humanoid_system(

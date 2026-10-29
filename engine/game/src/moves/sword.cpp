@@ -102,6 +102,9 @@ auto sword_moves_system::revoke(
     if (auto* tell = world_->try_get<combat_tell_component>(fighter)) {
         *tell = {};
     }
+    if (auto* orders = world_->try_get<body_orders_component>(fighter)) {
+        orders->claim(system_name, false);
+    }
     const auto* state = world_->try_get<sword_moves_component>(fighter);
     if (state == nullptr) {
         return;
@@ -384,10 +387,11 @@ auto sword_moves_system::update(
                 drop_charge_(state);
             }
 
-            const bool locked    = body.is_body_locked();
-            const auto* shield   = world_->try_get<shield_moves_component>(ent);
-            const bool charging_in = shield != nullptr && shield->is_charging();
+            const bool locked      = body.is_body_locked();
+            auto& orders           = world_->get<body_orders_component>(ent);
+            const bool held_elsewhere = orders.held_by_other(system_name);
             const bool attack_held = frame.is_held(input_action::attack);
+            const bool grounded = world_->get<locomotion_component>(ent).get_air_state() == air_state::ground;
 
             const auto begin_strike = [&](strike_kind kind) {
                 state.attack_buffered_ = -1.0f;
@@ -442,10 +446,9 @@ auto sword_moves_system::update(
                 set_action_speed(1.0f);
             }
 
-            const bool strike_allowed = !dodging && !locked && !state.charging_ && !charging_in &&
+            const bool strike_allowed = !dodging && !locked && !state.charging_ && !held_elsewhere &&
                 state.recoil_left_ <= 0.0f && (!state.swinging_ || state.cancel_open_);
-            const bool ability_allowed =
-                strike_allowed && world_->get<locomotion_component>(ent).get_air_state() == air_state::ground;
+            const bool ability_allowed = strike_allowed && grounded;
             // см. docs/ENGINE.md#ресурс-и-откаты
             auto& resources     = world_->system<resource_system>();
             const auto paid_for = [&](float32& buffered, ability_slot slot, float32 cost, float32 wait) {
@@ -523,36 +526,35 @@ auto sword_moves_system::update(
             );
             state.since_swing_seconds_ = state.swinging_ ? 0.0f : state.since_swing_seconds_ + delta_time;
 
-            auto& orders     = world_->get<body_orders_component>(ent);
             orders.stance    = orders.stance || state.charging_;
             orders.striking  = orders.striking || state.swinging_;
-            orders.winding   = orders.winding || state.charging_;
             orders.busy      = orders.busy || state.swinging_ || state.charging_ || state.recoil_left_ > 0.0f;
             orders.committed = orders.committed || state.hit_window_;
+            orders.claim(system_name, state.swinging_ || state.charging_);
 
             const vec3f still{0.0f, 0.0f, 0.0f};
             if (dodging) {
             } else if (state.charging_) {
                 state.attack_facing_ = heading.forward;
-                const float32 pace   = world_->get<locomotion_component>(ent).get_air_state() == air_state::ground
+                const float32 pace   = grounded
                     ? stance_pace(body_tuning, heading.move_dir, heading.forward, heading.right) *
                         tuning_.charge_move_scale
                     : 1.0f;
-                orders.drive = body_drive{
+                orders.offer_drive({
                     .move_input              = heading.moving ? heading.move_dir * pace : still,
                     .acceleration_seconds    = body_tuning.acceleration_seconds,
                     .deceleration_seconds    = body_tuning.deceleration_seconds,
                     .turn_degrees_per_second = body_tuning.guard_turn_degrees_per_second,
                     .facing                  = heading.forward,
-                };
+                });
             } else if (state.swinging_ && state.strike_ == strike_kind::whirl) {
-                orders.drive = body_drive{
+                orders.offer_drive({
                     .move_input = heading.moving ? heading.move_dir * tuning_.whirl_move_scale : still,
                     .acceleration_seconds    = body_tuning.acceleration_seconds,
                     .deceleration_seconds    = body_tuning.deceleration_seconds,
                     .turn_degrees_per_second = body_tuning.attack_turn_degrees_per_second,
                     .facing                  = state.attack_facing_,
-                };
+                });
 
                 if (state.whirl_spin_elapsed_ < 0.0f) {
                     state.swing_seconds_ += delta_time;
@@ -567,13 +569,13 @@ auto sword_moves_system::update(
                     : 0.0f;
                 const float32 move_speed =
                     world_->get<ecs::character_controller_component>(ent).get_move_speed();
-                orders.drive = body_drive{
+                orders.offer_drive({
                     .move_input              = state.attack_facing_ * (lunge / move_speed),
                     .acceleration_seconds    = 0.0f,
                     .deceleration_seconds    = state.lunged_ ? 0.0f : body_tuning.deceleration_seconds,
                     .turn_degrees_per_second = body_tuning.attack_turn_degrees_per_second,
                     .facing                  = state.attack_facing_,
-                };
+                });
 
                 state.swing_seconds_ += delta_time;
                 if (state.lunging_) {

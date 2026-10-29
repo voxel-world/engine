@@ -100,19 +100,44 @@ auto age_input_buffer(float32& seconds_left, float32 delta_time) -> void;
 
 [[nodiscard]] auto turned(const quat& turn, const vec3f& v) -> vec3f;
 
+enum class drive_rank : uint8 {
+    swing,
+    rush,
+    dodge,
+};
+
 struct body_drive final {
     vec3f move_input{0.0f, 0.0f, 0.0f};
     float32 acceleration_seconds    = 0.0f;
     float32 deceleration_seconds    = 0.0f;
     float32 turn_degrees_per_second = 0.0f;
     std::optional<vec3f> facing;
+    drive_rank rank = drive_rank::swing;
 };
 
+// см. docs/ENGINE.md#заказы-телу
 struct body_orders_component final {
+    auto offer_drive(const body_drive& wanted) -> void {
+        if (!drive || drive->rank <= wanted.rank) {
+            drive = wanted;
+        }
+    }
+
+    [[nodiscard]] auto held_by_other(std::string_view by) const -> bool {
+        return !action_claim.empty() && action_claim != by;
+    }
+
+    auto claim(std::string_view by, bool busy) -> void {
+        if (busy && action_claim.empty()) {
+            action_claim = by;
+        } else if (!busy && action_claim == by) {
+            action_claim = {};
+        }
+    }
+
     bool stance    = false;
     bool unslowed  = false;
     bool striking  = false;
-    bool winding   = false;
     bool committed = false;
     bool busy      = false;
     std::optional<body_drive> drive;
@@ -120,6 +145,7 @@ struct body_orders_component final {
     std::optional<quat> tumble;
     vec3f tumble_offset{0.0f, 0.0f, 0.0f};
     float32 lift = 0.0f;
+    std::string_view action_claim;
 };
 
 struct control_heading final {
@@ -343,6 +369,18 @@ private:
     ecs::world* world_;
     asset::asset_storage* assets_;
     reaction_tuning tuning_;
+};
+
+class body_orders_system final {
+public:
+    static constexpr std::string_view system_name = "body_orders";
+
+    explicit body_orders_system(ecs::world& w);
+
+    auto update(float32 delta_time) -> void;
+
+private:
+    ecs::world* world_;
 };
 
 class humanoid_system final {

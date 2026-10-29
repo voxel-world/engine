@@ -42,6 +42,9 @@ auto unarmed_moves_system::revoke(
     if (auto* tell = world_->try_get<combat_tell_component>(fighter)) {
         *tell = {};
     }
+    if (auto* orders = world_->try_get<body_orders_component>(fighter)) {
+        orders->claim(system_name, false);
+    }
     if (!world_->has<unarmed_moves_component>(fighter)) {
         return;
     }
@@ -153,8 +156,9 @@ auto unarmed_moves_system::update(
                 state.attack_buffered_ = -1.0f;
             }
 
+            auto& orders       = world_->get<body_orders_component>(ent);
             const bool allowed = !dodging && !body.is_body_locked() && state.recoil_left_ <= 0.0f &&
-                (!state.swinging_ || state.cancel_open_);
+                !orders.held_by_other(system_name) && (!state.swinging_ || state.cancel_open_);
             if (state.attack_buffered_ >= 0.0f && allowed) {
                 const bool chaining = state.swinging_ ||
                     state.since_swing_seconds_ <= tuning_.chain_reset_seconds;
@@ -176,24 +180,25 @@ auto unarmed_moves_system::update(
             state.since_swing_seconds_ =
                 state.swinging_ ? 0.0f : state.since_swing_seconds_ + delta_time;
 
-            auto& orders     = world_->get<body_orders_component>(ent);
             orders.striking  = orders.striking || state.swinging_;
             orders.busy      = orders.busy || state.swinging_ || state.recoil_left_ > 0.0f;
             orders.committed = orders.committed || state.hit_window_;
+            orders.claim(system_name, state.swinging_);
             if (state.swinging_ && !dodging) {
-                orders.drive = body_drive{
+                orders.offer_drive({
                     .move_input              = {0.0f, 0.0f, 0.0f},
                     .acceleration_seconds    = 0.0f,
                     .deceleration_seconds    = body_tuning.deceleration_seconds,
                     .turn_degrees_per_second = body_tuning.attack_turn_degrees_per_second,
                     .facing                  = state.attack_facing_,
-                };
+                });
                 state.swing_seconds_ += delta_time;
             }
 
             age_input_buffer(state.attack_buffered_, delta_time);
 
             const bool with_left = state.chain_step_ == chain_length;
+            const auto& rig      = world_->get<humanoid_rig_component>(ent);
             const strike_weight weight{
                 .multiplier = tuning_.multiplier,
                 .power      = strike_power::light,
@@ -202,11 +207,11 @@ auto unarmed_moves_system::update(
                 .manner     = strike_manner::blunt,
             };
             strikes.swing(
-                world_->get<humanoid_rig_component>(ent).get_hand_right(), state.hit_window_ && !with_left, state.swing_count_, weight,
+                rig.get_hand_right(), state.hit_window_ && !with_left, state.swing_count_, weight,
                 fist_box_name
             );
             strikes.swing(
-                world_->get<humanoid_rig_component>(ent).get_hand_left(), state.hit_window_ && with_left, state.swing_count_, weight,
+                rig.get_hand_left(), state.hit_window_ && with_left, state.swing_count_, weight,
                 fist_box_name
             );
         }

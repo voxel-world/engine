@@ -158,8 +158,9 @@ auto dodge_system::update(
                 state.buffered_ = bodies.tuning().input_buffer_seconds;
             }
 
-            const bool allowed = !state.dodging_ && !body.is_body_locked() && !world_->get<locomotion_component>(ent).is_committed() &&
-                world_->get<locomotion_component>(ent).get_air_state() == air_state::ground;
+            const auto& moving = world_->get<locomotion_component>(ent);
+            const bool allowed = !state.dodging_ && !body.is_body_locked() && !moving.is_committed() &&
+                moving.get_air_state() == air_state::ground;
             if (state.buffered_ >= 0.0f && allowed && stamina.pay(ent, stamina.tuning().segment)) {
                 state.buffered_ = -1.0f;
                 ++state.count_;
@@ -183,13 +184,14 @@ auto dodge_system::update(
                     world_->get<ecs::character_controller_component>(ent).get_move_speed();
                 const float32 speed =
                     dodge_speed(tuning_, state.kind_, state.elapsed_ + delta_time * 0.5f);
-                orders.drive = body_drive{
+                orders.offer_drive({
                     .move_input              = state.facing_ * (speed / move_speed),
                     .acceleration_seconds    = 0.0f,
                     .deceleration_seconds    = 0.0f,
                     .turn_degrees_per_second = bodies.tuning().attack_turn_degrees_per_second,
                     .facing                  = state.facing_,
-                };
+                    .rank                    = drive_rank::dodge,
+                });
 
                 state.elapsed_ += delta_time;
                 state.ended_        = state.elapsed_ >= dodge_total_seconds(tuning_, state.kind_);

@@ -570,3 +570,44 @@ TEST_CASE("a player still waiting for the ground ignores input", "[game][player]
     REQUIRE(wish.x == 0.0F);
     REQUIRE(wish.z == 0.0F);
 }
+
+// см. docs/ENGINE.md#заказы-телу
+TEST_CASE("a drive order of a higher rank wins the tick, and a claim keeps others out", "[game][body]") {
+    game::body_orders_component orders;
+    orders.offer_drive({.move_input = {1.0F, 0.0F, 0.0F}, .rank = game::drive_rank::dodge});
+    orders.offer_drive({.move_input = {0.0F, 0.0F, 1.0F}, .rank = game::drive_rank::swing});
+    REQUIRE(orders.drive.has_value());
+    CHECK(orders.drive->move_input.x == 1.0F);
+    orders.offer_drive({.move_input = {0.0F, 0.0F, -1.0F}, .rank = game::drive_rank::dodge});
+    CHECK(orders.drive->move_input.z == -1.0F);
+
+    orders.claim("sword", true);
+    CHECK_FALSE(orders.held_by_other("sword"));
+    CHECK(orders.held_by_other("shield"));
+    orders.claim("shield", true);
+    CHECK(orders.action_claim == "sword");
+    orders.claim("shield", false);
+    CHECK(orders.action_claim == "sword");
+    orders.claim("sword", false);
+    CHECK_FALSE(orders.held_by_other("shield"));
+}
+
+TEST_CASE("the orders are cleared every tick, a frozen body too, but a claim stays", "[game][body]") {
+    game_world g;
+    const auto fighter = g.world.system<game::fighter_system>().spawn();
+    g.world.step();
+    g.world.system<game::humanoid_reaction_system>().freeze(fighter, 1.0F);
+    g.world.step();
+    g.world.step();
+    REQUIRE(g.world.get<game::body_status_component>(fighter).is_frozen());
+
+    auto& orders = g.world.get<game::body_orders_component>(fighter);
+    orders.stance = true;
+    orders.lift   = 3.0F;
+    orders.claim("sword", true);
+    g.world.step();
+    const auto& after = g.world.get<game::body_orders_component>(fighter);
+    CHECK_FALSE(after.stance);
+    CHECK(after.lift == 0.0F);
+    CHECK(after.action_claim == "sword");
+}

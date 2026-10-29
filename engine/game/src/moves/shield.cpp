@@ -31,6 +31,9 @@ auto shield_moves_system::revoke(
     ecs::entity fighter
 ) -> void {
     world_->system<combat_system>().unshield(fighter);
+    if (auto* orders = world_->try_get<body_orders_component>(fighter)) {
+        orders->claim(system_name, false);
+    }
     if (!world_->has<shield_moves_component>(fighter)) {
         return;
     }
@@ -109,7 +112,8 @@ auto shield_moves_system::update(
             }
 
             const auto* dodge    = world_->try_get<dodge_component>(ent);
-            const bool on_feet   = !(dodge != nullptr && dodge->is_mid_dodge()) && !world_->get<locomotion_component>(ent).has_leapt() &&
+            const auto& moving   = world_->get<locomotion_component>(ent);
+            const bool on_feet   = !(dodge != nullptr && dodge->is_mid_dodge()) && !moving.has_leapt() &&
                 !body.is_dead();
             const auto* guard    = world_->try_get<guard_component>(ent);
             const bool shield_up = input.get_frame().is_held(input_action::block) && !state.charging_ &&
@@ -132,7 +136,7 @@ auto shield_moves_system::update(
                 }
             }
             const bool may_charge = on_feet && !body.is_body_locked() && !state.charging_ &&
-                !orders.striking && !orders.winding && world_->get<locomotion_component>(ent).get_air_state() == air_state::ground &&
+                !orders.held_by_other(system_name) && moving.get_air_state() == air_state::ground &&
                 plate.is_valid();
             if (state.charge_buffered_ >= 0.0f && may_charge) {
                 state.charge_buffered_ = -1.0f;
@@ -158,13 +162,14 @@ auto shield_moves_system::update(
                 orders.striking  = true;
                 orders.busy      = true;
                 orders.committed = true;
-                orders.drive     = body_drive{
+                orders.offer_drive({
                     .move_input              = state.charge_facing_ * (speed / pace),
                     .acceleration_seconds    = 0.0f,
                     .deceleration_seconds    = 0.0f,
                     .turn_degrees_per_second = bodies.tuning().attack_turn_degrees_per_second,
                     .facing                  = state.charge_facing_,
-                };
+                    .rank                    = drive_rank::rush,
+                });
                 state.charge_elapsed_ += delta_time;
                 state.charging_ = state.charge_elapsed_ < seconds;
             }
@@ -184,8 +189,9 @@ auto shield_moves_system::update(
 
             orders.stance   = orders.stance || shield_up;
             state.guarding_ = combat.hold_guard(
-                ent, shield_up && on_feet && !orders.striking && !orders.winding && !body.is_body_locked()
+                ent, shield_up && on_feet && !orders.held_by_other(system_name) && !body.is_body_locked()
             );
+            orders.claim(system_name, state.charging_);
             machines.modify(ent).set_parameter("block", state.guarding_ ? 1.0f : 0.0f);
         }
     );
