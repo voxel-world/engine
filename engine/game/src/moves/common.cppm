@@ -62,7 +62,7 @@ struct swing_track final {
 
 struct move_context final {
     [[nodiscard]] auto grounded() const -> bool {
-        return moving->get_air_state() == air_state::ground;
+        return moving->air == air_state::ground;
     }
 
     const input_frame* frame = nullptr;

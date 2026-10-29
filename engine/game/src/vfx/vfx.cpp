@@ -348,7 +348,7 @@ auto vfx_system::trail_arrows_(
     }
     world_->for_each<projectile_component, ecs::transform_component>(
         [&](ecs::entity ent, const projectile_component& shot, const ecs::transform_component& placed) {
-            if (shot.is_stuck() || !shot.stuns()) {
+            if (shot.stuck || !shot.stuns()) {
                 return;
             }
             const vec3f at = placed.get_position();
@@ -361,7 +361,7 @@ auto vfx_system::trail_arrows_(
             mark->trail.advance(
                 at, tuning_.stun_trail_spacing, delta_time,
                 [&](const vec3f& point, float32 age) {
-                    play(*stun_trail_, {.position = point, .direction = shot.get_velocity() * -1.0f, .age = age});
+                    play(*stun_trail_, {.position = point, .direction = shot.velocity * -1.0f, .age = age});
                 }
             );
         }
@@ -375,7 +375,7 @@ auto vfx_system::raise_whirl_dust_(
 ) -> void {
     world_->for_each<sword_moves_component, ecs::transform_component>(
         [&](ecs::entity, const sword_moves_component& moves, const ecs::transform_component& placed) {
-            if (moves.get_whirl_phase() == whirl_phase::spinning) {
+            if (moves.whirl_phase == whirl_phase::spinning) {
                 play(
                     *whirl_dust_,
                     {.position = placed.get_position() + vec3f{0.0f, tuning_.feet_lift, 0.0f}, .age = age}
@@ -392,7 +392,7 @@ auto vfx_system::raise_auras_(
     world_->for_each<effects_component, body_status_component, humanoid_rig_component>(
         [&](ecs::entity, const effects_component& held, const body_status_component& status,
             const humanoid_rig_component& body) {
-            if (status.is_dead()) {
+            if (status.dead) {
                 return;
             }
             for (std::size_t kind = 0; kind < auras_.size(); ++kind) {
@@ -444,7 +444,7 @@ auto vfx_system::raise_charge_dust_(
     }
     world_->for_each<shield_moves_component, ecs::transform_component>(
         [&](ecs::entity ent, const shield_moves_component& moves, const ecs::transform_component& placed) {
-            if (!moves.is_charging()) {
+            if (!moves.charging) {
                 return;
             }
             const vec3f feet = placed.get_position() + vec3f{0.0f, tuning_.feet_lift, 0.0f};
@@ -570,7 +570,7 @@ auto vfx_system::shatter_body_(
 auto vfx_system::shatter_fallen_() -> void {
     fallen_.clear();
     world_->for_each<body_status_component>([&](ecs::entity ent, const body_status_component& body) {
-        if (body.is_dead() && !is_shattered(ent)) {
+        if (body.dead && !is_shattered(ent)) {
             fallen_.push_back(ent);
         }
     });
@@ -586,7 +586,7 @@ auto vfx_system::restore_revived_() -> void {
     auto& models = world_->system<ecs::model_system>();
     std::erase_if(shattered_, [&](const shattered_body& gone) {
         const auto* body = world_->try_get<body_status_component>(gone.fighter);
-        if (body != nullptr && body->is_dead()) {
+        if (body != nullptr && body->dead) {
             return false;
         }
         for (const ecs::entity node : gone.hidden) {

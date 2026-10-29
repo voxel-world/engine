@@ -84,7 +84,7 @@ auto projectile_system::counts_(
         return false;
     }
     const auto* fighter = world_->try_get<body_status_component>(holder);
-    return fighter == nullptr || !fighter->is_dead();
+    return fighter == nullptr || !fighter->dead;
 }
 
 // см. docs/ENGINE.md#касания
@@ -164,12 +164,12 @@ auto projectile_system::launch(
     }
 
     projectile_component flying;
-    flying.owner_          = shot.owner;
-    flying.weight_         = shot.weight;
-    flying.velocity_       = shot.velocity;
-    flying.leaves_         = shot.leaves;
-    flying.keep_in_ground_ = shot.keep_in_ground;
-    flying.keep_in_body_   = shot.keep_in_body;
+    flying.owner          = shot.owner;
+    flying.weight         = shot.weight;
+    flying.velocity       = shot.velocity;
+    flying.leaves         = shot.leaves;
+    flying.keep_in_ground = shot.keep_in_ground;
+    flying.keep_in_body   = shot.keep_in_body;
     world_->modify(ent).with<projectile_component>(std::move(flying));
 
     ++launched_count_;
@@ -179,8 +179,8 @@ auto projectile_system::launch(
 auto projectile_system::fly_(
     ecs::entity ent, projectile_component& shot, float32 delta_time
 ) -> void {
-    shot.age_seconds_ += delta_time;
-    if (shot.age_seconds_ > tuning_.flight_seconds) {
+    shot.age_seconds += delta_time;
+    if (shot.age_seconds > tuning_.flight_seconds) {
         drop_(ent);
         return;
     }
@@ -188,31 +188,31 @@ auto projectile_system::fly_(
 
     const float32 gravity =
         world_->system<ecs::physics_system>().get_gravity() * tuning_.gravity_scale;
-    shot.velocity_.y += gravity * delta_time;
+    shot.velocity.y += gravity * delta_time;
 
-    const float32 speed = math::length(shot.velocity_);
+    const float32 speed = math::length(shot.velocity);
     if (speed <= math::epsilon) {
         return;
     }
-    const vec3f heading = shot.velocity_ / speed;
+    const vec3f heading = shot.velocity / speed;
     const float32 tip   = tip_reach(world_->get<ecs::model_component>(ent));
 
     const vec3f from = world_->get<ecs::transform_component>(ent).get_position();
-    const vec3f to   = from + shot.velocity_ * delta_time;
+    const vec3f to   = from + shot.velocity * delta_time;
 
     // см. docs/ENGINE.md#касания
     std::optional<flying_head> head;
     if (const auto box = dealing_box(*world_, ent)) {
         head = flying_head{.box = *box, .travel = speed * delta_time};
     }
-    auto hit = first_hit_(from, to + heading * tip, shot.owner_, head ? &*head : nullptr);
+    auto hit = first_hit_(from, to + heading * tip, shot.owner, head ? &*head : nullptr);
     if (hit) {
         hit->projectile = ent;
-        hit->velocity   = shot.velocity_;
-        hit->multiplier = shot.weight_.multiplier;
-        hit->power      = shot.weight_.power;
-        hit->root_seconds = shot.weight_.root_seconds;
-        hit->stun_seconds = shot.weight_.stun_seconds;
+        hit->velocity   = shot.velocity;
+        hit->multiplier = shot.weight.multiplier;
+        hit->power      = shot.weight.power;
+        hit->root_seconds = shot.weight.root_seconds;
+        hit->stun_seconds = shot.weight.stun_seconds;
         world_->system<ecs::transform_system>()
             .modify(ent)
             .set_position(hit->point - heading * (tip - tuning_.sink_units))
@@ -230,20 +230,20 @@ auto projectile_system::fly_(
 auto projectile_system::stick_(
     ecs::entity ent, projectile_component& shot, const projectile_hit& hit
 ) -> void {
-    shot.stuck_       = true;
-    shot.stuck_in_    = hit.target;
-    shot.velocity_    = {0.0f, 0.0f, 0.0f};
-    shot.age_seconds_ = 0.0f;
+    shot.stuck       = true;
+    shot.stuck_in    = hit.target;
+    shot.velocity    = {0.0f, 0.0f, 0.0f};
+    shot.age_seconds = 0.0f;
     if (hit.target.is_valid()) {
         ++entity_hit_count_;
     }
     world_->post_tick_event(hit);
 
     // см. docs/ENGINE.md#стрела-остаётся
-    const float32 keep = hit.target.is_valid() ? shot.keep_in_body_ : shot.keep_in_ground_;
+    const float32 keep = hit.target.is_valid() ? shot.keep_in_body : shot.keep_in_ground;
     auto& dice         = world_->system<dice_system>().dice_for(dice_stream::projectile);
-    shot.kept_         = shot.leaves_ && keep > 0.0f && dice.chance(keep);
-    if (!shot.kept_) {
+    shot.kept         = shot.leaves && keep > 0.0f && dice.chance(keep);
+    if (!shot.kept) {
         break_(ent, hit.velocity);
         return;
     }
@@ -252,7 +252,7 @@ auto projectile_system::stick_(
             .projectile = ent,
             .at         = world_->get<ecs::transform_component>(ent).get_position(),
             .cell       = hit.cell,
-            .kind       = *shot.leaves_,
+            .kind       = *shot.leaves,
             .pinned     = true,
         };
         world_->post_tick_event(pinned);
@@ -261,15 +261,15 @@ auto projectile_system::stick_(
 
     // см. docs/ENGINE.md#снаряды
     const bool by_part = hit.part.is_valid() && world_->has<ecs::transform_component>(hit.part);
-    shot.carried_by_   = by_part ? hit.part : hit.target;
+    shot.carried_by   = by_part ? hit.part : hit.target;
 
-    const auto& carrier = world_->get<ecs::transform_component>(shot.carried_by_);
+    const auto& carrier = world_->get<ecs::transform_component>(shot.carried_by);
     const auto& own     = world_->get<ecs::transform_component>(ent);
     const mat4f back    =
         math::inverse_matrix(carrier.get_world_matrix()).value_or(math::identity_matrix());
     const vec3f ahead   = turned(own.get_rotation(), {0.0f, 0.0f, 1.0f});
-    shot.held_at_       = back * own.get_position();
-    shot.held_heading_  = (back * (own.get_position() + ahead)) - shot.held_at_;
+    shot.held_at       = back * own.get_position();
+    shot.held_heading  = (back * (own.get_position() + ahead)) - shot.held_at;
 
     stuck_.push_back(ent);
     while (stuck_.size() > tuning_.stuck_limit) {
@@ -285,30 +285,30 @@ auto projectile_system::stick_(
 auto projectile_system::hold_(
     ecs::entity ent, projectile_component& shot, float32 delta_time
 ) -> void {
-    if (!shot.stuck_in_.is_valid()) {
+    if (!shot.stuck_in.is_valid()) {
         return;
     }
-    shot.age_seconds_ += delta_time;
-    if (shot.age_seconds_ > tuning_.stuck_seconds) {
+    shot.age_seconds += delta_time;
+    if (shot.age_seconds > tuning_.stuck_seconds) {
         let_go_(ent, shot);
         return;
     }
 
-    const bool held = world_->registry().alive(shot.stuck_in_) &&
-        world_->registry().alive(shot.carried_by_);
-    const auto* carrier = held ? world_->try_get<ecs::transform_component>(shot.carried_by_) : nullptr;
-    const auto* body    = held ? world_->try_get<body_status_component>(shot.stuck_in_) : nullptr;
-    if (carrier == nullptr || (body != nullptr && body->is_dead())) {
+    const bool held = world_->registry().alive(shot.stuck_in) &&
+        world_->registry().alive(shot.carried_by);
+    const auto* carrier = held ? world_->try_get<ecs::transform_component>(shot.carried_by) : nullptr;
+    const auto* body    = held ? world_->try_get<body_status_component>(shot.stuck_in) : nullptr;
+    if (carrier == nullptr || (body != nullptr && body->dead)) {
         let_go_(ent, shot);
         return;
     }
 
     const mat4f& placing = carrier->get_world_matrix();
-    const vec3f at       = placing * shot.held_at_;
+    const vec3f at       = placing * shot.held_at;
     world_->system<ecs::transform_system>()
         .modify(ent)
         .set_position(at)
-        .set_rotation(facing_along((placing * (shot.held_at_ + shot.held_heading_)) - at));
+        .set_rotation(facing_along((placing * (shot.held_at + shot.held_heading)) - at));
 }
 
 auto projectile_system::drop_(
@@ -321,11 +321,11 @@ auto projectile_system::drop_(
 auto projectile_system::let_go_(
     ecs::entity ent, const projectile_component& shot
 ) -> void {
-    if (shot.kept_ && shot.leaves_) {
+    if (shot.kept && shot.leaves) {
         const projectile_kept fallen{
             .projectile = ent,
             .at         = world_->get<ecs::transform_component>(ent).get_position(),
-            .kind       = *shot.leaves_,
+            .kind       = *shot.leaves,
         };
         world_->post_tick_event(fallen);
     }
@@ -353,11 +353,11 @@ auto projectile_system::update(
 ) -> void {
     flying_count_ = 0;
 
-    world_->for_each<ecs::edit<projectile_component>>([&](ecs::entity ent, projectile_component& shot) {
+    world_->registry().for_each<projectile_component>([&](ecs::entity ent, projectile_component& shot) {
         if (std::ranges::contains(dropped_, ent)) {
             return;
         }
-        if (shot.stuck_) {
+        if (shot.stuck) {
             hold_(ent, shot, delta_time);
         } else {
             fly_(ent, shot, delta_time);

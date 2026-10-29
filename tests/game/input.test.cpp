@@ -247,13 +247,13 @@ TEST_CASE("the local frame reaches the controlled entity each tick", "[game][inp
     input.mapper().key(keys::W, true);
     g.world.step();
 
-    const auto& frame = g.world.get<game::control_component>(ent).get_frame();
+    const auto& frame = g.world.get<game::control_component>(ent).frame;
     REQUIRE(frame.move_forward == 1.0F);
 
     input.mapper().key(keys::W, false);
     g.world.step();
 
-    REQUIRE(g.world.get<game::control_component>(ent).get_frame().move_forward == 0.0F);
+    REQUIRE(g.world.get<game::control_component>(ent).frame.move_forward == 0.0F);
 }
 
 TEST_CASE("only the locally controlled body views the world", "[game][input]") {
@@ -303,7 +303,7 @@ TEST_CASE("the length of a hold is counted while it lasts and kept for the relea
 
     input.mapper().button(mouse::buttons::RIGHT, false);
     g.world.step();
-    REQUIRE(g.world.get<game::control_component>(ent).get_frame().was_released(
+    REQUIRE(g.world.get<game::control_component>(ent).frame.was_released(
         game::input_action::block
     ));
     REQUIRE(held_for() == 45);
@@ -324,7 +324,7 @@ TEST_CASE("a tap has no length", "[game][input]") {
     g.world.step();
 
     const auto& state = g.world.get<game::control_component>(ent);
-    REQUIRE(state.get_frame().was_released(game::input_action::ability_1));
+    REQUIRE(state.frame.was_released(game::input_action::ability_1));
     REQUIRE(state.hold_ticks(game::input_action::ability_1) == 0);
 }
 
@@ -342,12 +342,12 @@ TEST_CASE("a frame that is not renewed keeps what is held and drops its edges", 
 
     g.world.step();
     const auto& state = g.world.get<game::control_component>(remote);
-    REQUIRE(state.get_frame().was_pressed(game::input_action::block));
+    REQUIRE(state.frame.was_pressed(game::input_action::block));
 
     run_ticks(g, 15);
-    REQUIRE_FALSE(state.get_frame().was_pressed(game::input_action::block));
-    REQUIRE(state.get_frame().is_held(game::input_action::block));
-    REQUIRE(state.get_frame().move_forward == 1.0F);
+    REQUIRE_FALSE(state.frame.was_pressed(game::input_action::block));
+    REQUIRE(state.frame.is_held(game::input_action::block));
+    REQUIRE(state.frame.move_forward == 1.0F);
     REQUIRE(state.hold_ticks(game::input_action::block) == 15);
 }
 
@@ -362,7 +362,7 @@ TEST_CASE("a submitted frame drives an entity that is not local", "[game][input]
     input.submit(remote, frame);
     g.world.step();
 
-    REQUIRE(g.world.get<game::control_component>(remote).get_frame().move_right == 1.0F);
+    REQUIRE(g.world.get<game::control_component>(remote).frame.move_right == 1.0F);
 }
 
 // см. docs/ENGINE.md#кадр-ввода
@@ -379,11 +379,11 @@ TEST_CASE("a frame numbered for a later tick waits for that tick", "[game][input
 
     const auto& state = g.world.get<game::control_component>(remote);
     run_ticks(g, 2);
-    REQUIRE(state.get_frame().move_right == 0.0F);
+    REQUIRE(state.frame.move_right == 0.0F);
 
     g.world.step();
-    REQUIRE(state.get_frame().move_right == 1.0F);
-    REQUIRE(state.get_frame().tick == 3);
+    REQUIRE(state.frame.move_right == 1.0F);
+    REQUIRE(state.frame.tick == 3);
 }
 
 TEST_CASE("frames that came late are applied together on the next tick", "[game][input]") {
@@ -407,7 +407,7 @@ TEST_CASE("frames that came late are applied together on the next tick", "[game]
     input.submit(remote, blocked);
 
     g.world.step();
-    const auto& frame = g.world.get<game::control_component>(remote).get_frame();
+    const auto& frame = g.world.get<game::control_component>(remote).frame;
     REQUIRE(frame.tick == 6);
     REQUIRE(frame.was_pressed(game::input_action::jump));
     REQUIRE(frame.was_released(game::input_action::jump));
@@ -428,7 +428,7 @@ TEST_CASE("the mapper carries the aim origin and the focus into the frame", "[ga
     input.mapper().focus_on(target);
     g.world.step();
 
-    const auto& frame = g.world.get<game::control_component>(ent).get_frame();
+    const auto& frame = g.world.get<game::control_component>(ent).frame;
     REQUIRE(frame.tick == g.world.tick_count());
     REQUIRE(frame.aim_origin == vec3f{1.0F, 2.0F, 3.0F});
     REQUIRE(frame.focus == target);

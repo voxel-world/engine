@@ -16,7 +16,7 @@ auto impact_system::shake_of(
     ecs::entity fighter
 ) const -> float32 {
     const auto* felt = world_->try_get<impact_component>(fighter);
-    return felt != nullptr ? felt->shake_ * tuning_.shake_distance : 0.0f;
+    return felt != nullptr ? felt->shake * tuning_.shake_distance : 0.0f;
 }
 
 auto impact_system::felt_by_(
@@ -28,7 +28,7 @@ auto impact_system::felt_by_(
     if (!world_->has<impact_component>(fighter)) {
         world_->modify(fighter).with<impact_component>();
     }
-    return world_->try_edit<impact_component>(fighter);
+    return world_->registry().try_get<impact_component>(fighter);
 }
 
 auto impact_system::show_(
@@ -70,10 +70,10 @@ auto impact_system::update(
 
         if (auto* felt = felt_by_(outcome.target)) {
             if (outcome.damage > 0) {
-                felt->flash_seconds_ = tuning_.flash_seconds;
-                felt->flash_left_    = tuning_.flash_seconds;
-                felt->flash_color_   = tuning_.flash_color;
-                felt->flashing_      = true;
+                felt->flash_seconds = tuning_.flash_seconds;
+                felt->flash_left    = tuning_.flash_seconds;
+                felt->flash_color   = tuning_.flash_color;
+                felt->flashing      = true;
             }
 
             const auto* own   = world_->try_get<ecs::transform_component>(outcome.attacker);
@@ -82,40 +82,40 @@ auto impact_system::update(
                 vec3f away = their->get_position() - own->get_position();
                 away.y     = 0.0f;
                 if (math::length(away) > math::epsilon) {
-                    felt->pending_push_ = math::normalize(away) * outcome.push;
+                    felt->pending_push = math::normalize(away) * outcome.push;
                 }
             }
             if (jolts) {
-                felt->shake_ = 1.0f;
+                felt->shake = 1.0f;
             }
         }
         if (jolts) {
             if (auto* dealt = felt_by_(outcome.attacker)) {
-                dealt->shake_ = 1.0f;
+                dealt->shake = 1.0f;
             }
         }
     }
 
     flashes_.clear();
     pushes_.clear();
-    world_->for_each<ecs::edit<impact_component>, body_status_component>(
+    world_->registry().for_each<impact_component, body_status_component>(
         [&](ecs::entity ent, impact_component& felt, const body_status_component& body) {
-            if (felt.flashing_) {
-                flashes_.push_back({ent, felt.flash_color_, felt.get_flash_strength()});
-                felt.flashing_ = felt.flash_left_ > 0.0f;
-                felt.flash_left_ -= delta_time;
+            if (felt.flashing) {
+                flashes_.push_back({ent, felt.flash_color, felt.get_flash_strength()});
+                felt.flashing = felt.flash_left > 0.0f;
+                felt.flash_left -= delta_time;
             }
 
-            const bool pushed = math::length(felt.pending_push_) > math::epsilon;
-            if (pushed && body.get_freeze_seconds_left() <= 0.0f) {
-                pushes_.push_back({ent, felt.pending_push_});
-                felt.pending_push_ = {0.0f, 0.0f, 0.0f};
-                ++felt.pushes_;
+            const bool pushed = math::length(felt.pending_push) > math::epsilon;
+            if (pushed && body.freeze_left <= 0.0f) {
+                pushes_.push_back({ent, felt.pending_push});
+                felt.pending_push = {0.0f, 0.0f, 0.0f};
+                ++felt.pushes;
             }
 
-            if (felt.shake_ > 0.0f) {
-                felt.shake_ = tuning_.shake_seconds > 0.0f
-                    ? std::max(felt.shake_ - delta_time / tuning_.shake_seconds, 0.0f)
+            if (felt.shake > 0.0f) {
+                felt.shake = tuning_.shake_seconds > 0.0f
+                    ? std::max(felt.shake - delta_time / tuning_.shake_seconds, 0.0f)
                     : 0.0f;
             }
         }

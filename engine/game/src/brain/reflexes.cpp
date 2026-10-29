@@ -23,7 +23,7 @@ auto brain_context::choose_skill(
     const auto* self            = place_of(ent);
     const auto* target          = place_of(mind.sight.target);
     if (profile.skills.empty() || mind.reflex.skill_wait > 0.0f || self == nullptr || target == nullptr ||
-        !mind.sight.sees || world_->get<body_status_component>(ent).is_body_locked()) {
+        !mind.sight.sees || world_->get<body_status_component>(ent).body_locked) {
         return;
     }
     const ability_states held = abilities_of(*world_, ent);
@@ -55,7 +55,7 @@ auto brain_context::choose_skill(
         std::optional<ability_slot> slot;
         if (dodges) {
             const auto& stamina = world_->system<stamina_system>();
-            if (dodge == nullptr || dodge->is_mid_dodge() || !stamina.can_pay(ent, stamina.tuning().segment) ||
+            if (dodge == nullptr || dodge->dodging || !stamina.can_pay(ent, stamina.tuning().segment) ||
                 mind.reflex.dodge_rest_left > 0.0f) {
                 continue;
             }
@@ -109,7 +109,7 @@ auto brain_context::choose_skill(
             }
             case skill_cue::target_guarding: {
                 const auto* guard = world_->try_get<guard_component>(target->fighter);
-                holds = guard != nullptr && guard->is_raised() && away <= skill.most_range;
+                holds = guard != nullptr && guard->raised && away <= skill.most_range;
                 break;
             }
             case skill_cue::enemy_close: {

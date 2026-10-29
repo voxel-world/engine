@@ -52,7 +52,7 @@ auto abilities_of(
         if (!one.held) {
             continue;
         }
-        one.affordable = held == nullptr || one.cost <= 0.0f || held->get_value() >= one.cost;
+        one.affordable = held == nullptr || one.cost <= 0.0f || held->value >= one.cost;
         if (waits != nullptr) {
             const auto slot  = static_cast<ability_slot>(index);
             one.seconds_left = waits->get_seconds_left(slot);

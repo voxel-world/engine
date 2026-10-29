@@ -136,25 +136,25 @@ auto strike_system::fit(
         return;
     }
     strike_component state;
-    state.owner_ = owner;
+    state.owner = owner;
     world_->modify(weapon).with<strike_component>(std::move(state));
 }
 
 auto strike_system::swing(
     ecs::entity weapon, bool open, uint32 swing, const strike_weight& weight, std::string_view box
 ) -> void {
-    auto* state = world_->try_edit<strike_component>(weapon);
+    auto* state = world_->registry().try_get<strike_component>(weapon);
     if (state == nullptr) {
         return;
     }
-    if (state->swing_ != swing || state->box_ != box) {
-        state->swing_ = swing;
-        state->box_   = box;
-        state->touched_.clear();
-        state->swept_ = false;
+    if (state->swing != swing || state->box != box) {
+        state->swing = swing;
+        state->box   = box;
+        state->touched.clear();
+        state->swept = false;
     }
-    state->open_   = open;
-    state->weight_ = weight;
+    state->open   = open;
+    state->weight = weight;
 }
 
 auto strike_system::box_of(
@@ -164,7 +164,7 @@ auto strike_system::box_of(
     if (state == nullptr) {
         return std::nullopt;
     }
-    const auto box = dealing_box(*world_, weapon, state->box_);
+    const auto box = dealing_box(*world_, weapon, state->box);
     return box ? std::optional{grown(*box, tuning_.padding)} : std::nullopt;
 }
 
@@ -172,7 +172,7 @@ auto strike_system::box_of(
 auto strike_system::sweep_(
     ecs::entity weapon, strike_component& state, const physics::oriented_box& now
 ) -> void {
-    const physics::oriented_box before = state.swept_ ? state.swept_from_ : now;
+    const physics::oriented_box before = state.swept ? state.swept_from : now;
     const auto was            = corners_of(before);
     const auto is             = corners_of(now);
 
@@ -213,8 +213,8 @@ auto strike_system::sweep_(
         for (const ecs::entity part : candidates_) {
             const auto* box = world_->try_get<hurtbox_component>(part);
             if (box == nullptr || box->get_zone() == body_zone::shield ||
-                box->get_owner() == state.owner_ ||
-                std::ranges::find(state.touched_, box->get_owner()) != state.touched_.end()) {
+                box->get_owner() == state.owner ||
+                std::ranges::find(state.touched, box->get_owner()) != state.touched.end()) {
                 continue;
             }
 
@@ -227,23 +227,23 @@ auto strike_system::sweep_(
                 continue;
             }
 
-            state.touched_.push_back(box->get_owner());
-            ++state.touch_count_;
-            state.last_zone_ = box->get_zone();
+            state.touched.push_back(box->get_owner());
+            ++state.touch_count;
+            state.last_zone = box->get_zone();
             const strike_touch touch{
-                .striker    = state.owner_,
+                .striker    = state.owner,
                 .weapon     = weapon,
                 .target     = box->get_owner(),
                 .part       = part,
                 .zone       = box->get_zone(),
                 .point      = closest_point(*met, blade.center),
-                .multiplier = state.weight_.multiplier,
-                .power      = state.weight_.power,
-                .push       = state.weight_.push,
-                .recoils    = state.weight_.recoils,
-                .unarmed    = state.weight_.unarmed,
-                .stun_seconds = state.weight_.stun_seconds,
-                .manner     = state.weight_.manner,
+                .multiplier = state.weight.multiplier,
+                .power      = state.weight.power,
+                .push       = state.weight.push,
+                .recoils    = state.weight.recoils,
+                .unarmed    = state.weight.unarmed,
+                .stun_seconds = state.weight.stun_seconds,
+                .manner     = state.weight.manner,
                 .travel     = now.center - before.center,
             };
             world_->post_tick_event(touch);
@@ -252,9 +252,9 @@ auto strike_system::sweep_(
 }
 
 auto strike_system::update(float32) -> void {
-    world_->for_each<ecs::edit<strike_component>>([&](ecs::entity weapon, strike_component& state) {
-        if (!state.open_) {
-            state.swept_ = false;
+    world_->registry().for_each<strike_component>([&](ecs::entity weapon, strike_component& state) {
+        if (!state.open) {
+            state.swept = false;
             return;
         }
         const auto now = box_of(weapon);
@@ -262,8 +262,8 @@ auto strike_system::update(float32) -> void {
             return;
         }
         sweep_(weapon, state, *now);
-        state.swept_from_ = *now;
-        state.swept_      = true;
+        state.swept_from = *now;
+        state.swept      = true;
     });
 }
 

@@ -51,15 +51,15 @@ auto read_combat_panel(
 ) -> combat_panel {
     combat_panel made;
     if (const auto* vigor = w.try_get<health_component>(fighter)) {
-        made.health     = vigor->get_health();
-        made.max_health = vigor->get_max_health();
+        made.health     = vigor->health;
+        made.max_health = vigor->max_health;
     }
 
     const auto* held = w.try_get<resource_component>(fighter);
     if (held != nullptr) {
-        made.resource       = held->get_kind();
-        made.resource_value = held->get_value();
-        made.resource_max   = held->get_max();
+        made.resource       = held->kind;
+        made.resource_value = held->value;
+        made.resource_max   = held->max;
     }
 
     const ability_states states = abilities_of(w, fighter);
@@ -79,16 +79,16 @@ auto read_combat_panel(
     }
 
     const auto* kit = w.try_get<fighter_component>(fighter);
-    if (kit != nullptr && kit->get_loadout() == loadout::bow) {
+    if (kit != nullptr && kit->loadout == loadout::bow) {
         made.arrows = w.system<bow_moves_system>().arrows_left(fighter);
         if (const auto* bow_state = w.try_get<bow_moves_component>(fighter)) {
-            made.arrows_short = bow_state->get_dry_seconds_left() > 0.0f;
+            made.arrows_short = bow_state->dry_seconds > 0.0f;
         }
     }
 
     if (const auto* outfit = w.try_get<outfit_component>(fighter)) {
         const item_catalog& items = w.resource<item_catalog>();
-        made.pockets_open         = outfit->get_open_pockets();
+        made.pockets_open         = outfit->open_pockets;
         for (std::size_t index = 0; index < outfit_component::pocket_count; ++index) {
             if (const auto& held = outfit->get_pocket(index)) {
                 made.pockets[index] = {.kind = &items.kind(held->kind), .made = *held};
@@ -101,14 +101,14 @@ auto read_combat_panel(
         made.stamina_segments        = tuning.segments;
         if (tuning.segment > 0.0f) {
             const auto most = static_cast<float32>(tuning.segments);
-            made.stamina    = std::clamp(stamina->get_stamina() / tuning.segment, 0.0f, most);
+            made.stamina    = std::clamp(stamina->stamina / tuning.segment, 0.0f, most);
         }
     }
     const auto* own = w.try_get<guard_component>(fighter);
-    if (own != nullptr && own->get_max_durability() > 0.0f) {
-        made.guard_share  = std::clamp(own->get_durability() / own->get_max_durability(), 0.0f, 1.0f);
-        made.guard_broken = own->is_broken();
-        made.guard_shown  = own->is_raised() || own->is_broken() || made.guard_share < 1.0f;
+    if (own != nullptr && own->max_durability > 0.0f) {
+        made.guard_share  = std::clamp(own->durability / own->max_durability, 0.0f, 1.0f);
+        made.guard_broken = own->broken;
+        made.guard_shown  = own->raised || own->broken || made.guard_share < 1.0f;
     }
     if (const auto* running = w.try_get<effects_component>(fighter)) {
         for (std::size_t index = 0; index < effect_kind_count; ++index) {
@@ -126,7 +126,7 @@ auto read_creature_marks(
     w.for_each<health_component, body_status_component, ecs::transform_component>(
         [&](ecs::entity ent, const health_component& vigor, const body_status_component& body,
             const ecs::transform_component& placed) {
-            if (body.is_dead() || vigor.is_spent() || vigor.get_max_health() <= 0) {
+            if (body.dead || vigor.is_spent() || vigor.max_health <= 0) {
                 return;
             }
             creature_mark made;
@@ -136,12 +136,12 @@ auto read_creature_marks(
             made.is_ally        = side != nullptr && watcher != nullptr &&
                 side->get_faction() == watcher->get_faction();
             made.health_share =
-                static_cast<float32>(vigor.get_health()) / static_cast<float32>(vigor.get_max_health());
+                static_cast<float32>(vigor.health) / static_cast<float32>(vigor.max_health);
 
             const auto* guard = w.try_get<guard_component>(ent);
-            if (guard != nullptr && guard->get_max_durability() > 0.0f) {
-                made.guard_broken = guard->is_broken();
-                made.guard_share  = std::clamp(guard->get_durability() / guard->get_max_durability(), 0.0f, 1.0f);
+            if (guard != nullptr && guard->max_durability > 0.0f) {
+                made.guard_broken = guard->broken;
+                made.guard_share  = std::clamp(guard->durability / guard->max_durability, 0.0f, 1.0f);
                 made.has_guard    = made.guard_broken || made.guard_share < 1.0f;
             }
             made.stunned = w.system<effects_system>().is_held_still(ent);
@@ -224,7 +224,7 @@ auto read_inventory(
     for (std::size_t index = 0; index < item_slot_count; ++index) {
         made.worn[index] = entry(outfit->get_worn(static_cast<item_slot>(index)));
     }
-    made.pockets_open = outfit->get_open_pockets();
+    made.pockets_open = outfit->open_pockets;
     for (std::size_t index = 0; index < outfit_component::pocket_count; ++index) {
         made.pockets[index] = entry(outfit->get_pocket(index));
     }
@@ -235,24 +235,24 @@ auto read_inventory(
     }
     if (const auto* held = chest.is_valid() ? w.try_get<chest_component>(chest) : nullptr) {
         made.chest_shown = true;
-        const auto contents = held->get_contents();
+        const auto contents = held->contents;
         for (std::size_t index = 0; index < contents.size(); ++index) {
             made.chest[index] = entry(contents[index]);
         }
     }
 
     made.is_open  = true;
-    made.load     = outfit->get_load();
-    made.capacity = outfit->get_capacity();
+    made.load     = outfit->load;
+    made.capacity = outfit->capacity;
     made.loaded_from = w.resource<character_rules>().loaded_from;
-    made.pace     = outfit->get_pace();
-    made.vitality = outfit->get_vitality();
+    made.pace     = outfit->pace;
+    made.vitality = outfit->vitality;
     if (const auto* own = w.try_get<class_component>(fighter)) {
-        made.attribute = w.system<fighter_system>().classes().get(own->get_kind()).gear.attribute;
+        made.attribute = w.system<fighter_system>().classes().get(own->kind).gear.attribute;
     }
     if (const auto* vigor = w.try_get<health_component>(fighter)) {
-        made.health     = vigor->get_health();
-        made.max_health = vigor->get_max_health();
+        made.health     = vigor->health;
+        made.max_health = vigor->max_health;
     }
     if (const auto* stats = w.try_get<combat_stats_component>(fighter)) {
         made.damage         = stats->weapon_damage;
@@ -309,11 +309,11 @@ auto read_pickup_hint(
         return hint;
     }
     const auto& outfit = w.system<outfit_system>();
-    hint.thing         = {.kind = &w.resource<item_catalog>().kind(lying->get_thing().kind), .made = lying->get_thing()};
-    hint.fits          = outfit.room_for(viewer, lying->get_thing()) > 0;
+    hint.thing         = {.kind = &w.resource<item_catalog>().kind(lying->thing.kind), .made = lying->thing};
+    hint.fits          = outfit.room_for(viewer, lying->thing) > 0;
     hint.shown         = true;
     if (const auto* own = w.try_get<class_component>(viewer)) {
-        hint.attribute = w.system<fighter_system>().classes().get(own->get_kind()).gear.attribute;
+        hint.attribute = w.system<fighter_system>().classes().get(own->kind).gear.attribute;
     }
     return hint;
 }

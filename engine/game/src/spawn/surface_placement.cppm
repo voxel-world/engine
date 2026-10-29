@@ -11,20 +11,11 @@ export namespace vw::game {
 class surface_placement_system;
 
 struct surface_placement_component final {
-    [[nodiscard]] auto get_world_xz() const -> const vec2f& {
-        return world_xz_;
-    }
+    using written_by = surface_placement_system;
 
-    [[nodiscard]] auto get_clearance_voxels() const -> float32 {
-        return clearance_voxels_;
-    }
-
-private:
-    friend class surface_placement_system;
-
-    vec2f world_xz_{0.0f, 0.0f};
-    float32 clearance_voxels_ = 0.0f;
-    bool seats_               = false;
+    vec2f world_xz{0.0f, 0.0f};
+    float32 clearance_voxels = 0.0f;
+    bool seats               = false;
 };
 
 class surface_placement_system final {

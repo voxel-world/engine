@@ -14,24 +14,15 @@ export namespace vw::game {
 class chest_system;
 
 struct chest_component final {
+    using written_by = chest_system;
+
     static constexpr std::size_t slots = 8;
 
-    [[nodiscard]] auto get_contents() const -> std::span<const std::optional<item>> {
-        return contents_;
-    }
-
-    [[nodiscard]] auto is_open() const -> bool {
-        return opened_;
-    }
-
-private:
-    friend class chest_system;
-
-    std::array<std::optional<item>, slots> contents_{};
-    std::string kind_;
-    uint32 tier_ = 1;
-    bool opened_ = false;
-    bool rolled_ = false;
+    std::array<std::optional<item>, slots> contents{};
+    std::string kind;
+    uint32 tier = 1;
+    bool opened = false;
+    bool rolled = false;
 };
 
 struct tick_chest_open final {

@@ -166,8 +166,8 @@ TEST_CASE("an arrow flies in an arc: steady ahead, faster and faster down", "[ga
     REQUIRE(100.0F - landed.y == Catch::Approx(-pull * 0.5F).epsilon(0.08));
 
     const auto& flying = r.world.get<game::projectile_component>(shot);
-    REQUIRE_FALSE(flying.is_stuck());
-    REQUIRE(flying.get_velocity().y == Catch::Approx(pull).epsilon(0.03));
+    REQUIRE_FALSE(flying.stuck);
+    REQUIRE(flying.velocity.y == Catch::Approx(pull).epsilon(0.03));
     REQUIRE(r.shots().get_flying_count() == 1);
 }
 
@@ -181,8 +181,8 @@ TEST_CASE("an arrow sticks in the first voxel on its way and stays there", "[gam
     r.run_for(1.0F);
 
     const auto& stuck = r.world.get<game::projectile_component>(shot);
-    REQUIRE(stuck.is_stuck());
-    REQUIRE_FALSE(stuck.get_stuck_in().is_valid());
+    REQUIRE(stuck.stuck);
+    REQUIRE_FALSE(stuck.stuck_in.is_valid());
     REQUIRE(r.at(shot).x > 185.0F);
     REQUIRE(r.at(shot).x < 197.0F);
 
@@ -191,7 +191,7 @@ TEST_CASE("an arrow sticks in the first voxel on its way and stays there", "[gam
     REQUIRE_FALSE(r.seen.front().target.is_valid());
     REQUIRE(r.seen.front().velocity.x == Catch::Approx(600.0F));
     REQUIRE(r.shots().get_entity_hit_count() == 0);
-    REQUIRE(stuck.is_kept());
+    REQUIRE(stuck.kept);
     REQUIRE(r.shots().get_stuck_count() == 0);
 
     const vec3f rested = r.at(shot);
@@ -210,8 +210,8 @@ TEST_CASE("an arrow in a body is reported with its owner and travels with the bo
     r.run_for(0.6F);
 
     const auto& stuck = r.world.get<game::projectile_component>(shot);
-    REQUIRE(stuck.is_stuck());
-    REQUIRE(stuck.get_stuck_in() == body);
+    REQUIRE(stuck.stuck);
+    REQUIRE(stuck.stuck_in == body);
     REQUIRE(r.seen.size() == 1);
     REQUIRE(r.seen.front().target == body);
     REQUIRE(r.seen.front().owner == archer);
@@ -242,7 +242,7 @@ TEST_CASE("an arrow passes through whoever loosed it, held things included", "[g
     const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 400.0F}, archer);
     r.run_for(1.0F);
 
-    REQUIRE(r.world.get<game::projectile_component>(shot).is_stuck());
+    REQUIRE(r.world.get<game::projectile_component>(shot).stuck);
     REQUIRE(r.seen.size() == 1);
     REQUIRE_FALSE(r.seen.front().target.is_valid());
     REQUIRE(r.seen.front().point.z == Catch::Approx(196.0F).margin(0.01F));
@@ -307,7 +307,7 @@ TEST_CASE("an arrow kept in a body falls out of it after a while", "[game][proje
     const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
     r.run_for(0.4F);
     REQUIRE(r.alive(shot));
-    REQUIRE(r.world.get<game::projectile_component>(shot).is_kept());
+    REQUIRE(r.world.get<game::projectile_component>(shot).kept);
     CHECK(r.shots().get_stuck_count() == 1);
 
     std::size_t fell_out = 0;
@@ -388,12 +388,12 @@ TEST_CASE("a stuck arrow has its head inside what it hit, however it is held", "
         const auto straight = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
         r.run_for(1.0F);
 
-        REQUIRE(r.world.get<game::projectile_component>(slanted).is_stuck());
+        REQUIRE(r.world.get<game::projectile_component>(slanted).stuck);
         const vec3f slanted_tip = r.at(slanted) + vec3f{slant, -slant, 0.0F} * length;
         REQUIRE(slanted_tip.y == Catch::Approx(-92.0F - sink * slant).margin(0.1));
         REQUIRE(slanted_tip.x == Catch::Approx(-50.0F + 92.0F + sink * slant).margin(0.1));
 
-        REQUIRE(r.world.get<game::projectile_component>(straight).get_stuck_in() == body);
+        REQUIRE(r.world.get<game::projectile_component>(straight).stuck_in == body);
         REQUIRE(r.at(straight).z + length == Catch::Approx(142.0F + sink).margin(0.1));
     }
 }
@@ -498,9 +498,9 @@ TEST_CASE("an arrow stuck in a part of a body goes where the part goes, not wher
     const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F});
     r.run_for(0.6F);
     const auto& stuck = r.world.get<game::projectile_component>(shot);
-    REQUIRE(stuck.is_stuck());
-    REQUIRE(stuck.get_stuck_in() == body);
-    REQUIRE(stuck.get_carrier() == limb);
+    REQUIRE(stuck.stuck);
+    REQUIRE(stuck.stuck_in == body);
+    REQUIRE(stuck.carried_by == limb);
 
     const vec3f before = r.at(shot);
     r.world.system<ecs::transform_system>()

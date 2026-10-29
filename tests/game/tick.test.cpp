@@ -78,8 +78,8 @@ public:
         const auto& input = world_->get<game::control_component>(fighter_);
         trace_.push_back({
             .hold    = input.hold_ticks(game::input_action::attack),
-            .charges = fighter.sword().get_charge_count(),
-            .heavy   = fighter.sword().get_heavy_strike_count(),
+            .charges = fighter.sword().charge_count,
+            .heavy   = fighter.sword().heavy_strike_count,
         });
     }
 

@@ -97,30 +97,30 @@ struct wardrobe {
 // см. docs/ENGINE.md#числа-из-вещей
 TEST_CASE("a bare body has the health of its own vitality and no armour", "[game][outfit]") {
     wardrobe stand;
-    CHECK(stand.view().vigor().get_max_health() == 60);
-    CHECK(stand.view().vigor().get_health() == 60);
+    CHECK(stand.view().vigor().max_health == 60);
+    CHECK(stand.view().vigor().health == 60);
     CHECK(stand.stats().armor == 0.0F);
     CHECK(stand.stats().weapon_damage == 0.0F);
     CHECK(stand.stats().crit_chance == Catch::Approx(0.05F));
-    CHECK(stand.worn().get_pace() == 1.0F);
-    CHECK(stand.view().kit().get_loadout() == game::loadout::unarmed);
+    CHECK(stand.worn().pace == 1.0F);
+    CHECK(stand.view().kit().loadout == game::loadout::unarmed);
 }
 
 TEST_CASE("a class starts with its kit worn", "[game][outfit]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, class_named("warrior"));
 
-    CHECK(stand.view().kit().get_loadout() == game::loadout::melee);
+    CHECK(stand.view().kit().loadout == game::loadout::melee);
     CHECK(stand.view().hands().has_weapon());
     CHECK(stand.view().hands().has_shield());
     CHECK(stand.stats().weapon_damage == 10.0F);
-    CHECK(stand.view().guard().get_max_durability() == 120.0F);
-    CHECK(stand.view().vigor().get_max_health() == 60);
-    CHECK(stand.worn().get_load() == 7.0F);
+    CHECK(stand.view().guard().max_durability == 120.0F);
+    CHECK(stand.view().vigor().max_health == 60);
+    CHECK(stand.worn().load == 7.0F);
     CHECK(stand.in_bag() == 0);
 
     stand.world.system<game::fighter_system>().become(stand.fighter, class_named("archer"));
-    CHECK(stand.view().kit().get_loadout() == game::loadout::bow);
+    CHECK(stand.view().kit().loadout == game::loadout::bow);
     CHECK(stand.view().hands().has_bow());
     CHECK_FALSE(stand.view().hands().has_shield());
     CHECK(stand.in_bag() == 3);
@@ -170,7 +170,7 @@ TEST_CASE("dressing for a class replaces everything carried with the lowest tier
         CHECK(stand.items().kind(pocket->kind).id == "potion_1");
         CHECK(pocket->count == stand.items().kind(pocket->kind).stack.pocket);
         CHECK(stand.stats().armor > 0.0F);
-        CHECK(stand.view().vigor().get_max_health() > 60);
+        CHECK(stand.view().vigor().max_health > 60);
     }
 }
 
@@ -202,24 +202,24 @@ TEST_CASE("armour put on adds its numbers and taken off gives them back", "[game
 
     REQUIRE(stand.put_on("helmet_heavy_templar_1").has_value());
     CHECK(stand.stats().armor == 5.0F);
-    CHECK(stand.view().vigor().get_max_health() == 70);
-    CHECK(stand.view().vigor().get_health() == 70);
+    CHECK(stand.view().vigor().max_health == 70);
+    CHECK(stand.view().vigor().health == 70);
     CHECK(stand.in_bag() == 0);
 
     REQUIRE(stand.put_on("chestplate_heavy_templar_1").has_value());
     REQUIRE(stand.put_on("gloves_heavy_1").has_value());
     REQUIRE(stand.put_on("boots_heavy_1").has_value());
     CHECK(stand.stats().armor == 28.0F);
-    CHECK(stand.view().vigor().get_max_health() == 100);
-    CHECK(stand.worn().get_load() == 25.0F);
-    CHECK(stand.worn().get_pace() == Catch::Approx(0.9F));
+    CHECK(stand.view().vigor().max_health == 100);
+    CHECK(stand.worn().load == 25.0F);
+    CHECK(stand.worn().pace == Catch::Approx(0.9F));
 
     REQUIRE(stand.outfit().take_off(stand.fighter, game::item_slot::body).has_value());
     CHECK(stand.stats().armor == 13.0F);
-    CHECK(stand.view().vigor().get_max_health() == 90);
-    CHECK(stand.view().vigor().get_health() == 90);
+    CHECK(stand.view().vigor().max_health == 90);
+    CHECK(stand.view().vigor().health == 90);
     CHECK(stand.in_bag() == 1);
-    CHECK(stand.worn().get_load() == 25.0F);
+    CHECK(stand.worn().load == 25.0F);
 }
 
 // см. docs/ENGINE.md#сумка-и-надетое
@@ -261,22 +261,22 @@ TEST_CASE("only the units of the class's own attribute add to damage", "[game][o
         REQUIRE(stand.outfit().wear(stand.fighter, index).has_value());
     }
     CHECK(stand.stats().main_attribute == 2.0F);
-    CHECK(stand.worn().get_vitality() == 7.0F);
+    CHECK(stand.worn().vitality == 7.0F);
 
     fighters.become(stand.fighter, class_named("archer"));
     CHECK(stand.stats().main_attribute == 3.0F);
-    CHECK(stand.worn().get_vitality() == 7.0F);
+    CHECK(stand.worn().vitality == 7.0F);
 }
 
 TEST_CASE("each class carries as much as its own capacity", "[game][outfit]") {
     wardrobe stand;
     auto& fighters = stand.world.system<game::fighter_system>();
     stand.outfit().refresh(stand.fighter);
-    CHECK(stand.worn().get_capacity() == 40.0F);
+    CHECK(stand.worn().capacity == 40.0F);
     fighters.become(stand.fighter, class_named("warrior"));
-    CHECK(stand.worn().get_capacity() == 45.0F);
+    CHECK(stand.worn().capacity == 45.0F);
     fighters.become(stand.fighter, class_named("archer"));
-    CHECK(stand.worn().get_capacity() == 40.0F);
+    CHECK(stand.worn().capacity == 40.0F);
 }
 
 TEST_CASE("a two-handed weapon sends the shield to the bag", "[game][outfit]") {
@@ -306,28 +306,28 @@ TEST_CASE("everything carried weighs, and too much of it takes the dodge away", 
 
     REQUIRE(stand.outfit().give(stand.fighter, chest));
     REQUIRE(stand.outfit().give(stand.fighter, chest));
-    CHECK(stand.worn().get_load() == 20.0F);
-    CHECK(stand.worn().get_pace() == 1.0F);
-    CHECK_FALSE(stand.view().stamina().is_barred());
+    CHECK(stand.worn().load == 20.0F);
+    CHECK(stand.worn().pace == 1.0F);
+    CHECK_FALSE(stand.view().stamina().barred);
 
     REQUIRE(stand.outfit().give(stand.fighter, chest));
-    CHECK(stand.worn().get_pace() == Catch::Approx(0.9F));
-    CHECK_FALSE(stand.view().stamina().is_barred());
+    CHECK(stand.worn().pace == Catch::Approx(0.9F));
+    CHECK_FALSE(stand.view().stamina().barred);
 
     REQUIRE(stand.outfit().give(stand.fighter, chest));
     REQUIRE(stand.outfit().give(stand.fighter, chest));
-    CHECK(stand.worn().get_load() == 50.0F);
-    CHECK(stand.worn().get_pace() == Catch::Approx(0.6F));
-    CHECK(stand.view().stamina().is_barred());
+    CHECK(stand.worn().load == 50.0F);
+    CHECK(stand.worn().pace == Catch::Approx(0.6F));
+    CHECK(stand.view().stamina().barred);
 
     CHECK(stand.world.get<ecs::rigid_body_component>(stand.fighter).mass ==
           Catch::Approx(game::fighter_recipe{}.mass + 50.0F));
 
     CHECK(stand.outfit().discard(stand.fighter, 0).has_value());
-    CHECK(stand.worn().get_load() == 40.0F);
+    CHECK(stand.worn().load == 40.0F);
     CHECK(stand.world.get<ecs::rigid_body_component>(stand.fighter).mass ==
           Catch::Approx(game::fighter_recipe{}.mass + 40.0F));
-    CHECK_FALSE(stand.view().stamina().is_barred());
+    CHECK_FALSE(stand.view().stamina().barred);
 }
 
 TEST_CASE("a fighter without an outfit keeps the numbers of its recipe and class", "[game][outfit]") {
@@ -336,7 +336,7 @@ TEST_CASE("a fighter without an outfit keeps the numbers of its recipe and class
     const auto other    = fighters.spawn();
     fighters.become(other, class_named("warrior"));
     const game::fighter_view its{stand.world, other};
-    CHECK(its.vigor().get_max_health() == 100);
+    CHECK(its.vigor().max_health == 100);
     CHECK(stand.world.get<game::combat_stats_component>(other).armor == 28.0F);
     CHECK(its.hands().has_shield());
 }
@@ -501,7 +501,7 @@ TEST_CASE("what stacks tops up a stack before it takes a new slot", "[game][outf
         }
     }
     CHECK(stacks == std::vector<uint32>{10, 3});
-    CHECK(stand.worn().get_load() == Catch::Approx(13.0F * stand.items().kind(cloth_kind).stats.weight));
+    CHECK(stand.worn().load == Catch::Approx(13.0F * stand.items().kind(cloth_kind).stats.weight));
 
     const game::item sword = stand.items().plain(*stand.items().find("sword_1"));
     CHECK(stand.outfit().give(stand.fighter, sword) == 1);
@@ -658,7 +658,7 @@ auto wound(wardrobe& stand) -> int32 {
         .attacker = other, .target = stand.fighter, .action_multiplier = 3.0F, .unarmed = true,
     });
     REQUIRE(struck.damage > 0);
-    return stand.world.get<game::health_component>(stand.fighter).get_health();
+    return stand.world.get<game::health_component>(stand.fighter).health;
 }
 
 }  // namespace
@@ -666,7 +666,7 @@ auto wound(wardrobe& stand) -> int32 {
 // см. docs/ENGINE.md#карманы
 TEST_CASE("a pocket holds only what can be used, no more than its own stack, and only while open", "[game][outfit][pockets]") {
     wardrobe stand;
-    REQUIRE(stand.worn().get_open_pockets() == 1);
+    REQUIRE(stand.worn().open_pockets == 1);
     REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 5)) == 5);
     REQUIRE(stand.outfit().give(stand.fighter, stand.items().plain(*stand.items().find("cloth"))) == 1);
 
@@ -709,7 +709,7 @@ TEST_CASE("a potion picked up tops up the pocket that holds its kind, the rest g
     REQUIRE(stand.in_bag() == 1);
     CHECK(stand.world.get<game::inventory_component>(stand.fighter).get_bag()[0]->count == 2);
 
-    const float32 load = stand.worn().get_load();
+    const float32 load = stand.worn().load;
     CHECK(load == Catch::Approx(5.0F * stand.items().kind(*stand.items().find("potion_1")).stats.weight));
 }
 
@@ -721,7 +721,7 @@ TEST_CASE("a potion heals its own number and is not drunk at full health", "[gam
     REQUIRE(stand.outfit().stow(stand.fighter, 0, 0).has_value());
 
     const auto& vigor = stand.world.get<game::health_component>(stand.fighter);
-    const int32 most  = vigor.get_max_health();
+    const int32 most  = vigor.max_health;
     const auto at_full = stand.outfit().use_pocket(stand.fighter, 0);
     REQUIRE_FALSE(at_full.has_value());
     CHECK(at_full.error() == game::pocket_refusal::full_health);
@@ -732,7 +732,7 @@ TEST_CASE("a potion heals its own number and is not drunk at full health", "[gam
     const int32 hurt = wound(stand);
     REQUIRE(hurt + 40 < most);
     REQUIRE(stand.outfit().use_pocket(stand.fighter, 0).has_value());
-    CHECK(stand.world.get<game::health_component>(stand.fighter).get_health() == hurt + 40);
+    CHECK(stand.world.get<game::health_component>(stand.fighter).health == hurt + 40);
     CHECK(stand.worn().get_pocket(0)->count == 1);
 
     const auto closed = stand.outfit().use_pocket(stand.fighter, 1);

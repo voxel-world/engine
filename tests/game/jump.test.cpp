@@ -69,7 +69,7 @@ struct grounded_world {
     }
 
     [[nodiscard]] auto jumps() const -> uint32 {
-        return world.get<game::locomotion_component>(player).get_jump_count();
+        return world.get<game::locomotion_component>(player).jump_count;
     }
 
     [[nodiscard]] auto settle() -> bool {
@@ -228,12 +228,12 @@ TEST_CASE("a jump rises, falls and lands, a drop only falls", "[game][jump]") {
         return seen;
     };
 
-    REQUIRE(state.locomotion().get_air_state() == game::air_state::ground);
+    REQUIRE(state.locomotion().air == game::air_state::ground);
     REQUIRE(fsm.machines[0].get_current_state() == "idle");
 
     g.press_jump();
     REQUIRE(phases(2.0F) == std::vector<std::string>{"idle", "rise", "fall", "land", "idle"});
-    REQUIRE(state.locomotion().get_air_state() == game::air_state::ground);
+    REQUIRE(state.locomotion().air == game::air_state::ground);
 
     g.lift(static_cast<float32>(units_per_voxel) * 1.5F);
     REQUIRE(phases(2.0F) == std::vector<std::string>{"idle", "fall", "land", "idle"});
@@ -249,16 +249,16 @@ TEST_CASE("a hard landing takes control away until its clip gives it back", "[ga
 
     const game::fighter_view state{g.world, g.player};
     g.lift(drop_height * 8.0F);
-    for (int32 tick = 0; tick < 400 && state.locomotion().get_hard_landings() == 0; ++tick) {
+    for (int32 tick = 0; tick < 400 && state.locomotion().hard_landings == 0; ++tick) {
         g.tick();
     }
-    REQUIRE(state.locomotion().get_hard_landings() == 1);
+    REQUIRE(state.locomotion().hard_landings == 1);
 
     g.world.system<game::control_system>().mapper().key(keys::W, true);
     float32 locked_for = 0.0F;
     for (float32 elapsed = 0.0F; elapsed < 0.9F; elapsed += g.tick_seconds) {
         g.tick();
-        if (state.status().is_body_locked()) {
+        if (state.status().body_locked) {
             locked_for += g.tick_seconds;
             const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).wish_velocity;
             REQUIRE(std::abs(wish.z) < 5.0F);
@@ -267,7 +267,7 @@ TEST_CASE("a hard landing takes control away until its clip gives it back", "[ga
 
     REQUIRE(locked_for > 0.5F);
     REQUIRE(locked_for < 0.7F);
-    REQUIRE_FALSE(state.status().is_body_locked());
+    REQUIRE_FALSE(state.status().body_locked);
     const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).wish_velocity;
     REQUIRE(std::abs(wish.z) > 90.0F);
 }
@@ -278,25 +278,25 @@ TEST_CASE("a landing is soft from a jump or a short drop and hard from a tall on
     g.run_for(0.3F);
 
     const game::fighter_view state{g.world, g.player};
-    const uint32 soft = state.locomotion().get_soft_landings();
-    const uint32 hard = state.locomotion().get_hard_landings();
+    const uint32 soft = state.locomotion().soft_landings;
+    const uint32 hard = state.locomotion().hard_landings;
 
     g.press_jump();
     g.run_for(0.1F);
     REQUIRE(g.settle());
-    REQUIRE(state.locomotion().get_soft_landings() == soft + 1);
-    REQUIRE(state.locomotion().get_hard_landings() == hard);
+    REQUIRE(state.locomotion().soft_landings == soft + 1);
+    REQUIRE(state.locomotion().hard_landings == hard);
 
     g.lift(static_cast<float32>(units_per_voxel) * 1.5F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    REQUIRE(state.locomotion().get_soft_landings() == soft + 2);
+    REQUIRE(state.locomotion().soft_landings == soft + 2);
 
     g.lift(drop_height * 8.0F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    REQUIRE(state.locomotion().get_soft_landings() == soft + 2);
-    REQUIRE(state.locomotion().get_hard_landings() == hard + 1);
+    REQUIRE(state.locomotion().soft_landings == soft + 2);
+    REQUIRE(state.locomotion().hard_landings == hard + 1);
 }
 
 // см. docs/ENGINE.md#приземление
@@ -309,21 +309,21 @@ TEST_CASE("a landing is hard by the height of the fall, not by the speed of it",
     const float32 block = static_cast<float32>(units_per_voxel);
 
     tuning.air().jump_impulse *= 2.0F;
-    const uint32 hard = state.locomotion().get_hard_landings();
+    const uint32 hard = state.locomotion().hard_landings;
     g.press_jump();
     g.run_for(0.1F);
     REQUIRE(g.settle());
-    CHECK(state.locomotion().get_hard_landings() == hard);
+    CHECK(state.locomotion().hard_landings == hard);
 
     g.lift(block * 1.9F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    CHECK(state.locomotion().get_hard_landings() == hard);
+    CHECK(state.locomotion().hard_landings == hard);
 
     g.lift(block * 3.0F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    CHECK(state.locomotion().get_hard_landings() == hard + 1);
+    CHECK(state.locomotion().hard_landings == hard + 1);
 }
 
 TEST_CASE("a jump rises through its takeoff and cannot jump again when frames outpace physics", "[game][jump]") {
@@ -414,7 +414,7 @@ TEST_CASE("a roll carries the body two heights and turns it over once", "[game][
     mapper.key(keys::LEFT_CONTROL, false);
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().is_rolling());
-    REQUIRE(state.dodge().get_dodge_direction().z < -0.99F);
+    REQUIRE(state.dodge().facing.z < -0.99F);
 
     float32 most_upside_down = 1.0F;
     float32 highest_centre   = 0.0F;
@@ -495,7 +495,7 @@ TEST_CASE("a roll is invulnerable for the window its clip marks", "[game][dodge]
     const game::fighter_view state{g.world, g.player};
     const game::fighter_tuning tuning{g.world};
     auto& mapper       = g.world.system<game::control_system>().mapper();
-    REQUIRE_FALSE(state.dodge().is_invulnerable());
+    REQUIRE_FALSE(state.dodge().invulnerable);
 
     mapper.key(keys::W, true);
     mapper.key(keys::LEFT_CONTROL, true);
@@ -510,7 +510,7 @@ TEST_CASE("a roll is invulnerable for the window its clip marks", "[game][dodge]
     while (state.dodge().is_rolling()) {
         g.tick();
         elapsed += g.tick_seconds;
-        if (state.dodge().is_invulnerable()) {
+        if (state.dodge().invulnerable) {
             first_iframe = first_iframe < 0.0F ? elapsed : first_iframe;
             iframe_seconds += g.tick_seconds;
         }
@@ -520,7 +520,7 @@ TEST_CASE("a roll is invulnerable for the window its clip marks", "[game][dodge]
     REQUIRE(first_iframe < 0.15F);
     REQUIRE(iframe_seconds > 0.26F);
     REQUIRE(iframe_seconds < 0.34F);
-    REQUIRE_FALSE(state.dodge().is_invulnerable());
+    REQUIRE_FALSE(state.dodge().invulnerable);
 }
 
 TEST_CASE("a dash lunges one height without turning over and is invulnerable briefly", "[game][dodge]") {
@@ -547,7 +547,7 @@ TEST_CASE("a dash lunges one height without turning over and is invulnerable bri
     while (state.dodge().is_dodging()) {
         g.tick();
         elapsed += g.tick_seconds;
-        iframe_seconds += state.dodge().is_invulnerable() ? g.tick_seconds : 0.0F;
+        iframe_seconds += state.dodge().invulnerable ? g.tick_seconds : 0.0F;
         const auto turn = g.world.get<ecs::transform_component>(state.rig().get_pose()).get_rotation();
         most_tilted     = std::min(most_tilted, 1.0F - 2.0F * turn.x * turn.x);
         REQUIRE(elapsed < tuning.dodge().dash_seconds + tuning.dodge().dash_recovery_seconds + 0.1F);
@@ -560,7 +560,7 @@ TEST_CASE("a dash lunges one height without turning over and is invulnerable bri
     const float32 moved = std::sqrt((end.x - start.x) * (end.x - start.x) + (end.z - start.z) * (end.z - start.z));
     REQUIRE(moved > tuning.dodge().dash_distance * 0.85F);
     REQUIRE(moved < tuning.dodge().dash_distance * 1.15F);
-    REQUIRE(state.stamina().get_stamina() < tuning.stamina().segment);
+    REQUIRE(state.stamina().stamina < tuning.stamina().segment);
 }
 
 TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "[game][dodge]") {
@@ -624,28 +624,28 @@ TEST_CASE("a dodge spends a whole segment of stamina and waits for it to fill ag
     };
 
     const float32 segment = tuning.stamina().segment;
-    REQUIRE(state.stamina().get_stamina() == tuning.stamina().most());
+    REQUIRE(state.stamina().stamina == tuning.stamina().most());
     mapper.key(keys::W, true);
     press_dodge();
     mapper.key(keys::W, false);
-    REQUIRE(state.dodge().get_dodge_count() == 1);
-    REQUIRE(state.stamina().get_stamina() == tuning.stamina().most() - segment);
-    REQUIRE(state.stamina().get_rest_left() > 0.0F);
+    REQUIRE(state.dodge().count == 1);
+    REQUIRE(state.stamina().stamina == tuning.stamina().most() - segment);
+    REQUIRE(state.stamina().rest_left > 0.0F);
     while (state.dodge().is_rolling()) {
         g.tick();
     }
 
     press_dodge();
     g.run_for(0.5F);
-    REQUIRE(state.dodge().get_dodge_count() == 1);
+    REQUIRE(state.dodge().count == 1);
     REQUIRE_FALSE(state.dodge().is_rolling());
-    REQUIRE(state.stamina().get_stamina() > 0.0F);
-    REQUIRE(state.stamina().get_stamina() < segment);
+    REQUIRE(state.stamina().stamina > 0.0F);
+    REQUIRE(state.stamina().stamina < segment);
 
     g.run_for(0.4F);
-    REQUIRE(state.stamina().get_stamina() == segment);
+    REQUIRE(state.stamina().stamina == segment);
     press_dodge();
-    REQUIRE(state.dodge().get_dodge_count() == 2);
+    REQUIRE(state.dodge().count == 2);
     REQUIRE(state.dodge().is_rolling());
 }
 
@@ -666,7 +666,7 @@ TEST_CASE("a dodge pressed just before the segment fills is taken when it does",
         g.tick();
     }
     const auto& stamina = tuning.stamina();
-    while ((stamina.segment - state.stamina().get_stamina()) / stamina.regen >
+    while ((stamina.segment - state.stamina().stamina) / stamina.regen >
            tuning.drive().input_buffer_seconds * 0.5F) {
         g.tick();
     }
@@ -674,9 +674,9 @@ TEST_CASE("a dodge pressed just before the segment fills is taken when it does",
     mapper.key(keys::LEFT_CONTROL, true);
     g.next_tick();
     mapper.key(keys::LEFT_CONTROL, false);
-    REQUIRE(state.dodge().get_dodge_count() == 1);
+    REQUIRE(state.dodge().count == 1);
     g.run_for(tuning.drive().input_buffer_seconds);
-    REQUIRE(state.dodge().get_dodge_count() == 2);
+    REQUIRE(state.dodge().count == 2);
 }
 
 TEST_CASE("two segments of stamina give two dodges in a row", "[game][dodge]") {
@@ -687,18 +687,18 @@ TEST_CASE("two segments of stamina give two dodges in a row", "[game][dodge]") {
     auto& mapper = g.world.system<game::control_system>().mapper();
     tuning.stamina().segments = 2;
     g.run_for(0.3F + (tuning.stamina().segment / tuning.stamina().regen));
-    REQUIRE(state.stamina().get_stamina() == tuning.stamina().most());
+    REQUIRE(state.stamina().stamina == tuning.stamina().most());
 
     for (const uint32 count : {1U, 2U}) {
         mapper.key(keys::LEFT_CONTROL, true);
         g.next_tick();
         mapper.key(keys::LEFT_CONTROL, false);
-        REQUIRE(state.dodge().get_dodge_count() == count);
+        REQUIRE(state.dodge().count == count);
         while (state.dodge().is_rolling()) {
             g.tick();
         }
     }
-    CHECK(state.stamina().get_stamina() < tuning.stamina().segment);
+    CHECK(state.stamina().stamina < tuning.stamina().segment);
 }
 
 TEST_CASE("holding jump does not hop again", "[game][jump]") {
@@ -730,7 +730,7 @@ struct guard_stand {
     }
 
     [[nodiscard]] auto look() const -> vec3f {
-        return g.world.get<game::control_component>(g.player).get_frame().look_forward_flat();
+        return g.world.get<game::control_component>(g.player).frame.look_forward_flat();
     }
 
     [[nodiscard]] auto faces_the_look() const -> bool {
@@ -751,16 +751,16 @@ TEST_CASE("the shield comes with the sword and is raised while the block is held
     REQUIRE(s.g.grounded());
     REQUIRE(s.state.hands().has_weapon());
     REQUIRE(s.state.hands().has_shield());
-    REQUIRE_FALSE(s.state.shield().is_guarding());
+    REQUIRE_FALSE(s.state.shield().guarding);
 
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.2F);
-    REQUIRE(s.state.shield().is_guarding());
+    REQUIRE(s.state.shield().guarding);
     REQUIRE(s.action_state() == "block");
 
     s.mapper.button(mouse::buttons::RIGHT, false);
     s.g.run_for(0.3F);
-    REQUIRE_FALSE(s.state.shield().is_guarding());
+    REQUIRE_FALSE(s.state.shield().guarding);
     REQUIRE(s.action_state() == "none");
 }
 
@@ -862,7 +862,7 @@ TEST_CASE("a hit on the shield plays the recoil only while guarding", "[game][gu
     REQUIRE(combat.land({.attacker = skeleton, .target = s.g.player}).result != game::blow_result::blocked);
     s.g.next_tick();
     s.g.next_tick();
-    REQUIRE(s.state.shield().get_blocked_hits() == 0);
+    REQUIRE(s.state.shield().blocked_hits == 0);
 
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.4F);
@@ -870,7 +870,7 @@ TEST_CASE("a hit on the shield plays the recoil only while guarding", "[game][gu
     s.g.next_tick();
     s.g.next_tick();
     REQUIRE(s.action_state() == "block_impact");
-    REQUIRE(s.state.shield().get_blocked_hits() == 1);
+    REQUIRE(s.state.shield().blocked_hits == 1);
 
     const auto& hands = s.g.world.get<ecs::animation_player_component>(s.g.player).layer(1);
     float32 faintest  = 1.0F;
@@ -955,7 +955,7 @@ TEST_CASE("a strike leaves the guard at once, goes where the body looks and the 
     s.mapper.cursor_at(0.0, 0.0);
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.6F);
-    REQUIRE(s.state.shield().is_guarding());
+    REQUIRE(s.state.shield().guarding);
 
     s.mapper.key(keys::D, true);
     s.g.run_for(0.3F);
@@ -964,19 +964,19 @@ TEST_CASE("a strike leaves the guard at once, goes where the body looks and the 
     s.mapper.button(mouse::buttons::LEFT, false);
 
     REQUIRE(s.state.sword().is_swinging());
-    REQUIRE_FALSE(s.state.shield().is_guarding());
-    REQUIRE(s.state.locomotion().is_in_stance());
+    REQUIRE_FALSE(s.state.shield().guarding);
+    REQUIRE(s.state.locomotion().in_stance);
     REQUIRE(s.action_state() == "attack_1");
-    REQUIRE(math::dot(s.state.sword().get_attack_direction(), s.look()) > 0.99F);
+    REQUIRE(math::dot(s.state.sword().attack_facing, s.look()) > 0.99F);
     REQUIRE(layers.layer(1).fade_influence > 0.99F);
     s.mapper.key(keys::D, false);
 
     for (int32 tick_index = 0; tick_index < 200 && s.state.sword().is_swinging(); ++tick_index) {
         s.g.tick();
-        REQUIRE(s.state.locomotion().is_in_stance());
+        REQUIRE(s.state.locomotion().in_stance);
     }
     s.g.tick();
-    REQUIRE(s.state.shield().is_guarding());
+    REQUIRE(s.state.shield().guarding);
     s.g.run_for(0.2F);
     REQUIRE(s.action_state() == "block");
 }
@@ -1004,7 +1004,7 @@ auto run_up_stairs(bool across_the_corner) -> stair_run {
     mapper.cursor_at(0.0, 0.0);
     g.tick();
 
-    const vec3f look = g.world.get<game::control_component>(g.player).get_frame().look_forward_flat();
+    const vec3f look = g.world.get<game::control_component>(g.player).frame.look_forward_flat();
     const bool along_x = std::abs(look.x) > std::abs(look.z);
     const int32 ahead  = (along_x ? look.x : look.z) > 0.0F ? 1 : -1;
 
@@ -1307,7 +1307,7 @@ struct riding_track {
         g.tick();
 
         const vec3f look =
-            g.world.get<game::control_component>(g.player).get_frame().look_forward_flat();
+            g.world.get<game::control_component>(g.player).frame.look_forward_flat();
         along_x = std::abs(look.x) > std::abs(look.z);
         ahead   = (along_x ? look.x : look.z) > 0.0F ? 1 : -1;
 
@@ -1573,7 +1573,7 @@ TEST_CASE("the lunges of a sword chain carry the body onto a step", "[game][walk
     }
     track.g.run_for(1.0F);
 
-    REQUIRE(fighter.sword().get_swing_count() == 3);
+    REQUIRE(fighter.sword().swing_count == 3);
     REQUIRE(track.g.grounded());
     REQUIRE(track.gone() > static_cast<float32>(step_at) - 0.4F);
     REQUIRE(track.risen() == Catch::Approx(1.0F).margin(0.02F));
@@ -1646,14 +1646,14 @@ TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][
     s.mapper.key(keys::W, true);
     s.g.run_for(0.6F);
     REQUIRE(s.planar_speed() == Catch::Approx(run).epsilon(0.02));
-    REQUIRE_FALSE(s.state.locomotion().is_sprinting());
+    REQUIRE_FALSE(s.state.locomotion().sprinting);
 
-    const float32 full = s.state.stamina().get_stamina();
+    const float32 full = s.state.stamina().stamina;
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.5F);
-    CHECK(s.state.locomotion().is_sprinting());
+    CHECK(s.state.locomotion().sprinting);
     CHECK(s.planar_speed() == Catch::Approx(run * tuning.drive().sprint_pace).epsilon(0.02));
-    const float32 spent = full - s.state.stamina().get_stamina();
+    const float32 spent = full - s.state.stamina().stamina;
     CHECK(spent == Catch::Approx(0.5F * tuning.stamina().sprint_per_second).epsilon(0.1));
     const quat root  = s.g.world.get<ecs::transform_component>(s.g.player).get_rotation();
     const quat pose  = s.g.world.get<ecs::transform_component>(s.state.rig().get_pose()).get_rotation();
@@ -1663,7 +1663,7 @@ TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][
 
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.g.run_for(0.5F);
-    CHECK_FALSE(s.state.locomotion().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().sprinting);
     CHECK(s.planar_speed() == Catch::Approx(run).epsilon(0.02));
     s.mapper.key(keys::W, false);
 }
@@ -1676,19 +1676,19 @@ TEST_CASE("a spent bar ends the sprint until Shift is pressed again", "[game][sp
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.4F);
-    CHECK_FALSE(s.state.locomotion().is_sprinting());
-    CHECK(s.state.stamina().get_stamina() == 0.0F);
+    CHECK_FALSE(s.state.locomotion().sprinting);
+    CHECK(s.state.stamina().stamina == 0.0F);
 
     s.g.run_for(1.0F);
-    CHECK(s.state.stamina().get_stamina() > 0.0F);
-    CHECK_FALSE(s.state.locomotion().is_sprinting());
+    CHECK(s.state.stamina().stamina > 0.0F);
+    CHECK_FALSE(s.state.locomotion().sprinting);
 
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.g.next_tick();
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.next_tick();
     s.g.tick();
-    CHECK(s.state.locomotion().is_sprinting());
+    CHECK(s.state.locomotion().sprinting);
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.mapper.key(keys::W, false);
 }
@@ -1698,12 +1698,12 @@ TEST_CASE("a dodge after a sprint waits for a whole segment", "[game][sprint][do
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.5F);
-    REQUIRE(s.state.locomotion().is_sprinting());
+    REQUIRE(s.state.locomotion().sprinting);
 
     s.mapper.key(keys::LEFT_CONTROL, true);
     s.g.tick();
     s.mapper.key(keys::LEFT_CONTROL, false);
-    CHECK(s.state.dodge().get_dodge_count() == 0);
+    CHECK(s.state.dodge().count == 0);
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.mapper.key(keys::W, false);
 }
@@ -1716,26 +1716,26 @@ TEST_CASE("a block, a strike and too heavy a load stop the sprint", "[game][spri
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.4F);
-    REQUIRE(s.state.locomotion().is_sprinting());
+    REQUIRE(s.state.locomotion().sprinting);
 
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.4F);
-    CHECK_FALSE(s.state.locomotion().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().sprinting);
     CHECK(s.planar_speed() == Catch::Approx(run * tuning.drive().guard_speed_scale).epsilon(0.02));
     s.mapper.button(mouse::buttons::RIGHT, false);
     s.g.run_for(0.4F);
-    REQUIRE(s.state.locomotion().is_sprinting());
+    REQUIRE(s.state.locomotion().sprinting);
 
     s.mapper.button(mouse::buttons::LEFT, true);
     s.g.tick();
     s.mapper.button(mouse::buttons::LEFT, false);
     s.g.run_for(0.1F);
-    CHECK_FALSE(s.state.locomotion().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().sprinting);
     s.g.run_for(1.0F);
 
     s.g.world.system<game::stamina_system>().bar(s.g.player, true);
     s.g.run_for(0.2F);
-    CHECK_FALSE(s.state.locomotion().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().sprinting);
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.mapper.key(keys::W, false);
 }
@@ -1749,14 +1749,14 @@ TEST_CASE("a jump from a sprint keeps its speed, and a dodge waits for the bar t
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.5F);
-    REQUIRE(s.state.locomotion().is_sprinting());
+    REQUIRE(s.state.locomotion().sprinting);
 
     s.mapper.key(keys::SPACE, true);
     s.g.next_tick();
     s.mapper.key(keys::SPACE, false);
     s.g.run_for(0.15F);
-    REQUIRE(s.state.locomotion().get_air_state() != game::air_state::ground);
-    CHECK(s.state.locomotion().is_sprinting());
+    REQUIRE(s.state.locomotion().air != game::air_state::ground);
+    CHECK(s.state.locomotion().sprinting);
     CHECK(s.planar_speed() == Catch::Approx(sprint).epsilon(0.02));
     REQUIRE(s.g.settle());
 
@@ -1767,7 +1767,7 @@ TEST_CASE("a jump from a sprint keeps its speed, and a dodge waits for the bar t
     s.g.next_tick();
     s.mapper.key(keys::LEFT_CONTROL, false);
     CHECK(s.state.dodge().is_dodging());
-    CHECK_FALSE(s.state.locomotion().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().sprinting);
     s.mapper.key(keys::W, false);
 }
 
@@ -1845,7 +1845,7 @@ TEST_CASE("a guard turned by a 125 Hz mouse stays on the camera every frame", "[
     guard_stand s{frame};
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.5F);
-    REQUIRE(s.state.shield().is_guarding());
+    REQUIRE(s.state.shield().guarding);
 
     float32 most = 0.0F;
     mouse_turn{s, frame, 0.008F}.run(
@@ -1867,7 +1867,7 @@ TEST_CASE("a body walking sideways stays at its angle to the camera under a 125 
     guard_stand s{frame};
     s.mapper.key(key, true);
     s.g.run_for(0.5F);
-    REQUIRE_FALSE(s.state.shield().is_guarding());
+    REQUIRE_FALSE(s.state.shield().guarding);
 
     float32 most = 0.0F;
     mouse_turn{s, frame, 0.008F}.run(
@@ -1917,7 +1917,7 @@ TEST_CASE("a guard flicked past its turn limit turns smoothly, without jumping b
     guard_stand s{frame};
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.5F);
-    REQUIRE(s.state.shield().is_guarding());
+    REQUIRE(s.state.shield().guarding);
 
     constexpr float32 report_seconds = 0.008F;
     const float32 per_count          = s.mapper.settings().look_degrees_per_count;

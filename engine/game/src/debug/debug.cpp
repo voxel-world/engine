@@ -29,7 +29,7 @@ auto add_strikes(ecs::world& world, std::vector<debug_shape>& into) -> void {
     const auto& strikes = world.system<strike_system>();
     world.for_each<strike_component>([&](ecs::entity weapon, const strike_component& blade) {
         if (const auto struck = strikes.box_of(weapon)) {
-            into.push_back({shown_box(world, weapon, *struck), blade.is_open() ? colors::red_8 : colors::purple_8});
+            into.push_back({shown_box(world, weapon, *struck), blade.open ? colors::red_8 : colors::purple_8});
         }
     });
 }

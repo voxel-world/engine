@@ -18,10 +18,12 @@ export namespace vw::game {
 class outfit_system;
 
 struct inventory_component final {
+    using written_by = outfit_system;
+
     static constexpr std::size_t most_slots = 16;
 
     [[nodiscard]] auto get_bag() const -> std::span<const std::optional<item>> {
-        return {bag_.data(), open_count_};
+        return {bag.data(), open_count};
     }
 
     [[nodiscard]] auto free_slots() const -> std::size_t {
@@ -30,65 +32,41 @@ struct inventory_component final {
         );
     }
 
-private:
-    friend class outfit_system;
-
     [[nodiscard]] auto slots_() -> std::span<std::optional<item>> {
-        return {bag_.data(), open_count_};
+        return {bag.data(), open_count};
     }
 
-    std::array<std::optional<item>, most_slots> bag_{};
-    std::size_t open_count_ = 0;
+    std::array<std::optional<item>, most_slots> bag{};
+    std::size_t open_count = 0;
 };
 
 struct outfit_component final {
+    using written_by = outfit_system;
+
     static constexpr std::size_t pocket_count = 4;
     static constexpr std::array<input_action, pocket_count> pocket_actions{
         input_action::pocket_1, input_action::pocket_2, input_action::pocket_3, input_action::pocket_4,
     };
 
     [[nodiscard]] auto get_worn(item_slot slot) const -> const std::optional<item>& {
-        return worn_[std::to_underlying(slot)];
+        return worn[std::to_underlying(slot)];
     }
 
     // см. docs/ENGINE.md#карманы
     [[nodiscard]] auto get_pocket(std::size_t index) const -> const std::optional<item>& {
-        return pockets_[index];
+        return pockets[index];
     }
 
-    [[nodiscard]] auto get_open_pockets() const -> std::size_t {
-        return open_pockets_;
-    }
-
-    [[nodiscard]] auto get_load() const -> float32 {
-        return load_;
-    }
-
-    [[nodiscard]] auto get_capacity() const -> float32 {
-        return capacity_;
-    }
-
-    [[nodiscard]] auto get_vitality() const -> float32 {
-        return vitality_;
-    }
-
-    [[nodiscard]] auto get_pace() const -> float32 {
-        return pace_;
-    }
-
-private:
-    friend class outfit_system;
-
-    std::array<std::optional<item>, item_slot_count> worn_{};
-    std::array<std::array<ecs::entity, 2>, item_slot_count> shown_{};
-    std::array<std::optional<uint32>, item_slot_count> shown_kinds_{};
-    std::optional<held_kit> held_;
-    std::array<std::optional<item>, pocket_count> pockets_{};
-    std::size_t open_pockets_ = 1;
-    float32 load_     = 0.0f;
-    float32 capacity_ = 0.0f;
-    float32 vitality_ = 0.0f;
-    float32 pace_     = 1.0f;
+    std::array<std::optional<item>, item_slot_count> worn{};
+    std::array<std::array<ecs::entity, 2>, item_slot_count> shown{};
+    std::array<std::optional<uint32>, item_slot_count> shown_kinds{};
+    std::optional<held_kit> held;
+    std::array<std::optional<item>, pocket_count> pockets{};
+    std::size_t open_pockets = 1;
+    float32 load     = 0.0f;
+    float32 capacity = 0.0f;
+    float32 vitality = 0.0f;
+    float32 pace     = 1.0f;
 };
 
 enum class wear_refusal : uint8 {

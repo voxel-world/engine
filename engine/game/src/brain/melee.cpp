@@ -61,7 +61,7 @@ auto melee_tactic::decide(
     if (mind.melee.charging) {
         mind.melee.charge_left -= delta_time;
         const bool ready  = sword == nullptr || sword->is_charge_ready();
-        const bool locked = context.world().get<body_status_component>(ent).is_body_locked();
+        const bool locked = context.world().get<body_status_component>(ent).body_locked;
         const bool aimed  = brain_context::looks_at(mind.look_yaw_degrees, self->position, target->position);
         if ((!ready || !aimed) && !locked && mind.melee.charge_left > 0.0f) {
             mind.state = brain_state::striking;
@@ -73,7 +73,7 @@ auto melee_tactic::decide(
 
     // см. docs/ENGINE.md#бой-по-ситуации
     const auto* guard   = context.world().try_get<guard_component>(ent);
-    const bool shielded = guard != nullptr && !guard->is_broken();
+    const bool shielded = guard != nullptr && !guard->broken;
     const threat danger = context.threat_from(*self, *target, profile);
     if (danger.kind == threat_kind::none) {
         mind.melee.threat_id = 0;
@@ -214,7 +214,7 @@ auto melee_tactic::decide(
         return wish;
     }
 
-    if (mind.melee.wait_left <= 0.0f && !context.world().get<body_status_component>(ent).is_body_locked() &&
+    if (mind.melee.wait_left <= 0.0f && !context.world().get<body_status_component>(ent).body_locked &&
         brain_context::looks_at(mind.look_yaw_degrees, self->position, target->position) &&
         !context.ally_in_the_way(*self, *target, profile.ally_lane_width)) {
         ++mind.melee.strikes;

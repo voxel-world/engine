@@ -65,94 +65,41 @@ struct bow_tuning final {
 };
 
 struct bow_moves_component final {
+    using written_by = bow_moves_system;
+
     [[nodiscard]] auto has_nocked_arrow() const -> bool {
-        return nocked_arrow_.is_valid();
+        return nocked_arrow.is_valid();
     }
 
-    [[nodiscard]] auto get_bow_phase() const -> bow_phase {
-        return phase_;
-    }
+    ecs::entity nocked_arrow;
+    bow_table moves;
+    bow_phase phase         = bow_phase::rest;
+    float32 draw_seconds    = 0.0f;
+    float32 draw_share      = 0.0f;
+    float32 shot_power      = 0.0f;
+    float32 release_seconds = 0.0f;
+    press_buffer attack_buffered;
+    uint32 arrows_loosed    = 0;
+    bool draw_ready         = false;
+    bool release_fired      = false;
+    bool arrow_loosed       = false;
+    bool cancel_open        = false;
+    bool aiming             = false;
+    bool draw_owed          = false;
 
-    [[nodiscard]] auto get_draw_share() const -> float32 {
-        return draw_share_;
-    }
-
-    [[nodiscard]] auto get_shot_power() const -> float32 {
-        return shot_power_;
-    }
-
-    [[nodiscard]] auto get_arrows_loosed() const -> uint32 {
-        return arrows_loosed_;
-    }
-
-    [[nodiscard]] auto is_aiming() const -> bool {
-        return aiming_;
-    }
-
-    [[nodiscard]] auto get_ability() const -> bow_ability {
-        return ability_;
-    }
-
-    [[nodiscard]] auto get_volley_count() const -> uint32 {
-        return volley_count_;
-    }
-
-    [[nodiscard]] auto get_pin_count() const -> uint32 {
-        return pin_count_;
-    }
-
-    [[nodiscard]] auto get_backstep_count() const -> uint32 {
-        return backstep_count_;
-    }
-
-    [[nodiscard]] auto get_refused_count() const -> uint32 {
-        return refused_count_;
-    }
-
-    [[nodiscard]] auto get_moves() const -> const bow_table& {
-        return moves_;
-    }
-
-    [[nodiscard]] auto get_dry_count() const -> uint32 {
-        return dry_count_;
-    }
-
-    [[nodiscard]] auto get_dry_seconds_left() const -> float32 {
-        return dry_seconds_;
-    }
-
-private:
-    friend class bow_moves_system;
-
-    ecs::entity nocked_arrow_;
-    bow_table moves_;
-    bow_phase phase_         = bow_phase::rest;
-    float32 draw_seconds_    = 0.0f;
-    float32 draw_share_      = 0.0f;
-    float32 shot_power_      = 0.0f;
-    float32 release_seconds_ = 0.0f;
-    press_buffer attack_buffered_;
-    uint32 arrows_loosed_    = 0;
-    bool draw_ready_         = false;
-    bool release_fired_      = false;
-    bool arrow_loosed_       = false;
-    bool cancel_open_        = false;
-    bool aiming_             = false;
-    bool draw_owed_          = false;
-
-    vec3f backstep_facing_{0.0f, 0.0f, 1.0f};
-    press_buffer volley_buffered_;
-    press_buffer pin_buffered_;
-    press_buffer backstep_buffered_;
-    float32 ability_seconds_   = 0.0f;
-    uint32 volley_count_       = 0;
-    uint32 pin_count_          = 0;
-    uint32 backstep_count_     = 0;
-    uint32 refused_count_      = 0;
-    uint32 dry_count_          = 0;
-    float32 dry_seconds_       = 0.0f;
-    bow_ability ability_       = bow_ability::none;
-    bool ability_fired_        = false;
+    vec3f backstep_facing{0.0f, 0.0f, 1.0f};
+    press_buffer volley_buffered;
+    press_buffer pin_buffered;
+    press_buffer backstep_buffered;
+    float32 ability_seconds   = 0.0f;
+    uint32 volley_count       = 0;
+    uint32 pin_count          = 0;
+    uint32 backstep_count     = 0;
+    uint32 refused_count      = 0;
+    uint32 dry_count          = 0;
+    float32 dry_seconds       = 0.0f;
+    bow_ability ability       = bow_ability::none;
+    bool ability_fired        = false;
 };
 
 class bow_moves_system final {

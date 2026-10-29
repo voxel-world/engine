@@ -74,7 +74,7 @@ auto arrow_recovery_system::loosen_pinned_() -> void {
             return false;
         }
         const vec3f at   = world_->get<ecs::transform_component>(one.arrow).get_position();
-        const item thing = lying->get_thing();
+        const item thing = lying->thing;
         auto& ground     = world_->system<ground_item_system>();
         ground.remove(one.arrow);
         static_cast<void>(ground.drop(at, thing));
@@ -92,10 +92,10 @@ auto arrow_recovery_system::gather_() -> void {
         [&](ecs::entity fighter, const inventory_component&, const outfit_component&, const class_component& cls,
             const ecs::transform_component& placed) {
             const auto* body = world_->try_get<body_status_component>(fighter);
-            if (world_->has<brain_component>(fighter) || (body != nullptr && body->is_dead())) {
+            if (world_->has<brain_component>(fighter) || (body != nullptr && body->dead)) {
                 return;
             }
-            if (classes.get(cls.get_kind()).gear.gathers_arrows) {
+            if (classes.get(cls.kind).gear.gathers_arrows) {
                 gatherers_.emplace_back(fighter, placed.get_position());
             }
         }
@@ -104,7 +104,7 @@ auto arrow_recovery_system::gather_() -> void {
     gathered_.clear();
     world_->for_each<dropped_component, ecs::transform_component>(
         [&](ecs::entity lying, const dropped_component& one, const ecs::transform_component& placed) {
-            if (one.is_tossed() || !arrow || one.get_thing().kind != *arrow) {
+            if (one.is_tossed() || !arrow || one.thing.kind != *arrow) {
                 return;
             }
             const vec3f at = placed.get_position();

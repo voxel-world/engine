@@ -58,7 +58,7 @@ struct yard {
     [[nodiscard]] auto lying() -> std::vector<game::item> {
         std::vector<game::item> found;
         world.for_each<game::dropped_component>([&](ecs::entity, const game::dropped_component& one) {
-            found.push_back(one.get_thing());
+            found.push_back(one.thing);
         });
         return found;
     }
@@ -120,7 +120,7 @@ struct yard {
 
     [[nodiscard]] auto held_in(ecs::entity chest) -> std::vector<game::item> {
         std::vector<game::item> found;
-        for (const auto& one : world.get<game::chest_component>(chest).get_contents()) {
+        for (const auto& one : world.get<game::chest_component>(chest).contents) {
             if (one) {
                 found.push_back(*one);
             }
@@ -129,7 +129,7 @@ struct yard {
     }
 
     [[nodiscard]] auto model_of(ecs::entity dropped) -> const asset::model* {
-        const ecs::entity shown = world.get<game::dropped_component>(dropped).get_shown();
+        const ecs::entity shown = world.get<game::dropped_component>(dropped).shown;
         return world.get<ecs::model_component>(shown).get_model().get();
     }
 };
@@ -258,7 +258,7 @@ struct field : yard {
 };
 
 auto looking_from(yard& place, ecs::entity fighter, const vec3f& eye) -> game::input_frame {
-    game::input_frame frame = place.world.get<game::control_component>(fighter).get_frame();
+    game::input_frame frame = place.world.get<game::control_component>(fighter).frame;
     frame.aim_origin        = eye;
     return frame;
 }
@@ -296,7 +296,7 @@ auto fight_with(uint64 seed) -> fought {
     }
     place.world.for_each<game::dropped_component, ecs::transform_component>(
         [&](ecs::entity, const game::dropped_component& one, const ecs::transform_component& placed) {
-            made.lying.push_back(one.get_thing());
+            made.lying.push_back(one.thing);
             made.resting.push_back(placed.get_position());
         }
     );
@@ -366,14 +366,14 @@ public:
         }
         for (const ecs::entity fighter : fighters_) {
             end_.places.push_back(world_->get<ecs::transform_component>(fighter).get_position());
-            end_.healths.push_back(game::fighter_view{*world_, fighter}.vigor().get_health());
+            end_.healths.push_back(game::fighter_view{*world_, fighter}.vigor().health);
         }
         if (world_->tick_count() < last_tick_) {
             return;
         }
         world_->for_each<game::dropped_component, ecs::transform_component>(
             [&](ecs::entity, const game::dropped_component& one, const ecs::transform_component& placed) {
-                end_.lying.push_back(one.get_thing());
+                end_.lying.push_back(one.thing);
                 end_.resting.push_back(placed.get_position());
             }
         );
@@ -616,7 +616,7 @@ auto stand_facing(
 
 auto alive(const ecs::world& w, std::span<const ecs::entity> fighters) -> uint32 {
     return static_cast<uint32>(std::ranges::count_if(fighters, [&](ecs::entity fighter) {
-        return !w.get<game::body_status_component>(fighter).is_dead();
+        return !w.get<game::body_status_component>(fighter).dead;
     }));
 }
 
@@ -681,13 +681,13 @@ TEST_CASE("a warrior brain strikes heavy by a charge, as the player does", "[gam
     stand_facing(w, skeleton, {0.0F, 60.0F}, {0.0F, 0.0F, -1.0F});
 
     const game::fighter_view its{w, warrior};
-    for (int32 tick = 0; tick < 60 * 12 && its.sword().get_heavy_strike_count() < 2; ++tick) {
+    for (int32 tick = 0; tick < 60 * 12 && its.sword().heavy_strike_count < 2; ++tick) {
         w.step();
     }
-    CHECK(its.sword().get_charge_count() >= 2);
-    CHECK(its.sword().get_heavy_strike_count() >= 2);
-    CHECK(its.sword().get_refused_count() == 0);
-    CHECK(its.sword().get_whirl_count() == 0);
+    CHECK(its.sword().charge_count >= 2);
+    CHECK(its.sword().heavy_strike_count >= 2);
+    CHECK(its.sword().refused_count == 0);
+    CHECK(its.sword().whirl_count == 0);
 }
 
 namespace {
@@ -834,7 +834,7 @@ TEST_CASE("a follower by a standing leader looks about and shifts on its own", "
     }
 
     const auto yaw_of = [&](ecs::entity one) {
-        return w.get<game::control_component>(one).get_frame().look_yaw_degrees;
+        return w.get<game::control_component>(one).frame.look_yaw_degrees;
     };
     const vec3f began  = place_of(w, follower);
     float32 last_yaw   = yaw_of(follower);
@@ -1011,16 +1011,16 @@ public:
                 charge_left = one.seconds_left;
             }
         }
-        const bool swung   = sword->get_swing_count() != swings_;
+        const bool swung   = sword->swing_count != swings_;
         const bool charged = charge_left > 0.0F && charge_left_before_ <= 0.0F;
-        swings_            = sword->get_swing_count();
+        swings_            = sword->swing_count;
         charge_left_before_ = charge_left;
         if (!swung && !charged) {
             return;
         }
         const vec3f at = world_->get<ecs::transform_component>(fighter_).get_position();
         const vec3f to = world_->get<ecs::transform_component>(mind->get_target()).get_position() - at;
-        const vec3f looks = world_->get<game::control_component>(fighter_).get_frame().look_forward_flat();
+        const vec3f looks = world_->get<game::control_component>(fighter_).frame.look_forward_flat();
         const float32 length = std::hypot(to.x, to.z);
         if (length <= 0.0F) {
             return;
@@ -1099,8 +1099,8 @@ TEST_CASE("a warrior brain uses each of its abilities and dodges a heavy blow", 
     CHECK(seen.has_used(game::ability_id::pommel));
     CHECK(seen.has_used(game::ability_id::charge));
     CHECK(seen.has_used(game::ability_id::fury));
-    CHECK(place.world.get<game::dodge_component>(hero).get_dodge_count() >= 1);
-    CHECK(its.sword().get_refused_count() == 0);
+    CHECK(place.world.get<game::dodge_component>(hero).count >= 1);
+    CHECK(its.sword().refused_count == 0);
 }
 
 TEST_CASE("an archer brain uses each of its abilities and dodges", "[game][crowd][brain]") {
@@ -1114,8 +1114,8 @@ TEST_CASE("an archer brain uses each of its abilities and dodges", "[game][crowd
     CHECK(seen.has_used(game::ability_id::pin));
     CHECK(seen.has_used(game::ability_id::backstep));
     CHECK(seen.has_used(game::ability_id::focus));
-    CHECK(place.world.get<game::dodge_component>(hero).get_dodge_count() >= 1);
-    CHECK(its.bow().get_refused_count() == 0);
+    CHECK(place.world.get<game::dodge_component>(hero).count >= 1);
+    CHECK(its.bow().refused_count == 0);
 }
 
 // см. docs/ENGINE.md#бесконечные-стрелы
@@ -1173,10 +1173,10 @@ TEST_CASE("an archer chased by a skeleton looses every arrow at it, not where it
         w.step();
         const vec3f to = place_of(w, skeleton) - place_of(w, archer);
         w.for_each<game::projectile_component>([&](ecs::entity arrow, const game::projectile_component& shot) {
-            if (shot.is_stuck() || !seen.insert(arrow.index).second) {
+            if (shot.stuck || !seen.insert(arrow.index).second) {
                 return;
             }
-            const vec3f flying = shot.get_velocity();
+            const vec3f flying = shot.velocity;
             const float32 lengths = std::hypot(flying.x, flying.z) * std::hypot(to.x, to.z);
             if (lengths <= 0.0F) {
                 return;
@@ -1227,7 +1227,7 @@ TEST_CASE("allies dodge now and then to escape a blow, not at every threat", "[g
     const float32 rest = w.get<game::brain_component>(allies[0]).get_profile().reflexes.dodge_rest_seconds;
     uint32 all_dodges  = 0;
     for (const ecs::entity ally : allies) {
-        const uint32 dodges = game::fighter_view{w, ally}.dodge().get_dodge_count();
+        const uint32 dodges = game::fighter_view{w, ally}.dodge().count;
         INFO("dodges " << dodges);
         CHECK(static_cast<float32>(dodges) <= fight_seconds / rest + 1.0F);
         all_dodges += dodges;
@@ -1495,8 +1495,8 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
     place.world.system<game::combat_system>().restore(hero);
     REQUIRE(place.world.system<game::humanoid_reaction_system>().revive(hero));
     place.world.step();
-    CHECK(place.world.get<game::health_component>(hero).get_health() == 60);
-    CHECK(place.world.get<game::class_component>(hero).get_kind() == class_named("archer"));
+    CHECK(place.world.get<game::health_component>(hero).health == 60);
+    CHECK(place.world.get<game::class_component>(hero).kind == class_named("archer"));
 
     REQUIRE(place.world.system<game::humanoid_reaction_system>().die(hero));
     place.world.step();
@@ -1511,8 +1511,8 @@ TEST_CASE("the interact action moves a lying thing into the bag", "[game][drops]
     place.world.system<game::control_system>().mapper().aim_from({0.0F, 12.0F, 30.0F});
     const std::array one{place.thing("helmet_heavy_templar_1")};
     const auto helmet       = place.ground().drop({0.0F, 0.0F, 8.0F}, one.front());
-    const ecs::entity shown = place.world.get<game::dropped_component>(helmet).get_shown();
-    CHECK(place.world.get<game::dropped_component>(helmet).get_thing().kind == one.front().kind);
+    const ecs::entity shown = place.world.get<game::dropped_component>(helmet).shown;
+    CHECK(place.world.get<game::dropped_component>(helmet).thing.kind == one.front().kind);
 
     place.world.step();
     CHECK(place.count_of(fighter, "helmet_heavy_templar_1") == 0);
@@ -1567,7 +1567,7 @@ TEST_CASE("a full bag leaves what does not fit lying", "[game][drops]") {
     CHECK(place.ground().pick_up(fighter, rest) == 6);
     CHECK(place.count_of(fighter, "cloth") == 10);
     REQUIRE(place.world.has<game::dropped_component>(rest));
-    CHECK(place.world.get<game::dropped_component>(rest).get_thing().count == 3);
+    CHECK(place.world.get<game::dropped_component>(rest).thing.count == 3);
 
     const auto helmet = place.ground().drop({-10.0F, 0.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     CHECK(place.ground().pick_up(fighter, helmet) == 0);
@@ -1584,7 +1584,7 @@ TEST_CASE("several things scattered from one point lie each on its own", "[game]
     place.world.for_each<game::dropped_component, ecs::rigid_body_component>(
         [&](ecs::entity, const game::dropped_component& one, const ecs::rigid_body_component& body) {
             ++lying;
-            kinds.insert(one.get_thing().kind);
+            kinds.insert(one.thing.kind);
             const vec3f toss = body.velocity;
             CHECK(toss.y > 0.0F);
             CHECK(std::hypot(toss.x, toss.z) > 1.0F);
@@ -1944,7 +1944,7 @@ TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
     std::set<int32> seen;
     for (uint32 made = 0; made < 40; ++made) {
         const auto dropped      = place.ground().drop({0.0F, 50.0F, 0.0F}, one.front());
-        const ecs::entity shown = place.world.get<game::dropped_component>(dropped).get_shown();
+        const ecs::entity shown = place.world.get<game::dropped_component>(dropped).shown;
         const mat4f turned      =
             math::rotation_matrix(place.world.get<ecs::transform_component>(shown).get_rotation());
         const vec3f blade = turned * vec3f{0.0F, 1.0F, 0.0F};
@@ -1968,7 +1968,7 @@ TEST_CASE("a thing lies as its own model, and what has none as the loot bag", "[
     CHECK(place.model_of(sword) == place.assets.get_model("p_sword", "root").get());
 
     const auto cloth = place.ground().drop({40.0F, 50.0F, 0.0F}, place.thing("cloth", 7));
-    CHECK(place.world.get<game::dropped_component>(cloth).get_thing().count == 7);
+    CHECK(place.world.get<game::dropped_component>(cloth).thing.count == 7);
     CHECK(place.model_of(cloth) == place.assets.get_model("p_loot_bag", "root").get());
 
     const auto sheaf = place.ground().drop({60.0F, 50.0F, 0.0F}, place.thing("arrows", 12));
@@ -1995,7 +1995,7 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets things,
         CHECK(place.world.get<ecs::rigid_body_component>(dropped).velocity.y == Catch::Approx(20.0F));
 
         place.world.system<ecs::transform_system>().update(0.0F);
-        const ecs::entity shown = place.world.get<game::dropped_component>(dropped).get_shown();
+        const ecs::entity shown = place.world.get<game::dropped_component>(dropped).shown;
         const auto& placed      = place.world.get<ecs::transform_component>(shown);
         const auto& model       = place.world.get<ecs::model_component>(shown);
         const vec3i size        = model.get_model()->size();
@@ -2021,7 +2021,7 @@ TEST_CASE("a removed drop leaves nothing behind", "[game][drops]") {
     yard place;
     const std::array one{place.thing("helmet_heavy_templar_1")};
     const auto dropped      = place.ground().drop({0.0F, 50.0F, 0.0F}, one.front());
-    const ecs::entity shown = place.world.get<game::dropped_component>(dropped).get_shown();
+    const ecs::entity shown = place.world.get<game::dropped_component>(dropped).shown;
     place.ground().remove(dropped);
     CHECK_FALSE(place.world.has<game::dropped_component>(dropped));
     CHECK_FALSE(place.world.has<ecs::model_component>(shown));
@@ -2033,7 +2033,7 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     const auto [chest, lid] = place.chest();
     const auto opener       = place.taker();
     CHECK(place.held_in(chest).empty());
-    CHECK_FALSE(place.world.get<game::chest_component>(chest).is_open());
+    CHECK_FALSE(place.world.get<game::chest_component>(chest).opened);
     CHECK(place.world.has<game::interactable_component>(chest));
     CHECK(place.world.get<ecs::spatial_component>(chest).get_layer() == ecs::spatial_layer::fixture);
 
@@ -2107,7 +2107,7 @@ TEST_CASE("the lid of a chest lifts its front edge while open and comes down whe
     CHECK(turned() == Catch::Approx(late));
 
     place.chests().close(chest);
-    CHECK_FALSE(place.world.get<game::chest_component>(chest).is_open());
+    CHECK_FALSE(place.world.get<game::chest_component>(chest).opened);
     for (int32 tick = 0; tick < 120; ++tick) {
         place.world.step();
     }
@@ -2120,7 +2120,7 @@ TEST_CASE("things move between the bag and an open chest both ways, into the cho
     const auto [chest, lid] = place.chest();
     const auto fighter      = place.taker();
     REQUIRE(place.chests().open(fighter, chest));
-    const auto& contents = place.world.get<game::chest_component>(chest).get_contents();
+    const auto& contents = place.world.get<game::chest_component>(chest).contents;
     REQUIRE(contents[0].has_value());
     const game::item first = *contents[0];
 
@@ -2165,7 +2165,7 @@ TEST_CASE("a thing let go out of an open chest is tossed ahead of the one who op
     const auto [chest, lid] = place.chest();
     const auto fighter      = place.taker();
     REQUIRE(place.chests().open(fighter, chest));
-    const auto& contents = place.world.get<game::chest_component>(chest).get_contents();
+    const auto& contents = place.world.get<game::chest_component>(chest).contents;
     REQUIRE(contents[0].has_value());
     const game::item first = *contents[0];
     const std::size_t before = place.lying().size();
@@ -2464,7 +2464,7 @@ TEST_CASE("an arrow kept in the wall stays where it struck and is picked up as o
     REQUIRE(place.world.has<game::dropped_component>(arrow));
     CHECK_FALSE(place.world.has<game::projectile_component>(arrow));
     CHECK_FALSE(place.world.has<ecs::rigid_body_component>(arrow));
-    CHECK(place.world.get<game::dropped_component>(arrow).get_thing().kind == place.thing("arrows").kind);
+    CHECK(place.world.get<game::dropped_component>(arrow).thing.kind == place.thing("arrows").kind);
     const vec3f stuck_at = place.world.get<ecs::transform_component>(arrow).get_position();
     CHECK(stuck_at.z == Catch::Approx(152.0F).margin(0.5F));
 
@@ -2555,8 +2555,8 @@ TEST_CASE("an arrow kept in a body falls out as a lying arrow when the body is g
 
     const auto arrow = place.loose(0.0F, 1.0F);
     place.run_for(0.6F);
-    REQUIRE(place.world.get<game::projectile_component>(arrow).is_stuck());
-    REQUIRE(place.world.get<game::projectile_component>(arrow).is_kept());
+    REQUIRE(place.world.get<game::projectile_component>(arrow).stuck);
+    REQUIRE(place.world.get<game::projectile_component>(arrow).kept);
     CHECK(place.lying().empty());
 
     place.world.destroy(body);
@@ -2575,8 +2575,8 @@ TEST_CASE("an arrow sticks in a chest and in a lying thing by their bodies", "[g
     const vec3f ground = place.place_of(chest);
     const auto into_chest = place.loose_from({0.0F, ground.y + 6.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, 0.0F, 1.0F);
     place.run_for(0.6F);
-    REQUIRE(place.world.get<game::projectile_component>(into_chest).is_stuck());
-    CHECK(place.world.get<game::projectile_component>(into_chest).get_stuck_in() == chest);
+    REQUIRE(place.world.get<game::projectile_component>(into_chest).stuck);
+    CHECK(place.world.get<game::projectile_component>(into_chest).stuck_in == chest);
     CHECK(place.place_of(into_chest).z == Catch::Approx(ground.z - 5.5F).margin(0.5F));
 
     const auto thing = place.ground().drop({-100.0F, ground.y + 20.0F, 150.0F}, place.thing("helmet_heavy_templar_1"));
@@ -2586,8 +2586,8 @@ TEST_CASE("an arrow sticks in a chest and in a lying thing by their bodies", "[g
     const vec3f lies      = place.place_of(thing);
     const auto into_thing = place.loose_from({-100.0F, lies.y + (tall * 0.5F), 0.0F}, {0.0F, 0.0F, 500.0F}, 0.0F, 1.0F);
     place.run_for(0.6F);
-    REQUIRE(place.world.get<game::projectile_component>(into_thing).is_stuck());
-    CHECK(place.world.get<game::projectile_component>(into_thing).get_stuck_in() == thing);
+    REQUIRE(place.world.get<game::projectile_component>(into_thing).stuck);
+    CHECK(place.world.get<game::projectile_component>(into_thing).stuck_in == thing);
 }
 
 // см. docs/world.md#мебель-в-чанке

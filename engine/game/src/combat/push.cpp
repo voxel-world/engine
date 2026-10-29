@@ -30,7 +30,7 @@ auto body_push_system::update(float32) -> void {
     auto& physics = world_->system<ecs::physics_system>();
     world_->for_each<hurtbox_component>([&](ecs::entity part, const hurtbox_component& box) {
         const auto* body = world_->try_get<body_status_component>(box.get_owner());
-        if (body != nullptr && body->is_dead()) {
+        if (body != nullptr && body->dead) {
             return;
         }
         boxes_.clear();
@@ -43,7 +43,7 @@ auto body_push_system::update(float32) -> void {
     const auto& strikes = world_->system<strike_system>();
     world_->for_each<strike_component>([&](ecs::entity weapon, const strike_component&) {
         const auto* body = world_->try_get<body_status_component>(root_of(*world_, weapon));
-        if (body != nullptr && body->is_dead()) {
+        if (body != nullptr && body->dead) {
             return;
         }
         if (const auto box = strikes.box_of(weapon)) {

@@ -58,56 +58,31 @@ struct dodge_tuning final {
 [[nodiscard]] auto floor_at(std::span<const float32> floor, float32 position) -> float32;
 
 struct dodge_component final {
+    using written_by = dodge_system;
+
     [[nodiscard]] auto is_dodging() const -> bool {
-        return dodging_ && !ended_;
-    }
-
-    [[nodiscard]] auto is_mid_dodge() const -> bool {
-        return dodging_;
-    }
-
-    [[nodiscard]] auto has_just_started() const -> bool {
-        return started_;
+        return dodging && !ended;
     }
 
     [[nodiscard]] auto is_rolling() const -> bool {
-        return is_dodging() && kind_ == dodge_kind::roll;
+        return is_dodging() && kind == dodge_kind::roll;
     }
 
     [[nodiscard]] auto is_dashing() const -> bool {
-        return is_dodging() && kind_ == dodge_kind::dash;
+        return is_dodging() && kind == dodge_kind::dash;
     }
 
-    [[nodiscard]] auto get_dodge_kind() const -> dodge_kind {
-        return kind_;
-    }
-
-    [[nodiscard]] auto get_dodge_direction() const -> const vec3f& {
-        return facing_;
-    }
-
-    [[nodiscard]] auto is_invulnerable() const -> bool {
-        return invulnerable_;
-    }
-
-    [[nodiscard]] auto get_dodge_count() const -> uint32 {
-        return count_;
-    }
-
-private:
-    friend class dodge_system;
-
-    vec3f facing_{0.0f, 0.0f, 1.0f};
-    float32 elapsed_       = 0.0f;
-    float32 roll_height_   = 0.0f;
-    float32 buffered_      = -1.0f;
-    uint32 count_          = 0;
-    dodge_kind kind_       = dodge_kind::roll;
-    std::optional<dodge_kind> own_;
-    bool dodging_          = false;
-    bool ended_            = false;
-    bool started_          = false;
-    bool invulnerable_     = false;
+    vec3f facing{0.0f, 0.0f, 1.0f};
+    float32 elapsed       = 0.0f;
+    float32 roll_height   = 0.0f;
+    float32 buffered      = -1.0f;
+    uint32 count          = 0;
+    dodge_kind kind       = dodge_kind::roll;
+    std::optional<dodge_kind> own;
+    bool dodging          = false;
+    bool ended            = false;
+    bool started          = false;
+    bool invulnerable     = false;
 };
 
 class dodge_system final {

@@ -20,21 +20,21 @@ auto ground_item_system::update(float32 delta_time) -> void {
             static_cast<void>(pick_up(use.actor, use.target));
         }
     }
-    world_->for_each<ecs::edit<dropped_component>>([&](ecs::entity, dropped_component& one) {
-        one.tossed_ = std::max(one.tossed_ - delta_time, 0.0f);
+    world_->registry().for_each<dropped_component>([&](ecs::entity, dropped_component& one) {
+        one.tossed = std::max(one.tossed - delta_time, 0.0f);
     });
 }
 
 auto ground_item_system::pick_up(
     ecs::entity taker, ecs::entity dropped
 ) -> uint32 {
-    auto* lying = world_->try_edit<dropped_component>(dropped);
+    auto* lying = world_->registry().try_get<dropped_component>(dropped);
     if (lying == nullptr) {
         return 0;
     }
-    const uint32 taken = world_->system<outfit_system>().give(taker, lying->thing_);
+    const uint32 taken = world_->system<outfit_system>().give(taker, lying->thing);
     if (taken > 0) {
-        item thing  = lying->thing_;
+        item thing  = lying->thing;
         thing.count = taken;
         world_->post_tick_event(tick_pickup{
             .taker = taker,
@@ -42,8 +42,8 @@ auto ground_item_system::pick_up(
             .at    = world_->get<ecs::transform_component>(dropped).get_position(),
         });
     }
-    lying->thing_.count -= taken;
-    if (lying->thing_.count == 0) {
+    lying->thing.count -= taken;
+    if (lying->thing.count == 0) {
         remove(dropped);
     }
     return taken;
@@ -59,7 +59,7 @@ auto ground_item_system::toss(
     }
     vec3f ahead{0.0f, 0.0f, 1.0f};
     if (const auto* input = world_->try_get<control_component>(fighter)) {
-        const vec3f look = input->get_frame().look_direction();
+        const vec3f look = input->frame.look_direction();
         const vec3f flat{look.x, 0.0f, look.z};
         const float32 length = math::length(flat);
         if (length > math::epsilon) {
@@ -70,8 +70,8 @@ auto ground_item_system::toss(
         placed->get_position() + (ahead * tuning_.toss_ahead) + vec3f{0.0f, tuning_.loot_height, 0.0f}, thing,
         (ahead * tuning_.toss_speed) + vec3f{0.0f, tuning_.toss_lift, 0.0f}
     );
-    if (auto* lying = world_->try_edit<dropped_component>(tossed)) {
-        lying->tossed_ = tuning_.toss_keep_seconds;
+    if (auto* lying = world_->registry().try_get<dropped_component>(tossed)) {
+        lying->tossed = tuning_.toss_keep_seconds;
     }
     return tossed;
 }
@@ -183,8 +183,8 @@ auto ground_item_system::drop(
     spatial.modify(shown).set_layer(ecs::spatial_layer::prop);
 
     dropped_component lying;
-    lying.thing_ = thing;
-    lying.shown_ = shown;
+    lying.thing = thing;
+    lying.shown = shown;
     world_->modify(root).with<dropped_component>(std::move(lying));
     world_->system<interaction_system>().offer(root);
     world_->post_tick_event(tick_drop{.dropped = root, .thing = thing, .at = at});
@@ -198,7 +198,7 @@ auto ground_item_system::remove(
     if (lying == nullptr) {
         return;
     }
-    const ecs::entity shown = lying->get_shown();
+    const ecs::entity shown = lying->shown;
     if (shown.is_valid()) {
         world_->destroy(shown);
     }

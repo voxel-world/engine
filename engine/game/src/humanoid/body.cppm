@@ -227,142 +227,60 @@ private:
 };
 
 struct body_status_component final {
-    [[nodiscard]] auto is_struck() const -> bool {
-        return struck_;
-    }
-
-    [[nodiscard]] auto is_dead() const -> bool {
-        return dead_;
-    }
-
-    [[nodiscard]] auto get_stagger_tier() const -> uint32 {
-        return stagger_tier_;
-    }
+    using written_by = humanoid_reaction_system;
 
     [[nodiscard]] auto is_stagger_immune() const -> bool {
-        return stagger_immunity_left_ > 0.0f;
+        return stagger_immunity_left > 0.0f;
     }
 
-    [[nodiscard]] auto is_frozen() const -> bool {
-        return frozen_;
-    }
-
-    [[nodiscard]] auto get_freeze_seconds_left() const -> float32 {
-        return freeze_left_;
-    }
-
-    [[nodiscard]] auto get_staggers() const -> uint32 {
-        return staggers_;
-    }
-
-    [[nodiscard]] auto get_flinches() const -> uint32 {
-        return flinches_;
-    }
-
-    [[nodiscard]] auto is_body_locked() const -> bool {
-        return body_locked_;
-    }
-
-private:
-    friend class humanoid_reaction_system;
-
-    float32 body_locked_seconds_   = 0.0f;
-    float32 freeze_left_           = 0.0f;
-    float32 stagger_memory_left_   = 0.0f;
-    float32 stagger_immunity_left_ = 0.0f;
-    uint32 stagger_tier_           = 0;
-    uint32 staggers_               = 0;
-    uint32 flinches_               = 0;
-    blow_kind blow_                = blow_kind::none;
-    stagger_kind stagger_          = stagger_kind::hit;
-    bool body_locked_              = false;
-    bool struck_                   = false;
-    bool dead_                     = false;
-    bool frozen_                   = false;
-    bool freeze_fresh_             = false;
+    float32 body_locked_seconds   = 0.0f;
+    float32 freeze_left           = 0.0f;
+    float32 stagger_memory_left   = 0.0f;
+    float32 stagger_immunity_left = 0.0f;
+    uint32 stagger_tier           = 0;
+    uint32 staggers               = 0;
+    uint32 flinches               = 0;
+    blow_kind blow                = blow_kind::none;
+    stagger_kind stagger          = stagger_kind::hit;
+    bool body_locked              = false;
+    bool struck                   = false;
+    bool dead                     = false;
+    bool frozen                   = false;
+    bool freeze_fresh             = false;
 };
 
 struct locomotion_component final {
-    [[nodiscard]] auto is_sprinting() const -> bool {
-        return sprinting_;
-    }
-
-    [[nodiscard]] auto is_in_stance() const -> bool {
-        return in_stance_;
-    }
-
-    [[nodiscard]] auto is_braced() const -> bool {
-        return braced_;
-    }
-
-    [[nodiscard]] auto is_watchful() const -> bool {
-        return watchful_;
-    }
-
-    [[nodiscard]] auto is_attacking() const -> bool {
-        return attacking_;
-    }
-
-    [[nodiscard]] auto is_committed() const -> bool {
-        return committed_;
-    }
-
-    [[nodiscard]] auto get_air_state() const -> air_state {
-        return air_state_;
-    }
-
-    [[nodiscard]] auto has_leapt() const -> bool {
-        return leapt_;
-    }
-
-    [[nodiscard]] auto get_soft_landings() const -> uint32 {
-        return soft_landings_;
-    }
-
-    [[nodiscard]] auto get_hard_landings() const -> uint32 {
-        return hard_landings_;
-    }
-
-    [[nodiscard]] auto get_jump_count() const -> uint32 {
-        return jump_count_;
-    }
-
     [[nodiscard]] auto get_turn_degrees_per_second() const -> float32 {
-        return drive_.turn_degrees_per_second;
+        return drive.turn_degrees_per_second;
     }
 
-private:
-    friend class body_drive_system;
-    friend class body_air_system;
-    friend class locomotion_system;
-
-    body_drive drive_{
+    body_drive drive{
         .acceleration_seconds    = 0.1f,
         .deceleration_seconds    = 0.15f,
         .turn_degrees_per_second = 900.0f,
     };
-    vec3f facing_{0.0f, 0.0f, 1.0f};
-    bool jump_wanted_      = false;
-    float32 burden_pace_   = 1.0f;
-    float32 jump_buffered_ = -1.0f;
-    float32 seconds_off_ground_ = std::numeric_limits<float32>::max();
-    uint32 jump_count_     = 0;
-    bool left_ground_by_jump_ = false;
-    air_state air_state_   = air_state::ground;
-    float32 ground_height_ = 0.0f;
-    float32 air_top_       = 0.0f;
-    uint32 soft_landings_  = 0;
-    uint32 hard_landings_  = 0;
-    bool air_from_jump_    = false;
-    bool leapt_            = false;
-    bool watchful_         = false;
-    bool watch_turning_    = false;
-    bool in_stance_        = false;
-    bool sprinting_        = false;
-    bool sprint_spent_     = false;
-    bool braced_           = false;
-    bool attacking_        = false;
-    bool committed_        = false;
+    vec3f facing{0.0f, 0.0f, 1.0f};
+    bool jump_wanted      = false;
+    float32 burden_pace   = 1.0f;
+    float32 jump_buffered = -1.0f;
+    float32 seconds_off_ground = std::numeric_limits<float32>::max();
+    uint32 jump_count     = 0;
+    bool left_ground_by_jump = false;
+    air_state air         = air_state::ground;
+    float32 ground_height = 0.0f;
+    float32 air_top       = 0.0f;
+    uint32 soft_landings  = 0;
+    uint32 hard_landings  = 0;
+    bool air_from_jump    = false;
+    bool leapt            = false;
+    bool watchful         = false;
+    bool watch_turning    = false;
+    bool in_stance        = false;
+    bool sprinting        = false;
+    bool sprint_spent     = false;
+    bool braced           = false;
+    bool attacking        = false;
+    bool committed        = false;
 };
 
 struct body_pose_component final {

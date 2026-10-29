@@ -26,14 +26,9 @@ export namespace vw::game {
 class fighter_system;
 
 struct class_component final {
-    [[nodiscard]] auto get_kind() const -> class_kind {
-        return kind_;
-    }
+    using written_by = fighter_system;
 
-private:
-    friend class fighter_system;
-
-    class_kind kind_ = class_kind::none;
+    class_kind kind = class_kind::none;
 };
 
 struct fighter_recipe final {
@@ -102,21 +97,12 @@ inline constexpr fighter_recipe skeleton_archer_recipe{
 };
 
 struct fighter_component final {
-    [[nodiscard]] auto get_loadout() const -> loadout {
-        return loadout_;
-    }
+    using written_by = fighter_system;
 
-    [[nodiscard]] auto get_mass() const -> float32 {
-        return mass_;
-    }
+    float32 mass = 60.0f;
 
-private:
-    friend class fighter_system;
-
-    float32 mass_ = 60.0f;
-
-    loadout loadout_ = loadout::unarmed;
-    move_table moves_;
+    loadout loadout = loadout::unarmed;
+    move_table moves;
 };
 
 // см. docs/ENGINE.md#числа-из-вещей
@@ -173,7 +159,7 @@ struct fighter_view final {
     }
 
     [[nodiscard]] auto cls() const -> class_kind {
-        return part_<class_component>().get_kind();
+        return part_<class_component>().kind;
     }
 
     [[nodiscard]] auto guard() const -> const guard_component& {

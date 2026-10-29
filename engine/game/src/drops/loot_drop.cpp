@@ -68,7 +68,7 @@ auto loot_drop_system::loot_slain_(
         {
             .origin = loot_origin::creature,
             .who    = who->kind,
-            .arms   = kit != nullptr ? arms_of(kit->get_loadout()) : item_kind::none,
+            .arms   = kit != nullptr ? arms_of(kit->loadout) : item_kind::none,
             .rank   = who->rank,
             .tier   = stats != nullptr ? static_cast<uint32>(stats->tier) : 1U,
         },
@@ -82,7 +82,7 @@ auto loot_drop_system::spill_fallen_() -> void {
     world_->for_each<body_status_component, inventory_component, outfit_component>(
         [&](ecs::entity fighter, const body_status_component& body, const inventory_component& bag,
             const outfit_component& outfit) {
-            if (body.is_dead() && carries_anything(bag, outfit)) {
+            if (body.dead && carries_anything(bag, outfit)) {
                 fallen_.push_back(fighter);
             }
         }
@@ -106,7 +106,7 @@ auto loot_drop_system::roll(
     looted_.clear();
     loot_.roll(
         source, world_->resource<item_catalog>(),
-        world_->system<fighter_system>().classes().get(cls != nullptr ? cls->get_kind() : class_kind::none),
+        world_->system<fighter_system>().classes().get(cls != nullptr ? cls->kind : class_kind::none),
         world_->system<dice_system>().dice_for(dice_stream::loot), looted_
     );
     return looted_;

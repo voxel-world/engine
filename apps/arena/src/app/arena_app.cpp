@@ -311,7 +311,7 @@ auto arena_app::revive_allies_() -> void {
     auto& world = get_engine().get_world();
     for (std::size_t index = 0; index < allies_.size(); ++index) {
         const ecs::entity ally = allies_[index];
-        if (!world.get<game::body_status_component>(ally).is_dead()) {
+        if (!world.get<game::body_status_component>(ally).dead) {
             continue;
         }
         world.system<game::fighter_system>().revive(ally);
@@ -497,7 +497,7 @@ auto arena_app::update(
     ui_spin_degrees_ = std::fmod(ui_spin_degrees_ + (delta_time * 60.0f), 360.0f);
     frame_seconds_   = delta_time;
 
-    const bool dead = session_->is_placed() && game::fighter_view{world, session_->body()}.status().is_dead();
+    const bool dead = session_->is_placed() && game::fighter_view{world, session_->body()}.status().dead;
     if (was_dead_ && !dead) {
         revive_allies_();
     }

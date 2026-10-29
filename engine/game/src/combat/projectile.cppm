@@ -65,54 +65,25 @@ struct projectile_hit final {
 };
 
 struct projectile_component final {
-    [[nodiscard]] auto get_owner() const -> ecs::entity {
-        return owner_;
-    }
-
-    [[nodiscard]] auto get_velocity() const -> const vec3f& {
-        return velocity_;
-    }
-
-    [[nodiscard]] auto is_stuck() const -> bool {
-        return stuck_;
-    }
-
-    [[nodiscard]] auto get_stuck_in() const -> ecs::entity {
-        return stuck_in_;
-    }
-
-    [[nodiscard]] auto get_carrier() const -> ecs::entity {
-        return carried_by_;
-    }
-
-    [[nodiscard]] auto get_age_seconds() const -> float32 {
-        return age_seconds_;
-    }
+    using written_by = projectile_system;
 
     [[nodiscard]] auto stuns() const -> bool {
-        return weight_.stun_seconds > 0.0f;
+        return weight.stun_seconds > 0.0f;
     }
 
-    [[nodiscard]] auto is_kept() const -> bool {
-        return kept_;
-    }
-
-private:
-    friend class projectile_system;
-
-    ecs::entity owner_;
-    ecs::entity stuck_in_;
-    ecs::entity carried_by_;
-    vec3f velocity_{0.0f, 0.0f, 0.0f};
-    vec3f held_at_{0.0f, 0.0f, 0.0f};
-    vec3f held_heading_{0.0f, 0.0f, 1.0f};
-    strike_weight weight_;
-    std::optional<uint32> leaves_;
-    float32 keep_in_ground_ = 0.0f;
-    float32 keep_in_body_   = 0.0f;
-    float32 age_seconds_    = 0.0f;
-    bool stuck_             = false;
-    bool kept_              = false;
+    ecs::entity owner;
+    ecs::entity stuck_in;
+    ecs::entity carried_by;
+    vec3f velocity{0.0f, 0.0f, 0.0f};
+    vec3f held_at{0.0f, 0.0f, 0.0f};
+    vec3f held_heading{0.0f, 0.0f, 1.0f};
+    strike_weight weight;
+    std::optional<uint32> leaves;
+    float32 keep_in_ground = 0.0f;
+    float32 keep_in_body   = 0.0f;
+    float32 age_seconds    = 0.0f;
+    bool stuck             = false;
+    bool kept              = false;
 };
 
 class projectile_system final {

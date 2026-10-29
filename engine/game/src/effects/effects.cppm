@@ -78,42 +78,37 @@ struct effects_rules final {
 };
 
 struct effects_component final {
+    using written_by = effects_system;
+
     [[nodiscard]] auto is_active(effect_kind kind) const -> bool {
-        return left_[std::to_underlying(kind)] > 0.0f;
+        return left[std::to_underlying(kind)] > 0.0f;
     }
 
     [[nodiscard]] auto get_seconds_left(effect_kind kind) const -> float32 {
-        return left_[std::to_underlying(kind)];
+        return left[std::to_underlying(kind)];
     }
 
     [[nodiscard]] auto get_seconds_full(effect_kind kind) const -> float32 {
-        return full_[std::to_underlying(kind)];
+        return full[std::to_underlying(kind)];
     }
 
     [[nodiscard]] auto get_source(effect_kind kind) const -> effect_source {
-        return source_[std::to_underlying(kind)];
+        return source[std::to_underlying(kind)];
     }
 
     [[nodiscard]] auto has_ended(effect_kind kind) const -> bool {
-        return ended_[std::to_underlying(kind)];
+        return ended[std::to_underlying(kind)];
     }
 
     [[nodiscard]] auto is_held_still() const -> bool;
     [[nodiscard]] auto has_let_go() const -> bool;
 
-    [[nodiscard]] auto get_stun_tier() const -> uint32 {
-        return stun_tier_;
-    }
-
-private:
-    friend class effects_system;
-
-    std::array<float32, effect_kind_count> left_{};
-    std::array<float32, effect_kind_count> full_{};
-    std::array<effect_source, effect_kind_count> source_{};
-    std::array<bool, effect_kind_count> ended_{};
-    float32 stun_memory_left_ = 0.0f;
-    uint32 stun_tier_         = 0;
+    std::array<float32, effect_kind_count> left{};
+    std::array<float32, effect_kind_count> full{};
+    std::array<effect_source, effect_kind_count> source{};
+    std::array<bool, effect_kind_count> ended{};
+    float32 stun_memory_left = 0.0f;
+    uint32 stun_tier         = 0;
 };
 
 class effects_system final {

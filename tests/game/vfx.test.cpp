@@ -445,8 +445,8 @@ TEST_CASE("an arrow kept in a body falls out when the body dies instead of crumb
         fight.world.step();
     }
     REQUIRE(fight.world.registry().alive(arrow));
-    REQUIRE(fight.world.get<game::projectile_component>(arrow).get_stuck_in() == fight.bones);
-    REQUIRE(fight.world.get<game::projectile_component>(arrow).is_kept());
+    REQUIRE(fight.world.get<game::projectile_component>(arrow).stuck_in == fight.bones);
+    REQUIRE(fight.world.get<game::projectile_component>(arrow).kept);
 
     const auto outcome = fight.strike(100.0F);
     REQUIRE(outcome.result == game::blow_result::killed);
@@ -477,7 +477,7 @@ TEST_CASE("an arrow kept in a body falls out when the body dies instead of crumb
         fight.world.step();
     }
     REQUIRE(fight.world.registry().alive(late));
-    CHECK_FALSE(fight.world.get<game::projectile_component>(late).is_stuck());
+    CHECK_FALSE(fight.world.get<game::projectile_component>(late).stuck);
     CHECK(fight.world.get<ecs::transform_component>(late).get_position().x > 60.0F);
 }
 

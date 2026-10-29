@@ -92,24 +92,24 @@ auto equipment_system::hold(
     }
 
     const std::size_t slot = std::to_underlying(place->hand);
-    const auto held_kind   = world_->get<equipment_component>(fighter).kinds_[slot];
-    const auto held        = world_->get<equipment_component>(fighter).items_[slot];
+    const auto held_kind   = world_->get<equipment_component>(fighter).kinds[slot];
+    const auto held        = world_->get<equipment_component>(fighter).items[slot];
     if (const auto was = place_of(held_kind)) {
         detach(hand, was->socket, held);
     }
 
     const auto item = attach(hand, place->socket, place->prefab);
 
-    auto& equipped        = world_->edit<equipment_component>(fighter);
-    equipped.items_[slot] = item;
-    equipped.kinds_[slot] = kind;
+    auto& equipped        = world_->registry().get<equipment_component>(fighter);
+    equipped.items[slot] = item;
+    equipped.kinds[slot] = kind;
     return true;
 }
 
 auto equipment_system::put_away(
     ecs::entity fighter
 ) -> void {
-    auto* equipped   = world_->try_edit<equipment_component>(fighter);
+    auto* equipped   = world_->registry().try_get<equipment_component>(fighter);
     const auto* body = world_->try_get<humanoid_rig_component>(fighter);
     if (equipped == nullptr || body == nullptr) {
         return;
@@ -117,11 +117,11 @@ auto equipment_system::put_away(
 
     for (const hand_side hand : {hand_side::right, hand_side::left}) {
         const std::size_t slot = std::to_underlying(hand);
-        if (const auto was = place_of(equipped->kinds_[slot])) {
-            detach(hand_of(*body, hand), was->socket, equipped->items_[slot]);
+        if (const auto was = place_of(equipped->kinds[slot])) {
+            detach(hand_of(*body, hand), was->socket, equipped->items[slot]);
         }
-        equipped->items_[slot] = ecs::invalid_entity;
-        equipped->kinds_[slot] = item_kind::none;
+        equipped->items[slot] = ecs::invalid_entity;
+        equipped->kinds[slot] = item_kind::none;
     }
 }
 

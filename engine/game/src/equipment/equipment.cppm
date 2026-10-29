@@ -30,16 +30,18 @@ inline constexpr std::string_view item_model_node = "root";
 inline constexpr std::string_view arrow_prefab    = "p_arrow";
 
 struct equipment_component final {
+    using written_by = equipment_system;
+
     [[nodiscard]] auto get_item(hand_side hand) const -> item_kind {
-        return kinds_[std::to_underlying(hand)];
+        return kinds[std::to_underlying(hand)];
     }
 
     [[nodiscard]] auto get_item_entity(hand_side hand) const -> ecs::entity {
-        return items_[std::to_underlying(hand)];
+        return items[std::to_underlying(hand)];
     }
 
     [[nodiscard]] auto holds(item_kind kind) const -> bool {
-        return kind != item_kind::none && (kinds_[0] == kind || kinds_[1] == kind);
+        return kind != item_kind::none && (kinds[0] == kind || kinds[1] == kind);
     }
 
     [[nodiscard]] auto has_weapon() const -> bool {
@@ -54,11 +56,8 @@ struct equipment_component final {
         return holds(item_kind::bow);
     }
 
-private:
-    friend class equipment_system;
-
-    std::array<ecs::entity, 2> items_{};
-    std::array<item_kind, 2> kinds_{item_kind::none, item_kind::none};
+    std::array<ecs::entity, 2> items{};
+    std::array<item_kind, 2> kinds{item_kind::none, item_kind::none};
 };
 
 class equipment_system final {

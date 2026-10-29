@@ -112,78 +112,36 @@ struct combat_stats_component final {
 };
 
 struct health_component final {
-    [[nodiscard]] auto get_health() const -> int32 {
-        return health_;
-    }
-
-    [[nodiscard]] auto get_max_health() const -> int32 {
-        return max_health_;
-    }
+    using written_by = combat_system;
 
     [[nodiscard]] auto is_spent() const -> bool {
-        return health_ <= 0;
+        return health <= 0;
     }
 
-private:
-    friend class combat_system;
-
-    int32 health_     = 1;
-    int32 max_health_ = 1;
+    int32 health     = 1;
+    int32 max_health = 1;
 };
 
 // см. docs/ENGINE.md#блок-и-парирование
 struct guard_component final {
-    [[nodiscard]] auto get_threshold() const -> float32 {
-        return threshold_;
-    }
-
-    [[nodiscard]] auto get_durability() const -> float32 {
-        return durability_;
-    }
-
-    [[nodiscard]] auto get_max_durability() const -> float32 {
-        return max_durability_;
-    }
-
-    [[nodiscard]] auto is_raised() const -> bool {
-        return raised_;
-    }
-
-    [[nodiscard]] auto is_broken() const -> bool {
-        return broken_;
-    }
+    using written_by = combat_system;
 
     [[nodiscard]] auto can_parry(float32 window_seconds) const -> bool {
-        return may_parry_ && raised_ && parry_armed_ && raised_seconds_ <= window_seconds;
+        return may_parry && raised && parry_armed && raised_seconds <= window_seconds;
     }
 
-    [[nodiscard]] auto get_blocks() const -> uint32 {
-        return blocks_;
-    }
-
-    [[nodiscard]] auto get_parries() const -> uint32 {
-        return parries_;
-    }
-
-    [[nodiscard]] auto get_breaks() const -> uint32 {
-        return breaks_;
-    }
-
-private:
-    friend class combat_system;
-
-    float32 threshold_       = 0.0f;
-    float32 durability_      = 0.0f;
-    float32 max_durability_  = 0.0f;
-    float32 raised_seconds_  = 0.0f;
-    float32 lowered_seconds_ = std::numeric_limits<float32>::max();
-    uint32 blocks_           = 0;
-    uint32 parries_          = 0;
-    uint32 breaks_           = 0;
-    bool raised_             = false;
-    bool broken_             = false;
-    bool parry_armed_        = false;
-    bool may_parry_          = true;
+    float32 threshold       = 0.0f;
+    float32 durability      = 0.0f;
+    float32 max_durability  = 0.0f;
+    float32 raised_seconds  = 0.0f;
+    float32 lowered_seconds = std::numeric_limits<float32>::max();
+    uint32 blocks           = 0;
+    uint32 parries          = 0;
+    uint32 breaks           = 0;
+    bool raised             = false;
+    bool broken             = false;
+    bool parry_armed        = false;
+    bool may_parry          = true;
 };
 
 struct blow final {

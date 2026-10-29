@@ -75,7 +75,7 @@ TEST_CASE("fury costs half the rage, lasts eight seconds and waits thirty once i
 
     stand.world.system<game::resource_system>().give(stand.fighter, 70.0F);
     REQUIRE(stand.abilities().use_class_ability(stand.fighter));
-    CHECK(stand.resource().get_value() == 20.0F);
+    CHECK(stand.resource().value == 20.0F);
     CHECK(stand.effects().is_active(stand.fighter, game::effect_kind::fury));
     CHECK_FALSE(stand.effects().is_active(stand.fighter, game::effect_kind::focus));
 
@@ -94,7 +94,7 @@ TEST_CASE("fury costs half the rage, lasts eight seconds and waits thirty once i
     stand.pass(3.5F);
     CHECK_FALSE(stand.effects().is_active(stand.fighter, game::effect_kind::fury));
     CHECK(waits.get_seconds_left(game::ability_slot::class_ability) == 30.0F);
-    CHECK(stand.resource().get_value() == 100.0F);
+    CHECK(stand.resource().value == 100.0F);
     CHECK_FALSE(stand.abilities().use_class_ability(stand.fighter));
 }
 
@@ -121,7 +121,7 @@ TEST_CASE("the archer's class ability is focus, paid from a full bar of energy",
     CHECK(ability->seconds == 6.0F);
 
     REQUIRE(stand.abilities().use_class_ability(stand.fighter));
-    CHECK(stand.resource().get_value() == 50.0F);
+    CHECK(stand.resource().value == 50.0F);
     CHECK(stand.effects().is_active(stand.fighter, game::effect_kind::focus));
     CHECK(stand.abilities().damage_multiplier(stand.fighter) == 1.0F);
     CHECK(stand.abilities().steadiness_of(stand.fighter, game::poise::none) == game::poise::none);

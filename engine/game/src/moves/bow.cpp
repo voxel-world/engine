@@ -47,7 +47,7 @@ auto bow_moves_system::grant(
     if (!world_->has<bow_moves_component>(fighter)) {
         world_->modify(fighter).with<bow_moves_component>();
     }
-    world_->edit<bow_moves_component>(fighter).moves_ = moves;
+    world_->registry().get<bow_moves_component>(fighter).moves = moves;
     if (!world_->has<combat_tell_component>(fighter)) {
         world_->modify(fighter).with<combat_tell_component>();
     }
@@ -75,7 +75,7 @@ auto bow_moves_system::as_move_set() -> move_set {
         .revoke = [this](ecs::entity fighter) { revoke(fighter); },
         .offer  = [this](ecs::entity fighter, ability_states& offered) {
             const auto* state = world_->try_get<bow_moves_component>(fighter);
-            if (state == nullptr || !state->moves_.abilities) {
+            if (state == nullptr || !state->moves.abilities) {
                 return;
             }
             const auto arrows  = arrows_left(fighter);
@@ -90,24 +90,24 @@ auto bow_moves_system::as_move_set() -> move_set {
 auto bow_moves_system::rest_(
     bow_moves_component& state
 ) -> void {
-    state.phase_           = bow_phase::rest;
-    state.draw_seconds_    = 0.0f;
-    state.draw_share_      = 0.0f;
-    state.release_seconds_ = 0.0f;
-    state.draw_ready_      = false;
-    state.release_fired_   = false;
-    state.arrow_loosed_    = false;
-    state.cancel_open_     = false;
+    state.phase           = bow_phase::rest;
+    state.draw_seconds    = 0.0f;
+    state.draw_share      = 0.0f;
+    state.release_seconds = 0.0f;
+    state.draw_ready      = false;
+    state.release_fired   = false;
+    state.arrow_loosed    = false;
+    state.cancel_open     = false;
 }
 
 auto bow_moves_system::drop_draw_(
     ecs::entity ent, bow_moves_component& state
 ) -> void {
-    if (state.phase_ == bow_phase::rest) {
+    if (state.phase == bow_phase::rest) {
         return;
     }
-    const bool spent = state.arrow_loosed_;
-    state.draw_owed_ = state.phase_ == bow_phase::drawing || state.phase_ == bow_phase::holding;
+    const bool spent = state.arrow_loosed;
+    state.draw_owed = state.phase == bow_phase::drawing || state.phase == bow_phase::holding;
     rest_(state);
     if (!spent) {
         chores_.push_back({ent, bow_chore::unnock});
@@ -119,28 +119,28 @@ auto bow_moves_system::nock_(
 ) const -> void {
     const auto* state = world_->try_get<bow_moves_component>(fighter);
     const auto* body  = world_->try_get<humanoid_rig_component>(fighter);
-    if (state == nullptr || body == nullptr || state->nocked_arrow_.is_valid() ||
-        !body->get_hand_right().is_valid() || state->phase_ == bow_phase::rest) {
+    if (state == nullptr || body == nullptr || state->nocked_arrow.is_valid() ||
+        !body->get_hand_right().is_valid() || state->phase == bow_phase::rest) {
         return;
     }
 
     const auto arrow = world_->system<equipment_system>().attach(
         body->get_hand_right(), arrow_socket, arrow_prefab
     );
-    world_->edit<bow_moves_component>(fighter).nocked_arrow_ = arrow;
+    world_->registry().get<bow_moves_component>(fighter).nocked_arrow = arrow;
 }
 
 auto bow_moves_system::unnock_(
     ecs::entity fighter
 ) const -> void {
-    auto* state      = world_->try_edit<bow_moves_component>(fighter);
+    auto* state      = world_->registry().try_get<bow_moves_component>(fighter);
     const auto* body = world_->try_get<humanoid_rig_component>(fighter);
-    if (state == nullptr || body == nullptr || !state->nocked_arrow_.is_valid()) {
+    if (state == nullptr || body == nullptr || !state->nocked_arrow.is_valid()) {
         return;
     }
 
-    const auto arrow     = state->nocked_arrow_;
-    state->nocked_arrow_ = ecs::invalid_entity;
+    const auto arrow     = state->nocked_arrow;
+    state->nocked_arrow = ecs::invalid_entity;
     world_->system<equipment_system>().detach(body->get_hand_right(), arrow_socket, arrow);
 }
 
@@ -148,9 +148,9 @@ auto bow_moves_system::unnock_(
 auto bow_moves_system::sighted_heading_(
     const control_component& input, const vec3f& feet, const vec3f& from, ecs::entity fighter
 ) const -> vec3f {
-    const vec3f look   = input.get_frame().look_direction();
+    const vec3f look   = input.frame.look_direction();
     const vec3f origin =
-        input.get_frame().aim_origin.value_or(feet + vec3f{0.0f, aim_origin_height, 0.0f});
+        input.frame.aim_origin.value_or(feet + vec3f{0.0f, aim_origin_height, 0.0f});
     const float32 past = std::max(math::dot(from - origin, look), 0.0f);
 
     const vec3f far    = origin + look * (past + tuning_.bow_aim_reach);
@@ -264,8 +264,8 @@ auto bow_moves_system::arrow_left_behind_() const -> std::optional<uint32> {
 auto bow_moves_system::run_dry_(
     bow_moves_component& state
 ) const -> void {
-    ++state.dry_count_;
-    state.dry_seconds_ = tuning_.dry_flash_seconds;
+    ++state.dry_count;
+    state.dry_seconds = tuning_.dry_flash_seconds;
 }
 
 auto bow_moves_system::cast_(
@@ -275,12 +275,12 @@ auto bow_moves_system::cast_(
     auto& resources = world_->system<resource_system>();
     const auto& body = world_->get<body_status_component>(ent);
 
-    const bool ready = free_hands && state.ability_ == bow_ability::none &&
-        world_->get<locomotion_component>(ent).get_air_state() == air_state::ground;
-    const bool idle  = ready && state.phase_ == bow_phase::rest;
+    const bool ready = free_hands && state.ability == bow_ability::none &&
+        world_->get<locomotion_component>(ent).air == air_state::ground;
+    const bool idle  = ready && state.phase == bow_phase::rest;
     const auto begun = [&](press_buffer& buffered, ability_id paid, float32 cost, float32 wait,
                            bow_ability ability, std::string_view trigger, bool allowed, uint32 arrows) {
-        if (!buffered.is_waiting() || !allowed || state.ability_ != bow_ability::none) {
+        if (!buffered.is_waiting() || !allowed || state.ability != bow_ability::none) {
             return false;
         }
         buffered.forget();
@@ -289,32 +289,32 @@ auto bow_moves_system::cast_(
             return false;
         }
         if (!resources.pay(ent, ability_def_of(paid).slot, cost, wait)) {
-            ++state.refused_count_;
+            ++state.refused_count;
             return false;
         }
-        state.ability_         = ability;
-        state.ability_seconds_ = 0.0f;
-        state.ability_fired_   = false;
-        state.attack_buffered_.forget();
+        state.ability         = ability;
+        state.ability_seconds = 0.0f;
+        state.ability_fired   = false;
+        state.attack_buffered.forget();
         world_->edit<ecs::animation_fsm_component>(ent).fire_trigger(std::string{trigger});
         return true;
     };
 
     static_cast<void>(begun(
-        state.volley_buffered_, ability_id::volley, tuning_.volley_cost,
+        state.volley_buffered, ability_id::volley, tuning_.volley_cost,
         tuning_.volley_cooldown_seconds, bow_ability::volley, "volley", idle, 1
     ));
     static_cast<void>(begun(
-        state.pin_buffered_, ability_id::pin, tuning_.pin_cost, tuning_.pin_cooldown_seconds,
+        state.pin_buffered, ability_id::pin, tuning_.pin_cost, tuning_.pin_cooldown_seconds,
         bow_ability::pin, "pin", idle, 1
     ));
     if (begun(
-            state.backstep_buffered_, ability_id::backstep, tuning_.backstep_cost,
+            state.backstep_buffered, ability_id::backstep, tuning_.backstep_cost,
             tuning_.backstep_cooldown_seconds, bow_ability::backstep, "bow_backstep", ready, 0
         )) {
         drop_draw_(ent, state);
-        state.draw_owed_ = false;
-        state.backstep_facing_ = heading_of(frame).forward;
+        state.draw_owed = false;
+        state.backstep_facing = heading_of(frame).forward;
         world_->system<effects_system>().start(
             ent, effect_kind::untouchable,
             tuning_.backstep_windup_seconds + world_->system<dodge_system>().tuning().backstep_seconds,
@@ -322,15 +322,15 @@ auto bow_moves_system::cast_(
         );
     }
 
-    state.volley_buffered_.age(delta_time);
-    state.pin_buffered_.age(delta_time);
-    state.backstep_buffered_.age(delta_time);
+    state.volley_buffered.age(delta_time);
+    state.pin_buffered.age(delta_time);
+    state.backstep_buffered.age(delta_time);
 
-    if (state.ability_ == bow_ability::none) {
+    if (state.ability == bow_ability::none) {
         return;
     }
-    if (body.is_struck()) {
-        state.ability_ = bow_ability::none;
+    if (body.struck) {
+        state.ability = bow_ability::none;
         return;
     }
 
@@ -338,36 +338,36 @@ auto bow_moves_system::cast_(
     orders.stance = true;
     orders.busy   = true;
 
-    const float32 windup = state.ability_ == bow_ability::pin ? tuning_.pin_windup_seconds
-        : state.ability_ == bow_ability::backstep            ? tuning_.backstep_windup_seconds
+    const float32 windup = state.ability == bow_ability::pin ? tuning_.pin_windup_seconds
+        : state.ability == bow_ability::backstep            ? tuning_.backstep_windup_seconds
                                                              : tuning_.ability_windup_seconds;
-    state.ability_seconds_ += delta_time;
-    if (!state.ability_fired_ && state.ability_seconds_ >= windup) {
-        state.ability_fired_ = true;
-        switch (state.ability_) {
+    state.ability_seconds += delta_time;
+    if (!state.ability_fired && state.ability_seconds >= windup) {
+        state.ability_fired = true;
+        switch (state.ability) {
             case bow_ability::volley:
-                ++state.volley_count_;
+                ++state.volley_count;
                 chores_.push_back({ent, bow_chore::volley});
                 break;
             case bow_ability::pin:
-                ++state.pin_count_;
+                ++state.pin_count;
                 chores_.push_back({ent, bow_chore::pin});
                 break;
             case bow_ability::backstep:
-                ++state.backstep_count_;
+                ++state.backstep_count;
                 chores_.push_back({ent, bow_chore::backstep});
-                world_->system<dodge_system>().start(ent, dodge_kind::backstep, state.backstep_facing_);
+                world_->system<dodge_system>().start(ent, dodge_kind::backstep, state.backstep_facing);
                 break;
             case bow_ability::none:
                 break;
         }
     }
 
-    const float32 whole = state.ability_ == bow_ability::backstep
+    const float32 whole = state.ability == bow_ability::backstep
         ? windup + world_->system<dodge_system>().tuning().backstep_seconds + tuning_.backstep_recovery_seconds
         : std::max(tuning_.ability_seconds, windup);
-    if (state.ability_seconds_ >= whole) {
-        state.ability_ = bow_ability::none;
+    if (state.ability_seconds >= whole) {
+        state.ability = bow_ability::none;
     }
 }
 
@@ -386,21 +386,21 @@ auto bow_moves_system::loose_(
     const vec3f zero{0.0f, 0.0f, 0.0f};
 
     vec3f from = feet + vec3f{0.0f, aim_origin_height, 0.0f};
-    if (state->nocked_arrow_.is_valid()) {
-        from = world_->get<ecs::transform_component>(state->nocked_arrow_).get_world_matrix() * zero;
+    if (state->nocked_arrow.is_valid()) {
+        from = world_->get<ecs::transform_component>(state->nocked_arrow).get_world_matrix() * zero;
     } else if (body->get_hand_right().is_valid()) {
         from = world_->get<ecs::transform_component>(body->get_hand_right()).get_world_matrix() * zero;
     }
 
     auto& projectiles   = world_->system<projectile_system>();
     const vec3f heading = sighted_heading_(*input, feet, from, fighter);
-    const float32 speed = arrow_speed(tuning_, state->shot_power_);
+    const float32 speed = arrow_speed(tuning_, state->shot_power);
 
     std::vector<ecs::collider_box> boxes;
-    if (const auto* authored = world_->try_get<ecs::collider_component>(state->nocked_arrow_)) {
+    if (const auto* authored = world_->try_get<ecs::collider_component>(state->nocked_arrow)) {
         boxes = authored->get_boxes();
     }
-    const auto weight = arrow_weight(tuning_, state->shot_power_);
+    const auto weight = arrow_weight(tuning_, state->shot_power);
 
     unnock_(fighter);
     if (take_arrows_(fighter, 1) == 0) {
@@ -425,78 +425,78 @@ auto bow_moves_system::draw_(
     if (!now.on_feet) {
         drop_draw_(ent, state);
     }
-    state.draw_owed_ = state.draw_owed_ && now.held;
+    state.draw_owed = state.draw_owed && now.held;
 
-    const bool rested = state.phase_ == bow_phase::rest;
-    const bool chains = state.phase_ == bow_phase::releasing && state.arrow_loosed_ &&
-        state.cancel_open_;
-    const bool asked  = state.attack_buffered_.is_waiting() || (state.draw_owed_ && rested);
+    const bool rested = state.phase == bow_phase::rest;
+    const bool chains = state.phase == bow_phase::releasing && state.arrow_loosed &&
+        state.cancel_open;
+    const bool asked  = state.attack_buffered.is_waiting() || (state.draw_owed && rested);
     if (asked && now.on_feet && (rested || chains) && !has_arrows_(ent, 1)) {
-        state.draw_owed_       = false;
-        state.attack_buffered_.forget();
+        state.draw_owed       = false;
+        state.attack_buffered.forget();
         run_dry_(state);
     } else if (asked && now.on_feet && (rested || chains)) {
-        state.draw_owed_ = false;
+        state.draw_owed = false;
         rest_(state);
-        state.attack_buffered_.forget();
-        state.phase_           = bow_phase::drawing;
+        state.attack_buffered.forget();
+        state.phase           = bow_phase::drawing;
         chores_.push_back({ent, bow_chore::nock});
     }
 
     const float32 full = std::max(tuning_.bow_full_draw_seconds, math::epsilon);
     const bool focused = world_->system<effects_system>().is_active(ent, effect_kind::focus);
     const auto let_fly = [&] {
-        state.shot_power_      = focused ? 1.0f : math::clamp(state.draw_seconds_ / full, 0.0f, 1.0f);
-        state.phase_           = bow_phase::releasing;
-        state.release_seconds_ = 0.0f;
-        state.release_fired_   = false;
-        state.arrow_loosed_    = false;
-        state.cancel_open_     = false;
+        state.shot_power      = focused ? 1.0f : math::clamp(state.draw_seconds / full, 0.0f, 1.0f);
+        state.phase           = bow_phase::releasing;
+        state.release_seconds = 0.0f;
+        state.release_fired   = false;
+        state.arrow_loosed    = false;
+        state.cancel_open     = false;
     };
 
-    if (now.action_playing && state.phase_ != bow_phase::rest) {
+    if (now.action_playing && state.phase != bow_phase::rest) {
         world_->edit<ecs::animation_player_component>(ent).layer(humanoid_action_layer).playback_speed = 
-                state.phase_ == bow_phase::drawing ? tuning_.bow_draw_playback_rate : 1.0f
+                state.phase == bow_phase::drawing ? tuning_.bow_draw_playback_rate : 1.0f
             ;
     }
 
-    const bool drawn = state.phase_ == bow_phase::drawing || state.phase_ == bow_phase::holding;
+    const bool drawn = state.phase == bow_phase::drawing || state.phase == bow_phase::holding;
     if (drawn && !has_arrows_(ent, 1)) {
         drop_draw_(ent, state);
-        state.draw_owed_ = false;
+        state.draw_owed = false;
     }
 
-    if (state.phase_ == bow_phase::drawing) {
-        state.draw_seconds_ += delta_time * tuning_.bow_draw_playback_rate;
-        if (!now.held && !state.moves_.quick_shots) {
+    if (state.phase == bow_phase::drawing) {
+        state.draw_seconds += delta_time * tuning_.bow_draw_playback_rate;
+        if (!now.held && !state.moves.quick_shots) {
             drop_draw_(ent, state);
-            state.draw_owed_ = false;
-        } else if (!now.held && state.draw_seconds_ >= tuning_.bow_quick_draw_seconds) {
+            state.draw_owed = false;
+        } else if (!now.held && state.draw_seconds >= tuning_.bow_quick_draw_seconds) {
             let_fly();
-        } else if (state.draw_ready_ || state.draw_seconds_ >= full) {
-            state.draw_seconds_ = full;
-            state.phase_        = bow_phase::holding;
+        } else if (state.draw_ready || state.draw_seconds >= full) {
+            state.draw_seconds = full;
+            state.phase        = bow_phase::holding;
         }
-    } else if (state.phase_ == bow_phase::holding) {
+    } else if (state.phase == bow_phase::holding) {
         if (!now.held) {
             let_fly();
         }
-    } else if (state.phase_ == bow_phase::releasing) {
-        state.release_seconds_ += delta_time;
+    } else if (state.phase == bow_phase::releasing) {
+        state.release_seconds += delta_time;
         const bool clip_silent =
-            state.release_seconds_ > tuning_.bow_release_fallback_seconds && !now.action_playing;
-        const bool overdue = state.release_seconds_ > longest_release_seconds;
-        if (!state.arrow_loosed_ && (state.release_fired_ || clip_silent || overdue)) {
-            state.arrow_loosed_ = true;
-            ++state.arrows_loosed_;
+            state.release_seconds > tuning_.bow_release_fallback_seconds && !now.action_playing;
+        const bool overdue = state.release_seconds > longest_release_seconds;
+        if (!state.arrow_loosed && (state.release_fired || clip_silent || overdue)) {
+            state.arrow_loosed = true;
+            ++state.arrows_loosed;
             chores_.push_back({ent, bow_chore::loose});
-        } else if (state.arrow_loosed_ && (clip_silent || overdue)) {
+        } else if (state.arrow_loosed && (clip_silent || overdue)) {
             rest_(state);
         }
     }
 
-    state.draw_share_ = state.phase_ == bow_phase::drawing || state.phase_ == bow_phase::holding
-        ? math::clamp(state.draw_seconds_ / full, 0.0f, 1.0f)
+    state.draw_share = state.phase == bow_phase::drawing || state.phase == bow_phase::holding
+        ? math::clamp(state.draw_seconds / full, 0.0f, 1.0f)
         : 0.0f;
 }
 
@@ -506,7 +506,7 @@ auto bow_moves_system::update(
 
     chores_.clear();
 
-    world_->for_each<ecs::edit<bow_moves_component>, control_component>(
+    world_->registry().for_each<bow_moves_component, control_component>(
         [&](ecs::entity ent, bow_moves_component& state, const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -514,24 +514,24 @@ auto bow_moves_system::update(
 
             const move_context ctx   = move_context_of(*world_, ent, input);
             const auto& body         = *ctx.status;
-            state.dry_seconds_       = std::max(state.dry_seconds_ - delta_time, 0.0f);
+            state.dry_seconds       = std::max(state.dry_seconds - delta_time, 0.0f);
             const auto& frame        = *ctx.frame;
             const float32 remembered = ctx.drive->input_buffer_seconds;
-            if (state.moves_.abilities) {
+            if (state.moves.abilities) {
                 if (frame.was_pressed(ability_def_of(ability_id::volley).action())) {
-                    state.volley_buffered_.hold(remembered);
+                    state.volley_buffered.hold(remembered);
                 }
                 if (frame.was_pressed(ability_def_of(ability_id::pin).action())) {
-                    state.pin_buffered_.hold(remembered);
+                    state.pin_buffered.hold(remembered);
                 }
                 if (frame.was_pressed(ability_def_of(ability_id::backstep).action())) {
-                    state.backstep_buffered_.hold(remembered);
+                    state.backstep_buffered.hold(remembered);
                 }
             }
-            if (body.is_frozen()) {
+            if (body.frozen) {
                 if (frame.was_pressed(input_action::attack)) {
-                    state.attack_buffered_.hold(remembered);
-                    state.draw_owed_       = true;
+                    state.attack_buffered.hold(remembered);
+                    state.draw_owed       = true;
                 }
                 return;
             }
@@ -540,58 +540,58 @@ auto bow_moves_system::update(
                 if (event.layer != humanoid_action_layer) {
                     continue;
                 }
-                if (event.name == "cancel.ok" && state.phase_ == bow_phase::releasing) {
-                    state.cancel_open_ = true;
-                } else if (event.name == "draw.ready" && state.phase_ == bow_phase::drawing) {
-                    state.draw_ready_ = true;
-                } else if (event.name == "arrow.release" && state.phase_ == bow_phase::releasing) {
-                    state.release_fired_ = true;
+                if (event.name == "cancel.ok" && state.phase == bow_phase::releasing) {
+                    state.cancel_open = true;
+                } else if (event.name == "draw.ready" && state.phase == bow_phase::drawing) {
+                    state.draw_ready = true;
+                } else if (event.name == "arrow.release" && state.phase == bow_phase::releasing) {
+                    state.release_fired = true;
                 }
             }
 
-            if (body.is_struck()) {
+            if (body.struck) {
                 drop_draw_(ent, state);
-                state.draw_owed_       = false;
-                state.attack_buffered_.forget();
+                state.draw_owed       = false;
+                state.attack_buffered.forget();
             }
             if (frame.was_pressed(input_action::attack)) {
-                state.attack_buffered_.hold(remembered);
-                state.draw_owed_       = true;
+                state.attack_buffered.hold(remembered);
+                state.draw_owed       = true;
             }
 
             const bool dodging = ctx.dodging;
             if (ctx.dodge_started) {
-                state.attack_buffered_.forget();
+                state.attack_buffered.forget();
                 drop_draw_(ent, state);
             }
 
             const auto& moving = *ctx.moving;
             const bearing now{
-                .on_feet        = !dodging && !body.is_body_locked() && !moving.has_leapt(),
+                .on_feet        = !dodging && !body.body_locked && !moving.leapt,
                 .held           = frame.is_held(input_action::attack),
                 .action_playing = ctx.action_playing,
             };
             cast_(ent, state, frame, now.on_feet, delta_time);
-            if (state.ability_ == bow_ability::none) {
+            if (state.ability == bow_ability::none) {
                 draw_(ent, state, now, delta_time);
             } else {
-                state.attack_buffered_.forget();
+                state.attack_buffered.forget();
             }
 
-            const bool standing = !dodging && !moving.has_leapt() && !body.is_dead();
-            state.aiming_       = frame.is_held(input_action::block) && standing;
+            const bool standing = !dodging && !moving.leapt && !body.dead;
+            state.aiming       = frame.is_held(input_action::block) && standing;
 
-            const bool drawn = state.phase_ != bow_phase::rest;
+            const bool drawn = state.phase != bow_phase::rest;
             auto& orders     = *ctx.orders;
-            orders.stance    = orders.stance || state.aiming_ || drawn;
+            orders.stance    = orders.stance || state.aiming || drawn;
             orders.unslowed  = orders.unslowed ||
                 world_->system<effects_system>().is_active(ent, effect_kind::focus);
             orders.busy      = orders.busy || drawn;
             world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
-                "bow_state", static_cast<float32>(std::to_underlying(state.phase_))
+                "bow_state", static_cast<float32>(std::to_underlying(state.phase))
             );
 
-            state.attack_buffered_.age(delta_time);
+            state.attack_buffered.age(delta_time);
         }
     );
 
@@ -651,11 +651,11 @@ auto bow_moves_system::update(
         [&](ecs::entity, const bow_moves_component& state, combat_tell_component& tell,
             const control_component& input) {
             tell = {};
-            const bow_phase phase = state.get_bow_phase();
+            const bow_phase phase = state.phase;
             if (phase == bow_phase::drawing || phase == bow_phase::holding) {
                 tell.kind     = threat_kind::shot;
-                tell.aim      = input.get_frame().look_forward_flat();
-                tell.id       = shot_ids + state.get_arrows_loosed() + 1;
+                tell.aim      = input.frame.look_forward_flat();
+                tell.id       = shot_ids + state.arrows_loosed + 1;
                 tell.imminent = phase == bow_phase::holding;
             }
         }

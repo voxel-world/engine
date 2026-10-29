@@ -16,8 +16,8 @@ auto surface_placement_system::place(
     ecs::entity ent, const vec2f& world_xz, float32 clearance_voxels
 ) -> void {
     surface_placement_component request;
-    request.world_xz_         = world_xz;
-    request.clearance_voxels_ = clearance_voxels;
+    request.world_xz         = world_xz;
+    request.clearance_voxels = clearance_voxels;
 
     world_->modify(ent).with<surface_placement_component>(std::move(request));
 }
@@ -26,7 +26,7 @@ auto surface_placement_system::place_fixture(
     ecs::entity ent, const vec2f& world_xz, float32 clearance_voxels
 ) -> void {
     place(ent, world_xz, clearance_voxels);
-    world_->edit<surface_placement_component>(ent).seats_ = true;
+    world_->registry().get<surface_placement_component>(ent).seats = true;
     if (world_->has<ecs::spatial_component>(ent)) {
         world_->system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::fixture);
     }
@@ -53,7 +53,7 @@ auto surface_placement_system::update(
 
     world_->for_each<surface_placement_component>(
         [&](ecs::entity ent, const surface_placement_component& request) {
-            const vec2f at = request.world_xz_;
+            const vec2f at = request.world_xz;
 
             const auto surface = grid->get_surface_voxel_y(
                 static_cast<int32>(at.x / units_per_voxel),
@@ -64,7 +64,7 @@ auto surface_placement_system::update(
             }
 
             const float32 y =
-                (static_cast<float32>(*surface) + request.clearance_voxels_) * units_per_voxel;
+                (static_cast<float32>(*surface) + request.clearance_voxels) * units_per_voxel;
 
             transforms.modify(ent).set_position({at.x, y, at.y});
             placed_.push_back(ent);
@@ -72,7 +72,7 @@ auto surface_placement_system::update(
     );
 
     for (const ecs::entity ent : placed_) {
-        const bool seats = world_->get<surface_placement_component>(ent).seats_;
+        const bool seats = world_->get<surface_placement_component>(ent).seats;
         world_->modify(ent).without<surface_placement_component>();
         if (!seats) {
             continue;

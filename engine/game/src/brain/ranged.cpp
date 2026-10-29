@@ -81,7 +81,7 @@ auto ranged_tactic::refill_(
     const auto& items = world.resource<item_catalog>();
     const auto arrows = items.arrow_kind();
     const auto left   = world.system<bow_moves_system>().arrows_left(ent);
-    if (!arrows || !left || *left > 0 || world.get<body_status_component>(ent).is_dead()) {
+    if (!arrows || !left || *left > 0 || world.get<body_status_component>(ent).dead) {
         return;
     }
     item quiver  = items.plain(*arrows);
@@ -127,9 +127,9 @@ auto ranged_tactic::decide(
     mind.ranged.wait_left = std::max(mind.ranged.wait_left - delta_time, 0.0f);
 
     const auto* bow  = context.world().try_get<bow_moves_component>(ent);
-    const auto phase = bow != nullptr ? bow->get_bow_phase() : bow_phase::rest;
+    const auto phase = bow != nullptr ? bow->phase : bow_phase::rest;
     // см. docs/ENGINE.md#лучник-целится-до-выстрела
-    if (bow != nullptr && bow->get_ability() != bow_ability::none) {
+    if (bow != nullptr && bow->ability != bow_ability::none) {
         wish.aim_at = context.arc_aim(*self, *target, profile.ranged.lead_share);
         mind.state = brain_state::shooting;
         return wish;
@@ -139,7 +139,7 @@ auto ranged_tactic::decide(
         wish.back_off = backs_off;
         wish.aim_at = context.arc_aim(*self, *target, profile.ranged.lead_share);
         mind.state = brain_state::shooting;
-        if (bow == nullptr || bow->get_arrows_loosed() != mind.ranged.loosed_before || phase == bow_phase::rest) {
+        if (bow == nullptr || bow->arrows_loosed != mind.ranged.loosed_before || phase == bow_phase::rest) {
             mind.ranged.settle_left -= delta_time;
             mind.ranged.loosing = mind.ranged.settle_left > 0.0f;
         }
@@ -159,7 +159,7 @@ auto ranged_tactic::decide(
             if (mind.ranged.aim_left <= 0.0f) {
                 mind.ranged.drawing       = false;
                 mind.ranged.loosing       = true;
-                mind.ranged.loosed_before = bow->get_arrows_loosed();
+                mind.ranged.loosed_before = bow->arrows_loosed;
                 mind.ranged.settle_left   = profile.ranged.follow_through_seconds;
                 mind.ranged.wait_left     = profile.ranged.shot_pause_seconds;
                 ++mind.ranged.shots;

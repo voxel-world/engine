@@ -128,7 +128,7 @@ auto render_input_panel(ecs::world& world, ecs::entity player) -> void {
         return;
     }
 
-    const auto& frame    = input->get_frame();
+    const auto& frame    = input->frame;
     const auto& bindings = world.system<game::control_system>().mapper().bindings();
 
     ImGui::Text("move %+.2f %+.2f", frame.move_forward, frame.move_right);
@@ -496,35 +496,35 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
     ImGui::Text(
         "Sword: %s%s%s%s  chain %u/3, swings %u", fighter.hands().has_weapon() ? "equipped" : "none",
         fighter.sword().is_swinging() ? ", swinging" : "", fighter.sword().is_hitting() ? ", HIT" : "",
-        fighter.sword().can_cancel() ? ", cancel" : "", fighter.sword().get_chain_step(), fighter.sword().get_swing_count()
+        fighter.sword().can_cancel() ? ", cancel" : "", fighter.sword().chain_step, fighter.sword().swing_count
     );
     ImGui::Text(
-        "Strike: %s%s%s, charge %.2f s", strike_name(fighter.sword().get_strike()),
-        fighter.sword().is_charging() ? ", CHARGING" : "", fighter.sword().is_charge_ready() ? ", READY" : "",
-        fighter.sword().is_charging() ? fighter.sword().get_charge_seconds() : 0.0f
+        "Strike: %s%s%s, charge %.2f s", strike_name(fighter.sword().strike),
+        fighter.sword().charging ? ", CHARGING" : "", fighter.sword().is_charge_ready() ? ", READY" : "",
+        fighter.sword().charging ? fighter.sword().charge_seconds : 0.0f
     );
     ImGui::Text(
-        "Strikes: charges %u, heavy %u, whirls %u, pommels %u", fighter.sword().get_charge_count(),
-        fighter.sword().get_heavy_strike_count(), fighter.sword().get_whirl_count(), fighter.sword().get_pommel_count()
+        "Strikes: charges %u, heavy %u, whirls %u, pommels %u", fighter.sword().charge_count,
+        fighter.sword().heavy_strike_count, fighter.sword().whirl_count, fighter.sword().pommel_count
     );
     ImGui::Text(
         "Shield: %s%s%s, blocked %u, broken %u", fighter.hands().has_shield() ? "equipped" : "none",
-        fighter.locomotion().is_in_stance() ? ", STANCE" : "", fighter.shield().is_guarding() ? ", GUARD" : "",
-        fighter.shield().get_blocked_hits(), fighter.shield().get_guard_breaks()
+        fighter.locomotion().in_stance ? ", STANCE" : "", fighter.shield().guarding ? ", GUARD" : "",
+        fighter.shield().blocked_hits, fighter.shield().guard_breaks
     );
-    ImGui::Text("Hits taken: %u%s", fighter.status().get_staggers(), fighter.status().is_dead() ? ", DEAD" : "");
+    ImGui::Text("Hits taken: %u%s", fighter.status().staggers, fighter.status().dead ? ", DEAD" : "");
     const auto& arrows = world.system<game::projectile_system>();
     ImGui::Text(
         "Bow: %s%s, %s, draw %.0f%%, power %.0f%%, loosed %u", fighter.hands().has_bow() ? "equipped" : "none",
-        fighter.bow().is_aiming() ? ", AIM" : "", bow_phase_name(fighter.bow().get_bow_phase()),
-        fighter.bow().get_draw_share() * 100.0f, fighter.bow().get_shot_power() * 100.0f,
-        fighter.bow().get_arrows_loosed()
+        fighter.bow().aiming ? ", AIM" : "", bow_phase_name(fighter.bow().phase),
+        fighter.bow().draw_share * 100.0f, fighter.bow().shot_power * 100.0f,
+        fighter.bow().arrows_loosed
     );
     const auto weapon = fighter.hands().get_item_entity(game::hand_side::right);
     if (const auto* blade = world.try_get<game::strike_component>(weapon)) {
         ImGui::Text(
-            "Blade: touched %u, last %s%s", blade->get_touch_count(),
-            zone_name(blade->get_last_zone()), blade->is_open() ? ", OPEN" : ""
+            "Blade: touched %u, last %s%s", blade->touch_count,
+            zone_name(blade->last_zone), blade->open ? ", OPEN" : ""
         );
     }
     for (const auto& hit : world.tick_events<game::projectile_hit>(arrow_cursor)) {
@@ -541,17 +541,17 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
         fighter.pose().is_foot_stepping(1) ? ", RIGHT STEP" : "", fighter.pose().turn_steps
     );
     ImGui::Text(
-        "Landings: soft %u, hard %u, model above the body %.1f%s", fighter.locomotion().get_soft_landings(),
-        fighter.locomotion().get_hard_landings(),
+        "Landings: soft %u, hard %u, model above the body %.1f%s", fighter.locomotion().soft_landings,
+        fighter.locomotion().hard_landings,
         fighter.pose().model_lift,
-        fighter.status().is_body_locked() ? ", LOCKED" : ""
+        fighter.status().body_locked ? ", LOCKED" : ""
     );
     ImGui::Text(
-        "Dodge: stamina %.0f/%.0f, rest %.2f s, dodges %u%s%s", fighter.stamina().get_stamina(),
+        "Dodge: stamina %.0f/%.0f, rest %.2f s, dodges %u%s%s", fighter.stamina().stamina,
         game::fighter_tuning{world}.stamina().most(),
-        fighter.stamina().get_rest_left(), fighter.dodge().get_dodge_count(),
+        fighter.stamina().rest_left, fighter.dodge().count,
         fighter.dodge().is_rolling() ? ", ROLL" : fighter.dodge().is_dashing() ? ", DASH" : "",
-        fighter.dodge().is_invulnerable() ? ", IFRAME" : ""
+        fighter.dodge().invulnerable ? ", IFRAME" : ""
     );
 
     const auto& machines = world.get<ecs::animation_fsm_component>(player);
@@ -632,7 +632,7 @@ auto register_debug_panels(
         if (outfit == nullptr) {
             return;
         }
-        auto open = static_cast<int32>(outfit->get_open_pockets());
+        auto open = static_cast<int32>(outfit->open_pockets);
         if (ImGui::SliderInt("open", &open, 1, static_cast<int32>(game::outfit_component::pocket_count))) {
             world.system<game::outfit_system>().open_pockets(player, static_cast<std::size_t>(open));
         }

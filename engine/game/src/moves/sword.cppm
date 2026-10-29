@@ -68,130 +68,69 @@ struct sword_tuning final {
 };
 
 struct sword_moves_component final {
+    using written_by = sword_moves_system;
+
     [[nodiscard]] auto is_swinging() const -> bool {
-        return swing_.swinging;
+        return swing.swinging;
     }
 
     [[nodiscard]] auto is_hitting() const -> bool {
-        return swing_.hit_window;
+        return swing.hit_window;
     }
 
     [[nodiscard]] auto can_cancel() const -> bool {
-        return swing_.cancel_open;
-    }
-
-    [[nodiscard]] auto get_swing_count() const -> uint32 {
-        return swing_count_;
-    }
-
-    [[nodiscard]] auto get_chain_step() const -> uint32 {
-        return chain_step_;
-    }
-
-    [[nodiscard]] auto get_strike() const -> strike_kind {
-        return strike_;
+        return swing.cancel_open;
     }
 
     [[nodiscard]] auto is_heavy_strike() const -> bool {
-        return strike_ == strike_kind::heavy;
-    }
-
-    [[nodiscard]] auto is_charging() const -> bool {
-        return charging_;
+        return strike == strike_kind::heavy;
     }
 
     [[nodiscard]] auto is_charge_ready() const -> bool {
-        return charging_ && charge_ready_;
-    }
-
-    [[nodiscard]] auto get_charge_seconds() const -> float32 {
-        return charge_seconds_;
-    }
-
-    [[nodiscard]] auto get_charge_count() const -> uint32 {
-        return charge_count_;
-    }
-
-    [[nodiscard]] auto get_heavy_strike_count() const -> uint32 {
-        return heavy_strike_count_;
-    }
-
-    [[nodiscard]] auto get_whirl_count() const -> uint32 {
-        return whirl_count_;
+        return charging && charge_ready;
     }
 
     [[nodiscard]] auto is_recoiling() const -> bool {
-        return recoil_left_ > 0.0f;
-    }
-
-    [[nodiscard]] auto get_recoil_count() const -> uint32 {
-        return recoil_count_;
-    }
-
-    [[nodiscard]] auto get_refused_count() const -> uint32 {
-        return refused_count_;
-    }
-
-    [[nodiscard]] auto get_pommel_count() const -> uint32 {
-        return pommel_count_;
-    }
-
-    [[nodiscard]] auto get_whirl_phase() const -> whirl_phase {
-        return whirl_phase_;
+        return recoil_left > 0.0f;
     }
 
     [[nodiscard]] auto get_whirl_turn_degrees() const -> float32 {
-        return math::degrees(whirl_turn_);
+        return math::degrees(whirl_turn);
     }
 
-    [[nodiscard]] auto get_attack_direction() const -> const vec3f& {
-        return attack_facing_;
-    }
+    swing_track swing;
 
-    [[nodiscard]] auto get_moves() const -> const sword_table& {
-        return moves_;
-    }
-
-    [[nodiscard]] auto is_warning() const -> bool {
-        return warning_;
-    }
-
-private:
-    friend class sword_moves_system;
-
-    swing_track swing_;
-
-    sword_table moves_;
-    vec3f attack_facing_{0.0f, 0.0f, 0.0f};
-    press_buffer heavy_buffered_;
-    float32 lunge_seconds_       = 0.0f;
-    press_buffer attack_buffered_;
-    press_buffer whirl_buffered_;
-    press_buffer pommel_buffered_;
-    float32 since_swing_seconds_ = 0.0f;
-    float32 charge_seconds_      = 0.0f;
-    float32 whirl_spin_elapsed_  = -1.0f;
-    float32 whirl_turn_          = 0.0f;
-    float32 recoil_left_         = 0.0f;
-    uint32 swing_count_          = 0;
-    uint32 chain_step_           = 0;
-    uint32 charge_count_         = 0;
-    uint32 heavy_strike_count_   = 0;
-    uint32 whirl_count_          = 0;
-    uint32 pommel_count_         = 0;
-    uint32 recoil_count_         = 0;
-    uint32 refused_count_        = 0;
-    strike_kind strike_          = strike_kind::none;
-    whirl_phase whirl_phase_     = whirl_phase::none;
-    bool charge_watch_           = false;
-    bool charging_               = false;
-    bool charge_ready_           = false;
-    bool charge_heard_           = false;
-    bool charge_frozen_          = false;
-    bool lunging_                = false;
-    bool lunged_                 = false;
-    bool hit_opened_             = false;
-    bool warning_                = false;
+    sword_table moves;
+    vec3f attack_facing{0.0f, 0.0f, 0.0f};
+    press_buffer heavy_buffered;
+    float32 lunge_seconds       = 0.0f;
+    press_buffer attack_buffered;
+    press_buffer whirl_buffered;
+    press_buffer pommel_buffered;
+    float32 since_swing_seconds = 0.0f;
+    float32 charge_seconds      = 0.0f;
+    float32 whirl_spin_elapsed  = -1.0f;
+    float32 whirl_turn          = 0.0f;
+    float32 recoil_left         = 0.0f;
+    uint32 swing_count          = 0;
+    uint32 chain_step           = 0;
+    uint32 charge_count         = 0;
+    uint32 heavy_strike_count   = 0;
+    uint32 whirl_count          = 0;
+    uint32 pommel_count         = 0;
+    uint32 recoil_count         = 0;
+    uint32 refused_count        = 0;
+    strike_kind strike          = strike_kind::none;
+    whirl_phase whirl_phase     = whirl_phase::none;
+    bool charge_watch           = false;
+    bool charging               = false;
+    bool charge_ready           = false;
+    bool charge_heard           = false;
+    bool charge_frozen          = false;
+    bool lunging                = false;
+    bool lunged                 = false;
+    bool hit_opened             = false;
+    bool warning                = false;
 };
 
 class sword_moves_system final {

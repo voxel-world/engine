@@ -19,7 +19,7 @@ auto class_ability_system::ability_of(
     if (own == nullptr || !world_->has<effects_component>(fighter)) {
         return std::nullopt;
     }
-    return world_->system<fighter_system>().classes().get(own->get_kind()).ability;
+    return world_->system<fighter_system>().classes().get(own->kind).ability;
 }
 
 // см. docs/ENGINE.md#временные-эффекты
@@ -47,7 +47,7 @@ auto class_ability_system::update(
 ) -> void {
     auto& effects   = world_->system<effects_system>();
     auto& resources = world_->system<resource_system>();
-    world_->for_each<ecs::edit<effects_component>>([&](ecs::entity ent, effects_component& held) {
+    world_->for_each<effects_component>([&](ecs::entity ent, const effects_component& held) {
         const auto* vigor = world_->try_get<health_component>(ent);
         if (vigor != nullptr && vigor->is_spent()) {
             effects.stop(ent);
@@ -60,10 +60,10 @@ auto class_ability_system::update(
         }
     });
 
-    world_->for_each<ecs::edit<effects_component>, control_component>(
-        [&](ecs::entity ent, effects_component&, const control_component& input) {
+    world_->for_each<effects_component, control_component>(
+        [&](ecs::entity ent, const effects_component&, const control_component& input) {
             const auto ability = ability_of(ent);
-            if (ability && input.get_frame().was_pressed(ability_def_of(ability->id).action()) &&
+            if (ability && input.frame.was_pressed(ability_def_of(ability->id).action()) &&
                 !world_->has<surface_placement_component>(ent)) {
                 static_cast<void>(use_class_ability(ent));
             }

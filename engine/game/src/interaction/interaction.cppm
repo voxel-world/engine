@@ -13,14 +13,9 @@ export namespace vw::game {
 class interaction_system;
 
 struct interactable_component final {
-    [[nodiscard]] auto get_reach() const -> float32 {
-        return reach_;
-    }
+    using written_by = interaction_system;
 
-private:
-    friend class interaction_system;
-
-    float32 reach_ = 0.0f;
+    float32 reach = 0.0f;
 };
 
 struct interaction_tuning final {

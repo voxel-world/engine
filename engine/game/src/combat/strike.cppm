@@ -110,39 +110,18 @@ struct strike_weight final {
 };
 
 struct strike_component final {
-    [[nodiscard]] auto get_owner() const -> ecs::entity {
-        return owner_;
-    }
+    using written_by = strike_system;
 
-    [[nodiscard]] auto is_open() const -> bool {
-        return open_;
-    }
-
-    [[nodiscard]] auto get_box_name() const -> std::string_view {
-        return box_;
-    }
-
-    [[nodiscard]] auto get_touch_count() const -> uint32 {
-        return touch_count_;
-    }
-
-    [[nodiscard]] auto get_last_zone() const -> body_zone {
-        return last_zone_;
-    }
-
-private:
-    friend class strike_system;
-
-    ecs::entity owner_;
-    std::string box_{blade_box_name};
-    physics::oriented_box swept_from_;
-    std::vector<ecs::entity> touched_;
-    strike_weight weight_;
-    uint32 swing_        = 0;
-    uint32 touch_count_  = 0;
-    body_zone last_zone_ = body_zone::none;
-    bool open_           = false;
-    bool swept_          = false;
+    ecs::entity owner;
+    std::string box{blade_box_name};
+    physics::oriented_box swept_from;
+    std::vector<ecs::entity> touched;
+    strike_weight weight;
+    uint32 swing        = 0;
+    uint32 touch_count  = 0;
+    body_zone last_zone = body_zone::none;
+    bool open           = false;
+    bool swept          = false;
 };
 
 class strike_system final {

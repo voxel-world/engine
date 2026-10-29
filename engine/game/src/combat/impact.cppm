@@ -22,32 +22,19 @@ struct impact_tuning final {
 };
 
 struct impact_component final {
+    using written_by = impact_system;
+
     [[nodiscard]] auto get_flash_strength() const -> float32 {
-        return flash_seconds_ > 0.0f ? math::clamp(flash_left_ / flash_seconds_, 0.0f, 1.0f) : 0.0f;
+        return flash_seconds > 0.0f ? math::clamp(flash_left / flash_seconds, 0.0f, 1.0f) : 0.0f;
     }
 
-    [[nodiscard]] auto get_flash_color() const -> voxel {
-        return flash_color_;
-    }
-
-    [[nodiscard]] auto get_shake() const -> float32 {
-        return shake_;
-    }
-
-    [[nodiscard]] auto get_pushes() const -> uint32 {
-        return pushes_;
-    }
-
-private:
-    friend class impact_system;
-
-    vec3f pending_push_{0.0f, 0.0f, 0.0f};
-    float32 flash_left_    = 0.0f;
-    float32 flash_seconds_ = 0.0f;
-    float32 shake_         = 0.0f;
-    uint32 pushes_         = 0;
-    voxel flash_color_;
-    bool flashing_ = false;
+    vec3f pending_push{0.0f, 0.0f, 0.0f};
+    float32 flash_left    = 0.0f;
+    float32 flash_seconds = 0.0f;
+    float32 shake         = 0.0f;
+    uint32 pushes         = 0;
+    voxel flash_color;
+    bool flashing = false;
 };
 
 class impact_system final {

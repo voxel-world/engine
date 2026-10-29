@@ -60,9 +60,9 @@ auto fighter_system::spawn(
     }
     world_->system<combat_system>().enlist(fighter, recipe.side, recipe.health, recipe.stats);
     {
-        auto& made  = world_->edit<fighter_component>(fighter);
-        made.moves_ = recipe.moves;
-        made.mass_  = recipe.mass;
+        auto& made  = world_->registry().get<fighter_component>(fighter);
+        made.moves = recipe.moves;
+        made.mass  = recipe.mass;
     }
     world_->modify(fighter).with(gore_component{.innards = recipe.innards});
     if (!recipe.kind.empty()) {
@@ -141,8 +141,8 @@ auto fighter_system::hold(
     }
     world_->system<equipment_system>().put_away(fighter);
 
-    auto& made       = world_->edit<fighter_component>(fighter);
-    move_table moves = made.moves_;
+    auto& made       = world_->registry().get<fighter_component>(fighter);
+    move_table moves = made.moves;
     if (kit.block_durability > 0.0f) {
         moves.shield.block = kit.block_threshold;
         moves.shield.guard = kit.block_durability;
@@ -153,7 +153,7 @@ auto fighter_system::hold(
     }
 
     const auto held = std::ranges::find(move_sets_, kit.weapon, &move_set::item);
-    made.loadout_   = held != move_sets_.end() ? held->arms : loadout::unarmed;
+    made.loadout   = held != move_sets_.end() ? held->arms : loadout::unarmed;
 }
 
 // см. docs/ENGINE.md#класс
@@ -166,7 +166,7 @@ auto fighter_system::become(
     }
 
     class_component chosen;
-    chosen.kind_ = wanted;
+    chosen.kind = wanted;
     world_->modify(fighter).with(std::move(chosen));
 
     if (auto* stats = world_->try_edit<combat_stats_component>(fighter)) {

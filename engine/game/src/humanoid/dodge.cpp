@@ -114,7 +114,7 @@ auto dodge_system::grant(
     ecs::entity fighter, std::optional<dodge_kind> own
 ) -> void {
     dodge_component dodge;
-    dodge.own_ = own;
+    dodge.own = own;
     world_->modify(fighter).with<dodge_component>(std::move(dodge));
 }
 
@@ -122,8 +122,8 @@ auto dodge_system::grant(
 auto dodge_system::change(
     ecs::entity fighter, dodge_kind own
 ) -> void {
-    if (auto* state = world_->try_edit<dodge_component>(fighter)) {
-        state->own_ = own;
+    if (auto* state = world_->registry().try_get<dodge_component>(fighter)) {
+        state->own = own;
     }
 }
 
@@ -131,19 +131,19 @@ auto dodge_system::change(
 auto dodge_system::start(
     ecs::entity fighter, dodge_kind kind, const vec3f& facing
 ) -> bool {
-    auto* state  = world_->try_edit<dodge_component>(fighter);
+    auto* state  = world_->registry().try_get<dodge_component>(fighter);
     auto* orders = world_->try_edit<body_orders_component>(fighter);
     if (state == nullptr || orders == nullptr) {
         return false;
     }
-    state->kind_         = kind;
-    state->facing_       = kind == dodge_kind::backstep ? facing * -1.0f : facing;
-    state->dodging_      = true;
-    state->started_      = true;
-    state->ended_        = false;
-    state->invulnerable_ = false;
-    state->elapsed_      = 0.0f;
-    state->roll_height_  = 0.0f;
+    state->kind         = kind;
+    state->facing       = kind == dodge_kind::backstep ? facing * -1.0f : facing;
+    state->dodging      = true;
+    state->started      = true;
+    state->ended        = false;
+    state->invulnerable = false;
+    state->elapsed      = 0.0f;
+    state->roll_height  = 0.0f;
     auto& machines        = world_->edit<ecs::animation_fsm_component>(fighter);
     machines.fire_trigger(dodge_trigger(kind));
     if (kind != dodge_kind::backstep) {
@@ -156,37 +156,37 @@ auto dodge_system::start(
 auto dodge_system::move_(
     dodge_component& state, body_orders_component& orders, float32 delta_time
 ) -> void {
-    const float32 before = state.elapsed_;
-    if (state.dodging_) {
+    const float32 before = state.elapsed;
+    if (state.dodging) {
         auto drive = dash_drive(
-            state.facing_, dodge_distance(tuning_, state.kind_), dodge_travel_seconds(tuning_, state.kind_),
-            state.elapsed_, delta_time, world_->system<body_drive_system>().tuning(), drive_rank::dodge
+            state.facing, dodge_distance(tuning_, state.kind), dodge_travel_seconds(tuning_, state.kind),
+            state.elapsed, delta_time, world_->system<body_drive_system>().tuning(), drive_rank::dodge
         );
-        if (state.kind_ == dodge_kind::backstep) {
-            drive.facing = state.facing_ * -1.0f;
+        if (state.kind == dodge_kind::backstep) {
+            drive.facing = state.facing * -1.0f;
         }
         orders.offer_drive(drive);
 
-        state.elapsed_ += delta_time;
-        state.ended_        = state.elapsed_ >= dodge_total_seconds(tuning_, state.kind_);
-        state.invulnerable_ = state.invulnerable_ && !state.ended_;
+        state.elapsed += delta_time;
+        state.ended        = state.elapsed >= dodge_total_seconds(tuning_, state.kind);
+        state.invulnerable = state.invulnerable && !state.ended;
     }
 
     if (state.is_rolling()) {
-        const float32 angle = roll_turn_radians(tuning_, state.elapsed_);
+        const float32 angle = roll_turn_radians(tuning_, state.elapsed);
         const float32 half  = angle * 0.5f;
         const quat turn{std::sin(half), 0.0f, 0.0f, std::cos(half)};
         const vec3f pivot{0.0f, tuning_.roll_pivot_height, 0.0f};
         const vec3f swung = pivot - turned(turn, pivot);
-        const float32 ticks_in = state.elapsed_ / ecs::world::tick_seconds;
+        const float32 ticks_in = state.elapsed / ecs::world::tick_seconds;
         const float32 rest_on_ground = -(swung.y + floor_at(tuning_.roll_floor, ticks_in));
-        const float32 target = rest_on_ground + roll_lift(tuning_, state.elapsed_);
-        state.roll_height_ += (target - state.roll_height_) *
-            roll_height_follow(tuning_, target > state.roll_height_, delta_time);
+        const float32 target = rest_on_ground + roll_lift(tuning_, state.elapsed);
+        state.roll_height += (target - state.roll_height) *
+            roll_height_follow(tuning_, target > state.roll_height, delta_time);
         orders.tumble        = turn;
         orders.tumble_offset = swung;
-    } else if (state.is_dodging() && state.kind_ == dodge_kind::backstep) {
-        const float32 rolled = math::clamp(before / dodge_travel_seconds(tuning_, state.kind_), 0.0f, 1.0f);
+    } else if (state.is_dodging() && state.kind == dodge_kind::backstep) {
+        const float32 rolled = math::clamp(before / dodge_travel_seconds(tuning_, state.kind), 0.0f, 1.0f);
         const float32 half   = -std::numbers::pi_v<float32> * 1.5f * (rolled - rolled * rolled * rolled / 3.0f);
         const quat turn{std::sin(half), 0.0f, 0.0f, std::cos(half)};
         const vec3f pivot{0.0f, tuning_.backstep_pivot_height, 0.0f};
@@ -194,15 +194,15 @@ auto dodge_system::move_(
         const auto steps     = static_cast<float32>(tuning_.backstep_floor.size() - 1);
         orders.tumble        = turn;
         orders.tumble_offset = swung;
-        state.roll_height_   = 0.0f;
+        state.roll_height   = 0.0f;
         orders.lift          = -(swung.y + floor_at(tuning_.backstep_floor, rolled * steps)) +
             tuning_.backstep_hop_height * std::sin(std::numbers::pi_v<float32> * rolled);
         return;
     } else {
-        state.roll_height_ -= state.roll_height_ *
-            roll_height_follow(tuning_, state.roll_height_ < 0.0f, delta_time);
+        state.roll_height -= state.roll_height *
+            roll_height_follow(tuning_, state.roll_height < 0.0f, delta_time);
     }
-    orders.lift = state.roll_height_;
+    orders.lift = state.roll_height;
 }
 
 // см. docs/ENGINE.md#слои-бойца
@@ -212,71 +212,71 @@ auto dodge_system::update(
     auto& bodies   = world_->system<body_drive_system>();
     auto& stamina  = world_->system<stamina_system>();
 
-    world_->for_each<ecs::edit<dodge_component>, body_status_component, control_component>(
+    world_->registry().for_each<dodge_component, body_status_component, control_component>(
         [&](ecs::entity ent, dodge_component& state, const body_status_component& body,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
             }
 
-            if (body.is_frozen()) {
-                if (input.get_frame().was_pressed(input_action::dodge)) {
-                    state.buffered_ = bodies.tuning().input_buffer_seconds;
+            if (body.frozen) {
+                if (input.frame.was_pressed(input_action::dodge)) {
+                    state.buffered = bodies.tuning().input_buffer_seconds;
                 }
                 return;
             }
 
-            if (state.ended_) {
-                state.dodging_ = false;
-                state.ended_   = false;
+            if (state.ended) {
+                state.dodging = false;
+                state.ended   = false;
             }
-            state.started_ = false;
+            state.started = false;
 
             for (const auto& event :
                  world_->get<ecs::animation_events_component>(ent).fired) {
                 if (event.layer != humanoid_locomotion_layer) {
                     continue;
                 }
-                if (event.name == "iframe.start" && state.dodging_) {
-                    state.invulnerable_ = true;
+                if (event.name == "iframe.start" && state.dodging) {
+                    state.invulnerable = true;
                 } else if (event.name == "iframe.end") {
-                    state.invulnerable_ = false;
+                    state.invulnerable = false;
                 }
             }
 
-            if (body.is_struck()) {
-                state.buffered_     = -1.0f;
-                state.dodging_      = false;
-                state.invulnerable_ = false;
+            if (body.struck) {
+                state.buffered     = -1.0f;
+                state.dodging      = false;
+                state.invulnerable = false;
             }
 
-            const auto& frame  = input.get_frame();
+            const auto& frame  = input.frame;
             const auto heading = heading_of(frame);
             if (frame.was_pressed(input_action::dodge)) {
-                state.buffered_ = bodies.tuning().input_buffer_seconds;
+                state.buffered = bodies.tuning().input_buffer_seconds;
             }
 
             const auto& moving = world_->get<locomotion_component>(ent);
-            const bool allowed = !state.dodging_ && !body.is_body_locked() && !moving.is_committed() &&
-                moving.get_air_state() == air_state::ground;
-            if (state.buffered_ >= 0.0f && allowed && stamina.pay(ent, stamina.tuning().segment)) {
-                state.buffered_ = -1.0f;
-                ++state.count_;
-                state.invulnerable_ = false;
+            const bool allowed = !state.dodging && !body.body_locked && !moving.committed &&
+                moving.air == air_state::ground;
+            if (state.buffered >= 0.0f && allowed && stamina.pay(ent, stamina.tuning().segment)) {
+                state.buffered = -1.0f;
+                ++state.count;
+                state.invulnerable = false;
                 const auto facing = world_->get<ecs::transform_component>(ent).get_rotation();
                 const vec3f look  = turned(facing, {0.0f, 0.0f, 1.0f});
-                state.facing_ =
+                state.facing =
                     heading.moving ? heading.move_dir : math::normalize(vec3f{look.x, 0.0f, look.z});
-                state.kind_        = state.own_.value_or(tuning_.dodge);
-                state.dodging_     = true;
-                state.started_     = true;
-                state.elapsed_     = 0.0f;
-                state.roll_height_ = 0.0f;
-                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger(dodge_trigger(state.kind_));
+                state.kind        = state.own.value_or(tuning_.dodge);
+                state.dodging     = true;
+                state.started     = true;
+                state.elapsed     = 0.0f;
+                state.roll_height = 0.0f;
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger(dodge_trigger(state.kind));
                 world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("dodge");
             }
 
-            age_input_buffer(state.buffered_, delta_time);
+            age_input_buffer(state.buffered, delta_time);
             move_(state, world_->edit<body_orders_component>(ent), delta_time);
         }
     );

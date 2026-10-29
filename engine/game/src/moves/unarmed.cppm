@@ -23,50 +23,33 @@ struct unarmed_tuning final {
 };
 
 struct unarmed_moves_component final {
+    using written_by = unarmed_moves_system;
+
     [[nodiscard]] auto is_swinging() const -> bool {
-        return swing_.swinging;
+        return swing.swinging;
     }
 
     [[nodiscard]] auto is_hitting() const -> bool {
-        return swing_.hit_window;
+        return swing.hit_window;
     }
 
     [[nodiscard]] auto can_cancel() const -> bool {
-        return swing_.cancel_open;
+        return swing.cancel_open;
     }
 
     [[nodiscard]] auto is_recoiling() const -> bool {
-        return recoil_left_ > 0.0f;
+        return recoil_left > 0.0f;
     }
 
-    [[nodiscard]] auto get_swing_count() const -> uint32 {
-        return swing_count_;
-    }
+    swing_track swing;
 
-    [[nodiscard]] auto get_chain_step() const -> uint32 {
-        return chain_step_;
-    }
-
-    [[nodiscard]] auto get_recoil_count() const -> uint32 {
-        return recoil_count_;
-    }
-
-    [[nodiscard]] auto get_attack_direction() const -> const vec3f& {
-        return attack_facing_;
-    }
-
-private:
-    friend class unarmed_moves_system;
-
-    swing_track swing_;
-
-    vec3f attack_facing_{0.0f, 0.0f, 0.0f};
-    press_buffer attack_buffered_;
-    float32 since_swing_seconds_ = 0.0f;
-    float32 recoil_left_         = 0.0f;
-    uint32 swing_count_          = 0;
-    uint32 chain_step_           = 0;
-    uint32 recoil_count_         = 0;
+    vec3f attack_facing{0.0f, 0.0f, 0.0f};
+    press_buffer attack_buffered;
+    float32 since_swing_seconds = 0.0f;
+    float32 recoil_left         = 0.0f;
+    uint32 swing_count          = 0;
+    uint32 chain_step           = 0;
+    uint32 recoil_count         = 0;
 };
 
 class unarmed_moves_system final {

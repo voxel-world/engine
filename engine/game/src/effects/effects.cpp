@@ -20,7 +20,7 @@ static_assert(
 
 auto effects_component::is_held_still() const -> bool {
     for (std::size_t index = 0; index < effect_kind_count; ++index) {
-        if (left_[index] > 0.0f && effect_defs[index].holds_still) {
+        if (left[index] > 0.0f && effect_defs[index].holds_still) {
             return true;
         }
     }
@@ -29,7 +29,7 @@ auto effects_component::is_held_still() const -> bool {
 
 auto effects_component::has_let_go() const -> bool {
     for (std::size_t index = 0; index < effect_kind_count; ++index) {
-        if (ended_[index] && effect_defs[index].holds_still) {
+        if (ended[index] && effect_defs[index].holds_still) {
             return true;
         }
     }
@@ -53,7 +53,7 @@ auto effects_system::grant(
 auto effects_system::start(
     ecs::entity fighter, effect_kind kind, float32 seconds, effect_source source
 ) -> void {
-    auto* held = world_->try_edit<effects_component>(fighter);
+    auto* held = world_->registry().try_get<effects_component>(fighter);
     if (held == nullptr || seconds <= 0.0f) {
         return;
     }
@@ -64,50 +64,50 @@ auto effects_system::start(
             break;
         case effect_stack::diminish: {
             const auto last = static_cast<uint32>(rules_.stun_shares.size() - 1);
-            given *= rules_.stun_shares[std::min(held->stun_tier_, last)];
-            held->stun_tier_        = std::min(held->stun_tier_ + 1, last);
-            held->stun_memory_left_ = rules_.stun_memory_seconds;
+            given *= rules_.stun_shares[std::min(held->stun_tier, last)];
+            held->stun_tier        = std::min(held->stun_tier + 1, last);
+            held->stun_memory_left = rules_.stun_memory_seconds;
             [[fallthrough]];
         }
         case effect_stack::strongest:
-            if (given <= held->left_[index]) {
+            if (given <= held->left[index]) {
                 return;
             }
             break;
     }
-    held->left_[index]   = given;
-    held->full_[index]   = given;
-    held->source_[index] = source;
+    held->left[index]   = given;
+    held->full[index]   = given;
+    held->source[index] = source;
 }
 
 auto effects_system::stop(
     ecs::entity fighter
 ) -> void {
-    if (auto* held = world_->try_edit<effects_component>(fighter)) {
+    if (auto* held = world_->registry().try_get<effects_component>(fighter)) {
         for (std::size_t index = 0; index < effect_kind_count; ++index) {
-            held->ended_[index] = held->ended_[index] || held->left_[index] > 0.0f;
+            held->ended[index] = held->ended[index] || held->left[index] > 0.0f;
         }
-        held->left_.fill(0.0f);
+        held->left.fill(0.0f);
     }
 }
 
 auto effects_system::update(
     float32 delta_time
 ) -> void {
-    world_->for_each<ecs::edit<effects_component>>([&](ecs::entity, effects_component& held) {
-        held.ended_.fill(false);
+    world_->registry().for_each<effects_component>([&](ecs::entity, effects_component& held) {
+        held.ended.fill(false);
         for (std::size_t index = 0; index < effect_kind_count; ++index) {
-            float32& left = held.left_[index];
+            float32& left = held.left[index];
             if (left <= 0.0f) {
                 continue;
             }
             left               = std::max(left - delta_time, 0.0f);
-            held.ended_[index] = left <= 0.0f;
+            held.ended[index] = left <= 0.0f;
         }
-        if (held.stun_tier_ > 0 && !held.is_active(effect_kind::stun)) {
-            held.stun_memory_left_ -= delta_time;
-            if (held.stun_memory_left_ <= 0.0f) {
-                held.stun_tier_ = 0;
+        if (held.stun_tier > 0 && !held.is_active(effect_kind::stun)) {
+            held.stun_memory_left -= delta_time;
+            if (held.stun_memory_left <= 0.0f) {
+                held.stun_tier = 0;
             }
         }
     });

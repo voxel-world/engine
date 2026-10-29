@@ -43,7 +43,7 @@ interaction_system::interaction_system(
 // см. docs/ENGINE.md#взаимодействие
 auto interaction_system::update(float32) -> void {
     world_->for_each<control_component>([&](ecs::entity actor, const control_component& input) {
-        const input_frame& frame = input.get_frame();
+        const input_frame& frame = input.frame;
         if (!frame.was_pressed(input_action::interact)) {
             return;
         }
@@ -63,7 +63,7 @@ auto interaction_system::offer(
     ecs::entity target, float32 reach
 ) -> void {
     interactable_component offered;
-    offered.reach_ = std::max(reach, 0.0f);
+    offered.reach = std::max(reach, 0.0f);
     world_->modify(target).with<interactable_component>(std::move(offered));
 }
 
@@ -71,7 +71,7 @@ auto interaction_system::standing_of_(
     ecs::entity actor
 ) const -> const ecs::transform_component* {
     const auto* body = world_->try_get<body_status_component>(actor);
-    if (body != nullptr && body->is_dead()) {
+    if (body != nullptr && body->dead) {
         return nullptr;
     }
     return world_->try_get<ecs::transform_component>(actor);
@@ -82,7 +82,7 @@ auto interaction_system::reaches_(
     const interactable_component& offered,
     const ecs::transform_component& placed
 ) const -> bool {
-    const float32 reach = offered.get_reach() > 0.0f ? offered.get_reach() : tuning_.reach;
+    const float32 reach = offered.reach > 0.0f ? offered.reach : tuning_.reach;
     const vec3f spot    = placed.get_position();
     const vec3f stands_by{from.x, std::clamp(spot.y, from.y, from.y + tuning_.eye_height), from.z};
     const vec3f gap = spot - stands_by;

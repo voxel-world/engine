@@ -13,14 +13,12 @@ export namespace vw::game {
 class control_system;
 
 struct control_component final {
-    [[nodiscard]] auto get_frame() const -> const input_frame& {
-        return frame_;
-    }
+    using written_by = control_system;
 
     [[nodiscard]] auto hold_ticks(
         input_action action
     ) const -> uint32 {
-        return hold_ticks_[std::to_underlying(action)];
+        return held_ticks[std::to_underlying(action)];
     }
 
     [[nodiscard]] auto hold_seconds(
@@ -29,13 +27,10 @@ struct control_component final {
         return static_cast<float32>(hold_ticks(action)) * ecs::world::tick_seconds;
     }
 
-private:
-    friend class control_system;
+    input_frame frame;
+    std::vector<input_frame> incoming;
 
-    input_frame frame_;
-    std::vector<input_frame> incoming_;
-
-    std::array<uint32, input_action_count> hold_ticks_{};
+    std::array<uint32, input_action_count> held_ticks{};
 };
 
 class control_system final {

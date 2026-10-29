@@ -56,8 +56,8 @@ auto combat_system::enlist(
     ecs::entity fighter, faction side, int32 health, const combat_stats_component& stats
 ) -> void {
     health_component vigor;
-    vigor.health_     = std::max(health, 1);
-    vigor.max_health_ = vigor.health_;
+    vigor.health     = std::max(health, 1);
+    vigor.max_health = vigor.health;
     world_->modify(fighter).with(faction_component{side}).with(std::move(vigor)).with(
         combat_stats_component{stats}
     );
@@ -66,30 +66,30 @@ auto combat_system::enlist(
 auto combat_system::restore(
     ecs::entity fighter
 ) -> void {
-    if (auto* vigor = world_->try_edit<health_component>(fighter)) {
-        vigor->health_ = vigor->max_health_;
+    if (auto* vigor = world_->registry().try_get<health_component>(fighter)) {
+        vigor->health = vigor->max_health;
     }
 }
 
 auto combat_system::heal(
     ecs::entity fighter, int32 amount
 ) -> int32 {
-    auto* vigor = world_->try_edit<health_component>(fighter);
+    auto* vigor = world_->registry().try_get<health_component>(fighter);
     if (vigor == nullptr || vigor->is_spent() || amount <= 0) {
         return 0;
     }
-    const int32 healed = std::min(amount, vigor->max_health_ - vigor->health_);
-    vigor->health_ += healed;
+    const int32 healed = std::min(amount, vigor->max_health - vigor->health);
+    vigor->health += healed;
     return healed;
 }
 
 auto combat_system::resize(
     ecs::entity fighter, int32 health
 ) -> void {
-    if (auto* vigor = world_->try_edit<health_component>(fighter)) {
+    if (auto* vigor = world_->registry().try_get<health_component>(fighter)) {
         const int32 wanted = std::max(health, 1);
-        vigor->health_     = vigor->health_ == vigor->max_health_ ? wanted : std::min(vigor->health_, wanted);
-        vigor->max_health_ = wanted;
+        vigor->health     = vigor->health == vigor->max_health ? wanted : std::min(vigor->health, wanted);
+        vigor->max_health = wanted;
     }
 }
 
@@ -97,10 +97,10 @@ auto combat_system::shield(
     ecs::entity fighter, float32 threshold, float32 durability, bool parries
 ) -> void {
     guard_component guard;
-    guard.may_parry_      = parries;
-    guard.threshold_      = std::max(threshold, 0.0f);
-    guard.max_durability_ = std::max(durability, 1.0f);
-    guard.durability_     = guard.max_durability_;
+    guard.may_parry      = parries;
+    guard.threshold      = std::max(threshold, 0.0f);
+    guard.max_durability = std::max(durability, 1.0f);
+    guard.durability     = guard.max_durability;
     world_->modify(fighter).with(std::move(guard));
 }
 
@@ -116,26 +116,26 @@ auto combat_system::unshield(
 auto combat_system::hold_guard(
     ecs::entity fighter, bool raised
 ) -> bool {
-    auto* guard = world_->try_edit<guard_component>(fighter);
+    auto* guard = world_->registry().try_get<guard_component>(fighter);
     if (guard == nullptr) {
         return false;
     }
-    const bool up = raised && !guard->broken_;
-    if (up && !guard->raised_) {
-        guard->raised_seconds_ = 0.0f;
-        guard->parry_armed_    = guard->lowered_seconds_ >= rules_.parry_rearm_seconds;
-    } else if (!up && guard->raised_) {
-        guard->lowered_seconds_ = 0.0f;
+    const bool up = raised && !guard->broken;
+    if (up && !guard->raised) {
+        guard->raised_seconds = 0.0f;
+        guard->parry_armed    = guard->lowered_seconds >= rules_.parry_rearm_seconds;
+    } else if (!up && guard->raised) {
+        guard->lowered_seconds = 0.0f;
     }
-    guard->raised_ = up;
+    guard->raised = up;
     return up;
 }
 
 auto combat_system::break_guard(
     ecs::entity fighter
 ) -> bool {
-    auto* guard = world_->try_edit<guard_component>(fighter);
-    if (guard == nullptr || !guard->raised_) {
+    auto* guard = world_->registry().try_get<guard_component>(fighter);
+    if (guard == nullptr || !guard->raised) {
         return false;
     }
     if (!world_->system<humanoid_reaction_system>().stagger(
@@ -143,11 +143,11 @@ auto combat_system::break_guard(
         )) {
         return false;
     }
-    guard->durability_      = 0.0f;
-    guard->broken_          = true;
-    guard->raised_          = false;
-    guard->lowered_seconds_ = 0.0f;
-    ++guard->breaks_;
+    guard->durability      = 0.0f;
+    guard->broken          = true;
+    guard->raised          = false;
+    guard->lowered_seconds = 0.0f;
+    ++guard->breaks;
     return true;
 }
 
@@ -174,17 +174,17 @@ auto combat_system::wear_guard_(
     guard_component& guard, float32 outgoing, strike_power power
 ) const -> bool {
     const bool heavy   = std::to_underlying(power) >= std::to_underlying(strike_power::heavy);
-    const float32 cost = std::min(outgoing, guard.threshold_) * (heavy ? rules_.heavy_guard_cost : 1.0f);
-    guard.durability_  = std::max(guard.durability_ - cost, 0.0f);
-    ++guard.blocks_;
-    return guard.durability_ <= 0.0f;
+    const float32 cost = std::min(outgoing, guard.threshold) * (heavy ? rules_.heavy_guard_cost : 1.0f);
+    guard.durability  = std::max(guard.durability - cost, 0.0f);
+    ++guard.blocks;
+    return guard.durability <= 0.0f;
 }
 
 auto combat_system::knocks_down_(
     const guard_component& guard, float32 outgoing, strike_power power
 ) const -> bool {
     const bool heavy = std::to_underlying(power) >= std::to_underlying(strike_power::heavy);
-    return power == strike_power::crushing || (heavy && outgoing > guard.threshold_);
+    return power == strike_power::crushing || (heavy && outgoing > guard.threshold);
 }
 
 auto combat_system::settle_(
@@ -202,7 +202,7 @@ auto combat_system::settle_(
         .travel   = struck.travel,
     };
 
-    auto* vigor         = world_->try_edit<health_component>(struck.target);
+    auto* vigor         = world_->registry().try_get<health_component>(struck.target);
     const auto* attack  = world_->try_get<combat_stats_component>(struck.attacker);
     const auto* defense = world_->try_get<combat_stats_component>(struck.target);
     if (vigor == nullptr || attack == nullptr || defense == nullptr || vigor->is_spent()) {
@@ -217,7 +217,7 @@ auto combat_system::settle_(
     }
 
     const auto* dodge = world_->try_get<dodge_component>(struck.target);
-    if ((dodge != nullptr && dodge->is_invulnerable()) ||
+    if ((dodge != nullptr && dodge->invulnerable) ||
         world_->system<effects_system>().is_active(struck.target, effect_kind::untouchable)) {
         return outcome;
     }
@@ -238,14 +238,14 @@ auto combat_system::settle_(
         .crit              = outcome.crit,
     });
     auto& reactions = world_->system<humanoid_reaction_system>();
-    auto* guard     = world_->try_edit<guard_component>(struck.target);
-    const bool up   = guard != nullptr && guard->raised_;
+    auto* guard     = world_->registry().try_get<guard_component>(struck.target);
+    const bool up   = guard != nullptr && guard->raised;
 
     const auto give_way = [&] {
-        guard->broken_          = true;
-        guard->raised_          = false;
-        guard->lowered_seconds_ = 0.0f;
-        ++guard->breaks_;
+        guard->broken          = true;
+        guard->raised          = false;
+        guard->lowered_seconds = 0.0f;
+        ++guard->breaks;
         static_cast<void>(reactions.stagger(
             struck.target, rules_.guard_break_stun_seconds, stagger_kind::guard_break
         ));
@@ -272,8 +272,8 @@ auto combat_system::settle_(
     if (up && !struck.ranged && faces_(struck.target, struck.attacker)) {
         const bool knocked = knocks_down_(*guard, outgoing, struck.power);
         if (!knocked && guard->can_parry(rules_.parry_window_seconds)) {
-            guard->parry_armed_ = false;
-            ++guard->parries_;
+            guard->parry_armed = false;
+            ++guard->parries;
             static_cast<void>(reactions.stagger(
                 struck.attacker, rules_.parry_stun_seconds, stagger_kind::parried
             ));
@@ -281,11 +281,11 @@ auto combat_system::settle_(
             outcome.recoils = true;
             return outcome;
         }
-        block_threshold = guard->threshold_;
+        block_threshold = guard->threshold;
         blocked         = true;
         gave_way        = wear_guard_(*guard, outgoing, struck.power) || knocked;
         if (knocked) {
-            guard->durability_ = 0.0f;
+            guard->durability = 0.0f;
         }
         outcome.recoils = struck.recoils && !knocked;
     }
@@ -302,7 +302,7 @@ auto combat_system::settle_(
             struck.target, effect_kind::rooted, struck.root_seconds, effect_source::hit
         );
     }
-    vigor->health_ = std::max(vigor->health_ - outcome.damage, 0);
+    vigor->health = std::max(vigor->health - outcome.damage, 0);
     outcome.result = blocked ? blow_result::blocked : blow_result::hurt;
 
     if (vigor->is_spent()) {
@@ -395,19 +395,19 @@ auto combat_system::update(
     }
     landed_.clear();
 
-    world_->for_each<ecs::edit<guard_component>>([&](ecs::entity, guard_component& guard) {
-        if (guard.raised_) {
-            guard.raised_seconds_ += delta_time;
+    world_->registry().for_each<guard_component>([&](ecs::entity, guard_component& guard) {
+        if (guard.raised) {
+            guard.raised_seconds += delta_time;
             return;
         }
-        if (guard.lowered_seconds_ < std::numeric_limits<float32>::max()) {
-            guard.lowered_seconds_ += delta_time;
+        if (guard.lowered_seconds < std::numeric_limits<float32>::max()) {
+            guard.lowered_seconds += delta_time;
         }
-        guard.durability_ = std::min(
-            guard.durability_ + rules_.guard_regen_per_second * delta_time, guard.max_durability_
+        guard.durability = std::min(
+            guard.durability + rules_.guard_regen_per_second * delta_time, guard.max_durability
         );
-        if (guard.broken_ && guard.durability_ >= guard.max_durability_ * rules_.guard_rearm_share) {
-            guard.broken_ = false;
+        if (guard.broken && guard.durability >= guard.max_durability * rules_.guard_rearm_share) {
+            guard.broken = false;
         }
     });
 }

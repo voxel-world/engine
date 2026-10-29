@@ -14,33 +14,24 @@ export namespace vw::game {
 class ground_item_system;
 
 struct dropped_component final {
+    using written_by = ground_item_system;
+
     dropped_component() = default;
 
-    explicit dropped_component(const item& thing)
-        : thing_{thing} {}
-
-    [[nodiscard]] auto get_thing() const -> const item& {
-        return thing_;
-    }
-
-    [[nodiscard]] auto get_shown() const -> ecs::entity {
-        return shown_;
-    }
+    explicit dropped_component(const item& made)
+        : thing{made} {}
 
     [[nodiscard]] auto get_rarity() const -> item_rarity {
-        return thing_.rarity;
+        return thing.rarity;
     }
 
     [[nodiscard]] auto is_tossed() const -> bool {
-        return tossed_ > 0.0f;
+        return tossed > 0.0f;
     }
 
-private:
-    friend class ground_item_system;
-
-    item thing_;
-    ecs::entity shown_;
-    float32 tossed_ = 0.0f;
+    item thing;
+    ecs::entity shown;
+    float32 tossed = 0.0f;
 };
 
 struct tick_drop final {

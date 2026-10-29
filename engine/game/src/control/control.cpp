@@ -41,8 +41,8 @@ auto control_system::locally_controlled() const -> ecs::entity {
 auto control_system::submit(
     ecs::entity ent, const input_frame& frame
 ) -> void {
-    if (auto* input = world_->try_edit<control_component>(ent)) {
-        input->incoming_.push_back(frame);
+    if (auto* input = world_->registry().try_get<control_component>(ent)) {
+        input->incoming.push_back(frame);
     }
 }
 
@@ -161,9 +161,9 @@ auto control_system::update(
     ticked_                  = true;
     submit(local_, local);
 
-    world_->for_each<ecs::edit<control_component>>([tick](ecs::entity, control_component& input) {
-        auto& frame                = input.frame_;
-        auto& queue                = input.incoming_;
+    world_->registry().for_each<control_component>([tick](ecs::entity, control_component& input) {
+        auto& frame                = input.frame;
+        auto& queue                = input.incoming;
         input_action_mask pressed  = 0;
         input_action_mask released = 0;
         std::size_t kept           = 0;
@@ -183,7 +183,7 @@ auto control_system::update(
 
         for (std::size_t i = 0; i < input_action_count; ++i) {
             const auto action = static_cast<input_action>(i);
-            auto& ticks       = input.hold_ticks_[i];
+            auto& ticks       = input.held_ticks[i];
 
             if (frame.was_pressed(action)) {
                 ticks = 0;

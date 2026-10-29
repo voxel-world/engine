@@ -24,42 +24,17 @@ struct shield_tuning final {
 };
 
 struct shield_moves_component final {
-    [[nodiscard]] auto is_guarding() const -> bool {
-        return guarding_;
-    }
+    using written_by = shield_moves_system;
 
-    [[nodiscard]] auto is_charging() const -> bool {
-        return charging_;
-    }
-
-    [[nodiscard]] auto get_charge_count() const -> uint32 {
-        return charge_count_;
-    }
-
-    [[nodiscard]] auto get_blocked_hits() const -> uint32 {
-        return blocked_hits_;
-    }
-
-    [[nodiscard]] auto get_guard_breaks() const -> uint32 {
-        return guard_breaks_;
-    }
-
-    [[nodiscard]] auto get_moves() const -> const shield_table& {
-        return moves_;
-    }
-
-private:
-    friend class shield_moves_system;
-
-    shield_table moves_;
-    vec3f charge_facing_{0.0f, 0.0f, 1.0f};
-    press_buffer charge_buffered_;
-    float32 charge_elapsed_  = 0.0f;
-    uint32 blocked_hits_     = 0;
-    uint32 guard_breaks_     = 0;
-    uint32 charge_count_     = 0;
-    bool guarding_           = false;
-    bool charging_           = false;
+    shield_table moves;
+    vec3f charge_facing{0.0f, 0.0f, 1.0f};
+    press_buffer charge_buffered;
+    float32 charge_elapsed  = 0.0f;
+    uint32 blocked_hits     = 0;
+    uint32 guard_breaks     = 0;
+    uint32 charge_count     = 0;
+    bool guarding           = false;
+    bool charging           = false;
 };
 
 class shield_moves_system final {

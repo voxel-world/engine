@@ -59,7 +59,7 @@ auto brain_context::look(
     world_->for_each<faction_component, body_status_component, ecs::transform_component>(
         [&](ecs::entity ent, const faction_component& side, const body_status_component& body,
             const ecs::transform_component& placed) {
-            if (!body.is_dead() && !world_->has<surface_placement_component>(ent)) {
+            if (!body.dead && !world_->has<surface_placement_component>(ent)) {
                 seen_.push_back({
                     ent, placed.get_position(), turned(placed.get_rotation(), {0.0f, 0.0f, 1.0f}),
                     std::to_underlying(side.get_faction()),

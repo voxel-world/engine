@@ -96,8 +96,8 @@ TEST_CASE("a second fighter obeys frames written from outside, not the keyboard"
     step();
     g.mapper().button(mouse::buttons::LEFT, false);
     step();
-    REQUIRE(puppet.sword().get_swing_count() == 0);
-    REQUIRE(game::fighter_view{g.world, player}.sword().get_swing_count() == 0);
+    REQUIRE(puppet.sword().swing_count == 0);
+    REQUIRE(game::fighter_view{g.world, player}.sword().swing_count == 0);
 
     game::input_frame strike;
     strike.pressed = game::action_bit(game::input_action::attack);
@@ -105,7 +105,7 @@ TEST_CASE("a second fighter obeys frames written from outside, not the keyboard"
     g.world.system<game::control_system>().submit(skeleton, strike);
     g.world.system<game::control_system>().submit(skeleton, game::input_frame{});
     step();
-    REQUIRE(puppet.sword().get_swing_count() == 1);
+    REQUIRE(puppet.sword().swing_count == 1);
     REQUIRE(puppet.sword().is_swinging());
 
     game::input_frame guard;
@@ -114,7 +114,7 @@ TEST_CASE("a second fighter obeys frames written from outside, not the keyboard"
         g.world.system<game::control_system>().submit(skeleton, guard);
         step();
     }
-    REQUIRE(puppet.shield().is_guarding());
+    REQUIRE(puppet.shield().guarding);
 }
 
 TEST_CASE("the player walks where the look points", "[game][player]") {
@@ -228,10 +228,10 @@ TEST_CASE("a standing attack strikes where the camera looks, not where the body 
     g.mapper().button(mouse::buttons::LEFT, false);
 
     REQUIRE(state.sword().is_swinging());
-    const vec3f look = g.world.get<game::control_component>(player).get_frame().look_forward_flat();
+    const vec3f look = g.world.get<game::control_component>(player).frame.look_forward_flat();
     REQUIRE(std::abs(look.z) < 0.9F);
-    REQUIRE(state.sword().get_attack_direction().x == Catch::Approx(look.x).margin(1.0e-3F));
-    REQUIRE(state.sword().get_attack_direction().z == Catch::Approx(look.z).margin(1.0e-3F));
+    REQUIRE(state.sword().attack_facing.x == Catch::Approx(look.x).margin(1.0e-3F));
+    REQUIRE(state.sword().attack_facing.z == Catch::Approx(look.z).margin(1.0e-3F));
 
     run_for(0.8F);
     REQUIRE_FALSE(state.sword().is_swinging());
@@ -282,8 +282,8 @@ TEST_CASE("an attack while moving strikes where the camera looks and steps there
     REQUIRE(unlock != events.end());
     const float32 swing_seconds = unlock->time / tuning.sword().attack_playback_rate;
 
-    REQUIRE(state.sword().get_attack_direction().x == Catch::Approx(0.0F).margin(1.0e-3F));
-    REQUIRE(state.sword().get_attack_direction().z == Catch::Approx(-1.0F));
+    REQUIRE(state.sword().attack_facing.x == Catch::Approx(0.0F).margin(1.0e-3F));
+    REQUIRE(state.sword().attack_facing.z == Catch::Approx(-1.0F));
     REQUIRE(static_cast<float32>(frames) * 0.016F == Catch::Approx(swing_seconds).margin(0.04F));
     REQUIRE(hit_frames > 0);
     REQUIRE_FALSE(state.sword().is_hitting());
@@ -382,7 +382,7 @@ TEST_CASE("a strike pressed early in a swing is dropped", "[game][player]") {
     s.click();
     s.ticks(60);
 
-    REQUIRE(s.state.sword().get_swing_count() == 1);
+    REQUIRE(s.state.sword().swing_count == 1);
     REQUIRE_FALSE(s.state.sword().is_swinging());
 }
 
@@ -390,8 +390,8 @@ TEST_CASE("a strike in the cancel window cuts the swing short and keeps to the c
     swordsman s;
 
     s.click();
-    REQUIRE(s.state.sword().get_swing_count() == 1);
-    REQUIRE(s.state.sword().get_attack_direction().z == Catch::Approx(-1.0F));
+    REQUIRE(s.state.sword().swing_count == 1);
+    REQUIRE(s.state.sword().attack_facing.z == Catch::Approx(-1.0F));
 
     static_cast<void>(s.ticks_until([&] { return s.state.sword().can_cancel() || !s.state.sword().is_swinging(); }));
     REQUIRE(s.state.sword().can_cancel());
@@ -400,10 +400,10 @@ TEST_CASE("a strike in the cancel window cuts the swing short and keeps to the c
     s.g.mapper().key(keys::D, true);
     s.click();
 
-    REQUIRE(s.state.sword().get_swing_count() == 2);
+    REQUIRE(s.state.sword().swing_count == 2);
     REQUIRE(s.state.sword().is_swinging());
     REQUIRE_FALSE(s.state.sword().can_cancel());
-    REQUIRE(s.state.sword().get_attack_direction().z == Catch::Approx(-1.0F));
+    REQUIRE(s.state.sword().attack_facing.z == Catch::Approx(-1.0F));
 }
 
 TEST_CASE("a strike pressed just before the cancel window opens is taken when it opens", "[game][player]") {
@@ -419,9 +419,9 @@ TEST_CASE("a strike pressed just before the cancel window opens is taken when it
     s.click();
     s.ticks(to_cancel - 4);
     s.click();
-    const int32 waited = s.ticks_until([&] { return s.state.sword().get_swing_count() == 3; });
+    const int32 waited = s.ticks_until([&] { return s.state.sword().swing_count == 3; });
 
-    REQUIRE(s.state.sword().get_swing_count() == 3);
+    REQUIRE(s.state.sword().swing_count == 3);
     REQUIRE(waited < 3 + to_unlock);
     REQUIRE(s.state.sword().is_swinging());
 }
@@ -434,7 +434,7 @@ TEST_CASE("strikes taken in the cancel window run the chain of three and start o
     for (const uint32 step : {1U, 2U, 3U, 1U}) {
         s.click();
         s.tick();
-        REQUIRE(s.state.sword().get_chain_step() == step);
+        REQUIRE(s.state.sword().chain_step == step);
         REQUIRE(action_state() == std::format("attack_{}", step));
         static_cast<void>(s.ticks_until([&] { return s.state.sword().can_cancel() || !s.state.sword().is_swinging(); }));
         REQUIRE(s.state.sword().can_cancel());
@@ -458,7 +458,7 @@ TEST_CASE("the sword hand flows from strike to strike without a jump", "[game][p
     };
 
     vec3f last                = hand_position();
-    uint32 last_step          = s.state.sword().get_chain_step();
+    uint32 last_step          = s.state.sword().chain_step;
     int32 ticks_since_switch  = 100;
     uint32 switches           = 0;
     float32 longest_seam_hop  = 0.0F;
@@ -466,7 +466,7 @@ TEST_CASE("the sword hand flows from strike to strike without a jump", "[game][p
         s.g.mapper().button(mouse::buttons::LEFT, tick_index % 6 == 0);
         s.tick();
         const vec3f now = hand_position();
-        if (s.state.sword().get_chain_step() != last_step && last_step != 0) {
+        if (s.state.sword().chain_step != last_step && last_step != 0) {
             ticks_since_switch = 0;
             ++switches;
         }
@@ -474,7 +474,7 @@ TEST_CASE("the sword hand flows from strike to strike without a jump", "[game][p
             longest_seam_hop = std::max(longest_seam_hop, math::length(now - last));
         }
         ++ticks_since_switch;
-        last_step = s.state.sword().get_chain_step();
+        last_step = s.state.sword().chain_step;
         last      = now;
     }
 
@@ -489,12 +489,12 @@ TEST_CASE("a strike long after the last one starts the chain anew", "[game][play
     s.click();
     static_cast<void>(s.ticks_until([&] { return !s.state.sword().is_swinging(); }));
     s.click();
-    REQUIRE(s.state.sword().get_chain_step() == 2);
+    REQUIRE(s.state.sword().chain_step == 2);
 
     static_cast<void>(s.ticks_until([&] { return !s.state.sword().is_swinging(); }));
     s.ticks(static_cast<int32>(tuning.sword().chain_reset_seconds / 0.016F) + 2);
     s.click();
-    REQUIRE(s.state.sword().get_chain_step() == 1);
+    REQUIRE(s.state.sword().chain_step == 1);
 }
 
 TEST_CASE("the thrust that ends the chain steps further than the slashes", "[game][player]") {
@@ -515,7 +515,7 @@ TEST_CASE("the thrust that ends the chain steps further than the slashes", "[gam
     s.click();
     REQUIRE(step_length() == Catch::Approx(tuning.sword().lunge_distance).margin(1.5F));
     s.click();
-    REQUIRE(s.state.sword().get_chain_step() == 3);
+    REQUIRE(s.state.sword().chain_step == 3);
     REQUIRE(step_length() == Catch::Approx(tuning.sword().finisher_lunge_distance).margin(2.0F));
 }
 
@@ -617,7 +617,7 @@ TEST_CASE("the orders are cleared every tick, a frozen body too, but a claim sta
     g.world.system<game::humanoid_reaction_system>().freeze(fighter, 1.0F);
     g.world.step();
     g.world.step();
-    REQUIRE(g.world.get<game::body_status_component>(fighter).is_frozen());
+    REQUIRE(g.world.get<game::body_status_component>(fighter).frozen);
 
     auto& orders = g.world.edit<game::body_orders_component>(fighter);
     orders.stance = true;

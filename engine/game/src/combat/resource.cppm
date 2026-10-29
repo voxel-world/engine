@@ -44,50 +44,36 @@ struct resource_rules final {
 };
 
 struct resource_component final {
-    [[nodiscard]] auto get_kind() const -> resource_kind {
-        return kind_;
-    }
-
-    [[nodiscard]] auto get_value() const -> float32 {
-        return value_;
-    }
-
-    [[nodiscard]] auto get_max() const -> float32 {
-        return max_;
-    }
+    using written_by = resource_system;
 
     [[nodiscard]] auto is_stalled() const -> bool {
-        return stall_left_ > 0.0f;
+        return stall_left > 0.0f;
     }
 
-private:
-    friend class resource_system;
-
-    resource_kind kind_    = resource_kind::none;
-    float32 value_         = 0.0f;
-    float32 max_           = 0.0f;
-    float32 quiet_seconds_ = 0.0f;
-    float32 stall_left_    = 0.0f;
+    resource_kind kind    = resource_kind::none;
+    float32 value         = 0.0f;
+    float32 max           = 0.0f;
+    float32 quiet_seconds = 0.0f;
+    float32 stall_left    = 0.0f;
 };
 
 struct cooldown_component final {
+    using written_by = resource_system;
+
     [[nodiscard]] auto get_seconds_left(ability_slot slot) const -> float32 {
-        return left_[std::to_underlying(slot)];
+        return left[std::to_underlying(slot)];
     }
 
     [[nodiscard]] auto get_seconds_full(ability_slot slot) const -> float32 {
-        return full_[std::to_underlying(slot)];
+        return full[std::to_underlying(slot)];
     }
 
     [[nodiscard]] auto is_ready(ability_slot slot) const -> bool {
-        return left_[std::to_underlying(slot)] <= 0.0f;
+        return left[std::to_underlying(slot)] <= 0.0f;
     }
 
-private:
-    friend class resource_system;
-
-    std::array<float32, ability_slot_count> left_{};
-    std::array<float32, ability_slot_count> full_{};
+    std::array<float32, ability_slot_count> left{};
+    std::array<float32, ability_slot_count> full{};
 };
 
 class resource_system final {

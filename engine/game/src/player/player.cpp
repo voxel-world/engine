@@ -30,7 +30,7 @@ auto local_player::update(
     // см. docs/ENGINE.md#взгляд-для-показа
     camera_.update(
         body_, control.shown_look_yaw_degrees(), control.shown_look_pitch_degrees(), mapper.take_zoom(),
-        fighter_view{*world_, body_}.bow().is_aiming(), delta_time
+        fighter_view{*world_, body_}.bow().aiming, delta_time
     );
     mapper.aim_from(camera_.get_pose().position);
     mapper.focus_on(world_->system<interaction_system>().focus_of(body_, mapper.peek_frame()));

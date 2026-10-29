@@ -24,24 +24,11 @@ struct stamina_tuning final {
 };
 
 struct stamina_component final {
-    [[nodiscard]] auto get_stamina() const -> float32 {
-        return stamina_;
-    }
+    using written_by = stamina_system;
 
-    [[nodiscard]] auto get_rest_left() const -> float32 {
-        return rest_left_;
-    }
-
-    [[nodiscard]] auto is_barred() const -> bool {
-        return barred_;
-    }
-
-private:
-    friend class stamina_system;
-
-    float32 stamina_   = 0.0f;
-    float32 rest_left_ = 0.0f;
-    bool barred_       = false;
+    float32 stamina   = 0.0f;
+    float32 rest_left = 0.0f;
+    bool barred       = false;
 };
 
 class stamina_system final {
