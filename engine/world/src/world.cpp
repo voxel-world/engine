@@ -28,6 +28,12 @@ world::world(
     registry_.add_change_dep(transform_id, component_id_of<world_view_component>());
     registry_.add_change_dep(transform_id, component_id_of<light_component>());
     registry_.add_change_dep(model_id, component_id_of<spatial_component>());
+
+    registry_.watch(transform_id);
+    registry_.watch(model_id);
+    registry_.watch(component_id_of<spatial_component>());
+    registry_.watch(component_id_of<light_component>());
+    registry_.watch(component_id_of<world_view_component>());
 }
 
 // см. docs/ENGINE.md#стадии-тика

@@ -619,7 +619,7 @@ TEST_CASE("the orders are cleared every tick, a frozen body too, but a claim sta
     g.world.step();
     REQUIRE(g.world.get<game::body_status_component>(fighter).is_frozen());
 
-    auto& orders = g.world.get<game::body_orders_component>(fighter);
+    auto& orders = g.world.edit<game::body_orders_component>(fighter);
     orders.stance = true;
     orders.lift   = 3.0F;
     orders.claim("sword", true);

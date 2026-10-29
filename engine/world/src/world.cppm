@@ -18,6 +18,47 @@ import vw.asset;
 import vw.ecs;
 import vw.physics;
 
+// см. docs/ENGINE.md#компоненты-как-данные
+export namespace vw::ecs {
+
+template <typename C>
+struct edit final {};
+
+template <typename C>
+concept system_output = requires { typename C::written_by; };
+
+}  // namespace vw::ecs
+
+namespace vw::ecs::detail {
+
+template <typename C>
+struct access final {
+    using stored                = C;
+    static constexpr bool edits = false;
+
+    static auto pass(
+        C& part
+    ) -> const C& {
+        return part;
+    }
+};
+
+template <typename C>
+struct access<edit<C>> final {
+    static_assert(!system_output<C>, "an output component is written only by its system");
+
+    using stored                = C;
+    static constexpr bool edits = true;
+
+    static auto pass(
+        C& part
+    ) -> C& {
+        return part;
+    }
+};
+
+}  // namespace vw::ecs::detail
+
 export namespace vw::ecs {
 
 class world final {
@@ -143,22 +184,8 @@ public:
     template <typename T>
     [[nodiscard]] auto try_get(
         entity ent
-    ) -> T* {
-        return registry_.try_get<T>(ent);
-    }
-
-    template <typename T>
-    [[nodiscard]] auto try_get(
-        entity ent
     ) const -> const T* {
         return registry_.try_get<T>(ent);
-    }
-
-    template <typename T>
-    [[nodiscard]] auto get(
-        entity ent
-    ) -> T& {
-        return registry_.get<T>(ent);
     }
 
     template <typename T>
@@ -168,16 +195,43 @@ public:
         return registry_.get<T>(ent);
     }
 
-    template <typename... Cs>
-    [[nodiscard]] auto view() -> component_view<Cs...> {
-        return registry_.view<Cs...>();
+    // см. docs/ENGINE.md#компоненты-как-данные
+    template <typename T>
+        requires(!system_output<T>)
+    [[nodiscard]] auto try_edit(
+        entity ent
+    ) -> T* {
+        T* part = registry_.try_get<T>(ent);
+        if (part != nullptr && registry_.is_watched(component_id_of<T>())) {
+            registry_.request_change<T>(ent);
+        }
+        return part;
+    }
+
+    template <typename T>
+        requires(!system_output<T>)
+    [[nodiscard]] auto edit(
+        entity ent
+    ) -> T& {
+        return *try_edit<T>(ent);
     }
 
     template <typename... Cs, typename Fn>
     auto for_each(
         Fn&& fn
     ) -> void {
-        registry_.for_each<Cs...>(std::forward<Fn>(fn));
+        const std::array<bool, sizeof...(Cs)> marks{
+            (detail::access<Cs>::edits &&
+             registry_.is_watched(component_id_of<typename detail::access<Cs>::stored>()))...};
+        const bool marking = std::ranges::contains(marks, true);
+        registry_.for_each<typename detail::access<Cs>::stored...>(
+            [&](entity ent, typename detail::access<Cs>::stored&... parts) {
+                if (marking) {
+                    mark_edits_<Cs...>(ent, marks);
+                }
+                fn(ent, detail::access<Cs>::pass(parts)...);
+            }
+        );
     }
 
     // см. docs/ENGINE.md#стадии-тика
@@ -413,6 +467,16 @@ private:
     }
 
     auto detach_components_(entity ent) noexcept -> void;
+
+    template <typename... Cs>
+    auto mark_edits_(
+        entity ent, const std::array<bool, sizeof...(Cs)>& marks
+    ) -> void {
+        std::size_t at = 0;
+        ((marks[at++] ? registry_.request_change(component_id_of<typename detail::access<Cs>::stored>(), ent)
+                      : void()),
+         ...);
+    }
 
 
     physics::step_clock clock_;

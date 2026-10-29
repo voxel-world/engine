@@ -44,7 +44,7 @@ auto move_context_of(
         .heading  = heading_of(input.get_frame()),
         .status   = &w.get<body_status_component>(fighter),
         .moving   = &w.get<locomotion_component>(fighter),
-        .orders   = &w.get<body_orders_component>(fighter),
+        .orders   = &w.edit<body_orders_component>(fighter),
         .drive    = &w.system<body_drive_system>().tuning(),
         .dodging  = dodge != nullptr && dodge->is_mid_dodge(),
         .dodge_started  = dodge != nullptr && dodge->has_just_started(),

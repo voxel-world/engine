@@ -143,7 +143,7 @@ auto strike_system::fit(
 auto strike_system::swing(
     ecs::entity weapon, bool open, uint32 swing, const strike_weight& weight, std::string_view box
 ) -> void {
-    auto* state = world_->try_get<strike_component>(weapon);
+    auto* state = world_->try_edit<strike_component>(weapon);
     if (state == nullptr) {
         return;
     }
@@ -252,7 +252,7 @@ auto strike_system::sweep_(
 }
 
 auto strike_system::update(float32) -> void {
-    world_->for_each<strike_component>([&](ecs::entity weapon, strike_component& state) {
+    world_->for_each<ecs::edit<strike_component>>([&](ecs::entity weapon, strike_component& state) {
         if (!state.open_) {
             state.swept_ = false;
             return;

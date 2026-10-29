@@ -117,6 +117,13 @@ auto registry::notify_changed(uint32 component_id, entity e) -> void {
     }
 }
 
+auto registry::watch(uint32 component_id) -> void {
+    if (component_id >= watched_.size()) {
+        watched_.resize(static_cast<std::size_t>(component_id) + 1, 0);
+    }
+    watched_[component_id] = 1;
+}
+
 auto registry::request_change(uint32 component_id, entity e) -> void {
     ensure_id_slot_(component_id);
     request_sets_[component_id].insert(e);

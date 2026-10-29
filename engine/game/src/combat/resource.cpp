@@ -40,7 +40,7 @@ auto resource_system::revoke(
 auto resource_system::give(
     ecs::entity fighter, float32 amount
 ) -> void {
-    if (auto* held = world_->try_get<resource_component>(fighter)) {
+    if (auto* held = world_->try_edit<resource_component>(fighter)) {
         held->value_ = math::clamp(held->value_ + amount, 0.0f, held->max_);
     }
 }
@@ -48,7 +48,7 @@ auto resource_system::give(
 auto resource_system::gain_(
     ecs::entity fighter, resource_kind kind, float32 amount
 ) -> void {
-    auto* held = world_->try_get<resource_component>(fighter);
+    auto* held = world_->try_edit<resource_component>(fighter);
     if (held != nullptr && held->kind_ == kind) {
         held->value_ = math::clamp(held->value_ + amount, 0.0f, held->max_);
     }
@@ -57,7 +57,7 @@ auto resource_system::gain_(
 auto resource_system::can_pay(
     ecs::entity fighter, ability_slot slot, float32 cost
 ) const -> bool {
-    const auto* waits = world_->try_get<cooldown_component>(fighter);
+    const auto* waits = world_->try_edit<cooldown_component>(fighter);
     const auto* held  = world_->try_get<resource_component>(fighter);
     if (waits != nullptr && !waits->is_ready(slot)) {
         return false;
@@ -72,10 +72,10 @@ auto resource_system::pay(
     if (!can_pay(fighter, slot, cost)) {
         return false;
     }
-    if (auto* held = world_->try_get<resource_component>(fighter)) {
+    if (auto* held = world_->try_edit<resource_component>(fighter)) {
         held->value_ = math::clamp(held->value_ - cost, 0.0f, held->max_);
     }
-    if (auto* waits = world_->try_get<cooldown_component>(fighter)) {
+    if (auto* waits = world_->try_edit<cooldown_component>(fighter)) {
         waits->left_[std::to_underlying(slot)] = std::max(cooldown_seconds, 0.0f);
         waits->full_[std::to_underlying(slot)] = std::max(cooldown_seconds, 0.0f);
     }
@@ -92,7 +92,7 @@ auto resource_system::update(
             outcome.result == blow_result::parried;
 
         for (const ecs::entity side : {outcome.attacker, outcome.target}) {
-            if (auto* held = world_->try_get<resource_component>(side)) {
+            if (auto* held = world_->try_edit<resource_component>(side)) {
                 held->quiet_seconds_ = 0.0f;
             }
         }
@@ -108,7 +108,7 @@ auto resource_system::update(
         }
         if (outcome.damage > 0) {
             gain_(outcome.target, resource_kind::rage, rules_.rage_per_wound);
-            auto* held = world_->try_get<resource_component>(outcome.target);
+            auto* held = world_->try_edit<resource_component>(outcome.target);
             if (held != nullptr && held->kind_ == resource_kind::energy) {
                 held->stall_left_ = rules_.energy_stall_seconds;
             }
@@ -127,7 +127,7 @@ auto resource_system::update(
         }
     }
 
-    world_->for_each<resource_component>([&](ecs::entity, resource_component& held) {
+    world_->for_each<ecs::edit<resource_component>>([&](ecs::entity, resource_component& held) {
         if (held.kind_ == resource_kind::rage) {
             held.quiet_seconds_ += delta_time;
             if (held.quiet_seconds_ >= rules_.rage_idle_seconds) {
@@ -142,7 +142,7 @@ auto resource_system::update(
         }
     });
 
-    world_->for_each<cooldown_component>([&](ecs::entity, cooldown_component& waits) {
+    world_->for_each<ecs::edit<cooldown_component>>([&](ecs::entity, cooldown_component& waits) {
         for (float32& left : waits.left_) {
             left = std::max(left - delta_time, 0.0f);
         }

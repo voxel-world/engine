@@ -92,6 +92,14 @@ public:
     auto collect_components(entity e, std::vector<uint32>& ids_out) const -> void;
 
     auto add_change_dep(uint32 component_id, uint32 dependent_id) -> void;
+    auto watch(uint32 component_id) -> void;
+
+    [[nodiscard]] auto is_watched(
+        uint32 component_id
+    ) const -> bool {
+        return component_id < watched_.size() && watched_[component_id] != 0;
+    }
+
     auto notify_changed(uint32 component_id, entity e) -> void;
     auto request_change(uint32 component_id, entity e) -> void;
     [[nodiscard]] auto changed_set(uint32 component_id) const -> const std::vector<entity>&;
@@ -201,6 +209,11 @@ public:
     }
 
     template <typename T>
+    auto watch() -> void {
+        watch(component_id_of<T>());
+    }
+
+    template <typename T>
     auto request_change(entity e) -> void {
         request_change(component_id_of<T>(), e);
     }
@@ -235,6 +248,7 @@ private:
     std::vector<std::unique_ptr<pool_base>> pools_;
     std::vector<std::vector<uint32>> change_deps_;
     std::vector<detail::change_set> request_sets_;
+    std::vector<uint8> watched_;
     std::vector<detail::change_set> changed_sets_;
     mutable std::deque<std::atomic<uint64>> changed_reads_;
     std::vector<late_change> late_changes_;

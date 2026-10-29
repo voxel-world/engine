@@ -31,7 +31,7 @@ auto collider_system::modify(
 auto collider_system::collider_modifier::add_box(
     const collider_box& box
 ) -> collider_modifier& {
-    auto* comp = system_->world_->try_get<collider_component>(entity_);
+    auto* comp = system_->world_->registry().try_get<collider_component>(entity_);
     if (comp == nullptr || comp->find(box.name) != nullptr) {
         return *this;
     }
@@ -42,7 +42,7 @@ auto collider_system::collider_modifier::add_box(
 auto collider_system::collider_modifier::set_box(
     std::string_view name, const collider_box& box
 ) -> collider_modifier& {
-    auto* comp = system_->world_->try_get<collider_component>(entity_);
+    auto* comp = system_->world_->registry().try_get<collider_component>(entity_);
     if (comp == nullptr) {
         return *this;
     }
@@ -57,7 +57,7 @@ auto collider_system::collider_modifier::set_box(
 auto collider_system::collider_modifier::remove_box(
     std::string_view name
 ) -> collider_modifier& {
-    auto* comp = system_->world_->try_get<collider_component>(entity_);
+    auto* comp = system_->world_->registry().try_get<collider_component>(entity_);
     if (comp == nullptr) {
         return *this;
     }
@@ -69,7 +69,7 @@ auto collider_system::collider_modifier::remove_box(
 auto collider_system::collider_modifier::set_body(
     const vec3f& size, const vec3f& centre
 ) -> collider_modifier& {
-    auto* comp = system_->world_->try_get<collider_component>(entity_);
+    auto* comp = system_->world_->registry().try_get<collider_component>(entity_);
     if (comp == nullptr) {
         return *this;
     }
@@ -93,7 +93,7 @@ auto collider_system::collider_modifier::set_body(
 auto collider_system::collider_modifier::set_passable(
     bool passable
 ) -> collider_modifier& {
-    if (auto* comp = system_->world_->try_get<collider_component>(entity_)) {
+    if (auto* comp = system_->world_->registry().try_get<collider_component>(entity_)) {
         comp->passable_ = passable;
     }
     return *this;
@@ -102,7 +102,7 @@ auto collider_system::collider_modifier::set_passable(
 auto collider_system::collider_modifier::set_collides_with(
     spatial_layer_mask layers
 ) -> collider_modifier& {
-    if (auto* comp = system_->world_->try_get<collider_component>(entity_)) {
+    if (auto* comp = system_->world_->registry().try_get<collider_component>(entity_)) {
         comp->collides_with_ = layers;
     }
     return *this;

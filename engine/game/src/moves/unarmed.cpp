@@ -38,10 +38,10 @@ auto unarmed_moves_system::grant(
 auto unarmed_moves_system::revoke(
     ecs::entity fighter
 ) -> void {
-    if (auto* tell = world_->try_get<combat_tell_component>(fighter)) {
+    if (auto* tell = world_->try_edit<combat_tell_component>(fighter)) {
         *tell = {};
     }
-    if (auto* orders = world_->try_get<body_orders_component>(fighter)) {
+    if (auto* orders = world_->try_edit<body_orders_component>(fighter)) {
         orders->claim(system_name, false);
     }
     if (!world_->has<unarmed_moves_component>(fighter)) {
@@ -74,7 +74,7 @@ auto unarmed_moves_system::update(
     auto& strikes    = world_->system<strike_system>();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
-    world_->for_each<unarmed_moves_component, control_component>(
+    world_->for_each<ecs::edit<unarmed_moves_component>, control_component>(
         [&](ecs::entity ent, unarmed_moves_component& state, const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -183,7 +183,7 @@ auto unarmed_moves_system::update(
 
     // см. docs/ENGINE.md#что-видно-со-стороны
     constexpr uint32 fist_ids = 0x10000000U;
-    world_->for_each<unarmed_moves_component, combat_tell_component, control_component>(
+    world_->for_each<unarmed_moves_component, ecs::edit<combat_tell_component>, control_component>(
         [&](ecs::entity, const unarmed_moves_component& state, combat_tell_component& tell,
             const control_component& input) {
             tell = {};

@@ -53,7 +53,7 @@ auto effects_system::grant(
 auto effects_system::start(
     ecs::entity fighter, effect_kind kind, float32 seconds, effect_source source
 ) -> void {
-    auto* held = world_->try_get<effects_component>(fighter);
+    auto* held = world_->try_edit<effects_component>(fighter);
     if (held == nullptr || seconds <= 0.0f) {
         return;
     }
@@ -83,7 +83,7 @@ auto effects_system::start(
 auto effects_system::stop(
     ecs::entity fighter
 ) -> void {
-    if (auto* held = world_->try_get<effects_component>(fighter)) {
+    if (auto* held = world_->try_edit<effects_component>(fighter)) {
         for (std::size_t index = 0; index < effect_kind_count; ++index) {
             held->ended_[index] = held->ended_[index] || held->left_[index] > 0.0f;
         }
@@ -94,7 +94,7 @@ auto effects_system::stop(
 auto effects_system::update(
     float32 delta_time
 ) -> void {
-    world_->for_each<effects_component>([&](ecs::entity, effects_component& held) {
+    world_->for_each<ecs::edit<effects_component>>([&](ecs::entity, effects_component& held) {
         held.ended_.fill(false);
         for (std::size_t index = 0; index < effect_kind_count; ++index) {
             float32& left = held.left_[index];

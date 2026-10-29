@@ -65,7 +65,7 @@ auto sword_moves_system::grant(
     if (!world_->has<sword_moves_component>(fighter)) {
         world_->modify(fighter).with<sword_moves_component>();
     }
-    world_->get<sword_moves_component>(fighter).moves_ = moves;
+    world_->edit<sword_moves_component>(fighter).moves_ = moves;
     if (!world_->has<combat_tell_component>(fighter)) {
         world_->modify(fighter).with<combat_tell_component>();
     }
@@ -98,10 +98,10 @@ auto sword_moves_system::as_move_set() -> move_set {
 auto sword_moves_system::revoke(
     ecs::entity fighter
 ) -> void {
-    if (auto* tell = world_->try_get<combat_tell_component>(fighter)) {
+    if (auto* tell = world_->try_edit<combat_tell_component>(fighter)) {
         *tell = {};
     }
-    if (auto* orders = world_->try_get<body_orders_component>(fighter)) {
+    if (auto* orders = world_->try_edit<body_orders_component>(fighter)) {
         orders->claim(system_name, false);
     }
     const auto* state = world_->try_get<sword_moves_component>(fighter);
@@ -289,7 +289,7 @@ auto sword_moves_system::update(
     warnings_.clear();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
-    world_->for_each<sword_moves_component, control_component>(
+    world_->for_each<ecs::edit<sword_moves_component>, control_component>(
         [&](ecs::entity ent, sword_moves_component& state, const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -598,7 +598,7 @@ auto sword_moves_system::update(
 
     // см. docs/ENGINE.md#что-видно-со-стороны
     constexpr uint32 charge_ids = 0x20000000U;
-    world_->for_each<sword_moves_component, combat_tell_component, control_component>(
+    world_->for_each<sword_moves_component, ecs::edit<combat_tell_component>, control_component>(
         [&](ecs::entity, const sword_moves_component& state, combat_tell_component& tell,
             const control_component& input) {
             tell = {.id = state.get_swing_count() + 1, .warning = state.is_warning()};

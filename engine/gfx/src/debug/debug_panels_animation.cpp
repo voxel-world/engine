@@ -46,7 +46,7 @@ auto debug_window::collect_animation_events_(
     debug_clock_seconds_ += delta_time;
 
     auto& world = engine_->get_world();
-    for (auto [ent, player] : world.view<ecs::animation_player_component>()) {
+    world.for_each<ecs::animation_player_component>([&](ecs::entity ent, const ecs::animation_player_component& player) {
         for (const auto& event : player.get_fired_events()) {
             animation_event_log_.push_back({
                 .entity  = ent,
@@ -57,7 +57,7 @@ auto debug_window::collect_animation_events_(
                 .payload = event.payload,
             });
         }
-    }
+    });
 
     while (animation_event_log_.size() > animation_event_log_capacity_) {
         animation_event_log_.pop_front();
@@ -108,10 +108,11 @@ auto debug_window::render_animation_panel() -> void {
     auto& world = engine_->get_world();
 
     std::vector<ecs::entity> animated;
-    for (auto [ent, fsm, player] :
-         world.view<ecs::animation_fsm_component, ecs::animation_player_component>()) {
-        animated.push_back(ent);
-    }
+    world.for_each<ecs::animation_fsm_component, ecs::animation_player_component>(
+        [&](ecs::entity ent, const ecs::animation_fsm_component&, const ecs::animation_player_component&) {
+            animated.push_back(ent);
+        }
+    );
 
     if (animated.empty()) {
         ImGui::TextUnformatted("no animated entities");

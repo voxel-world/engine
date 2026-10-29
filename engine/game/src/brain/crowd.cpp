@@ -259,7 +259,7 @@ auto brain_context::share_turns(
     float32 delta_time
 ) -> void {
     claims_.clear();
-    world_->for_each<brain_component>([&](ecs::entity ent, brain_component& mind) {
+    world_->for_each<ecs::edit<brain_component>>([&](ecs::entity ent, brain_component& mind) {
         mind.crowd.token_rest = std::max(mind.crowd.token_rest - delta_time, 0.0f);
         const auto* self      = place_of(ent);
         const auto* target    = place_of(mind.sight.target);

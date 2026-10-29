@@ -24,7 +24,7 @@ auto stamina_system::grant(
 auto stamina_system::bar(
     ecs::entity fighter, bool barred
 ) -> void {
-    if (auto* state = world_->try_get<stamina_component>(fighter)) {
+    if (auto* state = world_->try_edit<stamina_component>(fighter)) {
         state->barred_ = barred;
     }
 }
@@ -32,7 +32,7 @@ auto stamina_system::bar(
 auto stamina_system::can_pay(
     ecs::entity fighter, float32 amount
 ) const -> bool {
-    const auto* state = world_->try_get<stamina_component>(fighter);
+    const auto* state = world_->try_edit<stamina_component>(fighter);
     return state != nullptr && !state->barred_ && state->stamina_ >= amount;
 }
 
@@ -43,7 +43,7 @@ auto stamina_system::pay(
     if (!can_pay(fighter, amount)) {
         return false;
     }
-    auto& state      = world_->get<stamina_component>(fighter);
+    auto& state      = world_->edit<stamina_component>(fighter);
     state.stamina_  -= amount;
     state.rest_left_ = tuning_.regen_delay;
     return true;
@@ -52,7 +52,7 @@ auto stamina_system::pay(
 auto stamina_system::drain(
     ecs::entity fighter, float32 amount
 ) -> bool {
-    auto* state = world_->try_get<stamina_component>(fighter);
+    auto* state = world_->try_edit<stamina_component>(fighter);
     if (state == nullptr || state->barred_ || state->stamina_ <= 0.0f) {
         return false;
     }
@@ -65,7 +65,7 @@ auto stamina_system::update(
     float32 delta_time
 ) -> void {
     const float32 most = tuning_.most();
-    world_->for_each<stamina_component>([&](ecs::entity ent, stamina_component& state) {
+    world_->for_each<ecs::edit<stamina_component>>([&](ecs::entity ent, stamina_component& state) {
         if (world_->has<surface_placement_component>(ent)) {
             return;
         }

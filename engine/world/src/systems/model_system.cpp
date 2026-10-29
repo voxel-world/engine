@@ -27,13 +27,13 @@ auto model_system::flash(
     entity e, voxel color, float32 strength
 ) -> void {
     const auto level = static_cast<uint8>(std::lround(math::clamp(strength, 0.0f, 1.0f) * 255.0f));
-    auto* state      = world_->try_get<flash_component>(e);
+    auto* state      = world_->registry().try_get<flash_component>(e);
     if (state == nullptr) {
         if (level == 0) {
             return;
         }
         world_->modify(e).with<flash_component>();
-        state = world_->try_get<flash_component>(e);
+        state = world_->registry().try_get<flash_component>(e);
     }
     if (state->strength_ == level && (level == 0 || state->color_ == color)) {
         return;

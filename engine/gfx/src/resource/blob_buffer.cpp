@@ -34,8 +34,9 @@ auto blob_buffer::update(
 ) -> void {
     blobs_.clear();
 
-    auto view = world.view<blob_shadow_component, transform_component>();
-    for (const auto& [ent, blob, transform] : view) {
+    world.for_each<blob_shadow_component, transform_component>([&](
+        entity ent, const blob_shadow_component& blob, const transform_component& transform
+    ) {
         vec3f pos = transform.get_shown_position();
 
         float32 height = blob.get_fall();
@@ -63,7 +64,7 @@ auto blob_buffer::update(
             .cull_a          = vec4f{pos.x, top, pos.z, radius},
             .cull_b          = vec4f{pos.x, bottom, pos.z, 0.0F},
         });
-    }
+    });
 
     expand_buffer_if_needed_(frame_index, static_cast<uint32>(blobs_.size()));
 

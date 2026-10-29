@@ -66,7 +66,7 @@ auto combat_system::enlist(
 auto combat_system::restore(
     ecs::entity fighter
 ) -> void {
-    if (auto* vigor = world_->try_get<health_component>(fighter)) {
+    if (auto* vigor = world_->try_edit<health_component>(fighter)) {
         vigor->health_ = vigor->max_health_;
     }
 }
@@ -74,7 +74,7 @@ auto combat_system::restore(
 auto combat_system::heal(
     ecs::entity fighter, int32 amount
 ) -> int32 {
-    auto* vigor = world_->try_get<health_component>(fighter);
+    auto* vigor = world_->try_edit<health_component>(fighter);
     if (vigor == nullptr || vigor->is_spent() || amount <= 0) {
         return 0;
     }
@@ -86,7 +86,7 @@ auto combat_system::heal(
 auto combat_system::resize(
     ecs::entity fighter, int32 health
 ) -> void {
-    if (auto* vigor = world_->try_get<health_component>(fighter)) {
+    if (auto* vigor = world_->try_edit<health_component>(fighter)) {
         const int32 wanted = std::max(health, 1);
         vigor->health_     = vigor->health_ == vigor->max_health_ ? wanted : std::min(vigor->health_, wanted);
         vigor->max_health_ = wanted;
@@ -116,7 +116,7 @@ auto combat_system::unshield(
 auto combat_system::hold_guard(
     ecs::entity fighter, bool raised
 ) -> bool {
-    auto* guard = world_->try_get<guard_component>(fighter);
+    auto* guard = world_->try_edit<guard_component>(fighter);
     if (guard == nullptr) {
         return false;
     }
@@ -134,7 +134,7 @@ auto combat_system::hold_guard(
 auto combat_system::break_guard(
     ecs::entity fighter
 ) -> bool {
-    auto* guard = world_->try_get<guard_component>(fighter);
+    auto* guard = world_->try_edit<guard_component>(fighter);
     if (guard == nullptr || !guard->raised_) {
         return false;
     }
@@ -202,7 +202,7 @@ auto combat_system::settle_(
         .travel   = struck.travel,
     };
 
-    auto* vigor         = world_->try_get<health_component>(struck.target);
+    auto* vigor         = world_->try_edit<health_component>(struck.target);
     const auto* attack  = world_->try_get<combat_stats_component>(struck.attacker);
     const auto* defense = world_->try_get<combat_stats_component>(struck.target);
     if (vigor == nullptr || attack == nullptr || defense == nullptr || vigor->is_spent()) {
@@ -238,7 +238,7 @@ auto combat_system::settle_(
         .crit              = outcome.crit,
     });
     auto& reactions = world_->system<humanoid_reaction_system>();
-    auto* guard     = world_->try_get<guard_component>(struck.target);
+    auto* guard     = world_->try_edit<guard_component>(struck.target);
     const bool up   = guard != nullptr && guard->raised_;
 
     const auto give_way = [&] {
@@ -395,7 +395,7 @@ auto combat_system::update(
     }
     landed_.clear();
 
-    world_->for_each<guard_component>([&](ecs::entity, guard_component& guard) {
+    world_->for_each<ecs::edit<guard_component>>([&](ecs::entity, guard_component& guard) {
         if (guard.raised_) {
             guard.raised_seconds_ += delta_time;
             return;

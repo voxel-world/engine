@@ -353,7 +353,7 @@ auto projectile_system::update(
 ) -> void {
     flying_count_ = 0;
 
-    world_->for_each<projectile_component>([&](ecs::entity ent, projectile_component& shot) {
+    world_->for_each<ecs::edit<projectile_component>>([&](ecs::entity ent, projectile_component& shot) {
         if (std::ranges::contains(dropped_, ent)) {
             return;
         }

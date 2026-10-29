@@ -261,7 +261,7 @@ auto brain_context::steer(
 // см. docs/ENGINE.md#поиск-по-частям
 auto brain_context::run_search_() -> void {
     const auto* grid = world_->system<ecs::world_grid_system>().grid();
-    auto* mind       = world_->try_get<brain_component>(searching_);
+    auto* mind       = world_->try_edit<brain_component>(searching_);
     if (grid == nullptr || mind == nullptr) {
         searching_ = {};
         return;

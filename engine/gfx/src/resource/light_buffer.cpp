@@ -60,8 +60,9 @@ auto light_buffer::update(
     std::vector<point_light_data>& point_lights_data = lights_;
     point_lights_data.clear();
 
-    auto view = world.view<light_component, transform_component>();
-    for (const auto& [ent, light_comp, transform_comp] : view) {
+    world.for_each<light_component, transform_component>([&](
+        entity, const light_component& light_comp, const transform_component& transform_comp
+    ) {
         const vec3f pos       = transform_comp.get_shown_position();
         const float32 range   = light_comp.get_range();
 
@@ -71,7 +72,7 @@ auto light_buffer::update(
         };
 
         if (!frustum.intersects(reach)) {
-            continue;
+            return;
         }
 
         const vec3f& col = light_comp.get_color();
@@ -82,7 +83,7 @@ auto light_buffer::update(
             .intensity = light_comp.get_intensity(),
             .range     = range,
         });
-    }
+    });
 
     const auto max_visible = static_cast<std::size_t>(max_visible_);
 

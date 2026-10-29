@@ -60,7 +60,7 @@ auto fighter_system::spawn(
     }
     world_->system<combat_system>().enlist(fighter, recipe.side, recipe.health, recipe.stats);
     {
-        auto& made  = world_->get<fighter_component>(fighter);
+        auto& made  = world_->edit<fighter_component>(fighter);
         made.moves_ = recipe.moves;
         made.mass_  = recipe.mass;
     }
@@ -141,7 +141,7 @@ auto fighter_system::hold(
     }
     world_->system<equipment_system>().put_away(fighter);
 
-    auto& made       = world_->get<fighter_component>(fighter);
+    auto& made       = world_->edit<fighter_component>(fighter);
     move_table moves = made.moves_;
     if (kit.block_durability > 0.0f) {
         moves.shield.block = kit.block_threshold;
@@ -169,7 +169,7 @@ auto fighter_system::become(
     chosen.kind_ = wanted;
     world_->modify(fighter).with(std::move(chosen));
 
-    if (auto* stats = world_->try_get<combat_stats_component>(fighter)) {
+    if (auto* stats = world_->try_edit<combat_stats_component>(fighter)) {
         stats->armor      = spec.armor;
         stats->steadiness = spec.steadiness;
     }

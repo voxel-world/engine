@@ -115,6 +115,15 @@ private:
     std::vector<int32>* said_;
 };
 
+template <typename W, typename C>
+concept editable_through = requires(W& w, entity e) { w.template edit<C>(e); };
+
+struct output_probe_component final {
+    using written_by = staged_system;
+
+    float32 value = 0.0F;
+};
+
 class charge_system final {
 public:
     static constexpr std::string_view system_name = "charge";
@@ -137,7 +146,7 @@ public:
     }
 
     auto set_amount(entity ent, float32 amount) -> void {
-        world_->get<charge_component>(ent).amount = amount;
+        world_->edit<charge_component>(ent).amount = amount;
         world_->registry().notify_changed<charge_component>(ent);
     }
 
@@ -413,4 +422,34 @@ TEST_CASE("resources are destroyed in reverse order of adding", "[world][resourc
     }
     REQUIRE(journal.deleted == 1);
     REQUIRE(said == std::vector<int32>{2, 1});
+}
+
+TEST_CASE("an edit of a watched component is a request to its owner", "[world][edit]") {
+    world w;
+    const auto ent = w.create().with<transform_component>().with<charge_component>().get_entity();
+    w.step();
+    w.clear_changed();
+    REQUIRE(w.registry().requested<transform_component>().empty());
+
+    w.edit<charge_component>(ent).amount = 2.0F;
+    REQUIRE(w.get<charge_component>(ent).amount == 2.0F);
+    REQUIRE(w.registry().requested<charge_component>().empty());
+
+    static_cast<void>(w.edit<transform_component>(ent));
+    REQUIRE(w.registry().requested<transform_component>().size() == 1);
+    w.step();
+    w.clear_changed();
+    REQUIRE(w.registry().requested<transform_component>().empty());
+
+    w.for_each<transform_component>([](entity, const transform_component&) {});
+    REQUIRE(w.registry().requested<transform_component>().empty());
+    w.for_each<edit<transform_component>>([](entity, transform_component&) {});
+    REQUIRE(w.registry().requested<transform_component>().size() == 1);
+}
+
+TEST_CASE("an output component is not edited from outside", "[world][edit]") {
+    STATIC_REQUIRE(system_output<output_probe_component>);
+    STATIC_REQUIRE_FALSE(editable_through<world, output_probe_component>);
+    STATIC_REQUIRE(editable_through<world, charge_component>);
+    STATIC_REQUIRE_FALSE(editable_through<const world, charge_component>);
 }

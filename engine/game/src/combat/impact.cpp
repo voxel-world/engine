@@ -28,7 +28,7 @@ auto impact_system::felt_by_(
     if (!world_->has<impact_component>(fighter)) {
         world_->modify(fighter).with<impact_component>();
     }
-    return world_->try_get<impact_component>(fighter);
+    return world_->try_edit<impact_component>(fighter);
 }
 
 auto impact_system::show_(
@@ -98,7 +98,7 @@ auto impact_system::update(
 
     flashes_.clear();
     pushes_.clear();
-    world_->for_each<impact_component, body_status_component>(
+    world_->for_each<ecs::edit<impact_component>, body_status_component>(
         [&](ecs::entity ent, impact_component& felt, const body_status_component& body) {
             if (felt.flashing_) {
                 flashes_.push_back({ent, felt.flash_color_, felt.get_flash_strength()});

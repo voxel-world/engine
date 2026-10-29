@@ -151,7 +151,7 @@ auto humanoid_reaction_system::update(
     auto& machines  = world_->system<ecs::animation_fsm_system>();
     auto& animation = world_->system<ecs::animation_system>();
 
-    world_->for_each<body_status_component>([&](ecs::entity ent, body_status_component& state) {
+    world_->for_each<ecs::edit<body_status_component>>([&](ecs::entity ent, body_status_component& state) {
         if (world_->has<surface_placement_component>(ent)) {
             return;
         }
@@ -244,7 +244,7 @@ auto humanoid_reaction_system::update(
 auto humanoid_reaction_system::stagger(
     ecs::entity fighter, float32 stun_seconds, stagger_kind kind
 ) -> bool {
-    auto* state = world_->try_get<body_status_component>(fighter);
+    auto* state = world_->try_edit<body_status_component>(fighter);
     if (state == nullptr || state->dead_) {
         return false;
     }
@@ -273,7 +273,7 @@ auto humanoid_reaction_system::stagger(
 auto humanoid_reaction_system::flinch(
     ecs::entity fighter
 ) -> bool {
-    auto* state = world_->try_get<body_status_component>(fighter);
+    auto* state = world_->try_edit<body_status_component>(fighter);
     if (state == nullptr || state->dead_ || state->blow_ != blow_kind::none) {
         return false;
     }
@@ -286,7 +286,7 @@ auto humanoid_reaction_system::flinch(
 auto humanoid_reaction_system::die(
     ecs::entity fighter
 ) -> bool {
-    auto* state = world_->try_get<body_status_component>(fighter);
+    auto* state = world_->try_edit<body_status_component>(fighter);
     if (state == nullptr || state->dead_) {
         return false;
     }
@@ -301,7 +301,7 @@ auto humanoid_reaction_system::die(
 auto humanoid_reaction_system::revive(
     ecs::entity fighter
 ) -> bool {
-    auto* state = world_->try_get<body_status_component>(fighter);
+    auto* state = world_->try_edit<body_status_component>(fighter);
     if (state == nullptr || !state->dead_) {
         return false;
     }
@@ -319,7 +319,7 @@ auto humanoid_reaction_system::revive(
 auto humanoid_reaction_system::freeze(
     ecs::entity fighter, float32 seconds
 ) -> void {
-    auto* state = world_->try_get<body_status_component>(fighter);
+    auto* state = world_->try_edit<body_status_component>(fighter);
     if (state == nullptr || seconds <= 0.0f) {
         return;
     }
@@ -337,7 +337,7 @@ body_orders_system::body_orders_system(
 auto body_orders_system::update(
     float32
 ) -> void {
-    world_->for_each<body_orders_component>([](ecs::entity, body_orders_component& orders) {
+    world_->for_each<ecs::edit<body_orders_component>>([](ecs::entity, body_orders_component& orders) {
         orders = {.action_claim = orders.action_claim};
     });
 }
@@ -368,7 +368,7 @@ body_pose_system::body_pose_system(
 auto body_drive_system::burden(
     ecs::entity fighter, float32 pace_share
 ) -> void {
-    if (auto* state = world_->try_get<locomotion_component>(fighter)) {
+    if (auto* state = world_->try_edit<locomotion_component>(fighter)) {
         state->burden_pace_ = std::clamp(pace_share, 0.0f, 1.0f);
     }
 }
@@ -390,7 +390,7 @@ auto humanoid_system::spawn(
         .get_entity();
 
     world_->system<ecs::collider_system>().modify(root).set_body({12.0f, 28.0f, 12.0f}, {0.0f, 13.5f, 0.0f});
-    world_->get<ecs::walker_gait_component>(root).gait = world_->system<body_air_system>().gait();
+    world_->edit<ecs::walker_gait_component>(root).gait = world_->system<body_air_system>().gait();
 
     world_->system<ecs::spatial_system>().modify(root).set_layer(ecs::spatial_layer::character);
 
@@ -512,7 +512,7 @@ auto body_pose_system::lean_(
     if (delta_time <= 0.0f || !posed.is_valid()) {
         return;
     }
-    auto& state        = world_->get<body_pose_component>(ent);
+    auto& state        = world_->edit<body_pose_component>(ent);
     const bool dead    = world_->get<body_status_component>(ent).is_dead();
 
     const auto& wish = world_->get<ecs::movement_intent_component>(ent).get_wish_velocity();
@@ -605,7 +605,7 @@ auto body_pose_system::ease_model_(
 auto body_drive_system::keep_watch(
     ecs::entity fighter, bool watchful
 ) -> void {
-    if (auto* state = world_->try_get<locomotion_component>(fighter)) {
+    if (auto* state = world_->try_edit<locomotion_component>(fighter)) {
         state->watchful_ = watchful;
     }
 }
@@ -617,7 +617,7 @@ auto body_pose_system::turn_head_(
     if (!head.is_valid()) {
         return;
     }
-    auto& state     = world_->get<body_pose_component>(ent);
+    auto& state     = world_->edit<body_pose_component>(ent);
     const bool dead = world_->get<body_status_component>(ent).is_dead();
 
     const auto facing   = world_->get<ecs::transform_component>(ent).get_rotation();
@@ -650,7 +650,7 @@ auto body_pose_system::turn_head_(
 auto body_pose_system::plant_feet_(
     ecs::entity ent, const locomotion_component& moving, float32 delta_time
 ) const -> void {
-    auto& state     = world_->get<body_pose_component>(ent);
+    auto& state     = world_->edit<body_pose_component>(ent);
     const auto& rig = world_->get<humanoid_rig_component>(ent);
     const bool dead = world_->get<body_status_component>(ent).is_dead();
     const vec3f facing     = turned(world_->get<ecs::transform_component>(ent).get_rotation(), {0.0f, 0.0f, 1.0f});
@@ -728,7 +728,7 @@ auto body_pose_system::plant_feet_(
 auto body_pose_system::swing_legs_(
     ecs::entity ent, const locomotion_component& moving, float32 delta_time
 ) const -> void {
-    auto& state     = world_->get<body_pose_component>(ent);
+    auto& state     = world_->edit<body_pose_component>(ent);
     const auto& rig = world_->get<humanoid_rig_component>(ent);
     for (const auto& event : world_->get<ecs::animation_player_component>(ent).get_fired_events()) {
         if (event.layer == humanoid_locomotion_layer && event.name == "footstep") {
@@ -789,7 +789,7 @@ auto body_pose_system::swing_legs_(
 auto body_drive_system::face(
     ecs::entity fighter, const vec3f& direction
 ) -> void {
-    if (auto* state = world_->try_get<locomotion_component>(fighter)) {
+    if (auto* state = world_->try_edit<locomotion_component>(fighter)) {
         state->facing_ = direction;
     }
 }
@@ -801,7 +801,7 @@ auto body_drive_system::update(
     auto& machines = world_->system<ecs::animation_fsm_system>();
     auto& physics  = world_->system<ecs::physics_system>();
 
-    world_->for_each<locomotion_component, body_status_component, control_component>(
+    world_->for_each<ecs::edit<locomotion_component>, body_status_component, control_component>(
         [&](ecs::entity ent, locomotion_component& state, const body_status_component& status,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
@@ -919,7 +919,7 @@ auto locomotion_system::update(
     const float32 run  = world_->system<body_drive_system>().tuning().run_speed;
     const auto& rules  = world_->system<body_air_system>().tuning();
 
-    world_->for_each<locomotion_component, ecs::rigid_body_component, ecs::movement_intent_component>(
+    world_->for_each<ecs::edit<locomotion_component>, ecs::rigid_body_component, ecs::movement_intent_component>(
         [&](ecs::entity ent, locomotion_component& state, const ecs::rigid_body_component& body,
             const ecs::movement_intent_component& intent) {
             const auto forget = [&] {
@@ -987,14 +987,14 @@ auto body_air_system::update(
 
     if (const physics::walker_gait wanted = gait(); !same_gait(wanted, sent_)) {
         sent_ = wanted;
-        world_->for_each<ecs::walker_gait_component, locomotion_component>(
+        world_->for_each<ecs::edit<ecs::walker_gait_component>, locomotion_component>(
             [&](ecs::entity, ecs::walker_gait_component& walker, const locomotion_component&) {
                 walker.gait = wanted;
             }
         );
     }
 
-    world_->for_each<locomotion_component, body_status_component, control_component>(
+    world_->for_each<ecs::edit<locomotion_component>, body_status_component, control_component>(
         [&](ecs::entity ent, locomotion_component& state, const body_status_component& status,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {

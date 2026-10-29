@@ -670,7 +670,7 @@ auto animation_system::modify_adjustment(
     if (!world_->has<pose_adjustment_component>(ent)) {
         world_->modify(ent).with<pose_adjustment_component>();
     }
-    return adjustment_modifier(&world_->get<pose_adjustment_component>(ent));
+    return adjustment_modifier(&world_->registry().get<pose_adjustment_component>(ent));
 }
 
 auto animation_system::modify_player(

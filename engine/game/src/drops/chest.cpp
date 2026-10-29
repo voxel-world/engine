@@ -45,7 +45,7 @@ auto chest_system::spill_broken_() -> void {
         return;
     }
     for (const ecs::entity broken : grid->take_broken_fixtures()) {
-        auto* held         = world_->try_get<chest_component>(broken);
+        auto* held         = world_->try_edit<chest_component>(broken);
         const auto* placed = world_->try_get<ecs::transform_component>(broken);
         if (held == nullptr || placed == nullptr) {
             continue;
@@ -97,7 +97,7 @@ auto chest_system::make_chest(
 auto chest_system::open(
     ecs::entity opener, ecs::entity chest
 ) -> bool {
-    auto* held = world_->try_get<chest_component>(chest);
+    auto* held = world_->try_edit<chest_component>(chest);
     if (held == nullptr) {
         return false;
     }
@@ -111,7 +111,7 @@ auto chest_system::open(
 auto chest_system::close(
     ecs::entity chest
 ) -> void {
-    if (auto* held = world_->try_get<chest_component>(chest)) {
+    if (auto* held = world_->try_edit<chest_component>(chest)) {
         held->opened_ = false;
         show_lid_(chest, false);
     }
@@ -184,7 +184,7 @@ auto chest_system::put_(
 auto chest_system::take(
     ecs::entity taker, ecs::entity chest, std::size_t index, std::optional<std::size_t> into
 ) -> uint32 {
-    auto* held = world_->try_get<chest_component>(chest);
+    auto* held = world_->try_edit<chest_component>(chest);
     if (held == nullptr || index >= held->contents_.size() || !held->contents_[index]) {
         return 0;
     }
@@ -200,7 +200,7 @@ auto chest_system::take(
 auto chest_system::store(
     ecs::entity giver, std::size_t bag_index, ecs::entity chest, std::optional<std::size_t> into
 ) -> uint32 {
-    auto* held = world_->try_get<chest_component>(chest);
+    auto* held = world_->try_edit<chest_component>(chest);
     const auto* bag = world_->try_get<inventory_component>(giver);
     if (held == nullptr || bag == nullptr || bag_index >= bag->get_bag().size() || !bag->get_bag()[bag_index]) {
         return 0;
@@ -219,7 +219,7 @@ auto chest_system::store(
 auto chest_system::store(
     ecs::entity giver, item_slot slot, ecs::entity chest, std::optional<std::size_t> into
 ) -> uint32 {
-    auto* held          = world_->try_get<chest_component>(chest);
+    auto* held          = world_->try_edit<chest_component>(chest);
     const auto* outfit  = world_->try_get<outfit_component>(giver);
     if (held == nullptr || outfit == nullptr || !outfit->get_worn(slot)) {
         return 0;
@@ -238,7 +238,7 @@ auto chest_system::store(
 auto chest_system::shift(
     ecs::entity chest, std::size_t from, std::size_t to
 ) -> bool {
-    auto* held = world_->try_get<chest_component>(chest);
+    auto* held = world_->try_edit<chest_component>(chest);
     if (held == nullptr || from >= held->contents_.size() || to >= held->contents_.size() || from == to ||
         !held->contents_[from]) {
         return false;
@@ -262,7 +262,7 @@ auto chest_system::shift(
 auto chest_system::take_out(
     ecs::entity chest, std::size_t index
 ) -> std::optional<item> {
-    auto* held = world_->try_get<chest_component>(chest);
+    auto* held = world_->try_edit<chest_component>(chest);
     if (held == nullptr || index >= held->contents_.size()) {
         return std::nullopt;
     }

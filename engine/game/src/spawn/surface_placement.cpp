@@ -26,7 +26,7 @@ auto surface_placement_system::place_fixture(
     ecs::entity ent, const vec2f& world_xz, float32 clearance_voxels
 ) -> void {
     place(ent, world_xz, clearance_voxels);
-    world_->get<surface_placement_component>(ent).seats_ = true;
+    world_->edit<surface_placement_component>(ent).seats_ = true;
     if (world_->has<ecs::spatial_component>(ent)) {
         world_->system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::fixture);
     }

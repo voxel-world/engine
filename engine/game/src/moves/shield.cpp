@@ -18,7 +18,7 @@ auto shield_moves_system::grant(
     if (!world_->has<shield_moves_component>(fighter)) {
         world_->modify(fighter).with<shield_moves_component>();
     }
-    world_->get<shield_moves_component>(fighter).moves_ = moves;
+    world_->edit<shield_moves_component>(fighter).moves_ = moves;
     world_->system<combat_system>().shield(fighter, moves.block, moves.guard, moves.parries);
     if (const auto* hands = world_->try_get<equipment_component>(fighter)) {
         const ecs::entity plate = hands->get_item_entity(hand_side::left);
@@ -31,7 +31,7 @@ auto shield_moves_system::revoke(
     ecs::entity fighter
 ) -> void {
     world_->system<combat_system>().unshield(fighter);
-    if (auto* orders = world_->try_get<body_orders_component>(fighter)) {
+    if (auto* orders = world_->try_edit<body_orders_component>(fighter)) {
         orders->claim(system_name, false);
     }
     if (!world_->has<shield_moves_component>(fighter)) {
@@ -60,14 +60,14 @@ auto shield_moves_system::as_move_set() -> move_set {
 auto shield_moves_system::break_guard(
     ecs::entity fighter
 ) -> bool {
-    auto* state = world_->try_get<shield_moves_component>(fighter);
+    auto* state = world_->try_edit<shield_moves_component>(fighter);
     if (state == nullptr || !state->guarding_) {
         return false;
     }
     if (!world_->system<combat_system>().break_guard(fighter)) {
         return false;
     }
-    state            = world_->try_get<shield_moves_component>(fighter);
+    state            = world_->try_edit<shield_moves_component>(fighter);
     state->guarding_ = false;
     ++state->guard_breaks_;
     return true;
@@ -82,7 +82,7 @@ auto shield_moves_system::update(
     auto& resources  = world_->system<resource_system>();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
-    world_->for_each<shield_moves_component, control_component>(
+    world_->for_each<ecs::edit<shield_moves_component>, control_component>(
         [&](ecs::entity ent, shield_moves_component& state, const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;

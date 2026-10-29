@@ -122,7 +122,7 @@ auto dodge_system::grant(
 auto dodge_system::change(
     ecs::entity fighter, dodge_kind own
 ) -> void {
-    if (auto* state = world_->try_get<dodge_component>(fighter)) {
+    if (auto* state = world_->try_edit<dodge_component>(fighter)) {
         state->own_ = own;
     }
 }
@@ -131,8 +131,8 @@ auto dodge_system::change(
 auto dodge_system::start(
     ecs::entity fighter, dodge_kind kind, const vec3f& facing
 ) -> bool {
-    auto* state  = world_->try_get<dodge_component>(fighter);
-    auto* orders = world_->try_get<body_orders_component>(fighter);
+    auto* state  = world_->try_edit<dodge_component>(fighter);
+    auto* orders = world_->try_edit<body_orders_component>(fighter);
     if (state == nullptr || orders == nullptr) {
         return false;
     }
@@ -213,7 +213,7 @@ auto dodge_system::update(
     auto& bodies   = world_->system<body_drive_system>();
     auto& stamina  = world_->system<stamina_system>();
 
-    world_->for_each<dodge_component, body_status_component, control_component>(
+    world_->for_each<ecs::edit<dodge_component>, body_status_component, control_component>(
         [&](ecs::entity ent, dodge_component& state, const body_status_component& body,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
@@ -278,7 +278,7 @@ auto dodge_system::update(
             }
 
             age_input_buffer(state.buffered_, delta_time);
-            move_(state, world_->get<body_orders_component>(ent), delta_time);
+            move_(state, world_->edit<body_orders_component>(ent), delta_time);
         }
     );
 }

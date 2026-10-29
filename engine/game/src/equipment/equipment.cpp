@@ -100,7 +100,7 @@ auto equipment_system::hold(
 
     const auto item = attach(hand, place->socket, place->prefab);
 
-    auto& equipped        = world_->get<equipment_component>(fighter);
+    auto& equipped        = world_->edit<equipment_component>(fighter);
     equipped.items_[slot] = item;
     equipped.kinds_[slot] = kind;
     return true;
@@ -109,7 +109,7 @@ auto equipment_system::hold(
 auto equipment_system::put_away(
     ecs::entity fighter
 ) -> void {
-    auto* equipped   = world_->try_get<equipment_component>(fighter);
+    auto* equipped   = world_->try_edit<equipment_component>(fighter);
     const auto* body = world_->try_get<humanoid_rig_component>(fighter);
     if (equipped == nullptr || body == nullptr) {
         return;

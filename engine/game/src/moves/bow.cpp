@@ -47,7 +47,7 @@ auto bow_moves_system::grant(
     if (!world_->has<bow_moves_component>(fighter)) {
         world_->modify(fighter).with<bow_moves_component>();
     }
-    world_->get<bow_moves_component>(fighter).moves_ = moves;
+    world_->edit<bow_moves_component>(fighter).moves_ = moves;
     if (!world_->has<combat_tell_component>(fighter)) {
         world_->modify(fighter).with<combat_tell_component>();
     }
@@ -56,7 +56,7 @@ auto bow_moves_system::grant(
 auto bow_moves_system::revoke(
     ecs::entity fighter
 ) -> void {
-    if (auto* tell = world_->try_get<combat_tell_component>(fighter)) {
+    if (auto* tell = world_->try_edit<combat_tell_component>(fighter)) {
         *tell = {};
     }
     if (!world_->has<bow_moves_component>(fighter)) {
@@ -127,13 +127,13 @@ auto bow_moves_system::nock_(
     const auto arrow = world_->system<equipment_system>().attach(
         body->get_hand_right(), arrow_socket, arrow_prefab
     );
-    world_->get<bow_moves_component>(fighter).nocked_arrow_ = arrow;
+    world_->edit<bow_moves_component>(fighter).nocked_arrow_ = arrow;
 }
 
 auto bow_moves_system::unnock_(
     ecs::entity fighter
 ) const -> void {
-    auto* state      = world_->try_get<bow_moves_component>(fighter);
+    auto* state      = world_->try_edit<bow_moves_component>(fighter);
     const auto* body = world_->try_get<humanoid_rig_component>(fighter);
     if (state == nullptr || body == nullptr || !state->nocked_arrow_.is_valid()) {
         return;
@@ -335,7 +335,7 @@ auto bow_moves_system::cast_(
         return;
     }
 
-    auto& orders  = world_->get<body_orders_component>(ent);
+    auto& orders  = world_->edit<body_orders_component>(ent);
     orders.stance = true;
     orders.busy   = true;
 
@@ -511,7 +511,7 @@ auto bow_moves_system::update(
 
     chores_.clear();
 
-    world_->for_each<bow_moves_component, control_component>(
+    world_->for_each<ecs::edit<bow_moves_component>, control_component>(
         [&](ecs::entity ent, bow_moves_component& state, const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -653,7 +653,7 @@ auto bow_moves_system::update(
 
     // см. docs/ENGINE.md#что-видно-со-стороны
     constexpr uint32 shot_ids = 0x40000000U;
-    world_->for_each<bow_moves_component, combat_tell_component, control_component>(
+    world_->for_each<bow_moves_component, ecs::edit<combat_tell_component>, control_component>(
         [&](ecs::entity, const bow_moves_component& state, combat_tell_component& tell,
             const control_component& input) {
             tell = {};

@@ -20,7 +20,7 @@ auto ground_item_system::update(float32 delta_time) -> void {
             static_cast<void>(pick_up(use.actor, use.target));
         }
     }
-    world_->for_each<dropped_component>([&](ecs::entity, dropped_component& one) {
+    world_->for_each<ecs::edit<dropped_component>>([&](ecs::entity, dropped_component& one) {
         one.tossed_ = std::max(one.tossed_ - delta_time, 0.0f);
     });
 }
@@ -28,7 +28,7 @@ auto ground_item_system::update(float32 delta_time) -> void {
 auto ground_item_system::pick_up(
     ecs::entity taker, ecs::entity dropped
 ) -> uint32 {
-    auto* lying = world_->try_get<dropped_component>(dropped);
+    auto* lying = world_->try_edit<dropped_component>(dropped);
     if (lying == nullptr) {
         return 0;
     }
@@ -70,7 +70,7 @@ auto ground_item_system::toss(
         placed->get_position() + (ahead * tuning_.toss_ahead) + vec3f{0.0f, tuning_.loot_height, 0.0f}, thing,
         (ahead * tuning_.toss_speed) + vec3f{0.0f, tuning_.toss_lift, 0.0f}
     );
-    if (auto* lying = world_->try_get<dropped_component>(tossed)) {
+    if (auto* lying = world_->try_edit<dropped_component>(tossed)) {
         lying->tossed_ = tuning_.toss_keep_seconds;
     }
     return tossed;

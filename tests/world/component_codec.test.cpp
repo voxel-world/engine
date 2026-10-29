@@ -27,7 +27,7 @@ auto make_probe_codec() -> component_codec {
         std::array<float32, 1> range{};
         static_cast<void>(asset::parse_floats(in.tags.front()->prop("range"), range));
 
-        auto& probe  = in.target.get<probe_component>(in.ent);
+        auto& probe  = in.target.edit<probe_component>(in.ent);
         probe.range  = range[0];
         probe.colour = std::string{in.tags.front()->prop("colour")};
     };

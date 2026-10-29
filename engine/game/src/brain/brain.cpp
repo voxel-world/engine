@@ -31,7 +31,7 @@ auto brain_system::grant(
 auto brain_system::revoke(
     ecs::entity fighter
 ) -> void {
-    const auto* mind = world_->try_get<brain_component>(fighter);
+    const auto* mind = world_->try_edit<brain_component>(fighter);
     if (mind == nullptr) {
         return;
     }
@@ -47,7 +47,7 @@ auto brain_system::revoke(
 auto brain_system::set_asleep(
     ecs::entity fighter, bool asleep
 ) -> void {
-    auto* mind = world_->try_get<brain_component>(fighter);
+    auto* mind = world_->try_edit<brain_component>(fighter);
     if (mind == nullptr || mind->asleep == asleep) {
         return;
     }
@@ -78,7 +78,7 @@ auto brain_system::set_asleep(
 auto brain_system::follow(
     ecs::entity fighter, ecs::entity leader
 ) -> void {
-    auto* mind = world_->try_get<brain_component>(fighter);
+    auto* mind = world_->try_edit<brain_component>(fighter);
     if (mind == nullptr) {
         return;
     }
@@ -107,7 +107,7 @@ auto brain_system::update(
 ) -> void {
     context_.look(world_->tick_events<blow_outcome>(blow_cursor_));
     context_.lay_trails();
-    world_->for_each<brain_component, control_component>(
+    world_->for_each<ecs::edit<brain_component>, control_component>(
         [&](ecs::entity ent, brain_component& mind, const control_component&) {
             if (!mind.asleep && !world_->has<surface_placement_component>(ent)) {
                 context_.sense(ent, mind, delta_time);
@@ -119,7 +119,7 @@ auto brain_system::update(
     frames_.clear();
     context_.start_volleys(delta_time);
     context_.start_searches();
-    world_->for_each<brain_component, control_component>(
+    world_->for_each<ecs::edit<brain_component>, control_component>(
         [&](ecs::entity ent, brain_component& mind, const control_component&) {
             if (mind.asleep || world_->has<surface_placement_component>(ent)) {
                 return;
