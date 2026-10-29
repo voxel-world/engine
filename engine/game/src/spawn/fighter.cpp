@@ -77,6 +77,25 @@ auto fighter_system::spawn(
     return fighter;
 }
 
+// см. docs/ENGINE.md#появление-и-оживление
+auto fighter_system::spawn_at(
+    const fighter_recipe& recipe, const vec2f& post, float32 clearance_voxels
+) -> ecs::entity {
+    constexpr float32 above_ground = 500.0f;
+    const auto fighter             = spawn(recipe);
+    world_->system<ecs::transform_system>().modify(fighter).set_position({post.x, above_ground, post.y});
+    world_->system<surface_placement_system>().place(fighter, post, clearance_voxels);
+    return fighter;
+}
+
+auto fighter_system::revive(
+    ecs::entity fighter
+) -> void {
+    world_->system<combat_system>().restore(fighter);
+    static_cast<void>(world_->system<humanoid_reaction_system>().revive(fighter));
+    world_->system<ecs::physics_system>().modify(fighter).set_velocity({0.0f, 0.0f, 0.0f});
+}
+
 auto fighter_system::add_move_set(
     move_set set
 ) -> void {

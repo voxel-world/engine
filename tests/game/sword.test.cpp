@@ -2307,6 +2307,52 @@ TEST_CASE("a brain with nobody in sight stands idle, and a taken brain lets go o
     REQUIRE_FALSE(d.f.world.has<game::brain_component>(skeleton));
 }
 
+// см. docs/ENGINE.md#сон-мозга
+TEST_CASE("an asleep brain stands still with its profile and leader, and wakes to fight again", "[game][brain]") {
+    duel d;
+    const auto skeleton = armed_undead_ahead(d, 160.0F);
+    auto& brains        = d.f.world.system<game::brain_system>();
+    brains.grant(skeleton, {.heavy_every = 5});
+    brains.follow(skeleton, d.f.player);
+    d.f.run_for(0.3F);
+    const float32 woke_at = along_look(d, skeleton);
+    REQUIRE(woke_at < 160.0F - 5.0F);
+
+    brains.set_asleep(skeleton, true);
+    d.f.run_for(0.5F);
+    const float32 slept_at = along_look(d, skeleton);
+    d.f.run_for(0.5F);
+    const auto& mind = d.f.world.get<game::brain_component>(skeleton);
+    REQUIRE(mind.is_asleep());
+    REQUIRE(mind.get_state() == game::brain_state::idle);
+    REQUIRE(mind.get_profile().heavy_every == 5);
+    REQUIRE(mind.get_leader() == d.f.player);
+    REQUIRE(along_look(d, skeleton) == Catch::Approx(slept_at).margin(1.0F));
+
+    brains.set_asleep(skeleton, false);
+    d.f.run_for(0.3F);
+    REQUIRE_FALSE(d.f.world.get<game::brain_component>(skeleton).is_asleep());
+    REQUIRE(along_look(d, skeleton) < slept_at - 5.0F);
+}
+
+// см. docs/ENGINE.md#появление-и-оживление
+TEST_CASE("revive raises a slain fighter whole and still", "[game][combat]") {
+    duel d;
+    const auto skeleton = armed_undead_ahead(d, 60.0F);
+    auto& combat        = d.f.world.system<game::combat_system>();
+    for (int32 blow = 0; blow < 20 && !d.f.world.get<game::body_status_component>(skeleton).is_dead(); ++blow) {
+        static_cast<void>(combat.land({.attacker = d.f.player, .target = skeleton}));
+        d.f.tick();
+    }
+    REQUIRE(d.f.world.get<game::body_status_component>(skeleton).is_dead());
+
+    d.f.world.system<game::fighter_system>().revive(skeleton);
+    d.f.tick();
+    const auto& health = d.f.world.get<game::health_component>(skeleton);
+    REQUIRE_FALSE(d.f.world.get<game::body_status_component>(skeleton).is_dead());
+    REQUIRE(health.get_health() == health.get_max_health());
+}
+
 // см. docs/ENGINE.md#блок-и-парирование
 TEST_CASE("a worn shield mends only while it is lowered", "[game][guard]") {
     duel d;

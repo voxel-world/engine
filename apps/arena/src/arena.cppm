@@ -112,7 +112,6 @@ private:
     ecs::entity player_;
     std::optional<training_ground> ground_;
     std::vector<ecs::entity> skeletons_;
-    std::vector<game::brain_profile> minds_;
     std::vector<ecs::entity> allies_;
 
     ecs::perlin_terrain_generator::params generator_params_;

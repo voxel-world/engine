@@ -240,6 +240,9 @@ public:
     auto update(float32 delta_time) -> void;
 
     [[nodiscard]] auto spawn(const fighter_recipe& recipe = {}) -> ecs::entity;
+    [[nodiscard]] auto spawn_at(const fighter_recipe& recipe, const vec2f& post, float32 clearance_voxels = 0.0f)
+        -> ecs::entity;
+    auto revive(ecs::entity fighter) -> void;
     auto arm(ecs::entity fighter, loadout wanted) -> void;
     auto hold(ecs::entity fighter, const held_kit& kit) -> void;
     auto become(ecs::entity fighter, class_kind wanted) -> void;

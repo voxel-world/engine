@@ -80,6 +80,39 @@ auto brain_system::revoke(
     world_->system<control_system>().submit(fighter, rest);
 }
 
+// см. docs/ENGINE.md#сон-мозга
+auto brain_system::set_asleep(
+    ecs::entity fighter, bool asleep
+) -> void {
+    auto* mind = world_->try_get<brain_component>(fighter);
+    if (mind == nullptr || mind->asleep_ == asleep) {
+        return;
+    }
+    if (!asleep) {
+        mind->asleep_ = false;
+        if (const auto* placed = world_->try_get<ecs::transform_component>(fighter)) {
+            const vec3f facing      = turned(placed->get_rotation(), {0.0f, 0.0f, 1.0f});
+            mind->look_yaw_degrees_ = math::degrees(std::atan2(facing.x, facing.z));
+        }
+        world_->system<body_drive_system>().keep_watch(fighter, true);
+        return;
+    }
+    input_frame rest;
+    rest.look_yaw_degrees = mind->look_yaw_degrees_;
+    rest.released         = mind->held_;
+    brain_component kept;
+    kept.profile_     = mind->profile_;
+    kept.leader_      = mind->leader_;
+    kept.follow_rank_ = mind->follow_rank_;
+    kept.asleep_      = true;
+    *mind             = std::move(kept);
+    if (searching_ == fighter) {
+        searching_ = ecs::invalid_entity;
+    }
+    world_->system<body_drive_system>().keep_watch(fighter, false);
+    world_->system<control_system>().submit(fighter, rest);
+}
+
 // см. docs/ENGINE.md#следование
 auto brain_system::follow(
     ecs::entity fighter, ecs::entity leader
@@ -1412,7 +1445,7 @@ auto brain_system::share_turns_(
         mind.token_rest_   = std::max(mind.token_rest_ - delta_time, 0.0f);
         const auto* self   = place_of_(ent);
         const auto* target = place_of_(mind.target_);
-        if (self == nullptr || target == nullptr || !mind.sees_ ||
+        if (self == nullptr || target == nullptr || !mind.sees_ || mind.asleep_ ||
             mind.profile_.behavior != brain_behavior::melee) {
             mind.has_token_ = false;
             mind.ring_slot_ = -1;
@@ -1671,7 +1704,7 @@ auto brain_system::update(
     lay_trails_();
     world_->for_each<brain_component, control_component>(
         [&](ecs::entity ent, brain_component& mind, const control_component&) {
-            if (!world_->has<surface_placement_component>(ent)) {
+            if (!mind.asleep_ && !world_->has<surface_placement_component>(ent)) {
                 sense_(ent, mind, delta_time);
             }
         }
@@ -1690,7 +1723,7 @@ auto brain_system::update(
     }
     world_->for_each<brain_component, control_component>(
         [&](ecs::entity ent, brain_component& mind, const control_component&) {
-            if (world_->has<surface_placement_component>(ent)) {
+            if (mind.asleep_ || world_->has<surface_placement_component>(ent)) {
                 return;
             }
             brain_wish wish;

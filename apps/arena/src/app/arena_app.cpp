@@ -110,11 +110,9 @@ arena_app::arena_app(
     ground_.emplace(world, vec2i{0, 0});
     const vec2f post = ground_->player_post();
 
-    player_ = world.system<game::fighter_system>().spawn();
+    player_ = world.system<game::fighter_system>().spawn_at({}, post);
     world.system<game::outfit_system>().grant(player_);
     world.modify(player_).with(player_shadow());
-    world.system<ecs::transform_system>().modify(player_).set_position({post.x, 500.0f, post.y});
-    world.system<game::surface_placement_system>().place(player_, post);
     world.system<game::control_system>().control_locally(player_);
     register_debug_panels(get_engine(), player_, camera_controller_, day_night_);
 
@@ -234,16 +232,10 @@ auto arena_app::staff_ground_() -> void {
     const vec2f post    = posts[skeletons_.size()];
     const bool archer   = ground_->is_archer_post(skeletons_.size());
     const auto skeleton =
-        fighters.spawn(archer ? game::skeleton_archer_recipe : game::skeleton_recipe);
-    minds_.push_back({
-        .behavior = archer ? game::brain_behavior::ranged : game::brain_behavior::melee,
-    });
+        fighters.spawn_at(archer ? game::skeleton_archer_recipe : game::skeleton_recipe, post, 1.0f);
     world.modify(skeleton).with(player_shadow());
-    world.system<ecs::transform_system>().modify(skeleton).set_position({post.x, 500.0f, post.y});
-    world.system<game::surface_placement_system>().place(skeleton, post, 1.0f);
-    if (skeletons_think_) {
-        brains.grant(skeleton, minds_.back());
-    }
+    brains.grant(skeleton, {.behavior = archer ? game::brain_behavior::ranged : game::brain_behavior::melee});
+    brains.set_asleep(skeleton, !skeletons_think_);
     skeletons_.push_back(skeleton);
 }
 
@@ -251,14 +243,11 @@ auto arena_app::send_to_posts_() -> void {
     auto& world      = get_engine().get_world();
     auto& placement  = world.system<game::surface_placement_system>();
     auto& transforms = world.system<ecs::transform_system>();
-    auto& combat     = world.system<game::combat_system>();
-    auto& reactions  = world.system<game::humanoid_reaction_system>();
+    auto& fighters   = world.system<game::fighter_system>();
     constexpr float32 drop_voxels = 1.0f;
 
     const auto send = [&](ecs::entity fighter, const vec2f& post) {
-        combat.restore(fighter);
-        static_cast<void>(reactions.revive(fighter));
-        world.system<ecs::physics_system>().modify(fighter).set_velocity({0.0f, 0.0f, 0.0f});
+        fighters.revive(fighter);
         transforms.modify(fighter).set_position({post.x, 500.0f, post.y});
         placement.place(fighter, post, drop_voxels);
     };
@@ -306,16 +295,14 @@ auto arena_app::spawn_allies_() -> void {
     const std::size_t count = fighters.classes().defs().size();
     for (std::size_t index = 0; index < count && index < posts.size(); ++index) {
         const vec2f post = posts[index];
-        const auto ally  = fighters.spawn();
+        const auto ally  = fighters.spawn_at({}, post, 1.0f);
         world.system<game::outfit_system>().grant(ally);
         world.modify(ally).with(player_shadow());
-        world.system<ecs::transform_system>().modify(ally).set_position({post.x, 500.0f, post.y});
-        world.system<game::surface_placement_system>().place(ally, post, 1.0f);
         fighters.become(ally, ally_class(world, index).kind);
-        if (skeletons_think_) {
-            world.system<game::brain_system>().grant(ally, ally_class(world, index).brain);
-            world.system<game::brain_system>().follow(ally, player_);
-        }
+        auto& brains = world.system<game::brain_system>();
+        brains.grant(ally, ally_class(world, index).brain);
+        brains.follow(ally, player_);
+        brains.set_asleep(ally, !skeletons_think_);
         allies_.push_back(ally);
     }
     log::info("{} allies stand by the player", allies_.size());
@@ -328,8 +315,7 @@ auto arena_app::revive_allies_() -> void {
         if (!world.get<game::body_status_component>(ally).is_dead()) {
             continue;
         }
-        world.system<game::combat_system>().restore(ally);
-        static_cast<void>(world.system<game::humanoid_reaction_system>().revive(ally));
+        world.system<game::fighter_system>().revive(ally);
         world.system<game::outfit_system>().dress_as(ally, ally_class(world, index).kind);
     }
 }
@@ -628,12 +614,11 @@ auto arena_app::start_as_(
     if (!skeletons_think_) {
         skeletons_think_ = true;
         auto& brains     = world.system<game::brain_system>();
-        for (std::size_t index = 0; index < skeletons_.size(); ++index) {
-            brains.grant(skeletons_[index], minds_[index]);
+        for (const ecs::entity one : skeletons_) {
+            brains.set_asleep(one, false);
         }
-        for (std::size_t index = 0; index < allies_.size(); ++index) {
-            brains.grant(allies_[index], ally_class(world, index).brain);
-            brains.follow(allies_[index], player_);
+        for (const ecs::entity one : allies_) {
+            brains.set_asleep(one, false);
         }
     }
     if (allies_.empty()) {
@@ -644,9 +629,7 @@ auto arena_app::start_as_(
 
 // см. docs/ui.md#экран-смерти
 auto arena_app::respawn_player_() -> void {
-    auto& world = get_engine().get_world();
-    world.system<game::combat_system>().restore(player_);
-    static_cast<void>(world.system<game::humanoid_reaction_system>().revive(player_));
+    get_engine().get_world().system<game::fighter_system>().revive(player_);
     revive_allies_();
     show_overlay_(overlay_kind::none);
 }
@@ -1030,13 +1013,10 @@ auto arena_app::handle_key_press(
             break;
         case plat::keyboard::keys::F7:
             if (is_player_placed_()) {
-                auto& combat    = world.system<game::combat_system>();
-                auto& reactions = world.system<game::humanoid_reaction_system>();
-                combat.restore(player_);
-                static_cast<void>(reactions.revive(player_));
+                auto& fighters = world.system<game::fighter_system>();
+                fighters.revive(player_);
                 for (const ecs::entity risen : skeletons_) {
-                    combat.restore(risen);
-                    static_cast<void>(reactions.revive(risen));
+                    fighters.revive(risen);
                 }
                 revive_allies_();
             }
@@ -1044,20 +1024,11 @@ auto arena_app::handle_key_press(
         case plat::keyboard::keys::F9: {
             auto& brains     = world.system<game::brain_system>();
             skeletons_think_ = !skeletons_think_;
-            for (std::size_t index = 0; index < skeletons_.size(); ++index) {
-                if (skeletons_think_) {
-                    brains.grant(skeletons_[index], minds_[index]);
-                } else {
-                    brains.revoke(skeletons_[index]);
-                }
+            for (const ecs::entity one : skeletons_) {
+                brains.set_asleep(one, !skeletons_think_);
             }
-            for (std::size_t index = 0; index < allies_.size(); ++index) {
-                if (skeletons_think_) {
-                    brains.grant(allies_[index], ally_class(world, index).brain);
-                    brains.follow(allies_[index], player_);
-                } else {
-                    brains.revoke(allies_[index]);
-                }
+            for (const ecs::entity one : allies_) {
+                brains.set_asleep(one, !skeletons_think_);
             }
             break;
         }

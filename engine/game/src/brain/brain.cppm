@@ -177,6 +177,10 @@ struct brain_component final {
         return state_;
     }
 
+    [[nodiscard]] auto is_asleep() const -> bool {
+        return asleep_;
+    }
+
     [[nodiscard]] auto get_target() const -> ecs::entity {
         return target_;
     }
@@ -311,6 +315,7 @@ private:
     bool path_direct_         = false;
     bool path_known_          = false;
     bool path_short_          = false;
+    bool asleep_              = false;
 };
 
 class brain_system final {
@@ -324,6 +329,7 @@ public:
     auto grant(ecs::entity fighter, const brain_profile& profile = {}) -> void;
     auto revoke(ecs::entity fighter) -> void;
     auto follow(ecs::entity fighter, ecs::entity leader) -> void;
+    auto set_asleep(ecs::entity fighter, bool asleep) -> void;
 
     [[nodiscard]] auto paths() -> path_search& {
         return paths_;
