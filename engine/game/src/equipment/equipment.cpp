@@ -29,7 +29,7 @@ auto place_of(item_kind kind) -> std::optional<item_place> {
     return std::nullopt;
 }
 
-auto hand_of(const humanoid_component& body, hand_side hand) -> ecs::entity {
+auto hand_of(const humanoid_rig_component& body, hand_side hand) -> ecs::entity {
     return hand == hand_side::right ? body.get_hand_right() : body.get_hand_left();
 }
 
@@ -79,7 +79,7 @@ auto equipment_system::hold(
     ecs::entity fighter, item_kind kind
 ) -> bool {
     const auto place = place_of(kind);
-    const auto* body = world_->try_get<humanoid_component>(fighter);
+    const auto* body = world_->try_get<humanoid_rig_component>(fighter);
     if (!place || body == nullptr) {
         return false;
     }
@@ -110,7 +110,7 @@ auto equipment_system::put_away(
     ecs::entity fighter
 ) -> void {
     auto* equipped   = world_->try_get<equipment_component>(fighter);
-    const auto* body = world_->try_get<humanoid_component>(fighter);
+    const auto* body = world_->try_get<humanoid_rig_component>(fighter);
     if (equipped == nullptr || body == nullptr) {
         return;
     }

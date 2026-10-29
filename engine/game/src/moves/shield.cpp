@@ -80,8 +80,8 @@ auto shield_moves_system::update(
     auto& resources  = world_->system<resource_system>();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
-    world_->for_each<shield_moves_component, humanoid_component, control_component>(
-        [&](ecs::entity ent, shield_moves_component& state, humanoid_component& body,
+    world_->for_each<shield_moves_component, body_status_component, control_component>(
+        [&](ecs::entity ent, shield_moves_component& state, const body_status_component& body,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -109,13 +109,13 @@ auto shield_moves_system::update(
             }
 
             const auto* dodge    = world_->try_get<dodge_component>(ent);
-            const bool on_feet   = !(dodge != nullptr && dodge->is_mid_dodge()) && !body.has_leapt() &&
+            const bool on_feet   = !(dodge != nullptr && dodge->is_mid_dodge()) && !world_->get<locomotion_component>(ent).has_leapt() &&
                 !body.is_dead();
             const auto* guard    = world_->try_get<guard_component>(ent);
             const bool shield_up = input.get_frame().is_held(input_action::block) && !state.charging_ &&
                 (guard == nullptr || !guard->is_broken());
 
-            auto& orders = body.orders();
+            auto& orders = world_->get<body_orders_component>(ent);
 
             // см. docs/ENGINE.md#новые-способности
             const auto* hands = world_->try_get<equipment_component>(ent);
@@ -132,7 +132,7 @@ auto shield_moves_system::update(
                 }
             }
             const bool may_charge = on_feet && !body.is_body_locked() && !state.charging_ &&
-                !orders.striking && !orders.winding && body.get_air_state() == air_state::ground &&
+                !orders.striking && !orders.winding && world_->get<locomotion_component>(ent).get_air_state() == air_state::ground &&
                 plate.is_valid();
             if (state.charge_buffered_ >= 0.0f && may_charge) {
                 state.charge_buffered_ = -1.0f;

@@ -70,7 +70,7 @@ auto interaction_system::offer(
 auto interaction_system::standing_of_(
     ecs::entity actor
 ) const -> const ecs::transform_component* {
-    const auto* body = world_->try_get<humanoid_component>(actor);
+    const auto* body = world_->try_get<body_status_component>(actor);
     if (body != nullptr && body->is_dead()) {
         return nullptr;
     }

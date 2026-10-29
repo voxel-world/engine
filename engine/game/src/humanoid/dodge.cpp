@@ -114,8 +114,8 @@ auto dodge_system::update(
     auto& bodies   = world_->system<humanoid_system>();
     auto& stamina  = world_->system<stamina_system>();
 
-    world_->for_each<dodge_component, humanoid_component, control_component>(
-        [&](ecs::entity ent, dodge_component& state, humanoid_component& body,
+    world_->for_each<dodge_component, body_status_component, control_component>(
+        [&](ecs::entity ent, dodge_component& state, const body_status_component& body,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -158,8 +158,8 @@ auto dodge_system::update(
                 state.buffered_ = bodies.tuning().input_buffer_seconds;
             }
 
-            const bool allowed = !state.dodging_ && !body.is_body_locked() && !body.is_committed() &&
-                body.get_air_state() == air_state::ground;
+            const bool allowed = !state.dodging_ && !body.is_body_locked() && !world_->get<locomotion_component>(ent).is_committed() &&
+                world_->get<locomotion_component>(ent).get_air_state() == air_state::ground;
             if (state.buffered_ >= 0.0f && allowed && stamina.pay(ent, stamina.tuning().segment)) {
                 state.buffered_ = -1.0f;
                 ++state.count_;
@@ -177,7 +177,7 @@ auto dodge_system::update(
                 machines.modify(ent).fire_trigger("dodge");
             }
 
-            auto& orders = body.orders();
+            auto& orders = world_->get<body_orders_component>(ent);
             if (state.dodging_) {
                 const float32 move_speed =
                     world_->get<ecs::character_controller_component>(ent).get_move_speed();

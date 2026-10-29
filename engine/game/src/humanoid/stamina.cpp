@@ -69,7 +69,7 @@ auto stamina_system::update(
         if (world_->has<surface_placement_component>(ent)) {
             return;
         }
-        if (const auto* body = world_->try_get<humanoid_component>(ent); body != nullptr && body->is_frozen()) {
+        if (const auto* body = world_->try_get<body_status_component>(ent); body != nullptr && body->is_frozen()) {
             return;
         }
         if (state.rest_left_ > 0.0f) {

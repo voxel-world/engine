@@ -47,11 +47,11 @@ TEST_CASE("a spawned player is a controllable character without a weapon", "[gam
     game_world g;
     const auto player = g.world.system<game::fighter_system>().spawn();
 
-    REQUIRE(g.world.has<game::humanoid_component>(player));
+    REQUIRE(g.world.has<game::humanoid_rig_component>(player));
     REQUIRE(g.world.has<ecs::character_controller_component>(player));
     REQUIRE(g.world.has<ecs::animation_fsm_component>(player));
     REQUIRE(g.world.get<ecs::animation_fsm_component>(player).machine_count() > 0);
-    const auto pose = game::fighter_view{g.world, player}.body().get_pose();
+    const auto pose = game::fighter_view{g.world, player}.rig().get_pose();
     REQUIRE(g.world.get<ecs::hierarchy_component>(player).get_children().size() == 1);
     REQUIRE(g.world.get<ecs::hierarchy_component>(pose).get_children().size() == 6);
     REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
@@ -144,7 +144,7 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
     };
     const auto pose_up = [&] {
         const quat root = g.world.get<ecs::transform_component>(player).get_rotation();
-        const quat pose = g.world.get<ecs::transform_component>(state.body().get_pose()).get_rotation();
+        const quat pose = g.world.get<ecs::transform_component>(state.rig().get_pose()).get_rotation();
         return math::rotation_matrix(root * pose) * vec3f{0.0F, 1.0F, 0.0F};
     };
     const auto facing = [&] {
@@ -159,16 +159,16 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
 
     g.mapper().key(keys::W, true);
     run_for(0.1F);
-    REQUIRE(state.body().get_lean_forward_degrees() > 1.0F);
-    REQUIRE(state.body().get_lean_right_degrees() == Catch::Approx(0.0F).margin(0.1F));
+    REQUIRE(state.pose().lean_forward_degrees > 1.0F);
+    REQUIRE(state.pose().lean_right_degrees == Catch::Approx(0.0F).margin(0.1F));
     REQUIRE(math::dot(pose_up(), facing()) > 0.01F);
 
     run_for(1.0F);
-    REQUIRE(state.body().get_lean_forward_degrees() == Catch::Approx(0.0F).margin(0.1F));
+    REQUIRE(state.pose().lean_forward_degrees == Catch::Approx(0.0F).margin(0.1F));
 
     g.mapper().key(keys::W, false);
     run_for(0.1F);
-    REQUIRE(state.body().get_lean_forward_degrees() < -1.0F);
+    REQUIRE(state.pose().lean_forward_degrees < -1.0F);
     REQUIRE(math::dot(pose_up(), facing()) < -0.01F);
 
     run_for(1.0F);
@@ -177,7 +177,7 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
     g.mapper().key(keys::W, false);
     g.mapper().key(keys::D, true);
     run_for(0.05F);
-    REQUIRE(state.body().get_lean_right_degrees() > 1.0F);
+    REQUIRE(state.pose().lean_right_degrees > 1.0F);
     const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
     REQUIRE(wish.x < 0.0F);
     REQUIRE(pose_up().x < -0.01F);
@@ -332,27 +332,27 @@ TEST_CASE("the head turns toward the look within its reach", "[game][player]") {
 
     g.mapper().cursor_at(0.0, 0.0);
     g.world.step();
-    REQUIRE(state.body().get_head_yaw_degrees() == 0.0F);
+    REQUIRE(state.pose().head_yaw_degrees == 0.0F);
 
     g.mapper().cursor_at(1500.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
         g.world.step();
     }
-    REQUIRE(state.body().get_head_yaw_degrees() == Catch::Approx(-30.0F).margin(0.5F));
-    const auto& adjustment = g.world.get<ecs::pose_adjustment_component>(state.body().get_head());
+    REQUIRE(state.pose().head_yaw_degrees == Catch::Approx(-30.0F).margin(0.5F));
+    const auto& adjustment = g.world.get<ecs::pose_adjustment_component>(state.rig().get_head());
     REQUIRE(adjustment.get_rotation().y == Catch::Approx(std::sin(math::radians(-15.0F))).margin(0.01F));
 
     g.mapper().cursor_at(1100.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
         g.world.step();
     }
-    REQUIRE(state.body().get_head_yaw_degrees() == Catch::Approx(-reach).margin(0.5F));
+    REQUIRE(state.pose().head_yaw_degrees == Catch::Approx(-reach).margin(0.5F));
 
     g.mapper().cursor_at(1800.0 + 1500.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
         g.world.step();
     }
-    REQUIRE(state.body().get_head_yaw_degrees() == Catch::Approx(0.0F).margin(0.5F));
+    REQUIRE(state.pose().head_yaw_degrees == Catch::Approx(0.0F).margin(0.5F));
 }
 
 TEST_CASE("a strike pressed early in a swing is dropped", "[game][player]") {

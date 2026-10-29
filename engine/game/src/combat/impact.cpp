@@ -22,7 +22,7 @@ auto impact_system::shake_of(
 auto impact_system::felt_by_(
     ecs::entity fighter
 ) -> impact_component* {
-    if (!world_->has<humanoid_component>(fighter)) {
+    if (!world_->has<humanoid_rig_component>(fighter)) {
         return nullptr;
     }
     if (!world_->has<impact_component>(fighter)) {
@@ -41,7 +41,7 @@ auto impact_system::show_(
         }
     };
 
-    if (const auto* body = world_->try_get<humanoid_component>(flash.fighter)) {
+    if (const auto* body = world_->try_get<humanoid_rig_component>(flash.fighter)) {
         for (const ecs::entity part : body->get_parts()) {
             paint(part);
         }
@@ -98,8 +98,8 @@ auto impact_system::update(
 
     flashes_.clear();
     pushes_.clear();
-    world_->for_each<impact_component, humanoid_component>(
-        [&](ecs::entity ent, impact_component& felt, const humanoid_component& body) {
+    world_->for_each<impact_component, body_status_component>(
+        [&](ecs::entity ent, impact_component& felt, const body_status_component& body) {
             if (felt.flashing_) {
                 flashes_.push_back({ent, felt.flash_color_, felt.get_flash_strength()});
                 felt.flashing_ = felt.flash_left_ > 0.0f;

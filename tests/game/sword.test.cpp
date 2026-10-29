@@ -225,7 +225,7 @@ TEST_CASE("a held press turns the first swing into a charge that strikes on rele
     REQUIRE(f.state().sword().get_swing_count() == 1);
     REQUIRE(hit_frames == 0);
     REQUIRE(travelled == Catch::Approx(0.0F).margin(1.0e-3F));
-    REQUIRE(f.state().body().is_attacking());
+    REQUIRE(f.state().locomotion().is_attacking());
 
     f.hold(false);
     f.tick();
@@ -286,7 +286,7 @@ TEST_CASE("the charged pose is held for as long as the button is", "[game][sword
     f.run_for(0.3F);
     constexpr std::size_t sword_hand = 2;
     const auto hand =
-        f.world.get<ecs::hierarchy_component>(f.state().body().get_pose()).get_children()[sword_hand];
+        f.world.get<ecs::hierarchy_component>(f.state().rig().get_pose()).get_children()[sword_hand];
     const auto where = [&] { return f.world.get<ecs::transform_component>(hand).get_position(); };
     const vec3f held = where();
 
@@ -309,7 +309,7 @@ TEST_CASE("a charge is gathered in the air and through a jump", "[game][sword]")
     REQUIRE_FALSE(leaper.world.get<ecs::rigid_body_component>(leaper.player).is_grounded());
     leaper.run_for(0.1F);
     REQUIRE(leaper.state().sword().is_charging());
-    REQUIRE_FALSE(leaper.state().body().is_in_stance());
+    REQUIRE_FALSE(leaper.state().locomotion().is_in_stance());
 
     leaper.hold(false);
     leaper.tick();
@@ -464,7 +464,7 @@ TEST_CASE("the whirl turns the body full turns around and leaves it as it was", 
     REQUIRE(phases.contains(game::whirl_phase::braking));
     REQUIRE(f.state().sword().get_whirl_turn_degrees() == Catch::Approx(0.0F).margin(1.0e-3F));
 
-    const auto pose = f.world.get<ecs::transform_component>(f.state().body().get_pose()).get_rotation();
+    const auto pose = f.world.get<ecs::transform_component>(f.state().rig().get_pose()).get_rotation();
     REQUIRE(std::abs(pose.y) < 0.01F);
     const auto facing_after = f.world.get<ecs::transform_component>(f.player).get_rotation();
     const vec3f look = f.world.get<game::control_component>(f.player).get_frame().look_forward_flat();
@@ -516,7 +516,7 @@ TEST_CASE("the charge lets the fencer walk at a slowed pace", "[game][sword]") {
 
     const auto wish    = f.world.get<ecs::movement_intent_component>(f.player).get_wish_velocity();
     const float32 pace = std::sqrt((wish.x * wish.x) + (wish.z * wish.z));
-    REQUIRE(f.state().body().is_in_stance());
+    REQUIRE(f.state().locomotion().is_in_stance());
     REQUIRE_FALSE(f.state().shield().is_guarding());
     REQUIRE(
         pace ==
@@ -549,9 +549,9 @@ TEST_CASE("a hit staggers: it drops what the hands did and locks the body", "[ga
     REQUIRE(f.world.system<game::humanoid_reaction_system>().stagger(f.player));
     f.tick();
     f.tick();
-    REQUIRE(f.state().body().get_staggers() == 1);
+    REQUIRE(f.state().status().get_staggers() == 1);
     REQUIRE_FALSE(f.state().sword().is_charging());
-    REQUIRE(f.state().body().is_body_locked());
+    REQUIRE(f.state().status().is_body_locked());
     REQUIRE(f.body_state() == "hit_react");
     f.hold(false);
 
@@ -564,8 +564,8 @@ TEST_CASE("a hit staggers: it drops what the hands did and locks the body", "[ga
     REQUIRE(f.state().dodge().get_dodge_count() == dodges);
     REQUIRE(f.state().sword().get_whirl_count() == 0);
 
-    f.ticks_until([&] { return !f.state().body().is_body_locked(); });
-    REQUIRE_FALSE(f.state().body().is_body_locked());
+    f.ticks_until([&] { return !f.state().status().is_body_locked(); });
+    REQUIRE_FALSE(f.state().status().is_body_locked());
     f.run_for(0.4F);
     REQUIRE(f.body_state() == "idle");
 
@@ -597,7 +597,7 @@ TEST_CASE("the dead stay locked until revived", "[game][blow]") {
     REQUIRE_FALSE(f.world.system<game::humanoid_reaction_system>().die(f.player));
     f.tick();
     f.tick();
-    REQUIRE(f.state().body().is_dead());
+    REQUIRE(f.state().status().is_dead());
     REQUIRE_FALSE(f.world.system<game::humanoid_reaction_system>().stagger(f.player));
 
     f.mapper().key(keys::W, true);
@@ -605,8 +605,8 @@ TEST_CASE("the dead stay locked until revived", "[game][blow]") {
     f.click();
     f.tap(keys::SPACE);
     f.run_for(3.0F);
-    REQUIRE(f.state().body().is_body_locked());
-    REQUIRE_FALSE(f.state().body().is_in_stance());
+    REQUIRE(f.state().status().is_body_locked());
+    REQUIRE_FALSE(f.state().locomotion().is_in_stance());
     REQUIRE_FALSE(f.state().sword().is_swinging());
     const auto wish = f.world.get<ecs::movement_intent_component>(f.player).get_wish_velocity();
     REQUIRE(std::abs(wish.x) + std::abs(wish.z) < 1.0e-3F);
@@ -615,8 +615,8 @@ TEST_CASE("the dead stay locked until revived", "[game][blow]") {
 
     REQUIRE(f.world.system<game::humanoid_reaction_system>().revive(f.player));
     f.run_for(0.5F);
-    REQUIRE_FALSE(f.state().body().is_dead());
-    REQUIRE_FALSE(f.state().body().is_body_locked());
+    REQUIRE_FALSE(f.state().status().is_dead());
+    REQUIRE_FALSE(f.state().status().is_body_locked());
     REQUIRE(f.body_state() == "idle");
 }
 
@@ -626,7 +626,7 @@ TEST_CASE("the player can wear another body of the same rig and keep moving", "[
 
     constexpr std::size_t head_part = 1;
     const auto head =
-        f.world.get<ecs::hierarchy_component>(f.state().body().get_pose()).get_children()[head_part];
+        f.world.get<ecs::hierarchy_component>(f.state().rig().get_pose()).get_children()[head_part];
     const auto worn = [&] { return f.world.get<ecs::model_component>(head).get_model(); };
     const auto human = worn();
 
@@ -741,7 +741,7 @@ TEST_CASE("a hurtbox is entered by a segment that crosses the part and by no oth
     const auto target = d.stand_ahead(60.0F);
     d.f.run_for(0.3F);
 
-    const auto head     = game::fighter_view{d.f.world, target}.body().get_head();
+    const auto head     = game::fighter_view{d.f.world, target}.rig().get_head();
     const vec3f middle  = d.f.world.get<ecs::transform_component>(head).get_world_matrix() *
         vec3f{0.0F, 0.0F, 0.0F};
     const vec3f before  = middle - vec3f{0.0F, 0.0F, 30.0F};
@@ -838,7 +838,7 @@ TEST_CASE("a skeleton falls to the fourth blow of the sword and the spread never
         REQUIRE(blow(1.0F).result == game::blow_result::ignored);
 
         d.f.run_for(0.1F);
-        REQUIRE(game::fighter_view{d.f.world, target}.body().is_dead());
+        REQUIRE(game::fighter_view{d.f.world, target}.status().is_dead());
 
         combat.restore(target);
         REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 40);
@@ -860,7 +860,7 @@ TEST_CASE("a light blow does not break the stride of a steady fighter, a heavy o
     );
     REQUIRE(heavy.result == game::blow_result::staggered);
     d.f.run_for(0.05F);
-    REQUIRE(d.f.state().body().is_body_locked());
+    REQUIRE(d.f.state().status().is_body_locked());
 }
 
 TEST_CASE("a dodge's invulnerable frames shrug a hit off", "[game][blow]") {
@@ -877,7 +877,7 @@ TEST_CASE("a dodge's invulnerable frames shrug a hit off", "[game][blow]") {
     );
     REQUIRE(shrugged.result == game::blow_result::ignored);
     d.f.tick();
-    REQUIRE(d.f.state().body().get_staggers() == 0);
+    REQUIRE(d.f.state().status().get_staggers() == 0);
 }
 
 TEST_CASE("a zone changes the damage of an arrow and never of a blade", "[game][combat]") {
@@ -921,7 +921,7 @@ TEST_CASE("a swing that reaches a skeleton takes its health", "[game][combat]") 
 
     d.swing_once();
     REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 30);
-    REQUIRE(game::fighter_view{d.f.world, target}.body().get_staggers() == 1);
+    REQUIRE(game::fighter_view{d.f.world, target}.status().get_staggers() == 1);
 }
 
 namespace {
@@ -943,13 +943,13 @@ TEST_CASE("a blow that lands stops both fighters for a moment and then lets them
 
     d.f.click();
     d.f.ticks_until([&] { return d.blade().get_touch_count() == 1; });
-    REQUIRE(d.f.state().body().get_freeze_seconds_left() == Catch::Approx(0.06F));
-    REQUIRE(game::fighter_view{d.f.world, target}.body().get_freeze_seconds_left() == Catch::Approx(0.06F));
+    REQUIRE(d.f.state().status().get_freeze_seconds_left() == Catch::Approx(0.06F));
+    REQUIRE(game::fighter_view{d.f.world, target}.status().get_freeze_seconds_left() == Catch::Approx(0.06F));
     REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_time_scale() == 0.0F);
 
     d.f.tick();
     d.f.tick();
-    REQUIRE(d.f.state().body().is_frozen());
+    REQUIRE(d.f.state().status().is_frozen());
     const float32 held_at = d.f.world.get<ecs::animation_player_component>(d.f.player).get_layer(1).time;
     const vec3f stood_at  = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
     d.f.tick();
@@ -957,7 +957,7 @@ TEST_CASE("a blow that lands stops both fighters for a moment and then lets them
     REQUIRE(d.f.world.get<ecs::transform_component>(d.f.player).get_position().z == Catch::Approx(stood_at.z));
 
     d.f.run_for(0.1F);
-    REQUIRE_FALSE(d.f.state().body().is_frozen());
+    REQUIRE_FALSE(d.f.state().status().is_frozen());
     REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_time_scale() == 1.0F);
     REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_layer(1).time != held_at);
 
@@ -975,8 +975,8 @@ TEST_CASE("a strike pressed while the blow holds the fighters still is not lost"
     d.f.run_for(0.3F);
 
     d.f.click();
-    d.f.ticks_until([&] { return d.f.state().body().is_frozen(); });
-    REQUIRE(d.f.state().body().is_frozen());
+    d.f.ticks_until([&] { return d.f.state().status().is_frozen(); });
+    REQUIRE(d.f.state().status().is_frozen());
     d.f.click();
     d.f.ticks_until([&] { return d.f.state().sword().get_swing_count() == 2; });
     REQUIRE(d.f.state().sword().get_swing_count() == 2);
@@ -988,7 +988,7 @@ TEST_CASE("a struck fighter flashes and the flash fades out", "[game][impact]") 
     const auto target = undead_ahead(d, 18.0F);
     d.f.world.system<game::fighter_system>().arm(target, game::loadout::melee);
     d.f.run_for(0.3F);
-    const auto head = game::fighter_view{d.f.world, target}.body().get_head();
+    const auto head = game::fighter_view{d.f.world, target}.rig().get_head();
     REQUIRE(d.f.world.try_get<ecs::flash_component>(head) == nullptr);
 
     d.f.click();
@@ -1002,7 +1002,7 @@ TEST_CASE("a struck fighter flashes and the flash fades out", "[game][impact]") 
     const auto sword = d.f.world.get<game::equipment_component>(target).get_item_entity(game::hand_side::right);
     REQUIRE(sword.is_valid());
     REQUIRE(d.f.world.try_get<ecs::flash_component>(sword) == nullptr);
-    REQUIRE(d.f.world.try_get<ecs::flash_component>(d.f.state().body().get_head()) == nullptr);
+    REQUIRE(d.f.world.try_get<ecs::flash_component>(d.f.state().rig().get_head()) == nullptr);
 
     d.f.tick();
     REQUIRE(flash.get_strength() < 1.0F);
@@ -1198,7 +1198,7 @@ TEST_CASE("the pommel stuns for five seconds, and the struck fighter stands daze
     d.f.run_for(0.3F);
 
     d.f.tap(keys::E);
-    d.f.ticks_until([&] { return game::fighter_view{d.f.world, skeleton}.body().get_staggers() == 1; });
+    d.f.ticks_until([&] { return game::fighter_view{d.f.world, skeleton}.status().get_staggers() == 1; });
     REQUIRE(game::fighter_view{d.f.world, skeleton}.effects().get_seconds_left(game::effect_kind::stun) > 4.8F);
 
     const auto body_of = [&] {
@@ -1206,7 +1206,7 @@ TEST_CASE("the pommel stuns for five seconds, and the struck fighter stands daze
     };
     d.f.run_for(0.9F);
     REQUIRE(body_of() == "stunned");
-    REQUIRE(game::fighter_view{d.f.world, skeleton}.body().is_body_locked());
+    REQUIRE(game::fighter_view{d.f.world, skeleton}.status().is_body_locked());
     d.f.run_for(3.0F);
     REQUIRE(body_of() == "stunned");
     d.f.run_for(1.5F);
@@ -1245,7 +1245,7 @@ TEST_CASE("a raised shield takes a blow from the front up to its threshold and d
     REQUIRE(front.result == game::blow_result::blocked);
     REQUIRE(front.damage == 2);
     REQUIRE(guard().get_durability() == 32.0F);
-    REQUIRE(game::fighter_view{d.f.world, target}.body().get_staggers() == 0);
+    REQUIRE(game::fighter_view{d.f.world, target}.status().get_staggers() == 0);
 
     const auto weak = combat.land({.attacker = d.f.player, .target = target, .action_multiplier = 0.5F});
     REQUIRE(weak.result == game::blow_result::blocked);
@@ -1287,20 +1287,20 @@ TEST_CASE("the fifth plain blow of a skeleton breaks the guard, and the shield s
     REQUIRE(d.f.state().effects().get_seconds_left(game::effect_kind::guard_broken) == Catch::Approx(1.0F));
 
     d.f.run_for(0.5F);
-    REQUIRE(d.f.state().body().is_body_locked());
+    REQUIRE(d.f.state().status().is_body_locked());
     REQUIRE_FALSE(d.f.state().shield().is_guarding());
     d.f.run_for(0.7F);
-    REQUIRE_FALSE(d.f.state().body().is_body_locked());
+    REQUIRE_FALSE(d.f.state().status().is_body_locked());
     REQUIRE(d.f.state().guard().is_broken());
     REQUIRE_FALSE(d.f.state().shield().is_guarding());
-    REQUIRE_FALSE(d.f.state().body().is_in_stance());
+    REQUIRE_FALSE(d.f.state().locomotion().is_in_stance());
 
     d.f.run_for(1.2F);
     REQUIRE(d.f.state().guard().is_broken());
     d.f.run_for(2.0F);
     REQUIRE_FALSE(d.f.state().guard().is_broken());
     REQUIRE(d.f.state().shield().is_guarding());
-    REQUIRE(d.f.state().body().is_in_stance());
+    REQUIRE(d.f.state().locomotion().is_in_stance());
     const float32 kept = d.f.state().guard().get_durability();
     d.f.run_for(0.5F);
     REQUIRE(d.f.state().guard().get_durability() == kept);
@@ -1350,8 +1350,8 @@ TEST_CASE("a plain blow above the threshold lets the excess through and leaves t
     REQUIRE(through.damage <= 9);
     REQUIRE(d.f.state().guard().get_durability() == 90.0F);
     REQUIRE(d.f.state().guard().is_raised());
-    REQUIRE(d.f.state().body().get_flinches() == 1);
-    REQUIRE(d.f.state().body().get_staggers() == 0);
+    REQUIRE(d.f.state().status().get_flinches() == 1);
+    REQUIRE(d.f.state().status().get_staggers() == 0);
 }
 
 TEST_CASE("a shield raised just before the blow turns away whatever it could have blocked", "[game][guard]") {
@@ -1492,9 +1492,9 @@ TEST_CASE("a blow that does not stagger still makes the body flinch, and nothing
     d.f.tick();
     d.f.tick();
 
-    REQUIRE(d.f.state().body().get_flinches() == 1);
-    REQUIRE(d.f.state().body().get_staggers() == 0);
-    REQUIRE_FALSE(d.f.state().body().is_struck());
+    REQUIRE(d.f.state().status().get_flinches() == 1);
+    REQUIRE(d.f.state().status().get_staggers() == 0);
+    REQUIRE_FALSE(d.f.state().status().is_struck());
     REQUIRE(d.f.state().sword().is_swinging());
     const auto& layers = d.f.world.get<ecs::animation_player_component>(d.f.player);
     REQUIRE(layers.has_layer(game::humanoid_reaction_layer));
@@ -1526,7 +1526,7 @@ TEST_CASE("after a bounce the next strike starts the chain over and its clip pla
 namespace {
 
 auto fist_of(const duel& d, bool left) -> const game::strike_component& {
-    const auto& body = d.f.state().body();
+    const auto& body = d.f.state().rig();
     return d.f.world.get<game::strike_component>(left ? body.get_hand_left() : body.get_hand_right());
 }
 
@@ -1572,7 +1572,7 @@ TEST_CASE("a fist wounds for five whatever weapon the stats name, and each hand 
     REQUIRE(fist_of(d, false).get_touch_count() == 1);
     REQUIRE(fist_of(d, true).get_touch_count() == 0);
     REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 35);
-    REQUIRE(game::fighter_view{d.f.world, target}.body().get_staggers() == 1);
+    REQUIRE(game::fighter_view{d.f.world, target}.status().get_staggers() == 1);
 
     d.f.click();
     d.f.ticks_until([&] { return d.f.state().fists().get_chain_step() == 2; });
@@ -1624,7 +1624,7 @@ TEST_CASE("a fist bounces off a raised shield", "[game][unarmed]") {
 
 TEST_CASE("taking a weapon takes the fists away, and putting it down brings them back", "[game][unarmed]") {
     duel d{false};
-    const auto hand = d.f.state().body().get_hand_right();
+    const auto hand = d.f.state().rig().get_hand_right();
     REQUIRE(d.f.world.has<game::strike_component>(hand));
 
     d.f.world.system<game::fighter_system>().arm(d.f.player, game::loadout::melee);
@@ -1925,7 +1925,7 @@ TEST_CASE("energy starts full, comes back by itself and stalls when the archer i
 // см. docs/ENGINE.md#камера-от-третьего-лица
 TEST_CASE("the parts of a body sit in the character layer, out of the camera's way", "[game][body]") {
     fencer f;
-    const auto& body = f.state().body();
+    const auto& body = f.state().rig();
     for (const ecs::entity part : body.get_parts()) {
         REQUIRE(f.world.get<ecs::spatial_component>(part).get_layer() == ecs::spatial_layer::character);
     }
@@ -1984,7 +1984,7 @@ TEST_CASE("the shield charge stops at the first fighter it meets and breaks its 
     d.f.ticks_until([&] { return !d.f.state().shield().is_charging(); });
 
     REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 32);
-    REQUIRE(game::fighter_view{d.f.world, target}.body().get_staggers() == 1);
+    REQUIRE(game::fighter_view{d.f.world, target}.status().get_staggers() == 1);
     REQUIRE(along_look(d, d.f.player) - stood_at < 60.0F);
     d.f.run_for(0.5F);
     REQUIRE(game::fighter_view{d.f.world, target}.vigor().get_health() == 32);
@@ -2020,7 +2020,7 @@ TEST_CASE("the stunning shot leaves what it wounds dazed for five seconds", "[ga
     d.f.run_for(0.3F);
 
     d.f.tap(keys::E);
-    d.f.ticks_until([&] { return game::fighter_view{d.f.world, skeleton}.body().get_staggers() == 1; });
+    d.f.ticks_until([&] { return game::fighter_view{d.f.world, skeleton}.status().get_staggers() == 1; });
     REQUIRE(game::fighter_view{d.f.world, skeleton}.effects().get_seconds_left(game::effect_kind::stun) > 4.8F);
     REQUIRE_FALSE(game::fighter_view{d.f.world, skeleton}.effects().is_active(game::effect_kind::rooted));
     d.f.run_for(0.9F);
@@ -2092,7 +2092,7 @@ TEST_CASE("the backstep shoots, then rolls five heights back, and no blow lands 
     REQUIRE(d.f.body_state() == "backstep");
     REQUIRE(d.f.state().effects().is_active(game::effect_kind::untouchable));
     REQUIRE(shots.get_launched_count() == before + 1);
-    const auto pose = d.f.world.get<ecs::transform_component>(d.f.state().body().get_pose()).get_rotation();
+    const auto pose = d.f.world.get<ecs::transform_component>(d.f.state().rig().get_pose()).get_rotation();
     REQUIRE(std::abs(pose.x) > 0.3F);
 
     d.f.run_for(0.8F);
@@ -2241,7 +2241,7 @@ TEST_CASE("the pommel breaks a skeleton's windup before the blow lands", "[game]
 
     order(d, skeleton, game::input_action::ability_1);
     d.f.tap(keys::E);
-    d.f.ticks_until([&] { return its().body().get_staggers() == 1; });
+    d.f.ticks_until([&] { return its().status().get_staggers() == 1; });
     d.f.run_for(0.1F);
     REQUIRE_FALSE(its().sword().is_swinging());
     d.f.run_for(1.5F);
@@ -2354,10 +2354,10 @@ TEST_CASE("a draw asked for in the air begins by itself on landing while the but
     archer(d);
 
     d.f.tap(keys::SPACE);
-    d.f.ticks_until([&] { return d.f.state().body().get_air_state() != game::air_state::ground; });
+    d.f.ticks_until([&] { return d.f.state().locomotion().get_air_state() != game::air_state::ground; });
     d.f.hold(true);
     d.f.run_for(0.2F);
-    REQUIRE(d.f.state().body().get_air_state() != game::air_state::ground);
+    REQUIRE(d.f.state().locomotion().get_air_state() != game::air_state::ground);
     REQUIRE(d.f.state().bow().get_bow_phase() == game::bow_phase::rest);
 
     d.f.ticks_until([&] { return d.f.state().bow().get_bow_phase() != game::bow_phase::rest; }, 400);
@@ -2371,7 +2371,7 @@ TEST_CASE("a draw asked for in the air and let go before landing is forgotten", 
     archer(d);
 
     d.f.tap(keys::SPACE);
-    d.f.ticks_until([&] { return d.f.state().body().get_air_state() != game::air_state::ground; });
+    d.f.ticks_until([&] { return d.f.state().locomotion().get_air_state() != game::air_state::ground; });
     d.f.hold(true);
     d.f.run_for(0.2F);
     d.f.hold(false);
@@ -2422,10 +2422,10 @@ TEST_CASE("a fighter that lands on another's head stands there instead of fallin
     const float32 above = d.f.world.get<ecs::transform_component>(rider).get_position().y - feet.y;
     REQUIRE(above > 15.0F);
     REQUIRE(d.f.world.get<ecs::rigid_body_component>(rider).is_grounded());
-    REQUIRE(game::fighter_view{d.f.world, rider}.body().get_air_state() == game::air_state::ground);
+    REQUIRE(game::fighter_view{d.f.world, rider}.locomotion().get_air_state() == game::air_state::ground);
 
     d.f.run_for(1.0F);
-    REQUIRE(game::fighter_view{d.f.world, rider}.body().get_air_state() == game::air_state::ground);
+    REQUIRE(game::fighter_view{d.f.world, rider}.locomotion().get_air_state() == game::air_state::ground);
     REQUIRE(
         d.f.world.get<ecs::transform_component>(rider).get_position().y - feet.y ==
         Catch::Approx(above).margin(1.5F)
@@ -2806,7 +2806,7 @@ TEST_CASE("a brain raises its shield against a strike it sees coming, and never 
     }
     REQUIRE(raised);
     REQUIRE(blocked);
-    REQUIRE(d.f.state().body().get_staggers() == 0);
+    REQUIRE(d.f.state().status().get_staggers() == 0);
     REQUIRE(d.f.world.get<game::brain_component>(skeleton).get_guard_count() == 1);
     REQUIRE(static_cast<float32>(held_after) * tick_seconds > 0.4F);
 
@@ -3224,16 +3224,16 @@ TEST_CASE("a watchful fighter turns its head for a glance and its body with step
     };
     const float32 start = yaw_of_body();
     look_for(start, 0.5F);
-    const uint32 steps = game::fighter_view{d.f.world, watcher}.body().get_turn_steps();
+    const uint32 steps = game::fighter_view{d.f.world, watcher}.pose().turn_steps;
 
     look_for(start + 20.0F, 1.0F);
     CHECK(std::abs(std::remainder(yaw_of_body() - start, 360.0F)) < 1.0F);
-    CHECK(std::abs(game::fighter_view{d.f.world, watcher}.body().get_head_yaw_degrees()) > 15.0F);
-    CHECK(game::fighter_view{d.f.world, watcher}.body().get_turn_steps() == steps);
+    CHECK(std::abs(game::fighter_view{d.f.world, watcher}.pose().head_yaw_degrees) > 15.0F);
+    CHECK(game::fighter_view{d.f.world, watcher}.pose().turn_steps == steps);
 
     look_for(start + 140.0F, 2.0F);
     CHECK(std::abs(std::remainder(yaw_of_body() - (start + 140.0F), 360.0F)) <= tuning.watch_settle_degrees + 0.5F);
-    CHECK(game::fighter_view{d.f.world, watcher}.body().get_turn_steps() >= steps + 2);
+    CHECK(game::fighter_view{d.f.world, watcher}.pose().turn_steps >= steps + 2);
 }
 
 // см. docs/ENGINE.md#поворот-мозга
@@ -3478,7 +3478,7 @@ TEST_CASE("each stun that follows another on the same fighter is shorter, until 
     duel d{false};
     const auto target  = d.stand_ahead(60.0F);
     auto& reactions    = d.f.world.system<game::humanoid_reaction_system>();
-    const auto body    = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto status    = [&] { return game::fighter_view{d.f.world, target}.status(); };
     const auto effects = [&] { return game::fighter_view{d.f.world, target}.effects(); };
     d.f.run_for(0.3F);
 
@@ -3488,9 +3488,9 @@ TEST_CASE("each stun that follows another on the same fighter is shorter, until 
         d.f.run_for(held + 0.3F);
         REQUIRE(effects().get_seconds_left(game::effect_kind::stun) <= 0.0F);
     }
-    const uint32 staggers = body().get_staggers();
+    const uint32 staggers = status().get_staggers();
     REQUIRE(reactions.stagger(target, 5.0F));
-    REQUIRE(body().get_staggers() == staggers + 1);
+    REQUIRE(status().get_staggers() == staggers + 1);
     REQUIRE(effects().get_seconds_left(game::effect_kind::stun) <= 0.0F);
 
     d.f.run_for(14.0F);
@@ -3505,7 +3505,7 @@ TEST_CASE("a broken guard and a parried blow stun in full every time", "[game][c
     duel d{false};
     const auto target  = d.stand_ahead(60.0F);
     auto& reactions    = d.f.world.system<game::humanoid_reaction_system>();
-    const auto body    = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto status    = [&] { return game::fighter_view{d.f.world, target}.status(); };
     const auto effects = [&] { return game::fighter_view{d.f.world, target}.effects(); };
     d.f.run_for(0.3F);
 
@@ -3518,7 +3518,7 @@ TEST_CASE("a broken guard and a parried blow stun in full every time", "[game][c
         d.f.run_for(1.1F);
     }
     REQUIRE(effects().get_stun_tier() == 0);
-    REQUIRE(body().get_stagger_tier() == 0);
+    REQUIRE(status().get_stagger_tier() == 0);
 }
 
 // см. docs/ENGINE.md#убывающее-сбивание
@@ -3526,14 +3526,14 @@ TEST_CASE("each stagger by a blow that follows another is shorter, and the fourt
     duel d{false};
     const auto target  = d.stand_ahead(60.0F);
     auto& reactions    = d.f.world.system<game::humanoid_reaction_system>();
-    const auto body    = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto status    = [&] { return game::fighter_view{d.f.world, target}.status(); };
     const auto effects = [&] { return game::fighter_view{d.f.world, target}.effects(); };
     d.f.run_for(0.3F);
 
     const auto locked_seconds = [&] {
         d.f.tick();
         int32 ticks = 0;
-        while (body().is_body_locked() && ticks < 120) {
+        while (status().is_body_locked() && ticks < 120) {
             d.f.tick();
             ++ticks;
         }
@@ -3543,37 +3543,37 @@ TEST_CASE("each stagger by a blow that follows another is shorter, and the fourt
         REQUIRE(reactions.stagger(target));
         CHECK(locked_seconds() == Catch::Approx(held).margin(2.0F * tick_seconds));
     }
-    REQUIRE(body().get_stagger_tier() == 3);
+    REQUIRE(status().get_stagger_tier() == 3);
 
-    const uint32 staggers = body().get_staggers();
+    const uint32 staggers = status().get_staggers();
     REQUIRE_FALSE(reactions.stagger(target));
-    REQUIRE(body().is_stagger_immune());
-    REQUIRE(body().get_stagger_tier() == 0);
+    REQUIRE(status().is_stagger_immune());
+    REQUIRE(status().get_stagger_tier() == 0);
     d.f.run_for(0.9F);
     REQUIRE_FALSE(reactions.stagger(target, 5.0F));
-    REQUIRE(body().get_staggers() == staggers);
+    REQUIRE(status().get_staggers() == staggers);
     REQUIRE(effects().get_seconds_left(game::effect_kind::stun) <= 0.0F);
 
     d.f.run_for(0.2F);
-    REQUIRE_FALSE(body().is_stagger_immune());
+    REQUIRE_FALSE(status().is_stagger_immune());
     REQUIRE(reactions.stagger(target));
-    REQUIRE(body().get_stagger_tier() == 1);
+    REQUIRE(status().get_stagger_tier() == 1);
 }
 
 TEST_CASE("a fighter left unstaggered for five seconds is staggered in full again", "[game][combat]") {
     duel d{false};
     const auto target = d.stand_ahead(60.0F);
     auto& reactions   = d.f.world.system<game::humanoid_reaction_system>();
-    const auto body   = [&] { return game::fighter_view{d.f.world, target}.body(); };
+    const auto status   = [&] { return game::fighter_view{d.f.world, target}.status(); };
     d.f.run_for(0.3F);
 
     REQUIRE(reactions.stagger(target));
     d.f.run_for(0.5F);
     REQUIRE(reactions.stagger(target));
     d.f.run_for(4.8F);
-    REQUIRE(body().get_stagger_tier() == 2);
+    REQUIRE(status().get_stagger_tier() == 2);
     d.f.run_for(0.3F);
-    REQUIRE(body().get_stagger_tier() == 0);
+    REQUIRE(status().get_stagger_tier() == 0);
 }
 
 TEST_CASE("a blow on a fighter immune to staggers makes it flinch, and its swing goes on", "[game][combat]") {
@@ -3592,23 +3592,23 @@ TEST_CASE("a blow on a fighter immune to staggers makes it flinch, and its swing
     order(d, skeleton, game::input_action::attack);
     d.f.ticks_until([&] { return its().sword().is_swinging(); });
     REQUIRE(its().sword().is_swinging());
-    REQUIRE(its().body().is_stagger_immune());
+    REQUIRE(its().status().is_stagger_immune());
 
-    const uint32 flinches = its().body().get_flinches();
+    const uint32 flinches = its().status().get_flinches();
     const auto outcome    = d.f.world.system<game::combat_system>().land(
         {.attacker = d.f.player, .target = skeleton}
     );
     REQUIRE(outcome.result == game::blow_result::hurt);
     d.f.tick();
-    REQUIRE(its().body().get_flinches() == flinches + 1);
-    REQUIRE_FALSE(its().body().is_struck());
+    REQUIRE(its().status().get_flinches() == flinches + 1);
+    REQUIRE_FALSE(its().status().is_struck());
     REQUIRE(its().sword().is_swinging());
 }
 
 TEST_CASE("two fighters striking a skeleton by turns cannot keep it from striking back", "[game][combat]") {
     const auto strikes_back = [](float32 memory_seconds) {
         duel d;
-        d.f.world.system<game::humanoid_system>().tuning().stagger_memory_seconds = memory_seconds;
+        d.f.world.system<game::humanoid_reaction_system>().tuning().stagger_memory_seconds = memory_seconds;
         auto& combat = d.f.world.system<game::combat_system>();
         combat.resize(d.f.player, 10000);
         const auto skeleton = armed_undead_ahead(d, 30.0F);

@@ -123,7 +123,7 @@ auto trace_at(
     auto& trace = d.world.add_system<tick_trace_system>(ecs::tick_stage::after_engine);
     const game::fighter_view fighter{d.world, d.player};
     trace.watch(d.player);
-    trace.watch(fighter.body().get_pose());
+    trace.watch(fighter.rig().get_pose());
     trace.watch(fighter.hands().get_item_entity(game::hand_side::right));
 
     auto& mapper = d.world.system<game::control_system>().mapper();

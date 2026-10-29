@@ -206,7 +206,7 @@ private:
 
 auto pose_lowest_point(const archer& a) -> float32 {
     float32 lowest = std::numeric_limits<float32>::max();
-    for (const ecs::entity part : a.state().body().get_parts()) {
+    for (const ecs::entity part : a.state().rig().get_parts()) {
         if (!part.is_valid() || !a.world.has<ecs::model_component>(part)) {
             continue;
         }
@@ -449,7 +449,7 @@ TEST_CASE("a dodge drops the draw and no arrow leaves", "[game][bow]") {
 
 TEST_CASE("drawing or aiming puts the archer in the stance, facing the look", "[game][bow]") {
     archer a;
-    REQUIRE_FALSE(a.state().body().is_in_stance());
+    REQUIRE_FALSE(a.state().locomotion().is_in_stance());
 
     a.mapper().cursor_at(0.0, 0.0);
     a.tick();
@@ -459,8 +459,8 @@ TEST_CASE("drawing or aiming puts the archer in the stance, facing the look", "[
     a.mapper().button(mouse::buttons::RIGHT, true);
     a.run_for(0.6F);
     REQUIRE(a.state().bow().is_aiming());
-    REQUIRE(a.state().body().is_in_stance());
-    REQUIRE(a.state().body().is_braced());
+    REQUIRE(a.state().locomotion().is_in_stance());
+    REQUIRE(a.state().locomotion().is_braced());
     REQUIRE_FALSE(a.state().shield().is_guarding());
 
     const vec3f look =
@@ -471,11 +471,11 @@ TEST_CASE("drawing or aiming puts the archer in the stance, facing the look", "[
     a.mapper().button(mouse::buttons::RIGHT, false);
     a.run_for(0.2F);
     REQUIRE_FALSE(a.state().bow().is_aiming());
-    REQUIRE_FALSE(a.state().body().is_in_stance());
+    REQUIRE_FALSE(a.state().locomotion().is_in_stance());
 
     a.pull(true);
     a.run_for(0.2F);
-    REQUIRE(a.state().body().is_in_stance());
+    REQUIRE(a.state().locomotion().is_in_stance());
     REQUIRE_FALSE(a.state().bow().is_aiming());
 }
 
@@ -517,14 +517,14 @@ TEST_CASE("walking off a ledge keeps the draw and the aim", "[game][bow]") {
     );
     a.run_for(0.2F);
 
-    REQUIRE(a.state().body().get_air_state() == game::air_state::falling);
+    REQUIRE(a.state().locomotion().get_air_state() == game::air_state::falling);
     REQUIRE(a.state().bow().get_bow_phase() != game::bow_phase::rest);
     REQUIRE(a.state().bow().has_nocked_arrow());
     REQUIRE(a.state().bow().is_aiming());
-    REQUIRE(a.state().body().is_in_stance());
+    REQUIRE(a.state().locomotion().is_in_stance());
 
     a.run_for(1.0F);
-    REQUIRE(a.state().body().get_air_state() == game::air_state::ground);
+    REQUIRE(a.state().locomotion().get_air_state() == game::air_state::ground);
     REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::holding);
 
     a.pull(false);
@@ -564,13 +564,13 @@ TEST_CASE("a jump drops the draw, and a pull still held draws again on landing",
     a.mapper().key(keys::SPACE, false);
     a.run_for(0.1F);
 
-    REQUIRE(a.state().body().get_air_state() != game::air_state::ground);
+    REQUIRE(a.state().locomotion().get_air_state() != game::air_state::ground);
     REQUIRE(a.state().bow().get_bow_phase() == game::bow_phase::rest);
     REQUIRE_FALSE(a.state().bow().has_nocked_arrow());
     REQUIRE_FALSE(a.state().bow().is_aiming());
 
     float32 waited = 0.0F;
-    while (a.state().body().get_air_state() != game::air_state::ground && waited < 3.0F) {
+    while (a.state().locomotion().get_air_state() != game::air_state::ground && waited < 3.0F) {
         a.tick();
         waited += tick_seconds;
     }

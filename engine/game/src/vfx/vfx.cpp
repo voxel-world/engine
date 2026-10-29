@@ -389,9 +389,10 @@ auto vfx_system::raise_whirl_dust_(
 auto vfx_system::raise_auras_(
     float32 age
 ) -> void {
-    world_->for_each<effects_component, humanoid_component>(
-        [&](ecs::entity, const effects_component& held, const humanoid_component& body) {
-            if (body.is_dead()) {
+    world_->for_each<effects_component, body_status_component, humanoid_rig_component>(
+        [&](ecs::entity, const effects_component& held, const body_status_component& status,
+            const humanoid_rig_component& body) {
+            if (status.is_dead()) {
                 return;
             }
             for (std::size_t kind = 0; kind < auras_.size(); ++kind) {
@@ -568,7 +569,7 @@ auto vfx_system::shatter_body_(
 
 auto vfx_system::shatter_fallen_() -> void {
     fallen_.clear();
-    world_->for_each<humanoid_component>([&](ecs::entity ent, const humanoid_component& body) {
+    world_->for_each<body_status_component>([&](ecs::entity ent, const body_status_component& body) {
         if (body.is_dead() && !is_shattered(ent)) {
             fallen_.push_back(ent);
         }
@@ -584,7 +585,7 @@ auto vfx_system::restore_revived_() -> void {
     }
     auto& models = world_->system<ecs::model_system>();
     std::erase_if(shattered_, [&](const shattered_body& gone) {
-        const auto* body = world_->try_get<humanoid_component>(gone.fighter);
+        const auto* body = world_->try_get<body_status_component>(gone.fighter);
         if (body != nullptr && body->is_dead()) {
             return false;
         }

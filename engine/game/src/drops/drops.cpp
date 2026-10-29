@@ -74,7 +74,7 @@ auto drop_system::gather_arrows_(float32 delta_time) -> void {
     world_->for_each<inventory_component, outfit_component, class_component, ecs::transform_component>(
         [&](ecs::entity fighter, const inventory_component&, const outfit_component&, const class_component& cls,
             const ecs::transform_component& placed) {
-            const auto* body = world_->try_get<humanoid_component>(fighter);
+            const auto* body = world_->try_get<body_status_component>(fighter);
             if (world_->has<brain_component>(fighter) || (body != nullptr && body->is_dead())) {
                 return;
             }
@@ -265,8 +265,8 @@ auto drop_system::loot_slain_(
 // см. docs/ENGINE.md#смерть-роняет-всё
 auto drop_system::spill_fallen_() -> void {
     fallen_.clear();
-    world_->for_each<humanoid_component, inventory_component, outfit_component>(
-        [&](ecs::entity fighter, const humanoid_component& body, const inventory_component& bag,
+    world_->for_each<body_status_component, inventory_component, outfit_component>(
+        [&](ecs::entity fighter, const body_status_component& body, const inventory_component& bag,
             const outfit_component& outfit) {
             if (body.is_dead() && carries_anything(bag, outfit)) {
                 fallen_.push_back(fighter);

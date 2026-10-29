@@ -533,10 +533,10 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
     );
     ImGui::Text(
         "Shield: %s%s%s, blocked %u, broken %u", fighter.hands().has_shield() ? "equipped" : "none",
-        fighter.body().is_in_stance() ? ", STANCE" : "", fighter.shield().is_guarding() ? ", GUARD" : "",
+        fighter.locomotion().is_in_stance() ? ", STANCE" : "", fighter.shield().is_guarding() ? ", GUARD" : "",
         fighter.shield().get_blocked_hits(), fighter.shield().get_guard_breaks()
     );
-    ImGui::Text("Hits taken: %u%s", fighter.body().get_staggers(), fighter.body().is_dead() ? ", DEAD" : "");
+    ImGui::Text("Hits taken: %u%s", fighter.status().get_staggers(), fighter.status().is_dead() ? ", DEAD" : "");
     const auto& arrows = world.system<game::projectile_system>();
     ImGui::Text(
         "Bow: %s%s, %s, draw %.0f%%, power %.0f%%, loosed %u", fighter.hands().has_bow() ? "equipped" : "none",
@@ -560,15 +560,15 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
         arrows.get_stuck_count(), arrows.get_entity_hit_count()
     );
     ImGui::Text(
-        "Feet: twist %+.0f / %+.0f deg%s%s, turn steps %u", fighter.body().get_foot_twist_degrees(0),
-        fighter.body().get_foot_twist_degrees(1), fighter.body().is_foot_stepping(0) ? ", LEFT STEP" : "",
-        fighter.body().is_foot_stepping(1) ? ", RIGHT STEP" : "", fighter.body().get_turn_steps()
+        "Feet: twist %+.0f / %+.0f deg%s%s, turn steps %u", fighter.pose().foot_twist_degrees(0),
+        fighter.pose().foot_twist_degrees(1), fighter.pose().is_foot_stepping(0) ? ", LEFT STEP" : "",
+        fighter.pose().is_foot_stepping(1) ? ", RIGHT STEP" : "", fighter.pose().turn_steps
     );
     ImGui::Text(
-        "Landings: soft %u, hard %u, model above the body %.1f%s", fighter.body().get_soft_landings(),
-        fighter.body().get_hard_landings(),
+        "Landings: soft %u, hard %u, model above the body %.1f%s", fighter.locomotion().get_soft_landings(),
+        fighter.locomotion().get_hard_landings(),
         world.get<ecs::rigid_body_component>(player).get_model_lift(),
-        fighter.body().is_body_locked() ? ", LOCKED" : ""
+        fighter.status().is_body_locked() ? ", LOCKED" : ""
     );
     ImGui::Text(
         "Dodge: stamina %.0f/%.0f, rest %.2f s, dodges %u%s%s", fighter.stamina().get_stamina(),

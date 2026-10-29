@@ -147,8 +147,20 @@ struct held_kit final {
 struct fighter_view final {
     fighter_view(const ecs::world& w, ecs::entity ent) : world_{&w}, fighter_{ent} {}
 
-    [[nodiscard]] auto body() const -> const humanoid_component& {
-        return part_<humanoid_component>();
+    [[nodiscard]] auto rig() const -> const humanoid_rig_component& {
+        return part_<humanoid_rig_component>();
+    }
+
+    [[nodiscard]] auto status() const -> const body_status_component& {
+        return part_<body_status_component>();
+    }
+
+    [[nodiscard]] auto locomotion() const -> const locomotion_component& {
+        return part_<locomotion_component>();
+    }
+
+    [[nodiscard]] auto pose() const -> const body_pose_component& {
+        return part_<body_pose_component>();
     }
 
     [[nodiscard]] auto dodge() const -> const dodge_component& {

@@ -599,7 +599,7 @@ auto stand_facing(
 
 auto alive(const ecs::world& w, std::span<const ecs::entity> fighters) -> uint32 {
     return static_cast<uint32>(std::ranges::count_if(fighters, [&](ecs::entity fighter) {
-        return !w.get<game::humanoid_component>(fighter).is_dead();
+        return !w.get<game::body_status_component>(fighter).is_dead();
     }));
 }
 

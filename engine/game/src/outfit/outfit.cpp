@@ -15,7 +15,7 @@ struct worn_place final {
     ecs::entity part;
 };
 
-auto places_of(const humanoid_component& body, item_slot slot) -> std::array<worn_place, 2> {
+auto places_of(const humanoid_rig_component& body, item_slot slot) -> std::array<worn_place, 2> {
     switch (slot) {
         case item_slot::head: return {{{"head", body.get_head()}, {}}};
         case item_slot::body: return {{{"body", body.get_body()}, {}}};
@@ -463,7 +463,7 @@ auto outfit_system::use_pocket(
     if (!held) {
         return std::unexpected{pocket_refusal::empty};
     }
-    const auto* body  = world_->try_get<humanoid_component>(fighter);
+    const auto* body  = world_->try_get<body_status_component>(fighter);
     const auto* vigor = world_->try_get<health_component>(fighter);
     if (vigor == nullptr || vigor->is_spent() || (body != nullptr && body->is_dead())) {
         return std::unexpected{pocket_refusal::cannot_act};
@@ -703,7 +703,7 @@ auto outfit_system::dress_as(
 auto outfit_system::show_(
     ecs::entity fighter, outfit_component& outfit
 ) -> void {
-    const auto* body = world_->try_get<humanoid_component>(fighter);
+    const auto* body = world_->try_get<humanoid_rig_component>(fighter);
     if (body == nullptr) {
         return;
     }

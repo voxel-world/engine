@@ -41,6 +41,11 @@ enum class blow_kind : uint8 {
     death,
 };
 
+struct reaction_tuning final {
+    float32 stagger_memory_seconds   = 5.0f;
+    float32 stagger_immunity_seconds = 1.0f;
+};
+
 struct humanoid_tuning final {
     float32 run_turn_degrees_per_second    = 360.0f;
     float32 attack_turn_degrees_per_second = 800.0f;
@@ -61,8 +66,6 @@ struct humanoid_tuning final {
     float32 model_sink_seconds             = 0.12f;
     float32 model_air_sink_seconds         = 0.03f;
     float32 model_lift_limit               = 16.0f;
-    float32 stagger_memory_seconds         = 5.0f;
-    float32 stagger_immunity_seconds       = 1.0f;
     float32 ride_lead_voxels               = 1.0f;
     float32 ride_rise_speed                = 250.0f;
     float32 ride_sink_speed                = 200.0f;
@@ -105,7 +108,7 @@ struct body_drive final {
     std::optional<vec3f> facing;
 };
 
-struct body_orders final {
+struct body_orders_component final {
     bool stance    = false;
     bool unslowed  = false;
     bool striking  = false;
@@ -127,43 +130,49 @@ struct control_heading final {
     bool moving  = false;
 };
 
-struct humanoid_component final {
-    [[nodiscard]] auto orders() -> body_orders& {
-        return orders_;
-    }
+struct humanoid_rig_component final {
+    humanoid_rig_component() = default;
+    humanoid_rig_component(ecs::entity pose, const std::array<ecs::entity, 6>& parts)
+        : pose_{pose}, parts_{parts} {}
 
     [[nodiscard]] auto get_pose() const -> ecs::entity {
         return pose_;
     }
 
     [[nodiscard]] auto get_body() const -> ecs::entity {
-        return body_;
+        return parts_[0];
     }
 
     [[nodiscard]] auto get_head() const -> ecs::entity {
-        return head_;
+        return parts_[1];
     }
 
     [[nodiscard]] auto get_hand_right() const -> ecs::entity {
-        return hand_right_;
+        return parts_[2];
     }
 
     [[nodiscard]] auto get_hand_left() const -> ecs::entity {
-        return hand_left_;
+        return parts_[3];
     }
 
     [[nodiscard]] auto get_foot_right() const -> ecs::entity {
-        return foot_right_;
+        return parts_[4];
     }
 
     [[nodiscard]] auto get_foot_left() const -> ecs::entity {
-        return foot_left_;
+        return parts_[5];
     }
 
-    [[nodiscard]] auto get_parts() const -> std::array<ecs::entity, 6> {
-        return {body_, head_, hand_right_, hand_left_, foot_right_, foot_left_};
+    [[nodiscard]] auto get_parts() const -> const std::array<ecs::entity, 6>& {
+        return parts_;
     }
 
+private:
+    ecs::entity pose_;
+    std::array<ecs::entity, 6> parts_{};
+};
+
+struct body_status_component final {
     [[nodiscard]] auto is_struck() const -> bool {
         return struck_;
     }
@@ -200,6 +209,26 @@ struct humanoid_component final {
         return body_locked_;
     }
 
+private:
+    friend class humanoid_reaction_system;
+
+    float32 body_locked_seconds_   = 0.0f;
+    float32 freeze_left_           = 0.0f;
+    float32 stagger_memory_left_   = 0.0f;
+    float32 stagger_immunity_left_ = 0.0f;
+    uint32 stagger_tier_           = 0;
+    uint32 staggers_               = 0;
+    uint32 flinches_               = 0;
+    blow_kind blow_                = blow_kind::none;
+    stagger_kind stagger_          = stagger_kind::hit;
+    bool body_locked_              = false;
+    bool struck_                   = false;
+    bool dead_                     = false;
+    bool frozen_                   = false;
+    bool freeze_fresh_             = false;
+};
+
+struct locomotion_component final {
     [[nodiscard]] auto is_sprinting() const -> bool {
         return sprinting_;
     }
@@ -236,40 +265,30 @@ struct humanoid_component final {
         return hard_landings_;
     }
 
-    [[nodiscard]] auto get_stride() const -> float32 {
-        return stride_;
-    }
-
-    [[nodiscard]] auto get_lean_forward_degrees() const -> float32 {
-        return lean_forward_degrees_;
-    }
-
-    [[nodiscard]] auto get_lean_right_degrees() const -> float32 {
-        return lean_right_degrees_;
-    }
-
-    [[nodiscard]] auto get_head_yaw_degrees() const -> float32 {
-        return head_yaw_degrees_;
-    }
-
-    [[nodiscard]] auto get_foot_twist_degrees(std::size_t foot) const -> float32 {
-        return math::degrees(feet_[foot].twist);
-    }
-
-    [[nodiscard]] auto is_foot_stepping(std::size_t foot) const -> bool {
-        return feet_[foot].step_elapsed >= 0.0f;
-    }
-
-    [[nodiscard]] auto get_turn_steps() const -> uint32 {
-        return turn_steps_;
-    }
-
 private:
     friend class humanoid_system;
-    friend class humanoid_reaction_system;
 
-    float32 burden_pace_ = 1.0f;
+    float32 burden_pace_   = 1.0f;
+    float32 jump_buffered_ = -1.0f;
+    uint32 seen_jump_count_ = 0;
+    air_state air_state_   = air_state::ground;
+    float32 ground_height_ = 0.0f;
+    float32 air_top_       = 0.0f;
+    uint32 soft_landings_  = 0;
+    uint32 hard_landings_  = 0;
+    bool air_from_jump_    = false;
+    bool leapt_            = false;
+    bool watchful_         = false;
+    bool watch_turning_    = false;
+    bool in_stance_        = false;
+    bool sprinting_        = false;
+    bool sprint_spent_     = false;
+    bool braced_           = false;
+    bool attacking_        = false;
+    bool committed_        = false;
+};
 
+struct body_pose_component final {
     struct planted_foot {
         float32 plant_yaw    = 0.0f;
         float32 twist        = 0.0f;
@@ -280,55 +299,22 @@ private:
         vec3f anchor{0.0f, 0.0f, 0.0f};
     };
 
-    ecs::entity pose_;
-    ecs::entity body_;
-    ecs::entity head_;
-    ecs::entity hand_right_;
-    ecs::entity hand_left_;
-    ecs::entity foot_right_;
-    ecs::entity foot_left_;
+    [[nodiscard]] auto foot_twist_degrees(std::size_t foot) const -> float32 {
+        return math::degrees(feet[foot].twist);
+    }
 
-    body_orders orders_;
+    [[nodiscard]] auto is_foot_stepping(std::size_t foot) const -> bool {
+        return feet[foot].step_elapsed >= 0.0f;
+    }
 
-    vec3f previous_planar_velocity_{0.0f, 0.0f, 0.0f};
-    bool watchful_ = false;
-    bool watch_turning_ = false;
-    float32 lean_forward_degrees_ = 0.0f;
-    float32 lean_right_degrees_   = 0.0f;
-    float32 head_yaw_degrees_     = 0.0f;
-    float32 jump_buffered_        = -1.0f;
-    uint32 seen_jump_count_       = 0;
-    air_state air_state_          = air_state::ground;
-    float32 ground_height_        = 0.0f;
-    float32 air_top_              = 0.0f;
-    bool air_from_jump_           = false;
-    float32 body_locked_seconds_  = 0.0f;
-    float32 freeze_left_          = 0.0f;
-    float32 stagger_memory_left_  = 0.0f;
-    float32 stagger_immunity_left_ = 0.0f;
-    uint32 stagger_tier_          = 0;
-    uint32 soft_landings_         = 0;
-    uint32 hard_landings_         = 0;
-    float32 stride_               = 0.0f;
-    std::array<planted_foot, 2> feet_{};
-    uint32 turn_steps_       = 0;
-    uint32 staggers_         = 0;
-    uint32 flinches_         = 0;
-    blow_kind blow_          = blow_kind::none;
-    stagger_kind stagger_    = stagger_kind::hit;
-    bool pushed_with_left_   = true;
-    bool body_locked_        = false;
-    bool leapt_              = false;
-    bool in_stance_          = false;
-    bool sprinting_          = false;
-    bool sprint_spent_       = false;
-    bool braced_             = false;
-    bool attacking_          = false;
-    bool committed_          = false;
-    bool struck_             = false;
-    bool dead_               = false;
-    bool frozen_             = false;
-    bool freeze_fresh_       = false;
+    vec3f previous_planar_velocity{0.0f, 0.0f, 0.0f};
+    float32 lean_forward_degrees = 0.0f;
+    float32 lean_right_degrees   = 0.0f;
+    float32 head_yaw_degrees     = 0.0f;
+    float32 stride               = 0.0f;
+    std::array<planted_foot, 2> feet{};
+    uint32 turn_steps     = 0;
+    bool pushed_with_left = true;
 };
 
 [[nodiscard]] auto heading_of(const input_frame& frame) -> control_heading;
@@ -349,9 +335,14 @@ public:
     auto revive(ecs::entity fighter) -> bool;
     auto freeze(ecs::entity fighter, float32 seconds) -> void;
 
+    [[nodiscard]] auto tuning() -> reaction_tuning& {
+        return tuning_;
+    }
+
 private:
     ecs::world* world_;
     asset::asset_storage* assets_;
+    reaction_tuning tuning_;
 };
 
 class humanoid_system final {
@@ -379,12 +370,10 @@ private:
         ecs::entity parent, std::string_view body_prefab, std::string_view part_name
     ) const -> ecs::entity;
     auto attach_machines_(ecs::entity root, std::string_view body_prefab) const -> void;
-    auto lean_(ecs::entity ent, humanoid_component& state, float32 delta_time) const -> void;
-    auto swing_legs_(ecs::entity ent, humanoid_component& state, float32 delta_time) const -> void;
-    auto plant_feet_(ecs::entity ent, humanoid_component& state, float32 delta_time) const -> void;
-    auto turn_head_(
-        ecs::entity ent, humanoid_component& state, const vec3f& look, float32 delta_time
-    ) const -> void;
+    auto lean_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
+    auto swing_legs_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
+    auto plant_feet_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
+    auto turn_head_(ecs::entity ent, const vec3f& look, float32 delta_time) const -> void;
     auto pace_steps_(ecs::entity ent) const -> void;
 
     ecs::world* world_;

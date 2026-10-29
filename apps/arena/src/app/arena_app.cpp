@@ -320,7 +320,7 @@ auto arena_app::revive_allies_() -> void {
     auto& world = get_engine().get_world();
     for (std::size_t index = 0; index < allies_.size(); ++index) {
         const ecs::entity ally = allies_[index];
-        if (!world.get<game::humanoid_component>(ally).is_dead()) {
+        if (!world.get<game::body_status_component>(ally).is_dead()) {
             continue;
         }
         world.system<game::combat_system>().restore(ally);
@@ -339,7 +339,7 @@ auto arena_app::refill_quivers_() -> void {
     }
     for (const ecs::entity ally : allies_) {
         const auto left = bows.arrows_left(ally);
-        if (world.get<game::humanoid_component>(ally).is_dead() || !left || *left > 0) {
+        if (world.get<game::body_status_component>(ally).is_dead() || !left || *left > 0) {
             continue;
         }
         game::item quiver = outfit.catalog().plain(*arrows);
@@ -555,7 +555,7 @@ auto arena_app::update(
     ui_refusal_left_ = std::max(ui_refusal_left_ - delta_time, 0.0f);
     ui_spin_degrees_ = std::fmod(ui_spin_degrees_ + (delta_time * 60.0f), 360.0f);
 
-    const bool dead = is_player_placed_() && game::fighter_view{world, player_}.body().is_dead();
+    const bool dead = is_player_placed_() && game::fighter_view{world, player_}.status().is_dead();
     dead_seconds_   = dead ? dead_seconds_ + delta_time : 0.0f;
 
     for (const game::tick_chest_open& opened : world.tick_events<game::tick_chest_open>(chest_cursor_)) {

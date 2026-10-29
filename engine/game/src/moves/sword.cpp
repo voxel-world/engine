@@ -296,8 +296,8 @@ auto sword_moves_system::update(
     warnings_.clear();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
-    world_->for_each<sword_moves_component, humanoid_component, control_component>(
-        [&](ecs::entity ent, sword_moves_component& state, humanoid_component& body,
+    world_->for_each<sword_moves_component, body_status_component, control_component>(
+        [&](ecs::entity ent, sword_moves_component& state, const body_status_component& body,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -445,7 +445,7 @@ auto sword_moves_system::update(
             const bool strike_allowed = !dodging && !locked && !state.charging_ && !charging_in &&
                 state.recoil_left_ <= 0.0f && (!state.swinging_ || state.cancel_open_);
             const bool ability_allowed =
-                strike_allowed && body.get_air_state() == air_state::ground;
+                strike_allowed && world_->get<locomotion_component>(ent).get_air_state() == air_state::ground;
             // см. docs/ENGINE.md#ресурс-и-откаты
             auto& resources     = world_->system<resource_system>();
             const auto paid_for = [&](float32& buffered, ability_slot slot, float32 cost, float32 wait) {
@@ -523,7 +523,7 @@ auto sword_moves_system::update(
             );
             state.since_swing_seconds_ = state.swinging_ ? 0.0f : state.since_swing_seconds_ + delta_time;
 
-            auto& orders     = body.orders();
+            auto& orders     = world_->get<body_orders_component>(ent);
             orders.stance    = orders.stance || state.charging_;
             orders.striking  = orders.striking || state.swinging_;
             orders.winding   = orders.winding || state.charging_;
@@ -534,7 +534,7 @@ auto sword_moves_system::update(
             if (dodging) {
             } else if (state.charging_) {
                 state.attack_facing_ = heading.forward;
-                const float32 pace   = body.get_air_state() == air_state::ground
+                const float32 pace   = world_->get<locomotion_component>(ent).get_air_state() == air_state::ground
                     ? stance_pace(body_tuning, heading.move_dir, heading.forward, heading.right) *
                         tuning_.charge_move_scale
                     : 1.0f;

@@ -189,8 +189,8 @@ auto read_creature_marks(
     ecs::world& w, ecs::entity viewer, std::vector<creature_mark>& into
 ) -> void {
     into.clear();
-    w.for_each<health_component, humanoid_component, ecs::transform_component>(
-        [&](ecs::entity ent, const health_component& vigor, const humanoid_component& body,
+    w.for_each<health_component, body_status_component, ecs::transform_component>(
+        [&](ecs::entity ent, const health_component& vigor, const body_status_component& body,
             const ecs::transform_component& placed) {
             if (body.is_dead() || vigor.is_spent() || vigor.get_max_health() <= 0) {
                 return;

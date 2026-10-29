@@ -118,7 +118,7 @@ auto bow_moves_system::nock_(
     ecs::entity fighter
 ) const -> void {
     const auto* state = world_->try_get<bow_moves_component>(fighter);
-    const auto* body  = world_->try_get<humanoid_component>(fighter);
+    const auto* body  = world_->try_get<humanoid_rig_component>(fighter);
     if (state == nullptr || body == nullptr || state->nocked_arrow_.is_valid() ||
         !body->get_hand_right().is_valid() || state->phase_ == bow_phase::rest) {
         return;
@@ -134,7 +134,7 @@ auto bow_moves_system::unnock_(
     ecs::entity fighter
 ) const -> void {
     auto* state      = world_->try_get<bow_moves_component>(fighter);
-    const auto* body = world_->try_get<humanoid_component>(fighter);
+    const auto* body = world_->try_get<humanoid_rig_component>(fighter);
     if (state == nullptr || body == nullptr || !state->nocked_arrow_.is_valid()) {
         return;
     }
@@ -185,7 +185,7 @@ auto bow_moves_system::arrow_boxes_() -> const std::vector<ecs::collider_box>& {
 auto bow_moves_system::shoot_(
     ecs::entity fighter, float32 yaw_degrees, const strike_weight& weight
 ) -> void {
-    const auto* body  = world_->try_get<humanoid_component>(fighter);
+    const auto* body  = world_->try_get<humanoid_rig_component>(fighter);
     const auto* input = world_->try_get<control_component>(fighter);
     if (body == nullptr || input == nullptr) {
         return;
@@ -273,10 +273,10 @@ auto bow_moves_system::cast_(
 ) -> void {
     auto& machines  = world_->system<ecs::animation_fsm_system>();
     auto& resources = world_->system<resource_system>();
-    auto& body      = world_->get<humanoid_component>(ent);
+    const auto& body = world_->get<body_status_component>(ent);
 
     const bool ready = free_hands && state.ability_ == bow_ability::none &&
-        body.get_air_state() == air_state::ground;
+        world_->get<locomotion_component>(ent).get_air_state() == air_state::ground;
     const bool idle  = ready && state.phase_ == bow_phase::rest;
     const auto begun = [&](float32& buffered, ability_id paid, float32 cost, float32 wait,
                            bow_ability ability, std::string_view trigger, bool allowed, uint32 arrows) {
@@ -333,7 +333,7 @@ auto bow_moves_system::cast_(
         return;
     }
 
-    auto& orders  = body.orders();
+    auto& orders  = world_->get<body_orders_component>(ent);
     orders.stance = true;
     orders.busy   = true;
 
@@ -405,7 +405,7 @@ auto bow_moves_system::loose_(
     ecs::entity fighter
 ) const -> void {
     const auto* state = world_->try_get<bow_moves_component>(fighter);
-    const auto* body  = world_->try_get<humanoid_component>(fighter);
+    const auto* body  = world_->try_get<humanoid_rig_component>(fighter);
     const auto* input = world_->try_get<control_component>(fighter);
     if (state == nullptr || body == nullptr || input == nullptr) {
         return;
@@ -540,8 +540,8 @@ auto bow_moves_system::update(
 
     chores_.clear();
 
-    world_->for_each<bow_moves_component, humanoid_component, control_component>(
-        [&](ecs::entity ent, bow_moves_component& state, humanoid_component& body,
+    world_->for_each<bow_moves_component, body_status_component, control_component>(
+        [&](ecs::entity ent, bow_moves_component& state, const body_status_component& body,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -601,7 +601,7 @@ auto bow_moves_system::update(
             }
 
             const bearing now{
-                .on_feet        = !dodging && !body.is_body_locked() && !body.has_leapt(),
+                .on_feet        = !dodging && !body.is_body_locked() && !world_->get<locomotion_component>(ent).has_leapt(),
                 .held           = frame.is_held(input_action::attack),
                 .action_playing = layers.has_layer(humanoid_action_layer) &&
                     layers.get_layer(humanoid_action_layer).is_active(),
@@ -613,11 +613,11 @@ auto bow_moves_system::update(
                 state.attack_buffered_ = -1.0f;
             }
 
-            const bool standing = !dodging && !body.has_leapt() && !body.is_dead();
+            const bool standing = !dodging && !world_->get<locomotion_component>(ent).has_leapt() && !body.is_dead();
             state.aiming_       = frame.is_held(input_action::block) && standing;
 
             const bool drawn = state.phase_ != bow_phase::rest;
-            auto& orders     = body.orders();
+            auto& orders     = world_->get<body_orders_component>(ent);
             orders.stance    = orders.stance || state.aiming_ || drawn;
             orders.unslowed  = orders.unslowed ||
                 world_->system<effects_system>().is_active(ent, effect_kind::focus);

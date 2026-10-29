@@ -21,7 +21,7 @@ unarmed_moves_system::unarmed_moves_system(
 auto unarmed_moves_system::grant(
     ecs::entity fighter
 ) -> void {
-    const auto* body = world_->try_get<humanoid_component>(fighter);
+    const auto* body = world_->try_get<humanoid_rig_component>(fighter);
     if (body == nullptr) {
         return;
     }
@@ -46,7 +46,7 @@ auto unarmed_moves_system::revoke(
         return;
     }
     world_->modify(fighter).without<unarmed_moves_component>();
-    if (const auto* body = world_->try_get<humanoid_component>(fighter)) {
+    if (const auto* body = world_->try_get<humanoid_rig_component>(fighter)) {
         for (const ecs::entity hand : {body->get_hand_right(), body->get_hand_left()}) {
             if (hand.is_valid() && world_->has<strike_component>(hand)) {
                 world_->modify(hand).without<strike_component>();
@@ -81,8 +81,8 @@ auto unarmed_moves_system::update(
     auto& strikes    = world_->system<strike_system>();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
-    world_->for_each<unarmed_moves_component, humanoid_component, control_component>(
-        [&](ecs::entity ent, unarmed_moves_component& state, humanoid_component& body,
+    world_->for_each<unarmed_moves_component, body_status_component, control_component>(
+        [&](ecs::entity ent, unarmed_moves_component& state, const body_status_component& body,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -176,7 +176,7 @@ auto unarmed_moves_system::update(
             state.since_swing_seconds_ =
                 state.swinging_ ? 0.0f : state.since_swing_seconds_ + delta_time;
 
-            auto& orders     = body.orders();
+            auto& orders     = world_->get<body_orders_component>(ent);
             orders.striking  = orders.striking || state.swinging_;
             orders.busy      = orders.busy || state.swinging_ || state.recoil_left_ > 0.0f;
             orders.committed = orders.committed || state.hit_window_;
@@ -202,11 +202,11 @@ auto unarmed_moves_system::update(
                 .manner     = strike_manner::blunt,
             };
             strikes.swing(
-                body.get_hand_right(), state.hit_window_ && !with_left, state.swing_count_, weight,
+                world_->get<humanoid_rig_component>(ent).get_hand_right(), state.hit_window_ && !with_left, state.swing_count_, weight,
                 fist_box_name
             );
             strikes.swing(
-                body.get_hand_left(), state.hit_window_ && with_left, state.swing_count_, weight,
+                world_->get<humanoid_rig_component>(ent).get_hand_left(), state.hit_window_ && with_left, state.swing_count_, weight,
                 fist_box_name
             );
         }

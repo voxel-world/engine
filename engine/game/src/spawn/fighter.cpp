@@ -37,7 +37,7 @@ auto fighter_system::spawn(
 ) -> ecs::entity {
     const auto fighter = world_->system<humanoid_system>().spawn(recipe.body);
     world_->modify(fighter).with<equipment_component>().with<fighter_component>();
-    const auto parts = world_->get<humanoid_component>(fighter).get_parts();
+    const auto parts = world_->get<humanoid_rig_component>(fighter).get_parts();
     const std::array<body_zone, 6> zones{
         body_zone::torso, body_zone::head, body_zone::limb,
         body_zone::limb,  body_zone::limb, body_zone::limb,
@@ -104,7 +104,7 @@ auto fighter_system::arm(
 auto fighter_system::hold(
     ecs::entity fighter, const held_kit& kit
 ) -> void {
-    if (!world_->has<humanoid_component>(fighter) || !world_->has<fighter_component>(fighter)) {
+    if (!world_->has<humanoid_rig_component>(fighter) || !world_->has<fighter_component>(fighter)) {
         return;
     }
 

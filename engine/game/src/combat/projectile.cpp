@@ -83,7 +83,7 @@ auto projectile_system::counts_(
     if (shooter.is_valid() && (root == shooter || holder == shooter)) {
         return false;
     }
-    const auto* fighter = world_->try_get<humanoid_component>(holder);
+    const auto* fighter = world_->try_get<body_status_component>(holder);
     return fighter == nullptr || !fighter->is_dead();
 }
 
@@ -297,7 +297,7 @@ auto projectile_system::hold_(
     const bool held = world_->registry().alive(shot.stuck_in_) &&
         world_->registry().alive(shot.carried_by_);
     const auto* carrier = held ? world_->try_get<ecs::transform_component>(shot.carried_by_) : nullptr;
-    const auto* body    = held ? world_->try_get<humanoid_component>(shot.stuck_in_) : nullptr;
+    const auto* body    = held ? world_->try_get<body_status_component>(shot.stuck_in_) : nullptr;
     if (carrier == nullptr || (body != nullptr && body->is_dead())) {
         let_go_(ent, shot);
         return;

@@ -229,12 +229,12 @@ TEST_CASE("a jump rises, falls and lands, a drop only falls", "[game][jump]") {
         return seen;
     };
 
-    REQUIRE(state.body().get_air_state() == game::air_state::ground);
+    REQUIRE(state.locomotion().get_air_state() == game::air_state::ground);
     REQUIRE(fsm.get_machine(0).get_current_state() == "idle");
 
     g.press_jump();
     REQUIRE(phases(2.0F) == std::vector<std::string>{"idle", "rise", "fall", "land", "idle"});
-    REQUIRE(state.body().get_air_state() == game::air_state::ground);
+    REQUIRE(state.locomotion().get_air_state() == game::air_state::ground);
 
     g.lift(static_cast<float32>(units_per_voxel) * 1.5F);
     REQUIRE(phases(2.0F) == std::vector<std::string>{"idle", "fall", "land", "idle"});
@@ -250,16 +250,16 @@ TEST_CASE("a hard landing takes control away until its clip gives it back", "[ga
 
     const game::fighter_view state{g.world, g.player};
     g.lift(drop_height * 8.0F);
-    for (int32 tick = 0; tick < 400 && state.body().get_hard_landings() == 0; ++tick) {
+    for (int32 tick = 0; tick < 400 && state.locomotion().get_hard_landings() == 0; ++tick) {
         g.tick();
     }
-    REQUIRE(state.body().get_hard_landings() == 1);
+    REQUIRE(state.locomotion().get_hard_landings() == 1);
 
     g.world.system<game::control_system>().mapper().key(keys::W, true);
     float32 locked_for = 0.0F;
     for (float32 elapsed = 0.0F; elapsed < 0.9F; elapsed += g.tick_seconds) {
         g.tick();
-        if (state.body().is_body_locked()) {
+        if (state.status().is_body_locked()) {
             locked_for += g.tick_seconds;
             const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).get_wish_velocity();
             REQUIRE(std::abs(wish.z) < 5.0F);
@@ -268,7 +268,7 @@ TEST_CASE("a hard landing takes control away until its clip gives it back", "[ga
 
     REQUIRE(locked_for > 0.5F);
     REQUIRE(locked_for < 0.7F);
-    REQUIRE_FALSE(state.body().is_body_locked());
+    REQUIRE_FALSE(state.status().is_body_locked());
     const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).get_wish_velocity();
     REQUIRE(std::abs(wish.z) > 90.0F);
 }
@@ -279,25 +279,25 @@ TEST_CASE("a landing is soft from a jump or a short drop and hard from a tall on
     g.run_for(0.3F);
 
     const game::fighter_view state{g.world, g.player};
-    const uint32 soft = state.body().get_soft_landings();
-    const uint32 hard = state.body().get_hard_landings();
+    const uint32 soft = state.locomotion().get_soft_landings();
+    const uint32 hard = state.locomotion().get_hard_landings();
 
     g.press_jump();
     g.run_for(0.1F);
     REQUIRE(g.settle());
-    REQUIRE(state.body().get_soft_landings() == soft + 1);
-    REQUIRE(state.body().get_hard_landings() == hard);
+    REQUIRE(state.locomotion().get_soft_landings() == soft + 1);
+    REQUIRE(state.locomotion().get_hard_landings() == hard);
 
     g.lift(static_cast<float32>(units_per_voxel) * 1.5F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    REQUIRE(state.body().get_soft_landings() == soft + 2);
+    REQUIRE(state.locomotion().get_soft_landings() == soft + 2);
 
     g.lift(drop_height * 8.0F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    REQUIRE(state.body().get_soft_landings() == soft + 2);
-    REQUIRE(state.body().get_hard_landings() == hard + 1);
+    REQUIRE(state.locomotion().get_soft_landings() == soft + 2);
+    REQUIRE(state.locomotion().get_hard_landings() == hard + 1);
 }
 
 // см. docs/ENGINE.md#приземление
@@ -310,21 +310,21 @@ TEST_CASE("a landing is hard by the height of the fall, not by the speed of it",
     const float32 block = static_cast<float32>(units_per_voxel);
 
     tuning.body().jump_impulse *= 2.0F;
-    const uint32 hard = state.body().get_hard_landings();
+    const uint32 hard = state.locomotion().get_hard_landings();
     g.press_jump();
     g.run_for(0.1F);
     REQUIRE(g.settle());
-    CHECK(state.body().get_hard_landings() == hard);
+    CHECK(state.locomotion().get_hard_landings() == hard);
 
     g.lift(block * 1.9F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    CHECK(state.body().get_hard_landings() == hard);
+    CHECK(state.locomotion().get_hard_landings() == hard);
 
     g.lift(block * 3.0F);
     g.run_for(0.15F);
     REQUIRE(g.settle());
-    CHECK(state.body().get_hard_landings() == hard + 1);
+    CHECK(state.locomotion().get_hard_landings() == hard + 1);
 }
 
 TEST_CASE("a jump rises through its takeoff and cannot jump again when frames outpace physics", "[game][jump]") {
@@ -360,7 +360,7 @@ TEST_CASE("a running jump splits the legs, the swing leg is the one not on the g
 
     g.press_jump();
     g.run_for(0.3F);
-    REQUIRE(std::abs(state.body().get_stride()) < 0.05F);
+    REQUIRE(std::abs(state.pose().stride) < 0.05F);
     REQUIRE(g.settle());
     g.run_for(0.5F);
 
@@ -385,8 +385,8 @@ TEST_CASE("a running jump splits the legs, the swing leg is the one not on the g
                 planted = event.payload;
             }
         }
-        if (std::abs(state.body().get_stride()) > std::abs(widest)) {
-            widest = state.body().get_stride();
+        if (std::abs(state.pose().stride) > std::abs(widest)) {
+            widest = state.pose().stride;
         }
     }
     const float32 expected = planted == "left" ? 1.0F : -1.0F;
@@ -395,7 +395,7 @@ TEST_CASE("a running jump splits the legs, the swing leg is the one not on the g
     g.world.system<game::control_system>().mapper().key(keys::W, false);
     REQUIRE(g.settle());
     g.run_for(0.6F);
-    REQUIRE(std::abs(state.body().get_stride()) < 0.05F);
+    REQUIRE(std::abs(state.pose().stride) < 0.05F);
 }
 
 TEST_CASE("a roll carries the body two heights and turns it over once", "[game][dodge]") {
@@ -405,7 +405,7 @@ TEST_CASE("a roll carries the body two heights and turns it over once", "[game][
 
     const game::fighter_view state{g.world, g.player};
     const game::fighter_tuning tuning{g.world};
-    const auto pose     = state.body().get_pose();
+    const auto pose     = state.rig().get_pose();
     const vec3f start   = g.world.get<ecs::transform_component>(g.player).get_position();
     auto& mapper        = g.world.system<game::control_system>().mapper();
 
@@ -466,7 +466,7 @@ TEST_CASE(
     std::vector<float32> heights;
     std::vector<float32> stepped;
     const vec3f pivot{0.0F, tuning.dodge().roll_pivot_height, 0.0F};
-    const ecs::entity pose  = state.body().get_pose();
+    const ecs::entity pose  = state.rig().get_pose();
     const ecs::entity above = g.world.get<ecs::hierarchy_component>(pose).get_parent();
     for (int32 tail = 0; tail < 24; tail += state.dodge().is_rolling() ? 0 : 1) {
         g.tick();
@@ -549,7 +549,7 @@ TEST_CASE("a dash lunges one height without turning over and is invulnerable bri
         g.tick();
         elapsed += g.tick_seconds;
         iframe_seconds += state.dodge().is_invulnerable() ? g.tick_seconds : 0.0F;
-        const auto turn = g.world.get<ecs::transform_component>(state.body().get_pose()).get_rotation();
+        const auto turn = g.world.get<ecs::transform_component>(state.rig().get_pose()).get_rotation();
         most_tilted     = std::min(most_tilted, 1.0F - 2.0F * turn.x * turn.x);
         REQUIRE(elapsed < tuning.dodge().dash_seconds + tuning.dodge().dash_recovery_seconds + 0.1F);
     }
@@ -894,26 +894,26 @@ TEST_CASE("standing in the stance the feet hold the ground and step after a wide
     s.g.run_for(1.0F);
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.3F);
-    const uint32 steps_before = s.state.body().get_turn_steps();
+    const uint32 steps_before = s.state.pose().turn_steps;
 
     s.mapper.cursor_at(300.0, 0.0);
     s.g.run_for(0.3F);
-    REQUIRE(s.state.body().get_turn_steps() == steps_before);
-    REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(0)) == Catch::Approx(30.0F).margin(2.0F));
-    REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(1)) == Catch::Approx(30.0F).margin(2.0F));
+    REQUIRE(s.state.pose().turn_steps == steps_before);
+    REQUIRE(std::abs(s.state.pose().foot_twist_degrees(0)) == Catch::Approx(30.0F).margin(2.0F));
+    REQUIRE(std::abs(s.state.pose().foot_twist_degrees(1)) == Catch::Approx(30.0F).margin(2.0F));
 
     s.mapper.cursor_at(900.0, 0.0);
     s.g.run_for(1.0F);
-    REQUIRE(s.state.body().get_turn_steps() >= steps_before + 2);
+    REQUIRE(s.state.pose().turn_steps >= steps_before + 2);
     for (const std::size_t foot : {std::size_t{0}, std::size_t{1}}) {
-        REQUIRE_FALSE(s.state.body().is_foot_stepping(foot));
-        REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(foot)) < tuning.body().stance_turn_step_degrees);
+        REQUIRE_FALSE(s.state.pose().is_foot_stepping(foot));
+        REQUIRE(std::abs(s.state.pose().foot_twist_degrees(foot)) < tuning.body().stance_turn_step_degrees);
     }
 
     s.mapper.button(mouse::buttons::RIGHT, false);
     s.g.run_for(1.0F);
-    REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(0)) < 1.0F);
-    REQUIRE(std::abs(s.state.body().get_foot_twist_degrees(1)) < 1.0F);
+    REQUIRE(std::abs(s.state.pose().foot_twist_degrees(0)) < 1.0F);
+    REQUIRE(std::abs(s.state.pose().foot_twist_degrees(1)) < 1.0F);
 }
 
 TEST_CASE("the feet stay under the body however long the stance turns in place", "[game][guard]") {
@@ -966,7 +966,7 @@ TEST_CASE("a strike leaves the guard at once, goes where the body looks and the 
 
     REQUIRE(s.state.sword().is_swinging());
     REQUIRE_FALSE(s.state.shield().is_guarding());
-    REQUIRE(s.state.body().is_in_stance());
+    REQUIRE(s.state.locomotion().is_in_stance());
     REQUIRE(s.action_state() == "attack_1");
     REQUIRE(math::dot(s.state.sword().get_attack_direction(), s.look()) > 0.99F);
     REQUIRE(layers.get_layer(1).fade_influence > 0.99F);
@@ -974,7 +974,7 @@ TEST_CASE("a strike leaves the guard at once, goes where the body looks and the 
 
     for (int32 tick_index = 0; tick_index < 200 && s.state.sword().is_swinging(); ++tick_index) {
         s.g.tick();
-        REQUIRE(s.state.body().is_in_stance());
+        REQUIRE(s.state.locomotion().is_in_stance());
     }
     s.g.tick();
     REQUIRE(s.state.shield().is_guarding());
@@ -1647,24 +1647,24 @@ TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][
     s.mapper.key(keys::W, true);
     s.g.run_for(0.6F);
     REQUIRE(s.planar_speed() == Catch::Approx(run).epsilon(0.02));
-    REQUIRE_FALSE(s.state.body().is_sprinting());
+    REQUIRE_FALSE(s.state.locomotion().is_sprinting());
 
     const float32 full = s.state.stamina().get_stamina();
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.5F);
-    CHECK(s.state.body().is_sprinting());
+    CHECK(s.state.locomotion().is_sprinting());
     CHECK(s.planar_speed() == Catch::Approx(run * tuning.body().sprint_pace).epsilon(0.02));
     const float32 spent = full - s.state.stamina().get_stamina();
     CHECK(spent == Catch::Approx(0.5F * tuning.stamina().sprint_per_second).epsilon(0.1));
     const quat root  = s.g.world.get<ecs::transform_component>(s.g.player).get_rotation();
-    const quat pose  = s.g.world.get<ecs::transform_component>(s.state.body().get_pose()).get_rotation();
+    const quat pose  = s.g.world.get<ecs::transform_component>(s.state.rig().get_pose()).get_rotation();
     const vec3f up   = math::rotation_matrix(root * pose) * vec3f{0.0F, 1.0F, 0.0F};
     const vec3f face = math::rotation_matrix(root) * vec3f{0.0F, 0.0F, 1.0F};
     CHECK(math::dot(up, face) > 0.05F);
 
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.g.run_for(0.5F);
-    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().is_sprinting());
     CHECK(s.planar_speed() == Catch::Approx(run).epsilon(0.02));
     s.mapper.key(keys::W, false);
 }
@@ -1677,19 +1677,19 @@ TEST_CASE("a spent bar ends the sprint until Shift is pressed again", "[game][sp
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.4F);
-    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().is_sprinting());
     CHECK(s.state.stamina().get_stamina() == 0.0F);
 
     s.g.run_for(1.0F);
     CHECK(s.state.stamina().get_stamina() > 0.0F);
-    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().is_sprinting());
 
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.g.next_tick();
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.next_tick();
     s.g.tick();
-    CHECK(s.state.body().is_sprinting());
+    CHECK(s.state.locomotion().is_sprinting());
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.mapper.key(keys::W, false);
 }
@@ -1699,7 +1699,7 @@ TEST_CASE("a dodge after a sprint waits for a whole segment", "[game][sprint][do
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.5F);
-    REQUIRE(s.state.body().is_sprinting());
+    REQUIRE(s.state.locomotion().is_sprinting());
 
     s.mapper.key(keys::LEFT_CONTROL, true);
     s.g.tick();
@@ -1717,26 +1717,26 @@ TEST_CASE("a block, a strike and too heavy a load stop the sprint", "[game][spri
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.4F);
-    REQUIRE(s.state.body().is_sprinting());
+    REQUIRE(s.state.locomotion().is_sprinting());
 
     s.mapper.button(mouse::buttons::RIGHT, true);
     s.g.run_for(0.4F);
-    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().is_sprinting());
     CHECK(s.planar_speed() == Catch::Approx(run * tuning.body().guard_speed_scale).epsilon(0.02));
     s.mapper.button(mouse::buttons::RIGHT, false);
     s.g.run_for(0.4F);
-    REQUIRE(s.state.body().is_sprinting());
+    REQUIRE(s.state.locomotion().is_sprinting());
 
     s.mapper.button(mouse::buttons::LEFT, true);
     s.g.tick();
     s.mapper.button(mouse::buttons::LEFT, false);
     s.g.run_for(0.1F);
-    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().is_sprinting());
     s.g.run_for(1.0F);
 
     s.g.world.system<game::stamina_system>().bar(s.g.player, true);
     s.g.run_for(0.2F);
-    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().is_sprinting());
     s.mapper.key(keys::LEFT_SHIFT, false);
     s.mapper.key(keys::W, false);
 }
@@ -1750,14 +1750,14 @@ TEST_CASE("a jump from a sprint keeps its speed, and a dodge waits for the bar t
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.5F);
-    REQUIRE(s.state.body().is_sprinting());
+    REQUIRE(s.state.locomotion().is_sprinting());
 
     s.mapper.key(keys::SPACE, true);
     s.g.next_tick();
     s.mapper.key(keys::SPACE, false);
     s.g.run_for(0.15F);
-    REQUIRE(s.state.body().get_air_state() != game::air_state::ground);
-    CHECK(s.state.body().is_sprinting());
+    REQUIRE(s.state.locomotion().get_air_state() != game::air_state::ground);
+    CHECK(s.state.locomotion().is_sprinting());
     CHECK(s.planar_speed() == Catch::Approx(sprint).epsilon(0.02));
     REQUIRE(s.g.settle());
 
@@ -1768,7 +1768,7 @@ TEST_CASE("a jump from a sprint keeps its speed, and a dodge waits for the bar t
     s.g.next_tick();
     s.mapper.key(keys::LEFT_CONTROL, false);
     CHECK(s.state.dodge().is_dodging());
-    CHECK_FALSE(s.state.body().is_sprinting());
+    CHECK_FALSE(s.state.locomotion().is_sprinting());
     s.mapper.key(keys::W, false);
 }
 

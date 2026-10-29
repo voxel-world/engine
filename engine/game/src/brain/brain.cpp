@@ -538,7 +538,7 @@ auto brain_system::decide_melee_(
     if (mind.charging_) {
         mind.charge_left_ -= delta_time;
         const bool ready  = sword == nullptr || sword->is_charge_ready();
-        const bool locked = world_->get<humanoid_component>(ent).is_body_locked();
+        const bool locked = world_->get<body_status_component>(ent).is_body_locked();
         const bool aimed  = looks_at(mind.look_yaw_degrees_, self->position, target->position);
         if ((!ready || !aimed) && !locked && mind.charge_left_ > 0.0f) {
             mind.state_ = brain_state::striking;
@@ -691,7 +691,7 @@ auto brain_system::decide_melee_(
         return wish;
     }
 
-    if (mind.wait_left_ <= 0.0f && !world_->get<humanoid_component>(ent).is_body_locked() &&
+    if (mind.wait_left_ <= 0.0f && !world_->get<body_status_component>(ent).is_body_locked() &&
         looks_at(mind.look_yaw_degrees_, self->position, target->position) &&
         !ally_in_the_way_(*self, *target, profile.ally_lane_width)) {
         ++mind.strikes_;
@@ -1215,7 +1215,7 @@ auto brain_system::choose_skill_(
     const auto* self    = place_of_(ent);
     const auto* target  = place_of_(mind.target_);
     if (profile.skills.empty() || mind.skill_wait_ > 0.0f || self == nullptr || target == nullptr ||
-        !mind.sees_ || world_->get<humanoid_component>(ent).is_body_locked()) {
+        !mind.sees_ || world_->get<body_status_component>(ent).is_body_locked()) {
         return;
     }
     const ability_states held = abilities_of(*world_, ent);
@@ -1656,8 +1656,8 @@ auto brain_system::update(
 ) -> void {
     blows_ = world_->tick_events<blow_outcome>(blow_cursor_);
     seen_.clear();
-    world_->for_each<faction_component, humanoid_component, ecs::transform_component>(
-        [&](ecs::entity ent, const faction_component& side, const humanoid_component& body,
+    world_->for_each<faction_component, body_status_component, ecs::transform_component>(
+        [&](ecs::entity ent, const faction_component& side, const body_status_component& body,
             const ecs::transform_component& placed) {
             if (!body.is_dead() && !world_->has<surface_placement_component>(ent)) {
                 seen_.push_back({
