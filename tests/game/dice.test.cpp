@@ -38,8 +38,8 @@ TEST_CASE("the same seed and stream roll the same numbers", "[game][dice]") {
 TEST_CASE("a roll on a tick does not depend on the rolls of earlier ticks", "[game][dice]") {
     ecs::world busy;
     ecs::world quiet;
-    auto& busy_dice  = busy.add_system<game::dice_system>(ecs::tick_stage::before_engine);
-    auto& quiet_dice = quiet.add_system<game::dice_system>(ecs::tick_stage::before_engine);
+    auto& busy_dice  = busy.add_system<game::dice_system>(ecs::tick_stage::intent);
+    auto& quiet_dice = quiet.add_system<game::dice_system>(ecs::tick_stage::intent);
     busy_dice.set_seed(9);
     quiet_dice.set_seed(9);
     busy.step();

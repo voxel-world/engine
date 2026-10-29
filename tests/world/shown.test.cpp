@@ -138,7 +138,7 @@ TEST_CASE(
     "a node moved on a tick is shown between where it was and where it went", "[world][shown]"
 ) {
     world w;
-    auto& mover    = w.add_system<mover_system>(tick_stage::before_engine);
+    auto& mover    = w.add_system<mover_system>(tick_stage::intent);
     const auto ent = make_node(w);
     w.step();
 
@@ -160,7 +160,7 @@ TEST_CASE(
     "a child turned with its parent stays at its distance between ticks", "[world][shown]"
 ) {
     world w;
-    auto& mover       = w.add_system<mover_system>(tick_stage::before_engine);
+    auto& mover       = w.add_system<mover_system>(tick_stage::intent);
     const auto parent = make_node(w);
     const auto child  = make_node(w);
     w.system<hierarchy_system>().modify(child).set_parent(parent);
@@ -195,7 +195,7 @@ TEST_CASE(
     "a jump longer than the shown step is not smeared", "[world][shown]"
 ) {
     world w;
-    auto& mover    = w.add_system<mover_system>(tick_stage::before_engine);
+    auto& mover    = w.add_system<mover_system>(tick_stage::intent);
     const auto ent = make_node(w);
     w.step();
 
@@ -212,7 +212,7 @@ TEST_CASE(
     "a frame without a tick reports only what it showed", "[world][shown]"
 ) {
     world w;
-    auto& mover      = w.add_system<mover_system>(tick_stage::before_engine);
+    auto& mover      = w.add_system<mover_system>(tick_stage::intent);
     const auto ent   = make_node(w);
     const auto still = make_node(w);
     w.step();
@@ -233,8 +233,8 @@ TEST_CASE(
     "a system showing each frame runs once a frame after the places are shown", "[world][shown][ext]"
 ) {
     world w;
-    auto& mover    = w.add_system<mover_system>(tick_stage::before_engine);
-    auto& watcher  = w.add_system<watcher_system>(tick_stage::before_engine);
+    auto& mover    = w.add_system<mover_system>(tick_stage::intent);
+    auto& watcher  = w.add_system<watcher_system>(tick_stage::intent);
     const auto ent = make_node(w);
     w.step();
     watcher.watch(ent);

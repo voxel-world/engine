@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import :systems.scheduler;
 import :components;
 import :grid;
 import :spatial;
@@ -17,6 +18,7 @@ class world;
 class socket_system final {
 public:
     static constexpr std::string_view system_name = "socket";
+    using observed_components = component_list<socket_component>;
 
     explicit socket_system(world& w);
 

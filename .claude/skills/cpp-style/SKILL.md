@@ -125,21 +125,20 @@ namespace `vw::ecs`, приватные поля + аксессоры, друж�
 vw.world:systems.<name>;`), строка в агрегаторе `systems/systems.cppm`, тело —
 `engine/world/src/systems/<name>_system.cpp` (`module vw.world;` + `import std;`).
 Оба файла добавить в `engine/world/CMakeLists.txt`: `.cppm` в `FILE_SET
-CXX_MODULES`, `.cpp` в `PRIVATE`. Систему включить в кортеж `world::systems` в
-`world.cppm`. Необязательные хуки `on_add<C>`/`on_remove<C>`/`shutdown()`
-подхватываются концептами автоматически.
+CXX_MODULES`, `.cpp` в `PRIVATE`. Систему поставить в её стадию в `world::add_engine_systems_` (`world.cpp`).
+Хуки `on_add<C>`/`on_remove<C>` система объявляет списком `observed_components`,
+`shutdown()` подхватывается концептом.
 
 **Система вне движка (игра, приложение):** тот же класс — `system_name`,
-конструктор от `world&` и своих зависимостей, `update(float32)`, — но в кортеж он
-не входит, а ставится в мир вызовом `world.add_system<S>(ecs::tick_stage::…,
-args...)`. Все вызовы `add_system` модуля лежат в одной функции: порядок строк и
+конструктор от `world&` и своих зависимостей, `update(float32)`, — ставится в мир
+тем же вызовом `world.add_system<S>(ecs::tick_stage::…, args...)`. Все вызовы `add_system` модуля лежат в одной функции: порядок строк и
 есть порядок тика внутри стадии. Хуки объявляются списком `using
 observed_components = ecs::component_list<…>;` плюс шаблонные `on_add<C>` /
 `on_remove<C>`. Компонент такой системы следует тому же рецепту, что и компонент
 движка: приватные поля, дружба с системой-владельцем, запись через её
 модификатор, который зовёт `request_change` или `notify_changed`. Системы
 ставятся до создания сцены. Контракт наборов, стадии и сторож порядка —
-`docs/ENGINE.md#расширение-мира` и `#кто-какой-набор-читает`.
+`docs/ENGINE.md#стадии-тика` и `#кто-какой-набор-читает`.
 
 **Пер-кадровый обход:** `registry::for_each<Cs...>(fn)`, а не `view`: 0,32 мс
 против 0,50 мс на проход по 160 000 сущностей с парой компонентов. Разница —

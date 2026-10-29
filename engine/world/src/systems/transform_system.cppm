@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import :systems.scheduler;
 import :components;
 import :grid;
 import :spatial;
@@ -17,6 +18,7 @@ class world;
 class transform_system final {
 public:
     static constexpr std::string_view system_name = "transform";
+    using observed_components = component_list<transform_component, spatial_component>;
 
     static constexpr float32 longest_shown_step = 4.0F;
 
@@ -24,7 +26,7 @@ public:
 
     auto update(float32 dt) -> void;
     // см. docs/ENGINE.md#положение-для-показа
-    auto show(float32 between) -> void;
+    auto show(float32) -> void;
 
     class transform_modifier {
     public:

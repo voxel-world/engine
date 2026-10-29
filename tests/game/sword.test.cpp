@@ -3749,7 +3749,7 @@ TEST_CASE("the cost of a crowd of fighters with brains", "[.brain_measure]") {
                 whole += took;
                 worst = std::max(worst, took);
                 physics += d.f.world.system<ecs::physics_system>().get_stats().step_ms;
-                for (const auto& timing : d.f.world.get_extension_timings()) {
+                for (const auto& timing : d.f.world.get_system_timings()) {
                     by_system[std::string{timing.name}] += timing.ms;
                     if (timing.name == "brain") {
                         worst_brain = std::max(worst_brain, static_cast<float64>(timing.ms));

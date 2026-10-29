@@ -14,25 +14,18 @@ namespace vw::gfx {
 
 auto debug_window::render_systems_panel() -> void {
     auto& world        = engine_->get_world();
-    const auto& update = world.get_update_stats();
+    const auto timings = world.get_system_timings();
 
-    metric_row("world update", update.total_ms);
+    float32 total_ms = 0.0f;
+    for (const auto& timing : timings) {
+        total_ms += timing.ms;
+    }
+    metric_row("world update", total_ms);
     ImGui::Separator();
 
-    const auto extensions     = world.get_extension_timings();
-    const auto extension_rows = [&](ecs::tick_stage stage) {
-        for (const auto& timing : extensions) {
-            if (timing.stage == stage) {
-                metric_row(timing.name.data(), timing.ms);
-            }
-        }
-    };
-
-    extension_rows(ecs::tick_stage::before_engine);
-
-    for (std::size_t i = 0; i < ecs::world_system_count; ++i) {
-        const auto name = ecs::world_system_names[i];
-        metric_row(name.data(), update.ms[i]);
+    for (const auto& timing : timings) {
+        const auto name = timing.name;
+        metric_row(name.data(), timing.ms);
 
         if (name == ecs::physics_system::system_name) {
             auto& physics_sys = world.system<ecs::physics_system>();
@@ -57,9 +50,6 @@ auto debug_window::render_systems_panel() -> void {
             ImGui::Unindent();
         }
     }
-
-    extension_rows(ecs::tick_stage::after_engine);
-    extension_rows(ecs::tick_stage::shown);
 
     ImGui::Spacing();
     if (ImGui::Button("reset##systems")) {

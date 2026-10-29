@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import :systems.scheduler;
 import :components;
 import :grid;
 import :spatial;
@@ -17,6 +18,7 @@ class world;
 class light_system final {
 public:
     static constexpr std::string_view system_name = "light";
+    using observed_components = component_list<light_component>;
 
     explicit light_system(world& w);
 

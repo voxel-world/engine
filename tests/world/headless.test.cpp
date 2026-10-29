@@ -204,19 +204,13 @@ TEST_CASE("every system reports its own timing", "[world]") {
     world w;
     w.step();
 
-    const auto& stats = w.get_update_stats();
+    const auto timings = w.get_system_timings();
 
-    REQUIRE(world_system_names.size() == world_system_count);
-    for (const auto name : world_system_names) {
-        REQUIRE_FALSE(name.empty());
+    REQUIRE(timings.size() == 15);
+    for (const auto& timing : timings) {
+        REQUIRE_FALSE(timing.name.empty());
+        REQUIRE(timing.ms >= 0.0F);
     }
-
-    float32 sum = 0.0F;
-    for (const auto ms : stats.ms) {
-        REQUIRE(ms >= 0.0F);
-        sum += ms;
-    }
-    REQUIRE(stats.total_ms == Catch::Approx(sum));
 }
 
 TEST_CASE("removing a model is reported as a model change", "[world]") {

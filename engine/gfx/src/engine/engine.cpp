@@ -257,7 +257,7 @@ auto engine::bench_tick_() -> void {
         return;
     }
 
-    recorder_->record(sample_frame_());
+    recorder_->record(sample_frame_(), world_->get_system_timings());
 
     if (recorder_->sample_count() >= bench_.measure_frames) {
         write_bench_report_();
@@ -272,7 +272,6 @@ auto engine::sample_frame_() const -> frame_sample {
         .engine  = stats_,
         .render  = render.timing,
         .grid    = world_->system<ecs::world_grid_system>().get_stats(),
-        .systems = world_->get_update_stats(),
 
         .light_bricks     = render.light_cache.bricks_frame,
         .light_waiting    = render.light_cache.waiting,
@@ -311,7 +310,7 @@ auto engine::trace_tick_() -> void {
     trace_extras_.push_back({
         "jobs_mesh", static_cast<float32>(jobs_->get_lane_stats(job_lane::mesh).queued)
     });
-    for (const auto& timing : world_->get_extension_timings()) {
+    for (const auto& timing : world_->get_system_timings()) {
         trace_extras_.push_back({timing.name, timing.ms});
     }
 

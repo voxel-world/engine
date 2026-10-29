@@ -20,32 +20,8 @@ import vw.physics;
 
 export namespace vw::ecs {
 
-using world_systems = std::tuple< //
-    hierarchy_system, animation_fsm_system,
-    physics_system, transform_system, model_system, spatial_system, lod_system,
-    light_system, socket_system, world_grid_system, animation_system,
-    variant_system, structure_system, collider_system, particle_system
->;
-
-inline constexpr std::size_t world_system_count = std::tuple_size_v<world_systems>;
-
-inline constexpr auto world_system_names = []<std::size_t... Is>(
-    std::index_sequence<Is...>
-) {
-    return std::array<std::string_view, sizeof...(Is)>{
-        std::tuple_element_t<Is, world_systems>::system_name...
-    };
-}(std::make_index_sequence<world_system_count>{});
-
-struct world_update_stats {
-    std::array<float32, world_system_count> ms{};
-    float32 total_ms = 0.0f;
-};
-
 class world final {
 public:
-    using systems = world_systems;
-
     using resources = std::tuple<asset::model_registry, asset::animation_clip_registry, frame_budget>;
 
     class modifier {
@@ -206,18 +182,18 @@ public:
         registry_.for_each<Cs...>(std::forward<Fn>(fn));
     }
 
+    // см. docs/ENGINE.md#стадии-тика
     template <typename S, typename... Args>
-        requires extension_system<S> && (!detail::tuple_has<S, world_systems>) &&
-                 std::constructible_from<S, world&, Args...>
+        requires world_system<S> && std::constructible_from<S, world&, Args...>
     auto add_system(
         tick_stage stage, Args&&... args
     ) -> S& {
         auto owned = std::make_unique<S>(*this, std::forward<Args>(args)...);
         S& added   = *owned;
 
-        install_extension_(
+        scheduler_.add(
             system_id_of<S>(), stage,
-            detail::extension_slot{
+            detail::system_slot{
                 .instance = owned.get(),
                 .update =
                     +[](void* self, float32 dt) { static_cast<S*>(self)->update(dt); },
@@ -237,38 +213,22 @@ public:
 
     template <typename S>
     [[nodiscard]] auto system() -> S& {
-        if constexpr (detail::tuple_has<S, world_systems>) {
-            return std::get<S>(systems_);
-        } else {
-            return *static_cast<S*>(extension_instance_(system_id_of<S>()));
-        }
+        return *static_cast<S*>(scheduler_.instance(system_id_of<S>()));
     }
 
     template <typename S>
     [[nodiscard]] auto system() const -> const S& {
-        if constexpr (detail::tuple_has<S, world_systems>) {
-            return std::get<S>(systems_);
-        } else {
-            return *static_cast<const S*>(extension_instance_(system_id_of<S>()));
-        }
+        return *static_cast<const S*>(scheduler_.instance(system_id_of<S>()));
     }
 
     template <typename S>
     [[nodiscard]] auto try_system() -> S* {
-        if constexpr (detail::tuple_has<S, world_systems>) {
-            return std::addressof(std::get<S>(systems_));
-        } else {
-            return static_cast<S*>(extension_instance_(system_id_of<S>()));
-        }
+        return static_cast<S*>(scheduler_.instance(system_id_of<S>()));
     }
 
     template <typename S>
     [[nodiscard]] auto try_system() const -> const S* {
-        if constexpr (detail::tuple_has<S, world_systems>) {
-            return std::addressof(std::get<S>(systems_));
-        } else {
-            return static_cast<const S*>(extension_instance_(system_id_of<S>()));
-        }
+        return static_cast<const S*>(scheduler_.instance(system_id_of<S>()));
     }
 
     template <typename R>
@@ -309,8 +269,7 @@ public:
         return static_cast<const tick_event_channel<T>&>(*tick_events_[id]).read(cursor);
     }
 
-    [[nodiscard]] auto get_update_stats() const -> const world_update_stats&;
-    [[nodiscard]] auto get_extension_timings() const -> std::span<const extension_timing>;
+    [[nodiscard]] auto get_system_timings() const -> std::span<const system_timing>;
 
 private:
     template <typename S>
@@ -348,8 +307,8 @@ private:
         );
 
         if constexpr (has_on_add<S, C>) {
-            add_extension_hook_(
-                extension_add_hooks_, component_id_of<C>(),
+            add_hook_(
+                on_add_hooks_, component_id_of<C>(),
                 detail::component_hook{
                     .system = std::addressof(observer),
                     .invoke = +[](void* self, entity ent) {
@@ -359,8 +318,8 @@ private:
             );
         }
         if constexpr (has_on_remove<S, C>) {
-            add_extension_hook_(
-                extension_remove_hooks_, component_id_of<C>(),
+            add_hook_(
+                on_remove_hooks_, component_id_of<C>(),
                 detail::component_hook{
                     .system = std::addressof(observer),
                     .invoke = +[](void* self, entity ent) {
@@ -371,13 +330,7 @@ private:
         }
     }
 
-    [[nodiscard]] auto extension_instance_(
-        uint32 system_id
-    ) const -> void* {
-        return system_id < extensions_.size() ? extensions_[system_id].instance : nullptr;
-    }
-
-    static auto invoke_extension_hooks_(
+    static auto invoke_hooks_(
         const detail::component_hook_table& hooks, uint32 component_id, entity ent
     ) -> void {
         if (component_id >= hooks.size()) {
@@ -388,19 +341,13 @@ private:
         }
     }
 
-    auto install_extension_(
-        uint32 system_id, tick_stage stage, const detail::extension_slot& slot
-    ) -> void;
-    auto add_extension_hook_(
+    auto add_engine_systems_() -> void;
+    auto add_hook_(
         detail::component_hook_table& hooks, uint32 component_id, detail::component_hook hook
     ) -> void;
-    auto open_frame_() -> void;
     auto tick_() -> void;
     auto show_(float32 frame_seconds) -> void;
-    auto run_engine_(bool frame_pass, float32 seconds) -> void;
-    auto run_stage_(tick_stage stage, float32 delta_time, std::size_t& timing_index) -> void;
     auto report_late_changes_() -> void;
-    [[nodiscard]] auto change_actor_name_(uint32 actor) const -> std::string_view;
 
     template <typename T>
     auto add_component_(
@@ -409,23 +356,14 @@ private:
         using C = std::remove_cvref_t<T>;
         remember_remove_hook_<C>();
         registry_.add<C>(ent, std::forward<T>(value));
-
-        std::apply(
-            [&](auto&... systems) { (detail::invoke_on_add<C>(systems, ent), ...); },
-            systems_
-        );
-        invoke_extension_hooks_(extension_add_hooks_, component_id_of<C>(), ent);
+        invoke_hooks_(on_add_hooks_, component_id_of<C>(), ent);
     }
 
     template <typename T>
     auto remove_component_(
         entity ent
     ) noexcept -> void {
-        invoke_extension_hooks_(extension_remove_hooks_, component_id_of<T>(), ent);
-        std::apply(
-            [&](auto&... systems) { (detail::invoke_on_remove<T>(systems, ent), ...); },
-            systems_
-        );
+        invoke_hooks_(on_remove_hooks_, component_id_of<T>(), ent);
         registry_.remove<T>(ent);
     }
 
@@ -435,17 +373,8 @@ private:
     ) -> void {
         remember_remove_hook_<T>();
         registry_.batch_add<T>(entities, value);
-
-        std::apply(
-            [&](auto&... systems) {
-                for (auto ent : entities) {
-                    (detail::invoke_on_add<T>(systems, ent), ...);
-                }
-            },
-            systems_
-        );
         for (auto ent : entities) {
-            invoke_extension_hooks_(extension_add_hooks_, component_id_of<T>(), ent);
+            invoke_hooks_(on_add_hooks_, component_id_of<T>(), ent);
         }
     }
 
@@ -454,16 +383,8 @@ private:
         const std::vector<entity>& entities
     ) noexcept -> void {
         for (auto ent : entities) {
-            invoke_extension_hooks_(extension_remove_hooks_, component_id_of<T>(), ent);
+            invoke_hooks_(on_remove_hooks_, component_id_of<T>(), ent);
         }
-        std::apply(
-            [&](auto&... systems) {
-                for (auto ent : entities) {
-                    (detail::invoke_on_remove<T>(systems, ent), ...);
-                }
-            },
-            systems_
-        );
         registry_.batch_remove<T>(entities);
     }
 
@@ -494,7 +415,6 @@ private:
 
     auto forget_tick_events_() -> void;
 
-    world_update_stats update_stats_;
     physics::step_clock clock_;
     float64 elapsed_seconds_ = 0.0;
     bool ticking_            = false;
@@ -503,15 +423,11 @@ private:
 
     ecs::registry registry_;
     resources resources_;
-    systems systems_;
+    system_scheduler scheduler_;
     std::vector<void (*)(world&, entity)> remove_hooks_;
 
-    std::vector<detail::extension_slot> extensions_;
-    std::vector<uint32> extension_order_;
-    std::array<std::vector<uint32>, tick_stage_count> stage_order_;
-    std::vector<extension_timing> extension_timings_;
-    detail::component_hook_table extension_add_hooks_;
-    detail::component_hook_table extension_remove_hooks_;
+    detail::component_hook_table on_add_hooks_;
+    detail::component_hook_table on_remove_hooks_;
     std::size_t reported_late_changes_ = 0;
     std::vector<std::unique_ptr<tick_event_channel_base>> tick_events_;
 };

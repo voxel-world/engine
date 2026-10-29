@@ -57,18 +57,6 @@ constexpr std::array cpu_stages{
     stage_desc{"grid_staged", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.grid.staged_count); }},
 };
 
-template <std::size_t I>
-constexpr auto system_stage_desc() -> stage_desc {
-    return {
-        ecs::world_system_names[I],
-        [](const frame_sample& s) -> float32 { return s.systems.ms[I]; },
-    };
-}
-
-constexpr auto system_stages = []<std::size_t... Is>(std::index_sequence<Is...>) {
-    return std::array<stage_desc, sizeof...(Is)>{system_stage_desc<Is>()...};
-}(std::make_index_sequence<ecs::world_system_count>{});
-
 constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::frame>(),
     gpu_stage_desc<gpu_stage::buffer_upload>(),
@@ -98,8 +86,20 @@ frame_recorder::frame_recorder(
     scratch_.reserve(capacity);
 }
 
-auto frame_recorder::record(const frame_sample& sample) -> void {
+auto frame_recorder::record(
+    const frame_sample& sample, std::span<const ecs::system_timing> systems
+) -> void {
+    if (samples_.empty()) {
+        system_names_.clear();
+        for (const auto& timing : systems) {
+            system_names_.push_back(timing.name);
+        }
+        system_ms_.reserve(samples_.capacity() * system_names_.size());
+    }
     samples_.push_back(sample);
+    for (std::size_t at = 0; at < system_names_.size(); ++at) {
+        system_ms_.push_back(at < systems.size() ? systems[at].ms : 0.0f);
+    }
 }
 
 auto frame_recorder::sample_count() const -> uint32 {
@@ -115,6 +115,26 @@ auto frame_recorder::percentile_of(stage_getter get, float32 quantile) const -> 
     for (const auto& sample : samples_) {
         scratch_.push_back(get(sample));
     }
+    return sorted_percentile_(quantile);
+}
+
+auto frame_recorder::system_percentile_(
+    std::size_t system, float32 quantile
+) const -> float32 {
+    if (samples_.empty()) {
+        return 0.0f;
+    }
+
+    scratch_.clear();
+    for (std::size_t at = 0; at < samples_.size(); ++at) {
+        scratch_.push_back(system_ms_[(at * system_names_.size()) + system]);
+    }
+    return sorted_percentile_(quantile);
+}
+
+auto frame_recorder::sorted_percentile_(
+    float32 quantile
+) const -> float32 {
     std::ranges::sort(scratch_);
 
     const auto count = static_cast<float32>(scratch_.size());
@@ -161,8 +181,16 @@ auto frame_recorder::report() const -> std::string {
     std::format_to(
         sink, "\n{:<21}{:>9}{:>9}{:>9}{:>9}\n", "system (ms)", "p50", "p95", "p99", "max"
     );
-    for (const auto& stage : system_stages) {
-        write_row(stage);
+    for (std::size_t system = 0; system < system_names_.size(); ++system) {
+        std::format_to(
+            sink,
+            "{:<21}{:9.3f}{:9.3f}{:9.3f}{:9.3f}\n",
+            system_names_[system],
+            system_percentile_(system, 0.50f),
+            system_percentile_(system, 0.95f),
+            system_percentile_(system, 0.99f),
+            system_percentile_(system, 1.00f)
+        );
     }
 
     if (!samples_.front().render.gpu.supported) {
@@ -199,7 +227,6 @@ auto write_trace_header(
         line += stage.name;
     };
     std::ranges::for_each(cpu_stages, name);
-    std::ranges::for_each(system_stages, name);
     std::ranges::for_each(trace_counters, name);
     for (const auto& extra : extras) {
         line += ',';
@@ -220,7 +247,6 @@ auto write_trace_row(
         std::format_to(std::back_inserter(line), ",{:.4f}", stage.get(sample));
     };
     std::ranges::for_each(cpu_stages, cell);
-    std::ranges::for_each(system_stages, cell);
     std::ranges::for_each(trace_counters, cell);
     for (const auto& extra : extras) {
         std::format_to(std::back_inserter(line), ",{:.4f}", extra.value);
@@ -305,7 +331,10 @@ auto frame_recorder::write_series(std::ostream& out) const -> void {
         line += stage.name;
     };
     std::ranges::for_each(cpu_stages, name);
-    std::ranges::for_each(system_stages, name);
+    for (const auto system : system_names_) {
+        line += ',';
+        line += system;
+    }
     std::ranges::for_each(counters, name);
     if (timed) {
         std::ranges::for_each(gpu_stages, name);
@@ -320,7 +349,11 @@ auto frame_recorder::write_series(std::ostream& out) const -> void {
             std::format_to(std::back_inserter(line), ",{:.4f}", stage.get(sample));
         };
         std::ranges::for_each(cpu_stages, cell);
-        std::ranges::for_each(system_stages, cell);
+        for (std::size_t system = 0; system < system_names_.size(); ++system) {
+            std::format_to(
+                std::back_inserter(line), ",{:.4f}", system_ms_[(at * system_names_.size()) + system]
+            );
+        }
         std::ranges::for_each(counters, cell);
         if (timed) {
             std::ranges::for_each(gpu_stages, cell);
@@ -350,12 +383,12 @@ auto frame_recorder::collect(gfx::report& out) const -> void {
 
     {
         auto& systems = out.section("systems");
-        for (const auto& stage : system_stages) {
-            auto& row = systems.sub(std::string{stage.name});
-            row.value("p50", static_cast<float64>(percentile_of(stage.get, 0.50f)))
-                .value("p95", static_cast<float64>(percentile_of(stage.get, 0.95f)))
-                .value("p99", static_cast<float64>(percentile_of(stage.get, 0.99f)))
-                .value("max", static_cast<float64>(percentile_of(stage.get, 1.00f)));
+        for (std::size_t system = 0; system < system_names_.size(); ++system) {
+            auto& row = systems.sub(std::string{system_names_[system]});
+            row.value("p50", static_cast<float64>(system_percentile_(system, 0.50f)))
+                .value("p95", static_cast<float64>(system_percentile_(system, 0.95f)))
+                .value("p99", static_cast<float64>(system_percentile_(system, 0.99f)))
+                .value("max", static_cast<float64>(system_percentile_(system, 1.00f)));
         }
     }
 

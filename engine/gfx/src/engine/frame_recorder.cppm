@@ -14,7 +14,6 @@ struct frame_sample {
     engine_stats engine{};
     render_timing_stats render{};
     ecs::world_grid_system_stats grid{};
-    ecs::world_update_stats systems{};
 
     uint32 light_bricks     = 0;
     uint32 light_waiting    = 0;
@@ -72,7 +71,7 @@ class frame_recorder final {
 public:
     explicit frame_recorder(uint32 capacity);
 
-    auto record(const frame_sample& sample) -> void;
+    auto record(const frame_sample& sample, std::span<const ecs::system_timing> systems) -> void;
 
     [[nodiscard]] auto sample_count() const -> uint32;
     [[nodiscard]] auto report() const -> std::string;
@@ -86,8 +85,12 @@ private:
     using stage_getter = auto (*)(const frame_sample&) -> float32;
 
     [[nodiscard]] auto percentile_of(stage_getter get, float32 quantile) const -> float32;
+    [[nodiscard]] auto system_percentile_(std::size_t system, float32 quantile) const -> float32;
+    [[nodiscard]] auto sorted_percentile_(float32 quantile) const -> float32;
 
     std::vector<frame_sample> samples_;
+    std::vector<std::string_view> system_names_;
+    std::vector<float32> system_ms_;
     mutable std::vector<float32> scratch_;
 };
 

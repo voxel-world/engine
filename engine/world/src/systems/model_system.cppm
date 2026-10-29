@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.asset;
 import vw.ecs;
+import :systems.scheduler;
 import :components;
 import :grid;
 import :spatial;
@@ -18,6 +19,7 @@ class world;
 class model_system {
 public:
     static constexpr std::string_view system_name = "model";
+    using observed_components = component_list<model_component>;
 
     explicit model_system(world& w);
 

@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.asset;
 import vw.ecs;
+import :systems.scheduler;
 import :components;
 import :grid;
 import :spatial;
@@ -38,6 +39,7 @@ struct world_grid_system_stats {
 class world_grid_system {
 public:
     static constexpr std::string_view system_name = "world_grid";
+    using observed_components = component_list<fixture_component>;
 
     explicit world_grid_system(world& w);
     ~world_grid_system();

@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import :systems.scheduler;
 import vw.physics;
 import :components;
 import :grid;
@@ -24,6 +25,7 @@ struct voxel_ray_hit {
 class spatial_system {
 public:
     static constexpr std::string_view system_name = "spatial";
+    using observed_components = component_list<spatial_component>;
 
     explicit spatial_system(world& w);
 

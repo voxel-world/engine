@@ -221,8 +221,9 @@ auto transform_system::settle_(
 }
 
 // см. docs/ENGINE.md#положение-для-показа
-auto transform_system::show(float32 between) -> void {
-    auto& reg         = world_->registry();
+auto transform_system::show(float32) -> void {
+    const float32 between = world_->into_tick();
+    auto& reg             = world_->registry();
     const uint64 tick = world_->tick_count();
 
     shown_queue_.clear();

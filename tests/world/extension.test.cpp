@@ -87,6 +87,20 @@ private:
     std::size_t moved_this_tick_ = 0;
 };
 
+class staged_system final {
+public:
+    static constexpr std::string_view system_name = "staged";
+
+    staged_system(world&, tick_journal& journal) : journal_{&journal} {}
+
+    auto update(float32) -> void {
+        journal_->ticks.push_back(system_name);
+    }
+
+private:
+    tick_journal* journal_;
+};
+
 class charge_system final {
 public:
     static constexpr std::string_view system_name = "charge";
@@ -188,9 +202,9 @@ TEST_CASE("added systems tick around the engine in the order they were added", "
     tick_journal journal;
     world w;
 
-    auto& after  = w.add_system<after_system>(tick_stage::after_engine, journal);
-    auto& first  = w.add_system<first_before_system>(tick_stage::before_engine, journal);
-    auto& second = w.add_system<second_before_system>(tick_stage::before_engine, journal);
+    auto& after  = w.add_system<after_system>(tick_stage::react, journal);
+    auto& first  = w.add_system<first_before_system>(tick_stage::intent, journal);
+    auto& second = w.add_system<second_before_system>(tick_stage::intent, journal);
     static_cast<void>(first);
 
     const auto ent = w.create().with<transform_component>().get_entity();
@@ -214,7 +228,7 @@ TEST_CASE("an added system is reachable by its type", "[world][ext]") {
     REQUIRE(w.try_system<after_system>() == nullptr);
     REQUIRE(w.try_system<transform_system>() == &w.system<transform_system>());
 
-    auto& added = w.add_system<after_system>(tick_stage::after_engine, journal);
+    auto& added = w.add_system<after_system>(tick_stage::react, journal);
 
     REQUIRE(&w.system<after_system>() == &added);
     REQUIRE(w.try_system<after_system>() == &added);
@@ -225,20 +239,20 @@ TEST_CASE("a system cannot be added to the same world twice", "[world][ext]") {
     tick_journal journal;
     world w;
 
-    w.add_system<after_system>(tick_stage::after_engine, journal);
+    w.add_system<after_system>(tick_stage::react, journal);
     REQUIRE_THROWS_AS(
-        w.add_system<after_system>(tick_stage::before_engine, journal), std::logic_error
+        w.add_system<after_system>(tick_stage::intent, journal), std::logic_error
     );
 
     world other;
-    REQUIRE_NOTHROW(other.add_system<after_system>(tick_stage::after_engine, journal));
+    REQUIRE_NOTHROW(other.add_system<after_system>(tick_stage::react, journal));
 }
 
 TEST_CASE("an added system hears its components come and go", "[world][ext]") {
     tick_journal journal;
     {
         world w;
-        auto& charges = w.add_system<charge_system>(tick_stage::after_engine, journal);
+        auto& charges = w.add_system<charge_system>(tick_stage::react, journal);
 
         const auto kept    = w.create().with<charge_component>().get_entity();
         const auto dropped = w.create().with<charge_component>().get_entity();
@@ -274,13 +288,13 @@ TEST_CASE("an observing system must be added before its component is in use", "[
     world w;
     static_cast<void>(w.create().with<heat_component>().get_entity());
 
-    REQUIRE_THROWS_AS(w.add_system<heat_system>(tick_stage::after_engine), std::logic_error);
+    REQUIRE_THROWS_AS(w.add_system<heat_system>(tick_stage::react), std::logic_error);
 }
 
 TEST_CASE("a change is seen in the same tick by a system that runs later", "[world][ext]") {
     world w;
-    auto& writer = w.add_system<charge_writer_system>(tick_stage::before_engine);
-    auto& reader = w.add_system<charge_reader_system>(tick_stage::after_engine);
+    auto& writer = w.add_system<charge_writer_system>(tick_stage::intent);
+    auto& reader = w.add_system<charge_reader_system>(tick_stage::react);
 
     const auto ent = w.create().with<charge_component>().get_entity();
     writer.aim(ent);
@@ -298,8 +312,8 @@ TEST_CASE("a change is seen in the same tick by a system that runs later", "[wor
 
 TEST_CASE("a reader that runs before the writer is reported", "[world][ext]") {
     world w;
-    auto& reader = w.add_system<charge_reader_system>(tick_stage::before_engine);
-    auto& writer = w.add_system<charge_writer_system>(tick_stage::after_engine);
+    auto& reader = w.add_system<charge_reader_system>(tick_stage::intent);
+    auto& writer = w.add_system<charge_writer_system>(tick_stage::react);
 
     const auto ent = w.create().with<charge_component>().get_entity();
     writer.aim(ent);
@@ -319,25 +333,44 @@ TEST_CASE("added systems report their timing in tick order", "[world][ext]") {
     tick_journal journal;
     world w;
 
-    w.add_system<after_system>(tick_stage::after_engine, journal);
-    w.add_system<first_before_system>(tick_stage::before_engine, journal);
+    w.add_system<after_system>(tick_stage::react, journal);
+    w.add_system<first_before_system>(tick_stage::intent, journal);
     w.step();
 
-    const auto timings = w.get_extension_timings();
-    REQUIRE(timings.size() == 2);
-    REQUIRE(timings[0].name == "first_before");
-    REQUIRE(timings[0].stage == tick_stage::before_engine);
-    REQUIRE(timings[1].name == "after");
-    REQUIRE(timings[1].stage == tick_stage::after_engine);
+    const auto timings = w.get_system_timings();
+    const auto at      = [&](std::string_view name) -> std::ptrdiff_t {
+        return std::ranges::find(timings, name, &system_timing::name) - timings.begin();
+    };
 
-    const auto& stats = w.get_update_stats();
-    float32 sum       = 0.0F;
-    for (const auto ms : stats.ms) {
-        sum += ms;
-    }
+    REQUIRE(at("first_before") < at("physics"));
+    REQUIRE(at("physics") < at("after"));
+    REQUIRE(at("after") < at("particle"));
+    REQUIRE(timings[at("first_before")].stage == tick_stage::intent);
+    REQUIRE(timings[at("after")].stage == tick_stage::react);
     for (const auto& timing : timings) {
         REQUIRE(timing.ms >= 0.0F);
-        sum += timing.ms;
     }
-    REQUIRE(stats.total_ms == Catch::Approx(sum));
+}
+
+TEST_CASE("a system joins any stage, engine systems included", "[world][ext]") {
+    tick_journal journal;
+    world w;
+
+    w.add_system<after_system>(tick_stage::react, journal);
+    w.add_system<staged_system>(tick_stage::post_physics, journal);
+    w.add_system<first_before_system>(tick_stage::intent, journal);
+    w.step();
+
+    REQUIRE(journal.ticks == std::vector<std::string_view>{"first_before", "staged", "after"});
+
+    const auto timings = w.get_system_timings();
+    const auto at      = [&](std::string_view name) -> std::ptrdiff_t {
+        return std::ranges::find(timings, name, &system_timing::name) - timings.begin();
+    };
+    REQUIRE(at("physics") < at("staged"));
+    REQUIRE(at("staged") < at("transform"));
+    REQUIRE(timings[at("staged")].stage == tick_stage::post_physics);
+    REQUIRE(timings[at("physics")].stage == tick_stage::simulate);
+    REQUIRE(timings[at("transform")].stage == tick_stage::pose);
+    REQUIRE(timings[at("world_grid")].stage == tick_stage::stream);
 }

@@ -120,7 +120,7 @@ auto trace_at(
     float32 frame_seconds
 ) -> std::vector<vec3f> {
     duelist d;
-    auto& trace = d.world.add_system<tick_trace_system>(ecs::tick_stage::after_engine);
+    auto& trace = d.world.add_system<tick_trace_system>(ecs::tick_stage::react);
     const game::fighter_view fighter{d.world, d.player};
     trace.watch(d.player);
     trace.watch(fighter.rig().get_pose());
@@ -155,8 +155,8 @@ auto charge_at(
     duelist d;
     auto& control = d.world.system<game::control_system>();
     control.control_locally(ecs::invalid_entity);
-    auto& holds  = d.world.add_system<hold_trace_system>(ecs::tick_stage::after_engine);
-    auto& places = d.world.add_system<tick_trace_system>(ecs::tick_stage::after_engine);
+    auto& holds  = d.world.add_system<hold_trace_system>(ecs::tick_stage::react);
+    auto& places = d.world.add_system<tick_trace_system>(ecs::tick_stage::react);
     const game::fighter_view fighter{d.world, d.player};
     holds.watch(d.player);
     places.watch(d.player);

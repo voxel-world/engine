@@ -70,7 +70,7 @@ auto ticks_of(std::span<const ring_event> events) -> std::vector<uint64> {
 // см. docs/ENGINE.md#события-тика
 TEST_CASE("a reader once a frame gets each tick's events once, however many ticks the frame holds", "[world][tick_events]") {
     world w;
-    w.add_system<ringer_system>(tick_stage::after_engine);
+    w.add_system<ringer_system>(tick_stage::react);
     tick_event_cursor frame;
 
     w.update(2.0F / 60.0F + 0.001F);
@@ -85,8 +85,8 @@ TEST_CASE("a reader once a frame gets each tick's events once, however many tick
 
 TEST_CASE("a reader running before the writer in the tick hears it on the next tick, and nothing is lost", "[world][tick_events]") {
     world w;
-    auto& early = w.add_system<listener_system>(tick_stage::before_engine);
-    w.add_system<ringer_system>(tick_stage::before_engine);
+    auto& early = w.add_system<listener_system>(tick_stage::intent);
+    w.add_system<ringer_system>(tick_stage::intent);
 
     for (int32 tick = 0; tick < 4; ++tick) {
         w.step();
@@ -100,7 +100,7 @@ TEST_CASE("a reader running before the writer in the tick hears it on the next t
 
 TEST_CASE("two cursors read one channel each on its own", "[world][tick_events]") {
     world w;
-    w.add_system<ringer_system>(tick_stage::after_engine);
+    w.add_system<ringer_system>(tick_stage::react);
     tick_event_cursor first;
     tick_event_cursor second;
 
@@ -131,7 +131,7 @@ TEST_CASE("an event posted between ticks belongs to the next tick and is kept as
 
 TEST_CASE("a channel forgets an event a second after its tick", "[world][tick_events]") {
     world w;
-    w.add_system<ringer_system>(tick_stage::after_engine);
+    w.add_system<ringer_system>(tick_stage::react);
     tick_event_cursor late;
 
     for (uint64 tick = 0; tick < tick_event_kept_ticks + 5; ++tick) {

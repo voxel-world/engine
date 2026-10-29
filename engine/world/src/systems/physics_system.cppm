@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import :systems.scheduler;
 import vw.physics;
 import :components;
 import :grid;
@@ -24,6 +25,7 @@ struct physics_stats {
 class physics_system final {
 public:
     static constexpr std::string_view system_name = "physics";
+    using observed_components = component_list<collider_component>;
 
     static constexpr float32 fixed_dt               = physics::step_clock::step_seconds;
     static constexpr int32 simulation_columns       = 8;

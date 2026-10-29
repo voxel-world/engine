@@ -458,7 +458,7 @@ auto battle_at(
         w.system<game::brain_system>().grant(foe);
     }
 
-    auto& trace = w.add_system<battle_trace_system>(ecs::tick_stage::after_engine);
+    auto& trace = w.add_system<battle_trace_system>(ecs::tick_stage::react);
     const std::array watched{hero, foes[0], foes[1]};
     trace.watch(watched, battle_ticks);
 
@@ -630,7 +630,7 @@ TEST_CASE("skeletons waiting for a turn go for another fighter that has one free
         stand_facing(w, skeletons[at], {x, 110.0F}, {0.0F, 0.0F, -1.0F});
         w.system<game::brain_system>().grant(skeletons[at]);
     }
-    auto& turns = w.add_system<turn_watch_system>(ecs::tick_stage::after_engine);
+    auto& turns = w.add_system<turn_watch_system>(ecs::tick_stage::react);
 
     for (int32 tick = 0; tick < 30; ++tick) {
         w.step();
@@ -950,7 +950,7 @@ auto skilled_fight(
         .melee         = {.charges_heavy = !archer},
         .skills        = archer ? classes_of_game().get(class_named("archer")).brain.skills : classes_of_game().get(class_named("warrior")).brain.skills,
     });
-    w.add_system<skill_watch_system>(ecs::tick_stage::after_engine).watch(hero);
+    w.add_system<skill_watch_system>(ecs::tick_stage::react).watch(hero);
 
     for (const vec2f& at : foes) {
         const auto skeleton = fighters.spawn(game::skeleton_recipe);
@@ -1057,7 +1057,7 @@ TEST_CASE("a warrior brain strikes and charges only once turned to its target", 
     brains.grant(hero, {
         .behavior = game::brain_behavior::melee, .melee = {.charges_heavy = true}, .skills = classes_of_game().get(class_named("warrior")).brain.skills,
     });
-    auto& watch = w.add_system<aim_watch_system>(ecs::tick_stage::after_engine);
+    auto& watch = w.add_system<aim_watch_system>(ecs::tick_stage::react);
     watch.watch(hero);
     for (const vec2f& at : {vec2f{-80.0F, 160.0F}, vec2f{80.0F, 200.0F}, vec2f{0.0F, 260.0F}}) {
         const auto skeleton = fighters.spawn(game::skeleton_recipe);
@@ -1270,7 +1270,7 @@ TEST_CASE("five against five fight it out, and no fighter is struck by more than
         stand_facing(w, theirs[at], {x, 100.0F + back}, {0.0F, 0.0F, -1.0F});
         brains.grant(theirs[at], {.behavior = behavior});
     }
-    auto& turns = w.add_system<turn_watch_system>(ecs::tick_stage::after_engine);
+    auto& turns = w.add_system<turn_watch_system>(ecs::tick_stage::react);
 
     int32 ticks = 0;
     for (; ticks < 60 * 90 && alive(w, ours) > 0 && alive(w, theirs) > 0; ++ticks) {

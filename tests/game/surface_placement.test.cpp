@@ -75,8 +75,13 @@ TEST_CASE("the game installs its systems into a world", "[game]") {
     REQUIRE(w.try_system<game::fighter_system>() != nullptr);
     REQUIRE(w.try_system<game::projectile_system>() != nullptr);
 
-    const auto timings = w.get_extension_timings();
-    const std::array<std::string_view, 36> in_tick_order{
+    std::vector<std::string_view> game_order;
+    for (const auto& timing : w.get_system_timings()) {
+        if (timing.stage == ecs::tick_stage::intent || timing.stage == ecs::tick_stage::react) {
+            game_order.push_back(timing.name);
+        }
+    }
+    const std::array<std::string_view, 35> in_tick_order{
         "dice", "surface_place", "brain", "control", "effects", "class_ability", "humanoid_reaction", "body_orders", "dodge", "stamina", "bow_moves",  "sword_moves",
         "shield_moves",  "unarmed_moves", "humanoid", "body_drive", "body_air", "body_pose", "locomotion", "equipment", "fighter", "items", "outfit", "interaction", "ground_items", "chests", "loot_drop", "arrow_recovery", "body_push", "strike",
         "projectile",
@@ -84,13 +89,8 @@ TEST_CASE("the game installs its systems into a world", "[game]") {
         "impact",
         "resource",
         "vfx",
-        "control",
     };
-    REQUIRE(timings.size() == in_tick_order.size());
-    REQUIRE(timings.back().stage == ecs::tick_stage::shown);
-    for (std::size_t at = 0; at < in_tick_order.size(); ++at) {
-        REQUIRE(timings[at].name == in_tick_order[at]);
-    }
+    REQUIRE(std::ranges::equal(game_order, in_tick_order));
 }
 
 TEST_CASE("an entity waits for the ground when there is no terrain yet", "[game][spawn]") {
