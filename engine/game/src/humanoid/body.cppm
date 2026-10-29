@@ -392,6 +392,10 @@ struct body_pose_component final {
     std::array<planted_foot, 2> feet{};
     uint32 turn_steps     = 0;
     bool pushed_with_left = true;
+    vec3f model_followed{0.0f, 0.0f, 0.0f};
+    float32 model_height    = 0.0f;
+    float32 model_lift      = 0.0f;
+    bool model_height_known = false;
 };
 
 [[nodiscard]] auto heading_of(const input_frame& frame) -> control_heading;
@@ -528,6 +532,7 @@ private:
     auto swing_legs_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
     auto plant_feet_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
     auto turn_head_(ecs::entity ent, const vec3f& look, float32 delta_time) const -> void;
+    auto ease_model_(ecs::entity ent, body_pose_component& state, bool dead, float32 delta_time) const -> float32;
     auto pace_steps_(ecs::entity ent) const -> void;
 
     ecs::world* world_;

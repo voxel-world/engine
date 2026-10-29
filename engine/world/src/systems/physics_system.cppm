@@ -88,9 +88,6 @@ public:
         auto set_wish_velocity(const vec3f& planar) -> rigid_body_modifier&;
         auto launch(float32 vertical_speed) -> rigid_body_modifier&;
         auto set_ground_friction(float32 slowing_per_second) -> rigid_body_modifier&;
-        auto soften_descent(
-            entity model, float32 seconds, float32 seconds_in_the_air, float32 lift_limit
-        ) -> rigid_body_modifier&;
 
     private:
         friend class physics_system;
@@ -118,7 +115,6 @@ private:
         vec3f half;
     };
 
-    auto ease_model_descent_(float32 seconds_passed) -> void;
 
     [[nodiscard]] auto rests_on_body_(
         entity ent, const vec3f& position, const vec3f& half_extents, const vec3f& offset

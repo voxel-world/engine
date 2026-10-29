@@ -542,7 +542,7 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
     ImGui::Text(
         "Landings: soft %u, hard %u, model above the body %.1f%s", fighter.locomotion().get_soft_landings(),
         fighter.locomotion().get_hard_landings(),
-        world.get<ecs::rigid_body_component>(player).get_model_lift(),
+        fighter.pose().model_lift,
         fighter.status().is_body_locked() ? ", LOCKED" : ""
     );
     ImGui::Text(

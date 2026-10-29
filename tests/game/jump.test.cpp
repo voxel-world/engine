@@ -1468,7 +1468,7 @@ TEST_CASE("the body that stops before a step comes back down", "[game][walker]")
 
 TEST_CASE("over teeth the model dips less than the body and never below it", "[game][walker]") {
     riding_track track{[](int32 along) { return along >= 4 && (along / 2) % 2 == 0 ? 1 : 0; }};
-    const auto& fighter = track.g.world.get<ecs::rigid_body_component>(track.g.player);
+    const auto& fighter = track.g.world.get<game::body_pose_component>(track.g.player);
 
     float32 body_low   = std::numeric_limits<float32>::max();
     float32 body_high  = std::numeric_limits<float32>::lowest();
@@ -1478,15 +1478,15 @@ TEST_CASE("over teeth the model dips less than the body and never below it", "[g
     track.mapper().key(keys::W, true);
     for (int32 tick = 0; tick < 600 && track.gone() < 20.0F; ++tick) {
         track.g.tick();
-        REQUIRE(fighter.get_model_lift() >= 0.0F);
+        REQUIRE(fighter.model_lift >= 0.0F);
         if (track.gone() < 7.0F) {
             continue;
         }
         const float32 body = track.at().y;
         body_low   = std::min(body_low, body);
         body_high  = std::max(body_high, body);
-        model_low  = std::min(model_low, body + fighter.get_model_lift());
-        model_high = std::max(model_high, body + fighter.get_model_lift());
+        model_low  = std::min(model_low, body + fighter.model_lift);
+        model_high = std::max(model_high, body + fighter.model_lift);
     }
 
     REQUIRE(body_high - body_low > 0.5F * track.voxel);
@@ -1498,10 +1498,10 @@ TEST_CASE("falling from a jump the model comes down smoothly at any frame rate",
     grounded_world g{tick, game_units_per_voxel};
     REQUIRE(g.settle());
 
-    const auto& fighter = g.world.get<ecs::rigid_body_component>(g.player);
+    const auto& fighter = g.world.get<game::body_pose_component>(g.player);
     const auto drawn    = [&] {
         return g.world.get<ecs::transform_component>(g.player).get_shown_position().y +
-               fighter.get_model_lift();
+               fighter.model_lift;
     };
 
     g.press_jump();

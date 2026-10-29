@@ -50,7 +50,6 @@ auto physics_system::update(
 
     step(delta_time);
     ++stats_.step_count;
-    ease_model_descent_(delta_time);
 
     stats_.step_ms = std::chrono::duration<float32>(clock::now() - step_start).count() * 1000.0f;
 }
@@ -653,53 +652,6 @@ auto physics_system::rests_on_body_(
     return false;
 }
 
-// см. docs/ENGINE.md#модель-опускается-мягче-тела
-auto physics_system::ease_model_descent_(float32 seconds_passed) -> void {
-    auto& reg        = world_->registry();
-    auto& transforms = world_->system<transform_system>();
-    const auto voxel = static_cast<float32>(
-        world_->system<world_grid_system>().grid()->world_units_per_voxel()
-    );
-    const float32 longest = transform_system::longest_shown_step * voxel;
-
-    for (auto [ent, rb, tc] : reg.view<rigid_body_component, transform_component>()) {
-        const vec3f back = rb.stepped_from_ - rb.stepped_to_;
-
-        const bool moved_by_hand = tc.get_position() != rb.stepped_to_;
-        const bool too_far       = math::dot(back, back) > longest * longest;
-        const bool held          = moved_by_hand || too_far || rb.frozen_;
-
-        float32 lift = 0.0f;
-        if (rb.model_sink_seconds_ > 0.0f &&
-            reg.try_get<transform_component>(rb.model_node_) != nullptr) {
-            const float32 shown = tc.get_position().y;
-            if (!rb.model_height_known_ || held) {
-                rb.model_height_       = shown;
-                rb.model_height_known_ = true;
-            } else {
-                const float32 seconds =
-                    rb.grounded_ ? rb.model_sink_seconds_ : rb.model_air_sink_seconds_;
-                const float32 closer =
-                    seconds > 0.0f ? 1.0f - std::exp(-seconds_passed / seconds) : 1.0f;
-                rb.model_height_ += (shown - rb.model_height_) * closer;
-                rb.model_height_ =
-                    std::clamp(rb.model_height_, shown, shown + rb.model_lift_limit_);
-            }
-            lift = rb.model_height_ - shown;
-        } else {
-            rb.model_height_known_ = false;
-        }
-        if (lift != rb.model_lift_) {
-            if (auto* follower = reg.try_get<transform_component>(rb.model_node_)) {
-                const vec3f at = follower->get_position();
-                transforms.modify(rb.model_node_)
-                    .set_position({at.x, at.y + (lift - rb.model_lift_), at.z});
-            }
-            rb.model_lift_ = lift;
-        }
-    }
-}
-
 auto physics_system::are_chunks_loaded(
     const vec3f& position, const vec3f& extents
 ) const -> bool {
@@ -752,21 +704,6 @@ auto physics_system::rigid_body_modifier::set_velocity(
     }
     auto& comp = reg.get<rigid_body_component>(entity_);
     comp.velocity_ = vel;
-    return *this;
-}
-
-auto physics_system::rigid_body_modifier::soften_descent(
-    entity model, float32 seconds, float32 seconds_in_the_air, float32 lift_limit
-) -> rigid_body_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<rigid_body_component>(entity_)) {
-        return *this;
-    }
-    auto& comp = reg.get<rigid_body_component>(entity_);
-    comp.model_node_             = model;
-    comp.model_sink_seconds_     = std::max(seconds, 0.0f);
-    comp.model_air_sink_seconds_ = std::max(seconds_in_the_air, 0.0f);
-    comp.model_lift_limit_       = std::max(lift_limit, 0.0f);
     return *this;
 }
 

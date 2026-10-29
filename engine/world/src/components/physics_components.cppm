@@ -21,10 +21,6 @@ class transform_system;
 class world_grid_system;
 
 struct rigid_body_component final {
-    [[nodiscard]] auto get_model_lift() const -> float32 {
-        return model_lift_;
-    }
-
     [[nodiscard]] auto get_ride_probe() const -> const physics::ride_probe& {
         return ride_probe_;
     }
@@ -82,13 +78,6 @@ private:
     vec3f stepped_from_{0.0F, 0.0F, 0.0F};
     vec3f stepped_to_{0.0F, 0.0F, 0.0F};
     physics::ride_probe ride_probe_{};
-    float32 model_sink_seconds_     = 0.0F;
-    float32 model_air_sink_seconds_ = 0.0F;
-    float32 model_lift_limit_       = 0.0F;
-    float32 model_height_           = 0.0F;
-    float32 model_lift_             = 0.0F;
-    bool model_height_known_        = false;
-    entity model_node_{};
 };
 
 // см. docs/physics-plan.md#3-решатель-без-вращения

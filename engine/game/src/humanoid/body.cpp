@@ -542,12 +542,7 @@ auto body_pose_system::lean_(
         : 1.0f;
     auto pose = world_->system<ecs::transform_system>().modify(posed);
 
-    // см. docs/ENGINE.md#модель-опускается-мягче-тела
-    world_->system<ecs::physics_system>().modify(ent).soften_descent(
-        posed, dead ? 0.0f : tuning_.model_sink_seconds, tuning_.model_air_sink_seconds,
-        tuning_.model_lift_limit
-    );
-    const float32 model_lift = world_->get<ecs::rigid_body_component>(ent).get_model_lift();
+    const float32 model_lift = ease_model_(ent, state, dead, delta_time);
     const auto& orders       = world_->get<body_orders_component>(ent);
 
     if (orders.tumble) {
@@ -569,6 +564,42 @@ auto body_pose_system::lean_(
         )
     );
     pose.set_position({0.0f, orders.lift + model_lift, 0.0f});
+}
+
+// см. docs/ENGINE.md#модель-опускается-мягче-тела
+auto body_pose_system::ease_model_(
+    ecs::entity ent, body_pose_component& state, bool dead, float32 delta_time
+) const -> float32 {
+    const auto* body = world_->try_get<ecs::rigid_body_component>(ent);
+    const auto* grid = world_->system<ecs::world_grid_system>().grid();
+    if (body == nullptr || grid == nullptr) {
+        state.model_height_known = false;
+        state.model_lift         = 0.0f;
+        return 0.0f;
+    }
+    const vec3f at        = world_->get<ecs::transform_component>(ent).get_position();
+    const float32 longest =
+        ecs::transform_system::longest_shown_step * static_cast<float32>(grid->world_units_per_voxel());
+    const vec3f moved     = at - state.model_followed;
+    const bool held       = math::dot(moved, moved) > longest * longest || body->is_frozen();
+    state.model_followed  = at;
+
+    if (dead || tuning_.model_sink_seconds <= 0.0f) {
+        state.model_height_known = false;
+        state.model_lift         = 0.0f;
+        return 0.0f;
+    }
+    if (!state.model_height_known || held) {
+        state.model_height       = at.y;
+        state.model_height_known = true;
+    } else {
+        const float32 seconds = body->is_grounded() ? tuning_.model_sink_seconds : tuning_.model_air_sink_seconds;
+        const float32 closer  = seconds > 0.0f ? 1.0f - std::exp(-delta_time / seconds) : 1.0f;
+        state.model_height += (at.y - state.model_height) * closer;
+        state.model_height = std::clamp(state.model_height, at.y, at.y + tuning_.model_lift_limit);
+    }
+    state.model_lift = state.model_height - at.y;
+    return state.model_lift;
 }
 
 auto body_drive_system::keep_watch(
