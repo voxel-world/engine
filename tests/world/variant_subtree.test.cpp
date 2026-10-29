@@ -112,7 +112,7 @@ TEST_CASE("a subtree candidate hangs under the node", "[variant]") {
     const auto content = slot.content.front();
     REQUIRE(fx.w.has<slot_content_component>(content));
     REQUIRE(fx.w.get<slot_content_component>(content).owner == head);
-    REQUIRE(fx.w.get<hierarchy_component>(content).get_parent() == head);
+    REQUIRE(fx.w.get<hierarchy_component>(content).parent == head);
     REQUIRE(fx.w.has<socket_component>(content));
 }
 

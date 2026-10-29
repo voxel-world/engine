@@ -28,7 +28,7 @@ constexpr std::string_view target_tag = "anim_target";
         }
 
         const std::vector<ecs::entity> children =
-            world.get<ecs::hierarchy_component>(ent).get_children();
+            world.get<ecs::hierarchy_component>(ent).children;
         found.insert(found.end(), children.begin(), children.end());
     }
 
@@ -113,7 +113,7 @@ auto duplicate_entity_operation::execute() -> void {
 
         copied_node node{
             .name      = renamed->second,
-            .placement = world.get<ecs::transform_component>(original).get_transform(),
+            .placement = world.get<ecs::transform_component>(original),
             .volume    = {},
             .sockets   = {},
         };
@@ -175,7 +175,7 @@ auto duplicate_entity_operation::execute() -> void {
         }
         const ecs::entity ent = found->second;
 
-        transform_sys.modify(ent).set_transform(node.placement);
+        world.edit<ecs::transform_component>(ent) = node.placement;
         if (world.has<ecs::animation_target_component>(ent)) {
             world.edit<ecs::animation_target_component>(ent).rest = 
                 node.placement
@@ -205,7 +205,7 @@ auto duplicate_entity_operation::execute() -> void {
 
     const auto top = made.name_to_entity.find(copied.root_name);
     if (top != made.name_to_entity.end()) {
-        world.system<ecs::hierarchy_system>().modify(top->second).set_parent(parent->second);
+        world.system<ecs::hierarchy_system>().set_parent(top->second, parent->second);
     }
 
     made_names_.clear();

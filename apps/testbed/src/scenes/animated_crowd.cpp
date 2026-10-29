@@ -164,11 +164,11 @@ auto animated_crowd_scene::spawn_bone_chain_(
                              .with<ecs::animation_target_component>()
                              .get_entity();
 
-        hierarchy_sys.modify(ent).set_parent(parent);
+        hierarchy_sys.set_parent(ent, parent);
 
         transform rest;
         rest.set_position({0.0f, bone_spacing, 0.0f});
-        transform_sys.modify(ent).set_transform(rest);
+        world.edit<ecs::transform_component>(ent) = rest;
 
         auto& target = world.edit<ecs::animation_target_component>(ent);
         target.name = std::format("bone_{}", bone);
@@ -228,7 +228,7 @@ auto animated_crowd_scene::spawn_() -> void {
                               .with(ecs::blob_shadow_component{8.0f, 20.0f, 0.55f})
                               .get_entity();
 
-        transform_sys.modify(root).set_position({x, ground_at_(x, z) + drop_height, z});
+        world.edit<ecs::transform_component>(root).set_position({x, ground_at_(x, z) + drop_height, z});
         world.system<ecs::collider_system>().modify(root).set_body(
             collider_extents, {0.0f, collider_extents.y * 0.5f, 0.0f}
         );
@@ -245,11 +245,11 @@ auto animated_crowd_scene::spawn_() -> void {
                                  .with<ecs::animation_target_component>()
                                  .get_entity();
 
-            hierarchy_sys.modify(ent).set_parent(root);
+            hierarchy_sys.set_parent(ent, root);
 
             transform rest;
             rest.set_position(parts[part].rest);
-            transform_sys.modify(ent).set_transform(rest);
+            world.edit<ecs::transform_component>(ent) = rest;
             model_sys.modify(ent).set_model(models[part]);
 
             auto& target = world.edit<ecs::animation_target_component>(ent);

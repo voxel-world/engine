@@ -37,11 +37,9 @@ auto register_transform(component_registry& codecs) -> void {
             return;
         }
 
-        in.target.system<transform_system>()
-            .modify(in.ent)
-            .set_position(vec3f{values[0], values[1], values[2]})
-            .set_rotation_euler(vec3f{values[3], values[4], values[5]})
-            .set_scale(vec3f{values[6], values[7], values[8]});
+        in.target.edit<ecs::transform_component>(in.ent).set_position(vec3f{values[0], values[1], values[2]});
+        in.target.edit<ecs::transform_component>(in.ent).set_rotation_euler(vec3f{values[3], values[4], values[5]});
+        in.target.edit<ecs::transform_component>(in.ent).set_scale(vec3f{values[6], values[7], values[8]});
     };
 
     codec.write = [](const component_write& out) {
@@ -104,7 +102,7 @@ auto register_anim_target(component_registry& codecs) -> void {
         target_mod.name = in.tags.front()->value;
 
         if (in.target.has<transform_component>(in.ent)) {
-            target_mod.rest = in.target.get<transform_component>(in.ent).get_transform();
+            target_mod.rest = in.target.get<transform_component>(in.ent);
         }
     };
 

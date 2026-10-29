@@ -226,16 +226,16 @@ auto gizmo::build_frame_(
     }
 
     const auto pivot = target_ == gizmo_target::fragment
-                           ? state_->paste.base_matrix(tc.get_world_matrix()) *
+                           ? state_->paste.base_matrix(ecs::world_matrix_of(world, ent)) *
                                  state_->paste.centre()
-                           : tc.get_world_matrix() * vec3f{0.0F, 0.0F, 0.0F};
+                           : ecs::world_matrix_of(world, ent) * vec3f{0.0F, 0.0F, 0.0F};
 
     frame fr;
     fr.pivot = pivot;
     fr.axes  = {axis_x, axis_y, axis_z};
 
     if (target_ != gizmo_target::node) {
-        const auto& node_matrix = tc.get_world_matrix();
+        const auto& node_matrix = ecs::world_matrix_of(world, ent);
         const auto base         = node_matrix * vec3f{0.0F, 0.0F, 0.0F};
         for (std::size_t i = 0; i < fr.axes.size(); ++i) {
             const auto tip = node_matrix * fr.axes[i];
@@ -244,9 +244,9 @@ auto gizmo::build_frame_(
     }
 
     if (target_ == gizmo_target::node && world.has<ecs::hierarchy_component>(ent)) {
-        const auto parent = world.get<ecs::hierarchy_component>(ent).get_parent();
+        const auto parent = world.get<ecs::hierarchy_component>(ent).parent;
         if (parent.is_valid() && world.has<ecs::transform_component>(parent)) {
-            const auto& parent_matrix = world.get<ecs::transform_component>(parent).get_world_matrix();
+            const auto& parent_matrix = ecs::world_matrix_of(world, parent);
             const auto base           = parent_matrix * vec3f{0.0F, 0.0F, 0.0F};
             for (std::size_t i = 0; i < fr.axes.size(); ++i) {
                 const auto tip = parent_matrix * fr.axes[i];
@@ -438,7 +438,7 @@ auto gizmo::on_mouse_press(
     drag_mode_       = mode_();
     dragging_        = true;
     drag_frame_      = *fr;
-    start_transform_ = world.get<ecs::transform_component>(ent).get_transform();
+    start_transform_ = world.get<ecs::transform_component>(ent);
 
     if (target_ == gizmo_target::pivot && world.has<ecs::model_component>(ent)) {
         start_pivot_ = world.get<ecs::model_component>(ent).get_pivot();
@@ -506,8 +506,8 @@ auto gizmo::on_mouse_release() -> void {
         return;
     }
 
-    const auto final_transform = world.get<ecs::transform_component>(ent).get_transform();
-    world.system<ecs::transform_system>().modify(ent).set_transform(start_transform_);
+    const auto final_transform = world.get<ecs::transform_component>(ent);
+    world.edit<ecs::transform_component>(ent) = start_transform_;
 
     auto op = std::make_unique<set_transform_operation>(
         *engine_, *state_,
@@ -566,9 +566,7 @@ auto gizmo::apply_translate_(
         return;
     }
 
-    engine_->get_world().system<ecs::transform_system>().modify(ent).set_position(
-        start_transform_.get_position() + *delta
-    );
+    engine_->get_world().edit<ecs::transform_component>(ent).set_position(start_transform_.get_position() + *delta);
 }
 
 auto gizmo::apply_pivot_(
@@ -625,9 +623,7 @@ auto gizmo::apply_rotate_(
     const auto rotation =
         quat_from_axis_angle(local_axes[axis_index(active_)], delta) * start_transform_.get_rotation();
 
-    engine_->get_world().system<ecs::transform_system>().modify(ent).set_rotation(
-        math::normalize(rotation)
-    );
+    engine_->get_world().edit<ecs::transform_component>(ent).set_rotation(math::normalize(rotation));
 }
 
 auto gizmo::apply_scale_(
@@ -657,7 +653,7 @@ auto gizmo::apply_scale_(
         default: return;
     }
 
-    engine_->get_world().system<ecs::transform_system>().modify(ent).set_scale(next);
+    engine_->get_world().edit<ecs::transform_component>(ent).set_scale(next);
 }
 
 auto gizmo::render(

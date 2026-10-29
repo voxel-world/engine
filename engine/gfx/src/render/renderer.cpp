@@ -469,7 +469,7 @@ auto renderer::draw_colliders(
         if (box == nullptr) {
             continue;
         }
-        auto pos  = tc.get_shown_position() + box->position;
+        auto pos  = shown_position_of(w, ent) + box->position;
         auto half = box->size * 0.5f;
         draw_box(pos - half, box->size, col);
     }

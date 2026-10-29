@@ -62,7 +62,7 @@ TEST_CASE("a child declared before its parent still gets attached", "[scene]") {
     const auto child  = res.name_to_entity.at("child");
     const auto parent = res.name_to_entity.at("root");
 
-    REQUIRE(w.get<hierarchy_component>(child).get_parent() == parent);
+    REQUIRE(w.get<hierarchy_component>(child).parent == parent);
 }
 
 TEST_CASE("a parent declared before its child still gets attached", "[scene]") {
@@ -80,7 +80,7 @@ TEST_CASE("a parent declared before its child still gets attached", "[scene]") {
     const auto child  = res.name_to_entity.at("child");
     const auto parent = res.name_to_entity.at("root");
 
-    REQUIRE(w.get<hierarchy_component>(child).get_parent() == parent);
+    REQUIRE(w.get<hierarchy_component>(child).parent == parent);
 }
 
 TEST_CASE("a node with a missing parent survives", "[scene]") {
@@ -141,7 +141,7 @@ TEST_CASE("the pivot of a parent does not move its child", "[scene]") {
     const auto ent = res.name_to_entity.at("hand_right");
 
     const auto volume_matrix =
-        model_matrix(w.get<transform_component>(ent), w.get<model_component>(ent));
+        model_matrix(world_matrix_of(w, ent), w.get<model_component>(ent));
 
     const auto expected =
         math::transform_matrix(hand_position, hand_rotation, vec3f{1.0F, 1.0F, 1.0F}) *

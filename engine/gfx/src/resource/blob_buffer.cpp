@@ -37,7 +37,7 @@ auto blob_buffer::update(
     world.for_each<blob_shadow_component, transform_component>([&](
         entity ent, const blob_shadow_component& blob, const transform_component& transform
     ) {
-        vec3f pos = transform.get_shown_position();
+        vec3f pos = shown_position_of(world, ent);
 
         float32 height = blob.fall;
 
@@ -45,7 +45,7 @@ auto blob_buffer::update(
             const auto& bounds = world.get<spatial_component>(ent).get_bounds();
             const auto size    = bounds.size();
             if (size.x > 0.0F && size.z > 0.0F) {
-                const vec3f ticked = transform.get_world_matrix() * vec3f{0.0F, 0.0F, 0.0F};
+                const vec3f ticked = world_matrix_of(world, ent) * vec3f{0.0F, 0.0F, 0.0F};
                 pos    = vec3f{bounds.center().x, bounds.min.y, bounds.center().z} + (pos - ticked);
                 height = size.y;
             }

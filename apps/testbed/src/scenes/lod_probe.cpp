@@ -85,13 +85,10 @@ auto lod_probe_scene::build_step_(
         const auto side  = static_cast<float32>(cells_per_chunk * units_per_cell);
         const auto scale = static_cast<float32>(units_per_cell);
 
-        transform_sys.modify(ent)
-            .set_position(
-                {(static_cast<float32>(coord.x) * side) + offset_x,
+        world.edit<ecs::transform_component>(ent).set_position({(static_cast<float32>(coord.x) * side) + offset_x,
                  (static_cast<float32>(coord.y) * side) + lift,
-                 static_cast<float32>(coord.z) * side}
-            )
-            .set_scale({scale, scale, scale});
+                 static_cast<float32>(coord.z) * side});
+        world.edit<ecs::transform_component>(ent).set_scale({scale, scale, scale});
 
         ++made.chunks;
     }

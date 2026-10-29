@@ -58,7 +58,7 @@ auto projectile_system::root_of_(
         if (links == nullptr || !links->has_parent()) {
             return top;
         }
-        top = links->get_parent();
+        top = links->parent;
     }
 }
 
@@ -154,10 +154,8 @@ auto projectile_system::launch(
 
     world_->system<ecs::model_system>().modify(ent).set_model(shot.model);
     world_->system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::projectile);
-    world_->system<ecs::transform_system>()
-        .modify(ent)
-        .set_position(shot.position)
-        .set_rotation(facing_along(shot.velocity));
+    world_->edit<ecs::transform_component>(ent).set_position(shot.position);
+    world_->edit<ecs::transform_component>(ent).set_rotation(facing_along(shot.velocity));
 
     if (!shot.boxes.empty()) {
         world_->modify(ent).with(ecs::collider_component{shot.boxes});
@@ -213,18 +211,14 @@ auto projectile_system::fly_(
         hit->power      = shot.weight.power;
         hit->root_seconds = shot.weight.root_seconds;
         hit->stun_seconds = shot.weight.stun_seconds;
-        world_->system<ecs::transform_system>()
-            .modify(ent)
-            .set_position(hit->point - heading * (tip - tuning_.sink_units))
-            .set_rotation(facing_along(heading));
+        world_->edit<ecs::transform_component>(ent).set_position(hit->point - heading * (tip - tuning_.sink_units));
+        world_->edit<ecs::transform_component>(ent).set_rotation(facing_along(heading));
         stick_(ent, shot, *hit);
         return;
     }
 
-    world_->system<ecs::transform_system>()
-        .modify(ent)
-        .set_position(to)
-        .set_rotation(facing_along(heading));
+    world_->edit<ecs::transform_component>(ent).set_position(to);
+    world_->edit<ecs::transform_component>(ent).set_rotation(facing_along(heading));
 }
 
 auto projectile_system::stick_(
@@ -263,10 +257,9 @@ auto projectile_system::stick_(
     const bool by_part = hit.part.is_valid() && world_->has<ecs::transform_component>(hit.part);
     shot.carried_by   = by_part ? hit.part : hit.target;
 
-    const auto& carrier = world_->get<ecs::transform_component>(shot.carried_by);
     const auto& own     = world_->get<ecs::transform_component>(ent);
     const mat4f back    =
-        math::inverse_matrix(carrier.get_world_matrix()).value_or(math::identity_matrix());
+        math::inverse_matrix(ecs::world_matrix_of(*world_, shot.carried_by)).value_or(math::identity_matrix());
     const vec3f ahead   = turned(own.get_rotation(), {0.0f, 0.0f, 1.0f});
     shot.held_at       = back * own.get_position();
     shot.held_heading  = (back * (own.get_position() + ahead)) - shot.held_at;
@@ -303,12 +296,10 @@ auto projectile_system::hold_(
         return;
     }
 
-    const mat4f& placing = carrier->get_world_matrix();
+    const mat4f& placing = ecs::world_matrix_of(*world_, shot.carried_by);
     const vec3f at       = placing * shot.held_at;
-    world_->system<ecs::transform_system>()
-        .modify(ent)
-        .set_position(at)
-        .set_rotation(facing_along((placing * (shot.held_at + shot.held_heading)) - at));
+    world_->edit<ecs::transform_component>(ent).set_position(at);
+    world_->edit<ecs::transform_component>(ent).set_rotation(facing_along((placing * (shot.held_at + shot.held_heading)) - at));
 }
 
 auto projectile_system::drop_(
@@ -339,7 +330,7 @@ auto projectile_system::break_(
     if (shown.has_model()) {
         const projectile_broken gone{
             .model     = shown.get_model(),
-            .placement = world_->get<ecs::transform_component>(ent).get_local_matrix() *
+            .placement = world_->get<ecs::world_transform_component>(ent).local *
                 math::translation_matrix(-shown.get_pivot()),
             .velocity  = velocity,
         };

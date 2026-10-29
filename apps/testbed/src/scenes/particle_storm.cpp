@@ -107,7 +107,7 @@ auto particle_storm_scene::seat_crate_(
         },
     }});
     w.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::fixture);
-    w.system<ecs::transform_system>().modify(made).set_position(foot);
+    w.edit<ecs::transform_component>(made).set_position(foot);
     w.modify(made).with<ecs::fixture_component>();
     if (!stand().grid().seat_fixture(made)) {
         log::warn("particle-storm: crate at ({:.0f}, {:.0f}, {:.0f}) took no seat", foot.x, foot.y, foot.z);

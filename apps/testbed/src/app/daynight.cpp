@@ -44,7 +44,7 @@ auto testbed_app::tick_torch_(const vec3f& at) -> void {
     }
 
     auto& world = get_engine().get_world();
-    world.system<ecs::transform_system>().modify(torch_).set_position(at);
+    world.edit<ecs::transform_component>(torch_).set_position(at);
 
     const auto& lamp = get_engine().get_renderer().get_block_light_settings();
     const auto scale = static_cast<float32>(generator_params_.world_units_per_voxel);

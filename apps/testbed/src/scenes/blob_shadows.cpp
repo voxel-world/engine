@@ -82,9 +82,7 @@ auto blob_shadows_scene::spawn_() -> void {
 
         const float32 ground = static_cast<float32>(*surface + 1) * scale;
 
-        transform_sys.modify(ent).set_position(
-            {static_cast<float32>(vx) * scale, ground, static_cast<float32>(vz) * scale}
-        );
+        world.edit<ecs::transform_component>(ent).set_position({static_cast<float32>(vx) * scale, ground, static_cast<float32>(vz) * scale});
 
         bodies_.push_back(bob{
             .ent    = ent,
@@ -124,7 +122,7 @@ auto blob_shadows_scene::tick(float32) -> void {
         const float32 rise =
             b.amplitude * 0.5f * (1.0f - std::cos((frame * b.speed) + b.phase));
 
-        transform_sys.modify(b.ent).set_position({b.x, b.ground + rise, b.z});
+        stand().world().edit<ecs::transform_component>(b.ent).set_position({b.x, b.ground + rise, b.z});
     }
 }
 

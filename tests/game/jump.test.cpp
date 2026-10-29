@@ -93,7 +93,7 @@ struct grounded_world {
     auto lift(float32 height) -> void {
         auto position = world.get<ecs::transform_component>(player).get_position();
         position.y += height;
-        world.system<ecs::transform_system>().modify(player).set_position(position);
+        world.edit<ecs::transform_component>(player).set_position(position);
     }
 
     auto press_jump() -> void {
@@ -466,16 +466,16 @@ TEST_CASE(
     std::vector<float32> stepped;
     const vec3f pivot{0.0F, tuning.dodge().roll_pivot_height, 0.0F};
     const ecs::entity pose  = state.rig().get_pose();
-    const ecs::entity above = g.world.get<ecs::hierarchy_component>(pose).get_parent();
+    const ecs::entity above = g.world.get<ecs::hierarchy_component>(pose).parent;
     for (int32 tail = 0; tail < 24; tail += state.dodge().is_rolling() ? 0 : 1) {
         g.tick();
         const auto& placed = g.world.get<ecs::transform_component>(pose);
         const auto back    = math::inverse_matrix(
-            g.world.get<ecs::transform_component>(above).get_shown_matrix()
+            ecs::shown_matrix_of(g.world, above)
         );
         REQUIRE(back.has_value());
-        heights.push_back((*back * placed.get_shown_matrix() * pivot).y);
-        stepped.push_back((placed.get_local_matrix() * pivot).y);
+        heights.push_back((*back * ecs::shown_matrix_of(g.world, pose) * pivot).y);
+        stepped.push_back((g.world.get<ecs::world_transform_component>(pose).local * pivot).y);
     }
     const auto sharpest = [](const std::vector<float32>& curve) {
         float32 worst = 0.0F;
@@ -857,7 +857,7 @@ TEST_CASE("a hit on the shield plays the recoil only while guarding", "[game][gu
     const auto skeleton = s.g.world.system<game::fighter_system>().spawn(recipe);
     s.g.world.modify(skeleton).without<game::brain_component>();
     const vec3f at = s.g.world.get<ecs::transform_component>(s.g.player).get_position();
-    s.g.world.system<ecs::transform_system>().modify(skeleton).set_position(at + s.look() * 60.0F);
+    s.g.world.edit<ecs::transform_component>(skeleton).set_position(at + s.look() * 60.0F);
 
     REQUIRE(combat.land({.attacker = skeleton, .target = s.g.player}).result != game::blow_result::blocked);
     s.g.next_tick();
@@ -1050,7 +1050,7 @@ auto run_up_stairs(bool across_the_corner) -> stair_run {
         return g.world.get<ecs::transform_component>(g.player).get_position().y - start.y;
     };
     const auto shown_height = [&] {
-        return g.world.get<ecs::transform_component>(g.player).get_shown_position().y - start.y;
+        return ecs::shown_position_of(g.world, g.player).y - start.y;
     };
 
     stair_run seen;
@@ -1117,12 +1117,12 @@ TEST_CASE("between physics steps a running body is shown moving, though it stand
     float32 farthest_behind      = 0.0F;
 
     vec3f body_before  = placed.get_position();
-    vec3f shown_before = placed.get_shown_position();
+    vec3f shown_before = ecs::shown_position_of(g.world, g.player);
     for (int32 frame = 0; frame < 240; ++frame) {
         g.tick();
 
         const vec3f body  = placed.get_position();
-        const vec3f shown = placed.get_shown_position();
+        const vec3f shown = ecs::shown_position_of(g.world, g.player);
 
         frames_the_body_stood  += body == body_before ? 1 : 0;
         frames_the_shown_stood += shown == shown_before ? 1 : 0;
@@ -1499,7 +1499,7 @@ TEST_CASE("falling from a jump the model comes down smoothly at any frame rate",
 
     const auto& fighter = g.world.get<game::body_pose_component>(g.player);
     const auto drawn    = [&] {
-        return g.world.get<ecs::transform_component>(g.player).get_shown_position().y +
+        return ecs::shown_position_of(g.world, g.player).y +
                fighter.model_lift;
     };
 
@@ -1797,7 +1797,7 @@ struct mouse_turn {
 };
 
 [[nodiscard]] auto shown_body_yaw(const guard_stand& s) -> float32 {
-    const mat4f& shown = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
+    const mat4f& shown = ecs::shown_matrix_of(s.g.world, s.g.player);
     const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
     return math::degrees(std::atan2(ahead.x, ahead.z));
 }
@@ -1923,7 +1923,7 @@ TEST_CASE("a guard flicked past its turn limit turns smoothly, without jumping b
     const float32 per_count          = s.mapper.settings().look_degrees_per_count;
     s.mapper.cursor_at(0.0, 0.0);
     const auto shown_yaw = [&] {
-        const mat4f& shown = s.g.world.get<ecs::transform_component>(s.g.player).get_shown_matrix();
+        const mat4f& shown = ecs::shown_matrix_of(s.g.world, s.g.player);
         const vec3f ahead  = (shown * vec3f{0.0F, 0.0F, 1.0F}) - (shown * vec3f{0.0F, 0.0F, 0.0F});
         return math::degrees(std::atan2(ahead.x, ahead.z));
     };

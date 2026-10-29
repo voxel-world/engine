@@ -106,7 +106,7 @@ struct range {
             .get_entity();
         world.system<ecs::model_system>().modify(ent).set_model(model);
         world.system<ecs::spatial_system>().modify(ent).set_layer(layer);
-        world.system<ecs::transform_system>().modify(ent).set_position(at);
+        world.edit<ecs::transform_component>(ent).set_position(at);
         return ent;
     }
 
@@ -218,7 +218,7 @@ TEST_CASE("an arrow in a body is reported with its owner and travels with the bo
     REQUIRE(r.shots().get_entity_hit_count() == 1);
 
     const vec3f before = r.at(shot);
-    r.world.system<ecs::transform_system>().modify(body).set_position({70.0F, 5.0F, 150.0F});
+    r.world.edit<ecs::transform_component>(body).set_position({70.0F, 5.0F, 150.0F});
     r.tick();
     REQUIRE(r.at(shot).x == Catch::Approx(before.x + 70.0F));
     REQUIRE(r.at(shot).y == Catch::Approx(before.y + 5.0F));
@@ -235,7 +235,7 @@ TEST_CASE("an arrow passes through whoever loosed it, held things included", "[g
     r.shots().tuning().gravity_scale = 0.0F;
     const auto archer = r.part({0.0F, 0.0F, 0.0F}, {16, 32, 16});
     const auto held   = r.part({0.0F, 0.0F, 20.0F}, {4, 24, 4});
-    r.world.system<ecs::hierarchy_system>().modify(held).set_parent(archer);
+    r.world.system<ecs::hierarchy_system>().set_parent(held, archer);
     r.wall({0.0F, 0.0F, 200.0F}, {64, 64, 8});
     r.tick();
 
@@ -503,10 +503,8 @@ TEST_CASE("an arrow stuck in a part of a body goes where the part goes, not wher
     REQUIRE(stuck.carried_by == limb);
 
     const vec3f before = r.at(shot);
-    r.world.system<ecs::transform_system>()
-        .modify(limb)
-        .set_position({30.0F, -20.0F, 150.0F})
-        .set_rotation(math::euler_to_quat({0.0F, math::radians(90.0F), 0.0F}));
+    r.world.edit<ecs::transform_component>(limb).set_position({30.0F, -20.0F, 150.0F});
+    r.world.edit<ecs::transform_component>(limb).set_rotation(math::euler_to_quat({0.0F, math::radians(90.0F), 0.0F}));
     r.tick();
     r.tick();
 
@@ -515,7 +513,7 @@ TEST_CASE("an arrow stuck in a part of a body goes where the part goes, not wher
     REQUIRE(r.at(shot).y == Catch::Approx(-20.0F + offset.y).margin(0.01F));
     REQUIRE(r.at(shot).z == Catch::Approx(150.0F + offset.x).margin(0.01F));
 
-    r.world.system<ecs::transform_system>().modify(body).set_position({500.0F, 0.0F, 0.0F});
+    r.world.edit<ecs::transform_component>(body).set_position({500.0F, 0.0F, 0.0F});
     r.tick();
     REQUIRE(r.at(shot).y == Catch::Approx(-20.0F + offset.y).margin(0.01F));
 

@@ -127,9 +127,7 @@ auto ground_item_system::drop(
             static_cast<float32>(dice.whole(0, tuning_.facings - 1))
         : 0.0f;
     const float32 tilt = held ? math::radians(tuning_.held_tilt_degrees) : 0.0f;
-    transforms.modify(shown).set_rotation(
-        math::euler_to_quat({0.0f, facing, 0.0f}) * math::euler_to_quat({tilt, 0.0f, 0.0f})
-    );
+    world_->edit<ecs::transform_component>(shown).set_rotation(math::euler_to_quat({0.0f, facing, 0.0f}) * math::euler_to_quat({tilt, 0.0f, 0.0f}));
 
     vec3f low{0.0f, 0.0f, 0.0f};
     vec3f high{0.0f, 0.0f, 0.0f};
@@ -153,8 +151,8 @@ auto ground_item_system::drop(
             first = false;
         }
     }
-    transforms.modify(shown).set_position({-(low.x + high.x) * 0.5f, -low.y, -(low.z + high.z) * 0.5f});
-    world_->system<ecs::hierarchy_system>().modify(shown).set_parent(root);
+    world_->edit<ecs::transform_component>(shown).set_position({-(low.x + high.x) * 0.5f, -low.y, -(low.z + high.z) * 0.5f});
+    world_->system<ecs::hierarchy_system>().set_parent(shown, root);
 
     const vec3f box{
         std::max(high.x - low.x, tuning_.least_side), std::max(high.y - low.y, tuning_.least_side),
@@ -176,7 +174,7 @@ auto ground_item_system::drop(
         const vec3f spin{dice.within(-far, far), dice.within(-far, far), dice.within(-far, far)};
         physics.set_spin(root, spin);
     }
-    transforms.modify(root).set_position(at);
+    world_->edit<ecs::transform_component>(root).set_position(at);
 
     auto& spatial = world_->system<ecs::spatial_system>();
     spatial.modify(root).set_layer(ecs::spatial_layer::prop);

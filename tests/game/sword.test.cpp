@@ -285,7 +285,7 @@ TEST_CASE("the charged pose is held for as long as the button is", "[game][sword
     f.run_for(0.3F);
     constexpr std::size_t sword_hand = 2;
     const auto hand =
-        f.world.get<ecs::hierarchy_component>(f.state().rig().get_pose()).get_children()[sword_hand];
+        f.world.get<ecs::hierarchy_component>(f.state().rig().get_pose()).children[sword_hand];
     const auto where = [&] { return f.world.get<ecs::transform_component>(hand).get_position(); };
     const vec3f held = where();
 
@@ -625,7 +625,7 @@ TEST_CASE("the player can wear another body of the same rig and keep moving", "[
 
     constexpr std::size_t head_part = 1;
     const auto head =
-        f.world.get<ecs::hierarchy_component>(f.state().rig().get_pose()).get_children()[head_part];
+        f.world.get<ecs::hierarchy_component>(f.state().rig().get_pose()).children[head_part];
     const auto worn = [&] { return f.world.get<ecs::model_component>(head).get_model(); };
     const auto human = worn();
 
@@ -652,9 +652,7 @@ struct duel {
     fencer f;
 
     explicit duel(bool armed = true) : f{armed} {
-        f.world.system<ecs::transform_system>().modify(f.player).set_rotation(
-            math::quat_look_y(look())
-        );
+        f.world.edit<ecs::transform_component>(f.player).set_rotation(math::quat_look_y(look()));
     }
 
     [[nodiscard]] auto look() const -> vec3f {
@@ -669,7 +667,7 @@ struct duel {
 
     [[nodiscard]] auto stand_ahead(float32 ahead, float32 aside = 0.0F) -> ecs::entity {
         const auto target = f.world.system<game::fighter_system>().spawn();
-        f.world.system<ecs::transform_system>().modify(target).set_position(spot_ahead(ahead, aside));
+        f.world.edit<ecs::transform_component>(target).set_position(spot_ahead(ahead, aside));
         return target;
     }
 
@@ -741,7 +739,7 @@ TEST_CASE("a hurtbox is entered by a segment that crosses the part and by no oth
     d.f.run_for(0.3F);
 
     const auto head     = game::fighter_view{d.f.world, target}.rig().get_head();
-    const vec3f middle  = d.f.world.get<ecs::transform_component>(head).get_world_matrix() *
+    const vec3f middle  = ecs::world_matrix_of(d.f.world, head) *
         vec3f{0.0F, 0.0F, 0.0F};
     const vec3f before  = middle - vec3f{0.0F, 0.0F, 30.0F};
     const vec3f beyond  = middle + vec3f{0.0F, 0.0F, 30.0F};
@@ -765,7 +763,7 @@ auto undead_ahead(duel& d, float32 ahead) -> ecs::entity {
     recipe.body = "p_humanoid";
     recipe.arms = game::loadout::unarmed;
     const auto target = d.f.world.system<game::fighter_system>().spawn(recipe);
-    d.f.world.system<ecs::transform_system>().modify(target).set_position(d.spot_ahead(ahead));
+    d.f.world.edit<ecs::transform_component>(target).set_position(d.spot_ahead(ahead));
     return target;
 }
 
@@ -1253,7 +1251,7 @@ TEST_CASE("a raised shield takes a blow from the front up to its threshold and d
     REQUIRE(guard().durability == Catch::Approx(27.0F).margin(0.3F));
     REQUIRE(game::fighter_view{d.f.world, target}.vigor().health == 38);
 
-    d.f.world.system<ecs::transform_system>().modify(target).set_rotation(math::quat_look_y(d.look()));
+    d.f.world.edit<ecs::transform_component>(target).set_rotation(math::quat_look_y(d.look()));
     d.f.run_for(0.1F);
     const float32 held = guard().durability;
     const auto behind  = combat.land({.attacker = d.f.player, .target = target});
@@ -2110,8 +2108,8 @@ auto armed_undead_ahead(duel& d, float32 ahead) -> ecs::entity {
     auto recipe = game::skeleton_recipe;
     recipe.body = "p_humanoid";
     const auto target = d.f.world.system<game::fighter_system>().spawn(recipe);
-    d.f.world.system<ecs::transform_system>().modify(target).set_position(d.spot_ahead(ahead));
-    d.f.world.system<ecs::transform_system>().modify(target).set_rotation(math::quat_look_y(d.look() * -1.0F));
+    d.f.world.edit<ecs::transform_component>(target).set_position(d.spot_ahead(ahead));
+    d.f.world.edit<ecs::transform_component>(target).set_rotation(math::quat_look_y(d.look() * -1.0F));
     d.f.world.system<game::body_drive_system>().face(target, d.look() * -1.0F);
     d.f.run_for(0.4F);
     return target;
@@ -2386,7 +2384,7 @@ TEST_CASE("a brain within reach strikes a fighter that shifts about instead of s
     auto& moved = d.f.world.system<ecs::transform_system>();
     for (int32 step = 0; step < 6; ++step) {
         const vec3f at = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
-        moved.modify(d.f.player).set_position(at + d.look() * (step % 2 == 0 ? -10.0F : 10.0F));
+        d.f.world.edit<ecs::transform_component>(d.f.player).set_position(at + d.look() * (step % 2 == 0 ? -10.0F : 10.0F));
         d.f.run_for(0.25F);
         REQUIRE(mind().get_state() != game::brain_state::chasing);
     }
@@ -2444,11 +2442,11 @@ TEST_CASE("a shield charge that lands leaves enough rage for the whirl and then 
 TEST_CASE("a parry feeds twice the rage of a plain block", "[game][resource]") {
     duel d;
     d.f.world.system<game::fighter_system>().become(d.f.player, class_named("warrior"));
-    d.f.world.system<ecs::transform_system>().modify(d.f.player).set_rotation(math::quat_look_y(d.look()));
+    d.f.world.edit<ecs::transform_component>(d.f.player).set_rotation(math::quat_look_y(d.look()));
     const auto skeleton = undead_ahead(d, 60.0F);
     auto& combat        = d.f.world.system<game::combat_system>();
     d.f.run_for(0.6F);
-    d.f.world.system<ecs::transform_system>().modify(d.f.player).set_rotation(math::quat_look_y(d.look()));
+    d.f.world.edit<ecs::transform_component>(d.f.player).set_rotation(math::quat_look_y(d.look()));
 
     raise_shield(d);
     REQUIRE(combat.land({.attacker = skeleton, .target = d.f.player}).result == game::blow_result::parried);
@@ -2462,7 +2460,7 @@ TEST_CASE("a fighter that lands on another's head stands there instead of fallin
     const auto rider = d.stand_ahead(0.0F);
     auto& moved      = d.f.world.system<ecs::transform_system>();
     const vec3f feet = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
-    moved.modify(rider).set_position(feet + vec3f{0.0F, 60.0F, 0.0F});
+    d.f.world.edit<ecs::transform_component>(rider).set_position(feet + vec3f{0.0F, 60.0F, 0.0F});
 
     d.f.run_for(1.5F);
     const float32 above = d.f.world.get<ecs::transform_component>(rider).get_position().y - feet.y;
@@ -2519,7 +2517,7 @@ auto wall_ahead(duel& d, float32 ahead, voxel with, int32 tall = 8) -> void {
 }
 
 auto turn_away(duel& d, ecs::entity fighter) -> void {
-    d.f.world.system<ecs::transform_system>().modify(fighter).set_rotation(math::quat_look_y(d.look()));
+    d.f.world.edit<ecs::transform_component>(fighter).set_rotation(math::quat_look_y(d.look()));
     d.f.world.system<game::body_drive_system>().face(fighter, d.look());
 }
 
@@ -2908,7 +2906,7 @@ TEST_CASE("a brain holds its strike while an ally stands between it and the enem
     REQUIRE(mind_of(d, back).get_state() == game::brain_state::striking);
     REQUIRE(mind_of(d, back).get_strike_count() == 0);
 
-    d.f.world.system<ecs::transform_system>().modify(front).set_position(d.spot_ahead(30.0F, 60.0F));
+    d.f.world.edit<ecs::transform_component>(front).set_position(d.spot_ahead(30.0F, 60.0F));
     d.f.ticks_until([&] { return mind_of(d, back).get_strike_count() == 1; }, 300);
     REQUIRE(mind_of(d, back).get_strike_count() == 1);
 }
@@ -2947,7 +2945,7 @@ TEST_CASE("no more than two brains press one enemy at a time, and the rest wait 
         auto recipe = game::skeleton_recipe;
         recipe.body = "p_humanoid";
         const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
-        d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(150.0F, aside));
+        d.f.world.edit<ecs::transform_component>(one).set_position(d.spot_ahead(150.0F, aside));
         d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
         pack.push_back(one);
     }
@@ -2993,7 +2991,7 @@ TEST_CASE("a brain that steps back gives its turn to one that waited", "[game][b
         auto recipe = game::skeleton_recipe;
         recipe.body = "p_humanoid";
         const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
-        d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(120.0F, aside));
+        d.f.world.edit<ecs::transform_component>(one).set_position(d.spot_ahead(120.0F, aside));
         d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
         pack.push_back(one);
     }
@@ -3041,7 +3039,7 @@ auto pack_ahead(duel& d, std::initializer_list<std::pair<float32, float32>> spot
         auto recipe = game::skeleton_recipe;
         recipe.body = "p_humanoid";
         const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
-        d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(ahead, aside));
+        d.f.world.edit<ecs::transform_component>(one).set_position(d.spot_ahead(ahead, aside));
         d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
         pack.push_back(one);
     }
@@ -3102,8 +3100,8 @@ TEST_CASE("brains that wait do not shadow every step of the enemy, only a real m
     REQUIRE(math::length(stood[0] - stood[1]) > 30.0F);
     for (const auto one : waiting) {
         const auto& placed = d.f.world.get<ecs::transform_component>(one);
-        const vec3f facing = placed.get_world_matrix() * vec3f{0.0F, 0.0F, 1.0F} -
-            placed.get_world_matrix() * vec3f{0.0F, 0.0F, 0.0F};
+        const vec3f facing = ecs::world_matrix_of(d.f.world, one) * vec3f{0.0F, 0.0F, 1.0F} -
+            ecs::world_matrix_of(d.f.world, one) * vec3f{0.0F, 0.0F, 0.0F};
         const vec3f toward = math::normalize(flat_spot(d, d.f.player) - flat_spot(d, one));
         const vec3f looks  = d.f.world.get<game::control_component>(one).frame.look_forward_flat();
         const float32 body_lag = d.f.world.system<game::body_drive_system>().tuning().watch_turn_degrees + 5.0F;
@@ -3113,12 +3111,12 @@ TEST_CASE("brains that wait do not shadow every step of the enemy, only a real m
 
     auto& moved      = d.f.world.system<ecs::transform_system>();
     const vec3f home = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
-    moved.modify(d.f.player).set_position(home + vec3f{d.look().z, 0.0F, -d.look().x} * 14.0F);
+    d.f.world.edit<ecs::transform_component>(d.f.player).set_position(home + vec3f{d.look().z, 0.0F, -d.look().x} * 14.0F);
     d.f.run_for(2.5F);
     REQUIRE(math::length(flat_spot(d, waiting[0]) - stood[0]) < 4.0F);
     REQUIRE(math::length(flat_spot(d, waiting[1]) - stood[1]) < 4.0F);
 
-    moved.modify(d.f.player).set_position(home - d.look() * 170.0F);
+    d.f.world.edit<ecs::transform_component>(d.f.player).set_position(home - d.look() * 170.0F);
     d.f.run_for(6.0F);
     const bool followed = std::ranges::any_of(pack, [&](ecs::entity one) {
         return !mind_of(d, one).holds_token() &&
@@ -3189,8 +3187,8 @@ auto archer_ahead(duel& d, float32 ahead) -> ecs::entity {
     auto recipe = game::skeleton_archer_recipe;
     recipe.body = "p_humanoid";
     const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
-    d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(ahead));
-    d.f.world.system<ecs::transform_system>().modify(one).set_rotation(math::quat_look_y(d.look() * -1.0F));
+    d.f.world.edit<ecs::transform_component>(one).set_position(d.spot_ahead(ahead));
+    d.f.world.edit<ecs::transform_component>(one).set_rotation(math::quat_look_y(d.look() * -1.0F));
     d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
     d.f.run_for(0.4F);
     return one;
@@ -3368,7 +3366,7 @@ TEST_CASE("archers on one target do not start their draws together", "[game][bra
         auto recipe = game::skeleton_archer_recipe;
         recipe.body = "p_humanoid";
         const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
-        d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(300.0F, aside));
+        d.f.world.edit<ecs::transform_component>(one).set_position(d.spot_ahead(300.0F, aside));
         d.f.world.system<game::body_drive_system>().face(one, d.look() * -1.0F);
         bowmen.push_back(one);
     }
@@ -3486,7 +3484,7 @@ TEST_CASE("an archer that has begun to draw looses at the enemy before it moves 
     REQUIRE(its().bow().phase == game::bow_phase::drawing);
     const vec3f stood = flat_spot(d, bowman);
     const vec3f home  = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
-    d.f.world.system<ecs::transform_system>().modify(d.f.player).set_position(home + d.look() * 190.0F);
+    d.f.world.edit<ecs::transform_component>(d.f.player).set_position(home + d.look() * 190.0F);
 
     d.f.ticks_until([&] { return its().bow().arrows_loosed == 1; }, 300);
     REQUIRE(its().bow().arrows_loosed == 1);
@@ -3706,9 +3704,7 @@ TEST_CASE("the cost of a crowd of fighters with brains", "[.brain_measure]") {
                     {site.feet.x - 1, site.feet.y, site.feet.z - 1},
                     {site.feet.x + 1, site.feet.y + 5, site.feet.z + 1}, voxels::gray[8]
                 ));
-                d.f.world.system<ecs::transform_system>().modify(d.f.player).set_position(
-                    site.point(0, 6, 0) + vec3f{0.0F, 2.0F, 0.0F}
-                );
+                d.f.world.edit<ecs::transform_component>(d.f.player).set_position(site.point(0, 6, 0) + vec3f{0.0F, 2.0F, 0.0F});
             }
 
             std::vector<ecs::entity> pack;
@@ -3718,7 +3714,7 @@ TEST_CASE("the cost of a crowd of fighters with brains", "[.brain_measure]") {
                 const auto one = d.f.world.system<game::fighter_system>().spawn(recipe);
                 const float32 ahead = 150.0F + (30.0F * static_cast<float32>(index / 10));
                 const float32 aside = -135.0F + (30.0F * static_cast<float32>(index % 10));
-                d.f.world.system<ecs::transform_system>().modify(one).set_position(d.spot_ahead(ahead, aside));
+                d.f.world.edit<ecs::transform_component>(one).set_position(d.spot_ahead(ahead, aside));
                 d.f.world.system<game::body_drive_system>().face(one, 
                     d.look() * -1.0F
                 );

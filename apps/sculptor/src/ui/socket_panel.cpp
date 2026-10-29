@@ -350,10 +350,9 @@ auto socket_panel::update_preview_transform_(
     const ecs::socket_point moved{.position = position, .rotation = rotation, .scale = scale};
     const ecs::socket_placement at = ecs::place_in_socket(moved, preview.own);
     auto& transform_sys = engine_->get_world().system<ecs::transform_system>();
-    transform_sys.modify(preview_root)
-        .set_position(at.position)
-        .set_rotation(at.rotation)
-        .set_scale(at.scale);
+    engine_->get_world().edit<ecs::transform_component>(preview_root).set_position(at.position);
+    engine_->get_world().edit<ecs::transform_component>(preview_root).set_rotation(at.rotation);
+    engine_->get_world().edit<ecs::transform_component>(preview_root).set_scale(at.scale);
 }
 
 }  // namespace vw::sculptor

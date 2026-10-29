@@ -28,49 +28,36 @@ public:
     // см. docs/ENGINE.md#положение-для-показа
     auto show(float32) -> void;
 
-    class transform_modifier {
-    public:
-        auto set_transform(const transform& transform) -> transform_modifier&;
-        auto set_transform_with_matrix(const transform& transform, const mat4f& local_matrix)
-            -> transform_modifier&;
-        auto set_position(const vec3f& position) -> transform_modifier&;
-        auto set_rotation(const quat& rotation) -> transform_modifier&;
-        auto set_rotation_euler(const vec3f& euler) -> transform_modifier&;
-        auto set_scale(const vec3f& scale) -> transform_modifier&;
-        auto translate(const vec3f& offset) -> transform_modifier&;
-        auto rotate(const vec3f& angles) -> transform_modifier&;
-        auto scale(const vec3f& factor) -> transform_modifier&;
-        auto mark_world_dirty() -> transform_modifier&;
 
-    private:
-        friend class transform_system;
-        transform_modifier(transform_system* system, entity ent);
-
-        auto remember_() -> void;
-        auto moved_(bool local) -> transform_modifier&;
-
-        transform_system* system_;
-        entity entity_;
-        transform_component* comp_;
-    };
-
-    [[nodiscard]] auto modify(entity ent) -> transform_modifier;
+    auto mark_world_dirty(entity ent) -> void;
+    auto set_with_matrix(entity ent, const transform& placed, const mat4f& local_matrix) -> void;
 
     template <typename C>
         requires(std::same_as<C, transform_component> || std::same_as<C, spatial_component>)
     auto on_add(entity e) -> void;
 
+    template <typename C>
+        requires std::same_as<C, transform_component>
+    auto on_remove(entity e) -> void;
+
 private:
+    auto edited_(entity ent) -> void;
+    auto remember_(entity ent, const transform& was, world_transform_component& placed) -> moving_transform_component*;
+    auto moved_(entity ent, bool local, world_transform_component& placed, moving_transform_component* moving) -> void;
     auto mark_children_world_dirty(entity ent) -> void;
-    auto settle_(entity ent, transform_component& comp, uint32 depth) -> void;
-    auto show_subtree_(
-        entity ent, transform_component& comp, const mat4f* above, uint64 tick, float32 between
-    ) -> void;
+    auto settle_requested_() -> void;
+    auto settle_(entity ent, uint32 depth) -> void;
+    auto show_subtree_(entity ent, const mat4f* above, uint64 tick, float32 between) -> void;
+    [[nodiscard]] auto local_of_(entity ent, const transform_component& comp) const -> mat4f;
     [[nodiscard]] auto longest_shown_jump_() const -> float32;
 
     static constexpr uint32 most_settle_depth = 64;
 
     world* world_;
+    component_pool<transform_component>* locals_;
+    component_pool<world_transform_component>* worlds_;
+    component_pool<moving_transform_component>* movings_;
+    component_pool<hierarchy_component>* links_;
     uint32 subtree_stamp_ = 1;
     uint32 shown_stamp_   = 0;
     float32 shown_jump_   = 0.0F;
@@ -79,5 +66,10 @@ private:
     std::vector<entity> blending_;
     std::vector<entity> shown_queue_;
 };
+
+// см. docs/ENGINE.md#положение-для-показа
+[[nodiscard]] auto shown_matrix_of(const world& w, entity ent) -> const mat4f&;
+[[nodiscard]] auto shown_position_of(const world& w, entity ent) -> vec3f;
+[[nodiscard]] auto world_matrix_of(const world& w, entity ent) -> const mat4f&;
 
 }  // namespace vw::ecs

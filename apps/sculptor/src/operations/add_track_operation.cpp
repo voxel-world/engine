@@ -55,7 +55,7 @@ auto add_track_operation::execute() -> void {
             auto& target_mod = world.edit<ecs::animation_target_component>(ent);
             target_mod.name = params_.track_name;
             if (world.has<ecs::transform_component>(ent)) {
-                target_mod.rest = world.get<ecs::transform_component>(ent).get_transform();
+                target_mod.rest = world.get<ecs::transform_component>(ent);
             }
         }
     }

@@ -45,7 +45,7 @@ TEST_CASE("moving a transform refreshes the spatial bounds", "[world]") {
 
     const auto before = w.get<spatial_component>(ent).get_bounds();
 
-    w.system<transform_system>().modify(ent).set_position(vec3f{100.0F, 0.0F, 0.0F});
+    w.edit<ecs::transform_component>(ent).set_position(vec3f{100.0F, 0.0F, 0.0F});
     w.step();
 
     const auto after = w.get<spatial_component>(ent).get_bounds();
@@ -60,7 +60,7 @@ TEST_CASE("a moved viewer is reported to the world grid", "[world]") {
     w.step();
     w.registry().clear_requested<world_view_component>();
 
-    w.system<transform_system>().modify(ent).set_position(vec3f{0.0F, 0.0F, 64.0F});
+    w.edit<ecs::transform_component>(ent).set_position(vec3f{0.0F, 0.0F, 64.0F});
     w.step();
 
     REQUIRE(std::ranges::contains(w.registry().requested<world_view_component>(), ent));
@@ -138,7 +138,7 @@ TEST_CASE("a collider without a model still gets spatial bounds", "[world]") {
 
     w.system<spatial_system>().modify(ent).set_layer(spatial_layer::character);
     w.system<collider_system>().modify(ent).set_body(vec3f{12.0F, 24.0F, 12.0F}, vec3f{0.0F, 12.0F, 0.0F});
-    w.system<transform_system>().modify(ent).set_position(vec3f{100.0F, 40.0F, -20.0F});
+    w.edit<ecs::transform_component>(ent).set_position(vec3f{100.0F, 40.0F, -20.0F});
     w.step();
 
     const auto bounds = w.get<spatial_component>(ent).get_bounds();
@@ -171,13 +171,11 @@ TEST_CASE("voxel scale reaches the bounds once", "[world]") {
     const auto ent = w.create().with<transform_component>().with<model_component>().get_entity();
     w.system<model_system>().modify(ent).set_model(std::move(model));
     w.modify(ent).with<spatial_component>();
-    w.system<transform_system>().modify(ent).set_scale(
-        vec3f{
+    w.edit<ecs::transform_component>(ent).set_scale(vec3f{
             static_cast<float32>(world_units_per_voxel),
             static_cast<float32>(world_units_per_voxel),
             static_cast<float32>(world_units_per_voxel)
-        }
-    );
+        });
     w.step();
 
     const auto bounds = w.get<spatial_component>(ent).get_bounds();
@@ -237,18 +235,18 @@ TEST_CASE("picking through shapes finds the voxel a check of every model finds",
         all.push_back(make_cube(w, models, std::format("cube{}", index).c_str()));
     }
     auto& placing = w.system<transform_system>();
-    placing.modify(all[1]).set_position(vec3f{6.0F, 1.0F, 3.0F});
-    placing.modify(all[1]).set_rotation(math::quat_look_y(vec3f{1.0F, 0.0F, 1.0F}));
-    placing.modify(all[2]).set_position(vec3f{-5.0F, 2.0F, 8.0F});
-    placing.modify(all[2]).set_scale(vec3f{3.0F, 1.0F, 2.0F});
-    placing.modify(all[3]).set_position(vec3f{2.0F, -3.0F, 14.0F});
-    placing.modify(all[3]).set_rotation(math::quat_look_y(vec3f{-1.0F, 0.0F, 2.0F}));
+    w.edit<ecs::transform_component>(all[1]).set_position(vec3f{6.0F, 1.0F, 3.0F});
+    w.edit<ecs::transform_component>(all[1]).set_rotation(math::quat_look_y(vec3f{1.0F, 0.0F, 1.0F}));
+    w.edit<ecs::transform_component>(all[2]).set_position(vec3f{-5.0F, 2.0F, 8.0F});
+    w.edit<ecs::transform_component>(all[2]).set_scale(vec3f{3.0F, 1.0F, 2.0F});
+    w.edit<ecs::transform_component>(all[3]).set_position(vec3f{2.0F, -3.0F, 14.0F});
+    w.edit<ecs::transform_component>(all[3]).set_rotation(math::quat_look_y(vec3f{-1.0F, 0.0F, 2.0F}));
     w.modify(all[3]).with<hierarchy_component>();
     w.modify(all[4]).with<hierarchy_component>();
-    w.system<hierarchy_system>().modify(all[4]).set_parent(all[3]);
-    placing.modify(all[4]).set_position(vec3f{0.0F, 4.0F, 0.0F});
-    placing.modify(all[5]).set_position(vec3f{300.0F, 0.0F, 300.0F});
-    placing.modify(all[5]).set_scale(vec3f{100.0F, 100.0F, 100.0F});
+    w.system<hierarchy_system>().set_parent(all[4], all[3]);
+    w.edit<ecs::transform_component>(all[4]).set_position(vec3f{0.0F, 4.0F, 0.0F});
+    w.edit<ecs::transform_component>(all[5]).set_position(vec3f{300.0F, 0.0F, 300.0F});
+    w.edit<ecs::transform_component>(all[5]).set_scale(vec3f{100.0F, 100.0F, 100.0F});
     w.step();
 
     auto& spatial = w.system<spatial_system>();
@@ -283,7 +281,7 @@ TEST_CASE("a moved model is picked where it went, and a destroyed one is not pic
     std::vector<entity> candidates;
     REQUIRE(w.system<spatial_system>().voxel_ray_cast(there, candidates));
 
-    w.system<transform_system>().modify(cube).set_position(vec3f{500.0F, 0.0F, 0.0F});
+    w.edit<ecs::transform_component>(cube).set_position(vec3f{500.0F, 0.0F, 0.0F});
     w.step();
     CHECK_FALSE(w.system<spatial_system>().voxel_ray_cast(there, candidates));
     const auto moved = w.system<spatial_system>().voxel_ray_cast(here, candidates);
@@ -301,7 +299,7 @@ TEST_CASE("a hidden model lets the picking ray through", "[world]") {
 
     const auto front = make_cube(w, models, "front");
     const auto back  = make_cube(w, models, "back");
-    w.system<transform_system>().modify(back).set_position(vec3f{0.0F, 0.0F, 10.0F});
+    w.edit<ecs::transform_component>(back).set_position(vec3f{0.0F, 0.0F, 10.0F});
     w.step();
 
     const spatial::ray ray{vec3f{2.0F, 2.0F, -10.0F}, vec3f{2.0F, 2.0F, 30.0F}};

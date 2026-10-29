@@ -22,8 +22,8 @@ auto set_transform_operation::execute() -> void {
     auto ent = state_->scene.name_to_entity[params_.name];
 
     auto& transform_comp = world.get<ecs::transform_component>(ent);
-    previous_transform_  = transform_comp.get_transform();
-    transform_sys.modify(ent).set_transform(params_.new_transform);
+    previous_transform_  = transform_comp;
+    world.edit<ecs::transform_component>(ent) = params_.new_transform;
 
     if (world.has<ecs::animation_target_component>(ent)) {
         world.edit<ecs::animation_target_component>(ent).rest = params_.new_transform;
@@ -37,7 +37,7 @@ auto set_transform_operation::undo() -> void {
     auto& transform_sys = world.system<ecs::transform_system>();
 
     auto ent = state_->scene.name_to_entity[params_.name];
-    transform_sys.modify(ent).set_transform(previous_transform_);
+    world.edit<ecs::transform_component>(ent) = previous_transform_;
 
     if (world.has<ecs::animation_target_component>(ent)) {
         world.edit<ecs::animation_target_component>(ent).rest = previous_transform_;

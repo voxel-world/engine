@@ -52,7 +52,7 @@ public:
     auto update(float32) -> void {
         journal_->ticks.push_back(system_name);
         if (pushed_.is_valid()) {
-            world_->system<transform_system>().modify(pushed_).translate(vec3f{1.0F, 0.0F, 0.0F});
+            world_->edit<ecs::transform_component>(pushed_).translate(vec3f{1.0F, 0.0F, 0.0F});
         }
     }
 

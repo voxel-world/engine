@@ -145,10 +145,8 @@ auto physics_pile_scene::spawn_thing_(
         );
     world.system<ecs::physics_system>().make_loose(ent, kind.mass);
     world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::prop);
-    world.system<ecs::transform_system>()
-        .modify(ent)
-        .set_position({at.x, height, at.y})
-        .set_rotation(math::euler_to_quat({0.0f, unit_of(index, 2) * 2.0f * math::pi, 0.0f}));
+    world.edit<ecs::transform_component>(ent).set_position({at.x, height, at.y});
+    world.edit<ecs::transform_component>(ent).set_rotation(math::euler_to_quat({0.0f, unit_of(index, 2) * 2.0f * math::pi, 0.0f}));
     things_[pile].push_back(ent);
 }
 
@@ -169,7 +167,7 @@ auto physics_pile_scene::spawn_walker_(
         .get_entity();
     world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::character);
     world.system<ecs::collider_system>().modify(ent).set_body(walker_extents, {0.0f, walker_extents.y * 0.5f, 0.0f});
-    world.system<ecs::transform_system>().modify(ent).set_position({
+    world.edit<ecs::transform_component>(ent).set_position({
         middle.x + (std::cos(phase) * ring), height, middle.y + (std::sin(phase) * ring)
     });
     walkers_.push_back({.ent = ent, .pile = pile, .phase = phase});

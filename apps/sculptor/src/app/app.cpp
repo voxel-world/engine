@@ -666,7 +666,7 @@ auto app::sync_visibility_() -> void {
         }
 
         if (world.has<ecs::hierarchy_component>(ent)) {
-            for (const auto child : world.get<ecs::hierarchy_component>(ent).get_children()) {
+            for (const auto child : world.get<ecs::hierarchy_component>(ent).children) {
                 pending.emplace_back(child, hidden);
             }
         }
@@ -722,7 +722,7 @@ auto app::render_collider_overlay_() -> void {
                 : solid                       ? (chosen ? colors::green_8 : colors::green_5)
                                               : colors::gray_8;
             renderer.draw_box(
-                placed->get_world_matrix() * math::translation_matrix(box.position) *
+                ecs::world_matrix_of(world, ent) * math::translation_matrix(box.position) *
                     math::rotation_matrix(box.rotation) *
                     math::translation_matrix(box.size * -0.5f),
                 box.size, tint
@@ -762,7 +762,7 @@ auto app::render_volume_overlay_() -> void {
         };
 
         renderer.draw_box(
-            ecs::model_matrix(transform_comp, model_comp) * math::translation_matrix(corner),
+            ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp) * math::translation_matrix(corner),
             vec3f{
                 static_cast<float32>(size.x),
                 static_cast<float32>(size.y),
@@ -783,7 +783,7 @@ auto app::render_volume_overlay_() -> void {
         };
 
         renderer.draw_box(
-            ecs::model_matrix(transform_comp, model_comp) * math::translation_matrix(corner),
+            ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp) * math::translation_matrix(corner),
             vec3f{
                 static_cast<float32>(size.x),
                 static_cast<float32>(size.y),
@@ -793,7 +793,7 @@ auto app::render_volume_overlay_() -> void {
         );
     }
 
-    const auto node       = transform_comp.get_world_matrix();
+    const auto node       = ecs::world_matrix_of(world, ent);
     constexpr float32 arm = 1.5f;
 
     renderer.draw_line(node * vec3f{-arm, 0.f, 0.f}, node * vec3f{arm, 0.f, 0.f}, colors::purple_8);

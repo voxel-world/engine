@@ -151,7 +151,7 @@ auto animation_system::collect_target_list_(
 
         if (reg.has<hierarchy_component>(current)) {
             const auto& hierarchy = reg.get<hierarchy_component>(current);
-            for (entity child : hierarchy.get_children()) {
+            for (entity child : hierarchy.children) {
                 to_visit.push_back(child);
             }
         }
@@ -666,8 +666,7 @@ auto animation_system::apply_animation(
             continue;
         }
 
-        auto modifier = transform_sys.modify(target_ent);
-        modifier.set_transform_with_matrix(t, t.calc_matrix());
+        transform_sys.set_with_matrix(target_ent, t, t.calc_matrix());
     }
 }
 

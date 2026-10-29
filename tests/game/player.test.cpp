@@ -53,8 +53,8 @@ TEST_CASE("a spawned player is a controllable character without a weapon", "[gam
     REQUIRE(g.world.has<ecs::animation_fsm_component>(player));
     REQUIRE(g.world.get<ecs::animation_fsm_component>(player).machine_count() > 0);
     const auto pose = game::fighter_view{g.world, player}.rig().get_pose();
-    REQUIRE(g.world.get<ecs::hierarchy_component>(player).get_children().size() == 1);
-    REQUIRE(g.world.get<ecs::hierarchy_component>(pose).get_children().size() == 6);
+    REQUIRE(g.world.get<ecs::hierarchy_component>(player).children.size() == 1);
+    REQUIRE(g.world.get<ecs::hierarchy_component>(pose).children.size() == 6);
     REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
 }
 
@@ -62,7 +62,7 @@ TEST_CASE("a spawned player is a controllable character without a weapon", "[gam
 TEST_CASE("the local player takes the controls and puts its camera behind the body", "[game][player]") {
     game_world g;
     const auto body = g.world.system<game::fighter_system>().spawn();
-    g.world.system<ecs::transform_system>().modify(body).set_position({0.0F, 0.0F, 0.0F});
+    g.world.edit<ecs::transform_component>(body).set_position({0.0F, 0.0F, 0.0F});
     game::local_player session{g.world, body, {.arm_length = 40.0F, .arm_length_max = 100.0F}};
     REQUIRE(session.body() == body);
     REQUIRE(g.world.has<ecs::world_view_component>(body));

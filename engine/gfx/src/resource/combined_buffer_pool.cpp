@@ -48,7 +48,7 @@ auto shown_bounds(
     if (bounded == nullptr) {
         return {};
     }
-    const vec3f lag = placed.get_shown_position() - (placed.get_world_matrix() * vec3f{});
+    const vec3f lag = shown_position_of(scene, ent) - (world_matrix_of(scene, ent) * vec3f{});
     const auto& tick_bounds = bounded->get_bounds();
     return {tick_bounds.min + lag, tick_bounds.max + lag};
 }
@@ -336,7 +336,7 @@ auto combined_buffer_pool::update_meshes_(
 
         const auto& transform_comp = world.get<transform_component>(ent);
         const mat4f transform_matrix =
-            shown_model_matrix(transform_comp, world.get<model_component>(ent));
+            model_matrix(shown_matrix_of(world, ent), world.get<model_component>(ent));
         const vw::spatial::aabb ent_bounds = shown_bounds(world, ent, transform_comp);
 
         const bool replacing = sort_keys_[i].held;
@@ -747,7 +747,7 @@ auto combined_buffer_pool::update_transforms_(
         auto& info                         = *stored_info;
         const vw::spatial::aabb tr_bounds = shown_bounds(world, ent, *placed);
         buffers_[info.buffer_index]->write_transform(
-            key_of(ent), shown_model_matrix(*placed, *shown), tr_bounds,
+            key_of(ent), model_matrix(shown_matrix_of(world, ent), *shown), tr_bounds,
             instance_shading{.corners = info.corners, .flash = flash_of(world, ent)});
         touched_bounds_.push_back(info.bounds);
         touched_bounds_.push_back(tr_bounds);
@@ -775,7 +775,7 @@ auto combined_buffer_pool::rewrite_swapped_(
     }
 
     buffers_[buffer_index]->write_transform(
-        key_of(swapped), shown_model_matrix(placed, world.get<model_component>(swapped)), bounds,
+        key_of(swapped), model_matrix(shown_matrix_of(world, swapped), world.get<model_component>(swapped)), bounds,
         shading
     );
 }

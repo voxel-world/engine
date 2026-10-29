@@ -466,9 +466,8 @@ TEST_CASE("the doll is the fighter's own body with what it wears, upright whiche
     const auto dressed = game::read_doll(stand.world, stand.fighter);
     CHECK(dressed.parts.size() == bare.parts.size() + 1);
 
-    stand.world.system<ecs::transform_system>().modify(stand.fighter).set_position({40.0F, 7.0F, -12.0F}).set_rotation_euler(
-        {0.0F, 1.2F, 0.0F}
-    );
+    stand.world.edit<ecs::transform_component>(stand.fighter).set_position({40.0F, 7.0F, -12.0F});
+    stand.world.edit<ecs::transform_component>(stand.fighter).set_rotation_euler({0.0F, 1.2F, 0.0F});
     stand.world.step();
     const auto moved = game::read_doll(stand.world, stand.fighter);
     CHECK(moved.centre.x == Catch::Approx(dressed.centre.x).margin(1.0F));

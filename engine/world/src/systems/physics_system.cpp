@@ -337,7 +337,7 @@ auto physics_system::settle_walkers_() -> void {
             rb.velocity                = space_.velocity_of(body);
             if (now != placed.get_position()) {
                 contact.stepped_to = now;
-                world_->system<transform_system>().modify(ent).set_position(now);
+                world_->edit<ecs::transform_component>(ent).set_position(now);
             }
         }
     );
@@ -350,7 +350,7 @@ auto physics_system::remove_subtree_(
     subtree_.push_back(ent);
     for (std::size_t index = 0; index < subtree_.size(); ++index) {
         if (const auto* links = world_->registry().try_get<hierarchy_component>(subtree_[index])) {
-            subtree_.insert(subtree_.end(), links->get_children().begin(), links->get_children().end());
+            subtree_.insert(subtree_.end(), links->children.begin(), links->children.end());
         }
     }
     for (auto it = subtree_.rbegin(); it != subtree_.rend(); ++it) {
@@ -390,7 +390,8 @@ auto physics_system::settle_loose_() -> void {
             settled.asleep           = space_.is_asleep(body);
             const quat turned       = physics::orientation_of(box.axes);
             if (now != was || !math::approx_equal(turned, placed.get_rotation())) {
-                world_->system<transform_system>().modify(ent).set_position(now).set_rotation(turned);
+                world_->edit<ecs::transform_component>(ent).set_position(now);
+                world_->edit<ecs::transform_component>(ent).set_rotation(turned);
             }
 
             const vec3i chunk = grid->world_to_chunk_coord({
@@ -569,7 +570,7 @@ auto physics_system::step(
                 contact.grounded = state.riding ||
                     (rb.velocity.y <= 0.0f && rests_on_body_(ent, new_position, half, col.offset));
                 contact.stepped_to = new_position;
-                world_->system<transform_system>().modify(ent).set_position(new_position);
+                world_->edit<ecs::transform_component>(ent).set_position(new_position);
                 refit_body_(ent, new_position, col);
                 continue;
             }
@@ -609,7 +610,7 @@ auto physics_system::step(
         }
 
         contact.stepped_to = new_position;
-        world_->system<transform_system>().modify(ent).set_position(new_position);
+        world_->edit<ecs::transform_component>(ent).set_position(new_position);
         if (const auto shape = body_shape_of_(ent)) {
             refit_body_(ent, new_position, *shape);
         }

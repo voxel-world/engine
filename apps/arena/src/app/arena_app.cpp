@@ -245,7 +245,7 @@ auto arena_app::send_to_posts_() -> void {
 
     const auto send = [&](ecs::entity fighter, const vec2f& post) {
         fighters.revive(fighter);
-        transforms.modify(fighter).set_position({post.x, 500.0f, post.y});
+        world.edit<ecs::transform_component>(fighter).set_position({post.x, 500.0f, post.y});
         placement.place(fighter, post, drop_voxels);
     };
     revive_allies_();
@@ -657,7 +657,7 @@ auto arena_app::render(
         if (session_->is_placed()) {
             const auto& probe  = world.get<ecs::rigid_body_state_component>(session_->body()).ride_probe;
             const auto& placed = world.get<ecs::transform_component>(session_->body());
-            const vec3f shown  = placed.get_shown_position() - placed.get_position();
+            const vec3f shown  = ecs::shown_position_of(world, session_->body()) - placed.get_position();
             if (probe.looks_ahead) {
                 renderer.draw_box(probe.ahead_corner + shown, probe.size, colors::red_8);
             }
@@ -708,10 +708,10 @@ auto arena_app::place_props_() -> void {
         }
         const auto made = node(prop.prefab, "root");
         const vec2f at{start.x + prop.aside, start.y + prop.ahead};
-        world.system<ecs::transform_system>().modify(made).set_position({at.x, 500.0f, at.y});
+        world.edit<ecs::transform_component>(made).set_position({at.x, 500.0f, at.y});
         world.system<game::surface_placement_system>().place_fixture(made, at, 1.0f);
         if (!prop.child.empty()) {
-            world.system<ecs::hierarchy_system>().modify(node(prop.prefab, prop.child)).set_parent(made);
+            world.system<ecs::hierarchy_system>().set_parent(node(prop.prefab, prop.child), made);
         }
     }
     place_chest_();
@@ -742,9 +742,9 @@ auto arena_app::place_chest_() -> void {
     const vec2f at{start.x + spot->aside, start.y + spot->ahead};
     chest_     = node("root");
     chest_lid_ = node(spot->child);
-    world.system<ecs::transform_system>().modify(chest_).set_position({at.x, 500.0f, at.y});
+    world.edit<ecs::transform_component>(chest_).set_position({at.x, 500.0f, at.y});
     world.system<game::surface_placement_system>().place_fixture(chest_, at, 1.0f);
-    world.system<ecs::hierarchy_system>().modify(chest_lid_).set_parent(chest_);
+    world.system<ecs::hierarchy_system>().set_parent(chest_lid_, chest_);
     world.system<game::chest_system>().make_chest(chest_, chest_prefab);
 }
 

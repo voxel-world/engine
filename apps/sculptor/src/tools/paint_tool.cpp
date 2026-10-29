@@ -45,8 +45,7 @@ auto paint_tool::render(
     };
 
     auto voxel_world_pos =  //
-        ecs::model_matrix(
-            world.get<ecs::transform_component>(ent), world.get<ecs::model_component>(ent)
+        ecs::model_matrix(ecs::world_matrix_of(world, ent), world.get<ecs::model_component>(ent)
         ) *
         math::translation_matrix(voxel_local_pos) *       //
         math::scale_matrix(vec3f{1.01f, 1.01f, 1.01f}) *  //

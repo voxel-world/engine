@@ -19,7 +19,7 @@ auto entity_of(uint64 owner) -> entity {
     };
 }
 
-auto box_of_model(const model_component& model, const transform_component& placed)
+auto box_of_model(const model_component& model, const mat4f& placed)
     -> physics::oriented_box {
     const mat4f matrix = model_matrix(placed, model);
     const vec3i size   = model.size();
@@ -149,7 +149,7 @@ auto spatial_system::calculate_aabb_from_collider(
 }
 
 auto spatial_system::calculate_aabb_from_model(
-    entity, const model_component& model_comp, const transform_component& transform_comp
+    entity ent, const model_component& model_comp, const transform_component&
 ) const -> spatial::aabb {
     if (!model_comp.has_model()) {
         return spatial::aabb{.min={0.0f, 0.0f, 0.0f}, .max={0.0f, 0.0f, 0.0f}};
@@ -164,7 +164,7 @@ auto spatial_system::calculate_aabb_from_model(
         static_cast<float32>(model_size.z)
     };
 
-    const mat4f world_matrix = model_matrix(transform_comp, model_comp);
+    const mat4f world_matrix = model_matrix(world_->registry().get<world_transform_component>(ent).world, model_comp);
 
     const std::array vertices = {
         vec3f{local_min.x, local_min.y, local_min.z},
@@ -238,7 +238,7 @@ auto spatial_system::place_shape_(
 ) -> void {
     const physics::oriented_box box = model != nullptr && collider != nullptr
         ? physics::upright_box(spatial.bounds_.min, spatial.bounds_.max)
-        : model != nullptr ? box_of_model(*model, transform_comp)
+        : model != nullptr ? box_of_model(*model, world_->registry().get<world_transform_component>(ent).world)
                            : box_of_collider(*collider, transform_comp);
     if (const auto shape = shape_body_(ent); shape.is_valid()) {
         shapes_.place(shape, box);
@@ -286,8 +286,7 @@ auto spatial_system::closest_voxel_hit(
             continue;
         }
 
-        const auto& model_comp     = reg.get<model_component>(ent);
-        const auto& transform_comp = reg.get<transform_component>(ent);
+        const auto& model_comp = reg.get<model_component>(ent);
 
         if (!model_comp.has_model() || !model_comp.is_visible()) {
             continue;
@@ -303,7 +302,7 @@ auto spatial_system::closest_voxel_hit(
         const int height = model_size.y;
         const int depth  = model_size.z;
 
-        const mat4f world_matrix    = model_matrix(transform_comp, model_comp);
+        const mat4f world_matrix    = model_matrix(reg.get<world_transform_component>(ent).world, model_comp);
         const auto inv_result       = math::inverse_matrix(world_matrix);
         const mat4f inverse_world   = inv_result.value_or(math::identity_matrix());
         const vec3f local_start     = inverse_world * r.start;

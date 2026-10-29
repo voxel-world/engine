@@ -84,8 +84,7 @@ auto select_box_tool::grip_of_(
     }
 
     const auto& world = engine_->get_world();
-    const auto volume = ecs::model_matrix(
-        world.get<ecs::transform_component>(ent), world.get<ecs::model_component>(ent)
+    const auto volume = ecs::model_matrix(ecs::world_matrix_of(world, ent), world.get<ecs::model_component>(ent)
     );
 
     const auto& box = state_->volume.selection->box;
@@ -229,8 +228,7 @@ auto select_box_tool::render(
     auto& world = engine_->get_world();
 
     const auto outline =
-        ecs::model_matrix(
-            world.get<ecs::transform_component>(ent), world.get<ecs::model_component>(ent)
+        ecs::model_matrix(ecs::world_matrix_of(world, ent), world.get<ecs::model_component>(ent)
         ) *
         math::translation_matrix(to_float(*hovered_voxel_)) *  //
         math::scale_matrix(vec3f{1.1f, 1.1f, 1.1f}) *          //

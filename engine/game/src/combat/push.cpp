@@ -13,7 +13,7 @@ auto root_of(const ecs::world& w, ecs::entity ent) -> ecs::entity {
     ecs::entity top = ent;
     for (const auto* links = w.try_get<ecs::hierarchy_component>(top); links != nullptr && links->has_parent();
          links = w.try_get<ecs::hierarchy_component>(top)) {
-        top = links->get_parent();
+        top = links->parent;
     }
     return top;
 }

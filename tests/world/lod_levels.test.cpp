@@ -24,14 +24,14 @@ auto place(world& w, asset::model_registry& models, const char* name, vec3f at) 
                          .with<lod_component>()
                          .get_entity();
     w.system<model_system>().modify(ent).set_model(std::move(model));
-    w.system<transform_system>().modify(ent).set_position(at);
+    w.edit<ecs::transform_component>(ent).set_position(at);
     return ent;
 }
 
 auto place_viewer(world& w, vec3f at) -> entity {
     const auto ent =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
-    w.system<transform_system>().modify(ent).set_position(at);
+    w.edit<ecs::transform_component>(ent).set_position(at);
     return ent;
 }
 
@@ -114,7 +114,7 @@ TEST_CASE("a level change asks the renderer for a new mesh", "[world][lod]") {
     w.step();
     REQUIRE(w.get<model_component>(ent).get_lod_level() == 0);
 
-    w.system<transform_system>().modify(viewer).set_position(vec3f{base * 8.0F, 0.0F, 0.0F});
+    w.edit<ecs::transform_component>(viewer).set_position(vec3f{base * 8.0F, 0.0F, 0.0F});
     w.step();
 
     REQUIRE(w.get<model_component>(ent).get_lod_level() == 3);
@@ -248,7 +248,7 @@ TEST_CASE("a model without the component keeps its full detail", "[world][lod]")
     const auto prop =
         w.create().with<transform_component>().with<model_component>().get_entity();
     w.system<model_system>().modify(prop).set_model(std::move(model));
-    w.system<transform_system>().modify(prop).set_position(vec3f{base * 8.0F, 0.0F, 0.0F});
+    w.edit<ecs::transform_component>(prop).set_position(vec3f{base * 8.0F, 0.0F, 0.0F});
 
     const auto chunk = place(w, models, "chunk", vec3f{base * 8.0F, 0.0F, 0.0F});
 
@@ -272,7 +272,7 @@ TEST_CASE("a model moved while the viewer stands still takes its new level", "[w
     REQUIRE(w.get<model_component>(other).get_lod_level() == 2);
 
     w.step();
-    w.system<transform_system>().modify(near).set_position(vec3f{base * 4.0F, 0.0F, 0.0F});
+    w.edit<ecs::transform_component>(near).set_position(vec3f{base * 4.0F, 0.0F, 0.0F});
     w.step();
     REQUIRE(w.get<model_component>(near).get_lod_level() == 2);
 }
@@ -288,17 +288,13 @@ TEST_CASE("a viewer stepping past the nearest threshold moves the levels", "[wor
     REQUIRE(w.get<model_component>(model).get_lod_level() == 1);
 
     for (int32 step = 1; step <= 20; ++step) {
-        w.system<transform_system>().modify(viewer).set_position(
-            vec3f{-base * 0.1F * static_cast<float32>(step), 0.0F, 0.0F}
-        );
+        w.edit<ecs::transform_component>(viewer).set_position(vec3f{-base * 0.1F * static_cast<float32>(step), 0.0F, 0.0F});
         w.step();
     }
     REQUIRE(w.get<model_component>(model).get_lod_level() == 2);
 
     for (int32 step = 0; step <= 20; ++step) {
-        w.system<transform_system>().modify(viewer).set_position(
-            vec3f{-base * 2.0F + (base * 0.1F * static_cast<float32>(step)), 0.0F, 0.0F}
-        );
+        w.edit<ecs::transform_component>(viewer).set_position(vec3f{-base * 2.0F + (base * 0.1F * static_cast<float32>(step)), 0.0F, 0.0F});
         w.step();
     }
     REQUIRE(w.get<model_component>(model).get_lod_level() == 1);
@@ -313,7 +309,7 @@ TEST_CASE("a world with a viewer and no levelled models steps safely", "[world][
     for (int32 i = 0; i < 4; ++i) {
         w.step();
     }
-    w.system<transform_system>().modify(viewer).set_position(vec3f{1.0F, 0.0F, 0.0F});
+    w.edit<ecs::transform_component>(viewer).set_position(vec3f{1.0F, 0.0F, 0.0F});
     w.step();
     w.step();
 

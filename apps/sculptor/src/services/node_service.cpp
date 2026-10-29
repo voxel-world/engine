@@ -237,7 +237,7 @@ auto node_service::duplicate(const duplicate_spec& spec) -> outcome {
 
     std::vector<ecs::entity> subtree{*source};
     for (std::size_t at = 0; at < subtree.size(); ++at) {
-        for (const ecs::entity child : world.get<ecs::hierarchy_component>(subtree[at]).get_children()) {
+        for (const ecs::entity child : world.get<ecs::hierarchy_component>(subtree[at]).children) {
             if (scene.entity_to_name.contains(child)) {
                 subtree.push_back(child);
             }
@@ -306,7 +306,7 @@ auto node_service::duplicate(const duplicate_spec& spec) -> outcome {
         }
     }
 
-    const ecs::entity source_parent = world.get<ecs::hierarchy_component>(*source).get_parent();
+    const ecs::entity source_parent = world.get<ecs::hierarchy_component>(*source).parent;
     const std::string parent = spec.parent.value_or(scene.entity_to_name.at(source_parent));
     if (const auto found = find_(parent); !found) {
         return refuse(found.error());
@@ -346,7 +346,7 @@ auto node_service::reparent(
     auto& world = engine_->get_world();
 
     for (ecs::entity ent = *target; ent.is_valid();
-         ent             = world.get<ecs::hierarchy_component>(ent).get_parent()) {
+         ent             = world.get<ecs::hierarchy_component>(ent).parent) {
         if (ent == *node) {
             return refuse(std::format(
                 "'{}' cannot go under '{}': that is the node itself or one of its descendants", name,
@@ -355,13 +355,13 @@ auto node_service::reparent(
         }
     }
 
-    const auto& children = world.get<ecs::hierarchy_component>(*target).get_children();
+    const auto& children = world.get<ecs::hierarchy_component>(*target).children;
 
     std::vector<ecs::entity> others = children;
     std::erase(others, *node);
     const std::size_t place = std::min(index.value_or(others.size()), others.size());
 
-    const bool same_parent = world.get<ecs::hierarchy_component>(*node).get_parent() == *target;
+    const bool same_parent = world.get<ecs::hierarchy_component>(*node).parent == *target;
     if (same_parent) {
         const auto current = static_cast<std::size_t>(
             std::distance(children.begin(), std::ranges::find(children, *node))
@@ -392,7 +392,7 @@ auto node_service::rest_placement(std::string_view name)
     if (!node) {
         return refuse(node.error());
     }
-    return engine_->get_world().get<ecs::transform_component>(*node).get_transform();
+    return engine_->get_world().get<ecs::transform_component>(*node);
 }
 
 auto node_service::set_transform(std::string_view name, const transform& placement) -> outcome {

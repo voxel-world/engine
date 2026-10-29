@@ -27,23 +27,23 @@ auto move_entity_operation::execute() -> void {
 
     const auto ent = node->second;
 
-    previous_parent_ = world.get<ecs::hierarchy_component>(ent).get_parent();
+    previous_parent_ = world.get<ecs::hierarchy_component>(ent).parent;
     if (!previous_parent_.is_valid()) {
         return;
     }
 
-    const auto& siblings = world.get<ecs::hierarchy_component>(previous_parent_).get_children();
+    const auto& siblings = world.get<ecs::hierarchy_component>(previous_parent_).children;
     previous_index_ =
         static_cast<std::size_t>(std::distance(siblings.begin(), std::ranges::find(siblings, ent)));
 
     const auto& node_transform = world.get<ecs::transform_component>(ent);
-    previous_local_            = node_transform.get_transform();
+    previous_local_            = node_transform;
 
     auto local = previous_local_;
     const auto inverse =
-        math::inverse_matrix(world.get<ecs::transform_component>(parent->second).get_world_matrix());
+        math::inverse_matrix(ecs::world_matrix_of(world, parent->second));
     if (inverse.has_value()) {
-        local = transform::from_matrix(*inverse * node_transform.get_world_matrix());
+        local = transform::from_matrix(*inverse * ecs::world_matrix_of(world, ent));
     }
 
     place_(parent->second, params_.index_among_other_children, local);
@@ -62,8 +62,8 @@ auto move_entity_operation::place_(
     auto& world    = engine_->get_world();
     const auto ent = state_->scene.name_to_entity.at(params_.name);
 
-    world.system<ecs::hierarchy_system>().modify(ent).set_parent(parent, index);
-    world.system<ecs::transform_system>().modify(ent).set_transform(local);
+    world.system<ecs::hierarchy_system>().set_parent(ent, parent, index);
+    world.edit<ecs::transform_component>(ent) = local;
 
     state_->file.has_unsaved_changes = true;
 }

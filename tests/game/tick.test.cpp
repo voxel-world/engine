@@ -33,8 +33,8 @@ public:
     ) -> void {
         for (const ecs::entity ent : watched_) {
             const auto& placed = world_->get<ecs::transform_component>(ent);
-            trace_.push_back(placed.get_world_matrix() * vec3f{});
-            trace_.push_back(placed.get_world_matrix() * vec3f{0.0F, 0.0F, 10.0F});
+            trace_.push_back(ecs::world_matrix_of(*world_, ent) * vec3f{});
+            trace_.push_back(ecs::world_matrix_of(*world_, ent) * vec3f{0.0F, 0.0F, 10.0F});
         }
     }
 

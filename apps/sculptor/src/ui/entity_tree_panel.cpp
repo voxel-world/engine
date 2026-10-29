@@ -101,7 +101,7 @@ auto entity_tree_panel::render_entity_node(
     bool has_children = false;
     if (world.has<ecs::hierarchy_component>(ent)) {
         const auto& hierarchy_comp = world.get<ecs::hierarchy_component>(ent);
-        has_children = std::ranges::any_of(hierarchy_comp.get_children(), [&](auto child) {
+        has_children = std::ranges::any_of(hierarchy_comp.children, [&](auto child) {
             return !preview_entities.contains(child);
         });
     }
@@ -164,7 +164,7 @@ auto entity_tree_panel::render_entity_node(
     }
 
     if (is_open && has_children) {
-        for (const auto child : world.get<ecs::hierarchy_component>(ent).get_children()) {
+        for (const auto child : world.get<ecs::hierarchy_component>(ent).children) {
             if (preview_entities.contains(child)) {
                 continue;
             }
@@ -277,7 +277,7 @@ auto entity_tree_panel::plan_move_(
 
     const auto parent_of = [&world](ecs::entity ent) -> ecs::entity {
         return world.has<ecs::hierarchy_component>(ent)
-                   ? world.get<ecs::hierarchy_component>(ent).get_parent()
+                   ? world.get<ecs::hierarchy_component>(ent).parent
                    : ecs::invalid_entity;
     };
 
@@ -298,7 +298,7 @@ auto entity_tree_panel::plan_move_(
         return std::nullopt;
     }
 
-    const auto& children = world.get<ecs::hierarchy_component>(new_parent).get_children();
+    const auto& children = world.get<ecs::hierarchy_component>(new_parent).children;
 
     std::vector<ecs::entity> siblings = children;
     std::erase(siblings, dragged_it->second);

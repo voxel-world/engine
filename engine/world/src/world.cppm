@@ -27,6 +27,11 @@ struct edit final {};
 template <typename C>
 concept system_output = requires { typename C::written_by; };
 
+struct edit_hook final {
+    void* owner                    = nullptr;
+    void (*invoke)(void*, entity) = nullptr;
+};
+
 }  // namespace vw::ecs
 
 namespace vw::ecs::detail {
@@ -202,10 +207,23 @@ public:
         entity ent
     ) -> T* {
         T* part = registry_.try_get<T>(ent);
-        if (part != nullptr && registry_.is_watched(component_id_of<T>())) {
-            registry_.request_change<T>(ent);
+        if (part != nullptr) {
+            note_edit_(component_id_of<T>(), ent);
         }
         return part;
+    }
+
+    // см. docs/ENGINE.md#компоненты-как-данные
+    template <typename T>
+    auto watch_edits(
+        edit_hook hook
+    ) -> void {
+        const uint32 id = component_id_of<T>();
+        registry_.watch(id);
+        if (id >= edit_hooks_.size()) {
+            edit_hooks_.resize(static_cast<std::size_t>(id) + 1);
+        }
+        edit_hooks_[id] = hook;
     }
 
     template <typename T>
@@ -473,9 +491,17 @@ private:
         entity ent, const std::array<bool, sizeof...(Cs)>& marks
     ) -> void {
         std::size_t at = 0;
-        ((marks[at++] ? registry_.request_change(component_id_of<typename detail::access<Cs>::stored>(), ent)
-                      : void()),
-         ...);
+        ((marks[at++] ? note_edit_(component_id_of<typename detail::access<Cs>::stored>(), ent) : void()), ...);
+    }
+
+    auto note_edit_(
+        uint32 component_id, entity ent
+    ) -> void {
+        if (component_id < edit_hooks_.size() && edit_hooks_[component_id].invoke != nullptr) {
+            edit_hooks_[component_id].invoke(edit_hooks_[component_id].owner, ent);
+        } else if (registry_.is_watched(component_id)) {
+            registry_.request_change(component_id, ent);
+        }
     }
 
 
@@ -490,6 +516,7 @@ private:
     system_scheduler scheduler_;
     std::vector<void (*)(world&, entity)> remove_hooks_;
 
+    std::vector<edit_hook> edit_hooks_;
     detail::component_hook_table on_add_hooks_;
     detail::component_hook_table on_remove_hooks_;
     std::size_t reported_late_changes_ = 0;

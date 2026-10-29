@@ -172,7 +172,7 @@ struct duel {
         game::install_systems(world, assets, {}, std::move(*effects));
         hero  = world.system<game::fighter_system>().spawn();
         bones = world.system<game::fighter_system>().spawn(game::skeleton_recipe);
-        world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
+        world.edit<ecs::transform_component>(bones).set_position({40.0F, 0.0F, 0.0F});
         world.step();
     }
 
@@ -187,7 +187,7 @@ struct duel {
             const ecs::entity node = waiting.back();
             waiting.pop_back();
             if (const auto* links = world.try_get<ecs::hierarchy_component>(node)) {
-                waiting.insert(waiting.end(), links->get_children().begin(), links->get_children().end());
+                waiting.insert(waiting.end(), links->children.begin(), links->children.end());
             }
             const auto* model = world.try_get<ecs::model_component>(node);
             shown += model != nullptr && model->has_model() && model->is_visible() ? 1U : 0U;
@@ -287,7 +287,7 @@ TEST_CASE("the killing blow shatters the body into its own voxels and hides it u
 // см. docs/ENGINE.md#пыль-и-искры
 TEST_CASE("a blow turned by a shield throws glowing sparks back at the attacker and no innards", "[game][vfx]") {
     duel fight;
-    fight.world.system<ecs::transform_system>().modify(fight.bones).set_position({0.0F, 0.0F, -40.0F});
+    fight.world.edit<ecs::transform_component>(fight.bones).set_position({0.0F, 0.0F, -40.0F});
     fight.world.step();
     auto& combat = fight.world.system<game::combat_system>();
     REQUIRE(combat.hold_guard(fight.bones, true));

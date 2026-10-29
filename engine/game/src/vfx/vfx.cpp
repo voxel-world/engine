@@ -410,7 +410,7 @@ auto vfx_system::raise_auras_(
                         static_cast<float32>(size.x) * unit_(), static_cast<float32>(size.y) * unit_(),
                         static_cast<float32>(size.z) * unit_(),
                     };
-                    play(*auras_[kind], {.position = ecs::model_matrix(*placed, *shown) * inside, .age = age});
+                    play(*auras_[kind], {.position = ecs::model_matrix(ecs::world_matrix_of(*world_, part), *shown) * inside, .age = age});
                 }
             }
         }
@@ -511,7 +511,7 @@ auto vfx_system::answer_blows_() -> void {
             const auto* placed = plate.is_valid() ? world_->try_get<ecs::transform_component>(plate) : nullptr;
             const auto* shown  = plate.is_valid() ? world_->try_get<ecs::model_component>(plate) : nullptr;
             if (placed != nullptr && shown != nullptr && shown->has_model()) {
-                shatter(*guard_break_, *shown->get_model(), ecs::model_matrix(*placed, *shown), away * -20.0f);
+                shatter(*guard_break_, *shown->get_model(), ecs::model_matrix(ecs::world_matrix_of(*world_, plate), *shown), away * -20.0f);
             }
         }
         const auto* gore = world_->try_get<gore_component>(outcome.target);
@@ -549,7 +549,7 @@ auto vfx_system::shatter_body_(
         const ecs::entity node = walk_.back();
         walk_.pop_back();
         if (const auto* links = world_->try_get<ecs::hierarchy_component>(node)) {
-            const auto& children = links->get_children();
+            const auto& children = links->children;
             walk_.insert(walk_.end(), children.begin(), children.end());
         }
         const auto* placed = world_->try_get<ecs::transform_component>(node);
@@ -558,7 +558,7 @@ auto vfx_system::shatter_body_(
             continue;
         }
         if (death_) {
-            shatter(*death_, *shown->get_model(), ecs::model_matrix(*placed, *shown), push);
+            shatter(*death_, *shown->get_model(), ecs::model_matrix(ecs::world_matrix_of(*world_, node), *shown), push);
         }
         models.modify(node).set_visible(false);
         gone.hidden.push_back(node);

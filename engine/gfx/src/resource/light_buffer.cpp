@@ -61,9 +61,9 @@ auto light_buffer::update(
     point_lights_data.clear();
 
     world.for_each<light_component, transform_component>([&](
-        entity, const light_component& light_comp, const transform_component& transform_comp
+        entity ent, const light_component& light_comp, const transform_component&
     ) {
-        const vec3f pos       = transform_comp.get_shown_position();
+        const vec3f pos       = shown_position_of(world, ent);
         const float32 range   = light_comp.range;
 
         const spatial::aabb reach{

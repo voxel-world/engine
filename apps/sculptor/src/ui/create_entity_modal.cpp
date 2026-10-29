@@ -154,7 +154,7 @@ auto create_entity_modal::render_parent_option_(
         return;
     }
 
-    for (const auto child : world.get<ecs::hierarchy_component>(ent).get_children()) {
+    for (const auto child : world.get<ecs::hierarchy_component>(ent).children) {
         render_parent_option_(child, depth + 1);
     }
 }

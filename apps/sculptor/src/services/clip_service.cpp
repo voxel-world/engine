@@ -253,7 +253,7 @@ auto clip_service::save_transforms() -> void {
     for (const auto& [name, ent] : state_->scene.name_to_entity) {
         if (world.has<ecs::transform_component>(ent)) {
             auto& tc                             = world.get<ecs::transform_component>(ent);
-            state_->anim.saved_transforms[name] = tc.get_transform();
+            state_->anim.saved_transforms[name] = tc;
         }
     }
 
@@ -272,7 +272,7 @@ auto clip_service::restore_transforms() -> void {
         if (state_->scene.name_to_entity.contains(name)) {
             const auto ent = state_->scene.name_to_entity[name];
             if (world.has<ecs::transform_component>(ent)) {
-                transform_sys.modify(ent).set_transform(t);
+                world.edit<ecs::transform_component>(ent) = t;
             }
         }
     }
@@ -291,7 +291,7 @@ auto clip_service::reset_all() -> void {
             if (state_->scene.name_to_entity.contains(name)) {
                 const auto ent = state_->scene.name_to_entity[name];
                 if (world.has<ecs::transform_component>(ent)) {
-                    transform_sys.modify(ent).set_transform(t);
+                    world.edit<ecs::transform_component>(ent) = t;
                 }
             }
         }

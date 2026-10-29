@@ -398,7 +398,7 @@ auto humanoid_system::spawn(
         .with<ecs::transform_component>()
         .with<ecs::spatial_component>()
         .get_entity();
-    world_->system<ecs::hierarchy_system>().modify(pose).set_parent(root);
+    world_->system<ecs::hierarchy_system>().set_parent(pose, root);
     world_->system<ecs::spatial_system>().modify(pose).set_layer(ecs::spatial_layer::character);
 
     std::array<ecs::entity, 6> parts{};
@@ -446,7 +446,7 @@ auto humanoid_system::create_body_part_(
         .with<ecs::spatial_component>()
         .get_entity();
 
-    world_->system<ecs::hierarchy_system>().modify(ent).set_parent(parent);
+    world_->system<ecs::hierarchy_system>().set_parent(ent, parent);
 
     const auto& node = assets_->get_entity(body_prefab, part_name);
     ecs::apply_node(*world_, ent, node, assets_->library());
@@ -536,7 +536,7 @@ auto body_pose_system::lean_(
     const float32 follow = tuning_.lean_follow_seconds > 0.0f
         ? 1.0f - std::exp(-delta_time / tuning_.lean_follow_seconds)
         : 1.0f;
-    auto pose = world_->system<ecs::transform_system>().modify(posed);
+    auto& pose = world_->edit<ecs::transform_component>(posed);
 
     const float32 model_lift = ease_model_(ent, state, dead, delta_time);
     const auto& orders       = world_->get<body_orders_component>(ent);
@@ -947,7 +947,7 @@ auto locomotion_system::update(
             const quat now    = world_->get<ecs::transform_component>(ent).get_rotation();
             const quat facing = turned_toward(now, state.facing, drive.turn_degrees_per_second, delta_time);
             if (facing != now) {
-                world_->system<ecs::transform_system>().modify(ent).set_rotation(facing);
+                world_->edit<ecs::transform_component>(ent).set_rotation(facing);
             }
             forget();
         }

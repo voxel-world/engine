@@ -478,7 +478,7 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
 
     json::object node{{"name", name}};
 
-    const ecs::entity parent = world.get<ecs::hierarchy_component>(ent).get_parent();
+    const ecs::entity parent = world.get<ecs::hierarchy_component>(ent).parent;
     const auto parent_name   = scene.entity_to_name.find(parent);
     node.set(
         "parent", parent_name == scene.entity_to_name.end() ? json::value{} : json::value{parent_name->second}

@@ -31,7 +31,7 @@ auto remove_animation_target_operation::find_animation_root_(
         if (!hier.has_parent()) {
             break;
         }
-        current = hier.get_parent();
+        current = hier.parent;
     }
     return ecs::invalid_entity;
 }
@@ -67,7 +67,7 @@ auto remove_animation_target_operation::undo() -> void {
     auto& target_mod = world.edit<ecs::animation_target_component>(ent);
     target_mod.name = saved_target_name_;
     if (world.has<ecs::transform_component>(ent)) {
-        target_mod.rest = world.get<ecs::transform_component>(ent).get_transform();
+        target_mod.rest = world.get<ecs::transform_component>(ent);
     }
 
     const auto root = find_animation_root_(ent);

@@ -101,7 +101,7 @@ auto pose_tool::draw_entity_box_(
     constexpr float32 padding = 0.1f;
 
     const auto box_matrix =
-        ecs::model_matrix(tc, mc) * math::translation_matrix(vec3f{-padding, -padding, -padding});
+        ecs::model_matrix(ecs::world_matrix_of(world, ent), mc) * math::translation_matrix(vec3f{-padding, -padding, -padding});
 
     const auto box_size = vec3f{
         static_cast<float32>(mc.width()) + (padding * 2.f),

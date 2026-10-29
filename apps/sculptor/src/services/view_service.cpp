@@ -77,7 +77,7 @@ auto include_volume(
     const asset::voxel_bounds whole{.min = {}, .max = {size.x - 1, size.y - 1, size.z - 1}};
     const asset::voxel_bounds solid = asset::occupied_bounds(model).value_or(whole);
 
-    const mat4f placement = ecs::model_matrix(world.get<ecs::transform_component>(ent), model_comp);
+    const mat4f placement = ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp);
 
     for (const int32 x : {solid.min.x, solid.max.x + 1}) {
         for (const int32 y : {solid.min.y, solid.max.y + 1}) {
@@ -103,13 +103,13 @@ auto include_volume(
 
         if (world.has<ecs::hierarchy_component>(ent)) {
             const std::vector<ecs::entity> children =
-                world.get<ecs::hierarchy_component>(ent).get_children();
+                world.get<ecs::hierarchy_component>(ent).children;
             found.insert(found.end(), children.begin(), children.end());
         }
     }
 
     if (!box.filled) {
-        const vec3f origin = world.get<ecs::transform_component>(top).get_world_matrix() * vec3f{};
+        const vec3f origin = ecs::world_matrix_of(world, top) * vec3f{};
         box.include(vec3f{origin.x - 1.0F, origin.y - 1.0F, origin.z - 1.0F});
         box.include(vec3f{origin.x + 1.0F, origin.y + 1.0F, origin.z + 1.0F});
     }

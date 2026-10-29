@@ -74,7 +74,7 @@ auto hurtbox_boxes(
         }
         for (const auto& shape : authored->get_boxes()) {
             if (ecs::has_flag(shape.flags, ecs::collider_flags::takes_hits)) {
-                out.push_back(placed_box(placed->get_world_matrix(), shape));
+                out.push_back(placed_box(ecs::world_matrix_of(w, part), shape));
             }
         }
         return;
@@ -87,7 +87,7 @@ auto hurtbox_boxes(
     const vec3i size = shape->get_model()->size();
     const vec3f full{static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)};
     out.push_back(placed_box(
-        ecs::model_matrix(*placed, *shape), ecs::collider_box{.position = full * 0.5f, .size = full}
+        ecs::model_matrix(ecs::world_matrix_of(w, part), *shape), ecs::collider_box{.position = full * 0.5f, .size = full}
     ));
 }
 
@@ -102,7 +102,7 @@ auto dealing_box(
     for (const auto& shape : authored->get_boxes()) {
         if (ecs::has_flag(shape.flags, ecs::collider_flags::deals_hits) &&
             (name.empty() || shape.name == name)) {
-            return placed_box(placed->get_world_matrix(), shape);
+            return placed_box(ecs::world_matrix_of(w, item), shape);
         }
     }
     return std::nullopt;

@@ -100,7 +100,7 @@ TEST_CASE("an entity waits for the ground when there is no terrain yet", "[game]
     game::install_systems(w, g.assets);
 
     const auto ent = w.create().with<ecs::transform_component>().get_entity();
-    w.system<ecs::transform_system>().modify(ent).set_position({0.0F, 500.0F, 0.0F});
+    w.edit<ecs::transform_component>(ent).set_position({0.0F, 500.0F, 0.0F});
     w.system<game::surface_placement_system>().place(ent, {0.0F, 0.0F});
 
     w.step();

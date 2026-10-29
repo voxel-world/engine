@@ -93,7 +93,7 @@ struct socket_test_fixture {
     auto create_entity() -> entity {
         auto ent = reg.create();
         reg.add(ent, hierarchy_component{});
-        reg.add(ent, transform_component{});
+        w.modify(ent).with<transform_component>();
         return ent;
     }
 
@@ -121,7 +121,7 @@ TEST_CASE("socket_system attach sets parent and transform", "[socket_system]") {
 
     auto& child_hierarchy = f.reg.get<hierarchy_component>(child);
     REQUIRE(child_hierarchy.has_parent());
-    REQUIRE(child_hierarchy.get_parent() == parent);
+    REQUIRE(child_hierarchy.parent == parent);
 }
 
 TEST_CASE("socket_system holds several things in one socket", "[socket_system]") {
@@ -159,9 +159,8 @@ TEST_CASE("a thing keeps its own scale and offset inside the socket", "[socket_s
         socket_point{"hand", {10.0F, 0.0F, 0.0F}, {}, {0.5F, 0.5F, 0.5F}},
     });
     auto child = f.create_entity();
-    f.transform_sys.modify(child)
-        .set_position({2.0F, 0.0F, 0.0F})
-        .set_scale({1.01F, 1.01F, 1.01F});
+    f.w.edit<ecs::transform_component>(child).set_position({2.0F, 0.0F, 0.0F});
+    f.w.edit<ecs::transform_component>(child).set_scale({1.01F, 1.01F, 1.01F});
 
     f.socket_sys.attach(parent, "hand", child);
     const auto& placed = f.reg.get<transform_component>(child);

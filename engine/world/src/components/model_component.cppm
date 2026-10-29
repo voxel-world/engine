@@ -122,18 +122,9 @@ private:
 };
 
 [[nodiscard]] inline auto model_matrix(
-    const transform_component& transform_comp, const model_component& model_comp
+    const mat4f& placed, const model_component& model_comp
 ) -> mat4f {
-    return transform_comp.get_world_matrix() *
-        math::translation_matrix(-model_comp.get_pivot());
-}
-
-// см. docs/ENGINE.md#положение-для-показа
-[[nodiscard]] inline auto shown_model_matrix(
-    const transform_component& transform_comp, const model_component& model_comp
-) -> mat4f {
-    return transform_comp.get_shown_matrix() *
-        math::translation_matrix(-model_comp.get_pivot());
+    return placed * math::translation_matrix(-model_comp.get_pivot());
 }
 
 }  // namespace vw::ecs

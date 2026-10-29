@@ -83,7 +83,7 @@ auto fighter_system::spawn_at(
 ) -> ecs::entity {
     constexpr float32 above_ground = 500.0f;
     const auto fighter             = spawn(recipe);
-    world_->system<ecs::transform_system>().modify(fighter).set_position({post.x, above_ground, post.y});
+    world_->edit<ecs::transform_component>(fighter).set_position({post.x, above_ground, post.y});
     world_->system<surface_placement_system>().place(fighter, post, clearance_voxels);
     return fighter;
 }

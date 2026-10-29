@@ -28,7 +28,7 @@ auto create_entity_operation::execute() -> void {
 
     if (!params_.parent_name.empty() && state_->scene.name_to_entity.contains(params_.parent_name)) {
         auto parent_ent = state_->scene.name_to_entity[params_.parent_name];
-        hierarchy_sys.modify(ent).set_parent(parent_ent);
+        hierarchy_sys.set_parent(ent, parent_ent);
     }
 
     state_->scene.name_to_entity[params_.name] = ent;

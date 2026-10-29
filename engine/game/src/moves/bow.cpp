@@ -194,7 +194,7 @@ auto bow_moves_system::shoot_(
     const vec3f feet = world_->get<ecs::transform_component>(fighter).get_position();
     const vec3f zero{0.0f, 0.0f, 0.0f};
     const vec3f from = body->get_hand_right().is_valid()
-        ? world_->get<ecs::transform_component>(body->get_hand_right()).get_world_matrix() * zero
+        ? ecs::world_matrix_of(*world_, body->get_hand_right()) * zero
         : feet + vec3f{0.0f, aim_origin_height, 0.0f};
 
     const vec3f ahead   = sighted_heading_(*input, feet, from, fighter);
@@ -387,9 +387,9 @@ auto bow_moves_system::loose_(
 
     vec3f from = feet + vec3f{0.0f, aim_origin_height, 0.0f};
     if (state->nocked_arrow.is_valid()) {
-        from = world_->get<ecs::transform_component>(state->nocked_arrow).get_world_matrix() * zero;
+        from = ecs::world_matrix_of(*world_, state->nocked_arrow) * zero;
     } else if (body->get_hand_right().is_valid()) {
-        from = world_->get<ecs::transform_component>(body->get_hand_right()).get_world_matrix() * zero;
+        from = ecs::world_matrix_of(*world_, body->get_hand_right()) * zero;
     }
 
     auto& projectiles   = world_->system<projectile_system>();

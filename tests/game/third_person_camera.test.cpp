@@ -89,7 +89,7 @@ struct stage {
             .get_entity();
         world.system<ecs::model_system>().modify(ent).set_model(model);
         world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::prop);
-        world.system<ecs::transform_system>().modify(ent).set_position(centre);
+        world.edit<ecs::transform_component>(ent).set_position(centre);
         settle();
         return ent;
     }
@@ -223,7 +223,7 @@ TEST_CASE(
 ) {
     stage s;
     const auto skull = s.model({0.0F, head_height - 2.0F, 0.0F}, {8, 4, 8});
-    s.world.system<ecs::hierarchy_system>().modify(skull).set_parent(s.hero);
+    s.world.system<ecs::hierarchy_system>().set_parent(skull, s.hero);
     static_cast<void>(s.model({0.0F, head_height + pivot_rise, -20.0F}, {16, 16, 16}));
     s.settle();
 
@@ -239,7 +239,7 @@ TEST_CASE("the camera's height trails a body that pops up and catches it", "[cam
     s.settle();
     const float32 level = s.look(0.0F).y;
 
-    s.world.system<ecs::transform_system>().modify(s.hero).set_position({0.0F, 8.0F, 0.0F});
+    s.world.edit<ecs::transform_component>(s.hero).set_position({0.0F, 8.0F, 0.0F});
     s.settle();
 
     const float32 just_after = s.look(0.0F).y;
@@ -252,7 +252,7 @@ TEST_CASE("the camera's height trails a body that pops up and catches it", "[cam
     }
     CHECK(settled == Approx(level + 8.0F).margin(1e-2F));
 
-    s.world.system<ecs::transform_system>().modify(s.hero).set_position({0.0F, 500.0F, 0.0F});
+    s.world.edit<ecs::transform_component>(s.hero).set_position({0.0F, 500.0F, 0.0F});
     s.settle();
     CHECK(s.look(0.0F).y == Approx(level + 500.0F).margin(1e-2F));
 }

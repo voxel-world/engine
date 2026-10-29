@@ -24,7 +24,7 @@ struct anim_test_fixture {
     auto create_root() -> entity {
         auto ent = reg.create();
         reg.add(ent, hierarchy_component{});
-        reg.add(ent, transform_component{});
+        w.modify(ent).with<transform_component>();
         w.modify(ent).with<animation_player_component>();
         return ent;
     }
@@ -32,9 +32,9 @@ struct anim_test_fixture {
     auto create_child(entity parent, const std::string& target_name) -> entity {
         auto ent = reg.create();
         reg.add(ent, hierarchy_component{});
-        reg.add(ent, transform_component{});
+        w.modify(ent).with<transform_component>();
         reg.add(ent, animation_target_component{});
-        hierarchy_sys.modify(ent).set_parent(parent);
+        hierarchy_sys.set_parent(ent, parent);
         w.edit<ecs::animation_target_component>(ent).name = target_name;
         return ent;
     }
@@ -113,7 +113,7 @@ TEST_CASE("single layer plays animation", "[animation_layer]") {
     }
 
     auto& transform_comp = f.reg.get<transform_component>(child);
-    auto pos = transform_comp.get_transform().get_position();
+    auto pos = transform_comp.get_position();
     REQUIRE(pos.y > 0.0f);
 }
 
@@ -134,8 +134,8 @@ TEST_CASE("a track added to a playing clip moves its target", "[animation_layer]
     for (int32 i = 0; i < 10; ++i) {
         f.anim_sys.update(1.0f / 60.0f);
     }
-    REQUIRE(f.reg.get<transform_component>(body).get_transform().get_position().y > 0.0f);
-    REQUIRE(f.reg.get<transform_component>(head).get_transform().get_position().y == 0.0f);
+    REQUIRE(f.reg.get<transform_component>(body).get_position().y > 0.0f);
+    REQUIRE(f.reg.get<transform_component>(head).get_position().y == 0.0f);
 
     animation_track track("head", 60.0f);
     auto rise = make_animation_channel<animation_property::position>();
@@ -147,7 +147,7 @@ TEST_CASE("a track added to a playing clip moves its target", "[animation_layer]
     for (int32 i = 0; i < 10; ++i) {
         f.anim_sys.update(1.0f / 60.0f);
     }
-    REQUIRE(f.reg.get<transform_component>(head).get_transform().get_position().y == 2.0f);
+    REQUIRE(f.reg.get<transform_component>(head).get_position().y == 2.0f);
 
     clip->remove_track("head");
     clip->remove_track("body");
@@ -223,10 +223,10 @@ TEST_CASE("two layers override targets", "[animation_layer]") {
         f.anim_sys.update(1.0f / 60.0f);
     }
 
-    auto leg_pos = f.reg.get<transform_component>(leg).get_transform().get_position();
+    auto leg_pos = f.reg.get<transform_component>(leg).get_position();
     REQUIRE(leg_pos.y > 0.0f);
 
-    auto arm_pos = f.reg.get<transform_component>(arm).get_transform().get_position();
+    auto arm_pos = f.reg.get<transform_component>(arm).get_position();
     REQUIRE(arm_pos.x > 0.0f);
 }
 
@@ -398,18 +398,18 @@ TEST_CASE("an adjustment lies on top of the pose and does not pile up", "[animat
         f.anim_sys.update(1.0f / 120.0f);
     }
 
-    const auto& body_now = f.reg.get<transform_component>(body).get_transform();
+    const auto& body_now = f.reg.get<transform_component>(body);
     REQUIRE(std::abs(std::abs(math::dot(body_now.get_rotation(), quarter_turn)) - 1.0f) < 1.0e-4f);
     REQUIRE(std::abs(body_now.get_position().x - 1.0f) < 1.0e-4f);
     REQUIRE(body_now.get_position().y > 0.0f);
 
-    const auto& head_now = f.reg.get<transform_component>(head).get_transform();
+    const auto& head_now = f.reg.get<transform_component>(head);
     REQUIRE(std::abs(std::abs(math::dot(head_now.get_rotation(), quarter_turn)) - 1.0f) < 1.0e-4f);
     REQUIRE(head_now.get_position().y == 22.0f);
 
     f.anim_sys.adjustment(head).rotation = quat{0.0f, 0.0f, 0.0f, 1.0f};
     f.anim_sys.update(1.0f / 120.0f);
-    const auto& head_back = f.reg.get<transform_component>(head).get_transform();
+    const auto& head_back = f.reg.get<transform_component>(head);
     REQUIRE(std::abs(std::abs(head_back.get_rotation().w) - 1.0f) < 1.0e-4f);
 }
 

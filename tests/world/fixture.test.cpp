@@ -54,7 +54,7 @@ public:
             collider_box{.name = "body", .position = {0.0F, size.y * 0.5F, 0.0F}, .size = size, .flags = flags},
         }});
         world.system<spatial_system>().modify(made).set_layer(spatial_layer::fixture);
-        world.system<transform_system>().modify(made).set_position({x, floor_y, z});
+        world.edit<ecs::transform_component>(made).set_position({x, floor_y, z});
         world.modify(made).with<fixture_component>();
         return made;
     }

@@ -66,7 +66,7 @@ auto surface_placement_system::update(
             const float32 y =
                 (static_cast<float32>(*surface) + request.clearance_voxels) * units_per_voxel;
 
-            transforms.modify(ent).set_position({at.x, y, at.y});
+            world_->edit<ecs::transform_component>(ent).set_position({at.x, y, at.y});
             placed_.push_back(ent);
         }
     );

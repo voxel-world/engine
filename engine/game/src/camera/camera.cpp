@@ -45,8 +45,7 @@ auto third_person_camera_controller::update(
 
     target_ = target;
 
-    const auto& tc  = registry.get<ecs::transform_component>(target);
-    auto player_pos = tc.get_shown_position();
+    auto player_pos = ecs::shown_position_of(*world_, target);
 
     // см. docs/ENGINE.md#камера-от-третьего-лица
     const bool jumped = std::abs(player_pos.y - followed_height_) > params_.height_snap_distance;

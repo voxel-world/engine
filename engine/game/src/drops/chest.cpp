@@ -61,7 +61,7 @@ auto chest_system::spill_broken_() -> void {
         ground.scatter(placed->get_position() + vec3f{0.0f, ground.tuning().loot_height, 0.0f}, things);
         std::vector<ecs::entity> parts;
         if (const auto* links = world_->try_get<ecs::hierarchy_component>(broken)) {
-            parts.assign(links->get_children().begin(), links->get_children().end());
+            parts.assign(links->children.begin(), links->children.end());
         }
         for (const ecs::entity part : parts) {
             world_->destroy(part);

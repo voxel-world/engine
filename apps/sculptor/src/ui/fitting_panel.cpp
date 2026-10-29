@@ -50,7 +50,7 @@ auto fitting_panel::render_part_(
 
     std::vector<ecs::entity> children;
     if (world.has<ecs::hierarchy_component>(part)) {
-        for (const ecs::entity child : world.get<ecs::hierarchy_component>(part).get_children()) {
+        for (const ecs::entity child : world.get<ecs::hierarchy_component>(part).children) {
             if (shown.names.contains(child)) {
                 children.push_back(child);
             }

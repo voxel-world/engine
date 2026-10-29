@@ -55,7 +55,7 @@ auto place_paste_tool::render(
     };
 
     engine_->get_renderer().draw_box(
-        paste.base_matrix(node.get_world_matrix()) * math::translation_matrix(corner), size,
+        paste.base_matrix(ecs::world_matrix_of(engine_->get_world(), ent)) * math::translation_matrix(corner), size,
         colors::white
     );
 

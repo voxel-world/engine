@@ -173,7 +173,7 @@ auto standing_lights_scene::drive_lights_(float32 delta_time) -> void {
         const float32 y =
             surface ? (static_cast<float32>(*surface + 3) * scale) : stand().altitude();
 
-        transform_sys.modify(lights_[i]).set_position({at_x * scale, y, at_z * scale});
+        world.edit<ecs::transform_component>(lights_[i]).set_position({at_x * scale, y, at_z * scale});
 
         world.edit<ecs::light_component>(lights_[i]) = {
             .color     = {lamp.color.x * lamp.intensity, lamp.color.y * lamp.intensity, lamp.color.z * lamp.intensity},

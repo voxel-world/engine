@@ -61,11 +61,11 @@ auto shown_box(
     if (placed == nullptr) {
         return box;
     }
-    const auto ticked = math::inverse_matrix(placed->get_world_matrix());
+    const auto ticked = math::inverse_matrix(ecs::world_matrix_of(world, ent));
     if (!ticked) {
         return box;
     }
-    const mat4f moved = placed->get_shown_matrix() * *ticked;
+    const mat4f moved = ecs::shown_matrix_of(world, ent) * *ticked;
     physics::oriented_box shown{.center = moved * box.center, .half = box.half};
     for (std::size_t axis = 0; axis < shown.axes.size(); ++axis) {
         shown.axes[axis] = math::normalize((moved * (box.center + box.axes[axis])) - shown.center);

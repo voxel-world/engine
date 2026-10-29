@@ -219,7 +219,7 @@ auto pose_lowest_point(const archer& a) -> float32 {
         const vec3f low    = model->pivot() * -unit;
         const vec3f high   = vec3f{static_cast<float32>(size.x), static_cast<float32>(size.y),
                                    static_cast<float32>(size.z)} * unit + low;
-        const mat4f placed = a.world.get<ecs::transform_component>(part).get_world_matrix();
+        const mat4f placed = ecs::world_matrix_of(a.world, part);
         for (const float32 x : {low.x, high.x}) {
             for (const float32 y : {low.y, high.y}) {
                 for (const float32 z : {low.z, high.z}) {
@@ -512,9 +512,7 @@ TEST_CASE("walking off a ledge keeps the draw and the aim", "[game][bow]") {
     REQUIRE(a.state().bow().aiming);
 
     const vec3f stood = a.world.get<ecs::transform_component>(a.player).get_position();
-    a.world.system<ecs::transform_system>().modify(a.player).set_position(
-        stood + vec3f{0.0F, static_cast<float32>(units_per_voxel) * 1.5F, 0.0F}
-    );
+    a.world.edit<ecs::transform_component>(a.player).set_position(stood + vec3f{0.0F, static_cast<float32>(units_per_voxel) * 1.5F, 0.0F});
     a.run_for(0.2F);
 
     REQUIRE(a.state().locomotion().air == game::air_state::falling);

@@ -82,7 +82,7 @@ struct yard {
         const auto fighter = world.system<game::fighter_system>().spawn();
         world.system<game::outfit_system>().grant(fighter);
         world.system<game::control_system>().control_locally(fighter);
-        world.system<ecs::transform_system>().modify(fighter).set_position(at);
+        world.edit<ecs::transform_component>(fighter).set_position(at);
         return fighter;
     }
 
@@ -113,7 +113,7 @@ struct yard {
         };
         const auto root = node("root");
         const auto lid  = node("lid");
-        world.system<ecs::hierarchy_system>().modify(lid).set_parent(root);
+        world.system<ecs::hierarchy_system>().set_parent(lid, root);
         chests().make_chest(root, "p_chest", 1, kind);
         return {root, lid};
     }
@@ -204,7 +204,7 @@ struct field : yard {
 
     [[nodiscard]] auto settled_chest(const vec3f& above) -> ecs::entity {
         const auto [root, lid] = chest();
-        world.system<ecs::transform_system>().modify(root).set_position(above);
+        world.edit<ecs::transform_component>(root).set_position(above);
         world.system<game::surface_placement_system>().place_fixture(root, {above.x, above.z}, 1.0F);
         run_for(0.5F);
         REQUIRE(world.get<ecs::fixture_component>(root).is_seated());
@@ -234,7 +234,7 @@ struct field : yard {
             },
         }});
         world.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::fixture);
-        world.system<ecs::transform_system>().modify(made).set_position({x, floor_at(x, z), z});
+        world.edit<ecs::transform_component>(made).set_position({x, floor_at(x, z), z});
         world.modify(made).with<ecs::fixture_component>();
         tick();
         REQUIRE(world.get<ecs::fixture_component>(made).is_seated());
@@ -252,7 +252,7 @@ struct field : yard {
             .get_entity();
         world.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::character);
         world.system<ecs::collider_system>().modify(made).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
-        world.system<ecs::transform_system>().modify(made).set_position(at);
+        world.edit<ecs::transform_component>(made).set_position(at);
         return made;
     }
 };
@@ -277,7 +277,7 @@ auto fight_with(uint64 seed) -> fought {
     game::fighter_recipe sure = game::skeleton_recipe;
     sure.kind                 = "debug";
     const auto bones = place.world.system<game::fighter_system>().spawn(sure);
-    place.world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
+    place.world.edit<ecs::transform_component>(bones).set_position({40.0F, 0.0F, 0.0F});
     place.world.step();
 
     fought made;
@@ -610,7 +610,7 @@ auto stand_facing(
     ecs::world& w, ecs::entity fighter, const vec2f& spot, const vec3f& facing
 ) -> void {
     w.system<game::surface_placement_system>().place(fighter, spot, 1.0F);
-    w.system<ecs::transform_system>().modify(fighter).set_rotation(math::quat_look_y(facing));
+    w.edit<ecs::transform_component>(fighter).set_rotation(math::quat_look_y(facing));
     w.system<game::body_drive_system>().face(fighter, facing);
 }
 
@@ -845,7 +845,7 @@ TEST_CASE("a follower by a standing leader looks about and shifts on its own", "
     for (; ticks < 60 * 20; ++ticks) {
         const float32 leader_yaw = static_cast<float32>(ticks) * 0.6F;
         const vec3f facing{std::sin(math::radians(leader_yaw)), 0.0F, std::cos(math::radians(leader_yaw))};
-        w.system<ecs::transform_system>().modify(leader).set_rotation(math::quat_look_y(facing));
+        w.edit<ecs::transform_component>(leader).set_rotation(math::quat_look_y(facing));
         w.system<game::body_drive_system>().face(leader, facing);
         w.step();
         const float32 yaw = yaw_of(follower);
@@ -1300,7 +1300,7 @@ TEST_CASE("a slain creature drops what its table gives and only once", "[game][d
     game::fighter_recipe sure = game::skeleton_recipe;
     sure.kind                 = "debug";
     const auto bones = place.world.system<game::fighter_system>().spawn(sure);
-    place.world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
+    place.world.edit<ecs::transform_component>(bones).set_position({40.0F, 0.0F, 0.0F});
     CHECK(place.world.get<game::loot_identity_component>(bones).kind == "debug");
 
     place.world.step();
@@ -1330,7 +1330,7 @@ TEST_CASE("a slain skeleton archer drops its quiver, a skeleton with a sword non
         yard place;
         const auto hero  = place.taker();
         const auto bones = place.world.system<game::fighter_system>().spawn(recipe);
-        place.world.system<ecs::transform_system>().modify(bones).set_position({40.0F, 0.0F, 0.0F});
+        place.world.edit<ecs::transform_component>(bones).set_position({40.0F, 0.0F, 0.0F});
         place.world.step();
         const auto outcome = place.world.system<game::combat_system>().land({
             .attacker = hero, .target = bones, .action_multiplier = 1000.0F, .point = {40.0F, 14.0F, 0.0F},
@@ -1718,7 +1718,7 @@ TEST_CASE("a body standing over a lying thing only presses it out, one walking t
     place.world.system<ecs::spatial_system>().modify(walker).set_layer(ecs::spatial_layer::character);
     auto& physics = place.world.system<ecs::physics_system>();
     place.world.system<ecs::collider_system>().modify(walker).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
-    place.world.system<ecs::transform_system>().modify(walker).set_position(rested - vec3f{4.0F, 0.0F, 0.0F});
+    place.world.edit<ecs::transform_component>(walker).set_position(rested - vec3f{4.0F, 0.0F, 0.0F});
 
     place.run_for(0.5F);
     const vec3f pressed = place.place_of(lying);
@@ -1726,7 +1726,7 @@ TEST_CASE("a body standing over a lying thing only presses it out, one walking t
     place.run_for(0.5F);
     CHECK(place.place_of(lying).x == Catch::Approx(pressed.x).margin(0.05F));
 
-    place.world.system<ecs::transform_system>().modify(walker).set_position(pressed - vec3f{4.0F, 0.0F, 0.0F});
+    place.world.edit<ecs::transform_component>(walker).set_position(pressed - vec3f{4.0F, 0.0F, 0.0F});
     place.world.edit<ecs::rigid_body_component>(walker).velocity = {60.0F, 0.0F, 0.0F};
     place.run_for(0.05F);
     CHECK(place.body_of(lying).velocity.x > 20.0F);
@@ -1754,7 +1754,7 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
         place.world.system<ecs::spatial_system>().modify(rusher).set_layer(ecs::spatial_layer::character);
         auto& physics = place.world.system<ecs::physics_system>();
         place.world.system<ecs::collider_system>().modify(rusher).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
-        place.world.system<ecs::transform_system>().modify(rusher).set_position(rested - vec3f{11.0F, 0.0F, 0.0F});
+        place.world.edit<ecs::transform_component>(rusher).set_position(rested - vec3f{11.0F, 0.0F, 0.0F});
         place.world.edit<ecs::rigid_body_component>(rusher).velocity = {pace, 0.0F, 0.0F};
         place.run_for(0.1F);
 
@@ -1793,7 +1793,7 @@ TEST_CASE("a fighter's parts and weapon stand in physics as driven bodies that t
     field place;
     const auto fighter = place.world.system<game::fighter_system>().spawn();
     place.world.system<game::fighter_system>().become(fighter, class_named("warrior"));
-    place.world.system<ecs::transform_system>().modify(fighter).set_position({40.0F, 200.0F, 24.0F});
+    place.world.edit<ecs::transform_component>(fighter).set_position({40.0F, 200.0F, 24.0F});
     place.run_for(2.0F);
 
     const auto& physics = place.world.system<ecs::physics_system>();
@@ -1999,7 +1999,7 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets things,
         const auto& placed      = place.world.get<ecs::transform_component>(shown);
         const auto& model       = place.world.get<ecs::model_component>(shown);
         const vec3i size        = model.get_model()->size();
-        const mat4f whole       = ecs::model_matrix(placed, model);
+        const mat4f whole       = ecs::model_matrix(ecs::world_matrix_of(place.world, shown), model);
         float32 lowest          = 1.0e9F;
         vec3f middle{0.0F, 0.0F, 0.0F};
         for (uint32 corner = 0; corner < 8; ++corner) {
@@ -2218,7 +2218,7 @@ TEST_CASE("a chest covers its lid with a solid box, stops a walker and holds one
     CHECK(place.place_of(walker).x == Catch::Approx(ground.x - 12.5F).margin(0.5F));
     CHECK(place.place_of(chest).x == Catch::Approx(ground.x));
 
-    place.world.system<ecs::transform_system>().modify(walker).set_position(ground + vec3f{0.0F, 14.0F, 0.0F});
+    place.world.edit<ecs::transform_component>(walker).set_position(ground + vec3f{0.0F, 14.0F, 0.0F});
     place.world.edit<ecs::rigid_body_component>(walker).velocity = {0.0F, 0.0F, 0.0F};
     place.run_for(1.0F);
     CHECK(place.place_of(walker).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
@@ -2427,7 +2427,7 @@ struct butts : field {
             .get_entity();
         world.system<ecs::model_system>().modify(ent).set_model(model);
         world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::character);
-        world.system<ecs::transform_system>().modify(ent).set_position(at);
+        world.edit<ecs::transform_component>(ent).set_position(at);
         world.modify(ent).with(game::hurtbox_component{ent, game::body_zone::torso});
         return ent;
     }
@@ -2599,7 +2599,7 @@ TEST_CASE("the altar is set down as furniture and stops a walker", "[game][drops
         .with<ecs::spatial_component>()
         .get_entity();
     ecs::apply_node(place.world, altar, place.assets.get_entity("p_altar", "root"), place.assets.library());
-    place.world.system<ecs::transform_system>().modify(altar).set_position({40.0F, 200.0F, 24.0F});
+    place.world.edit<ecs::transform_component>(altar).set_position({40.0F, 200.0F, 24.0F});
     place.world.system<game::surface_placement_system>().place_fixture(altar, {40.0F, 24.0F}, 1.0F);
     place.run_for(0.5F);
     REQUIRE(place.world.has<ecs::fixture_component>(altar));
@@ -2625,7 +2625,7 @@ TEST_CASE("a thing set down as furniture without a solid box stands where it lan
         .with<ecs::transform_component>()
         .with<ecs::spatial_component>()
         .get_entity();
-    place.world.system<ecs::transform_system>().modify(bare).set_position({40.0F, 200.0F, 24.0F});
+    place.world.edit<ecs::transform_component>(bare).set_position({40.0F, 200.0F, 24.0F});
     place.world.system<game::surface_placement_system>().place_fixture(bare, {40.0F, 24.0F}, 1.0F);
     place.run_for(0.2F);
     CHECK_FALSE(place.world.system<game::surface_placement_system>().is_waiting(bare));
@@ -2686,7 +2686,7 @@ TEST_CASE("an archer walking by lying arrows takes them without a key, a warrior
     place.tick();
     CHECK(place.count_of(warrior, "arrows") == before);
     REQUIRE(place.world.has<game::dropped_component>(near_by));
-    place.world.system<ecs::transform_system>().modify(warrior).set_position({200.0F, ground, 200.0F});
+    place.world.edit<ecs::transform_component>(warrior).set_position({200.0F, ground, 200.0F});
 
     const auto hero    = place.taker({0.0F, ground, 0.0F});
     fighters.become(hero, class_named("archer"));
@@ -2736,7 +2736,7 @@ TEST_CASE("arrows thrown out of the bag lie a moment before walking by takes the
     const float32 keep = drops.tuning().toss_keep_seconds;
     place.run_for(keep * 0.5F);
     const vec3f lying = place.world.get<ecs::transform_component>(thrown).get_position();
-    place.world.system<ecs::transform_system>().modify(hero).set_position({lying.x, ground, lying.z});
+    place.world.edit<ecs::transform_component>(hero).set_position({lying.x, ground, lying.z});
     place.run_for(keep * 0.3F);
     CHECK(place.count_of(hero, "arrows") == carried);
     REQUIRE(place.world.has<game::dropped_component>(thrown));
@@ -2761,7 +2761,7 @@ TEST_CASE("an archer with a brain and an archer with a full bag leave lying arro
     place.tick();
     CHECK(place.count_of(ally, "arrows") == before);
     REQUIRE(place.world.has<game::dropped_component>(arrows));
-    place.world.system<ecs::transform_system>().modify(ally).set_position({200.0F, ground, 200.0F});
+    place.world.edit<ecs::transform_component>(ally).set_position({200.0F, ground, 200.0F});
 
     const auto full = place.taker({300.0F, ground, 300.0F});
     fighters.become(full, class_named("archer"));
@@ -2770,7 +2770,7 @@ TEST_CASE("an archer with a brain and an archer with a full bag leave lying arro
         REQUIRE(outfit.give(full, place.thing("boots_heavy_1")) == 1);
     }
     const uint32 carried = place.count_of(full, "arrows");
-    place.world.system<ecs::transform_system>().modify(full).set_position({0.0F, ground, 0.0F});
+    place.world.edit<ecs::transform_component>(full).set_position({0.0F, ground, 0.0F});
     place.tick();
     CHECK(place.count_of(full, "arrows") == carried);
     CHECK(place.world.has<game::dropped_component>(arrows));

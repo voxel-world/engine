@@ -66,7 +66,7 @@ auto vox_serializer::extract() const -> asset::vox_prefab_data {
 
         if (world_->has<hierarchy_component>(current)) {
             auto& hierarchy = world_->get<hierarchy_component>(current);
-            for (const auto& child : hierarchy.get_children()) {
+            for (const auto& child : hierarchy.children) {
                 to_process.push_back(child);
             }
         }
@@ -95,7 +95,7 @@ auto vox_serializer::generate_entity_names_() -> void {
 
         if (world_->has<hierarchy_component>(current)) {
             auto& hierarchy = world_->get<hierarchy_component>(current);
-            for (const auto& child : hierarchy.get_children()) {
+            for (const auto& child : hierarchy.children) {
                 to_process.push_back(child);
             }
         }
@@ -109,7 +109,7 @@ auto vox_serializer::extract_entity_(entity ent) const -> asset::vox_entity_data
     data.name = entity_names_.at(ent);
 
     if (hierarchy_comp.has_parent()) {
-        data.parent_name = entity_names_.at(hierarchy_comp.get_parent());
+        data.parent_name = entity_names_.at(hierarchy_comp.parent);
     }
 
     extract_node(*world_, ent, data, *codecs_);
@@ -221,7 +221,7 @@ auto vox_deserializer::put_variant(
 
     const auto root_it = res.name_to_entity.find(res.root_name);
     if (root_it != res.name_to_entity.end()) {
-        world_->system<hierarchy_system>().modify(root_it->second).set_parent(node);
+        world_->system<hierarchy_system>().set_parent(root_it->second, node);
     }
 
     auto& filled    = world_->edit<variant_slot_component>(node);
@@ -308,7 +308,7 @@ auto vox_deserializer::link_parent_(
         return;
     }
 
-    world_->system<hierarchy_system>().modify(res.name_to_entity[data.name]).set_parent(parent_it->second);
+    world_->system<hierarchy_system>().set_parent(res.name_to_entity[data.name], parent_it->second);
 }
 
 }  // namespace vw::ecs

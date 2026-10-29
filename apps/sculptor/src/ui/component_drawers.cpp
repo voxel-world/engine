@@ -71,14 +71,14 @@ auto register_transform(component_drawer_registry& drawers) -> void {
 
         vec3f position = transform_comp.get_position();
         if (imgui_drag_vec3f("Pos", position, label_column).changed) {
-            auto next = transform_comp.get_transform();
+            auto next = transform_comp;
             next.set_position(position);
             commit_transform(in, next);
         }
 
         auto& degrees = rotation_of(transform_comp, in.node_name);
         if (imgui_drag_vec3f("Rot", degrees, label_column).changed) {
-            auto next = transform_comp.get_transform();
+            auto next = transform_comp;
             next.set_rotation_euler(
                 vec3f{
                     math::radians(degrees.x), math::radians(degrees.y), math::radians(degrees.z)
@@ -89,7 +89,7 @@ auto register_transform(component_drawer_registry& drawers) -> void {
 
         vec3f scale = transform_comp.get_scale();
         if (imgui_drag_vec3f("Scale", scale, label_column).changed) {
-            auto next = transform_comp.get_transform();
+            auto next = transform_comp;
             next.set_scale(scale);
             commit_transform(in, next);
         }

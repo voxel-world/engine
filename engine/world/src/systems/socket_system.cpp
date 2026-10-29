@@ -41,10 +41,9 @@ namespace {
 
 auto settle(world& w, const socket_point& socket, const socket_attachment& held) -> void {
     const socket_placement at = place_in_socket(socket, held.own);
-    w.system<transform_system>().modify(held.item)
-        .set_position(at.position)
-        .set_rotation(at.rotation)
-        .set_scale(at.scale);
+    w.edit<ecs::transform_component>(held.item).set_position(at.position);
+    w.edit<ecs::transform_component>(held.item).set_rotation(at.rotation);
+    w.edit<ecs::transform_component>(held.item).set_scale(at.scale);
 }
 
 auto find_socket(socket_component* comp, std::vector<socket_point>& sockets, const std::string& name) -> socket_point* {
@@ -70,7 +69,7 @@ auto socket_system::cleanup(
     auto& comp = reg.get<socket_component>(ent);
     for (auto& slot : comp.sockets) {
         for (const socket_attachment& held : slot.attached) {
-            world_->system<hierarchy_system>().modify(held.item).remove_parent();
+            world_->system<hierarchy_system>().remove_parent(held.item);
         }
         slot.attached.clear();
     }
@@ -96,7 +95,7 @@ auto socket_system::attach(
         };
     }
     slot->attached.push_back(held);
-    world_->system<hierarchy_system>().modify(child).set_parent(holder);
+    world_->system<hierarchy_system>().set_parent(child, holder);
     settle(*world_, *slot, held);
 }
 
@@ -113,7 +112,7 @@ auto socket_system::detach(
         return;
     }
     for (const socket_attachment& held : slot->attached) {
-        world_->system<hierarchy_system>().modify(held.item).remove_parent();
+        world_->system<hierarchy_system>().remove_parent(held.item);
     }
     slot->attached.clear();
 }
@@ -131,7 +130,7 @@ auto socket_system::detach(
         return;
     }
     std::erase_if(slot->attached, [&](const socket_attachment& held) { return held.item == child; });
-    world_->system<hierarchy_system>().modify(child).remove_parent();
+    world_->system<hierarchy_system>().remove_parent(child);
 }
 
 auto socket_system::move_socket(
@@ -180,7 +179,7 @@ auto socket_system::remove_socket(
         return;
     }
     for (const socket_attachment& held : it->attached) {
-        world_->system<hierarchy_system>().modify(held.item).remove_parent();
+        world_->system<hierarchy_system>().remove_parent(held.item);
     }
     comp.sockets.erase(it);
 }

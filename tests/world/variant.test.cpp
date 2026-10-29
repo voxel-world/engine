@@ -105,8 +105,8 @@ TEST_CASE("switching a variant leaves the node and its subtree in place", "[vari
     const auto head   = res.name_to_entity.at("head");
     const auto helmet = res.name_to_entity.at("helmet");
 
-    const auto head_before   = fx.w.get<transform_component>(head).get_world_matrix();
-    const auto helmet_before = fx.w.get<transform_component>(helmet).get_world_matrix();
+    const auto head_before   = world_matrix_of(fx.w, head);
+    const auto helmet_before = world_matrix_of(fx.w, helmet);
 
     REQUIRE(fx.w.system<variant_system>().apply(head, fx.library, 1).has_value());
     fx.w.step();
@@ -116,10 +116,10 @@ TEST_CASE("switching a variant leaves the node and its subtree in place", "[vari
     REQUIRE(fx.w.get<variant_slot_component>(head).selected == 1);
 
     REQUIRE(math::approx_equal(
-        fx.w.get<transform_component>(head).get_world_matrix(), head_before
+        world_matrix_of(fx.w, head), head_before
     ));
     REQUIRE(math::approx_equal(
-        fx.w.get<transform_component>(helmet).get_world_matrix(), helmet_before
+        world_matrix_of(fx.w, helmet), helmet_before
     ));
 }
 

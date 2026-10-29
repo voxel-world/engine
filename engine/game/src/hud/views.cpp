@@ -158,7 +158,7 @@ auto read_creature_marks(
             if (const auto* box = ecs::body_box_of(w, ent)) {
                 top = box->position.y + (box->size.y * 0.5f);
             }
-            made.anchor = placed.get_shown_position() + vec3f{0.0f, top + mark_lift, 0.0f};
+            made.anchor = ecs::shown_position_of(w, ent) + vec3f{0.0f, top + mark_lift, 0.0f};
             into.push_back(made);
         }
     );
@@ -191,7 +191,7 @@ auto remember_blows(
             if (const auto* placed = w.try_get<ecs::transform_component>(outcome.target)) {
                 const auto* box   = ecs::body_box_of(w, outcome.target);
                 const float32 top = box != nullptr ? box->position.y + (box->size.y * 0.5f) : 0.0f;
-                made.at = placed->get_shown_position() + vec3f{0.0f, top, 0.0f};
+                made.at = ecs::shown_position_of(w, outcome.target) + vec3f{0.0f, top, 0.0f};
             }
         }
         if (held_off && outcome.damage <= 0) {
@@ -271,7 +271,7 @@ auto read_doll(
     if (root == nullptr) {
         return made;
     }
-    const auto upright = math::inverse_matrix(root->get_world_matrix());
+    const auto upright = math::inverse_matrix(ecs::world_matrix_of(w, fighter));
     if (!upright) {
         return made;
     }
@@ -280,7 +280,7 @@ auto read_doll(
         const ecs::entity node = waiting.back();
         waiting.pop_back();
         if (const auto* links = w.try_get<ecs::hierarchy_component>(node)) {
-            const auto& children = links->get_children();
+            const auto& children = links->children;
             waiting.insert(waiting.end(), children.begin(), children.end());
         }
         const auto* placed = w.try_get<ecs::transform_component>(node);
@@ -288,7 +288,7 @@ auto read_doll(
         if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->is_visible()) {
             continue;
         }
-        made.parts.push_back({.model = shown->get_model(), .local = *upright * ecs::model_matrix(*placed, *shown)});
+        made.parts.push_back({.model = shown->get_model(), .local = *upright * ecs::model_matrix(ecs::world_matrix_of(w, node), *shown)});
     }
     enclose_showcase(made);
     return made;

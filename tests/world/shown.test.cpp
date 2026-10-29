@@ -45,7 +45,7 @@ public:
         if (!target_.is_valid()) {
             return;
         }
-        auto placed = world_->system<transform_system>().modify(target_);
+        auto& placed = world_->edit<transform_component>(target_);
         if (position_) {
             placed.set_position(*position_);
         }
@@ -90,7 +90,7 @@ public:
     ) -> void {
         ++frames_;
         if (target_.is_valid()) {
-            seen_shown_x_ = world_->get<transform_component>(target_).get_shown_position().x;
+            seen_shown_x_ = shown_position_of(*world_, target_).x;
         }
     }
 
@@ -123,13 +123,13 @@ auto make_node(
 auto world_position(
     world& w, entity ent
 ) -> vec3f {
-    return w.get<transform_component>(ent).get_world_matrix() * vec3f{};
+    return world_matrix_of(w, ent) * vec3f{};
 }
 
 auto shown_position(
     world& w, entity ent
 ) -> vec3f {
-    return w.get<transform_component>(ent).get_shown_position();
+    return shown_position_of(w, ent);
 }
 
 }  // namespace
@@ -163,8 +163,8 @@ TEST_CASE(
     auto& mover       = w.add_system<mover_system>(tick_stage::intent);
     const auto parent = make_node(w);
     const auto child  = make_node(w);
-    w.system<hierarchy_system>().modify(child).set_parent(parent);
-    w.system<transform_system>().modify(child).set_position({10.0F, 0.0F, 0.0F});
+    w.system<hierarchy_system>().set_parent(child, parent);
+    w.edit<ecs::transform_component>(child).set_position({10.0F, 0.0F, 0.0F});
     w.step();
 
     mover.turn(parent, math::quat_look_y({1.0F, 0.0F, 0.0F}));
@@ -185,7 +185,7 @@ TEST_CASE(
     const auto ent = make_node(w);
     w.step();
 
-    w.system<transform_system>().modify(ent).set_position({0.0F, 0.0F, 40.0F});
+    w.edit<ecs::transform_component>(ent).set_position({0.0F, 0.0F, 40.0F});
     w.update(0.0F);
 
     REQUIRE(shown_position(w, ent).z == 40.0F);
@@ -249,4 +249,24 @@ TEST_CASE(
     REQUIRE(watcher.ticks() == ticks + 1);
     REQUIRE(watcher.frames() == frames + 3);
     REQUIRE(watcher.seen_shown_x() == Approx(8.0F));
+}
+
+TEST_CASE("only what moved on a tick carries a shown pose", "[world][shown]") {
+    world w;
+    auto& mover     = w.add_system<mover_system>(tick_stage::intent);
+    const auto kept = make_node(w);
+    const auto went = make_node(w);
+    w.edit<transform_component>(kept).set_position({4.0F, 0.0F, 0.0F});
+    w.step();
+
+    REQUIRE(w.has<world_transform_component>(kept));
+    REQUIRE_FALSE(w.has<moving_transform_component>(kept));
+    REQUIRE_FALSE(w.has<moving_transform_component>(went));
+    REQUIRE(shown_position_of(w, kept).x == 4.0F);
+
+    mover.place(went, {16.0F, 0.0F, 0.0F});
+    w.step();
+    REQUIRE(w.has<moving_transform_component>(went));
+    REQUIRE_FALSE(w.has<moving_transform_component>(kept));
+    REQUIRE(shown_position_of(w, kept).x == 4.0F);
 }

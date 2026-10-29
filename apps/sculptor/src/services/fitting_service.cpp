@@ -154,14 +154,12 @@ auto fitting_service::show(
     for (ecs::entity at = holder->second; at != host_root->second && at.is_valid();) {
         to_socket = ecs::compose_placements(placement_of(world.get<ecs::transform_component>(at)), to_socket);
         const auto& links = world.get<ecs::hierarchy_component>(at);
-        at                = links.has_parent() ? links.get_parent() : ecs::invalid_entity;
+        at                = links.has_parent() ? links.parent : ecs::invalid_entity;
     }
     const ecs::socket_placement host_at = ecs::invert_placement(to_socket);
-    world.system<ecs::transform_system>()
-        .modify(host_root->second)
-        .set_position(host_at.position)
-        .set_rotation(host_at.rotation)
-        .set_scale(host_at.scale);
+    world.edit<ecs::transform_component>(host_root->second).set_position(host_at.position);
+    world.edit<ecs::transform_component>(host_root->second).set_rotation(host_at.rotation);
+    world.edit<ecs::transform_component>(host_root->second).set_scale(host_at.scale);
 
     auto& variants = world.system<ecs::variant_system>();
     for (const ecs::entity ent : loaded->entities) {
@@ -234,7 +232,7 @@ auto fitting_service::show_only_fitted_part() -> void {
             kept.insert(named->second);
         }
         const auto& links = world.get<ecs::hierarchy_component>(at);
-        at                = links.has_parent() ? links.get_parent() : ecs::invalid_entity;
+        at                = links.has_parent() ? links.parent : ecs::invalid_entity;
     }
     std::vector<ecs::entity> below{fitted->second};
     while (!below.empty()) {
@@ -243,7 +241,7 @@ auto fitting_service::show_only_fitted_part() -> void {
         if (const auto named = shown.names.find(at); named != shown.names.end()) {
             kept.insert(named->second);
         }
-        for (const ecs::entity child : world.get<ecs::hierarchy_component>(at).get_children()) {
+        for (const ecs::entity child : world.get<ecs::hierarchy_component>(at).children) {
             below.push_back(child);
         }
     }
@@ -277,7 +275,7 @@ auto fitting_service::apply_visibility_() -> void {
             models.modify(ent).set_visible(!hidden);
         }
         if (world.has<ecs::hierarchy_component>(ent)) {
-            for (const ecs::entity child : world.get<ecs::hierarchy_component>(ent).get_children()) {
+            for (const ecs::entity child : world.get<ecs::hierarchy_component>(ent).children) {
                 pending.emplace_back(child, hidden);
             }
         }

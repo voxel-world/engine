@@ -23,7 +23,7 @@ namespace {
         }
 
         const std::vector<ecs::entity> children =
-            world.get<ecs::hierarchy_component>(ent).get_children();
+            world.get<ecs::hierarchy_component>(ent).children;
         found.insert(found.end(), children.begin(), children.end());
     }
 
@@ -52,13 +52,13 @@ auto delete_entity_operation::execute() -> void {
     parent_name_.clear();
     index_among_siblings_ = 0;
 
-    const ecs::entity parent = world.get<ecs::hierarchy_component>(top).get_parent();
+    const ecs::entity parent = world.get<ecs::hierarchy_component>(top).parent;
     if (parent.is_valid()) {
         if (const auto named = scene.entity_to_name.find(parent); named != scene.entity_to_name.end()) {
             parent_name_ = named->second;
         }
 
-        const auto& siblings  = world.get<ecs::hierarchy_component>(parent).get_children();
+        const auto& siblings  = world.get<ecs::hierarchy_component>(parent).children;
         index_among_siblings_ = static_cast<std::size_t>(
             std::distance(siblings.begin(), std::ranges::find(siblings, top))
         );
@@ -76,7 +76,7 @@ auto delete_entity_operation::execute() -> void {
 
         saved_node saved{
             .name      = data.name,
-            .placement = world.get<ecs::transform_component>(ent).get_transform(),
+            .placement = world.get<ecs::transform_component>(ent),
             .volume    = {},
             .source    = {},
         };
@@ -138,7 +138,7 @@ auto delete_entity_operation::undo() -> void {
         }
         const ecs::entity ent = found->second;
 
-        transform_sys.modify(ent).set_transform(saved.placement);
+        world.edit<ecs::transform_component>(ent) = saved.placement;
         if (world.has<ecs::animation_target_component>(ent)) {
             world.edit<ecs::animation_target_component>(ent).rest = 
                 saved.placement
@@ -163,9 +163,7 @@ auto delete_entity_operation::undo() -> void {
     const auto top    = restored.name_to_entity.find(params_.name);
     const auto parent = scene.name_to_entity.find(parent_name_);
     if (top != restored.name_to_entity.end() && parent != scene.name_to_entity.end()) {
-        world.system<ecs::hierarchy_system>().modify(top->second).set_parent(
-            parent->second, index_among_siblings_
-        );
+        world.system<ecs::hierarchy_system>().set_parent(top->second, parent->second, index_among_siblings_);
     }
 
     for (const auto& [name, ent] : restored.name_to_entity) {
