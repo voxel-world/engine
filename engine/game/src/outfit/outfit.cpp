@@ -48,9 +48,7 @@ outfit_system::outfit_system(
 
 // см. docs/ENGINE.md#карманы
 auto outfit_system::update(float32) -> void {
-    constexpr std::array<input_action, outfit_component::pocket_count> keys{
-        input_action::pocket_1, input_action::pocket_2, input_action::pocket_3, input_action::pocket_4,
-    };
+    constexpr auto& keys = outfit_component::pocket_actions;
     pressed_.clear();
     world_->for_each<outfit_component, control_component>(
         [&](ecs::entity fighter, const outfit_component&, const control_component& input) {

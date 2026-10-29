@@ -162,6 +162,7 @@ private:
     gfx::sprite_sheet ui_glyph_sheet_;
     uint64 ui_glyphs_shown_ = 0;
     ui::text_table ui_words_;
+    game::hud_keys ui_keys_;
     std::vector<std::string_view> class_words_;
     bool ui_in_russian_ = true;
 };

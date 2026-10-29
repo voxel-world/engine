@@ -77,7 +77,39 @@ auto pair_of(number_buffer& into, float32 value, float32 most) -> std::string_vi
     return {into.data(), whole(into, at, most)};
 }
 
+auto key_label(std::string_view name, const ui::text_table& words) -> std::string {
+    if (name.empty()) {
+        return {};
+    }
+    const std::string named = std::format("key.{}", name);
+    if (words.has(named)) {
+        return std::string{words.get(named)};
+    }
+    std::string upper{name};
+    for (char& letter : upper) {
+        if (letter >= 'a' && letter <= 'z') {
+            letter = static_cast<char>(letter - 'a' + 'A');
+        }
+    }
+    return upper;
+}
+
 }  // namespace
+
+// см. docs/ui.md#клавиши-из-привязок
+auto label_hud_keys(
+    const input_bindings& bindings, const ui::text_table& words
+) -> hud_keys {
+    hud_keys made;
+    for (std::size_t slot = 0; slot < ability_slot_count; ++slot) {
+        made.abilities[slot] = key_label(bound_input(bindings, action_of(static_cast<ability_slot>(slot))), words);
+    }
+    for (std::size_t pocket = 0; pocket < outfit_component::pocket_count; ++pocket) {
+        made.pockets[pocket] = key_label(bound_input(bindings, outfit_component::pocket_actions[pocket]), words);
+    }
+    made.interact = key_label(bound_input(bindings, input_action::interact), words);
+    return made;
+}
 
 // см. docs/ui.md#нижняя-панель
 auto read_combat_panel(
@@ -643,7 +675,7 @@ auto draw_combat_panel(
             centred(number(digits, std::ceil(card.seconds_left)), at, {});
         }
 
-        const std::string_view key = skin.keys[index];
+        const std::string_view key = skin.keys != nullptr ? std::string_view{skin.keys->abilities[index]} : "";
         if (keycap != nullptr && skin.glyphs != nullptr && !key.empty()) {
             const ui::text_style plain{.fill = usable ? key_text : dimmed, .outlined = false};
             const float32 wide = std::max(
@@ -682,7 +714,7 @@ auto draw_combat_panel(
         if (filled) {
             draw_item_picture(on, skin, models, at, shown.pockets[index], {}, false);
         }
-        keycap_under(at, skin.pocket_keys[index], filled);
+        keycap_under(at, skin.keys != nullptr ? std::string_view{skin.keys->pockets[index]} : "", filled);
     }
 
     const auto* own_frame = skin.atlas->find("mark_bar");

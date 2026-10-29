@@ -56,9 +56,10 @@ auto draw_pickup_hint(
     const ui::screen& screen = on.shown();
     const float32 unit       = screen.units(1.0f);
     const float32 prompt_y   = std::round((screen.extent.y * hint_from_top) / unit) * unit;
+    const std::string_view interact = skin.keys != nullptr ? std::string_view{skin.keys->interact} : "";
     const auto prompt = [&](float32 left, std::string_view action_key) {
-        const std::string key    = std::format("[{}]", skin.interact_key);
-        const std::string action = std::format(" {}", word(action_key));
+        const std::string key    = interact.empty() ? std::string{} : std::format("[{}] ", interact);
+        const std::string action{word(action_key)};
         on.text(*skin.glyphs, key, {left, prompt_y}, {.fill = hint_key_text});
         on.text(
             *skin.glyphs, action, {left + on.measure(skin.glyphs->source(), key).x, prompt_y},

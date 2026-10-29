@@ -158,6 +158,8 @@ struct input_bindings {
 
 [[nodiscard]] auto default_input_bindings() -> input_bindings;
 
+[[nodiscard]] auto bound_input(const input_bindings& bindings, input_action action) -> std::string_view;
+
 struct input_settings {
     float32 look_degrees_per_count     = 0.1f;
     float32 look_pitch_min_degrees     = -80.0f;

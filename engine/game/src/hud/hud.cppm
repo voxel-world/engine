@@ -9,6 +9,7 @@ import vw.ui;
 import :combat.resource;
 import :effects;
 import :abilities;
+import :input.mapper;
 import :drops;
 import :items;
 import :hud.showcase;
@@ -75,13 +76,20 @@ struct combat_panel final {
 
 [[nodiscard]] auto read_combat_panel(const ecs::world& w, ecs::entity fighter) -> combat_panel;
 
+// см. docs/ui.md#клавиши-из-привязок
+struct hud_keys final {
+    std::array<std::string, ability_slot_count> abilities;
+    std::array<std::string, outfit_component::pocket_count> pockets;
+    std::string interact;
+};
+
+[[nodiscard]] auto label_hud_keys(const input_bindings& bindings, const ui::text_table& words) -> hud_keys;
+
 struct hud_skin final {
-    const ui::atlas* atlas  = nullptr;
-    ui::glyph_sheet* glyphs = nullptr;
-    std::array<std::string_view, ability_slot_count> keys{"Q", "E", "R", "Z"};
-    std::array<std::string_view, outfit_component::pocket_count> pocket_keys{"1", "2", "3", "4"};
+    const ui::atlas* atlas        = nullptr;
+    ui::glyph_sheet* glyphs       = nullptr;
+    const hud_keys* keys          = nullptr;
     std::string_view blocked_word = "block";
-    std::string_view interact_key = "F";
     const ui::text_table* words   = nullptr;
 };
 

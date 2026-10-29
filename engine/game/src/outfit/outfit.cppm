@@ -7,6 +7,7 @@ import vw.asset;
 import vw.ecs;
 import vw.world;
 import :equipment;
+import :input.mapper;
 import :items;
 import :spawn.fighter;
 import :classes;
@@ -42,6 +43,9 @@ private:
 
 struct outfit_component final {
     static constexpr std::size_t pocket_count = 4;
+    static constexpr std::array<input_action, pocket_count> pocket_actions{
+        input_action::pocket_1, input_action::pocket_2, input_action::pocket_3, input_action::pocket_4,
+    };
 
     [[nodiscard]] auto get_worn(item_slot slot) const -> const std::optional<item>& {
         return worn_[std::to_underlying(slot)];

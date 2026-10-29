@@ -125,15 +125,14 @@ arena_app::arena_app(
 auto arena_app::load_input_bindings_() -> void {
     constexpr log::log_category lc{"arena"};
 
+    auto& mapper  = get_engine().get_world().system<game::control_system>().mapper();
     auto bindings = game::load_input_bindings("assets/data/input_bindings.json");
-    if (!bindings) {
+    if (bindings) {
+        mapper.set_bindings(std::move(*bindings));
+    } else {
         log::warn(lc, "input layout not loaded, built-in keys are used: {}", bindings.error());
-        return;
     }
-
-    get_engine().get_world().system<game::control_system>().mapper().set_bindings(
-        std::move(*bindings)
-    );
+    ui_keys_ = game::label_hud_keys(mapper.bindings(), ui_words_);
 }
 
 auto arena_app::forward_input_() -> void {
@@ -420,6 +419,7 @@ auto arena_app::draw_interface_() -> void {
     const game::hud_skin skin{
         .atlas        = &*ui_atlas_,
         .glyphs       = ui_glyphs_ ? &*ui_glyphs_ : nullptr,
+        .keys         = &ui_keys_,
         .blocked_word = ui_words_.get("hud.blocked"),
     };
     const auto& camera = get_engine().get_camera();
@@ -757,6 +757,9 @@ auto arena_app::draw_overlay_() -> void {
     } else if (chosen == game::menu_choice::language) {
         ui_in_russian_ = !ui_in_russian_;
         load_words_();
+        ui_keys_ = game::label_hud_keys(
+            get_engine().get_world().system<game::control_system>().mapper().bindings(), ui_words_
+        );
     } else if (chosen == game::menu_choice::respawn) {
         respawn_player_();
     } else if (chosen == game::menu_choice::quit) {

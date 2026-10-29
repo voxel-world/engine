@@ -42,6 +42,21 @@ auto default_input_bindings() -> input_bindings {
     };
 }
 
+// см. docs/ui.md#клавиши-из-привязок
+auto bound_input(
+    const input_bindings& bindings, input_action action
+) -> std::string_view {
+    const auto key = std::ranges::find(bindings.key_actions, action, &key_action_binding::action);
+    if (key != bindings.key_actions.end()) {
+        return keyboard::key_name(key->key);
+    }
+    const auto button = std::ranges::find(bindings.button_actions, action, &button_action_binding::action);
+    if (button != bindings.button_actions.end()) {
+        return mouse::button_name(button->button);
+    }
+    return {};
+}
+
 input_mapper::input_mapper(
     input_bindings bindings, input_settings settings
 )

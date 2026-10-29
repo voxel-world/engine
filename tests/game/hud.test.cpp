@@ -538,3 +538,29 @@ TEST_CASE("without a resource the effects row clears the guard strip over health
     const auto quads = drawn(shown);
     CHECK(spread_of(quads, {80.0F, 16.0F}, {93.0F, 25.0F}) == ui::rect{{344.0F, 284.0F}, {357.0F, 293.0F}});
 }
+
+// см. docs/ui.md#клавиши-из-привязок
+TEST_CASE("the panel keys are the bound inputs, named by the lines or in capitals", "[game][hud]") {
+    const auto words = *ui::text_table::parse(R"({"key.mouse_4": "M4", "key.left_shift": "Shift"})");
+
+    const auto plain = game::label_hud_keys(game::default_input_bindings(), words);
+    CHECK(plain.abilities == std::array<std::string, game::ability_slot_count>{"Q", "E", "R", "Z"});
+    CHECK(plain.pockets == std::array<std::string, game::outfit_component::pocket_count>{"1", "2", "3", "4"});
+    CHECK(plain.interact == "F");
+
+    game::input_bindings moved = game::default_input_bindings();
+    std::erase_if(moved.key_actions, [](const game::key_action_binding& one) {
+        return one.action == game::input_action::ability_1 || one.action == game::input_action::ability_class ||
+               one.action == game::input_action::interact;
+    });
+    moved.button_actions.push_back({mouse::buttons::BUTTON_4, game::input_action::ability_1});
+    moved.key_actions.push_back({keyboard::keys::LEFT_SHIFT, game::input_action::interact});
+    moved.key_actions.push_back({keyboard::keys::F5, game::input_action::interact});
+
+    const auto relabelled = game::label_hud_keys(moved, words);
+    CHECK(relabelled.abilities[0] == "M4");
+    CHECK(relabelled.abilities[3].empty());
+    CHECK(relabelled.interact == "Shift");
+    CHECK(game::bound_input(moved, game::input_action::ability_class).empty());
+    CHECK(game::bound_input(moved, game::input_action::attack) == "mouse_left");
+}
