@@ -463,7 +463,7 @@ auto node_service::verify_variant_(const std::string& name, const component_chan
 
     const bool applied = node != state_->scene.name_to_entity.end() &&
         world.has<ecs::variant_slot_component>(node->second) &&
-        world.get<ecs::variant_slot_component>(node->second).get_selected() ==
+        world.get<ecs::variant_slot_component>(node->second).selected ==
             changes.variant.value->selected;
     if (applied) {
         return {};
@@ -647,7 +647,7 @@ auto node_service::plan_sockets_(
 
     std::vector<ecs::socket_point> current;
     if (has) {
-        current = world.get<ecs::socket_component>(*existing).get_sockets();
+        current = world.get<ecs::socket_component>(*existing).sockets;
     } else {
         steps.push_back(std::make_unique<add_socket_component_operation>(
             *engine_, *state_, add_socket_component_params{.name = name}
@@ -798,8 +798,8 @@ auto node_service::plan_variant_(
     bool same_selection  = false;
     if (has) {
         const auto& slot = world.get<ecs::variant_slot_component>(*existing);
-        same_candidates  = slot.get_candidates() == wanted.candidates;
-        same_selection   = slot.get_selected() == wanted.selected;
+        same_candidates  = slot.candidates == wanted.candidates;
+        same_selection   = slot.selected == wanted.selected;
     } else {
         steps.push_back(std::make_unique<add_variant_slot_operation>(
             *engine_, *state_, add_variant_slot_params{.name = name}

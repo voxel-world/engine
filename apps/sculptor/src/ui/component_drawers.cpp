@@ -226,7 +226,7 @@ auto register_sockets(component_drawer_registry& drawers) -> void {
 
     drawer.draw = [](const component_drawer_context& in) {
         const auto& sockets =
-            in.engine.get_world().get<ecs::socket_component>(in.ent).get_sockets();
+            in.engine.get_world().get<ecs::socket_component>(in.ent).sockets;
 
         field_label("Points");
         ImGui::TextDisabled("%d", static_cast<int32>(sockets.size()));
@@ -238,7 +238,7 @@ auto register_sockets(component_drawer_registry& drawers) -> void {
 
     drawer.summary = [](const component_drawer_context& in) {
         const auto count =
-            in.engine.get_world().get<ecs::socket_component>(in.ent).get_sockets().size();
+            in.engine.get_world().get<ecs::socket_component>(in.ent).sockets.size();
         return std::format("{} point(s)", count);
     };
 
@@ -304,9 +304,9 @@ auto register_variant(component_drawer_registry& drawers) -> void {
         const auto& slot = in.engine.get_world().get<ecs::variant_slot_component>(in.ent);
 
         field_label("Slot");
-        ImGui::TextDisabled("%s", slot.get_name().c_str());
+        ImGui::TextDisabled("%s", slot.name.c_str());
 
-        const auto& candidates = slot.get_candidates();
+        const auto& candidates = slot.candidates;
 
         const auto label_of = [&candidates](std::size_t index) {
             return std::format("{}{}", candidates[index].stem(), candidates[index].extension());
@@ -316,7 +316,7 @@ auto register_variant(component_drawer_registry& drawers) -> void {
         std::optional<std::size_t> dropped;
 
         if (!candidates.empty()) {
-            const auto current = slot.get_selected();
+            const auto current = slot.selected;
 
             field_label("Current");
             ImGui::SetNextItemWidth(150.f);
@@ -371,7 +371,7 @@ auto register_variant(component_drawer_registry& drawers) -> void {
 
     drawer.summary = [](const component_drawer_context& in) {
         const auto& slot = in.engine.get_world().get<ecs::variant_slot_component>(in.ent);
-        return std::format("{} of {}", slot.get_selected() + 1, slot.get_candidates().size());
+        return std::format("{} of {}", slot.selected + 1, slot.candidates.size());
     };
 
     drawer.make_add = [](gfx::engine& eng, app_state& st, const std::string& node_name) {

@@ -141,7 +141,7 @@ auto fitting_service::show(
     if (point == nullptr) {
         std::vector<std::string> names;
         if (world.has<ecs::socket_component>(holder->second)) {
-            for (const ecs::socket_point& one : world.get<ecs::socket_component>(holder->second).get_sockets()) {
+            for (const ecs::socket_point& one : world.get<ecs::socket_component>(holder->second).sockets) {
                 names.push_back(one.name);
             }
         }

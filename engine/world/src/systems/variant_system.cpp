@@ -13,66 +13,21 @@ variant_system::variant_system(
 )
     : world_(&w) {}
 
-variant_system::variant_modifier::variant_modifier(
-    variant_slot_component* component
-)
-    : component_(component) {}
+auto replace_candidates(
+    variant_slot_component& slot, std::vector<asset::asset_ref> candidates
+) -> bool {
+    const auto chosen = slot.selected_ref();
 
-auto variant_system::variant_modifier::set_name(
-    std::string name
-) const -> void {
-    component_->name_ = std::move(name);
-}
+    slot.candidates = std::move(candidates);
 
-auto variant_system::variant_modifier::add_candidate(
-    asset::asset_ref ref
-) const -> void {
-    component_->candidates_.push_back(std::move(ref));
-}
-
-auto variant_system::variant_modifier::set_candidates(
-    std::vector<asset::asset_ref> candidates
-) const -> bool {
-    const auto chosen = component_->selected_ref();
-
-    component_->candidates_ = std::move(candidates);
-
-    const auto it = std::ranges::find(component_->candidates_, chosen);
-    if (it != component_->candidates_.end()) {
-        component_->selected_ =
-            static_cast<std::size_t>(std::ranges::distance(component_->candidates_.begin(), it));
+    const auto it = std::ranges::find(slot.candidates, chosen);
+    if (it != slot.candidates.end()) {
+        slot.selected = static_cast<std::size_t>(std::ranges::distance(slot.candidates.begin(), it));
         return false;
     }
 
-    component_->selected_ = component_->candidates_.empty() ?
-        0 :
-        std::min(component_->selected_, component_->candidates_.size() - 1);
-
+    slot.selected = slot.candidates.empty() ? 0 : std::min(slot.selected, slot.candidates.size() - 1);
     return true;
-}
-
-auto variant_system::variant_modifier::set_required_targets(
-    std::vector<std::string> targets
-) const -> void {
-    component_->required_targets_ = std::move(targets);
-}
-
-auto variant_system::variant_modifier::set_required_sockets(
-    std::vector<std::string> sockets
-) const -> void {
-    component_->required_sockets_ = std::move(sockets);
-}
-
-auto variant_system::variant_modifier::select(
-    std::size_t index
-) const -> void {
-    component_->selected_ = index;
-}
-
-auto variant_system::variant_modifier::set_content(
-    std::vector<entity> content
-) const -> void {
-    component_->content_ = std::move(content);
 }
 
 auto check_candidate(
@@ -93,13 +48,13 @@ auto check_candidate(
 
     variant_report report;
 
-    for (const auto& required : slot.required_targets()) {
+    for (const auto& required : slot.required_targets) {
         if (!targets.contains(required)) {
             report.missing_targets.push_back(required);
         }
     }
 
-    for (const auto& required : slot.required_sockets()) {
+    for (const auto& required : slot.required_sockets) {
         if (!sockets.contains(required)) {
             report.missing_sockets.push_back(required);
         }
@@ -112,13 +67,7 @@ auto variant_system::mark_content(
     entity content, entity owner
 ) -> void {
     world_->modify(content).with<slot_content_component>();
-    world_->registry().get<slot_content_component>(content).owner_ = owner;
-}
-
-auto variant_system::modify(
-    entity ent
-) -> variant_modifier {
-    return variant_modifier(&world_->registry().get<variant_slot_component>(ent));
+    world_->registry().get<slot_content_component>(content).owner = owner;
 }
 
 auto variant_system::apply(
@@ -130,11 +79,11 @@ auto variant_system::apply(
     }
 
     auto& slot = registry.get<variant_slot_component>(ent);
-    if (index >= slot.get_candidates().size()) {
+    if (index >= slot.candidates.size()) {
         return std::unexpected(variant_error::out_of_range);
     }
 
-    const auto& ref = slot.get_candidates()[index];
+    const auto& ref = slot.candidates[index];
     if (ref.extension() != ".voxm") {
         return std::unexpected(variant_error::unsupported_kind);
     }
@@ -147,7 +96,7 @@ auto variant_system::apply(
     world_->modify(ent).with<model_component>();
     world_->system<model_system>().modify(ent).set_model(*loaded, ref);
 
-    slot.selected_ = index;
+    slot.selected = index;
 
     return {};
 }

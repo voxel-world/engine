@@ -22,26 +22,16 @@ public:
 
     explicit socket_system(world& w);
 
-    class socket_modifier {
-    public:
-        auto attach(const std::string& socket_name, entity child) -> socket_modifier&;
-        auto detach(const std::string& socket_name) -> socket_modifier&;
-        auto detach(const std::string& socket_name, entity child) -> socket_modifier&;
-        auto move_socket(const std::string& socket_name, const socket_placement& to) -> socket_modifier&;
-        auto add_socket(const std::string& name, const vec3f& position = {},
-                        const quat& rotation = {}, const vec3f& scale = vec3f{1, 1, 1})
-            -> socket_modifier&;
-        auto remove_socket(const std::string& name) -> socket_modifier&;
-
-    private:
-        friend class socket_system;
-        socket_modifier(socket_system* system, entity ent);
-
-        socket_system* system_;
-        entity entity_;
-    };
-
-    auto modify(entity ent) -> socket_modifier;
+    // см. docs/ENGINE.md#сокеты
+    auto attach(entity holder, const std::string& socket_name, entity child) -> void;
+    auto detach(entity holder, const std::string& socket_name) -> void;
+    auto detach(entity holder, const std::string& socket_name, entity child) -> void;
+    auto move_socket(entity holder, const std::string& socket_name, const socket_placement& to) -> void;
+    auto add_socket(
+        entity holder, const std::string& name, const vec3f& position = {}, const quat& rotation = {},
+        const vec3f& scale = vec3f{1, 1, 1}
+    ) -> void;
+    auto remove_socket(entity holder, const std::string& name) -> void;
     auto cleanup(entity ent) -> void;
     auto update(float32 dt) -> void;
 

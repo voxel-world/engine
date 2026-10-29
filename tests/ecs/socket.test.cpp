@@ -12,7 +12,7 @@ using namespace vw::ecs;
 
 TEST_CASE("socket_component default construction", "[socket]") {
     socket_component comp;
-    REQUIRE(comp.get_sockets().empty());
+    REQUIRE(comp.sockets.empty());
 }
 
 TEST_CASE("socket_component construction with sockets", "[socket]") {
@@ -20,7 +20,7 @@ TEST_CASE("socket_component construction with sockets", "[socket]") {
         socket_point{"hand"},
         socket_point{"head"},
     });
-    REQUIRE(comp.get_sockets().size() == 2);
+    REQUIRE(comp.sockets.size() == 2);
 }
 
 TEST_CASE("socket_component find returns nullptr for empty", "[socket]") {
@@ -70,10 +70,10 @@ TEST_CASE("socket_component get_sockets returns all sockets", "[socket]") {
         socket_point{"c"},
     });
 
-    REQUIRE(comp.get_sockets().size() == 3);
-    REQUIRE(comp.get_sockets()[0].name == "a");
-    REQUIRE(comp.get_sockets()[1].name == "b");
-    REQUIRE(comp.get_sockets()[2].name == "c");
+    REQUIRE(comp.sockets.size() == 3);
+    REQUIRE(comp.sockets[0].name == "a");
+    REQUIRE(comp.sockets[1].name == "b");
+    REQUIRE(comp.sockets[2].name == "c");
 }
 
 TEST_CASE("socket_point default attached is invalid", "[socket]") {
@@ -112,7 +112,7 @@ TEST_CASE("socket_system attach sets parent and transform", "[socket_system]") {
     });
     auto child = f.create_entity();
 
-    f.socket_sys.modify(parent).attach("hand", child);
+    f.socket_sys.attach(parent, "hand", child);
 
     auto& socket_comp = f.reg.get<socket_component>(parent);
     auto* hand = socket_comp.find("hand");
@@ -133,10 +133,10 @@ TEST_CASE("socket_system holds several things in one socket", "[socket_system]")
     auto child1 = f.create_entity();
     auto child2 = f.create_entity();
 
-    f.socket_sys.modify(parent).attach("hand", child1);
-    f.socket_sys.modify(parent).attach("hand", child2);
+    f.socket_sys.attach(parent, "hand", child1);
+    f.socket_sys.attach(parent, "hand", child2);
 
-    f.socket_sys.modify(parent).attach("hand", child1);
+    f.socket_sys.attach(parent, "hand", child1);
 
     auto& socket_comp = f.reg.get<socket_component>(parent);
     const auto* hand  = socket_comp.find("hand");
@@ -144,7 +144,7 @@ TEST_CASE("socket_system holds several things in one socket", "[socket_system]")
     REQUIRE(hand->holds(child1));
     REQUIRE(hand->holds(child2));
 
-    f.socket_sys.modify(parent).detach("hand", child1);
+    f.socket_sys.detach(parent, "hand", child1);
     REQUIRE_FALSE(hand->holds(child1));
     REQUIRE(hand->holds(child2));
     REQUIRE_FALSE(f.reg.get<hierarchy_component>(child1).has_parent());
@@ -163,12 +163,12 @@ TEST_CASE("a thing keeps its own scale and offset inside the socket", "[socket_s
         .set_position({2.0F, 0.0F, 0.0F})
         .set_scale({1.01F, 1.01F, 1.01F});
 
-    f.socket_sys.modify(parent).attach("hand", child);
+    f.socket_sys.attach(parent, "hand", child);
     const auto& placed = f.reg.get<transform_component>(child);
     REQUIRE(placed.get_position().x == Catch::Approx(11.0F));
     REQUIRE(placed.get_scale().x == Catch::Approx(0.505F));
 
-    f.socket_sys.modify(parent).move_socket("hand", {.position = {0.0F, 4.0F, 0.0F}});
+    f.socket_sys.move_socket(parent, "hand", {.position = {0.0F, 4.0F, 0.0F}});
     REQUIRE(placed.get_position().x == Catch::Approx(2.0F));
     REQUIRE(placed.get_position().y == Catch::Approx(4.0F));
     REQUIRE(placed.get_scale().x == Catch::Approx(1.01F));
@@ -182,7 +182,7 @@ TEST_CASE("socket_system attach to nonexistent socket does nothing", "[socket_sy
     });
     auto child = f.create_entity();
 
-    f.socket_sys.modify(parent).attach("foot", child);
+    f.socket_sys.attach(parent, "foot", child);
 
     auto& child_hierarchy = f.reg.get<hierarchy_component>(child);
     REQUIRE_FALSE(child_hierarchy.has_parent());
@@ -196,8 +196,8 @@ TEST_CASE("socket_system detach removes parent relationship", "[socket_system]")
     });
     auto child = f.create_entity();
 
-    f.socket_sys.modify(parent).attach("hand", child);
-    f.socket_sys.modify(parent).detach("hand");
+    f.socket_sys.attach(parent, "hand", child);
+    f.socket_sys.detach(parent, "hand");
 
     auto& socket_comp = f.reg.get<socket_component>(parent);
     REQUIRE_FALSE(socket_comp.is_occupied("hand"));
@@ -213,7 +213,7 @@ TEST_CASE("socket_system detach from empty socket does nothing", "[socket_system
         socket_point{"hand"},
     });
 
-    REQUIRE_NOTHROW(f.socket_sys.modify(parent).detach("hand"));
+    REQUIRE_NOTHROW(f.socket_sys.detach(parent, "hand"));
 }
 
 TEST_CASE("socket_system add_socket adds new socket point", "[socket_system]") {
@@ -222,10 +222,10 @@ TEST_CASE("socket_system add_socket adds new socket point", "[socket_system]") {
     auto ent = f.create_entity();
     f.reg.add(ent, socket_component{});
 
-    f.socket_sys.modify(ent).add_socket("hand");
+    f.socket_sys.add_socket(ent, "hand");
 
     auto& socket_comp = f.reg.get<socket_component>(ent);
-    REQUIRE(socket_comp.get_sockets().size() == 1);
+    REQUIRE(socket_comp.sockets.size() == 1);
     REQUIRE(socket_comp.find("hand") != nullptr);
 }
 
@@ -237,10 +237,10 @@ TEST_CASE("socket_system remove_socket removes socket point", "[socket_system]")
         socket_point{"head"},
     });
 
-    f.socket_sys.modify(ent).remove_socket("hand");
+    f.socket_sys.remove_socket(ent, "hand");
 
     auto& socket_comp = f.reg.get<socket_component>(ent);
-    REQUIRE(socket_comp.get_sockets().size() == 1);
+    REQUIRE(socket_comp.sockets.size() == 1);
     REQUIRE(socket_comp.find("hand") == nullptr);
     REQUIRE(socket_comp.find("head") != nullptr);
 }
@@ -253,11 +253,11 @@ TEST_CASE("socket_system remove_socket detaches child first", "[socket_system]")
     });
     auto child = f.create_entity();
 
-    f.socket_sys.modify(parent).attach("hand", child);
-    f.socket_sys.modify(parent).remove_socket("hand");
+    f.socket_sys.attach(parent, "hand", child);
+    f.socket_sys.remove_socket(parent, "hand");
 
     auto& socket_comp = f.reg.get<socket_component>(parent);
-    REQUIRE(socket_comp.get_sockets().empty());
+    REQUIRE(socket_comp.sockets.empty());
 
     auto& child_hierarchy = f.reg.get<hierarchy_component>(child);
     REQUIRE_FALSE(child_hierarchy.has_parent());
@@ -273,8 +273,8 @@ TEST_CASE("socket_system cleanup detaches all children", "[socket_system]") {
     auto child1 = f.create_entity();
     auto child2 = f.create_entity();
 
-    f.socket_sys.modify(parent).attach("hand", child1);
-    f.socket_sys.modify(parent).attach("head", child2);
+    f.socket_sys.attach(parent, "hand", child1);
+    f.socket_sys.attach(parent, "head", child2);
 
     f.socket_sys.cleanup(parent);
 
@@ -284,16 +284,15 @@ TEST_CASE("socket_system cleanup detaches all children", "[socket_system]") {
     REQUIRE_FALSE(child2_hierarchy.has_parent());
 }
 
-TEST_CASE("socket_system chaining multiple operations", "[socket_system]") {
+TEST_CASE("socket_system adds a socket and attaches to it", "[socket_system]") {
     socket_test_fixture f;
 
     auto ent = f.create_entity();
     f.reg.add(ent, socket_component{});
     auto child = f.create_entity();
 
-    f.socket_sys.modify(ent)
-        .add_socket("hand")
-        .attach("hand", child);
+    f.socket_sys.add_socket(ent, "hand");
+    f.socket_sys.attach(ent, "hand", child);
 
     auto& socket_comp = f.reg.get<socket_component>(ent);
     REQUIRE(socket_comp.find("hand")->holds(child));

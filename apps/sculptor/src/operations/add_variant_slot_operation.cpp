@@ -26,7 +26,7 @@ auto add_variant_slot_operation::execute() -> void {
 
     world.modify(ent).with<ecs::variant_slot_component>();
 
-    world.system<ecs::variant_system>().modify(ent).set_name(params_.name);
+    world.edit<ecs::variant_slot_component>(ent).name = params_.name;
 
     state_->file.has_unsaved_changes = true;
 }

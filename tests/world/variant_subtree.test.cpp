@@ -106,12 +106,12 @@ TEST_CASE("a subtree candidate hangs under the node", "[variant]") {
     fx.w.step();
 
     const auto& slot = fx.w.get<variant_slot_component>(head);
-    REQUIRE(slot.get_content().size() == 1);
-    REQUIRE(slot.get_selected() == 0);
+    REQUIRE(slot.content.size() == 1);
+    REQUIRE(slot.selected == 0);
 
-    const auto content = slot.get_content().front();
+    const auto content = slot.content.front();
     REQUIRE(fx.w.has<slot_content_component>(content));
-    REQUIRE(fx.w.get<slot_content_component>(content).get_owner() == head);
+    REQUIRE(fx.w.get<slot_content_component>(content).owner == head);
     REQUIRE(fx.w.get<hierarchy_component>(content).get_parent() == head);
     REQUIRE(fx.w.has<socket_component>(content));
 }
@@ -127,15 +127,15 @@ TEST_CASE("a candidate that does not close the slot is refused", "[variant]") {
     REQUIRE(deserializer.put_variant(head, 0).has_value());
     fx.w.step();
 
-    const auto before = fx.w.get<variant_slot_component>(head).get_content();
+    const auto before = fx.w.get<variant_slot_component>(head).content;
 
     const auto result = deserializer.put_variant(head, 1);
     REQUIRE_FALSE(result.has_value());
     REQUIRE(result.error() == variant_error::contract_unmet);
 
     const auto& slot = fx.w.get<variant_slot_component>(head);
-    REQUIRE(slot.get_selected() == 0);
-    REQUIRE(slot.get_content() == before);
+    REQUIRE(slot.selected == 0);
+    REQUIRE(slot.content == before);
 }
 
 TEST_CASE("content by reference stays out of the file", "[variant]") {

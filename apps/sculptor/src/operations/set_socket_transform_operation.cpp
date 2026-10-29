@@ -29,7 +29,7 @@ auto set_socket_transform_operation::execute() -> void {
     previous_rotation_ = sp->rotation;
     previous_scale_    = sp->scale;
 
-    auto& sockets = const_cast<std::vector<ecs::socket_point>&>(socket_comp.get_sockets());
+    auto& sockets = const_cast<std::vector<ecs::socket_point>&>(socket_comp.sockets);
     for (auto& slot : sockets) {
         if (slot.name == params_.socket_name) {
             slot.position = params_.position;
@@ -49,7 +49,7 @@ auto set_socket_transform_operation::undo() -> void {
     auto ent    = state_->scene.name_to_entity[params_.entity_name];
 
     auto& socket_comp = world.get<ecs::socket_component>(ent);
-    auto& sockets     = const_cast<std::vector<ecs::socket_point>&>(socket_comp.get_sockets());
+    auto& sockets     = const_cast<std::vector<ecs::socket_point>&>(socket_comp.sockets);
     for (auto& slot : sockets) {
         if (slot.name == params_.socket_name) {
             slot.position = previous_position_;
@@ -70,9 +70,7 @@ auto set_socket_transform_operation::update_attached_(
     auto& world = engine_->get_world();
     auto ent    = state_->scene.name_to_entity[params_.entity_name];
 
-    world.system<ecs::socket_system>().modify(ent).move_socket(
-        params_.socket_name, {.position = position, .rotation = rotation, .scale = scale}
-    );
+    world.system<ecs::socket_system>().move_socket(ent, params_.socket_name, {.position = position, .rotation = rotation, .scale = scale});
 }
 
 auto set_socket_transform_operation::update_preview_(

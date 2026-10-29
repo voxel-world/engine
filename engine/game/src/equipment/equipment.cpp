@@ -58,7 +58,7 @@ auto equipment_system::attach(
 
     // см. docs/ENGINE.md#коллайдер
     ecs::apply_node(*world_, item, assets_->get_entity(prefab, item_model_node), assets_->library());
-    world_->system<ecs::socket_system>().modify(part).attach(std::string{socket}, item);
+    world_->system<ecs::socket_system>().attach(part, std::string{socket}, item);
     world_->system<ecs::spatial_system>().modify(item).set_layer(ecs::spatial_layer::character);
     return item;
 }
@@ -70,7 +70,7 @@ auto equipment_system::detach(
         return;
     }
     if (part.is_valid()) {
-        world_->system<ecs::socket_system>().modify(part).detach(std::string{socket}, item);
+        world_->system<ecs::socket_system>().detach(part, std::string{socket}, item);
     }
     world_->destroy(item);
 }

@@ -124,7 +124,7 @@ auto duplicate_entity_operation::execute() -> void {
             }
         }
         if (world.has<ecs::socket_component>(original)) {
-            node.sockets = world.get<ecs::socket_component>(original).get_sockets();
+            node.sockets = world.get<ecs::socket_component>(original).sockets;
         }
         if (world.has<ecs::collider_component>(original)) {
             node.colliders = world.get<ecs::collider_component>(original).get_boxes();
@@ -197,9 +197,8 @@ auto duplicate_entity_operation::execute() -> void {
 
         if (params_.mirror && world.has<ecs::socket_component>(ent)) {
             for (const ecs::socket_point& point : node.sockets) {
-                socket_sys.modify(ent)
-                    .remove_socket(point.name)
-                    .add_socket(point.name, point.position, point.rotation, point.scale);
+                socket_sys.remove_socket(ent, point.name);
+                socket_sys.add_socket(ent, point.name, point.position, point.rotation, point.scale);
             }
         }
     }

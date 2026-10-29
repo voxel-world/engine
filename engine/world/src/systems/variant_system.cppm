@@ -40,26 +40,6 @@ public:
 
     explicit variant_system(world& w);
 
-    class variant_modifier {
-    public:
-        explicit variant_modifier(variant_slot_component* component);
-
-        auto set_name(std::string name) const -> void;
-        auto add_candidate(asset::asset_ref ref) const -> void;
-        auto set_candidates(std::vector<asset::asset_ref> candidates) const -> bool;
-        auto set_required_targets(std::vector<std::string> targets) const -> void;
-        auto set_required_sockets(std::vector<std::string> sockets) const -> void;
-
-        auto select(std::size_t index) const -> void;
-
-        auto set_content(std::vector<entity> content) const -> void;
-
-    private:
-        variant_slot_component* component_;
-    };
-
-    auto modify(entity ent) -> variant_modifier;
-
     auto mark_content(entity content, entity owner) -> void;
 
     auto apply(entity ent, asset::model_library& library, std::size_t index)

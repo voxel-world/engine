@@ -68,7 +68,7 @@ auto socket_system::cleanup(
         return;
     }
     auto& comp = reg.get<socket_component>(ent);
-    for (auto& slot : comp.sockets_) {
+    for (auto& slot : comp.sockets) {
         for (const socket_attachment& held : slot.attached) {
             world_->system<hierarchy_system>().modify(held.item).remove_parent();
         }
@@ -76,28 +76,17 @@ auto socket_system::cleanup(
     }
 }
 
-socket_system::socket_modifier::socket_modifier(
-    socket_system* system, entity ent
-)
-    : system_(system), entity_(ent) {}
-
-auto socket_system::modify(
-    entity ent
-) -> socket_modifier {
-    return socket_modifier(this, ent);
-}
-
-auto socket_system::socket_modifier::attach(
-    const std::string& socket_name, entity child
-) -> socket_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<socket_component>(entity_)) {
-        return *this;
+auto socket_system::attach(
+    entity holder, const std::string& socket_name, entity child
+) -> void {
+    auto& reg = world_->registry();
+    if (!reg.has<socket_component>(holder)) {
+        return;
     }
-    auto& comp = reg.get<socket_component>(entity_);
-    auto* slot = find_socket(&comp, comp.sockets_, socket_name);
+    auto& comp = reg.get<socket_component>(holder);
+    auto* slot = find_socket(&comp, comp.sockets, socket_name);
     if (slot == nullptr || slot->holds(child)) {
-        return *this;
+        return;
     }
 
     socket_attachment held{.item = child};
@@ -107,99 +96,93 @@ auto socket_system::socket_modifier::attach(
         };
     }
     slot->attached.push_back(held);
-    system_->world_->system<hierarchy_system>().modify(child).set_parent(entity_);
-    settle(*system_->world_, *slot, held);
-    return *this;
+    world_->system<hierarchy_system>().modify(child).set_parent(holder);
+    settle(*world_, *slot, held);
 }
 
-auto socket_system::socket_modifier::detach(
-    const std::string& socket_name
-) -> socket_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<socket_component>(entity_)) {
-        return *this;
+auto socket_system::detach(
+    entity holder, const std::string& socket_name
+) -> void {
+    auto& reg = world_->registry();
+    if (!reg.has<socket_component>(holder)) {
+        return;
     }
-    auto& comp = reg.get<socket_component>(entity_);
-    auto* slot = find_socket(&comp, comp.sockets_, socket_name);
+    auto& comp = reg.get<socket_component>(holder);
+    auto* slot = find_socket(&comp, comp.sockets, socket_name);
     if (slot == nullptr) {
-        return *this;
+        return;
     }
     for (const socket_attachment& held : slot->attached) {
-        system_->world_->system<hierarchy_system>().modify(held.item).remove_parent();
+        world_->system<hierarchy_system>().modify(held.item).remove_parent();
     }
     slot->attached.clear();
-    return *this;
 }
 
-auto socket_system::socket_modifier::detach(
-    const std::string& socket_name, entity child
-) -> socket_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<socket_component>(entity_)) {
-        return *this;
+auto socket_system::detach(
+    entity holder, const std::string& socket_name, entity child
+) -> void {
+    auto& reg = world_->registry();
+    if (!reg.has<socket_component>(holder)) {
+        return;
     }
-    auto& comp = reg.get<socket_component>(entity_);
-    auto* slot = find_socket(&comp, comp.sockets_, socket_name);
+    auto& comp = reg.get<socket_component>(holder);
+    auto* slot = find_socket(&comp, comp.sockets, socket_name);
     if (slot == nullptr || !slot->holds(child)) {
-        return *this;
+        return;
     }
     std::erase_if(slot->attached, [&](const socket_attachment& held) { return held.item == child; });
-    system_->world_->system<hierarchy_system>().modify(child).remove_parent();
-    return *this;
+    world_->system<hierarchy_system>().modify(child).remove_parent();
 }
 
-auto socket_system::socket_modifier::move_socket(
-    const std::string& socket_name, const socket_placement& to
-) -> socket_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<socket_component>(entity_)) {
-        return *this;
+auto socket_system::move_socket(
+    entity holder, const std::string& socket_name, const socket_placement& to
+) -> void {
+    auto& reg = world_->registry();
+    if (!reg.has<socket_component>(holder)) {
+        return;
     }
-    auto& comp = reg.get<socket_component>(entity_);
-    auto* slot = find_socket(&comp, comp.sockets_, socket_name);
+    auto& comp = reg.get<socket_component>(holder);
+    auto* slot = find_socket(&comp, comp.sockets, socket_name);
     if (slot == nullptr) {
-        return *this;
+        return;
     }
     slot->position = to.position;
     slot->rotation = to.rotation;
     slot->scale    = to.scale;
     for (const socket_attachment& held : slot->attached) {
-        settle(*system_->world_, *slot, held);
+        settle(*world_, *slot, held);
     }
-    return *this;
 }
 
-auto socket_system::socket_modifier::add_socket(
-    const std::string& name, const vec3f& position, const quat& rotation, const vec3f& scale
-) -> socket_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<socket_component>(entity_)) {
-        return *this;
+auto socket_system::add_socket(
+    entity holder, const std::string& name, const vec3f& position, const quat& rotation, const vec3f& scale
+) -> void {
+    auto& reg = world_->registry();
+    if (!reg.has<socket_component>(holder)) {
+        return;
     }
-    auto& comp = reg.get<socket_component>(entity_);
-    comp.sockets_.push_back(socket_point{name, position, rotation, scale, {}});
-    return *this;
+    auto& comp = reg.get<socket_component>(holder);
+    comp.sockets.push_back(socket_point{name, position, rotation, scale, {}});
 }
 
-auto socket_system::socket_modifier::remove_socket(
-    const std::string& name
-) -> socket_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<socket_component>(entity_)) {
-        return *this;
+auto socket_system::remove_socket(
+    entity holder, const std::string& name
+) -> void {
+    auto& reg = world_->registry();
+    if (!reg.has<socket_component>(holder)) {
+        return;
     }
-    auto& comp = reg.get<socket_component>(entity_);
-    auto it    = std::ranges::find_if(comp.sockets_, [&](const socket_point& sp) -> auto {
+    auto& comp = reg.get<socket_component>(holder);
+    auto it    = std::ranges::find_if(comp.sockets, [&](const socket_point& sp) -> auto {
         return sp.name == name;
     });
-    if (it == comp.sockets_.end()) {
-        return *this;
+    if (it == comp.sockets.end()) {
+        return;
     }
     for (const socket_attachment& held : it->attached) {
-        system_->world_->system<hierarchy_system>().modify(held.item).remove_parent();
+        world_->system<hierarchy_system>().modify(held.item).remove_parent();
     }
-    comp.sockets_.erase(it);
-    return *this;
+    comp.sockets.erase(it);
 }
 
 }  // namespace vw::ecs

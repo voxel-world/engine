@@ -78,12 +78,12 @@ TEST_CASE("a variant slot survives a round trip through the world", "[variant]")
     REQUIRE(fx.w.has<variant_slot_component>(head));
 
     const auto& slot = fx.w.get<variant_slot_component>(head);
-    REQUIRE(slot.get_name() == "head");
-    REQUIRE(slot.get_candidates().size() == 2);
-    REQUIRE(slot.get_candidates().back() == big_ref);
-    REQUIRE(slot.get_selected() == 0);
-    REQUIRE(slot.required_targets() == std::vector<std::string>{"head"});
-    REQUIRE(slot.required_sockets() == std::vector<std::string>{"helmet"});
+    REQUIRE(slot.name == "head");
+    REQUIRE(slot.candidates.size() == 2);
+    REQUIRE(slot.candidates.back() == big_ref);
+    REQUIRE(slot.selected == 0);
+    REQUIRE(slot.required_targets == std::vector<std::string>{"head"});
+    REQUIRE(slot.required_sockets == std::vector<std::string>{"helmet"});
 
     asset::vox_writer_plain writer;
     vox_serializer serializer{fx.w, writer, head, {.entity_names = res.entity_to_name}};
@@ -113,7 +113,7 @@ TEST_CASE("switching a variant leaves the node and its subtree in place", "[vari
 
     REQUIRE(fx.w.get<model_component>(head).get_source() == big_ref);
     REQUIRE(fx.w.get<model_component>(head).size() == vec3i{8, 10, 8});
-    REQUIRE(fx.w.get<variant_slot_component>(head).get_selected() == 1);
+    REQUIRE(fx.w.get<variant_slot_component>(head).selected == 1);
 
     REQUIRE(math::approx_equal(
         fx.w.get<transform_component>(head).get_world_matrix(), head_before
@@ -132,10 +132,10 @@ TEST_CASE("the selection follows its candidate, not its number", "[variant]") {
     auto& variants = fx.w.system<variant_system>();
     REQUIRE(variants.apply(head, fx.library, 1).has_value());
 
-    const bool moved = variants.modify(head).set_candidates({big_ref});
+    const bool moved = replace_candidates(fx.w.edit<variant_slot_component>(head), {big_ref});
 
     REQUIRE_FALSE(moved);
-    REQUIRE(fx.w.get<variant_slot_component>(head).get_selected() == 0);
+    REQUIRE(fx.w.get<variant_slot_component>(head).selected == 0);
     REQUIRE(fx.w.get<variant_slot_component>(head).selected_ref() == big_ref);
 }
 
@@ -148,10 +148,10 @@ TEST_CASE("dropping the chosen candidate is reported", "[variant]") {
     auto& variants = fx.w.system<variant_system>();
     REQUIRE(variants.apply(head, fx.library, 1).has_value());
 
-    const bool moved = variants.modify(head).set_candidates({small_ref});
+    const bool moved = replace_candidates(fx.w.edit<variant_slot_component>(head), {small_ref});
 
     REQUIRE(moved);
-    REQUIRE(fx.w.get<variant_slot_component>(head).get_selected() == 0);
+    REQUIRE(fx.w.get<variant_slot_component>(head).selected == 0);
     REQUIRE(fx.w.get<variant_slot_component>(head).selected_ref() == small_ref);
 }
 

@@ -20,9 +20,7 @@ auto add_socket_operation::execute() -> void {
     auto& socket_sys = world.system<ecs::socket_system>();
 
     const auto ent = state_->scene.name_to_entity[params_.entity_name];
-    socket_sys  //
-        .modify(ent)
-        .add_socket(params_.socket_name, params_.position, params_.rotation, params_.scale);
+    socket_sys.add_socket(ent, params_.socket_name, params_.position, params_.rotation, params_.scale);
     state_->file.has_unsaved_changes = true;
 }
 
@@ -33,9 +31,7 @@ auto add_socket_operation::undo() -> void {
     const auto ent  = state_->scene.name_to_entity[params_.entity_name];
     const auto pkey = socket_state::socket_preview_key(params_.entity_name, params_.socket_name);
     state_->sockets.erase_preview(pkey, world);
-    socket_sys  //
-        .modify(ent)
-        .remove_socket(params_.socket_name);
+    socket_sys.remove_socket(ent, params_.socket_name);
     state_->file.has_unsaved_changes = true;
 }
 

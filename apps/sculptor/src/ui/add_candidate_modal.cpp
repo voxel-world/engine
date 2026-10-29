@@ -94,7 +94,7 @@ auto add_candidate_modal::confirm_() -> void {
         return;
     }
 
-    auto candidates = world.get<ecs::variant_slot_component>(it->second).get_candidates();
+    auto candidates = world.get<ecs::variant_slot_component>(it->second).candidates;
     candidates.emplace_back(selected_);
 
     op_manager_->execute(

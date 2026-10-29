@@ -38,17 +38,15 @@ auto set_variant_candidates_operation::execute() -> void {
         return;
     }
 
-    auto& variants = world.system<ecs::variant_system>();
+    auto& slot      = world.edit<ecs::variant_slot_component>(ent);
+    previous_        = slot.candidates;
+    previous_index_  = slot.selected;
 
-    const auto& slot = world.get<ecs::variant_slot_component>(ent);
-    previous_        = slot.get_candidates();
-    previous_index_  = slot.get_selected();
-
-    const bool moved = variants.modify(ent).set_candidates(params_.candidates);
+    const bool moved = ecs::replace_candidates(slot, params_.candidates);
     state_->file.has_unsaved_changes = true;
 
     if (moved && !params_.candidates.empty()) {
-        apply_(ent, slot.get_selected());
+        apply_(ent, slot.selected);
     }
 }
 
@@ -63,9 +61,9 @@ auto set_variant_candidates_operation::undo() -> void {
         return;
     }
 
-    auto modifier = world.system<ecs::variant_system>().modify(ent);
-    modifier.set_candidates(previous_);
-    modifier.select(previous_index_);
+    auto& slot = world.edit<ecs::variant_slot_component>(ent);
+    ecs::replace_candidates(slot, previous_);
+    slot.selected = previous_index_;
 
     if (!previous_.empty()) {
         apply_(ent, previous_index_);

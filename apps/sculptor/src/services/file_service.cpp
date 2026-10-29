@@ -183,7 +183,7 @@ auto file_service::reset_document_() -> void {
         }
 
         if (world.has<ecs::variant_slot_component>(ent)) {
-            for (const auto& ref : world.get<ecs::variant_slot_component>(ent).get_candidates()) {
+            for (const auto& ref : world.get<ecs::variant_slot_component>(ent).candidates) {
                 library_->forget(ref);
             }
         }
@@ -295,7 +295,7 @@ auto file_service::is_model_referenced_(
 
         if (world.has<ecs::variant_slot_component>(ent) &&
             std::ranges::contains(
-                world.get<ecs::variant_slot_component>(ent).get_candidates(), ref
+                world.get<ecs::variant_slot_component>(ent).candidates, ref
             )) {
             return true;
         }
@@ -343,7 +343,7 @@ auto file_service::plan_model_moves_(
         }
 
         if (world.has<ecs::variant_slot_component>(ent)) {
-            for (const auto& ref : world.get<ecs::variant_slot_component>(ent).get_candidates()) {
+            for (const auto& ref : world.get<ecs::variant_slot_component>(ent).candidates) {
                 plan(ref);
             }
         }
@@ -390,7 +390,6 @@ auto file_service::retarget_models_(
 
     auto& world     = engine_->get_world();
     auto& model_sys = world.system<ecs::model_system>();
-    auto& variants  = world.system<ecs::variant_system>();
 
     for (const auto ent : state_->scene.name_to_entity | std::views::values) {
         if (world.has<ecs::model_component>(ent)) {
@@ -407,7 +406,7 @@ auto file_service::retarget_models_(
         }
 
         if (world.has<ecs::variant_slot_component>(ent)) {
-            auto candidates = world.get<ecs::variant_slot_component>(ent).get_candidates();
+            auto candidates = world.get<ecs::variant_slot_component>(ent).candidates;
 
             bool retargeted = false;
             for (auto& ref : candidates) {
@@ -418,7 +417,7 @@ auto file_service::retarget_models_(
             }
 
             if (retargeted) {
-                static_cast<void>(variants.modify(ent).set_candidates(std::move(candidates)));
+                static_cast<void>(ecs::replace_candidates(world.edit<ecs::variant_slot_component>(ent), std::move(candidates)));
             }
         }
     }

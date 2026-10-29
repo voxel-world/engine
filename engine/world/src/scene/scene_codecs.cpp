@@ -127,8 +127,8 @@ auto register_variant(component_registry& codecs) -> void {
         in.target.modify(in.ent).with<variant_slot_component>();
 
         const auto* tag = in.tags.front();
-        auto slot       = in.target.system<variant_system>().modify(in.ent);
-        slot.set_name(std::string{tag->value});
+        auto& slot      = in.target.edit<variant_slot_component>(in.ent);
+        slot.name       = std::string{tag->value};
 
         std::vector<asset::asset_ref> candidates;
         std::vector<std::string> targets;
@@ -147,27 +147,27 @@ auto register_variant(component_registry& codecs) -> void {
             }
         }
 
-        slot.set_candidates(std::move(candidates));
-        slot.set_required_targets(std::move(targets));
-        slot.set_required_sockets(std::move(sockets));
-        slot.select(selected);
+        replace_candidates(slot, std::move(candidates));
+        slot.required_targets = std::move(targets);
+        slot.required_sockets = std::move(sockets);
+        slot.selected         = selected;
     };
 
     codec.write = [](const component_write& out) {
         const auto& slot = out.source.get<variant_slot_component>(out.ent);
 
-        auto& tag = out.out.add("variant", slot.get_name());
-        for (const auto& ref : slot.get_candidates()) {
+        auto& tag = out.out.add("variant", slot.name);
+        for (const auto& ref : slot.candidates) {
             tag.set_prop("candidate", ref.str());
         }
 
-        tag.set_prop("selected", std::format("{}", slot.get_selected()));
+        tag.set_prop("selected", std::format("{}", slot.selected));
 
-        for (const auto& target : slot.required_targets()) {
+        for (const auto& target : slot.required_targets) {
             tag.set_prop("target", target);
         }
 
-        for (const auto& socket : slot.required_sockets()) {
+        for (const auto& socket : slot.required_sockets) {
             tag.set_prop("socket", socket);
         }
     };
@@ -327,8 +327,8 @@ auto register_socket(component_registry& codecs) -> void {
 
         auto& socket_sys = in.target.system<socket_system>();
         for (const auto* tag : in.tags) {
-            socket_sys.modify(in.ent).add_socket(
-                tag->value, read_vec3f(tag->prop("pos"), vec3f{}),
+            socket_sys.add_socket(
+                in.ent, tag->value, read_vec3f(tag->prop("pos"), vec3f{}),
                 math::euler_to_quat(read_vec3f(tag->prop("rot"), vec3f{})),
                 read_vec3f(tag->prop("scale"), vec3f{1.0F, 1.0F, 1.0F})
             );
@@ -336,7 +336,7 @@ auto register_socket(component_registry& codecs) -> void {
     };
 
     codec.write = [](const component_write& out) {
-        for (const auto& sp : out.source.get<socket_component>(out.ent).get_sockets()) {
+        for (const auto& sp : out.source.get<socket_component>(out.ent).sockets) {
             const auto rotation = math::quat_to_euler(sp.rotation);
 
             out.out.add("socket", sp.name)

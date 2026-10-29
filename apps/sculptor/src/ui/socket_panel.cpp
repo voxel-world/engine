@@ -43,7 +43,7 @@ auto socket_panel::render(
     render_add_socket_();
 
     const auto& socket_comp = world.get<ecs::socket_component>(ent);
-    const auto& sockets     = socket_comp.get_sockets();
+    const auto& sockets     = socket_comp.sockets;
 
     ImGui::Spacing();
     ImGui::Separator();

@@ -25,7 +25,7 @@ auto select_variant_operation::execute() -> void {
         return;
     }
 
-    previous_ = world.get<ecs::variant_slot_component>(ent).get_selected();
+    previous_ = world.get<ecs::variant_slot_component>(ent).selected;
 
     asset::vox_parser_plain parser;
     ecs::vox_deserializer deserializer{world, parser, *library_};
@@ -34,7 +34,7 @@ auto select_variant_operation::execute() -> void {
     if (!result.has_value()) {
         log::warn(
             "failed to put candidate {} into slot '{}'", params_.index,
-            world.get<ecs::variant_slot_component>(ent).get_name()
+            world.get<ecs::variant_slot_component>(ent).name
         );
         return;
     }

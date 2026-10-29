@@ -184,11 +184,11 @@ auto vox_deserializer::put_variant(
     }
 
     const auto& slot = registry.get<variant_slot_component>(node);
-    if (index >= slot.get_candidates().size()) {
+    if (index >= slot.candidates.size()) {
         return std::unexpected(variant_error::out_of_range);
     }
 
-    const auto ref = slot.get_candidates()[index];
+    const auto ref = slot.candidates[index];
     if (ref.extension() != ".vox") {
         return world_->system<variant_system>().apply(node, *library_, index);
     }
@@ -204,7 +204,7 @@ auto vox_deserializer::put_variant(
         log::warn(
             detail::vox_deserializer_lc,
             "candidate '{}' does not close slot '{}': {} target(s) and {} socket(s) missing",
-            ref.str(), slot.get_name(), report.missing_targets.size(),
+            ref.str(), slot.name, report.missing_targets.size(),
             report.missing_sockets.size()
         );
         return std::unexpected(variant_error::contract_unmet);
@@ -224,9 +224,9 @@ auto vox_deserializer::put_variant(
         world_->system<hierarchy_system>().modify(root_it->second).set_parent(node);
     }
 
-    auto slot_mod = variants.modify(node);
-    slot_mod.set_content(std::move(res.entities));
-    slot_mod.select(index);
+    auto& filled    = world_->edit<variant_slot_component>(node);
+    filled.content  = std::move(res.entities);
+    filled.selected = index;
 
     return {};
 }
@@ -236,12 +236,12 @@ auto vox_deserializer::clear_content_(
 ) -> void {
     const auto& slot = world_->registry().get<variant_slot_component>(node);
 
-    const auto content = slot.get_content();
+    const auto content = slot.content;
     for (const auto ent : content) {
         world_->destroy(ent);
     }
 
-    world_->system<variant_system>().modify(node).set_content({});
+    world_->edit<variant_slot_component>(node).content.clear();
 }
 
 auto vox_deserializer::attach_rig_(

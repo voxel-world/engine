@@ -29,13 +29,13 @@ auto remove_variant_slot_operation::execute() -> void {
     }
 
     const auto& slot = world.get<ecs::variant_slot_component>(ent);
-    saved_name_      = slot.get_name();
-    saved_           = slot.get_candidates();
-    saved_index_     = slot.get_selected();
-    saved_targets_   = slot.required_targets();
-    saved_sockets_   = slot.required_sockets();
+    saved_name_      = slot.name;
+    saved_           = slot.candidates;
+    saved_index_     = slot.selected;
+    saved_targets_   = slot.required_targets;
+    saved_sockets_   = slot.required_sockets;
 
-    for (const auto content : slot.get_content()) {
+    for (const auto content : slot.content) {
         world.destroy(content);
     }
 
@@ -54,12 +54,12 @@ auto remove_variant_slot_operation::undo() -> void {
 
     world.modify(ent).with<ecs::variant_slot_component>();
 
-    auto modifier = world.system<ecs::variant_system>().modify(ent);
-    modifier.set_name(saved_name_);
-    modifier.set_candidates(saved_);
-    modifier.set_required_targets(saved_targets_);
-    modifier.set_required_sockets(saved_sockets_);
-    modifier.select(saved_index_);
+    auto& slot = world.edit<ecs::variant_slot_component>(ent);
+    slot.name  = saved_name_;
+    ecs::replace_candidates(slot, saved_);
+    slot.required_targets = saved_targets_;
+    slot.required_sockets = saved_sockets_;
+    slot.selected         = saved_index_;
 
     if (!saved_.empty()) {
         asset::vox_parser_plain parser;

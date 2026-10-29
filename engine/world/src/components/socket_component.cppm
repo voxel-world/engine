@@ -8,17 +8,6 @@ import :spatial;
 
 export namespace vw::ecs {
 
-class animation_fsm_system;
-class animation_system;
-class hierarchy_system;
-class light_system;
-class model_system;
-class physics_system;
-class socket_system;
-class spatial_system;
-class transform_system;
-class world_grid_system;
-
 // см. docs/ENGINE.md#сокеты
 struct socket_placement {
     vec3f position{0.0F, 0.0F, 0.0F};
@@ -49,18 +38,10 @@ struct socket_point {
 [[nodiscard]] auto invert_placement(const socket_placement& placed) -> socket_placement;
 
 struct socket_component final {
-    socket_component() = default;
-
-    explicit socket_component(std::vector<socket_point> sockets) : sockets_(std::move(sockets)) {}
-
-    [[nodiscard]] auto get_sockets() const -> const std::vector<socket_point>& {
-        return sockets_;
-    }
-
     [[nodiscard]] auto find(const std::string& name) const -> const socket_point* {
         const auto it =
-            std::ranges::find_if(sockets_, [&](const socket_point& sp) { return sp.name == name; });
-        return it != sockets_.end() ? &(*it) : nullptr;
+            std::ranges::find_if(sockets, [&](const socket_point& sp) { return sp.name == name; });
+        return it != sockets.end() ? &(*it) : nullptr;
     }
 
     [[nodiscard]] auto is_occupied(const std::string& name) const -> bool {
@@ -68,10 +49,7 @@ struct socket_component final {
         return sp != nullptr && !sp->attached.empty();
     }
 
-private:
-    friend class socket_system;
-
-    std::vector<socket_point> sockets_;
+    std::vector<socket_point> sockets;
 };
 
 }  // namespace vw::ecs

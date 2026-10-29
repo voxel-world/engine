@@ -510,7 +510,7 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
 
     if (world.has<ecs::socket_component>(ent)) {
         json::array sockets;
-        for (const ecs::socket_point& point : world.get<ecs::socket_component>(ent).get_sockets()) {
+        for (const ecs::socket_point& point : world.get<ecs::socket_component>(ent).sockets) {
             json::object socket{
                 {"name", point.name},
                 {"position", json_of(point.position)},
@@ -553,19 +553,19 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
         };
 
         json::array candidates;
-        for (const asset::asset_ref& candidate : slot.get_candidates()) {
+        for (const asset::asset_ref& candidate : slot.candidates) {
             candidates.emplace_back(candidate.str());
         }
 
         json::object variant{
             {"candidates", std::move(candidates)},
-            {"selected", slot.get_selected()},
+            {"selected", slot.selected},
         };
-        if (!slot.required_targets().empty()) {
-            variant.set("required_targets", listed(slot.required_targets()));
+        if (!slot.required_targets.empty()) {
+            variant.set("required_targets", listed(slot.required_targets));
         }
-        if (!slot.required_sockets().empty()) {
-            variant.set("required_sockets", listed(slot.required_sockets()));
+        if (!slot.required_sockets.empty()) {
+            variant.set("required_sockets", listed(slot.required_sockets));
         }
         node.set("variant", std::move(variant));
     }

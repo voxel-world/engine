@@ -56,7 +56,7 @@ auto preview_service::socket_of_(
     std::vector<std::string> sockets;
     if (world.has<ecs::socket_component>(found->second)) {
         for (const ecs::socket_point& point :
-             world.get<ecs::socket_component>(found->second).get_sockets()) {
+             world.get<ecs::socket_component>(found->second).sockets) {
             sockets.push_back(point.name);
         }
     }

@@ -24,7 +24,7 @@ auto remove_socket_component_operation::execute() -> void {
 
     const auto& socket_comp = world.get<ecs::socket_component>(ent);
     saved_sockets_.clear();
-    for (const auto& sp : socket_comp.get_sockets()) {
+    for (const auto& sp : socket_comp.sockets) {
         saved_sockets_.push_back({sp.name, sp.position, sp.rotation, sp.scale});
     }
 
@@ -46,7 +46,7 @@ auto remove_socket_component_operation::undo() -> void {
     world.modify(ent).with<ecs::socket_component>();
 
     for (const auto& ss : saved_sockets_) {
-        socket_sys.modify(ent).add_socket(ss.name, ss.position, ss.rotation, ss.scale);
+        socket_sys.add_socket(ent, ss.name, ss.position, ss.rotation, ss.scale);
     }
     state_->file.has_unsaved_changes = true;
 }
