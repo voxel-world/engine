@@ -32,7 +32,7 @@ auto install_systems(
     world.add_system<humanoid_system>(ecs::tick_stage::intent, assets);
     world.add_system<body_drive_system>(ecs::tick_stage::intent);
     world.add_system<body_air_system>(ecs::tick_stage::intent);
-    world.add_system<body_pose_system>(ecs::tick_stage::intent);
+    world.add_system<body_pose_system>(ecs::tick_stage::post_physics);
     world.add_system<locomotion_system>(ecs::tick_stage::intent);
     world.add_system<equipment_system>(ecs::tick_stage::intent, assets);
     world.add_system<fighter_system>(ecs::tick_stage::intent, std::move(classes));

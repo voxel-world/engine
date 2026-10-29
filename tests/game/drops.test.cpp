@@ -472,8 +472,17 @@ auto battle_at(
     ecs::tick_event_cursor deaths;
     ecs::tick_event_cursor pickups;
     ecs::tick_event_cursor drops;
+    constexpr uint64 offer_tick = 1150;
+    bool offered                = false;
     while (w.tick_count() < battle_ticks) {
         w.update(frame_seconds);
+        if (!offered && w.tick_count() >= offer_tick) {
+            offered                  = true;
+            const float32 look       = math::radians(240.0F);
+            const vec3f stands       = w.get<ecs::transform_component>(hero).get_position();
+            const vec3f ahead        = {std::sin(look) * 10.0F, 12.0F, std::cos(look) * 10.0F};
+            static_cast<void>(place.ground().drop(stands + ahead, place.thing("potion_1")));
+        }
         game::remember_blows(w, hero, memory, frame_seconds);
         for (const game::blow_outcome& one : w.tick_events<game::blow_outcome>(blows)) {
             heard.struck.push_back(one.target.index);
