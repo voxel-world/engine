@@ -28,13 +28,13 @@ auto fork_volume_operation::execute() -> void {
     }
 
     const auto& model_comp = world.get<ecs::model_component>(node->second);
-    const auto shared      = model_comp.get_model();
+    const auto shared      = model_comp.model;
     if (!shared) {
         return;
     }
 
     shared_before_ = shared;
-    source_before_ = model_comp.get_source();
+    source_before_ = model_comp.source;
 
     auto own = asset::reoriented(
         *shared,
@@ -60,10 +60,7 @@ auto fork_volume_operation::put_(
         return;
     }
 
-    engine_->get_world()
-        .system<ecs::model_system>()
-        .modify(node->second)
-        .set_model(std::move(volume), source);
+    engine_->get_world().edit<ecs::model_component>(node->second).set_model(std::move(volume), source);
 
     state_->file.dirty_models.insert(node->second);
     state_->volume.selection.reset();

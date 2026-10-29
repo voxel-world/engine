@@ -111,7 +111,7 @@ TEST_CASE("switching a variant leaves the node and its subtree in place", "[vari
     REQUIRE(fx.w.system<variant_system>().apply(head, fx.library, 1).has_value());
     fx.w.step();
 
-    REQUIRE(fx.w.get<model_component>(head).get_source() == big_ref);
+    REQUIRE(fx.w.get<model_component>(head).source == big_ref);
     REQUIRE(fx.w.get<model_component>(head).size() == vec3i{8, 10, 8});
     REQUIRE(fx.w.get<variant_slot_component>(head).selected == 1);
 

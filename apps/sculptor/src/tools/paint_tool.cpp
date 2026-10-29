@@ -88,7 +88,7 @@ auto paint_tool::on_mouse_press(
         }
 
         const auto& model_comp = world.get<ecs::model_component>(ent);
-        const auto model       = model_comp.get_model();
+        const auto model       = model_comp.model;
         if (model_comp.get_voxel(hovered_voxel_) == state_->tool.selected_voxel) {
             return;
         }

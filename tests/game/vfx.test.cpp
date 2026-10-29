@@ -190,7 +190,7 @@ struct duel {
                 waiting.insert(waiting.end(), links->children.begin(), links->children.end());
             }
             const auto* model = world.try_get<ecs::model_component>(node);
-            shown += model != nullptr && model->has_model() && model->is_visible() ? 1U : 0U;
+            shown += model != nullptr && model->has_model() && model->visible ? 1U : 0U;
         }
         return shown;
     }

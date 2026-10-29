@@ -272,7 +272,6 @@ auto testbed_app::render(
     const auto cam_pos = get_engine().get_camera().get_position();
 
     auto& world_ref     = get_engine().get_world();
-    auto& transform_sys = world_ref.system<ecs::transform_system>();
     world_ref.edit<ecs::transform_component>(viewer_).set_position(cam_pos);
 
     tick_torch_(cam_pos);

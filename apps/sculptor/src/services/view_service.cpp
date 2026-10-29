@@ -67,11 +67,11 @@ auto include_volume(
     }
 
     const auto& model_comp = world.get<ecs::model_component>(ent);
-    if (!model_comp.has_model() || !model_comp.is_visible()) {
+    if (!model_comp.has_model() || !model_comp.visible) {
         return;
     }
 
-    const asset::model& model = *model_comp.get_model();
+    const asset::model& model = *model_comp.model;
     const vec3i size          = model.size();
 
     const asset::voxel_bounds whole{.min = {}, .max = {size.x - 1, size.y - 1, size.z - 1}};

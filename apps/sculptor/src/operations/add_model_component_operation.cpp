@@ -19,7 +19,6 @@ add_model_component_operation::add_model_component_operation(
 auto add_model_component_operation::execute() -> void {
     auto& world          = engine_->get_world();
     auto& model_reg = world.resource<asset::model_registry>();
-    auto& model_sys = world.system<ecs::model_system>();
 
     if (!state_->scene.name_to_entity.contains(params_.name)) {
         return;
@@ -37,7 +36,7 @@ auto add_model_component_operation::execute() -> void {
         vec3f{params_.size.x / 2.f, params_.size.y / 2.f, params_.size.z / 2.f}
     );
 
-    model_sys.modify(ent).set_model(model);
+    world.edit<ecs::model_component>(ent).set_model(model);
     state_->file.has_unsaved_changes = true;
 }
 

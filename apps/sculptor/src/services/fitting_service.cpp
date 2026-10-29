@@ -257,7 +257,6 @@ auto fitting_service::show_only_fitted_part() -> void {
 
 auto fitting_service::apply_visibility_() -> void {
     auto& world          = engine_->get_world();
-    auto& models         = world.system<ecs::model_system>();
     fitting_state& shown = state_->fitting;
     const auto root      = shown.parts.find(shown.root);
     if (root == shown.parts.end()) {
@@ -271,8 +270,8 @@ auto fitting_service::apply_visibility_() -> void {
 
         const auto named  = shown.names.find(ent);
         const bool hidden = inherited || (named != shown.names.end() && shown.hidden_parts.contains(named->second));
-        if (world.has<ecs::model_component>(ent) && world.get<ecs::model_component>(ent).is_visible() == hidden) {
-            models.modify(ent).set_visible(!hidden);
+        if (world.has<ecs::model_component>(ent) && world.get<ecs::model_component>(ent).visible == hidden) {
+            world.edit<ecs::model_component>(ent).visible = !hidden;
         }
         if (world.has<ecs::hierarchy_component>(ent)) {
             for (const ecs::entity child : world.get<ecs::hierarchy_component>(ent).children) {

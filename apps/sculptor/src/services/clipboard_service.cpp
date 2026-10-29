@@ -44,7 +44,7 @@ auto clipboard_service::edited_volume_() const -> std::shared_ptr<asset::model> 
         return nullptr;
     }
 
-    return engine_->get_world().get<ecs::model_component>(ent).get_model();
+    return engine_->get_world().get<ecs::model_component>(ent).model;
 }
 
 auto clipboard_service::select_all() -> void {
@@ -166,7 +166,7 @@ auto clipboard_service::leave_paste_() -> void {
         const auto ent = volume_entity_(paste.node_name);
         if (ent.is_valid()) {
             replace_volume(
-                *engine_, engine_->get_world().get<ecs::model_component>(ent).get_model(),
+                *engine_, engine_->get_world().get<ecs::model_component>(ent).model,
                 paste.base
             );
         }
@@ -265,7 +265,7 @@ auto clipboard_service::sync() -> void {
     auto& model_reg = world.resource<asset::model_registry>();
 
     replace_volume(
-        *engine_, world.get<ecs::model_component>(volume_entity_(paste.node_name)).get_model(),
+        *engine_, world.get<ecs::model_component>(volume_entity_(paste.node_name)).model,
         asset::pasted(*paste.base, paste.clip, paste.origin, paste.mode, model_reg)
     );
 }

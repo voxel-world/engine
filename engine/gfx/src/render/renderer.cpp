@@ -536,7 +536,7 @@ auto renderer::sync_meshes_(world_type& world) -> void {
             drop_pending(at);
             continue;
         }
-        if (mesh_pool_.has(held->get_identity(), entity_lod_step(*held))) {
+        if (mesh_pool_.has(held->get_identity(), entity_lod_step(world, ent))) {
             drop_pending(at);
             combined_buffer_pool_->mark_mesh_ready(ent);
         } else {
@@ -561,15 +561,15 @@ auto renderer::sync_meshes_(world_type& world) -> void {
         if (held == nullptr || !held->has_model()) continue;
         const auto& comp = *held;
         auto identity    = comp.get_identity();
-        const int32 step = entity_lod_step(comp);
+        const int32 step = entity_lod_step(world, ent);
         if (!mesh_pool_.has(identity, step) && !mesh_pool_.is_pending(identity, step)) {
             if (slice.exhausted()) {
                 break;
             }
             slice.done_one();
             mesh_pool_.request_mesh(
-                comp.get_model(),
-                comp.get_chunk(),
+                comp.model,
+                comp.chunk,
                 mesh_options{
                     .build_links = combined_buffer_pool_->is_chunk_cull_enabled(),
                     .lod_step    = step,

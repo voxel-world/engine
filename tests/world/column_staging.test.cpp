@@ -383,7 +383,7 @@ TEST_CASE(
     lod.set_default_base_distance(1.0F);
     w.step();
 
-    REQUIRE(w.get<model_component>(owner).get_lod_level() > 0);
+    REQUIRE(w.get<lod_level_component>(owner).level > 0);
 
     std::size_t back = 0;
     for (const face_direction face : all_face_directions) {

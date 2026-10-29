@@ -23,31 +23,10 @@ public:
 
     explicit model_system(world& w);
 
-    class model_modifier {
-    public:
-        explicit model_modifier(model_system& system, model_component* component, entity e);
+    auto show(float32) -> void;
+    // см. docs/ENGINE.md#модель
+    auto settle_edits() -> void;
 
-        [[nodiscard]] auto get_model() const -> std::shared_ptr<asset::model>;
-
-        auto set_model(std::shared_ptr<asset::model> model_ptr) -> void;
-        auto set_model(std::shared_ptr<asset::model> model_ptr, const asset::asset_ref& source)
-            -> void;
-        auto set_pivot(const vec3f& pivot) -> void;
-        auto set_source(const asset::asset_ref& source) -> void;
-        auto set_visible(bool visible) -> void;
-
-        auto set_chunk(std::shared_ptr<asset::chunk_volume> volume) -> void;
-        auto set_voxel(int32 x, int32 y, int32 z, matter v) -> void;
-        auto set_voxel(vec3i pos, matter v) -> void;
-        auto fill(matter v) -> void;
-
-    private:
-        model_system* system_;
-        model_component* component_;
-        entity entity_;
-    };
-
-    auto modify(entity e) -> model_modifier;
     auto flash(entity e, voxel color, float32 strength) -> void;
     auto update(float32 dt) -> void;
 
@@ -60,7 +39,21 @@ public:
     auto on_remove(entity e) -> void;
 
 private:
+    struct seen_model final {
+        entity ent;
+        const asset::model* model = nullptr;
+        const asset::chunk_volume* chunk = nullptr;
+        asset::model_identity identity;
+        vec3f pivot{0.0F, 0.0F, 0.0F};
+        bool visible = true;
+    };
+
+    auto edited_(entity ent) -> void;
+
     world* world_;
+    std::vector<seen_model> seen_;
+    std::vector<uint32> seen_stamps_;
+    uint32 stamp_ = 1;
 };
 
 }  // namespace vw::ecs

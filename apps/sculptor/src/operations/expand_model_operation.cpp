@@ -22,7 +22,7 @@ auto expand_model_operation::execute() -> void {
     auto& model_reg = world.resource<asset::model_registry>();
 
     const auto& model_comp = world.get<ecs::model_component>(ent);
-    const auto model = model_comp.get_model();
+    const auto model = model_comp.model;
 
     const auto size = model->size();
     const auto new_size = vec3i{
@@ -73,7 +73,7 @@ auto expand_model_operation::undo() -> void {
     auto& model_reg = world.resource<asset::model_registry>();
 
     auto& model_comp = world.get<ecs::model_component>(ent);
-    auto model = model_comp.get_model();
+    auto model = model_comp.model;
 
     auto size = model->size();
     auto new_size = vec3i{

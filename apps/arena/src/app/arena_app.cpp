@@ -239,7 +239,6 @@ auto arena_app::staff_ground_() -> void {
 auto arena_app::send_to_posts_() -> void {
     auto& world      = get_engine().get_world();
     auto& placement  = world.system<game::surface_placement_system>();
-    auto& transforms = world.system<ecs::transform_system>();
     auto& fighters   = world.system<game::fighter_system>();
     constexpr float32 drop_voxels = 1.0f;
 

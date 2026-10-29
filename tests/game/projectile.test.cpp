@@ -104,7 +104,7 @@ struct range {
             .with<ecs::spatial_component>()
             .with<ecs::model_component>()
             .get_entity();
-        world.system<ecs::model_system>().modify(ent).set_model(model);
+        world.edit<ecs::model_component>(ent).set_model(model);
         world.system<ecs::spatial_system>().modify(ent).set_layer(layer);
         world.edit<ecs::transform_component>(ent).set_position(at);
         return ent;
@@ -441,7 +441,7 @@ TEST_CASE("a body part is hit by the whole grid of its model", "[game][projectil
     range r;
     const auto owner = r.world.create().with<ecs::hierarchy_component>().get_entity();
     const auto part  = r.block({0.0F, 0.0F, 150.0F}, {16, 16, 16}, ecs::spatial_layer::character);
-    r.world.get<ecs::model_component>(part).get_model()->fill(voxels::air);
+    r.world.get<ecs::model_component>(part).model->fill(voxels::air);
     r.world.modify(part).with(game::hurtbox_component{owner, game::body_zone::limb});
     r.tick();
 

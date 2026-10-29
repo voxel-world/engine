@@ -179,7 +179,7 @@ auto file_service::reset_document_() -> void {
 
     for (const auto ent : state_->scene.name_to_entity | std::views::values) {
         if (world.has<ecs::model_component>(ent)) {
-            library_->forget(world.get<ecs::model_component>(ent).get_source());
+            library_->forget(world.get<ecs::model_component>(ent).source);
         }
 
         if (world.has<ecs::variant_slot_component>(ent)) {
@@ -289,7 +289,7 @@ auto file_service::is_model_referenced_(
 
     for (const auto ent : state_->scene.name_to_entity | std::views::values) {
         if (world.has<ecs::model_component>(ent) &&
-            world.get<ecs::model_component>(ent).get_source() == ref) {
+            world.get<ecs::model_component>(ent).source == ref) {
             return true;
         }
 
@@ -315,8 +315,8 @@ auto file_service::write_model_copy_(
         }
 
         const auto& model_comp = world.get<ecs::model_component>(ent);
-        if (model_comp.get_source() == from && model_comp.has_model()) {
-            return library_->save(to, *model_comp.get_model()).has_value();
+        if (model_comp.source == from && model_comp.has_model()) {
+            return library_->save(to, *model_comp.model).has_value();
         }
     }
 
@@ -339,7 +339,7 @@ auto file_service::plan_model_moves_(
 
     for (const auto ent : state_->scene.name_to_entity | std::views::values) {
         if (world.has<ecs::model_component>(ent)) {
-            plan(world.get<ecs::model_component>(ent).get_source());
+            plan(world.get<ecs::model_component>(ent).source);
         }
 
         if (world.has<ecs::variant_slot_component>(ent)) {
@@ -365,7 +365,7 @@ auto file_service::copy_detached_models_(
 
         const auto& model_comp = world.get<ecs::model_component>(ent);
         if (model_comp.has_model()) {
-            attached.insert(model_comp.get_source());
+            attached.insert(model_comp.source);
         }
     }
 
@@ -389,17 +389,16 @@ auto file_service::retarget_models_(
     }
 
     auto& world     = engine_->get_world();
-    auto& model_sys = world.system<ecs::model_system>();
 
     for (const auto ent : state_->scene.name_to_entity | std::views::values) {
         if (world.has<ecs::model_component>(ent)) {
             const auto& model_comp = world.get<ecs::model_component>(ent);
 
-            if (const auto it = moves.find(model_comp.get_source()); it != moves.end()) {
-                model_sys.modify(ent).set_source(it->second);
+            if (const auto it = moves.find(model_comp.source); it != moves.end()) {
+                world.edit<ecs::model_component>(ent).source = it->second;
 
                 if (model_comp.has_model()) {
-                    library_->adopt(it->second, model_comp.get_model());
+                    library_->adopt(it->second, model_comp.model);
                     state_->file.dirty_models.insert(ent);
                 }
             }
@@ -425,6 +424,7 @@ auto file_service::retarget_models_(
 
 auto file_service::collect_dirty_models() -> void {
     auto& world = engine_->get_world();
+    world.system<ecs::model_system>().settle_edits();
 
     for (const auto ent : world.changed<ecs::model_component>()) {
         state_->file.dirty_models.insert(ent);
@@ -471,7 +471,6 @@ auto file_service::assign_missing_refs_(
     const asset::asset_ref& prefab_ref
 ) -> void {
     auto& world     = engine_->get_world();
-    auto& model_sys = world.system<ecs::model_system>();
 
     for (const auto& [name, ent] : state_->scene.name_to_entity) {
         if (!world.has<ecs::model_component>(ent)) {
@@ -479,7 +478,7 @@ auto file_service::assign_missing_refs_(
         }
 
         const auto& model_comp = world.get<ecs::model_component>(ent);
-        if (!model_comp.get_source().empty() || !model_comp.has_model()) {
+        if (!model_comp.source.empty() || !model_comp.has_model()) {
             continue;
         }
 
@@ -487,8 +486,8 @@ auto file_service::assign_missing_refs_(
         for (uint32 attempt = 2; is_model_referenced_(ref); ++attempt) {
             ref = asset::default_model_ref(prefab_ref, std::format("{}_{}", name, attempt));
         }
-        model_sys.modify(ent).set_source(ref);
-        library_->adopt(ref, model_comp.get_model());
+        world.edit<ecs::model_component>(ent).source = ref;
+        library_->adopt(ref, model_comp.model);
 
         state_->file.dirty_models.insert(ent);
     }
@@ -503,17 +502,17 @@ auto file_service::write_dirty_models_() -> void {
         }
 
         const auto& model_comp = world.get<ecs::model_component>(ent);
-        const auto& ref        = model_comp.get_source();
+        const auto& ref        = model_comp.source;
         if (ref.empty() || !model_comp.has_model()) {
             continue;
         }
 
-        if (!library_->save(ref, *model_comp.get_model())) {
+        if (!library_->save(ref, *model_comp.model)) {
             log::warn(lc_file, "failed to write model '{}'", ref.str());
             continue;
         }
 
-        library_->adopt(ref, model_comp.get_model());
+        library_->adopt(ref, model_comp.model);
     }
 
     state_->file.dirty_models.clear();

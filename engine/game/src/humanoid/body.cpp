@@ -427,11 +427,10 @@ auto humanoid_system::wear(
     }
 
     const auto& parts = state->get_parts();
-    auto& models      = world_->system<ecs::model_system>();
     for (std::size_t index = 0; index < parts.size(); ++index) {
         if (auto model = assets_->get_model(body_prefab, part_names[index]);
             parts[index].is_valid() && model) {
-            models.modify(parts[index]).set_model(std::move(model));
+            world_->edit<ecs::model_component>(parts[index]).set_model(std::move(model));
         }
     }
     return true;

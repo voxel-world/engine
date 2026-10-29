@@ -32,8 +32,6 @@ auto lod_probe_scene::build_step_(
     const auto started = std::chrono::steady_clock::now();
 
     auto& world         = stand().world();
-    auto& transform_sys = world.system<ecs::transform_system>();
-    auto& model_sys     = world.system<ecs::model_system>();
 
     const int32 units_per_cell = stand().world_units_per_voxel() * voxels_per_cell;
     const int32 columns        = std::max(span_ / voxels_per_cell, columns_per_chunk);
@@ -80,7 +78,7 @@ auto lod_probe_scene::build_step_(
                              .with<ecs::lod_component>()
                              .get_entity();
 
-        model_sys.modify(ent).set_chunk(volume);
+        world.edit<ecs::model_component>(ent).set_chunk(volume);
 
         const auto side  = static_cast<float32>(cells_per_chunk * units_per_cell);
         const auto scale = static_cast<float32>(units_per_cell);

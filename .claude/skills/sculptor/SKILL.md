@@ -292,9 +292,12 @@ Schema и `run`, который получает аргументы объект
 **Записывается только помеченный объём.** `file_service` пишет .voxm лишь для
 сущностей из `state.file.dirty_models`. Туда их кладёт
 `file_service::collect_dirty_models` по `world.changed<ecs::model_component>()` и
-ещё не promoted `registry().requested<ecs::model_component>()`, а эти флаги ставят
-только `model_system::modify(ent).set_model`, `set_voxel` и `fill`.
-`set_pivot` заявляет изменение трансформа, а `set_source` не заявляет ничего,
+ещё не promoted `registry().requested<ecs::model_component>()`. Правку модели
+(`edit<model_component>`) `model_system` разбирает по снимку до правки
+(`docs/ENGINE.md#модель`), и `collect_dirty_models` сначала зовёт
+`model_system::settle_edits`: заявку получает смена модели, чанка или вокселей
+(`set_model`, `set_voxel`, `fill`). Смена пивота или видимости заявляет
+изменение трансформа, а `source` не заявляет ничего,
 поэтому такую правку клади в `state_->file.dirty_models.insert(ent)` сам — иначе
 сохранение молча оставит старый .voxm.
 
@@ -367,7 +370,7 @@ undo и redo, а выделение не трогает. Вход и выход 
 **Правка формы объёма — это новый объём.** Размер `asset::model` неизменяем,
 поэтому обрезка, поворот и отражение, стирание области и вставка строят новый
 объём функцией движка (`asset::trimmed`, `reoriented`, `erased`, `pasted` в
-`model_edit.cppm`) и ставят его узлу через `model_system::modify(ent).set_model`.
+`model_edit.cppm`) и ставят его узлу через `edit<model_component>(ent).set_model`.
 Операция хранит прежний `std::shared_ptr<asset::model>` и возвращает его в
 `undo()`. Образцы — `trim_model_operation`, `reorient_model_operation`,
 `operations/clip_operations.cpp`. Поворот и отражение идут относительно pivot:

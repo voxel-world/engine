@@ -123,7 +123,6 @@ auto select_entity_tool::draw_entity_box_(
         return;
     }
 
-    const auto& tc = world.get<ecs::transform_component>(ent);
     const auto& mc = world.get<ecs::model_component>(ent);
     if (!mc.has_model()) {
         return;

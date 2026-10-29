@@ -23,15 +23,14 @@ auto replace_volume(
     std::vector<ecs::entity> holders;
     world.registry().for_each<ecs::model_component>(
         [&holders, &current](ecs::entity ent, const ecs::model_component& model_comp) -> void {
-            if (model_comp.get_model() == current) {
+            if (model_comp.model == current) {
                 holders.push_back(ent);
             }
         }
     );
 
-    auto& model_sys = world.system<ecs::model_system>();
     for (const auto ent : holders) {
-        model_sys.modify(ent).set_model(next);
+        world.edit<ecs::model_component>(ent).set_model(next);
     }
 }
 

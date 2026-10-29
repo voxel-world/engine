@@ -19,11 +19,10 @@ auto set_material_operation::execute() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
     auto& world     = engine_->get_world();
-    auto& model_sys = world.system<ecs::model_system>();
 
-    previous_ = world.get<ecs::model_component>(ent).get_model()->get_matter(params_.position);
+    previous_ = world.get<ecs::model_component>(ent).model->get_matter(params_.position);
 
-    model_sys.modify(ent).set_voxel(params_.position, matter{previous_.color, params_.made_of});
+    world.edit<ecs::model_component>(ent).set_voxel(params_.position, matter{previous_.color, params_.made_of});
     state_->file.has_unsaved_changes = true;
 }
 
@@ -31,9 +30,8 @@ auto set_material_operation::undo() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
     auto& world     = engine_->get_world();
-    auto& model_sys = world.system<ecs::model_system>();
 
-    model_sys.modify(ent).set_voxel(params_.position, previous_);
+    world.edit<ecs::model_component>(ent).set_voxel(params_.position, previous_);
     state_->file.has_unsaved_changes = true;
 }
 

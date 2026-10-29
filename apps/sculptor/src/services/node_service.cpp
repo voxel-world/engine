@@ -542,7 +542,7 @@ auto node_service::plan_volume_(
     if (wanted.source.extension() != ".voxm") {
         return refuse(std::format("volume.ref: '{}' is not a .voxm file", wanted.source.str()));
     }
-    if (has && world.get<ecs::model_component>(*existing).get_source() == wanted.source) {
+    if (has && world.get<ecs::model_component>(*existing).source == wanted.source) {
         return {};
     }
     if (!library_->load(wanted.source).has_value()) {

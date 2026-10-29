@@ -219,7 +219,6 @@ auto gizmo::build_frame_(
         return std::nullopt;
     }
 
-    const auto& tc = world.get<ecs::transform_component>(ent);
 
     if (target_ == gizmo_target::fragment && !state_->paste.active()) {
         return std::nullopt;
@@ -496,7 +495,7 @@ auto gizmo::on_mouse_release() -> void {
 
     if (target_ == gizmo_target::pivot) {
         const auto final_pivot = world.get<ecs::model_component>(ent).get_pivot();
-        world.system<ecs::model_system>().modify(ent).set_pivot(start_pivot_);
+        world.edit<ecs::model_component>(ent).set_pivot(start_pivot_);
 
         op_manager_->execute(
             std::make_unique<set_pivot_operation>(
@@ -577,7 +576,7 @@ auto gizmo::apply_pivot_(
         return;
     }
 
-    engine_->get_world().system<ecs::model_system>().modify(ent).set_pivot(start_pivot_ + *delta);
+    engine_->get_world().edit<ecs::model_component>(ent).set_pivot(start_pivot_ + *delta);
 }
 
 auto gizmo::apply_fragment_(

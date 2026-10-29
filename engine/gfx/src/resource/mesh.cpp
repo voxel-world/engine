@@ -103,14 +103,14 @@ auto effective_lod_step(
 }
 
 auto entity_lod_step(
-    const vw::ecs::model_component& comp
+    const vw::ecs::world& w, vw::ecs::entity ent
 ) -> int32 {
-    if (!comp.has_model()) {
+    const auto* comp = w.try_get<vw::ecs::model_component>(ent);
+    if (comp == nullptr || !comp->has_model()) {
         return 1;
     }
-    return effective_lod_step(
-        *comp.get_model(), lod_step_of(static_cast<int32>(comp.get_lod_level()))
-    );
+    const auto* level = w.try_get<vw::ecs::lod_level_component>(ent);
+    return effective_lod_step(*comp->model, lod_step_of(static_cast<int32>(level != nullptr ? level->level : 0)));
 }
 
 auto quad::get_binding_descriptions() -> std::vector<vk::VertexInputBindingDescription> {

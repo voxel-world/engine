@@ -30,7 +30,7 @@ auto attach_model_operation::execute() -> void {
 
     auto& world = engine_->get_world();
     world.modify(it->second).with<ecs::model_component>();
-    world.system<ecs::model_system>().modify(it->second).set_model(*loaded, params_.source);
+    world.edit<ecs::model_component>(it->second).set_model(*loaded, params_.source);
 
     state_->file.has_unsaved_changes = true;
 }

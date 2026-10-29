@@ -239,7 +239,7 @@ constexpr std::string_view rename_schema = R"({
     const asset::model& model = **held;
 
     const auto ent    = bindings.state->scene.name_to_entity.at(std::string{node});
-    const auto source = bindings.engine->get_world().get<ecs::model_component>(ent).get_source();
+    const auto source = bindings.engine->get_world().get<ecs::model_component>(ent).source;
 
     json::array shared_with;
     for (const std::string& holder : bindings.volumes->holders(*held)) {

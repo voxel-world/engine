@@ -173,7 +173,6 @@ auto transform_system::show(float32) -> void {
     settle_requested_();
 
     const float32 between = world_->into_tick();
-    auto& reg             = world_->registry();
     const uint64 tick     = world_->tick_count();
 
     shown_queue_.clear();

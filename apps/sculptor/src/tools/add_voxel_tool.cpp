@@ -128,7 +128,7 @@ auto add_voxel_tool::on_mouse_press(
             return;
         }
 
-        const auto model = model_comp.get_model();
+        const auto model = model_comp.model;
         add_voxel_params params;
         params.name      = state_->edited_node();
         params.position  = hovered_voxel_;

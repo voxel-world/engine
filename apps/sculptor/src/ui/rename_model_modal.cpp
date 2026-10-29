@@ -55,7 +55,7 @@ auto rename_model_modal::open_(
         return;
     }
 
-    source_ = world.get<ecs::model_component>(it->second).get_source();
+    source_ = world.get<ecs::model_component>(it->second).source;
     if (source_.empty()) {
         return;
     }

@@ -14,6 +14,25 @@ lod_system::lod_system(
     w.registry().watch<lod_component>();
 }
 
+template <typename C>
+    requires std::same_as<C, lod_component>
+auto lod_system::on_add(
+    entity e
+) -> void {
+    world_->registry().add(e, lod_level_component{});
+}
+
+template <typename C>
+    requires std::same_as<C, lod_component>
+auto lod_system::on_remove(
+    entity e
+) -> void {
+    world_->registry().remove<lod_level_component>(e);
+}
+
+template void lod_system::on_add<lod_component>(entity);
+template void lod_system::on_remove<lod_component>(entity);
+
 auto lod_system::set_default_base_distance(
     float32 distance
 ) -> void {
@@ -157,7 +176,7 @@ auto lod_system::update(
 
     constexpr float32 unbounded = std::numeric_limits<float32>::max();
     const auto level_one        = [&]<bool whole, bool measured>(
-                               entity ent, const lod_component& lc, model_component& mc,
+                               entity ent, const lod_component& lc, lod_level_component& mc,
                                const transform_component& tc
                            ) -> float32 {
         const bool overridden = lc.base_distance > 0.0F;
@@ -171,23 +190,23 @@ auto lod_system::update(
         const float32 distance = std::sqrt((dx * dx) + (dz * dz));
 
         const uint32 level = forced_level_ >= 0 ? static_cast<uint32>(forced_level_)
-            : overridden ? pick_level(distance, lc.base_distance, mc.lod_level_)
-                         : pick_level(distance, level_distance_, mc.lod_level_);
+            : overridden ? pick_level(distance, lc.base_distance, mc.level)
+                         : pick_level(distance, level_distance_, mc.level);
 
         if constexpr (whole) {
             ++stats_.entities;
             ++stats_.at_level[level];
-        } else if (level != mc.lod_level_) {
-            --stats_.at_level[mc.lod_level_];
+        } else if (level != mc.level) {
+            --stats_.at_level[mc.level];
             ++stats_.at_level[level];
         }
-        if (level != mc.lod_level_) {
-            if (level > mc.lod_level_) {
+        if (level != mc.level) {
+            if (level > mc.level) {
                 ++stats_.raised;
             } else {
                 ++stats_.lowered;
             }
-            mc.lod_level_ = level;
+            mc.level = level;
             changed_.push_back(ent);
         }
 
@@ -216,16 +235,16 @@ auto lod_system::update(
         stats_ = {};
         if (still) {
             float32 margin = unbounded;
-            reg.for_each<lod_component, model_component, transform_component>(
-                [&](entity ent, const lod_component& lc, model_component& mc, const transform_component& tc) {
+            reg.for_each<lod_component, lod_level_component, transform_component>(
+                [&](entity ent, const lod_component& lc, lod_level_component& mc, const transform_component& tc) {
                     margin = std::min(margin, level_one.template operator()<true, true>(ent, lc, mc, tc));
                 }
             );
             settled_eye_    = eye;
             settled_margin_ = margin;
         } else {
-            reg.for_each<lod_component, model_component, transform_component>(
-                [&](entity ent, const lod_component& lc, model_component& mc, const transform_component& tc) {
+            reg.for_each<lod_component, lod_level_component, transform_component>(
+                [&](entity ent, const lod_component& lc, lod_level_component& mc, const transform_component& tc) {
                     static_cast<void>(level_one.template operator()<true, false>(ent, lc, mc, tc));
                 }
             );
@@ -237,7 +256,7 @@ auto lod_system::update(
     } else if (levelled != nullptr) {
         for (const entity ent : reg.changed<transform_component>()) {
             const auto* lc = levelled->get(ent);
-            auto* mc       = lc != nullptr ? reg.try_get<model_component>(ent) : nullptr;
+            auto* mc       = lc != nullptr ? reg.try_get<lod_level_component>(ent) : nullptr;
             const auto* tc = mc != nullptr ? reg.try_get<transform_component>(ent) : nullptr;
             if (tc != nullptr) {
                 settled_margin_ = std::min(

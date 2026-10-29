@@ -18,7 +18,7 @@ auto make_cube(world& w, asset::model_registry& models, const char* name) -> ent
     model->fill(voxels::green[4]);
 
     const auto ent = w.create().with<transform_component>().with<model_component>().get_entity();
-    w.system<model_system>().modify(ent).set_model(std::move(model));
+    w.edit<ecs::model_component>(ent).set_model(std::move(model));
     w.modify(ent).with<spatial_component>();
     return ent;
 }
@@ -169,7 +169,7 @@ TEST_CASE("voxel scale reaches the bounds once", "[world]") {
     model->fill(voxels::green[4]);
 
     const auto ent = w.create().with<transform_component>().with<model_component>().get_entity();
-    w.system<model_system>().modify(ent).set_model(std::move(model));
+    w.edit<ecs::model_component>(ent).set_model(std::move(model));
     w.modify(ent).with<spatial_component>();
     w.edit<ecs::transform_component>(ent).set_scale(vec3f{
             static_cast<float32>(world_units_per_voxel),
@@ -309,7 +309,7 @@ TEST_CASE("a hidden model lets the picking ray through", "[world]") {
     REQUIRE(seen.has_value());
     REQUIRE(seen->ent == front);
 
-    w.system<model_system>().modify(front).set_visible(false);
+    w.edit<ecs::model_component>(front).visible = false;
 
     const auto through = w.system<spatial_system>().voxel_ray_cast(ray, candidates);
     REQUIRE(through.has_value());

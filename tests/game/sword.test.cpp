@@ -626,7 +626,7 @@ TEST_CASE("the player can wear another body of the same rig and keep moving", "[
     constexpr std::size_t head_part = 1;
     const auto head =
         f.world.get<ecs::hierarchy_component>(f.state().rig().get_pose()).children[head_part];
-    const auto worn = [&] { return f.world.get<ecs::model_component>(head).get_model(); };
+    const auto worn = [&] { return f.world.get<ecs::model_component>(head).model; };
     const auto human = worn();
 
     REQUIRE_FALSE(f.world.system<game::humanoid_system>().wear(f.player, "p_nobody"));
@@ -994,7 +994,7 @@ TEST_CASE("a struck fighter flashes and the flash fades out", "[game][impact]") 
     const auto& flash = d.f.world.get<ecs::flash_component>(head);
     REQUIRE(flash.get_strength() == 1.0F);
     const voxel red = d.f.world.system<game::impact_system>().tuning().flash_color;
-    REQUIRE(flash.get_color() == red);
+    REQUIRE(flash.color == red);
     REQUIRE(flash.packed() > static_cast<float32>(red.value));
     REQUIRE(flash.packed() < static_cast<float32>(red.value) + 1.0F);
     const auto sword = d.f.world.get<game::equipment_component>(target).get_item_entity(game::hand_side::right);
@@ -1007,7 +1007,7 @@ TEST_CASE("a struck fighter flashes and the flash fades out", "[game][impact]") 
     REQUIRE(flash.get_strength() > 0.0F);
     d.f.run_for(0.1F);
     REQUIRE(flash.get_strength() == 0.0F);
-    REQUIRE(flash.packed() == static_cast<float32>(flash.get_color().value));
+    REQUIRE(flash.packed() == static_cast<float32>(flash.color.value));
 }
 
 TEST_CASE("a blow pushes the struck fighter away only when the move says so", "[game][impact]") {

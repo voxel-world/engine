@@ -405,7 +405,7 @@ auto vfx_system::raise_auras_(
                     if (placed == nullptr || shown == nullptr || !shown->has_model()) {
                         continue;
                     }
-                    const vec3i size = shown->get_model()->size();
+                    const vec3i size = shown->model->size();
                     const vec3f inside{
                         static_cast<float32>(size.x) * unit_(), static_cast<float32>(size.y) * unit_(),
                         static_cast<float32>(size.z) * unit_(),
@@ -511,7 +511,7 @@ auto vfx_system::answer_blows_() -> void {
             const auto* placed = plate.is_valid() ? world_->try_get<ecs::transform_component>(plate) : nullptr;
             const auto* shown  = plate.is_valid() ? world_->try_get<ecs::model_component>(plate) : nullptr;
             if (placed != nullptr && shown != nullptr && shown->has_model()) {
-                shatter(*guard_break_, *shown->get_model(), ecs::model_matrix(ecs::world_matrix_of(*world_, plate), *shown), away * -20.0f);
+                shatter(*guard_break_, *shown->model, ecs::model_matrix(ecs::world_matrix_of(*world_, plate), *shown), away * -20.0f);
             }
         }
         const auto* gore = world_->try_get<gore_component>(outcome.target);
@@ -541,7 +541,6 @@ auto vfx_system::shatter_body_(
         gone.shadow = *shadow;
         world_->modify(fighter).without<ecs::blob_shadow_component>();
     }
-    auto& models = world_->system<ecs::model_system>();
 
     walk_.clear();
     walk_.push_back(fighter);
@@ -554,13 +553,13 @@ auto vfx_system::shatter_body_(
         }
         const auto* placed = world_->try_get<ecs::transform_component>(node);
         const auto* shown  = world_->try_get<ecs::model_component>(node);
-        if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->is_visible()) {
+        if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->visible) {
             continue;
         }
         if (death_) {
-            shatter(*death_, *shown->get_model(), ecs::model_matrix(ecs::world_matrix_of(*world_, node), *shown), push);
+            shatter(*death_, *shown->model, ecs::model_matrix(ecs::world_matrix_of(*world_, node), *shown), push);
         }
-        models.modify(node).set_visible(false);
+        world_->edit<ecs::model_component>(node).visible = false;
         gone.hidden.push_back(node);
     }
 
@@ -583,7 +582,6 @@ auto vfx_system::restore_revived_() -> void {
     if (shattered_.empty()) {
         return;
     }
-    auto& models = world_->system<ecs::model_system>();
     std::erase_if(shattered_, [&](const shattered_body& gone) {
         const auto* body = world_->try_get<body_status_component>(gone.fighter);
         if (body != nullptr && body->dead) {
@@ -591,7 +589,7 @@ auto vfx_system::restore_revived_() -> void {
         }
         for (const ecs::entity node : gone.hidden) {
             if (world_->has<ecs::model_component>(node)) {
-                models.modify(node).set_visible(true);
+                world_->edit<ecs::model_component>(node).visible = true;
             }
         }
         if (gone.shadow && body != nullptr) {

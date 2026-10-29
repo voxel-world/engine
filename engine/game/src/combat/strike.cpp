@@ -81,10 +81,10 @@ auto hurtbox_boxes(
     }
 
     const auto* shape = w.try_get<ecs::model_component>(part);
-    if (shape == nullptr || !shape->get_model()) {
+    if (shape == nullptr || !shape->model) {
         return;
     }
-    const vec3i size = shape->get_model()->size();
+    const vec3i size = shape->model->size();
     const vec3f full{static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)};
     out.push_back(placed_box(
         ecs::model_matrix(ecs::world_matrix_of(w, part), *shape), ecs::collider_box{.position = full * 0.5f, .size = full}

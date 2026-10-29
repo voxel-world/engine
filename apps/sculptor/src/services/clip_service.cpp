@@ -266,7 +266,6 @@ auto clip_service::restore_transforms() -> void {
     }
 
     auto& world            = engine_->get_world();
-    auto& transform_sys = world.system<ecs::transform_system>();
 
     for (const auto& [name, t] : state_->anim.saved_transforms) {
         if (state_->scene.name_to_entity.contains(name)) {
@@ -286,7 +285,6 @@ auto clip_service::reset_all() -> void {
 
     if (state_->anim.has_saved_transforms) {
         auto& world            = engine_->get_world();
-        auto& transform_sys = world.system<ecs::transform_system>();
         for (const auto& [name, t] : state_->anim.saved_transforms) {
             if (state_->scene.name_to_entity.contains(name)) {
                 const auto ent = state_->scene.name_to_entity[name];

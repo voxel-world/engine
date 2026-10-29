@@ -120,7 +120,6 @@ auto ground_item_system::drop(
         .get_entity();
     ecs::apply_node(*world_, shown, assets_->get_entity(prefab, item_model_node), assets_->library());
 
-    auto& transforms = world_->system<ecs::transform_system>();
     auto& dice           = world_->system<dice_system>().dice_for(dice_stream::drops);
     const float32 facing = tuning_.facings > 0
         ? math::radians(360.0f / static_cast<float32>(tuning_.facings)) *
@@ -134,7 +133,7 @@ auto ground_item_system::drop(
     const auto* model  = world_->try_get<ecs::model_component>(shown);
     const auto* placed = world_->try_get<ecs::transform_component>(shown);
     if (model != nullptr && model->has_model() && placed != nullptr) {
-        const vec3i size   = model->get_model()->size();
+        const vec3i size   = model->model->size();
         const mat4f turned = math::rotation_matrix(placed->get_rotation());
         const vec3f scale  = placed->get_scale();
         bool first         = true;

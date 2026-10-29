@@ -492,10 +492,10 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
     if (world.has<ecs::model_component>(ent)) {
         const auto& model_comp = world.get<ecs::model_component>(ent);
 
-        json::object volume{{"ref", json_or_null(model_comp.get_source().str())}};
+        json::object volume{{"ref", json_or_null(model_comp.source.str())}};
         if (model_comp.has_model()) {
-            volume.set("size", json_of(model_comp.get_model()->size()));
-            volume.set("pivot", json_of(model_comp.get_model()->pivot()));
+            volume.set("size", json_of(model_comp.model->size()));
+            volume.set("pivot", json_of(model_comp.model->pivot()));
         }
         node.set("volume", std::move(volume));
     }

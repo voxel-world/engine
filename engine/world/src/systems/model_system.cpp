@@ -9,7 +9,37 @@ namespace vw::ecs {
 model_system::model_system(
     world& w
 )
-    : world_(&w) {}
+    : world_(&w) {
+    w.watch_edits<model_component>({
+        .owner  = this,
+        .invoke = +[](void* self, entity ent) { static_cast<model_system*>(self)->edited_(ent); },
+    });
+}
+
+// см. docs/ENGINE.md#модель
+auto model_system::edited_(
+    entity ent
+) -> void {
+    if (ent.index >= seen_stamps_.size()) {
+        seen_stamps_.resize(static_cast<std::size_t>(ent.index) + 1, 0);
+    }
+    if (seen_stamps_[ent.index] == stamp_) {
+        return;
+    }
+    const auto* held = world_->registry().try_get<model_component>(ent);
+    if (held == nullptr) {
+        return;
+    }
+    seen_stamps_[ent.index] = stamp_;
+    seen_.push_back({
+        .ent      = ent,
+        .model    = held->model.get(),
+        .chunk    = held->chunk.get(),
+        .identity = held->model ? held->model->get_identity() : asset::model_identity{},
+        .pivot    = held->get_pivot(),
+        .visible  = held->visible,
+    });
+}
 
 template <typename C>
     requires std::same_as<C, model_component>
@@ -35,16 +65,17 @@ auto model_system::flash(
         world_->modify(e).with<flash_component>();
         state = world_->registry().try_get<flash_component>(e);
     }
-    if (state->strength_ == level && (level == 0 || state->color_ == color)) {
+    if (state->level == level && (level == 0 || state->color == color)) {
         return;
     }
-    state->color_    = color;
-    state->strength_ = level;
+    state->color = color;
+    state->level = level;
     world_->registry().request_change<transform_component>(e);
 }
 
 auto model_system::update(float32) -> void {
-    auto& reg       = world_->registry();
+    settle_edits();
+    auto& reg = world_->registry();
     auto& requested = reg.requested<model_component>();
     for (auto ent : requested) {
         reg.notify_changed<model_component>(ent);
@@ -52,100 +83,26 @@ auto model_system::update(float32) -> void {
     reg.clear_requested<model_component>();
 }
 
-auto model_system::modify(
-    entity e
-) -> model_modifier {
-    auto& comp = world_->registry().get<model_component>(e);
-    return model_modifier(*this, &comp, e);
+auto model_system::show(float32) -> void {
+    settle_edits();
 }
 
-model_system::model_modifier::model_modifier(
-    model_system& system, model_component* component, entity entity_id
-)
-    : system_(&system), component_(component), entity_(entity_id) {}
-
-auto model_system::model_modifier::get_model() const -> std::shared_ptr<asset::model> {
-    return component_->model_;
-}
-
-auto model_system::model_modifier::set_model(
-    std::shared_ptr<asset::model> model_ptr
-) -> void {
-    component_->model_ = std::move(model_ptr);
-    component_->chunk_.reset();
-    system_->world_->registry().request_change<model_component>(entity_);
-}
-
-auto model_system::model_modifier::set_model(
-    std::shared_ptr<asset::model> model_ptr, const asset::asset_ref& source
-) -> void {
-    component_->source_ = source;
-    set_model(std::move(model_ptr));
-}
-
-auto model_system::model_modifier::set_source(
-    const asset::asset_ref& source
-) -> void {
-    component_->source_ = source;
-}
-
-auto model_system::model_modifier::set_visible(
-    bool visible
-) -> void {
-    if (component_->visible_ == visible) {
-        return;
+auto model_system::settle_edits() -> void {
+    auto& reg = world_->registry();
+    for (const seen_model& was : seen_) {
+        const auto* held = reg.try_get<model_component>(was.ent);
+        if (held == nullptr) {
+            continue;
+        }
+        const auto identity = held->model ? held->model->get_identity() : asset::model_identity{};
+        if (held->model.get() != was.model || held->chunk.get() != was.chunk || identity != was.identity) {
+            reg.request_change<model_component>(was.ent);
+        } else if (held->visible != was.visible || held->get_pivot() != was.pivot) {
+            reg.request_change<transform_component>(was.ent);
+        }
     }
-
-    component_->visible_ = visible;
-
-    system_->world_->registry().request_change<transform_component>(entity_);
-}
-
-auto model_system::model_modifier::set_pivot(
-    const vec3f& pivot
-) -> void {
-    if (!component_->model_) {
-        return;
-    }
-
-    component_->model_->set_pivot(pivot);
-
-    system_->world_->registry().request_change<transform_component>(entity_);
-}
-
-auto model_system::model_modifier::set_chunk(
-    std::shared_ptr<asset::chunk_volume> volume
-) -> void {
-    component_->model_ = volume->shared_voxels();
-    component_->chunk_ = std::move(volume);
-    system_->world_->registry().request_change<model_component>(entity_);
-}
-
-auto model_system::model_modifier::set_voxel(
-    int x, int y, int z, matter v
-) -> void {
-    if (component_->model_) {
-        component_->model_->set_voxel(x, y, z, v);
-        system_->world_->registry().request_change<model_component>(entity_);
-    }
-}
-
-auto model_system::model_modifier::set_voxel(
-    vec3i pos, matter v
-) -> void {
-    if (component_->model_) {
-        component_->model_->set_voxel(pos.x, pos.y, pos.z, v);
-        system_->world_->registry().request_change<model_component>(entity_);
-    }
-}
-
-auto model_system::model_modifier::fill(
-    matter v
-) -> void {
-    if (component_->model_) {
-        component_->model_->fill(v);
-        system_->world_->registry().request_change<model_component>(entity_);
-    }
+    seen_.clear();
+    ++stamp_;
 }
 
 template void model_system::on_add<model_component>(entity);

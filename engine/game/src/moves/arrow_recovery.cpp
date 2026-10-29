@@ -44,7 +44,7 @@ auto arrow_recovery_system::pin_(
     world_->modify(stuck).with<dropped_component>(dropped_component{thing});
 
     if (const auto* shape = world_->try_get<ecs::model_component>(stuck); shape != nullptr && shape->has_model()) {
-        const vec3i size = shape->get_model()->size();
+        const vec3i size = shape->model->size();
         const vec3f full{static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)};
         if (!world_->has<ecs::collider_component>(stuck)) {
             world_->modify(stuck).with<ecs::collider_component>();

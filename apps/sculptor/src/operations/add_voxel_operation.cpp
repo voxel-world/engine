@@ -19,9 +19,8 @@ auto add_voxel_operation::execute() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
     auto& world        = engine_->get_world();
-    auto& model_sys = world.system<ecs::model_system>();
 
-    model_sys.modify(ent).set_voxel(params_.position, params_.new_voxel);
+    world.edit<ecs::model_component>(ent).set_voxel(params_.position, params_.new_voxel);
     state_->file.has_unsaved_changes = true;
 }
 
@@ -29,9 +28,8 @@ auto add_voxel_operation::undo() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
     auto& world        = engine_->get_world();
-    auto& model_sys = world.system<ecs::model_system>();
 
-    model_sys.modify(ent).set_voxel(params_.position, voxels::air);
+    world.edit<ecs::model_component>(ent).set_voxel(params_.position, voxels::air);
     state_->file.has_unsaved_changes = true;
 }
 

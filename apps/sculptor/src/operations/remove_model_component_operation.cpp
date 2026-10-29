@@ -27,7 +27,7 @@ auto remove_model_component_operation::execute() -> void {
     const auto& model_comp = world.get<ecs::model_component>(ent);
 
     if (model_comp.has_model()) {
-        saved_model_ = model_comp.get_model();
+        saved_model_ = model_comp.model;
     }
 
     model_reg.erase(params_.name);
@@ -37,7 +37,6 @@ auto remove_model_component_operation::execute() -> void {
 
 auto remove_model_component_operation::undo() -> void {
     auto& world        = engine_->get_world();
-    auto& model_sys = world.system<ecs::model_system>();
 
     if (!state_->scene.name_to_entity.contains(params_.name)) {
         return;
@@ -45,7 +44,7 @@ auto remove_model_component_operation::undo() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
     world.modify(ent).with<ecs::model_component>();
-    model_sys.modify(ent).set_model(saved_model_);
+    world.edit<ecs::model_component>(ent).set_model(saved_model_);
     state_->file.has_unsaved_changes = true;
 }
 

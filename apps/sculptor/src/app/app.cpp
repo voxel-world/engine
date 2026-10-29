@@ -641,7 +641,6 @@ auto app::sync_visibility_() -> void {
     }
 
     auto& world     = get_engine().get_world();
-    auto& model_sys = world.system<ecs::model_system>();
 
     const auto edited = state_.ctx.shows_volume() ? state_.ctx.node_name() : std::string_view{};
 
@@ -661,8 +660,8 @@ auto app::sync_visibility_() -> void {
 
         const bool shown = !hidden || is_edited;
         if (world.has<ecs::model_component>(ent) &&
-            world.get<ecs::model_component>(ent).is_visible() != shown) {
-            model_sys.modify(ent).set_visible(shown);
+            world.get<ecs::model_component>(ent).visible != shown) {
+            world.edit<ecs::model_component>(ent).visible = shown;
         }
 
         if (world.has<ecs::hierarchy_component>(ent)) {
@@ -679,7 +678,7 @@ auto app::refresh_volume_bounds_() -> void {
     const asset::model* model = nullptr;
     const auto it             = state_.scene.name_to_entity.find(state_.edited_node());
     if (it != state_.scene.name_to_entity.end() && world.has<ecs::model_component>(it->second)) {
-        model = world.get<ecs::model_component>(it->second).get_model().get();
+        model = world.get<ecs::model_component>(it->second).model.get();
     }
 
     if (model == nullptr) {
@@ -748,7 +747,6 @@ auto app::render_volume_overlay_() -> void {
     }
 
     const auto& model_comp     = world.get<ecs::model_component>(ent);
-    const auto& transform_comp = world.get<ecs::transform_component>(ent);
     auto& renderer             = get_engine().get_renderer();
 
     if (state_.volume.occupied) {

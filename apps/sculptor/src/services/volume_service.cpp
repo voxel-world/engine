@@ -55,7 +55,7 @@ auto volume_service::find(std::string_view node) const -> std::expected<volume, 
             "the node '{}' has no volume; give it one with node_set_components", node
         ));
     }
-    return world.get<ecs::model_component>(found->second).get_model();
+    return world.get<ecs::model_component>(found->second).model;
 }
 
 auto volume_service::holders(const volume& held) const -> std::vector<std::string> {
@@ -64,7 +64,7 @@ auto volume_service::holders(const volume& held) const -> std::vector<std::strin
     std::vector<std::string> names;
     for (const auto& [name, ent] : state_->scene.name_to_entity) {
         if (world.has<ecs::model_component>(ent) &&
-            world.get<ecs::model_component>(ent).get_model() == held) {
+            world.get<ecs::model_component>(ent).model == held) {
             names.push_back(name);
         }
     }
@@ -286,7 +286,7 @@ auto volume_service::rename(std::string_view node, std::string_view stem, bool o
     }
 
     const auto ent    = state_->scene.name_to_entity.at(std::string{node});
-    const auto source = engine_->get_world().get<ecs::model_component>(ent).get_source();
+    const auto source = engine_->get_world().get<ecs::model_component>(ent).source;
     if (source.empty()) {
         return refuse(std::format(
             "the volume of '{}' has no file yet; save the prefab first, then rename", node

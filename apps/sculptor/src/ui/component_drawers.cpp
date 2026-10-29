@@ -107,7 +107,7 @@ auto register_model(component_drawer_registry& drawers) -> void {
     drawer.draw = [](const component_drawer_context& in) {
         const auto& model_comp = in.engine.get_world().get<ecs::model_component>(in.ent);
 
-        const auto& source = model_comp.get_source();
+        const auto& source = model_comp.source;
         field_label("Volume");
         if (source.empty()) {
             ImGui::TextDisabled("unsaved");

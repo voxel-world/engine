@@ -25,8 +25,6 @@ auto blob_shadows_scene::spawn_() -> void {
 
     auto& world         = stand().world();
     auto& registry      = world.resource<asset::model_registry>();
-    auto& transform_sys = world.system<ecs::transform_system>();
-    auto& model_sys     = world.system<ecs::model_system>();
 
     const auto scale = static_cast<float32>(stand().world_units_per_voxel());
     const auto count = std::max(bodies_asked_, 1);
@@ -78,7 +76,7 @@ auto blob_shadows_scene::spawn_() -> void {
                              .with(ecs::blob_shadow_component{20.0f, 48.0f, 0.6f})
                              .get_entity();
 
-        model_sys.modify(ent).set_model(model_);
+        world.edit<ecs::model_component>(ent).set_model(model_);
 
         const float32 ground = static_cast<float32>(*surface + 1) * scale;
 
@@ -115,7 +113,6 @@ auto blob_shadows_scene::tick(float32) -> void {
         return;
     }
 
-    auto& transform_sys = stand().world().system<ecs::transform_system>();
     const auto frame    = static_cast<float32>(bob_frame_++);
 
     for (const bob& b : bodies_) {

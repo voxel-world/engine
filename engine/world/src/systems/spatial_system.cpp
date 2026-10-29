@@ -288,7 +288,7 @@ auto spatial_system::closest_voxel_hit(
 
         const auto& model_comp = reg.get<model_component>(ent);
 
-        if (!model_comp.has_model() || !model_comp.is_visible()) {
+        if (!model_comp.has_model() || !model_comp.visible) {
             continue;
         }
 

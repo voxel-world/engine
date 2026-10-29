@@ -78,11 +78,11 @@ auto register_model(component_registry& codecs) -> void {
         }
 
         in.target.modify(in.ent).with<model_component>();
-        in.target.system<model_system>().modify(in.ent).set_model(*loaded, ref);
+        in.target.edit<ecs::model_component>(in.ent).set_model(*loaded, ref);
     };
 
     codec.write = [](const component_write& out) {
-        const auto& source = out.source.get<model_component>(out.ent).get_source();
+        const auto& source = out.source.get<model_component>(out.ent).source;
         if (!source.empty()) {
             out.out.add("model", source.str());
         }

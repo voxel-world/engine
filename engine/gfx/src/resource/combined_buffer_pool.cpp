@@ -42,7 +42,7 @@ auto sorted_merge_range(
 
 // см. docs/ENGINE.md#положение-для-показа
 auto shown_bounds(
-    const world& scene, entity ent, const transform_component& placed
+    const world& scene, entity ent
 ) -> vw::spatial::aabb {
     const auto* bounded = scene.try_get<spatial_component>(ent);
     if (bounded == nullptr) {
@@ -314,7 +314,7 @@ auto combined_buffer_pool::update_meshes_(
         }
 
         auto model_id    = model_comp.get_identity();
-        const int32 step = entity_lod_step(model_comp);
+        const int32 step = entity_lod_step(world, ent);
         auto mesh_ptr    = pool.get(model_id, step);
         if (!mesh_ptr) {
             continue;
@@ -334,10 +334,9 @@ auto combined_buffer_pool::update_meshes_(
         const vk::DeviceSize mesh_staging_cost = (quad_count * sizeof(quad)) + sizeof(uint32) +
             sizeof(draw_command) + (sizeof(mat4f) * 2);
 
-        const auto& transform_comp = world.get<transform_component>(ent);
         const mat4f transform_matrix =
             model_matrix(shown_matrix_of(world, ent), world.get<model_component>(ent));
-        const vw::spatial::aabb ent_bounds = shown_bounds(world, ent, transform_comp);
+        const vw::spatial::aabb ent_bounds = shown_bounds(world, ent);
 
         const bool replacing = sort_keys_[i].held;
         if (auto* existing = entity_buffer_infos_.get(ent)) {
@@ -352,7 +351,7 @@ auto combined_buffer_pool::update_meshes_(
                     }
                     buffer->write_mesh(model_id, *mesh_ptr);
                     if (buffer_info.volume_model != asset::model_identity::invalid_index) {
-                        const auto fresh = model_volumes_->refresh(*model_comp.get_model());
+                        const auto fresh = model_volumes_->refresh(*model_comp.model);
                         if (fresh != buffer_info.corners) {
                             buffer_info.corners = fresh;
                             buffer->write_transform(
@@ -390,10 +389,10 @@ auto combined_buffer_pool::update_meshes_(
         auto* buffer            = get_or_create_buffer(required_chunk_size);
         const auto buffer_index = chunk_size_to_buffer_index_[required_chunk_size];
 
-        const bool on_world_grid = model_comp.get_chunk() != nullptr;
+        const bool on_world_grid = model_comp.chunk != nullptr;
         const auto corners       = on_world_grid
             ? instance_corners::on_world_grid()
-            : model_volumes_->acquire(*model_comp.get_model());
+            : model_volumes_->acquire(*model_comp.model);
 
         buffer->allocate(
             key_of(ent), model_id, *mesh_ptr, transform_matrix, ent_bounds, corners
@@ -724,7 +723,7 @@ auto combined_buffer_pool::update_transforms_(
         entity ent = entities_to_process_[i];
 
         const auto* shown = world.try_get<model_component>(ent);
-        set_hidden_(ent, shown != nullptr && !shown->is_visible());
+        set_hidden_(ent, shown != nullptr && !shown->visible);
 
         auto* stored_info = entity_buffer_infos_.get(ent);
         if (stored_info == nullptr) {
@@ -745,7 +744,7 @@ auto combined_buffer_pool::update_transforms_(
         }
 
         auto& info                         = *stored_info;
-        const vw::spatial::aabb tr_bounds = shown_bounds(world, ent, *placed);
+        const vw::spatial::aabb tr_bounds = shown_bounds(world, ent);
         buffers_[info.buffer_index]->write_transform(
             key_of(ent), model_matrix(shown_matrix_of(world, ent), *shown), tr_bounds,
             instance_shading{.corners = info.corners, .flash = flash_of(world, ent)});
@@ -766,8 +765,7 @@ auto combined_buffer_pool::rewrite_swapped_(
         return;
     }
 
-    const auto& placed             = world.get<transform_component>(swapped);
-    const vw::spatial::aabb bounds = shown_bounds(world, swapped, placed);
+    const vw::spatial::aabb bounds = shown_bounds(world, swapped);
 
     instance_shading shading{.flash = flash_of(world, swapped)};
     if (const auto* info = entity_buffer_infos_.get(swapped)) {

@@ -106,7 +106,7 @@ auto breadcrumb_bar::label_of_(
     if (it != state_->scene.name_to_entity.end()) {
         const auto& world = engine_->get_world();
         if (world.has<ecs::model_component>(it->second)) {
-            const auto& ref = world.get<ecs::model_component>(it->second).get_source();
+            const auto& ref = world.get<ecs::model_component>(it->second).source;
             if (!ref.empty()) {
                 return std::format("{}{}", ref.stem(), ref.extension());
             }

@@ -210,7 +210,7 @@ auto pose_lowest_point(const archer& a) -> float32 {
         if (!part.is_valid() || !a.world.has<ecs::model_component>(part)) {
             continue;
         }
-        const auto& model = a.world.get<ecs::model_component>(part).get_model();
+        const auto& model = a.world.get<ecs::model_component>(part).model;
         if (!model) {
             continue;
         }

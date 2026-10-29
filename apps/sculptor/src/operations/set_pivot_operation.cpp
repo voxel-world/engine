@@ -20,7 +20,7 @@ auto set_pivot_operation::execute() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
     previous_pivot_ = world.get<ecs::model_component>(ent).get_pivot();
-    world.system<ecs::model_system>().modify(ent).set_pivot(params_.new_pivot);
+    world.edit<ecs::model_component>(ent).set_pivot(params_.new_pivot);
 
     state_->file.dirty_models.insert(ent);
     state_->file.has_unsaved_changes = true;
@@ -30,7 +30,7 @@ auto set_pivot_operation::undo() -> void {
     auto& world = engine_->get_world();
     const auto ent = state_->scene.name_to_entity[params_.name];
 
-    world.system<ecs::model_system>().modify(ent).set_pivot(previous_pivot_);
+    world.edit<ecs::model_component>(ent).set_pivot(previous_pivot_);
 
     state_->file.dirty_models.insert(ent);
     state_->file.has_unsaved_changes = true;

@@ -17,7 +17,6 @@ set_transform_operation::set_transform_operation(
 
 auto set_transform_operation::execute() -> void {
     auto& world            = engine_->get_world();
-    auto& transform_sys = world.system<ecs::transform_system>();
 
     auto ent = state_->scene.name_to_entity[params_.name];
 
@@ -34,7 +33,6 @@ auto set_transform_operation::execute() -> void {
 
 auto set_transform_operation::undo() -> void {
     auto& world            = engine_->get_world();
-    auto& transform_sys = world.system<ecs::transform_system>();
 
     auto ent = state_->scene.name_to_entity[params_.name];
     world.edit<ecs::transform_component>(ent) = previous_transform_;

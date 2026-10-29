@@ -297,11 +297,11 @@ TEST_CASE("moving the pivot reports a transform change", "[scene]") {
         .with<spatial_component>()
         .get_entity();
 
-    w.system<model_system>().modify(ent).set_model(model);
+    w.edit<ecs::model_component>(ent).set_model(model);
     w.step();
     w.clear_changed();
 
-    w.system<model_system>().modify(ent).set_pivot(vec3f{2.0F, 0.0F, 0.0F});
+    w.edit<ecs::model_component>(ent).set_pivot(vec3f{2.0F, 0.0F, 0.0F});
     w.step();
 
     REQUIRE(std::ranges::contains(w.changed<transform_component>(), ent));

@@ -125,7 +125,7 @@ auto read_creature_marks(
     into.clear();
     w.for_each<health_component, body_status_component, ecs::transform_component>(
         [&](ecs::entity ent, const health_component& vigor, const body_status_component& body,
-            const ecs::transform_component& placed) {
+            const ecs::transform_component&) {
             if (body.dead || vigor.is_spent() || vigor.max_health <= 0) {
                 return;
             }
@@ -285,10 +285,10 @@ auto read_doll(
         }
         const auto* placed = w.try_get<ecs::transform_component>(node);
         const auto* shown  = w.try_get<ecs::model_component>(node);
-        if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->is_visible()) {
+        if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->visible) {
             continue;
         }
-        made.parts.push_back({.model = shown->get_model(), .local = *upright * ecs::model_matrix(ecs::world_matrix_of(w, node), *shown)});
+        made.parts.push_back({.model = shown->model, .local = *upright * ecs::model_matrix(ecs::world_matrix_of(w, node), *shown)});
     }
     enclose_showcase(made);
     return made;

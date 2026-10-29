@@ -24,101 +24,113 @@ class world_grid_system;
 
 struct model_component final {
     [[nodiscard]] auto has_model() const -> bool {
-        return model_ != nullptr;
-    }
-
-    [[nodiscard]] auto get_model() const -> const std::shared_ptr<asset::model>& {
-        return model_;
-    }
-
-    [[nodiscard]] auto get_chunk() const -> const std::shared_ptr<asset::chunk_volume>& {
-        return chunk_;
+        return model != nullptr;
     }
 
     [[nodiscard]] auto get_voxel(int32 x, int32 y, int32 z) const -> voxel {
-        return model_->get_voxel(x, y, z);
+        return model->get_voxel(x, y, z);
     }
 
     [[nodiscard]] auto get_voxel(vec3i pos) const -> voxel {
-        return model_->get_voxel(pos);
+        return model->get_voxel(pos);
     }
 
     [[nodiscard]] auto is_empty(int32 x, int32 y, int32 z) const -> bool {
-        return model_->is_empty(x, y, z);
+        return model->is_empty(x, y, z);
     }
 
     [[nodiscard]] auto is_empty(vec3i pos) const -> bool {
-        return model_->is_empty(pos);
+        return model->is_empty(pos);
     }
 
     [[nodiscard]] auto width() const -> int32 {
-        return model_->width();
+        return model->width();
     }
 
     [[nodiscard]] auto height() const -> int32 {
-        return model_->height();
+        return model->height();
     }
 
     [[nodiscard]] auto depth() const -> int32 {
-        return model_->depth();
+        return model->depth();
     }
 
     [[nodiscard]] auto size() const -> vec3i {
-        return model_->size();
+        return model->size();
     }
 
     [[nodiscard]] auto get_identity() const -> asset::model_identity {
-        return model_->get_identity();
+        return model->get_identity();
     }
 
     [[nodiscard]] auto get_pivot() const -> vec3f {
-        return model_ ? model_->pivot() : vec3f{};
+        return model ? model->pivot() : vec3f{};
     }
 
-    [[nodiscard]] auto get_source() const -> const asset::asset_ref& {
-        return source_;
+    auto set_model(std::shared_ptr<asset::model> placed) -> void {
+        model = std::move(placed);
+        chunk.reset();
     }
 
-    [[nodiscard]] auto is_visible() const -> bool {
-        return visible_;
+    auto set_model(std::shared_ptr<asset::model> placed, const asset::asset_ref& from) -> void {
+        source = from;
+        set_model(std::move(placed));
     }
 
-    // см. docs/lod-plan.md#уровень-живёт-рядом-с-моделью
-    [[nodiscard]] auto get_lod_level() const -> uint32 {
-        return lod_level_;
+    auto set_chunk(std::shared_ptr<asset::chunk_volume> volume) -> void {
+        model = volume->shared_voxels();
+        chunk = std::move(volume);
     }
 
-private:
-    friend class model_system;
-    friend class lod_system;
+    auto set_voxel(vec3i at, matter v) -> void {
+        if (model) {
+            model->set_voxel(at.x, at.y, at.z, v);
+        }
+    }
 
-    uint32 lod_level_ = 0;
+    auto set_voxel(int32 x, int32 y, int32 z, matter v) -> void {
+        set_voxel(vec3i{x, y, z}, v);
+    }
 
-    std::shared_ptr<asset::model> model_;
-    std::shared_ptr<asset::chunk_volume> chunk_;
-    asset::asset_ref source_;
-    bool visible_ = true;
+    auto fill(matter v) -> void {
+        if (model) {
+            model->fill(v);
+        }
+    }
+
+    auto set_pivot(const vec3f& pivot) -> void {
+        if (model) {
+            model->set_pivot(pivot);
+        }
+    }
+
+    std::shared_ptr<asset::model> model;
+    std::shared_ptr<asset::chunk_volume> chunk;
+    asset::asset_ref source;
+    bool visible = true;
+};
+
+// см. docs/lod-plan.md#уровень-живёт-рядом-с-моделью
+struct lod_level_component final {
+    using written_by = lod_system;
+
+    uint32 level = 0;
 };
 
 // см. docs/rendering.md#вспышка-инстанса
 struct flash_component final {
-    [[nodiscard]] auto get_color() const -> voxel {
-        return color_;
-    }
+    using written_by = model_system;
 
     [[nodiscard]] auto get_strength() const -> float32 {
-        return static_cast<float32>(strength_) / 255.0f;
+        return static_cast<float32>(level) / 255.0f;
     }
 
     [[nodiscard]] auto packed() const -> float32 {
-        return static_cast<float32>(color_.value) + static_cast<float32>(strength_) / 256.0f;
+        return static_cast<float32>(color.value) + static_cast<float32>(level) / 256.0f;
     }
 
-private:
-    friend class model_system;
-
-    voxel color_;
-    uint8 strength_ = 0;
+    voxel color;
+    uint8 level = 0;
 };
 
 [[nodiscard]] inline auto model_matrix(

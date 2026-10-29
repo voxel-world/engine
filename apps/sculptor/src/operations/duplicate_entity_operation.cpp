@@ -119,7 +119,7 @@ auto duplicate_entity_operation::execute() -> void {
         };
 
         if (world.has<ecs::model_component>(original)) {
-            if (const auto held = world.get<ecs::model_component>(original).get_model()) {
+            if (const auto held = world.get<ecs::model_component>(original).model) {
                 node.volume = asset::reoriented(*held, turned, model_reg);
             }
         }
@@ -164,8 +164,6 @@ auto duplicate_entity_operation::execute() -> void {
     ecs::vox_deserializer deserializer{world, parser, *library_};
     auto made = deserializer.instantiate(copied, {});
 
-    auto& transform_sys = world.system<ecs::transform_system>();
-    auto& model_sys     = world.system<ecs::model_system>();
     auto& socket_sys    = world.system<ecs::socket_system>();
 
     for (const copied_node& node : planned) {
@@ -186,7 +184,7 @@ auto duplicate_entity_operation::execute() -> void {
             if (!world.has<ecs::model_component>(ent)) {
                 world.modify(ent).with<ecs::model_component>();
             }
-            model_sys.modify(ent).set_model(node.volume, asset::asset_ref{});
+            world.edit<ecs::model_component>(ent).set_model(node.volume, asset::asset_ref{});
         }
 
         if (params_.mirror && world.has<ecs::collider_component>(ent)) {

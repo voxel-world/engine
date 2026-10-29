@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.asset;
+import vw.ecs;
 import vw.world;
 import vulkan;
 
@@ -64,7 +65,7 @@ struct mesh_key {
 
 [[nodiscard]] auto effective_lod_step(const vw::asset::model& voxels, int32 requested) -> int32;
 
-[[nodiscard]] auto entity_lod_step(const vw::ecs::model_component& comp) -> int32;
+[[nodiscard]] auto entity_lod_step(const vw::ecs::world& w, vw::ecs::entity ent) -> int32;
 
 struct mesh {
     std::vector<quad> quads;

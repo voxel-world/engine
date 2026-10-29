@@ -153,7 +153,6 @@ auto animated_crowd_scene::spawn_bone_chain_(
 ) -> void {
     auto& world = stand().world();
 
-    auto& transform_sys = world.system<ecs::transform_system>();
     auto& hierarchy_sys = world.system<ecs::hierarchy_system>();
 
     auto parent = root;
@@ -204,9 +203,7 @@ auto animated_crowd_scene::spawn_() -> void {
         static_cast<int32>(std::ceil(std::sqrt(static_cast<float32>(size_))));
     const float32 origin = -0.5f * static_cast<float32>(side - 1) * spacing;
 
-    auto& transform_sys = world.system<ecs::transform_system>();
     auto& hierarchy_sys = world.system<ecs::hierarchy_system>();
-    auto& model_sys     = world.system<ecs::model_system>();
     auto& anim_sys      = world.system<ecs::animation_system>();
 
     bodies_.reserve(size_);
@@ -250,7 +247,7 @@ auto animated_crowd_scene::spawn_() -> void {
             transform rest;
             rest.set_position(parts[part].rest);
             world.edit<ecs::transform_component>(ent) = rest;
-            model_sys.modify(ent).set_model(models[part]);
+            world.edit<ecs::model_component>(ent).set_model(models[part]);
 
             auto& target = world.edit<ecs::animation_target_component>(ent);
             target.name = std::string{parts[part].target};

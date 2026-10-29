@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.asset;
 import vw.ecs;
+import :systems.scheduler;
 import :components;
 import :spatial;
 
@@ -44,7 +45,17 @@ public:
 
     static constexpr float32 hysteresis_release = 0.92F;
 
+    using observed_components = component_list<lod_component>;
+
     explicit lod_system(world& w);
+
+    template <typename C>
+        requires std::same_as<C, lod_component>
+    auto on_add(entity e) -> void;
+
+    template <typename C>
+        requires std::same_as<C, lod_component>
+    auto on_remove(entity e) -> void;
 
     auto update(float32 dt) -> void;
 

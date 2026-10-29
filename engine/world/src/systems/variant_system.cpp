@@ -94,7 +94,7 @@ auto variant_system::apply(
     }
 
     world_->modify(ent).with<model_component>();
-    world_->system<model_system>().modify(ent).set_model(*loaded, ref);
+    world_->edit<ecs::model_component>(ent).set_model(*loaded, ref);
 
     slot.selected = index;
 

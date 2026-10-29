@@ -41,7 +41,6 @@ auto place_paste_tool::render(
     }
 
     const auto& paste = state_->paste;
-    const auto& node  = engine_->get_world().get<ecs::transform_component>(ent);
 
     const auto corner = vec3f{
         static_cast<float32>(paste.origin.x),

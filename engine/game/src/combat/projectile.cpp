@@ -34,7 +34,7 @@ auto facing_along(const vec3f& direction) -> quat {
 }
 
 auto tip_reach(const ecs::model_component& shape) -> float32 {
-    const auto& model = shape.get_model();
+    const auto& model = shape.model;
     if (!model) {
         return 0.0f;
     }
@@ -152,7 +152,7 @@ auto projectile_system::launch(
         .with<ecs::model_component>()
         .get_entity();
 
-    world_->system<ecs::model_system>().modify(ent).set_model(shot.model);
+    world_->edit<ecs::model_component>(ent).set_model(shot.model);
     world_->system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::projectile);
     world_->edit<ecs::transform_component>(ent).set_position(shot.position);
     world_->edit<ecs::transform_component>(ent).set_rotation(facing_along(shot.velocity));
@@ -329,7 +329,7 @@ auto projectile_system::break_(
     const auto& shown = world_->get<ecs::model_component>(ent);
     if (shown.has_model()) {
         const projectile_broken gone{
-            .model     = shown.get_model(),
+            .model     = shown.model,
             .placement = world_->get<ecs::world_transform_component>(ent).local *
                 math::translation_matrix(-shown.get_pivot()),
             .velocity  = velocity,

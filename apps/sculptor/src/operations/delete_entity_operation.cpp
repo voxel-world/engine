@@ -84,8 +84,8 @@ auto delete_entity_operation::execute() -> void {
         if (world.has<ecs::model_component>(ent)) {
             const auto& model_comp = world.get<ecs::model_component>(ent);
             if (model_comp.has_model()) {
-                saved.volume = model_comp.get_model();
-                saved.source = model_comp.get_source();
+                saved.volume = model_comp.model;
+                saved.source = model_comp.source;
             }
         }
 
@@ -128,8 +128,6 @@ auto delete_entity_operation::undo() -> void {
     ecs::vox_deserializer deserializer{world, parser, *library_};
     auto restored = deserializer.instantiate(snapshot_, {});
 
-    auto& transform_sys = world.system<ecs::transform_system>();
-    auto& model_sys     = world.system<ecs::model_system>();
 
     for (const saved_node& saved : saved_nodes_) {
         const auto found = restored.name_to_entity.find(saved.name);
@@ -151,11 +149,11 @@ auto delete_entity_operation::undo() -> void {
         if (!world.has<ecs::model_component>(ent)) {
             world.modify(ent).with<ecs::model_component>();
         }
-        if (world.get<ecs::model_component>(ent).get_model() != saved.volume) {
+        if (world.get<ecs::model_component>(ent).model != saved.volume) {
             if (saved.source.empty()) {
-                model_sys.modify(ent).set_model(saved.volume);
+                world.edit<ecs::model_component>(ent).set_model(saved.volume);
             } else {
-                model_sys.modify(ent).set_model(saved.volume, saved.source);
+                world.edit<ecs::model_component>(ent).set_model(saved.volume, saved.source);
             }
         }
     }

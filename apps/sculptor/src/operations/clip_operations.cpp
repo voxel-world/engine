@@ -25,7 +25,7 @@ auto volume_of(gfx::engine& engine, app_state& state, const std::string& name)
         return nullptr;
     }
 
-    return world.get<ecs::model_component>(it->second).get_model();
+    return world.get<ecs::model_component>(it->second).model;
 }
 
 auto put_volume(

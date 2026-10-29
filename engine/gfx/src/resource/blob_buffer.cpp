@@ -35,7 +35,7 @@ auto blob_buffer::update(
     blobs_.clear();
 
     world.for_each<blob_shadow_component, transform_component>([&](
-        entity ent, const blob_shadow_component& blob, const transform_component& transform
+        entity ent, const blob_shadow_component& blob, const transform_component&
     ) {
         vec3f pos = shown_position_of(world, ent);
 

@@ -87,7 +87,7 @@ auto material_brush_tool::on_mouse_press(
             return;
         }
 
-        const auto model   = world.get<ecs::model_component>(ent).get_model();
+        const auto model   = world.get<ecs::model_component>(ent).model;
         const matter there = model->get_matter(hovered_voxel_);
         if (there.is_empty() || there.made_of == state_->tool.selected_material) {
             return;

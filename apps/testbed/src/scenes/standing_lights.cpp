@@ -143,7 +143,6 @@ auto standing_lights_scene::drive_lights_(float32 delta_time) -> void {
     }
 
     auto& world         = stand().world();
-    auto& transform_sys = world.system<ecs::transform_system>();
 
     const auto& lamp = stand().renderer().get_block_light_settings();
     const auto scale = static_cast<float32>(stand().world_units_per_voxel());

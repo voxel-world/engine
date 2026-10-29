@@ -23,7 +23,7 @@ auto reorient_model_operation::execute() -> void {
     auto& model_reg = world.resource<asset::model_registry>();
 
     const auto& model_comp = world.get<ecs::model_component>(ent);
-    const auto model       = model_comp.get_model();
+    const auto model       = model_comp.model;
     if (!model) {
         return;
     }
@@ -44,7 +44,7 @@ auto reorient_model_operation::undo() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
     auto& world = engine_->get_world();
-    replace_volume(*engine_, world.get<ecs::model_component>(ent).get_model(), previous_);
+    replace_volume(*engine_, world.get<ecs::model_component>(ent).model, previous_);
     state_->volume.selection.reset();
     state_->file.has_unsaved_changes = true;
 }

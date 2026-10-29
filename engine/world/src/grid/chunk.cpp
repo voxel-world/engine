@@ -51,7 +51,7 @@ auto chunk::create_entity_() -> void {
     auto vs = static_cast<float32>(world_units_per_voxel_);
     w.edit<ecs::transform_component>(ent_).set_position(world_pos);
     w.edit<ecs::transform_component>(ent_).set_scale({vs, vs, vs});
-    w.system<model_system>().modify(ent_).set_chunk(volume_);
+    w.edit<ecs::model_component>(ent_).set_chunk(volume_);
     w.system<spatial_system>().modify(ent_).set_layer(spatial_layer::terrain);
 }
 

@@ -47,7 +47,6 @@ auto surface_placement_system::update(
     }
 
     const auto units_per_voxel = static_cast<float32>(grid->world_units_per_voxel());
-    auto& transforms           = world_->system<ecs::transform_system>();
 
     placed_.clear();
 

@@ -132,7 +132,7 @@ auto physics_pile_scene::spawn_thing_(
         .with<ecs::collider_component>()
         .with<ecs::model_component>()
         .get_entity();
-    world.system<ecs::model_system>().modify(ent).set_model(models_[index % shapes.size()]);
+    world.edit<ecs::model_component>(ent).set_model(models_[index % shapes.size()]);
     const vec3f size{
         static_cast<float32>(kind.size.x), static_cast<float32>(kind.size.y), static_cast<float32>(kind.size.z)
     };
