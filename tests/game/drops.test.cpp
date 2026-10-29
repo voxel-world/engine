@@ -658,7 +658,7 @@ TEST_CASE("a warrior brain strikes heavy by a charge, as the player does", "[gam
     fighters.become(warrior, class_named("warrior"));
     stand_facing(w, warrior, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
     w.system<game::brain_system>().grant(
-        warrior, {.behavior = game::brain_behavior::melee, .heavy_every = 2, .charges_heavy = true}
+        warrior, {.behavior = game::brain_behavior::melee, .melee = {.heavy_every = 2, .charges_heavy = true}}
     );
 
     game::fighter_recipe sturdy = game::skeleton_recipe;
@@ -772,9 +772,9 @@ TEST_CASE("followers come to random spots behind and beside a standing leader", 
         const vec3f away{stood.x - at.x, 0.0F, stood.z - at.z};
         const float32 gap = std::hypot(away.x, away.z);
         INFO("at " << stood.x << ", " << stood.z);
-        CHECK(gap > crowd.follow_near - 25.0F);
-        CHECK(gap < crowd.follow_far + 25.0F);
-        CHECK(away.z / gap < std::cos(math::radians(180.0F - crowd.follow_arc_degrees)) + 0.3F);
+        CHECK(gap > crowd.following.follow_near - 25.0F);
+        CHECK(gap < crowd.following.follow_far + 25.0F);
+        CHECK(away.z / gap < std::cos(math::radians(180.0F - crowd.following.follow_arc_degrees)) + 0.3F);
         CHECK(w.get<game::brain_component>(follower).get_state() == game::brain_state::following);
     }
     CHECK(flat_gap(w, left, place_of(w, right)) > 20.0F);
@@ -804,7 +804,7 @@ TEST_CASE("a follower near its leader stays put, and comes after it once it walk
     }
     const auto& crowd = w.system<game::brain_system>().crowd();
     CHECK(place_of(w, leader).z > 200.0F);
-    CHECK(flat_gap(w, follower, place_of(w, leader)) < crowd.follow_far + 25.0F);
+    CHECK(flat_gap(w, follower, place_of(w, leader)) < crowd.following.follow_far + 25.0F);
     CHECK(place_of(w, follower).z < place_of(w, leader).z);
 }
 
@@ -842,7 +842,7 @@ TEST_CASE("a follower by a standing leader looks about and shifts on its own", "
         }
         last_yaw = yaw;
         moved    = std::max(moved, flat_gap(w, follower, began));
-        CHECK(flat_gap(w, follower, place_of(w, leader)) < crowd.follow_settle_range);
+        CHECK(flat_gap(w, follower, place_of(w, leader)) < crowd.following.follow_settle_range);
     }
     INFO("copied " << copied << " turning ticks " << turns << " moved " << moved);
     CHECK(copied < ticks / 4);
@@ -947,7 +947,7 @@ auto skilled_fight(
     const bool archer = kind == class_named("archer");
     brains.grant(hero, {
         .behavior      = archer ? game::brain_behavior::ranged : game::brain_behavior::melee,
-        .charges_heavy = !archer,
+        .melee         = {.charges_heavy = !archer},
         .skills        = archer ? classes_of_game().get(class_named("archer")).brain.skills : classes_of_game().get(class_named("warrior")).brain.skills,
     });
     w.add_system<skill_watch_system>(ecs::tick_stage::after_engine).watch(hero);
@@ -1055,7 +1055,7 @@ TEST_CASE("a warrior brain strikes and charges only once turned to its target", 
     w.system<game::combat_system>().resize(hero, 100000);
     stand_facing(w, hero, {0.0F, 0.0F}, {0.0F, 0.0F, -1.0F});
     brains.grant(hero, {
-        .behavior = game::brain_behavior::melee, .charges_heavy = true, .skills = classes_of_game().get(class_named("warrior")).brain.skills,
+        .behavior = game::brain_behavior::melee, .melee = {.charges_heavy = true}, .skills = classes_of_game().get(class_named("warrior")).brain.skills,
     });
     auto& watch = w.add_system<aim_watch_system>(ecs::tick_stage::after_engine);
     watch.watch(hero);
@@ -1165,7 +1165,7 @@ TEST_CASE("allies dodge now and then to escape a blow, not at every threat", "[g
         stand_facing(w, allies[at], {archer ? 40.0F : -40.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
         brains.grant(allies[at], {
             .behavior      = archer ? game::brain_behavior::ranged : game::brain_behavior::melee,
-            .charges_heavy = !archer,
+            .melee         = {.charges_heavy = !archer},
             .skills        = archer ? classes_of_game().get(class_named("archer")).brain.skills : classes_of_game().get(class_named("warrior")).brain.skills,
         });
     }
@@ -1181,7 +1181,7 @@ TEST_CASE("allies dodge now and then to escape a blow, not at every threat", "[g
     for (int32 tick = 0; tick < static_cast<int32>(fight_seconds * 60.0F); ++tick) {
         w.step();
     }
-    const float32 rest = w.get<game::brain_component>(allies[0]).get_profile().dodge_rest_seconds;
+    const float32 rest = w.get<game::brain_component>(allies[0]).get_profile().reflexes.dodge_rest_seconds;
     uint32 all_dodges  = 0;
     for (const ecs::entity ally : allies) {
         const uint32 dodges = game::fighter_view{w, ally}.dodge().get_dodge_count();

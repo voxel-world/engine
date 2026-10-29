@@ -431,7 +431,7 @@ TEST_CASE("the shipped classes come from classes.json with their numbers, kit an
     CHECK(fighter.ability->seconds == 8.0F);
     CHECK(fighter.ability->cooldown_seconds == 30.0F);
     CHECK(fighter.brain.behavior == game::brain_behavior::melee);
-    CHECK(fighter.brain.charges_heavy);
+    CHECK(fighter.brain.melee.charges_heavy);
     REQUIRE(fighter.brain.skills.size() == 5);
     CHECK(fighter.brain.skills.front().dodges);
 

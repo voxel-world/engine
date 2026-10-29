@@ -2289,7 +2289,7 @@ TEST_CASE("a brain with nobody in sight stands idle, and a taken brain lets go o
     duel d;
     const auto skeleton = armed_undead_ahead(d, 160.0F);
     auto& brains        = d.f.world.system<game::brain_system>();
-    brains.grant(skeleton, {.sight_range = 60.0F});
+    brains.grant(skeleton, {.senses = {.sight_range = 60.0F}});
     const float32 stood_at = along_look(d, skeleton);
 
     d.f.run_for(1.0F);
@@ -2312,7 +2312,7 @@ TEST_CASE("an asleep brain stands still with its profile and leader, and wakes t
     duel d;
     const auto skeleton = armed_undead_ahead(d, 160.0F);
     auto& brains        = d.f.world.system<game::brain_system>();
-    brains.grant(skeleton, {.heavy_every = 5});
+    brains.grant(skeleton, {.melee = {.heavy_every = 5}});
     brains.follow(skeleton, d.f.player);
     d.f.run_for(0.3F);
     const float32 woke_at = along_look(d, skeleton);
@@ -2325,7 +2325,7 @@ TEST_CASE("an asleep brain stands still with its profile and leader, and wakes t
     const auto& mind = d.f.world.get<game::brain_component>(skeleton);
     REQUIRE(mind.is_asleep());
     REQUIRE(mind.get_state() == game::brain_state::idle);
-    REQUIRE(mind.get_profile().heavy_every == 5);
+    REQUIRE(mind.get_profile().melee.heavy_every == 5);
     REQUIRE(mind.get_leader() == d.f.player);
     REQUIRE(along_look(d, skeleton) == Catch::Approx(slept_at).margin(1.0F));
 
@@ -2576,7 +2576,7 @@ TEST_CASE("a brain misses what is behind its back until it comes close or strike
 TEST_CASE("a brain that loses sight walks to where it last saw the enemy and then forgets it", "[game][brain]") {
     duel d;
     const auto skeleton = armed_undead_ahead(d, 260.0F);
-    d.f.world.system<game::brain_system>().grant(skeleton, {.forget_seconds = 1.2F});
+    d.f.world.system<game::brain_system>().grant(skeleton, {.senses = {.forget_seconds = 1.2F}});
     d.f.run_for(0.4F);
     REQUIRE(mind_of(d, skeleton).sees_target());
     const float32 seen_from = along_look(d, skeleton);
@@ -2831,7 +2831,7 @@ TEST_CASE("a brain raises its shield against a strike it sees coming, and never 
     without_luck(d);
     const auto skeleton = armed_undead_ahead(d, 30.0F);
     d.f.world.system<game::brain_system>().grant(
-        skeleton, {.first_strike_seconds = 60.0F, .guard_share = 1.0F, .retreat_every = 0}
+        skeleton, {.melee = {.first_strike_seconds = 60.0F, .guard_share = 1.0F, .retreat_every = 0}}
     );
     const auto its = [&] { return game::fighter_view{d.f.world, skeleton}; };
     d.f.run_for(0.6F);
@@ -2866,7 +2866,7 @@ TEST_CASE("a brain that chose not to guard takes the blow", "[game][brain]") {
     without_luck(d);
     const auto skeleton = armed_undead_ahead(d, 30.0F);
     d.f.world.system<game::brain_system>().grant(
-        skeleton, {.first_strike_seconds = 60.0F, .guard_share = 0.0F, .retreat_every = 0}
+        skeleton, {.melee = {.first_strike_seconds = 60.0F, .guard_share = 0.0F, .retreat_every = 0}}
     );
     const auto its = [&] { return game::fighter_view{d.f.world, skeleton}; };
     d.f.run_for(0.6F);
@@ -2880,7 +2880,7 @@ TEST_CASE("a brain steps back behind its shield after a series of strikes", "[ga
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
     const auto skeleton = armed_undead_ahead(d, 30.0F);
-    d.f.world.system<game::brain_system>().grant(skeleton, {.combo_every = 0, .retreat_every = 1});
+    d.f.world.system<game::brain_system>().grant(skeleton, {.melee = {.combo_every = 0, .retreat_every = 1}});
     const auto mind = [&]() -> const game::brain_component& { return mind_of(d, skeleton); };
 
     d.f.ticks_until([&] { return mind().get_retreat_count() == 1; }, 600);
@@ -2902,7 +2902,7 @@ TEST_CASE("a brain holds its strike while an ally stands between it and the enem
     const auto front = armed_undead_ahead(d, 30.0F);
     const auto back  = armed_undead_ahead(d, 52.0F);
     d.f.world.system<game::brain_system>().grant(
-        back, {.strike_range = 60.0F, .reach_range = 70.0F, .retreat_every = 0}
+        back, {.melee = {.strike_range = 60.0F, .reach_range = 70.0F, .retreat_every = 0}}
     );
 
     d.f.run_for(3.0F);
@@ -2918,7 +2918,7 @@ TEST_CASE("a brain under a drawn bow raises its shield and keeps walking at the 
     duel d{false};
     archer(d);
     const auto skeleton = armed_undead_ahead(d, 220.0F);
-    d.f.world.system<game::brain_system>().grant(skeleton, {.guard_share = 1.0F});
+    d.f.world.system<game::brain_system>().grant(skeleton, {.melee = {.guard_share = 1.0F}});
     d.f.run_for(0.3F);
 
     d.f.hold(true);
@@ -2954,7 +2954,7 @@ TEST_CASE("no more than two brains press one enemy at a time, and the rest wait 
     }
     d.f.run_for(0.4F);
     for (const auto one : pack) {
-        brains.grant(one, {.retreat_every = 0});
+        brains.grant(one, {.melee = {.retreat_every = 0}});
     }
 
     const auto holders = [&] {
@@ -2988,7 +2988,7 @@ TEST_CASE("a brain that steps back gives its turn to one that waited", "[game][b
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
     auto& brains = d.f.world.system<game::brain_system>();
-    brains.crowd().attackers_per_target = 1;
+    brains.crowd().tokens.attackers_per_target = 1;
     std::vector<ecs::entity> pack;
     for (const float32 aside : {-20.0F, 20.0F}) {
         auto recipe = game::skeleton_recipe;
@@ -3000,7 +3000,7 @@ TEST_CASE("a brain that steps back gives its turn to one that waited", "[game][b
     }
     d.f.run_for(0.4F);
     for (const auto one : pack) {
-        brains.grant(one, {.combo_every = 0, .retreat_every = 1});
+        brains.grant(one, {.melee = {.combo_every = 0, .retreat_every = 1}});
     }
 
     std::array<bool, 2> pressed{};
@@ -3088,7 +3088,7 @@ TEST_CASE("brains that wait do not shadow every step of the enemy, only a real m
     auto& brains    = d.f.world.system<game::brain_system>();
     const auto pack = pack_ahead(d, {{150.0F, -45.0F}, {150.0F, -15.0F}, {150.0F, 15.0F}, {150.0F, 45.0F}});
     for (const auto one : pack) {
-        brains.grant(one, {.strike_pause_seconds = 60.0F, .retreat_every = 0});
+        brains.grant(one, {.melee = {.strike_pause_seconds = 60.0F, .retreat_every = 0}});
     }
     d.f.run_for(7.0F);
 
@@ -3134,7 +3134,7 @@ TEST_CASE("two brains with a turn come at the enemy from different sides", "[gam
     auto& brains    = d.f.world.system<game::brain_system>();
     const auto pack = pack_ahead(d, {{120.0F, 0.0F}, {160.0F, 0.0F}});
     for (const auto one : pack) {
-        brains.grant(one, {.retreat_every = 0});
+        brains.grant(one, {.melee = {.retreat_every = 0}});
     }
 
     d.f.ticks_until([&] {
@@ -3153,7 +3153,7 @@ TEST_CASE("a brain keeps the distance of a strike instead of pressing into the e
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
     const auto skeleton = armed_undead_ahead(d, 60.0F);
-    d.f.world.system<game::brain_system>().grant(skeleton, {.retreat_every = 0});
+    d.f.world.system<game::brain_system>().grant(skeleton, {.melee = {.retreat_every = 0}});
     const auto its = [&] { return game::fighter_view{d.f.world, skeleton}; };
 
     int32 resting = 0;
@@ -3223,10 +3223,10 @@ TEST_CASE("an archer that has backed away stands facing its enemy", "[game][brai
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
     const auto bowman = archer_ahead(d, 120.0F);
     d.f.world.system<game::brain_system>().grant(
-        bowman, {.behavior = game::brain_behavior::ranged, .shot_pause_seconds = 60.0F}
+        bowman, {.behavior = game::brain_behavior::ranged, .ranged = {.shot_pause_seconds = 60.0F}}
     );
 
-    const float32 turn = d.f.world.get<game::brain_component>(bowman).get_profile().turn_degrees_per_second;
+    const float32 turn = d.f.world.get<game::brain_component>(bowman).get_profile().legs.turn_degrees_per_second;
     const auto longest = static_cast<int32>(std::ceil(180.0F / turn / tick_seconds)) + 2;
     int32 turned_away  = 0;
     int32 longest_away = 0;
@@ -3292,7 +3292,7 @@ TEST_CASE("a brain turns its look no faster than its limit, however the enemy da
     const auto skeleton = armed_undead_ahead(d, 50.0F);
     brains.grant(bowman, {.behavior = game::brain_behavior::ranged});
     brains.grant(skeleton);
-    const float32 turn = d.f.world.get<game::brain_component>(bowman).get_profile().turn_degrees_per_second;
+    const float32 turn = d.f.world.get<game::brain_component>(bowman).get_profile().legs.turn_degrees_per_second;
     d.f.tick();
 
     const auto yaw_of = [&](ecs::entity fighter) {
@@ -3321,7 +3321,7 @@ TEST_CASE("an archer with nowhere better to stand holds its ground and shoots", 
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
     const auto bowman = archer_ahead(d, 120.0F);
     d.f.world.system<game::brain_system>().grant(
-        bowman, {.behavior = game::brain_behavior::ranged, .keep_min_range = 200.0F, .keep_max_range = 210.0F}
+        bowman, {.behavior = game::brain_behavior::ranged, .ranged = {.keep_min_range = 200.0F, .keep_max_range = 210.0F}}
     );
     const vec3f stood = flat_spot(d, bowman);
 
@@ -3402,7 +3402,7 @@ TEST_CASE("an archer's brain aims ahead of a fighter that moves across", "[game]
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
     const auto bowman = archer_ahead(d, 300.0F);
     d.f.world.system<game::brain_system>().grant(
-        bowman, {.behavior = game::brain_behavior::ranged, .aim_seconds = 30.0F}
+        bowman, {.behavior = game::brain_behavior::ranged, .ranged = {.aim_seconds = 30.0F}}
     );
     const auto its_bow = [&] { return game::fighter_view{d.f.world, bowman}.bow(); };
     d.f.ticks_until([&] { return its_bow().get_bow_phase() == game::bow_phase::holding; }, 400);

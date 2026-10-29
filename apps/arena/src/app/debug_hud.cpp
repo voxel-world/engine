@@ -670,7 +670,8 @@ auto render_debug_hud(
 
     ImGui::Begin("Arena", nullptr, window_flags);
     auto& world = engine.get_world();
-    const bool thinking = !skeletons.empty() && world.has<game::brain_component>(skeletons.front());
+    const auto* front   = skeletons.empty() ? nullptr : world.try_get<game::brain_component>(skeletons.front());
+    const bool thinking = front != nullptr && !front->is_asleep();
     ImGui::TextDisabled("Esc   menu");
     ImGui::TextDisabled("Tab   gear");
     ImGui::TextDisabled("Shift sprint");

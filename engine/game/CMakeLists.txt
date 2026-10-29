@@ -42,6 +42,9 @@ target_sources(vw_game
             src/spawn/surface_placement.cppm
             src/spawn/fighter.cppm
             src/brain/path.cppm
+            src/brain/mind.cppm
+            src/brain/melee.cppm
+            src/brain/ranged.cppm
             src/brain/brain.cppm
             src/classes/classes.cppm
             src/vfx/vfx.cppm
@@ -83,6 +86,12 @@ target_sources(vw_game
         src/spawn/fighter.cpp
         src/brain/path.cpp
         src/brain/brain.cpp
+        src/brain/senses.cpp
+        src/brain/crowd.cpp
+        src/brain/legs.cpp
+        src/brain/reflexes.cpp
+        src/brain/melee.cpp
+        src/brain/ranged.cpp
         src/classes/classes.cpp
         src/hud/hud.cpp
         src/hud/inventory.cpp

@@ -201,7 +201,7 @@ auto read_brain(const json::cursor& from, brain_profile& made) -> outcome {
     if (const auto read = read_name(from["behavior"], behavior_names, made.behavior); !read) {
         return read;
     }
-    if (const auto read = read_flag(from["charges_heavy"], made.charges_heavy); !read) {
+    if (const auto read = read_flag(from["charges_heavy"], made.melee.charges_heavy); !read) {
         return read;
     }
     if (!from["skills"].exists()) {

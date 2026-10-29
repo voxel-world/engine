@@ -11,7 +11,7 @@ import :humanoid.dodge;
 import :moves.table;
 import :combat.rules;
 import :combat.resource;
-import :brain;
+import :brain.mind;
 
 // см. docs/ENGINE.md#каталог-классов
 export namespace vw::game {

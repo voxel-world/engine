@@ -48,6 +48,10 @@ auto install_systems(
     world.add_system<resource_system>(ecs::tick_stage::after_engine);
     world.add_system<vfx_system>(ecs::tick_stage::after_engine, std::move(effects));
 
+    auto& brains = world.system<brain_system>();
+    brains.add_tactic(brain_behavior::melee, std::make_unique<melee_tactic>());
+    brains.add_tactic(brain_behavior::ranged, std::make_unique<ranged_tactic>());
+
     auto& fighters = world.system<fighter_system>();
     fighters.add_move_set(world.system<sword_moves_system>().as_move_set());
     fighters.add_move_set(world.system<shield_moves_system>().as_move_set());
