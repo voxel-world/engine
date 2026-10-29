@@ -73,10 +73,29 @@ auto ranged_tactic::fire_spot_near_(
     return std::nullopt;
 }
 
+// см. docs/ENGINE.md#бесконечные-стрелы
+auto ranged_tactic::refill_(
+    brain_context& context, ecs::entity ent
+) -> void {
+    auto& world       = context.world();
+    const auto& items = world.system<item_system>().catalog();
+    const auto arrows = items.arrow_kind();
+    const auto left   = world.system<bow_moves_system>().arrows_left(ent);
+    if (!arrows || !left || *left > 0 || world.get<body_status_component>(ent).is_dead()) {
+        return;
+    }
+    item quiver  = items.plain(*arrows);
+    quiver.count = std::max(items.kind(*arrows).stack.bag, 1U);
+    static_cast<void>(world.system<outfit_system>().give(ent, quiver));
+}
+
 // см. docs/ENGINE.md#тактики-мозга
 auto ranged_tactic::decide(
     brain_context& context, ecs::entity ent, brain_component& mind, float32 delta_time
 ) -> brain_wish {
+    if (mind.profile.ranged.endless_arrows) {
+        refill_(context, ent);
+    }
     brain_wish wish;
     const auto* self   = context.place_of(ent);
     const auto* target = context.place_of(mind.sight.target);

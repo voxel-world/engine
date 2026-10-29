@@ -1105,6 +1105,36 @@ TEST_CASE("an archer brain uses each of its abilities and dodges", "[game][crowd
     CHECK(its.bow().get_refused_count() == 0);
 }
 
+// см. docs/ENGINE.md#бесконечные-стрелы
+TEST_CASE("an archer with endless arrows gets a full stack once its quiver runs dry", "[game][brain][bow]") {
+    yard place;
+    auto& w        = place.world;
+    auto& fighters = w.system<game::fighter_system>();
+    settle_flat_ground(place);
+
+    const auto archer = fighters.spawn();
+    w.system<game::outfit_system>().grant(archer);
+    fighters.become(archer, class_named("archer"));
+    stand_facing(w, archer, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
+    const auto& bows    = w.system<game::bow_moves_system>();
+    const auto& items   = w.system<game::item_system>().catalog();
+    const uint32 arrows = *items.arrow_kind();
+    REQUIRE(bows.arrows_left(archer).has_value());
+    if (const uint32 left = *bows.arrows_left(archer); left > 0) {
+        REQUIRE(w.system<game::outfit_system>().spend(archer, arrows, left));
+    }
+
+    game::brain_profile mind{.behavior = game::brain_behavior::ranged};
+    w.system<game::brain_system>().grant(archer, mind);
+    w.step();
+    CHECK(*bows.arrows_left(archer) == 0);
+
+    mind.ranged.endless_arrows = true;
+    w.system<game::brain_system>().grant(archer, mind);
+    w.step();
+    CHECK(*bows.arrows_left(archer) == items.kind(arrows).stack.bag);
+}
+
 // см. docs/ENGINE.md#лучник-целится-до-выстрела
 TEST_CASE("an archer chased by a skeleton looses every arrow at it, not where it runs", "[game][crowd][brain]") {
     yard place;

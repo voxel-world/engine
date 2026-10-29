@@ -90,7 +90,6 @@ private:
     auto send_to_posts_() -> void;
     auto spawn_allies_() -> void;
     auto revive_allies_() -> void;
-    auto refill_quivers_() -> void;
     auto load_interface_() -> void;
     auto draw_interface_() -> void;
     auto load_words_() -> void;

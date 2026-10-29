@@ -19,6 +19,7 @@ public:
     }
 
 private:
+    static auto refill_(brain_context& context, ecs::entity ent) -> void;
     [[nodiscard]] static auto fire_line_(const brain_context& context, const vec3f& feet, const seen_fighter& target)
         -> bool;
     [[nodiscard]] static auto fire_spot_near_(

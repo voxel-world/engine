@@ -120,6 +120,7 @@ struct ranged_tactics final {
     float32 keep_slack_share       = 0.15f;
     float32 line_lost_seconds      = 0.5f;
     float32 line_found_seconds     = 0.3f;
+    bool endless_arrows            = false;
 
     [[nodiscard]] auto operator==(const ranged_tactics&) const -> bool = default;
 };

@@ -300,7 +300,9 @@ auto arena_app::spawn_allies_() -> void {
         world.modify(ally).with(player_shadow());
         fighters.become(ally, ally_class(world, index).kind);
         auto& brains = world.system<game::brain_system>();
-        brains.grant(ally, ally_class(world, index).brain);
+        game::brain_profile mind   = ally_class(world, index).brain;
+        mind.ranged.endless_arrows = true;
+        brains.grant(ally, mind);
         brains.follow(ally, player_);
         brains.set_asleep(ally, !skeletons_think_);
         allies_.push_back(ally);
@@ -317,26 +319,6 @@ auto arena_app::revive_allies_() -> void {
         }
         world.system<game::fighter_system>().revive(ally);
         world.system<game::outfit_system>().dress_as(ally, ally_class(world, index).kind);
-    }
-}
-
-auto arena_app::refill_quivers_() -> void {
-    auto& world       = get_engine().get_world();
-    auto& outfit      = world.system<game::outfit_system>();
-    const auto& bows  = world.system<game::bow_moves_system>();
-    const auto& items = world.system<game::item_system>().catalog();
-    const auto arrows = items.arrow_kind();
-    if (!arrows) {
-        return;
-    }
-    for (const ecs::entity ally : allies_) {
-        const auto left = bows.arrows_left(ally);
-        if (world.get<game::body_status_component>(ally).is_dead() || !left || *left > 0) {
-            continue;
-        }
-        game::item quiver = items.plain(*arrows);
-        quiver.count      = std::max(items.kind(*arrows).stack.bag, 1U);
-        static_cast<void>(outfit.give(ally, quiver));
     }
 }
 
@@ -512,7 +494,6 @@ auto arena_app::update(
     if (ground_->is_built() && !props_placed_) {
         place_props_();
     }
-    refill_quivers_();
 
     if (is_player_placed_()) {
         auto& control = world.system<game::control_system>();
