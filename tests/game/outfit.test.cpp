@@ -301,23 +301,24 @@ TEST_CASE("a two-handed weapon sends the shield to the bag", "[game][outfit]") {
 TEST_CASE("everything carried weighs, and too much of it takes the dodge away", "[game][outfit]") {
     wardrobe stand;
     stand.world.system<game::dodge_system>().grant(stand.fighter);
+    stand.world.system<game::stamina_system>().grant(stand.fighter);
     const auto chest = stand.items().plain(*stand.items().find("chestplate_heavy_templar_1"));
 
     REQUIRE(stand.outfit().give(stand.fighter, chest));
     REQUIRE(stand.outfit().give(stand.fighter, chest));
     CHECK(stand.worn().get_load() == 20.0F);
     CHECK(stand.worn().get_pace() == 1.0F);
-    CHECK_FALSE(stand.view().dodge().is_barred());
+    CHECK_FALSE(stand.view().stamina().is_barred());
 
     REQUIRE(stand.outfit().give(stand.fighter, chest));
     CHECK(stand.worn().get_pace() == Catch::Approx(0.9F));
-    CHECK_FALSE(stand.view().dodge().is_barred());
+    CHECK_FALSE(stand.view().stamina().is_barred());
 
     REQUIRE(stand.outfit().give(stand.fighter, chest));
     REQUIRE(stand.outfit().give(stand.fighter, chest));
     CHECK(stand.worn().get_load() == 50.0F);
     CHECK(stand.worn().get_pace() == Catch::Approx(0.6F));
-    CHECK(stand.view().dodge().is_barred());
+    CHECK(stand.view().stamina().is_barred());
 
     CHECK(stand.world.get<ecs::rigid_body_component>(stand.fighter).get_mass() ==
           Catch::Approx(game::fighter_recipe{}.mass + 50.0F));
@@ -326,7 +327,7 @@ TEST_CASE("everything carried weighs, and too much of it takes the dodge away", 
     CHECK(stand.worn().get_load() == 40.0F);
     CHECK(stand.world.get<ecs::rigid_body_component>(stand.fighter).get_mass() ==
           Catch::Approx(game::fighter_recipe{}.mass + 40.0F));
-    CHECK_FALSE(stand.view().dodge().is_barred());
+    CHECK_FALSE(stand.view().stamina().is_barred());
 }
 
 TEST_CASE("a fighter without an outfit keeps the numbers of its recipe and class", "[game][outfit]") {

@@ -93,32 +93,17 @@ auto dodge_system::grant(
     ecs::entity fighter, std::optional<dodge_kind> own
 ) -> void {
     dodge_component dodge;
-    dodge.own_     = own;
-    dodge.stamina_ = tuning_.most_stamina();
+    dodge.own_ = own;
     world_->modify(fighter).with<dodge_component>(std::move(dodge));
 }
 
 // см. docs/ENGINE.md#числа-из-вещей
 auto dodge_system::change(
-    ecs::entity fighter, dodge_kind own, bool barred
+    ecs::entity fighter, dodge_kind own
 ) -> void {
     if (auto* state = world_->try_get<dodge_component>(fighter)) {
-        state->own_    = own;
-        state->barred_ = barred;
+        state->own_ = own;
     }
-}
-
-// см. docs/ENGINE.md#выносливость
-auto dodge_system::drain(
-    ecs::entity fighter, float32 amount
-) -> bool {
-    auto* state = world_->try_get<dodge_component>(fighter);
-    if (state == nullptr || state->barred_ || state->stamina_ <= 0.0f) {
-        return false;
-    }
-    state->stamina_   = std::max(state->stamina_ - amount, 0.0f);
-    state->rest_left_ = tuning_.stamina_regen_delay;
-    return true;
 }
 
 // см. docs/ENGINE.md#слои-бойца
@@ -127,6 +112,7 @@ auto dodge_system::update(
 ) -> void {
     auto& machines = world_->system<ecs::animation_fsm_system>();
     auto& bodies   = world_->system<humanoid_system>();
+    auto& stamina  = world_->system<stamina_system>();
 
     world_->for_each<dodge_component, humanoid_component, control_component>(
         [&](ecs::entity ent, dodge_component& state, humanoid_component& body,
@@ -172,13 +158,10 @@ auto dodge_system::update(
                 state.buffered_ = bodies.tuning().input_buffer_seconds;
             }
 
-            const bool rested  = state.stamina_ >= tuning_.stamina_segment;
             const bool allowed = !state.dodging_ && !body.is_body_locked() && !body.is_committed() &&
-                body.get_air_state() == air_state::ground && rested && !state.barred_;
-            if (state.buffered_ >= 0.0f && allowed) {
-                state.buffered_  = -1.0f;
-                state.stamina_  -= tuning_.stamina_segment;
-                state.rest_left_ = tuning_.stamina_regen_delay;
+                body.get_air_state() == air_state::ground;
+            if (state.buffered_ >= 0.0f && allowed && stamina.pay(ent, stamina.tuning().segment)) {
+                state.buffered_ = -1.0f;
                 ++state.count_;
                 state.invulnerable_ = false;
                 const auto facing = world_->get<ecs::transform_component>(ent).get_rotation();
@@ -212,15 +195,6 @@ auto dodge_system::update(
                 state.ended_        = state.elapsed_ >= dodge_total_seconds(tuning_, state.kind_);
                 state.invulnerable_ = state.invulnerable_ && !state.ended_;
             }
-
-            // см. docs/ENGINE.md#выносливость
-            const float32 most = tuning_.most_stamina();
-            if (state.rest_left_ > 0.0f) {
-                state.rest_left_ = std::max(state.rest_left_ - delta_time, 0.0f);
-            } else {
-                state.stamina_ += tuning_.stamina_regen * delta_time;
-            }
-            state.stamina_ = std::clamp(state.stamina_, 0.0f, most);
 
             age_input_buffer(state.buffered_, delta_time);
 

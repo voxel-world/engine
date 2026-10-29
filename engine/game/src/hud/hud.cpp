@@ -162,12 +162,12 @@ auto read_combat_panel(
         }
     }
 
-    if (const auto* dodge = w.try_get<dodge_component>(fighter)) {
-        const dodge_tuning& tuning = w.system<dodge_system>().tuning();
-        made.stamina_segments      = tuning.stamina_segments;
-        if (tuning.stamina_segment > 0.0f) {
-            const auto most = static_cast<float32>(tuning.stamina_segments);
-            made.stamina    = std::clamp(dodge->get_stamina() / tuning.stamina_segment, 0.0f, most);
+    if (const auto* stamina = w.try_get<stamina_component>(fighter)) {
+        const stamina_tuning& tuning = w.system<stamina_system>().tuning();
+        made.stamina_segments        = tuning.segments;
+        if (tuning.segment > 0.0f) {
+            const auto most = static_cast<float32>(tuning.segments);
+            made.stamina    = std::clamp(stamina->get_stamina() / tuning.segment, 0.0f, most);
         }
     }
     const auto* own = w.try_get<guard_component>(fighter);

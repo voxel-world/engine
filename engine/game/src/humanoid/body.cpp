@@ -739,8 +739,8 @@ auto humanoid_system::update(
                 const bool footed = state.air_state_ == air_state::ground || was_sprinting;
                 state.sprinting_  = steering && wants_sprint && !state.sprint_spent_ && free && footed;
                 if (state.sprinting_) {
-                    auto& stamina       = world_->system<dodge_system>();
-                    const float32 cost  = stamina.tuning().sprint_stamina * delta_time;
+                    auto& stamina       = world_->system<stamina_system>();
+                    const float32 cost  = stamina.tuning().sprint_per_second * delta_time;
                     state.sprinting_    = stamina.drain(ent, cost);
                     state.sprint_spent_ = !state.sprinting_;
                 }

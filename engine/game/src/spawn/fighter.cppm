@@ -7,6 +7,7 @@ import vw.ecs;
 import vw.world;
 import :humanoid.body;
 import :humanoid.dodge;
+import :humanoid.stamina;
 import :effects;
 import :equipment;
 import :loot;
@@ -154,6 +155,10 @@ struct fighter_view final {
         return part_<dodge_component>();
     }
 
+    [[nodiscard]] auto stamina() const -> const stamina_component& {
+        return part_<stamina_component>();
+    }
+
     [[nodiscard]] auto hands() const -> const equipment_component& {
         return part_<equipment_component>();
     }
@@ -219,6 +224,7 @@ struct fighter_tuning final {
 
     [[nodiscard]] auto body() const -> humanoid_tuning&;
     [[nodiscard]] auto dodge() const -> dodge_tuning&;
+    [[nodiscard]] auto stamina() const -> stamina_tuning&;
     [[nodiscard]] auto sword() const -> sword_tuning&;
     [[nodiscard]] auto bow() const -> bow_tuning&;
 

@@ -561,7 +561,7 @@ TEST_CASE("a dash lunges one height without turning over and is invulnerable bri
     const float32 moved = std::sqrt((end.x - start.x) * (end.x - start.x) + (end.z - start.z) * (end.z - start.z));
     REQUIRE(moved > tuning.dodge().dash_distance * 0.85F);
     REQUIRE(moved < tuning.dodge().dash_distance * 1.15F);
-    REQUIRE(state.dodge().get_stamina() < tuning.dodge().stamina_segment);
+    REQUIRE(state.stamina().get_stamina() < tuning.stamina().segment);
 }
 
 TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "[game][dodge]") {
@@ -624,14 +624,14 @@ TEST_CASE("a dodge spends a whole segment of stamina and waits for it to fill ag
         mapper.key(keys::LEFT_CONTROL, false);
     };
 
-    const float32 segment = tuning.dodge().stamina_segment;
-    REQUIRE(state.dodge().get_stamina() == tuning.dodge().most_stamina());
+    const float32 segment = tuning.stamina().segment;
+    REQUIRE(state.stamina().get_stamina() == tuning.stamina().most());
     mapper.key(keys::W, true);
     press_dodge();
     mapper.key(keys::W, false);
     REQUIRE(state.dodge().get_dodge_count() == 1);
-    REQUIRE(state.dodge().get_stamina() == tuning.dodge().most_stamina() - segment);
-    REQUIRE(state.dodge().get_stamina_rest_left() > 0.0F);
+    REQUIRE(state.stamina().get_stamina() == tuning.stamina().most() - segment);
+    REQUIRE(state.stamina().get_rest_left() > 0.0F);
     while (state.dodge().is_rolling()) {
         g.tick();
     }
@@ -640,11 +640,11 @@ TEST_CASE("a dodge spends a whole segment of stamina and waits for it to fill ag
     g.run_for(0.5F);
     REQUIRE(state.dodge().get_dodge_count() == 1);
     REQUIRE_FALSE(state.dodge().is_rolling());
-    REQUIRE(state.dodge().get_stamina() > 0.0F);
-    REQUIRE(state.dodge().get_stamina() < segment);
+    REQUIRE(state.stamina().get_stamina() > 0.0F);
+    REQUIRE(state.stamina().get_stamina() < segment);
 
     g.run_for(0.4F);
-    REQUIRE(state.dodge().get_stamina() == segment);
+    REQUIRE(state.stamina().get_stamina() == segment);
     press_dodge();
     REQUIRE(state.dodge().get_dodge_count() == 2);
     REQUIRE(state.dodge().is_rolling());
@@ -666,8 +666,8 @@ TEST_CASE("a dodge pressed just before the segment fills is taken when it does",
     while (state.dodge().is_rolling()) {
         g.tick();
     }
-    const auto& dodge = tuning.dodge();
-    while ((dodge.stamina_segment - state.dodge().get_stamina()) / dodge.stamina_regen >
+    const auto& stamina = tuning.stamina();
+    while ((stamina.segment - state.stamina().get_stamina()) / stamina.regen >
            tuning.body().input_buffer_seconds * 0.5F) {
         g.tick();
     }
@@ -686,9 +686,9 @@ TEST_CASE("two segments of stamina give two dodges in a row", "[game][dodge]") {
     const game::fighter_view state{g.world, g.player};
     const game::fighter_tuning tuning{g.world};
     auto& mapper = g.world.system<game::control_system>().mapper();
-    tuning.dodge().stamina_segments = 2;
-    g.run_for(0.3F + (tuning.dodge().stamina_segment / tuning.dodge().stamina_regen));
-    REQUIRE(state.dodge().get_stamina() == tuning.dodge().most_stamina());
+    tuning.stamina().segments = 2;
+    g.run_for(0.3F + (tuning.stamina().segment / tuning.stamina().regen));
+    REQUIRE(state.stamina().get_stamina() == tuning.stamina().most());
 
     for (const uint32 count : {1U, 2U}) {
         mapper.key(keys::LEFT_CONTROL, true);
@@ -699,7 +699,7 @@ TEST_CASE("two segments of stamina give two dodges in a row", "[game][dodge]") {
             g.tick();
         }
     }
-    CHECK(state.dodge().get_stamina() < tuning.dodge().stamina_segment);
+    CHECK(state.stamina().get_stamina() < tuning.stamina().segment);
 }
 
 TEST_CASE("holding jump does not hop again", "[game][jump]") {
@@ -1649,13 +1649,13 @@ TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][
     REQUIRE(s.planar_speed() == Catch::Approx(run).epsilon(0.02));
     REQUIRE_FALSE(s.state.body().is_sprinting());
 
-    const float32 full = s.state.dodge().get_stamina();
+    const float32 full = s.state.stamina().get_stamina();
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.5F);
     CHECK(s.state.body().is_sprinting());
     CHECK(s.planar_speed() == Catch::Approx(run * tuning.body().sprint_pace).epsilon(0.02));
-    const float32 spent = full - s.state.dodge().get_stamina();
-    CHECK(spent == Catch::Approx(0.5F * tuning.dodge().sprint_stamina).epsilon(0.1));
+    const float32 spent = full - s.state.stamina().get_stamina();
+    CHECK(spent == Catch::Approx(0.5F * tuning.stamina().sprint_per_second).epsilon(0.1));
     const quat root  = s.g.world.get<ecs::transform_component>(s.g.player).get_rotation();
     const quat pose  = s.g.world.get<ecs::transform_component>(s.state.body().get_pose()).get_rotation();
     const vec3f up   = math::rotation_matrix(root * pose) * vec3f{0.0F, 1.0F, 0.0F};
@@ -1672,16 +1672,16 @@ TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][
 TEST_CASE("a spent bar ends the sprint until Shift is pressed again", "[game][sprint]") {
     guard_stand s;
     const game::fighter_tuning tuning{s.g.world};
-    tuning.dodge().sprint_stamina = 400.0F;
+    tuning.stamina().sprint_per_second = 400.0F;
 
     s.mapper.key(keys::W, true);
     s.mapper.key(keys::LEFT_SHIFT, true);
     s.g.run_for(0.4F);
     CHECK_FALSE(s.state.body().is_sprinting());
-    CHECK(s.state.dodge().get_stamina() == 0.0F);
+    CHECK(s.state.stamina().get_stamina() == 0.0F);
 
     s.g.run_for(1.0F);
-    CHECK(s.state.dodge().get_stamina() > 0.0F);
+    CHECK(s.state.stamina().get_stamina() > 0.0F);
     CHECK_FALSE(s.state.body().is_sprinting());
 
     s.mapper.key(keys::LEFT_SHIFT, false);
@@ -1734,7 +1734,7 @@ TEST_CASE("a block, a strike and too heavy a load stop the sprint", "[game][spri
     CHECK_FALSE(s.state.body().is_sprinting());
     s.g.run_for(1.0F);
 
-    s.g.world.system<game::dodge_system>().change(s.g.player, game::dodge_kind::roll, true);
+    s.g.world.system<game::stamina_system>().bar(s.g.player, true);
     s.g.run_for(0.2F);
     CHECK_FALSE(s.state.body().is_sprinting());
     s.mapper.key(keys::LEFT_SHIFT, false);
@@ -1762,8 +1762,8 @@ TEST_CASE("a jump from a sprint keeps its speed, and a dodge waits for the bar t
     REQUIRE(s.g.settle());
 
     s.mapper.key(keys::LEFT_SHIFT, false);
-    const auto& dodge = tuning.dodge();
-    s.g.run_for(dodge.stamina_regen_delay + (dodge.stamina_segment / dodge.stamina_regen) + 0.1F);
+    const auto& stamina = tuning.stamina();
+    s.g.run_for(stamina.regen_delay + (stamina.segment / stamina.regen) + 0.1F);
     s.mapper.key(keys::LEFT_CONTROL, true);
     s.g.next_tick();
     s.mapper.key(keys::LEFT_CONTROL, false);

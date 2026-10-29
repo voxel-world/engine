@@ -296,16 +296,17 @@ auto render_dodge_panel(const game::fighter_tuning& tuning) -> void {
     constexpr uint32 fewest_segments = 1;
     constexpr uint32 most_segments   = 4;
     ImGui::SliderScalar(
-        "stamina segments", ImGuiDataType_U32, &tuning.dodge().stamina_segments, &fewest_segments,
+        "stamina segments", ImGuiDataType_U32, &tuning.stamina().segments, &fewest_segments,
         &most_segments
     );
-    ImGui::SliderFloat("stamina regen, /s", &tuning.dodge().stamina_regen, 10.0f, 300.0f, "%.0f");
-    ImGui::SliderFloat("stamina regen delay, s", &tuning.dodge().stamina_regen_delay, 0.0f, 2.0f, "%.2f");
+    ImGui::SliderFloat("stamina regen, /s", &tuning.stamina().regen, 10.0f, 300.0f, "%.0f");
+    ImGui::SliderFloat("stamina regen delay, s", &tuning.stamina().regen_delay, 0.0f, 2.0f, "%.2f");
 
     if (ImGui::Button("defaults")) {
         const game::dodge_tuning defaults{};
         tuning.dodge().dodge = defaults.dodge;
-        tuning.dodge().stamina_segments = defaults.stamina_segments;
+        tuning.stamina().segments = game::stamina_tuning{}.segments;
+        reset_fields(tuning.stamina(), {&game::stamina_tuning::regen, &game::stamina_tuning::regen_delay});
         reset_fields(
             tuning.dodge(),
              {&game::dodge_tuning::roll_distance, &game::dodge_tuning::roll_seconds,
@@ -315,8 +316,7 @@ auto render_dodge_panel(const game::fighter_tuning& tuning) -> void {
               &game::dodge_tuning::roll_height_rise_seconds,
               &game::dodge_tuning::roll_height_fall_seconds,
               &game::dodge_tuning::dash_distance, &game::dodge_tuning::dash_seconds,
-              &game::dodge_tuning::dash_recovery_seconds,
-              &game::dodge_tuning::stamina_regen, &game::dodge_tuning::stamina_regen_delay}
+              &game::dodge_tuning::dash_recovery_seconds}
         );
     }
 }
@@ -450,7 +450,7 @@ auto render_guard_tuning(const game::fighter_tuning& tuning) -> void {
     ImGui::SliderFloat("sprint pace, x run", &tuning.body().sprint_pace, 1.0f, 2.5f, "%.2f");
     ImGui::SliderFloat("sprint speed-up, s", &tuning.body().sprint_acceleration_seconds, 0.05f, 1.0f, "%.2f");
     ImGui::SliderFloat("sprint lean, deg", &tuning.body().sprint_lean_degrees, 0.0f, 20.0f, "%.0f");
-    ImGui::SliderFloat("sprint stamina, /s", &tuning.dodge().sprint_stamina, 0.0f, 100.0f, "%.0f");
+    ImGui::SliderFloat("sprint stamina, /s", &tuning.stamina().sprint_per_second, 0.0f, 100.0f, "%.0f");
     ImGui::SliderFloat("turn step after, deg", &tuning.body().stance_turn_step_degrees, 10.0f, 90.0f, "%.0f");
     ImGui::SliderFloat("other foot follows after, deg", &tuning.body().stance_turn_follow_degrees, 0.0f, 45.0f, "%.0f");
     ImGui::SliderFloat("turn step time, s", &tuning.body().stance_turn_step_seconds, 0.05f, 0.5f, "%.2f");
@@ -571,9 +571,9 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
         fighter.body().is_body_locked() ? ", LOCKED" : ""
     );
     ImGui::Text(
-        "Dodge: stamina %.0f/%.0f, rest %.2f s, dodges %u%s%s", fighter.dodge().get_stamina(),
-        game::fighter_tuning{world}.dodge().most_stamina(),
-        fighter.dodge().get_stamina_rest_left(), fighter.dodge().get_dodge_count(),
+        "Dodge: stamina %.0f/%.0f, rest %.2f s, dodges %u%s%s", fighter.stamina().get_stamina(),
+        game::fighter_tuning{world}.stamina().most(),
+        fighter.stamina().get_rest_left(), fighter.dodge().get_dodge_count(),
         fighter.dodge().is_rolling() ? ", ROLL" : fighter.dodge().is_dashing() ? ", DASH" : "",
         fighter.dodge().is_invulnerable() ? ", IFRAME" : ""
     );

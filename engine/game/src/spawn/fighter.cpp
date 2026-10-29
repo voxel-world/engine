@@ -15,6 +15,10 @@ auto fighter_tuning::dodge() const -> dodge_tuning& {
     return world_->system<dodge_system>().tuning();
 }
 
+auto fighter_tuning::stamina() const -> stamina_tuning& {
+    return world_->system<stamina_system>().tuning();
+}
+
 auto fighter_tuning::sword() const -> sword_tuning& {
     return world_->system<sword_moves_system>().tuning();
 }
@@ -58,6 +62,7 @@ auto fighter_system::spawn(
     world_->system<ecs::physics_system>().modify(fighter).set_mass(recipe.mass);
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);
+        world_->system<stamina_system>().grant(fighter);
     }
     arm(fighter, recipe.arms);
     return fighter;
@@ -142,6 +147,7 @@ auto fighter_system::become(
     }
     world_->system<combat_system>().resize(fighter, spec.health);
     world_->system<dodge_system>().grant(fighter, spec.dodge);
+    world_->system<stamina_system>().grant(fighter);
     world_->system<resource_system>().grant(fighter, spec.resource);
     world_->system<effects_system>().grant(fighter);
     world_->system<effects_system>().stop(fighter);

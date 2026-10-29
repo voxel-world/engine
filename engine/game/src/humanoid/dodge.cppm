@@ -39,15 +39,6 @@ struct dodge_tuning final {
     float32 dash_distance            = 75.0f;
     float32 dash_seconds             = 0.25f;
     float32 dash_recovery_seconds    = 0.05f;
-    uint32 stamina_segments          = 1;
-    float32 stamina_segment          = 100.0f;
-    float32 stamina_regen            = 85.0f;
-    float32 stamina_regen_delay      = 0.4f;
-    float32 sprint_stamina           = 20.0f;
-
-    [[nodiscard]] auto most_stamina() const -> float32 {
-        return stamina_segment * static_cast<float32>(stamina_segments);
-    }
 };
 
 [[nodiscard]] auto floor_at(std::span<const float32> floor, float32 position) -> float32;
@@ -85,20 +76,8 @@ struct dodge_component final {
         return invulnerable_;
     }
 
-    [[nodiscard]] auto get_stamina() const -> float32 {
-        return stamina_;
-    }
-
-    [[nodiscard]] auto get_stamina_rest_left() const -> float32 {
-        return rest_left_;
-    }
-
     [[nodiscard]] auto get_dodge_count() const -> uint32 {
         return count_;
-    }
-
-    [[nodiscard]] auto is_barred() const -> bool {
-        return barred_;
     }
 
 private:
@@ -108,8 +87,6 @@ private:
     float32 elapsed_       = 0.0f;
     float32 roll_height_   = 0.0f;
     float32 buffered_      = -1.0f;
-    float32 stamina_       = 0.0f;
-    float32 rest_left_     = 0.0f;
     uint32 count_          = 0;
     dodge_kind kind_       = dodge_kind::roll;
     std::optional<dodge_kind> own_;
@@ -117,7 +94,6 @@ private:
     bool ended_            = false;
     bool started_          = false;
     bool invulnerable_     = false;
-    bool barred_           = false;
 };
 
 class dodge_system final {
@@ -129,8 +105,7 @@ public:
     auto update(float32 delta_time) -> void;
 
     auto grant(ecs::entity fighter, std::optional<dodge_kind> own = std::nullopt) -> void;
-    auto change(ecs::entity fighter, dodge_kind own, bool barred) -> void;
-    auto drain(ecs::entity fighter, float32 amount) -> bool;
+    auto change(ecs::entity fighter, dodge_kind own) -> void;
 
     [[nodiscard]] auto tuning() -> dodge_tuning& {
         return tuning_;

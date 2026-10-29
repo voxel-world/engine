@@ -822,7 +822,8 @@ auto outfit_system::refresh(
     world_->system<humanoid_system>().burden(fighter, outfit->pace_);
 
     const dodge_kind dodge = plates >= rules.dash_weight ? dodge_kind::dash : dodge_kind::roll;
-    world_->system<dodge_system>().change(fighter, dodge, share > 1.0f);
+    world_->system<dodge_system>().change(fighter, dodge);
+    world_->system<stamina_system>().bar(fighter, share > 1.0f);
 }
 
 }  // namespace vw::game

@@ -12,6 +12,7 @@ target_sources(vw_game
             src/humanoid/humanoid.cppm
             src/humanoid/body.cppm
             src/humanoid/dodge.cppm
+            src/humanoid/stamina.cppm
             src/equipment/equipment.cppm
             src/dice/dice.cppm
             src/items/items.cppm
@@ -49,6 +50,7 @@ target_sources(vw_game
         src/effects/effects.cpp
         src/humanoid/body.cpp
         src/humanoid/dodge.cpp
+        src/humanoid/stamina.cpp
         src/equipment/equipment.cpp
         src/dice/dice.cpp
         src/items/items.cpp
