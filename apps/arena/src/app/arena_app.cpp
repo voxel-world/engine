@@ -602,7 +602,7 @@ auto arena_app::show_overlay_(
     const bool was_shown = overlay_ != overlay_kind::none;
     overlay_             = wanted;
     if (ui_chest_.is_valid()) {
-        get_engine().get_world().system<game::drop_system>().close(ui_chest_);
+        get_engine().get_world().system<game::chest_system>().close(ui_chest_);
     }
     ui_chest_ = ecs::invalid_entity;
     if (wanted != overlay_kind::none) {
@@ -946,7 +946,7 @@ auto arena_app::place_chest_() -> void {
     world.system<ecs::transform_system>().modify(chest_).set_position({at.x, 500.0f, at.y});
     world.system<game::surface_placement_system>().place_fixture(chest_, at, 1.0f);
     world.system<ecs::hierarchy_system>().modify(chest_lid_).set_parent(chest_);
-    world.system<game::drop_system>().make_chest(chest_, chest_prefab);
+    world.system<game::chest_system>().make_chest(chest_, chest_prefab);
 }
 
 auto arena_app::handle_key_press(
@@ -1011,10 +1011,10 @@ auto arena_app::handle_key_press(
                     made.count        = dice.whole(1, items.kinds()[kind].stack.bag);
                     return made;
                 };
-                auto& drops     = world.system<game::drop_system>();
+                auto& drops     = world.system<game::ground_item_system>();
                 const vec3f out = feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f};
                 if (++drops_thrown_ % 3 == 0) {
-                    static_cast<void>(drops.loot(out + (ahead * 30.0f), {.who = "debug", .tier = 2}, player_));
+                    static_cast<void>(world.system<game::loot_drop_system>().loot(out + (ahead * 30.0f), {.who = "debug", .tier = 2}, player_));
                 } else {
                     static_cast<void>(drops.drop(out, rolled(), (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}));
                 }

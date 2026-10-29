@@ -69,7 +69,7 @@ auto lay_backpacks(ecs::world& world, ecs::entity player) -> void {
             continue;
         }
         const vec3f at = feet->get_position() + (ahead * 30.0f) + (aside * offset) + vec3f{0.0f, 10.0f, 0.0f};
-        static_cast<void>(world.system<game::drop_system>().drop(at, catalog.plain(index)));
+        static_cast<void>(world.system<game::ground_item_system>().drop(at, catalog.plain(index)));
         offset += 14.0f;
     }
 }

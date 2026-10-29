@@ -63,8 +63,12 @@ struct yard {
         return found;
     }
 
-    [[nodiscard]] auto drops() -> game::drop_system& {
-        return world.system<game::drop_system>();
+    [[nodiscard]] auto ground() -> game::ground_item_system& {
+        return world.system<game::ground_item_system>();
+    }
+
+    [[nodiscard]] auto chests() -> game::chest_system& {
+        return world.system<game::chest_system>();
     }
 
     [[nodiscard]] auto thing(std::string_view id, uint32 count = 1) -> game::item {
@@ -110,7 +114,7 @@ struct yard {
         const auto root = node("root");
         const auto lid  = node("lid");
         world.system<ecs::hierarchy_system>().modify(lid).set_parent(root);
-        drops().make_chest(root, "p_chest", 1, kind);
+        chests().make_chest(root, "p_chest", 1, kind);
         return {root, lid};
     }
 
@@ -165,13 +169,13 @@ struct field : yard {
         lay_flat_ground(*this);
 
         const std::array probe{thing("helmet_heavy_templar_1")};
-        const auto landed = drops().drop({40.0F, 200.0F, 24.0F}, probe.front());
+        const auto landed = ground().drop({40.0F, 200.0F, 24.0F}, probe.front());
         for (int32 frame = 0; frame < 20000 && !body_of(landed).is_grounded(); ++frame) {
             tick();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         REQUIRE(body_of(landed).is_grounded());
-        drops().remove(landed);
+        ground().remove(landed);
         tick();
     }
 
@@ -443,7 +447,7 @@ auto battle_at(
     w.system<game::outfit_system>().start_as(hero, class_named("warrior"));
     w.system<game::combat_system>().resize(hero, 10000);
     placement.place(hero, {40.0F, 24.0F}, 1.0F);
-    static_cast<void>(place.drops().drop({40.0F, 180.0F, 34.0F}, place.thing("helmet_heavy_templar_1")));
+    static_cast<void>(place.ground().drop({40.0F, 180.0F, 34.0F}, place.thing("helmet_heavy_templar_1")));
 
     game::fighter_recipe rich = game::skeleton_recipe;
     rich.kind                 = "debug";
@@ -1329,18 +1333,18 @@ TEST_CASE("a thing is offered only when the fighter looks at it or close beside 
     auto seen          = looking_from(place, fighter, {0.0F, 3.0F, -20.0F});
     CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
 
-    const auto at_feet = place.drops().drop({8.0F, 0.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto at_feet = place.ground().drop({8.0F, 0.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
 
-    const auto beside = place.drops().drop({6.0F, 0.0F, 30.0F}, place.thing("potion_1"));
+    const auto beside = place.ground().drop({6.0F, 0.0F, 30.0F}, place.thing("potion_1"));
     CHECK(interaction.focus_of(fighter, seen) == beside);
 
-    const auto ahead = place.drops().drop({0.0F, 0.0F, 34.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto ahead = place.ground().drop({0.0F, 0.0F, 34.0F}, place.thing("helmet_heavy_templar_1"));
     CHECK(interaction.focus_of(fighter, seen) == ahead);
 
-    const auto beyond = place.drops().drop({0.0F, 0.0F, 200.0F}, place.thing("helmet_heavy_templar_1"));
-    place.drops().remove(ahead);
-    place.drops().remove(beside);
+    const auto beyond = place.ground().drop({0.0F, 0.0F, 200.0F}, place.thing("helmet_heavy_templar_1"));
+    place.ground().remove(ahead);
+    place.ground().remove(beside);
     CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
     CHECK(place.world.has<game::dropped_component>(beyond));
     CHECK(place.world.has<game::dropped_component>(at_feet));
@@ -1359,13 +1363,13 @@ TEST_CASE("a thing above the head is in reach as if it lay at the feet", "[game]
     const float32 eye  = interaction.tuning().eye_height;
     const float32 reach = interaction.tuning().reach;
 
-    const auto far_off = place.drops().drop({0.0F, 48.0F, reach + 5.0F}, place.thing("potion_1"));
+    const auto far_off = place.ground().drop({0.0F, 48.0F, reach + 5.0F}, place.thing("potion_1"));
     CHECK_FALSE(interaction.focus_of(fighter, seen).is_valid());
 
     const vec3f overhead{0.0F, 48.0F, 24.0F};
     REQUIRE(math::length(overhead) > reach);
     REQUIRE(math::length(overhead - vec3f{0.0F, eye, 0.0F}) < reach);
-    const auto above = place.drops().drop(overhead, place.thing("potion_1"));
+    const auto above = place.ground().drop(overhead, place.thing("potion_1"));
     CHECK(interaction.focus_of(fighter, seen) == above);
     CHECK(place.world.has<game::dropped_component>(far_off));
 }
@@ -1463,7 +1467,7 @@ TEST_CASE("the interact action moves a lying thing into the bag", "[game][drops]
     const auto fighter = place.taker();
     place.world.system<game::control_system>().mapper().aim_from({0.0F, 12.0F, 30.0F});
     const std::array one{place.thing("helmet_heavy_templar_1")};
-    const auto helmet       = place.drops().drop({0.0F, 0.0F, 8.0F}, one.front());
+    const auto helmet       = place.ground().drop({0.0F, 0.0F, 8.0F}, one.front());
     const ecs::entity shown = place.world.get<game::dropped_component>(helmet).get_shown();
     CHECK(place.world.get<game::dropped_component>(helmet).get_thing().kind == one.front().kind);
 
@@ -1484,9 +1488,9 @@ TEST_CASE("the interact action takes what the frame points at", "[game][drops]")
     const auto fighter = place.taker();
     auto& mapper       = place.world.system<game::control_system>().mapper();
     mapper.aim_from({0.0F, 12.0F, 30.0F});
-    const auto helmet  = place.drops().drop({0.0F, 0.0F, 8.0F}, place.thing("helmet_heavy_templar_1"));
-    const auto potion  = place.drops().drop({10.0F, 0.0F, 0.0F}, place.thing("potion_1"));
-    const auto far_off = place.drops().drop({0.0F, 0.0F, 200.0F}, place.thing("potion_1"));
+    const auto helmet  = place.ground().drop({0.0F, 0.0F, 8.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto potion  = place.ground().drop({10.0F, 0.0F, 0.0F}, place.thing("potion_1"));
+    const auto far_off = place.ground().drop({0.0F, 0.0F, 200.0F}, place.thing("potion_1"));
     const auto potions = place.count_of(fighter, "potion_1");
     place.world.step();
     const auto& interaction = place.world.system<game::interaction_system>();
@@ -1516,21 +1520,21 @@ TEST_CASE("a full bag leaves what does not fit lying", "[game][drops]") {
     while (place.world.get<game::inventory_component>(fighter).free_slots() > 0) {
         REQUIRE(outfit.give(fighter, place.thing("boots_heavy_1")) == 1);
     }
-    const auto rest = place.drops().drop({10.0F, 0.0F, 0.0F}, place.thing("cloth", 9));
-    CHECK(place.drops().pick_up(fighter, rest) == 6);
+    const auto rest = place.ground().drop({10.0F, 0.0F, 0.0F}, place.thing("cloth", 9));
+    CHECK(place.ground().pick_up(fighter, rest) == 6);
     CHECK(place.count_of(fighter, "cloth") == 10);
     REQUIRE(place.world.has<game::dropped_component>(rest));
     CHECK(place.world.get<game::dropped_component>(rest).get_thing().count == 3);
 
-    const auto helmet = place.drops().drop({-10.0F, 0.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
-    CHECK(place.drops().pick_up(fighter, helmet) == 0);
+    const auto helmet = place.ground().drop({-10.0F, 0.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
+    CHECK(place.ground().pick_up(fighter, helmet) == 0);
     CHECK(place.world.has<game::dropped_component>(helmet));
 }
 
 TEST_CASE("several things scattered from one point lie each on its own", "[game][drops]") {
     yard place;
     const std::array many{place.thing("helmet_heavy_templar_1"), place.thing("sword_1"), place.thing("cloth", 4)};
-    place.drops().scatter({0.0F, 50.0F, 0.0F}, many);
+    place.ground().scatter({0.0F, 50.0F, 0.0F}, many);
 
     uint32 lying = 0;
     std::set<uint32> kinds;
@@ -1561,7 +1565,7 @@ TEST_CASE("the pickup hint shows the card of the thing and whether it fits", "[g
     game::item rare = place.thing("helmet_heavy_templar_1");
     rare.rarity     = game::item_rarity::rare;
     rare.armor      = 7.0F;
-    const auto helmet = place.drops().drop({0.0F, 0.0F, 25.0F}, rare);
+    const auto helmet = place.ground().drop({0.0F, 0.0F, 25.0F}, rare);
     CHECK(place.world.get<game::dropped_component>(helmet).get_rarity() == game::item_rarity::rare);
     const auto hint = hint_for();
     REQUIRE(hint.shown);
@@ -1598,7 +1602,7 @@ TEST_CASE("the effects file has a glow for each rarity above common", "[game][dr
 TEST_CASE("a tossed thing lands, slows on the ground and comes to rest", "[game][drops]") {
     field place;
     const std::array one{place.thing("helmet_heavy_templar_1")};
-    const auto helmet = place.drops().drop({40.0F, 200.0F, 24.0F}, one.front(), {120.0F, 40.0F, 0.0F});
+    const auto helmet = place.ground().drop({40.0F, 200.0F, 24.0F}, one.front(), {120.0F, 40.0F, 0.0F});
 
     place.run_for(4.0F);
     REQUIRE(place.body_of(helmet).is_grounded());
@@ -1614,12 +1618,12 @@ TEST_CASE("a tossed thing lands, slows on the ground and comes to rest", "[game]
 TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drops]") {
     field place;
     const std::array one{place.thing("chestplate_heavy_templar_1")};
-    const auto lower = place.drops().drop({40.0F, 200.0F, 24.0F}, one.front());
+    const auto lower = place.ground().drop({40.0F, 200.0F, 24.0F}, one.front());
     place.run_for(2.0F);
     REQUIRE(place.body_of(lower).is_grounded());
     const vec3f ground = place.place_of(lower);
 
-    const auto upper = place.drops().drop({40.0F, 200.0F, 24.0F}, one.front());
+    const auto upper = place.ground().drop({40.0F, 200.0F, 24.0F}, one.front());
     place.run_for(3.0F);
     REQUIRE(place.body_of(upper).is_grounded());
 
@@ -1638,12 +1642,12 @@ TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drop
 // см. docs/physics-plan.md#4-вращение
 TEST_CASE("a large thing landing off the centre of a small one tips off it", "[game][drops]") {
     field place;
-    const auto small = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("potion_1"));
+    const auto small = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("potion_1"));
     place.run_for(2.0F);
     REQUIRE(place.body_of(small).is_grounded());
     const vec3f ground = place.place_of(small);
 
-    const auto large = place.drops().drop({46.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_templar_1"));
+    const auto large = place.ground().drop({46.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_templar_1"));
     place.run_for(5.0F);
     REQUIRE(place.world.get<ecs::loose_body_component>(large).is_asleep());
 
@@ -1656,7 +1660,7 @@ TEST_CASE("a large thing landing off the centre of a small one tips off it", "[g
 // см. docs/physics-plan.md#3-решатель-без-вращения
 TEST_CASE("a body standing over a lying thing only presses it out, one walking through pushes it ahead", "[game][drops]") {
     field place;
-    const auto lying = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto lying = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(2.0F);
     REQUIRE(place.body_of(lying).is_grounded());
     const vec3f rested = place.place_of(lying);
@@ -1692,7 +1696,7 @@ TEST_CASE("a body standing over a lying thing only presses it out, one walking t
 TEST_CASE("a body running or dashing through a lying thing drives it ahead at its own pace, not beyond", "[game][drops]") {
     for (const float32 pace : {200.0F, 600.0F}) {
         field place;
-        const auto lying = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
+        const auto lying = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
         place.run_for(2.0F);
         REQUIRE(place.body_of(lying).is_grounded());
         const vec3f rested = place.place_of(lying);
@@ -1721,8 +1725,8 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
 // см. docs/physics-plan.md#6-ведомые-тела
 TEST_CASE("a blast throws lying things away from it, the heavy ones less", "[game][drops]") {
     field place;
-    const auto light = place.drops().drop({60.0F, 200.0F, 24.0F}, place.thing("potion_1"));
-    const auto heavy = place.drops().drop({20.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_templar_1"));
+    const auto light = place.ground().drop({60.0F, 200.0F, 24.0F}, place.thing("potion_1"));
+    const auto heavy = place.ground().drop({20.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_templar_1"));
     place.run_for(3.0F);
     REQUIRE(place.world.get<ecs::loose_body_component>(light).is_asleep());
     const vec3f light_at = place.place_of(light);
@@ -1896,7 +1900,7 @@ TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
     const std::array one{place.thing("sword_1")};
     std::set<int32> seen;
     for (uint32 made = 0; made < 40; ++made) {
-        const auto dropped      = place.drops().drop({0.0F, 50.0F, 0.0F}, one.front());
+        const auto dropped      = place.ground().drop({0.0F, 50.0F, 0.0F}, one.front());
         const ecs::entity shown = place.world.get<game::dropped_component>(dropped).get_shown();
         const mat4f turned      =
             math::rotation_matrix(place.world.get<ecs::transform_component>(shown).get_rotation());
@@ -1905,7 +1909,7 @@ TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
         seen.insert((static_cast<int32>(std::lround(blade.x)) * 2) + static_cast<int32>(std::lround(blade.z)));
         const auto& box = ecs::body_box_of(place.world, dropped)->size;
         CHECK(std::max(box.x, box.z) == Catch::Approx(27.0F).margin(0.1F));
-        place.drops().remove(dropped);
+        place.ground().remove(dropped);
     }
     CHECK(seen.size() == 4);
 }
@@ -1913,21 +1917,21 @@ TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
 // см. docs/ENGINE.md#вещь-в-мире
 TEST_CASE("a thing lies as its own model, and what has none as the loot bag", "[game][drops]") {
     yard place;
-    const auto helmet = place.drops().drop({0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto helmet = place.ground().drop({0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     REQUIRE(helmet.is_valid());
     CHECK(place.model_of(helmet) == place.assets.get_model("p_helmet_heavy_templar_1", "root").get());
 
-    const auto sword = place.drops().drop({20.0F, 50.0F, 0.0F}, place.thing("sword_1"));
+    const auto sword = place.ground().drop({20.0F, 50.0F, 0.0F}, place.thing("sword_1"));
     CHECK(place.model_of(sword) == place.assets.get_model("p_sword", "root").get());
 
-    const auto cloth = place.drops().drop({40.0F, 50.0F, 0.0F}, place.thing("cloth", 7));
+    const auto cloth = place.ground().drop({40.0F, 50.0F, 0.0F}, place.thing("cloth", 7));
     CHECK(place.world.get<game::dropped_component>(cloth).get_thing().count == 7);
     CHECK(place.model_of(cloth) == place.assets.get_model("p_loot_bag", "root").get());
 
-    const auto sheaf = place.drops().drop({60.0F, 50.0F, 0.0F}, place.thing("arrows", 12));
+    const auto sheaf = place.ground().drop({60.0F, 50.0F, 0.0F}, place.thing("arrows", 12));
     CHECK(place.model_of(sheaf) == place.assets.get_model("p_arrow", "root").get());
 
-    CHECK_FALSE(place.drops().drop({0.0F, 0.0F, 0.0F}, place.thing("cloth", 0)).is_valid());
+    CHECK_FALSE(place.ground().drop({0.0F, 0.0F, 0.0F}, place.thing("cloth", 0)).is_valid());
 }
 
 TEST_CASE("a dropped thing rests its model on the ground point and meets things, furniture and bodies", "[game][drops]") {
@@ -1935,7 +1939,7 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets things,
     for (const std::string_view id : {"sword_1", "helmet_heavy_templar_1", "backpack_1", "chestplate_heavy_templar_1"}) {
         INFO(id);
         const std::array one{place.thing(id)};
-        const auto dropped = place.drops().drop({10.0F, 30.0F, -5.0F}, one.front(), {0.0F, 20.0F, 0.0F});
+        const auto dropped = place.ground().drop({10.0F, 30.0F, -5.0F}, one.front(), {0.0F, 20.0F, 0.0F});
 
         const auto& box  = place.world.get<ecs::collider_component>(dropped);
         const auto& body = *box.get_body();
@@ -1973,9 +1977,9 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets things,
 TEST_CASE("a removed drop leaves nothing behind", "[game][drops]") {
     yard place;
     const std::array one{place.thing("helmet_heavy_templar_1")};
-    const auto dropped      = place.drops().drop({0.0F, 50.0F, 0.0F}, one.front());
+    const auto dropped      = place.ground().drop({0.0F, 50.0F, 0.0F}, one.front());
     const ecs::entity shown = place.world.get<game::dropped_component>(dropped).get_shown();
-    place.drops().remove(dropped);
+    place.ground().remove(dropped);
     CHECK_FALSE(place.world.has<game::dropped_component>(dropped));
     CHECK_FALSE(place.world.has<ecs::model_component>(shown));
 }
@@ -1991,7 +1995,7 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     CHECK(place.world.get<ecs::spatial_component>(chest).get_layer() == ecs::spatial_layer::fixture);
 
     ecs::tick_event_cursor opened;
-    REQUIRE(place.drops().open(opener, chest));
+    REQUIRE(place.chests().open(opener, chest));
     const auto first = place.held_in(chest);
     const auto& items = place.world.system<game::item_system>().catalog();
     const auto has = [&](std::string_view id) {
@@ -2008,7 +2012,7 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     CHECK(opens.front().opener == opener);
     CHECK(opens.front().chest == chest);
 
-    REQUIRE(place.drops().open(opener, chest));
+    REQUIRE(place.chests().open(opener, chest));
     CHECK(place.held_in(chest).size() == first.size());
     CHECK(place.lying().empty());
 }
@@ -2017,7 +2021,7 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
 TEST_CASE("a cache holds one piece of gear, materials and gold", "[game][drops]") {
     yard place;
     const auto [chest, lid] = place.chest("cache");
-    REQUIRE(place.drops().open(place.taker(), chest));
+    REQUIRE(place.chests().open(place.taker(), chest));
     const auto held   = place.held_in(chest);
     const auto& items = place.world.system<game::item_system>().catalog();
     const auto count  = [&](std::string_view id) {
@@ -2039,7 +2043,7 @@ TEST_CASE("the lid of a chest lifts its front edge while open and comes down whe
         const mat4f turned = math::rotation_matrix(place.world.get<ecs::transform_component>(lid).get_rotation());
         return (turned * vec3f{0.0F, 0.0F, 10.0F}).y;
     };
-    REQUIRE(place.drops().open(place.taker(), chest));
+    REQUIRE(place.chests().open(place.taker(), chest));
     const auto turned = [&] {
         const quat now = place.world.get<ecs::transform_component>(lid).get_rotation();
         return std::abs((now.x * rest.x) + (now.y * rest.y) + (now.z * rest.z) + (now.w * rest.w));
@@ -2059,7 +2063,7 @@ TEST_CASE("the lid of a chest lifts its front edge while open and comes down whe
     place.world.step();
     CHECK(turned() == Catch::Approx(late));
 
-    place.drops().close(chest);
+    place.chests().close(chest);
     CHECK_FALSE(place.world.get<game::chest_component>(chest).is_open());
     for (int32 tick = 0; tick < 120; ++tick) {
         place.world.step();
@@ -2072,25 +2076,25 @@ TEST_CASE("things move between the bag and an open chest both ways, into the cho
     yard place;
     const auto [chest, lid] = place.chest();
     const auto fighter      = place.taker();
-    REQUIRE(place.drops().open(fighter, chest));
+    REQUIRE(place.chests().open(fighter, chest));
     const auto& contents = place.world.get<game::chest_component>(chest).get_contents();
     REQUIRE(contents[0].has_value());
     const game::item first = *contents[0];
 
-    CHECK(place.drops().take(fighter, chest, 0, 4) == first.count);
+    CHECK(place.chests().take(fighter, chest, 0, 4) == first.count);
     CHECK_FALSE(contents[0].has_value());
     REQUIRE(place.bag_of(fighter)[4].has_value());
     CHECK(place.bag_of(fighter)[4]->kind == first.kind);
 
-    CHECK(place.drops().store(fighter, 4, chest, 7) == first.count);
+    CHECK(place.chests().store(fighter, 4, chest, 7) == first.count);
     CHECK_FALSE(place.bag_of(fighter)[4].has_value());
     REQUIRE(contents[7].has_value());
     CHECK(contents[7]->kind == first.kind);
 
-    REQUIRE(place.drops().shift(chest, 7, 0));
+    REQUIRE(place.chests().shift(chest, 7, 0));
     CHECK(contents[0].has_value());
     CHECK_FALSE(contents[7].has_value());
-    CHECK(place.drops().take(fighter, chest, 7) == 0);
+    CHECK(place.chests().take(fighter, chest, 7) == 0);
 }
 
 TEST_CASE("a thing let go outside the windows is tossed ahead of the one who carried it", "[game][drops]") {
@@ -2117,7 +2121,7 @@ TEST_CASE("a thing let go out of an open chest is tossed ahead of the one who op
     yard place;
     const auto [chest, lid] = place.chest();
     const auto fighter      = place.taker();
-    REQUIRE(place.drops().open(fighter, chest));
+    REQUIRE(place.chests().open(fighter, chest));
     const auto& contents = place.world.get<game::chest_component>(chest).get_contents();
     REQUIRE(contents[0].has_value());
     const game::item first = *contents[0];
@@ -2219,7 +2223,7 @@ TEST_CASE("a thing thrown onto a chest lies on its lid", "[game][drops]") {
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
     const vec3f ground = place.place_of(chest);
-    const auto thing   = place.drops().drop(ground + vec3f{0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto thing   = place.ground().drop(ground + vec3f{0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(3.0F);
     CHECK(place.body_of(thing).is_grounded());
     CHECK(place.place_of(thing).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
@@ -2231,10 +2235,10 @@ TEST_CASE("a chest breaks when the ground under it is gone, spills what it held,
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
     const vec3f ground = place.place_of(chest);
     const auto opener  = place.taker(ground + vec3f{-60.0F, 0.0F, 0.0F});
-    REQUIRE(place.drops().open(opener, chest));
-    place.drops().close(chest);
+    REQUIRE(place.chests().open(opener, chest));
+    place.chests().close(chest);
     const std::size_t held = place.held_in(chest).size();
-    const auto thing       = place.drops().drop(ground + vec3f{0.0F, 30.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto thing       = place.ground().drop(ground + vec3f{0.0F, 30.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(2.0F);
     REQUIRE(place.place_of(thing).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
 
@@ -2255,7 +2259,7 @@ TEST_CASE("a chest breaks when the ground under it is gone, spills what it held,
 // см. docs/physics-plan.md#что-будит-правка
 TEST_CASE("a thing asleep on the ground falls when the ground under it is dug", "[game][drops]") {
     field place;
-    const auto thing = place.drops().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto thing = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(4.0F);
     REQUIRE(place.world.get<ecs::loose_body_component>(thing).is_asleep());
     const vec3f ground = place.place_of(thing);
@@ -2313,7 +2317,7 @@ TEST_CASE("a fixture smaller than a cell and one wider than two cells meet bodie
 
     const auto wide  = place.fixture(124.0F, 28.0F, {20.0F, 6.0F, 20.0F});
     const vec3f base = place.place_of(wide);
-    const auto thing = place.drops().drop(base + vec3f{0.0F, 30.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto thing = place.ground().drop(base + vec3f{0.0F, 30.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(2.0F);
     CHECK(place.body_of(thing).is_grounded());
     CHECK(place.place_of(thing).y == Catch::Approx(base.y + 6.0F).margin(1.0F));
@@ -2426,7 +2430,7 @@ TEST_CASE("an arrow kept in the wall stays where it struck and is picked up as o
     CHECK(place.world.get<ecs::transform_component>(arrow).get_position() == stuck_at);
 
     const auto taker = place.taker({0.0F, place.floor_at(0.0F, 120.0F), 120.0F});
-    CHECK(place.drops().pick_up(taker, arrow) == 1);
+    CHECK(place.ground().pick_up(taker, arrow) == 1);
     CHECK(place.count_of(taker, "arrows") == 1);
     CHECK_FALSE(place.world.registry().alive(arrow));
 }
@@ -2532,7 +2536,7 @@ TEST_CASE("an arrow sticks in a chest and in a lying thing by their bodies", "[g
     CHECK(place.world.get<game::projectile_component>(into_chest).get_stuck_in() == chest);
     CHECK(place.place_of(into_chest).z == Catch::Approx(ground.z - 5.5F).margin(0.5F));
 
-    const auto thing = place.drops().drop({-100.0F, ground.y + 20.0F, 150.0F}, place.thing("helmet_heavy_templar_1"));
+    const auto thing = place.ground().drop({-100.0F, ground.y + 20.0F, 150.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(2.0F);
     REQUIRE(place.body_of(thing).is_grounded());
     const float32 tall    = place.world.get<ecs::collider_component>(thing).get_body()->size.y;
@@ -2626,7 +2630,7 @@ TEST_CASE("the weight of the armour worn picks a roll or a dash", "[game][drops]
 TEST_CASE("an archer walking by lying arrows takes them without a key, a warrior does not", "[game][drops][arrows]") {
     field place;
     const float32 ground = place.floor_at(0.0F, 0.0F);
-    auto& drops          = place.drops();
+    auto& drops          = place.ground();
     const auto near_by   = drops.drop({24.0F, ground + 20.0F, 0.0F}, place.thing("arrows", 3));
     const auto far_off   = drops.drop({60.0F, ground + 20.0F, 0.0F}, place.thing("arrows", 2));
     place.run_for(1.0F);
@@ -2656,7 +2660,7 @@ TEST_CASE("an archer running at a lying arrow takes it before the body pushes it
     const float32 aside = GENERATE(0.0F, 6.0F, 10.0F, 13.0F, 16.0F, 19.0F, 26.0F);
     const float32 ahead = GENERATE(-80.0F, -83.0F, -87.0F);
     INFO("aside " << aside << " ahead " << ahead);
-    const auto arrow     = place.drops().drop({aside, ground + 20.0F, ahead}, place.thing("arrows"));
+    const auto arrow     = place.ground().drop({aside, ground + 20.0F, ahead}, place.thing("arrows"));
     place.run_for(1.0F);
     const vec3f lay = place.world.get<ecs::transform_component>(arrow).get_position();
 
@@ -2683,7 +2687,7 @@ TEST_CASE("arrows thrown out of the bag lie a moment before walking by takes the
     place.tick();
     const uint32 carried = place.count_of(hero, "arrows");
 
-    auto& drops        = place.drops();
+    auto& drops        = place.ground();
     const auto thrown  = drops.toss(hero, place.thing("arrows", 4));
     REQUIRE(place.world.get<game::dropped_component>(thrown).is_tossed());
     const float32 keep = drops.tuning().toss_keep_seconds;
@@ -2703,7 +2707,7 @@ TEST_CASE("an archer with a brain and an archer with a full bag leave lying arro
           "[game][drops][arrows]") {
     field place;
     const float32 ground = place.floor_at(0.0F, 0.0F);
-    const auto arrows    = place.drops().drop({4.0F, ground + 20.0F, 0.0F}, place.thing("arrows"));
+    const auto arrows    = place.ground().drop({4.0F, ground + 20.0F, 0.0F}, place.thing("arrows"));
     place.run_for(1.0F);
 
     auto& fighters      = place.world.system<game::fighter_system>();

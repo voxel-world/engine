@@ -304,7 +304,7 @@ auto apply_inventory_choice(
 ) -> outfit_system::outcome {
     using place = inventory_cell::place;
     auto& outfit = w.system<outfit_system>();
-    auto& drops  = w.system<drop_system>();
+    auto& chests = w.system<chest_system>();
     const inventory_cell& from = chosen.from;
     const inventory_cell& to   = chosen.to;
     const auto slot_of         = [](const inventory_cell& cell) { return static_cast<item_slot>(cell.index); };
@@ -313,12 +313,12 @@ auto apply_inventory_choice(
         case inventory_choice::kind::wear: return outfit.wear(fighter, chosen.bag_index);
         case inventory_choice::kind::take_off: return outfit.take_off(fighter, chosen.slot);
         case inventory_choice::kind::take:
-            if (drops.take(fighter, chest, chosen.from.index) == 0) {
+            if (chests.take(fighter, chest, chosen.from.index) == 0) {
                 return std::unexpected{wear_refusal::no_room};
             }
             return {};
         case inventory_choice::kind::store:
-            if (drops.store(fighter, chosen.from.index, chest) == 0) {
+            if (chests.store(fighter, chosen.from.index, chest) == 0) {
                 return std::unexpected{wear_refusal::no_room};
             }
             return {};
@@ -333,12 +333,12 @@ auto apply_inventory_choice(
                 }
                 gone = *stripped;
             } else if (from.where == place::chest) {
-                gone = drops.take_out(chest, from.index);
+                gone = chests.take_out(chest, from.index);
             } else if (from.where == place::pocket) {
                 gone = outfit.discard_pocket(fighter, from.index);
             }
             if (gone) {
-                static_cast<void>(drops.toss(fighter, *gone));
+                static_cast<void>(w.system<ground_item_system>().toss(fighter, *gone));
             }
             return {};
         }
@@ -360,23 +360,23 @@ auto apply_inventory_choice(
     } else if (from.where == place::worn && to.where == place::bag) {
         return outfit.take_off(fighter, slot_of(from), to.index);
     } else if (from.where == place::bag && to.where == place::chest) {
-        if (drops.store(fighter, from.index, chest, to.index) == 0) {
+        if (chests.store(fighter, from.index, chest, to.index) == 0) {
             return std::unexpected{wear_refusal::no_room};
         }
     } else if (from.where == place::worn && to.where == place::chest) {
-        if (drops.store(fighter, slot_of(from), chest, to.index) == 0) {
+        if (chests.store(fighter, slot_of(from), chest, to.index) == 0) {
             return std::unexpected{wear_refusal::no_room};
         }
     } else if (from.where == place::chest && to.where == place::bag) {
-        if (drops.take(fighter, chest, from.index, to.index) == 0) {
+        if (chests.take(fighter, chest, from.index, to.index) == 0) {
             return std::unexpected{wear_refusal::no_room};
         }
     } else if (from.where == place::chest && to.where == place::worn) {
-        if (drops.take(fighter, chest, from.index) == 0) {
+        if (chests.take(fighter, chest, from.index) == 0) {
             return std::unexpected{wear_refusal::no_room};
         }
     } else if (from.where == place::chest && to.where == place::chest) {
-        static_cast<void>(drops.shift(chest, from.index, to.index));
+        static_cast<void>(chests.shift(chest, from.index, to.index));
     } else if (from.where == place::bag && to.where == place::pocket) {
         return outfit.stow(fighter, from.index, to.index);
     } else if (from.where == place::pocket && to.where == place::bag) {

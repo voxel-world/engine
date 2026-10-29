@@ -36,7 +36,10 @@ auto install_systems(
     world.add_system<item_system>(ecs::tick_stage::before_engine, std::move(items), character);
     world.add_system<outfit_system>(ecs::tick_stage::before_engine);
     world.add_system<interaction_system>(ecs::tick_stage::before_engine);
-    world.add_system<drop_system>(ecs::tick_stage::before_engine, assets, std::move(loot));
+    world.add_system<ground_item_system>(ecs::tick_stage::before_engine, assets);
+    world.add_system<chest_system>(ecs::tick_stage::before_engine, assets);
+    world.add_system<loot_drop_system>(ecs::tick_stage::before_engine, std::move(loot));
+    world.add_system<arrow_recovery_system>(ecs::tick_stage::before_engine);
     world.add_system<body_push_system>(ecs::tick_stage::after_engine);
     world.add_system<strike_system>(ecs::tick_stage::after_engine);
     world.add_system<projectile_system>(ecs::tick_stage::after_engine);

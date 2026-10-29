@@ -20,6 +20,9 @@ target_sources(vw_game
             src/outfit/outfit.cppm
             src/interaction/interaction.cppm
             src/drops/drops.cppm
+            src/drops/ground.cppm
+            src/drops/chest.cppm
+            src/drops/loot_drop.cppm
             src/moves/moves.cppm
             src/moves/table.cppm
             src/moves/common.cppm
@@ -27,6 +30,7 @@ target_sources(vw_game
             src/moves/shield.cppm
             src/moves/bow.cppm
             src/moves/unarmed.cppm
+            src/moves/arrow_recovery.cppm
             src/combat/strike.cppm
             src/combat/rules.cppm
             src/combat/projectile.cppm
@@ -58,12 +62,15 @@ target_sources(vw_game
         src/loot/loot.cpp
         src/outfit/outfit.cpp
         src/interaction/interaction.cpp
-        src/drops/drops.cpp
+        src/drops/ground.cpp
+        src/drops/chest.cpp
+        src/drops/loot_drop.cpp
         src/moves/common.cpp
         src/moves/sword.cpp
         src/moves/shield.cpp
         src/moves/bow.cpp
         src/moves/unarmed.cpp
+        src/moves/arrow_recovery.cpp
         src/combat/strike.cpp
         src/combat/rules.cpp
         src/combat/projectile.cpp
