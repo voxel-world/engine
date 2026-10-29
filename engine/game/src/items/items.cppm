@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.ecs;
+import :combat.rules;
 import :dice;
 import :equipment;
 
@@ -109,20 +110,6 @@ struct item_rules final {
     std::array<vec2f, item_rarity_count> crit_range{};
 };
 
-struct character_rules final {
-    float32 base_health         = 20.0f;
-    float32 health_per_vitality = 10.0f;
-    float32 body_vitality       = 4.0f;
-    float32 base_crit           = 0.05f;
-    float32 crit_cap            = 0.35f;
-    float32 carry_capacity      = 40.0f;
-    float32 loaded_from         = 0.5f;
-    float32 loaded_pace         = 0.9f;
-    float32 overloaded_pace     = 0.6f;
-    float32 dash_weight         = 10.0f;
-    uint32 bag_slots            = 8;
-};
-
 inline constexpr std::array<std::string_view, held_kind_count> held_names{
     "none", "sword", "shield", "bow",
 };
@@ -166,10 +153,6 @@ public:
         return rules_;
     }
 
-    [[nodiscard]] auto character() const -> const character_rules& {
-        return character_;
-    }
-
     [[nodiscard]] auto highest_rarity(uint32 tier, item_rarity wanted) const -> item_rarity;
     [[nodiscard]] auto roll(
         uint32 kind_index, item_rarity wanted, dice& dice,
@@ -180,7 +163,6 @@ public:
 private:
     std::vector<item_template> kinds_;
     item_rules rules_;
-    character_rules character_;
     std::optional<uint32> arrow_kind_;
 };
 
@@ -188,7 +170,7 @@ class item_system final {
 public:
     static constexpr std::string_view system_name = "items";
 
-    item_system(ecs::world& w, item_catalog catalog);
+    item_system(ecs::world& w, item_catalog catalog, character_rules character);
 
     auto update(float32 delta_time) -> void;
 
@@ -196,8 +178,13 @@ public:
         return catalog_;
     }
 
+    [[nodiscard]] auto character() const -> const character_rules& {
+        return character_;
+    }
+
 private:
     item_catalog catalog_;
+    character_rules character_;
 };
 
 [[nodiscard]] auto name_of(item_slot slot) -> std::string_view;

@@ -1062,7 +1062,11 @@ auto on_remove(ecs::entity e) -> void;
 ### Числа из вещей
 
 `outfit_system::refresh` пересчитывает всё после каждой перемены. Числа правил —
-раздел `character` в `items.json`.
+`character_rules` из партиции `vw.game:combat.rules`, рядом с
+`combat_stats_component`; читает их `character_rules::load` из раздела
+`character` в `items.json`, а держит `item_system::character()`. Здоровье по
+Живучести считает `health_of(правила, Живучесть)` — одна формула для сумки и
+для проверки урона.
 
 | Что | Откуда |
 |---|---|

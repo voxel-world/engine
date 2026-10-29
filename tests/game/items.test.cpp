@@ -400,7 +400,10 @@ TEST_CASE("armour takes the attribute of its line four times in five, a weapon t
     CHECK(catalog.plain(*catalog.find("gloves_medium_1")).attribute == agility);
     CHECK(catalog.plain(*catalog.find("shield_1")).attribute == game::attribute_kind::strength);
 
-    CHECK(catalog.character().dash_weight == 10.0F);
+    const auto character = game::character_rules::load(std::string{VW_ASSET_DIR} + "/data/items.json");
+    REQUIRE(character.has_value());
+    CHECK(character->dash_weight == 10.0F);
+    CHECK(character->bag_slots == 8);
 }
 
 // см. docs/ENGINE.md#каталог-классов

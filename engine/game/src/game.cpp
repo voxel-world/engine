@@ -10,7 +10,7 @@ namespace vw::game {
 
 auto install_systems(
     ecs::world& world, asset::asset_storage& assets, item_catalog items, vfx_catalog effects, loot_catalog loot,
-    class_catalog classes
+    class_catalog classes, character_rules character
 ) -> void {
     world.add_system<dice_system>(ecs::tick_stage::before_engine);
     world.add_system<surface_placement_system>(ecs::tick_stage::before_engine);
@@ -33,7 +33,7 @@ auto install_systems(
     world.add_system<locomotion_system>(ecs::tick_stage::before_engine);
     world.add_system<equipment_system>(ecs::tick_stage::before_engine, assets);
     world.add_system<fighter_system>(ecs::tick_stage::before_engine, std::move(classes));
-    world.add_system<item_system>(ecs::tick_stage::before_engine, std::move(items));
+    world.add_system<item_system>(ecs::tick_stage::before_engine, std::move(items), character);
     world.add_system<outfit_system>(ecs::tick_stage::before_engine);
     world.add_system<interaction_system>(ecs::tick_stage::before_engine);
     world.add_system<drop_system>(ecs::tick_stage::before_engine, assets, std::move(loot));

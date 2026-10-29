@@ -36,7 +36,7 @@ export namespace vw::game {
 // см. docs/ENGINE.md#игра
 auto install_systems(
     ecs::world& world, asset::asset_storage& assets, item_catalog items = {}, vfx_catalog effects = {},
-    loot_catalog loot = {}, class_catalog classes = {}
+    loot_catalog loot = {}, class_catalog classes = {}, character_rules character = {}
 ) -> void;
 
 }  // namespace vw::game

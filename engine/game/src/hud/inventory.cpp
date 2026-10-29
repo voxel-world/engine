@@ -279,7 +279,7 @@ auto read_inventory(
     made.is_open  = true;
     made.load     = outfit->get_load();
     made.capacity = outfit->get_capacity();
-    made.loaded_from = items.character().loaded_from;
+    made.loaded_from = w.system<item_system>().character().loaded_from;
     made.pace     = outfit->get_pace();
     made.vitality = outfit->get_vitality();
     if (const auto* own = w.try_get<class_component>(fighter)) {

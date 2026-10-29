@@ -515,17 +515,37 @@ auto item_catalog::parse(
         return failure(root["items"], "the catalog holds no items");
     }
     made.arrow_kind_ = made.find(arrow_item);
+    return made;
+}
 
-    if (const auto character = read_character(root["character"], made.character_); !character) {
-        return std::unexpected{character.error()};
+auto character_rules::parse(
+    std::string_view text
+) -> std::expected<character_rules, std::string> {
+    const auto document = json::parse(text);
+    if (!document) {
+        return std::unexpected{json::describe(document.error())};
+    }
+    character_rules made;
+    if (const auto read = read_character(json::cursor{*document}["character"], made); !read) {
+        return std::unexpected{read.error()};
     }
     return made;
 }
 
+auto character_rules::load(
+    const std::filesystem::path& file
+) -> std::expected<character_rules, std::string> {
+    const auto text = read_text_file(file);
+    if (!text) {
+        return std::unexpected{std::format("cannot open {}", file.generic_string())};
+    }
+    return parse(*text);
+}
+
 item_system::item_system(
-    ecs::world&, item_catalog catalog
+    ecs::world&, item_catalog catalog, character_rules character
 )
-    : catalog_{std::move(catalog)} {}
+    : catalog_{std::move(catalog)}, character_{character} {}
 
 auto item_system::update(
     float32

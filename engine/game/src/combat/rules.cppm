@@ -14,9 +14,6 @@ export namespace vw::game {
 class combat_system;
 
 struct combat_rules final {
-    float32 body_health         = 20.0f;
-    float32 health_per_vitality = 10.0f;
-    float32 body_vitality       = 4.0f;
     float32 armor_constant      = 60.0f;
     float32 tier_growth         = 1.6f;
     float32 damage_spread       = 0.05f;
@@ -32,6 +29,25 @@ struct combat_rules final {
     float32 parry_window_seconds      = 0.2f;
     float32 parry_rearm_seconds       = 0.5f;
     float32 parry_stun_seconds        = 0.8f;
+};
+
+// см. docs/ENGINE.md#числа-из-вещей
+struct character_rules final {
+    float32 base_health         = 20.0f;
+    float32 health_per_vitality = 10.0f;
+    float32 body_vitality       = 4.0f;
+    float32 base_crit           = 0.05f;
+    float32 crit_cap            = 0.35f;
+    float32 carry_capacity      = 40.0f;
+    float32 loaded_from         = 0.5f;
+    float32 loaded_pace         = 0.9f;
+    float32 overloaded_pace     = 0.6f;
+    float32 dash_weight         = 10.0f;
+    uint32 bag_slots            = 8;
+
+    [[nodiscard]] static auto parse(std::string_view text) -> std::expected<character_rules, std::string>;
+    [[nodiscard]] static auto load(const std::filesystem::path& file)
+        -> std::expected<character_rules, std::string>;
 };
 
 struct attack_numbers final {
@@ -50,7 +66,7 @@ struct defense_numbers final {
     float32 block_threshold = 0.0f;
 };
 
-[[nodiscard]] auto health_of(const combat_rules& rules, float32 vitality) -> float32;
+[[nodiscard]] auto health_of(const character_rules& rules, float32 vitality) -> float32;
 [[nodiscard]] auto armor_reduction(const combat_rules& rules, float32 armor, uint32 attacker_tier)
     -> float32;
 [[nodiscard]] auto outgoing_damage(const combat_rules& rules, const attack_numbers& attack)

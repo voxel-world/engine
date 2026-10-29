@@ -810,8 +810,9 @@ TEST_CASE("the damage formula agrees with the balance calculator on every stored
     }
     REQUIRE(checked > 1000);
 
-    REQUIRE(game::health_of(rules, 0.0F) == 60.0F);
-    REQUIRE(game::health_of(rules, 4.0F) == 100.0F);
+    const game::character_rules body;
+    REQUIRE(game::health_of(body, body.body_vitality) == 60.0F);
+    REQUIRE(game::health_of(body, body.body_vitality + 4.0F) == 100.0F);
     REQUIRE(game::zone_multiplier(rules, game::body_zone::head) == 1.5F);
     REQUIRE(game::zone_multiplier(rules, game::body_zone::limb) == 0.75F);
 }

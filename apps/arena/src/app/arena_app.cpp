@@ -83,13 +83,18 @@ arena_app::arena_app(
     if (!classes) {
         log::warn("the class catalog is refused: {}", classes.error());
     }
+    auto character = game::character_rules::load("assets/data/items.json");
+    if (!character) {
+        log::warn("the character rules are refused: {}", character.error());
+    }
     auto loot = game::loot_catalog::load("assets/data/loot.json", items, classes ? *classes : game::class_catalog{});
     if (!loot) {
         log::warn("the loot rules are refused: {}", loot.error());
     }
     game::install_systems(
         world, assets_, std::move(items), effects ? std::move(*effects) : game::vfx_catalog{},
-        loot ? std::move(*loot) : game::loot_catalog{}, classes ? std::move(*classes) : game::class_catalog{}
+        loot ? std::move(*loot) : game::loot_catalog{}, classes ? std::move(*classes) : game::class_catalog{},
+        character.value_or(game::character_rules{})
     );
     world.system<game::dice_system>().set_seed(arena_seed);
     log::info("the arena rolls its dice from seed {:#x}", arena_seed);

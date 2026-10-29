@@ -7,8 +7,8 @@ import vw.world;
 
 namespace vw::game {
 
-auto health_of(const combat_rules& rules, float32 vitality) -> float32 {
-    return rules.body_health + rules.health_per_vitality * (rules.body_vitality + vitality);
+auto health_of(const character_rules& rules, float32 vitality) -> float32 {
+    return rules.base_health + rules.health_per_vitality * vitality;
 }
 
 auto armor_reduction(const combat_rules& rules, float32 armor, uint32 attacker_tier) -> float32 {

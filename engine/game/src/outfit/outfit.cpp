@@ -81,7 +81,9 @@ auto outfit_system::slots_with_(
     const std::optional<item>& pack
 ) const -> std::size_t {
     const std::size_t added = pack ? items_().kind(pack->kind).capacity : 0;
-    return std::min<std::size_t>(items_().character().bag_slots + added, inventory_component::most_slots);
+    return std::min<std::size_t>(
+        world_->system<item_system>().character().bag_slots + added, inventory_component::most_slots
+    );
 }
 
 auto outfit_system::shrink_(
@@ -748,7 +750,7 @@ auto outfit_system::refresh(
     if (outfit == nullptr) {
         return;
     }
-    const character_rules& rules = items_().character();
+    const character_rules& rules = world_->system<item_system>().character();
     const auto worn = [&](item_slot slot) -> const std::optional<item>& {
         return outfit->worn_[std::to_underlying(slot)];
     };
@@ -809,7 +811,7 @@ auto outfit_system::refresh(
         stats->tier           = weapon ? items_().kind(weapon->kind).tier : 1;
     }
     world_->system<combat_system>().resize(
-        fighter, static_cast<int32>(std::lround(rules.base_health + (rules.health_per_vitality * vitality)))
+        fighter, static_cast<int32>(std::lround(health_of(rules, vitality)))
     );
 
     const float32 capacity = gear.carry_capacity > 0.0f ? gear.carry_capacity
