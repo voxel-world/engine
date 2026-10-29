@@ -42,16 +42,51 @@ auto roll_lift(const dodge_tuning& tuning, float32 seconds_into_roll) -> float32
 }
 
 auto dodge_travel_seconds(const dodge_tuning& tuning, dodge_kind kind) -> float32 {
-    return kind == dodge_kind::roll ? tuning.roll_seconds : tuning.dash_seconds;
+    switch (kind) {
+        case dodge_kind::roll:
+            return tuning.roll_seconds;
+        case dodge_kind::dash:
+            return tuning.dash_seconds;
+        case dodge_kind::backstep:
+            break;
+    }
+    return std::max(tuning.backstep_seconds, math::epsilon);
+}
+
+auto dodge_distance(const dodge_tuning& tuning, dodge_kind kind) -> float32 {
+    switch (kind) {
+        case dodge_kind::roll:
+            return tuning.roll_distance;
+        case dodge_kind::dash:
+            return tuning.dash_distance;
+        case dodge_kind::backstep:
+            break;
+    }
+    return tuning.backstep_distance;
 }
 
 auto dodge_total_seconds(const dodge_tuning& tuning, dodge_kind kind) -> float32 {
-    return kind == dodge_kind::roll ? tuning.roll_seconds + tuning.roll_recovery_seconds
-                                    : tuning.dash_seconds + tuning.dash_recovery_seconds;
+    switch (kind) {
+        case dodge_kind::roll:
+            return tuning.roll_seconds + tuning.roll_recovery_seconds;
+        case dodge_kind::dash:
+            return tuning.dash_seconds + tuning.dash_recovery_seconds;
+        case dodge_kind::backstep:
+            break;
+    }
+    return dodge_travel_seconds(tuning, kind);
 }
 
 auto dodge_trigger(dodge_kind kind) -> std::string_view {
-    return kind == dodge_kind::roll ? "dodge_roll" : "dodge_dash";
+    switch (kind) {
+        case dodge_kind::roll:
+            return "dodge_roll";
+        case dodge_kind::dash:
+            return "dodge_dash";
+        case dodge_kind::backstep:
+            break;
+    }
+    return "backstep";
 }
 
 }  // namespace
@@ -90,6 +125,84 @@ auto dodge_system::change(
     if (auto* state = world_->try_get<dodge_component>(fighter)) {
         state->own_ = own;
     }
+}
+
+// см. docs/ENGINE.md#отскок
+auto dodge_system::start(
+    ecs::entity fighter, dodge_kind kind, const vec3f& facing
+) -> bool {
+    auto* state  = world_->try_get<dodge_component>(fighter);
+    auto* orders = world_->try_get<body_orders_component>(fighter);
+    if (state == nullptr || orders == nullptr) {
+        return false;
+    }
+    state->kind_         = kind;
+    state->facing_       = kind == dodge_kind::backstep ? facing * -1.0f : facing;
+    state->dodging_      = true;
+    state->started_      = true;
+    state->ended_        = false;
+    state->invulnerable_ = false;
+    state->elapsed_      = 0.0f;
+    state->roll_height_  = 0.0f;
+    auto machines        = world_->system<ecs::animation_fsm_system>().modify(fighter);
+    machines.fire_trigger(dodge_trigger(kind));
+    if (kind != dodge_kind::backstep) {
+        machines.fire_trigger("dodge");
+    }
+    move_(*state, *orders, ecs::world::tick_seconds);
+    return true;
+}
+
+auto dodge_system::move_(
+    dodge_component& state, body_orders_component& orders, float32 delta_time
+) -> void {
+    const float32 before = state.elapsed_;
+    if (state.dodging_) {
+        auto drive = dash_drive(
+            state.facing_, dodge_distance(tuning_, state.kind_), dodge_travel_seconds(tuning_, state.kind_),
+            state.elapsed_, delta_time, world_->system<body_drive_system>().tuning(), drive_rank::dodge
+        );
+        if (state.kind_ == dodge_kind::backstep) {
+            drive.facing = state.facing_ * -1.0f;
+        }
+        orders.offer_drive(drive);
+
+        state.elapsed_ += delta_time;
+        state.ended_        = state.elapsed_ >= dodge_total_seconds(tuning_, state.kind_);
+        state.invulnerable_ = state.invulnerable_ && !state.ended_;
+    }
+
+    if (state.is_rolling()) {
+        const float32 angle = roll_turn_radians(tuning_, state.elapsed_);
+        const float32 half  = angle * 0.5f;
+        const quat turn{std::sin(half), 0.0f, 0.0f, std::cos(half)};
+        const vec3f pivot{0.0f, tuning_.roll_pivot_height, 0.0f};
+        const vec3f swung = pivot - turned(turn, pivot);
+        const float32 ticks_in = state.elapsed_ / ecs::world::tick_seconds;
+        const float32 rest_on_ground = -(swung.y + floor_at(tuning_.roll_floor, ticks_in));
+        const float32 target = rest_on_ground + roll_lift(tuning_, state.elapsed_);
+        state.roll_height_ += (target - state.roll_height_) *
+            roll_height_follow(tuning_, target > state.roll_height_, delta_time);
+        orders.tumble        = turn;
+        orders.tumble_offset = swung;
+    } else if (state.is_dodging() && state.kind_ == dodge_kind::backstep) {
+        const float32 rolled = math::clamp(before / dodge_travel_seconds(tuning_, state.kind_), 0.0f, 1.0f);
+        const float32 half   = -std::numbers::pi_v<float32> * 1.5f * (rolled - rolled * rolled * rolled / 3.0f);
+        const quat turn{std::sin(half), 0.0f, 0.0f, std::cos(half)};
+        const vec3f pivot{0.0f, tuning_.backstep_pivot_height, 0.0f};
+        const vec3f swung    = pivot - turned(turn, pivot);
+        const auto steps     = static_cast<float32>(tuning_.backstep_floor.size() - 1);
+        orders.tumble        = turn;
+        orders.tumble_offset = swung;
+        state.roll_height_   = 0.0f;
+        orders.lift          = -(swung.y + floor_at(tuning_.backstep_floor, rolled * steps)) +
+            tuning_.backstep_hop_height * std::sin(std::numbers::pi_v<float32> * rolled);
+        return;
+    } else {
+        state.roll_height_ -= state.roll_height_ *
+            roll_height_follow(tuning_, state.roll_height_ < 0.0f, delta_time);
+    }
+    orders.lift = state.roll_height_;
 }
 
 // см. docs/ENGINE.md#слои-бойца
@@ -164,40 +277,8 @@ auto dodge_system::update(
                 machines.modify(ent).fire_trigger("dodge");
             }
 
-            auto& orders = world_->get<body_orders_component>(ent);
-            if (state.dodging_) {
-                const bool rolls = state.kind_ == dodge_kind::roll;
-                orders.offer_drive(dash_drive(
-                    state.facing_, rolls ? tuning_.roll_distance : tuning_.dash_distance,
-                    dodge_travel_seconds(tuning_, state.kind_), state.elapsed_, delta_time, bodies.tuning(),
-                    drive_rank::dodge
-                ));
-
-                state.elapsed_ += delta_time;
-                state.ended_        = state.elapsed_ >= dodge_total_seconds(tuning_, state.kind_);
-                state.invulnerable_ = state.invulnerable_ && !state.ended_;
-            }
-
             age_input_buffer(state.buffered_, delta_time);
-
-            if (state.is_rolling()) {
-                const float32 angle = roll_turn_radians(tuning_, state.elapsed_);
-                const float32 half  = angle * 0.5f;
-                const quat turn{std::sin(half), 0.0f, 0.0f, std::cos(half)};
-                const vec3f pivot{0.0f, tuning_.roll_pivot_height, 0.0f};
-                const vec3f swung = pivot - turned(turn, pivot);
-                const float32 ticks_in = state.elapsed_ / ecs::world::tick_seconds;
-                const float32 rest_on_ground = -(swung.y + floor_at(tuning_.roll_floor, ticks_in));
-                const float32 target = rest_on_ground + roll_lift(tuning_, state.elapsed_);
-                state.roll_height_ += (target - state.roll_height_) *
-                    roll_height_follow(tuning_, target > state.roll_height_, delta_time);
-                orders.tumble        = turn;
-                orders.tumble_offset = swung;
-            } else {
-                state.roll_height_ -= state.roll_height_ *
-                    roll_height_follow(tuning_, state.roll_height_ < 0.0f, delta_time);
-            }
-            orders.lift = state.roll_height_;
+            move_(state, world_->get<body_orders_component>(ent), delta_time);
         }
     );
 }

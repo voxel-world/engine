@@ -279,7 +279,7 @@ TEST_CASE("the backstep keeps the body at the ground and lifts it no higher than
     INFO(lowest << " .. " << highest);
     CHECK(lowest > -1.5F);
     CHECK(lowest < 0.5F);
-    CHECK(highest < a.world.system<game::bow_moves_system>().tuning().backstep_hop_height + 1.0F);
+    CHECK(highest < a.world.system<game::dodge_system>().tuning().backstep_hop_height + 1.0F);
 }
 
 TEST_CASE("the bow and the sword with the shield take each other's place", "[game][bow]") {

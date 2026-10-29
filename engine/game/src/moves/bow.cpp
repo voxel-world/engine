@@ -317,7 +317,8 @@ auto bow_moves_system::cast_(
         state.backstep_facing_ = heading_of(frame).forward;
         world_->system<effects_system>().start(
             ent, effect_kind::untouchable,
-            tuning_.backstep_windup_seconds + tuning_.backstep_seconds, effect_source::ability
+            tuning_.backstep_windup_seconds + world_->system<dodge_system>().tuning().backstep_seconds,
+            effect_source::ability
         );
     }
 
@@ -355,39 +356,15 @@ auto bow_moves_system::cast_(
             case bow_ability::backstep:
                 ++state.backstep_count_;
                 chores_.push_back({ent, bow_chore::backstep});
-                machines.modify(ent).fire_trigger("backstep");
+                world_->system<dodge_system>().start(ent, dodge_kind::backstep, state.backstep_facing_);
                 break;
             case bow_ability::none:
                 break;
         }
     }
 
-    const float32 into_roll = state.ability_seconds_ - windup;
-    if (state.ability_ == bow_ability::backstep && state.ability_fired_ &&
-        into_roll < tuning_.backstep_seconds) {
-        const float32 seconds = std::max(tuning_.backstep_seconds, math::epsilon);
-        orders.committed      = true;
-        body_drive back       = dash_drive(
-            state.backstep_facing_ * -1.0f, tuning_.backstep_distance, seconds, into_roll, delta_time,
-            world_->system<body_drive_system>().tuning(), drive_rank::rush
-        );
-        back.facing = state.backstep_facing_;
-        orders.offer_drive(back);
-
-        const float32 rolled = math::clamp(into_roll / seconds, 0.0f, 1.0f);
-        const float32 half   = -std::numbers::pi_v<float32> * 1.5f * (rolled - rolled * rolled * rolled / 3.0f);
-        const quat turn{std::sin(half), 0.0f, 0.0f, std::cos(half)};
-        const vec3f pivot{0.0f, tuning_.backstep_pivot_height, 0.0f};
-        const vec3f swung    = pivot - turned(turn, pivot);
-        orders.tumble        = turn;
-        orders.tumble_offset = swung;
-        const auto steps     = static_cast<float32>(tuning_.backstep_floor.size() - 1);
-        orders.lift          = -(swung.y + floor_at(tuning_.backstep_floor, rolled * steps)) +
-            tuning_.backstep_hop_height * std::sin(std::numbers::pi_v<float32> * rolled);
-    }
-
     const float32 whole = state.ability_ == bow_ability::backstep
-        ? windup + tuning_.backstep_seconds + tuning_.backstep_recovery_seconds
+        ? windup + world_->system<dodge_system>().tuning().backstep_seconds + tuning_.backstep_recovery_seconds
         : std::max(tuning_.ability_seconds, windup);
     if (state.ability_seconds_ >= whole) {
         state.ability_ = bow_ability::none;

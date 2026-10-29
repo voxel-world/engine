@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
+import :humanoid.body;
 
 export namespace vw::game {
 
@@ -13,6 +14,7 @@ class dodge_system;
 enum class dodge_kind : uint8 {
     roll,
     dash,
+    backstep,
 };
 
 struct dodge_tuning final {
@@ -39,6 +41,18 @@ struct dodge_tuning final {
     float32 dash_distance            = 75.0f;
     float32 dash_seconds             = 0.25f;
     float32 dash_recovery_seconds    = 0.05f;
+    float32 backstep_distance        = 150.0f;
+    float32 backstep_seconds         = 0.6f;
+    float32 backstep_pivot_height    = 13.0f;
+    float32 backstep_hop_height      = 6.0f;
+    // см. docs/ENGINE.md#высота-переката
+    std::array<float32, 37> backstep_floor{
+        0.00f, -2.62f, -4.22f, -4.65f, -5.18f, -5.95f, -7.08f, -10.47f,
+        -14.46f, -19.69f, -23.70f, -26.33f, -27.51f, -27.26f, -26.09f, -25.42f,
+        -23.73f, -21.03f, -17.97f, -16.07f, -13.95f, -11.48f, -8.94f, -7.14f,
+        -6.10f, -5.01f, -3.91f, -2.85f, -1.86f, -0.95f, -0.15f, 0.53f,
+        0.99f, 1.16f, 1.04f, 0.71f, 0.42f,
+    };
 };
 
 [[nodiscard]] auto floor_at(std::span<const float32> floor, float32 position) -> float32;
@@ -106,6 +120,7 @@ public:
 
     auto grant(ecs::entity fighter, std::optional<dodge_kind> own = std::nullopt) -> void;
     auto change(ecs::entity fighter, dodge_kind own) -> void;
+    auto start(ecs::entity fighter, dodge_kind kind, const vec3f& facing) -> bool;
 
     [[nodiscard]] auto tuning() -> dodge_tuning& {
         return tuning_;
@@ -116,6 +131,8 @@ public:
     }
 
 private:
+    auto move_(dodge_component& state, body_orders_component& orders, float32 delta_time) -> void;
+
     ecs::world* world_;
     dodge_tuning tuning_;
 };
