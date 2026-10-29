@@ -11,7 +11,28 @@ constexpr log::log_category animation_system_lc{"animation_system"};
 }  // namespace detail
 
 animation_system::animation_system(world& w)
-    : world_(&w) {}
+    : world_(&w) {
+    w.registry().watch<animation_player_component>();
+}
+
+template <typename C>
+    requires std::same_as<C, animation_player_component>
+auto animation_system::on_add(
+    entity e
+) -> void {
+    world_->registry().add(e, animation_events_component{});
+}
+
+template <typename C>
+    requires std::same_as<C, animation_player_component>
+auto animation_system::on_remove(
+    entity e
+) -> void {
+    world_->registry().remove<animation_events_component>(e);
+}
+
+template void animation_system::on_add<animation_player_component>(entity);
+template void animation_system::on_remove<animation_player_component>(entity);
 
 auto animation_system::get_target_fps() const -> float32 {
     return 1.0f / target_frame_time_;
@@ -27,6 +48,15 @@ auto animation_system::update(
     float32 delta_time
 ) -> void {
     clear_fired_events_();
+
+    auto& requests = world_->registry();
+    for (const entity ent : requests.requested<animation_player_component>()) {
+        const auto* playing = requests.try_get<animation_player_component>(ent);
+        if (playing != nullptr && playing->is_any_playing()) {
+            add_active_entity(ent);
+        }
+    }
+    requests.clear_requested<animation_player_component>();
 
     accumulated_delta_time_ += delta_time;
 
@@ -54,7 +84,7 @@ auto animation_system::update(
 
         // см. docs/ENGINE.md#тик-и-кадр
         for (uint32 step = 0; step < steps; ++step) {
-            advance_layers(ent, anim_comp, target_frame_time_ * anim_comp.time_scale_);
+            advance_layers(ent, anim_comp, target_frame_time_ * std::max(anim_comp.time_scale, 0.0f));
             if (!anim_comp.is_any_playing()) {
                 break;
             }
@@ -116,7 +146,7 @@ auto animation_system::collect_target_list_(
 
         if (reg.has<animation_target_component>(current)) {
             const auto& target_comp = reg.get<animation_target_component>(current);
-            targets.emplace_back(target_comp.get_name(), current);
+            targets.emplace_back(target_comp.name, current);
         }
 
         if (reg.has<hierarchy_component>(current)) {
@@ -158,7 +188,7 @@ auto animation_system::check_clip(
 
     auto& reg = world_->registry();
     if (reg.has<rig_component>(root_ent)) {
-        report.rig = reg.get<rig_component>(root_ent).get_name();
+        report.rig = reg.get<rig_component>(root_ent).name;
     }
 
     const auto targets = collect_target_map_(root_ent);
@@ -188,7 +218,7 @@ auto animation_system::warn_unknown_targets_(
     auto& warned       = warned_targets_[root_ent];
 
     for (std::size_t i = 0; i < player.layer_count(); ++i) {
-        const auto& clip = player.get_layer(i).clip;
+        const auto& clip = player.layer(i).clip;
         if (!clip) {
             continue;
         }
@@ -299,8 +329,8 @@ auto animation_system::update_layer_time(
 auto animation_system::clear_fired_events_() -> void {
     auto& reg = world_->registry();
     for (const entity ent : entities_with_fired_events_) {
-        if (auto* playing = reg.try_get<animation_player_component>(ent)) {
-            playing->fired_events_.clear();
+        if (auto* events = reg.try_get<animation_events_component>(ent)) {
+            events->fired.clear();
         }
     }
     entities_with_fired_events_.clear();
@@ -313,13 +343,14 @@ auto animation_system::collect_fired_events_(
         return;
     }
 
-    if (anim_comp.fired_events_.empty()) {
+    auto& fired = world_->registry().get<animation_events_component>(ent).fired;
+    if (fired.empty()) {
         entities_with_fired_events_.push_back(ent);
     }
 
-    const auto& clip_name = anim_comp.layers_[layer_index].clip->get_name();
+    const auto& clip_name = anim_comp.layers[layer_index].clip->get_name();
     for (const auto* event : crossed_events_) {
-        anim_comp.fired_events_.push_back({
+        fired.push_back({
             .layer   = layer_index,
             .clip    = clip_name,
             .name    = event->name,
@@ -470,9 +501,9 @@ auto animation_system::compute_track_transform(
 auto animation_system::advance_layers(
     entity ent, animation_player_component& anim_comp, float32 delta_time
 ) -> void {
-    for (std::size_t i = 0; i < anim_comp.layers_.size(); ++i) {
+    for (std::size_t i = 0; i < anim_comp.layers.size(); ++i) {
         crossed_events_.clear();
-        process_layer(anim_comp.layers_[i], delta_time, i == 0);
+        process_layer(anim_comp.layers[i], delta_time, i == 0);
         collect_fired_events_(ent, anim_comp, i);
     }
 }
@@ -498,7 +529,7 @@ auto animation_system::apply_animation(
         }
 
         const auto* comp = reg.try_get<animation_target_component>(target);
-        return comp != nullptr ? comp->get_rest_transform() : transform{};
+        return comp != nullptr ? comp->rest : transform{};
     };
 
     auto& final_transforms = final_transforms_;
@@ -529,8 +560,8 @@ auto animation_system::apply_animation(
         final_transforms.emplace_back(target, value);
     };
 
-    if (!anim_comp.layers_.empty()) {
-        const auto& base = anim_comp.layers_[0];
+    if (!anim_comp.layers.empty()) {
+        const auto& base = anim_comp.layers[0];
         if (base.clip) {
             const clip_binding& bound = bind_(root_ent, base, *target_map);
             const auto& tracks        = base.clip->get_tracks();
@@ -586,8 +617,8 @@ auto animation_system::apply_animation(
         }
     }
 
-    for (std::size_t i = 1; i < anim_comp.layers_.size(); ++i) {
-        const auto& layer = anim_comp.layers_[i];
+    for (std::size_t i = 1; i < anim_comp.layers.size(); ++i) {
+        const auto& layer = anim_comp.layers[i];
         if (!layer.clip || layer.fade_influence <= 0.0f) {
             continue;
         }
@@ -625,8 +656,8 @@ auto animation_system::apply_animation(
             add_slot(target, rest_of(target));
         }
         auto& adjusted = *slot_of(target);
-        adjusted.set_rotation(math::normalize(adjusted.get_rotation() * adjustment->get_rotation()));
-        adjusted.set_position(adjusted.get_position() + adjustment->get_translation());
+        adjusted.set_rotation(math::normalize(adjusted.get_rotation() * adjustment->rotation));
+        adjusted.set_position(adjusted.get_position() + adjustment->translation);
     }
 
     auto& transform_sys = world_->system<transform_system>();
@@ -640,196 +671,30 @@ auto animation_system::apply_animation(
     }
 }
 
-animation_system::player_modifier::player_modifier(
-    animation_system* system, entity ent, animation_player_component* component
-)
-    : system_(system), entity_(ent), component_(component) {}
-
-animation_system::adjustment_modifier::adjustment_modifier(
-    pose_adjustment_component* component
-)
-    : component_(component) {}
-
-auto animation_system::adjustment_modifier::set_rotation(
-    const quat& rotation
-) const -> const adjustment_modifier& {
-    component_->rotation_ = rotation;
-    return *this;
-}
-
-auto animation_system::adjustment_modifier::set_translation(
-    const vec3f& translation
-) const -> const adjustment_modifier& {
-    component_->translation_ = translation;
-    return *this;
-}
-
-auto animation_system::modify_adjustment(
-    entity ent
-) -> adjustment_modifier {
-    if (!world_->has<pose_adjustment_component>(ent)) {
-        world_->modify(ent).with<pose_adjustment_component>();
+auto animation_system::blend_to(
+    entity root, std::size_t index, std::shared_ptr<asset::animation_clip> clip, std::optional<asset::transition> t
+) -> void {
+    auto* player = world_->registry().try_get<animation_player_component>(root);
+    if (player == nullptr) {
+        return;
     }
-    return adjustment_modifier(&world_->registry().get<pose_adjustment_component>(ent));
-}
+    auto& layer = player->layer(index);
+    asset::transition trans = t.value_or(layer.blend_transition);
 
-auto animation_system::modify_player(
-    entity ent
-) -> player_modifier {
-    auto& comp = world_->registry().get<animation_player_component>(ent);
-    return player_modifier(this, ent, &comp);
-}
-
-auto animation_system::player_modifier::add_layer(
-    std::size_t index
-) const -> void {
-    if (index >= component_->layers_.size()) {
-        component_->layers_.resize(index + 1);
-    }
-}
-
-auto animation_system::player_modifier::layer(
-    std::size_t index
-) -> layer_modifier {
-    add_layer(index);
-    return layer_modifier(system_, entity_, &component_->layers_[index]);
-}
-
-auto animation_system::player_modifier::apply_pose() const -> void {
-    if (!system_->get_cached_target_map(entity_)) {
-        system_->build_and_cache_target_map(entity_);
-    }
-    system_->apply_animation(entity_, *component_);
-}
-
-auto animation_system::player_modifier::rebuild_target_map() const -> void {
-    system_->build_and_cache_target_map(entity_);
-}
-
-auto animation_system::player_modifier::set_time_scale(
-    float32 scale
-) const -> void {
-    component_->time_scale_ = std::max(scale, 0.0f);
-}
-
-animation_system::layer_modifier::layer_modifier(
-    animation_system* system, entity ent, asset::animation_layer* layer
-)
-    : system_(system), entity_(ent), layer_(layer) {}
-
-auto animation_system::layer_modifier::play() const -> void {
-    if (layer_->state != asset::animation_state::playing) {
-        layer_->state          = asset::animation_state::playing;
-        layer_->time           = 0.0f;
-        layer_->direction      = 1.0f;
-        layer_->fade_influence = 1.0f;
-        layer_->fade_is_out    = false;
-        layer_->fade_elapsed   = 0.0f;
-
-        system_->add_active_entity(entity_);
-    }
-}
-
-auto animation_system::layer_modifier::play(
-    const asset::transition& fade_in, float32 from_influence
-) const -> void {
-    const bool fading_out = layer_->state == asset::animation_state::playing && layer_->fade_is_out;
-
-    layer_->fade_in        = fade_in;
-    layer_->fade_influence = fading_out ? layer_->fade_influence : from_influence;
-    layer_->fade_elapsed   = fade_in.duration * layer_->fade_influence;
-    layer_->fade_is_out    = false;
-
-    if (layer_->state != asset::animation_state::playing) {
-        layer_->state     = asset::animation_state::playing;
-        layer_->time      = 0.0f;
-        layer_->direction = 1.0f;
-
-        system_->add_active_entity(entity_);
-    }
-}
-
-auto animation_system::layer_modifier::pause() const -> void {
-    if (layer_->state == asset::animation_state::playing) {
-        layer_->state = asset::animation_state::paused;
-    }
-}
-
-auto animation_system::layer_modifier::stop() const -> void {
-    layer_->state          = asset::animation_state::stopped;
-    layer_->time           = 0.0f;
-    layer_->fade_influence = 0.0f;
-    layer_->fade_is_out    = false;
-}
-
-auto animation_system::layer_modifier::clear() const -> void {
-    *layer_ = asset::animation_layer{};
-}
-
-auto animation_system::layer_modifier::stop(
-    const asset::transition& fade_out
-) const -> void {
-    layer_->fade_out     = fade_out;
-    layer_->fade_is_out  = true;
-    layer_->fade_elapsed = 0.0f;
-}
-
-auto animation_system::layer_modifier::resume() const -> void {
-    if (layer_->state == asset::animation_state::paused) {
-        layer_->state = asset::animation_state::playing;
-        system_->add_active_entity(entity_);
-    }
-}
-
-auto animation_system::layer_modifier::set_time(
-    float32 time
-) const -> void {
-    layer_->time = time;
-}
-
-auto animation_system::layer_modifier::set_playback_speed(
-    float32 speed
-) const -> void {
-    layer_->playback_speed = speed;
-}
-
-auto animation_system::layer_modifier::set_loop_mode(
-    asset::animation_loop_mode mode
-) const -> void {
-    layer_->loop_mode = mode;
-}
-
-auto animation_system::layer_modifier::set_fade_in(
-    const asset::transition& t
-) const -> void {
-    layer_->fade_in = t;
-}
-
-auto animation_system::layer_modifier::set_fade_out(
-    const asset::transition& t
-) const -> void {
-    layer_->fade_out = t;
-}
-
-auto animation_system::layer_modifier::blend_to(
-    std::shared_ptr<asset::animation_clip> clip, std::optional<asset::transition> t
-) const -> void {
-    asset::transition trans = t.value_or(layer_->blend_transition);
-
-    if (trans.duration > 0.0f && layer_->clip) {
-        if (layer_->blend_transition.duration > 0.0f && layer_->clip) {
+    if (trans.duration > 0.0f && layer.clip) {
+        if (layer.blend_transition.duration > 0.0f && layer.clip) {
             float32 bf =
-                math::clamp(layer_->blend_elapsed / layer_->blend_transition.duration, 0.0f, 1.0f);
+                math::clamp(layer.blend_elapsed / layer.blend_transition.duration, 0.0f, 1.0f);
             bf = math::apply_easing_bezier(
                 bf,
-                layer_->blend_transition.interp,
-                layer_->blend_transition.tangent_in,
-                layer_->blend_transition.tangent_out
+                layer.blend_transition.interp,
+                layer.blend_transition.tangent_in,
+                layer.blend_transition.tangent_out
             );
 
-            const auto* target_map = system_->get_cached_target_map(entity_);
+            const auto* target_map = get_cached_target_map(root);
 
-            auto& reg = system_->world_->registry();
+            auto& reg = world_->registry();
             auto get_rest = [&](const std::string& name) -> transform {
                 if (!target_map) {
                     return {};
@@ -838,17 +703,17 @@ auto animation_system::layer_modifier::blend_to(
                 if (it != target_map->end() &&
                     reg.has<animation_target_component>(it->second)) {
                     return reg.get<animation_target_component>(it->second)
-                        .get_rest_transform();
+                        .rest;
                 }
                 return {};
             };
 
-            auto old_snapshot = std::move(layer_->blend_snapshot);
-            layer_->blend_snapshot.clear();
+            auto old_snapshot = std::move(layer.blend_snapshot);
+            layer.blend_snapshot.clear();
 
-            for (const auto& track : layer_->clip->get_tracks()) {
+            for (const auto& track : layer.clip->get_tracks()) {
                 const auto& name = track.get_target_name();
-                auto cur_result  = track.get_transform(layer_->time);
+                auto cur_result  = track.get_transform(layer.time);
                 if (!cur_result) {
                     continue;
                 }
@@ -859,10 +724,10 @@ auto animation_system::layer_modifier::blend_to(
                 auto snapshot_it = old_snapshot.find(name);
                 if (snapshot_it != old_snapshot.end()) {
                     blended = math::lerp(snapshot_it->second, blended, bf);
-                } else if (layer_->blend_prev_clip) {
-                    auto* prev_track = layer_->blend_prev_clip->get_track(name);
+                } else if (layer.blend_prev_clip) {
+                    auto* prev_track = layer.blend_prev_clip->get_track(name);
                     if (prev_track) {
-                        auto prev_result = prev_track->get_transform(layer_->blend_prev_time);
+                        auto prev_result = prev_track->get_transform(layer.blend_prev_time);
                         if (prev_result) {
                             transform prev_merged =
                                 merge_with_rest(*prev_result, *prev_track, rest);
@@ -871,91 +736,77 @@ auto animation_system::layer_modifier::blend_to(
                     }
                 }
 
-                layer_->blend_snapshot[name] = blended;
+                layer.blend_snapshot[name] = blended;
             }
         } else {
-            layer_->blend_snapshot.clear();
+            layer.blend_snapshot.clear();
         }
 
-        layer_->blend_prev_clip           = layer_->clip;
-        layer_->blend_prev_time           = layer_->time;
-        layer_->blend_prev_playback_speed = layer_->playback_speed;
-        layer_->blend_prev_direction      = layer_->direction;
+        layer.blend_prev_clip           = layer.clip;
+        layer.blend_prev_time           = layer.time;
+        layer.blend_prev_playback_speed = layer.playback_speed;
+        layer.blend_prev_direction      = layer.direction;
     } else {
-        layer_->blend_prev_clip = nullptr;
-        layer_->blend_snapshot.clear();
+        layer.blend_prev_clip = nullptr;
+        layer.blend_snapshot.clear();
     }
 
-    layer_->clip             = std::move(clip);
-    layer_->time             = 0.0f;
-    layer_->blend_elapsed    = 0.0f;
-    layer_->blend_transition = trans;
+    layer.clip             = std::move(clip);
+    layer.time             = 0.0f;
+    layer.blend_elapsed    = 0.0f;
+    layer.blend_transition = trans;
 
-    if (layer_->clip) {
-        layer_->mask = layer_->clip->get_target_names();
+    if (layer.clip) {
+        layer.mask = layer.clip->get_target_names();
     } else {
-        layer_->mask.clear();
+        layer.mask.clear();
     }
 
-    if (layer_->state != asset::animation_state::playing) {
-        layer_->state          = asset::animation_state::playing;
-        layer_->direction      = 1.0f;
-        layer_->fade_is_out    = false;
-        layer_->fade_influence = 1.0f;
-        layer_->fade_elapsed   = 0.0f;
+    if (layer.state != asset::animation_state::playing) {
+        layer.state          = asset::animation_state::playing;
+        layer.direction      = 1.0f;
+        layer.fade_is_out    = false;
+        layer.fade_influence = 1.0f;
+        layer.fade_elapsed   = 0.0f;
     }
-    system_->add_active_entity(entity_);
+    add_active_entity(root);
 }
 
-auto animation_system::layer_modifier::blend_to_by_name(
-    std::string_view name, std::optional<asset::transition> t
+auto animation_system::blend_to_by_name(
+    entity root, std::size_t index, std::string_view name, std::optional<asset::transition> t
 ) -> void {
-    auto clip = system_->world_->resource<asset::animation_clip_registry>().get(name);
+    auto clip = world_->resource<asset::animation_clip_registry>().get(name);
     if (clip) {
-        blend_to(std::move(clip), t);
+        blend_to(root, index, std::move(clip), t);
     }
 }
 
-animation_system::target_modifier::target_modifier(
-    entity ent, animation_target_component* component
-)
-    : entity_(ent), component_(component) {}
-
-auto animation_system::modify_target(
-    entity ent
-) -> target_modifier {
-    auto& comp = world_->registry().get<animation_target_component>(ent);
-    return target_modifier(ent, &comp);
+auto animation_system::apply_pose(
+    entity root
+) -> void {
+    const auto* player = world_->registry().try_get<animation_player_component>(root);
+    if (player == nullptr) {
+        return;
+    }
+    if (!get_cached_target_map(root)) {
+        build_and_cache_target_map(root);
+    }
+    apply_animation(root, *player);
 }
 
-auto animation_system::target_modifier::set_target_name(
-    std::string name
-) const -> void {
-    component_->target_name_ = std::move(name);
+auto animation_system::adjustment(
+    entity target
+) -> pose_adjustment_component& {
+    if (!world_->has<pose_adjustment_component>(target)) {
+        world_->modify(target).with<pose_adjustment_component>();
+    }
+    return world_->registry().get<pose_adjustment_component>(target);
 }
 
-auto animation_system::target_modifier::set_rest_transform(
-    const transform& rest
-) const -> void {
-    component_->rest_transform_ = rest;
-}
-
-animation_system::rig_modifier::rig_modifier(
-    entity ent, rig_component* component
-)
-    : entity_(ent), component_(component) {}
-
-auto animation_system::modify_rig(
-    entity ent
-) -> rig_modifier {
-    auto& comp = world_->registry().get<rig_component>(ent);
-    return rig_modifier(ent, &comp);
-}
-
-auto animation_system::rig_modifier::set_name(
-    std::string name
-) const -> void {
-    component_->rig_name_ = std::move(name);
+auto animation_system::rebuild_target_map(
+    entity root
+) -> void {
+    build_and_cache_target_map(root);
 }
 
 auto animation_system::merge_with_rest(

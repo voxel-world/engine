@@ -98,7 +98,7 @@ auto timeline_panel::render(
         const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
         const auto& player =
             engine_->get_world().get<ecs::animation_player_component>(root_ent);
-        state_->anim.timeline_cursor = player.get_layer(layer_idx).time;
+        state_->anim.timeline_cursor = player.layer(layer_idx).time;
         prev_cursor_time_            = state_->anim.timeline_cursor;
     } else if (clip_changed) {
         if (is_clip_on_layer()) {
@@ -106,7 +106,7 @@ auto timeline_panel::render(
             const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
             const auto& player =
                 engine_->get_world().get<ecs::animation_player_component>(root_ent);
-            state_->anim.timeline_cursor = player.get_layer(layer_idx).time;
+            state_->anim.timeline_cursor = player.layer(layer_idx).time;
         } else {
             state_->anim.timeline_cursor = 0.f;
         }
@@ -137,9 +137,9 @@ auto timeline_panel::render(
             ensure_clip_on_layer(*root);
             auto& anim_sys       = engine_->get_world().system<ecs::animation_system>();
             const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
-            auto player          = anim_sys.modify_player(*root);
-            player.layer(layer_idx).set_time(state_->anim.timeline_cursor);
-            player.apply_pose();
+            auto& player          = engine_->get_world().edit<ecs::animation_player_component>(*root);
+            player.layer(layer_idx).time = state_->anim.timeline_cursor;
+            anim_sys.apply_pose(*root);
         }
         prev_cursor_time_            = state_->anim.timeline_cursor;
         state_->anim.need_apply_pose = false;
@@ -225,14 +225,13 @@ auto timeline_panel::render_toolbar(
         const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
         auto& world          = engine_->get_world();
         if (world.has<ecs::animation_player_component>(root_ent)) {
-            auto& anim_sys = world.system<ecs::animation_system>();
             if (speed_changed) {
-                anim_sys.modify_player(root_ent).layer(layer_idx).set_playback_speed(
+                world.edit<ecs::animation_player_component>(root_ent).layer(layer_idx).playback_speed = 
                     cs.playback_speed
-                );
+                ;
             }
             if (loop_changed) {
-                anim_sys.modify_player(root_ent).layer(layer_idx).set_loop_mode(cs.loop_mode);
+                world.edit<ecs::animation_player_component>(root_ent).layer(layer_idx).loop_mode = cs.loop_mode;
             }
         }
     }
@@ -672,7 +671,7 @@ auto timeline_panel::is_current_layer_playing() const -> bool {
     if (!player.has_layer(idx)) {
         return false;
     }
-    const auto& layer = player.get_layer(idx);
+    const auto& layer = player.layer(idx);
     return layer.state == asset::animation_state::playing && layer.clip &&
         layer.clip->get_name() == state_->anim.selected_clip_name;
 }
@@ -691,7 +690,7 @@ auto timeline_panel::handle_pause(
     auto& world = engine_->get_world();
     if (world.has<ecs::animation_player_component>(root)) {
         const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
-        world.system<ecs::animation_system>().modify_player(root).layer(layer_idx).pause();
+        world.edit<ecs::animation_player_component>(root).layer(layer_idx).pause();
     }
 }
 
@@ -708,33 +707,31 @@ auto timeline_panel::handle_play(
     const auto& player   = world.get<ecs::animation_player_component>(root);
     const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
 
-    auto layer = anim_sys.modify_player(root).layer(layer_idx);
+    auto& layer = world.edit<ecs::animation_player_component>(root).layer(layer_idx);
 
-    const bool is_same_clip = player.has_layer(layer_idx) && player.get_layer(layer_idx).clip &&
-        player.get_layer(layer_idx).clip->get_name() == state_->anim.selected_clip_name;
+    const bool is_same_clip = player.has_layer(layer_idx) && player.layer(layer_idx).clip &&
+        player.layer(layer_idx).clip->get_name() == state_->anim.selected_clip_name;
 
     const auto& cs = state_->anim.get_clip_settings(state_->anim.selected_clip_name);
 
-    if (is_same_clip && player.get_layer(layer_idx).state == asset::animation_state::paused) {
-        layer.set_playback_speed(cs.playback_speed);
-        layer.set_loop_mode(cs.loop_mode);
+    if (is_same_clip && player.layer(layer_idx).state == asset::animation_state::paused) {
+        layer.playback_speed = cs.playback_speed;
+        layer.loop_mode = cs.loop_mode;
         layer.resume();
     } else {
         const auto& bt           = cs.blend_transition;
-        const bool has_prev_clip = player.has_layer(layer_idx) && player.get_layer(layer_idx).clip;
+        const bool has_prev_clip = player.has_layer(layer_idx) && player.layer(layer_idx).clip;
 
         if (layer_idx > 0 && cs.fade_in.duration > 0.f) {
-            layer.blend_to(
-                clip, has_prev_clip && bt.duration > 0.f ? std::optional{bt} : std::nullopt
-            );
+            anim_sys.blend_to(root, layer_idx, clip, has_prev_clip && bt.duration > 0.f ? std::optional{bt} : std::nullopt);
             layer.play(cs.fade_in);
         } else {
-            layer.blend_to(clip, bt.duration > 0.f ? std::optional{bt} : std::nullopt);
+            anim_sys.blend_to(root, layer_idx, clip, bt.duration > 0.f ? std::optional{bt} : std::nullopt);
             layer.play();
         }
-        layer.set_fade_out(cs.fade_out);
-        layer.set_playback_speed(cs.playback_speed);
-        layer.set_loop_mode(cs.loop_mode);
+        layer.fade_out = cs.fade_out;
+        layer.playback_speed = cs.playback_speed;
+        layer.loop_mode = cs.loop_mode;
     }
 }
 
@@ -744,7 +741,7 @@ auto timeline_panel::handle_stop(
     auto& world          = engine_->get_world();
     const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
     if (world.has<ecs::animation_player_component>(root)) {
-        world.system<ecs::animation_system>().modify_player(root).layer(layer_idx).stop();
+        world.edit<ecs::animation_player_component>(root).layer(layer_idx).stop();
     }
     state_->anim.timeline_cursor = 0.f;
 }
@@ -1182,8 +1179,8 @@ auto timeline_panel::is_clip_on_layer() const -> bool {
     }
     const auto& player = world.get<ecs::animation_player_component>(*root);
     const auto idx     = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
-    return player.has_layer(idx) && player.get_layer(idx).clip &&
-        player.get_layer(idx).clip->get_name() == state_->anim.selected_clip_name;
+    return player.has_layer(idx) && player.layer(idx).clip &&
+        player.layer(idx).clip->get_name() == state_->anim.selected_clip_name;
 }
 
 auto timeline_panel::ensure_clip_on_layer(
@@ -1207,12 +1204,10 @@ auto timeline_panel::ensure_clip_on_layer(
     const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
     const auto& cs       = state_->anim.get_clip_settings(state_->anim.selected_clip_name);
 
-    auto layer = anim_sys.modify_player(root).layer(layer_idx);
-    layer.blend_to(
-        clip, cs.blend_transition.duration > 0.f ? std::optional{cs.blend_transition} : std::nullopt
-    );
-    layer.set_playback_speed(cs.playback_speed);
-    layer.set_loop_mode(cs.loop_mode);
+    auto& layer = world.edit<ecs::animation_player_component>(root).layer(layer_idx);
+    anim_sys.blend_to(root, layer_idx, clip, cs.blend_transition.duration > 0.f ? std::optional{cs.blend_transition} : std::nullopt);
+    layer.playback_speed = cs.playback_speed;
+    layer.loop_mode = cs.loop_mode;
     layer.pause();
 }
 

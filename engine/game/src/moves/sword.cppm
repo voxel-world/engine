@@ -216,7 +216,7 @@ public:
 
 private:
     static auto read_events_(
-        sword_moves_component& state, const ecs::animation_player_component& layers
+        sword_moves_component& state, const ecs::animation_events_component& events
     ) -> void;
     static auto end_swing_(sword_moves_component& state) -> void;
     static auto drop_charge_(sword_moves_component& state) -> void;

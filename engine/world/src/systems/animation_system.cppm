@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.asset;
 import vw.ecs;
+import :systems.scheduler;
 import :components;
 import :grid;
 import :spatial;
@@ -33,101 +34,33 @@ struct rig_report {
 class animation_system final {
 public:
     static constexpr std::string_view system_name = "animation";
+    using observed_components = component_list<animation_player_component>;
 
     explicit animation_system(world& w);
+
+    template <typename C>
+        requires std::same_as<C, animation_player_component>
+    auto on_add(entity e) -> void;
+
+    template <typename C>
+        requires std::same_as<C, animation_player_component>
+    auto on_remove(entity e) -> void;
 
     auto update(float32 delta_time) -> void;
 
     [[nodiscard]] auto get_target_fps() const -> float32;
     auto set_target_fps(float32 fps) -> void;
 
-    class layer_modifier {
-    public:
-        auto play() const -> void;
-        auto play(const asset::transition& fade_in, float32 from_influence = 0.0F) const -> void;
-        auto pause() const -> void;
-        auto stop() const -> void;
-        auto stop(const asset::transition& fade_out) const -> void;
-        auto clear() const -> void;
-        auto resume() const -> void;
-        auto set_time(float32 time) const -> void;
-        auto set_playback_speed(float32 speed) const -> void;
-        auto set_loop_mode(asset::animation_loop_mode mode) const -> void;
-        auto set_fade_in(const asset::transition& t) const -> void;
-        auto set_fade_out(const asset::transition& t) const -> void;
-        auto blend_to(std::shared_ptr<asset::animation_clip> clip,
-                      std::optional<asset::transition> t = std::nullopt) const -> void;
-        auto blend_to_by_name(std::string_view name,
-                              std::optional<asset::transition> t = std::nullopt) -> void;
-
-    private:
-        friend class animation_system;
-        layer_modifier(animation_system* system, entity ent, asset::animation_layer* layer);
-
-        animation_system* system_;
-        entity entity_;
-        asset::animation_layer* layer_;
-    };
-
-    class player_modifier {
-    public:
-        auto add_layer(std::size_t index) const -> void;
-        auto layer(std::size_t index) -> layer_modifier;
-        auto apply_pose() const -> void;
-        auto rebuild_target_map() const -> void;
-        auto set_time_scale(float32 scale) const -> void;
-
-    private:
-        friend class animation_system;
-        player_modifier(animation_system* system, entity ent,
-                        animation_player_component* component);
-
-        animation_system* system_;
-        entity entity_;
-        animation_player_component* component_;
-    };
-
-    class target_modifier {
-    public:
-        auto set_target_name(std::string name) const -> void;
-        auto set_rest_transform(const transform& rest) const -> void;
-
-    private:
-        friend class animation_system;
-        target_modifier(entity ent, animation_target_component* component);
-
-        entity entity_;
-        animation_target_component* component_;
-    };
-
-    class rig_modifier {
-    public:
-        auto set_name(std::string name) const -> void;
-
-    private:
-        friend class animation_system;
-        rig_modifier(entity ent, rig_component* component);
-
-        entity entity_;
-        rig_component* component_;
-    };
-
-    class adjustment_modifier {
-    public:
-        auto set_rotation(const quat& rotation) const -> const adjustment_modifier&;
-        auto set_translation(const vec3f& translation) const -> const adjustment_modifier&;
-
-    private:
-        friend class animation_system;
-        explicit adjustment_modifier(pose_adjustment_component* component);
-
-        pose_adjustment_component* component_;
-    };
-
-    auto modify_player(entity ent) -> player_modifier;
-    auto modify_target(entity ent) -> target_modifier;
-    auto modify_adjustment(entity ent) -> adjustment_modifier;
-    auto modify_rig(entity ent) -> rig_modifier;
+    auto blend_to(
+        entity root, std::size_t layer, std::shared_ptr<asset::animation_clip> clip,
+        std::optional<asset::transition> t = std::nullopt
+    ) -> void;
+    auto blend_to_by_name(
+        entity root, std::size_t layer, std::string_view name, std::optional<asset::transition> t = std::nullopt
+    ) -> void;
+    auto apply_pose(entity root) -> void;
+    auto adjustment(entity target) -> pose_adjustment_component&;
+    auto rebuild_target_map(entity root) -> void;
 
     [[nodiscard]] auto collect_targets(entity root_ent) const -> std::vector<std::string>;
 

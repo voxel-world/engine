@@ -148,7 +148,6 @@ humanoid_reaction_system::humanoid_reaction_system(
 auto humanoid_reaction_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines  = world_->system<ecs::animation_fsm_system>();
     auto& animation = world_->system<ecs::animation_system>();
 
     world_->for_each<ecs::edit<body_status_component>>([&](ecs::entity ent, body_status_component& state) {
@@ -164,7 +163,7 @@ auto humanoid_reaction_system::update(
             if (state.freeze_left_ <= 0.0f) {
                 state.freeze_left_ = 0.0f;
                 state.frozen_      = false;
-                animation.modify_player(ent).set_time_scale(1.0f);
+                world_->edit<ecs::animation_player_component>(ent).time_scale = 1.0f;
             } else if (fresh) {
                 state.frozen_ = false;
             } else {
@@ -182,7 +181,7 @@ auto humanoid_reaction_system::update(
             }
         }
 
-        for (const auto& event : world_->get<ecs::animation_player_component>(ent).get_fired_events()) {
+        for (const auto& event : world_->get<ecs::animation_events_component>(ent).fired) {
             if (event.layer != humanoid_locomotion_layer) {
                 continue;
             }
@@ -199,10 +198,10 @@ auto humanoid_reaction_system::update(
             state.blow_ = blow_kind::none;
             if (auto clip = assets_->load_clip(asset::asset_ref{std::string{humanoid_flinch_clip}})) {
                 constexpr float32 fade_seconds = 0.06f;
-                auto layer = animation.modify_player(ent).layer(humanoid_reaction_layer);
-                layer.blend_to(std::move(clip));
-                layer.set_loop_mode(asset::animation_loop_mode::once);
-                layer.set_fade_out(asset::transition{.duration = fade_seconds});
+                auto& layer = world_->edit<ecs::animation_player_component>(ent).layer(humanoid_reaction_layer);
+                animation.blend_to(ent, humanoid_reaction_layer, std::move(clip));
+                layer.loop_mode = asset::animation_loop_mode::once;
+                layer.fade_out = asset::transition{.duration = fade_seconds};
                 layer.play(asset::transition{.duration = fade_seconds});
             }
         }
@@ -210,7 +209,7 @@ auto humanoid_reaction_system::update(
             state.struck_              = true;
             state.body_locked_         = true;
             state.body_locked_seconds_ = 0.0f;
-            machines.modify(ent).fire_trigger("dodge");
+            world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("dodge");
             if (state.blow_ == blow_kind::stagger) {
                 const std::size_t hit_tier =
                     std::clamp<std::size_t>(state.stagger_tier_, 1, hit_reactions.size()) - 1;
@@ -220,7 +219,7 @@ auto humanoid_reaction_system::update(
                 } else if (state.stagger_ == stagger_kind::parried) {
                     reaction = "parried";
                 }
-                machines.modify(ent).fire_trigger(std::string{reaction});
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger(std::string{reaction});
             }
             state.blow_ = blow_kind::none;
         }
@@ -237,7 +236,7 @@ auto humanoid_reaction_system::update(
             state.body_locked_seconds_ += delta_time;
             state.body_locked_ = state.body_locked_seconds_ <= longest_lock_seconds;
         }
-        machines.modify(ent).set_parameter("stunned", held_still ? 1.0f : 0.0f);
+        world_->edit<ecs::animation_fsm_component>(ent).set_parameter("stunned", held_still ? 1.0f : 0.0f);
     });
 }
 
@@ -325,7 +324,7 @@ auto humanoid_reaction_system::freeze(
     }
     state->freeze_left_  = std::max(state->freeze_left_, seconds);
     state->freeze_fresh_ = true;
-    world_->system<ecs::animation_system>().modify_player(fighter).set_time_scale(0.0f);
+    world_->edit<ecs::animation_player_component>(fighter).time_scale = 0.0f;
 }
 
 body_orders_system::body_orders_system(
@@ -470,7 +469,7 @@ auto humanoid_system::attach_machines_(
             continue;
         }
 
-        const auto machines = world_->system<ecs::animation_fsm_system>().modify(root);
+        auto& machines = world_->edit<ecs::animation_fsm_component>(root);
         machines.add_machine(layer, assets_->make_fsm(*data));
         machines.declare_parameters(*data);
     }
@@ -483,7 +482,7 @@ auto body_pose_system::pace_steps_(
     if (machines.machine_count() <= humanoid_locomotion_layer) {
         return;
     }
-    const auto* stepping = machines.get_machine(humanoid_locomotion_layer).get_current_state_node();
+    const auto* stepping = machines.machines[humanoid_locomotion_layer].get_current_state_node();
     if (stepping == nullptr) {
         return;
     }
@@ -499,10 +498,7 @@ auto body_pose_system::pace_steps_(
 
     const auto& wish     = world_->get<ecs::movement_intent_component>(ent).wish_velocity;
     const float32 planar = math::length(vec3f{wish.x, 0.0f, wish.z});
-    world_->system<ecs::animation_system>()
-        .modify_player(ent)
-        .layer(humanoid_locomotion_layer)
-        .set_playback_speed(stepping->playback_speed * planar / authored);
+    world_->edit<ecs::animation_player_component>(ent).layer(humanoid_locomotion_layer).playback_speed = stepping->playback_speed * planar / authored;
 }
 
 auto body_pose_system::lean_(
@@ -642,9 +638,7 @@ auto body_pose_system::turn_head_(
     state.head_yaw_degrees += (target - state.head_yaw_degrees) * follow;
 
     const float32 half = math::radians(state.head_yaw_degrees) * 0.5f;
-    world_->system<ecs::animation_system>().modify_adjustment(head).set_rotation(
-        quat{0.0f, std::sin(half), 0.0f, std::cos(half)}
-    );
+    world_->system<ecs::animation_system>().adjustment(head).rotation = quat{0.0f, std::sin(half), 0.0f, std::cos(half)};
 }
 
 auto body_pose_system::plant_feet_(
@@ -730,7 +724,7 @@ auto body_pose_system::swing_legs_(
 ) const -> void {
     auto& state     = world_->edit<body_pose_component>(ent);
     const auto& rig = world_->get<humanoid_rig_component>(ent);
-    for (const auto& event : world_->get<ecs::animation_player_component>(ent).get_fired_events()) {
+    for (const auto& event : world_->get<ecs::animation_events_component>(ent).fired) {
         if (event.layer == humanoid_locomotion_layer && event.name == "footstep") {
             state.pushed_with_left = event.payload == "left";
         }
@@ -768,21 +762,21 @@ auto body_pose_system::swing_legs_(
     };
     if (rig.get_foot_right().is_valid()) {
         const auto& planted = state.feet[1];
-        animation.modify_adjustment(rig.get_foot_right())
-            .set_translation(vec3f{0.0f, 0.0f, step} + planted.turn_offset)
-            .set_rotation(counter_turn(planted) * pitch(state.stride));
+        auto& adjusted       = animation.adjustment(rig.get_foot_right());
+        adjusted.translation = vec3f{0.0f, 0.0f, step} + planted.turn_offset;
+        adjusted.rotation    = counter_turn(planted) * pitch(state.stride);
     }
     if (rig.get_foot_left().is_valid()) {
         const auto& planted = state.feet[0];
-        animation.modify_adjustment(rig.get_foot_left())
-            .set_translation(vec3f{0.0f, 0.0f, -step} + planted.turn_offset)
-            .set_rotation(counter_turn(planted) * pitch(-state.stride));
+        auto& adjusted       = animation.adjustment(rig.get_foot_left());
+        adjusted.translation = vec3f{0.0f, 0.0f, -step} + planted.turn_offset;
+        adjusted.rotation    = counter_turn(planted) * pitch(-state.stride);
     }
     if (rig.get_hand_right().is_valid()) {
-        animation.modify_adjustment(rig.get_hand_right()).set_translation({0.0f, 0.0f, -arm});
+        animation.adjustment(rig.get_hand_right()).translation = {0.0f, 0.0f, -arm};
     }
     if (rig.get_hand_left().is_valid()) {
-        animation.modify_adjustment(rig.get_hand_left()).set_translation({0.0f, 0.0f, arm});
+        animation.adjustment(rig.get_hand_left()).translation = {0.0f, 0.0f, arm};
     }
 }
 
@@ -798,7 +792,6 @@ auto body_drive_system::face(
 auto body_drive_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines = world_->system<ecs::animation_fsm_system>();
 
     world_->for_each<ecs::edit<locomotion_component>, body_status_component, control_component>(
         [&](ecs::entity ent, locomotion_component& state, const body_status_component& status,
@@ -822,14 +815,14 @@ auto body_drive_system::update(
 
             const auto& layers = world_->get<ecs::animation_player_component>(ent);
             const bool action_playing = layers.has_layer(humanoid_action_layer) &&
-                layers.get_layer(humanoid_action_layer).is_active();
+                layers.layer(humanoid_action_layer).is_active();
 
             state.in_stance_ = orders.stance && on_feet;
             state.braced_    = state.in_stance_ && !orders.striking && !locked;
             state.committed_ = orders.committed;
             state.attacking_ = action_playing || orders.busy;
             world_->edit<ecs::rigid_body_component>(ent).shoving = !orders.striking;
-            machines.modify(ent).set_parameter("stance", state.in_stance_ ? 1.0f : 0.0f);
+            world_->edit<ecs::animation_fsm_component>(ent).set_parameter("stance", state.in_stance_ ? 1.0f : 0.0f);
 
             body_drive drive;
             const bool wants_sprint  = frame.is_held(input_action::sprint);
@@ -976,7 +969,6 @@ auto body_air_system::gait() const -> physics::walker_gait {
 auto body_air_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines   = world_->system<ecs::animation_fsm_system>();
     const auto& keys = world_->system<body_drive_system>().tuning();
     const auto* grid = world_->system<ecs::world_grid_system>().grid();
     const auto block = static_cast<float32>(
@@ -1028,7 +1020,7 @@ auto body_air_system::update(
                 state.air_state_ = air_state::falling;
             }
             state.leapt_ = state.air_state_ != air_state::ground && state.left_ground_by_jump_;
-            machines.modify(ent).set_parameter(
+            world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
                 "air_state", static_cast<float32>(std::to_underlying(state.air_state_))
             );
 
@@ -1043,10 +1035,10 @@ auto body_air_system::update(
                 state.air_from_jump_ = false;
                 if (hard) {
                     ++state.hard_landings_;
-                    machines.modify(ent).fire_trigger("land_hard");
+                    world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("land_hard");
                 } else {
                     ++state.soft_landings_;
-                    machines.modify(ent).fire_trigger("land");
+                    world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("land");
                 }
             }
             if (contact.grounded) {

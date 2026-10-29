@@ -36,11 +36,11 @@ auto vox_serializer::extract() const -> asset::vox_prefab_data {
     prefab.root_name = entity_names_.at(root_);
 
     if (world_->has<rig_component>(root_)) {
-        prefab.rig = world_->get<rig_component>(root_).get_name();
+        prefab.rig = world_->get<rig_component>(root_).name;
     }
 
     if (world_->has<animation_machines_component>(root_)) {
-        const auto sources = world_->get<animation_machines_component>(root_).get_sources();
+        const auto sources = world_->get<animation_machines_component>(root_).sources;
         prefab.fsm_refs.assign(sources.begin(), sources.end());
     }
 
@@ -261,7 +261,7 @@ auto vox_deserializer::attach_rig_(
     }
 
     world_->modify(root_it->second).with<rig_component>();
-    world_->system<animation_system>().modify_rig(root_it->second).set_name(prefab.rig);
+    world_->edit<ecs::rig_component>(root_it->second).name = prefab.rig;
 }
 
 auto vox_deserializer::attach_machines_(
@@ -277,7 +277,7 @@ auto vox_deserializer::attach_machines_(
     }
 
     world_->modify(root_it->second).with<animation_machines_component>();
-    world_->system<animation_fsm_system>().modify_machines(root_it->second).set(prefab.fsm_refs);
+    world_->edit<ecs::animation_machines_component>(root_it->second).sources = prefab.fsm_refs;
 }
 
 auto vox_deserializer::create_entity_(const asset::vox_entity_data& data, result& res) -> void {

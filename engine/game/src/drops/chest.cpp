@@ -83,7 +83,7 @@ auto chest_system::make_chest(
         world_->modify(chest).with<ecs::animation_player_component>().with<ecs::animation_fsm_component>();
         for (std::size_t layer = 0; layer < described->fsm_refs.size(); ++layer) {
             if (const auto* data = assets_->get_fsm(described->fsm_refs[layer])) {
-                const auto machines = world_->system<ecs::animation_fsm_system>().modify(chest);
+                auto& machines = world_->edit<ecs::animation_fsm_component>(chest);
                 machines.add_machine(layer, assets_->make_fsm(*data));
                 machines.declare_parameters(*data);
             }
@@ -122,7 +122,7 @@ auto chest_system::show_lid_(
     ecs::entity chest, bool open
 ) -> void {
     if (world_->has<ecs::animation_fsm_component>(chest)) {
-        world_->system<ecs::animation_fsm_system>().modify(chest).set_parameter(
+        world_->edit<ecs::animation_fsm_component>(chest).set_parameter(
             tuning_.lid_open_parameter, open ? 1.0f : 0.0f
         );
     }

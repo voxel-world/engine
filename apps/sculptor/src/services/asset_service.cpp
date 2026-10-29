@@ -233,7 +233,7 @@ auto asset_service::remove_machine_(
         auto& world = engine_->get_world();
         if (world.has<ecs::animation_machines_component>(root->second)) {
             for (const asset::asset_ref& attached :
-                 world.get<ecs::animation_machines_component>(root->second).get_sources()) {
+                 world.get<ecs::animation_machines_component>(root->second).sources) {
                 if (attached.str() == as_layer) {
                     return refuse(
                         std::format(

@@ -140,9 +140,9 @@ auto delete_entity_operation::undo() -> void {
 
         transform_sys.modify(ent).set_transform(saved.placement);
         if (world.has<ecs::animation_target_component>(ent)) {
-            world.system<ecs::animation_system>().modify_target(ent).set_rest_transform(
+            world.edit<ecs::animation_target_component>(ent).rest = 
                 saved.placement
-            );
+            ;
         }
 
         if (saved.volume == nullptr) {

@@ -270,11 +270,11 @@ auto register_anim_target(component_drawer_registry& drawers) -> void {
             in.engine.get_world().get<ecs::animation_target_component>(in.ent);
 
         field_label("Name");
-        ImGui::TextDisabled("%s", target.get_name().c_str());
+        ImGui::TextDisabled("%s", target.name.c_str());
     };
 
     drawer.summary = [](const component_drawer_context& in) {
-        return in.engine.get_world().get<ecs::animation_target_component>(in.ent).get_name();
+        return in.engine.get_world().get<ecs::animation_target_component>(in.ent).name;
     };
 
     drawer.make_add = [](gfx::engine& eng, app_state& st, const std::string& node_name) {
@@ -400,7 +400,7 @@ auto register_machines(component_drawer_registry& drawers) -> void {
 
     drawer.draw = [](const component_drawer_context& in) {
         const auto sources =
-            in.engine.get_world().get<ecs::animation_machines_component>(in.ent).get_sources();
+            in.engine.get_world().get<ecs::animation_machines_component>(in.ent).sources;
 
         std::vector<asset::asset_ref> machines{sources.begin(), sources.end()};
 
@@ -455,7 +455,7 @@ auto register_machines(component_drawer_registry& drawers) -> void {
 
     drawer.summary = [](const component_drawer_context& in) {
         const auto count =
-            in.engine.get_world().get<ecs::animation_machines_component>(in.ent).get_sources().size();
+            in.engine.get_world().get<ecs::animation_machines_component>(in.ent).sources.size();
         return std::format("{} layer(s)", count);
     };
 
@@ -479,7 +479,7 @@ auto register_rig(component_drawer_registry& drawers) -> void {
 
     drawer.draw = [](const component_drawer_context& in) {
         auto& world          = in.engine.get_world();
-        const auto& rig_name = world.get<ecs::rig_component>(in.ent).get_name();
+        const auto& rig_name = world.get<ecs::rig_component>(in.ent).name;
 
         static std::string input;
 

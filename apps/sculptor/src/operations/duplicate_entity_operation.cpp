@@ -177,9 +177,9 @@ auto duplicate_entity_operation::execute() -> void {
 
         transform_sys.modify(ent).set_transform(node.placement);
         if (world.has<ecs::animation_target_component>(ent)) {
-            world.system<ecs::animation_system>().modify_target(ent).set_rest_transform(
+            world.edit<ecs::animation_target_component>(ent).rest = 
                 node.placement
-            );
+            ;
         }
 
         if (node.volume != nullptr) {

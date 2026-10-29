@@ -38,7 +38,7 @@ auto shield_moves_system::revoke(
         return;
     }
     world_->modify(fighter).without<shield_moves_component>();
-    world_->system<ecs::animation_fsm_system>().modify(fighter).set_parameter("block", 0.0f);
+    world_->edit<ecs::animation_fsm_component>(fighter).set_parameter("block", 0.0f);
 }
 
 auto shield_moves_system::as_move_set() -> move_set {
@@ -76,7 +76,6 @@ auto shield_moves_system::break_guard(
 auto shield_moves_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines   = world_->system<ecs::animation_fsm_system>();
     auto& combat     = world_->system<combat_system>();
     auto& strikes    = world_->system<strike_system>();
     auto& resources  = world_->system<resource_system>();
@@ -96,7 +95,7 @@ auto shield_moves_system::update(
                 }
                 if (outcome.result == blow_result::blocked || outcome.result == blow_result::parried) {
                     ++state.blocked_hits_;
-                    machines.modify(ent).fire_trigger(
+                    world_->edit<ecs::animation_fsm_component>(ent).fire_trigger(
                         outcome.result == blow_result::parried ? "parry" : "block_impact"
                     );
                 } else if (outcome.result == blow_result::guard_broken) {
@@ -145,8 +144,8 @@ auto shield_moves_system::update(
                     state.charge_elapsed_ = 0.0f;
                     state.charge_facing_  = ctx.heading.forward;
                     ++state.charge_count_;
-                    machines.modify(ent).fire_trigger("shield_charge");
-                    machines.modify(ent).fire_trigger("charge");
+                    world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("shield_charge");
+                    world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("charge");
                 }
             }
             if (state.charging_) {
@@ -180,7 +179,7 @@ auto shield_moves_system::update(
                 ent, shield_up && on_feet && !orders.held_by_other(system_name) && !body.is_body_locked()
             );
             orders.claim(system_name, state.charging_);
-            machines.modify(ent).set_parameter("block", state.guarding_ ? 1.0f : 0.0f);
+            world_->edit<ecs::animation_fsm_component>(ent).set_parameter("block", state.guarding_ ? 1.0f : 0.0f);
         }
     );
 }

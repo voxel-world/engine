@@ -47,6 +47,14 @@ struct animation_layer {
     [[nodiscard]] auto affects_target(const std::string& name) const -> bool {
         return mask.contains(name);
     }
+
+    auto play() -> void;
+    auto play(const transition& fade_in, float32 from_influence = 0.0F) -> void;
+    auto pause() -> void;
+    auto stop() -> void;
+    auto stop(const transition& fade_out) -> void;
+    auto resume() -> void;
+    auto clear() -> void;
 };
 
 auto advance_layer_time(

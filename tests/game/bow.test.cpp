@@ -129,7 +129,7 @@ struct archer {
     }
 
     [[nodiscard]] auto action_state() const -> const std::string& {
-        return world.get<ecs::animation_fsm_component>(player).get_machine(1).get_current_state();
+        return world.get<ecs::animation_fsm_component>(player).machines[1].get_current_state();
     }
 
     [[nodiscard]] auto wait_for_arrow(float32 at_most_seconds) -> float32 {

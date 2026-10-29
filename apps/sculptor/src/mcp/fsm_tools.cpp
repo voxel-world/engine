@@ -508,7 +508,7 @@ template <typename T, std::size_t N>
 
     auto& world = bindings.engine->get_world();
     return world.has<ecs::rig_component>(root->second)
-               ? world.get<ecs::rig_component>(root->second).get_name()
+               ? world.get<ecs::rig_component>(root->second).name
                : std::string{};
 }
 

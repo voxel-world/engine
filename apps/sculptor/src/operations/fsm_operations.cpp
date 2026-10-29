@@ -44,7 +44,7 @@ auto set_machines_operation::execute() -> void {
     auto& world    = engine_->get_world();
 
     if (world.has<ecs::animation_machines_component>(ent)) {
-        const auto sources = world.get<ecs::animation_machines_component>(ent).get_sources();
+        const auto sources = world.get<ecs::animation_machines_component>(ent).sources;
         previous_.assign(sources.begin(), sources.end());
     } else {
         previous_.clear();
@@ -71,7 +71,7 @@ auto set_machines_operation::apply_(
         if (!world.has<ecs::animation_machines_component>(ent)) {
             world.modify(ent).with<ecs::animation_machines_component>();
         }
-        world.system<ecs::animation_fsm_system>().modify_machines(ent).set(machines);
+        world.edit<ecs::animation_machines_component>(ent).sources = machines;
     }
 
     state_->file.has_unsaved_changes = true;

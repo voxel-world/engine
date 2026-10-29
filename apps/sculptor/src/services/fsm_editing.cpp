@@ -109,7 +109,7 @@ auto fsm_service::rig_of_prefab_() const -> std::string {
 
     auto& world = engine_->get_world();
     return world.has<ecs::rig_component>(root->second)
-               ? world.get<ecs::rig_component>(root->second).get_name()
+               ? world.get<ecs::rig_component>(root->second).name
                : std::string{};
 }
 
@@ -432,7 +432,7 @@ auto fsm_service::start_(const run_snapshot* kept) -> outcome {
 
     if (kept != nullptr) {
         const auto root   = root_();
-        const auto runner = engine_->get_world().system<ecs::animation_fsm_system>().modify(*root);
+        auto& runner = engine_->get_world().edit<ecs::animation_fsm_component>(*root);
 
         for (const auto& [name, value] : kept->values) {
             const auto still = std::ranges::find(running_params_, name, &asset::voxf_param::name);
@@ -496,7 +496,7 @@ auto fsm_service::drive(const machine_input& input) -> outcome {
         }
     }
 
-    const auto runner = engine_->get_world().system<ecs::animation_fsm_system>().modify(*root);
+    auto& runner = engine_->get_world().edit<ecs::animation_fsm_component>(*root);
     for (const auto& [name, value] : input.values) {
         runner.set_parameter(name, value);
     }
@@ -535,13 +535,13 @@ auto fsm_service::run_status() const -> machine_run_status {
     for (std::size_t layer = 0; layer < running.machine_count(); ++layer) {
         machine_layer_status described{
             .machine  = layer < running_refs_.size() ? running_refs_[layer] : asset::asset_ref{},
-            .state    = running.get_machine(layer).get_current_state(),
+            .state    = running.machines[layer].get_current_state(),
             .clip     = {},
             .playback = asset::animation_state::stopped,
             .time     = 0.0F,
         };
         if (player.has_layer(layer)) {
-            const asset::animation_layer& played = player.get_layer(layer);
+            const asset::animation_layer& played = player.layer(layer);
             described.clip     = played.clip ? played.clip->get_name() : std::string{};
             described.playback = played.state;
             described.time     = played.time;
@@ -555,7 +555,7 @@ auto fsm_service::run_status() const -> machine_run_status {
             continue;
         }
         status.parameters.push_back(machine_parameter{
-            .name = param.name, .type = param.type, .value = running.get_board().get(param.name)
+            .name = param.name, .type = param.type, .value = running.board.get(param.name)
         });
     }
     return status;

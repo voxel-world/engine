@@ -36,7 +36,7 @@ auto fsm_service::machines() const -> std::vector<asset::asset_ref> {
         return {};
     }
 
-    const auto sources = world.get<ecs::animation_machines_component>(it->second).get_sources();
+    const auto sources = world.get<ecs::animation_machines_component>(it->second).sources;
     return {sources.begin(), sources.end()};
 }
 

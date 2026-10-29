@@ -49,7 +49,7 @@ auto move_context_of(
         .dodging  = dodge != nullptr && dodge->is_mid_dodge(),
         .dodge_started  = dodge != nullptr && dodge->has_just_started(),
         .action_playing = layers.has_layer(humanoid_action_layer) &&
-            layers.get_layer(humanoid_action_layer).is_active(),
+            layers.layer(humanoid_action_layer).is_active(),
     };
 }
 

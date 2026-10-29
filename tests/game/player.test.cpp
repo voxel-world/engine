@@ -358,7 +358,7 @@ TEST_CASE("the head turns toward the look within its reach", "[game][player]") {
     }
     REQUIRE(state.pose().head_yaw_degrees == Catch::Approx(-30.0F).margin(0.5F));
     const auto& adjustment = g.world.get<ecs::pose_adjustment_component>(state.rig().get_head());
-    REQUIRE(adjustment.get_rotation().y == Catch::Approx(std::sin(math::radians(-15.0F))).margin(0.01F));
+    REQUIRE(adjustment.rotation.y == Catch::Approx(std::sin(math::radians(-15.0F))).margin(0.01F));
 
     g.mapper().cursor_at(1100.0, 0.0);
     for (int32 tick = 0; tick < 60; ++tick) {
@@ -429,7 +429,7 @@ TEST_CASE("a strike pressed just before the cancel window opens is taken when it
 TEST_CASE("strikes taken in the cancel window run the chain of three and start over", "[game][player]") {
     swordsman s;
     const auto& fsm = s.g.world.get<ecs::animation_fsm_component>(s.player);
-    const auto action_state = [&] { return fsm.get_machine(1).get_current_state(); };
+    const auto action_state = [&] { return fsm.machines[1].get_current_state(); };
 
     for (const uint32 step : {1U, 2U, 3U, 1U}) {
         s.click();
@@ -446,7 +446,7 @@ TEST_CASE("the sword hand flows from strike to strike without a jump", "[game][p
     ecs::entity hand = ecs::invalid_entity;
     s.g.world.for_each<ecs::animation_target_component>(
         [&](ecs::entity ent, const ecs::animation_target_component& target) {
-            if (target.get_name() == "hand_right") {
+            if (target.name == "hand_right") {
                 hand = ent;
             }
         }
@@ -525,41 +525,41 @@ TEST_CASE("a pinned parameter drives the machines against the game", "[game][pla
     const auto& fsm   = g.world.get<ecs::animation_fsm_component>(player);
     auto& machines    = g.world.system<ecs::animation_fsm_system>();
 
-    const auto declared = fsm.get_declared_parameters();
+    const auto declared = fsm.declared;
     const auto attack   = std::ranges::find(declared, "attack", &asset::voxf_param::name);
     REQUIRE(attack != declared.end());
     REQUIRE(attack->type == asset::voxf_param_type::trigger);
 
-    machines.modify(player).pin_parameter("air_state", 0.0F);
+    g.world.edit<ecs::animation_fsm_component>(player).pin_parameter("air_state", 0.0F);
     g.world.step();
-    REQUIRE(fsm.get_board().get("air_state") == 0.0F);
-    REQUIRE(fsm.get_machine(0).get_current_state() == "idle");
+    REQUIRE(fsm.board.get("air_state") == 0.0F);
+    REQUIRE(fsm.machines[0].get_current_state() == "idle");
 
-    machines.modify(player).pin_parameter("speed", 50.0F);
+    g.world.edit<ecs::animation_fsm_component>(player).pin_parameter("speed", 50.0F);
     REQUIRE(fsm.is_pinned("speed"));
     g.world.step();
     g.world.step();
-    REQUIRE(fsm.get_board().get("speed") == 50.0F);
-    REQUIRE(fsm.get_machine(0).get_current_state() == "run");
+    REQUIRE(fsm.board.get("speed") == 50.0F);
+    REQUIRE(fsm.machines[0].get_current_state() == "run");
 
-    machines.modify(player).unpin_parameter("speed");
+    g.world.edit<ecs::animation_fsm_component>(player).unpin_parameter("speed");
     REQUIRE_FALSE(fsm.is_pinned("speed"));
     g.world.step();
     g.world.step();
-    REQUIRE(fsm.get_board().get("speed") == 0.0F);
-    REQUIRE(fsm.get_machine(0).get_current_state() == "idle");
+    REQUIRE(fsm.board.get("speed") == 0.0F);
+    REQUIRE(fsm.machines[0].get_current_state() == "idle");
 
-    machines.modify(player).unpin_all_parameters();
+    g.world.edit<ecs::animation_fsm_component>(player).unpin_all_parameters();
     g.world.step();
-    REQUIRE(fsm.get_board().get("air_state") == 2.0F);
+    REQUIRE(fsm.board.get("air_state") == 2.0F);
     g.world.step();
-    REQUIRE(fsm.get_machine(0).get_current_state() == "fall");
+    REQUIRE(fsm.machines[0].get_current_state() == "fall");
 }
 
 TEST_CASE("the machines read the move in the body's own frame", "[game][player]") {
     game_world g;
     const auto player = g.spawn_controlled();
-    const auto& board = g.world.get<ecs::animation_fsm_component>(player).get_board();
+    const auto& board = g.world.get<ecs::animation_fsm_component>(player).board;
 
     g.world.step();
     REQUIRE(board.get("dir_x") == 0.0F);

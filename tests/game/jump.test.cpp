@@ -220,7 +220,7 @@ TEST_CASE("a jump rises, falls and lands, a drop only falls", "[game][jump]") {
         std::vector<std::string> seen{"idle"};
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += g.tick_seconds) {
             g.tick();
-            const auto& current = fsm.get_machine(0).get_current_state();
+            const auto& current = fsm.machines[0].get_current_state();
             if (seen.back() != current) {
                 seen.push_back(current);
             }
@@ -229,7 +229,7 @@ TEST_CASE("a jump rises, falls and lands, a drop only falls", "[game][jump]") {
     };
 
     REQUIRE(state.locomotion().get_air_state() == game::air_state::ground);
-    REQUIRE(fsm.get_machine(0).get_current_state() == "idle");
+    REQUIRE(fsm.machines[0].get_current_state() == "idle");
 
     g.press_jump();
     REQUIRE(phases(2.0F) == std::vector<std::string>{"idle", "rise", "fall", "land", "idle"});
@@ -339,7 +339,7 @@ TEST_CASE("a jump rises through its takeoff and cannot jump again when frames ou
     bool rose = false;
     for (float32 elapsed = 0.0F; elapsed < 0.2F; elapsed += fast_tick) {
         g.tick();
-        rose = rose || fsm.get_machine(0).get_current_state() == "rise";
+        rose = rose || fsm.machines[0].get_current_state() == "rise";
     }
     REQUIRE(rose);
 
@@ -367,7 +367,7 @@ TEST_CASE("a running jump splits the legs, the swing leg is the one not on the g
     g.world.system<game::control_system>().mapper().key(keys::W, true);
     for (float32 elapsed = 0.0F; elapsed < 0.45F; elapsed += g.tick_seconds) {
         g.tick();
-        for (const auto& event : layers.get_fired_events()) {
+        for (const auto& event : g.world.get<ecs::animation_events_component>(g.player).fired) {
             if (event.name == "footstep") {
                 planted = event.payload;
             }
@@ -379,7 +379,7 @@ TEST_CASE("a running jump splits the legs, the swing leg is the one not on the g
     float32 widest = 0.0F;
     for (float32 elapsed = 0.0F; elapsed < 0.4F; elapsed += g.tick_seconds) {
         g.tick();
-        for (const auto& event : layers.get_fired_events()) {
+        for (const auto& event : g.world.get<ecs::animation_events_component>(g.player).fired) {
             if (event.name == "footstep") {
                 planted = event.payload;
             }
@@ -726,7 +726,7 @@ struct guard_stand {
     }
 
     [[nodiscard]] auto action_state() const -> const std::string& {
-        return g.world.get<ecs::animation_fsm_component>(g.player).get_machine(1).get_current_state();
+        return g.world.get<ecs::animation_fsm_component>(g.player).machines[1].get_current_state();
     }
 
     [[nodiscard]] auto look() const -> vec3f {
@@ -802,14 +802,14 @@ TEST_CASE("the run clip keeps pace with how fast the body runs", "[game][jump]")
 
     s.mapper.key(keys::W, true);
     s.g.run_for(0.6F);
-    REQUIRE(fsm.get_machine(0).get_current_state() == "run");
-    CHECK(layers.get_layer(0).playback_speed ==
+    REQUIRE(fsm.machines[0].get_current_state() == "run");
+    CHECK(layers.layer(0).playback_speed ==
           Catch::Approx(s.planar_speed() / tuning.pose().run_step_speed).epsilon(0.02));
-    CHECK(layers.get_layer(0).playback_speed == Catch::Approx(1.0F).epsilon(0.02));
+    CHECK(layers.layer(0).playback_speed == Catch::Approx(1.0F).epsilon(0.02));
 
     tuning.pose().run_step_speed = 50.0F;
     s.g.run_for(0.1F);
-    CHECK(layers.get_layer(0).playback_speed == Catch::Approx(2.0F).epsilon(0.02));
+    CHECK(layers.layer(0).playback_speed == Catch::Approx(2.0F).epsilon(0.02));
     s.mapper.key(keys::W, false);
 }
 
@@ -818,7 +818,7 @@ TEST_CASE("the stance steps pick a clip by the side the body moves to", "[game][
     const game::fighter_tuning tuning{s.g.world};
     const auto& layers = s.g.world.get<ecs::animation_player_component>(s.g.player);
     const auto locomotion_state = [&] {
-        return s.g.world.get<ecs::animation_fsm_component>(s.g.player).get_machine(0).get_current_state();
+        return s.g.world.get<ecs::animation_fsm_component>(s.g.player).machines[0].get_current_state();
     };
 
     s.mapper.button(mouse::buttons::RIGHT, true);
@@ -828,14 +828,14 @@ TEST_CASE("the stance steps pick a clip by the side the body moves to", "[game][
     s.mapper.key(keys::S, true);
     s.g.run_for(0.6F);
     REQUIRE(locomotion_state() == "walk_b");
-    REQUIRE(layers.get_layer(0).playback_speed ==
+    REQUIRE(layers.layer(0).playback_speed ==
             Catch::Approx(s.planar_speed() / tuning.pose().stance_step_speed).epsilon(0.02));
     s.mapper.key(keys::S, false);
 
     s.mapper.key(keys::D, true);
     s.g.run_for(0.6F);
     REQUIRE(locomotion_state() == "walk_r");
-    REQUIRE(layers.get_layer(0).playback_speed > s.planar_speed() / tuning.pose().stance_step_speed);
+    REQUIRE(layers.layer(0).playback_speed > s.planar_speed() / tuning.pose().stance_step_speed);
 
     s.mapper.key(keys::A, true);
     s.mapper.key(keys::D, false);
@@ -872,7 +872,7 @@ TEST_CASE("a hit on the shield plays the recoil only while guarding", "[game][gu
     REQUIRE(s.action_state() == "block_impact");
     REQUIRE(s.state.shield().get_blocked_hits() == 1);
 
-    const auto& hands = s.g.world.get<ecs::animation_player_component>(s.g.player).get_layer(1);
+    const auto& hands = s.g.world.get<ecs::animation_player_component>(s.g.player).layer(1);
     float32 faintest  = 1.0F;
     for (int32 frame = 0; frame < 60; ++frame) {
         s.g.tick();
@@ -923,7 +923,7 @@ TEST_CASE("the feet stay under the body however long the stance turns in place",
         for (const auto* part : {"foot_left", "foot_right"}) {
             s.g.world.for_each<ecs::animation_target_component>(
                 [&](ecs::entity ent, const ecs::animation_target_component& target) {
-                    if (target.get_name() == part) {
+                    if (target.name == part) {
                         const vec3f at = s.g.world.get<ecs::transform_component>(ent).get_position();
                         REQUIRE(std::isfinite(at.x));
                         REQUIRE(std::isfinite(at.z));
@@ -968,7 +968,7 @@ TEST_CASE("a strike leaves the guard at once, goes where the body looks and the 
     REQUIRE(s.state.locomotion().is_in_stance());
     REQUIRE(s.action_state() == "attack_1");
     REQUIRE(math::dot(s.state.sword().get_attack_direction(), s.look()) > 0.99F);
-    REQUIRE(layers.get_layer(1).fade_influence > 0.99F);
+    REQUIRE(layers.layer(1).fade_influence > 0.99F);
     s.mapper.key(keys::D, false);
 
     for (int32 tick_index = 0; tick_index < 200 && s.state.sword().is_swinging(); ++tick_index) {

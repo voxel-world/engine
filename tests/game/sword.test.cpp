@@ -113,11 +113,11 @@ struct fencer {
     }
 
     [[nodiscard]] auto action_state() const -> const std::string& {
-        return world.get<ecs::animation_fsm_component>(player).get_machine(1).get_current_state();
+        return world.get<ecs::animation_fsm_component>(player).machines[1].get_current_state();
     }
 
     [[nodiscard]] auto body_state() const -> const std::string& {
-        return world.get<ecs::animation_fsm_component>(player).get_machine(0).get_current_state();
+        return world.get<ecs::animation_fsm_component>(player).machines[0].get_current_state();
     }
 
     [[nodiscard]] auto step() -> float32 {
@@ -945,21 +945,21 @@ TEST_CASE("a blow that lands stops both fighters for a moment and then lets them
     d.f.ticks_until([&] { return d.blade().get_touch_count() == 1; });
     REQUIRE(d.f.state().status().get_freeze_seconds_left() == Catch::Approx(0.06F));
     REQUIRE(game::fighter_view{d.f.world, target}.status().get_freeze_seconds_left() == Catch::Approx(0.06F));
-    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_time_scale() == 0.0F);
+    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).time_scale == 0.0F);
 
     d.f.tick();
     d.f.tick();
     REQUIRE(d.f.state().status().is_frozen());
-    const float32 held_at = d.f.world.get<ecs::animation_player_component>(d.f.player).get_layer(1).time;
+    const float32 held_at = d.f.world.get<ecs::animation_player_component>(d.f.player).layer(1).time;
     const vec3f stood_at  = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
     d.f.tick();
-    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_layer(1).time == held_at);
+    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).layer(1).time == held_at);
     REQUIRE(d.f.world.get<ecs::transform_component>(d.f.player).get_position().z == Catch::Approx(stood_at.z));
 
     d.f.run_for(0.1F);
     REQUIRE_FALSE(d.f.state().status().is_frozen());
-    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_time_scale() == 1.0F);
-    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).get_layer(1).time != held_at);
+    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).time_scale == 1.0F);
+    REQUIRE(d.f.world.get<ecs::animation_player_component>(d.f.player).layer(1).time != held_at);
 
     d.f.ticks_until([&] { return !d.f.state().sword().is_swinging(); });
     REQUIRE_FALSE(d.f.state().sword().is_swinging());
@@ -1202,7 +1202,7 @@ TEST_CASE("the pommel stuns for five seconds, and the struck fighter stands daze
     REQUIRE(game::fighter_view{d.f.world, skeleton}.effects().get_seconds_left(game::effect_kind::stun) > 4.8F);
 
     const auto body_of = [&] {
-        return d.f.world.get<ecs::animation_fsm_component>(skeleton).get_machine(0).get_current_state();
+        return d.f.world.get<ecs::animation_fsm_component>(skeleton).machines[0].get_current_state();
     };
     d.f.run_for(0.9F);
     REQUIRE(body_of() == "stunned");
@@ -1498,12 +1498,12 @@ TEST_CASE("a blow that does not stagger still makes the body flinch, and nothing
     REQUIRE(d.f.state().sword().is_swinging());
     const auto& layers = d.f.world.get<ecs::animation_player_component>(d.f.player);
     REQUIRE(layers.has_layer(game::humanoid_reaction_layer));
-    REQUIRE(layers.get_layer(game::humanoid_reaction_layer).is_active());
-    REQUIRE(layers.get_layer(game::humanoid_reaction_layer).clip->get_track("body") != nullptr);
-    REQUIRE(layers.get_layer(game::humanoid_reaction_layer).clip->get_track("hand_right") == nullptr);
+    REQUIRE(layers.layer(game::humanoid_reaction_layer).is_active());
+    REQUIRE(layers.layer(game::humanoid_reaction_layer).clip->get_track("body") != nullptr);
+    REQUIRE(layers.layer(game::humanoid_reaction_layer).clip->get_track("hand_right") == nullptr);
 
     d.f.run_for(1.0F);
-    REQUIRE_FALSE(layers.get_layer(game::humanoid_reaction_layer).is_active());
+    REQUIRE_FALSE(layers.layer(game::humanoid_reaction_layer).is_active());
 }
 
 TEST_CASE("after a bounce the next strike starts the chain over and its clip plays", "[game][guard]") {
@@ -1700,7 +1700,7 @@ TEST_CASE("a broken guard, a parried blow and a parry each play their own clip a
     const auto skeleton = undead_ahead(d, 60.0F);
     auto& combat        = d.f.world.system<game::combat_system>();
     const auto body_of  = [&](ecs::entity fighter) -> const std::string& {
-        return d.f.world.get<ecs::animation_fsm_component>(fighter).get_machine(0).get_current_state();
+        return d.f.world.get<ecs::animation_fsm_component>(fighter).machines[0].get_current_state();
     };
 
     raise_shield(d);
@@ -1737,7 +1737,7 @@ TEST_CASE("a plain stagger plays the hit reaction and never the daze", "[game][b
     std::set<std::string> states;
     for (int32 tick = 0; tick < 60; ++tick) {
         d.f.tick();
-        states.insert(d.f.world.get<ecs::animation_fsm_component>(target).get_machine(0).get_current_state());
+        states.insert(d.f.world.get<ecs::animation_fsm_component>(target).machines[0].get_current_state());
     }
     std::string seen;
     for (const auto& state : states) {
@@ -2025,7 +2025,7 @@ TEST_CASE("the stunning shot leaves what it wounds dazed for five seconds", "[ga
     REQUIRE_FALSE(game::fighter_view{d.f.world, skeleton}.effects().is_active(game::effect_kind::rooted));
     d.f.run_for(0.9F);
     REQUIRE(
-        d.f.world.get<ecs::animation_fsm_component>(skeleton).get_machine(0).get_current_state() == "stunned"
+        d.f.world.get<ecs::animation_fsm_component>(skeleton).machines[0].get_current_state() == "stunned"
     );
 }
 
@@ -2132,7 +2132,7 @@ auto order(duel& d, ecs::entity fighter, game::input_action action) -> void {
 }
 
 auto hands_state(const duel& d, ecs::entity fighter) -> const std::string& {
-    return d.f.world.get<ecs::animation_fsm_component>(fighter).get_machine(1).get_current_state();
+    return d.f.world.get<ecs::animation_fsm_component>(fighter).machines[1].get_current_state();
 }
 
 }  // namespace

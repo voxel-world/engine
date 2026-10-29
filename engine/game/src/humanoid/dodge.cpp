@@ -144,7 +144,7 @@ auto dodge_system::start(
     state->invulnerable_ = false;
     state->elapsed_      = 0.0f;
     state->roll_height_  = 0.0f;
-    auto machines        = world_->system<ecs::animation_fsm_system>().modify(fighter);
+    auto& machines        = world_->edit<ecs::animation_fsm_component>(fighter);
     machines.fire_trigger(dodge_trigger(kind));
     if (kind != dodge_kind::backstep) {
         machines.fire_trigger("dodge");
@@ -209,7 +209,6 @@ auto dodge_system::move_(
 auto dodge_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines = world_->system<ecs::animation_fsm_system>();
     auto& bodies   = world_->system<body_drive_system>();
     auto& stamina  = world_->system<stamina_system>();
 
@@ -234,7 +233,7 @@ auto dodge_system::update(
             state.started_ = false;
 
             for (const auto& event :
-                 world_->get<ecs::animation_player_component>(ent).get_fired_events()) {
+                 world_->get<ecs::animation_events_component>(ent).fired) {
                 if (event.layer != humanoid_locomotion_layer) {
                     continue;
                 }
@@ -273,8 +272,8 @@ auto dodge_system::update(
                 state.started_     = true;
                 state.elapsed_     = 0.0f;
                 state.roll_height_ = 0.0f;
-                machines.modify(ent).fire_trigger(dodge_trigger(state.kind_));
-                machines.modify(ent).fire_trigger("dodge");
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger(dodge_trigger(state.kind_));
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("dodge");
             }
 
             age_input_buffer(state.buffered_, delta_time);

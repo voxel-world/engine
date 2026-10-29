@@ -162,7 +162,7 @@ auto clip_service::create(std::string_view name, bool overwrite) -> outcome {
 
     if (world.has<ecs::rig_component>(*root)) {
         if (const auto clip = world.resource<asset::animation_clip_registry>().get(stem)) {
-            clip->set_rig(world.get<ecs::rig_component>(*root).get_name());
+            clip->set_rig(world.get<ecs::rig_component>(*root).name);
         }
     }
 
@@ -384,15 +384,15 @@ auto clip_service::layer_for_(std::string_view name) -> std::expected<clip_layer
     }
 
     const auto& player  = world.get<ecs::animation_player_component>(*root);
-    const bool on_layer = player.has_layer(layer_idx) && player.get_layer(layer_idx).clip == *clip;
+    const bool on_layer = player.has_layer(layer_idx) && player.layer(layer_idx).clip == *clip;
     if (!on_layer) {
-        anim_sys.modify_player(*root).layer(layer_idx).blend_to(*clip, std::nullopt);
+        anim_sys.blend_to(*root, layer_idx, *clip, std::nullopt);
     }
 
     const auto& settings = state_->anim.get_clip_settings((*clip)->get_name());
-    const auto layer     = anim_sys.modify_player(*root).layer(layer_idx);
-    layer.set_playback_speed(settings.playback_speed);
-    layer.set_loop_mode(settings.loop_mode);
+    auto& layer     = world.edit<ecs::animation_player_component>(*root).layer(layer_idx);
+    layer.playback_speed = settings.playback_speed;
+    layer.loop_mode = settings.loop_mode;
 
     return clip_layer{.root = *root, .clip = *clip, .index = layer_idx};
 }
@@ -407,10 +407,10 @@ auto clip_service::show_pose(std::string_view name, float32 time) -> outcome {
         return refuse(on.error());
     }
 
-    auto posed = engine_->get_world().system<ecs::animation_system>().modify_player(on->root);
+    auto& posed = engine_->get_world().edit<ecs::animation_player_component>(on->root);
     posed.layer(on->index).pause();
-    posed.layer(on->index).set_time(time);
-    posed.apply_pose();
+    posed.layer(on->index).time = time;
+    engine_->get_world().system<ecs::animation_system>().apply_pose(on->root);
 
     state_->anim.timeline_cursor = time;
     state_->anim.need_apply_pose = false;
@@ -448,11 +448,10 @@ auto clip_service::play(std::string_view name, const clip_playback& how) -> outc
         return refuse(on.error());
     }
 
-    const auto layer =
-        engine_->get_world().system<ecs::animation_system>().modify_player(on->root).layer(on->index);
+    auto& layer = engine_->get_world().edit<ecs::animation_player_component>(on->root).layer(on->index);
     layer.stop();
     layer.play();
-    layer.set_time(how.from);
+    layer.time = how.from;
 
     state_->anim.timeline_cursor = how.from;
     state_->anim.need_apply_pose = false;
@@ -486,11 +485,11 @@ auto clip_service::playback(std::string_view name) const -> clip_playback_status
 
     const auto& player   = world.get<ecs::animation_player_component>(*root);
     const auto layer_idx = state_->anim.get_layer_for_clip((*clip)->get_name());
-    if (!player.has_layer(layer_idx) || player.get_layer(layer_idx).clip != *clip) {
+    if (!player.has_layer(layer_idx) || player.layer(layer_idx).clip != *clip) {
         return status;
     }
 
-    const auto& layer = player.get_layer(layer_idx);
+    const auto& layer = player.layer(layer_idx);
     status.state      = layer.state;
     status.time       = layer.time;
     return status;

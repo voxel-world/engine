@@ -14,24 +14,23 @@ auto animation_fsm_system::update(float32) -> void {
         world_->registry()
             .view<animation_fsm_component, animation_player_component>();
 
+    auto& anims = world_->system<animation_system>();
     for (auto [ent, fsm_comp, player_comp] : view) {
-        fill_builtins_(ent, fsm_comp.board_);
-        for (const auto& [name, value] : fsm_comp.pinned_) {
-            fsm_comp.board_.set(name, value);
+        fill_builtins_(ent, fsm_comp.board);
+        for (const auto& [name, value] : fsm_comp.pinned) {
+            fsm_comp.board.set(name, value);
         }
 
-        auto& triggers = fsm_comp.triggers_;
+        auto& triggers = fsm_comp.triggers;
         for (std::size_t i = 0; i < fsm_comp.machine_count(); ++i) {
-            auto pm = world_->system<animation_system>().modify_player(ent);
             if (!player_comp.has_layer(i)) {
-                pm.add_layer(i);
-                pm.rebuild_target_map();
+                player_comp.add_layer(i);
+                anims.rebuild_target_map(ent);
             }
 
-            auto& machine     = fsm_comp.machines_[i];
-            const auto& layer = player_comp.get_layer(i);
-
-            auto lm = pm.layer(i);
+            auto& machine     = fsm_comp.machines[i];
+            auto& lm          = player_comp.layer(i);
+            const auto& layer = lm;
 
             if (layer.state == asset::animation_state::stopped && !layer.clip) {
                 const auto* state = machine.get_current_state_node();
@@ -40,17 +39,17 @@ auto animation_fsm_system::update(float32) -> void {
                 }
 
                 if (state->clip) {
-                    lm.blend_to(state->clip);
-                    lm.set_loop_mode(state->loop_mode);
-                    lm.set_playback_speed(state->playback_speed);
-                    lm.set_fade_out(state->layer_blend_out);
+                    anims.blend_to(ent, i, state->clip);
+                    lm.loop_mode      = state->loop_mode;
+                    lm.playback_speed = state->playback_speed;
+                    lm.fade_out       = state->layer_blend_out;
 
                     lm.play(state->layer_blend_in);
                     continue;
                 }
             }
 
-            auto result = machine.evaluate(layer, triggers, fsm_comp.board_);
+            auto result = machine.evaluate(layer, triggers, fsm_comp.board);
             if (!result) {
                 continue;
             }
@@ -59,10 +58,10 @@ auto animation_fsm_system::update(float32) -> void {
                 const bool shown =
                     layer.state == asset::animation_state::playing && !layer.fade_is_out;
                 const float32 lingering = layer.fade_is_out ? layer.fade_influence : 0.0f;
-                lm.blend_to(result->clip, result->blend);
-                lm.set_loop_mode(result->loop_mode);
-                lm.set_playback_speed(result->playback_speed);
-                lm.set_fade_out(result->layer_blend_out);
+                anims.blend_to(ent, i, result->clip, result->blend);
+                lm.loop_mode      = result->loop_mode;
+                lm.playback_speed = result->playback_speed;
+                lm.fade_out       = result->layer_blend_out;
 
                 if (!shown) {
                     lm.play(result->layer_blend_in, lingering);
@@ -74,21 +73,19 @@ auto animation_fsm_system::update(float32) -> void {
             machine.apply_transition(*result);
         }
         triggers.clear();
+        if (fsm_comp.machine_count() > 0) {
+            world_->registry().request_change<animation_player_component>(ent);
+        }
     }
 }
 
-animation_fsm_system::modifier::modifier(
-    animation_fsm_component* component
-)
-    : component_(component) {}
-
-auto animation_fsm_system::modifier::add_machine(
+auto animation_fsm_component::add_machine(
     std::size_t index, asset::animation_fsm machine
-) const -> void {
-    if (index >= component_->machines_.size()) {
-        component_->machines_.resize(index + 1);
+) -> void {
+    if (index >= machines.size()) {
+        machines.resize(index + 1);
     }
-    component_->machines_[index] = std::move(machine);
+    machines[index] = std::move(machine);
 }
 
 auto animation_fsm_system::fill_builtins_(
@@ -123,24 +120,22 @@ auto animation_fsm_system::fill_builtins_(
     }
 }
 
-auto animation_fsm_system::modifier::fire_trigger(
+auto animation_fsm_component::fire_trigger(
     std::string_view name
-) const -> void {
-    component_->triggers_.emplace(name);
+) -> void {
+    triggers.emplace(name);
 }
 
-auto animation_fsm_system::modifier::set_parameter(
+auto animation_fsm_component::set_parameter(
     std::string_view name, float32 value
-) const -> void {
-    component_->board_.set(name, value);
+) -> void {
+    board.set(name, value);
 }
 
-auto animation_fsm_system::modifier::declare_parameters(
+auto animation_fsm_component::declare_parameters(
     const asset::voxf_data& data
-) const -> void {
-    asset::apply_defaults(data, component_->board_);
-
-    auto& declared = component_->declared_;
+) -> void {
+    asset::apply_defaults(data, board);
     for (const auto& param : data.params) {
         if (!std::ranges::contains(declared, param.name, &asset::voxf_param::name)) {
             declared.push_back(param);
@@ -148,13 +143,11 @@ auto animation_fsm_system::modifier::declare_parameters(
     }
 }
 
-auto animation_fsm_system::modifier::pin_parameter(
+auto animation_fsm_component::pin_parameter(
     std::string_view name, float32 value
-) const -> void {
-    component_->board_.set(name, value);
-
-    auto& pinned    = component_->pinned_;
-    const auto slot = std::ranges::find(pinned, name, &animation_fsm_component::pinned_parameter::first);
+) -> void {
+    board.set(name, value);
+    const auto slot = std::ranges::find(pinned, name, &pinned_parameter::first);
     if (slot != pinned.end()) {
         slot->second = value;
         return;
@@ -162,66 +155,33 @@ auto animation_fsm_system::modifier::pin_parameter(
     pinned.emplace_back(std::string{name}, value);
 }
 
-auto animation_fsm_system::modifier::unpin_parameter(
+auto animation_fsm_component::unpin_parameter(
     std::string_view name
-) const -> void {
-    std::erase_if(component_->pinned_, [name](const auto& entry) { return entry.first == name; });
+) -> void {
+    std::erase_if(pinned, [name](const pinned_parameter& one) { return one.first == name; });
 }
 
-auto animation_fsm_system::modifier::unpin_all_parameters() const -> void {
-    component_->pinned_.clear();
+auto animation_fsm_component::unpin_all_parameters() -> void {
+    pinned.clear();
 }
 
-animation_fsm_system::sources_modifier::sources_modifier(
-    animation_machines_component* component
-)
-    : component_(component) {}
-
-auto animation_fsm_system::sources_modifier::set(
-    std::vector<asset::asset_ref> refs
-) const -> void {
-    component_->sources_ = std::move(refs);
-}
-
-auto animation_fsm_system::sources_modifier::add(
-    asset::asset_ref ref
-) const -> void {
-    component_->sources_.push_back(std::move(ref));
-}
-
-auto animation_fsm_system::sources_modifier::remove(
+auto animation_machines_component::remove(
     std::size_t index
-) const -> void {
-    if (index < component_->sources_.size()) {
-        component_->sources_.erase(component_->sources_.begin() + static_cast<std::ptrdiff_t>(index));
+) -> void {
+    if (index < sources.size()) {
+        sources.erase(sources.begin() + static_cast<std::ptrdiff_t>(index));
     }
 }
 
-auto animation_fsm_system::sources_modifier::move(
+auto animation_machines_component::move(
     std::size_t from, std::size_t to
-) const -> void {
-    auto& sources = component_->sources_;
+) -> void {
     if (from >= sources.size() || to >= sources.size() || from == to) {
         return;
     }
-
     auto ref = std::move(sources[from]);
     sources.erase(sources.begin() + static_cast<std::ptrdiff_t>(from));
     sources.insert(sources.begin() + static_cast<std::ptrdiff_t>(to), std::move(ref));
-}
-
-auto animation_fsm_system::modify_machines(
-    entity ent
-) -> sources_modifier {
-    auto& comp = world_->registry().get<animation_machines_component>(ent);
-    return sources_modifier(&comp);
-}
-
-auto animation_fsm_system::modify(
-    entity ent
-) -> modifier {
-    auto& comp = world_->registry().get<animation_fsm_component>(ent);
-    return modifier(&comp);
 }
 
 }  // namespace vw::ecs

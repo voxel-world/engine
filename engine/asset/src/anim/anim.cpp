@@ -443,6 +443,65 @@ auto advance_ping_pong(
 
 }  // namespace
 
+auto animation_layer::play() -> void {
+    if (state != animation_state::playing) {
+        state          = animation_state::playing;
+        time           = 0.0f;
+        direction      = 1.0f;
+        fade_influence = 1.0f;
+        fade_is_out    = false;
+        fade_elapsed   = 0.0f;
+    }
+}
+
+auto animation_layer::play(
+    const transition& fade, float32 from_influence
+) -> void {
+    const bool fading_out = state == animation_state::playing && fade_is_out;
+
+    fade_in        = fade;
+    fade_influence = fading_out ? fade_influence : from_influence;
+    fade_elapsed   = fade.duration * fade_influence;
+    fade_is_out    = false;
+
+    if (state != animation_state::playing) {
+        state     = animation_state::playing;
+        time      = 0.0f;
+        direction = 1.0f;
+    }
+}
+
+auto animation_layer::pause() -> void {
+    if (state == animation_state::playing) {
+        state = animation_state::paused;
+    }
+}
+
+auto animation_layer::stop() -> void {
+    state          = animation_state::stopped;
+    time           = 0.0f;
+    fade_influence = 0.0f;
+    fade_is_out    = false;
+}
+
+auto animation_layer::stop(
+    const transition& fade
+) -> void {
+    fade_out     = fade;
+    fade_is_out  = true;
+    fade_elapsed = 0.0f;
+}
+
+auto animation_layer::resume() -> void {
+    if (state == animation_state::paused) {
+        state = animation_state::playing;
+    }
+}
+
+auto animation_layer::clear() -> void {
+    *this = animation_layer{};
+}
+
 auto advance_layer_time(
     animation_layer& layer, float32 delta_time, std::vector<const animation_event*>& crossed
 ) -> void {

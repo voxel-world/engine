@@ -110,23 +110,20 @@ auto sword_moves_system::revoke(
     }
     const auto& layers = world_->get<ecs::animation_player_component>(fighter);
     if (state->charge_frozen_ && layers.has_layer(humanoid_action_layer) &&
-        layers.get_layer(humanoid_action_layer).is_active()) {
-        world_->system<ecs::animation_system>()
-            .modify_player(fighter)
-            .layer(humanoid_action_layer)
-            .set_playback_speed(1.0f);
+        layers.layer(humanoid_action_layer).is_active()) {
+        world_->edit<ecs::animation_player_component>(fighter).layer(humanoid_action_layer).playback_speed = 1.0f;
     }
     world_->modify(fighter).without<sword_moves_component>();
 
-    const auto machines = world_->system<ecs::animation_fsm_system>().modify(fighter);
+    auto& machines = world_->edit<ecs::animation_fsm_component>(fighter);
     machines.set_parameter("charging", 0.0f);
     machines.set_parameter("whirl_phase", 0.0f);
 }
 
 auto sword_moves_system::read_events_(
-    sword_moves_component& state, const ecs::animation_player_component& layers
+    sword_moves_component& state, const ecs::animation_events_component& events
 ) -> void {
-    for (const auto& event : layers.get_fired_events()) {
+    for (const auto& event : events.fired) {
         if (event.layer != humanoid_action_layer) {
             continue;
         }
@@ -284,7 +281,6 @@ auto sword_moves_system::weight_of_(
 auto sword_moves_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines = world_->system<ecs::animation_fsm_system>();
 
     warnings_.clear();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
@@ -319,18 +315,14 @@ auto sword_moves_system::update(
             }
 
             const auto& heading       = ctx.heading;
-            const auto& layers        = world_->get<ecs::animation_player_component>(ent);
             const bool action_playing = ctx.action_playing;
             const auto set_action_speed = [&](float32 speed) {
                 if (action_playing) {
-                    world_->system<ecs::animation_system>()
-                        .modify_player(ent)
-                        .layer(humanoid_action_layer)
-                        .set_playback_speed(speed);
+                    world_->edit<ecs::animation_player_component>(ent).layer(humanoid_action_layer).playback_speed = speed;
                 }
             };
 
-            read_events_(state, layers);
+            read_events_(state, world_->get<ecs::animation_events_component>(ent));
             if (state.swing_.outlived(action_playing)) {
                 end_swing_(state);
             }
@@ -358,7 +350,7 @@ auto sword_moves_system::update(
                 state.chain_step_  = 0;
                 state.recoil_left_ = tuning_.recoil_seconds;
                 ++state.recoil_count_;
-                machines.modify(ent).fire_trigger("recoil");
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("recoil");
             }
             state.recoil_left_ = std::max(state.recoil_left_ - delta_time, 0.0f);
 
@@ -456,17 +448,17 @@ auto sword_moves_system::update(
                 state.chain_step_     = 0;
                 begin_strike(strike_kind::telegraphed_heavy);
                 ++state.heavy_strike_count_;
-                machines.modify(ent).fire_trigger("enemy_heavy");
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("enemy_heavy");
             } else if (moves.telegraphs && state.attack_buffered_.is_waiting() && strike_allowed) {
                 const bool chaining = moves.chains && state.chain_step_ > 0 &&
                     state.chain_step_ < telegraphed_chain_length &&
                     (state.swing_.swinging || state.since_swing_seconds_ <= tuning_.chain_reset_seconds);
                 state.chain_step_ = chaining ? state.chain_step_ + 1 : 1;
                 begin_strike(strike_kind::telegraphed);
-                machines.modify(ent).set_parameter(
+                world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
                     "attack_chain", static_cast<float32>(state.chain_step_)
                 );
-                machines.modify(ent).fire_trigger("enemy_attack");
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("enemy_attack");
             } else if (whirls) {
                 state.whirl_buffered_.forget();
                 state.pommel_buffered_.forget();
@@ -476,13 +468,13 @@ auto sword_moves_system::update(
                 state.whirl_spin_elapsed_ = -1.0f;
                 state.whirl_turn_         = wrapped_radians(state.whirl_turn_);
                 ++state.whirl_count_;
-                machines.modify(ent).fire_trigger("whirl");
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("whirl");
             } else if (pommels) {
                 state.pommel_buffered_.forget();
                 state.chain_step_      = 0;
                 begin_strike(strike_kind::pommel);
                 ++state.pommel_count_;
-                machines.modify(ent).fire_trigger("pommel");
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("pommel");
             } else if (state.attack_buffered_.is_waiting() && strike_allowed) {
                 const bool chaining = moves.chains && (state.swing_.swinging ||
                     state.since_swing_seconds_ <= tuning_.chain_reset_seconds);
@@ -491,17 +483,17 @@ auto sword_moves_system::update(
                 begin_strike(strike_kind::light);
                 state.charge_watch_   = moves.charges && state.chain_step_ == 1 && attack_held;
                 state.charge_seconds_ = 0.0f;
-                machines.modify(ent).set_parameter(
+                world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
                     "attack_chain", static_cast<float32>(state.chain_step_)
                 );
-                machines.modify(ent).fire_trigger("attack");
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("attack");
             }
             const bool striking_overhead = state.swing_.swinging &&
                 (state.strike_ == strike_kind::overhead || state.strike_ == strike_kind::heavy);
-            machines.modify(ent).set_parameter(
+            world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
                 "charging", state.charging_ ? 1.0f : striking_overhead ? 2.0f : 0.0f
             );
-            machines.modify(ent).set_parameter(
+            world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
                 "whirl_phase", static_cast<float32>(std::to_underlying(state.whirl_phase_))
             );
             state.since_swing_seconds_ = state.swing_.swinging ? 0.0f : state.since_swing_seconds_ + delta_time;

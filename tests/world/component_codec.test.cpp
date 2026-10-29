@@ -140,7 +140,7 @@ TEST_CASE("the transform phase runs before the general one", "[codec]") {
 
     REQUIRE(fx.w.has<animation_target_component>(ent));
     REQUIRE(
-        fx.w.get<animation_target_component>(ent).get_rest_transform().get_position() ==
+        fx.w.get<animation_target_component>(ent).rest.get_position() ==
         vec3f{4.0F, 5.0F, 6.0F}
     );
 }

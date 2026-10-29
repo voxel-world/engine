@@ -70,7 +70,6 @@ auto unarmed_moves_system::as_move_set() -> move_set {
 auto unarmed_moves_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines   = world_->system<ecs::animation_fsm_system>();
     auto& strikes    = world_->system<strike_system>();
     const auto blows = world_->tick_events<blow_outcome>(blow_cursor_);
 
@@ -92,7 +91,7 @@ auto unarmed_moves_system::update(
                 return;
             }
 
-            for (const auto& event : world_->get<ecs::animation_player_component>(ent).get_fired_events()) {
+            for (const auto& event : world_->get<ecs::animation_events_component>(ent).fired) {
                 if (event.layer == humanoid_action_layer) {
                     state.swing_.hear(event.name);
                 }
@@ -114,7 +113,7 @@ auto unarmed_moves_system::update(
                 state.chain_step_  = 0;
                 state.recoil_left_ = tuning_.recoil_seconds;
                 ++state.recoil_count_;
-                machines.modify(ent).fire_trigger("recoil");
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("recoil");
             }
             state.recoil_left_ = std::max(state.recoil_left_ - delta_time, 0.0f);
 
@@ -136,10 +135,10 @@ auto unarmed_moves_system::update(
                 state.swing_.begin();
                 state.attack_facing_ = ctx.heading.forward;
                 ++state.swing_count_;
-                machines.modify(ent).set_parameter(
+                world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
                     "punch_chain", static_cast<float32>(state.chain_step_)
                 );
-                machines.modify(ent).fire_trigger("punch");
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("punch");
             }
             state.since_swing_seconds_ =
                 state.swing_.swinging ? 0.0f : state.since_swing_seconds_ + delta_time;

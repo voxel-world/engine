@@ -25,7 +25,7 @@ struct anim_test_fixture {
         auto ent = reg.create();
         reg.add(ent, hierarchy_component{});
         reg.add(ent, transform_component{});
-        reg.add(ent, animation_player_component{});
+        w.modify(ent).with<animation_player_component>();
         return ent;
     }
 
@@ -35,7 +35,7 @@ struct anim_test_fixture {
         reg.add(ent, transform_component{});
         reg.add(ent, animation_target_component{});
         hierarchy_sys.modify(ent).set_parent(parent);
-        anim_sys.modify_target(ent).set_target_name(target_name);
+        w.edit<ecs::animation_target_component>(ent).name = target_name;
         return ent;
     }
 
@@ -86,7 +86,7 @@ TEST_CASE("animation_player_component layer management", "[animation_layer]") {
     auto& comp = f.reg.get<animation_player_component>(root);
     REQUIRE(comp.layer_count() == 0);
 
-    auto modifier = f.anim_sys.modify_player(root);
+    auto& modifier = f.w.edit<ecs::animation_player_component>(root);
     modifier.layer(0);
     REQUIRE(comp.layer_count() == 1);
 
@@ -101,9 +101,9 @@ TEST_CASE("single layer plays animation", "[animation_layer]") {
 
     auto clip = f.make_clip("walk", {"body"});
 
-    auto layer = f.anim_sys.modify_player(root).layer(0);
-    layer.blend_to(clip);
-    layer.set_loop_mode(animation_loop_mode::loop);
+    auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
+    f.anim_sys.blend_to(root, 0, clip);
+    layer.loop_mode = animation_loop_mode::loop;
     layer.play();
 
     f.anim_sys.set_target_fps(60.0f);
@@ -125,9 +125,9 @@ TEST_CASE("a track added to a playing clip moves its target", "[animation_layer]
 
     auto clip = f.make_clip("walk", {"body"});
 
-    auto layer = f.anim_sys.modify_player(root).layer(0);
-    layer.blend_to(clip);
-    layer.set_loop_mode(animation_loop_mode::loop);
+    auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
+    f.anim_sys.blend_to(root, 0, clip);
+    layer.loop_mode = animation_loop_mode::loop;
     layer.play();
     f.anim_sys.set_target_fps(60.0f);
 
@@ -162,11 +162,11 @@ TEST_CASE("auto mask computed from clip", "[animation_layer]") {
 
     auto clip = f.make_clip("attack", {"arm_l", "arm_r", "torso"});
 
-    auto layer = f.anim_sys.modify_player(root).layer(0);
-    layer.blend_to(clip);
+    auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
+    f.anim_sys.blend_to(root, 0, clip);
 
     auto& comp = f.reg.get<animation_player_component>(root);
-    const auto& mask = comp.get_layer(0).mask;
+    const auto& mask = comp.layer(0).mask;
     REQUIRE(mask.size() == 3);
     REQUIRE(mask.contains("arm_l"));
     REQUIRE(mask.contains("arm_r"));
@@ -206,17 +206,16 @@ TEST_CASE("two layers override targets", "[animation_layer]") {
         attack_clip->add_track(std::move(arm_track));
     }
 
-    auto player = f.anim_sys.modify_player(root);
+    auto& player = f.w.edit<ecs::animation_player_component>(root);
 
-    auto base_layer = player.layer(0);
-    base_layer.blend_to(walk_clip);
-    base_layer.set_loop_mode(animation_loop_mode::loop);
-    base_layer.play();
+    player.add_layer(1);
+    f.anim_sys.blend_to(root, 0, walk_clip);
+    player.layer(0).loop_mode = animation_loop_mode::loop;
+    player.layer(0).play();
 
-    auto upper_layer = player.layer(1);
-    upper_layer.blend_to(attack_clip);
-    upper_layer.set_loop_mode(animation_loop_mode::once);
-    upper_layer.play();
+    f.anim_sys.blend_to(root, 1, attack_clip);
+    player.layer(1).loop_mode = animation_loop_mode::once;
+    player.layer(1).play();
 
     f.anim_sys.set_target_fps(60.0f);
 
@@ -233,9 +232,9 @@ TEST_CASE("two layers override targets", "[animation_layer]") {
 
 namespace {
 
-auto fired_names(const animation_player_component& comp) -> std::vector<std::string> {
+auto fired_names(const animation_events_component& comp) -> std::vector<std::string> {
     std::vector<std::string> names;
-    for (const auto& event : comp.get_fired_events()) {
+    for (const auto& event : comp.fired) {
         names.push_back(event.name);
     }
     return names;
@@ -251,28 +250,28 @@ TEST_CASE("a fired event is handed out for exactly one tick", "[animation_layer]
     auto clip = f.make_clip("swing", {"body"});
     clip->set_events({{0.0F, "start", ""}, {0.5F, "half", "left"}, {1.0F, "end", ""}});
 
-    auto layer = f.anim_sys.modify_player(root).layer(0);
-    layer.blend_to(clip);
-    layer.set_loop_mode(animation_loop_mode::once);
+    auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
+    f.anim_sys.blend_to(root, 0, clip);
+    layer.loop_mode = animation_loop_mode::once;
     layer.play();
     f.anim_sys.set_target_fps(60.0f);
 
-    const auto& comp = f.reg.get<animation_player_component>(root);
+    const auto& comp = f.reg.get<animation_events_component>(root);
 
     f.anim_sys.update(1.0f / 60.0f);
-    REQUIRE(comp.get_fired_events().size() == 1);
-    REQUIRE(comp.get_fired_events().front() == fired_animation_event{
+    REQUIRE(comp.fired.size() == 1);
+    REQUIRE(comp.fired.front() == fired_animation_event{
         .layer = 0, .clip = "swing", .name = "start", .payload = ""
     });
 
     f.anim_sys.update(1.0f / 60.0f);
-    REQUIRE(comp.get_fired_events().empty());
+    REQUIRE(comp.fired.empty());
 
     std::vector<std::string> later;
     std::string half_payload;
     for (int i = 0; i < 70; ++i) {
         f.anim_sys.update(1.0f / 60.0f);
-        for (const auto& event : comp.get_fired_events()) {
+        for (const auto& event : comp.fired) {
             later.push_back(event.name);
             if (event.name == "half") {
                 half_payload = event.payload;
@@ -282,8 +281,8 @@ TEST_CASE("a fired event is handed out for exactly one tick", "[animation_layer]
 
     REQUIRE(later == std::vector<std::string>{"half", "end"});
     REQUIRE(half_payload == "left");
-    REQUIRE_FALSE(comp.is_any_playing());
-    REQUIRE(comp.get_fired_events().empty());
+    REQUIRE_FALSE(f.reg.get<animation_player_component>(root).is_any_playing());
+    REQUIRE(comp.fired.empty());
 }
 
 TEST_CASE("a tick without an animation step still clears the events", "[animation_layer][animation_events]") {
@@ -294,19 +293,19 @@ TEST_CASE("a tick without an animation step still clears the events", "[animatio
     auto clip = f.make_clip("swing", {"body"});
     clip->set_events({{0.0F, "start", ""}});
 
-    auto layer = f.anim_sys.modify_player(root).layer(0);
-    layer.blend_to(clip);
-    layer.set_loop_mode(animation_loop_mode::loop);
+    auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
+    f.anim_sys.blend_to(root, 0, clip);
+    layer.loop_mode = animation_loop_mode::loop;
     layer.play();
     f.anim_sys.set_target_fps(30.0f);
 
-    const auto& comp = f.reg.get<animation_player_component>(root);
+    const auto& comp = f.reg.get<animation_events_component>(root);
 
     f.anim_sys.update(1.0f / 30.0f);
     REQUIRE(fired_names(comp) == std::vector<std::string>{"start"});
 
     f.anim_sys.update(1.0f / 120.0f);
-    REQUIRE(comp.get_fired_events().empty());
+    REQUIRE(comp.fired.empty());
 }
 
 TEST_CASE("a clip fading out in a crossfade fires nothing", "[animation_layer][animation_events]") {
@@ -319,21 +318,21 @@ TEST_CASE("a clip fading out in a crossfade fires nothing", "[animation_layer][a
     auto incoming = f.make_clip("incoming", {"body"});
     incoming->set_events({{0.0F, "incoming.start", ""}});
 
-    auto layer = f.anim_sys.modify_player(root).layer(0);
-    layer.blend_to(outgoing);
-    layer.set_loop_mode(animation_loop_mode::loop);
+    auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
+    f.anim_sys.blend_to(root, 0, outgoing);
+    layer.loop_mode = animation_loop_mode::loop;
     layer.play();
     f.anim_sys.set_target_fps(60.0f);
 
-    const auto& comp = f.reg.get<animation_player_component>(root);
+    const auto& comp = f.reg.get<animation_events_component>(root);
     for (int i = 0; i < 24; ++i) {
         f.anim_sys.update(1.0f / 60.0f);
-        REQUIRE(comp.get_fired_events().empty());
+        REQUIRE(comp.fired.empty());
     }
 
     transition crossfade;
     crossfade.duration = 0.5F;
-    f.anim_sys.modify_player(root).layer(0).blend_to(incoming, crossfade);
+    f.anim_sys.blend_to(root, 0, incoming, crossfade);
 
     std::vector<std::string> fired;
     for (int i = 0; i < 30; ++i) {
@@ -361,9 +360,9 @@ TEST_CASE("animation keeps real time when a tick is longer than its step", "[ani
         return track;
     }());
 
-    auto layer = f.anim_sys.modify_player(root).layer(0);
-    layer.blend_to(clip);
-    layer.set_loop_mode(animation_loop_mode::once);
+    auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
+    f.anim_sys.blend_to(root, 0, clip);
+    layer.loop_mode = animation_loop_mode::once;
     layer.play();
 
     for (int i = 0; i < 60; ++i) {
@@ -371,7 +370,7 @@ TEST_CASE("animation keeps real time when a tick is longer than its step", "[ani
     }
 
     const auto& comp = f.reg.get<animation_player_component>(root);
-    REQUIRE(std::abs(comp.get_layer(0).time - 1.0f) < 0.01f);
+    REQUIRE(std::abs(comp.layer(0).time - 1.0f) < 0.01f);
 }
 
 TEST_CASE("an adjustment lies on top of the pose and does not pile up", "[animation_layer][adjustment]") {
@@ -382,17 +381,18 @@ TEST_CASE("an adjustment lies on top of the pose and does not pile up", "[animat
 
     transform head_rest;
     head_rest.set_position(vec3f{0.0f, 22.0f, 0.0f});
-    f.anim_sys.modify_target(head).set_rest_transform(head_rest);
+    f.w.edit<ecs::animation_target_component>(head).rest = head_rest;
 
     auto clip  = f.make_clip("walk", {"body"});
-    auto layer = f.anim_sys.modify_player(root).layer(0);
-    layer.blend_to(clip);
-    layer.set_loop_mode(animation_loop_mode::loop);
+    auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
+    f.anim_sys.blend_to(root, 0, clip);
+    layer.loop_mode = animation_loop_mode::loop;
     layer.play();
 
     const quat quarter_turn{0.0f, std::sin(0.25f * 3.14159265f), 0.0f, std::cos(0.25f * 3.14159265f)};
-    f.anim_sys.modify_adjustment(body).set_rotation(quarter_turn).set_translation({1.0f, 0.0f, 0.0f});
-    f.anim_sys.modify_adjustment(head).set_rotation(quarter_turn);
+    f.anim_sys.adjustment(body).rotation    = quarter_turn;
+    f.anim_sys.adjustment(body).translation = {1.0f, 0.0f, 0.0f};
+    f.anim_sys.adjustment(head).rotation    = quarter_turn;
 
     for (int i = 0; i < 30; ++i) {
         f.anim_sys.update(1.0f / 120.0f);
@@ -407,7 +407,7 @@ TEST_CASE("an adjustment lies on top of the pose and does not pile up", "[animat
     REQUIRE(std::abs(std::abs(math::dot(head_now.get_rotation(), quarter_turn)) - 1.0f) < 1.0e-4f);
     REQUIRE(head_now.get_position().y == 22.0f);
 
-    f.anim_sys.modify_adjustment(head).set_rotation(quat{0.0f, 0.0f, 0.0f, 1.0f});
+    f.anim_sys.adjustment(head).rotation = quat{0.0f, 0.0f, 0.0f, 1.0f};
     f.anim_sys.update(1.0f / 120.0f);
     const auto& head_back = f.reg.get<transform_component>(head).get_transform();
     REQUIRE(std::abs(std::abs(head_back.get_rotation().w) - 1.0f) < 1.0e-4f);
@@ -420,12 +420,12 @@ TEST_CASE("is_any_playing reflects layer state", "[animation_layer]") {
     auto clip = f.make_clip("test", {"body"});
 
     auto& comp = f.reg.get<animation_player_component>(root);
-    REQUIRE_FALSE(comp.is_any_playing());
+    REQUIRE_FALSE(f.reg.get<animation_player_component>(root).is_any_playing());
 
-    f.anim_sys.modify_player(root).layer(0).blend_to(clip);
-    f.anim_sys.modify_player(root).layer(0).play();
+    f.anim_sys.blend_to(root, 0, clip);
+    f.w.edit<ecs::animation_player_component>(root).layer(0).play();
     REQUIRE(comp.is_any_playing());
 
-    f.anim_sys.modify_player(root).layer(0).stop();
-    REQUIRE_FALSE(comp.is_any_playing());
+    f.w.edit<ecs::animation_player_component>(root).layer(0).stop();
+    REQUIRE_FALSE(f.reg.get<animation_player_component>(root).is_any_playing());
 }

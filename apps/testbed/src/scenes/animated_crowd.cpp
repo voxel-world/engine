@@ -52,7 +52,7 @@ auto animated_crowd_scene::tick(float32) -> void {
     auto& anim_sys = stand().world().system<ecs::animation_system>();
     const asset::transition fade{.duration = blend_seconds};
     for (const body& b : bodies_) {
-        anim_sys.modify_player(b.ent).layer(0).blend_to(clips_[blend_slot_], fade);
+        anim_sys.blend_to(b.ent, 0, clips_[blend_slot_], fade);
     }
 }
 
@@ -155,7 +155,6 @@ auto animated_crowd_scene::spawn_bone_chain_(
 
     auto& transform_sys = world.system<ecs::transform_system>();
     auto& hierarchy_sys = world.system<ecs::hierarchy_system>();
-    auto& anim_sys      = world.system<ecs::animation_system>();
 
     auto parent = root;
     for (uint32 bone = 0; bone < bones_; ++bone) {
@@ -171,9 +170,9 @@ auto animated_crowd_scene::spawn_bone_chain_(
         rest.set_position({0.0f, bone_spacing, 0.0f});
         transform_sys.modify(ent).set_transform(rest);
 
-        const auto target = anim_sys.modify_target(ent);
-        target.set_target_name(std::format("bone_{}", bone));
-        target.set_rest_transform(rest);
+        auto& target = world.edit<ecs::animation_target_component>(ent);
+        target.name = std::format("bone_{}", bone);
+        target.rest = rest;
 
         parent = ent;
     }
@@ -207,7 +206,6 @@ auto animated_crowd_scene::spawn_() -> void {
 
     auto& transform_sys = world.system<ecs::transform_system>();
     auto& hierarchy_sys = world.system<ecs::hierarchy_system>();
-    auto& physics_sys   = world.system<ecs::physics_system>();
     auto& model_sys     = world.system<ecs::model_system>();
     auto& anim_sys      = world.system<ecs::animation_system>();
 
@@ -254,17 +252,17 @@ auto animated_crowd_scene::spawn_() -> void {
             transform_sys.modify(ent).set_transform(rest);
             model_sys.modify(ent).set_model(models[part]);
 
-            const auto target = anim_sys.modify_target(ent);
-            target.set_target_name(std::string{parts[part].target});
-            target.set_rest_transform(rest);
+            auto& target = world.edit<ecs::animation_target_component>(ent);
+            target.name = std::string{parts[part].target};
+            target.rest = rest;
         }
 
         spawn_bone_chain_(root);
 
-        auto player = anim_sys.modify_player(root);
+        auto& player = world.edit<ecs::animation_player_component>(root);
         player.add_layer(0);
-        player.layer(0).blend_to(clip);
-        player.layer(0).set_loop_mode(asset::animation_loop_mode::loop);
+        anim_sys.blend_to(root, 0, clip);
+        player.layer(0).loop_mode = asset::animation_loop_mode::loop;
         player.layer(0).play();
 
         bodies_.push_back(body{.ent = root, .home = {x, z}});

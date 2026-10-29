@@ -169,7 +169,7 @@ TEST_CASE("a rig name survives a round trip through the world", "[scene]") {
 
     const auto root_ent = res.name_to_entity.at("root");
     REQUIRE(w.has<rig_component>(root_ent));
-    REQUIRE(w.get<rig_component>(root_ent).get_name() == "humanoid");
+    REQUIRE(w.get<rig_component>(root_ent).name == "humanoid");
 
     asset::vox_writer_plain writer;
     vox_serializer serializer{w, writer, root_ent, {.entity_names = res.entity_to_name}};
@@ -200,7 +200,7 @@ TEST_CASE("a prefab keeps the machines it names through a round trip", "[scene]"
     const auto root_ent = res.name_to_entity.at("root");
     REQUIRE(w.has<animation_machines_component>(root_ent));
 
-    const auto sources = w.get<animation_machines_component>(root_ent).get_sources();
+    const auto sources = w.get<animation_machines_component>(root_ent).sources;
     REQUIRE(sources.size() == 2);
     REQUIRE(sources[0] == asset::asset_ref{"fsm/humanoid_locomotion.voxf"});
 

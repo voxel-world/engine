@@ -187,7 +187,7 @@ auto clip_service::run_machines(
     }
     world.modify(root).with<ecs::animation_fsm_component>();
 
-    const auto runner = world.system<ecs::animation_fsm_system>().modify(root);
+    auto& runner = world.edit<ecs::animation_fsm_component>(root);
     for (std::size_t layer = 0; layer < machines.size(); ++layer) {
         runner.declare_parameters(machines[layer].data);
         runner.add_machine(layer, std::move(machines[layer].machine));
@@ -316,9 +316,9 @@ auto clip_service::stop_layer_for_clip(
 
     const auto layer_idx = state_->anim.get_layer_for_clip(clip_name);
     const auto& player   = world.get<ecs::animation_player_component>(root);
-    if (player.has_layer(layer_idx) && player.get_layer(layer_idx).clip &&
-        player.get_layer(layer_idx).clip->get_name() == clip_name) {
-        world.system<ecs::animation_system>().modify_player(root).layer(layer_idx).stop();
+    if (player.has_layer(layer_idx) && player.layer(layer_idx).clip &&
+        player.layer(layer_idx).clip->get_name() == clip_name) {
+        world.edit<ecs::animation_player_component>(root).layer(layer_idx).stop();
     }
 }
 
@@ -335,10 +335,9 @@ auto clip_service::stop_all_layers() -> void {
     }
 
     const auto& player = world.get<ecs::animation_player_component>(root);
-    auto& anim_sys     = world.system<ecs::animation_system>();
     for (std::size_t i = 0; i < player.layer_count(); ++i) {
         if (player.has_layer(i)) {
-            anim_sys.modify_player(root).layer(i).clear();
+            world.edit<ecs::animation_player_component>(root).layer(i).clear();
         }
     }
 }

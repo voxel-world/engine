@@ -33,11 +33,11 @@ auto playback_service::toggle_playback() const -> void {
     auto& anim_sys     = world.system<ecs::animation_system>();
     const auto& player = world.get<ecs::animation_player_component>(root_ent);
 
-    const bool is_same_clip = player.has_layer(layer_idx) && player.get_layer(layer_idx).clip &&
-        player.get_layer(layer_idx).clip->get_name() == state_->anim.selected_clip_name;
+    const bool is_same_clip = player.has_layer(layer_idx) && player.layer(layer_idx).clip &&
+        player.layer(layer_idx).clip->get_name() == state_->anim.selected_clip_name;
 
-    if (is_same_clip && player.get_layer(layer_idx).state == asset::animation_state::playing) {
-        anim_sys.modify_player(root_ent).layer(layer_idx).pause();
+    if (is_same_clip && player.layer(layer_idx).state == asset::animation_state::playing) {
+        world.edit<ecs::animation_player_component>(root_ent).layer(layer_idx).pause();
         return;
     }
 
@@ -47,18 +47,18 @@ auto playback_service::toggle_playback() const -> void {
         return;
     }
 
-    if (is_same_clip && player.get_layer(layer_idx).state == asset::animation_state::paused) {
-        anim_sys.modify_player(root_ent).layer(layer_idx).resume();
+    if (is_same_clip && player.layer(layer_idx).state == asset::animation_state::paused) {
+        world.edit<ecs::animation_player_component>(root_ent).layer(layer_idx).resume();
     } else {
         const auto& cs      = state_->anim.get_clip_settings(state_->anim.selected_clip_name);
         const auto& bt      = cs.blend_transition;
-        const auto modifier = anim_sys.modify_player(root_ent).layer(layer_idx);
+        auto& modifier = world.edit<ecs::animation_player_component>(root_ent).layer(layer_idx);
 
-        modifier.blend_to(clip, bt.duration > 0.f ? std::optional{bt} : std::nullopt);
-        modifier.set_playback_speed(cs.playback_speed);
-        modifier.set_loop_mode(cs.loop_mode);
-        modifier.set_fade_in(cs.fade_in);
-        modifier.set_fade_out(cs.fade_out);
+        anim_sys.blend_to(root_ent, layer_idx, clip, bt.duration > 0.f ? std::optional{bt} : std::nullopt);
+        modifier.playback_speed = cs.playback_speed;
+        modifier.loop_mode = cs.loop_mode;
+        modifier.fade_in = cs.fade_in;
+        modifier.fade_out = cs.fade_out;
         if (cs.fade_in.duration > 0.f) {
             modifier.play(cs.fade_in);
         } else {
@@ -74,9 +74,8 @@ auto playback_service::stop_playback() const -> void {
         const auto root_ent  = state_->scene.name_to_entity[state_->scene.root_name];
         const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
         if (world.has<ecs::animation_player_component>(root_ent)) {
-            auto& anim_sys      = world.system<ecs::animation_system>();
             const auto& cs      = state_->anim.get_clip_settings(state_->anim.selected_clip_name);
-            const auto modifier = anim_sys.modify_player(root_ent).layer(layer_idx);
+            auto& modifier = world.edit<ecs::animation_player_component>(root_ent).layer(layer_idx);
             if (cs.fade_out.duration > 0.f) {
                 modifier.stop(cs.fade_out);
             } else {

@@ -556,7 +556,7 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
 
     const auto& machines = world.get<ecs::animation_fsm_component>(player);
     for (std::size_t i = 0; i < machines.machine_count(); ++i) {
-        ImGui::Text("Layer %zu: %s", i, machines.get_machine(i).get_current_state().c_str());
+        ImGui::Text("Layer %zu: %s", i, machines.machines[i].get_current_state().c_str());
     }
 }
 

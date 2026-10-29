@@ -26,7 +26,7 @@ auto set_transform_operation::execute() -> void {
     transform_sys.modify(ent).set_transform(params_.new_transform);
 
     if (world.has<ecs::animation_target_component>(ent)) {
-        world.system<ecs::animation_system>().modify_target(ent).set_rest_transform(params_.new_transform);
+        world.edit<ecs::animation_target_component>(ent).rest = params_.new_transform;
     }
 
     state_->file.has_unsaved_changes = true;
@@ -40,7 +40,7 @@ auto set_transform_operation::undo() -> void {
     transform_sys.modify(ent).set_transform(previous_transform_);
 
     if (world.has<ecs::animation_target_component>(ent)) {
-        world.system<ecs::animation_system>().modify_target(ent).set_rest_transform(previous_transform_);
+        world.edit<ecs::animation_target_component>(ent).rest = previous_transform_;
     }
 
     state_->file.has_unsaved_changes = true;

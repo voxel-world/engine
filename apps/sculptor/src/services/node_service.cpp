@@ -284,7 +284,7 @@ auto node_service::duplicate(const duplicate_spec& spec) -> outcome {
         if (!world.has<ecs::animation_target_component>(other)) {
             continue;
         }
-        const std::string& target = world.get<ecs::animation_target_component>(other).get_name();
+        const std::string& target = world.get<ecs::animation_target_component>(other).name;
         if (taken.contains(target)) {
             return refuse(std::format(
                 "names: '{}' is already the animation target of node '{}', and a copied target "
@@ -589,13 +589,13 @@ auto node_service::plan_anim_target_(
             "anim_target: '{}' cannot name a target: use letters, digits, '_', '-' and '.'", target
         ));
     }
-    if (has && world.get<ecs::animation_target_component>(*existing).get_name() == target) {
+    if (has && world.get<ecs::animation_target_component>(*existing).name == target) {
         return {};
     }
 
     for (const auto& [other_name, other] : state_->scene.name_to_entity) {
         if (other_name != name && world.has<ecs::animation_target_component>(other) &&
-            world.get<ecs::animation_target_component>(other).get_name() == target) {
+            world.get<ecs::animation_target_component>(other).name == target) {
             return refuse(std::format(
                 "anim_target: the target '{}' is already taken by node '{}'", target, other_name
             ));

@@ -46,8 +46,8 @@ auto debug_window::collect_animation_events_(
     debug_clock_seconds_ += delta_time;
 
     auto& world = engine_->get_world();
-    world.for_each<ecs::animation_player_component>([&](ecs::entity ent, const ecs::animation_player_component& player) {
-        for (const auto& event : player.get_fired_events()) {
+    world.for_each<ecs::animation_events_component>([&](ecs::entity ent, const ecs::animation_events_component& events) {
+        for (const auto& event : events.fired) {
             animation_event_log_.push_back({
                 .entity  = ent,
                 .seconds = debug_clock_seconds_,
@@ -141,14 +141,14 @@ auto debug_window::render_animation_panel() -> void {
     for (std::size_t index = 0; index < fsm.machine_count(); ++index) {
         ImGui::SeparatorText(std::format("layer {}", index).c_str());
 
-        ImGui::Text("%-10s %s", "state", fsm.get_machine(index).get_current_state().c_str());
+        ImGui::Text("%-10s %s", "state", fsm.machines[index].get_current_state().c_str());
 
         if (!player.has_layer(index)) {
             ImGui::TextUnformatted("not playing yet");
             continue;
         }
 
-        const auto& layer = player.get_layer(index);
+        const auto& layer = player.layer(index);
         ImGui::Text(
             "%-10s %s (%s, %s, %.2fx)", "clip", clip_name(layer.clip), state_text(layer.state),
             loop_text(layer.loop_mode), layer.playback_speed
@@ -178,9 +178,9 @@ auto debug_window::render_animation_panel() -> void {
 
     ImGui::SeparatorText("parameters");
 
-    const auto machines = world.system<ecs::animation_fsm_system>().modify(animation_entity_);
-    const auto declared = fsm.get_declared_parameters();
-    const auto entries  = fsm.get_board().entries();
+    auto& machines = world.edit<ecs::animation_fsm_component>(animation_entity_);
+    const auto declared = fsm.declared;
+    const auto entries  = fsm.board.entries();
 
     bool any_trigger = false;
     for (const auto& param : declared) {

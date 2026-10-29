@@ -52,12 +52,10 @@ auto add_track_operation::execute() -> void {
         if (!world.has<ecs::animation_target_component>(ent)) {
             added_target_component_ = true;
             world.modify(ent).with<ecs::animation_target_component>();
-            auto target_mod = world.system<ecs::animation_system>().modify_target(ent);
-            target_mod.set_target_name(params_.track_name);
+            auto& target_mod = world.edit<ecs::animation_target_component>(ent);
+            target_mod.name = params_.track_name;
             if (world.has<ecs::transform_component>(ent)) {
-                target_mod.set_rest_transform(
-                    world.get<ecs::transform_component>(ent).get_transform()
-                );
+                target_mod.rest = world.get<ecs::transform_component>(ent).get_transform();
             }
         }
     }

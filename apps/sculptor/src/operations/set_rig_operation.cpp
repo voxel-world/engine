@@ -25,7 +25,7 @@ auto set_rig_operation::execute() -> void {
 
     previous_rig_.clear();
     if (world.has<ecs::rig_component>(it->second)) {
-        previous_rig_ = world.get<ecs::rig_component>(it->second).get_name();
+        previous_rig_ = world.get<ecs::rig_component>(it->second).name;
     }
 
     apply_(params_.rig_name);
@@ -46,7 +46,7 @@ auto set_rig_operation::apply_(
     }
 
     world.modify(it->second).with<ecs::rig_component>();
-    world.system<ecs::animation_system>().modify_rig(it->second).set_name(rig_name);
+    world.edit<ecs::rig_component>(it->second).name = rig_name;
 
     state_->file.has_unsaved_changes = true;
 }

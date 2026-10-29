@@ -9,69 +9,27 @@ import :spatial;
 
 export namespace vw::ecs {
 
-class animation_fsm_system;
 class animation_system;
-class hierarchy_system;
-class light_system;
-class model_system;
-class physics_system;
-class socket_system;
-class spatial_system;
-class transform_system;
-class world_grid_system;
 
 struct animation_machines_component final {
-    [[nodiscard]] auto get_sources() const -> std::span<const asset::asset_ref> {
-        return sources_;
-    }
+    auto remove(std::size_t index) -> void;
+    auto move(std::size_t from, std::size_t to) -> void;
 
-private:
-    friend class animation_fsm_system;
-
-    std::vector<asset::asset_ref> sources_;
+    std::vector<asset::asset_ref> sources;
 };
 
 struct rig_component final {
-    [[nodiscard]] auto get_name() const -> const std::string& {
-        return rig_name_;
-    }
-
-private:
-    friend class animation_system;
-
-    std::string rig_name_;
+    std::string name;
 };
 
 struct animation_target_component final {
-    [[nodiscard]] auto get_name() const -> const std::string& {
-        return target_name_;
-    }
-
-    [[nodiscard]] auto get_rest_transform() const -> const transform& {
-        return rest_transform_;
-    }
-
-private:
-    friend class animation_system;
-
-    std::string target_name_;
-    transform rest_transform_;
+    std::string name;
+    transform rest;
 };
 
 struct pose_adjustment_component final {
-    [[nodiscard]] auto get_rotation() const -> const quat& {
-        return rotation_;
-    }
-
-    [[nodiscard]] auto get_translation() const -> const vec3f& {
-        return translation_;
-    }
-
-private:
-    friend class animation_system;
-
-    quat rotation_{0.0F, 0.0F, 0.0F, 1.0F};
-    vec3f translation_{0.0F, 0.0F, 0.0F};
+    quat rotation{0.0F, 0.0F, 0.0F, 1.0F};
+    vec3f translation{0.0F, 0.0F, 0.0F};
 };
 
 struct fired_animation_event {
@@ -85,75 +43,67 @@ struct fired_animation_event {
 
 struct animation_player_component final {
     [[nodiscard]] auto layer_count() const -> std::size_t {
-        return layers_.size();
+        return layers.size();
     }
 
     [[nodiscard]] auto has_layer(std::size_t index) const -> bool {
-        return index < layers_.size();
+        return index < layers.size();
     }
 
-    [[nodiscard]] auto get_layer(std::size_t index) const -> const asset::animation_layer& {
-        return layers_[index];
+    [[nodiscard]] auto layer(std::size_t index) const -> const asset::animation_layer& {
+        return layers[index];
+    }
+
+    auto layer(std::size_t index) -> asset::animation_layer& {
+        add_layer(index);
+        return layers[index];
+    }
+
+    auto add_layer(std::size_t index) -> void {
+        if (index >= layers.size()) {
+            layers.resize(index + 1);
+        }
     }
 
     [[nodiscard]] auto is_any_playing() const -> bool {
-        return std::ranges::any_of(layers_, [](const auto& layer) { return layer.is_active(); });
+        return std::ranges::any_of(layers, [](const auto& one) { return one.is_active(); });
     }
 
-    [[nodiscard]] auto get_fired_events() const -> std::span<const fired_animation_event> {
-        return fired_events_;
-    }
+    std::vector<asset::animation_layer> layers;
+    float32 time_scale = 1.0f;
+};
 
-    [[nodiscard]] auto get_time_scale() const -> float32 {
-        return time_scale_;
-    }
+struct animation_events_component final {
+    using written_by = animation_system;
 
-private:
-    friend class animation_system;
-
-    std::vector<asset::animation_layer> layers_;
-    std::vector<fired_animation_event> fired_events_;
-    float32 time_scale_ = 1.0f;
+    std::vector<fired_animation_event> fired;
 };
 
 struct animation_fsm_component final {
-    [[nodiscard]] auto machine_count() const -> std::size_t {
-        return machines_.size();
-    }
-
-    [[nodiscard]] auto get_machine(std::size_t index) -> asset::animation_fsm& {
-        return machines_[index];
-    }
-
-    [[nodiscard]] auto get_machine(std::size_t index) const -> const asset::animation_fsm& {
-        return machines_[index];
-    }
-
-    [[nodiscard]] auto get_board() const -> const asset::fsm_blackboard& {
-        return board_;
-    }
-
-    [[nodiscard]] auto get_declared_parameters() const -> std::span<const asset::voxf_param> {
-        return declared_;
-    }
-
-    [[nodiscard]] auto is_pinned(std::string_view name) const -> bool {
-        return std::ranges::any_of(pinned_, [name](const pinned_parameter& pinned) {
-            return pinned.first == name;
-        });
-    }
-
-private:
-    friend class animation_fsm_system;
-
     using trigger_set      = asset::animation_fsm::trigger_set;
     using pinned_parameter = std::pair<std::string, float32>;
 
-    std::vector<asset::animation_fsm> machines_;
-    trigger_set triggers_;
-    asset::fsm_blackboard board_;
-    std::vector<asset::voxf_param> declared_;
-    std::vector<pinned_parameter> pinned_;
+    [[nodiscard]] auto machine_count() const -> std::size_t {
+        return machines.size();
+    }
+
+    [[nodiscard]] auto is_pinned(std::string_view name) const -> bool {
+        return std::ranges::any_of(pinned, [name](const pinned_parameter& one) { return one.first == name; });
+    }
+
+    auto add_machine(std::size_t index, asset::animation_fsm machine) -> void;
+    auto fire_trigger(std::string_view name) -> void;
+    auto set_parameter(std::string_view name, float32 value) -> void;
+    auto declare_parameters(const asset::voxf_data& data) -> void;
+    auto pin_parameter(std::string_view name, float32 value) -> void;
+    auto unpin_parameter(std::string_view name) -> void;
+    auto unpin_all_parameters() -> void;
+
+    std::vector<asset::animation_fsm> machines;
+    trigger_set triggers;
+    asset::fsm_blackboard board;
+    std::vector<asset::voxf_param> declared;
+    std::vector<pinned_parameter> pinned;
 };
 
 }  // namespace vw::ecs

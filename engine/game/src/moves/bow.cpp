@@ -64,7 +64,7 @@ auto bow_moves_system::revoke(
     }
     unnock_(fighter);
     world_->modify(fighter).without<bow_moves_component>();
-    world_->system<ecs::animation_fsm_system>().modify(fighter).set_parameter("bow_state", 0.0f);
+    world_->edit<ecs::animation_fsm_component>(fighter).set_parameter("bow_state", 0.0f);
 }
 
 auto bow_moves_system::as_move_set() -> move_set {
@@ -272,7 +272,6 @@ auto bow_moves_system::cast_(
     ecs::entity ent, bow_moves_component& state, const input_frame& frame, bool free_hands,
     float32 delta_time
 ) -> void {
-    auto& machines  = world_->system<ecs::animation_fsm_system>();
     auto& resources = world_->system<resource_system>();
     const auto& body = world_->get<body_status_component>(ent);
 
@@ -297,7 +296,7 @@ auto bow_moves_system::cast_(
         state.ability_seconds_ = 0.0f;
         state.ability_fired_   = false;
         state.attack_buffered_.forget();
-        machines.modify(ent).fire_trigger(std::string{trigger});
+        world_->edit<ecs::animation_fsm_component>(ent).fire_trigger(std::string{trigger});
         return true;
     };
 
@@ -456,12 +455,9 @@ auto bow_moves_system::draw_(
     };
 
     if (now.action_playing && state.phase_ != bow_phase::rest) {
-        world_->system<ecs::animation_system>()
-            .modify_player(ent)
-            .layer(humanoid_action_layer)
-            .set_playback_speed(
+        world_->edit<ecs::animation_player_component>(ent).layer(humanoid_action_layer).playback_speed = 
                 state.phase_ == bow_phase::drawing ? tuning_.bow_draw_playback_rate : 1.0f
-            );
+            ;
     }
 
     const bool drawn = state.phase_ == bow_phase::drawing || state.phase_ == bow_phase::holding;
@@ -507,7 +503,6 @@ auto bow_moves_system::draw_(
 auto bow_moves_system::update(
     float32 delta_time
 ) -> void {
-    auto& machines = world_->system<ecs::animation_fsm_system>();
 
     chores_.clear();
 
@@ -521,7 +516,6 @@ auto bow_moves_system::update(
             const auto& body         = *ctx.status;
             state.dry_seconds_       = std::max(state.dry_seconds_ - delta_time, 0.0f);
             const auto& frame        = *ctx.frame;
-            const auto& layers       = world_->get<ecs::animation_player_component>(ent);
             const float32 remembered = ctx.drive->input_buffer_seconds;
             if (state.moves_.abilities) {
                 if (frame.was_pressed(ability_def_of(ability_id::volley).action())) {
@@ -542,7 +536,7 @@ auto bow_moves_system::update(
                 return;
             }
 
-            for (const auto& event : layers.get_fired_events()) {
+            for (const auto& event : world_->get<ecs::animation_events_component>(ent).fired) {
                 if (event.layer != humanoid_action_layer) {
                     continue;
                 }
@@ -593,7 +587,7 @@ auto bow_moves_system::update(
             orders.unslowed  = orders.unslowed ||
                 world_->system<effects_system>().is_active(ent, effect_kind::focus);
             orders.busy      = orders.busy || drawn;
-            machines.modify(ent).set_parameter(
+            world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
                 "bow_state", static_cast<float32>(std::to_underlying(state.phase_))
             );
 

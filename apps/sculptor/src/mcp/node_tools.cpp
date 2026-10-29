@@ -501,7 +501,7 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
     }
 
     if (world.has<ecs::animation_target_component>(ent)) {
-        node.set("anim_target", world.get<ecs::animation_target_component>(ent).get_name());
+        node.set("anim_target", world.get<ecs::animation_target_component>(ent).name);
     }
 
     if (scene.hidden_nodes.contains(std::string{name})) {

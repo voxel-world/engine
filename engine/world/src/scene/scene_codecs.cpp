@@ -100,19 +100,17 @@ auto register_anim_target(component_registry& codecs) -> void {
     codec.read = [](const component_read& in) {
         in.target.modify(in.ent).with<animation_target_component>();
 
-        auto target_mod = in.target.system<animation_system>().modify_target(in.ent);
-        target_mod.set_target_name(in.tags.front()->value);
+        auto& target_mod = in.target.edit<ecs::animation_target_component>(in.ent);
+        target_mod.name = in.tags.front()->value;
 
         if (in.target.has<transform_component>(in.ent)) {
-            target_mod.set_rest_transform(
-                in.target.get<transform_component>(in.ent).get_transform()
-            );
+            target_mod.rest = in.target.get<transform_component>(in.ent).get_transform();
         }
     };
 
     codec.write = [](const component_write& out) {
         out.out.add(
-            "anim_target", out.source.get<animation_target_component>(out.ent).get_name()
+            "anim_target", out.source.get<animation_target_component>(out.ent).name
         );
     };
 
