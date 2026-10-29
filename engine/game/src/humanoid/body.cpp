@@ -497,7 +497,7 @@ auto body_pose_system::pace_steps_(
         return;
     }
 
-    const auto& wish     = world_->get<ecs::movement_intent_component>(ent).get_wish_velocity();
+    const auto& wish     = world_->get<ecs::movement_intent_component>(ent).wish_velocity;
     const float32 planar = math::length(vec3f{wish.x, 0.0f, wish.z});
     world_->system<ecs::animation_system>()
         .modify_player(ent)
@@ -515,7 +515,7 @@ auto body_pose_system::lean_(
     auto& state        = world_->edit<body_pose_component>(ent);
     const bool dead    = world_->get<body_status_component>(ent).is_dead();
 
-    const auto& wish = world_->get<ecs::movement_intent_component>(ent).get_wish_velocity();
+    const auto& wish = world_->get<ecs::movement_intent_component>(ent).wish_velocity;
     const vec3f planar_velocity{wish.x, 0.0f, wish.z};
     const vec3f acceleration = (planar_velocity - state.previous_planar_velocity) / delta_time;
     state.previous_planar_velocity = planar_velocity;
@@ -570,7 +570,7 @@ auto body_pose_system::lean_(
 auto body_pose_system::ease_model_(
     ecs::entity ent, body_pose_component& state, bool dead, float32 delta_time
 ) const -> float32 {
-    const auto* body = world_->try_get<ecs::rigid_body_component>(ent);
+    const auto* body = world_->try_get<ecs::rigid_body_state_component>(ent);
     const auto* grid = world_->system<ecs::world_grid_system>().grid();
     if (body == nullptr || grid == nullptr) {
         state.model_height_known = false;
@@ -581,7 +581,7 @@ auto body_pose_system::ease_model_(
     const float32 longest =
         ecs::transform_system::longest_shown_step * static_cast<float32>(grid->world_units_per_voxel());
     const vec3f moved     = at - state.model_followed;
-    const bool held       = math::dot(moved, moved) > longest * longest || body->is_frozen();
+    const bool held       = math::dot(moved, moved) > longest * longest || body->frozen;
     state.model_followed  = at;
 
     if (dead || tuning_.model_sink_seconds <= 0.0f) {
@@ -593,7 +593,7 @@ auto body_pose_system::ease_model_(
         state.model_height       = at.y;
         state.model_height_known = true;
     } else {
-        const float32 seconds = body->is_grounded() ? tuning_.model_sink_seconds : tuning_.model_air_sink_seconds;
+        const float32 seconds = body->grounded ? tuning_.model_sink_seconds : tuning_.model_air_sink_seconds;
         const float32 closer  = seconds > 0.0f ? 1.0f - std::exp(-delta_time / seconds) : 1.0f;
         state.model_height += (at.y - state.model_height) * closer;
         state.model_height = std::clamp(state.model_height, at.y, at.y + tuning_.model_lift_limit);
@@ -655,7 +655,7 @@ auto body_pose_system::plant_feet_(
     const bool dead = world_->get<body_status_component>(ent).is_dead();
     const vec3f facing     = turned(world_->get<ecs::transform_component>(ent).get_rotation(), {0.0f, 0.0f, 1.0f});
     const float32 body_yaw = std::atan2(facing.x, facing.z);
-    const auto& wish       = world_->get<ecs::movement_intent_component>(ent).get_wish_velocity();
+    const auto& wish       = world_->get<ecs::movement_intent_component>(ent).wish_velocity;
     const bool standing    = math::length(vec3f{wish.x, 0.0f, wish.z}) <= math::epsilon;
     const bool planting    = (moving.is_braced() || moving.is_watchful()) && standing && !dead &&
         moving.get_air_state() == air_state::ground;
@@ -740,7 +740,7 @@ auto body_pose_system::swing_legs_(
     if (moving.get_air_state() != air_state::ground) {
         const auto& body      = world_->get<ecs::rigid_body_component>(ent);
         const float32 speed   = world_->system<body_drive_system>().tuning().run_speed;
-        const vec3f velocity  = body.get_velocity();
+        const vec3f velocity  = body.velocity;
         const float32 planar  = math::length(vec3f{velocity.x, 0.0f, velocity.z});
         const float32 reach   = speed > 0.0f ? math::clamp(planar / speed, 0.0f, 1.0f) : 0.0f;
         const float32 leading = state.pushed_with_left ? 1.0f : -1.0f;
@@ -799,7 +799,6 @@ auto body_drive_system::update(
     float32 delta_time
 ) -> void {
     auto& machines = world_->system<ecs::animation_fsm_system>();
-    auto& physics  = world_->system<ecs::physics_system>();
 
     world_->for_each<ecs::edit<locomotion_component>, body_status_component, control_component>(
         [&](ecs::entity ent, locomotion_component& state, const body_status_component& status,
@@ -829,7 +828,7 @@ auto body_drive_system::update(
             state.braced_    = state.in_stance_ && !orders.striking && !locked;
             state.committed_ = orders.committed;
             state.attacking_ = action_playing || orders.busy;
-            physics.modify(ent).set_shoving(!orders.striking);
+            world_->edit<ecs::rigid_body_component>(ent).shoving = !orders.striking;
             machines.modify(ent).set_parameter("stance", state.in_stance_ ? 1.0f : 0.0f);
 
             body_drive drive;
@@ -915,30 +914,29 @@ locomotion_system::locomotion_system(
 auto locomotion_system::update(
     float32 delta_time
 ) -> void {
-    auto& physics      = world_->system<ecs::physics_system>();
     const float32 run  = world_->system<body_drive_system>().tuning().run_speed;
     const auto& rules  = world_->system<body_air_system>().tuning();
 
-    world_->for_each<ecs::edit<locomotion_component>, ecs::rigid_body_component, ecs::movement_intent_component>(
-        [&](ecs::entity ent, locomotion_component& state, const ecs::rigid_body_component& body,
+    world_->for_each<ecs::edit<locomotion_component>, ecs::rigid_body_state_component, ecs::movement_intent_component>(
+        [&](ecs::entity ent, locomotion_component& state, const ecs::rigid_body_state_component& contact,
             const ecs::movement_intent_component& intent) {
             const auto forget = [&] {
                 state.jump_wanted_      = false;
                 state.drive_.move_input = {0.0f, 0.0f, 0.0f};
             };
-            if (body.is_frozen()) {
+            if (contact.frozen) {
                 forget();
                 return;
             }
             const body_drive& drive = state.drive_;
-            const vec3f& wish       = intent.get_wish_velocity();
-            physics.modify(ent).set_wish_velocity(approach_planar(
+            const vec3f& wish       = intent.wish_velocity;
+            ecs::wish_planar(world_->edit<ecs::movement_intent_component>(ent), approach_planar(
                 {wish.x, 0.0f, wish.z}, {drive.move_input.x * run, 0.0f, drive.move_input.z * run}, run,
                 drive.acceleration_seconds, drive.deceleration_seconds, delta_time
             ));
 
-            const bool waiting = (intent.get_wish_axes() & ecs::axis_flag::y) != 0;
-            if (body.is_grounded()) {
+            const bool waiting = (intent.wish_axes & ecs::axis_flag::y) != 0;
+            if (contact.grounded) {
                 state.seconds_off_ground_  = 0.0f;
                 state.left_ground_by_jump_ = state.left_ground_by_jump_ && waiting;
             } else if (state.seconds_off_ground_ < std::numeric_limits<float32>::max()) {
@@ -946,8 +944,8 @@ auto locomotion_system::update(
             }
             const bool within_coyote =
                 !state.left_ground_by_jump_ && state.seconds_off_ground_ <= rules.coyote_seconds;
-            if (state.jump_wanted_ && !waiting && (body.is_grounded() || within_coyote)) {
-                physics.modify(ent).launch(rules.jump_impulse);
+            if (state.jump_wanted_ && !waiting && (contact.grounded || within_coyote)) {
+                ecs::launch(world_->edit<ecs::movement_intent_component>(ent), rules.jump_impulse);
                 state.left_ground_by_jump_ = true;
                 state.jump_buffered_       = -1.0f;
                 ++state.jump_count_;
@@ -1000,7 +998,8 @@ auto body_air_system::update(
             if (world_->has<surface_placement_component>(ent)) {
                 return;
             }
-            const auto& frame = input.get_frame();
+            const auto& contact = world_->get<ecs::rigid_body_state_component>(ent);
+            const auto& frame   = input.get_frame();
             const auto& body  = world_->get<ecs::rigid_body_component>(ent);
             if (status.is_frozen()) {
                 if (frame.was_pressed(input_action::jump)) {
@@ -1021,9 +1020,9 @@ auto body_air_system::update(
                 state.jump_buffered_ >= 0.0f && !status.is_body_locked() && !mid_dodge;
 
             const air_state before = state.air_state_;
-            if (body.is_grounded()) {
+            if (contact.grounded) {
                 state.air_state_ = air_state::ground;
-            } else if (state.left_ground_by_jump_ && body.get_velocity().y > 0.0f) {
+            } else if (state.left_ground_by_jump_ && body.velocity.y > 0.0f) {
                 state.air_state_ = air_state::rising;
             } else if (state.left_ground_by_jump_ || state.seconds_off_ground_ > tuning_.fall_after_seconds) {
                 state.air_state_ = air_state::falling;
@@ -1050,7 +1049,7 @@ auto body_air_system::update(
                     machines.modify(ent).fire_trigger("land");
                 }
             }
-            if (body.is_grounded()) {
+            if (contact.grounded) {
                 state.ground_height_ = height;
                 state.air_top_       = height;
             }

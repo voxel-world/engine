@@ -87,7 +87,7 @@ auto brain_context::follow_leader(
     };
 
     if (const auto* body = world_->try_get<ecs::rigid_body_component>(mind.follow.leader)) {
-        const vec3f going{body->get_velocity().x, 0.0f, body->get_velocity().z};
+        const vec3f going{body->velocity.x, 0.0f, body->velocity.z};
         const float32 pace = math::length(going);
         const vec3f to{self->position.x - leader->position.x, 0.0f, self->position.z - leader->position.z};
         const vec3f heading = pace > math::epsilon ? going * (1.0f / pace) : ahead;
@@ -444,7 +444,7 @@ auto brain_context::pace_behind_(
         if (body == nullptr) {
             continue;
         }
-        const vec3f speed{body->get_velocity().x, 0.0f, body->get_velocity().z};
+        const vec3f speed{body->velocity.x, 0.0f, body->velocity.z};
         const float32 pace = math::length(speed);
         if (pace < moving_speed || math::dot(speed, heading) / pace < same_way) {
             continue;

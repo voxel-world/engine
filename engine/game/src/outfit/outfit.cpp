@@ -820,7 +820,7 @@ auto outfit_system::refresh(
     outfit->load_       = load;
     // см. docs/physics-plan.md#7-существа-в-решателе
     if (const auto* kit = world_->try_get<fighter_component>(fighter)) {
-        world_->system<ecs::physics_system>().modify(fighter).set_mass(kit->get_mass() + load);
+        world_->edit<ecs::rigid_body_component>(fighter).mass = kit->get_mass() + load;
     }
     outfit->capacity_   = capacity;
     outfit->vitality_   = vitality;

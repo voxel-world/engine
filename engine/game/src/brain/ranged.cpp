@@ -19,7 +19,7 @@ auto brain_context::arc_aim(
 
     vec3f drift{0.0f, 0.0f, 0.0f};
     if (const auto* body = world_->try_get<ecs::rigid_body_component>(target.fighter)) {
-        drift = vec3f{body->get_velocity().x, 0.0f, body->get_velocity().z} * lead_share;
+        drift = vec3f{body->velocity.x, 0.0f, body->velocity.z} * lead_share;
     }
     vec3f met      = target.position;
     float32 flight = flat_distance(self.position, met) / speed;

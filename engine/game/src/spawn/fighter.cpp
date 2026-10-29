@@ -68,7 +68,7 @@ auto fighter_system::spawn(
     if (!recipe.kind.empty()) {
         world_->modify(fighter).with(loot_identity_component{.kind = std::string{recipe.kind}, .rank = recipe.rank});
     }
-    world_->system<ecs::physics_system>().modify(fighter).set_mass(recipe.mass);
+    world_->edit<ecs::rigid_body_component>(fighter).mass = recipe.mass;
     if (recipe.dodges) {
         world_->system<dodge_system>().grant(fighter);
         world_->system<stamina_system>().grant(fighter);
@@ -93,7 +93,7 @@ auto fighter_system::revive(
 ) -> void {
     world_->system<combat_system>().restore(fighter);
     static_cast<void>(world_->system<humanoid_reaction_system>().revive(fighter));
-    world_->system<ecs::physics_system>().modify(fighter).set_velocity({0.0f, 0.0f, 0.0f});
+    world_->edit<ecs::rigid_body_component>(fighter).velocity = {0.0f, 0.0f, 0.0f};
 }
 
 auto fighter_system::add_move_set(

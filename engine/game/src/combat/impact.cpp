@@ -124,9 +124,8 @@ auto impact_system::update(
     for (const auto& flash : flashes_) {
         show_(flash);
     }
-    auto& physics = world_->system<ecs::physics_system>();
     for (const auto& push : pushes_) {
-        physics.modify(push.fighter).add_external_impulse(push.impulse);
+        world_->edit<ecs::rigid_body_component>(push.fighter).impulse += push.impulse;
     }
 }
 

@@ -122,7 +122,7 @@ struct fencer {
 
     [[nodiscard]] auto step() -> float32 {
         tick();
-        const auto wish = world.get<ecs::movement_intent_component>(player).get_wish_velocity();
+        const auto wish = world.get<ecs::movement_intent_component>(player).wish_velocity;
         return std::sqrt((wish.x * wish.x) + (wish.z * wish.z)) * tick_seconds;
     }
 
@@ -139,7 +139,7 @@ private:
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         const auto grounded = [&] {
-            return world.get<ecs::rigid_body_component>(player).is_grounded();
+            return world.get<ecs::rigid_body_state_component>(player).grounded;
         };
         for (float32 waited = 0.0F; waited < 3.0F && !grounded(); waited += tick_seconds) {
             tick();
@@ -300,12 +300,12 @@ TEST_CASE("a charge is gathered in the air and through a jump", "[game][sword]")
     fencer leaper;
     leaper.tap(keys::SPACE);
     leaper.run_for(0.05F);
-    REQUIRE_FALSE(leaper.world.get<ecs::rigid_body_component>(leaper.player).is_grounded());
+    REQUIRE_FALSE(leaper.world.get<ecs::rigid_body_state_component>(leaper.player).grounded);
 
     leaper.hold(true);
     leaper.ticks_until([&] { return leaper.state().sword().is_charging(); });
     REQUIRE(leaper.state().sword().is_charging());
-    REQUIRE_FALSE(leaper.world.get<ecs::rigid_body_component>(leaper.player).is_grounded());
+    REQUIRE_FALSE(leaper.world.get<ecs::rigid_body_state_component>(leaper.player).grounded);
     leaper.run_for(0.1F);
     REQUIRE(leaper.state().sword().is_charging());
     REQUIRE_FALSE(leaper.state().locomotion().is_in_stance());
@@ -513,7 +513,7 @@ TEST_CASE("the charge lets the fencer walk at a slowed pace", "[game][sword]") {
     f.run_for(0.3F);
     REQUIRE(f.state().sword().is_charging());
 
-    const auto wish    = f.world.get<ecs::movement_intent_component>(f.player).get_wish_velocity();
+    const auto wish    = f.world.get<ecs::movement_intent_component>(f.player).wish_velocity;
     const float32 pace = std::sqrt((wish.x * wish.x) + (wish.z * wish.z));
     REQUIRE(f.state().locomotion().is_in_stance());
     REQUIRE_FALSE(f.state().shield().is_guarding());
@@ -534,7 +534,7 @@ TEST_CASE("the whirl lets the fencer walk at half pace", "[game][sword]") {
     f.run_for(0.25F);
     REQUIRE(f.state().sword().get_strike() == game::strike_kind::whirl);
 
-    const auto wish    = f.world.get<ecs::movement_intent_component>(f.player).get_wish_velocity();
+    const auto wish    = f.world.get<ecs::movement_intent_component>(f.player).wish_velocity;
     const float32 pace = std::sqrt((wish.x * wish.x) + (wish.z * wish.z));
     REQUIRE(pace == Catch::Approx(speed * f.tuning().sword().whirl_move_scale).margin(speed * 0.1F));
 }
@@ -607,7 +607,7 @@ TEST_CASE("the dead stay locked until revived", "[game][blow]") {
     REQUIRE(f.state().status().is_body_locked());
     REQUIRE_FALSE(f.state().locomotion().is_in_stance());
     REQUIRE_FALSE(f.state().sword().is_swinging());
-    const auto wish = f.world.get<ecs::movement_intent_component>(f.player).get_wish_velocity();
+    const auto wish = f.world.get<ecs::movement_intent_component>(f.player).wish_velocity;
     REQUIRE(std::abs(wish.x) + std::abs(wish.z) < 1.0e-3F);
     f.mapper().key(keys::W, false);
     f.mapper().button(mouse::buttons::RIGHT, false);
@@ -2058,13 +2058,13 @@ TEST_CASE("the stunning shot looses one heavy arrow, and a rooting blow forbids 
 
     d.f.mapper().key(keys::W, true);
     d.f.run_for(1.0F);
-    const auto wish = d.f.world.get<ecs::movement_intent_component>(d.f.player).get_wish_velocity();
+    const auto wish = d.f.world.get<ecs::movement_intent_component>(d.f.player).wish_velocity;
     REQUIRE(std::abs(wish.x) + std::abs(wish.z) < 1.0e-3F);
     REQUIRE(d.f.state().effects().is_active(game::effect_kind::rooted));
 
     d.f.run_for(1.3F);
     REQUIRE_FALSE(d.f.state().effects().is_active(game::effect_kind::rooted));
-    const auto freed = d.f.world.get<ecs::movement_intent_component>(d.f.player).get_wish_velocity();
+    const auto freed = d.f.world.get<ecs::movement_intent_component>(d.f.player).wish_velocity;
     REQUIRE(std::abs(freed.x) + std::abs(freed.z) > 1.0F);
 }
 
@@ -2467,7 +2467,7 @@ TEST_CASE("a fighter that lands on another's head stands there instead of fallin
     d.f.run_for(1.5F);
     const float32 above = d.f.world.get<ecs::transform_component>(rider).get_position().y - feet.y;
     REQUIRE(above > 15.0F);
-    REQUIRE(d.f.world.get<ecs::rigid_body_component>(rider).is_grounded());
+    REQUIRE(d.f.world.get<ecs::rigid_body_state_component>(rider).grounded);
     REQUIRE(game::fighter_view{d.f.world, rider}.locomotion().get_air_state() == game::air_state::ground);
 
     d.f.run_for(1.0F);
@@ -3412,7 +3412,7 @@ TEST_CASE("an archer's brain aims ahead of a fighter that moves across", "[game]
     const float32 still = yaw();
 
     const vec3f side{d.look().z, 0.0F, -d.look().x};
-    d.f.world.system<ecs::physics_system>().modify(d.f.player).set_velocity(side * 90.0F);
+    d.f.world.edit<ecs::rigid_body_component>(d.f.player).velocity = side * 90.0F;
     d.f.tick();
     const float32 led = yaw();
 

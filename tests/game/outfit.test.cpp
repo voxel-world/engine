@@ -320,12 +320,12 @@ TEST_CASE("everything carried weighs, and too much of it takes the dodge away", 
     CHECK(stand.worn().get_pace() == Catch::Approx(0.6F));
     CHECK(stand.view().stamina().is_barred());
 
-    CHECK(stand.world.get<ecs::rigid_body_component>(stand.fighter).get_mass() ==
+    CHECK(stand.world.get<ecs::rigid_body_component>(stand.fighter).mass ==
           Catch::Approx(game::fighter_recipe{}.mass + 50.0F));
 
     CHECK(stand.outfit().discard(stand.fighter, 0).has_value());
     CHECK(stand.worn().get_load() == 40.0F);
-    CHECK(stand.world.get<ecs::rigid_body_component>(stand.fighter).get_mass() ==
+    CHECK(stand.world.get<ecs::rigid_body_component>(stand.fighter).mass ==
           Catch::Approx(game::fighter_recipe{}.mass + 40.0F));
     CHECK_FALSE(stand.view().stamina().is_barred());
 }

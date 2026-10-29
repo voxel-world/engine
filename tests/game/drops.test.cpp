@@ -170,11 +170,11 @@ struct field : yard {
 
         const std::array probe{thing("helmet_heavy_templar_1")};
         const auto landed = ground().drop({40.0F, 200.0F, 24.0F}, probe.front());
-        for (int32 frame = 0; frame < 20000 && !body_of(landed).is_grounded(); ++frame) {
+        for (int32 frame = 0; frame < 20000 && !contact_of(landed).grounded; ++frame) {
             tick();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        REQUIRE(body_of(landed).is_grounded());
+        REQUIRE(contact_of(landed).grounded);
         ground().remove(landed);
         tick();
     }
@@ -192,6 +192,10 @@ struct field : yard {
 
     [[nodiscard]] auto place_of(ecs::entity dropped) -> vec3f {
         return world.get<ecs::transform_component>(dropped).get_position();
+    }
+
+    [[nodiscard]] auto contact_of(ecs::entity dropped) -> const ecs::rigid_body_state_component& {
+        return world.get<ecs::rigid_body_state_component>(dropped);
     }
 
     [[nodiscard]] auto body_of(ecs::entity dropped) -> const ecs::rigid_body_component& {
@@ -1581,7 +1585,7 @@ TEST_CASE("several things scattered from one point lie each on its own", "[game]
         [&](ecs::entity, const game::dropped_component& one, const ecs::rigid_body_component& body) {
             ++lying;
             kinds.insert(one.get_thing().kind);
-            const vec3f toss = body.get_velocity();
+            const vec3f toss = body.velocity;
             CHECK(toss.y > 0.0F);
             CHECK(std::hypot(toss.x, toss.z) > 1.0F);
         }
@@ -1644,10 +1648,10 @@ TEST_CASE("a tossed thing lands, slows on the ground and comes to rest", "[game]
     const auto helmet = place.ground().drop({40.0F, 200.0F, 24.0F}, one.front(), {120.0F, 40.0F, 0.0F});
 
     place.run_for(4.0F);
-    REQUIRE(place.body_of(helmet).is_grounded());
+    REQUIRE(place.contact_of(helmet).grounded);
     const vec3f rested = place.place_of(helmet);
     CHECK(rested.x > 60.0F);
-    CHECK(place.body_of(helmet).get_velocity().x == Catch::Approx(0.0F).margin(0.001F));
+    CHECK(place.body_of(helmet).velocity.x == Catch::Approx(0.0F).margin(0.001F));
 
     place.run_for(1.0F);
     CHECK(place.place_of(helmet).x == Catch::Approx(rested.x).margin(0.001F));
@@ -1659,12 +1663,12 @@ TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drop
     const std::array one{place.thing("chestplate_heavy_templar_1")};
     const auto lower = place.ground().drop({40.0F, 200.0F, 24.0F}, one.front());
     place.run_for(2.0F);
-    REQUIRE(place.body_of(lower).is_grounded());
+    REQUIRE(place.contact_of(lower).grounded);
     const vec3f ground = place.place_of(lower);
 
     const auto upper = place.ground().drop({40.0F, 200.0F, 24.0F}, one.front());
     place.run_for(3.0F);
-    REQUIRE(place.body_of(upper).is_grounded());
+    REQUIRE(place.contact_of(upper).grounded);
 
     const float32 height = ecs::body_box_of(place.world, lower)->size.y;
     CHECK(place.place_of(lower).y == Catch::Approx(ground.y).margin(0.1F));
@@ -1683,12 +1687,12 @@ TEST_CASE("a large thing landing off the centre of a small one tips off it", "[g
     field place;
     const auto small = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("potion_1"));
     place.run_for(2.0F);
-    REQUIRE(place.body_of(small).is_grounded());
+    REQUIRE(place.contact_of(small).grounded);
     const vec3f ground = place.place_of(small);
 
     const auto large = place.ground().drop({46.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_templar_1"));
     place.run_for(5.0F);
-    REQUIRE(place.world.get<ecs::loose_body_component>(large).is_asleep());
+    REQUIRE(place.world.get<ecs::loose_body_state_component>(large).asleep);
 
     auto& physics        = place.world.system<ecs::physics_system>();
     const auto corners   = physics::corners_of(physics.space().box_of(physics.body_of(large)));
@@ -1701,7 +1705,7 @@ TEST_CASE("a body standing over a lying thing only presses it out, one walking t
     field place;
     const auto lying = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(2.0F);
-    REQUIRE(place.body_of(lying).is_grounded());
+    REQUIRE(place.contact_of(lying).grounded);
     const vec3f rested = place.place_of(lying);
 
     const auto walker = place.world.create()
@@ -1718,17 +1722,17 @@ TEST_CASE("a body standing over a lying thing only presses it out, one walking t
 
     place.run_for(0.5F);
     const vec3f pressed = place.place_of(lying);
-    CHECK(place.body_of(lying).get_velocity().x == Catch::Approx(0.0F).margin(1.0F));
+    CHECK(place.body_of(lying).velocity.x == Catch::Approx(0.0F).margin(1.0F));
     place.run_for(0.5F);
     CHECK(place.place_of(lying).x == Catch::Approx(pressed.x).margin(0.05F));
 
     place.world.system<ecs::transform_system>().modify(walker).set_position(pressed - vec3f{4.0F, 0.0F, 0.0F});
-    physics.modify(walker).set_velocity({60.0F, 0.0F, 0.0F});
+    place.world.edit<ecs::rigid_body_component>(walker).velocity = {60.0F, 0.0F, 0.0F};
     place.run_for(0.05F);
-    CHECK(place.body_of(lying).get_velocity().x > 20.0F);
+    CHECK(place.body_of(lying).velocity.x > 20.0F);
     place.run_for(2.0F);
     CHECK(place.place_of(lying).x > pressed.x + 3.0F);
-    CHECK(place.body_of(lying).is_grounded());
+    CHECK(place.contact_of(lying).grounded);
 }
 
 // см. docs/physics-plan.md#3-решатель-без-вращения
@@ -1737,7 +1741,7 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
         field place;
         const auto lying = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
         place.run_for(2.0F);
-        REQUIRE(place.body_of(lying).is_grounded());
+        REQUIRE(place.contact_of(lying).grounded);
         const vec3f rested = place.place_of(lying);
 
         const auto rusher = place.world.create()
@@ -1751,11 +1755,11 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
         auto& physics = place.world.system<ecs::physics_system>();
         place.world.system<ecs::collider_system>().modify(rusher).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
         place.world.system<ecs::transform_system>().modify(rusher).set_position(rested - vec3f{11.0F, 0.0F, 0.0F});
-        physics.modify(rusher).set_velocity({pace, 0.0F, 0.0F});
+        place.world.edit<ecs::rigid_body_component>(rusher).velocity = {pace, 0.0F, 0.0F};
         place.run_for(0.1F);
 
         INFO("pace " << pace);
-        const vec3f kicked = place.body_of(lying).get_velocity();
+        const vec3f kicked = place.body_of(lying).velocity;
         CHECK(kicked.x > 20.0F);
         CHECK(std::sqrt((kicked.x * kicked.x) + (kicked.z * kicked.z)) <= pace * 1.1F + 0.5F);
     }
@@ -1767,7 +1771,7 @@ TEST_CASE("a blast throws lying things away from it, the heavy ones less", "[gam
     const auto light = place.ground().drop({60.0F, 200.0F, 24.0F}, place.thing("potion_1"));
     const auto heavy = place.ground().drop({20.0F, 200.0F, 24.0F}, place.thing("chestplate_heavy_templar_1"));
     place.run_for(3.0F);
-    REQUIRE(place.world.get<ecs::loose_body_component>(light).is_asleep());
+    REQUIRE(place.world.get<ecs::loose_body_state_component>(light).asleep);
     const vec3f light_at = place.place_of(light);
     const vec3f heavy_at = place.place_of(heavy);
 
@@ -1775,8 +1779,8 @@ TEST_CASE("a blast throws lying things away from it, the heavy ones less", "[gam
     place.world.system<ecs::physics_system>().push_around(blast, 48.0F, 160.0F);
     place.tick();
     place.tick();
-    const vec3f light_kick = place.body_of(light).get_velocity();
-    const vec3f heavy_kick = place.body_of(heavy).get_velocity();
+    const vec3f light_kick = place.body_of(light).velocity;
+    const vec3f heavy_kick = place.body_of(heavy).velocity;
     CHECK(light_kick.x > 10.0F);
     CHECK(heavy_kick.x < -1.0F);
     CHECK(std::abs(heavy_kick.x) < std::abs(light_kick.x));
@@ -1819,7 +1823,7 @@ auto walk_for(field& place, std::span<const std::pair<ecs::entity, float32>> pac
     auto& physics = place.world.system<ecs::physics_system>();
     for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += tick_seconds) {
         for (const auto& [body, pace] : paces) {
-            physics.modify(body).set_velocity({pace, place.body_of(body).get_velocity().y, 0.0F});
+            place.world.edit<ecs::rigid_body_component>(body).velocity = {pace, place.body_of(body).velocity.y, 0.0F};
         }
         place.tick();
     }
@@ -1880,8 +1884,8 @@ TEST_CASE("the heavier of two walkers meeting head on gives less ground", "[game
     field place;
     const auto heavy = place.walker({0.0F, 200.0F, 24.0F});
     const auto light = place.walker({60.0F, 200.0F, 24.0F});
-    place.world.system<ecs::physics_system>().modify(heavy).set_mass(180.0F);
-    place.world.system<ecs::physics_system>().modify(light).set_mass(60.0F);
+    place.world.edit<ecs::rigid_body_component>(heavy).mass = 180.0F;
+    place.world.edit<ecs::rigid_body_component>(light).mass = 60.0F;
     place.run_for(1.5F);
     const std::array paces{std::pair{heavy, 60.0F}, std::pair{light, -60.0F}};
     walk_for(place, paces, 2.0F);
@@ -1896,7 +1900,7 @@ TEST_CASE("a walker that strikes leans in and does not shove", "[game][crowd]") 
     const auto standing = place.walker({20.0F, 200.0F, 24.0F});
     place.run_for(1.5F);
     const float32 stood = place.place_of(standing).x;
-    place.world.system<ecs::physics_system>().modify(striker).set_shoving(false);
+    place.world.edit<ecs::rigid_body_component>(striker).shoving = false;
     const std::array paces{std::pair{striker, 60.0F}};
     walk_for(place, paces, 1.5F);
     CHECK(place.place_of(standing).x == Catch::Approx(stood).margin(0.5F));
@@ -1931,7 +1935,7 @@ TEST_CASE("a walker stands on another one's head", "[game][crowd]") {
     place.run_for(1.5F);
     CHECK(place.place_of(above).y == Catch::Approx(under.y + 27.0F).margin(1.0F));
     CHECK(place.place_of(below).y == Catch::Approx(under.y).margin(0.5F));
-    CHECK(place.body_of(above).is_grounded());
+    CHECK(place.contact_of(above).grounded);
 }
 
 TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
@@ -1988,7 +1992,7 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets things,
                ecs::spatial_layer::limb));
         CHECK(place.world.has<ecs::loose_body_component>(dropped));
         CHECK(body.position.y == Catch::Approx(body.size.y * 0.5F));
-        CHECK(place.world.get<ecs::rigid_body_component>(dropped).get_velocity().y == Catch::Approx(20.0F));
+        CHECK(place.world.get<ecs::rigid_body_component>(dropped).velocity.y == Catch::Approx(20.0F));
 
         place.world.system<ecs::transform_system>().update(0.0F);
         const ecs::entity shown = place.world.get<game::dropped_component>(dropped).get_shown();
@@ -2208,17 +2212,17 @@ TEST_CASE("a chest covers its lid with a solid box, stops a walker and holds one
     const auto walker = place.walker(ground - vec3f{30.0F, 0.0F, 0.0F});
     auto& physics     = place.world.system<ecs::physics_system>();
     for (float32 elapsed = 0.0F; elapsed < 1.5F; elapsed += tick_seconds) {
-        physics.modify(walker).set_velocity({60.0F, place.body_of(walker).get_velocity().y, 0.0F});
+        place.world.edit<ecs::rigid_body_component>(walker).velocity = {60.0F, place.body_of(walker).velocity.y, 0.0F};
         place.tick();
     }
     CHECK(place.place_of(walker).x == Catch::Approx(ground.x - 12.5F).margin(0.5F));
     CHECK(place.place_of(chest).x == Catch::Approx(ground.x));
 
     place.world.system<ecs::transform_system>().modify(walker).set_position(ground + vec3f{0.0F, 14.0F, 0.0F});
-    physics.modify(walker).set_velocity({0.0F, 0.0F, 0.0F});
+    place.world.edit<ecs::rigid_body_component>(walker).velocity = {0.0F, 0.0F, 0.0F};
     place.run_for(1.0F);
     CHECK(place.place_of(walker).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
-    CHECK(place.body_of(walker).is_grounded());
+    CHECK(place.contact_of(walker).grounded);
 }
 
 // см. docs/physics-plan.md#касания-существа-с-телами
@@ -2233,7 +2237,7 @@ TEST_CASE("a walker falling from high onto a chest lands on its lid and stands t
     for (float32 elapsed = 0.0F; elapsed < 1.0F; elapsed += tick_seconds) {
         place.tick();
         CHECK(place.place_of(walker).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
-        CHECK(place.body_of(walker).is_grounded());
+        CHECK(place.contact_of(walker).grounded);
     }
     CHECK(place.place_of(walker).x == Catch::Approx(ground.x).margin(0.5F));
 }
@@ -2244,17 +2248,17 @@ TEST_CASE("a walker on a chest lid walks off its edge and comes down to the grou
     const vec3f ground = place.place_of(chest);
     const auto walker  = place.walker(ground + vec3f{0.0F, 14.0F, 0.0F});
     place.run_for(1.0F);
-    REQUIRE(place.body_of(walker).is_grounded());
+    REQUIRE(place.contact_of(walker).grounded);
 
     auto& physics = place.world.system<ecs::physics_system>();
     for (float32 elapsed = 0.0F; elapsed < 1.0F; elapsed += tick_seconds) {
-        physics.modify(walker).set_velocity({60.0F, place.body_of(walker).get_velocity().y, 0.0F});
+        place.world.edit<ecs::rigid_body_component>(walker).velocity = {60.0F, place.body_of(walker).velocity.y, 0.0F};
         place.tick();
     }
     place.run_for(1.0F);
     CHECK(place.place_of(walker).x > ground.x + 20.0F);
     CHECK(place.place_of(walker).y == Catch::Approx(place.floor_at(place.place_of(walker).x, 24.0F)).margin(1.0F));
-    CHECK(place.body_of(walker).is_grounded());
+    CHECK(place.contact_of(walker).grounded);
 }
 
 // см. docs/ENGINE.md#сундук
@@ -2264,7 +2268,7 @@ TEST_CASE("a thing thrown onto a chest lies on its lid", "[game][drops]") {
     const vec3f ground = place.place_of(chest);
     const auto thing   = place.ground().drop(ground + vec3f{0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(3.0F);
-    CHECK(place.body_of(thing).is_grounded());
+    CHECK(place.contact_of(thing).grounded);
     CHECK(place.place_of(thing).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
 }
 
@@ -2300,7 +2304,7 @@ TEST_CASE("a thing asleep on the ground falls when the ground under it is dug", 
     field place;
     const auto thing = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(4.0F);
-    REQUIRE(place.world.get<ecs::loose_body_component>(thing).is_asleep());
+    REQUIRE(place.world.get<ecs::loose_body_state_component>(thing).asleep);
     const vec3f ground = place.place_of(thing);
 
     auto& grid        = *place.world.system<ecs::world_grid_system>().grid();
@@ -2349,7 +2353,7 @@ TEST_CASE("a fixture smaller than a cell and one wider than two cells meet bodie
     const auto walker   = place.walker(post - vec3f{30.0F, 0.0F, 0.0F});
     auto& physics       = place.world.system<ecs::physics_system>();
     for (float32 elapsed = 0.0F; elapsed < 1.5F; elapsed += tick_seconds) {
-        physics.modify(walker).set_velocity({60.0F, place.body_of(walker).get_velocity().y, 0.0F});
+        place.world.edit<ecs::rigid_body_component>(walker).velocity = {60.0F, place.body_of(walker).velocity.y, 0.0F};
         place.tick();
     }
     CHECK(place.place_of(walker).x == Catch::Approx(post.x - 7.0F).margin(0.5F));
@@ -2358,7 +2362,7 @@ TEST_CASE("a fixture smaller than a cell and one wider than two cells meet bodie
     const vec3f base = place.place_of(wide);
     const auto thing = place.ground().drop(base + vec3f{0.0F, 30.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(2.0F);
-    CHECK(place.body_of(thing).is_grounded());
+    CHECK(place.contact_of(thing).grounded);
     CHECK(place.place_of(thing).y == Catch::Approx(base.y + 6.0F).margin(1.0F));
 }
 
@@ -2577,7 +2581,7 @@ TEST_CASE("an arrow sticks in a chest and in a lying thing by their bodies", "[g
 
     const auto thing = place.ground().drop({-100.0F, ground.y + 20.0F, 150.0F}, place.thing("helmet_heavy_templar_1"));
     place.run_for(2.0F);
-    REQUIRE(place.body_of(thing).is_grounded());
+    REQUIRE(place.contact_of(thing).grounded);
     const float32 tall    = place.world.get<ecs::collider_component>(thing).get_body()->size.y;
     const vec3f lies      = place.place_of(thing);
     const auto into_thing = place.loose_from({-100.0F, lies.y + (tall * 0.5F), 0.0F}, {0.0F, 0.0F, 500.0F}, 0.0F, 1.0F);
@@ -2607,7 +2611,7 @@ TEST_CASE("the altar is set down as furniture and stops a walker", "[game][drops
     const auto walker = place.walker(ground - vec3f{30.0F, 0.0F, 0.0F});
     auto& physics     = place.world.system<ecs::physics_system>();
     for (float32 elapsed = 0.0F; elapsed < 1.5F; elapsed += tick_seconds) {
-        physics.modify(walker).set_velocity({60.0F, place.body_of(walker).get_velocity().y, 0.0F});
+        place.world.edit<ecs::rigid_body_component>(walker).velocity = {60.0F, place.body_of(walker).velocity.y, 0.0F};
         place.tick();
     }
     CHECK(place.place_of(walker).x == Catch::Approx(ground.x - 13.5F).margin(0.5F));

@@ -69,7 +69,7 @@ auto animated_crowd_scene::grounded_() const -> std::size_t {
 
     return static_cast<std::size_t>(std::ranges::count_if(bodies_, [&world](const body& b) {
         return world.has<ecs::rigid_body_component>(b.ent) &&
-            world.get<ecs::rigid_body_component>(b.ent).is_grounded();
+            world.get<ecs::rigid_body_state_component>(b.ent).grounded;
     }));
 }
 

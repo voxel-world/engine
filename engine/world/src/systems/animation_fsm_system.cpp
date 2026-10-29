@@ -97,7 +97,7 @@ auto animation_fsm_system::fill_builtins_(
     auto& registry = world_->registry();
 
     if (registry.has<movement_intent_component>(ent)) {
-        const auto& wish    = registry.get<movement_intent_component>(ent).get_wish_velocity();
+        const auto& wish    = registry.get<movement_intent_component>(ent).wish_velocity;
         const vec3f planar{wish.x, 0.0F, wish.z};
         const float32 speed = math::length(planar);
         board.set("speed", speed);
@@ -118,7 +118,7 @@ auto animation_fsm_system::fill_builtins_(
 
     if (registry.has<rigid_body_component>(ent)) {
         board.set(
-            "grounded", registry.get<rigid_body_component>(ent).is_grounded() ? 1.0F : 0.0F
+            "grounded", registry.get<rigid_body_state_component>(ent).grounded ? 1.0F : 0.0F
         );
     }
 }

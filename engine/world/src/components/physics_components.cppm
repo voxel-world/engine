@@ -20,88 +20,40 @@ class spatial_system;
 class transform_system;
 class world_grid_system;
 
+// см. docs/physics-plan.md#7-существа-в-решателе
 struct rigid_body_component final {
-    [[nodiscard]] auto get_ride_probe() const -> const physics::ride_probe& {
-        return ride_probe_;
-    }
-
-    [[nodiscard]] auto get_velocity() const -> const vec3f& {
-        return velocity_;
-    }
-
-    [[nodiscard]] auto get_impulse() const -> const vec3f& {
-        return impulse_;
-    }
-
-    [[nodiscard]] auto get_gravity_scale() const -> float32 {
-        return gravity_scale_;
-    }
-
-    [[nodiscard]] auto get_drag() const -> float32 {
-        return drag_;
-    }
-
+    float32 mass          = 1.0F;
+    bool shoving          = true;
+    vec3f velocity{0.0F, 0.0F, 0.0F};
+    vec3f impulse{0.0F, 0.0F, 0.0F};
+    float32 gravity_scale = 1.0F;
+    float32 drag          = 5.0F;
     // см. docs/world.md#трение-об-опору
-    [[nodiscard]] auto get_ground_friction() const -> float32 {
-        return ground_friction_;
-    }
+    float32 ground_friction = 0.0F;
+};
 
-    [[nodiscard]] auto is_grounded() const -> bool {
-        return grounded_;
-    }
+struct rigid_body_state_component final {
+    using written_by = physics_system;
 
-    [[nodiscard]] auto is_frozen() const -> bool {
-        return frozen_;
-    }
-
-    // см. docs/physics-plan.md#7-существа-в-решателе
-    [[nodiscard]] auto get_mass() const -> float32 {
-        return mass_;
-    }
-
-    [[nodiscard]] auto is_shoving() const -> bool {
-        return shoving_;
-    }
-
-private:
-    friend class physics_system;
-
-    float32 mass_ = 1.0F;
-    bool shoving_ = true;
-    vec3f velocity_{0.0F, 0.0F, 0.0F};
-    vec3f impulse_{0.0F, 0.0F, 0.0F};
-    float32 gravity_scale_ = 1.0F;
-    float32 drag_          = 5.0F;
-    float32 ground_friction_ = 0.0F;
-    bool grounded_         = false;
-    bool frozen_           = false;
-    vec3f stepped_from_{0.0F, 0.0F, 0.0F};
-    vec3f stepped_to_{0.0F, 0.0F, 0.0F};
-    physics::ride_probe ride_probe_{};
+    bool grounded = false;
+    bool frozen   = false;
+    vec3f stepped_from{0.0F, 0.0F, 0.0F};
+    vec3f stepped_to{0.0F, 0.0F, 0.0F};
+    physics::ride_probe ride_probe{};
 };
 
 // см. docs/physics-plan.md#3-решатель-без-вращения
 struct loose_body_component final {
-    [[nodiscard]] auto get_mass() const -> float32 {
-        return mass_;
-    }
+    float32 mass = 1.0F;
+    vec3f spin{0.0F, 0.0F, 0.0F};
+};
 
-    [[nodiscard]] auto is_asleep() const -> bool {
-        return asleep_;
-    }
+struct loose_body_state_component final {
+    using written_by = physics_system;
 
-    [[nodiscard]] auto get_spin() const -> const vec3f& {
-        return spin_;
-    }
-
-private:
-    friend class physics_system;
-
-    float32 mass_ = 1.0F;
-    vec3f written_velocity_{0.0F, 0.0F, 0.0F};
-    vec3f spin_{0.0F, 0.0F, 0.0F};
-    vec3f written_spin_{0.0F, 0.0F, 0.0F};
-    bool asleep_ = false;
+    vec3f written_velocity{0.0F, 0.0F, 0.0F};
+    vec3f written_spin{0.0F, 0.0F, 0.0F};
+    bool asleep = false;
 };
 
 using axis_flags = uint8;
@@ -116,20 +68,25 @@ inline constexpr axis_flags xyz  = x | y | z;
 }  // namespace axis_flag
 
 struct movement_intent_component final {
-    [[nodiscard]] auto get_wish_velocity() const -> const vec3f& {
-        return wish_velocity_;
-    }
-
-    [[nodiscard]] auto get_wish_axes() const -> axis_flags {
-        return wish_axes_;
-    }
-
-private:
-    friend class physics_system;
-
-    vec3f wish_velocity_{0.0F, 0.0F, 0.0F};
-    axis_flags wish_axes_ = axis_flag::xz;
+    vec3f wish_velocity{0.0F, 0.0F, 0.0F};
+    axis_flags wish_axes = axis_flag::xz;
 };
+
+// см. docs/ENGINE.md#ход-и-прыжок
+inline auto wish_planar(
+    movement_intent_component& intent, const vec3f& planar
+) -> void {
+    intent.wish_velocity.x = planar.x;
+    intent.wish_velocity.z = planar.z;
+    intent.wish_axes       = static_cast<axis_flags>(axis_flag::xz | (intent.wish_axes & axis_flag::y));
+}
+
+inline auto launch(
+    movement_intent_component& intent, float32 vertical_speed
+) -> void {
+    intent.wish_velocity.y = vertical_speed;
+    intent.wish_axes       = axis_flag::xz | axis_flag::y;
+}
 
 // см. docs/physics-plan.md#7-существа-в-решателе
 struct walker_gait_component final {

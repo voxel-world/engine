@@ -131,12 +131,12 @@ TEST_CASE("the player walks where the look points", "[game][player]") {
     g.world.step();
 
     const float32 speed = g.world.system<game::body_drive_system>().tuning().run_speed;
-    auto wish           = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
+    auto wish           = g.world.get<ecs::movement_intent_component>(player).wish_velocity;
     REQUIRE(-wish.z > 0.0F);
     REQUIRE(-wish.z < speed * 0.5F);
 
     run_for(0.6F);
-    wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
+    wish = g.world.get<ecs::movement_intent_component>(player).wish_velocity;
 
     REQUIRE(wish.z == Catch::Approx(-speed));
     REQUIRE(wish.x == Catch::Approx(0.0F).margin(1.0e-3F));
@@ -145,7 +145,7 @@ TEST_CASE("the player walks where the look points", "[game][player]") {
     g.mapper().key(keys::D, true);
     run_for(0.6F);
 
-    wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
+    wish = g.world.get<ecs::movement_intent_component>(player).wish_velocity;
     REQUIRE(wish.x == Catch::Approx(-speed));
     REQUIRE(wish.z == Catch::Approx(0.0F).margin(1.0e-3F));
 }
@@ -196,7 +196,7 @@ TEST_CASE("the body leans the way the player gathers speed", "[game][player]") {
     g.mapper().key(keys::D, true);
     run_for(0.05F);
     REQUIRE(state.pose().lean_right_degrees > 1.0F);
-    const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
+    const auto wish = g.world.get<ecs::movement_intent_component>(player).wish_velocity;
     REQUIRE(wish.x < 0.0F);
     REQUIRE(pose_up().x < -0.01F);
 }
@@ -266,7 +266,7 @@ TEST_CASE("an attack while moving strikes where the camera looks and steps there
     do {
         g.world.step();
         g.mapper().button(mouse::buttons::LEFT, false);
-        const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
+        const auto wish = g.world.get<ecs::movement_intent_component>(player).wish_velocity;
         travelled_x += wish.x * 0.016F;
         travelled_z += wish.z * 0.016F;
         hit_frames += state.sword().is_hitting() ? 1 : 0;
@@ -297,7 +297,7 @@ TEST_CASE("an attack while moving strikes where the camera looks and steps there
     );
 
     run_for(0.6F);
-    const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
+    const auto wish = g.world.get<ecs::movement_intent_component>(player).wish_velocity;
     REQUIRE(-wish.x > 0.0F);
 }
 
@@ -504,7 +504,7 @@ TEST_CASE("the thrust that ends the chain steps further than the slashes", "[gam
         float32 travelled = 0.0F;
         do {
             s.tick();
-            const auto wish = s.g.world.get<ecs::movement_intent_component>(s.player).get_wish_velocity();
+            const auto wish = s.g.world.get<ecs::movement_intent_component>(s.player).wish_velocity;
             travelled += std::sqrt(wish.x * wish.x + wish.z * wish.z) * 0.016F;
         } while (!s.state.sword().can_cancel() && s.state.sword().is_swinging());
         return travelled;
@@ -584,7 +584,7 @@ TEST_CASE("a player still waiting for the ground ignores input", "[game][player]
     g.mapper().key(keys::W, true);
     g.world.step();
 
-    const auto wish = g.world.get<ecs::movement_intent_component>(player).get_wish_velocity();
+    const auto wish = g.world.get<ecs::movement_intent_component>(player).wish_velocity;
     REQUIRE(wish.x == 0.0F);
     REQUIRE(wish.z == 0.0F);
 }

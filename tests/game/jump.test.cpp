@@ -65,7 +65,7 @@ struct grounded_world {
     }
 
     [[nodiscard]] auto grounded() const -> bool {
-        return world.get<ecs::rigid_body_component>(player).is_grounded();
+        return world.get<ecs::rigid_body_state_component>(player).grounded;
     }
 
     [[nodiscard]] auto jumps() const -> uint32 {
@@ -260,7 +260,7 @@ TEST_CASE("a hard landing takes control away until its clip gives it back", "[ga
         g.tick();
         if (state.status().is_body_locked()) {
             locked_for += g.tick_seconds;
-            const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).get_wish_velocity();
+            const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).wish_velocity;
             REQUIRE(std::abs(wish.z) < 5.0F);
         }
     }
@@ -268,7 +268,7 @@ TEST_CASE("a hard landing takes control away until its clip gives it back", "[ga
     REQUIRE(locked_for > 0.5F);
     REQUIRE(locked_for < 0.7F);
     REQUIRE_FALSE(state.status().is_body_locked());
-    const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).get_wish_velocity();
+    const auto& wish = g.world.get<ecs::movement_intent_component>(g.player).wish_velocity;
     REQUIRE(std::abs(wish.z) > 90.0F);
 }
 
@@ -739,7 +739,7 @@ struct guard_stand {
     }
 
     [[nodiscard]] auto planar_speed() const -> float32 {
-        const auto wish = g.world.get<ecs::movement_intent_component>(g.player).get_wish_velocity();
+        const auto wish = g.world.get<ecs::movement_intent_component>(g.player).wish_velocity;
         return std::sqrt(wish.x * wish.x + wish.z * wish.z);
     }
 };
@@ -1232,10 +1232,10 @@ auto zigzag_over_bumps(uint32 seed) -> zigzag_report {
         }
         g.tick();
 
-        const auto& body = g.world.get<ecs::rigid_body_component>(g.player);
+        const auto& body = g.world.get<ecs::rigid_body_state_component>(g.player);
 
         const float32 height = g.world.get<ecs::transform_component>(g.player).get_position().y;
-        if (grounded_before && body.is_grounded()) {
+        if (grounded_before && body.grounded) {
             report.fastest_rise = std::max(report.fastest_rise, height - height_before);
             report.fastest_sink = std::max(report.fastest_sink, height_before - height);
         }
@@ -1244,7 +1244,7 @@ auto zigzag_over_bumps(uint32 seed) -> zigzag_report {
         const vec3f placed  = g.world.get<ecs::transform_component>(g.player).get_position();
         const float32 under = stood_on(placed);
         const float32 lift  = (placed.y + collider.position.y - half.y) - under;
-        if (!body.is_grounded()) {
+        if (!body.grounded) {
             rising = false;
         } else if (!rising && lift < settled) {
             ground_before = under;
@@ -1255,7 +1255,7 @@ auto zigzag_over_bumps(uint32 seed) -> zigzag_report {
             report.false_rises += under == ground_before ? 1 : 0;
             ground_before = under;
         }
-        grounded_before = body.is_grounded();
+        grounded_before = body.grounded;
     }
 
     return report;

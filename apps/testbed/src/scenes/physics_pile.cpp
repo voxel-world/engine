@@ -193,7 +193,7 @@ auto physics_pile_scene::toss_() -> void {
         vec2f inward{middle.x - at.x, middle.y - at.z};
         const float32 away = math::length(inward);
         inward             = away > math::epsilon ? inward * (toss_lean / away) : vec2f{0.0f, 0.0f};
-        world.system<ecs::physics_system>().modify(ent).set_velocity({inward.x, toss_speed, inward.y});
+        world.edit<ecs::rigid_body_component>(ent).velocity = {inward.x, toss_speed, inward.y};
     }
 }
 
@@ -212,8 +212,8 @@ auto physics_pile_scene::walk_() -> void {
         const vec2f along{-radial.y, radial.x};
         const vec2f wish = (along * walker_speed) + (radial * ((ring - far) * walker_pull));
         if (!standing_) {
-            const float32 fall = world.get<ecs::rigid_body_component>(one.ent).get_velocity().y;
-            physics.modify(one.ent).set_velocity({wish.x, fall, wish.y});
+            const float32 fall = world.get<ecs::rigid_body_component>(one.ent).velocity.y;
+            world.edit<ecs::rigid_body_component>(one.ent).velocity = {wish.x, fall, wish.y};
         }
 
         const vec3f ahead{along.x, 0.0f, along.y};

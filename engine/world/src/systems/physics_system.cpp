@@ -105,8 +105,8 @@ auto physics_system::refit_body_(
                               : moving != nullptr ? physics::body_motion::driven
                                                   : physics::body_motion::fixed;
     const physics::body_matter matter{
-        .mass   = loose != nullptr ? loose->mass_ : moving != nullptr ? moving->mass_ : 1.0f,
-        .shoves = moving == nullptr || moving->shoving_,
+        .mass   = std::max(loose != nullptr ? loose->mass : moving != nullptr ? moving->mass : 1.0f, least_loose_mass),
+        .shoves = moving == nullptr || moving->shoving,
     };
     const auto collides_with  = static_cast<physics::layer_mask>(col.collides_with);
 
@@ -122,7 +122,7 @@ auto physics_system::refit_body_(
             .collides_with = collides_with,
         });
         if (moving != nullptr) {
-            space_.set_velocity(body, moving->velocity_);
+            space_.set_velocity(body, moving->velocity);
         }
         return;
     }
@@ -130,7 +130,7 @@ auto physics_system::refit_body_(
     space_.set_layer(body, layer);
     space_.set_motion(body, motion, matter, collides_with);
     if (physics::moves_itself(motion)) {
-        space_.set_velocity(body, moving->velocity_);
+        space_.set_velocity(body, moving->velocity);
     }
 }
 
@@ -198,7 +198,7 @@ auto physics_system::push_around(
         away                 = math::normalize(away + vec3f{0.0f, 0.5f, 0.0f});
         const entity owner   = owner_entity(space_.owner_of(near));
         const auto* loose    = world_->registry().try_get<loose_body_component>(owner);
-        const float32 weight = loose != nullptr ? std::max(loose->mass_, 1.0f) : 1.0f;
+        const float32 weight = loose != nullptr ? std::max(loose->mass, 1.0f) : 1.0f;
         const float32 gained = speed * (1.0f - far / radius) / std::sqrt(weight);
         space_.set_velocity(near, space_.velocity_of(near) + away * gained);
         space_.wake(near);
@@ -228,16 +228,14 @@ auto physics_system::remove_fixed_box(
 auto physics_system::make_loose(
     entity ent, float32 mass
 ) -> void {
-    loose_body_component made;
-    made.mass_ = std::max(mass, least_loose_mass);
-    world_->modify(ent).with<loose_body_component>(std::move(made));
+    world_->modify(ent).with(loose_body_component{.mass = std::max(mass, least_loose_mass)});
 }
 
 auto physics_system::set_spin(
     entity ent, const vec3f& spin
 ) -> void {
     if (auto* loose = world_->registry().try_get<loose_body_component>(ent)) {
-        loose->spin_ = spin;
+        loose->spin = spin;
     }
 }
 
@@ -324,9 +322,11 @@ auto physics_system::is_walker_(
 
 // см. docs/physics-plan.md#7-существа-в-решателе
 auto physics_system::settle_walkers_() -> void {
-    world_->registry().for_each<walker_gait_component, rigid_body_component, transform_component, collider_component>(
-        [&](entity ent, const walker_gait_component&, rigid_body_component& rb, const transform_component& placed,
-            const collider_component& collider) {
+    world_->registry().for_each<
+        walker_gait_component, rigid_body_component, rigid_body_state_component, transform_component,
+        collider_component>(
+        [&](entity ent, const walker_gait_component&, rigid_body_component& rb, rigid_body_state_component& contact,
+            const transform_component& placed, const collider_component& collider) {
             const auto shape = shape_of_(collider);
             if (!shape || !is_walker_(ent)) {
                 return;
@@ -334,9 +334,9 @@ auto physics_system::settle_walkers_() -> void {
             const body_shape& col = *shape;
             const physics::body_id body = body_of(ent);
             const vec3f now             = space_.box_of(body).center - col.offset;
-            rb.velocity_                = space_.velocity_of(body);
+            rb.velocity                = space_.velocity_of(body);
             if (now != placed.get_position()) {
-                rb.stepped_to_ = now;
+                contact.stepped_to = now;
                 world_->system<transform_system>().modify(ent).set_position(now);
             }
         }
@@ -365,9 +365,11 @@ auto physics_system::settle_loose_() -> void {
     auto& reg        = world_->registry();
     const auto* grid = world_->system<world_grid_system>().grid();
     fallen_.clear();
-    reg.for_each<loose_body_component, rigid_body_component, transform_component, collider_component>(
-        [&](entity ent, loose_body_component& loose, rigid_body_component& rb, transform_component& placed,
-            const collider_component& collider) {
+    reg.for_each<
+        loose_body_component, loose_body_state_component, rigid_body_component, rigid_body_state_component,
+        transform_component, collider_component>(
+        [&](entity ent, loose_body_component& loose, loose_body_state_component& settled, rigid_body_component& rb,
+            rigid_body_state_component& contact, transform_component& placed, const collider_component& collider) {
             const physics::body_id body = body_of(ent);
             const auto shape            = shape_of_(collider);
             if (!shape || !space_.contains(body)) {
@@ -378,14 +380,14 @@ auto physics_system::settle_loose_() -> void {
             const vec3f was         = placed.get_position();
             const vec3f now         = box.center - box.axes[0] * col.offset.x - box.axes[1] * col.offset.y -
                 box.axes[2] * col.offset.z;
-            rb.stepped_from_        = was;
-            rb.stepped_to_          = now;
-            rb.velocity_            = space_.velocity_of(body);
-            rb.grounded_            = space_.is_supported(body);
-            loose.written_velocity_ = rb.velocity_;
-            loose.spin_             = space_.spin_of(body);
-            loose.written_spin_     = loose.spin_;
-            loose.asleep_           = space_.is_asleep(body);
+            contact.stepped_from        = was;
+            contact.stepped_to          = now;
+            rb.velocity            = space_.velocity_of(body);
+            contact.grounded            = space_.is_supported(body);
+            settled.written_velocity = rb.velocity;
+            loose.spin             = space_.spin_of(body);
+            settled.written_spin     = loose.spin;
+            settled.asleep           = space_.is_asleep(body);
             const quat turned       = physics::orientation_of(box.axes);
             if (now != was || !math::approx_equal(turned, placed.get_rotation())) {
                 world_->system<transform_system>().modify(ent).set_position(now).set_rotation(turned);
@@ -446,8 +448,11 @@ auto physics_system::sync_bodies_() -> void {
         }
     );
     loose_bodies_.clear();
-    reg.for_each<loose_body_component, rigid_body_component, transform_component>(
-        [&](entity ent, loose_body_component& loose, rigid_body_component& rb, const transform_component& placed) {
+    reg.for_each<
+        loose_body_component, loose_body_state_component, rigid_body_component, rigid_body_state_component,
+        transform_component>(
+        [&](entity ent, loose_body_component& loose, loose_body_state_component& settled, rigid_body_component& rb,
+            rigid_body_state_component& contact, const transform_component& placed) {
             const physics::body_id body = body_of(ent);
             if (!space_.contains(body)) {
                 return;
@@ -455,21 +460,21 @@ auto physics_system::sync_bodies_() -> void {
             if (space_.motion_of(body) == physics::body_motion::loose) {
                 loose_bodies_.push_back(body);
             }
-            const vec3f wanted = rb.velocity_ + rb.impulse_;
-            rb.impulse_        = {0.0f, 0.0f, 0.0f};
-            if (wanted != loose.written_velocity_) {
+            const vec3f wanted = rb.velocity + rb.impulse;
+            rb.impulse        = {0.0f, 0.0f, 0.0f};
+            if (wanted != settled.written_velocity) {
                 space_.set_velocity(body, wanted);
                 space_.wake(body);
-                loose.written_velocity_ = wanted;
+                settled.written_velocity = wanted;
             }
-            if (loose.spin_ != loose.written_spin_) {
-                space_.set_spin(body, loose.spin_);
+            if (loose.spin != settled.written_spin) {
+                space_.set_spin(body, loose.spin);
                 space_.wake(body);
-                loose.written_spin_ = loose.spin_;
+                settled.written_spin = loose.spin;
             }
             const bool frozen = outside_zones_(placed.get_position());
             space_.set_frozen(body, frozen);
-            rb.frozen_ = frozen;
+            contact.frozen = frozen;
         }
     );
     wake_under_edits_();
@@ -494,116 +499,116 @@ auto physics_system::step(
 
     sync_bodies_();
     auto& reg = world_->registry();
-    for (auto [ent, rb, tc] :
-         reg.view<rigid_body_component, transform_component>()) {
+    for (auto [ent, rb, contact, tc] :
+         reg.view<rigid_body_component, rigid_body_state_component, transform_component>()) {
         if (reg.try_get<loose_body_component>(ent) != nullptr) {
             continue;
         }
         auto position = tc.get_position();
 
-        rb.stepped_from_ = position;
-        rb.stepped_to_   = position;
+        contact.stepped_from = position;
+        contact.stepped_to   = position;
 
-        rb.velocity_.y += gravity_ * rb.gravity_scale_ * dt;
+        rb.velocity.y += gravity_ * rb.gravity_scale * dt;
 
         if (auto* mi_ptr = reg.try_get<movement_intent_component>(ent)) {
             auto& mi = *mi_ptr;
-            auto axes = mi.wish_axes_;
+            auto axes = mi.wish_axes;
 
-            if (axes & axis_flag::x) { rb.velocity_.x = mi.wish_velocity_.x; }
+            if (axes & axis_flag::x) { rb.velocity.x = mi.wish_velocity.x; }
             if (axes & axis_flag::y) {
-                rb.velocity_.y = mi.wish_velocity_.y;
-                mi.wish_axes_  = static_cast<axis_flags>(axes & ~axis_flag::y);
+                rb.velocity.y = mi.wish_velocity.y;
+                mi.wish_axes  = static_cast<axis_flags>(axes & ~axis_flag::y);
             }
-            if (axes & axis_flag::z) { rb.velocity_.z = mi.wish_velocity_.z; }
+            if (axes & axis_flag::z) { rb.velocity.z = mi.wish_velocity.z; }
         }
 
-        rb.velocity_ = rb.velocity_ + rb.impulse_;
+        rb.velocity = rb.velocity + rb.impulse;
 
-        auto decay = 1.0f - rb.drag_ * dt;
+        auto decay = 1.0f - rb.drag * dt;
         if (decay < 0.0f) {
             decay = 0.0f;
         }
-        rb.impulse_ = rb.impulse_ * decay;
-        if (math::dot(rb.impulse_, rb.impulse_) < impulse_epsilon * impulse_epsilon) {
-            rb.impulse_ = {0.0f, 0.0f, 0.0f};
+        rb.impulse = rb.impulse * decay;
+        if (math::dot(rb.impulse, rb.impulse) < impulse_epsilon * impulse_epsilon) {
+            rb.impulse = {0.0f, 0.0f, 0.0f};
         }
 
-        auto new_position = position + rb.velocity_ * dt;
+        auto new_position = position + rb.velocity * dt;
 
         if (const auto shape = body_shape_of_(ent)) {
             const body_shape& col = *shape;
             auto half = col.extents * 0.5f;
 
             if (!are_chunks_loaded(new_position + col.offset, col.extents)) {
-                rb.frozen_ = true;
-                rb.velocity_ = {0.0f, 0.0f, 0.0f};
-                rb.impulse_ = {0.0f, 0.0f, 0.0f};
+                contact.frozen = true;
+                rb.velocity = {0.0f, 0.0f, 0.0f};
+                rb.impulse = {0.0f, 0.0f, 0.0f};
                 continue;
             }
 
-            rb.frozen_     = false;
-            rb.ride_probe_ = {};
+            contact.frozen     = false;
+            contact.ride_probe = {};
 
             const grid_voxels ground{*world_->system<world_grid_system>().grid()};
             if (const auto* rider = reg.try_get<walker_gait_component>(ent);
                 rider != nullptr && rider->gait.leg_voxels > 0.0f) {
                 physics::walker_state state{
-                    .position = position, .velocity = rb.velocity_, .riding = rb.grounded_
+                    .position = position, .velocity = rb.velocity, .riding = contact.grounded
                 };
                 measure_into(detailed_active_, stats_.voxel_collision_ms, [&] {
-                    rb.ride_probe_ = physics::walk(
+                    contact.ride_probe = physics::walk(
                         ground, physics::walker_box{.extents = col.extents, .offset = col.offset},
                         rider->gait,
                         state, dt
                     );
                 });
                 new_position = state.position;
-                rb.velocity_ = state.velocity;
+                rb.velocity = state.velocity;
                 // см. docs/ENGINE.md#опора-на-чужом-теле
-                rb.grounded_ = state.riding ||
-                    (rb.velocity_.y <= 0.0f && rests_on_body_(ent, new_position, half, col.offset));
-                rb.stepped_to_ = new_position;
+                contact.grounded = state.riding ||
+                    (rb.velocity.y <= 0.0f && rests_on_body_(ent, new_position, half, col.offset));
+                contact.stepped_to = new_position;
                 world_->system<transform_system>().modify(ent).set_position(new_position);
                 refit_body_(ent, new_position, col);
                 continue;
             }
             const auto substeps = std::max(
                 1, static_cast<int32>(std::ceil(
-                       math::length(rb.velocity_ * dt) / (ground.cell_units() * physics::max_substep_voxels)
+                       math::length(rb.velocity * dt) / (ground.cell_units() * physics::max_substep_voxels)
                    ))
             );
             const float32 sub_dt = dt / static_cast<float32>(substeps);
 
             new_position = position;
-            rb.grounded_ = false;
+            contact.grounded = false;
             for (int32 sub = 0; sub < substeps; ++sub) {
-                new_position = new_position + (rb.velocity_ * sub_dt);
+                new_position = new_position + (rb.velocity * sub_dt);
 
                 physics::box_slide slid{};
                 measure_into(detailed_active_, stats_.voxel_collision_ms, [&] {
-                    slid = physics::slide_box(ground, new_position + col.offset, half, rb.velocity_);
+                    slid = physics::slide_box(ground, new_position + col.offset, half, rb.velocity);
                 });
 
                 new_position = slid.centre - col.offset;
-                rb.grounded_ = rb.grounded_ || slid.grounded;
+                contact.grounded = contact.grounded || slid.grounded;
             }
-            if (!rb.grounded_ && rb.velocity_.y <= 0.0f) {
-                rb.grounded_ = rests_on_body_(ent, new_position, half, col.offset);
+            if (!contact.grounded && rb.velocity.y <= 0.0f) {
+                contact.grounded = rests_on_body_(ent, new_position, half, col.offset);
             }
             // см. docs/world.md#трение-об-опору
-            if (rb.grounded_ && rb.ground_friction_ > 0.0f) {
+            if (contact.grounded && rb.ground_friction > 0.0f) {
                 const float32 speed =
-                    std::sqrt((rb.velocity_.x * rb.velocity_.x) + (rb.velocity_.z * rb.velocity_.z));
+                    std::sqrt((rb.velocity.x * rb.velocity.x) + (rb.velocity.z * rb.velocity.z));
                 const float32 kept =
-                    speed > 0.0f ? std::max(speed - (rb.ground_friction_ * dt), 0.0f) / speed : 0.0f;
-                rb.velocity_.x *= kept;
-                rb.velocity_.z *= kept;
+                    speed > 0.0f ? std::max(speed - (rb.ground_friction * dt), 0.0f) / speed : 0.0f;
+                rb.velocity.x *= kept;
+                rb.velocity.z *= kept;
             }
 
         }
 
-        rb.stepped_to_ = new_position;
+        contact.stepped_to = new_position;
         world_->system<transform_system>().modify(ent).set_position(new_position);
         if (const auto shape = body_shape_of_(ent)) {
             refit_body_(ent, new_position, *shape);
@@ -685,125 +690,34 @@ auto physics_system::are_chunks_loaded(
     return true;
 }
 
-physics_system::rigid_body_modifier::rigid_body_modifier(
-    physics_system* system, entity ent
-)
-    : system_(system), entity_(ent) {}
-
-auto physics_system::modify(
-    entity ent
-) -> rigid_body_modifier {
-    return rigid_body_modifier(this, ent);
-}
-
-auto physics_system::rigid_body_modifier::set_velocity(
-    const vec3f& vel
-) -> rigid_body_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<rigid_body_component>(entity_)) {
-        return *this;
+template <typename C>
+    requires(std::same_as<C, rigid_body_component> || std::same_as<C, loose_body_component>)
+auto physics_system::on_add(
+    entity e
+) -> void {
+    if constexpr (std::same_as<C, rigid_body_component>) {
+        world_->registry().add(e, rigid_body_state_component{});
+    } else {
+        world_->registry().add(e, loose_body_state_component{});
     }
-    auto& comp = reg.get<rigid_body_component>(entity_);
-    comp.velocity_ = vel;
-    return *this;
 }
 
-auto physics_system::rigid_body_modifier::set_gravity_scale(
-    float32 scale
-) -> rigid_body_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<rigid_body_component>(entity_)) {
-        return *this;
+template <typename C>
+    requires(std::same_as<C, rigid_body_component> || std::same_as<C, loose_body_component>)
+auto physics_system::on_remove(
+    entity e
+) -> void {
+    if constexpr (std::same_as<C, rigid_body_component>) {
+        world_->registry().remove<rigid_body_state_component>(e);
+    } else {
+        world_->registry().remove<loose_body_state_component>(e);
     }
-    auto& comp = reg.get<rigid_body_component>(entity_);
-    comp.gravity_scale_ = scale;
-    return *this;
 }
 
-auto physics_system::rigid_body_modifier::add_impulse(
-    const vec3f& impulse
-) -> rigid_body_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<rigid_body_component>(entity_)) {
-        return *this;
-    }
-    auto& comp = reg.get<rigid_body_component>(entity_);
-    comp.velocity_ = comp.velocity_ + impulse;
-    return *this;
-}
-
-auto physics_system::rigid_body_modifier::add_external_impulse(
-    const vec3f& impulse
-) -> rigid_body_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<rigid_body_component>(entity_)) {
-        return *this;
-    }
-    auto& comp = reg.get<rigid_body_component>(entity_);
-    comp.impulse_ = comp.impulse_ + impulse;
-    return *this;
-}
-
-auto physics_system::rigid_body_modifier::set_mass(
-    float32 mass
-) -> rigid_body_modifier& {
-    if (auto* comp = system_->world_->registry().try_get<rigid_body_component>(entity_)) {
-        comp->mass_ = std::max(mass, least_loose_mass);
-    }
-    return *this;
-}
-
-auto physics_system::rigid_body_modifier::set_shoving(
-    bool shoving
-) -> rigid_body_modifier& {
-    if (auto* comp = system_->world_->registry().try_get<rigid_body_component>(entity_)) {
-        comp->shoving_ = shoving;
-    }
-    return *this;
-}
-
-// см. docs/ENGINE.md#ход-и-прыжок
-auto physics_system::rigid_body_modifier::set_wish_velocity(
-    const vec3f& planar
-) -> rigid_body_modifier& {
-    if (auto* wish = system_->world_->registry().try_get<movement_intent_component>(entity_)) {
-        wish->wish_velocity_.x = planar.x;
-        wish->wish_velocity_.z = planar.z;
-        wish->wish_axes_ = static_cast<axis_flags>(axis_flag::xz | (wish->wish_axes_ & axis_flag::y));
-    }
-    return *this;
-}
-
-auto physics_system::rigid_body_modifier::launch(
-    float32 vertical_speed
-) -> rigid_body_modifier& {
-    if (auto* wish = system_->world_->registry().try_get<movement_intent_component>(entity_)) {
-        wish->wish_velocity_.y = vertical_speed;
-        wish->wish_axes_       = axis_flag::xz | axis_flag::y;
-    }
-    return *this;
-}
-
-auto physics_system::rigid_body_modifier::set_drag(
-    float32 drag
-) -> rigid_body_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<rigid_body_component>(entity_)) {
-        return *this;
-    }
-    auto& comp = reg.get<rigid_body_component>(entity_);
-    comp.drag_ = drag;
-    return *this;
-}
-
-auto physics_system::rigid_body_modifier::set_ground_friction(
-    float32 slowing_per_second
-) -> rigid_body_modifier& {
-    if (auto* comp = system_->world_->registry().try_get<rigid_body_component>(entity_)) {
-        comp->ground_friction_ = std::max(slowing_per_second, 0.0f);
-    }
-    return *this;
-}
+template void physics_system::on_add<rigid_body_component>(entity);
+template void physics_system::on_add<loose_body_component>(entity);
+template void physics_system::on_remove<rigid_body_component>(entity);
+template void physics_system::on_remove<loose_body_component>(entity);
 
 auto physics_system::shape_of_(
     const collider_component& collider

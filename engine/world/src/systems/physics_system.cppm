@@ -25,7 +25,7 @@ struct physics_stats {
 class physics_system final {
 public:
     static constexpr std::string_view system_name = "physics";
-    using observed_components = component_list<collider_component>;
+    using observed_components = component_list<collider_component, rigid_body_component, loose_body_component>;
 
     static constexpr float32 fixed_dt               = physics::step_clock::step_seconds;
     static constexpr int32 simulation_columns       = 8;
@@ -70,34 +70,18 @@ public:
         drop_body_(e);
     }
 
+    template <typename C>
+        requires(std::same_as<C, rigid_body_component> || std::same_as<C, loose_body_component>)
+    auto on_add(entity e) -> void;
+
+    template <typename C>
+        requires(std::same_as<C, rigid_body_component> || std::same_as<C, loose_body_component>)
+    auto on_remove(entity e) -> void;
+
     auto update(float32 delta_time) -> void;
     [[nodiscard]] auto get_stats() const -> const physics_stats&;
 
     auto request_detailed_stats() -> void;
-
-
-    class rigid_body_modifier {
-    public:
-        auto set_velocity(const vec3f& vel) -> rigid_body_modifier&;
-        auto set_gravity_scale(float32 scale) -> rigid_body_modifier&;
-        auto add_impulse(const vec3f& impulse) -> rigid_body_modifier&;
-        auto add_external_impulse(const vec3f& impulse) -> rigid_body_modifier&;
-        auto set_drag(float32 drag) -> rigid_body_modifier&;
-        auto set_mass(float32 mass) -> rigid_body_modifier&;
-        auto set_shoving(bool shoving) -> rigid_body_modifier&;
-        auto set_wish_velocity(const vec3f& planar) -> rigid_body_modifier&;
-        auto launch(float32 vertical_speed) -> rigid_body_modifier&;
-        auto set_ground_friction(float32 slowing_per_second) -> rigid_body_modifier&;
-
-    private:
-        friend class physics_system;
-        rigid_body_modifier(physics_system* system, entity ent);
-
-        physics_system* system_;
-        entity entity_;
-    };
-
-    auto modify(entity ent) -> rigid_body_modifier;
 
 private:
     struct body_shape final {

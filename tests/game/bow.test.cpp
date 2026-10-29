@@ -166,7 +166,7 @@ private:
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         const auto grounded = [&] {
-            return world.get<ecs::rigid_body_component>(player).is_grounded();
+            return world.get<ecs::rigid_body_state_component>(player).grounded;
         };
         for (float32 waited = 0.0F; waited < 3.0F && !grounded(); waited += tick_seconds) {
             tick();

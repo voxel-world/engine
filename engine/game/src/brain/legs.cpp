@@ -163,9 +163,9 @@ auto brain_context::steer(
         if (grid != nullptr && !mind.path.direct) {
             const float32 unit = static_cast<float32>(grid->world_units_per_voxel());
             const float32 legs = walker_of(ent).leg_voxels * unit;
-            const auto* body   = world_->try_get<ecs::rigid_body_component>(ent);
+            const auto* body   = world_->try_get<ecs::rigid_body_state_component>(ent);
             leaps              = aim->y - self->position.y > legs + (unit * 0.25f) && run < unit * 1.75f &&
-                body != nullptr && body->is_grounded();
+                body != nullptr && body->grounded;
         }
     } else if (wish.face) {
         wanted_yaw = math::degrees(std::atan2(wish.face->x, wish.face->z));

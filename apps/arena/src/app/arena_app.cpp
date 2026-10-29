@@ -655,8 +655,7 @@ auto arena_app::render(
             );
         }
         if (session_->is_placed()) {
-            const auto& body  = world.get<ecs::rigid_body_component>(session_->body());
-            const auto& probe = body.get_ride_probe();
+            const auto& probe  = world.get<ecs::rigid_body_state_component>(session_->body()).ride_probe;
             const auto& placed = world.get<ecs::transform_component>(session_->body());
             const vec3f shown  = placed.get_shown_position() - placed.get_position();
             if (probe.looks_ahead) {

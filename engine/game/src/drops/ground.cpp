@@ -168,7 +168,7 @@ auto ground_item_system::drop(
             ecs::spatial_layer::limb
         );
     auto& physics = world_->system<ecs::physics_system>();
-    physics.modify(root).set_velocity(toss);
+    world_->edit<ecs::rigid_body_component>(root).velocity = toss;
     // см. docs/physics-plan.md#3-решатель-без-вращения
     physics.make_loose(root, kind.stats.weight * static_cast<float32>(thing.count));
     if (math::dot(toss, toss) > 0.0f && tuning_.throw_spin > 0.0f) {

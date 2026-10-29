@@ -166,12 +166,13 @@ auto render_body_panel(
     ImGui::Text("Position: (%.1f, %.1f, %.1f)", pos.x, pos.y, pos.z);
 
     const auto& rb = world.get<ecs::rigid_body_component>(player);
-    const auto vel = rb.get_velocity();
+    const auto vel = rb.velocity;
     ImGui::Text("Velocity: (%.1f, %.1f, %.1f)", vel.x, vel.y, vel.z);
-    const auto imp = rb.get_impulse();
+    const auto imp = rb.impulse;
     ImGui::Text("Impulse: (%.1f, %.1f, %.1f)", imp.x, imp.y, imp.z);
-    ImGui::Text("Grounded: %s", rb.is_grounded() ? "yes" : "no");
-    ImGui::Text("Frozen: %s", rb.is_frozen() ? "yes" : "no");
+    const auto& contact = world.get<ecs::rigid_body_state_component>(player);
+    ImGui::Text("Grounded: %s", contact.grounded ? "yes" : "no");
+    ImGui::Text("Frozen: %s", contact.frozen ? "yes" : "no");
     ImGui::Text("Arm length: %.1f", camera_controller.get_actual_arm_length());
 }
 
