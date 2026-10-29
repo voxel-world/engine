@@ -46,7 +46,7 @@ struct yard {
             assets.load_prefab(std::string{name}, asset::asset_ref{std::format("prefabs/{}.vox", name)});
         }
         for (const game::item_template& kind : items->kinds()) {
-            for (const std::string& piece : kind.prefabs) {
+            for (const std::string& piece : kind.looks.prefabs) {
                 assets.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
             }
         }

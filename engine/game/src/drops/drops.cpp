@@ -398,7 +398,7 @@ auto drop_system::show_lid_(
 auto drop_system::room_in_(
     const chest_component& chest, const item& thing
 ) const -> uint32 {
-    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(thing.kind).stack, 1U);
+    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(thing.kind).stack.bag, 1U);
     uint32 room        = 0;
     for (const auto& one : chest.contents_) {
         if (!one) {
@@ -413,7 +413,7 @@ auto drop_system::room_in_(
 auto drop_system::put_(
     chest_component& chest, const item& thing, std::optional<std::size_t> into
 ) -> uint32 {
-    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(thing.kind).stack, 1U);
+    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(thing.kind).stack.bag, 1U);
     uint32 left        = thing.count;
     const auto pour    = [&](std::optional<item>& slot) {
         if (left == 0) {
@@ -512,7 +512,7 @@ auto drop_system::shift(
     }
     auto& source       = held->contents_[from];
     auto& target       = held->contents_[to];
-    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(source->kind).stack, 1U);
+    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(source->kind).stack.bag, 1U);
     if (target && limit > 1 && target->kind == source->kind && target->count < limit) {
         const uint32 moved = std::min(limit - target->count, source->count);
         target->count += moved;
@@ -558,12 +558,12 @@ auto drop_system::drop(
         return ecs::invalid_entity;
     }
     const item_template& kind = world_->system<item_system>().catalog().kind(thing.kind);
-    const bool held           = kind.slot == item_slot::weapon || kind.slot == item_slot::offhand;
+    const bool held           = kind.wear.slot == item_slot::weapon || kind.wear.slot == item_slot::offhand;
     std::string_view prefab   = tuning_.fallback_prefab;
     if (held) {
-        prefab = held_prefab(kind.holds);
-    } else if (!kind.prefabs.empty()) {
-        prefab = kind.prefabs.front();
+        prefab = held_prefab(kind.wear.holds);
+    } else if (!kind.looks.prefabs.empty()) {
+        prefab = kind.looks.prefabs.front();
     }
 
     const auto root = world_->create()
@@ -630,7 +630,7 @@ auto drop_system::drop(
     auto& physics = world_->system<ecs::physics_system>();
     physics.modify(root).set_velocity(toss);
     // см. docs/physics-plan.md#3-решатель-без-вращения
-    physics.make_loose(root, kind.weight * static_cast<float32>(thing.count));
+    physics.make_loose(root, kind.stats.weight * static_cast<float32>(thing.count));
     if (math::dot(toss, toss) > 0.0f && tuning_.throw_spin > 0.0f) {
         const float32 far = tuning_.throw_spin;
         const vec3f spin{dice.within(-far, far), dice.within(-far, far), dice.within(-far, far)};

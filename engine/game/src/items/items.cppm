@@ -72,29 +72,49 @@ struct item_showcase final {
     float32 roll_degrees  = 0.0f;
 };
 
-struct item_template final {
-    std::string id;
-    item_slot slot    = item_slot::head;
-    armor_line line   = armor_line::none;
-    item_kind holds   = item_kind::none;
-    uint32 tier       = 1;
-    float32 damage    = 0.0f;
-    float32 armor     = 0.0f;
-    float32 vitality  = 0.0f;
-    float32 weight    = 0.0f;
+struct wear_spec final {
+    item_slot slot  = item_slot::head;
+    armor_line line = armor_line::none;
+    item_kind holds = item_kind::none;
+    bool two_handed = false;
+    uint32 capacity = 0;
+};
+
+struct base_stats final {
+    uint32 tier              = 1;
+    float32 damage           = 0.0f;
+    float32 armor            = 0.0f;
+    float32 vitality         = 0.0f;
+    float32 weight           = 0.0f;
     float32 block_threshold  = 0.0f;
     float32 block_durability = 0.0f;
-    bool two_handed   = false;
-    uint32 stack        = 1;
-    uint32 pocket_stack = 0;
-    uint32 capacity     = 0;
-    item_use use        = item_use::none;
-    float32 use_amount  = 0.0f;
+};
+
+struct stack_spec final {
+    uint32 bag    = 1;
+    uint32 pocket = 0;
+};
+
+struct use_spec final {
+    item_use effect = item_use::none;
+    float32 amount  = 0.0f;
+};
+
+struct item_looks final {
     std::vector<std::string> prefabs;
     item_showcase showcase;
+};
+
+struct item_template final {
+    std::string id;
+    wear_spec wear;
+    base_stats stats;
+    stack_spec stack;
+    use_spec use;
+    item_looks looks;
 
     [[nodiscard]] auto is_worn() const -> bool {
-        return slot != item_slot::none;
+        return wear.slot != item_slot::none;
     }
 };
 

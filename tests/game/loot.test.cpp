@@ -179,20 +179,20 @@ TEST_CASE("three quarters of the gear carry the attribute of the class it falls 
             if (one.attribute != wearer.attribute) {
                 continue;
             }
-            if (kind.line == game::armor_line::none) {
+            if (kind.wear.line == game::armor_line::none) {
                 CHECK(wearer.allows(kind));
                 continue;
             }
             ++armour;
-            natural += lines[std::to_underlying(kind.line)] == wearer.attribute ? 1 : 0;
+            natural += lines[std::to_underlying(kind.wear.line)] == wearer.attribute ? 1 : 0;
         }
         const float32 share = static_cast<float32>(natural) / static_cast<float32>(armour);
         CHECK(share == Catch::Approx(0.8F).margin(0.03F));
         for (const game::item& one : got) {
             const game::item_template& kind = items.kind(one.kind);
             CHECK(kind.is_worn());
-            CHECK(kind.slot != game::item_slot::back);
-            CHECK(kind.tier == 1);
+            CHECK(kind.wear.slot != game::item_slot::back);
+            CHECK(kind.stats.tier == 1);
         }
     }
 }
@@ -223,7 +223,7 @@ TEST_CASE("a slot falls as often with several styles in it as with one", "[game]
     }
     REQUIRE(got.size() == 4000);
     const auto heads = std::ranges::count_if(got, [&](const game::item& one) {
-        return items->kind(one.kind).slot == game::item_slot::head;
+        return items->kind(one.kind).wear.slot == game::item_slot::head;
     });
     CHECK(static_cast<float32>(heads) / 4000.0F == Catch::Approx(0.5F).margin(0.03F));
     const auto boars = std::ranges::count(got, *items->find("helmet_heavy_boar_1"), &game::item::kind);
@@ -334,7 +334,7 @@ TEST_CASE("gear with an older chance falls a tier lower that often, and never be
         loot.roll({.tier = 3}, items, classes_of_game().get(game::class_kind::none), dice, got);
     }
     CHECK(static_cast<float32>(got.size()) / 4000.0F == Catch::Approx(0.25F).margin(0.03F));
-    CHECK(std::ranges::all_of(got, [&](const game::item& one) { return items.kind(one.kind).tier == 2; }));
+    CHECK(std::ranges::all_of(got, [&](const game::item& one) { return items.kind(one.kind).stats.tier == 2; }));
 
     got.clear();
     for (int32 turn = 0; turn < 400; ++turn) {
@@ -361,8 +361,8 @@ TEST_CASE("the debug table of the arena throws gear of both tiers and blue only 
         if (!kind.is_worn()) {
             continue;
         }
-        ++by_tier[std::min<std::size_t>(kind.tier, 2)];
-        if (kind.tier == 1) {
+        ++by_tier[std::min<std::size_t>(kind.stats.tier, 2)];
+        if (kind.stats.tier == 1) {
             CHECK(one.rarity != game::item_rarity::rare);
         } else if (one.rarity == game::item_rarity::rare) {
             ++blue_second;

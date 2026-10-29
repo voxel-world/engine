@@ -31,10 +31,10 @@ struct class_gear final {
         if (!kind.is_worn()) {
             return false;
         }
-        if (kind.slot != item_slot::weapon && kind.slot != item_slot::offhand) {
+        if (kind.wear.slot != item_slot::weapon && kind.wear.slot != item_slot::offhand) {
             return true;
         }
-        return holds.empty() || std::ranges::contains(holds, kind.holds);
+        return holds.empty() || std::ranges::contains(holds, kind.wear.holds);
     }
 };
 

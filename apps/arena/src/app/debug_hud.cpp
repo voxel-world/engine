@@ -65,7 +65,7 @@ auto lay_backpacks(ecs::world& world, ecs::entity player) -> void {
     const vec3f aside{ahead.z, 0.0f, -ahead.x};
     float32 offset = 0.0f;
     for (uint32 index = 0; index < catalog.kinds().size(); ++index) {
-        if (catalog.kind(index).slot != game::item_slot::back) {
+        if (catalog.kind(index).wear.slot != game::item_slot::back) {
             continue;
         }
         const vec3f at = feet->get_position() + (ahead * 30.0f) + (aside * offset) + vec3f{0.0f, 10.0f, 0.0f};

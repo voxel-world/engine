@@ -29,14 +29,14 @@ struct shelf {
         REQUIRE(loaded.has_value());
         items = std::move(*loaded);
         for (const game::item_template& kind : items.kinds()) {
-            for (const game::showcase_part& part : kind.showcase.parts) {
+            for (const game::showcase_part& part : kind.looks.showcase.parts) {
                 assets.load_prefab(part.prefab, asset::asset_ref{std::format("prefabs/{}.vox", part.prefab)});
             }
         }
     }
 
     [[nodiscard]] auto shape_of(std::string_view id) const -> game::showcase_shape {
-        return game::shape_showcase(assets, items.kind(*items.find(id)).showcase);
+        return game::shape_showcase(assets, items.kind(*items.find(id)).looks.showcase);
     }
 };
 
@@ -65,7 +65,7 @@ TEST_CASE("every shipped item has a shape to show", "[game][showcase]") {
         INFO(kind.id);
         const auto shape = stand.shape_of(kind.id);
         CHECK_FALSE(shape.is_empty());
-        CHECK(shape.parts.size() == kind.showcase.parts.size());
+        CHECK(shape.parts.size() == kind.looks.showcase.parts.size());
     }
 }
 

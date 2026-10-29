@@ -349,7 +349,7 @@ auto arena_app::refill_quivers_() -> void {
             continue;
         }
         game::item quiver = items.plain(*arrows);
-        quiver.count      = std::max(items.kind(*arrows).stack, 1U);
+        quiver.count      = std::max(items.kind(*arrows).stack.bag, 1U);
         static_cast<void>(outfit.give(ally, quiver));
     }
 }
@@ -876,7 +876,7 @@ auto arena_app::load_assets() -> game::item_catalog {
     }
     game::item_catalog items = loaded ? std::move(*loaded) : game::item_catalog{};
     for (const game::item_template& kind : items.kinds()) {
-        for (const std::string& piece : kind.prefabs) {
+        for (const std::string& piece : kind.looks.prefabs) {
             assets_.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
         }
     }
@@ -885,7 +885,7 @@ auto arena_app::load_assets() -> game::item_catalog {
     }
     ui_shapes_.clear();
     for (const game::item_template& kind : items.kinds()) {
-        ui_shapes_.push_back(game::shape_showcase(assets_, kind.showcase));
+        ui_shapes_.push_back(game::shape_showcase(assets_, kind.looks.showcase));
     }
     return items;
 }
@@ -1008,7 +1008,7 @@ auto arena_app::handle_key_press(
                     const uint32 kind = dice.whole(0, last);
                     const auto rarity = static_cast<game::item_rarity>(dice.whole(0, 2));
                     game::item made   = items.roll(kind, rarity, dice);
-                    made.count        = dice.whole(1, items.kinds()[kind].stack);
+                    made.count        = dice.whole(1, items.kinds()[kind].stack.bag);
                     return made;
                 };
                 auto& drops     = world.system<game::drop_system>();

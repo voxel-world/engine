@@ -52,7 +52,7 @@ struct archer {
             auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
             REQUIRE(items.has_value());
             for (const game::item_template& kind : items->kinds()) {
-                for (const std::string& piece : kind.prefabs) {
+                for (const std::string& piece : kind.looks.prefabs) {
                     assets.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
                 }
             }

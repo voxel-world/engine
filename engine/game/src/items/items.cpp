@@ -188,39 +188,39 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     if (!slot) {
         return std::unexpected{slot.error()};
     }
-    made.slot = static_cast<item_slot>(*slot);
+    made.wear.slot = static_cast<item_slot>(*slot);
 
     if (from["line"].exists()) {
         const auto line = one_of(from["line"], line_names);
         if (!line) {
             return std::unexpected{line.error()};
         }
-        made.line = static_cast<armor_line>(*line);
+        made.wear.line = static_cast<armor_line>(*line);
     }
     if (from["holds"].exists()) {
         const auto held = one_of(from["holds"], held_names);
         if (!held) {
             return std::unexpected{held.error()};
         }
-        made.holds = static_cast<item_kind>(*held);
+        made.wear.holds = static_cast<item_kind>(*held);
     }
 
-    const auto tier = count_or(from["tier"], made.slot == item_slot::none ? 1 : 0);
+    const auto tier = count_or(from["tier"], made.wear.slot == item_slot::none ? 1 : 0);
     if (!tier) {
         return std::unexpected{tier.error()};
     }
     if (*tier < 1 || *tier > item_tier_count) {
         return failure(from["tier"], std::format("a tier is 1 to {}", item_tier_count));
     }
-    made.tier = *tier;
+    made.stats.tier = *tier;
 
     const std::array<std::pair<std::string_view, float32*>, 6> numbers{{
-        {"damage", &made.damage},
-        {"armor", &made.armor},
-        {"vitality", &made.vitality},
-        {"weight", &made.weight},
-        {"block_threshold", &made.block_threshold},
-        {"block_durability", &made.block_durability},
+        {"damage", &made.stats.damage},
+        {"armor", &made.stats.armor},
+        {"vitality", &made.stats.vitality},
+        {"weight", &made.stats.weight},
+        {"block_threshold", &made.stats.block_threshold},
+        {"block_durability", &made.stats.block_durability},
     }};
     for (const auto& [name, into] : numbers) {
         const auto read = number_or(from[name], 0.0f);
@@ -238,7 +238,7 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
         if (!flag) {
             return std::unexpected{json::describe(flag.error())};
         }
-        made.two_handed = *flag;
+        made.wear.two_handed = *flag;
     }
     if (from["prefabs"].exists()) {
         const auto listed = from["prefabs"].elements();
@@ -250,26 +250,26 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
             if (!name) {
                 return std::unexpected{json::describe(name.error())};
             }
-            made.prefabs.emplace_back(*name);
+            made.looks.prefabs.emplace_back(*name);
         }
     }
 
     // см. docs/ENGINE.md#пачки
-    const auto stack = count_or(from["stack"], made.stack);
+    const auto stack = count_or(from["stack"], made.stack.bag);
     if (!stack) {
         return std::unexpected{stack.error()};
     }
-    const auto pocket_stack = count_or(from["pocket_stack"], made.pocket_stack);
+    const auto pocket_stack = count_or(from["pocket_stack"], made.stack.pocket);
     if (!pocket_stack) {
         return std::unexpected{pocket_stack.error()};
     }
-    const auto capacity = count_or(from["capacity"], made.capacity);
+    const auto capacity = count_or(from["capacity"], made.wear.capacity);
     if (!capacity) {
         return std::unexpected{capacity.error()};
     }
-    made.stack        = *stack;
-    made.pocket_stack = *pocket_stack;
-    made.capacity     = *capacity;
+    made.stack.bag        = *stack;
+    made.stack.pocket = *pocket_stack;
+    made.wear.capacity     = *capacity;
     if (from["use"].exists()) {
         const auto use_fields = from["use"].fields();
         if (!use_fields) {
@@ -282,47 +282,47 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
         if (!amount || *amount <= 0.0) {
             return failure(from["use"]["heal"], "health to restore, above 0");
         }
-        made.use        = item_use::heal;
-        made.use_amount = static_cast<float32>(*amount);
+        made.use.effect        = item_use::heal;
+        made.use.amount = static_cast<float32>(*amount);
     }
 
-    const bool loose = made.slot == item_slot::none;
-    const bool held  = made.slot == item_slot::weapon || made.slot == item_slot::offhand;
-    const bool pack  = made.slot == item_slot::back;
+    const bool loose = made.wear.slot == item_slot::none;
+    const bool held  = made.wear.slot == item_slot::weapon || made.wear.slot == item_slot::offhand;
+    const bool pack  = made.wear.slot == item_slot::back;
     const bool worn  = !loose && !held && !pack;
-    if (worn && (made.line == armor_line::none || made.prefabs.empty() || made.prefabs.size() > 2)) {
+    if (worn && (made.wear.line == armor_line::none || made.looks.prefabs.empty() || made.looks.prefabs.size() > 2)) {
         return failure(from, "armour names its line and one or two prefabs");
     }
-    if (held && made.holds == item_kind::none) {
+    if (held && made.wear.holds == item_kind::none) {
         return failure(from, "a weapon or a shield names what the hand holds");
     }
-    if (loose && (made.prefabs.size() != 1 || made.line != armor_line::none || made.holds != item_kind::none)) {
+    if (loose && (made.looks.prefabs.size() != 1 || made.wear.line != armor_line::none || made.wear.holds != item_kind::none)) {
         return failure(from, "a thing that is not worn names the one prefab it is shown by and nothing to wear");
     }
     // см. docs/ENGINE.md#рюкзак
-    if (pack && (made.prefabs.size() != 1 || made.capacity == 0 || made.line != armor_line::none ||
-                 made.holds != item_kind::none)) {
+    if (pack && (made.looks.prefabs.size() != 1 || made.wear.capacity == 0 || made.wear.line != armor_line::none ||
+                 made.wear.holds != item_kind::none)) {
         return failure(from, "a backpack names one prefab and the bag slots it adds");
     }
-    if (!pack && made.capacity != 0) {
+    if (!pack && made.wear.capacity != 0) {
         return failure(from, "only a backpack adds bag slots");
     }
-    if (made.stack < 1 || (!loose && made.stack != 1)) {
+    if (made.stack.bag < 1 || (!loose && made.stack.bag != 1)) {
         return failure(from, "a stack holds at least one, and only what is not worn stacks");
     }
-    if (made.pocket_stack > made.stack || (made.pocket_stack > 0 && made.use == item_use::none)) {
+    if (made.stack.pocket > made.stack.bag || (made.stack.pocket > 0 && made.use.effect == item_use::none)) {
         return failure(from, "a pocket holds only what can be used, and no more than a bag slot");
     }
 
     if (worn || loose || pack) {
-        for (const std::string& prefab : made.prefabs) {
-            made.showcase.parts.push_back({.prefab = prefab});
+        for (const std::string& prefab : made.looks.prefabs) {
+            made.looks.showcase.parts.push_back({.prefab = prefab});
         }
     } else {
-        made.showcase.parts.push_back({.prefab = std::string{held_prefab(made.holds)}});
+        made.looks.showcase.parts.push_back({.prefab = std::string{held_prefab(made.wear.holds)}});
     }
     if (from["showcase"].exists()) {
-        const auto shown = read_showcase(from["showcase"], made.showcase);
+        const auto shown = read_showcase(from["showcase"], made.looks.showcase);
         if (!shown) {
             return std::unexpected{shown.error()};
         }
@@ -357,10 +357,10 @@ auto read_attributes(
 }
 
 auto natural_of(const item_rules& rules, const item_template& kind) -> attribute_kind {
-    if (kind.line != armor_line::none) {
-        return rules.line_attributes[std::to_underlying(kind.line)];
+    if (kind.wear.line != armor_line::none) {
+        return rules.line_attributes[std::to_underlying(kind.wear.line)];
     }
-    return rules.held_attributes[std::to_underlying(kind.holds)];
+    return rules.held_attributes[std::to_underlying(kind.wear.holds)];
 }
 
 auto other_than(const item_rules& rules, attribute_kind own) -> attribute_kind {
@@ -587,10 +587,10 @@ auto item_catalog::plain(
     const item_template& from = kinds_[kind_index];
     return {
         .kind             = kind_index,
-        .damage           = from.damage,
-        .armor            = from.armor,
-        .block_threshold  = from.block_threshold,
-        .block_durability = from.block_durability,
+        .damage           = from.stats.damage,
+        .armor            = from.stats.armor,
+        .block_threshold  = from.stats.block_threshold,
+        .block_durability = from.stats.block_durability,
         .attribute        = from.is_worn() ? natural_of(rules_, from) : attribute_kind::none,
     };
 }
@@ -601,21 +601,21 @@ auto item_catalog::roll(
 ) const -> item {
     const item_template& from = kinds_[kind_index];
     item made                 = plain(kind_index);
-    if (!from.is_worn() || from.slot == item_slot::back) {
+    if (!from.is_worn() || from.wear.slot == item_slot::back) {
         return made;
     }
-    made.rarity = highest_rarity(from.tier, wanted);
+    made.rarity = highest_rarity(from.stats.tier, wanted);
 
     const float32 lowest = rules_.base_floor[std::to_underlying(made.rarity)];
     const float32 share  = 1.0f + dice.within(lowest, rules_.base_spread);
-    made.damage           = std::round(from.damage * share);
-    made.armor            = std::round(from.armor * share);
-    made.block_threshold  = std::round(from.block_threshold * share);
-    made.block_durability = std::round(from.block_durability * share);
+    made.damage           = std::round(from.stats.damage * share);
+    made.armor            = std::round(from.stats.armor * share);
+    made.block_threshold  = std::round(from.stats.block_threshold * share);
+    made.block_durability = std::round(from.stats.block_durability * share);
 
     const std::size_t rarity = std::to_underlying(made.rarity);
-    uint32 units             = rules_.attribute_units[rarity][from.tier - 1];
-    if (from.two_handed) {
+    uint32 units             = rules_.attribute_units[rarity][from.stats.tier - 1];
+    if (from.wear.two_handed) {
         units *= 2;
     }
     if (made.rarity == item_rarity::uncommon) {
@@ -629,7 +629,7 @@ auto item_catalog::roll(
         made.main_attribute = units;
     }
 
-    const bool crits = from.slot == item_slot::weapon || from.slot == item_slot::hands;
+    const bool crits = from.wear.slot == item_slot::weapon || from.wear.slot == item_slot::hands;
     if (crits && made.rarity != item_rarity::common && dice.chance(rules_.crit_roll_chance)) {
         const vec2f range = rules_.crit_range[rarity];
         const float32 raw = dice.within(range.x, range.y);
@@ -638,7 +638,7 @@ auto item_catalog::roll(
 
     if (attribute != attribute_kind::none) {
         made.attribute = attribute;
-    } else if (from.line != armor_line::none && !dice.chance(rules_.attribute_share)) {
+    } else if (from.wear.line != armor_line::none && !dice.chance(rules_.attribute_share)) {
         made.attribute = other_than(rules_, made.attribute);
     }
     return made;

@@ -46,7 +46,7 @@ struct wardrobe {
             assets.load_prefab(std::string{name}, asset::asset_ref{std::format("prefabs/{}.vox", name)});
         }
         for (const game::item_template& kind : items->kinds()) {
-            for (const std::string& piece : kind.prefabs) {
+            for (const std::string& piece : kind.looks.prefabs) {
                 assets.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
             }
         }
@@ -155,7 +155,7 @@ TEST_CASE("dressing for a class replaces everything carried with the lowest tier
             REQUIRE(one.has_value());
             const auto& kind = stand.items().kind(one->kind);
             CHECK(gear.allows(kind));
-            CHECK(kind.tier == 1);
+            CHECK(kind.stats.tier == 1);
         }
         CHECK(stand.items().kind(stand.worn().get_worn(game::item_slot::back)->kind).id == "backpack_1");
 
@@ -168,7 +168,7 @@ TEST_CASE("dressing for a class replaces everything carried with the lowest tier
         const auto& pocket = stand.worn().get_pocket(0);
         REQUIRE(pocket.has_value());
         CHECK(stand.items().kind(pocket->kind).id == "potion_1");
-        CHECK(pocket->count == stand.items().kind(pocket->kind).pocket_stack);
+        CHECK(pocket->count == stand.items().kind(pocket->kind).stack.pocket);
         CHECK(stand.stats().armor > 0.0F);
         CHECK(stand.view().vigor().get_max_health() > 60);
     }
@@ -501,7 +501,7 @@ TEST_CASE("what stacks tops up a stack before it takes a new slot", "[game][outf
         }
     }
     CHECK(stacks == std::vector<uint32>{10, 3});
-    CHECK(stand.worn().get_load() == Catch::Approx(13.0F * stand.items().kind(cloth_kind).weight));
+    CHECK(stand.worn().get_load() == Catch::Approx(13.0F * stand.items().kind(cloth_kind).stats.weight));
 
     const game::item sword = stand.items().plain(*stand.items().find("sword_1"));
     CHECK(stand.outfit().give(stand.fighter, sword) == 1);
@@ -570,7 +570,7 @@ TEST_CASE("a backpack adds bag slots and comes off only when the rest fits witho
 TEST_CASE("every class wears a backpack, and it is rolled plain", "[game][outfit]") {
     wardrobe stand;
     const game::item_template& pack = stand.items().kind(*stand.items().find("backpack_1"));
-    CHECK(pack.capacity == 4);
+    CHECK(pack.wear.capacity == 4);
     CHECK(classes_of_game().get(game::class_kind::none).gear.allows(pack));
     for (const game::class_def& one : classes_of_game().defs()) {
         CHECK(one.gear.allows(pack));
@@ -710,7 +710,7 @@ TEST_CASE("a potion picked up tops up the pocket that holds its kind, the rest g
     CHECK(stand.world.get<game::inventory_component>(stand.fighter).get_bag()[0]->count == 2);
 
     const float32 load = stand.worn().get_load();
-    CHECK(load == Catch::Approx(5.0F * stand.items().kind(*stand.items().find("potion_1")).weight));
+    CHECK(load == Catch::Approx(5.0F * stand.items().kind(*stand.items().find("potion_1")).stats.weight));
 }
 
 // см. docs/ENGINE.md#карманы

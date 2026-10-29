@@ -353,7 +353,7 @@ auto loot_catalog::roll(
                 }
                 continue;
             }
-            const uint32 stack = std::max(items.kind(entry.kind).stack, 1U);
+            const uint32 stack = std::max(items.kind(entry.kind).stack.bag, 1U);
             while (count > 0) {
                 item made  = items.plain(entry.kind);
                 made.count = std::min(count, stack);
@@ -386,8 +386,8 @@ auto loot_catalog::roll_gear_(
     const auto kinds       = items.kinds();
     const auto styles_like = [&](const item_template& kind) {
         return std::ranges::count_if(kinds, [&](const item_template& other) {
-            return other.slot == kind.slot && other.line == kind.line && other.holds == kind.holds &&
-                other.tier == kind.tier;
+            return other.wear.slot == kind.wear.slot && other.wear.line == kind.wear.line && other.wear.holds == kind.wear.holds &&
+                other.stats.tier == kind.stats.tier;
         });
     };
     const auto gather = [&](attribute_kind wanted, bool own) {
@@ -395,16 +395,16 @@ auto loot_catalog::roll_gear_(
         weights.clear();
         for (std::size_t index = 0; index < kinds.size(); ++index) {
             const item_template& kind = kinds[index];
-            if (!kind.is_worn() || kind.slot == item_slot::back || kind.tier != tier) {
+            if (!kind.is_worn() || kind.wear.slot == item_slot::back || kind.stats.tier != tier) {
                 continue;
             }
             float32 weight = 1.0f;
-            if (kind.line != armor_line::none) {
-                const bool natural = rules.line_attributes[std::to_underlying(kind.line)] == wanted;
+            if (kind.wear.line != armor_line::none) {
+                const bool natural = rules.line_attributes[std::to_underlying(kind.wear.line)] == wanted;
                 weight = wanted == attribute_kind::none ? 1.0f
                     : (natural ? rules.attribute_share : 1.0f - rules.attribute_share);
             } else if (wanted != attribute_kind::none) {
-                const bool held = rules.held_attributes[std::to_underlying(kind.holds)] == wanted;
+                const bool held = rules.held_attributes[std::to_underlying(kind.wear.holds)] == wanted;
                 weight = held && (!own || wearer->allows(kind)) ? 1.0f : 0.0f;
             }
             if (weight > 0.0f) {

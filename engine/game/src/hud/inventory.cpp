@@ -93,11 +93,11 @@ auto item_card_lines(
     into.push_back({std::string{word(std::format("item.{}", kind.id))}, rarity_tint[std::to_underlying(made.rarity)]});
     const bool loose = !kind.is_worn();
     if (loose) {
-        into.push_back({std::format("{} {} / {}", word("stat.count"), made.count, kind.stack), faint_text});
+        into.push_back({std::format("{} {} / {}", word("stat.count"), made.count, kind.stack.bag), faint_text});
     } else {
         into.push_back({
             std::format(
-                "{} {} {}", word("stat.tier"), kind.tier, word(std::format("rarity.{}", name_of(made.rarity)))
+                "{} {} {}", word("stat.tier"), kind.stats.tier, word(std::format("rarity.{}", name_of(made.rarity)))
             ),
             faint_text,
         });
@@ -114,11 +114,11 @@ auto item_card_lines(
             plain_text,
         });
     }
-    if (kind.vitality > 0.0f) {
-        into.push_back({std::format("{} {:.0f}", word("stat.vitality"), kind.vitality), plain_text});
+    if (kind.stats.vitality > 0.0f) {
+        into.push_back({std::format("{} {:.0f}", word("stat.vitality"), kind.stats.vitality), plain_text});
     }
-    if (kind.capacity > 0) {
-        into.push_back({std::format("{} +{}", word("stat.slots"), kind.capacity), plain_text});
+    if (kind.wear.capacity > 0) {
+        into.push_back({std::format("{} +{}", word("stat.slots"), kind.wear.capacity), plain_text});
     }
     if (made.main_attribute > 0) {
         const color tint = foreign ? faint_text : bonus;
@@ -130,7 +130,7 @@ auto item_card_lines(
     if (made.crit_chance > 0.0f) {
         into.push_back({std::format("{} +{:.0f}%", word("stat.crit"), made.crit_chance * 100.0f), bonus});
     }
-    const float32 weight = kind.weight * static_cast<float32>(made.count);
+    const float32 weight = kind.stats.weight * static_cast<float32>(made.count);
     into.push_back({
         loose ? std::format("{} {:.1f}", word("stat.weight"), weight)
               : std::format("{} {:.0f}", word("stat.weight"), weight),
@@ -199,7 +199,7 @@ auto draw_item_picture(
     if (shape != nullptr) {
         const float32 inset = model_inset * unit;
         const ui::rect inner{{at.low.x + inset, at.low.y + inset}, {at.high.x - inset, at.high.y - inset}};
-        const item_showcase& posed = held.kind->showcase;
+        const item_showcase& posed = held.kind->looks.showcase;
         place_showcase(
             *shape,
             {
@@ -353,7 +353,7 @@ auto apply_inventory_choice(
         const auto* bag   = w.try_get<inventory_component>(fighter);
         const auto& there = bag != nullptr && from.index < bag->get_bag().size() ? bag->get_bag()[from.index]
                                                                                 : std::optional<item>{};
-        if (!there || w.system<item_system>().catalog().kind(there->kind).slot != slot_of(to)) {
+        if (!there || w.system<item_system>().catalog().kind(there->kind).wear.slot != slot_of(to)) {
             return std::unexpected{wear_refusal::not_worn};
         }
         return outfit.wear(fighter, from.index);
@@ -701,11 +701,11 @@ auto draw_inventory(
         } else if (shown.bag[index].kind->is_worn()) {
             chosen.what      = inventory_choice::kind::wear;
             chosen.bag_index = index;
-        } else if (shown.bag[index].kind->pocket_stack > 0) {
+        } else if (shown.bag[index].kind->stack.pocket > 0) {
             std::optional<std::size_t> pocket;
             for (std::size_t one = 0; one < shown.pockets_open && !pocket; ++one) {
                 const item_entry& there = shown.pockets[one];
-                if (there.kind == shown.bag[index].kind && there.made.count < there.kind->pocket_stack) {
+                if (there.kind == shown.bag[index].kind && there.made.count < there.kind->stack.pocket) {
                     pocket = one;
                 }
             }
