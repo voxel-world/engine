@@ -132,10 +132,6 @@ struct humanoid_component final {
         return orders_;
     }
 
-    [[nodiscard]] auto get_orders() const -> const body_orders& {
-        return orders_;
-    }
-
     [[nodiscard]] auto get_pose() const -> ecs::entity {
         return pose_;
     }
@@ -174,10 +170,6 @@ struct humanoid_component final {
 
     [[nodiscard]] auto is_dead() const -> bool {
         return dead_;
-    }
-
-    [[nodiscard]] auto is_watchful() const -> bool {
-        return watchful_;
     }
 
     [[nodiscard]] auto get_stagger_tier() const -> uint32 {
@@ -386,7 +378,7 @@ private:
     [[nodiscard]] auto create_body_part_(
         ecs::entity parent, std::string_view body_prefab, std::string_view part_name
     ) const -> ecs::entity;
-    auto attach_machines_(ecs::entity root) const -> void;
+    auto attach_machines_(ecs::entity root, std::string_view body_prefab) const -> void;
     auto lean_(ecs::entity ent, humanoid_component& state, float32 delta_time) const -> void;
     auto swing_legs_(ecs::entity ent, humanoid_component& state, float32 delta_time) const -> void;
     auto plant_feet_(ecs::entity ent, humanoid_component& state, float32 delta_time) const -> void;

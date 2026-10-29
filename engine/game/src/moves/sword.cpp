@@ -386,7 +386,6 @@ auto sword_moves_system::update(
 
             const bool locked    = body.is_body_locked();
             const auto* shield   = world_->try_get<shield_moves_component>(ent);
-            const bool from_guard = shield != nullptr && shield->is_guarding();
             const bool charging_in = shield != nullptr && shield->is_charging();
             const bool attack_held = frame.is_held(input_action::attack);
 

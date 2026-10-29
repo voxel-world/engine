@@ -330,7 +330,7 @@ auto humanoid_system::spawn(
     body.foot_right_ = create_body_part_(pose, body_prefab, "foot_right");
     body.foot_left_  = create_body_part_(pose, body_prefab, "foot_left");
 
-    attach_machines_(root);
+    attach_machines_(root, body_prefab);
 
     world_->modify(root).with<humanoid_component>(std::move(body));
     return root;
@@ -375,9 +375,9 @@ auto humanoid_system::create_body_part_(
 }
 
 auto humanoid_system::attach_machines_(
-    ecs::entity root
+    ecs::entity root, std::string_view body_prefab
 ) const -> void {
-    const auto* prefab = assets_->get_prefab(humanoid_prefab);
+    const auto* prefab = assets_->get_prefab(body_prefab);
     if (prefab == nullptr) {
         return;
     }
