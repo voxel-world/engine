@@ -17,7 +17,6 @@ target_sources(vw_gfx
             src/camera/controllers.cppm
             src/camera/fps_camera_controller.cppm
             src/camera/free_camera_controller.cppm
-            src/camera/third_person_camera_controller.cppm
             src/resource/resource.cppm
             src/resource/meshing.cppm
             src/resource/mesh_pool.cppm
@@ -67,7 +66,6 @@ target_sources(vw_gfx
         src/camera/camera.cpp
         src/camera/fps_camera_controller.cpp
         src/camera/free_camera_controller.cpp
-        src/camera/third_person_camera_controller.cpp
         src/resource/shader.cpp
         src/resource/memory_blocks.cpp
         src/resource/buffer.cpp

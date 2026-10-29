@@ -128,7 +128,7 @@ auto render_input_panel(ecs::world& world, ecs::entity player) -> void {
 auto render_body_panel(
     ecs::world& world,
     ecs::entity player,
-    const gfx::third_person_camera_controller& camera_controller
+    const game::third_person_camera_controller& camera_controller
 ) -> void {
     if (world.system<game::surface_placement_system>().is_waiting(player)) {
         ImGui::TextDisabled("waiting for the ground");
@@ -329,7 +329,7 @@ auto render_dodge_panel(const game::fighter_tuning& tuning) -> void {
 auto render_bow_panel(
     ecs::world& world,
     const game::fighter_tuning& tuning,
-    gfx::third_person_camera_controller& camera_controller
+    game::third_person_camera_controller& camera_controller
 ) -> void {
     auto& arrows = world.system<game::projectile_system>().tuning();
     auto& camera = camera_controller.get_params();
@@ -369,7 +369,7 @@ auto render_bow_panel(
         );
         arrows = game::projectile_tuning{};
 
-        const gfx::third_person_camera_params shoulder{};
+        const game::third_person_camera_params shoulder{};
         camera.shoulder_arm_length     = shoulder.shoulder_arm_length;
         camera.shoulder_offset         = shoulder.shoulder_offset;
         camera.shoulder_rise           = shoulder.shoulder_rise;
@@ -377,7 +377,7 @@ auto render_bow_panel(
     }
 }
 
-auto render_camera_panel(gfx::third_person_camera_controller& camera_controller) -> void {
+auto render_camera_panel(game::third_person_camera_controller& camera_controller) -> void {
     auto& camera = camera_controller.get_params();
 
     ImGui::SliderFloat("arm", &camera.arm_length, camera.arm_length_min, camera.arm_length_max, "%.0f");
@@ -593,7 +593,7 @@ auto render_fighter_state(ecs::world& world, ecs::entity player) -> void {
 auto register_debug_panels(
     gfx::engine& engine,
     ecs::entity player,
-    gfx::third_person_camera_controller& camera_controller,
+    game::third_person_camera_controller& camera_controller,
     gfx::day_night_cycle& day_night
 ) -> void {
     auto& tool   = engine.get_debug_tool();

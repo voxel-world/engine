@@ -105,7 +105,7 @@ private:
     asset::model_library model_library_;
     asset::asset_storage assets_;
 
-    gfx::third_person_camera_controller camera_controller_;
+    game::third_person_camera_controller camera_controller_;
     gfx::day_night_cycle day_night_;
 
     ecs::entity player_;
@@ -171,7 +171,7 @@ export namespace vw::arena {
 auto register_debug_panels(
     gfx::engine& engine,
     ecs::entity player,
-    gfx::third_person_camera_controller& camera_controller,
+    game::third_person_camera_controller& camera_controller,
     gfx::day_night_cycle& day_night
 ) -> void;
 

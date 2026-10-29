@@ -22,4 +22,11 @@ inline constexpr spatial_layer_mask all        = 0xFFFF;
 
 }  // namespace spatial_layer
 
+// см. docs/ENGINE.md#камера-от-третьего-лица
+struct camera_pose final {
+    vec3f position{0.0f, 0.0f, 0.0f};
+    float32 pitch_degrees = 0.0f;
+    float32 yaw_degrees   = 0.0f;
+};
+
 }  // namespace vw::ecs

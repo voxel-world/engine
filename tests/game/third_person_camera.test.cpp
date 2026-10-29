@@ -7,7 +7,7 @@ import vw.core;
 import vw.asset;
 import vw.ecs;
 import vw.world;
-import vw.gfx;
+import vw.game;
 
 using namespace vw;
 using Catch::Approx;
@@ -23,11 +23,9 @@ constexpr float32 probe        = 4.0F;
 
 struct stage {
     ecs::world world;
-    gfx::camera eye;
-    gfx::third_person_camera_controller rig{
-        eye,
+    game::third_person_camera_controller rig{
         world,
-        gfx::third_person_camera_params{
+        game::third_person_camera_params{
             .arm_length     = arm,
             .arm_length_min = 1.0F,
             .arm_length_max = 200.0F,
@@ -103,7 +101,7 @@ struct stage {
 
     auto look(float32 pitch_degrees, float32 delta_time = tick_seconds) -> vec3f {
         rig.update(hero, 0.0F, pitch_degrees, 0.0F, false, delta_time);
-        return eye.get_position();
+        return rig.get_pose().position;
     }
 };
 
@@ -200,7 +198,7 @@ TEST_CASE("the shoulder shift does not carry the pivot into a wall", "[camera][t
     vec3f eye{};
     for (uint32 frame = 0; frame < 240; ++frame) {
         s.rig.update(s.hero, 0.0F, 0.0F, 0.0F, true, tick_seconds);
-        eye = s.eye.get_position();
+        eye = s.rig.get_pose().position;
     }
 
     CHECK(eye.x < face);

@@ -49,6 +49,7 @@ target_sources(vw_game
             src/brain/brain.cppm
             src/classes/classes.cppm
             src/vfx/vfx.cppm
+            src/camera/camera.cppm
             src/hud/showcase.cppm
             src/hud/views.cppm
             src/hud/draw.cppm
@@ -103,6 +104,7 @@ target_sources(vw_game
         src/hud/menus.cpp
         src/hud/inventory.cpp
         src/hud/pickup.cpp
+        src/camera/camera.cpp
         src/hud/showcase.cpp
         src/vfx/vfx.cpp
 )

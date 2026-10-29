@@ -1,13 +1,12 @@
-module vw.gfx;
+module vw.game;
 
 import std;
 import vw.core;
 import vw.ecs;
 import vw.world;
 import vw.physics;
-import vw.platform;
 
-namespace vw::gfx {
+namespace vw::game {
 
 namespace {
 
@@ -27,12 +26,12 @@ auto arm_share_at(const third_person_camera_params& params, float32 pitch_degree
 }  // namespace
 
 third_person_camera_controller::third_person_camera_controller(
-    camera& camera, world_type& world, third_person_camera_params params
+    ecs::world& world, third_person_camera_params params
 )
-    : camera_(&camera), world_(&world), params_(params), actual_arm_length_(params.arm_length) {}
+    : world_(&world), params_(params), actual_arm_length_(params.arm_length) {}
 
 auto third_person_camera_controller::update(
-    entity target, float32 look_yaw_degrees, float32 look_pitch_degrees, float32 zoom_delta,
+    ecs::entity target, float32 look_yaw_degrees, float32 look_pitch_degrees, float32 zoom_delta,
     bool over_shoulder, float32 delta_time
 ) -> void {
     params_.arm_length -= zoom_delta * params_.zoom_speed;
@@ -40,13 +39,13 @@ auto third_person_camera_controller::update(
         math::clamp(params_.arm_length, params_.arm_length_min, params_.arm_length_max);
 
     auto& registry = world_->registry();
-    if (!registry.has<transform_component>(target)) {
+    if (!registry.has<ecs::transform_component>(target)) {
         return;
     }
 
     target_ = target;
 
-    const auto& tc  = registry.get<transform_component>(target);
+    const auto& tc  = registry.get<ecs::transform_component>(target);
     auto player_pos = tc.get_shown_position();
 
     // см. docs/ENGINE.md#камера-от-третьего-лица
@@ -118,12 +117,10 @@ auto third_person_camera_controller::update(
     }
 
     actual_arm_length_ = wanted_arm * held_arm_share_;
-    camera_->set_position(pivot + arm_dir * actual_arm_length_);
-
-    float32 horizontal_dist = std::sqrt(look_dir.x * look_dir.x + look_dir.z * look_dir.z);
-    float32 look_pitch      = std::atan2(look_dir.y, horizontal_dist) * 180.0f / math::pi;
-    float32 look_yaw        = std::atan2(look_dir.x, look_dir.z) * 180.0f / math::pi;
-    camera_->set_rotation(look_pitch, look_yaw);
+    const float32 horizontal_dist = std::sqrt(look_dir.x * look_dir.x + look_dir.z * look_dir.z);
+    pose_.position      = pivot + arm_dir * actual_arm_length_;
+    pose_.pitch_degrees = std::atan2(look_dir.y, horizontal_dist) * 180.0f / math::pi;
+    pose_.yaw_degrees   = std::atan2(look_dir.x, look_dir.z) * 180.0f / math::pi;
 }
 
 auto third_person_camera_controller::free_length_(const vec3f& from, const vec3f& to) -> float32 {
@@ -133,20 +130,24 @@ auto third_person_camera_controller::free_length_(const vec3f& from, const vec3f
     }
 
     // см. docs/ENGINE.md#камера-от-третьего-лица
-    constexpr auto camera_layers = static_cast<physics::layer_mask>(spatial_layer::fixture);
-    const auto* grid             = world_->system<world_grid_system>().grid();
-    std::optional<grid_voxels> ground;
+    constexpr auto camera_layers = static_cast<physics::layer_mask>(ecs::spatial_layer::fixture);
+    const auto* grid             = world_->system<ecs::world_grid_system>().grid();
+    std::optional<ecs::grid_voxels> ground;
     if (grid != nullptr) {
         ground.emplace(*grid);
     }
     const physics::voxel_field* voxels = ground ? &*ground : nullptr;
 
-    const auto& space = world_->system<physics_system>().space();
+    const auto& space = world_->system<ecs::physics_system>().space();
     const auto hit    = space.cast_ray(voxels, from, to, camera_layers);
     if (!hit) {
         return whole;
     }
     return math::clamp((hit->share * whole) - params_.collision_skin, 0.0f, whole);
+}
+
+auto third_person_camera_controller::get_pose() const -> const ecs::camera_pose& {
+    return pose_;
 }
 
 auto third_person_camera_controller::get_params() -> third_person_camera_params& {
@@ -161,4 +162,4 @@ auto third_person_camera_controller::get_shoulder_share() const -> float32 {
     return shoulder_share_;
 }
 
-}  // namespace vw::gfx
+}  // namespace vw::game

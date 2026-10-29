@@ -53,9 +53,8 @@ arena_app::arena_app(
       )
     , assets_(parser_, model_library_)
     , camera_controller_(
-          get_engine().get_camera(),
           get_engine().get_world(),
-          gfx::third_person_camera_params{
+          game::third_person_camera_params{
               .arm_length     = 80.0f,
               .arm_length_min = 10.0f,
               .arm_length_max = 200.0f,
@@ -504,6 +503,9 @@ auto arena_app::update(
             mapper.take_zoom(),
             game::fighter_view{world, player_}.bow().is_aiming(), delta_time
         );
+        const auto& pose = camera_controller_.get_pose();
+        get_engine().get_camera().set_position(pose.position);
+        get_engine().get_camera().set_rotation(pose.pitch_degrees, pose.yaw_degrees);
         mapper.aim_from(get_engine().get_camera().get_position());
         mapper.focus_on(
             world.system<game::interaction_system>().focus_of(player_, mapper.peek_frame())

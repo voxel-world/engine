@@ -225,6 +225,7 @@ add_executable(game_tests
     game/effects.test.cpp
     game/vfx.test.cpp
     game/fsm_triggers.test.cpp
+    game/third_person_camera.test.cpp
 )
 
 target_link_libraries(game_tests PRIVATE
@@ -273,7 +274,6 @@ if(VW_BUILD_GFX)
         gfx/occlusion.test.cpp
         gfx/mesh_pool.test.cpp
         gfx/camera.test.cpp
-        gfx/third_person_camera.test.cpp
         gfx/image.test.cpp
         gfx/tonemap.test.cpp
         gfx/cull_rings.test.cpp
