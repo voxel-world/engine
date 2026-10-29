@@ -85,7 +85,6 @@ private:
     auto load_input_bindings_() -> void;
     auto forward_input_() -> void;
     auto set_mouse_captured_(bool captured) -> void;
-    [[nodiscard]] auto is_player_placed_() const -> bool;
     auto staff_ground_() -> void;
     auto send_to_posts_() -> void;
     auto spawn_allies_() -> void;
@@ -105,10 +104,9 @@ private:
     asset::model_library model_library_;
     asset::asset_storage assets_;
 
-    game::third_person_camera_controller camera_controller_;
     gfx::day_night_cycle day_night_;
 
-    ecs::entity player_;
+    std::optional<game::local_player> session_;
     std::optional<training_ground> ground_;
     std::vector<ecs::entity> skeletons_;
     std::vector<ecs::entity> allies_;
@@ -118,7 +116,6 @@ private:
     bool ground_staffed_  = false;
     int32 staffing_wait_  = 0;
     bool show_colliders_ = false;
-    float32 shake_clock_ = 0.0f;
     bool mouse_captured_ = false;
     gfx::sprite_sheet ui_sheet_;
     std::optional<ui::atlas> ui_atlas_;

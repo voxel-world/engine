@@ -57,6 +57,23 @@ TEST_CASE("a spawned player is a controllable character without a weapon", "[gam
     REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
 }
 
+// см. docs/ENGINE.md#сессия-игрока
+TEST_CASE("the local player takes the controls and puts its camera behind the body", "[game][player]") {
+    game_world g;
+    const auto body = g.world.system<game::fighter_system>().spawn();
+    g.world.system<ecs::transform_system>().modify(body).set_position({0.0F, 0.0F, 0.0F});
+    game::local_player session{g.world, body, {.arm_length = 40.0F, .arm_length_max = 100.0F}};
+    REQUIRE(session.body() == body);
+    REQUIRE(g.world.has<ecs::world_view_component>(body));
+    REQUIRE(session.is_placed());
+
+    g.world.step();
+    session.update(ecs::world::tick_seconds);
+    const auto& pose = session.camera().get_pose();
+    CHECK(std::hypot(pose.position.x, pose.position.z) > 20.0F);
+    CHECK(session.shown_pose().position.z == Catch::Approx(pose.position.z));
+}
+
 // см. docs/ENGINE.md#слои-бойца
 TEST_CASE("a second fighter obeys frames written from outside, not the keyboard", "[game][fighter]") {
     game_world g;

@@ -46,16 +46,20 @@ public:
     ) -> void;
 
     [[nodiscard]] auto get_pose() const -> const ecs::camera_pose&;
+    [[nodiscard]] auto get_shown_pose() const -> const ecs::camera_pose&;
     [[nodiscard]] auto get_params() -> third_person_camera_params&;
     [[nodiscard]] auto get_actual_arm_length() const -> float32;
     [[nodiscard]] auto get_shoulder_share() const -> float32;
 
 private:
     [[nodiscard]] auto free_length_(const vec3f& from, const vec3f& to) -> float32;
+    auto shake_(float32 delta_time) -> void;
 
     ecs::world* world_;
     third_person_camera_params params_;
     ecs::camera_pose pose_;
+    ecs::camera_pose shown_pose_;
+    float32 shake_clock_ = 0.0f;
 
     float32 actual_arm_length_ = 0.0f;
     float32 shoulder_share_    = 0.0f;

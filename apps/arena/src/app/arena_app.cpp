@@ -51,21 +51,7 @@ arena_app::arena_app(
     , model_library_(
           eng.get_world().resource<asset::model_registry>(), eng.get_voxel_registry(), "assets"
       )
-    , assets_(parser_, model_library_)
-    , camera_controller_(
-          get_engine().get_world(),
-          game::third_person_camera_params{
-              .arm_length     = 80.0f,
-              .arm_length_min = 10.0f,
-              .arm_length_max = 200.0f,
-              .target_offset  = {0.0f, 36.5f, 0.0f},
-              .zoom_speed     = 5.0f,
-              .collision_skin = 3.0f,
-              .pivot_rise     = 0.0f,
-              .probe_radius   = 4.0f,
-              .height_follow_seconds = 0.1f
-          }
-      ) {
+    , assets_(parser_, model_library_) {
     get_engine().get_debug_tool().set_visible(true);
     load_interface_();
     day_night_.set_day_length_seconds(day_length_seconds);
@@ -109,11 +95,23 @@ arena_app::arena_app(
     ground_.emplace(world, vec2i{0, 0});
     const vec2f post = ground_->player_post();
 
-    player_ = world.system<game::fighter_system>().spawn_at({}, post);
-    world.system<game::outfit_system>().grant(player_);
-    world.modify(player_).with(player_shadow());
-    world.system<game::control_system>().control_locally(player_);
-    register_debug_panels(get_engine(), player_, camera_controller_, day_night_);
+    session_.emplace(
+        world, world.system<game::fighter_system>().spawn_at({}, post),
+        game::third_person_camera_params{
+            .arm_length            = 80.0f,
+            .arm_length_min        = 10.0f,
+            .arm_length_max        = 200.0f,
+            .target_offset         = {0.0f, 36.5f, 0.0f},
+            .zoom_speed            = 5.0f,
+            .collision_skin        = 3.0f,
+            .pivot_rise            = 0.0f,
+            .probe_radius          = 4.0f,
+            .height_follow_seconds = 0.1f,
+        }
+    );
+    world.system<game::outfit_system>().grant(session_->body());
+    world.modify(session_->body()).with(player_shadow());
+    register_debug_panels(get_engine(), session_->body(), session_->camera(), day_night_);
 
     const float32 draw_reach = static_cast<float32>(ecs::default_view_distance) *
                                static_cast<float32>(ecs::chunk::size) *
@@ -251,7 +249,7 @@ auto arena_app::send_to_posts_() -> void {
         placement.place(fighter, post, drop_voxels);
     };
     revive_allies_();
-    send(player_, ground_->player_post());
+    send(session_->body(), ground_->player_post());
     const auto posts = ground_->skeleton_posts();
     for (std::size_t index = 0; index < skeletons_.size() && index < posts.size(); ++index) {
         send(skeletons_[index], posts[index]);
@@ -302,7 +300,7 @@ auto arena_app::spawn_allies_() -> void {
         game::brain_profile mind   = ally_class(world, index).brain;
         mind.ranged.endless_arrows = true;
         brains.grant(ally, mind);
-        brains.follow(ally, player_);
+        brains.follow(ally, session_->body());
         brains.set_asleep(ally, !skeletons_think_);
         allies_.push_back(ally);
     }
@@ -399,19 +397,19 @@ auto arena_app::draw_interface_() -> void {
     const game::hud_view view{
         .view_projection = camera.get_view_projection_matrix(), .eye = camera.get_position()
     };
-    game::read_creature_marks(world, player_, ui_marks_);
+    game::read_creature_marks(world, session_->body(), ui_marks_);
     game::draw_creature_marks(ui_canvas_, skin, view, ui_marks_);
     game::draw_damage_numbers(ui_canvas_, skin, view, ui_memory_.numbers);
     game::draw_combat_panel(
-        ui_canvas_, skin, game::read_combat_panel(world, player_), {.shapes = ui_shapes_, .pieces = &ui_pieces_}
+        ui_canvas_, skin, game::read_combat_panel(world, session_->body()), {.shapes = ui_shapes_, .pieces = &ui_pieces_}
     );
 
     game::draw_crosshair(ui_canvas_, skin);
-    if (overlay_ == overlay_kind::none && is_player_placed_()) {
+    if (overlay_ == overlay_kind::none && session_->is_placed()) {
         game::hud_skin worded = skin;
         worded.words          = &ui_words_;
         const ecs::entity focus = world.system<game::control_system>().mapper().peek_frame().focus;
-        game::draw_pickup_hint(ui_canvas_, worded, game::read_pickup_hint(world, player_, focus));
+        game::draw_pickup_hint(ui_canvas_, worded, game::read_pickup_hint(world, session_->body(), focus));
     }
     if (overlay_ != overlay_kind::none) {
         draw_overlay_();
@@ -475,10 +473,6 @@ auto arena_app::show_interface_() -> void {
     ui_pieces_.clear();
 }
 
-auto arena_app::is_player_placed_() const -> bool {
-    return !get_engine().get_world().system<game::surface_placement_system>().is_waiting(player_);
-}
-
 // см. docs/ui.md#числа-урона
 auto arena_app::update(
     float32 delta_time
@@ -494,47 +488,22 @@ auto arena_app::update(
         place_props_();
     }
 
-    if (is_player_placed_()) {
-        auto& control = world.system<game::control_system>();
-        auto& mapper  = control.mapper();
-        // см. docs/ENGINE.md#взгляд-для-показа
-        camera_controller_.update(
-            player_, control.shown_look_yaw_degrees(), control.shown_look_pitch_degrees(),
-            mapper.take_zoom(),
-            game::fighter_view{world, player_}.bow().is_aiming(), delta_time
-        );
-        const auto& pose = camera_controller_.get_pose();
-        get_engine().get_camera().set_position(pose.position);
-        get_engine().get_camera().set_rotation(pose.pitch_degrees, pose.yaw_degrees);
-        mapper.aim_from(get_engine().get_camera().get_position());
-        mapper.focus_on(
-            world.system<game::interaction_system>().focus_of(player_, mapper.peek_frame())
-        );
-
-        // см. docs/ENGINE.md#отдача
-        const float32 shake = world.system<game::impact_system>().shake_of(player_);
-        if (shake > 0.0f) {
-            constexpr float32 sideways_rate = 61.0f;
-            constexpr float32 upward_rate   = 47.0f;
-            auto& view = get_engine().get_camera();
-            shake_clock_ += delta_time;
-            view.set_position(
-                view.get_position() +
-                view.get_right() * (std::sin(shake_clock_ * sideways_rate) * shake) +
-                view.get_up() * (std::cos(shake_clock_ * upward_rate) * shake)
-            );
-        }
+    if (session_->is_placed()) {
+        session_->update(delta_time);
+        const auto& shown = session_->shown_pose();
+        get_engine().get_camera().set_position(shown.position);
+        get_engine().get_camera().set_rotation(shown.pitch_degrees, shown.yaw_degrees);
     }
 
-    game::remember_blows(world, player_, ui_memory_, delta_time);
+    game::remember_blows(world, session_->body(), ui_memory_, delta_time);
     ui_refusal_left_ = std::max(ui_refusal_left_ - delta_time, 0.0f);
     ui_spin_degrees_ = std::fmod(ui_spin_degrees_ + (delta_time * 60.0f), 360.0f);
 
-    const bool dead = is_player_placed_() && game::fighter_view{world, player_}.status().is_dead();
+    const bool dead = session_->is_placed() && game::fighter_view{world, session_->body()}.status().is_dead();
     dead_seconds_   = dead ? dead_seconds_ + delta_time : 0.0f;
 
     for (const game::tick_chest_open& opened : world.tick_events<game::tick_chest_open>(chest_cursor_)) {
-        if (opened.opener == player_ && !dead &&
+        if (opened.opener == session_->body() && !dead &&
             (overlay_ == overlay_kind::none || overlay_ == overlay_kind::inventory)) {
             ui_slots_.reset();
             show_overlay_(overlay_kind::inventory);
@@ -543,7 +512,7 @@ auto arena_app::update(
     }
     if (ui_chest_.is_valid()) {
         const auto* chest = world.try_get<ecs::transform_component>(ui_chest_);
-        const auto* own   = world.try_get<ecs::transform_component>(player_);
+        const auto* own   = world.try_get<ecs::transform_component>(session_->body());
         constexpr float32 leave_share = 1.5f;
         const float32 reach = world.system<game::interaction_system>().tuning().reach * leave_share;
         if (chest == nullptr || own == nullptr ||
@@ -593,7 +562,7 @@ auto arena_app::start_as_(
     game::class_kind chosen
 ) -> void {
     auto& world = get_engine().get_world();
-    world.system<game::fighter_system>().become(player_, chosen);
+    session_->become(chosen);
     if (!skeletons_think_) {
         skeletons_think_ = true;
         auto& brains     = world.system<game::brain_system>();
@@ -612,7 +581,7 @@ auto arena_app::start_as_(
 
 // см. docs/ui.md#экран-смерти
 auto arena_app::respawn_player_() -> void {
-    get_engine().get_world().system<game::fighter_system>().revive(player_);
+    session_->respawn();
     revive_allies_();
     show_overlay_(overlay_kind::none);
 }
@@ -650,7 +619,7 @@ auto arena_app::draw_overlay_() -> void {
     }
     if (overlay_ == overlay_kind::inventory) {
         auto& world = get_engine().get_world();
-        ui_doll_    = game::read_doll(world, player_);
+        ui_doll_    = game::read_doll(world, session_->body());
         if (ui_doll_radius_ <= 0.0f) {
             ui_doll_centre_ = ui_doll_.centre;
             ui_doll_radius_ = ui_doll_.radius;
@@ -658,7 +627,7 @@ auto arena_app::draw_overlay_() -> void {
         ui_doll_.centre = ui_doll_centre_;
         ui_doll_.radius = ui_doll_radius_;
         const auto picked = game::draw_inventory(
-            ui_canvas_, skin, ui_slots_, input, game::read_inventory(world, player_, ui_chest_),
+            ui_canvas_, skin, ui_slots_, input, game::read_inventory(world, session_->body(), ui_chest_),
             {
                 .refusal    = ui_refusal_left_ > 0.0f ? ui_refusal_ : std::string_view{},
                 .stats_open  = ui_stats_open_,
@@ -673,7 +642,7 @@ auto arena_app::draw_overlay_() -> void {
         if (picked.what == game::inventory_choice::kind::toggle_stats) {
             ui_stats_open_ = !ui_stats_open_;
         }
-        const game::outfit_system::outcome done = game::apply_inventory_choice(world, player_, ui_chest_, picked);
+        const game::outfit_system::outcome done = game::apply_inventory_choice(world, session_->body(), ui_chest_, picked);
         if (!done) {
             ui_refusal_ = done.error() == game::wear_refusal::not_for_class ? "wear.not_for_class"
                 : done.error() == game::wear_refusal::not_worn                ? "wear.not_worn"
@@ -810,10 +779,10 @@ auto arena_app::render(
                 );
             }
         });
-        if (is_player_placed_()) {
-            const auto& body  = world.get<ecs::rigid_body_component>(player_);
+        if (session_->is_placed()) {
+            const auto& body  = world.get<ecs::rigid_body_component>(session_->body());
             const auto& probe = body.get_ride_probe();
-            const auto& placed = world.get<ecs::transform_component>(player_);
+            const auto& placed = world.get<ecs::transform_component>(session_->body());
             const vec3f shown  = placed.get_shown_position() - placed.get_position();
             if (probe.looks_ahead) {
                 renderer.draw_box(probe.ahead_corner + shown, probe.size, colors::red_8);
@@ -926,7 +895,7 @@ auto arena_app::handle_key_press(
             }
             break;
         case plat::keyboard::keys::TAB:
-            if (overlay_ == overlay_kind::none && is_player_placed_()) {
+            if (overlay_ == overlay_kind::none && session_->is_placed()) {
                 ui_slots_.reset();
                 show_overlay_(overlay_kind::inventory);
             } else if (overlay_ == overlay_kind::inventory) {
@@ -964,9 +933,9 @@ auto arena_app::handle_key_press(
             show_colliders_ = !show_colliders_;
             break;
         case plat::keyboard::keys::F5:
-            if (is_player_placed_()) {
+            if (session_->is_placed()) {
                 const auto& items = world.system<game::item_system>().catalog();
-                const auto& feet  = world.get<ecs::transform_component>(player_);
+                const auto& feet  = world.get<ecs::transform_component>(session_->body());
                 const vec3f ahead = math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
                 const auto rolled = [&] {
                     auto& dice = world.system<game::dice_system>().dice_for(game::dice_stream::app);
@@ -980,7 +949,7 @@ auto arena_app::handle_key_press(
                 auto& drops     = world.system<game::ground_item_system>();
                 const vec3f out = feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f};
                 if (++drops_thrown_ % 3 == 0) {
-                    static_cast<void>(world.system<game::loot_drop_system>().loot(out + (ahead * 30.0f), {.who = "debug", .tier = 2}, player_));
+                    static_cast<void>(world.system<game::loot_drop_system>().loot(out + (ahead * 30.0f), {.who = "debug", .tier = 2}, session_->body()));
                 } else {
                     static_cast<void>(drops.drop(out, rolled(), (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}));
                 }
@@ -995,9 +964,9 @@ auto arena_app::handle_key_press(
             }
             break;
         case plat::keyboard::keys::F7:
-            if (is_player_placed_()) {
+            if (session_->is_placed()) {
                 auto& fighters = world.system<game::fighter_system>();
-                fighters.revive(player_);
+                fighters.revive(session_->body());
                 for (const ecs::entity risen : skeletons_) {
                     fighters.revive(risen);
                 }

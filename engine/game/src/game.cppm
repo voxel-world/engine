@@ -29,6 +29,7 @@ export import :vfx;
 export import :hud.showcase;
 export import :hud;
 export import :camera;
+export import :player;
 
 import vw.asset;
 import vw.world;

@@ -121,6 +121,31 @@ auto third_person_camera_controller::update(
     pose_.position      = pivot + arm_dir * actual_arm_length_;
     pose_.pitch_degrees = std::atan2(look_dir.y, horizontal_dist) * 180.0f / math::pi;
     pose_.yaw_degrees   = std::atan2(look_dir.x, look_dir.z) * 180.0f / math::pi;
+    shake_(delta_time);
+}
+
+// см. docs/ENGINE.md#отдача
+auto third_person_camera_controller::shake_(
+    float32 delta_time
+) -> void {
+    constexpr float32 sideways_rate = 61.0f;
+    constexpr float32 upward_rate   = 47.0f;
+    shown_pose_                     = pose_;
+    const auto* impacts             = world_->try_system<impact_system>();
+    const float32 shake             = impacts != nullptr ? impacts->shake_of(target_) : 0.0f;
+    if (shake <= 0.0f) {
+        return;
+    }
+    shake_clock_ += delta_time;
+    const float32 pitch = math::radians(pose_.pitch_degrees);
+    const float32 yaw   = math::radians(pose_.yaw_degrees);
+    const vec3f forward = math::normalize(
+        vec3f{std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)}
+    );
+    const vec3f right{std::cos(yaw), 0.0f, -std::sin(yaw)};
+    const vec3f up       = math::normalize(math::cross(forward, right));
+    shown_pose_.position = pose_.position + right * (std::sin(shake_clock_ * sideways_rate) * shake) +
+        up * (std::cos(shake_clock_ * upward_rate) * shake);
 }
 
 auto third_person_camera_controller::free_length_(const vec3f& from, const vec3f& to) -> float32 {
@@ -148,6 +173,10 @@ auto third_person_camera_controller::free_length_(const vec3f& from, const vec3f
 
 auto third_person_camera_controller::get_pose() const -> const ecs::camera_pose& {
     return pose_;
+}
+
+auto third_person_camera_controller::get_shown_pose() const -> const ecs::camera_pose& {
+    return shown_pose_;
 }
 
 auto third_person_camera_controller::get_params() -> third_person_camera_params& {
