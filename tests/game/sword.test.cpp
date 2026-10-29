@@ -1925,9 +1925,9 @@ TEST_CASE("the parts of a body sit in the character layer, out of the camera's w
     fencer f;
     const auto& body = f.state().rig();
     for (const ecs::entity part : body.get_parts()) {
-        REQUIRE(f.world.get<ecs::spatial_component>(part).get_layer() == ecs::spatial_layer::character);
+        REQUIRE(f.world.get<ecs::spatial_component>(part).layer == ecs::spatial_layer::character);
     }
-    REQUIRE(f.world.get<ecs::spatial_component>(body.get_pose()).get_layer() == ecs::spatial_layer::character);
+    REQUIRE(f.world.get<ecs::spatial_component>(body.get_pose()).layer == ecs::spatial_layer::character);
 }
 
 namespace {

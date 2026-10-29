@@ -367,7 +367,7 @@ auto world_grid::seat_fixture(
     }
 
     const auto* layered = reg.try_get<spatial_component>(owner);
-    entry.layer = static_cast<physics::layer_mask>(layered != nullptr ? layered->get_layer() : spatial_layer::fixture);
+    entry.layer = static_cast<physics::layer_mask>(layered != nullptr ? layered->layer : spatial_layer::fixture);
     cover_cells_(entry, std::nullopt);
     note_fixture_chunks_(entry, coord);
     holder->seat_fixture(std::move(entry));

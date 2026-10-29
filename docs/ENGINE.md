@@ -5065,6 +5065,11 @@ Apollo, нечётные — середины между соседями в OKL
 Sculptor перед сохранением. Вспышка инстанса — выходной `flash_component`
 (`model_system::flash`), уровень LOD — выходной `lod_level_component`.
 
+`spatial_component` — вход индекса: одно поле `layer` ([слои](#слои)), пишется
+через `edit`. Рамку в мире считает `spatial_system` в выходной
+`spatial_bounds_component` (`bounds`); его заводит сама система, когда на
+сущность ставят `spatial_component` (`docs/world.md#фигуры-в-пространстве`).
+
 ## Плеер анимации
 
 `animation_player_component` — слои (`layers`) и множитель времени (`time_scale`,

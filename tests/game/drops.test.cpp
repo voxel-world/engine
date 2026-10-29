@@ -233,7 +233,7 @@ struct field : yard {
                 .name = "body", .position = {0.0F, size.y * 0.5F, 0.0F}, .size = size, .layers = ecs::spatial_layer::solid
             },
         }});
-        world.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::fixture);
+        world.edit<ecs::spatial_component>(made).layer = ecs::spatial_layer::fixture;
         world.edit<ecs::transform_component>(made).set_position({x, floor_at(x, z), z});
         world.modify(made).with<ecs::fixture_component>();
         tick();
@@ -250,7 +250,7 @@ struct field : yard {
             .with<ecs::collider_component>()
             .with<ecs::walker_gait_component>()
             .get_entity();
-        world.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::character);
+        world.edit<ecs::spatial_component>(made).layer = ecs::spatial_layer::character;
         world.edit<ecs::collider_component>(made).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
         world.edit<ecs::transform_component>(made).set_position(at);
         return made;
@@ -1715,7 +1715,7 @@ TEST_CASE("a body standing over a lying thing only presses it out, one walking t
         .with<ecs::rigid_body_component>()
         .with<ecs::collider_component>()
         .get_entity();
-    place.world.system<ecs::spatial_system>().modify(walker).set_layer(ecs::spatial_layer::character);
+    place.world.edit<ecs::spatial_component>(walker).layer = ecs::spatial_layer::character;
     auto& physics = place.world.system<ecs::physics_system>();
     place.world.edit<ecs::collider_component>(walker).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
     place.world.edit<ecs::transform_component>(walker).set_position(rested - vec3f{4.0F, 0.0F, 0.0F});
@@ -1751,7 +1751,7 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
             .with<ecs::rigid_body_component>()
             .with<ecs::collider_component>()
             .get_entity();
-        place.world.system<ecs::spatial_system>().modify(rusher).set_layer(ecs::spatial_layer::character);
+        place.world.edit<ecs::spatial_component>(rusher).layer = ecs::spatial_layer::character;
         auto& physics = place.world.system<ecs::physics_system>();
         place.world.edit<ecs::collider_component>(rusher).set_body({10.0F, 27.0F, 10.0F}, {0.0F, 13.5F, 0.0F});
         place.world.edit<ecs::transform_component>(rusher).set_position(rested - vec3f{11.0F, 0.0F, 0.0F});
@@ -2034,7 +2034,7 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     CHECK(place.held_in(chest).empty());
     CHECK_FALSE(place.world.get<game::chest_component>(chest).opened);
     CHECK(place.world.has<game::interactable_component>(chest));
-    CHECK(place.world.get<ecs::spatial_component>(chest).get_layer() == ecs::spatial_layer::fixture);
+    CHECK(place.world.get<ecs::spatial_component>(chest).layer == ecs::spatial_layer::fixture);
 
     ecs::tick_event_cursor opened;
     REQUIRE(place.chests().open(opener, chest));
@@ -2425,7 +2425,7 @@ struct butts : field {
             .with<ecs::model_component>()
             .get_entity();
         world.edit<ecs::model_component>(ent).set_model(model);
-        world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::character);
+        world.edit<ecs::spatial_component>(ent).layer = ecs::spatial_layer::character;
         world.edit<ecs::transform_component>(ent).set_position(at);
         world.modify(ent).with(game::hurtbox_component{ent, game::body_zone::torso});
         return ent;
@@ -2487,7 +2487,7 @@ TEST_CASE("an arrow kept in the wall is a fixed body along its shaft, turned as 
     const auto arrow = place.loose_from({0.0F, place.height + 30.0F, 0.0F}, flight, 1.0F, 0.0F);
     place.run_for(0.6F);
     REQUIRE(place.world.has<game::dropped_component>(arrow));
-    CHECK(place.world.get<ecs::spatial_component>(arrow).get_layer() == ecs::spatial_layer::prop);
+    CHECK(place.world.get<ecs::spatial_component>(arrow).layer == ecs::spatial_layer::prop);
 
     const auto& physics = place.world.system<ecs::physics_system>();
     const auto body     = physics.body_of(arrow);
@@ -2603,7 +2603,7 @@ TEST_CASE("the altar is set down as furniture and stops a walker", "[game][drops
     place.run_for(0.5F);
     REQUIRE(place.world.has<ecs::fixture_component>(altar));
     REQUIRE(place.world.get<ecs::fixture_component>(altar).is_seated());
-    CHECK(place.world.get<ecs::spatial_component>(altar).get_layer() == ecs::spatial_layer::fixture);
+    CHECK(place.world.get<ecs::spatial_component>(altar).layer == ecs::spatial_layer::fixture);
     const vec3f ground = place.place_of(altar);
     CHECK(ground.y == Catch::Approx(place.floor_at(40.0F, 24.0F)));
 

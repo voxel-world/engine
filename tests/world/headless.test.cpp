@@ -33,7 +33,7 @@ TEST_CASE("world runs without a graphics device", "[world]") {
     w.step();
 
     REQUIRE(w.has<spatial_component>(ent));
-    REQUIRE(w.get<spatial_component>(ent).get_bounds().size().x > 0.0F);
+    REQUIRE(w.get<spatial_bounds_component>(ent).bounds.size().x > 0.0F);
 }
 
 TEST_CASE("moving a transform refreshes the spatial bounds", "[world]") {
@@ -43,12 +43,12 @@ TEST_CASE("moving a transform refreshes the spatial bounds", "[world]") {
     const auto ent = make_cube(w, models, "cube");
     w.step();
 
-    const auto before = w.get<spatial_component>(ent).get_bounds();
+    const auto before = w.get<spatial_bounds_component>(ent).bounds;
 
     w.edit<ecs::transform_component>(ent).set_position(vec3f{100.0F, 0.0F, 0.0F});
     w.step();
 
-    const auto after = w.get<spatial_component>(ent).get_bounds();
+    const auto after = w.get<spatial_bounds_component>(ent).bounds;
     REQUIRE(after.min.x > before.min.x + 50.0F);
 }
 
@@ -136,12 +136,12 @@ TEST_CASE("a collider without a model still gets spatial bounds", "[world]") {
                          .with<collider_component>()
                          .get_entity();
 
-    w.system<spatial_system>().modify(ent).set_layer(spatial_layer::character);
+    w.edit<ecs::spatial_component>(ent).layer = spatial_layer::character;
     w.edit<ecs::collider_component>(ent).set_body(vec3f{12.0F, 24.0F, 12.0F}, vec3f{0.0F, 12.0F, 0.0F});
     w.edit<ecs::transform_component>(ent).set_position(vec3f{100.0F, 40.0F, -20.0F});
     w.step();
 
-    const auto bounds = w.get<spatial_component>(ent).get_bounds();
+    const auto bounds = w.get<spatial_bounds_component>(ent).bounds;
 
     REQUIRE(bounds.min.y == 40.0F);
     REQUIRE(bounds.max.y == 64.0F);
@@ -178,7 +178,7 @@ TEST_CASE("voxel scale reaches the bounds once", "[world]") {
         });
     w.step();
 
-    const auto bounds = w.get<spatial_component>(ent).get_bounds();
+    const auto bounds = w.get<spatial_bounds_component>(ent).bounds;
     REQUIRE(bounds.size().x == static_cast<float32>(side * world_units_per_voxel));
     REQUIRE(bounds.size().y == static_cast<float32>(side * world_units_per_voxel));
     REQUIRE(bounds.size().z == static_cast<float32>(side * world_units_per_voxel));
@@ -193,7 +193,7 @@ TEST_CASE("an entity with both a model and a collider is bounded by both", "[wor
     w.edit<ecs::collider_component>(ent).set_body(vec3f{2.0F, 100.0F, 2.0F}, vec3f{0.0F, 0.0F, 0.0F});
     w.step();
 
-    const auto bounds = w.get<spatial_component>(ent).get_bounds();
+    const auto bounds = w.get<spatial_bounds_component>(ent).bounds;
     REQUIRE(bounds.size().x >= 4.0F);
     REQUIRE(bounds.size().y >= 100.0F);
 }

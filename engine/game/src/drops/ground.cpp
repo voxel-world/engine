@@ -171,9 +171,8 @@ auto ground_item_system::drop(
     }
     world_->edit<ecs::transform_component>(root).set_position(at);
 
-    auto& spatial = world_->system<ecs::spatial_system>();
-    spatial.modify(root).set_layer(ecs::spatial_layer::prop);
-    spatial.modify(shown).set_layer(ecs::spatial_layer::prop);
+    world_->edit<ecs::spatial_component>(root).layer  = ecs::spatial_layer::prop;
+    world_->edit<ecs::spatial_component>(shown).layer = ecs::spatial_layer::prop;
 
     dropped_component lying;
     lying.thing = thing;

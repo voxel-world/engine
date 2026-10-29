@@ -152,7 +152,7 @@ auto projectile_system::launch(
         .get_entity();
 
     world_->edit<ecs::model_component>(ent).set_model(shot.model);
-    world_->system<ecs::spatial_system>().modify(ent).set_layer(world_->resource<game_layers>().projectile);
+    world_->edit<ecs::spatial_component>(ent).layer = world_->resource<game_layers>().projectile;
     world_->edit<ecs::transform_component>(ent).set_position(shot.position);
     world_->edit<ecs::transform_component>(ent).set_rotation(facing_along(shot.velocity));
 

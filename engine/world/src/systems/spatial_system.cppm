@@ -48,28 +48,16 @@ public:
 
     template <typename C>
         requires std::same_as<C, spatial_component>
-    auto on_remove(entity e) -> void {
-        cleanup(e);
-    }
+    auto on_add(entity e) -> void;
 
-    class spatial_modifier {
-    public:
-        auto set_layer(layer_mask layer) -> spatial_modifier&;
-
-    private:
-        friend class spatial_system;
-        spatial_modifier(spatial_system* system, entity ent);
-
-        spatial_system* system_;
-        entity entity_;
-    };
-
-    auto modify(entity ent) -> spatial_modifier;
+    template <typename C>
+        requires std::same_as<C, spatial_component>
+    auto on_remove(entity e) -> void;
 
 private:
     auto update_entity(
-        entity ent, spatial_component& spatial, const transform_component& transform_comp,
-        const model_component* model, const collider_box* collider
+        entity ent, const spatial_component& spatial, spatial_bounds_component& placed,
+        const transform_component& transform_comp, const model_component* model, const collider_box* collider
     ) -> void;
     auto calculate_aabb_from_model(entity ent, const model_component& model_comp,
                                    const transform_component& transform_comp) const
@@ -79,8 +67,8 @@ private:
                                              const transform_component& transform_comp)
         -> spatial::aabb;
     auto place_shape_(
-        entity ent, const spatial_component& spatial, const transform_component& transform_comp,
-        const model_component* model, const collider_box* collider
+        entity ent, const spatial_component& spatial, const spatial_bounds_component& placed,
+        const transform_component& transform_comp, const model_component* model, const collider_box* collider
     ) -> void;
     [[nodiscard]] auto shape_body_(entity ent) const -> physics::body_id;
     auto gather_entities_(std::vector<entity>& out) const -> void;

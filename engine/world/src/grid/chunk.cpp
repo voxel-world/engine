@@ -52,7 +52,7 @@ auto chunk::create_entity_() -> void {
     w.edit<ecs::transform_component>(ent_).set_position(world_pos);
     w.edit<ecs::transform_component>(ent_).set_scale({vs, vs, vs});
     w.edit<ecs::model_component>(ent_).set_chunk(volume_);
-    w.system<spatial_system>().modify(ent_).set_layer(spatial_layer::terrain);
+    w.edit<ecs::spatial_component>(ent_).layer = spatial_layer::terrain;
 }
 
 auto chunk::ensure_entity() -> bool {

@@ -44,12 +44,12 @@ auto sorted_merge_range(
 auto shown_bounds(
     const world& scene, entity ent
 ) -> vw::spatial::aabb {
-    const auto* bounded = scene.try_get<spatial_component>(ent);
+    const auto* bounded = scene.try_get<spatial_bounds_component>(ent);
     if (bounded == nullptr) {
         return {};
     }
     const vec3f lag = shown_position_of(scene, ent) - (world_matrix_of(scene, ent) * vec3f{});
-    const auto& tick_bounds = bounded->get_bounds();
+    const auto& tick_bounds = bounded->bounds;
     return {tick_bounds.min + lag, tick_bounds.max + lag};
 }
 
@@ -256,7 +256,7 @@ auto combined_buffer_pool::update_meshes_(
     for (entity ent : mesh_pending_entities_) {
         float32 dist_sq = 0.0f;
         if (world.has<spatial_component>(ent)) {
-            const auto diff = world.get<spatial_component>(ent).get_bounds().center() - camera_pos;
+            const auto diff = world.get<spatial_bounds_component>(ent).bounds.center() - camera_pos;
             dist_sq = (diff.x * diff.x) + (diff.y * diff.y) + (diff.z * diff.z);
         }
         sort_keys_.push_back(

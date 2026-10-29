@@ -90,7 +90,7 @@ auto chest_system::make_chest(
         }
     }
 
-    world_->system<ecs::spatial_system>().modify(chest).set_layer(ecs::spatial_layer::fixture);
+    world_->edit<ecs::spatial_component>(chest).layer = ecs::spatial_layer::fixture;
     world_->system<interaction_system>().offer(chest);
 }
 

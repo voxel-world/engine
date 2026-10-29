@@ -88,7 +88,7 @@ struct stage {
             .with<ecs::model_component>()
             .get_entity();
         world.edit<ecs::model_component>(ent).set_model(model);
-        world.system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::prop);
+        world.edit<ecs::spatial_component>(ent).layer = ecs::spatial_layer::prop;
         world.edit<ecs::transform_component>(ent).set_position(centre);
         settle();
         return ent;

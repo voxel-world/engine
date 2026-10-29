@@ -58,27 +58,25 @@ spatial_system::spatial_system(
 )
     : world_(&w) {}
 
-auto spatial_system::modify(entity ent) -> spatial_modifier {
-    return spatial_modifier(this, ent);
+template <typename C>
+    requires std::same_as<C, spatial_component>
+auto spatial_system::on_add(
+    entity e
+) -> void {
+    world_->registry().add(e, spatial_bounds_component{});
 }
 
-spatial_system::spatial_modifier::spatial_modifier(
-    spatial_system* system, entity ent
-)
-    : system_(system)
-    , entity_(ent) {}
-
-auto spatial_system::spatial_modifier::set_layer(
-    layer_mask layer
-) -> spatial_modifier& {
-    if (auto* spatial = system_->world_->registry().try_get<spatial_component>(entity_)) {
-        spatial->layer_ = layer;
-        if (const auto shape = system_->shape_body_(entity_); shape.is_valid()) {
-            system_->shapes_.set_layer(shape, layer);
-        }
-    }
-    return *this;
+template <typename C>
+    requires std::same_as<C, spatial_component>
+auto spatial_system::on_remove(
+    entity e
+) -> void {
+    cleanup(e);
+    world_->registry().remove<spatial_bounds_component>(e);
 }
+
+template void spatial_system::on_add<spatial_component>(entity);
+template void spatial_system::on_remove<spatial_component>(entity);
 
 auto spatial_system::update(float32) -> void {
     auto& reg       = world_->registry();
@@ -89,11 +87,13 @@ auto spatial_system::update(float32) -> void {
 
     for (entity ent : requested) {
         const auto* placed   = reg.try_get<transform_component>(ent);
-        auto* spatial        = reg.try_get<spatial_component>(ent);
+        const auto* spatial  = reg.try_get<spatial_component>(ent);
+        auto* bounded        = reg.try_get<spatial_bounds_component>(ent);
         const auto* model    = reg.try_get<model_component>(ent);
         const auto* collider = body_of_(reg, ent);
-        if (placed != nullptr && spatial != nullptr && (model != nullptr || collider != nullptr)) {
-            update_entity(ent, *spatial, *placed, model, collider);
+        if (placed != nullptr && spatial != nullptr && bounded != nullptr &&
+            (model != nullptr || collider != nullptr)) {
+            update_entity(ent, *spatial, *bounded, *placed, model, collider);
         }
     }
 
@@ -101,8 +101,8 @@ auto spatial_system::update(float32) -> void {
 }
 
 auto spatial_system::update_entity(
-    entity ent, spatial_component& spatial, const transform_component& transform_comp,
-    const model_component* model, const collider_box* collider
+    entity ent, const spatial_component& spatial, spatial_bounds_component& placed,
+    const transform_component& transform_comp, const model_component* model, const collider_box* collider
 ) -> void {
     spatial::aabb new_bounds = model != nullptr
         ? calculate_aabb_from_model(ent, *model, transform_comp)
@@ -119,10 +119,12 @@ auto spatial_system::update_entity(
     }
 
     const bool bounds_changed =  //
-        spatial.bounds_.min != new_bounds.min || spatial.bounds_.max != new_bounds.max;
+        placed.bounds.min != new_bounds.min || placed.bounds.max != new_bounds.max;
     if (bounds_changed || !shape_body_(ent).is_valid()) {
-        spatial.bounds_ = new_bounds;
-        place_shape_(ent, spatial, transform_comp, model, collider);
+        placed.bounds = new_bounds;
+        place_shape_(ent, spatial, placed, transform_comp, model, collider);
+    } else {
+        shapes_.set_layer(shape_body_(ent), static_cast<physics::layer_mask>(spatial.layer));
     }
 }
 
@@ -233,16 +235,16 @@ auto spatial_system::shape_body_(
 }
 
 auto spatial_system::place_shape_(
-    entity ent, const spatial_component& spatial, const transform_component& transform_comp,
-    const model_component* model, const collider_box* collider
+    entity ent, const spatial_component& spatial, const spatial_bounds_component& placed,
+    const transform_component& transform_comp, const model_component* model, const collider_box* collider
 ) -> void {
     const physics::oriented_box box = model != nullptr && collider != nullptr
-        ? physics::upright_box(spatial.bounds_.min, spatial.bounds_.max)
+        ? physics::upright_box(placed.bounds.min, placed.bounds.max)
         : model != nullptr ? box_of_model(*model, world_->registry().get<world_transform_component>(ent).world)
                            : box_of_collider(*collider, transform_comp);
     if (const auto shape = shape_body_(ent); shape.is_valid()) {
         shapes_.place(shape, box);
-        shapes_.set_layer(shape, static_cast<physics::layer_mask>(spatial.layer_));
+        shapes_.set_layer(shape, static_cast<physics::layer_mask>(spatial.layer));
         return;
     }
     if (shape_of_.size() <= ent.index) {
@@ -250,9 +252,9 @@ auto spatial_system::place_shape_(
     }
     shape_of_[ent.index] = shapes_.add({
         .box   = box,
-        .layer = static_cast<physics::layer_mask>(spatial.layer_),
+        .layer = static_cast<physics::layer_mask>(spatial.layer),
         .owner = owner_of(ent),
-        .still = (spatial.layer_ & still_layers) != 0,
+        .still = (spatial.layer & still_layers) != 0,
     });
 }
 

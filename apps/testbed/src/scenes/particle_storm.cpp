@@ -106,7 +106,7 @@ auto particle_storm_scene::seat_crate_(
             .layers   = ecs::spatial_layer::solid,
         },
     }});
-    w.system<ecs::spatial_system>().modify(made).set_layer(ecs::spatial_layer::fixture);
+    w.edit<ecs::spatial_component>(made).layer = ecs::spatial_layer::fixture;
     w.edit<ecs::transform_component>(made).set_position(foot);
     w.modify(made).with<ecs::fixture_component>();
     if (!stand().grid().seat_fixture(made)) {

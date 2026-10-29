@@ -8,31 +8,16 @@ import :spatial;
 
 export namespace vw::ecs {
 
-class animation_fsm_system;
-class animation_system;
-class hierarchy_system;
-class light_system;
-class model_system;
-class physics_system;
-class socket_system;
 class spatial_system;
-class transform_system;
-class world_grid_system;
 
 struct spatial_component final {
-    [[nodiscard]] auto get_bounds() const -> const spatial::aabb& {
-        return bounds_;
-    }
+    layer_mask layer = spatial_layer::prop;
+};
 
-    [[nodiscard]] auto get_layer() const -> layer_mask {
-        return layer_;
-    }
+struct spatial_bounds_component final {
+    using written_by = spatial_system;
 
-private:
-    friend class spatial_system;
-
-    spatial::aabb bounds_;
-    layer_mask layer_ = spatial_layer::prop;
+    spatial::aabb bounds;
 };
 
 }  // namespace vw::ecs

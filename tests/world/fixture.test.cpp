@@ -53,7 +53,7 @@ public:
         world.modify(made).with(collider_component{{
             collider_box{.name = "body", .position = {0.0F, size.y * 0.5F, 0.0F}, .size = size, .layers = layers},
         }});
-        world.system<spatial_system>().modify(made).set_layer(spatial_layer::fixture);
+        world.edit<ecs::spatial_component>(made).layer = spatial_layer::fixture;
         world.edit<ecs::transform_component>(made).set_position({x, floor_y, z});
         world.modify(made).with<fixture_component>();
         return made;

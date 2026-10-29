@@ -42,7 +42,7 @@ auto blob_buffer::update(
         float32 height = blob.fall;
 
         if (world.has<spatial_component>(ent)) {
-            const auto& bounds = world.get<spatial_component>(ent).get_bounds();
+            const auto& bounds = world.get<spatial_bounds_component>(ent).bounds;
             const auto size    = bounds.size();
             if (size.x > 0.0F && size.z > 0.0F) {
                 const vec3f ticked = world_matrix_of(world, ent) * vec3f{0.0F, 0.0F, 0.0F};

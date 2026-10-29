@@ -391,7 +391,7 @@ auto humanoid_system::spawn(
     world_->edit<ecs::collider_component>(root).set_body({12.0f, 28.0f, 12.0f}, {0.0f, 13.5f, 0.0f});
     world_->edit<ecs::walker_gait_component>(root).gait = world_->system<body_air_system>().gait();
 
-    world_->system<ecs::spatial_system>().modify(root).set_layer(ecs::spatial_layer::character);
+    world_->edit<ecs::spatial_component>(root).layer = ecs::spatial_layer::character;
 
     const auto pose = world_->create()
         .with<ecs::hierarchy_component>()
@@ -399,7 +399,7 @@ auto humanoid_system::spawn(
         .with<ecs::spatial_component>()
         .get_entity();
     world_->system<ecs::hierarchy_system>().set_parent(pose, root);
-    world_->system<ecs::spatial_system>().modify(pose).set_layer(ecs::spatial_layer::character);
+    world_->edit<ecs::spatial_component>(pose).layer = ecs::spatial_layer::character;
 
     std::array<ecs::entity, 6> parts{};
     for (std::size_t index = 0; index < parts.size(); ++index) {
@@ -449,7 +449,7 @@ auto humanoid_system::create_body_part_(
 
     const auto& node = assets_->get_entity(body_prefab, part_name);
     ecs::apply_node(*world_, ent, node, assets_->library());
-    world_->system<ecs::spatial_system>().modify(ent).set_layer(ecs::spatial_layer::character);
+    world_->edit<ecs::spatial_component>(ent).layer = ecs::spatial_layer::character;
 
     return ent;
 }

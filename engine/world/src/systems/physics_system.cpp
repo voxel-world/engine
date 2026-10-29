@@ -93,7 +93,7 @@ auto physics_system::refit_body_(
         }
     }
     const auto layer    = static_cast<physics::layer_mask>(
-        col.passable || placed == nullptr ? spatial_layer::none : placed->get_layer()
+        col.passable || placed == nullptr ? spatial_layer::none : placed->layer
     );
     if (bodies_of_.size() <= ent.index) {
         bodies_of_.resize(static_cast<std::size_t>(ent.index) + 1);

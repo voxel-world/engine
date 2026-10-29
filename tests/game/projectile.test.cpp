@@ -105,7 +105,7 @@ struct range {
             .with<ecs::model_component>()
             .get_entity();
         world.edit<ecs::model_component>(ent).set_model(model);
-        world.system<ecs::spatial_system>().modify(ent).set_layer(layer);
+        world.edit<ecs::spatial_component>(ent).layer = layer;
         world.edit<ecs::transform_component>(ent).set_position(at);
         return ent;
     }
