@@ -20,7 +20,7 @@ auto arrow_recovery_system::update(float32) -> void {
 
 // см. docs/ENGINE.md#стрела-остаётся
 auto arrow_recovery_system::keep_landed_() -> void {
-    const item_catalog& items = world_->system<item_system>().catalog();
+    const item_catalog& items = world_->resource<item_catalog>();
     auto& ground              = world_->system<ground_item_system>();
     for (const projectile_kept& one : world_->tick_events<projectile_kept>(kept_cursor_)) {
         if (one.kind >= items.kinds().size()) {
@@ -84,7 +84,7 @@ auto arrow_recovery_system::loosen_pinned_() -> void {
 
 // см. docs/ENGINE.md#подбор-проходом
 auto arrow_recovery_system::gather_() -> void {
-    const item_catalog& items          = world_->system<item_system>().catalog();
+    const item_catalog& items          = world_->resource<item_catalog>();
     const class_catalog& classes       = world_->system<fighter_system>().classes();
     const std::optional<uint32> arrow = items.arrow_kind();
     gatherers_.clear();

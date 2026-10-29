@@ -186,27 +186,6 @@ private:
     std::optional<uint32> arrow_kind_;
 };
 
-class item_system final {
-public:
-    static constexpr std::string_view system_name = "items";
-
-    item_system(ecs::world& w, item_catalog catalog, character_rules character);
-
-    auto update(float32 delta_time) -> void;
-
-    [[nodiscard]] auto catalog() const -> const item_catalog& {
-        return catalog_;
-    }
-
-    [[nodiscard]] auto character() const -> const character_rules& {
-        return character_;
-    }
-
-private:
-    item_catalog catalog_;
-    character_rules character_;
-};
-
 [[nodiscard]] auto name_of(item_slot slot) -> std::string_view;
 [[nodiscard]] auto name_of(item_rarity rarity) -> std::string_view;
 [[nodiscard]] auto name_of(armor_line line) -> std::string_view;

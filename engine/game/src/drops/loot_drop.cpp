@@ -105,7 +105,7 @@ auto loot_drop_system::roll(
     const auto* cls = receiver.is_valid() ? world_->try_get<class_component>(receiver) : nullptr;
     looted_.clear();
     loot_.roll(
-        source, world_->system<item_system>().catalog(),
+        source, world_->resource<item_catalog>(),
         world_->system<fighter_system>().classes().get(cls != nullptr ? cls->get_kind() : class_kind::none),
         world_->system<dice_system>().dice_for(dice_stream::loot), looted_
     );

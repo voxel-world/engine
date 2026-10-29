@@ -254,7 +254,8 @@ system 'loot' reads the changed set of component 31 before system 'health' write
 подбор, — система не держит у себя, а кладёт в канал мира:
 `world.post_tick_event(значение)`. Канал один на тип события
 (`tick_event_channel<T>`), тип — любая структура; номер каналу выдаётся при
-первом обращении, как номер компоненту.
+первом обращении, как номер компоненту. Каналы держит шина мира
+`tick_event_bus` (`:tick_events`); она же в начале тика забывает старое.
 
 Читатель держит свой курсор `tick_event_cursor` и берёт
 `world.tick_events<T>(курсор)` — всё, что легло в канал после его прошлого
@@ -429,6 +430,29 @@ auto on_remove(ecs::entity e) -> void;
 Все строки попадают в таблицу `system (ms)` кадрового отчёта, в ряд `--bench-series`
 и в трассу.
 
+## Ресурсы
+
+Ресурс — одно на мир значение, которое нужно многим системам и не принадлежит ни
+одной: реестры моделей и клипов, бюджет загрузки кадра, каталог вещей игры.
+`resource_store` (`:systems.resources`) держит их по типу:
+
+```cpp
+world.add_resource<game::item_catalog>(std::move(items));
+const auto& items = world.resource<game::item_catalog>();
+const auto* maybe = world.try_resource<game::item_catalog>();
+```
+
+- Номер типа выдаётся при первом обращении (`resource_id_of<R>()`), как номер
+  системе; доступ — индекс в векторе.
+- Второй ресурс того же типа — `std::logic_error`.
+- Мир ставит свои ресурсы первыми, до систем: `asset::model_registry`,
+  `asset::animation_clip_registry`, `frame_budget`. Игра ставит свои в
+  `install_systems` до своих систем: `item_catalog`, `character_rules`.
+- Ресурсы живут дольше систем и разрушаются в обратном порядке добавления.
+
+Система-держатель без тика, какой был `item_system`, больше не нужна: данные
+кладутся ресурсом.
+
 ## Сокеты
 
 Сокет (`socket_point`) — именованная точка на узле со своим положением, поворотом
@@ -530,9 +554,8 @@ auto on_remove(ecs::entity e) -> void;
 выпадает. Правила — в хранилище дизайна («Экипировка», «Характеристики и
 формулы»), числа — в `assets/data/items.json`, чтобы править их без пересборки.
 
-Каталог в мире держит `item_system`: `world.system<item_system>().catalog()` —
-единственный путь к нему для сумки, добычи, лука и HUD. Система ничего не делает
-в тике; когда у мира появятся ресурсы игры, каталог станет ресурсом.
+Каталог в мире — [ресурс](#ресурсы): `world.resource<item_catalog>()` — единственный
+путь к нему для сумки, добычи, лука и HUD. Кладёт его `game::install_systems`.
 
 **Шаблон** (`item_template`) — вид вещи: слот, линейка брони, тир, база, вес и
 префабы для сокетов (один или два: перчаток пара). У оружия и щита вместо
@@ -1088,7 +1111,7 @@ auto on_remove(ecs::entity e) -> void;
 `outfit_system::refresh` пересчитывает всё после каждой перемены. Числа правил —
 `character_rules` из партиции `vw.game:combat.rules`, рядом с
 `combat_stats_component`; читает их `character_rules::load` из раздела
-`character` в `items.json`, а держит `item_system::character()`. Здоровье по
+`character` в `items.json`, а держит мир ресурсом `character_rules`. Здоровье по
 Живучести считает `health_of(правила, Живучесть)` — одна формула для сумки и
 для проверки урона.
 
@@ -1302,7 +1325,6 @@ auto on_remove(ecs::entity e) -> void;
 | `locomotion_system` | `intent` | разгон и торможение, поворот, прыжок и койот |
 | `equipment_system` | `intent` | держит предметы в руках |
 | `fighter_system` | `intent` | собирает бойца и меняет ему набор в руках |
-| `item_system` | `intent` | держит каталог вещей и правила тела; в тике ничего не делает |
 | `outfit_system` | `intent` | сумка, надетое, карманы |
 | `interaction_system` | `intent` | нажатия «использовать» по целям в фокусе |
 | `ground_item_system` | `intent` | вещи на земле: подбор, выброс |

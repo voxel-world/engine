@@ -804,7 +804,7 @@ auto arena_app::throw_debug_thing_() -> void {
         return;
     }
     auto& world       = get_engine().get_world();
-    const auto& items = world.system<game::item_system>().catalog();
+    const auto& items = world.resource<game::item_catalog>();
     const auto& feet  = world.get<ecs::transform_component>(session_->body());
     const vec3f ahead = math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
     const auto rolled = [&] {

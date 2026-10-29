@@ -82,7 +82,7 @@ auto outfit_system::slots_with_(
 ) const -> std::size_t {
     const std::size_t added = pack ? items_().kind(pack->kind).wear.capacity : 0;
     return std::min<std::size_t>(
-        world_->system<item_system>().character().bag_slots + added, inventory_component::most_slots
+        world_->resource<character_rules>().bag_slots + added, inventory_component::most_slots
     );
 }
 
@@ -616,7 +616,7 @@ auto outfit_system::gear_of_(
 }
 
 auto outfit_system::items_() const -> const item_catalog& {
-    return world_->system<item_system>().catalog();
+    return world_->resource<item_catalog>();
 }
 
 auto outfit_system::start_as(
@@ -750,7 +750,7 @@ auto outfit_system::refresh(
     if (outfit == nullptr) {
         return;
     }
-    const character_rules& rules = world_->system<item_system>().character();
+    const character_rules& rules = world_->resource<character_rules>();
     const auto worn = [&](item_slot slot) -> const std::optional<item>& {
         return outfit->worn_[std::to_underlying(slot)];
     };

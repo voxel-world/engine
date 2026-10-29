@@ -12,6 +12,9 @@ auto install_systems(
     ecs::world& world, asset::asset_storage& assets, item_catalog items, vfx_catalog effects, loot_catalog loot,
     class_catalog classes, character_rules character
 ) -> void {
+    world.add_resource<item_catalog>(std::move(items));
+    world.add_resource<character_rules>(character);
+
     world.add_system<dice_system>(ecs::tick_stage::intent);
     world.add_system<surface_placement_system>(ecs::tick_stage::intent);
     world.add_system<brain_system>(ecs::tick_stage::intent);
@@ -33,7 +36,6 @@ auto install_systems(
     world.add_system<locomotion_system>(ecs::tick_stage::intent);
     world.add_system<equipment_system>(ecs::tick_stage::intent, assets);
     world.add_system<fighter_system>(ecs::tick_stage::intent, std::move(classes));
-    world.add_system<item_system>(ecs::tick_stage::intent, std::move(items), character);
     world.add_system<outfit_system>(ecs::tick_stage::intent);
     world.add_system<interaction_system>(ecs::tick_stage::intent);
     world.add_system<ground_item_system>(ecs::tick_stage::intent, assets);

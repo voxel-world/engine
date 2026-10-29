@@ -131,7 +131,7 @@ auto chest_system::show_lid_(
 auto chest_system::room_in_(
     const chest_component& chest, const item& thing
 ) const -> uint32 {
-    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(thing.kind).stack.bag, 1U);
+    const uint32 limit = std::max(world_->resource<item_catalog>().kind(thing.kind).stack.bag, 1U);
     uint32 room        = 0;
     for (const auto& one : chest.contents_) {
         if (!one) {
@@ -146,7 +146,7 @@ auto chest_system::room_in_(
 auto chest_system::put_(
     chest_component& chest, const item& thing, std::optional<std::size_t> into
 ) -> uint32 {
-    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(thing.kind).stack.bag, 1U);
+    const uint32 limit = std::max(world_->resource<item_catalog>().kind(thing.kind).stack.bag, 1U);
     uint32 left        = thing.count;
     const auto pour    = [&](std::optional<item>& slot) {
         if (left == 0) {
@@ -245,7 +245,7 @@ auto chest_system::shift(
     }
     auto& source       = held->contents_[from];
     auto& target       = held->contents_[to];
-    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(source->kind).stack.bag, 1U);
+    const uint32 limit = std::max(world_->resource<item_catalog>().kind(source->kind).stack.bag, 1U);
     if (target && limit > 1 && target->kind == source->kind && target->count < limit) {
         const uint32 moved = std::min(limit - target->count, source->count);
         target->count += moved;

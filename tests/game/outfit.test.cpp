@@ -60,7 +60,7 @@ struct wardrobe {
     }
 
     [[nodiscard]] auto items() -> const game::item_catalog& {
-        return world.system<game::item_system>().catalog();
+        return world.resource<game::item_catalog>();
     }
 
     [[nodiscard]] auto stats() -> const game::combat_stats_component& {

@@ -87,7 +87,7 @@ auto read_combat_panel(
     }
 
     if (const auto* outfit = w.try_get<outfit_component>(fighter)) {
-        const item_catalog& items = w.system<item_system>().catalog();
+        const item_catalog& items = w.resource<item_catalog>();
         made.pockets_open         = outfit->get_open_pockets();
         for (std::size_t index = 0; index < outfit_component::pocket_count; ++index) {
             if (const auto& held = outfit->get_pocket(index)) {
@@ -217,7 +217,7 @@ auto read_inventory(
     if (outfit == nullptr || bag == nullptr) {
         return made;
     }
-    const item_catalog& items = w.system<item_system>().catalog();
+    const item_catalog& items = w.resource<item_catalog>();
     const auto entry = [&](const std::optional<item>& held) {
         return held ? item_entry{.kind = &items.kind(held->kind), .made = *held} : item_entry{};
     };
@@ -244,7 +244,7 @@ auto read_inventory(
     made.is_open  = true;
     made.load     = outfit->get_load();
     made.capacity = outfit->get_capacity();
-    made.loaded_from = w.system<item_system>().character().loaded_from;
+    made.loaded_from = w.resource<character_rules>().loaded_from;
     made.pace     = outfit->get_pace();
     made.vitality = outfit->get_vitality();
     if (const auto* own = w.try_get<class_component>(fighter)) {
@@ -309,7 +309,7 @@ auto read_pickup_hint(
         return hint;
     }
     const auto& outfit = w.system<outfit_system>();
-    hint.thing         = {.kind = &w.system<item_system>().catalog().kind(lying->get_thing().kind), .made = lying->get_thing()};
+    hint.thing         = {.kind = &w.resource<item_catalog>().kind(lying->get_thing().kind), .made = lying->get_thing()};
     hint.fits          = outfit.room_for(viewer, lying->get_thing()) > 0;
     hint.shown         = true;
     if (const auto* own = w.try_get<class_component>(viewer)) {

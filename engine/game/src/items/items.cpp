@@ -542,15 +542,6 @@ auto character_rules::load(
     return parse(*text);
 }
 
-item_system::item_system(
-    ecs::world&, item_catalog catalog, character_rules character
-)
-    : catalog_{std::move(catalog)}, character_{character} {}
-
-auto item_system::update(
-    float32
-) -> void {}
-
 auto item_catalog::load(
     const std::filesystem::path& file
 ) -> std::expected<item_catalog, std::string> {

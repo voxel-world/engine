@@ -22,8 +22,6 @@ export namespace vw::ecs {
 
 class world final {
 public:
-    using resources = std::tuple<asset::model_registry, asset::animation_clip_registry, frame_budget>;
-
     class modifier {
     public:
         modifier(
@@ -231,14 +229,33 @@ public:
         return static_cast<const S*>(scheduler_.instance(system_id_of<S>()));
     }
 
+    // см. docs/ENGINE.md#ресурсы
+    template <typename R, typename... Args>
+        requires std::constructible_from<R, Args...>
+    auto add_resource(
+        Args&&... args
+    ) -> R& {
+        return resources_.add<R>(std::forward<Args>(args)...);
+    }
+
     template <typename R>
     [[nodiscard]] auto resource() -> R& {
-        return std::get<R>(resources_);
+        return *resources_.find<R>();
     }
 
     template <typename R>
     [[nodiscard]] auto resource() const -> const R& {
-        return std::get<R>(resources_);
+        return *resources_.find<R>();
+    }
+
+    template <typename R>
+    [[nodiscard]] auto try_resource() -> R* {
+        return resources_.find<R>();
+    }
+
+    template <typename R>
+    [[nodiscard]] auto try_resource() const -> const R* {
+        return resources_.find<R>();
     }
 
     [[nodiscard]] auto registry() -> ecs::registry&;
@@ -255,18 +272,14 @@ public:
     auto post_tick_event(
         T body
     ) -> void {
-        tick_event_channel_<T>().post(ticking_ ? tick_count() : tick_count() + 1, std::move(body));
+        tick_events_.post<T>(ticking_ ? tick_count() : tick_count() + 1, std::move(body));
     }
 
     template <typename T>
     [[nodiscard]] auto tick_events(
         tick_event_cursor& cursor
     ) const -> std::span<const T> {
-        const uint32 id = tick_event_id_of<T>();
-        if (id >= tick_events_.size() || tick_events_[id] == nullptr) {
-            return {};
-        }
-        return static_cast<const tick_event_channel<T>&>(*tick_events_[id]).read(cursor);
+        return tick_events_.read<T>(cursor);
     }
 
     [[nodiscard]] auto get_system_timings() const -> std::span<const system_timing>;
@@ -401,19 +414,6 @@ private:
 
     auto detach_components_(entity ent) noexcept -> void;
 
-    template <typename T>
-    auto tick_event_channel_() -> tick_event_channel<T>& {
-        const uint32 id = tick_event_id_of<T>();
-        if (id >= tick_events_.size()) {
-            tick_events_.resize(static_cast<std::size_t>(id) + 1);
-        }
-        if (tick_events_[id] == nullptr) {
-            tick_events_[id] = std::make_unique<tick_event_channel<T>>();
-        }
-        return static_cast<tick_event_channel<T>&>(*tick_events_[id]);
-    }
-
-    auto forget_tick_events_() -> void;
 
     physics::step_clock clock_;
     float64 elapsed_seconds_ = 0.0;
@@ -422,13 +422,13 @@ private:
     const voxel_registry* voxel_types_;
 
     ecs::registry registry_;
-    resources resources_;
+    resource_store resources_;
     system_scheduler scheduler_;
     std::vector<void (*)(world&, entity)> remove_hooks_;
 
     detail::component_hook_table on_add_hooks_;
     detail::component_hook_table on_remove_hooks_;
     std::size_t reported_late_changes_ = 0;
-    std::vector<std::unique_ptr<tick_event_channel_base>> tick_events_;
+    tick_event_bus tick_events_;
 };
 }  // namespace vw::ecs

@@ -81,9 +81,9 @@ TEST_CASE("the game installs its systems into a world", "[game]") {
             game_order.push_back(timing.name);
         }
     }
-    const std::array<std::string_view, 35> in_tick_order{
+    const std::array<std::string_view, 34> in_tick_order{
         "dice", "surface_place", "brain", "control", "effects", "class_ability", "humanoid_reaction", "body_orders", "dodge", "stamina", "bow_moves",  "sword_moves",
-        "shield_moves",  "unarmed_moves", "humanoid", "body_drive", "body_air", "body_pose", "locomotion", "equipment", "fighter", "items", "outfit", "interaction", "ground_items", "chests", "loot_drop", "arrow_recovery", "body_push", "strike",
+        "shield_moves",  "unarmed_moves", "humanoid", "body_drive", "body_air", "body_pose", "locomotion", "equipment", "fighter", "outfit", "interaction", "ground_items", "chests", "loot_drop", "arrow_recovery", "body_push", "strike",
         "projectile",
         "combat",
         "impact",

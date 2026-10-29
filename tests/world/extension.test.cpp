@@ -101,6 +101,20 @@ private:
     tick_journal* journal_;
 };
 
+template <int32 N>
+struct farewell_resource final {
+    explicit farewell_resource(std::vector<int32>& said) : said_{&said} {}
+    ~farewell_resource() {
+        said_->push_back(N);
+    }
+
+    farewell_resource(const farewell_resource&)                    = delete;
+    auto operator=(const farewell_resource&) -> farewell_resource& = delete;
+
+private:
+    std::vector<int32>* said_;
+};
+
 class charge_system final {
 public:
     static constexpr std::string_view system_name = "charge";
@@ -373,4 +387,30 @@ TEST_CASE("a system joins any stage, engine systems included", "[world][ext]") {
     REQUIRE(timings[at("physics")].stage == tick_stage::simulate);
     REQUIRE(timings[at("transform")].stage == tick_stage::pose);
     REQUIRE(timings[at("world_grid")].stage == tick_stage::stream);
+}
+
+TEST_CASE("a resource is kept by its type and added once", "[world][resource]") {
+    world w;
+
+    REQUIRE(w.try_resource<tick_journal>() == nullptr);
+    REQUIRE(w.try_resource<asset::model_registry>() != nullptr);
+
+    auto& journal = w.add_resource<tick_journal>();
+    journal.added = 7;
+    REQUIRE(&w.resource<tick_journal>() == &journal);
+    REQUIRE(std::as_const(w).try_resource<tick_journal>()->added == 7);
+    REQUIRE_THROWS_AS(w.add_resource<tick_journal>(), std::logic_error);
+}
+
+TEST_CASE("resources are destroyed in reverse order of adding", "[world][resource]") {
+    std::vector<int32> said;
+    tick_journal journal;
+    {
+        world w;
+        w.add_system<charge_system>(tick_stage::react, journal);
+        w.add_resource<farewell_resource<1>>(said);
+        w.add_resource<farewell_resource<2>>(said);
+    }
+    REQUIRE(journal.deleted == 1);
+    REQUIRE(said == std::vector<int32>{2, 1});
 }

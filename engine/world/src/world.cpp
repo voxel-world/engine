@@ -5,15 +5,6 @@ import vw.core;
 import vw.physics;
 
 namespace vw::ecs {
-namespace detail {
-
-auto next_tick_event_id() -> uint32 {
-    static std::atomic<uint32> counter{0};
-    return counter.fetch_add(1, std::memory_order_relaxed);
-}
-
-}  // namespace detail
-
 namespace {
 
 constexpr log::log_category lc_{"world"};
@@ -25,6 +16,9 @@ world::world(
 )
     : voxel_types_{&voxel_types}
     , scheduler_{registry_} {
+    resources_.add<asset::model_registry>();
+    resources_.add<asset::animation_clip_registry>();
+    resources_.add<frame_budget>();
     add_engine_systems_();
 
     const uint32 transform_id = component_id_of<transform_component>();
@@ -86,7 +80,9 @@ auto world::step() -> void {
 
 auto world::tick_() -> void {
     registry_.open_change_tick();
-    forget_tick_events_();
+    if (tick_count() >= tick_event_kept_ticks) {
+        tick_events_.forget_before(tick_count() - tick_event_kept_ticks + 1);
+    }
     ticking_ = true;
     for (const tick_stage stage : tick_stages) {
         scheduler_.run(stage, tick_seconds);
@@ -101,18 +97,6 @@ auto world::show_(float32 frame_seconds) -> void {
     }
     registry_.set_change_actor(no_change_actor);
     report_late_changes_();
-}
-
-auto world::forget_tick_events_() -> void {
-    const uint64 tick = tick_count();
-    if (tick < tick_event_kept_ticks) {
-        return;
-    }
-    for (const auto& channel : tick_events_) {
-        if (channel != nullptr) {
-            channel->forget_before(tick - tick_event_kept_ticks + 1);
-        }
-    }
 }
 
 auto world::report_late_changes_() -> void {

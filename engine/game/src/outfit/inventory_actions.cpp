@@ -62,7 +62,7 @@ auto apply_inventory_choice(
         const auto* bag   = w.try_get<inventory_component>(fighter);
         const auto& there = bag != nullptr && from.index < bag->get_bag().size() ? bag->get_bag()[from.index]
                                                                                 : std::optional<item>{};
-        if (!there || w.system<item_system>().catalog().kind(there->kind).wear.slot != slot_of(to)) {
+        if (!there || w.resource<item_catalog>().kind(there->kind).wear.slot != slot_of(to)) {
             return std::unexpected{wear_refusal::not_worn};
         }
         return outfit.wear(fighter, from.index);

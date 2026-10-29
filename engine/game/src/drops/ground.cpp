@@ -97,7 +97,7 @@ auto ground_item_system::drop(
     if (thing.count == 0) {
         return ecs::invalid_entity;
     }
-    const item_template& kind = world_->system<item_system>().catalog().kind(thing.kind);
+    const item_template& kind = world_->resource<item_catalog>().kind(thing.kind);
     const bool held           = kind.wear.slot == item_slot::weapon || kind.wear.slot == item_slot::offhand;
     std::string_view prefab   = tuning_.fallback_prefab;
     if (held) {

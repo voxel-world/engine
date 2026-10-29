@@ -46,6 +46,7 @@ target_sources(vw_world
             src/tick_events/tick_events.cppm
             src/systems/hooks.cppm
             src/systems/scheduler.cppm
+            src/systems/resources.cppm
             src/systems/hierarchy_system.cppm
             src/systems/transform_system.cppm
             src/systems/model_system.cppm
@@ -64,6 +65,8 @@ target_sources(vw_world
     PRIVATE
         src/world.cpp
         src/systems/scheduler.cpp
+        src/systems/resources.cpp
+        src/tick_events/tick_events.cpp
         src/scene/scene_codecs.cpp
         src/scene/scene_serial.cpp
         src/light/light.cpp

@@ -76,4 +76,42 @@ auto tick_event_id_of() -> uint32 {
     return id;
 }
 
+class tick_event_bus final {
+public:
+    template <typename T>
+    auto post(
+        uint64 tick, T body
+    ) -> void {
+        channel_<T>().post(tick, std::move(body));
+    }
+
+    template <typename T>
+    [[nodiscard]] auto read(
+        tick_event_cursor& cursor
+    ) const -> std::span<const T> {
+        const uint32 id = tick_event_id_of<T>();
+        if (id >= channels_.size() || channels_[id] == nullptr) {
+            return {};
+        }
+        return static_cast<const tick_event_channel<T>&>(*channels_[id]).read(cursor);
+    }
+
+    auto forget_before(uint64 tick) -> void;
+
+private:
+    template <typename T>
+    auto channel_() -> tick_event_channel<T>& {
+        const uint32 id = tick_event_id_of<T>();
+        if (id >= channels_.size()) {
+            channels_.resize(static_cast<std::size_t>(id) + 1);
+        }
+        if (channels_[id] == nullptr) {
+            channels_[id] = std::make_unique<tick_event_channel<T>>();
+        }
+        return static_cast<tick_event_channel<T>&>(*channels_[id]);
+    }
+
+    std::vector<std::unique_ptr<tick_event_channel_base>> channels_;
+};
+
 }  // namespace vw::ecs

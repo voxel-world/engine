@@ -78,7 +78,7 @@ auto ranged_tactic::refill_(
     brain_context& context, ecs::entity ent
 ) -> void {
     auto& world       = context.world();
-    const auto& items = world.system<item_system>().catalog();
+    const auto& items = world.resource<item_catalog>();
     const auto arrows = items.arrow_kind();
     const auto left   = world.system<bow_moves_system>().arrows_left(ent);
     if (!arrows || !left || *left > 0 || world.get<body_status_component>(ent).is_dead()) {

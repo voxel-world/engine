@@ -72,7 +72,7 @@ struct yard {
     }
 
     [[nodiscard]] auto thing(std::string_view id, uint32 count = 1) -> game::item {
-        const auto& items = world.system<game::item_system>().catalog();
+        const auto& items = world.resource<game::item_catalog>();
         game::item made   = items.plain(*items.find(id));
         made.count        = count;
         return made;
@@ -91,7 +91,7 @@ struct yard {
     }
 
     [[nodiscard]] auto count_of(ecs::entity fighter, std::string_view id) -> uint32 {
-        const auto& items = world.system<game::item_system>().catalog();
+        const auto& items = world.resource<game::item_catalog>();
         uint32 count      = 0;
         for (const auto& one : bag_of(fighter)) {
             if (one && items.kind(one->kind).id == id) {
@@ -1117,7 +1117,7 @@ TEST_CASE("an archer with endless arrows gets a full stack once its quiver runs 
     fighters.become(archer, class_named("archer"));
     stand_facing(w, archer, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
     const auto& bows    = w.system<game::bow_moves_system>();
-    const auto& items   = w.system<game::item_system>().catalog();
+    const auto& items   = w.resource<game::item_catalog>();
     const uint32 arrows = *items.arrow_kind();
     REQUIRE(bows.arrows_left(archer).has_value());
     if (const uint32 left = *bows.arrows_left(archer); left > 0) {
@@ -1303,7 +1303,7 @@ TEST_CASE("a slain creature drops what its table gives and only once", "[game][d
 
     const auto fallen = place.lying();
     CHECK(fallen.size() >= 6);
-    const auto& items = place.world.system<game::item_system>().catalog();
+    const auto& items = place.world.resource<game::item_catalog>();
     CHECK(std::ranges::count_if(fallen, [&](const game::item& one) { return items.kind(one.kind).is_worn(); }) == 3);
 
     place.world.step();
@@ -1326,7 +1326,7 @@ TEST_CASE("a slain skeleton archer drops its quiver, a skeleton with a sword non
         REQUIRE(outcome.result == game::blow_result::killed);
         place.world.step();
         place.world.step();
-        const auto& items = place.world.system<game::item_system>().catalog();
+        const auto& items = place.world.resource<game::item_catalog>();
         uint32 arrows     = 0;
         for (const game::item& one : place.lying()) {
             arrows += items.kind(one.kind).id == game::arrow_item ? one.count : 0;
@@ -1428,7 +1428,7 @@ auto carried(yard& place, ecs::entity fighter) -> std::vector<game::item> {
 }
 
 auto bag_index_of(yard& place, ecs::entity fighter, std::string_view id) -> std::size_t {
-    const auto& items = place.world.system<game::item_system>().catalog();
+    const auto& items = place.world.resource<game::item_catalog>();
     const auto bag    = place.bag_of(fighter);
     for (std::size_t index = 0; index < bag.size(); ++index) {
         if (bag[index] && items.kind(bag[index]->kind).id == id) {
@@ -2027,7 +2027,7 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     ecs::tick_event_cursor opened;
     REQUIRE(place.chests().open(opener, chest));
     const auto first = place.held_in(chest);
-    const auto& items = place.world.system<game::item_system>().catalog();
+    const auto& items = place.world.resource<game::item_catalog>();
     const auto has = [&](std::string_view id) {
         return std::ranges::any_of(first, [&](const game::item& one) { return items.kind(one.kind).id == id; });
     };
@@ -2053,7 +2053,7 @@ TEST_CASE("a cache holds one piece of gear, materials and gold", "[game][drops]"
     const auto [chest, lid] = place.chest("cache");
     REQUIRE(place.chests().open(place.taker(), chest));
     const auto held   = place.held_in(chest);
-    const auto& items = place.world.system<game::item_system>().catalog();
+    const auto& items = place.world.resource<game::item_catalog>();
     const auto count  = [&](std::string_view id) {
         return std::ranges::count_if(held, [&](const game::item& one) { return items.kind(one.kind).id == id; });
     };
@@ -2430,7 +2430,7 @@ struct butts : field {
             .model          = shaft,
             .position       = from,
             .velocity       = velocity,
-            .leaves         = world.system<game::item_system>().catalog().arrow_kind(),
+            .leaves         = world.resource<game::item_catalog>().arrow_kind(),
             .keep_in_ground = keep_in_ground,
             .keep_in_body   = keep_in_body,
         });
@@ -2552,7 +2552,7 @@ TEST_CASE("an arrow kept in a body falls out as a lying arrow when the body is g
     const auto fallen = place.lying();
     REQUIRE(fallen.size() == 1);
     CHECK(fallen.front().count == 1);
-    CHECK(place.world.system<game::item_system>().catalog().kind(fallen.front().kind).id == "arrows");
+    CHECK(place.world.resource<game::item_catalog>().kind(fallen.front().kind).id == "arrows");
 }
 
 // см. docs/ENGINE.md#снаряды
