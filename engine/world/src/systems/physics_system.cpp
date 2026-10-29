@@ -425,10 +425,11 @@ auto physics_system::drop_body_(
 auto physics_system::sync_bodies_() -> void {
     viewers_.clear();
     viewer_reach_.clear();
-    world_->registry().for_each<world_view_component>([&](entity, const world_view_component& view) {
-        viewers_.push_back(view.get_chunk_coord());
+    world_->registry().for_each<world_view_component>([&](entity ent, const world_view_component& view) {
+        const auto* placed = world_->registry().try_get<viewer_chunk_component>(ent);
+        viewers_.push_back(placed != nullptr ? placed->chunk_coord : vec3i{0, 0, 0});
         viewer_reach_.push_back(
-            std::min(simulation_columns, std::max(static_cast<int32>(view.get_view_distance()) - 1, 0))
+            std::min(simulation_columns, std::max(static_cast<int32>(view.view_distance) - 1, 0))
         );
     });
 

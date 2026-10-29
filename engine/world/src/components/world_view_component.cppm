@@ -8,34 +8,18 @@ import :spatial;
 
 export namespace vw::ecs {
 
-class animation_fsm_system;
-class animation_system;
-class hierarchy_system;
-class light_system;
-class model_system;
-class physics_system;
-class socket_system;
-class spatial_system;
-class transform_system;
 class world_grid_system;
 
 // см. docs/light-plan.md#пресеты-качества
 inline constexpr uint32 default_view_distance = 8;
 
 struct world_view_component final {
-    [[nodiscard]] auto get_chunk_coord() const -> vec3i {
-        return chunk_coord_;
-    }
+    uint32 view_distance = default_view_distance;
+};
 
-    [[nodiscard]] auto get_view_distance() const -> uint32 {
-        return view_distance_;
-    }
+struct viewer_chunk_component final {
+    using written_by = world_grid_system;
 
-private:
-    friend class world_grid_system;
-
-    vec3i chunk_coord_{0, 0, 0};
-    uint32 view_distance_{default_view_distance};
-    bool dirty_ = true;
+    vec3i chunk_coord{0, 0, 0};
 };
 }  // namespace vw::ecs

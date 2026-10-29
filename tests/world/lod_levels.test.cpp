@@ -138,7 +138,7 @@ TEST_CASE("a per-entity distance overrides the default", "[world][lod]") {
     const auto plain   = place(w, models, "plain", vec3f{base * 4.0F, 0.0F, 0.0F});
     const auto patient = place(w, models, "patient", vec3f{base * 4.0F, 0.0F, 0.0F});
 
-    lod.set_base_distance(patient, base * 4.0F);
+    w.edit<lod_component>(patient).base_distance = base * 4.0F;
 
     w.step();
 

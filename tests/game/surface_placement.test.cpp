@@ -47,7 +47,7 @@ auto start_streaming(ecs::world& w, job_system& jobs) -> void {
                             .with<ecs::transform_component>()
                             .with<ecs::world_view_component>()
                             .get_entity();
-    gs.modify_view(viewer).set_view_distance(2);
+    w.edit<ecs::world_view_component>(viewer).view_distance = 2;
 }
 
 auto tick_until_placed(ecs::world& w, ecs::entity ent) -> bool {

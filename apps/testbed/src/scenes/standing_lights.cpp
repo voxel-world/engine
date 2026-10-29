@@ -144,7 +144,6 @@ auto standing_lights_scene::drive_lights_(float32 delta_time) -> void {
 
     auto& world         = stand().world();
     auto& transform_sys = world.system<ecs::transform_system>();
-    auto& light_sys     = world.system<ecs::light_system>();
 
     const auto& lamp = stand().renderer().get_block_light_settings();
     const auto scale = static_cast<float32>(stand().world_units_per_voxel());
@@ -176,14 +175,11 @@ auto standing_lights_scene::drive_lights_(float32 delta_time) -> void {
 
         transform_sys.modify(lights_[i]).set_position({at_x * scale, y, at_z * scale});
 
-        light_sys.modify(lights_[i])
-            .set_color(vec3f{
-                lamp.color.x * lamp.intensity,
-                lamp.color.y * lamp.intensity,
-                lamp.color.z * lamp.intensity,
-            })
-            .set_intensity(14.0f / 15.0f)
-            .set_range(14.0f * round_reach * scale);
+        world.edit<ecs::light_component>(lights_[i]) = {
+            .color     = {lamp.color.x * lamp.intensity, lamp.color.y * lamp.intensity, lamp.color.z * lamp.intensity},
+            .intensity = 14.0f / 15.0f,
+            .range     = 14.0f * round_reach * scale,
+        };
     }
 }
 

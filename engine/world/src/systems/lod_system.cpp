@@ -10,7 +10,9 @@ namespace vw::ecs {
 lod_system::lod_system(
     world& w
 )
-    : world_{&w} {}
+    : world_{&w} {
+    w.registry().watch<lod_component>();
+}
 
 auto lod_system::set_default_base_distance(
     float32 distance
@@ -62,19 +64,6 @@ auto lod_system::set_forced_level(
 
 auto lod_system::get_forced_level() const -> int32 {
     return forced_level_;
-}
-
-auto lod_system::set_base_distance(
-    entity ent, float32 distance
-) -> void {
-    auto& reg = world_->registry();
-    if (!reg.has<lod_component>(ent)) {
-        return;
-    }
-
-    reg.get<lod_component>(ent).base_distance_ = std::max(distance, 0.0F);
-    any_override_                              = true;
-    settings_moved_                            = true;
 }
 
 auto lod_system::get_stats() const -> const lod_system_stats& {
@@ -137,6 +126,13 @@ auto lod_system::update(
     stats_.lowered = 0;
     stats_.pick_ms = 0.0F;
 
+    auto& reg = world_->registry();
+    if (!reg.requested<lod_component>().empty()) {
+        reg.clear_requested<lod_component>();
+        any_override_   = true;
+        settings_moved_ = true;
+    }
+
     const bool reaches = ladder_reaches_anything_();
     if (forced_level_ < 0 && !reaches && !any_override_) {
         stats_       = {};
@@ -155,7 +151,6 @@ auto lod_system::update(
 
     const auto started = std::chrono::steady_clock::now();
 
-    auto& reg       = world_->registry();
     const vec3f eye = viewer.value_or(vec3f{});
 
     changed_.clear();
@@ -165,7 +160,7 @@ auto lod_system::update(
                                entity ent, const lod_component& lc, model_component& mc,
                                const transform_component& tc
                            ) -> float32 {
-        const bool overridden = lc.base_distance_ > 0.0F;
+        const bool overridden = lc.base_distance > 0.0F;
         if (forced_level_ < 0 && !overridden && !reaches) {
             return unbounded;
         }
@@ -176,7 +171,7 @@ auto lod_system::update(
         const float32 distance = std::sqrt((dx * dx) + (dz * dz));
 
         const uint32 level = forced_level_ >= 0 ? static_cast<uint32>(forced_level_)
-            : overridden ? pick_level(distance, lc.base_distance_, mc.lod_level_)
+            : overridden ? pick_level(distance, lc.base_distance, mc.lod_level_)
                          : pick_level(distance, level_distance_, mc.lod_level_);
 
         if constexpr (whole) {
@@ -199,7 +194,7 @@ auto lod_system::update(
         if (!measured || forced_level_ >= 0) {
             return unbounded;
         }
-        const level_distances own = overridden ? geometric_ladder(lc.base_distance_) : level_distance_;
+        const level_distances own = overridden ? geometric_ladder(lc.base_distance) : level_distance_;
         constexpr auto top = static_cast<uint32>(asset::lod_level_count) - 1;
         const float32 up   = level < top && own[level + 1] > 0.0F ? own[level + 1] - distance : unbounded;
         const float32 down = level > 0 ? distance - (own[level] * hysteresis_release) : unbounded;

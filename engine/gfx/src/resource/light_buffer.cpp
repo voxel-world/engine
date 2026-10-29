@@ -64,7 +64,7 @@ auto light_buffer::update(
         entity, const light_component& light_comp, const transform_component& transform_comp
     ) {
         const vec3f pos       = transform_comp.get_shown_position();
-        const float32 range   = light_comp.get_range();
+        const float32 range   = light_comp.range;
 
         const spatial::aabb reach{
             .min = vec3f{pos.x - range, pos.y - range, pos.z - range},
@@ -75,12 +75,12 @@ auto light_buffer::update(
             return;
         }
 
-        const vec3f& col = light_comp.get_color();
+        const vec3f& col = light_comp.color;
 
         point_lights_data.push_back(point_light_data{
             .position  = vec4f(pos.x, pos.y, pos.z, 0.0f),
             .color     = vec4f(col.x, col.y, col.z, 0.0f),
-            .intensity = light_comp.get_intensity(),
+            .intensity = light_comp.intensity,
             .range     = range,
         });
     });

@@ -519,6 +519,16 @@ auto world_grid_system::unload_inactive_columns_(
     }
 }
 
+template <typename C>
+    requires std::same_as<C, world_view_component>
+auto world_grid_system::on_remove(
+    entity e
+) -> void {
+    world_->registry().remove<viewer_chunk_component>(e);
+}
+
+template void world_grid_system::on_remove<world_view_component>(entity);
+
 auto world_grid_system::process_dirty_entity_(
     entity ent
 ) -> bool {
@@ -528,7 +538,7 @@ auto world_grid_system::process_dirty_entity_(
         return false;
     }
 
-    auto& wv       = reg.get<world_view_component>(ent);
+    const auto& wv = reg.get<world_view_component>(ent);
     const auto& tc = reg.get<transform_component>(ent);
     auto pos       = tc.get_position();
 
@@ -538,41 +548,19 @@ auto world_grid_system::process_dirty_entity_(
         static_cast<int32>(pos.z)
     });
 
-    const bool changed = wv.dirty_ || wv.chunk_coord_.x != new_chunk_coord.x ||
-        wv.chunk_coord_.z != new_chunk_coord.z;
-    wv.chunk_coord_ = new_chunk_coord;
-    wv.dirty_       = false;
-
-    columns_.camera_column = {new_chunk_coord.x, new_chunk_coord.z};
-    columns_.draw_distance = static_cast<int32>(wv.get_view_distance());
-
-    return changed;
-}
-
-world_grid_system::view_modifier::view_modifier(
-    world_grid_system* system, entity ent
-)
-    : system_(system), entity_(ent) {}
-
-auto world_grid_system::modify_view(
-    entity ent
-) -> view_modifier {
-    return view_modifier(this, ent);
-}
-
-auto world_grid_system::view_modifier::set_view_distance(
-    uint32 distance
-) -> view_modifier& {
-    auto& reg = system_->world_->registry();
-    if (!reg.has<world_view_component>(entity_)) {
-        return *this;
+    auto* placed       = reg.try_get<viewer_chunk_component>(ent);
+    const bool changed = placed == nullptr || placed->chunk_coord.x != new_chunk_coord.x ||
+        placed->chunk_coord.z != new_chunk_coord.z;
+    if (placed == nullptr) {
+        reg.add(ent, viewer_chunk_component{.chunk_coord = new_chunk_coord});
+    } else {
+        placed->chunk_coord = new_chunk_coord;
     }
 
-    auto& wv          = reg.get<world_view_component>(entity_);
-    wv.view_distance_ = distance;
-    reg.request_change<world_view_component>(entity_);
+    columns_.camera_column = {new_chunk_coord.x, new_chunk_coord.z};
+    columns_.draw_distance = static_cast<int32>(wv.view_distance);
 
-    return *this;
+    return changed;
 }
 
 auto world_grid_system::rebuild_pending_requests_(

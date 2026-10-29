@@ -39,7 +39,7 @@ auto blob_buffer::update(
     ) {
         vec3f pos = transform.get_shown_position();
 
-        float32 height = blob.get_fall();
+        float32 height = blob.fall;
 
         if (world.has<spatial_component>(ent)) {
             const auto& bounds = world.get<spatial_component>(ent).get_bounds();
@@ -51,8 +51,8 @@ auto blob_buffer::update(
             }
         }
 
-        const float32 fall   = std::max(blob.get_fall(), 0.001F);
-        const float32 radius = blob.get_radius();
+        const float32 fall   = std::max(blob.fall, 0.001F);
+        const float32 radius = blob.radius;
         const float32 reach  = fall * blob_reach_falls;
 
         const float32 top    = pos.y + (height * 0.5F);
@@ -60,7 +60,7 @@ auto blob_buffer::update(
 
         blobs_.push_back(blob_data{
             .position_radius = vec4f{pos.x, pos.y, pos.z, radius},
-            .params          = vec4f{fall, blob.get_strength(), height, reach},
+            .params          = vec4f{fall, blob.strength, height, reach},
             .cull_a          = vec4f{pos.x, top, pos.z, radius},
             .cull_b          = vec4f{pos.x, bottom, pos.z, 0.0F},
         });

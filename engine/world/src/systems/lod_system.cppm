@@ -59,7 +59,6 @@ public:
     auto set_forced_level(int32 level) -> void;
     [[nodiscard]] auto get_forced_level() const -> int32;
 
-    auto set_base_distance(entity ent, float32 distance) -> void;
 
     [[nodiscard]] auto get_stats() const -> const lod_system_stats&;
 

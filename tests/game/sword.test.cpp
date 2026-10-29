@@ -53,7 +53,6 @@ struct fencer {
         start_streaming_();
 
         player = world.system<game::fighter_system>().spawn();
-        world.system<ecs::world_grid_system>().modify_view(player).set_view_distance(2);
         world.system<game::control_system>().control_locally(player);
         world.system<game::surface_placement_system>().place(player, {40.0F, 24.0F}, 1.0F);
 
@@ -174,7 +173,7 @@ private:
                                 .with<ecs::transform_component>()
                                 .with<ecs::world_view_component>()
                                 .get_entity();
-        grid.modify_view(viewer).set_view_distance(2);
+        world.edit<ecs::world_view_component>(viewer).view_distance = 2;
     }
 };
 

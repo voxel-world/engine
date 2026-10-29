@@ -29,7 +29,7 @@ public:
         install(shallow_params());
 
         viewer_ = w.create().with<transform_component>().with<world_view_component>().get_entity();
-        w.system<world_grid_system>().modify_view(viewer_).set_view_distance(view_distance);
+        w.edit<world_view_component>(viewer_).view_distance = view_distance;
 
         settle();
     }
@@ -573,7 +573,7 @@ TEST_CASE("a column is placed once its four side neighbours are in, whatever the
 
     const entity viewer =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
-    gs.modify_view(viewer).set_view_distance(view_distance);
+    w.edit<world_view_component>(viewer).view_distance = view_distance;
 
     const vec2i corner{view_distance, view_distance};
     for (int32 frame = 0; frame < 4000 && !gs.grid()->has_column(corner); ++frame) {
@@ -615,7 +615,7 @@ TEST_CASE("an edit beside a column placed over several frames reaches its seam",
 
     const entity viewer =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
-    gs.modify_view(viewer).set_view_distance(view_distance);
+    w.edit<world_view_component>(viewer).view_distance = view_distance;
 
     const auto settled_apart = [&] {
         return gs.grid()->has_column({0, 0}) && gs.grid()->has_column({1, 1}) &&
@@ -684,7 +684,7 @@ TEST_CASE("columns are placed from the viewer outwards", "[world][grid]") {
 
     const entity viewer =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
-    gs.modify_view(viewer).set_view_distance(wide_view);
+    w.edit<world_view_component>(viewer).view_distance = wide_view;
 
     std::unordered_map<vec2i, int32> placed_at;
     uint32 backlog = 0;

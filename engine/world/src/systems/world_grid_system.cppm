@@ -39,7 +39,7 @@ struct world_grid_system_stats {
 class world_grid_system {
 public:
     static constexpr std::string_view system_name = "world_grid";
-    using observed_components = component_list<fixture_component>;
+    using observed_components = component_list<fixture_component, world_view_component>;
 
     explicit world_grid_system(world& w);
     ~world_grid_system();
@@ -70,22 +70,14 @@ public:
         }
     }
 
+    template <typename C>
+        requires std::same_as<C, world_view_component>
+    auto on_remove(entity e) -> void;
+
     [[nodiscard]] auto get_stats() const -> const world_grid_system_stats&;
     [[nodiscard]] auto get_loader_stats() const -> column_gen_stats;
 
-    class view_modifier {
-    public:
-        auto set_view_distance(uint32 distance) -> view_modifier&;
 
-    private:
-        friend class world_grid_system;
-        view_modifier(world_grid_system* system, entity ent);
-
-        world_grid_system* system_;
-        entity entity_;
-    };
-
-    auto modify_view(entity ent) -> view_modifier;
 
 private:
     static constexpr int32 apron_columns = 1;

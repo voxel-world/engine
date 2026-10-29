@@ -161,7 +161,7 @@ auto lay_flat_ground(yard& place) -> void {
                             .with<ecs::transform_component>()
                             .with<ecs::world_view_component>()
                             .get_entity();
-    grid.modify_view(viewer).set_view_distance(2);
+    place.world.edit<ecs::world_view_component>(viewer).view_distance = 2;
 }
 
 struct field : yard {

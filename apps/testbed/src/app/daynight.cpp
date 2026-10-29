@@ -49,15 +49,11 @@ auto testbed_app::tick_torch_(const vec3f& at) -> void {
     const auto& lamp = get_engine().get_renderer().get_block_light_settings();
     const auto scale = static_cast<float32>(generator_params_.world_units_per_voxel);
 
-    world.system<ecs::light_system>()
-        .modify(torch_)
-        .set_color(vec3f{
-            lamp.color.x * lamp.intensity,
-            lamp.color.y * lamp.intensity,
-            lamp.color.z * lamp.intensity,
-        })
-        .set_intensity(14.0f / 15.0f)
-        .set_range(14.0f * round_reach * scale);
+    world.edit<ecs::light_component>(torch_) = {
+        .color     = {lamp.color.x * lamp.intensity, lamp.color.y * lamp.intensity, lamp.color.z * lamp.intensity},
+        .intensity = 14.0f / 15.0f,
+        .range     = 14.0f * round_reach * scale,
+    };
 }
 
 }  // namespace vw::testbed

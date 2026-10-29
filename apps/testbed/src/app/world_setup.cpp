@@ -22,9 +22,7 @@ auto testbed_app::setup_world_grid() -> void {
         .with<ecs::world_view_component>()
         .get_entity();
 
-    world.system<ecs::world_grid_system>().modify_view(viewer_).set_view_distance(
-        static_cast<int32>(view_distance_)
-    );
+    world.edit<ecs::world_view_component>(viewer_).view_distance = view_distance_;
 }
 
 auto testbed_app::rebuild_terrain(

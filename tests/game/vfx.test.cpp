@@ -522,7 +522,7 @@ TEST_CASE("the shadow under a fighter goes with the body and comes back with it"
     REQUIRE(reactions.revive(fight.bones));
     effects.update(1.0F / 60.0F);
     REQUIRE(fight.world.has<ecs::blob_shadow_component>(fight.bones));
-    CHECK(fight.world.get<ecs::blob_shadow_component>(fight.bones).get_radius() == 10.0F);
+    CHECK(fight.world.get<ecs::blob_shadow_component>(fight.bones).radius == 10.0F);
 }
 
 // см. docs/ENGINE.md#сила-класса
