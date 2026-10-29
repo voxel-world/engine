@@ -55,6 +55,7 @@ target_sources(vw_game
             src/hud/views.cppm
             src/hud/draw.cppm
             src/hud/menus.cppm
+            src/hud/screens.cppm
             src/hud/hud.cppm
     PRIVATE
         src/game.cpp
@@ -103,6 +104,7 @@ target_sources(vw_game
         src/hud/views.cpp
         src/hud/draw.cpp
         src/hud/menus.cpp
+        src/hud/screens.cpp
         src/hud/inventory.cpp
         src/hud/pickup.cpp
         src/camera/camera.cpp

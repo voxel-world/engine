@@ -63,14 +63,6 @@ auto setup_world_grid(gfx::engine& engine) -> world_setup_result;
 
 export namespace vw::arena {
 
-enum class overlay_kind : uint8 {
-    none,
-    menu,
-    death,
-    inventory,
-    class_choice,
-};
-
 class arena_app final : public gfx::app {
 public:
     explicit arena_app(gfx::engine& eng);
@@ -92,10 +84,11 @@ private:
     auto load_interface_() -> void;
     auto draw_interface_() -> void;
     auto load_words_() -> void;
-    auto show_overlay_(overlay_kind wanted) -> void;
-    auto draw_overlay_() -> void;
-    auto respawn_player_() -> void;
-    auto start_as_(game::class_kind chosen) -> void;
+    auto open_screen_(std::unique_ptr<game::screen> shown, bool alone = false) -> void;
+    auto close_screens_() -> void;
+    auto screens_changed_(bool was_open) -> void;
+    auto draw_screens_() -> void;
+    auto start_ground_() -> void;
     auto place_props_() -> void;
     auto place_chest_() -> void;
     auto show_interface_() -> void;
@@ -124,29 +117,22 @@ private:
     std::vector<game::showcase_shape> ui_shapes_;
     std::vector<game::showcase_piece> ui_pieces_;
     float32 ui_spin_degrees_ = 0.0f;
-    game::showcase_shape ui_doll_;
-    vec3f ui_doll_centre_{0.0f, 0.0f, 0.0f};
-    float32 ui_doll_radius_ = 0.0f;
     std::vector<game::creature_mark> ui_marks_;
     game::hud_memory ui_memory_;
-    ui::menu ui_buttons_;
     vec2f ui_pointer_{0.0f, 0.0f};
     bool ui_pointer_moved_ = false;
     bool ui_pointer_held_  = false;
     bool ui_alt_click_     = false;
     int32 ui_step_         = 0;
     bool ui_accept_        = false;
-    overlay_kind overlay_  = overlay_kind::none;
-    bool captured_before_overlay_ = false;
-    float32 dead_seconds_  = 0.0f;
+    game::screen_stack screens_;
+    game::screen_hooks screen_hooks_;
+    bool captured_before_screens_ = false;
+    bool was_dead_         = false;
+    bool started_          = false;
+    float32 frame_seconds_ = 0.0f;
     uint32 drops_thrown_   = 0;
-    ui::menu ui_slots_;
-    std::string_view ui_refusal_;
-    float32 ui_refusal_left_ = 0.0f;
-    bool ui_stats_open_      = false;
-    std::size_t ui_stats_first_ = 0;
     float32 ui_wheel_        = 0.0f;
-    ecs::entity ui_chest_;
     ecs::tick_event_cursor chest_cursor_;
     ecs::entity chest_;
     ecs::entity chest_lid_;
@@ -157,7 +143,6 @@ private:
     uint64 ui_glyphs_shown_ = 0;
     ui::text_table ui_words_;
     game::hud_keys ui_keys_;
-    std::vector<std::string_view> class_words_;
     bool ui_in_russian_ = true;
 };
 

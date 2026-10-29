@@ -564,3 +564,55 @@ TEST_CASE("the panel keys are the bound inputs, named by the lines or in capital
     CHECK(game::bound_input(moved, game::input_action::ability_class).empty());
     CHECK(game::bound_input(moved, game::input_action::attack) == "mouse_left");
 }
+
+namespace {
+
+class counted_screen final : public game::screen {
+public:
+    counted_screen(std::string_view named, uint32& closings)
+        : named_{named}, closings_{&closings} {}
+
+    [[nodiscard]] auto show(game::screen_context&) -> bool override {
+        return true;
+    }
+
+    auto closed(ecs::world&) -> void override {
+        ++*closings_;
+    }
+
+    [[nodiscard]] auto name() const -> std::string_view override {
+        return named_;
+    }
+
+private:
+    std::string_view named_;
+    uint32* closings_;
+};
+
+}  // namespace
+
+// см. docs/ui.md#экраны
+TEST_CASE("the screen stack shows its top and closes each screen it lets go of", "[game][hud][screens]") {
+    ecs::world world;
+    game::screen_stack screens;
+    uint32 closings = 0;
+    REQUIRE_FALSE(screens.is_open());
+    REQUIRE(screens.top() == nullptr);
+
+    screens.push(std::make_unique<counted_screen>("menu", closings));
+    screens.push(std::make_unique<counted_screen>("inventory", closings));
+    CHECK(screens.is_open());
+    CHECK(screens.shows("inventory"));
+    CHECK_FALSE(screens.shows("menu"));
+
+    screens.pop(world);
+    CHECK(closings == 1);
+    CHECK(screens.shows("menu"));
+
+    screens.push(std::make_unique<counted_screen>("death", closings));
+    screens.clear(world);
+    CHECK(closings == 3);
+    CHECK_FALSE(screens.is_open());
+    screens.pop(world);
+    CHECK(closings == 3);
+}
