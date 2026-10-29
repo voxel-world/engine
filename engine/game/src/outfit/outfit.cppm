@@ -113,7 +113,7 @@ public:
     static constexpr std::string_view system_name = "outfit";
     using outcome = std::expected<void, wear_refusal>;
 
-    outfit_system(ecs::world& w, item_catalog catalog);
+    explicit outfit_system(ecs::world& w);
 
     auto update(float32 delta_time) -> void;
 
@@ -138,10 +138,6 @@ public:
     auto dress_as(ecs::entity fighter, class_kind cls) -> void;
     auto refresh(ecs::entity fighter) -> void;
 
-    [[nodiscard]] auto catalog() const -> const item_catalog& {
-        return catalog_;
-    }
-
 private:
     auto show_(ecs::entity fighter, outfit_component& outfit) -> void;
     [[nodiscard]] auto slots_with_(const std::optional<item>& pack) const -> std::size_t;
@@ -149,6 +145,7 @@ private:
     auto top_up_pockets_(outfit_component& outfit, const item& given) const -> uint32;
     auto give_to_bag_(ecs::entity fighter, const item& given, std::optional<std::size_t> into) -> uint32;
     [[nodiscard]] auto gear_of_(class_kind cls) const -> const class_gear&;
+    [[nodiscard]] auto items_() const -> const item_catalog&;
 
     struct pocket_press final {
         ecs::entity fighter;
@@ -156,7 +153,6 @@ private:
     };
 
     ecs::world* world_;
-    item_catalog catalog_;
     std::vector<pocket_press> pressed_;
 };
 

@@ -223,10 +223,11 @@ auto bow_moves_system::arrows_left(
     ecs::entity fighter
 ) const -> std::optional<uint32> {
     const auto* outfit = world_->try_system<outfit_system>();
-    if (outfit == nullptr || !world_->has<inventory_component>(fighter)) {
+    const auto* items  = world_->try_system<item_system>();
+    if (outfit == nullptr || items == nullptr || !world_->has<inventory_component>(fighter)) {
         return std::nullopt;
     }
-    const auto kind = outfit->catalog().arrow_kind();
+    const auto kind = items->catalog().arrow_kind();
     if (!kind) {
         return std::nullopt;
     }
@@ -250,14 +251,14 @@ auto bow_moves_system::take_arrows_(
     const uint32 taken = std::min(*left, wanted);
     if (taken > 0) {
         auto& outfit = world_->system<outfit_system>();
-        static_cast<void>(outfit.spend(fighter, *outfit.catalog().arrow_kind(), taken));
+        static_cast<void>(outfit.spend(fighter, *world_->system<item_system>().catalog().arrow_kind(), taken));
     }
     return taken;
 }
 
 auto bow_moves_system::arrow_left_behind_() const -> std::optional<uint32> {
-    const auto* outfit = world_->try_system<outfit_system>();
-    return outfit != nullptr ? outfit->catalog().arrow_kind() : std::nullopt;
+    const auto* items = world_->try_system<item_system>();
+    return items != nullptr ? items->catalog().arrow_kind() : std::nullopt;
 }
 
 auto bow_moves_system::run_dry_(

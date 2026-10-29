@@ -67,7 +67,7 @@ auto drop_system::update(float32 delta_time) -> void {
 
 // см. docs/ENGINE.md#подбор-проходом
 auto drop_system::gather_arrows_(float32 delta_time) -> void {
-    const item_catalog& items          = world_->system<outfit_system>().catalog();
+    const item_catalog& items          = world_->system<item_system>().catalog();
     const class_catalog& classes       = world_->system<fighter_system>().classes();
     const std::optional<uint32> arrow = items.arrow_kind();
     gatherers_.clear();
@@ -153,7 +153,7 @@ auto drop_system::spill_broken_chests_() -> void {
 
 // см. docs/ENGINE.md#стрела-остаётся
 auto drop_system::pick_up_kept_arrows_() -> void {
-    const item_catalog& items = world_->system<outfit_system>().catalog();
+    const item_catalog& items = world_->system<item_system>().catalog();
     for (const projectile_kept& one : world_->tick_events<projectile_kept>(kept_cursor_)) {
         if (one.kind >= items.kinds().size()) {
             continue;
@@ -290,7 +290,7 @@ auto drop_system::roll_(
     const auto* cls = receiver.is_valid() ? world_->try_get<class_component>(receiver) : nullptr;
     looted_.clear();
     loot_.roll(
-        source, world_->system<outfit_system>().catalog(),
+        source, world_->system<item_system>().catalog(),
         world_->system<fighter_system>().classes().get(cls != nullptr ? cls->get_kind() : class_kind::none),
         world_->system<dice_system>().dice_for(dice_stream::loot), looted_
     );
@@ -398,7 +398,7 @@ auto drop_system::show_lid_(
 auto drop_system::room_in_(
     const chest_component& chest, const item& thing
 ) const -> uint32 {
-    const uint32 limit = std::max(world_->system<outfit_system>().catalog().kind(thing.kind).stack, 1U);
+    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(thing.kind).stack, 1U);
     uint32 room        = 0;
     for (const auto& one : chest.contents_) {
         if (!one) {
@@ -413,7 +413,7 @@ auto drop_system::room_in_(
 auto drop_system::put_(
     chest_component& chest, const item& thing, std::optional<std::size_t> into
 ) -> uint32 {
-    const uint32 limit = std::max(world_->system<outfit_system>().catalog().kind(thing.kind).stack, 1U);
+    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(thing.kind).stack, 1U);
     uint32 left        = thing.count;
     const auto pour    = [&](std::optional<item>& slot) {
         if (left == 0) {
@@ -512,7 +512,7 @@ auto drop_system::shift(
     }
     auto& source       = held->contents_[from];
     auto& target       = held->contents_[to];
-    const uint32 limit = std::max(world_->system<outfit_system>().catalog().kind(source->kind).stack, 1U);
+    const uint32 limit = std::max(world_->system<item_system>().catalog().kind(source->kind).stack, 1U);
     if (target && limit > 1 && target->kind == source->kind && target->count < limit) {
         const uint32 moved = std::min(limit - target->count, source->count);
         target->count += moved;
@@ -557,7 +557,7 @@ auto drop_system::drop(
     if (thing.count == 0) {
         return ecs::invalid_entity;
     }
-    const item_template& kind = world_->system<outfit_system>().catalog().kind(thing.kind);
+    const item_template& kind = world_->system<item_system>().catalog().kind(thing.kind);
     const bool held           = kind.slot == item_slot::weapon || kind.slot == item_slot::offhand;
     std::string_view prefab   = tuning_.fallback_prefab;
     if (held) {

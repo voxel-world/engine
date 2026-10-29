@@ -252,7 +252,7 @@ auto read_inventory(
     if (outfit == nullptr || bag == nullptr) {
         return made;
     }
-    const item_catalog& items = w.system<outfit_system>().catalog();
+    const item_catalog& items = w.system<item_system>().catalog();
     const auto entry = [&](const std::optional<item>& held) {
         return held ? item_entry{.kind = &items.kind(held->kind), .made = *held} : item_entry{};
     };
@@ -353,7 +353,7 @@ auto apply_inventory_choice(
         const auto* bag   = w.try_get<inventory_component>(fighter);
         const auto& there = bag != nullptr && from.index < bag->get_bag().size() ? bag->get_bag()[from.index]
                                                                                 : std::optional<item>{};
-        if (!there || outfit.catalog().kind(there->kind).slot != slot_of(to)) {
+        if (!there || w.system<item_system>().catalog().kind(there->kind).slot != slot_of(to)) {
             return std::unexpected{wear_refusal::not_worn};
         }
         return outfit.wear(fighter, from.index);

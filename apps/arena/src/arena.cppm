@@ -81,7 +81,7 @@ public:
 
 private:
     auto handle_key_press(plat::keyboard::keys key) -> void;
-    auto load_assets() -> void;
+    auto load_assets() -> game::item_catalog;
     auto load_input_bindings_() -> void;
     auto forward_input_() -> void;
     auto set_mouse_captured_(bool captured) -> void;
@@ -155,7 +155,6 @@ private:
     ecs::tick_event_cursor chest_cursor_;
     ecs::entity chest_;
     ecs::entity chest_lid_;
-    game::item_catalog items_;
     bool props_placed_     = false;
     std::unique_ptr<ui::font> ui_font_;
     std::optional<ui::glyph_sheet> ui_glyphs_;

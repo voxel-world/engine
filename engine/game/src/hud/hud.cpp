@@ -153,7 +153,7 @@ auto read_combat_panel(
     }
 
     if (const auto* outfit = w.try_get<outfit_component>(fighter)) {
-        const item_catalog& items = w.system<outfit_system>().catalog();
+        const item_catalog& items = w.system<item_system>().catalog();
         made.pockets_open         = outfit->get_open_pockets();
         for (std::size_t index = 0; index < outfit_component::pocket_count; ++index) {
             if (const auto& held = outfit->get_pocket(index)) {

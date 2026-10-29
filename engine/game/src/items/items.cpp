@@ -522,6 +522,15 @@ auto item_catalog::parse(
     return made;
 }
 
+item_system::item_system(
+    ecs::world&, item_catalog catalog
+)
+    : catalog_{std::move(catalog)} {}
+
+auto item_system::update(
+    float32
+) -> void {}
+
 auto item_catalog::load(
     const std::filesystem::path& file
 ) -> std::expected<item_catalog, std::string> {

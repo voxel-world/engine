@@ -35,7 +35,7 @@ auto read_pickup_hint(
         return hint;
     }
     const auto& outfit = w.system<outfit_system>();
-    hint.thing         = {.kind = &outfit.catalog().kind(lying->get_thing().kind), .made = lying->get_thing()};
+    hint.thing         = {.kind = &w.system<item_system>().catalog().kind(lying->get_thing().kind), .made = lying->get_thing()};
     hint.fits          = outfit.room_for(viewer, lying->get_thing()) > 0;
     hint.shown         = true;
     if (const auto* own = w.try_get<class_component>(viewer)) {

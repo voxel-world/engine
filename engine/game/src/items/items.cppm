@@ -3,6 +3,7 @@ export module vw.game:items;
 import std;
 
 import vw.core;
+import vw.ecs;
 import :dice;
 import :equipment;
 
@@ -181,6 +182,22 @@ private:
     item_rules rules_;
     character_rules character_;
     std::optional<uint32> arrow_kind_;
+};
+
+class item_system final {
+public:
+    static constexpr std::string_view system_name = "items";
+
+    item_system(ecs::world& w, item_catalog catalog);
+
+    auto update(float32 delta_time) -> void;
+
+    [[nodiscard]] auto catalog() const -> const item_catalog& {
+        return catalog_;
+    }
+
+private:
+    item_catalog catalog_;
 };
 
 [[nodiscard]] auto name_of(item_slot slot) -> std::string_view;

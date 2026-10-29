@@ -33,7 +33,8 @@ auto install_systems(
     world.add_system<locomotion_system>(ecs::tick_stage::before_engine);
     world.add_system<equipment_system>(ecs::tick_stage::before_engine, assets);
     world.add_system<fighter_system>(ecs::tick_stage::before_engine, std::move(classes));
-    world.add_system<outfit_system>(ecs::tick_stage::before_engine, std::move(items));
+    world.add_system<item_system>(ecs::tick_stage::before_engine, std::move(items));
+    world.add_system<outfit_system>(ecs::tick_stage::before_engine);
     world.add_system<interaction_system>(ecs::tick_stage::before_engine);
     world.add_system<drop_system>(ecs::tick_stage::before_engine, assets, std::move(loot));
     world.add_system<body_push_system>(ecs::tick_stage::after_engine);

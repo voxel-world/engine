@@ -79,14 +79,15 @@ struct archer {
 
     [[nodiscard]] auto arrows() -> uint32 {
         auto& outfit = world.system<game::outfit_system>();
-        return outfit.count_of(player, *outfit.catalog().arrow_kind());
+        return outfit.count_of(player, *world.system<game::item_system>().catalog().arrow_kind());
     }
 
     auto keep_arrows(uint32 count) -> void {
         auto& outfit = world.system<game::outfit_system>();
-        const uint32 kind = *outfit.catalog().arrow_kind();
+        const auto& items = world.system<game::item_system>().catalog();
+        const uint32 kind = *items.arrow_kind();
         if (arrows() < count) {
-            game::item more = outfit.catalog().plain(kind);
+            game::item more = items.plain(kind);
             more.count      = count - arrows();
             REQUIRE(outfit.give(player, more) == more.count);
             return;

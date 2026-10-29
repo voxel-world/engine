@@ -60,7 +60,7 @@ auto lay_backpacks(ecs::world& world, ecs::entity player) -> void {
     if (feet == nullptr) {
         return;
     }
-    const game::item_catalog& catalog = world.system<game::outfit_system>().catalog();
+    const game::item_catalog& catalog = world.system<game::item_system>().catalog();
     const vec3f ahead  = math::rotation_matrix(feet->get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
     const vec3f aside{ahead.z, 0.0f, -ahead.x};
     float32 offset = 0.0f;
@@ -75,8 +75,9 @@ auto lay_backpacks(ecs::world& world, ecs::entity player) -> void {
 }
 
 auto render_arrow_count(ecs::world& world, ecs::entity player) -> void {
-    auto& outfit    = world.system<game::outfit_system>();
-    const auto kind = outfit.catalog().arrow_kind();
+    auto& outfit       = world.system<game::outfit_system>();
+    const auto& items  = world.system<game::item_system>().catalog();
+    const auto kind    = items.arrow_kind();
     if (!kind || !world.has<game::inventory_component>(player)) {
         return;
     }
@@ -89,7 +90,7 @@ auto render_arrow_count(ecs::world& world, ecs::entity player) -> void {
         static_cast<void>(outfit.spend(player, *kind, static_cast<uint32>(held - wanted)));
         return;
     }
-    game::item more = outfit.catalog().plain(*kind);
+    game::item more = items.plain(*kind);
     more.count      = static_cast<uint32>(wanted - held);
     static_cast<void>(outfit.give(player, more));
 }

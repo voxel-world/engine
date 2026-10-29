@@ -72,7 +72,7 @@ arena_app::arena_app(
     day_night_.set_day_length_seconds(day_length_seconds);
     day_night_.apply(get_engine().get_renderer());
 
-    load_assets();
+    auto items = load_assets();
 
     auto& world = get_engine().get_world();
     auto effects = game::vfx_catalog::load("assets/data/vfx.json", world.voxel_types());
@@ -83,12 +83,12 @@ arena_app::arena_app(
     if (!classes) {
         log::warn("the class catalog is refused: {}", classes.error());
     }
-    auto loot = game::loot_catalog::load("assets/data/loot.json", items_, classes ? *classes : game::class_catalog{});
+    auto loot = game::loot_catalog::load("assets/data/loot.json", items, classes ? *classes : game::class_catalog{});
     if (!loot) {
         log::warn("the loot rules are refused: {}", loot.error());
     }
     game::install_systems(
-        world, assets_, items_, effects ? std::move(*effects) : game::vfx_catalog{},
+        world, assets_, std::move(items), effects ? std::move(*effects) : game::vfx_catalog{},
         loot ? std::move(*loot) : game::loot_catalog{}, classes ? std::move(*classes) : game::class_catalog{}
     );
     world.system<game::dice_system>().set_seed(arena_seed);
@@ -333,7 +333,8 @@ auto arena_app::refill_quivers_() -> void {
     auto& world       = get_engine().get_world();
     auto& outfit      = world.system<game::outfit_system>();
     const auto& bows  = world.system<game::bow_moves_system>();
-    const auto arrows = outfit.catalog().arrow_kind();
+    const auto& items = world.system<game::item_system>().catalog();
+    const auto arrows = items.arrow_kind();
     if (!arrows) {
         return;
     }
@@ -342,8 +343,8 @@ auto arena_app::refill_quivers_() -> void {
         if (world.get<game::body_status_component>(ally).is_dead() || !left || *left > 0) {
             continue;
         }
-        game::item quiver = outfit.catalog().plain(*arrows);
-        quiver.count      = std::max(outfit.catalog().kind(*arrows).stack, 1U);
+        game::item quiver = items.plain(*arrows);
+        quiver.count      = std::max(items.kind(*arrows).stack, 1U);
         static_cast<void>(outfit.give(ally, quiver));
     }
 }
@@ -857,19 +858,19 @@ auto arena_app::render(
     render_debug_hud(get_engine(), skeletons_, show_colliders_, mouse_captured_, ground_->built_share());
 }
 
-auto arena_app::load_assets() -> void {
+auto arena_app::load_assets() -> game::item_catalog {
     assets_.load_prefab("p_humanoid", asset::asset_ref{"prefabs/p_humanoid.vox"});
     assets_.load_prefab("p_skeleton", asset::asset_ref{"prefabs/p_skeleton.vox"});
     assets_.load_prefab("p_sword", asset::asset_ref{"prefabs/p_sword.vox"});
     assets_.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
     assets_.load_prefab("p_bow", asset::asset_ref{"prefabs/p_bow.vox"});
     assets_.load_prefab("p_arrow", asset::asset_ref{"prefabs/p_arrow.vox"});
-    if (auto items = game::item_catalog::load("assets/data/items.json")) {
-        items_ = std::move(*items);
-    } else {
-        log::warn("the item catalog is refused: {}", items.error());
+    auto loaded = game::item_catalog::load("assets/data/items.json");
+    if (!loaded) {
+        log::warn("the item catalog is refused: {}", loaded.error());
     }
-    for (const game::item_template& kind : items_.kinds()) {
+    game::item_catalog items = loaded ? std::move(*loaded) : game::item_catalog{};
+    for (const game::item_template& kind : items.kinds()) {
         for (const std::string& piece : kind.prefabs) {
             assets_.load_prefab(piece, asset::asset_ref{std::format("prefabs/{}.vox", piece)});
         }
@@ -878,9 +879,10 @@ auto arena_app::load_assets() -> void {
         assets_.load_prefab(std::string{prop.prefab}, asset::asset_ref{std::format("prefabs/{}.vox", prop.prefab)});
     }
     ui_shapes_.clear();
-    for (const game::item_template& kind : items_.kinds()) {
+    for (const game::item_template& kind : items.kinds()) {
         ui_shapes_.push_back(game::shape_showcase(assets_, kind.showcase));
     }
+    return items;
 }
 
 // см. docs/ENGINE.md#первый-тир-снаряжения
@@ -992,7 +994,7 @@ auto arena_app::handle_key_press(
             break;
         case plat::keyboard::keys::F5:
             if (is_player_placed_()) {
-                const auto& items = world.system<game::outfit_system>().catalog();
+                const auto& items = world.system<game::item_system>().catalog();
                 const auto& feet  = world.get<ecs::transform_component>(player_);
                 const vec3f ahead = math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
                 const auto rolled = [&] {
