@@ -1,16 +1,19 @@
 # Voxel World
 
 Воксельный движок на C++23/Vulkan. Движок + ECS + приложение Sculptor (редактор
-вокселей). Описание движка — `docs/ENGINE.md`. Дизайн игры, производство и план шагов —
-хранилище Obsidian «Voxel World» вне репозитория: роадмап — `50 Производство/02 Роадмап MVP.md`, шаги —
+вокселей). Указатель технической документации — `docs/README.md`, описание движка —
+`docs/ENGINE.md`. Техническая документация, планы и решения — в `docs/`.
+Геймдизайн и планы игры — в хранилище Obsidian «Voxel World» вне репозитория:
+роадмап — `50 Производство/02 Роадмап MVP.md`, шаги —
 `50 Производство/06 Шаги/`.
-Подсистемы подробно: `docs/lighting.md` (свет), `docs/rendering.md` (рендер),
-`docs/world.md` (мировая сетка), `docs/ui.md` (интерфейс игры). Что уже оптимизировано, что нет и что станет
-дорого при росте — `docs/optimization.md`. Управление редактором по MCP —
-`docs/mcp.md`. Идущий план пересмотра света, свойств вокселя и отсева —
-`docs/light-plan.md`. План единой физики (вещи, существа, частицы, мебель в
-сетке, зоны вокруг игроков) — `docs/physics-plan.md`. Что проверить руками после
-коммитов без ручной проверки — `docs/manual-checks.md` (черновик).
+Подсистемы подробно: `docs/architecture/lighting.md` (свет),
+`docs/architecture/rendering.md` (рендер), `docs/architecture/world.md` (мировая
+сетка), `docs/architecture/ui.md` (интерфейс игры). Что оптимизировано и что
+станет дорого при росте — `docs/optimization.md`. Управление редактором по MCP —
+`docs/tools/sculptor-mcp.md`. План света и отсева — `docs/plans/lighting.md`;
+устройство физики — `docs/architecture/physics/implementation.md`, оставшиеся
+задачи — `docs/plans/physics-followups.md`. Ручная проверка изменений —
+`docs/work/manual-checks.md`.
 
 ## Architecture
 
@@ -30,7 +33,8 @@
 - **vw.physics** (`engine/physics/src/`, таргет `vw_physics`) — единая физика без
   мира: повёрнутая коробка, интерфейс вокселей `physics::voxel_field`, часы шага.
   Зависит только от `vw.core`; переходник к сетке — `ecs::grid_voxels` в
-  `vw.world`. План — `docs/physics-plan.md`; каталоги `geometry/ voxels/ clock/`
+  `vw.world`. Устройство — `docs/architecture/physics/implementation.md`;
+  каталоги `geometry/ voxels/ clock/`
 - **vw.ecs** (`engine/ecs/src/`, таргет `vw_ecs`) — entity, type-erased пул,
   реестр с рантайм-идентификаторами компонентов
 - **vw.world** (`engine/world/src/`, таргет `vw_world`) — компоненты, системы,
@@ -76,7 +80,7 @@ Undo/redo в Sculptor — command-паттерн через `base_operation`.
 
 - `cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/release`
 - `ctest --test-dir build/release --output-on-failure`
-- `sculptor --mcp` — редактор с сервером MCP на `127.0.0.1:17800`; адрес и настройка Codex описаны в `docs/mcp.md`
+- `sculptor --mcp` — редактор с сервером MCP на `127.0.0.1:17800`; адрес и настройка Codex описаны в `docs/tools/sculptor-mcp.md`
 
 Подробности — навык `cmake-build`.
 
@@ -116,6 +120,8 @@ Undo/redo в Sculptor — command-паттерн через `base_operation`.
 - **`project-review`** — ревью изменений и проектных соглашений
 - **`project-tests`** — выбор, сборка и запуск подходящих тестов
 - **`shader-check`** — проверка компиляции шейдеров
+- **`docs-maintenance`** — ведение и реорганизация технической документации
+  с проверкой ссылок и сохранением контрактов
 
 ## Working Style
 
