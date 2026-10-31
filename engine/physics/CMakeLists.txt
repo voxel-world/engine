@@ -5,6 +5,7 @@ target_sources(vw_physics
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/physics.cppm
             src/geometry/geometry.cppm
+            src/collision/collision.cppm
             src/voxels/voxels.cppm
             src/clock/clock.cppm
             src/contact/contact.cppm
@@ -13,6 +14,7 @@ target_sources(vw_physics
             src/walker/walker.cppm
     PRIVATE
         src/geometry/geometry.cpp
+        src/collision/collision.cpp
         src/voxels/voxels.cpp
         src/clock/clock.cpp
         src/contact/contact.cpp

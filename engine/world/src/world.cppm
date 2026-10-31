@@ -4,6 +4,7 @@ import std;
 
 export import :scene;
 export import :spatial;
+export import :spatial.collision_catalog;
 export import :components;
 export import :terrain;
 export import :light;
@@ -133,6 +134,7 @@ public:
     };
 
     explicit world(const voxel_registry& voxel_types = default_voxel_registry());
+    world(const voxel_registry& voxel_types, collision_catalog collisions);
     ~world();
 
     world(const world&)                    = delete;
@@ -141,6 +143,10 @@ public:
     auto operator=(world&&) -> world&      = delete;
 
     static constexpr float32 tick_seconds = physics::step_clock::step_seconds;
+
+    [[nodiscard]] auto collisions() const -> const collision_catalog& {
+        return collisions_;
+    }
 
     // см. docs/architecture/app-loop.md#тик-и-кадр
     auto update(float32 frame_seconds) -> void;
@@ -510,6 +516,7 @@ private:
     bool ticking_            = false;
 
     const voxel_registry* voxel_types_;
+    const collision_catalog collisions_;
 
     ecs::registry registry_;
     resource_store resources_;

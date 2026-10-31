@@ -41,5 +41,6 @@ Vulkan для core, asset, net, physics, world и game.
 - [Пространственные взаимодействия](plans/spatial-interactions.md) — зафиксированные архитектура и словарь: модели, тела, коллайдеры, слои и события.
 - [Реализация физической системы](plans/spatial-implementation.md) — финализированный план P0–P13, зависимости, миграция и приёмка.
 - [Подготовка P0](work/spatial-p0.md) — карта файлов, schema, инвентаризация и исходные тесты/замеры физики.
+- [Каталог и фильтры P1](work/spatial-p1.md) — реализация числовой политики, строгого каталога и bootstrap.
 - [MCP Sculptor](tools/sculptor-mcp.md) и [ручная проверка](work/manual-checks.md).
 - Процедуры сборки, стиля и замеров находятся в `.agents/skills/`.

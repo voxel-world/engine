@@ -96,4 +96,22 @@ auto layer_table::words_of(
     return text;
 }
 
+auto remap_legacy_layers(
+    layer_mask mask, const layer_table& source, const collision_catalog& target
+) -> std::expected<uint32, std::string> {
+    std::vector<std::string> names;
+    const auto source_names = source.names();
+    for (uint32 index = 0; index < 32; ++index) {
+        const uint32 bit = 1U << index;
+        if ((mask & bit) == 0) {
+            continue;
+        }
+        if (index >= source_names.size()) {
+            return std::unexpected{std::format("legacy layer bit {} has no source name", index)};
+        }
+        names.push_back(source_names[index]);
+    }
+    return target.compile_mask(names);
+}
+
 }  // namespace vw::ecs

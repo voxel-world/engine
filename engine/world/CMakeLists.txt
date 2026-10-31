@@ -24,6 +24,7 @@ target_sources(vw_world
             src/light/light.cppm
             src/light/light_column.cppm
             src/spatial/spatial.cppm
+            src/spatial/collision_catalog.cppm
             src/grid/terrain.cppm
             src/grid/terrain_generator.cppm
             src/grid/gen_column.cppm
@@ -65,6 +66,7 @@ target_sources(vw_world
         src/world.cpp
         src/systems/scheduler.cpp
         src/spatial/layers.cpp
+        src/spatial/collision_catalog.cpp
         src/systems/resources.cpp
         src/tick_events/tick_events.cpp
         src/scene/scene_codecs.cpp

@@ -14,7 +14,13 @@ constexpr log::log_category lc_{"world"};
 world::world(
     const voxel_registry& voxel_types
 )
+    : world{voxel_types, collision_catalog::minimal()} {}
+
+world::world(
+    const voxel_registry& voxel_types, collision_catalog collisions
+)
     : voxel_types_{&voxel_types}
+    , collisions_{std::move(collisions)}
     , scheduler_{registry_} {
     resources_.add<asset::model_registry>();
     resources_.add<asset::animation_clip_registry>();

@@ -112,6 +112,7 @@ vw_use_std_module(net_tests)
 catch_discover_tests(net_tests)
 
 add_executable(physics_tests
+    physics/collision_filter.test.cpp
     physics/geometry.test.cpp
     physics/voxels.test.cpp
     physics/clock.test.cpp
@@ -178,6 +179,8 @@ add_executable(world_tests
     world/scene_serial.test.cpp
     world/component_codec.test.cpp
     world/collider.test.cpp
+    world/collision_catalog.test.cpp
+    world/collision_bootstrap.test.cpp
     world/fixture.test.cpp
     world/structure.test.cpp
     world/variant.test.cpp

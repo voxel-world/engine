@@ -3,6 +3,7 @@ export module vw.world:spatial;
 import std;
 
 import vw.core;
+import :spatial.collision_catalog;
 
 export namespace vw::ecs {
 
@@ -43,6 +44,10 @@ public:
 private:
     std::vector<std::string> names_;
 };
+
+[[nodiscard]] auto remap_legacy_layers(
+    layer_mask mask, const layer_table& source, const collision_catalog& target
+) -> std::expected<uint32, std::string>;
 
 // см. docs/architecture/game-controls.md#ввод-движение-и-камера
 struct camera_pose final {
