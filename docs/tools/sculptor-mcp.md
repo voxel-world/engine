@@ -16,6 +16,26 @@ codex mcp list
 в приложение; если она выключена, запуск с флагом завершается ошибкой. По
 умолчанию адрес — `127.0.0.1:17800`. Запусти редактор до подключения клиента.
 
+Если зарегистрированный сервер ещё не появился среди инструментов текущей
+сессии Codex, можно использовать локальный HTTP-клиент. Сначала запроси
+`tools/list` и используй возвращённые схемы; первый вызов инструмента всё
+равно должен быть `editor_state`. Это тот же сервер и та же общая история
+редактора, поэтому правила владения документом и сохранения действуют полностью.
+
+```powershell
+$mcpRequest = @{ jsonrpc = '2.0'; id = 1; method = 'tools/list' } | ConvertTo-Json
+$mcpReply = Invoke-RestMethod -Uri 'http://127.0.0.1:17800/mcp' -Method Post -ContentType 'application/json' -Body $mcpRequest
+$mcpReply.result.tools
+$mcpRequest = @{ jsonrpc = '2.0'; id = 2; method = 'tools/call'; params = @{ name = 'editor_state'; arguments = @{} } } | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Uri 'http://127.0.0.1:17800/mcp' -Method Post -ContentType 'application/json' -Body $mcpRequest
+```
+
+Проверяй `error` и `result.isError`, а не только HTTP 200. Ответ инструмента
+содержит блоки `content`; изображение в блоке `image` передаётся как base64 в
+`data`. Его можно сохранить в PNG и осмотреть инструментом просмотра изображений.
+При недоступности сервера или запрещённых средой локальных соединениях не
+обходи ограничения: сообщи конкретную причину и необходимое действие.
+
 ## Устройство и протокол
 
 `vw.net` принимает HTTP-запросы в сетевом потоке. Главный поток редактора в
