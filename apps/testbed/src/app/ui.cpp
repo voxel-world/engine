@@ -42,7 +42,7 @@ auto testbed_app::render_ui() -> void {
         camera_controller_->set_camera_speed(speed);
     }
 
-    // см. docs/world.md#прибор-подгрузки
+    // см. docs/architecture/world.md#мировая-сетка
     bool holes = streaming_.wanted();
     if (ImGui::Checkbox("Loading holes", &holes)) {
         streaming_.set_wanted(holes);

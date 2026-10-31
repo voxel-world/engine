@@ -7,7 +7,7 @@ import vw.gfx;
 
 export namespace vw::testbed {
 
-// см. docs/rendering.md#приборы-кадра
+// см. docs/architecture/render-diagnostics.md#приборы-кадра
 class pipeline_probe {
 public:
     explicit pipeline_probe(bool wanted) : wanted_{wanted} {}

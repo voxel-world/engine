@@ -82,7 +82,7 @@ auto animation_system::update(
 
         auto& anim_comp = *playing;
 
-        // см. docs/ENGINE.md#тик-и-кадр
+        // см. docs/architecture/app-loop.md#тик-и-кадр
         for (uint32 step = 0; step < steps; ++step) {
             advance_layers(ent, anim_comp, target_frame_time_ * std::max(anim_comp.time_scale, 0.0f));
             if (!anim_comp.is_any_playing()) {
@@ -248,7 +248,7 @@ auto animation_system::get_cached_target_map(
     return nullptr;
 }
 
-// см. docs/ENGINE.md#привязка-дорожек
+// см. docs/architecture/world-systems.md#системы-мира
 auto animation_system::bind_(
     entity root_ent, const asset::animation_layer& base,
     const std::unordered_map<std::string, entity>& target_map

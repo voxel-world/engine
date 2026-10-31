@@ -7,7 +7,7 @@ import vw.ecs;
 import :equipment;
 import :abilities;
 
-// см. docs/ENGINE.md#таблица-приёмов
+// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 struct sword_table final {
@@ -63,7 +63,7 @@ enum class threat_kind : uint8 {
     shot,
 };
 
-// см. docs/ENGINE.md#что-видно-со-стороны
+// см. docs/architecture/game-ai.md#ии-и-арена
 struct combat_tell_component final {
     threat_kind kind = threat_kind::none;
     vec3f aim{0.0f, 0.0f, 1.0f};
@@ -72,7 +72,7 @@ struct combat_tell_component final {
     bool imminent = false;
 };
 
-// см. docs/ENGINE.md#наборы-приёмов
+// см. docs/architecture/game-combat.md#игра-и-бой
 struct move_set final {
     item_kind item = item_kind::none;
     loadout arms   = loadout::unarmed;

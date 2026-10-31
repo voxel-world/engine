@@ -38,7 +38,7 @@ struct stage {
 
 }  // namespace
 
-// см. docs/ENGINE.md#визуальные-эффекты
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("the shipped effects are read and name their bursts", "[game][vfx]") {
     ecs::world world;
     const auto shipped =
@@ -210,7 +210,7 @@ struct duel {
 
 }  // namespace
 
-// см. docs/ENGINE.md#смерть-и-попадание
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a wound sprays the innards of the one who was hit, back at the attacker", "[game][vfx]") {
     duel fight;
     const auto outcome = fight.strike(0.2F);
@@ -284,7 +284,7 @@ TEST_CASE("the killing blow shatters the body into its own voxels and hides it u
     CHECK(fight.shown_models(fight.bones) == whole);
 }
 
-// см. docs/ENGINE.md#пыль-и-искры
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a blow turned by a shield throws glowing sparks back at the attacker and no innards", "[game][vfx]") {
     duel fight;
     fight.world.edit<ecs::transform_component>(fight.bones).set_position({0.0F, 0.0F, -40.0F});
@@ -312,7 +312,7 @@ TEST_CASE("a blow turned by a shield throws glowing sparks back at the attacker 
     CHECK(fight.shown_models(fight.bones) > 0);
 }
 
-// см. docs/ENGINE.md#эффекты-и-частота-кадров
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a trail lays the same points whether the path is walked in one step or in many", "[game][vfx]") {
     const vec3f start{10.0F, 0.0F, 5.0F};
     const vec3f finish{110.0F, 0.0F, 5.0F};
@@ -373,7 +373,7 @@ TEST_CASE("an order can be born aged, and its particles start that much older", 
     CHECK(set.pool().stats().alive == 0);
 }
 
-// см. docs/ENGINE.md#стрелы
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a stunning arrow leaves a trail of smoke and embers along its flight and a plain one none", "[game][vfx]") {
     const auto trail_of = [](float32 stun_seconds) {
         duel fight;
@@ -411,7 +411,7 @@ TEST_CASE("a stunning arrow leaves a trail of smoke and embers along its flight 
     CHECK(farthest - nearest > 30.0F);
 }
 
-// см. docs/ENGINE.md#стрела-остаётся
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow that breaks crumbles into voxels where it struck", "[game][vfx]") {
     duel fight;
     const auto model = fight.assets.get_model("p_arrow", "root");
@@ -525,7 +525,7 @@ TEST_CASE("the shadow under a fighter goes with the body and comes back with it"
     CHECK(fight.world.get<ecs::blob_shadow_component>(fight.bones).radius == 10.0F);
 }
 
-// см. docs/ENGINE.md#сила-класса
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a class ability wraps the fighter in glowing motes that rise while it lasts", "[game][vfx]") {
     duel fight;
     auto& held = fight.world.system<game::effects_system>();

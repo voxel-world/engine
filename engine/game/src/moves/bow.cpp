@@ -144,7 +144,7 @@ auto bow_moves_system::unnock_(
     world_->system<equipment_system>().detach(body->get_hand_right(), arrow_socket, arrow);
 }
 
-// см. docs/ENGINE.md#луч-прицела
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto bow_moves_system::sighted_heading_(
     const control_component& input, const vec3f& feet, const vec3f& from, ecs::entity fighter
 ) const -> vec3f {
@@ -181,7 +181,7 @@ auto bow_moves_system::arrow_boxes_() -> const std::vector<ecs::collider_box>& {
     return *arrow_boxes_cache_;
 }
 
-// см. docs/ENGINE.md#новые-способности
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto bow_moves_system::shoot_(
     ecs::entity fighter, float32 yaw_degrees, const strike_weight& weight
 ) -> void {
@@ -218,7 +218,7 @@ auto bow_moves_system::shoot_(
     });
 }
 
-// см. docs/ENGINE.md#расход-стрел
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto bow_moves_system::arrows_left(
     ecs::entity fighter
 ) const -> std::optional<uint32> {
@@ -371,7 +371,7 @@ auto bow_moves_system::cast_(
     }
 }
 
-// см. docs/ENGINE.md#луч-прицела
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto bow_moves_system::loose_(
     ecs::entity fighter
 ) const -> void {
@@ -611,7 +611,7 @@ auto bow_moves_system::update(
                 const uint32 arrows = take_arrows_(pending.fighter, full);
                 const float32 step  = full > 1 ? tuning_.volley_cone_degrees / static_cast<float32>(full - 1) : 0.0f;
                 const bool middle   = full % 2 == 1;
-                // см. docs/ENGINE.md#расход-стрел
+                // см. docs/architecture/game-controls.md#ввод-движение-и-камера
                 for (uint32 index = 0; index < arrows; ++index) {
                     const uint32 ring    = middle ? (index + 1) / 2 : index / 2;
                     const float32 reach  = static_cast<float32>(ring) + (middle ? 0.0f : 0.5f);
@@ -645,7 +645,7 @@ auto bow_moves_system::update(
         }
     }
 
-    // см. docs/ENGINE.md#что-видно-со-стороны
+    // см. docs/architecture/game-ai.md#ии-и-арена
     constexpr uint32 shot_ids = 0x40000000U;
     world_->for_each<bow_moves_component, ecs::edit<combat_tell_component>, control_component>(
         [&](ecs::entity, const bow_moves_component& state, combat_tell_component& tell,

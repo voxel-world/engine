@@ -11,7 +11,7 @@ export import :brain.mind;
 export import :brain.melee;
 export import :brain.ranged;
 
-// см. docs/ENGINE.md#мозг
+// см. docs/architecture/game-ai.md#ии-и-арена
 export namespace vw::game {
 
 class brain_system final {

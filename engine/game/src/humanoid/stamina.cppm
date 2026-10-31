@@ -6,7 +6,7 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 
-// см. docs/ENGINE.md#выносливость
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 export namespace vw::game {
 
 class stamina_system;

@@ -44,7 +44,7 @@ constexpr std::array<voxel, flower_colors> heart_colors{
     voxels::amber[8], voxels::brown[4], voxels::amber[9], voxels::amber[8], voxels::amber[8],
 };
 
-// см. docs/world.md#цветы
+// см. docs/architecture/world.md#мировая-сетка
 auto grow_flowers(
     asset::model_registry& models, uint8 form, voxel look
 ) -> std::shared_ptr<asset::model> {
@@ -109,7 +109,7 @@ auto grow_flowers(
 
 }  // namespace
 
-// см. docs/world.md#колоски
+// см. docs/architecture/world.md#мировая-сетка
 auto grow_grass_tuft(
     asset::model_registry& models, uint8 form, voxel look
 ) -> std::shared_ptr<asset::model> {

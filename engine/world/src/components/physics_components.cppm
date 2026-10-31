@@ -20,7 +20,7 @@ class spatial_system;
 class transform_system;
 class world_grid_system;
 
-// см. docs/physics-plan.md#7-существа-в-решателе
+// см. docs/architecture/physics.md#физика
 struct rigid_body_component final {
     float32 mass          = 1.0F;
     bool shoving          = true;
@@ -28,7 +28,7 @@ struct rigid_body_component final {
     vec3f impulse{0.0F, 0.0F, 0.0F};
     float32 gravity_scale = 1.0F;
     float32 drag          = 5.0F;
-    // см. docs/world.md#трение-об-опору
+    // см. docs/architecture/world.md#мировая-сетка
     float32 ground_friction = 0.0F;
 };
 
@@ -42,7 +42,7 @@ struct rigid_body_state_component final {
     physics::ride_probe ride_probe{};
 };
 
-// см. docs/physics-plan.md#3-решатель-без-вращения
+// см. docs/architecture/physics.md#физика
 struct loose_body_component final {
     float32 mass = 1.0F;
     vec3f spin{0.0F, 0.0F, 0.0F};
@@ -72,7 +72,7 @@ struct movement_intent_component final {
     axis_flags wish_axes = axis_flag::xz;
 };
 
-// см. docs/ENGINE.md#ход-и-прыжок
+// см. docs/architecture/game-combat.md#игра-и-бой
 inline auto wish_planar(
     movement_intent_component& intent, const vec3f& planar
 ) -> void {
@@ -88,7 +88,7 @@ inline auto launch(
     intent.wish_axes       = axis_flag::xz | axis_flag::y;
 }
 
-// см. docs/physics-plan.md#7-существа-в-решателе
+// см. docs/architecture/physics.md#физика
 struct walker_gait_component final {
     physics::walker_gait gait{
         .leg_voxels      = 1.0F,

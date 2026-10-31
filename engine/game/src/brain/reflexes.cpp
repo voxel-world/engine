@@ -13,7 +13,7 @@ constexpr float32 skill_pause_seconds = 0.5f;
 
 }  // namespace
 
-// см. docs/ENGINE.md#способности-мозга
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::choose_skill(
     ecs::entity ent, brain_component& mind, brain_wish& wish, float32 delta_time
 ) const -> void {
@@ -124,7 +124,7 @@ auto brain_context::choose_skill(
                 });
                 break;
             }
-            // см. docs/ENGINE.md#уклонение-мозга
+            // см. docs/architecture/game-ai.md#ии-и-арена
             case skill_cue::blow_coming:
             case skill_cue::heavy_coming: {
                 const bool heavy_only = skill.cue == skill_cue::heavy_coming;
@@ -173,7 +173,7 @@ auto brain_context::choose_skill(
             if (const auto* tactic = tactic_of(profile.behavior); tactic != nullptr && tactic->aims()) {
                 wish.aim_at = arc_aim(*self, *about, profile.ranged.lead_share);
             }
-            // см. docs/ENGINE.md#поворот-мозга
+            // см. docs/architecture/game-ai.md#ии-и-арена
             if (skill.cue != skill_cue::fighting &&
                 !looks_at(mind.look_yaw_degrees, self->position, about->position)) {
                 return;

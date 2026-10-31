@@ -82,7 +82,7 @@ public:
 private:
     static constexpr int32 apron_columns = 1;
 
-    // см. docs/world.md#активный-квадрат
+    // см. docs/architecture/world.md#мировая-сетка
     struct column_square {
         vec2i middle{};
         int32 reach = -1;

@@ -20,7 +20,7 @@ auto stamina_system::grant(
     world_->modify(fighter).with<stamina_component>(std::move(stamina));
 }
 
-// см. docs/ENGINE.md#числа-из-вещей
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto stamina_system::bar(
     ecs::entity fighter, bool barred
 ) -> void {
@@ -36,7 +36,7 @@ auto stamina_system::can_pay(
     return state != nullptr && !state->barred && state->stamina >= amount;
 }
 
-// см. docs/ENGINE.md#выносливость
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto stamina_system::pay(
     ecs::entity fighter, float32 amount
 ) -> bool {

@@ -346,7 +346,7 @@ auto sprite_renderer::add_sheet(
     return {.index = static_cast<uint32>(sheets_.size() - 1)};
 }
 
-// см. docs/rendering.md#спрайты
+// см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
 auto sprite_renderer::replace_sheet(
     sprite_sheet sheet, const image_rgba& pixels
 ) -> void {

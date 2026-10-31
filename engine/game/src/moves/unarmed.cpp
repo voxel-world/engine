@@ -66,7 +66,7 @@ auto unarmed_moves_system::as_move_set() -> move_set {
     };
 }
 
-// см. docs/ENGINE.md#без-оружия
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto unarmed_moves_system::update(
     float32 delta_time
 ) -> void {
@@ -180,7 +180,7 @@ auto unarmed_moves_system::update(
         }
     );
 
-    // см. docs/ENGINE.md#что-видно-со-стороны
+    // см. docs/architecture/game-ai.md#ии-и-арена
     constexpr uint32 fist_ids = 0x10000000U;
     world_->for_each<unarmed_moves_component, ecs::edit<combat_tell_component>, control_component>(
         [&](ecs::entity, const unarmed_moves_component& state, combat_tell_component& tell,

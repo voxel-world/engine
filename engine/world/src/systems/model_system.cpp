@@ -16,7 +16,7 @@ model_system::model_system(
     });
 }
 
-// см. docs/ENGINE.md#модель
+// см. docs/architecture/assets-animation.md#модели-и-анимация
 auto model_system::edited_(
     entity ent
 ) -> void {

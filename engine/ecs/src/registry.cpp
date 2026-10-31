@@ -129,7 +129,7 @@ auto registry::request_change(uint32 component_id, entity e) -> void {
     request_sets_[component_id].insert(e);
 }
 
-// см. docs/ENGINE.md#чтение-без-записи
+// см. docs/architecture/world-systems.md#системы-мира
 auto registry::changed_set(uint32 component_id) const -> const std::vector<entity>& {
     if (component_id >= changed_sets_.size()) {
         return no_entities;

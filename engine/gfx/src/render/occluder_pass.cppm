@@ -22,7 +22,7 @@ struct occluder_level {
     [[nodiscard]] constexpr auto operator==(const occluder_level&) const -> bool = default;
 };
 
-// см. docs/rendering.md#отсев-по-заслонам
+// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 struct occluder_pyramid {
     static constexpr std::size_t most_levels = 12;
 

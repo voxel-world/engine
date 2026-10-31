@@ -697,7 +697,7 @@ auto node_service::plan_sockets_(
     return {};
 }
 
-// см. docs/mcp.md#коллайдер
+// см. docs/tools/sculptor-mcp.md#mcp-в-sculptor
 auto node_service::plan_colliders_(
     const std::string& name, std::optional<ecs::entity> existing, const component_changes& changes,
     parts& steps

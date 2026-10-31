@@ -4,7 +4,7 @@ import std;
 
 import vw.core;
 
-// см. docs/physics-plan.md#принципы
+// см. docs/architecture/physics.md#физика
 export namespace vw::physics {
 
 struct cell_box final {
@@ -36,7 +36,7 @@ struct cell_box final {
     }
 };
 
-// см. docs/ENGINE.md#открытый-куб-частицы
+// см. docs/architecture/particles.md#система-воксельных-частиц
 struct cell_probe final {
     bool solid      = false;
     bool fixture    = false;
@@ -66,13 +66,13 @@ public:
     [[nodiscard]] virtual auto cell_units() const -> float32 = 0;
     [[nodiscard]] virtual auto read(const cell_box& region, std::span<uint8> solid) const -> bool = 0;
 
-    // см. docs/physics-plan.md#9-частицы
+    // см. docs/architecture/physics.md#физика
     [[nodiscard]] virtual auto solid_at(const vec3i& cell) const -> bool {
         std::array<uint8, 1> one{};
         return read({.low = cell, .high = cell}, one) && one[0] != 0;
     }
 
-    // см. docs/physics-plan.md#9-частицы
+    // см. docs/architecture/physics.md#физика
     [[nodiscard]] virtual auto holds_fixture(const vec3i&) const -> bool {
         return false;
     }
@@ -81,7 +81,7 @@ public:
         return {.solid = solid_at(cell), .fixture = holds_fixture(cell)};
     }
 
-    // см. docs/physics-plan.md#луч-по-пустым-кубам
+    // см. docs/architecture/physics.md#физика
     [[nodiscard]] virtual auto cube_at(const vec3i& cell) const -> cell_cube {
         std::array<uint8, 1> one{};
         if (!read({.low = cell, .high = cell}, one)) {
@@ -90,7 +90,7 @@ public:
         return {.kind = one[0] != 0 ? cell_kind::solid : cell_kind::open};
     }
 
-    // см. docs/physics-plan.md#касания-из-прошлого-шага
+    // см. docs/architecture/physics.md#физика
     [[nodiscard]] virtual auto revision() const -> uint64 {
         return 0;
     }

@@ -38,13 +38,13 @@ import vw.world;
 
 export namespace vw::game {
 
-// см. docs/ENGINE.md#игра
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto install_systems(
     ecs::world& world, asset::asset_storage& assets, item_catalog items = {}, vfx_catalog effects = {},
     loot_catalog loot = {}, class_catalog classes = {}, character_rules character = {}
 ) -> void;
 
-// см. docs/ENGINE.md#контент-игры
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto load_content(asset::asset_storage& assets, const item_catalog& items) -> void;
 
 }  // namespace vw::game

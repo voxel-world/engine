@@ -9,7 +9,7 @@ import :input.mapper;
 import :humanoid.body;
 import :control;
 
-// см. docs/ENGINE.md#общее-у-приёмов
+// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 inline constexpr float32 longest_swing_seconds = 2.0f;

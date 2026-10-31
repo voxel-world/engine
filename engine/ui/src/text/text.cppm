@@ -4,7 +4,7 @@ import std;
 
 import vw.core;
 
-// см. docs/ui.md#строки-по-ключам
+// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::ui {
 
 class text_table final {

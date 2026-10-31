@@ -9,7 +9,7 @@ import :combat.strike;
 import :moves.table;
 import :moves.common;
 
-// см. docs/ENGINE.md#без-оружия
+// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 class unarmed_moves_system;

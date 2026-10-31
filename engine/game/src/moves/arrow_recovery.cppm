@@ -7,7 +7,7 @@ import vw.ecs;
 import vw.world;
 import :items;
 
-// см. docs/ENGINE.md#стрела-остаётся
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 export namespace vw::game {
 
 struct arrow_recovery_tuning final {

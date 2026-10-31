@@ -13,7 +13,7 @@ layout(location = 0) in vec2 fragUV;
 
 layout(location = 0) out vec4 outColor;
 
-// см. docs/rendering.md#приборы-кадра
+// см. docs/architecture/render-diagnostics.md#приборы-кадра
 vec3 heat(float share) {
     const vec3 steps[6] = vec3[6](
         vec3(0.0, 0.0, 0.0), vec3(0.05, 0.1, 0.55), vec3(0.0, 0.65, 0.7), vec3(0.35, 0.8, 0.1),

@@ -53,7 +53,7 @@ auto add_paths(ecs::world& world, std::vector<debug_shape>& into) -> void {
 
 }  // namespace
 
-// см. docs/ENGINE.md#положение-для-показа
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto shown_box(
     const ecs::world& world, ecs::entity ent, const physics::oriented_box& box
 ) -> physics::oriented_box {
@@ -73,7 +73,7 @@ auto shown_box(
     return shown;
 }
 
-// см. docs/ENGINE.md#рамки-отладки
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto collect_debug_shapes(
     ecs::world& world, std::vector<debug_shape>& into
 ) -> void {

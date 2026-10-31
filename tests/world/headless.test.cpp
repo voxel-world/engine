@@ -225,7 +225,7 @@ TEST_CASE("removing a model is reported as a model change", "[world]") {
     REQUIRE(std::ranges::contains(w.changed<model_component>(), ent));
 }
 
-// см. docs/world.md#фигуры-в-пространстве
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("picking through shapes finds the voxel a check of every model finds", "[world]") {
     world w;
     auto& models = w.resource<asset::model_registry>();

@@ -35,7 +35,7 @@ auto between(const physics::oriented_box& before, const physics::oriented_box& n
 
 }  // namespace
 
-// см. docs/ENGINE.md#коллайдер
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto placed_box(
     const mat4f& node, const ecs::collider_box& box
 ) -> physics::oriented_box {
@@ -167,7 +167,7 @@ auto strike_system::box_of(
     return box ? std::optional{grown(*box, tuning_.padding)} : std::nullopt;
 }
 
-// см. docs/ENGINE.md#касания
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto strike_system::sweep_(
     ecs::entity weapon, strike_component& state, const physics::oriented_box& now
 ) -> void {

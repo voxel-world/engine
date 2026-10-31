@@ -261,7 +261,7 @@ TEST_CASE("an arrow does not fly forever", "[game][projectile]") {
     REQUIRE_FALSE(r.alive(lost));
 }
 
-// см. docs/ENGINE.md#стрела-остаётся
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or in a body", "[game][projectile]") {
     for (const bool in_body : {false, true}) {
         range r;
@@ -398,7 +398,7 @@ TEST_CASE("a stuck arrow has its head inside what it hit, however it is held", "
     }
 }
 
-// см. docs/ENGINE.md#коллайдер
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("an item is hit only where its authored box says, whatever its model fills", "[game][projectile]") {
     range r;
     const auto bearer = r.world.create().with<ecs::hierarchy_component>().get_entity();
@@ -486,7 +486,7 @@ TEST_CASE("an arrow with a head box hits what its box touches; a bare arrow is a
     }
 }
 
-// см. docs/ENGINE.md#снаряды
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow stuck in a part of a body goes where the part goes, not where the body stands", "[game][projectile]") {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;

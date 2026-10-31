@@ -8,7 +8,7 @@ import :atlas;
 import :font;
 import :canvas;
 
-// см. docs/ui.md#меню
+// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::ui {
 
 struct menu_input final {

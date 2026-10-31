@@ -4,7 +4,7 @@ import std;
 
 import vw.core;
 
-// см. docs/ui.md#сетка-и-масштаб
+// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::ui {
 
 struct rect final {

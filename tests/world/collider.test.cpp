@@ -30,7 +30,7 @@ struct collider_fixture final {
 
 }  // namespace
 
-// см. docs/ENGINE.md#коллайдер
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("boxes are added, replaced and removed by name", "[collider]") {
     collider_fixture f;
     const auto ent = f.node();
@@ -59,7 +59,7 @@ TEST_CASE("boxes are added, replaced and removed by name", "[collider]") {
     REQUIRE(held.find("blade") == nullptr);
 }
 
-// см. docs/ENGINE.md#слои
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a layer table names the engine layers first and gives new names the next bits", "[collider]") {
     layer_table table;
     REQUIRE(table.bit("terrain") == spatial_layer::terrain);

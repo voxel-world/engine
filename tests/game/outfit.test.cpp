@@ -94,7 +94,7 @@ struct wardrobe {
 
 }  // namespace
 
-// см. docs/ENGINE.md#числа-из-вещей
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a bare body has the health of its own vitality and no armour", "[game][outfit]") {
     wardrobe stand;
     CHECK(stand.view().vigor().max_health == 60);
@@ -132,7 +132,7 @@ TEST_CASE("a class starts with its kit worn", "[game][outfit]") {
     CHECK(stand.outfit().count_of(stand.fighter, arrows) == 20);
 }
 
-// см. docs/ENGINE.md#снаряжение-под-класс
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("dressing for a class replaces everything carried with the lowest tier of that class", "[game][outfit]") {
     for (const auto cls : {class_named("warrior"), class_named("archer")}) {
         wardrobe stand;
@@ -174,7 +174,7 @@ TEST_CASE("dressing for a class replaces everything carried with the lowest tier
     }
 }
 
-// см. docs/ENGINE.md#расход-стрел
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("arrows are spent from the smallest stack first", "[game][outfit]") {
     wardrobe stand;
     const uint32 arrows   = *stand.items().arrow_kind();
@@ -222,7 +222,7 @@ TEST_CASE("armour put on adds its numbers and taken off gives them back", "[game
     CHECK(stand.worn().load == 25.0F);
 }
 
-// см. docs/ENGINE.md#сумка-и-надетое
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("any class wears armour of any line, but only its own weapons", "[game][outfit]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, class_named("archer"));
@@ -237,7 +237,7 @@ TEST_CASE("any class wears armour of any line, but only its own weapons", "[game
     CHECK(blade.error() == game::wear_refusal::not_for_class);
 }
 
-// см. docs/ENGINE.md#числа-из-вещей
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("only the units of the class's own attribute add to damage", "[game][outfit]") {
     wardrobe stand;
     auto& fighters = stand.world.system<game::fighter_system>();
@@ -341,7 +341,7 @@ TEST_CASE("a fighter without an outfit keeps the numbers of its recipe and class
     CHECK(its.hands().has_shield());
 }
 
-// см. docs/ui.md#экран-снаряжения
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the gear screen wears from the bag and takes off from the body", "[game][outfit][hud]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, class_named("warrior"));
@@ -403,7 +403,7 @@ TEST_CASE("the gear screen wears from the bag and takes off from the body", "[ga
     }
 }
 
-// см. docs/ui.md#снимок-экрана-без-игры
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the gear screen is written out as quads for a look without the game", "[.snapshot]") {
     const char* folder = std::getenv("VW_SNAPSHOT_DIR");
     REQUIRE(folder != nullptr);
@@ -453,7 +453,7 @@ TEST_CASE("the gear screen is written out as quads for a look without the game",
     glyphs.write(reinterpret_cast<const char*>(sheet.pixels().data()), static_cast<std::streamsize>(sheet.pixels().size()));
 }
 
-// см. docs/ui.md#кукла
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the doll is the fighter's own body with what it wears, upright whichever way it faces", "[game][outfit][hud]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, class_named("warrior"));
@@ -478,7 +478,7 @@ TEST_CASE("the doll is the fighter's own body with what it wears, upright whiche
     CHECK(game::read_doll(stand.world, ecs::invalid_entity).is_empty());
 }
 
-// см. docs/ENGINE.md#пачки
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("what stacks tops up a stack before it takes a new slot", "[game][outfit]") {
     wardrobe stand;
     const uint32 cloth_kind = *stand.items().find("cloth");
@@ -531,7 +531,7 @@ TEST_CASE("what is not worn cannot be put on", "[game][outfit]") {
     CHECK(worn.error() == game::wear_refusal::not_worn);
 }
 
-// см. docs/ENGINE.md#рюкзак
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a backpack adds bag slots and comes off only when the rest fits without it", "[game][outfit]") {
     wardrobe stand;
     const auto slots = [&] { return stand.world.get<game::inventory_component>(stand.fighter).get_bag().size(); };
@@ -580,7 +580,7 @@ TEST_CASE("every class wears a backpack, and it is rolled plain", "[game][outfit
     CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/p_backpack_1.vox"));
 }
 
-// см. docs/ENGINE.md#перестановка-в-сумке
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a stack let onto the same stack fills it and anything else swaps places", "[game][outfit]") {
     wardrobe stand;
     auto cloth  = stand.items().plain(*stand.items().find("cloth"));
@@ -662,7 +662,7 @@ auto wound(wardrobe& stand) -> int32 {
 
 }  // namespace
 
-// см. docs/ENGINE.md#карманы
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a pocket holds only what can be used, no more than its own stack, and only while open", "[game][outfit][pockets]") {
     wardrobe stand;
     REQUIRE(stand.worn().open_pockets == 1);
@@ -695,7 +695,7 @@ TEST_CASE("a pocket holds only what can be used, no more than its own stack, and
     CHECK(stand.world.get<game::inventory_component>(stand.fighter).get_bag()[0]->count == 2);
 }
 
-// см. docs/ENGINE.md#карманы
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a potion picked up tops up the pocket that holds its kind, the rest goes to the bag", "[game][outfit][pockets]") {
     wardrobe stand;
     REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 1)) == 1);
@@ -712,7 +712,7 @@ TEST_CASE("a potion picked up tops up the pocket that holds its kind, the rest g
     CHECK(load == Catch::Approx(5.0F * stand.items().kind(*stand.items().find("potion_1")).stats.weight));
 }
 
-// см. docs/ENGINE.md#карманы
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a potion heals its own number and is not drunk at full health", "[game][outfit][pockets]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, class_named("warrior"));
@@ -744,7 +744,7 @@ TEST_CASE("a potion heals its own number and is not drunk at full health", "[gam
     CHECK(empty.error() == game::pocket_refusal::empty);
 }
 
-// см. docs/ENGINE.md#карманы
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("the key of a pocket drinks from it", "[game][outfit][pockets]") {
     wardrobe stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, class_named("warrior"));
@@ -761,7 +761,7 @@ TEST_CASE("the key of a pocket drinks from it", "[game][outfit][pockets]") {
     CHECK_FALSE(stand.worn().get_pocket(0).has_value());
 }
 
-// см. docs/ui.md#перетаскивание
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the gear screen moves things between the bag and the pockets and throws from a pocket", "[game][outfit][pockets]") {
     wardrobe stand;
     REQUIRE(stand.outfit().give(stand.fighter, potions(stand, 2)) == 2);

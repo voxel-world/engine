@@ -99,7 +99,7 @@ constexpr std::array<piece, 52> pieces{{
 
 }  // namespace
 
-// см. docs/ENGINE.md#первый-тир-снаряжения
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a piece of armour stands on the voxel grid of its part, and a boot never sinks below the sole", "[asset][armor]") {
     const auto off_grid = [](float32 value) { return value - std::floor(value); };
     for (const piece& one : pieces) {

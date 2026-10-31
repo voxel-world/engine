@@ -41,7 +41,7 @@ constexpr std::string_view two_tiers = R"({
 
 }  // namespace
 
-// см. docs/ENGINE.md#предметы
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[game][items]") {
     const auto catalog = shipped();
     CHECK(catalog.kinds().size() == 68);
@@ -232,7 +232,7 @@ TEST_CASE("a rarity that does not drop at a tier falls to the one below", "[game
     CHECK(made.main_attribute + made.vitality_bonus == 1);
 }
 
-// см. docs/ENGINE.md#витрина-предмета
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("an item shows its own prefabs unless the showcase arranges them", "[game][items]") {
     const auto catalog = shipped();
 
@@ -283,7 +283,7 @@ TEST_CASE("a showcase that names something unknown or holds no parts is refused"
     CHECK_FALSE(with(R"({"parts": [{"at": [0, 0, 0]}]})").has_value());
 }
 
-// см. docs/ENGINE.md#пачки
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and potions", "[game][items]") {
     const auto catalog = shipped();
     const std::array stacked{"cloth", "leather", "iron", "wood", "spark", "clot", "arrows", "gold", "potion_1"};
@@ -375,7 +375,7 @@ TEST_CASE("rarity lifts the floor of the base and keeps its top", "[game][items]
     CHECK(refused.error().contains("base_floor"));
 }
 
-// см. docs/ENGINE.md#атрибут-вещи
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("armour takes the attribute of its line four times in five, a weapon that of its hand",
           "[game][items]") {
     const auto catalog = shipped();
@@ -406,7 +406,7 @@ TEST_CASE("armour takes the attribute of its line four times in five, a weapon t
     CHECK(character->bag_slots == 8);
 }
 
-// см. docs/ENGINE.md#каталог-классов
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("the shipped classes come from classes.json with their numbers, kit and brain", "[game][classes]") {
     const auto& classes = classes_of_game();
     const auto items    = shipped();

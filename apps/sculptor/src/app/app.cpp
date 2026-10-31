@@ -265,7 +265,7 @@ auto app::render(
         update_title_();
     }
 
-    // см. docs/mcp.md#инструменты
+    // см. docs/tools/sculptor-mcp.md#mcp-в-sculptor
     constexpr ImGuiPopupFlags any_popup = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
     const bool dialog_open =
         !state_.ui.startup_modal_open && ImGui::IsPopupOpen(static_cast<const char*>(nullptr), any_popup);
@@ -701,7 +701,7 @@ auto app::refresh_volume_bounds_() -> void {
     state_.volume.occupied = asset::occupied_bounds(*model);
 }
 
-// см. docs/ENGINE.md#коллайдер
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto app::render_collider_overlay_() -> void {
     if (!state_.ctx.shows(panels::colliders) || !state_.ui.show_colliders) {
         return;

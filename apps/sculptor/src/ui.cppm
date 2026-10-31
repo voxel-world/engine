@@ -787,7 +787,7 @@ private:
     operation_manager* op_manager_;
 };
 
-// см. docs/mcp.md#примерка
+// см. docs/tools/sculptor-mcp.md#mcp-в-sculptor
 class fitting_panel final {
 public:
     using engine_type = gfx::engine;

@@ -103,7 +103,7 @@ auto world_grid_system::update(float32) -> void {
     reg.clear_requested<world_view_component>();
 }
 
-// см. docs/world.md#мебель-в-чанке
+// см. docs/architecture/world.md#мировая-сетка
 auto world_grid_system::seat_fixtures_() -> void {
     if (!columns_.grid) {
         return;
@@ -129,7 +129,7 @@ auto world_grid_system::run_layer_(
 
 namespace {
 
-// см. docs/world.md#путь-колонки
+// см. docs/architecture/world.md#мировая-сетка
 constexpr vec2i column_neighbor_offsets[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 }  // namespace
 
@@ -309,7 +309,7 @@ auto world_grid_system::next_column_to_integrate_(
     if (layer.ready_columns.empty()) {
         return std::nullopt;
     }
-    // см. docs/world.md#путь-колонки
+    // см. docs/architecture/world.md#мировая-сетка
     const auto nearest = std::ranges::min_element(
         layer.ready_columns, {}, [&layer](vec2i at) -> int64 {
             const vec2i away = at - layer.camera_column;
@@ -351,7 +351,7 @@ auto world_grid_system::refill_edited_sides_(
     }
 }
 
-// см. docs/world.md#интеграция-колонки-по-шагам
+// см. docs/architecture/world.md#мировая-сетка
 auto world_grid_system::integrate_completed_columns_(
     column_layer& layer
 ) -> void {
@@ -426,7 +426,7 @@ auto world_grid_system::dispatch_column_requests_(
 ) -> void {
     static constexpr int32 max_requests_per_frame = 8;
 
-    // см. docs/world.md#потолок-работы-в-полёте
+    // см. docs/architecture/world.md#мировая-сетка
     static constexpr uint32 max_columns_in_flight = 96;
 
     const uint32 in_flight = layer.loader->pending_count();

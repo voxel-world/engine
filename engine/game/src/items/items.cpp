@@ -254,7 +254,7 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
         }
     }
 
-    // см. docs/ENGINE.md#пачки
+    // см. docs/architecture/items.md#сокеты-предметы-и-добыча
     const auto stack = count_or(from["stack"], made.stack.bag);
     if (!stack) {
         return std::unexpected{stack.error()};
@@ -299,7 +299,7 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     if (loose && (made.looks.prefabs.size() != 1 || made.wear.line != armor_line::none || made.wear.holds != item_kind::none)) {
         return failure(from, "a thing that is not worn names the one prefab it is shown by and nothing to wear");
     }
-    // см. docs/ENGINE.md#рюкзак
+    // см. docs/architecture/items.md#сокеты-предметы-и-добыча
     if (pack && (made.looks.prefabs.size() != 1 || made.wear.capacity == 0 || made.wear.line != armor_line::none ||
                  made.wear.holds != item_kind::none)) {
         return failure(from, "a backpack names one prefab and the bag slots it adds");
@@ -485,7 +485,7 @@ auto name_of(armor_line line) -> std::string_view {
     return line_names[std::to_underlying(line)];
 }
 
-// см. docs/ENGINE.md#предметы
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto item_catalog::parse(
     std::string_view text
 ) -> std::expected<item_catalog, std::string> {
@@ -586,7 +586,7 @@ auto item_catalog::plain(
     };
 }
 
-// см. docs/ENGINE.md#атрибут-вещи
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto item_catalog::roll(
     uint32 kind_index, item_rarity wanted, dice& dice, attribute_kind attribute
 ) const -> item {

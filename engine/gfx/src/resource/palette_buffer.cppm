@@ -16,7 +16,7 @@ export namespace vw::gfx {
 
 class vulkan_context;
 
-// см. docs/lighting.md#палитра
+// см. docs/architecture/lighting.md#свет
 [[nodiscard]] auto palette_color_of(color clr) -> vec3f;
 
 class palette_buffer {

@@ -52,7 +52,7 @@ auto inverse_inertia_of(const oriented_box& box, float32 mass) -> vec3f {
 
 }  // namespace
 
-// см. docs/physics-plan.md#7-существа-в-решателе
+// см. docs/architecture/physics.md#физика
 auto solver::part_walkers(
     space& bodies, const voxel_field* voxels
 ) -> void {
@@ -162,7 +162,7 @@ auto solver::turned_impulse_(
     return turned * scale;
 }
 
-// см. docs/physics-plan.md#строка-с-готовыми-рычагами
+// см. docs/architecture/physics.md#физика
 auto solver::lever_of_(
     const contact_row& row, const vec3f& direction
 ) const -> row_lever {
@@ -187,7 +187,7 @@ auto solver::lever_mass_(
     return resisting > 1.0e-9f ? 1.0f / resisting : 0.0f;
 }
 
-// см. docs/physics-plan.md#строка-с-готовыми-рычагами
+// см. docs/architecture/physics.md#физика
 auto solver::carried_of_(
     uint64 key
 ) const -> const carried_impulse* {
@@ -230,7 +230,7 @@ auto solver::keep_carried_() -> void {
     carried_.swap(next_carried_);
 }
 
-// см. docs/physics-plan.md#3-решатель-без-вращения
+// см. docs/architecture/physics.md#физика
 auto solver::step(
     space& bodies, const voxel_field* voxels, float32 delta_seconds, const vec3f& gravity
 ) -> void {
@@ -316,7 +316,7 @@ auto solver::step(
     keep_carried_();
 }
 
-// см. docs/physics-plan.md#5-быстрые-тела
+// см. docs/architecture/physics.md#физика
 auto solver::move_(
     space& bodies, const voxel_field* voxels
 ) -> void {
@@ -368,7 +368,7 @@ auto solver::gather_rows_(
         };
         const float32 inverse_a = 1.0f / std::max(a.matter.mass, 1.0e-3f);
 
-        // см. docs/physics-plan.md#5-быстрые-тела
+        // см. docs/architecture/physics.md#физика
         const auto is_driven = [&](const body_contact& touch) {
             return touch.other.is_valid() && moves_itself(slots[touch.other.index].motion);
         };
@@ -421,7 +421,7 @@ auto solver::gather_rows_(
                 } else if (moves_itself(other.motion)) {
                     carried = other.velocity;
                     carrier = touch.other.index;
-                    // см. docs/physics-plan.md#5-быстрые-тела
+                    // см. docs/architecture/physics.md#физика
                     const vec3f stride = other.velocity * delta_seconds;
                     oriented_box before = other.box;
                     before.center       = other.box.center - stride;
@@ -502,7 +502,7 @@ auto solver::gather_rows_(
     report_.contacts = static_cast<uint32>(rows_.size());
 }
 
-// см. docs/physics-plan.md#5-быстрые-тела
+// см. docs/architecture/physics.md#физика
 auto solver::cap_contact_gains_(
     space& bodies
 ) -> void {
@@ -526,7 +526,7 @@ auto solver::settle_(
     auto& slots = bodies.slots_;
     parent_.resize(slots.size());
     moving_.assign(slots.size(), 0);
-    // см. docs/physics-plan.md#5-быстрые-тела
+    // см. docs/architecture/physics.md#физика
     for (const uint32 index : awake_) {
         parent_[index]        = index;
         const auto& one       = slots[index];
@@ -536,7 +536,7 @@ auto solver::settle_(
             moving_[index] = 1;
         }
     }
-    // см. docs/physics-plan.md#3-решатель-без-вращения
+    // см. docs/architecture/physics.md#физика
     for (const contact_row& row : rows_) {
         if (row.depth > tuning_.sleep_depth && !row.driven) {
             moving_[row.a] = 1;
@@ -545,7 +545,7 @@ auto solver::settle_(
             }
         }
     }
-    // см. docs/physics-plan.md#сон-по-окрестности-движения
+    // см. docs/architecture/physics.md#физика
     for (const sleeping_touch& touch : sleeping_touches_) {
         if ((touch.shaken || moving_[touch.toucher] != 0) && bodies.is_asleep(touch.sleeper)) {
             bodies.wake(touch.sleeper);

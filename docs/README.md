@@ -1,48 +1,40 @@
-# Документация проекта
+# Voxel World: техническая документация
 
-`docs/` содержит техническое устройство, контракты, технические планы и решения,
-инструкции проверки и замеры. Геймдизайн, правила игры, контент и относящиеся к
-ним решения и планы ведутся в хранилище Obsidian «Voxel World».
+Воксельный движок на C++23 и Vulkan, игровой слой и редактор Sculptor. Код
+организован в именованные модули. Геймдизайн, игровые правила и контент ведутся
+в отдельном хранилище Obsidian; здесь описаны реализация и техническая работа.
+
+## Модули
+
+| Модуль | Назначение |
+|---|---|
+| `vw.core` | Типы, математика, воксели, JSON, ввод и фоновые задачи. |
+| `vw.asset` | Модели, анимации и форматы ассетов. |
+| `vw.net` | Адреса, сокеты и HTTP-сервер. |
+| `vw.physics` | Геометрия, запросы, тела и решатель. |
+| `vw.ecs` | Сущности, пулы и реестр компонентов. |
+| `vw.world` | Мир, системы, сетка чанков и освещение. |
+| `vw.game` | Игровой ввод, бой, поведение и игровые системы. |
+| `vw.ui` | Интерфейс игры. |
+| `vw.platform` | Окно и платформенный ввод. |
+| `vw.gfx` | Vulkan-рендер, камера и отладка. |
+
+`vw.asset`, `vw.net` и `vw.physics` зависят от `vw.core`; мир связывает данные,
+ECS и физику. Игра и графика собираются поверх мира и встречаются в приложении.
+`vw.sculptor`, `vw.arena` и `vw.testbed` — приложения. Headless-сборка не требует
+Vulkan для core, asset, net, physics, world и game.
 
 ## Архитектура
 
-- [Обзор движка](ENGINE.md) — модули, зависимости и указатель прежних разделов.
-- [ECS](architecture/ecs.md) и [системы мира](architecture/world-systems.md) — компоненты, события, трансформы и порядок тика.
-- [Ввод и фоновые задачи](architecture/core-runtime.md), [сеть](architecture/network.md), [JSON](architecture/json.md).
-- [Воксели и материалы](architecture/voxels.md), [модели и анимация](architecture/assets-animation.md).
-- [Предметы и добыча](architecture/items.md), [частицы](architecture/particles.md), [цикл приложений](architecture/app-loop.md).
-- Игра: [бой](architecture/game-combat.md), [ИИ и арена](architecture/game-ai.md), [управление и движение](architecture/game-controls.md); [указатель игровых систем](architecture/game.md).
-- [Мировая сетка](architecture/world.md), [интерфейс](architecture/ui.md), [рендер](architecture/rendering.md), [свет](architecture/lighting.md).
-- Рендер: [геометрия](architecture/render-geometry.md), [кадр](architecture/render-frame.md), [GPU и диагностика](architecture/render-diagnostics.md), [камера и сцена](architecture/render-scene.md).
-- [Физика](architecture/physics/implementation.md), [LOD](architecture/lod/lod.md), [пресеты качества и база измерений](architecture/lighting/quality.md).
+- [ECS](architecture/ecs.md), [системы мира](architecture/world-systems.md), [мировая сетка](architecture/world.md), [физика](architecture/physics.md).
+- [Ввод и задачи](architecture/core-runtime.md), [сеть](architecture/network.md), [JSON](architecture/json.md), [цикл приложения](architecture/app-loop.md).
+- [Воксели](architecture/voxels.md), [модели и анимация](architecture/assets-animation.md), [предметы](architecture/items.md), [частицы](architecture/particles.md).
+- Игра: [бой](architecture/game-combat.md), [ИИ](architecture/game-ai.md), [управление и камера](architecture/game-controls.md), [интерфейс](architecture/ui.md).
+- Графика: [геометрия](architecture/render-geometry.md), [кадр](architecture/render-frame.md), [GPU и диагностика](architecture/render-diagnostics.md), [камера и сцена](architecture/render-scene.md), [освещение](architecture/lighting.md), [LOD](architecture/lod.md).
 
-## Инструменты и проверка
+## Работа над проектом
 
-- [MCP в Sculptor](tools/sculptor-mcp.md) — подключение, протокол и инструменты редактора.
-- [Ручная проверка](work/manual-checks.md) — оставшиеся проверки изменений.
-- Процедуры сборки, стиля, замеров и работы со Sculptor находятся в `.agents/skills/`.
-
-## Производительность
-
-[Обзор оптимизации](optimization.md) содержит методику, карту состояния, целевые
-метрики и ссылки на [тематические исследования](performance/) по окклюзии,
-стримингу, кадровым системам, данным, памяти, потокам и ровности кадра.
-Условия и даты исторических измерений сохранены в самих исследованиях.
-
-## Технические планы
-
-- [Рефакторинг](plans/refactor.md).
-- [Свет, свойства вокселей и отсев](plans/lighting.md).
-- [Оставшиеся задачи и риски физики](plans/physics-followups.md).
-- [Приоритеты оптимизации](plans/optimization-priorities.md); статус отдельных вопросов в исследованиях нужно сверять с кодом и актуальными замерами.
-- Оставшиеся задачи LOD описаны в [техническом документе LOD](architecture/lod/lod.md) и оптимизации.
-
-В планах отдельно обозначай реализованное, открытые вопросы и исторические
-решения. При изменении подсистемы сверяй описание с кодом и тестами.
-
-## Совместимость ссылок
-
-Файлы в корне `docs/`, такие как `world.md`, `physics-plan.md` и `light-plan.md`,
-пока сохраняют старые заголовки и переходы: на них ссылаются код, навыки и
-существующие записи. Для чтения начинай с тематических документов выше. При
-дальнейшем изменении структуры следуй навыку `docs-maintenance`.
+- [Производительность](optimization.md) — текущие ограничения и методика.
+- Технические планы: [рефакторинг](plans/refactor.md), [свет](plans/lighting.md), [физика](plans/physics-followups.md), [оптимизация](plans/optimization-priorities.md).
+- [MCP Sculptor](tools/sculptor-mcp.md) и [ручная проверка](work/manual-checks.md).
+- Процедуры сборки, стиля и замеров находятся в `.agents/skills/`.

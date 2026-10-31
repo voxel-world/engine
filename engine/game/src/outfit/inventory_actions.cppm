@@ -8,7 +8,7 @@ import :items;
 import :outfit;
 import :drops;
 
-// см. docs/ui.md#перетаскивание
+// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::game {
 
 struct inventory_cell final {

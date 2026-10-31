@@ -9,7 +9,7 @@ import :pool;
 namespace vw::ecs::detail {
 auto next_component_id() -> uint32;
 
-// см. docs/ENGINE.md#наборы-изменений
+// см. docs/architecture/world-systems.md#наборы-изменений
 class change_set final {
 public:
     auto insert(entity e) -> void {
@@ -54,7 +54,7 @@ class component_view;
 
 inline constexpr uint32 no_change_actor = std::numeric_limits<uint32>::max();
 
-// см. docs/ENGINE.md#сторож-порядка-чтения
+// см. docs/architecture/world-systems.md#системы-мира
 struct late_change {
     uint32 component_id = 0;
     uint32 reader       = no_change_actor;
@@ -155,7 +155,7 @@ public:
         }
     }
 
-    // см. docs/ENGINE.md#поиск-компонента
+    // см. docs/README.md
     template <typename T>
     [[nodiscard]] auto has(entity e) const -> bool {
         const auto* pool = try_pool_of<T>();
@@ -257,7 +257,7 @@ private:
     uint32 change_actor_ = no_change_actor;
 };
 
-// см. docs/ENGINE.md#обход
+// см. docs/README.md
 template <typename... Cs>
 class component_view {
     template <typename C>

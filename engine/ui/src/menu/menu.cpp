@@ -16,7 +16,7 @@ auto holds(const rect& at, vec2f point) -> bool {
 
 }  // namespace
 
-// см. docs/ui.md#меню
+// см. docs/architecture/ui.md#интерфейс-игры
 auto menu::begin(
     const menu_input& input
 ) -> void {

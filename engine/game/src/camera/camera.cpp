@@ -47,7 +47,7 @@ auto third_person_camera_controller::update(
 
     auto player_pos = ecs::shown_position_of(*world_, target);
 
-    // см. docs/ENGINE.md#камера-от-третьего-лица
+    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     const bool jumped = std::abs(player_pos.y - followed_height_) > params_.height_snap_distance;
     if (!height_known_ || jumped || params_.height_follow_seconds <= 0.0f || delta_time <= 0.0f) {
         followed_height_ = player_pos.y;
@@ -97,7 +97,7 @@ auto third_person_camera_controller::update(
     const vec3f look_dir = arm_dir * -1.0f;
     const vec3f above    = math::cross(aside, look_dir);
 
-    // см. docs/ENGINE.md#камера-от-третьего-лица
+    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     float32 free_arm = free_length_(pivot, pivot + arm_dir * wanted_arm);
     const std::array<vec3f, 4> probes{
         aside * params_.probe_radius, aside * -params_.probe_radius,
@@ -123,7 +123,7 @@ auto third_person_camera_controller::update(
     shake_(delta_time);
 }
 
-// см. docs/ENGINE.md#отдача
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto third_person_camera_controller::shake_(
     float32 delta_time
 ) -> void {
@@ -153,7 +153,7 @@ auto third_person_camera_controller::free_length_(const vec3f& from, const vec3f
         return 0.0f;
     }
 
-    // см. docs/ENGINE.md#камера-от-третьего-лица
+    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     constexpr auto camera_layers = static_cast<physics::layer_mask>(ecs::spatial_layer::fixture);
     const auto* grid             = world_->system<ecs::world_grid_system>().grid();
     std::optional<ecs::grid_voxels> ground;

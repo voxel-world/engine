@@ -23,7 +23,7 @@ struct quad {
     static constexpr uint32 material_shift = 24;
     static constexpr uint32 state_shift    = 26;
 
-    // см. docs/rendering.md#качание-листвы
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     static constexpr int32 sway_lattice = 8;
 
     uint32 data0 = 0;
@@ -31,7 +31,7 @@ struct quad {
 
     quad() = default;
 
-    // см. docs/rendering.md#качание-листвы
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     [[nodiscard]] static auto pack(
         vec3i min_pos, vec3i max_pos, face_direction face, voxel v, material made_of,
         uint8 state_code, bool sways
@@ -46,7 +46,7 @@ struct quad {
 
 static_assert(sizeof(quad) == 8);
 
-// см. docs/lod-plan.md#одна-модель-на-двух-расстояниях
+// см. docs/architecture/lod.md#lod
 using vw::asset::lod_level_count;
 using vw::asset::lod_level_of;
 using vw::asset::lod_step_of;
@@ -76,7 +76,7 @@ struct mesh {
 
     int32 lod_step = 1;
 
-    // см. docs/rendering.md#тесные-коробки
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     vec3i reach_min{};
     vec3i reach_max{};
     bool sways = false;
@@ -90,7 +90,7 @@ struct mesh_options {
     int32 lod_step = 1;
 };
 
-// см. docs/lod-plan.md#шаг-в-мешере
+// см. docs/architecture/lod.md#lod
 struct mesh_source {
     const vw::asset::model& voxels;
     const vw::asset::model_boundary* boundary = nullptr;

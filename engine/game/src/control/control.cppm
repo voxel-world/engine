@@ -7,7 +7,7 @@ import vw.ecs;
 import vw.world;
 import :input.mapper;
 
-// см. docs/ENGINE.md#удержание
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 export namespace vw::game {
 
 class control_system;
@@ -44,7 +44,7 @@ public:
     static constexpr float32 look_still_seconds      = 0.05f;
 
     auto update(float32 delta_time) -> void;
-    // см. docs/ENGINE.md#взгляд-для-показа
+    // см. docs/architecture/app-loop.md#цикл-приложений
     auto show(float32 frame_seconds) -> void;
 
     [[nodiscard]] auto mapper() -> input_mapper&;
@@ -52,10 +52,10 @@ public:
     auto control_locally(ecs::entity ent) -> void;
     [[nodiscard]] auto locally_controlled() const -> ecs::entity;
 
-    // см. docs/ENGINE.md#кадр-ввода
+    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     auto submit(ecs::entity ent, const input_frame& frame) -> void;
 
-    // см. docs/ENGINE.md#взгляд-для-показа
+    // см. docs/architecture/app-loop.md#цикл-приложений
     [[nodiscard]] auto shown_look_yaw_degrees() const -> float32;
     [[nodiscard]] auto shown_look_pitch_degrees() const -> float32;
 

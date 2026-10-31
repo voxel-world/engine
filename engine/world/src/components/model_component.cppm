@@ -110,14 +110,14 @@ struct model_component final {
     bool visible = true;
 };
 
-// см. docs/lod-plan.md#уровень-живёт-рядом-с-моделью
+// см. docs/architecture/lod.md#lod
 struct lod_level_component final {
     using written_by = lod_system;
 
     uint32 level = 0;
 };
 
-// см. docs/rendering.md#вспышка-инстанса
+// см. docs/architecture/render-diagnostics.md#занятость-и-диагностика-рендера
 struct flash_component final {
     using written_by = model_system;
 

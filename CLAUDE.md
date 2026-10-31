@@ -1,16 +1,16 @@
 # Voxel World
 
 Воксельный движок на C++23/Vulkan. Движок + ECS + приложение Sculptor (редактор
-вокселей). Описание движка — `docs/ENGINE.md`. Дизайн игры, производство и план шагов —
+вокселей). Описание движка — `docs/README.md`. Дизайн игры, производство и план шагов —
 хранилище Obsidian «Voxel World» вне репозитория: роадмап — `50 Производство/02 Роадмап MVP.md`, шаги —
 `50 Производство/06 Шаги/`.
-Подсистемы подробно: `docs/lighting.md` (свет), `docs/rendering.md` (рендер),
-`docs/world.md` (мировая сетка), `docs/ui.md` (интерфейс игры). Что уже оптимизировано, что нет и что станет
+Подсистемы подробно: `docs/architecture/lighting.md` (свет), `docs/architecture/render-frame.md` (рендер),
+`docs/architecture/world.md` (мировая сетка), `docs/architecture/ui.md` (интерфейс игры). Что уже оптимизировано, что нет и что станет
 дорого при росте — `docs/optimization.md`. Управление редактором по MCP —
-`docs/mcp.md`. Идущий план пересмотра света, свойств вокселя и отсева —
-`docs/light-plan.md`. План единой физики (вещи, существа, частицы, мебель в
-сетке, зоны вокруг игроков) — `docs/physics-plan.md`. Что проверить руками после
-коммитов без ручной проверки — `docs/manual-checks.md` (черновик).
+`docs/tools/sculptor-mcp.md`. Идущий план пересмотра света, свойств вокселя и отсева —
+`docs/plans/lighting.md`. План единой физики (вещи, существа, частицы, мебель в
+сетке, зоны вокруг игроков) — `docs/architecture/physics.md`. Что проверить руками после
+коммитов без ручной проверки — `docs/work/manual-checks.md` (черновик).
 
 ## Architecture
 
@@ -30,7 +30,7 @@
 - **vw.physics** (`engine/physics/src/`, таргет `vw_physics`) — единая физика без
   мира: повёрнутая коробка, интерфейс вокселей `physics::voxel_field`, часы шага.
   Зависит только от `vw.core`; переходник к сетке — `ecs::grid_voxels` в
-  `vw.world`. План — `docs/physics-plan.md`; каталоги `geometry/ voxels/ clock/`
+  `vw.world`. План — `docs/architecture/physics.md`; каталоги `geometry/ voxels/ clock/`
 - **vw.ecs** (`engine/ecs/src/`, таргет `vw_ecs`) — entity, type-erased пул,
   реестр с рантайм-идентификаторами компонентов
 - **vw.world** (`engine/world/src/`, таргет `vw_world`) — компоненты, системы,

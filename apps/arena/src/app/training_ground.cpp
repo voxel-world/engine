@@ -23,7 +23,7 @@ constexpr voxel trench_floor   = voxels::gray[6];
 
 }  // namespace
 
-// см. docs/ENGINE.md#полигон-арены
+// см. docs/architecture/game-ai.md#ии-и-арена
 training_ground::training_ground(
     ecs::world& world, vec2i centre
 )

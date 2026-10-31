@@ -38,7 +38,7 @@ constexpr vec2f nowhere{500.0F, 500.0F};
 
 }  // namespace
 
-// см. docs/ui.md#меню
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("keys walk the focus through the items and wrap at the ends", "[ui][menu]") {
     ui::menu buttons;
     auto seen = pass(buttons, {.pointer = nowhere});
@@ -96,7 +96,7 @@ TEST_CASE("a click chooses the item it was pressed and released on", "[ui][menu]
     CHECK_FALSE(seen[0].chosen);
 }
 
-// см. docs/ui.md#перетаскивание
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("an item pressed and led away is lifted and dropped where it is let go", "[ui][menu]") {
     ui::menu buttons;
     static_cast<void>(carry(buttons, {.pointer = {50.0F, 10.0F}, .pointer_held = true}));

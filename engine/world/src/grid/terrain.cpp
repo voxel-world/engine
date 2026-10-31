@@ -123,7 +123,7 @@ auto chunk_loader::generate_(vec2i coord) -> void {
 
 namespace vw::ecs {
 
-// см. docs/world.md#слои
+// см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::slope_between(
     float32 west, float32 here, float32 east, float32 north, float32 south
 ) -> float32 {
@@ -379,7 +379,7 @@ auto perlin_terrain_generator::carve_caves_(
     }
 }
 
-// см. docs/world.md#климат
+// см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::climate_at(
     float64 x, float64 z
 ) const -> biome_point {
@@ -405,7 +405,7 @@ auto perlin_terrain_generator::climate_at(
     };
 }
 
-// см. docs/world.md#биомы
+// см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::relief_at(
     float64 x, float64 z
 ) const -> relief_sample {
@@ -527,7 +527,7 @@ auto perlin_terrain_generator::shape_at(
     };
 }
 
-// см. docs/world.md#слои
+// см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::paint_at_(
     int32 wx, int32 wz, const column_shape& shape, float32 slope
 ) const -> column_paint {
@@ -700,7 +700,7 @@ auto perlin_terrain_generator::sample_column_(
     return profile;
 }
 
-// см. docs/world.md#покров
+// см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::cover_of_(
     const terrain_context&, int32 chunk_y, const column_profile& profile, const asset::model& voxels,
     const plant_footing& footing

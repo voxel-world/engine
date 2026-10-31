@@ -7,7 +7,7 @@ import :vector;
 
 export namespace vw {
 
-// см. docs/world.md#индекс-чанков
+// см. docs/architecture/world.md#мировая-сетка
 template <typename Key, typename Value>
 class coord_map {
 public:

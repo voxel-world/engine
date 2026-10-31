@@ -9,7 +9,7 @@ import vw.world;
 import vw.physics;
 import :combat.strike;
 
-// см. docs/ENGINE.md#снаряды
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 export namespace vw::game {
 
 class projectile_system;
@@ -34,7 +34,7 @@ struct projectile_launch final {
     float32 keep_in_body   = 0.0f;
 };
 
-// см. docs/ENGINE.md#стрела-остаётся
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 struct projectile_kept final {
     ecs::entity projectile;
     vec3f at{0.0f, 0.0f, 0.0f};

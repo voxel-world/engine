@@ -1433,7 +1433,7 @@ private:
 
 export namespace vw::sculptor {
 
-// см. docs/ENGINE.md#коллайдер
+// см. docs/architecture/game-combat.md#игра-и-бой
 struct set_colliders_params {
     std::string entity_name;
     std::optional<std::vector<ecs::collider_box>> boxes;

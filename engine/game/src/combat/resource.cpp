@@ -65,7 +65,7 @@ auto resource_system::can_pay(
     return held == nullptr || cost <= 0.0f || held->value >= cost;
 }
 
-// см. docs/ENGINE.md#ресурс-и-откаты
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto resource_system::pay(
     ecs::entity fighter, ability_slot slot, float32 cost, float32 cooldown_seconds
 ) -> bool {

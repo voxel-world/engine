@@ -23,7 +23,7 @@ inline constexpr uint8 cover_form_count  = grass_form_count + (flower_colors * f
     return static_cast<uint8>((form - 1U) / grass_layouts);
 }
 
-// см. docs/world.md#цветы
+// см. docs/architecture/world.md#мировая-сетка
 [[nodiscard]] constexpr auto flower_form_of(uint8 color, uint8 bunch) -> uint8 {
     return static_cast<uint8>(grass_form_count + 1U + (color * flower_bunch_count) + bunch);
 }
@@ -56,7 +56,7 @@ struct cell_traits {
     auto operator==(const cell_traits&) const -> bool = default;
 };
 
-// см. docs/world.md#клетка
+// см. docs/architecture/world.md#мировая-сетка
 [[nodiscard]] constexpr auto traits_of(occupant_kind kind) -> cell_traits {
     switch (kind) {
         case occupant_kind::terrain:

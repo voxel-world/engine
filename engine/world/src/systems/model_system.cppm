@@ -24,7 +24,7 @@ public:
     explicit model_system(world& w);
 
     auto show(float32) -> void;
-    // см. docs/ENGINE.md#модель
+    // см. docs/architecture/assets-animation.md#модели-и-анимация
     auto settle_edits() -> void;
 
     auto flash(entity e, voxel color, float32 strength) -> void;

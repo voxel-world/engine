@@ -45,7 +45,7 @@ struct grass_stats {
     uint32 chunks    = 0;
 };
 
-// см. docs/rendering.md#трава
+// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 class grass_renderer {
 public:
     grass_renderer(

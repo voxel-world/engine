@@ -95,12 +95,12 @@ public:
         return descriptor_pool_;
     }
 
-    // см. docs/rendering.md#спрайты
+    // см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
     [[nodiscard]] auto sprites() -> sprite_renderer& {
         return *sprites_;
     }
 
-    // см. docs/rendering.md#витрина
+    // см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
     [[nodiscard]] auto showcase() -> showcase_renderer& {
         return *showcase_;
     }
@@ -146,7 +146,7 @@ public:
         return light_cache_settings_;
     }
 
-    // см. docs/rendering.md#приборы-кадра
+    // см. docs/architecture/render-diagnostics.md#приборы-кадра
     [[nodiscard]] auto get_render_extent() const -> vec2<uint32> {
         return {swapchain_extent_.width, swapchain_extent_.height};
     }
@@ -155,7 +155,7 @@ public:
         return shading_parts_;
     }
 
-    // см. docs/rendering.md#отсев-по-заслонам
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     [[nodiscard]] auto get_occlusion_settings() -> occlusion_settings& {
         return occlusion_settings_;
     }
@@ -194,7 +194,7 @@ public:
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& { return mesh_pool_; }
     [[nodiscard]] auto get_mesh_pool() const -> const mesh_pool& { return mesh_pool_; }
 
-    // см. docs/world.md#прибор-подгрузки
+    // см. docs/architecture/world.md#мировая-сетка
     [[nodiscard]] auto get_mesh_backlog() const -> mesh_backlog {
         return {
             .waiting = changed_model_entities_,

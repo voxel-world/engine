@@ -11,7 +11,7 @@ namespace {
 
 constexpr uint32 group_side = 8;
 
-// см. docs/rendering.md#отсев-по-заслонам
+// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 constexpr int32 widening = 1;
 
 struct level_push {

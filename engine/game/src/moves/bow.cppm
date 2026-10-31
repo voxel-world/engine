@@ -13,7 +13,7 @@ import :combat.resource;
 import :moves.table;
 import :moves.common;
 
-// см. docs/ENGINE.md#лук
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 export namespace vw::game {
 
 class bow_moves_system;

@@ -24,7 +24,7 @@ constexpr int32 near_sources       = 64;
 constexpr int32 source_level_shift = 8;
 constexpr int32 source_tint_shift  = 12;
 
-// см. docs/lighting.md#цвет-света-ламп
+// см. docs/architecture/lighting.md#свет
 auto packed_tint_of(color clr) -> int32 {
     const vec3f shown       = palette_color_of(clr);
     const float32 brightest = std::max({shown.x, shown.y, shown.z});
@@ -443,7 +443,7 @@ auto light_cache::slot_index_(int32 cascade, vec3i brick) -> std::size_t {
     );
 }
 
-// см. docs/lighting.md#выбор-блоков
+// см. docs/architecture/lighting.md#свет
 auto light_cache::move_wave_(
     cascade_state& state, std::size_t index, uint8 from, uint8 to
 ) -> void {
@@ -455,7 +455,7 @@ auto light_cache::move_wave_(
 auto light_cache::arm_(int32 cascade, slot& held) -> void {
     auto& state = cascades_[static_cast<std::size_t>(cascade)];
 
-    // см. docs/lighting.md#когда-пересчитывается
+    // см. docs/architecture/lighting.md#свет
     if (cascade > 0 && held.passes_left > 0 && !held.fresh) {
         held.armed_again = true;
         return;
@@ -521,7 +521,7 @@ auto light_cache::mark_box_(vec3i low_voxel, vec3i high_voxel, uint8 cascades) -
     }
 }
 
-// см. docs/lighting.md#что-будит-каскад
+// см. docs/architecture/lighting.md#свет
 auto light_cache::cascades_reading_(const packed_change& packed) -> uint8 {
     constexpr uint8 every_cascade = (1U << cascade_count) - 1;
     if (packed.level == packed_change::every_level) {
@@ -731,7 +731,7 @@ auto light_cache::flush_sources_(frame_state& current) -> void {
 
         const held_source source = strongest_source_in_(touched.cascade, touched.cell);
 
-        // см. docs/lighting.md#цвет-света-ламп
+        // см. docs/architecture/lighting.md#свет
         const vec3i block_low{
             (touched.cell.x >> tint_shift) << tint_shift,
             (touched.cell.y >> tint_shift) << tint_shift,
@@ -789,7 +789,7 @@ auto light_cache::choose_bricks(
     }
     refresh_source_reach_();
 
-    // см. docs/lighting.md#бюджет-во-времени-gpu
+    // см. docs/architecture/lighting.md#свет
     constexpr float32 cost_memory    = 0.999F;
     constexpr float32 most_cost_rise = 2.0F;
     if (const uint32 sent = frames_[frame].bricks; sent >= fewest_bricks_a_frame && measured_gpu_ms > 0.0F) {

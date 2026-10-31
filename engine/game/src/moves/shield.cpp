@@ -56,7 +56,7 @@ auto shield_moves_system::as_move_set() -> move_set {
     };
 }
 
-// см. docs/ENGINE.md#удар-по-персонажу-и-смерть
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto shield_moves_system::break_guard(
     ecs::entity fighter
 ) -> bool {
@@ -117,7 +117,7 @@ auto shield_moves_system::update(
 
             auto& orders = *ctx.orders;
 
-            // см. docs/ENGINE.md#новые-способности
+            // см. docs/architecture/game-combat.md#игра-и-бой
             const auto* hands = world_->try_get<equipment_component>(ent);
             const auto plate  = hands != nullptr ? hands->get_item_entity(hand_side::left) : ecs::invalid_entity;
             if (state.charging) {

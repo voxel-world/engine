@@ -23,7 +23,7 @@ auto hears(const asset::voxf_state& state, std::string_view trigger) -> bool {
 
 }  // namespace
 
-// см. docs/ENGINE.md#триггеры-и-состояния
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("every state a sword ability may start from hears its trigger", "[game][fsm]") {
     const auto machine = action_machine();
     constexpr std::array<std::string_view, 14> open_states{

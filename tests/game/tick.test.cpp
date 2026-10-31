@@ -186,7 +186,7 @@ auto charge_at(
 
 }  // namespace
 
-// см. docs/ENGINE.md#тик-и-кадр
+// см. docs/architecture/app-loop.md#тик-и-кадр
 TEST_CASE(
     "the tick does not depend on the frame length", "[game][tick]"
 ) {
@@ -199,7 +199,7 @@ TEST_CASE(
     REQUIRE(blade_at(0) != blade_at(traced_ticks / 2));
 }
 
-// см. docs/ENGINE.md#кадр-ввода
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE(
     "a charged attack held for the same ticks is the same at any frame length", "[game][tick]"
 ) {

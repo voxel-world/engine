@@ -25,7 +25,7 @@ public:
     explicit transform_system(world& w);
 
     auto update(float32 dt) -> void;
-    // см. docs/ENGINE.md#положение-для-показа
+    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     auto show(float32) -> void;
 
 
@@ -67,7 +67,7 @@ private:
     std::vector<entity> shown_queue_;
 };
 
-// см. docs/ENGINE.md#положение-для-показа
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 [[nodiscard]] auto shown_matrix_of(const world& w, entity ent) -> const mat4f&;
 [[nodiscard]] auto shown_position_of(const world& w, entity ent) -> vec3f;
 [[nodiscard]] auto world_matrix_of(const world& w, entity ent) -> const mat4f&;

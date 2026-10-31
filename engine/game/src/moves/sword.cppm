@@ -10,7 +10,7 @@ import :combat.resource;
 import :moves.table;
 import :moves.common;
 
-// см. docs/ENGINE.md#заряженный-удар-и-способности-меча
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 export namespace vw::game {
 
 class sword_moves_system;

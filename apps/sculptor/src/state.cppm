@@ -360,7 +360,7 @@ struct socket_state {
     auto clear_all(world_type& world) -> void;
 };
 
-// см. docs/mcp.md#примерка
+// см. docs/tools/sculptor-mcp.md#mcp-в-sculptor
 struct fitting_state {
     std::string prefab;
     std::string node;

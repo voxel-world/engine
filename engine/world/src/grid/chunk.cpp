@@ -244,7 +244,7 @@ auto chunk::get_fixtures() const -> std::span<const fixture_entry> {
     return fixtures_;
 }
 
-// см. docs/world.md#опора-мебели
+// см. docs/architecture/world.md#мировая-сетка
 auto chunk::check_support(
     const std::function<bool(vec3i)>& solid_cell, std::vector<fixture_entry>& broken
 ) -> void {
@@ -280,7 +280,7 @@ auto chunk::fixture_at(
     return invalid_entity;
 }
 
-// см. docs/world.md#мебель-в-чанке
+// см. docs/architecture/world.md#мировая-сетка
 auto chunk::cover(
     vec3i local, entity owner
 ) -> void {

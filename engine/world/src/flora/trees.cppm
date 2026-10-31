@@ -14,7 +14,7 @@ struct plant_voxel {
     matter look;
 };
 
-// см. docs/world.md#деревья
+// см. docs/architecture/world.md#мировая-сетка
 struct plant_shape {
     std::vector<plant_voxel> voxels;
     vec3i min{};

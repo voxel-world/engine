@@ -18,7 +18,7 @@ import vw.asset;
 import vw.ecs;
 import vw.physics;
 
-// см. docs/ENGINE.md#компоненты-как-данные
+// см. docs/README.md
 export namespace vw::ecs {
 
 template <typename C>
@@ -142,7 +142,7 @@ public:
 
     static constexpr float32 tick_seconds = physics::step_clock::step_seconds;
 
-    // см. docs/ENGINE.md#тик-и-кадр
+    // см. docs/architecture/app-loop.md#тик-и-кадр
     auto update(float32 frame_seconds) -> void;
     auto step() -> void;
     auto clear_changed() -> void;
@@ -200,7 +200,7 @@ public:
         return registry_.get<T>(ent);
     }
 
-    // см. docs/ENGINE.md#компоненты-как-данные
+    // см. docs/README.md
     template <typename T>
         requires(!system_output<T>)
     [[nodiscard]] auto try_edit(
@@ -213,7 +213,7 @@ public:
         return part;
     }
 
-    // см. docs/ENGINE.md#компоненты-как-данные
+    // см. docs/README.md
     template <typename T>
     auto watch_edits(
         edit_hook hook
@@ -252,7 +252,7 @@ public:
         );
     }
 
-    // см. docs/ENGINE.md#стадии-тика
+    // см. docs/architecture/world-systems.md#стадии-тика
     template <typename S, typename... Args>
         requires world_system<S> && std::constructible_from<S, world&, Args...>
     auto add_system(
@@ -301,7 +301,7 @@ public:
         return static_cast<const S*>(scheduler_.instance(system_id_of<S>()));
     }
 
-    // см. docs/ENGINE.md#ресурсы
+    // см. docs/architecture/world-systems.md#ресурсы
     template <typename R, typename... Args>
         requires std::constructible_from<R, Args...>
     auto add_resource(
@@ -339,7 +339,7 @@ public:
 
     [[nodiscard]] auto destroyed() const -> const std::vector<entity>&;
 
-    // см. docs/ENGINE.md#события-тика
+    // см. docs/architecture/world-systems.md#события-тика
     template <typename T>
     auto post_tick_event(
         T body
@@ -522,7 +522,7 @@ private:
     std::size_t reported_late_changes_ = 0;
     tick_event_bus tick_events_;
 };
-// см. docs/ENGINE.md#коллайдер
+// см. docs/architecture/game-combat.md#игра-и-бой
 [[nodiscard]] inline auto body_box_of(
     const world& w, entity ent
 ) -> const collider_box* {

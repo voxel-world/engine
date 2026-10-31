@@ -9,7 +9,7 @@ import :contact;
 
 namespace vw::physics {
 
-// см. docs/physics-plan.md#широкая-фаза-без-узлов
+// см. docs/architecture/physics.md#физика
 class broad_grid final {
 public:
     auto add(const vec3i& cell, uint32 body) -> void;
@@ -40,7 +40,7 @@ private:
 
 }  // namespace vw::physics
 
-// см. docs/physics-plan.md#1-запросы
+// см. docs/architecture/physics.md#физика
 export namespace vw::physics {
 
 using layer_mask = uint32;
@@ -60,7 +60,7 @@ struct body_id final {
     [[nodiscard]] auto operator==(const body_id&) const -> bool = default;
 };
 
-// см. docs/physics-plan.md#3-решатель-без-вращения
+// см. docs/architecture/physics.md#физика
 enum class body_motion : uint8 {
     fixed,
     driven,
@@ -90,7 +90,7 @@ struct body_desc final {
 
 class solver;
 
-// см. docs/physics-plan.md#10-снаряды
+// см. docs/architecture/physics.md#физика
 using body_filter = std::function<bool(body_id)>;
 
 struct query_hit final {
@@ -116,7 +116,7 @@ struct body_contact final {
 
 class space final {
 public:
-    // см. docs/physics-plan.md#уровни-и-неподвижные-тела
+    // см. docs/architecture/physics.md#физика
     static constexpr std::array<float32, 3> level_cell_units{64.0f, 256.0f, 1024.0f};
     static constexpr uint32 most_sweep_steps  = 4096;
     static constexpr uint32 sweep_refinements = 10;

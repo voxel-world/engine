@@ -74,7 +74,7 @@ auto physics_system::owner_entity(
     return {.index = static_cast<uint32>(owner & 0xFFFFFFFFULL), .generation = static_cast<uint32>(owner >> 32U)};
 }
 
-// см. docs/physics-plan.md#1-запросы
+// см. docs/architecture/physics.md#физика
 auto physics_system::refit_body_(
     entity ent, const vec3f& position, const body_shape& col
 ) -> void {
@@ -84,7 +84,7 @@ auto physics_system::refit_body_(
     const auto* placed  = reg.try_get<spatial_component>(ent);
     const auto* moving  = reg.try_get<rigid_body_component>(ent);
     const auto* loose   = moving != nullptr ? reg.try_get<loose_body_component>(ent) : nullptr;
-    // см. docs/physics-plan.md#4-вращение
+    // см. docs/architecture/physics.md#физика
     if (loose != nullptr || moving == nullptr) {
         if (const auto* turned = reg.try_get<transform_component>(ent)) {
             shape.axes   = physics::axes_of(turned->get_rotation());
@@ -134,7 +134,7 @@ auto physics_system::refit_body_(
     }
 }
 
-// см. docs/physics-plan.md#6-ведомые-тела
+// см. docs/architecture/physics.md#физика
 auto physics_system::drive_box(
     entity owner, std::size_t slot, const physics::oriented_box& box, layer_mask layer
 ) -> void {
@@ -177,7 +177,7 @@ auto physics_system::release_undriven_() -> void {
     }
 }
 
-// см. docs/physics-plan.md#6-ведомые-тела
+// см. docs/architecture/physics.md#физика
 auto physics_system::push_around(
     const vec3f& centre, float32 radius, float32 speed
 ) -> void {
@@ -205,7 +205,7 @@ auto physics_system::push_around(
     }
 }
 
-// см. docs/world.md#мебель-в-чанке
+// см. docs/architecture/world.md#мировая-сетка
 auto physics_system::add_fixed_box(
     entity owner, const physics::oriented_box& box, physics::layer_mask layer
 ) -> physics::body_id {
@@ -239,7 +239,7 @@ auto physics_system::set_spin(
     }
 }
 
-// см. docs/physics-plan.md#большой-мир-зоны-симуляции
+// см. docs/architecture/physics.md#физика
 auto physics_system::outside_zones_(
     const vec3f& position
 ) const -> bool {
@@ -259,7 +259,7 @@ auto physics_system::outside_zones_(
     return true;
 }
 
-// см. docs/physics-plan.md#что-будит-правка
+// см. docs/architecture/physics.md#физика
 auto physics_system::wake_under_edits_() -> void {
     const auto* grid  = world_->system<world_grid_system>().grid();
     const auto seen   = std::exchange(occupancy_seen_, grid->occupancy_serial());
@@ -320,7 +320,7 @@ auto physics_system::is_walker_(
     return space_.contains(body) && space_.motion_of(body) == physics::body_motion::walker;
 }
 
-// см. docs/physics-plan.md#7-существа-в-решателе
+// см. docs/architecture/physics.md#физика
 auto physics_system::settle_walkers_() -> void {
     world_->registry().for_each<
         walker_gait_component, rigid_body_component, rigid_body_state_component, transform_component,
@@ -360,7 +360,7 @@ auto physics_system::remove_subtree_(
     }
 }
 
-// см. docs/physics-plan.md#3-решатель-без-вращения
+// см. docs/architecture/physics.md#физика
 auto physics_system::settle_loose_() -> void {
     auto& reg        = world_->registry();
     const auto* grid = world_->system<world_grid_system>().grid();
@@ -566,7 +566,7 @@ auto physics_system::step(
                 });
                 new_position = state.position;
                 rb.velocity = state.velocity;
-                // см. docs/ENGINE.md#опора-на-чужом-теле
+                // см. docs/architecture/game-ai.md#ии-и-арена
                 contact.grounded = state.riding ||
                     (rb.velocity.y <= 0.0f && rests_on_body_(ent, new_position, half, col.offset));
                 contact.stepped_to = new_position;
@@ -597,7 +597,7 @@ auto physics_system::step(
             if (!contact.grounded && rb.velocity.y <= 0.0f) {
                 contact.grounded = rests_on_body_(ent, new_position, half, col.offset);
             }
-            // см. docs/world.md#трение-об-опору
+            // см. docs/architecture/world.md#мировая-сетка
             if (contact.grounded && rb.ground_friction > 0.0f) {
                 const float32 speed =
                     std::sqrt((rb.velocity.x * rb.velocity.x) + (rb.velocity.z * rb.velocity.z));

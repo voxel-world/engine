@@ -643,7 +643,7 @@ struct fitting_point {
     std::string socket;
 };
 
-// см. docs/mcp.md#примерка
+// см. docs/tools/sculptor-mcp.md#mcp-в-sculptor
 class fitting_service final {
 public:
     using engine_type = gfx::engine;

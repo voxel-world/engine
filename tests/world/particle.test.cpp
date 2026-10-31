@@ -49,7 +49,7 @@ struct field {
 
 }  // namespace
 
-// см. docs/ENGINE.md#частицы
+// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE("a particle falls, lands on the ground and goes to sleep there", "[world][particle]") {
     field stand;
     const auto debris = stand.pool.add_recipe({.seconds = 10.0F, .size = 4.0F});
@@ -245,7 +245,7 @@ struct crate_yard {
 
 }  // namespace
 
-// см. docs/ENGINE.md#частицы
+// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE("the pool steps over any voxel field, not only the world grid", "[world][particle]") {
     const floor_below_zero ground;
     particle_pool pool{8};
@@ -259,7 +259,7 @@ TEST_CASE("the pool steps over any voxel field, not only the world grid", "[worl
     CHECK(pool.position(0).y < 2.0F);
 }
 
-// см. docs/ENGINE.md#частицы-и-мебель
+// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE("a particle bounces off a fixture and comes to lie on it", "[world][particle]") {
     crate_yard yard;
     const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .bounce = 0.5F});
@@ -357,7 +357,7 @@ private:
 
 }  // namespace
 
-// см. docs/ENGINE.md#открытый-куб-частицы
+// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE("a particle that skips probes inside open cubes goes exactly where one probing every step goes",
           "[world][particle]") {
     field stand;
@@ -399,7 +399,7 @@ TEST_CASE("a particle that skips probes inside open cubes goes exactly where one
     CHECK(skipping.probes * 2 < probing.probes);
 }
 
-// см. docs/ENGINE.md#открытый-куб-частицы
+// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE("a voxel put into the open cube a particle remembers stops it", "[world][particle]") {
     world w;
     auto made         = std::make_unique<world_grid>(w, 8);

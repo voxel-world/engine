@@ -6,7 +6,7 @@ import vw.core;
 
 export namespace vw::ecs {
 
-// см. docs/ENGINE.md#слои
+// см. docs/architecture/game-combat.md#игра-и-бой
 using layer_mask = uint32;
 
 namespace spatial_layer {
@@ -44,7 +44,7 @@ private:
     std::vector<std::string> names_;
 };
 
-// см. docs/ENGINE.md#камера-от-третьего-лица
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 struct camera_pose final {
     vec3f position{0.0f, 0.0f, 0.0f};
     float32 pitch_degrees = 0.0f;

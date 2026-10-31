@@ -77,7 +77,7 @@ auto world_grid::set_voxel(
     check_support_near_(std::span{&cc, 1});
 }
 
-// см. docs/world.md#шов-после-правки
+// см. docs/architecture/world.md#мировая-сетка
 auto world_grid::renew_seam_(
     vec3i chunk_coord, face_direction face
 ) -> void {
@@ -93,7 +93,7 @@ auto world_grid::renew_seam_(
     redraw_chunk_(chunk_coord);
 }
 
-// см. docs/world.md#шов-после-правки
+// см. docs/architecture/world.md#мировая-сетка
 auto world_grid::redraw_chunk_(
     vec3i chunk_coord
 ) -> void {
@@ -110,7 +110,7 @@ auto world_grid::redraw_chunk_(
     }
 }
 
-// см. docs/world.md#заливка-коробкой
+// см. docs/architecture/world.md#мировая-сетка
 auto world_grid::fill_voxels(
     vec3i low, vec3i high, matter v, bool only_empty
 ) -> uint32 {
@@ -307,7 +307,7 @@ auto world_grid::clear_cell(
     }
 }
 
-// см. docs/world.md#мебель-в-чанке
+// см. docs/architecture/world.md#мировая-сетка
 auto world_grid::seat_fixture(
     entity owner
 ) -> bool {
@@ -408,7 +408,7 @@ auto world_grid::take_broken_fixtures() -> std::vector<entity> {
     return std::exchange(broken_fixtures_, {});
 }
 
-// см. docs/world.md#вырезка
+// см. docs/architecture/world.md#мировая-сетка
 auto world_grid::carve(
     vec3i low, vec3i high
 ) -> uint32 {
@@ -514,7 +514,7 @@ auto world_grid::cover_from_neighbours_(
     }
 }
 
-// см. docs/world.md#опора-мебели
+// см. docs/architecture/world.md#мировая-сетка
 auto world_grid::check_support_near_(
     std::span<const vec3i> chunk_coords
 ) -> void {
@@ -573,7 +573,7 @@ auto world_grid::note_broken_(
     note_fixture_chunks_(entry, chunk_coord);
 }
 
-// см. docs/world.md#журнал-занятости
+// см. docs/architecture/world.md#журнал-занятости
 auto world_grid::note_fixture_chunks_(
     const fixture_entry& entry, vec3i chunk_coord
 ) -> void {

@@ -15,7 +15,7 @@ struct streaming_holes {
     std::optional<float32> nearest_columns;
 };
 
-// см. docs/world.md#прибор-подгрузки
+// см. docs/architecture/world.md#мировая-сетка
 class streaming_probe {
 public:
     explicit streaming_probe(bool wanted) : wanted_{wanted} {}

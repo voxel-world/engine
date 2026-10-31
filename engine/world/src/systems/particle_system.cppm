@@ -8,7 +8,7 @@ import vw.physics;
 import :grid;
 import :spatial;
 
-// см. docs/ENGINE.md#частицы
+// см. docs/architecture/particles.md#система-воксельных-частиц
 export namespace vw::ecs {
 
 class world;
@@ -64,11 +64,11 @@ public:
     }
 
     auto spawn(particle_kind kind, const particle_seed& seed) -> void;
-    // см. docs/ENGINE.md#частицы
+    // см. docs/architecture/particles.md#система-воксельных-частиц
     auto step(float32 delta_time, float32 gravity, const physics::voxel_field* voxels, const physics::space* bodies)
         -> void;
 
-    // см. docs/ENGINE.md#открытый-куб-частицы
+    // см. docs/architecture/particles.md#система-воксельных-частиц
     auto forget_open_cubes(std::span<const occupancy_change> changes) -> void;
     auto forget_all_open_cubes() -> void;
 

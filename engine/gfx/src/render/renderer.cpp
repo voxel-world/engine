@@ -340,7 +340,7 @@ auto renderer::get_wind_settings() -> wind_settings& {
     return wind_settings_;
 }
 
-// см. docs/rendering.md#ветер
+// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 auto renderer::wind_push_() const -> vec4f {
     const vec2f dir   = wind_settings_.direction;
     const float32 len = std::max(std::sqrt((dir.x * dir.x) + (dir.y * dir.y)), 0.0001F);
@@ -550,7 +550,7 @@ auto renderer::sync_meshes_(world_type& world) -> void {
         changed_model_entities_.end()
     );
 
-    // см. docs/rendering.md#бюджет-заливки-во-времени
+    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     constexpr float32 request_ms = 0.1F;
 
     budget_slice slice{world.resource<frame_budget>(), request_ms};
@@ -712,7 +712,7 @@ auto renderer::render(
             );
         }
 
-        // см. docs/rendering.md#отсев-по-заслонам
+        // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
         const bool world_known =
             world.system<ecs::world_grid_system>().grid() != nullptr && !camera.is_orthographic();
         const occlusion_mode occlusion =
@@ -757,7 +757,7 @@ auto renderer::render(
             static_cast<float32>(spatial::occupancy_clipmap_layout::chunk_voxels);
         const float32 first_ring = chunk_voxels * occupancy_->world_units_per_voxel();
 
-        // см. docs/rendering.md#кольца-расстояния
+        // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
         float32 farthest = 0.0f;
         for (const vec3f& corner : camera.frustum_corners(camera.get_near(), camera.get_far())) {
             farthest = std::max(farthest, math::length(corner - camera.get_position()));
@@ -1020,7 +1020,7 @@ auto renderer::create_swapchain() -> void {
     vk::SurfaceFormatKHR surface_format = choose_swap_surface_format(swapchain_support.formats);
     vk::Extent2D extent                 = choose_swap_extent(swapchain_support.capabilities);
 
-    // см. docs/rendering.md#режим-показа
+    // см. docs/architecture/render-frame.md#режим-показа
     present_mode_ = present_.pace == gfx::present_pace::display
         ? vk::PresentModeKHR::eFifo
         : choose_swap_present_mode(swapchain_support.present_modes);
@@ -1477,13 +1477,13 @@ auto renderer::create_graphics_pipeline() -> void {
     graphics_pipeline_ =
         vk_must(context_->get_device().createGraphicsPipeline(nullptr, pipeline_info), "create graphics pipeline");
 
-    // см. docs/rendering.md#отсев-по-заслонам
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     shader_stages[1]  = mark_fragment_shader_->get_stage_info();
     marked_pipeline_ =
         vk_must(context_->get_device().createGraphicsPipeline(nullptr, pipeline_info), "create marked pipeline");
     shader_stages[1] = fragment_shader_->get_stage_info();
 
-    // см. docs/rendering.md#приборы-кадра
+    // см. docs/architecture/render-diagnostics.md#приборы-кадра
     color_blend_attachment.blendEnable         = vk::True;
     color_blend_attachment.srcColorBlendFactor = vk::BlendFactor::eOne;
     color_blend_attachment.dstColorBlendFactor = vk::BlendFactor::eOne;
@@ -2267,7 +2267,7 @@ auto renderer::render_world(
 
     bool index_bound = false;
 
-    // см. docs/rendering.md#кольца-расстояния
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     for (uint32 ring = 0; ring < drawn_rings_; ++ring) {
         for (const auto& buffer : buffers) {
             const uint32 max_draws = buffer->is_empty() ? 0 : buffer->get_draw_command_count();
@@ -2307,7 +2307,7 @@ auto renderer::render_world(
         }
     }
 
-    // см. docs/rendering.md#отсев-по-заслонам
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     if (checks_occlusion_ && index_bound) {
         command_buffers_[current_frame_].bindPipeline(
             vk::PipelineBindPoint::eGraphics, marked_pipeline_
@@ -2430,7 +2430,7 @@ auto renderer::update_uniform_buffer(
     ubo.sky_params =
         vec4f{ambient_settings_.sky_curve, ambient_settings_.sun_curve, 0.0f, 0.0f};
 
-    // см. docs/lighting.md#цвет-света-ламп
+    // см. docs/architecture/lighting.md#свет
     ubo.lamp_params = vec4f{
         std::max({
             block_light_settings_.color.x, block_light_settings_.color.y,

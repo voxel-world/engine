@@ -26,14 +26,14 @@ struct trace_extra {
     float32 value = 0.0f;
 };
 
-// см. docs/optimization.md#трасса-кадров
+// см. docs/optimization.md#производительность-движка
 auto write_trace_header(std::ostream& out, bool timed, std::span<const trace_extra> extras) -> void;
 auto write_trace_row(
     std::ostream& out, uint64 frame, const frame_sample& sample, bool timed,
     std::span<const trace_extra> extras
 ) -> void;
 
-// см. docs/optimization.md#трасса-кадров
+// см. docs/optimization.md#производительность-движка
 class trace_sink final {
 public:
     trace_sink() = default;
@@ -78,7 +78,7 @@ public:
 
     auto collect(gfx::report& out) const -> void;
 
-    // см. docs/optimization.md#покадровый-ряд
+    // см. docs/optimization.md#производительность-движка
     auto write_series(std::ostream& out) const -> void;
 
 private:

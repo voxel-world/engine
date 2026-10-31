@@ -246,7 +246,7 @@ face_axis_mapping::face_axis_mapping(
 ) const -> std::pair<vec3i, vec3i> {
     const int32 d_cell = is_positive(face) ? layer : depth - 1 - layer;
 
-    // см. docs/lod-plan.md#плоскость-положительной-грани
+    // см. docs/architecture/lod.md#lod
     const int32 d_lo = is_positive(face) ? ((d_cell + 1) * step) - 1 : d_cell * step;
     const int32 d_hi = d_lo + 1;
 
@@ -296,7 +296,7 @@ auto is_face_visible(
         return true;
     }
 
-    // см. docs/rendering.md#качание-листвы
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     return src.lod_step == 1 && sways_at(src, nx, ny, nz) != sways_at(src, x, y, z);
 }
 
@@ -437,7 +437,7 @@ auto build_layer_rows(
     for (int32 v = 0; v < axes.height; ++v) {
         const auto [own, front] = across(occupancy, seam ? src.boundary_face(face) : no_plane, v);
 
-        // см. docs/rendering.md#качание-листвы
+        // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
         uint64 parted = 0;
         if (src.leaves != nullptr) {
             const auto [own_leaf, front_leaf] =
@@ -452,7 +452,7 @@ auto build_layer_rows(
     return any != 0;
 }
 
-// см. docs/rendering.md#качание-листвы
+// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 [[nodiscard]] auto sways(const face_mask_cell& cell, const face_axis_mapping& axes) -> bool {
     return axes.step == 1 && default_material_table().get(cell.made_of).sways;
 }
@@ -498,7 +498,7 @@ auto emit_rect(
     return out;
 }
 
-// см. docs/lod-plan.md#швы
+// см. docs/architecture/lod.md#швы
 [[nodiscard]] auto compress_row_full(uint64 bits, int32 step, int32 cells) -> uint64 {
     const uint64 span = cell_span_mask(step);
 
@@ -541,7 +541,7 @@ auto build_cell_occupancy(
     }
 }
 
-// см. docs/lod-plan.md#цвет-клетки-по-требованию
+// см. docs/architecture/lod.md#lod
 auto forget_cell_indices(
     int32 step, std::vector<voxel>& out, std::vector<material>& made_of, std::vector<uint8>& state_codes,
     std::vector<uint64>& known

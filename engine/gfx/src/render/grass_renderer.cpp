@@ -266,7 +266,7 @@ auto grass_renderer::ensure_frame_buffers_(
     context_->get_device().updateDescriptorSets(writes, nullptr);
 }
 
-// см. docs/rendering.md#бюджет-заливки-во-времени
+// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 auto grass_renderer::mesh_for_(
     ecs::world& world, uint8 form, voxel look
 ) -> std::optional<uint16> {
@@ -380,7 +380,7 @@ auto grass_renderer::prepare(
     const int32 ez  = floor_div(eye.z, col_units);
     const int32 r   = settings.radius_columns;
 
-    // см. docs/rendering.md#бюджет-заливки-во-времени
+    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     constexpr float32 refresh_ms = 0.1F;
     constexpr float32 tuft_ms    = 0.1F;
 

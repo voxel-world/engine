@@ -11,7 +11,7 @@ export namespace vw::ecs {
 
 class world;
 
-// см. docs/world.md#обход
+// см. docs/architecture/world.md#мировая-сетка
 struct cell_lookup {
     const asset::cell_links* links = nullptr;
     bool placed                    = false;
@@ -32,7 +32,7 @@ struct cell_lookup {
     }
 };
 
-// см. docs/world.md#обход
+// см. docs/architecture/world.md#мировая-сетка
 struct chunk_walk_scratch {
     std::vector<uint64> queued;
     std::vector<std::pair<vec3i, int32>> pending;

@@ -1,17 +1,17 @@
 # Voxel World
 
 Воксельный движок на C++23/Vulkan. Движок + ECS + приложение Sculptor (редактор
-вокселей). Указатель технической документации — `docs/README.md`, описание движка —
-`docs/ENGINE.md`. Техническая документация, планы и решения — в `docs/`.
+вокселей). Обзор и указатель технической документации — `docs/README.md`.
+Техническая документация, планы и решения — в `docs/`.
 Геймдизайн и планы игры — в хранилище Obsidian «Voxel World» вне репозитория:
 роадмап — `50 Производство/02 Роадмап MVP.md`, шаги —
 `50 Производство/06 Шаги/`.
 Подсистемы подробно: `docs/architecture/lighting.md` (свет),
-`docs/architecture/rendering.md` (рендер), `docs/architecture/world.md` (мировая
+`docs/architecture/render-frame.md` (рендер), `docs/architecture/world.md` (мировая
 сетка), `docs/architecture/ui.md` (интерфейс игры). Что оптимизировано и что
 станет дорого при росте — `docs/optimization.md`. Управление редактором по MCP —
 `docs/tools/sculptor-mcp.md`. План света и отсева — `docs/plans/lighting.md`;
-устройство физики — `docs/architecture/physics/implementation.md`, оставшиеся
+устройство физики — `docs/architecture/physics.md`, оставшиеся
 задачи — `docs/plans/physics-followups.md`. Ручная проверка изменений —
 `docs/work/manual-checks.md`.
 
@@ -33,7 +33,7 @@
 - **vw.physics** (`engine/physics/src/`, таргет `vw_physics`) — единая физика без
   мира: повёрнутая коробка, интерфейс вокселей `physics::voxel_field`, часы шага.
   Зависит только от `vw.core`; переходник к сетке — `ecs::grid_voxels` в
-  `vw.world`. Устройство — `docs/architecture/physics/implementation.md`;
+  `vw.world`. Устройство — `docs/architecture/physics.md`;
   каталоги `geometry/ voxels/ clock/`
 - **vw.ecs** (`engine/ecs/src/`, таргет `vw_ecs`) — entity, type-erased пул,
   реестр с рантайм-идентификаторами компонентов

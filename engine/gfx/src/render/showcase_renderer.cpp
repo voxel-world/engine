@@ -48,7 +48,7 @@ auto mesh_key_of(vw::asset::model_identity identity) -> uint64 {
 
 }  // namespace
 
-// см. docs/rendering.md#витрина
+// см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
 showcase_renderer::showcase_renderer(
     vulkan_context& context, const voxel_registry& registry, vk::Extent2D extent
 )

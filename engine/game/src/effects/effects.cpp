@@ -49,7 +49,7 @@ auto effects_system::grant(
     }
 }
 
-// см. docs/ENGINE.md#наложение-эффекта
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto effects_system::start(
     ecs::entity fighter, effect_kind kind, float32 seconds, effect_source source
 ) -> void {

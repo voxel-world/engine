@@ -11,7 +11,7 @@ import :light;
 
 export namespace vw::ecs {
 
-// см. docs/world.md#мебель-в-чанке
+// см. docs/architecture/world.md#мировая-сетка
 struct fixture_entry final {
     entity owner;
     std::vector<physics::oriented_box> boxes;
@@ -49,7 +49,7 @@ public:
     auto set_voxel(int32 x, int32 y, int32 z, matter v) -> void;
     auto set_voxel(vec3i local, matter v) -> void;
 
-    // см. docs/world.md#заливка-коробкой
+    // см. docs/architecture/world.md#мировая-сетка
     auto fill_box(vec3i from, vec3i to, matter v, bool only_empty, std::vector<vec3i>& written)
         -> void;
     [[nodiscard]] auto is_empty(int32 x, int32 y, int32 z) const -> bool {
@@ -79,12 +79,12 @@ public:
 
     auto set_known_neighbors(uint8 mask) -> void;
 
-    // см. docs/world.md#мебель-в-чанке
+    // см. docs/architecture/world.md#мировая-сетка
     auto seat_fixture(fixture_entry entry) -> void;
     auto unseat_fixture(entity owner) -> std::optional<fixture_entry>;
     [[nodiscard]] auto get_fixtures() const -> std::span<const fixture_entry>;
 
-    // см. docs/world.md#опора-мебели
+    // см. docs/architecture/world.md#мировая-сетка
     auto check_support(const std::function<bool(vec3i)>& solid_cell, std::vector<fixture_entry>& broken)
         -> void;
 

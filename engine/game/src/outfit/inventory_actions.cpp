@@ -7,7 +7,7 @@ import vw.world;
 
 namespace vw::game {
 
-// см. docs/ui.md#перетаскивание
+// см. docs/architecture/ui.md#интерфейс-игры
 auto apply_inventory_choice(
     ecs::world& w, ecs::entity fighter, ecs::entity chest, const inventory_choice& chosen
 ) -> outfit_system::outcome {

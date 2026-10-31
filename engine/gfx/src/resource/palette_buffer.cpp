@@ -20,7 +20,7 @@ struct palette_entry {
 
 static_assert(sizeof(palette_entry) == 16);
 
-// см. docs/rendering.md#таблица-материалов
+// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 struct material_entry {
     alignas(16) vec4f look;
 };

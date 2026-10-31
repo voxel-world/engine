@@ -78,7 +78,7 @@ auto tint_of(item_rarity rarity) -> color {
     return rarity_tint[std::to_underlying(rarity)];
 }
 
-// см. docs/ui.md#карточка-вещи
+// см. docs/architecture/ui.md#интерфейс-игры
 auto item_card_lines(
     const hud_skin& skin, const item_entry& shown, attribute_kind wearer, std::vector<card_line>& into
 ) -> void {
@@ -549,7 +549,7 @@ auto draw_inventory(
         windows.push_back(chest_at);
     }
 
-    // см. docs/ui.md#характеристики
+    // см. docs/architecture/ui.md#интерфейс-игры
     if (look.stats_open && gear) {
         const std::string_view main_name = word(shown.attribute == attribute_kind::agility ? "stat.agility" : "stat.strength");
         const std::array<std::pair<std::string, std::string>, 8> rows{{

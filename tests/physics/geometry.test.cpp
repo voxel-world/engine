@@ -58,7 +58,7 @@ TEST_CASE("a box has its eight corners at the ends of its half sizes", "[physics
     CHECK(std::ranges::any_of(corners, [&](const vec3f& corner) { return math::length(corner - low_corner) < 1.0e-4F; }));
 }
 
-// см. docs/physics-plan.md#коробка-против-клеток
+// см. docs/architecture/physics.md#физика
 TEST_CASE("a box tested against cells once set up answers as the general box test does", "[physics][geometry]") {
     std::mt19937 dice{21U};
     std::uniform_real_distribution<float32> unit{-1.0F, 1.0F};

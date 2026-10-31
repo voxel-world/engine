@@ -12,7 +12,7 @@ import vw.ecs;
 
 export namespace vw::ecs {
 
-// см. docs/world.md#журнал-занятости
+// см. docs/architecture/world.md#журнал-занятости
 struct occupancy_change {
     vec3i chunk{};
     vec3i voxel{};
@@ -35,10 +35,10 @@ public:
     [[nodiscard]] auto get_matter(vec3i world_pos) const -> matter;
     auto set_voxel(vec3i world_pos, matter v) -> void;
 
-    // см. docs/world.md#заливка-коробкой
+    // см. docs/architecture/world.md#мировая-сетка
     auto fill_voxels(vec3i low, vec3i high, matter v, bool only_empty = false) -> uint32;
 
-    // см. docs/ENGINE.md#слой-состояния
+    // см. docs/architecture/voxels.md#воксельные-данные-и-материалы
     [[nodiscard]] auto get_state(vec3i world_pos) const -> voxel_state;
     auto set_state(vec3i world_pos, voxel_state state) -> void;
 
@@ -47,13 +47,13 @@ public:
     auto plant_cover(vec3i at, uint8 form) -> std::expected<void, std::string>;
     auto clear_cell(vec3i at) -> void;
 
-    // см. docs/world.md#мебель-в-чанке
+    // см. docs/architecture/world.md#мировая-сетка
     auto seat_fixture(entity owner) -> bool;
     auto unseat_fixture(entity owner) -> void;
     [[nodiscard]] auto fixture_at(vec3i at) const -> entity;
     [[nodiscard]] auto take_broken_fixtures() -> std::vector<entity>;
 
-    // см. docs/world.md#вырезка
+    // см. docs/architecture/world.md#мировая-сетка
     auto carve(vec3i low, vec3i high) -> uint32;
 
     [[nodiscard]] auto has_chunk(vec3i chunk_coord) const -> bool;
@@ -77,7 +77,7 @@ public:
 
     auto refresh_chunk(vec3i chunk_coord) -> void;
 
-    // см. docs/world.md#журнал-занятости
+    // см. docs/architecture/world.md#журнал-занятости
     [[nodiscard]] auto occupancy_serial() const -> uint64;
     [[nodiscard]] auto occupancy_changes_since(uint64 serial) const
         -> std::optional<std::span<const occupancy_change>>;

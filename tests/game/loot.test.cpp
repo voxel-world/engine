@@ -66,7 +66,7 @@ auto ids_of(const game::item_catalog& items, std::span<const game::item> things)
 
 }  // namespace
 
-// см. docs/ENGINE.md#добыча
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("the loot rules of the game load against its items", "[game][loot]") {
     const auto items = items_of_game();
     const auto loot  = game::loot_catalog::load(std::string{VW_ASSET_DIR} + "/data/loot.json", items, classes_of_game());
@@ -96,7 +96,7 @@ TEST_CASE("the loot rules of the game load against its items", "[game][loot]") {
     CHECK(chosen.empty());
 }
 
-// см. docs/ENGINE.md#правила-выбора
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("the first rule that suits gives the table and every extra rule adds its own", "[game][loot]") {
     const auto items = items_of_game();
     const auto loot  = rules_from(layered, items);
@@ -151,7 +151,7 @@ TEST_CASE("a chance decides how often an entry falls", "[game][loot]") {
     CHECK(static_cast<float32>(got.size()) / 4000.0F == Catch::Approx(0.25F).margin(0.03F));
 }
 
-// см. docs/ENGINE.md#снаряжение-под-класс
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("three quarters of the gear carry the attribute of the class it falls to",
           "[game][loot]") {
     const auto items = items_of_game();
@@ -280,7 +280,7 @@ TEST_CASE("loot rules with a mistake are refused with the place of it", "[game][
     refused(R"({ "tables": { "a": [ { "item": "cloth", "class_chance": { "archer": 3 } } ] }, "rules": [] })", "0 to 1");
 }
 
-// см. docs/ENGINE.md#добыча
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("an entry may fall more often to one class than to the others", "[game][loot]") {
     const auto items = items_of_game();
     const auto loot  = rules_from(
@@ -301,7 +301,7 @@ TEST_CASE("an entry may fall more often to one class than to the others", "[game
     CHECK(share_for(class_named("archer")) == Catch::Approx(0.6F).margin(0.03F));
 }
 
-// см. docs/ENGINE.md#правила-выбора
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a rule may ask what the creature holds", "[game][loot]") {
     const auto items = items_of_game();
     const auto loot  = rules_from(
@@ -321,7 +321,7 @@ TEST_CASE("a rule may ask what the creature holds", "[game][loot]") {
     CHECK(got.back().count == 3);
 }
 
-// см. docs/ENGINE.md#снаряжение-под-класс
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("gear with an older chance falls a tier lower that often, and never below the first", "[game][loot]") {
     const auto items = items_of_game();
     const auto loot  = rules_from(

@@ -10,7 +10,7 @@ import vulkan;
 
 export namespace vw::gfx {
 
-// см. docs/rendering.md#приборы-кадра
+// см. docs/architecture/render-diagnostics.md#приборы-кадра
 struct frame_probe_stats {
     bool pipeline_counted = false;
 
@@ -24,7 +24,7 @@ struct frame_probe_stats {
     uint32 commands_drawn   = 0;
     uint32 draws_filled     = 0;
 
-    // см. docs/rendering.md#отсев-по-заслонам
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     bool hidden_counted = false;
 
     uint32 commands_hidden      = 0;

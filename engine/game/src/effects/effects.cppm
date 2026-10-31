@@ -6,7 +6,7 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 
-// см. docs/ENGINE.md#временные-эффекты
+// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 class effects_system;
@@ -43,7 +43,7 @@ struct effect_def final {
     std::string_view aura;
 };
 
-// см. docs/ENGINE.md#таблица-эффектов
+// см. docs/architecture/game-combat.md#игра-и-бой
 inline constexpr auto effect_defs = std::to_array<effect_def>({
     {.kind = effect_kind::fury, .name = "fury", .icon = "icon_fury", .aura = "fury_aura"},
     {.kind = effect_kind::focus, .name = "focus", .icon = "icon_focus", .aura = "focus_aura"},

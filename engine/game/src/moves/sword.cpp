@@ -221,7 +221,7 @@ auto sword_moves_system::spin_whirl_(
 
 namespace {
 
-// см. docs/ENGINE.md#заряженный-удар-и-способности-меча
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto whirl_turn_of(const sword_moves_component& state) -> uint32 {
     if (state.strike != strike_kind::whirl) {
         return 0;
@@ -339,7 +339,7 @@ auto sword_moves_system::update(
                 forget_presses();
             }
 
-            // см. docs/ENGINE.md#блок-и-парирование
+            // см. docs/architecture/game-combat.md#игра-и-бой
             for (const auto& outcome : blows) {
                 if (outcome.attacker != ent || !outcome.recoils || outcome.ranged) {
                     continue;
@@ -421,7 +421,7 @@ auto sword_moves_system::update(
             const bool strike_allowed = !dodging && !locked && !state.charging && !held_elsewhere &&
                 state.recoil_left <= 0.0f && (!state.swing.swinging || state.swing.cancel_open);
             const bool ability_allowed = strike_allowed && grounded;
-            // см. docs/ENGINE.md#ресурс-и-откаты
+            // см. docs/architecture/game-combat.md#игра-и-бой
             auto& resources     = world_->system<resource_system>();
             const auto paid_for = [&](press_buffer& buffered, ability_slot slot, float32 cost, float32 wait) {
                 if (!buffered.is_waiting() || !ability_allowed) {
@@ -442,7 +442,7 @@ auto sword_moves_system::update(
                 state.pommel_buffered, ability_def_of(ability_id::pommel).slot, tuning_.pommel_cost,
                 tuning_.pommel_cooldown_seconds
             );
-            // см. docs/ENGINE.md#таблица-приёмов
+            // см. docs/architecture/game-combat.md#игра-и-бой
             if (moves.telegraphs && state.heavy_buffered.is_waiting() && ability_allowed) {
                 state.heavy_buffered.forget();
                 state.chain_step     = 0;
@@ -588,7 +588,7 @@ auto sword_moves_system::update(
         }
     }
 
-    // см. docs/ENGINE.md#что-видно-со-стороны
+    // см. docs/architecture/game-ai.md#ии-и-арена
     constexpr uint32 charge_ids = 0x20000000U;
     world_->for_each<sword_moves_component, ecs::edit<combat_tell_component>, control_component>(
         [&](ecs::entity, const sword_moves_component& state, combat_tell_component& tell,

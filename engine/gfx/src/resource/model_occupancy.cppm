@@ -10,7 +10,7 @@ import vulkan;
 
 export namespace vw::gfx {
 
-// см. docs/rendering.md#затенение-углов-во-фрагменте
+// см. docs/architecture/render-diagnostics.md#затенение-углов-во-фрагменте
 struct instance_corners {
     float32 packed_size = -1.0F;
     float32 word_offset = 0.0F;
@@ -52,7 +52,7 @@ public:
     [[nodiscard]] auto acquire(const asset::model& voxels) -> instance_corners;
     [[nodiscard]] auto refresh(const asset::model& voxels) -> instance_corners;
 
-    // см. docs/rendering.md#трава
+    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     [[nodiscard]] auto keep_copy(const asset::model& voxels) -> instance_corners;
     auto release(uint32 model_index) -> void;
 

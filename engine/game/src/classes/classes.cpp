@@ -293,7 +293,7 @@ auto read_class(const json::cursor& from, class_def& made) -> outcome {
 
 class_catalog::class_catalog() : defs_(1) {}
 
-// см. docs/ENGINE.md#каталог-классов
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto class_catalog::parse(
     std::string_view text
 ) -> std::expected<class_catalog, std::string> {

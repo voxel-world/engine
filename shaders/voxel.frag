@@ -149,7 +149,7 @@ vec3 cascadeTint(int cascade, vec3 fromBase, vec3 normal) {
 const vec4 LIGHT_OPEN_SKY = vec4(0.0, 0.0, 0.0, 1.0);
 const float TINT_KNOWN    = 0.02;
 
-// см. docs/lighting.md#цвет-света-ламп
+// см. docs/architecture/lighting.md#свет
 struct CachedLight {
     vec4 levels;
     vec3 tint;
@@ -473,7 +473,7 @@ vec3 calculatePointLight(uint lightIndex, vec3 fragPos) {
 
     vec3 offset = light.position.xyz - fragPos;
 
-    // см. docs/lighting.md#динамические-источники
+    // см. docs/architecture/lighting.md#свет
     float reach = length(offset);
 
     float raw = light.intensity * max(1.0 - (reach / max(light.range, 0.001)), 0.0);
@@ -519,7 +519,7 @@ float blobShadow(vec3 fragPos, vec3 normal) {
 
         float d = length(fragPos.xz - body.xz) / max(body.w * shrink, 0.001);
 
-        // см. docs/lighting.md#пятна-под-телами
+        // см. docs/architecture/lighting.md#свет
         vec3  toBody = vec3(body.x, body.y + (0.5 * height), body.z) - fragPos;
         vec3  dir    = toBody * inversesqrt(max(dot(toBody, toBody), 0.0001));
 
@@ -553,7 +553,7 @@ const uint SKIPS_POINT_LIGHTS = 1u << 2u;
 const uint SKIPS_BLOB_SHADOWS = 1u << 3u;
 
 void main() {
-    // см. docs/rendering.md#приборы-кадра
+    // см. docs/architecture/render-diagnostics.md#приборы-кадра
     if (ubo.debug_view == 13u) {
         outColor = vec4(1.0, 1.0, 1.0, 0.0);
         return;

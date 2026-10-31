@@ -53,7 +53,7 @@ auto perlin_terrain_generator::cave_near_root_(
     return false;
 }
 
-// см. docs/world.md#расстановка
+// см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::plant_candidate_(
     vec2i cell
 ) const -> std::optional<plant_candidate> {
@@ -144,7 +144,7 @@ auto perlin_terrain_generator::grown_plant_(
     return shape;
 }
 
-// см. docs/world.md#расстановка
+// см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::plants_near_(
     int32 cx, int32 cz
 ) const -> std::vector<placed_plant> {
@@ -241,7 +241,7 @@ auto perlin_terrain_generator::footing_of_(
     return footing;
 }
 
-// см. docs/world.md#хозяин-клетки
+// см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::plant_chunk_(
     asset::model_writer& writer, const asset::model& voxels, vec3i base, std::span<const placed_plant> plants
 ) -> void {

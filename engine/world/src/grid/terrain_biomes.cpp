@@ -34,7 +34,7 @@ constexpr float64 flower_bed_cells = 12.0;
 
 }  // namespace
 
-// см. docs/world.md#волна
+// см. docs/architecture/world.md#мировая-сетка
 auto wave_at(
     const wave& shape, const perlin_noise& noise, float64 x, float64 z, float64 salt
 ) -> float64 {
@@ -45,7 +45,7 @@ auto wave_at(
     return 0.5 + (0.5 * std::tanh(n * wave_stretch));
 }
 
-// см. docs/world.md#цвет-слоёв
+// см. docs/architecture/world.md#мировая-сетка
 auto tone_at(
     const column_facts& column, const tone_ramp& own, std::string_view role, float64 salt
 ) -> voxel {
@@ -95,7 +95,7 @@ namespace {
 
 }  // namespace
 
-// см. docs/world.md#покров
+// см. docs/architecture/world.md#мировая-сетка
 auto cover_form_at(
     const column_facts& column, const grass_cover& cover
 ) -> uint8 {

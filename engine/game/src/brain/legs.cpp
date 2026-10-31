@@ -27,7 +27,7 @@ auto brain_context::walker_of(
         walker.leg_voxels = legs->gait.leg_voxels;
     }
 
-    // см. docs/ENGINE.md#прыжок-и-спуск
+    // см. docs/architecture/game-ai.md#ии-и-арена
     const auto* grid = world_->system<ecs::world_grid_system>().grid();
     const auto* mind = world_->try_get<brain_component>(ent);
     if (grid != nullptr && mind != nullptr) {
@@ -44,7 +44,7 @@ auto brain_context::walker_of(
     return walker;
 }
 
-// см. docs/ENGINE.md#поиск-пути
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::way_to_(
     ecs::entity ent, brain_component& mind, const vec3f& goal, float32 delta_time
 ) -> std::optional<vec3f> {
@@ -105,7 +105,7 @@ auto brain_context::way_to_(
     return mind.path.points[mind.path.at];
 }
 
-// см. docs/ENGINE.md#мозг
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::steer(
     ecs::entity ent, brain_component& mind, const brain_wish& wish, float32 delta_time
 ) -> input_frame {
@@ -128,7 +128,7 @@ auto brain_context::steer(
         const float32 run = flat_distance(self->position, *aim);
         vec3f heading{(aim->x - self->position.x) / run, 0.0f, (aim->z - self->position.z) / run};
 
-        // см. docs/ENGINE.md#толпа
+        // см. docs/architecture/game-ai.md#ии-и-арена
         vec3f push{0.0f, 0.0f, 0.0f};
         for (const auto& other : seen_) {
             if (other.side != self->side || other.fighter == ent) {
@@ -159,7 +159,7 @@ auto brain_context::steer(
         sharp      = grid != nullptr && !mind.path.direct &&
             run < static_cast<float32>(grid->world_units_per_voxel());
 
-        // см. docs/ENGINE.md#прыжок-и-спуск
+        // см. docs/architecture/game-ai.md#ии-и-арена
         if (grid != nullptr && !mind.path.direct) {
             const float32 unit = static_cast<float32>(grid->world_units_per_voxel());
             const float32 legs = walker_of(ent).leg_voxels * unit;
@@ -181,7 +181,7 @@ auto brain_context::steer(
             mind.look_pitch_degrees = math::degrees(std::atan2(line.y, flat));
         }
     }
-    // см. docs/ENGINE.md#поворот-мозга
+    // см. docs/architecture/game-ai.md#ии-и-арена
     if (wanted_yaw) {
         const float32 turn = *wanted_yaw - mind.look_yaw_degrees;
         const float32 left = math::degrees(wrapped(math::radians(turn)));
@@ -258,7 +258,7 @@ auto brain_context::steer(
     return frame;
 }
 
-// см. docs/ENGINE.md#поиск-по-частям
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::run_search_() -> void {
     const auto* grid = world_->system<ecs::world_grid_system>().grid();
     auto* mind       = world_->try_edit<brain_component>(searching_);

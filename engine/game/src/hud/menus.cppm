@@ -8,7 +8,7 @@ import :hud.draw;
 
 export namespace vw::game {
 
-// см. docs/ui.md#меню-игры
+// см. docs/architecture/ui.md#интерфейс-игры
 enum class menu_choice : uint8 {
     none,
     resume,
@@ -29,7 +29,7 @@ struct menu_words final {
     const menu_words& words
 ) -> menu_choice;
 
-// см. docs/ui.md#выбор-класса
+// см. docs/architecture/ui.md#интерфейс-игры
 struct class_choice_words final {
     std::string_view title;
     std::span<const std::string_view> classes;
@@ -40,7 +40,7 @@ struct class_choice_words final {
     const class_choice_words& words
 ) -> std::optional<std::size_t>;
 
-// см. docs/ui.md#экран-смерти
+// см. docs/architecture/ui.md#интерфейс-игры
 struct death_words final {
     std::string_view title;
     std::string_view respawn;

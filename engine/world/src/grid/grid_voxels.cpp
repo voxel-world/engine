@@ -31,7 +31,7 @@ auto grid_voxels::chunk_of_(
     return held_;
 }
 
-// см. docs/physics-plan.md#луч-по-пустым-кубам
+// см. docs/architecture/physics.md#физика
 auto grid_voxels::filled_(
     const chunk& held, const vec3i& local
 ) const -> bool {
@@ -66,7 +66,7 @@ auto grid_voxels::solid_at(
     return held != nullptr && filled_(*held, {cell.x & mask, cell.y & mask, cell.z & mask});
 }
 
-// см. docs/world.md#мебель-в-чанке
+// см. docs/architecture/world.md#мировая-сетка
 auto grid_voxels::holds_fixture(
     const vec3i& cell
 ) const -> bool {
@@ -75,7 +75,7 @@ auto grid_voxels::holds_fixture(
     return held != nullptr && held->holds_fixture({cell.x & mask, cell.y & mask, cell.z & mask});
 }
 
-// см. docs/ENGINE.md#открытый-куб-частицы
+// см. docs/architecture/particles.md#система-воксельных-частиц
 auto grid_voxels::probe(
     const vec3i& cell
 ) const -> physics::cell_probe {
@@ -116,7 +116,7 @@ auto grid_voxels::probe(
     return filled ? physics::cell_probe{.solid = true} : physics::cell_probe{.open_side = 1};
 }
 
-// см. docs/physics-plan.md#луч-по-пустым-кубам
+// см. docs/architecture/physics.md#физика
 auto grid_voxels::cube_at(
     const vec3i& cell
 ) const -> physics::cell_cube {
@@ -153,7 +153,7 @@ auto grid_voxels::cube_at(
     return {.kind = filled ? physics::cell_kind::solid : physics::cell_kind::open};
 }
 
-// см. docs/physics-plan.md#чтение-блока-по-страницам
+// см. docs/architecture/physics.md#физика
 auto grid_voxels::read(
     const physics::cell_box& region, std::span<uint8> solid
 ) const -> bool {
@@ -247,7 +247,7 @@ auto grid_voxels::revision() const -> uint64 {
     return grid_->occupancy_serial();
 }
 
-// см. docs/physics-plan.md#касания-из-прошлого-шага
+// см. docs/architecture/physics.md#физика
 auto grid_voxels::changed_since(
     uint64 revision, const physics::cell_box& region
 ) const -> bool {

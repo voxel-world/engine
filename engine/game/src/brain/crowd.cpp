@@ -62,7 +62,7 @@ auto brain_context::trail_spot_(
     return points.front();
 }
 
-// см. docs/ENGINE.md#следование
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::follow_leader(
     ecs::entity ent, brain_component& mind, float32 delta_time
 ) const -> brain_wish {
@@ -174,7 +174,7 @@ auto brain_context::follow_leader(
         return wish;
     }
 
-    // см. docs/ENGINE.md#своя-жизнь-у-ведущего
+    // см. docs/architecture/game-ai.md#ии-и-арена
     const auto roll = [&](uint32 part) {
         return share_of(ent.index, idle_salt + mind.follow.idle_rolls * 4U + part);
     };
@@ -229,7 +229,7 @@ auto brain_context::follow_leader(
     return wish;
 }
 
-// см. docs/ENGINE.md#толпа
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::ring_spot(
     const vec3f& centre, int32 slot, ecs::entity brain
 ) const -> vec3f {
@@ -368,7 +368,7 @@ auto brain_context::share_turns(
     spread_waiting_(delta_time);
 }
 
-// см. docs/ENGINE.md#толпа
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::spread_waiting_(
     float32 delta_time
 ) -> void {
@@ -417,7 +417,7 @@ auto brain_context::spread_waiting_(
     }
 }
 
-// см. docs/ENGINE.md#строй
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::pace_behind_(
     ecs::entity ent, brain_component& mind, const seen_fighter& self, const vec3f& heading,
     float32 delta_time
@@ -483,7 +483,7 @@ auto brain_context::start_volleys(
     });
 }
 
-// см. docs/ENGINE.md#очередь-на-выстрел
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::take_volley(
     ecs::entity target
 ) -> bool {

@@ -115,7 +115,7 @@ TEST_CASE("a state change reaches the chunk's model and leaves occupancy alone",
     REQUIRE(grid.get_state({900 * units, 0, 0}) == voxel_state{});
 }
 
-// см. docs/world.md#заливка-коробкой
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("a box fill writes across chunks, skips what is absent and names each chunk once", "[world][grid]") {
     world w;
     world_grid grid{w};
@@ -163,7 +163,7 @@ TEST_CASE("a box fill writes across chunks, skips what is absent and names each 
     REQUIRE(grid.fill_voxels({200, 0, 0}, {203, 2, 3}, voxels::gray[8]) == 0);
 }
 
-// см. docs/world.md#заливка-коробкой
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("a box fill takes the cover off what it buries and what it digs out", "[world][grid]") {
     world w;
     world_grid grid{w};
@@ -197,7 +197,7 @@ TEST_CASE("a box fill takes the cover off what it buries and what it digs out", 
     CHECK(low_cover.form_at({20, 0, 20}) == 0);
 }
 
-// см. docs/world.md#заливка-коробкой
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("how long a box fill takes over rough ground", "[.fill_measure]") {
     world w;
     world_grid grid{w};
@@ -245,7 +245,7 @@ TEST_CASE("how long a box fill takes over rough ground", "[.fill_measure]") {
     REQUIRE(cleared > 0);
 }
 
-// см. docs/world.md#шов-после-правки
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("after edits and fills every seam slice is what a full refresh would take", "[world][grid]") {
     world w;
     world_grid grid{w};

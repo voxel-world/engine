@@ -6,7 +6,7 @@ import vw.core;
 
 export namespace vw::asset {
 
-// см. docs/world.md#покров
+// см. docs/architecture/world.md#мировая-сетка
 class cover_layer {
 public:
     struct entry {

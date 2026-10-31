@@ -288,7 +288,7 @@ auto placed_and_scaled(
 
 }  // namespace
 
-// см. docs/ENGINE.md#матрица-трансформа
+// см. docs/architecture/world-systems.md#системы-мира
 auto transform_matrix(
     const vec3f& position, const vec3f& rotation, const vec3f& scale
 ) -> mat4f {

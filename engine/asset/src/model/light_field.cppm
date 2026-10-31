@@ -19,7 +19,7 @@ public:
 
     using page_type = std::array<uint8, page_bytes>;
 
-    // см. docs/lod-plan.md#у-мешера-двадцать-шесть-соседей
+    // см. docs/architecture/lod.md#lod
     struct boundary_light {
         per_face<uint8> uniform{};
         per_face<std::vector<uint8>> packed{};
@@ -111,7 +111,7 @@ public:
         return level_at(pos.x, pos.y, pos.z);
     }
 
-    // см. docs/lod-plan.md#у-мешера-двадцать-шесть-соседей
+    // см. docs/architecture/lod.md#lod
     [[nodiscard]] auto level_around(int32 x, int32 y, int32 z) const -> uint8 {
         const auto beyond = [](int32 v) -> int32 { return v < 0 ? -1 : (v >= side ? 1 : 0); };
 

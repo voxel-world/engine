@@ -7,7 +7,7 @@ import vw.ecs;
 
 export namespace vw::ecs {
 
-// см. docs/lod-plan.md#уровень-живёт-рядом-с-моделью
+// см. docs/architecture/lod.md#lod
 struct lod_component final {
     float32 base_distance = 0.0F;
 };

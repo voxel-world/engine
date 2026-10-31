@@ -4,7 +4,7 @@ import std;
 
 import vw.core;
 
-// см. docs/physics-plan.md#0-модуль-и-геометрия
+// см. docs/architecture/physics.md#физика
 export namespace vw::physics {
 
 struct oriented_box final {
@@ -47,7 +47,7 @@ struct box_parting final {
     -> std::optional<box_crossing>;
 [[nodiscard]] auto box_parted(const oriented_box& a, const oriented_box& b) -> std::optional<box_parting>;
 
-// см. docs/physics-plan.md#коробка-против-клеток
+// см. docs/architecture/physics.md#физика
 class cell_overlap final {
 public:
     cell_overlap(const oriented_box& box, float32 cell_units);

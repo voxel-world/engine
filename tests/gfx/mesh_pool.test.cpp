@@ -121,7 +121,7 @@ TEST_CASE("editing the model retires every level it had", "[mesh][lod]") {
     REQUIRE(fixture.pool().get_gen_stats().held == 1);
 }
 
-// см. docs/rendering.md#снимок-данных-чанка-для-задачи-мешинга
+// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 TEST_CASE("a mesh is built from the voxels the model had when it was asked for", "[mesh]") {
     pool_fixture untouched;
     untouched.request(1);
@@ -148,7 +148,7 @@ TEST_CASE("a mesh is built from the voxels the model had when it was asked for",
     }
 }
 
-// см. docs/rendering.md#снимок-данных-чанка-для-задачи-мешинга
+// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 TEST_CASE("how long the snapshot for a mesh task takes", "[.snapshot_measure]") {
     pool_fixture fixture;
     constexpr int32 rounds = 2000;

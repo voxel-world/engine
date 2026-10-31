@@ -107,7 +107,7 @@ auto spatial_system::update_entity(
     spatial::aabb new_bounds = model != nullptr
         ? calculate_aabb_from_model(ent, *model, transform_comp)
         : calculate_aabb_from_collider(*collider, transform_comp);
-    // см. docs/world.md#рамка-тела-в-индексе
+    // см. docs/architecture/world.md#мировая-сетка
     if (model != nullptr && collider != nullptr) {
         const spatial::aabb boxed = calculate_aabb_from_collider(*collider, transform_comp);
         new_bounds = {
@@ -196,7 +196,7 @@ auto spatial_system::calculate_aabb_from_model(
     return spatial::aabb{min_point, max_point};
 }
 
-// см. docs/world.md#фигуры-в-пространстве
+// см. docs/architecture/world.md#мировая-сетка
 auto spatial_system::query_all(
     const spatial::ray& r, std::vector<entity>& result_out, layer_mask layer_mask
 ) const -> void {

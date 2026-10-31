@@ -5,7 +5,7 @@ import vw.core;
 
 namespace vw::ecs {
 
-// см. docs/world.md#hills
+// см. docs/architecture/world.md#мировая-сетка
 auto hills_biome::height_at(
     const biome_point& at
 ) const -> float64 {

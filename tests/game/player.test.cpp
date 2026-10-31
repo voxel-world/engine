@@ -58,7 +58,7 @@ TEST_CASE("a spawned player is a controllable character without a weapon", "[gam
     REQUIRE_FALSE(game::fighter_view{g.world, player}.hands().has_weapon());
 }
 
-// см. docs/ENGINE.md#сессия-игрока
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("the local player takes the controls and puts its camera behind the body", "[game][player]") {
     game_world g;
     const auto body = g.world.system<game::fighter_system>().spawn();
@@ -75,7 +75,7 @@ TEST_CASE("the local player takes the controls and puts its camera behind the bo
     CHECK(session.shown_pose().position.z == Catch::Approx(pose.position.z));
 }
 
-// см. docs/ENGINE.md#слои-бойца
+// см. docs/architecture/game-combat.md#слои-бойца
 TEST_CASE("a second fighter obeys frames written from outside, not the keyboard", "[game][fighter]") {
     game_world g;
     const auto player   = g.spawn_controlled();
@@ -589,7 +589,7 @@ TEST_CASE("a player still waiting for the ground ignores input", "[game][player]
     REQUIRE(wish.z == 0.0F);
 }
 
-// см. docs/ENGINE.md#заказы-телу
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a drive order of a higher rank wins the tick, and a claim keeps others out", "[game][body]") {
     game::body_orders_component orders;
     orders.offer_drive({.move_input = {1.0F, 0.0F, 0.0F}, .rank = game::drive_rank::dodge});
@@ -646,7 +646,7 @@ auto turned_after(quat now, const vec3f& facing, float32 rate, int32 ticks) -> q
 
 }  // namespace
 
-// см. docs/ENGINE.md#ход-и-прыжок
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a walker gathers speed over its speed-up time and sheds it over its slow-down", "[game][body]") {
     const vec3f top{0.0F, 0.0F, 100.0F};
     const float32 dt = 1.0F / 60.0F;
@@ -686,7 +686,7 @@ TEST_CASE("a walker turns to its facing at a constant rate and not past it", "[g
     CHECK(game::turned_toward(ahead, {}, 900.0F, 1.0F) == ahead);
 }
 
-// см. docs/ENGINE.md#контент-игры
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("load_content loads every prefab the game and its items name", "[game][content]") {
     game_world g;
     const auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
@@ -708,7 +708,7 @@ TEST_CASE("load_content loads every prefab the game and its items name", "[game]
     }
 }
 
-// см. docs/ENGINE.md#рамки-отладки
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("the debug shapes show at least every hurtbox of a fighter", "[game][debug]") {
     game_world g;
     static_cast<void>(g.world.system<game::fighter_system>().spawn());

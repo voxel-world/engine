@@ -32,10 +32,10 @@ public:
     model(model&& other) noexcept;
     auto operator=(model&& other) noexcept -> model&;
 
-    // см. docs/ENGINE.md#слой-материала
+    // см. docs/architecture/voxels.md#воксельные-данные-и-материалы
     auto set_voxel(int32 x, int32 y, int32 z, matter value) -> void;
 
-    // см. docs/world.md#шов-после-правки
+    // см. docs/architecture/world.md#мировая-сетка
     auto mark_changed() -> void;
 
     auto set_voxel(
@@ -89,7 +89,7 @@ public:
         return materials_.whole_page(static_cast<std::size_t>(page_index(px, py, pz)));
     }
 
-    // см. docs/ENGINE.md#слой-состояния
+    // см. docs/architecture/voxels.md#воксельные-данные-и-материалы
     [[nodiscard]] auto get_state(
         int32 x, int32 y, int32 z
     ) const -> voxel_state {
@@ -203,15 +203,15 @@ public:
 
     [[nodiscard]] auto build_rows_page_by_page(chunk_occupancy& out) const -> bool;
 
-    // см. docs/rendering.md#затенение-углов-во-фрагменте
+    // см. docs/architecture/render-diagnostics.md#затенение-углов-во-фрагменте
     auto build_bit_rows(std::span<uint32> out) const -> void;
 
-    // см. docs/lighting.md#излучатели-в-кеше
+    // см. docs/architecture/lighting.md#свет
     auto collect_emitters(
         const material_levels& emission_of_material, std::vector<emitting_voxel>& out
     ) const -> void;
 
-    // см. docs/rendering.md#качание-листвы
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     [[nodiscard]] auto build_rows_of(chunk_occupancy& out, const material_set& wanted) const -> bool;
 
     [[nodiscard]] auto extract_face(face_direction face, face_occupancy& out, const material_set& wanted,
@@ -237,7 +237,7 @@ public:
 
     auto clone_pages_from(const model& source) -> void;
 
-    // см. docs/rendering.md#снимок-данных-чанка-для-задачи-мешинга
+    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     [[nodiscard]] auto snapshot() const -> std::unique_ptr<model>;
 
     [[nodiscard]] auto get_page_mode(

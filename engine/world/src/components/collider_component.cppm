@@ -6,7 +6,7 @@ import vw.core;
 import vw.ecs;
 import :spatial;
 
-// см. docs/ENGINE.md#коллайдер
+// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::ecs {
 
 struct collider_box final {
@@ -52,7 +52,7 @@ struct collider_component final {
         std::erase_if(boxes, [&](const collider_box& box) { return box.name == name; });
     }
 
-    // см. docs/ENGINE.md#коллайдер
+    // см. docs/architecture/game-combat.md#игра-и-бой
     auto set_body(const vec3f& size, const vec3f& centre) -> void {
         const auto it = std::ranges::find(boxes, body_name, &collider_box::name);
         collider_box made{
@@ -71,9 +71,9 @@ struct collider_component final {
     }
 
     std::vector<collider_box> boxes;
-    // см. docs/world.md#с-кем-сталкивается-тело
+    // см. docs/architecture/world.md#мировая-сетка
     layer_mask collides_with = spatial_layer::character | spatial_layer::fixture;
-    // см. docs/world.md#проходимое-тело
+    // см. docs/architecture/world.md#мировая-сетка
     bool passable = false;
 };
 

@@ -7,7 +7,7 @@ namespace vw::asset {
 namespace {
 constexpr log::log_category lc_pool_{"page_pool"};
 
-// см. docs/rendering.md#строки-вдоль-z
+// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 auto transposed_bytes(uint64 rows) -> uint64 {
     uint64 swapped = (rows ^ (rows >> 7)) & 0x00AA00AA00AA00AAULL;
     rows           = rows ^ swapped ^ (swapped << 7);

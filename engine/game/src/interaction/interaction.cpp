@@ -40,7 +40,7 @@ interaction_system::interaction_system(
 )
     : world_{&w} {}
 
-// см. docs/ENGINE.md#взаимодействие
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto interaction_system::update(float32) -> void {
     world_->for_each<control_component>([&](ecs::entity actor, const control_component& input) {
         const input_frame& frame = input.frame;

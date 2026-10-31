@@ -55,7 +55,7 @@ public:
     auto add_event(animation_event event) -> void;
     auto set_events(std::vector<animation_event> events) -> void;
 
-    // см. docs/ENGINE.md#привязка-дорожек
+    // см. docs/architecture/world-systems.md#системы-мира
     [[nodiscard]] auto revision() const -> uint64 {
         return revision_;
     }

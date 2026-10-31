@@ -82,7 +82,7 @@ auto fitting_panel::render_part_(
     }
 }
 
-// см. docs/mcp.md#примерка
+// см. docs/tools/sculptor-mcp.md#mcp-в-sculptor
 auto fitting_panel::render(
     float
 ) -> void {

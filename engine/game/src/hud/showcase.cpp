@@ -55,7 +55,7 @@ auto each_corner(const showcase_shape& shape, Visit&& visit) -> void {
 
 }  // namespace
 
-// см. docs/ui.md#витрина
+// см. docs/architecture/ui.md#интерфейс-игры
 auto enclose_showcase(showcase_shape& shape) -> void {
     shape.centre = {0.0f, 0.0f, 0.0f};
     shape.radius = 0.0f;

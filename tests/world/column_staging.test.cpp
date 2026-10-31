@@ -585,7 +585,7 @@ TEST_CASE("a column is placed once its four side neighbours are in, whatever the
     REQUIRE_FALSE(gs.grid()->has_column(corner + vec2i{1, 1}));
 }
 
-// см. docs/world.md#интеграция-колонки-по-шагам
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("an edit beside a column placed over several frames reaches its seam", "[world][grid]") {
     std::atomic<bool> released{false};
 

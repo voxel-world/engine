@@ -11,7 +11,7 @@ import :moves.table;
 import :abilities;
 import :brain.path;
 
-// см. docs/ENGINE.md#мозг
+// см. docs/architecture/game-ai.md#ии-и-арена
 export namespace vw::game {
 
 enum class brain_behavior : uint8 {
@@ -33,7 +33,7 @@ enum class brain_state : uint8 {
     following,
 };
 
-// см. docs/ENGINE.md#способности-мозга
+// см. docs/architecture/game-ai.md#ии-и-арена
 enum class skill_cue : uint8 {
     fighting,
     target_within,
@@ -202,7 +202,7 @@ struct crowd_trail final {
     [[nodiscard]] auto operator==(const crowd_trail&) const -> bool = default;
 };
 
-// см. docs/ENGINE.md#толпа
+// см. docs/architecture/game-ai.md#ии-и-арена
 struct brain_crowd final {
     crowd_tokens tokens;
     crowd_ring ring;
@@ -321,7 +321,7 @@ struct reflex_state final {
     uint32 skills_used      = 0;
 };
 
-// см. docs/ENGINE.md#мозг
+// см. docs/architecture/game-ai.md#ии-и-арена
 struct brain_component final {
     [[nodiscard]] auto get_profile() const -> const brain_profile& {
         return profile;
@@ -408,7 +408,7 @@ struct brain_component final {
 
 class brain_context;
 
-// см. docs/ENGINE.md#тактики-мозга
+// см. docs/architecture/game-ai.md#ии-и-арена
 class brain_tactic {
 public:
     virtual ~brain_tactic() = default;
@@ -438,7 +438,7 @@ struct threat final {
     uint32 id        = 0;
 };
 
-// см. docs/ENGINE.md#тактики-мозга
+// см. docs/architecture/game-ai.md#ии-и-арена
 class brain_context final {
 public:
     explicit brain_context(ecs::world& w);

@@ -5,7 +5,7 @@ import std;
 import vw.core;
 import :voxels;
 
-// см. docs/world.md#опора-под-телом
+// см. docs/architecture/world.md#мировая-сетка
 export namespace vw::physics {
 
 struct footprint {
@@ -120,7 +120,7 @@ struct box_slide final {
     bool grounded = false;
 };
 
-// см. docs/ENGINE.md#стык-вокселей-не-толкает-вбок
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 [[nodiscard]] auto slide_box(
     const voxel_field& voxels, vec3f centre, const vec3f& half, vec3f& velocity
 ) -> box_slide;
@@ -153,7 +153,7 @@ struct ride_probe final {
     bool looks_behind = false;
 };
 
-// см. docs/ENGINE.md#езда-по-опоре
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 [[nodiscard]] auto walk(
     const voxel_field& voxels,
     const walker_box& shape,

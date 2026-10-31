@@ -33,7 +33,7 @@ public:
         float32 clearance_voxels = default_clearance_voxels
     ) -> void;
 
-    // см. docs/world.md#мебель-в-чанке
+    // см. docs/architecture/world.md#мировая-сетка
     auto place_fixture(ecs::entity ent, const vec2f& world_xz, float32 clearance_voxels = default_clearance_voxels)
         -> void;
 

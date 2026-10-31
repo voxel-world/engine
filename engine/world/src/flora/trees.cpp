@@ -197,7 +197,7 @@ private:
 
 }  // namespace
 
-// см. docs/world.md#деревья
+// см. docs/architecture/world.md#мировая-сетка
 auto grow_tree(
     const tree_species& species, uint64 seed, uint8 quarter_turns, matter bark, matter leaves
 ) -> plant_shape {

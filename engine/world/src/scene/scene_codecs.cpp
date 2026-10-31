@@ -368,7 +368,7 @@ auto read_collider_layers(const asset::vox_tag& tag, layer_table& table) -> laye
     return mask;
 }
 
-// см. docs/ENGINE.md#коллайдер
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto register_collider(component_registry& codecs) -> void {
     component_codec codec;
     codec.tag        = "collider";

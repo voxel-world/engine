@@ -8,7 +8,7 @@ import vw.ecs;
 import vw.world;
 import :items;
 
-// см. docs/ENGINE.md#вещь-в-мире
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 export namespace vw::game {
 
 class ground_item_system;

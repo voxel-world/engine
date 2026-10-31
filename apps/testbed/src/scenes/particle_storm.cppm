@@ -12,7 +12,7 @@ import :scene;
 
 export namespace vw::testbed {
 
-// см. docs/rendering.md#частицы
+// см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
 class particle_storm_scene final : public scene {
 public:
     particle_storm_scene(testbed_app& stand, const arg_reader& args);

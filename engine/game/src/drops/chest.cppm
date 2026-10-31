@@ -8,7 +8,7 @@ import vw.ecs;
 import vw.world;
 import :items;
 
-// см. docs/ENGINE.md#сундук
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 export namespace vw::game {
 
 class chest_system;

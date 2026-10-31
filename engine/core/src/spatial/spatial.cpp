@@ -90,7 +90,7 @@ auto tile_of(float32 pixel, float32 tile_size, int32 last) -> uint32 {
     return static_cast<uint32>(std::clamp(index, 0, last));
 }
 
-// см. docs/rendering.md#эталон-и-шейдер
+// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 auto rect_of_span(
     const cluster_grid& grid, float32 x_min, float32 x_max, float32 y_min, float32 y_max
 ) -> tile_rect {

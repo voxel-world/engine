@@ -22,7 +22,7 @@ struct lod_system_stats {
     std::array<uint32, asset::lod_level_count> at_level{};
 };
 
-// см. docs/lod-plan.md#переключение-прячется-в-тумане
+// см. docs/architecture/lod.md#lod
 inline constexpr float32 fog_near_share = 0.6F;
 inline constexpr float32 fog_far_share  = 0.9F;
 
@@ -38,7 +38,7 @@ inline constexpr float32 fog_far_share  = 0.9F;
            first_level_step;
 }
 
-// см. docs/lod-plan.md#выбор-уровня
+// см. docs/architecture/lod.md#выбор-уровня
 class lod_system {
 public:
     static constexpr std::string_view system_name = "lod";

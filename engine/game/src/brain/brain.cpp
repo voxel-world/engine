@@ -43,7 +43,7 @@ auto brain_system::revoke(
     world_->system<control_system>().submit(fighter, rest);
 }
 
-// см. docs/ENGINE.md#сон-мозга
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_system::set_asleep(
     ecs::entity fighter, bool asleep
 ) -> void {
@@ -74,7 +74,7 @@ auto brain_system::set_asleep(
     world_->system<control_system>().submit(fighter, rest);
 }
 
-// см. docs/ENGINE.md#следование
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_system::follow(
     ecs::entity fighter, ecs::entity leader
 ) -> void {
@@ -94,7 +94,7 @@ auto brain_system::follow(
     mind->follow.offset.reset();
 }
 
-// см. docs/ENGINE.md#тактики-мозга
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_system::add_tactic(
     brain_behavior behavior, std::unique_ptr<brain_tactic> tactic
 ) -> void {

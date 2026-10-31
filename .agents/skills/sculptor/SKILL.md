@@ -28,7 +28,7 @@ sculptor`; тестов у приложения нет.
 
 `app::update` движок зовёт каждую итерацию цикла, даже когда окно свёрнуто и
 кадра нет; `app::render` — только когда кадр открылся (см.
-`docs/ENGINE.md#главный-цикл`). В `update` живёт обслуживание состояния, без
+`docs/architecture/app-loop.md#главный-цикл`). В `update` живёт обслуживание состояния, без
 которого документ расходится с миром: `collect_dirty_models`, `prune_contexts_`,
 `clipboard_service::sync`, границы объёма, видимость, допустимость инструмента.
 В `render` — всё, что рисует: ImGui, отладочные линии, камера, инструменты.
@@ -40,14 +40,14 @@ ImGui и `renderer.draw_*` в `update` запрещены — кадра там 
 
 ## MCP
 
-Устройство сервера, HTTP и протокол — `docs/mcp.md`. Здесь только то, что нужно
+Устройство сервера, HTTP и протокол — `docs/tools/sculptor-mcp.md`. Здесь только то, что нужно
 при правке.
 
 **Всё серверное живёт в `namespace vw::sculptor::mcp`** и префикса `mcp_` в
 имени не носит: `mcp::server`, `mcp::tool`, `mcp::argument_reader`. Тела в
 `mcp/*.cpp` открывают `namespace vw::sculptor::mcp`, имена редактора видны из
 объемлющего пространства. Сокетов в редакторе нет: HTTP отдаёт `vw.net`
-(`docs/ENGINE.md#сеть`).
+(`docs/README.md`).
 
 **Новый инструмент агента** — запись `mcp::tool` в `make_editor_tools`
 (`mcp/editor_tools.cpp`): `name`, `description`, `input_schema` текстом JSON
@@ -83,7 +83,7 @@ Schema и `run`, который получает аргументы объект
   Размер, который должен быть постоянным на экране, считай от
   `camera.apparent_distance(точка)`, направление взгляда на точку —
   `camera.direction_to(точка)`: длина вектора до камеры в ортогональном виде
-  ничего не значит (`docs/rendering.md#проекция-камеры`).
+  ничего не значит (`docs/architecture/render-scene.md#проекция-камеры`).
 - Копию поддерева делает `duplicate_entity_operation`: снимок сериализатором,
   переименование в данных снимка, новая инстанциация. Новый компонент узла с
   положением в пространстве (как сокеты и коробки попаданий) добавь в его зеркальную ветку, иначе
@@ -120,7 +120,7 @@ Schema и `run`, который получает аргументы объект
 - Имя узла — не компонент ECS, а строка в `state.scene` и в файле префаба.
   Новое место, где редактор хранит имя узла (карта, набор, ключ), добавляй в
   `rename_entity_operation::rename_`, иначе после `node_rename` оно укажет на
-  узел, которого нет. Что уже учтено — `docs/mcp.md#имена-три-команды-вместо-одной`.
+  узел, которого нет. Что уже учтено — `docs/tools/sculptor-mcp.md#mcp-в-sculptor`.
 - Проверки живут в сервисе, а не в инструменте. `node_service` возвращает
   `std::expected<void, std::string>` и сам собирает операции; инструмент только
   переводит JSON в `node_spec` и `component_changes` и отдаёт текст ошибки.
@@ -294,7 +294,7 @@ Schema и `run`, который получает аргументы объект
 `file_service::collect_dirty_models` по `world.changed<ecs::model_component>()` и
 ещё не promoted `registry().requested<ecs::model_component>()`. Правку модели
 (`edit<model_component>`) `model_system` разбирает по снимку до правки
-(`docs/ENGINE.md#модель`), и `collect_dirty_models` сначала зовёт
+(`docs/architecture/assets-animation.md#модели-и-анимация`), и `collect_dirty_models` сначала зовёт
 `model_system::settle_edits`: заявку получает смена модели, чанка или вокселей
 (`set_model`, `set_voxel`, `fill`). Смена пивота или видимости заявляет
 изменение трансформа, а `source` не заявляет ничего,

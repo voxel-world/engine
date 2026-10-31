@@ -96,7 +96,7 @@ struct grass_cover {
 
 inline constexpr int32 plant_cell_voxels = 8;
 
-// см. docs/world.md#деревья
+// см. docs/architecture/world.md#мировая-сетка
 struct tree_species {
     int32 min_height     = 10;
     int32 max_height     = 20;

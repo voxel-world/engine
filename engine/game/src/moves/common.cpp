@@ -7,7 +7,7 @@ import vw.world;
 
 namespace vw::game {
 
-// см. docs/ENGINE.md#общее-у-приёмов
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto swing_track::hear(
     std::string_view event
 ) -> void {

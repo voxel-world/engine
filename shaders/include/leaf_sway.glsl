@@ -12,7 +12,7 @@ vec3 windAt(vec3 worldPos, vec4 wind) {
     return vec3(wind.x * lean, 0.35 * flutter, wind.y * lean);
 }
 
-// см. docs/rendering.md#качание-листвы
+// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 vec3 leafSway(vec3 localPos, mat4 model, vec4 wind) {
     vec3 cell  = floor(localPos / SWAY_LATTICE) * SWAY_LATTICE;
     vec3 share = (localPos - cell) / SWAY_LATTICE;

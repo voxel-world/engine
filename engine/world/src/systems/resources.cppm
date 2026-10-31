@@ -15,7 +15,7 @@ struct held_resource {
 
 }  // namespace vw::ecs::detail
 
-// см. docs/ENGINE.md#ресурсы
+// см. docs/architecture/world-systems.md#ресурсы
 export namespace vw::ecs {
 
 template <typename R>

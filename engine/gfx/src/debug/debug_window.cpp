@@ -85,7 +85,7 @@ auto debug_window::render_main_window() -> void {
             eng_stats.vram_usage_bytes / (1024.0f * 1024.0f)
         );
 
-        // см. docs/rendering.md#счёт-вызовов
+        // см. docs/architecture/render-diagnostics.md#занятость-и-диагностика-рендера
         ImGui::Text("draw calls %u", engine_->get_renderer().get_stats().draw_call_count);
 
         ImGui::Spacing();

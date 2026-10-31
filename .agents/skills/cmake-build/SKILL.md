@@ -63,7 +63,7 @@ cmake -S . -B build/headless -G Ninja -DCMAKE_BUILD_TYPE=Release \
 | `core_tests` `asset_tests` `net_tests` `physics_tests` `ecs_tests` `world_tests` `game_tests` `ui_tests` | тесты Catch2; линкуются на модульные таргеты, никогда на `vwengine` |
 | `gfx_tests` | тесты мешера и камеры на CPU; только при `VW_BUILD_GFX=ON` |
 | `view_bench` | микробенчмарк обхода ECS (регрессионный сторож из M2) |
-| `physics_bench` | запросы физики и решатель на настоящем рельефе: лучи, чтение блока, касания, `sweep`, проба частицы, кучи 100 и 300, правка вокселя (`docs/optimization.md#c8-запросы-физики-и-решатель`); собирать в Release |
+| `physics_bench` | запросы физики и решатель на настоящем рельефе: лучи, чтение блока, касания, `sweep`, проба частицы, кучи 100 и 300, правка вокселя (`docs/optimization.md#производительность-движка`); собирать в Release |
 | `vox_parse_fuzzer` `voxa_parse_fuzzer` `json_parse_fuzzer` `http_head_fuzzer` | фаззеры разборщиков; только при `VW_BUILD_FUZZERS=ON`, см. «Фаззинг» |
 
 Опции: `VW_AVX2` (по умолчанию ON: `/arch:AVX2`, у Clang `-mavx2 -mfma`; ставится
@@ -77,7 +77,7 @@ cmake -S . -B build/headless -G Ninja -DCMAKE_BUILD_TYPE=Release \
 `VW_SCULPTOR_MCP` (ON) — собирать ли в Sculptor сервер MCP: при ON в сборку идут
 `src/mcp/*.cpp` и на Windows линкуется `ws2_32`, при OFF — один
 `src/mcp/server_disabled.cpp`. Слушает ли сервер порт, решает флаг запуска
-`--mcp`, а не сборка (`docs/mcp.md`). CI собирает только ON.
+`--mcp`, а не сборка (`docs/tools/sculptor-mcp.md`). CI собирает только ON.
 
 `VW_SCULPTOR_ASSET_ROOT` (по умолчанию `${CMAKE_SOURCE_DIR}/assets`) — каталог,
 который Sculptor открывает и в который пишет: `prefabs/`, `models/`,
@@ -121,7 +121,7 @@ target_sources(vw_world
 некорректной без диагностики, и MSVC 14.44 отвечает на это `C1001` в
 `name-populator.cpp` сразу во всех единицах модуля, со строкой где-то в чужом
 файле. Тот же `C1001` давал член `vk::Device` в экспортируемом классе новой
-партиции (`docs/rendering.md#блоки-видеопамяти`); замена на `vulkan_context*`
+партиции (`docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра`); замена на `vulkan_context*`
 его сняла. Ищется делением партиции пополам: сначала одни структуры, потом класс.
 
 Каждой модульной библиотеке нужны `vw_use_std_module(<target>)` и

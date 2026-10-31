@@ -233,7 +233,7 @@ auto pose_lowest_point(const archer& a) -> float32 {
 
 }  // namespace
 
-// см. docs/ENGINE.md#высота-переката
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("a roll from a stand and from a run keeps the body at the ground", "[game][dodge]") {
     for (const bool running : {false, true}) {
         archer a{true};
@@ -617,7 +617,7 @@ TEST_CASE("the second arrow in a row is drawn without lowering the bow", "[game]
     REQUIRE(a.action_state() == "bow_redraw");
 }
 
-// см. docs/ENGINE.md#расход-стрел
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("a shot takes one arrow from the bag and a dropped draw takes none", "[game][bow]") {
     archer a{true};
     REQUIRE(a.state().hands().has_bow());

@@ -22,7 +22,7 @@ public:
 
     explicit socket_system(world& w);
 
-    // см. docs/ENGINE.md#сокеты
+    // см. docs/architecture/items.md#сокеты
     auto attach(entity holder, const std::string& socket_name, entity child) -> void;
     auto detach(entity holder, const std::string& socket_name) -> void;
     auto detach(entity holder, const std::string& socket_name, entity child) -> void;

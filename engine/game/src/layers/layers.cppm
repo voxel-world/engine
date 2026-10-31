@@ -6,7 +6,7 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 
-// см. docs/ENGINE.md#слои
+// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 struct game_layers final {

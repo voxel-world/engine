@@ -27,7 +27,7 @@ static_assert(offsetof(occupancy_view_push, tonemap) == 80);
 static_assert(offsetof(occupancy_view_push, base_chunk) == 96);
 static_assert(sizeof(occupancy_view_push) == 112);
 
-// см. docs/rendering.md#вид-занятости
+// см. docs/architecture/render-diagnostics.md#занятость-и-диагностика-рендера
 class occupancy_view {
 public:
     static constexpr float32 reach_voxels = 768.0F;

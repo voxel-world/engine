@@ -29,7 +29,7 @@ auto axes_of(
     };
 }
 
-// см. docs/physics-plan.md#4-вращение
+// см. docs/architecture/physics.md#физика
 auto orientation_of(
     const std::array<vec3f, 3>& axes
 ) -> quat {
@@ -80,7 +80,7 @@ auto turned_by(
     return {first, second, math::cross(first, second)};
 }
 
-// см. docs/physics-plan.md#6-ведомые-тела
+// см. docs/architecture/physics.md#физика
 auto spin_between(
     const std::array<vec3f, 3>& before, const std::array<vec3f, 3>& after, float32 seconds
 ) -> vec3f {
@@ -129,7 +129,7 @@ auto grown(
     return wider;
 }
 
-// см. docs/physics-plan.md#касания-из-прошлого-шага
+// см. docs/architecture/physics.md#физика
 auto drift_between(
     const oriented_box& from, const oriented_box& to
 ) -> float32 {
@@ -219,7 +219,7 @@ auto boxes_overlap(
     return true;
 }
 
-// см. docs/physics-plan.md#коробка-против-клеток
+// см. docs/architecture/physics.md#физика
 cell_overlap::cell_overlap(
     const oriented_box& box, float32 cell_units
 )
@@ -372,7 +372,7 @@ auto box_crossed(
     return box_crossing{.share = enters, .normal = normal};
 }
 
-// см. docs/physics-plan.md#1-запросы
+// см. docs/architecture/physics.md#физика
 auto box_parted(
     const oriented_box& a, const oriented_box& b
 ) -> std::optional<box_parting> {

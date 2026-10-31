@@ -12,7 +12,7 @@ import :items;
 import :spawn.fighter;
 import :classes;
 
-// см. docs/ENGINE.md#сумка-и-надетое
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 export namespace vw::game {
 
 class outfit_system;
@@ -52,7 +52,7 @@ struct outfit_component final {
         return worn[std::to_underlying(slot)];
     }
 
-    // см. docs/ENGINE.md#карманы
+    // см. docs/architecture/items.md#сокеты-предметы-и-добыча
     [[nodiscard]] auto get_pocket(std::size_t index) const -> const std::optional<item>& {
         return pockets[index];
     }

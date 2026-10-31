@@ -59,7 +59,7 @@ fitting_service::fitting_service(
 )
     : engine_(&eng), state_(&state), library_(&library) {}
 
-// см. docs/mcp.md#примерка
+// см. docs/tools/sculptor-mcp.md#mcp-в-sculptor
 auto fitting_service::sockets_of(
     std::string_view prefab
 ) const -> std::vector<fitting_point> {
@@ -281,7 +281,7 @@ auto fitting_service::apply_visibility_() -> void {
     }
 }
 
-// см. docs/mcp.md#примерка
+// см. docs/tools/sculptor-mcp.md#mcp-в-sculptor
 auto fitting_service::follow_document() -> void {
     fitting_state& shown = state_->fitting;
     if (shown.fitted_to == state_->file.filename) {

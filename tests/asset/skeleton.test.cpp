@@ -26,7 +26,7 @@ auto without_models(asset::vox_prefab_data data) -> asset::vox_prefab_data {
 
 }  // namespace
 
-// см. docs/ENGINE.md#существа-на-одном-риге
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("the skeleton is the humanoid rig with other models and nothing else", "[asset][rig]") {
     const auto human    = prefab("p_humanoid");
     const auto skeleton = prefab("p_skeleton");

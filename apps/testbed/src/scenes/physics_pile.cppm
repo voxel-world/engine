@@ -13,7 +13,7 @@ import :scene;
 
 export namespace vw::testbed {
 
-// см. docs/optimization.md#c7-физика-под-нагрузкой
+// см. docs/optimization.md#производительность-движка
 class physics_pile_scene final : public scene {
 public:
     physics_pile_scene(testbed_app& stand, const arg_reader& args);

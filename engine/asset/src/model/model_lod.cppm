@@ -6,7 +6,7 @@ import vw.core;
 
 export namespace vw::asset {
 
-// см. docs/lod-plan.md#шаг-в-мешере
+// см. docs/architecture/lod.md#lod
 inline constexpr int32 lod_level_count = 4;
 
 [[nodiscard]] constexpr auto lod_step_of(int32 level) -> int32 {

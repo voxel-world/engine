@@ -151,7 +151,7 @@ TEST_CASE("socket_system holds several things in one socket", "[socket_system]")
     REQUIRE(f.reg.get<hierarchy_component>(child2).has_parent());
 }
 
-// см. docs/ENGINE.md#сокеты
+// см. docs/architecture/items.md#сокеты
 TEST_CASE("a thing keeps its own scale and offset inside the socket", "[socket_system]") {
     socket_test_fixture f;
 
@@ -297,7 +297,7 @@ TEST_CASE("socket_system adds a socket and attaches to it", "[socket_system]") {
     REQUIRE(socket_comp.find("hand")->holds(child));
 }
 
-// см. docs/ENGINE.md#сокеты
+// см. docs/architecture/items.md#сокеты
 TEST_CASE("a placement undone and applied again is where it started", "[socket]") {
     const socket_placement placed{
         .position = {3.0F, -2.0F, 5.0F},

@@ -37,7 +37,7 @@ public:
     auto set_gravity(float32 g) -> void;
     [[nodiscard]] auto get_gravity() const -> float32;
 
-    // см. docs/physics-plan.md#1-запросы
+    // см. docs/architecture/physics.md#физика
     [[nodiscard]] auto space() const -> const physics::space& {
         return space_;
     }
@@ -49,7 +49,7 @@ public:
         -> void;
     auto push_around(const vec3f& centre, float32 radius, float32 speed) -> void;
 
-    // см. docs/world.md#мебель-в-чанке
+    // см. docs/architecture/world.md#мировая-сетка
     auto add_fixed_box(entity owner, const physics::oriented_box& box, physics::layer_mask layer)
         -> physics::body_id;
     auto remove_fixed_box(physics::body_id body) -> void;

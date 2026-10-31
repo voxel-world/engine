@@ -52,7 +52,7 @@ auto transform_system::edited_(
     moved_(ent, true, *placed, remember_(ent, *local, *placed));
 }
 
-// см. docs/ENGINE.md#положение-для-показа
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto transform_system::remember_(
     entity ent, const transform& was, world_transform_component& placed
 ) -> moving_transform_component* {
@@ -115,7 +115,7 @@ auto transform_system::set_with_matrix(
     moved_(ent, false, *world, moving);
 }
 
-// см. docs/ENGINE.md#порядок-пересчёта-трансформов
+// см. docs/architecture/world-systems.md#системы-мира
 auto transform_system::update(float32) -> void {
     settle_requested_();
 }
@@ -168,7 +168,7 @@ auto transform_system::settle_(
     }
 }
 
-// см. docs/ENGINE.md#положение-для-показа
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto transform_system::show(float32) -> void {
     settle_requested_();
 

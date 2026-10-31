@@ -100,7 +100,7 @@ struct cell_march final {
         (axis == 0 ? normal.x : axis == 1 ? normal.y : normal.z) = static_cast<float32>(-step[axis]);
     }
 
-    // см. docs/physics-plan.md#луч-по-пустым-кубам
+    // см. docs/architecture/physics.md#физика
     auto leave(int32 side, const vec3f& from, const vec3f& path, float32 units) -> void {
         const vec3i low{cell.x & -side, cell.y & -side, cell.z & -side};
         std::size_t axis = 3;
@@ -277,7 +277,7 @@ auto broad_grid::compact_() -> void {
     wasted_ = 0;
 }
 
-// см. docs/physics-plan.md#уровни-и-неподвижные-тела
+// см. docs/architecture/physics.md#физика
 auto space::level_of_(
     const spatial::aabb& bounds
 ) -> uint8 {
@@ -421,7 +421,7 @@ auto space::place(
     }
 }
 
-// см. docs/physics-plan.md#касания-из-прошлого-шага
+// см. docs/architecture/physics.md#физика
 auto space::mark_moved_(
     uint32 index
 ) -> void {
@@ -734,7 +734,7 @@ auto space::ray_through_bodies_(
     return best;
 }
 
-// см. docs/physics-plan.md#уровни-и-неподвижные-тела
+// см. docs/architecture/physics.md#физика
 auto space::bodies_along(
     const vec3f& from, const vec3f& to, layer_mask layers, std::vector<body_id>& out
 ) const -> void {
@@ -875,7 +875,7 @@ auto space::sweep_(
     };
 }
 
-// см. docs/physics-plan.md#2-контакты
+// см. docs/architecture/physics.md#физика
 auto space::touching(
     const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin
 ) const -> bool {
@@ -887,7 +887,7 @@ auto space::touching(
     return touching_voxels_(voxels, body, out, margin);
 }
 
-// см. docs/physics-plan.md#строка-с-готовыми-рычагами
+// см. docs/architecture/physics.md#физика
 auto space::touching_bodies_(
     body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin, float32 reach,
     std::span<const float32> awake_reach
@@ -901,7 +901,7 @@ auto space::touching_bodies_(
         if (index == body.index) {
             continue;
         }
-        // см. docs/physics-plan.md#касания-из-прошлого-шага
+        // см. docs/architecture/physics.md#физика
         if (reaches_further && other.motion == body_motion::loose && !other.asleep && !other.frozen) {
             out.push_back({.other = {.index = index, .generation = other.generation}, .manifold = {.count = 0}});
             continue;

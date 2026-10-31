@@ -78,7 +78,7 @@ const uvec3 FACE_VERTS[6][4] = uvec3[6][4](
     uvec3[4](uvec3(1, 0, 0), uvec3(1, 1, 0), uvec3(0, 1, 0), uvec3(0, 0, 0))
 );
 
-// см. docs/rendering.md#трава
+// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 void main() {
     Quad q = quads[uint(gl_VertexIndex) / 4u];
     uint corner_id = uint(gl_VertexIndex) % 4u;

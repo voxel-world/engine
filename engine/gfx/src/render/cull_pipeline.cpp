@@ -177,7 +177,7 @@ static_assert(
     "one cull pass for the camera and one per shadow cascade"
 );
 
-// см. docs/rendering.md#кольца-расстояния
+// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 auto cull_pipeline::rings_reaching(float32 farthest, float32 first_width) -> uint32 {
     constexpr uint32 all_rings = combined_buffer::cull_ring_count;
     if (!std::isfinite(farthest) || first_width <= 0.0F) {

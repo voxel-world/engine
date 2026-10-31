@@ -13,7 +13,7 @@ class transform_system;
 
 struct shown_transform final {};
 
-// см. docs/ENGINE.md#трансформ
+// см. docs/architecture/world-systems.md#системы-мира
 struct transform_component final : transform {
     using transform::operator=;
 };
@@ -28,7 +28,7 @@ struct world_transform_component final {
     uint32 subtree_stamp = 0;
 };
 
-// см. docs/ENGINE.md#положение-для-показа
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 struct moving_transform_component final {
     using written_by = transform_system;
 

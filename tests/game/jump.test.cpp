@@ -299,7 +299,7 @@ TEST_CASE("a landing is soft from a jump or a short drop and hard from a tall on
     REQUIRE(state.locomotion().hard_landings == hard + 1);
 }
 
-// см. docs/ENGINE.md#приземление
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("a landing is hard by the height of the fall, not by the speed of it", "[game][jump]") {
     grounded_world g;
     REQUIRE(g.settle());
@@ -608,7 +608,7 @@ TEST_CASE("a dodge into a thin wall stops at it, neither through nor over it", "
     REQUIRE(end.y < static_cast<float32>(top_y * unit));
 }
 
-// см. docs/ENGINE.md#выносливость
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("a dodge spends a whole segment of stamina and waits for it to fill again",
           "[game][dodge]") {
     grounded_world g;
@@ -793,7 +793,7 @@ TEST_CASE("in the guard the body faces the look and walks slower aside than ahea
     REQUIRE(s.faces_the_look());
 }
 
-// см. docs/ENGINE.md#шаги-стойки-и-бег
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("the run clip keeps pace with how fast the body runs", "[game][jump]") {
     guard_stand s;
     const game::fighter_tuning tuning{s.g.world};
@@ -1151,7 +1151,7 @@ struct zigzag_report {
     int32 false_rises    = 0;
 };
 
-// см. docs/ENGINE.md#езда-по-опоре
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto zigzag_over_bumps(uint32 seed) -> zigzag_report {
     constexpr int32 reach         = 60;
     constexpr float32 run_seconds = 40.0F;
@@ -1636,7 +1636,7 @@ TEST_CASE("a jump does not carry the body into a gap lower than itself", "[game]
     REQUIRE(track.risen() == Catch::Approx(0.0F).margin(0.02F));
 }
 
-// см. docs/ENGINE.md#спринт
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("a sprint runs half again as fast and spends stamina slowly", "[game][sprint]") {
     guard_stand s;
     const game::fighter_tuning tuning{s.g.world};

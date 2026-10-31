@@ -7,7 +7,7 @@ import vw.asset;
 import vw.ecs;
 import vw.world;
 
-// см. docs/ENGINE.md#слои-бойца
+// см. docs/architecture/game-combat.md#слои-бойца
 export namespace vw::game {
 
 class equipment_system;

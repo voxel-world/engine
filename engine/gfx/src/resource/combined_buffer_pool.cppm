@@ -132,7 +132,7 @@ public:
     [[nodiscard]] auto mesh_write_budget() const -> uint32;
 
 private:
-    // см. docs/rendering.md#бюджет-заливки-во-времени
+    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     struct write_candidate {
         bool held       = false;
         float32 dist_sq = 0.0f;

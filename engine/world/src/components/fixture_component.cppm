@@ -9,7 +9,7 @@ export namespace vw::ecs {
 
 class world_grid;
 
-// см. docs/world.md#мебель-в-чанке
+// см. docs/architecture/world.md#мировая-сетка
 struct fixture_component final {
     [[nodiscard]] auto is_seated() const -> bool {
         return seated_;

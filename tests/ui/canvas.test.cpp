@@ -25,7 +25,7 @@ auto sheet() -> ui::atlas {
 
 }  // namespace
 
-// см. docs/ui.md#сетка-и-масштаб
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the screen grows its pixels by whole steps and text one step behind", "[ui][layout]") {
     CHECK(ui::screen::fit({1280.0F, 720.0F}).scale == 2);
     CHECK(ui::screen::fit({1920.0F, 1080.0F}).scale == 3);
@@ -56,7 +56,7 @@ TEST_CASE("a box is placed against the side or corner it is anchored to", "[ui][
     CHECK(right.high.x == Catch::Approx(1920.0F));
 }
 
-// см. docs/ui.md#атлас
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("an atlas names its regions and their borders", "[ui][atlas]") {
     const auto made = ui::atlas::parse(sheet_text);
     REQUIRE(made.has_value());
@@ -86,7 +86,7 @@ TEST_CASE("an atlas that does not hold together is refused with a reason", "[ui]
     CHECK(ui::atlas::parse(R"({"size": [8, 8], "regions": {}})").has_value());
 }
 
-// см. docs/ui.md#рамка-из-девяти-частей
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("a frame keeps its corners and stretches what lies between", "[ui][canvas]") {
     const auto atlas = sheet();
     const auto shown = ui::screen::fit({1280.0F, 720.0F});
@@ -126,7 +126,7 @@ TEST_CASE("a frame squeezed below its corners shrinks them instead of turning in
     }
 }
 
-// см. docs/ui.md#полоса
+// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("a bar fills the share it is given, in whole interface pixels", "[ui][canvas]") {
     const auto atlas = sheet();
     const auto shown = ui::screen::fit({1920.0F, 1080.0F});

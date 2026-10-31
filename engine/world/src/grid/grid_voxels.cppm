@@ -8,7 +8,7 @@ import vw.physics;
 import :grid.chunk;
 import :grid.world_grid;
 
-// см. docs/physics-plan.md#принципы
+// см. docs/architecture/physics.md#физика
 export namespace vw::ecs {
 
 class grid_voxels final : public physics::voxel_field {

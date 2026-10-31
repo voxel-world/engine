@@ -14,10 +14,10 @@ import :items;
 import :hud.showcase;
 import :outfit;
 
-// см. docs/ui.md#что-видит-hud
+// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::game {
 
-// см. docs/ui.md#нижняя-панель
+// см. docs/architecture/ui.md#интерфейс-игры
 struct ability_card final {
     std::string_view icon;
     float32 cost         = 0.0f;
@@ -40,7 +40,7 @@ struct ability_card final {
     }
 };
 
-// см. docs/ui.md#экран-снаряжения
+// см. docs/architecture/ui.md#интерфейс-игры
 struct item_entry final {
     const item_template* kind = nullptr;
     item made;
@@ -67,7 +67,7 @@ struct combat_panel final {
 
 [[nodiscard]] auto read_combat_panel(const ecs::world& w, ecs::entity fighter) -> combat_panel;
 
-// см. docs/ui.md#клавиши-из-привязок
+// см. docs/architecture/ui.md#интерфейс-игры
 struct hud_keys final {
     std::array<std::string, ability_slot_count> abilities;
     std::array<std::string, outfit_component::pocket_count> pockets;
@@ -76,7 +76,7 @@ struct hud_keys final {
 
 [[nodiscard]] auto label_hud_keys(const input_bindings& bindings, const ui::text_table& words) -> hud_keys;
 
-// см. docs/ui.md#полосы-над-существами
+// см. docs/architecture/ui.md#интерфейс-игры
 struct creature_mark final {
     vec3f anchor{0.0f, 0.0f, 0.0f};
     float32 health_share = 1.0f;
@@ -90,7 +90,7 @@ struct creature_mark final {
 
 auto read_creature_marks(ecs::world& w, ecs::entity viewer, std::vector<creature_mark>& into) -> void;
 
-// см. docs/ui.md#числа-урона
+// см. docs/architecture/ui.md#интерфейс-игры
 enum class damage_look : uint8 {
     dealt,
     crit,
@@ -142,7 +142,7 @@ struct inventory_view final {
 [[nodiscard]] auto read_inventory(const ecs::world& w, ecs::entity fighter, ecs::entity chest = ecs::invalid_entity)
     -> inventory_view;
 
-// см. docs/ui.md#подсказка-подбора
+// см. docs/architecture/ui.md#интерфейс-игры
 struct pickup_hint final {
     item_entry thing;
     attribute_kind attribute = attribute_kind::none;
@@ -154,7 +154,7 @@ struct pickup_hint final {
 [[nodiscard]] auto read_pickup_hint(ecs::world& w, ecs::entity viewer, ecs::entity focus)
     -> pickup_hint;
 
-// см. docs/ui.md#кукла
+// см. docs/architecture/ui.md#интерфейс-игры
 [[nodiscard]] auto read_doll(const ecs::world& w, ecs::entity fighter) -> showcase_shape;
 
 }  // namespace vw::game

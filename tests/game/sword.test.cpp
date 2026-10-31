@@ -687,7 +687,7 @@ struct duel {
 
 }  // namespace
 
-// см. docs/ENGINE.md#касания
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a swing touches the fighter in the blade's path, and only once", "[game][strike]") {
     duel d;
     const auto target = d.stand_ahead(18.0F);
@@ -775,7 +775,7 @@ auto without_luck(duel& d) -> void {
 
 }  // namespace
 
-// см. docs/ENGINE.md#урон-и-здоровье
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("the damage formula agrees with the balance calculator on every stored case", "[game][combat]") {
     std::ifstream cases{std::filesystem::path{VW_ASSET_DIR} / ".." / "tests" / "data" / "combat_cases.txt"};
     REQUIRE(cases.is_open());
@@ -932,7 +932,7 @@ auto without_stop(duel& d) -> void {
 
 }  // namespace
 
-// см. docs/ENGINE.md#отдача
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a blow that lands stops both fighters for a moment and then lets them go", "[game][impact]") {
     duel d;
     without_luck(d);
@@ -1102,7 +1102,7 @@ TEST_CASE("a heavy blow shakes the view of both fighters, a light one does not",
     REQUIRE(impacts.shake_of(d.f.player) == 0.0F);
 }
 
-// см. docs/ENGINE.md#коллайдер
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("the pommel strikes with the pommel box and the chain with the blade", "[game][strike]") {
     duel d;
     d.f.click();
@@ -1229,7 +1229,7 @@ auto raise_shield(duel& d) -> void {
 
 }  // namespace
 
-// см. docs/ENGINE.md#блок-и-парирование
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a raised shield takes a blow from the front up to its threshold and does not see one from behind", "[game][guard]") {
     duel d;
     without_luck(d);
@@ -1536,7 +1536,7 @@ auto punch_once(duel& d) -> void {
 
 }  // namespace
 
-// см. docs/ENGINE.md#без-оружия
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("empty hands strike in a chain of two, right then left, and start over", "[game][unarmed]") {
     duel d{false};
     REQUIRE_FALSE(d.f.state().hands().has_weapon());
@@ -1671,7 +1671,7 @@ auto clips_of(std::string_view machine) -> std::map<std::string, state_clip> {
 
 }  // namespace
 
-// см. docs/ENGINE.md#свой-клип-у-каждого-состояния
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("every state of the fighter's machines plays a clip of its own", "[game][assets]") {
     for (const std::string_view machine : {"humanoid_action.voxf", "humanoid_locomotion.voxf"}) {
         const auto clips = clips_of(machine);
@@ -1780,7 +1780,7 @@ TEST_CASE("each strike that bounces off a shield recoils with its own clip", "[g
     }
 }
 
-// см. docs/ENGINE.md#класс
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a class sets arms, armour, poise, dodge and resource at once", "[game][class]") {
     fencer f{false};
     auto& fighters = f.world.system<game::fighter_system>();
@@ -1920,7 +1920,7 @@ TEST_CASE("energy starts full, comes back by itself and stalls when the archer i
     REQUIRE(energy() == Catch::Approx(again + 15.0F).margin(0.4F));
 }
 
-// см. docs/ENGINE.md#камера-от-третьего-лица
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("the parts of a body sit in the character layer, out of the camera's way", "[game][body]") {
     fencer f;
     const auto& body = f.state().rig();
@@ -1944,7 +1944,7 @@ auto archer(duel& d) -> void {
 
 }  // namespace
 
-// см. docs/ENGINE.md#новые-способности
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("the shield charge carries the fighter six heights ahead and gives rage", "[game][ability]") {
     duel d{false};
     d.f.world.system<game::fighter_system>().become(d.f.player, class_named("warrior"));
@@ -2135,7 +2135,7 @@ auto hands_state(const duel& d, ecs::entity fighter) -> const std::string& {
 
 }  // namespace
 
-// см. docs/ENGINE.md#таблица-приёмов
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a skeleton winds its strike up for no less than four tenths of a second", "[game][moves]") {
     duel d;
     without_luck(d);
@@ -2247,7 +2247,7 @@ TEST_CASE("the pommel breaks a skeleton's windup before the blow lands", "[game]
     REQUIRE_FALSE(its().sword().warning);
 }
 
-// см. docs/ENGINE.md#мозг
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a brain walks its fighter to the enemy and strikes it", "[game][brain]") {
     duel d;
     const auto skeleton = armed_undead_ahead(d, 160.0F);
@@ -2304,7 +2304,7 @@ TEST_CASE("a brain with nobody in sight stands idle, and a taken brain lets go o
     REQUIRE_FALSE(d.f.world.has<game::brain_component>(skeleton));
 }
 
-// см. docs/ENGINE.md#сон-мозга
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("an asleep brain stands still with its profile and leader, and wakes to fight again", "[game][brain]") {
     duel d;
     const auto skeleton = armed_undead_ahead(d, 160.0F);
@@ -2332,7 +2332,7 @@ TEST_CASE("an asleep brain stands still with its profile and leader, and wakes t
     REQUIRE(along_look(d, skeleton) < slept_at - 5.0F);
 }
 
-// см. docs/ENGINE.md#появление-и-оживление
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("revive raises a slain fighter whole and still", "[game][combat]") {
     duel d;
     const auto skeleton = armed_undead_ahead(d, 60.0F);
@@ -2350,7 +2350,7 @@ TEST_CASE("revive raises a slain fighter whole and still", "[game][combat]") {
     REQUIRE(health.health == health.max_health);
 }
 
-// см. docs/ENGINE.md#блок-и-парирование
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a worn shield mends only while it is lowered", "[game][guard]") {
     duel d;
     const auto skeleton = undead_ahead(d, 60.0F);
@@ -2392,7 +2392,7 @@ TEST_CASE("a brain within reach strikes a fighter that shifts about instead of s
     REQUIRE(d.f.state().vigor().health < 10000);
 }
 
-// см. docs/ENGINE.md#лук
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("a draw asked for in the air begins by itself on landing while the button is held", "[game][bow]") {
     duel d{false};
     archer(d);
@@ -2424,7 +2424,7 @@ TEST_CASE("a draw asked for in the air and let go before landing is forgotten", 
     REQUIRE(d.f.state().bow().arrows_loosed == 0);
 }
 
-// см. docs/ENGINE.md#ресурс-и-откаты
+// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a shield charge that lands leaves enough rage for the whirl and then the pommel after one more blow", "[game][resource]") {
     duel d{false};
     without_luck(d);
@@ -2454,7 +2454,7 @@ TEST_CASE("a parry feeds twice the rage of a plain block", "[game][resource]") {
     REQUIRE(d.f.state().resource().value == 20.0F);
 }
 
-// см. docs/ENGINE.md#опора-на-чужом-теле
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a fighter that lands on another's head stands there instead of falling forever", "[game][walker]") {
     duel d{false};
     const auto rider = d.stand_ahead(0.0F);
@@ -2476,7 +2476,7 @@ TEST_CASE("a fighter that lands on another's head stands there instead of fallin
     );
 }
 
-// см. docs/ENGINE.md#тело-погибшего
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a dead fighter keeps its box and stays where it died", "[game][combat]") {
     duel d{false};
     const auto target   = d.stand_ahead(60.0F);
@@ -2527,7 +2527,7 @@ auto mind_of(const duel& d, ecs::entity fighter) -> const game::brain_component&
 
 }  // namespace
 
-// см. docs/ENGINE.md#восприятие
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a brain does not see through a wall and notices the enemy once the wall is gone", "[game][brain]") {
     duel d;
     const auto skeleton = armed_undead_ahead(d, 200.0F);
@@ -2621,7 +2621,7 @@ struct stair_site {
 
 }  // namespace
 
-// см. docs/ENGINE.md#поиск-по-частям
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a path found a few nodes at a time is the path found in one go", "[game][path]") {
     duel d;
     const auto* grid = d.f.world.system<ecs::world_grid_system>().grid();
@@ -2652,7 +2652,7 @@ TEST_CASE("a path found a few nodes at a time is the path found in one go", "[ga
     }
 }
 
-// см. docs/ENGINE.md#поиск-пути
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a path goes straight over open ground and around a wall that stands in the way", "[game][path]") {
     duel d;
     const auto* grid = d.f.world.system<ecs::world_grid_system>().grid();
@@ -2768,7 +2768,7 @@ TEST_CASE("a brain that loses sight behind a wall goes round it and finds the en
     REQUIRE(mind_of(d, skeleton).sees_target());
 }
 
-// см. docs/ENGINE.md#прыжок-и-спуск
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a path jumps onto a low wall and drops off it instead of going round", "[game][path]") {
     duel d;
     const auto* grid = d.f.world.system<ecs::world_grid_system>().grid();
@@ -2793,7 +2793,7 @@ TEST_CASE("a path jumps onto a low wall and drops off it instead of going round"
     REQUIRE(top_of(blocked) < from.y + units_per_voxel);
 }
 
-// см. docs/ENGINE.md#тело-погибшего
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("the living walk through the place where a fighter died", "[game][brain]") {
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
@@ -2822,7 +2822,7 @@ TEST_CASE("the living walk through the place where a fighter died", "[game][brai
     REQUIRE_FALSE(d.f.world.get<ecs::collider_component>(fallen).passable);
 }
 
-// см. docs/ENGINE.md#бой-по-ситуации
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a brain raises its shield against a strike it sees coming, and never parries", "[game][brain]") {
     duel d;
     without_luck(d);
@@ -2935,7 +2935,7 @@ TEST_CASE("a brain under a drawn bow raises its shield and keeps walking at the 
     REQUIRE(mind_of(d, skeleton).get_state() != game::brain_state::guarding);
 }
 
-// см. docs/ENGINE.md#толпа
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("no more than two brains press one enemy at a time, and the rest wait in a ring", "[game][brain]") {
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
@@ -3054,7 +3054,7 @@ auto flat_spot(const duel& d, ecs::entity fighter) -> vec3f {
 
 }  // namespace
 
-// см. docs/ENGINE.md#строй
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("brains that run the same way keep a gap instead of running as a heap", "[game][brain]") {
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
@@ -3196,7 +3196,7 @@ auto archer_ahead(duel& d, float32 ahead) -> ecs::entity {
 
 }  // namespace
 
-// см. docs/ENGINE.md#лучник
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("an archer's brain draws in full, looses and hits a fighter standing in its range", "[game][brain]") {
     duel d{false};
     d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
@@ -3214,7 +3214,7 @@ TEST_CASE("an archer's brain draws in full, looses and hits a fighter standing i
     REQUIRE(mind_of(d, bowman).get_shot_count() >= 3);
 }
 
-// см. docs/ENGINE.md#лучник-не-мечется
+// см. docs/README.md
 TEST_CASE("an archer that has backed away stands facing its enemy", "[game][brain]") {
     duel d{false};
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
@@ -3246,7 +3246,7 @@ TEST_CASE("an archer that has backed away stands facing its enemy", "[game][brai
     REQUIRE(longest_away <= longest);
 }
 
-// см. docs/ENGINE.md#голова-первой
+// см. docs/architecture/assets-animation.md#модели-и-анимация
 TEST_CASE("a watchful fighter turns its head for a glance and its body with steps for a turn", "[game][body]") {
     duel d{false};
     const auto watcher = d.stand_ahead(60.0F);
@@ -3280,7 +3280,7 @@ TEST_CASE("a watchful fighter turns its head for a glance and its body with step
     CHECK(game::fighter_view{d.f.world, watcher}.pose().turn_steps >= steps + 2);
 }
 
-// см. docs/ENGINE.md#поворот-мозга
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a brain turns its look no faster than its limit, however the enemy darts about", "[game][brain]") {
     duel d{false};
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
@@ -3312,7 +3312,7 @@ TEST_CASE("a brain turns its look no faster than its limit, however the enemy da
     CHECK(fastest <= turn * tick_seconds + 0.01F);
 }
 
-// см. docs/ENGINE.md#место-лучника
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("an archer with nowhere better to stand holds its ground and shoots", "[game][brain]") {
     duel d{false};
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
@@ -3357,7 +3357,7 @@ TEST_CASE("an archer pressed by its enemy walks once to a place with room and a 
     REQUIRE(mind_of(d, bowman).get_shot_count() >= 1);
 }
 
-// см. docs/ENGINE.md#очередь-на-выстрел
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("archers on one target do not start their draws together", "[game][brain]") {
     duel d{false};
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
@@ -3393,7 +3393,7 @@ TEST_CASE("archers on one target do not start their draws together", "[game][bra
     REQUIRE(begun[2] - begun[1] >= 30);
 }
 
-// см. docs/ENGINE.md#упреждение
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("an archer's brain aims ahead of a fighter that moves across", "[game][brain]") {
     duel d{false};
     d.f.world.system<game::combat_system>().resize(d.f.player, 100000);
@@ -3517,7 +3517,7 @@ TEST_CASE("an archer that sees its enemy over a low wall finds a place the arrow
     REQUIRE(d.f.state().vigor().health < 10000);
 }
 
-// см. docs/ENGINE.md#убывающее-оглушение
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("each stun that follows another on the same fighter is shorter, until it holds no more", "[game][combat]") {
     duel d{false};
     const auto target  = d.stand_ahead(60.0F);
@@ -3565,7 +3565,7 @@ TEST_CASE("a broken guard and a parried blow stun in full every time", "[game][c
     REQUIRE(status().stagger_tier == 0);
 }
 
-// см. docs/ENGINE.md#убывающее-сбивание
+// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("each stagger by a blow that follows another is shorter, and the fourth gives a second of immunity", "[game][combat]") {
     duel d{false};
     const auto target  = d.stand_ahead(60.0F);
@@ -3681,7 +3681,7 @@ TEST_CASE("two fighters striking a skeleton by turns cannot keep it from strikin
     REQUIRE(strikes_back(5.0F));
 }
 
-// см. docs/optimization.md#цена-толпы-с-мозгами
+// см. docs/optimization.md#производительность-движка
 TEST_CASE("the cost of a crowd of fighters with brains", "[.brain_measure]") {
     enum class setup { bodies, open_field, out_of_reach };
     struct named_setup {

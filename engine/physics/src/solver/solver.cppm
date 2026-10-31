@@ -8,10 +8,10 @@ import :voxels;
 import :contact;
 import :space;
 
-// см. docs/physics-plan.md#3-решатель-без-вращения
+// см. docs/architecture/physics.md#физика
 export namespace vw::physics {
 
-// см. docs/physics-plan.md#решатель-подшагами
+// см. docs/architecture/physics.md#физика
 struct solver_tuning final {
     uint32 substeps            = 8;
     float32 contact_hertz      = 60.0f;

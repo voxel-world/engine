@@ -9,7 +9,7 @@ import :model.occupancy;
 export namespace vw::asset {
 
 struct cell_links {
-    // см. docs/world.md#карман
+    // см. docs/architecture/world.md#мировая-сетка
     static constexpr std::size_t max_pockets = 63;
 
     std::vector<chunk_pocket> pockets;

@@ -37,7 +37,7 @@ world::world(
     registry_.watch(component_id_of<world_view_component>());
 }
 
-// см. docs/ENGINE.md#стадии-тика
+// см. docs/architecture/world-systems.md#стадии-тика
 auto world::add_engine_systems_() -> void {
     add_system<hierarchy_system>(tick_stage::simulate);
     add_system<animation_fsm_system>(tick_stage::simulate);
@@ -63,7 +63,7 @@ world::~world() {
     scheduler_.destroy_all();
 }
 
-// см. docs/ENGINE.md#тик-и-кадр
+// см. docs/architecture/app-loop.md#тик-и-кадр
 auto world::update(float32 frame_seconds) -> void {
     scheduler_.open_frame();
     clock_.advance(frame_seconds);

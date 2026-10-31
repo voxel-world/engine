@@ -168,7 +168,7 @@ auto inventory_screen::step(
     return across + (down * row);
 }
 
-// см. docs/ui.md#экран-снаряжения
+// см. docs/architecture/ui.md#интерфейс-игры
 auto inventory_screen::show(
     screen_context& at
 ) -> bool {

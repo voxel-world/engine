@@ -10,7 +10,7 @@ auto next_tick_event_id() -> uint32;
 
 }  // namespace vw::ecs::detail
 
-// см. docs/ENGINE.md#события-тика
+// см. docs/architecture/world-systems.md#события-тика
 export namespace vw::ecs {
 
 inline constexpr uint64 tick_event_kept_ticks = 60;

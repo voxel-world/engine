@@ -171,7 +171,7 @@ auto particle_renderer::ensure_capacity_(
     context_->get_device().updateDescriptorSets(write, nullptr);
 }
 
-// см. docs/rendering.md#частицы
+// см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
 auto particle_renderer::prepare(
     const ecs::particle_pool& pool, uint32 frame
 ) -> void {

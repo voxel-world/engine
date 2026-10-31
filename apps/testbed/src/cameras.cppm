@@ -50,7 +50,7 @@ private:
     uint64 frame_ = 0;
 };
 
-// см. docs/world.md#прибор-подгрузки
+// см. docs/architecture/world.md#мировая-сетка
 class fly_rig final : public camera_rig {
 public:
     using camera_rig::camera_rig;

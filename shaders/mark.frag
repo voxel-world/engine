@@ -24,7 +24,7 @@ layout(location = 0) out vec4 outColor;
 const float CLEARANCE = 3.0;
 const float REACH     = 420.0;
 
-// см. docs/rendering.md#отсев-по-заслонам
+// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 void main() {
     if (fragInstanceLight.z <= 0.5) {
         vec3 eye   = ubo.occupancy_eye.xyz;

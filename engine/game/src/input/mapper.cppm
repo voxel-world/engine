@@ -5,7 +5,7 @@ import std;
 import vw.core;
 import vw.ecs;
 
-// см. docs/ENGINE.md#ввод
+// см. docs/architecture/game-controls.md#ввод
 export namespace vw::game {
 
 enum class input_action : uint8 {
@@ -67,7 +67,7 @@ struct input_frame {
     input_action_mask pressed  = 0;
     input_action_mask released = 0;
 
-    // см. docs/ENGINE.md#луч-прицела
+    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     std::optional<vec3f> aim_origin;
     ecs::entity focus = ecs::invalid_entity;
 
@@ -183,7 +183,7 @@ public:
     auto aim_from(const vec3f& origin) -> void;
     auto focus_on(ecs::entity target) -> void;
 
-    // см. docs/ENGINE.md#тик-и-кадр
+    // см. docs/architecture/app-loop.md#тик-и-кадр
     [[nodiscard]] auto peek_frame() const -> input_frame;
     [[nodiscard]] auto take_frame() -> input_frame;
     [[nodiscard]] auto take_zoom() -> float32;

@@ -13,7 +13,7 @@ inline constexpr std::array<std::string_view, 2> render_mode_names{"lit", "wiref
 
 inline constexpr uint32 msaa_sample_count = 4;
 
-// см. docs/rendering.md#режим-показа
+// см. docs/architecture/render-frame.md#режим-показа
 enum class present_pace : uint8 { unbound, display, matched, capped };
 
 inline constexpr std::array<std::string_view, 4> present_pace_names{"unbound", "display", "matched", "capped"};
@@ -29,7 +29,7 @@ inline constexpr std::array<std::string_view, 3> quality_tier_names{"low", "medi
 
 inline constexpr quality_tier default_quality = quality_tier::medium;
 
-// см. docs/light-plan.md#пресеты-качества
+// см. docs/architecture/render-frame.md#пресеты-качества
 struct quality_preset {
     uint32 view_distance_columns;
     uint32 msaa_samples;
@@ -107,7 +107,7 @@ struct tonemap_settings {
     float32 white_point = 1.75f;
 };
 
-// см. docs/rendering.md#кадр-в-hdr
+// см. docs/architecture/render-frame.md#кадр-в-hdr
 [[nodiscard]] inline auto display_from_scene(const vec3f& scene, const tonemap_settings& tonemap)
     -> vec3f {
     const float32 white_squared = tonemap.white_point * tonemap.white_point;
@@ -134,7 +134,7 @@ struct tonemap_settings {
     return {channel(display.x), channel(display.y), channel(display.z)};
 }
 
-// см. docs/lighting.md#кеш-освещённости
+// см. docs/architecture/lighting.md#кеш-освещённости
 struct light_cache_settings {
     uint32 bricks_per_frame  = 1024;
     float32 gpu_ms_per_frame = 0.15f;
@@ -183,7 +183,7 @@ static_assert(
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 
-// см. docs/rendering.md#отсев-по-заслонам
+// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 enum class occlusion_mode : uint32 {
     off   = 0,
     cull  = 1,
@@ -196,7 +196,7 @@ struct occlusion_settings {
     int32 most_steps       = 16;
 };
 
-// см. docs/rendering.md#приборы-кадра
+// см. docs/architecture/render-diagnostics.md#приборы-кадра
 struct shading_parts {
     bool corners      = true;
     bool light_cache  = true;
@@ -247,7 +247,7 @@ struct grass_settings {
     float32 fade_share   = 0.7F;
 };
 
-// см. docs/rendering.md#ветер
+// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 struct wind_settings {
     vec2f direction          = {0.8F, 0.6F};
     float32 speed            = 1.6F;

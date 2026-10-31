@@ -115,7 +115,7 @@ struct per_face {
     auto operator==(const per_face&) const -> bool = default;
 };
 
-// см. docs/lod-plan.md#у-мешера-двадцать-шесть-соседей
+// см. docs/architecture/lod.md#lod
 inline constexpr int32 shell_edge_count      = 12;
 inline constexpr int32 shell_corner_count    = 8;
 inline constexpr int32 shell_direction_count = face_direction_count + shell_edge_count +

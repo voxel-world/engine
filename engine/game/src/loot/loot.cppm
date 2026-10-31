@@ -8,7 +8,7 @@ import :equipment;
 import :items;
 import :classes;
 
-// см. docs/ENGINE.md#добыча
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 export namespace vw::game {
 
 enum class loot_origin : uint8 {
@@ -40,7 +40,7 @@ struct loot_source final {
     std::string_view region;
 };
 
-// см. docs/ENGINE.md#выпадение-с-убитого
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 struct loot_identity_component final {
     std::string kind;
     loot_rank rank = loot_rank::common;

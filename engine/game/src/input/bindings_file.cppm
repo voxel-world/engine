@@ -5,7 +5,7 @@ import std;
 import vw.core;
 import :input.mapper;
 
-// см. docs/ENGINE.md#файл-раскладки
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 export namespace vw::game {
 
 [[nodiscard]] auto parse_input_bindings(std::string_view text)

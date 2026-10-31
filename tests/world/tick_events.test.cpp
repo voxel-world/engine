@@ -67,7 +67,7 @@ auto ticks_of(std::span<const ring_event> events) -> std::vector<uint64> {
 
 }  // namespace
 
-// см. docs/ENGINE.md#события-тика
+// см. docs/architecture/world-systems.md#события-тика
 TEST_CASE("a reader once a frame gets each tick's events once, however many ticks the frame holds", "[world][tick_events]") {
     world w;
     w.add_system<ringer_system>(tick_stage::react);

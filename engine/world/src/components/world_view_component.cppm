@@ -10,7 +10,7 @@ export namespace vw::ecs {
 
 class world_grid_system;
 
-// см. docs/light-plan.md#пресеты-качества
+// см. docs/architecture/render-frame.md#пресеты-качества
 inline constexpr uint32 default_view_distance = 8;
 
 struct world_view_component final {

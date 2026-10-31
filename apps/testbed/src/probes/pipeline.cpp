@@ -81,7 +81,7 @@ auto pipeline_probe::collect_report(
             .value("grass_calls_per_frame", static_cast<float64>(grass_calls) / frames, 1);
     }
 
-    // см. docs/rendering.md#отсев-по-заслонам
+    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     if (hidden_frames > 0) {
         const auto frames = static_cast<float64>(hidden_frames);
 

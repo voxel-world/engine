@@ -144,7 +144,7 @@ humanoid_reaction_system::humanoid_reaction_system(
 )
     : world_{&w}, assets_{&assets} {}
 
-// см. docs/ENGINE.md#удар-по-персонажу-и-смерть
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto humanoid_reaction_system::update(
     float32 delta_time
 ) -> void {
@@ -155,7 +155,7 @@ auto humanoid_reaction_system::update(
             return;
         }
 
-        // см. docs/ENGINE.md#отдача
+        // см. docs/architecture/game-ai.md#ии-и-арена
         if (state.freeze_left > 0.0f) {
             const bool fresh    = state.freeze_fresh;
             state.freeze_fresh = false;
@@ -193,7 +193,7 @@ auto humanoid_reaction_system::update(
             }
         }
 
-        // см. docs/ENGINE.md#удар-по-персонажу-и-смерть
+        // см. docs/architecture/game-controls.md#ввод-движение-и-камера
         if (state.blow == blow_kind::flinch) {
             state.blow = blow_kind::none;
             if (auto clip = assets_->load_clip(asset::asset_ref{std::string{humanoid_flinch_clip}})) {
@@ -247,7 +247,7 @@ auto humanoid_reaction_system::stagger(
     if (state == nullptr || state->dead) {
         return false;
     }
-    // см. docs/ENGINE.md#убывающее-сбивание
+    // см. docs/architecture/game-ai.md#ии-и-арена
     if (kind == stagger_kind::hit) {
         if (state->stagger_immunity_left > 0.0f) {
             return false;
@@ -281,7 +281,7 @@ auto humanoid_reaction_system::flinch(
     return true;
 }
 
-// см. docs/ENGINE.md#тело-погибшего
+// см. docs/architecture/game-ai.md#ии-и-арена
 auto humanoid_reaction_system::die(
     ecs::entity fighter
 ) -> bool {
@@ -332,7 +332,7 @@ body_orders_system::body_orders_system(
 )
     : world_{&w} {}
 
-// см. docs/ENGINE.md#заказы-телу
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto body_orders_system::update(
     float32
 ) -> void {
@@ -363,7 +363,7 @@ body_pose_system::body_pose_system(
 )
     : world_{&w} {}
 
-// см. docs/ENGINE.md#числа-из-вещей
+// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto body_drive_system::burden(
     ecs::entity fighter, float32 pace_share
 ) -> void {
@@ -417,7 +417,7 @@ auto humanoid_system::spawn(
     return root;
 }
 
-// см. docs/ENGINE.md#существа-на-одном-риге
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto humanoid_system::wear(
     ecs::entity fighter, std::string_view body_prefab
 ) -> bool {
@@ -561,7 +561,7 @@ auto body_pose_system::lean_(
     pose.set_position({0.0f, orders.lift + model_lift, 0.0f});
 }
 
-// см. docs/ENGINE.md#модель-опускается-мягче-тела
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto body_pose_system::ease_model_(
     ecs::entity ent, body_pose_component& state, bool dead, float32 delta_time
 ) const -> float32 {
@@ -787,7 +787,7 @@ auto body_drive_system::face(
     }
 }
 
-// см. docs/ENGINE.md#ход-и-прыжок
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto body_drive_system::update(
     float32 delta_time
 ) -> void {
@@ -844,7 +844,7 @@ auto body_drive_system::update(
                 };
             } else {
                 const bool steering = heading.moving && !locked;
-                // см. docs/ENGINE.md#спринт
+                // см. docs/architecture/game-controls.md#ввод-движение-и-камера
                 const bool free   = !state.attacking && !state.committed;
                 const bool footed = state.air == air_state::ground || was_sprinting;
                 state.sprinting  = steering && wants_sprint && !state.sprint_spent && free && footed;
@@ -869,7 +869,7 @@ auto body_drive_system::update(
                     state.watch_turning = false;
                     drive.facing         = heading.move_dir;
                 } else if (state.watchful && !locked) {
-                    // см. docs/ENGINE.md#голова-первой
+                    // см. docs/architecture/assets-animation.md#модели-и-анимация
                     const auto& placed = world_->get<ecs::transform_component>(ent);
                     const vec3f body   = turned(placed.get_rotation(), {0.0f, 0.0f, 1.0f});
                     const float32 off  = std::abs(math::degrees(wrapped_radians(
@@ -902,7 +902,7 @@ locomotion_system::locomotion_system(
 )
     : world_{&w} {}
 
-// см. docs/ENGINE.md#ход-и-прыжок
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto locomotion_system::update(
     float32 delta_time
 ) -> void {
@@ -964,7 +964,7 @@ auto body_air_system::gait() const -> physics::walker_gait {
     };
 }
 
-// см. docs/ENGINE.md#ход-и-прыжок
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto body_air_system::update(
     float32 delta_time
 ) -> void {
@@ -1023,7 +1023,7 @@ auto body_air_system::update(
                 "air_state", static_cast<float32>(std::to_underlying(state.air))
             );
 
-            // см. docs/ENGINE.md#приземление
+            // см. docs/architecture/game-controls.md#ввод-движение-и-камера
             const float32 height = world_->get<ecs::transform_component>(ent).get_position().y;
             if (state.air != air_state::ground) {
                 state.air_top       = std::max(state.air_top, height);

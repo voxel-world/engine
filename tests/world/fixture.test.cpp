@@ -94,7 +94,7 @@ private:
 
 }  // namespace
 
-// см. docs/world.md#мебель-в-чанке
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("a fixture sits in the chunk under it, takes the cells its box touches and stands in physics", "[fixture]") {
     yard y;
     const auto chest = y.standing(100.0F, 100.0F, {15.0F, 11.0F, 11.0F});
@@ -176,7 +176,7 @@ TEST_CASE("a fixture with no solid box takes no seat, no cells and no body", "[f
     REQUIRE(y.bodies() == 0);
 }
 
-// см. docs/world.md#опора-мебели
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("a fixture stands while any cell under it holds and breaks into the journal when none does", "[fixture]") {
     yard y;
     const auto chest = y.standing(100.0F, 100.0F, {15.0F, 11.0F, 11.0F});
@@ -213,7 +213,7 @@ TEST_CASE("a fixture with no ground under it breaks as soon as it is seated", "[
     REQUIRE(y.grid().take_broken_fixtures() == std::vector{small});
 }
 
-// см. docs/world.md#вырезка
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("carving breaks the fixtures its box touches and cuts the terrain", "[fixture]") {
     yard y;
     const auto near = y.standing(100.0F, 100.0F, {15.0F, 11.0F, 11.0F});
@@ -293,7 +293,7 @@ TEST_CASE("a fixture reaching into a neighbour chunk marks its cells there, also
     REQUIRE(y.kind_at({63, ground + 1, 12}) == occupant_kind::empty);
 }
 
-// см. docs/world.md#мебель-в-чанке
+// см. docs/architecture/world.md#мировая-сетка
 TEST_CASE("seating and unseating a fixture across a chunk seam names both chunks in the occupancy log", "[fixture]") {
     yard y;
     y.load({1, 0});

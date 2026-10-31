@@ -64,7 +64,7 @@ auto projectile_system::first_hit(
     return first_hit_(from, to, ignored_owner, nullptr);
 }
 
-// см. docs/ENGINE.md#снаряды
+// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto projectile_system::counts_(
     physics::body_id body, ecs::entity shooter
 ) const -> bool {
@@ -83,7 +83,7 @@ auto projectile_system::counts_(
     return fighter == nullptr || !fighter->dead;
 }
 
-// см. docs/ENGINE.md#касания
+// см. docs/architecture/game-combat.md#игра-и-бой
 auto projectile_system::first_hit_(
     const vec3f& from, const vec3f& to, ecs::entity ignored_owner, const flying_head* head
 ) -> std::optional<projectile_hit> {
@@ -197,7 +197,7 @@ auto projectile_system::fly_(
     const vec3f from = world_->get<ecs::transform_component>(ent).get_position();
     const vec3f to   = from + shot.velocity * delta_time;
 
-    // см. docs/ENGINE.md#касания
+    // см. docs/architecture/game-combat.md#игра-и-бой
     std::optional<flying_head> head;
     if (const auto box = dealing_box(*world_, ent)) {
         head = flying_head{.box = *box, .travel = speed * delta_time};
@@ -232,7 +232,7 @@ auto projectile_system::stick_(
     }
     world_->post_tick_event(hit);
 
-    // см. docs/ENGINE.md#стрела-остаётся
+    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     const float32 keep = hit.target.is_valid() ? shot.keep_in_body : shot.keep_in_ground;
     auto& dice         = world_->system<dice_system>().dice_for(dice_stream::projectile);
     shot.kept         = shot.leaves && keep > 0.0f && dice.chance(keep);
@@ -252,7 +252,7 @@ auto projectile_system::stick_(
         return;
     }
 
-    // см. docs/ENGINE.md#снаряды
+    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     const bool by_part = hit.part.is_valid() && world_->has<ecs::transform_component>(hit.part);
     shot.carried_by   = by_part ? hit.part : hit.target;
 

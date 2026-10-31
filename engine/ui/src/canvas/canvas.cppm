@@ -7,7 +7,7 @@ import :layout;
 import :atlas;
 import :font;
 
-// см. docs/ui.md#холст
+// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::ui {
 
 enum class sheet_kind : uint8 {
@@ -28,7 +28,7 @@ struct quad final {
 inline constexpr color plain_tint{255, 255, 255, 255};
 inline constexpr color dark_outline{16, 14, 20, 255};
 
-// см. docs/ui.md#текст
+// см. docs/architecture/ui.md#текст
 struct text_style final {
     color fill    = plain_tint;
     color outline = dark_outline;
@@ -48,7 +48,7 @@ public:
     auto sprite(const region& from, const rect& into, color tint = plain_tint) -> void;
     auto stamp(const region& from, vec2f low, color tint = plain_tint) -> void;
     auto frame(const region& from, const rect& into, color tint = plain_tint) -> void;
-    // см. docs/ui.md#витрина
+    // см. docs/architecture/ui.md#интерфейс-игры
     auto showcase(const rect& into, color tint = plain_tint) -> void;
     auto bar(
         const region& around, const region& fill, const rect& into, float32 share,
