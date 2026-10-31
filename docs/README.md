@@ -34,7 +34,12 @@ Vulkan для core, asset, net, physics, world и game.
 
 ## Работа над проектом
 
+- [Агентские пайплайны Codex](work/agent-pipelines.md) — оркестрация кода, контента, UI и приёмки.
+- [Переход на Codex](plans/codex-pipeline.md) — результаты проверки настройки и оставшиеся испытания процесса.
 - [Производительность](optimization.md) — текущие ограничения и методика.
 - Технические планы: [рефакторинг](plans/refactor.md), [свет](plans/lighting.md), [физика](plans/physics-followups.md), [оптимизация](plans/optimization-priorities.md).
+- [Пространственные взаимодействия](plans/spatial-interactions.md) — зафиксированные архитектура и словарь: модели, тела, коллайдеры, слои и события.
+- [Реализация физической системы](plans/spatial-implementation.md) — финализированный план P0–P13, зависимости, миграция и приёмка.
+- [Подготовка P0](work/spatial-p0.md) — карта файлов, schema, инвентаризация и исходные тесты/замеры физики.
 - [MCP Sculptor](tools/sculptor-mcp.md) и [ручная проверка](work/manual-checks.md).
 - Процедуры сборки, стиля и замеров находятся в `.agents/skills/`.
