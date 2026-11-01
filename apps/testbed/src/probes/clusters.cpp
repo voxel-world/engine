@@ -64,7 +64,7 @@ auto cluster_probe::verify_frame_(gfx::cull_list kind, const gfx::cluster_readba
     auto& reference = reference_[slot];
 
     if (!reference || reference->get_grid() != frame.grid || reference->get_cap() != frame.cap) {
-        reference = std::make_unique<spatial::cluster_lights>(frame.grid, frame.cap);
+        reference = std::make_unique<gfx::cluster_lights>(frame.grid, frame.cap);
     } else {
         reference->clear();
     }
@@ -73,7 +73,7 @@ auto cluster_probe::verify_frame_(gfx::cull_list kind, const gfx::cluster_readba
         reference->add(static_cast<uint32>(i), frame.columns[i]);
     }
 
-    const auto check = spatial::check_clusters(
+    const auto check = gfx::check_clusters(
         *reference, frame.cluster_counts, frame.overflow_count, frame.indices
     );
 

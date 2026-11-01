@@ -27,7 +27,7 @@ public:
 
 private:
     struct tally {
-        spatial::cluster_grid grid{};
+        gfx::cluster_grid grid{};
         uint32 cap = 0;
 
         uint64 frames          = 0;
@@ -42,7 +42,7 @@ private:
         uint64 clusters   = 0;
         uint64 bad_counts = 0;
         uint64 bad_sets   = 0;
-        spatial::cluster_check worst{};
+        gfx::cluster_check worst{};
     };
 
     auto account_(gfx::cull_list kind, const gfx::cluster_readback& frame) -> void;
@@ -55,7 +55,7 @@ private:
     uint32 verify_every_  = 0;
 
     std::array<tally, gfx::cull_list_count> tally_{};
-    std::array<std::unique_ptr<spatial::cluster_lights>, gfx::cull_list_count> reference_;
+    std::array<std::unique_ptr<gfx::cluster_lights>, gfx::cull_list_count> reference_;
 };
 
 }  // namespace vw::testbed

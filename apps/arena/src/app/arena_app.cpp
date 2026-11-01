@@ -19,7 +19,13 @@ constexpr float32 day_length_seconds = 300.0f;
 constexpr uint64 arena_seed          = 0x5EED0A2E4AULL;
 
 auto player_shadow() -> ecs::blob_shadow_component {
-    return ecs::blob_shadow_component{10.0f, 48.0f, 0.6f};
+    return ecs::blob_shadow_component{
+        .radius = 10.0F,
+        .fall = 48.0F,
+        .strength = 0.6F,
+        .anchor = {0.0F, -0.5F, 0.0F},
+        .height = 28.0F,
+    };
 }
 
 }  // namespace
@@ -326,7 +332,12 @@ auto arena_app::revive_allies_() -> void {
 // см. docs/architecture/ui.md#интерфейс-игры
 auto arena_app::load_words_() -> void {
     const std::string_view path = ui_in_russian_ ? "assets/lang/ru.json" : "assets/lang/en.json";
-    auto words = ui::text_table::parse(read_text_file(path).value_or(""));
+    const auto text = vw::fs::read_text(path);
+    if (!text) {
+        log::warn("{}", vw::fs::describe(text.error()));
+        return;
+    }
+    auto words = ui::text_table::parse(*text);
     if (!words) {
         log::warn("the lines in {} are refused: {}", path, words.error());
         return;
@@ -339,7 +350,9 @@ auto arena_app::load_interface_() -> void {
     if (!ui_font_) {
         constexpr std::string_view font_path = "assets/ui/fonts/fusion-pixel-10.bdf";
         const auto started                   = std::chrono::steady_clock::now();
-        auto letters                         = ui::font::parse_bdf(read_text_file(font_path).value_or(""));
+        auto letters = vw::fs::read_text(font_path)
+                           .transform_error(vw::fs::describe)
+                           .and_then([](const std::string& text) { return ui::font::parse_bdf(text); });
         if (letters) {
             const std::chrono::duration<float64, std::milli> spent = std::chrono::steady_clock::now() - started;
             log::info("the font {} is read in {:.1f} ms, {} glyphs", font_path, spent.count(), letters->glyph_count());
@@ -359,7 +372,12 @@ auto arena_app::load_interface_() -> void {
         log::warn("the interface sheet {} did not load", sheet_path);
         return;
     }
-    auto described = ui::atlas::parse(read_text_file(layout_path).value_or(""));
+    const auto layout = vw::fs::read_text(layout_path);
+    if (!layout) {
+        log::warn("{}", vw::fs::describe(layout.error()));
+        return;
+    }
+    auto described = ui::atlas::parse(*layout);
     if (!described) {
         log::warn("the interface layout {} is refused: {}", layout_path, described.error());
         return;

@@ -535,9 +535,9 @@ auto character_rules::parse(
 auto character_rules::load(
     const std::filesystem::path& file
 ) -> std::expected<character_rules, std::string> {
-    const auto text = read_text_file(file);
+    const auto text = vw::fs::read_text(file);
     if (!text) {
-        return std::unexpected{std::format("cannot open {}", file.generic_string())};
+        return std::unexpected{vw::fs::describe(text.error())};
     }
     return parse(*text);
 }
@@ -545,9 +545,9 @@ auto character_rules::load(
 auto item_catalog::load(
     const std::filesystem::path& file
 ) -> std::expected<item_catalog, std::string> {
-    const auto text = read_text_file(file);
+    const auto text = vw::fs::read_text(file);
     if (!text) {
-        return std::unexpected{std::format("cannot open {}", file.generic_string())};
+        return std::unexpected{vw::fs::describe(text.error())};
     }
     return parse(*text);
 }

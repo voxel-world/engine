@@ -41,7 +41,7 @@ constexpr std::string_view memory_file = "sculptor_fittings.json";
 }
 
 [[nodiscard]] auto read_memory() -> json::object {
-    const auto text = read_text_file(std::string{memory_file});
+    const auto text = vw::fs::read_text(std::string{memory_file});
     if (!text) {
         return {};
     }
@@ -68,7 +68,12 @@ auto fitting_service::sockets_of(
     if (!filename) {
         return found;
     }
-    std::ifstream file{app_state::prefab_dir() / std::filesystem::path{*filename}};
+    const auto text = vw::fs::read_text(app_state::prefab_dir() / std::filesystem::path{*filename});
+    if (!text) {
+        log::warn("{}", vw::fs::describe(text.error()));
+        return found;
+    }
+    std::istringstream file{*text};
     std::string node;
     for (std::string line; std::getline(file, line);) {
         if (!line.empty() && line.back() == '\r') {
@@ -325,8 +330,13 @@ auto fitting_service::remember_() const -> void {
     } else {
         memory.erase(state_->file.filename);
     }
-    std::ofstream file{std::string{memory_file}, std::ios::binary | std::ios::trunc};
-    file << json::dump(json::value{std::move(memory)});
+    const auto written = vw::fs::write_text(
+        std::filesystem::path{memory_file}, json::dump(json::value{std::move(memory)}),
+        vw::fs::write_mode::replace
+    );
+    if (!written) {
+        log::warn("{}", vw::fs::describe(written.error()));
+    }
 }
 
 }  // namespace vw::sculptor

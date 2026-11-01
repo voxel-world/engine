@@ -35,12 +35,14 @@ chunk::chunk(
 auto chunk::create_entity_() -> void {
     auto& w = *world_;
 
-    ent_ = w.create()
-        .with<transform_component>()
-        .with<model_component>()
-        .with<lod_component>()
-        .with<spatial_component>()
-        .get_entity();
+    ent_ =
+        w.create()
+            .with<transform_component>()
+            .with<model_component>()
+            .with(world_grid_component{volume_})
+            .with<lod_component>()
+            .with<spatial_component>()
+            .get_entity();
 
     auto world_pos = vec3f{
         static_cast<float32>(coord_.x * size * world_units_per_voxel_),
@@ -51,7 +53,7 @@ auto chunk::create_entity_() -> void {
     auto vs = static_cast<float32>(world_units_per_voxel_);
     w.edit<ecs::transform_component>(ent_).set_position(world_pos);
     w.edit<ecs::transform_component>(ent_).set_scale({vs, vs, vs});
-    w.edit<ecs::model_component>(ent_).set_chunk(volume_);
+    w.edit<ecs::model_component>(ent_).set_model(volume_->shared_voxels());
     w.edit<ecs::spatial_component>(ent_).layer = spatial_layer::terrain;
 }
 
@@ -94,18 +96,18 @@ auto chunk::operator=(
         if (world_ != nullptr && ent_.is_valid()) {
             world_->destroy(ent_);
         }
-        world_       = other.world_;
-        coord_       = other.coord_;
+        world_                 = other.world_;
+        coord_                 = other.coord_;
         world_units_per_voxel_ = other.world_units_per_voxel_;
-        ent_             = other.ent_;
-        volume_          = std::move(other.volume_);
-        fill_            = other.fill_;
-        known_neighbors_ = other.known_neighbors_;
-        fixtures_        = std::move(other.fixtures_);
-        covered_         = std::move(other.covered_);
-        fixture_cells_   = std::move(other.fixture_cells_);
-        other.world_ = nullptr;
-        other.ent_   = invalid_entity;
+        ent_                   = other.ent_;
+        volume_                = std::move(other.volume_);
+        fill_                  = other.fill_;
+        known_neighbors_       = other.known_neighbors_;
+        fixtures_              = std::move(other.fixtures_);
+        covered_               = std::move(other.covered_);
+        fixture_cells_         = std::move(other.fixture_cells_);
+        other.world_           = nullptr;
+        other.ent_             = invalid_entity;
     }
     return *this;
 }
@@ -156,11 +158,12 @@ auto chunk::fill_box(
                     }
                     const vec3i base{px * page, py * page, pz * page};
                     fill_page(
-                        {std::max(from.x, base.x), std::max(from.y, base.y), std::max(from.z, base.z)},
-                        {
-                            std::min(to.x, base.x + page - 1), std::min(to.y, base.y + page - 1),
-                            std::min(to.z, base.z + page - 1)
-                        }
+                        {std::max(from.x, base.x),
+                         std::max(from.y, base.y),
+                         std::max(from.z, base.z)},
+                        {std::min(to.x, base.x + page - 1),
+                         std::min(to.y, base.y + page - 1),
+                         std::min(to.z, base.z + page - 1)}
                     );
                 }
             }
@@ -197,7 +200,9 @@ auto chunk::known_neighbors() const -> uint8 {
     return known_neighbors_;
 }
 
-auto chunk::set_known_neighbors(uint8 mask) -> void {
+auto chunk::set_known_neighbors(
+    uint8 mask
+) -> void {
     known_neighbors_ = mask;
 }
 
@@ -295,7 +300,9 @@ auto chunk::cover(
 auto chunk::uncover(
     entity owner
 ) -> void {
-    std::erase_if(covered_, [&](const std::pair<vec3i, entity>& one) { return one.second == owner; });
+    std::erase_if(covered_, [&](const std::pair<vec3i, entity>& one) {
+        return one.second == owner;
+    });
     fixture_cells_.clear();
     for (const auto& one : covered_) {
         mark_fixture_cell_(one.first);

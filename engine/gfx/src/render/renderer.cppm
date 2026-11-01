@@ -180,7 +180,7 @@ public:
     auto set_cluster_readback(cluster_readback_level level) -> void;
     [[nodiscard]] auto take_cluster_readback(cull_list kind) -> std::optional<cluster_readback>;
 
-    [[nodiscard]] auto get_cluster_grid(const camera& camera) const -> spatial::cluster_grid;
+    [[nodiscard]] auto get_cluster_grid(const camera& camera) const -> gfx::cluster_grid;
     [[nodiscard]] auto get_shadow_settings() -> shadow_settings&;
 
     auto set_debug_view(debug_view view) -> void;

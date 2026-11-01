@@ -21,10 +21,11 @@ struct transform_component final : transform {
 struct world_transform_component final {
     using written_by = transform_system;
 
-    mat4f local       = math::identity_matrix();
-    mat4f world       = math::identity_matrix();
-    bool local_dirty  = true;
-    bool world_dirty  = true;
+    mat4f local          = math::identity_matrix();
+    mat4f world          = math::identity_matrix();
+    bool local_dirty     = true;
+    bool world_dirty     = true;
+    bool model_present   = false;
     uint32 subtree_stamp = 0;
 };
 
@@ -37,6 +38,7 @@ struct moving_transform_component final {
     uint64 snap_tick   = 0;
     mat4f shown        = math::identity_matrix();
     uint32 shown_stamp = 0;
+    bool model_present = false;
 };
 
 struct hierarchy_component final {
@@ -46,7 +48,9 @@ struct hierarchy_component final {
         return parent.is_valid();
     }
 
-    [[nodiscard]] auto has_child(entity child) const -> bool {
+    [[nodiscard]] auto has_child(
+        entity child
+    ) const -> bool {
         return std::ranges::contains(children, child);
     }
 

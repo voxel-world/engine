@@ -196,7 +196,7 @@ constexpr std::string_view no_arguments =
             continue;
         }
 
-        const color tint = type.material.clr;
+        const color tint = type.clr;
         json::object entry{
             {"index", type.id.value},
             {"name", type.name},

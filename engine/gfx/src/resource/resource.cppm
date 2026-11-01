@@ -1,5 +1,7 @@
 export module vw.gfx:resource;
 
+export import :resource.clusters;
+export import :resource.occupancy_layout;
 export import :meshing;
 export import :mesh_pool;
 export import :gpu_buffers;

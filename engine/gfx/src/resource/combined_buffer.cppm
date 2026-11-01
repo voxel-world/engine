@@ -23,9 +23,6 @@ using namespace ::vw::ecs;
 
 export namespace vw::gfx {
 
-
-
-
 class vulkan_context;
 
 struct draw_command {
@@ -76,7 +73,9 @@ struct instance_key {
 
 export template <>
 struct std::hash<vw::gfx::instance_key> {
-    auto operator()(const vw::gfx::instance_key& key) const noexcept -> std::size_t {
+    auto operator()(
+        const vw::gfx::instance_key& key
+    ) const noexcept -> std::size_t {
         return std::hash<std::size_t>()(key.id) ^ (std::hash<std::size_t>()(key.generation) << 1);
     }
 };
@@ -106,9 +105,14 @@ struct mesh_allocation {
     // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     vec3f reach_min{0.0F, 0.0F, 0.0F};
     vec3f reach_max{0.0F, 0.0F, 0.0F};
+    bool sways = false;
 
     std::vector<instance_key> users;
 };
+
+[[nodiscard]] auto mesh_instance_bounds(
+    const mesh_allocation& mesh_alloc, const mat4f& transform_matrix, const spatial::aabb& fallback
+) -> spatial::aabb;
 
 struct combined_buffer_stats {
     buffer_chunk_size chunk_size{};
@@ -128,7 +132,7 @@ public:
     static constexpr uint32 cull_pass_count = 6;
 
     // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
-    static constexpr uint32 cull_ring_count   = 12;
+    static constexpr uint32 cull_ring_count    = 12;
     static constexpr uint32 cull_hidden_region = cull_ring_count + cull_pass_count - 1;
     static constexpr uint32 cull_region_count  = cull_hidden_region + 1;
 
@@ -152,14 +156,19 @@ public:
     combined_buffer& operator=(combined_buffer&&) noexcept = default;
 
     auto allocate(
-        instance_key instance, vw::asset::model_identity model_id, const mesh& mesh_data,
-        const mat4f& transform_matrix, const vw::spatial::aabb& bounds,
+        instance_key instance,
+        vw::asset::model_identity model_id,
+        const mesh& mesh_data,
+        const mat4f& transform_matrix,
+        const vw::spatial::aabb& bounds,
         const instance_corners& corners
     ) -> void;
     auto allocate_mesh(vw::asset::model_identity model_id, const mesh& mesh_data) -> void;
     auto write_mesh(vw::asset::model_identity model_id, const mesh& mesh_data) -> void;
     auto write_transform(
-        instance_key instance, const mat4f& transform_matrix, const vw::spatial::aabb& bounds,
+        instance_key instance,
+        const mat4f& transform_matrix,
+        const vw::spatial::aabb& bounds,
         const instance_shading& shading = {}
     ) -> void;
     auto free(instance_key instance) -> std::optional<instance_key>;
@@ -190,7 +199,9 @@ public:
 private:
     auto write_draw_command_(uint32 instance_index, const mesh_allocation& mesh_alloc) -> void;
     auto write_bounds_(
-        uint32 instance_index, const mat4f& transform_matrix, const vw::spatial::aabb& bounds,
+        uint32 instance_index,
+        const mat4f& transform_matrix,
+        const vw::spatial::aabb& bounds,
         const mesh_allocation& mesh_alloc
     ) -> void;
     auto expand_mesh_buffers_() -> void;
@@ -199,10 +210,10 @@ private:
     auto update_compute_descriptor_set_(uint32 frame) -> void;
     auto invalidate_descriptor_sets_() -> void;
 
-    static constexpr uint32 default_mesh_capacity_     = 32;
+    static constexpr uint32 default_mesh_capacity_ = 32;
 
     // см. docs/optimization.md#производительность-движка
-    static constexpr std::size_t growth_cap_bytes_ = 16ULL * 1024 * 1024;
+    static constexpr std::size_t growth_cap_bytes_     = 16ULL * 1024 * 1024;
     static constexpr uint32 default_instance_capacity_ = 64;
 
     vulkan_context* context_;
@@ -233,11 +244,11 @@ private:
 
     std::array<vk::DescriptorSet, frames_in_flight> descriptor_sets_{};
     std::array<vk::DescriptorSet, frames_in_flight> compute_descriptor_sets_{};
-    uint32 stale_frames_                                    = 0;
-    uint32 stale_compute_frames_                            = 0;
-    vk::DescriptorPool descriptor_pool_                     = nullptr;
-    vk::DescriptorSetLayout descriptor_set_layout_          = nullptr;
-    vk::DescriptorSetLayout compute_descriptor_set_layout_  = nullptr;
+    uint32 stale_frames_                                   = 0;
+    uint32 stale_compute_frames_                           = 0;
+    vk::DescriptorPool descriptor_pool_                    = nullptr;
+    vk::DescriptorSetLayout descriptor_set_layout_         = nullptr;
+    vk::DescriptorSetLayout compute_descriptor_set_layout_ = nullptr;
 
     mutable combined_buffer_stats stats_;
 };

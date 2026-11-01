@@ -23,7 +23,7 @@ implementation units — в `PRIVATE`. Внешние пользователи �
 |---|---|---|
 | P1 | `engine/physics/src/collision/collision.cppm`, `collision.cpp` | `vw.physics:collision`: числовые `collision_filter`, `collision_response`, чистая pair-policy. |
 | P1 | `engine/world/src/spatial/collision_catalog.cppm`, `collision_catalog.cpp` | `vw.world:spatial.collision_catalog`: каталог профилей и overrides, компиляция имён в фильтры. |
-| P2 | `engine/world/src/components/model_bounds_component.cppm` | `:components.model_bounds`: local/tick/shown bounds, model revision; пишет `model_system`. |
+| P2 | `engine/world/src/components/model_component.cppm` | `:components.model`: объявление `model_bounds_component` рядом с моделью; local/tick/shown bounds, выходная revision; пишет `model_system`. Первоначально планировалась отдельная партиция. |
 | P3 | `engine/world/src/model_query/model_query.cppm`, `model_query.cpp` | `vw.world:model_query`: тяжёлый модельный ray picking без физического тела. |
 | P4 | `engine/physics/src/body/body.cppm` | `:body`: `body_id`, motion, matter, описание тела без неявной коробки. |
 | P4 | `engine/physics/src/collider/collider.cppm` | `:collider`: `collider_id`, числовое описание коллайдера; импортирует body/collision/geometry. |

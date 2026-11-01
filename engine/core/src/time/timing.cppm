@@ -1,4 +1,4 @@
-export module vw.core:timing;
+export module vw.core:time.timing;
 
 import std;
 

@@ -31,9 +31,8 @@ public:
 
 private:
     [[nodiscard]]
-    auto create_shader_module(const std::vector<char>& code) const -> vk::ShaderModule;
+    auto create_shader_module(std::span<const uint32> code) const -> vk::ShaderModule;
 
-    static std::vector<char> read_file(const std::string& filename);
 
     vulkan_context* context_;
 

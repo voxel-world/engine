@@ -13,15 +13,20 @@ constexpr log::log_category vox_parser_plain_lc{"vox_parser_plain"};
 
 auto vox_parser_plain::parse(const std::filesystem::path& filepath)
     -> std::expected<vox_prefab_data, error_type> {
-    std::ifstream file(filepath);
-    if (!file.is_open()) {
-        log::warn(detail::vox_parser_plain_lc, "failed to open file: {}", filepath.string());
+    auto text = vw::fs::read_text(filepath);
+    if (!text) {
+        log::warn(detail::vox_parser_plain_lc, "{}", vw::fs::describe(text.error()));
         return std::unexpected(error_type::file_open_failed);
     }
-
+    std::istringstream file{std::move(*text)};
     auto result = parse(file);
     if (!result) {
-        log::warn(detail::vox_parser_plain_lc, "parse error in file: {}", filepath.string());
+        const auto path = filepath.generic_u8string();
+        log::warn(
+            detail::vox_parser_plain_lc,
+            "parse error in file: {}",
+            std::string_view{reinterpret_cast<const char*>(path.data()), path.size()}
+        );
     }
     return result;
 }
@@ -180,20 +185,27 @@ constexpr log::log_category vox_writer_plain_lc{"vox_writer_plain"};
 auto vox_writer_plain::write(
     const std::filesystem::path& filepath, const vox_prefab_data& prefab
 ) -> std::expected<void, error_type> {
-    std::ofstream file(filepath.string(), std::ios::trunc);
-    if (!file.is_open()) {
-        log::warn(
-            detail::vox_writer_plain_lc, "failed to open file for writing: {}", filepath.string()
-        );
-        return std::unexpected(error_type::file_open_failed);
-    }
-
+    std::ostringstream file;
     const auto result = write(file, prefab);
     if (!result.has_value()) {
-        log::warn(detail::vox_writer_plain_lc, "write error for file: {}", filepath.string());
+        const auto path = filepath.generic_u8string();
+        log::warn(
+            detail::vox_writer_plain_lc,
+            "write error for file: {}",
+            std::string_view{reinterpret_cast<const char*>(path.data()), path.size()}
+        );
+        return result;
     }
-
-    return result;
+    const auto written = vw::fs::write_text(filepath, file.view(), vw::fs::write_mode::replace);
+    if (!written) {
+        log::warn(detail::vox_writer_plain_lc, "{}", vw::fs::describe(written.error()));
+        return std::unexpected(
+            written.error().operation == vw::fs::file_operation::open ?
+                error_type::file_open_failed :
+                error_type::write_failed
+        );
+    }
+    return {};
 }
 
 auto vox_writer_plain::write(
@@ -261,12 +273,25 @@ voxa_serializer::voxa_serializer(const animation_clip& clip) : clip_(&clip) {}
 auto voxa_serializer::serialize(
     const std::filesystem::path& filepath
 ) -> std::expected<void, error_type> {
-    std::ofstream file(filepath.string(), std::ios::trunc);
-    if (!file.is_open()) {
-        log::warn(detail::voxa_serializer_lc, "failed to open file for writing: {}", filepath.string());
-        return std::unexpected(error_type::file_open_failed);
+    std::ostringstream file;
+    const auto result = serialize(file);
+    if (!result) {
+        return result;
     }
+    const auto written = vw::fs::write_text(filepath, file.view(), vw::fs::write_mode::replace);
+    if (!written) {
+        log::warn(detail::voxa_serializer_lc, "{}", vw::fs::describe(written.error()));
+        return std::unexpected(
+            written.error().operation == vw::fs::file_operation::open
+                ? error_type::file_open_failed : error_type::write_failed
+        );
+    }
+    return {};
+}
 
+auto voxa_serializer::serialize(
+    std::ostream& file
+) -> std::expected<void, error_type> {
     write_header_(file);
 
     for (const auto& track : clip_->get_tracks()) {
@@ -274,14 +299,13 @@ auto voxa_serializer::serialize(
     }
 
     if (!file.good()) {
-        log::warn(detail::voxa_serializer_lc, "write error for file: {}", filepath.string());
         return std::unexpected(error_type::write_failed);
     }
 
     return {};
 }
 
-auto voxa_serializer::write_header_(std::ofstream& file) -> void {
+auto voxa_serializer::write_header_(std::ostream& file) -> void {
     file << std::format("# Voxa File Version {}\n", voxa_file_version);
     if (!clip_->get_rig().empty()) {
         file << std::format("rig {}\n", clip_->get_rig());
@@ -297,7 +321,7 @@ auto voxa_serializer::write_header_(std::ofstream& file) -> void {
 }
 
 auto voxa_serializer::write_track_(
-    std::ofstream& file, const animation_track& track
+    std::ostream& file, const animation_track& track
 ) -> void {
     file << std::format("\ntrack {} {:.6g}\n", track.get_target_name(), track.get_fps());
 
@@ -307,7 +331,7 @@ auto voxa_serializer::write_track_(
 }
 
 auto voxa_serializer::write_channel_(
-    std::ofstream& file, const animation_channel_variant& channel
+    std::ostream& file, const animation_channel_variant& channel
 ) -> void {
     std::visit(
         [&](const auto& ch) {
@@ -331,7 +355,7 @@ auto voxa_serializer::write_channel_(
 }
 
 auto voxa_serializer::write_keyframes_vec3f_(
-    std::ofstream& file, const animation_channel<vec3f>& ch
+    std::ostream& file, const animation_channel<vec3f>& ch
 ) -> void {
     for (const auto& kf : ch.get_keyframes()) {
         file << std::format(
@@ -343,7 +367,7 @@ auto voxa_serializer::write_keyframes_vec3f_(
 }
 
 auto voxa_serializer::write_keyframes_quat_(
-    std::ofstream& file, const animation_channel<quat>& ch
+    std::ostream& file, const animation_channel<quat>& ch
 ) -> void {
     for (const auto& kf : ch.get_keyframes()) {
         file << std::format(
@@ -366,19 +390,25 @@ constexpr log::log_category voxa_deserializer_lc{"voxa_deserializer"};
 auto voxa_deserializer::deserialize(
     const std::filesystem::path& filepath
 ) -> std::expected<std::shared_ptr<animation_clip>, error_type> {
-    std::ifstream file(filepath);
-    if (!file.is_open()) {
-        log::warn(detail::voxa_deserializer_lc, "failed to open file: {}", filepath.string());
+    auto text = vw::fs::read_text(filepath);
+    if (!text) {
+        log::warn(detail::voxa_deserializer_lc, "{}", vw::fs::describe(text.error()));
         return std::unexpected(error_type::file_open_failed);
     }
-
+    std::istringstream file{std::move(*text)};
     auto result = deserialize(file);
     if (!result) {
-        log::warn(detail::voxa_deserializer_lc, "parse error in file: {}", filepath.string());
+        const auto path = filepath.generic_u8string();
+        log::warn(
+            detail::voxa_deserializer_lc,
+            "parse error in file: {}",
+            std::string_view{reinterpret_cast<const char*>(path.data()), path.size()}
+        );
         return result;
     }
 
-    (*result)->set_name(filepath.stem().string());
+    const auto name = filepath.stem().u8string();
+    (*result)->set_name(std::string{reinterpret_cast<const char*>(name.data()), name.size()});
     return result;
 }
 

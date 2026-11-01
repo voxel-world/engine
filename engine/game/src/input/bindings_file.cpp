@@ -128,9 +128,9 @@ auto parse_input_bindings(std::string_view text) -> std::expected<input_bindings
 
 auto load_input_bindings(const std::filesystem::path& file)
     -> std::expected<input_bindings, std::string> {
-    const auto text = read_text_file(file);
+    const auto text = vw::fs::read_text(file);
     if (!text) {
-        return std::unexpected{std::format("cannot open {}", file.generic_string())};
+        return std::unexpected{vw::fs::describe(text.error())};
     }
 
     auto bindings = parse_input_bindings(*text);

@@ -31,7 +31,7 @@ auto lod_probe_scene::build_step_(
 ) -> step {
     const auto started = std::chrono::steady_clock::now();
 
-    auto& world         = stand().world();
+    auto& world = stand().world();
 
     const int32 units_per_cell = stand().world_units_per_voxel() * voxels_per_cell;
     const int32 columns        = std::max(span_ / voxels_per_cell, columns_per_chunk);
@@ -71,21 +71,25 @@ auto lod_probe_scene::build_step_(
     step made{.voxels_per_cell = voxels_per_cell, .columns = columns * columns};
 
     for (auto& [coord, volume] : volumes) {
-        const auto ent = world.create()
-                             .with<ecs::transform_component>()
-                             .with<ecs::spatial_component>()
-                             .with<ecs::model_component>()
-                             .with<ecs::lod_component>()
-                             .get_entity();
+        const auto ent =
+            world.create()
+                .with<ecs::transform_component>()
+                .with<ecs::spatial_component>()
+                .with<ecs::model_component>()
+                .with(ecs::world_grid_component{volume})
+                .with<ecs::lod_component>()
+                .get_entity();
 
-        world.edit<ecs::model_component>(ent).set_chunk(volume);
+        world.edit<ecs::model_component>(ent).set_model(volume->shared_voxels());
 
         const auto side  = static_cast<float32>(cells_per_chunk * units_per_cell);
         const auto scale = static_cast<float32>(units_per_cell);
 
-        world.edit<ecs::transform_component>(ent).set_position({(static_cast<float32>(coord.x) * side) + offset_x,
-                 (static_cast<float32>(coord.y) * side) + lift,
-                 static_cast<float32>(coord.z) * side});
+        world.edit<ecs::transform_component>(ent).set_position(
+            {(static_cast<float32>(coord.x) * side) + offset_x,
+             (static_cast<float32>(coord.y) * side) + lift,
+             static_cast<float32>(coord.z) * side}
+        );
         world.edit<ecs::transform_component>(ent).set_scale({scale, scale, scale});
 
         ++made.chunks;
@@ -117,13 +121,18 @@ auto lod_probe_scene::place_() -> void {
 
     for (const auto& one : steps_) {
         log::info(
-            "lod-probe: step {} built {} columns, {} chunks in {:.1f} ms", one.voxels_per_cell,
-            one.columns, one.chunks, one.build_ms
+            "lod-probe: step {} built {} columns, {} chunks in {:.1f} ms",
+            one.voxels_per_cell,
+            one.columns,
+            one.chunks,
+            one.build_ms
         );
     }
 }
 
-auto lod_probe_scene::tick(float32) -> void {
+auto lod_probe_scene::tick(
+    float32
+) -> void {
     place_();
 }
 
@@ -137,8 +146,11 @@ auto lod_probe_scene::ui() -> void {
 
     for (const auto& one : steps_) {
         ImGui::Text(
-            "step %d: %d columns, %d chunks, %.1f ms", one.voxels_per_cell, one.columns,
-            one.chunks, one.build_ms
+            "step %d: %d columns, %d chunks, %.1f ms",
+            one.voxels_per_cell,
+            one.columns,
+            one.chunks,
+            one.build_ms
         );
     }
 

@@ -331,9 +331,9 @@ auto class_catalog::parse(
 auto class_catalog::load(
     const std::filesystem::path& file
 ) -> std::expected<class_catalog, std::string> {
-    const auto text = read_text_file(file);
+    const auto text = vw::fs::read_text(file);
     if (!text) {
-        return std::unexpected{std::format("cannot open {}", file.generic_string())};
+        return std::unexpected{vw::fs::describe(text.error())};
     }
     return parse(*text);
 }

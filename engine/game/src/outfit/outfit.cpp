@@ -819,8 +819,8 @@ auto outfit_system::refresh(
     const float32 share    = capacity > 0.0f ? load / capacity : 0.0f;
     outfit->load       = load;
     // см. docs/architecture/physics.md#физика
-    if (const auto* kit = world_->try_get<fighter_component>(fighter)) {
-        world_->edit<ecs::rigid_body_component>(fighter).mass = kit->mass + load;
+    if (const auto* fighter_data = world_->try_get<fighter_component>(fighter)) {
+        world_->edit<ecs::rigid_body_component>(fighter).mass = fighter_data->mass + load;
     }
     outfit->capacity   = capacity;
     outfit->vitality   = vitality;

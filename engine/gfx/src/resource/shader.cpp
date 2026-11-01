@@ -27,7 +27,15 @@ auto to_vulkan_shader_stage(shader_type type) -> vk::ShaderStageFlagBits {
 
 shader::shader(vulkan_context& context, const std::string& path, shader_type type) : context_(&context) {
     stage_ = to_vulkan_shader_stage(type);
-    const auto code = read_file(path);
+    const auto bytes = fs::read_bytes(path);
+    if (!bytes) {
+        throw std::runtime_error(fs::describe(bytes.error()));
+    }
+    if (bytes->empty() || bytes->size() % sizeof(uint32) != 0) {
+        throw std::runtime_error(std::format("invalid SPIR-V size: {}", path));
+    }
+    std::vector<uint32> code(bytes->size() / sizeof(uint32));
+    std::memcpy(code.data(), bytes->data(), bytes->size());
     shader_module_ = create_shader_module(code);
 }
 
@@ -43,29 +51,14 @@ auto shader::get_stage_info() const -> vk::PipelineShaderStageCreateInfo {
     };
 }
 
-auto shader::create_shader_module(const std::vector<char>& code) const -> vk::ShaderModule {
+auto shader::create_shader_module(std::span<const uint32> code) const -> vk::ShaderModule {
     return vk_must(
         context_->get_device().createShaderModule({
-            .codeSize = code.size(),
-            .pCode    = reinterpret_cast<const uint32*>(code.data()),
+            .codeSize = code.size_bytes(),
+            .pCode    = code.data(),
         }),
         "create shader module"
     );
-}
-
-auto shader::read_file(const std::string& filename) -> std::vector<char> {
-    std::ifstream file(filename, std::ios::ate | std::ios::binary);
-    if (!file.is_open()) {
-        throw std::runtime_error("failed to open file: " + filename);
-    }
-
-    const std::streamsize file_size = file.tellg();
-    std::vector<char> buffer(static_cast<std::size_t>(file_size));
-
-    file.seekg(0);
-    file.read(buffer.data(), file_size);
-
-    return buffer;
 }
 
 }// namespace vw::gfx

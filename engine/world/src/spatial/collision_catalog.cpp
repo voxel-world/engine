@@ -355,21 +355,16 @@ auto collision_catalog::parse(
 auto collision_catalog::load(
     const std::filesystem::path& file
 ) -> std::expected<collision_catalog, std::string> {
-    std::ifstream input{file, std::ios::binary};
-    if (!input) {
-        return std::unexpected{
-            std::format("{}: cannot open collision catalog", file.generic_string())
-        };
+    const auto text = fs::read_text(file);
+    if (!text) {
+        return std::unexpected{fs::describe(text.error())};
     }
-    const std::string text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
-    if (input.bad()) {
-        return std::unexpected{
-            std::format("{}: cannot read collision catalog", file.generic_string())
-        };
-    }
-    auto loaded = parse(text);
+    auto loaded = parse(*text);
     if (!loaded) {
-        return std::unexpected{std::format("{}: {}", file.generic_string(), loaded.error())};
+        const auto path = file.generic_u8string();
+        return std::unexpected{std::format(
+            "{}: {}", std::string{path.begin(), path.end()}, loaded.error()
+        )};
     }
     return loaded;
 }

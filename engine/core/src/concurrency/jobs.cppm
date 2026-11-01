@@ -1,4 +1,4 @@
-export module vw.core:jobs;
+export module vw.core:concurrency.jobs;
 
 import std;
 

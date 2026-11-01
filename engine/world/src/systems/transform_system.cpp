@@ -5,7 +5,9 @@ import vw.core;
 
 namespace vw::ecs {
 
-transform_system::transform_system(world& w)
+transform_system::transform_system(
+    world& w
+)
     : world_(&w)
     , locals_(&w.registry().pool_of<transform_component>())
     , worlds_(&w.registry().pool_of<world_transform_component>())
@@ -13,32 +15,63 @@ transform_system::transform_system(world& w)
     , links_(&w.registry().pool_of<hierarchy_component>()) {
     w.watch_edits<transform_component>({
         .owner  = this,
-        .invoke = +[](void* self, entity ent) { static_cast<transform_system*>(self)->edited_(ent); },
+        .invoke = +[](void* self, entity ent) {
+            static_cast<transform_system*>(self)->edited_(ent);
+        },
     });
 }
 
 template <typename C>
-    requires (std::same_as<C, transform_component> || std::same_as<C, spatial_component>)
-auto transform_system::on_add(entity e) -> void {
+    requires(
+        std::same_as<C, transform_component> || std::same_as<C, spatial_component> ||
+        std::same_as<C, model_component>
+    )
+auto transform_system::on_add(
+    entity e
+) -> void {
     auto& reg = world_->registry();
+    if constexpr (std::same_as<C, model_component>) {
+        if (auto* placed = worlds_->get(e)) {
+            placed->model_present = true;
+        }
+        if (auto* moving = movings_->get(e)) {
+            moving->model_present = true;
+        }
+        return;
+    }
     reg.request_change<transform_component>(e);
     if constexpr (std::same_as<C, transform_component>) {
         if (!reg.has<world_transform_component>(e)) {
             reg.add(e, world_transform_component{});
         }
+        auto& placed         = *worlds_->get(e);
+        placed.model_present = reg.has<model_component>(e);
         if (auto* moving = reg.try_get<moving_transform_component>(e)) {
-            moving->prior_tick = 0;
+            moving->model_present = placed.model_present;
+            moving->prior_tick    = 0;
             snapped_.push_back(e);
         }
     }
 }
 
 template <typename C>
-    requires std::same_as<C, transform_component>
-auto transform_system::on_remove(entity e) -> void {
+    requires(std::same_as<C, transform_component> || std::same_as<C, model_component>)
+auto transform_system::on_remove(
+    entity e
+) -> void {
     auto& reg = world_->registry();
-    reg.remove<world_transform_component>(e);
-    reg.remove<moving_transform_component>(e);
+    if constexpr (std::same_as<C, model_component>) {
+        if (auto* placed = worlds_->get(e)) {
+            placed->model_present = false;
+        }
+        if (auto* moving = movings_->get(e)) {
+            moving->model_present = false;
+        }
+    } else {
+        reg.remove<world_transform_component>(e);
+        reg.remove<moving_transform_component>(e);
+        reg.request_change<spatial_component>(e);
+    }
 }
 
 auto transform_system::edited_(
@@ -62,11 +95,15 @@ auto transform_system::remember_(
     }
     const uint64 tick = world_->tick_count();
     if (moving == nullptr) {
-        moving = &movings_->emplace(ent, moving_transform_component{
-            .prior      = was,
-            .prior_tick = tick,
-            .shown      = placed.world,
-        });
+        moving = &movings_->emplace(
+            ent,
+            moving_transform_component{
+                .prior         = was,
+                .prior_tick    = tick,
+                .shown         = placed.world,
+                .model_present = placed.model_present,
+            }
+        );
         touched_.push_back(ent);
         return moving;
     }
@@ -108,15 +145,17 @@ auto transform_system::set_with_matrix(
     if (comp == nullptr || world == nullptr) {
         return;
     }
-    auto* moving = remember_(ent, *comp, *world);
+    auto* moving                   = remember_(ent, *comp, *world);
     static_cast<transform&>(*comp) = placed;
-    world->local       = local_matrix;
-    world->local_dirty = false;
+    world->local                   = local_matrix;
+    world->local_dirty             = false;
     moved_(ent, false, *world, moving);
 }
 
 // см. docs/architecture/world-systems.md#системы-мира
-auto transform_system::update(float32) -> void {
+auto transform_system::update(
+    float32
+) -> void {
     settle_requested_();
 }
 
@@ -153,7 +192,8 @@ auto transform_system::settle_(
             if (hierarchy_comp->has_parent()) {
                 const entity parent = hierarchy_comp->parent;
                 above               = worlds_->get(parent);
-                if (above != nullptr && (above->local_dirty || above->world_dirty) && depth < most_settle_depth) {
+                if (above != nullptr && (above->local_dirty || above->world_dirty) &&
+                    depth < most_settle_depth) {
                     settle_(parent, depth + 1);
                 }
             }
@@ -163,13 +203,18 @@ auto transform_system::settle_(
     }
 
     reg.notify_changed<transform_component>(ent);
+    if (world.model_present) {
+        reg.request_change<model_bounds_component>(ent);
+    }
     if (!movings_->has(ent)) {
         reg.notify_changed<shown_transform>(ent);
     }
 }
 
 // см. docs/architecture/game-controls.md#ввод-движение-и-камера
-auto transform_system::show(float32) -> void {
+auto transform_system::show(
+    float32
+) -> void {
     settle_requested_();
 
     const float32 between = world_->into_tick();
@@ -194,7 +239,8 @@ auto transform_system::show(float32) -> void {
         }
         mat4f parent_shown;
         const mat4f* above = nullptr;
-        if (const auto* hierarchy = links_->get(ent); hierarchy != nullptr && hierarchy->has_parent()) {
+        if (const auto* hierarchy = links_->get(ent);
+            hierarchy != nullptr && hierarchy->has_parent()) {
             if (const auto* parent_moving = movings_->get(hierarchy->parent)) {
                 parent_shown = parent_moving->shown;
                 above        = &parent_shown;
@@ -214,7 +260,13 @@ auto transform_system::show_subtree_(
     const auto& comp = *locals_->get(ent);
     auto* moving     = movings_->get(ent);
     if (moving == nullptr) {
-        moving = &movings_->emplace(ent, moving_transform_component{.prior = comp});
+        moving = &movings_->emplace(
+            ent,
+            moving_transform_component{
+                .prior         = comp,
+                .model_present = worlds_->get(ent)->model_present,
+            }
+        );
     }
 
     bool blends = moving->prior_tick == tick && tick != 0;
@@ -223,16 +275,19 @@ auto transform_system::show_subtree_(
         blends           = math::dot(jump, jump) <= shown_jump_ * shown_jump_;
     }
 
-    const mat4f local = blends
-        ? math::transform_matrix(
-              math::lerp(moving->prior.get_position(), comp.get_position(), between),
-              math::slerp(moving->prior.get_rotation(), comp.get_rotation(), between),
-              math::lerp(moving->prior.get_scale(), comp.get_scale(), between)
-          )
-        : local_of_(ent, comp);
+    const mat4f local   = blends ?
+          math::transform_matrix(
+            math::lerp(moving->prior.get_position(), comp.get_position(), between),
+            math::slerp(moving->prior.get_rotation(), comp.get_rotation(), between),
+            math::lerp(moving->prior.get_scale(), comp.get_scale(), between)
+        ) :
+          local_of_(ent, comp);
     moving->shown       = above != nullptr ? *above * local : local;
     moving->shown_stamp = shown_stamp_;
     reg.notify_changed<shown_transform>(ent);
+    if (moving->model_present) {
+        reg.request_change<model_bounds_component>(ent);
+    }
     if (blends) {
         blending_.push_back(ent);
     }
@@ -309,6 +364,8 @@ auto world_matrix_of(
 
 template void transform_system::on_add<transform_component>(entity);
 template void transform_system::on_add<spatial_component>(entity);
+template void transform_system::on_add<model_component>(entity);
 template void transform_system::on_remove<transform_component>(entity);
+template void transform_system::on_remove<model_component>(entity);
 
 }  // namespace vw::ecs

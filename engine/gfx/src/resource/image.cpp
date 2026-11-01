@@ -56,12 +56,11 @@ auto decode_png(std::span<const uint8> encoded) -> std::expected<image_rgba, png
 }
 
 auto load_png(const std::filesystem::path& path) -> std::expected<image_rgba, png_error> {
-    std::ifstream file{path, std::ios::binary};
-    if (!file) {
+    const auto bytes = fs::read_bytes(path);
+    if (!bytes) {
         return std::unexpected(png_error::file_unreadable);
     }
-    const std::vector<char> bytes{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-    return decode_png(std::span{reinterpret_cast<const uint8*>(bytes.data()), bytes.size()});
+    return decode_png(*bytes);
 }
 
 auto encode_png(const image_rgba& image) -> std::expected<std::vector<uint8>, png_error> {

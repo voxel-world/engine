@@ -3,6 +3,7 @@ export module vw.gfx:resource.light_grid;
 import std;
 
 import vw.core;
+import :resource.clusters;
 import :frames_in_flight;
 import vw.ecs;
 import vw.world;
@@ -25,10 +26,10 @@ enum class cluster_readback_level : uint8 {
 
 struct cluster_readback {
     cull_list kind = cull_list::sources;
-    spatial::cluster_grid grid{};
+    gfx::cluster_grid grid{};
     uint32 cap = 0;
 
-    std::vector<spatial::view_capsule> columns;
+    std::vector<gfx::view_capsule> columns;
 
     std::vector<uint32> cluster_counts;
     uint32 overflow_count = 0;
@@ -53,7 +54,7 @@ public:
     light_grid(light_grid&&)                         = delete;
     auto operator=(light_grid&&) -> light_grid&      = delete;
 
-    auto set_grid(const spatial::cluster_grid& grid, uint32 cap, uint32 blob_cap) -> void;
+    auto set_grid(const gfx::cluster_grid& grid, uint32 cap, uint32 blob_cap) -> void;
 
     auto dispatch(
         vk::CommandBuffer cmd,
@@ -132,7 +133,7 @@ private:
     std::array<uint64, frames_in_flight> built_{};
     uint64 generation_ = 1;
 
-    spatial::cluster_grid grid_{};
+    gfx::cluster_grid grid_{};
     uint32 cap_ = 32;
 
     uint32 blob_cap_      = 16;

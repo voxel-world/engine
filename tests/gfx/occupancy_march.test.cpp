@@ -3,10 +3,11 @@
 
 import std;
 import vw.core;
+import vw.gfx;
 
 using namespace vw;
 using Catch::Approx;
-using spatial::occupancy_clipmap_layout;
+using gfx::occupancy_clipmap_layout;
 
 namespace {
 
@@ -25,7 +26,7 @@ public:
     }
 
     [[nodiscard]] auto brick_at(vec3i voxel, int32 level) const -> std::optional<uint8> {
-        if (unknown_.contains(key_of(spatial::occupancy_chunk_of(voxel)))) {
+        if (unknown_.contains(key_of(gfx::occupancy_chunk_of(voxel)))) {
             return std::nullopt;
         }
         if (only_level_ >= 0 && level != only_level_) {
@@ -42,7 +43,7 @@ public:
                 (brick.z * 2) + ((corner >> 2) & 1)
             };
             if (cell_holds_(member, level)) {
-                bits |= static_cast<uint8>(1U << spatial::occupancy_brick_bit(member));
+                bits |= static_cast<uint8>(1U << gfx::occupancy_brick_bit(member));
             }
         }
         return bits;
@@ -77,7 +78,7 @@ private:
 };
 
 auto march(const cell_world& cells, vec3f origin, vec3f direction, float32 reach = 512.0F) {
-    return spatial::march_occupancy(
+    return gfx::march_occupancy(
         vec3i{0, 0, 0}, origin, direction, reach, 0,
         [&](vec3i voxel, int32 level) { return cells.brick_at(voxel, level); }
     );
@@ -88,7 +89,7 @@ auto march(const cell_world& cells, vec3f origin, vec3f direction, float32 reach
 TEST_CASE("the slots of a window tile the texture without overlap", "[occupancy]") {
     for (int32 level = 0; level < occupancy_clipmap_layout::level_count; ++level) {
         const vec3i side   = occupancy_clipmap_layout::window_chunks(level);
-        const vec3i origin = spatial::occupancy_window_origin({-1000, 37, 4000}, level);
+        const vec3i origin = gfx::occupancy_window_origin({-1000, 37, 4000}, level);
 
         std::vector<bool> taken(
             static_cast<std::size_t>(occupancy_clipmap_layout::slot_count(level)), false
@@ -97,10 +98,10 @@ TEST_CASE("the slots of a window tile the texture without overlap", "[occupancy]
             for (int32 y = 0; y < side.y; ++y) {
                 for (int32 x = 0; x < side.x; ++x) {
                     const vec3i chunk{origin.x + x, origin.y + y, origin.z + z};
-                    REQUIRE(spatial::occupancy_window_holds(chunk, origin, level));
+                    REQUIRE(gfx::occupancy_window_holds(chunk, origin, level));
 
-                    const auto index = static_cast<std::size_t>(spatial::occupancy_slot_index(
-                        spatial::occupancy_slot_of(chunk, level), level
+                    const auto index = static_cast<std::size_t>(gfx::occupancy_slot_index(
+                        gfx::occupancy_slot_of(chunk, level), level
                     ));
                     REQUIRE_FALSE(taken[index]);
                     taken[index] = true;
@@ -114,7 +115,7 @@ TEST_CASE("the window keeps the centre half a chunk short of its half on every a
     constexpr int32 chunk = occupancy_clipmap_layout::chunk_voxels;
 
     for (const int32 at : {-130, -64, -33, -32, -1, 0, 31, 32, 63, 64, 500}) {
-        const vec3i origin = spatial::occupancy_window_origin({at, at, at}, 0);
+        const vec3i origin = gfx::occupancy_window_origin({at, at, at}, 0);
         const vec3i window = occupancy_clipmap_layout::window_chunks(0);
 
         CHECK(at - (origin.x * chunk) >= 480);
@@ -245,7 +246,7 @@ TEST_CASE("a ray told to start at a coarse level never reads a finer one", "[occ
     cells.fill({41, 1, 1});
 
     int32 finest_read = 99;
-    const auto hit    = spatial::march_occupancy(
+    const auto hit    = gfx::march_occupancy(
         vec3i{0, 0, 0}, vec3f{2.5F, 1.5F, 1.5F}, vec3f{1.0F, 0.0F, 0.0F}, 512.0F, 2,
         [&](vec3i voxel, int32 level) {
             finest_read = std::min(finest_read, level);

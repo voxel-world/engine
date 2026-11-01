@@ -4,7 +4,7 @@ module;
 #define VW_BUILD_CONFIG "Unspecified"
 #endif
 
-export module vw.core:build_info;
+export module vw.core:build.build_info;
 
 import std;
 

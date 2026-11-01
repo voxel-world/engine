@@ -320,9 +320,11 @@ auto testbed_app::tick_shot_() -> void {
     }
 
     if (const auto encoded = gfx::encode_png(*frame)) {
-        std::ofstream out{*shot_path_, std::ios::binary};
-        out.write(reinterpret_cast<const char*>(encoded->data()), static_cast<std::streamsize>(encoded->size()));
-        log::info(lc, "frame written to {}", shot_path_->string());
+        if (const auto saved = fs::write_bytes(*shot_path_, *encoded); saved) {
+            log::info(lc, "frame written to {}", shot_path_->string());
+        } else {
+            log::error(lc, "cannot write frame: {}", fs::describe(saved.error()));
+        }
     } else {
         log::warn(lc, "the frame could not be encoded");
     }

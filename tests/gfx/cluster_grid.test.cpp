@@ -3,13 +3,14 @@
 
 import std;
 import vw.core;
+import vw.gfx;
 
 using namespace vw;
 using Catch::Approx;
-using spatial::cluster_grid;
-using spatial::cluster_lights;
-using spatial::view_depth_point;
-using spatial::view_sphere;
+using gfx::cluster_grid;
+using gfx::cluster_lights;
+using gfx::view_depth_point;
+using gfx::view_sphere;
 
 namespace {
 
@@ -272,11 +273,11 @@ TEST_CASE("without perspective a source covers the same tiles at any depth", "[c
 
     const auto tiles_at = [&grid](float32 depth) {
         const view_sphere light{.center = {10.0F, -5.0F, depth}, .radius = 4.0F};
-        return spatial::scatter_slice(grid, light, grid.slice_of(depth));
+        return gfx::scatter_slice(grid, light, grid.slice_of(depth));
     };
 
-    const spatial::tile_rect near_tiles = tiles_at(8.0F);
-    const spatial::tile_rect far_tiles  = tiles_at(900.0F);
+    const gfx::tile_rect near_tiles = tiles_at(8.0F);
+    const gfx::tile_rect far_tiles  = tiles_at(900.0F);
 
     REQUIRE_FALSE(near_tiles.is_empty());
     CHECK(near_tiles.min_x == far_tiles.min_x);
@@ -288,8 +289,8 @@ TEST_CASE("without perspective a source covers the same tiles at any depth", "[c
     const view_sphere close_by{.center = {1.0F, 0.0F, 8.0F}, .radius = 4.0F};
     const view_sphere far_off{.center = {1.0F, 0.0F, 900.0F}, .radius = 4.0F};
 
-    const auto wide   = spatial::scatter_slice(angled, close_by, angled.slice_of(8.0F));
-    const auto narrow = spatial::scatter_slice(angled, far_off, angled.slice_of(900.0F));
+    const auto wide   = gfx::scatter_slice(angled, close_by, angled.slice_of(8.0F));
+    const auto narrow = gfx::scatter_slice(angled, far_off, angled.slice_of(900.0F));
     CHECK((wide.max_x - wide.min_x) > (narrow.max_x - narrow.min_x));
 }
 
@@ -450,8 +451,8 @@ auto lit_reference(const cluster_grid& grid, uint32 cap) -> cluster_lights {
     return clusters;
 }
 
-auto check_gpu(const cluster_lights& reference, const gpu_buffers& gpu) -> spatial::cluster_check {
-    return spatial::check_clusters(reference, gpu.cluster_counts, gpu.overflow_count, gpu.indices);
+auto check_gpu(const cluster_lights& reference, const gpu_buffers& gpu) -> gfx::cluster_check {
+    return gfx::check_clusters(reference, gpu.cluster_counts, gpu.overflow_count, gpu.indices);
 }
 
 auto first_cluster_with_two(const gpu_buffers& gpu, uint32 clusters) -> uint32 {
@@ -578,13 +579,13 @@ TEST_CASE("buffers too short to hold the grid are not silently agreed with", "[c
         std::span<const uint32>{gpu.cluster_counts}.first(gpu.cluster_counts.size() - 1);
 
     REQUIRE_FALSE(
-        spatial::check_clusters(reference, short_counts, gpu.overflow_count, gpu.indices).ok()
+        gfx::check_clusters(reference, short_counts, gpu.overflow_count, gpu.indices).ok()
     );
 }
 
 namespace {
 
-using spatial::view_capsule;
+using gfx::view_capsule;
 
 auto distance_to_segment(const view_capsule& shape, const view_depth_point& point) -> float32 {
     const vec3f along{
@@ -625,8 +626,8 @@ TEST_CASE("a capsule with both ends together is the ball it came from", "[cluste
     const view_sphere ball{.center = {2.0F, -1.0F, 18.0F}, .radius = 7.0F};
 
     for (uint32 slice = 0; slice < grid.slices; ++slice) {
-        const auto from_ball    = spatial::scatter_slice(grid, ball, slice);
-        const auto from_capsule = spatial::scatter_slice(grid, spatial::as_capsule(ball), slice);
+        const auto from_ball    = gfx::scatter_slice(grid, ball, slice);
+        const auto from_capsule = gfx::scatter_slice(grid, gfx::as_capsule(ball), slice);
 
         REQUIRE(from_ball.min_x == from_capsule.min_x);
         REQUIRE(from_ball.max_x == from_capsule.max_x);

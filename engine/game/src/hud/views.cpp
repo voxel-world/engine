@@ -90,8 +90,8 @@ auto read_combat_panel(
         const item_catalog& items = w.resource<item_catalog>();
         made.pockets_open         = outfit->open_pockets;
         for (std::size_t index = 0; index < outfit_component::pocket_count; ++index) {
-            if (const auto& held = outfit->get_pocket(index)) {
-                made.pockets[index] = {.kind = &items.kind(held->kind), .made = *held};
+            if (const auto& pocket_item = outfit->get_pocket(index)) {
+                made.pockets[index] = {.kind = &items.kind(pocket_item->kind), .made = *pocket_item};
             }
         }
     }

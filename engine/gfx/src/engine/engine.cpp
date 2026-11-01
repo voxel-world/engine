@@ -560,11 +560,8 @@ auto engine::write_bench_report_() const -> void {
     log::info(lc_bench_, "benchmark report\n{}", report_text);
 
     if (!bench_.report_path.empty()) {
-        std::ofstream out{bench_.report_path};
-        if (!out) {
-            log::error(lc_bench_, "cannot write bench report to {}", bench_.report_path);
-        } else {
-            out << report_text;
+        if (const auto saved = fs::write_text(bench_.report_path, report_text); !saved) {
+            log::error(lc_bench_, "cannot write bench report: {}", fs::describe(saved.error()));
         }
     }
 
@@ -609,12 +606,9 @@ auto engine::write_bench_report_() const -> void {
         app_->collect_report(structured);
     }
 
-    std::ofstream json{bench_.json_path};
-    if (!json) {
-        log::error(lc_bench_, "cannot write bench json to {}", bench_.json_path);
-        return;
+    if (const auto saved = fs::write_text(bench_.json_path, structured.to_json()); !saved) {
+        log::error(lc_bench_, "cannot write bench json: {}", fs::describe(saved.error()));
     }
-    json << structured.to_json();
 }
 
 auto engine::render(

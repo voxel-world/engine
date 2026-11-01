@@ -23,7 +23,8 @@
 - **vw.core** (`engine/core/src/`, таргет `vw_core`) — типы, math, transform,
   лог, воксели, геометрия `vw::spatial`, JSON `vw::json`, коды клавиш
   (`vw::keyboard`, `vw::mouse`, значения свои, не GLFW); каталоги
-  `types/ math/ utils/ spatial/ voxels/ log/ json/ input/`
+  `types/ color/ math/ spatial/ voxels/ text/ containers/ fs/ time/ diagnostics/ concurrency/ build/ log/ json/ input/`;
+  файловые операции — `vw::fs`, палитра и материалы заданы в коде
 - **vw.asset** (`engine/asset/src/`, таргет `vw_asset`) — модели, анимации,
   форматы `.vox`/`.voxa`, хранилище ассетов. Зависит только от `vw.core` и
   ничего не знает про ECS; каталоги `model/ anim/ serial/`

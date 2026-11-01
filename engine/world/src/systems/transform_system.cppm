@@ -18,7 +18,8 @@ class world;
 class transform_system final {
 public:
     static constexpr std::string_view system_name = "transform";
-    using observed_components = component_list<transform_component, spatial_component>;
+    using observed_components =
+        component_list<transform_component, spatial_component, model_component>;
 
     static constexpr float32 longest_shown_step = 4.0F;
 
@@ -28,22 +29,30 @@ public:
     // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     auto show(float32) -> void;
 
-
     auto mark_world_dirty(entity ent) -> void;
     auto set_with_matrix(entity ent, const transform& placed, const mat4f& local_matrix) -> void;
 
     template <typename C>
-        requires(std::same_as<C, transform_component> || std::same_as<C, spatial_component>)
+        requires(
+            std::same_as<C, transform_component> || std::same_as<C, spatial_component> ||
+            std::same_as<C, model_component>
+        )
     auto on_add(entity e) -> void;
 
     template <typename C>
-        requires std::same_as<C, transform_component>
+        requires(std::same_as<C, transform_component> || std::same_as<C, model_component>)
     auto on_remove(entity e) -> void;
 
 private:
     auto edited_(entity ent) -> void;
-    auto remember_(entity ent, const transform& was, world_transform_component& placed) -> moving_transform_component*;
-    auto moved_(entity ent, bool local, world_transform_component& placed, moving_transform_component* moving) -> void;
+    auto remember_(entity ent, const transform& was, world_transform_component& placed)
+        -> moving_transform_component*;
+    auto moved_(
+        entity ent,
+        bool local,
+        world_transform_component& placed,
+        moving_transform_component* moving
+    ) -> void;
     auto mark_children_world_dirty(entity ent) -> void;
     auto settle_requested_() -> void;
     auto settle_(entity ent, uint32 depth) -> void;

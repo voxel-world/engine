@@ -511,7 +511,14 @@ TEST_CASE("a fighter that dies without a blow crumbles where it stands", "[game]
 
 TEST_CASE("the shadow under a fighter goes with the body and comes back with it", "[game][vfx]") {
     duel fight;
-    fight.world.modify(fight.bones).with(ecs::blob_shadow_component{10.0F, 48.0F, 0.6F});
+    fight.world.modify(fight.bones).with(ecs::blob_shadow_component{
+        .radius = 10.0F,
+        .fall = 48.0F,
+        .strength = 0.6F,
+        .anchor = {1.0F, -0.5F, 2.0F},
+        .height = 28.0F,
+        .use_model_bounds = true,
+    });
     auto& reactions = fight.world.system<game::humanoid_reaction_system>();
     auto& effects   = fight.world.system<game::vfx_system>();
 
@@ -523,6 +530,10 @@ TEST_CASE("the shadow under a fighter goes with the body and comes back with it"
     effects.update(1.0F / 60.0F);
     REQUIRE(fight.world.has<ecs::blob_shadow_component>(fight.bones));
     CHECK(fight.world.get<ecs::blob_shadow_component>(fight.bones).radius == 10.0F);
+    const auto& restored_shadow = fight.world.get<ecs::blob_shadow_component>(fight.bones);
+    CHECK(restored_shadow.anchor == vec3f{1.0F, -0.5F, 2.0F});
+    CHECK(restored_shadow.height == 28.0F);
+    CHECK(restored_shadow.use_model_bounds);
 }
 
 // см. docs/architecture/game-combat.md#игра-и-бой

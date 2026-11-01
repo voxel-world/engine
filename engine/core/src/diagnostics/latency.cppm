@@ -1,4 +1,4 @@
-export module vw.core:latency;
+export module vw.core:diagnostics.latency;
 
 import std;
 

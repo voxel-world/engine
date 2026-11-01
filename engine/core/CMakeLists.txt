@@ -9,30 +9,31 @@ target_sources(vw_core
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/core.cppm
             src/types/types.cppm
-            src/types/color.cppm
-            src/utils/timing.cppm
-            src/utils/coord_map.cppm
-            src/utils/latency.cppm
-            src/utils/jobs.cppm
-            src/utils/build_info.cppm
-            src/utils/files.cppm
+            src/color/color.cppm
+            src/color/palette.cppm
+            src/text/string_map.cppm
+            src/time/timing.cppm
+            src/containers/coord_map.cppm
+            src/diagnostics/latency.cppm
+            src/concurrency/jobs.cppm
+            src/build/build_info.cppm
+            src/fs/files.cppm
             src/math/vector.cppm
             src/math/matrix.cppm
             src/math/transform.cppm
             src/math/math.cppm
             src/spatial/spatial.cppm
-            src/spatial/occupancy.cppm
             src/voxels/voxels.cppm
             src/voxels/catalog.cppm
             src/voxels/materials.cppm
-            src/voxels/face_direction.cppm
+            src/spatial/face_direction.cppm
             src/log/log.cppm
             src/json/json.cppm
             src/input/input.cppm
     PRIVATE
-        src/utils/latency.cpp
-        src/utils/jobs.cpp
-        src/utils/files.cpp
+        src/diagnostics/latency.cpp
+        src/concurrency/jobs.cpp
+        src/fs/files.cpp
         src/math/math.cpp
         src/math/transform.cpp
         src/spatial/spatial.cpp

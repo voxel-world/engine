@@ -27,19 +27,27 @@ struct model_component final {
         return model != nullptr;
     }
 
-    [[nodiscard]] auto get_voxel(int32 x, int32 y, int32 z) const -> voxel {
+    [[nodiscard]] auto get_voxel(
+        int32 x, int32 y, int32 z
+    ) const -> voxel {
         return model->get_voxel(x, y, z);
     }
 
-    [[nodiscard]] auto get_voxel(vec3i pos) const -> voxel {
+    [[nodiscard]] auto get_voxel(
+        vec3i pos
+    ) const -> voxel {
         return model->get_voxel(pos);
     }
 
-    [[nodiscard]] auto is_empty(int32 x, int32 y, int32 z) const -> bool {
+    [[nodiscard]] auto is_empty(
+        int32 x, int32 y, int32 z
+    ) const -> bool {
         return model->is_empty(x, y, z);
     }
 
-    [[nodiscard]] auto is_empty(vec3i pos) const -> bool {
+    [[nodiscard]] auto is_empty(
+        vec3i pos
+    ) const -> bool {
         return model->is_empty(pos);
     }
 
@@ -67,47 +75,63 @@ struct model_component final {
         return model ? model->pivot() : vec3f{};
     }
 
-    auto set_model(std::shared_ptr<asset::model> placed) -> void {
+    auto set_model(
+        std::shared_ptr<asset::model> placed
+    ) -> void {
         model = std::move(placed);
-        chunk.reset();
     }
 
-    auto set_model(std::shared_ptr<asset::model> placed, const asset::asset_ref& from) -> void {
+    auto set_model(
+        std::shared_ptr<asset::model> placed, const asset::asset_ref& from
+    ) -> void {
         source = from;
         set_model(std::move(placed));
     }
 
-    auto set_chunk(std::shared_ptr<asset::chunk_volume> volume) -> void {
-        model = volume->shared_voxels();
-        chunk = std::move(volume);
-    }
-
-    auto set_voxel(vec3i at, matter v) -> void {
+    auto set_voxel(
+        vec3i at, matter v
+    ) -> void {
         if (model) {
             model->set_voxel(at.x, at.y, at.z, v);
         }
     }
 
-    auto set_voxel(int32 x, int32 y, int32 z, matter v) -> void {
+    auto set_voxel(
+        int32 x, int32 y, int32 z, matter v
+    ) -> void {
         set_voxel(vec3i{x, y, z}, v);
     }
 
-    auto fill(matter v) -> void {
+    auto fill(
+        matter v
+    ) -> void {
         if (model) {
             model->fill(v);
         }
     }
 
-    auto set_pivot(const vec3f& pivot) -> void {
+    auto set_pivot(
+        const vec3f& pivot
+    ) -> void {
         if (model) {
             model->set_pivot(pivot);
         }
     }
 
     std::shared_ptr<asset::model> model;
-    std::shared_ptr<asset::chunk_volume> chunk;
     asset::asset_ref source;
     bool visible = true;
+};
+
+struct model_bounds_component final {
+    using written_by = model_system;
+
+    spatial::aabb local_bounds{};
+    spatial::aabb raw_tick_bounds{};
+    spatial::aabb tick_bounds{};
+    spatial::aabb shown_bounds{};
+    bool valid      = false;
+    uint64 revision = 0;
 };
 
 // см. docs/architecture/lod.md#lod

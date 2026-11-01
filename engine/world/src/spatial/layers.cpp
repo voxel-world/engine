@@ -45,12 +45,11 @@ auto layer_table::parse(
 auto layer_table::load(
     const std::filesystem::path& file
 ) -> std::expected<layer_table, std::string> {
-    std::ifstream in{file, std::ios::binary};
-    if (!in) {
-        return std::unexpected{std::format("cannot open {}", file.generic_string())};
+    const auto text = fs::read_text(file);
+    if (!text) {
+        return std::unexpected{fs::describe(text.error())};
     }
-    const std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
-    return parse(text);
+    return parse(*text);
 }
 
 auto layer_table::ensure(

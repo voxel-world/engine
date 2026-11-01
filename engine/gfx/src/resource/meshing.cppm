@@ -15,6 +15,12 @@ struct layer_rows;
 
 export namespace vw::gfx {
 
+inline constexpr int32 shown_code_bits = 6;
+
+[[nodiscard]] constexpr auto shown_code(voxel_state state) -> uint8 {
+    return static_cast<uint8>(state.bits & ((1U << shown_code_bits) - 1U));
+}
+
 struct quad {
     static constexpr per_face<int32> tangent_u_axis{2, 2, 0, 0, 0, 0};
     static constexpr per_face<int32> tangent_v_axis{1, 1, 2, 2, 1, 1};

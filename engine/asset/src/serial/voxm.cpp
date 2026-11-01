@@ -25,19 +25,27 @@ voxm_serializer::voxm_serializer(
 auto voxm_serializer::serialize(
     const std::filesystem::path& filepath
 ) -> std::expected<void, error_type> {
-    std::ofstream file(filepath.string(), std::ios::trunc);
-    if (!file.is_open()) {
-        log::warn(detail::voxm_lc, "failed to open file for writing: {}", filepath.string());
-        return std::unexpected(error_type::file_open_failed);
-    }
-
+    std::ostringstream file;
     serialize(file);
 
     if (!file.good()) {
-        log::warn(detail::voxm_lc, "write error for file: {}", filepath.string());
+        const auto path = filepath.generic_u8string();
+        log::warn(
+            detail::voxm_lc,
+            "write error for file: {}",
+            std::string_view{reinterpret_cast<const char*>(path.data()), path.size()}
+        );
         return std::unexpected(error_type::write_failed);
     }
-
+    const auto written = vw::fs::write_text(filepath, file.view(), vw::fs::write_mode::replace);
+    if (!written) {
+        log::warn(detail::voxm_lc, "{}", vw::fs::describe(written.error()));
+        return std::unexpected(
+            written.error().operation == vw::fs::file_operation::open ?
+                error_type::file_open_failed :
+                error_type::write_failed
+        );
+    }
     return {};
 }
 
@@ -84,15 +92,20 @@ voxm_deserializer::voxm_deserializer(
 auto voxm_deserializer::deserialize(
     const std::filesystem::path& filepath
 ) -> std::expected<std::shared_ptr<model>, error_type> {
-    std::ifstream file(filepath);
-    if (!file.is_open()) {
-        log::warn(detail::voxm_lc, "failed to open file: {}", filepath.string());
+    auto text = vw::fs::read_text(filepath);
+    if (!text) {
+        log::warn(detail::voxm_lc, "{}", vw::fs::describe(text.error()));
         return std::unexpected(error_type::file_open_failed);
     }
-
+    std::istringstream file{std::move(*text)};
     auto result = deserialize(file);
     if (!result) {
-        log::warn(detail::voxm_lc, "parse error in file: {}", filepath.string());
+        const auto path = filepath.generic_u8string();
+        log::warn(
+            detail::voxm_lc,
+            "parse error in file: {}",
+            std::string_view{reinterpret_cast<const char*>(path.data()), path.size()}
+        );
     }
     return result;
 }

@@ -5,6 +5,17 @@ import std;
 import :types;
 import :voxels;
 
+namespace vw {
+
+struct material_catalog_entry {
+    std::string_view name;
+    uint8 glow     = 0;
+    uint8 emission = 0;
+    bool sways     = false;
+};
+
+}  // namespace vw
+
 export namespace vw {
 
 inline constexpr int32 material_capacity = 256;
@@ -17,7 +28,7 @@ struct material {
 
 // см. docs/architecture/voxels.md#воксельные-данные-и-материалы
 struct material_type {
-    std::string_view name;
+    std::string name;
     uint8 glow     = 0;
     uint8 emission = 0;
     bool sways     = false;
@@ -35,12 +46,12 @@ inline constexpr auto fire   = material{5};
 }  // namespace materials
 
 inline constexpr std::array default_material_catalog = {
-    material_type{.name = "inert"},
-    material_type{.name = "wood"},
-    material_type{.name = "leaves", .sways = true},
-    material_type{.name = "glow", .glow = 200},
-    material_type{.name = "lamp", .glow = 200, .emission = 14},
-    material_type{.name = "fire", .glow = 255, .emission = 15},
+    material_catalog_entry{.name = "inert"},
+    material_catalog_entry{.name = "wood"},
+    material_catalog_entry{.name = "leaves", .sways = true},
+    material_catalog_entry{.name = "glow", .glow = 200},
+    material_catalog_entry{.name = "lamp", .glow = 200, .emission = 14},
+    material_catalog_entry{.name = "fire", .glow = 255, .emission = 15},
 };
 
 // см. docs/architecture/voxels.md#воксельные-данные-и-материалы
@@ -69,12 +80,6 @@ struct voxel_state {
     [[nodiscard]] constexpr auto operator==(const voxel_state&) const -> bool = default;
 };
 
-inline constexpr int32 shown_code_bits = 6;
-
-[[nodiscard]] constexpr auto shown_code(voxel_state state) -> uint8 {
-    return static_cast<uint8>(state.bits & ((1U << shown_code_bits) - 1U));
-}
-
 using material_set    = std::bitset<material_capacity>;
 using material_levels = std::array<uint8, material_capacity>;
 
@@ -92,7 +97,9 @@ public:
         return std::span{rows_}.first(named_);
     }
 
-    [[nodiscard]] auto get(material id) const -> const material_type& {
+    [[nodiscard]] auto get(
+        material id
+    ) const -> const material_type& {
         return rows_[id.value];
     }
 

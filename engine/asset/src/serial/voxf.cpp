@@ -230,13 +230,20 @@ voxf_serializer::voxf_serializer(
 auto voxf_serializer::serialize(
     const std::filesystem::path& filepath
 ) -> std::expected<void, error_type> {
-    std::ofstream file(filepath);
-    if (!file.is_open()) {
-        log::warn(detail::voxf_lc, "failed to open file for writing: {}", filepath.string());
-        return std::unexpected(error_type::file_open_failed);
+    std::ostringstream file;
+    const auto result = serialize(file);
+    if (!result) {
+        return result;
     }
-
-    return serialize(file);
+    const auto written = vw::fs::write_text(filepath, file.view(), vw::fs::write_mode::replace);
+    if (!written) {
+        log::warn(detail::voxf_lc, "{}", vw::fs::describe(written.error()));
+        return std::unexpected(
+            written.error().operation == vw::fs::file_operation::open
+                ? error_type::file_open_failed : error_type::write_failed
+        );
+    }
+    return {};
 }
 
 auto voxf_serializer::serialize(
@@ -350,15 +357,20 @@ auto voxf_serializer::write_rule_(
 auto voxf_deserializer::deserialize(
     const std::filesystem::path& filepath
 ) -> std::expected<voxf_data, error_type> {
-    std::ifstream file(filepath);
-    if (!file.is_open()) {
-        log::warn(detail::voxf_lc, "failed to open file: {}", filepath.string());
+    auto text = vw::fs::read_text(filepath);
+    if (!text) {
+        log::warn(detail::voxf_lc, "{}", vw::fs::describe(text.error()));
         return std::unexpected(error_type::file_open_failed);
     }
-
+    std::istringstream file{std::move(*text)};
     auto result = deserialize(file);
     if (!result) {
-        log::warn(detail::voxf_lc, "parse error in file: {}", filepath.string());
+        const auto path = filepath.generic_u8string();
+        log::warn(
+            detail::voxf_lc,
+            "parse error in file: {}",
+            std::string_view{reinterpret_cast<const char*>(path.data()), path.size()}
+        );
     }
     return result;
 }

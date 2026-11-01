@@ -37,19 +37,12 @@ auto blob_buffer::update(
     world.for_each<blob_shadow_component, transform_component>([&](
         entity ent, const blob_shadow_component& blob, const transform_component&
     ) {
-        vec3f pos = shown_position_of(world, ent);
-
-        float32 height = blob.fall;
-
-        if (world.has<spatial_component>(ent)) {
-            const auto& bounds = world.get<spatial_bounds_component>(ent).bounds;
-            const auto size    = bounds.size();
-            if (size.x > 0.0F && size.z > 0.0F) {
-                const vec3f ticked = world_matrix_of(world, ent) * vec3f{0.0F, 0.0F, 0.0F};
-                pos    = vec3f{bounds.center().x, bounds.min.y, bounds.center().z} + (pos - ticked);
-                height = size.y;
-            }
-        }
+        const auto* model_bounds = world.try_get<model_bounds_component>(ent);
+        const auto* own_model_shown = model_bounds != nullptr && model_bounds->valid
+            ? &model_bounds->shown_bounds : nullptr;
+        const auto projection = blob_projection_of(blob, shown_matrix_of(world, ent), own_model_shown);
+        const vec3f pos = projection.position;
+        const float32 height = projection.height;
 
         const float32 fall   = std::max(blob.fall, 0.001F);
         const float32 radius = blob.radius;

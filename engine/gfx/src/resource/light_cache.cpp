@@ -12,7 +12,7 @@ namespace vw::gfx {
 
 namespace {
 
-constexpr int32 chunk_voxels = spatial::occupancy_clipmap_layout::chunk_voxels;
+constexpr int32 chunk_voxels = gfx::occupancy_clipmap_layout::chunk_voxels;
 constexpr int32 brick_shift  = 3;
 
 constexpr int32 flood_reach_voxels = 16;
@@ -118,7 +118,7 @@ light_cache::light_cache(
     source_entries_.reserve(most_sources_a_frame);
 
     for (const voxel_type& type : voxels.all()) {
-        tint_of_voxel_[type.id.value] = packed_tint_of(type.material.clr);
+        tint_of_voxel_[type.id.value] = packed_tint_of(type.clr);
     }
 
     create_images_();

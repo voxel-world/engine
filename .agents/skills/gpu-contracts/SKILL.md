@@ -1,6 +1,6 @@
 ---
 name: gpu-contracts
-description: Контракты данных между C++ и шейдерами voxelworld — кадровый uniform, буферы источников и пятен, упаковка квада, оси касательных, таблицы граней и порядок обхода углов, отсев индиректа, выключатель теней, раскладка счётчиков кластеров, палитра, наборы и привязки. Что менять вместе, что это сторожит, как выглядит поломка и как проверить. Читай перед правкой render_uniforms, mesh.cpp/meshing, light_buffer/light_grid/blob_buffer, palette_buffer, combined_buffer/cull_pipeline, spatial::cluster_grid и любого файла в shaders/.
+description: Контракты данных между C++ и шейдерами voxelworld — кадровый uniform, буферы источников и пятен, упаковка квада, оси касательных, таблицы граней и порядок обхода углов, отсев индиректа, выключатель теней, раскладка счётчиков кластеров, палитра, наборы и привязки. Что менять вместе, что это сторожит, как выглядит поломка и как проверить. Читай перед правкой render_uniforms, mesh.cpp/meshing, light_buffer/light_grid/blob_buffer, palette_buffer, combined_buffer/cull_pipeline, gfx::cluster_grid и любого файла в shaders/.
 ---
 
 # Контракты C++ ↔ GLSL
@@ -115,7 +115,7 @@ std430 нет диагностики на расхождение: ошибки �
   one leaf tone merges up to the wind lattice and no further`).
 - **Байты `31:24`.** У `data0` — номер материала (см. «Палитра»). У `data1`
   биты `25:23` свободны и нулевые, `31:26` — код состояния (`quad::state_shift`,
-  шесть бит, `vw::shown_code`); `voxel.vert` берёт его как `data1 >> 26` и кладёт
+  шесть бит, `gfx::shown_code`); `voxel.vert` берёт его как `data1 >> 26` и кладёт
   в `fragConvexMask` со сдвига `STATE_SHIFT` = 12, `voxel.frag` читает оттуда в
   виде `state` (`debug_view == 11`). Сторож стороны C++ — `a quad carries the
   shown code of its voxel's state and zero without one`; чтение в шейдере —
@@ -172,7 +172,7 @@ std430 нет диагностики на расхождение: ошибки �
 ## Номер грани: +X, −X, +Y, −Y, +Z, −Z
 
 Номера 0…5 — значения `vw::face_direction`
-(`engine/core/src/voxels/face_direction.cppm`), и значат они одно и то же везде:
+(`engine/core/src/spatial/face_direction.cppm`), и значат они одно и то же везде:
 `offset_of(face)` и таблицы `per_face` мешера; порядок квадов и
 `mesh::face_counts`; команда на грань `instance * 6 + face` в
 `write_draw_command_`; `NORMALS` в `voxel.vert`; ось грани `normal_id >> 1` в
@@ -323,8 +323,8 @@ std430 нет диагностики на расхождение: ошибки �
 
 ## Кластерная сетка
 
-Эталон — `spatial::cluster_grid`, `scatter_slice` и `cluster_lights` в
-`engine/core/src/spatial/spatial.cppm`. `clusterOf` в `voxel.frag` и `main` в
+Эталон — `gfx::cluster_grid`, `scatter_slice` и `cluster_lights` в
+`engine/gfx/src/resource/clusters.cppm`. `clusterOf` в `voxel.frag` и `main` в
 `light_cull.comp` — их переводы; при расхождении прав C++.
 
 - **Номер кластера** `((slice * tiles_y) + tile_y) * tiles_x + tile_x`:
@@ -356,7 +356,7 @@ std430 нет диагностики на расхождение: ошибки �
 - **`clusters.enabled`** (`cluster_settings::enabled`): 0 — фрагмент без сетки
   обходит все `point_lights_count` источников и `blob_dims.y` тел. Оба пути
   держатся, чтобы картинку можно было сверить (`--no-clusters`).
-- **Сторож:** тесты `[cluster]` в `tests/core/cluster_grid.test.cpp` — только
+- **Сторож:** тесты `[cluster]` в `tests/gfx/cluster_grid.test.cpp` — только
   эталон; `--verify-lights=N` сверяет списки GPU с эталоном. Чтение во фрагменте
   не сверяет никто: режимы отладки `light_complexity` и `blob_complexity`
   показывают занятость, белым — переполнение.
@@ -418,10 +418,10 @@ std430 нет диагностики на расхождение: ошибки �
 
 ## Занятость
 
-- **C++:** раскладка — `spatial::occupancy_clipmap_layout`, адресация —
+- **C++:** раскладка — `gfx::occupancy_clipmap_layout`, адресация —
   `occupancy_window_origin`, `occupancy_slot_of`, `occupancy_slot_index`,
   `occupancy_brick_bit`, обход — `march_occupancy`
-  (`engine/core/src/spatial/occupancy.cppm`); упаковка блока —
+  (`engine/gfx/src/resource/occupancy_layout.cppm`); упаковка блока —
   `asset::pack_occupancy_bricks`; `occupancy_params` и запись текстур —
   `resource/occupancy_clipmap.cppm/.cpp`; `occupancy_view_push` —
   `render/occupancy_view.cppm`.
@@ -457,7 +457,7 @@ std430 нет диагностики на расхождение: ошибки �
   общие.
 - **Сторож:** `static_assert` на `occupancy_params` (`valid` 48, размер 1328) и на
   `occupancy_view_push` (16, 80, 96, размер 112); тесты `[occupancy]` в
-  `tests/core/occupancy_march.test.cpp` и `tests/asset/occupancy_bricks.test.cpp`
+  `tests/gfx/occupancy_march.test.cpp` и `tests/asset/occupancy_bricks.test.cpp`
   — только C++. Шейдер не сверяет ничто, кроме глаза: `--debug-view=occupancy`
   обязан дать те же силуэты, что обычный кадр.
 - **Если разошлись:** в виде занятости мир зеркален или собран из перемешанных

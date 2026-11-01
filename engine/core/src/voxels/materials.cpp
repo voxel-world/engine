@@ -4,14 +4,19 @@ import std;
 
 namespace vw {
 
-material_table::material_table()
-    : material_table(std::span<const material_type>{default_material_catalog}) {}
+material_table::material_table() : named_(default_material_catalog.size()) {
+    rows_.resize(material_capacity);
+    for (std::size_t row = 0; row < named_; ++row) {
+        const auto& entry = default_material_catalog[row];
+        rows_[row] =
+            material_type{std::string{entry.name}, entry.glow, entry.emission, entry.sways};
+    }
+}
 
 material_table::material_table(
     std::span<const material_type> rows
 )
-    : rows_(rows.begin(), rows.end())
-    , named_(rows.size()) {
+    : rows_(rows.begin(), rows.end()), named_(rows.size()) {
     if (rows_.size() > static_cast<std::size_t>(material_capacity)) {
         throw std::length_error("more materials than a byte holds");
     }
@@ -21,6 +26,9 @@ material_table::material_table(
 auto material_table::find(
     std::string_view name
 ) const -> std::optional<material> {
+    if (name.empty()) {
+        return std::nullopt;
+    }
     for (std::size_t row = 0; row < named_; ++row) {
         if (rows_[row].name == name) {
             return material{static_cast<uint8>(row)};

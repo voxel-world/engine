@@ -27,6 +27,7 @@ target_sources(${PROJECT_NAME}
             src/scenes/animated_crowd.cppm
             src/scenes/physics_pile.cppm
             src/scenes/terrain_lab.cppm
+            src/scenes/visual_bounds.cppm
     PRIVATE
         src/main.cpp
         src/cameras.cpp
@@ -48,6 +49,7 @@ target_sources(${PROJECT_NAME}
         src/scenes/animated_crowd.cpp
         src/scenes/physics_pile.cpp
         src/scenes/terrain_lab.cpp
+        src/scenes/visual_bounds.cpp
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE vwengine imgui::imgui)

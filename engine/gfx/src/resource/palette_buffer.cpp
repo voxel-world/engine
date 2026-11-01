@@ -53,7 +53,7 @@ palette_buffer::palette_buffer(
     std::vector<palette_entry> palette_data;
     palette_data.reserve(types.size());
     for (const voxel_type& type : types) {
-        const color clr = type.material.clr;
+        const color clr = type.clr;
 
         palette_data.push_back(palette_entry{
             .color = vec4f{decode(clr.r()), decode(clr.g()), decode(clr.b()), 1.0f},

@@ -13,15 +13,21 @@ namespace vw::gfx {
 
 namespace {
 
-auto key_of(entity ent) -> instance_key {
+auto key_of(
+    entity ent
+) -> instance_key {
     return instance_key{.id = ent.index, .generation = ent.generation};
 }
 
-auto entity_of(instance_key key) -> entity {
+auto entity_of(
+    instance_key key
+) -> entity {
     return entity{.index = key.id, .generation = key.generation};
 }
 
-auto sorted_erase(std::vector<entity>& v, entity e) -> void {
+auto sorted_erase(
+    std::vector<entity>& v, entity e
+) -> void {
     auto it = std::lower_bound(v.begin(), v.end(), e);
     if (it != v.end() && *it == e) {
         v.erase(it);
@@ -32,7 +38,8 @@ template <typename Iter>
 auto sorted_merge_range(
     std::vector<entity>& dst, Iter first, Iter last
 ) -> void {
-    if (first == last) return;
+    if (first == last)
+        return;
     auto old_size = static_cast<std::ptrdiff_t>(dst.size());
     dst.insert(dst.end(), first, last);
     std::sort(dst.begin() + old_size, dst.end());
@@ -40,17 +47,14 @@ auto sorted_merge_range(
     dst.erase(std::unique(dst.begin(), dst.end()), dst.end());
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto shown_bounds(
     const world& scene, entity ent
 ) -> vw::spatial::aabb {
-    const auto* bounded = scene.try_get<spatial_bounds_component>(ent);
-    if (bounded == nullptr) {
+    const auto* bounded = scene.try_get<model_bounds_component>(ent);
+    if (bounded == nullptr || !bounded->valid) {
         return {};
     }
-    const vec3f lag = shown_position_of(scene, ent) - (world_matrix_of(scene, ent) * vec3f{});
-    const auto& tick_bounds = bounded->bounds;
-    return {tick_bounds.min + lag, tick_bounds.max + lag};
+    return bounded->shown_bounds;
 }
 
 }  // namespace
@@ -73,14 +77,18 @@ combined_buffer_pool::combined_buffer_pool(
 
 namespace {
 
-auto flash_of(const ecs::world& world, ecs::entity ent) -> float32 {
+auto flash_of(
+    const ecs::world& world, ecs::entity ent
+) -> float32 {
     const auto* flash = world.try_get<ecs::flash_component>(ent);
     return flash != nullptr ? flash->packed() : 0.0f;
 }
 
 }  // namespace
 
-auto combined_buffer_pool::release_volume_(entity_buffer_info& info) -> void {
+auto combined_buffer_pool::release_volume_(
+    entity_buffer_info& info
+) -> void {
     if (info.volume_model == asset::model_identity::invalid_index) {
         return;
     }
@@ -92,59 +100,57 @@ auto combined_buffer_pool::track(
     world_type& world
 ) -> void {
     const auto& destroyed = world.destroyed();
-    destroyed_pending_entities_.insert(destroyed_pending_entities_.end(), destroyed.begin(), destroyed.end());
+    destroyed_pending_entities_.insert(
+        destroyed_pending_entities_.end(), destroyed.begin(), destroyed.end()
+    );
 
     const auto& model_changed = world.changed<model_component>();
     sorted_merge_range(mesh_pending_entities_, model_changed.begin(), model_changed.end());
 
     const auto& shown_changed = world.changed<shown_transform>();
     sorted_merge_range(transform_pending_entities_, shown_changed.begin(), shown_changed.end());
+
+    const auto& bounds_changed = world.changed<model_bounds_component>();
+    sorted_merge_range(transform_pending_entities_, bounds_changed.begin(), bounds_changed.end());
 }
 
 auto combined_buffer_pool::mark_mesh_ready(
     entity ent
 ) -> void {
-    const auto it = std::lower_bound(mesh_pending_entities_.begin(), mesh_pending_entities_.end(), ent);
+    const auto it =
+        std::lower_bound(mesh_pending_entities_.begin(), mesh_pending_entities_.end(), ent);
     if (it == mesh_pending_entities_.end() || *it != ent) {
         mesh_pending_entities_.insert(it, ent);
     }
 }
 
 auto combined_buffer_pool::update(
-    world_type& world,
-    const camera& camera,
-    vk::CommandBuffer cmd,
-    mesh_pool& pool
+    world_type& world, const camera& camera, vk::CommandBuffer cmd, mesh_pool& pool
 ) -> void {
     staging_.begin_frame();
     touched_bounds_.clear();
 
-    stats_.timing.destroyed_ms = measure_ms([&] {
-        process_destroyed_(world);
-    });
+    stats_.timing.destroyed_ms = measure_ms([&] { process_destroyed_(world); });
 
-    stats_.timing.meshes_ms = measure_ms([&] {
-        update_meshes_(world, camera.get_position(), pool);
-    });
+    stats_.timing.meshes_ms =
+        measure_ms([&] { update_meshes_(world, camera.get_position(), pool); });
 
-    stats_.timing.transforms_ms = measure_ms([&] {
-        update_transforms_(world);
-    });
+    stats_.timing.transforms_ms = measure_ms([&] { update_transforms_(world); });
 
     stats_.chunk_cull.walk_ms = measure_ms([&] {
         update_chunk_visibility_(world, camera.get_position(), !camera.is_orthographic());
     });
 
-    stats_.timing.staging_flush_ms = measure_ms([&] {
-        staging_.flush(cmd);
-    });
+    stats_.timing.staging_flush_ms = measure_ms([&] { staging_.flush(cmd); });
 }
 
 const std::vector<std::unique_ptr<combined_buffer>>& combined_buffer_pool::get_buffers() const {
     return buffers_;
 }
 
-auto combined_buffer_pool::process_destroyed_(world_type& world) -> void {
+auto combined_buffer_pool::process_destroyed_(
+    world_type& world
+) -> void {
     for (auto ent : destroyed_pending_entities_) {
         set_hidden_(ent, false);
         if (auto* info = entity_buffer_infos_.get(ent)) {
@@ -177,15 +183,17 @@ auto combined_buffer_pool::get_index_buffer() const -> vk::Buffer {
     return index_buffer_ ? index_buffer_->get_buffer() : nullptr;
 }
 
-auto combined_buffer_pool::ensure_index_pattern_(uint32 quads) -> void {
+auto combined_buffer_pool::ensure_index_pattern_(
+    uint32 quads
+) -> void {
     if (index_buffer_ && quads <= index_quads_) {
         return;
     }
 
     // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     constexpr uint32 first_pattern_quads = 32768;
-    quads        = std::max({quads, index_quads_ * 2, first_pattern_quads});
-    index_quads_ = quads;
+    quads                                = std::max({quads, index_quads_ * 2, first_pattern_quads});
+    index_quads_                         = quads;
 
     constexpr std::array<uint32, 6> corners{0, 1, 2, 2, 3, 0};
     std::vector<uint32> pattern(static_cast<std::size_t>(quads) * corners.size());
@@ -227,8 +235,13 @@ auto combined_buffer_pool::get_or_create_buffer(
     auto buffer_index = buffers_.size();
     buffers_.push_back(
         std::make_unique<combined_buffer>(
-            *context_, chunk_size, descriptor_pool_, descriptor_set_layout_,
-            compute_descriptor_set_layout_, staging_, *deletion_
+            *context_,
+            chunk_size,
+            descriptor_pool_,
+            descriptor_set_layout_,
+            compute_descriptor_set_layout_,
+            staging_,
+            *deletion_
         )
     );
     chunk_size_to_buffer_index_[chunk_size] = buffer_index;
@@ -254,10 +267,11 @@ auto combined_buffer_pool::update_meshes_(
     sort_keys_.clear();
     sort_keys_.reserve(mesh_pending_entities_.size());
     for (entity ent : mesh_pending_entities_) {
-        float32 dist_sq = 0.0f;
-        if (world.has<spatial_component>(ent)) {
-            const auto diff = world.get<spatial_bounds_component>(ent).bounds.center() - camera_pos;
-            dist_sq = (diff.x * diff.x) + (diff.y * diff.y) + (diff.z * diff.z);
+        float32 dist_sq    = 0.0f;
+        const auto* bounds = world.try_get<model_bounds_component>(ent);
+        if (bounds != nullptr && bounds->valid) {
+            const auto diff = bounds->shown_bounds.center() - camera_pos;
+            dist_sq         = (diff.x * diff.x) + (diff.y * diff.y) + (diff.z * diff.z);
         }
         sort_keys_.push_back(
             {.held = entity_buffer_infos_.has(ent), .dist_sq = dist_sq, .ent = ent}
@@ -286,18 +300,21 @@ auto combined_buffer_pool::update_meshes_(
             ordered = i == 0 ? std::min(sort_keys_.size(), write_window) : sort_keys_.size();
             std::partial_sort(
                 sort_keys_.begin() + static_cast<std::ptrdiff_t>(i),
-                sort_keys_.begin() + static_cast<std::ptrdiff_t>(ordered), sort_keys_.end()
+                sort_keys_.begin() + static_cast<std::ptrdiff_t>(ordered),
+                sort_keys_.end()
             );
         }
         const entity ent = sort_keys_[i].ent;
 
-        const bool has_model     = world.has<model_component>(ent);
+        const auto* model        = world.try_get<model_component>(ent);
+        const bool has_model     = model != nullptr && model->has_model();
         const bool has_transform = world.has<transform_component>(ent);
 
         if (!has_model || !has_transform) {
             set_hidden_(ent, false);
 
             if (auto* buffer_info = entity_buffer_infos_.get(ent)) {
+                touched_bounds_.push_back(buffer_info->bounds);
                 release_volume_(*buffer_info);
                 if (const auto swapped = buffers_[buffer_info->buffer_index]->free(key_of(ent))) {
                     rewrite_swapped_(world, buffer_info->buffer_index, entity_of(*swapped));
@@ -308,10 +325,7 @@ auto combined_buffer_pool::update_meshes_(
             continue;
         }
 
-        const auto& model_comp = world.get<model_component>(ent);
-        if (!model_comp.has_model()) {
-            continue;
-        }
+        const auto& model_comp = *model;
 
         auto model_id    = model_comp.get_identity();
         const int32 step = entity_lod_step(world, ent);
@@ -325,6 +339,15 @@ auto combined_buffer_pool::update_meshes_(
         const auto quad_count = static_cast<uint32>(mesh_ptr->quads.size());
 
         if (quad_count == 0) {
+            set_hidden_(ent, false);
+            if (auto* buffer_info = entity_buffer_infos_.get(ent)) {
+                touched_bounds_.push_back(buffer_info->bounds);
+                release_volume_(*buffer_info);
+                if (const auto swapped = buffers_[buffer_info->buffer_index]->free(key_of(ent))) {
+                    rewrite_swapped_(world, buffer_info->buffer_index, entity_of(*swapped));
+                }
+                entity_buffer_infos_.remove(ent);
+            }
             settled_entities_.push_back(ent);
             continue;
         }
@@ -337,6 +360,8 @@ auto combined_buffer_pool::update_meshes_(
         const mat4f transform_matrix =
             model_matrix(shown_matrix_of(world, ent), world.get<model_component>(ent));
         const vw::spatial::aabb ent_bounds = shown_bounds(world, ent);
+        const auto* world_grid             = world.try_get<world_grid_component>(ent);
+        const bool on_world_grid           = world_grid != nullptr && world_grid->volume != nullptr;
 
         const bool replacing = sort_keys_[i].held;
         if (auto* existing = entity_buffer_infos_.get(ent)) {
@@ -350,15 +375,26 @@ auto combined_buffer_pool::update_meshes_(
                         continue;
                     }
                     buffer->write_mesh(model_id, *mesh_ptr);
-                    if (buffer_info.volume_model != asset::model_identity::invalid_index) {
-                        const auto fresh = model_volumes_->refresh(*model_comp.model);
-                        if (fresh != buffer_info.corners) {
-                            buffer_info.corners = fresh;
-                            buffer->write_transform(
-                                key_of(ent), transform_matrix, ent_bounds,
-                                instance_shading{.corners = fresh, .flash = flash_of(world, ent)}
-                            );
-                        }
+                    auto fresh = buffer_info.corners;
+                    if (on_world_grid) {
+                        release_volume_(buffer_info);
+                        fresh = instance_corners::on_world_grid();
+                    } else if (buffer_info.corners == instance_corners::on_world_grid()) {
+                        fresh                    = model_volumes_->acquire(*model_comp.model);
+                        buffer_info.volume_model = fresh.has_volume() ?
+                            model_id.index :
+                            asset::model_identity::invalid_index;
+                    } else if (buffer_info.volume_model != asset::model_identity::invalid_index) {
+                        fresh = model_volumes_->refresh(*model_comp.model);
+                    }
+                    if (fresh != buffer_info.corners) {
+                        buffer_info.corners = fresh;
+                        buffer->write_transform(
+                            key_of(ent),
+                            transform_matrix,
+                            ent_bounds,
+                            instance_shading{.corners = fresh, .flash = flash_of(world, ent)}
+                        );
                     }
                     uploaded_models_.emplace_back(model_id, step);
                     touched_bounds_.push_back(buffer_info.bounds);
@@ -389,14 +425,11 @@ auto combined_buffer_pool::update_meshes_(
         auto* buffer            = get_or_create_buffer(required_chunk_size);
         const auto buffer_index = chunk_size_to_buffer_index_[required_chunk_size];
 
-        const bool on_world_grid = model_comp.chunk != nullptr;
-        const auto corners       = on_world_grid
-            ? instance_corners::on_world_grid()
-            : model_volumes_->acquire(*model_comp.model);
+        const auto corners = on_world_grid ?
+            instance_corners::on_world_grid() :
+            model_volumes_->acquire(*model_comp.model);
 
-        buffer->allocate(
-            key_of(ent), model_id, *mesh_ptr, transform_matrix, ent_bounds, corners
-        );
+        buffer->allocate(key_of(ent), model_id, *mesh_ptr, transform_matrix, ent_bounds, corners);
         uploaded_models_.emplace_back(model_id, step);
 
         entity_buffer_infos_.emplace(
@@ -406,8 +439,8 @@ auto combined_buffer_pool::update_meshes_(
                 .buffer_index = buffer_index,
                 .bounds       = ent_bounds,
                 .corners      = corners,
-                .volume_model = corners.has_volume() ? model_id.index
-                                                     : asset::model_identity::invalid_index,
+                .volume_model =
+                    corners.has_volume() ? model_id.index : asset::model_identity::invalid_index,
             }
         );
         touched_bounds_.push_back(ent_bounds);
@@ -478,9 +511,9 @@ auto combined_buffer_pool::set_hidden_(
             hidden_entities_.push_back(ent);
         }
     } else {
-        const entity last          = hidden_entities_.back();
-        hidden_entities_[slot]     = last;
-        hidden_slot_[last.index]   = slot;
+        const entity last        = hidden_entities_.back();
+        hidden_entities_[slot]   = last;
+        hidden_slot_[last.index] = slot;
         hidden_entities_.pop_back();
         slot = no_hidden_slot;
     }
@@ -518,8 +551,8 @@ auto combined_buffer_pool::update_chunk_visibility_(
 ) -> void {
     stats_.chunk_cull = chunk_cull_stats{};
 
-    auto* grid           = world.system<ecs::world_grid_system>().grid();
-    const bool culling   = chunk_cull_enabled_ && grid != nullptr && sight_starts_at_a_point;
+    auto* grid         = world.system<ecs::world_grid_system>().grid();
+    const bool culling = chunk_cull_enabled_ && grid != nullptr && sight_starts_at_a_point;
     if (!culling && flags_current_()) {
         return;
     }
@@ -552,15 +585,20 @@ auto combined_buffer_pool::update_chunk_visibility_(
         if (info == nullptr) {
             return std::nullopt;
         }
-        const auto index =
-            buffers_[info->buffer_index]->get_allocation(key_of(ent)).instance_index;
+        const auto index = buffers_[info->buffer_index]->get_allocation(key_of(ent)).instance_index;
         return std::pair{info->buffer_index, index};
     };
 
-    vec3i lo{std::numeric_limits<int32>::max(), std::numeric_limits<int32>::max(),
-             std::numeric_limits<int32>::max()};
-    vec3i hi{std::numeric_limits<int32>::lowest(), std::numeric_limits<int32>::lowest(),
-             std::numeric_limits<int32>::lowest()};
+    vec3i lo{
+        std::numeric_limits<int32>::max(),
+        std::numeric_limits<int32>::max(),
+        std::numeric_limits<int32>::max()
+    };
+    vec3i hi{
+        std::numeric_limits<int32>::lowest(),
+        std::numeric_limits<int32>::lowest(),
+        std::numeric_limits<int32>::lowest()
+    };
 
     column_top_.clear();
 
@@ -614,9 +652,8 @@ auto combined_buffer_pool::update_chunk_visibility_(
     lo.y = std::min(lo.y, camera_chunk.y);
     hi.y = std::max(hi.y + 1, camera_chunk.y);
 
-    constexpr int32 per_side = vw::asset::chunk_links::cells_per_side;
-    constexpr int32 cell_voxels =
-        vw::asset::chunk_links::cell_size * 1;
+    constexpr int32 per_side    = vw::asset::chunk_links::cells_per_side;
+    constexpr int32 cell_voxels = vw::asset::chunk_links::cell_size * 1;
 
     const auto to_chunk = [](int32 cell) -> int32 {
         return cell >= 0 ? cell / per_side : (cell - per_side + 1) / per_side;
@@ -627,15 +664,14 @@ auto combined_buffer_pool::update_chunk_visibility_(
 
     const vec3i cell_lo{lo.x * per_side, lo.y * per_side, lo.z * per_side};
     const vec3i cell_hi{
-        ((hi.x + 1) * per_side) - 1, ((hi.y + 1) * per_side) - 1,
-        ((hi.z + 1) * per_side) - 1};
+        ((hi.x + 1) * per_side) - 1, ((hi.y + 1) * per_side) - 1, ((hi.z + 1) * per_side) - 1
+    };
 
     const int32 scaled_cell = cell_voxels * grid->world_units_per_voxel();
     const auto cell_of      = [scaled_cell](int32 world) -> int32 {
         return world >= 0 ? world / scaled_cell : (world - scaled_cell + 1) / scaled_cell;
     };
-    const vec3i origin{
-        cell_of(camera_voxel.x), cell_of(camera_voxel.y), cell_of(camera_voxel.z)};
+    const vec3i origin{cell_of(camera_voxel.x), cell_of(camera_voxel.y), cell_of(camera_voxel.z)};
 
     const bool origin_in_frame = origin.x >= cell_lo.x && origin.y >= cell_lo.y &&
         origin.z >= cell_lo.z && origin.x <= cell_hi.x && origin.y <= cell_hi.y &&
@@ -650,12 +686,14 @@ auto combined_buffer_pool::update_chunk_visibility_(
     }
 
     ecs::walk_visible_chunks(
-        chunk_walk_scratch_, origin, cell_lo, cell_hi,
+        chunk_walk_scratch_,
+        origin,
+        cell_lo,
+        cell_hi,
         [&](vec3i cell) -> vw::ecs::cell_lookup {
             static const vw::asset::cell_links sealed{};
 
-            auto* c = grid->get_chunk(
-                vec3i{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)});
+            auto* c = grid->get_chunk(vec3i{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)});
             if (c == nullptr) {
                 return vw::ecs::cell_lookup::nothing_placed();
             }
@@ -667,7 +705,8 @@ auto combined_buffer_pool::update_chunk_visibility_(
                 return vw::ecs::cell_lookup::placed_without_links();
             }
             return &it->second.cells[vw::asset::chunk_links::cell_index(
-                to_sub(cell.x), to_sub(cell.y), to_sub(cell.z))];
+                to_sub(cell.x), to_sub(cell.y), to_sub(cell.z)
+            )];
         },
         [&, world_top = cell_hi.y](vec3i cell) -> bool {
             const auto it = column_top_.find(vec2i{to_chunk(cell.x), to_chunk(cell.z)});
@@ -682,7 +721,8 @@ auto combined_buffer_pool::update_chunk_visibility_(
                 return (world / voxels) - (cell * vw::asset::chunk_links::cell_size);
             };
             return pocket.holds(
-                local(camera_voxel.x, origin.x), local(camera_voxel.y, origin.y),
+                local(camera_voxel.x, origin.x),
+                local(camera_voxel.y, origin.y),
                 local(camera_voxel.z, origin.z),
                 vw::asset::chunk_links::cell_size / vw::asset::chunk_pocket::volume_span
             );
@@ -690,8 +730,7 @@ auto combined_buffer_pool::update_chunk_visibility_(
         [&](vec3i cell) {
             ++stats_.chunk_cull.visited;
 
-            auto* c = grid->get_chunk(
-                vec3i{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)});
+            auto* c = grid->get_chunk(vec3i{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)});
             if (c == nullptr) {
                 ++stats_.chunk_cull.visited_empty;
                 return;
@@ -714,7 +753,8 @@ auto combined_buffer_pool::update_transforms_(
     world_type& world
 ) -> void {
     entities_to_process_.assign(
-        transform_pending_entities_.begin(), transform_pending_entities_.end());
+        transform_pending_entities_.begin(), transform_pending_entities_.end()
+    );
 
     merge_buffer_.clear();
     merge_buffer_.reserve(entities_to_process_.size());
@@ -722,16 +762,18 @@ auto combined_buffer_pool::update_transforms_(
     for (std::size_t i = 0; i < entities_to_process_.size(); ++i) {
         entity ent = entities_to_process_[i];
 
-        const auto* shown = world.try_get<model_component>(ent);
-        set_hidden_(ent, shown != nullptr && !shown->visible);
+        const auto* shown  = world.try_get<model_component>(ent);
+        const auto* bounds = world.try_get<model_bounds_component>(ent);
+        const bool visible = shown != nullptr && bounds != nullptr && bounds->valid;
+        set_hidden_(ent, !visible);
 
         auto* stored_info = entity_buffer_infos_.get(ent);
         if (stored_info == nullptr) {
             continue;
         }
 
-        const auto* placed = world.try_get<transform_component>(ent);
-        if (shown == nullptr || placed == nullptr) {
+        if (!visible) {
+            touched_bounds_.push_back(stored_info->bounds);
             continue;
         }
 
@@ -739,15 +781,19 @@ auto combined_buffer_pool::update_transforms_(
             merge_buffer_.insert(
                 merge_buffer_.end(),
                 entities_to_process_.begin() + static_cast<std::ptrdiff_t>(i),
-                entities_to_process_.end());
+                entities_to_process_.end()
+            );
             break;
         }
 
-        auto& info                         = *stored_info;
+        auto& info                        = *stored_info;
         const vw::spatial::aabb tr_bounds = shown_bounds(world, ent);
         buffers_[info.buffer_index]->write_transform(
-            key_of(ent), model_matrix(shown_matrix_of(world, ent), *shown), tr_bounds,
-            instance_shading{.corners = info.corners, .flash = flash_of(world, ent)});
+            key_of(ent),
+            model_matrix(shown_matrix_of(world, ent), *shown),
+            tr_bounds,
+            instance_shading{.corners = info.corners, .flash = flash_of(world, ent)}
+        );
         touched_bounds_.push_back(info.bounds);
         touched_bounds_.push_back(tr_bounds);
         info.bounds = tr_bounds;
@@ -761,7 +807,10 @@ auto combined_buffer_pool::update_transforms_(
 auto combined_buffer_pool::rewrite_swapped_(
     world_type& world, std::size_t buffer_index, entity swapped
 ) -> void {
-    if (!world.has<transform_component>(swapped)) {
+    const auto* model   = world.try_get<model_component>(swapped);
+    const auto* bounded = world.try_get<model_bounds_component>(swapped);
+    if (model == nullptr || !model->has_model() || bounded == nullptr || !bounded->valid ||
+        !world.has<transform_component>(swapped)) {
         return;
     }
 
@@ -773,8 +822,7 @@ auto combined_buffer_pool::rewrite_swapped_(
     }
 
     buffers_[buffer_index]->write_transform(
-        key_of(swapped), model_matrix(shown_matrix_of(world, swapped), world.get<model_component>(swapped)), bounds,
-        shading
+        key_of(swapped), model_matrix(shown_matrix_of(world, swapped), *model), bounds, shading
     );
 }
 

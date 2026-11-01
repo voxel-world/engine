@@ -1,4 +1,4 @@
-export module vw.core:voxels.face_direction;
+export module vw.core:spatial.face_direction;
 
 import std;
 

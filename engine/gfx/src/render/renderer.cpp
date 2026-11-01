@@ -17,8 +17,12 @@ import :vk;
 namespace vw::gfx {
 
 renderer::renderer(
-    vulkan_context& context, window& window, const voxel_registry& registry, vw::job_system& jobs,
-    uint32 wanted_msaa_samples, present_settings present
+    vulkan_context& context,
+    window& window,
+    const voxel_registry& registry,
+    vw::job_system& jobs,
+    uint32 wanted_msaa_samples,
+    present_settings present
 )
     : context_(&context)
     , window_(&window)
@@ -45,8 +49,9 @@ renderer::renderer(
 
     constexpr vk::DeviceSize initial_size = 512 * 2 * sizeof(debug_vertex);
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
-        debug_vertex_buffers_[frame]       = std::make_unique<vertex_buffer>(*context_, initial_size);
-        debug_solid_vertex_buffers_[frame] = std::make_unique<vertex_buffer>(*context_, initial_size);
+        debug_vertex_buffers_[frame] = std::make_unique<vertex_buffer>(*context_, initial_size);
+        debug_solid_vertex_buffers_[frame] =
+            std::make_unique<vertex_buffer>(*context_, initial_size);
     }
 
     shadow_map_ = std::make_unique<shadow_map>(*context_);
@@ -63,9 +68,7 @@ renderer::renderer(
     create_palette_descriptor_set_layout();
     create_descriptor_pool();
     model_volumes_ = std::make_unique<model_occupancy_buffer>(*context_);
-    occupancy_     = std::make_unique<occupancy_clipmap>(
-        *context_, descriptor_pool_, *model_volumes_
-    );
+    occupancy_ = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
     light_cache_ = std::make_unique<light_cache>(
         *context_, descriptor_pool_, occupancy_->get_descriptor_set_layout(), *voxel_registry_
     );
@@ -117,7 +120,10 @@ renderer::renderer(
     blob_buffer_ = std::make_unique<blob_buffer>(*context_, deletion_queue_, light_sets);
 
     light_grid_ = std::make_unique<light_grid>(
-        *context_, deletion_queue_, descriptor_pool_, point_lights_descriptor_set_layout_,
+        *context_,
+        deletion_queue_,
+        descriptor_pool_,
+        point_lights_descriptor_set_layout_,
         light_sets
     );
 
@@ -126,20 +132,27 @@ renderer::renderer(
     );
 
     grass_ = std::make_unique<grass_renderer>(
-        *context_, descriptor_pool_, render_pass_, msaa_samples_,
+        *context_,
+        descriptor_pool_,
+        render_pass_,
+        msaa_samples_,
         lit_pass_layouts{
-            .uniform = uniform_descriptor_set_layout_,
-            .shadow  = shadow_descriptor_set_layout_,
-            .lights  = point_lights_descriptor_set_layout_,
-            .palette   = palette_descriptor_set_layout_,
+            .uniform     = uniform_descriptor_set_layout_,
+            .shadow      = shadow_descriptor_set_layout_,
+            .lights      = point_lights_descriptor_set_layout_,
+            .palette     = palette_descriptor_set_layout_,
             .occupancy   = occupancy_->get_descriptor_set_layout(),
             .light_cache = light_cache_->get_sampled_layout(),
         },
-        fragment_shader_->get_stage_info(), *model_volumes_
+        fragment_shader_->get_stage_info(),
+        *model_volumes_
     );
 
     particles_ = std::make_unique<particle_renderer>(
-        *context_, descriptor_pool_, render_pass_, msaa_samples_,
+        *context_,
+        descriptor_pool_,
+        render_pass_,
+        msaa_samples_,
         lit_pass_layouts{
             .uniform     = uniform_descriptor_set_layout_,
             .shadow      = shadow_descriptor_set_layout_,
@@ -156,7 +169,7 @@ renderer::renderer(
 
     sprites_ = std::make_unique<sprite_renderer>(*context_, composite_pass_);
 
-    showcase_       = std::make_unique<showcase_renderer>(*context_, *voxel_registry_, swapchain_extent_);
+    showcase_ = std::make_unique<showcase_renderer>(*context_, *voxel_registry_, swapchain_extent_);
     showcase_sheet_ = sprites_->add_view_sheet(showcase_->get_view());
 
     occupancy_view_ = std::make_unique<occupancy_view>(
@@ -213,7 +226,9 @@ auto renderer::begin_frame() -> bool {
 
     const vk::Device device = context_->get_device();
     vk_must(
-        device.waitForFences(in_flight_fences_[current_frame_], vk::True, std::numeric_limits<uint64>::max()),
+        device.waitForFences(
+            in_flight_fences_[current_frame_], vk::True, std::numeric_limits<uint64>::max()
+        ),
         "wait for frame fence"
     );
 
@@ -228,7 +243,7 @@ auto renderer::begin_frame() -> bool {
     stats_.timing.gpu = gpu_timer_->get_stats();
     frame_probe_->resolve(current_frame_);
 
-    uint32 image_index = 0;
+    uint32 image_index      = 0;
     const vk::Result result = device.acquireNextImageKHR(
         swapchain_,
         std::numeric_limits<uint64>::max(),
@@ -259,15 +274,15 @@ auto renderer::end_frame() -> void {
 
     vk::Semaphore wait_semaphores[]      = {image_available_semaphores_[current_frame_]};
     vk::PipelineStageFlags wait_stages[] = {vk::PipelineStageFlagBits::eColorAttachmentOutput};
-    submit_info.waitSemaphoreCount     = 1;
-    submit_info.pWaitSemaphores        = wait_semaphores;
-    submit_info.pWaitDstStageMask      = wait_stages;
-    submit_info.commandBufferCount     = 1;
-    submit_info.pCommandBuffers        = &command_buffers_[current_frame_];
+    submit_info.waitSemaphoreCount       = 1;
+    submit_info.pWaitSemaphores          = wait_semaphores;
+    submit_info.pWaitDstStageMask        = wait_stages;
+    submit_info.commandBufferCount       = 1;
+    submit_info.pCommandBuffers          = &command_buffers_[current_frame_];
 
-    vk::Semaphore signal_semaphores[]  = {render_finished_semaphores_[current_image_index_]};
-    submit_info.signalSemaphoreCount = 1;
-    submit_info.pSignalSemaphores    = signal_semaphores;
+    vk::Semaphore signal_semaphores[] = {render_finished_semaphores_[current_image_index_]};
+    submit_info.signalSemaphoreCount  = 1;
+    submit_info.pSignalSemaphores     = signal_semaphores;
 
     vk_must(
         context_->get_graphics_queue().submit(submit_info, in_flight_fences_[current_frame_]),
@@ -279,15 +294,16 @@ auto renderer::end_frame() -> void {
     present_info.pWaitSemaphores    = signal_semaphores;
 
     vk::SwapchainKHR swapchains[] = {swapchain_};
-    present_info.swapchainCount = 1;
-    present_info.pSwapchains    = swapchains;
-    present_info.pImageIndices  = &current_image_index_;
+    present_info.swapchainCount   = 1;
+    present_info.pSwapchains      = swapchains;
+    present_info.pImageIndices    = &current_image_index_;
 
     const vk::Result result = context_->get_present_queue().presentKHR(&present_info);
 
     resolve_capture_();
 
-    if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR || framebuffer_resized_) {
+    if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR ||
+        framebuffer_resized_) {
         framebuffer_resized_ = false;
         recreate_swapchain();
     } else if (result != vk::Result::eSuccess) {
@@ -305,21 +321,27 @@ auto renderer::end_frame() -> void {
     ++frame_counter_;
 }
 
-auto renderer::set_present_settings(const present_settings& present) -> void {
+auto renderer::set_present_settings(
+    const present_settings& present
+) -> void {
     if ((present.pace == present_pace::display) != (present_.pace == present_pace::display)) {
         swapchain_stale_ = true;
     }
     present_ = present;
 }
 
-
 auto renderer::get_present_mode_name() const -> std::string_view {
     switch (present_mode_) {
-        case vk::PresentModeKHR::eImmediate: return "immediate";
-        case vk::PresentModeKHR::eMailbox: return "mailbox";
-        case vk::PresentModeKHR::eFifo: return "fifo";
-        case vk::PresentModeKHR::eFifoRelaxed: return "fifo_relaxed";
-        default: return "other";
+        case vk::PresentModeKHR::eImmediate:
+            return "immediate";
+        case vk::PresentModeKHR::eMailbox:
+            return "mailbox";
+        case vk::PresentModeKHR::eFifo:
+            return "fifo";
+        case vk::PresentModeKHR::eFifoRelaxed:
+            return "fifo_relaxed";
+        default:
+            return "other";
     }
 }
 
@@ -342,9 +364,17 @@ auto renderer::get_wind_settings() -> wind_settings& {
 
 // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 auto renderer::wind_push_() const -> vec4f {
-    const vec2f dir   = wind_settings_.direction;
-    const float32 len = std::max(std::sqrt((dir.x * dir.x) + (dir.y * dir.y)), 0.0001F);
-    return vec4f{dir.x / len, dir.y / len, wind_settings_.leaf_sway_voxels, wind_time_ * wind_settings_.speed};
+    const vec2f dir    = wind_settings_.direction;
+    const float32 len  = std::max(std::sqrt((dir.x * dir.x) + (dir.y * dir.y)), 0.0001F);
+    const float32 sway = std::isfinite(wind_settings_.leaf_sway_voxels) ?
+        std::clamp(wind_settings_.leaf_sway_voxels, -1.0F, 1.0F) :
+        0.0F;
+    return vec4f{
+        dir.x / len,
+        dir.y / len,
+        sway,
+        wind_time_ * wind_settings_.speed,
+    };
 }
 
 auto renderer::get_particle_stats() const -> const particle_draw_stats& {
@@ -369,7 +399,7 @@ auto renderer::get_bloom_settings() -> bloom_settings& {
 
 auto renderer::grid_push_() const -> vec4f {
     constexpr auto chunk_voxels =
-        static_cast<float32>(spatial::occupancy_clipmap_layout::chunk_voxels);
+        static_cast<float32>(gfx::occupancy_clipmap_layout::chunk_voxels);
 
     const float32 units = occupancy_->world_units_per_voxel();
     const vec3i base    = occupancy_->centre_chunk();
@@ -398,24 +428,26 @@ auto renderer::get_cluster_settings() -> cluster_settings& {
     return cluster_settings_;
 }
 
-auto renderer::set_cluster_readback(cluster_readback_level level) -> void {
+auto renderer::set_cluster_readback(
+    cluster_readback_level level
+) -> void {
     light_grid_->set_readback(level);
 }
 
-auto renderer::take_cluster_readback(cull_list kind) -> std::optional<cluster_readback> {
+auto renderer::take_cluster_readback(
+    cull_list kind
+) -> std::optional<cluster_readback> {
     return light_grid_->take_readback(kind);
 }
 
 auto renderer::get_cluster_grid(
     const camera& camera
-) const -> spatial::cluster_grid {
+) const -> gfx::cluster_grid {
     const mat4f projection = camera.get_projection_matrix();
 
-    const float32 far_depth = fog_settings_.enabled
-                                  ? fog_settings_.far_distance
-                                  : camera.get_far();
+    const float32 far_depth = fog_settings_.enabled ? fog_settings_.far_distance : camera.get_far();
 
-    return spatial::cluster_grid{
+    return gfx::cluster_grid{
         .screen_width  = swapchain_extent_.width,
         .screen_height = swapchain_extent_.height,
         .tile_size     = cluster_settings_.tile_size,
@@ -450,8 +482,7 @@ auto renderer::get_debug_view() const -> debug_view {
     return debug_view_;
 }
 
-auto renderer::get_cascade_splits() const
-    -> const std::array<float32, shadow_map::cascade_count>& {
+auto renderer::get_cascade_splits() const -> const std::array<float32, shadow_map::cascade_count>& {
     return shadow_map_->get_cascade_splits();
 }
 
@@ -463,8 +494,7 @@ auto renderer::get_cascade_texel_sizes() const
 auto renderer::draw_colliders(
     world& w, color col
 ) -> void {
-    for (auto [ent, collider, tc] :
-         w.registry().view<collider_component, transform_component>()) {
+    for (auto [ent, collider, tc] : w.registry().view<collider_component, transform_component>()) {
         const auto* box = collider.body();
         if (box == nullptr) {
             continue;
@@ -510,23 +540,28 @@ auto renderer::get_render_mode() const -> render_mode {
     return current_render_mode_;
 }
 
-auto renderer::track(world_type& world) -> void {
+auto renderer::track(
+    world_type& world
+) -> void {
+    world.system<ecs::model_system>().refresh_bounds();
     const auto& changed = world.changed<model_component>();
     changed_model_entities_.insert(changed_model_entities_.end(), changed.begin(), changed.end());
     combined_buffer_pool_->track(world);
 }
 
-auto renderer::sync_meshes_(world_type& world) -> void {
+auto renderer::sync_meshes_(
+    world_type& world
+) -> void {
     mesh_pool_.process_completed(combined_buffer_pool_->mesh_write_budget());
 
     auto& registry = world.registry();
 
     const auto drop_pending = [this](std::size_t at) {
-        const entity gone                  = pending_mesh_entities_[at];
-        const entity last                  = pending_mesh_entities_.back();
-        pending_mesh_entities_[at]         = last;
-        pending_mesh_slots_[last.index]    = static_cast<uint32>(at);
-        pending_mesh_slots_[gone.index]    = no_pending_slot;
+        const entity gone               = pending_mesh_entities_[at];
+        const entity last               = pending_mesh_entities_.back();
+        pending_mesh_entities_[at]      = last;
+        pending_mesh_slots_[last.index] = static_cast<uint32>(at);
+        pending_mesh_slots_[gone.index] = no_pending_slot;
         pending_mesh_entities_.pop_back();
     };
     for (std::size_t at = 0; at < pending_mesh_entities_.size();) {
@@ -554,11 +589,13 @@ auto renderer::sync_meshes_(world_type& world) -> void {
     constexpr float32 request_ms = 0.1F;
 
     budget_slice slice{world.resource<frame_budget>(), request_ms};
+    const std::shared_ptr<asset::chunk_volume> no_grid;
     std::size_t handled = 0;
     for (; handled < changed_model_entities_.size(); ++handled) {
         const entity ent = changed_model_entities_[handled];
         const auto* held = registry.try_get<model_component>(ent);
-        if (held == nullptr || !held->has_model()) continue;
+        if (held == nullptr || !held->has_model())
+            continue;
         const auto& comp = *held;
         auto identity    = comp.get_identity();
         const int32 step = entity_lod_step(world, ent);
@@ -567,16 +604,19 @@ auto renderer::sync_meshes_(world_type& world) -> void {
                 break;
             }
             slice.done_one();
+            const auto* grid = registry.try_get<world_grid_component>(ent);
             mesh_pool_.request_mesh(
                 comp.model,
-                comp.chunk,
+                grid != nullptr ? grid->volume : no_grid,
                 mesh_options{
                     .build_links = combined_buffer_pool_->is_chunk_cull_enabled(),
                     .lod_step    = step,
                 }
             );
             if (ent.index >= pending_mesh_slots_.size()) {
-                pending_mesh_slots_.resize(static_cast<std::size_t>(ent.index) + 1, no_pending_slot);
+                pending_mesh_slots_.resize(
+                    static_cast<std::size_t>(ent.index) + 1, no_pending_slot
+                );
             }
             uint32& slot = pending_mesh_slots_[ent.index];
             if (slot == no_pending_slot) {
@@ -624,25 +664,29 @@ auto renderer::render(
         light_cache_->make_ready(cmd);
         if (const auto* grid = world.system<ecs::world_grid_system>().grid(); grid != nullptr) {
             light_cache_->choose_bricks(
-                grid, occupancy_->centre_voxel(), occupancy_->packed_changes(),
-                light_cache_settings_, current_frame_,
-                stats_.timing.gpu.supported
-                    ? stats_.timing.gpu.ms[static_cast<std::size_t>(gpu_stage::light_cache)]
-                    : 0.0F
+                grid,
+                occupancy_->centre_voxel(),
+                occupancy_->packed_changes(),
+                light_cache_settings_,
+                current_frame_,
+                stats_.timing.gpu.supported ?
+                    stats_.timing.gpu.ms[static_cast<std::size_t>(gpu_stage::light_cache)] :
+                    0.0F
             );
             light_cache_->dispatch(
-                cmd, occupancy_->get_descriptor_set(current_frame_), occupancy_->centre_chunk(),
+                cmd,
+                occupancy_->get_descriptor_set(current_frame_),
+                occupancy_->centre_chunk(),
                 current_frame_
             );
         }
         gpu_timer_->end(cmd, gpu_stage::light_cache);
     });
-    stats_.light_cache = light_cache_->get_stats();
+    stats_.light_cache           = light_cache_->get_stats();
 
     stats_.timing.buffer_pool_update_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::buffer_upload);
-        combined_buffer_pool_->update(
-            world, camera, command_buffers_[current_frame_], mesh_pool_);
+        combined_buffer_pool_->update(world, camera, command_buffers_[current_frame_], mesh_pool_);
         gpu_timer_->end(cmd, gpu_stage::buffer_upload);
     });
 
@@ -661,14 +705,13 @@ auto renderer::render(
     const auto& cascade_frustums = shadow_map_->get_cascade_frustums();
 
     stats_.timing.light_gather_ms = measure_ms([&] {
-        light_buffer_->update(
-            world, camera.get_frustum(), camera.get_position(), current_frame_
-        );
+        light_buffer_->update(world, camera.get_frustum(), camera.get_position(), current_frame_);
         blob_buffer_->update(world, current_frame_);
     });
 
     stats_.timing.grass_prepare_ms = measure_ms([&] {
-        wind_time_ = std::chrono::duration<float32>(std::chrono::steady_clock::now() - wind_start_).count();
+        wind_time_ =
+            std::chrono::duration<float32>(std::chrono::steady_clock::now() - wind_start_).count();
         grass_->prepare(world, camera, grass_settings_, wind_settings_, wind_time_, current_frame_);
     });
     particles_->prepare(world.system<ecs::particle_system>().pool(), current_frame_);
@@ -680,8 +723,12 @@ auto renderer::render(
             get_cluster_grid(camera), cluster_settings_.cap, cluster_settings_.blob_cap
         );
         light_grid_->dispatch(
-            cmd, light_buffer_->get_descriptor_set(current_frame_), camera.get_view_matrix(),
-            light_buffer_->get_lights(), blob_buffer_->get_blobs(), current_frame_
+            cmd,
+            light_buffer_->get_descriptor_set(current_frame_),
+            camera.get_view_matrix(),
+            light_buffer_->get_lights(),
+            blob_buffer_->get_blobs(),
+            current_frame_
         );
 
         gpu_timer_->end(cmd, gpu_stage::light_cull);
@@ -692,23 +739,18 @@ auto renderer::render(
         {
             vk::MemoryBarrier barrier{};
             barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
-            barrier.dstAccessMask =                    //
+            barrier.dstAccessMask =                         //
                 vk::AccessFlagBits::eVertexAttributeRead |  //
-                vk::AccessFlagBits::eIndexRead |             //
+                vk::AccessFlagBits::eIndexRead |            //
                 vk::AccessFlagBits::eIndirectCommandRead |  //
                 vk::AccessFlagBits::eShaderRead;
-            constexpr auto stage_mask =                //
+            constexpr auto stage_mask =                     //
                 vk::PipelineStageFlagBits::eVertexInput |   //
                 vk::PipelineStageFlagBits::eDrawIndirect |  //
                 vk::PipelineStageFlagBits::eVertexShader |  //
                 vk::PipelineStageFlagBits::eComputeShader;
             command_buffers_[current_frame_].pipelineBarrier(
-                vk::PipelineStageFlagBits::eTransfer,
-                stage_mask,
-                {},
-                barrier,
-                nullptr,
-                nullptr
+                vk::PipelineStageFlagBits::eTransfer, stage_mask, {}, barrier, nullptr, nullptr
             );
         }
 
@@ -732,10 +774,13 @@ auto renderer::render(
             const vec3f eye     = camera.get_position();
 
             occluders_->dispatch(
-                cmd, occupancy_->get_descriptor_set(current_frame_),
+                cmd,
+                occupancy_->get_descriptor_set(current_frame_),
                 occluder_view{
-                    .eye_voxels = {(eye.x - grid.x) / units, (eye.y - grid.y) / units,
-                                   (eye.z - grid.z) / units},
+                    .eye_voxels =
+                        {(eye.x - grid.x) / units,
+                         (eye.y - grid.y) / units,
+                         (eye.z - grid.z) / units},
                     .world_units_per_voxel = units,
                     .forward               = ahead,
                     .right                 = aside * span_wide,
@@ -748,13 +793,13 @@ auto renderer::render(
             );
         }
 
-        const vw::spatial::frustum& view_frustum = camera.get_frustum();
-        const std::span<const vw::spatial::frustum> cull_cascades =
-            shadows_on ? std::span<const vw::spatial::frustum>{cascade_frustums}
-                       : std::span<const vw::spatial::frustum>{};
+        const vw::spatial::frustum& view_frustum                  = camera.get_frustum();
+        const std::span<const vw::spatial::frustum> cull_cascades = shadows_on ?
+            std::span<const vw::spatial::frustum>{cascade_frustums} :
+            std::span<const vw::spatial::frustum>{};
 
         constexpr auto chunk_voxels =
-            static_cast<float32>(spatial::occupancy_clipmap_layout::chunk_voxels);
+            static_cast<float32>(gfx::occupancy_clipmap_layout::chunk_voxels);
         const float32 first_ring = chunk_voxels * occupancy_->world_units_per_voxel();
 
         // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
@@ -765,7 +810,10 @@ auto renderer::render(
         drawn_rings_ = cull_pipeline::rings_reaching(farthest, first_ring);
 
         cull_pipeline_->update_frustums(
-            current_frame_, view_frustum, cull_cascades, camera.culling_eye(),
+            current_frame_,
+            view_frustum,
+            cull_cascades,
+            camera.culling_eye(),
             cull_rings{
                 .origin      = camera.get_position(),
                 .first_width = first_ring,
@@ -782,9 +830,7 @@ auto renderer::render(
         );
 
         cull_pipeline_->dispatch(
-            command_buffers_[current_frame_],
-            combined_buffer_pool_->get_buffers(),
-            current_frame_
+            command_buffers_[current_frame_], combined_buffer_pool_->get_buffers(), current_frame_
         );
         frame_probe_->copy_cull_counts(cmd, combined_buffer_pool_->get_buffers(), current_frame_);
 
@@ -862,15 +908,16 @@ auto renderer::record_capture_() -> void {
         return;
     }
 
-    const auto cmd         = command_buffers_[current_frame_];
-    const vk::Image shown  = swapchain_images_[current_image_index_];
-    const vk::DeviceSize bytes =
-        static_cast<vk::DeviceSize>(swapchain_extent_.width) * swapchain_extent_.height *
-        image_rgba::channels;
+    const auto cmd             = command_buffers_[current_frame_];
+    const vk::Image shown      = swapchain_images_[current_image_index_];
+    const vk::DeviceSize bytes = static_cast<vk::DeviceSize>(swapchain_extent_.width) *
+        swapchain_extent_.height * image_rgba::channels;
 
     if (!capture_buffer_ || capture_buffer_->get_size() < bytes) {
         capture_buffer_ = std::make_unique<buffer>(
-            *context_, bytes, vk::BufferUsageFlagBits::eTransferDst,
+            *context_,
+            bytes,
+            vk::BufferUsageFlagBits::eTransferDst,
             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
         );
     }
@@ -891,8 +938,12 @@ auto renderer::record_capture_() -> void {
     to_source.subresourceRange    = whole_image;
 
     cmd.pipelineBarrier(
-        vk::PipelineStageFlagBits::eColorAttachmentOutput, vk::PipelineStageFlagBits::eTransfer,
-        {}, nullptr, nullptr, to_source
+        vk::PipelineStageFlagBits::eColorAttachmentOutput,
+        vk::PipelineStageFlagBits::eTransfer,
+        {},
+        nullptr,
+        nullptr,
+        to_source
     );
 
     vk::BufferImageCopy region{};
@@ -915,8 +966,12 @@ auto renderer::record_capture_() -> void {
     to_present.subresourceRange    = whole_image;
 
     cmd.pipelineBarrier(
-        vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eBottomOfPipe, {},
-        nullptr, nullptr, to_present
+        vk::PipelineStageFlagBits::eTransfer,
+        vk::PipelineStageFlagBits::eBottomOfPipe,
+        {},
+        nullptr,
+        nullptr,
+        to_present
     );
 
     capture_extent_   = swapchain_extent_;
@@ -1021,9 +1076,9 @@ auto renderer::create_swapchain() -> void {
     vk::Extent2D extent                 = choose_swap_extent(swapchain_support.capabilities);
 
     // см. docs/architecture/render-frame.md#режим-показа
-    present_mode_ = present_.pace == gfx::present_pace::display
-        ? vk::PresentModeKHR::eFifo
-        : choose_swap_present_mode(swapchain_support.present_modes);
+    present_mode_ = present_.pace == gfx::present_pace::display ?
+        vk::PresentModeKHR::eFifo :
+        choose_swap_present_mode(swapchain_support.present_modes);
 
     uint32 image_count = swapchain_support.capabilities.minImageCount + 1;
     if (swapchain_support.capabilities.maxImageCount > 0 &&
@@ -1069,7 +1124,9 @@ auto renderer::create_swapchain() -> void {
         create_info.pQueueFamilyIndices   = queue_family_indices;
     }
 
-    swapchain_ = vk_must(context_->get_device().createSwapchainKHR(create_info), "failed to create swap chain");
+    swapchain_ = vk_must(
+        context_->get_device().createSwapchainKHR(create_info), "failed to create swap chain"
+    );
 
     swapchain_images_ =
         vk_must(context_->get_device().getSwapchainImagesKHR(swapchain_), "get swapchain images");
@@ -1096,7 +1153,9 @@ auto renderer::create_image_views() -> void {
         view_info.subresourceRange.baseArrayLayer = 0;
         view_info.subresourceRange.layerCount     = 1;
 
-        swapchain_image_views_[i] = vk_must(context_->get_device().createImageView(view_info), "failed to create image views");
+        swapchain_image_views_[i] = vk_must(
+            context_->get_device().createImageView(view_info), "failed to create image views"
+        );
     }
 }
 
@@ -1104,7 +1163,7 @@ auto renderer::choose_msaa_samples() -> void {
     const vk::PhysicalDeviceProperties properties = context_->get_physical_device().getProperties();
 
     const vk::SampleCountFlags supported = properties.limits.framebufferColorSampleCounts &
-                                           properties.limits.framebufferDepthSampleCounts;
+        properties.limits.framebufferDepthSampleCounts;
 
     constexpr std::array<vk::SampleCountFlagBits, 4> ladder{
         vk::SampleCountFlagBits::e8,
@@ -1132,8 +1191,9 @@ auto renderer::create_color_resources() -> void {
         vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
         vk::MemoryPropertyFlagBits::eDeviceLocal
     );
-    scene_image_view_ =
-        create_image_view(scene_image_, post_process::scene_format, vk::ImageAspectFlagBits::eColor);
+    scene_image_view_ = create_image_view(
+        scene_image_, post_process::scene_format, vk::ImageAspectFlagBits::eColor
+    );
 
     if (msaa_samples_ == vk::SampleCountFlagBits::e1) {
         return;
@@ -1149,8 +1209,9 @@ auto renderer::create_color_resources() -> void {
         vk::MemoryPropertyFlagBits::eDeviceLocal,
         msaa_samples_
     );
-    color_image_view_ =
-        create_image_view(color_image_, post_process::scene_format, vk::ImageAspectFlagBits::eColor);
+    color_image_view_ = create_image_view(
+        color_image_, post_process::scene_format, vk::ImageAspectFlagBits::eColor
+    );
 }
 
 auto renderer::create_depth_resources() -> void {
@@ -1166,23 +1227,25 @@ auto renderer::create_depth_resources() -> void {
         vk::MemoryPropertyFlagBits::eDeviceLocal,
         msaa_samples_
     );
-    depth_image_view_ = create_image_view(depth_image_, depth_format, vk::ImageAspectFlagBits::eDepth);
+    depth_image_view_ =
+        create_image_view(depth_image_, depth_format, vk::ImageAspectFlagBits::eDepth);
 }
 
 auto renderer::create_render_pass() -> void {
     const bool multisampled = msaa_samples_ != vk::SampleCountFlagBits::e1;
 
     vk::AttachmentDescription color_attachment{};
-    color_attachment.format         = post_process::scene_format;
-    color_attachment.samples        = msaa_samples_;
-    color_attachment.loadOp         = vk::AttachmentLoadOp::eClear;
+    color_attachment.format  = post_process::scene_format;
+    color_attachment.samples = msaa_samples_;
+    color_attachment.loadOp  = vk::AttachmentLoadOp::eClear;
     color_attachment.storeOp =
         multisampled ? vk::AttachmentStoreOp::eDontCare : vk::AttachmentStoreOp::eStore;
     color_attachment.stencilLoadOp  = vk::AttachmentLoadOp::eDontCare;
     color_attachment.stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
     color_attachment.initialLayout  = vk::ImageLayout::eUndefined;
-    color_attachment.finalLayout    = multisampled ? vk::ImageLayout::eColorAttachmentOptimal
-                                                   : vk::ImageLayout::eShaderReadOnlyOptimal;
+    color_attachment.finalLayout    = multisampled ?
+           vk::ImageLayout::eColorAttachmentOptimal :
+           vk::ImageLayout::eShaderReadOnlyOptimal;
 
     vk::AttachmentReference color_attachment_ref{};
     color_attachment_ref.attachment = 0;
@@ -1216,46 +1279,46 @@ auto renderer::create_render_pass() -> void {
     depth_attachment_ref.attachment = 1;
     depth_attachment_ref.layout     = vk::ImageLayout::eDepthStencilAttachmentOptimal;
 
-    vk::SubpassDescription subpass_3d    = {};
+    vk::SubpassDescription subpass_3d  = {};
     subpass_3d.pipelineBindPoint       = vk::PipelineBindPoint::eGraphics;
     subpass_3d.colorAttachmentCount    = 1;
     subpass_3d.pColorAttachments       = &color_attachment_ref;
     subpass_3d.pDepthStencilAttachment = &depth_attachment_ref;
     subpass_3d.pResolveAttachments     = nullptr;
 
-    vk::SubpassDescription subpass_debug    = {};
+    vk::SubpassDescription subpass_debug  = {};
     subpass_debug.pipelineBindPoint       = vk::PipelineBindPoint::eGraphics;
     subpass_debug.colorAttachmentCount    = 1;
     subpass_debug.pColorAttachments       = &color_attachment_ref;
     subpass_debug.pDepthStencilAttachment = &depth_attachment_ref;
-    subpass_debug.pResolveAttachments = multisampled ? &resolve_attachment_ref : nullptr;
+    subpass_debug.pResolveAttachments     = multisampled ? &resolve_attachment_ref : nullptr;
 
     vk::SubpassDescription subpasses[] = {subpass_3d, subpass_debug};
 
     vk::SubpassDependency dependency_3d = {};
-    dependency_3d.srcSubpass          = vk::SubpassExternal;
-    dependency_3d.dstSubpass          = 0;
-    dependency_3d.srcStageMask        = vk::PipelineStageFlagBits::eColorAttachmentOutput |
-                                        vk::PipelineStageFlagBits::eFragmentShader;
-    dependency_3d.srcAccessMask       = vk::AccessFlagBits::eShaderRead;
-    dependency_3d.dstStageMask        = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency_3d.dstAccessMask       = vk::AccessFlagBits::eColorAttachmentWrite;
+    dependency_3d.srcSubpass            = vk::SubpassExternal;
+    dependency_3d.dstSubpass            = 0;
+    dependency_3d.srcStageMask          = vk::PipelineStageFlagBits::eColorAttachmentOutput |
+        vk::PipelineStageFlagBits::eFragmentShader;
+    dependency_3d.srcAccessMask = vk::AccessFlagBits::eShaderRead;
+    dependency_3d.dstStageMask  = vk::PipelineStageFlagBits::eColorAttachmentOutput;
+    dependency_3d.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
 
     vk::SubpassDependency dependency_debug = {};
-    dependency_debug.srcSubpass          = 0;
-    dependency_debug.dstSubpass          = 1;
-    dependency_debug.srcStageMask        = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency_debug.srcAccessMask       = vk::AccessFlagBits::eColorAttachmentWrite;
-    dependency_debug.dstStageMask        = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency_debug.dstAccessMask       = vk::AccessFlagBits::eColorAttachmentWrite;
+    dependency_debug.srcSubpass            = 0;
+    dependency_debug.dstSubpass            = 1;
+    dependency_debug.srcStageMask          = vk::PipelineStageFlagBits::eColorAttachmentOutput;
+    dependency_debug.srcAccessMask         = vk::AccessFlagBits::eColorAttachmentWrite;
+    dependency_debug.dstStageMask          = vk::PipelineStageFlagBits::eColorAttachmentOutput;
+    dependency_debug.dstAccessMask         = vk::AccessFlagBits::eColorAttachmentWrite;
 
     vk::SubpassDependency dependency_sampled = {};
-    dependency_sampled.srcSubpass          = 1;
-    dependency_sampled.dstSubpass          = vk::SubpassExternal;
-    dependency_sampled.srcStageMask        = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency_sampled.srcAccessMask       = vk::AccessFlagBits::eColorAttachmentWrite;
-    dependency_sampled.dstStageMask        = vk::PipelineStageFlagBits::eFragmentShader;
-    dependency_sampled.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+    dependency_sampled.srcSubpass            = 1;
+    dependency_sampled.dstSubpass            = vk::SubpassExternal;
+    dependency_sampled.srcStageMask          = vk::PipelineStageFlagBits::eColorAttachmentOutput;
+    dependency_sampled.srcAccessMask         = vk::AccessFlagBits::eColorAttachmentWrite;
+    dependency_sampled.dstStageMask          = vk::PipelineStageFlagBits::eFragmentShader;
+    dependency_sampled.dstAccessMask         = vk::AccessFlagBits::eShaderRead;
 
     vk::SubpassDependency dependencies[] = {dependency_3d, dependency_debug, dependency_sampled};
 
@@ -1271,7 +1334,9 @@ auto renderer::create_render_pass() -> void {
     render_pass_info.dependencyCount = 3;
     render_pass_info.pDependencies   = dependencies;
 
-    render_pass_ = vk_must(context_->get_device().createRenderPass(render_pass_info), "failed to create render pass");
+    render_pass_ = vk_must(
+        context_->get_device().createRenderPass(render_pass_info), "failed to create render pass"
+    );
 }
 
 auto renderer::create_composite_pass() -> void {
@@ -1311,9 +1376,8 @@ auto renderer::create_composite_pass() -> void {
     pass_info.dependencyCount = 1;
     pass_info.pDependencies   = &dependency;
 
-    composite_pass_ = vk_must(
-        context_->get_device().createRenderPass(pass_info), "create composite render pass"
-    );
+    composite_pass_ =
+        vk_must(context_->get_device().createRenderPass(pass_info), "create composite render pass");
 }
 
 auto renderer::create_descriptor_set_layouts() -> void {
@@ -1321,14 +1385,18 @@ auto renderer::create_descriptor_set_layouts() -> void {
     ubo_layout_binding.binding         = 0;
     ubo_layout_binding.descriptorType  = vk::DescriptorType::eUniformBuffer;
     ubo_layout_binding.descriptorCount = 1;
-    ubo_layout_binding.stageFlags      = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
+    ubo_layout_binding.stageFlags =
+        vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
     ubo_layout_binding.pImmutableSamplers = nullptr;
 
     vk::DescriptorSetLayoutCreateInfo ubo_layout_info{};
     ubo_layout_info.bindingCount = 1;
     ubo_layout_info.pBindings    = &ubo_layout_binding;
 
-    uniform_descriptor_set_layout_ = vk_must(context_->get_device().createDescriptorSetLayout(ubo_layout_info), "failed to create uniform descriptor set layout");
+    uniform_descriptor_set_layout_ = vk_must(
+        context_->get_device().createDescriptorSetLayout(ubo_layout_info),
+        "failed to create uniform descriptor set layout"
+    );
 
     std::array<vk::DescriptorSetLayoutBinding, 3> storage_layout_bindings{};
     storage_layout_bindings[0].binding            = 0;
@@ -1353,7 +1421,10 @@ auto renderer::create_descriptor_set_layouts() -> void {
     storage_layout_info.bindingCount = static_cast<uint32>(storage_layout_bindings.size());
     storage_layout_info.pBindings    = storage_layout_bindings.data();
 
-    storage_descriptor_set_layout_ = vk_must(context_->get_device().createDescriptorSetLayout(storage_layout_info), "failed to create storage descriptor set layout");
+    storage_descriptor_set_layout_ = vk_must(
+        context_->get_device().createDescriptorSetLayout(storage_layout_info),
+        "failed to create storage descriptor set layout"
+    );
 
     vk::DescriptorSetLayoutBinding shadow_layout_binding{};
     shadow_layout_binding.binding            = 0;
@@ -1366,7 +1437,10 @@ auto renderer::create_descriptor_set_layouts() -> void {
     shadow_layout_info.bindingCount = 1;
     shadow_layout_info.pBindings    = &shadow_layout_binding;
 
-    shadow_descriptor_set_layout_ = vk_must(context_->get_device().createDescriptorSetLayout(shadow_layout_info), "failed to create shadow descriptor set layout");
+    shadow_descriptor_set_layout_ = vk_must(
+        context_->get_device().createDescriptorSetLayout(shadow_layout_info),
+        "failed to create shadow descriptor set layout"
+    );
 }
 
 auto renderer::create_graphics_pipeline() -> void {
@@ -1386,7 +1460,7 @@ auto renderer::create_graphics_pipeline() -> void {
     vertex_input_info.pVertexAttributeDescriptions = attribute_descriptions.data();
 
     vk::PipelineInputAssemblyStateCreateInfo input_assembly{};
-    input_assembly.topology = vk::PrimitiveTopology::eTriangleList;
+    input_assembly.topology               = vk::PrimitiveTopology::eTriangleList;
     input_assembly.primitiveRestartEnable = vk::False;
 
     vk::PipelineViewportStateCreateInfo viewport_state{};
@@ -1418,8 +1492,9 @@ auto renderer::create_graphics_pipeline() -> void {
     multisampling.rasterizationSamples = msaa_samples_;
 
     vk::PipelineColorBlendAttachmentState color_blend_attachment{};
-    color_blend_attachment.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+    color_blend_attachment.colorWriteMask = vk::ColorComponentFlagBits::eR |
+        vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB |
+        vk::ColorComponentFlagBits::eA;
     color_blend_attachment.blendEnable = vk::False;
 
     vk::PipelineColorBlendStateCreateInfo color_blending{};
@@ -1428,9 +1503,9 @@ auto renderer::create_graphics_pipeline() -> void {
     color_blending.pAttachments    = &color_blend_attachment;
 
     vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
-    depth_stencil.depthTestEnable  = vk::True;
-    depth_stencil.depthWriteEnable = vk::True;
-    depth_stencil.depthCompareOp   = vk::CompareOp::eGreater;
+    depth_stencil.depthTestEnable       = vk::True;
+    depth_stencil.depthWriteEnable      = vk::True;
+    depth_stencil.depthCompareOp        = vk::CompareOp::eGreater;
     depth_stencil.depthBoundsTestEnable = vk::False;
     depth_stencil.stencilTestEnable     = vk::False;
 
@@ -1455,7 +1530,10 @@ auto renderer::create_graphics_pipeline() -> void {
     pipeline_layout_info.pushConstantRangeCount = 1;
     pipeline_layout_info.pPushConstantRanges    = &world_push_range;
 
-    pipeline_layout_ = vk_must(context_->get_device().createPipelineLayout(pipeline_layout_info), "failed to create pipeline layout");
+    pipeline_layout_ = vk_must(
+        context_->get_device().createPipelineLayout(pipeline_layout_info),
+        "failed to create pipeline layout"
+    );
 
     vk::GraphicsPipelineCreateInfo pipeline_info{};
 
@@ -1474,13 +1552,17 @@ auto renderer::create_graphics_pipeline() -> void {
     pipeline_info.subpass             = 0;
     pipeline_info.basePipelineHandle  = nullptr;
 
-    graphics_pipeline_ =
-        vk_must(context_->get_device().createGraphicsPipeline(nullptr, pipeline_info), "create graphics pipeline");
+    graphics_pipeline_ = vk_must(
+        context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
+        "create graphics pipeline"
+    );
 
     // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
-    shader_stages[1]  = mark_fragment_shader_->get_stage_info();
-    marked_pipeline_ =
-        vk_must(context_->get_device().createGraphicsPipeline(nullptr, pipeline_info), "create marked pipeline");
+    shader_stages[1] = mark_fragment_shader_->get_stage_info();
+    marked_pipeline_ = vk_must(
+        context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
+        "create marked pipeline"
+    );
     shader_stages[1] = fragment_shader_->get_stage_info();
 
     // см. docs/architecture/render-diagnostics.md#приборы-кадра
@@ -1492,8 +1574,10 @@ auto renderer::create_graphics_pipeline() -> void {
     color_blend_attachment.dstAlphaBlendFactor = vk::BlendFactor::eOne;
     color_blend_attachment.alphaBlendOp        = vk::BlendOp::eAdd;
 
-    overdraw_pipeline_ =
-        vk_must(context_->get_device().createGraphicsPipeline(nullptr, pipeline_info), "create overdraw pipeline");
+    overdraw_pipeline_ = vk_must(
+        context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
+        "create overdraw pipeline"
+    );
 }
 auto renderer::create_wireframe_pipeline() -> void {
     vk::PipelineShaderStageCreateInfo shader_stages[] = {
@@ -1512,7 +1596,7 @@ auto renderer::create_wireframe_pipeline() -> void {
     vertex_input_info.pVertexAttributeDescriptions = attribute_descriptions.data();
 
     vk::PipelineInputAssemblyStateCreateInfo input_assembly{};
-    input_assembly.topology = vk::PrimitiveTopology::eTriangleList;
+    input_assembly.topology               = vk::PrimitiveTopology::eTriangleList;
     input_assembly.primitiveRestartEnable = vk::False;
 
     vk::PipelineViewportStateCreateInfo viewport_state{};
@@ -1544,8 +1628,9 @@ auto renderer::create_wireframe_pipeline() -> void {
     multisampling.rasterizationSamples = msaa_samples_;
 
     vk::PipelineColorBlendAttachmentState color_blend_attachment{};
-    color_blend_attachment.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+    color_blend_attachment.colorWriteMask = vk::ColorComponentFlagBits::eR |
+        vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB |
+        vk::ColorComponentFlagBits::eA;
     color_blend_attachment.blendEnable = vk::False;
 
     vk::PipelineColorBlendStateCreateInfo color_blending{};
@@ -1554,9 +1639,9 @@ auto renderer::create_wireframe_pipeline() -> void {
     color_blending.pAttachments    = &color_blend_attachment;
 
     vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
-    depth_stencil.depthTestEnable  = vk::True;
-    depth_stencil.depthWriteEnable = vk::True;
-    depth_stencil.depthCompareOp   = vk::CompareOp::eGreater;
+    depth_stencil.depthTestEnable       = vk::True;
+    depth_stencil.depthWriteEnable      = vk::True;
+    depth_stencil.depthCompareOp        = vk::CompareOp::eGreater;
     depth_stencil.depthBoundsTestEnable = vk::False;
     depth_stencil.stencilTestEnable     = vk::False;
 
@@ -1576,8 +1661,10 @@ auto renderer::create_wireframe_pipeline() -> void {
     pipeline_info.subpass             = 0;
     pipeline_info.basePipelineHandle  = nullptr;
 
-    wireframe_pipeline_ =
-        vk_must(context_->get_device().createGraphicsPipeline(nullptr, pipeline_info), "create wireframe pipeline");
+    wireframe_pipeline_ = vk_must(
+        context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
+        "create wireframe pipeline"
+    );
 }
 
 auto renderer::create_debug_pipeline() -> void {
@@ -1597,7 +1684,7 @@ auto renderer::create_debug_pipeline() -> void {
     vertex_input_info.pVertexAttributeDescriptions = attribute_descriptions.data();
 
     vk::PipelineInputAssemblyStateCreateInfo input_assembly{};
-    input_assembly.topology = vk::PrimitiveTopology::eLineList;
+    input_assembly.topology               = vk::PrimitiveTopology::eLineList;
     input_assembly.primitiveRestartEnable = vk::False;
 
     vk::PipelineViewportStateCreateInfo viewport_state{};
@@ -1639,15 +1726,14 @@ auto renderer::create_debug_pipeline() -> void {
     color_blending.pAttachments    = &color_blend_attachment;
 
     vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
-    depth_stencil.depthTestEnable  = vk::True;
-    depth_stencil.depthWriteEnable = vk::False;
-    depth_stencil.depthCompareOp   = vk::CompareOp::eGreater;
+    depth_stencil.depthTestEnable       = vk::True;
+    depth_stencil.depthWriteEnable      = vk::False;
+    depth_stencil.depthCompareOp        = vk::CompareOp::eGreater;
     depth_stencil.depthBoundsTestEnable = vk::False;
     depth_stencil.stencilTestEnable     = vk::False;
 
-
     vk::PipelineLayoutCreateInfo pipeline_layout_info{};
-    pipeline_layout_info.setLayoutCount         = 1;
+    pipeline_layout_info.setLayoutCount = 1;
     vk::PushConstantRange tonemap_range{};
     tonemap_range.offset     = 0;
     tonemap_range.size       = sizeof(vec4f);
@@ -1657,7 +1743,10 @@ auto renderer::create_debug_pipeline() -> void {
     pipeline_layout_info.pushConstantRangeCount = 1;
     pipeline_layout_info.pPushConstantRanges    = &tonemap_range;
 
-    debug_pipeline_layout_ = vk_must(context_->get_device().createPipelineLayout(pipeline_layout_info), "failed to create debug pipeline layout");
+    debug_pipeline_layout_ = vk_must(
+        context_->get_device().createPipelineLayout(pipeline_layout_info),
+        "failed to create debug pipeline layout"
+    );
 
     vk::GraphicsPipelineCreateInfo pipeline_info{};
     pipeline_info.stageCount          = 2;
@@ -1675,8 +1764,10 @@ auto renderer::create_debug_pipeline() -> void {
     pipeline_info.subpass             = 1;
     pipeline_info.basePipelineHandle  = nullptr;
 
-    debug_pipeline_ =
-        vk_must(context_->get_device().createGraphicsPipeline(nullptr, pipeline_info), "create debug pipeline");
+    debug_pipeline_ = vk_must(
+        context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
+        "create debug pipeline"
+    );
 
     input_assembly.topology = vk::PrimitiveTopology::eTriangleList;
     rasterizer.cullMode     = vk::CullModeFlagBits::eNone;
@@ -1728,7 +1819,10 @@ auto renderer::create_framebuffers() -> void {
         framebuffer_info.height          = swapchain_extent_.height;
         framebuffer_info.layers          = 1;
 
-        framebuffers_[i] = vk_must(context_->get_device().createFramebuffer(framebuffer_info), "failed to create framebuffer");
+        framebuffers_[i] = vk_must(
+            context_->get_device().createFramebuffer(framebuffer_info),
+            "failed to create framebuffer"
+        );
     }
 }
 
@@ -1740,8 +1834,9 @@ auto renderer::create_command_buffers() -> void {
     alloc_info.level              = vk::CommandBufferLevel::ePrimary;
     alloc_info.commandBufferCount = static_cast<uint32>(command_buffers_.size());
 
-    command_buffers_ =
-        vk_must(context_->get_device().allocateCommandBuffers(alloc_info), "allocate command buffers");
+    command_buffers_ = vk_must(
+        context_->get_device().allocateCommandBuffers(alloc_info), "allocate command buffers"
+    );
 }
 
 auto renderer::create_sync_objects() -> void {
@@ -1755,15 +1850,24 @@ auto renderer::create_sync_objects() -> void {
     fence_info.flags = vk::FenceCreateFlagBits::eSignaled;
 
     for (std::size_t i = 0; i < frames_in_flight; i++) {
-        image_available_semaphores_[i] = vk_must(context_->get_device().createSemaphore(semaphore_info), "failed to create synchronization objects for a frame");
+        image_available_semaphores_[i] = vk_must(
+            context_->get_device().createSemaphore(semaphore_info),
+            "failed to create synchronization objects for a frame"
+        );
     }
 
     for (std::size_t i = 0; i < swapchain_images_.size(); i++) {
-        render_finished_semaphores_[i] = vk_must(context_->get_device().createSemaphore(semaphore_info), "failed to create synchronization objects for a frame");
+        render_finished_semaphores_[i] = vk_must(
+            context_->get_device().createSemaphore(semaphore_info),
+            "failed to create synchronization objects for a frame"
+        );
     }
 
     for (std::size_t i = 0; i < frames_in_flight; i++) {
-        in_flight_fences_[i] = vk_must(context_->get_device().createFence(fence_info), "failed to create synchronization objects for a frame");
+        in_flight_fences_[i] = vk_must(
+            context_->get_device().createFence(fence_info),
+            "failed to create synchronization objects for a frame"
+        );
     }
 }
 
@@ -1782,8 +1886,7 @@ auto renderer::create_descriptor_pool() -> void {
 
     std::array pool_sizes = {
         vk::DescriptorPoolSize{
-            vk::DescriptorType::eUniformBuffer,
-            static_cast<uint32>(frames_in_flight * 10)
+            vk::DescriptorType::eUniformBuffer, static_cast<uint32>(frames_in_flight * 10)
         },
         vk::DescriptorPoolSize{vk::DescriptorType::eStorageBuffer, STORAGE_BUFFER_COUNT},
         vk::DescriptorPoolSize{
@@ -1804,7 +1907,9 @@ auto renderer::create_descriptor_pool() -> void {
     pool_info.pPoolSizes    = pool_sizes.data();
     pool_info.maxSets       = MAX_DESCRIPTOR_SETS;
 
-    descriptor_pool_ = vk_must(context_->get_device().createDescriptorPool(pool_info), "failed to create descriptor pool");
+    descriptor_pool_ = vk_must(
+        context_->get_device().createDescriptorPool(pool_info), "failed to create descriptor pool"
+    );
 }
 
 auto renderer::create_descriptor_sets() -> void {
@@ -1814,8 +1919,9 @@ auto renderer::create_descriptor_sets() -> void {
     alloc_info.descriptorSetCount = static_cast<uint32>(frames_in_flight);
     alloc_info.pSetLayouts        = layouts.data();
 
-    descriptor_sets_ =
-        vk_must(context_->get_device().allocateDescriptorSets(alloc_info), "allocate descriptor sets");
+    descriptor_sets_ = vk_must(
+        context_->get_device().allocateDescriptorSets(alloc_info), "allocate descriptor sets"
+    );
 
     for (std::size_t i = 0; i < frames_in_flight; i++) {
         vk::DescriptorBufferInfo ubo_buffer_info{};
@@ -1846,7 +1952,8 @@ auto renderer::init_imgui() -> void {
 
     constexpr bool install_callbacks = true;
     ImGui_ImplGlfw_InitForVulkan(
-        static_cast<GLFWwindow*>(window_->native_handle()), install_callbacks);
+        static_cast<GLFWwindow*>(window_->native_handle()), install_callbacks
+    );
 
     ImGui_ImplVulkan_InitInfo init_info = {};
     init_info.ApiVersion                = VK_API_VERSION_1_2;
@@ -1870,8 +1977,7 @@ auto renderer::init_imgui() -> void {
     }
 }
 
-auto renderer::setup_imgui_style() -> void {
-}
+auto renderer::setup_imgui_style() -> void {}
 
 auto renderer::create_imgui_descriptor_pool() -> void {
     std::array pool_sizes = {
@@ -1894,7 +2000,10 @@ auto renderer::create_imgui_descriptor_pool() -> void {
     pool_info.pPoolSizes    = pool_sizes.data();
     pool_info.maxSets       = 1000;
 
-    imgui_descriptor_pool_ = vk_must(context_->get_device().createDescriptorPool(pool_info), "failed to create imgui descriptor pool");
+    imgui_descriptor_pool_ = vk_must(
+        context_->get_device().createDescriptorPool(pool_info),
+        "failed to create imgui descriptor pool"
+    );
 }
 
 auto renderer::cleanup_imgui() -> void {
@@ -2087,8 +2196,7 @@ auto renderer::recreate_swapchain() -> void {
 auto renderer::render_world_pass(
     world_type& world, const camera& camera
 ) -> void {
-    stats_.timing.world_pass_uniform_ms =
-        measure_ms([&] { update_uniform_buffer(world, camera); });
+    stats_.timing.world_pass_uniform_ms = measure_ms([&] { update_uniform_buffer(world, camera); });
 
     vk::RenderPassBeginInfo render_pass_info{};
     render_pass_info.renderPass        = render_pass_;
@@ -2099,9 +2207,9 @@ auto renderer::render_world_pass(
     const vec3f sky = scene_from_display(
         vec3f{clear_color_.x, clear_color_.y, clear_color_.z}, tonemap_settings_
     );
-    const vec4f scene_clear = debug_view_ == debug_view::overdraw
-                                  ? vec4f{0.0f, 0.0f, 0.0f, 0.0f}
-                                  : vec4f{sky.x, sky.y, sky.z, 0.0f};
+    const vec4f scene_clear = debug_view_ == debug_view::overdraw ?
+        vec4f{0.0f, 0.0f, 0.0f, 0.0f} :
+        vec4f{sky.x, sky.y, sky.z, 0.0f};
 
     vk::ClearValue clear_values[2]{};
     memcpy(&clear_values[0].color, &scene_clear, sizeof(vec4f));
@@ -2110,7 +2218,9 @@ auto renderer::render_world_pass(
     render_pass_info.clearValueCount = 2;
     render_pass_info.pClearValues    = clear_values;
 
-    command_buffers_[current_frame_].beginRenderPass(render_pass_info, vk::SubpassContents::eInline);
+    command_buffers_[current_frame_].beginRenderPass(
+        render_pass_info, vk::SubpassContents::eInline
+    );
 
     cover_swapchain_();
 
@@ -2176,7 +2286,9 @@ auto renderer::render_post_() -> void {
 
     gpu_timer_->begin(cmd, gpu_stage::composite);
     post_process_->draw_composite(
-        cmd, tonemap_settings_, bloom_settings_,
+        cmd,
+        tonemap_settings_,
+        bloom_settings_,
         debug_view_ == debug_view::overdraw ? overdraw_view_full_scale : 0.0f
     );
     gpu_timer_->end(cmd, gpu_stage::composite);
@@ -2207,11 +2319,12 @@ auto renderer::render_world(
 
     const bool counts_overdraw = debug_view_ == debug_view::overdraw;
 
-    vk::Pipeline current_pipeline =
-        counts_overdraw ? overdraw_pipeline_
-                        : ((current_render_mode_ == render_mode::lit) ? graphics_pipeline_
-                                                                      : wireframe_pipeline_);
-    command_buffers_[current_frame_].bindPipeline(vk::PipelineBindPoint::eGraphics, current_pipeline);
+    vk::Pipeline current_pipeline = counts_overdraw ?
+        overdraw_pipeline_ :
+        ((current_render_mode_ == render_mode::lit) ? graphics_pipeline_ : wireframe_pipeline_);
+    command_buffers_[current_frame_].bindPipeline(
+        vk::PipelineBindPoint::eGraphics, current_pipeline
+    );
 
     const world_push_constant_data world_push{.wind = wind_push_(), .grid = grid_push_()};
     command_buffers_[current_frame_].pushConstants<world_push_constant_data>(
@@ -2226,32 +2339,32 @@ auto renderer::render_world(
         nullptr
     );
 
-    command_buffers_[current_frame_].bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
+    command_buffers_[current_frame_].bindDescriptorSets(
+        vk::PipelineBindPoint::eGraphics,
         pipeline_layout_,
         2,
         1,
         &shadow_map_descriptor_sets_[current_frame_],
         0,
-        nullptr);
+        nullptr
+    );
 
     vk::DescriptorSet point_lights_descriptor_set =
         light_buffer_->get_descriptor_set(current_frame_);
-    command_buffers_[current_frame_].bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
+    command_buffers_[current_frame_].bindDescriptorSets(
+        vk::PipelineBindPoint::eGraphics,
         pipeline_layout_,
         3,
         1,
         &point_lights_descriptor_set,
         0,
-        nullptr);
+        nullptr
+    );
 
     vk::DescriptorSet palette_ds = palette_buffer_->get_descriptor_set();
-    command_buffers_[current_frame_].bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
-        pipeline_layout_,
-        4,
-        1,
-        &palette_ds,
-        0,
-        nullptr);
+    command_buffers_[current_frame_].bindDescriptorSets(
+        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 4, 1, &palette_ds, 0, nullptr
+    );
 
     const vk::DescriptorSet occupancy_ds = occupancy_->get_descriptor_set(current_frame_);
     command_buffers_[current_frame_].bindDescriptorSets(
@@ -2277,24 +2390,28 @@ auto renderer::render_world(
 
             if (!index_bound) {
                 command_buffers_[current_frame_].bindIndexBuffer(
-                    combined_buffer_pool_->get_index_buffer(), 0, vk::IndexType::eUint32);
+                    combined_buffer_pool_->get_index_buffer(), 0, vk::IndexType::eUint32
+                );
                 index_bound = true;
             }
 
             vk::Buffer instance_index_buffer = buffer->get_instance_index_buffer();
 
             vk::DescriptorSet buffer_descriptor_set = buffer->get_descriptor_set(current_frame_);
-            command_buffers_[current_frame_].bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
+            command_buffers_[current_frame_].bindDescriptorSets(
+                vk::PipelineBindPoint::eGraphics,
                 pipeline_layout_,
                 1,
                 1,
                 &buffer_descriptor_set,
                 0,
-                nullptr);
+                nullptr
+            );
 
             constexpr vk::DeviceSize instance_offset = 0;
             command_buffers_[current_frame_].bindVertexBuffers(
-                0, instance_index_buffer, instance_offset);
+                0, instance_index_buffer, instance_offset
+            );
 
             command_buffers_[current_frame_].drawIndexedIndirectCount(
                 buffer->get_culled_indirect_buffer(),
@@ -2302,7 +2419,8 @@ auto renderer::render_world(
                 buffer->get_count_buffer(),
                 ring * sizeof(uint32),
                 max_draws,
-                sizeof(draw_command));
+                sizeof(draw_command)
+            );
             draw_call_count_++;
         }
     }
@@ -2323,7 +2441,10 @@ auto renderer::render_world(
             const vk::DescriptorSet buffer_descriptor_set =
                 buffer->get_descriptor_set(current_frame_);
             command_buffers_[current_frame_].bindDescriptorSets(
-                vk::PipelineBindPoint::eGraphics, pipeline_layout_, 1, buffer_descriptor_set,
+                vk::PipelineBindPoint::eGraphics,
+                pipeline_layout_,
+                1,
+                buffer_descriptor_set,
                 nullptr
             );
             command_buffers_[current_frame_].bindVertexBuffers(
@@ -2334,7 +2455,8 @@ auto renderer::render_world(
                 vk::DeviceSize{combined_buffer::cull_hidden_region} * max_draws *
                     sizeof(draw_command),
                 buffer->get_count_buffer(),
-                combined_buffer::cull_hidden_region * sizeof(uint32), max_draws,
+                combined_buffer::cull_hidden_region * sizeof(uint32),
+                max_draws,
                 sizeof(draw_command)
             );
             draw_call_count_++;
@@ -2344,12 +2466,13 @@ auto renderer::render_world(
 
     if (current_render_mode_ == render_mode::lit && !counts_overdraw) {
         grass_->draw(
-            command_buffers_[current_frame_], current_frame_,
+            command_buffers_[current_frame_],
+            current_frame_,
             lit_pass_sets{
-                .uniform = descriptor_sets_[current_frame_],
-                .shadow  = shadow_map_descriptor_sets_[current_frame_],
-                .lights  = point_lights_descriptor_set,
-                .palette   = palette_ds,
+                .uniform     = descriptor_sets_[current_frame_],
+                .shadow      = shadow_map_descriptor_sets_[current_frame_],
+                .lights      = point_lights_descriptor_set,
+                .palette     = palette_ds,
                 .occupancy   = occupancy_ds,
                 .light_cache = light_cache_ds,
             }
@@ -2357,7 +2480,8 @@ auto renderer::render_world(
         draw_call_count_ += grass_->get_stats().draws != 0 ? 1U : 0U;
 
         particles_->draw(
-            command_buffers_[current_frame_], current_frame_,
+            command_buffers_[current_frame_],
+            current_frame_,
             lit_pass_sets{
                 .uniform     = descriptor_sets_[current_frame_],
                 .shadow      = shadow_map_descriptor_sets_[current_frame_],
@@ -2386,12 +2510,11 @@ auto renderer::update_uniform_buffer(
 
     const auto& light_space_matrices = shadow_map_->get_light_space_matrices();
     const auto& cascade_splits       = shadow_map_->get_cascade_splits();
-    const auto& texels   = shadow_map_->get_cascade_texel_sizes();
-    const auto& shadows  = shadow_map_->get_settings();
+    const auto& texels               = shadow_map_->get_cascade_texel_sizes();
+    const auto& shadows              = shadow_map_->get_settings();
 
-    ubo.directional_light.shadow_filter = vec4f{
-        shadows.filter_texels, shadows.normal_bias, shadows.slope_bias, 0.0f
-    };
+    ubo.directional_light.shadow_filter =
+        vec4f{shadows.filter_texels, shadows.normal_bias, shadows.slope_bias, 0.0f};
 
     for (uint32 i = 0; i < shadow_map::cascade_count; ++i) {
         ubo.directional_light.light_space_matrices[i] = light_space_matrices[i];
@@ -2403,7 +2526,7 @@ auto renderer::update_uniform_buffer(
     ubo.directional_light.wrap      = directional_light_settings_.wrap;
 
     const float32 ambient_strength = ambient_settings_.strength;
-    ubo.ambient_sky = vec4f{
+    ubo.ambient_sky                = vec4f{
         ambient_settings_.sky.x * ambient_strength,
         ambient_settings_.sky.y * ambient_strength,
         ambient_settings_.sky.z * ambient_strength,
@@ -2423,19 +2546,18 @@ auto renderer::update_uniform_buffer(
         .convex_curve    = ambient_settings_.convex_curve,
     };
 
-    ubo.cave_ambient = vec4f{
-        ambient_settings_.cave.x, ambient_settings_.cave.y, ambient_settings_.cave.z, 0.0f
-    };
+    ubo.cave_ambient =
+        vec4f{ambient_settings_.cave.x, ambient_settings_.cave.y, ambient_settings_.cave.z, 0.0f};
 
-    ubo.sky_params =
-        vec4f{ambient_settings_.sky_curve, ambient_settings_.sun_curve, 0.0f, 0.0f};
+    ubo.sky_params = vec4f{ambient_settings_.sky_curve, ambient_settings_.sun_curve, 0.0f, 0.0f};
 
     // см. docs/architecture/lighting.md#свет
     ubo.lamp_params = vec4f{
-        std::max({
-            block_light_settings_.color.x, block_light_settings_.color.y,
-            block_light_settings_.color.z
-        }) * block_light_settings_.intensity,
+        std::max(
+            {block_light_settings_.color.x,
+             block_light_settings_.color.y,
+             block_light_settings_.color.z}
+        ) * block_light_settings_.intensity,
         block_light_settings_.tint_saturation,
         0.0f,
         block_light_settings_.curve,
@@ -2447,14 +2569,11 @@ auto renderer::update_uniform_buffer(
 
     ubo.debug_view = static_cast<uint32>(debug_view_);
 
-
     ubo.point_lights_count = light_buffer_->get_lights_count();
     ubo.blob_strength      = blob_strength_;
-    ubo.blob_dims          = vec4<uint32>{
-        cluster_settings_.blob_cap, blob_buffer_->get_count(), 0, 0
-    };
+    ubo.blob_dims = vec4<uint32>{cluster_settings_.blob_cap, blob_buffer_->get_count(), 0, 0};
 
-    const spatial::cluster_grid grid = get_cluster_grid(camera);
+    const gfx::cluster_grid grid = get_cluster_grid(camera);
 
     ubo.clusters = cluster_data{
         .z_scale   = grid.z_scale(),
@@ -2467,14 +2586,15 @@ auto renderer::update_uniform_buffer(
         .enabled   = cluster_settings_.enabled ? 1u : 0u,
     };
 
-    ubo.fog.color         = scene_from_display(fog_settings_.color, tonemap_settings_);
+    ubo.fog.color = scene_from_display(fog_settings_.color, tonemap_settings_);
 
     const vec4f voxel_grid = grid_push_();
     const vec3f eye        = camera.get_position();
     const vec3i base_chunk = occupancy_->centre_chunk();
 
     ubo.occupancy_eye = vec4f{
-        (eye.x - voxel_grid.x) * voxel_grid.w, (eye.y - voxel_grid.y) * voxel_grid.w,
+        (eye.x - voxel_grid.x) * voxel_grid.w,
+        (eye.y - voxel_grid.y) * voxel_grid.w,
         (eye.z - voxel_grid.z) * voxel_grid.w,
         0.0f,
     };
@@ -2499,7 +2619,9 @@ auto renderer::render_debug_primitives() -> void {
 
     update_debug_vertex_buffer();
 
-    command_buffers_[current_frame_].bindPipeline(vk::PipelineBindPoint::eGraphics, debug_pipeline_);
+    command_buffers_[current_frame_].bindPipeline(
+        vk::PipelineBindPoint::eGraphics, debug_pipeline_
+    );
     command_buffers_[current_frame_].pushConstants<vec4f>(
         debug_pipeline_layout_, vk::ShaderStageFlagBits::eFragment, 0, tonemap_push_()
     );
@@ -2516,10 +2638,9 @@ auto renderer::render_debug_primitives() -> void {
     constexpr vk::DeviceSize offset = 0;
     command_buffers_[current_frame_].bindVertexBuffers(0, vertex_buffer, offset);
 
-    command_buffers_[current_frame_].draw(static_cast<uint32>(debug_primitives_.get_vertices().size()),
-        1,
-        0,
-        0);
+    command_buffers_[current_frame_].draw(
+        static_cast<uint32>(debug_primitives_.get_vertices().size()), 1, 0, 0
+    );
 }
 
 auto renderer::update_debug_vertex_buffer() -> void {
@@ -2549,7 +2670,10 @@ auto renderer::render_debug_solids() -> void {
         debug_pipeline_layout_, vk::ShaderStageFlagBits::eFragment, 0, tonemap_push_()
     );
     cmd.bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics, debug_pipeline_layout_, 0, descriptor_sets_[current_frame_],
+        vk::PipelineBindPoint::eGraphics,
+        debug_pipeline_layout_,
+        0,
+        descriptor_sets_[current_frame_],
         nullptr
     );
 
@@ -2587,13 +2711,13 @@ auto renderer::get_shadow_map_texture_id(
         std::array<vk::DescriptorSet, shadow_map::cascade_count> sets{};
         std::array<vk::ImageView, shadow_map::cascade_count> views{};
         vk::Sampler sampler = nullptr;
-        bool valid        = false;
+        bool valid          = false;
     };
 
     static Cache cache;
 
     vk::Sampler current_sampler = shadow_map_->get_debug_sampler();
-    bool need_rebuild         = !cache.valid || cache.sampler != current_sampler;
+    bool need_rebuild           = !cache.valid || cache.sampler != current_sampler;
 
     for (uint32 i = 0; i < shadow_map::cascade_count; ++i) {
         vk::ImageView v = shadow_map_->get_image_view(i);
@@ -2631,7 +2755,9 @@ auto renderer::find_depth_format() -> vk::Format {
 }
 
 auto renderer::find_supported_format(
-    const std::vector<vk::Format>& candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features
+    const std::vector<vk::Format>& candidates,
+    vk::ImageTiling tiling,
+    vk::FormatFeatureFlags features
 ) -> vk::Format {
     for (vk::Format format : candidates) {
         const vk::FormatProperties props =
@@ -2681,11 +2807,11 @@ auto renderer::create_image(
     alloc_info.allocationSize  = mem_requirements.size;
     alloc_info.memoryTypeIndex = find_memory_type(mem_requirements.memoryTypeBits, properties);
 
-    image_memory = vk_must(context_->get_device().allocateMemory(alloc_info), "failed to allocate image memory");
-
-    vk_must(
-        context_->get_device().bindImageMemory(image, image_memory, 0), "bind image memory"
+    image_memory = vk_must(
+        context_->get_device().allocateMemory(alloc_info), "failed to allocate image memory"
     );
+
+    vk_must(context_->get_device().bindImageMemory(image, image_memory, 0), "bind image memory");
 }
 
 auto renderer::create_image_view(
@@ -2702,7 +2828,8 @@ auto renderer::create_image_view(
     view_info.subresourceRange.layerCount     = 1;
 
     vk::ImageView image_view;
-    image_view = vk_must(context_->get_device().createImageView(view_info), "failed to create image view");
+    image_view =
+        vk_must(context_->get_device().createImageView(view_info), "failed to create image view");
 
     return image_view;
 }
@@ -2791,7 +2918,10 @@ auto renderer::create_palette_descriptor_set_layout() -> void {
     palette_layout_info.bindingCount = static_cast<uint32>(palette_layout_bindings.size());
     palette_layout_info.pBindings    = palette_layout_bindings.data();
 
-    palette_descriptor_set_layout_ = vk_must(context_->get_device().createDescriptorSetLayout(palette_layout_info), "failed to create palette descriptor set layout");
+    palette_descriptor_set_layout_ = vk_must(
+        context_->get_device().createDescriptorSetLayout(palette_layout_info),
+        "failed to create palette descriptor set layout"
+    );
 }
 
 auto renderer::cleanup_palette_resources() -> void {
@@ -2813,8 +2943,7 @@ auto renderer::create_point_lights_descriptor_set_layout() -> void {
             .binding         = i,
             .descriptorType  = vk::DescriptorType::eStorageBuffer,
             .descriptorCount = 1,
-            .stageFlags =
-                vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute,
+            .stageFlags = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute,
         };
     }
 
@@ -2854,8 +2983,9 @@ auto renderer::create_shadow_descriptor_sets() -> void {
     alloc_info.descriptorSetCount = static_cast<uint32>(frames_in_flight);
     alloc_info.pSetLayouts        = layouts.data();
 
-    shadow_descriptor_sets_ =
-        vk_must(context_->get_device().allocateDescriptorSets(alloc_info), "allocate shadow descriptor sets");
+    shadow_descriptor_sets_ = vk_must(
+        context_->get_device().allocateDescriptorSets(alloc_info), "allocate shadow descriptor sets"
+    );
 
     for (std::size_t i = 0; i < frames_in_flight; i++) {
         vk::DescriptorBufferInfo ubo_buffer_info{};
@@ -2882,8 +3012,10 @@ auto renderer::create_shadow_map_descriptor_sets() -> void {
     alloc_info.descriptorSetCount = static_cast<uint32>(frames_in_flight);
     alloc_info.pSetLayouts        = layouts.data();
 
-    shadow_map_descriptor_sets_ =
-        vk_must(context_->get_device().allocateDescriptorSets(alloc_info), "allocate shadow map descriptor sets");
+    shadow_map_descriptor_sets_ = vk_must(
+        context_->get_device().allocateDescriptorSets(alloc_info),
+        "allocate shadow map descriptor sets"
+    );
 
     for (std::size_t i = 0; i < frames_in_flight; i++) {
         vk::DescriptorImageInfo image_info{};
@@ -2920,7 +3052,7 @@ auto renderer::create_shadow_pipeline() -> void {
     vertex_input_info.pVertexAttributeDescriptions = attribute_descriptions.data();
 
     vk::PipelineInputAssemblyStateCreateInfo input_assembly{};
-    input_assembly.topology = vk::PrimitiveTopology::eTriangleList;
+    input_assembly.topology               = vk::PrimitiveTopology::eTriangleList;
     input_assembly.primitiveRestartEnable = vk::False;
 
     vk::PipelineViewportStateCreateInfo viewport_state{};
@@ -2960,9 +3092,9 @@ auto renderer::create_shadow_pipeline() -> void {
     color_blending.pAttachments    = nullptr;
 
     vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
-    depth_stencil.depthTestEnable  = vk::True;
-    depth_stencil.depthWriteEnable = vk::True;
-    depth_stencil.depthCompareOp   = vk::CompareOp::eLess;
+    depth_stencil.depthTestEnable       = vk::True;
+    depth_stencil.depthWriteEnable      = vk::True;
+    depth_stencil.depthCompareOp        = vk::CompareOp::eLess;
     depth_stencil.depthBoundsTestEnable = vk::False;
     depth_stencil.stencilTestEnable     = vk::False;
 
@@ -2976,13 +3108,15 @@ auto renderer::create_shadow_pipeline() -> void {
     };
 
     vk::PipelineLayoutCreateInfo pipeline_layout_info{};
-    pipeline_layout_info.setLayoutCount =
-        static_cast<uint32>(shadow_descriptor_set_layouts.size());
-    pipeline_layout_info.pSetLayouts            = shadow_descriptor_set_layouts.data();
+    pipeline_layout_info.setLayoutCount = static_cast<uint32>(shadow_descriptor_set_layouts.size());
+    pipeline_layout_info.pSetLayouts    = shadow_descriptor_set_layouts.data();
     pipeline_layout_info.pushConstantRangeCount = 1;
     pipeline_layout_info.pPushConstantRanges    = &push_constant_range;
 
-    shadow_pipeline_layout_ = vk_must(context_->get_device().createPipelineLayout(pipeline_layout_info), "failed to create shadow pipeline layout");
+    shadow_pipeline_layout_ = vk_must(
+        context_->get_device().createPipelineLayout(pipeline_layout_info),
+        "failed to create shadow pipeline layout"
+    );
 
     vk::GraphicsPipelineCreateInfo pipeline_info{};
 
@@ -3001,8 +3135,10 @@ auto renderer::create_shadow_pipeline() -> void {
     pipeline_info.subpass             = 0;
     pipeline_info.basePipelineHandle  = nullptr;
 
-    shadow_pipeline_ =
-        vk_must(context_->get_device().createGraphicsPipeline(nullptr, pipeline_info), "create shadow pipeline");
+    shadow_pipeline_ = vk_must(
+        context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
+        "create shadow pipeline"
+    );
 }
 
 auto renderer::update_shadow_uniform_buffer() const -> void {
@@ -3019,25 +3155,23 @@ auto renderer::render_shadow_pass(
 ) -> void {
     update_shadow_uniform_buffer();
 
-    stats_.timing.shadow_cascades_drawn =
-        static_cast<float32>(shadow_map_->get_pending_count());
+    stats_.timing.shadow_cascades_drawn = static_cast<float32>(shadow_map_->get_pending_count());
 
     for (uint32 cascade_index = 0; cascade_index < shadow_map::cascade_count; ++cascade_index) {
         if (!shadow_map_->is_cascade_pending(cascade_index)) {
             continue;
         }
 
-        const auto cascade_stage =
-            static_cast<gpu_stage>(static_cast<uint32>(gpu_stage::shadow_cascade_0) + cascade_index);
+        const auto cascade_stage = static_cast<gpu_stage>(
+            static_cast<uint32>(gpu_stage::shadow_cascade_0) + cascade_index
+        );
         gpu_timer_->begin(command_buffers_[current_frame_], cascade_stage);
 
         vk::RenderPassBeginInfo render_pass_info{};
         render_pass_info.renderPass        = shadow_map_->get_render_pass();
         render_pass_info.framebuffer       = shadow_map_->get_framebuffer(cascade_index);
         render_pass_info.renderArea.offset = {0, 0};
-        render_pass_info.renderArea.extent = {
-            shadow_map_->get_size(), shadow_map_->get_size()
-        };
+        render_pass_info.renderArea.extent = {shadow_map_->get_size(), shadow_map_->get_size()};
 
         vk::ClearValue clear_value{};
         clear_value.depthStencil = {1.0f, 0};
@@ -3045,7 +3179,9 @@ auto renderer::render_shadow_pass(
         render_pass_info.clearValueCount = 1;
         render_pass_info.pClearValues    = &clear_value;
 
-        command_buffers_[current_frame_].beginRenderPass(render_pass_info, vk::SubpassContents::eInline);
+        command_buffers_[current_frame_].beginRenderPass(
+            render_pass_info, vk::SubpassContents::eInline
+        );
 
         vk::Viewport viewport{};
         viewport.x        = 0.0f;
@@ -3061,22 +3197,25 @@ auto renderer::render_shadow_pass(
         scissor.extent = {shadow_map_->get_size(), shadow_map_->get_size()};
         command_buffers_[current_frame_].setScissor(0, scissor);
 
-        command_buffers_[current_frame_].bindPipeline(vk::PipelineBindPoint::eGraphics,
-            shadow_pipeline_);
+        command_buffers_[current_frame_].bindPipeline(
+            vk::PipelineBindPoint::eGraphics, shadow_pipeline_
+        );
 
         command_buffers_[current_frame_].bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics,
-        shadow_pipeline_layout_,
-        0,
-        shadow_descriptor_sets_[current_frame_],
-        nullptr
-    );
+            vk::PipelineBindPoint::eGraphics,
+            shadow_pipeline_layout_,
+            0,
+            shadow_descriptor_sets_[current_frame_],
+            nullptr
+        );
 
         shadow_push_constant_data push_constants{
             .wind          = wind_push_(),
             .cascade_index = cascade_index,
         };
-        command_buffers_[current_frame_].pushConstants<shadow_push_constant_data>(shadow_pipeline_layout_, vk::ShaderStageFlagBits::eVertex, 0, push_constants);
+        command_buffers_[current_frame_].pushConstants<shadow_push_constant_data>(
+            shadow_pipeline_layout_, vk::ShaderStageFlagBits::eVertex, 0, push_constants
+        );
 
         const auto& buffers = combined_buffer_pool_->get_buffers();
         for (const auto& buffer : buffers) {
@@ -3087,29 +3226,35 @@ auto renderer::render_shadow_pass(
             vk::Buffer instance_index_buffer = buffer->get_instance_index_buffer();
 
             vk::DescriptorSet buffer_descriptor_set = buffer->get_descriptor_set(current_frame_);
-            command_buffers_[current_frame_].bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
+            command_buffers_[current_frame_].bindDescriptorSets(
+                vk::PipelineBindPoint::eGraphics,
                 shadow_pipeline_layout_,
                 1,
                 1,
                 &buffer_descriptor_set,
                 0,
-                nullptr);
+                nullptr
+            );
 
             constexpr vk::DeviceSize instance_offset = 0;
             command_buffers_[current_frame_].bindVertexBuffers(
-                0, instance_index_buffer, instance_offset);
+                0, instance_index_buffer, instance_offset
+            );
             command_buffers_[current_frame_].bindIndexBuffer(
-                combined_buffer_pool_->get_index_buffer(), 0, vk::IndexType::eUint32);
+                combined_buffer_pool_->get_index_buffer(), 0, vk::IndexType::eUint32
+            );
 
             const uint32 max_draws  = buffer->get_draw_command_count();
             const uint32 pass_index = combined_buffer::cull_ring_count + cascade_index;
             if (max_draws > 0) {
-                command_buffers_[current_frame_].drawIndexedIndirectCount(buffer->get_culled_indirect_buffer(),
+                command_buffers_[current_frame_].drawIndexedIndirectCount(
+                    buffer->get_culled_indirect_buffer(),
                     static_cast<vk::DeviceSize>(pass_index) * max_draws * sizeof(draw_command),
                     buffer->get_count_buffer(),
                     pass_index * sizeof(uint32),
                     max_draws,
-                    sizeof(draw_command));
+                    sizeof(draw_command)
+                );
             }
         }
 

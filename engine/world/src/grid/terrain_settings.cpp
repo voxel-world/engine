@@ -358,13 +358,16 @@ auto parse_terrain_settings(
 auto load_terrain_settings(
     const std::filesystem::path& file, const voxel_registry& voxels, terrain_params base
 ) -> std::expected<terrain_params, std::string> {
-    const auto text = read_text_file(file);
+    const auto text = vw::fs::read_text(file);
     if (!text) {
-        return std::unexpected{std::format("cannot open {}", file.generic_string())};
+        return std::unexpected{vw::fs::describe(text.error())};
     }
     auto params = parse_terrain_settings(*text, voxels, std::move(base));
     if (!params) {
-        return std::unexpected{std::format("{}: {}", file.generic_string(), params.error())};
+        const auto path = file.generic_u8string();
+        return std::unexpected{std::format(
+            "{}: {}", std::string{path.begin(), path.end()}, params.error()
+        )};
     }
     return params;
 }
@@ -407,13 +410,11 @@ auto dump_terrain_settings(
 auto save_terrain_settings(
     const std::filesystem::path& file, const terrain_params& params, const voxel_registry& voxels
 ) -> std::expected<void, std::string> {
-    std::ofstream stream{file, std::ios::binary | std::ios::trunc};
-    if (!stream) {
-        return std::unexpected{std::format("cannot write {}", file.generic_string())};
-    }
-    stream << dump_terrain_settings(params, voxels) << '\n';
-    if (!stream) {
-        return std::unexpected{std::format("cannot write {}", file.generic_string())};
+    const auto saved = fs::write_text(
+        file, dump_terrain_settings(params, voxels) + '\n', fs::write_mode::replace
+    );
+    if (!saved) {
+        return std::unexpected{fs::describe(saved.error())};
     }
     return {};
 }

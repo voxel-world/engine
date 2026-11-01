@@ -20,6 +20,7 @@ include(Catch)
 add_executable(core_tests
     core/voxels.test.cpp
     core/color.test.cpp
+    core/files.test.cpp
     core/vec2.test.cpp
     core/vec3.test.cpp
     core/vec4.test.cpp
@@ -27,8 +28,6 @@ add_executable(core_tests
     core/mat4.test.cpp
     core/math.test.cpp
     core/transform.test.cpp
-    core/cluster_grid.test.cpp
-    core/occupancy_march.test.cpp
     core/coord_map.test.cpp
     core/log.test.cpp
     core/latency.test.cpp
@@ -55,6 +54,7 @@ vw_use_std_module(core_tests)
 catch_discover_tests(core_tests)
 
 add_executable(asset_tests
+    asset/file_io.test.cpp
     asset/page_pool.test.cpp
     asset/page_format.test.cpp
     asset/model_emitters.test.cpp
@@ -156,6 +156,7 @@ vw_use_std_module(ecs_tests)
 catch_discover_tests(ecs_tests)
 
 add_executable(world_tests
+    world/file_io.test.cpp
     world/headless.test.cpp
     world/extension.test.cpp
     world/tick_events.test.cpp
@@ -181,6 +182,9 @@ add_executable(world_tests
     world/collider.test.cpp
     world/collision_catalog.test.cpp
     world/collision_bootstrap.test.cpp
+    world/model_bounds.test.cpp
+    world/world_grid_component.test.cpp
+    world/blob_shadow.test.cpp
     world/fixture.test.cpp
     world/structure.test.cpp
     world/variant.test.cpp
@@ -273,6 +277,10 @@ catch_discover_tests(ui_tests)
 
 if(VW_BUILD_GFX)
     add_executable(gfx_tests
+        gfx/voxel_state.test.cpp
+        gfx/cluster_grid.test.cpp
+        gfx/occupancy_march.test.cpp
+        gfx/occupancy_bricks.test.cpp
         gfx/mesher.test.cpp
         gfx/occlusion.test.cpp
         gfx/mesh_pool.test.cpp

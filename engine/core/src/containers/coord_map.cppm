@@ -1,4 +1,4 @@
-export module vw.core:coord_map;
+export module vw.core:containers.coord_map;
 
 import std;
 

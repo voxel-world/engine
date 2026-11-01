@@ -17,13 +17,14 @@ public:
     explicit voxa_serializer(const animation_clip& clip);
 
     auto serialize(const std::filesystem::path& filepath) -> std::expected<void, error_type>;
+    auto serialize(std::ostream& output) -> std::expected<void, error_type>;
 
 private:
-    auto write_header_(std::ofstream& file) -> void;
-    auto write_track_(std::ofstream& file, const animation_track& track) -> void;
-    auto write_channel_(std::ofstream& file, const animation_channel_variant& channel) -> void;
-    auto write_keyframes_vec3f_(std::ofstream& file, const animation_channel<vec3f>& ch) -> void;
-    auto write_keyframes_quat_(std::ofstream& file, const animation_channel<quat>& ch) -> void;
+    auto write_header_(std::ostream& file) -> void;
+    auto write_track_(std::ostream& file, const animation_track& track) -> void;
+    auto write_channel_(std::ostream& file, const animation_channel_variant& channel) -> void;
+    auto write_keyframes_vec3f_(std::ostream& file, const animation_channel<vec3f>& ch) -> void;
+    auto write_keyframes_quat_(std::ostream& file, const animation_channel<quat>& ch) -> void;
 
     const animation_clip* clip_;
 };

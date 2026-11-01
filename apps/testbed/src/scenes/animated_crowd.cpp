@@ -222,7 +222,12 @@ auto animated_crowd_scene::spawn_() -> void {
                               .with<ecs::rigid_body_component>()
                               .with<ecs::collider_component>()
                               .with<ecs::animation_player_component>()
-                              .with(ecs::blob_shadow_component{8.0f, 20.0f, 0.55f})
+                              .with(ecs::blob_shadow_component{
+                                  .radius = 8.0F,
+                                  .fall = 20.0F,
+                                  .strength = 0.55F,
+                                  .height = collider_extents.y,
+                              })
                               .get_entity();
 
         world.edit<ecs::transform_component>(root).set_position({x, ground_at_(x, z) + drop_height, z});

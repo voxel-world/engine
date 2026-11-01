@@ -154,7 +154,7 @@ auto light_grid::indices_size_(cull_list kind) const -> vk::DeviceSize {
 }
 
 auto light_grid::set_grid(
-    const spatial::cluster_grid& grid, uint32 cap, uint32 blob_cap
+    const gfx::cluster_grid& grid, uint32 cap, uint32 blob_cap
 ) -> void {
     const uint32 clusters = grid.cluster_count();
 
@@ -481,19 +481,19 @@ auto light_grid::dispatch(
         }
     }
 
-    auto to_view_depth = [&view](const vec4f& point) -> spatial::view_depth_point {
+    auto to_view_depth = [&view](const vec4f& point) -> gfx::view_depth_point {
         const vec4f in_view = view * vec4f{point.x, point.y, point.z, 1.0F};
 
-        return spatial::view_depth_point{.x = in_view.x, .y = in_view.y, .depth = -in_view.z};
+        return gfx::view_depth_point{.x = in_view.x, .y = in_view.y, .depth = -in_view.z};
     };
 
     cluster_readback& sources = snapshot_(cull_list::sources, frame_index);
 
     sources.columns.reserve(lights.size());
     for (const point_light_data& light : lights) {
-        const spatial::view_depth_point at = to_view_depth(light.position);
+        const gfx::view_depth_point at = to_view_depth(light.position);
 
-        sources.columns.push_back(spatial::view_capsule{
+        sources.columns.push_back(gfx::view_capsule{
             .end_a = at, .end_b = at, .radius = light.range,
         });
     }
@@ -502,7 +502,7 @@ auto light_grid::dispatch(
 
     bodies.columns.reserve(blobs.size());
     for (const blob_data& blob : blobs) {
-        bodies.columns.push_back(spatial::view_capsule{
+        bodies.columns.push_back(gfx::view_capsule{
             .end_a  = to_view_depth(blob.cull_a),
             .end_b  = to_view_depth(blob.cull_b),
             .radius = blob.cull_a.w,

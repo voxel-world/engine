@@ -6,7 +6,7 @@ import :types;
 import :vector;
 import :matrix;
 import :transform;
-import :color;
+import :color.color;
 
 export namespace vw::math {
 
@@ -479,14 +479,6 @@ auto smoothstep(float edge0, float edge1, float x) -> float;
 auto smoothstep(const vec2f& edge0, const vec2f& edge1, const vec2f& x) -> vec2f;
 auto smoothstep(const vec3f& edge0, const vec3f& edge1, const vec3f& x) -> vec3f;
 auto smoothstep(const vec4f& edge0, const vec4f& edge1, const vec4f& x) -> vec4f;
-
-inline auto mix(float a, float b, float t) -> float { return lerp(a, b, t); }
-
-inline auto mix(const vec2f& a, const vec2f& b, float t) -> vec2f { return lerp(a, b, t); }
-
-inline auto mix(const vec3f& a, const vec3f& b, float t) -> vec3f { return lerp(a, b, t); }
-
-inline auto mix(const vec4f& a, const vec4f& b, float t) -> vec4f { return lerp(a, b, t); }
 
 auto perspective_matrix(float fov, float aspect, float near, float far) -> mat4f;
 

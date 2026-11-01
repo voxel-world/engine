@@ -8,11 +8,15 @@ import vw.gfx;
 
 using namespace vw;
 
-TEST_CASE("the occluder pyramid halves down to one texel and packs its levels back to back", "[occlusion]") {
+TEST_CASE(
+    "the occluder pyramid halves down to one texel and packs its levels back to back", "[occlusion]"
+) {
     const gfx::occluder_pyramid pyramid = gfx::pyramid_over(96, 54, 8);
 
     REQUIRE(pyramid.corner_count() == 97 * 55);
-    REQUIRE(pyramid.levels[0] == gfx::occluder_level{.offset = 97 * 55 * 8, .width = 96, .height = 54});
+    REQUIRE(
+        pyramid.levels[0] == gfx::occluder_level{.offset = 97 * 55 * 8, .width = 96, .height = 54}
+    );
 
     int32 next = pyramid.levels[0].offset;
     for (uint32 level = 0; level < pyramid.level_count; ++level) {
@@ -34,7 +38,9 @@ TEST_CASE("the occluder pyramid halves down to one texel and packs its levels ba
     REQUIRE(pyramid.level_count == 8);
 }
 
-TEST_CASE("an odd pyramid still ends in a single texel", "[occlusion]") {
+TEST_CASE(
+    "an odd pyramid still ends in a single texel", "[occlusion]"
+) {
     const gfx::occluder_pyramid pyramid = gfx::pyramid_over(5, 3, 1);
 
     REQUIRE(pyramid.level_count == 4);
@@ -43,7 +49,9 @@ TEST_CASE("an odd pyramid still ends in a single texel", "[occlusion]") {
     REQUIRE(pyramid.levels[3].height == 1);
 }
 
-TEST_CASE("a mesh knows the box its quads reach and nothing beyond it", "[occlusion][mesh]") {
+TEST_CASE(
+    "a mesh knows the box its quads reach and nothing beyond it", "[occlusion][mesh]"
+) {
     asset::model_identity_pool ids;
     asset::page_pool pages;
 
@@ -70,7 +78,9 @@ TEST_CASE("a mesh knows the box its quads reach and nothing beyond it", "[occlus
     REQUIRE(coarse.reach_max.y >= 23);
 }
 
-TEST_CASE("a mesh with foliage says so and an empty one reaches nowhere", "[occlusion][mesh]") {
+TEST_CASE(
+    "a mesh with foliage says so and an empty one reaches nowhere", "[occlusion][mesh]"
+) {
     asset::model_identity_pool ids;
     asset::page_pool pages;
 
@@ -83,4 +93,87 @@ TEST_CASE("a mesh with foliage says so and an empty one reaches nowhere", "[occl
     REQUIRE(none.quads.empty());
     REQUIRE(none.reach_min == vec3i{});
     REQUIRE(none.reach_max == vec3i{});
+}
+
+TEST_CASE(
+    "mesh culling keeps tight geometry instead of the coarse visual fallback", "[occlusion][bounds]"
+) {
+    gfx::mesh_allocation mesh{};
+    mesh.quad_count = 1;
+    mesh.reach_min  = {};
+    mesh.reach_max  = {8.0F, 16.0F, 4.0F};
+    const spatial::aabb coarse{vec3f{-1000.0F}, vec3f{1000.0F}};
+    transform placed;
+    placed.set_position({3.0F, 5.0F, 7.0F});
+    const auto bounds = gfx::mesh_instance_bounds(mesh, placed.calc_matrix(), coarse);
+    REQUIRE(bounds.min == vec3f{3.0F, 5.0F, 7.0F});
+    REQUIRE(bounds.max == vec3f{11.0F, 21.0F, 11.0F});
+    mesh.quad_count     = 0;
+    const auto fallback = gfx::mesh_instance_bounds(mesh, placed.calc_matrix(), coarse);
+    REQUIRE(fallback.min == coarse.min);
+    REQUIRE(fallback.max == coarse.max);
+}
+
+TEST_CASE(
+    "foliage mesh culling contains world sway under anisotropic and sheared transforms",
+    "[occlusion][bounds]"
+) {
+    gfx::mesh_allocation mesh{};
+    mesh.quad_count = 1;
+    mesh.sways      = true;
+    mesh.reach_min  = {-1.0F, -1.0F, -1.0F};
+    mesh.reach_max  = {9.0F, 17.0F, 5.0F};
+
+    mat4f scaled       = math::identity_matrix();
+    scaled[0, 0]       = 10.0F;
+    scaled[1, 1]       = 0.1F;
+    scaled[2, 2]       = 2.0F;
+    mat4f sheared      = scaled;
+    sheared[0, 1]      = 0.7F;
+    sheared[1, 0]      = -0.2F;
+    sheared[2, 0]      = 0.3F;
+    sheared[0, 3]      = 7.0F;
+    const auto rotated = math::rotation_matrix(math::euler_to_quat({0.4F, 0.7F, -0.2F})) * scaled;
+
+    for (const auto& matrix : std::array{scaled, sheared, rotated}) {
+        const float32 scale = math::length(vec3f{matrix[0, 0], matrix[1, 0], matrix[2, 0]});
+        const auto bounds   = gfx::mesh_instance_bounds(mesh, matrix, {});
+        for (uint32 corner = 0; corner < 8; ++corner) {
+            const vec3f point = matrix *
+                vec3f{
+                    (corner & 1U) != 0 ? 8.0F : 0.0F,
+                    (corner & 2U) != 0 ? 16.0F : 0.0F,
+                    (corner & 4U) != 0 ? 4.0F : 0.0F,
+                };
+            for (uint32 gust = 0; gust < 8; ++gust) {
+                const vec3f offset{
+                    (gust & 1U) != 0 ? scale : -scale,
+                    (gust & 2U) != 0 ? scale * 0.35F : -scale * 0.35F,
+                    (gust & 4U) != 0 ? scale : -scale,
+                };
+                const vec3f swayed = point + offset;
+                CHECK(swayed.x >= bounds.min.x - 0.0001F);
+                CHECK(swayed.y >= bounds.min.y - 0.0001F);
+                CHECK(swayed.z >= bounds.min.z - 0.0001F);
+                CHECK(swayed.x <= bounds.max.x + 0.0001F);
+                CHECK(swayed.y <= bounds.max.y + 0.0001F);
+                CHECK(swayed.z <= bounds.max.z + 0.0001F);
+            }
+        }
+    }
+}
+
+TEST_CASE(
+    "uniform foliage keeps its existing one voxel culling reserve", "[occlusion][bounds]"
+) {
+    gfx::mesh_allocation mesh{};
+    mesh.quad_count = 1;
+    mesh.sways      = true;
+    mesh.reach_min  = {-1.0F, -1.0F, -1.0F};
+    mesh.reach_max  = {2.0F, 2.0F, 2.0F};
+    transform placed;
+    placed.set_scale({16.0F, 16.0F, 16.0F});
+    const auto bounds = gfx::mesh_instance_bounds(mesh, placed.calc_matrix(), {});
+    REQUIRE(bounds.min == vec3f{-16.0F, -16.0F, -16.0F});
+    REQUIRE(bounds.max == vec3f{32.0F, 32.0F, 32.0F});
 }

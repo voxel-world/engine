@@ -57,8 +57,8 @@ description: Правила написания кода voxelworld под наг
 Правило звучит так: не заводи строку там, где есть число, но и не меняй перебор
 на хэш без замера.
 
-**Если карта по строке всё же нужна — она гетерогенная.** В `vw.core:types`
-лежат `string_hash`, `string_map<T>` и `string_set`: поиск по `string_view` не
+**Если карта по строке всё же нужна — она гетерогенная.** В `vw.core:text.string_map`
+лежат `string_hash` и `string_map<T>`: поиск по `string_view` не
 аллоцирует. Без них каждый `find` делает `std::string(name)` — так было в
 `model_registry` и `asset_storage` до 19.09.2026.
 

@@ -210,7 +210,10 @@ auto lod_system::update(
             changed_.push_back(ent);
         }
 
-        if (!measured || forced_level_ >= 0) {
+        if constexpr (!measured) {
+            return unbounded;
+        }
+        if (forced_level_ >= 0) {
             return unbounded;
         }
         const level_distances own = overridden ? geometric_ladder(lc.base_distance) : level_distance_;

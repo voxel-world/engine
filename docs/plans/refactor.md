@@ -110,9 +110,12 @@ Sculptor могут идти отдельно. Ниже сохранены ко�
 
 ### Этап 7. Нижние слои (M, риск — номера материалов в `.voxm`)
 
-- **Материалы данными:** `materials.json`, в core только id и имена; отделы
-  строят свои виды (`material_light`, `material_look`, `material_motion`).
-  `voxel_material` (на деле цвет) переименовать.
+- **Core:** рефакторинг выполнен; действующие контракты описаны в
+  [архитектуре core](../architecture/core-runtime.md) и
+  [воксельных данных](../architecture/voxels.md).
+  По решению автора от 01.11.2026 палитра и материалы жёстко заданы в коде;
+  вынос в `materials.json` отменён. Обёртка `voxel_material`, содержавшая
+  только цвет, удаляется в пользу прямого поля RGBA.
 - **`vw.asset` — только ассеты:** `chunk_volume`, `cover_layer`,
   `light_field`/`light_channel` → `vw.world`; `model_boundary` → к мешеру.
 - **`asset::model`** — хранилище и вид страниц; извлечение граней, рядов и

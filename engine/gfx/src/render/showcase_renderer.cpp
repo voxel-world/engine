@@ -79,7 +79,7 @@ auto showcase_renderer::fill_tables_(
 ) -> void {
     std::vector<vec4f> colors;
     for (const voxel_type& type : registry.all()) {
-        const color clr = type.material.clr;
+        const color clr = type.clr;
         colors.push_back({
             linear_from_display(clr.r()), linear_from_display(clr.g()), linear_from_display(clr.b()), 1.0f
         });

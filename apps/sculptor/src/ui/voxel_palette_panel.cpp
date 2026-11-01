@@ -52,7 +52,7 @@ auto voxel_palette_panel::swatch_(
         ImGuiColorEditFlags_NoBorder;
 
     if (ImGui::ColorButton(
-            "##voxel", to_imvec4(type.material.clr), btn_flags, ImVec2(swatch_side, swatch_side)
+            "##voxel", to_imvec4(type.clr), btn_flags, ImVec2(swatch_side, swatch_side)
         )) {
         state_->tool.selected_voxel = type.id;
     }
@@ -75,7 +75,7 @@ auto voxel_palette_panel::render(
     begin_panel(*state_, panel_slot::bottom, "Voxel Palette");
 
     const voxel_type& selected = registry.get(state_->tool.selected_voxel);
-    const color selected_color = selected.material.clr;
+    const color selected_color = selected.clr;
 
     ImGui::ColorButton(
         "##current_block",

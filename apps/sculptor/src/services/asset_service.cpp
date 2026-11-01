@@ -72,7 +72,7 @@ constexpr std::string_view machine_extension = ".voxf";
             continue;
         }
 
-        const auto text = read_text_file(entry.path());
+        const auto text = vw::fs::read_text(entry.path());
         if (text && text->contains(needle)) {
             users.push_back(entry.path().filename().string());
         }

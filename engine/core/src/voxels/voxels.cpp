@@ -6,43 +6,51 @@ namespace vw {
 
 namespace {
 
-constexpr auto missing_material = voxel_material{color{0xFF00FFFF}};
+constexpr auto missing_color = color{0xFF00FFFF};
 
 constexpr std::string_view missing_name = "missing";
 
 }  // namespace
 
-voxel_registry::voxel_registry()
-    : voxel_registry(std::span<const voxel_desc>{}) {}
+voxel_registry::voxel_registry() : voxel_registry(std::span<const voxel_type>{}) {}
 
 voxel_registry::voxel_registry(
-    std::span<const voxel_desc> extra
+    std::span<const voxel_type> extra
 ) {
     by_value_.reserve(voxel_type_capacity);
     for (uint32 value = 0; value < voxel_type_capacity; ++value) {
-        by_value_.push_back(voxel_type{
-            voxel{static_cast<uint8>(value)},
-            missing_name,
-            missing_material,
-        });
+        by_value_.push_back(
+            voxel_type{
+                voxel{static_cast<uint8>(value)},
+                std::string{missing_name},
+                missing_color,
+            }
+        );
     }
 
-    for (const voxel_desc& desc : default_voxel_catalog) {
-        add_(desc);
+    for (const auto& entry : default_voxel_catalog) {
+        add_(voxel_type{entry.id, std::string{entry.name}, entry.clr});
     }
-    for (const voxel_desc& desc : extra) {
-        add_(desc);
+    for (const voxel_type& type : extra) {
+        add_(type);
     }
 
     groups_.assign(voxels::groups.begin(), voxels::groups.end());
 }
 
 auto voxel_registry::add_(
-    const voxel_desc& desc
+    const voxel_type& type
 ) -> void {
-    by_value_[desc.id.value] = voxel_type{desc.id, desc.name, desc.material};
-    known_.set(desc.id.value);
-    by_name_.insert_or_assign(desc.name, desc.id);
+    voxel_type& previous = by_value_[type.id.value];
+    if (known_[type.id.value] && previous.name != type.name) {
+        const auto old = by_name_.find(previous.name);
+        if (old != by_name_.end() && old->second == type.id) {
+            by_name_.erase(old);
+        }
+    }
+    previous = type;
+    known_.set(type.id.value);
+    by_name_.insert_or_assign(type.name, type.id);
 }
 
 auto default_voxel_registry() -> const voxel_registry& {

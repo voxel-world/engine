@@ -1,11 +1,10 @@
-export module vw.core:spatial.occupancy;
+export module vw.gfx:resource.occupancy_layout;
 
 import std;
 
-import :types;
-import :vector;
+import vw.core;
 
-export namespace vw::spatial {
+export namespace vw::gfx {
 
 // см. docs/architecture/render-diagnostics.md#занятость-на-gpu
 struct occupancy_clipmap_layout {
@@ -213,4 +212,4 @@ template <typename BrickAt>
     return std::nullopt;
 }
 
-}  // namespace vw::spatial
+}  // namespace vw::gfx

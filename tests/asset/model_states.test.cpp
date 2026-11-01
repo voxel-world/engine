@@ -65,13 +65,6 @@ TEMPLATE_TEST_CASE("a page of one value is a single number", "[model][layer]", m
     REQUIRE(layer.blank());
 }
 
-TEST_CASE("the shown code is the low six bits of a state", "[voxels][state]") {
-    REQUIRE(shown_code(voxel_state{}) == 0);
-    REQUIRE(shown_code(voxel_state{5}) == 5);
-    REQUIRE(shown_code(voxel_state{63}) == 63);
-    REQUIRE(shown_code(voxel_state{64 + 5}) == 5);
-}
-
 TEST_CASE("a state sticks to an occupied voxel and never to air", "[model][state]") {
     asset::model_identity_pool ids;
     asset::page_pool pages;

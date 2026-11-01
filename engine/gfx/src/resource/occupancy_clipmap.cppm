@@ -7,6 +7,7 @@ export module vw.gfx:resource.occupancy_clipmap;
 import std;
 
 import vw.core;
+import :resource.occupancy_layout;
 import :frames_in_flight;
 import vw.asset;
 import vw.ecs;
@@ -29,13 +30,13 @@ struct packed_change {
 };
 
 struct occupancy_params {
-    alignas(16) std::array<vec4<int32>, spatial::occupancy_clipmap_layout::level_count> origin;
+    alignas(16) std::array<vec4<int32>, gfx::occupancy_clipmap_layout::level_count> origin;
     alignas(16) std::array<vec4<uint32>, 80> valid;
 };
 
 static_assert(offsetof(occupancy_params, valid) == 48);
 static_assert(sizeof(occupancy_params) == 1328);
-static_assert(spatial::occupancy_clipmap_layout::valid_word_count <= 80 * 4);
+static_assert(gfx::occupancy_clipmap_layout::valid_word_count <= 80 * 4);
 
 struct occupancy_stats {
     uint32 valid_slots    = 0;
@@ -51,7 +52,7 @@ struct occupancy_stats {
 // см. docs/architecture/render-diagnostics.md#занятость-на-gpu
 class occupancy_clipmap {
 public:
-    using layout = spatial::occupancy_clipmap_layout;
+    using layout = gfx::occupancy_clipmap_layout;
 
     occupancy_clipmap(
         vulkan_context& context, vk::DescriptorPool descriptor_pool,

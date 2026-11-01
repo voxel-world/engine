@@ -2,6 +2,7 @@ export module vw.world:components;
 
 export import :components.transform;
 export import :components.model;
+export import :components.world_grid;
 export import :components.lod;
 export import :components.spatial;
 export import :components.light;

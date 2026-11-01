@@ -3,7 +3,8 @@ export module vw.core:voxels;
 import std;
 
 import :types;
-import :color;
+import :color.color;
+import :text.string_map;
 
 export namespace vw {
 
@@ -26,8 +27,6 @@ struct voxel {
 
 inline constexpr uint32 voxel_type_capacity = 256;
 
-using voxel_set = std::bitset<voxel_type_capacity>;
-
 namespace voxels {
 inline constexpr auto air = voxel{};
 }  // namespace voxels
@@ -46,7 +45,10 @@ struct voxel_span {
     [[nodiscard]] constexpr auto operator[](
         uint32 variant
     ) const -> voxel {
-        return voxel{static_cast<uint8>(first.value + (variant % count))};
+        const uint32 available = size();
+        return available == 0 ?
+            voxel{} :
+            voxel{static_cast<uint8>(first.value + (variant % available))};
     }
 
     [[nodiscard]] constexpr auto pick(
@@ -58,20 +60,12 @@ struct voxel_span {
     [[nodiscard]] constexpr auto contains(
         voxel id
     ) const -> bool {
-        return id.value >= first.value && id.value < first.value + count;
+        return id.value >= first.value && id.value < first.value + size();
     }
-};
 
-struct voxel_material {
-    color clr = colors::empty;
-
-    constexpr auto operator==(const voxel_material&) const -> bool = default;
-};
-
-struct voxel_desc {
-    voxel id;
-    std::string_view name;
-    voxel_material material;
+    [[nodiscard]] constexpr auto size() const -> uint32 {
+        return std::min(static_cast<uint32>(count), voxel_type_capacity - first.value);
+    }
 };
 
 struct voxel_group {
@@ -88,15 +82,15 @@ struct voxel_group {
 
 struct voxel_type {
     voxel id;
-    std::string_view name;
-    voxel_material material;
+    std::string name;
+    color clr;
 };
 
 class voxel_registry {
 public:
     voxel_registry();
 
-    explicit voxel_registry(std::span<const voxel_desc> extra);
+    explicit voxel_registry(std::span<const voxel_type> extra);
 
     [[nodiscard]] auto get(
         voxel id
@@ -121,12 +115,12 @@ public:
     }
 
 private:
-    auto add_(const voxel_desc& desc) -> void;
+    auto add_(const voxel_type& type) -> void;
 
     std::vector<voxel_type> by_value_;
     std::vector<voxel_group> groups_;
     std::bitset<voxel_type_capacity> known_;
-    std::unordered_map<std::string_view, voxel> by_name_;
+    string_map<voxel> by_name_;
 };
 
 [[nodiscard]] auto default_voxel_registry() -> const voxel_registry&;

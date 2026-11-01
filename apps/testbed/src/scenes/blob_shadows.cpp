@@ -73,7 +73,13 @@ auto blob_shadows_scene::spawn_() -> void {
                              .with<ecs::transform_component>()
                              .with<ecs::spatial_component>()
                              .with<ecs::model_component>()
-                             .with(ecs::blob_shadow_component{20.0f, 48.0f, 0.6f})
+                             .with(ecs::blob_shadow_component{
+                                 .radius = 20.0F,
+                                 .fall = 48.0F,
+                                 .strength = 0.6F,
+                                 .anchor = {8.0F, 0.0F, 8.0F},
+                                 .height = 40.0F,
+                             })
                              .get_entity();
 
         world.edit<ecs::model_component>(ent).set_model(model_);

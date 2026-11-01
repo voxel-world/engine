@@ -99,7 +99,7 @@ auto occupancy_view::draw(
     vk::CommandBuffer cmd, const occupancy_clipmap& occupancy, uint32 frame,
     const camera& camera, vec4f tonemap
 ) const -> void {
-    constexpr int32 chunk_voxels = spatial::occupancy_clipmap_layout::chunk_voxels;
+    constexpr int32 chunk_voxels = gfx::occupancy_clipmap_layout::chunk_voxels;
 
     const float32 units    = occupancy.world_units_per_voxel();
     const vec3i base_chunk = occupancy.centre_chunk();

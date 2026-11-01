@@ -78,12 +78,14 @@ auto file_service::create(
         return std::unexpected(prefab_error::already_exists);
     }
 
-    std::ofstream file(filepath, std::ios::trunc);
-    if (!file.is_open()) {
+    const auto written = vw::fs::write_text(
+        filepath, std::format("# Vox File Version {}\n", asset::vox_file_version),
+        vw::fs::write_mode::replace
+    );
+    if (!written) {
+        log::warn(lc_file, "{}", vw::fs::describe(written.error()));
         return std::unexpected(prefab_error::write_failed);
     }
-    file << std::format("# Vox File Version {}\n", asset::vox_file_version);
-    file.close();
 
     reset_document_();
 

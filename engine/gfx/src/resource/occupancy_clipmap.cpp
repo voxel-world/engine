@@ -12,7 +12,7 @@ namespace vw::gfx {
 
 namespace {
 
-using layout = spatial::occupancy_clipmap_layout;
+using layout = gfx::occupancy_clipmap_layout;
 
 constexpr vk::Format brick_format = vk::Format::eR8Uint;
 
@@ -293,7 +293,7 @@ auto occupancy_clipmap::move_window_(int32 level, vec3i origin) -> void {
             for (int32 x = 0; x < side.x; ++x) {
                 const vec3i chunk{origin.x + x, origin.y + y, origin.z + z};
                 const int32 index =
-                    spatial::occupancy_slot_index(spatial::occupancy_slot_of(chunk, level), level);
+                    gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, level), level);
 
                 auto& held = state.slots[static_cast<std::size_t>(index)];
                 if (held.assigned && held.chunk == chunk) {
@@ -315,7 +315,7 @@ auto occupancy_clipmap::move_window_(int32 level, vec3i origin) -> void {
 auto occupancy_clipmap::coarsest_slot_(vec3i chunk) -> slot& {
     constexpr int32 coarsest = layout::level_count - 1;
     return levels_[static_cast<std::size_t>(coarsest)].slots[static_cast<std::size_t>(
-        spatial::occupancy_slot_index(spatial::occupancy_slot_of(chunk, coarsest), coarsest)
+        gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, coarsest), coarsest)
     )];
 }
 
@@ -323,7 +323,7 @@ auto occupancy_clipmap::touch_(const ecs::occupancy_change& change) -> void {
     constexpr int32 coarsest = layout::level_count - 1;
 
     const auto& widest = levels_[static_cast<std::size_t>(coarsest)];
-    if (!spatial::occupancy_window_holds(change.chunk, widest.origin, coarsest)) {
+    if (!gfx::occupancy_window_holds(change.chunk, widest.origin, coarsest)) {
         return;
     }
 
@@ -369,7 +369,7 @@ auto occupancy_clipmap::update(ecs::world& world, const vec3f& eye, uint32 frame
         static_cast<int32>(std::floor(eye.y / units_per_voxel_)),
         static_cast<int32>(std::floor(eye.z / units_per_voxel_)),
     };
-    centre_chunk_ = spatial::occupancy_chunk_of(centre_voxel);
+    centre_chunk_ = gfx::occupancy_chunk_of(centre_voxel);
     centre_voxel_ = centre_voxel;
 
     std::optional<std::span<const ecs::occupancy_change>> changes;
@@ -383,7 +383,7 @@ auto occupancy_clipmap::update(ecs::world& world, const vec3f& eye, uint32 frame
     }
 
     for (int32 level = 0; level < layout::level_count; ++level) {
-        const vec3i origin = spatial::occupancy_window_origin(centre_voxel, level);
+        const vec3i origin = gfx::occupancy_window_origin(centre_voxel, level);
         if (starts_over || origin != levels_[static_cast<std::size_t>(level)].origin) {
             move_window_(level, origin);
         }
@@ -433,7 +433,7 @@ auto occupancy_clipmap::stage_(
         std::ranges::fill(bricks, fill == asset::model_fill::solid ? uint8{0xFF} : uint8{0});
     }
 
-    const vec3i slot_at = spatial::occupancy_slot_of(held.chunk, level);
+    const vec3i slot_at = gfx::occupancy_slot_of(held.chunk, level);
 
     vk::BufferImageCopy region{};
     region.bufferOffset                = staged_;
@@ -450,7 +450,7 @@ auto occupancy_clipmap::stage_(
     mark_(
         levels_[static_cast<std::size_t>(level)], level,
         static_cast<std::size_t>(
-            spatial::occupancy_slot_index(spatial::occupancy_slot_of(held.chunk, level), level)
+            gfx::occupancy_slot_index(gfx::occupancy_slot_of(held.chunk, level), level)
         ),
         true, fill == asset::model_fill::air
     );
@@ -462,11 +462,11 @@ auto occupancy_clipmap::known_below_(vec3i chunk, int32 level) const -> uint8 {
     uint8 known = 0;
     for (int32 finer = 0; finer < level; ++finer) {
         const auto& state = levels_[static_cast<std::size_t>(finer)];
-        if (!spatial::occupancy_window_holds(chunk, state.origin, finer)) {
+        if (!gfx::occupancy_window_holds(chunk, state.origin, finer)) {
             continue;
         }
-        const slot& held = state.slots[static_cast<std::size_t>(spatial::occupancy_slot_index(
-            spatial::occupancy_slot_of(chunk, finer), finer
+        const slot& held = state.slots[static_cast<std::size_t>(gfx::occupancy_slot_index(
+            gfx::occupancy_slot_of(chunk, finer), finer
         ))];
         if (held.assigned && held.chunk == chunk && held.valid && !held.hollow) {
             known |= static_cast<uint8>(1U << finer);
@@ -500,13 +500,13 @@ auto occupancy_clipmap::pack_queued_(
         const auto fill = read_chunk_(grid, chunk);
         for (int32 level = 0; level < layout::level_count; ++level) {
             auto& state = levels_[static_cast<std::size_t>(level)];
-            if (!spatial::occupancy_window_holds(chunk, state.origin, level)) {
+            if (!gfx::occupancy_window_holds(chunk, state.origin, level)) {
                 continue;
             }
             stage_(
                 frame, level,
-                state.slots[static_cast<std::size_t>(spatial::occupancy_slot_index(
-                    spatial::occupancy_slot_of(chunk, level), level
+                state.slots[static_cast<std::size_t>(gfx::occupancy_slot_index(
+                    gfx::occupancy_slot_of(chunk, level), level
                 ))],
                 fill
             );

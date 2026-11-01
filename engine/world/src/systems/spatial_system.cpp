@@ -8,23 +8,29 @@ namespace {
 
 constexpr layer_mask still_layers = spatial_layer::terrain | spatial_layer::fixture;
 
-auto owner_of(entity ent) -> uint64 {
+auto owner_of(
+    entity ent
+) -> uint64 {
     return (static_cast<uint64>(ent.generation) << 32U) | ent.index;
 }
 
-auto entity_of(uint64 owner) -> entity {
+auto entity_of(
+    uint64 owner
+) -> entity {
     return {
         .index      = static_cast<uint32>(owner & 0xFFFFFFFFULL),
         .generation = static_cast<uint32>(owner >> 32U),
     };
 }
 
-auto box_of_model(const model_component& model, const mat4f& placed)
-    -> physics::oriented_box {
+auto box_of_model(
+    const model_component& model, const mat4f& placed
+) -> physics::oriented_box {
     const mat4f matrix = model_matrix(placed, model);
     const vec3i size   = model.size();
     const vec3f middle{
-        static_cast<float32>(size.x) * 0.5f, static_cast<float32>(size.y) * 0.5f,
+        static_cast<float32>(size.x) * 0.5f,
+        static_cast<float32>(size.y) * 0.5f,
         static_cast<float32>(size.z) * 0.5f
     };
     physics::oriented_box box;
@@ -41,13 +47,14 @@ auto box_of_model(const model_component& model, const mat4f& placed)
     return box;
 }
 
-auto box_of_collider(const collider_box& body, const transform_component& placed)
-    -> physics::oriented_box {
+auto box_of_collider(
+    const collider_box& body, const transform_component& placed
+) -> physics::oriented_box {
     physics::oriented_box box;
     box.axes   = physics::axes_of(placed.get_rotation());
     box.center = placed.get_position() + box.axes[0] * body.position.x +
         box.axes[1] * body.position.y + box.axes[2] * body.position.z;
-    box.half   = body.size * 0.5f;
+    box.half = body.size * 0.5f;
     return box;
 }
 
@@ -78,7 +85,9 @@ auto spatial_system::on_remove(
 template void spatial_system::on_add<spatial_component>(entity);
 template void spatial_system::on_remove<spatial_component>(entity);
 
-auto spatial_system::update(float32) -> void {
+auto spatial_system::update(
+    float32
+) -> void {
     auto& reg       = world_->registry();
     auto& requested = reg.requested<spatial_component>();
     if (requested.empty()) {
@@ -86,14 +95,20 @@ auto spatial_system::update(float32) -> void {
     }
 
     for (entity ent : requested) {
-        const auto* placed   = reg.try_get<transform_component>(ent);
-        const auto* spatial  = reg.try_get<spatial_component>(ent);
-        auto* bounded        = reg.try_get<spatial_bounds_component>(ent);
-        const auto* model    = reg.try_get<model_component>(ent);
+        const auto* placed     = reg.try_get<transform_component>(ent);
+        const auto* spatial    = reg.try_get<spatial_component>(ent);
+        auto* bounded          = reg.try_get<spatial_bounds_component>(ent);
+        const auto* held_model = reg.try_get<model_component>(ent);
+        const auto* model = held_model != nullptr && held_model->has_model() ? held_model : nullptr;
         const auto* collider = body_of_(reg, ent);
         if (placed != nullptr && spatial != nullptr && bounded != nullptr &&
             (model != nullptr || collider != nullptr)) {
             update_entity(ent, *spatial, *bounded, *placed, model, collider);
+        } else {
+            cleanup(ent);
+            if (bounded != nullptr) {
+                bounded->bounds = {};
+            }
         }
     }
 
@@ -101,20 +116,29 @@ auto spatial_system::update(float32) -> void {
 }
 
 auto spatial_system::update_entity(
-    entity ent, const spatial_component& spatial, spatial_bounds_component& placed,
-    const transform_component& transform_comp, const model_component* model, const collider_box* collider
+    entity ent,
+    const spatial_component& spatial,
+    spatial_bounds_component& placed,
+    const transform_component& transform_comp,
+    const model_component* model,
+    const collider_box* collider
 ) -> void {
-    spatial::aabb new_bounds = model != nullptr
-        ? calculate_aabb_from_model(ent, *model, transform_comp)
-        : calculate_aabb_from_collider(*collider, transform_comp);
+    spatial::aabb new_bounds = model != nullptr ?
+        calculate_aabb_from_model(ent, *model, transform_comp) :
+        calculate_aabb_from_collider(*collider, transform_comp);
     // см. docs/architecture/world.md#мировая-сетка
     if (model != nullptr && collider != nullptr) {
         const spatial::aabb boxed = calculate_aabb_from_collider(*collider, transform_comp);
-        new_bounds = {
-            .min = {std::min(new_bounds.min.x, boxed.min.x), std::min(new_bounds.min.y, boxed.min.y),
-                    std::min(new_bounds.min.z, boxed.min.z)},
-            .max = {std::max(new_bounds.max.x, boxed.max.x), std::max(new_bounds.max.y, boxed.max.y),
-                    std::max(new_bounds.max.z, boxed.max.z)},
+        new_bounds                = {
+                           .min =
+                {std::min(new_bounds.min.x, boxed.min.x),
+                                std::min(new_bounds.min.y, boxed.min.y),
+                                std::min(new_bounds.min.z, boxed.min.z)},
+                           .max = {
+                std::max(new_bounds.max.x, boxed.max.x),
+                std::max(new_bounds.max.y, boxed.max.y),
+                std::max(new_bounds.max.z, boxed.max.z)
+            },
         };
     }
 
@@ -154,7 +178,12 @@ auto spatial_system::calculate_aabb_from_model(
     entity ent, const model_component& model_comp, const transform_component&
 ) const -> spatial::aabb {
     if (!model_comp.has_model()) {
-        return spatial::aabb{.min={0.0f, 0.0f, 0.0f}, .max={0.0f, 0.0f, 0.0f}};
+        return spatial::aabb{.min = {0.0f, 0.0f, 0.0f}, .max = {0.0f, 0.0f, 0.0f}};
+    }
+
+    if (const auto* bounds = world_->try_get<model_bounds_component>(ent);
+        bounds != nullptr && bounds->valid) {
+        return bounds->raw_tick_bounds;
     }
 
     const vec3i model_size = model_comp.size();
@@ -166,7 +195,8 @@ auto spatial_system::calculate_aabb_from_model(
         static_cast<float32>(model_size.z)
     };
 
-    const mat4f world_matrix = model_matrix(world_->registry().get<world_transform_component>(ent).world, model_comp);
+    const mat4f world_matrix =
+        model_matrix(world_->registry().get<world_transform_component>(ent).world, model_comp);
 
     const std::array vertices = {
         vec3f{local_min.x, local_min.y, local_min.z},
@@ -230,18 +260,23 @@ auto spatial_system::shape_body_(
         return {};
     }
     const physics::body_id body = shape_of_[ent.index];
-    const bool ours = shapes_.contains(body) && shapes_.owner_of(body) == owner_of(ent);
+    const bool ours             = shapes_.contains(body) && shapes_.owner_of(body) == owner_of(ent);
     return ours ? body : physics::body_id{};
 }
 
 auto spatial_system::place_shape_(
-    entity ent, const spatial_component& spatial, const spatial_bounds_component& placed,
-    const transform_component& transform_comp, const model_component* model, const collider_box* collider
+    entity ent,
+    const spatial_component& spatial,
+    const spatial_bounds_component& placed,
+    const transform_component& transform_comp,
+    const model_component* model,
+    const collider_box* collider
 ) -> void {
-    const physics::oriented_box box = model != nullptr && collider != nullptr
-        ? physics::upright_box(placed.bounds.min, placed.bounds.max)
-        : model != nullptr ? box_of_model(*model, world_->registry().get<world_transform_component>(ent).world)
-                           : box_of_collider(*collider, transform_comp);
+    const physics::oriented_box box = model != nullptr && collider != nullptr ?
+        physics::upright_box(placed.bounds.min, placed.bounds.max) :
+        model != nullptr ?
+        box_of_model(*model, world_->registry().get<world_transform_component>(ent).world) :
+        box_of_collider(*collider, transform_comp);
     if (const auto shape = shape_body_(ent); shape.is_valid()) {
         shapes_.place(shape, box);
         shapes_.set_layer(shape, static_cast<physics::layer_mask>(spatial.layer));
@@ -282,8 +317,7 @@ auto spatial_system::closest_voxel_hit(
 
     for (entity ent : among) {
         const bool can_be_processed =  //
-            reg.has<model_component>(ent) &&
-            reg.has<transform_component>(ent);
+            reg.has<model_component>(ent) && reg.has<transform_component>(ent);
         if (!can_be_processed) {
             continue;
         }
@@ -304,7 +338,8 @@ auto spatial_system::closest_voxel_hit(
         const int height = model_size.y;
         const int depth  = model_size.z;
 
-        const mat4f world_matrix    = model_matrix(reg.get<world_transform_component>(ent).world, model_comp);
+        const mat4f world_matrix =
+            model_matrix(reg.get<world_transform_component>(ent).world, model_comp);
         const auto inv_result       = math::inverse_matrix(world_matrix);
         const mat4f inverse_world   = inv_result.value_or(math::identity_matrix());
         const vec3f local_start     = inverse_world * r.start;
@@ -312,8 +347,8 @@ auto spatial_system::closest_voxel_hit(
         const vec3f local_direction = math::normalize(local_end - local_start);
 
         const spatial::aabb model_aabb{
-            .min=vec3f{-1.f, -1.f, -1.f},
-            .max=vec3f{
+            .min = vec3f{-1.f, -1.f, -1.f},
+            .max = vec3f{
                 static_cast<float>(width) + 1.f,
                 static_cast<float>(height) + 1.f,
                 static_cast<float>(depth) + 1.f

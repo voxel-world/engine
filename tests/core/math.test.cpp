@@ -403,10 +403,10 @@ TEST_CASE("math smoothstep", "[math]") {
     }
 }
 
-TEST_CASE("math mix", "[math]") {
-    REQUIRE(math::mix(0.0f, 10.0f, 0.5f) == Approx(5.0f));
+TEST_CASE("math lerp", "[math]") {
+    REQUIRE(math::lerp(0.0f, 10.0f, 0.5f) == Approx(5.0f));
 
-    auto v = math::mix(vec3f{0.0f, 0.0f, 0.0f}, vec3f{10.0f, 20.0f, 30.0f}, 0.5f);
+    auto v = math::lerp(vec3f{0.0f, 0.0f, 0.0f}, vec3f{10.0f, 20.0f, 30.0f}, 0.5f);
     REQUIRE(v.x == Approx(5.0f));
     REQUIRE(v.y == Approx(10.0f));
     REQUIRE(v.z == Approx(15.0f));

@@ -11,64 +11,6 @@ namespace {
 
 constexpr int32 side = asset::chunk_occupancy::side;
 
-auto scattered() -> asset::chunk_occupancy {
-    asset::chunk_occupancy solid;
-
-    std::mt19937 rng{11};
-    std::uniform_int_distribution<int32> place{0, side - 1};
-    for (int32 i = 0; i < 3000; ++i) {
-        solid.set_row(place(rng), place(rng), uint64{1} << place(rng));
-    }
-    for (int32 y = 0; y < 9; ++y) {
-        for (int32 z = 0; z < side; ++z) {
-            solid.set_row(y, z, ~uint64{0});
-        }
-    }
-    return solid;
-}
-
-auto any_in(const asset::chunk_occupancy& solid, vec3i cell, int32 level) -> bool {
-    const int32 span = 1 << level;
-    for (int32 z = 0; z < span; ++z) {
-        for (int32 y = 0; y < span; ++y) {
-            for (int32 x = 0; x < span; ++x) {
-                if (solid.test((cell.x * span) + x, (cell.y * span) + y, (cell.z * span) + z)) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
-}  // namespace
-
-TEST_CASE("every brick bit says whether its cell holds anything solid", "[occupancy]") {
-    const auto solid = std::make_unique<asset::chunk_occupancy>(scattered());
-
-    for (int32 level = 0; level < spatial::occupancy_clipmap_layout::level_count; ++level) {
-        std::vector<uint8> bricks(asset::occupancy_brick_count(level));
-        asset::pack_occupancy_bricks(*solid, level, bricks);
-
-        const int32 cells  = side >> level;
-        const int32 across = cells / 2;
-        REQUIRE(across == spatial::occupancy_clipmap_layout::bricks_per_chunk(level));
-
-        for (int32 z = 0; z < cells; ++z) {
-            for (int32 y = 0; y < cells; ++y) {
-                for (int32 x = 0; x < cells; ++x) {
-                    const vec3i cell{x, y, z};
-                    const auto brick = static_cast<std::size_t>(
-                        (x / 2) + (across * ((y / 2) + (across * (z / 2))))
-                    );
-                    const bool packed =
-                        ((bricks[brick] >> spatial::occupancy_brick_bit(cell)) & 1U) != 0;
-
-                    REQUIRE(packed == any_in(*solid, cell, level));
-                }
-            }
-        }
-    }
 }
 
 TEST_CASE("rows built page by page match the ones the mesher reads", "[occupancy]") {

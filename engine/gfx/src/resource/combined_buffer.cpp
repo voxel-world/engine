@@ -21,8 +21,7 @@ auto is_axis_aligned(
     for (int32 row = 0; row < 3; ++row) {
         for (int32 col = 0; col < 3; ++col) {
             const float32 value = transform_matrix[row, col];
-            const bool aligned  =
-                row == col ? value > 0.0f : std::abs(value) <= epsilon;
+            const bool aligned  = row == col ? value > 0.0f : std::abs(value) <= epsilon;
             if (!aligned) {
                 return false;
             }
@@ -44,11 +43,13 @@ auto reach_of(
 
     return {
         vec3f{
-            static_cast<float32>(lo.x) - margin, static_cast<float32>(lo.y) - margin,
+            static_cast<float32>(lo.x) - margin,
+            static_cast<float32>(lo.y) - margin,
             static_cast<float32>(lo.z) - margin
         },
         vec3f{
-            static_cast<float32>(hi.x) + margin, static_cast<float32>(hi.y) + margin,
+            static_cast<float32>(hi.x) + margin,
+            static_cast<float32>(hi.y) + margin,
             static_cast<float32>(hi.z) + margin
         },
     };
@@ -70,12 +71,13 @@ auto normal_matrix_of(
         const int32 r1 = (row + 1) % 3;
         const int32 r2 = (row + 2) % 3;
         for (int32 col = 0; col < 3; ++col) {
-            const int32 c1 = (col + 1) % 3;
-            const int32 c2 = (col + 2) % 3;
+            const int32 c1     = (col + 1) % 3;
+            const int32 c2     = (col + 2) % 3;
             cofactor[row][col] = (m[r1, c1] * m[r2, c2]) - (m[r1, c2] * m[r2, c1]);
         }
     }
-    const float32 det = (m[0, 0] * cofactor[0][0]) + (m[0, 1] * cofactor[0][1]) + (m[0, 2] * cofactor[0][2]);
+    const float32 det =
+        (m[0, 0] * cofactor[0][0]) + (m[0, 1] * cofactor[0][1]) + (m[0, 2] * cofactor[0][2]);
 
     mat4f normal = math::transpose_matrix(transform_matrix);
     if (!math::is_safe_zero(det)) {
@@ -86,7 +88,9 @@ auto normal_matrix_of(
             }
         }
         for (int32 col = 0; col < 3; ++col) {
-            normal[3, col] = -((normal[0, col] * m[0, 3]) + (normal[1, col] * m[1, 3]) + (normal[2, col] * m[2, 3]));
+            normal[3, col] = -(
+                (normal[0, col] * m[0, 3]) + (normal[1, col] * m[1, 3]) + (normal[2, col] * m[2, 3])
+            );
         }
     }
     const auto column = instance_shading_column(shading);
@@ -131,31 +135,27 @@ combined_buffer::combined_buffer(
     , descriptor_set_layout_(descriptor_set_layout)
     , compute_descriptor_set_layout_(compute_descriptor_set_layout) {
     constexpr uint32 initial_bytes = 256 * 1024;
-    const auto slot_bytes = chunk_size_.quad_count * static_cast<uint32>(sizeof(quad));
-    mesh_capacity_ = std::clamp(initial_bytes / std::max(slot_bytes, 1u), 4u, default_mesh_capacity_);
+    const auto slot_bytes          = chunk_size_.quad_count * static_cast<uint32>(sizeof(quad));
+    mesh_capacity_ =
+        std::clamp(initial_bytes / std::max(slot_bytes, 1u), 4u, default_mesh_capacity_);
 
     quad_buffer_ = std::make_unique<device_storage_buffer>(
         *context_, mesh_capacity_ * chunk_size_.quad_count * sizeof(quad)
     );
     instance_index_buffer_ = std::make_unique<device_storage_buffer>(
-        *context_,
-        instance_capacity_ * sizeof(uint32),
-        vk::BufferUsageFlagBits::eVertexBuffer
+        *context_, instance_capacity_ * sizeof(uint32), vk::BufferUsageFlagBits::eVertexBuffer
     );
-    model_matrix_buffer_ = std::make_unique<device_storage_buffer>(
-        *context_, instance_capacity_ * sizeof(mat4f)
-    );
-    normal_matrix_buffer_ = std::make_unique<device_storage_buffer>(
-        *context_, instance_capacity_ * sizeof(mat4f)
-    );
+    model_matrix_buffer_ =
+        std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
+    normal_matrix_buffer_ =
+        std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
     indirect_draw_buffer_ = std::make_unique<device_storage_buffer>(
         *context_,
         instance_capacity_ * faces_per_mesh * sizeof(draw_command),
         vk::BufferUsageFlagBits::eIndirectBuffer
     );
-    aabb_buffer_ = std::make_unique<device_storage_buffer>(
-        *context_, instance_capacity_ * 2 * sizeof(vec4f)
-    );
+    aabb_buffer_ =
+        std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * 2 * sizeof(vec4f));
     culled_indirect_buffer_ = std::make_unique<device_storage_buffer>(
         *context_,
         instance_capacity_ * faces_per_mesh * cull_region_count * sizeof(draw_command),
@@ -166,9 +166,8 @@ combined_buffer::combined_buffer(
         cull_region_count * sizeof(uint32),
         vk::BufferUsageFlagBits::eIndirectBuffer | vk::BufferUsageFlagBits::eTransferDst
     );
-    visibility_buffer_ = std::make_unique<device_storage_buffer>(
-        *context_, instance_capacity_ * sizeof(uint32)
-    );
+    visibility_buffer_ =
+        std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(uint32));
 
     std::array<vk::DescriptorSetLayout, frames_in_flight> layouts{};
     layouts.fill(descriptor_set_layout_);
@@ -201,11 +200,13 @@ combined_buffer::combined_buffer(
 }
 
 auto combined_buffer::allocate(
-    instance_key instance, vw::asset::model_identity model_id, const mesh& mesh_data,
-    const mat4f& transform_matrix, const vw::spatial::aabb& bounds,
+    instance_key instance,
+    vw::asset::model_identity model_id,
+    const mesh& mesh_data,
+    const mat4f& transform_matrix,
+    const vw::spatial::aabb& bounds,
     const instance_corners& corners
 ) -> void {
-
     const auto key = mesh_key_of(model_id, mesh_data.lod_step);
 
     if (!mesh_allocations_.contains(key)) {
@@ -265,29 +266,47 @@ auto combined_buffer::allocate(
     mesh_alloc.users.push_back(instance);
 }
 
-auto combined_buffer::write_bounds_(
-    uint32 instance_index, const mat4f& transform_matrix, const vw::spatial::aabb& bounds,
-    const mesh_allocation& mesh_alloc
-) -> void {
-    vec3f lo = bounds.min;
-    vec3f hi = bounds.max;
+auto mesh_instance_bounds(
+    const mesh_allocation& mesh_alloc, const mat4f& transform_matrix, const spatial::aabb& fallback
+) -> spatial::aabb {
+    vec3f lo = fallback.min;
+    vec3f hi = fallback.max;
 
     // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     if (mesh_alloc.quad_count > 0) {
         const vec3f middle = (mesh_alloc.reach_min + mesh_alloc.reach_max) * 0.5f;
         const vec3f half   = (mesh_alloc.reach_max - mesh_alloc.reach_min) * 0.5f;
         const mat4f& m     = transform_matrix;
+        const float32 sway_reach =
+            mesh_alloc.sways ? math::length(vec3f{m[0, 0], m[1, 0], m[2, 0]}) : 0.0F;
         std::array<float32, 3> centre{};
         std::array<float32, 3> reach{};
         for (int32 row = 0; row < 3; ++row) {
-            centre[static_cast<std::size_t>(row)] =
-                (m[row, 0] * middle.x) + (m[row, 1] * middle.y) + (m[row, 2] * middle.z) + m[row, 3];
+            centre[static_cast<std::size_t>(row)] = (m[row, 0] * middle.x) +
+                (m[row, 1] * middle.y) + (m[row, 2] * middle.z) + m[row, 3];
             reach[static_cast<std::size_t>(row)] = (std::abs(m[row, 0]) * half.x) +
                 (std::abs(m[row, 1]) * half.y) + (std::abs(m[row, 2]) * half.z);
+            if (mesh_alloc.sways) {
+                const float32 local_padding =
+                    std::abs(m[row, 0]) + std::abs(m[row, 1]) + std::abs(m[row, 2]);
+                reach[static_cast<std::size_t>(row)] += std::max(0.0F, sway_reach - local_padding);
+            }
         }
         lo = vec3f{centre[0] - reach[0], centre[1] - reach[1], centre[2] - reach[2]};
         hi = vec3f{centre[0] + reach[0], centre[1] + reach[1], centre[2] + reach[2]};
     }
+    return {lo, hi};
+}
+
+auto combined_buffer::write_bounds_(
+    uint32 instance_index,
+    const mat4f& transform_matrix,
+    const vw::spatial::aabb& bounds,
+    const mesh_allocation& mesh_alloc
+) -> void {
+    const auto transformed = mesh_instance_bounds(mesh_alloc, transform_matrix, bounds);
+    const vec3f lo         = transformed.min;
+    const vec3f hi         = transformed.max;
 
     const std::array<vec4f, 2> aabb_data{
         vec4f{lo.x, lo.y, lo.z, is_axis_aligned(transform_matrix) ? 1.0f : 0.0f},
@@ -332,7 +351,6 @@ auto combined_buffer::write_draw_command_(
 auto combined_buffer::allocate_mesh(
     vw::asset::model_identity model_id, const mesh& mesh_data
 ) -> void {
-
     const auto quad_count = static_cast<uint32>(mesh_data.quads.size());
     uint32 quad_offset    = quad_used_;
 
@@ -358,11 +376,12 @@ auto combined_buffer::allocate_mesh(
     );
 
     mesh_allocation new_mesh_alloc{};
-    new_mesh_alloc.quad_offset = quad_offset;
-    new_mesh_alloc.quad_count  = quad_count;
-    new_mesh_alloc.generation  = model_id.generation;
-    new_mesh_alloc.ref_count   = 0;
-    new_mesh_alloc.face_counts = mesh_data.face_counts;
+    new_mesh_alloc.quad_offset                                   = quad_offset;
+    new_mesh_alloc.quad_count                                    = quad_count;
+    new_mesh_alloc.generation                                    = model_id.generation;
+    new_mesh_alloc.ref_count                                     = 0;
+    new_mesh_alloc.face_counts                                   = mesh_data.face_counts;
+    new_mesh_alloc.sways                                         = mesh_data.sways;
     std::tie(new_mesh_alloc.reach_min, new_mesh_alloc.reach_max) = reach_of(mesh_data);
 
     mesh_allocations_[mesh_key_of(model_id, mesh_data.lod_step)] = new_mesh_alloc;
@@ -387,26 +406,31 @@ auto combined_buffer::write_mesh(
         quad_count * sizeof(quad)
     );
 
-    mesh_alloc.quad_count  = quad_count;
-    mesh_alloc.generation  = model_id.generation;
-    mesh_alloc.face_counts = mesh_data.face_counts;
+    mesh_alloc.quad_count                                = quad_count;
+    mesh_alloc.generation                                = model_id.generation;
+    mesh_alloc.face_counts                               = mesh_data.face_counts;
+    mesh_alloc.sways                                     = mesh_data.sways;
     std::tie(mesh_alloc.reach_min, mesh_alloc.reach_max) = reach_of(mesh_data);
 
     // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     for (const instance_key user : mesh_alloc.users) {
         const auto& allocation = allocations_.at(user);
         write_draw_command_(allocation.instance_index, mesh_alloc);
-        write_bounds_(allocation.instance_index, allocation.transform, allocation.bounds, mesh_alloc);
+        write_bounds_(
+            allocation.instance_index, allocation.transform, allocation.bounds, mesh_alloc
+        );
     }
 }
 
 auto combined_buffer::write_transform(
-    instance_key instance, const mat4f& transform_matrix, const vw::spatial::aabb& bounds,
+    instance_key instance,
+    const mat4f& transform_matrix,
+    const vw::spatial::aabb& bounds,
     const instance_shading& shading
 ) -> void {
-    auto& held                 = allocations_[instance];
-    held.transform             = transform_matrix;
-    held.bounds                = bounds;
+    auto& held                  = allocations_[instance];
+    held.transform              = transform_matrix;
+    held.bounds                 = bounds;
     const uint32 instance_index = held.instance_index;
 
     const auto model_staged = staging_->stage_struct(transform_matrix);
@@ -436,7 +460,7 @@ auto combined_buffer::write_visibility(
         return;
     }
 
-    const auto bytes = flags.size() * sizeof(uint32);
+    const auto bytes  = flags.size() * sizeof(uint32);
     const auto staged = staging_->stage(flags.data(), bytes);
     staging_->copy_to(visibility_buffer_->get_buffer(), 0, staged, bytes);
 }
@@ -449,7 +473,8 @@ auto combined_buffer::free(
 
     auto& mesh_alloc = mesh_allocations_[allocation.key];
     mesh_alloc.ref_count--;
-    if (const auto user = std::ranges::find(mesh_alloc.users, instance); user != mesh_alloc.users.end()) {
+    if (const auto user = std::ranges::find(mesh_alloc.users, instance);
+        user != mesh_alloc.users.end()) {
         *user = mesh_alloc.users.back();
         mesh_alloc.users.pop_back();
     }
@@ -462,8 +487,7 @@ auto combined_buffer::free(
     std::optional<instance_key> swapped;
 
     const auto last_index = static_cast<uint32>(allocations_.size() - 1);
-    bool need_swap =
-        allocation.instance_index != last_index && last_index < allocations_.size();
+    bool need_swap = allocation.instance_index != last_index && last_index < allocations_.size();
     if (need_swap) {
         const instance_key last = instance_keys_[last_index];
         auto& last_allocation   = allocations_[last];
@@ -471,7 +495,7 @@ auto combined_buffer::free(
         const auto& last_mesh_alloc = mesh_allocations_[last_allocation.key];
         write_draw_command_(allocation.instance_index, last_mesh_alloc);
 
-        last_allocation.instance_index = allocation.instance_index;
+        last_allocation.instance_index            = allocation.instance_index;
         instance_keys_[allocation.instance_index] = last;
 
         swapped = last;
@@ -494,10 +518,10 @@ auto combined_buffer::get_quad_buffer() const -> vk::Buffer {
 auto combined_buffer::expand_mesh_buffers_() -> void {
     const auto old_bytes = (mesh_capacity_ * chunk_size_.quad_count) * sizeof(quad);
 
-    const auto slot_bytes = std::max<std::size_t>(
-        static_cast<std::size_t>(chunk_size_.quad_count) * sizeof(quad), 1);
-    const auto capped_slots = static_cast<uint32>(
-        std::max<std::size_t>(growth_cap_bytes_ / slot_bytes, 1));
+    const auto slot_bytes =
+        std::max<std::size_t>(static_cast<std::size_t>(chunk_size_.quad_count) * sizeof(quad), 1);
+    const auto capped_slots =
+        static_cast<uint32>(std::max<std::size_t>(growth_cap_bytes_ / slot_bytes, 1));
 
     mesh_capacity_ += std::min((mesh_capacity_ + 1) / 2, capped_slots);
 
@@ -521,25 +545,20 @@ auto combined_buffer::expand_instance_buffers_() -> void {
 
     instance_capacity_ *= 2;
 
-    auto new_model_matrix_buffer = std::make_unique<device_storage_buffer>(
-        *context_, instance_capacity_ * sizeof(mat4f)
-    );
-    auto new_normal_matrix_buffer = std::make_unique<device_storage_buffer>(
-        *context_, instance_capacity_ * sizeof(mat4f)
-    );
+    auto new_model_matrix_buffer =
+        std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
+    auto new_normal_matrix_buffer =
+        std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
     auto new_indirect_draw_buffer = std::make_unique<device_storage_buffer>(
         *context_,
         instance_capacity_ * faces_per_mesh * sizeof(draw_command),
         vk::BufferUsageFlagBits::eIndirectBuffer
     );
     auto new_instance_index_buffer = std::make_unique<device_storage_buffer>(
-        *context_,
-        instance_capacity_ * sizeof(uint32),
-        vk::BufferUsageFlagBits::eVertexBuffer
+        *context_, instance_capacity_ * sizeof(uint32), vk::BufferUsageFlagBits::eVertexBuffer
     );
-    auto new_aabb_buffer = std::make_unique<device_storage_buffer>(
-        *context_, instance_capacity_ * 2 * sizeof(vec4f)
-    );
+    auto new_aabb_buffer =
+        std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * 2 * sizeof(vec4f));
 
     staging_->replace_buffer(
         model_matrix_buffer_->get_buffer(), new_model_matrix_buffer->get_buffer()
@@ -553,33 +572,41 @@ auto combined_buffer::expand_instance_buffers_() -> void {
     staging_->replace_buffer(
         instance_index_buffer_->get_buffer(), new_instance_index_buffer->get_buffer()
     );
-    staging_->replace_buffer(
-        aabb_buffer_->get_buffer(), new_aabb_buffer->get_buffer()
-    );
+    staging_->replace_buffer(aabb_buffer_->get_buffer(), new_aabb_buffer->get_buffer());
 
     staging_->copy_buffer(
-        model_matrix_buffer_->get_buffer(), 0,
-        new_model_matrix_buffer->get_buffer(), 0,
+        model_matrix_buffer_->get_buffer(),
+        0,
+        new_model_matrix_buffer->get_buffer(),
+        0,
         instance_count * sizeof(mat4f)
     );
     staging_->copy_buffer(
-        normal_matrix_buffer_->get_buffer(), 0,
-        new_normal_matrix_buffer->get_buffer(), 0,
+        normal_matrix_buffer_->get_buffer(),
+        0,
+        new_normal_matrix_buffer->get_buffer(),
+        0,
         instance_count * sizeof(mat4f)
     );
     staging_->copy_buffer(
-        indirect_draw_buffer_->get_buffer(), 0,
-        new_indirect_draw_buffer->get_buffer(), 0,
+        indirect_draw_buffer_->get_buffer(),
+        0,
+        new_indirect_draw_buffer->get_buffer(),
+        0,
         instance_count * faces_per_mesh * sizeof(draw_command)
     );
     staging_->copy_buffer(
-        instance_index_buffer_->get_buffer(), 0,
-        new_instance_index_buffer->get_buffer(), 0,
+        instance_index_buffer_->get_buffer(),
+        0,
+        new_instance_index_buffer->get_buffer(),
+        0,
         instance_count * sizeof(uint32)
     );
     staging_->copy_buffer(
-        aabb_buffer_->get_buffer(), 0,
-        new_aabb_buffer->get_buffer(), 0,
+        aabb_buffer_->get_buffer(),
+        0,
+        new_aabb_buffer->get_buffer(),
+        0,
         instance_count * 2 * sizeof(vec4f)
     );
 
@@ -589,34 +616,40 @@ auto combined_buffer::expand_instance_buffers_() -> void {
     deletion_->retire(std::exchange(instance_index_buffer_, std::move(new_instance_index_buffer)));
     deletion_->retire(std::exchange(aabb_buffer_, std::move(new_aabb_buffer)));
 
-    deletion_->retire(std::exchange(
-        culled_indirect_buffer_,
-        std::make_unique<device_storage_buffer>(
-            *context_,
-            instance_capacity_ * faces_per_mesh * cull_region_count * sizeof(draw_command),
-            vk::BufferUsageFlagBits::eIndirectBuffer
+    deletion_->retire(
+        std::exchange(
+            culled_indirect_buffer_,
+            std::make_unique<device_storage_buffer>(
+                *context_,
+                instance_capacity_ * faces_per_mesh * cull_region_count * sizeof(draw_command),
+                vk::BufferUsageFlagBits::eIndirectBuffer
+            )
         )
-    ));
-    deletion_->retire(std::exchange(
-        count_buffer_,
-        std::make_unique<device_storage_buffer>(
-            *context_,
-            cull_region_count * sizeof(uint32),
-            vk::BufferUsageFlagBits::eIndirectBuffer | vk::BufferUsageFlagBits::eTransferDst
+    );
+    deletion_->retire(
+        std::exchange(
+            count_buffer_,
+            std::make_unique<device_storage_buffer>(
+                *context_,
+                cull_region_count * sizeof(uint32),
+                vk::BufferUsageFlagBits::eIndirectBuffer | vk::BufferUsageFlagBits::eTransferDst
+            )
         )
-    ));
+    );
 
-    deletion_->retire(std::exchange(
-        visibility_buffer_,
-        std::make_unique<device_storage_buffer>(
-            *context_, instance_capacity_ * sizeof(uint32)
+    deletion_->retire(
+        std::exchange(
+            visibility_buffer_,
+            std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(uint32))
         )
-    ));
+    );
 
     invalidate_descriptor_sets_();
 }
 
-auto combined_buffer::update_descriptor_set_(uint32 frame) -> void {
+auto combined_buffer::update_descriptor_set_(
+    uint32 frame
+) -> void {
     const vk::DescriptorBufferInfo model_buffer_info{
         .buffer = model_matrix_buffer_->get_buffer(),
         .offset = 0,
@@ -665,7 +698,9 @@ auto combined_buffer::update_descriptor_set_(uint32 frame) -> void {
     context_->get_device().updateDescriptorSets(descriptor_writes, nullptr);
 }
 
-auto combined_buffer::update_compute_descriptor_set_(uint32 frame) -> void {
+auto combined_buffer::update_compute_descriptor_set_(
+    uint32 frame
+) -> void {
     const vk::DescriptorBufferInfo indirect_info{
         .buffer = indirect_draw_buffer_->get_buffer(),
         .offset = 0,
@@ -751,7 +786,9 @@ auto combined_buffer::invalidate_descriptor_sets_() -> void {
     }
 }
 
-auto combined_buffer::get_descriptor_set(uint32 frame) -> vk::DescriptorSet {
+auto combined_buffer::get_descriptor_set(
+    uint32 frame
+) -> vk::DescriptorSet {
     const uint32 bit = uint32{1} << frame;
     if ((stale_frames_ & bit) != 0) {
         update_descriptor_set_(frame);
@@ -760,7 +797,9 @@ auto combined_buffer::get_descriptor_set(uint32 frame) -> vk::DescriptorSet {
     return descriptor_sets_[frame];
 }
 
-auto combined_buffer::get_compute_descriptor_set(uint32 frame) -> vk::DescriptorSet {
+auto combined_buffer::get_compute_descriptor_set(
+    uint32 frame
+) -> vk::DescriptorSet {
     const uint32 bit = uint32{1} << frame;
     if ((stale_compute_frames_ & bit) != 0) {
         update_compute_descriptor_set_(frame);
