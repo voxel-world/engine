@@ -69,9 +69,9 @@ auto world_grid::set_voxel(
     note_occupancy_change_({.chunk = cc, .voxel = at, .whole_chunk = false});
     redraw_chunk_(cc);
 
-    for (const face_direction face : all_face_directions) {
-        if (lc[axis_of(face)] == boundary_layer(face, chunk::size)) {
-            renew_seam_(cc + offset_of(face), opposite(face));
+    for (const spatial::cube::face face : spatial::cube::faces) {
+        if (lc[spatial::cube::axis_index(spatial::cube::normal_axis(face))] == spatial::cube::boundary_coordinate(face, chunk::size)) {
+            renew_seam_(cc + spatial::cube::normal_offset(face), spatial::cube::opposite(face));
         }
     }
     check_support_near_(std::span{&cc, 1});
@@ -79,10 +79,10 @@ auto world_grid::set_voxel(
 
 // см. docs/architecture/world.md#мировая-сетка
 auto world_grid::renew_seam_(
-    vec3i chunk_coord, face_direction face
+    vec3i chunk_coord, spatial::cube::face face
 ) -> void {
     chunk* it = get_chunk(chunk_coord);
-    chunk* source = get_chunk(chunk_coord + offset_of(face));
+    chunk* source = get_chunk(chunk_coord + spatial::cube::normal_offset(face));
     if (it == nullptr || source == nullptr) {
         return;
     }
@@ -161,8 +161,8 @@ auto world_grid::fill_voxels(
 
     for (const vec3i cc : touched) {
         redraw_chunk_(cc);
-        for (const face_direction face : all_face_directions) {
-            renew_seam_(cc + offset_of(face), opposite(face));
+        for (const spatial::cube::face face : spatial::cube::faces) {
+            renew_seam_(cc + spatial::cube::normal_offset(face), spatial::cube::opposite(face));
         }
     }
     check_support_near_(touched);
@@ -615,13 +615,13 @@ auto world_grid::refresh_chunk(
     auto& vol  = *c.get_volume();
     uint8 mask = 0;
 
-    for (const face_direction face : all_face_directions) {
-        chunk* neighbor = get_chunk(chunk_coord + offset_of(face));
+    for (const spatial::cube::face face : spatial::cube::faces) {
+        chunk* neighbor = get_chunk(chunk_coord + spatial::cube::normal_offset(face));
         if (neighbor == nullptr) {
             continue;
         }
         vol.set_boundary_slice(face, neighbor->get_volume()->voxels());
-        mask |= face_bit(face);
+        mask |= spatial::cube::face_mask(face);
     }
 
     c.set_known_neighbors(mask);

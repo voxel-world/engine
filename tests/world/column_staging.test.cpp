@@ -153,12 +153,12 @@ TEST_CASE("a placed chunk knows every neighbour it has", "[world][grid]") {
     std::size_t missing = 0;
 
     grid.for_each_chunk([&](vec3i coord, const chunk& c) {
-        for (const face_direction face : all_face_directions) {
-            if (!grid.has_chunk(coord + offset_of(face))) {
+        for (const spatial::cube::face face : spatial::cube::faces) {
+            if (!grid.has_chunk(coord + spatial::cube::normal_offset(face))) {
                 continue;
             }
             ++checked;
-            if ((c.known_neighbors() & face_bit(face)) == 0) {
+            if ((c.known_neighbors() & spatial::cube::face_mask(face)) == 0) {
                 ++missing;
             }
         }
@@ -177,13 +177,13 @@ TEST_CASE("buried rock costs no entity", "[world][grid]") {
 
     constexpr int32 s = chunk::size;
 
-    const auto seam_is_solid = [&](const chunk& neighbor, face_direction toward) -> bool {
-        const face_direction facing_back = opposite(toward);
-        const int32 seam                 = boundary_layer(facing_back, s);
+    const auto seam_is_solid = [&](const chunk& neighbor, spatial::cube::face toward) -> bool {
+        const spatial::cube::face facing_back = spatial::cube::opposite(toward);
+        const int32 seam                 = spatial::cube::boundary_coordinate(facing_back, s);
 
         for (int32 a = 0; a < s; ++a) {
             for (int32 b = 0; b < s; ++b) {
-                const vec3i local = lift_off_face_plane(facing_back, vec2i{a, b}, seam);
+                const vec3i local = spatial::cube::lift_off_face_plane(facing_back, vec2i{a, b}, seam);
 
                 if (neighbor.get_voxel(local).is_empty()) {
                     return false;
@@ -217,12 +217,12 @@ TEST_CASE("buried rock costs no entity", "[world][grid]") {
             return;
         }
 
-        for (const face_direction face : all_face_directions) {
+        for (const spatial::cube::face face : spatial::cube::faces) {
             INFO("face " << static_cast<int32>(face));
 
-            auto* neighbor = grid.get_chunk(coord + offset_of(face));
+            auto* neighbor = grid.get_chunk(coord + spatial::cube::normal_offset(face));
             if (neighbor == nullptr) {
-                REQUIRE((c.known_neighbors() & face_bit(face)) != 0);
+                REQUIRE((c.known_neighbors() & spatial::cube::face_mask(face)) != 0);
                 continue;
             }
 
@@ -296,12 +296,12 @@ TEST_CASE("digging a seam tells both sides", "[world][grid]") {
     REQUIRE(digger->is_drawn());
     REQUIRE(digger->known_neighbors() != 0);
     REQUIRE(east->is_drawn());
-    REQUIRE(east->get_volume()->has_boundary_slice(face_direction::neg_x));
+    REQUIRE(east->get_volume()->has_boundary_slice(spatial::cube::face::neg_x));
     REQUIRE_FALSE(
-        east->get_volume()->is_boundary_solid(face_direction::neg_x, 0, local.y, local.z)
+        east->get_volume()->is_boundary_solid(spatial::cube::face::neg_x, 0, local.y, local.z)
     );
 
-    REQUIRE(east->get_volume()->is_boundary_solid(face_direction::neg_x, 0, local.y + 1, local.z));
+    REQUIRE(east->get_volume()->is_boundary_solid(spatial::cube::face::neg_x, 0, local.y + 1, local.z));
 }
 
 TEST_CASE("the apron is generated but not placed", "[world][grid]") {
@@ -362,8 +362,8 @@ TEST_CASE(
             return;
         }
         bool surrounded = true;
-        for (const face_direction face : all_face_directions) {
-            surrounded = surrounded && grid.has_chunk(coord + offset_of(face));
+        for (const spatial::cube::face face : spatial::cube::faces) {
+            surrounded = surrounded && grid.has_chunk(coord + spatial::cube::normal_offset(face));
         }
         if (surrounded) {
             picked = coord;
@@ -376,7 +376,7 @@ TEST_CASE(
     auto& volume = *grid.get_chunk(picked)->get_volume();
 
     volume.release_boundary();
-    for (const face_direction face : all_face_directions) {
+    for (const spatial::cube::face face : spatial::cube::faces) {
         REQUIRE_FALSE(volume.has_boundary_slice(face));
     }
 
@@ -386,11 +386,11 @@ TEST_CASE(
     REQUIRE(w.get<lod_level_component>(owner).level > 0);
 
     std::size_t back = 0;
-    for (const face_direction face : all_face_directions) {
+    for (const spatial::cube::face face : spatial::cube::faces) {
         back += volume.has_boundary_slice(face) ? 1U : 0U;
     }
 
-    REQUIRE(back == all_face_directions.size());
+    REQUIRE(back == spatial::cube::faces.size());
 }
 
 TEST_CASE("open sky reaches the mesher as an air slice", "[world][grid]") {
@@ -413,10 +413,10 @@ TEST_CASE("open sky reaches the mesher as an air slice", "[world][grid]") {
         ++tops;
 
         const auto& vol = *c.get_volume();
-        if (vol.has_boundary_slice(face_direction::pos_y)) {
+        if (vol.has_boundary_slice(spatial::cube::face::pos_y)) {
             ++sky_set;
             for (int32 a = 0; a < 64; ++a) {
-                REQUIRE_FALSE(vol.is_boundary_solid(face_direction::pos_y, a, 0, a));
+                REQUIRE_FALSE(vol.is_boundary_solid(spatial::cube::face::pos_y, a, 0, a));
             }
         }
     });
@@ -441,11 +441,11 @@ TEST_CASE("a settled world leaves no sideways hole in any chunk", "[world][grid]
         if (!c.is_drawn()) {
             return;
         }
-        for (const face_direction face : all_face_directions) {
-            if (axis_of(face) == 1) {
+        for (const spatial::cube::face face : spatial::cube::faces) {
+            if (spatial::cube::normal_axis(face) == spatial::cube::axis::y) {
                 continue;
             }
-            const auto at = coord + offset_of(face);
+            const auto at = coord + spatial::cube::normal_offset(face);
             if (!grid.has_chunk(at)) {
                 continue;
             }
@@ -656,11 +656,11 @@ TEST_CASE("an edit beside a column placed over several frames reaches its seam",
     for (const int32 level : grid.column_levels(late)) {
         const vec3i coord{late.x, level, late.y};
         const auto& volume = *grid.find_chunk(coord)->get_volume();
-        REQUIRE(volume.has_boundary_slice(face_direction::neg_x));
-        const auto kept = volume.get_boundary_face(face_direction::neg_x).rows;
+        REQUIRE(volume.has_boundary_slice(spatial::cube::face::neg_x));
+        const auto kept = volume.get_boundary_face(spatial::cube::face::neg_x).rows;
         grid.refresh_chunk(coord);
         INFO("level " << level);
-        CHECK(kept == volume.get_boundary_face(face_direction::neg_x).rows);
+        CHECK(kept == volume.get_boundary_face(spatial::cube::face::neg_x).rows);
     }
 }
 

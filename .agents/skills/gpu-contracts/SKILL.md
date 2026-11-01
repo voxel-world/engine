@@ -171,15 +171,16 @@ std430 нет диагностики на расхождение: ошибки �
 
 ## Номер грани: +X, −X, +Y, −Y, +Z, −Z
 
-Номера 0…5 — значения `vw::face_direction`
-(`engine/core/src/spatial/face_direction.cppm`), и значат они одно и то же везде:
-`offset_of(face)` и таблицы `per_face` мешера; порядок квадов и
+Номера 0…5 — значения `vw::spatial::cube::face`
+(`engine/core/src/spatial/cube.cppm`), и значат они одно и то же везде:
+`cube::normal_offset(face)` и таблицы `cube::per_face` мешера; порядок квадов и
 `mesh::face_counts`; команда на грань `instance * 6 + face` в
 `write_draw_command_`; `NORMALS` в `voxel.vert`; ось грани `normal_id >> 1` в
 `unpackMax`; `faces_away` в `cull.comp` (0 → `eye.x <= bmin.x * eye.w`, …);
 `face_normal` в `mesher.test.cpp`.
 
-- **Сторож:** нет.
+- **Сторож:** `static_assert` числовых значений всех шести граней в
+  `tests/core/cube.test.cpp`. Соответствие таблицам GLSL проверяется вручную.
 - **Если разошлись:** отсев по направлению выкидывает грани, смотрящие в камеру,
   — стороны мира пропадают под одними углами и возвращаются под другими;
   нормаль и свет чужой грани.

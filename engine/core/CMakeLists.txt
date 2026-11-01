@@ -26,7 +26,7 @@ target_sources(vw_core
             src/voxels/voxels.cppm
             src/voxels/catalog.cppm
             src/voxels/materials.cppm
-            src/spatial/face_direction.cppm
+            src/spatial/cube.cppm
             src/log/log.cppm
             src/json/json.cppm
             src/input/input.cppm

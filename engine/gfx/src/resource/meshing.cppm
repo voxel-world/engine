@@ -22,8 +22,8 @@ inline constexpr int32 shown_code_bits = 6;
 }
 
 struct quad {
-    static constexpr per_face<int32> tangent_u_axis{2, 2, 0, 0, 0, 0};
-    static constexpr per_face<int32> tangent_v_axis{1, 1, 2, 2, 1, 1};
+    static constexpr spatial::cube::per_face<int32> tangent_u_axis{2, 2, 0, 0, 0, 0};
+    static constexpr spatial::cube::per_face<int32> tangent_v_axis{1, 1, 2, 2, 1, 1};
 
     static constexpr uint32 sway_flag      = 1U << 22U;
     static constexpr uint32 material_shift = 24;
@@ -39,7 +39,7 @@ struct quad {
 
     // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     [[nodiscard]] static auto pack(
-        vec3i min_pos, vec3i max_pos, face_direction face, voxel v, material made_of,
+        vec3i min_pos, vec3i max_pos, spatial::cube::face face, voxel v, material made_of,
         uint8 state_code, bool sways
     ) -> quad;
 
@@ -109,17 +109,17 @@ struct mesh_source {
 
     const vw::asset::chunk_occupancy* leaves = nullptr;
 
-    [[nodiscard]] auto has_boundary_slice(face_direction face) const -> bool {
-        return boundary != nullptr && (boundary->valid & face_bit(face)) != 0;
+    [[nodiscard]] auto has_boundary_slice(spatial::cube::face face) const -> bool {
+        return boundary != nullptr && (boundary->valid & spatial::cube::face_mask(face)) != 0;
     }
 
-    [[nodiscard]] auto covers_boundary_cell(face_direction face, int32 x, int32 y, int32 z) const
+    [[nodiscard]] auto covers_boundary_cell(spatial::cube::face face, int32 x, int32 y, int32 z) const
         -> bool {
-        const vec2i on_plane = project_onto_face_plane(face, vec3i{x, y, z});
+        const vec2i on_plane = spatial::cube::project_onto_face_plane(face, vec3i{x, y, z});
         return boundary->faces[face].test(on_plane.x, on_plane.y);
     }
 
-    [[nodiscard]] auto boundary_face(face_direction face) const
+    [[nodiscard]] auto boundary_face(spatial::cube::face face) const
         -> const vw::asset::face_occupancy& {
         return boundary->faces[face];
     }
@@ -189,7 +189,7 @@ private:
         int32 x,
         int32 y,
         int32 z,
-        face_direction face,
+        spatial::cube::face face,
         voxel voxel_id,
         mesh_options opts
     ) -> void;
@@ -197,7 +197,7 @@ private:
     [[nodiscard]]
     static auto is_face_visible(
         mesh_source src, int32 x, int32 y, int32 z,
-        face_direction face
+        spatial::cube::face face
     ) -> bool;
 };
 
@@ -251,7 +251,7 @@ private:
     static auto merge_and_emit_strips(
         mesh_generation_storage& storage,
         const detail::face_axis_mapping& axes,
-        face_direction face,
+        spatial::cube::face face,
         int32 layer,
         mesh_options opts
     ) -> void;
@@ -259,7 +259,7 @@ private:
     static auto generate_face_quads(
         mesh_generation_storage& storage,
         mesh_source src,
-        face_direction face,
+        spatial::cube::face face,
         mesh_options opts
     ) -> void;
 };
@@ -277,7 +277,7 @@ private:
     static auto merge_and_emit_rects_bits(
         mesh_generation_storage& storage,
         const detail::face_axis_mapping& axes,
-        face_direction face,
+        spatial::cube::face face,
         int32 layer,
         detail::layer_rows& rows
     ) -> void;
@@ -285,7 +285,7 @@ private:
     static auto merge_and_emit_rects(
         mesh_generation_storage& storage,
         const detail::face_axis_mapping& axes,
-        face_direction face,
+        spatial::cube::face face,
         int32 layer,
         mesh_options opts
     ) -> void;
@@ -293,7 +293,7 @@ private:
     static auto generate_face_quads(
         mesh_generation_storage& storage,
         mesh_source src,
-        face_direction face,
+        spatial::cube::face face,
         mesh_options opts
     ) -> void;
 };

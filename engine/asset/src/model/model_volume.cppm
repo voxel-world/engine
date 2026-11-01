@@ -195,7 +195,7 @@ public:
 
     auto compact_pages() -> uint32;
 
-    [[nodiscard]] auto extract_face(face_direction face, face_occupancy& out) const -> bool;
+    [[nodiscard]] auto extract_face(spatial::cube::face face, face_occupancy& out) const -> bool;
 
     [[nodiscard]] auto scan_fill() const -> model_fill;
 
@@ -214,7 +214,7 @@ public:
     // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     [[nodiscard]] auto build_rows_of(chunk_occupancy& out, const material_set& wanted) const -> bool;
 
-    [[nodiscard]] auto extract_face(face_direction face, face_occupancy& out, const material_set& wanted,
+    [[nodiscard]] auto extract_face(spatial::cube::face face, face_occupancy& out, const material_set& wanted,
                                     face_occupancy& wanted_out) const -> bool;
 
     [[nodiscard]] auto build_x_rows(

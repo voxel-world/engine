@@ -67,7 +67,7 @@ private:
 auto sub_links(
     const asset::chunk_occupancy& occupancy, vec3i origin, int32 size
 ) -> asset::cell_links {
-    using enum face_direction;
+    using enum spatial::cube::face;
 
     const auto solid = [&](int32 x, int32 y, int32 z) -> bool {
         return occupancy.test(origin.x + x, origin.y + y, origin.z + z);
@@ -112,8 +112,8 @@ auto sub_links(
                         p.x, p.y, p.z, std::max(1, size / asset::chunk_pocket::volume_span)
                     );
 
-                    for (const face_direction face : all_face_directions) {
-                        const vec3i n = p + offset_of(face);
+                    for (const spatial::cube::face face : spatial::cube::faces) {
+                        const vec3i n = p + spatial::cube::normal_offset(face);
                         if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= size || n.y >= size ||
                             n.z >= size) {
                             continue;
@@ -340,8 +340,8 @@ TEST_CASE("how much of the cave system the sky can reach", "[world][culling][.sw
             ++reached_underground;
         }
 
-        for (const face_direction face : all_face_directions) {
-            const vec3i n = p + offset_of(face);
+        for (const spatial::cube::face face : spatial::cube::faces) {
+            const vec3i n = p + spatial::cube::normal_offset(face);
             if (n.x < 0 || n.y < 0 || n.z < 0 || n.x >= size_x || n.y >= size_y ||
                 n.z >= size_z) {
                 continue;
@@ -397,7 +397,7 @@ TEST_CASE("engine pockets agree with a voxel flood fill", "[world][culling][.swe
                         continue;
                     }
 
-                    for (const face_direction face : all_face_directions) {
+                    for (const spatial::cube::face face : spatial::cube::faces) {
                         uint64 a = 0;
                         uint64 b = 0;
                         for (const auto& pocket : reference.pockets) a |= pocket.faces[face];

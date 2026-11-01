@@ -8,6 +8,11 @@ description: Кадровые замеры voxelworld — как запуска�
 Здесь то, как снять числа и как по ним судить. Что в кадре ещё стоит править и
 какие числа считаются текущими — `docs/optimization.md`.
 
+Отчёты, трассы, копии исходников и бинарников для сравнения складывай в
+`../voxelworld-artifacts/<задача>/<запуск>/` вне репозитория, по разделу
+«Артефакты задач» в `docs/work/agent-pipelines.md`. Примеры ниже выполняются
+из корня репозитория; для реальной задачи выбери отдельный каталог запуска.
+
 ## Сцена и путь камеры — две разные оси
 
 `--scene=<имя>` говорит, что стоит в мире; `--camera=<путь>` — как по нему идёт
@@ -93,13 +98,13 @@ frames` в обоих отчётах: разошлась — сравнение 
 
 ```powershell
 # до правки
-pwsh .agents/skills/render-bench/run.ps1 -OutDir bench/before
+pwsh .agents/skills/render-bench/run.ps1 -OutDir ../voxelworld-artifacts/render-bench/run-1/before
 
 # после правки
-pwsh .agents/skills/render-bench/run.ps1 -OutDir bench/after
+pwsh .agents/skills/render-bench/run.ps1 -OutDir ../voxelworld-artifacts/render-bench/run-1/after
 
 # вердикт по порогам
-pwsh .agents/skills/render-bench/compare.ps1 -Before bench/before/terrain-parked.txt -After bench/after/terrain-parked.txt
+pwsh .agents/skills/render-bench/compare.ps1 -Before ../voxelworld-artifacts/render-bench/run-1/before/terrain-parked.txt -After ../voxelworld-artifacts/render-bench/run-1/after/terrain-parked.txt
 ```
 
 `run.ps1` по умолчанию гоняет пустой рельеф четырьмя путями — `terrain:parked`,
@@ -121,7 +126,7 @@ pwsh .agents/skills/render-bench/compare.ps1 -Before bench/before/terrain-parked
 результат. Звать через `&`:
 
 ```powershell
-& .agents/skills/render-bench/run.ps1 -Runs standing-lights -OutDir bench/x -Extra @('--moving-lights=256')
+& .agents/skills/render-bench/run.ps1 -Runs standing-lights -OutDir ../voxelworld-artifacts/render-bench/run-1/x -Extra @('--moving-lights=256')
 ```
 
 Проверять — по строке сцены в `testbed.log`: `standing-lights: N emitters
@@ -129,9 +134,15 @@ standing, M moving lights`. Если `M` не тот, что просили, з�
 
 Вручную это выглядит так:
 
-```
-cd build/release/apps/testbed
-./testbed.exe --scene=terrain --camera=parked --bench --bench-frames=600 --bench-out=parked.txt
+```powershell
+$vwBenchOutput = [IO.Path]::GetFullPath('../voxelworld-artifacts/render-bench/run-1')
+New-Item -ItemType Directory -Force -Path $vwBenchOutput
+Push-Location build/release/apps/testbed
+try {
+    ./testbed.exe --scene=terrain --camera=parked --bench --bench-frames=600 "--bench-out=$vwBenchOutput/parked.txt"
+} finally {
+    Pop-Location
+}
 ```
 
 ## Сцены
@@ -312,9 +323,15 @@ cd build/release/apps/testbed
 вовсе. Их ловит трасса (`docs/optimization.md#производительность-движка`):
 
 ```powershell
-cd build/release/apps/testbed
-./testbed.exe --camera=nod --trace=nod.csv --quit-after=25
-python ../../../../.agents/skills/render-bench/trace_report.py nod.csv
+$vwTraceOutput = [IO.Path]::GetFullPath('../voxelworld-artifacts/render-bench/run-1')
+New-Item -ItemType Directory -Force -Path $vwTraceOutput
+Push-Location build/release/apps/testbed
+try {
+    ./testbed.exe --camera=nod "--trace=$vwTraceOutput/nod.csv" --quit-after=25
+} finally {
+    Pop-Location
+}
+python .agents/skills/render-bench/trace_report.py "$vwTraceOutput/nod.csv"
 ```
 
 `trace_report.py` делит трассу на старт (по умолчанию первые 1500 мс, ключ

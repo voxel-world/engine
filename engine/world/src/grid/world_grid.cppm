@@ -97,7 +97,7 @@ private:
     [[nodiscard]] auto chunk_holding_(vec3i at) const -> const chunk*;
     [[nodiscard]] auto chunk_holding_(vec3i at) -> chunk*;
     auto set_cover_(vec3i support, uint8 form) -> void;
-    auto renew_seam_(vec3i chunk_coord, face_direction face) -> void;
+    auto renew_seam_(vec3i chunk_coord, spatial::cube::face face) -> void;
     auto redraw_chunk_(vec3i chunk_coord) -> void;
     auto note_occupancy_change_(const occupancy_change& change) -> void;
     [[nodiscard]] auto cells_of_(const fixture_entry& entry) const -> std::pair<vec3i, vec3i>;

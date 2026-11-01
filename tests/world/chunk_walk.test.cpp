@@ -12,15 +12,15 @@ using namespace vw::ecs;
 
 namespace {
 
-using enum face_direction;
+using enum spatial::cube::face;
 
 auto sealed() -> asset::cell_links {
     return asset::cell_links{};
 }
 
-auto pocket_of(std::initializer_list<face_direction> faces) -> asset::chunk_pocket {
+auto pocket_of(std::initializer_list<spatial::cube::face> faces) -> asset::chunk_pocket {
     asset::chunk_pocket pocket;
-    for (const face_direction face : faces) {
+    for (const spatial::cube::face face : faces) {
         pocket.faces[face] = ~uint64{0};
     }
     return pocket;
@@ -32,7 +32,7 @@ auto wide_open() -> asset::cell_links {
     return links;
 }
 
-auto joins(std::initializer_list<std::pair<face_direction, face_direction>> pairs)
+auto joins(std::initializer_list<std::pair<spatial::cube::face, spatial::cube::face>> pairs)
     -> asset::cell_links {
     asset::cell_links links;
     for (const auto& [a, b] : pairs) {

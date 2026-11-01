@@ -36,6 +36,7 @@ Vulkan для core, asset, net, physics, world и game.
 ## Работа над проектом
 
 - [Агентские пайплайны Codex](work/agent-pipelines.md) — оркестрация кода, контента, UI и приёмки.
+- [Артефакты задач](work/agent-pipelines.md#артефакты-задач) — внешние каталоги для логов, снимков исходников и сравнительных сборок.
 - [Переход на Codex](plans/codex-pipeline.md) — результаты проверки настройки и оставшиеся испытания процесса.
 - [Производительность](optimization.md) — текущие ограничения и методика.
 - Технические планы: [рефакторинг](plans/refactor.md), [свет](plans/lighting.md), [физика](plans/physics-followups.md), [оптимизация](plans/optimization-priorities.md).

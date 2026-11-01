@@ -15,9 +15,9 @@ chunk::chunk(
     , ent_(invalid_entity)
     , volume_(std::move(content))
     , fill_(volume_->voxels().scan_fill()) {
-    for (const face_direction face : all_face_directions) {
+    for (const spatial::cube::face face : spatial::cube::faces) {
         if (volume_->has_boundary_slice(face)) {
-            known_neighbors_ |= face_bit(face);
+            known_neighbors_ |= spatial::cube::face_mask(face);
         }
     }
 

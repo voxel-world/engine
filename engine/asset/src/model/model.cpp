@@ -604,10 +604,10 @@ auto build_cell_links(
         };
 
         if ((run & 1U) != 0) {
-            pocket.faces[face_direction::neg_x] |= block_bit(y, z);
+            pocket.faces[spatial::cube::face::neg_x] |= block_bit(y, z);
         }
         if (((run >> (size - 1)) & 1U) != 0) {
-            pocket.faces[face_direction::pos_x] |= block_bit(y, z);
+            pocket.faces[spatial::cube::face::pos_x] |= block_bit(y, z);
         }
 
         const bool on_y = (y == 0) || (y == size - 1);
@@ -623,19 +623,19 @@ auto build_cell_links(
                 continue;
             }
             if (y == 0) {
-                pocket.faces[face_direction::neg_y] |=
+                pocket.faces[spatial::cube::face::neg_y] |=
                     uint64{1} << (((z / face_block) * face_span) + i);
             }
             if (y == size - 1) {
-                pocket.faces[face_direction::pos_y] |=
+                pocket.faces[spatial::cube::face::pos_y] |=
                     uint64{1} << (((z / face_block) * face_span) + i);
             }
             if (z == 0) {
-                pocket.faces[face_direction::neg_z] |=
+                pocket.faces[spatial::cube::face::neg_z] |=
                     uint64{1} << (((y / face_block) * face_span) + i);
             }
             if (z == size - 1) {
-                pocket.faces[face_direction::pos_z] |=
+                pocket.faces[spatial::cube::face::pos_z] |=
                     uint64{1} << (((y / face_block) * face_span) + i);
             }
         }
@@ -701,7 +701,7 @@ auto build_cell_links(
         chunk_pocket merged;
         for (const auto& pocket : links.pockets) {
             merged.volume |= pocket.volume;
-            for (const face_direction face : all_face_directions) {
+            for (const spatial::cube::face face : spatial::cube::faces) {
                 merged.faces[face] |= pocket.faces[face];
             }
         }
@@ -856,7 +856,7 @@ auto model::scan_fill() const -> model_fill {
     return fill_;
 }
 
-auto model::extract_face(face_direction face, face_occupancy& out) const -> bool {
+auto model::extract_face(spatial::cube::face face, face_occupancy& out) const -> bool {
     constexpr int32 side  = face_occupancy::side;
     constexpr int32 ps    = page_size;
     constexpr int32 pages = side / ps;
@@ -867,13 +867,13 @@ auto model::extract_face(face_direction face, face_occupancy& out) const -> bool
 
     out.clear();
 
-    const int32 layer = boundary_layer(face, side);
+    const int32 layer = spatial::cube::boundary_coordinate(face, side);
     const int32 pl    = layer / ps;
     const int32 ll    = layer % ps;
 
     for (int32 pb = 0; pb < pages; ++pb) {
         for (int32 pa = 0; pa < pages; ++pa) {
-            const auto page = lift_off_face_plane(face, vec2i{pa, pb}, pl);
+            const auto page = spatial::cube::lift_off_face_plane(face, vec2i{pa, pb}, pl);
             const auto mode = get_page_mode(page.x, page.y, page.z);
 
             if (mode == page_mode::empty) {
@@ -893,7 +893,7 @@ auto model::extract_face(face_direction face, face_occupancy& out) const -> bool
             for (int32 b = 0; b < ps; ++b) {
                 uint64 bits = 0;
                 for (int32 a = 0; a < ps; ++a) {
-                    const auto cell = lift_off_face_plane(face, vec2i{a, b}, ll);
+                    const auto cell = spatial::cube::lift_off_face_plane(face, vec2i{a, b}, ll);
                     if (!data.voxel_at(cell.x, cell.y, cell.z).is_empty()) {
                         bits |= uint64{1} << a;
                     }
@@ -1014,7 +1014,7 @@ auto model::build_rows_of(
 }
 
 auto model::extract_face(
-    face_direction face, face_occupancy& out, const material_set& wanted, face_occupancy& wanted_out
+    spatial::cube::face face, face_occupancy& out, const material_set& wanted, face_occupancy& wanted_out
 ) const -> bool {
     constexpr int32 side  = face_occupancy::side;
     constexpr int32 ps    = page_size;
@@ -1028,13 +1028,13 @@ auto model::extract_face(
         return true;
     }
 
-    const int32 layer = boundary_layer(face, side);
+    const int32 layer = spatial::cube::boundary_coordinate(face, side);
     const int32 pl    = layer / ps;
     const int32 ll    = layer % ps;
 
     for (int32 pb = 0; pb < pages; ++pb) {
         for (int32 pa = 0; pa < pages; ++pa) {
-            const auto page  = lift_off_face_plane(face, vec2i{pa, pb}, pl);
+            const auto page  = spatial::cube::lift_off_face_plane(face, vec2i{pa, pb}, pl);
             const auto at    = static_cast<std::size_t>(page_index(page.x, page.y, page.z));
             const auto whole = materials_.whole_page(at);
 
@@ -1051,7 +1051,7 @@ auto model::extract_face(
             for (int32 b = 0; b < ps; ++b) {
                 uint64 held_bits = 0;
                 for (int32 a = 0; a < ps; ++a) {
-                    const auto cell = lift_off_face_plane(face, vec2i{a, b}, ll);
+                    const auto cell = spatial::cube::lift_off_face_plane(face, vec2i{a, b}, ll);
                     const material held =
                         cells[static_cast<std::size_t>(voxel_page_local_index(cell.x, cell.y, cell.z))];
                     if (wanted.test(held.value)) {

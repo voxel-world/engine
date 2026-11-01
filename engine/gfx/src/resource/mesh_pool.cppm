@@ -44,7 +44,7 @@ struct mesh_gen_stats {
     uint32 held_peak    = 0;
     uint64 blind        = 0;
     uint64 partial      = 0;
-    std::array<uint64, face_direction_count> missing{};
+    std::array<uint64, spatial::cube::face_count> missing{};
 };
 
 class mesh_pool final {
@@ -123,7 +123,7 @@ private:
     uint64 gen_quads_ = 0;
     uint64 blind_requests_ = 0;
     uint64 partial_requests_ = 0;
-    std::array<uint64, face_direction_count> missing_faces_{};
+    std::array<uint64, spatial::cube::face_count> missing_faces_{};
     uint32 held_peak_ = 0;
 };
 

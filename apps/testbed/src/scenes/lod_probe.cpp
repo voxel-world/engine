@@ -60,8 +60,8 @@ auto lod_probe_scene::build_step_(
     }
 
     for (auto& [coord, volume] : volumes) {
-        for (const auto face : all_face_directions) {
-            const auto neighbor = volumes.find(coord + offset_of(face));
+        for (const auto face : spatial::cube::faces) {
+            const auto neighbor = volumes.find(coord + spatial::cube::normal_offset(face));
             if (neighbor != volumes.end()) {
                 volume->set_boundary_slice(face, neighbor->second->voxels());
             }

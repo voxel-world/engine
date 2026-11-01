@@ -27,8 +27,8 @@ struct face_occupancy {
 
 // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 struct model_boundary {
-    per_face<face_occupancy> faces{};
-    per_face<face_occupancy> leaf_faces{};
+    spatial::cube::per_face<face_occupancy> faces{};
+    spatial::cube::per_face<face_occupancy> leaf_faces{};
 
     uint8 valid = 0;
 };
@@ -78,7 +78,7 @@ auto pack_occupancy_bricks(const chunk_occupancy& solid, int32 level, std::span<
 struct chunk_pocket {
     static constexpr int32 face_span = 8;
 
-    per_face<uint64> faces{};
+    spatial::cube::per_face<uint64> faces{};
 
     static constexpr int32 volume_span = 4;
     uint64 volume = 0;
@@ -93,12 +93,12 @@ struct chunk_pocket {
         return (volume & volume_bit(x, y, z, block)) != 0;
     }
 
-    [[nodiscard]] auto touches(face_direction face) const -> bool {
+    [[nodiscard]] auto touches(spatial::cube::face face) const -> bool {
         return faces[face] != 0;
     }
 
-    [[nodiscard]] auto meets(const chunk_pocket& other, face_direction face) const -> bool {
-        return (faces[face] & other.faces[opposite(face)]) != 0;
+    [[nodiscard]] auto meets(const chunk_pocket& other, spatial::cube::face face) const -> bool {
+        return (faces[face] & other.faces[spatial::cube::opposite(face)]) != 0;
     }
 
     [[nodiscard]] static auto wide_open() -> chunk_pocket {

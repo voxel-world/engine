@@ -175,7 +175,7 @@ auto mesh_pool::request_mesh(
     if (chunk_ptr != nullptr) {
         std::scoped_lock lock(stats_mutex_);
         bool whole = true;
-        for (const face_direction face : all_face_directions) {
+        for (const spatial::cube::face face : spatial::cube::faces) {
             if (!chunk_ptr->has_boundary_slice(face)) {
                 ++missing_faces_[static_cast<std::size_t>(face)];
                 whole = false;

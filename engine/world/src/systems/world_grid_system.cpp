@@ -134,9 +134,9 @@ constexpr vec2i column_neighbor_offsets[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 }  // namespace
 
 auto world_grid_system::fill_face_(
-    column_layer& layer, asset::chunk_volume& vol, vec3i chunk_coord, face_direction face
+    column_layer& layer, asset::chunk_volume& vol, vec3i chunk_coord, spatial::cube::face face
 ) -> bool {
-    const auto at = chunk_coord + offset_of(face);
+    const auto at = chunk_coord + spatial::cube::normal_offset(face);
 
     if (auto* neighbor = model_at_(layer, at)) {
         vol.set_boundary_slice(face, *neighbor);
@@ -163,7 +163,7 @@ auto world_grid_system::refresh_boundary_(
     auto& vol = *placed->get_volume();
 
     bool filled = false;
-    for (const face_direction face : all_face_directions) {
+    for (const spatial::cube::face face : spatial::cube::faces) {
         if (vol.has_boundary_slice(face)) {
             continue;
         }
@@ -330,7 +330,7 @@ auto world_grid_system::refill_edited_sides_(
 
     if (!changes) {
         for (auto& [y, cd] : chunks) {
-            for (const face_direction face : all_face_directions) {
+            for (const spatial::cube::face face : spatial::cube::faces) {
                 static_cast<void>(fill_face_(layer, *cd.volume, cd.coord, face));
             }
         }
@@ -339,8 +339,8 @@ auto world_grid_system::refill_edited_sides_(
 
     const vec2i own = column.get_coord();
     for (const occupancy_change& change : *changes) {
-        for (const face_direction face : all_face_directions) {
-            const vec3i step = offset_of(face);
+        for (const spatial::cube::face face : spatial::cube::faces) {
+            const vec3i step = spatial::cube::normal_offset(face);
             if (step.y != 0 || change.chunk.x != own.x + step.x || change.chunk.z != own.y + step.z) {
                 continue;
             }
@@ -389,7 +389,7 @@ auto world_grid_system::integrate_completed_columns_(
         if (next != chunks.end()) {
             auto& [y, cd] = *next;
             boundary_from_total += measure_ms([&] -> auto {
-                for (const face_direction face : all_face_directions) {
+                for (const spatial::cube::face face : spatial::cube::faces) {
                     static_cast<void>(fill_face_(layer, *cd.volume, cd.coord, face));
                 }
             });

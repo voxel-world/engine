@@ -20,5 +20,5 @@ export import :spatial;
 export import :voxels;
 export import :voxels.catalog;
 export import :voxels.materials;
-export import :spatial.face_direction;
+export import :spatial.cube;
 export import :input;

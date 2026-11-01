@@ -453,7 +453,7 @@ auto gather_boundary(
 
     thread_local std::vector<uint8> packed;
 
-    for (const face_direction face : all_face_directions) {
+    for (const spatial::cube::face face : spatial::cube::faces) {
         packed.assign(static_cast<std::size_t>(side) * side / 2, 0);
 
         uint8 first  = 0;
@@ -469,9 +469,9 @@ auto gather_boundary(
                 static_cast<uint8>((slot % 2) == 0 ? level : (level << 4));
         };
 
-        switch (axis_of(face)) {
-            case 0: {
-                const int32 x = is_positive(face) ? side : -1;
+        switch (spatial::cube::normal_axis(face)) {
+            case spatial::cube::axis::x: {
+                const int32 x = spatial::cube::is_positive(face) ? side : -1;
                 for (int32 y = 0; y < side; ++y) {
                     for (int32 z = 0; z < side; ++z) {
                         put((y * side) + z, at(x, y_base + y, z));
@@ -479,8 +479,8 @@ auto gather_boundary(
                 }
                 break;
             }
-            case 1: {
-                const int32 y = is_positive(face) ? y_base + side : y_base - 1;
+            case spatial::cube::axis::y: {
+                const int32 y = spatial::cube::is_positive(face) ? y_base + side : y_base - 1;
                 for (int32 z = 0; z < side; ++z) {
                     for (int32 x = 0; x < side; ++x) {
                         put((x * side) + z, at(x, y, z));
@@ -489,7 +489,7 @@ auto gather_boundary(
                 break;
             }
             default: {
-                const int32 z = is_positive(face) ? side : -1;
+                const int32 z = spatial::cube::is_positive(face) ? side : -1;
                 for (int32 y = 0; y < side; ++y) {
                     for (int32 x = 0; x < side; ++x) {
                         put((x * side) + y, at(x, y_base + y, z));
@@ -505,27 +505,20 @@ auto gather_boundary(
         }
     }
 
-    for (const vec3i step : all_shell_steps()) {
-        const int32 shell = shell_span(step);
-        if (shell == 1) {
-            continue;
+    const auto beyond = [](int32 way, int32 along) -> int32 {
+        if (way == 0) {
+            return along;
         }
+        return way > 0 ? side : -1;
+    };
 
-        const auto beyond = [](int32 way, int32 along) -> int32 {
-            if (way == 0) {
-                return along;
-            }
-            return way > 0 ? side : -1;
-        };
+    for (const vec3i step : spatial::cube::corner_offsets) {
+        out.set_corner_level(
+            step, at(beyond(step.x, 0), y_base + beyond(step.y, 0), beyond(step.z, 0))
+        );
+    }
 
-        if (shell == 3) {
-            out.set_corner_level(
-                step,
-                at(beyond(step.x, 0), y_base + beyond(step.y, 0), beyond(step.z, 0))
-            );
-            continue;
-        }
-
+    for (const vec3i step : spatial::cube::edge_offsets) {
         for (int32 along = 0; along < side; ++along) {
             out.set_edge_level(
                 step, along,

@@ -21,11 +21,11 @@ public:
 
     // см. docs/architecture/lod.md#lod
     struct boundary_light {
-        per_face<uint8> uniform{};
-        per_face<std::vector<uint8>> packed{};
+        spatial::cube::per_face<uint8> uniform{};
+        spatial::cube::per_face<std::vector<uint8>> packed{};
 
-        std::array<std::array<uint8, side / 2>, shell_edge_count> edges{};
-        std::array<uint8, shell_corner_count / 2> corners{};
+        std::array<std::array<uint8, side / 2>, spatial::cube::edge_count> edges{};
+        std::array<uint8, spatial::cube::corner_count / 2> corners{};
 
         [[nodiscard]] static auto unpack(uint8 pair, int32 at) -> uint8 {
             return static_cast<uint8>((at % 2) == 0 ? (pair & 0xFU) : (pair >> 4));
@@ -38,26 +38,26 @@ public:
         }
 
         [[nodiscard]] auto edge_level(vec3i step, int32 along) const -> uint8 {
-            const auto& line = edges[static_cast<std::size_t>(shell_edge_index(step))];
+            const auto& line = edges[static_cast<std::size_t>(edge_index_(step))];
             return unpack(line[static_cast<std::size_t>(along / 2)], along);
         }
 
         auto set_edge_level(vec3i step, int32 along, uint8 level) -> void {
-            auto& line = edges[static_cast<std::size_t>(shell_edge_index(step))];
+            auto& line = edges[static_cast<std::size_t>(edge_index_(step))];
             pack(line[static_cast<std::size_t>(along / 2)], along, level);
         }
 
         [[nodiscard]] auto corner_level(vec3i step) const -> uint8 {
-            const int32 at = shell_corner_index(step);
+            const int32 at = corner_index_(step);
             return unpack(corners[static_cast<std::size_t>(at / 2)], at);
         }
 
         auto set_corner_level(vec3i step, uint8 level) -> void {
-            const int32 at = shell_corner_index(step);
+            const int32 at = corner_index_(step);
             pack(corners[static_cast<std::size_t>(at / 2)], at, level);
         }
 
-        [[nodiscard]] auto level_at(face_direction face, int32 a, int32 b) const -> uint8 {
+        [[nodiscard]] auto level_at(spatial::cube::face face, int32 a, int32 b) const -> uint8 {
             const auto& plane = packed[face];
             if (plane.empty()) {
                 return uniform[face];
@@ -78,6 +78,19 @@ public:
         }
 
         auto operator==(const boundary_light&) const -> bool = default;
+
+    private:
+        [[nodiscard]] static constexpr auto edge_index_(vec3i offset) -> int32 {
+            const int32 free = offset.x == 0 ? 0 : (offset.y == 0 ? 1 : 2);
+            const int32 a = (free + 1) % 3;
+            const int32 b = (free + 2) % 3;
+            return (free * 4) + (offset[a] > 0 ? 2 : 0) + (offset[b] > 0 ? 1 : 0);
+        }
+
+        [[nodiscard]] static constexpr auto corner_index_(vec3i offset) -> int32 {
+            return (offset.x > 0 ? 4 : 0) + (offset.y > 0 ? 2 : 0) + (offset.z > 0 ? 1 : 0);
+        }
+
     };
 
     light_field() = default;
@@ -117,21 +130,29 @@ public:
 
         const vec3i step{beyond(x), beyond(y), beyond(z)};
 
-        switch (shell_span(step)) {
-            case 0:
-                return level_at(x, y, z);
-            case 1: {
-                const face_direction face = shell_face(step);
-                const vec2i on_plane      = project_onto_face_plane(face, vec3i{x, y, z});
-                return around_.level_at(face, on_plane.x, on_plane.y);
-            }
-            case 2: {
-                const int32 free = shell_free_axis(step);
-                return around_.edge_level(step, vec3i{x, y, z}[free]);
-            }
-            default:
-                return around_.corner_level(step);
+        const vec3i pos{x, y, z};
+        if (step.x != 0 && step.y != 0 && step.z != 0) {
+            return around_.corner_level(step);
         }
+        if (step.x != 0 && step.y != 0) {
+            return around_.edge_level(step, z);
+        }
+        if (step.x != 0 && step.z != 0) {
+            return around_.edge_level(step, y);
+        }
+        if (step.y != 0 && step.z != 0) {
+            return around_.edge_level(step, x);
+        }
+        if (step == vec3i{}) {
+            return level_at(x, y, z);
+        }
+        const spatial::cube::face face = step.x != 0
+            ? (step.x > 0 ? spatial::cube::face::pos_x : spatial::cube::face::neg_x)
+            : (step.y != 0
+                ? (step.y > 0 ? spatial::cube::face::pos_y : spatial::cube::face::neg_y)
+                : (step.z > 0 ? spatial::cube::face::pos_z : spatial::cube::face::neg_z));
+        const vec2i on_plane = spatial::cube::project_onto_face_plane(face, pos);
+        return around_.level_at(face, on_plane.x, on_plane.y);
     }
 
     [[nodiscard]] auto is_uniform() const -> bool {

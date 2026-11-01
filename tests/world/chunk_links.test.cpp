@@ -14,7 +14,7 @@ namespace {
 
 constexpr int32 side = asset::chunk_occupancy::side;
 
-using enum face_direction;
+using enum spatial::cube::face;
 
 auto solid_chunk() -> asset::chunk_occupancy {
     asset::chunk_occupancy occupancy;
@@ -57,16 +57,16 @@ auto corner_cell(const asset::chunk_links& links) -> const asset::cell_links& {
 auto open_faces(const asset::cell_links& links) -> uint8 {
     uint8 faces = 0;
     for (const auto& pocket : links.pockets) {
-        for (const face_direction face : all_face_directions) {
+        for (const spatial::cube::face face : spatial::cube::faces) {
             if (pocket.touches(face)) {
-                faces |= face_bit(face);
+                faces |= spatial::cube::face_mask(face);
             }
         }
     }
     return faces;
 }
 
-auto connects(const asset::cell_links& links, face_direction a, face_direction b) -> bool {
+auto connects(const asset::cell_links& links, spatial::cube::face a, spatial::cube::face b) -> bool {
     return std::ranges::any_of(links.pockets, [a, b](const asset::chunk_pocket& pocket) -> bool {
         return pocket.touches(a) && pocket.touches(b);
     });
@@ -86,8 +86,8 @@ TEST_CASE("empty space is one pocket open on every face", "[world][links]") {
 
     for (const auto& cell : links.cells) {
         REQUIRE(cell.pockets.size() == 1);
-        REQUIRE(open_faces(cell) == all_faces_mask);
-        for (const face_direction face : all_face_directions) {
+        REQUIRE(open_faces(cell) == spatial::cube::all_faces_mask);
+        for (const spatial::cube::face face : spatial::cube::faces) {
             REQUIRE(cell.pockets[0].faces[face] == ~uint64{0});
         }
     }
@@ -96,8 +96,8 @@ TEST_CASE("empty space is one pocket open on every face", "[world][links]") {
 TEST_CASE("a bore joins the two faces it runs between", "[world][links]") {
     struct probe {
         int32 axis;
-        face_direction low;
-        face_direction high;
+        spatial::cube::face low;
+        spatial::cube::face high;
     };
 
     for (const auto [axis, low, high] : {
@@ -185,7 +185,7 @@ TEST_CASE("a pocket that only opens on one face crosses nothing", "[world][links
 
     const auto& cell = corner_cell(links);
     REQUIRE(cell.pockets.size() == 1);
-    REQUIRE(open_faces(cell) == face_bit(neg_x));
+    REQUIRE(open_faces(cell) == spatial::cube::face_mask(neg_x));
 
     for (int32 i = 1; i < asset::chunk_links::cell_count; ++i) {
         REQUIRE(links.cells[i].is_sealed());

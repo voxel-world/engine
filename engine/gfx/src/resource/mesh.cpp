@@ -18,7 +18,7 @@ namespace vw::gfx {
 auto quad::pack(
     vec3i min_pos,
     vec3i max_pos,
-    face_direction face,
+    spatial::cube::face face,
     voxel v,
     material made_of,
     uint8 state_code,
@@ -62,14 +62,14 @@ auto measured(
     bool sways = false;
 
     for (const quad& q : held.quads) {
-        const auto face = static_cast<face_direction>((q.data0 >> 21U) & 0x7U);
+        const auto face = static_cast<spatial::cube::face>((q.data0 >> 21U) & 0x7U);
 
         const vec3i from{
             static_cast<int32>(q.data0 & 0x7FU), static_cast<int32>((q.data0 >> 7U) & 0x7FU),
             static_cast<int32>((q.data0 >> 14U) & 0x7FU)
         };
         vec3i to = from;
-        to[axis_of(face)] += 1;
+        to[spatial::cube::axis_index(spatial::cube::normal_axis(face))] += 1;
         to[quad::tangent_u_axis[face]] += static_cast<int32>(q.data1 & 0x7FU) + 1;
         to[quad::tangent_v_axis[face]] += static_cast<int32>((q.data1 >> 7U) & 0x7FU) + 1;
 
@@ -141,11 +141,11 @@ namespace detail {
 
 struct face_axis_mapping {
     int32 width, height, depth;
-    face_direction face;
+    spatial::cube::face face;
     int32 world_units_per_voxel;
     int32 step;
 
-    face_axis_mapping(mesh_source src, face_direction direction);
+    face_axis_mapping(mesh_source src, spatial::cube::face direction);
 
     [[nodiscard]] auto to_model_coords(int32 u, int32 v, int32 layer) const
         -> std::tuple<int32, int32, int32>;
@@ -157,20 +157,20 @@ struct face_axis_mapping {
 [[nodiscard]] auto sways_at(mesh_source src, int32 x, int32 y, int32 z) -> bool;
 
 [[nodiscard]] auto is_face_visible(mesh_source src, int32 x, int32 y, int32 z,
-                                   face_direction face) -> bool;
+                                   spatial::cube::face face) -> bool;
 
 auto build_face_mask(
     mesh_generation_storage& storage,
     mesh_source src,
     const face_axis_mapping& axes,
-    face_direction face,
+    spatial::cube::face face,
     int32 layer,
     mesh_options opts
 ) -> void;
 
 auto add_quad(
     std::vector<quad>& quads,
-    face_direction face,
+    spatial::cube::face face,
     vec3i min_pos,
     vec3i max_pos,
     const face_mask_cell& cell,
@@ -185,7 +185,7 @@ struct layer_rows {
     mesh_source src,
     const vw::asset::chunk_occupancy& occupancy,
     const face_axis_mapping& axes,
-    face_direction face,
+    spatial::cube::face face,
     int32 layer,
     layer_rows& out
 ) -> bool;
@@ -193,7 +193,7 @@ struct layer_rows {
 auto emit_rect(
     mesh_generation_storage& storage,
     const face_axis_mapping& axes,
-    face_direction face,
+    spatial::cube::face face,
     int32 layer,
     int32 u_start,
     int32 v_start,
@@ -203,18 +203,18 @@ auto emit_rect(
 ) -> void;
 
 face_axis_mapping::face_axis_mapping(
-    mesh_source src, face_direction direction
+    mesh_source src, spatial::cube::face direction
 )
     : face(direction),
       world_units_per_voxel(src.voxels.world_units_per_voxel()),
       step(src.lod_step) {
-    switch (axis_of(direction)) {
-        case 0:
+    switch (spatial::cube::normal_axis(direction)) {
+        case spatial::cube::axis::x:
             width  = src.cells_z();
             height = src.cells_y();
             depth  = src.cells_x();
             break;
-        case 1:
+        case spatial::cube::axis::y:
             width  = src.cells_x();
             height = src.cells_z();
             depth  = src.cells_y();
@@ -230,11 +230,11 @@ face_axis_mapping::face_axis_mapping(
 [[nodiscard]] auto face_axis_mapping::to_model_coords(
     int u, int v, int layer
 ) const -> std::tuple<int, int, int> {
-    int d = is_positive(face) ? layer : depth - 1 - layer;
-    switch (axis_of(face)) {
-        case 0:
+    int d = spatial::cube::is_positive(face) ? layer : depth - 1 - layer;
+    switch (spatial::cube::normal_axis(face)) {
+        case spatial::cube::axis::x:
             return {d, v, u};
-        case 1:
+        case spatial::cube::axis::y:
             return {u, d, v};
         default:
             return {u, v, d};
@@ -244,10 +244,10 @@ face_axis_mapping::face_axis_mapping(
 [[nodiscard]] auto face_axis_mapping::to_local_min_max(
     int32 u, int32 v, int32 w, int32 h, int32 layer
 ) const -> std::pair<vec3i, vec3i> {
-    const int32 d_cell = is_positive(face) ? layer : depth - 1 - layer;
+    const int32 d_cell = spatial::cube::is_positive(face) ? layer : depth - 1 - layer;
 
     // см. docs/architecture/lod.md#lod
-    const int32 d_lo = is_positive(face) ? ((d_cell + 1) * step) - 1 : d_cell * step;
+    const int32 d_lo = spatial::cube::is_positive(face) ? ((d_cell + 1) * step) - 1 : d_cell * step;
     const int32 d_hi = d_lo + 1;
 
     const int32 u_lo = u * step;
@@ -255,10 +255,10 @@ face_axis_mapping::face_axis_mapping(
     const int32 u_hi = (u + w) * step;
     const int32 v_hi = (v + h) * step;
 
-    switch (axis_of(face)) {
-        case 0:
+    switch (spatial::cube::normal_axis(face)) {
+        case spatial::cube::axis::x:
             return {{d_lo, v_lo, u_lo}, {d_hi, v_hi, u_hi}};
-        case 1:
+        case spatial::cube::axis::y:
             return {{u_lo, d_lo, v_lo}, {u_hi, d_hi, v_hi}};
         default:
             return {{u_lo, v_lo, d_lo}, {u_hi, v_hi, d_hi}};
@@ -272,9 +272,9 @@ auto sways_at(
 }
 
 auto is_face_visible(
-    mesh_source src, int32 x, int32 y, int32 z, face_direction face
+    mesh_source src, int32 x, int32 y, int32 z, spatial::cube::face face
 ) -> bool {
-    const vec3i towards = offset_of(face);
+    const vec3i towards = spatial::cube::normal_offset(face);
 
     const int32 nx = x + towards.x;
     const int32 ny = y + towards.y;
@@ -288,7 +288,7 @@ auto is_face_visible(
         if (src.lod_step != 1) {
             return false;
         }
-        const vec2i on_plane = project_onto_face_plane(face, vec3i{x, y, z});
+        const vec2i on_plane = spatial::cube::project_onto_face_plane(face, vec3i{x, y, z});
         return src.boundary->leaf_faces[face].test(on_plane.x, on_plane.y) != sways_at(src, x, y, z);
     }
 
@@ -304,7 +304,7 @@ auto build_face_mask(
     mesh_generation_storage& storage,
     mesh_source src,
     const face_axis_mapping& axes,
-    face_direction face,
+    spatial::cube::face face,
     int layer,
     [[maybe_unused]] mesh_options opts
 ) -> void {
@@ -370,7 +370,7 @@ auto build_face_mask(
 
 auto add_quad(
     std::vector<quad>& quads,
-    face_direction face,
+    spatial::cube::face face,
     vec3i min_pos,
     vec3i max_pos,
     const face_mask_cell& cell,
@@ -384,10 +384,10 @@ auto add_quad(
 
 
 auto boundary_row(
-    const vw::asset::face_occupancy& plane, face_direction face, int32 v, int32 width
+    const vw::asset::face_occupancy& plane, spatial::cube::face face, int32 v, int32 width
 ) -> uint64 {
 
-    if (axis_of(face) == 0) {
+    if (spatial::cube::normal_axis(face) == spatial::cube::axis::x) {
         uint64 bits = 0;
         for (int32 z = 0; z < width; ++z) {
             if (plane.test(v, z)) {
@@ -404,12 +404,12 @@ auto build_layer_rows(
     mesh_source src,
     const vw::asset::chunk_occupancy& occupancy,
     const face_axis_mapping& axes,
-    face_direction face,
+    spatial::cube::face face,
     int32 layer,
     layer_rows& out
 ) -> bool {
-    const int32 d     = is_positive(face) ? layer : axes.depth - 1 - layer;
-    const int32 step  = is_positive(face) ? 1 : -1;
+    const int32 d     = spatial::cube::is_positive(face) ? layer : axes.depth - 1 - layer;
+    const int32 step  = spatial::cube::is_positive(face) ? 1 : -1;
     const int32 nd    = d + step;
     const bool inside = nd >= 0 && nd < axes.depth;
 
@@ -420,10 +420,10 @@ auto build_layer_rows(
                             const vw::asset::face_occupancy& plane, int32 v
                         ) -> std::pair<uint64, uint64> {
         const uint64 beyond = seam ? boundary_row(plane, face, v, axes.width) : 0;
-        switch (axis_of(face)) {
-            case 0:
+        switch (spatial::cube::normal_axis(face)) {
+            case spatial::cube::axis::x:
                 return {cells.zrow(v, d), inside ? cells.zrow(v, nd) : beyond};
-            case 1:
+            case spatial::cube::axis::y:
                 return {cells.row(d, v), inside ? cells.row(nd, v) : beyond};
             default:
                 return {cells.row(v, d), inside ? cells.row(v, nd) : beyond};
@@ -469,7 +469,7 @@ auto build_layer_rows(
 auto emit_rect(
     mesh_generation_storage& storage,
     const face_axis_mapping& axes,
-    face_direction face,
+    spatial::cube::face face,
     int layer,
     int u_start,
     int v_start,
@@ -600,12 +600,12 @@ auto build_cell_boundary(
 
     covered.valid = fine.valid;
 
-    for (const face_direction face : all_face_directions) {
+    for (const spatial::cube::face face : spatial::cube::faces) {
         auto& covered_plane = covered.faces[face];
 
         covered_plane.clear();
 
-        if ((fine.valid & face_bit(face)) == 0) {
+        if ((fine.valid & spatial::cube::face_mask(face)) == 0) {
             continue;
         }
 
@@ -629,7 +629,7 @@ auto simple_mesh_generator::generate_mesh_data(
     std::vector<quad> quads;
     std::array<uint32, 6> face_counts{};
 
-    for (const face_direction face : all_face_directions) {
+    for (const spatial::cube::face face : spatial::cube::faces) {
         const auto before = quads.size();
 
         for (int x = 0; x < src.voxels.width(); x++) {
@@ -659,7 +659,7 @@ auto simple_mesh_generator::add_cube_face(
     int x,
     int y,
     int z,
-    face_direction face,
+    spatial::cube::face face,
     voxel voxel_id,
     [[maybe_unused]] mesh_options opts
 ) -> void {
@@ -673,9 +673,9 @@ auto simple_mesh_generator::add_cube_face(
 }
 
 auto simple_mesh_generator::is_face_visible(
-    mesh_source src, int x, int y, int z, face_direction face
+    mesh_source src, int x, int y, int z, spatial::cube::face face
 ) -> bool {
-    const vec3i step = offset_of(face);
+    const vec3i step = spatial::cube::normal_offset(face);
 
     int nx = x + step.x;
     int ny = y + step.y;
@@ -707,7 +707,7 @@ auto strip_mesh_generator::generate_mesh_data(
 
     std::array<uint32, 6> face_counts{};
 
-    for (const face_direction face : all_face_directions) {
+    for (const spatial::cube::face face : spatial::cube::faces) {
         const auto before = storage.quads.size();
         generate_face_quads(storage, src, face, opts);
         face_counts[std::to_underlying(face)] = static_cast<uint32>(storage.quads.size() - before);
@@ -719,7 +719,7 @@ auto strip_mesh_generator::generate_mesh_data(
 auto strip_mesh_generator::merge_and_emit_strips(
     mesh_generation_storage& storage,
     const detail::face_axis_mapping& axes,
-    face_direction face,
+    spatial::cube::face face,
     int layer,
     [[maybe_unused]] mesh_options opts
 ) -> void {
@@ -754,7 +754,7 @@ auto strip_mesh_generator::merge_and_emit_strips(
 auto strip_mesh_generator::generate_face_quads(
     mesh_generation_storage& storage,
     mesh_source src,
-    face_direction face,
+    spatial::cube::face face,
     mesh_options opts
 ) -> void {
     detail::face_axis_mapping axes(src, face);
@@ -850,7 +850,7 @@ auto greedy_mesh_generator::generate_mesh_data(
         const bool sways_inside = src.voxels.build_rows_of(*storage.leaves, leaf_set);
         const bool sways_beyond =
             src.boundary != nullptr &&
-            std::ranges::any_of(all_face_directions, [&](face_direction face) {
+            std::ranges::any_of(spatial::cube::faces, [&](spatial::cube::face face) {
                 return src.has_boundary_slice(face) &&
                        std::ranges::any_of(src.boundary->leaf_faces[face].rows, [](uint64 row) {
                            return row != 0;
@@ -863,7 +863,7 @@ auto greedy_mesh_generator::generate_mesh_data(
 
     std::array<uint32, 6> face_counts{};
 
-    for (const face_direction face : all_face_directions) {
+    for (const spatial::cube::face face : spatial::cube::faces) {
         const auto before = storage.quads.size();
         generate_face_quads(storage, src, face, opts);
         face_counts[std::to_underlying(face)] = static_cast<uint32>(storage.quads.size() - before);
@@ -886,7 +886,7 @@ auto greedy_mesh_generator::generate_mesh_data(
 auto greedy_mesh_generator::merge_and_emit_rects_bits(
     mesh_generation_storage& storage,
     const detail::face_axis_mapping& axes,
-    face_direction face,
+    spatial::cube::face face,
     int layer,
     detail::layer_rows& rows
 ) -> void {
@@ -940,7 +940,7 @@ auto greedy_mesh_generator::merge_and_emit_rects_bits(
 auto greedy_mesh_generator::merge_and_emit_rects(
     mesh_generation_storage& storage,
     const detail::face_axis_mapping& axes,
-    face_direction face,
+    spatial::cube::face face,
     int layer,
     [[maybe_unused]] mesh_options opts
 ) -> void {
@@ -992,7 +992,7 @@ auto greedy_mesh_generator::merge_and_emit_rects(
 auto greedy_mesh_generator::generate_face_quads(
     mesh_generation_storage& storage,
     mesh_source src,
-    face_direction face,
+    spatial::cube::face face,
     mesh_options opts
 ) -> void {
     detail::face_axis_mapping axes(src, face);

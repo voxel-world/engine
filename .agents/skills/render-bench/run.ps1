@@ -7,9 +7,6 @@
     "--bench", рабочий каталог рядом с экзешником (шейдеры ищутся от него) и
     окно на переднем плане (свёрнутое не презентует, и кадры не идут вовсе).
 
-.EXAMPLE
-    pwsh .agents/skills/render-bench/run.ps1 -OutDir bench/before
-    pwsh .agents/skills/render-bench/run.ps1 -OutDir bench/after -Runs terrain:parked,standing-lights -Frames 600
 #>
 param(
     # Прогон -- это сцена и путь камеры через двоеточие. Имя без двоеточия

@@ -18,6 +18,7 @@ include(CTest)
 include(Catch)
 
 add_executable(core_tests
+    core/cube.test.cpp
     core/voxels.test.cpp
     core/color.test.cpp
     core/files.test.cpp
@@ -54,6 +55,7 @@ vw_use_std_module(core_tests)
 catch_discover_tests(core_tests)
 
 add_executable(asset_tests
+    asset/light_field.test.cpp
     asset/file_io.test.cpp
     asset/page_pool.test.cpp
     asset/page_format.test.cpp

@@ -126,12 +126,12 @@ auto walk_visible_chunks(
         }
         const auto& pocket = pockets[static_cast<std::size_t>(pocket_index)];
 
-        for (const face_direction face : all_face_directions) {
+        for (const spatial::cube::face face : spatial::cube::faces) {
             if (!pocket.touches(face)) {
                 continue;
             }
 
-            const vec3i next = coord + offset_of(face);
+            const vec3i next = coord + spatial::cube::normal_offset(face);
             if (next.x < lo.x || next.y < lo.y || next.z < lo.z || next.x > hi.x ||
                 next.y > hi.y || next.z > hi.z) {
                 continue;

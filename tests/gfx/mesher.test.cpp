@@ -331,9 +331,9 @@ TEST_CASE("boundary faces close the seam between chunks", "[mesh]") {
     REQUIRE(count_faces(left_chunk, 0) == size * size);
     const auto before_minus_x = count_faces(left_chunk, 1);
 
-    left_chunk.set_boundary_slice(face_direction::pos_x, *right);
+    left_chunk.set_boundary_slice(spatial::cube::face::pos_x, *right);
 
-    REQUIRE(left_chunk.has_boundary_slice(face_direction::pos_x));
+    REQUIRE(left_chunk.has_boundary_slice(spatial::cube::face::pos_x));
     REQUIRE(count_faces(left_chunk, 0) == 0);
     REQUIRE(count_faces(left_chunk, 1) == before_minus_x);
 }
@@ -354,7 +354,7 @@ TEST_CASE("a floor stays one quad right up to the wall standing on it", "[mesh]"
         }
     }
 
-    const auto up = static_cast<uint8>(std::to_underlying(face_direction::pos_y));
+    const auto up = static_cast<uint8>(std::to_underlying(spatial::cube::face::pos_y));
 
     std::size_t floor_quads = 0;
     for (const auto& q : fixture.greedy().quads) {
@@ -462,7 +462,7 @@ TEST_CASE("a coarse cell wears the material of its top voxel", "[mesh][lod]") {
         }
     }
 
-    const auto up   = static_cast<uint8>(std::to_underlying(face_direction::pos_y));
+    const auto up   = static_cast<uint8>(std::to_underlying(spatial::cube::face::pos_y));
     const auto fine = quads_facing(fixture.greedy(), up);
     REQUIRE(fine.size() == 1);
 
@@ -488,7 +488,7 @@ TEST_CASE("a coarse step flattens detail the fine mesh keeps", "[mesh][lod]") {
         }
     }
 
-    const auto up = std::to_underlying(face_direction::pos_y);
+    const auto up = std::to_underlying(spatial::cube::face::pos_y);
 
     const auto fine = quads_facing(fixture.greedy(), static_cast<uint8>(up));
     REQUIRE(fine.size() > 1000);
@@ -521,8 +521,8 @@ TEST_CASE("a coarse step reads the neighbour at its own resolution", "[mesh][lod
     }
 
     asset::chunk_volume left_chunk{left};
-    left_chunk.set_boundary_slice(face_direction::pos_x, *right);
-    REQUIRE(left_chunk.has_boundary_slice(face_direction::pos_x));
+    left_chunk.set_boundary_slice(spatial::cube::face::pos_x, *right);
+    REQUIRE(left_chunk.has_boundary_slice(spatial::cube::face::pos_x));
 
     gfx::mesh_generation_storage storage;
     const auto mesh = gfx::greedy_mesh_generator::generate_mesh_data(
@@ -533,7 +533,7 @@ TEST_CASE("a coarse step reads the neighbour at its own resolution", "[mesh][lod
         },
         {.lod_step = 2});
 
-    const auto outward = static_cast<uint8>(std::to_underlying(face_direction::pos_x));
+    const auto outward = static_cast<uint8>(std::to_underlying(spatial::cube::face::pos_x));
 
     std::set<int32> open_z;
     for (const auto& cell : to_face_cells(mesh)) {
@@ -570,9 +570,9 @@ TEST_CASE("a coarse roof stays one quad across the chunk seam", "[mesh][lod]") {
     const auto around = terrain();
 
     asset::chunk_volume chunk{middle};
-    for (const face_direction face :
-         {face_direction::pos_x, face_direction::neg_x, face_direction::pos_z,
-          face_direction::neg_z}) {
+    for (const spatial::cube::face face :
+         {spatial::cube::face::pos_x, spatial::cube::face::neg_x, spatial::cube::face::pos_z,
+          spatial::cube::face::neg_z}) {
         chunk.set_boundary_slice(face, *around);
     }
 
@@ -586,7 +586,7 @@ TEST_CASE("a coarse roof stays one quad across the chunk seam", "[mesh][lod]") {
         {.lod_step = 4}
     );
 
-    const auto up = static_cast<uint8>(std::to_underlying(face_direction::pos_y));
+    const auto up = static_cast<uint8>(std::to_underlying(spatial::cube::face::pos_y));
 
     std::size_t roof_quads = 0;
     for (const auto& q : mesh.quads) {
@@ -690,9 +690,9 @@ TEST_CASE("a coarse chunk hides nothing a neighbour only half covers", "[mesh][l
     }
 
     asset::chunk_volume left_chunk{left};
-    left_chunk.set_boundary_slice(face_direction::pos_x, *right);
+    left_chunk.set_boundary_slice(spatial::cube::face::pos_x, *right);
 
-    const auto outward = static_cast<uint8>(std::to_underlying(face_direction::pos_x));
+    const auto outward = static_cast<uint8>(std::to_underlying(spatial::cube::face::pos_x));
 
     const auto outward_cells = [&](int32 step) -> std::size_t {
         gfx::mesh_generation_storage storage;
@@ -740,7 +740,7 @@ TEST_CASE("the coarse side closes the step its own inflation made", "[mesh][lod]
     }
 
     asset::chunk_volume chunk{coarse};
-    chunk.set_boundary_slice(face_direction::pos_x, *neighbour);
+    chunk.set_boundary_slice(spatial::cube::face::pos_x, *neighbour);
 
     gfx::mesh_generation_storage storage;
     const auto built = gfx::greedy_mesh_generator::generate_mesh_data(
@@ -751,7 +751,7 @@ TEST_CASE("the coarse side closes the step its own inflation made", "[mesh][lod]
         },
         {.lod_step = 2});
 
-    const auto outward = static_cast<uint8>(std::to_underlying(face_direction::pos_x));
+    const auto outward = static_cast<uint8>(std::to_underlying(spatial::cube::face::pos_x));
 
     std::set<int32> wall_y;
     for (const auto& cell : to_face_cells(built)) {
@@ -873,8 +873,8 @@ TEST_CASE("the plane between two levels is closed from one side or the other", "
 
     asset::chunk_volume left_chunk{left};
     asset::chunk_volume right_chunk{right};
-    left_chunk.set_boundary_slice(face_direction::pos_x, *right);
-    right_chunk.set_boundary_slice(face_direction::neg_x, *left);
+    left_chunk.set_boundary_slice(spatial::cube::face::pos_x, *right);
+    right_chunk.set_boundary_slice(spatial::cube::face::neg_x, *left);
 
     const auto build = [](asset::chunk_volume& c, int32 step) -> gfx::mesh {
         gfx::mesh_generation_storage storage;
@@ -892,8 +892,8 @@ TEST_CASE("the plane between two levels is closed from one side or the other", "
         const auto left_faces  = to_face_cells(build(left_chunk, left_step));
         const auto right_faces = to_face_cells(build(right_chunk, right_step));
 
-        const auto outward = static_cast<uint8>(std::to_underlying(face_direction::pos_x));
-        const auto inward  = static_cast<uint8>(std::to_underlying(face_direction::neg_x));
+        const auto outward = static_cast<uint8>(std::to_underlying(spatial::cube::face::pos_x));
+        const auto inward  = static_cast<uint8>(std::to_underlying(spatial::cube::face::neg_x));
 
         std::set<std::pair<int32, int32>> closed;
         for (const auto& c : left_faces) {
@@ -1116,8 +1116,8 @@ TEST_CASE("a leaf on the chunk seam keeps its face against wood and drops it aga
         model_fixture right{64};
         left.get()->set_voxel(63, 10, 10, leaf_of(3));
         right.get()->set_voxel(0, 10, 10, wood ? bark_of(2) : leaf_of(3));
-        left.chunk().set_boundary_slice(face_direction::pos_x, *right.get());
-        right.chunk().set_boundary_slice(face_direction::neg_x, *left.get());
+        left.chunk().set_boundary_slice(spatial::cube::face::pos_x, *right.get());
+        right.chunk().set_boundary_slice(spatial::cube::face::neg_x, *left.get());
 
         REQUIRE(has_face(left.greedy(), {63, 10, 10}, 0) == wood);
         REQUIRE(has_face(right.greedy(), {0, 10, 10}, 1) == wood);

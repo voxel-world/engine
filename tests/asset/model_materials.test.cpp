@@ -127,7 +127,7 @@ TEST_CASE("rows of a material set name exactly its voxels", "[model][material]")
 
     asset::face_occupancy plane;
     asset::face_occupancy held;
-    REQUIRE(m.extract_face(face_direction::pos_x, plane, wanted, held));
+    REQUIRE(m.extract_face(spatial::cube::face::pos_x, plane, wanted, held));
     REQUIRE(plane.test(63, 63));
     REQUIRE(held.test(63, 63));
 }

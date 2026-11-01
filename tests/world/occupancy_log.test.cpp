@@ -287,12 +287,12 @@ TEST_CASE("after edits and fills every seam slice is what a full refresh would t
     for (const vec3i& coord : coords) {
         const auto& volume = *grid.find_chunk(coord)->get_volume();
         std::vector<std::array<uint64, side>> kept;
-        for (const face_direction face : all_face_directions) {
+        for (const spatial::cube::face face : spatial::cube::faces) {
             kept.push_back(volume.has_boundary_slice(face) ? volume.get_boundary_face(face).rows : std::array<uint64, side>{});
         }
         grid.refresh_chunk(coord);
         std::size_t index = 0;
-        for (const face_direction face : all_face_directions) {
+        for (const spatial::cube::face face : spatial::cube::faces) {
             const auto fresh =
                 volume.has_boundary_slice(face) ? volume.get_boundary_face(face).rows : std::array<uint64, side>{};
             INFO("chunk " << coord.x << " " << coord.y << " " << coord.z << " face " << static_cast<int32>(face));

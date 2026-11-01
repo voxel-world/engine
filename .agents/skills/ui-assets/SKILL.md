@@ -24,12 +24,15 @@ Python-инструменты требуют Pillow. Если `python` отсу�
 При изменении программной иконки генерируй её в пустой временный каталог,
 осмотри и замени только целевой PNG. Не перегенерируй чужие изображения.
 
-Атлас сначала собирай во временный каталог, например `out/ui-check/`:
+Атлас сначала собирай вне репозитория, в
+`../voxelworld-artifacts/ui-check/<запуск>/`, по разделу «Артефакты задач»
+в `docs/work/agent-pipelines.md`. Пример из корня репозитория:
 
 ```powershell
-New-Item -ItemType Directory -Force out/ui-check
-python tools/ui_atlas.py out/ui-check/ui.png out/ui-check/ui.json assets/ui/icons
-python tools/ui_check.py out/ui-check/ui.png out/ui-check/ui.json --icons assets/ui/icons
+$vwUiCheck = '../voxelworld-artifacts/ui-check/run-1'
+New-Item -ItemType Directory -Force -Path $vwUiCheck
+python tools/ui_atlas.py "$vwUiCheck/ui.png" "$vwUiCheck/ui.json" assets/ui/icons
+python tools/ui_check.py "$vwUiCheck/ui.png" "$vwUiCheck/ui.json" --icons assets/ui/icons
 ```
 
 Генератор размещает дополнительные иконки в алфавитном порядке; их добавление
