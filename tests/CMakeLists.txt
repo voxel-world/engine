@@ -78,6 +78,7 @@ add_executable(asset_tests
     asset/model_library.test.cpp
     asset/serial.test.cpp
     asset/skeleton.test.cpp
+    asset/undead.test.cpp
     asset/armor.test.cpp
 )
 
@@ -221,6 +222,7 @@ add_executable(game_tests
     game/dice.test.cpp
     game/input_bindings.test.cpp
     game/player.test.cpp
+    game/undead.test.cpp
     game/jump.test.cpp
     game/bow.test.cpp
     game/projectile.test.cpp

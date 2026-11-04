@@ -42,7 +42,7 @@ struct yard {
     yard() {
         auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
         REQUIRE(items.has_value());
-        for (const std::string_view name : {"p_humanoid", "p_skeleton", "p_sword", "p_shield", "p_bow", "p_arrow", "p_loot_bag", "p_chest", "p_altar"}) {
+        for (const std::string_view name : {"p_humanoid", "p_undead", "p_sword", "p_shield", "p_bow", "p_arrow", "p_loot_bag", "p_chest", "p_altar"}) {
             assets.load_prefab(std::string{name}, asset::asset_ref{std::format("prefabs/{}.vox", name)});
         }
         for (const game::item_template& kind : items->kinds()) {

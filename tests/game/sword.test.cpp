@@ -621,7 +621,7 @@ TEST_CASE("the dead stay locked until revived", "[game][blow]") {
 
 TEST_CASE("the player can wear another body of the same rig and keep moving", "[game][body]") {
     fencer f;
-    f.assets.load_prefab("p_skeleton", asset::asset_ref{"prefabs/p_skeleton.vox"});
+    f.assets.load_prefab("p_undead", asset::asset_ref{"prefabs/p_undead.vox"});
 
     constexpr std::size_t head_part = 1;
     const auto head =
@@ -632,10 +632,10 @@ TEST_CASE("the player can wear another body of the same rig and keep moving", "[
     REQUIRE_FALSE(f.world.system<game::humanoid_system>().wear(f.player, "p_nobody"));
     REQUIRE(worn() == human);
 
-    REQUIRE(f.world.system<game::humanoid_system>().wear(f.player, "p_skeleton"));
+    REQUIRE(f.world.system<game::humanoid_system>().wear(f.player, "p_undead"));
     const auto skull = worn();
     REQUIRE(skull != human);
-    REQUIRE(skull == f.assets.get_model("p_skeleton", "head"));
+    REQUIRE(skull == f.assets.get_model("p_undead", "head"));
 
     f.click();
     f.tick();
@@ -1160,8 +1160,8 @@ TEST_CASE("the items a fighter holds carry the boxes of their prefabs", "[game][
 
 TEST_CASE("the models of the body parts are trimmed to their voxels", "[game][strike]") {
     fencer f;
-    f.assets.load_prefab("p_skeleton", asset::asset_ref{"prefabs/p_skeleton.vox"});
-    for (const std::string_view prefab : {"p_humanoid", "p_skeleton"}) {
+    f.assets.load_prefab("p_undead", asset::asset_ref{"prefabs/p_undead.vox"});
+    for (const std::string_view prefab : {"p_humanoid", "p_undead"}) {
         for (const std::string_view part :
              {"body", "head", "hand_right", "hand_left", "foot_right", "foot_left"}) {
             const auto model = f.assets.get_model(prefab, part);

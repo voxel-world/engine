@@ -366,6 +366,8 @@ public:
 
     [[nodiscard]] auto spawn(std::string_view body_prefab = humanoid_prefab) -> ecs::entity;
     auto wear(ecs::entity fighter, std::string_view body_prefab) -> bool;
+    [[nodiscard]] auto select_variant(ecs::entity fighter, std::size_t index)
+        -> std::expected<void, ecs::variant_error>;
 
 private:
     [[nodiscard]] auto create_body_part_(

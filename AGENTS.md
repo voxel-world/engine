@@ -10,7 +10,8 @@
 `docs/architecture/render-frame.md` (рендер), `docs/architecture/world.md` (мировая
 сетка), `docs/architecture/ui.md` (интерфейс игры). Что оптимизировано и что
 станет дорого при росте — `docs/optimization.md`. Управление редактором по MCP —
-`docs/tools/sculptor-mcp.md`. План света и отсева — `docs/plans/lighting.md`;
+`docs/tools/sculptor-mcp.md`. Единый план моделей, чанков и света —
+`docs/plans/model-storage-implementation.md`;
 устройство физики — `docs/architecture/physics.md`, оставшиеся
 задачи — `docs/plans/physics-followups.md`. Ручная проверка изменений —
 `docs/work/manual-checks.md`.
@@ -155,6 +156,11 @@ Undo/redo в Sculptor — command-паттерн через `base_operation`.
 Контент: концепция → агент с `sculptor-mcp` → сохранение → снимки разных
 проекций и раскадровка анимации → независимая визуальная проверка → ручная
 приёмка в Arena или Sculptor.
+Расширение вариативности: отдельный цельный черновой префаб → просмотр и
+правки → явное утверждение пользователем → перенос в варианты основного
+префаба → проверка интеграции. Основной префаб и штатный спавн содержат только
+утверждённые варианты; техническое ревью не заменяет утверждение внешности.
+Подробности — `docs/work/agent-pipelines.md#расширение-вариативности-префаба`.
 UI: концепция → агент с `ui-assets` → отдельные PNG → проверенные `ui.png` и
 `ui.json` → подключение в приложении → ручная приёмка.
 

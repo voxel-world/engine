@@ -133,6 +133,14 @@ arena_app::arena_app(
     fog.far_distance  = ecs::fog_far_share * draw_reach;
 }
 
+auto arena_app::model_memory_scene_ready() const -> bool {
+    return ground_.has_value() && ground_->is_built() && ground_staffed_ && props_placed_;
+}
+
+auto arena_app::model_memory_scene_started() const -> bool {
+    return started_;
+}
+
 auto arena_app::load_input_bindings_() -> void {
     constexpr log::log_category lc{"arena"};
 

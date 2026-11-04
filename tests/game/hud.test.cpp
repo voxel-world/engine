@@ -41,7 +41,7 @@ struct ring {
 
     ring() {
         assets.load_prefab("p_humanoid", asset::asset_ref{"prefabs/p_humanoid.vox"});
-        assets.load_prefab("p_skeleton", asset::asset_ref{"prefabs/p_skeleton.vox"});
+        assets.load_prefab("p_undead", asset::asset_ref{"prefabs/p_undead.vox"});
         assets.load_prefab("p_sword", asset::asset_ref{"prefabs/p_sword.vox"});
         assets.load_prefab("p_shield", asset::asset_ref{"prefabs/p_shield.vox"});
         assets.load_prefab("p_bow", asset::asset_ref{"prefabs/p_bow.vox"});

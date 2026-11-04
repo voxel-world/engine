@@ -79,6 +79,8 @@ public:
 
     auto update(float32 delta_time) -> void override;
     auto render(float delta_time) -> void override;
+    [[nodiscard]] auto model_memory_scene_ready() const -> bool;
+    [[nodiscard]] auto model_memory_scene_started() const -> bool;
 
 private:
     auto handle_key_press(plat::keyboard::keys key) -> void;
@@ -162,6 +164,28 @@ private:
 };
 
 }  // namespace vw::arena
+
+export namespace vw::arena {
+
+struct model_memory_probe_result final {
+    bool completed = false;
+    bool success = false;
+};
+
+class model_memory_probe_app final : public gfx::app {
+public:
+    model_memory_probe_app(gfx::engine& eng, std::filesystem::path report_path, model_memory_probe_result& result);
+    ~model_memory_probe_app() override;
+    auto update(float32 delta_time) -> void override;
+    auto render(float32 delta_time) -> void override;
+
+private:
+    struct state;
+    arena_app arena_;
+    std::unique_ptr<state> state_;
+};
+
+}
 
 export namespace vw::arena {
 

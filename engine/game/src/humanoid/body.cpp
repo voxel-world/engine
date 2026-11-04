@@ -436,6 +436,38 @@ auto humanoid_system::wear(
     return true;
 }
 
+auto humanoid_system::select_variant(
+    ecs::entity fighter, std::size_t index
+) -> std::expected<void, ecs::variant_error> {
+    const auto* rig = world_->try_get<humanoid_rig_component>(fighter);
+    if (rig == nullptr) {
+        return std::unexpected(ecs::variant_error::no_slot);
+    }
+    const auto& parts = rig->get_parts();
+    for (const ecs::entity part : parts) {
+        const auto* slot = world_->try_get<ecs::variant_slot_component>(part);
+        if (slot == nullptr) {
+            return std::unexpected(ecs::variant_error::no_slot);
+        }
+        if (index >= slot->candidates.size()) {
+            return std::unexpected(ecs::variant_error::out_of_range);
+        }
+        const auto& ref = slot->candidates[index];
+        if (ref.extension() != ".voxm") {
+            return std::unexpected(ecs::variant_error::unsupported_kind);
+        }
+        if (!assets_->library().load(ref)) {
+            return std::unexpected(ecs::variant_error::load_failed);
+        }
+    }
+    for (const ecs::entity part : parts) {
+        if (auto applied = world_->system<ecs::variant_system>().apply(part, assets_->library(), index); !applied) {
+            return std::unexpected(applied.error());
+        }
+    }
+    return {};
+}
+
 auto humanoid_system::create_body_part_(
     ecs::entity parent, std::string_view body_prefab, std::string_view part_name
 ) const -> ecs::entity {

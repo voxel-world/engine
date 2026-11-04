@@ -29,18 +29,19 @@ Vulkan для core, asset, net, physics, world и game.
 - [ECS](architecture/ecs.md), [системы мира](architecture/world-systems.md), [мировая сетка](architecture/world.md), [физика](architecture/physics.md).
 - [Базовые средства core: файлы, ввод и задачи](architecture/core-runtime.md), [сеть](architecture/network.md), [JSON](architecture/json.md), [цикл приложения](architecture/app-loop.md).
 - [Воксели](architecture/voxels.md), [модели и анимация](architecture/assets-animation.md), [предметы](architecture/items.md), [частицы](architecture/particles.md).
-- [Статические и динамические модели](architecture/model-storage.md) — целевая архитектура двух пулов и ID без `shared_ptr` на модели; ещё не реализована.
 - Игра: [бой](architecture/game-combat.md), [ИИ](architecture/game-ai.md), [управление и камера](architecture/game-controls.md), [интерфейс](architecture/ui.md).
 - Графика: [геометрия](architecture/render-geometry.md), [кадр](architecture/render-frame.md), [GPU и диагностика](architecture/render-diagnostics.md), [камера и сцена](architecture/render-scene.md), [освещение](architecture/lighting.md), [LOD](architecture/lod.md).
 
 ## Работа над проектом
 
 - [Агентские пайплайны Codex](work/agent-pipelines.md) — оркестрация кода, контента, UI и приёмки.
+- [Расширение вариативности](work/agent-pipelines.md#расширение-вариативности-префаба) — цельный черновик, просмотр и правки, утверждение пользователем, перенос в основной префаб; [миграция нежити](plans/undead.md).
 - [Артефакты задач](work/agent-pipelines.md#артефакты-задач) — внешние каталоги для логов, снимков исходников и сравнительных сборок.
 - [Переход на Codex](plans/codex-pipeline.md) — результаты проверки настройки и оставшиеся испытания процесса.
 - [Производительность](optimization.md) — текущие ограничения и методика.
-- Технические планы: [рефакторинг](plans/refactor.md), [свет](plans/lighting.md), [физика](plans/physics-followups.md), [оптимизация](plans/optimization-priorities.md).
+- Технические планы: [рефакторинг](plans/refactor.md), [физика](plans/physics-followups.md), [оптимизация](plans/optimization-priorities.md).
 - [Пространственные взаимодействия](plans/spatial-interactions.md) — зафиксированные архитектура и словарь: модели, тела, коллайдеры, слои и события.
+- [Модели, чанки и свет: архитектура и план внедрения](plans/model-storage-implementation.md) — единственный действующий план этой миграции: решения, типы, владение, этапы, удаление заменяемых систем и приёмка. Production-миграция не начата.
 - [Реализация физической системы](plans/spatial-implementation.md) — финализированный план P0–P13, зависимости, миграция и приёмка.
 - [Подготовка P0](work/spatial-p0.md) — карта файлов, schema, инвентаризация и исходные тесты/замеры физики.
 - [Каталог и фильтры P1](work/spatial-p1.md) — реализация числовой политики, строгого каталога и bootstrap.
@@ -48,3 +49,19 @@ Vulkan для core, asset, net, physics, world и game.
 - [Компонент мировой сетки](work/world-grid-component.md) — отделение данных чанка от модели.
 - [MCP Sculptor](tools/sculptor-mcp.md) и [ручная проверка](work/manual-checks.md).
 - Процедуры сборки, стиля и замеров находятся в `.agents/skills/`.
+
+## Завершённые исследования моделей и света
+
+Отчёты сохраняют измерения, методику, ограничения и пути внешних артефактов.
+Это подтверждения решений, а не отдельные планы внедрения. Исторические
+CPU-алгоритмы и параметры стендов не подменяют [актуальный план](plans/model-storage-implementation.md).
+
+| Исследование | Что проверено |
+|---|---|
+| [Память моделей Arena](work/model-memory.md) | Census сцены и оценка uniform/dense |
+| [Размер страниц](work/page-size-study.md) | 4³/8³/16³/32³, память, мешинг и правки; выбрано 8³ |
+| [Хранение света](work/light-storage-study.md) | CPU sky/RGB, U/D и surface-only; не готовый GPU layout |
+| [Блочный свет в других движках](work/block-lighting-survey.md) | Первичные источники и работа с большими излучающими областями |
+| [CPU-обновление света](work/light-update-study.md) | Эталон, очереди и квоты; исторический CPU-кандидат |
+| [GPU-свет чанков](work/gpu-column-light-study.md) | Вертикальное небо, emission и видимость на RTX 3070 |
+| [Сто движущихся источников](work/mobile-light-100-study.md) | Резидентная геометрия, траектории и подвижный GPU-слой на RTX 3070 |

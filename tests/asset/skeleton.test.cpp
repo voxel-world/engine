@@ -17,9 +17,11 @@ auto prefab(std::string_view name) -> asset::vox_prefab_data {
     return *parsed;
 }
 
-auto without_models(asset::vox_prefab_data data) -> asset::vox_prefab_data {
+auto without_appearance(asset::vox_prefab_data data) -> asset::vox_prefab_data {
     for (auto& entity : data.entities) {
-        std::erase_if(entity.tags, [](const asset::vox_tag& tag) { return tag.name == "model"; });
+        std::erase_if(entity.tags, [](const asset::vox_tag& tag) {
+            return tag.name == "model" || tag.name == "variant";
+        });
     }
     return data;
 }
@@ -27,25 +29,25 @@ auto without_models(asset::vox_prefab_data data) -> asset::vox_prefab_data {
 }  // namespace
 
 // см. docs/architecture/game-controls.md#ввод-движение-и-камера
-TEST_CASE("the skeleton is the humanoid rig with other models and nothing else", "[asset][rig]") {
+TEST_CASE("the accepted skeleton under undead preserves the complete humanoid rig", "[asset][undead][rig]") {
     const auto human    = prefab("p_humanoid");
-    const auto skeleton = prefab("p_skeleton");
+    const auto skeleton = prefab("p_undead");
 
     REQUIRE(skeleton.rig == "humanoid");
-    REQUIRE(without_models(skeleton) == without_models(human));
+    REQUIRE(without_appearance(skeleton) == without_appearance(human));
 
     for (const auto& entity : skeleton.entities) {
         const auto model = entity.value_of("model");
         if (!model.empty()) {
             INFO(entity.name);
-            REQUIRE(model.starts_with("models/p_skeleton/"));
+            REQUIRE(model == std::format("models/p_undead/m_{}_skeleton.voxm", entity.name));
             REQUIRE(std::filesystem::exists(std::filesystem::path{VW_ASSET_DIR} / model));
         }
     }
 }
 
-TEST_CASE("every humanoid clip drives only parts the skeleton has", "[asset][rig]") {
-    const auto skeleton = prefab("p_skeleton");
+TEST_CASE("every humanoid clip drives the accepted skeleton under undead", "[asset][undead][rig]") {
+    const auto skeleton = prefab("p_undead");
     std::set<std::string, std::less<>> targets;
     for (const auto& entity : skeleton.entities) {
         if (const auto target = entity.value_of("anim_target"); !target.empty()) {

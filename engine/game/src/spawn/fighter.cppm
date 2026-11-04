@@ -57,7 +57,7 @@ struct fighter_recipe final {
 };
 
 inline constexpr fighter_recipe skeleton_recipe{
-    .body   = "p_skeleton",
+    .body   = "p_undead",
     .arms   = loadout::melee,
     .dodges = false,
     .side   = faction::undead,
@@ -77,7 +77,7 @@ inline constexpr fighter_recipe skeleton_recipe{
 };
 
 inline constexpr fighter_recipe skeleton_archer_recipe{
-    .body   = "p_skeleton",
+    .body   = "p_undead",
     .arms   = loadout::bow,
     .dodges = false,
     .side   = faction::undead,
