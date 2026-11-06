@@ -28,7 +28,8 @@ auto main(int argc, char** argv) -> int {
     try {
         vw::log::add_file_sink("arena.log");
         auto engine = std::make_unique<vw::gfx::engine>(
-            1280, 720, vw::build::titled("Voxel World - Arena"),
+            1280, 720,
+            std::format("vw_arena {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
             bench_from({argv, static_cast<std::size_t>(argc)})
         );
         std::optional<std::filesystem::path> memory_report;

@@ -671,11 +671,12 @@ auto app::handle_animation_actions_() -> void {
 auto app::update_title_() -> void {
     std::string title;
     if (state_.file.filename.empty()) {
-        title = std::format("Sculptor {}", version_string);
+        title = std::format("Sculptor {}-{}", version_string, VW_APP_BUILD_TYPE);
     } else {
         auto filename_suffix = state_.file.has_unsaved_changes ? "*" : "";
         title                = std::format(
-            "Sculptor {} | {}{}", version_string, state_.file.filename, filename_suffix
+            "Sculptor {}-{} | {}{}", version_string, VW_APP_BUILD_TYPE,
+            state_.file.filename, filename_suffix
         );
 
         if (!state_.anim.selected_clip_name.empty()) {
@@ -691,7 +692,7 @@ auto app::update_title_() -> void {
             title += " | UNSAVED CHANGES";
         }
     }
-    get_engine().get_window().set_title(build::titled(title));
+    get_engine().get_window().set_title(title);
 }
 
 auto app::prune_contexts_() -> void {

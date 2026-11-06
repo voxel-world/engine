@@ -1,8 +1,9 @@
-project(testbed)
+project(testbed VERSION 0.1.0 LANGUAGES CXX)
 
 find_package(imgui CONFIG REQUIRED)
 
 add_executable(${PROJECT_NAME})
+target_compile_definitions(${PROJECT_NAME} PRIVATE VW_APP_VERSION="${PROJECT_VERSION}")
 
 target_sources(${PROJECT_NAME}
     PUBLIC
@@ -54,7 +55,7 @@ target_sources(${PROJECT_NAME}
         src/scenes/visual_bounds.cpp
 )
 
-target_link_libraries(${PROJECT_NAME} PRIVATE vwengine imgui::imgui)
+target_link_libraries(${PROJECT_NAME} PRIVATE vw_engine imgui::imgui)
 target_compile_definitions(${PROJECT_NAME} PRIVATE VW_TESTBED_ASSET_ROOT="${CMAKE_SOURCE_DIR}/assets")
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 vw_use_std_module(${PROJECT_NAME})

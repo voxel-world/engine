@@ -32,7 +32,7 @@ Clang с ABI MSVC получает std.ixx из VCToolsInstallDir через vw_
 
 Передавай compile definitions PRIVATE владельцу, затем экспортируй constexpr.
 Макрос, по-разному определённый у потребителей module API, создаёт ODR-риск.
-Образцы: VW_LOG_MIN_LEVEL и vw::log::min_level, CMAKE_BUILD_TYPE и vw::build::config.
+Образцы: VW_LOG_MIN_LEVEL и vw::log::min_level, VW_ENGINE_BUILD_TYPE и vw::build_info::build_type.
 
 ## Shader compilation и доставка
 

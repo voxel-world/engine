@@ -104,7 +104,9 @@ auto main(int argc, char** argv) -> int {
     try {
         log::add_file_sink("testbed.log");
         std::make_unique<gfx::engine>(
-            1280, 720, build::titled("Voxel World - Testbed"), bench_from(args),
+            1280, 720,
+            std::format("vw_testbed {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
+            bench_from(args),
             args.count("--msaa", gfx::preset_of(testbed::quality_of(args)).msaa_samples)
         )
             ->run<testbed::testbed_app>(args, *scene, camera);

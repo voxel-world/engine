@@ -33,6 +33,7 @@ engine::engine(
     int32 width, int32 height, std::string_view title, bench_config bench, uint32 msaa_samples
 )
     : bench_(std::move(bench)) {
+    log::info("{}", build_info::to_string());
     if (bench_.enabled()) {
         recorder_ = std::make_unique<frame_recorder>(bench_.measure_frames);
     }
@@ -332,7 +333,7 @@ auto engine::write_bench_report_() const -> void {
         "gpu: {}\nbuild: {}\npresent mode: {}\nmsaa: {}x\nframes in flight: {}\nwarmup frames: "
         "{}\n{}",
         static_cast<const char*>(props.deviceName),
-        build::config,
+        build_info::build_type,
         renderer_->get_present_mode_name(),
         renderer_->get_msaa_samples(),
         renderer_type::get_frames_in_flight(),
@@ -576,7 +577,7 @@ auto engine::write_bench_report_() const -> void {
     report structured;
     structured.section("run")
         .value("gpu", std::string_view{static_cast<const char*>(props.deviceName)})
-        .value("build", build::config)
+        .value("build", build_info::build_type)
         .value("present_mode", std::string_view{renderer_->get_present_mode_name()})
         .value("msaa_samples", static_cast<uint64>(renderer_->get_msaa_samples()))
         .value("frames_in_flight", static_cast<uint64>(renderer_type::get_frames_in_flight()))
