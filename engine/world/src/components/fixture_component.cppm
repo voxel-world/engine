@@ -26,10 +26,13 @@ struct fixture_component final {
 private:
     friend class world_grid;
     friend class world_grid_system;
+    friend struct world_edit_storage;
 
     vec3i chunk_{};
-    bool seated_ = false;
-    bool broken_ = false;
+    bool seated_             = false;
+    bool broken_             = false;
+    bool seating_suppressed_ = false;
+    uint64 lifetime_         = 0;
 };
 
 }  // namespace vw::ecs

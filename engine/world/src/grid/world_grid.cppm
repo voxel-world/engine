@@ -45,6 +45,7 @@ enum class world_edit_error : uint8 {
     model_failure,
     invalid_cover,
     no_support,
+    invalid_fixture,
 };
 
 struct world_edit_result {
@@ -52,6 +53,7 @@ struct world_edit_result {
     uint32 states      = 0;
     uint32 chunks      = 0;
     uint32 cover_cells = 0;
+    uint32 fixtures    = 0;
 };
 
 class world_edit_transaction {
@@ -70,6 +72,12 @@ public:
     auto set_cover(vec3i occupied_cell, uint8 form) -> std::expected<void, world_edit_error>;
     auto cover_at(vec3i occupied_cell) -> std::expected<uint8, world_edit_error>;
     auto read_matter(vec3i cell) -> std::expected<matter, world_edit_error>;
+    auto seat_fixture(entity owner, const physics::cell_box& footprint)
+        -> std::expected<void, world_edit_error>;
+    auto move_fixture(entity owner, const transform& pose, const physics::cell_box& footprint)
+        -> std::expected<void, world_edit_error>;
+    auto unseat_fixture(entity owner) -> std::expected<void, world_edit_error>;
+    auto fixture_at(vec3i cell) -> std::expected<entity, world_edit_error>;
     auto commit() -> std::expected<world_edit_result, world_edit_error>;
     auto abort() -> void;
 
@@ -230,6 +238,11 @@ private:
     auto note_occupancy_change_(const occupancy_change& change) -> void;
     auto seat_fixture_(entity owner, std::optional<physics::cell_box> footprint, bool replace_cover)
         -> std::expected<void, placement_error>;
+    auto prepare_fixture_(
+        entity owner, std::optional<physics::cell_box> footprint, const transform& pose
+    ) const -> std::expected<fixture_entry, placement_error>;
+    auto publish_fixture_(fixture_entry&& entry) -> void;
+    [[nodiscard]] auto fixture_host_(entity owner) const -> world_grid*;
     [[nodiscard]] auto fixture_(entity owner) -> fixture_entry*;
     [[nodiscard]] auto fixture_(entity owner) const -> const fixture_entry*;
     auto take_fixture_(entity owner) -> std::optional<fixture_entry>;

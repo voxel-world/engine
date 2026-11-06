@@ -55,35 +55,37 @@ auto world_grid::seat_fixture(
     return seat_fixture_(owner, cells, false);
 }
 
-auto world_grid::seat_fixture_(
-    entity owner, std::optional<physics::cell_box> footprint, bool replace_cover
-) -> std::expected<void, placement_error> {
-    auto& reg            = world_->registry();
-    auto* fixture        = reg.try_get<fixture_component>(owner);
-    const auto* collider = reg.try_get<collider_component>(owner);
-    const auto* placed   = reg.try_get<transform_component>(owner);
-    if (fixture == nullptr || placed == nullptr || fixture->broken_) {
+auto world_grid::fixture_host_(
+    entity owner
+) const -> world_grid* {
+    return world_->system<world_grid_system>().fixture_host_(owner);
+}
+
+auto world_grid::prepare_fixture_(
+    entity owner, std::optional<physics::cell_box> footprint, const transform& pose
+) const -> std::expected<fixture_entry, placement_error> {
+    const auto& reg = world_->registry();
+    if (!reg.alive(owner) || reg.try_get<fixture_component>(owner) == nullptr ||
+        reg.try_get<transform_component>(owner) == nullptr) {
         return std::unexpected(placement_error::invalid_owner);
     }
-    if (const auto* host = world_->system<world_grid_system>().fixture_host_(owner);
-        host != nullptr && host != this) {
+    if (const auto* host = fixture_host_(owner); host != nullptr && host != this) {
         return std::unexpected(placement_error::placement_conflict);
     }
-    if (auto* existing = fixture_(owner)) {
-        if (!footprint ||
-            (existing->cells.low == footprint->low && existing->cells.high == footprint->high)) {
-            return {};
-        }
-        return std::unexpected(placement_error::placement_conflict);
-    }
+    const auto* collider = reg.try_get<collider_component>(owner);
     if (collider == nullptr) {
         return std::unexpected(placement_error::missing_collider);
     }
     fixture_entry entry{.owner = owner};
-    const quat turn   = placed->get_rotation();
-    const vec3f scale = placed->get_scale();
+    const quat turn   = pose.get_rotation();
+    const vec3f scale = pose.get_scale();
     if (!std::isfinite(scale.x) || !std::isfinite(scale.y) || !std::isfinite(scale.z) ||
         scale.x <= 0.0F || scale.y <= 0.0F || scale.z <= 0.0F) {
+        return std::unexpected(placement_error::invalid_footprint);
+    }
+    const float32 turn_length =
+        turn.x * turn.x + turn.y * turn.y + turn.z * turn.z + turn.w * turn.w;
+    if (!std::isfinite(turn_length) || std::abs(turn_length - 1.0F) > 0.001F) {
         return std::unexpected(placement_error::invalid_footprint);
     }
     const mat4f turned = math::rotation_matrix(turn);
@@ -91,8 +93,14 @@ auto world_grid::seat_fixture_(
         if ((box.layers & spatial_layer::solid) == 0) {
             continue;
         }
+        const quat local_turn           = box.rotation;
+        const float32 local_turn_length = local_turn.x * local_turn.x +
+            local_turn.y * local_turn.y + local_turn.z * local_turn.z + local_turn.w * local_turn.w;
+        if (!std::isfinite(local_turn_length) || std::abs(local_turn_length - 1.0F) > 0.001F) {
+            return std::unexpected(placement_error::invalid_footprint);
+        }
         const physics::oriented_box made{
-            .center = placed->get_position() +
+            .center = pose.get_position() +
                 (turned *
                  vec3f{
                      box.position.x * scale.x, box.position.y * scale.y, box.position.z * scale.z
@@ -150,8 +158,79 @@ auto world_grid::seat_fixture_(
         entry.cells.low.z > entry.cells.high.z || !covers(entry.cells, bounds)) {
         return std::unexpected(placement_error::invalid_footprint);
     }
-    entry.under_low  = {bounds.low.x, below(entry.low.y - fixture_edge), bounds.low.z};
-    entry.under_high = {bounds.high.x, entry.under_low.y, bounds.high.z};
+    entry.under_low     = {bounds.low.x, below(entry.low.y - fixture_edge), bounds.low.z};
+    entry.under_high    = {bounds.high.x, entry.under_low.y, bounds.high.z};
+    const auto* layered = reg.try_get<spatial_component>(owner);
+    entry.layer         = static_cast<physics::layer_mask>(
+        layered != nullptr ? layered->layer : spatial_layer::fixture
+    );
+    return entry;
+}
+
+auto world_grid::publish_fixture_(
+    fixture_entry&& entry
+) -> void {
+    const entity owner = entry.owner;
+    auto* fixture      = world_->registry().try_get<fixture_component>(owner);
+    if (fixture == nullptr) {
+        std::terminate();
+    }
+    const auto below = [&](float32 at) {
+        return static_cast<int32>(std::floor(static_cast<float64>(at) / world_units_per_voxel_));
+    };
+    if (!placements_.reserve(entry.cells, owner)) {
+        std::terminate();
+    }
+    for (int32 z = entry.cells.low.z >> 6; z <= (entry.cells.high.z >> 6); ++z) {
+        for (int32 x = entry.cells.low.x >> 6; x <= (entry.cells.high.x >> 6); ++x) {
+            fixture_columns_.try_emplace({x, z}).first->push_back(owner);
+        }
+    }
+    auto& physics = world_->system<physics_system>();
+    entry.bodies.reserve(entry.boxes.size());
+    for (const auto& box : entry.boxes) {
+        entry.bodies.push_back(physics.add_fixed_box(owner, box, entry.layer));
+    }
+    if (owner.index >= fixture_slots_.size()) {
+        fixture_slots_.resize(static_cast<std::size_t>(owner.index) + 1, missing_fixture);
+    }
+    fixture_slots_[owner.index] = static_cast<uint32>(fixtures_.size());
+    fixtures_.push_back(std::move(entry));
+    const auto& seated = fixtures_.back();
+    fixture->chunk_    = {
+        below((seated.low.x + seated.high.x) * 0.5F) >> 6,
+        seated.under_low.y >> 6,
+        below((seated.low.z + seated.high.z) * 0.5F) >> 6,
+    };
+    fixture->seated_             = true;
+    fixture->seating_suppressed_ = false;
+    world_->system<world_grid_system>().bind_fixture_host_(owner, *this);
+    note_fixture_chunks_(seated, fixture->chunk_);
+}
+
+auto world_grid::seat_fixture_(
+    entity owner, std::optional<physics::cell_box> footprint, bool replace_cover
+) -> std::expected<void, placement_error> {
+    const auto* fixture = world_->registry().try_get<fixture_component>(owner);
+    const auto* placed  = world_->registry().try_get<transform_component>(owner);
+    if (fixture == nullptr || placed == nullptr || fixture->broken_) {
+        return std::unexpected(placement_error::invalid_owner);
+    }
+    if (const auto* host = fixture_host_(owner); host != nullptr && host != this) {
+        return std::unexpected(placement_error::placement_conflict);
+    }
+    if (auto* existing = fixture_(owner)) {
+        if (!footprint ||
+            (existing->cells.low == footprint->low && existing->cells.high == footprint->high)) {
+            return {};
+        }
+        return std::unexpected(placement_error::placement_conflict);
+    }
+    auto prepared = prepare_fixture_(owner, footprint, *placed);
+    if (!prepared) {
+        return std::unexpected(prepared.error());
+    }
+    auto& entry = *prepared;
     for (int32 z = entry.cells.low.z >> 6; z <= (entry.cells.high.z >> 6); ++z) {
         for (int32 x = entry.cells.low.x >> 6; x <= (entry.cells.high.x >> 6); ++x) {
             if (!has_column({x, z})) {
@@ -193,18 +272,6 @@ auto world_grid::seat_fixture_(
     if (!supported && !replace_cover) {
         return std::unexpected(placement_error::no_support);
     }
-    const auto* layered = reg.try_get<spatial_component>(owner);
-    entry.layer         = static_cast<physics::layer_mask>(
-        layered != nullptr ? layered->layer : spatial_layer::fixture
-    );
-    if (!placements_.reserve(entry.cells, owner)) {
-        std::terminate();
-    }
-    for (int32 z = entry.cells.low.z >> 6; z <= (entry.cells.high.z >> 6); ++z) {
-        for (int32 x = entry.cells.low.x >> 6; x <= (entry.cells.high.x >> 6); ++x) {
-            fixture_columns_.try_emplace({x, z}).first->push_back(owner);
-        }
-    }
     if (replace_cover) {
         for (int64 y = entry.cells.low.y; y <= entry.cells.high.y; ++y) {
             for (int64 z = entry.cells.low.z; z <= entry.cells.high.z; ++z) {
@@ -216,25 +283,7 @@ auto world_grid::seat_fixture_(
             }
         }
     }
-    auto& physics = world_->system<physics_system>();
-    entry.bodies.reserve(entry.boxes.size());
-    for (const auto& box : entry.boxes) {
-        entry.bodies.push_back(physics.add_fixed_box(owner, box, entry.layer));
-    }
-    if (owner.index >= fixture_slots_.size()) {
-        fixture_slots_.resize(static_cast<std::size_t>(owner.index) + 1, missing_fixture);
-    }
-    fixture_slots_[owner.index] = static_cast<uint32>(fixtures_.size());
-    fixtures_.push_back(std::move(entry));
-    const auto& seated = fixtures_.back();
-    fixture->chunk_    = {
-        below((seated.low.x + seated.high.x) * 0.5F) >> 6,
-        seated.under_low.y >> 6,
-        below((seated.low.z + seated.high.z) * 0.5F) >> 6,
-    };
-    fixture->seated_ = true;
-    world_->system<world_grid_system>().bind_fixture_host_(owner, *this);
-    note_fixture_chunks_(seated, fixture->chunk_);
+    publish_fixture_(std::move(entry));
     if (!supported) {
         break_fixture_(owner);
     }

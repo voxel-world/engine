@@ -79,6 +79,41 @@ auto model_failure(
         world_edit_error::model_failure;
 }
 
+auto same_pose(
+    const transform& a, const transform& b
+) -> bool {
+    return a.get_position() == b.get_position() && a.get_rotation() == b.get_rotation() &&
+        a.get_scale() == b.get_scale();
+}
+
+auto same_fixture(
+    const fixture_entry& a, const fixture_entry& b
+) -> bool {
+    return a.cells.low == b.cells.low && a.cells.high == b.cells.high && a.layer == b.layer &&
+        a.under_low == b.under_low && a.under_high == b.under_high && a.low == b.low &&
+        a.high == b.high && std::ranges::equal(a.boxes, b.boxes, [](const auto& x, const auto& y) {
+               return x.center == y.center && x.axes == y.axes && x.half == y.half;
+           });
+}
+
+auto fixture_failure(
+    placement_error error
+) -> world_edit_error {
+    switch (error) {
+        case placement_error::invalid_footprint:
+            return world_edit_error::invalid_region;
+        case placement_error::unknown_column:
+            return world_edit_error::unknown_column;
+        case placement_error::terrain_conflict:
+        case placement_error::cover_conflict:
+            return world_edit_error::occupied;
+        case placement_error::no_support:
+            return world_edit_error::no_support;
+        default:
+            return world_edit_error::invalid_fixture;
+    }
+}
+
 }  // namespace
 
 struct world_edit_storage {
@@ -123,6 +158,26 @@ struct world_edit_storage {
         std::vector<cover_entry> entries;
     };
 
+    struct fixture_edit {
+        entity owner;
+        transform source_pose;
+        transform pose;
+        fixture_entry source_shape;
+        fixture_entry before;
+        fixture_entry after;
+        world_grid* host       = nullptr;
+        uint64 lifetime        = 0;
+        bool was_present       = false;
+        bool present           = false;
+        bool source_seated     = false;
+        bool source_broken     = false;
+        bool source_suppressed = false;
+        bool broken            = false;
+        bool suppressed        = false;
+        bool changed           = false;
+        bool pose_changed      = false;
+    };
+
     explicit world_edit_storage(
         world_grid& grid
     )
@@ -135,6 +190,17 @@ struct world_edit_storage {
         for (const auto& edit : cover_edits_) {
             cover_indices_.erase(edit.cell);
         }
+        for (const auto& edit : fixture_edits_) {
+            if (edit.present) {
+                fixture_pending_.erase(edit.after.cells, edit.owner);
+            }
+            fixture_indices_[edit.owner.index] = no_edit;
+        }
+        for (const auto owner : carved_) {
+            carved_slots_[owner.index] = invalid_entity;
+        }
+        fixture_edits_.clear();
+        fixture_owners_.clear();
         sessions_.clear();
         committing_.clear();
         chunks_.clear();
@@ -263,11 +329,271 @@ struct world_edit_storage {
         return true;
     }
 
+    auto fixture_index(
+        entity owner
+    ) const -> uint32 {
+        if (owner.index >= fixture_indices_.size()) {
+            return no_edit;
+        }
+        const auto index = fixture_indices_[owner.index];
+        return index != no_edit && fixture_edits_[index].owner == owner ? index : no_edit;
+    }
+
+    auto is_carved(
+        entity owner
+    ) const -> bool {
+        return owner.index < carved_slots_.size() && carved_slots_[owner.index] == owner;
+    }
+
+    auto remember_carved(
+        entity owner
+    ) -> void {
+        if (is_carved(owner)) {
+            return;
+        }
+        if (owner.index >= carved_slots_.size()) {
+            carved_slots_.resize(static_cast<std::size_t>(owner.index) + 1, invalid_entity);
+        }
+        carved_slots_[owner.index] = owner;
+        carved_.push_back(owner);
+    }
+
+    auto fixture_owner(
+        vec3i cell
+    ) const -> entity {
+        if (!fixture_edits_.empty()) {
+            if (const entity pending = fixture_pending_.at(cell); pending.is_valid()) {
+                return pending;
+            }
+        }
+        const entity owner = grid_->fixture_at(cell);
+        return owner.is_valid() && (fixture_index(owner) != no_edit || is_carved(owner)) ?
+            invalid_entity :
+            owner;
+    }
+
     auto occupied(
         vec3i cell
     ) const -> bool {
-        const entity owner = grid_->fixture_at(cell);
-        return owner.is_valid() && !std::ranges::contains(carved_, owner);
+        return fixture_owner(cell).is_valid();
+    }
+
+    auto fixture_at(
+        vec3i cell
+    ) -> std::expected<entity, world_edit_error> {
+        if (const auto status = read_matter(cell); !status) {
+            return std::unexpected(status.error());
+        }
+        return fixture_owner(cell);
+    }
+
+    auto ensure_fixture(
+        entity owner
+    ) -> std::expected<uint32, world_edit_error> {
+        if (const uint32 index = fixture_index(owner); index != no_edit) {
+            return index;
+        }
+        auto& reg             = grid_->world_->registry();
+        const auto* fixture   = reg.try_get<fixture_component>(owner);
+        const auto* pose      = reg.try_get<transform_component>(owner);
+        const auto* hierarchy = reg.try_get<hierarchy_component>(owner);
+        if (!reg.alive(owner) || fixture == nullptr || pose == nullptr ||
+            (hierarchy != nullptr && hierarchy->has_parent())) {
+            static_cast<void>(fail(world_edit_error::invalid_fixture));
+            return std::unexpected(*error_);
+        }
+        auto source_shape = grid_->prepare_fixture_(owner, std::nullopt, *pose);
+        if (!source_shape) {
+            static_cast<void>(fail(fixture_failure(source_shape.error())));
+            return std::unexpected(*error_);
+        }
+        if (owner.index >= fixture_indices_.size()) {
+            fixture_indices_.resize(static_cast<std::size_t>(owner.index) + 1, no_edit);
+        }
+        if (fixture_indices_[owner.index] != no_edit) {
+            static_cast<void>(fail(world_edit_error::stale));
+            return std::unexpected(*error_);
+        }
+        fixture_edit edit{
+            .owner             = owner,
+            .source_pose       = *pose,
+            .pose              = *pose,
+            .source_shape      = std::move(*source_shape),
+            .host              = grid_->fixture_host_(owner),
+            .lifetime          = fixture->lifetime_,
+            .source_seated     = fixture->seated_,
+            .source_broken     = fixture->broken_,
+            .source_suppressed = fixture->seating_suppressed_,
+            .broken            = fixture->broken_,
+            .suppressed        = fixture->seating_suppressed_,
+        };
+        if (const auto* before = grid_->fixture_(owner)) {
+            edit.before      = *before;
+            edit.was_present = true;
+            edit.present     = !is_carved(owner);
+            edit.broken |= is_carved(owner);
+            if (edit.present) {
+                edit.after = *before;
+                edit.after.bodies.clear();
+                if (!fixture_pending_.reserve(edit.after.cells, owner)) {
+                    std::terminate();
+                }
+            }
+        }
+        const auto index = static_cast<uint32>(fixture_edits_.size());
+        fixture_edits_.push_back(std::move(edit));
+        fixture_indices_[owner.index] = index;
+        return index;
+    }
+
+    auto validate_fixture(
+        const fixture_entry& entry, bool retained = false
+    ) -> std::expected<void, world_edit_error> {
+        for (int32 z = entry.cells.low.z >> 6; z <= (entry.cells.high.z >> 6); ++z) {
+            for (int32 x = entry.cells.low.x >> 6; x <= (entry.cells.high.x >> 6); ++x) {
+                if (!retained && !context_.has_column({x, z})) {
+                    return fail(world_edit_error::unknown_column);
+                }
+            }
+        }
+        for (int64 y = entry.cells.low.y; y <= entry.cells.high.y; ++y) {
+            for (int64 z = entry.cells.low.z; z <= entry.cells.high.z; ++z) {
+                for (int64 x = entry.cells.low.x; x <= entry.cells.high.x; ++x) {
+                    const vec3i cell{
+                        static_cast<int32>(x), static_cast<int32>(y), static_cast<int32>(z)
+                    };
+                    if (retained && !context_.has_column({cell.x >> 6, cell.z >> 6})) {
+                        continue;
+                    }
+                    const auto owner = fixture_owner(cell);
+                    if (!matter_at(cell).is_empty() || (owner.is_valid() && owner != entry.owner)) {
+                        return fail(world_edit_error::occupied);
+                    }
+                    const auto cover = cover_at(cell);
+                    if (!cover) {
+                        return std::unexpected(cover.error());
+                    }
+                    if (*cover != 0) {
+                        return fail(world_edit_error::occupied);
+                    }
+                }
+            }
+        }
+        for (int64 z = entry.under_low.z; z <= entry.under_high.z; ++z) {
+            for (int64 x = entry.under_low.x; x <= entry.under_high.x; ++x) {
+                if (!matter_at({static_cast<int32>(x), entry.under_low.y, static_cast<int32>(z)})
+                         .is_empty()) {
+                    return {};
+                }
+            }
+        }
+        return retained ?
+            std::expected<void, world_edit_error>{} :
+            fail(world_edit_error::no_support);
+    }
+
+    auto stage_fixture(
+        entity owner, const transform* pose, const physics::cell_box& cells
+    ) -> std::expected<void, world_edit_error> {
+        if (const auto status = ready(); !status) {
+            return status;
+        }
+        if (!valid_region(cells.low, cells.high)) {
+            return fail(world_edit_error::invalid_region);
+        }
+        const auto index = ensure_fixture(owner);
+        if (!index) {
+            return std::unexpected(index.error());
+        }
+        auto& edit = fixture_edits_[*index];
+        if (edit.broken) {
+            return fail(world_edit_error::invalid_fixture);
+        }
+        const transform proposed = pose != nullptr ? *pose : edit.pose;
+        auto made                = grid_->prepare_fixture_(owner, cells, proposed);
+        if (!made) {
+            return fail(fixture_failure(made.error()));
+        }
+        const bool original = edit.was_present && same_pose(proposed, edit.source_pose) &&
+            same_fixture(*made, edit.before);
+        if (const auto status = validate_fixture(*made, original); !status) {
+            return status;
+        }
+        if (edit.present) {
+            fixture_pending_.erase(edit.after.cells, owner);
+        }
+        if (!fixture_pending_.reserve(cells, owner)) {
+            std::terminate();
+        }
+        edit.after      = std::move(*made);
+        edit.pose       = proposed;
+        edit.present    = true;
+        edit.broken     = false;
+        edit.suppressed = false;
+        return {};
+    }
+
+    auto unseat_fixture(
+        entity owner
+    ) -> std::expected<void, world_edit_error> {
+        if (const auto status = ready(); !status) {
+            return status;
+        }
+        const auto index = ensure_fixture(owner);
+        if (!index) {
+            return std::unexpected(index.error());
+        }
+        auto& edit = fixture_edits_[*index];
+        if (edit.present) {
+            fixture_pending_.erase(edit.after.cells, owner);
+        }
+        edit.present = false;
+        if (!edit.broken) {
+            edit.suppressed = true;
+        }
+        return {};
+    }
+
+    auto carve_fixtures(
+        vec3i low, vec3i high
+    ) -> void {
+        fixture_owners_.clear();
+        grid_->collect_carved_fixtures_(low, high, fixture_owners_);
+        if (fixture_edits_.empty()) {
+            for (const auto owner : fixture_owners_) {
+                remember_carved(owner);
+            }
+            return;
+        }
+        for (int32 y = low.y >> 6; y <= (high.y >> 6); ++y) {
+            for (int32 z = low.z >> 6; z <= (high.z >> 6); ++z) {
+                for (int32 x = low.x >> 6; x <= (high.x >> 6); ++x) {
+                    fixture_pending_.owners_in({x, y, z}, fixture_owners_);
+                }
+            }
+        }
+        std::ranges::sort(fixture_owners_, [](entity a, entity b) { return a < b; });
+        const auto unique = std::ranges::unique(fixture_owners_);
+        fixture_owners_.erase(unique.begin(), unique.end());
+        for (const auto owner : fixture_owners_) {
+            const auto index  = fixture_index(owner);
+            const auto* entry = index != no_edit ?
+                (fixture_edits_[index].present ? &fixture_edits_[index].after : nullptr) :
+                grid_->fixture_(owner);
+            if (entry == nullptr || entry->cells.low.x > high.x || entry->cells.high.x < low.x ||
+                entry->cells.low.y > high.y || entry->cells.high.y < low.y ||
+                entry->cells.low.z > high.z || entry->cells.high.z < low.z) {
+                continue;
+            }
+            if (index != no_edit) {
+                auto& edit = fixture_edits_[index];
+                fixture_pending_.erase(edit.after.cells, owner);
+                edit.present = false;
+                edit.broken  = true;
+            } else {
+                remember_carved(owner);
+            }
+        }
     }
 
     auto matter_at(
@@ -544,6 +870,167 @@ struct world_edit_storage {
             sessions_[index].set_voxel(local, value);
     }
 
+    auto prepare_fixture_support() -> void {
+        fixture_owners_.clear();
+        for (const auto& edit : chunks_) {
+            if (!edit.geometry) {
+                continue;
+            }
+            grid_->placements_.owners_in(edit.coord, fixture_owners_);
+            grid_->placements_.owners_in(edit.coord + vec3i{0, 1, 0}, fixture_owners_);
+        }
+        std::ranges::sort(fixture_owners_, [](entity a, entity b) { return a < b; });
+        const auto unique = std::ranges::unique(fixture_owners_);
+        fixture_owners_.erase(unique.begin(), unique.end());
+        for (const auto owner : fixture_owners_) {
+            const auto index = fixture_index(owner);
+            if (is_carved(owner) && index == no_edit) {
+                continue;
+            }
+            const auto* entry = index != no_edit ?
+                (fixture_edits_[index].present ? &fixture_edits_[index].after : nullptr) :
+                grid_->fixture_(owner);
+            if (entry == nullptr) {
+                continue;
+            }
+            const bool near = std::ranges::any_of(chunks_, [&](const auto& edit) {
+                return edit.geometry && edit.coord.y == (entry->under_low.y >> 6) &&
+                    edit.coord.x >= (entry->under_low.x >> 6) &&
+                    edit.coord.x <= (entry->under_high.x >> 6) &&
+                    edit.coord.z >= (entry->under_low.z >> 6) &&
+                    edit.coord.z <= (entry->under_high.z >> 6);
+            });
+            if (!near) {
+                continue;
+            }
+            bool supported = false;
+            bool unknown   = false;
+            for (int64 z = entry->under_low.z; z <= entry->under_high.z && !supported; ++z) {
+                for (int64 x = entry->under_low.x; x <= entry->under_high.x; ++x) {
+                    if (!context_.has_column(
+                            {static_cast<int32>(x >> 6), static_cast<int32>(z >> 6)}
+                        )) {
+                        unknown = true;
+                        continue;
+                    }
+                    if (!matter_at(
+                             {static_cast<int32>(x), entry->under_low.y, static_cast<int32>(z)}
+                        )
+                             .is_empty()) {
+                        supported = true;
+                        break;
+                    }
+                }
+            }
+            if (!supported && !unknown) {
+                if (index != no_edit) {
+                    auto& edit = fixture_edits_[index];
+                    fixture_pending_.erase(edit.after.cells, owner);
+                    edit.present = false;
+                    edit.broken  = true;
+                } else {
+                    remember_carved(owner);
+                }
+            }
+        }
+    }
+
+    auto prepare_fixtures() -> std::expected<uint32, world_edit_error> {
+        auto& reg           = grid_->world_->registry();
+        const auto& physics = grid_->world_->system<physics_system>().space();
+        for (const auto& edit : fixture_edits_) {
+            const auto* fixture   = reg.try_get<fixture_component>(edit.owner);
+            const auto* pose      = reg.try_get<transform_component>(edit.owner);
+            const auto* hierarchy = reg.try_get<hierarchy_component>(edit.owner);
+            if (!reg.alive(edit.owner) || fixture == nullptr || pose == nullptr ||
+                (hierarchy != nullptr && hierarchy->has_parent()) ||
+                fixture->lifetime_ != edit.lifetime || fixture->seated_ != edit.source_seated ||
+                fixture->broken_ != edit.source_broken ||
+                fixture->seating_suppressed_ != edit.source_suppressed ||
+                grid_->fixture_host_(edit.owner) != edit.host ||
+                !same_pose(*pose, edit.source_pose)) {
+                static_cast<void>(fail(world_edit_error::stale));
+                return std::unexpected(*error_);
+            }
+            const auto source  = grid_->prepare_fixture_(edit.owner, std::nullopt, *pose);
+            const auto* before = grid_->fixture_(edit.owner);
+            const uint64 physical_owner =
+                (static_cast<uint64>(edit.owner.generation) << 32U) | edit.owner.index;
+            if (!source || !same_fixture(*source, edit.source_shape) ||
+                (before != nullptr) != edit.was_present ||
+                (before != nullptr &&
+                 (!same_fixture(*before, edit.before) || before->bodies != edit.before.bodies ||
+                  !std::ranges::all_of(before->bodies, [&](auto body) {
+                      return physics.contains(body) && physics.owner_of(body) == physical_owner;
+                  })))) {
+                static_cast<void>(fail(world_edit_error::stale));
+                return std::unexpected(*error_);
+            }
+            if (edit.present) {
+                const bool retained = edit.was_present && same_pose(edit.pose, edit.source_pose) &&
+                    same_fixture(edit.after, edit.before);
+                if (const auto status = validate_fixture(edit.after, retained); !status) {
+                    return std::unexpected(status.error());
+                }
+            }
+        }
+        prepare_fixture_support();
+        uint32 count = 0;
+        for (auto& edit : fixture_edits_) {
+            edit.pose_changed = !same_pose(edit.pose, edit.source_pose);
+            edit.changed      = edit.was_present != edit.present || edit.pose_changed ||
+                edit.source_broken != edit.broken || edit.source_suppressed != edit.suppressed ||
+                (edit.present && !same_fixture(edit.before, edit.after));
+            count += edit.changed ? 1U : 0U;
+        }
+        for (const auto owner : carved_) {
+            if (fixture_index(owner) == no_edit && grid_->fixture_(owner) != nullptr) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    auto publish_fixtures() -> void {
+        auto& w = *grid_->world_;
+        for (auto& edit : fixture_edits_) {
+            if (!edit.changed) {
+                continue;
+            }
+            if (edit.was_present) {
+                grid_->unseat_fixture(edit.owner);
+            }
+            if (edit.pose_changed) {
+                auto& pose                    = w.registry().get<transform_component>(edit.owner);
+                static_cast<transform&>(pose) = edit.pose;
+            }
+            auto& fixture               = w.registry().get<fixture_component>(edit.owner);
+            fixture.broken_             = edit.broken;
+            fixture.seating_suppressed_ = edit.suppressed;
+            if (edit.broken && !edit.source_broken) {
+                grid_->broken_fixtures_.push_back(edit.owner);
+            }
+        }
+        for (const auto owner : carved_) {
+            if (fixture_index(owner) == no_edit) {
+                grid_->break_fixture_(owner);
+            }
+        }
+        for (auto& edit : fixture_edits_) {
+            if (edit.changed && edit.present) {
+                grid_->publish_fixture_(std::move(edit.after));
+            }
+        }
+    }
+
+    auto notify_fixture_transforms() -> void {
+        for (const auto& edit : fixture_edits_) {
+            if (edit.changed && edit.pose_changed) {
+                grid_->world_->note_edit_(component_id_of<transform_component>(), edit.owner);
+            }
+        }
+    }
+
     auto prepare_cover() -> uint32 {
         const auto include = [&](vec3i cell) {
             if (grid_->cover_at(cell) != 0 ||
@@ -721,6 +1208,11 @@ struct world_edit_storage {
             result.voxels += geometry ? 1U : 0U;
             result.states += state ? 1U : 0U;
         }
+        const auto fixtures = prepare_fixtures();
+        if (!fixtures) {
+            return std::unexpected(fixtures.error());
+        }
+        result.fixtures    = *fixtures;
         result.cover_cells = prepare_cover();
         for (uint32 index = 0; index < chunks_.size(); ++index) {
             auto& edit = chunks_[index];
@@ -879,6 +1371,11 @@ struct world_edit_storage {
     std::vector<cell_edit> actual_;
     std::vector<vec3i> geometry_;
     std::vector<entity> carved_;
+    std::vector<entity> carved_slots_;
+    placement_index fixture_pending_;
+    std::vector<fixture_edit> fixture_edits_;
+    std::vector<uint32> fixture_indices_;
+    std::vector<entity> fixture_owners_;
     std::optional<uint64> cover_revision_;
     coord_map<vec3i, uint32> cover_indices_;
     std::vector<cover_edit> cover_edits_;
@@ -986,7 +1483,7 @@ auto world_edit_transaction::carve(
 ) -> std::expected<uint32, world_edit_error> {
     const auto result = fill_voxels(low, high, voxels::air, false);
     if (result && grid_ != nullptr) {
-        grid_->collect_carved_fixtures_(low, high, grid_->edit_storage_->carved_);
+        grid_->edit_storage_->carve_fixtures(low, high);
     }
     return result;
 }
@@ -1012,6 +1509,38 @@ auto world_edit_transaction::read_matter(
 ) -> std::expected<matter, world_edit_error> {
     return grid_ != nullptr ?
         grid_->edit_storage_->read_matter(cell) :
+        std::unexpected(world_edit_error::closed);
+}
+
+auto world_edit_transaction::seat_fixture(
+    entity owner, const physics::cell_box& footprint
+) -> std::expected<void, world_edit_error> {
+    return grid_ != nullptr ?
+        grid_->edit_storage_->stage_fixture(owner, nullptr, footprint) :
+        std::unexpected(world_edit_error::closed);
+}
+
+auto world_edit_transaction::move_fixture(
+    entity owner, const transform& pose, const physics::cell_box& footprint
+) -> std::expected<void, world_edit_error> {
+    return grid_ != nullptr ?
+        grid_->edit_storage_->stage_fixture(owner, &pose, footprint) :
+        std::unexpected(world_edit_error::closed);
+}
+
+auto world_edit_transaction::unseat_fixture(
+    entity owner
+) -> std::expected<void, world_edit_error> {
+    return grid_ != nullptr ?
+        grid_->edit_storage_->unseat_fixture(owner) :
+        std::unexpected(world_edit_error::closed);
+}
+
+auto world_edit_transaction::fixture_at(
+    vec3i cell
+) -> std::expected<entity, world_edit_error> {
+    return grid_ != nullptr ?
+        grid_->edit_storage_->fixture_at(cell) :
         std::unexpected(world_edit_error::closed);
 }
 
@@ -1047,13 +1576,7 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
         }
     }
     storage.publish_cover();
-    std::ranges::sort(storage.carved_, [](entity first, entity second) { return first < second; });
-    const auto unique = std::ranges::unique(storage.carved_);
-    storage.carved_.erase(unique.begin(), unique.end());
-    for (const auto owner : storage.carved_) {
-        grid_->break_fixture_(owner);
-    }
-    grid_->check_support_near_(storage.geometry_);
+    storage.publish_fixtures();
     for (const auto& edit : storage.chunks_) {
         if (!edit.geometry) {
             continue;
@@ -1066,6 +1589,7 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
             grid_->note_occupancy_change_({.chunk = edit.coord});
         }
     }
+    storage.notify_fixture_transforms();
     storage.notify_new_chunks();
     for (const auto& edit : storage.chunks_) {
         const bool surface = !edit.materialized ||

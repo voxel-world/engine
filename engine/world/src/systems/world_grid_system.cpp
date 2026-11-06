@@ -6,6 +6,15 @@ import vw.asset;
 
 namespace vw::ecs {
 
+namespace {
+
+auto next_fixture_lifetime() -> uint64 {
+    static std::atomic<uint64> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+}  // namespace
+
 world_grid_system::world_grid_system(
     world& w
 )
@@ -149,7 +158,7 @@ auto world_grid_system::seat_fixtures_() -> void {
     }
     world_->registry().for_each<fixture_component>(
         [&](entity ent, const fixture_component& fixture) {
-            if (!fixture.is_seated() && !fixture.is_broken()) {
+            if (!fixture.is_seated() && !fixture.is_broken() && !fixture.seating_suppressed_) {
                 static_cast<void>(columns_.grid->seat_fixture(ent));
             }
         }
@@ -586,9 +595,11 @@ auto world_grid_system::on_add(
         host->unseat_fixture(e);
     }
     if (auto* fixture = world_->registry().try_get<fixture_component>(e)) {
-        fixture->seated_ = false;
-        fixture->broken_ = false;
-        fixture->chunk_  = {};
+        fixture->seated_             = false;
+        fixture->broken_             = false;
+        fixture->seating_suppressed_ = false;
+        fixture->lifetime_           = next_fixture_lifetime();
+        fixture->chunk_              = {};
     }
 }
 

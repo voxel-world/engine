@@ -197,6 +197,7 @@ add_executable(world_tests
     world/model_gateway.test.cpp
     world/world_grid_component.test.cpp
     world/world_edit.test.cpp
+    world/fixture_transaction.test.cpp
     world/blob_shadow.test.cpp
     world/fixture.test.cpp
     world/structure.test.cpp
