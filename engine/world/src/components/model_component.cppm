@@ -22,63 +22,81 @@ class spatial_system;
 class transform_system;
 class world_grid_system;
 
+enum class model_instance_mode : uint8 { library_default, static_instance, editable_instance };
+
 struct model_component final {
+    [[nodiscard]] auto reference() const -> asset::model_ref {
+        return resource.reference();
+    }
+
+    [[nodiscard]] auto read() const -> asset::content_read_view {
+        return resource.read();
+    }
+
     [[nodiscard]] auto has_model() const -> bool {
-        return model != nullptr;
+        return resource.valid();
     }
 
     [[nodiscard]] auto get_voxel(
         int32 x, int32 y, int32 z
     ) const -> voxel {
-        return model->get_voxel(x, y, z);
+        return resource.read().get_voxel(x, y, z);
     }
 
     [[nodiscard]] auto get_voxel(
         vec3i pos
     ) const -> voxel {
-        return model->get_voxel(pos);
+        return resource.read().get_voxel(pos);
     }
 
     [[nodiscard]] auto is_empty(
         int32 x, int32 y, int32 z
     ) const -> bool {
-        return model->is_empty(x, y, z);
+        return resource.read().is_empty(x, y, z);
     }
 
     [[nodiscard]] auto is_empty(
         vec3i pos
     ) const -> bool {
-        return model->is_empty(pos);
+        return resource.read().is_empty(pos);
     }
 
     [[nodiscard]] auto width() const -> int32 {
-        return model->width();
+        return resource.read().width();
     }
 
     [[nodiscard]] auto height() const -> int32 {
-        return model->height();
+        return resource.read().height();
     }
 
     [[nodiscard]] auto depth() const -> int32 {
-        return model->depth();
+        return resource.read().depth();
     }
 
     [[nodiscard]] auto size() const -> vec3i {
-        return model->size();
+        return resource.read().size();
     }
 
     [[nodiscard]] auto get_identity() const -> asset::model_identity {
-        return model->get_identity();
+        return resource.identity();
     }
 
     [[nodiscard]] auto get_pivot() const -> vec3f {
-        return model ? model->pivot() : vec3f{};
+        return resource ? resource.read().pivot() : vec3f{};
+    }
+
+    template <typename T>
+        requires std::same_as<std::remove_cvref_t<T>, asset::model_resource>
+    auto set_model(
+        T&& placed
+    ) -> void {
+        resource = std::forward<T>(placed);
     }
 
     auto set_model(
         std::shared_ptr<asset::model> placed
     ) -> void {
-        model = std::move(placed);
+        resource = asset::legacy_model_resource(std::move(placed));
     }
 
     auto set_model(
@@ -91,8 +109,8 @@ struct model_component final {
     auto set_voxel(
         vec3i at, matter v
     ) -> void {
-        if (model) {
-            model->set_voxel(at.x, at.y, at.z, v);
+        if (resource) {
+            resource.edit().set_voxel(at, v);
         }
     }
 
@@ -105,20 +123,20 @@ struct model_component final {
     auto fill(
         matter v
     ) -> void {
-        if (model) {
-            model->fill(v);
+        if (resource) {
+            resource.edit().fill(v);
         }
     }
 
     auto set_pivot(
         const vec3f& pivot
     ) -> void {
-        if (model) {
-            model->set_pivot(pivot);
+        if (resource) {
+            resource.edit().set_pivot(pivot);
         }
     }
 
-    std::shared_ptr<asset::model> model;
+    asset::model_resource resource;
     asset::asset_ref source;
     bool visible = true;
 };

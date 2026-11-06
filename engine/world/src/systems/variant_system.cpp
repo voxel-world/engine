@@ -22,11 +22,13 @@ auto replace_candidates(
 
     const auto it = std::ranges::find(slot.candidates, chosen);
     if (it != slot.candidates.end()) {
-        slot.selected = static_cast<std::size_t>(std::ranges::distance(slot.candidates.begin(), it));
+        slot.selected =
+            static_cast<std::size_t>(std::ranges::distance(slot.candidates.begin(), it));
         return false;
     }
 
-    slot.selected = slot.candidates.empty() ? 0 : std::min(slot.selected, slot.candidates.size() - 1);
+    slot.selected =
+        slot.candidates.empty() ? 0 : std::min(slot.selected, slot.candidates.size() - 1);
     return true;
 }
 
@@ -71,7 +73,7 @@ auto variant_system::mark_content(
 }
 
 auto variant_system::apply(
-    entity ent, asset::model_library& library, std::size_t index
+    entity ent, asset::model_library& library, std::size_t index, model_instance_mode models
 ) -> std::expected<void, variant_error> {
     auto& registry = world_->registry();
     if (!registry.has<variant_slot_component>(ent)) {
@@ -88,13 +90,22 @@ auto variant_system::apply(
         return std::unexpected(variant_error::unsupported_kind);
     }
 
-    auto loaded = library.load(ref);
+    auto loaded = models == model_instance_mode::static_instance ?
+        library.load_static_resource(ref) :
+        library.load_resource(ref);
     if (!loaded.has_value()) {
         return std::unexpected(variant_error::load_failed);
     }
 
-    world_->modify(ent).with<model_component>();
-    world_->edit<ecs::model_component>(ent).set_model(*loaded, ref);
+    const bool editable = models == model_instance_mode::editable_instance ||
+        (models == model_instance_mode::library_default &&
+         library.mode() == asset::model_library_mode::editor_document);
+    const auto bound = editable ?
+        world_->system<model_system>().assign_copy(ent, *loaded, ref) :
+        world_->system<model_system>().bind(ent, *loaded, ref);
+    if (!bound) {
+        return std::unexpected(variant_error::binding_failed);
+    }
 
     slot.selected = index;
 

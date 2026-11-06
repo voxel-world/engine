@@ -398,8 +398,7 @@ auto renderer::get_bloom_settings() -> bloom_settings& {
 }
 
 auto renderer::grid_push_() const -> vec4f {
-    constexpr auto chunk_voxels =
-        static_cast<float32>(gfx::occupancy_clipmap_layout::chunk_voxels);
+    constexpr auto chunk_voxels = static_cast<float32>(gfx::occupancy_clipmap_layout::chunk_voxels);
 
     const float32 units = occupancy_->world_units_per_voxel();
     const vec3i base    = occupancy_->centre_chunk();
@@ -567,9 +566,13 @@ auto renderer::sync_meshes_(
     for (std::size_t at = 0; at < pending_mesh_entities_.size();) {
         const entity ent = pending_mesh_entities_[at];
         const auto* held = registry.try_get<model_component>(ent);
-        if (held == nullptr || !held->has_model()) {
+        if (held == nullptr || !held->has_model() || !held->visible) {
             drop_pending(at);
             continue;
+        }
+        if (const auto* grid = registry.try_get<world_grid_component>(ent);
+            grid != nullptr && grid->volume != nullptr) {
+            mesh_pool_.invalidate_boundary(held->get_identity(), grid->volume->boundary_revision());
         }
         if (mesh_pool_.has(held->get_identity(), entity_lod_step(world, ent))) {
             drop_pending(at);
@@ -594,19 +597,22 @@ auto renderer::sync_meshes_(
     for (; handled < changed_model_entities_.size(); ++handled) {
         const entity ent = changed_model_entities_[handled];
         const auto* held = registry.try_get<model_component>(ent);
-        if (held == nullptr || !held->has_model())
+        if (held == nullptr || !held->has_model() || !held->visible)
             continue;
         const auto& comp = *held;
         auto identity    = comp.get_identity();
         const int32 step = entity_lod_step(world, ent);
+        const auto* grid = registry.try_get<world_grid_component>(ent);
+        if (grid != nullptr && grid->volume != nullptr) {
+            mesh_pool_.invalidate_boundary(identity, grid->volume->boundary_revision());
+        }
         if (!mesh_pool_.has(identity, step) && !mesh_pool_.is_pending(identity, step)) {
             if (slice.exhausted()) {
                 break;
             }
             slice.done_one();
-            const auto* grid = registry.try_get<world_grid_component>(ent);
             mesh_pool_.request_mesh(
-                comp.model,
+                comp.resource,
                 grid != nullptr ? grid->volume : no_grid,
                 mesh_options{
                     .build_links = combined_buffer_pool_->is_chunk_cull_enabled(),

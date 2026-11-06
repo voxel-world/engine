@@ -8,9 +8,12 @@ namespace vw::asset {
 namespace detail {
 constexpr log::log_category voxm_lc{"voxm"};
 
-auto encoding_name(voxm_encoding encoding) -> std::string_view {
+auto encoding_name(
+    voxm_encoding encoding
+) -> std::string_view {
     switch (encoding) {
-        case voxm_encoding::rle: return "rle";
+        case voxm_encoding::rle:
+            return "rle";
     }
     return "rle";
 }
@@ -20,7 +23,12 @@ auto encoding_name(voxm_encoding encoding) -> std::string_view {
 voxm_serializer::voxm_serializer(
     const model& model
 )
-    : model_(&model) {}
+    : model_(model.read_view()) {}
+
+voxm_serializer::voxm_serializer(
+    content_read_view model
+)
+    : model_(model) {}
 
 auto voxm_serializer::serialize(
     const std::filesystem::path& filepath
@@ -52,32 +60,51 @@ auto voxm_serializer::serialize(
 auto voxm_serializer::serialize(
     std::ostream& output
 ) -> void {
-    const auto size  = model_->size();
-    const auto pivot = model_->pivot();
+    const auto size  = model_.size();
+    const auto pivot = model_.pivot();
 
     output << std::format("# Voxm File Version {}\n", voxm_file_version);
     output << std::format("encoding {}\n", detail::encoding_name(voxm_encoding::rle));
     output << std::format("size {} {} {}\n", size.x, size.y, size.z);
+    output << std::format("units {}\n", model_.world_units_per_voxel());
     output << std::format("pivot {} {} {}\n", pivot.x, pivot.y, pivot.z);
 
     for (int32 z = 0; z < size.z; ++z) {
         for (int32 y = 0; y < size.y; ++y) {
             int32 x = 0;
             while (x < size.x) {
-                const matter held = model_->get_matter(x, y, z);
-                if (held.is_empty()) {
+                const matter held = model_.get_matter(x, y, z);
+                if (held == matter{}) {
                     ++x;
                     continue;
                 }
 
                 int32 run = 1;
-                while (x + run < size.x && model_->get_matter(x + run, y, z) == held) {
+                while (x + run < size.x && model_.get_matter(x + run, y, z) == held) {
                     ++run;
                 }
 
                 output << std::format(
                     "r {} {} {} {} {} {}\n", x, y, z, run, held.color.value, held.made_of.value
                 );
+                x += run;
+            }
+        }
+    }
+    for (int32 z = 0; z < size.z; ++z) {
+        for (int32 y = 0; y < size.y; ++y) {
+            int32 x = 0;
+            while (x < size.x) {
+                const auto state = model_.get_state(x, y, z);
+                if (state == voxel_state{}) {
+                    ++x;
+                    continue;
+                }
+                int32 run = 1;
+                while (x + run < size.x && model_.get_state(x + run, y, z) == state) {
+                    ++run;
+                }
+                output << std::format("s {} {} {} {} {}\n", x, y, z, run, state.bits);
                 x += run;
             }
         }
@@ -113,10 +140,11 @@ auto voxm_deserializer::deserialize(
 auto voxm_deserializer::deserialize(
     std::istream& input
 ) -> std::expected<std::shared_ptr<model>, error_type> {
-    model_        = nullptr;
-    error_        = std::nullopt;
-    has_size_     = false;
-    pivot_        = vec3f{};
+    model_    = nullptr;
+    error_    = std::nullopt;
+    has_size_ = false;
+    pivot_    = vec3f{};
+    units_    = 1;
     unknown_voxels_.clear();
 
     std::string line;
@@ -139,10 +167,14 @@ auto voxm_deserializer::deserialize(
             process_encoding_(iss);
         } else if (cmd == "size") {
             process_size_(iss);
+        } else if (cmd == "units") {
+            process_units_(iss);
         } else if (cmd == "pivot") {
             process_pivot_(iss);
         } else if (cmd == "r") {
             process_run_(iss);
+        } else if (cmd == "s") {
+            process_state_run_(iss);
         } else {
             log::warn(detail::voxm_lc, "unknown command: {}", cmd);
         }
@@ -162,7 +194,9 @@ auto voxm_deserializer::deserialize(
     return std::move(model_);
 }
 
-auto voxm_deserializer::process_comment_(std::istringstream& iss) -> void {
+auto voxm_deserializer::process_comment_(
+    std::istringstream& iss
+) -> void {
     const auto version = detail::read_header_version(iss);
     if (!version.has_value()) {
         return;
@@ -176,7 +210,9 @@ auto voxm_deserializer::process_comment_(std::istringstream& iss) -> void {
     }
 }
 
-auto voxm_deserializer::process_encoding_(std::istringstream& iss) -> void {
+auto voxm_deserializer::process_encoding_(
+    std::istringstream& iss
+) -> void {
     std::string name;
     iss >> name;
     if (iss.fail()) {
@@ -190,10 +226,16 @@ auto voxm_deserializer::process_encoding_(std::istringstream& iss) -> void {
     }
 }
 
-auto voxm_deserializer::process_size_(std::istringstream& iss) -> void {
+auto voxm_deserializer::process_size_(
+    std::istringstream& iss
+) -> void {
     vec3i size;
     iss >> size.x >> size.y >> size.z;
     if (iss.fail() || size.x <= 0 || size.y <= 0 || size.z <= 0) {
+        error_ = error_type::parse_error;
+        return;
+    }
+    if (model_ && model_->size() != size) {
         error_ = error_type::parse_error;
         return;
     }
@@ -202,7 +244,21 @@ auto voxm_deserializer::process_size_(std::istringstream& iss) -> void {
     has_size_ = true;
 }
 
-auto voxm_deserializer::process_pivot_(std::istringstream& iss) -> void {
+auto voxm_deserializer::process_units_(
+    std::istringstream& iss
+) -> void {
+    int32 units = 0;
+    iss >> units;
+    if (iss.fail() || units <= 0 || (model_ && model_->world_units_per_voxel() != units)) {
+        error_ = error_type::parse_error;
+        return;
+    }
+    units_ = units;
+}
+
+auto voxm_deserializer::process_pivot_(
+    std::istringstream& iss
+) -> void {
     vec3f pivot;
     iss >> pivot.x >> pivot.y >> pivot.z;
     if (iss.fail()) {
@@ -213,7 +269,9 @@ auto voxm_deserializer::process_pivot_(std::istringstream& iss) -> void {
     pivot_ = pivot;
 }
 
-auto voxm_deserializer::process_run_(std::istringstream& iss) -> void {
+auto voxm_deserializer::process_run_(
+    std::istringstream& iss
+) -> void {
     if (!ensure_model_()) {
         error_ = error_type::parse_error;
         return;
@@ -230,18 +288,18 @@ auto voxm_deserializer::process_run_(std::istringstream& iss) -> void {
         return;
     }
 
-    if (at.x < 0 || at.y < 0 || at.z < 0 || at.y >= size_.y || at.z >= size_.z ||
-        at.x + count > size_.x) {
+    if (at.x < 0 || at.x >= size_.x || at.y < 0 || at.z < 0 || at.y >= size_.y || at.z >= size_.z ||
+        count > size_.x - at.x) {
         error_ = error_type::parse_error;
         return;
     }
 
     const auto id = voxel{static_cast<uint8>(index)};
 
-    if (id != voxels::air && !voxel_types_->known(id) &&
-        unknown_voxels_.insert(id.value).second) {
+    if (id != voxels::air && !voxel_types_->known(id) && unknown_voxels_.insert(id.value).second) {
         log::warn(
-            detail::voxm_lc, "voxel {} is not in the catalog and will draw as the missing voxel",
+            detail::voxm_lc,
+            "voxel {} is not in the catalog and will draw as the missing voxel",
             index
         );
     }
@@ -249,6 +307,29 @@ auto voxm_deserializer::process_run_(std::istringstream& iss) -> void {
     model_writer writer{*model_};
     for (int32 i = 0; i < count; ++i) {
         writer.set(vec3i{at.x + i, at.y, at.z}, matter{id, material{static_cast<uint8>(made_of)}});
+    }
+}
+
+auto voxm_deserializer::process_state_run_(
+    std::istringstream& iss
+) -> void {
+    if (!ensure_model_()) {
+        error_ = error_type::parse_error;
+        return;
+    }
+    vec3i at;
+    int32 count = 0;
+    uint32 bits = 0;
+    iss >> at.x >> at.y >> at.z >> count >> bits;
+    if (iss.fail() || count <= 0 || bits > std::numeric_limits<uint8>::max() || at.x < 0 ||
+        at.x >= size_.x || at.y < 0 || at.y >= size_.y || at.z < 0 || at.z >= size_.z ||
+        count > size_.x - at.x) {
+        error_ = error_type::parse_error;
+        return;
+    }
+    model_writer writer{*model_};
+    for (int32 i = 0; i < count; ++i) {
+        writer.set_state({at.x + i, at.y, at.z}, voxel_state{static_cast<uint8>(bits)});
     }
 }
 
@@ -261,7 +342,14 @@ auto voxm_deserializer::ensure_model_() -> bool {
         return false;
     }
 
-    model_ = registry_->create_unnamed(size_);
+    model_ = std::make_shared<model>(
+        registry_->get_identity_pool(),
+        registry_->get_page_pool(),
+        size_.x,
+        size_.y,
+        size_.z,
+        units_
+    );
     return model_ != nullptr;
 }
 

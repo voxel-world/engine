@@ -14,7 +14,9 @@ namespace {
 
 constexpr int32 side = 64;
 
-auto ground_chunk(world& w) -> std::shared_ptr<asset::chunk_volume> {
+auto ground_chunk(
+    world& w
+) -> std::shared_ptr<asset::chunk_volume> {
     auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
@@ -26,7 +28,9 @@ auto ground_chunk(world& w) -> std::shared_ptr<asset::chunk_volume> {
 
 }  // namespace
 
-TEST_CASE("the grid names every chunk whose voxels came, went or changed", "[world][grid]") {
+TEST_CASE(
+    "the grid names every chunk whose voxels came, went or changed", "[world][grid]"
+) {
     world w;
     world_grid grid{w};
 
@@ -39,9 +43,11 @@ TEST_CASE("the grid names every chunk whose voxels came, went or changed", "[wor
 
     const auto placed = grid.occupancy_changes_since(start);
     REQUIRE(placed);
-    REQUIRE(placed->size() == 2);
+    REQUIRE(placed->size() == 4);
     CHECK((*placed)[0] == occupancy_change{.chunk = {0, 0, 0}});
     CHECK((*placed)[1] == occupancy_change{.chunk = {1, 0, 0}});
+    CHECK((*placed)[2] == occupancy_change{.chunk = {0, 0, 0}, .whole_column = true});
+    CHECK((*placed)[3] == occupancy_change{.chunk = {1, 0, 0}, .whole_column = true});
 
     const uint64 settled = grid.occupancy_serial();
     REQUIRE(grid.occupancy_changes_since(settled)->empty());
@@ -52,13 +58,18 @@ TEST_CASE("the grid names every chunk whose voxels came, went or changed", "[wor
 
     const auto later = grid.occupancy_changes_since(settled);
     REQUIRE(later);
-    REQUIRE(later->size() == 2);
-    CHECK((*later)[0] ==
-          occupancy_change{.chunk = {0, 0, 0}, .voxel = {5, 3, 5}, .whole_chunk = false});
+    REQUIRE(later->size() == 3);
+    CHECK(
+        (*later)[0] ==
+        occupancy_change{.chunk = {0, 0, 0}, .voxel = {5, 3, 5}, .whole_chunk = false}
+    );
     CHECK((*later)[1] == occupancy_change{.chunk = {1, 0, 0}});
+    CHECK((*later)[2] == occupancy_change{.chunk = {1, 0, 0}, .whole_column = true});
 }
 
-TEST_CASE("a reader that fell too far behind is told to start over", "[world][grid]") {
+TEST_CASE(
+    "a reader that fell too far behind is told to start over", "[world][grid]"
+) {
     world w;
     world_grid grid{w};
 
@@ -74,7 +85,9 @@ TEST_CASE("a reader that fell too far behind is told to start over", "[world][gr
     CHECK(grid.occupancy_changes_since(grid.occupancy_serial()));
 }
 
-TEST_CASE("serials of two grids never answer for each other", "[world][grid]") {
+TEST_CASE(
+    "serials of two grids never answer for each other", "[world][grid]"
+) {
     world w;
     world_grid first{w};
     world_grid second{w};
@@ -85,7 +98,9 @@ TEST_CASE("serials of two grids never answer for each other", "[world][grid]") {
     CHECK_FALSE(first.occupancy_changes_since(second.occupancy_serial()));
 }
 
-TEST_CASE("a state change reaches the chunk's model and leaves occupancy alone", "[world][grid][state]") {
+TEST_CASE(
+    "a state change reaches the chunk's model and leaves occupancy alone", "[world][grid][state]"
+) {
     world w;
     world_grid grid{w};
 
@@ -95,28 +110,31 @@ TEST_CASE("a state change reaches the chunk's model and leaves occupancy alone",
     const int32 units    = grid.world_units_per_voxel();
     const vec3i ground   = {5 * units, 0, 5 * units};
     const vec3i air      = {5 * units, 9 * units, 5 * units};
-    const auto& voxels   = *grid.find_chunk({0, 0, 0})->get_model();
+    const auto& voxels   = grid.find_chunk({0, 0, 0})->get_model();
     const uint64 settled = grid.occupancy_serial();
-    const auto before    = voxels.get_identity();
+    const auto before    = voxels.identity();
 
     grid.set_state(ground, voxel_state{9});
 
     REQUIRE(grid.get_state(ground) == voxel_state{9});
-    REQUIRE(voxels.get_identity() != before);
+    REQUIRE(voxels.identity() != before);
     REQUIRE(grid.occupancy_serial() == settled);
     REQUIRE(grid.occupancy_changes_since(settled)->empty());
 
-    const auto marked = voxels.get_identity();
+    const auto marked = voxels.identity();
     grid.set_state(ground, voxel_state{9});
     grid.set_state(air, voxel_state{9});
 
-    REQUIRE(voxels.get_identity() == marked);
+    REQUIRE(voxels.identity() == marked);
     REQUIRE(grid.get_state(air) == voxel_state{});
     REQUIRE(grid.get_state({900 * units, 0, 0}) == voxel_state{});
 }
 
 // см. docs/architecture/world.md#мировая-сетка
-TEST_CASE("a box fill writes across chunks, skips what is absent and names each chunk once", "[world][grid]") {
+TEST_CASE(
+    "a box fill writes across chunks, skips what is absent and names each chunk once",
+    "[world][grid]"
+) {
     world w;
     world_grid grid{w};
     static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
@@ -143,16 +161,29 @@ TEST_CASE("a box fill writes across chunks, skips what is absent and names each 
 
     REQUIRE(grid.fill_voxels({60, 2, 4}, {67, 3, 5}, voxels::gray[8]) == 0);
 
-    const auto shape_of = [&](vec3i chunk) { return grid.find_chunk(chunk)->get_model()->get_identity(); };
-    const auto beside   = shape_of({1, 0, 0});
+    const auto shape_of = [&](vec3i chunk) {
+        return grid.find_chunk(chunk)->get_model().identity();
+    };
+    const auto requested = [&] {
+        return std::ranges::contains(
+            w.registry().requested<model_component>(), grid.find_chunk({1, 0, 0})->get_entity()
+        );
+    };
+    const auto beside = shape_of({1, 0, 0});
+    w.registry().clear_requested<model_component>();
     REQUIRE(grid.fill_voxels({63, 5, 9}, {63, 5, 9}, voxels::gray[8]) == 1);
-    CHECK(shape_of({1, 0, 0}).generation != beside.generation);
+    CHECK(shape_of({1, 0, 0}) == beside);
+    CHECK(requested());
     const auto again = shape_of({1, 0, 0});
+    w.registry().clear_requested<model_component>();
     grid.set_voxel({63 * units, 6 * units, 9 * units}, voxels::gray[8]);
-    CHECK(shape_of({1, 0, 0}).generation != again.generation);
+    CHECK(shape_of({1, 0, 0}) == again);
+    CHECK(requested());
     const auto inner = shape_of({1, 0, 0});
+    w.registry().clear_requested<model_component>();
     grid.set_voxel({30 * units, 6 * units, 9 * units}, voxels::gray[8]);
     CHECK(shape_of({1, 0, 0}).generation == inner.generation);
+    CHECK_FALSE(requested());
     REQUIRE(grid.fill_voxels({60, 0, 4}, {61, 2, 4}, voxels::gray[4], true) == 2);
     CHECK(at(60, 1, 4) == voxels::gray[4]);
     CHECK(at(60, 2, 4) == voxels::gray[8]);
@@ -164,41 +195,46 @@ TEST_CASE("a box fill writes across chunks, skips what is absent and names each 
 }
 
 // см. docs/architecture/world.md#мировая-сетка
-TEST_CASE("a box fill takes the cover off what it buries and what it digs out", "[world][grid]") {
+TEST_CASE(
+    "a box fill takes the cover off what it buries and what it digs out", "[world][grid]"
+) {
     world w;
     world_grid grid{w};
     static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
     static_cast<void>(grid.place_chunk({0, 1, 0}, ground_chunk(w)));
     grid.register_column({0, 0}, {0, 1});
-    auto& low_cover  = grid.get_chunk({0, 0, 0})->get_volume()->cover();
-    auto& high_cover = grid.get_chunk({0, 1, 0})->get_volume()->cover();
-    REQUIRE(low_cover.set({10, 0, 10}, 1));
-    REQUIRE(low_cover.set({20, 0, 20}, 1));
-    REQUIRE(low_cover.set({30, 0, 30}, 1));
-    REQUIRE(low_cover.set({40, 63, 40}, 1));
-    REQUIRE(high_cover.set({50, 0, 50}, 1));
+    const int32 units = grid.world_units_per_voxel();
+    grid.set_voxel(vec3i{40, 63, 40} * units, voxels::brown[4]);
+    grid.set_voxel(vec3i{40, 64, 40} * units, voxels::air);
+    REQUIRE(grid.plant_cover({10, 1, 10}, 1));
+    REQUIRE(grid.plant_cover({20, 1, 20}, 1));
+    REQUIRE(grid.plant_cover({30, 1, 30}, 1));
+    REQUIRE(grid.plant_cover({40, 64, 40}, 1));
+    REQUIRE(grid.plant_cover({50, 65, 50}, 1));
 
     REQUIRE(grid.fill_voxels({10, 1, 10}, {10, 1, 10}, voxels::gray[8]) == 1);
-    CHECK(low_cover.form_at({10, 0, 10}) == 0);
-    CHECK(low_cover.form_at({20, 0, 20}) == 1);
+    CHECK(grid.cover_at({10, 1, 10}) == 0);
+    CHECK(grid.cover_at({20, 1, 20}) == 1);
 
     REQUIRE(grid.fill_voxels({30, 0, 30}, {30, 0, 30}, voxels::air) == 1);
-    CHECK(low_cover.form_at({30, 0, 30}) == 0);
+    CHECK(grid.cover_at({30, 1, 30}) == 0);
 
-    REQUIRE(grid.fill_voxels({40, 64, 40}, {40, 64, 40}, voxels::air) == 1);
-    CHECK(low_cover.form_at({40, 63, 40}) == 1);
+    REQUIRE(grid.fill_voxels({40, 64, 40}, {40, 64, 40}, voxels::air) == 0);
+    CHECK(grid.cover_at({40, 64, 40}) == 1);
     REQUIRE(grid.fill_voxels({40, 64, 40}, {40, 64, 40}, voxels::gray[8]) == 1);
-    CHECK(low_cover.form_at({40, 63, 40}) == 0);
+    CHECK(grid.cover_at({40, 64, 40}) == 0);
 
-    CHECK(high_cover.form_at({50, 0, 50}) == 1);
-    CHECK(low_cover.form_at({20, 0, 20}) == 1);
+    CHECK(grid.cover_at({50, 65, 50}) == 1);
+    CHECK(grid.cover_at({20, 1, 20}) == 1);
 
     REQUIRE(grid.fill_voxels({20, 0, 20}, {20, 0, 20}, voxels::gray[8]) == 1);
-    CHECK(low_cover.form_at({20, 0, 20}) == 0);
+    CHECK(grid.cover_at({20, 1, 20}) == 0);
 }
 
 // см. docs/architecture/world.md#мировая-сетка
-TEST_CASE("how long a box fill takes over rough ground", "[.fill_measure]") {
+TEST_CASE(
+    "how long a box fill takes over rough ground", "[.fill_measure]"
+) {
     world w;
     world_grid grid{w};
     const auto rough = [&] {
@@ -207,7 +243,9 @@ TEST_CASE("how long a box fill takes over rough ground", "[.fill_measure]") {
             for (int32 x = 0; x < side; ++x) {
                 const int32 top = 20 + ((x * 7 + z * 13) % 9);
                 for (int32 y = 0; y <= top; ++y) {
-                    model->set_voxel(x, y, z, (x + y + z) % 3 == 0 ? voxels::brown[4] : voxels::gray[6]);
+                    model->set_voxel(
+                        x, y, z, (x + y + z) % 3 == 0 ? voxels::brown[4] : voxels::gray[6]
+                    );
                 }
             }
         }
@@ -223,30 +261,45 @@ TEST_CASE("how long a box fill takes over rough ground", "[.fill_measure]") {
     const auto timed = [](auto&& work) {
         const auto began = std::chrono::steady_clock::now();
         work();
-        return std::chrono::duration<float64, std::milli>(std::chrono::steady_clock::now() - began).count();
+        return std::chrono::duration<float64, std::milli>(std::chrono::steady_clock::now() - began)
+            .count();
     };
 
     uint32 cleared = 0;
-    const float64 clear_ms = timed([&] { cleared = grid.fill_voxels({0, 16, 0}, {31, 39, 31}, voxels::air); });
+    const float64 clear_ms =
+        timed([&] { cleared = grid.fill_voxels({0, 16, 0}, {31, 39, 31}, voxels::air); });
     uint32 idle = 0;
-    const float64 idle_ms = timed([&] { idle = grid.fill_voxels({0, 16, 0}, {31, 39, 31}, voxels::air); });
+    const float64 idle_ms =
+        timed([&] { idle = grid.fill_voxels({0, 16, 0}, {31, 39, 31}, voxels::air); });
     uint32 floored = 0;
-    const float64 floor_ms = timed([&] { floored = grid.fill_voxels({0, 15, 0}, {31, 15, 31}, voxels::gray[8]); });
+    const float64 floor_ms =
+        timed([&] { floored = grid.fill_voxels({0, 15, 0}, {31, 15, 31}, voxels::gray[8]); });
     const float64 refresh_ms = timed([&] { grid.refresh_chunk({0, 0, 0}); });
-    uint32 seam = 0;
-    const float64 seam_ms = timed([&] { seam = grid.fill_voxels({56, 16, 0}, {71, 39, 31}, voxels::air); });
+    uint32 seam              = 0;
+    const float64 seam_ms =
+        timed([&] { seam = grid.fill_voxels({56, 16, 0}, {71, 39, 31}, voxels::air); });
 
     std::println(
         std::cerr,
         "clear {} voxels {:.2f} ms; same again {} voxels {:.2f} ms; floor {} voxels {:.2f} ms; "
         "refresh one chunk {:.2f} ms; across a seam {} voxels {:.2f} ms",
-        cleared, clear_ms, idle, idle_ms, floored, floor_ms, refresh_ms, seam, seam_ms
+        cleared,
+        clear_ms,
+        idle,
+        idle_ms,
+        floored,
+        floor_ms,
+        refresh_ms,
+        seam,
+        seam_ms
     );
     REQUIRE(cleared > 0);
 }
 
 // см. docs/architecture/world.md#мировая-сетка
-TEST_CASE("after edits and fills every seam slice is what a full refresh would take", "[world][grid]") {
+TEST_CASE(
+    "after edits and fills every seam slice is what a full refresh would take", "[world][grid]"
+) {
     world w;
     world_grid grid{w};
     const int32 units = grid.world_units_per_voxel();
@@ -278,7 +331,7 @@ TEST_CASE("after edits and fills every seam slice is what a full refresh would t
     for (int32 round = 0; round < 400; ++round) {
         vec3i local{anywhere(dice), anywhere(dice), anywhere(dice)};
         local[axis(dice)] = near_border[static_cast<std::size_t>(edge(dice))];
-        const vec3i cell = vec3i{chunk_x(dice), chunk_yz(dice), chunk_yz(dice)} * side + local;
+        const vec3i cell  = vec3i{chunk_x(dice), chunk_yz(dice), chunk_yz(dice)} * side + local;
         grid.set_voxel(cell * units, round % 3 == 0 ? matter{} : matter{voxels::gray[8]});
     }
     static_cast<void>(grid.fill_voxels({60, 10, 20}, {70, 70, 40}, voxels::green[4]));
@@ -288,14 +341,22 @@ TEST_CASE("after edits and fills every seam slice is what a full refresh would t
         const auto& volume = *grid.find_chunk(coord)->get_volume();
         std::vector<std::array<uint64, side>> kept;
         for (const spatial::cube::face face : spatial::cube::faces) {
-            kept.push_back(volume.has_boundary_slice(face) ? volume.get_boundary_face(face).rows : std::array<uint64, side>{});
+            kept.push_back(
+                volume.has_boundary_slice(face) ?
+                    volume.get_boundary_face(face).rows :
+                    std::array<uint64, side>{}
+            );
         }
         grid.refresh_chunk(coord);
         std::size_t index = 0;
         for (const spatial::cube::face face : spatial::cube::faces) {
-            const auto fresh =
-                volume.has_boundary_slice(face) ? volume.get_boundary_face(face).rows : std::array<uint64, side>{};
-            INFO("chunk " << coord.x << " " << coord.y << " " << coord.z << " face " << static_cast<int32>(face));
+            const auto fresh = volume.has_boundary_slice(face) ?
+                volume.get_boundary_face(face).rows :
+                std::array<uint64, side>{};
+            INFO(
+                "chunk " << coord.x << " " << coord.y << " " << coord.z << " face "
+                         << static_cast<int32>(face)
+            );
             CHECK(kept[index] == fresh);
             ++index;
         }

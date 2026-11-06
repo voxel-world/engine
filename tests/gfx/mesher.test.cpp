@@ -153,7 +153,7 @@ public:
 
     [[nodiscard]] auto source() const -> gfx::mesh_source {
         return gfx::mesh_source{
-            .voxels   = *model_,
+            .voxels   = model_->read_view(),
             .boundary = chunk_->share_boundary().get()
         };
     }
@@ -315,7 +315,7 @@ TEST_CASE("boundary faces close the seam between chunks", "[mesh]") {
         const auto mesh = gfx::greedy_mesh_generator::generate_mesh_data(
             storage,
             gfx::mesh_source{
-                .voxels   = c.voxels(),
+                .voxels   = c.read_voxels(),
                 .boundary = c.share_boundary().get()
             });
 
@@ -528,7 +528,7 @@ TEST_CASE("a coarse step reads the neighbour at its own resolution", "[mesh][lod
     const auto mesh = gfx::greedy_mesh_generator::generate_mesh_data(
         storage,
         gfx::mesh_source{
-            .voxels   = left_chunk.voxels(),
+            .voxels   = left_chunk.read_voxels(),
             .boundary = left_chunk.share_boundary().get()
         },
         {.lod_step = 2});
@@ -580,7 +580,7 @@ TEST_CASE("a coarse roof stays one quad across the chunk seam", "[mesh][lod]") {
     const auto mesh = gfx::greedy_mesh_generator::generate_mesh_data(
         storage,
         gfx::mesh_source{
-            .voxels   = chunk.voxels(),
+            .voxels   = chunk.read_voxels(),
             .boundary = chunk.share_boundary().get()
         },
         {.lod_step = 4}
@@ -699,7 +699,7 @@ TEST_CASE("a coarse chunk hides nothing a neighbour only half covers", "[mesh][l
         const auto built = gfx::greedy_mesh_generator::generate_mesh_data(
             storage,
             gfx::mesh_source{
-                .voxels   = left_chunk.voxels(),
+                .voxels   = left_chunk.read_voxels(),
                 .boundary = left_chunk.share_boundary().get()
             },
             {.lod_step = step});
@@ -746,7 +746,7 @@ TEST_CASE("the coarse side closes the step its own inflation made", "[mesh][lod]
     const auto built = gfx::greedy_mesh_generator::generate_mesh_data(
         storage,
         gfx::mesh_source{
-            .voxels   = chunk.voxels(),
+            .voxels   = chunk.read_voxels(),
             .boundary = chunk.share_boundary().get()
         },
         {.lod_step = 2});
@@ -881,7 +881,7 @@ TEST_CASE("the plane between two levels is closed from one side or the other", "
         return gfx::greedy_mesh_generator::generate_mesh_data(
             storage,
             gfx::mesh_source{
-                .voxels   = c.voxels(),
+                .voxels   = c.read_voxels(),
                 .boundary = c.share_boundary().get()
             },
             {.lod_step = step});

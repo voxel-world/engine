@@ -12,7 +12,9 @@ import vw.gfx;
 namespace vw::sculptor {
 
 remove_variant_slot_operation::remove_variant_slot_operation(
-    engine_type& eng, app_state& st, asset::model_library& library,
+    engine_type& eng,
+    app_state& st,
+    asset::model_library& library,
     const remove_variant_slot_params& params
 )
     : engine_(&eng), state_(&st), library_(&library), params_(params) {}
@@ -28,6 +30,8 @@ auto remove_variant_slot_operation::execute() -> void {
         return;
     }
 
+    previous_volume_ = capture_volume(*engine_, ent);
+    remember_candidate(*engine_, *state_, ent);
     const auto& slot = world.get<ecs::variant_slot_component>(ent);
     saved_name_      = slot.name;
     saved_           = slot.candidates;
@@ -62,11 +66,12 @@ auto remove_variant_slot_operation::undo() -> void {
     slot.selected         = saved_index_;
 
     if (!saved_.empty()) {
-        asset::vox_parser_plain parser;
-        ecs::vox_deserializer deserializer{world, parser, *library_};
-        static_cast<void>(deserializer.put_variant(ent, saved_index_));
+        static_cast<void>(
+            select_document_variant(*engine_, *state_, *library_, ent, saved_index_, true)
+        );
     }
 
+    static_cast<void>(restore_volume(*engine_, ent, previous_volume_));
     state_->file.has_unsaved_changes = true;
 }
 

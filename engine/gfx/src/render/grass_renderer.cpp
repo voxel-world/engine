@@ -12,18 +12,20 @@ namespace vw::gfx {
 
 namespace {
 
-constexpr uint32 max_tuft_quads        = 2048;
-constexpr uint32 initial_instances     = 1024;
-constexpr uint32 initial_quads         = 4096;
-constexpr uint32 initial_commands      = 64;
-constexpr int32 refreshes_per_frame    = 3;
-constexpr int32 column_side            = ecs::chunk::size;
-constexpr float32 quarter_turn         = 1.5707963F;
+constexpr uint32 max_tuft_quads     = 2048;
+constexpr uint32 initial_instances  = 1024;
+constexpr uint32 initial_quads      = 4096;
+constexpr uint32 initial_commands   = 64;
+constexpr int32 refreshes_per_frame = 3;
+constexpr int32 column_side         = ecs::chunk::size;
+constexpr float32 quarter_turn      = 1.5707963F;
 
-auto cell_hash(vec3i cell) -> uint64 {
+auto cell_hash(
+    vec3i cell
+) -> uint64 {
     uint64 h = (static_cast<uint64>(static_cast<uint32>(cell.x)) * 0x9E3779B97F4A7C15ULL) ^
-               (static_cast<uint64>(static_cast<uint32>(cell.y)) * 0xC2B2AE3D27D4EB4FULL) ^
-               (static_cast<uint64>(static_cast<uint32>(cell.z)) * 0x165667B19E3779F9ULL);
+        (static_cast<uint64>(static_cast<uint32>(cell.y)) * 0xC2B2AE3D27D4EB4FULL) ^
+        (static_cast<uint64>(static_cast<uint32>(cell.z)) * 0x165667B19E3779F9ULL);
     h ^= h >> 30U;
     h *= 0xBF58476D1CE4E5B9ULL;
     h ^= h >> 27U;
@@ -32,25 +34,32 @@ auto cell_hash(vec3i cell) -> uint64 {
     return h;
 }
 
-auto unit_of(uint64 h, uint32 lane) -> float32 {
+auto unit_of(
+    uint64 h, uint32 lane
+) -> float32 {
     return static_cast<float32>((h >> (lane * 16U)) & 0xFFFFU) / 65535.0F;
 }
 
-auto floor_div(float32 value, float32 step) -> int32 {
+auto floor_div(
+    float32 value, float32 step
+) -> int32 {
     return static_cast<int32>(std::floor(value / step));
 }
 
 }  // namespace
 
 grass_renderer::grass_renderer(
-    vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples, const lit_pass_layouts& layouts,
-    const vk::PipelineShaderStageCreateInfo& fragment_stage, model_occupancy_buffer& model_volumes
+    vulkan_context& context,
+    vk::DescriptorPool descriptor_pool,
+    vk::RenderPass render_pass,
+    vk::SampleCountFlagBits samples,
+    const lit_pass_layouts& layouts,
+    const vk::PipelineShaderStageCreateInfo& fragment_stage,
+    model_occupancy_buffer& model_volumes
 )
-    : context_(&context)
-    , model_volumes_(&model_volumes)
-    , descriptor_pool_(descriptor_pool) {
-    vertex_shader_ = std::make_unique<shader>(*context_, "shaders/grass.vert.spv", shader_type::VERTEX);
+    : context_(&context), model_volumes_(&model_volumes), descriptor_pool_(descriptor_pool) {
+    vertex_shader_ =
+        std::make_unique<shader>(*context_, "shaders/grass.vert.spv", shader_type::VERTEX);
 
     std::array<vk::DescriptorSetLayoutBinding, 2> bindings{};
     for (uint32 i = 0; i < bindings.size(); ++i) {
@@ -110,12 +119,19 @@ grass_renderer::~grass_renderer() {
 }
 
 auto grass_renderer::create_pipeline_(
-    vk::RenderPass render_pass, vk::SampleCountFlagBits samples,
-    const lit_pass_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
+    vk::RenderPass render_pass,
+    vk::SampleCountFlagBits samples,
+    const lit_pass_layouts& layouts,
+    const vk::PipelineShaderStageCreateInfo& fragment_stage
 ) -> void {
     const std::array<vk::DescriptorSetLayout, 7> set_layouts{
-        layouts.uniform, set_layout_, layouts.shadow, layouts.lights, layouts.palette,
-        layouts.occupancy, layouts.light_cache
+        layouts.uniform,
+        set_layout_,
+        layouts.shadow,
+        layouts.lights,
+        layouts.palette,
+        layouts.occupancy,
+        layouts.light_cache
     };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eVertex,
@@ -158,7 +174,7 @@ auto grass_renderer::create_pipeline_(
     };
     const vk::PipelineColorBlendAttachmentState blend_attachment{
         .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                          vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
+            vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
     };
     const vk::PipelineColorBlendStateCreateInfo color_blending{
         .attachmentCount = 1,
@@ -204,7 +220,8 @@ auto grass_renderer::ensure_frame_buffers_(
             capacity *= 2;
         }
         buffers.commands = std::make_unique<storage_buffer>(
-            *context_, static_cast<vk::DeviceSize>(capacity) * sizeof(vk::DrawIndexedIndirectCommand),
+            *context_,
+            static_cast<vk::DeviceSize>(capacity) * sizeof(vk::DrawIndexedIndirectCommand),
             vk::BufferUsageFlagBits::eIndirectBuffer
         );
         buffers.command_capacity = capacity;
@@ -279,14 +296,17 @@ auto grass_renderer::mesh_for_(
     }
     tufts_->done_one();
 
-    const auto tuft = ecs::grow_grass_tuft(world.resource<asset::model_registry>(), form, look);
-    const mesh built = greedy_mesh_generator::generate_mesh_data(mesh_scratch_, mesh_source{.voxels = *tuft});
+    const auto tuft  = ecs::grow_grass_tuft(world.resource<asset::model_registry>(), form, look);
+    const mesh built = greedy_mesh_generator::generate_mesh_data(
+        mesh_scratch_, mesh_source{.voxels = tuft.read()}
+    );
 
-    const auto count = static_cast<uint32>(std::min<std::size_t>(built.quads.size(), max_tuft_quads));
+    const auto count =
+        static_cast<uint32>(std::min<std::size_t>(built.quads.size(), max_tuft_quads));
     const tuft_mesh entry{
         .quad_offset = static_cast<uint32>(quads_.size()),
         .quad_count  = count,
-        .corners     = model_volumes_->keep_copy(*tuft),
+        .corners     = model_volumes_->keep_copy(tuft),
     };
     quads_.insert(quads_.end(), built.quads.begin(), built.quads.begin() + count);
     ++quads_revision_;
@@ -298,16 +318,19 @@ auto grass_renderer::mesh_for_(
 }
 
 auto grass_renderer::refresh_chunk_(
-    ecs::world& world, const ecs::world_grid& grid, vec3i coord, const ecs::chunk& c,
+    ecs::world& world,
+    const ecs::world_grid& grid,
+    vec3i coord,
+    const ecs::chunk& c,
     chunk_grass& entry
 ) -> bool {
-    const auto& volume = *c.get_volume();
-    const auto vs      = static_cast<float32>(grid.world_units_per_voxel());
-    const vec3i base   = coord * column_side;
+    const auto cover = grid.read_cover(coord);
+    const auto vs    = static_cast<float32>(grid.world_units_per_voxel());
+    const vec3i base = coord * column_side;
 
     bool complete = true;
     fresh_instances_.clear();
-    volume.cover().for_each([&](const asset::cover_layer::entry& e) {
+    cover.for_each([&](const ecs::cover_entry& e) {
         if (!complete) {
             return;
         }
@@ -322,14 +345,16 @@ auto grass_renderer::refresh_chunk_(
         }
         const uint16 mesh = *found;
 
-        const vec3i cell = base + e.support + vec3i{0, 1, 0};
-        const uint64 h   = cell_hash(cell);
+        const vec3i cell    = base + e.support + vec3i{0, 1, 0};
+        const uint64 h      = cell_hash(cell);
         const auto turns    = static_cast<float32>(h & 3U);
         const float32 angle = turns * quarter_turn;
         const float32 fit   = vs / static_cast<float32>(ecs::grass_tuft_footprint);
 
         const vec3f centre{
-            (static_cast<float32>(cell.x) + 0.5F) * vs, 0.0F, (static_cast<float32>(cell.z) + 0.5F) * vs
+            (static_cast<float32>(cell.x) + 0.5F) * vs,
+            0.0F,
+            (static_cast<float32>(cell.z) + 0.5F) * vs
         };
 
         const instance_corners corners = meshes_[mesh].corners;
@@ -352,13 +377,17 @@ auto grass_renderer::refresh_chunk_(
     std::ranges::sort(fresh_instances_, {}, &std::pair<uint16, grass_instance>::first);
     entry.instances.assign(fresh_instances_.begin(), fresh_instances_.end());
 
-    entry.revision = volume.cover().revision();
+    entry.revision = cover.revision();
     return true;
 }
 
 auto grass_renderer::prepare(
-    ecs::world& world, const camera& camera, const grass_settings& settings, const wind_settings& wind,
-    float32 wind_time, uint32 frame
+    ecs::world& world,
+    const camera& camera,
+    const grass_settings& settings,
+    const wind_settings& wind,
+    float32 wind_time,
+    uint32 frame
 ) -> void {
     ++frame_number_;
     commands_.clear();
@@ -387,7 +416,7 @@ auto grass_renderer::prepare(
     auto& visible = visible_;
     visible.clear();
     int32 refreshes = 0;
-    auto& budget = world.resource<frame_budget>();
+    auto& budget    = world.resource<frame_budget>();
     budget_slice refresh_slice{budget, refresh_ms};
     tufts_.emplace(budget, tuft_ms);
 
@@ -405,15 +434,18 @@ auto grass_renderer::prepare(
             for (const int32 cy : grid->column_levels(column)) {
                 const vec3i coord{column.x, cy, column.y};
                 const ecs::chunk* c = grid->find_chunk(coord);
-                if (c == nullptr || c->get_volume()->cover().empty()) {
+                if (c == nullptr) {
                     continue;
                 }
-                const auto& volume = *c->get_volume();
+                const auto cover = grid->read_cover(coord);
+                if (cover.empty()) {
+                    continue;
+                }
 
-                auto& entry = chunks_[coord];
+                auto& entry      = chunks_[coord];
                 const bool built = entry.seen != 0;
-                const bool stale = !built || entry.revision != volume.cover().revision();
-                bool refreshed = false;
+                const bool stale = !built || entry.revision != cover.revision();
+                bool refreshed   = false;
                 if (stale && refreshes < refreshes_per_frame && !refresh_slice.exhausted()) {
                     refreshed = refresh_chunk_(world, *grid, coord, *c, entry);
                     ++refreshes;
@@ -426,9 +458,7 @@ auto grass_renderer::prepare(
                 entry.seen = frame_number_;
 
                 const vec3f low{x0, static_cast<float32>(cy * column_side) * vs, z0};
-                const spatial::aabb bounds{
-                    low, low + vec3f{col_units, col_units + vs, col_units}
-                };
+                const spatial::aabb bounds{low, low + vec3f{col_units, col_units + vs, col_units}};
                 if (!camera.get_frustum().intersects(bounds)) {
                     continue;
                 }
@@ -453,7 +483,7 @@ auto grass_renderer::prepare(
     cursor.assign(meshes_.size(), 0);
     uint32 running = 0;
     for (uint32 m = 0; m < meshes_.size(); ++m) {
-        cursor[m] = running;
+        cursor[m]             = running;
         const tuft_mesh& tuft = meshes_[m];
         if (mesh_counts_[m] > 0 && tuft.quad_count > 0) {
             commands_.push_back({
@@ -469,7 +499,9 @@ auto grass_renderer::prepare(
 
     auto& buffers = frames_[frame];
     ensure_frame_buffers_(buffers, std::max(total, 1U), static_cast<uint32>(commands_.size()));
-    buffers.commands->copy_from(commands_.data(), commands_.size() * sizeof(vk::DrawIndexedIndirectCommand));
+    buffers.commands->copy_from(
+        commands_.data(), commands_.size() * sizeof(vk::DrawIndexedIndirectCommand)
+    );
 
     auto* out = static_cast<grass_instance*>(buffers.instances->map());
     for (const chunk_grass* entry : visible) {
@@ -484,8 +516,10 @@ auto grass_renderer::prepare(
     push_.wind  = vec4f{dir.x / len, dir.y / len, wind.grass_bend, wind_time};
     push_.eye   = vec4f{eye.x, eye.y, eye.z, fade_from};
     push_.shape = vec4f{
-        fade_end, static_cast<float32>(ecs::grass_tuft_footprint) * 0.5F,
-        static_cast<float32>(ecs::grass_tuft_max_height), wind.speed
+        fade_end,
+        static_cast<float32>(ecs::grass_tuft_footprint) * 0.5F,
+        static_cast<float32>(ecs::grass_tuft_max_height),
+        wind.speed
     };
 
     stats_.instances = total;
@@ -503,7 +537,12 @@ auto grass_renderer::draw(
 
     cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_);
     const std::array bound{
-        sets.uniform, frames_[frame].set, sets.shadow, sets.lights, sets.palette, sets.occupancy,
+        sets.uniform,
+        frames_[frame].set,
+        sets.shadow,
+        sets.lights,
+        sets.palette,
+        sets.occupancy,
         sets.light_cache
     };
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_, 0, bound, nullptr);
@@ -513,7 +552,9 @@ auto grass_renderer::draw(
     cmd.bindIndexBuffer(indices_->get_buffer(), 0, vk::IndexType::eUint32);
 
     cmd.drawIndexedIndirect(
-        frames_[frame].commands->get_buffer(), 0, static_cast<uint32>(commands_.size()),
+        frames_[frame].commands->get_buffer(),
+        0,
+        static_cast<uint32>(commands_.size()),
         sizeof(vk::DrawIndexedIndirectCommand)
     );
 }

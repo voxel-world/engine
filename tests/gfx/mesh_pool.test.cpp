@@ -17,9 +17,7 @@ public:
     pool_fixture()
         : jobs_{2}
         , pool_{registry_, jobs_}
-        , model_{std::make_shared<asset::model>(
-              identity_pool_, pages_, 64, 64, 64
-          )} {
+        , model_{std::make_shared<asset::model>(identity_pool_, pages_, 64, 64, 64)} {
         for (int32 x = 0; x < 64; ++x) {
             for (int32 z = 0; z < 64; ++z) {
                 const int32 height = 8 + ((x + z) % 3);
@@ -42,8 +40,12 @@ public:
         return *model_;
     }
 
-    auto request(int32 step) -> void {
-        pool_.request_mesh(model_, nullptr, gfx::mesh_options{.lod_step = step});
+    auto request(
+        int32 step
+    ) -> void {
+        pool_.request_mesh(
+            asset::legacy_model_resource(model_), nullptr, gfx::mesh_options{.lod_step = step}
+        );
     }
 
     auto settle() -> void {
@@ -62,7 +64,51 @@ private:
 
 }  // namespace
 
-TEST_CASE("the pool holds two levels of one model at once", "[mesh][lod]") {
+TEST_CASE(
+    "a pending managed mesh survives removal of its owner and store", "[mesh][model_runtime]"
+) {
+    asset::model_identity_pool identities;
+    voxel_registry registry;
+    std::promise<void> released;
+    std::promise<void> started;
+    auto gate  = released.get_future().share();
+    auto begun = started.get_future();
+    job_system jobs{2};
+    jobs.set_lane_limit(job_lane::mesh, 1);
+    gfx::mesh_pool pool{registry, jobs};
+    using release_signal = decltype([](std::promise<void>* signal) { signal->set_value(); });
+    std::unique_ptr<std::promise<void>, release_signal> unblock{&released};
+    jobs.submit(job_lane::mesh, [gate, &started](uint32) {
+        started.set_value();
+        gate.wait();
+    });
+    REQUIRE(begun.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
+    asset::model_identity asked;
+    {
+        asset::model_store store{identities};
+        auto builder = store.create_builder({64, 64, 64});
+        REQUIRE(builder.has_value());
+        REQUIRE(builder->fill(voxels::red[8]).has_value());
+        auto owner = store.create_dynamic(std::move(*builder));
+        REQUIRE(owner.has_value());
+        auto resource = asset::resource_from(store, owner->reference());
+        REQUIRE(resource.has_value());
+        asked = resource->identity();
+        pool.request_mesh(*resource, nullptr);
+        REQUIRE(pool.is_pending(asked));
+        owner->reset();
+        CHECK_FALSE(resource->valid());
+    }
+    unblock.reset();
+    jobs.drain(job_lane::mesh);
+    pool.process_completed(64);
+    CHECK_FALSE(pool.has(asked));
+    CHECK(pool.get_pending_count() == 0);
+}
+
+TEST_CASE(
+    "the pool holds two levels of one model at once", "[mesh][lod]"
+) {
     pool_fixture fixture;
 
     fixture.request(1);
@@ -85,7 +131,99 @@ TEST_CASE("the pool holds two levels of one model at once", "[mesh][lod]") {
     REQUIRE(fixture.pool().get_gen_stats().held == 2);
 }
 
-TEST_CASE("evicting one level leaves the other standing", "[mesh][lod]") {
+TEST_CASE(
+    "boundary edits retire pending meshes across every level without editing content",
+    "[mesh][boundary]"
+) {
+    asset::model_registry registry;
+    auto model = asset::create_model_resource(registry, vec3i{64, 64, 64});
+    model.edit().set(63, 2, 2, voxels::gray[8]);
+    auto neighbor = asset::create_model_resource(registry, vec3i{64, 64, 64});
+    neighbor.edit().set(0, 2, 2, voxels::gray[8]);
+    auto volume = std::make_shared<asset::chunk_volume>(model);
+    for (const spatial::cube::face face : spatial::cube::faces) {
+        volume->set_boundary_air(face);
+    }
+
+    voxel_registry voxels;
+    job_system jobs{2};
+    jobs.set_lane_limit(job_lane::mesh, 1);
+    gfx::mesh_pool pool{voxels, jobs};
+    std::promise<void> released;
+    std::promise<void> started;
+    auto gate            = released.get_future().share();
+    auto begun           = started.get_future();
+    using release_signal = decltype([](std::promise<void>* signal) { signal->set_value(); });
+    std::unique_ptr<std::promise<void>, release_signal> unblock{&released};
+    jobs.submit(job_lane::mesh, [gate, &started](uint32) {
+        started.set_value();
+        gate.wait();
+    });
+    REQUIRE(begun.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
+    const auto identity = model.identity();
+    pool.request_mesh(model, volume, gfx::mesh_options{.lod_step = 1});
+    pool.request_mesh(model, volume, gfx::mesh_options{.lod_step = 2});
+    REQUIRE(pool.is_pending(identity, 1));
+    REQUIRE(pool.is_pending(identity, 2));
+    const auto before = volume->boundary_revision();
+    volume->set_boundary_slice(spatial::cube::face::pos_x, neighbor.read());
+    REQUIRE(volume->boundary_revision() > before);
+    REQUIRE(model.identity() == identity);
+    pool.invalidate_boundary(identity, volume->boundary_revision());
+    REQUIRE_FALSE(pool.is_pending(identity, 1));
+    REQUIRE_FALSE(pool.is_pending(identity, 2));
+    REQUIRE(pool.get_pending_count() == 0);
+    pool.request_mesh(model, volume);
+    REQUIRE(pool.is_pending(identity));
+    unblock.reset();
+    jobs.drain(job_lane::mesh);
+    pool.process_completed(64);
+    REQUIRE(pool.has(identity));
+    REQUIRE_FALSE(pool.has(identity, 2));
+    REQUIRE(pool.get(identity)->quads.size() == 5);
+    const auto revision = volume->boundary_revision();
+    REQUIRE(volume->share_boundary() == nullptr);
+    volume->release_boundary();
+    REQUIRE(volume->boundary_revision() == revision);
+}
+
+TEST_CASE(
+    "stale boundary completions cannot publish a mesh or clear fresher neighbor data",
+    "[mesh][boundary]"
+) {
+    asset::model_registry registry;
+    auto model = asset::create_model_resource(registry, vec3i{64, 64, 64});
+    model.edit().set(63, 2, 2, voxels::gray[8]);
+    auto neighbor = asset::create_model_resource(registry, vec3i{64, 64, 64});
+    neighbor.edit().set(0, 2, 2, voxels::gray[8]);
+    auto volume = std::make_shared<asset::chunk_volume>(model);
+    volume->set_boundary_air(spatial::cube::face::pos_x);
+    voxel_registry voxels;
+    job_system jobs{2};
+    gfx::mesh_pool pool{voxels, jobs};
+    pool.request_mesh(model, volume);
+    jobs.drain(job_lane::mesh);
+    volume->set_boundary_slice(spatial::cube::face::pos_x, neighbor.read());
+    const auto revision = volume->boundary_revision();
+    volume->set_boundary_slice(spatial::cube::face::pos_x, neighbor.read());
+    REQUIRE(volume->boundary_revision() == revision);
+    const auto boundary = volume->share_boundary();
+    pool.process_completed(64);
+    REQUIRE_FALSE(pool.has(model.identity()));
+    REQUIRE_FALSE(pool.is_pending(model.identity()));
+    REQUIRE(volume->share_boundary() == boundary);
+    REQUIRE(volume->boundary_revision() == revision);
+    pool.request_mesh(model, volume);
+    jobs.drain(job_lane::mesh);
+    pool.process_completed(64);
+    REQUIRE(pool.get(model.identity())->quads.size() == 5);
+    REQUIRE(volume->share_boundary() == nullptr);
+    REQUIRE(volume->boundary_revision() == revision);
+}
+
+TEST_CASE(
+    "evicting one level leaves the other standing", "[mesh][lod]"
+) {
     pool_fixture fixture;
 
     fixture.request(1);
@@ -100,7 +238,9 @@ TEST_CASE("evicting one level leaves the other standing", "[mesh][lod]") {
     REQUIRE(fixture.pool().get_gen_stats().held == 1);
 }
 
-TEST_CASE("editing the model retires every level it had", "[mesh][lod]") {
+TEST_CASE(
+    "editing the model retires every level it had", "[mesh][lod]"
+) {
     pool_fixture fixture;
 
     fixture.request(1);
@@ -122,7 +262,9 @@ TEST_CASE("editing the model retires every level it had", "[mesh][lod]") {
 }
 
 // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
-TEST_CASE("a mesh is built from the voxels the model had when it was asked for", "[mesh]") {
+TEST_CASE(
+    "a mesh is built from the voxels the model had when it was asked for", "[mesh]"
+) {
     pool_fixture untouched;
     untouched.request(1);
     untouched.settle();
@@ -149,7 +291,9 @@ TEST_CASE("a mesh is built from the voxels the model had when it was asked for",
 }
 
 // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
-TEST_CASE("how long the snapshot for a mesh task takes", "[.snapshot_measure]") {
+TEST_CASE(
+    "how long the snapshot for a mesh task takes", "[.snapshot_measure]"
+) {
     pool_fixture fixture;
     constexpr int32 rounds = 2000;
 
@@ -159,27 +303,30 @@ TEST_CASE("how long the snapshot for a mesh task takes", "[.snapshot_measure]") 
         const auto copy = fixture.voxels().snapshot();
         pages += static_cast<uint64>(!copy->is_empty(0, 0, 0));
     }
-    const float64 each_us = std::chrono::duration<float64, std::micro>(
-        std::chrono::steady_clock::now() - began
-    ).count() / rounds;
+    const float64 each_us =
+        std::chrono::duration<float64, std::micro>(std::chrono::steady_clock::now() - began)
+            .count() /
+        rounds;
 
     std::println(std::cerr, "snapshot of a 64-cube with ten solid layers: {:.2f} us", each_us);
     REQUIRE(pages == rounds);
 }
 
-TEST_CASE("the pool keys by the level asked for, the mesh by the one it got", "[mesh][lod]") {
+TEST_CASE(
+    "the pool keys by the level asked for, the mesh by the one it got", "[mesh][lod]"
+) {
     asset::model_identity_pool identity_pool;
     asset::page_pool pages;
     voxel_registry registry;
     job_system jobs{2};
     gfx::mesh_pool pool{registry, jobs};
 
-    auto small = std::make_shared<asset::model>(
-        identity_pool, pages, 32, 32, 32
-    );
+    auto small = std::make_shared<asset::model>(identity_pool, pages, 32, 32, 32);
     small->set_voxel(4, 4, 4, voxels::gray[8]);
 
-    pool.request_mesh(small, nullptr, gfx::mesh_options{.lod_step = 4});
+    pool.request_mesh(
+        asset::legacy_model_resource(small), nullptr, gfx::mesh_options{.lod_step = 4}
+    );
     jobs.drain(job_lane::mesh);
     pool.process_completed(64);
 
@@ -192,5 +339,5 @@ TEST_CASE("the pool keys by the level asked for, the mesh by the one it got", "[
     REQUIRE(built != nullptr);
     REQUIRE(built->lod_step == 1);
     REQUIRE(gfx::mesh_key_of(id, built->lod_step).level == 0);
-    REQUIRE(gfx::effective_lod_step(*small, 4) == 1);
+    REQUIRE(gfx::effective_lod_step(small->read_view(), 4) == 1);
 }

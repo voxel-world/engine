@@ -29,7 +29,7 @@ template <typename C>
 concept system_output = requires { typename C::written_by; };
 
 struct edit_hook final {
-    void* owner                    = nullptr;
+    void* owner                   = nullptr;
     void (*invoke)(void*, entity) = nullptr;
 };
 
@@ -246,7 +246,8 @@ public:
     ) -> void {
         const std::array<bool, sizeof...(Cs)> marks{
             (detail::access<Cs>::edits &&
-             registry_.is_watched(component_id_of<typename detail::access<Cs>::stored>()))...};
+             registry_.is_watched(component_id_of<typename detail::access<Cs>::stored>()))...
+        };
         const bool marking = std::ranges::contains(marks, true);
         registry_.for_each<typename detail::access<Cs>::stored...>(
             [&](entity ent, typename detail::access<Cs>::stored&... parts) {
@@ -268,11 +269,11 @@ public:
         S& added   = *owned;
 
         scheduler_.add(
-            system_id_of<S>(), stage,
+            system_id_of<S>(),
+            stage,
             detail::system_slot{
                 .instance = owned.get(),
-                .update =
-                    +[](void* self, float32 dt) { static_cast<S*>(self)->update(dt); },
+                .update   = +[](void* self, float32 dt) { static_cast<S*>(self)->update(dt); },
                 .show     = show_thunk_<S>(),
                 .shutdown = shutdown_thunk_<S>(),
                 .destroy  = +[](void* self) { delete static_cast<S*>(self); },
@@ -363,6 +364,24 @@ public:
     [[nodiscard]] auto get_system_timings() const -> std::span<const system_timing>;
 
 private:
+    friend struct world_edit_storage;
+
+    template <typename C>
+    auto stage_component_(
+        entity ent, C&& value
+    ) -> void {
+        using T = std::remove_cvref_t<C>;
+        remember_remove_hook_<T>();
+        registry_.add<T>(ent, std::forward<C>(value));
+    }
+
+    template <typename C>
+    auto notify_component_added_(
+        entity ent
+    ) -> void {
+        invoke_hooks_(on_add_hooks_, component_id_of<C>(), ent);
+    }
+
     template <typename S>
     [[nodiscard]] static auto show_thunk_() -> void (*)(void*, float32) {
         if constexpr (shows_each_frame<S>) {
@@ -399,7 +418,8 @@ private:
 
         if constexpr (has_on_add<S, C>) {
             add_hook_(
-                on_add_hooks_, component_id_of<C>(),
+                on_add_hooks_,
+                component_id_of<C>(),
                 detail::component_hook{
                     .system = std::addressof(observer),
                     .invoke = +[](void* self, entity ent) {
@@ -410,7 +430,8 @@ private:
         }
         if constexpr (has_on_remove<S, C>) {
             add_hook_(
-                on_remove_hooks_, component_id_of<C>(),
+                on_remove_hooks_,
+                component_id_of<C>(),
                 detail::component_hook{
                     .system = std::addressof(observer),
                     .invoke = +[](void* self, entity ent) {
@@ -497,7 +518,9 @@ private:
         entity ent, const std::array<bool, sizeof...(Cs)>& marks
     ) -> void {
         std::size_t at = 0;
-        ((marks[at++] ? note_edit_(component_id_of<typename detail::access<Cs>::stored>(), ent) : void()), ...);
+        ((marks[at++] ? note_edit_(component_id_of<typename detail::access<Cs>::stored>(), ent) :
+                        void()),
+         ...);
     }
 
     auto note_edit_(
@@ -509,7 +532,6 @@ private:
             registry_.request_change(component_id, ent);
         }
     }
-
 
     physics::step_clock clock_;
     float64 elapsed_seconds_ = 0.0;

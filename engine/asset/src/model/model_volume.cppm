@@ -1,12 +1,12 @@
 export module vw.asset:model.volume;
 
 import std;
-
 import vw.core;
 import :model.identity;
 import :model.occupancy;
 import :model.links;
-import :model.materials;
+import :model.content;
+import :model.store;
 
 export namespace vw::asset {
 
@@ -71,10 +71,7 @@ public:
     [[nodiscard]] auto get_material(
         int32 x, int32 y, int32 z
     ) const -> material {
-        return materials_.get(
-            static_cast<std::size_t>(page_index(x / page_size, y / page_size, z / page_size)),
-            voxel_page_local_index(x % page_size, y % page_size, z % page_size)
-        );
+        return content_.get_material(x, y, z);
     }
 
     [[nodiscard]] auto get_material(
@@ -86,17 +83,14 @@ public:
     [[nodiscard]] auto get_page_material(
         int32 px, int32 py, int32 pz
     ) const -> std::optional<material> {
-        return materials_.whole_page(static_cast<std::size_t>(page_index(px, py, pz)));
+        return content_.get_page_material(px, py, pz);
     }
 
     // см. docs/architecture/voxels.md#воксельные-данные-и-материалы
     [[nodiscard]] auto get_state(
         int32 x, int32 y, int32 z
     ) const -> voxel_state {
-        return states_.get(
-            static_cast<std::size_t>(page_index(x / page_size, y / page_size, z / page_size)),
-            voxel_page_local_index(x % page_size, y % page_size, z % page_size)
-        );
+        return content_.get_state(x, y, z);
     }
 
     [[nodiscard]] auto get_state(
@@ -116,24 +110,13 @@ public:
     [[nodiscard]] auto get_page_state(
         int32 px, int32 py, int32 pz
     ) const -> std::optional<voxel_state> {
-        return states_.whole_page(static_cast<std::size_t>(page_index(px, py, pz)));
+        return content_.get_page_state(px, py, pz);
     }
 
     [[nodiscard]] auto get_voxel(
         int32 x, int32 y, int32 z
     ) const -> voxel {
-        const auto& entry = pages_[page_index(x / page_size, y / page_size, z / page_size)];
-
-        switch (entry.mode()) {
-            case page_mode::empty:
-                return voxel{};
-            case page_mode::uniform:
-                return entry.fill_voxel();
-            default:
-                return view_of(entry).voxel_at(
-                    x % page_size, y % page_size, z % page_size
-                );
-        }
+        return content_.get_voxel(x, y, z);
     }
 
     [[nodiscard]] auto get_voxel(
@@ -145,18 +128,7 @@ public:
     [[nodiscard]] auto is_empty(
         int32 x, int32 y, int32 z
     ) const -> bool {
-        const auto& entry = pages_[page_index(x / page_size, y / page_size, z / page_size)];
-
-        switch (entry.mode()) {
-            case page_mode::empty:
-                return true;
-            case page_mode::uniform:
-                return false;
-            default:
-                return view_of(entry)
-                    .voxel_at(x % page_size, y % page_size, z % page_size)
-                    .is_empty();
-        }
+        return content_.is_empty(x, y, z);
     }
 
     [[nodiscard]] auto is_empty(
@@ -166,31 +138,33 @@ public:
     }
 
     [[nodiscard]] auto width() const -> int32 {
-        return width_;
+        return content_.width();
     }
 
     [[nodiscard]] auto height() const -> int32 {
-        return height_;
+        return content_.height();
     }
 
     [[nodiscard]] auto depth() const -> int32 {
-        return depth_;
+        return content_.depth();
     }
 
     [[nodiscard]] auto size() const -> vec3i {
-        return vec3i{width_, height_, depth_};
+        return content_.size();
     }
 
     [[nodiscard]] auto world_units_per_voxel() const -> int32 {
-        return world_units_per_voxel_;
+        return content_.world_units_per_voxel();
     }
 
     [[nodiscard]] auto pivot() const -> const vec3f& {
-        return pivot_;
+        return content_.pivot();
     }
 
-    auto set_pivot(const vec3f& pivot) -> void {
-        pivot_ = pivot;
+    auto set_pivot(
+        const vec3f& pivot
+    ) -> void {
+        content_.set_pivot(pivot);
     }
 
     auto compact_pages() -> uint32;
@@ -212,10 +186,15 @@ public:
     ) const -> void;
 
     // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
-    [[nodiscard]] auto build_rows_of(chunk_occupancy& out, const material_set& wanted) const -> bool;
+    [[nodiscard]] auto build_rows_of(chunk_occupancy& out, const material_set& wanted) const
+        -> bool;
 
-    [[nodiscard]] auto extract_face(spatial::cube::face face, face_occupancy& out, const material_set& wanted,
-                                    face_occupancy& wanted_out) const -> bool;
+    [[nodiscard]] auto extract_face(
+        spatial::cube::face face,
+        face_occupancy& out,
+        const material_set& wanted,
+        face_occupancy& wanted_out
+    ) const -> bool;
 
     [[nodiscard]] auto build_x_rows(
         chunk_occupancy& out, int32 px0, int32 px1, int32 pz0, int32 pz1
@@ -224,7 +203,7 @@ public:
     [[nodiscard]] auto build_x_rows(
         chunk_occupancy& out
     ) const -> bool {
-        return build_x_rows(out, 0, pages_x_, 0, pages_z_);
+        return content_.build_x_rows(out);
     }
 
     auto invalidate() -> void;
@@ -243,84 +222,51 @@ public:
     [[nodiscard]] auto get_page_mode(
         int32 px, int32 py, int32 pz
     ) const -> page_mode {
-        return pages_[page_index(px, py, pz)].mode();
+        return content_.get_page_mode(px, py, pz);
     }
 
     [[nodiscard]] auto get_page_fill(
         int32 px, int32 py, int32 pz
     ) const -> voxel {
-        return pages_[page_index(px, py, pz)].fill_voxel();
+        return content_.get_page_fill(px, py, pz);
     }
 
     [[nodiscard]] auto get_page(
         int32 px, int32 py, int32 pz
     ) const -> page_view {
-        return view_of(pages_[page_index(px, py, pz)]);
+        return content_.get_page(px, py, pz);
     }
 
     [[nodiscard]] auto pages_x() const -> int32 {
-        return pages_x_;
+        return content_.pages_x();
     }
 
     [[nodiscard]] auto pages_y() const -> int32 {
-        return pages_y_;
+        return content_.pages_y();
     }
 
     [[nodiscard]] auto pages_z() const -> int32 {
-        return pages_z_;
+        return content_.pages_z();
+    }
+
+    [[nodiscard]] auto read_view() const -> content_read_view {
+        return content_read_view{&content_, identity_.generation};
+    }
+
+    [[nodiscard]] auto content() const -> const voxel_content& {
+        return content_;
     }
 
 private:
     friend class model_writer;
-
+    friend class model_edit_access;
+    friend class model_resource;
     auto set_voxel_raw_(int32 x, int32 y, int32 z, matter value) -> void;
     auto fill_page_raw_(int32 px, int32 py, int32 pz, matter value) -> void;
-
-    [[nodiscard]] auto page_index(
-        int32 px, int32 py, int32 pz
-    ) const -> int32 {
-        return px + (py * pages_x_) + (pz * pages_x_ * pages_y_);
-    }
-
-    [[nodiscard]] auto view_of(
-        const page_entry& entry
-    ) const -> page_view {
-        switch (entry.mode()) {
-            case page_mode::dense:
-                return page_view{pool_ptr_->get_dense(entry.dense_slot())};
-            case page_mode::binary:
-                return page_view{
-                    pool_ptr_->get_binary(entry.binary_slot()), entry.fill_voxel()
-                };
-            case page_mode::palette:
-                return page_view{pool_ptr_->get_palette(entry.palette_slot())};
-            default:
-                return page_view{};
-        }
-    }
-
-    auto release_page_(page_entry entry) -> void;
-    auto release_all_pages_() -> void;
-    auto make_binary_(page_entry& entry, voxel fill, bool solid) -> binary_page&;
-    auto promote_to_dense(int32 px, int32 py, int32 pz) -> page_type&;
-
     auto increment_generation_() -> void;
-
     model_identity_pool* identity_pool_;
-    page_pool* pool_ptr_;
-    int32 width_{0}, height_{0}, depth_{0};
-    int32 world_units_per_voxel_{1};
-    vec3f pivot_{0.0F, 0.0F, 0.0F};
-    int32 pages_x_{0}, pages_y_{0}, pages_z_{0};
-    std::vector<page_entry> pages_;
-    std::vector<uint32> owned_dense_;
-    std::vector<uint32> owned_binary_;
-    std::vector<uint32> owned_palette_;
-    material_layer materials_;
-    state_layer states_;
     model_identity identity_;
-    mutable model_fill fill_ = model_fill::mixed;
-    mutable bool fill_known_ = false;
+    voxel_content content_;
 };
 
 class model_registry {
@@ -328,16 +274,12 @@ public:
     [[nodiscard]] auto has(std::string_view name) const -> bool;
     [[nodiscard]] auto get(std::string_view name) const -> std::shared_ptr<model>;
 
-    [[nodiscard]] auto create(
-        std::string_view name, int32 width, int32 height, int32 depth
-    ) -> std::shared_ptr<model>;
-    [[nodiscard]] auto create(std::string_view name, vec3i size)
+    [[nodiscard]] auto create(std::string_view name, int32 width, int32 height, int32 depth)
         -> std::shared_ptr<model>;
-    [[nodiscard]] auto create_unnamed(
-        int32 width, int32 height, int32 depth
-    ) -> std::shared_ptr<model>;
-    [[nodiscard]] auto create_unnamed(vec3i size)
+    [[nodiscard]] auto create(std::string_view name, vec3i size) -> std::shared_ptr<model>;
+    [[nodiscard]] auto create_unnamed(int32 width, int32 height, int32 depth)
         -> std::shared_ptr<model>;
+    [[nodiscard]] auto create_unnamed(vec3i size) -> std::shared_ptr<model>;
     [[nodiscard]] auto create_clone(std::string_view name) -> std::shared_ptr<model>;
 
     auto erase(std::string_view name) -> void;

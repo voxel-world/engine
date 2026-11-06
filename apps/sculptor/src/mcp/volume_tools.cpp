@@ -162,7 +162,9 @@ constexpr std::string_view rename_schema = R"({
     "additionalProperties": false
 })";
 
-[[nodiscard]] auto label_of(const voxel_registry& registry, voxel value) -> json::value {
+[[nodiscard]] auto label_of(
+    const voxel_registry& registry, voxel value
+) -> json::value {
     if (value.is_empty()) {
         return "air";
     }
@@ -181,17 +183,22 @@ constexpr std::string_view rename_schema = R"({
     return names;
 }
 
-[[nodiscard]] auto material_named(std::string_view path, std::string_view name)
-    -> std::expected<material, std::string> {
+[[nodiscard]] auto material_named(
+    std::string_view path, std::string_view name
+) -> std::expected<material, std::string> {
     if (const auto found = default_material_table().find(name)) {
         return *found;
     }
-    return std::unexpected(std::format(
-        "{}: there is no material named '{}'; there are: {}", path, name, known_materials()
-    ));
+    return std::unexpected(
+        std::format(
+            "{}: there is no material named '{}'; there are: {}", path, name, known_materials()
+        )
+    );
 }
 
-[[nodiscard]] auto read_material(const json::cursor& at) -> std::expected<material, std::string> {
+[[nodiscard]] auto read_material(
+    const json::cursor& at
+) -> std::expected<material, std::string> {
     const json::value* given = at.get();
     if (given == nullptr || given->is_null()) {
         return materials::inert;
@@ -199,22 +206,28 @@ constexpr std::string_view rename_schema = R"({
     if (const std::string* name = given->as_string()) {
         return material_named(at.path(), *name);
     }
-    return std::unexpected(std::format(
-        "{}: expected a material name; there are: {}", at.path(), known_materials()
-    ));
+    return std::unexpected(
+        std::format("{}: expected a material name; there are: {}", at.path(), known_materials())
+    );
 }
 
-[[nodiscard]] auto cells_of(const asset::voxel_bounds& region) -> std::size_t {
+[[nodiscard]] auto cells_of(
+    const asset::voxel_bounds& region
+) -> std::size_t {
     const vec3i size = region.size();
     return static_cast<std::size_t>(size.x) * static_cast<std::size_t>(size.y) *
         static_cast<std::size_t>(size.z);
 }
 
-[[nodiscard]] auto describe_bounds(const asset::voxel_bounds& bounds) -> json::value {
+[[nodiscard]] auto describe_bounds(
+    const asset::voxel_bounds& bounds
+) -> json::value {
     return json::object{{"min", json_of(bounds.min)}, {"max", json_of(bounds.max)}};
 }
 
-[[nodiscard]] auto count_solid(const asset::model& model) -> std::size_t {
+[[nodiscard]] auto count_solid(
+    const asset::content_read_view& model
+) -> std::size_t {
     const vec3i size = model.size();
 
     std::size_t count = 0;
@@ -229,26 +242,20 @@ constexpr std::string_view rename_schema = R"({
     return count;
 }
 
-[[nodiscard]] auto describe_volume(const editor_bindings& bindings, std::string_view node)
-    -> json::object {
+[[nodiscard]] auto describe_volume(
+    const editor_bindings& bindings, std::string_view node
+) -> json::object {
     const auto held = bindings.volumes->find(node);
     if (!held) {
         return json::object{{"node", node}};
     }
 
-    const asset::model& model = **held;
+    const auto model = held->read();
 
     const auto ent    = bindings.state->scene.name_to_entity.at(std::string{node});
     const auto source = bindings.engine->get_world().get<ecs::model_component>(ent).source;
 
-    json::array shared_with;
-    for (const std::string& holder : bindings.volumes->holders(*held)) {
-        if (holder != node) {
-            shared_with.emplace_back(holder);
-        }
-    }
-
-    const auto occupied = asset::occupied_bounds(model);
+    const auto occupied = asset::occupied_bounds(*held);
 
     json::object summary{
         {"node", node},
@@ -258,14 +265,13 @@ constexpr std::string_view rename_schema = R"({
         {"occupied", occupied ? describe_bounds(*occupied) : json::value{}},
         {"voxel_count", count_solid(model)},
     };
-    if (!shared_with.empty()) {
-        summary.set("shared_with", std::move(shared_with));
-    }
     return summary;
 }
 
 [[nodiscard]] auto describe_layers(
-    const voxel_registry& registry, const asset::model& model, const asset::voxel_bounds& region
+    const voxel_registry& registry,
+    const asset::content_read_view& model,
+    const asset::voxel_bounds& region
 ) -> json::value {
     std::array<std::size_t, voxel_type_capacity> counts{};
 
@@ -371,15 +377,19 @@ constexpr std::string_view rename_schema = R"({
     return layers;
 }
 
-[[nodiscard]] auto read_position(const json::cursor& at) -> std::expected<vec3i, std::string> {
+[[nodiscard]] auto read_position(
+    const json::cursor& at
+) -> std::expected<vec3i, std::string> {
     const auto elements = at.elements();
     if (!elements) {
         return std::unexpected(json::describe(elements.error()));
     }
     if (elements->size() != 3) {
-        return std::unexpected(std::format(
-            "{}: expected three integers [x, y, z], found {}", at.path(), elements->size()
-        ));
+        return std::unexpected(
+            std::format(
+                "{}: expected three integers [x, y, z], found {}", at.path(), elements->size()
+            )
+        );
     }
 
     std::array<int32, 3> axes{};
@@ -395,11 +405,14 @@ constexpr std::string_view rename_schema = R"({
     return vec3i{axes[0], axes[1], axes[2]};
 }
 
-[[nodiscard]] auto read_voxel(const voxel_registry& registry, const json::cursor& at)
-    -> std::expected<voxel, std::string> {
+[[nodiscard]] auto read_voxel(
+    const voxel_registry& registry, const json::cursor& at
+) -> std::expected<voxel, std::string> {
     const json::value* given = at.get();
     if (given == nullptr) {
-        return std::unexpected(std::format("{}: missing, expected a voxel name or index", at.path()));
+        return std::unexpected(
+            std::format("{}: missing, expected a voxel name or index", at.path())
+        );
     }
     if (given->is_null()) {
         return voxel{};
@@ -412,9 +425,11 @@ constexpr std::string_view rename_schema = R"({
         if (const auto found = registry.find(*name)) {
             return *found;
         }
-        return std::unexpected(std::format(
-            "{}: there is no voxel named '{}'; palette_list names them", at.path(), *name
-        ));
+        return std::unexpected(
+            std::format(
+                "{}: there is no voxel named '{}'; palette_list names them", at.path(), *name
+            )
+        );
     }
 
     if (const auto index = given->as_integer()) {
@@ -425,29 +440,42 @@ constexpr std::string_view rename_schema = R"({
             registry.known(voxel{static_cast<uint8>(*index)})) {
             return voxel{static_cast<uint8>(*index)};
         }
-        return std::unexpected(std::format(
-            "{}: there is no voxel with index {}; palette_list names them", at.path(), *index
-        ));
+        return std::unexpected(
+            std::format(
+                "{}: there is no voxel with index {}; palette_list names them", at.path(), *index
+            )
+        );
     }
 
     return std::unexpected(std::format("{}: expected a voxel name or index", at.path()));
 }
 
-[[nodiscard]] auto outside(const json::cursor& at, vec3i position, vec3i size) -> std::string {
+[[nodiscard]] auto outside(
+    const json::cursor& at, vec3i position, vec3i size
+) -> std::string {
     return std::format(
         "{}: [{}, {}, {}] is outside the volume, which spans [0, 0, 0] to [{}, {}, {}]; grow it "
         "with volume_reshape first",
-        at.path(), position.x, position.y, position.z, size.x - 1, size.y - 1, size.z - 1
+        at.path(),
+        position.x,
+        position.y,
+        position.z,
+        size.x - 1,
+        size.y - 1,
+        size.z - 1
     );
 }
 
 class edit_collector final {
 public:
-    edit_collector(const voxel_registry& registry, vec3i size)
-        : registry_(&registry),
-          size_(size) {}
+    edit_collector(
+        const voxel_registry& registry, vec3i size
+    )
+        : registry_(&registry), size_(size) {}
 
-    auto add_boxes(const json::cursor& boxes) -> void {
+    auto add_boxes(
+        const json::cursor& boxes
+    ) -> void {
         const auto elements = boxes.elements();
         if (!elements) {
             fail_(json::describe(elements.error()));
@@ -468,10 +496,10 @@ public:
             const auto made_of = read_material(box["material"]);
             if (!low || !high || !value || !made_of) {
                 fail_(
-                    !low    ? low.error()
-                    : !high ? high.error()
-                    : !value ? value.error()
-                             : made_of.error()
+                    !low       ? low.error() :
+                        !high  ? high.error() :
+                        !value ? value.error() :
+                                 made_of.error()
                 );
                 return;
             }
@@ -507,8 +535,10 @@ public:
     }
 
     auto add_materials(
-        const json::cursor& positions, const asset::voxel_bounds& region, material made_of,
-        const asset::model& held
+        const json::cursor& positions,
+        const asset::voxel_bounds& region,
+        material made_of,
+        const asset::content_read_view& held
     ) -> void {
         const auto mark = [&](vec3i at) -> void {
             const matter there = held.get_matter(at);
@@ -519,7 +549,9 @@ public:
             if (there.made_of == made_of || !reserve_(1)) {
                 return;
             }
-            edits_.push_back(asset::voxel_edit{.position = at, .value = matter{there.color, made_of}});
+            edits_.push_back(
+                asset::voxel_edit{.position = at, .value = matter{there.color, made_of}}
+            );
         };
 
         if (positions.get() != nullptr) {
@@ -557,7 +589,9 @@ public:
         return skipped_air_;
     }
 
-    auto add_recolors(const json::cursor& recolors, const asset::model& painted) -> void {
+    auto add_recolors(
+        const json::cursor& recolors, const asset::content_read_view& painted
+    ) -> void {
         const auto entries = recolors.elements();
         if (!entries) {
             fail_(json::describe(entries.error()));
@@ -568,10 +602,9 @@ public:
             argument_reader fields{entry};
             fields.allow({"from", "to", "min", "max"});
 
-            const vec3i low  = fields.optional_vec3i("min").value_or(vec3i{});
-            const vec3i high = fields.optional_vec3i("max").value_or(
-                vec3i{size_.x - 1, size_.y - 1, size_.z - 1}
-            );
+            const vec3i low = fields.optional_vec3i("min").value_or(vec3i{});
+            const vec3i high =
+                fields.optional_vec3i("max").value_or(vec3i{size_.x - 1, size_.y - 1, size_.z - 1});
             const auto from = read_voxel(*registry_, entry["from"]);
             const auto to   = read_voxel(*registry_, entry["to"]);
             if (fields.failed() || !from || !to) {
@@ -579,9 +612,11 @@ public:
                 return;
             }
             if (from->is_empty()) {
-                fail_(std::format(
-                    "{}: air cannot be repainted; fill it with boxes", entry["from"].path()
-                ));
+                fail_(
+                    std::format(
+                        "{}: air cannot be repainted; fill it with boxes", entry["from"].path()
+                    )
+                );
                 return;
             }
             for (const vec3i corner : {low, high}) {
@@ -602,7 +637,9 @@ public:
                             return;
                         }
                         edits_.push_back(
-                            asset::voxel_edit{.position = at, .value = matter{*to, painted.get_material(at)}}
+                            asset::voxel_edit{
+                                .position = at, .value = matter{*to, painted.get_material(at)}
+                            }
                         );
                     }
                 }
@@ -610,7 +647,9 @@ public:
         }
     }
 
-    auto add_points(const json::cursor& points) -> void {
+    auto add_points(
+        const json::cursor& points
+    ) -> void {
         const auto groups = points.elements();
         if (!groups) {
             fail_(json::describe(groups.error()));
@@ -630,9 +669,9 @@ public:
             const auto positions = group["at"].elements();
             if (!value || !made_of || !positions) {
                 fail_(
-                    !value     ? value.error()
-                    : !made_of ? made_of.error()
-                               : json::describe(positions.error())
+                    !value       ? value.error() :
+                        !made_of ? made_of.error() :
+                                   json::describe(positions.error())
                 );
                 return;
             }
@@ -657,34 +696,43 @@ public:
         }
     }
 
-    auto add_layers(const json::cursor& layers) -> void {
+    auto add_layers(
+        const json::cursor& layers
+    ) -> void {
         argument_reader fields{layers};
         fields.allow({"origin", "legend", "slices", "material_legend", "material_slices", "air"});
 
-        const vec3i origin   = fields.optional_vec3i("origin").value_or(vec3i{});
-        const auto air_mode  = fields.optional_text("air").value_or(std::string{"erase"});
-        const auto legend    = layers["legend"].fields();
-        const auto slices    = layers["slices"].elements();
+        const vec3i origin  = fields.optional_vec3i("origin").value_or(vec3i{});
+        const auto air_mode = fields.optional_text("air").value_or(std::string{"erase"});
+        const auto legend   = layers["legend"].fields();
+        const auto slices   = layers["slices"].elements();
         if (fields.failed() || !legend || !slices) {
             fail_(
-                fields.failed() ? fields.error()
-                : !legend       ? json::describe(legend.error())
-                                : json::describe(slices.error())
+                fields.failed() ? fields.error() :
+                    !legend     ? json::describe(legend.error()) :
+                                  json::describe(slices.error())
             );
             return;
         }
         if (air_mode != "erase" && air_mode != "keep") {
-            fail_(std::format("{}: expected 'erase' or 'keep', found '{}'", layers["air"].path(), air_mode));
+            fail_(
+                std::format(
+                    "{}: expected 'erase' or 'keep', found '{}'", layers["air"].path(), air_mode
+                )
+            );
             return;
         }
 
         std::array<std::optional<voxel>, 256> voxel_of{};
         for (const auto& [symbol, entry] : *legend) {
             if (symbol.size() != 1 || symbol.front() == air_symbol) {
-                fail_(std::format(
-                    "{}: a legend key is one character other than '.', found '{}'",
-                    layers["legend"].path(), symbol
-                ));
+                fail_(
+                    std::format(
+                        "{}: a legend key is one character other than '.', found '{}'",
+                        layers["legend"].path(),
+                        symbol
+                    )
+                );
                 return;
             }
             const auto value = read_voxel(*registry_, entry);
@@ -706,10 +754,13 @@ public:
                 }
                 for (const auto& [symbol, entry] : *named) {
                     if (symbol.size() != 1 || symbol.front() == air_symbol) {
-                        fail_(std::format(
-                            "{}: a legend key is one character other than '.', found '{}'",
-                            layers["material_legend"].path(), symbol
-                        ));
+                        fail_(
+                            std::format(
+                                "{}: a legend key is one character other than '.', found '{}'",
+                                layers["material_legend"].path(),
+                                symbol
+                            )
+                        );
                         return;
                     }
                     const auto made_of = read_material(entry);
@@ -741,10 +792,13 @@ public:
                     }
                     for (const char symbol : *row) {
                         if (symbol != air_symbol && !material_of[static_cast<uint8>(symbol)]) {
-                            fail_(std::format(
-                                "{}: the character '{}' is not in material_legend", row_at.path(),
-                                symbol
-                            ));
+                            fail_(
+                                std::format(
+                                    "{}: the character '{}' is not in material_legend",
+                                    row_at.path(),
+                                    symbol
+                                )
+                            );
                             return;
                         }
                     }
@@ -753,15 +807,16 @@ public:
             }
         }
 
-        const auto material_at = [&](std::size_t slice, std::size_t row, std::size_t column)
-            -> material {
+        const auto material_at =
+            [&](std::size_t slice, std::size_t row, std::size_t column) -> material {
             if (slice >= material_rows.size() || row >= material_rows[slice].size() ||
                 column >= material_rows[slice][row].size()) {
                 return materials::inert;
             }
             const char symbol = material_rows[slice][row][column];
-            return symbol == air_symbol ? materials::inert
-                                        : *material_of[static_cast<uint8>(symbol)];
+            return symbol == air_symbol ?
+                materials::inert :
+                *material_of[static_cast<uint8>(symbol)];
         };
 
         for (std::size_t slice_index = 0; slice_index < slices->size(); ++slice_index) {
@@ -801,20 +856,26 @@ public:
                     }
 
                     if (!value) {
-                        fail_(std::format(
-                            "{}: the character '{}' at column {} is not in the legend", row_at.path(),
-                            symbol, column
-                        ));
+                        fail_(
+                            std::format(
+                                "{}: the character '{}' at column {} is not in the legend",
+                                row_at.path(),
+                                symbol,
+                                column
+                            )
+                        );
                         return;
                     }
                     if (!asset::contains(size_, position)) {
                         fail_(outside(row_at, position, size_));
                         return;
                     }
-                    edits_.push_back(asset::voxel_edit{
-                        .position = position,
-                        .value    = matter{*value, material_at(slice_index, row_index, column)},
-                    });
+                    edits_.push_back(
+                        asset::voxel_edit{
+                            .position = position,
+                            .value    = matter{*value, material_at(slice_index, row_index, column)},
+                        }
+                    );
                 }
             }
         }
@@ -833,18 +894,24 @@ public:
     }
 
 private:
-    auto fail_(std::string message) -> void {
+    auto fail_(
+        std::string message
+    ) -> void {
         if (error_.empty()) {
             error_ = std::move(message);
         }
     }
 
-    [[nodiscard]] auto reserve_(std::size_t more) -> bool {
+    [[nodiscard]] auto reserve_(
+        std::size_t more
+    ) -> bool {
         if (edits_.size() + more > max_cells_in_write) {
-            fail_(std::format(
-                "one call may write at most {} cells; split the work into several calls",
-                max_cells_in_write
-            ));
+            fail_(
+                std::format(
+                    "one call may write at most {} cells; split the work into several calls",
+                    max_cells_in_write
+                )
+            );
             return false;
         }
         edits_.reserve(edits_.size() + more);
@@ -858,7 +925,9 @@ private:
     std::size_t skipped_air_ = 0;
 };
 
-[[nodiscard]] auto axis_of(std::string_view text) -> std::optional<asset::voxel_axis> {
+[[nodiscard]] auto axis_of(
+    std::string_view text
+) -> std::optional<asset::voxel_axis> {
     if (text == "x") {
         return asset::voxel_axis::x;
     }
@@ -871,8 +940,9 @@ private:
     return std::nullopt;
 }
 
-[[nodiscard]] auto read_volume(const editor_bindings& bindings, const json::value& arguments)
-    -> tool_outcome {
+[[nodiscard]] auto read_volume(
+    const editor_bindings& bindings, const json::value& arguments
+) -> tool_outcome {
     argument_reader in{arguments};
     in.allow({"node", "min", "max"});
     const std::string node = in.text("node");
@@ -887,12 +957,12 @@ private:
         return tool_failure(held.error());
     }
 
-    const asset::model& model = **held;
-    const vec3i size          = model.size();
+    const auto model = held->read();
+    const vec3i size = model.size();
 
     json::object described = describe_volume(bindings, node);
 
-    const auto occupied = asset::occupied_bounds(model);
+    const auto occupied = asset::occupied_bounds(*held);
     if (!occupied && !low && !high) {
         described.set("layers", json::value{});
         return tool_success(described);
@@ -906,12 +976,22 @@ private:
 
     if (!asset::contains(size, region.min) || !asset::contains(size, region.max) ||
         region.min.x > region.max.x || region.min.y > region.max.y || region.min.z > region.max.z) {
-        return tool_failure(std::format(
-            "the region [{}, {}, {}]..[{}, {}, {}] does not fit the volume, which spans [0, 0, 0] "
-            "to [{}, {}, {}]",
-            region.min.x, region.min.y, region.min.z, region.max.x, region.max.y, region.max.z,
-            size.x - 1, size.y - 1, size.z - 1
-        ));
+        return tool_failure(
+            std::format(
+                "the region [{}, {}, {}]..[{}, {}, {}] does not fit the volume, which spans [0, 0, "
+                "0] "
+                "to [{}, {}, {}]",
+                region.min.x,
+                region.min.y,
+                region.min.z,
+                region.max.x,
+                region.max.y,
+                region.max.z,
+                size.x - 1,
+                size.y - 1,
+                size.z - 1
+            )
+        );
     }
 
     if (cells_of(region) > max_cells_in_layers) {
@@ -920,20 +1000,20 @@ private:
             std::format(
                 "the region holds {} cells, more than {} in one answer; ask for a part of it with "
                 "min and max",
-                cells_of(region), max_cells_in_layers
+                cells_of(region),
+                max_cells_in_layers
             )
         );
         return tool_success(described);
     }
 
-    described.set(
-        "layers", describe_layers(bindings.engine->get_voxel_registry(), model, region)
-    );
+    described.set("layers", describe_layers(bindings.engine->get_voxel_registry(), model, region));
     return tool_success(described);
 }
 
-[[nodiscard]] auto write_volume(const editor_bindings& bindings, const json::value& arguments)
-    -> tool_outcome {
+[[nodiscard]] auto write_volume(
+    const editor_bindings& bindings, const json::value& arguments
+) -> tool_outcome {
     argument_reader in{arguments};
     in.allow({"node", "recolor", "symmetry", "boxes", "points", "layers"});
     const std::string node    = in.text("node");
@@ -949,9 +1029,9 @@ private:
     if (symmetry_named) {
         symmetry = axis_of(*symmetry_named);
         if (!symmetry) {
-            return tool_failure(std::format(
-                "arguments.symmetry: expected x, y or z, found '{}'", *symmetry_named
-            ));
+            return tool_failure(
+                std::format("arguments.symmetry: expected x, y or z, found '{}'", *symmetry_named)
+            );
         }
     }
 
@@ -960,9 +1040,9 @@ private:
         return tool_failure(held.error());
     }
 
-    edit_collector collected{bindings.engine->get_voxel_registry(), (*held)->size()};
+    edit_collector collected{bindings.engine->get_voxel_registry(), held->read().size()};
     if (in.has("recolor")) {
-        collected.add_recolors(in.at("recolor"), **held);
+        collected.add_recolors(in.at("recolor"), held->read());
     }
     if (in.has("boxes") && !collected.failed()) {
         collected.add_boxes(in.at("boxes"));
@@ -1022,22 +1102,33 @@ private:
         return tool_failure(held.error());
     }
 
-    const vec3i size = (*held)->size();
+    const vec3i size = held->read().size();
     const asset::voxel_bounds region{
-        .min = low.value_or(vec3i{}), .max = high.value_or(vec3i{size.x - 1, size.y - 1, size.z - 1})
+        .min = low.value_or(vec3i{}),
+        .max = high.value_or(vec3i{size.x - 1, size.y - 1, size.z - 1})
     };
     if (!asset::contains(size, region.min) || !asset::contains(size, region.max) ||
         region.min.x > region.max.x || region.min.y > region.max.y || region.min.z > region.max.z) {
-        return tool_failure(std::format(
-            "the region [{}, {}, {}]..[{}, {}, {}] does not fit the volume, which spans [0, 0, 0] "
-            "to [{}, {}, {}]",
-            region.min.x, region.min.y, region.min.z, region.max.x, region.max.y, region.max.z,
-            size.x - 1, size.y - 1, size.z - 1
-        ));
+        return tool_failure(
+            std::format(
+                "the region [{}, {}, {}]..[{}, {}, {}] does not fit the volume, which spans [0, 0, "
+                "0] "
+                "to [{}, {}, {}]",
+                region.min.x,
+                region.min.y,
+                region.min.z,
+                region.max.x,
+                region.max.y,
+                region.max.z,
+                size.x - 1,
+                size.y - 1,
+                size.z - 1
+            )
+        );
     }
 
     edit_collector collected{bindings.engine->get_voxel_registry(), size};
-    collected.add_materials(in.at("at"), region, *made_of, **held);
+    collected.add_materials(in.at("at"), region, *made_of, held->read());
     if (collected.failed()) {
         return tool_failure(collected.error());
     }
@@ -1062,8 +1153,9 @@ private:
     return tool_success(described);
 }
 
-[[nodiscard]] auto reshape_volume(const editor_bindings& bindings, const json::value& arguments)
-    -> tool_outcome {
+[[nodiscard]] auto reshape_volume(
+    const editor_bindings& bindings, const json::value& arguments
+) -> tool_outcome {
     argument_reader in{arguments};
     in.allow({"node", "resize", "trim", "rotate", "mirror"});
     const std::string node = in.text("node");
@@ -1098,7 +1190,7 @@ private:
         done  = bindings.volumes->resize(node, at_min, at_max);
         shift = json_of(at_min);
     } else if (trims) {
-        const auto occupied = asset::occupied_bounds(**held);
+        const auto occupied = asset::occupied_bounds(*held);
         done                = bindings.volumes->trim(node);
         if (occupied) {
             shift = json_of(vec3i{-occupied->min.x, -occupied->min.y, -occupied->min.z});
@@ -1110,9 +1202,9 @@ private:
         const auto turns = rotate.at("quarter_turns").integer();
         if (rotate.failed() || !axis || !turns) {
             return tool_failure(
-                rotate.failed() ? rotate.error()
-                : !axis         ? std::format("{}: expected x, y or z", rotate.at("axis").path())
-                                : json::describe(turns.error())
+                rotate.failed() ? rotate.error() :
+                    !axis       ? std::format("{}: expected x, y or z", rotate.at("axis").path()) :
+                                  json::describe(turns.error())
             );
         }
 
@@ -1145,92 +1237,93 @@ private:
 
 }  // namespace
 
-auto append_volume_tools(std::vector<tool>& tools, const editor_bindings& bindings) -> void {
-    tools.push_back(tool{
-        .name = "volume_get",
-        .description =
-            "Read the voxel volume of a node: its size, pivot, the box of occupied voxels and "
-            "the voxels themselves as text layers. x and z lie in the layer, y is up. In "
-            "layers.slices[k] row j character i is the voxel at x = origin.x + i, y = origin.y "
-            "+ k, z = origin.z + j; '.' is air and layers.legend names the other characters. "
-            "Without min and max the layers cover the occupied voxels. When a voxel there is "
-            "of a material other than inert, layers.material_slices draws the materials of the "
-            "same cells and layers.material_legend names its characters.",
-        .input_schema = get_schema,
-        .run          = [bindings](const json::value& arguments) -> tool_outcome {
-            return read_volume(bindings, arguments);
-        },
-    });
+auto append_volume_tools(
+    std::vector<tool>& tools, const editor_bindings& bindings
+) -> void {
+    tools.push_back(
+        tool{
+            .name = "volume_get",
+            .description =
+                "Read the voxel volume of a node: its size, pivot, the box of occupied voxels and "
+                "the voxels themselves as text layers. x and z lie in the layer, y is up. In "
+                "layers.slices[k] row j character i is the voxel at x = origin.x + i, y = origin.y "
+                "+ k, z = origin.z + j; '.' is air and layers.legend names the other characters. "
+                "Without min and max the layers cover the occupied voxels. When a voxel there is "
+                "of a material other than inert, layers.material_slices draws the materials of the "
+                "same cells and layers.material_legend names its characters.",
+            .input_schema = get_schema,
+            .run          = [bindings](const json::value& arguments) -> tool_outcome {
+                return read_volume(bindings, arguments);
+            },
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "volume_write",
-        .description =
-            "Set voxels of a node's volume as one undo step: recolor first, then boxes, then "
-            "points, then layers, each overriding what came before. 'symmetry' draws the mirror "
-            "image along with what is given. A voxel written here is inert unless a material "
-            "is named for it; recolor keeps the material of what it repaints. Every position "
-            "must lie inside the "
-            "volume; grow it with volume_reshape first if it does not. A volume shared by "
-            "several nodes changes for all of them. Opens the volume in the editor.",
-        .input_schema = write_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "volume_write",
+            .description =
+                "Set voxels of a node's volume as one undo step: recolor first, then boxes, then "
+                "points, then layers, each overriding what came before. 'symmetry' draws the "
+                "mirror "
+                "image along with what is given. A voxel written here is inert unless a material "
+                "is named for it; recolor keeps the material of what it repaints. Every position "
+                "must lie inside the "
+                "volume; grow it with volume_reshape first if it does not. Changes this node only "
+                "and opens its volume in the editor.",
+            .input_schema = write_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 return write_volume(bindings, arguments);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "volume_set_material",
-        .description =
-            "Set the material of occupied cells of a node's volume as one undo step, leaving "
-            "their colour as it is: the whole volume, a region given by min and max, or the "
-            "positions in 'at'. Air is skipped. material_list names the materials; volume_get "
-            "shows them as layers.material_slices.",
-        .input_schema = set_material_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "volume_set_material",
+            .description =
+                "Set the material of occupied cells of a node's volume as one undo step, leaving "
+                "their colour as it is: the whole volume, a region given by min and max, or the "
+                "positions in 'at'. Air is skipped. material_list names the materials; volume_get "
+                "shows them as layers.material_slices.",
+            .input_schema = set_material_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 return set_volume_material(bindings, arguments);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "volume_reshape",
-        .description =
-            "Change the shape of a node's volume: resize it, trim it to its voxels, rotate it "
-            "in quarter turns or mirror it. Exactly one action per call. The pivot follows the "
-            "voxels, so the model stays where it was on the node. 'shift' in the answer is how "
-            "far every voxel coordinate moved.",
-        .input_schema = reshape_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "volume_reshape",
+            .description =
+                "Change the shape of a node's volume: resize it, trim it to its voxels, rotate it "
+                "in quarter turns or mirror it. Exactly one action per call. The pivot follows the "
+                "voxels, so the model stays where it was on the node. 'shift' in the answer is how "
+                "far every voxel coordinate moved.",
+            .input_schema = reshape_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 return reshape_volume(bindings, arguments);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "volume_set_pivot",
-        .description =
-            "Move the pivot of a node's volume: the point of the volume that sits at the origin "
-            "of the node and that the node rotates about. Moving it shifts the model on every "
-            "node that shares the volume.",
-        .input_schema = pivot_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "volume_set_pivot",
+            .description =
+                "Move the pivot of a node's volume: the point of the volume that sits at the "
+                "origin "
+                "of the node and that the node rotates about. Moving it changes this node only.",
+            .input_schema = pivot_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"node", "pivot"});
                 const std::string node = in.text("node");
                 const auto pivot       = in.optional_vec3f("pivot");
                 if (in.failed() || !pivot) {
                     return tool_failure(
-                        in.failed() ? in.error()
-                                    : std::string{"arguments.pivot: missing, expected [x, y, z]"}
+                        in.failed() ? in.error() :
+                                      std::string{"arguments.pivot: missing, expected [x, y, z]"}
                     );
                 }
 
@@ -1239,48 +1332,18 @@ auto append_volume_tools(std::vector<tool>& tools, const editor_bindings& bindin
                     return tool_failure(moved.error());
                 }
                 return tool_success(describe_volume(bindings, node));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "volume_fork",
-        .description =
-            "Give a node a volume of its own when it shares one with other nodes: the node gets "
-            "a copy under a new file name and the others keep the old volume. As one undo step; "
-            "the file is written when the prefab is saved. Edits of a shared volume show in "
-            "every node that holds it, so fork before changing one of them alone.",
-        .input_schema = rename_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
-                argument_reader in{arguments};
-                in.allow({"node", "name", "overwrite"});
-                const std::string node = in.text("node");
-                const std::string name = in.text("name");
-                const bool overwrite   = in.flag_or("overwrite", false);
-                if (in.failed()) {
-                    return tool_failure(in.error());
-                }
-
-                const auto forked = bindings.volumes->fork(node, name, overwrite);
-                if (!forked) {
-                    return tool_failure(forked.error());
-                }
-                return tool_success(describe_volume(bindings, node));
-            }
-        ),
-    });
-
-    tools.push_back(tool{
-        .name = "volume_rename",
-        .description =
-            "Rename the file of a node's volume inside the folder of the prefab. Writes the "
-            "volume and the prefab at once and clears the undo history.",
-        .input_schema = rename_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "volume_rename",
+            .description =
+                "Rename the file of a node's volume inside the folder of the prefab. Writes the "
+                "volume and the prefab at once and clears the undo history.",
+            .input_schema = rename_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"node", "name", "overwrite"});
                 const std::string node = in.text("node");
@@ -1295,9 +1358,9 @@ auto append_volume_tools(std::vector<tool>& tools, const editor_bindings& bindin
                     return tool_failure(renamed.error());
                 }
                 return tool_success(describe_volume(bindings, node));
-            }
-        ),
-    });
+            }),
+        }
+    );
 }
 
 }  // namespace vw::sculptor::mcp

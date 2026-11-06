@@ -11,8 +11,10 @@ import vw.gfx;
 
 export namespace vw::sculptor {
 
-using world_type    = ecs::world;
+using world_type     = ecs::world;
 using keyframe_value = std::variant<asset::keyframe_vec3f, asset::keyframe_quat>;
+
+auto destroy_editor_entities(world_type& world, std::span<const ecs::entity> roots) -> void;
 
 enum class tools : uint8 {
     invalid,
@@ -63,9 +65,9 @@ struct ui_state {
     bool show_timeline          = false;
     bool show_sockets           = true;
     bool show_fitting           = false;
-    bool show_colliders          = true;
+    bool show_colliders         = true;
 
-    bool need_enter_animation   = false;
+    bool need_enter_animation = false;
     std::string need_add_model_for;
     std::string need_rename_model_for;
 
@@ -81,11 +83,19 @@ struct ui_state {
     bool need_close_clip        = false;
 };
 
+struct candidate_version {
+    ecs::entity node;
+    asset::asset_ref source;
+    asset::model_read_lease version;
+    std::vector<asset::asset_ref> aliases;
+};
+
 struct file_state {
     std::string filename;
     bool has_unsaved_changes = false;
 
     std::unordered_set<ecs::entity> dirty_models;
+    std::vector<candidate_version> candidate_versions;
 };
 
 enum class edit_kind : uint8 { prefab, model, clip, fsm, paste };
@@ -96,11 +106,15 @@ struct edit_context {
 
     std::size_t layer = 0;
 
-    [[nodiscard]] static auto model(std::string node_name) -> edit_context {
+    [[nodiscard]] static auto model(
+        std::string node_name
+    ) -> edit_context {
         return edit_context{.kind = edit_kind::model, .node_name = std::move(node_name)};
     }
 
-    [[nodiscard]] static auto paste(std::string node_name) -> edit_context {
+    [[nodiscard]] static auto paste(
+        std::string node_name
+    ) -> edit_context {
         return edit_context{.kind = edit_kind::paste, .node_name = std::move(node_name)};
     }
 
@@ -108,7 +122,9 @@ struct edit_context {
         return edit_context{.kind = edit_kind::clip};
     }
 
-    [[nodiscard]] static auto fsm(std::size_t layer) -> edit_context {
+    [[nodiscard]] static auto fsm(
+        std::size_t layer
+    ) -> edit_context {
         return edit_context{.kind = edit_kind::fsm, .layer = layer};
     }
 };
@@ -156,40 +172,55 @@ struct context_state {
         return stack.empty() ? std::string_view{} : std::string_view{stack.back().node_name};
     }
 
-    [[nodiscard]] auto allows_tool(tools tool) const -> bool {
+    [[nodiscard]] auto allows_tool(
+        tools tool
+    ) const -> bool {
         switch (tool) {
-            case tools::select_entity: return in_prefab();
-            case tools::pose: return in_clip();
+            case tools::select_entity:
+                return in_prefab();
+            case tools::pose:
+                return in_clip();
             case tools::add_voxel:
             case tools::remove_voxel:
             case tools::paint_voxel:
             case tools::material_brush:
             case tools::color_picker:
             case tools::move_pivot:
-            case tools::select_box: return kind() == edit_kind::model;
-            case tools::place_paste: return in_paste();
-            case tools::invalid: break;
+            case tools::select_box:
+                return kind() == edit_kind::model;
+            case tools::place_paste:
+                return in_paste();
+            case tools::invalid:
+                break;
         }
         return false;
     }
 
     [[nodiscard]] auto default_tool() const -> tools {
         switch (kind()) {
-            case edit_kind::model: return tools::add_voxel;
-            case edit_kind::clip: return tools::pose;
-            case edit_kind::paste: return tools::place_paste;
+            case edit_kind::model:
+                return tools::add_voxel;
+            case edit_kind::clip:
+                return tools::pose;
+            case edit_kind::paste:
+                return tools::place_paste;
             case edit_kind::prefab:
-            case edit_kind::fsm: break;
+            case edit_kind::fsm:
+                break;
         }
         return tools::select_entity;
     }
 
-    [[nodiscard]] auto shows(panels panel) const -> bool {
+    [[nodiscard]] auto shows(
+        panels panel
+    ) const -> bool {
         switch (panel) {
             case panels::tools:
-            case panels::palette: return kind() == edit_kind::model;
+            case panels::palette:
+                return kind() == edit_kind::model;
 
-            case panels::gizmo: return allows_node_select();
+            case panels::gizmo:
+                return allows_node_select();
 
             case panels::properties:
                 return kind() == edit_kind::prefab || kind() == edit_kind::model;
@@ -197,26 +228,36 @@ struct context_state {
             case panels::entity_tree:
                 return kind() == edit_kind::prefab || kind() == edit_kind::model;
 
-            case panels::sockets: return in_prefab();
-            case panels::colliders: return in_prefab();
+            case panels::sockets:
+                return in_prefab();
+            case panels::colliders:
+                return in_prefab();
 
             case panels::timeline:
-            case panels::keyframe: return in_clip();
+            case panels::keyframe:
+                return in_clip();
 
-            case panels::fsm: return in_fsm();
+            case panels::fsm:
+                return in_fsm();
 
-            case panels::paste: return in_paste();
+            case panels::paste:
+                return in_paste();
 
-            case panels::selection: return kind() == edit_kind::model;
+            case panels::selection:
+                return kind() == edit_kind::model;
         }
         return false;
     }
 
-    auto enter(edit_context ctx) -> void {
+    auto enter(
+        edit_context ctx
+    ) -> void {
         stack.push_back(std::move(ctx));
     }
 
-    auto leave_to(std::size_t depth) -> void {
+    auto leave_to(
+        std::size_t depth
+    ) -> void {
         if (depth < stack.size()) {
             stack.resize(depth);
         }
@@ -257,15 +298,21 @@ struct paste_state {
     asset::paste_mode mode = asset::paste_mode::keep_air;
 
     std::string node_name;
-    std::shared_ptr<asset::model> base;
+    asset::model_read_lease base;
+    asset::model_resource base_resource;
+    ecs::entity preview;
+    bool base_visible  = true;
+    bool valid_extents = true;
     bool preview_stale = false;
 
     [[nodiscard]] auto active() const -> bool {
-        return base != nullptr;
+        return base.valid();
     }
 
-    [[nodiscard]] auto base_matrix(const mat4f& node_world_matrix) const -> mat4f {
-        return node_world_matrix * math::translation_matrix(-base->pivot());
+    [[nodiscard]] auto base_matrix(
+        const mat4f& node_world_matrix
+    ) const -> mat4f {
+        return node_world_matrix * math::translation_matrix(-base.view().pivot());
     }
 
     [[nodiscard]] auto centre() const -> vec3f {
@@ -278,15 +325,15 @@ struct paste_state {
 };
 
 struct tool_state {
-    tools selected_tool     = tools::add_voxel;
-    tools tool_before_paste = tools::add_voxel;
-    gizmo_mode gizmo        = gizmo_mode::translate;
+    tools selected_tool        = tools::add_voxel;
+    tools tool_before_paste    = tools::add_voxel;
+    gizmo_mode gizmo           = gizmo_mode::translate;
     voxel selected_voxel       = voxels::gray[18];
     material selected_material = materials::inert;
 };
 
 struct clip_settings {
-    float32 playback_speed             = 1.0f;
+    float32 playback_speed               = 1.0f;
     asset::animation_loop_mode loop_mode = asset::animation_loop_mode::once;
     asset::transition blend_transition   = {};
     asset::transition fade_in            = {};
@@ -304,8 +351,8 @@ struct animation_state {
 
     bool need_toggle_playback = false;
     bool need_stop_playback   = false;
-    bool need_record_key     = false;
-    bool need_record_key_all = false;
+    bool need_record_key      = false;
+    bool need_record_key_all  = false;
     bool need_delete_keyframe = false;
     bool need_step_forward    = false;
     bool need_step_backward   = false;
@@ -377,10 +424,10 @@ struct fitting_state {
         return !entities.empty();
     }
 
-    auto clear(world_type& world) -> void {
-        for (const ecs::entity ent : entities) {
-            world.destroy(ent);
-        }
+    auto clear(
+        world_type& world
+    ) -> void {
+        destroy_editor_entities(world, entities);
         entities.clear();
         parts.clear();
         names.clear();
@@ -402,13 +449,14 @@ struct fsm_document {
         return !source.empty();
     }
 
-    [[nodiscard]] auto incoming(std::string_view state_name) const -> std::vector<std::string> {
+    [[nodiscard]] auto incoming(
+        std::string_view state_name
+    ) const -> std::vector<std::string> {
         std::vector<std::string> sources;
 
         for (const auto& state : data.states) {
             const auto leads = std::ranges::any_of(
-                state.transitions,
-                [state_name](const asset::animation_fsm::transition_rule& rule) {
+                state.transitions, [state_name](const asset::animation_fsm::transition_rule& rule) {
                     return rule.target_state == state_name;
                 }
             );
@@ -418,8 +466,7 @@ struct fsm_document {
         }
 
         const auto from_any = std::ranges::any_of(
-            data.any_transitions,
-            [state_name](const asset::animation_fsm::transition_rule& rule) {
+            data.any_transitions, [state_name](const asset::animation_fsm::transition_rule& rule) {
                 return rule.target_state == state_name;
             }
         );
@@ -479,8 +526,7 @@ struct app_state {
     }
 
     [[nodiscard]] auto has_unsaved_changes() const -> bool {
-        return file.has_unsaved_changes || fsm.has_unsaved_changes ||
-            anim.has_any_unsaved_clip();
+        return file.has_unsaved_changes || fsm.has_unsaved_changes || anim.has_any_unsaved_clip();
     }
 
     auto reset(world_type& world) -> void;

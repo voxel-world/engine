@@ -17,20 +17,21 @@ export namespace vw::ecs {
 class world;
 
 struct physics_stats {
-    float32 step_ms             = 0.0F;
-    float32 voxel_collision_ms  = 0.0F;
-    int32 step_count            = 0;
+    float32 step_ms            = 0.0F;
+    float32 voxel_collision_ms = 0.0F;
+    int32 step_count           = 0;
 };
 
 class physics_system final {
 public:
     static constexpr std::string_view system_name = "physics";
-    using observed_components = component_list<collider_component, rigid_body_component, loose_body_component>;
+    using observed_components =
+        component_list<collider_component, rigid_body_component, loose_body_component>;
 
-    static constexpr float32 fixed_dt               = physics::step_clock::step_seconds;
-    static constexpr int32 simulation_columns       = 8;
-    static constexpr float32 least_loose_mass       = 0.05F;
-    static constexpr std::size_t most_driven_boxes  = 4;
+    static constexpr float32 fixed_dt              = physics::step_clock::step_seconds;
+    static constexpr int32 simulation_columns      = 8;
+    static constexpr float32 least_loose_mass      = 0.05F;
+    static constexpr std::size_t most_driven_boxes = 4;
 
     explicit physics_system(world& w);
 
@@ -45,8 +46,9 @@ public:
     [[nodiscard]] auto body_of(entity ent) const -> physics::body_id;
 
     auto make_loose(entity ent, float32 mass) -> void;
-    auto drive_box(entity owner, std::size_t slot, const physics::oriented_box& box, layer_mask layer)
-        -> void;
+    auto drive_box(
+        entity owner, std::size_t slot, const physics::oriented_box& box, layer_mask layer
+    ) -> void;
     auto push_around(const vec3f& centre, float32 radius, float32 speed) -> void;
 
     // см. docs/architecture/world.md#мировая-сетка
@@ -66,7 +68,9 @@ public:
 
     template <typename C>
         requires std::same_as<C, collider_component>
-    auto on_remove(entity e) -> void {
+    auto on_remove(
+        entity e
+    ) -> void {
         drop_body_(e);
     }
 
@@ -87,7 +91,7 @@ private:
     struct body_shape final {
         vec3f extents{1.0F, 1.0F, 1.0F};
         vec3f offset{0.0F, 0.0F, 0.0F};
-        bool passable                    = false;
+        bool passable            = false;
         layer_mask collides_with = spatial_layer::none;
     };
 
@@ -98,7 +102,6 @@ private:
         vec3f center;
         vec3f half;
     };
-
 
     [[nodiscard]] auto rests_on_body_(
         entity ent, const vec3f& position, const vec3f& half_extents, const vec3f& offset
@@ -119,7 +122,8 @@ private:
         physics::oriented_box last;
         bool seen = false;
     };
-    [[nodiscard]] static auto shape_of_(const collider_component& collider) -> std::optional<body_shape>;
+    [[nodiscard]] static auto shape_of_(const collider_component& collider)
+        -> std::optional<body_shape>;
     [[nodiscard]] auto body_shape_of_(entity ent) const -> std::optional<body_shape>;
     [[nodiscard]] auto met_box_of_(physics::body_id body) const -> std::optional<met_box>;
     auto refit_body_(entity ent, const vec3f& position, const body_shape& col) -> void;
@@ -127,9 +131,9 @@ private:
     auto gather_bodies_(const spatial::aabb& bounds, layer_mask layers) -> void;
 
     world* world_;
-    float32 gravity_          = -300.0F;
-    bool detailed_requested_  = false;
-    bool detailed_active_     = false;
+    float32 gravity_         = -300.0F;
+    bool detailed_requested_ = false;
+    bool detailed_active_    = false;
     physics_stats stats_;
     std::vector<entity> entity_query_cache_;
     physics::space space_;
@@ -145,6 +149,7 @@ private:
     std::vector<physics::body_id> found_bodies_;
     std::vector<physics::body_id> loose_bodies_;
     std::vector<vec3i> edited_chunks_;
+    std::vector<vec2i> edited_columns_;
 };
 
 }  // namespace vw::ecs

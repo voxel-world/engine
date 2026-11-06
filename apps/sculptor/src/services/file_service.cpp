@@ -17,7 +17,9 @@ constexpr log::log_category lc_file{"file_service"};
 constexpr std::string_view prefab_extension  = ".vox";
 constexpr std::string_view forbidden_in_stem = "/\\:*?\"<>|";
 
-auto make_prefab_ref(std::string_view filename) -> asset::asset_ref {
+auto make_prefab_ref(
+    std::string_view filename
+) -> asset::asset_ref {
     return asset::asset_ref{std::format("{}/{}", asset::dirs::prefabs, filename)};
 }
 }  // namespace
@@ -56,8 +58,7 @@ auto list_prefabs() -> std::vector<std::string> {
 }
 
 file_service::file_service(
-    engine_type& eng, app_state& state, asset::model_library& library,
-    operation_manager& op_manager
+    engine_type& eng, app_state& state, asset::model_library& library, operation_manager& op_manager
 )
     : engine_(&eng), state_(&state), library_(&library), op_manager_(&op_manager) {}
 
@@ -79,7 +80,8 @@ auto file_service::create(
     }
 
     const auto written = vw::fs::write_text(
-        filepath, std::format("# Vox File Version {}\n", asset::vox_file_version),
+        filepath,
+        std::format("# Vox File Version {}\n", asset::vox_file_version),
         vw::fs::write_mode::replace
     );
     if (!written) {
@@ -143,32 +145,12 @@ auto file_service::save() -> bool {
 auto file_service::save_as(
     std::string_view filename
 ) -> bool {
-    if (filename.empty()) {
+    const auto normalized = prefab_filename(filename);
+    if (!normalized || !write_(make_prefab_ref(*normalized), true)) {
         return false;
     }
-
-    const auto prefab_ref = make_prefab_ref(filename);
-    const auto moves = plan_model_moves_(make_prefab_ref(state_->file.filename), prefab_ref);
-
-    copy_detached_models_(moves);
-    retarget_models_(moves);
-
-    if (!write_(prefab_ref)) {
-        model_moves reverted;
-        for (const auto& [from, to] : moves) {
-            reverted.emplace(to, from);
-        }
-        retarget_models_(reverted);
-        return false;
-    }
-
-    for (const auto& from : moves | std::views::keys) {
-        library_->forget(from);
-    }
-
     op_manager_->clear();
-
-    state_->file.filename = filename;
+    state_->file.filename = *normalized;
     return true;
 }
 
@@ -178,84 +160,76 @@ auto file_service::close() -> void {
 
 auto file_service::reset_document_() -> void {
     auto& world = engine_->get_world();
-
-    for (const auto ent : state_->scene.name_to_entity | std::views::values) {
-        if (world.has<ecs::model_component>(ent)) {
-            library_->forget(world.get<ecs::model_component>(ent).source);
-        }
-
-        if (world.has<ecs::variant_slot_component>(ent)) {
-            for (const auto& ref : world.get<ecs::variant_slot_component>(ent).candidates) {
-                library_->forget(ref);
-            }
-        }
-    }
-
     state_->reset(world);
     op_manager_->clear();
-
+    library_->clear_resources();
     world.resource<asset::animation_clip_registry>().clear();
 }
 
 auto file_service::rename_model(
-    const asset::asset_ref& ref, std::string_view stem, bool overwrite
+    std::string_view node, std::string_view stem, bool overwrite
 ) -> std::expected<void, rename_model_error> {
-    namespace fs = std::filesystem;
-
-    if (state_->file.filename.empty()) {
+    const auto found = state_->scene.name_to_entity.find(std::string{node});
+    auto& world      = engine_->get_world();
+    if (state_->file.filename.empty() || found == state_->scene.name_to_entity.end()) {
         return std::unexpected(rename_model_error::write_failed);
     }
-
-    const auto renamed = asset::renamed_model_ref(ref, stem);
-    if (!renamed.has_value()) {
+    const auto ent   = found->second;
+    const auto* held = world.try_get<ecs::model_component>(ent);
+    if (held == nullptr || !held->has_model()) {
+        return std::unexpected(rename_model_error::write_failed);
+    }
+    remember_candidate(*engine_, *state_, ent);
+    const auto original = held->source;
+    const auto target   = asset::renamed_model_ref(
+        asset::default_model_ref(make_prefab_ref(state_->file.filename), node), stem
+    );
+    if (!target) {
         return std::unexpected(rename_model_error::invalid_name);
     }
-    if (*renamed == ref) {
+    if (*target == original) {
         return {};
     }
-    if (is_model_referenced_(*renamed)) {
+    if (is_model_referenced_(*target)) {
         return std::unexpected(rename_model_error::name_in_use);
     }
-
-    const auto old_path = library_->path_of(ref);
-    const auto new_path = library_->path_of(*renamed);
-
-    std::error_code ec;
-    const bool target_existed = fs::exists(new_path, ec);
-    const bool is_same_file   = target_existed && fs::equivalent(old_path, new_path, ec);
-
-    if (target_existed && !is_same_file && !overwrite) {
+    std::error_code error;
+    if (!overwrite && std::filesystem::exists(library_->path_of(*target), error)) {
         return std::unexpected(rename_model_error::file_exists);
     }
-
-    if (!write_model_copy_(ref, *renamed)) {
+    if (error || !library_->save_resource(*target, held->resource)) {
         return std::unexpected(rename_model_error::write_failed);
     }
-
-    library_->forget(*renamed);
-    retarget_models_(model_moves{{ref, *renamed}});
-
-    if (!write_(make_prefab_ref(state_->file.filename))) {
-        retarget_models_(model_moves{{*renamed, ref}});
-        library_->forget(*renamed);
-
-        if (!target_existed) {
-            fs::remove(new_path, ec);
+    std::vector<asset::asset_ref> candidates;
+    if (const auto* slot = world.try_get<ecs::variant_slot_component>(ent)) {
+        candidates   = slot->candidates;
+        auto& edited = world.registry().get<ecs::variant_slot_component>(ent);
+        if (edited.selected < edited.candidates.size() &&
+            edited.candidates[edited.selected] == original) {
+            edited.candidates[edited.selected] = *target;
+        }
+    }
+    std::vector<std::size_t> cached;
+    for (std::size_t index = 0; index < state_->file.candidate_versions.size(); ++index) {
+        auto& version = state_->file.candidate_versions[index];
+        if (version.node == ent && version.source == original) {
+            cached.push_back(index);
+            version.source = *target;
+        }
+    }
+    world.edit<ecs::model_component>(ent).source = *target;
+    state_->file.dirty_models.insert(ent);
+    library_->forget(*target);
+    if (!write_(make_prefab_ref(state_->file.filename), false, ent)) {
+        world.edit<ecs::model_component>(ent).source = original;
+        if (auto* slot = world.registry().try_get<ecs::variant_slot_component>(ent)) {
+            slot->candidates = std::move(candidates);
+        }
+        for (const auto index : cached) {
+            state_->file.candidate_versions[index].source = original;
         }
         return std::unexpected(rename_model_error::write_failed);
     }
-
-    library_->forget(ref);
-
-    if (is_same_file) {
-        fs::rename(old_path, new_path, ec);
-    } else {
-        fs::remove(old_path, ec);
-    }
-    if (ec) {
-        log::warn(lc_file, "failed to remove model '{}': {}", ref.str(), ec.message());
-    }
-
     op_manager_->clear();
     return {};
 }
@@ -296,9 +270,7 @@ auto file_service::is_model_referenced_(
         }
 
         if (world.has<ecs::variant_slot_component>(ent) &&
-            std::ranges::contains(
-                world.get<ecs::variant_slot_component>(ent).candidates, ref
-            )) {
+            std::ranges::contains(world.get<ecs::variant_slot_component>(ent).candidates, ref)) {
             return true;
         }
     }
@@ -306,128 +278,9 @@ auto file_service::is_model_referenced_(
     return false;
 }
 
-auto file_service::write_model_copy_(
-    const asset::asset_ref& from, const asset::asset_ref& to
-) -> bool {
-    auto& world = engine_->get_world();
-
-    for (const auto ent : state_->scene.name_to_entity | std::views::values) {
-        if (!world.has<ecs::model_component>(ent)) {
-            continue;
-        }
-
-        const auto& model_comp = world.get<ecs::model_component>(ent);
-        if (model_comp.source == from && model_comp.has_model()) {
-            return library_->save(to, *model_comp.model).has_value();
-        }
-    }
-
-    const auto volume = library_->load(from);
-    return volume.has_value() && library_->save(to, **volume).has_value();
-}
-
-auto file_service::plan_model_moves_(
-    const asset::asset_ref& from_prefab, const asset::asset_ref& to_prefab
-) const -> model_moves {
-    auto& world = engine_->get_world();
-
-    model_moves moves;
-    const auto plan = [&](const asset::asset_ref& ref) {
-        const auto rehomed = asset::rehomed_model_ref(ref, from_prefab, to_prefab);
-        if (rehomed.has_value() && *rehomed != ref) {
-            moves.emplace(ref, *rehomed);
-        }
-    };
-
-    for (const auto ent : state_->scene.name_to_entity | std::views::values) {
-        if (world.has<ecs::model_component>(ent)) {
-            plan(world.get<ecs::model_component>(ent).source);
-        }
-
-        if (world.has<ecs::variant_slot_component>(ent)) {
-            for (const auto& ref : world.get<ecs::variant_slot_component>(ent).candidates) {
-                plan(ref);
-            }
-        }
-    }
-
-    return moves;
-}
-
-auto file_service::copy_detached_models_(
-    const model_moves& moves
-) -> void {
-    auto& world = engine_->get_world();
-
-    std::unordered_set<asset::asset_ref> attached;
-    for (const auto ent : state_->scene.name_to_entity | std::views::values) {
-        if (!world.has<ecs::model_component>(ent)) {
-            continue;
-        }
-
-        const auto& model_comp = world.get<ecs::model_component>(ent);
-        if (model_comp.has_model()) {
-            attached.insert(model_comp.source);
-        }
-    }
-
-    for (const auto& [from, to] : moves) {
-        if (attached.contains(from)) {
-            continue;
-        }
-
-        const auto volume = library_->load(from);
-        if (!volume.has_value() || !library_->save(to, **volume)) {
-            log::warn(lc_file, "failed to copy model '{}' to '{}'", from.str(), to.str());
-        }
-    }
-}
-
-auto file_service::retarget_models_(
-    const model_moves& moves
-) -> void {
-    if (moves.empty()) {
-        return;
-    }
-
-    auto& world     = engine_->get_world();
-
-    for (const auto ent : state_->scene.name_to_entity | std::views::values) {
-        if (world.has<ecs::model_component>(ent)) {
-            const auto& model_comp = world.get<ecs::model_component>(ent);
-
-            if (const auto it = moves.find(model_comp.source); it != moves.end()) {
-                world.edit<ecs::model_component>(ent).source = it->second;
-
-                if (model_comp.has_model()) {
-                    library_->adopt(it->second, model_comp.model);
-                    state_->file.dirty_models.insert(ent);
-                }
-            }
-        }
-
-        if (world.has<ecs::variant_slot_component>(ent)) {
-            auto candidates = world.get<ecs::variant_slot_component>(ent).candidates;
-
-            bool retargeted = false;
-            for (auto& ref : candidates) {
-                if (const auto it = moves.find(ref); it != moves.end()) {
-                    ref        = it->second;
-                    retargeted = true;
-                }
-            }
-
-            if (retargeted) {
-                static_cast<void>(ecs::replace_candidates(world.edit<ecs::variant_slot_component>(ent), std::move(candidates)));
-            }
-        }
-    }
-}
-
 auto file_service::collect_dirty_models() -> void {
     auto& world = engine_->get_world();
     world.system<ecs::model_system>().settle_edits();
-
     for (const auto ent : world.changed<ecs::model_component>()) {
         state_->file.dirty_models.insert(ent);
     }
@@ -437,87 +290,272 @@ auto file_service::collect_dirty_models() -> void {
 }
 
 auto file_service::write_(
-    const asset::asset_ref& prefab_ref
+    const asset::asset_ref& prefab_ref, bool copy_all, std::optional<ecs::entity> fixed_ref
 ) -> bool {
+    auto& world = engine_->get_world();
     if (state_->scene.root_name.empty() ||
-        !state_->scene.name_to_entity.contains(state_->scene.root_name)) {
+        !state_->scene.name_to_entity.contains(state_->scene.root_name) || state_->paste.active()) {
         return false;
     }
-
-    if (state_->paste.active()) {
-        log::warn(lc_file, "refusing to write '{}' while a paste is being placed", prefab_ref.str());
-        return false;
-    }
-
     collect_dirty_models();
-    assign_missing_refs_(prefab_ref);
-    write_dirty_models_();
-
+    for (const auto ent : state_->scene.name_to_entity | std::views::values) {
+        if (const auto* slot = world.try_get<ecs::variant_slot_component>(ent);
+            slot != nullptr && slot->selected_ref().extension() == ".voxm") {
+            remember_candidate(*engine_, *state_, ent);
+        }
+    }
+    const auto previous_prefab = make_prefab_ref(state_->file.filename);
+    struct reference_state {
+        ecs::entity node;
+        asset::asset_ref source;
+        std::vector<asset::asset_ref> candidates;
+    };
+    struct write_item {
+        asset::asset_ref target;
+        asset::content_read_view content;
+    };
+    std::vector<std::pair<std::string, ecs::entity>> nodes;
+    for (const auto& [name, ent] : state_->scene.name_to_entity) {
+        nodes.emplace_back(name, ent);
+    }
+    std::ranges::sort(nodes, {}, &std::pair<std::string, ecs::entity>::first);
+    std::vector<reference_state> before;
+    std::vector<std::pair<asset::asset_ref, std::vector<asset::asset_ref>>> cache_before;
+    std::unordered_map<ecs::entity, std::vector<std::size_t>> cached_by_node;
+    std::unordered_map<asset::asset_ref, uint32> usages;
+    std::unordered_set<asset::asset_ref> reserved;
+    std::unordered_set<asset::asset_ref> external;
+    for (std::size_t index = 0; index < state_->file.candidate_versions.size(); ++index) {
+        const auto& version = state_->file.candidate_versions[index];
+        cache_before.emplace_back(version.source, version.aliases);
+        cached_by_node[version.node].push_back(index);
+    }
+    for (const auto& [name, ent] : nodes) {
+        reference_state saved{.node = ent};
+        std::unordered_set<asset::asset_ref> refs;
+        if (const auto* model = world.try_get<ecs::model_component>(ent)) {
+            saved.source = model->source;
+            if (!model->source.empty()) {
+                refs.insert(model->source);
+            }
+        }
+        if (const auto* slot = world.try_get<ecs::variant_slot_component>(ent)) {
+            saved.candidates = slot->candidates;
+            for (const auto& ref : slot->candidates) {
+                refs.insert(ref);
+            }
+        }
+        for (const auto index : cached_by_node[ent]) {
+            const auto& version = state_->file.candidate_versions[index];
+            if (!version.source.empty()) {
+                refs.insert(version.source);
+            }
+        }
+        for (const auto& ref : refs) {
+            ++usages[ref];
+            reserved.insert(ref);
+        }
+        before.push_back(std::move(saved));
+    }
+    bool references_known = true;
+    std::error_code error;
+    const auto prefab_folder = library_->root() / std::string{asset::dirs::prefabs};
+    std::filesystem::recursive_directory_iterator files{prefab_folder, error};
+    const std::filesystem::recursive_directory_iterator end;
+    if (error) {
+        references_known = false;
+    }
+    while (!error && files != end) {
+        if (files->path().extension() == prefab_extension &&
+            files->path() != library_->path_of(previous_prefab) &&
+            files->path() != library_->path_of(prefab_ref)) {
+            asset::vox_parser_plain parser;
+            const auto parsed = parser.parse(files->path());
+            if (!parsed) {
+                references_known = false;
+            } else {
+                for (const auto& entity : parsed->entities) {
+                    for (const auto& tag : entity.tags) {
+                        if (tag.name == "model") {
+                            external.emplace(tag.value);
+                        }
+                        if (tag.name == "variant") {
+                            for (const auto& [key, value] : tag.props) {
+                                if (key == "candidate") {
+                                    external.emplace(value);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        files.increment(error);
+    }
+    references_known    = references_known && !error;
+    const auto rollback = [&] {
+        for (const auto& saved : before) {
+            if (world.has<ecs::model_component>(saved.node)) {
+                world.edit<ecs::model_component>(saved.node).source = saved.source;
+            }
+            if (auto* slot = world.registry().try_get<ecs::variant_slot_component>(saved.node)) {
+                slot->candidates = saved.candidates;
+            }
+        }
+        for (std::size_t index = 0; index < cache_before.size(); ++index) {
+            state_->file.candidate_versions[index].source  = cache_before[index].first;
+            state_->file.candidate_versions[index].aliases = cache_before[index].second;
+        }
+    };
+    const auto free_ref = [&](std::string_view name, const asset::asset_ref& old) {
+        auto desired = asset::default_model_ref(prefab_ref, name);
+        if (copy_all) {
+            if (const auto moved = asset::rehomed_model_ref(old, previous_prefab, prefab_ref)) {
+                desired = *moved;
+            }
+        }
+        auto candidate = desired;
+        for (uint32 suffix = 2;; ++suffix) {
+            std::error_code exists_error;
+            const bool exists = std::filesystem::exists(library_->path_of(candidate), exists_error);
+            if (exists_error) {
+                return asset::asset_ref{};
+            }
+            if (!reserved.contains(candidate) && !external.contains(candidate) && !exists) {
+                reserved.insert(candidate);
+                return candidate;
+            }
+            candidate =
+                *asset::renamed_model_ref(desired, std::format("{}_{}", desired.stem(), suffix));
+        }
+    };
+    std::vector<write_item> writes;
+    const auto retarget_cached = [&](std::size_t index, const asset::asset_ref& target) {
+        auto& version = state_->file.candidate_versions[index];
+        if (version.source != target && !std::ranges::contains(version.aliases, version.source)) {
+            version.aliases.push_back(version.source);
+        }
+        version.source = target;
+    };
+    for (const auto& [name, ent] : nodes) {
+        std::unordered_map<asset::asset_ref, asset::asset_ref> moves;
+        auto* model = world.registry().try_get<ecs::model_component>(ent);
+        const auto plan_content =
+            [&](const asset::asset_ref& source,
+                asset::content_read_view content,
+                std::string_view label,
+                bool dirty) {
+                auto target = source;
+                const bool owned =
+                    asset::rehomed_model_ref(source, prefab_ref, prefab_ref).has_value();
+                const bool fixed = fixed_ref == ent && model != nullptr && source == model->source;
+                if (!fixed &&
+                    (copy_all || source.empty() || !owned || usages[source] > 1 ||
+                     external.contains(source) || !references_known)) {
+                    target = free_ref(label, source);
+                }
+                if (target.empty()) {
+                    return target;
+                }
+                if (!source.empty()) {
+                    moves.insert_or_assign(source, target);
+                }
+                if (dirty || target != source || copy_all) {
+                    writes.push_back({target, content});
+                }
+                return target;
+            };
+        if (model != nullptr && model->has_model()) {
+            const auto target = plan_content(
+                model->source, model->read(), name, state_->file.dirty_models.contains(ent)
+            );
+            if (target.empty()) {
+                rollback();
+                return false;
+            }
+            world.edit<ecs::model_component>(ent).source = target;
+            if (const auto* slot = world.try_get<ecs::variant_slot_component>(ent);
+                slot != nullptr && slot->selected_ref().extension() == ".voxm") {
+                moves.insert_or_assign(slot->selected_ref(), target);
+            }
+        }
+        for (const auto index : cached_by_node[ent]) {
+            auto& version = state_->file.candidate_versions[index];
+            if (!version.version.valid()) {
+                continue;
+            }
+            const auto active = moves.find(version.source);
+            if (active != moves.end()) {
+                retarget_cached(index, active->second);
+                continue;
+            }
+            const auto target = plan_content(
+                version.source,
+                version.version.view(),
+                std::format("{}_{}", name, version.source.stem()),
+                true
+            );
+            if (target.empty()) {
+                rollback();
+                return false;
+            }
+        }
+        if (auto* slot = world.registry().try_get<ecs::variant_slot_component>(ent)) {
+            for (auto& ref : slot->candidates) {
+                if (const auto moved = moves.find(ref); moved != moves.end()) {
+                    ref = moved->second;
+                    continue;
+                }
+                if (!copy_all || ref.extension() != ".voxm" ||
+                    !asset::rehomed_model_ref(ref, previous_prefab, prefab_ref)) {
+                    continue;
+                }
+                const auto loaded = library_->load_resource(ref);
+                if (!loaded) {
+                    rollback();
+                    return false;
+                }
+                const auto target = free_ref(std::format("{}_{}", name, ref.stem()), ref);
+                if (target.empty()) {
+                    rollback();
+                    return false;
+                }
+                writes.push_back({target, loaded->read()});
+                ref = target;
+            }
+        }
+        for (const auto index : cached_by_node[ent]) {
+            auto& version = state_->file.candidate_versions[index];
+            if (const auto moved = moves.find(version.source); moved != moves.end()) {
+                retarget_cached(index, moved->second);
+            }
+        }
+    }
+    for (const auto& item : writes) {
+        asset::voxm_serializer serializer{item.content};
+        const auto path = library_->path_of(item.target);
+        error.clear();
+        std::filesystem::create_directories(path.parent_path(), error);
+        if (error || !serializer.serialize(path)) {
+            rollback();
+            return false;
+        }
+        library_->forget(item.target);
+    }
     asset::vox_writer_plain writer;
     ecs::vox_serializer serializer{
-        engine_->get_world(),
+        world,
         writer,
         state_->scene.name_to_entity.at(state_->scene.root_name),
         {.entity_names = state_->scene.entity_to_name}
     };
-
     if (!serializer.serialize(library_->path_of(prefab_ref))) {
+        rollback();
         return false;
     }
-
+    state_->file.dirty_models.clear();
     state_->file.has_unsaved_changes = false;
     return true;
-}
-
-auto file_service::assign_missing_refs_(
-    const asset::asset_ref& prefab_ref
-) -> void {
-    auto& world     = engine_->get_world();
-
-    for (const auto& [name, ent] : state_->scene.name_to_entity) {
-        if (!world.has<ecs::model_component>(ent)) {
-            continue;
-        }
-
-        const auto& model_comp = world.get<ecs::model_component>(ent);
-        if (!model_comp.source.empty() || !model_comp.has_model()) {
-            continue;
-        }
-
-        auto ref = asset::default_model_ref(prefab_ref, name);
-        for (uint32 attempt = 2; is_model_referenced_(ref); ++attempt) {
-            ref = asset::default_model_ref(prefab_ref, std::format("{}_{}", name, attempt));
-        }
-        world.edit<ecs::model_component>(ent).source = ref;
-        library_->adopt(ref, model_comp.model);
-
-        state_->file.dirty_models.insert(ent);
-    }
-}
-
-auto file_service::write_dirty_models_() -> void {
-    auto& world = engine_->get_world();
-
-    for (const auto ent : state_->file.dirty_models) {
-        if (!world.has<ecs::model_component>(ent)) {
-            continue;
-        }
-
-        const auto& model_comp = world.get<ecs::model_component>(ent);
-        const auto& ref        = model_comp.source;
-        if (ref.empty() || !model_comp.has_model()) {
-            continue;
-        }
-
-        if (!library_->save(ref, *model_comp.model)) {
-            log::warn(lc_file, "failed to write model '{}'", ref.str());
-            continue;
-        }
-
-        library_->adopt(ref, model_comp.model);
-    }
-
-    state_->file.dirty_models.clear();
 }
 
 }  // namespace vw::sculptor

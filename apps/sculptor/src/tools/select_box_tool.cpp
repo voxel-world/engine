@@ -165,7 +165,7 @@ auto select_box_tool::select_between_(
     state_->volume.selection = volume_selection{
         .box         = box,
         .node_name   = state_->edited_node(),
-        .volume_size = engine_->get_world().get<ecs::model_component>(ent).size(),
+        .volume_size = engine_->get_world().system<ecs::model_system>().read(ent).size(),
     };
 }
 

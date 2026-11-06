@@ -159,6 +159,9 @@ public:
     }
 
     auto drive(const camera_hint& hint, float32 delta_time) -> void override;
+
+private:
+    bool initialized_ = false;
 };
 
 [[nodiscard]] auto find_camera(std::string_view name) -> std::optional<camera_factory>;

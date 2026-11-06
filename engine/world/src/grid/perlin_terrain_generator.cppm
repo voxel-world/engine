@@ -185,9 +185,9 @@ private:
     };
 
     [[nodiscard]] auto cover_of_(const terrain_context& ctx, int32 chunk_y, const column_profile& profile,
-                                 const asset::model& voxels, const plant_footing& footing) const
+                                 asset::content_read_view voxels, const plant_footing& footing) const
         -> asset::cover_layer;
-    auto carve_caves_(asset::model_writer& writer, terrain_context& ctx, int32 chunk_y,
+    auto carve_caves_(asset::model_edit_access& writer, terrain_context& ctx, int32 chunk_y,
                       const column_profile& profile) const -> void;
 
     auto generate_chunk(terrain_context& ctx, int32 chunk_y, const column_profile& profile,
@@ -204,7 +204,7 @@ private:
     [[nodiscard]] auto cave_near_root_(int32 x, int32 surface, int32 z) const -> bool;
     [[nodiscard]] static auto footing_of_(int32 cx, int32 cz, const column_profile& profile,
                                           std::span<const placed_plant> plants) -> plant_footing;
-    static auto plant_chunk_(asset::model_writer& writer, const asset::model& voxels, vec3i base,
+    static auto plant_chunk_(asset::model_edit_access& writer, asset::content_read_view voxels, vec3i base,
                              std::span<const placed_plant> plants) -> void;
 
     asset::model_identity_pool* identity_pool_;

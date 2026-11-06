@@ -46,7 +46,10 @@ auto box_corner(const vec3i& size, uint32 corner) -> vec3f {
 template <typename Visit>
 auto each_corner(const showcase_shape& shape, Visit&& visit) -> void {
     for (const showcase_shape::part& part : shape.parts) {
-        const vec3i size = part.model->size();
+        if (!part.model) {
+            continue;
+        }
+        const vec3i size = part.model.read().size();
         for (uint32 corner = 0; corner < 8; ++corner) {
             visit(part.local * box_corner(size, corner));
         }
@@ -69,6 +72,9 @@ auto enclose_showcase(showcase_shape& shape) -> void {
         low  = {std::min(low.x, at.x), std::min(low.y, at.y), std::min(low.z, at.z)};
         high = {std::max(high.x, at.x), std::max(high.y, at.y), std::max(high.z, at.z)};
     });
+    if (low.x == far) {
+        return;
+    }
     shape.centre = (low + high) * 0.5f;
     each_corner(shape, [&](const vec3f& at) {
         shape.radius = std::max(shape.radius, math::length(at - shape.centre));
@@ -94,12 +100,12 @@ auto shape_showcase(const asset::asset_storage& assets, const item_showcase& sho
             if (node.find("model") == nullptr) {
                 continue;
             }
-            auto volume = assets.get_model(part.prefab, node.name);
-            if (volume == nullptr) {
+            auto volume = assets.get_model_resource(part.prefab, node.name);
+            if (!volume) {
                 continue;
             }
             const mat4f local =
-                arranged * chain_matrix(*prefab, node) * math::translation_matrix(-volume->pivot());
+                arranged * chain_matrix(*prefab, node) * math::translation_matrix(-volume.read().pivot());
             made.parts.push_back({.model = std::move(volume), .local = local});
         }
     }
@@ -126,6 +132,9 @@ auto place_showcase(
         math::scale_matrix({scale, -scale, -0.5f / shape.radius}) * turned *
         math::translation_matrix(-shape.centre);
     for (const showcase_shape::part& part : shape.parts) {
+        if (!part.model) {
+            continue;
+        }
         into.push_back({
             .model     = part.model,
             .placement = framed * part.local,

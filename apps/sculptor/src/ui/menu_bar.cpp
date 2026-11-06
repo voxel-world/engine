@@ -164,7 +164,7 @@ auto menu_bar::render_volume_menu_() const -> void {
 
     const auto& occupied = state_->volume.occupied;
     const bool can_trim  = occupied.has_value() &&
-                          occupied->size() != world.get<ecs::model_component>(it->second).size();
+        occupied->size() != world.system<ecs::model_system>().read(it->second).size();
     const bool trims     = ImGui::MenuItem("Trim", nullptr, false, can_trim);
 
     if (how) {

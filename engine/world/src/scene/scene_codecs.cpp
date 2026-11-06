@@ -14,16 +14,22 @@ constexpr log::log_category component_codec_lc{"component_codec"};
 
 namespace {
 
-auto write_vec3f(const vec3f& value) -> std::string {
+auto write_vec3f(
+    const vec3f& value
+) -> std::string {
     return std::format("{} {} {}", value.x, value.y, value.z);
 }
 
-auto read_vec3f(std::string_view text, vec3f fallback) -> vec3f {
+auto read_vec3f(
+    std::string_view text, vec3f fallback
+) -> vec3f {
     std::array<float32, 3> values{};
     return asset::parse_floats(text, values) ? vec3f{values[0], values[1], values[2]} : fallback;
 }
 
-auto register_transform(component_registry& codecs) -> void {
+auto register_transform(
+    component_registry& codecs
+) -> void {
     component_codec codec;
     codec.tag   = "transform";
     codec.phase = apply_phase::transform;
@@ -37,9 +43,15 @@ auto register_transform(component_registry& codecs) -> void {
             return;
         }
 
-        in.target.edit<ecs::transform_component>(in.ent).set_position(vec3f{values[0], values[1], values[2]});
-        in.target.edit<ecs::transform_component>(in.ent).set_rotation_euler(vec3f{values[3], values[4], values[5]});
-        in.target.edit<ecs::transform_component>(in.ent).set_scale(vec3f{values[6], values[7], values[8]});
+        in.target.edit<ecs::transform_component>(in.ent).set_position(
+            vec3f{values[0], values[1], values[2]}
+        );
+        in.target.edit<ecs::transform_component>(in.ent).set_rotation_euler(
+            vec3f{values[3], values[4], values[5]}
+        );
+        in.target.edit<ecs::transform_component>(in.ent).set_scale(
+            vec3f{values[6], values[7], values[8]}
+        );
     };
 
     codec.write = [](const component_write& out) {
@@ -52,8 +64,16 @@ auto register_transform(component_registry& codecs) -> void {
         out.out.add(
             "transform",
             std::format(
-                "{} {} {}\t{} {} {}\t{} {} {}", position.x, position.y, position.z, rotation.x,
-                rotation.y, rotation.z, scale.x, scale.y, scale.z
+                "{} {} {}\t{} {} {}\t{} {} {}",
+                position.x,
+                position.y,
+                position.z,
+                rotation.x,
+                rotation.y,
+                rotation.z,
+                scale.x,
+                scale.y,
+                scale.z
             )
         );
     };
@@ -61,24 +81,42 @@ auto register_transform(component_registry& codecs) -> void {
     codecs.register_for<transform_component>(std::move(codec));
 }
 
-auto register_model(component_registry& codecs) -> void {
+auto register_model(
+    component_registry& codecs
+) -> void {
     component_codec codec;
     codec.tag = "model";
 
     codec.read = [](const component_read& in) {
         const auto ref = asset::asset_ref{in.tags.front()->value};
 
-        auto loaded = in.library.load(ref);
+        auto loaded = in.models == model_instance_mode::static_instance ?
+            in.library.load_static_resource(ref) :
+            in.library.load_resource(ref);
         if (!loaded.has_value()) {
             log::warn(
-                detail::component_codec_lc, "node '{}' refers to a missing model '{}'",
-                in.node_name, ref.str()
+                detail::component_codec_lc,
+                "node '{}' refers to a missing model '{}'",
+                in.node_name,
+                ref.str()
             );
             return;
         }
 
-        in.target.modify(in.ent).with<model_component>();
-        in.target.edit<ecs::model_component>(in.ent).set_model(*loaded, ref);
+        const bool editable = in.models == model_instance_mode::editable_instance ||
+            (in.models == model_instance_mode::library_default &&
+             in.library.mode() == asset::model_library_mode::editor_document);
+        const auto bound = editable ?
+            in.target.system<model_system>().assign_copy(in.ent, *loaded, ref) :
+            in.target.system<model_system>().bind(in.ent, *loaded, ref);
+        if (!bound) {
+            log::warn(
+                detail::component_codec_lc,
+                "node '{}' cannot bind model '{}'",
+                in.node_name,
+                ref.str()
+            );
+        }
     };
 
     codec.write = [](const component_write& out) {
@@ -91,7 +129,9 @@ auto register_model(component_registry& codecs) -> void {
     codecs.register_for<model_component>(std::move(codec));
 }
 
-auto register_anim_target(component_registry& codecs) -> void {
+auto register_anim_target(
+    component_registry& codecs
+) -> void {
     component_codec codec;
     codec.tag = "anim_target";
 
@@ -99,7 +139,7 @@ auto register_anim_target(component_registry& codecs) -> void {
         in.target.modify(in.ent).with<animation_target_component>();
 
         auto& target_mod = in.target.edit<ecs::animation_target_component>(in.ent);
-        target_mod.name = in.tags.front()->value;
+        target_mod.name  = in.tags.front()->value;
 
         if (in.target.has<transform_component>(in.ent)) {
             target_mod.rest = in.target.get<transform_component>(in.ent);
@@ -107,15 +147,15 @@ auto register_anim_target(component_registry& codecs) -> void {
     };
 
     codec.write = [](const component_write& out) {
-        out.out.add(
-            "anim_target", out.source.get<animation_target_component>(out.ent).name
-        );
+        out.out.add("anim_target", out.source.get<animation_target_component>(out.ent).name);
     };
 
     codecs.register_for<animation_target_component>(std::move(codec));
 }
 
-auto register_variant(component_registry& codecs) -> void {
+auto register_variant(
+    component_registry& codecs
+) -> void {
     component_codec codec;
     codec.tag = "variant";
 
@@ -171,7 +211,9 @@ auto register_variant(component_registry& codecs) -> void {
     codecs.register_for<variant_slot_component>(std::move(codec));
 }
 
-auto split_words(std::string_view text) -> std::vector<std::string> {
+auto split_words(
+    std::string_view text
+) -> std::vector<std::string> {
     std::vector<std::string> words;
 
     std::size_t pos = 0;
@@ -182,28 +224,37 @@ auto split_words(std::string_view text) -> std::vector<std::string> {
         }
 
         const auto end = text.find(' ', start);
-        words.emplace_back(text.substr(
-            start, end == std::string_view::npos ? std::string_view::npos : end - start
-        ));
+        words.emplace_back(
+            text.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start)
+        );
         pos = end == std::string_view::npos ? text.size() : end;
     }
 
     return words;
 }
 
-auto size_to_text(structure_size size) -> std::string_view {
+auto size_to_text(
+    structure_size size
+) -> std::string_view {
     switch (size) {
-        case structure_size::small: return "S";
-        case structure_size::medium: return "M";
-        case structure_size::large: return "L";
-        case structure_size::extra_large: return "XL";
-        case structure_size::unspecified: break;
+        case structure_size::small:
+            return "S";
+        case structure_size::medium:
+            return "M";
+        case structure_size::large:
+            return "L";
+        case structure_size::extra_large:
+            return "XL";
+        case structure_size::unspecified:
+            break;
     }
 
     return {};
 }
 
-auto size_from_text(std::string_view text) -> structure_size {
+auto size_from_text(
+    std::string_view text
+) -> structure_size {
     if (text == "S") {
         return structure_size::small;
     }
@@ -220,7 +271,9 @@ auto size_from_text(std::string_view text) -> structure_size {
     return structure_size::unspecified;
 }
 
-auto register_structure(component_registry& codecs) -> void {
+auto register_structure(
+    component_registry& codecs
+) -> void {
     component_codec codec;
     codec.tag = "structure";
 
@@ -274,35 +327,33 @@ auto register_structure(component_registry& codecs) -> void {
     codecs.register_for<structure_component>(std::move(codec));
 }
 
-auto register_furniture(component_registry& codecs) -> void {
+auto register_furniture(
+    component_registry& codecs
+) -> void {
     component_codec codec;
     codec.tag = "furniture";
 
     codec.read = [](const component_read& in) {
         in.target.modify(in.ent).with<furniture_point_component>();
-        in.target.system<structure_system>().set_furniture_category(
-            in.ent, in.tags.front()->value
-        );
+        in.target.system<structure_system>().set_furniture_category(in.ent, in.tags.front()->value);
     };
 
     codec.write = [](const component_write& out) {
-        out.out.add(
-            "furniture", out.source.get<furniture_point_component>(out.ent).get_category()
-        );
+        out.out.add("furniture", out.source.get<furniture_point_component>(out.ent).get_category());
     };
 
     codecs.register_for<furniture_point_component>(std::move(codec));
 }
 
-auto register_connection(component_registry& codecs) -> void {
+auto register_connection(
+    component_registry& codecs
+) -> void {
     component_codec codec;
     codec.tag = "connection";
 
     codec.read = [](const component_read& in) {
         in.target.modify(in.ent).with<connection_point_component>();
-        in.target.system<structure_system>().set_connection_profile(
-            in.ent, in.tags.front()->value
-        );
+        in.target.system<structure_system>().set_connection_profile(in.ent, in.tags.front()->value);
     };
 
     codec.write = [](const component_write& out) {
@@ -314,7 +365,9 @@ auto register_connection(component_registry& codecs) -> void {
     codecs.register_for<connection_point_component>(std::move(codec));
 }
 
-auto register_socket(component_registry& codecs) -> void {
+auto register_socket(
+    component_registry& codecs
+) -> void {
     component_codec codec;
     codec.tag = "socket";
 
@@ -324,7 +377,9 @@ auto register_socket(component_registry& codecs) -> void {
         auto& socket_sys = in.target.system<socket_system>();
         for (const auto* tag : in.tags) {
             socket_sys.add_socket(
-                in.ent, tag->value, read_vec3f(tag->prop("pos"), vec3f{}),
+                in.ent,
+                tag->value,
+                read_vec3f(tag->prop("pos"), vec3f{}),
                 math::euler_to_quat(read_vec3f(tag->prop("rot"), vec3f{})),
                 read_vec3f(tag->prop("scale"), vec3f{1.0F, 1.0F, 1.0F})
             );
@@ -351,7 +406,9 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 3> former_co
     {"deals_hits", "hitbox"},
 }};
 
-auto read_collider_layers(const asset::vox_tag& tag, layer_table& table) -> layer_mask {
+auto read_collider_layers(
+    const asset::vox_tag& tag, layer_table& table
+) -> layer_mask {
     layer_mask mask = 0;
     for (const auto word : std::views::split(tag.prop("layers"), ' ')) {
         mask |= table.ensure(std::string_view{word.begin(), word.end()});
@@ -369,7 +426,9 @@ auto read_collider_layers(const asset::vox_tag& tag, layer_table& table) -> laye
 }
 
 // см. docs/architecture/game-combat.md#игра-и-бой
-auto register_collider(component_registry& codecs) -> void {
+auto register_collider(
+    component_registry& codecs
+) -> void {
     component_codec codec;
     codec.tag        = "collider";
     codec.former_tag = "hitbox";
@@ -436,8 +495,14 @@ auto default_components() -> component_registry& {
 }
 
 auto apply_node_phase(
-    world& target, entity ent, const asset::vox_entity_data& data, asset::model_library& library,
-    const component_registry& codecs, apply_phase phase, std::span<const std::string> skip_tags
+    world& target,
+    entity ent,
+    const asset::vox_entity_data& data,
+    asset::model_library& library,
+    const component_registry& codecs,
+    apply_phase phase,
+    std::span<const std::string> skip_tags,
+    model_instance_mode models
 ) -> void {
     std::vector<const asset::vox_tag*> tags;
 
@@ -452,7 +517,8 @@ auto apply_node_phase(
 
         tags.clear();
         for (const auto& tag : data.tags) {
-            if (tag.name == codec.tag || (!codec.former_tag.empty() && tag.name == codec.former_tag)) {
+            if (tag.name == codec.tag ||
+                (!codec.former_tag.empty() && tag.name == codec.former_tag)) {
                 tags.push_back(&tag);
             }
         }
@@ -461,22 +527,30 @@ auto apply_node_phase(
             continue;
         }
 
-        codec.read(component_read{
-            .target    = target,
-            .ent       = ent,
-            .library   = library,
-            .node_name = data.name,
-            .tags      = tags,
-        });
+        codec.read(
+            component_read{
+                .target    = target,
+                .ent       = ent,
+                .library   = library,
+                .node_name = data.name,
+                .tags      = tags,
+                .models    = models,
+            }
+        );
     }
 }
 
 auto apply_node(
-    world& target, entity ent, const asset::vox_entity_data& data, asset::model_library& library,
-    const component_registry& codecs, std::span<const std::string> skip_tags
+    world& target,
+    entity ent,
+    const asset::vox_entity_data& data,
+    asset::model_library& library,
+    const component_registry& codecs,
+    std::span<const std::string> skip_tags,
+    model_instance_mode models
 ) -> void {
     for (const auto phase : {apply_phase::transform, apply_phase::general}) {
-        apply_node_phase(target, ent, data, library, codecs, phase, skip_tags);
+        apply_node_phase(target, ent, data, library, codecs, phase, skip_tags, models);
     }
 }
 

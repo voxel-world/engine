@@ -23,9 +23,7 @@ public:
 
     auto tick(float32 delta_time) -> void override;
 
-    [[nodiscard]] auto default_camera() const -> camera_hint override {
-        return {.rig = "spin", .pitch = -25.0f, .degrees_per_frame = 0.0625f};
-    }
+    [[nodiscard]] auto default_camera() const -> camera_hint override;
 
     [[nodiscard]] auto is_ready() const -> bool override {
         return seeded_ && pending_.empty();
@@ -34,6 +32,8 @@ public:
     auto ui() -> void override;
 
 private:
+    std::optional<camera_hint> framing_;
+
     static constexpr int32 ring = 24;
 
     struct bob {
@@ -55,7 +55,7 @@ private:
     std::vector<bob> bodies_;
 
     std::vector<int32> pending_;
-    std::shared_ptr<asset::model> model_;
+    asset::model_resource model_;
 };
 
 }  // namespace vw::testbed

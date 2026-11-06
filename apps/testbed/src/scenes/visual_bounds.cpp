@@ -30,25 +30,27 @@ auto visual_bounds_scene::on_world_ready() -> void {
     auto& world         = stand().world();
     auto& models        = world.resource<asset::model_registry>();
     const float32 floor = stand().altitude() - 80.0F;
-    auto platform       = models.create("bounds_platform", 240, 2, 160);
-    platform->fill(voxels::gray[10]);
-    platform->set_pivot({120.0F, 0.0F, 80.0F});
+    auto platform       = asset::create_model_resource(models, "bounds_platform", {240, 2, 160});
+    platform.edit().fill(voxels::gray[10]);
+    platform.edit().set_pivot({120.0F, 0.0F, 80.0F});
     const auto ground =
         world.create().with<ecs::transform_component>().with<ecs::model_component>().get_entity();
-    world.edit<ecs::model_component>(ground).set_model(std::move(platform));
+    world.system<ecs::model_system>().bind(ground, std::move(platform)).value();
     world.edit<ecs::transform_component>(ground).set_position({0.0F, floor, 0.0F});
 
     constexpr std::array colors{voxels::red[8], voxels::blue[8]};
     for (uint32 index = 0; index < bars_.size(); ++index) {
         const bool probe = grid_binding_probe_ && index == 0;
-        auto model       = models.create(
-            std::format("bounds_bar_{}", index), probe ? 16 : 128, probe ? 16 : 6, probe ? 16 : 6
+        auto model       = asset::create_model_resource(
+            models,
+            std::format("bounds_bar_{}", index),
+            {probe ? 16 : 128, probe ? 16 : 6, probe ? 16 : 6}
         );
-        model->fill(colors[index]);
-        model->set_pivot(probe ? vec3f{8.0F, 8.0F, 8.0F} : vec3f{64.0F, 3.0F, 3.0F});
+        model.edit().fill(colors[index]);
+        model.edit().set_pivot(probe ? vec3f{8.0F, 8.0F, 8.0F} : vec3f{64.0F, 3.0F, 3.0F});
         if (probe) {
             probe_volume_   = std::make_shared<asset::chunk_volume>(model);
-            probe_identity_ = model->get_identity();
+            probe_identity_ = model.identity();
         }
         const auto ent =
             world.create()
@@ -63,7 +65,7 @@ auto visual_bounds_scene::on_world_ready() -> void {
                     }
                 )
                 .get_entity();
-        world.edit<ecs::model_component>(ent).set_model(std::move(model));
+        world.system<ecs::model_system>().bind(ent, std::move(model)).value();
         world.edit<ecs::transform_component>(ent).set_position(
             {index == 0 ? -72.0F : 72.0F, floor + 48.0F, 0.0F}
         );
@@ -85,13 +87,15 @@ auto visual_bounds_scene::tick(
     }
     if (++frames_ == 60) {
         if (clear_model_) {
-            stand().world().edit<ecs::model_component>(bars_[0]).set_model(nullptr);
+            stand().world().system<ecs::model_system>().bind(bars_[0], {}).value();
         }
         if (remove_transform_) {
             stand().world().modify(bars_[1]).without<ecs::transform_component>();
         }
         if (empty_model_) {
-            stand().world().edit<ecs::model_component>(bars_[0]).fill(matter{});
+            stand().world().system<ecs::model_system>().edit(bars_[0], [](auto& edit) {
+                edit.fill(matter{});
+            }).value();
         }
         if (remove_models_) {
             for (const auto ent : bars_) {

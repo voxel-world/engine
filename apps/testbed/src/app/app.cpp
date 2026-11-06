@@ -29,6 +29,7 @@ testbed_app::testbed_app(
     , streaming_{args.flag("--streaming-stats")} {
     if (const auto shot = args.text("--shot")) {
         shot_path_ = std::filesystem::path{*shot};
+        shot_frame_ = std::max(args.integer("--shot-frame", 0), 0);
     }
     if (args.text("--pitch")) {
         pitch_ = args.real("--pitch", 0.0f);
@@ -80,7 +81,8 @@ testbed_app::testbed_app(
         constexpr std::array<std::string_view, 5> known{"corners", "cache", "lights", "blobs", "fog"};
         if (!std::string_view{named}.empty() && !std::ranges::contains(known, std::string_view{named})) {
             throw std::runtime_error(std::format(
-                "unknown part '{}' in --skip; known ones are: corners, cache, lights, blobs, fog",
+                    "unknown part '{}' in --skip; known ones are: corners, cache, lights, blobs, "
+                    "fog",
                 std::string_view{named}
             ));
         }
@@ -301,16 +303,26 @@ auto testbed_app::tick_shot_() -> void {
     constexpr int32 settle_frames = 90;
     constexpr log::log_category lc{"testbed"};
 
-    if (!shot_path_ || !world_ready_ || ++shot_frames_ < settle_frames) {
+    if (!shot_path_ || !world_ready_) {
+        return;
+    }
+    if (shot_frame_ > 0) {
+        if (!is_bench_ready() || ++shot_frames_ < shot_frame_) {
+            return;
+        }
+    } else if (++shot_frames_ < settle_frames) {
         return;
     }
 
     auto& renderer = get_engine().get_renderer();
-    if (!shot_requested_ && renderer.get_stats().light_cache.waiting > 0) {
+    if (!shot_requested_ && shot_frame_ == 0 && renderer.get_stats().light_cache.waiting > 0) {
         return;
     }
     if (!shot_requested_) {
         shot_requested_ = renderer.request_capture({});
+        if (shot_requested_) {
+            shot_requested_frame_ = shot_frames_;
+        }
         return;
     }
 
@@ -329,7 +341,9 @@ auto testbed_app::tick_shot_() -> void {
         log::warn(lc, "the frame could not be encoded");
     }
     shot_path_.reset();
-    get_engine().shutdown();
+    if (shot_frame_ == 0) {
+        get_engine().shutdown();
+    }
 }
 
 auto testbed_app::collect_report(gfx::report& out) const -> void {
@@ -339,6 +353,45 @@ auto testbed_app::collect_report(gfx::report& out) const -> void {
         .value("quality", gfx::name_of(quality_))
         .value("view_distance", static_cast<uint64>(view_distance_))
         .value("lod_distance", lod_distance_);
+    const auto& camera  = get_engine().get_camera();
+    const auto position = camera.get_position();
+    const auto hint     = aimed_(scene_->default_camera());
+    auto& framing       = out.section("camera pose");
+    framing.value("x", static_cast<float64>(position.x))
+        .value("y", static_cast<float64>(position.y))
+        .value("z", static_cast<float64>(position.z))
+        .value("pitch", static_cast<float64>(camera.get_pitch()))
+        .value("yaw", static_cast<float64>(camera.get_yaw()))
+        .value("far", static_cast<float64>(camera.get_far()))
+        .value("shot_frame_requested", static_cast<int64>(shot_frame_))
+        .value("shot_frame_queued", static_cast<int64>(shot_requested_frame_))
+        .value("shot_frame_basis", std::string_view{"scene_ready_frames_after_scene_tick"});
+    if (hint.target) {
+        framing.value("target_x", static_cast<float64>(hint.target->x))
+            .value("target_y", static_cast<float64>(hint.target->y))
+            .value("target_z", static_cast<float64>(hint.target->z));
+        if (hint.half_extents) {
+            const auto half       = *hint.half_extents;
+            const vec3f center    = *hint.target;
+            uint32 corners_inside = 0;
+            for (const float32 x : {-1.0F, 1.0F}) {
+                for (const float32 y : {-1.0F, 1.0F}) {
+                    for (const float32 z : {-1.0F, 1.0F}) {
+                        corners_inside +=
+                            camera.get_frustum().intersects(
+                                center + vec3f{half.x * x, half.y * y, half.z * z}
+                            ) ?
+                            1U :
+                            0U;
+                    }
+                }
+            }
+            framing.value("half_x", static_cast<float64>(half.x))
+                .value("half_y", static_cast<float64>(half.y))
+                .value("half_z", static_cast<float64>(half.z))
+                .value("bounds_corners_inside_frustum", static_cast<uint64>(corners_inside));
+        }
+    }
 
     scene_->collect_report(out);
     clusters_.collect_report(out);

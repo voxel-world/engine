@@ -130,7 +130,7 @@ public:
     auto save_as(std::string_view filename) -> bool;
     auto close() -> void;
 
-    auto rename_model(const asset::asset_ref& ref, std::string_view stem, bool overwrite)
+    auto rename_model(std::string_view node, std::string_view stem, bool overwrite)
         -> std::expected<void, rename_model_error>;
     [[nodiscard]] auto free_model_ref(std::string_view stem, bool overwrite) const
         -> std::expected<asset::asset_ref, rename_model_error>;
@@ -138,23 +138,13 @@ public:
     auto collect_dirty_models() -> void;
 
 private:
-    using model_moves = std::unordered_map<asset::asset_ref, asset::asset_ref>;
-
-    auto write_(const asset::asset_ref& prefab_ref) -> bool;
+    auto write_(
+        const asset::asset_ref& prefab_ref, bool copy_all = false,
+        std::optional<ecs::entity> fixed_ref = {}
+    ) -> bool;
     auto reset_document_() -> void;
 
     [[nodiscard]] auto is_model_referenced_(const asset::asset_ref& ref) const -> bool;
-    [[nodiscard]] auto write_model_copy_(const asset::asset_ref& from, const asset::asset_ref& to)
-        -> bool;
-
-    [[nodiscard]] auto plan_model_moves_(
-        const asset::asset_ref& from_prefab, const asset::asset_ref& to_prefab
-    ) const -> model_moves;
-    auto copy_detached_models_(const model_moves& moves) -> void;
-    auto retarget_models_(const model_moves& moves) -> void;
-
-    auto assign_missing_refs_(const asset::asset_ref& prefab_ref) -> void;
-    auto write_dirty_models_() -> void;
 
     engine_type* engine_;
     app_state* state_;
@@ -189,7 +179,7 @@ public:
 
 private:
     [[nodiscard]] auto volume_entity_(const std::string& node_name) const -> ecs::entity;
-    [[nodiscard]] auto edited_volume_() const -> std::shared_ptr<asset::model>;
+    [[nodiscard]] auto edited_volume_() const -> asset::model_resource;
 
     auto drop_stale_selection_() -> void;
     auto leave_paste_() -> void;
@@ -432,7 +422,7 @@ struct duplicate_spec {
     std::optional<asset::voxel_axis> mirror;
 };
 
-inline constexpr int32 max_volume_side = 256;
+inline constexpr int32 max_volume_side = 64;
 
 class node_service final {
 public:
@@ -523,7 +513,7 @@ class volume_service final {
 public:
     using engine_type = gfx::engine;
     using outcome     = std::expected<void, std::string>;
-    using volume      = std::shared_ptr<asset::model>;
+    using volume      = asset::model_resource;
 
     volume_service(
         engine_type& eng, app_state& state, operation_manager& op_manager, file_service& files,
@@ -531,7 +521,6 @@ public:
     );
 
     [[nodiscard]] auto find(std::string_view node) const -> std::expected<volume, std::string>;
-    [[nodiscard]] auto holders(const volume& held) const -> std::vector<std::string>;
 
     auto write(
         std::string_view node, std::vector<asset::voxel_edit> edits,
@@ -542,7 +531,6 @@ public:
     auto reorient(std::string_view node, const asset::voxel_orientation& how) -> outcome;
     auto set_pivot(std::string_view node, const vec3f& pivot) -> outcome;
     auto rename(std::string_view node, std::string_view stem, bool overwrite) -> outcome;
-    auto fork(std::string_view node, std::string_view stem, bool overwrite) -> outcome;
 
 private:
     [[nodiscard]] auto enter_(std::string_view node) -> std::expected<volume, std::string>;

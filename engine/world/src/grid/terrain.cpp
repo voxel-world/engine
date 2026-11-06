@@ -102,7 +102,7 @@ auto chunk_loader::generate_(vec2i coord) -> void {
     col->set_phase(column_phase::terrain);
 
     for (auto& [y, cd] : col->get_all_chunk_data()) {
-        static_cast<void>(cd.volume->voxels().scan_fill());
+        static_cast<void>(cd.volume->read_voxels().scan_fill());
     }
 
     const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -236,7 +236,7 @@ auto perlin_terrain_generator::cave_openness_at(
 }
 
 auto perlin_terrain_generator::carve_caves_(
-    vw::asset::model_writer& writer, terrain_context& ctx, int32 chunk_y,
+    asset::model_edit_access& writer, terrain_context& ctx, int32 chunk_y,
     const column_profile& profile
 ) const -> void {
     constexpr int32 s = 64;
@@ -702,7 +702,7 @@ auto perlin_terrain_generator::sample_column_(
 
 // см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::cover_of_(
-    const terrain_context&, int32 chunk_y, const column_profile& profile, const asset::model& voxels,
+    const terrain_context&, int32 chunk_y, const column_profile& profile, asset::content_read_view voxels,
     const plant_footing& footing
 ) const -> asset::cover_layer {
     constexpr int32 s = 64;
@@ -746,8 +746,8 @@ auto perlin_terrain_generator::generate_chunk(
 
     const int32 voxels_per_cell = profile.voxels_per_cell;
 
-    auto mdl = std::make_shared<vw::asset::model>(
-        *identity_pool_, *page_pool_, s, s, s,
+    auto mdl = asset::create_model_resource(
+        *identity_pool_, *page_pool_, vec3i{s,s,s},
         params_.world_units_per_voxel * voxels_per_cell
     );
 
@@ -757,7 +757,7 @@ auto perlin_terrain_generator::generate_chunk(
     const int32 base_y      = chunk_y * s;
     const int32 bottom_cell = profile.cell_of(params_.world_bottom_y);
 
-    vw::asset::model_writer writer{*mdl};
+    auto writer = mdl.edit();
 
     for (int32 py = 0; py < pn; ++py) {
         const int32 y0 = base_y + (py * p);
@@ -819,11 +819,11 @@ auto perlin_terrain_generator::generate_chunk(
     }
 
     carve_caves_(writer, ctx, chunk_y, profile);
-    plant_chunk_(writer, *mdl, vec3i{ctx.cx * s, base_y, ctx.cz * s}, plants);
+    plant_chunk_(writer, mdl.read(), vec3i{ctx.cx * s, base_y, ctx.cz * s}, plants);
 
     writer.compact_pages();
 
-    auto cover = cover_of_(ctx, chunk_y, profile, *mdl, footing);
+    auto cover = cover_of_(ctx, chunk_y, profile, mdl.read(), footing);
     ctx.create_chunk(chunk_y) = {
         vec3i{ctx.cx, chunk_y, ctx.cz},
         std::make_shared<vw::asset::chunk_volume>(std::move(mdl), std::move(cover))

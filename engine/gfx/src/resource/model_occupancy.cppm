@@ -49,11 +49,11 @@ public:
     model_occupancy_buffer(model_occupancy_buffer&&)                         = delete;
     auto operator=(model_occupancy_buffer&&) -> model_occupancy_buffer&      = delete;
 
-    [[nodiscard]] auto acquire(const asset::model& voxels) -> instance_corners;
-    [[nodiscard]] auto refresh(const asset::model& voxels) -> instance_corners;
+    [[nodiscard]] auto acquire(const asset::model_resource& voxels) -> instance_corners;
+    [[nodiscard]] auto refresh(const asset::model_resource& voxels) -> instance_corners;
 
     // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
-    [[nodiscard]] auto keep_copy(const asset::model& voxels) -> instance_corners;
+    [[nodiscard]] auto keep_copy(const asset::model_resource& voxels) -> instance_corners;
     auto release(uint32 model_index) -> void;
 
     auto next_frame() -> void;
@@ -88,7 +88,7 @@ private:
     [[nodiscard]] static auto corners_of_(const volume& held) -> instance_corners;
     [[nodiscard]] auto take_range_(uint32 words) -> std::optional<uint32>;
     auto give_back_(const volume& held) -> void;
-    auto write_(const asset::model& voxels, const volume& held) -> void;
+    auto write_(const asset::model_resource& voxels, const volume& held) -> void;
 
     std::unique_ptr<buffer> words_;
     uint32* mapped_    = nullptr;

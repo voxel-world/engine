@@ -10,9 +10,17 @@ constexpr log::log_category lc_library{"model_library"};
 }  // namespace
 
 model_library::model_library(
-    model_registry& registry, const voxel_registry& voxel_types, std::filesystem::path root
+    model_registry& registry,
+    const voxel_registry& voxel_types,
+    std::filesystem::path root,
+    model_library_mode mode
 )
-    : registry_(&registry), voxel_types_(&voxel_types), root_(std::move(root)) {}
+    : registry_(&registry)
+    , voxel_types_(&voxel_types)
+    , root_(std::move(root))
+    , mode_(mode)
+    , store_(registry.get_identity_pool())
+    , scope_(std::move(store_.create_scope().value())) {}
 
 auto model_library::load(
     const asset_ref& ref
@@ -44,9 +52,7 @@ auto model_library::save(
     std::error_code ec;
     std::filesystem::create_directories(filepath.parent_path(), ec);
     if (ec) {
-        log::warn(
-            lc_library, "failed to create directory for '{}': {}", ref.str(), ec.message()
-        );
+        log::warn(lc_library, "failed to create directory for '{}': {}", ref.str(), ec.message());
         return std::unexpected(save_error::file_open_failed);
     }
 
@@ -60,6 +66,11 @@ auto model_library::adopt(
     if (ref.empty()) {
         return;
     }
+    if (mode_ != model_library_mode::editor_legacy) {
+        adopt_resource(ref, legacy_model_resource(volume));
+        loaded_[ref] = std::move(volume);
+        return;
+    }
     loaded_[ref] = std::move(volume);
 }
 
@@ -67,6 +78,14 @@ auto model_library::forget(
     const asset_ref& ref
 ) -> void {
     loaded_.erase(ref);
+    static_loaded_.erase(ref);
+}
+
+auto model_library::clear_resources() -> void {
+    loaded_.clear();
+    static_loaded_.clear();
+    scope_.reset();
+    scope_ = store_.create_scope().value();
 }
 
 auto model_library::find(
@@ -80,6 +99,103 @@ auto model_library::path_of(
     const asset_ref& ref
 ) const -> std::filesystem::path {
     return root_ / std::filesystem::path{ref.str()};
+}
+
+auto model_library::load_content(
+    const asset_ref& ref
+) -> std::expected<model_builder, load_error> {
+    if (ref.empty())
+        return std::unexpected(load_error::file_open_failed);
+    voxm_deserializer deserializer{*registry_, *voxel_types_};
+    auto content = deserializer.deserialize(path_of(ref));
+    if (!content)
+        return std::unexpected(content.error());
+    auto copied = copy_model_content(store_, (*content)->read_view());
+    if (!copied)
+        return std::unexpected(load_error::parse_error);
+    return std::move(*copied);
+}
+
+auto model_library::load_editable_resource(
+    const asset_ref& ref
+) -> std::expected<model_resource, load_error> {
+    auto result = load(ref);
+    if (!result)
+        return std::unexpected(result.error());
+    return model_resource{*result};
+}
+
+auto model_library::load_resource(
+    const asset_ref& ref
+) -> std::expected<model_resource, load_error> {
+    if (mode_ == model_library_mode::editor_legacy)
+        return load_editable_resource(ref);
+    return load_static_resource(ref);
+}
+
+auto model_library::load_static_resource(
+    const asset_ref& ref
+) -> std::expected<model_resource, load_error> {
+    if (const auto found = static_loaded_.find(ref); found != static_loaded_.end())
+        return found->second;
+    auto content = load_content(ref);
+    if (!content)
+        return std::unexpected(content.error());
+    auto id = store_.publish_static(std::move(*content), scope_);
+    if (!id)
+        return std::unexpected(load_error::parse_error);
+    auto resource = resource_from(store_, model_ref{*id});
+    if (!resource)
+        return std::unexpected(load_error::parse_error);
+    static_loaded_.insert_or_assign(ref, *resource);
+    return *resource;
+}
+
+auto model_library::save_resource(
+    const asset_ref& ref, const model_resource& volume
+) -> std::expected<void, save_error> {
+    if (!volume)
+        return std::unexpected(save_error::file_open_failed);
+    const auto filepath = path_of(ref);
+    std::error_code error;
+    std::filesystem::create_directories(filepath.parent_path(), error);
+    if (error)
+        return std::unexpected(save_error::file_open_failed);
+    voxm_serializer serializer{volume.read()};
+    return serializer.serialize(filepath);
+}
+
+auto model_library::adopt_resource(
+    const asset_ref& ref, model_resource volume
+) -> void {
+    if (ref.empty())
+        return;
+    if (mode_ == model_library_mode::editor_legacy) {
+        if (volume.managed())
+            throw std::logic_error{"editor adoption requires editable legacy content"};
+        adopt(ref, std::move(volume.target_));
+        return;
+    }
+    if (!volume) {
+        static_loaded_.erase(ref);
+        return;
+    }
+    auto content = copy_model_content(store_, volume.read());
+    if (!content)
+        throw std::logic_error{"invalid static model content"};
+    auto id = store_.publish_static(std::move(*content), scope_);
+    if (!id)
+        throw std::logic_error{"static model publication failed"};
+    static_loaded_.insert_or_assign(ref, resource_from(store_, model_ref{*id}).value());
+}
+
+auto model_library::find_resource(
+    const asset_ref& ref
+) const -> model_resource {
+    if (mode_ == model_library_mode::editor_legacy)
+        return model_resource{find(ref)};
+    const auto found = static_loaded_.find(ref);
+    return found == static_loaded_.end() ? model_resource{} : found->second;
 }
 
 }  // namespace vw::asset

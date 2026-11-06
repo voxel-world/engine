@@ -496,7 +496,7 @@ auto arena_app::show_interface_() -> void {
 
     auto& models = get_engine().get_renderer().showcase();
     for (const game::showcase_piece& piece : ui_pieces_) {
-        models.submit(*piece.model, piece.placement, piece.facing, piece.cell.low, piece.cell.high);
+        models.submit(piece.model, piece.placement, piece.facing, piece.cell.low, piece.cell.high);
     }
     ui_pieces_.clear();
 }

@@ -127,7 +127,7 @@ TEST_CASE("a model shatters into its surface voxels, each in its own colour", "[
 
     const auto crumble = *set.effects.find("crumble");
     const mat4f placed = math::translation_matrix({50.0F, 10.0F, 0.0F});
-    set.effects.shatter(crumble, *block, placed, {0.0F, 0.0F, 30.0F});
+    set.effects.shatter(crumble, block->read_view(), placed, {0.0F, 0.0F, 30.0F});
 
     constexpr uint32 surface = (4 * 4 * 4) - (2 * 2 * 2);
     REQUIRE(set.pool().stats().alive == surface + 5);
@@ -381,7 +381,7 @@ TEST_CASE("a stunning arrow leaves a trail of smoke and embers along its flight 
         const auto arrow = fight.assets.get_model("p_arrow", "root");
         REQUIRE(arrow != nullptr);
         static_cast<void>(fight.world.system<game::projectile_system>().launch({
-            .model = arrow, .position = {0.0F, 60.0F, 200.0F}, .velocity = {0.0F, 0.0F, 300.0F},
+            .model = asset::legacy_model_resource(arrow), .position = {0.0F, 60.0F, 200.0F}, .velocity = {0.0F, 0.0F, 300.0F},
             .owner = fight.hero, .weight = {.stun_seconds = stun_seconds},
         }));
         for (int32 tick = 0; tick < 12; ++tick) {
@@ -419,7 +419,7 @@ TEST_CASE("an arrow that breaks crumbles into voxels where it struck", "[game][v
     auto& shots = fight.world.system<game::projectile_system>();
     fight.pool().clear();
     const auto arrow = shots.launch({
-        .model = model, .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
+        .model = asset::legacy_model_resource(model), .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
     });
     std::size_t broken = 0;
     ecs::tick_event_cursor gone;
@@ -438,7 +438,7 @@ TEST_CASE("an arrow kept in a body falls out when the body dies instead of crumb
     REQUIRE(model != nullptr);
     auto& shots = fight.world.system<game::projectile_system>();
     const auto arrow = shots.launch({
-        .model = model, .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
+        .model = asset::legacy_model_resource(model), .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
         .leaves = 0U, .keep_in_body = 1.0F,
     });
     for (int32 tick = 0; tick < 30; ++tick) {
@@ -471,7 +471,7 @@ TEST_CASE("an arrow kept in a body falls out when the body dies instead of crumb
     CHECK_FALSE(fight.world.registry().alive(arrow));
 
     const auto late = shots.launch({
-        .model = model, .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
+        .model = asset::legacy_model_resource(model), .position = {0.0F, 14.0F, 0.0F}, .velocity = {300.0F, 0.0F, 0.0F}, .owner = fight.hero,
     });
     for (int32 tick = 0; tick < 30; ++tick) {
         fight.world.step();
@@ -487,7 +487,7 @@ TEST_CASE("a thin model still shatters into a visible handful, not into a couple
     const auto model = fight.assets.get_model("p_arrow", "root");
     REQUIRE(model != nullptr);
     auto& effects = fight.world.system<game::vfx_system>();
-    effects.shatter(*effects.find("death"), *model, math::identity_matrix(), {0.0F, 0.0F, 0.0F});
+    effects.shatter(*effects.find("death"), model->read_view(), math::identity_matrix(), {0.0F, 0.0F, 0.0F});
     CHECK(fight.pool().stats().alive >= 10);
 }
 

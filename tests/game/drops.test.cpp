@@ -1,6 +1,6 @@
 #include <catch2/catch_approx.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 import std;
 
@@ -128,9 +128,9 @@ struct yard {
         return found;
     }
 
-    [[nodiscard]] auto model_of(ecs::entity dropped) -> const asset::model* {
+    [[nodiscard]] auto model_of(ecs::entity dropped) -> asset::model_resource {
         const ecs::entity shown = world.get<game::dropped_component>(dropped).shown;
-        return world.get<ecs::model_component>(shown).model.get();
+        return world.get<ecs::model_component>(shown).resource;
     }
 };
 
@@ -1961,17 +1961,17 @@ TEST_CASE("a thing lies as its own model, and what has none as the loot bag", "[
     yard place;
     const auto helmet = place.ground().drop({0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     REQUIRE(helmet.is_valid());
-    CHECK(place.model_of(helmet) == place.assets.get_model("p_helmet_heavy_templar_1", "root").get());
+    CHECK(place.model_of(helmet) == place.assets.get_model_resource("p_helmet_heavy_templar_1", "root"));
 
     const auto sword = place.ground().drop({20.0F, 50.0F, 0.0F}, place.thing("sword_1"));
-    CHECK(place.model_of(sword) == place.assets.get_model("p_sword", "root").get());
+    CHECK(place.model_of(sword) == place.assets.get_model_resource("p_sword", "root"));
 
     const auto cloth = place.ground().drop({40.0F, 50.0F, 0.0F}, place.thing("cloth", 7));
     CHECK(place.world.get<game::dropped_component>(cloth).thing.count == 7);
-    CHECK(place.model_of(cloth) == place.assets.get_model("p_loot_bag", "root").get());
+    CHECK(place.model_of(cloth) == place.assets.get_model_resource("p_loot_bag", "root"));
 
     const auto sheaf = place.ground().drop({60.0F, 50.0F, 0.0F}, place.thing("arrows", 12));
-    CHECK(place.model_of(sheaf) == place.assets.get_model("p_arrow", "root").get());
+    CHECK(place.model_of(sheaf) == place.assets.get_model_resource("p_arrow", "root"));
 
     CHECK_FALSE(place.ground().drop({0.0F, 0.0F, 0.0F}, place.thing("cloth", 0)).is_valid());
 }
@@ -1997,7 +1997,7 @@ TEST_CASE("a dropped thing rests its model on the ground point and meets things,
         const ecs::entity shown = place.world.get<game::dropped_component>(dropped).shown;
         const auto& placed      = place.world.get<ecs::transform_component>(shown);
         const auto& model       = place.world.get<ecs::model_component>(shown);
-        const vec3i size        = model.model->size();
+        const vec3i size        = model.read().size();
         const mat4f whole       = ecs::model_matrix(ecs::world_matrix_of(place.world, shown), model);
         float32 lowest          = 1.0e9F;
         vec3f middle{0.0F, 0.0F, 0.0F};
@@ -2272,7 +2272,9 @@ TEST_CASE("a thing thrown onto a chest lies on its lid", "[game][drops]") {
 }
 
 // см. docs/architecture/items.md#сокеты-предметы-и-добыча
-TEST_CASE("a chest breaks when the ground under it is gone, spills what it held, and what lay on it falls", "[game][drops]") {
+TEST_CASE(
+    "a chest breaks when the ground under it is gone, spills what it held, and what lay on it "
+    "falls", "[game][drops]") {
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
     const vec3f ground = place.place_of(chest);
@@ -2299,6 +2301,52 @@ TEST_CASE("a chest breaks when the ground under it is gone, spills what it held,
 }
 
 // см. docs/architecture/physics.md#физика
+TEST_CASE("a known empty column change wakes a sleeping body above the zero chunk", "[game][drops][physics]") {
+    yard place;
+    auto& grid_system = place.world.system<ecs::world_grid_system>();
+    grid_system.set_grid(std::make_unique<ecs::world_grid>(place.world, 8));
+    auto& grid = *grid_system.grid();
+    auto model = place.world.resource<asset::model_registry>().create_unnamed(64, 64, 64);
+    for (int32 z = 0; z < 64; ++z) {
+        for (int32 x = 0; x < 64; ++x) {
+            model->set_voxel(x, 0, z, voxels::gray[8]);
+        }
+    }
+    static_cast<void>(grid.place_chunk({0, 2, 0}, std::make_shared<asset::chunk_volume>(std::move(model))));
+    grid.register_column({0, 0}, {2});
+    grid.register_column({1, 0}, {});
+    grid.register_column({2, 0}, {});
+    const auto thing = place.ground().drop({508.0F, 1080.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
+    place.world.edit<ecs::collider_component>(thing).set_body({16.0F, 8.0F, 16.0F}, {0.0F, 4.0F, 0.0F});
+    const auto tick = [&] {
+        place.world.step();
+        place.world.clear_changed();
+    };
+    for (int32 frame = 0; frame < 240; ++frame) {
+        tick();
+    }
+    REQUIRE(place.world.get<ecs::loose_body_state_component>(thing).asleep);
+    REQUIRE(place.world.get<ecs::transform_component>(thing).get_position().y > 1024.0F);
+    REQUIRE(grid.chunk_count() == 1);
+
+    grid.unload_column({2, 0});
+    grid.register_column({2, 0}, {});
+    tick();
+    CHECK(place.world.get<ecs::loose_body_state_component>(thing).asleep);
+
+    const uint64 before = grid.occupancy_serial();
+    grid.unload_column({1, 0});
+    grid.register_column({1, 0}, {});
+    const auto changes = grid.occupancy_changes_since(before);
+    REQUIRE(changes.has_value());
+    REQUIRE(changes->size() == 2);
+    REQUIRE(std::ranges::all_of(*changes, [](const ecs::occupancy_change& change) {
+        return change.whole_column;
+    }));
+    tick();
+    CHECK_FALSE(place.world.get<ecs::loose_body_state_component>(thing).asleep);
+}
+
 TEST_CASE("a thing asleep on the ground falls when the ground under it is dug", "[game][drops]") {
     field place;
     const auto thing = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
@@ -2439,7 +2487,7 @@ struct butts : field {
     auto loose_from(const vec3f& from, const vec3f& velocity, float32 keep_in_ground, float32 keep_in_body)
         -> ecs::entity {
         return world.system<game::projectile_system>().launch({
-            .model          = shaft,
+            .model          = asset::legacy_model_resource(shaft),
             .position       = from,
             .velocity       = velocity,
             .leaves         = world.resource<game::item_catalog>().arrow_kind(),

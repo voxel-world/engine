@@ -26,6 +26,10 @@ lod_probe_scene::lod_probe_scene(
     span_ = std::max(coarsest_, 1);
 }
 
+auto lod_probe_scene::default_camera() const -> camera_hint {
+    return framing_.value_or(camera_hint{});
+}
+
 auto lod_probe_scene::build_step_(
     int32 voxels_per_cell, float32 offset_x
 ) -> step {
@@ -63,7 +67,7 @@ auto lod_probe_scene::build_step_(
         for (const auto face : spatial::cube::faces) {
             const auto neighbor = volumes.find(coord + spatial::cube::normal_offset(face));
             if (neighbor != volumes.end()) {
-                volume->set_boundary_slice(face, neighbor->second->voxels());
+                volume->set_boundary_slice(face, neighbor->second->read_voxels());
             }
         }
     }
@@ -80,7 +84,7 @@ auto lod_probe_scene::build_step_(
                 .with<ecs::lod_component>()
                 .get_entity();
 
-        world.edit<ecs::model_component>(ent).set_model(volume->shared_voxels());
+        world.system<ecs::model_system>().bind(ent, volume->voxel_resource()).value();
 
         const auto side  = static_cast<float32>(cells_per_chunk * units_per_cell);
         const auto scale = static_cast<float32>(units_per_cell);
@@ -91,6 +95,23 @@ auto lod_probe_scene::build_step_(
              static_cast<float32>(coord.z) * side}
         );
         world.edit<ecs::transform_component>(ent).set_scale({scale, scale, scale});
+
+        const vec3f low{
+            static_cast<float32>(coord.x) * side + offset_x,
+            static_cast<float32>(coord.y) * side + lift,
+            static_cast<float32>(coord.z) * side
+        };
+        const vec3f high = low + vec3f{side, side, side};
+        bounds_low_      = {
+            std::min(bounds_low_.x, low.x),
+            std::min(bounds_low_.y, low.y),
+            std::min(bounds_low_.z, low.z)
+        };
+        bounds_high_ = {
+            std::max(bounds_high_.x, high.x),
+            std::max(bounds_high_.y, high.y),
+            std::max(bounds_high_.z, high.z)
+        };
 
         ++made.chunks;
     }
@@ -117,6 +138,16 @@ auto lod_probe_scene::place_() -> void {
         offset_x += reach * gap_of_spans;
     }
 
+    const vec3f half   = (bounds_high_ - bounds_low_) * 0.5F;
+    const vec3f center = (bounds_low_ + bounds_high_) * 0.5F;
+    framing_ =
+        frame_camera(center, half, stand().camera().get_fov(), stand().camera().get_aspect_ratio());
+    required_far_ = math::length(framing_->offset - center) + math::length(half);
+    auto& camera  = stand().camera();
+    camera.set_far(std::max(camera.get_far(), required_far_));
+    auto& fog         = stand().renderer().get_fog_settings();
+    fog.near_distance = std::max(fog.near_distance, required_far_);
+    fog.far_distance  = std::max(fog.far_distance, required_far_ * 1.1F);
     placed_ = true;
 
     for (const auto& one : steps_) {
@@ -160,8 +191,9 @@ auto lod_probe_scene::ui() -> void {
 auto lod_probe_scene::collect_report(
     gfx::report& out
 ) const -> void {
-    auto section = out.section("lod_probe");
+    auto& section = out.section("lod_probe");
     section.value("span_columns", static_cast<uint64>(span_));
+    section.value("framing_required_far", static_cast<float64>(required_far_));
 
     for (const auto& one : steps_) {
         const auto tag = std::format("step_{}", one.voxels_per_cell);

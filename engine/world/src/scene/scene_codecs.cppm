@@ -21,6 +21,7 @@ struct component_read {
     std::string_view node_name;
 
     std::span<const asset::vox_tag* const> tags;
+    model_instance_mode models = model_instance_mode::library_default;
 };
 
 struct component_write {
@@ -45,7 +46,9 @@ public:
     component_registry();
 
     template <typename T>
-    auto register_for(component_codec codec) -> void {
+    auto register_for(
+        component_codec codec
+    ) -> void {
         codec.component = component_id_of<T>();
         codecs_.push_back(std::move(codec));
     }
@@ -65,18 +68,30 @@ private:
 [[nodiscard]] auto default_components() -> component_registry&;
 
 auto apply_node_phase(
-    world& target, entity ent, const asset::vox_entity_data& data, asset::model_library& library,
-    const component_registry& codecs, apply_phase phase, std::span<const std::string> skip_tags = {}
+    world& target,
+    entity ent,
+    const asset::vox_entity_data& data,
+    asset::model_library& library,
+    const component_registry& codecs,
+    apply_phase phase,
+    std::span<const std::string> skip_tags = {},
+    model_instance_mode models             = model_instance_mode::library_default
 ) -> void;
 
 auto apply_node(
-    world& target, entity ent, const asset::vox_entity_data& data, asset::model_library& library,
-    const component_registry& codecs = default_components(),
-    std::span<const std::string> skip_tags = {}
+    world& target,
+    entity ent,
+    const asset::vox_entity_data& data,
+    asset::model_library& library,
+    const component_registry& codecs       = default_components(),
+    std::span<const std::string> skip_tags = {},
+    model_instance_mode models             = model_instance_mode::library_default
 ) -> void;
 
 auto extract_node(
-    world& source, entity ent, asset::vox_entity_data& out,
+    world& source,
+    entity ent,
+    asset::vox_entity_data& out,
     const component_registry& codecs = default_components()
 ) -> void;
 

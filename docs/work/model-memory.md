@@ -3,6 +3,17 @@
 Дата: 02.11.2026. Исходная задача — взять `uniform/dense` за основу и оценить
 рост памяти на данных текущей Arena до реализации нового хранения.
 
+Исторический отчёт до M1. Приведённая ниже проекция относится к старым
+binary/palette страницам и схеме JSON без версии. После перехода M1 тот же
+`--model-memory-report` выдавал schema 2 с фактическим U/D payload, directory,
+capacity и block memory. После M3A schema 3 отличает legacy pool/inline bytes
+от managed моделей: их содержимое включено в ECS census, но метаданные store
+и удержанные старые roots этим отчётом полностью не измеряются. Поле
+`census_legacy_model_inline_bytes` заменяет прежнее `census_model_inline_bytes`;
+`census_managed_models` показывает число managed ресурсов в census. Residual
+вычитается только из legacy pool. Прежних projected/delta полей больше нет. Свежий
+baseline и результаты перехода ведутся в [едином плане](../plans/model-storage-implementation.md#m0-уточнение-контрактов-перед-кодом).
+
 ## Результат
 
 Три повторных запуска после прогревочного дали одинаковый resident census.

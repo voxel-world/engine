@@ -8,7 +8,7 @@ import :serial.version;
 
 export namespace vw::asset {
 
-inline constexpr std::string_view voxm_file_version = "5.0";
+inline constexpr std::string_view voxm_file_version = "5.1";
 
 enum class voxm_encoding : uint8 { rle };
 
@@ -17,12 +17,13 @@ public:
     enum class error_type : uint8 { file_open_failed, write_failed };
 
     explicit voxm_serializer(const model& model);
+    explicit voxm_serializer(content_read_view model);
 
     auto serialize(const std::filesystem::path& filepath) -> std::expected<void, error_type>;
     auto serialize(std::ostream& output) -> void;
 
 private:
-    const model* model_;
+    content_read_view model_;
 };
 
 class voxm_deserializer final {
@@ -40,8 +41,10 @@ private:
     auto process_comment_(std::istringstream& iss) -> void;
     auto process_encoding_(std::istringstream& iss) -> void;
     auto process_size_(std::istringstream& iss) -> void;
+    auto process_units_(std::istringstream& iss) -> void;
     auto process_pivot_(std::istringstream& iss) -> void;
     auto process_run_(std::istringstream& iss) -> void;
+    auto process_state_run_(std::istringstream& iss) -> void;
 
     [[nodiscard]] auto ensure_model_() -> bool;
 
@@ -55,7 +58,8 @@ private:
 
     vec3i size_{};
     vec3f pivot_{};
-    bool has_size_     = false;
+    int32 units_   = 1;
+    bool has_size_ = false;
 };
 
 }  // namespace vw::asset

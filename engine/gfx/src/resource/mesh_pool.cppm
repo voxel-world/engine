@@ -10,40 +10,37 @@ import vulkan;
 
 export namespace vw::gfx {
 
-
 class vulkan_context;
 
 // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 struct mesh_generation_task {
-    std::unique_ptr<const vw::asset::model> voxels;
+    vw::asset::model_snapshot voxels;
     std::unique_ptr<const vw::asset::model_boundary> boundary;
     std::promise<mesh> promise;
     mesh_options opts;
 
     mesh_generation_task(
-        std::unique_ptr<const vw::asset::model> voxels,
+        vw::asset::model_snapshot voxels,
         std::unique_ptr<const vw::asset::model_boundary> boundary,
         mesh_options opts
     )
-        : voxels(std::move(voxels))
-        , boundary(std::move(boundary))
-        , opts(opts) {}
+        : voxels(std::move(voxels)), boundary(std::move(boundary)), opts(opts) {}
 };
 
 struct mesh_gen_stats {
-    uint64 chunks       = 0;
-    uint64 quads        = 0;
-    float32 total_ms    = 0.0f;
-    float32 mean_us     = 0.0f;
-    float32 p50_us      = 0.0f;
-    float32 p99_us      = 0.0f;
-    float32 max_us      = 0.0f;
-    uint32 queue_depth  = 0;
-    uint32 queue_peak   = 0;
-    uint32 held         = 0;
-    uint32 held_peak    = 0;
-    uint64 blind        = 0;
-    uint64 partial      = 0;
+    uint64 chunks      = 0;
+    uint64 quads       = 0;
+    float32 total_ms   = 0.0f;
+    float32 mean_us    = 0.0f;
+    float32 p50_us     = 0.0f;
+    float32 p99_us     = 0.0f;
+    float32 max_us     = 0.0f;
+    uint32 queue_depth = 0;
+    uint32 queue_peak  = 0;
+    uint32 held        = 0;
+    uint32 held_peak   = 0;
+    uint64 blind       = 0;
+    uint64 partial     = 0;
     std::array<uint64, spatial::cube::face_count> missing{};
 };
 
@@ -64,13 +61,14 @@ public:
         const vw::asset::model_identity& identity, int32 lod_step = 1
     ) const -> bool;
     auto request_mesh(
-        const std::shared_ptr<vw::asset::model>& model_ptr,
+        const vw::asset::model_resource& model_ptr,
         const std::shared_ptr<vw::asset::chunk_volume>& chunk_ptr,
         mesh_options opts = {}
     ) -> void;
     [[nodiscard]] auto get(const vw::asset::model_identity& identity, int32 lod_step = 1) const
         -> const mesh*;
     auto remove(const vw::asset::model_identity& identity) -> void;
+    auto invalidate_boundary(const vw::asset::model_identity& identity, uint64 revision) -> void;
     auto evict(const vw::asset::model_identity& identity, int32 lod_step = 1) -> void;
     auto process_completed(uint32 max_meshes) -> void;
     [[nodiscard]] auto get_pending_count() const -> uint32;
@@ -81,11 +79,12 @@ private:
     // см. docs/architecture/lod.md#lod
     struct mesh_slot {
         mesh_key key{};
-        bool live         = false;
-        uint32 generation = 0;
-        bool has_mesh     = false;
+        bool live                = false;
+        uint32 generation        = 0;
+        uint64 boundary_revision = 0;
+        bool has_mesh            = false;
         mesh data;
-        std::weak_ptr<vw::asset::model> model_ref;
+        vw::asset::weak_model_resource model_ref;
         std::weak_ptr<vw::asset::chunk_volume> chunk_ref;
         std::future<mesh> pending;
     };
@@ -114,14 +113,14 @@ private:
 
     vw::job_system* jobs_;
     std::vector<mesh_generation_storage> storage_;
-    std::size_t sweep_cursor_ = 0;
+    std::size_t sweep_cursor_                             = 0;
     static constexpr std::size_t sweep_slots_per_frame_   = 512;
     static constexpr std::size_t sweep_orphans_per_frame_ = 32;
 
     mutable std::mutex stats_mutex_;
     vw::latency_histogram gen_latency_;
-    uint64 gen_quads_ = 0;
-    uint64 blind_requests_ = 0;
+    uint64 gen_quads_        = 0;
+    uint64 blind_requests_   = 0;
     uint64 partial_requests_ = 0;
     std::array<uint64, spatial::cube::face_count> missing_faces_{};
     uint32 held_peak_ = 0;

@@ -84,6 +84,7 @@ def run(probe):
     tools = (reply or {}).get("result", {}).get("tools", [])
     names = [tool.get("name") for tool in tools]
     probe.check("tools/list has editor_state", "editor_state" in names, str(names))
+    probe.check("shared-volume fork is no longer exposed", "volume_fork" not in names, str(names))
     probe.check(
         "every tool has a description and an object schema",
         all(tool.get("description") and tool.get("inputSchema", {}).get("type") == "object" for tool in tools),
@@ -324,6 +325,8 @@ def run_node_scenario(probe):
     scratch = SCRATCH_PREFABS[0]
     ok, state = tool(probe, "editor_state")
     asset_root = pathlib.Path(state["asset_root"])
+    original_head_path = asset_root / "models" / "p_humanoid" / "m_head.voxm"
+    original_head_bytes = original_head_path.read_bytes()
     remove_scratch_assets(asset_root)
     tool(probe, "prefab_close", {"discard_unsaved": True})
 
@@ -536,9 +539,19 @@ def run_node_scenario(probe):
     ok, saved = tool(probe, "prefab_save")
     volumes = sorted(path.name for path in (asset_root / "models" / scratch).glob("*.voxm"))
     probe.check("prefab_save writes the prefab", ok and saved.get("unsaved") is False, str(saved))
-    probe.check("new volumes are written into the folder of the prefab", volumes == ["m_body.voxm", "m_hand.voxm"], str(volumes))
+    probe.check("new volumes are written into the folder of the prefab", volumes == ["m_body.voxm", "m_hand.voxm", "m_head.voxm"], str(volumes))
 
     in_memory = nodes_of(probe)
+    probe.check(
+        "saving an attached external volume gives this node a local reference",
+        in_memory.get("head", {}).get("volume", {}).get("ref") == f"models/{scratch}/m_head.voxm",
+        str(in_memory.get("head", {}).get("volume")),
+    )
+    probe.check(
+        "saving the document preserves its original external volume file",
+        original_head_path.read_bytes() == original_head_bytes,
+        str(original_head_path),
+    )
     ok, prefab = tool(probe, "prefab_get")
     probe.check("prefab_set_rig names the rig", ok and prefab.get("rig") == "smoke_rig", str(prefab.get("rig")))
 
@@ -690,14 +703,14 @@ def run_volume_scenario(probe):
     tool(probe, "prefab_save")
     ok, twin = tool(probe, "node_create", {"name": "twin", "parent": "root", "volume": {"ref": f"models/{scratch}/m_box.voxm"}})
     ok, shared = tool(probe, "volume_get", {"node": "box"})
-    probe.check("volume_get names the nodes that share the volume", ok and shared.get("shared_with") == ["twin"], str(shared.get("shared_with")))
+    probe.check("a repeated volume file creates an independent node", ok and "shared_with" not in shared, str(shared))
 
     tool(probe, "volume_write", {"node": "twin", "points": [{"voxel": "air", "at": [[0, 0, 0], [0, 0, 1], [1, 0, 0], [1, 0, 1]]}]})
     ok, of_box = tool(probe, "volume_get", {"node": "box"})
     ok, of_twin = tool(probe, "volume_get", {"node": "twin"})
     probe.check(
-        "a write through one node shows on the other",
-        of_box.get("voxel_count") == of_twin.get("voxel_count") and of_box.get("layers") == of_twin.get("layers") and of_box.get("voxel_count") < 11,
+        "a write through one node leaves the other unchanged",
+        of_box.get("voxel_count") == 11 and of_twin.get("voxel_count") < 11 and of_box.get("layers") != of_twin.get("layers"),
         f"{of_box.get('voxel_count')} {of_twin.get('voxel_count')}",
     )
 
@@ -707,9 +720,9 @@ def run_volume_scenario(probe):
     ok, renamed = tool(probe, "volume_rename", {"node": "box", "name": "crate"})
     models = asset_root / "models" / scratch
     probe.check(
-        "volume_rename moves the file and both nodes follow",
+        "volume_rename writes this node and preserves the original file",
         ok and renamed.get("ref") == f"models/{scratch}/crate.voxm" and (models / "crate.voxm").is_file()
-        and not (models / "m_box.voxm").exists() and renamed.get("shared_with") == ["twin"],
+        and (models / "m_box.voxm").exists() and "shared_with" not in renamed,
         str(renamed),
     )
 
@@ -1559,33 +1572,17 @@ def run_copy_scenario(probe):
     arm_ref = reopened["arm_r"]["volume"]["ref"]
     tool(probe, "node_create", {"name": "twin", "parent": "root", "volume": {"ref": arm_ref}})
     ok, shared = tool(probe, "volume_get", {"node": "twin"})
-    probe.check("a node made from a volume file shares the volume", ok and shared.get("shared_with") == ["arm_r"], str(shared.get("shared_with")))
-
-    ok, text = tool(probe, "volume_fork", {"node": "arm_l", "name": "arm_l_own"})
-    probe.check("volume_fork refuses a volume nobody shares", not ok and "held by this node alone" in text, str(text))
-    ok, text = tool(probe, "volume_fork", {"node": "twin", "name": "m_arm_r"})
-    probe.check("volume_fork refuses a file name in use", not ok and "already uses a volume named 'm_arm_r'" in text, str(text))
-    ok, text = tool(probe, "volume_fork", {"node": "twin", "name": "a/b"})
-    probe.check("volume_fork refuses a name with a separator", not ok and "cannot name a volume file" in text, str(text))
-
-    ok, forked = tool(probe, "volume_fork", {"node": "twin", "name": "twin_own"})
-    probe.check(
-        "volume_fork gives the node a copy under a file of its own",
-        ok and forked.get("ref", "").endswith(f"{scratch}/twin_own.voxm") and "shared_with" not in forked
-        and forked.get("voxel_count") == shared.get("voxel_count"),
-        str({k: v for k, v in forked.items() if k != "layers"}),
-    )
+    probe.check("a node made from a volume file owns its volume", ok and "shared_with" not in shared, str(shared))
     tool(probe, "volume_write", {"node": "twin", "boxes": [{"min": [1, 3, 1], "max": [1, 3, 1], "voxel": "green_6"}]})
     ok, original = tool(probe, "volume_get", {"node": "arm_r"})
-    probe.check("a write to the fork leaves the original alone", ok and original.get("voxel_count") == 1 and "shared_with" not in original, str(original.get("voxel_count")))
-
-    tool(probe, "undo")
+    probe.check("a write to the second instance leaves the original alone", ok and original.get("voxel_count") == 1, str(original.get("voxel_count")))
     tool(probe, "undo")
     ok, again = tool(probe, "volume_get", {"node": "twin"})
-    probe.check("undo makes the volume shared again", ok and again.get("shared_with") == ["arm_r"] and again.get("ref") == arm_ref, str({k: v for k, v in again.items() if k != "layers"}))
+    probe.check("undo restores the independent instance", ok and again.get("voxel_count") == 1 and "shared_with" not in again, str(again.get("voxel_count")))
     tool(probe, "redo")
     ok, saved = tool(probe, "prefab_save")
-    probe.check("saving writes the fork to its file", ok and (models / "twin_own.voxm").is_file(), str(saved))
+    ok, own = tool(probe, "volume_get", {"node": "twin"})
+    probe.check("saving gives a diverged instance a separate file", ok and own.get("ref") != arm_ref and own.get("voxel_count") == 2, str(own.get("ref")))
 
     ok, hidden = tool(probe, "view_hide", {"nodes": ["arm_l"]})
     probe.check(

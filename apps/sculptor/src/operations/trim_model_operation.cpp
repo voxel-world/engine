@@ -22,31 +22,29 @@ auto trim_model_operation::execute() -> void {
     auto& world     = engine_->get_world();
     auto& model_reg = world.resource<asset::model_registry>();
 
-    const auto& model_comp = world.get<ecs::model_component>(ent);
-    const auto model       = model_comp.model;
+    const auto model = world.system<ecs::model_system>().resource(ent);
     if (!model) {
         return;
     }
 
-    auto cut = asset::trimmed(*model, model_reg);
+    auto cut = asset::trimmed(model, model_reg);
     if (!cut) {
         return;
     }
 
-    previous_ = model;
-    replace_volume(*engine_, model, std::move(cut));
+    previous_ = capture_volume(*engine_, ent);
+    static_cast<void>(replace_volume(*engine_, ent, cut));
     state_->file.has_unsaved_changes = true;
 }
 
 auto trim_model_operation::undo() -> void {
-    if (!previous_) {
+    if (!previous_.valid()) {
         return;
     }
 
     const auto ent = state_->scene.name_to_entity[params_.name];
 
-    auto& world = engine_->get_world();
-    replace_volume(*engine_, world.get<ecs::model_component>(ent).model, previous_);
+    static_cast<void>(restore_volume(*engine_, ent, previous_));
     state_->file.has_unsaved_changes = true;
 }
 

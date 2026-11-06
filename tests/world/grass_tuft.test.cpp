@@ -19,7 +19,7 @@ struct tuft_facts {
     bool same_ramp = true;
 };
 
-auto facts_of(const asset::model& tuft, voxel look) -> tuft_facts {
+auto facts_of(asset::content_read_view tuft, voxel look) -> tuft_facts {
     tuft_facts facts;
     for (int32 y = 0; y < tuft.height(); ++y) {
         for (int32 z = 0; z < tuft.depth(); ++z) {
@@ -38,7 +38,7 @@ auto facts_of(const asset::model& tuft, voxel look) -> tuft_facts {
     return facts;
 }
 
-auto voxels_of(const asset::model& tuft) -> std::vector<uint8> {
+auto voxels_of(asset::content_read_view tuft) -> std::vector<uint8> {
     std::vector<uint8> out;
     for (int32 y = 0; y < tuft.height(); ++y) {
         for (int32 z = 0; z < tuft.depth(); ++z) {
@@ -57,11 +57,11 @@ TEST_CASE("every grass form stands on the ground and fits its cell", "[world][gr
 
     for (uint8 form = 1; form <= grass_form_count; ++form) {
         const auto tuft  = grow_grass_tuft(models, form, voxels::green[5]);
-        const auto facts = facts_of(*tuft, voxels::green[5]);
+        const auto facts = facts_of(tuft.read(), voxels::green[5]);
         INFO("form " << static_cast<int32>(form));
 
-        REQUIRE(tuft->width() == grass_tuft_footprint);
-        REQUIRE(tuft->depth() == grass_tuft_footprint);
+        REQUIRE(tuft.read().width() == grass_tuft_footprint);
+        REQUIRE(tuft.read().depth() == grass_tuft_footprint);
         REQUIRE(facts.rooted > 0);
         REQUIRE(facts.height >= grass_tuft_min_height);
         REQUIRE(facts.height <= grass_tuft_max_height);
@@ -72,10 +72,10 @@ TEST_CASE("every grass form stands on the ground and fits its cell", "[world][gr
 TEST_CASE("a grass form grows the same way every time", "[world][grass]") {
     asset::model_registry models;
 
-    REQUIRE(voxels_of(*grow_grass_tuft(models, 2, voxels::green[4])) ==
-            voxels_of(*grow_grass_tuft(models, 2, voxels::green[4])));
-    REQUIRE(voxels_of(*grow_grass_tuft(models, 1, voxels::green[4])) !=
-            voxels_of(*grow_grass_tuft(models, 2, voxels::green[4])));
+    REQUIRE(voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read()) ==
+            voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read()));
+    REQUIRE(voxels_of(grow_grass_tuft(models, 1, voxels::green[4]).read()) !=
+            voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read()));
 }
 
 TEST_CASE("grass forms grow taller class by class", "[world][grass]") {
@@ -87,7 +87,7 @@ TEST_CASE("grass forms grow taller class by class", "[world][grass]") {
         for (uint8 layout = 0; layout < grass_layouts; ++layout) {
             const uint8 form = grass_form_of(height_class, layout);
             REQUIRE(grass_height_class_of(form) == height_class);
-            tallest = std::max(tallest, facts_of(*grow_grass_tuft(models, form, voxels::green[5]), voxels::green[5]).height);
+            tallest = std::max(tallest, facts_of(grow_grass_tuft(models, form, voxels::green[5]).read(), voxels::green[5]).height);
         }
         INFO("class " << static_cast<int32>(height_class));
         REQUIRE(tallest > previous);
@@ -99,10 +99,10 @@ TEST_CASE("a tuft takes its shades from the ramp of the grass under it", "[world
     asset::model_registry models;
 
     const auto tuft = grow_grass_tuft(models, 2, voxels::amber[0]);
-    const auto facts = facts_of(*tuft, voxels::amber[0]);
+    const auto facts = facts_of(tuft.read(), voxels::amber[0]);
     REQUIRE(facts.filled > 0);
 
-    for (const uint8 v : voxels_of(*tuft)) {
+    for (const uint8 v : voxels_of(tuft.read())) {
         REQUIRE((v == 0 || voxels::amber.contains(voxel{v})));
     }
 }
@@ -125,10 +125,10 @@ TEST_CASE("every flower form stands on the ground with a crown of its own colour
             int32 rooted   = 0;
             int32 foreign  = 0;
             uint8 brightest = 0;
-            for (int32 y = 0; y < bed->height(); ++y) {
-                for (int32 z = 0; z < bed->depth(); ++z) {
-                    for (int32 x = 0; x < bed->width(); ++x) {
-                        const voxel v = bed->get_voxel(x, y, z);
+            for (int32 y = 0; y < bed.read().height(); ++y) {
+                for (int32 z = 0; z < bed.read().depth(); ++z) {
+                    for (int32 x = 0; x < bed.read().width(); ++x) {
+                        const voxel v = bed.read().get_voxel(x, y, z);
                         if (v.is_empty()) {
                             continue;
                         }

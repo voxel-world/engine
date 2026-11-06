@@ -27,8 +27,7 @@ constexpr std::string_view target_tag = "anim_target";
             continue;
         }
 
-        const std::vector<ecs::entity> children =
-            world.get<ecs::hierarchy_component>(ent).children;
+        const std::vector<ecs::entity> children = world.get<ecs::hierarchy_component>(ent).children;
         found.insert(found.end(), children.begin(), children.end());
     }
 
@@ -110,6 +109,7 @@ auto duplicate_entity_operation::execute() -> void {
             return;
         }
         const ecs::entity original = scene.name_to_entity.at(data.name);
+        remember_candidate(*engine_, *state_, original);
 
         copied_node node{
             .name      = renamed->second,
@@ -119,8 +119,8 @@ auto duplicate_entity_operation::execute() -> void {
         };
 
         if (world.has<ecs::model_component>(original)) {
-            if (const auto held = world.get<ecs::model_component>(original).model) {
-                node.volume = asset::reoriented(*held, turned, model_reg);
+            if (const auto held = world.system<ecs::model_system>().resource(original)) {
+                node.volume = asset::reoriented(held, turned, model_reg);
             }
         }
         if (world.has<ecs::socket_component>(original)) {
@@ -164,7 +164,7 @@ auto duplicate_entity_operation::execute() -> void {
     ecs::vox_deserializer deserializer{world, parser, *library_};
     auto made = deserializer.instantiate(copied, {});
 
-    auto& socket_sys    = world.system<ecs::socket_system>();
+    auto& socket_sys = world.system<ecs::socket_system>();
 
     for (const copied_node& node : planned) {
         const auto found = made.name_to_entity.find(node.name);
@@ -175,16 +175,24 @@ auto duplicate_entity_operation::execute() -> void {
 
         world.edit<ecs::transform_component>(ent) = node.placement;
         if (world.has<ecs::animation_target_component>(ent)) {
-            world.edit<ecs::animation_target_component>(ent).rest = 
-                node.placement
-            ;
+            world.edit<ecs::animation_target_component>(ent).rest = node.placement;
         }
 
-        if (node.volume != nullptr) {
+        if (const auto* slot = world.try_get<ecs::variant_slot_component>(ent); slot != nullptr &&
+            slot->selected < slot->candidates.size() &&
+            slot->candidates[slot->selected].extension() == ".vox") {
+            static_cast<void>(
+                select_document_variant(*engine_, *state_, *library_, ent, slot->selected)
+            );
+        }
+
+        if (node.volume) {
             if (!world.has<ecs::model_component>(ent)) {
                 world.modify(ent).with<ecs::model_component>();
             }
-            world.edit<ecs::model_component>(ent).set_model(node.volume, asset::asset_ref{});
+            static_cast<void>(
+                world.system<ecs::model_system>().assign_copy(ent, node.volume, asset::asset_ref{})
+            );
         }
 
         if (params_.mirror && world.has<ecs::collider_component>(ent)) {
@@ -198,6 +206,59 @@ auto duplicate_entity_operation::execute() -> void {
                 socket_sys.remove_socket(ent, point.name);
                 socket_sys.add_socket(ent, point.name, point.position, point.rotation, point.scale);
             }
+        }
+    }
+
+    const auto cached_count = state_->file.candidate_versions.size();
+    for (std::size_t at = 0; at < cached_count; ++at) {
+        const auto& cached  = state_->file.candidate_versions[at];
+        const auto original = scene.entity_to_name.find(cached.node);
+        if (original == scene.entity_to_name.end()) {
+            continue;
+        }
+        const auto renamed = params_.names.find(original->second);
+        if (renamed == params_.names.end()) {
+            continue;
+        }
+        const auto target = made.name_to_entity.find(renamed->second);
+        if (target == made.name_to_entity.end()) {
+            continue;
+        }
+        auto retained = cached.version.retain();
+        if (retained && params_.mirror) {
+            auto& models = world.system<ecs::model_system>();
+            auto built   = models.store().fork(cached.version);
+            if (!built) {
+                continue;
+            }
+            auto owner = models.store().create_dynamic(std::move(*built));
+            if (!owner) {
+                continue;
+            }
+            auto borrowed = asset::resource_from(models.store(), owner->reference());
+            if (!borrowed) {
+                continue;
+            }
+            const auto turned_volume = asset::reoriented(*borrowed, turned, model_reg);
+            if (!turned_volume) {
+                continue;
+            }
+            auto copied_content = asset::copy_model_content(models.store(), turned_volume.read());
+            if (!copied_content) {
+                continue;
+            }
+            auto transformed = models.store().create_dynamic(std::move(*copied_content));
+            if (!transformed) {
+                continue;
+            }
+            retained = models.store().acquire_read(transformed->reference());
+        }
+        if (retained) {
+            const auto source_ref = cached.source;
+            const auto aliases    = cached.aliases;
+            state_->file.candidate_versions.push_back(
+                {target->second, source_ref, std::move(*retained), aliases}
+            );
         }
     }
 
@@ -243,11 +304,11 @@ auto duplicate_entity_operation::undo() -> void {
         scene.name_to_entity.erase(found);
     }
 
-    for (const ecs::entity ent : doomed | std::views::reverse) {
-        if (world.registry().alive(ent)) {
-            world.destroy(ent);
-        }
-    }
+    std::erase_if(state_->file.candidate_versions, [&](const candidate_version& cached) {
+        return std::ranges::contains(doomed, cached.node);
+    });
+
+    destroy_editor_entities(world, doomed);
 
     made_names_.clear();
     scene.selected_name = selected_before_;

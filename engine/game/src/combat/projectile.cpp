@@ -30,12 +30,12 @@ auto facing_along(const vec3f& direction) -> quat {
 }
 
 auto tip_reach(const ecs::model_component& shape) -> float32 {
-    const auto& model = shape.model;
-    if (!model) {
+    const auto model = shape.read();
+    if (!model.valid()) {
         return 0.0f;
     }
-    const float32 unit = static_cast<float32>(model->world_units_per_voxel());
-    return (static_cast<float32>(model->size().z) - model->pivot().z) * unit;
+    const float32 unit = static_cast<float32>(model.world_units_per_voxel());
+    return (static_cast<float32>(model.size().z) - model.pivot().z) * unit;
 }
 
 }  // namespace
@@ -144,6 +144,10 @@ auto projectile_system::first_hit_(
 auto projectile_system::launch(
     const projectile_launch& shot
 ) -> ecs::entity {
+    if (shot.model.managed() &&
+        (!shot.model.valid() || shot.model.reference().kind == asset::model_kind::dynamic_instance)) {
+        return ecs::invalid_entity;
+    }
     const auto ent = world_->create()
         .with<ecs::hierarchy_component>()
         .with<ecs::transform_component>()
@@ -151,7 +155,10 @@ auto projectile_system::launch(
         .with<ecs::model_component>()
         .get_entity();
 
-    world_->edit<ecs::model_component>(ent).set_model(shot.model);
+    if (!world_->system<ecs::model_system>().bind(ent, shot.model)) {
+        world_->destroy(ent);
+        return ecs::invalid_entity;
+    }
     world_->edit<ecs::spatial_component>(ent).layer = world_->resource<game_layers>().projectile;
     world_->edit<ecs::transform_component>(ent).set_position(shot.position);
     world_->edit<ecs::transform_component>(ent).set_rotation(facing_along(shot.velocity));
@@ -327,13 +334,13 @@ auto projectile_system::break_(
 ) -> void {
     const auto& shown = world_->get<ecs::model_component>(ent);
     if (shown.has_model()) {
-        const projectile_broken gone{
-            .model     = shown.model,
+        projectile_broken gone{
+            .model     = shown.resource.snapshot(),
             .placement = world_->get<ecs::world_transform_component>(ent).local *
                 math::translation_matrix(-shown.get_pivot()),
             .velocity  = velocity,
         };
-        world_->post_tick_event(gone);
+        world_->post_tick_event(std::move(gone));
     }
     drop_(ent);
 }

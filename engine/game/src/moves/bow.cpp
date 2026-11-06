@@ -206,7 +206,7 @@ auto bow_moves_system::shoot_(
     };
 
     world_->system<projectile_system>().launch({
-        .model          = assets_->get_model(arrow_prefab, item_model_node),
+        .model          = assets_->get_model_resource(arrow_prefab, item_model_node),
         .position       = from,
         .velocity       = heading * tuning_.bow_full_arrow_speed,
         .owner          = fighter,
@@ -407,7 +407,7 @@ auto bow_moves_system::loose_(
         return;
     }
     projectiles.launch({
-        .model          = assets_->get_model(arrow_prefab, item_model_node),
+        .model          = assets_->get_model_resource(arrow_prefab, item_model_node),
         .position       = from,
         .velocity       = heading * speed,
         .owner          = fighter,

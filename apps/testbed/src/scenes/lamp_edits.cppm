@@ -17,11 +17,16 @@ public:
         return "lamp-edits";
     }
 
+    [[nodiscard]] auto default_camera() const -> camera_hint override;
+
+    auto on_world_ready() -> void override;
     auto tick(float32 delta_time) -> void override;
     auto collect_report(gfx::report& out) const -> void override;
     auto ui() -> void override;
 
 private:
+    std::optional<camera_hint> framing_;
+
     static constexpr int32 side    = 16;
     static constexpr int32 spacing = 4;
     static constexpr int32 cells   = side * side;

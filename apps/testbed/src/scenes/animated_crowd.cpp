@@ -21,6 +21,10 @@ animated_crowd_scene::animated_crowd_scene(
     , bones_{args.count("--bones", 0)}
     , blend_{args.count("--blend", 0)} {}
 
+auto animated_crowd_scene::default_camera() const -> camera_hint {
+    return framing_.value_or(camera_hint{});
+}
+
 auto animated_crowd_scene::on_world_ready() -> void {
     if (spawned_ || size_ == 0) {
         return;
@@ -179,19 +183,19 @@ auto animated_crowd_scene::spawn_bone_chain_(
 
 auto animated_crowd_scene::spawn_() -> void {
     auto& world    = stand().world();
-    auto& registry = world.resource<asset::model_registry>();
+    auto& model_system = world.system<ecs::model_system>();
 
-    std::array<std::shared_ptr<asset::model>, parts.size()> models;
+    std::array<asset::model_resource, parts.size()> models;
     for (std::size_t part = 0; part < parts.size(); ++part) {
-        if (registry.has(parts[part].model)) {
-            models[part] = registry.get(parts[part].model);
+        const auto earlier = std::span{parts}.first(part);
+        const auto shared = std::ranges::find(earlier, parts[part].model, &body_part::model);
+        if (shared != earlier.end()) {
+            models[part] = models[static_cast<std::size_t>(shared - earlier.begin())];
             continue;
         }
-
-        models[part] = registry.create(
-            parts[part].model, parts[part].size
-        );
-        models[part]->fill(parts[part].fill);
+        auto content = model_system.store().create_builder(parts[part].size).value();
+        content.fill(parts[part].fill).value();
+        models[part] = model_system.publish_static(std::move(content)).value();
     }
 
     clips_[0] = make_clip_(world, "crowd_wave", bone_swing);
@@ -207,6 +211,8 @@ auto animated_crowd_scene::spawn_() -> void {
     auto& anim_sys      = world.system<ecs::animation_system>();
 
     bodies_.reserve(size_);
+    float32 low_ground  = std::numeric_limits<float32>::max();
+    float32 high_ground = std::numeric_limits<float32>::lowest();
 
     for (uint32 i = 0; i < size_; ++i) {
         const auto col = static_cast<int32>(i) % side;
@@ -230,7 +236,10 @@ auto animated_crowd_scene::spawn_() -> void {
                               })
                               .get_entity();
 
-        world.edit<ecs::transform_component>(root).set_position({x, ground_at_(x, z) + drop_height, z});
+        const float32 ground = ground_at_(x, z);
+        low_ground           = std::min(low_ground, ground);
+        high_ground          = std::max(high_ground, ground);
+        world.edit<ecs::transform_component>(root).set_position({x, ground + drop_height, z});
         world.edit<ecs::collider_component>(root).set_body(collider_extents, {0.0f, collider_extents.y * 0.5f, 0.0f});
         world.edit<ecs::spatial_component>(root).layer = ecs::spatial_layer::character;
 
@@ -248,7 +257,7 @@ auto animated_crowd_scene::spawn_() -> void {
             transform rest;
             rest.set_position(parts[part].rest);
             world.edit<ecs::transform_component>(ent) = rest;
-            world.edit<ecs::model_component>(ent).set_model(models[part]);
+            world.system<ecs::model_system>().bind(ent, models[part]).value();
 
             auto& target = world.edit<ecs::animation_target_component>(ent);
             target.name = std::string{parts[part].target};
@@ -265,6 +274,16 @@ auto animated_crowd_scene::spawn_() -> void {
 
         bodies_.push_back(body{.ent = root, .home = {x, z}});
     }
+
+    const float32 half = -origin + spacing * 0.5F;
+    const float32 top  = high_ground + collider_extents.y + drop_height;
+    framing_           = frame_camera(
+        {0.0F, (low_ground + top) * 0.5F, 0.0F},
+        {half, (top - low_ground) * 0.5F, half},
+        stand().camera().get_fov(),
+        stand().camera().get_aspect_ratio(),
+        80.0F
+    );
 
     log::info(
         "animated-crowd: {} bodies of {} parts and {} chained bones each, dropped {} units onto "

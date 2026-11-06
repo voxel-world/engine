@@ -19,9 +19,12 @@ struct variant_fixture final {
     world w;
     voxel_registry voxel_types;
     asset::vox_parser_plain parser;
-    asset::model_library library{w.resource<asset::model_registry>(), voxel_types, "."};
+    asset::model_library library;
 
-    variant_fixture() {
+    explicit variant_fixture(
+        asset::model_library_mode mode = asset::model_library_mode::runtime_static
+    )
+        : library{w.resource<asset::model_registry>(), voxel_types, ".", mode} {
         auto& models = w.resource<asset::model_registry>();
 
         auto small = models.create_unnamed(vec3i{4, 4, 4});
@@ -33,10 +36,11 @@ struct variant_fixture final {
         library.adopt(big_ref, big);
     }
 
-    [[nodiscard]] auto instantiate(const asset::vox_prefab_data& prefab)
-        -> vox_deserializer::result {
+    [[nodiscard]] auto instantiate(
+        const asset::vox_prefab_data& prefab, const vox_deserializer::options& options = {}
+    ) -> vox_deserializer::result {
         vox_deserializer deserializer{w, parser, library};
-        auto res = deserializer.instantiate(prefab, {});
+        auto res = deserializer.instantiate(prefab, options);
         w.step();
         return res;
     }
@@ -69,7 +73,9 @@ auto make_prefab() -> asset::vox_prefab_data {
 
 }  // namespace
 
-TEST_CASE("a variant slot survives a round trip through the world", "[variant]") {
+TEST_CASE(
+    "a variant slot survives a round trip through the world", "[variant]"
+) {
     variant_fixture fx;
 
     const auto res  = fx.instantiate(make_prefab());
@@ -98,7 +104,9 @@ TEST_CASE("a variant slot survives a round trip through the world", "[variant]")
     REQUIRE(tag->prop("target") == "head");
 }
 
-TEST_CASE("switching a variant leaves the node and its subtree in place", "[variant]") {
+TEST_CASE(
+    "switching a variant leaves the node and its subtree in place", "[variant]"
+) {
     variant_fixture fx;
 
     const auto res    = fx.instantiate(make_prefab());
@@ -115,15 +123,13 @@ TEST_CASE("switching a variant leaves the node and its subtree in place", "[vari
     REQUIRE(fx.w.get<model_component>(head).size() == vec3i{8, 10, 8});
     REQUIRE(fx.w.get<variant_slot_component>(head).selected == 1);
 
-    REQUIRE(math::approx_equal(
-        world_matrix_of(fx.w, head), head_before
-    ));
-    REQUIRE(math::approx_equal(
-        world_matrix_of(fx.w, helmet), helmet_before
-    ));
+    REQUIRE(math::approx_equal(world_matrix_of(fx.w, head), head_before));
+    REQUIRE(math::approx_equal(world_matrix_of(fx.w, helmet), helmet_before));
 }
 
-TEST_CASE("the selection follows its candidate, not its number", "[variant]") {
+TEST_CASE(
+    "the selection follows its candidate, not its number", "[variant]"
+) {
     variant_fixture fx;
 
     const auto res  = fx.instantiate(make_prefab());
@@ -139,7 +145,9 @@ TEST_CASE("the selection follows its candidate, not its number", "[variant]") {
     REQUIRE(fx.w.get<variant_slot_component>(head).selected_ref() == big_ref);
 }
 
-TEST_CASE("dropping the chosen candidate is reported", "[variant]") {
+TEST_CASE(
+    "dropping the chosen candidate is reported", "[variant]"
+) {
     variant_fixture fx;
 
     const auto res  = fx.instantiate(make_prefab());
@@ -155,7 +163,9 @@ TEST_CASE("dropping the chosen candidate is reported", "[variant]") {
     REQUIRE(fx.w.get<variant_slot_component>(head).selected_ref() == small_ref);
 }
 
-TEST_CASE("a candidate outside the list is refused", "[variant]") {
+TEST_CASE(
+    "a candidate outside the list is refused", "[variant]"
+) {
     variant_fixture fx;
 
     const auto res  = fx.instantiate(make_prefab());
@@ -167,7 +177,9 @@ TEST_CASE("a candidate outside the list is refused", "[variant]") {
     REQUIRE(result.error() == variant_error::out_of_range);
 }
 
-TEST_CASE("a subtree candidate is not a volume swap", "[variant]") {
+TEST_CASE(
+    "a subtree candidate is not a volume swap", "[variant]"
+) {
     variant_fixture fx;
 
     auto prefab = make_prefab();
@@ -180,4 +192,107 @@ TEST_CASE("a subtree candidate is not a volume swap", "[variant]") {
 
     REQUIRE_FALSE(result.has_value());
     REQUIRE(result.error() == variant_error::unsupported_kind);
+}
+
+TEST_CASE(
+    "runtime prefab loads share static refs and variant bindings serialize asset paths",
+    "[variant][model_runtime]"
+) {
+    variant_fixture fx;
+    const auto first       = fx.instantiate(make_prefab());
+    const auto second      = fx.instantiate(make_prefab());
+    const auto first_head  = first.name_to_entity.at("head");
+    const auto second_head = second.name_to_entity.at("head");
+    const auto& initial    = fx.w.get<model_component>(first_head);
+    REQUIRE(initial.resource.managed());
+    REQUIRE(initial.reference().kind == asset::model_kind::static_asset);
+    REQUIRE(initial.reference() == fx.w.get<model_component>(second_head).reference());
+    const auto shared = initial.reference();
+    REQUIRE(fx.w.system<variant_system>().apply(first_head, fx.library, 1));
+    REQUIRE(fx.w.get<model_component>(first_head).reference() != shared);
+    REQUIRE(fx.w.get<model_component>(second_head).reference() == shared);
+    asset::vox_writer_plain writer;
+    vox_serializer serializer{fx.w, writer, first_head, {.entity_names = first.entity_to_name}};
+    const auto prefab = serializer.extract();
+    const auto found =
+        std::ranges::find(prefab.entities, std::string{"head"}, &asset::vox_entity_data::name);
+    REQUIRE(found != prefab.entities.end());
+    const auto* model = found->find("model");
+    REQUIRE(model != nullptr);
+    REQUIRE(model->value == big_ref.str());
+    REQUIRE(model->props.empty());
+}
+
+TEST_CASE(
+    "document prefab instances and variants receive independent editable volumes",
+    "[variant][model_document]"
+) {
+    variant_fixture fx{asset::model_library_mode::editor_document};
+    auto prefab = make_prefab();
+    prefab.entities.back().add("model", small_ref.str());
+    const auto first    = fx.instantiate(prefab);
+    const auto second   = fx.instantiate(prefab);
+    const auto head     = first.name_to_entity.at("head");
+    const auto helmet   = first.name_to_entity.at("helmet");
+    const auto other    = second.name_to_entity.at("head");
+    auto& models        = fx.w.system<model_system>();
+    const auto original = models.reference(head);
+    REQUIRE(original.kind == asset::model_kind::dynamic_instance);
+    REQUIRE(original != models.reference(helmet));
+    REQUIRE(original != models.reference(other));
+    REQUIRE(models.edit(head, [](auto& edit) {
+        edit.set_voxel(0, 0, 0, voxel{9});
+        edit.set_state(0, 0, 0, voxel_state{7});
+    }));
+    REQUIRE(models.read(helmet).get_voxel(0, 0, 0).is_empty());
+    REQUIRE(models.read(other).get_voxel(0, 0, 0).is_empty());
+    REQUIRE(fx.library.find_resource(small_ref).read().get_voxel(0, 0, 0).is_empty());
+    auto retained = models.capture(head);
+    REQUIRE(retained);
+    REQUIRE(fx.w.system<variant_system>().apply(head, fx.library, 1));
+    REQUIRE(models.reference(head) != original);
+    REQUIRE(models.reference(head).kind == asset::model_kind::dynamic_instance);
+    REQUIRE(models.read(head).size() == vec3i{8, 10, 8});
+    REQUIRE(retained->view().get_state(0, 0, 0) == voxel_state{7});
+    REQUIRE(models.restore(head, *retained, small_ref));
+    REQUIRE(models.read(head).size() == vec3i{4, 4, 4});
+    asset::vox_writer_plain writer;
+    vox_serializer serializer{fx.w, writer, head, {.entity_names = first.entity_to_name}};
+    const auto saved = serializer.extract();
+    REQUIRE(saved.entities.front().find("model")->value == small_ref.str());
+    REQUIRE(saved.entities.front().find("model")->props.empty());
+}
+
+TEST_CASE(
+    "document previews explicitly share static models while editable overrides remain independent",
+    "[variant][model_document]"
+) {
+    variant_fixture fx{asset::model_library_mode::editor_document};
+    const auto first =
+        fx.instantiate(make_prefab(), {.models = model_instance_mode::static_instance});
+    const auto second =
+        fx.instantiate(make_prefab(), {.models = model_instance_mode::static_instance});
+    const auto editable =
+        fx.instantiate(make_prefab(), {.models = model_instance_mode::editable_instance});
+    const auto first_head    = first.name_to_entity.at("head");
+    const auto second_head   = second.name_to_entity.at("head");
+    const auto editable_head = editable.name_to_entity.at("head");
+    auto& models             = fx.w.system<model_system>();
+    REQUIRE(models.reference(first_head).kind == asset::model_kind::static_asset);
+    REQUIRE(models.reference(first_head) == models.reference(second_head));
+    REQUIRE(models.reference(editable_head).kind == asset::model_kind::dynamic_instance);
+    REQUIRE(
+        models.edit(first_head, [](auto& edit) { edit.fill(voxel{9}); }).error() ==
+        asset::model_error::immutable_model
+    );
+    REQUIRE(fx.w.system<variant_system>().apply(
+        first_head, fx.library, 1, model_instance_mode::static_instance
+    ));
+    REQUIRE(models.reference(first_head).kind == asset::model_kind::static_asset);
+    REQUIRE(models.read(second_head).size() == vec3i{4, 4, 4});
+    REQUIRE(models.read(editable_head).size() == vec3i{4, 4, 4});
+    auto old_static = fx.library.find_resource(small_ref);
+    fx.library.clear_resources();
+    REQUIRE_FALSE(old_static.valid());
+    REQUIRE(models.resource(editable_head).valid());
 }

@@ -47,7 +47,9 @@ public:
     using engine_type = gfx::engine;
 
     add_candidate_modal(
-        engine_type& eng, app_state& st, operation_manager& op_manager,
+        engine_type& eng,
+        app_state& st,
+        operation_manager& op_manager,
         asset::model_library& library
     );
 
@@ -88,7 +90,7 @@ private:
     app_state* state_;
     operation_manager* op_manager_;
 
-    bool need_open_                  = false;
+    bool need_open_                   = false;
     bool need_overwrite_confirmation_ = false;
     bool has_overwrite_confirmation_  = false;
     std::string name_;
@@ -142,7 +144,7 @@ private:
     std::string name_;
     std::string error_;
 
-    bool need_open_                  = false;
+    bool need_open_                   = false;
     bool need_overwrite_confirmation_ = false;
     bool has_overwrite_confirmation_  = false;
 };
@@ -190,8 +192,12 @@ enum class panel_slot : uint8 {
 };
 
 auto begin_panel(
-    app_state& state, panel_slot slot, std::string_view title, bool* open = nullptr,
-    bool title_bar = true, float32 fixed_width = 0.f
+    app_state& state,
+    panel_slot slot,
+    std::string_view title,
+    bool* open          = nullptr,
+    bool title_bar      = true,
+    float32 fixed_width = 0.f
 ) -> void;
 
 auto end_panel(app_state& state, panel_slot slot) -> void;
@@ -244,7 +250,9 @@ public:
     using engine_type = gfx::engine;
 
     create_entity_modal(
-        engine_type& eng, app_state& state, operation_manager& op_manager,
+        engine_type& eng,
+        app_state& state,
+        operation_manager& op_manager,
         asset::model_library& library
     );
 
@@ -315,13 +323,13 @@ private:
 
     bool need_open_ = false;
     std::string track_name_;
-    int property_index_     = 0;
-    float32 time_           = 0.f;
-    vec3f value_vec3f_      = {};
-    vec3f value_euler_deg_  = {};
-    int interp_index_       = 0;
-    float32 tangent_in_     = 0.f;
-    float32 tangent_out_    = 1.f;
+    int property_index_    = 0;
+    float32 time_          = 0.f;
+    vec3f value_vec3f_     = {};
+    vec3f value_euler_deg_ = {};
+    int interp_index_      = 0;
+    float32 tangent_in_    = 0.f;
+    float32 tangent_out_   = 1.f;
     std::string error_;
 };
 
@@ -334,7 +342,9 @@ public:
     using engine_type = gfx::engine;
 
     delete_entity_modal(
-        engine_type& eng, app_state& state, operation_manager& op_manager,
+        engine_type& eng,
+        app_state& state,
+        operation_manager& op_manager,
         asset::model_library& library
     );
 
@@ -444,7 +454,9 @@ public:
     component_drawer_registry();
 
     template <typename T>
-    auto register_for(component_drawer drawer) -> void {
+    auto register_for(
+        component_drawer drawer
+    ) -> void {
         drawer.component = ecs::component_id_of<T>();
         drawers_.push_back(std::move(drawer));
     }
@@ -468,7 +480,9 @@ public:
     using engine_type = gfx::engine;
 
     edit_components_modal(
-        engine_type& eng, app_state& st, operation_manager& op_manager,
+        engine_type& eng,
+        app_state& st,
+        operation_manager& op_manager,
         asset::model_library& library
     );
 
@@ -501,7 +515,9 @@ public:
     using engine_type = gfx::engine;
 
     entity_properties_panel(
-        engine_type& eng, app_state& st, operation_manager& op_manager,
+        engine_type& eng,
+        app_state& st,
+        operation_manager& op_manager,
         asset::model_library& library
     );
 
@@ -528,7 +544,9 @@ public:
     using engine_type = gfx::engine;
 
     entity_tree_panel(
-        engine_type& eng, app_state& st, operation_manager& op_manager,
+        engine_type& eng,
+        app_state& st,
+        operation_manager& op_manager,
         asset::model_library& library
     );
 
@@ -550,7 +568,8 @@ private:
     auto select_(const std::string& name) const -> void;
 
     auto render_entity_node(
-        const std::string& name, const std::unordered_set<ecs::entity>& preview_entities,
+        const std::string& name,
+        const std::unordered_set<ecs::entity>& preview_entities,
         bool parent_hidden
     ) -> void;
 
@@ -582,8 +601,8 @@ private:
     operation_manager* op_manager_;
     keyframe_service* keyframe_service_;
 
-    bool dragging_                = false;
-    uint32 dragged_keyframe_id_   = asset::invalid_keyframe_id;
+    bool dragging_              = false;
+    uint32 dragged_keyframe_id_ = asset::invalid_keyframe_id;
     keyframe_value keyframe_before_drag_;
 };
 
@@ -596,8 +615,12 @@ public:
     using engine_type = gfx::engine;
 
     menu_bar(
-        engine_type& eng, app_state& state, operation_manager& op_manager,
-        file_service& file_svc, clipboard_service& clipboard_svc, view_service& view_svc
+        engine_type& eng,
+        app_state& state,
+        operation_manager& op_manager,
+        file_service& file_svc,
+        clipboard_service& clipboard_svc,
+        view_service& view_svc
     );
 
     auto render(float delta_time) const -> void;
@@ -718,6 +741,7 @@ private:
     file_service* file_service_;
 
     asset::asset_ref source_;
+    std::string node_name_;
     std::string stem_;
     std::string error_;
 
@@ -874,8 +898,13 @@ class timeline_panel final {
 public:
     using engine_type = gfx::engine;
 
-    timeline_panel(engine_type& eng, app_state& st, operation_manager& op_manager,
-                   clip_service& clip_svc, keyframe_service& kf_svc);
+    timeline_panel(
+        engine_type& eng,
+        app_state& st,
+        operation_manager& op_manager,
+        clip_service& clip_svc,
+        keyframe_service& kf_svc
+    );
 
     auto render(float delta_time) -> void;
 
@@ -895,21 +924,16 @@ private:
     auto render_close_confirm_popup_() const -> void;
     auto render_tracks() -> void;
     auto render_track_row(
-        const row& entry,
-        float track_area_width,
-        float clip_duration,
-        float scroll_offset
+        const row& entry, float track_area_width, float clip_duration, float scroll_offset
     ) -> void;
     auto render_target_row_(const row& entry, float track_area_width) -> void;
 
     auto update_key_drag_(float clip_duration) -> void;
     auto render_time_ruler(
-        vec2f ruler_start,
-        float ruler_width,
-        float track_area_width,
-        float clip_duration
+        vec2f ruler_start, float ruler_width, float track_area_width, float clip_duration
     ) const -> void;
-    auto render_scrollbar(float usable_track_width, float track_area_width, float max_scroll) -> void;
+    auto render_scrollbar(float usable_track_width, float track_area_width, float max_scroll)
+        -> void;
     auto render_track_context_menu(const std::string& target) -> void;
     auto render_expanded_channels(
         const asset::animation_track& track,
@@ -938,7 +962,9 @@ private:
     auto render_keyframe_context_menu_() -> void;
 
     auto render_event_row_(
-        const asset::animation_clip& clip, float track_area_width, float clip_duration,
+        const asset::animation_clip& clip,
+        float track_area_width,
+        float clip_duration,
         float scroll_offset
     ) -> void;
     auto render_event_problems_(const asset::animation_clip& clip) const -> void;
@@ -948,13 +974,15 @@ private:
     auto open_event_editor_(std::optional<std::size_t> index, const asset::animation_event& event)
         -> void;
     auto apply_events_(
-        const asset::animation_clip& clip, std::vector<asset::animation_event> events,
+        const asset::animation_clip& clip,
+        std::vector<asset::animation_event> events,
         const asset::animation_event& to_select
     ) -> clip_service::outcome;
 
     auto render_playback_controls(const std::shared_ptr<asset::animation_clip>& clip) -> void;
     auto render_clip_blend_controls_() const -> void;
-    auto handle_play(ecs::entity root, const std::shared_ptr<asset::animation_clip>& clip) const -> void;
+    auto handle_play(ecs::entity root, const std::shared_ptr<asset::animation_clip>& clip) const
+        -> void;
     auto handle_pause(ecs::entity root) const -> void;
     auto handle_stop(ecs::entity root) const -> void;
     auto try_get_root_entity() const -> std::optional<ecs::entity>;
@@ -984,26 +1012,26 @@ private:
     float scrollbar_drag_start_   = 0.f;
     float scrollbar_scroll_start_ = 0.f;
 
-    float prev_cursor_time_     = -1.f;
-    bool keyframe_clicked_      = false;
-    bool need_keyframe_menu_    = false;
+    float prev_cursor_time_  = -1.f;
+    bool keyframe_clicked_   = false;
+    bool need_keyframe_menu_ = false;
 
     float32 track_area_screen_x_ = 0.f;
     float32 track_area_width_    = 0.f;
 
-    bool key_drag_        = false;
-    bool key_drag_moved_  = false;
-    uint32 drag_key_id_   = asset::invalid_keyframe_id;
+    bool key_drag_         = false;
+    bool key_drag_moved_   = false;
+    uint32 drag_key_id_    = asset::invalid_keyframe_id;
     float32 drag_key_time_ = 0.f;
     std::string drag_key_track_;
 
     std::optional<std::size_t> selected_event_;
-    bool event_drag_             = false;
-    bool event_drag_moved_       = false;
-    std::size_t drag_event_      = 0;
-    float32 drag_event_time_     = 0.f;
-    bool need_event_menu_        = false;
-    bool need_event_editor_      = false;
+    bool event_drag_         = false;
+    bool event_drag_moved_   = false;
+    std::size_t drag_event_  = 0;
+    float32 drag_event_time_ = 0.f;
+    bool need_event_menu_    = false;
+    bool need_event_editor_  = false;
     std::optional<std::size_t> edited_event_;
     asset::animation_event event_draft_;
     std::string event_draft_error_;
@@ -1139,9 +1167,8 @@ private:
     auto render_state_(std::size_t index) -> void;
     auto render_rules_(std::vector<asset::animation_fsm::transition_rule>& rules, const char* id)
         -> void;
-    auto render_rule_(
-        std::vector<asset::animation_fsm::transition_rule>& rules, std::size_t index
-    ) -> void;
+    auto render_rule_(std::vector<asset::animation_fsm::transition_rule>& rules, std::size_t index)
+        -> void;
     auto render_incoming_(const std::string& state_name) -> void;
 
     auto state_combo_(const char* label, std::string& target) -> bool;

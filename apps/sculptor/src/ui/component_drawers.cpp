@@ -126,7 +126,7 @@ auto register_model(component_drawer_registry& drawers) -> void {
             }
         }
 
-        const auto model_size = model_comp.size();
+        const auto model_size = model_comp.read().size();
         field_label("Size");
         ImGui::TextDisabled("%dx%dx%d", model_size.x, model_size.y, model_size.z);
 
@@ -141,7 +141,7 @@ auto register_model(component_drawer_registry& drawers) -> void {
             ImGui::TextDisabled("%dx%dx%d", occupied.x, occupied.y, occupied.z);
         }
 
-        vec3f pivot = model_comp.get_pivot();
+        vec3f pivot = model_comp.read().pivot();
         if (!in.state.ctx.allows_volume_edit()) {
             field_label("Pivot");
             ImGui::TextDisabled("%.1f %.1f %.1f", pivot.x, pivot.y, pivot.z);
@@ -160,7 +160,7 @@ auto register_model(component_drawer_registry& drawers) -> void {
     };
 
     drawer.summary = [](const component_drawer_context& in) {
-        const auto size = in.engine.get_world().get<ecs::model_component>(in.ent).size();
+        const auto size = in.engine.get_world().system<ecs::model_system>().read(in.ent).size();
         return std::format("{}x{}x{}", size.x, size.y, size.z);
     };
 

@@ -55,7 +55,8 @@ auto rename_model_modal::open_(
         return;
     }
 
-    source_ = world.get<ecs::model_component>(it->second).source;
+    node_name_ = node_name;
+    source_    = world.get<ecs::model_component>(it->second).source;
     if (source_.empty()) {
         return;
     }
@@ -120,7 +121,7 @@ auto rename_model_modal::rename_() -> bool {
         stem.remove_suffix(source_.extension().size());
     }
 
-    const auto renamed = file_service_->rename_model(source_, stem, has_overwrite_confirmation_);
+    const auto renamed = file_service_->rename_model(node_name_, stem, has_overwrite_confirmation_);
     if (renamed.has_value()) {
         return true;
     }
@@ -133,8 +134,12 @@ auto rename_model_modal::rename_() -> bool {
         case rename_model_error::name_in_use:
             error_ = "Another model of this prefab already has this name.";
             break;
-        case rename_model_error::file_exists: need_overwrite_confirmation_ = true; break;
-        case rename_model_error::write_failed: error_ = "Failed to rename model."; break;
+        case rename_model_error::file_exists:
+            need_overwrite_confirmation_ = true;
+            break;
+        case rename_model_error::write_failed:
+            error_ = "Failed to rename model.";
+            break;
     }
 
     return false;

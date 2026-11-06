@@ -29,6 +29,57 @@ public:
     auto settle_edits() -> void;
     auto refresh_bounds() -> void;
 
+    [[nodiscard]] auto read(entity ent) const -> asset::content_read_view;
+    [[nodiscard]] auto resource(entity ent) const -> asset::model_resource;
+    [[nodiscard]] auto store() -> asset::model_store& {
+        return store_;
+    }
+    auto publish_static(asset::model_builder&& builder)
+        -> std::expected<asset::model_resource, asset::model_error>;
+    auto bind(entity ent, asset::model_resource resource)
+        -> std::expected<void, asset::model_error>;
+    auto bind(entity ent, asset::model_resource resource, const asset::asset_ref& source)
+        -> std::expected<void, asset::model_error>;
+    auto assign_static(
+        entity ent, asset::model_resource resource, const asset::asset_ref& source = {}
+    ) -> std::expected<void, asset::model_error>;
+    auto adopt(
+        entity ent,
+        asset::model_store& store,
+        asset::dynamic_model_owner&& owner,
+        const asset::asset_ref& source = {}
+    ) -> std::expected<void, asset::model_error>;
+    [[nodiscard]] auto reference(entity ent) const -> asset::model_ref;
+    [[nodiscard]] auto capture(entity ent) const
+        -> std::expected<asset::model_read_lease, asset::model_error>;
+    auto assign_copy(
+        entity ent, const asset::model_resource& resource, const asset::asset_ref& source = {}
+    ) -> std::expected<void, asset::model_error>;
+    auto replace_content(entity ent, asset::content_read_view content)
+        -> std::expected<void, asset::model_error>;
+    auto restore(entity ent, const asset::model_read_lease& version)
+        -> std::expected<void, asset::model_error>;
+    auto restore(entity ent, const asset::model_read_lease& version, const asset::asset_ref& source)
+        -> std::expected<void, asset::model_error>;
+    auto remove(entity ent) -> void;
+    auto begin_transaction_edit(entity ent)
+        -> std::expected<asset::model_edit_session, asset::model_error>;
+    template <typename F>
+    auto edit(
+        entity ent, F&& operation
+    ) -> std::expected<void, asset::model_error> {
+        auto access = begin_edit_(ent);
+        if (!access) {
+            return std::unexpected(access.error());
+        }
+        std::invoke(std::forward<F>(operation), *access);
+        const auto committed = access->commit();
+        if (!committed) {
+            return std::unexpected(committed.error());
+        }
+        return {};
+    }
+
     auto flash(entity e, voxel color, float32 strength) -> void;
     auto update(float32 dt) -> void;
 
@@ -47,9 +98,17 @@ public:
     auto on_remove(entity e) -> void;
 
 private:
+    friend struct world_edit_storage;
+    auto adopt_(
+        entity ent,
+        asset::model_store& store,
+        asset::dynamic_model_owner&& owner,
+        const asset::asset_ref& source,
+        bool mark_edit
+    ) -> std::expected<void, asset::model_error>;
     struct seen_model final {
         entity ent;
-        const asset::model* model = nullptr;
+        uint64 key = 0;
         asset::model_identity identity;
         vec3f pivot{0.0F, 0.0F, 0.0F};
         vec3i size{};
@@ -58,28 +117,51 @@ private:
 
     struct model_user final {
         entity ent;
-        const asset::model* model = nullptr;
-        uint32 bucket             = asset::model_identity::invalid_index;
-        uint32 slot               = 0;
+        uint64 key    = 0;
+        uint32 bucket = asset::model_identity::invalid_index;
+        uint32 slot   = 0;
     };
 
     struct model_users final {
-        const asset::model* model = nullptr;
+        uint64 key = 0;
         std::vector<entity> entities;
         uint32 invalidation_stamp = 0;
     };
 
+    struct owned_model final {
+        entity ent;
+        asset::model_store* store = nullptr;
+        asset::dynamic_model_owner owner;
+    };
+
+    auto begin_edit_(entity ent) -> std::expected<asset::model_edit_access, asset::model_error>;
+    auto replace_(entity ent, asset::model_resource resource)
+        -> std::expected<void, asset::model_error>;
+    auto release_owner_(entity ent) -> void;
+    auto owner_(entity ent) -> owned_model*;
+    auto owner_(entity ent) const -> const owned_model*;
+    auto validate_replacement_(entity ent) const -> std::expected<void, asset::model_error>;
+    auto publish_content_(
+        entity ent,
+        asset::model_builder&& content,
+        const asset::asset_ref& source,
+        bool preserve_owner
+    ) -> std::expected<void, asset::model_error>;
     auto edited_(entity ent) -> void;
     auto update_bounds_() -> void;
     auto bind_user_(entity ent, const model_component& model) -> void;
     auto unbind_user_(entity ent) -> void;
-    auto invalidate_users_(entity ent, const asset::model* model) -> void;
-    auto find_bucket_(const asset::model* model) const -> uint32;
-    auto make_bucket_(const asset::model* model) -> uint32;
+    auto invalidate_users_(entity ent, uint64 key) -> void;
+    auto find_bucket_(uint64 key) const -> uint32;
+    auto make_bucket_(uint64 key) -> uint32;
     auto erase_bucket_(uint32 bucket) -> void;
     auto rehash_buckets_(std::size_t capacity) -> void;
 
     world* world_;
+    asset::model_store store_;
+    asset::resource_scope scope_;
+    std::vector<owned_model> owners_;
+    std::vector<uint32> owner_slots_;
     std::vector<seen_model> seen_;
     std::vector<uint32> seen_stamps_;
     std::vector<model_user> users_;

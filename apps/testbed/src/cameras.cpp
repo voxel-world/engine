@@ -11,7 +11,9 @@ namespace {
 constexpr log::log_category lc_{"cameras"};
 
 auto eye(const testbed_app& stand, const camera_hint& hint) -> vec3f {
-    return vec3f{hint.offset.x, stand.altitude() + hint.offset.y, hint.offset.z};
+    return hint.target ?
+        hint.offset :
+        vec3f{hint.offset.x, stand.altitude() + hint.offset.y, hint.offset.z};
 }
 
 constexpr float32 rise_height           = 3000.0f;
@@ -53,6 +55,23 @@ const std::array<camera_entry, 9> camera_table{{
 
 }  // namespace
 
+auto frame_camera(
+    vec3f center, vec3f half_extents, float32 vertical_fov, float32 aspect, float32 elevation
+) -> camera_hint {
+    const float32 vertical   = math::radians(vertical_fov * 0.5F);
+    const float32 horizontal = std::atan(std::tan(vertical) * aspect);
+    const float32 distance =
+        math::length(half_extents) * 1.1F / std::sin(std::min(vertical, horizontal));
+    const float32 angle = math::radians(elevation);
+    return {
+        .offset = center + vec3f{0.0F, std::sin(angle) * distance, std::cos(angle) * distance},
+        .pitch  = -elevation,
+        .yaw    = 180.0F,
+        .target = center,
+        .half_extents = half_extents,
+    };
+}
+
 auto parked_rig::drive(
     const camera_hint& hint, float32
 ) -> void {
@@ -66,7 +85,10 @@ auto spin_rig::drive(
 ) -> void {
     auto& camera = stand().camera();
     camera.set_position(eye(stand(), hint));
-    camera.set_rotation(hint.pitch, static_cast<float32>(frame_++) * hint.degrees_per_frame);
+    camera.set_rotation(hint.pitch, hint.yaw + static_cast<float32>(frame_) * hint.degrees_per_frame);
+    if (stand().is_bench_ready()) {
+        ++frame_;
+    }
 }
 
 auto walk_rig::drive(
@@ -248,15 +270,19 @@ auto orbit_rig::drive(
     const float32 angle = static_cast<float32>(frame_++) * hint.degrees_per_frame;
     const float32 rad   = math::radians(angle);
 
-    const auto from = eye(stand(), hint);
+    const vec3f center = hint.target.value_or(eye(stand(), hint));
+    const vec3f offset =
+        hint.target ? hint.offset - *hint.target : vec3f{0.0F, path_clearance, radius};
+    const float32 radial_x   = offset.x * std::cos(rad) + offset.z * std::sin(rad);
+    const float32 radial_z   = offset.z * std::cos(rad) - offset.x * std::sin(rad);
+    const float32 horizontal = std::sqrt(radial_x * radial_x + radial_z * radial_z);
 
     auto& camera = stand().camera();
-    camera.set_position({
-        from.x + (std::sin(rad) * radius),
-        from.y + path_clearance,
-        from.z + (std::cos(rad) * radius),
-    });
-    camera.set_rotation(hint.pitch, angle + 90.0f);
+    camera.set_position(center + vec3f{radial_x, offset.y, radial_z});
+    camera.set_rotation(
+        math::degrees(std::atan2(-offset.y, horizontal)),
+        math::degrees(std::atan2(-radial_x, -radial_z))
+    );
 }
 
 auto rise_rig::drive(
@@ -283,8 +309,13 @@ auto nod_rig::drive(
 }
 
 auto free_rig::drive(
-    const camera_hint&, float32 delta_time
+    const camera_hint& hint, float32 delta_time
 ) -> void {
+    if (!initialized_ && stand().world_ready() && stand().is_bench_ready()) {
+        stand().camera().set_position(eye(stand(), hint));
+        stand().camera().set_rotation(hint.pitch, hint.yaw);
+        initialized_ = true;
+    }
     stand().camera_controller().update(delta_time);
 }
 

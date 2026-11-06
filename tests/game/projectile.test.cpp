@@ -127,7 +127,7 @@ struct range {
     [[nodiscard]] auto loose(const vec3f& from, const vec3f& velocity, ecs::entity owner = {}, float32 keep = 1.0F)
         -> ecs::entity {
         return shots().launch({
-            .model          = arrow,
+            .model          = asset::legacy_model_resource(arrow),
             .position       = from,
             .velocity       = velocity,
             .owner          = owner,
@@ -261,9 +261,29 @@ TEST_CASE("an arrow does not fly forever", "[game][projectile]") {
     REQUIRE_FALSE(r.alive(lost));
 }
 
+TEST_CASE("launching a projectile cannot borrow another dynamic owner", "[game][projectile][model_runtime]") {
+    range r;
+    auto& models = r.world.system<ecs::model_system>();
+    auto builder = models.store().create_builder({1, 1, 8});
+    REQUIRE(builder.has_value());
+    auto owner = models.store().create_dynamic(std::move(*builder));
+    REQUIRE(owner.has_value());
+    auto resource = asset::resource_from(models.store(), owner->reference());
+    REQUIRE(resource.has_value());
+    const auto launched = r.shots().get_launched_count();
+    CHECK_FALSE(r.shots().launch({.model = *resource}).is_valid());
+    CHECK(r.shots().get_launched_count() == launched);
+    CHECK(owner->valid());
+    owner->reset();
+    CHECK_FALSE(r.shots().launch({.model = *resource}).is_valid());
+}
+
 // см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or in a body", "[game][projectile]") {
-    for (const bool in_body : {false, true}) {
+    for (const auto [in_body, managed] : std::array{
+             std::pair{false, false}, std::pair{true, false},
+             std::pair{false, true}, std::pair{true, true},
+         }) {
         range r;
         r.shots().tuning().gravity_scale = 0.0F;
         if (in_body) {
@@ -274,6 +294,18 @@ TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or i
         r.tick();
 
         const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, {}, 0.0F);
+        auto identity = r.arrow->get_identity();
+        asset::model_resource borrowed;
+        if (managed) {
+            auto& models = r.world.system<ecs::model_system>();
+            auto builder = asset::copy_model_content(models.store(), r.arrow->read_view());
+            REQUIRE(builder.has_value());
+            auto owner = models.store().create_dynamic(std::move(*builder));
+            REQUIRE(owner.has_value());
+            REQUIRE(models.adopt(shot, models.store(), std::move(*owner)).has_value());
+            borrowed = models.resource(shot);
+            identity = borrowed.identity();
+        }
         std::size_t broken = 0;
         vec3f broke_at{0.0F, 0.0F, 0.0F};
         ecs::tick_event_cursor gone_cursor;
@@ -283,7 +315,9 @@ TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or i
             for (const auto& gone : r.world.tick_events<game::projectile_broken>(gone_cursor)) {
                 ++broken;
                 broke_at = gone.placement * vec3f{0.5F, 0.5F, 4.0F};
-                CHECK(gone.model == r.arrow);
+                CHECK(gone.model.identity() == identity);
+                CHECK(gone.model.read().size() == r.arrow->size());
+                CHECK(gone.model.read().get_voxel(0, 0, 0) == voxels::brown[5]);
                 CHECK(gone.velocity.z == Catch::Approx(500.0F));
             }
         }
@@ -293,6 +327,7 @@ TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or i
         CHECK(broke_at.z > 85.0F);
         CHECK(broke_at.z < 97.0F);
         CHECK_FALSE(r.alive(shot));
+        CHECK_FALSE(borrowed.valid());
         CHECK(r.shots().get_stuck_count() == 0);
     }
 }
@@ -441,7 +476,7 @@ TEST_CASE("a body part is hit by the whole grid of its model", "[game][projectil
     range r;
     const auto owner = r.world.create().with<ecs::hierarchy_component>().get_entity();
     const auto part  = r.block({0.0F, 0.0F, 150.0F}, {16, 16, 16}, ecs::spatial_layer::character);
-    r.world.get<ecs::model_component>(part).model->fill(voxels::air);
+    REQUIRE(r.world.system<ecs::model_system>().edit(part, [](auto& edit) { edit.fill(voxels::air); }).has_value());
     r.world.modify(part).with(game::hurtbox_component{owner, game::body_zone::limb});
     r.tick();
 
@@ -470,7 +505,7 @@ TEST_CASE("an arrow with a head box hits what its box touches; a bare arrow is a
             });
         }
         static_cast<void>(r.shots().launch({
-            .model    = r.arrow,
+            .model    = asset::legacy_model_resource(r.arrow),
             .position = {0.0F, 0.0F, 0.0F},
             .velocity = {0.0F, 0.0F, 600.0F},
             .boxes    = boxes,

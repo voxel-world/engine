@@ -3,20 +3,26 @@
 Здесь описана текущая реализация. Целевая архитектура static/dynamic,
 страниц и версий, связь с чанками и светом, этапы миграции и удаления старых
 систем находятся в [едином плане](../plans/model-storage-implementation.md).
-Production-миграция ещё не начата.
+Первый переход M1 выделяет `voxel_content` и uniform/dense 8³ внутри прежнего
+`model`. M2 добавляет static/dynamic ресурсы, версии и владельцев в asset API;
+R0 перевёл потребителей на общие шлюзы, M3A подключил их к runtime/ECS
+и static-загрузке. M3B переводит рабочие узлы Sculptor на независимых
+dynamic owners и удержанные версии undo. Terrain остаётся legacy до M4.
 
 `vw.asset` хранит модели, анимации и форматы ассетов независимо от ECS. В мире
-`model_component` связывает сущность с моделью и видимостью; pivot принадлежит
+`model_component.resource` связывает сущность с opaque `model_resource`
+и видимостью; pivot принадлежит
 самой модели. Данные мировой сетки находятся в отдельном
 `world_grid_component`: его `volume` указывает на `asset::chunk_volume` с
 вокселями, покрытием и границами соседей для мешинга. Это не указатель на
 `ecs::chunk` и не физическое тело. Сущность видимого чанка получает оба
-компонента; её модель — `volume->shared_voxels()`.
+компонента; её ресурс — `volume->voxel_resource()`.
 `model_system` отслеживает правки: изменение содержимого заказывает обновление
 модели, изменение пивота или видимости — обновление представления. Он же пишет
 независимый `model_bounds_component`: local/tick/shown границы модели полной
-матрицей. Правка общего asset через `world.edit<model_component>` инвалидирует
-всех его владельцев адресно. Legacy spatial index пока поддерживается отдельно
+матрицей. Правка dynamic через `model_system::edit(entity, callback)` публикует новую
+версию только для её владельца; static неизменяем. Рассылка всем связанным
+сущностям остаётся только для переходных shared mutable моделей. Legacy spatial index пока поддерживается отдельно
 и не используется рендером; [границы перехода P2](../work/spatial-p2.md).
 
 Назначение модели не добавляет и не удаляет связь с сеткой автоматически.
@@ -33,6 +39,154 @@ Production-миграция ещё не начата.
 нового volume; изменение контекста мешинга прежней модели требует
 инвалидации её generation. Формат ассетов и сериализация сцен не меняются:
 связь с мировой сеткой создаётся стримингом.
+
+## Переходные шлюзы потребителей
+
+`model_resource` скрывает один из двух переходных backend: borrowed M2
+`model_ref` с токеном жизни store либо прежнюю shared mutable модель.
+Managed-копия ресурса удерживает только токен, не страницы и не право записи.
+Она становится недействительной после удаления dynamic owner или закрытия
+static scope/store. У ресурса нет `operator->`, raw getter или преобразования
+в `model`/`shared_ptr`. Его текущий размер — 72 байта из-за двух представлений;
+удаление legacy ветви относится к M6. Это не размер воксельного payload.
+
+Равенство и `key()` обозначают ресурс независимо от content edit; managed key
+уникален между store. `identity()` сохраняет совместимость с прежним gfx cache:
+store и world обязаны использовать один `model_identity_pool`. `bind/adopt`
+отвергают чужое пространство ID до изменения компонента. Эти compatibility
+ID обновляются при commit, а typed ref и lifetime generation остаются прежними.
+Runtime IDs и keys не сохраняются в ассеты или сцену.
+
+Токен store удерживает стабильные записи публикации в `deque`, но не воксельный
+payload. Handle хранит указатель на такую запись и проверяет generation.
+`valid/read/identity/key` определены с явным `inline`: на попадании нет lookup
+в store, вызова проверки потока или изменения счётчика удержания. Commit
+обновляет запись до освобождения прежнего root; remove/shutdown очищают view
+до освобождения данных. Повторное использование слота меняет generation,
+а рост директории не перемещает существующие записи. Metadata доступны только
+владельцам реализации. Этот путь рассчитан на управляющий поток; worker
+получает отдельный снимок или lease, а не live resource.
+
+`read()` даёт borrowed `content_read_view` для синхронного чтения на контроллере;
+его нельзя сохранять через commit без lease. Worker по-прежнему получает
+move-only `model_snapshot`: managed snapshot глубоко копирует содержимое;
+allocator color-страниц переиспользуется со store, сами страницы независимы.
+Snapshot удерживает allocator до своего уничтожения, поэтому worker может
+освободить его после удаления owner и store; model root/lease при этом не
+удерживаются. Legacy snapshot использует прежний путь. Снимок сохраняет revision/identity
+источника, переживает удаление owner/store и безопасно уничтожается на worker.
+Это переходный путь до leases/completion ack в M5; фоновые задачи пока не стали
+чтением без копий. `weak_model_resource` используется текущим mesh cache.
+
+Скрытая модель не заказывает mesh job или GPU upload. Повторное включение
+видимости публикует model change независимо от identity: это даёт первый меш
+изначально скрытому ресурсу и восстанавливает пропущенный скрытый upload.
+
+`model_system` владеет store/scope для procedural моделей и плотной таблицей
+unique dynamic owners. `publish_static(builder)` публикует общий ресурс;
+`assign_static` назначает borrowed ссылку, `adopt` принимает move-only owner.
+Копию dynamic resource назначить второй сущности нельзя. Внешний store с общим
+пространством gfx ID допустим, но обязан пережить переданных владельцев.
+`remove` снимает компонент; `bind(entity, {})` оставляет пустой компонент.
+Замена binding или `world.destroy` освобождают прежнего owner. Удалять binding
+следует через эти шлюзы либо `world.modify(...).without<model_component>()`;
+raw `registry.remove/destroy` обходит world hooks и не поддерживается.
+
+Managed `model_system::edit(entity, callback)` открывает COW-сеанс единственного
+owner. Первая ошибка записи отменяет commit; static возвращает `immutable_model`.
+Guard явно commit-ится до возврата; незавершённый managed guard при уничтожении
+отменяется. Metadata отслеживаются до записи, физические читатели видят commit
+сразу. У legacy guard сохраняется immediate запись и invalidate при закрытии,
+без rollback. Прямой `resource.edit()` разрешён только legacy ветви.
+
+`model_library` по умолчанию использует `runtime_static`: `load_content` читает
+данные в builder, `load_resource` публикует и кеширует static, а `save_resource`
+сериализует read view. `load_editable_resource` — явный прежний editable путь.
+Sculptor задаёт `editor_document`: содержимое файла кешируется static, а
+scene codecs/variants назначают каждому рабочему узлу отдельный dynamic owner.
+Preview/fitting явно выбирают static instance policy; fallback после ошибки
+не используется. Режим `editor_legacy` оставлен для совместимости fixtures.
+Размеры runtime и редактируемых объёмов —
+1…64 по каждой оси; все текущие `.voxm` укладываются в 28.
+
+`forget` убирает cache lookup, но прежние static bindings удерживаются scope
+библиотеки до её выгрузки. Повторная загрузка/`adopt_resource` публикуют новый
+ресурс и не меняют уже назначенный. Старые raw `load/adopt/find` и setters
+компонента оставлены для fixtures/backend; raw adopt в runtime сохраняет
+fixture cache и публикует отдельный static snapshot. Production использует
+resource API и не держит такой дубль. Reverse index shared mutable обслуживает
+только terrain/flora и диагностические legacy модели до следующих
+этапов; managed binding не создаёт его записей.
+
+Событие разрушения снаряда удерживает `model_snapshot` и может читаться после
+удаления сущности. Запуск снаряда принимает static/legacy ресурс; borrowed dynamic
+отклоняется, чтобы не создать второго владельца. HUD получает актуальную куклу
+на контроллере каждый кадр; отложенное использование истёкшей ссылки безопасно
+пропускается при подготовке/отрисовке. Persistent preview dynamic модели требует
+явного удержания версии, а не копии borrowed handle.
+
+## Ресурсы и версии моделей
+
+В Sculptor `capture` удерживает `model_read_lease`; `fork/restore` используют
+COW-страницы. Undo того же размера публикует новую revision прежнего owner,
+resize создаёт новый lifetime. Неактивные версии вариантов хранятся по узлу:
+переключение A → B → A не читает несохранённое A заново с диска. Исторические
+aliases после Save применяются только при undo/redo, не к свежему запросу файла.
+
+Save назначает пути по узлам и не перезаписывает общий исходник другого
+префаба. Save-as создаёт новые refs и очищает историю; обычный Save сохраняет
+историю. Rename назначает выбранному узлу целевое имя и сохраняет старый файл;
+сопутствующий Save может разделить другие shared/external refs на собственные
+пути, сохраняя их содержимое. При отказе записи ссылки откатываются, но уже
+записанные новые файлы могут остаться: общей файловой транзакции нет.
+
+Paste preview — отдельный content-узел, финальный объём до Apply не меняется.
+Закрытие удаляет деревья child-first, включая выбранное `.vox`-содержимое
+вариантов, затем освобождает историю, кеш версий и scope библиотеки через
+`clear_resources()`. Readonly `occupied_bounds(content_read_view)` пропускает
+empty страницы, обрабатывает uniform блоками, dense — масками строк;
+он не делает deep snapshot после каждого мазка.
+
+`model_store` владеет allocator и опубликованными версиями. Новые ресурсы
+ограничены extents 1…64; старый façade пока допускает legacy размеры.
+`static_model_id` заимствуется многими потребителями, владение держит move-only
+`resource_scope`. Dynamic возвращается как единственный move-only
+`dynamic_model_owner`. ID содержит store identity, slot и generation;
+content revision начинается с 1 и растёт при commit без смены ID.
+
+`create_builder()` создаёт приватное содержимое; публикация принимает страницы
+через move/adopt. Clone глубоко копирует все три канала, units и pivot.
+Resize создаёт новый builder с переносом `dst = src + offset` и таким же
+смещением pivot; потеря непустых данных любого канала отвергается.
+Ни builder, ни session не выдают mutable доступ к опубликованному root.
+
+`begin_edit()` разрешает одного writer. Session использует COW страниц,
+`commit()` публикует законченный root, `abort()` сохраняет прежний.
+Удаление owner или начало shutdown отменяет дальнейшие записи/commit session;
+её приватные данные удерживаются до abort/destruction. Обычный move RAII owner
+сохраняет ту же единственную identity; шлюзы World M3A запрещают
+переназначение сущности при открытом writer.
+
+Контроллер захватывает `model_read_lease`, а worker получает копию
+`content_read_view`. View не удерживает lifetime самостоятельно и требует
+валидного lease до завершения чтения; координаты getter/page проверяет caller.
+После ACK контроллер освобождает lease. Внутри worker read нет slot lookup,
+mutex или атомарного удержания страницы. Root/session registry освобождает
+записи через swap-pop без обхода всех ресурсов.
+
+Создание, move и уничтожение builder выполняет контроллер. Worker может
+эксклюзивно заполнять заимствованный builder до join/ACK. Двухфазный shutdown
+запрещает новые публикации и позволяет контроллеру обрабатывать completions;
+`shutdown_ready()` проверяет завершение всех RAII handles. Store должен
+пережить builders, scopes, owners, sessions и leases.
+
+`model_store::metrics()` — явный диагностический запрос с обходом root/session
+directories и устранением повторного учёта backings; он не вызывается в кадре.
+`unique_dense_pages`, root directories и material/state backings относятся
+к roots/sessions и не читают приватный worker builder. Их полный census
+проводится после ACK/adoption. Физические color pool payload/metadata включают
+также приватные builders; active_builders показывается отдельно.
+Allocator capacity и active payload различаются и не являются RSS.
 
 ## Плеер и машина состояний
 

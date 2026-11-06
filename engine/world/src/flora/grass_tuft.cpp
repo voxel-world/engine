@@ -47,22 +47,23 @@ constexpr std::array<voxel, flower_colors> heart_colors{
 // см. docs/architecture/world.md#мировая-сетка
 auto grow_flowers(
     asset::model_registry& models, uint8 form, voxel look
-) -> std::shared_ptr<asset::model> {
+) -> asset::model_resource {
     constexpr int32 side  = grass_tuft_footprint;
     constexpr int32 slots = 2;
     constexpr int32 stem  = grass_stalk_width;
     constexpr int32 crown = 6;
 
-    auto bed = models.create_unnamed(side, grass_tuft_max_height, side);
+    auto bed = asset::create_model_resource(models, vec3i{side, grass_tuft_max_height, side});
+    auto writer = bed.edit();
     tuft_dice dice{form};
 
     const voxel stalk = shade_of(look, -1);
     const voxel petal = petal_colors[flower_color_of(form)];
     const voxel heart = heart_colors[flower_color_of(form)];
 
-    const auto put = [&bed](int32 x, int32 y, int32 z, voxel v) {
+    const auto put = [&writer](int32 x, int32 y, int32 z, voxel v) {
         if (x >= 0 && x < side && z >= 0 && z < side && y >= 0 && y < grass_tuft_max_height) {
-            bed->set_voxel(x, y, z, v);
+            writer.set(x, y, z, v);
         }
     };
 
@@ -112,7 +113,7 @@ auto grow_flowers(
 // см. docs/architecture/world.md#мировая-сетка
 auto grow_grass_tuft(
     asset::model_registry& models, uint8 form, voxel look
-) -> std::shared_ptr<asset::model> {
+) -> asset::model_resource {
     if (is_flower_form(form)) {
         return grow_flowers(models, form, look);
     }
@@ -120,7 +121,8 @@ auto grow_grass_tuft(
     constexpr int32 side  = grass_tuft_footprint;
     constexpr int32 slots = 3;
 
-    auto tuft = models.create_unnamed(side, grass_tuft_max_height, side);
+    auto tuft = asset::create_model_resource(models, vec3i{side, grass_tuft_max_height, side});
+    auto writer = tuft.edit();
     tuft_dice dice{form};
 
     const voxel root  = shade_of(look, -2);
@@ -128,9 +130,9 @@ auto grow_grass_tuft(
     const voxel tip   = look;
     const voxel ear   = shade_of(look, 1);
 
-    const auto put = [&tuft](int32 x, int32 y, int32 z, voxel v) {
+    const auto put = [&writer](int32 x, int32 y, int32 z, voxel v) {
         if (x >= 0 && x < side && z >= 0 && z < side && y >= 0 && y < grass_tuft_max_height) {
-            tuft->set_voxel(x, y, z, v);
+            writer.set(x, y, z, v);
         }
     };
 

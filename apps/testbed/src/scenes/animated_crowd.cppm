@@ -23,9 +23,7 @@ public:
 
     auto tick(float32 delta_time) -> void override;
 
-    [[nodiscard]] auto default_camera() const -> camera_hint override {
-        return {.offset = {0.0f, 60.0f, 260.0f}, .pitch = -15.0f, .yaw = 180.0f};
-    }
+    [[nodiscard]] auto default_camera() const -> camera_hint override;
     auto on_world_ready() -> void override;
 
     [[nodiscard]] auto is_ready() const -> bool override;
@@ -34,6 +32,8 @@ public:
     auto ui() -> void override;
 
 private:
+    std::optional<camera_hint> framing_;
+
     static constexpr uint32 settle_target = 400;
 
     static constexpr vec3f collider_extents{12.0f, 24.0f, 12.0f};

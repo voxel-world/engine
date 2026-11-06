@@ -71,11 +71,12 @@ auto include_volume(
         return;
     }
 
-    const asset::model& model = *model_comp.model;
+    const auto model          = world.system<ecs::model_system>().read(ent);
     const vec3i size          = model.size();
 
     const asset::voxel_bounds whole{.min = {}, .max = {size.x - 1, size.y - 1, size.z - 1}};
-    const asset::voxel_bounds solid = asset::occupied_bounds(model).value_or(whole);
+    const asset::voxel_bounds solid =
+        asset::occupied_bounds(world.system<ecs::model_system>().resource(ent)).value_or(whole);
 
     const mat4f placement = ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp);
 

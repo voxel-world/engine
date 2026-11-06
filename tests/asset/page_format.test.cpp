@@ -1,7 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 import std;
-
 import vw.core;
 import vw.asset;
 
@@ -9,394 +8,802 @@ using namespace vw;
 
 namespace {
 
-constexpr int32 side = asset::model::page_size * 2;
+constexpr int32 side = 16;
 
-auto scatter(int32 x, int32 y, int32 z) -> bool {
+auto scatter(
+    int32 x, int32 y, int32 z
+) -> bool {
     return (((x * 73) ^ (y * 151) ^ (z * 31)) % 5) != 0;
+}
+
+template <typename F>
+auto each_position(
+    vec3i size, F&& body
+) -> void {
+    for (int32 z = 0; z < size.z; ++z) {
+        for (int32 y = 0; y < size.y; ++y) {
+            for (int32 x = 0; x < size.x; ++x) {
+                body(vec3i{x, y, z});
+            }
+        }
+    }
+}
+
+auto partial_uniform(
+    asset::model& model
+) -> void {
+    asset::model_writer writer{model};
+    each_position(model.size(), [&](vec3i p) {
+        writer.set(p, matter{voxel{7}, materials::leaves});
+        model.set_state(p, voxel_state{213});
+    });
+    writer.compact_pages();
+}
+
+auto check_uniform_channels(
+    const asset::voxel_content& content
+) -> void {
+    for (int32 z = 0; z < content.pages_z(); ++z) {
+        for (int32 y = 0; y < content.pages_y(); ++y) {
+            for (int32 x = 0; x < content.pages_x(); ++x) {
+                const auto color    = content.read_color_page(x, y, z);
+                const auto material = content.read_material_page(x, y, z);
+                const auto state    = content.read_state_page(x, y, z);
+                REQUIRE(color.is_uniform());
+                REQUIRE(color.uniform == voxel{7});
+                REQUIRE(material.is_uniform());
+                REQUIRE(material.uniform == materials::leaves);
+                REQUIRE(state.is_uniform());
+                REQUIRE(state.uniform == voxel_state{213});
+            }
+        }
+    }
+    const auto memory = content.memory();
+    REQUIRE(memory.color_payload_bytes == 0);
+    REQUIRE(memory.material_payload_bytes == 0);
+    REQUIRE(memory.state_payload_bytes == 0);
+}
+
+auto check_dense_padding(
+    const asset::voxel_content& content
+) -> void {
+    for (int32 pz = 0; pz < content.pages_z(); ++pz) {
+        for (int32 py = 0; py < content.pages_y(); ++py) {
+            for (int32 px = 0; px < content.pages_x(); ++px) {
+                const auto color    = content.read_color_page(px, py, pz);
+                const auto material = content.read_material_page(px, py, pz);
+                const auto state    = content.read_state_page(px, py, pz);
+                for (int32 z = 0; z < 8; ++z) {
+                    for (int32 y = 0; y < 8; ++y) {
+                        for (int32 x = 0; x < 8; ++x) {
+                            if (px * 8 + x < content.width() && py * 8 + y < content.height() &&
+                                pz * 8 + z < content.depth()) {
+                                continue;
+                            }
+                            const auto at = static_cast<std::size_t>(x + y * 8 + z * 64);
+                            if (!color.is_uniform()) {
+                                REQUIRE(color.dense[at] == voxel{});
+                            }
+                            if (!material.is_uniform()) {
+                                REQUIRE(material.dense[at] == vw::material{});
+                            }
+                            if (!state.is_uniform()) {
+                                REQUIRE(state.dense[at] == voxel_state{});
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 }  // namespace
 
-TEST_CASE("compaction packs one material and air into the binary class", "[asset][pages]") {
+TEST_CASE(
+    "sparse one-color pages remain dense and preserve their air", "[asset][pages]"
+) {
     asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model m{ids, pages, side, side, side};
-    const auto stone = voxels::gray[8];
-
-    asset::model_writer writer{m};
-    for (int32 x = 0; x < side; ++x) {
-        for (int32 y = 0; y < side; ++y) {
-            for (int32 z = 0; z < side; ++z) {
-                if (scatter(x, y, z)) {
-                    writer.set(x, y, z, stone);
-                }
-            }
-        }
-    }
-
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::dense);
-    REQUIRE(pages.dense_count() == 8);
-
-    REQUIRE(writer.compact_pages() == 8);
-
-    for (int32 px = 0; px < m.pages_x(); ++px) {
-        for (int32 py = 0; py < m.pages_y(); ++py) {
-            for (int32 pz = 0; pz < m.pages_z(); ++pz) {
-                REQUIRE(m.get_page_mode(px, py, pz) == asset::page_mode::binary);
-            }
-        }
-    }
-
-    REQUIRE(pages.binary_count() == 8);
-    REQUIRE(pages.dense_count() == 0);
-
-    for (int32 x = 0; x < side; ++x) {
-        for (int32 y = 0; y < side; ++y) {
-            for (int32 z = 0; z < side; ++z) {
-                const auto want = scatter(x, y, z) ? stone : voxels::air;
-                REQUIRE(m.get_voxel(x, y, z) == want);
-                REQUIRE(m.is_empty(x, y, z) == want.is_empty());
-            }
-        }
-    }
-}
-
-TEST_CASE("a second material spills the page into the dense class", "[asset][pages]") {
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model m{ids, pages, side, side, side};
-    const auto stone = voxels::gray[8];
-    const auto dirt  = voxels::brown[0];
-
-    asset::model_writer writer{m};
-    for (int32 x = 0; x < side; ++x) {
-        for (int32 y = 0; y < side; ++y) {
-            for (int32 z = 0; z < side; ++z) {
-                if (scatter(x, y, z)) {
-                    writer.set(x, y, z, stone);
-                }
-            }
-        }
-    }
-
-    REQUIRE(writer.compact_pages() == 8);
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::binary);
-
-    writer.set(1, 2, 3, dirt);
-
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::dense);
-    REQUIRE(m.get_page_mode(1, 1, 1) == asset::page_mode::binary);
-    REQUIRE(pages.dense_count() == 1);
-    REQUIRE(pages.binary_count() == 7);
-
-    for (int32 x = 0; x < side; ++x) {
-        for (int32 y = 0; y < side; ++y) {
-            for (int32 z = 0; z < side; ++z) {
-                const auto want = (x == 1 && y == 2 && z == 3)
-                    ? dirt
-                    : (scatter(x, y, z) ? stone : voxels::air);
-                REQUIRE(m.get_voxel(x, y, z) == want);
-            }
-        }
-    }
-}
-
-TEST_CASE("digging a solid page leaves it binary, not dense", "[asset][pages]") {
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model m{ids, pages, side, side, side};
-    m.fill(voxels::gray[8]);
-
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::uniform);
-
-    m.set_voxel(2, 2, 2, voxels::air);
-
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::binary);
-    REQUIRE(pages.dense_count() == 0);
-    REQUIRE(m.get_voxel(2, 2, 2) == voxels::air);
-    REQUIRE(m.get_voxel(2, 2, 3) == voxels::gray[8]);
-    REQUIRE(m.get_voxel(3, 2, 2) == voxels::gray[8]);
-}
-
-TEST_CASE("compaction moves a dense page down to its tightest class", "[asset][pages]") {
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model m{ids, pages, side, side, side};
-    const auto stone = voxels::gray[8];
-    const auto dirt  = voxels::brown[0];
-
-    asset::model_writer writer{m};
-    writer.set(0, 0, 0, stone);
-    writer.set(1, 0, 0, dirt);
-
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::dense);
-    REQUIRE(pages.dense_count() == 1);
-
-    writer.set(1, 0, 0, stone);
-
-    REQUIRE(writer.compact_pages() == 1);
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::binary);
-    REQUIRE(pages.dense_count() == 0);
-    REQUIRE(pages.binary_count() == 1);
-
-    REQUIRE(m.get_voxel(0, 0, 0) == stone);
-    REQUIRE(m.get_voxel(1, 0, 0) == stone);
-    REQUIRE(m.get_voxel(2, 0, 0) == voxels::air);
-}
-
-TEST_CASE("compaction retires a binary page that lost its air", "[asset][pages]") {
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model m{ids, pages, side, side, side};
-    m.fill(voxels::gray[8]);
-    m.set_voxel(2, 2, 2, voxels::air);
-
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::binary);
-
-    m.set_voxel(2, 2, 2, voxels::gray[8]);
-
-    REQUIRE(m.compact_pages() == 1);
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::uniform);
-    REQUIRE(pages.binary_count() == 0);
-    REQUIRE(m.scan_fill() == asset::model_fill::solid);
-}
-
-TEST_CASE("a model hands every slot of both classes back", "[asset][pages]") {
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
+    asset::page_pool pool;
+    asset::model model{ids, pool, side, side, side};
     {
-        asset::model m{ids, pages, side, side, side};
-        m.fill(voxels::gray[8]);
-        m.set_voxel(9, 9, 9, voxels::air);
-
-        asset::model_writer writer{m};
-        writer.set(0, 0, 0, voxels::brown[0]);
-
-        REQUIRE(pages.dense_count() == 1);
-        REQUIRE(pages.binary_count() == 1);
-    }
-
-    REQUIRE(pages.allocated_count() == 0);
-}
-
-TEST_CASE("a clone carries both page classes without sharing slots", "[asset][pages]") {
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model source{ids, pages, side, side, side};
-    source.fill(voxels::gray[8]);
-    source.set_voxel(9, 9, 9, voxels::air);
-    {
-        asset::model_writer writer{source};
-        writer.set(0, 0, 0, voxels::brown[0]);
-    }
-
-    REQUIRE(source.get_page_mode(0, 0, 0) == asset::page_mode::dense);
-    REQUIRE(source.get_page_mode(1, 1, 1) == asset::page_mode::binary);
-
-    asset::model copy{ids, pages, side, side, side};
-    copy.clone_pages_from(source);
-
-    REQUIRE(pages.dense_count() == 2);
-    REQUIRE(pages.binary_count() == 2);
-
-    copy.set_voxel(9, 9, 8, voxels::air);
-
-    REQUIRE(source.get_voxel(9, 9, 8) == voxels::gray[8]);
-    REQUIRE(copy.get_voxel(9, 9, 8) == voxels::air);
-    REQUIRE(copy.get_voxel(9, 9, 9) == voxels::air);
-    REQUIRE(copy.get_voxel(0, 0, 0) == voxels::brown[0]);
-    REQUIRE(copy.get_voxel(1, 0, 0) == voxels::gray[8]);
-}
-
-TEST_CASE("compaction packs three materials into the palette class", "[asset][pages]") {
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model m{ids, pages, side, side, side};
-    const std::array shades{voxels::gray[8], voxels::brown[0], voxels::green[4]};
-
-    {
-        asset::model_writer writer{m};
-        for (int32 x = 0; x < side; ++x) {
-            for (int32 y = 0; y < side; ++y) {
-                for (int32 z = 0; z < side; ++z) {
-                    if (scatter(x, y, z)) {
-                        writer.set(x, y, z, shades[static_cast<std::size_t>((x + y + z) % 3)]);
-                    }
-                }
+        asset::model_writer writer{model};
+        each_position(model.size(), [&](vec3i p) {
+            if (scatter(p.x, p.y, p.z)) {
+                writer.set(p, matter{voxel{7}});
             }
-        }
+        });
     }
+    REQUIRE(model.compact_pages() == 0);
+    REQUIRE(pool.dense_count() == 8);
+    each_position(model.size(), [&](vec3i p) {
+        const auto expected = scatter(p.x, p.y, p.z) ? voxel{7} : voxel{};
+        REQUIRE(model.get_voxel(p) == expected);
+        REQUIRE(model.is_empty(p) == expected.is_empty());
+    });
+}
 
-    REQUIRE(pages.dense_count() == 8);
-
-    REQUIRE(m.compact_pages() == 8);
-
-    REQUIRE(pages.palette_count() == 8);
-    REQUIRE(pages.dense_count() == 0);
-
-    for (int32 x = 0; x < side; ++x) {
-        for (int32 y = 0; y < side; ++y) {
-            for (int32 z = 0; z < side; ++z) {
-                const auto want = scatter(x, y, z)
-                                      ? shades[static_cast<std::size_t>((x + y + z) % 3)]
-                                      : voxels::air;
-                REQUIRE(m.get_voxel(x, y, z) == want);
-                REQUIRE(m.is_empty(x, y, z) == want.is_empty());
-            }
-        }
+TEST_CASE(
+    "small color sets use the same dense representation as arbitrary colors", "[asset][pages]"
+) {
+    asset::model_identity_pool ids;
+    asset::page_pool pool;
+    asset::model model{ids, pool, 8, 8, 8};
+    for (const uint8 colors : {uint8{2}, uint8{15}, uint8{16}, uint8{255}}) {
+        each_position(model.size(), [&](vec3i p) {
+            model.set_voxel(
+                p, matter{voxel{static_cast<uint8>(1 + (p.x + p.y * 8 + p.z * 64) % colors)}}
+            );
+        });
+        REQUIRE(model.compact_pages() == 0);
+        REQUIRE(model.get_page_mode(0, 0, 0) == asset::page_mode::dense);
+        REQUIRE(pool.dense_count() == 1);
+        each_position(model.size(), [&](vec3i p) {
+            REQUIRE(
+                model.get_voxel(p) ==
+                voxel{static_cast<uint8>(1 + (p.x + p.y * 8 + p.z * 64) % colors)}
+            );
+        });
     }
 }
 
-TEST_CASE("a sixteenth material is the last the palette class holds", "[asset][pages]") {
+TEST_CASE(
+    "digging a uniform page creates one dense page without changing its neighbors", "[asset][pages]"
+) {
     asset::model_identity_pool ids;
-    asset::page_pool pages;
+    asset::page_pool pool;
+    asset::model model{ids, pool, side, side, side};
+    model.fill(matter{voxel{7}, materials::wood});
+    REQUIRE(pool.dense_count() == 0);
+    model.set_state(1, 2, 3, voxel_state{9});
+    model.set_voxel(1, 2, 3, matter{});
+    REQUIRE(pool.dense_count() == 1);
+    REQUIRE(model.get_page_mode(0, 0, 0) == asset::page_mode::dense);
+    REQUIRE(model.get_page_mode(1, 1, 1) == asset::page_mode::uniform);
+    REQUIRE(model.get_material(1, 2, 3) == material{});
+    REQUIRE(model.get_state(1, 2, 3) == voxel_state{});
+    each_position(model.size(), [&](vec3i p) {
+        REQUIRE(model.get_voxel(p) == (p == vec3i{1, 2, 3} ? voxel{} : voxel{7}));
+    });
+}
 
-    const auto fill_with = [&](int32 distinct) -> asset::page_mode {
-        asset::model m{ids, pages, side, side, side};
+TEST_CASE(
+    "restoring a changed color page folds it to uniform and clearing it folds to air",
+    "[asset][pages]"
+) {
+    asset::model_identity_pool ids;
+    asset::page_pool pool;
+    asset::model model{ids, pool, 8, 8, 8};
+    model.fill(matter{voxel{7}});
+    model.set_voxel(1, 2, 3, matter{voxel{9}});
+    REQUIRE(pool.dense_count() == 1);
+    model.set_voxel(1, 2, 3, matter{voxel{7}});
+    REQUIRE(model.compact_pages() == 1);
+    REQUIRE(model.get_page_mode(0, 0, 0) == asset::page_mode::uniform);
+    REQUIRE(pool.dense_count() == 0);
+    each_position(model.size(), [&](vec3i p) { model.set_voxel(p, matter{}); });
+    REQUIRE(model.compact_pages() == 1);
+    REQUIRE(model.get_page_mode(0, 0, 0) == asset::page_mode::empty);
+    REQUIRE(pool.dense_count() == 0);
+    REQUIRE(model.scan_fill() == asset::model_fill::air);
+}
+
+TEST_CASE(
+    "channel edits allocate only the channel they change", "[asset][pages][material][state]"
+) {
+    asset::model_identity_pool ids;
+    asset::page_pool pool;
+    asset::model model{ids, pool, 8, 8, 8};
+    model.fill(matter{voxel{7}, materials::wood});
+    model.set_state(1, 2, 3, voxel_state{9});
+    auto memory = model.content().memory();
+    REQUIRE(memory.color_payload_bytes == 0);
+    REQUIRE(memory.material_payload_bytes == 0);
+    REQUIRE(memory.state_payload_bytes == 512);
+    model.set_voxel(1, 2, 3, matter{voxel{7}, materials::leaves});
+    REQUIRE(model.get_state(1, 2, 3) == voxel_state{});
+    model.compact_pages();
+    memory = model.content().memory();
+    REQUIRE(memory.color_payload_bytes == 0);
+    REQUIRE(memory.material_payload_bytes == 512);
+    REQUIRE(memory.state_payload_bytes == 0);
+    REQUIRE(model.get_voxel(1, 2, 3) == voxel{7});
+    REQUIRE(model.get_material(0, 0, 0) == materials::wood);
+}
+TEST_CASE(
+    "content directories follow actual extents and uniform channels need no payload",
+    "[asset][pages]"
+) {
+    asset::page_pool pool;
+    for (const vec3i size : {vec3i{1, 1, 1}, vec3i{9, 5, 3}, vec3i{8, 8, 8}, vec3i{64, 64, 64}}) {
+        asset::voxel_content content{pool, size.x, size.y, size.z};
+        const auto count =
+            static_cast<std::size_t>((size.x + 7) / 8) * ((size.y + 7) / 8) * ((size.z + 7) / 8);
+        REQUIRE(content.page_count() == count);
+        REQUIRE(content.memory().color_directory_bytes == count * sizeof(asset::page_entry));
+        REQUIRE(
+            content.memory().color_directory_capacity_bytes >=
+            content.memory().color_directory_bytes
+        );
+        REQUIRE(content.memory().color_payload_bytes == 0);
+        REQUIRE(content.memory().material_capacity_bytes == 0);
+        REQUIRE(content.memory().state_capacity_bytes == 0);
+        content.fill(matter{voxel{7}, materials::wood});
+        REQUIRE(pool.dense_count() == 0);
+        each_position(size, [&](vec3i p) {
+            REQUIRE(content.get_matter(p) == matter{voxel{7}, materials::wood});
+        });
+    }
+}
+
+TEST_CASE(
+    "partial pages fold all three channels using only logical cells",
+    "[asset][pages][material][state]"
+) {
+    asset::model_identity_pool ids;
+    asset::page_pool pool;
+    for (const vec3i size : {vec3i{1, 1, 1}, vec3i{9, 5, 3}, vec3i{7, 9, 15}, vec3i{8, 8, 8}}) {
+        asset::model model{ids, pool, size.x, size.y, size.z};
+        partial_uniform(model);
+        check_uniform_channels(model.content());
+        each_position(size, [&](vec3i p) {
+            REQUIRE(model.get_matter(p) == matter{voxel{7}, materials::leaves});
+            REQUIRE(model.get_state(p) == voxel_state{213});
+        });
         {
-            asset::model_writer writer{m};
-            for (int32 x = 0; x < asset::model::page_size; ++x) {
-                for (int32 y = 0; y < asset::model::page_size; ++y) {
-                    for (int32 z = 0; z < asset::model::page_size; ++z) {
-                        const int32 local = x + (y * 8) + (z * 64);
-                        writer.set(
-                            x, y, z, voxel{static_cast<uint8>(1 + (local % distinct))}
-                        );
-                    }
-                }
+            asset::model_writer writer{model};
+            each_position(size, [&](vec3i p) { writer.set(p, matter{}); });
+            writer.compact_pages();
+        }
+        each_position(size, [&](vec3i p) {
+            REQUIRE(model.get_voxel(p).is_empty());
+            REQUIRE(model.get_material(p) == material{});
+            REQUIRE(model.get_state(p) == voxel_state{});
+        });
+        REQUIRE(model.scan_fill() == asset::model_fill::air);
+        const auto memory = model.content().memory();
+        REQUIRE(memory.color_payload_bytes == 0);
+        REQUIRE(memory.material_payload_bytes == 0);
+        REQUIRE(memory.state_payload_bytes == 0);
+    }
+}
+
+TEST_CASE(
+    "unfolding partial uniform channels makes canonical air padding and independent snapshots",
+    "[asset][pages][state]"
+) {
+    asset::model_identity_pool ids;
+    asset::page_pool pool;
+    for (const vec3i size : {vec3i{1, 1, 1}, vec3i{9, 5, 3}, vec3i{7, 9, 15}}) {
+        asset::model model{ids, pool, size.x, size.y, size.z};
+        partial_uniform(model);
+        const vec3i edge{size.x - 1, size.y - 1, size.z - 1};
+        model.set_voxel(edge, matter{voxel{9}, materials::wood});
+        model.set_state(edge, voxel_state{17});
+        check_dense_padding(model.content());
+        auto snapshot = model.snapshot();
+        REQUIRE(snapshot->get_matter(edge) == matter{voxel{9}, materials::wood});
+        REQUIRE(snapshot->get_state(edge) == voxel_state{17});
+        check_dense_padding(snapshot->content());
+        model.set_voxel(edge, matter{voxel{7}, materials::leaves});
+        model.set_state(edge, voxel_state{213});
+        model.compact_pages();
+        check_uniform_channels(model.content());
+        REQUIRE(snapshot->get_matter(edge) == matter{voxel{9}, materials::wood});
+        REQUIRE(snapshot->get_state(edge) == voxel_state{17});
+        const uint32 words = static_cast<uint32>((size.x + 31) / 32);
+        std::vector<uint32> actual(static_cast<std::size_t>(words) * size.y * size.z);
+        snapshot->build_bit_rows(actual);
+        each_position(size, [&](vec3i p) {
+            REQUIRE(
+                ((actual[(static_cast<std::size_t>(p.z) * size.y + p.y) * words + p.x / 32] >>
+                  (p.x % 32)) &
+                 1U) == 1U
+            );
+        });
+        const uint32 tail = static_cast<uint32>(size.x) % 32;
+        if (tail != 0) {
+            for (std::size_t row = words - 1; row < actual.size(); row += words) {
+                REQUIRE((actual[row] >> tail) == 0);
             }
         }
-        const auto packed = m.compact_pages();
-        REQUIRE(packed <= 1);
-        return m.get_page_mode(0, 0, 0);
+    }
+}
+
+TEST_CASE(
+    "content moves transfer payload ownership and destruction releases it exactly once",
+    "[asset][pages]"
+) {
+    asset::page_pool first_pool, second_pool;
+    {
+        asset::voxel_content first{first_pool, 9, 5, 3};
+        first.set_voxel(0, 0, 0, matter{voxel{7}, materials::wood});
+        first.set_state(0, 0, 0, voxel_state{13});
+        REQUIRE(first_pool.dense_count() == 1);
+        asset::voxel_content moved{std::move(first)};
+        REQUIRE(moved.get_matter(0, 0, 0) == matter{voxel{7}, materials::wood});
+        REQUIRE(moved.get_state(0, 0, 0) == voxel_state{13});
+        asset::voxel_content target{second_pool, 8, 8, 8};
+        target.set_voxel(0, 0, 0, matter{voxel{9}});
+        REQUIRE(second_pool.dense_count() == 1);
+        target = std::move(moved);
+        REQUIRE(second_pool.dense_count() == 0);
+        REQUIRE(first_pool.dense_count() == 1);
+        REQUIRE(target.size() == vec3i{9, 5, 3});
+        REQUIRE(target.get_state(0, 0, 0) == voxel_state{13});
+    }
+    REQUIRE(first_pool.dense_count() == 0);
+    REQUIRE(second_pool.dense_count() == 0);
+}
+
+TEST_CASE(
+    "content copies cross pools without aliases and rejects mismatched extents before mutation",
+    "[asset][pages]"
+) {
+    asset::page_pool first_pool, second_pool;
+    asset::voxel_content source{first_pool, 9, 5, 3};
+    source.set_voxel(8, 4, 2, matter{voxel{7}, materials::leaves});
+    source.set_state(8, 4, 2, voxel_state{31});
+    asset::voxel_content target{second_pool, 9, 5, 3};
+    target.clone_pages_from(source);
+    source.set_voxel(8, 4, 2, matter{voxel{9}, materials::wood});
+    REQUIRE(target.get_matter(8, 4, 2) == matter{voxel{7}, materials::leaves});
+    REQUIRE(target.get_state(8, 4, 2) == voxel_state{31});
+    target.clone_pages_from(target);
+    REQUIRE(target.get_state(8, 4, 2) == voxel_state{31});
+    asset::voxel_content wrong{second_pool, 8, 8, 8};
+    wrong.fill(matter{voxel{4}, materials::wood});
+    REQUIRE_THROWS_AS(wrong.clone_pages_from(source), std::invalid_argument);
+    REQUIRE(wrong.get_matter(0, 0, 0) == matter{voxel{4}, materials::wood});
+    check_dense_padding(target);
+}
+
+TEST_CASE(
+    "whole page writes preserve other pages and clear only the written page states",
+    "[asset][pages]"
+) {
+    asset::model_identity_pool ids;
+    asset::page_pool pool;
+    asset::model model{ids, pool, 9, 5, 3};
+    model.set_voxel(0, 0, 0, matter{voxel{7}, materials::wood});
+    model.set_state(0, 0, 0, voxel_state{9});
+    {
+        asset::model_writer writer{model};
+        writer.fill_page(1, 0, 0, matter{voxel{8}, materials::leaves});
+    }
+    REQUIRE(model.get_state(0, 0, 0) == voxel_state{9});
+    REQUIRE(model.get_matter(0, 0, 0) == matter{voxel{7}, materials::wood});
+    for (int32 z = 0; z < 3; ++z) {
+        for (int32 y = 0; y < 5; ++y) {
+            REQUIRE(model.get_matter(8, y, z) == matter{voxel{8}, materials::leaves});
+            REQUIRE(model.get_state(8, y, z) == voxel_state{});
+        }
+    }
+    model.set_state(8, 0, 0, voxel_state{19});
+    {
+        asset::model_writer writer{model};
+        writer.fill_page(1, 0, 0, matter{voxel{8}, materials::leaves});
+    }
+    REQUIRE(model.get_state(8, 0, 0) == voxel_state{});
+    auto snapshot = model.snapshot();
+    snapshot->fill(matter{});
+    REQUIRE(model.get_voxel(8, 0, 0) == voxel{8});
+    REQUIRE(snapshot->scan_fill() == asset::model_fill::air);
+}
+TEST_CASE(
+    "occupancy material rows boundaries and GPU bits match independent voxel data",
+    "[asset][pages][material]"
+) {
+    asset::model_identity_pool ids;
+    asset::page_pool pool;
+    asset::model model{ids, pool, 64, 64, 64};
+    const auto expected_color = [](vec3i p) {
+        return scatter(p.x, p.y, p.z) ?
+            voxel{static_cast<uint8>(1 + (p.x + p.y * 3 + p.z * 7) % 254)} :
+            voxel{};
     };
-
-    REQUIRE(fill_with(15) == asset::page_mode::palette);
-    REQUIRE(fill_with(16) == asset::page_mode::dense);
-}
-
-TEST_CASE("a write reopens a palette page into the dense class", "[asset][pages]") {
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model m{ids, pages, side, side, side};
+    const auto expected_material = [&](vec3i p) {
+        return expected_color(p).is_empty() ?
+            material{} :
+            material{static_cast<uint8>((p.x / 8 + p.y / 8 + p.z / 8) % 3)};
+    };
     {
-        asset::model_writer writer{m};
-        writer.set(0, 0, 0, voxels::gray[8]);
-        writer.set(1, 0, 0, voxels::brown[0]);
-        writer.set(2, 0, 0, voxels::green[4]);
+        asset::model_writer writer{model};
+        each_position(model.size(), [&](vec3i p) {
+            writer.set(p, matter{expected_color(p), expected_material(p)});
+        });
+        writer.compact_pages();
     }
-
-    REQUIRE(m.compact_pages() == 1);
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::palette);
-
-    m.set_voxel(3, 0, 0, voxels::blue[2]);
-
-    REQUIRE(m.get_page_mode(0, 0, 0) == asset::page_mode::dense);
-    REQUIRE(pages.palette_count() == 0);
-
-    REQUIRE(m.get_voxel(0, 0, 0) == voxels::gray[8]);
-    REQUIRE(m.get_voxel(1, 0, 0) == voxels::brown[0]);
-    REQUIRE(m.get_voxel(2, 0, 0) == voxels::green[4]);
-    REQUIRE(m.get_voxel(3, 0, 0) == voxels::blue[2]);
-    REQUIRE(m.get_voxel(4, 0, 0) == voxels::air);
-}
-
-TEST_CASE("a palette page reports the same rows as a dense one", "[asset][pages]") {
-    constexpr int32 chunk = asset::chunk_occupancy::side;
-
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model packed{ids, pages, chunk, chunk, chunk};
-    asset::model loose{ids, pages, chunk, chunk, chunk};
-
-    const std::array shades{voxels::gray[8], voxels::brown[0], voxels::green[4]};
-
-    {
-        asset::model_writer to_packed{packed};
-        asset::model_writer to_loose{loose};
-        for (int32 x = 0; x < chunk; ++x) {
-            for (int32 y = 0; y < chunk; ++y) {
-                for (int32 z = 0; z < chunk; ++z) {
-                    if (!scatter(x, y, z)) {
-                        continue;
-                    }
-                    const auto v = shades[static_cast<std::size_t>((x + y + z) % 3)];
-                    to_packed.set(x, y, z, v);
-                    to_loose.set(x, y, z, v);
-                }
+    auto occupancy = std::make_unique<asset::chunk_occupancy>();
+    auto rows      = std::make_unique<asset::chunk_occupancy>();
+    auto leaf      = std::make_unique<asset::chunk_occupancy>();
+    REQUIRE(model.build_occupancy(*occupancy));
+    REQUIRE(model.build_rows_page_by_page(*rows));
+    REQUIRE(rows->rows == occupancy->rows);
+    rows->clear();
+    REQUIRE(model.build_x_rows(*rows));
+    REQUIRE(rows->rows == occupancy->rows);
+    rows->rows.fill(~uint64{0});
+    REQUIRE(model.build_x_rows(*rows, 2, 6, 1, 7));
+    constexpr uint64 selected_x = ((uint64{1} << 48) - 1) & ~((uint64{1} << 16) - 1);
+    for (int32 y = 0; y < 64; ++y) {
+        for (int32 z = 0; z < 64; ++z) {
+            const uint64 expected =
+                z >= 8 && z < 56 ? occupancy->row(y, z) & selected_x : ~uint64{0};
+            REQUIRE(rows->row(y, z) == expected);
+        }
+    }
+    material_set wanted;
+    wanted.set(materials::leaves.value);
+    REQUIRE(model.build_rows_of(*leaf, wanted));
+    std::vector<uint32> gpu(64 * 64 * 2);
+    model.build_bit_rows(gpu);
+    each_position(model.size(), [&](vec3i p) {
+        const bool solid = !expected_color(p).is_empty();
+        REQUIRE(occupancy->test(p.x, p.y, p.z) == solid);
+        REQUIRE(((occupancy->zrow(p.y, p.x) >> p.z) & 1U) == static_cast<uint64>(solid));
+        REQUIRE(leaf->test(p.x, p.y, p.z) == (expected_material(p) == materials::leaves));
+        REQUIRE(
+            ((leaf->zrow(p.y, p.x) >> p.z) & 1U) ==
+            static_cast<uint64>(expected_material(p) == materials::leaves)
+        );
+        const auto word = static_cast<std::size_t>(p.z * 64 + p.y) * 2 + p.x / 32;
+        REQUIRE(((gpu[word] >> (p.x % 32)) & 1U) == static_cast<uint32>(solid));
+    });
+    for (const auto face : spatial::cube::faces) {
+        asset::face_occupancy solid, material;
+        REQUIRE(model.extract_face(face, solid, wanted, material));
+        for (int32 b = 0; b < 64; ++b) {
+            for (int32 a = 0; a < 64; ++a) {
+                const auto p = spatial::cube::lift_off_face_plane(
+                    face, {a, b}, spatial::cube::boundary_coordinate(face, 64)
+                );
+                REQUIRE(solid.test(a, b) == !expected_color(p).is_empty());
+                REQUIRE(material.test(a, b) == (expected_material(p) == materials::leaves));
             }
         }
     }
+}
 
-    REQUIRE(packed.compact_pages() > 0);
-    REQUIRE(pages.palette_count() > 0);
-    REQUIRE(packed.get_page_mode(0, 0, 0) == asset::page_mode::palette);
-    REQUIRE(loose.get_page_mode(0, 0, 0) == asset::page_mode::dense);
-
-    asset::chunk_occupancy from_packed;
-    asset::chunk_occupancy from_loose;
-    REQUIRE(packed.build_occupancy(from_packed));
-    REQUIRE(loose.build_occupancy(from_loose));
-
-    for (int32 y = 0; y < chunk; ++y) {
-        for (int32 z = 0; z < chunk; ++z) {
-            REQUIRE(from_packed.row(y, z) == from_loose.row(y, z));
+TEST_CASE(
+    "emitter collection never includes canonical padding outside logical extents",
+    "[asset][pages][emission]"
+) {
+    asset::model_identity_pool ids;
+    asset::page_pool pool;
+    material_levels levels{};
+    levels[materials::lamp.value] = 14;
+    for (const vec3i size : {vec3i{1, 1, 1}, vec3i{9, 5, 3}, vec3i{8, 8, 8}}) {
+        asset::model model{ids, pool, size.x, size.y, size.z};
+        model.fill(matter{voxel{7}, materials::lamp});
+        model.compact_pages();
+        std::vector<asset::emitting_voxel> emitters;
+        model.collect_emitters(levels, emitters);
+        REQUIRE(emitters.size() == static_cast<std::size_t>(size.x) * size.y * size.z);
+        for (const auto& emitter : emitters) {
+            REQUIRE(emitter.x < size.x);
+            REQUIRE(emitter.y < size.y);
+            REQUIRE(emitter.z < size.z);
+            REQUIRE(emitter.level == 14);
+            REQUIRE(emitter.color == voxel{7});
         }
+        model.set_voxel(0, 0, 0, matter{});
+        emitters.clear();
+        model.collect_emitters(levels, emitters);
+        REQUIRE(emitters.size() + 1 == static_cast<std::size_t>(size.x) * size.y * size.z);
     }
 }
 
-TEST_CASE("a model hands its palette slots back", "[asset][pages]") {
+TEST_CASE(
+    "content rejects invalid cold dimensions and legacy oversized volumes keep one storage",
+    "[asset][pages]"
+) {
     asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    {
-        asset::model m{ids, pages, side, side, side};
-        {
-            asset::model_writer writer{m};
-            writer.set(0, 0, 0, voxels::gray[8]);
-            writer.set(1, 0, 0, voxels::brown[0]);
-            writer.set(2, 0, 0, voxels::green[4]);
-        }
-        REQUIRE(m.compact_pages() == 1);
-        REQUIRE(pages.palette_count() == 1);
+    asset::page_pool pool;
+    REQUIRE_THROWS_AS((asset::voxel_content{pool, 0, 1, 1}), std::invalid_argument);
+    REQUIRE_THROWS_AS((asset::voxel_content{pool, 1, -1, 1}), std::invalid_argument);
+    REQUIRE_THROWS_AS((asset::voxel_content{pool, 1, 1, 1, 0}), std::invalid_argument);
+    REQUIRE_THROWS_AS(
+        (asset::voxel_content{pool, std::numeric_limits<int32>::max(), 1, 1}), std::invalid_argument
+    );
+    REQUIRE(pool.dense_count() == 0);
+    asset::model legacy{ids, pool, 129, 3, 2, 7};
+    legacy.set_pivot({0.25F, -2.0F, 3.0F});
+    legacy.set_voxel(128, 2, 1, matter{voxel{9}, materials::wood});
+    legacy.set_state(128, 2, 1, voxel_state{27});
+    REQUIRE(legacy.content().page_count() == 17);
+    REQUIRE(legacy.content().size() == legacy.size());
+    std::vector<uint32> bits(5 * 3 * 2);
+    legacy.build_bit_rows(bits);
+    for (std::size_t at = 0; at < bits.size(); ++at) {
+        REQUIRE(bits[at] == (at == bits.size() - 1 ? 1U : 0U));
     }
-
-    REQUIRE(pages.allocated_count() == 0);
+    const auto snapshot = legacy.snapshot();
+    REQUIRE(snapshot->world_units_per_voxel() == 7);
+    REQUIRE(snapshot->pivot() == legacy.pivot());
+    REQUIRE(snapshot->get_matter(128, 2, 1) == matter{voxel{9}, materials::wood});
+    REQUIRE(snapshot->get_state(128, 2, 1) == voxel_state{27});
+    check_dense_padding(legacy.content());
+    check_dense_padding(snapshot->content());
 }
 
-TEST_CASE("a clone carries a palette page without sharing its slot", "[asset][pages]") {
-    asset::model_identity_pool ids;
-    asset::page_pool pages;
-
-    asset::model source{ids, pages, side, side, side};
-    {
-        asset::model_writer writer{source};
-        writer.set(0, 0, 0, voxels::gray[8]);
-        writer.set(1, 0, 0, voxels::brown[0]);
-        writer.set(2, 0, 0, voxels::green[4]);
+TEST_CASE(
+    "shared content forks detach only changed dense channels once", "[asset][pages][cow]"
+) {
+    asset::page_pool pool;
+    asset::voxel_content source{pool, 9, 5, 3};
+    source.fill(matter{voxel{7}, material{1}});
+    for (const int32 x : {0, 8}) {
+        source.set_voxel(x, 0, 0, matter{voxel{8}, material{2}});
+        source.set_state(x, 0, 0, voxel_state{9});
     }
-    REQUIRE(source.compact_pages() == 1);
-    REQUIRE(source.get_page_mode(0, 0, 0) == asset::page_mode::palette);
+    source.prepare_read();
+    REQUIRE(pool.dense_count() == 2);
+    auto fork = source.fork_shared();
+    fork.set_voxel(0, 0, 0, source.get_matter(0, 0, 0));
+    fork.set_state(0, 0, 0, source.get_state(0, 0, 0));
+    REQUIRE(fork.copy_counts().color == 0);
+    REQUIRE(fork.copy_counts().material == 0);
+    REQUIRE(fork.copy_counts().state == 0);
+    REQUIRE(pool.dense_count() == 2);
+    REQUIRE(fork.memory().material_backing_identity == source.memory().material_backing_identity);
+    REQUIRE(fork.memory().state_backing_identity == source.memory().state_backing_identity);
+    REQUIRE(fork.memory().material_capacity_bytes >= fork.memory().material_backing_capacity_bytes);
+    for (const int32 page : {0, 1}) {
+        REQUIRE(
+            fork.read_color_page(page, 0, 0).dense.data() ==
+            source.read_color_page(page, 0, 0).dense.data()
+        );
+        REQUIRE(
+            fork.read_material_page(page, 0, 0).dense.data() ==
+            source.read_material_page(page, 0, 0).dense.data()
+        );
+        REQUIRE(
+            fork.read_state_page(page, 0, 0).dense.data() ==
+            source.read_state_page(page, 0, 0).dense.data()
+        );
+    }
+    fork.set_voxel(1, 0, 0, matter{voxel{10}, material{1}});
+    REQUIRE(fork.copy_counts().color == 1);
+    REQUIRE(fork.copy_counts().material == 0);
+    REQUIRE(fork.copy_counts().state == 0);
+    REQUIRE(pool.dense_count() == 3);
+    const auto* color_copy = fork.read_color_page(0, 0, 0).dense.data();
+    REQUIRE(color_copy != source.read_color_page(0, 0, 0).dense.data());
+    REQUIRE(
+        fork.read_material_page(0, 0, 0).dense.data() ==
+        source.read_material_page(0, 0, 0).dense.data()
+    );
+    REQUIRE(
+        fork.read_state_page(0, 0, 0).dense.data() == source.read_state_page(0, 0, 0).dense.data()
+    );
+    fork.set_voxel(2, 0, 0, matter{voxel{11}, material{1}});
+    REQUIRE(fork.read_color_page(0, 0, 0).dense.data() == color_copy);
+    REQUIRE(fork.copy_counts().color == 1);
+    fork.set_voxel(3, 0, 0, matter{voxel{7}, material{3}});
+    REQUIRE(fork.copy_counts().color == 1);
+    REQUIRE(fork.copy_counts().material == 1);
+    REQUIRE(fork.copy_counts().state == 0);
+    const auto* material_copy = fork.read_material_page(0, 0, 0).dense.data();
+    REQUIRE(material_copy != source.read_material_page(0, 0, 0).dense.data());
+    fork.set_voxel(4, 0, 0, matter{voxel{7}, material{4}});
+    REQUIRE(fork.read_material_page(0, 0, 0).dense.data() == material_copy);
+    REQUIRE(fork.copy_counts().material == 1);
+    fork.set_state(5, 0, 0, voxel_state{6});
+    const auto* state_copy = fork.read_state_page(0, 0, 0).dense.data();
+    REQUIRE(state_copy != source.read_state_page(0, 0, 0).dense.data());
+    fork.set_state(6, 0, 0, voxel_state{7});
+    REQUIRE(fork.read_state_page(0, 0, 0).dense.data() == state_copy);
+    REQUIRE(fork.copy_counts().state == 1);
+    REQUIRE(source.get_voxel(1, 0, 0) == voxel{7});
+    REQUIRE(source.get_material(3, 0, 0) == material{1});
+    REQUIRE(source.get_state(5, 0, 0) == voxel_state{});
+    REQUIRE(
+        fork.read_color_page(1, 0, 0).dense.data() == source.read_color_page(1, 0, 0).dense.data()
+    );
+    REQUIRE(
+        fork.read_material_page(1, 0, 0).dense.data() ==
+        source.read_material_page(1, 0, 0).dense.data()
+    );
+    REQUIRE(
+        fork.read_state_page(1, 0, 0).dense.data() == source.read_state_page(1, 0, 0).dense.data()
+    );
+    auto sibling = source.fork_shared();
+    REQUIRE(sibling.get_voxel(1, 0, 0) == voxel{7});
+    REQUIRE(sibling.copy_counts().color == 0);
+    sibling.set_voxel(8, 1, 0, matter{voxel{12}, material{5}});
+    sibling.set_state(8, 1, 0, voxel_state{13});
+    for (int32 z = 0; z < 8; ++z) {
+        for (int32 y = 0; y < 8; ++y) {
+            for (int32 x = 0; x < 8; ++x) {
+                if (x == 0 && y < 5 && z < 3) {
+                    continue;
+                }
+                const auto at = static_cast<std::size_t>(asset::voxel_page_local_index(x, y, z));
+                REQUIRE(sibling.read_color_page(1, 0, 0).dense[at] == voxel{});
+                REQUIRE(sibling.read_material_page(1, 0, 0).dense[at] == material{});
+                REQUIRE(sibling.read_state_page(1, 0, 0).dense[at] == voxel_state{});
+            }
+        }
+    }
+    std::vector<uint32> bits(asset::bit_row_words(9) * 5 * 3);
+    sibling.build_bit_rows(bits);
+    each_position(sibling.size(), [&](vec3i at) {
+        const auto row = static_cast<std::size_t>(at.y + 5 * at.z);
+        REQUIRE(
+            ((bits[row] >> at.x) & 1U) == static_cast<uint32>(!sibling.get_voxel(at).is_empty())
+        );
+    });
+}
 
-    asset::model copy{ids, pages, side, side, side};
-    copy.clone_pages_from(source);
+TEST_CASE(
+    "shared roots retain payload through destruction folding fill and move", "[asset][pages][cow]"
+) {
+    asset::page_pool pool;
+    std::optional<asset::voxel_content> survivor;
+    {
+        asset::voxel_content source{pool, 9, 5, 3};
+        source.fill(matter{voxel{7}, material{1}});
+        source.set_voxel(8, 0, 0, matter{voxel{8}, material{2}});
+        source.set_state(8, 0, 0, voxel_state{9});
+        source.prepare_read();
+        survivor.emplace(source.fork_shared());
+        auto folded = source.fork_shared();
+        folded.set_voxel(8, 0, 0, matter{voxel{7}, material{1}});
+        folded.compact_pages();
+        REQUIRE(folded.get_page_mode(1, 0, 0) == asset::page_mode::uniform);
+        REQUIRE(folded.get_page_material(1, 0, 0) == material{1});
+        REQUIRE(folded.get_page_state(1, 0, 0) == voxel_state{});
+        REQUIRE(source.get_voxel(8, 0, 0) == voxel{8});
+        REQUIRE(source.get_material(8, 0, 0) == material{2});
+        REQUIRE(source.get_state(8, 0, 0) == voxel_state{9});
+        folded.fill(matter{});
+        REQUIRE(folded.scan_fill() == asset::model_fill::air);
+        REQUIRE(survivor->get_voxel(8, 0, 0) == voxel{8});
+    }
+    REQUIRE(pool.dense_count() == 1);
+    REQUIRE(survivor->get_voxel(8, 0, 0) == voxel{8});
+    REQUIRE(survivor->get_material(8, 0, 0) == material{2});
+    REQUIRE(survivor->get_state(8, 0, 0) == voxel_state{9});
+    auto moved = std::move(*survivor);
+    survivor.reset();
+    REQUIRE(moved.get_state(8, 0, 0) == voxel_state{9});
+    moved.fill(matter{});
+    REQUIRE(pool.dense_count() == 0);
+}
 
-    REQUIRE(pages.palette_count() == 2);
+TEST_CASE(
+    "shared uniform channels unfold privately and legacy clones remain deep", "[asset][pages][cow]"
+) {
+    asset::page_pool pool;
+    asset::voxel_content source{pool, 9, 5, 3};
+    source.fill(matter{voxel{7}, material{1}});
+    source.prepare_read();
+    auto fork = source.fork_shared();
+    fork.set_voxel(8, 0, 0, matter{voxel{8}, material{2}});
+    fork.set_state(8, 0, 0, voxel_state{9});
+    REQUIRE(fork.copy_counts().color == 0);
+    REQUIRE(fork.copy_counts().material == 0);
+    REQUIRE(fork.copy_counts().state == 0);
+    REQUIRE(source.get_page_mode(1, 0, 0) == asset::page_mode::uniform);
+    REQUIRE(source.get_page_material(1, 0, 0) == material{1});
+    REQUIRE(source.get_page_state(1, 0, 0) == voxel_state{});
+    asset::voxel_content deep{pool, 9, 5, 3};
+    deep.clone_pages_from(fork);
+    REQUIRE(
+        deep.read_color_page(1, 0, 0).dense.data() != fork.read_color_page(1, 0, 0).dense.data()
+    );
+    REQUIRE(
+        deep.read_material_page(1, 0, 0).dense.data() !=
+        fork.read_material_page(1, 0, 0).dense.data()
+    );
+    REQUIRE(
+        deep.read_state_page(1, 0, 0).dense.data() != fork.read_state_page(1, 0, 0).dense.data()
+    );
+    REQUIRE(deep.memory().material_backing_identity != fork.memory().material_backing_identity);
+    deep.set_voxel(8, 0, 0, matter{voxel{10}, material{3}});
+    REQUIRE(fork.get_voxel(8, 0, 0) == voxel{8});
+    REQUIRE(fork.get_material(8, 0, 0) == material{2});
+    REQUIRE(fork.get_state(8, 0, 0) == voxel_state{9});
+    REQUIRE(deep.copy_counts().color == 0);
+}
 
-    copy.set_voxel(1, 0, 0, voxels::blue[2]);
+TEST_CASE(
+    "retained versions grow stable channel arenas beyond one root page count", "[asset][pages][cow]"
+) {
+    asset::page_pool pool;
+    asset::voxel_content source{pool, 8, 8, 8};
+    source.fill(matter{voxel{7}, material{1}});
+    source.set_voxel(0, 0, 0, matter{voxel{8}, material{2}});
+    source.set_state(0, 0, 0, voxel_state{9});
+    source.prepare_read();
+    std::vector<asset::voxel_content> versions;
+    versions.reserve(25);
+    const auto* material_address = source.read_material_page(0, 0, 0).dense.data();
+    const auto* state_address    = source.read_state_page(0, 0, 0).dense.data();
+    const auto material_arena    = source.memory().material_backing_identity;
+    for (uint8 version = 0; version < 25; ++version) {
+        versions.push_back(source.fork_shared());
+        auto& target = versions.back();
+        target.set_voxel(
+            0,
+            0,
+            0,
+            matter{
+                voxel{static_cast<uint8>(20 + version)}, material{static_cast<uint8>(30 + version)}
+            }
+        );
+        target.set_state(0, 0, 0, voxel_state{static_cast<uint8>(40 + version)});
+        target.prepare_read();
+        REQUIRE(target.copy_counts().color == 1);
+        REQUIRE(target.copy_counts().material == 1);
+        REQUIRE(target.copy_counts().state == 1);
+        REQUIRE(target.memory().material_backing_identity == material_arena);
+        REQUIRE(source.read_material_page(0, 0, 0).dense.data() == material_address);
+        REQUIRE(source.read_state_page(0, 0, 0).dense.data() == state_address);
+    }
+    REQUIRE(pool.dense_count() == 26);
+    for (uint8 version = 0; version < 25; ++version) {
+        const auto& target = versions[version];
+        REQUIRE(target.get_voxel(0, 0, 0) == voxel{static_cast<uint8>(20 + version)});
+        REQUIRE(target.get_material(0, 0, 0) == material{static_cast<uint8>(30 + version)});
+        REQUIRE(target.get_state(0, 0, 0) == voxel_state{static_cast<uint8>(40 + version)});
+    }
+    REQUIRE(source.get_voxel(0, 0, 0) == voxel{8});
+    REQUIRE(source.get_material(0, 0, 0) == material{2});
+    REQUIRE(source.get_state(0, 0, 0) == voxel_state{9});
+    versions.clear();
+    REQUIRE(pool.dense_count() == 1);
+}
 
-    REQUIRE(source.get_voxel(1, 0, 0) == voxels::brown[0]);
-    REQUIRE(copy.get_voxel(1, 0, 0) == voxels::blue[2]);
-    REQUIRE(copy.get_voxel(0, 0, 0) == voxels::gray[8]);
-    REQUIRE(copy.get_voxel(2, 0, 0) == voxels::green[4]);
+TEST_CASE(
+    "forking makes source and later generations detach symmetrically", "[asset][pages][cow]"
+) {
+    asset::page_pool pool;
+    asset::voxel_content source{pool, 8, 8, 8};
+    source.fill(matter{voxel{7}, material{1}});
+    source.set_voxel(0, 0, 0, matter{voxel{8}, material{2}});
+    source.set_state(0, 0, 0, voxel_state{9});
+    source.prepare_read();
+    auto first                 = source.fork_shared();
+    const auto* first_color    = first.read_color_page(0, 0, 0).dense.data();
+    const auto* first_material = first.read_material_page(0, 0, 0).dense.data();
+    const auto* first_state    = first.read_state_page(0, 0, 0).dense.data();
+    source.set_voxel(0, 0, 0, matter{voxel{10}, material{3}});
+    source.set_state(0, 0, 0, voxel_state{11});
+    REQUIRE(first.get_voxel(0, 0, 0) == voxel{8});
+    REQUIRE(first.get_material(0, 0, 0) == material{2});
+    REQUIRE(first.get_state(0, 0, 0) == voxel_state{9});
+    REQUIRE(first.read_color_page(0, 0, 0).dense.data() == first_color);
+    REQUIRE(first.read_material_page(0, 0, 0).dense.data() == first_material);
+    REQUIRE(first.read_state_page(0, 0, 0).dense.data() == first_state);
+    REQUIRE(source.copy_counts().color == 1);
+    REQUIRE(source.copy_counts().material == 1);
+    REQUIRE(source.copy_counts().state == 1);
+    const auto* second_color    = source.read_color_page(0, 0, 0).dense.data();
+    const auto* second_material = source.read_material_page(0, 0, 0).dense.data();
+    const auto* second_state    = source.read_state_page(0, 0, 0).dense.data();
+    source.prepare_read();
+    auto second = source.fork_shared();
+    REQUIRE(second.read_color_page(0, 0, 0).dense.data() == second_color);
+    REQUIRE(second.read_material_page(0, 0, 0).dense.data() == second_material);
+    REQUIRE(second.read_state_page(0, 0, 0).dense.data() == second_state);
+    source.set_voxel(0, 0, 0, matter{voxel{12}, material{4}});
+    source.set_state(0, 0, 0, voxel_state{13});
+    REQUIRE(second.get_voxel(0, 0, 0) == voxel{10});
+    REQUIRE(second.get_material(0, 0, 0) == material{3});
+    REQUIRE(second.get_state(0, 0, 0) == voxel_state{11});
+    REQUIRE(source.copy_counts().color == 2);
+    REQUIRE(source.copy_counts().material == 2);
+    REQUIRE(source.copy_counts().state == 2);
+    REQUIRE(source.read_color_page(0, 0, 0).dense.data() != second_color);
+    REQUIRE(source.read_material_page(0, 0, 0).dense.data() != second_material);
+    REQUIRE(source.read_state_page(0, 0, 0).dense.data() != second_state);
+    first.set_voxel(0, 0, 0, matter{voxel{14}, material{5}});
+    first.set_state(0, 0, 0, voxel_state{15});
+    REQUIRE(source.get_voxel(0, 0, 0) == voxel{12});
+    REQUIRE(second.get_voxel(0, 0, 0) == voxel{10});
+    REQUIRE(first.copy_counts().color == 1);
+    REQUIRE(first.copy_counts().material == 1);
+    REQUIRE(first.copy_counts().state == 1);
 }

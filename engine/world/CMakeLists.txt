@@ -39,6 +39,7 @@ target_sources(vw_world
             src/grid/grid.cppm
             src/grid/chunk_visibility.cppm
             src/grid/cell.cppm
+            src/grid/placement.cppm
             src/flora/grass_tuft.cppm
             src/flora/trees.cppm
             src/grid/chunk.cppm
@@ -82,6 +83,9 @@ target_sources(vw_world
         src/grid/terrain_settings.cpp
         src/grid/chunk.cpp
         src/grid/world_grid.cpp
+        src/grid/world_grid_edit.cpp
+        src/grid/world_grid_placements.cpp
+        src/grid/placement.cpp
         src/grid/grid_voxels.cpp
         src/flora/grass_tuft.cpp
         src/flora/trees.cpp

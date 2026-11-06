@@ -626,7 +626,7 @@ TEST_CASE("the player can wear another body of the same rig and keep moving", "[
     constexpr std::size_t head_part = 1;
     const auto head =
         f.world.get<ecs::hierarchy_component>(f.state().rig().get_pose()).children[head_part];
-    const auto worn = [&] { return f.world.get<ecs::model_component>(head).model; };
+    const auto worn = [&] { return f.world.get<ecs::model_component>(head).resource; };
     const auto human = worn();
 
     REQUIRE_FALSE(f.world.system<game::humanoid_system>().wear(f.player, "p_nobody"));
@@ -635,7 +635,7 @@ TEST_CASE("the player can wear another body of the same rig and keep moving", "[
     REQUIRE(f.world.system<game::humanoid_system>().wear(f.player, "p_undead"));
     const auto skull = worn();
     REQUIRE(skull != human);
-    REQUIRE(skull == f.assets.get_model("p_undead", "head"));
+    REQUIRE(skull == f.assets.get_model_resource("p_undead", "head"));
 
     f.click();
     f.tick();

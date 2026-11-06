@@ -19,6 +19,39 @@ lamp_edits_scene::lamp_edits_scene(
     , per_frame_{args.integer("--lamps-per-frame", 1)}
     , inert_{args.flag("--inert")} {}
 
+auto lamp_edits_scene::default_camera() const -> camera_hint {
+    return framing_.value_or(camera_hint{});
+}
+
+auto lamp_edits_scene::on_world_ready() -> void {
+    const float32 scale = static_cast<float32>(stand().world_units_per_voxel());
+    float32 low         = std::numeric_limits<float32>::max();
+    float32 high        = std::numeric_limits<float32>::lowest();
+    for (int32 z = 0; z < side; ++z) {
+        for (int32 x = 0; x < side; ++x) {
+            const auto y = stand().grid().get_surface_voxel_y(
+                (x - side / 2) * spacing, (z - side / 2) * spacing
+            );
+            if (y) {
+                low  = std::min(low, static_cast<float32>(*y + 1) * scale);
+                high = std::max(high, static_cast<float32>(*y + 2) * scale);
+            }
+        }
+    }
+    if (low > high) {
+        return;
+    }
+    const float32 half      = static_cast<float32>((side - 1) * spacing + 1) * scale * 0.5F;
+    const float32 center_xz = static_cast<float32>(1 - spacing) * scale * 0.5F;
+    framing_                = frame_camera(
+        {center_xz, (low + high) * 0.5F, center_xz},
+        {half, (high - low) * 0.5F, half},
+        stand().camera().get_fov(),
+        stand().camera().get_aspect_ratio(),
+        65.0F
+    );
+}
+
 auto lamp_edits_scene::start_() -> void {
     const auto& mesh_gen = stand().renderer().get_mesh_pool().get_gen_stats();
 

@@ -23,7 +23,10 @@ public:
     };
 
     vox_serializer(
-        world& world, asset::vox_writer& writer, entity root, options opts = {},
+        world& world,
+        asset::vox_writer& writer,
+        entity root,
+        options opts                     = {},
         const component_registry& codecs = default_components()
     );
 
@@ -48,6 +51,7 @@ public:
 
     struct options {
         std::vector<std::string> skip_tags;
+        model_instance_mode models = model_instance_mode::library_default;
     };
 
     struct result {
@@ -58,7 +62,9 @@ public:
     };
 
     vox_deserializer(
-        world& world, asset::vox_parser& parser, asset::model_library& library,
+        world& world,
+        asset::vox_parser& parser,
+        asset::model_library& library,
         const component_registry& codecs = default_components()
     );
 
@@ -69,7 +75,11 @@ public:
     [[nodiscard]] auto instantiate(const asset::vox_prefab_data& prefab, const options& opts)
         -> result;
 
-    auto put_variant(entity node, std::size_t index) -> std::expected<void, variant_error>;
+    auto put_variant(
+        entity node,
+        std::size_t index,
+        model_instance_mode models = model_instance_mode::library_default
+    ) -> std::expected<void, variant_error>;
 
 private:
     auto clear_content_(entity node) -> void;

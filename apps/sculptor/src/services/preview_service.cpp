@@ -110,6 +110,7 @@ auto preview_service::show(
 
     const ecs::vox_deserializer::options opts{
         .skip_tags = {"socket", "anim_target"},
+        .models    = ecs::model_instance_mode::static_instance,
     };
 
     auto loaded = deserializer.deserialize(filepath, opts);
@@ -133,8 +134,10 @@ auto preview_service::show(
             world.get<ecs::socket_component>(*holder).find(std::string{socket});
 
         const auto& placed = world.get<ecs::transform_component>(root->second);
-        preview.own = {
-            .position = placed.get_position(), .rotation = placed.get_rotation(), .scale = placed.get_scale()
+        preview.own        = {
+                   .position = placed.get_position(),
+                   .rotation = placed.get_rotation(),
+                   .scale    = placed.get_scale()
         };
         const ecs::socket_placement at = ecs::place_in_socket(*point, preview.own);
         world.edit<ecs::transform_component>(root->second).set_position(at.position);

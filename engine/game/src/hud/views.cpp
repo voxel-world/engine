@@ -288,7 +288,7 @@ auto read_doll(
         if (placed == nullptr || shown == nullptr || !shown->has_model() || !shown->visible) {
             continue;
         }
-        made.parts.push_back({.model = shown->model, .local = *upright * ecs::model_matrix(ecs::world_matrix_of(w, node), *shown)});
+        made.parts.push_back({.model = shown->resource, .local = *upright * ecs::model_matrix(ecs::world_matrix_of(w, node), *shown)});
     }
     enclose_showcase(made);
     return made;

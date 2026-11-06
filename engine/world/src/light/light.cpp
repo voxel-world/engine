@@ -226,7 +226,7 @@ auto light_column::seed_block_(
 ) -> void {
     auto& levels = buffers_.levels;
 
-    constexpr int32 ps = model::page_size;
+    constexpr int32 ps = voxel_page_size;
 
     const auto each_page = [&](auto&& body) {
         for (int32 dz = -1; dz <= 1; ++dz) {
@@ -235,32 +235,32 @@ auto light_column::seed_block_(
                 const auto& models = around[slot].models;
 
                 for (std::size_t i = 0; i < models.size(); ++i) {
-                    const model* mdl = models[i];
-                    if (mdl == nullptr) {
+                    const auto mdl = models[i];
+                    if (!mdl.valid()) {
                         continue;
                     }
 
                     const int32 floor = static_cast<int32>(i) * s;
 
-                    for (int32 pz = 0; pz < mdl->pages_z(); ++pz) {
+                    for (int32 pz = 0; pz < mdl.pages_z(); ++pz) {
                         const int32 z0 = apron + (dz * s) + (pz * ps);
                         if (z0 + ps <= 0 || z0 >= span) {
                             continue;
                         }
 
-                        for (int32 px = 0; px < mdl->pages_x(); ++px) {
+                        for (int32 px = 0; px < mdl.pages_x(); ++px) {
                             const int32 x0 = apron + (dx * s) + (px * ps);
                             if (x0 + ps <= 0 || x0 >= span) {
                                 continue;
                             }
 
-                            for (int32 py = 0; py < mdl->pages_y(); ++py) {
-                                const page_mode mode = mdl->get_page_mode(px, py, pz);
+                            for (int32 py = 0; py < mdl.pages_y(); ++py) {
+                                const page_mode mode = mdl.get_page_mode(px, py, pz);
                                 if (mode == page_mode::empty) {
                                     continue;
                                 }
 
-                                const auto whole   = mdl->get_page_material(px, py, pz);
+                                const auto whole   = mdl.get_page_material(px, py, pz);
                                 const bool uniform = whole.has_value();
                                 const uint8 fill   = uniform ? emission[whole->value] : uint8{0};
 
@@ -269,7 +269,7 @@ auto light_column::seed_block_(
                                 }
 
                                 body(
-                                    *mdl, px, py, pz, x0, floor + (py * ps), z0, uniform, fill
+                                    mdl, px, py, pz, x0, floor + (py * ps), z0, uniform, fill
                                 );
                             }
                         }
@@ -279,7 +279,7 @@ auto light_column::seed_block_(
         }
     };
 
-    each_page([&](const model& mdl, int32 px, int32 py, int32 pz, int32 x0, int32 y0,
+    each_page([&](content_read_view mdl, int32 px, int32 py, int32 pz, int32 x0, int32 y0,
                   int32 z0, bool uniform, uint8 fill) {
         for (int32 lz = 0; lz < ps; ++lz) {
             const int32 z = z0 + lz;
@@ -328,7 +328,7 @@ auto light_column::seed_block_(
                lower(x, y, z + 1) || lower(x, y - 1, z) || lower(x, y + 1, z);
     };
 
-    each_page([&]([[maybe_unused]] const model& mdl, [[maybe_unused]] int32 px,
+    each_page([&]([[maybe_unused]] content_read_view mdl, [[maybe_unused]] int32 px,
                   [[maybe_unused]] int32 py, [[maybe_unused]] int32 pz, int32 x0, int32 y0,
                   int32 z0, bool uniform, [[maybe_unused]] uint8 fill) {
         for (int32 lz = 0; lz < ps; ++lz) {

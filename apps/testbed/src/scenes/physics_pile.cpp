@@ -38,6 +38,10 @@ physics_pile_scene::physics_pile_scene(
     tossed_asked_ = std::min(tossed_asked_, things_asked_);
 }
 
+auto physics_pile_scene::default_camera() const -> camera_hint {
+    return framing_.value_or(camera_hint{});
+}
+
 auto physics_pile_scene::pile_xz_(
     std::size_t pile
 ) const -> vec2f {
@@ -82,14 +86,15 @@ auto physics_pile_scene::spawn_piles_() -> bool {
         highest.push_back(top);
     }
 
-    auto& registry = stand().world().resource<asset::model_registry>();
+    auto& model_system = stand().world().system<ecs::model_system>();
     for (std::size_t shape = 0; shape < shapes.size(); ++shape) {
         const thing_shape& one = shapes[shape];
-        models_[shape] = registry.has(one.model) ? registry.get(one.model) : registry.create(one.model, one.size);
-        models_[shape]->fill(one.fill);
-        models_[shape]->set_pivot({
+        auto content = model_system.store().create_builder(one.size).value();
+        content.fill(one.fill).value();
+        content.set_pivot({
             static_cast<float32>(one.size.x) * 0.5f, 0.0f, static_cast<float32>(one.size.z) * 0.5f
-        });
+        }).value();
+        models_[shape] = model_system.publish_static(std::move(content)).value();
     }
 
     const auto cells  = (things_asked_ + layers - 1) / layers;
@@ -112,6 +117,18 @@ auto physics_pile_scene::spawn_piles_() -> bool {
             spawn_walker_(pile, index, highest[pile]);
         }
     }
+    const float32 floor = *std::ranges::min_element(grounds_);
+    const float32 top   = *std::ranges::max_element(highest) + drop_lift +
+        static_cast<float32>(layers) * layer_rise + 64.0F;
+    const float32 half = pile_radius_() + walker_extents.x + 32.0F;
+    framing_           = frame_camera(
+        {0.0F, (floor + top) * 0.5F, 0.0F},
+        {half, (top - floor) * 0.5F, half},
+        stand().camera().get_fov(),
+        stand().camera().get_aspect_ratio(),
+        80.0F
+    );
+
     log::info(
         "physics-pile: {} piles of {} things, {} tossed, {} walkers each", piles, things_asked_, tossed_asked_,
         walkers_asked_
@@ -132,7 +149,7 @@ auto physics_pile_scene::spawn_thing_(
         .with<ecs::collider_component>()
         .with<ecs::model_component>()
         .get_entity();
-    world.edit<ecs::model_component>(ent).set_model(models_[index % shapes.size()]);
+    world.system<ecs::model_system>().bind(ent, models_[index % shapes.size()]).value();
     const vec3f size{
         static_cast<float32>(kind.size.x), static_cast<float32>(kind.size.y), static_cast<float32>(kind.size.z)
     };

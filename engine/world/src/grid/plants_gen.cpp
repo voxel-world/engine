@@ -243,7 +243,7 @@ auto perlin_terrain_generator::footing_of_(
 
 // см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::plant_chunk_(
-    asset::model_writer& writer, const asset::model& voxels, vec3i base, std::span<const placed_plant> plants
+    asset::model_edit_access& writer, asset::content_read_view voxels, vec3i base, std::span<const placed_plant> plants
 ) -> void {
     constexpr int32 s = chunk_side;
 

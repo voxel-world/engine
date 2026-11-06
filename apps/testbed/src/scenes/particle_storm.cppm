@@ -23,9 +23,7 @@ public:
 
     auto tick(float32 delta_time) -> void override;
 
-    [[nodiscard]] auto default_camera() const -> camera_hint override {
-        return {.rig = "spin", .pitch = -25.0f, .degrees_per_frame = 0.0625f};
-    }
+    [[nodiscard]] auto default_camera() const -> camera_hint override;
 
     [[nodiscard]] auto is_ready() const -> bool override;
 
@@ -33,6 +31,8 @@ public:
     auto ui() -> void override;
 
 private:
+    std::optional<camera_hint> framing_;
+
     static constexpr float32 fountain_rise   = 120.0f;
     static constexpr float32 fountain_spread = 160.0f;
     static constexpr float32 frames_a_second = 60.0f;

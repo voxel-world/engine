@@ -15,20 +15,28 @@ namespace {
 constexpr matter bark{voxels::amber[4], materials::wood};
 constexpr matter leaves{voxels::green[4], materials::leaves};
 
-auto look_at(const plant_shape& shape, vec3i offset) -> matter {
+auto look_at(
+    const plant_shape& shape, vec3i offset
+) -> matter {
     const auto found = std::ranges::find(shape.voxels, offset, &plant_voxel::offset);
     return found == shape.voxels.end() ? matter{} : found->look;
 }
 
-auto is_wood(matter held) -> bool {
+auto is_wood(
+    matter held
+) -> bool {
     return !held.is_empty() && held.made_of == materials::wood;
 }
 
-auto is_leaf(matter held) -> bool {
+auto is_leaf(
+    matter held
+) -> bool {
     return !held.is_empty() && held.made_of == materials::leaves;
 }
 
-auto same_voxels(const plant_shape& a, const plant_shape& b) -> bool {
+auto same_voxels(
+    const plant_shape& a, const plant_shape& b
+) -> bool {
     return std::ranges::equal(a.voxels, b.voxels, [](const plant_voxel& l, const plant_voxel& r) {
         return l.offset == r.offset && l.look == r.look;
     });
@@ -51,9 +59,14 @@ auto forest_params() -> perlin_terrain_generator::params {
 
 class grown_columns {
 public:
-    explicit grown_columns(const perlin_terrain_generator::params& params) : gen_{identity_pool_, pages_, params} {}
+    explicit grown_columns(
+        const perlin_terrain_generator::params& params
+    )
+        : gen_{identity_pool_, pages_, params} {}
 
-    auto grow(int32 cx, int32 cz) -> void {
+    auto grow(
+        int32 cx, int32 cz
+    ) -> void {
         gen_column column{cx, cz};
         terrain_context ctx{
             .cx           = cx,
@@ -68,8 +81,12 @@ public:
         }
     }
 
-    [[nodiscard]] auto voxel_at(vec3i at) const -> matter {
-        const auto down = [](int32 v) -> int32 { return v >= 0 ? v / side : ((v - side) + 1) / side; };
+    [[nodiscard]] auto voxel_at(
+        vec3i at
+    ) const -> matter {
+        const auto down = [](int32 v) -> int32 {
+            return v >= 0 ? v / side : ((v - side) + 1) / side;
+        };
         const vec3i coord{down(at.x), down(at.y), down(at.z)};
         const auto it = chunks_.find(coord);
         if (it == chunks_.end()) {
@@ -79,7 +96,9 @@ public:
         return it->second->voxels().get_matter(local.x, local.y, local.z);
     }
 
-    [[nodiscard]] auto column_voxels(int32 cx, int32 cz) const -> std::vector<uint8> {
+    [[nodiscard]] auto column_voxels(
+        int32 cx, int32 cz
+    ) const -> std::vector<uint8> {
         std::vector<uint8> out;
         for (const auto& [coord, volume] : chunks_) {
             if (coord.x != cx || coord.z != cz) {
@@ -100,7 +119,9 @@ public:
     }
 
     template <typename F>
-    auto for_each_voxel(F&& f) const -> void {
+    auto for_each_voxel(
+        F&& f
+    ) const -> void {
         for (const auto& [coord, volume] : chunks_) {
             for (int32 z = 0; z < side; ++z) {
                 for (int32 y = 0; y < side; ++y) {
@@ -113,9 +134,13 @@ public:
     }
 
     template <typename F>
-    auto for_each_grass(F&& f) const -> void {
+    auto for_each_grass(
+        F&& f
+    ) const -> void {
         for (const auto& [coord, volume] : chunks_) {
-            volume->cover().for_each([&](const asset::cover_layer::entry& e) { f((coord * side) + e.support); });
+            volume->cover_payload().for_each([&](const asset::cover_layer::entry& e) {
+                f((coord * side) + e.support);
+            });
         }
     }
 
@@ -131,7 +156,9 @@ private:
 
 }  // namespace
 
-TEST_CASE("a seed grows the same tree every time and another seed another one", "[world][trees]") {
+TEST_CASE(
+    "a seed grows the same tree every time and another seed another one", "[world][trees]"
+) {
     const tree_species species{};
 
     const auto a = grow_tree(species, 42, 0, bark, leaves);
@@ -142,7 +169,9 @@ TEST_CASE("a seed grows the same tree every time and another seed another one", 
     REQUIRE_FALSE(same_voxels(a, c));
 }
 
-TEST_CASE("a tree stands on a solid trunk from its sunk root up to the fork", "[world][trees]") {
+TEST_CASE(
+    "a tree stands on a solid trunk from its sunk root up to the fork", "[world][trees]"
+) {
     tree_species species{};
 
     for (uint64 seed = 1; seed <= 40; ++seed) {
@@ -156,8 +185,9 @@ TEST_CASE("a tree stands on a solid trunk from its sunk root up to the fork", "[
         REQUIRE(shape.max.y >= species.min_height - 1);
         REQUIRE(shape.max.y <= species.max_height + 2);
 
-        const int32 fork =
-            static_cast<int32>(std::lround(static_cast<float32>(species.min_height) * species.fork_share));
+        const int32 fork = static_cast<int32>(
+            std::lround(static_cast<float32>(species.min_height) * species.fork_share)
+        );
         for (int32 y = -tree_root_depth; y < fork; ++y) {
             REQUIRE(is_wood(look_at(shape, {0, y, 0})));
         }
@@ -178,7 +208,9 @@ TEST_CASE("a tree stands on a solid trunk from its sunk root up to the fork", "[
     }
 }
 
-TEST_CASE("a tall tree starts on a thicker trunk", "[world][trees]") {
+TEST_CASE(
+    "a tall tree starts on a thicker trunk", "[world][trees]"
+) {
     const tree_species tall{.min_height = 18, .max_height = 18};
     const tree_species short_one{.min_height = 11, .max_height = 11};
 
@@ -198,7 +230,9 @@ TEST_CASE("a tall tree starts on a thicker trunk", "[world][trees]") {
     REQUIRE(width_at(big, 9) < 3);
 }
 
-TEST_CASE("a turned tree is the same tree on its side of the root", "[world][trees]") {
+TEST_CASE(
+    "a turned tree is the same tree on its side of the root", "[world][trees]"
+) {
     const tree_species species{};
 
     const auto straight = grow_tree(species, 11, 0, bark, leaves);
@@ -210,7 +244,9 @@ TEST_CASE("a turned tree is the same tree on its side of the root", "[world][tre
     }
 }
 
-TEST_CASE("a forest grows bark and leaves into the chunks above its ground", "[world][trees]") {
+TEST_CASE(
+    "a forest grows bark and leaves into the chunks above its ground", "[world][trees]"
+) {
     grown_columns columns{forest_params()};
     columns.grow(0, 0);
 
@@ -224,7 +260,9 @@ TEST_CASE("a forest grows bark and leaves into the chunks above its ground", "[w
     REQUIRE(leaf_count > wood_count);
 }
 
-TEST_CASE("a column grows the same trees whichever neighbour came first", "[world][trees]") {
+TEST_CASE(
+    "a column grows the same trees whichever neighbour came first", "[world][trees]"
+) {
     grown_columns east_first{forest_params()};
     east_first.grow(1, 0);
     east_first.grow(0, 0);
@@ -241,7 +279,9 @@ TEST_CASE("a column grows the same trees whichever neighbour came first", "[worl
     REQUIRE(alone.column_voxels(1, 0) == west_first.column_voxels(1, 0));
 }
 
-TEST_CASE("a crown crosses the column border whole", "[world][trees]") {
+TEST_CASE(
+    "a crown crosses the column border whole", "[world][trees]"
+) {
     grown_columns columns{forest_params()};
     columns.grow(0, 0);
     columns.grow(1, 0);
@@ -257,7 +297,9 @@ TEST_CASE("a crown crosses the column border whole", "[world][trees]") {
     REQUIRE(crossing > 0);
 }
 
-TEST_CASE("grass never grows inside a plant", "[world][trees]") {
+TEST_CASE(
+    "grass never grows inside a plant", "[world][trees]"
+) {
     grown_columns columns{forest_params()};
     columns.grow(0, 0);
 

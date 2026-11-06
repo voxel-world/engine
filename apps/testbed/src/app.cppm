@@ -109,6 +109,10 @@ public:
         return camera_placed_;
     }
 
+    [[nodiscard]] auto world_ready() const -> bool {
+        return world_ready_;
+    }
+
     [[nodiscard]] auto streaming_settled() const -> bool;
 
     [[nodiscard]] auto benching() const -> bool {
@@ -189,6 +193,8 @@ private:
     std::optional<float32> yaw_;
     float32 lift_ = 0.0f;
     int32 shot_frames_   = 0;
+    int32 shot_frame_           = 0;
+    int32 shot_requested_frame_ = 0;
     bool shot_requested_ = false;
 
     std::unique_ptr<scene> scene_;

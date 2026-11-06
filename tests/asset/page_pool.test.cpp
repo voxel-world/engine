@@ -7,7 +7,9 @@ import vw.asset;
 
 using namespace vw;
 
-TEST_CASE("fresh slots are distinct and counted", "[asset][pages]") {
+TEST_CASE(
+    "fresh slots are distinct and counted", "[asset][pages]"
+) {
     asset::page_pool pool;
 
     REQUIRE(pool.allocated_count() == 0);
@@ -22,7 +24,9 @@ TEST_CASE("fresh slots are distinct and counted", "[asset][pages]") {
     REQUIRE(pool.free_count() == 0);
 }
 
-TEST_CASE("a freed slot comes back and its bytes are still ours", "[asset][pages]") {
+TEST_CASE(
+    "a freed slot comes back and its bytes are still ours", "[asset][pages]"
+) {
     asset::page_pool pool;
 
     const uint32 first = pool.alloc_dense();
@@ -38,7 +42,9 @@ TEST_CASE("a freed slot comes back and its bytes are still ours", "[asset][pages
     REQUIRE(pool.get_dense(again)[0] == voxel{7});
 }
 
-TEST_CASE("slot addresses survive growth past a block", "[asset][pages]") {
+TEST_CASE(
+    "slot addresses survive growth past a block", "[asset][pages]"
+) {
     asset::page_pool pool;
 
     const uint32 early = pool.alloc_dense();
@@ -53,7 +59,9 @@ TEST_CASE("slot addresses survive growth past a block", "[asset][pages]") {
     REQUIRE(pool.get_dense(early)[0] == voxel{3});
 }
 
-TEST_CASE("a batch hands out distinct slots and takes them all back", "[asset][pages]") {
+TEST_CASE(
+    "a batch hands out distinct slots and takes them all back", "[asset][pages]"
+) {
     asset::page_pool pool;
 
     const auto batch = pool.alloc_dense_batch(300);
@@ -68,7 +76,9 @@ TEST_CASE("a batch hands out distinct slots and takes them all back", "[asset][p
     REQUIRE(pool.free_count() == 300);
 }
 
-TEST_CASE("a batch spends the free list before growing", "[asset][pages]") {
+TEST_CASE(
+    "a batch spends the free list before growing", "[asset][pages]"
+) {
     asset::page_pool pool;
 
     const auto first = pool.alloc_dense_batch(10);
@@ -85,7 +95,9 @@ TEST_CASE("a batch spends the free list before growing", "[asset][pages]") {
     REQUIRE(pool.free_count() == 0);
 }
 
-TEST_CASE("a batch larger than the free list mixes reuse with growth", "[asset][pages]") {
+TEST_CASE(
+    "a batch larger than the free list mixes reuse with growth", "[asset][pages]"
+) {
     asset::page_pool pool;
 
     const auto first = pool.alloc_dense_batch(4);
@@ -107,46 +119,156 @@ TEST_CASE("a batch larger than the free list mixes reuse with growth", "[asset][
     REQUIRE(pool.allocated_count() == 10);
 }
 
-TEST_CASE("the two size classes share an index space but not memory", "[asset][pages]") {
+TEST_CASE(
+    "dense pool reports active payload separately from retained blocks", "[asset][pages]"
+) {
     asset::page_pool pool;
-
-    const uint32 dense  = pool.alloc_dense();
-    const uint32 binary = pool.alloc_binary();
-
-    REQUIRE(dense == binary);
-
-    pool.get_dense(dense).fill(voxel{9});
-    pool.get_binary(binary).fill(uint8{0xAB});
-
-    REQUIRE(pool.get_dense(dense)[0] == voxel{9});
-    REQUIRE(pool.get_binary(binary)[0] == uint8{0xAB});
-
+    REQUIRE(asset::page_pool::dense_store::slot_bytes == 512);
+    REQUIRE(pool.allocated_bytes() == 0);
+    const auto slot = pool.alloc_dense();
     REQUIRE(pool.dense_count() == 1);
-    REQUIRE(pool.binary_count() == 1);
-    REQUIRE(pool.allocated_count() == 2);
+    REQUIRE(pool.bytes_reserved() == 512);
+    REQUIRE(pool.allocated_bytes() == std::size_t{asset::page_pool::block_size} * 512);
+    pool.free_dense(slot);
+    REQUIRE(pool.dense_count() == 0);
+    REQUIRE(pool.free_count() == 1);
+    REQUIRE(pool.bytes_reserved() == 512);
+    REQUIRE(pool.allocated_bytes() == std::size_t{asset::page_pool::block_size} * 512);
 }
 
-TEST_CASE("a binary slot costs an eighth of a dense one", "[asset][pages]") {
-    REQUIRE(asset::page_pool::binary_store::slot_bytes * 8 ==
-            asset::page_pool::dense_store::slot_bytes);
+TEST_CASE(
+    "page descriptors distinguish air uniform and dense without payload aliases", "[asset][pages]"
+) {
+    const auto air = asset::page_entry::make_uniform(voxel{});
+    REQUIRE(air.mode() == asset::page_mode::empty);
+    const auto uniform = asset::page_entry::make_uniform(voxel{255});
+    REQUIRE(uniform.mode() == asset::page_mode::uniform);
+    REQUIRE(uniform.fill_voxel() == voxel{255});
+    const uint32 last = asset::page_pool::dense_store::capacity - 1;
+    const auto dense  = asset::page_entry::make_dense(last);
+    REQUIRE(dense.mode() == asset::page_mode::dense);
+    REQUIRE(dense.dense_slot() == last);
+    REQUIRE(asset::page_pool::dense_store::capacity <= asset::page_entry::slot_limit);
+}
 
+TEST_CASE(
+    "dense page rows and bulk spans agree with independent byte occupancy", "[asset][pages]"
+) {
     asset::page_pool pool;
-
-    static_cast<void>(pool.alloc_binary());
-    REQUIRE(pool.bytes_reserved() == asset::page_pool::binary_store::slot_bytes);
-
-    static_cast<void>(pool.alloc_dense());
-    REQUIRE(pool.bytes_reserved() == asset::page_pool::binary_store::slot_bytes +
-                                         asset::page_pool::dense_store::slot_bytes);
+    const auto slot = pool.alloc_dense();
+    auto& cells     = pool.get_dense(slot);
+    for (int32 z = 0; z < 8; ++z) {
+        for (int32 y = 0; y < 8; ++y) {
+            for (int32 x = 0; x < 8; ++x) {
+                cells[static_cast<std::size_t>(x + 8 * y + 64 * z)] =
+                    ((x + y * 3 + z * 7) % 5) == 0 ? voxel{} : voxel{static_cast<uint8>(128 + x)};
+            }
+        }
+    }
+    const asset::page_view view{cells};
+    REQUIRE(view.valid());
+    REQUIRE(view.cells().data() == cells.data());
+    for (int32 z = 0; z < 8; ++z) {
+        for (int32 y = 0; y < 8; ++y) {
+            uint32 expected = 0;
+            for (int32 x = 0; x < 8; ++x) {
+                const auto value = cells[static_cast<std::size_t>(x + 8 * y + 64 * z)];
+                REQUIRE(view.voxel_at(x, y, z) == value);
+                if (!value.is_empty()) {
+                    expected |= uint32{1} << x;
+                }
+            }
+            REQUIRE(view.row_bits(y, z) == expected);
+        }
+    }
+    pool.free_dense(slot);
 }
 
-TEST_CASE("the binary store fits the slot index the page entry can hold", "[asset][pages]") {
-    REQUIRE(asset::page_pool::binary_store::capacity <= asset::page_entry::binary_limit);
+TEST_CASE(
+    "retained dense slots are physically counted once and reused only after last release",
+    "[asset][pages][cow]"
+) {
+    asset::page_pool pool;
+    const auto slots = pool.alloc_dense_batch(3);
+    pool.get_dense(slots[0]).fill(voxel{173});
+    pool.retain_dense_batch(slots);
+    REQUIRE(pool.dense_count() == 3);
+    pool.free_dense_batch(slots);
+    REQUIRE(pool.dense_count() == 3);
+    REQUIRE(pool.free_count() == 0);
+    REQUIRE(pool.get_dense(slots[0])[37] == voxel{173});
+    const auto fresh = pool.alloc_dense();
+    REQUIRE(std::ranges::find(slots, fresh) == slots.end());
+    pool.free_dense(slots[1]);
+    REQUIRE(pool.dense_count() == 3);
+    REQUIRE(pool.free_count() == 1);
+    REQUIRE(pool.alloc_dense() == slots[1]);
+    pool.free_dense(slots[1]);
+    pool.free_dense(slots[0]);
+    pool.free_dense(slots[2]);
+    pool.free_dense(fresh);
+    REQUIRE(pool.dense_count() == 0);
+    REQUIRE(pool.free_count() == 4);
+}
 
-    const auto entry =
-        asset::page_entry::make_binary(voxel{42}, asset::page_pool::binary_store::capacity - 1);
+TEST_CASE(
+    "published dense payload reads survive concurrent new block allocation", "[asset][pages][cow]"
+) {
+    asset::page_pool pool;
+    const auto first = pool.alloc_dense();
+    pool.get_dense(first).fill(voxel{213});
+    const auto* address = &pool.get_dense(first);
+    std::atomic<bool> start{false};
+    std::atomic<bool> correct{true};
+    std::jthread reader{[&] {
+        while (!start.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        for (uint32 pass = 0; pass < 10000; ++pass) {
+            const auto& page = std::as_const(pool).get_dense(first);
+            if (&page != address || page[pass % page.size()] != voxel{213}) {
+                correct.store(false, std::memory_order_relaxed);
+            }
+        }
+    }};
+    start.store(true, std::memory_order_release);
+    const auto fresh = pool.alloc_dense_batch(asset::page_pool::block_size * 2);
+    reader.join();
+    REQUIRE(correct.load(std::memory_order_relaxed));
+    REQUIRE(&pool.get_dense(first) == address);
+    pool.free_dense_batch(fresh);
+    pool.free_dense(first);
+    REQUIRE(pool.dense_count() == 0);
+}
 
-    REQUIRE(entry.mode() == asset::page_mode::binary);
-    REQUIRE(entry.fill_voxel() == voxel{42});
-    REQUIRE(entry.binary_slot() == asset::page_pool::binary_store::capacity - 1);
+TEST_CASE(
+    "color pool metadata includes stable tables reference blocks and free slots",
+    "[asset][pages][cow]"
+) {
+    asset::page_pool pool;
+    const auto empty = pool.metadata_bytes();
+    REQUIRE(empty >= sizeof(asset::page_pool));
+    REQUIRE(pool.allocated_bytes() == 0);
+    const auto first     = pool.alloc_dense();
+    const auto one_block = pool.metadata_bytes();
+    const auto reference_block =
+        static_cast<std::size_t>(asset::page_pool::block_size) * sizeof(uint32);
+    REQUIRE(one_block == empty + reference_block);
+    const auto rest       = pool.alloc_dense_batch(asset::page_pool::block_size);
+    const auto two_blocks = pool.metadata_bytes();
+    REQUIRE(two_blocks == one_block + reference_block);
+    REQUIRE(
+        pool.allocated_bytes() ==
+        static_cast<std::size_t>(asset::page_pool::block_size) * 2 *
+            sizeof(asset::page_pool::page_type)
+    );
+    pool.free_dense_batch(rest);
+    pool.free_dense(first);
+    const auto with_free_slots = pool.metadata_bytes();
+    REQUIRE(
+        with_free_slots >= two_blocks + static_cast<std::size_t>(pool.free_count()) * sizeof(uint32)
+    );
+    const auto reused = pool.alloc_dense_batch(asset::page_pool::block_size);
+    REQUIRE(pool.metadata_bytes() == with_free_slots);
+    pool.free_dense_batch(reused);
 }

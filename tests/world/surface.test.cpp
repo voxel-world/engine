@@ -29,7 +29,7 @@ public:
         gen.generate(ctx);
 
         for (auto& [cy, data] : column.get_all_chunk_data()) {
-            models_[cy] = data.volume->shared_voxels();
+            models_[cy] = data.volume->voxel_resource();
             min_y_      = std::min(min_y_, cy * chunk);
             max_y_      = std::max(max_y_, (cy * chunk) + chunk - 1);
         }
@@ -50,7 +50,7 @@ public:
         if (it == models_.end()) {
             return voxels::air;
         }
-        return it->second->get_voxel(x, wy - (cy * chunk), z);
+        return it->second.read().get_voxel(x, wy - (cy * chunk), z);
     }
 
     [[nodiscard]] auto surface_of(int32 x, int32 z) const -> int32 {
@@ -63,7 +63,7 @@ public:
     }
 
 private:
-    std::unordered_map<int32, std::shared_ptr<asset::model>> models_;
+    std::unordered_map<int32, asset::model_resource> models_;
     int32 min_y_ = std::numeric_limits<int32>::max();
     int32 max_y_ = std::numeric_limits<int32>::lowest();
 };

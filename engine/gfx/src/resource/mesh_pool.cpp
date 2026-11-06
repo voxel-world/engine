@@ -9,7 +9,6 @@ import vw.platform;
 
 namespace vw::gfx {
 
-
 mesh_pool::mesh_pool(
     const voxel_registry& registry, vw::job_system& jobs
 )
@@ -26,7 +25,9 @@ auto mesh_pool::stop_gen_threads() -> void {
 auto mesh_pool::slot_of_(
     mesh_key key
 ) const -> uint32 {
-    return key.model_index < slots_by_model_.size() ? slots_by_model_[key.model_index][key.level] : no_slot;
+    return key.model_index < slots_by_model_.size() ?
+        slots_by_model_[key.model_index][key.level] :
+        no_slot;
 }
 
 auto mesh_pool::live_slot_(
@@ -88,9 +89,9 @@ auto mesh_pool::release_slot_(
     drop_pending_(slot_index);
 
     slots_by_model_[slot.key.model_index][slot.key.level] = no_slot;
-    slot.live = false;
-    slot.key  = {};
-    slot.model_ref.reset();
+    slot.live                                             = false;
+    slot.key                                              = {};
+    slot.model_ref                                        = {};
     slot.chunk_ref.reset();
 
     free_slots_.push_back(slot_index);
@@ -156,21 +157,27 @@ auto mesh_pool::acquire_slot_(
 }
 
 auto mesh_pool::request_mesh(
-    const std::shared_ptr<vw::asset::model>& model_ptr,
+    const vw::asset::model_resource& model_ptr,
     const std::shared_ptr<vw::asset::chunk_volume>& chunk_ptr,
     mesh_options opts
 ) -> void {
-    const vw::asset::model_identity identity = model_ptr->get_identity();
+    const vw::asset::model_identity identity = model_ptr.identity();
+
+    if (chunk_ptr != nullptr) {
+        invalidate_boundary(identity, chunk_ptr->boundary_revision());
+    }
 
     if (has(identity, opts.lod_step) || is_pending(identity, opts.lod_step)) {
         return;
     }
 
-    const auto slot_index = acquire_slot_(mesh_key_of(identity, opts.lod_step), identity.generation);
+    const auto slot_index =
+        acquire_slot_(mesh_key_of(identity, opts.lod_step), identity.generation);
 
-    auto& slot     = slots_[slot_index];
-    slot.model_ref = model_ptr;
-    slot.chunk_ref = chunk_ptr;
+    auto& slot             = slots_[slot_index];
+    slot.model_ref         = model_ptr.weak();
+    slot.chunk_ref         = chunk_ptr;
+    slot.boundary_revision = chunk_ptr ? chunk_ptr->boundary_revision() : 0;
 
     if (chunk_ptr != nullptr) {
         std::scoped_lock lock(stats_mutex_);
@@ -189,8 +196,8 @@ auto mesh_pool::request_mesh(
     }
 
     const auto live_boundary = chunk_ptr ? chunk_ptr->share_boundary() : nullptr;
-    auto task = std::make_unique<mesh_generation_task>(
-        model_ptr->snapshot(),
+    auto task                = std::make_unique<mesh_generation_task>(
+        model_ptr.snapshot(),
         live_boundary ? std::make_unique<const vw::asset::model_boundary>(*live_boundary) : nullptr,
         opts
     );
@@ -198,10 +205,9 @@ auto mesh_pool::request_mesh(
     slot.pending = task->promise.get_future();
     pending_slots_.push_back(slot_index);
 
-    jobs_->submit(
-        vw::job_lane::mesh,
-        [this, task = std::move(task)](uint32 worker) { generate_(*task, storage_[worker]); }
-    );
+    jobs_->submit(vw::job_lane::mesh, [this, task = std::move(task)](uint32 worker) {
+        generate_(*task, storage_[worker]);
+    });
 }
 
 [[nodiscard]] auto mesh_pool::get(
@@ -227,6 +233,18 @@ auto mesh_pool::evict(
 ) -> void {
     if (auto* slot = live_slot_(mesh_key_of(identity, lod_step), identity.generation)) {
         drop_mesh_(*slot);
+    }
+}
+
+auto mesh_pool::invalidate_boundary(
+    const vw::asset::model_identity& identity, uint64 revision
+) -> void {
+    for (int32 level = 0; level < lod_level_count; ++level) {
+        const uint32 at = slot_of_(mesh_key{identity.index, static_cast<uint32>(level)});
+        if (at != no_slot && slots_[at].generation == identity.generation &&
+            slots_[at].boundary_revision != revision) {
+            release_slot_(at);
+        }
     }
 }
 
@@ -268,6 +286,12 @@ auto mesh_pool::process_completed(
         const auto index = pending_slots_[i];
         auto& slot       = slots_[index];
 
+        const auto chunk = slot.chunk_ref.lock();
+        if (chunk != nullptr && chunk->boundary_revision() != slot.boundary_revision) {
+            release_slot_(index);
+            continue;
+        }
+
         const bool ready = slot.pending.valid() &&
             slot.pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
 
@@ -287,7 +311,7 @@ auto mesh_pool::process_completed(
             slot.data     = std::move(data);
             held_peak_    = std::max(held_peak_, held_);
 
-            if (const auto chunk = slot.chunk_ref.lock()) {
+            if (chunk != nullptr) {
                 chunk->release_boundary();
             }
 
@@ -303,7 +327,9 @@ auto mesh_pool::get_pending_count() const -> uint32 {
     return static_cast<uint32>(pending_slots_.size());
 }
 
-auto mesh_pool::record_chunk_(uint64 elapsed_ns, uint64 quads) -> void {
+auto mesh_pool::record_chunk_(
+    uint64 elapsed_ns, uint64 quads
+) -> void {
     std::scoped_lock lock(stats_mutex_);
     gen_latency_.record(elapsed_ns);
     gen_quads_ += quads;
@@ -340,13 +366,11 @@ auto mesh_pool::get_gen_stats() const -> mesh_gen_stats {
 auto mesh_pool::generate_(
     mesh_generation_task& task, mesh_generation_storage& storage
 ) -> void {
-    const mesh_source source{.voxels = *task.voxels, .boundary = task.boundary.get()};
+    const mesh_source source{.voxels = task.voxels.read(), .boundary = task.boundary.get()};
 
     try {
         const auto started = std::chrono::steady_clock::now();
-        mesh data = greedy_mesh_generator::generate_mesh_data(
-            storage, source, task.opts
-        );
+        mesh data          = greedy_mesh_generator::generate_mesh_data(storage, source, task.opts);
         const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - started
         );

@@ -236,12 +236,14 @@ TEST_CASE(
     world w;
     const entity ent = make_model(w);
     w.step();
-    const auto* address   = w.get<model_component>(ent).model.get();
+    const auto legacy = w.resource<asset::model_registry>().get("visual");
+    const auto* address = legacy.get();
     const uint64 revision = w.get<model_bounds_component>(ent).revision;
     auto replacement      = w.resource<asset::model_registry>().create("in_place", 17, 5, 2);
-    *w.edit<model_component>(ent).model = std::move(*replacement);
+    static_cast<void>(w.edit<model_component>(ent));
+    *legacy = std::move(*replacement);
     w.system<model_system>().refresh_bounds();
-    REQUIRE(w.get<model_component>(ent).model.get() == address);
+    REQUIRE(legacy.get() == address);
     REQUIRE(w.get<model_bounds_component>(ent).local_bounds.max.x == 17.0F);
     REQUIRE(w.get<model_bounds_component>(ent).revision > revision);
 
@@ -330,7 +332,7 @@ TEST_CASE(
     const entity first = make_model(w, "shared");
     const entity second =
         w.create().with<transform_component>().with<model_component>().get_entity();
-    w.edit<model_component>(second).set_model(w.get<model_component>(first).model);
+    w.edit<model_component>(second).set_model(w.get<model_component>(first).resource);
     w.edit<transform_component>(second).set_position({20.0F, 0.0F, 0.0F});
     w.step();
     const uint64 revision = w.get<model_bounds_component>(second).revision;
@@ -344,7 +346,8 @@ TEST_CASE(
     );
 
     auto replacement = w.resource<asset::model_registry>().create("shared_resize", 13, 7, 3);
-    *w.edit<model_component>(first).model = std::move(*replacement);
+    static_cast<void>(w.edit<model_component>(first));
+    *w.resource<asset::model_registry>().get("shared") = std::move(*replacement);
     w.system<model_system>().refresh_bounds();
     REQUIRE(w.get<model_bounds_component>(second).local_bounds.max == vec3f{13.0F, 7.0F, 3.0F});
     require_same(
@@ -364,8 +367,8 @@ TEST_CASE(
     world w;
     const entity first     = make_model(w, "held_shared");
     const entity second    = make_model(w, "rebound");
-    const auto independent = w.get<model_component>(second).model;
-    w.edit<model_component>(second).set_model(w.get<model_component>(first).model);
+    const auto independent = w.get<model_component>(second).resource;
+    w.edit<model_component>(second).set_model(w.get<model_component>(first).resource);
     w.step();
 
     w.edit<model_component>(second).set_model(independent);
@@ -375,7 +378,7 @@ TEST_CASE(
     w.system<model_system>().refresh_bounds();
     REQUIRE(w.get<model_bounds_component>(second).revision == independent_revision);
 
-    w.edit<model_component>(second).set_model(w.get<model_component>(first).model);
+    w.edit<model_component>(second).set_model(w.get<model_component>(first).resource);
     w.system<model_system>().refresh_bounds();
     w.modify(first).without<model_component>();
     w.edit<model_component>(second).set_pivot({3.0F, 2.0F, 1.0F});
@@ -386,7 +389,7 @@ TEST_CASE(
         {{-4.0F, -3.0F, -2.0F}, {2.0F, 5.0F, 8.0F}}
     );
 
-    const auto shared = w.get<model_component>(second).model;
+    const auto shared = w.get<model_component>(second).resource;
     w.destroy(second);
     const entity reused = make_model(w, "reused_slot");
     w.modify(first).with<model_component>();
@@ -431,7 +434,7 @@ TEST_CASE(
     const uint64 revision = w.get<model_bounds_component>(first).revision;
 
     auto& rebound = w.edit<model_component>(second);
-    rebound.set_model(w.get<model_component>(first).model);
+    rebound.set_model(w.get<model_component>(first).resource);
     rebound.set_pivot({1.0F, 2.0F, 3.0F});
     w.system<model_system>().refresh_bounds();
 
@@ -457,8 +460,8 @@ TEST_CASE(
     auto replacement =
         w.resource<asset::model_registry>().create("stable_pointer_replacement", 19, 11, 3);
     auto& rebound = w.edit<model_component>(second);
-    rebound.set_model(w.get<model_component>(first).model);
-    *rebound.model = std::move(*replacement);
+    rebound.set_model(w.get<model_component>(first).resource);
+    *w.resource<asset::model_registry>().get("stable_pointer_shared") = std::move(*replacement);
     w.system<model_system>().refresh_bounds();
 
     REQUIRE(w.get<model_bounds_component>(first).revision > revision);
@@ -495,7 +498,7 @@ TEST_CASE(
     w.step();
     for (uint32 index = 0; index < replacements.size(); ++index) {
         auto& rebound = w.edit<model_component>(replacements[index]);
-        rebound.set_model(w.get<model_component>(original[index * 2 + 1]).model);
+        rebound.set_model(w.get<model_component>(original[index * 2 + 1]).resource);
         rebound.set_pivot({static_cast<float32>(index), 0.0F, 0.0F});
     }
     w.system<model_system>().refresh_bounds();
@@ -586,7 +589,7 @@ TEST_CASE(
 ) {
     world w;
     const entity original = make_model(w, "stamp_shared");
-    const auto shared     = w.get<model_component>(original).model;
+    const auto shared     = w.get<model_component>(original).resource;
     const entity removed  = make_model(w, "stamp_removed");
     w.step();
     w.clear_changed();
@@ -712,7 +715,7 @@ TEST_CASE(
 ) {
     world w;
     const entity ent = make_model(w, "legacy_lifecycle");
-    const auto model = w.get<model_component>(ent).model;
+    const auto model = w.get<model_component>(ent).resource;
     w.modify(ent).with(spatial_component{.layer = spatial_layer::prop});
     w.step();
     auto& queries = w.system<spatial_system>();

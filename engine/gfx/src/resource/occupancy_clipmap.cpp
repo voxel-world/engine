@@ -323,6 +323,17 @@ auto occupancy_clipmap::touch_(const ecs::occupancy_change& change) -> void {
     constexpr int32 coarsest = layout::level_count - 1;
 
     const auto& widest = levels_[static_cast<std::size_t>(coarsest)];
+    if (change.whole_column) {
+        const vec3i window = layout::window_chunks(coarsest);
+        if (change.chunk.x < widest.origin.x || change.chunk.x >= widest.origin.x + window.x ||
+            change.chunk.z < widest.origin.z || change.chunk.z >= widest.origin.z + window.z) {
+            return;
+        }
+        for (int32 y = widest.origin.y; y < widest.origin.y + window.y; ++y) {
+            touch_({.chunk = {change.chunk.x, y, change.chunk.z}});
+        }
+        return;
+    }
     if (!gfx::occupancy_window_holds(change.chunk, widest.origin, coarsest)) {
         return;
     }
@@ -411,7 +422,7 @@ auto occupancy_clipmap::read_chunk_(const ecs::world_grid& grid, vec3i chunk)
     if (fill != asset::model_fill::mixed) {
         return fill;
     }
-    return placed->get_model()->build_rows_page_by_page(*scratch_) ? asset::model_fill::mixed
+    return placed->get_model().read().build_rows_page_by_page(*scratch_) ? asset::model_fill::mixed
                                                         : asset::model_fill::air;
 }
 

@@ -148,7 +148,7 @@ TEST_CASE("humanoid variants switch a test-only multi-candidate body coherently"
             const auto& model = world.get<ecs::model_component>(parts[index]);
             CHECK(slot.selected == 1);
             CHECK(model.source == slot.candidates[1]);
-            CHECK(model.model == fixture.assets.get_model("p_humanoid", part_names[index]));
+            CHECK(model.resource == fixture.assets.get_model_resource("p_humanoid", part_names[index]));
             CHECK(model.source != originals[index]);
         }
         REQUIRE(world.system<game::humanoid_system>().select_variant(fighter, 0));
@@ -186,7 +186,7 @@ TEST_CASE("humanoid variants switch a test-only multi-candidate body coherently"
             }
             const auto& model = world.get<ecs::model_component>(parts[index]);
             CHECK(model.source == originals[index]);
-            CHECK(model.model == fixture.assets.get_model("p_undead", part_names[index]));
+            CHECK(model.resource == fixture.assets.get_model_resource("p_undead", part_names[index]));
         }
     }
 }

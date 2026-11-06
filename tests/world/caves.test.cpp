@@ -21,7 +21,7 @@ public:
         int32 origin_z = 0
     )
         : columns_x_{columns_x}, columns_z_{columns_z} {
-        std::vector<std::pair<vec3i, std::shared_ptr<asset::model>>> chunks;
+        std::vector<std::pair<vec3i, asset::model_resource>> chunks;
 
         for (int32 ix = 0; ix < columns_x_; ++ix) {
             for (int32 iz = 0; iz < columns_z_; ++iz) {
@@ -42,7 +42,7 @@ public:
                     min_y_ = std::min(min_y_, cy);
                     max_y_ = std::max(max_y_, cy);
                     chunks.emplace_back(
-                        vec3i{ix, cy, iz}, data.volume->shared_voxels());
+                        vec3i{ix, cy, iz}, data.volume->voxel_resource());
                 }
             }
         }
@@ -51,10 +51,11 @@ public:
         solid_.assign(static_cast<std::size_t>(size_x()) * size_y() * size_z(), false);
 
         for (const auto& [coord, model] : chunks) {
+            const auto voxels = model.read();
             for (int32 x = 0; x < chunk; ++x) {
                 for (int32 y = 0; y < chunk; ++y) {
                     for (int32 z = 0; z < chunk; ++z) {
-                        if (model->is_empty(x, y, z)) {
+                        if (voxels.is_empty(x, y, z)) {
                             continue;
                         }
                         solid_[at((coord.x * chunk) + x, ((coord.y - min_y_) * chunk) + y,

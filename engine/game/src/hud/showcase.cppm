@@ -11,7 +11,7 @@ import :items;
 export namespace vw::game {
 
 struct showcase_piece final {
-    std::shared_ptr<asset::model> model;
+    asset::model_resource model;
     mat4f placement;
     mat4f facing;
     ui::rect cell;
@@ -19,7 +19,7 @@ struct showcase_piece final {
 
 struct showcase_shape final {
     struct part final {
-        std::shared_ptr<asset::model> model;
+        asset::model_resource model;
         mat4f local;
     };
 

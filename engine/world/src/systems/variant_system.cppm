@@ -15,6 +15,7 @@ enum class variant_error : uint8 {
     no_slot,
     out_of_range,
     load_failed,
+    binding_failed,
 
     unsupported_kind,
 
@@ -42,8 +43,12 @@ public:
 
     auto mark_content(entity content, entity owner) -> void;
 
-    auto apply(entity ent, asset::model_library& library, std::size_t index)
-        -> std::expected<void, variant_error>;
+    auto apply(
+        entity ent,
+        asset::model_library& library,
+        std::size_t index,
+        model_instance_mode models = model_instance_mode::library_default
+    ) -> std::expected<void, variant_error>;
 
     auto update(float32 dt) -> void;
 

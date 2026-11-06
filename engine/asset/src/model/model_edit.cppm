@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import :model.volume;
+import :model.store;
 
 export namespace vw::asset {
 
@@ -11,12 +12,16 @@ class model_writer;
 
 class voxel_batch {
 public:
-    auto set(vec3i pos, matter value) -> voxel_batch& {
+    auto set(
+        vec3i pos, matter value
+    ) -> voxel_batch& {
         edits_.push_back({.at = pos, .value = value, .kind = edit_kind::voxel});
         return *this;
     }
 
-    auto fill_page(vec3i page, matter value) -> voxel_batch& {
+    auto fill_page(
+        vec3i page, matter value
+    ) -> voxel_batch& {
         edits_.push_back({.at = page, .value = value, .kind = edit_kind::page});
         return *this;
     }
@@ -37,6 +42,7 @@ public:
 
 private:
     friend class model_writer;
+    friend class model_edit_access;
 
     enum class edit_kind : uint8 { voxel, page };
 
@@ -51,7 +57,10 @@ private:
 
 class model_writer {
 public:
-    explicit model_writer(model& target) : target_{&target} {}
+    explicit model_writer(
+        model& target
+    )
+        : target_{&target} {}
 
     ~model_writer() {
         if (touched_) {
@@ -59,32 +68,50 @@ public:
         }
     }
 
-    model_writer(const model_writer&)                        = delete;
-    auto operator=(const model_writer&) -> model_writer&     = delete;
-    model_writer(model_writer&&)                             = delete;
-    auto operator=(model_writer&&) -> model_writer&          = delete;
+    model_writer(const model_writer&)                    = delete;
+    auto operator=(const model_writer&) -> model_writer& = delete;
+    model_writer(model_writer&&)                         = delete;
+    auto operator=(model_writer&&) -> model_writer&      = delete;
 
-    auto set(int32 x, int32 y, int32 z, matter value) -> model_writer& {
+    auto set(
+        int32 x, int32 y, int32 z, matter value
+    ) -> model_writer& {
         target_->set_voxel_raw_(x, y, z, value);
         touched_ = true;
         return *this;
     }
 
-    auto set(vec3i pos, matter value) -> model_writer& {
+    auto set(
+        vec3i pos, matter value
+    ) -> model_writer& {
         return set(pos.x, pos.y, pos.z, value);
     }
 
-    auto fill_page(int32 px, int32 py, int32 pz, matter value) -> model_writer& {
+    auto set_state(
+        vec3i pos, voxel_state value
+    ) -> model_writer& {
+        target_->content_.set_state(pos, value);
+        touched_ = true;
+        return *this;
+    }
+
+    auto fill_page(
+        int32 px, int32 py, int32 pz, matter value
+    ) -> model_writer& {
         target_->fill_page_raw_(px, py, pz, value);
         touched_ = true;
         return *this;
     }
 
-    auto fill_page(vec3i page, matter value) -> model_writer& {
+    auto fill_page(
+        vec3i page, matter value
+    ) -> model_writer& {
         return fill_page(page.x, page.y, page.z, value);
     }
 
-    auto apply(const voxel_batch& batch) -> model_writer& {
+    auto apply(
+        const voxel_batch& batch
+    ) -> model_writer& {
         for (const auto& item : batch.edits_) {
             if (item.kind == voxel_batch::edit_kind::voxel) {
                 set(item.at, item.value);
@@ -114,9 +141,9 @@ struct voxel_bounds {
 };
 
 [[nodiscard]] auto occupied_bounds(const model& source) -> std::optional<voxel_bounds>;
+[[nodiscard]] auto occupied_bounds(content_read_view source) -> std::optional<voxel_bounds>;
 
-[[nodiscard]] auto trimmed(const model& source, model_registry& registry)
-    -> std::shared_ptr<model>;
+[[nodiscard]] auto trimmed(const model& source, model_registry& registry) -> std::shared_ptr<model>;
 
 enum class voxel_axis : uint8 { x, y, z };
 
@@ -139,16 +166,28 @@ struct voxel_clip {
     vec3i size;
     std::vector<matter> voxels;
     vec3f corner_from_pivot;
+    std::vector<voxel_state> states;
+    int32 world_units_per_voxel = 1;
 
     [[nodiscard]] auto empty() const -> bool {
         return voxels.empty();
     }
 
-    [[nodiscard]] auto at(vec3i pos) const -> matter {
+    [[nodiscard]] auto at(
+        vec3i pos
+    ) const -> matter {
         return voxels[index_of(pos)];
     }
 
-    [[nodiscard]] auto index_of(vec3i pos) const -> std::size_t {
+    [[nodiscard]] auto state_at(
+        vec3i pos
+    ) const -> voxel_state {
+        return states.empty() ? voxel_state{} : states[index_of(pos)];
+    }
+
+    [[nodiscard]] auto index_of(
+        vec3i pos
+    ) const -> std::size_t {
         return static_cast<std::size_t>(pos.x + (pos.y * size.x) + (pos.z * size.x * size.y));
     }
 };
@@ -159,14 +198,16 @@ enum class paste_mode : uint8 { keep_air, replace };
 
 [[nodiscard]] auto copied(const model& source, const voxel_bounds& region) -> voxel_clip;
 
-[[nodiscard]] auto erased(
-    const model& source, const voxel_bounds& region, model_registry& registry
-) -> std::shared_ptr<model>;
+[[nodiscard]] auto erased(const model& source, const voxel_bounds& region, model_registry& registry)
+    -> std::shared_ptr<model>;
 
 enum class fill_scope : uint8 { every_cell, solid_only };
 
 [[nodiscard]] auto filled(
-    const model& source, const voxel_bounds& region, matter value, fill_scope scope,
+    const model& source,
+    const voxel_bounds& region,
+    matter value,
+    fill_scope scope,
     model_registry& registry
 ) -> std::shared_ptr<model>;
 
@@ -175,12 +216,14 @@ enum class fill_scope : uint8 { every_cell, solid_only };
 [[nodiscard]] auto paste_origin(const model& target, const voxel_clip& clip) -> vec3i;
 
 [[nodiscard]] auto pasted(
-    const model& target, const voxel_clip& clip, vec3i origin, paste_mode mode,
+    const model& target,
+    const voxel_clip& clip,
+    vec3i origin,
+    paste_mode mode,
     model_registry& registry
 ) -> std::shared_ptr<model>;
 
-[[nodiscard]] auto reoriented(const voxel_clip& source, const voxel_orientation& how)
-    -> voxel_clip;
+[[nodiscard]] auto reoriented(const voxel_clip& source, const voxel_orientation& how) -> voxel_clip;
 
 struct voxel_edit {
     vec3i position;

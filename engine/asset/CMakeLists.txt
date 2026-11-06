@@ -10,8 +10,11 @@ target_sources(vw_asset
             src/model/model_occupancy.cppm
             src/model/model_links.cppm
             src/model/model_materials.cppm
+            src/model/model_content.cppm
+            src/model/model_store.cppm
             src/model/model_volume.cppm
             src/model/model_edit.cppm
+            src/model/model_access.cppm
             src/model/light_channel.cppm
             src/model/light_field.cppm
             src/model/cover_layer.cppm
@@ -34,6 +37,9 @@ target_sources(vw_asset
             src/serial/asset_storage.cppm
     PRIVATE
         src/model/model.cpp
+        src/model/model_content.cpp
+        src/model/model_store.cpp
+        src/model/model_access.cpp
         src/model/occupancy_bricks.cpp
         src/model/model_edit.cpp
         src/model/cover_layer.cpp

@@ -335,7 +335,7 @@ auto vfx_system::answer_arrows_() -> void {
     }
     for (const projectile_broken& gone : world_->tick_events<projectile_broken>(broken_cursor_)) {
         if (arrow_break_) {
-            shatter(*arrow_break_, *gone.model, gone.placement, {0.0f, 0.0f, 0.0f});
+            shatter(*arrow_break_, gone.model.read(), gone.placement, {0.0f, 0.0f, 0.0f});
         }
     }
 }
@@ -405,7 +405,7 @@ auto vfx_system::raise_auras_(
                     if (placed == nullptr || shown == nullptr || !shown->has_model()) {
                         continue;
                     }
-                    const vec3i size = shown->model->size();
+                    const vec3i size = shown->resource.read().size();
                     const vec3f inside{
                         static_cast<float32>(size.x) * unit_(), static_cast<float32>(size.y) * unit_(),
                         static_cast<float32>(size.z) * unit_(),
@@ -511,7 +511,8 @@ auto vfx_system::answer_blows_() -> void {
             const auto* placed = plate.is_valid() ? world_->try_get<ecs::transform_component>(plate) : nullptr;
             const auto* shown  = plate.is_valid() ? world_->try_get<ecs::model_component>(plate) : nullptr;
             if (placed != nullptr && shown != nullptr && shown->has_model()) {
-                shatter(*guard_break_, *shown->model, ecs::model_matrix(ecs::world_matrix_of(*world_, plate), *shown), away * -20.0f);
+                shatter(*guard_break_,
+                    shown->read(), ecs::model_matrix(ecs::world_matrix_of(*world_, plate), *shown), away * -20.0f);
             }
         }
         const auto* gore = world_->try_get<gore_component>(outcome.target);
@@ -557,7 +558,8 @@ auto vfx_system::shatter_body_(
             continue;
         }
         if (death_) {
-            shatter(*death_, *shown->model, ecs::model_matrix(ecs::world_matrix_of(*world_, node), *shown), push);
+            shatter(*death_,
+                shown->read(), ecs::model_matrix(ecs::world_matrix_of(*world_, node), *shown), push);
         }
         world_->edit<ecs::model_component>(node).visible = false;
         gone.hidden.push_back(node);
@@ -692,7 +694,7 @@ auto vfx_system::play(
 }
 
 auto vfx_system::shatter(
-    uint32 effect, const asset::model& voxels, const mat4f& placement, const vec3f& push
+    uint32 effect, asset::content_read_view voxels, const mat4f& placement, const vec3f& push
 ) -> void {
     if (effect >= catalog_.effects().size()) {
         return;

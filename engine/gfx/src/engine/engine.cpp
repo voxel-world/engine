@@ -228,8 +228,10 @@ auto engine::note_hitch_() const -> void {
     const auto& render = renderer_->get_stats().timing;
     log::warn(
         lc_bench_,
-        "hitch at {:.2f} s, frame {}: frame {:.1f} ms, before it {:.1f} | events {:.1f}, world {:.1f}, "
-        "app update {:.1f}, track {:.1f}, begin {:.1f}, app render {:.1f}, debug {:.1f}, renderer {:.1f} "
+        "hitch at {:.2f} s, frame {}: frame {:.1f} ms, before it {:.1f} | events {:.1f}, world "
+        "{:.1f}, "
+        "app update {:.1f}, track {:.1f}, begin {:.1f}, app render {:.1f}, debug {:.1f}, renderer "
+        "{:.1f} "
         "(mesh sync {:.1f}, pool {:.1f}, grass {:.1f}, light cache {:.1f}), end {:.1f}",
         std::chrono::duration<float32>(std::chrono::high_resolution_clock::now() - start_time_).count(),
         frame_index_, stats_.frame_ms, stats_.between_frames_ms, stats_.poll_events_ms,
@@ -330,7 +332,8 @@ auto engine::write_bench_report_() const -> void {
     const auto props = vulkan_context_->get_physical_device().getProperties();
 
     std::string report_text = std::format(
-        "gpu: {}\nbuild: {}\npresent mode: {}\nmsaa: {}x\nframes in flight: {}\nwarmup frames: {}\n{}",
+        "gpu: {}\nbuild: {}\npresent mode: {}\nmsaa: {}x\nframes in flight: {}\nwarmup frames: "
+        "{}\n{}",
         static_cast<const char*>(props.deviceName),
         build::config,
         renderer_->get_present_mode_name(),
@@ -427,19 +430,14 @@ auto engine::write_bench_report_() const -> void {
 
     std::format_to(
         std::back_inserter(report_text),
-        "\npages: {} in use, {} free, {:.0f} MB\n"
-        "  binary {} of {} ({:.1f}%), palette {} of {} ({:.1f}%), dense {} of {} ({:.1f}%)\n"
+        "\npages: {} in use, {} free, {:.0f} MB slot highwater, {:.0f} MB blocks\n"
+        "  dense {} of {} ({:.1f}%)\n"
         "memory: ram {:.0f} MB now, {:.0f} MB peak; commit {:.0f} MB now, {:.0f} MB peak; "
         "vram {:.0f} MB now, {:.0f} MB peak\n",
         in_use,
         pool.free_count(),
         static_cast<float32>(pool.bytes_reserved()) * to_mb,
-        pool.binary_count(),
-        asset::page_pool::binary_store::capacity,
-        fullest(pool.binary_count(), asset::page_pool::binary_store::capacity),
-        pool.palette_count(),
-        asset::page_pool::palette_store::capacity,
-        fullest(pool.palette_count(), asset::page_pool::palette_store::capacity),
+        static_cast<float32>(pool.allocated_bytes()) * to_mb,
         pool.dense_count(),
         asset::page_pool::dense_store::capacity,
         fullest(pool.dense_count(), asset::page_pool::dense_store::capacity),

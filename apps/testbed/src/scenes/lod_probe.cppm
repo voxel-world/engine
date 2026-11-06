@@ -23,9 +23,7 @@ public:
 
     auto tick(float32 delta_time) -> void override;
 
-    [[nodiscard]] auto default_camera() const -> camera_hint override {
-        return {.rig = "spin", .pitch = -20.0f, .degrees_per_frame = 0.0625f};
-    }
+    [[nodiscard]] auto default_camera() const -> camera_hint override;
 
     [[nodiscard]] auto is_ready() const -> bool override {
         return placed_;
@@ -36,6 +34,19 @@ public:
     auto collect_report(gfx::report& out) const -> void override;
 
 private:
+    std::optional<camera_hint> framing_;
+    vec3f bounds_low_{
+        std::numeric_limits<float32>::max(),
+        std::numeric_limits<float32>::max(),
+        std::numeric_limits<float32>::max()
+    };
+    vec3f bounds_high_{
+        std::numeric_limits<float32>::lowest(),
+        std::numeric_limits<float32>::lowest(),
+        std::numeric_limits<float32>::lowest()
+    };
+    float32 required_far_ = 0.0F;
+
     struct step {
         int32 voxels_per_cell = 1;
         int32 columns         = 0;

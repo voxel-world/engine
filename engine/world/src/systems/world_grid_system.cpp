@@ -15,7 +15,43 @@ world_grid_system::~world_grid_system() = default;
 
 world_grid_system::world_grid_system(world_grid_system&&) noexcept = default;
 
-auto world_grid_system::operator=(world_grid_system&&) noexcept -> world_grid_system& = default;
+auto world_grid_system::operator=(
+    world_grid_system&& other
+) noexcept -> world_grid_system& {
+    if (this != &other) {
+        shutdown();
+        world_         = other.world_;
+        fixture_hosts_ = std::move(other.fixture_hosts_);
+        columns_       = std::move(other.columns_);
+        stats_         = other.stats_;
+    }
+    return *this;
+}
+
+auto world_grid_system::fixture_host_(
+    entity owner
+) const -> world_grid* {
+    return owner.index < fixture_hosts_.size() && fixture_hosts_[owner.index].owner == owner ?
+        fixture_hosts_[owner.index].host :
+        nullptr;
+}
+
+auto world_grid_system::bind_fixture_host_(
+    entity owner, world_grid& host
+) -> void {
+    if (owner.index >= fixture_hosts_.size()) {
+        fixture_hosts_.resize(static_cast<std::size_t>(owner.index) + 1);
+    }
+    fixture_hosts_[owner.index] = {.owner = owner, .host = &host};
+}
+
+auto world_grid_system::unbind_fixture_host_(
+    entity owner, const world_grid& host
+) -> void {
+    if (fixture_host_(owner) == &host) {
+        fixture_hosts_[owner.index] = {};
+    }
+}
 
 auto world_grid_system::set_grid(
     std::unique_ptr<world_grid> grid
@@ -66,11 +102,14 @@ auto world_grid_system::get_stats() const -> const world_grid_system_stats& {
 }
 
 auto world_grid_system::shutdown() -> void {
+    clear_grid_transient_state_(columns_);
     columns_.grid.reset();
     columns_.loader.reset();
 }
 
-auto world_grid_system::update(float32) -> void {
+auto world_grid_system::update(
+    float32
+) -> void {
     seat_fixtures_();
     if (!columns_.grid || !columns_.loader) {
         return;
@@ -108,11 +147,13 @@ auto world_grid_system::seat_fixtures_() -> void {
     if (!columns_.grid) {
         return;
     }
-    world_->registry().for_each<fixture_component>([&](entity ent, const fixture_component& fixture) {
-        if (!fixture.is_seated() && !fixture.is_broken()) {
-            static_cast<void>(columns_.grid->seat_fixture(ent));
+    world_->registry().for_each<fixture_component>(
+        [&](entity ent, const fixture_component& fixture) {
+            if (!fixture.is_seated() && !fixture.is_broken()) {
+                static_cast<void>(columns_.grid->seat_fixture(ent));
+            }
         }
-    });
+    );
 }
 
 auto world_grid_system::run_layer_(
@@ -138,8 +179,8 @@ auto world_grid_system::fill_face_(
 ) -> bool {
     const auto at = chunk_coord + spatial::cube::normal_offset(face);
 
-    if (auto* neighbor = model_at_(layer, at)) {
-        vol.set_boundary_slice(face, *neighbor);
+    if (auto neighbor = model_at_(layer, at); neighbor.valid()) {
+        vol.set_boundary_slice(face, neighbor);
         return true;
     }
 
@@ -274,7 +315,8 @@ auto world_grid_system::stage_completed_columns_(
         }
 
         const auto coord = col->get_coord();
-        if (!layer.active_columns.contains(coord) && !layer.pending_active_columns.contains(coord)) {
+        if (!layer.active_columns.contains(coord) &&
+            !layer.pending_active_columns.contains(coord)) {
             continue;
         }
 
@@ -289,18 +331,18 @@ auto world_grid_system::stage_completed_columns_(
 
 auto world_grid_system::model_at_(
     column_layer& layer, vec3i chunk_coord
-) const -> asset::model* {
+) const -> asset::content_read_view {
     if (auto* placed = layer.grid->get_chunk(chunk_coord)) {
-        return placed->get_model().get();
+        return placed->get_model().read();
     }
 
     const auto it = layer.staged_columns.find(vec2i{chunk_coord.x, chunk_coord.z});
     if (it == layer.staged_columns.end()) {
-        return nullptr;
+        return {};
     }
 
     const auto* data = it->second->get_chunk_data(chunk_coord.y);
-    return data != nullptr ? data->volume->shared_voxels().get() : nullptr;
+    return data != nullptr ? data->volume->read_voxels() : asset::content_read_view{};
 }
 
 auto world_grid_system::next_column_to_integrate_(
@@ -310,12 +352,11 @@ auto world_grid_system::next_column_to_integrate_(
         return std::nullopt;
     }
     // см. docs/architecture/world.md#мировая-сетка
-    const auto nearest = std::ranges::min_element(
-        layer.ready_columns, {}, [&layer](vec2i at) -> int64 {
+    const auto nearest =
+        std::ranges::min_element(layer.ready_columns, {}, [&layer](vec2i at) -> int64 {
             const vec2i away = at - layer.camera_column;
             return (int64{away.x} * away.x) + (int64{away.y} * away.y);
-        }
-    );
+        });
     const auto coord = *nearest;
     *nearest         = layer.ready_columns.back();
     layer.ready_columns.pop_back();
@@ -341,10 +382,15 @@ auto world_grid_system::refill_edited_sides_(
     for (const occupancy_change& change : *changes) {
         for (const spatial::cube::face face : spatial::cube::faces) {
             const vec3i step = spatial::cube::normal_offset(face);
-            if (step.y != 0 || change.chunk.x != own.x + step.x || change.chunk.z != own.y + step.z) {
+            if (step.y != 0 || change.chunk.x != own.x + step.x ||
+                change.chunk.z != own.y + step.z) {
                 continue;
             }
-            if (auto* cd = column.get_chunk_data(change.chunk.y)) {
+            if (change.whole_column) {
+                for (auto& [y, cd] : chunks) {
+                    static_cast<void>(fill_face_(layer, *cd.volume, cd.coord, face));
+                }
+            } else if (auto* cd = column.get_chunk_data(change.chunk.y)) {
                 static_cast<void>(fill_face_(layer, *cd->volume, cd->coord, face));
             }
         }
@@ -384,8 +430,9 @@ auto world_grid_system::integrate_completed_columns_(
             continue;
         }
 
-        auto& chunks    = it->second->get_all_chunk_data();
-        const auto next = layer.faced_through ? chunks.upper_bound(*layer.faced_through) : chunks.begin();
+        auto& chunks = it->second->get_all_chunk_data();
+        const auto next =
+            layer.faced_through ? chunks.upper_bound(*layer.faced_through) : chunks.begin();
         if (next != chunks.end()) {
             auto& [y, cd] = *next;
             boundary_from_total += measure_ms([&] -> auto {
@@ -398,7 +445,8 @@ auto world_grid_system::integrate_completed_columns_(
             continue;
         }
 
-        boundary_from_total += measure_ms([&] -> auto { refill_edited_sides_(layer, *it->second); });
+        boundary_from_total +=
+            measure_ms([&] -> auto { refill_edited_sides_(layer, *it->second); });
 
         auto col = std::move(it->second);
         layer.staged_columns.erase(it);
@@ -480,7 +528,17 @@ auto world_grid_system::demote_column_(
     for (int32 y : layer.grid->column_levels(coord)) {
         const vec3i chunk_coord{coord.x, y, coord.y};
         if (auto* placed = layer.grid->get_chunk(chunk_coord)) {
-            col->create_chunk(y, chunk_data{chunk_coord, placed->get_volume()});
+            auto version = world_->system<model_system>().capture(placed->get_entity());
+            if (!version) {
+                std::terminate();
+            }
+            auto volume =
+                std::make_shared<asset::chunk_volume>(placed->get_volume()->clone_terrain());
+            volume->set_cover_payload(layer.grid->export_cover_payload(chunk_coord));
+            if (!volume->retain_voxels(std::move(*version))) {
+                std::terminate();
+            }
+            col->create_chunk(y, chunk_data{chunk_coord, std::move(volume)});
         }
     }
 
@@ -520,6 +578,35 @@ auto world_grid_system::unload_inactive_columns_(
 }
 
 template <typename C>
+    requires std::same_as<C, fixture_component>
+auto world_grid_system::on_add(
+    entity e
+) -> void {
+    if (auto* host = fixture_host_(e)) {
+        host->unseat_fixture(e);
+    }
+    if (auto* fixture = world_->registry().try_get<fixture_component>(e)) {
+        fixture->seated_ = false;
+        fixture->broken_ = false;
+        fixture->chunk_  = {};
+    }
+}
+
+template void world_grid_system::on_add<fixture_component>(entity);
+
+template <typename C>
+    requires std::same_as<C, fixture_component>
+auto world_grid_system::on_remove(
+    entity e
+) -> void {
+    if (auto* host = fixture_host_(e)) {
+        host->unseat_fixture(e);
+    }
+}
+
+template void world_grid_system::on_remove<fixture_component>(entity);
+
+template <typename C>
     requires std::same_as<C, world_view_component>
 auto world_grid_system::on_remove(
     entity e
@@ -533,8 +620,7 @@ auto world_grid_system::process_dirty_entity_(
     entity ent
 ) -> bool {
     auto& reg = world_->registry();
-    if (!reg.has<world_view_component>(ent) ||
-        !reg.has<transform_component>(ent)) {
+    if (!reg.has<world_view_component>(ent) || !reg.has<transform_component>(ent)) {
         return false;
     }
 
@@ -542,11 +628,9 @@ auto world_grid_system::process_dirty_entity_(
     const auto& tc = reg.get<transform_component>(ent);
     auto pos       = tc.get_position();
 
-    auto new_chunk_coord = columns_.grid->world_to_chunk_coord({
-        static_cast<int32>(pos.x),
-        static_cast<int32>(pos.y),
-        static_cast<int32>(pos.z)
-    });
+    auto new_chunk_coord = columns_.grid->world_to_chunk_coord(
+        {static_cast<int32>(pos.x), static_cast<int32>(pos.y), static_cast<int32>(pos.z)}
+    );
 
     auto* placed       = reg.try_get<viewer_chunk_component>(ent);
     const bool changed = placed == nullptr || placed->chunk_coord.x != new_chunk_coord.x ||
@@ -575,7 +659,8 @@ auto world_grid_system::rebuild_pending_requests_(
     });
 
     std::sort(
-        layer.pending_requests.begin(), layer.pending_requests.end(),
+        layer.pending_requests.begin(),
+        layer.pending_requests.end(),
         [&camera_column](const vec2i& a, const vec2i& b) {
             auto da     = a - camera_column;
             auto db     = b - camera_column;

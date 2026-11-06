@@ -18,20 +18,25 @@ blob_shadows_scene::blob_shadows_scene(
 )
     : scene{stand}, bodies_asked_{args.integer("--bodies", 8)} {}
 
+auto blob_shadows_scene::default_camera() const -> camera_hint {
+    return framing_.value_or(camera_hint{});
+}
+
 auto blob_shadows_scene::spawn_() -> void {
     if (seeded_ && pending_.empty()) {
         return;
     }
 
     auto& world         = stand().world();
-    auto& registry      = world.resource<asset::model_registry>();
+    auto& models        = world.system<ecs::model_system>();
 
     const auto scale = static_cast<float32>(stand().world_units_per_voxel());
     const auto count = std::max(bodies_asked_, 1);
 
     if (!seeded_) {
-        model_ = registry.create("blob_body", 16, 40, 16);
-        model_->fill(voxels::red[8]);
+        auto content = models.store().create_builder({16, 40, 16}).value();
+        content.fill(voxels::red[8]).value();
+        model_ = models.publish_static(std::move(content)).value();
 
         pending_.reserve(static_cast<std::size_t>(count));
         for (int32 i = 0; i < count; ++i) {
@@ -82,7 +87,7 @@ auto blob_shadows_scene::spawn_() -> void {
                              })
                              .get_entity();
 
-        world.edit<ecs::model_component>(ent).set_model(model_);
+        world.system<ecs::model_system>().bind(ent, model_).value();
 
         const float32 ground = static_cast<float32>(*surface + 1) * scale;
 
@@ -105,6 +110,29 @@ auto blob_shadows_scene::spawn_() -> void {
     pending_.resize(keep);
 
     if (pending_.empty()) {
+        const float32 largest  = std::numeric_limits<float32>::max();
+        const float32 smallest = std::numeric_limits<float32>::lowest();
+        vec3f low{largest, largest, largest};
+        vec3f high{smallest, smallest, smallest};
+        for (const auto& body : bodies_) {
+            low = {
+                std::min(low.x, body.x - 12.0F),
+                std::min(low.y, body.ground - 48.0F),
+                std::min(low.z, body.z - 12.0F)
+            };
+            high = {
+                std::max(high.x, body.x + 28.0F),
+                std::max(high.y, body.ground + body.amplitude + 40.0F),
+                std::max(high.z, body.z + 28.0F)
+            };
+        }
+        framing_ = frame_camera(
+            (low + high) * 0.5F,
+            (high - low) * 0.5F,
+            stand().camera().get_fov(),
+            stand().camera().get_aspect_ratio(),
+            80.0F
+        );
         log::info(
             "blob-shadows: {} bodies of {} asked on a ring of {} voxels", bodies_.size(), bodies_asked_,
             ring

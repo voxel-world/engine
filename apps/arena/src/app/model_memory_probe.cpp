@@ -11,42 +11,31 @@ namespace vw::arena {
 
 namespace {
 
-using page_counts = std::array<uint64, 5>;
+using page_counts = std::array<uint64, 3>;
 
 struct color_pages {
-    uint64 binary = 0;
-    uint64 palette = 0;
     uint64 dense = 0;
 
     [[nodiscard]] auto payload() const -> uint64 {
-        return 64 * binary + 272 * palette + 512 * dense;
-    }
-
-    [[nodiscard]] auto projected() const -> uint64 {
-        return 512 * (binary + palette + dense);
-    }
-
-    [[nodiscard]] auto delta() const -> uint64 {
-        return 448 * binary + 240 * palette;
+        return static_cast<uint64>(sizeof(asset::page_pool::page_type)) * dense;
     }
 
     auto operator==(const color_pages&) const -> bool = default;
 };
 
 auto sample_pool(const asset::page_pool& pool) -> color_pages {
-    return {pool.binary_count(), pool.palette_count(), pool.dense_count()};
+    return {pool.dense_count()};
 }
 
 auto describe_pages(const color_pages& pages) -> json::object {
     return {
-        {"binary", pages.binary}, {"palette", pages.palette}, {"dense", pages.dense},
+        {"dense", pages.dense},
         {"current_color_payload_bytes", pages.payload()},
-        {"projected_color_payload_bytes", pages.projected()},
-        {"delta_color_payload_bytes", pages.delta()},
     };
 }
 
-auto count_pages(const asset::model& model, page_counts& counts) -> void {
+auto count_pages(
+    asset::content_read_view model, page_counts& counts) -> void {
     for (int32 z = 0; z < model.pages_z(); ++z) {
         for (int32 y = 0; y < model.pages_y(); ++y) {
             for (int32 x = 0; x < model.pages_x(); ++x) {
@@ -57,11 +46,39 @@ auto count_pages(const asset::model& model, page_counts& counts) -> void {
 }
 
 auto describe_modes(const page_counts& modes, uint64 models) -> json::object {
-    auto out = describe_pages({modes[3], modes[4], modes[2]});
+    auto out = describe_pages({modes[2]});
     out.set("empty", modes[0]);
     out.set("uniform", modes[1]);
     out.set("models", models);
     return out;
+}
+
+auto describe_content_memory(
+    const asset::voxel_content_memory& memory
+) -> json::object {
+    return {
+        {"color_payload_bytes", memory.color_payload_bytes},
+        {"color_directory_bytes", memory.color_directory_bytes},
+        {"color_directory_capacity_bytes", memory.color_directory_capacity_bytes},
+        {"color_ownership_capacity_bytes", memory.color_ownership_capacity_bytes},
+        {"material_payload_bytes", memory.material_payload_bytes},
+        {"material_capacity_bytes", memory.material_capacity_bytes},
+        {"state_payload_bytes", memory.state_payload_bytes},
+        {"state_capacity_bytes", memory.state_capacity_bytes},
+    };
+}
+
+auto accumulate_memory(
+    asset::voxel_content_memory& total, const asset::voxel_content_memory& added
+) -> void {
+    total.color_payload_bytes += added.color_payload_bytes;
+    total.color_directory_bytes += added.color_directory_bytes;
+    total.color_directory_capacity_bytes += added.color_directory_capacity_bytes;
+    total.color_ownership_capacity_bytes += added.color_ownership_capacity_bytes;
+    total.material_payload_bytes += added.material_payload_bytes;
+    total.material_capacity_bytes += added.material_capacity_bytes;
+    total.state_payload_bytes += added.state_payload_bytes;
+    total.state_capacity_bytes += added.state_capacity_bytes;
 }
 
 auto workers_idle(const job_system& jobs) -> bool {
@@ -86,7 +103,7 @@ auto streaming_idle(gfx::engine& engine) -> bool {
         workers_idle(engine.get_jobs());
 }
 
-}
+}  // namespace
 
 struct model_memory_probe_app::state {
     std::filesystem::path report_path;
@@ -95,8 +112,6 @@ struct model_memory_probe_app::state {
     std::chrono::steady_clock::time_point stable_since = began;
     color_pages previous;
     color_pages sample_at_max_payload;
-    uint64 max_observed_delta = 0;
-    uint64 max_observed_projected = 0;
     uint64 samples = 0;
     uint32 stable_frames = 0;
     uint32 previous_chunks = 0;
@@ -117,6 +132,8 @@ struct model_memory_probe_app::state {
         const auto& memory = engine.get_stats();
         const auto backlog = engine.get_renderer().get_mesh_backlog();
         json::object out{
+            {"schema_version", 3},
+            {"storage", "uniform_dense_8"},
             {"status", settled ? "settled" : "timeout"},
             {"scene", arena.model_memory_scene_started() ? "gameplay" : "base_scene_class_menu"},
             {"scene_ready", arena.model_memory_scene_ready()},
@@ -126,10 +143,9 @@ struct model_memory_probe_app::state {
             {"stable_frames", stable_frames},
             {"pool_active", describe_pages(pool_pages)},
             {"sample_at_max_observed_current_payload", describe_pages(sample_at_max_payload)},
-            {"max_observed_delta_bytes", max_observed_delta},
-            {"max_observed_projected_payload_bytes", max_observed_projected},
             {"frame_samples", samples},
             {"pool_highwater_slot_bytes", pool.bytes_reserved()},
+            {"pool_allocated_block_bytes", pool.allocated_bytes()},
             {"pool_free_slots", pool.free_count()},
             {"ram_current_bytes", memory.ram_usage_bytes},
             {"ram_observed_peak_bytes", memory.ram_peak_bytes},
@@ -148,20 +164,32 @@ struct model_memory_probe_app::state {
             {"mesh_meshing", static_cast<uint64>(backlog.meshing.size())},
             {"mesh_writing", static_cast<uint64>(backlog.writing.size())},
             {"notes", json::array{
-                "Only color page payload changes; material/state channels and descriptor overhead are unchanged.",
-                "Projection maps every binary/palette page to dense without additional uniform folding.",
-                "pool_highwater_slot_bytes excludes unused tails of allocated blocks; it is not actual block memory.",
-                "Per-frame pool samples use three separate locks and are observations, not exact concurrent peaks.",
-                "Observed payload delta is not measured process RAM or commit growth.",
-                "No class is selected automatically; base_scene_class_menu includes normal startup loading.",
-                "Residual pool pages belong to resources outside grid/ECS and any transient owners; no exact attribution is claimed.",
-                "Settled staged columns may remain as the permanent terrain apron and are included in pool totals.",
+                 "Color payload counts allocated dense 8-cubed pages; uniform values are inline.",
+                 "Material/state storage and descriptor overhead are excluded from color payload.",
+                 "Content channel capacity includes its backing storage; do not add active payload "
+                 "to capacity again.",
+                 "Content inline objects and pool allocated blocks are separate from channel "
+                 "capacities.",
+                 "pool_highwater_slot_bytes excludes unused tails of allocated blocks; it is not "
+                 "actual block memory.",
+                 "Per-frame pool samples are observations, not exact concurrent peaks.",
+                 "Observed color payload is not measured process RAM or commit growth.",
+                 "No class is selected automatically; base_scene_class_menu includes normal "
+                 "startup loading.",
+                 "Residual pool pages belong to resources outside grid/ECS and any transient "
+                 "owners; no exact attribution is claimed.",
+                 "Settled staged columns may remain as the permanent terrain apron and are "
+                 "included in pool totals.",
+                 "Pool totals and legacy inline bytes exclude managed stores. Managed model "
+                 "content is included in the ECS channel census; store metadata and retained "
+                 "older roots are not attributed here.",
             }},
         };
         bool consistent = true;
         if (settled) {
             struct model_entry {
-                const asset::model* model;
+                const asset::model_resource* resource;
+                uint64 key;
                 bool terrain;
             };
             std::vector<model_entry> models;
@@ -169,41 +197,67 @@ struct model_memory_probe_app::state {
                 models.reserve(grid->chunk_count());
                 grid->for_each_chunk([&](const vec3i&, const ecs::chunk& chunk) {
                     if (chunk.get_model()) {
-                        models.push_back({chunk.get_model().get(), true});
+                        models.push_back({&chunk.get_model(), chunk.get_model().key(), true});
                     }
                 });
             }
             world.registry().for_each<ecs::model_component>([&](ecs::entity, const ecs::model_component& component) {
-                if (component.model) {
-                    models.push_back({component.model.get(), false});
+                if (component.resource) {
+                    models.push_back({&component.resource, component.resource.key(), false});
                 }
             });
             std::ranges::sort(models, [](const model_entry& a, const model_entry& b) {
-                return std::less<const asset::model*>{}(a.model, b.model);
+                return a.key < b.key;
             });
             page_counts terrain_modes{};
             page_counts other_modes{};
             uint64 terrain_models = 0;
             uint64 other_models = 0;
+            uint64 legacy_models = 0;
+            uint64 managed_models = 0;
+            uint64 legacy_dense_pages = 0;
+            asset::voxel_content_memory terrain_memory;
+            asset::voxel_content_memory other_memory;
             for (std::size_t i = 0; i < models.size();) {
-                const auto* model = models[i].model;
+                const auto* resource = models[i].resource;
+                const uint64 key     = models[i].key;
                 bool terrain = false;
                 do {
                     terrain = terrain || models[i].terrain;
                     ++i;
-                } while (i < models.size() && models[i].model == model);
-                count_pages(*model, terrain ? terrain_modes : other_modes);
+                } while (i < models.size() && models[i].key == key);
+                page_counts modes{};
+                count_pages(resource->read(), modes);
+                auto& total_modes = terrain ? terrain_modes : other_modes;
+                for (std::size_t channel = 0; channel < modes.size(); ++channel) {
+                    total_modes[channel] += modes[channel];
+                }
+                if (resource->managed()) {
+                    ++managed_models;
+                } else {
+                    ++legacy_models;
+                    legacy_dense_pages += modes[2];
+                }
+                accumulate_memory(
+                    terrain ? terrain_memory : other_memory, resource->read().memory()
+                );
                 ++(terrain ? terrain_models : other_models);
             }
             out.set("terrain_models", describe_modes(terrain_modes, terrain_models));
             out.set("other_ecs_models", describe_modes(other_modes, other_models));
-            const int64 binary = static_cast<int64>(pool_pages.binary) - static_cast<int64>(terrain_modes[3] + other_modes[3]);
-            const int64 palette = static_cast<int64>(pool_pages.palette) - static_cast<int64>(terrain_modes[4] + other_modes[4]);
-            const int64 dense = static_cast<int64>(pool_pages.dense) - static_cast<int64>(terrain_modes[2] + other_modes[2]);
-            consistent = binary >= 0 && palette >= 0 && dense >= 0;
+            out.set("terrain_content_memory", describe_content_memory(terrain_memory));
+            out.set("other_ecs_content_memory", describe_content_memory(other_memory));
+            out.set(
+                "census_legacy_model_inline_bytes",
+                legacy_models * asset::model_resource::storage_inline_bytes()
+            );
+            out.set("census_managed_models", managed_models);
+            const int64 dense = static_cast<int64>(pool_pages.dense) - static_cast<int64>(legacy_dense_pages);
+            consistent = dense >= 0;
             out.set("residual_pool_pages", json::object{
-                {"binary", binary}, {"palette", palette}, {"dense", dense},
-                {"delta_color_payload_bytes", 448 * binary + 240 * palette},
+                {"dense", dense},
+                {"current_color_payload_bytes",
+                     static_cast<int64>(sizeof(asset::page_pool::page_type)) * dense},
             });
         }
         out.set("census_consistent", consistent);
@@ -247,8 +301,6 @@ auto model_memory_probe_app::update(float32 delta_time) -> void {
     if (pages.payload() > probe.sample_at_max_payload.payload()) {
         probe.sample_at_max_payload = pages;
     }
-    probe.max_observed_delta = std::max(probe.max_observed_delta, pages.delta());
-    probe.max_observed_projected = std::max(probe.max_observed_projected, pages.projected());
     const bool idle = arena_.model_memory_scene_ready() && streaming_idle(engine);
     if (!idle || pages != probe.previous || grid.loaded_count != probe.previous_chunks) {
         probe.stable_since = now;
@@ -269,4 +321,4 @@ auto model_memory_probe_app::render(float32 delta_time) -> void {
     arena_.render(delta_time);
 }
 
-}
+}  // namespace vw::arena

@@ -37,7 +37,11 @@ constexpr std::string_view memory_file = "sculptor_fittings.json";
 [[nodiscard]] auto placement_of(
     const ecs::transform_component& placed
 ) -> ecs::socket_placement {
-    return {.position = placed.get_position(), .rotation = placed.get_rotation(), .scale = placed.get_scale()};
+    return {
+        .position = placed.get_position(),
+        .rotation = placed.get_rotation(),
+        .scale    = placed.get_scale()
+    };
 }
 
 [[nodiscard]] auto read_memory() -> json::object {
@@ -105,10 +109,15 @@ auto fitting_service::show(
     if (!filename) {
         return refuse(std::format("'{}' cannot name a prefab file", prefab));
     }
-    const std::filesystem::path filepath = app_state::prefab_dir() / std::filesystem::path{*filename};
+    const std::filesystem::path filepath =
+        app_state::prefab_dir() / std::filesystem::path{*filename};
     std::error_code ec;
     if (!std::filesystem::is_regular_file(filepath, ec)) {
-        return refuse(std::format("there is no prefab '{}'; assets_list names the prefabs there are", *filename));
+        return refuse(
+            std::format(
+                "there is no prefab '{}'; assets_list names the prefabs there are", *filename
+            )
+        );
     }
 
     auto& world = engine_->get_world();
@@ -116,16 +125,16 @@ auto fitting_service::show(
 
     asset::vox_parser_plain parser;
     ecs::vox_deserializer deserializer{world, parser, *library_};
-    const ecs::vox_deserializer::options opts{.skip_tags = {"anim_target"}};
+    const ecs::vox_deserializer::options opts{
+        .skip_tags = {"anim_target"}, .models = ecs::model_instance_mode::static_instance
+    };
     auto loaded = deserializer.deserialize(filepath, opts);
     if (!loaded.has_value()) {
         return refuse(std::format("the prefab '{}' does not load", *filename));
     }
 
     const auto drop = [&](std::string message) -> outcome {
-        for (const ecs::entity ent : loaded->entities) {
-            world.destroy(ent);
-        }
+        destroy_editor_entities(world, loaded->entities);
         return refuse(std::move(message));
     };
 
@@ -137,27 +146,36 @@ auto fitting_service::show(
             names.push_back(name);
         }
         std::ranges::sort(names);
-        return drop(std::format("'{}' has no node '{}'; its nodes are: {}", *filename, node, joined(names)));
+        return drop(
+            std::format("'{}' has no node '{}'; its nodes are: {}", *filename, node, joined(names))
+        );
     }
 
-    const ecs::socket_point* point = world.has<ecs::socket_component>(holder->second)
-        ? world.get<ecs::socket_component>(holder->second).find(std::string{socket})
-        : nullptr;
+    const ecs::socket_point* point = world.has<ecs::socket_component>(holder->second) ?
+        world.get<ecs::socket_component>(holder->second).find(std::string{socket}) :
+        nullptr;
     if (point == nullptr) {
         std::vector<std::string> names;
         if (world.has<ecs::socket_component>(holder->second)) {
-            for (const ecs::socket_point& one : world.get<ecs::socket_component>(holder->second).sockets) {
+            for (const ecs::socket_point& one :
+                 world.get<ecs::socket_component>(holder->second).sockets) {
                 names.push_back(one.name);
             }
         }
-        return drop(std::format("the node '{}' has no socket '{}'; its sockets are: {}", node, socket, joined(names)));
+        return drop(
+            std::format(
+                "the node '{}' has no socket '{}'; its sockets are: {}", node, socket, joined(names)
+            )
+        );
     }
 
     ecs::socket_placement to_socket{
         .position = point->position, .rotation = point->rotation, .scale = point->scale
     };
     for (ecs::entity at = holder->second; at != host_root->second && at.is_valid();) {
-        to_socket = ecs::compose_placements(placement_of(world.get<ecs::transform_component>(at)), to_socket);
+        to_socket = ecs::compose_placements(
+            placement_of(world.get<ecs::transform_component>(at)), to_socket
+        );
         const auto& links = world.get<ecs::hierarchy_component>(at);
         at                = links.has_parent() ? links.parent : ecs::invalid_entity;
     }
@@ -180,7 +198,9 @@ auto fitting_service::show(
     shown.parts          = std::move(loaded->name_to_entity);
     shown.names          = std::move(loaded->entity_to_name);
     shown.fitted_to      = state_->file.filename;
-    std::erase_if(shown.hidden_parts, [&](const std::string& name) { return !shown.parts.contains(name); });
+    std::erase_if(shown.hidden_parts, [&](const std::string& name) {
+        return !shown.parts.contains(name);
+    });
     apply_visibility_();
     remember_();
     return {};
@@ -206,7 +226,11 @@ auto fitting_service::set_hidden_parts(
     fitting_state& shown = state_->fitting;
     for (const std::string& name : parts) {
         if (!shown.parts.contains(name)) {
-            return refuse(std::format("the body has no part '{}'; its parts are: {}", name, joined(part_names())));
+            return refuse(
+                std::format(
+                    "the body has no part '{}'; its parts are: {}", name, joined(part_names())
+                )
+            );
         }
     }
     shown.hidden_parts = std::unordered_set<std::string>{parts.begin(), parts.end()};
@@ -273,9 +297,11 @@ auto fitting_service::apply_visibility_() -> void {
         const auto [ent, inherited] = pending.back();
         pending.pop_back();
 
-        const auto named  = shown.names.find(ent);
-        const bool hidden = inherited || (named != shown.names.end() && shown.hidden_parts.contains(named->second));
-        if (world.has<ecs::model_component>(ent) && world.get<ecs::model_component>(ent).visible == hidden) {
+        const auto named = shown.names.find(ent);
+        const bool hidden =
+            inherited || (named != shown.names.end() && shown.hidden_parts.contains(named->second));
+        if (world.has<ecs::model_component>(ent) &&
+            world.get<ecs::model_component>(ent).visible == hidden) {
             world.edit<ecs::model_component>(ent).visible = !hidden;
         }
         if (world.has<ecs::hierarchy_component>(ent)) {
@@ -296,7 +322,8 @@ auto fitting_service::follow_document() -> void {
     shown.hidden_parts.clear();
     shown.visible   = true;
     shown.fitted_to = state_->file.filename;
-    if (state_->file.filename.empty() || !state_->scene.name_to_entity.contains(state_->scene.root_name)) {
+    if (state_->file.filename.empty() ||
+        !state_->scene.name_to_entity.contains(state_->scene.root_name)) {
         return;
     }
 
@@ -306,7 +333,7 @@ auto fitting_service::follow_document() -> void {
         return;
     }
     const json::object& entry = *held->as_object();
-    const auto text = [&](std::string_view key) -> std::string {
+    const auto text           = [&](std::string_view key) -> std::string {
         const json::value* found = entry.find(key);
         return found != nullptr && found->is_string() ? *found->as_string() : std::string{};
     };
@@ -331,7 +358,8 @@ auto fitting_service::remember_() const -> void {
         memory.erase(state_->file.filename);
     }
     const auto written = vw::fs::write_text(
-        std::filesystem::path{memory_file}, json::dump(json::value{std::move(memory)}),
+        std::filesystem::path{memory_file},
+        json::dump(json::value{std::move(memory)}),
         vw::fs::write_mode::replace
     );
     if (!written) {

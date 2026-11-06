@@ -499,8 +499,8 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
 
         json::object volume{{"ref", json_or_null(model_comp.source.str())}};
         if (model_comp.has_model()) {
-            volume.set("size", json_of(model_comp.model->size()));
-            volume.set("pivot", json_of(model_comp.model->pivot()));
+            volume.set("size", json_of(world.system<ecs::model_system>().read(ent).size()));
+            volume.set("pivot", json_of(world.system<ecs::model_system>().read(ent).pivot()));
         }
         node.set("volume", std::move(volume));
     }

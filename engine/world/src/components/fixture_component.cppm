@@ -25,6 +25,7 @@ struct fixture_component final {
 
 private:
     friend class world_grid;
+    friend class world_grid_system;
 
     vec3i chunk_{};
     bool seated_ = false;

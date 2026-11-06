@@ -18,7 +18,9 @@ constexpr int32 side      = 64;
 constexpr float32 gravity = -300.0F;
 constexpr float32 tick    = 1.0F / 60.0F;
 
-auto ground_chunk(world& w) -> std::shared_ptr<asset::chunk_volume> {
+auto ground_chunk(
+    world& w
+) -> std::shared_ptr<asset::chunk_volume> {
     auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
@@ -40,7 +42,9 @@ struct field {
         grid.register_column({0, 0}, {0});
     }
 
-    auto run(float32 seconds) -> void {
+    auto run(
+        float32 seconds
+    ) -> void {
         for (float32 passed = 0.0F; passed < seconds; passed += tick) {
             pool.step(tick, gravity, &voxels, nullptr);
         }
@@ -50,10 +54,14 @@ struct field {
 }  // namespace
 
 // см. docs/architecture/particles.md#система-воксельных-частиц
-TEST_CASE("a particle falls, lands on the ground and goes to sleep there", "[world][particle]") {
+TEST_CASE(
+    "a particle falls, lands on the ground and goes to sleep there", "[world][particle]"
+) {
     field stand;
     const auto debris = stand.pool.add_recipe({.seconds = 10.0F, .size = 4.0F});
-    stand.pool.spawn(debris, {.position = {100.0F, 80.0F, 100.0F}, .velocity = {30.0F, 0.0F, 0.0F}});
+    stand.pool.spawn(
+        debris, {.position = {100.0F, 80.0F, 100.0F}, .velocity = {30.0F, 0.0F, 0.0F}}
+    );
 
     stand.pool.step(tick, gravity, &stand.voxels, nullptr);
     CHECK(stand.pool.velocity(0).y == Catch::Approx(gravity * tick));
@@ -74,7 +82,9 @@ TEST_CASE("a particle falls, lands on the ground and goes to sleep there", "[wor
     CHECK(stand.pool.position(0).x == rested.x);
 }
 
-TEST_CASE("a particle that does not collide falls through the ground", "[world][particle]") {
+TEST_CASE(
+    "a particle that does not collide falls through the ground", "[world][particle]"
+) {
     field stand;
     const auto dust = stand.pool.add_recipe({.seconds = 10.0F, .collides = false});
     stand.pool.spawn(dust, {.position = {100.0F, 40.0F, 100.0F}});
@@ -83,22 +93,29 @@ TEST_CASE("a particle that does not collide falls through the ground", "[world][
     CHECK_FALSE(stand.pool.is_asleep(0));
 }
 
-TEST_CASE("a wall turns a particle back and the ground still catches it", "[world][particle]") {
+TEST_CASE(
+    "a wall turns a particle back and the ground still catches it", "[world][particle]"
+) {
     field stand;
     const int32 units = stand.grid.world_units_per_voxel();
     REQUIRE(stand.grid.fill_voxels({10, 1, 0}, {10, 8, 63}, voxels::gray[8]) > 0);
     const float32 wall = static_cast<float32>(10 * units);
 
     const auto debris = stand.pool.add_recipe({.seconds = 10.0F});
-    stand.pool.spawn(debris, {.position = {wall - 20.0F, 60.0F, 200.0F}, .velocity = {200.0F, 0.0F, 0.0F}});
+    stand.pool.spawn(
+        debris, {.position = {wall - 20.0F, 60.0F, 200.0F}, .velocity = {200.0F, 0.0F, 0.0F}}
+    );
     stand.run(3.0F);
     CHECK(stand.pool.position(0).x <= wall - 0.5F);
     CHECK(stand.pool.is_asleep(0));
 }
 
-TEST_CASE("drag slows a particle and gravity can be scaled away", "[world][particle]") {
+TEST_CASE(
+    "drag slows a particle and gravity can be scaled away", "[world][particle]"
+) {
     particle_pool pool{8};
-    const auto mote = pool.add_recipe({.seconds = 10.0F, .gravity_scale = 0.0F, .drag_per_second = 4.0F});
+    const auto mote =
+        pool.add_recipe({.seconds = 10.0F, .gravity_scale = 0.0F, .drag_per_second = 4.0F});
     pool.spawn(mote, {.velocity = {100.0F, 0.0F, 0.0F}});
     for (int32 step = 0; step < 60; ++step) {
         pool.step(tick, gravity, nullptr, nullptr);
@@ -109,11 +126,13 @@ TEST_CASE("drag slows a particle and gravity can be scaled away", "[world][parti
     CHECK(pool.position(0).x < 30.0F);
 }
 
-TEST_CASE("a particle lives its seconds and shrinks over the last of them", "[world][particle]") {
+TEST_CASE(
+    "a particle lives its seconds and shrinks over the last of them", "[world][particle]"
+) {
     particle_pool pool{8};
-    const auto spark = pool.add_recipe({
-        .seconds = 1.0F, .fade_seconds = 0.5F, .size = 2.0F, .gravity_scale = 0.0F, .glow = 1.0F
-    });
+    const auto spark = pool.add_recipe(
+        {.seconds = 1.0F, .fade_seconds = 0.5F, .size = 2.0F, .gravity_scale = 0.0F, .glow = 1.0F}
+    );
     pool.spawn(spark, {});
     CHECK(pool.shown_size(0) == 2.0F);
     CHECK(pool.glow(0) == 1.0F);
@@ -127,11 +146,17 @@ TEST_CASE("a particle lives its seconds and shrinks over the last of them", "[wo
     CHECK(pool.stats().alive == 0);
 }
 
-TEST_CASE("a particle can grow over its life before it fades", "[world][particle]") {
+TEST_CASE(
+    "a particle can grow over its life before it fades", "[world][particle]"
+) {
     particle_pool pool{8};
-    const auto puff = pool.add_recipe({
-        .seconds = 2.0F, .fade_seconds = 0.5F, .size = 1.0F, .gravity_scale = 0.0F, .size_at_end = 5.0F
-    });
+    const auto puff = pool.add_recipe(
+        {.seconds       = 2.0F,
+         .fade_seconds  = 0.5F,
+         .size          = 1.0F,
+         .gravity_scale = 0.0F,
+         .size_at_end   = 5.0F}
+    );
     pool.spawn(puff, {});
     CHECK(pool.shown_size(0) == 1.0F);
     pool.step(1.0F, gravity, nullptr, nullptr);
@@ -140,14 +165,24 @@ TEST_CASE("a particle can grow over its life before it fades", "[world][particle
     CHECK(pool.shown_size(0) == Catch::Approx(4.5F * 0.5F));
 }
 
-TEST_CASE("a spinning particle circles its anchor, widens and keeps rising", "[world][particle]") {
+TEST_CASE(
+    "a spinning particle circles its anchor, widens and keeps rising", "[world][particle]"
+) {
     particle_pool pool{8};
     const auto whirl = pool.add_recipe({
-        .seconds = 10.0F, .gravity_scale = 0.0F, .collides = false, .spin_degrees_per_second = 90.0F,
-        .widen_per_second = 2.0F,
+        .seconds                 = 10.0F,
+        .gravity_scale           = 0.0F,
+        .collides                = false,
+        .spin_degrees_per_second = 90.0F,
+        .widen_per_second        = 2.0F,
     });
     const vec3f anchor{50.0F, 0.0F, -20.0F};
-    pool.spawn(whirl, {.position = anchor + vec3f{10.0F, 0.0F, 0.0F}, .velocity = {0.0F, 30.0F, 0.0F}, .anchor = anchor});
+    pool.spawn(
+        whirl,
+        {.position = anchor + vec3f{10.0F, 0.0F, 0.0F},
+         .velocity = {0.0F, 30.0F, 0.0F},
+         .anchor   = anchor}
+    );
     for (int32 step = 0; step < 60; ++step) {
         pool.step(tick, gravity, nullptr, nullptr);
     }
@@ -158,7 +193,9 @@ TEST_CASE("a spinning particle circles its anchor, widens and keeps rising", "[w
     CHECK(std::abs(out.z) == Catch::Approx(12.0F).margin(0.05F));
 }
 
-TEST_CASE("a full pool gives the oldest slot to the newest particle", "[world][particle]") {
+TEST_CASE(
+    "a full pool gives the oldest slot to the newest particle", "[world][particle]"
+) {
     particle_pool pool{4};
     const auto debris = pool.add_recipe({.seconds = 10.0F, .gravity_scale = 0.0F});
     for (int32 index = 0; index < 6; ++index) {
@@ -176,13 +213,18 @@ TEST_CASE("a full pool gives the oldest slot to the newest particle", "[world][p
     CHECK(pool.slot_count() == 0);
 }
 
-TEST_CASE("the world steps its particles with the gravity of its physics", "[world][particle]") {
+TEST_CASE(
+    "the world steps its particles with the gravity of its physics", "[world][particle]"
+) {
     world w;
     auto& particles   = w.system<particle_system>();
     const auto debris = particles.pool().add_recipe({.seconds = 10.0F});
     particles.pool().spawn(debris, {.position = {0.0F, 100.0F, 0.0F}});
     w.update(tick);
-    CHECK(particles.pool().velocity(0).y == Catch::Approx(w.system<physics_system>().get_gravity() * tick));
+    CHECK(
+        particles.pool().velocity(0).y ==
+        Catch::Approx(w.system<physics_system>().get_gravity() * tick)
+    );
 }
 
 namespace {
@@ -193,7 +235,9 @@ public:
         return 4.0F;
     }
 
-    [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override {
+    [[nodiscard]] auto read(
+        const physics::cell_box& region, std::span<uint8> solid
+    ) const -> bool override {
         ++reads;
         for (int32 y = region.low.y; y <= region.high.y; ++y) {
             for (int32 z = region.low.z; z <= region.high.z; ++z) {
@@ -214,12 +258,16 @@ public:
         return 4.0F;
     }
 
-    [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override {
+    [[nodiscard]] auto read(
+        const physics::cell_box& region, std::span<uint8> solid
+    ) const -> bool override {
         std::ranges::fill(solid.first(region.cell_count()), uint8{0});
         return true;
     }
 
-    [[nodiscard]] auto holds_fixture(const vec3i& cell) const -> bool override {
+    [[nodiscard]] auto holds_fixture(
+        const vec3i& cell
+    ) const -> bool override {
         return marked.contains(cell);
     }
 
@@ -236,7 +284,9 @@ struct crate_yard {
     });
     particle_pool pool{8};
 
-    auto run(float32 seconds) -> void {
+    auto run(
+        float32 seconds
+    ) -> void {
         for (float32 passed = 0.0F; passed < seconds; passed += tick) {
             pool.step(tick, gravity, &field, &bodies);
         }
@@ -246,7 +296,9 @@ struct crate_yard {
 }  // namespace
 
 // см. docs/architecture/particles.md#система-воксельных-частиц
-TEST_CASE("the pool steps over any voxel field, not only the world grid", "[world][particle]") {
+TEST_CASE(
+    "the pool steps over any voxel field, not only the world grid", "[world][particle]"
+) {
     const floor_below_zero ground;
     particle_pool pool{8};
     const auto debris = pool.add_recipe({.seconds = 10.0F, .size = 2.0F});
@@ -260,7 +312,9 @@ TEST_CASE("the pool steps over any voxel field, not only the world grid", "[worl
 }
 
 // см. docs/architecture/particles.md#система-воксельных-частиц
-TEST_CASE("a particle bounces off a fixture and comes to lie on it", "[world][particle]") {
+TEST_CASE(
+    "a particle bounces off a fixture and comes to lie on it", "[world][particle]"
+) {
     crate_yard yard;
     const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .bounce = 0.5F});
     yard.pool.spawn(spark, {.position = {10.0F, 40.0F, 10.0F}});
@@ -278,7 +332,9 @@ TEST_CASE("a particle bounces off a fixture and comes to lie on it", "[world][pa
     CHECK_FALSE(yard.pool.is_asleep(0));
 }
 
-TEST_CASE("a particle flies through a fixture outside the cells the field marks", "[world][particle]") {
+TEST_CASE(
+    "a particle flies through a fixture outside the cells the field marks", "[world][particle]"
+) {
     crate_yard yard;
     yard.field.marked = {};
     const auto spark  = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F});
@@ -287,8 +343,11 @@ TEST_CASE("a particle flies through a fixture outside the cells the field marks"
     CHECK(yard.pool.position(0).y < 0.0F);
 }
 
-TEST_CASE("a particle flies through bodies other than fixtures, and through all of them when it does not collide",
-          "[world][particle]") {
+TEST_CASE(
+    "a particle flies through bodies other than fixtures, and through all of them when it does not "
+    "collide",
+    "[world][particle]"
+) {
     crate_yard thing;
     thing.bodies.set_layer(thing.crate, spatial_layer::prop);
     const auto spark = thing.pool.add_recipe({.seconds = 10.0F, .size = 2.0F});
@@ -303,15 +362,20 @@ TEST_CASE("a particle flies through bodies other than fixtures, and through all 
     CHECK(yard.pool.position(0).y < 0.0F);
 }
 
-TEST_CASE("a particle born inside a body flies out of it", "[world][particle]") {
+TEST_CASE(
+    "a particle born inside a body flies out of it", "[world][particle]"
+) {
     crate_yard yard;
-    const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F});
+    const auto spark =
+        yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F});
     yard.pool.spawn(spark, {.position = {10.0F, 10.0F, 10.0F}, .velocity = {100.0F, 0.0F, 0.0F}});
     yard.run(0.5F);
     CHECK(yard.pool.position(0).x > 40.0F);
 }
 
-TEST_CASE("a particle lying on a fixture falls once the fixture is gone", "[world][particle]") {
+TEST_CASE(
+    "a particle lying on a fixture falls once the fixture is gone", "[world][particle]"
+) {
     crate_yard yard;
     const auto spark = yard.pool.add_recipe({.seconds = 10.0F, .size = 2.0F});
     yard.pool.spawn(spark, {.position = {10.0F, 30.0F, 10.0F}});
@@ -327,21 +391,30 @@ namespace {
 
 class probe_count final : public physics::voxel_field {
 public:
-    probe_count(const grid_voxels& inner, bool keeps_open) : inner_{&inner}, keeps_open_{keeps_open} {}
+    probe_count(
+        const grid_voxels& inner, bool keeps_open
+    )
+        : inner_{&inner}, keeps_open_{keeps_open} {}
 
     [[nodiscard]] auto cell_units() const -> float32 override {
         return inner_->cell_units();
     }
 
-    [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override {
+    [[nodiscard]] auto read(
+        const physics::cell_box& region, std::span<uint8> solid
+    ) const -> bool override {
         return inner_->read(region, solid);
     }
 
-    [[nodiscard]] auto solid_at(const vec3i& cell) const -> bool override {
+    [[nodiscard]] auto solid_at(
+        const vec3i& cell
+    ) const -> bool override {
         return inner_->solid_at(cell);
     }
 
-    [[nodiscard]] auto probe(const vec3i& cell) const -> physics::cell_probe override {
+    [[nodiscard]] auto probe(
+        const vec3i& cell
+    ) const -> physics::cell_probe override {
         ++probes;
         physics::cell_probe found = inner_->probe(cell);
         found.open_side           = keeps_open_ ? found.open_side : 0;
@@ -358,13 +431,17 @@ private:
 }  // namespace
 
 // см. docs/architecture/particles.md#система-воксельных-частиц
-TEST_CASE("a particle that skips probes inside open cubes goes exactly where one probing every step goes",
-          "[world][particle]") {
+TEST_CASE(
+    "a particle that skips probes inside open cubes goes exactly where one probing every step goes",
+    "[world][particle]"
+) {
     field stand;
     const int32 units = stand.grid.world_units_per_voxel();
     for (int32 pillar = 0; pillar < 12; ++pillar) {
         for (int32 y = 1; y < 4 + pillar; ++y) {
-            stand.grid.set_voxel({(6 + pillar * 4) * units, y * units, (10 + pillar * 3) * units}, voxels::gray[8]);
+            stand.grid.set_voxel(
+                {(6 + pillar * 4) * units, y * units, (10 + pillar * 3) * units}, voxels::gray[8]
+            );
         }
     }
     const grid_voxels voxels{stand.grid};
@@ -379,7 +456,10 @@ TEST_CASE("a particle that skips probes inside open cubes goes exactly where one
     std::uniform_real_distribution<float32> unit{-1.0F, 1.0F};
     for (int32 index = 0; index < 64; ++index) {
         const particle_seed seed{
-            .position = {500.0F + unit(dice) * 300.0F, 700.0F + unit(dice) * 200.0F, 500.0F + unit(dice) * 300.0F},
+            .position =
+                {500.0F + unit(dice) * 300.0F,
+                 700.0F + unit(dice) * 200.0F,
+                 500.0F + unit(dice) * 300.0F},
             .velocity = {unit(dice) * 80.0F, unit(dice) * 200.0F, unit(dice) * 80.0F},
         };
         skips.spawn(in_skips, seed);
@@ -400,16 +480,21 @@ TEST_CASE("a particle that skips probes inside open cubes goes exactly where one
 }
 
 // см. docs/architecture/particles.md#система-воксельных-частиц
-TEST_CASE("a voxel put into the open cube a particle remembers stops it", "[world][particle]") {
+TEST_CASE(
+    "a voxel put into the open cube a particle remembers stops it", "[world][particle]"
+) {
     world w;
-    auto made         = std::make_unique<world_grid>(w, 8);
-    world_grid& grid  = *made;
+    auto made        = std::make_unique<world_grid>(w, 8);
+    world_grid& grid = *made;
     w.system<world_grid_system>().set_grid(std::move(made));
     static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
     grid.register_column({0, 0}, {0});
-    auto& particles    = w.system<particle_system>();
-    const auto falling = particles.pool().add_recipe({.seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F});
-    particles.pool().spawn(falling, {.position = {100.0F, 150.0F, 100.0F}, .velocity = {0.0F, -30.0F, 0.0F}});
+    auto& particles = w.system<particle_system>();
+    const auto falling =
+        particles.pool().add_recipe({.seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F});
+    particles.pool().spawn(
+        falling, {.position = {100.0F, 150.0F, 100.0F}, .velocity = {0.0F, -30.0F, 0.0F}}
+    );
 
     for (int32 step = 0; step < 10; ++step) {
         particles.update(tick);
@@ -426,4 +511,30 @@ TEST_CASE("a voxel put into the open cube a particle remembers stops it", "[worl
     CHECK(lowest >= 137.0F);
     CHECK(particles.pool().is_asleep(0));
     CHECK(particles.pool().position(0).y < 140.0F);
+}
+
+TEST_CASE(
+    "a column change forgets a particle open cube above chunk zero", "[world][particle][world_read]"
+) {
+    world w;
+    world_grid grid{w, 8};
+    static_cast<void>(grid.place_chunk({0, 2, 0}, ground_chunk(w)));
+    grid.register_column({0, 0}, {2});
+    const grid_voxels voxels{grid};
+    particle_pool pool{1};
+    const auto falling = pool.add_recipe({.seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F});
+    pool.spawn(falling, {.position = {100.0F, 1174.0F, 100.0F}, .velocity = {0.0F, -30.0F, 0.0F}});
+    for (int32 step = 0; step < 10; ++step) {
+        pool.step(tick, gravity, &voxels, nullptr);
+    }
+    grid.set_voxel({96, 1152, 96}, voxels::gray[8]);
+    const std::array changes{occupancy_change{.chunk = {0, 0, 0}, .whole_column = true}};
+    pool.forget_open_cubes(changes);
+    float32 lowest = pool.position(0).y;
+    for (int32 step = 0; step < 120; ++step) {
+        pool.step(tick, gravity, &voxels, nullptr);
+        lowest = std::min(lowest, pool.position(0).y);
+    }
+    CHECK(lowest >= 1161.0F);
+    CHECK(pool.is_asleep(0));
 }

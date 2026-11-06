@@ -23,7 +23,7 @@ struct projectile_tuning final {
 };
 
 struct projectile_launch final {
-    std::shared_ptr<asset::model> model;
+    asset::model_resource model;
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 1.0f};
     ecs::entity owner;
@@ -44,7 +44,7 @@ struct projectile_kept final {
 };
 
 struct projectile_broken final {
-    std::shared_ptr<asset::model> model;
+    asset::model_snapshot model;
     mat4f placement = math::identity_matrix();
     vec3f velocity{0.0f, 0.0f, 0.0f};
 };

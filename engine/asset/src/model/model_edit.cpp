@@ -4,8 +4,21 @@ import std;
 import vw.core;
 
 namespace vw::asset {
+namespace {
 
-auto voxel_batch::apply_to(model& target) const -> void {
+auto make_edit_result(
+    model_registry& registry, vec3i size, int32 units
+) -> std::shared_ptr<model> {
+    return std::make_shared<model>(
+        registry.get_identity_pool(), registry.get_page_pool(), size.x, size.y, size.z, units
+    );
+}
+
+}  // namespace
+
+auto voxel_batch::apply_to(
+    model& target
+) const -> void {
     model_writer writer{target};
     writer.apply(*this);
 }
@@ -13,23 +26,58 @@ auto voxel_batch::apply_to(model& target) const -> void {
 auto occupied_bounds(
     const model& source
 ) -> std::optional<voxel_bounds> {
+    return occupied_bounds(source.read_view());
+}
+
+auto occupied_bounds(
+    content_read_view source
+) -> std::optional<voxel_bounds> {
+    if (!source.valid()) {
+        return std::nullopt;
+    }
     const auto size = source.size();
-
     voxel_bounds bounds{.min = size, .max = vec3i{-1, -1, -1}};
-
-    for (int32 x = 0; x < size.x; ++x) {
-        for (int32 y = 0; y < size.y; ++y) {
-            for (int32 z = 0; z < size.z; ++z) {
-                if (source.is_empty(x, y, z)) {
+    const auto include = [&](vec3i min, vec3i max) {
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            bounds.min[axis] = std::min(bounds.min[axis], min[axis]);
+            bounds.max[axis] = std::max(bounds.max[axis], max[axis]);
+        }
+    };
+    for (int32 pz = 0; pz < source.pages_z(); ++pz) {
+        for (int32 py = 0; py < source.pages_y(); ++py) {
+            for (int32 px = 0; px < source.pages_x(); ++px) {
+                const auto mode = source.get_page_mode(px, py, pz);
+                if (mode == page_mode::empty) {
                     continue;
                 }
-
-                bounds.min.x = std::min(bounds.min.x, x);
-                bounds.min.y = std::min(bounds.min.y, y);
-                bounds.min.z = std::min(bounds.min.z, z);
-                bounds.max.x = std::max(bounds.max.x, x);
-                bounds.max.y = std::max(bounds.max.y, y);
-                bounds.max.z = std::max(bounds.max.z, z);
+                const vec3i base{px * voxel_page_size, py * voxel_page_size, pz * voxel_page_size};
+                const vec3i limit{
+                    std::min(base.x + voxel_page_size, size.x),
+                    std::min(base.y + voxel_page_size, size.y),
+                    std::min(base.z + voxel_page_size, size.z),
+                };
+                if (mode == page_mode::uniform) {
+                    if (!source.get_page_fill(px, py, pz).is_empty()) {
+                        include(base, {limit.x - 1, limit.y - 1, limit.z - 1});
+                    }
+                    continue;
+                }
+                const auto page      = source.get_page(px, py, pz);
+                const uint32 valid_x = (uint32{1} << (limit.x - base.x)) - 1;
+                for (int32 z = 0; z < limit.z - base.z; ++z) {
+                    for (int32 y = 0; y < limit.y - base.y; ++y) {
+                        const auto row = page.row_bits(y, z) & valid_x;
+                        if (row == 0) {
+                            continue;
+                        }
+                        const int32 min_x = static_cast<int32>(std::countr_zero(row));
+                        const int32 max_x = 31 - static_cast<int32>(std::countl_zero(row));
+                        include(
+                            {base.x + min_x, base.y + y, base.z + z},
+                            {base.x + max_x, base.y + y, base.z + z}
+                        );
+                    }
+                }
             }
         }
     }
@@ -54,7 +102,7 @@ auto trimmed(
         return nullptr;
     }
 
-    auto result = registry.create_unnamed(new_size);
+    auto result = make_edit_result(registry, new_size, source.world_units_per_voxel());
 
     {
         model_writer writer{*result};
@@ -65,6 +113,7 @@ auto trimmed(
                     const auto from =
                         vec3i{x + bounds->min.x, y + bounds->min.y, z + bounds->min.z};
                     writer.set(x, y, z, source.get_matter(from));
+                    writer.set_state({x, y, z}, source.get_state(from));
                 }
             }
         }
@@ -86,16 +135,21 @@ namespace {
 
 constexpr int32 quarter_turns_in_full = 4;
 
-constexpr auto index_of(voxel_axis axis) -> std::size_t {
+constexpr auto index_of(
+    voxel_axis axis
+) -> std::size_t {
     return std::to_underlying(axis);
 }
 
-constexpr auto next_axis(voxel_axis axis) -> voxel_axis {
+constexpr auto next_axis(
+    voxel_axis axis
+) -> voxel_axis {
     return static_cast<voxel_axis>((std::to_underlying(axis) + 1) % 3);
 }
 
-auto composed(const voxel_orientation& first, const voxel_orientation& then)
-    -> voxel_orientation {
+auto composed(
+    const voxel_orientation& first, const voxel_orientation& then
+) -> voxel_orientation {
     voxel_orientation result;
 
     for (std::size_t i = 0; i < 3; ++i) {
@@ -107,7 +161,9 @@ auto composed(const voxel_orientation& first, const voxel_orientation& then)
     return result;
 }
 
-auto quarter_turn(voxel_axis axis) -> voxel_orientation {
+auto quarter_turn(
+    voxel_axis axis
+) -> voxel_orientation {
     const auto from = next_axis(axis);
     const auto to   = next_axis(from);
 
@@ -119,7 +175,9 @@ auto quarter_turn(voxel_axis axis) -> voxel_orientation {
     return result;
 }
 
-auto source_position(vec3i at, vec3i source_size, const voxel_orientation& how) -> vec3i {
+auto source_position(
+    vec3i at, vec3i source_size, const voxel_orientation& how
+) -> vec3i {
     vec3i from;
     for (std::size_t i = 0; i < 3; ++i) {
         const auto axis = index_of(how.source_axis[i]);
@@ -128,7 +186,9 @@ auto source_position(vec3i at, vec3i source_size, const voxel_orientation& how) 
     return from;
 }
 
-auto to_float(vec3i value) -> vec3f {
+auto to_float(
+    vec3i value
+) -> vec3f {
     return vec3f{
         static_cast<float32>(value.x),
         static_cast<float32>(value.y),
@@ -136,9 +196,11 @@ auto to_float(vec3i value) -> vec3f {
     };
 }
 
-auto contains(const voxel_bounds& box, vec3i pos) -> bool {
-    return pos.x >= box.min.x && pos.x <= box.max.x && pos.y >= box.min.y &&
-           pos.y <= box.max.y && pos.z >= box.min.z && pos.z <= box.max.z;
+auto contains(
+    const voxel_bounds& box, vec3i pos
+) -> bool {
+    return pos.x >= box.min.x && pos.x <= box.max.x && pos.y >= box.min.y && pos.y <= box.max.y &&
+        pos.z >= box.min.z && pos.z <= box.max.z;
 }
 
 }  // namespace
@@ -177,12 +239,12 @@ auto reoriented(
     for (std::size_t i = 0; i < 3; ++i) {
         const auto from = index_of(how.source_axis[i]);
         new_size[i]     = source_size[from];
-        new_pivot[i]    = how.flipped[i]
-                              ? static_cast<float32>(source_size[from]) - source_pivot[from]
-                              : source_pivot[from];
+        new_pivot[i]    = how.flipped[i] ?
+               static_cast<float32>(source_size[from]) - source_pivot[from] :
+               source_pivot[from];
     }
 
-    auto result = registry.create_unnamed(new_size);
+    auto result = make_edit_result(registry, new_size, source.world_units_per_voxel());
 
     {
         model_writer writer{*result};
@@ -191,10 +253,9 @@ auto reoriented(
         for (at.x = 0; at.x < new_size.x; ++at.x) {
             for (at.y = 0; at.y < new_size.y; ++at.y) {
                 for (at.z = 0; at.z < new_size.z; ++at.z) {
-                    const auto value = source.get_matter(source_position(at, source_size, how));
-                    if (!value.is_empty()) {
-                        writer.set(at, value);
-                    }
+                    const auto from = source_position(at, source_size, how);
+                    writer.set(at, source.get_matter(from));
+                    writer.set_state(at, source.get_state(from));
                 }
             }
         }
@@ -228,9 +289,11 @@ auto copied(
     }
 
     voxel_clip clip;
-    clip.size              = inside->size();
-    clip.corner_from_pivot = to_float(inside->min) - source.pivot();
+    clip.size                  = inside->size();
+    clip.corner_from_pivot     = to_float(inside->min) - source.pivot();
+    clip.world_units_per_voxel = source.world_units_per_voxel();
     clip.voxels.resize(static_cast<std::size_t>(clip.size.x * clip.size.y * clip.size.z));
+    clip.states.resize(clip.voxels.size());
 
     vec3i at;
     for (at.x = 0; at.x < clip.size.x; ++at.x) {
@@ -238,6 +301,9 @@ auto copied(
             for (at.z = 0; at.z < clip.size.z; ++at.z) {
                 clip.voxels[clip.index_of(at)] = source.get_matter(
                     at.x + inside->min.x, at.y + inside->min.y, at.z + inside->min.z
+                );
+                clip.states[clip.index_of(at)] = source.get_state(
+                    {at.x + inside->min.x, at.y + inside->min.y, at.z + inside->min.z}
                 );
             }
         }
@@ -250,7 +316,7 @@ auto erased(
     const model& source, const voxel_bounds& region, model_registry& registry
 ) -> std::shared_ptr<model> {
     const auto size = source.size();
-    auto result     = registry.create_unnamed(size);
+    auto result     = make_edit_result(registry, size, source.world_units_per_voxel());
 
     {
         model_writer writer{*result};
@@ -263,10 +329,8 @@ auto erased(
                         continue;
                     }
 
-                    const auto value = source.get_matter(at);
-                    if (!value.is_empty()) {
-                        writer.set(at, value);
-                    }
+                    writer.set(at, source.get_matter(at));
+                    writer.set_state(at, source.get_state(at));
                 }
             }
         }
@@ -278,11 +342,14 @@ auto erased(
 }
 
 auto filled(
-    const model& source, const voxel_bounds& region, matter value, fill_scope scope,
+    const model& source,
+    const voxel_bounds& region,
+    matter value,
+    fill_scope scope,
     model_registry& registry
 ) -> std::shared_ptr<model> {
     const auto size = source.size();
-    auto result     = registry.create_unnamed(size);
+    auto result     = make_edit_result(registry, size, source.world_units_per_voxel());
 
     {
         model_writer writer{*result};
@@ -294,14 +361,17 @@ auto filled(
                     auto cell = source.get_matter(at);
 
                     const bool takes = contains(region, at) &&
-                                       (scope == fill_scope::every_cell || !cell.is_empty());
+                        (scope == fill_scope::every_cell || !cell.is_empty());
                     if (takes) {
-                        cell = scope == fill_scope::solid_only ? matter{value.color, cell.made_of} : value;
+                        cell = scope == fill_scope::solid_only ?
+                            matter{value.color, cell.made_of} :
+                            value;
                     }
 
-                    if (!cell.is_empty()) {
-                        writer.set(at, cell);
-                    }
+                    writer.set(at, cell);
+                    writer.set_state(
+                        at, cell == source.get_matter(at) ? source.get_state(at) : voxel_state{}
+                    );
                 }
             }
         }
@@ -352,13 +422,16 @@ auto paste_origin(
 }
 
 auto pasted(
-    const model& target, const voxel_clip& clip, vec3i origin, paste_mode mode,
+    const model& target,
+    const voxel_clip& clip,
+    vec3i origin,
+    paste_mode mode,
     model_registry& registry
 ) -> std::shared_ptr<model> {
     const auto target_size = target.size();
     const auto target_box  = voxel_bounds{
-        .min = vec3i{0, 0, 0},
-        .max = vec3i{target_size.x - 1, target_size.y - 1, target_size.z - 1},
+         .min = vec3i{0, 0, 0},
+         .max = vec3i{target_size.x - 1, target_size.y - 1, target_size.z - 1},
     };
     const auto clip_box = voxel_bounds{
         .min = origin,
@@ -367,8 +440,9 @@ auto pasted(
         },
     };
 
-    auto grown = target_box;
-    if (const auto solid = occupied_bounds(clip)) {
+    auto grown       = target_box;
+    const auto solid = occupied_bounds(clip);
+    if (solid) {
         for (std::size_t i = 0; i < 3; ++i) {
             grown.min[i] = std::min(grown.min[i], origin[i] + solid->min[i]);
             grown.max[i] = std::max(grown.max[i], origin[i] + solid->max[i]);
@@ -376,7 +450,7 @@ auto pasted(
     }
 
     const auto new_size = grown.size();
-    auto result         = registry.create_unnamed(new_size);
+    auto result         = make_edit_result(registry, new_size, target.world_units_per_voxel());
 
     {
         model_writer writer{*result};
@@ -385,28 +459,32 @@ auto pasted(
         for (at.x = 0; at.x < new_size.x; ++at.x) {
             for (at.y = 0; at.y < new_size.y; ++at.y) {
                 for (at.z = 0; at.z < new_size.z; ++at.z) {
-                    const auto in_target = vec3i{
-                        at.x + grown.min.x, at.y + grown.min.y, at.z + grown.min.z
-                    };
+                    const auto in_target =
+                        vec3i{at.x + grown.min.x, at.y + grown.min.y, at.z + grown.min.z};
 
                     matter value;
+                    voxel_state state;
                     bool taken = false;
 
                     if (!clip.empty() && contains(clip_box, in_target)) {
-                        value = clip.at(vec3i{
-                            in_target.x - origin.x, in_target.y - origin.y,
-                            in_target.z - origin.z
-                        });
+                        const vec3i from{
+                            in_target.x - origin.x, in_target.y - origin.y, in_target.z - origin.z
+                        };
+                        value = clip.at(from);
+                        state = clip.state_at(from);
                         taken = mode == paste_mode::replace || !value.is_empty();
                     }
 
                     if (!taken && contains(target_box, in_target)) {
                         value = target.get_matter(in_target);
+                        state = target.get_state(in_target);
+                    } else if (!taken) {
+                        value = {};
+                        state = {};
                     }
 
-                    if (!value.is_empty()) {
-                        writer.set(at, value);
-                    }
+                    writer.set(at, value);
+                    writer.set_state(at, state);
                 }
             }
         }
@@ -428,6 +506,8 @@ auto reoriented(
     const auto shrink        = to_float(source.size) - to_float(result.size);
     result.corner_from_pivot = source.corner_from_pivot + shrink * 0.5F;
     result.voxels.resize(source.voxels.size());
+    result.states.resize(source.voxels.size());
+    result.world_units_per_voxel = source.world_units_per_voxel;
 
     vec3i at;
     for (at.x = 0; at.x < result.size.x; ++at.x) {
@@ -435,6 +515,8 @@ auto reoriented(
             for (at.z = 0; at.z < result.size.z; ++at.z) {
                 result.voxels[result.index_of(at)] =
                     source.at(source_position(at, source.size, how));
+                result.states[result.index_of(at)] =
+                    source.state_at(source_position(at, source.size, how));
             }
         }
     }
@@ -446,14 +528,14 @@ auto contains(
     vec3i size, vec3i position
 ) -> bool {
     return position.x >= 0 && position.x < size.x && position.y >= 0 && position.y < size.y &&
-           position.z >= 0 && position.z < size.z;
+        position.z >= 0 && position.z < size.z;
 }
 
 auto edited(
     const model& source, std::span<const voxel_edit> edits, model_registry& registry
 ) -> std::shared_ptr<model> {
     const auto size = source.size();
-    auto result     = registry.create_unnamed(size);
+    auto result     = make_edit_result(registry, size, source.world_units_per_voxel());
 
     {
         model_writer writer{*result};
@@ -463,9 +545,8 @@ auto edited(
             for (at.y = 0; at.y < size.y; ++at.y) {
                 for (at.z = 0; at.z < size.z; ++at.z) {
                     const auto cell = source.get_matter(at);
-                    if (!cell.is_empty()) {
-                        writer.set(at, cell);
-                    }
+                    writer.set(at, cell);
+                    writer.set_state(at, source.get_state(at));
                 }
             }
         }
@@ -495,7 +576,7 @@ auto resized(
         return nullptr;
     }
 
-    auto result = registry.create_unnamed(size);
+    auto result = make_edit_result(registry, size, source.world_units_per_voxel());
 
     {
         model_writer writer{*result};
@@ -511,10 +592,8 @@ auto resized(
                         continue;
                     }
 
-                    const auto cell = source.get_matter(from);
-                    if (!cell.is_empty()) {
-                        writer.set(at, cell);
-                    }
+                    writer.set(at, source.get_matter(from));
+                    writer.set_state(at, source.get_state(from));
                 }
             }
         }

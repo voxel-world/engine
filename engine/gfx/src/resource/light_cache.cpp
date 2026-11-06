@@ -575,8 +575,8 @@ auto light_cache::touch_sources_at_(vec3i voxel) -> void {
 auto light_cache::rescan_sources_(const ecs::world_grid& grid, vec3i chunk) -> void {
     found_.clear();
     if (const ecs::chunk* placed = grid.find_chunk(chunk);
-        placed != nullptr && placed->get_model() != nullptr) {
-        placed->get_model()->collect_emitters(emission_, found_);
+        placed != nullptr && placed->get_model().valid()) {
+        placed->get_model().read().collect_emitters(emission_, found_);
     }
     std::ranges::stable_sort(found_, {}, page_key_of);
 
@@ -622,7 +622,7 @@ auto light_cache::note_sources_(
             change.voxel.y - (change.chunk.y * chunk_voxels),
             change.voxel.z - (change.chunk.z * chunk_voxels)
         };
-        if (emission_[placed->get_model()->get_material(local).value] == 0) {
+        if (emission_[placed->get_model().read().get_material(local).value] == 0) {
             return;
         }
     }

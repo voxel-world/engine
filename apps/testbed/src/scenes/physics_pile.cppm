@@ -24,9 +24,7 @@ public:
 
     auto tick(float32 delta_time) -> void override;
 
-    [[nodiscard]] auto default_camera() const -> camera_hint override {
-        return {.offset = {0.0f, 110.0f, 300.0f}, .pitch = -20.0f, .yaw = 180.0f};
-    }
+    [[nodiscard]] auto default_camera() const -> camera_hint override;
 
     [[nodiscard]] auto is_ready() const -> bool override;
 
@@ -34,6 +32,8 @@ public:
     auto ui() -> void override;
 
 private:
+    std::optional<camera_hint> framing_;
+
     struct thing_shape final {
         std::string_view model;
         vec3i size;
@@ -83,7 +83,7 @@ private:
     uint32 walkers_asked_   = 10;
     bool standing_          = false;
 
-    std::array<std::shared_ptr<asset::model>, shapes.size()> models_{};
+    std::array<asset::model_resource, shapes.size()> models_{};
     std::vector<std::vector<ecs::entity>> things_;
     std::vector<walker> walkers_;
     std::vector<float32> grounds_;

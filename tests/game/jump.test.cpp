@@ -141,7 +141,7 @@ TEST_CASE("a jump is taken just after walking off the ground, not later", "[game
 
     const uint32 before = g.jumps();
     g.lift(drop_height);
-    g.tick();
+    g.next_tick();
     REQUIRE_FALSE(g.grounded());
 
     g.press_jump();
@@ -1109,19 +1109,17 @@ TEST_CASE("between physics steps a running body is shown moving, though it stand
     mapper.key(keys::W, true);
     g.run_for(0.5F);
 
-    const auto& placed = g.world.get<ecs::transform_component>(g.player);
-
     int32 frames_the_body_stood  = 0;
     int32 frames_the_shown_stood = 0;
     float32 longest_shown_stride = 0.0F;
     float32 farthest_behind      = 0.0F;
 
-    vec3f body_before  = placed.get_position();
+    vec3f body_before  = g.world.get<ecs::transform_component>(g.player).get_position();
     vec3f shown_before = ecs::shown_position_of(g.world, g.player);
     for (int32 frame = 0; frame < 240; ++frame) {
         g.tick();
 
-        const vec3f body  = placed.get_position();
+        const vec3f body  = g.world.get<ecs::transform_component>(g.player).get_position();
         const vec3f shown = ecs::shown_position_of(g.world, g.player);
 
         frames_the_body_stood  += body == body_before ? 1 : 0;

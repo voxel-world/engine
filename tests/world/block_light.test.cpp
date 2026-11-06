@@ -44,7 +44,7 @@ public:
         for (std::size_t i = 0; i < models_.size(); ++i) {
             REQUIRE(models_[i]->build_x_rows(occupancy_[i]));
             occ_.push_back(&occupancy_[i]);
-            emitters_.push_back(models_[i].get());
+            emitters_.push_back(models_[i]->read_view());
         }
 
         ecs::light_column::neighbourhood around{};
@@ -61,7 +61,7 @@ private:
     std::vector<std::unique_ptr<asset::model>> models_;
     std::vector<asset::chunk_occupancy> occupancy_;
     std::vector<const asset::chunk_occupancy*> occ_;
-    std::vector<const asset::model*> emitters_;
+    std::vector<asset::content_read_view> emitters_;
 };
 
 }  // namespace

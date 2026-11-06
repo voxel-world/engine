@@ -34,7 +34,8 @@ auto require_grid_publication(
 }  // namespace
 
 TEST_CASE(
-    "grid chunk binds its volume and shared model explicitly", "[world][world_grid_component]"
+    "grid chunk binds its private volume and managed owner explicitly",
+    "[world][world_grid_component]"
 ) {
     world w;
     world_grid grid{w};
@@ -46,8 +47,12 @@ TEST_CASE(
     REQUIRE(placed != nullptr);
     const entity ent = placed->get_entity();
     REQUIRE(ent.is_valid());
-    REQUIRE(w.get<world_grid_component>(ent).volume == volume);
-    REQUIRE(w.get<model_component>(ent).model == volume->shared_voxels());
+    REQUIRE(w.get<world_grid_component>(ent).volume == placed->get_volume());
+    REQUIRE(placed->get_volume() != volume);
+    REQUIRE(w.get<model_component>(ent).resource == placed->get_model());
+    REQUIRE(placed->get_model().managed());
+    REQUIRE(placed->get_model().reference().kind == asset::model_kind::dynamic_instance);
+    REQUIRE_FALSE(placed->get_model() == volume->voxel_resource());
     w.step();
     REQUIRE(w.get<model_bounds_component>(ent).valid);
 }
@@ -68,14 +73,14 @@ TEST_CASE(
     const entity ent = make_model(w);
     w.step();
     w.clear_changed();
-    const auto model    = w.get<model_component>(ent).model;
-    const auto identity = model->get_identity();
+    const auto model    = w.get<model_component>(ent).resource;
+    const auto identity = model.identity();
     const auto first    = std::make_shared<asset::chunk_volume>(model);
     const auto second   = std::make_shared<asset::chunk_volume>(model);
 
     w.modify(ent).with(world_grid_component{first});
     require_grid_publication(w, ent);
-    REQUIRE(w.get<model_component>(ent).model == model);
+    REQUIRE(w.get<model_component>(ent).resource == model);
     REQUIRE(w.get<model_component>(ent).get_identity() == identity);
 
     w.edit<world_grid_component>(ent).volume = second;
@@ -86,12 +91,12 @@ TEST_CASE(
     w.edit<world_grid_component>(ent).volume.reset();
     require_grid_publication(w, ent);
     REQUIRE_FALSE(w.get<world_grid_component>(ent).volume);
-    REQUIRE(w.get<model_component>(ent).model == model);
+    REQUIRE(w.get<model_component>(ent).resource == model);
 
     w.modify(ent).without<world_grid_component>();
     require_grid_publication(w, ent);
     REQUIRE_FALSE(w.has<world_grid_component>(ent));
-    REQUIRE(w.get<model_component>(ent).model == model);
+    REQUIRE(w.get<model_component>(ent).resource == model);
 }
 
 TEST_CASE(
@@ -99,19 +104,19 @@ TEST_CASE(
 ) {
     world w;
     const entity ent    = make_model(w);
-    const auto original = w.get<model_component>(ent).model;
+    const auto original = w.get<model_component>(ent).resource;
     auto other          = w.resource<asset::model_registry>().create_unnamed(8, 8, 8);
     const auto volume   = std::make_shared<asset::chunk_volume>(other);
     w.modify(ent).with(world_grid_component{volume});
     w.system<model_system>().refresh_bounds();
-    REQUIRE(w.get<model_component>(ent).model == original);
+    REQUIRE(w.get<model_component>(ent).resource == original);
     REQUIRE(w.get<world_grid_component>(ent).volume == volume);
 
     w.modify(ent).without<world_grid_component>();
     w.edit<model_component>(ent).set_model(other);
     w.system<model_system>().refresh_bounds();
     REQUIRE_FALSE(w.has<world_grid_component>(ent));
-    REQUIRE(w.get<model_component>(ent).model == other);
+    REQUIRE(w.get<model_component>(ent).resource == asset::legacy_model_resource(other));
 }
 
 TEST_CASE(
@@ -125,8 +130,8 @@ TEST_CASE(
     w.step();
     REQUIRE_FALSE(w.has<model_component>(ent));
     w.modify(ent).with<model_component>();
-    w.edit<model_component>(ent).set_model(volume->shared_voxels());
+    w.edit<model_component>(ent).set_model(volume->voxel_resource());
     w.system<model_system>().refresh_bounds();
-    REQUIRE(w.get<model_component>(ent).model == volume->shared_voxels());
+    REQUIRE(w.get<model_component>(ent).resource == volume->voxel_resource());
     REQUIRE(w.get<model_bounds_component>(ent).valid);
 }

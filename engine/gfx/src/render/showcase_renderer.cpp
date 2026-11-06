@@ -445,14 +445,14 @@ auto showcase_renderer::reserve_indices_(
 }
 
 auto showcase_renderer::mesh_of_(
-    const vw::asset::model& voxels
+    const vw::asset::model_resource& voxels
 ) -> stored_mesh {
-    const uint64 key = mesh_key_of(voxels.get_identity());
+    const uint64 key = mesh_key_of(voxels.identity());
     if (const auto known = meshes_.find(key); known != meshes_.end()) {
         return known->second;
     }
 
-    const mesh made = greedy_mesh_generator::generate_mesh_data(meshing_, mesh_source{.voxels = voxels});
+    const mesh made = greedy_mesh_generator::generate_mesh_data(meshing_, mesh_source{.voxels = voxels.read()});
     const stored_mesh placed{
         .first_quad = static_cast<uint32>(stored_quads_.size()),
         .quad_count = static_cast<uint32>(made.quads.size()),
@@ -475,9 +475,12 @@ auto showcase_renderer::mesh_of_(
 }
 
 auto showcase_renderer::submit(
-    const vw::asset::model& voxels, const mat4f& placement, const mat4f& facing, vec2f cell_low,
+    const vw::asset::model_resource& voxels, const mat4f& placement, const mat4f& facing, vec2f cell_low,
     vec2f cell_high
 ) -> void {
+    if (!voxels) {
+        return;
+    }
     const stored_mesh shown = mesh_of_(voxels);
     if (shown.quad_count == 0) {
         return;

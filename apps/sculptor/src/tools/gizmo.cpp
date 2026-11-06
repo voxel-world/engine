@@ -440,7 +440,7 @@ auto gizmo::on_mouse_press(
     start_transform_ = world.get<ecs::transform_component>(ent);
 
     if (target_ == gizmo_target::pivot && world.has<ecs::model_component>(ent)) {
-        start_pivot_ = world.get<ecs::model_component>(ent).get_pivot();
+        start_pivot_ = world.system<ecs::model_system>().read(ent).pivot();
     }
 
     if (target_ == gizmo_target::fragment) {
@@ -494,8 +494,10 @@ auto gizmo::on_mouse_release() -> void {
     const auto ent = state_->scene.name_to_entity[name];
 
     if (target_ == gizmo_target::pivot) {
-        const auto final_pivot = world.get<ecs::model_component>(ent).get_pivot();
-        world.edit<ecs::model_component>(ent).set_pivot(start_pivot_);
+        const auto final_pivot = world.system<ecs::model_system>().read(ent).pivot();
+        static_cast<void>(world.system<ecs::model_system>().edit(ent, [&](auto& edit) {
+            edit.set_pivot(start_pivot_);
+        }));
 
         op_manager_->execute(
             std::make_unique<set_pivot_operation>(
@@ -576,7 +578,9 @@ auto gizmo::apply_pivot_(
         return;
     }
 
-    engine_->get_world().edit<ecs::model_component>(ent).set_pivot(start_pivot_ + *delta);
+    static_cast<void>(engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& edit) {
+        edit.set_pivot(start_pivot_ + *delta);
+    }));
 }
 
 auto gizmo::apply_fragment_(

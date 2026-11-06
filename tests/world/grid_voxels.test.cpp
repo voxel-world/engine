@@ -16,7 +16,9 @@ namespace {
 
 constexpr int32 side = 64;
 
-auto ground_chunk(world& w) -> std::shared_ptr<asset::chunk_volume> {
+auto ground_chunk(
+    world& w
+) -> std::shared_ptr<asset::chunk_volume> {
     auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
@@ -28,8 +30,88 @@ auto ground_chunk(world& w) -> std::shared_ptr<asset::chunk_volume> {
 
 }  // namespace
 
+TEST_CASE(
+    "world reads distinguish an absent column from known air without a model",
+    "[world][grid][physics]"
+) {
+    world w;
+    world_grid grid{w};
+    const world_read_context context{grid};
+    const grid_voxels field{grid};
+    const vec3i coord{-2, 5, 3};
+    const vec3i cell = coord * side;
+    const physics::cell_box region{.low = cell, .high = cell};
+    std::array<uint8, 1> occupied{};
+    CHECK(context.read(coord).kind == world_chunk_kind::unknown);
+    CHECK_FALSE(field.read(region, occupied));
+    CHECK(field.cube_at(cell).kind != physics::cell_kind::open);
+    const uint64 before = field.revision();
+
+    grid.register_column({coord.x, coord.z}, {});
+
+    CHECK(grid.chunk_count() == 0);
+    CHECK(context.read(coord).kind == world_chunk_kind::air);
+    CHECK(context.read(coord).held == nullptr);
+    CHECK_FALSE(context.read(coord).voxels.valid());
+    REQUIRE(field.read(region, occupied));
+    CHECK(occupied[0] == 0);
+    CHECK(field.cube_at(cell).kind == physics::cell_kind::open);
+    CHECK(field.changed_since(before, region));
+    const uint64 loaded = field.revision();
+
+    grid.unload_column({coord.x, coord.z});
+
+    CHECK(context.read(coord).kind == world_chunk_kind::unknown);
+    CHECK_FALSE(field.read(region, occupied));
+    CHECK(field.cube_at(cell).kind != physics::cell_kind::open);
+    CHECK(field.changed_since(loaded, region));
+    const uint64 unloaded = field.revision();
+    grid.register_column({coord.x + 1, coord.z}, {});
+    grid.unload_column({coord.x + 1, coord.z});
+    CHECK_FALSE(field.changed_since(unloaded, region));
+}
+
+TEST_CASE(
+    "retained world readers see committed roots and same coordinate chunk reuse",
+    "[world][grid][physics]"
+) {
+    world w;
+    world_grid grid{w};
+    static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
+    grid.register_column({0, 0}, {0});
+    const world_read_context context{grid};
+    const grid_voxels field{grid};
+    const vec3i cell{3, 4, 5};
+    const vec3i at = cell * grid.world_units_per_voxel();
+    REQUIRE(context.read({0, 0, 0}).kind == world_chunk_kind::data);
+    CHECK_FALSE(field.solid_at(cell));
+
+    grid.set_voxel(at, voxels::gray[8]);
+
+    CHECK(field.solid_at(cell));
+    CHECK(field.probe(cell).solid);
+    CHECK(context.read({0, 0, 0}).voxels.get_voxel(cell) == voxels::gray[8]);
+    const uint64 occupied_revision = field.revision();
+    grid.set_state(at, voxel_state{9});
+    CHECK(field.revision() == occupied_revision);
+    CHECK(context.read({0, 0, 0}).voxels.get_state(cell) == voxel_state{9});
+
+    grid.unload_column({0, 0});
+
+    CHECK_FALSE(field.solid_at(cell));
+    CHECK(context.read({0, 0, 0}).kind == world_chunk_kind::unknown);
+    static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
+    grid.register_column({0, 0}, {0});
+    CHECK_FALSE(field.solid_at(cell));
+    CHECK_FALSE(field.probe(cell).solid);
+    CHECK(context.read({0, 0, 0}).voxels.get_voxel(cell).is_empty());
+    CHECK(field.solid_at({3, 0, 5}));
+}
+
 // см. docs/architecture/physics.md#физика
-TEST_CASE("physics reads the grid's voxels as the grid holds them", "[world][physics]") {
+TEST_CASE(
+    "physics reads the grid's voxels as the grid holds them", "[world][physics]"
+) {
     world w;
     world_grid grid{w};
     static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
@@ -48,7 +130,10 @@ TEST_CASE("physics reads the grid's voxels as the grid holds them", "[world][phy
         for (int32 z = 0; z <= 4; ++z) {
             for (int32 x = side - 2; x <= side + 1; ++x) {
                 INFO(x << " " << y << " " << z);
-                CHECK(block.is_solid({x, y, z}) == !grid.get_voxel({x * units, y * units, z * units}).is_empty());
+                CHECK(
+                    block.is_solid({x, y, z}) ==
+                    !grid.get_voxel({x * units, y * units, z * units}).is_empty()
+                );
                 CHECK(field.solid_at({x, y, z}) == block.is_solid({x, y, z}));
             }
         }
@@ -62,7 +147,9 @@ TEST_CASE("physics reads the grid's voxels as the grid holds them", "[world][phy
 }
 
 // см. docs/architecture/physics.md#физика
-TEST_CASE("the grid tells physics whether cells near a body changed since a revision", "[world][physics]") {
+TEST_CASE(
+    "the grid tells physics whether cells near a body changed since a revision", "[world][physics]"
+) {
     world w;
     world_grid grid{w};
     static_cast<void>(grid.place_chunk({0, 0, 0}, ground_chunk(w)));
@@ -83,7 +170,10 @@ TEST_CASE("the grid tells physics whether cells near a body changed since a revi
 
     const uint64 before_load = field.revision();
     static_cast<void>(grid.place_chunk({0, 3, 0}, ground_chunk(w)));
-    CHECK(field.changed_since(before_load, near));
+    CHECK_FALSE(field.changed_since(before_load, near));
+    CHECK(
+        field.changed_since(before_load, {.low = {2, 3 * side, 2}, .high = {6, (3 * side) + 4, 6}})
+    );
     CHECK_FALSE(field.changed_since(before_load, beside));
 }
 
@@ -119,18 +209,25 @@ struct generated_land final {
         }
     }
 
-    [[nodiscard]] auto solid(const vec3i& cell) const -> bool {
+    [[nodiscard]] auto solid(
+        const vec3i& cell
+    ) const -> bool {
         const int32 units = grid.world_units_per_voxel();
         return !grid.get_voxel(cell * units).is_empty();
     }
 
-    [[nodiscard]] auto surface(int32 x, int32 z) const -> int32 {
+    [[nodiscard]] auto surface(
+        int32 x, int32 z
+    ) const -> int32 {
         return grid.get_surface_voxel_y(x, z).value_or(0);
     }
 };
 
 struct cell_by_cell final : physics::voxel_field {
-    explicit cell_by_cell(const grid_voxels& field) : inner{&field} {}
+    explicit cell_by_cell(
+        const grid_voxels& field
+    )
+        : inner{&field} {}
 
     const grid_voxels* inner;
 
@@ -138,7 +235,9 @@ struct cell_by_cell final : physics::voxel_field {
         return inner->cell_units();
     }
 
-    [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override {
+    [[nodiscard]] auto read(
+        const physics::cell_box& region, std::span<uint8> solid
+    ) const -> bool override {
         return inner->read(region, solid);
     }
 };
@@ -146,7 +245,10 @@ struct cell_by_cell final : physics::voxel_field {
 }  // namespace
 
 // см. docs/architecture/physics.md#физика
-TEST_CASE("a block read page by page holds what the grid holds, across chunk and page seams", "[world][physics]") {
+TEST_CASE(
+    "a block read page by page holds what the grid holds, across chunk and page seams",
+    "[world][physics]"
+) {
     const generated_land land;
     const grid_voxels field{land.grid};
     std::mt19937 dice{3U};
@@ -157,7 +259,9 @@ TEST_CASE("a block read page by page holds what the grid holds, across chunk and
         const int32 x = across(dice);
         const int32 z = across(dice);
         const int32 y = land.surface(x, z) - 6;
-        const physics::cell_box region{.low = {x, y, z}, .high = {x + span(dice), y + span(dice), z + span(dice)}};
+        const physics::cell_box region{
+            .low = {x, y, z}, .high = {x + span(dice), y + span(dice), z + span(dice)}
+        };
         if (region.high.x >= 64 || region.high.z >= 64) {
             continue;
         }
@@ -176,7 +280,9 @@ TEST_CASE("a block read page by page holds what the grid holds, across chunk and
 }
 
 // см. docs/architecture/physics.md#физика
-TEST_CASE("an open cube the grid reports holds no solid cell", "[world][physics]") {
+TEST_CASE(
+    "an open cube the grid reports holds no solid cell", "[world][physics]"
+) {
     const generated_land land;
     const grid_voxels field{land.grid};
     std::mt19937 dice{5U};
@@ -199,7 +305,10 @@ TEST_CASE("an open cube the grid reports holds no solid cell", "[world][physics]
             for (int32 cz = low.z; cz < low.z + cube.side; cz += cube.side == 64 ? 5 : 1) {
                 for (int32 cx = low.x; cx < low.x + cube.side; ++cx) {
                     if (land.solid({cx, cy, cz})) {
-                        FAIL("cube of " << cube.side << " at " << low.x << " " << low.y << " " << low.z);
+                        FAIL(
+                            "cube of "
+                            << cube.side << " at " << low.x << " " << low.y << " " << low.z
+                        );
                     }
                 }
             }
@@ -210,7 +319,9 @@ TEST_CASE("an open cube the grid reports holds no solid cell", "[world][physics]
 }
 
 // см. docs/architecture/physics.md#физика
-TEST_CASE("a ray leaping over open cubes meets what a ray going cell by cell meets", "[world][physics]") {
+TEST_CASE(
+    "a ray leaping over open cubes meets what a ray going cell by cell meets", "[world][physics]"
+) {
     const generated_land land;
     const grid_voxels field{land.grid};
     const cell_by_cell plain{field};
@@ -221,13 +332,14 @@ TEST_CASE("a ray leaping over open cubes meets what a ray going cell by cell mee
     std::uniform_real_distribution<float32> unit{0.0f, 1.0f};
     uint32 hits = 0;
     for (int32 round = 0; round < 3000; ++round) {
-        const float32 x = across(dice);
-        const float32 z = across(dice);
-        const auto ground =
-            static_cast<float32>(land.surface(static_cast<int32>(std::floor(x / units)), static_cast<int32>(std::floor(z / units))));
+        const float32 x   = across(dice);
+        const float32 z   = across(dice);
+        const auto ground = static_cast<float32>(land.surface(
+            static_cast<int32>(std::floor(x / units)), static_cast<int32>(std::floor(z / units))
+        ));
         const vec3f from{x, (ground + 1.0f + 90.0f * unit(dice)) * units, z};
         const vec3f way{unit(dice) - 0.5f, unit(dice) - 0.8f, unit(dice) - 0.5f};
-        const vec3f to = from + math::normalize(way) * (units * (2.0f + 120.0f * unit(dice)));
+        const vec3f to     = from + math::normalize(way) * (units * (2.0f + 120.0f * unit(dice)));
         const auto leaping = bodies.cast_ray(&field, from, to, 0);
         const auto walking = bodies.cast_ray(&plain, from, to, 0);
         INFO("round " << round);
@@ -244,7 +356,9 @@ TEST_CASE("a ray leaping over open cubes meets what a ray going cell by cell mee
 }
 
 // см. docs/architecture/particles.md#система-воксельных-частиц
-TEST_CASE("a probe names an open cube only where no voxel and no fixture lies", "[world][physics]") {
+TEST_CASE(
+    "a probe names an open cube only where no voxel and no fixture lies", "[world][physics]"
+) {
     generated_land land;
     const grid_voxels field{land.grid};
     std::mt19937 dice{7U};
@@ -270,7 +384,9 @@ TEST_CASE("a probe names an open cube only where no voxel and no fixture lies", 
             for (int32 cz = low.z; cz < low.z + reach; cz += reach == 64 ? 5 : 1) {
                 for (int32 cx = low.x; cx < low.x + reach; ++cx) {
                     if (land.solid({cx, cy, cz})) {
-                        FAIL("cube of " << reach << " at " << low.x << " " << low.y << " " << low.z);
+                        FAIL(
+                            "cube of " << reach << " at " << low.x << " " << low.y << " " << low.z
+                        );
                     }
                 }
             }
@@ -286,9 +402,32 @@ TEST_CASE("a probe names an open cube only where no voxel and no fixture lies", 
     }
     chunk* holder = land.grid.get_chunk({0, sky.y >> 6, 0});
     REQUIRE(holder != nullptr);
-    holder->cover({sky.x & 63, sky.y & 63, sky.z & 63}, land.w.create().get_entity());
+    const float32 units = field.cell_units();
+    const int32 floor   = land.surface(sky.x, sky.z) + 1;
+    const float32 tall  = static_cast<float32>(sky.y - floor + 1) * units;
+    const entity owner  = land.w.create().with<transform_component>().get_entity();
+    land.w.edit<transform_component>(owner).set_position({
+        (static_cast<float32>(sky.x) + 0.5F) * units,
+        static_cast<float32>(floor) * units,
+        (static_cast<float32>(sky.z) + 0.5F) * units,
+    });
+    land.w.modify(owner)
+        .with(
+            collider_component{{
+                collider_box{
+                    .name     = "body",
+                    .position = {0.0F, tall * 0.5F, 0.0F},
+                    .size     = {units * 0.5F, tall, units * 0.5F},
+                    .layers   = spatial_layer::solid
+                },
+            }}
+        )
+        .with<fixture_component>();
+    REQUIRE(land.grid.seat_fixture(owner));
     const grid_voxels after{land.grid};
     CHECK(after.probe(sky).fixture);
+    CHECK_FALSE(after.probe(sky).solid);
     CHECK(after.probe(sky).open_side == 0);
-    CHECK(after.probe(sky + vec3i{1, 0, 0}).open_side == 0);
+    CHECK_FALSE(after.probe(sky + vec3i{1, 0, 0}).fixture);
+    CHECK(after.probe(sky + vec3i{1, 0, 0}).open_side == 1);
 }

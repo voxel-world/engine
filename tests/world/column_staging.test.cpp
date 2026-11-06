@@ -19,13 +19,16 @@ auto shallow_params() -> perlin_terrain_generator::params {
     p.world_bottom_y = -192;
     p.island         = false;
     hills_biome hills{};
-    p.biomes         = {hills};
+    p.biomes = {hills};
     return p;
 }
 
 class settled_grid {
 public:
-    settled_grid(world& w, job_system& jobs) : world_{&w}, jobs_{&jobs} {
+    settled_grid(
+        world& w, job_system& jobs
+    )
+        : world_{&w}, jobs_{&jobs} {
         install(shallow_params());
 
         viewer_ = w.create().with<transform_component>().with<world_view_component>().get_entity();
@@ -34,7 +37,9 @@ public:
         settle();
     }
 
-    auto install(const perlin_terrain_generator::params& params) -> void {
+    auto install(
+        const perlin_terrain_generator::params& params
+    ) -> void {
         auto& models = world_->resource<asset::model_registry>();
         auto& gs     = world_->system<world_grid_system>();
 
@@ -61,7 +66,7 @@ public:
 
             const auto& stats  = gs.get_stats();
             const bool waiting = stats.pending_count > 0 || stats.ready_count > 0;
-            quiet = (waiting || placed_this_frame_ > 0) ? 0 : quiet + 1;
+            quiet              = (waiting || placed_this_frame_ > 0) ? 0 : quiet + 1;
 
             if (waiting && placed_this_frame_ == 0) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -73,13 +78,27 @@ public:
         return *world_->system<world_grid_system>().grid();
     }
 
+    auto move_to(
+        vec3i column
+    ) -> void {
+        world_->edit<transform_component>(viewer_).set_position(
+            vec3f{
+                static_cast<float32>(column.x * chunk::size * 8),
+                0.0F,
+                static_cast<float32>(column.z * chunk::size * 8)
+            }
+        );
+        world_->registry().request_change<world_view_component>(viewer_);
+        settle();
+    }
+
     [[nodiscard]] auto reissued() const -> std::size_t {
         std::size_t count = 0;
 
         world_->system<world_grid_system>().grid()->for_each_chunk(
             [&](vec3i coord, const chunk& c) {
                 const auto it = first_seen_.find(coord);
-                if (it != first_seen_.end() && !(it->second == c.get_model()->get_identity())) {
+                if (it != first_seen_.end() && !(it->second == c.get_model().identity())) {
                     ++count;
                 }
             }
@@ -93,7 +112,7 @@ public:
     }
 
 private:
-    static constexpr int32 max_frames  = 4000;
+    static constexpr int32 max_frames   = 4000;
     static constexpr int32 quiet_frames = 120;
 
     auto observe_() -> void {
@@ -101,7 +120,7 @@ private:
 
         world_->system<world_grid_system>().grid()->for_each_chunk(
             [&](vec3i coord, const chunk& c) {
-                if (first_seen_.try_emplace(coord, c.get_model()->get_identity()).second) {
+                if (first_seen_.try_emplace(coord, c.get_model().identity()).second) {
                     ++placed_this_frame_;
                 }
             }
@@ -117,7 +136,9 @@ private:
 
 }  // namespace
 
-TEST_CASE("a placed chunk is never reissued", "[world][grid]") {
+TEST_CASE(
+    "a placed chunk is never reissued", "[world][grid]"
+) {
     job_system jobs;
     world w;
     const settled_grid settled{w, jobs};
@@ -127,7 +148,92 @@ TEST_CASE("a placed chunk is never reissued", "[world][grid]") {
     REQUIRE(settled.reissued() == 0);
 }
 
-TEST_CASE("a new generator fills the view without the viewer moving", "[world][grid]") {
+TEST_CASE(
+    "terrain demotion keeps a private leased root through return and shutdown", "[world][grid]"
+) {
+    job_system jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    auto& gs          = w.system<world_grid_system>();
+    auto& models      = w.system<model_system>();
+    auto& grid        = *gs.grid();
+    const auto levels = grid.column_levels({0, 0});
+    REQUIRE_FALSE(levels.empty());
+    const vec3i coord{0, levels.back(), 0};
+    const vec3i local{8, 30, 8};
+    const vec3i position = grid.chunk_to_world_coord(coord) + local * grid.world_units_per_voxel();
+    grid.set_voxel(position, voxels::gray[8]);
+    grid.set_state(position, voxel_state{9});
+    auto* placed = grid.get_chunk(coord);
+    REQUIRE(placed != nullptr);
+    const vec3i support          = coord * chunk::size + local;
+    const vec3i occupied         = support + vec3i{0, 1, 0};
+    const vec3i removed_support  = support + vec3i{1, 0, 0};
+    const vec3i removed_occupied = removed_support + vec3i{0, 1, 0};
+    grid.set_voxel(occupied * grid.world_units_per_voxel(), voxels::air);
+    grid.set_voxel(removed_support * grid.world_units_per_voxel(), voxels::gray[8]);
+    grid.set_voxel(removed_occupied * grid.world_units_per_voxel(), voxels::air);
+    REQUIRE(grid.plant_cover(occupied, 3));
+    REQUIRE(grid.plant_cover(occupied, 5));
+    REQUIRE(grid.plant_cover(removed_occupied, 2));
+    grid.clear_cell(removed_occupied);
+    REQUIRE(grid.cover_at(occupied) == 5);
+    REQUIRE(grid.cover_at(removed_occupied) == 0);
+    REQUIRE(placed->get_volume()->cover_payload().empty());
+    const entity previous_owner   = placed->get_entity();
+    const auto previous_resource  = placed->get_model();
+    const auto previous_bridge    = placed->get_volume();
+    const auto leases             = models.store().metrics().active_leases;
+    const auto nonterrain_handles = models.store().metrics().active_handles - grid.chunk_count();
+
+    streamed.move_to({3, 0, 0});
+
+    CHECK_FALSE(grid.has_column({0, 0}));
+    CHECK_FALSE(w.registry().alive(previous_owner));
+    CHECK_FALSE(previous_resource.valid());
+    CHECK_FALSE(previous_bridge->read_voxels().valid());
+    CHECK(models.store().metrics().active_leases > leases);
+    CHECK(models.store().metrics().active_handles == nonterrain_handles + grid.chunk_count());
+
+    streamed.move_to({0, 0, 0});
+
+    const auto* returned = grid.find_chunk(coord);
+    REQUIRE(returned != nullptr);
+    CHECK(returned->get_volume().get() != previous_bridge.get());
+    CHECK(returned->get_entity() != previous_owner);
+    CHECK(returned->get_model().read().get_voxel(local) == voxels::gray[8]);
+    CHECK(returned->get_model().read().get_state(local) == voxel_state{9});
+    CHECK(grid.cover_at(occupied) == 5);
+    CHECK(grid.cover_at(removed_occupied) == 0);
+    CHECK(returned->get_volume()->cover_payload().empty());
+    CHECK(grid.export_cover_payload(coord).form_at(local) == 5);
+    CHECK(grid.export_cover_payload(coord).form_at(local + vec3i{1, 0, 0}) == 0);
+    CHECK(models.store().metrics().active_handles == nonterrain_handles + grid.chunk_count());
+
+    streamed.move_to({3, 0, 0});
+    REQUIRE(models.store().metrics().active_leases > leases);
+    gs.shutdown();
+    CHECK(models.store().metrics().active_leases == 0);
+    CHECK(models.store().metrics().active_handles == nonterrain_handles);
+    CHECK(models.store().metrics().live_roots == 0);
+}
+
+TEST_CASE(
+    "world teardown releases terrain leases held by demoted columns", "[world][grid]"
+) {
+    job_system jobs;
+    {
+        world w;
+        settled_grid streamed{w, jobs};
+        streamed.move_to({3, 0, 0});
+        REQUIRE(w.system<model_system>().store().metrics().active_leases > 0);
+    }
+    SUCCEED();
+}
+
+TEST_CASE(
+    "a new generator fills the view without the viewer moving", "[world][grid]"
+) {
     job_system jobs;
     world w;
     settled_grid settled{w, jobs};
@@ -142,7 +248,9 @@ TEST_CASE("a new generator fills the view without the viewer moving", "[world][g
     REQUIRE(settled.grid().has_column({0, 0}));
 }
 
-TEST_CASE("a placed chunk knows every neighbour it has", "[world][grid]") {
+TEST_CASE(
+    "a placed chunk knows every neighbour it has", "[world][grid]"
+) {
     job_system jobs;
     world w;
     const settled_grid settled{w, jobs};
@@ -168,7 +276,9 @@ TEST_CASE("a placed chunk knows every neighbour it has", "[world][grid]") {
     REQUIRE(missing == 0);
 }
 
-TEST_CASE("buried rock costs no entity", "[world][grid]") {
+TEST_CASE(
+    "buried rock costs no entity", "[world][grid]"
+) {
     job_system jobs;
     world w;
     const settled_grid settled{w, jobs};
@@ -179,11 +289,12 @@ TEST_CASE("buried rock costs no entity", "[world][grid]") {
 
     const auto seam_is_solid = [&](const chunk& neighbor, spatial::cube::face toward) -> bool {
         const spatial::cube::face facing_back = spatial::cube::opposite(toward);
-        const int32 seam                 = spatial::cube::boundary_coordinate(facing_back, s);
+        const int32 seam                      = spatial::cube::boundary_coordinate(facing_back, s);
 
         for (int32 a = 0; a < s; ++a) {
             for (int32 b = 0; b < s; ++b) {
-                const vec3i local = spatial::cube::lift_off_face_plane(facing_back, vec2i{a, b}, seam);
+                const vec3i local =
+                    spatial::cube::lift_off_face_plane(facing_back, vec2i{a, b}, seam);
 
                 if (neighbor.get_voxel(local).is_empty()) {
                     return false;
@@ -236,7 +347,9 @@ TEST_CASE("buried rock costs no entity", "[world][grid]") {
     REQUIRE(grid.drawn_chunk_count() == grid.chunk_count() - skipped);
 }
 
-TEST_CASE("a chunk with no entity still holds its voxels", "[world][grid]") {
+TEST_CASE(
+    "a chunk with no entity still holds its voxels", "[world][grid]"
+) {
     job_system jobs;
     world w;
     const settled_grid settled{w, jobs};
@@ -259,7 +372,9 @@ TEST_CASE("a chunk with no entity still holds its voxels", "[world][grid]") {
     REQUIRE(checked > 0);
 }
 
-TEST_CASE("digging a seam tells both sides", "[world][grid]") {
+TEST_CASE(
+    "digging a seam tells both sides", "[world][grid]"
+) {
     job_system jobs;
     world w;
     const settled_grid settled{w, jobs};
@@ -285,9 +400,8 @@ TEST_CASE("digging a seam tells both sides", "[world][grid]") {
 
     constexpr int32 last = chunk::size - 1;
     const vec3i local{last, 20, 30};
-    const auto scale = grid.world_units_per_voxel();
-    const auto world_pos =
-        grid.chunk_to_world_coord(*target) + (local * scale);
+    const auto scale     = grid.world_units_per_voxel();
+    const auto world_pos = grid.chunk_to_world_coord(*target) + (local * scale);
 
     grid.set_voxel(world_pos, voxels::air);
 
@@ -301,10 +415,14 @@ TEST_CASE("digging a seam tells both sides", "[world][grid]") {
         east->get_volume()->is_boundary_solid(spatial::cube::face::neg_x, 0, local.y, local.z)
     );
 
-    REQUIRE(east->get_volume()->is_boundary_solid(spatial::cube::face::neg_x, 0, local.y + 1, local.z));
+    REQUIRE(
+        east->get_volume()->is_boundary_solid(spatial::cube::face::neg_x, 0, local.y + 1, local.z)
+    );
 }
 
-TEST_CASE("the apron is generated but not placed", "[world][grid]") {
+TEST_CASE(
+    "the apron is generated but not placed", "[world][grid]"
+) {
     job_system jobs;
     world w;
     const settled_grid settled{w, jobs};
@@ -313,9 +431,10 @@ TEST_CASE("the apron is generated but not placed", "[world][grid]") {
 
     const auto& stats = w.system<world_grid_system>().get_stats();
     INFO(
-        "columns " << grid.column_count() << ", chunks " << grid.chunk_count() << ", staged "
-                   << stats.staged_count << ", active " << stats.active_count << ", pending "
-                   << stats.pending_count
+        "columns "
+        << grid.column_count() << ", chunks " << grid.chunk_count() << ", staged "
+        << stats.staged_count << ", active " << stats.active_count << ", pending "
+        << stats.pending_count
     );
 
     for (int32 x = -view_distance; x <= view_distance; ++x) {
@@ -393,7 +512,9 @@ TEST_CASE(
     REQUIRE(back == spatial::cube::faces.size());
 }
 
-TEST_CASE("open sky reaches the mesher as an air slice", "[world][grid]") {
+TEST_CASE(
+    "open sky reaches the mesher as an air slice", "[world][grid]"
+) {
     job_system jobs;
     world w;
 
@@ -425,7 +546,9 @@ TEST_CASE("open sky reaches the mesher as an air slice", "[world][grid]") {
     REQUIRE(sky_set == tops);
 }
 
-TEST_CASE("a settled world leaves no sideways hole in any chunk", "[world][grid]") {
+TEST_CASE(
+    "a settled world leaves no sideways hole in any chunk", "[world][grid]"
+) {
     job_system jobs;
     world w;
 
@@ -455,8 +578,11 @@ TEST_CASE("a settled world leaves no sideways hole in any chunk", "[world][grid]
                 const auto self_levels = grid.column_levels(vec2i{coord.x, coord.z});
                 const auto near_levels = grid.column_levels(vec2i{at.x, at.z});
                 detail += std::format(
-                    "[{},{},{} face {} self {}..{} neighbour {}..{}] ", coord.x, coord.y,
-                    coord.z, static_cast<int32>(face),
+                    "[{},{},{} face {} self {}..{} neighbour {}..{}] ",
+                    coord.x,
+                    coord.y,
+                    coord.z,
+                    static_cast<int32>(face),
                     self_levels.empty() ? 0 : self_levels.front(),
                     self_levels.empty() ? 0 : self_levels.back(),
                     near_levels.empty() ? 0 : near_levels.front(),
@@ -471,7 +597,10 @@ TEST_CASE("a settled world leaves no sideways hole in any chunk", "[world][grid]
     REQUIRE(holes == 0);
 }
 
-TEST_CASE("digging an edge of a chunk wakes the two chunks across its faces, not the diagonal one", "[world][grid]") {
+TEST_CASE(
+    "digging an edge of a chunk wakes the two chunks across its faces, not the diagonal one",
+    "[world][grid]"
+) {
     job_system jobs;
     world w;
     const settled_grid settled{w, jobs};
@@ -524,7 +653,9 @@ public:
     )
         : inner_{std::move(inner)}, stalled_{stalled}, released_{&released} {}
 
-    auto generate(terrain_context& ctx) -> void override {
+    auto generate(
+        terrain_context& ctx
+    ) -> void override {
         while (vec2i{ctx.cx, ctx.cz} == stalled_ && !released_->load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -547,7 +678,10 @@ struct release_on_exit {
 
 }  // namespace
 
-TEST_CASE("a column is placed once its four side neighbours are in, whatever the diagonal one does", "[world][grid]") {
+TEST_CASE(
+    "a column is placed once its four side neighbours are in, whatever the diagonal one does",
+    "[world][grid]"
+) {
     std::atomic<bool> released{false};
 
     job_system jobs{4};
@@ -563,7 +697,8 @@ TEST_CASE("a column is placed once its four side neighbours are in, whatever the
                 std::make_unique<perlin_terrain_generator>(
                     models.get_identity_pool(), models.get_page_pool(), shallow_params()
                 ),
-                vec2i{view_distance + 1, view_distance + 1}, released
+                vec2i{view_distance + 1, view_distance + 1},
+                released
             ),
             jobs
         )
@@ -586,7 +721,9 @@ TEST_CASE("a column is placed once its four side neighbours are in, whatever the
 }
 
 // см. docs/architecture/world.md#мировая-сетка
-TEST_CASE("an edit beside a column placed over several frames reaches its seam", "[world][grid]") {
+TEST_CASE(
+    "an edit beside a column placed over several frames reaches its seam", "[world][grid]"
+) {
     std::atomic<bool> released{false};
 
     job_system jobs{4};
@@ -605,7 +742,8 @@ TEST_CASE("an edit beside a column placed over several frames reaches its seam",
                 std::make_unique<perlin_terrain_generator>(
                     models.get_identity_pool(), models.get_page_pool(), shallow_params()
                 ),
-                late, released
+                late,
+                released
             ),
             jobs
         )
@@ -664,7 +802,9 @@ TEST_CASE("an edit beside a column placed over several frames reaches its seam",
     }
 }
 
-TEST_CASE("columns are placed from the viewer outwards", "[world][grid]") {
+TEST_CASE(
+    "columns are placed from the viewer outwards", "[world][grid]"
+) {
     constexpr int32 wide_view = 5;
 
     job_system jobs;
@@ -732,4 +872,56 @@ TEST_CASE("columns are placed from the viewer outwards", "[world][grid]") {
 
     INFO("mean squared distance, first half " << early << ", second half " << late);
     REQUIRE(early * 1.5 < late);
+}
+
+TEST_CASE(
+    "late upper terrain consumes buried world cover without replaying source payload",
+    "[world][grid]"
+) {
+    world w;
+    world_grid grid{w};
+    auto lower = w.resource<asset::model_registry>().create_unnamed(64, 64, 64);
+    lower->set_voxel(2, 63, 3, voxels::gray[8]);
+    asset::cover_layer payload;
+    REQUIRE(payload.set({2, 63, 3}, 3));
+    auto source = std::make_shared<asset::chunk_volume>(lower, payload);
+    REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
+    REQUIRE(grid.read_cover({0, 0, 0}).empty());
+    grid.register_column({0, 0}, {0});
+    REQUIRE(grid.cover_at({2, 64, 3}) == 3);
+    REQUIRE(grid.plant_cover({2, 64, 3}, 5));
+    REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
+    REQUIRE(grid.cover_at({2, 64, 3}) == 5);
+    auto upper = w.resource<asset::model_registry>().create_unnamed(64, 64, 64);
+    upper->set_voxel(2, 0, 3, voxels::gray[8]);
+    REQUIRE(grid.place_chunk({0, 1, 0}, std::make_shared<asset::chunk_volume>(upper)) != nullptr);
+    CHECK(grid.cover_at({2, 64, 3}) == 0);
+    REQUIRE(grid.cover_import_reports().size() == 1);
+    CHECK(grid.cover_import_reports().front().reason == cover_import_reason::terrain);
+    CHECK(grid.cover_import_reports().front().source_chunk == vec3i{0, 0, 0});
+    grid.register_column({0, 0}, {0, 1});
+    grid.set_voxel(vec3i{2, 64, 3} * grid.world_units_per_voxel(), voxels::air);
+    grid.register_column({0, 0}, {0, 1});
+    CHECK(grid.cover_at({2, 64, 3}) == 0);
+    CHECK(source->cover_payload().form_at({2, 63, 3}) == 3);
+    grid.for_each_chunk([&](vec3i, const chunk& held) {
+        CHECK(held.get_volume()->cover_payload().empty());
+    });
+}
+
+TEST_CASE(
+    "unloading an unregistered cover payload prevents a later import", "[world][grid]"
+) {
+    world w;
+    world_grid grid{w};
+    auto model = w.resource<asset::model_registry>().create_unnamed(64, 64, 64);
+    model->set_voxel(2, 1, 3, voxels::gray[8]);
+    asset::cover_layer payload;
+    REQUIRE(payload.set({2, 1, 3}, 3));
+    auto source = std::make_shared<asset::chunk_volume>(model, payload);
+    REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
+    grid.unload_column({0, 0});
+    grid.register_column({0, 0}, {0});
+    CHECK(grid.cover_at({2, 2, 3}) == 0);
+    CHECK(source->cover_payload().form_at({2, 1, 3}) == 3);
 }

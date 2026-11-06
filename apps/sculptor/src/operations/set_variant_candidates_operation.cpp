@@ -12,19 +12,19 @@ import vw.gfx;
 namespace vw::sculptor {
 
 set_variant_candidates_operation::set_variant_candidates_operation(
-    engine_type& eng, app_state& st, asset::model_library& library,
+    engine_type& eng,
+    app_state& st,
+    asset::model_library& library,
     const set_variant_candidates_params& params
 )
     : engine_(&eng), state_(&st), library_(&library), params_(params) {}
 
 auto set_variant_candidates_operation::apply_(
-    ecs::entity ent, std::size_t index
+    ecs::entity ent, std::size_t index, bool resolve_aliases
 ) const -> void {
-    auto& world = engine_->get_world();
-
-    asset::vox_parser_plain parser;
-    ecs::vox_deserializer deserializer{world, parser, *library_};
-    static_cast<void>(deserializer.put_variant(ent, index));
+    static_cast<void>(
+        select_document_variant(*engine_, *state_, *library_, ent, index, resolve_aliases)
+    );
 }
 
 auto set_variant_candidates_operation::execute() -> void {
@@ -38,16 +38,19 @@ auto set_variant_candidates_operation::execute() -> void {
         return;
     }
 
+    previous_volume_ = capture_volume(*engine_, ent);
+    remember_candidate(*engine_, *state_, ent);
     auto& slot      = world.edit<ecs::variant_slot_component>(ent);
-    previous_        = slot.candidates;
-    previous_index_  = slot.selected;
+    previous_       = slot.candidates;
+    previous_index_ = slot.selected;
 
-    const bool moved = ecs::replace_candidates(slot, params_.candidates);
+    const bool moved                 = ecs::replace_candidates(slot, params_.candidates);
     state_->file.has_unsaved_changes = true;
 
     if (moved && !params_.candidates.empty()) {
-        apply_(ent, slot.selected);
+        apply_(ent, slot.selected, executed_);
     }
+    executed_ = true;
 }
 
 auto set_variant_candidates_operation::undo() -> void {
@@ -66,9 +69,10 @@ auto set_variant_candidates_operation::undo() -> void {
     slot.selected = previous_index_;
 
     if (!previous_.empty()) {
-        apply_(ent, previous_index_);
+        apply_(ent, previous_index_, true);
     }
 
+    static_cast<void>(restore_volume(*engine_, ent, previous_volume_));
     state_->file.has_unsaved_changes = true;
 }
 

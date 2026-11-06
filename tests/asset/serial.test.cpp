@@ -9,13 +9,17 @@ using namespace vw;
 
 namespace {
 
-auto parse_vox(std::string_view text) {
+auto parse_vox(
+    std::string_view text
+) {
     std::istringstream input{std::string{text}};
     asset::vox_parser_plain parser;
     return parser.parse(input);
 }
 
-auto parse_voxa(std::string_view text) {
+auto parse_voxa(
+    std::string_view text
+) {
     std::istringstream input{std::string{text}};
     asset::voxa_deserializer deserializer;
     return deserializer.deserialize(input);
@@ -23,7 +27,9 @@ auto parse_voxa(std::string_view text) {
 
 }  // namespace
 
-TEST_CASE("the vox parser reads a prefab out of a stream", "[serial]") {
+TEST_CASE(
+    "the vox parser reads a prefab out of a stream", "[serial]"
+) {
     const auto prefab = parse_vox(
         "# Vox File Version 4.0\n"
         "rig humanoid\n"
@@ -63,7 +69,9 @@ TEST_CASE("the vox parser reads a prefab out of a stream", "[serial]") {
     REQUIRE(socket->prop("scale") == "0.99 0.99 0.99");
 }
 
-TEST_CASE("an unknown tag is carried through untouched", "[serial]") {
+TEST_CASE(
+    "an unknown tag is carried through untouched", "[serial]"
+) {
     const auto first = parse_vox(
         "root body\n"
         "entity body\n"
@@ -88,7 +96,9 @@ TEST_CASE("an unknown tag is carried through untouched", "[serial]") {
     REQUIRE(light->prop("range") == "12");
 }
 
-TEST_CASE("a repeated tag is a list", "[serial]") {
+TEST_CASE(
+    "a repeated tag is a list", "[serial]"
+) {
     const auto prefab = parse_vox(
         "root body\n"
         "entity body\n"
@@ -108,7 +118,9 @@ TEST_CASE("a repeated tag is a list", "[serial]") {
     REQUIRE(tags.back().prop("pos") == "-1 0 0");
 }
 
-TEST_CASE("an unknown vox command is skipped, not fatal", "[serial]") {
+TEST_CASE(
+    "an unknown vox command is skipped, not fatal", "[serial]"
+) {
     const auto prefab = parse_vox(
         "root body\n"
         "entity body\n"
@@ -119,7 +131,9 @@ TEST_CASE("an unknown vox command is skipped, not fatal", "[serial]") {
     REQUIRE(prefab->entities.size() == 1);
 }
 
-TEST_CASE("a property without a tag is a parse error", "[serial]") {
+TEST_CASE(
+    "a property without a tag is a parse error", "[serial]"
+) {
     const auto prefab = parse_vox(
         "root body\n"
         "entity body\n"
@@ -130,7 +144,9 @@ TEST_CASE("a property without a tag is a parse error", "[serial]") {
     REQUIRE(prefab.error() == asset::vox_parser::error_type::parse_error);
 }
 
-TEST_CASE("a truncated transform is not a parse error", "[serial]") {
+TEST_CASE(
+    "a truncated transform is not a parse error", "[serial]"
+) {
     const auto prefab = parse_vox(
         "root body\n"
         "entity body\n"
@@ -144,14 +160,18 @@ TEST_CASE("a truncated transform is not a parse error", "[serial]") {
     REQUIRE_FALSE(asset::parse_floats("1 2", values));
 }
 
-TEST_CASE("an empty vox stream yields an empty prefab", "[serial]") {
+TEST_CASE(
+    "an empty vox stream yields an empty prefab", "[serial]"
+) {
     const auto prefab = parse_vox("");
 
     REQUIRE(prefab.has_value());
     REQUIRE(prefab->entities.empty());
 }
 
-TEST_CASE("a prefab survives a write and a read", "[serial]") {
+TEST_CASE(
+    "a prefab survives a write and a read", "[serial]"
+) {
     constexpr std::string_view source =
         "# Vox File Version 4.0\n"
         "rig humanoid\n"
@@ -180,7 +200,9 @@ TEST_CASE("a prefab survives a write and a read", "[serial]") {
     REQUIRE(*second == *first);
 }
 
-TEST_CASE("a prefab names its state machines in layer order", "[serial]") {
+TEST_CASE(
+    "a prefab names its state machines in layer order", "[serial]"
+) {
     constexpr std::string_view source =
         "# Vox File Version 4.0\n"
         "rig humanoid\n"
@@ -204,7 +226,9 @@ TEST_CASE("a prefab names its state machines in layer order", "[serial]") {
     REQUIRE(second->fsm_refs == first->fsm_refs);
 }
 
-TEST_CASE("a bare node survives a write and a read", "[serial]") {
+TEST_CASE(
+    "a bare node survives a write and a read", "[serial]"
+) {
     const auto first = parse_vox(
         "# Vox File Version 4.0\n"
         "root root\n"
@@ -221,7 +245,9 @@ TEST_CASE("a bare node survives a write and a read", "[serial]") {
     REQUIRE(*second == *first);
 }
 
-TEST_CASE("the voxa parser reads a clip out of a stream", "[serial]") {
+TEST_CASE(
+    "the voxa parser reads a clip out of a stream", "[serial]"
+) {
     const auto clip = parse_voxa(
         "# comment\n"
         "track body 60\n"
@@ -237,7 +263,9 @@ TEST_CASE("the voxa parser reads a clip out of a stream", "[serial]") {
     REQUIRE((*clip)->get_tracks().size() == 1);
 }
 
-TEST_CASE("a truncated voxa keyframe is a parse error", "[serial]") {
+TEST_CASE(
+    "a truncated voxa keyframe is a parse error", "[serial]"
+) {
     const auto clip = parse_voxa(
         "track body 60\n"
         "  channel position\n"
@@ -248,9 +276,16 @@ TEST_CASE("a truncated voxa keyframe is a parse error", "[serial]") {
     REQUIRE(clip.error() == asset::voxa_deserializer::error_type::parse_error);
 }
 
-TEST_CASE("the parsers survive rubbish", "[serial]") {
+TEST_CASE(
+    "the parsers survive rubbish", "[serial]"
+) {
     const std::array<std::string_view, 6> rubbish{
-        "\0\0\0", "clip", "track", "k k k", "v v v", "root\n\n\nentity\n",
+        "\0\0\0",
+        "clip",
+        "track",
+        "k k k",
+        "v v v",
+        "root\n\n\nentity\n",
     };
 
     for (const auto& text : rubbish) {
@@ -261,7 +296,9 @@ TEST_CASE("the parsers survive rubbish", "[serial]") {
     SUCCEED("neither parser crashed");
 }
 
-TEST_CASE("a vox file of an unsupported major version is rejected", "[serial]") {
+TEST_CASE(
+    "a vox file of an unsupported major version is rejected", "[serial]"
+) {
     const auto prefab = parse_vox(
         "# Vox File Version 99.0\n"
         "root body\n"
@@ -272,7 +309,9 @@ TEST_CASE("a vox file of an unsupported major version is rejected", "[serial]") 
     REQUIRE(prefab.error() == asset::vox_parser::error_type::unsupported_version);
 }
 
-TEST_CASE("a vox 3.1 file is rejected by version", "[serial]") {
+TEST_CASE(
+    "a vox 3.1 file is rejected by version", "[serial]"
+) {
     const auto prefab = parse_vox(
         "# Vox File Version 3.1\n"
         "root body\n"
@@ -283,7 +322,9 @@ TEST_CASE("a vox 3.1 file is rejected by version", "[serial]") {
     REQUIRE(prefab.error() == asset::vox_parser::error_type::unsupported_version);
 }
 
-TEST_CASE("a vox file of the current version parses", "[serial]") {
+TEST_CASE(
+    "a vox file of the current version parses", "[serial]"
+) {
     const auto prefab = parse_vox(
         "# Vox File Version 4.0\n"
         "root body\n"
@@ -294,7 +335,9 @@ TEST_CASE("a vox file of the current version parses", "[serial]") {
     REQUIRE(prefab->entities.size() == 1);
 }
 
-TEST_CASE("a vox file of a newer minor version parses", "[serial]") {
+TEST_CASE(
+    "a vox file of a newer minor version parses", "[serial]"
+) {
     const auto prefab = parse_vox(
         "# Vox File Version 4.7\n"
         "root body\n"
@@ -304,7 +347,9 @@ TEST_CASE("a vox file of a newer minor version parses", "[serial]") {
     REQUIRE(prefab.has_value());
 }
 
-TEST_CASE("a vox file without a version header parses", "[serial]") {
+TEST_CASE(
+    "a vox file without a version header parses", "[serial]"
+) {
     const auto prefab = parse_vox(
         "# just a comment\n"
         "root body\n"
@@ -315,7 +360,9 @@ TEST_CASE("a vox file without a version header parses", "[serial]") {
     REQUIRE(prefab->entities.size() == 1);
 }
 
-TEST_CASE("a voxa file of an unsupported major version is rejected", "[serial]") {
+TEST_CASE(
+    "a voxa file of an unsupported major version is rejected", "[serial]"
+) {
     const auto clip = parse_voxa(
         "# Voxa File Version 99.0\n"
         "rig humanoid\n"
@@ -325,7 +372,9 @@ TEST_CASE("a voxa file of an unsupported major version is rejected", "[serial]")
     REQUIRE(clip.error() == asset::voxa_deserializer::error_type::unsupported_version);
 }
 
-TEST_CASE("a voxa file that still names its clip inside is rejected", "[serial]") {
+TEST_CASE(
+    "a voxa file that still names its clip inside is rejected", "[serial]"
+) {
     const auto clip = parse_voxa(
         "# Voxa File Version 1.1\n"
         "clip walk\n"
@@ -336,7 +385,9 @@ TEST_CASE("a voxa file that still names its clip inside is rejected", "[serial]"
     REQUIRE(clip.error() == asset::voxa_deserializer::error_type::unsupported_version);
 }
 
-TEST_CASE("a voxa file of the current version parses", "[serial]") {
+TEST_CASE(
+    "a voxa file of the current version parses", "[serial]"
+) {
     const auto clip = parse_voxa(
         "# Voxa File Version 2.0\n"
         "rig humanoid\n"
@@ -346,7 +397,9 @@ TEST_CASE("a voxa file of the current version parses", "[serial]") {
     REQUIRE((*clip)->get_rig() == "humanoid");
 }
 
-TEST_CASE("a voxa 2.0 file without events still parses", "[serial]") {
+TEST_CASE(
+    "a voxa 2.0 file without events still parses", "[serial]"
+) {
     const auto clip = parse_voxa(
         "# Voxa File Version 2.0\n"
         "rig humanoid\n"
@@ -360,7 +413,9 @@ TEST_CASE("a voxa 2.0 file without events still parses", "[serial]") {
     REQUIRE((*clip)->has_track("body"));
 }
 
-TEST_CASE("voxa events are read in time order with an optional payload", "[serial]") {
+TEST_CASE(
+    "voxa events are read in time order with an optional payload", "[serial]"
+) {
     const auto clip = parse_voxa(
         "# Voxa File Version 2.1\n"
         "rig humanoid\n"
@@ -375,15 +430,20 @@ TEST_CASE("voxa events are read in time order with an optional payload", "[seria
 
     REQUIRE(clip.has_value());
     const auto& events = (*clip)->get_events();
-    REQUIRE(events == std::vector<asset::animation_event>{
-                          {0.1F, "hit.start", ""},
-                          {0.2F, "hit.end", ""},
-                          {0.4F, "footstep", "left"},
-                      });
+    REQUIRE(
+        events ==
+        std::vector<asset::animation_event>{
+            {0.1F, "hit.start", ""},
+            {0.2F, "hit.end", ""},
+            {0.4F, "footstep", "left"},
+        }
+    );
     REQUIRE((*clip)->get_track("body")->get_duration() == 1.0F);
 }
 
-TEST_CASE("a voxa event without a name or with a stray word is a parse error", "[serial]") {
+TEST_CASE(
+    "a voxa event without a name or with a stray word is a parse error", "[serial]"
+) {
     const auto nameless = parse_voxa("event 0.1\n");
     REQUIRE_FALSE(nameless.has_value());
     REQUIRE(nameless.error() == asset::voxa_deserializer::error_type::parse_error);
@@ -396,7 +456,9 @@ TEST_CASE("a voxa event without a name or with a stray word is a parse error", "
     REQUIRE(stray.error() == asset::voxa_deserializer::error_type::parse_error);
 }
 
-TEST_CASE("voxa events survive a round trip through a file", "[serial]") {
+TEST_CASE(
+    "voxa events survive a round trip through a file", "[serial]"
+) {
     namespace fs = std::filesystem;
 
     const auto dir = fs::temp_directory_path() / "vw_voxa_event_test";
@@ -414,7 +476,9 @@ TEST_CASE("voxa events survive a round trip through a file", "[serial]") {
     {
         std::ifstream file{path};
         const std::string text{std::istreambuf_iterator<char>{file}, {}};
-        REQUIRE(text.starts_with(std::format("# Voxa File Version {}\n", asset::voxa_file_version)));
+        REQUIRE(
+            text.starts_with(std::format("# Voxa File Version {}\n", asset::voxa_file_version))
+        );
     }
 
     asset::voxa_deserializer deserializer;
@@ -427,7 +491,9 @@ TEST_CASE("voxa events survive a round trip through a file", "[serial]") {
     fs::remove_all(dir);
 }
 
-TEST_CASE("a clip names events it cannot fire", "[serial]") {
+TEST_CASE(
+    "a clip names events it cannot fire", "[serial]"
+) {
     const auto clip = parse_voxa(
         "track body 60\n"
         "  channel position\n"
@@ -459,7 +525,9 @@ TEST_CASE("a clip names events it cannot fire", "[serial]") {
     REQUIRE(mentions("whitespace in its payload"));
 }
 
-TEST_CASE("the clips shipped with the game have no event problems", "[serial]") {
+TEST_CASE(
+    "the clips shipped with the game have no event problems", "[serial]"
+) {
     namespace fs = std::filesystem;
 
     int32 checked = 0;
@@ -477,7 +545,9 @@ TEST_CASE("the clips shipped with the game have no event problems", "[serial]") 
     REQUIRE(checked > 0);
 }
 
-TEST_CASE("a voxa file without a rig parses as one without a rig", "[serial]") {
+TEST_CASE(
+    "a voxa file without a rig parses as one without a rig", "[serial]"
+) {
     const auto clip = parse_voxa(
         "# Voxa File Version 2.0\n"
         "track body 60\n"
@@ -487,7 +557,9 @@ TEST_CASE("a voxa file without a rig parses as one without a rig", "[serial]") {
     REQUIRE((*clip)->get_rig().empty());
 }
 
-TEST_CASE("a clip takes its name from the file it was read from", "[serial]") {
+TEST_CASE(
+    "a clip takes its name from the file it was read from", "[serial]"
+) {
     namespace fs = std::filesystem;
 
     const auto dir = fs::temp_directory_path() / "vw_voxa_name_test";
@@ -517,7 +589,9 @@ TEST_CASE("a clip takes its name from the file it was read from", "[serial]") {
 
 namespace {
 
-auto parse_voxm(asset::model_registry& registry, std::string_view text) {
+auto parse_voxm(
+    asset::model_registry& registry, std::string_view text
+) {
     static const voxel_registry voxel_types;
 
     std::istringstream input{std::string{text}};
@@ -525,7 +599,9 @@ auto parse_voxm(asset::model_registry& registry, std::string_view text) {
     return deserializer.deserialize(input);
 }
 
-auto write_voxm(const asset::model& model) -> std::string {
+auto write_voxm(
+    const asset::model& model
+) -> std::string {
     std::ostringstream output;
     asset::voxm_serializer{model}.serialize(output);
     return output.str();
@@ -533,7 +609,9 @@ auto write_voxm(const asset::model& model) -> std::string {
 
 }  // namespace
 
-TEST_CASE("a voxm volume survives a round trip", "[serial]") {
+TEST_CASE(
+    "a voxm volume survives a round trip", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto source = registry.create_unnamed(vec3i{6, 4, 3});
@@ -562,7 +640,9 @@ TEST_CASE("a voxm volume survives a round trip", "[serial]") {
     }
 }
 
-TEST_CASE("a voxm run collapses a row of equal voxels", "[serial]") {
+TEST_CASE(
+    "a voxm run collapses a row of equal voxels", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto source = registry.create_unnamed(vec3i{8, 1, 1});
@@ -585,12 +665,16 @@ TEST_CASE("a voxm run collapses a row of equal voxels", "[serial]") {
     REQUIRE(text.contains(std::format("r 0 0 0 8 {} 0\n", voxels::green[4].value)));
 }
 
-TEST_CASE("a voxm run ends where the material changes", "[serial]") {
+TEST_CASE(
+    "a voxm run ends where the material changes", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto source = registry.create_unnamed(vec3i{8, 1, 1});
     for (int32 x = 0; x < 8; ++x) {
-        source->set_voxel(vec3i{x, 0, 0}, matter{voxels::green[4], x < 5 ? materials::inert : materials::leaves});
+        source->set_voxel(
+            vec3i{x, 0, 0}, matter{voxels::green[4], x < 5 ? materials::inert : materials::leaves}
+        );
     }
 
     const auto text = write_voxm(*source);
@@ -599,10 +683,12 @@ TEST_CASE("a voxm run ends where the material changes", "[serial]") {
     REQUIRE(text.contains(
         std::format("r 5 0 0 3 {} {}\n", voxels::green[4].value, materials::leaves.value)
     ));
-    REQUIRE(text.starts_with("# Voxm File Version 5.0\n"));
+    REQUIRE(text.starts_with("# Voxm File Version 5.1\n"));
 }
 
-TEST_CASE("a voxm run without a material is a parse error", "[serial]") {
+TEST_CASE(
+    "a voxm run without a material is a parse error", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto restored = parse_voxm(
@@ -616,7 +702,9 @@ TEST_CASE("a voxm run without a material is a parse error", "[serial]") {
     REQUIRE(restored.error() == asset::voxm_deserializer::error_type::parse_error);
 }
 
-TEST_CASE("a voxm file from before materials is rejected", "[serial]") {
+TEST_CASE(
+    "a voxm file from before materials is rejected", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto restored = parse_voxm(
@@ -630,7 +718,9 @@ TEST_CASE("a voxm file from before materials is rejected", "[serial]") {
     REQUIRE(restored.error() == asset::voxm_deserializer::error_type::unsupported_version);
 }
 
-TEST_CASE("an empty voxm volume is a valid file", "[serial]") {
+TEST_CASE(
+    "an empty voxm volume is a valid file", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto source   = registry.create_unnamed(vec3i{4, 4, 4});
@@ -640,7 +730,9 @@ TEST_CASE("an empty voxm volume is a valid file", "[serial]") {
     REQUIRE((*restored)->size() == vec3i{4, 4, 4});
 }
 
-TEST_CASE("a voxm file of an unsupported major version is rejected", "[serial]") {
+TEST_CASE(
+    "a voxm file of an unsupported major version is rejected", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto restored = parse_voxm(
@@ -653,7 +745,9 @@ TEST_CASE("a voxm file of an unsupported major version is rejected", "[serial]")
     REQUIRE(restored.error() == asset::voxm_deserializer::error_type::unsupported_version);
 }
 
-TEST_CASE("a voxm file numbered by the six shade palette is rejected", "[serial]") {
+TEST_CASE(
+    "a voxm file numbered by the six shade palette is rejected", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto restored = parse_voxm(
@@ -667,7 +761,9 @@ TEST_CASE("a voxm file numbered by the six shade palette is rejected", "[serial]
     REQUIRE(restored.error() == asset::voxm_deserializer::error_type::unsupported_version);
 }
 
-TEST_CASE("a voxm run outside the volume is a parse error", "[serial]") {
+TEST_CASE(
+    "a voxm run outside the volume is a parse error", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto restored = parse_voxm(
@@ -687,7 +783,9 @@ TEST_CASE("a voxm run outside the volume is a parse error", "[serial]") {
     REQUIRE(inside.has_value());
 }
 
-TEST_CASE("a voxm file without a size is a parse error", "[serial]") {
+TEST_CASE(
+    "a voxm file without a size is a parse error", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto restored = parse_voxm(registry, "pivot 0 0 0\n");
@@ -695,7 +793,9 @@ TEST_CASE("a voxm file without a size is a parse error", "[serial]") {
     REQUIRE_FALSE(restored.has_value());
 }
 
-TEST_CASE("a voxm voxel outside the catalog still parses", "[serial]") {
+TEST_CASE(
+    "a voxm voxel outside the catalog still parses", "[serial]"
+) {
     asset::model_registry registry;
 
     const auto restored = parse_voxm(
@@ -706,4 +806,75 @@ TEST_CASE("a voxm voxel outside the catalog still parses", "[serial]") {
 
     REQUIRE(restored.has_value());
     REQUIRE((*restored)->get_voxel(0, 0, 0) == voxel{200});
+}
+
+TEST_CASE(
+    "voxm 5.1 round trips units and state runs independently of material runs",
+    "[serial][model_document]"
+) {
+    asset::model_registry registry;
+    asset::model source{registry.get_identity_pool(), registry.get_page_pool(), 9, 3, 2, 16};
+    {
+        asset::model_writer writer{source};
+        for (int32 x = 0; x < 9; ++x) {
+            writer.set({x, 1, 1}, {voxels::green[4], x < 5 ? materials::inert : materials::leaves});
+            writer.set_state({x, 1, 1}, voxel_state{static_cast<uint8>(x < 8 ? 255 : 3)});
+        }
+    }
+    source.set_pivot({-1.5F, 2.0F, 3.5F});
+    const auto text = write_voxm(source);
+    REQUIRE(text.starts_with("# Voxm File Version 5.1\n"));
+    REQUIRE(text.contains("units 16\n"));
+    REQUIRE(text.contains("s 0 1 1 8 255\n"));
+    REQUIRE(text.contains("s 8 1 1 1 3\n"));
+    const auto restored = parse_voxm(registry, text);
+    REQUIRE(restored);
+    REQUIRE((*restored)->world_units_per_voxel() == 16);
+    REQUIRE((*restored)->size() == source.size());
+    REQUIRE((*restored)->pivot() == source.pivot());
+    for (int32 z = 0; z < 2; ++z) {
+        for (int32 y = 0; y < 3; ++y) {
+            for (int32 x = 0; x < 9; ++x) {
+                REQUIRE((*restored)->get_matter(x, y, z) == source.get_matter(x, y, z));
+                REQUIRE((*restored)->get_state(x, y, z) == source.get_state(x, y, z));
+            }
+        }
+    }
+    const auto legacy =
+        parse_voxm(registry, "# Voxm File Version 5.0\nsize 1 1 1\nr 0 0 0 1 51 0\n");
+    REQUIRE(legacy);
+    REQUIRE((*legacy)->world_units_per_voxel() == 1);
+    REQUIRE((*legacy)->get_state(0, 0, 0) == voxel_state{});
+}
+
+TEST_CASE(
+    "voxm validates new units and state commands without run overflow", "[serial][model_document]"
+) {
+    asset::model_registry registry;
+    for (const std::string_view commands : {
+             "units 0\n",
+             "units -1\n",
+             "units nope\n",
+             "r 0 0 0 1 51 0\nunits 16\n",
+             "r 0 0 0 1 51 0\nsize 3 2 2\n",
+             "s 0 0 0 1 256\n",
+             "s 0 0 0 1 -1\n",
+             "s 0 0 0 0 3\n",
+             "s 0 0 0 -1 3\n",
+             "s -1 0 0 1 3\n",
+             "s 0 -1 0 1 3\n",
+             "s 0 0 -1 1 3\n",
+             "s 2 0 0 1 3\n",
+             "s 0 2 0 1 3\n",
+             "s 0 0 2 1 3\n",
+             "s 1 0 0 2 3\n",
+             "s 1 0 0 2147483647 3\n",
+             "r 1 0 0 2147483647 51 0\n",
+             "s 0 0 0 1\n",
+         }) {
+        INFO(commands);
+        REQUIRE_FALSE(parse_voxm(
+            registry, std::string{"# Voxm File Version 5.1\nsize 2 2 2\n"} + std::string{commands}
+        ));
+    }
 }

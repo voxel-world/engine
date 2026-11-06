@@ -12,29 +12,36 @@ namespace {
 constexpr int32 to_chunk = std::countr_zero(static_cast<uint32>(chunk::size));
 constexpr int32 to_page  = std::countr_zero(static_cast<uint32>(asset::voxel_page_size));
 
-auto filter_bit(const vec3i& at) -> uint32 {
+auto filter_bit(
+    const vec3i& at
+) -> uint32 {
     const uint64 mixed = (static_cast<uint64>(static_cast<uint32>(at.x)) * 0x9E3779B97F4A7C15ULL) ^
         (static_cast<uint64>(static_cast<uint32>(at.y)) * 0xC2B2AE3D27D4EB4FULL) ^
         (static_cast<uint64>(static_cast<uint32>(at.z)) * 0x165667B19E3779F9ULL);
     return static_cast<uint32>(mixed >> 52);
 }
 
-auto mark(std::array<uint64, 64>& filter, const vec3i& at) -> void {
+auto mark(
+    std::array<uint64, 64>& filter, const vec3i& at
+) -> void {
     const uint32 bit = filter_bit(at);
     filter[bit >> 6] |= uint64{1} << (bit & 63U);
 }
 
-auto marked(const std::array<uint64, 64>& filter, const vec3i& at) -> bool {
+auto marked(
+    const std::array<uint64, 64>& filter, const vec3i& at
+) -> bool {
     const uint32 bit = filter_bit(at);
     return ((filter[bit >> 6] >> (bit & 63U)) & 1U) != 0;
 }
 
-auto shifted(const vec3i& at, int32 shift) -> vec3i {
+auto shifted(
+    const vec3i& at, int32 shift
+) -> vec3i {
     return {at.x >> shift, at.y >> shift, at.z >> shift};
 }
 
 }  // namespace
-
 
 particle_pool::particle_pool(
     uint32 capacity
@@ -96,30 +103,36 @@ auto particle_pool::spawn(
     used_             = std::max(used_, slot + 1);
 
     retire_(slot);
-    position_[slot] = seed.position;
-    velocity_[slot] = seed.velocity;
-    anchor_[slot]   = seed.anchor;
-    age_[slot]      = std::max(seed.age, 0.0f);
-    kind_[slot]     = kind.index;
-    look_[slot]     = seed.look;
+    position_[slot]  = seed.position;
+    velocity_[slot]  = seed.velocity;
+    anchor_[slot]    = seed.anchor;
+    age_[slot]       = std::max(seed.age, 0.0f);
+    kind_[slot]      = kind.index;
+    look_[slot]      = seed.look;
     open_side_[slot] = 0;
-    state_[slot]    = flying;
+    state_[slot]     = flying;
     ++alive_;
 }
 
 auto particle_pool::step(
-    float32 delta_time, float32 gravity, const physics::voxel_field* voxels, const physics::space* bodies
+    float32 delta_time,
+    float32 gravity,
+    const physics::voxel_field* voxels,
+    const physics::space* bodies
 ) -> void {
     constexpr float32 rest_speed_squared = rest_speed * rest_speed;
     constexpr float32 lying_slope        = 0.7f;
-    const float32 per_unit = voxels != nullptr ? 1.0f / voxels->cell_units() : 1.0f;
-    const auto cell_of     = [&](const vec3f& at) {
+    const float32 per_unit               = voxels != nullptr ? 1.0f / voxels->cell_units() : 1.0f;
+    const auto cell_of                   = [&](const vec3f& at) {
         return vec3i{
-            static_cast<int32>(std::floor(at.x * per_unit)), static_cast<int32>(std::floor(at.y * per_unit)),
+            static_cast<int32>(std::floor(at.x * per_unit)),
+            static_cast<int32>(std::floor(at.y * per_unit)),
             static_cast<int32>(std::floor(at.z * per_unit))
         };
     };
-    const auto solid = [&](const vec3f& at) { return voxels != nullptr && voxels->solid_at(cell_of(at)); };
+    const auto solid = [&](const vec3f& at) {
+        return voxels != nullptr && voxels->solid_at(cell_of(at));
+    };
 
     const bool forgets = forgets_;
 
@@ -144,26 +157,30 @@ auto particle_pool::step(
         const vec3f from = position_[slot];
         vec3f into       = from + (speed * delta_time);
         if (made.spin_degrees_per_second != 0.0f) {
-            const vec3f& axis   = anchor_[slot];
-            const float32 turn  = math::radians(made.spin_degrees_per_second) * delta_time;
-            const float32 out_x = from.x - axis.x;
-            const float32 out_z = from.z - axis.z;
-            const float32 reach = std::sqrt((out_x * out_x) + (out_z * out_z));
-            const float32 wider = reach > math::epsilon ? (reach + (made.widen_per_second * delta_time)) / reach : 1.0f;
+            const vec3f& axis    = anchor_[slot];
+            const float32 turn   = math::radians(made.spin_degrees_per_second) * delta_time;
+            const float32 out_x  = from.x - axis.x;
+            const float32 out_z  = from.z - axis.z;
+            const float32 reach  = std::sqrt((out_x * out_x) + (out_z * out_z));
+            const float32 wider  = reach > math::epsilon ?
+                 (reach + (made.widen_per_second * delta_time)) / reach :
+                 1.0f;
             const float32 cosine = std::cos(turn);
             const float32 sine   = std::sin(turn);
-            into.x = axis.x + (((out_x * cosine) - (out_z * sine)) * wider);
-            into.z = axis.z + (((out_x * sine) + (out_z * cosine)) * wider);
+            into.x               = axis.x + (((out_x * cosine) - (out_z * sine)) * wider);
+            into.z               = axis.z + (((out_x * sine) + (out_z * cosine)) * wider);
         }
         const float32 half = made.size * 0.5f;
         const auto leading = [&](float32 moving) { return moving < 0.0f ? -half : half; };
         physics::cell_probe ahead{};
         if (made.collides && voxels != nullptr) {
-            const vec3i corner = cell_of(into + vec3f{leading(speed.x), leading(speed.y), leading(speed.z)});
+            const vec3i corner =
+                cell_of(into + vec3f{leading(speed.x), leading(speed.y), leading(speed.z)});
             const vec3i inside = corner - open_low_[slot];
             const auto cube    = static_cast<uint32>(open_side_[slot]);
-            const bool known   =
-                (static_cast<uint32>(inside.x) | static_cast<uint32>(inside.y) | static_cast<uint32>(inside.z)) < cube;
+            const bool known =
+                (static_cast<uint32>(inside.x) | static_cast<uint32>(inside.y) |
+                 static_cast<uint32>(inside.z)) < cube;
             if (!known || (forgets && forgotten_(open_low_[slot], open_side_[slot]))) {
                 ahead             = voxels->probe(corner);
                 const int32 align = -ahead.open_side;
@@ -172,16 +189,16 @@ auto particle_pool::step(
             }
         }
         if (ahead.solid) {
-            vec3f moved   = from;
-            bool grounded = false;
+            vec3f moved      = from;
+            bool grounded    = false;
             const auto along = [&](float32 vec3f::* axis) {
-                vec3f tried  = moved;
-                tried.*axis  = into.*axis;
-                vec3f face   = tried;
-                face.*axis  += leading(speed.*axis);
+                vec3f tried = moved;
+                tried.*axis = into.*axis;
+                vec3f face  = tried;
+                face.*axis += leading(speed.*axis);
                 if (solid(face)) {
-                    grounded     = grounded || (axis == &vec3f::y && speed.y < 0.0f);
-                    speed.*axis  = -(speed.*axis) * made.bounce;
+                    grounded    = grounded || (axis == &vec3f::y && speed.y < 0.0f);
+                    speed.*axis = -(speed.*axis) * made.bounce;
                 } else {
                     moved = tried;
                 }
@@ -206,7 +223,10 @@ auto particle_pool::step(
             const float32 far = math::length(way);
             if (far > math::epsilon) {
                 const auto hit = bodies->cast_ray(
-                    nullptr, from, into + (way * (half / far)), static_cast<physics::layer_mask>(spatial_layer::fixture)
+                    nullptr,
+                    from,
+                    into + (way * (half / far)),
+                    static_cast<physics::layer_mask>(spatial_layer::fixture)
                 );
                 if (hit && math::dot(hit->normal, hit->normal) > 0.5f) {
                     into                = hit->point + (hit->normal * half);
@@ -239,6 +259,10 @@ auto particle_pool::forget_open_cubes(
     }
     forgets_ = true;
     for (const occupancy_change& change : changes) {
+        if (change.whole_column) {
+            mark(forgotten_columns_, {change.chunk.x, 0, change.chunk.z});
+            continue;
+        }
         mark(forgotten_chunks_, change.chunk);
         if (change.whole_chunk) {
             mark(forgotten_whole_, change.chunk);
@@ -256,6 +280,7 @@ auto particle_pool::forget_all_open_cubes() -> void {
 auto particle_pool::clear_forgotten_() -> void {
     if (forgets_) {
         forgotten_chunks_.fill(0);
+        forgotten_columns_.fill(0);
         forgotten_whole_.fill(0);
         forgotten_pages_.fill(0);
         forgets_ = false;
@@ -266,6 +291,9 @@ auto particle_pool::forgotten_(
     const vec3i& low, int32 side
 ) const -> bool {
     const vec3i in_chunk = shifted(low, to_chunk);
+    if (marked(forgotten_columns_, {in_chunk.x, 0, in_chunk.z})) {
+        return true;
+    }
     if (side > asset::voxel_page_size) {
         return marked(forgotten_chunks_, in_chunk);
     }

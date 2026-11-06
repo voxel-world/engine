@@ -69,7 +69,7 @@ struct mesh_key {
     return mesh_key{id.index, static_cast<uint32>(lod_level_of(lod_step))};
 }
 
-[[nodiscard]] auto effective_lod_step(const vw::asset::model& voxels, int32 requested) -> int32;
+[[nodiscard]] auto effective_lod_step(vw::asset::content_read_view voxels, int32 requested) -> int32;
 
 [[nodiscard]] auto entity_lod_step(const vw::ecs::world& w, vw::ecs::entity ent) -> int32;
 
@@ -98,7 +98,7 @@ struct mesh_options {
 
 // см. docs/architecture/lod.md#lod
 struct mesh_source {
-    const vw::asset::model& voxels;
+    vw::asset::content_read_view voxels;
     const vw::asset::model_boundary* boundary = nullptr;
 
     int32 lod_step                                 = 1;

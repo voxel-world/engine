@@ -85,7 +85,7 @@ auto measured(
 }
 
 auto effective_lod_step(
-    const vw::asset::model& voxels, int32 requested
+    vw::asset::content_read_view voxels, int32 requested
 ) -> int32 {
     constexpr int32 side = vw::asset::chunk_occupancy::side;
 
@@ -110,7 +110,8 @@ auto entity_lod_step(
         return 1;
     }
     const auto* level = w.try_get<vw::ecs::lod_level_component>(ent);
-    return effective_lod_step(*comp->model, lod_step_of(static_cast<int32>(level != nullptr ? level->level : 0)));
+    return effective_lod_step(
+        comp->read(), lod_step_of(static_cast<int32>(level != nullptr ? level->level : 0)));
 }
 
 auto quad::get_binding_descriptions() -> std::vector<vk::VertexInputBindingDescription> {
@@ -308,7 +309,7 @@ auto build_face_mask(
     int layer,
     [[maybe_unused]] mesh_options opts
 ) -> void {
-    constexpr int ps = vw::asset::model::page_size;
+    constexpr int ps = vw::asset::voxel_page_size;
 
     auto idx = [&](int u, int v) -> std::size_t {
         return (static_cast<std::size_t>(u) * static_cast<std::size_t>(axes.height)) + static_cast<std::size_t>(v);
@@ -555,7 +556,8 @@ auto forget_cell_indices(
 }
 
 auto pick_cell_index(
-    mesh_generation_storage& storage, const vw::asset::model& voxels, int32 step, int32 cx, int32 cy, int32 cz
+    mesh_generation_storage& storage,
+    vw::asset::content_read_view voxels, int32 step, int32 cx, int32 cy, int32 cz
 ) -> std::size_t {
     const int32 cells = vw::asset::chunk_occupancy::side / step;
     const auto at     = (((static_cast<std::size_t>(cz) * cells) + cy) * cells) + cx;
@@ -758,7 +760,7 @@ auto strip_mesh_generator::generate_face_quads(
     mesh_options opts
 ) -> void {
     detail::face_axis_mapping axes(src, face);
-    constexpr int ps = vw::asset::model::page_size;
+    constexpr int ps = vw::asset::voxel_page_size;
 
     auto mask_size = static_cast<std::size_t>(axes.width) * static_cast<std::size_t>(axes.height);
     storage.mask.resize(mask_size);
@@ -996,7 +998,7 @@ auto greedy_mesh_generator::generate_face_quads(
     mesh_options opts
 ) -> void {
     detail::face_axis_mapping axes(src, face);
-    constexpr int32 ps = vw::asset::model::page_size;
+    constexpr int32 ps = vw::asset::voxel_page_size;
 
     const int32 cells_per_page = ps / axes.step;
 

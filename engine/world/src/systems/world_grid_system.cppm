@@ -64,11 +64,11 @@ public:
 
     template <typename C>
         requires std::same_as<C, fixture_component>
-    auto on_remove(entity e) -> void {
-        if (columns_.grid) {
-            columns_.grid->unseat_fixture(e);
-        }
-    }
+    auto on_add(entity e) -> void;
+
+    template <typename C>
+        requires std::same_as<C, fixture_component>
+    auto on_remove(entity e) -> void;
 
     template <typename C>
         requires std::same_as<C, world_view_component>
@@ -77,9 +77,18 @@ public:
     [[nodiscard]] auto get_stats() const -> const world_grid_system_stats&;
     [[nodiscard]] auto get_loader_stats() const -> column_gen_stats;
 
-
-
 private:
+    friend class world_grid;
+
+    struct fixture_host_entry {
+        entity owner     = invalid_entity;
+        world_grid* host = nullptr;
+    };
+
+    [[nodiscard]] auto fixture_host_(entity owner) const -> world_grid*;
+    auto bind_fixture_host_(entity owner, world_grid& host) -> void;
+    auto unbind_fixture_host_(entity owner, const world_grid& host) -> void;
+
     static constexpr int32 apron_columns = 1;
 
     // см. docs/architecture/world.md#мировая-сетка
@@ -87,8 +96,11 @@ private:
         vec2i middle{};
         int32 reach = -1;
 
-        [[nodiscard]] auto contains(vec2i coord) const -> bool {
-            return reach >= 0 && std::abs(coord.x - middle.x) <= reach && std::abs(coord.y - middle.y) <= reach;
+        [[nodiscard]] auto contains(
+            vec2i coord
+        ) const -> bool {
+            return reach >= 0 && std::abs(coord.x - middle.x) <= reach &&
+                std::abs(coord.y - middle.y) <= reach;
         }
 
         [[nodiscard]] auto size() const -> uint32 {
@@ -96,7 +108,9 @@ private:
         }
 
         template <typename Each>
-        auto for_each(Each&& each) const -> void {
+        auto for_each(
+            Each&& each
+        ) const -> void {
             for (int32 dx = -reach; dx <= reach; ++dx) {
                 for (int32 dz = -reach; dz <= reach; ++dz) {
                     each(vec2i{middle.x + dx, middle.y + dz});
@@ -140,7 +154,8 @@ private:
     auto refresh_boundary_(column_layer& layer, vec3i chunk_coord) -> bool;
     auto restore_lod_boundaries_() -> void;
     auto run_layer_(column_layer& layer) -> void;
-    [[nodiscard]] auto model_at_(column_layer& layer, vec3i chunk_coord) const -> asset::model*;
+    [[nodiscard]] auto model_at_(column_layer& layer, vec3i chunk_coord) const
+        -> asset::content_read_view;
     auto queue_if_ready_(column_layer& layer, vec2i coord) -> void;
     auto demote_column_(column_layer& layer, vec2i coord) -> void;
     auto dispatch_column_requests_(column_layer& layer) -> void;
@@ -152,6 +167,7 @@ private:
     auto clear_loader_transient_state_(column_layer& layer) -> void;
 
     world* world_;
+    std::vector<fixture_host_entry> fixture_hosts_;
     column_layer columns_;
 
     world_grid_system_stats stats_;

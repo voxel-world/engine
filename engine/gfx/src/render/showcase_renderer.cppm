@@ -45,7 +45,7 @@ public:
     auto resize(vk::Extent2D extent) -> void;
 
     auto submit(
-        const vw::asset::model& voxels, const mat4f& placement, const mat4f& facing, vec2f cell_low,
+        const vw::asset::model_resource& voxels, const mat4f& placement, const mat4f& facing, vec2f cell_low,
         vec2f cell_high
     ) -> void;
 
@@ -94,7 +94,7 @@ private:
         vk::SampleCountFlagBits samples
     ) const -> target_image;
     auto destroy_image_(target_image& image) const -> void;
-    [[nodiscard]] auto mesh_of_(const vw::asset::model& voxels) -> stored_mesh;
+    [[nodiscard]] auto mesh_of_(const vw::asset::model_resource& voxels) -> stored_mesh;
     auto reserve_quads_(uint32 count) -> void;
     auto reserve_indices_(uint32 quads) -> void;
     auto retire_(std::unique_ptr<buffer> old) -> void;

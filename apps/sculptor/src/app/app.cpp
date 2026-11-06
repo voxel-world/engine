@@ -1,7 +1,7 @@
 module;
 
-#include <sculptor_version.h>
 #include <imgui.h>
+#include <sculptor_version.h>
 
 module vw.sculptor;
 
@@ -23,8 +23,10 @@ app::app(
     , camera_controller_(0.1f, 5.0f)
 
     , model_library_(
-          eng.get_world().resource<asset::model_registry>(), eng.get_voxel_registry(),
-          app_state::asset_root_name
+          eng.get_world().resource<asset::model_registry>(),
+          eng.get_voxel_registry(),
+          app_state::asset_root_name,
+          asset::model_library_mode::editor_document
       )
     , file_service_(eng, state_, model_library_, op_manager_)
     , clip_service_(eng, state_, op_manager_)
@@ -65,7 +67,9 @@ app::app(
     , create_clip_modal_(eng, state_, op_manager_)
     , open_clip_modal_(eng, state_, clip_service_) {
     init_asset_dirs_();
-    if (auto layers = ecs::layer_table::load(std::filesystem::path{app_state::asset_root_name} / "data" / "layers.json")) {
+    if (auto layers = ecs::layer_table::load(
+            std::filesystem::path{app_state::asset_root_name} / "data" / "layers.json"
+        )) {
         eng.get_world().resource<ecs::layer_table>() = std::move(*layers);
     } else {
         log::warn("the layer table is refused: {}", layers.error());
@@ -75,17 +79,16 @@ app::app(
     auto& camera   = eng.get_camera();
     auto& renderer = eng.get_renderer();
 
-    tools_[tools::select_entity] = std::make_unique<select_entity_tool>(eng, state_, op_manager_);
-    tools_[tools::add_voxel]     = std::make_unique<add_voxel_tool>(eng, state_, op_manager_);
-    tools_[tools::remove_voxel]  = std::make_unique<remove_voxel_tool>(eng, state_, op_manager_);
-    tools_[tools::paint_voxel]   = std::make_unique<paint_tool>(eng, state_, op_manager_);
-    tools_[tools::material_brush] =
-        std::make_unique<material_brush_tool>(eng, state_, op_manager_);
-    tools_[tools::color_picker]  = std::make_unique<color_picker_tool>(eng, state_, op_manager_);
-    tools_[tools::move_pivot]    = std::make_unique<move_pivot_tool>(eng, state_, op_manager_);
-    tools_[tools::select_box]    = std::make_unique<select_box_tool>(eng, state_, op_manager_);
-    tools_[tools::place_paste]   = std::make_unique<place_paste_tool>(eng, state_, op_manager_);
-    tools_[tools::pose]          = std::make_unique<pose_tool>(eng, state_, op_manager_);
+    tools_[tools::select_entity]  = std::make_unique<select_entity_tool>(eng, state_, op_manager_);
+    tools_[tools::add_voxel]      = std::make_unique<add_voxel_tool>(eng, state_, op_manager_);
+    tools_[tools::remove_voxel]   = std::make_unique<remove_voxel_tool>(eng, state_, op_manager_);
+    tools_[tools::paint_voxel]    = std::make_unique<paint_tool>(eng, state_, op_manager_);
+    tools_[tools::material_brush] = std::make_unique<material_brush_tool>(eng, state_, op_manager_);
+    tools_[tools::color_picker]   = std::make_unique<color_picker_tool>(eng, state_, op_manager_);
+    tools_[tools::move_pivot]     = std::make_unique<move_pivot_tool>(eng, state_, op_manager_);
+    tools_[tools::select_box]     = std::make_unique<select_box_tool>(eng, state_, op_manager_);
+    tools_[tools::place_paste]    = std::make_unique<place_paste_tool>(eng, state_, op_manager_);
+    tools_[tools::pose]           = std::make_unique<pose_tool>(eng, state_, op_manager_);
 
     camera_controller_.setup(window, camera);
     camera_controller_.set_camera_speed(20.f);
@@ -154,6 +157,9 @@ auto app::start_mcp_(
 }
 
 app::~app() {
+    clipboard_service_.cancel_paste();
+    op_manager_.clear();
+    state_.file.candidate_versions.clear();
     state_.scene.clear_entities(get_engine().get_world());
     state_.sockets.clear_all(get_engine().get_world());
     state_.fitting.clear(get_engine().get_world());
@@ -266,14 +272,17 @@ auto app::render(
     }
 
     // см. docs/tools/sculptor-mcp.md#mcp-в-sculptor
-    constexpr ImGuiPopupFlags any_popup = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
-    const bool dialog_open =
-        !state_.ui.startup_modal_open && ImGui::IsPopupOpen(static_cast<const char*>(nullptr), any_popup);
-    state_.activity.busy_reason =
-        ImGui::IsAnyMouseDown()    ? "a mouse button is held in the editor; try again in a moment"
-        : ImGui::IsAnyItemActive() ? "a field is being edited in the editor; try again in a moment"
-        : dialog_open              ? "a dialog is open in the editor; close it first"
-                                   : std::string_view{};
+    constexpr ImGuiPopupFlags any_popup =
+        ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel;
+    const bool dialog_open = !state_.ui.startup_modal_open &&
+        ImGui::IsPopupOpen(static_cast<const char*>(nullptr), any_popup);
+    state_.activity.busy_reason = ImGui::IsAnyMouseDown() ?
+        "a mouse button is held in the editor; try again in a moment" :
+        ImGui::IsAnyItemActive() ?
+        "a field is being edited in the editor; try again in a moment" :
+        dialog_open ?
+        "a dialog is open in the editor; close it first" :
+        std::string_view{};
 
 #if 0
     ImGui::Begin("Shadow Map Debug");
@@ -383,20 +392,42 @@ auto app::run_command_(
     }
 
     switch (cmd) {
-        case command::undo: op_manager_.undo(); break;
-        case command::redo: op_manager_.redo(); break;
+        case command::undo:
+            op_manager_.undo();
+            break;
+        case command::redo:
+            op_manager_.redo();
+            break;
 
-        case command::select_all: clipboard_service_.select_all(); break;
-        case command::copy: clipboard_service_.copy(); break;
-        case command::cut: clipboard_service_.cut(); break;
-        case command::paste: clipboard_service_.begin_paste(); break;
-        case command::erase_selection: clipboard_service_.erase(); break;
-        case command::confirm: clipboard_service_.apply_paste(); break;
+        case command::select_all:
+            clipboard_service_.select_all();
+            break;
+        case command::copy:
+            clipboard_service_.copy();
+            break;
+        case command::cut:
+            clipboard_service_.cut();
+            break;
+        case command::paste:
+            clipboard_service_.begin_paste();
+            break;
+        case command::erase_selection:
+            clipboard_service_.erase();
+            break;
+        case command::confirm:
+            clipboard_service_.apply_paste();
+            break;
 
-        case command::cancel: cancel_(); break;
+        case command::cancel:
+            cancel_();
+            break;
 
-        case command::file_new: state_.ui.need_new_file_modal = true; break;
-        case command::file_open: state_.ui.need_open_file_modal = true; break;
+        case command::file_new:
+            state_.ui.need_new_file_modal = true;
+            break;
+        case command::file_open:
+            state_.ui.need_open_file_modal = true;
+            break;
 
         case command::file_save:
             if (state_.ctx.in_clip() && !state_.anim.selected_clip_name.empty()) {
@@ -410,35 +441,83 @@ auto app::run_command_(
             }
             break;
 
-        case command::file_save_as: state_.ui.need_save_as_modal = true; break;
+        case command::file_save_as:
+            state_.ui.need_save_as_modal = true;
+            break;
 
-        case command::gizmo_move: state_.tool.gizmo = gizmo_mode::translate; break;
-        case command::gizmo_rotate: state_.tool.gizmo = gizmo_mode::rotate; break;
-        case command::gizmo_scale: state_.tool.gizmo = gizmo_mode::scale; break;
+        case command::gizmo_move:
+            state_.tool.gizmo = gizmo_mode::translate;
+            break;
+        case command::gizmo_rotate:
+            state_.tool.gizmo = gizmo_mode::rotate;
+            break;
+        case command::gizmo_scale:
+            state_.tool.gizmo = gizmo_mode::scale;
+            break;
 
-        case command::toggle_sockets: state_.ui.show_sockets ^= true; break;
-        case command::toggle_fitting: state_.ui.show_fitting ^= true; break;
-        case command::toggle_fitting_body: fitting_service_.set_visible(!state_.fitting.visible); break;
-        case command::enter_animation: state_.ui.need_enter_animation = true; break;
-        case command::toggle_timeline: state_.ui.show_timeline ^= true; break;
+        case command::toggle_sockets:
+            state_.ui.show_sockets ^= true;
+            break;
+        case command::toggle_fitting:
+            state_.ui.show_fitting ^= true;
+            break;
+        case command::toggle_fitting_body:
+            fitting_service_.set_visible(!state_.fitting.visible);
+            break;
+        case command::enter_animation:
+            state_.ui.need_enter_animation = true;
+            break;
+        case command::toggle_timeline:
+            state_.ui.show_timeline ^= true;
+            break;
 
-        case command::view_toggle_projection: view_service_.toggle_projection(); break;
-        case command::view_from_plus_z: view_service_.look_from(view_side::plus_z); break;
-        case command::view_from_minus_z: view_service_.look_from(view_side::minus_z); break;
-        case command::view_from_plus_x: view_service_.look_from(view_side::plus_x); break;
-        case command::view_from_minus_x: view_service_.look_from(view_side::minus_x); break;
-        case command::view_from_plus_y: view_service_.look_from(view_side::plus_y); break;
-        case command::view_from_minus_y: view_service_.look_from(view_side::minus_y); break;
-        case command::view_from_iso: view_service_.look_from(view_side::iso); break;
+        case command::view_toggle_projection:
+            view_service_.toggle_projection();
+            break;
+        case command::view_from_plus_z:
+            view_service_.look_from(view_side::plus_z);
+            break;
+        case command::view_from_minus_z:
+            view_service_.look_from(view_side::minus_z);
+            break;
+        case command::view_from_plus_x:
+            view_service_.look_from(view_side::plus_x);
+            break;
+        case command::view_from_minus_x:
+            view_service_.look_from(view_side::minus_x);
+            break;
+        case command::view_from_plus_y:
+            view_service_.look_from(view_side::plus_y);
+            break;
+        case command::view_from_minus_y:
+            view_service_.look_from(view_side::minus_y);
+            break;
+        case command::view_from_iso:
+            view_service_.look_from(view_side::iso);
+            break;
 
-        case command::play_pause: state_.anim.need_toggle_playback = true; break;
-        case command::step_back: state_.anim.need_step_backward = true; break;
-        case command::step_forward: state_.anim.need_step_forward = true; break;
+        case command::play_pause:
+            state_.anim.need_toggle_playback = true;
+            break;
+        case command::step_back:
+            state_.anim.need_step_backward = true;
+            break;
+        case command::step_forward:
+            state_.anim.need_step_forward = true;
+            break;
 
-        case command::record_key: keyframe_service_.record_pose(false); break;
-        case command::record_key_all: keyframe_service_.record_pose(true); break;
-        case command::prev_key: keyframe_service_.step_to_key(false); break;
-        case command::next_key: keyframe_service_.step_to_key(true); break;
+        case command::record_key:
+            keyframe_service_.record_pose(false);
+            break;
+        case command::record_key_all:
+            keyframe_service_.record_pose(true);
+            break;
+        case command::prev_key:
+            keyframe_service_.step_to_key(false);
+            break;
+        case command::next_key:
+            keyframe_service_.step_to_key(true);
+            break;
 
         case command::tool_select:
         case command::tool_add_voxel:
@@ -448,7 +527,8 @@ auto app::run_command_(
         case command::tool_color_picker:
         case command::tool_move_pivot:
         case command::tool_select_box:
-        case command::tool_pose: break;
+        case command::tool_pose:
+            break;
     }
 }
 
@@ -645,7 +725,7 @@ auto app::sync_visibility_() -> void {
         return;
     }
 
-    auto& world     = get_engine().get_world();
+    auto& world = get_engine().get_world();
 
     const auto edited = state_.ctx.shows_volume() ? state_.ctx.node_name() : std::string_view{};
 
@@ -663,7 +743,9 @@ auto app::sync_visibility_() -> void {
             is_edited = !edited.empty() && named->second == edited;
         }
 
-        const bool shown = !hidden || is_edited;
+        const bool paste_base = state_.paste.active() && named != scene.entity_to_name.end() &&
+            named->second == state_.paste.node_name;
+        const bool shown = (!hidden || is_edited || ent == state_.paste.preview) && !paste_base;
         if (world.has<ecs::model_component>(ent) &&
             world.get<ecs::model_component>(ent).visible != shown) {
             world.edit<ecs::model_component>(ent).visible = shown;
@@ -680,25 +762,25 @@ auto app::sync_visibility_() -> void {
 auto app::refresh_volume_bounds_() -> void {
     auto& world = get_engine().get_world();
 
-    const asset::model* model = nullptr;
-    const auto it             = state_.scene.name_to_entity.find(state_.edited_node());
+    asset::model_resource model;
+    const auto it = state_.scene.name_to_entity.find(state_.edited_node());
     if (it != state_.scene.name_to_entity.end() && world.has<ecs::model_component>(it->second)) {
-        model = world.get<ecs::model_component>(it->second).model.get();
+        model = world.system<ecs::model_system>().resource(it->second);
     }
 
-    if (model == nullptr) {
+    if (!model) {
         state_.volume.source = asset::invalid_model_identity;
         state_.volume.occupied.reset();
         return;
     }
 
-    const auto id = model->get_identity();
+    const auto id = model.identity();
     if (id == state_.volume.source) {
         return;
     }
 
     state_.volume.source   = id;
-    state_.volume.occupied = asset::occupied_bounds(*model);
+    state_.volume.occupied = asset::occupied_bounds(model);
 }
 
 // см. docs/architecture/game-combat.md#игра-и-бой
@@ -707,8 +789,8 @@ auto app::render_collider_overlay_() -> void {
         return;
     }
 
-    auto& world    = get_engine().get_world();
-    auto& renderer = get_engine().get_renderer();
+    auto& world                   = get_engine().get_world();
+    auto& renderer                = get_engine().get_renderer();
     const ecs::layer_mask hurtbox = world.resource<ecs::layer_table>().bit("hurtbox");
     const ecs::layer_mask hitbox  = world.resource<ecs::layer_table>().bit("hitbox");
     for (const auto& [name, ent] : state_.scene.name_to_entity) {
@@ -722,16 +804,17 @@ auto app::render_collider_overlay_() -> void {
             const bool takes = (box.layers & hurtbox) != 0;
             const bool deals = (box.layers & hitbox) != 0;
             const bool solid = (box.layers & ecs::spatial_layer::solid) != 0;
-            const color tint = takes && deals ? (chosen ? colors::purple_8 : colors::purple_5)
-                : takes                       ? (chosen ? colors::blue_8 : colors::blue_5)
-                : deals                       ? (chosen ? colors::red_8 : colors::red_5)
-                : solid                       ? (chosen ? colors::green_8 : colors::green_5)
-                                              : colors::gray_8;
+            const color tint = takes && deals ? (chosen ? colors::purple_8 : colors::purple_5) :
+                takes                         ? (chosen ? colors::blue_8 : colors::blue_5) :
+                deals                         ? (chosen ? colors::red_8 : colors::red_5) :
+                solid                         ? (chosen ? colors::green_8 : colors::green_5) :
+                                                colors::gray_8;
             renderer.draw_box(
                 ecs::world_matrix_of(world, ent) * math::translation_matrix(box.position) *
                     math::rotation_matrix(box.rotation) *
                     math::translation_matrix(box.size * -0.5f),
-                box.size, tint
+                box.size,
+                tint
             );
         }
     }
@@ -753,8 +836,8 @@ auto app::render_volume_overlay_() -> void {
         return;
     }
 
-    const auto& model_comp     = world.get<ecs::model_component>(ent);
-    auto& renderer             = get_engine().get_renderer();
+    const auto& model_comp = world.get<ecs::model_component>(ent);
+    auto& renderer         = get_engine().get_renderer();
 
     if (state_.volume.occupied) {
         const auto& bounds = *state_.volume.occupied;
@@ -767,7 +850,8 @@ auto app::render_volume_overlay_() -> void {
         };
 
         renderer.draw_box(
-            ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp) * math::translation_matrix(corner),
+            ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp) *
+                math::translation_matrix(corner),
             vec3f{
                 static_cast<float32>(size.x),
                 static_cast<float32>(size.y),
@@ -788,7 +872,8 @@ auto app::render_volume_overlay_() -> void {
         };
 
         renderer.draw_box(
-            ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp) * math::translation_matrix(corner),
+            ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp) *
+                math::translation_matrix(corner),
             vec3f{
                 static_cast<float32>(size.x),
                 static_cast<float32>(size.y),
@@ -808,7 +893,9 @@ auto app::render_volume_overlay_() -> void {
 
 auto app::init_asset_dirs_() -> void {
     for (const auto& dir :
-         {app_state::prefab_dir(), app_state::model_dir(), app_state::clip_dir(),
+         {app_state::prefab_dir(),
+          app_state::model_dir(),
+          app_state::clip_dir(),
           app_state::fsm_dir()}) {
         if (std::filesystem::exists(dir)) {
             continue;

@@ -266,7 +266,27 @@ auto combined_buffer_pool::update_meshes_(
 ) -> void {
     sort_keys_.clear();
     sort_keys_.reserve(mesh_pending_entities_.size());
+    settled_entities_.clear();
+    const auto forget = [&](entity ent) {
+        set_hidden_(ent, false);
+        if (auto* info = entity_buffer_infos_.get(ent)) {
+            touched_bounds_.push_back(info->bounds);
+            release_volume_(*info);
+            if (const auto swapped = buffers_[info->buffer_index]->free(key_of(ent))) {
+                rewrite_swapped_(world, info->buffer_index, entity_of(*swapped));
+            }
+            entity_buffer_infos_.remove(ent);
+        }
+        chunk_links_.erase(ent);
+        settled_entities_.push_back(ent);
+    };
     for (entity ent : mesh_pending_entities_) {
+        const auto* model = world.try_get<model_component>(ent);
+        if (model == nullptr || !model->has_model() || !model->visible ||
+            !world.has<transform_component>(ent)) {
+            forget(ent);
+            continue;
+        }
         float32 dist_sq    = 0.0f;
         const auto* bounds = world.try_get<model_bounds_component>(ent);
         if (bounds != nullptr && bounds->valid) {
@@ -288,7 +308,6 @@ auto combined_buffer_pool::update_meshes_(
     stats_.meshes_placed    = 0;
     stats_.meshes_rewritten = 0;
 
-    settled_entities_.clear();
     uploaded_models_.clear();
 
     std::size_t ordered = 0;
@@ -306,26 +325,7 @@ auto combined_buffer_pool::update_meshes_(
         }
         const entity ent = sort_keys_[i].ent;
 
-        const auto* model        = world.try_get<model_component>(ent);
-        const bool has_model     = model != nullptr && model->has_model();
-        const bool has_transform = world.has<transform_component>(ent);
-
-        if (!has_model || !has_transform) {
-            set_hidden_(ent, false);
-
-            if (auto* buffer_info = entity_buffer_infos_.get(ent)) {
-                touched_bounds_.push_back(buffer_info->bounds);
-                release_volume_(*buffer_info);
-                if (const auto swapped = buffers_[buffer_info->buffer_index]->free(key_of(ent))) {
-                    rewrite_swapped_(world, buffer_info->buffer_index, entity_of(*swapped));
-                }
-                entity_buffer_infos_.remove(ent);
-            }
-            settled_entities_.push_back(ent);
-            continue;
-        }
-
-        const auto& model_comp = *model;
+        const auto& model_comp = world.get<model_component>(ent);
 
         auto model_id    = model_comp.get_identity();
         const int32 step = entity_lod_step(world, ent);
@@ -380,12 +380,12 @@ auto combined_buffer_pool::update_meshes_(
                         release_volume_(buffer_info);
                         fresh = instance_corners::on_world_grid();
                     } else if (buffer_info.corners == instance_corners::on_world_grid()) {
-                        fresh                    = model_volumes_->acquire(*model_comp.model);
+                        fresh                    = model_volumes_->acquire(model_comp.resource);
                         buffer_info.volume_model = fresh.has_volume() ?
                             model_id.index :
                             asset::model_identity::invalid_index;
                     } else if (buffer_info.volume_model != asset::model_identity::invalid_index) {
-                        fresh = model_volumes_->refresh(*model_comp.model);
+                        fresh = model_volumes_->refresh(model_comp.resource);
                     }
                     if (fresh != buffer_info.corners) {
                         buffer_info.corners = fresh;
@@ -427,7 +427,7 @@ auto combined_buffer_pool::update_meshes_(
 
         const auto corners = on_world_grid ?
             instance_corners::on_world_grid() :
-            model_volumes_->acquire(*model_comp.model);
+            model_volumes_->acquire(model_comp.resource);
 
         buffer->allocate(key_of(ent), model_id, *mesh_ptr, transform_matrix, ent_bounds, corners);
         uploaded_models_.emplace_back(model_id, step);

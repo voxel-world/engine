@@ -64,19 +64,19 @@ auto model_occupancy_buffer::give_back_(const volume& held) -> void {
     stats_.words_used -= held.words;
 }
 
-auto model_occupancy_buffer::write_(const asset::model& voxels, const volume& held) -> void {
-    voxels.build_bit_rows(std::span<uint32>{mapped_ + held.offset, held.words});
+auto model_occupancy_buffer::write_(const asset::model_resource& voxels, const volume& held) -> void {
+    voxels.read().build_bit_rows(std::span<uint32>{mapped_ + held.offset, held.words});
 }
 
-auto model_occupancy_buffer::acquire(const asset::model& voxels) -> instance_corners {
-    const uint32 model_index = voxels.get_identity().index;
+auto model_occupancy_buffer::acquire(const asset::model_resource& voxels) -> instance_corners {
+    const uint32 model_index = voxels.identity().index;
 
     if (const auto found = volumes_.find(model_index); found != volumes_.end()) {
         ++found->second.holders;
         return corners_of_(found->second);
     }
 
-    const vec3i size = voxels.size();
+    const vec3i size = voxels.read().size();
     if (size.x > longest_side || size.y > longest_side || size.z > longest_side) {
         ++stats_.refused;
         return instance_corners::baked();
@@ -99,8 +99,8 @@ auto model_occupancy_buffer::acquire(const asset::model& voxels) -> instance_cor
     return corners_of_(held);
 }
 
-auto model_occupancy_buffer::keep_copy(const asset::model& voxels) -> instance_corners {
-    const vec3i size = voxels.size();
+auto model_occupancy_buffer::keep_copy(const asset::model_resource& voxels) -> instance_corners {
+    const vec3i size = voxels.read().size();
     if (size.x > longest_side || size.y > longest_side || size.z > longest_side) {
         ++stats_.refused;
         return instance_corners::baked();
@@ -122,15 +122,15 @@ auto model_occupancy_buffer::keep_copy(const asset::model& voxels) -> instance_c
     return corners_of_(held);
 }
 
-auto model_occupancy_buffer::refresh(const asset::model& voxels) -> instance_corners {
-    const auto found = volumes_.find(voxels.get_identity().index);
+auto model_occupancy_buffer::refresh(const asset::model_resource& voxels) -> instance_corners {
+    const auto found = volumes_.find(voxels.identity().index);
     if (found == volumes_.end()) {
         return instance_corners::baked();
     }
 
     volume& held = found->second;
 
-    const vec3i size = voxels.size();
+    const vec3i size = voxels.read().size();
     if (size != held.size) {
         const uint32 words = words_for_(size);
         const bool fits    = size.x <= longest_side && size.y <= longest_side &&

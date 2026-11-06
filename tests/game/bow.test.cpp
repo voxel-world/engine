@@ -210,13 +210,13 @@ auto pose_lowest_point(const archer& a) -> float32 {
         if (!part.is_valid() || !a.world.has<ecs::model_component>(part)) {
             continue;
         }
-        const auto& model = a.world.get<ecs::model_component>(part).model;
-        if (!model) {
+        const auto model = a.world.get<ecs::model_component>(part).read();
+        if (!model.valid()) {
             continue;
         }
-        const float32 unit = static_cast<float32>(model->world_units_per_voxel());
-        const vec3i size   = model->size();
-        const vec3f low    = model->pivot() * -unit;
+        const float32 unit = static_cast<float32>(model.world_units_per_voxel());
+        const vec3i size   = model.size();
+        const vec3f low    = model.pivot() * -unit;
         const vec3f high   = vec3f{static_cast<float32>(size.x), static_cast<float32>(size.y),
                                    static_cast<float32>(size.z)} * unit + low;
         const mat4f placed = ecs::world_matrix_of(a.world, part);

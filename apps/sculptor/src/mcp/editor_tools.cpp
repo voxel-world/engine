@@ -4,6 +4,8 @@ import std;
 
 import vw.core;
 import vw.asset;
+import vw.ecs;
+import vw.world;
 import vw.gfx;
 
 namespace vw::sculptor::mcp {
@@ -23,7 +25,9 @@ constexpr std::string_view delete_schema = R"({
 constexpr std::string_view no_arguments =
     R"({"type": "object", "properties": {}, "additionalProperties": false})";
 
-[[nodiscard]] auto name_of(edit_kind kind) -> std::string_view {
+[[nodiscard]] auto name_of(
+    edit_kind kind
+) -> std::string_view {
     switch (kind) {
         case edit_kind::prefab:
             return "prefab";
@@ -39,7 +43,9 @@ constexpr std::string_view no_arguments =
     return "unknown";
 }
 
-[[nodiscard]] auto name_of(tools tool) -> std::string_view {
+[[nodiscard]] auto name_of(
+    tools tool
+) -> std::string_view {
     switch (tool) {
         case tools::invalid:
             return "none";
@@ -67,7 +73,9 @@ constexpr std::string_view no_arguments =
     return "unknown";
 }
 
-[[nodiscard]] auto describe_editor(const editor_bindings& bindings) -> json::value {
+[[nodiscard]] auto describe_editor(
+    const editor_bindings& bindings
+) -> json::value {
     const app_state& state = *bindings.state;
 
     json::array contexts;
@@ -100,7 +108,22 @@ constexpr std::string_view no_arguments =
         open_clips.emplace_back(std::move(clip_name));
     }
 
+    auto& world        = bindings.engine->get_world();
+    uint64 model_count = 0;
+    world.registry().for_each<ecs::model_component>(
+        [&](ecs::entity, const ecs::model_component& model) {
+            if (model.has_model()) {
+                ++model_count;
+            }
+        }
+    );
+    const auto mesh_jobs = bindings.engine->get_jobs().get_lane_stats(job_lane::mesh);
     return json::object{
+        {"world_entity_count", static_cast<uint64>(world.registry().alive_entities().size())},
+        {"world_model_count", model_count},
+        {"mesh_pending_count", bindings.engine->get_renderer().get_mesh_pool().get_pending_count()},
+        {"mesh_jobs_queued", mesh_jobs.queued},
+        {"mesh_jobs_running", mesh_jobs.running},
         {"prefab", json_or_null(state.file.filename)},
         {"asset_root", app_state::asset_root_name},
         {"root_node", json_or_null(state.scene.root_name)},
@@ -114,14 +137,14 @@ constexpr std::string_view no_arguments =
         {"open_clips", std::move(open_clips)},
         {"machine", state.fsm.is_open() ? json::value{state.fsm.source.str()} : json::value{}},
         {"fitting",
-         state.fitting.is_shown()
-             ? json::value{json::object{
-                   {"prefab", state.fitting.prefab},
-                   {"node", state.fitting.node},
-                   {"socket", state.fitting.socket},
-                   {"visible", state.fitting.visible},
-               }}
-             : json::value{}},
+         state.fitting.is_shown() ?
+             json::value{json::object{
+                 {"prefab", state.fitting.prefab},
+                 {"node", state.fitting.node},
+                 {"socket", state.fitting.socket},
+                 {"visible", state.fitting.visible},
+             }} :
+             json::value{}},
         {"unsaved",
          json::object{
              {"prefab", state.file.has_unsaved_changes},
@@ -135,7 +158,9 @@ constexpr std::string_view no_arguments =
     };
 }
 
-[[nodiscard]] auto history_state(const editor_bindings& bindings) -> json::value {
+[[nodiscard]] auto history_state(
+    const editor_bindings& bindings
+) -> json::value {
     return json::object{
         {"can_undo", !bindings.operations->is_undo_empty()},
         {"can_redo", !bindings.operations->is_redo_empty()},
@@ -143,8 +168,9 @@ constexpr std::string_view no_arguments =
     };
 }
 
-[[nodiscard]] auto list_refs(const std::filesystem::path& dir, std::string_view extension)
-    -> json::value {
+[[nodiscard]] auto list_refs(
+    const std::filesystem::path& dir, std::string_view extension
+) -> json::value {
     std::vector<std::string> refs;
     for (const asset::asset_ref& ref : collect_asset_refs(dir, extension)) {
         refs.push_back(ref.str());
@@ -178,18 +204,22 @@ constexpr std::string_view no_arguments =
 
     json::array listed;
     for (std::size_t row = 0; row < rows.size(); ++row) {
-        listed.emplace_back(json::object{
-            {"index", row},
-            {"name", rows[row].name},
-            {"glow", rows[row].glow},
-            {"emission", rows[row].emission},
-            {"sways", rows[row].sways},
-        });
+        listed.emplace_back(
+            json::object{
+                {"index", row},
+                {"name", rows[row].name},
+                {"glow", rows[row].glow},
+                {"emission", rows[row].emission},
+                {"sways", rows[row].sways},
+            }
+        );
     }
     return json::object{{"materials", std::move(listed)}};
 }
 
-[[nodiscard]] auto list_palette(const voxel_registry& registry) -> json::value {
+[[nodiscard]] auto list_palette(
+    const voxel_registry& registry
+) -> json::value {
     json::array voxels;
     for (const voxel_type& type : registry.all()) {
         if (type.id.value == 0 || !registry.known(type.id)) {
@@ -207,11 +237,13 @@ constexpr std::string_view no_arguments =
 
     json::array groups;
     for (const voxel_group& group : registry.groups()) {
-        groups.emplace_back(json::object{
-            {"name", group.name},
-            {"first_index", group.first.value},
-            {"count", group.count},
-        });
+        groups.emplace_back(
+            json::object{
+                {"name", group.name},
+                {"first_index", group.first.value},
+                {"count", group.count},
+            }
+        );
     }
 
     return json::object{
@@ -223,7 +255,9 @@ constexpr std::string_view no_arguments =
 
 }  // namespace
 
-auto json_of(float32 number) -> json::value {
+auto json_of(
+    float32 number
+) -> json::value {
     if (number == 0.0F) {
         return 0.0;
     }
@@ -236,26 +270,36 @@ auto json_of(float32 number) -> json::value {
     return shortest;
 }
 
-auto json_of(const vec3f& vector) -> json::value {
+auto json_of(
+    const vec3f& vector
+) -> json::value {
     return json::array{json_of(vector.x), json_of(vector.y), json_of(vector.z)};
 }
 
-auto json_of(const vec3i& vector) -> json::value {
+auto json_of(
+    const vec3i& vector
+) -> json::value {
     return json::array{vector.x, vector.y, vector.z};
 }
 
-auto json_or_null(std::string_view text) -> json::value {
+auto json_or_null(
+    std::string_view text
+) -> json::value {
     return text.empty() ? json::value{} : json::value{text};
 }
 
-auto editor_busy_reason(const app_state& state) -> std::string_view {
+auto editor_busy_reason(
+    const app_state& state
+) -> std::string_view {
     if (state.paste.active()) {
         return "a paste is being placed; confirm or cancel it in the editor";
     }
     return state.activity.busy_reason;
 }
 
-auto when_idle(const editor_bindings& bindings, tool_body body) -> tool_body {
+auto when_idle(
+    const editor_bindings& bindings, tool_body body
+) -> tool_body {
     return [bindings, body = std::move(body)](const json::value& arguments) -> tool_outcome {
         const std::string_view reason = editor_busy_reason(*bindings.state);
         if (!reason.empty()) {
@@ -265,44 +309,48 @@ auto when_idle(const editor_bindings& bindings, tool_body body) -> tool_body {
     };
 }
 
-auto make_editor_tools(const editor_bindings& bindings) -> std::vector<tool> {
+auto make_editor_tools(
+    const editor_bindings& bindings
+) -> std::vector<tool> {
     std::vector<tool> tools;
 
-    tools.push_back(tool{
-        .name = "editor_state",
-        .description =
-            "Report what the editor has open: the prefab, the edit context, the selected and "
-            "edited node, the active clip and state machine, unsaved changes, whether undo and "
-            "redo are possible, and whether the editor is busy. Call this first and after "
-            "anything fails.",
-        .input_schema = no_arguments,
-        .run =
-            [bindings](const json::value&) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "editor_state",
+            .description =
+                "Report what the editor has open: the prefab, the edit context, the selected and "
+                "edited node, the active clip and state machine, unsaved changes, whether undo and "
+                "redo are possible, and whether the editor is busy. Call this first and after "
+                "anything fails.",
+            .input_schema = no_arguments,
+            .run          = [bindings](const json::value&) -> tool_outcome {
                 return tool_success(describe_editor(bindings));
             },
-    });
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "assets_list",
-        .description =
-            "List the asset files the editor can open, as paths relative to the asset root: "
-            "prefabs (.vox, by file name), volumes (.voxm), animation clips (.voxa) and state "
-            "machines (.voxf).",
-        .input_schema = no_arguments,
-        .run          = [](const json::value&) -> tool_outcome { return tool_success(list_assets()); },
-    });
+    tools.push_back(
+        tool{
+            .name = "assets_list",
+            .description =
+                "List the asset files the editor can open, as paths relative to the asset root: "
+                "prefabs (.vox, by file name), volumes (.voxm), animation clips (.voxa) and state "
+                "machines (.voxf).",
+            .input_schema = no_arguments,
+            .run = [](const json::value&) -> tool_outcome { return tool_success(list_assets()); },
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "asset_delete",
-        .description =
-            "Delete an asset file from disk: a prefab together with the folder of its volumes, "
-            "an animation clip, or a state machine. It cannot be undone from the editor; only "
-            "version control brings a file back. Refused while the asset is open or while "
-            "another asset names it, and the answer says which.",
-        .input_schema = delete_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "asset_delete",
+            .description =
+                "Delete an asset file from disk: a prefab together with the folder of its volumes, "
+                "an animation clip, or a state machine. It cannot be undone from the editor; only "
+                "version control brings a file back. Refused while the asset is open or while "
+                "another asset names it, and the answer says which.",
+            .input_schema = delete_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"kind", "name"});
                 const std::string kind = in.text("kind");
@@ -317,9 +365,11 @@ auto make_editor_tools(const editor_bindings& bindings) -> std::vector<tool> {
                 } else if (kind == "machine") {
                     wanted = asset_kind::machine;
                 } else if (kind != "prefab") {
-                    return tool_failure(std::format(
-                        "arguments.kind: expected prefab, clip or machine, found '{}'", kind
-                    ));
+                    return tool_failure(
+                        std::format(
+                            "arguments.kind: expected prefab, clip or machine, found '{}'", kind
+                        )
+                    );
                 }
 
                 const auto removed = bindings.assets->remove(wanted, name);
@@ -332,69 +382,73 @@ auto make_editor_tools(const editor_bindings& bindings) -> std::vector<tool> {
                     files.emplace_back(file);
                 }
                 return tool_success(json::object{{"deleted", std::move(files)}});
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "palette_list",
-        .description =
-            "List every voxel a volume may contain: its index, name and colour. Index 0 is air. "
-            "The palette is fixed and shared by all volumes.",
-        .input_schema = no_arguments,
-        .run =
-            [bindings](const json::value&) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "palette_list",
+            .description =
+                "List every voxel a volume may contain: its index, name and colour. "
+                "Index 0 is air. "
+                "The palette is fixed and shared by all volumes.",
+            .input_schema = no_arguments,
+            .run          = [bindings](const json::value&) -> tool_outcome {
                 return tool_success(list_palette(bindings.engine->get_voxel_registry()));
             },
-    });
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "material_list",
-        .description =
-            "List the materials a voxel may be made of: index, name and what the material does. "
-            "'glow' is how bright the voxel shines by itself (0-255), 'emission' the light it "
-            "casts on its surroundings (0-15), 'sways' whether it moves in the wind. A voxel "
-            "is a colour from palette_list plus one of these; 'inert' does nothing.",
-        .input_schema = no_arguments,
-        .run =
-            [](const json::value&) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "material_list",
+            .description =
+                "List the materials a voxel may be made of: index, name and what the material "
+                "does. "
+                "'glow' is how bright the voxel shines by itself (0-255), 'emission' the light it "
+                "casts on its surroundings (0-15), 'sways' whether it moves in the wind. A voxel "
+                "is a colour from palette_list plus one of these; 'inert' does nothing.",
+            .input_schema = no_arguments,
+            .run          = [](const json::value&) -> tool_outcome {
                 return tool_success(list_materials());
             },
-    });
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "undo",
-        .description =
-            "Undo the last edit, exactly as Ctrl+Z in the editor. The history is shared with the "
-            "user and is cleared by opening, closing, creating or renaming a prefab.",
-        .input_schema = no_arguments,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value&) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "undo",
+            .description =
+                "Undo the last edit, exactly as Ctrl+Z in the editor. The history is shared with "
+                "the "
+                "user and is cleared by opening, closing, creating or renaming a prefab.",
+            .input_schema = no_arguments,
+            .run          = when_idle(bindings, [bindings](const json::value&) -> tool_outcome {
                 if (bindings.operations->is_undo_empty()) {
                     return tool_failure("there is nothing to undo");
                 }
                 bindings.operations->undo();
                 return tool_success(history_state(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name         = "redo",
-        .description  = "Redo the edit that undo took back, exactly as Ctrl+Shift+Z in the editor.",
-        .input_schema = no_arguments,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value&) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "redo",
+            .description =
+                "Redo the edit that undo took back, exactly as Ctrl+Shift+Z in the editor.",
+            .input_schema = no_arguments,
+            .run          = when_idle(bindings, [bindings](const json::value&) -> tool_outcome {
                 if (bindings.operations->is_redo_empty()) {
                     return tool_failure("there is nothing to redo");
                 }
                 bindings.operations->redo();
                 return tool_success(history_state(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
     append_prefab_tools(tools, bindings);
     append_node_tools(tools, bindings);

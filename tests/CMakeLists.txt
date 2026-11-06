@@ -59,6 +59,8 @@ add_executable(asset_tests
     asset/file_io.test.cpp
     asset/page_pool.test.cpp
     asset/page_format.test.cpp
+    asset/model_store.test.cpp
+    asset/model_access.test.cpp
     asset/model_emitters.test.cpp
     asset/model_materials.test.cpp
     asset/model_states.test.cpp
@@ -96,6 +98,11 @@ target_compile_features(asset_tests PRIVATE cxx_std_23)
 vw_use_std_module(asset_tests)
 
 catch_discover_tests(asset_tests)
+
+add_executable(model_store_bench asset/model_store_bench.cpp)
+target_link_libraries(model_store_bench PRIVATE vw_core vw_asset)
+target_compile_features(model_store_bench PRIVATE cxx_std_23)
+vw_use_std_module(model_store_bench)
 
 add_executable(net_tests
     net/endpoint.test.cpp
@@ -169,6 +176,7 @@ add_executable(world_tests
     world/occupancy_log.test.cpp
     world/surface.test.cpp
     world/cover.test.cpp
+    world/placement_cover.test.cpp
     world/grass_tuft.test.cpp
     world/trees.test.cpp
     world/terrain_step.test.cpp
@@ -186,7 +194,9 @@ add_executable(world_tests
     world/collision_catalog.test.cpp
     world/collision_bootstrap.test.cpp
     world/model_bounds.test.cpp
+    world/model_gateway.test.cpp
     world/world_grid_component.test.cpp
+    world/world_edit.test.cpp
     world/blob_shadow.test.cpp
     world/fixture.test.cpp
     world/structure.test.cpp

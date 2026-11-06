@@ -19,7 +19,9 @@ namespace {
 constexpr float32 label_column = 70.f;
 constexpr float32 field_width  = 220.f;
 
-auto row_label(std::string_view label) -> void {
+auto row_label(
+    std::string_view label
+) -> void {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label.data(), label.data() + label.size());
     ImGui::SameLine(label_column);
@@ -28,8 +30,7 @@ auto row_label(std::string_view label) -> void {
 }  // namespace
 
 create_entity_modal::create_entity_modal(
-    engine_type& eng, app_state& state, operation_manager& op_manager,
-    asset::model_library& library
+    engine_type& eng, app_state& state, operation_manager& op_manager, asset::model_library& library
 )
     : engine_(&eng), state_(&state), op_manager_(&op_manager), library_(&library) {}
 
@@ -81,10 +82,15 @@ auto create_entity_modal::render(
     render_role_();
 
     switch (role_) {
-        case entity_role::model: render_model_fields_(); break;
-        case entity_role::point: render_point_fields_(); break;
+        case entity_role::model:
+            render_model_fields_();
+            break;
+        case entity_role::point:
+            render_point_fields_();
+            break;
         case entity_role::socket:
-        case entity_role::empty: break;
+        case entity_role::empty:
+            break;
     }
 
     ImGui::Spacing();
@@ -221,14 +227,14 @@ auto create_entity_modal::pick_model_file_(
 ) -> void {
     model_file_ = ref;
 
-    const auto loaded = library_->load(ref);
+    const auto loaded = library_->load_resource(ref);
     if (!loaded.has_value()) {
         model_file_info_ = "failed to load";
         return;
     }
 
-    const auto& volume = **loaded;
-    const auto size    = volume.size();
+    const auto volume = loaded->read();
+    const auto size   = volume.size();
 
     model_file_info_ = std::format("{}x{}x{}", size.x, size.y, size.z);
 }
@@ -256,8 +262,9 @@ auto create_entity_modal::render_extras_() -> void {
         }
     }
 
-    const auto header = chosen.empty() ? std::string{"More components"}
-                                       : std::format("More components: {}", chosen);
+    const auto header = chosen.empty() ?
+        std::string{"More components"} :
+        std::format("More components: {}", chosen);
 
     if (!ImGui::TreeNodeEx("##extras", ImGuiTreeNodeFlags_None, "%s", header.c_str())) {
         return;
@@ -285,12 +292,14 @@ auto create_entity_modal::covered_by_role_(
     uint32 component
 ) const -> bool {
     switch (role_) {
-        case entity_role::socket: return component == ecs::component_id_of<ecs::socket_component>();
+        case entity_role::socket:
+            return component == ecs::component_id_of<ecs::socket_component>();
         case entity_role::point:
             return component == ecs::component_id_of<ecs::furniture_point_component>() ||
                 component == ecs::component_id_of<ecs::connection_point_component>();
         case entity_role::model:
-        case entity_role::empty: break;
+        case entity_role::empty:
+            break;
     }
     return false;
 }
@@ -318,7 +327,8 @@ auto create_entity_modal::create_entity_() -> bool {
     std::vector<std::unique_ptr<base_operation>> parts;
     parts.push_back(
         std::make_unique<create_entity_operation>(
-            *engine_, *state_,
+            *engine_,
+            *state_,
             create_entity_params{
                 .name = name_, .parent_name = becomes_root ? std::string{} : parent_name_
             }
@@ -328,24 +338,26 @@ auto create_entity_modal::create_entity_() -> bool {
     switch (role_) {
         case entity_role::model:
             if (source_ == volume_source::blank) {
-                if (size_.x <= 0 || size_.y <= 0 || size_.z <= 0) {
-                    error_ = "Size dimensions must be greater than zero.";
+                if (size_.x < 1 || size_.y < 1 || size_.z < 1 || size_.x > 64 || size_.y > 64 ||
+                    size_.z > 64) {
+                    error_ = "Size dimensions must be within 1..64.";
                     return false;
                 }
                 parts.push_back(
                     std::make_unique<add_model_component_operation>(
-                        *engine_, *state_,
-                        add_model_component_params{.name = name_, .size = size_}
+                        *engine_, *state_, add_model_component_params{.name = name_, .size = size_}
                     )
                 );
             } else {
-                if (model_file_.empty() || !library_->load(model_file_).has_value()) {
+                if (model_file_.empty() || !library_->load_resource(model_file_).has_value()) {
                     error_ = "Choose a volume file that loads.";
                     return false;
                 }
                 parts.push_back(
                     std::make_unique<attach_model_operation>(
-                        *engine_, *state_, *library_,
+                        *engine_,
+                        *state_,
+                        *library_,
                         attach_model_params{.name = name_, .source = model_file_}
                     )
                 );
@@ -363,13 +375,15 @@ auto create_entity_modal::create_entity_() -> bool {
         case entity_role::point:
             parts.push_back(
                 std::make_unique<set_point_operation>(
-                    *engine_, *state_,
+                    *engine_,
+                    *state_,
                     set_point_params{.name = name_, .kind = point_kind_, .tag = point_tag_}
                 )
             );
             break;
 
-        case entity_role::empty: break;
+        case entity_role::empty:
+            break;
     }
 
     for (const auto& drawer : default_drawers().all()) {

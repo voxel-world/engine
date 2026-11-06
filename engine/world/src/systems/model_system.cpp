@@ -8,11 +8,10 @@ namespace vw::ecs {
 namespace {
 
 auto model_pointer_hash(
-    const asset::model* model
+    uint64 key
 ) -> std::size_t {
-    uint64 key = static_cast<uint64>(std::hash<const asset::model*>{}(model));
-    key        = (key ^ (key >> 30U)) * 0xBF58476D1CE4E5B9ULL;
-    key        = (key ^ (key >> 27U)) * 0x94D049BB133111EBULL;
+    key = (key ^ (key >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+    key = (key ^ (key >> 27U)) * 0x94D049BB133111EBULL;
     return static_cast<std::size_t>(key ^ (key >> 31U));
 }
 
@@ -45,7 +44,9 @@ auto transformed_bounds(
 model_system::model_system(
     world& w
 )
-    : world_(&w) {
+    : world_(&w)
+    , store_{w.resource<asset::model_registry>().get_identity_pool()}
+    , scope_{store_.create_scope().value()} {
     auto& reg              = w.registry();
     const uint32 bounds_id = component_id_of<model_bounds_component>();
     reg.add_change_dep(component_id_of<model_component>(), bounds_id);
@@ -55,6 +56,337 @@ model_system::model_system(
         .owner  = this,
         .invoke = +[](void* self, entity ent) { static_cast<model_system*>(self)->edited_(ent); },
     });
+}
+
+auto model_system::read(
+    entity ent
+) const -> asset::content_read_view {
+    const auto* held = world_->registry().try_get<model_component>(ent);
+    return held ? held->read() : asset::content_read_view{};
+}
+auto model_system::resource(
+    entity ent
+) const -> asset::model_resource {
+    const auto* held = world_->registry().try_get<model_component>(ent);
+    return held ? held->resource : asset::model_resource{};
+}
+auto model_system::reference(
+    entity ent
+) const -> asset::model_ref {
+    const auto* held = world_->registry().try_get<model_component>(ent);
+    return held ? held->reference() : asset::model_ref{};
+}
+
+auto model_system::publish_static(
+    asset::model_builder&& builder
+) -> std::expected<asset::model_resource, asset::model_error> {
+    const auto published = store_.publish_static(std::move(builder), scope_);
+    if (!published) {
+        return std::unexpected(published.error());
+    }
+    return asset::resource_from(store_, *published);
+}
+
+auto model_system::bind(
+    entity ent, asset::model_resource resource
+) -> std::expected<void, asset::model_error> {
+    return replace_(ent, std::move(resource));
+}
+
+auto model_system::bind(
+    entity ent, asset::model_resource resource, const asset::asset_ref& source
+) -> std::expected<void, asset::model_error> {
+    auto replaced = replace_(ent, std::move(resource));
+    if (replaced) {
+        world_->edit<model_component>(ent).source = source;
+    }
+    return replaced;
+}
+
+auto model_system::assign_static(
+    entity ent, asset::model_resource resource, const asset::asset_ref& source
+) -> std::expected<void, asset::model_error> {
+    if (!resource.managed() || resource.reference().kind != asset::model_kind::static_asset) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    return bind(ent, std::move(resource), source);
+}
+
+auto model_system::capture(
+    entity ent
+) const -> std::expected<asset::model_read_lease, asset::model_error> {
+    const auto* held = world_->registry().try_get<model_component>(ent);
+    if (held == nullptr || !held->resource || !held->resource.managed()) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    return held->resource.store()->acquire_read(held->reference());
+}
+
+auto model_system::assign_copy(
+    entity ent, const asset::model_resource& resource, const asset::asset_ref& source
+) -> std::expected<void, asset::model_error> {
+    if (!resource) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    const auto allowed = validate_replacement_(ent);
+    if (!allowed) {
+        return allowed;
+    }
+    auto content = asset::copy_model_content(store_, resource.read());
+    if (!content) {
+        return std::unexpected(content.error());
+    }
+    return publish_content_(ent, std::move(*content), source, false);
+}
+
+auto model_system::replace_content(
+    entity ent, asset::content_read_view content
+) -> std::expected<void, asset::model_error> {
+    const auto allowed = validate_replacement_(ent);
+    if (!allowed) {
+        return allowed;
+    }
+    const auto* held  = world_->registry().try_get<model_component>(ent);
+    const auto source = held ? held->source : asset::asset_ref{};
+    auto copied       = asset::copy_model_content(store_, content);
+    if (!copied) {
+        return std::unexpected(copied.error());
+    }
+    return publish_content_(ent, std::move(*copied), source, true);
+}
+
+auto model_system::restore(
+    entity ent, const asset::model_read_lease& version
+) -> std::expected<void, asset::model_error> {
+    const auto* held  = world_->registry().try_get<model_component>(ent);
+    const auto source = held ? held->source : asset::asset_ref{};
+    return restore(ent, version, source);
+}
+
+auto model_system::restore(
+    entity ent, const asset::model_read_lease& version, const asset::asset_ref& source
+) -> std::expected<void, asset::model_error> {
+    const auto allowed = validate_replacement_(ent);
+    if (!allowed) {
+        return allowed;
+    }
+    if (!version.valid()) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    auto content = store_.fork(version);
+    if (!content && content.error() == asset::model_error::wrong_store) {
+        content = asset::copy_model_content(store_, version.view());
+    }
+    if (!content) {
+        return std::unexpected(content.error());
+    }
+    return publish_content_(ent, std::move(*content), source, true);
+}
+
+auto model_system::publish_content_(
+    entity ent, asset::model_builder&& content, const asset::asset_ref& source, bool preserve_owner
+) -> std::expected<void, asset::model_error> {
+    const auto allowed = validate_replacement_(ent);
+    if (!allowed) {
+        return allowed;
+    }
+    if (auto* owned = owner_(ent); preserve_owner && owned != nullptr && owned->store == &store_) {
+        const auto* held = world_->registry().try_get<model_component>(ent);
+        if (held != nullptr && held->reference() == owned->owner.reference()) {
+            static_cast<void>(world_->edit<model_component>(ent));
+            const auto restored = store_.restore(owned->owner, std::move(content));
+            if (restored) {
+                world_->edit<model_component>(ent).source = source;
+                return {};
+            }
+            if (restored.error() != asset::model_error::invalid_extents &&
+                restored.error() != asset::model_error::invalid_units) {
+                return std::unexpected(restored.error());
+            }
+        }
+    }
+    auto owner = store_.create_dynamic(std::move(content));
+    if (!owner) {
+        return std::unexpected(owner.error());
+    }
+    return adopt(ent, store_, std::move(*owner), source);
+}
+
+auto model_system::validate_replacement_(
+    entity ent
+) const -> std::expected<void, asset::model_error> {
+    if (!world_->registry().alive(ent)) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    if (const auto* owned = owner_(ent)) {
+        return owned->store->validate_owner(owned->owner);
+    }
+    return {};
+}
+
+auto model_system::replace_(
+    entity ent, asset::model_resource resource
+) -> std::expected<void, asset::model_error> {
+    if (resource.managed() && resource.reference().kind == asset::model_kind::dynamic_instance) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    if (resource.managed() && !resource.valid()) {
+        return std::unexpected(asset::model_error::stale_handle);
+    }
+    if (resource.managed() &&
+        !resource.store()->shares_identity_pool(
+            world_->resource<asset::model_registry>().get_identity_pool()
+        )) {
+        return std::unexpected(asset::model_error::wrong_store);
+    }
+    const auto allowed = validate_replacement_(ent);
+    if (!allowed) {
+        return allowed;
+    }
+    if (!world_->registry().has<model_component>(ent)) {
+        world_->modify(ent).with<model_component>();
+    }
+    auto& held = world_->edit<model_component>(ent);
+    release_owner_(ent);
+    held.resource = std::move(resource);
+    return {};
+}
+
+auto model_system::adopt(
+    entity ent,
+    asset::model_store& store,
+    asset::dynamic_model_owner&& owner,
+    const asset::asset_ref& source
+) -> std::expected<void, asset::model_error> {
+    return adopt_(ent, store, std::move(owner), source, true);
+}
+
+auto model_system::adopt_(
+    entity ent,
+    asset::model_store& store,
+    asset::dynamic_model_owner&& owner,
+    const asset::asset_ref& source,
+    bool mark_edit
+) -> std::expected<void, asset::model_error> {
+    const auto transferable = store.validate_owner(owner);
+    if (!transferable) {
+        return transferable;
+    }
+    if (!store.shares_identity_pool(
+            world_->resource<asset::model_registry>().get_identity_pool()
+        )) {
+        return std::unexpected(asset::model_error::wrong_store);
+    }
+    const auto allowed = validate_replacement_(ent);
+    if (!allowed) {
+        return allowed;
+    }
+    auto borrowed = asset::resource_from(store, owner.reference());
+    if (!borrowed) {
+        return std::unexpected(borrowed.error());
+    }
+    if (ent.index >= owner_slots_.size()) {
+        owner_slots_.resize(static_cast<std::size_t>(ent.index) + 1, 0);
+    }
+    if (!world_->registry().has<model_component>(ent)) {
+        world_->modify(ent).with<model_component>();
+    }
+    auto& held = mark_edit ?
+        world_->edit<model_component>(ent) :
+        world_->registry().get<model_component>(ent);
+    release_owner_(ent);
+    owners_.push_back({.ent = ent, .store = &store, .owner = std::move(owner)});
+    owner_slots_[ent.index] = static_cast<uint32>(owners_.size());
+    held.resource           = std::move(*borrowed);
+    held.source             = source;
+    return {};
+}
+
+auto model_system::owner_(
+    entity ent
+) -> owned_model* {
+    if (ent.index >= owner_slots_.size() || owner_slots_[ent.index] == 0) {
+        return nullptr;
+    }
+    auto& owned = owners_[owner_slots_[ent.index] - 1];
+    return owned.ent == ent ? &owned : nullptr;
+}
+
+auto model_system::owner_(
+    entity ent
+) const -> const owned_model* {
+    if (ent.index >= owner_slots_.size() || owner_slots_[ent.index] == 0) {
+        return nullptr;
+    }
+    const auto& owned = owners_[owner_slots_[ent.index] - 1];
+    return owned.ent == ent ? &owned : nullptr;
+}
+
+auto model_system::release_owner_(
+    entity ent
+) -> void {
+    if (owner_(ent) == nullptr) {
+        return;
+    }
+    const uint32 slot = owner_slots_[ent.index] - 1;
+    if (slot != owners_.size() - 1) {
+        owners_[slot]                         = std::move(owners_.back());
+        owner_slots_[owners_[slot].ent.index] = slot + 1;
+    }
+    owners_.pop_back();
+    owner_slots_[ent.index] = 0;
+}
+
+auto model_system::remove(
+    entity ent
+) -> void {
+    world_->modify(ent).without<model_component>();
+}
+
+auto model_system::begin_edit_(
+    entity ent
+) -> std::expected<asset::model_edit_access, asset::model_error> {
+    const auto* held = world_->registry().try_get<model_component>(ent);
+    if (held == nullptr || !held->has_model()) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    if (!held->resource.managed()) {
+        return world_->edit<model_component>(ent).resource.edit();
+    }
+    if (held->reference().kind == asset::model_kind::static_asset) {
+        return std::unexpected(asset::model_error::immutable_model);
+    }
+    auto* owned = owner_(ent);
+    if (owned == nullptr || owned->owner.reference() != held->reference()) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    auto access = asset::edit_model_resource(*owned->store, owned->owner);
+    if (access) {
+        static_cast<void>(world_->edit<model_component>(ent));
+    }
+    return access;
+}
+
+auto model_system::begin_transaction_edit(
+    entity ent
+) -> std::expected<asset::model_edit_session, asset::model_error> {
+    const auto* held = world_->registry().try_get<model_component>(ent);
+    if (held == nullptr || !held->has_model() || !held->resource.managed()) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    if (held->reference().kind != asset::model_kind::dynamic_instance) {
+        return std::unexpected(asset::model_error::immutable_model);
+    }
+    auto* owned = owner_(ent);
+    if (owned == nullptr || owned->owner.reference() != held->reference() ||
+        owned->store != &store_) {
+        return std::unexpected(asset::model_error::invalid_handle);
+    }
+    auto session = store_.begin_edit(owned->owner);
+    if (session) {
+        static_cast<void>(world_->edit<model_component>(ent));
+    }
+    return session;
 }
 
 // см. docs/architecture/assets-animation.md#модели-и-анимация
@@ -74,10 +406,10 @@ auto model_system::edited_(
     seen_stamps_[ent.index] = stamp_;
     seen_.push_back({
         .ent      = ent,
-        .model    = held->model.get(),
-        .identity = held->model ? held->model->get_identity() : asset::model_identity{},
+        .key      = held->resource.key(),
+        .identity = held->has_model() ? held->resource.identity() : asset::model_identity{},
         .pivot    = held->get_pivot(),
-        .size     = held->model ? held->size() : vec3i{},
+        .size     = held->has_model() ? held->size() : vec3i{},
         .visible  = held->visible,
     });
 }
@@ -95,6 +427,16 @@ auto model_system::on_add(
         reg.request_change<world_grid_component>(e);
     } else {
         if constexpr (std::same_as<C, model_component>) {
+            auto& added = reg.get<model_component>(e);
+            if (added.resource.managed() &&
+                added.reference().kind == asset::model_kind::dynamic_instance &&
+                (owner_(e) == nullptr || owner_(e)->owner.reference() != added.reference())) {
+                added.resource = {};
+            }
+            if (const auto* owned = owner_(e);
+                owned != nullptr && owned->owner.reference() != added.reference()) {
+                release_owner_(e);
+            }
             reg.add(e, model_bounds_component{});
             bind_user_(e, reg.get<model_component>(e));
             reg.request_change<model_component>(e);
@@ -118,6 +460,7 @@ auto model_system::on_remove(
         reg.request_change<world_grid_component>(e);
     } else {
         if constexpr (std::same_as<C, model_component>) {
+            release_owner_(e);
             unbind_user_(e);
             if (e.index < seen_stamps_.size()) {
                 seen_stamps_[e.index] = 0;
@@ -233,8 +576,18 @@ auto model_system::update_bounds_() -> void {
 auto model_system::settle_edits() -> void {
     auto& reg = world_->registry();
     for (const seen_model& was : seen_) {
-        const auto* held = reg.try_get<model_component>(was.ent);
-        if (held != nullptr && held->model.get() != was.model) {
+        auto* held = reg.try_get<model_component>(was.ent);
+        if (held != nullptr && held->resource.managed() &&
+            held->reference().kind == asset::model_kind::dynamic_instance &&
+            (owner_(was.ent) == nullptr ||
+             owner_(was.ent)->owner.reference() != held->reference())) {
+            held->resource = {};
+        }
+        if (held != nullptr && held->resource.key() != was.key) {
+            if (const auto* owned = owner_(was.ent);
+                owned != nullptr && owned->owner.reference() != held->reference()) {
+                release_owner_(was.ent);
+            }
             bind_user_(was.ent, *held);
         }
     }
@@ -243,19 +596,23 @@ auto model_system::settle_edits() -> void {
         if (held == nullptr) {
             continue;
         }
-        const auto identity = held->model ? held->model->get_identity() : asset::model_identity{};
-        const vec3i size    = held->model ? held->size() : vec3i{};
-        if (held->model.get() == was.model && was.model != nullptr &&
+        const auto identity =
+            held->has_model() ? held->resource.identity() : asset::model_identity{};
+        const vec3i size = held->has_model() ? held->size() : vec3i{};
+        if (!held->resource.managed() && held->resource.key() == was.key && was.key != 0 &&
             (identity != was.identity || size != was.size || held->get_pivot() != was.pivot)) {
-            invalidate_users_(was.ent, was.model);
+            invalidate_users_(was.ent, was.key);
         }
         bind_user_(was.ent, *held);
-        if (held->model.get() != was.model && held->has_model()) {
-            invalidate_users_(was.ent, held->model.get());
+        if (!held->resource.managed() && held->resource.key() != was.key && held->has_model()) {
+            invalidate_users_(was.ent, held->resource.key());
         }
-        if (held->model.get() != was.model || identity != was.identity || size != was.size) {
+        if (held->resource.key() != was.key || identity != was.identity || size != was.size) {
             reg.request_change<model_component>(was.ent);
         } else if (held->visible != was.visible || held->get_pivot() != was.pivot) {
+            if (held->visible && !was.visible) {
+                reg.request_change<model_component>(was.ent);
+            }
             reg.request_change<transform_component>(was.ent);
             reg.request_change<model_bounds_component>(was.ent);
         }
@@ -267,22 +624,23 @@ auto model_system::settle_edits() -> void {
 auto model_system::bind_user_(
     entity ent, const model_component& model
 ) -> void {
+    if (!model.has_model() || model.resource.managed()) {
+        unbind_user_(ent);
+        return;
+    }
     if (ent.index >= users_.size()) {
         users_.resize(static_cast<std::size_t>(ent.index) + 1);
     }
     const auto& prior = users_[ent.index];
-    if (prior.ent == ent && prior.model == model.model.get()) {
+    if (prior.ent == ent && prior.key == model.resource.key()) {
         return;
     }
     unbind_user_(prior.ent);
-    if (!model.has_model()) {
-        return;
-    }
-    const uint32 bucket = make_bucket_(model.model.get());
+    const uint32 bucket = make_bucket_(model.resource.key());
     auto& bucket_users  = model_users_[bucket].entities;
     users_[ent.index]   = {
           .ent    = ent,
-          .model  = model.model.get(),
+          .key    = model.resource.key(),
           .bucket = bucket,
           .slot   = static_cast<uint32>(bucket_users.size())
     };
@@ -312,13 +670,13 @@ auto model_system::unbind_user_(
 }
 
 auto model_system::invalidate_users_(
-    entity ent, const asset::model* model
+    entity ent, uint64 key
 ) -> void {
     if (ent.index >= users_.size()) {
         return;
     }
     const auto& source = users_[ent.index];
-    if (source.ent != ent || source.model != model ||
+    if (source.ent != ent || source.key != key ||
         source.bucket == asset::model_identity::invalid_index) {
         return;
     }
@@ -331,7 +689,7 @@ auto model_system::invalidate_users_(
     auto& reg = world_->registry();
     for (const entity holder : shared_users_) {
         const auto* current = reg.try_get<model_component>(holder);
-        if (current == nullptr || current->model.get() != model) {
+        if (current == nullptr || current->resource.key() != key) {
             continue;
         }
         reg.request_change<model_component>(holder);
@@ -341,16 +699,16 @@ auto model_system::invalidate_users_(
 }
 
 auto model_system::find_bucket_(
-    const asset::model* model
+    uint64 key
 ) const -> uint32 {
     if (bucket_slots_.empty()) {
         return asset::model_identity::invalid_index;
     }
     const auto mask = bucket_slots_.size() - 1;
-    auto slot       = model_pointer_hash(model) & mask;
+    auto slot       = model_pointer_hash(key) & mask;
     while (bucket_slots_[slot] != asset::model_identity::invalid_index) {
         const uint32 bucket = bucket_slots_[slot];
-        if (model_users_[bucket].model == model) {
+        if (model_users_[bucket].key == key) {
             return bucket;
         }
         slot = (slot + 1) & mask;
@@ -359,9 +717,9 @@ auto model_system::find_bucket_(
 }
 
 auto model_system::make_bucket_(
-    const asset::model* model
+    uint64 key
 ) -> uint32 {
-    if (const uint32 held = find_bucket_(model); held != asset::model_identity::invalid_index) {
+    if (const uint32 held = find_bucket_(key); held != asset::model_identity::invalid_index) {
         return held;
     }
     const auto used = model_users_.size() - free_buckets_.size();
@@ -376,9 +734,9 @@ auto model_system::make_bucket_(
         bucket = free_buckets_.back();
         free_buckets_.pop_back();
     }
-    model_users_[bucket].model = model;
-    const auto mask            = bucket_slots_.size() - 1;
-    auto slot                  = model_pointer_hash(model) & mask;
+    model_users_[bucket].key = key;
+    const auto mask          = bucket_slots_.size() - 1;
+    auto slot                = model_pointer_hash(key) & mask;
     while (bucket_slots_[slot] != asset::model_identity::invalid_index) {
         slot = (slot + 1) & mask;
     }
@@ -390,14 +748,14 @@ auto model_system::erase_bucket_(
     uint32 bucket
 ) -> void {
     const auto mask = bucket_slots_.size() - 1;
-    auto hole       = model_pointer_hash(model_users_[bucket].model) & mask;
+    auto hole       = model_pointer_hash(model_users_[bucket].key) & mask;
     while (bucket_slots_[hole] != bucket) {
         hole = (hole + 1) & mask;
     }
     auto next = (hole + 1) & mask;
     while (bucket_slots_[next] != asset::model_identity::invalid_index) {
         const uint32 moving = bucket_slots_[next];
-        const auto home     = model_pointer_hash(model_users_[moving].model) & mask;
+        const auto home     = model_pointer_hash(model_users_[moving].key) & mask;
         if (((next - home) & mask) >= ((next - hole) & mask)) {
             bucket_slots_[hole] = moving;
             hole                = next;
@@ -405,7 +763,7 @@ auto model_system::erase_bucket_(
         next = (next + 1) & mask;
     }
     bucket_slots_[hole]                     = asset::model_identity::invalid_index;
-    model_users_[bucket].model              = nullptr;
+    model_users_[bucket].key                = 0;
     model_users_[bucket].invalidation_stamp = 0;
     free_buckets_.push_back(bucket);
 }
@@ -416,10 +774,10 @@ auto model_system::rehash_buckets_(
     bucket_slots_.assign(capacity, asset::model_identity::invalid_index);
     const auto mask = capacity - 1;
     for (uint32 bucket = 0; bucket < model_users_.size(); ++bucket) {
-        if (model_users_[bucket].model == nullptr) {
+        if (model_users_[bucket].key == 0) {
             continue;
         }
-        auto slot = model_pointer_hash(model_users_[bucket].model) & mask;
+        auto slot = model_pointer_hash(model_users_[bucket].key) & mask;
         while (bucket_slots_[slot] != asset::model_identity::invalid_index) {
             slot = (slot + 1) & mask;
         }

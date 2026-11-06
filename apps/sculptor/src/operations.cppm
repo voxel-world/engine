@@ -49,9 +49,20 @@ private:
     std::vector<std::unique_ptr<base_operation>> parts_;
 };
 
-auto replace_volume(
-    gfx::engine& engine, std::shared_ptr<asset::model> current, std::shared_ptr<asset::model> next
-) -> void;
+[[nodiscard]] auto capture_volume(gfx::engine& engine, ecs::entity node) -> asset::model_read_lease;
+auto replace_volume(gfx::engine& engine, ecs::entity node, const asset::model_resource& next)
+    -> bool;
+auto restore_volume(gfx::engine& engine, ecs::entity node, const asset::model_read_lease& version)
+    -> bool;
+auto remember_candidate(gfx::engine& engine, app_state& state, ecs::entity node) -> void;
+auto select_document_variant(
+    gfx::engine& engine,
+    app_state& state,
+    asset::model_library& library,
+    ecs::entity node,
+    std::size_t index,
+    bool resolve_aliases = false
+) -> bool;
 
 }  // namespace vw::sculptor
 
@@ -151,7 +162,9 @@ public:
     using engine_type = gfx::engine;
 
     attach_model_operation(
-        engine_type& engine, app_state& state, asset::model_library& library,
+        engine_type& engine,
+        app_state& state,
+        asset::model_library& library,
         attach_model_params params
     );
 
@@ -267,6 +280,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     add_voxel_params params_;
+    asset::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -388,7 +402,9 @@ public:
     using engine_type = gfx::engine;
 
     delete_entity_operation(
-        engine_type& engine, app_state& state, asset::model_library& library,
+        engine_type& engine,
+        app_state& state,
+        asset::model_library& library,
         const delete_entity_params& params
     );
 
@@ -399,8 +415,10 @@ private:
     struct saved_node {
         std::string name;
         transform placement;
-        std::shared_ptr<asset::model> volume;
+        asset::model_read_lease volume;
         asset::asset_ref source;
+        ecs::entity original;
+        std::vector<candidate_version> candidates;
     };
 
     engine_type* engine_;
@@ -421,7 +439,7 @@ export namespace vw::sculptor {
 
 struct expand_model_params {
     std::string name;
-    vec3i dir{0,0,1};
+    vec3i dir{0, 0, 1};
 };
 
 class expand_model_operation final : public base_operation {
@@ -437,7 +455,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     expand_model_params params_;
-    vec3i previous_size_;
+    asset::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor
@@ -478,7 +496,9 @@ public:
     using engine_type = gfx::engine;
 
     remove_variant_slot_operation(
-        engine_type& eng, app_state& st, asset::model_library& library,
+        engine_type& eng,
+        app_state& st,
+        asset::model_library& library,
         const remove_variant_slot_params& params
     );
 
@@ -496,6 +516,7 @@ private:
     std::size_t saved_index_ = 0;
     std::vector<std::string> saved_targets_;
     std::vector<std::string> saved_sockets_;
+    asset::model_read_lease previous_volume_;
 };
 
 }  // namespace vw::sculptor
@@ -512,7 +533,9 @@ public:
     using engine_type = gfx::engine;
 
     set_variant_candidates_operation(
-        engine_type& eng, app_state& st, asset::model_library& library,
+        engine_type& eng,
+        app_state& st,
+        asset::model_library& library,
         const set_variant_candidates_params& params
     );
 
@@ -520,7 +543,7 @@ public:
     auto undo() -> void override;
 
 private:
-    auto apply_(ecs::entity ent, std::size_t index) const -> void;
+    auto apply_(ecs::entity ent, std::size_t index, bool resolve_aliases) const -> void;
 
     engine_type* engine_;
     app_state* state_;
@@ -529,6 +552,8 @@ private:
 
     std::vector<asset::asset_ref> previous_;
     std::size_t previous_index_ = 0;
+    asset::model_read_lease previous_volume_;
+    bool executed_ = false;
 };
 
 }  // namespace vw::sculptor
@@ -545,7 +570,9 @@ public:
     using engine_type = gfx::engine;
 
     select_variant_operation(
-        engine_type& eng, app_state& st, asset::model_library& library,
+        engine_type& eng,
+        app_state& st,
+        asset::model_library& library,
         const select_variant_params& params
     );
 
@@ -560,6 +587,7 @@ private:
 
     select_variant_params params_;
     std::size_t previous_ = 0;
+    bool executed_        = false;
 };
 
 }  // namespace vw::sculptor
@@ -584,7 +612,7 @@ private:
     app_state* state_;
     trim_model_params params_;
 
-    std::shared_ptr<asset::model> previous_;
+    asset::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor
@@ -600,9 +628,7 @@ class reorient_model_operation final : public base_operation {
 public:
     using engine_type = gfx::engine;
 
-    reorient_model_operation(
-        engine_type& eng, app_state& st, const reorient_model_params& params
-    );
+    reorient_model_operation(engine_type& eng, app_state& st, const reorient_model_params& params);
 
     auto execute() -> void override;
     auto undo() -> void override;
@@ -612,7 +638,7 @@ private:
     app_state* state_;
     reorient_model_params params_;
 
-    std::shared_ptr<asset::model> previous_;
+    asset::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor
@@ -638,7 +664,7 @@ private:
     app_state* state_;
     erase_voxels_params params_;
 
-    std::shared_ptr<asset::model> previous_;
+    asset::model_read_lease previous_;
 };
 
 struct fill_voxels_params {
@@ -662,7 +688,7 @@ private:
     app_state* state_;
     fill_voxels_params params_;
 
-    std::shared_ptr<asset::model> previous_;
+    asset::model_read_lease previous_;
 };
 
 struct paste_voxels_params {
@@ -686,7 +712,7 @@ private:
     app_state* state_;
     paste_voxels_params params_;
 
-    std::shared_ptr<asset::model> previous_;
+    asset::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor
@@ -772,6 +798,7 @@ private:
     app_state* state_;
     set_material_params params_;
     matter previous_;
+    asset::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -798,6 +825,7 @@ private:
     app_state* state_;
     paint_voxel_params params_;
     matter previous_voxel_;
+    asset::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -873,7 +901,9 @@ public:
     using engine_type = gfx::engine;
 
     duplicate_entity_operation(
-        engine_type& engine, app_state& state, asset::model_library& library,
+        engine_type& engine,
+        app_state& state,
+        asset::model_library& library,
         const duplicate_entity_params& params
     );
 
@@ -884,7 +914,7 @@ private:
     struct copied_node {
         std::string name;
         transform placement;
-        std::shared_ptr<asset::model> volume;
+        asset::model_resource volume;
         std::vector<ecs::socket_point> sockets;
         std::vector<ecs::collider_box> colliders;
     };
@@ -896,35 +926,6 @@ private:
 
     std::vector<std::string> made_names_;
     std::string selected_before_;
-};
-
-}  // namespace vw::sculptor
-
-export namespace vw::sculptor {
-
-struct fork_volume_params {
-    std::string name;
-    asset::asset_ref source;
-};
-
-class fork_volume_operation final : public base_operation {
-public:
-    using engine_type = gfx::engine;
-
-    fork_volume_operation(engine_type& eng, app_state& st, const fork_volume_params& params);
-
-    auto execute() -> void override;
-    auto undo() -> void override;
-
-private:
-    auto put_(std::shared_ptr<asset::model> volume, const asset::asset_ref& source) const -> void;
-
-    engine_type* engine_;
-    app_state* state_;
-    fork_volume_params params_;
-
-    std::shared_ptr<asset::model> shared_before_;
-    asset::asset_ref source_before_;
 };
 
 }  // namespace vw::sculptor
@@ -1002,6 +1003,7 @@ private:
     app_state* state_;
     set_pivot_params params_;
     vec3f previous_pivot_;
+    asset::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -1028,7 +1030,8 @@ private:
     app_state* state_;
     remove_model_component_params params_;
 
-    std::shared_ptr<asset::model> saved_model_;
+    asset::model_read_lease saved_model_;
+    asset::asset_ref saved_source_;
 };
 
 }  // namespace vw::sculptor
@@ -1140,6 +1143,7 @@ private:
     app_state* state_;
     remove_voxel_params params_;
     matter previous_voxel_;
+    asset::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -1158,8 +1162,9 @@ class set_socket_transform_operation final : public base_operation {
 public:
     using engine_type = gfx::engine;
 
-    set_socket_transform_operation(engine_type& engine, app_state& st,
-                                   const set_socket_transform_params& params);
+    set_socket_transform_operation(
+        engine_type& engine, app_state& st, const set_socket_transform_params& params
+    );
 
     auto execute() -> void override;
     auto undo() -> void override;
@@ -1255,7 +1260,7 @@ struct set_structure_params {
     std::string name;
     std::string type;
     std::vector<std::string> races;
-    uint8 tier = 0;
+    uint8 tier               = 0;
     ecs::structure_size size = ecs::structure_size::unspecified;
 };
 
@@ -1286,9 +1291,7 @@ class remove_structure_operation final : public base_operation {
 public:
     using engine_type = gfx::engine;
 
-    remove_structure_operation(
-        engine_type& engine, app_state& st, remove_structure_params params
-    );
+    remove_structure_operation(engine_type& engine, app_state& st, remove_structure_params params);
 
     auto execute() -> void override;
     auto undo() -> void override;
@@ -1350,7 +1353,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     edit_voxels_params params_;
-    std::shared_ptr<asset::model> previous_;
+    asset::model_read_lease previous_;
 };
 
 struct resize_volume_params {
@@ -1372,7 +1375,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     resize_volume_params params_;
-    std::shared_ptr<asset::model> previous_;
+    asset::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor

@@ -1,10 +1,8 @@
 module vw.world;
 
-
 import std;
 import vw.core;
 import vw.asset;
-
 
 namespace vw::ecs {
 
@@ -13,7 +11,10 @@ constexpr log::log_category vox_deserializer_lc{"vox_deserializer"};
 }  // namespace detail
 
 vox_serializer::vox_serializer(
-    world& world, asset::vox_writer& writer, entity root, options opts,
+    world& world,
+    asset::vox_writer& writer,
+    entity root,
+    options opts,
     const component_registry& codecs
 )
     : world_(&world), writer_(&writer), codecs_(&codecs), root_(root) {
@@ -55,10 +56,8 @@ auto vox_serializer::extract() const -> asset::vox_prefab_data {
             continue;
         }
 
-        bool can_be_serialized =
-            world_->has<hierarchy_component>(current) &&
-            world_->has<transform_component>(current) &&
-            world_->has<spatial_component>(current);
+        bool can_be_serialized = world_->has<hierarchy_component>(current) &&
+            world_->has<transform_component>(current) && world_->has<spatial_component>(current);
 
         if (can_be_serialized) {
             prefab.entities.push_back(extract_entity_(current));
@@ -89,7 +88,7 @@ auto vox_serializer::generate_entity_names_() -> void {
         }
 
         if (!entity_names_.contains(current)) {
-            std::string name = std::format("child_{}", entity_names_.size());
+            std::string name       = std::format("child_{}", entity_names_.size());
             entity_names_[current] = name;
         }
 
@@ -102,7 +101,9 @@ auto vox_serializer::generate_entity_names_() -> void {
     }
 }
 
-auto vox_serializer::extract_entity_(entity ent) const -> asset::vox_entity_data {
+auto vox_serializer::extract_entity_(
+    entity ent
+) const -> asset::vox_entity_data {
     auto& hierarchy_comp = world_->get<hierarchy_component>(ent);
 
     asset::vox_entity_data data;
@@ -119,12 +120,12 @@ auto vox_serializer::extract_entity_(entity ent) const -> asset::vox_entity_data
 
 }  // namespace vw::ecs
 
-
 namespace vw::ecs {
 
-
 vox_deserializer::vox_deserializer(
-    world& world, asset::vox_parser& parser, asset::model_library& library,
+    world& world,
+    asset::vox_parser& parser,
+    asset::model_library& library,
     const component_registry& codecs
 )
     : world_(&world), parser_(&parser), library_(&library), codecs_(&codecs) {}
@@ -163,8 +164,14 @@ auto vox_deserializer::instantiate(
     for (const auto phase : {apply_phase::transform, apply_phase::general}) {
         for (const auto& ent_data : prefab.entities) {
             apply_node_phase(
-                *world_, res.name_to_entity[ent_data.name], ent_data, *library_, *codecs_, phase,
-                opts.skip_tags
+                *world_,
+                res.name_to_entity[ent_data.name],
+                ent_data,
+                *library_,
+                *codecs_,
+                phase,
+                opts.skip_tags,
+                opts.models
             );
         }
     }
@@ -176,7 +183,7 @@ auto vox_deserializer::instantiate(
 }
 
 auto vox_deserializer::put_variant(
-    entity node, std::size_t index
+    entity node, std::size_t index, model_instance_mode models
 ) -> std::expected<void, variant_error> {
     auto& registry = world_->registry();
     if (!registry.has<variant_slot_component>(node)) {
@@ -190,7 +197,7 @@ auto vox_deserializer::put_variant(
 
     const auto ref = slot.candidates[index];
     if (ref.extension() != ".vox") {
-        return world_->system<variant_system>().apply(node, *library_, index);
+        return world_->system<variant_system>().apply(node, *library_, index, models);
     }
 
     const auto prefab = parser_->parse(library_->path_of(ref));
@@ -204,7 +211,9 @@ auto vox_deserializer::put_variant(
         log::warn(
             detail::vox_deserializer_lc,
             "candidate '{}' does not close slot '{}': {} target(s) and {} socket(s) missing",
-            ref.str(), slot.name, report.missing_targets.size(),
+            ref.str(),
+            slot.name,
+            report.missing_targets.size(),
             report.missing_sockets.size()
         );
         return std::unexpected(variant_error::contract_unmet);
@@ -212,7 +221,7 @@ auto vox_deserializer::put_variant(
 
     clear_content_(node);
 
-    auto res = instantiate(*prefab, {});
+    auto res = instantiate(*prefab, {.models = models});
 
     auto& variants = world_->system<variant_system>();
     for (const auto ent : res.entities) {
@@ -254,7 +263,9 @@ auto vox_deserializer::attach_rig_(
     const auto root_it = res.name_to_entity.find(prefab.root_name);
     if (root_it == res.name_to_entity.end()) {
         log::warn(
-            detail::vox_deserializer_lc, "prefab names rig '{}' but has no root '{}'", prefab.rig,
+            detail::vox_deserializer_lc,
+            "prefab names rig '{}' but has no root '{}'",
+            prefab.rig,
             prefab.root_name
         );
         return;
@@ -280,12 +291,15 @@ auto vox_deserializer::attach_machines_(
     world_->edit<ecs::animation_machines_component>(root_it->second).sources = prefab.fsm_refs;
 }
 
-auto vox_deserializer::create_entity_(const asset::vox_entity_data& data, result& res) -> void {
-    const auto ent = world_->create()
-        .with<hierarchy_component>()
-        .with<transform_component>()
-        .with<spatial_component>()
-        .get_entity();
+auto vox_deserializer::create_entity_(
+    const asset::vox_entity_data& data, result& res
+) -> void {
+    const auto ent =
+        world_->create()
+            .with<hierarchy_component>()
+            .with<transform_component>()
+            .with<spatial_component>()
+            .get_entity();
 
     res.name_to_entity[data.name] = ent;
     res.entity_to_name[ent]       = data.name;
@@ -302,7 +316,9 @@ auto vox_deserializer::link_parent_(
     const auto parent_it = res.name_to_entity.find(data.parent_name);
     if (parent_it == res.name_to_entity.end()) {
         log::warn(
-            detail::vox_deserializer_lc, "entity '{}' refers to a missing parent '{}'", data.name,
+            detail::vox_deserializer_lc,
+            "entity '{}' refers to a missing parent '{}'",
+            data.name,
             data.parent_name
         );
         return;
@@ -312,4 +328,3 @@ auto vox_deserializer::link_parent_(
 }
 
 }  // namespace vw::ecs
-

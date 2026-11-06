@@ -18,7 +18,18 @@ struct camera_hint {
     float32 yaw = 0.0f;
 
     float32 degrees_per_frame = 0.25f;
+
+    std::optional<vec3f> target;
+    std::optional<vec3f> half_extents;
 };
+
+[[nodiscard]] auto frame_camera(
+    vec3f center,
+    vec3f half_extents,
+    float32 vertical_fov,
+    float32 aspect,
+    float32 elevation = 35.0F
+) -> camera_hint;
 
 class camera_rig {
 public:

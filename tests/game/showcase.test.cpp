@@ -41,7 +41,7 @@ struct shelf {
 };
 
 auto corners_of(const game::showcase_piece& piece) -> std::array<vec3f, 8> {
-    const vec3i size = piece.model->size();
+    const vec3i size = piece.model.read().size();
     std::array<vec3f, 8> made;
     for (uint32 corner = 0; corner < 8; ++corner) {
         made[corner] = piece.placement * vec3f{
@@ -116,7 +116,7 @@ TEST_CASE("what faces the viewer gets the smaller depth, and up stays up", "[gam
     const auto shape = stand.shape_of("helmet_heavy_templar_1");
     std::vector<game::showcase_piece> pieces;
     game::place_showcase(shape, {}, cell, pieces);
-    const vec3i size = pieces[0].model->size();
+    const vec3i size = pieces[0].model.read().size();
     const vec3f centre{
         static_cast<float32>(size.x) * 0.5F, static_cast<float32>(size.y) * 0.5F, static_cast<float32>(size.z) * 0.5F
     };
@@ -140,7 +140,7 @@ TEST_CASE("a pair stands side by side and the mirrored half is flipped", "[game]
     REQUIRE(shape.parts.size() == 2);
     CHECK(shape.parts[0].model == shape.parts[1].model);
 
-    const vec3i size = shape.parts[0].model->size();
+    const vec3i size = shape.parts[0].model.read().size();
     const vec3f inner{0.0F, 0.0F, 0.0F};
     const vec3f outer{static_cast<float32>(size.x), 0.0F, 0.0F};
     const vec3f right_low  = shape.parts[0].local * inner;
@@ -163,4 +163,28 @@ TEST_CASE("a prefab that is not loaded leaves nothing to show", "[game][showcase
     std::vector<game::showcase_piece> pieces;
     game::place_showcase(shape, {}, cell, pieces);
     CHECK(pieces.empty());
+}
+
+TEST_CASE("a cached doll skips a removed dynamic owner", "[game][showcase][model_runtime]") {
+    ecs::world world;
+    auto& models = world.system<ecs::model_system>();
+    auto builder = models.store().create_builder({2, 3, 4});
+    REQUIRE(builder.has_value());
+    REQUIRE(builder->fill(voxels::red[8]).has_value());
+    auto owner = models.store().create_dynamic(std::move(*builder));
+    REQUIRE(owner.has_value());
+    const auto ent = world.create().with<ecs::transform_component>().get_entity();
+    REQUIRE(models.adopt(ent, models.store(), std::move(*owner)).has_value());
+    auto shape = game::read_doll(world, ent);
+    REQUIRE_FALSE(shape.is_empty());
+    std::vector<game::showcase_piece> pieces;
+    game::place_showcase(shape, {}, cell, pieces);
+    REQUIRE(pieces.size() == 1);
+    world.destroy(ent);
+    CHECK_FALSE(pieces.front().model.valid());
+    pieces.clear();
+    game::place_showcase(shape, {}, cell, pieces);
+    CHECK(pieces.empty());
+    game::enclose_showcase(shape);
+    CHECK(shape.is_empty());
 }

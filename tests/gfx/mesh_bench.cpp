@@ -47,7 +47,7 @@ struct terrain_world final {
 };
 
 struct drawn_chunk final {
-    std::shared_ptr<asset::model> model;
+    asset::model_resource model;
     std::shared_ptr<const asset::model_boundary> boundary;
 };
 
@@ -76,7 +76,7 @@ auto measure_step(const std::vector<drawn_chunk>& chunks, int32 lod_step) -> voi
         swaying = 0;
         float64 spent = 0.0;
         for (const drawn_chunk& one : chunks) {
-            const gfx::mesh_source source{.voxels = *one.model, .boundary = one.boundary.get()};
+            const gfx::mesh_source source{.voxels = one.model.read(), .boundary = one.boundary.get()};
             const auto start = bench_clock::now();
             const gfx::mesh made =
                 gfx::greedy_mesh_generator::generate_mesh_data(storage, source, {.lod_step = lod_step});
@@ -99,12 +99,48 @@ auto measure_snapshot(const std::vector<drawn_chunk>& chunks) -> void {
         float64 spent = 0.0;
         for (const drawn_chunk& one : chunks) {
             const auto start = bench_clock::now();
-            const auto copy  = one.model->snapshot();
+            const auto copy  = one.model.snapshot();
             spent += std::chrono::duration<float64, std::micro>(bench_clock::now() - start).count();
         }
         takes.push_back(spent / static_cast<float64>(chunks.size()));
     }
     std::println("mesh.snapshot              {:>9.1f} us/chunk", median_of(takes));
+}
+
+auto describe_content_memory(
+    const terrain_world& land
+) -> void {
+    asset::voxel_content_memory total;
+    uint64 models = 0;
+    land.grid.for_each_chunk([&](const vec3i&, const ecs::chunk& chunk) {
+        if (const auto model = chunk.get_model()) {
+            const auto held = model.read().memory();
+            total.color_payload_bytes += held.color_payload_bytes;
+            total.color_directory_bytes += held.color_directory_bytes;
+            total.color_directory_capacity_bytes += held.color_directory_capacity_bytes;
+            total.color_ownership_capacity_bytes += held.color_ownership_capacity_bytes;
+            total.material_payload_bytes += held.material_payload_bytes;
+            total.material_capacity_bytes += held.material_capacity_bytes;
+            total.state_payload_bytes += held.state_payload_bytes;
+            total.state_capacity_bytes += held.state_capacity_bytes;
+            ++models;
+        }
+    });
+    std::println(
+        "content.bytes models {} inline {} color {} directory {} directory_capacity {} "
+        "ownership_capacity {} "
+        "material {} material_capacity {} state {} state_capacity {}",
+        models,
+        models * asset::model_resource::storage_inline_bytes(),
+        total.color_payload_bytes,
+        total.color_directory_bytes,
+        total.color_directory_capacity_bytes,
+        total.color_ownership_capacity_bytes,
+        total.material_payload_bytes,
+        total.material_capacity_bytes,
+        total.state_payload_bytes,
+        total.state_capacity_bytes
+    );
 }
 
 }  // namespace
@@ -132,5 +168,6 @@ auto main() -> int {
     measure_step(chunks, 2);
     measure_step(chunks, 4);
     measure_snapshot(chunks);
+    describe_content_memory(land);
     return 0;
 }

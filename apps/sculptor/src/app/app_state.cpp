@@ -11,12 +11,55 @@ import vw.gfx;
 
 namespace vw::sculptor {
 
+auto destroy_editor_entities(
+    world_type& world, std::span<const ecs::entity> roots
+) -> void {
+    struct visit {
+        ecs::entity ent;
+        bool children_done = false;
+    };
+    std::vector<visit> pending;
+    pending.reserve(roots.size());
+    for (const auto ent : roots) {
+        pending.push_back({ent, false});
+    }
+    std::vector<uint64> visited;
+    while (!pending.empty()) {
+        const auto current = pending.back();
+        pending.pop_back();
+        if (!world.registry().alive(current.ent)) {
+            continue;
+        }
+        if (current.children_done) {
+            world.destroy(current.ent);
+            continue;
+        }
+        if (current.ent.index >= visited.size()) {
+            visited.resize(static_cast<std::size_t>(current.ent.index) + 1, 0);
+        }
+        const auto generation_stamp = static_cast<uint64>(current.ent.generation) + 1;
+        if (visited[current.ent.index] == generation_stamp) {
+            continue;
+        }
+        visited[current.ent.index] = generation_stamp;
+        pending.push_back({current.ent, true});
+        if (const auto* hierarchy = world.try_get<ecs::hierarchy_component>(current.ent)) {
+            for (const auto child : hierarchy->children) {
+                pending.push_back({child, false});
+            }
+        }
+        if (const auto* slot = world.try_get<ecs::variant_slot_component>(current.ent)) {
+            for (const auto content : slot->content) {
+                pending.push_back({content, false});
+            }
+        }
+    }
+}
+
 auto scene_state::clear_entities(
     world_type& world
 ) -> void {
-    for (auto ent : entities) {
-        world.destroy(ent);
-    }
+    destroy_editor_entities(world, entities);
     entities.clear();
     name_to_entity.clear();
     entity_to_name.clear();
@@ -25,9 +68,7 @@ auto scene_state::clear_entities(
 auto socket_state::socket_preview::destroy_entities(
     world_type& world
 ) -> void {
-    for (auto ent : entities) {
-        world.destroy(ent);
-    }
+    destroy_editor_entities(world, entities);
     entities.clear();
 }
 
@@ -86,12 +127,15 @@ auto socket_state::clear_all(
 auto app_state::reset(
     world_type& world
 ) -> void {
+    if (paste.preview.is_valid() && world.registry().alive(paste.preview)) {
+        destroy_editor_entities(world, std::array{paste.preview});
+    }
     scene.clear_entities(world);
     sockets.clear_all(world);
     fitting.clear(world);
 
-    auto kept_clipboard = std::move(clipboard);
-    auto kept_mcp       = std::move(mcp);
+    auto kept_clipboard                = std::move(clipboard);
+    auto kept_mcp                      = std::move(mcp);
     const bool kept_startup_modal_open = ui.startup_modal_open;
 
     *this                 = app_state{};

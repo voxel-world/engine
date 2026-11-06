@@ -36,6 +36,10 @@ particle_storm_scene::particle_storm_scene(
     , storms_{std::max(args.integer("--storms", 1), 1)}
     , storm_spacing_{std::max(args.real("--storm-spacing", 1024.0f), 1.0f)} {}
 
+auto particle_storm_scene::default_camera() const -> camera_hint {
+    return framing_.value_or(camera_hint{});
+}
+
 auto particle_storm_scene::is_ready() const -> bool {
     const auto alive = stand().world().system<ecs::particle_system>().pool().stats().alive;
     return ground_ && alive * 20U >= static_cast<uint32>(alive_asked_) * 19U;
@@ -126,6 +130,23 @@ auto particle_storm_scene::tick(float32) -> void {
         pool.resize(std::max(static_cast<uint32>(alive_asked_) * 2U, ecs::particle_pool::default_capacity));
         const float32 seconds =
             static_cast<float32>(alive_asked_) / (static_cast<float32>(per_frame_asked_) * frames_a_second);
+        const auto grid_side =
+            static_cast<int32>(std::ceil(std::sqrt(static_cast<float32>(storms_))));
+        const float32 half = static_cast<float32>(grid_side - 1) * storm_spacing_ * 0.5F +
+            std::max(fountain_spread * seconds, crate_ring + crate_side);
+        const float32 floor   = *std::ranges::min_element(grounds_);
+        const float32 gravity = stand().world().system<ecs::physics_system>().get_gravity();
+        const float32 apex_seconds =
+            gravity < 0.0F ? std::min(seconds, -280.0F / gravity) : seconds;
+        const float32 top = *std::ranges::max_element(grounds_) + fountain_rise +
+            280.0F * apex_seconds + 0.5F * gravity * apex_seconds * apex_seconds;
+        framing_ = frame_camera(
+            {0.0F, (floor + top) * 0.5F, 0.0F},
+            {half, (top - floor) * 0.5F, half},
+            stand().camera().get_fov(),
+            stand().camera().get_aspect_ratio(),
+            80.0F
+        );
         debris_ = pool.add_recipe({
             .seconds      = seconds,
             .fade_seconds = 0.5f,
@@ -135,7 +156,8 @@ auto particle_storm_scene::tick(float32) -> void {
             seat_crate_(foot);
         }
         log::info(
-            "particle-storm: {} particles alive at {} a frame in {} storms {} apart, each lives {:.1f} s, {}",
+            "particle-storm: {} particles alive at {} a frame in {} storms {} apart, each lives "
+            "{:.1f} s, {}",
             alive_asked_, per_frame_asked_, storms_, storm_spacing_, seconds,
             meets_bodies_ ? "meeting 16 crates a storm" : "through bodies"
         );
