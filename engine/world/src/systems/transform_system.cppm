@@ -26,7 +26,6 @@ public:
     explicit transform_system(world& w);
 
     auto update(float32 dt) -> void;
-    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     auto show(float32) -> void;
 
     auto mark_world_dirty(entity ent) -> void;
@@ -44,6 +43,9 @@ public:
     auto on_remove(entity e) -> void;
 
 private:
+    friend class world;
+    auto suspend_(std::span<const entity> members) -> void;
+    auto resume_(std::span<const entity> members) -> void;
     auto edited_(entity ent) -> void;
     auto remember_(entity ent, const transform& was, world_transform_component& placed)
         -> moving_transform_component*;
@@ -76,7 +78,6 @@ private:
     std::vector<entity> shown_queue_;
 };
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 [[nodiscard]] auto shown_matrix_of(const world& w, entity ent) -> const mat4f&;
 [[nodiscard]] auto shown_position_of(const world& w, entity ent) -> vec3f;
 [[nodiscard]] auto world_matrix_of(const world& w, entity ent) -> const mat4f&;

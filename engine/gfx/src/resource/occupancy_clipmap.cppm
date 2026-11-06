@@ -18,7 +18,6 @@ import vulkan;
 
 export namespace vw::gfx {
 
-// см. docs/architecture/lighting.md#свет
 struct packed_change {
     static constexpr int32 every_level = -1;
 
@@ -49,7 +48,6 @@ struct occupancy_stats {
     float32 pack_peak_ms  = 0.0F;
 };
 
-// см. docs/architecture/render-diagnostics.md#занятость-на-gpu
 class occupancy_clipmap {
 public:
     using layout = gfx::occupancy_clipmap_layout;

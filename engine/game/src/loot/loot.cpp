@@ -241,7 +241,6 @@ auto read_rule(const json::cursor& from, std::span<const loot_table> tables) -> 
 
 }  // namespace
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto loot_catalog::parse(
     std::string_view text, const item_catalog& items, const class_catalog& classes
 ) -> std::expected<loot_catalog, std::string> {
@@ -318,7 +317,6 @@ auto loot_catalog::load(
     return parse(*text, items, classes);
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto loot_catalog::tables_for(
     const loot_source& source, std::vector<uint32>& chosen
 ) const -> void {
@@ -364,7 +362,6 @@ auto loot_catalog::roll(
     }
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto loot_catalog::roll_gear_(
     const loot_entry& entry, uint32 tier, const item_catalog& items, const class_gear* wearer, dice& dice,
     std::vector<item>& into

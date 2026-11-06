@@ -18,7 +18,6 @@ auto arrow_recovery_system::update(float32) -> void {
     gather_();
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto arrow_recovery_system::keep_landed_() -> void {
     const item_catalog& items = world_->resource<item_catalog>();
     auto& ground              = world_->system<ground_item_system>();
@@ -56,7 +55,6 @@ auto arrow_recovery_system::pin_(
     world_->system<interaction_system>().offer(stuck);
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto arrow_recovery_system::loosen_pinned_() -> void {
     const auto* grid = world_->system<ecs::world_grid_system>().grid();
     if (grid == nullptr || pinned_.empty() || pinned_serial_ == grid->occupancy_serial()) {
@@ -82,7 +80,6 @@ auto arrow_recovery_system::loosen_pinned_() -> void {
     });
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto arrow_recovery_system::gather_() -> void {
     const item_catalog& items          = world_->resource<item_catalog>();
     const class_catalog& classes       = world_->system<fighter_system>().classes();

@@ -9,7 +9,6 @@ import :contact;
 
 namespace vw::physics {
 
-// см. docs/architecture/physics.md#физика
 class broad_grid final {
 public:
     auto add(const vec3i& cell, uint32 body) -> void;
@@ -40,7 +39,6 @@ private:
 
 }  // namespace vw::physics
 
-// см. docs/architecture/physics.md#физика
 export namespace vw::physics {
 
 using layer_mask = uint32;
@@ -60,7 +58,6 @@ struct body_id final {
     [[nodiscard]] auto operator==(const body_id&) const -> bool = default;
 };
 
-// см. docs/architecture/physics.md#физика
 enum class body_motion : uint8 {
     fixed,
     driven,
@@ -88,9 +85,20 @@ struct body_desc final {
     bool still               = false;
 };
 
+struct body_state final {
+    body_desc description;
+    vec3f velocity{};
+    vec3f spin{};
+    float32 still_seconds = 0.0F;
+    bool asleep           = false;
+    bool frozen           = false;
+    bool supported        = false;
+};
+
+[[nodiscard]] auto valid_body_state(const body_state& state) -> bool;
+
 class solver;
 
-// см. docs/architecture/physics.md#физика
 using body_filter = std::function<bool(body_id)>;
 
 struct query_hit final {
@@ -116,12 +124,13 @@ struct body_contact final {
 
 class space final {
 public:
-    // см. docs/architecture/physics.md#физика
     static constexpr std::array<float32, 3> level_cell_units{64.0f, 256.0f, 1024.0f};
     static constexpr uint32 most_sweep_steps  = 4096;
     static constexpr uint32 sweep_refinements = 10;
 
     auto add(const body_desc& desc) -> body_id;
+    [[nodiscard]] auto capture(body_id body) const -> std::optional<body_state>;
+    [[nodiscard]] auto restore(const body_state& state) -> std::optional<body_id>;
     auto remove(body_id body) -> void;
     auto place(body_id body, const oriented_box& box) -> void;
     auto set_layer(body_id body, layer_mask layer) -> void;

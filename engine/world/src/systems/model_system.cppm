@@ -25,7 +25,6 @@ public:
     explicit model_system(world& w);
 
     auto show(float32) -> void;
-    // см. docs/architecture/assets-animation.md#модели-и-анимация
     auto settle_edits() -> void;
     auto refresh_bounds() -> void;
 
@@ -98,6 +97,9 @@ public:
     auto on_remove(entity e) -> void;
 
 private:
+    friend class world;
+    auto suspend_(std::span<const entity> members) -> void;
+    auto resume_(std::span<const entity> members) -> void;
     friend struct world_edit_storage;
     auto adopt_(
         entity ent,

@@ -85,7 +85,6 @@ auto spread_of(const std::vector<ui::quad>& quads, vec2f sheet_low, vec2f sheet_
 
 }  // namespace
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("a fighter without a class shows health and no abilities", "[game][hud]") {
     ring stand;
     const auto shown = stand.panel();
@@ -219,7 +218,6 @@ TEST_CASE("stamina fills a bar of segments left of the slots, and a full bar is 
     CHECK(std::ranges::none_of(full, [](const ui::quad& one) { return one.high.x <= 272.0F; }));
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("a creature gets a mark only once a fight has touched it", "[game][hud]") {
     ring stand;
     auto& fighters = stand.world.system<game::fighter_system>();
@@ -272,7 +270,6 @@ TEST_CASE("the own guard bar shows while the shield is up or worn", "[game][hud]
     }));
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("open pockets stand left of the abilities and the whole row stays centred", "[game][hud]") {
     game::combat_panel shown;
     shown.max_health = 1;
@@ -323,7 +320,6 @@ TEST_CASE("a mark sits over the creature on the screen, shield under health", "[
     CHECK(std::ranges::all_of(quads, [](const ui::quad& one) { return one.low.x >= 306.0F && one.high.x <= 334.0F; }));
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the crosshair stands in the middle of the screen", "[game][hud]") {
     std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
     const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
@@ -337,7 +333,6 @@ TEST_CASE("the crosshair stands in the middle of the screen", "[game][hud]") {
     CHECK(canvas.quads()[0].high == vec2f{647.0F, 367.0F});
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("a damage number ages, rises and is forgotten when its time is up", "[game][hud]") {
     ring stand;
     game::hud_memory memory;
@@ -405,7 +400,6 @@ TEST_CASE("damage numbers are drawn as text over the point of the blow", "[game]
     CHECK(drawn_for({.at = {5.0F, 0.0F, 0.5F}, .amount = 5}).empty());
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the death screen offers to respawn first and to quit second", "[game][hud]") {
     std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
     const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
@@ -441,7 +435,6 @@ TEST_CASE("the death screen offers to respawn first and to quit second", "[game]
     CHECK(pass({.pointer = {320.0F, 193.0F}}) == game::menu_choice::respawn);
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the game menu resumes, switches the language or quits", "[game][hud]") {
     std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
     const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
@@ -463,7 +456,6 @@ TEST_CASE("the game menu resumes, switches the language or quits", "[game][hud]"
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == game::menu_choice::resume);
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the class choice offers one button per class, in the order given", "[game][hud]") {
     std::ifstream file{std::string{VW_ASSET_DIR} + "/ui/ui.json", std::ios::binary};
     const std::string layout{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
@@ -487,7 +479,6 @@ TEST_CASE("the class choice offers one button per class, in the order given", "[
     CHECK(pass({.pointer = nowhere, .step = 1, .accept = true}) == 0);
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the panel reads fury and a stun running on the fighter at once", "[game][hud]") {
     ring stand;
     stand.world.system<game::fighter_system>().become(stand.fighter, class_named("warrior"));
@@ -539,7 +530,6 @@ TEST_CASE("without a resource the effects row clears the guard strip over health
     CHECK(spread_of(quads, {80.0F, 16.0F}, {93.0F, 25.0F}) == ui::rect{{344.0F, 284.0F}, {357.0F, 293.0F}});
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the panel keys are the bound inputs, named by the lines or in capitals", "[game][hud]") {
     const auto words = *ui::text_table::parse(R"({"key.mouse_4": "M4", "key.left_shift": "Shift"})");
 
@@ -591,7 +581,6 @@ private:
 
 }  // namespace
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the screen stack shows its top and closes each screen it lets go of", "[game][hud][screens]") {
     ecs::world world;
     game::screen_stack screens;

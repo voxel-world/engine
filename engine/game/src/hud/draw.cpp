@@ -179,7 +179,6 @@ auto draw_damage_numbers(
     }
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto draw_crosshair(
     ui::canvas& on, const hud_skin& skin
 ) -> void {
@@ -256,7 +255,6 @@ auto draw_combat_panel(
         sign_before(at, rage ? "icon_rage" : "icon_energy");
     }
 
-    // см. docs/architecture/ui.md#интерфейс-игры
     if (shown.arrows && skin.glyphs != nullptr) {
         const ui::rect& beside = has_resource ? resource_at : health_at;
         float32 left           = beside.high.x + (group_gap * unit);
@@ -361,7 +359,6 @@ auto draw_combat_panel(
         on.frame(*keycap, cap);
         centred(key, cap, plain);
     };
-    // см. docs/architecture/ui.md#интерфейс-игры
     for (std::size_t index = 0; index < pockets_shown; ++index) {
         const ui::rect at = slot_at(static_cast<float32>(index) * (slot_side + gap));
         const bool filled = shown.pockets[index].kind != nullptr;
@@ -385,7 +382,6 @@ auto draw_combat_panel(
         sign_before(at, "icon_guard");
     }
 
-    // см. docs/architecture/ui.md#интерфейс-игры
     const ui::rect& effects_over = has_resource ? resource_at : health_at;
     const float32 effects_lift   = has_resource ? own_guard_gap : (own_guard_gap * 2.0f) + mark_height;
     float32 effects_right        = effects_over.high.x;

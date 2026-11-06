@@ -28,7 +28,6 @@ auto without_appearance(asset::vox_prefab_data data) -> asset::vox_prefab_data {
 
 }  // namespace
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("the accepted skeleton under undead preserves the complete humanoid rig", "[asset][undead][rig]") {
     const auto human    = prefab("p_humanoid");
     const auto skeleton = prefab("p_undead");

@@ -21,7 +21,6 @@ auto units_of(game::dice& dice, uint32 count) -> std::vector<float32> {
 
 }  // namespace
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("the same seed and stream roll the same numbers", "[game][dice]") {
     game::dice one{5, game::dice_stream::loot};
     game::dice two{5, game::dice_stream::loot};

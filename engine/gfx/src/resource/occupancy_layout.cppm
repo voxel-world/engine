@@ -6,7 +6,6 @@ import vw.core;
 
 export namespace vw::gfx {
 
-// см. docs/architecture/render-diagnostics.md#занятость-на-gpu
 struct occupancy_clipmap_layout {
     static constexpr int32 level_count        = 3;
     static constexpr int32 chunk_voxels       = 64;

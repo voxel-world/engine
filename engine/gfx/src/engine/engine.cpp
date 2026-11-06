@@ -125,7 +125,6 @@ auto engine::get_debug_tool() const -> debug_window_type& {
 }
 
 auto engine::main_loop() -> void {
-    // см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
     window_->show();
 
     running_         = true;
@@ -170,7 +169,6 @@ auto engine::main_loop() -> void {
     }
 }
 
-// см. docs/architecture/render-frame.md#режим-показа
 auto engine::pace_frame_() -> void {
     const auto& present = renderer_->get_present_settings();
     const float32 hz    = present.pace == present_pace::capped    ? present.capped_hz
@@ -217,7 +215,6 @@ auto engine::sleep_until_(std::chrono::steady_clock::time_point wake) -> void {
     }
 }
 
-// см. docs/optimization.md#производительность-движка
 auto engine::note_hitch_() const -> void {
     constexpr float32 hitch_ms        = 25.0f;
     constexpr uint64 settling_frames  = 30;
@@ -612,7 +609,6 @@ auto engine::write_bench_report_() const -> void {
 auto engine::render(
     float delta_time
 ) -> bool {
-    // см. docs/optimization.md#производительность-движка
     constexpr float32 loading_ms_per_frame = 0.2F;
     world_->resource<frame_budget>().start(loading_ms_per_frame);
 
@@ -668,7 +664,6 @@ auto engine::update_stats() -> void {
     }
 }
 
-// см. docs/optimization.md#производительность-движка
 auto engine::measure_cpu_load_() -> void {
 #ifdef _WIN32
     constexpr uint32 logged_readings = 15;

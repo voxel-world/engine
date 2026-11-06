@@ -53,7 +53,6 @@ auto tilted(const vec3f& center, const vec3f& half, float32 degrees_about_z) -> 
 
 }  // namespace
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a box sunk into another touches it at the four corners of its bottom", "[physics][contact]") {
     const physics::oriented_box floor{.center = {0.0F, -5.0F, 0.0F}, .half = {20.0F, 5.0F, 20.0F}};
     const physics::oriented_box crate{.center = {1.0F, 3.5F, 0.0F}, .half = {4.0F, 4.0F, 4.0F}};

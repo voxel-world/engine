@@ -13,7 +13,6 @@ constexpr float32 longest_charge_seconds = 2.5f;
 
 }  // namespace
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 auto melee_tactic::decide(
     brain_context& context, ecs::entity ent, brain_component& mind, float32 delta_time
 ) -> brain_wish {
@@ -38,7 +37,6 @@ auto melee_tactic::decide(
     const auto* sword   = context.world().try_get<sword_moves_component>(ent);
     const bool swinging = sword != nullptr && sword->is_swinging();
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     if (!mind.sight.sees) {
         const float32 left = brain_context::flat_distance(self->position, mind.sight.last_seen);
         mind.state = brain_state::searching;
@@ -57,7 +55,6 @@ auto melee_tactic::decide(
         wish.face = target->position - self->position;
     }
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     if (mind.melee.charging) {
         mind.melee.charge_left -= delta_time;
         const bool ready  = sword == nullptr || sword->is_charge_ready();
@@ -71,7 +68,6 @@ auto melee_tactic::decide(
         mind.melee.charging = false;
     }
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     const auto* guard   = context.world().try_get<guard_component>(ent);
     const bool shielded = guard != nullptr && !guard->broken;
     const threat danger = context.threat_from(*self, *target, profile);
@@ -121,7 +117,6 @@ auto melee_tactic::decide(
         mind.melee.retreat_left = 0.0f;
     }
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     if (!mind.crowd.has_token) {
         mind.state              = brain_state::waiting;
         mind.melee.combo_owed   = false;
@@ -205,7 +200,6 @@ auto melee_tactic::decide(
         mind.melee.wait_left = std::min(mind.melee.wait_left, profile.melee.react_seconds);
     }
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     mind.melee.spacing = away < profile.melee.keep_range || (mind.melee.spacing && away < profile.melee.keep_until_range);
     mind.melee.spacing_seconds = mind.melee.spacing ? mind.melee.spacing_seconds + delta_time : 0.0f;
     if (mind.melee.spacing && mind.melee.spacing_seconds < profile.melee.keep_seconds) {

@@ -27,7 +27,6 @@ struct dodge_tuning final {
     float32 roll_dive_lift           = 1.5f;
     float32 roll_height_rise_seconds = 0.02f;
     float32 roll_height_fall_seconds = 0.06f;
-    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     std::array<float32, 49> roll_floor{
         0.00f, -0.38f, -1.14f, -2.33f, -3.45f, -3.74f, -3.83f, -3.82f,
         -3.79f, -3.69f, -3.54f, -3.34f, -3.07f, -5.65f, -10.39f, -13.83f,
@@ -45,7 +44,6 @@ struct dodge_tuning final {
     float32 backstep_seconds         = 0.6f;
     float32 backstep_pivot_height    = 13.0f;
     float32 backstep_hop_height      = 6.0f;
-    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     std::array<float32, 37> backstep_floor{
         0.00f, -2.62f, -4.22f, -4.65f, -5.18f, -5.95f, -7.08f, -10.47f,
         -14.46f, -19.69f, -23.70f, -26.33f, -27.51f, -27.26f, -26.09f, -25.42f,

@@ -6,7 +6,6 @@ import vw.core;
 import vw.ecs;
 import :spatial;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::ecs {
 
 struct collider_box final {
@@ -52,7 +51,6 @@ struct collider_component final {
         std::erase_if(boxes, [&](const collider_box& box) { return box.name == name; });
     }
 
-    // см. docs/architecture/game-combat.md#игра-и-бой
     auto set_body(const vec3f& size, const vec3f& centre) -> void {
         const auto it = std::ranges::find(boxes, body_name, &collider_box::name);
         collider_box made{

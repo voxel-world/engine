@@ -7,7 +7,6 @@ import :spatial.collision_catalog;
 
 export namespace vw::ecs {
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 using layer_mask = uint32;
 
 namespace spatial_layer {
@@ -49,7 +48,6 @@ private:
     layer_mask mask, const layer_table& source, const collision_catalog& target
 ) -> std::expected<uint32, std::string>;
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 struct camera_pose final {
     vec3f position{0.0f, 0.0f, 0.0f};
     float32 pitch_degrees = 0.0f;

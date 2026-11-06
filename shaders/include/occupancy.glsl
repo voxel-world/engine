@@ -121,7 +121,6 @@ OccupancyBricks occupancyBricksAround(ivec3 centre, int u, int v) {
     );
 }
 
-// см. docs/architecture/render-diagnostics.md#затенение-углов-во-фрагменте
 uint occupancyLayerBits(int layer, int axis) {
     const uint LOW_HALF[3] = uint[3](0x55555555u, 0x33333333u, 0x0F0F0F0Fu);
     return (layer & 1) == 0 ? LOW_HALF[axis] : ~LOW_HALF[axis];

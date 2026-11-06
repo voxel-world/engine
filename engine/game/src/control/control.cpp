@@ -52,7 +52,6 @@ auto control_system::look_sample_(
     return looks_[(look_next_ + looks_.size() - 1 - back) % looks_.size()];
 }
 
-// см. docs/architecture/app-loop.md#цикл-приложений
 auto control_system::note_look_() -> void {
     const float64 now = world_->elapsed_seconds();
     if (now > look_framed_seconds_) {
@@ -143,7 +142,6 @@ auto control_system::shown_look_pitch_degrees() const -> float32 {
         ((tick_look_.pitch - prior_tick_look_.pitch) * world_->into_tick());
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto control_system::update(
     float32
 ) -> void {
@@ -151,7 +149,6 @@ auto control_system::update(
     note_look_();
     input_frame local = mapper_.take_frame();
     local.tick        = tick;
-    // см. docs/architecture/app-loop.md#цикл-приложений
     const look_sample look =
         look_at_(world_->elapsed_seconds() - static_cast<float64>(world_->tick_lag_seconds()));
     local.look_yaw_degrees   = look.yaw;

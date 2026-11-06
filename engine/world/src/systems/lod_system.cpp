@@ -137,7 +137,6 @@ auto lod_system::viewer_position_() const -> std::optional<vec3f> {
     return found;
 }
 
-// см. docs/architecture/lod.md#lod
 auto lod_system::update(
     float32
 ) -> void {

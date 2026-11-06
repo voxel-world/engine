@@ -16,7 +16,6 @@ struct post_push_constants {
 
 static_assert(sizeof(post_push_constants) == 16);
 
-// см. docs/architecture/render-frame.md#кадр-в-hdr
 class post_process {
 public:
     static constexpr uint32 bloom_level_count = 5;

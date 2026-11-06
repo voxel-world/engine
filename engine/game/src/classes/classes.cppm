@@ -13,7 +13,6 @@ import :combat.rules;
 import :combat.resource;
 import :brain.mind;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 enum class class_kind : uint8 {

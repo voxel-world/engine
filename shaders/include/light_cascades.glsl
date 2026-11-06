@@ -39,7 +39,6 @@ void writeCascade(int cascade, ivec3 texel, vec4 light) {
     }
 }
 
-// см. docs/architecture/lighting.md#свет
 const int TINT_SHIFT = 1;
 
 vec4 readTint(int cascade, ivec3 block) {

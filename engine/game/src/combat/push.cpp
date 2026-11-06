@@ -28,7 +28,6 @@ body_push_system::body_push_system(
 )
     : world_{&w} {}
 
-// см. docs/architecture/physics.md#физика
 auto body_push_system::update(
     float32
 ) -> void {

@@ -25,7 +25,6 @@ auto grid_voxels::chunk_of_(
     return context_.find_chunk(coord);
 }
 
-// см. docs/architecture/physics.md#физика
 auto grid_voxels::filled_(
     const chunk& held, const vec3i& local
 ) const -> bool {
@@ -62,7 +61,6 @@ auto grid_voxels::holds_fixture(
     return grid_->fixture_at(cell).is_valid();
 }
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 auto grid_voxels::probe(
     const vec3i& cell
 ) const -> physics::cell_probe {
@@ -116,7 +114,6 @@ auto grid_voxels::terrain_probe_(
     return filled ? physics::cell_probe{.solid = true} : physics::cell_probe{.open_side = 1};
 }
 
-// см. docs/architecture/physics.md#физика
 auto grid_voxels::cube_at(
     const vec3i& cell
 ) const -> physics::cell_cube {
@@ -154,7 +151,6 @@ auto grid_voxels::cube_at(
     return {.kind = filled ? physics::cell_kind::solid : physics::cell_kind::open};
 }
 
-// см. docs/architecture/physics.md#физика
 auto grid_voxels::read(
     const physics::cell_box& region, std::span<uint8> solid
 ) const -> bool {
@@ -263,7 +259,6 @@ auto grid_voxels::revision() const -> uint64 {
     return grid_->occupancy_serial();
 }
 
-// см. docs/architecture/physics.md#физика
 auto grid_voxels::changed_since(
     uint64 revision, const physics::cell_box& region
 ) const -> bool {

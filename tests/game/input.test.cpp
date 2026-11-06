@@ -365,7 +365,6 @@ TEST_CASE("a submitted frame drives an entity that is not local", "[game][input]
     REQUIRE(g.world.get<game::control_component>(remote).frame.move_right == 1.0F);
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("a frame numbered for a later tick waits for that tick", "[game][input]") {
     game_world g;
     auto& input = g.world.system<game::control_system>();

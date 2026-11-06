@@ -152,14 +152,12 @@ struct model_bounds_component final {
     uint64 revision = 0;
 };
 
-// см. docs/architecture/lod.md#lod
 struct lod_level_component final {
     using written_by = lod_system;
 
     uint32 level = 0;
 };
 
-// см. docs/architecture/render-diagnostics.md#занятость-и-диагностика-рендера
 struct flash_component final {
     using written_by = model_system;
 

@@ -61,7 +61,6 @@ struct free_slot {
     uint32 quad_offset;
 };
 
-// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 struct instance_key {
     uint32 id         = 0;
     uint32 generation = 0;
@@ -102,7 +101,6 @@ struct mesh_allocation {
 
     std::array<uint32, 6> face_counts{};
 
-    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     vec3f reach_min{0.0F, 0.0F, 0.0F};
     vec3f reach_max{0.0F, 0.0F, 0.0F};
     bool sways = false;
@@ -131,7 +129,6 @@ class combined_buffer {
 public:
     static constexpr uint32 cull_pass_count = 6;
 
-    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     static constexpr uint32 cull_ring_count    = 12;
     static constexpr uint32 cull_hidden_region = cull_ring_count + cull_pass_count - 1;
     static constexpr uint32 cull_region_count  = cull_hidden_region + 1;
@@ -189,7 +186,6 @@ public:
     [[nodiscard]] auto is_empty() const -> bool;
     [[nodiscard]] auto get_stats() const -> const combined_buffer_stats&;
 
-    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     [[nodiscard]] auto layout_revision() const -> uint64 {
         return layout_revision_;
     }
@@ -212,7 +208,6 @@ private:
 
     static constexpr uint32 default_mesh_capacity_ = 32;
 
-    // см. docs/optimization.md#производительность-движка
     static constexpr std::size_t growth_cap_bytes_     = 16ULL * 1024 * 1024;
     static constexpr uint32 default_instance_capacity_ = 64;
 

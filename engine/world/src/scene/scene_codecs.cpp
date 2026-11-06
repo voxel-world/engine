@@ -425,7 +425,6 @@ auto read_collider_layers(
     return mask;
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto register_collider(
     component_registry& codecs
 ) -> void {

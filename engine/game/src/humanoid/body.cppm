@@ -10,7 +10,6 @@ import vw.physics;
 import :input.mapper;
 import :effects;
 
-// см. docs/architecture/game-combat.md#слои-бойца
 export namespace vw::game {
 
 class humanoid_system;
@@ -108,7 +107,6 @@ struct pose_tuning final {
     const drive_tuning& tuning, const vec3f& move_dir, const vec3f& forward, const vec3f& right
 ) -> float32;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 [[nodiscard]] auto approach_planar(
     const vec3f& now, const vec3f& goal, float32 speed, float32 speed_up_seconds,
     float32 slow_down_seconds, float32 delta_time
@@ -137,13 +135,11 @@ struct body_drive final {
     drive_rank rank = drive_rank::swing;
 };
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 [[nodiscard]] auto dash_drive(
     const vec3f& direction, float32 distance, float32 seconds, float32 elapsed, float32 delta_time,
     const drive_tuning& drive, drive_rank rank
 ) -> body_drive;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 struct body_orders_component final {
     auto offer_drive(const body_drive& wanted) -> void {
         if (!drive || drive->rank <= wanted.rank) {
@@ -379,7 +375,6 @@ private:
     asset::asset_storage* assets_;
 };
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 class body_drive_system final {
 public:
     static constexpr std::string_view system_name = "body_drive";
@@ -388,7 +383,6 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     auto keep_watch(ecs::entity fighter, bool watchful) -> void;
     auto burden(ecs::entity fighter, float32 pace_share) -> void;
     auto face(ecs::entity fighter, const vec3f& direction) -> void;
@@ -422,7 +416,6 @@ private:
     physics::walker_gait sent_;
 };
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 class locomotion_system final {
 public:
     static constexpr std::string_view system_name = "locomotion";

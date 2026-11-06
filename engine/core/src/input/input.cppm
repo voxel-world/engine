@@ -4,7 +4,6 @@ import std;
 
 import :types;
 
-// см. docs/architecture/core-runtime.md#коды-клавиш
 export namespace vw {
 
 namespace keyboard {

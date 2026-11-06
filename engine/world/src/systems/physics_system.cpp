@@ -123,7 +123,6 @@ auto physics_system::owner_entity(
     };
 }
 
-// см. docs/architecture/physics.md#физика
 auto physics_system::refit_body_(
     entity ent, const vec3f& position, const body_shape& col
 ) -> void {
@@ -133,7 +132,6 @@ auto physics_system::refit_body_(
     const auto* placed = reg.try_get<spatial_component>(ent);
     const auto* moving = reg.try_get<rigid_body_component>(ent);
     const auto* loose  = moving != nullptr ? reg.try_get<loose_body_component>(ent) : nullptr;
-    // см. docs/architecture/physics.md#физика
     if (loose != nullptr || moving == nullptr) {
         if (const auto* turned = reg.try_get<transform_component>(ent)) {
             shape.axes   = physics::axes_of(turned->get_rotation());
@@ -194,7 +192,6 @@ auto physics_system::refit_body_(
     }
 }
 
-// см. docs/architecture/physics.md#физика
 auto physics_system::publish_driven_(
     driven_box& held, bool rebase
 ) -> void {
@@ -333,7 +330,6 @@ auto physics_system::release_undriven_() -> void {
     }
 }
 
-// см. docs/architecture/physics.md#физика
 auto physics_system::push_around(
     const vec3f& centre, float32 radius, float32 speed
 ) -> void {
@@ -368,17 +364,33 @@ auto physics_system::push_around(
 auto physics_system::add_fixed_box(
     entity owner, const physics::oriented_box& box, physics::layer_mask layer
 ) -> physics::body_id {
-    return space_.add({
+    const auto body = space_.add({
         .box    = box,
         .layer  = layer,
         .owner  = (static_cast<uint64>(owner.generation) << 32U) | owner.index,
         .motion = physics::body_motion::fixed,
     });
+    if (direct_fixed_slots_.size() <= body.index) {
+        direct_fixed_slots_.resize(static_cast<std::size_t>(body.index) + 1, 0);
+    }
+    direct_fixed_.push_back({body, owner});
+    direct_fixed_slots_[body.index] = static_cast<uint32>(direct_fixed_.size());
+    return body;
 }
 
 auto physics_system::remove_fixed_box(
     physics::body_id body
 ) -> void {
+    if (body.index < direct_fixed_slots_.size()) {
+        const uint32 slot = direct_fixed_slots_[body.index];
+        if (slot != 0 && direct_fixed_[slot - 1].body == body) {
+            const auto moved                      = direct_fixed_.back();
+            direct_fixed_[slot - 1]               = moved;
+            direct_fixed_slots_[moved.body.index] = slot;
+            direct_fixed_.pop_back();
+            direct_fixed_slots_[body.index] = 0;
+        }
+    }
     if (space_.contains(body)) {
         space_.remove(body);
     }
@@ -398,7 +410,43 @@ auto physics_system::set_spin(
     }
 }
 
-// см. docs/architecture/physics.md#физика
+auto physics_system::loose_motion_(
+    entity ent,
+    const rigid_body_component& body,
+    const loose_body_component& loose,
+    const loose_body_state_component& settled,
+    bool was_frozen
+) const -> loose_motion {
+    const vec3f wanted = body.velocity + body.impulse;
+    loose_motion motion{wanted, loose.spin};
+    const auto held     = body_of(ent);
+    const bool physical = space_.contains(held) && owner_entity(space_.owner_of(held)) == ent;
+    const auto* pending =
+        ent.index < resume_pending_.size() && resume_pending_[ent.index].owner == ent ?
+        &resume_pending_[ent.index] :
+        nullptr;
+    if (pending != nullptr) {
+        if (!pending->was_frozen && wanted == settled.written_velocity) {
+            motion.velocity = pending->erased ? pending->velocity :
+                physical                      ? space_.velocity_of(held) :
+                                                wanted;
+        }
+        if (!pending->was_frozen && loose.spin == settled.written_spin) {
+            motion.spin = pending->erased ? pending->spin :
+                physical                  ? space_.spin_of(held) :
+                                            loose.spin;
+        }
+    } else if (!was_frozen && physical) {
+        if (wanted == settled.written_velocity) {
+            motion.velocity = space_.velocity_of(held);
+        }
+        if (loose.spin == settled.written_spin) {
+            motion.spin = space_.spin_of(held);
+        }
+    }
+    return motion;
+}
+
 auto physics_system::prediction_(
     entity ent, const rigid_body_component& body, float32 dt
 ) const -> vec3f {
@@ -557,6 +605,65 @@ auto physics_system::include_frame_(
     }
 }
 
+auto physics_system::include_primary_(
+    entity ent, const rigid_body_component& body, const transform_component& pose, float32 dt
+) -> void {
+    auto& reg           = world_->registry();
+    const auto held     = body_of(ent);
+    auto& group         = simulation_group_(ent);
+    const auto* loose   = reg.try_get<loose_body_component>(ent);
+    const auto* settled = loose != nullptr ? reg.try_get<loose_body_state_component>(ent) : nullptr;
+    vec3f velocity;
+    vec3f spin = loose != nullptr ? loose->spin : vec3f{};
+    if (loose != nullptr && settled != nullptr) {
+        const auto motion = loose_motion_(ent, body, *loose, *settled, group.was_frozen);
+        velocity          = motion.velocity;
+        velocity.y += gravity_ * dt;
+        spin = motion.spin;
+    } else {
+        velocity = prediction_(ent, body, dt);
+    }
+    group.travel = velocity * dt;
+    for (uint32 axis = 0; axis < 3; ++axis) {
+        group.valid &= std::isfinite(group.travel[axis]);
+    }
+    group.skin          = query_skin_(ent, velocity, dt);
+    const bool physical = space_.contains(held) && owner_entity(space_.owner_of(held)) == ent;
+    group.centre        = physical ? space_.box_of(held).center : pose.get_position();
+    if (loose != nullptr) {
+        for (uint32 axis = 0; axis < 3; ++axis) {
+            group.valid &= std::isfinite(spin[axis]);
+        }
+    }
+    group.angular = loose != nullptr && math::dot(spin, spin) > 0.0F;
+    if (physical) {
+        include_frame_(group, space_.box_of(held), group.angular);
+    } else if (body_shape_of_(ent)) {
+        group.valid = false;
+    } else {
+        include_frame_(
+            group,
+            physics::upright_box(
+                group.centre - vec3f{0.01F, 0.01F, 0.01F}, group.centre + vec3f{0.01F, 0.01F, 0.01F}
+            ),
+            false
+        );
+    }
+}
+
+auto physics_system::include_driven_(
+    driven_box& held
+) -> void {
+    auto& group = simulation_group_(held.simulation_owner);
+    if (group.skin == 0.0F) {
+        group.skin = query_skin_(held.simulation_owner, {}, 0.0F);
+    }
+    if (space_.contains(held.body)) {
+        include_frame_(group, space_.box_of(held.body), true);
+    }
+    include_frame_(group, held.proposed, true);
+}
+
 auto physics_system::gate_simulation_() -> void {
     ++simulation_stamp_;
     simulation_owners_.clear();
@@ -565,40 +672,7 @@ auto physics_system::gate_simulation_() -> void {
         [&](entity ent,
             const rigid_body_component& body,
             rigid_body_state_component&,
-            const transform_component& pose) {
-            const auto held     = body_of(ent);
-            auto& group         = simulation_group_(ent);
-            const auto velocity = prediction_(ent, body, step_seconds_);
-            group.travel        = velocity * step_seconds_;
-            for (uint32 axis = 0; axis < 3; ++axis) {
-                group.valid &= std::isfinite(group.travel[axis]);
-            }
-            group.skin = query_skin_(ent, velocity, step_seconds_);
-            const bool physical =
-                space_.contains(held) && owner_entity(space_.owner_of(held)) == ent;
-            group.centre      = physical ? space_.box_of(held).center : pose.get_position();
-            const auto* loose = reg.try_get<loose_body_component>(ent);
-            if (loose != nullptr) {
-                for (uint32 axis = 0; axis < 3; ++axis) {
-                    group.valid &= std::isfinite(loose->spin[axis]);
-                }
-            }
-            group.angular = loose != nullptr && math::dot(loose->spin, loose->spin) > 0.0F;
-            if (physical) {
-                include_frame_(group, space_.box_of(held), group.angular);
-            } else if (body_shape_of_(ent)) {
-                group.valid = false;
-            } else {
-                include_frame_(
-                    group,
-                    physics::upright_box(
-                        group.centre - vec3f{0.01F, 0.01F, 0.01F},
-                        group.centre + vec3f{0.01F, 0.01F, 0.01F}
-                    ),
-                    false
-                );
-            }
-        }
+            const transform_component& pose) { include_primary_(ent, body, pose, step_seconds_); }
     );
     for (const uint64 key : active_driven_) {
         auto& held =
@@ -616,15 +690,54 @@ auto physics_system::gate_simulation_() -> void {
             held.listed       = listed;
             continue;
         }
-        auto& group = simulation_group_(held.simulation_owner);
-        if (group.skin == 0.0F) {
-            group.skin = query_skin_(held.simulation_owner, {}, 0.0F);
-        }
-        if (space_.contains(held.body)) {
-            include_frame_(group, space_.box_of(held.body), true);
-        }
-        include_frame_(group, held.proposed, true);
+        include_driven_(held);
     }
+    finish_groups_(active_driven_, true);
+}
+
+auto physics_system::gate_unit_(
+    std::span<const entity> members, std::span<const uint64> driven
+) -> void {
+    if (world_->system<world_grid_system>().grid() == nullptr) {
+        return;
+    }
+    refresh_viewers_();
+    ++simulation_stamp_;
+    simulation_owners_.clear();
+    auto& reg        = world_->registry();
+    const float32 dt = step_seconds_ > 0.0F ? step_seconds_ : fixed_dt;
+    for (const entity ent : members) {
+        const auto* body = reg.try_get<rigid_body_component>(ent);
+        const auto* pose = reg.try_get<transform_component>(ent);
+        if (body != nullptr && pose != nullptr && reg.has<rigid_body_state_component>(ent)) {
+            include_primary_(ent, *body, *pose, dt);
+            if (const auto shape = body_shape_of_(ent)) {
+                const vec3f half   = shape->extents * 0.5F;
+                const vec3f center = pose->get_position() + shape->offset;
+                auto logical       = physics::upright_box(center - half, center + half);
+                if (reg.has<loose_body_component>(ent)) {
+                    logical.axes   = physics::axes_of(pose->get_rotation());
+                    logical.center = pose->get_position() + logical.axes[0] * shape->offset.x +
+                        logical.axes[1] * shape->offset.y + logical.axes[2] * shape->offset.z;
+                }
+                auto& group = simulation_groups_[ent.index];
+                include_frame_(group, logical, group.angular);
+            }
+        }
+    }
+    for (const uint64 key : driven) {
+        auto& held =
+            driven_of_[static_cast<std::size_t>(key / most_driven_boxes)]
+                      [static_cast<std::size_t>(key % most_driven_boxes)];
+        include_driven_(held);
+    }
+    finish_groups_(driven, false);
+}
+
+auto physics_system::finish_groups_(
+    std::span<const uint64> driven, bool publish_proposals
+) -> void {
+    auto& reg = world_->registry();
     std::optional<known_range> known;
     for (const entity owner : simulation_owners_) {
         auto& group  = simulation_groups_[owner.index];
@@ -637,12 +750,16 @@ auto physics_system::gate_simulation_() -> void {
         if (space_.contains(body) && owner_entity(space_.owner_of(body)) == owner) {
             space_.set_frozen(body, group.frozen);
             if (group.frozen) {
+                if (owner.index < resume_pending_.size() &&
+                    resume_pending_[owner.index].owner == owner) {
+                    resume_pending_[owner.index].erased = true;
+                }
                 space_.set_velocity(body, {});
                 space_.set_spin(body, {});
             }
         }
     }
-    for (const uint64 key : active_driven_) {
+    for (const uint64 key : driven) {
         auto& held =
             driven_of_[static_cast<std::size_t>(key / most_driven_boxes)]
                       [static_cast<std::size_t>(key % most_driven_boxes)];
@@ -668,6 +785,10 @@ auto physics_system::gate_simulation_() -> void {
                 space_.set_velocity(held.body, {});
                 space_.set_spin(held.body, {});
             }
+        } else if (!publish_proposals) {
+            if (space_.contains(held.body)) {
+                space_.set_frozen(held.body, false);
+            }
         } else if (held.suspended || group.was_frozen || !space_.contains(held.body)) {
             publish_driven_(held, true);
             held.rebase_on_drive = true;
@@ -675,10 +796,19 @@ auto physics_system::gate_simulation_() -> void {
     }
 }
 
-// см. docs/architecture/physics.md#физика
 auto physics_system::wake_under_edits_() -> void {
-    const auto* grid = world_->system<world_grid_system>().grid();
-    const auto seen  = std::exchange(occupancy_seen_, grid->occupancy_serial());
+    const auto& context = world_->system<world_grid_system>();
+    const auto* grid    = context.grid();
+    const auto seen     = std::exchange(occupancy_seen_, grid->occupancy_serial());
+    if (occupancy_epoch_ != context.context_epoch()) {
+        occupancy_epoch_ = context.context_epoch();
+        for (const auto held : loose_bodies_) {
+            if (!space_.is_frozen(held)) {
+                space_.wake(held);
+            }
+        }
+        return;
+    }
     if (!seen || *seen == *occupancy_seen_ || loose_bodies_.empty()) {
         return;
     }
@@ -757,7 +887,6 @@ auto physics_system::is_walker_(
     return space_.contains(body) && space_.motion_of(body) == physics::body_motion::walker;
 }
 
-// см. docs/architecture/physics.md#физика
 auto physics_system::settle_walkers_() -> void {
     world_->registry()
         .for_each<
@@ -805,7 +934,6 @@ auto physics_system::remove_subtree_(
     }
 }
 
-// см. docs/architecture/physics.md#физика
 auto physics_system::settle_loose_() -> void {
     auto& reg        = world_->registry();
     const auto* grid = world_->system<world_grid_system>().grid();
@@ -879,7 +1007,7 @@ auto physics_system::drop_body_(
     body = {};
 }
 
-auto physics_system::sync_bodies_() -> void {
+auto physics_system::refresh_viewers_() -> void {
     viewers_.clear();
     viewer_reach_.clear();
     world_->registry().for_each<world_view_component>(
@@ -893,6 +1021,10 @@ auto physics_system::sync_bodies_() -> void {
             );
         }
     );
+}
+
+auto physics_system::sync_bodies_() -> void {
+    refresh_viewers_();
 
     auto& reg = world_->registry();
     reg.for_each<collider_component, transform_component>(
@@ -930,22 +1062,30 @@ auto physics_system::sync_bodies_() -> void {
             if (contact.frozen) {
                 return;
             }
+            const auto* resuming =
+                ent.index < resume_pending_.size() && resume_pending_[ent.index].owner == ent ?
+                &resume_pending_[ent.index] :
+                nullptr;
             const auto& group  = simulation_groups_[ent.index];
             const vec3f wanted = rb.velocity + rb.impulse;
+            const auto motion  = loose_motion_(ent, rb, loose, settled, group.was_frozen);
             rb.impulse         = {0.0f, 0.0f, 0.0f};
-            if (group.was_frozen || wanted != settled.written_velocity) {
-                space_.set_velocity(body, wanted);
+            if (resuming || group.was_frozen || wanted != settled.written_velocity) {
+                space_.set_velocity(body, motion.velocity);
                 if (wanted != settled.written_velocity) {
                     space_.wake(body);
                 }
                 settled.written_velocity = wanted;
             }
-            if (group.was_frozen || loose.spin != settled.written_spin) {
-                space_.set_spin(body, loose.spin);
+            if (resuming || group.was_frozen || loose.spin != settled.written_spin) {
+                space_.set_spin(body, motion.spin);
                 if (loose.spin != settled.written_spin) {
                     space_.wake(body);
                 }
                 settled.written_spin = loose.spin;
+            }
+            if (resuming) {
+                resume_pending_[ent.index] = {};
             }
         }
     );
@@ -1042,7 +1182,6 @@ auto physics_system::step(
                 });
                 new_position = state.position;
                 rb.velocity  = state.velocity;
-                // см. docs/architecture/game-ai.md#ии-и-арена
                 contact.grounded = state.riding ||
                     (rb.velocity.y <= 0.0f && rests_on_body_(ent, new_position, half, col.offset));
                 contact.stepped_to = new_position;

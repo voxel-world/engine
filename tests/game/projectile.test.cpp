@@ -278,7 +278,6 @@ TEST_CASE("launching a projectile cannot borrow another dynamic owner", "[game][
     CHECK_FALSE(r.shots().launch({.model = *resource}).is_valid());
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or in a body", "[game][projectile]") {
     for (const auto [in_body, managed] : std::array{
              std::pair{false, false}, std::pair{true, false},
@@ -433,7 +432,6 @@ TEST_CASE("a stuck arrow has its head inside what it hit, however it is held", "
     }
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("an item is hit only where its authored box says, whatever its model fills", "[game][projectile]") {
     range r;
     const auto bearer = r.world.create().with<ecs::hierarchy_component>().get_entity();
@@ -521,7 +519,6 @@ TEST_CASE("an arrow with a head box hits what its box touches; a bare arrow is a
     }
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow stuck in a part of a body goes where the part goes, not where the body stands", "[game][projectile]") {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;

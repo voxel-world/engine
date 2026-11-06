@@ -42,7 +42,6 @@ auto default_input_bindings() -> input_bindings {
     };
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto bound_input(
     const input_bindings& bindings, input_action action
 ) -> std::string_view {

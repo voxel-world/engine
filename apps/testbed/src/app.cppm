@@ -67,6 +67,7 @@ public:
     auto operator=(testbed_app&&) -> testbed_app&      = delete;
 
     [[nodiscard]] auto is_bench_ready() const -> bool override;
+    auto update(float32 delta_time) -> void override;
     auto render(float32 delta_time) -> void override;
 
     auto collect_report(gfx::report& out) const -> void override;

@@ -33,6 +33,18 @@ struct edit_hook final {
     void (*invoke)(void*, entity) = nullptr;
 };
 
+enum class world_dormancy_error : uint8 {
+    busy,
+    invalid_entity,
+    wrong_state,
+    not_root,
+    malformed_group,
+    external_reference,
+    unsupported_component,
+    unsupported_system,
+    component_conflict,
+};
+
 }  // namespace vw::ecs
 
 namespace vw::ecs::detail {
@@ -69,6 +81,12 @@ export namespace vw::ecs {
 
 class world final {
 public:
+    [[nodiscard]] auto deactivate(entity root) -> std::expected<void, world_dormancy_error>;
+    [[nodiscard]] auto reactivate(entity root) -> std::expected<void, world_dormancy_error>;
+    auto seal_lifecycle_changes() -> void {
+        lifecycle_sealed_ = true;
+    }
+
     class modifier {
     public:
         modifier(
@@ -148,7 +166,6 @@ public:
         return collisions_;
     }
 
-    // см. docs/architecture/app-loop.md#тик-и-кадр
     auto update(float32 frame_seconds) -> void;
     auto step() -> void;
     auto clear_changed() -> void;
@@ -259,12 +276,14 @@ public:
         );
     }
 
-    // см. docs/architecture/world-systems.md#стадии-тика
     template <typename S, typename... Args>
         requires world_system<S> && std::constructible_from<S, world&, Args...>
     auto add_system(
         tick_stage stage, Args&&... args
     ) -> S& {
+        if (!dormant_units_.empty()) {
+            throw std::logic_error("a system cannot be installed while world units are dormant");
+        }
         auto owned = std::make_unique<S>(*this, std::forward<Args>(args)...);
         S& added   = *owned;
 
@@ -285,6 +304,7 @@ public:
         if constexpr (has_observed_components<S>) {
             observe_(added, typename S::observed_components{});
         }
+        ++installed_systems_;
         return added;
     }
 
@@ -308,7 +328,6 @@ public:
         return static_cast<const S*>(scheduler_.instance(system_id_of<S>()));
     }
 
-    // см. docs/architecture/world-systems.md#ресурсы
     template <typename R, typename... Args>
         requires std::constructible_from<R, Args...>
     auto add_resource(
@@ -346,7 +365,6 @@ public:
 
     [[nodiscard]] auto destroyed() const -> const std::vector<entity>&;
 
-    // см. docs/architecture/world-systems.md#события-тика
     template <typename T>
     auto post_tick_event(
         T body
@@ -475,6 +493,9 @@ private:
     auto remove_component_(
         entity ent
     ) noexcept -> void {
+        if (registry_.dormant(ent)) {
+            return;
+        }
         invoke_hooks_(on_remove_hooks_, component_id_of<T>(), ent);
         registry_.remove<T>(ent);
     }
@@ -495,7 +516,9 @@ private:
         const std::vector<entity>& entities
     ) noexcept -> void {
         for (auto ent : entities) {
-            invoke_hooks_(on_remove_hooks_, component_id_of<T>(), ent);
+            if (!registry_.dormant(ent)) {
+                invoke_hooks_(on_remove_hooks_, component_id_of<T>(), ent);
+            }
         }
         registry_.batch_remove<T>(entities);
     }
@@ -512,6 +535,27 @@ private:
     }
 
     auto detach_components_(entity ent) noexcept -> void;
+    struct dormant_unit final {
+        entity root;
+        std::vector<entity> members;
+        physics_dormancy_state physics;
+    };
+    struct dormant_member final {
+        entity member = invalid_entity;
+        entity root   = invalid_entity;
+        uint32 slot   = 0;
+    };
+    struct dormancy_visit final {
+        entity member = invalid_entity;
+        uint32 stamp  = 0;
+    };
+    [[nodiscard]] auto collect_dormancy_group_(entity root) const
+        -> std::expected<std::vector<entity>, world_dormancy_error>;
+    [[nodiscard]] auto check_dormancy_links_(std::span<const entity> members) const
+        -> std::expected<void, world_dormancy_error>;
+    [[nodiscard]] auto dormant_unit_slot_(entity root) const -> std::size_t;
+    auto erase_dormant_unit_(std::size_t slot) -> void;
+    auto destroy_dormant_unit_(std::size_t slot) noexcept -> void;
 
     template <typename... Cs>
     auto mark_edits_(
@@ -536,6 +580,15 @@ private:
     physics::step_clock clock_;
     float64 elapsed_seconds_ = 0.0;
     bool ticking_            = false;
+    bool updating_             = false;
+    bool lifecycle_committing_ = false;
+    bool lifecycle_sealed_     = false;
+    uint32 installed_systems_  = 0;
+    uint32 core_systems_       = 0;
+    std::vector<dormant_unit> dormant_units_;
+    std::vector<dormant_member> dormant_members_;
+    mutable std::vector<dormancy_visit> dormancy_visits_;
+    mutable uint32 dormancy_visit_stamp_ = 0;
 
     const voxel_registry* voxel_types_;
     const collision_catalog collisions_;
@@ -551,7 +604,6 @@ private:
     std::size_t reported_late_changes_ = 0;
     tick_event_bus tick_events_;
 };
-// см. docs/architecture/game-combat.md#игра-и-бой
 [[nodiscard]] inline auto body_box_of(
     const world& w, entity ent
 ) -> const collider_box* {

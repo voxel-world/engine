@@ -13,7 +13,6 @@ import vw.ecs;
 
 export namespace vw::ecs {
 
-// см. docs/architecture/world.md#журнал-занятости
 struct occupancy_change {
     vec3i chunk{};
     vec3i voxel{};
@@ -123,7 +122,6 @@ public:
     // см. docs/architecture/world.md#мировая-сетка
     auto fill_voxels(vec3i low, vec3i high, matter v, bool only_empty = false) -> uint32;
 
-    // см. docs/architecture/voxels.md#воксельные-данные-и-материалы
     [[nodiscard]] auto get_state(vec3i world_pos) const -> voxel_state;
     auto set_state(vec3i world_pos, voxel_state state) -> void;
 
@@ -198,7 +196,6 @@ public:
 
     auto refresh_chunk(vec3i chunk_coord) -> void;
 
-    // см. docs/architecture/world.md#журнал-занятости
     [[nodiscard]] auto occupancy_serial() const -> uint64;
     [[nodiscard]] inline auto topology_revision() const -> uint64 {
         return topology_revision_;

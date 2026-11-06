@@ -108,7 +108,6 @@ TEST_CASE(
     CHECK(field.solid_at({3, 0, 5}));
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE(
     "physics reads the grid's voxels as the grid holds them", "[world][physics]"
 ) {
@@ -146,7 +145,6 @@ TEST_CASE(
     CHECK_FALSE(field.solid_at({side * 2, 0, 0}));
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE(
     "the grid tells physics whether cells near a body changed since a revision", "[world][physics]"
 ) {
@@ -244,7 +242,6 @@ struct cell_by_cell final : physics::voxel_field {
 
 }  // namespace
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE(
     "a block read page by page holds what the grid holds, across chunk and page seams",
     "[world][physics]"
@@ -279,7 +276,6 @@ TEST_CASE(
     CHECK_FALSE(block.load(field, {.low = {60, 0, 0}, .high = {70, 1, 1}}));
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE(
     "an open cube the grid reports holds no solid cell", "[world][physics]"
 ) {
@@ -318,7 +314,6 @@ TEST_CASE(
     CHECK(field.cube_at({64, 0, 0}).kind == physics::cell_kind::unloaded);
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE(
     "a ray leaping over open cubes meets what a ray going cell by cell meets", "[world][physics]"
 ) {
@@ -355,7 +350,6 @@ TEST_CASE(
     CHECK(hits > 500);
 }
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE(
     "a probe names an open cube only where no voxel and no fixture lies", "[world][physics]"
 ) {

@@ -179,7 +179,6 @@ auto register_model(component_drawer_registry& drawers) -> void {
     drawers.register_for<ecs::model_component>(std::move(drawer));
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto register_colliders(component_drawer_registry& drawers) -> void {
     component_drawer drawer;
     drawer.tag   = "collider";

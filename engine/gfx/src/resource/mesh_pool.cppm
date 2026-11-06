@@ -12,7 +12,6 @@ export namespace vw::gfx {
 
 class vulkan_context;
 
-// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 struct mesh_generation_task {
     vw::asset::model_snapshot voxels;
     std::unique_ptr<const vw::asset::model_boundary> boundary;
@@ -75,8 +74,6 @@ public:
     [[nodiscard]] auto get_gen_stats() const -> mesh_gen_stats;
 
 private:
-    // см. docs/optimization.md#производительность-движка
-    // см. docs/architecture/lod.md#lod
     struct mesh_slot {
         mesh_key key{};
         bool live                = false;

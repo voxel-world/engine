@@ -112,7 +112,6 @@ auto combat_system::unshield(
     }
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto combat_system::hold_guard(
     ecs::entity fighter, bool raised
 ) -> bool {
@@ -335,7 +334,6 @@ auto combat_system::land(
     return outcome;
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto combat_system::update(
     float32 delta_time
 ) -> void {

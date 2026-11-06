@@ -783,7 +783,6 @@ auto app::refresh_volume_bounds_() -> void {
     state_.volume.occupied = asset::occupied_bounds(model);
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto app::render_collider_overlay_() -> void {
     if (!state_.ctx.shows(panels::colliders) || !state_.ui.show_colliders) {
         return;

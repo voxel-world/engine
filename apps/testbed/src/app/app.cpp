@@ -49,7 +49,6 @@ testbed_app::testbed_app(
     renderer.get_cluster_settings().enabled = !args.flag("--no-clusters");
     renderer.set_frame_probe_enabled(args.flag("--pipeline-stats"));
 
-    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     if (const auto occlusion = args.text("--occlusion")) {
         constexpr std::array<std::string_view, 3> known{"off", "on", "check"};
         const auto named = std::ranges::find(known, *occlusion);
@@ -69,7 +68,6 @@ testbed_app::testbed_app(
         "--occluder-steps", static_cast<uint32>(renderer.get_occlusion_settings().most_steps)
     ));
 
-    // см. docs/architecture/render-diagnostics.md#приборы-кадра
     const std::string_view skipped = args.text("--skip").value_or(std::string_view{});
     const bool flat                = args.flag("--flat");
     const auto skips               = [&](std::string_view part) -> bool {
@@ -240,6 +238,12 @@ auto testbed_app::is_bench_ready() const -> bool {
 
     bench_ready_ = streaming_settled() && (scene_ == nullptr || scene_->is_ready());
     return bench_ready_;
+}
+
+auto testbed_app::update(
+    float32 delta_time
+) -> void {
+    scene_->update(delta_time);
 }
 
 auto testbed_app::render(

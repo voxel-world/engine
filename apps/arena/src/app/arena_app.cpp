@@ -228,7 +228,6 @@ auto arena_app::set_mouse_captured_(
     get_engine().get_world().system<game::control_system>().mapper().drop_cursor();
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 auto arena_app::staff_ground_() -> void {
     auto& world    = get_engine().get_world();
     auto& fighters = world.system<game::fighter_system>();
@@ -302,7 +301,6 @@ auto ally_class(
 
 }  // namespace
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 auto arena_app::spawn_allies_() -> void {
     auto& world      = get_engine().get_world();
     auto& fighters   = world.system<game::fighter_system>();
@@ -337,7 +335,6 @@ auto arena_app::revive_allies_() -> void {
     }
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto arena_app::load_words_() -> void {
     const std::string_view path = ui_in_russian_ ? "assets/lang/ru.json" : "assets/lang/en.json";
     const auto text = vw::fs::read_text(path);
@@ -353,7 +350,6 @@ auto arena_app::load_words_() -> void {
     ui_words_ = std::move(*words);
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto arena_app::load_interface_() -> void {
     if (!ui_font_) {
         constexpr std::string_view font_path = "assets/ui/fonts/fusion-pixel-10.bdf";
@@ -458,7 +454,6 @@ auto arena_app::draw_interface_() -> void {
     show_interface_();
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto arena_app::show_interface_() -> void {
     auto& sprites = get_engine().get_renderer().sprites();
 
@@ -501,7 +496,6 @@ auto arena_app::show_interface_() -> void {
     ui_pieces_.clear();
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto arena_app::update(
     float32 delta_time
 ) -> void {
@@ -552,8 +546,6 @@ auto arena_app::update(
     }
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
-// см. docs/architecture/ui.md#интерфейс-игры
 auto arena_app::open_screen_(
     std::unique_ptr<game::screen> shown, bool alone
 ) -> void {
@@ -659,13 +651,11 @@ auto arena_app::render(
         auto& renderer = get_engine().get_renderer();
         renderer.draw_colliders(world);
 
-        // см. docs/architecture/game-ai.md#ии-и-арена
         debug_shapes_.clear();
         game::collect_debug_shapes(world, debug_shapes_);
         for (const game::debug_shape& one : debug_shapes_) {
             renderer.draw_box(physics::box_placing(one.box), one.box.half * 2.0f, one.tint);
         }
-        // см. docs/architecture/physics.md#физика
         if (const auto* grid = world.system<ecs::world_grid_system>().grid()) {
             const ecs::grid_voxels voxels{*grid};
             const auto& physics = world.system<ecs::physics_system>();
@@ -719,7 +709,6 @@ auto arena_app::load_assets() -> game::item_catalog {
     return items;
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto arena_app::place_props_() -> void {
     auto& world       = get_engine().get_world();
     const vec2f start = ground_->player_post();
@@ -748,7 +737,6 @@ auto arena_app::place_props_() -> void {
     props_placed_ = true;
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto arena_app::place_chest_() -> void {
     auto& world = get_engine().get_world();
     if (chest_.is_valid()) {

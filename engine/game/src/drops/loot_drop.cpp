@@ -52,7 +52,6 @@ auto loot_drop_system::update(float32) -> void {
     spill_fallen_();
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto loot_drop_system::loot_slain_(
     ecs::entity slain, ecs::entity slayer
 ) -> void {
@@ -76,7 +75,6 @@ auto loot_drop_system::loot_slain_(
     ));
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto loot_drop_system::spill_fallen_() -> void {
     fallen_.clear();
     world_->for_each<body_status_component, inventory_component, outfit_component>(

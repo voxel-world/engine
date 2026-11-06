@@ -22,7 +22,6 @@ auto class_ability_system::ability_of(
     return world_->system<fighter_system>().classes().get(own->kind).ability;
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto class_ability_system::use_class_ability(
     ecs::entity fighter
 ) -> bool {

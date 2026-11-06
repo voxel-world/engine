@@ -9,10 +9,8 @@ import :hud.showcase;
 import :hud.views;
 import :outfit.inventory_actions;
 
-// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::game {
 
-// см. docs/architecture/ui.md#интерфейс-игры
 struct inventory_models final {
     std::span<const showcase_shape> shapes;
     std::vector<showcase_piece>* pieces = nullptr;
@@ -42,7 +40,6 @@ auto draw_creature_marks(
     ui::canvas& on, const hud_skin& skin, const hud_view& view, std::span<const creature_mark> marks
 ) -> void;
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto draw_crosshair(ui::canvas& on, const hud_skin& skin) -> void;
 
 auto draw_damage_numbers(
@@ -56,7 +53,6 @@ struct inventory_look final {
     inventory_models models;
 };
 
-// см. docs/architecture/ui.md#интерфейс-игры
 struct card_line final {
     std::string text;
     color fill;

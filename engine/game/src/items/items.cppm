@@ -8,7 +8,6 @@ import :combat.rules;
 import :dice;
 import :equipment;
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 export namespace vw::game {
 
 enum class item_slot : uint8 {
@@ -64,7 +63,6 @@ struct showcase_part final {
 
 inline constexpr std::size_t showcase_part_limit = 4;
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 struct item_showcase final {
     std::vector<showcase_part> parts;
     float32 yaw_degrees   = 28.0f;

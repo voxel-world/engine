@@ -85,7 +85,6 @@ auto decode_utf8(
     return code;
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto font::parse_hex(
     std::string_view text
 ) -> std::expected<font, std::string> {
@@ -154,7 +153,6 @@ auto font::parse_hex(
     return made;
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto font::parse_bdf(
     std::string_view text
 ) -> std::expected<font, std::string> {
@@ -344,7 +342,6 @@ auto glyph_sheet::take_cell_(
     return taken;
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto glyph_sheet::cells_of(
     char32_t code
 ) -> pair {

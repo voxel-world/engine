@@ -231,7 +231,6 @@ auto occupancy_clipmap::mark_(
 ) -> void {
     slot& held = state.slots[index];
 
-    // см. docs/architecture/render-diagnostics.md#занятость-на-gpu
     const bool was_told = held.valid && !held.hollow;
     const bool told     = known && !hollow;
 
@@ -486,7 +485,6 @@ auto occupancy_clipmap::known_below_(vec3i chunk, int32 level) const -> uint8 {
     return known;
 }
 
-// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 auto occupancy_clipmap::pack_queued_(
     const ecs::world_grid& grid, frame_budget& budget, frame_state& frame
 ) -> void {
@@ -548,7 +546,6 @@ auto occupancy_clipmap::pack_queued_(
             held.queued       = false;
 
             const auto fill = read_chunk_(grid, held.chunk);
-            // см. docs/architecture/lighting.md#свет
             if (stage_(frame, level, held, fill)) {
                 report_packed_({
                     .change      = {.chunk = held.chunk},

@@ -20,7 +20,6 @@ auto key_of(const vec3i& cell) -> uint64 {
         ((static_cast<uint64>(cell.z + bias) & mask) << 42);
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 struct ground_reader final {
     const ecs::world_grid* grid;
     std::span<const vec3f> crowd;
@@ -138,7 +137,6 @@ struct ground_reader final {
         return best;
     }
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     [[nodiscard]] auto jump(const vec3i& from, int32 dx, int32 dz) const -> std::optional<vec3i> {
         for (int32 y = from.y + leap; y > from.y + climb; --y) {
             const vec3i cell{from.x + dx, y, from.z + dz};

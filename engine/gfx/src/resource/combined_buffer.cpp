@@ -31,7 +31,6 @@ auto is_axis_aligned(
     return true;
 }
 
-// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 auto reach_of(
     const mesh& mesh_data
 ) -> std::pair<vec3f, vec3f> {
@@ -61,7 +60,6 @@ auto instance_shading_column(
     return {shading.flash, 0.0f, shading.corners.packed_size, shading.corners.word_offset};
 }
 
-// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 auto normal_matrix_of(
     const mat4f& transform_matrix, const instance_shading& shading
 ) -> mat4f {
@@ -272,7 +270,6 @@ auto mesh_instance_bounds(
     vec3f lo = fallback.min;
     vec3f hi = fallback.max;
 
-    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     if (mesh_alloc.quad_count > 0) {
         const vec3f middle = (mesh_alloc.reach_min + mesh_alloc.reach_max) * 0.5f;
         const vec3f half   = (mesh_alloc.reach_max - mesh_alloc.reach_min) * 0.5f;
@@ -412,7 +409,6 @@ auto combined_buffer::write_mesh(
     mesh_alloc.sways                                     = mesh_data.sways;
     std::tie(mesh_alloc.reach_min, mesh_alloc.reach_max) = reach_of(mesh_data);
 
-    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     for (const instance_key user : mesh_alloc.users) {
         const auto& allocation = allocations_.at(user);
         write_draw_command_(allocation.instance_index, mesh_alloc);

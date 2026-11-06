@@ -18,7 +18,6 @@ auto local_player::is_placed() const -> bool {
     return !world_->system<surface_placement_system>().is_waiting(body_);
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto local_player::update(
     float32 delta_time
 ) -> void {
@@ -27,7 +26,6 @@ auto local_player::update(
     }
     auto& control = world_->system<control_system>();
     auto& mapper  = control.mapper();
-    // см. docs/architecture/app-loop.md#цикл-приложений
     camera_.update(
         body_, control.shown_look_yaw_degrees(), control.shown_look_pitch_degrees(), mapper.take_zoom(),
         fighter_view{*world_, body_}.bow().aiming, delta_time

@@ -11,7 +11,6 @@ import :combat.rules;
 import :combat.resource;
 import :classes;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 struct class_ability_rules final {

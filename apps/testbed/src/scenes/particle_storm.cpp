@@ -45,7 +45,6 @@ auto particle_storm_scene::is_ready() const -> bool {
     return ground_ && alive * 20U >= static_cast<uint32>(alive_asked_) * 19U;
 }
 
-// см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
 auto particle_storm_scene::storm_xz_(
     int32 storm
 ) const -> vec2f {

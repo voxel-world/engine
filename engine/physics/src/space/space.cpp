@@ -4,6 +4,97 @@ import std;
 import vw.core;
 
 namespace vw::physics {
+
+auto valid_body_state(
+    const body_state& state
+) -> bool {
+    const auto& desc = state.description;
+    switch (desc.motion) {
+        case body_motion::fixed:
+        case body_motion::driven:
+        case body_motion::loose:
+        case body_motion::walker:
+            break;
+        default:
+            return false;
+    }
+    if (!std::isfinite(desc.matter.mass) || desc.matter.mass <= 0.0F ||
+        !std::isfinite(desc.matter.friction) || desc.matter.friction < 0.0F ||
+        !std::isfinite(state.still_seconds) || state.still_seconds < 0.0F) {
+        return false;
+    }
+    constexpr float64 low  = static_cast<float64>(std::numeric_limits<int32>::min()) + 1.0;
+    constexpr float64 high = static_cast<float64>(std::numeric_limits<int32>::max()) - 1.0;
+    const auto bounds      = bounds_of(desc.box);
+    for (uint32 axis = 0; axis < 3; ++axis) {
+        if (!std::isfinite(desc.box.center[axis]) || !std::isfinite(desc.box.half[axis]) ||
+            desc.box.half[axis] <= 0.0F || !std::isfinite(state.velocity[axis]) ||
+            !std::isfinite(state.spin[axis]) || !std::isfinite(bounds.min[axis]) ||
+            !std::isfinite(bounds.max[axis]) || bounds.min[axis] >= bounds.max[axis] ||
+            bounds.min[axis] < low || bounds.max[axis] > high) {
+            return false;
+        }
+        for (uint32 component = 0; component < 3; ++component) {
+            if (!std::isfinite(desc.box.axes[axis][component])) {
+                return false;
+            }
+        }
+        if (std::abs(math::dot(desc.box.axes[axis], desc.box.axes[axis]) - 1.0F) > 0.001F) {
+            return false;
+        }
+        for (uint32 other = 0; other < axis; ++other) {
+            if (std::abs(math::dot(desc.box.axes[axis], desc.box.axes[other])) > 0.001F) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+auto space::capture(
+    body_id body
+) const -> std::optional<body_state> {
+    if (!contains(body)) {
+        return std::nullopt;
+    }
+    const auto& one = slots_[body.index];
+    body_state state{
+        .description =
+            {
+                .box           = one.box,
+                .layer         = one.layer,
+                .owner         = one.owner,
+                .motion        = one.motion,
+                .matter        = one.matter,
+                .collides_with = one.collides_with,
+                .still         = one.still,
+            },
+        .velocity      = one.velocity,
+        .spin          = one.spin,
+        .still_seconds = one.still_seconds,
+        .asleep        = one.asleep,
+        .frozen        = one.frozen,
+        .supported     = one.supported,
+    };
+    return valid_body_state(state) ? std::optional{state} : std::nullopt;
+}
+
+auto space::restore(
+    const body_state& state
+) -> std::optional<body_id> {
+    if (!valid_body_state(state)) {
+        return std::nullopt;
+    }
+    const auto body   = add(state.description);
+    auto& one         = slots_[body.index];
+    one.velocity      = state.velocity;
+    one.spin          = state.spin;
+    one.still_seconds = state.still_seconds;
+    one.asleep        = state.asleep;
+    one.frozen        = state.frozen;
+    one.supported     = state.supported;
+    return body;
+}
 namespace {
 
 constexpr float32 resting_skin = 0.01f;
@@ -100,7 +191,6 @@ struct cell_march final {
         (axis == 0 ? normal.x : axis == 1 ? normal.y : normal.z) = static_cast<float32>(-step[axis]);
     }
 
-    // см. docs/architecture/physics.md#физика
     auto leave(int32 side, const vec3f& from, const vec3f& path, float32 units) -> void {
         const vec3i low{cell.x & -side, cell.y & -side, cell.z & -side};
         std::size_t axis = 3;
@@ -277,7 +367,6 @@ auto broad_grid::compact_() -> void {
     wasted_ = 0;
 }
 
-// см. docs/architecture/physics.md#физика
 auto space::level_of_(
     const spatial::aabb& bounds
 ) -> uint8 {
@@ -421,7 +510,6 @@ auto space::place(
     }
 }
 
-// см. docs/architecture/physics.md#физика
 auto space::mark_moved_(
     uint32 index
 ) -> void {
@@ -734,7 +822,6 @@ auto space::ray_through_bodies_(
     return best;
 }
 
-// см. docs/architecture/physics.md#физика
 auto space::bodies_along(
     const vec3f& from, const vec3f& to, layer_mask layers, std::vector<body_id>& out
 ) const -> void {
@@ -875,7 +962,6 @@ auto space::sweep_(
     };
 }
 
-// см. docs/architecture/physics.md#физика
 auto space::touching(
     const voxel_field* voxels, body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin
 ) const -> bool {
@@ -887,7 +973,6 @@ auto space::touching(
     return touching_voxels_(voxels, body, out, margin);
 }
 
-// см. docs/architecture/physics.md#физика
 auto space::touching_bodies_(
     body_id body, layer_mask layers, std::vector<body_contact>& out, float32 margin, float32 reach,
     std::span<const float32> awake_reach
@@ -901,7 +986,6 @@ auto space::touching_bodies_(
         if (index == body.index) {
             continue;
         }
-        // см. docs/architecture/physics.md#физика
         if (reaches_further && other.motion == body_motion::loose && !other.asleep && !other.frozen) {
             out.push_back({.other = {.index = index, .generation = other.generation}, .manifold = {.count = 0}});
             continue;

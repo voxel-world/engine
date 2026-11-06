@@ -242,7 +242,6 @@ auto set_lane_vector(auto& vector, std::size_t lane, const vec3f& value) -> void
 
 }  // namespace
 
-// см. docs/architecture/physics.md#физика
 auto solver::bundle_pairs_(
     std::size_t body_count
 ) -> void {
@@ -350,7 +349,6 @@ auto solver::fill_lane_(
     }
 }
 
-// см. docs/architecture/physics.md#физика
 auto solver::substep_(
     float32 delta_seconds, uint32 index, const vec3f& gravity
 ) -> void {
@@ -403,7 +401,6 @@ auto solver::warm_start_() -> void {
     }
 }
 
-// см. docs/architecture/physics.md#физика
 auto solver::solve_bundles_(
     float32 substep_seconds, float32 elapsed, bool push_apart
 ) -> void {

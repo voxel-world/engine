@@ -53,7 +53,6 @@ struct light_cache_stats {
     uint32 source_chunks = 0;
 };
 
-// см. docs/architecture/lighting.md#кеш-освещённости
 class light_cache {
 public:
     static constexpr int32 cascade_count = 3;
@@ -73,7 +72,6 @@ public:
 
     static constexpr vk::Format format = vk::Format::eR8G8B8A8Unorm;
 
-    // см. docs/architecture/lighting.md#свет
     static constexpr int32 tint_shift    = 1;
     static constexpr uint32 tint_binding = 5;
 

@@ -20,7 +20,6 @@ class spatial_system;
 class transform_system;
 class world_grid_system;
 
-// см. docs/architecture/physics.md#физика
 struct rigid_body_component final {
     float32 mass          = 1.0F;
     bool shoving          = true;
@@ -42,7 +41,6 @@ struct rigid_body_state_component final {
     physics::ride_probe ride_probe{};
 };
 
-// см. docs/architecture/physics.md#физика
 struct loose_body_component final {
     float32 mass = 1.0F;
     vec3f spin{0.0F, 0.0F, 0.0F};
@@ -72,7 +70,6 @@ struct movement_intent_component final {
     axis_flags wish_axes = axis_flag::xz;
 };
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 inline auto wish_planar(
     movement_intent_component& intent, const vec3f& planar
 ) -> void {
@@ -88,7 +85,6 @@ inline auto launch(
     intent.wish_axes       = axis_flag::xz | axis_flag::y;
 }
 
-// см. docs/architecture/physics.md#физика
 struct walker_gait_component final {
     physics::walker_gait gait{
         .leg_voxels      = 1.0F,

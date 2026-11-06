@@ -67,7 +67,6 @@ auto physics_pile_scene::surface_at_(
     return static_cast<float32>(*surface + 1) * units;
 }
 
-// см. docs/optimization.md#производительность-движка
 auto physics_pile_scene::spawn_piles_() -> bool {
     const std::size_t piles = 1;
     const float32 reach     = pile_radius_() + walker_extents.x;
@@ -186,7 +185,6 @@ auto physics_pile_scene::spawn_walker_(
     walkers_.push_back({.ent = ent, .pile = pile, .phase = phase});
 }
 
-// см. docs/optimization.md#производительность-движка
 auto physics_pile_scene::toss_() -> void {
     if (tossed_asked_ == 0) {
         return;
@@ -208,7 +206,6 @@ auto physics_pile_scene::toss_() -> void {
     }
 }
 
-// см. docs/optimization.md#производительность-движка
 auto physics_pile_scene::walk_() -> void {
     auto& world         = stand().world();
     auto& physics       = world.system<ecs::physics_system>();
@@ -270,7 +267,6 @@ auto physics_pile_scene::is_ready() const -> bool {
     return walking_;
 }
 
-// см. docs/optimization.md#производительность-движка
 auto physics_pile_scene::tick(float32) -> void {
     auto& world = stand().world();
     if (!spawned_) {

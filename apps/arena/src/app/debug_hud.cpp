@@ -19,7 +19,6 @@ namespace {
 
 constexpr std::string_view game_menu = "Game";
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 struct tuning_slider final {
     const char* label  = nullptr;
     float32* value     = nullptr;
@@ -245,7 +244,6 @@ auto things_sliders(ecs::world& world) -> std::vector<tuning_slider> {
     };
 }
 
-// см. docs/architecture/physics.md#физика
 auto render_things_report(ecs::world& world) -> void {
     auto& physics      = world.system<ecs::physics_system>();
     const auto& report = physics.solver_report();
@@ -385,7 +383,6 @@ auto hits_sliders(ecs::world& world) -> std::vector<tuning_slider> {
     return {slider("grow the striking box, units", blade, &game::strike_tuning::padding, 0.0f, 4.0f, "%.1f")};
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 auto impact_sliders(ecs::world& world) -> std::vector<tuning_slider> {
     auto& impact = world.system<game::impact_system>().tuning();
     auto& sword  = world.system<game::sword_moves_system>().tuning();

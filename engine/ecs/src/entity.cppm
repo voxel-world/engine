@@ -40,8 +40,12 @@ public:
     [[nodiscard]] auto create() -> entity;
     [[nodiscard]] auto batch_create(uint32 count) -> std::vector<entity>;
     [[nodiscard]] auto has(entity e) const -> bool {
-        return e.index < generations_.size() && generations_[e.index] == e.generation;
+        return e.index < identities_.size() && identities_[e.index] == e.generation;
     }
+    [[nodiscard]] auto exists(entity e) const -> bool;
+    [[nodiscard]] auto dormant(entity e) const -> bool;
+    auto deactivate(entity e) -> void;
+    auto reactivate(entity e) -> void;
 
     auto destroy(entity e) -> void;
     auto batch_destroy(const std::vector<entity>& entities) -> void;
@@ -49,7 +53,9 @@ public:
     [[nodiscard]] auto alive_entities() const -> std::vector<entity>;
 
 private:
-    std::vector<uint32> generations_;
+    static constexpr uint64 dormant_state = uint64{1} << 32U;
+    static constexpr uint64 free_state    = uint64{2} << 32U;
+    std::vector<uint64> identities_;
     std::vector<uint32> free_indices_;
 };
 

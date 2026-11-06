@@ -190,7 +190,6 @@ auto steady_basis(const vec3f& along) -> std::pair<vec3f, vec3f> {
 
 }  // namespace
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto vfx_catalog::parse(
     std::string_view text, const voxel_registry& voxels
 ) -> std::expected<vfx_catalog, std::string> {
@@ -315,7 +314,6 @@ auto vfx_system::ground_at_(
     return found.is_empty() ? tuning_.bare_ground : found;
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto vfx_system::answer_arrows_() -> void {
     for (const projectile_hit& hit : world_->tick_events<projectile_hit>(hit_cursor_)) {
         const float32 speed = math::length(hit.velocity);
@@ -369,7 +367,6 @@ auto vfx_system::trail_arrows_(
     std::erase_if(arrows_, [](const trail_mark& mark) { return !mark.seen; });
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto vfx_system::raise_whirl_dust_(
     float32 age
 ) -> void {
@@ -385,7 +382,6 @@ auto vfx_system::raise_whirl_dust_(
     );
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto vfx_system::raise_auras_(
     float32 age
 ) -> void {
@@ -417,7 +413,6 @@ auto vfx_system::raise_auras_(
     );
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto vfx_system::raise_loot_glow_(
     float32 age
 ) -> void {
@@ -470,7 +465,6 @@ auto vfx_system::is_shattered(
     return std::ranges::contains(shattered_, fighter, &shattered_body::fighter);
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto vfx_system::answer_blows_() -> void {
     const auto away_from = [&](ecs::entity striker, ecs::entity struck) -> vec3f {
         const auto* theirs = world_->try_get<ecs::transform_component>(struck);

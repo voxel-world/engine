@@ -48,7 +48,6 @@ collider_panel::collider_panel(
 )
     : engine_(&eng), state_(&st), op_manager_(&op_manager) {}
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto collider_panel::render(
     float
 ) -> void {

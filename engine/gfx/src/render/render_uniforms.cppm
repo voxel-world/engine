@@ -128,7 +128,6 @@ struct shadow_push_constant_data {
 static_assert(offsetof(shadow_push_constant_data, cascade_index) == 16);
 static_assert(sizeof(shadow_push_constant_data) == 32);
 
-// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 struct world_push_constant_data {
     alignas(16) vec4f wind;
     alignas(16) vec4f grid;

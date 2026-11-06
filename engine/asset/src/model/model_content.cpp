@@ -39,7 +39,6 @@ auto dense_occupancy_rows(
     return masks;
 }
 
-// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 auto transposed_bytes(
     uint64 rows
 ) -> uint64 {

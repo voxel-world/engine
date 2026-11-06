@@ -67,7 +67,6 @@ auto debug_window::render_view_panel() -> void {
 
     ImGui::Checkbox("colliders", &show_colliders_);
 
-    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     static constexpr std::array<const char*, 3> occlusion_names{"off", "on", "check"};
     auto occlusion = static_cast<int32>(renderer.get_occlusion_settings().mode);
     if (ImGui::Combo(
@@ -82,7 +81,6 @@ auto debug_window::render_view_panel() -> void {
         renderer.set_chunk_cull_enabled(chunk_cull);
     }
 
-    // см. docs/architecture/render-frame.md#режим-показа
     auto present = renderer.get_present_settings();
     ImGui::PushItemWidth(item_width);
     if (ImGui::BeginCombo("present", present_pace_names[static_cast<std::size_t>(present.pace)].data())) {
@@ -293,7 +291,6 @@ auto debug_window::render_fog_panel() -> void {
     ImGui::PopItemWidth();
 }
 
-// см. docs/architecture/lod.md#lod
 auto debug_window::render_lod_panel() -> void {
     auto& world = engine_->get_world();
     auto& lod   = world.system<ecs::lod_system>();

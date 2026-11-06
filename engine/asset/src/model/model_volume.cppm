@@ -32,7 +32,6 @@ public:
     model(model&& other) noexcept;
     auto operator=(model&& other) noexcept -> model&;
 
-    // см. docs/architecture/voxels.md#воксельные-данные-и-материалы
     auto set_voxel(int32 x, int32 y, int32 z, matter value) -> void;
 
     // см. docs/architecture/world.md#мировая-сетка
@@ -86,7 +85,6 @@ public:
         return content_.get_page_material(px, py, pz);
     }
 
-    // см. docs/architecture/voxels.md#воксельные-данные-и-материалы
     [[nodiscard]] auto get_state(
         int32 x, int32 y, int32 z
     ) const -> voxel_state {
@@ -177,15 +175,12 @@ public:
 
     [[nodiscard]] auto build_rows_page_by_page(chunk_occupancy& out) const -> bool;
 
-    // см. docs/architecture/render-diagnostics.md#затенение-углов-во-фрагменте
     auto build_bit_rows(std::span<uint32> out) const -> void;
 
-    // см. docs/architecture/lighting.md#свет
     auto collect_emitters(
         const material_levels& emission_of_material, std::vector<emitting_voxel>& out
     ) const -> void;
 
-    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     [[nodiscard]] auto build_rows_of(chunk_occupancy& out, const material_set& wanted) const
         -> bool;
 
@@ -216,7 +211,6 @@ public:
 
     auto clone_pages_from(const model& source) -> void;
 
-    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     [[nodiscard]] auto snapshot() const -> std::unique_ptr<model>;
 
     [[nodiscard]] auto get_page_mode(

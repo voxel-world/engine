@@ -58,7 +58,6 @@ constexpr float32 slack = 0.01F;
 
 }  // namespace
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("every shipped item has a shape to show", "[game][showcase]") {
     const shelf stand;
     for (const game::item_template& kind : stand.items.kinds()) {

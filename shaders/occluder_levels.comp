@@ -12,7 +12,6 @@ layout(push_constant) uniform LevelPush {
     ivec4 stretches;
 } push;
 
-// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 void main() {
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     if (texel.x >= push.target.y || texel.y >= push.target.z) {

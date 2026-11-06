@@ -16,7 +16,6 @@ struct voxel_channel_view {
     }
 };
 
-// см. docs/architecture/voxels.md#воксельные-данные-и-материалы
 template <typename Value>
     requires(sizeof(Value) == 1 && std::is_trivially_copyable_v<Value>)
 class voxel_layer {
@@ -451,7 +450,6 @@ private:
 
 using material_layer = voxel_layer<material>;
 
-// см. docs/architecture/voxels.md#воксельные-данные-и-материалы
 using state_layer = voxel_layer<voxel_state>;
 
 }  // namespace vw::asset

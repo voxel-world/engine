@@ -14,7 +14,6 @@ auto measure_ms(F&& fn) -> float32 {
     return std::chrono::duration<float32>(clock::now() - start).count() * 1000.0F;
 }
 
-// см. docs/optimization.md#производительность-движка
 class frame_budget {
 public:
     using clock = std::chrono::steady_clock;

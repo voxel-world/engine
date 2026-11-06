@@ -7,7 +7,6 @@ import vw.ecs;
 import vw.world;
 import :combat.rules;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 class resource_system;

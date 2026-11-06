@@ -68,6 +68,9 @@ public:
         -> rig_report;
 
 private:
+    friend class world;
+    auto suspend_(std::span<const entity> members) -> void;
+    auto resume_(std::span<const entity> members) -> void;
     auto add_active_entity(entity root_ent) -> void;
     auto remove_active_entity(entity root_ent) -> void;
     auto build_and_cache_target_map(entity root_ent) -> void;

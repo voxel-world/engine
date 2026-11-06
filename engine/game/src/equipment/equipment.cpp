@@ -56,7 +56,6 @@ auto equipment_system::attach(
         .with<ecs::spatial_component>()
         .get_entity();
 
-    // см. docs/architecture/game-combat.md#игра-и-бой
     ecs::apply_node(*world_, item, assets_->get_entity(prefab, item_model_node), assets_->library());
     world_->system<ecs::socket_system>().attach(part, std::string{socket}, item);
     world_->edit<ecs::spatial_component>(item).layer = ecs::spatial_layer::character;

@@ -340,7 +340,40 @@ auto model_system::release_owner_(
 auto model_system::remove(
     entity ent
 ) -> void {
+    if (world_->registry().dormant(ent)) {
+        return;
+    }
     world_->modify(ent).without<model_component>();
+}
+
+auto model_system::suspend_(
+    std::span<const entity> members
+) -> void {
+    std::vector<entity> sorted{members.begin(), members.end()};
+    std::ranges::sort(sorted, [](entity left, entity right) { return left < right; });
+    for (const entity ent : members) {
+        unbind_user_(ent);
+        if (ent.index < seen_stamps_.size()) {
+            seen_stamps_[ent.index] = 0;
+        }
+    }
+    std::erase_if(seen_, [&](const seen_model& seen) {
+        return std::binary_search(sorted.begin(), sorted.end(), seen.ent);
+    });
+}
+
+auto model_system::resume_(
+    std::span<const entity> members
+) -> void {
+    auto& reg = world_->registry();
+    for (const entity ent : members) {
+        if (const auto* model = reg.try_get<model_component>(ent)) {
+            bind_user_(ent, *model);
+            reg.request_change<model_component>(ent);
+            reg.request_change<model_bounds_component>(ent);
+        }
+    }
+    refresh_bounds();
 }
 
 auto model_system::begin_edit_(
@@ -389,7 +422,6 @@ auto model_system::begin_transaction_edit(
     return session;
 }
 
-// см. docs/architecture/assets-animation.md#модели-и-анимация
 auto model_system::edited_(
     entity ent
 ) -> void {

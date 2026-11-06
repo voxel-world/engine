@@ -28,7 +28,7 @@ sculptor`; тестов у приложения нет.
 
 `app::update` движок зовёт каждую итерацию цикла, даже когда окно свёрнуто и
 кадра нет; `app::render` — только когда кадр открылся (см.
-`docs/architecture/app-loop.md#главный-цикл`). В `update` живёт обслуживание состояния, без
+`docs/architecture/overview.md`). В `update` живёт обслуживание состояния, без
 которого документ расходится с миром: `collect_dirty_models`, `prune_contexts_`,
 `clipboard_service::sync`, границы объёма, видимость, допустимость инструмента.
 В `render` — всё, что рисует: ImGui, отладочные линии, камера, инструменты.
@@ -83,7 +83,7 @@ Schema и `run`, который получает аргументы объект
   Размер, который должен быть постоянным на экране, считай от
   `camera.apparent_distance(точка)`, направление взгляда на точку —
   `camera.direction_to(точка)`: длина вектора до камеры в ортогональном виде
-  ничего не значит (`docs/architecture/render-scene.md#проекция-камеры`).
+  ничего не значит (`docs/architecture/rendering.md`).
 - Копию поддерева делает `duplicate_entity_operation`: снимок сериализатором,
   переименование в данных снимка, новая инстанциация. Новый компонент узла с
   положением в пространстве (как сокеты и коробки попаданий) добавь в его зеркальную ветку, иначе
@@ -292,7 +292,7 @@ Schema и `run`, который получает аргументы объект
 `file_service::collect_dirty_models` по `world.changed<ecs::model_component>()` и
 ещё не promoted `registry().requested<ecs::model_component>()`. Правку модели
 (`edit<model_component>`) `model_system` разбирает по снимку до правки
-(`docs/architecture/assets-animation.md#модели-и-анимация`), и `collect_dirty_models` сначала зовёт
+(`docs/architecture/world.md`), и `collect_dirty_models` сначала зовёт
 `model_system::settle_edits`: заявку получает смена модели, чанка или вокселей
 (`set_model`, `set_voxel`, `fill`). Смена пивота или видимости заявляет
 изменение трансформа, а `source` не заявляет ничего,

@@ -5,7 +5,6 @@ import std;
 import vw.core;
 import vw.world;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 enum class dice_stream : uint8 {

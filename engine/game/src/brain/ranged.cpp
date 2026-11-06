@@ -7,8 +7,6 @@ import vw.world;
 import vw.physics;
 
 namespace vw::game {
-// см. docs/architecture/game-ai.md#ии-и-арена
-// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::arc_aim(
     const seen_fighter& self, const seen_fighter& target, float32 lead_share
 ) const -> vec3f {
@@ -73,7 +71,6 @@ auto ranged_tactic::fire_spot_near_(
     return std::nullopt;
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 auto ranged_tactic::refill_(
     brain_context& context, ecs::entity ent
 ) -> void {
@@ -89,7 +86,6 @@ auto ranged_tactic::refill_(
     static_cast<void>(world.system<outfit_system>().give(ent, quiver));
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 auto ranged_tactic::decide(
     brain_context& context, ecs::entity ent, brain_component& mind, float32 delta_time
 ) -> brain_wish {
@@ -128,7 +124,6 @@ auto ranged_tactic::decide(
 
     const auto* bow  = context.world().try_get<bow_moves_component>(ent);
     const auto phase = bow != nullptr ? bow->phase : bow_phase::rest;
-    // см. docs/architecture/game-ai.md#ии-и-арена
     if (bow != nullptr && bow->ability != bow_ability::none) {
         wish.aim_at = context.arc_aim(*self, *target, profile.ranged.lead_share);
         mind.state = brain_state::shooting;
@@ -170,7 +165,6 @@ auto ranged_tactic::decide(
         return wish;
     }
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     mind.ranged.closing = away > profile.ranged.keep_max_range ||
         (mind.ranged.closing && away > profile.ranged.keep_max_range * (1.0f - profile.ranged.keep_slack_share));
     if (mind.ranged.closing) {
@@ -198,7 +192,6 @@ auto ranged_tactic::decide(
     const bool can_draw = clear_now && mind.ranged.wait_left <= 0.0f && phase == bow_phase::rest &&
         bow != nullptr && !context.ally_in_the_way(*self, *target, profile.ally_lane_width);
     const auto begin_draw = [&] {
-        // см. docs/architecture/game-ai.md#ии-и-арена
         if (!context.take_volley(mind.sight.target)) {
             return false;
         }
@@ -210,7 +203,6 @@ auto ranged_tactic::decide(
         wish.aim_at           = context.arc_aim(*self, *target, profile.ranged.lead_share);
         return true;
     };
-    // см. docs/architecture/game-ai.md#ии-и-арена
     if (backs_off && can_draw) {
         mind.state                = brain_state::retreating;
         mind.ranged.has_fire_spot = false;

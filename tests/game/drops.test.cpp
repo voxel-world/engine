@@ -510,7 +510,6 @@ auto battle_at(
 
 }  // namespace
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a fight with one seed ends the same way and another seed ends otherwise", "[game][drops][dice]") {
     const auto first = fight_with(1);
     const auto again = fight_with(1);
@@ -524,7 +523,6 @@ TEST_CASE("a fight with one seed ends the same way and another seed ends otherwi
     CHECK((first.lying != other.lying || first.resting != other.resting));
 }
 
-// см. docs/architecture/app-loop.md#тик-и-кадр
 TEST_CASE("a fight with loot ends the same at any frame length", "[game][drops][tick]") {
     const auto slow = battle_at(1.0F / 30.0F);
     const auto fast = battle_at(1.0F / 144.0F);
@@ -542,7 +540,6 @@ TEST_CASE("a fight with loot ends the same at any frame length", "[game][drops][
     CHECK(slow.bag == fast.bag);
 }
 
-// см. docs/architecture/world-systems.md#события-тика
 TEST_CASE("a fight read once a frame gives the same tick events and damage numbers at any frame length", "[game][drops][tick]") {
     const auto slow = battle_at(1.0F / 30.0F);
     const auto fast = battle_at(1.0F / 144.0F);
@@ -622,7 +619,6 @@ auto alive(const ecs::world& w, std::span<const ecs::entity> fighters) -> uint32
 
 }  // namespace
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("skeletons waiting for a turn go for another fighter that has one free", "[game][crowd][brain]") {
     yard place;
     auto& w = place.world;
@@ -660,7 +656,6 @@ TEST_CASE("skeletons waiting for a turn go for another fighter that has one free
     CHECK(turns.most_on_one() == 2);
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a warrior brain strikes heavy by a charge, as the player does", "[game][crowd][brain]") {
     yard place;
     auto& w = place.world;
@@ -765,7 +760,6 @@ auto lead_through(yard& place, bool followed) -> column {
 
 }  // namespace
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("followers come to random spots behind and beside a standing leader", "[game][crowd][brain]") {
     yard place;
     auto& w = place.world;
@@ -1055,7 +1049,6 @@ private:
 
 }  // namespace
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a warrior brain strikes and charges only once turned to its target", "[game][crowd][brain]") {
     yard place;
     auto& w        = place.world;
@@ -1087,7 +1080,6 @@ TEST_CASE("a warrior brain strikes and charges only once turned to its target", 
     CHECK(watch.worst() >= std::cos(math::radians(20.0F)));
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a warrior brain uses each of its abilities and dodges a heavy blow", "[game][crowd][brain]") {
     yard place;
     const std::array foes{vec2f{-30.0F, 150.0F}, vec2f{0.0F, 170.0F}, vec2f{30.0F, 150.0F}};
@@ -1118,7 +1110,6 @@ TEST_CASE("an archer brain uses each of its abilities and dodges", "[game][crowd
     CHECK(its.bow().refused_count == 0);
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("an archer with endless arrows gets a full stack once its quiver runs dry", "[game][brain][bow]") {
     yard place;
     auto& w        = place.world;
@@ -1148,7 +1139,6 @@ TEST_CASE("an archer with endless arrows gets a full stack once its quiver runs 
     CHECK(*bows.arrows_left(archer) == items.kind(arrows).stack.bag);
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("an archer chased by a skeleton looses every arrow at it, not where it runs", "[game][crowd][brain]") {
     yard place;
     auto& w        = place.world;
@@ -1191,7 +1181,6 @@ TEST_CASE("an archer chased by a skeleton looses every arrow at it, not where it
     CHECK(astray == 0);
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("allies dodge now and then to escape a blow, not at every threat", "[game][crowd][brain]") {
     yard place;
     auto& w        = place.world;
@@ -1293,7 +1282,6 @@ TEST_CASE("five against five fight it out, and no fighter is struck by more than
     CHECK(turns.most_on_one() <= 2);
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a slain creature drops what its table gives and only once", "[game][drops][loot]") {
     yard place;
     const auto hero = place.taker();
@@ -1324,7 +1312,6 @@ TEST_CASE("a slain creature drops what its table gives and only once", "[game][d
     CHECK(place.lying().size() == fallen.size());
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a slain skeleton archer drops its quiver, a skeleton with a sword none", "[game][drops][loot]") {
     const auto arrows_from = [](const game::fighter_recipe& recipe) {
         yard place;
@@ -1368,7 +1355,6 @@ TEST_CASE("a creature with no kind drops nothing", "[game][drops][loot]") {
     CHECK(place.lying().empty());
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a thing is offered only when the fighter looks at it or close beside it", "[game][drops]") {
     yard place;
     const auto fighter = place.taker();
@@ -1462,7 +1448,6 @@ auto total(std::span<const game::item> things) -> uint32 {
 
 }  // namespace
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as a heap", "[game][drops]") {
     yard place;
     const auto hero = place.taker();
@@ -1504,7 +1489,6 @@ TEST_CASE("a fighter who dies spills the bag, the worn things and the pockets as
     CHECK(place.lying().size() == fallen.size());
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("the interact action moves a lying thing into the bag", "[game][drops]") {
     yard place;
     const auto fighter = place.taker();
@@ -1525,7 +1509,6 @@ TEST_CASE("the interact action moves a lying thing into the bag", "[game][drops]
     CHECK_FALSE(place.world.has<ecs::model_component>(shown));
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("the interact action takes what the frame points at", "[game][drops]") {
     yard place;
     const auto fighter = place.taker();
@@ -1594,7 +1577,6 @@ TEST_CASE("several things scattered from one point lie each on its own", "[game]
     CHECK(kinds.size() == 3);
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("the pickup hint shows the card of the thing and whether it fits", "[game][drops]") {
     yard place;
     const auto fighter = place.taker();
@@ -1631,7 +1613,6 @@ TEST_CASE("the pickup hint shows the card of the thing and whether it fits", "[g
     CHECK_FALSE(hint_for().fits);
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("the effects file has a glow for each rarity above common", "[game][drops]") {
     yard place;
     const auto effects =
@@ -1681,8 +1662,6 @@ TEST_CASE("a thing dropped onto another comes to lie on top of it", "[game][drop
     CHECK(place.place_of(upper).y == Catch::Approx(settled.y).margin(0.01F));
 }
 
-// см. docs/architecture/physics.md#физика
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a large thing landing off the centre of a small one tips off it", "[game][drops]") {
     field place;
     const auto small = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("potion_1"));
@@ -1700,7 +1679,6 @@ TEST_CASE("a large thing landing off the centre of a small one tips off it", "[g
     CHECK(lowest == Catch::Approx(ground.y).margin(1.0F));
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a body standing over a lying thing only presses it out, one walking through pushes it ahead", "[game][drops]") {
     field place;
     const auto lying = place.ground().drop({40.0F, 200.0F, 24.0F}, place.thing("helmet_heavy_templar_1"));
@@ -1735,7 +1713,6 @@ TEST_CASE("a body standing over a lying thing only presses it out, one walking t
     CHECK(place.contact_of(lying).grounded);
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a body running or dashing through a lying thing drives it ahead at its own pace, not beyond", "[game][drops]") {
     for (const float32 pace : {200.0F, 600.0F}) {
         field place;
@@ -1765,7 +1742,6 @@ TEST_CASE("a body running or dashing through a lying thing drives it ahead at it
     }
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a blast throws lying things away from it, the heavy ones less", "[game][drops]") {
     field place;
     const auto light = place.ground().drop({60.0F, 200.0F, 24.0F}, place.thing("potion_1"));
@@ -1831,7 +1807,6 @@ auto walk_for(field& place, std::span<const std::pair<ecs::entity, float32>> pac
 
 }  // namespace
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("a collider is a body for physics only while it has a solid box", "[game][crowd]") {
     field place;
     const auto ent = place.world.create()
@@ -1854,7 +1829,6 @@ TEST_CASE("a collider is a body for physics only while it has a solid box", "[ga
     CHECK_FALSE(physics.space().contains(physics.body_of(ent)));
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("two walkers meeting head on stop against each other, neither passes through", "[game][crowd]") {
     field place;
     const auto left  = place.walker({0.0F, 200.0F, 24.0F});
@@ -1956,7 +1930,6 @@ TEST_CASE("a dropped thing faces one of four quarter turns", "[game][drops]") {
     CHECK(seen.size() == 4);
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a thing lies as its own model, and what has none as the loot bag", "[game][drops]") {
     yard place;
     const auto helmet = place.ground().drop({0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
@@ -2026,7 +1999,6 @@ TEST_CASE("a removed drop leaves nothing behind", "[game][drops]") {
     CHECK_FALSE(place.world.has<ecs::model_component>(shown));
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a chest rolls what it holds when it is first opened, and only then", "[game][drops]") {
     yard place;
     const auto [chest, lid] = place.chest();
@@ -2059,7 +2031,6 @@ TEST_CASE("a chest rolls what it holds when it is first opened, and only then", 
     CHECK(place.lying().empty());
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a cache holds one piece of gear, materials and gold", "[game][drops]") {
     yard place;
     const auto [chest, lid] = place.chest("cache");
@@ -2194,7 +2165,6 @@ TEST_CASE("a thing let onto a worn slot it does not fit is refused and stays", "
     CHECK(place.count_of(fighter, "cloth") == 3);
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a chest covers its lid with a solid box, stops a walker and holds one standing on it", "[game][drops]") {
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
@@ -2224,7 +2194,6 @@ TEST_CASE("a chest covers its lid with a solid box, stops a walker and holds one
     CHECK(place.contact_of(walker).grounded);
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a walker falling from high onto a chest lands on its lid and stands there still", "[game][drops]") {
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
@@ -2260,7 +2229,6 @@ TEST_CASE("a walker on a chest lid walks off its edge and comes down to the grou
     CHECK(place.contact_of(walker).grounded);
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("a thing thrown onto a chest lies on its lid", "[game][drops]") {
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
@@ -2271,7 +2239,6 @@ TEST_CASE("a thing thrown onto a chest lies on its lid", "[game][drops]") {
     CHECK(place.place_of(thing).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE(
     "a chest breaks when the ground under it is gone, spills what it held, and what lay on it "
     "falls", "[game][drops]") {
@@ -2300,7 +2267,6 @@ TEST_CASE(
     CHECK(place.place_of(thing).y < ground.y);
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a known empty column change wakes a sleeping body above the zero chunk", "[game][drops][physics]") {
     yard place;
     auto& grid_system = place.world.system<ecs::world_grid_system>();
@@ -2365,7 +2331,6 @@ TEST_CASE("a thing asleep on the ground falls when the ground under it is dug", 
     CHECK(place.place_of(thing).y < ground.y - static_cast<float32>(voxel));
 }
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE("a particle lies on a chest lid and falls when the chest breaks", "[game][drops]") {
     field place;
     const auto chest   = place.settled_chest({40.0F, 200.0F, 24.0F});
@@ -2413,7 +2378,6 @@ TEST_CASE("a fixture smaller than a cell and one wider than two cells meet bodie
     CHECK(place.place_of(thing).y == Catch::Approx(base.y + 6.0F).margin(1.0F));
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 TEST_CASE("a path that ran straight goes around a chest set down across it", "[game][drops][path]") {
     field place;
     const auto& grid = *place.world.system<ecs::world_grid_system>().grid();
@@ -2499,7 +2463,6 @@ struct butts : field {
 
 }  // namespace
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow kept in the wall stays where it struck and is picked up as one arrow", "[game][drops]") {
     butts place;
     place.wall(152.0F);
@@ -2525,7 +2488,6 @@ TEST_CASE("an arrow kept in the wall stays where it struck and is picked up as o
     CHECK_FALSE(place.world.registry().alive(arrow));
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow kept in the wall is a fixed body along its shaft, turned as the arrow flew", "[game][drops]") {
     butts place;
     place.wall(152.0F);
@@ -2553,7 +2515,6 @@ TEST_CASE("an arrow kept in the wall is a fixed body along its shaft, turned as 
     CHECK(met->body == body);
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow kept in the wall falls out as a lying arrow when its voxel is dug away", "[game][drops]") {
     butts place;
     place.wall(152.0F);
@@ -2615,7 +2576,6 @@ TEST_CASE("an arrow kept in a body falls out as a lying arrow when the body is g
     CHECK(place.world.resource<game::item_catalog>().kind(fallen.front().kind).id == "arrows");
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an arrow sticks in a chest and in a lying thing by their bodies", "[game][drops]") {
     butts place;
     const auto chest   = place.settled_chest({0.0F, 200.0F, 150.0F});
@@ -2680,7 +2640,6 @@ TEST_CASE("a thing set down as furniture without a solid box stands where it lan
     CHECK(place.place_of(bare).y == Catch::Approx(place.floor_at(40.0F, 24.0F)));
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 TEST_CASE("the weight of the armour worn picks a roll or a dash", "[game][drops][dodge]") {
     const auto dashes_in = [](std::initializer_list<std::string_view> armour) {
         field place;
@@ -2716,7 +2675,6 @@ TEST_CASE("the weight of the armour worn picks a roll or a dash", "[game][drops]
     CHECK(dashes_in({"chestplate_medium_hood_1", "helmet_heavy_templar_1", "boots_heavy_1"}));
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 TEST_CASE("an archer walking by lying arrows takes them without a key, a warrior does not", "[game][drops][arrows]") {
     field place;
     const float32 ground = place.floor_at(0.0F, 0.0F);

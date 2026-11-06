@@ -67,7 +67,6 @@ struct ring {
 
 }  // namespace
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("fury costs half the rage, lasts eight seconds and waits thirty once it has ended", "[game][effects]") {
     ring stand{class_named("warrior")};
     CHECK_FALSE(stand.abilities().use_class_ability(stand.fighter));
@@ -156,7 +155,6 @@ TEST_CASE("the panel shows the class ability as a fourth card with the time it h
     CHECK(shown.abilities[std::to_underlying(game::ability_slot::class_ability)].seconds_left == 30.0F);
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 TEST_CASE("fury and a stun hold on the same fighter at once, each for its own time", "[game][effects]") {
     ring stand{class_named("warrior")};
     stand.world.system<game::resource_system>().give(stand.fighter, 50.0F);

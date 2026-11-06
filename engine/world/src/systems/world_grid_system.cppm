@@ -58,6 +58,9 @@ public:
     [[nodiscard]] auto loader() const -> const chunk_loader*;
     [[nodiscard]] auto has_grid() const -> bool;
     [[nodiscard]] auto has_loader() const -> bool;
+    [[nodiscard]] auto context_epoch() const -> uint64 {
+        return context_epoch_;
+    }
 
     auto update(float32 dt) -> void;
     auto shutdown() -> void;
@@ -167,6 +170,7 @@ private:
     auto clear_loader_transient_state_(column_layer& layer) -> void;
 
     world* world_;
+    uint64 context_epoch_ = 1;
     std::vector<fixture_host_entry> fixture_hosts_;
     column_layer columns_;
 

@@ -9,7 +9,6 @@ import :pool;
 namespace vw::ecs::detail {
 auto next_component_id() -> uint32;
 
-// см. docs/architecture/world-systems.md#наборы-изменений
 class change_set final {
 public:
     auto insert(entity e) -> void {
@@ -29,6 +28,41 @@ public:
             slots_[e.index] = 0;
         }
         entities_.clear();
+    }
+
+    auto erase(
+        entity e
+    ) -> void {
+        if (e.index >= slots_.size()) {
+            return;
+        }
+        const uint32 slot = slots_[e.index];
+        if (slot == 0 || entities_[slot - 1] != e) {
+            return;
+        }
+        const entity last   = entities_.back();
+        entities_[slot - 1] = last;
+        slots_[last.index]  = slot;
+        entities_.pop_back();
+        slots_[e.index] = 0;
+    }
+
+    auto prepare_insert(
+        uint32 count, uint32 largest_index
+    ) -> void {
+        constexpr uint64 limit = std::numeric_limits<uint32>::max();
+        const uint64 needed    = static_cast<uint64>(entities_.size()) + count;
+        if (needed > limit) {
+            throw std::length_error("component changes exceed the change-set index range");
+        }
+        const uint64 capacity = static_cast<uint64>(entities_.capacity());
+        if (needed > capacity) {
+            const uint64 grown = std::max(needed, std::min(limit, capacity + (capacity / 2) + 1));
+            entities_.reserve(static_cast<std::size_t>(grown));
+        }
+        if (largest_index >= slots_.size()) {
+            slots_.resize(static_cast<std::size_t>(largest_index) + 1, 0);
+        }
     }
 
     [[nodiscard]] auto view() const -> const std::vector<entity>& {
@@ -54,13 +88,20 @@ class component_view;
 
 inline constexpr uint32 no_change_actor = std::numeric_limits<uint32>::max();
 
-// см. docs/architecture/world-systems.md#системы-мира
 struct late_change {
     uint32 component_id = 0;
     uint32 reader       = no_change_actor;
     uint32 writer       = no_change_actor;
 
     [[nodiscard]] auto operator==(const late_change&) const -> bool = default;
+};
+
+enum class dormancy_error : uint8 {
+    invalid_entity,
+    wrong_state,
+    duplicate_entity,
+    unsupported_component,
+    component_conflict,
 };
 
 class registry final {
@@ -70,9 +111,25 @@ public:
 
     auto destroy(entity e) -> void;
     auto batch_destroy(const std::vector<entity>& entities) -> void;
+    [[nodiscard]] auto deactivate(std::span<const entity> entities)
+        -> std::expected<void, dormancy_error>;
+    [[nodiscard]] auto reactivate(std::span<const entity> entities)
+        -> std::expected<void, dormancy_error>;
 
     [[nodiscard]] auto alive(entity e) const -> bool {
         return entity_pool_.has(e);
+    }
+
+    [[nodiscard]] auto exists(
+        entity e
+    ) const -> bool {
+        return entity_pool_.exists(e);
+    }
+
+    [[nodiscard]] auto dormant(
+        entity e
+    ) const -> bool {
+        return entity_pool_.dormant(e);
     }
     [[nodiscard]] auto alive_entities() const -> std::vector<entity>;
     [[nodiscard]] auto destroyed() const -> const std::vector<entity>&;
@@ -139,16 +196,24 @@ public:
 
     template <typename T, typename... Args>
     auto emplace(entity e, Args&&... args) -> T& {
+        if (dormant(e)) {
+            std::terminate();
+        }
         return pool_of<T>().emplace(e, std::forward<Args>(args)...);
     }
 
     template <typename T>
     auto add(entity e, T&& value = {}) -> void {
-        pool_of<std::remove_cvref_t<T>>().emplace(e, std::forward<T>(value));
+        emplace<std::remove_cvref_t<T>>(e, std::forward<T>(value));
     }
 
     template <typename T>
     auto batch_add(const std::vector<entity>& entities, const T& value = {}) -> void {
+        for (const entity e : entities) {
+            if (dormant(e)) {
+                std::terminate();
+            }
+        }
         auto& pool = pool_of<T>();
         for (auto e : entities) {
             pool.emplace(e, value);
@@ -186,6 +251,9 @@ public:
 
     template <typename T>
     auto remove(entity e) -> void {
+        if (dormant(e)) {
+            return;
+        }
         if (auto* pool = try_pool_of<T>()) {
             pool->remove(e);
         }
@@ -194,7 +262,11 @@ public:
     template <typename T>
     auto batch_remove(const std::vector<entity>& entities) -> void {
         if (auto* pool = try_pool_of<T>()) {
-            pool->batch_remove(entities);
+            for (const entity e : entities) {
+                if (!dormant(e)) {
+                    pool->remove(e);
+                }
+            }
         }
     }
 
@@ -239,6 +311,9 @@ public:
     }
 
 private:
+    auto transition_(std::span<const entity> entities, bool restore)
+        -> std::expected<void, dormancy_error>;
+    auto destroy_components_(entity e) -> void;
     auto ensure_id_slot_(uint32 component_id) -> void;
     auto pool_slot_(uint32 component_id) -> std::unique_ptr<pool_base>&;
 
@@ -246,6 +321,7 @@ private:
 
     entity_pool entity_pool_;
     std::vector<std::unique_ptr<pool_base>> pools_;
+    std::vector<std::unique_ptr<pool_base>> dormant_pools_;
     std::vector<std::vector<uint32>> change_deps_;
     std::vector<detail::change_set> request_sets_;
     std::vector<uint8> watched_;

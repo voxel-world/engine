@@ -107,7 +107,6 @@ auto staging_buffer::copy_buffer(
     if (size == 0) {
         return;
     }
-    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     if (std::ranges::contains(born_this_frame_, src)) {
         return;
     }
@@ -131,7 +130,6 @@ auto staging_buffer::flush(
         return;
     }
 
-    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     constexpr uint32 no_pair = std::numeric_limits<uint32>::max();
     flush_pairs_.clear();
     flush_keys_.clear();

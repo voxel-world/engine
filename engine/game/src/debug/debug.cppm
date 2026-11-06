@@ -7,7 +7,6 @@ import vw.ecs;
 import vw.world;
 import vw.physics;
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 export namespace vw::game {
 
 struct debug_shape final {

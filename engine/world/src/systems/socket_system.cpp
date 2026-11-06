@@ -5,7 +5,6 @@ import vw.core;
 
 namespace vw::ecs {
 
-// см. docs/architecture/items.md#сокеты
 auto compose_placements(
     const socket_placement& outer, const socket_placement& inner
 ) -> socket_placement {

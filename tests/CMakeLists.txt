@@ -127,6 +127,7 @@ add_executable(physics_tests
     physics/voxels.test.cpp
     physics/clock.test.cpp
     physics/space.test.cpp
+    physics/body_state.test.cpp
     physics/contact.test.cpp
     physics/solver.test.cpp
     physics/footing.test.cpp
@@ -148,6 +149,7 @@ add_executable(ecs_tests
     ecs/entity_pool.test.cpp
     ecs/component_pool.test.cpp
     ecs/registry.test.cpp
+    ecs/dormancy.test.cpp
     ecs/socket.test.cpp
     ecs/animation_layer.test.cpp
 )
@@ -168,6 +170,8 @@ catch_discover_tests(ecs_tests)
 add_executable(world_tests
     world/file_io.test.cpp
     world/headless.test.cpp
+    world/dormancy.test.cpp
+    world/moving_dormancy.test.cpp
     world/extension.test.cpp
     world/tick_events.test.cpp
     world/hierarchy.test.cpp
@@ -301,6 +305,7 @@ if(VW_BUILD_GFX)
         gfx/mesher.test.cpp
         gfx/occlusion.test.cpp
         gfx/mesh_pool.test.cpp
+        gfx/dormancy.test.cpp
         gfx/camera.test.cpp
         gfx/image.test.cpp
         gfx/tonemap.test.cpp

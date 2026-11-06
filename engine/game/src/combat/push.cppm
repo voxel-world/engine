@@ -7,7 +7,6 @@ import vw.ecs;
 import vw.world;
 import vw.physics;
 
-// см. docs/architecture/physics.md#физика
 export namespace vw::game {
 
 struct body_push_tuning final {

@@ -13,7 +13,6 @@ ground_item_system::ground_item_system(
 )
     : world_{&w}, assets_{&assets} {}
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto ground_item_system::update(float32 delta_time) -> void {
     for (const interaction_use& use : world_->tick_events<interaction_use>(use_cursor_)) {
         if (world_->has<dropped_component>(use.target)) {
@@ -49,7 +48,6 @@ auto ground_item_system::pick_up(
     return taken;
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto ground_item_system::toss(
     ecs::entity fighter, const item& thing
 ) -> ecs::entity {
@@ -90,7 +88,6 @@ auto ground_item_system::scatter(
     }
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto ground_item_system::drop(
     const vec3f& at, const item& thing, const vec3f& toss
 ) -> ecs::entity {
@@ -162,7 +159,6 @@ auto ground_item_system::drop(
         ecs::spatial_layer::character | world_->resource<game_layers>().limb;
     auto& physics = world_->system<ecs::physics_system>();
     world_->edit<ecs::rigid_body_component>(root).velocity = toss;
-    // см. docs/architecture/physics.md#физика
     physics.make_loose(root, kind.stats.weight * static_cast<float32>(thing.count));
     if (math::dot(toss, toss) > 0.0f && tuning_.throw_spin > 0.0f) {
         const float32 far = tuning_.throw_spin;

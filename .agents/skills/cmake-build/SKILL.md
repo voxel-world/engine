@@ -24,7 +24,7 @@ cmd /c '"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Bu
 Это штатные сборки текущего дерева. Снимки исходников, пробные проекты,
 сравнительные сборки, временные скрипты и логи задач размещай вне репозитория:
 `../voxelworld-artifacts/<задача>/<запуск>/`, согласно
-`docs/work/agent-pipelines.md`, раздел «Артефакты задач». Не копируй дерево
+правилу хранения артефактов вне рабочего дерева. Не копируй дерево
 исходников в `out/`, `bench/` или `build/`: IDE может зарегистрировать его
 модули повторно даже при исключении каталога из индексации.
 После переноса исходников или каталога сборки заново конфигурируй CMake:
@@ -72,7 +72,7 @@ cmake -S . -B build/headless -G Ninja -DCMAKE_BUILD_TYPE=Release \
 | `core_tests` `asset_tests` `net_tests` `physics_tests` `ecs_tests` `world_tests` `game_tests` `ui_tests` | тесты Catch2; линкуются на модульные таргеты, никогда на `vwengine` |
 | `gfx_tests` | тесты мешера и камеры на CPU; только при `VW_BUILD_GFX=ON` |
 | `view_bench` | микробенчмарк обхода ECS (регрессионный сторож из M2) |
-| `physics_bench` | запросы физики и решатель на настоящем рельефе: лучи, чтение блока, касания, `sweep`, проба частицы, кучи 100 и 300, правка вокселя (`docs/optimization.md#производительность-движка`); собирать в Release |
+| `physics_bench` | запросы физики и решатель на настоящем рельефе: лучи, чтение блока, касания, `sweep`, проба частицы, кучи 100 и 300, правка вокселя; собирать в Release |
 | `vox_parse_fuzzer` `voxa_parse_fuzzer` `json_parse_fuzzer` `http_head_fuzzer` | фаззеры разборщиков; только при `VW_BUILD_FUZZERS=ON`, см. «Фаззинг» |
 
 Опции: `VW_AVX2` (по умолчанию ON: `/arch:AVX2`, у Clang `-mavx2 -mfma`; ставится
@@ -130,7 +130,7 @@ target_sources(vw_world
 некорректной без диагностики, и MSVC 14.44 отвечает на это `C1001` в
 `name-populator.cpp` сразу во всех единицах модуля, со строкой где-то в чужом
 файле. Тот же `C1001` давал член `vk::Device` в экспортируемом классе новой
-партиции (`docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра`); замена на `vulkan_context*`
+партиции (`docs/architecture/rendering.md`); замена на `vulkan_context*`
 его сняла. Ищется делением партиции пополам: сначала одни структуры, потом класс.
 
 Каждой модульной библиотеке нужны `vw_use_std_module(<target>)` и

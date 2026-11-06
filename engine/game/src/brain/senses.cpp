@@ -76,7 +76,6 @@ auto brain_context::place_of(
     return found != seen_.end() ? &*found : nullptr;
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::clear_between(
     const vec3f& from, const vec3f& to
 ) const -> bool {
@@ -124,7 +123,6 @@ auto brain_context::sense(
     }
     const auto& profile = mind.profile;
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     mind.sight.retarget_left = std::max(mind.sight.retarget_left - delta_time, 0.0f);
     for (const auto& outcome : blows_) {
         if (outcome.target != ent || outcome.result == blow_result::ignored) {
@@ -186,14 +184,12 @@ auto brain_context::sense(
         }
     }
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     if (mind.sight.target.is_valid() && !within_leash(mind, self->position)) {
         mind.sight.target = ecs::invalid_entity;
         mind.sight.sees   = false;
     }
 }
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 auto brain_context::threat_from(
     const seen_fighter& self, const seen_fighter& target, const brain_profile& profile
 ) const -> threat {

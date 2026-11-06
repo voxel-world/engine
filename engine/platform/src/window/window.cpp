@@ -19,7 +19,6 @@ auto as_glfw(void* handle) -> GLFWwindow* {
     return static_cast<GLFWwindow*>(handle);
 }
 
-// см. docs/architecture/core-runtime.md#коды-клавиш
 struct key_code {
     keyboard::keys key;
     int glfw;

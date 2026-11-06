@@ -26,7 +26,6 @@ struct material {
     [[nodiscard]] constexpr auto operator==(const material&) const -> bool = default;
 };
 
-// см. docs/architecture/voxels.md#воксельные-данные-и-материалы
 struct material_type {
     std::string name;
     uint8 glow     = 0;
@@ -54,7 +53,6 @@ inline constexpr std::array default_material_catalog = {
     material_catalog_entry{.name = "fire", .glow = 255, .emission = 15},
 };
 
-// см. docs/architecture/voxels.md#воксельные-данные-и-материалы
 struct matter {
     voxel color;
     material made_of;
@@ -73,7 +71,6 @@ struct matter {
     [[nodiscard]] constexpr auto operator==(const matter&) const -> bool = default;
 };
 
-// см. docs/architecture/voxels.md#воксельные-данные-и-материалы
 struct voxel_state {
     uint8 bits = 0;
 

@@ -67,14 +67,12 @@ static_assert(offsetof(cull_frustum_ubo, occluder_level_count) == 880);
 static_assert(offsetof(cull_frustum_ubo, drawn_rings) == 884);
 static_assert(sizeof(cull_frustum_ubo) == 896);
 
-// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 struct cull_rings {
     vec3f origin{0.0F, 0.0F, 0.0F};
     float32 first_width = 1.0F;
     uint32 drawn        = combined_buffer::cull_ring_count;
 };
 
-// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 struct cull_occlusion {
     occlusion_mode mode = occlusion_mode::off;
     vec3f eye{0.0F, 0.0F, 0.0F};

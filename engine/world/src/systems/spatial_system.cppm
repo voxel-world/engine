@@ -55,6 +55,8 @@ public:
     auto on_remove(entity e) -> void;
 
 private:
+    friend class world;
+    auto resume_(std::span<const entity> members) -> void;
     auto update_entity(
         entity ent, const spatial_component& spatial, spatial_bounds_component& placed,
         const transform_component& transform_comp, const model_component* model, const collider_box* collider

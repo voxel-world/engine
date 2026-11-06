@@ -34,7 +34,6 @@ struct sprite_sheet {
     [[nodiscard]] auto operator==(const sprite_sheet&) const -> bool = default;
 };
 
-// см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
 class sprite_renderer {
 public:
     sprite_renderer(vulkan_context& context, vk::RenderPass composite_pass);
@@ -48,7 +47,6 @@ public:
     [[nodiscard]] auto add_sheet(const image_rgba& pixels) -> sprite_sheet;
     auto replace_sheet(sprite_sheet sheet, const image_rgba& pixels) -> void;
 
-    // см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
     [[nodiscard]] auto add_view_sheet(vk::ImageView view) -> sprite_sheet;
     auto point_sheet(sprite_sheet sheet, vk::ImageView view) -> void;
 

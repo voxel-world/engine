@@ -7,7 +7,6 @@ import vw.asset;
 import vw.ui;
 import :items;
 
-// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::game {
 
 struct showcase_piece final {

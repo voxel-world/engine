@@ -6,7 +6,6 @@ import vw.core;
 import vw.ecs;
 import :brain.mind;
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 export namespace vw::game {
 
 class melee_tactic final : public brain_tactic {

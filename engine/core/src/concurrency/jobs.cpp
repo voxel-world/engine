@@ -14,7 +14,6 @@ namespace vw {
 
 namespace {
 
-// см. docs/optimization.md#производительность-движка
 auto yield_to_frame_thread() -> void {
 #ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);

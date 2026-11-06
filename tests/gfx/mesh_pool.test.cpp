@@ -261,7 +261,6 @@ TEST_CASE(
     REQUIRE(fixture.pool().get_gen_stats().held == 1);
 }
 
-// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 TEST_CASE(
     "a mesh is built from the voxels the model had when it was asked for", "[mesh]"
 ) {
@@ -290,7 +289,6 @@ TEST_CASE(
     }
 }
 
-// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 TEST_CASE(
     "how long the snapshot for a mesh task takes", "[.snapshot_measure]"
 ) {

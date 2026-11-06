@@ -42,14 +42,12 @@ struct bench_config {
 
     std::string series_path;
 
-    // см. docs/optimization.md#производительность-движка
     std::string trace_path;
 
     uint32 workers = 0;
 
     float32 fixed_delta_seconds = 0.0f;
 
-    // см. docs/architecture/render-frame.md#режим-показа
     present_settings present;
 
     [[nodiscard]] auto enabled() const -> bool {

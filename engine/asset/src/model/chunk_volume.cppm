@@ -67,7 +67,6 @@ public:
         set_boundary_slice(face, neighbor.read_view());
     }
 
-    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     auto set_boundary_air(spatial::cube::face face) -> void;
 
     [[nodiscard]] auto get_boundary_face(

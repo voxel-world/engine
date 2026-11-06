@@ -21,6 +21,51 @@ transform_system::transform_system(
     });
 }
 
+auto transform_system::suspend_(
+    std::span<const entity> members
+) -> void {
+    std::vector<entity> sorted{members.begin(), members.end()};
+    std::ranges::sort(sorted, [](entity left, entity right) { return left < right; });
+    const auto included = [&](entity ent) {
+        return std::binary_search(sorted.begin(), sorted.end(), ent);
+    };
+    std::erase_if(touched_, included);
+    std::erase_if(snapped_, included);
+    std::erase_if(blending_, included);
+    std::erase_if(shown_queue_, included);
+}
+
+auto transform_system::resume_(
+    std::span<const entity> members
+) -> void {
+    auto& reg = world_->registry();
+    for (const entity ent : members) {
+        if (auto* placed = worlds_->get(ent); placed != nullptr && locals_->has(ent)) {
+            placed->local_dirty   = true;
+            placed->world_dirty   = true;
+            placed->model_present = reg.has<model_component>(ent);
+            reg.request_change<transform_component>(ent);
+        }
+    }
+    settle_requested_();
+    for (const entity ent : members) {
+        const auto* local  = locals_->get(ent);
+        const auto* placed = worlds_->get(ent);
+        if (local == nullptr || placed == nullptr) {
+            continue;
+        }
+        if (auto* moving = movings_->get(ent)) {
+            moving->prior         = *local;
+            moving->prior_tick    = 0;
+            moving->snap_tick     = world_->tick_count();
+            moving->shown         = placed->world;
+            moving->shown_stamp   = 0;
+            moving->model_present = placed->model_present;
+        }
+        reg.notify_changed<shown_transform>(ent);
+    }
+}
+
 template <typename C>
     requires(
         std::same_as<C, transform_component> || std::same_as<C, spatial_component> ||
@@ -85,7 +130,6 @@ auto transform_system::edited_(
     moved_(ent, true, *placed, remember_(ent, *local, *placed));
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto transform_system::remember_(
     entity ent, const transform& was, world_transform_component& placed
 ) -> moving_transform_component* {
@@ -152,7 +196,6 @@ auto transform_system::set_with_matrix(
     moved_(ent, false, *world, moving);
 }
 
-// см. docs/architecture/world-systems.md#системы-мира
 auto transform_system::update(
     float32
 ) -> void {
@@ -211,7 +254,6 @@ auto transform_system::settle_(
     }
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto transform_system::show(
     float32
 ) -> void {

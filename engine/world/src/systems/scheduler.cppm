@@ -27,7 +27,6 @@ using component_hook_table = std::vector<std::vector<component_hook>>;
 
 }  // namespace vw::ecs::detail
 
-// см. docs/architecture/world-systems.md#стадии-тика
 export namespace vw::ecs {
 
 enum class tick_stage : uint8 { intent, simulate, post_physics, pose, react, stream, shown };

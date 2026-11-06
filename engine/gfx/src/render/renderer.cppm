@@ -95,12 +95,10 @@ public:
         return descriptor_pool_;
     }
 
-    // см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
     [[nodiscard]] auto sprites() -> sprite_renderer& {
         return *sprites_;
     }
 
-    // см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
     [[nodiscard]] auto showcase() -> showcase_renderer& {
         return *showcase_;
     }
@@ -146,7 +144,6 @@ public:
         return light_cache_settings_;
     }
 
-    // см. docs/architecture/render-diagnostics.md#приборы-кадра
     [[nodiscard]] auto get_render_extent() const -> vec2<uint32> {
         return {swapchain_extent_.width, swapchain_extent_.height};
     }
@@ -155,7 +152,6 @@ public:
         return shading_parts_;
     }
 
-    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     [[nodiscard]] auto get_occlusion_settings() -> occlusion_settings& {
         return occlusion_settings_;
     }

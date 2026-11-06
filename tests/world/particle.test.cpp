@@ -53,7 +53,6 @@ struct field {
 
 }  // namespace
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE(
     "a particle falls, lands on the ground and goes to sleep there", "[world][particle]"
 ) {
@@ -295,7 +294,6 @@ struct crate_yard {
 
 }  // namespace
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE(
     "the pool steps over any voxel field, not only the world grid", "[world][particle]"
 ) {
@@ -311,7 +309,6 @@ TEST_CASE(
     CHECK(pool.position(0).y < 2.0F);
 }
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE(
     "a particle bounces off a fixture and comes to lie on it", "[world][particle]"
 ) {
@@ -430,7 +427,6 @@ private:
 
 }  // namespace
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE(
     "a particle that skips probes inside open cubes goes exactly where one probing every step goes",
     "[world][particle]"
@@ -479,7 +475,6 @@ TEST_CASE(
     CHECK(skipping.probes * 2 < probing.probes);
 }
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 TEST_CASE(
     "a voxel put into the open cube a particle remembers stops it", "[world][particle]"
 ) {

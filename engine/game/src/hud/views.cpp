@@ -30,7 +30,6 @@ auto key_label(std::string_view name, const ui::text_table& words) -> std::strin
 
 }  // namespace
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto label_hud_keys(
     const input_bindings& bindings, const ui::text_table& words
 ) -> hud_keys {
@@ -45,7 +44,6 @@ auto label_hud_keys(
     return made;
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto read_combat_panel(
     const ecs::world& w, ecs::entity fighter
 ) -> combat_panel {
@@ -118,7 +116,6 @@ auto read_combat_panel(
     return made;
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto read_creature_marks(
     ecs::world& w, ecs::entity viewer, std::vector<creature_mark>& into
 ) -> void {
@@ -164,7 +161,6 @@ auto read_creature_marks(
     );
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto remember_blows(
     ecs::world& w, ecs::entity viewer, hud_memory& memory, float32 delta_time
 ) -> void {
@@ -207,7 +203,6 @@ auto remember_blows(
     }
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto read_inventory(
     const ecs::world& w, ecs::entity fighter, ecs::entity chest
 ) -> inventory_view {
@@ -294,7 +289,6 @@ auto read_doll(
     return made;
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto read_pickup_hint(
     ecs::world& w, ecs::entity viewer, ecs::entity focus
 ) -> pickup_hint {

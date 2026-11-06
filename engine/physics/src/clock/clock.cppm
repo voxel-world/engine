@@ -4,7 +4,6 @@ import std;
 
 import vw.core;
 
-// см. docs/architecture/physics.md#физика
 export namespace vw::physics {
 
 class step_clock final {

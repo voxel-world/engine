@@ -9,7 +9,6 @@ import vw.world;
 import :effects;
 import :items;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 enum class vfx_shape : uint8 {
@@ -73,7 +72,6 @@ struct vfx_tuning final {
     voxel bare_ground           = voxels::gray[10];
 };
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 struct vfx_pulse final {
     static constexpr uint32 most_owed = 16;
 
@@ -121,7 +119,6 @@ struct vfx_trail final {
     }
 };
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 struct gore_component final {
     voxel innards = voxels::red[5];
 };

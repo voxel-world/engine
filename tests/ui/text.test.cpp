@@ -80,7 +80,6 @@ auto decoded(std::string_view text) -> std::vector<char32_t> {
 
 }  // namespace
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("text is read as code points whatever the script", "[ui][font]") {
     CHECK(decoded("Az") == std::vector<char32_t>{U'A', U'z'});
     CHECK(decoded("Ёж") == std::vector<char32_t>{U'Ё', U'ж'});
@@ -129,7 +128,6 @@ TEST_CASE("a hex font that is not one is refused with the line that broke it", "
     CHECK(ui::font::parse_hex("0041:0000000018242442427E424242420000\r\n\r\n").has_value());
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("a bdf font places each glyph by its own box on the line", "[ui][font]") {
     const auto made = ui::font::parse_bdf(small_bdf);
     REQUIRE(made.has_value());
@@ -209,7 +207,6 @@ TEST_CASE("the font shipped with the game holds every letter the interface needs
     }
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("a glyph is drawn into the sheet once, with an outline around it", "[ui][font]") {
     const auto from = small();
     ui::glyph_sheet sheet{from};
@@ -273,7 +270,6 @@ TEST_CASE("a glyph with its own box takes a cell of that box and remembers where
     CHECK(sheet.revision() == before);
 }
 
-// см. docs/architecture/ui.md#текст
 TEST_CASE("letters of a proportional font step by their own width and hang below the line", "[ui][canvas]") {
     const auto from  = *ui::font::parse_bdf(small_bdf);
     const auto atlas = *ui::atlas::parse(R"({"size": [8, 8], "regions": {}})");
@@ -293,7 +289,6 @@ TEST_CASE("letters of a proportional font step by their own width and hang below
     CHECK(canvas.measure(from, "i\ng").y == Catch::Approx(36.0F));
 }
 
-// см. docs/architecture/ui.md#текст
 TEST_CASE("a line of text is its outlines first and its letters over them", "[ui][canvas]") {
     const auto from  = small();
     const auto atlas = *ui::atlas::parse(R"({"size": [8, 8], "regions": {}})");
@@ -349,7 +344,6 @@ TEST_CASE("plain text has no outline and bold text is drawn twice", "[ui][canvas
     CHECK(canvas.quads()[1].low == vec2f{10.0F, 28.0F});
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 TEST_CASE("a line is found by its key, and a missing one shows the key", "[ui][text]") {
     const auto made = ui::text_table::parse(R"({"hud.health": "Здоровье", "a": "b"})");
     REQUIRE(made.has_value());

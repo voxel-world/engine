@@ -15,6 +15,34 @@ animation_system::animation_system(world& w)
     w.registry().watch<animation_player_component>();
 }
 
+auto animation_system::suspend_(
+    std::span<const entity> members
+) -> void {
+    std::vector<entity> sorted{members.begin(), members.end()};
+    std::ranges::sort(sorted, [](entity left, entity right) { return left < right; });
+    for (const entity ent : members) {
+        remove_active_entity(ent);
+    }
+    std::erase_if(entities_with_fired_events_, [&](entity ent) {
+        return std::binary_search(sorted.begin(), sorted.end(), ent);
+    });
+}
+
+auto animation_system::resume_(
+    std::span<const entity> members
+) -> void {
+    auto& reg = world_->registry();
+    for (const entity ent : members) {
+        const auto* playing = reg.try_get<animation_player_component>(ent);
+        if (playing != nullptr && playing->is_any_playing()) {
+            add_active_entity(ent);
+        }
+        if (auto* events = reg.try_get<animation_events_component>(ent)) {
+            events->fired.clear();
+        }
+    }
+}
+
 template <typename C>
     requires std::same_as<C, animation_player_component>
 auto animation_system::on_add(
@@ -82,7 +110,6 @@ auto animation_system::update(
 
         auto& anim_comp = *playing;
 
-        // см. docs/architecture/app-loop.md#тик-и-кадр
         for (uint32 step = 0; step < steps; ++step) {
             advance_layers(ent, anim_comp, target_frame_time_ * std::max(anim_comp.time_scale, 0.0f));
             if (!anim_comp.is_any_playing()) {
@@ -248,7 +275,6 @@ auto animation_system::get_cached_target_map(
     return nullptr;
 }
 
-// см. docs/architecture/world-systems.md#системы-мира
 auto animation_system::bind_(
     entity root_ent, const asset::animation_layer& base,
     const std::unordered_map<std::string, entity>& target_map

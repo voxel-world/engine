@@ -191,7 +191,6 @@ auto face_contact(
 
 }  // namespace
 
-// см. docs/architecture/physics.md#физика
 auto box_contact(
     const oriented_box& a, const oriented_box& b
 ) -> std::optional<contact_manifold> {
@@ -280,7 +279,6 @@ auto box_contact(
     return made;
 }
 
-// см. docs/architecture/physics.md#физика
 auto box_contact_facing(
     const oriented_box& a, const oriented_box& b, const vec3f& toward_a
 ) -> contact_manifold {
@@ -328,8 +326,6 @@ auto voxel_contact_finder::region_for(
     return region;
 }
 
-// см. docs/architecture/physics.md#физика
-// см. docs/architecture/physics.md#физика
 auto voxel_contact_finder::find(
     const oriented_box& box, const voxel_block& block, float32 cell_units, std::vector<contact_manifold>& out,
     float32 inflated

@@ -190,7 +190,6 @@ auto combined_buffer_pool::ensure_index_pattern_(
         return;
     }
 
-    // см. docs/architecture/render-geometry.md#геометрия-и-мешинг
     constexpr uint32 first_pattern_quads = 32768;
     quads                                = std::max({quads, index_quads_ * 2, first_pattern_quads});
     index_quads_                         = quads;
@@ -298,7 +297,6 @@ auto combined_buffer_pool::update_meshes_(
         );
     }
 
-    // см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
     constexpr float32 write_ms         = 0.15F;
     constexpr std::size_t write_window = 64;
 
@@ -520,7 +518,6 @@ auto combined_buffer_pool::set_hidden_(
     hidden_changed_ = true;
 }
 
-// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 auto combined_buffer_pool::flags_current_() const -> bool {
     if (hidden_changed_ || flags_culled_ || written_layouts_.size() != buffers_.size()) {
         return false;

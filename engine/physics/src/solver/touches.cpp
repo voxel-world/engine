@@ -24,7 +24,6 @@ auto widened(const spatial::aabb& bounds, float32 by) -> spatial::aabb {
 
 }  // namespace
 
-// см. docs/architecture/physics.md#физика
 auto solver::forget_moved_touches_(
     space& bodies
 ) -> void {
@@ -235,7 +234,6 @@ auto solver::replay_part_(
     }
 }
 
-// см. docs/architecture/physics.md#физика
 auto solver::collect_touches_(
     space& bodies, const voxel_field* voxels, float32 delta_seconds
 ) -> void {

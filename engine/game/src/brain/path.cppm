@@ -8,7 +8,6 @@ import vw.world;
 
 namespace vw::game {
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 template <typename V>
 class cell_table final {
 public:
@@ -95,7 +94,6 @@ private:
 
 }  // namespace vw::game
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 export namespace vw::game {
 
 struct walker_shape final {
@@ -132,7 +130,6 @@ public:
         std::vector<vec3f>& out
     ) -> path_outcome;
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     [[nodiscard]] auto begin(
         const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to
     ) -> bool;
@@ -148,7 +145,6 @@ public:
         const ecs::world_grid& grid, const walker_shape& walker, const vec3f& point
     ) const -> std::optional<vec3f>;
 
-    // см. docs/architecture/game-ai.md#ии-и-арена
     auto set_crowd(std::span<const vec3f> standing) -> void;
 
     [[nodiscard]] auto limits() -> path_limits& {

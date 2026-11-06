@@ -60,7 +60,6 @@ vec4 lightAt(int cascade, ivec3 texel) {
     return readCascade(cascade, texel & SIDE_MASK[cascade]);
 }
 
-// см. docs/architecture/lighting.md#свет
 vec2 lightInsideSolid(ivec3 lowVoxel, ivec3 texel, int cascade, bool widened, vec2 kept) {
     int cellVoxels = 1 << CELL_SHIFT[cascade];
 
@@ -176,7 +175,6 @@ vec3 tintFrom(int cascade, ivec3 block, float cost) {
     return top > cost ? beside * (1.0 - (cost / top)) : vec3(0.0);
 }
 
-// см. docs/architecture/lighting.md#свет
 void settleTint(int cascade, ivec3 texel, bool lamps, bool wiped) {
     ivec3 block = texel >> TINT_SHIFT;
     ivec3 held  = block & (SIDE_MASK[cascade] >> TINT_SHIFT);

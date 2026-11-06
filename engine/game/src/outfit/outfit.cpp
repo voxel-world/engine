@@ -46,7 +46,6 @@ outfit_system::outfit_system(
 )
     : world_{&w} {}
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::update(float32) -> void {
     constexpr auto& keys = outfit_component::pocket_actions;
     pressed_.clear();
@@ -67,7 +66,6 @@ auto outfit_system::update(float32) -> void {
     }
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::grant(
     ecs::entity fighter
 ) -> void {
@@ -76,7 +74,6 @@ auto outfit_system::grant(
     refresh(fighter);
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::slots_with_(
     const std::optional<item>& pack
 ) const -> std::size_t {
@@ -101,7 +98,6 @@ auto outfit_system::shrink_(
     bag.open_count = open;
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::give(
     ecs::entity fighter, const item& given, std::optional<std::size_t> into
 ) -> uint32 {
@@ -122,7 +118,6 @@ auto outfit_system::give(
     return pocketed + bagged;
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::top_up_pockets_(
     outfit_component& outfit, const item& given
 ) const -> uint32 {
@@ -229,7 +224,6 @@ auto outfit_system::count_of(
     return total;
 }
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 auto outfit_system::spend(
     ecs::entity fighter, uint32 kind, uint32 count
 ) -> bool {
@@ -294,7 +288,6 @@ auto outfit_system::discard(
     return gone;
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::spill(
     ecs::entity fighter
 ) -> std::vector<item> {
@@ -318,7 +311,6 @@ auto outfit_system::spill(
     return gone;
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::open_pockets(
     ecs::entity fighter, std::size_t count
 ) -> void {
@@ -485,7 +477,6 @@ auto outfit_system::use_pocket(
     return {};
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::shift(
     ecs::entity fighter, std::size_t from, std::size_t to
 ) -> bool {
@@ -662,7 +653,6 @@ auto outfit_system::start_as(
     refresh(fighter);
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::dress_as(
     ecs::entity fighter, class_kind cls
 ) -> void {
@@ -742,7 +732,6 @@ auto outfit_system::show_(
     }
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto outfit_system::refresh(
     ecs::entity fighter
 ) -> void {
@@ -818,7 +807,6 @@ auto outfit_system::refresh(
                                                         : rules.carry_capacity;
     const float32 share    = capacity > 0.0f ? load / capacity : 0.0f;
     outfit->load       = load;
-    // см. docs/architecture/physics.md#физика
     if (const auto* fighter_data = world_->try_get<fighter_component>(fighter)) {
         world_->edit<ecs::rigid_body_component>(fighter).mass = fighter_data->mass + load;
     }

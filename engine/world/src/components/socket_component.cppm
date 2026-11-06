@@ -8,7 +8,6 @@ import :spatial;
 
 export namespace vw::ecs {
 
-// см. docs/architecture/items.md#сокеты
 struct socket_placement {
     vec3f position{0.0F, 0.0F, 0.0F};
     quat rotation;

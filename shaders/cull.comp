@@ -86,7 +86,6 @@ bool faces_away(uint dir, vec3 bmin, vec3 bmax) {
     }
 }
 
-// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 uint ring_of(vec3 bmin, vec3 bmax) {
     vec4 eye    = frustum_data.eye;
     vec3 origin = frustum_data.rings.xyz;
@@ -107,7 +106,6 @@ uint ring_of(vec3 bmin, vec3 bmax) {
     return min(beyond, frustum_data.drawn_rings - 1u);
 }
 
-// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 bool behind_occluders(vec3 bmin, vec3 bmax) {
     const float never = 3.0e38;
 

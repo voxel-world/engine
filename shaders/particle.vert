@@ -56,7 +56,6 @@ const uint CORNER_ORDER[6] = uint[6](0u, 1u, 2u, 2u, 3u, 0u);
 
 const float NO_CORNER_SHADING = -1.0;
 
-// см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
 void main() {
     uint face   = uint(gl_VertexIndex) / 6u;
     uint corner = CORNER_ORDER[uint(gl_VertexIndex) % 6u];

@@ -11,7 +11,6 @@ import :hud.draw;
 import :hud.menus;
 import :player;
 
-// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::game {
 
 struct screen_hooks final {
@@ -68,7 +67,6 @@ private:
     std::vector<std::unique_ptr<screen>> screens_;
 };
 
-// см. docs/architecture/ui.md#интерфейс-игры
 class game_menu_screen final : public screen {
 public:
     [[nodiscard]] auto show(screen_context& at) -> bool override;
@@ -81,7 +79,6 @@ private:
     ui::menu buttons_;
 };
 
-// см. docs/architecture/ui.md#интерфейс-игры
 class death_screen final : public screen {
 public:
     [[nodiscard]] auto show(screen_context& at) -> bool override;
@@ -99,7 +96,6 @@ private:
     float32 shown_seconds_ = 0.0f;
 };
 
-// см. docs/architecture/ui.md#интерфейс-игры
 class class_choice_screen final : public screen {
 public:
     [[nodiscard]] auto show(screen_context& at) -> bool override;
@@ -117,7 +113,6 @@ private:
     std::vector<std::string_view> words_;
 };
 
-// см. docs/architecture/ui.md#интерфейс-игры
 class inventory_screen final : public screen {
 public:
     explicit inventory_screen(ecs::entity chest = ecs::invalid_entity);

@@ -22,7 +22,6 @@ struct memory_blocks_stats {
     vk::DeviceSize handed_out = 0;
 };
 
-// см. docs/architecture/render-scene.md#камера-свет-и-ресурсы-кадра
 class memory_blocks final {
 public:
     static constexpr vk::DeviceSize block_bytes = vk::DeviceSize{32} << 20;

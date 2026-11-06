@@ -7,7 +7,6 @@ import vw.ecs;
 import vw.world;
 import vw.physics;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 class strike_system;
@@ -26,7 +25,6 @@ enum class strike_power : uint8 {
     crushing,
 };
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 enum class strike_manner : uint8 {
     slash,
     thrust,

@@ -7,7 +7,6 @@ import vw.ecs;
 import :input.mapper;
 import :combat.resource;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 enum class ability_id : uint8 {
@@ -46,7 +45,6 @@ struct ability_def final {
     }
 };
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 inline constexpr auto ability_defs = std::to_array<ability_def>({
     {.id = ability_id::whirl, .name = "whirl", .slot = ability_slot::first, .icon = "icon_whirl"},
     {.id = ability_id::pommel, .name = "pommel", .slot = ability_slot::second, .icon = "icon_pommel"},

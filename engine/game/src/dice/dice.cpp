@@ -25,7 +25,6 @@ dice::dice(
     : seed_{seed}
     , stream_{std::to_underlying(stream)} {}
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto dice::next_() -> uint64 {
     const uint64 tick = clock_ != nullptr ? clock_->tick_count() : 0;
     if (tick != tick_) {

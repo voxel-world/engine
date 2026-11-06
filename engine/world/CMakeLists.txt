@@ -90,6 +90,8 @@ target_sources(vw_world
         src/flora/grass_tuft.cpp
         src/flora/trees.cpp
         src/systems/animation_fsm_system.cpp
+        src/residency/dormancy.cpp
+        src/residency/physics.cpp
         src/systems/variant_system.cpp
         src/systems/structure_system.cpp
         src/systems/animation_system.cpp

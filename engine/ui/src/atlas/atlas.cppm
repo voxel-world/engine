@@ -4,7 +4,6 @@ import std;
 
 import vw.core;
 
-// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::ui {
 
 struct edges final {

@@ -65,6 +65,24 @@ spatial_system::spatial_system(
 )
     : world_(&w) {}
 
+auto spatial_system::resume_(
+    std::span<const entity> members
+) -> void {
+    auto& reg = world_->registry();
+    for (const entity ent : members) {
+        const auto* placed     = reg.try_get<transform_component>(ent);
+        const auto* spatial    = reg.try_get<spatial_component>(ent);
+        auto* bounded          = reg.try_get<spatial_bounds_component>(ent);
+        const auto* held_model = reg.try_get<model_component>(ent);
+        const auto* model = held_model != nullptr && held_model->has_model() ? held_model : nullptr;
+        const auto* collider = body_of_(reg, ent);
+        if (placed != nullptr && spatial != nullptr && bounded != nullptr &&
+            (model != nullptr || collider != nullptr)) {
+            update_entity(ent, *spatial, *bounded, *placed, model, collider);
+        }
+    }
+}
+
 template <typename C>
     requires std::same_as<C, spatial_component>
 auto spatial_system::on_add(

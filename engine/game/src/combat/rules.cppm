@@ -8,7 +8,6 @@ import vw.world;
 import :combat.strike;
 import :dice;
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 export namespace vw::game {
 
 class combat_system;
@@ -31,7 +30,6 @@ struct combat_rules final {
     float32 parry_stun_seconds        = 0.8f;
 };
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 struct character_rules final {
     float32 base_health         = 20.0f;
     float32 health_per_vitality = 10.0f;
@@ -122,7 +120,6 @@ struct health_component final {
     int32 max_health = 1;
 };
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 struct guard_component final {
     using written_by = combat_system;
 

@@ -9,6 +9,19 @@ namespace {
 
 constexpr log::log_category lc_{"world"};
 
+struct update_scope final {
+    bool& active;
+    explicit update_scope(
+        bool& value
+    )
+        : active{value} {
+        active = true;
+    }
+    ~update_scope() {
+        active = false;
+    }
+};
+
 }  // namespace
 
 world::world(
@@ -27,6 +40,7 @@ world::world(
     resources_.add<frame_budget>();
     resources_.add<layer_table>();
     add_engine_systems_();
+    core_systems_ = installed_systems_;
 
     const uint32 transform_id = component_id_of<transform_component>();
     const uint32 model_id     = component_id_of<model_component>();
@@ -43,7 +57,6 @@ world::world(
     registry_.watch(component_id_of<world_view_component>());
 }
 
-// см. docs/architecture/world-systems.md#стадии-тика
 auto world::add_engine_systems_() -> void {
     add_system<hierarchy_system>(tick_stage::simulate);
     add_system<animation_fsm_system>(tick_stage::simulate);
@@ -63,14 +76,17 @@ auto world::add_engine_systems_() -> void {
 
 world::~world() {
     scheduler_.shutdown_all();
+    while (!dormant_units_.empty()) {
+        destroy_dormant_unit_(dormant_units_.size() - 1);
+    }
     for (auto ent : registry_.alive_entities()) {
         destroy(ent);
     }
     scheduler_.destroy_all();
 }
 
-// см. docs/architecture/app-loop.md#тик-и-кадр
 auto world::update(float32 frame_seconds) -> void {
+    const update_scope processing{updating_};
     scheduler_.open_frame();
     clock_.advance(frame_seconds);
     elapsed_seconds_ += static_cast<float64>(std::max(frame_seconds, 0.0f));
@@ -82,6 +98,7 @@ auto world::update(float32 frame_seconds) -> void {
 }
 
 auto world::step() -> void {
+    const update_scope processing{updating_};
     scheduler_.open_frame();
     clock_.advance(physics::step_clock::step_seconds);
     elapsed_seconds_ += static_cast<float64>(physics::step_clock::step_seconds);
@@ -142,6 +159,7 @@ auto world::add_hook_(
 
 auto world::clear_changed() -> void {
     registry_.clear_changed();
+    lifecycle_sealed_ = false;
 }
 
 auto world::create() -> modifier {
@@ -153,6 +171,13 @@ auto world::modify(entity ent) -> modifier {
 }
 
 auto world::destroy(entity ent) noexcept -> void {
+    if (ent.index < dormant_members_.size() && dormant_members_[ent.index].member == ent) {
+        const auto slot = dormant_unit_slot_(dormant_members_[ent.index].root);
+        if (slot != dormant_units_.size()) {
+            destroy_dormant_unit_(slot);
+            return;
+        }
+    }
     detach_components_(ent);
     registry_.destroy(ent);
 }
@@ -166,10 +191,11 @@ auto world::batch_modify(std::vector<entity> entities) -> batch_modifier {
 }
 
 auto world::batch_destroy(const std::vector<entity>& entities) noexcept -> void {
-    for (auto ent : entities) {
-        detach_components_(ent);
+    for (const entity ent : entities) {
+        if (registry_.exists(ent)) {
+            destroy(ent);
+        }
     }
-    registry_.batch_destroy(entities);
 }
 
 auto world::registry() -> ecs::registry& {

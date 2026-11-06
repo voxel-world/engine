@@ -25,7 +25,6 @@ struct face_occupancy {
     }
 };
 
-// см. docs/architecture/render-geometry.md#геометрия-и-мешинг
 struct model_boundary {
     spatial::cube::per_face<face_occupancy> faces{};
     spatial::cube::per_face<face_occupancy> leaf_faces{};
@@ -71,7 +70,6 @@ struct chunk_occupancy {
 
 [[nodiscard]] auto occupancy_brick_count(int32 level) -> std::size_t;
 
-// см. docs/architecture/render-diagnostics.md#занятость-на-gpu
 auto pack_occupancy_bricks(const chunk_occupancy& solid, int32 level, std::span<uint8> out)
     -> void;
 

@@ -31,17 +31,125 @@ auto registry::batch_create(uint32 count) -> std::vector<entity> {
 }
 
 auto registry::destroy(entity e) -> void {
-    remove_all(e);
+    if (!exists(e)) {
+        return;
+    }
+    destroy_components_(e);
     destroyed_set_.push_back(e);
     entity_pool_.destroy(e);
 }
 
 auto registry::batch_destroy(const std::vector<entity>& entities) -> void {
-    for (auto e : entities) {
-        remove_all(e);
+    for (const entity e : entities) {
+        destroy(e);
     }
-    destroyed_set_.insert(destroyed_set_.end(), entities.begin(), entities.end());
-    entity_pool_.batch_destroy(entities);
+}
+
+auto registry::deactivate(
+    std::span<const entity> entities
+) -> std::expected<void, dormancy_error> {
+    return transition_(entities, false);
+}
+
+auto registry::reactivate(
+    std::span<const entity> entities
+) -> std::expected<void, dormancy_error> {
+    return transition_(entities, true);
+}
+
+auto registry::transition_(
+    std::span<const entity> entities, bool restore
+) -> std::expected<void, dormancy_error> {
+    if (entities.empty()) {
+        return {};
+    }
+    std::vector<entity> members{entities.begin(), entities.end()};
+    std::ranges::sort(members, [](entity left, entity right) { return left < right; });
+    if (std::ranges::adjacent_find(members) != members.end()) {
+        return std::unexpected{dormancy_error::duplicate_entity};
+    }
+    for (const entity e : members) {
+        if (!exists(e)) {
+            return std::unexpected{dormancy_error::invalid_entity};
+        }
+        if (dormant(e) != restore) {
+            return std::unexpected{dormancy_error::wrong_state};
+        }
+    }
+    struct transfer final {
+        uint32 component;
+        uint32 count;
+        pool_base* source;
+        pool_base* destination;
+    };
+    auto& sources      = restore ? dormant_pools_ : pools_;
+    auto& destinations = restore ? pools_ : dormant_pools_;
+    std::vector<transfer> transfers;
+    transfers.reserve(sources.size());
+    for (uint32 id = 0; id < sources.size(); ++id) {
+        auto* source      = sources[id].get();
+        auto* destination = destinations[id].get();
+        uint32 count      = 0;
+        for (const entity e : members) {
+            if (destination != nullptr && destination->has(e)) {
+                return std::unexpected{dormancy_error::component_conflict};
+            }
+            count += source != nullptr && source->has(e) ? 1U : 0U;
+        }
+        if (count == 0) {
+            continue;
+        }
+        if (!source->transfer_supported()) {
+            return std::unexpected{dormancy_error::unsupported_component};
+        }
+        if (destination == nullptr) {
+            destinations[id] = source->make_empty();
+            destination      = destinations[id].get();
+        }
+        if (!source->compatible_with(*destination)) {
+            return std::unexpected{dormancy_error::component_conflict};
+        }
+        transfers.push_back({id, count, source, destination});
+    }
+    const uint32 largest_index = members.back().index;
+    for (const auto& transfer : transfers) {
+        transfer.destination->prepare_insert(transfer.count, largest_index);
+        if (restore) {
+            changed_sets_[transfer.component].prepare_insert(transfer.count, largest_index);
+            request_sets_[transfer.component].prepare_insert(transfer.count, largest_index);
+        }
+    }
+    for (const auto& transfer : transfers) {
+        for (const entity e : members) {
+            if (transfer.source->has(e)) {
+                transfer.source->move_to(e, *transfer.destination);
+            }
+        }
+    }
+    for (const entity e : members) {
+        if (restore) {
+            entity_pool_.reactivate(e);
+        } else {
+            entity_pool_.deactivate(e);
+            for (auto& set : changed_sets_) {
+                set.erase(e);
+            }
+            for (auto& set : request_sets_) {
+                set.erase(e);
+            }
+        }
+    }
+    if (restore) {
+        for (const auto& transfer : transfers) {
+            for (const entity e : members) {
+                if (transfer.destination->has(e)) {
+                    changed_sets_[transfer.component].insert(e);
+                    request_sets_[transfer.component].insert(e);
+                }
+            }
+        }
+    }
+    return {};
 }
 
 auto registry::alive_entities() const -> std::vector<entity> {
@@ -70,7 +178,25 @@ auto registry::pool_count() const -> uint32 {
 }
 
 auto registry::remove_all(entity e) -> void {
+    if (!alive(e)) {
+        return;
+    }
     for (auto& pool : pools_) {
+        if (pool != nullptr) {
+            pool->remove(e);
+        }
+    }
+}
+
+auto registry::destroy_components_(
+    entity e
+) -> void {
+    for (auto& pool : pools_) {
+        if (pool != nullptr) {
+            pool->remove(e);
+        }
+    }
+    for (auto& pool : dormant_pools_) {
         if (pool != nullptr) {
             pool->remove(e);
         }
@@ -129,7 +255,6 @@ auto registry::request_change(uint32 component_id, entity e) -> void {
     request_sets_[component_id].insert(e);
 }
 
-// см. docs/architecture/world-systems.md#системы-мира
 auto registry::changed_set(uint32 component_id) const -> const std::vector<entity>& {
     if (component_id >= changed_sets_.size()) {
         return no_entities;
@@ -183,6 +308,11 @@ auto registry::memory_bytes() const -> std::size_t {
             total += pool->memory_bytes();
         }
     }
+    for (const auto& pool : dormant_pools_) {
+        if (pool != nullptr) {
+            total += pool->memory_bytes();
+        }
+    }
     return total;
 }
 
@@ -197,6 +327,7 @@ auto registry::ensure_id_slot_(uint32 component_id) -> void {
     const std::size_t needed = static_cast<std::size_t>(component_id) + 1;
     if (needed > pools_.size()) {
         pools_.resize(needed);
+        dormant_pools_.resize(needed);
         change_deps_.resize(needed);
         request_sets_.resize(needed);
         changed_sets_.resize(needed);

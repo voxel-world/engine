@@ -13,7 +13,6 @@ chest_system::chest_system(
 )
     : world_{&w}, assets_{&assets} {}
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto chest_system::update(float32) -> void {
     for (const interaction_use& use : world_->tick_events<interaction_use>(use_cursor_)) {
         if (world_->has<chest_component>(use.target)) {
@@ -38,7 +37,6 @@ auto chest_system::fill_(
     }
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto chest_system::spill_broken_() -> void {
     auto* grid = world_->system<ecs::world_grid_system>().grid();
     if (grid == nullptr) {
@@ -70,7 +68,6 @@ auto chest_system::spill_broken_() -> void {
     }
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto chest_system::make_chest(
     ecs::entity chest, std::string_view prefab, uint32 tier, std::string_view kind
 ) -> void {
@@ -117,7 +114,6 @@ auto chest_system::close(
     }
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto chest_system::show_lid_(
     ecs::entity chest, bool open
 ) -> void {

@@ -8,7 +8,6 @@ import vw.world;
 import :camera;
 import :classes;
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 export namespace vw::game {
 
 class local_player final {

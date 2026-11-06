@@ -20,7 +20,6 @@ import :combat.rules;
 import :combat.resource;
 import :classes;
 
-// см. docs/architecture/game-combat.md#слои-бойца
 export namespace vw::game {
 
 class fighter_system;
@@ -47,12 +46,9 @@ struct fighter_recipe final {
         .steadiness     = poise::steady,
         .aims_at_zones  = true,
     };
-    // см. docs/architecture/game-combat.md#игра-и-бой
     voxel innards = voxels::red[5];
-    // см. docs/architecture/items.md#сокеты-предметы-и-добыча
     std::string_view kind;
     loot_rank rank = loot_rank::common;
-    // см. docs/architecture/physics.md#физика
     float32 mass = 60.0f;
 };
 
@@ -105,7 +101,6 @@ struct fighter_component final {
     move_table moves;
 };
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 struct held_kit final {
     item_kind weapon         = item_kind::none;
     item_kind offhand        = item_kind::none;

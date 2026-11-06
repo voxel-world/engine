@@ -28,7 +28,6 @@ auto offer(
     return one;
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto abilities_of(
     const ecs::world& w, ecs::entity fighter
 ) -> ability_states {

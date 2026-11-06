@@ -91,7 +91,6 @@ auto particle_pool::retire_(
     state_[slot] = dead;
 }
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 auto particle_pool::spawn(
     particle_kind kind, const particle_seed& seed
 ) -> void {
@@ -217,7 +216,6 @@ auto particle_pool::step(
             }
             into = moved;
         }
-        // см. docs/architecture/particles.md#система-воксельных-частиц
         if (ahead.fixture && bodies != nullptr && state_[slot] == flying) {
             const vec3f way   = into - from;
             const float32 far = math::length(way);
@@ -250,7 +248,6 @@ auto particle_pool::step(
     clear_forgotten_();
 }
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 auto particle_pool::forget_open_cubes(
     std::span<const occupancy_change> changes
 ) -> void {
@@ -322,7 +319,6 @@ auto particle_system::update(
     pool_.step(dt, physics.get_gravity(), &voxels, &physics.space());
 }
 
-// см. docs/architecture/particles.md#система-воксельных-частиц
 auto particle_system::forget_changed_cubes_(
     const world_grid* grid
 ) -> void {

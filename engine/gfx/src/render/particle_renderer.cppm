@@ -24,7 +24,6 @@ struct particle_draw_stats {
     uint32 instances = 0;
 };
 
-// см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
 class particle_renderer {
 public:
     particle_renderer(

@@ -31,7 +31,6 @@ struct showcase_stats {
     uint32 stored_quads = 0;
 };
 
-// см. docs/architecture/render-frame.md#кадр-и-вывод-изображения
 class showcase_renderer {
 public:
     showcase_renderer(vulkan_context& context, const voxel_registry& registry, vk::Extent2D extent);

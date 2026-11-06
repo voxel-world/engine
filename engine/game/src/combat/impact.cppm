@@ -6,7 +6,6 @@ import vw.core;
 import vw.ecs;
 import vw.world;
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 export namespace vw::game {
 
 class impact_system;

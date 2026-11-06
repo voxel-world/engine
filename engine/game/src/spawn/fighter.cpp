@@ -77,7 +77,6 @@ auto fighter_system::spawn(
     return fighter;
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto fighter_system::spawn_at(
     const fighter_recipe& recipe, const vec2f& post, float32 clearance_voxels
 ) -> ecs::entity {
@@ -128,7 +127,6 @@ auto fighter_system::arm(
     hold(fighter, kit);
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto fighter_system::hold(
     ecs::entity fighter, const held_kit& kit
 ) -> void {
@@ -156,7 +154,6 @@ auto fighter_system::hold(
     made.loadout   = held != move_sets_.end() ? held->arms : loadout::unarmed;
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto fighter_system::become(
     ecs::entity fighter, class_kind wanted
 ) -> void {

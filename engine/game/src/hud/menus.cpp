@@ -45,7 +45,6 @@ auto column_height(std::size_t rows) -> float32 {
 
 }  // namespace
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto draw_game_menu(
     ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
     const menu_words& words
@@ -76,7 +75,6 @@ auto draw_game_menu(
     return picked ? choices[*picked] : menu_choice::none;
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto draw_class_choice(
     ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
     const class_choice_words& words
@@ -105,7 +103,6 @@ auto draw_class_choice(
     return button_column(on, skin, buttons, input, window, menu_pad + menu_title, rows);
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto draw_death_screen(
     ui::canvas& on, const hud_skin& skin, ui::menu& buttons, const ui::menu_input& input,
     const death_words& words, float32 shown_share

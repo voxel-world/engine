@@ -19,6 +19,12 @@ public:
     virtual auto remove(entity e) -> void        = 0;
     virtual auto clear() -> void                 = 0;
     virtual auto reserve(uint32 count) -> void   = 0;
+    [[nodiscard]] virtual auto make_empty() const -> std::unique_ptr<pool_base>      = 0;
+    [[nodiscard]] virtual auto storage_key() const -> const void*                    = 0;
+    [[nodiscard]] virtual auto compatible_with(const pool_base& other) const -> bool = 0;
+    [[nodiscard]] virtual auto transfer_supported() const -> bool                    = 0;
+    virtual auto prepare_insert(uint32 count, uint32 largest_index) -> void          = 0;
+    virtual auto move_to(entity e, pool_base& destination) -> void                   = 0;
 
     [[nodiscard]] virtual auto memory_bytes() const -> std::size_t {
         return (dense_entities_.capacity() * sizeof(entity)) +
@@ -80,6 +86,8 @@ protected:
         dense_entities_.reserve(count);
     }
 
+    auto prepare_slots_(uint32 count, uint32 largest_index) -> uint32;
+
 private:
     std::vector<entity> dense_entities_;
     std::vector<uint32> sparse_indices_;
@@ -88,6 +96,43 @@ private:
 template <typename T>
 class component_pool final : public pool_base {
 public:
+    [[nodiscard]] auto make_empty() const -> std::unique_ptr<pool_base> override {
+        return std::make_unique<component_pool<T>>();
+    }
+
+    [[nodiscard]] auto storage_key() const -> const void* override {
+        return &storage_key_;
+    }
+
+    [[nodiscard]] auto compatible_with(
+        const pool_base& other
+    ) const -> bool override {
+        return storage_key() == other.storage_key();
+    }
+
+    [[nodiscard]] auto transfer_supported() const -> bool override {
+        return std::is_nothrow_move_constructible_v<T> && std::is_nothrow_destructible_v<T>;
+    }
+
+    auto prepare_insert(
+        uint32 count, uint32 largest_index
+    ) -> void override {
+        dense_.reserve(prepare_slots_(count, largest_index));
+    }
+
+    auto move_to(
+        entity e, pool_base& destination
+    ) -> void override {
+        if constexpr (std::is_nothrow_move_constructible_v<T> &&
+                      std::is_nothrow_destructible_v<T>) {
+            auto& target = static_cast<component_pool<T>&>(destination);
+            target.emplace(e, std::move(get_unchecked(e)));
+            remove(e);
+        } else {
+            std::terminate();
+        }
+    }
+
     template <typename... Args>
     auto emplace(entity e, Args&&... args) -> T& {
         const auto [index, fresh] = reserve_slot_(e);
@@ -157,6 +202,7 @@ public:
     }
 
 private:
+    inline static uint8 storage_key_ = 0;
     std::vector<T> dense_;
 };
 
@@ -168,6 +214,43 @@ struct component_layout {
 class dynamic_pool final : public pool_base {
 public:
     explicit dynamic_pool(component_layout layout) : layout_{layout} {}
+
+    [[nodiscard]] auto make_empty() const -> std::unique_ptr<pool_base> override {
+        return std::make_unique<dynamic_pool>(layout_);
+    }
+
+    [[nodiscard]] auto storage_key() const -> const void* override {
+        return &storage_key_;
+    }
+
+    [[nodiscard]] auto compatible_with(
+        const pool_base& other
+    ) const -> bool override {
+        if (storage_key() != other.storage_key()) {
+            return false;
+        }
+        const auto& target = static_cast<const dynamic_pool&>(other);
+        return layout_.size == target.layout_.size && layout_.align == target.layout_.align;
+    }
+
+    [[nodiscard]] auto transfer_supported() const -> bool override {
+        return true;
+    }
+
+    auto prepare_insert(
+        uint32 count, uint32 largest_index
+    ) -> void override {
+        const uint32 capacity = prepare_slots_(count, largest_index);
+        data_.reserve(static_cast<std::size_t>(capacity) * layout_.size);
+    }
+
+    auto move_to(
+        entity e, pool_base& destination
+    ) -> void override {
+        auto& target = static_cast<dynamic_pool&>(destination);
+        std::memcpy(target.emplace(e), get(e), layout_.size);
+        remove(e);
+    }
 
     auto emplace(entity e) -> void* {
         const auto [index, fresh] = reserve_slot_(e);
@@ -225,6 +308,7 @@ public:
     }
 
 private:
+    inline static uint8 storage_key_ = 0;
     component_layout layout_;
     std::vector<std::byte> data_;
 };

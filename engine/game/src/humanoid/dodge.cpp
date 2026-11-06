@@ -118,7 +118,6 @@ auto dodge_system::grant(
     world_->modify(fighter).with<dodge_component>(std::move(dodge));
 }
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 auto dodge_system::change(
     ecs::entity fighter, dodge_kind own
 ) -> void {
@@ -127,7 +126,6 @@ auto dodge_system::change(
     }
 }
 
-// см. docs/architecture/game-combat.md#игра-и-бой
 auto dodge_system::start(
     ecs::entity fighter, dodge_kind kind, const vec3f& facing
 ) -> bool {
@@ -205,7 +203,6 @@ auto dodge_system::move_(
     orders.lift = state.roll_height;
 }
 
-// см. docs/architecture/game-combat.md#слои-бойца
 auto dodge_system::update(
     float32 delta_time
 ) -> void {

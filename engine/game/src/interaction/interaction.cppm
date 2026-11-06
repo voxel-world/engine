@@ -7,7 +7,6 @@ import vw.ecs;
 import vw.world;
 import :input.mapper;
 
-// см. docs/architecture/items.md#сокеты-предметы-и-добыча
 export namespace vw::game {
 
 class interaction_system;

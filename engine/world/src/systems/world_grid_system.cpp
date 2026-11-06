@@ -65,6 +65,7 @@ auto world_grid_system::unbind_fixture_host_(
 auto world_grid_system::set_grid(
     std::unique_ptr<world_grid> grid
 ) -> void {
+    ++context_epoch_;
     clear_grid_transient_state_(columns_);
     columns_.grid     = std::move(grid);
     columns_.reseeded = true;
@@ -111,6 +112,7 @@ auto world_grid_system::get_stats() const -> const world_grid_system_stats& {
 }
 
 auto world_grid_system::shutdown() -> void {
+    ++context_epoch_;
     clear_grid_transient_state_(columns_);
     columns_.grid.reset();
     columns_.loader.reset();

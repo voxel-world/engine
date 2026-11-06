@@ -120,7 +120,6 @@ struct box_slide final {
     bool grounded = false;
 };
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 [[nodiscard]] auto slide_box(
     const voxel_field& voxels, vec3f centre, const vec3f& half, vec3f& velocity
 ) -> box_slide;
@@ -153,7 +152,6 @@ struct ride_probe final {
     bool looks_behind = false;
 };
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 [[nodiscard]] auto walk(
     const voxel_field& voxels,
     const walker_box& shape,

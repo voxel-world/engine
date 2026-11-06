@@ -4,7 +4,6 @@ import std;
 
 import vw.core;
 
-// см. docs/architecture/ui.md#интерфейс-игры
 export namespace vw::ui {
 
 inline constexpr char32_t missing_glyph = U'�';
@@ -66,7 +65,6 @@ struct sheet_cell final {
     int32 advance = 0;
 };
 
-// см. docs/architecture/ui.md#интерфейс-игры
 class glyph_sheet final {
 public:
     static constexpr int32 side   = 1024;

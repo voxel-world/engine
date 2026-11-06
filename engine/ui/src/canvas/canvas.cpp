@@ -71,7 +71,6 @@ auto canvas::stamp(
     );
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto canvas::frame(
     const region& from, const rect& into, color tint
 ) -> void {
@@ -103,7 +102,6 @@ auto canvas::frame(
     }
 }
 
-// см. docs/architecture/ui.md#интерфейс-игры
 auto canvas::bar(
     const region& around, const region& fill, const rect& into, float32 share, color tint
 ) -> void {
@@ -132,7 +130,6 @@ auto canvas::bar(
     frame(body, {inside.low, {inside.low.x + std::min(shown, full), inside.high.y}}, tint);
 }
 
-// см. docs/architecture/ui.md#текст
 auto canvas::measure(
     const font& from, std::string_view line, const text_style& style
 ) const -> vec2f {

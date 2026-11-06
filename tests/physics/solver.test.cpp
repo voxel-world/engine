@@ -76,7 +76,6 @@ struct bench {
 
 }  // namespace
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a dropped box lands on the floor, stays on it and falls asleep", "[physics][solver]") {
     bench b;
     const auto crate = b.drop({8.0F, 60.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
@@ -222,7 +221,6 @@ TEST_CASE("a heavy box on a light one is held up, the light one is not crushed i
     CHECK(b.at(heavy).y == Approx(12.0F).margin(0.8F));
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a box stood on its edge falls over onto a face and lies flat", "[physics][solver]") {
     bench b;
     const float32 tilt = math::radians(30.0F);
@@ -288,7 +286,6 @@ TEST_CASE("a box thrown spinning lands and comes to rest", "[physics][solver]") 
     CHECK(b.at(crate).y > 2.5F);
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a box thrown very fast at a one-voxel wall stops at it", "[physics][solver]") {
     for (const float32 speed : {500.0F, 2000.0F, 6000.0F}) {
         bench b;
@@ -313,7 +310,6 @@ TEST_CASE("a box thrown fast at a resting box pushes it instead of passing throu
     CHECK(b.at(resting).x > 200.5F);
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a box lying awake takes its touches from the last step and stays on the floor", "[physics][solver]") {
     bench b;
     const auto crate = b.drop({8.0F, 4.05F, 8.0F}, {4.0F, 4.0F, 4.0F});
@@ -377,7 +373,6 @@ TEST_CASE("a driven body crossing a box faster than half of it in one step drive
     CHECK(b.bodies.velocity_of(crate).x > 100.0F);
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a thing pressed against a wall by a body walking into it lies still", "[physics][solver]") {
     for (const float32 press : {1.0F, 3.0F}) {
         bench b;
@@ -404,7 +399,6 @@ TEST_CASE("a thing pressed against a wall by a body walking into it lies still",
     }
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("things leaning into a body that stands still fall asleep, and wake when it walks off", "[physics][solver]") {
     for (const auto motion : {physics::body_motion::driven, physics::body_motion::walker}) {
         bench b;
@@ -457,7 +451,6 @@ TEST_CASE("things knocked about in a heap neither leap up nor spin wildly", "[ph
     CHECK(b.steps.report().awake == 0);
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a heap that has settled stops creeping and falls asleep", "[physics][solver]") {
     bench b;
     std::mt19937 dice{9U};
@@ -482,7 +475,6 @@ TEST_CASE("a heap that has settled stops creeping and falls asleep", "[physics][
     CHECK(b.steps.report().awake == 0);
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("things in a row fall asleep away from one that keeps moving, and stay where they lay", "[physics][solver]") {
     bench b;
     std::vector<physics::body_id> row;
@@ -550,7 +542,6 @@ TEST_CASE("a thing riding on a moving one stays awake and rides along", "[physic
     CHECK(b.at(top).y == Approx(12.0F).margin(0.3F));
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a turning driven bar sweeps a lying box along with its tip", "[physics][solver]") {
     bench b;
     const auto crate = b.drop({30.0F, 3.0F, 8.0F}, {3.0F, 3.0F, 3.0F});

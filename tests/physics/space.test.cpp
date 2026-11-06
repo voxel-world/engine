@@ -46,7 +46,6 @@ auto cube(const vec3f& center, float32 half) -> physics::oriented_box {
 
 }  // namespace
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("a body found by overlap once, however many broad cells it spans", "[physics][space]") {
     physics::space bodies;
     const auto wide  = bodies.add({.box = cube({64.0F, 10.0F, 64.0F}, 20.0F), .layer = items, .owner = 7});
@@ -174,7 +173,6 @@ TEST_CASE("a fast thin box does not pass through a one-voxel wall", "[physics][s
     CHECK(hit->cell == vec3i{10, 0, 0});
 }
 
-// см. docs/architecture/physics.md#физика
 TEST_CASE("bodies from a stone to past a chunk are found by overlap, ray and sweep alike", "[physics][space]") {
     physics::space bodies;
     const std::array<float32, 4> halves{4.0F, 60.0F, 512.0F, 1500.0F};

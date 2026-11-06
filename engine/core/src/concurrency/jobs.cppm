@@ -20,7 +20,6 @@ struct job_lane_stats {
     uint32 peak    = 0;
 };
 
-// см. docs/architecture/core-runtime.md#фоновые-задачи
 class job final {
 public:
     job() = default;
@@ -71,7 +70,6 @@ private:
 
 class job_system final {
 public:
-    // см. docs/architecture/core-runtime.md#фоновые-задачи
     static constexpr uint32 worker_ceiling = 32;
 
     explicit job_system(uint32 workers = 0);

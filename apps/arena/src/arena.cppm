@@ -13,7 +13,6 @@ import vw.ui;
 
 export namespace vw::arena {
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 class training_ground final {
 public:
     training_ground(ecs::world& world, vec2i centre);
@@ -63,7 +62,6 @@ auto setup_world_grid(gfx::engine& engine) -> world_setup_result;
 
 export namespace vw::arena {
 
-// см. docs/architecture/game-ai.md#ии-и-арена
 struct debug_key final {
     plat::keyboard::keys key;
     std::string_view name;

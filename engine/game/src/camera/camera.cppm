@@ -16,7 +16,6 @@ struct third_person_camera_params {
     float32 zoom_speed     = 2.0f;
     float32 collision_skin = 0.3f;
 
-    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     float32 pivot_rise             = 0.0f;
     float32 look_up_arm_share      = 0.25f;
     float32 look_up_full_degrees   = 30.0f;
@@ -27,19 +26,16 @@ struct third_person_camera_params {
     float32 height_follow_seconds  = 0.0f;
     float32 height_snap_distance   = 64.0f;
 
-    // см. docs/architecture/game-controls.md#ввод-движение-и-камера
     float32 shoulder_arm_length     = 45.0f;
     float32 shoulder_offset         = 14.0f;
     float32 shoulder_rise           = -6.0f;
     float32 shoulder_follow_seconds = 0.12f;
 };
 
-// см. docs/architecture/game-controls.md#ввод-движение-и-камера
 class third_person_camera_controller {
 public:
     explicit third_person_camera_controller(ecs::world& world, third_person_camera_params params = {});
 
-    // см. docs/architecture/game-controls.md#ввод
     auto update(
         ecs::entity target, float32 look_yaw_degrees, float32 look_pitch_degrees, float32 zoom_delta,
         bool over_shoulder = false, float32 delta_time = 0.0F
