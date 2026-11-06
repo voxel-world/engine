@@ -43,12 +43,15 @@ enum class world_edit_error : uint8 {
     occupied,
     stale,
     model_failure,
+    invalid_cover,
+    no_support,
 };
 
 struct world_edit_result {
-    uint32 voxels = 0;
-    uint32 states = 0;
-    uint32 chunks = 0;
+    uint32 voxels      = 0;
+    uint32 states      = 0;
+    uint32 chunks      = 0;
+    uint32 cover_cells = 0;
 };
 
 class world_edit_transaction {
@@ -64,6 +67,9 @@ public:
         -> std::expected<uint32, world_edit_error>;
     auto set_state(vec3i cell, voxel_state state) -> std::expected<void, world_edit_error>;
     auto carve(vec3i low, vec3i high) -> std::expected<uint32, world_edit_error>;
+    auto set_cover(vec3i occupied_cell, uint8 form) -> std::expected<void, world_edit_error>;
+    auto cover_at(vec3i occupied_cell) -> std::expected<uint8, world_edit_error>;
+    auto read_matter(vec3i cell) -> std::expected<matter, world_edit_error>;
     auto commit() -> std::expected<world_edit_result, world_edit_error>;
     auto abort() -> void;
 

@@ -49,8 +49,11 @@ struct grass_stats {
 class grass_renderer {
 public:
     grass_renderer(
-        vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::RenderPass render_pass,
-        vk::SampleCountFlagBits samples, const lit_pass_layouts& layouts,
+        vulkan_context& context,
+        vk::DescriptorPool descriptor_pool,
+        vk::RenderPass render_pass,
+        vk::SampleCountFlagBits samples,
+        const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage,
         model_occupancy_buffer& model_volumes
     );
@@ -61,9 +64,14 @@ public:
     grass_renderer(grass_renderer&&)                         = delete;
     auto operator=(grass_renderer&&) -> grass_renderer&      = delete;
 
-    auto prepare(ecs::world& world, const camera& camera, const grass_settings& settings,
-                 const wind_settings& wind, float32 wind_time, uint32 frame)
-        -> void;
+    auto prepare(
+        ecs::world& world,
+        const camera& camera,
+        const grass_settings& settings,
+        const wind_settings& wind,
+        float32 wind_time,
+        uint32 frame
+    ) -> void;
     auto draw(vk::CommandBuffer cmd, uint32 frame, const lit_pass_sets& sets) -> void;
 
     [[nodiscard]] auto get_stats() const -> const grass_stats& {
@@ -78,7 +86,8 @@ private:
     };
 
     struct chunk_grass {
-        uint64 revision = 0;
+        uint64 revision      = 0;
+        uint64 look_revision = 0;
         std::vector<std::pair<uint16, grass_instance>> instances;
         uint64 seen = 0;
     };
@@ -95,11 +104,16 @@ private:
     };
 
     auto create_pipeline_(
-        vk::RenderPass render_pass, vk::SampleCountFlagBits samples,
-        const lit_pass_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
+        vk::RenderPass render_pass,
+        vk::SampleCountFlagBits samples,
+        const lit_pass_layouts& layouts,
+        const vk::PipelineShaderStageCreateInfo& fragment_stage
     ) -> void;
     auto refresh_chunk_(
-        ecs::world& world, const ecs::world_grid& grid, vec3i coord, const ecs::chunk& c,
+        ecs::world& world,
+        const ecs::world_grid& grid,
+        vec3i coord,
+        const ecs::chunk& c,
         chunk_grass& entry
     ) -> bool;
     [[nodiscard]] auto mesh_for_(ecs::world& world, uint8 form, voxel look)

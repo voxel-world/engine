@@ -89,6 +89,14 @@ auto placement_index::set_cover(
     return true;
 }
 
+auto placement_index::touch_cover_look(
+    vec3i support_chunk
+) -> void {
+    if (auto* stored = cover_chunks_.find(support_chunk)) {
+        (*stored)->look_revision = next_cover_revision();
+    }
+}
+
 auto placement_index::replace_cover(
     vec3i support_chunk, std::span<const cover_entry> entries
 ) -> std::expected<bool, placement_error> {

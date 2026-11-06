@@ -377,7 +377,8 @@ auto grass_renderer::refresh_chunk_(
     std::ranges::sort(fresh_instances_, {}, &std::pair<uint16, grass_instance>::first);
     entry.instances.assign(fresh_instances_.begin(), fresh_instances_.end());
 
-    entry.revision = cover.revision();
+    entry.revision      = cover.revision();
+    entry.look_revision = cover.look_revision();
     return true;
 }
 
@@ -444,8 +445,9 @@ auto grass_renderer::prepare(
 
                 auto& entry      = chunks_[coord];
                 const bool built = entry.seen != 0;
-                const bool stale = !built || entry.revision != cover.revision();
-                bool refreshed   = false;
+                const bool stale = !built || entry.revision != cover.revision() ||
+                    entry.look_revision != cover.look_revision();
+                bool refreshed = false;
                 if (stale && refreshes < refreshes_per_frame && !refresh_slice.exhausted()) {
                     refreshed = refresh_chunk_(world, *grid, coord, *c, entry);
                     ++refreshes;

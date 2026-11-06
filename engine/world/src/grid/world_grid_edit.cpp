@@ -102,6 +102,27 @@ struct world_edit_storage {
         bool filled = false;
     };
 
+    struct cover_edit {
+        vec3i cell;
+        uint8 before        = 0;
+        uint8 value         = 0;
+        bool explicit_value = false;
+        bool support_later  = false;
+    };
+
+    struct cover_change {
+        vec3i chunk;
+        uint32 key;
+        uint8 value;
+    };
+
+    struct cover_batch {
+        vec3i coord;
+        uint32 first = 0;
+        uint32 count = 0;
+        std::vector<cover_entry> entries;
+    };
+
     explicit world_edit_storage(
         world_grid& grid
     )
@@ -111,6 +132,9 @@ struct world_edit_storage {
         for (const auto& edit : chunks_) {
             indices_.erase(edit.coord);
         }
+        for (const auto& edit : cover_edits_) {
+            cover_indices_.erase(edit.cell);
+        }
         sessions_.clear();
         committing_.clear();
         chunks_.clear();
@@ -118,6 +142,15 @@ struct world_edit_storage {
         actual_.clear();
         geometry_.clear();
         carved_.clear();
+        cover_edits_.clear();
+        cover_changes_.clear();
+        cover_look_dirty_.clear();
+        for (uint32 index = 0; index < cover_batch_count_; ++index) {
+            cover_batches_[index].entries.clear();
+        }
+        cover_batch_count_ = 0;
+        cover_merge_.clear();
+        cover_revision_.reset();
         error_.reset();
         cell_event_.reset();
         cached_ = no_edit;
@@ -130,6 +163,9 @@ struct world_edit_storage {
             return std::unexpected(*error_);
         }
         if (grid_->topology_revision() != topology_ || grid_->occupancy_serial() != occupancy_) {
+            return fail(world_edit_error::stale);
+        }
+        if (cover_revision_ && grid_->placements_.cover_revision() != *cover_revision_) {
             return fail(world_edit_error::stale);
         }
         return {};
@@ -234,6 +270,119 @@ struct world_edit_storage {
         return owner.is_valid() && !std::ranges::contains(carved_, owner);
     }
 
+    auto matter_at(
+        vec3i cell, bool original = false
+    ) -> matter {
+        const vec3i coord = chunk_of(cell);
+        const auto index  = index_of(coord);
+        const auto view   = original && index != no_edit ? chunks_[index].before : source(coord);
+        return view.valid() ? view.get_matter(local_of(cell)) : matter{};
+    }
+
+    auto read_matter(
+        vec3i cell
+    ) -> std::expected<matter, world_edit_error> {
+        if (const auto status = ready(); !status) {
+            return std::unexpected(status.error());
+        }
+        if (!context_.has_column({cell.x >> 6, cell.z >> 6})) {
+            static_cast<void>(fail(world_edit_error::unknown_column));
+            return std::unexpected(*error_);
+        }
+        return matter_at(cell);
+    }
+
+    auto cover_edit_at(
+        vec3i cell
+    ) -> cover_edit& {
+        if (const auto* index = cover_indices_.find(cell)) {
+            return cover_edits_[*index];
+        }
+        const uint8 before = grid_->cover_at(cell);
+        const auto index   = static_cast<uint32>(cover_edits_.size());
+        cover_edits_.push_back({.cell = cell, .before = before, .value = before});
+        *cover_indices_.try_emplace(cell).first = index;
+        return cover_edits_.back();
+    }
+
+    auto cover_value(
+        const cover_edit& edit
+    ) -> uint8 {
+        if (edit.value == 0 || edit.cell.y == std::numeric_limits<int32>::min()) {
+            return 0;
+        }
+        const vec3i support = edit.cell - vec3i{0, 1, 0};
+        if (!matter_at(edit.cell).is_empty() || matter_at(support).is_empty() ||
+            occupied(edit.cell)) {
+            return 0;
+        }
+        const bool support_changed = matter_at(support) != matter_at(support, true);
+        if (support_changed && (!edit.explicit_value || edit.support_later)) {
+            return 0;
+        }
+        return edit.value;
+    }
+
+    auto cover_at(
+        vec3i cell
+    ) -> std::expected<uint8, world_edit_error> {
+        if (const auto status = read_matter(cell); !status) {
+            return std::unexpected(status.error());
+        }
+        if (!cover_revision_) {
+            cover_revision_ = grid_->placements_.cover_revision();
+        }
+        if (const auto* index = cover_indices_.find(cell)) {
+            return cover_value(cover_edits_[*index]);
+        }
+        return cover_value({.cell = cell, .value = grid_->cover_at(cell)});
+    }
+
+    auto set_cover(
+        vec3i cell, uint8 form
+    ) -> std::expected<void, world_edit_error> {
+        if (const auto status = ready(); !status) {
+            return status;
+        }
+        if (form > cover_form_count) {
+            return fail(world_edit_error::invalid_cover);
+        }
+        const auto terrain = read_matter(cell);
+        if (!terrain) {
+            return std::unexpected(terrain.error());
+        }
+        if (form != 0) {
+            if (!terrain->is_empty() || occupied(cell)) {
+                return fail(world_edit_error::occupied);
+            }
+            if (cell.y == std::numeric_limits<int32>::min() ||
+                matter_at(cell - vec3i{0, 1, 0}).is_empty()) {
+                return fail(world_edit_error::no_support);
+            }
+        }
+        if (!cover_revision_) {
+            cover_revision_ = grid_->placements_.cover_revision();
+        }
+        auto& edit          = cover_edit_at(cell);
+        edit.value          = form;
+        edit.explicit_value = true;
+        edit.support_later  = false;
+        return {};
+    }
+
+    auto note_cover_terrain(
+        vec3i cell
+    ) -> void {
+        if (cover_edits_.empty()) {
+            return;
+        }
+        if (cell.y < std::numeric_limits<int32>::max()) {
+            if (const auto* index = cover_indices_.find(cell + vec3i{0, 1, 0})) {
+                cover_edits_[*index].support_later = true;
+            }
+        }
+    }
+
     auto set(
         vec3i cell, matter value
     ) -> std::expected<void, world_edit_error> {
@@ -267,6 +416,7 @@ struct world_edit_storage {
             return fail(model_failure(edited.error()));
         }
         dirty_.push_back(cell_key(*index, local));
+        note_cover_terrain(cell);
         return {};
     }
 
@@ -375,6 +525,7 @@ struct world_edit_storage {
                                     return std::unexpected(*error_);
                                 }
                                 dirty_.push_back(cell_key(index, local));
+                                note_cover_terrain(cell);
                                 ++written;
                             }
                         }
@@ -391,6 +542,125 @@ struct world_edit_storage {
         return chunks_[index].builder.valid() ?
             chunks_[index].builder.set_voxel(local, value) :
             sessions_[index].set_voxel(local, value);
+    }
+
+    auto prepare_cover() -> uint32 {
+        const auto include = [&](vec3i cell) {
+            if (grid_->cover_at(cell) != 0 ||
+                (!cover_edits_.empty() && cover_indices_.contains(cell))) {
+                static_cast<void>(cover_edit_at(cell));
+            }
+        };
+        for (const auto& change : actual_) {
+            if (change.filled) {
+                include(change.cell);
+            }
+            if (change.cell.y < std::numeric_limits<int32>::max()) {
+                include(change.cell + vec3i{0, 1, 0});
+            }
+        }
+        const auto key_of = [](vec3i support) -> uint32 {
+            return (static_cast<uint32>(support.x & 63) << 8) |
+                (static_cast<uint32>(support.y & 63) << 16) |
+                (static_cast<uint32>(support.z & 63) << 24);
+        };
+        for (const auto& edit : cover_edits_) {
+            const uint8 value = cover_value(edit);
+            if (value != edit.before) {
+                const vec3i support = edit.cell - vec3i{0, 1, 0};
+                cover_changes_.push_back(
+                    {.chunk = chunk_of(support), .key = key_of(support), .value = value}
+                );
+            } else if (value != 0) {
+                const vec3i support = edit.cell - vec3i{0, 1, 0};
+                if (matter_at(support) != matter_at(support, true)) {
+                    cover_look_dirty_.push_back(chunk_of(support));
+                }
+            }
+        }
+        std::ranges::sort(cover_look_dirty_, [](vec3i a, vec3i b) {
+            return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z);
+        });
+        const auto duplicate_looks = std::ranges::unique(cover_look_dirty_);
+        cover_look_dirty_.erase(duplicate_looks.begin(), duplicate_looks.end());
+        std::ranges::sort(cover_changes_, [](const cover_change& a, const cover_change& b) {
+            return std::tie(a.chunk.x, a.chunk.y, a.chunk.z, a.key) <
+                std::tie(b.chunk.x, b.chunk.y, b.chunk.z, b.key);
+        });
+        std::size_t first = 0;
+        while (first < cover_changes_.size()) {
+            const vec3i coord = cover_changes_[first].chunk;
+            std::size_t last  = first + 1;
+            while (last < cover_changes_.size() && cover_changes_[last].chunk == coord) {
+                ++last;
+            }
+            if (cover_batch_count_ == cover_batches_.size()) {
+                cover_batches_.emplace_back();
+            }
+            auto& batch = cover_batches_[cover_batch_count_++];
+            batch.coord = coord;
+            batch.first = static_cast<uint32>(first);
+            batch.count = static_cast<uint32>(last - first);
+            if (batch.count == 1) {
+                first = last;
+                continue;
+            }
+            cover_merge_.clear();
+            const auto current = grid_->read_cover(coord);
+            cover_merge_.reserve(current.size());
+            current.for_each([&](const cover_entry& entry) { cover_merge_.push_back(entry); });
+            batch.entries.reserve(current.size() + last - first);
+            std::size_t old = 0;
+            for (std::size_t index = first; index < last; ++index) {
+                const auto& change = cover_changes_[index];
+                while (old < cover_merge_.size() &&
+                       key_of(cover_merge_[old].support) < change.key) {
+                    batch.entries.push_back(cover_merge_[old++]);
+                }
+                if (old < cover_merge_.size() && key_of(cover_merge_[old].support) == change.key) {
+                    ++old;
+                }
+                if (change.value != 0) {
+                    batch.entries.push_back(
+                        {.support =
+                             {static_cast<int32>((change.key >> 8) & 255U),
+                              static_cast<int32>((change.key >> 16) & 255U),
+                              static_cast<int32>((change.key >> 24) & 255U)},
+                         .form = change.value}
+                    );
+                }
+            }
+            batch.entries.insert(
+                batch.entries.end(), cover_merge_.begin() + old, cover_merge_.end()
+            );
+            first = last;
+        }
+        return static_cast<uint32>(cover_changes_.size());
+    }
+
+    auto publish_cover() -> void {
+        for (uint32 index = 0; index < cover_batch_count_; ++index) {
+            const auto& batch = cover_batches_[index];
+            if (batch.count == 1) {
+                const auto& change  = cover_changes_[batch.first];
+                const vec3i support = batch.coord * chunk::size +
+                    vec3i{
+                        static_cast<int32>((change.key >> 8) & 255U),
+                        static_cast<int32>((change.key >> 16) & 255U),
+                        static_cast<int32>((change.key >> 24) & 255U)
+                    };
+                if (!grid_->placements_.set_cover(support + vec3i{0, 1, 0}, change.value)) {
+                    std::terminate();
+                }
+                continue;
+            }
+            if (!grid_->placements_.replace_cover(batch.coord, batch.entries)) {
+                std::terminate();
+            }
+        }
+        for (const vec3i coord : cover_look_dirty_) {
+            grid_->placements_.touch_cover_look(coord);
+        }
     }
 
     auto prepare() -> std::expected<world_edit_result, world_edit_error> {
@@ -451,6 +721,7 @@ struct world_edit_storage {
             result.voxels += geometry ? 1U : 0U;
             result.states += state ? 1U : 0U;
         }
+        result.cover_cells = prepare_cover();
         for (uint32 index = 0; index < chunks_.size(); ++index) {
             auto& edit = chunks_[index];
             if (edit.geometry || edit.state) {
@@ -608,6 +879,14 @@ struct world_edit_storage {
     std::vector<cell_edit> actual_;
     std::vector<vec3i> geometry_;
     std::vector<entity> carved_;
+    std::optional<uint64> cover_revision_;
+    coord_map<vec3i, uint32> cover_indices_;
+    std::vector<cover_edit> cover_edits_;
+    std::vector<cover_change> cover_changes_;
+    std::vector<vec3i> cover_look_dirty_;
+    std::vector<cover_batch> cover_batches_;
+    uint32 cover_batch_count_ = 0;
+    std::vector<cover_entry> cover_merge_;
 };
 
 world_grid::world_grid(
@@ -712,6 +991,30 @@ auto world_edit_transaction::carve(
     return result;
 }
 
+auto world_edit_transaction::set_cover(
+    vec3i occupied_cell, uint8 form
+) -> std::expected<void, world_edit_error> {
+    return grid_ != nullptr ?
+        grid_->edit_storage_->set_cover(occupied_cell, form) :
+        std::unexpected(world_edit_error::closed);
+}
+
+auto world_edit_transaction::cover_at(
+    vec3i occupied_cell
+) -> std::expected<uint8, world_edit_error> {
+    return grid_ != nullptr ?
+        grid_->edit_storage_->cover_at(occupied_cell) :
+        std::unexpected(world_edit_error::closed);
+}
+
+auto world_edit_transaction::read_matter(
+    vec3i cell
+) -> std::expected<matter, world_edit_error> {
+    return grid_ != nullptr ?
+        grid_->edit_storage_->read_matter(cell) :
+        std::unexpected(world_edit_error::closed);
+}
+
 auto world_edit_transaction::abort() -> void {
     if (grid_ != nullptr) {
         grid_->edit_storage_->reset();
@@ -743,14 +1046,7 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
             edit.target->refresh_fill();
         }
     }
-    for (const auto& change : storage.actual_) {
-        if (change.filled) {
-            grid_->clear_cover_at_(change.cell);
-        }
-        if (change.cell.y < std::numeric_limits<int32>::max()) {
-            grid_->clear_cover_at_(change.cell + vec3i{0, 1, 0});
-        }
-    }
+    storage.publish_cover();
     std::ranges::sort(storage.carved_, [](entity first, entity second) { return first < second; });
     const auto unique = std::ranges::unique(storage.carved_);
     storage.carved_.erase(unique.begin(), unique.end());

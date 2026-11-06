@@ -137,6 +137,7 @@ struct materialization_report {
     uint32 notifications      = 0;
     uint32 edit_notifications = 0;
     uint8 kinds               = 0;
+    uint8 cover_form          = 0;
     std::array<vec3i, 2> cells{{{2, 65, 3}, {66, 65, 3}}};
 };
 
@@ -200,6 +201,9 @@ public:
             report_->coherent &= root.has_value() &&
                 !held->get_matter({cell.x & 63, cell.y & 63, cell.z & 63}).is_empty() &&
                 registry.get<model_component>(ent).reference() == held->get_model().reference();
+            if (report_->cover_form != 0) {
+                report_->coherent &= grid_->cover_at(cell + vec3i{0, 1, 0}) == report_->cover_form;
+            }
         }
     }
 
@@ -280,9 +284,10 @@ TEST_CASE(
 ) {
     transaction_world stand;
     REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
-    const uint64 revision = stand.revision({0, 0, 0});
-    const uint64 serial   = stand.grid.occupancy_serial();
-    auto edit             = stand.grid.begin_edit();
+    const uint64 revision    = stand.revision({0, 0, 0});
+    const uint64 serial      = stand.grid.occupancy_serial();
+    const auto look_revision = stand.grid.read_cover({0, 0, 0}).look_revision();
+    auto edit                = stand.grid.begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->set_voxel({3, 1, 3}, voxels::gray[8]));
     REQUIRE(edit->fill_voxels({3, 1, 3}, {3, 1, 3}, voxels::green[4], true) == 0);
@@ -295,6 +300,7 @@ TEST_CASE(
     CHECK(result->chunks == 0);
     CHECK(stand.revision({0, 0, 0}) == revision);
     CHECK(stand.grid.occupancy_serial() == serial);
+    CHECK(stand.grid.read_cover({0, 0, 0}).look_revision() == look_revision);
     REQUIRE(stand.grid.cell_at({3, 1, 3}));
     CHECK(stand.grid.cell_at({3, 1, 3})->kind == occupant_kind::grass);
 }
@@ -772,4 +778,542 @@ TEST_CASE(
     grid.unload_column({-1, -1});
     CHECK(grid.chunk_count() == 0);
     CHECK(w.system<model_system>().store().metrics().live_roots == 0);
+}
+
+TEST_CASE(
+    "mixed world edits publish cover above new boundary terrain without occupied chunks",
+    "[world][transaction][cover]"
+) {
+    world w;
+    world_grid grid{w, 8};
+    grid.register_column({0, 0}, {});
+    grid.register_column({-1, -1}, {});
+    const auto topology = grid.topology_revision();
+    const auto serial   = grid.occupancy_serial();
+    const std::array<vec3i, 2> supports{{{3, 127, 3}, {-1, -1, -1}}};
+    auto edit = grid.begin_edit();
+    REQUIRE(edit);
+    for (const auto support : supports) {
+        REQUIRE(edit->read_matter(support));
+        CHECK(edit->read_matter(support)->is_empty());
+        REQUIRE(edit->set_voxel(support, voxels::gray[8]));
+        CHECK(edit->read_matter(support) == matter{voxels::gray[8]});
+        REQUIRE(edit->set_cover(support + vec3i{0, 1, 0}, 3));
+        CHECK(edit->cover_at(support + vec3i{0, 1, 0}) == 3);
+        CHECK(grid.cover_at(support + vec3i{0, 1, 0}) == 0);
+    }
+    CHECK(grid.chunk_count() == 0);
+    CHECK(grid.occupancy_serial() == serial);
+    const auto result = edit->commit();
+    REQUIRE(result);
+    CHECK(result->voxels == 2);
+    CHECK(result->chunks == 2);
+    CHECK(result->cover_cells == 2);
+    CHECK(grid.topology_revision() == topology + 1);
+    CHECK(grid.find_chunk({0, 2, 0}) == nullptr);
+    CHECK(grid.find_chunk({-1, 0, -1}) == nullptr);
+    const grid_voxels physics{grid};
+    for (const auto support : supports) {
+        const vec3i occupied = support + vec3i{0, 1, 0};
+        CHECK(grid.cover_at(occupied) == 3);
+        REQUIRE(grid.cell_at(occupied));
+        CHECK(grid.cell_at(occupied)->kind == occupant_kind::grass);
+        CHECK(physics.solid_at(support));
+        CHECK_FALSE(physics.solid_at(occupied));
+        const auto* held = grid.find_chunk({support.x >> 6, support.y >> 6, support.z >> 6});
+        REQUIRE(held != nullptr);
+        CHECK(held->get_volume()->cover_payload().empty());
+    }
+}
+
+TEST_CASE(
+    "mixed world edits abort both new terrain and private cover writes",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    const auto cover_revision   = stand.grid.read_cover({0, 0, 0}).revision();
+    const auto terrain_revision = stand.revision({0, 0, 0});
+    const auto topology         = stand.grid.topology_revision();
+    const auto serial           = stand.grid.occupancy_serial();
+    const auto roots            = stand.w.system<model_system>().store().metrics().live_roots;
+    {
+        auto edit = stand.grid.begin_edit();
+        REQUIRE(edit);
+        REQUIRE(edit->set_cover({3, 1, 3}, 2));
+        REQUIRE(edit->set_voxel({4, 65, 3}, voxels::gray[8]));
+        REQUIRE(edit->set_cover({4, 66, 3}, 3));
+        CHECK(edit->cover_at({3, 1, 3}) == 2);
+        CHECK(edit->cover_at({4, 66, 3}) == 3);
+        CHECK(stand.grid.cover_at({3, 1, 3}) == 1);
+        CHECK(stand.grid.cover_at({4, 66, 3}) == 0);
+    }
+    CHECK(stand.grid.cover_at({3, 1, 3}) == 1);
+    CHECK(stand.grid.cover_at({4, 66, 3}) == 0);
+    CHECK(stand.grid.read_cover({0, 0, 0}).revision() == cover_revision);
+    CHECK(stand.revision({0, 0, 0}) == terrain_revision);
+    CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
+    CHECK(stand.grid.topology_revision() == topology);
+    CHECK(stand.grid.occupancy_serial() == serial);
+    CHECK(stand.w.system<model_system>().store().metrics().live_roots == roots);
+    CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
+}
+
+TEST_CASE(
+    "invalid cover poisons a mixed world edit without publishing accepted writes",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    const auto revision = stand.grid.read_cover({0, 0, 0}).revision();
+    const auto serial   = stand.grid.occupancy_serial();
+    auto edit           = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_cover({3, 1, 3}, 2));
+    REQUIRE(edit->set_voxel({4, 65, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_cover({4, 66, 3}, 255).error() == world_edit_error::invalid_cover);
+    CHECK(edit->set_cover({3, 1, 3}, 3).error() == world_edit_error::invalid_cover);
+    CHECK(edit->commit().error() == world_edit_error::invalid_cover);
+    CHECK(stand.grid.cover_at({3, 1, 3}) == 1);
+    CHECK(stand.grid.read_cover({0, 0, 0}).revision() == revision);
+    CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
+    CHECK(stand.grid.occupancy_serial() == serial);
+}
+
+TEST_CASE(
+    "mixed cover reads detect external changes even without occupancy events",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    const auto serial = stand.grid.occupancy_serial();
+    auto edit         = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->cover_at({3, 1, 3}) == 1);
+    REQUIRE(edit->set_voxel({4, 65, 3}, voxels::gray[8]));
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 2));
+    CHECK(stand.grid.occupancy_serial() == serial);
+    CHECK(edit->commit().error() == world_edit_error::stale);
+    CHECK(stand.grid.cover_at({3, 1, 3}) == 2);
+    CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
+    CHECK(stand.grid.occupancy_serial() == serial);
+}
+
+TEST_CASE(
+    "cover reads detect erase and reinsert of an otherwise identical support chunk",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    const auto revision = stand.grid.read_cover({0, 0, 0}).revision();
+    auto edit           = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->cover_at({3, 1, 3}) == 1);
+    stand.grid.clear_cell({3, 1, 3});
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    CHECK(stand.grid.read_cover({0, 0, 0}).revision() != revision);
+    CHECK(edit->commit().error() == world_edit_error::stale);
+    CHECK(stand.grid.cover_at({3, 1, 3}) == 1);
+}
+
+TEST_CASE(
+    "cover transaction net noops retain flora and terrain revisions", "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    const auto cover_revision   = stand.grid.read_cover({0, 0, 0}).revision();
+    const auto look_revision    = stand.grid.read_cover({0, 0, 0}).look_revision();
+    const auto terrain_revision = stand.revision({0, 0, 0});
+    const auto serial           = stand.grid.occupancy_serial();
+    auto edit                   = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_cover({3, 1, 3}, 2));
+    REQUIRE(edit->set_cover({3, 1, 3}, 0));
+    REQUIRE(edit->set_cover({3, 1, 3}, 1));
+    REQUIRE(edit->set_cover({4, 1, 3}, 0));
+    CHECK(edit->cover_at({3, 1, 3}) == 1);
+    const auto result = edit->commit();
+    REQUIRE(result);
+    CHECK(result->cover_cells == 0);
+    CHECK(result->voxels == 0);
+    CHECK(result->chunks == 0);
+    CHECK(stand.grid.read_cover({0, 0, 0}).revision() == cover_revision);
+    CHECK(stand.grid.read_cover({0, 0, 0}).look_revision() == look_revision);
+    CHECK(stand.revision({0, 0, 0}) == terrain_revision);
+    CHECK(stand.grid.occupancy_serial() == serial);
+}
+
+TEST_CASE(
+    "cover-only transactions publish final changed cells without terrain work",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    REQUIRE(stand.grid.plant_cover({4, 1, 3}, 1));
+    const auto terrain_revision = stand.revision({0, 0, 0});
+    const auto cover_revision   = stand.grid.read_cover({0, 0, 0}).revision();
+    const auto serial           = stand.grid.occupancy_serial();
+    auto edit                   = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_cover({3, 1, 3}, 2));
+    REQUIRE(edit->set_cover({4, 1, 3}, 0));
+    REQUIRE(edit->set_cover({5, 1, 3}, 3));
+    const auto result = edit->commit();
+    REQUIRE(result);
+    CHECK(result->cover_cells == 3);
+    CHECK(result->voxels == 0);
+    CHECK(result->states == 0);
+    CHECK(result->chunks == 0);
+    CHECK(stand.grid.cover_at({3, 1, 3}) == 2);
+    CHECK(stand.grid.cover_at({4, 1, 3}) == 0);
+    CHECK(stand.grid.cover_at({5, 1, 3}) == 3);
+    CHECK(stand.grid.read_cover({0, 0, 0}).revision() != cover_revision);
+    CHECK(stand.revision({0, 0, 0}) == terrain_revision);
+    CHECK(stand.grid.occupancy_serial() == serial);
+    CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
+}
+
+TEST_CASE(
+    "mixed terrain changes and net noops preserve the final cover contract",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    REQUIRE(stand.grid.plant_cover({4, 1, 3}, 1));
+    REQUIRE(stand.grid.plant_cover({5, 1, 3}, 1));
+    auto edit = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::air));
+    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::brown[4]));
+    REQUIRE(edit->set_voxel({4, 0, 3}, voxels::air));
+    REQUIRE(edit->set_voxel({5, 0, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_cover({5, 1, 3}, 2));
+    const auto result = edit->commit();
+    REQUIRE(result);
+    CHECK(result->cover_cells == 2);
+    CHECK(result->voxels == 2);
+    CHECK(stand.grid.cover_at({3, 1, 3}) == 1);
+    CHECK(stand.grid.cover_at({4, 1, 3}) == 0);
+    CHECK(stand.grid.cover_at({5, 1, 3}) == 2);
+}
+
+TEST_CASE(
+    "mixed cover writes respect fixture reservations and explicit carve removal",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    const entity fixture = stand.fixture({3, 1, 3});
+    const auto bodies    = stand.w.system<physics_system>().space().body_count();
+    auto failed          = stand.grid.begin_edit();
+    REQUIRE(failed);
+    REQUIRE(failed->set_cover({4, 1, 3}, 1));
+    REQUIRE(failed->set_cover({3, 1, 3}, 1).error() == world_edit_error::occupied);
+    CHECK(failed->commit().error() == world_edit_error::occupied);
+    CHECK(stand.grid.cover_at({4, 1, 3}) == 0);
+    CHECK(stand.grid.fixture_at({3, 1, 3}) == fixture);
+    CHECK(stand.w.system<physics_system>().space().body_count() == bodies);
+    auto edit = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->carve({3, 1, 3}, {3, 1, 3}) == 0);
+    REQUIRE(edit->set_cover({3, 1, 3}, 2));
+    REQUIRE(edit->cover_at({3, 1, 3}) == 2);
+    const auto result = edit->commit();
+    REQUIRE(result);
+    CHECK(result->cover_cells == 1);
+    CHECK(stand.grid.cover_at({3, 1, 3}) == 2);
+    CHECK_FALSE(stand.grid.fixture_at({3, 1, 3}).is_valid());
+    CHECK(stand.w.system<physics_system>().space().body_count() == bodies - 1);
+    CHECK(std::ranges::contains(stand.grid.take_broken_fixtures(), fixture));
+}
+
+TEST_CASE(
+    "mixed cover gateways reject unknown unsupported occupied and minimum cells",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    SECTION("unknown column") {
+        auto edit = stand.grid.begin_edit();
+        REQUIRE(edit);
+        CHECK(edit->set_cover({128, 1, 3}, 1).error() == world_edit_error::unknown_column);
+        CHECK(edit->commit().error() == world_edit_error::unknown_column);
+    }
+    SECTION("missing support") {
+        auto edit = stand.grid.begin_edit();
+        REQUIRE(edit);
+        CHECK(edit->set_cover({3, 2, 3}, 1).error() == world_edit_error::no_support);
+        CHECK(edit->commit().error() == world_edit_error::no_support);
+    }
+    SECTION("occupied terrain") {
+        auto edit = stand.grid.begin_edit();
+        REQUIRE(edit);
+        CHECK(edit->set_cover({3, 0, 3}, 1).error() == world_edit_error::occupied);
+        CHECK(edit->commit().error() == world_edit_error::occupied);
+    }
+    SECTION("lowest cell has no support") {
+        auto edit = stand.grid.begin_edit();
+        REQUIRE(edit);
+        CHECK(
+            edit->set_cover({3, std::numeric_limits<int32>::min(), 3}, 1).error() ==
+            world_edit_error::no_support
+        );
+        CHECK(edit->commit().error() == world_edit_error::no_support);
+    }
+    SECTION("closed handle") {
+        world_edit_transaction edit;
+        CHECK(edit.set_cover({}, 1).error() == world_edit_error::closed);
+        CHECK(edit.cover_at({}).error() == world_edit_error::closed);
+        CHECK(edit.read_matter({}).error() == world_edit_error::closed);
+    }
+}
+
+TEST_CASE(
+    "materialization callbacks observe final cover with every new terrain root",
+    "[world][transaction][cover]"
+) {
+    world w;
+    world_grid grid{w, 8};
+    materialization_report report;
+    report.cover_form = 2;
+    w.add_system<materialization_observer>(tick_stage::react, grid, report);
+    grid.register_column({0, 0}, {});
+    grid.register_column({1, 0}, {});
+    w.watch_edits<model_component>(
+        {.owner = &w.system<materialization_observer>(), .invoke = +[](void* observer, entity ent) {
+             static_cast<materialization_observer*>(observer)->observe_edit(ent);
+         }}
+    );
+    report.active = true;
+    auto edit     = grid.begin_edit();
+    REQUIRE(edit);
+    for (const auto cell : report.cells) {
+        REQUIRE(edit->set_voxel(cell, voxels::gray[8]));
+        REQUIRE(edit->set_cover(cell + vec3i{0, 1, 0}, report.cover_form));
+    }
+    REQUIRE(edit->commit());
+    CHECK(report.notifications == 6);
+    CHECK(report.edit_notifications > 0);
+    CHECK(report.kinds == 7);
+    CHECK(report.coherent);
+    report.active = false;
+}
+
+TEST_CASE(
+    "absent cover dependencies detect an external plant erase ABA", "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    const auto serial = stand.grid.occupancy_serial();
+    REQUIRE(stand.grid.read_cover({0, 0, 0}).empty());
+    auto edit = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->cover_at({3, 1, 3}) == 0);
+    REQUIRE(edit->set_voxel({4, 65, 3}, voxels::gray[8]));
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    stand.grid.clear_cell({3, 1, 3});
+    REQUIRE(stand.grid.read_cover({0, 0, 0}).empty());
+    CHECK(stand.grid.occupancy_serial() == serial);
+    CHECK(edit->commit().error() == world_edit_error::stale);
+    CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
+    CHECK(stand.grid.cover_at({3, 1, 3}) == 0);
+}
+
+TEST_CASE(
+    "restored support does not invalidate an explicit cover change", "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    const auto terrain_revision = stand.revision({0, 0, 0});
+    const auto look_revision    = stand.grid.read_cover({0, 0, 0}).look_revision();
+    const auto serial           = stand.grid.occupancy_serial();
+    auto edit                   = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_cover({3, 1, 3}, 2));
+    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::brown[4]));
+    CHECK(edit->cover_at({3, 1, 3}) == 2);
+    const auto result = edit->commit();
+    REQUIRE(result);
+    CHECK(result->voxels == 0);
+    CHECK(result->chunks == 0);
+    CHECK(result->cover_cells == 1);
+    CHECK(stand.grid.cover_at({3, 1, 3}) == 2);
+    CHECK(stand.grid.read_cover({0, 0, 0}).look_revision() == look_revision);
+    CHECK(stand.revision({0, 0, 0}) == terrain_revision);
+    CHECK(stand.grid.occupancy_serial() == serial);
+}
+
+TEST_CASE(
+    "large mixed cover batches merge support chunks without duplicate entries",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    const auto form_at = [](int32 x, int32 z) -> uint8 {
+        return static_cast<uint8>(1 + ((x + z) % 3));
+    };
+    auto plant = stand.grid.begin_edit();
+    REQUIRE(plant);
+    for (int32 z = 0; z < 32; ++z) {
+        for (int32 x = 0; x < 128; ++x) {
+            REQUIRE(plant->set_cover({x, 1, z}, form_at(x, z)));
+        }
+    }
+    const auto planted = plant->commit();
+    REQUIRE(planted);
+    CHECK(planted->cover_cells == 4096);
+    CHECK(planted->chunks == 0);
+    CHECK(stand.grid.read_cover({0, 0, 0}).size() == 2048);
+    CHECK(stand.grid.read_cover({1, 0, 0}).size() == 2048);
+    const std::array<uint64, 2> revisions{
+        stand.grid.read_cover({0, 0, 0}).revision(), stand.grid.read_cover({1, 0, 0}).revision()
+    };
+    auto unchanged = stand.grid.begin_edit();
+    REQUIRE(unchanged);
+    for (int32 z = 0; z < 32; ++z) {
+        for (int32 x = 0; x < 128; ++x) {
+            REQUIRE(unchanged->set_cover({x, 1, z}, form_at(x, z)));
+            CHECK(unchanged->cover_at({x, 1, z}) == form_at(x, z));
+        }
+    }
+    REQUIRE(unchanged->commit()->cover_cells == 0);
+    CHECK(stand.grid.read_cover({0, 0, 0}).revision() == revisions[0]);
+    CHECK(stand.grid.read_cover({1, 0, 0}).revision() == revisions[1]);
+    auto replace = stand.grid.begin_edit();
+    REQUIRE(replace);
+    REQUIRE(replace->set_voxel({0, 0, 0}, voxels::gray[8]));
+    REQUIRE(replace->set_voxel({1, 1, 0}, voxels::gray[8]));
+    const auto replaced = replace->commit();
+    REQUIRE(replaced);
+    CHECK(replaced->cover_cells == 2);
+    CHECK(replaced->voxels == 2);
+    CHECK(stand.grid.read_cover({0, 0, 0}).size() == 2046);
+    CHECK(stand.grid.read_cover({1, 0, 0}).size() == 2048);
+    CHECK(stand.grid.read_cover({1, 0, 0}).revision() == revisions[1]);
+    for (int32 z = 0; z < 32; ++z) {
+        for (int32 x = 0; x < 128; ++x) {
+            CHECK(stand.grid.cover_at({x, 1, z}) == ((z == 0 && x < 2) ? 0 : form_at(x, z)));
+        }
+    }
+}
+
+TEST_CASE(
+    "later final terrain writes invalidate explicit cover while restored air preserves it",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    const auto terrain_revision = stand.revision({0, 0, 0});
+    const auto serial           = stand.grid.occupancy_serial();
+    auto edit                   = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_cover({3, 1, 3}, 2));
+    uint8 expected_cover   = 0;
+    uint32 expected_voxels = 1;
+    SECTION("final support color change") {
+        REQUIRE(edit->set_voxel({3, 0, 3}, voxels::gray[8]));
+    }
+    SECTION("final occupied cell is terrain") {
+        REQUIRE(edit->set_voxel({3, 1, 3}, voxels::gray[8]));
+    }
+    SECTION("restoring occupied air keeps the explicit cover") {
+        REQUIRE(edit->set_voxel({3, 1, 3}, voxels::gray[8]));
+        CHECK(edit->cover_at({3, 1, 3}) == 0);
+        REQUIRE(edit->set_voxel({3, 1, 3}, voxels::air));
+        expected_cover  = 2;
+        expected_voxels = 0;
+    }
+    CHECK(edit->cover_at({3, 1, 3}) == expected_cover);
+    const auto result = edit->commit();
+    REQUIRE(result);
+    CHECK(result->cover_cells == 1);
+    CHECK(result->voxels == expected_voxels);
+    CHECK(result->chunks == expected_voxels);
+    CHECK(stand.grid.cover_at({3, 1, 3}) == expected_cover);
+    if (expected_voxels == 0) {
+        CHECK(stand.revision({0, 0, 0}) == terrain_revision);
+        CHECK(stand.grid.occupancy_serial() == serial);
+    }
+}
+
+TEST_CASE(
+    "world cover dependencies conservatively reject unrelated external cover mutations",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    const auto serial = stand.grid.occupancy_serial();
+    auto edit         = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->cover_at({3, 1, 3}) == 0);
+    REQUIRE(edit->set_cover({4, 1, 3}, 1));
+    REQUIRE(stand.grid.plant_cover({66, 1, 3}, 2));
+    CHECK(stand.grid.occupancy_serial() == serial);
+    CHECK(edit->commit().error() == world_edit_error::stale);
+    CHECK(stand.grid.cover_at({4, 1, 3}) == 0);
+    CHECK(stand.grid.cover_at({66, 1, 3}) == 2);
+}
+
+TEST_CASE(
+    "replanting the same cover preserves its revision while publishing new support color",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    const auto* held          = stand.grid.find_chunk({0, 0, 0});
+    const auto identity       = held->get_model().identity();
+    const auto revision       = held->get_model().read().revision();
+    const auto cover_revision = stand.grid.read_cover({0, 0, 0}).revision();
+    const auto look_revision  = stand.grid.read_cover({0, 0, 0}).look_revision();
+    auto captured             = stand.w.system<model_system>().capture(held->get_entity());
+    REQUIRE(captured);
+    auto edit = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_cover({3, 1, 3}, 1));
+    REQUIRE(edit->cover_at({3, 1, 3}) == 1);
+    CHECK(stand.matter_at({3, 0, 3}) == matter{voxels::brown[4]});
+    const auto result = edit->commit();
+    REQUIRE(result);
+    CHECK(result->voxels == 1);
+    CHECK(result->chunks == 1);
+    CHECK(result->cover_cells == 0);
+    CHECK(stand.grid.read_cover({0, 0, 0}).revision() == cover_revision);
+    CHECK(stand.grid.read_cover({0, 0, 0}).look_revision() != look_revision);
+    CHECK(held->get_model().identity() != identity);
+    CHECK(held->get_model().read().revision() == revision + 1);
+    CHECK(held->get_matter({3, 0, 3}) == matter{voxels::gray[8]});
+    CHECK(captured->view().get_matter({3, 0, 3}) == matter{voxels::brown[4]});
+    const auto occupied = stand.grid.cell_at({3, 1, 3});
+    REQUIRE(occupied);
+    CHECK(occupied->kind == occupant_kind::grass);
+    CHECK(occupied->form == 1);
+    CHECK(occupied->look == voxels::gray[8]);
+}
+
+TEST_CASE(
+    "distant terrain changes leave cover look revisions unchanged in the same support chunk",
+    "[world][transaction][cover]"
+) {
+    transaction_world stand;
+    REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
+    const auto* held          = stand.grid.find_chunk({0, 0, 0});
+    const auto identity       = held->get_model().identity();
+    const auto revision       = held->get_model().read().revision();
+    const auto cover_revision = stand.grid.read_cover({0, 0, 0}).revision();
+    const auto look_revision  = stand.grid.read_cover({0, 0, 0}).look_revision();
+    auto edit                 = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_voxel({60, 0, 60}, voxels::gray[8]));
+    const auto result = edit->commit();
+    REQUIRE(result);
+    CHECK(result->voxels == 1);
+    CHECK(result->chunks == 1);
+    CHECK(result->cover_cells == 0);
+    CHECK(held->get_model().identity() != identity);
+    CHECK(held->get_model().read().revision() == revision + 1);
+    CHECK(held->get_matter({60, 0, 60}) == matter{voxels::gray[8]});
+    CHECK(stand.grid.read_cover({0, 0, 0}).revision() == cover_revision);
+    CHECK(stand.grid.read_cover({0, 0, 0}).look_revision() == look_revision);
+    const auto occupied = stand.grid.cell_at({3, 1, 3});
+    REQUIRE(occupied);
+    CHECK(occupied->kind == occupant_kind::grass);
+    CHECK(occupied->form == 1);
+    CHECK(occupied->look == voxels::brown[4]);
 }

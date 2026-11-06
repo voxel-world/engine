@@ -49,6 +49,9 @@ public:
     [[nodiscard]] auto revision() const -> uint64 {
         return revision_;
     }
+    [[nodiscard]] auto look_revision() const -> uint64 {
+        return look_revision_;
+    }
 
     template <typename F>
     auto for_each(
@@ -70,11 +73,12 @@ public:
 private:
     friend class placement_index;
     cover_read_view(
-        std::span<const uint32> packed, uint64 revision
+        std::span<const uint32> packed, uint64 revision, uint64 look_revision
     )
-        : packed_{packed}, revision_{revision} {}
+        : packed_{packed}, revision_{revision}, look_revision_{look_revision} {}
     std::span<const uint32> packed_;
-    uint64 revision_ = 0;
+    uint64 revision_      = 0;
+    uint64 look_revision_ = 0;
 };
 
 class placement_index {
@@ -150,14 +154,20 @@ public:
         vec3i support_chunk
     ) const -> cover_read_view {
         const auto* held = find_cover_chunk_(support_chunk);
-        return held != nullptr ? cover_read_view{held->packed, held->revision} : cover_read_view{};
+        return held != nullptr ?
+            cover_read_view{held->packed, held->revision, held->look_revision} :
+            cover_read_view{};
     }
     auto set_cover(vec3i occupied_cell, uint8 form) -> bool;
+    auto touch_cover_look(vec3i support_chunk) -> void;
     auto replace_cover(vec3i support_chunk, std::span<const cover_entry> entries)
         -> std::expected<bool, placement_error>;
     auto erase_cover_column(vec2i column) -> void;
     [[nodiscard]] auto cover_count() const -> uint64 {
         return cover_count_;
+    }
+    [[nodiscard]] auto cover_revision() const -> uint64 {
+        return cover_mutation_;
     }
     [[nodiscard]] auto cover_chunk_count() const -> uint32 {
         return cover_chunks_.size();
@@ -182,7 +192,8 @@ private:
 
     struct cover_chunk {
         std::vector<uint32> packed;
-        uint64 revision = 0;
+        uint64 revision      = 0;
+        uint64 look_revision = 0;
     };
 
     [[nodiscard]] static constexpr auto cover_key_(
