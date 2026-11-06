@@ -151,6 +151,9 @@ public:
     auto set_velocity(body_id body, const vec3f& velocity) -> void;
     auto set_spin(body_id body, const vec3f& spin) -> void;
     auto set_frozen(body_id body, bool frozen) -> void;
+    [[nodiscard]] auto is_frozen(body_id body) const -> bool {
+        return slots_[body.index].frozen;
+    }
     auto wake(body_id body) -> void;
 
     [[nodiscard]] auto motion_of(body_id body) const -> body_motion {

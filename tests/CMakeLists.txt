@@ -198,6 +198,7 @@ add_executable(world_tests
     world/world_grid_component.test.cpp
     world/world_edit.test.cpp
     world/fixture_transaction.test.cpp
+    world/simulation_boundary.test.cpp
     world/blob_shadow.test.cpp
     world/fixture.test.cpp
     world/structure.test.cpp
@@ -235,6 +236,7 @@ add_executable(game_tests
     game/player.test.cpp
     game/undead.test.cpp
     game/jump.test.cpp
+    game/body_push.test.cpp
     game/bow.test.cpp
     game/projectile.test.cpp
     game/sword.test.cpp

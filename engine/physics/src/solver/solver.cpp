@@ -68,7 +68,7 @@ auto solver::part_walkers(
 
     const auto inverse_of = [&](uint32 index) {
         const auto& one = slots[index];
-        return one.motion == body_motion::walker && pinned_[index] == 0 ? 1.0f / std::max(one.matter.mass, 1.0e-3f)
+        return one.motion == body_motion::walker && !one.frozen && pinned_[index] == 0 ? 1.0f / std::max(one.matter.mass, 1.0e-3f)
                                                                        : 0.0f;
     };
     const auto shares = [&](uint32 a_index, uint32 b_index, bool b_walker) {
@@ -103,8 +103,8 @@ auto solver::part_walkers(
                     continue;
                 }
                 auto& b             = slots[near.index];
-                const bool b_walker = b.motion == body_motion::walker;
-                if (b.motion == body_motion::loose || (b_walker && near.index < a_index)) {
+                const bool b_walker = b.motion == body_motion::walker && !b.frozen;
+                if ((b.motion == body_motion::loose && !b.frozen) || (b_walker && near.index < a_index)) {
                     continue;
                 }
                 const auto parting = box_parted(a.box, b.box);

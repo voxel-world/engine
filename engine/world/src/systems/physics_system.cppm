@@ -47,7 +47,11 @@ public:
 
     auto make_loose(entity ent, float32 mass) -> void;
     auto drive_box(
-        entity owner, std::size_t slot, const physics::oriented_box& box, layer_mask layer
+        entity owner,
+        std::size_t slot,
+        const physics::oriented_box& box,
+        layer_mask layer,
+        entity simulation_owner = invalid_entity
     ) -> void;
     auto push_around(const vec3f& centre, float32 radius, float32 speed) -> void;
 
@@ -96,7 +100,18 @@ private:
     };
 
     auto step(float32 dt) -> void;
-    [[nodiscard]] auto are_chunks_loaded(const vec3f& position, const vec3f& extents) const -> bool;
+    [[nodiscard]] auto prediction_(entity ent, const rigid_body_component& body, float32 dt) const
+        -> vec3f;
+    [[nodiscard]] auto query_skin_(entity ent, const vec3f& velocity, float32 dt) -> float32;
+    struct known_range final {
+        std::array<int64, 4> columns;
+        bool known = false;
+    };
+    [[nodiscard]] auto known_bounds_(
+        const spatial::aabb& bounds, std::optional<known_range>* cache = nullptr
+    ) const -> bool;
+    [[nodiscard]] auto outside_zones_(const spatial::aabb& bounds) const -> bool;
+    auto gate_simulation_() -> void;
 
     struct met_box final {
         vec3f center;
@@ -109,7 +124,6 @@ private:
 
     auto sync_bodies_() -> void;
     auto wake_under_edits_() -> void;
-    [[nodiscard]] auto outside_zones_(const vec3f& position) const -> bool;
     auto settle_loose_() -> void;
     auto remove_subtree_(entity ent) -> void;
     auto release_undriven_() -> void;
@@ -120,8 +134,33 @@ private:
         entity owner;
         physics::body_id body;
         physics::oriented_box last;
-        bool seen = false;
+        physics::oriented_box proposed;
+        entity simulation_owner = invalid_entity;
+        layer_mask layer        = spatial_layer::none;
+        bool seen               = false;
+        bool active             = false;
+        bool suspended          = true;
+        bool rebase_on_drive    = false;
+        bool listed             = false;
     };
+    struct simulation_group final {
+        entity owner = invalid_entity;
+        uint64 stamp = 0;
+        spatial::aabb bounds;
+        vec3f centre{};
+        vec3f travel{};
+        float32 skin     = 0.0F;
+        bool has_bounds  = false;
+        bool inside_zone = false;
+        bool valid       = true;
+        bool angular     = false;
+        bool frozen      = false;
+        bool was_frozen  = false;
+    };
+    auto simulation_group_(entity owner) -> simulation_group&;
+    auto include_frame_(simulation_group& group, const physics::oriented_box& box, bool spherical)
+        -> void;
+    auto publish_driven_(driven_box& held, bool rebase) -> void;
     [[nodiscard]] static auto shape_of_(const collider_component& collider)
         -> std::optional<body_shape>;
     [[nodiscard]] auto body_shape_of_(entity ent) const -> std::optional<body_shape>;
@@ -144,12 +183,16 @@ private:
     std::vector<entity> subtree_;
     std::optional<uint64> occupancy_seen_;
     std::vector<std::array<driven_box, most_driven_boxes>> driven_of_;
+    std::vector<uint64> active_driven_;
     float32 step_seconds_ = 0.0F;
     std::vector<physics::body_id> bodies_of_;
     std::vector<physics::body_id> found_bodies_;
     std::vector<physics::body_id> loose_bodies_;
     std::vector<vec3i> edited_chunks_;
     std::vector<vec2i> edited_columns_;
+    std::vector<simulation_group> simulation_groups_;
+    std::vector<entity> simulation_owners_;
+    uint64 simulation_stamp_ = 0;
 };
 
 }  // namespace vw::ecs
