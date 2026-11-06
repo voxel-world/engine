@@ -1,0 +1,70 @@
+# Toolchain и условные проверки CI
+
+Эта справка нужна при изменении compiler/CMake/CI или разборе соответствующей
+ошибки. Обычная локальная правка не требует воспроизведения всех CI jobs.
+Актуальные версии и команды читай в `.github/workflows/` и `cmake/`.
+
+## Ninja и import std
+
+Используй Ninja. На Windows запускай инструменты с vcvars64; VCToolsInstallDir
+нужен в том числе для MS STL std.ixx. Clang на Windows используется через clang++,
+не clang-cl: CMake module scanning зависит от поддерживаемого frontend.
+На Linux используется Clang/libc++; Windows runner туда не переносится.
+
+Корневой CMakeLists.txt содержит таблицу UUID CMAKE_EXPERIMENTAL_CXX_IMPORT_STD.
+При обновлении CMake возьми значение из Help/dev/experimental.rst именно новой
+версии и обнови подходящую ветвь. Ошибочный gate может проявляться как отсутствие
+CXX_MODULE_STD support. Проверяй CMake из PATH и используемый IDE — они могут отличаться.
+После смены toolchain нужен явно подготовленный новый cache или reconfigure.
+Если сохранён отрицательный compiler detection, удалять следует только проверенный
+CMakeFiles/<version> затронутой конфигурации, затем конфигурировать заново.
+Не чисти рабочие конфигурации рекурсивно ради обычной incremental build.
+
+## Warnings
+
+`vw_set_warnings` ставит flags PRIVATE по CMAKE_CXX_COMPILER_FRONTEND_VARIANT.
+MSVC получает `/W4 /permissive- /wd4324`, GNU frontend — `-Wall -Wextra` и проектные
+дополнения. VW_WARNINGS_AS_ERRORS добавляет `/WX` или `-Werror`; CI использует ON.
+Не убирай permissive- и не маскируй предупреждение системно ради одной правки.
+C4324 о padding гасится flag, а GPU layout дополнительно проверяют static_assert.
+Поддержка отдельных warning flags определяется через check_cxx_compiler_flag.
+
+## CI
+
+`ci.yml` проверяет MSVC Debug/Release, headless, Linux и module lint;
+`analysis.yml` — sanitizers, fuzzing, coverage и Windows ASan;
+`release.yml` — пакеты. Версии VW_CMAKE_VERSION/VW_LLVM_VERSION согласуются между
+workflow, которые ими пользуются. Не утверждай, что удалённый CI прочитан,
+если доступа к его логам нет; локальный запуск — отдельное доказательство.
+Для воспроизведения бери текущую команду job и сохраняй отдельный build directory.
+Coverage перечисляет test targets: новая цель должна попасть и в список llvm-cov.
+
+Linux toolchain требует согласованной libc++ у движка и зависимостей.
+Overlay triplet — cmake/triplets/x64-linux-libcxx.cmake. CC/CXX из workflow задают
+версионированный compiler; не подменяй штатный vcpkg Linux toolchain chainload-файлом,
+теряя PIC, system name и flags. Для полного графического job нужен Vulkan SDK;
+его установка и VULKAN_SDK задаются соответствующим workflow.
+Не превращай исторические ошибки определённой STL/compiler версии в вечный запрет.
+Missing imports и различия стандартной библиотеки проверяй по текущему compiler.
+
+## Sanitizers и fuzzing
+
+ASan/UBSan и TSan — разные конфигурации; TSan не совмещается с ASan.
+Linux analysis jobs идут на Clang/libc++ без vcpkg. Для Windows ASan:
+
+```text
+cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DVW_BUILD_APPS=OFF -DCMAKE_DISABLE_FIND_PACKAGE_Catch2=ON -DCMAKE_CXX_FLAGS_INIT=/fsanitize=address -DCMAKE_EXE_LINKER_FLAGS=/INCREMENTAL:NO -DCMAKE_TOOLCHAIN_FILE=C:/Users/lucius/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows
+```
+
+CXX_FLAGS_INIT сохраняет базовые MSVC flags, а Debug RTC1 несовместим с ASan.
+Нужен неинкрементальный linker. Catch2 подбирается совместимым с ABI и инструментированием;
+`find_package(... QUIET)` с FetchContent fallback нужен sanitizer/coverage jobs.
+Поднимая версию Catch2, согласуй tests/CMakeLists.txt и vcpkg.json.
+
+VW_BUILD_FUZZERS требует Clang и включает tests/fuzz независимо от обычных tests.
+Инструментируй не только wrapper, но и библиотеки разборщиков через fuzzer-no-link.
+Первый corpus directory должен быть временным writable каталогом; репозиторные
+assets и tests/data передаются только как seed inputs. Иначе libFuzzer пишет в assets.
+Linux libFuzzer может требовать явную libstdc++.so.6 рядом с libc++ движка;
+Windows runtime linkage сверяй с LLVM runtime, а не угадывай по основному приложению.
+Тестам генерации нужны явные readiness conditions, не задержки, зависящие от скорости машины.
