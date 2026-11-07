@@ -29,7 +29,6 @@ add_executable(core_tests
     core/mat4.test.cpp
     core/math.test.cpp
     core/transform.test.cpp
-    core/coord_map.test.cpp
     core/log.test.cpp
     core/latency.test.cpp
     core/frame_budget.test.cpp
@@ -168,6 +167,8 @@ vw_use_std_module(ecs_tests)
 catch_discover_tests(ecs_tests)
 
 add_executable(world_tests
+    world/coord_map.test.cpp
+    world/chunk_storage.test.cpp
     world/file_io.test.cpp
     world/headless.test.cpp
     world/dormancy.test.cpp

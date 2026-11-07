@@ -13,7 +13,6 @@ target_sources(vw_core
             src/color/palette.cppm
             src/text/string_map.cppm
             src/time/timing.cppm
-            src/containers/coord_map.cppm
             src/diagnostics/latency.cppm
             src/concurrency/jobs.cppm
             src/build_info.cppm

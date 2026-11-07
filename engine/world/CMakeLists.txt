@@ -37,6 +37,8 @@ target_sources(vw_world
             src/grid/perlin_terrain_generator.cppm
             src/grid/terrain_settings.cppm
             src/grid/grid.cppm
+            src/grid/coord_map.cppm
+            src/grid/chunk_storage.cppm
             src/grid/chunk_visibility.cppm
             src/grid/cell.cppm
             src/grid/placement.cppm

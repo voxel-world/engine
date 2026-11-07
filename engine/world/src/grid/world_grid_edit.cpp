@@ -1262,11 +1262,13 @@ struct world_edit_storage {
             if (!edit.prepared) {
                 continue;
             }
-            edit.prepared->ent_                           = w.create().get_entity();
-            edit.target                                   = edit.prepared.get();
-            edit.materialized                             = true;
-            materialized                                  = true;
-            *grid_->chunks_.try_emplace(edit.coord).first = std::move(edit.prepared);
+            edit.prepared->ent_ = w.create().get_entity();
+            edit.target         = edit.prepared.get();
+            edit.materialized   = true;
+            materialized        = true;
+            if (!grid_->chunks_.insert(edit.coord, std::move(edit.prepared)).second) {
+                std::terminate();
+            }
             auto* levels        = grid_->column_chunks_.find({edit.coord.x, edit.coord.z});
             const auto position = std::ranges::lower_bound(*levels, edit.coord.y);
             if (position == levels->end() || *position != edit.coord.y) {

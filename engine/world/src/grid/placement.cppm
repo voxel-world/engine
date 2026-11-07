@@ -1,5 +1,7 @@
 export module vw.world:grid.placement;
 
+import :grid.coord_map;
+
 import std;
 import vw.core;
 import vw.ecs;

@@ -5,7 +5,6 @@ export import :text.string_map;
 export import :time.timing;
 export import :diagnostics.latency;
 export import :concurrency.jobs;
-export import :containers.coord_map;
 export import :build_info;
 export import :fs.files;
 export import :log;

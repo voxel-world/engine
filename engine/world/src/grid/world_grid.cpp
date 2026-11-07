@@ -400,21 +400,19 @@ auto world_grid::refresh_chunk(
 auto world_grid::has_chunk(
     vec3i chunk_coord
 ) const -> bool {
-    return chunks_.contains(chunk_coord);
+    return chunks_.find(chunk_coord) != nullptr;
 }
 
 auto world_grid::get_chunk(
     vec3i chunk_coord
 ) -> chunk* {
-    const auto held = chunks_.find(chunk_coord);
-    return held != nullptr ? held->get() : nullptr;
+    return chunks_.find(chunk_coord);
 }
 
 auto world_grid::find_chunk(
     vec3i chunk_coord
 ) const -> const chunk* {
-    const auto held = chunks_.find(chunk_coord);
-    return held != nullptr ? held->get() : nullptr;
+    return chunks_.find(chunk_coord);
 }
 
 auto world_grid::get_surface_voxel_y(
@@ -483,20 +481,24 @@ auto world_grid::drawn_chunk_count() const -> uint32 {
 auto world_grid::place_chunk(
     vec3i chunk_coord, std::shared_ptr<asset::chunk_volume> volume
 ) -> chunk* {
-    auto [held, inserted] = chunks_.try_emplace(chunk_coord);
-    if (inserted) {
+    chunk* placed = chunks_.find(chunk_coord);
+    if (placed == nullptr) {
         if (volume != nullptr) {
             stage_cover_payload_(chunk_coord, volume->cover_payload());
         }
-        *held = std::make_unique<chunk>(
+        auto prepared = std::make_unique<chunk>(
             *world_, chunk_coord, std::move(volume), world_units_per_voxel_
         );
+        auto [held, inserted] = chunks_.insert(chunk_coord, std::move(prepared));
+        if (!inserted) {
+            std::terminate();
+        }
+        placed = held;
         ++topology_revision_;
-        if ((*held)->is_drawn()) {
+        if (placed->is_drawn()) {
             ++drawn_chunks_;
         }
     }
-    chunk* placed = held->get();
     note_occupancy_change_({.chunk = chunk_coord});
     reconcile_fixture_chunk_(chunk_coord);
     reconcile_buried_cover_(chunk_coord);

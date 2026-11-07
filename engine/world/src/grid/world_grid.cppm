@@ -1,6 +1,8 @@
 export module vw.world:grid.world_grid;
+import :grid.coord_map;
 import :grid.visibility;
 import :grid.chunk;
+import :grid.chunk_storage;
 import :grid.cell;
 import :grid.placement;
 import :terrain.generator;
@@ -209,9 +211,7 @@ public:
     auto for_each_chunk(
         F&& f
     ) const -> void {
-        chunks_.for_each([&](const vec3i& coord, const std::unique_ptr<chunk>& held) {
-            f(coord, *held);
-        });
+        chunks_.for_each(std::forward<F>(f));
     }
 
     [[nodiscard]] auto world_to_chunk_coord(vec3i world_pos) const -> vec3i;
@@ -269,7 +269,7 @@ private:
 
     world* world_;
     int32 world_units_per_voxel_{1};
-    coord_map<vec3i, std::unique_ptr<chunk>> chunks_;
+    chunk_storage chunks_;
     coord_map<vec2i, std::vector<int32>> column_chunks_;
     uint32 drawn_chunks_ = 0;
 
