@@ -25,9 +25,11 @@ public:
     job() = default;
 
     template <typename Work>
-        requires(!std::same_as<std::remove_cvref_t<Work>, job>) &&
-                std::invocable<std::remove_cvref_t<Work>&, uint32>
-    job(Work&& work)
+        requires(!std::same_as<std::remove_cvref_t<Work>, job>) &&  //
+        std::invocable<std::remove_cvref_t<Work>&, uint32>
+    job(
+        Work&& work
+    )
         : held_{std::make_unique<holder<std::remove_cvref_t<Work>>>(std::forward<Work>(work))} {}
 
     job(job&&) noexcept                    = default;
@@ -36,7 +38,9 @@ public:
     auto operator=(const job&) -> job&     = delete;
     ~job()                                 = default;
 
-    auto operator()(uint32 worker) -> void {
+    auto operator()(
+        uint32 worker
+    ) -> void {
         held_->run(worker);
     }
 
@@ -46,19 +50,24 @@ public:
 
 private:
     struct base {
-        base()                               = default;
-        base(const base&)                    = delete;
-        auto operator=(const base&) -> base& = delete;
-        virtual ~base()                      = default;
+        base()                                  = default;
+        base(const base&)                       = delete;
+        auto operator=(const base&) -> base&    = delete;
+        virtual ~base()                         = default;
         virtual auto run(uint32 worker) -> void = 0;
     };
 
     template <typename Work>
     struct holder final : base {
         template <typename Given>
-        explicit holder(Given&& given) : work{std::forward<Given>(given)} {}
+        explicit holder(
+            Given&& given
+        )
+            : work{std::forward<Given>(given)} {}
 
-        auto run(uint32 worker) -> void override {
+        auto run(
+            uint32 worker
+        ) -> void override {
             work(worker);
         }
 
