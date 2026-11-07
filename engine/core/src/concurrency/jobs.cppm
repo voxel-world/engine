@@ -6,82 +6,58 @@ import :types;
 
 export namespace vw {
 
-enum class job_lane : uint32 {
-    terrain = 0,
-    light   = 1,
-    mesh    = 2,
+using job = std::move_only_function<void(uint32)>;
+
+enum class job_error : uint8 {
+    empty_job,
+    foreign_group,
+    closed_group,
+    stopped,
 };
 
-inline constexpr uint32 job_lane_count = 3;
-
-struct job_lane_stats {
+struct job_group_stats {
     uint32 queued  = 0;
     uint32 running = 0;
     uint32 peak    = 0;
 };
 
-class job final {
+struct job_system_stats {
+    uint32 workers = 0;
+    uint32 queued  = 0;
+    uint32 running = 0;
+    uint32 peak    = 0;
+};
+
+class job_system;
+
+class job_group final {
 public:
-    job() = default;
+    explicit job_group(job_system& jobs, uint32 limit = 0);
+    ~job_group();
 
-    template <typename Work>
-        requires(!std::same_as<std::remove_cvref_t<Work>, job>) &&  //
-        std::invocable<std::remove_cvref_t<Work>&, uint32>
-    job(
-        Work&& work
-    )
-        : held_{std::make_unique<holder<std::remove_cvref_t<Work>>>(std::forward<Work>(work))} {}
+    job_group(const job_group&)                    = delete;
+    auto operator=(const job_group&) -> job_group& = delete;
+    job_group(job_group&&)                         = delete;
+    auto operator=(job_group&&) -> job_group&      = delete;
 
-    job(job&&) noexcept                    = default;
-    auto operator=(job&&) noexcept -> job& = default;
-    job(const job&)                        = delete;
-    auto operator=(const job&) -> job&     = delete;
-    ~job()                                 = default;
-
-    auto operator()(
-        uint32 worker
-    ) -> void {
-        held_->run(worker);
-    }
-
-    [[nodiscard]] explicit operator bool() const {
-        return held_ != nullptr;
-    }
+    auto wait() -> void;
+    auto close() -> void;
+    [[nodiscard]] auto get_stats() const -> job_group_stats;
 
 private:
-    struct base {
-        base()                                  = default;
-        base(const base&)                       = delete;
-        auto operator=(const base&) -> base&    = delete;
-        virtual ~base()                         = default;
-        virtual auto run(uint32 worker) -> void = 0;
-    };
+    friend job_system;
 
-    template <typename Work>
-    struct holder final : base {
-        template <typename Given>
-        explicit holder(
-            Given&& given
-        )
-            : work{std::forward<Given>(given)} {}
-
-        auto run(
-            uint32 worker
-        ) -> void override {
-            work(worker);
-        }
-
-        Work work;
-    };
-
-    std::unique_ptr<base> held_;
+    job_system* jobs_;
+    std::deque<job> queue_;
+    uint32 running_ = 0;
+    uint32 peak_    = 0;
+    uint32 limit_   = 0;
+    bool closed_    = false;
 };
 
 class job_system final {
 public:
-    static constexpr uint32 worker_ceiling = 32;
-
-    explicit job_system(uint32 workers = 0);
+    explicit job_system(int32 workers = 0);
     ~job_system();
 
     job_system(const job_system&)                    = delete;
@@ -89,40 +65,33 @@ public:
     job_system(job_system&&)                         = delete;
     auto operator=(job_system&&) -> job_system&      = delete;
 
-    [[nodiscard]] auto worker_count() const -> uint32 {
-        return static_cast<uint32>(workers_.size());
-    }
-
-    auto set_lane_limit(job_lane lane, uint32 limit) -> void;
-
-    auto submit(job_lane lane, job work) -> void;
-
-    auto drain(job_lane lane) -> void;
-    auto close(job_lane lane) -> void;
-    auto stop() -> void;
-
-    [[nodiscard]] auto get_lane_stats(job_lane lane) const -> job_lane_stats;
-
-    [[nodiscard]] static auto default_worker_count() -> uint32;
+    [[nodiscard]] auto submit(job_group& group, job work) -> std::expected<void, job_error>;
+    [[nodiscard]] auto get_stats() const -> job_system_stats;
 
 private:
-    struct lane {
-        std::deque<job> queue;
-        uint32 running = 0;
-        uint32 peak    = 0;
-        uint32 limit   = 0;
-        bool closed    = false;
-    };
+    friend job_group;
 
+    static constexpr uint32 worker_ceiling_ = 32;
+
+    [[nodiscard]] static auto default_worker_count_() -> uint32;
+    auto register_(job_group& group) -> void;
+    auto unregister_(job_group& group) -> void;
+    auto wait_(const job_group& group) -> void;
+    auto close_(job_group& group) -> void;
+    [[nodiscard]] auto get_stats_(const job_group& group) const -> job_group_stats;
     auto worker_(uint32 index) -> void;
-    [[nodiscard]] auto take_(job& taken, uint32& lane_index) -> bool;
+    [[nodiscard]] auto take_(job& taken, job_group*& group) -> bool;
+    auto stop_() -> void;
 
     mutable std::mutex mutex_;
     std::condition_variable ready_;
     std::condition_variable idle_;
-    std::array<lane, job_lane_count> lanes_;
-    uint32 next_lane_ = 0;
-    bool running_     = true;
+    std::vector<job_group*> groups_;
+    std::size_t next_group_ = 0;
+    uint32 queued_          = 0;
+    uint32 running_         = 0;
+    uint32 peak_            = 0;
+    bool accepting_         = true;
     std::vector<std::thread> workers_;
 };
 

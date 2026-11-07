@@ -79,6 +79,7 @@ public:
 
     [[nodiscard]] auto get_stats() const -> const world_grid_system_stats&;
     [[nodiscard]] auto get_loader_stats() const -> column_gen_stats;
+    [[nodiscard]] auto get_loader_job_stats() const -> job_group_stats;
 
 private:
     friend class world_grid;

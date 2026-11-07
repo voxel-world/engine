@@ -54,16 +54,17 @@ public:
     auto operator=(mesh_pool&&) -> mesh_pool&      = delete;
 
     auto stop_gen_threads() -> void;
+    auto wait_for_generation() -> void;
     [[nodiscard]] auto has(const vw::asset::model_identity& identity, int32 lod_step = 1) const
         -> bool;
     [[nodiscard]] auto is_pending(
         const vw::asset::model_identity& identity, int32 lod_step = 1
     ) const -> bool;
-    auto request_mesh(
+    [[nodiscard]] auto request_mesh(
         const vw::asset::model_resource& model_ptr,
         const std::shared_ptr<vw::asset::chunk_volume>& chunk_ptr,
         mesh_options opts = {}
-    ) -> void;
+    ) -> bool;
     [[nodiscard]] auto get(const vw::asset::model_identity& identity, int32 lod_step = 1) const
         -> const mesh*;
     auto remove(const vw::asset::model_identity& identity) -> void;
@@ -72,6 +73,9 @@ public:
     auto process_completed(uint32 max_meshes) -> void;
     [[nodiscard]] auto get_pending_count() const -> uint32;
     [[nodiscard]] auto get_gen_stats() const -> mesh_gen_stats;
+    [[nodiscard]] auto get_job_stats() const -> vw::job_group_stats {
+        return generation_jobs_.get_stats();
+    }
 
 private:
     struct mesh_slot {
@@ -109,6 +113,7 @@ private:
     uint32 held_ = 0;
 
     vw::job_system* jobs_;
+    vw::job_group generation_jobs_;
     std::vector<mesh_generation_storage> storage_;
     std::size_t sweep_cursor_                             = 0;
     static constexpr std::size_t sweep_slots_per_frame_   = 512;

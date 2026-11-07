@@ -12,14 +12,21 @@ namespace vw::gfx {
 mesh_pool::mesh_pool(
     const voxel_registry& registry, vw::job_system& jobs
 )
-    : registry_{&registry}, jobs_{&jobs}, storage_(jobs.worker_count()) {}
+    : registry_{&registry}
+    , jobs_{&jobs}
+    , generation_jobs_(jobs)
+    , storage_(jobs.get_stats().workers) {}
 
 mesh_pool::~mesh_pool() {
     stop_gen_threads();
 }
 
 auto mesh_pool::stop_gen_threads() -> void {
-    jobs_->close(vw::job_lane::mesh);
+    generation_jobs_.close();
+}
+
+auto mesh_pool::wait_for_generation() -> void {
+    generation_jobs_.wait();
 }
 
 auto mesh_pool::slot_of_(
@@ -160,7 +167,7 @@ auto mesh_pool::request_mesh(
     const vw::asset::model_resource& model_ptr,
     const std::shared_ptr<vw::asset::chunk_volume>& chunk_ptr,
     mesh_options opts
-) -> void {
+) -> bool {
     const vw::asset::model_identity identity = model_ptr.identity();
 
     if (chunk_ptr != nullptr) {
@@ -168,7 +175,7 @@ auto mesh_pool::request_mesh(
     }
 
     if (has(identity, opts.lod_step) || is_pending(identity, opts.lod_step)) {
-        return;
+        return true;
     }
 
     const auto slot_index =
@@ -205,9 +212,15 @@ auto mesh_pool::request_mesh(
     slot.pending = task->promise.get_future();
     pending_slots_.push_back(slot_index);
 
-    jobs_->submit(vw::job_lane::mesh, [this, task = std::move(task)](uint32 worker) {
-        generate_(*task, storage_[worker]);
-    });
+    const auto submitted =
+        jobs_->submit(generation_jobs_, [this, task = std::move(task)](uint32 worker) {
+            generate_(*task, storage_[worker]);
+        });
+    if (!submitted) {
+        drop_pending_(slot_index);
+        return false;
+    }
+    return true;
 }
 
 [[nodiscard]] auto mesh_pool::get(
@@ -354,9 +367,9 @@ auto mesh_pool::get_gen_stats() const -> mesh_gen_stats {
         out.missing  = missing_faces_;
     }
 
-    const auto lane = jobs_->get_lane_stats(vw::job_lane::mesh);
-    out.queue_depth = lane.queued;
-    out.queue_peak  = lane.peak;
+    const auto jobs = generation_jobs_.get_stats();
+    out.queue_depth = jobs.queued;
+    out.queue_peak  = jobs.peak;
     out.held        = held_;
     out.held_peak   = held_peak_;
 

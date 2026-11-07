@@ -30,23 +30,23 @@ TEST_CASE(
     std::promise<void> started;
     auto gate  = released.get_future().share();
     auto begun = started.get_future();
-    job_system jobs{2};
-    jobs.set_lane_limit(job_lane::mesh, 1);
+    job_system jobs{1};
+    job_group blocker{jobs};
     gfx::mesh_pool pool{voxel_types, jobs};
     using release_signal = decltype([](std::promise<void>* signal) { signal->set_value(); });
     std::unique_ptr<std::promise<void>, release_signal> unblock{&released};
-    jobs.submit(job_lane::mesh, [gate, &started](uint32) {
+    REQUIRE(jobs.submit(blocker, [gate, &started](uint32) {
         started.set_value();
         gate.wait();
-    });
+    }));
     REQUIRE(begun.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
-    pool.request_mesh(resource, nullptr);
+    REQUIRE(pool.request_mesh(resource, nullptr));
     REQUIRE(pool.is_pending(identity));
     REQUIRE(world.deactivate(owner));
     REQUIRE(world.registry().dormant(owner));
     CHECK_FALSE(world.has<ecs::model_component>(owner));
     unblock.reset();
-    jobs.drain(job_lane::mesh);
+    pool.wait_for_generation();
     pool.process_completed(64);
     CHECK(pool.get_pending_count() == 0);
     CHECK(world.registry().dormant(owner));

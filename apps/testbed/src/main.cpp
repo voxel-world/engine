@@ -8,7 +8,9 @@ using namespace vw;
 
 namespace {
 
-auto joined(const std::vector<std::string_view>& names) -> std::string {
+auto joined(
+    const std::vector<std::string_view>& names
+) -> std::string {
     std::string all;
     for (const auto name : names) {
         if (!all.empty()) {
@@ -19,20 +21,28 @@ auto joined(const std::vector<std::string_view>& names) -> std::string {
     return all;
 }
 
-auto bench_from(const testbed::arg_reader& args) -> gfx::bench_config {
+auto bench_from(
+    const testbed::arg_reader& args
+) -> gfx::bench_config {
     gfx::bench_config bench;
 
-    bench.workers = args.count("--workers", 0);
+    bench.workers = static_cast<int32>(
+        std::min(args.count("--workers", 0), static_cast<uint32>(std::numeric_limits<int32>::max()))
+    );
 
     if (const auto pace = args.text("--present")) {
         const auto found = std::ranges::find(gfx::present_pace_names, *pace);
         if (found == gfx::present_pace_names.end()) {
-            throw std::runtime_error(std::format(
-                "unknown present pace '{}'; known paces are: {}", *pace,
-                joined({gfx::present_pace_names.begin(), gfx::present_pace_names.end()})
-            ));
+            throw std::runtime_error(
+                std::format(
+                    "unknown present pace '{}'; known paces are: {}",
+                    *pace,
+                    joined({gfx::present_pace_names.begin(), gfx::present_pace_names.end()})
+                )
+            );
         }
-        bench.present.pace = static_cast<gfx::present_pace>(found - gfx::present_pace_names.begin());
+        bench.present.pace =
+            static_cast<gfx::present_pace>(found - gfx::present_pace_names.begin());
     }
     bench.present.capped_hz = args.real("--fps", bench.present.capped_hz);
 
@@ -63,7 +73,9 @@ auto bench_from(const testbed::arg_reader& args) -> gfx::bench_config {
 
 }  // namespace
 
-auto main(int argc, char** argv) -> int {
+auto main(
+    int argc, char** argv
+) -> int {
     const testbed::arg_reader args{argc, argv};
 
     const auto wanted_scene = args.text("--scene").value_or("terrain");
@@ -71,14 +83,13 @@ auto main(int argc, char** argv) -> int {
     const auto scene = testbed::find_scene(wanted_scene, args);
     if (!scene) {
         log::error(
-            "unknown scene '{}'; known scenes are: {}", wanted_scene,
-            joined(testbed::scene_names())
+            "unknown scene '{}'; known scenes are: {}", wanted_scene, joined(testbed::scene_names())
         );
         return 1;
     }
 
-    const bool benching        = args.flag("--bench");
-    const auto wanted_camera   = args.text("--camera");
+    const bool benching      = args.flag("--bench");
+    const auto wanted_camera = args.text("--camera");
 
     if (benching && wanted_camera == "free") {
         log::error("--bench needs a camera on rails: a hand-flown path differs every run");
@@ -92,8 +103,7 @@ auto main(int argc, char** argv) -> int {
         const auto found = testbed::find_camera(name);
         if (!found) {
             log::error(
-                "unknown camera '{}'; known cameras are: {}", name,
-                joined(testbed::camera_names())
+                "unknown camera '{}'; known cameras are: {}", name, joined(testbed::camera_names())
             );
             return 1;
         }
@@ -104,7 +114,8 @@ auto main(int argc, char** argv) -> int {
     try {
         log::add_file_sink("testbed.log");
         std::make_unique<gfx::engine>(
-            1280, 720,
+            1280,
+            720,
             std::format("vw_testbed {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
             bench_from(args),
             args.count("--msaa", gfx::preset_of(testbed::quality_of(args)).msaa_samples)

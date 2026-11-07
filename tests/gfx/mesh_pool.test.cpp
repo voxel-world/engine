@@ -43,13 +43,13 @@ public:
     auto request(
         int32 step
     ) -> void {
-        pool_.request_mesh(
+        REQUIRE(pool_.request_mesh(
             asset::legacy_model_resource(model_), nullptr, gfx::mesh_options{.lod_step = step}
-        );
+        ));
     }
 
     auto settle() -> void {
-        jobs_.drain(job_lane::mesh);
+        pool_.wait_for_generation();
         pool_.process_completed(64);
     }
 
@@ -65,6 +65,44 @@ private:
 }  // namespace
 
 TEST_CASE(
+    "a closed mesh pool rejects requests without leaving a pending completion", "[mesh][jobs]"
+) {
+    asset::model_registry models;
+    auto model = asset::create_model_resource(models, vec3i{8, 8, 8});
+    model.edit().set(1, 1, 1, voxels::gray[8]);
+    voxel_registry registry;
+    job_system jobs{1};
+    gfx::mesh_pool pool{registry, jobs};
+
+    pool.stop_gen_threads();
+    REQUIRE_FALSE(pool.request_mesh(model, nullptr));
+    REQUIRE_FALSE(pool.is_pending(model.identity()));
+    REQUIRE(pool.get_pending_count() == 0);
+    pool.process_completed(64);
+    REQUIRE_FALSE(pool.has(model.identity()));
+}
+
+TEST_CASE(
+    "closing one mesh pool leaves another pool on the same workers usable", "[mesh][jobs]"
+) {
+    asset::model_registry models;
+    auto model = asset::create_model_resource(models, vec3i{8, 8, 8});
+    model.edit().set(1, 1, 1, voxels::gray[8]);
+    voxel_registry registry;
+    job_system jobs{1};
+    gfx::mesh_pool first{registry, jobs};
+    gfx::mesh_pool second{registry, jobs};
+
+    first.stop_gen_threads();
+    REQUIRE(second.request_mesh(model, nullptr));
+    second.wait_for_generation();
+    second.process_completed(64);
+    REQUIRE(second.has(model.identity()));
+    REQUIRE(jobs.get_stats().queued == 0);
+    REQUIRE(jobs.get_stats().running == 0);
+}
+
+TEST_CASE(
     "a pending managed mesh survives removal of its owner and store", "[mesh][model_runtime]"
 ) {
     asset::model_identity_pool identities;
@@ -73,15 +111,15 @@ TEST_CASE(
     std::promise<void> started;
     auto gate  = released.get_future().share();
     auto begun = started.get_future();
-    job_system jobs{2};
-    jobs.set_lane_limit(job_lane::mesh, 1);
+    job_system jobs{1};
+    job_group blocker{jobs};
     gfx::mesh_pool pool{registry, jobs};
     using release_signal = decltype([](std::promise<void>* signal) { signal->set_value(); });
     std::unique_ptr<std::promise<void>, release_signal> unblock{&released};
-    jobs.submit(job_lane::mesh, [gate, &started](uint32) {
+    REQUIRE(jobs.submit(blocker, [gate, &started](uint32) {
         started.set_value();
         gate.wait();
-    });
+    }));
     REQUIRE(begun.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
     asset::model_identity asked;
     {
@@ -94,13 +132,13 @@ TEST_CASE(
         auto resource = asset::resource_from(store, owner->reference());
         REQUIRE(resource.has_value());
         asked = resource->identity();
-        pool.request_mesh(*resource, nullptr);
+        REQUIRE(pool.request_mesh(*resource, nullptr));
         REQUIRE(pool.is_pending(asked));
         owner->reset();
         CHECK_FALSE(resource->valid());
     }
     unblock.reset();
-    jobs.drain(job_lane::mesh);
+    pool.wait_for_generation();
     pool.process_completed(64);
     CHECK_FALSE(pool.has(asked));
     CHECK(pool.get_pending_count() == 0);
@@ -146,8 +184,8 @@ TEST_CASE(
     }
 
     voxel_registry voxels;
-    job_system jobs{2};
-    jobs.set_lane_limit(job_lane::mesh, 1);
+    job_system jobs{1};
+    job_group blocker{jobs};
     gfx::mesh_pool pool{voxels, jobs};
     std::promise<void> released;
     std::promise<void> started;
@@ -155,14 +193,14 @@ TEST_CASE(
     auto begun           = started.get_future();
     using release_signal = decltype([](std::promise<void>* signal) { signal->set_value(); });
     std::unique_ptr<std::promise<void>, release_signal> unblock{&released};
-    jobs.submit(job_lane::mesh, [gate, &started](uint32) {
+    REQUIRE(jobs.submit(blocker, [gate, &started](uint32) {
         started.set_value();
         gate.wait();
-    });
+    }));
     REQUIRE(begun.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
     const auto identity = model.identity();
-    pool.request_mesh(model, volume, gfx::mesh_options{.lod_step = 1});
-    pool.request_mesh(model, volume, gfx::mesh_options{.lod_step = 2});
+    REQUIRE(pool.request_mesh(model, volume, gfx::mesh_options{.lod_step = 1}));
+    REQUIRE(pool.request_mesh(model, volume, gfx::mesh_options{.lod_step = 2}));
     REQUIRE(pool.is_pending(identity, 1));
     REQUIRE(pool.is_pending(identity, 2));
     const auto before = volume->boundary_revision();
@@ -173,10 +211,10 @@ TEST_CASE(
     REQUIRE_FALSE(pool.is_pending(identity, 1));
     REQUIRE_FALSE(pool.is_pending(identity, 2));
     REQUIRE(pool.get_pending_count() == 0);
-    pool.request_mesh(model, volume);
+    REQUIRE(pool.request_mesh(model, volume));
     REQUIRE(pool.is_pending(identity));
     unblock.reset();
-    jobs.drain(job_lane::mesh);
+    pool.wait_for_generation();
     pool.process_completed(64);
     REQUIRE(pool.has(identity));
     REQUIRE_FALSE(pool.has(identity, 2));
@@ -201,8 +239,8 @@ TEST_CASE(
     voxel_registry voxels;
     job_system jobs{2};
     gfx::mesh_pool pool{voxels, jobs};
-    pool.request_mesh(model, volume);
-    jobs.drain(job_lane::mesh);
+    REQUIRE(pool.request_mesh(model, volume));
+    pool.wait_for_generation();
     volume->set_boundary_slice(spatial::cube::face::pos_x, neighbor.read());
     const auto revision = volume->boundary_revision();
     volume->set_boundary_slice(spatial::cube::face::pos_x, neighbor.read());
@@ -213,8 +251,8 @@ TEST_CASE(
     REQUIRE_FALSE(pool.is_pending(model.identity()));
     REQUIRE(volume->share_boundary() == boundary);
     REQUIRE(volume->boundary_revision() == revision);
-    pool.request_mesh(model, volume);
-    jobs.drain(job_lane::mesh);
+    REQUIRE(pool.request_mesh(model, volume));
+    pool.wait_for_generation();
     pool.process_completed(64);
     REQUIRE(pool.get(model.identity())->quads.size() == 5);
     REQUIRE(volume->share_boundary() == nullptr);
@@ -322,10 +360,10 @@ TEST_CASE(
     auto small = std::make_shared<asset::model>(identity_pool, pages, 32, 32, 32);
     small->set_voxel(4, 4, 4, voxels::gray[8]);
 
-    pool.request_mesh(
+    REQUIRE(pool.request_mesh(
         asset::legacy_model_resource(small), nullptr, gfx::mesh_options{.lod_step = 4}
-    );
-    jobs.drain(job_lane::mesh);
+    ));
+    pool.wait_for_generation();
     pool.process_completed(64);
 
     const auto id = small->get_identity();

@@ -117,7 +117,7 @@ constexpr std::string_view no_arguments =
             }
         }
     );
-    const auto mesh_jobs = bindings.engine->get_jobs().get_lane_stats(job_lane::mesh);
+    const auto mesh_jobs = bindings.engine->get_renderer().get_mesh_pool().get_job_stats();
     return json::object{
         {"world_entity_count", static_cast<uint64>(world.registry().alive_entities().size())},
         {"world_model_count", model_count},

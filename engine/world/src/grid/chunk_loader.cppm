@@ -10,8 +10,9 @@ export namespace vw::ecs {
 
 class chunk_loader {
 public:
-    chunk_loader(std::unique_ptr<terrain_generator> generator, job_system& jobs,
-                 int32 voxels_per_cell = 1);
+    chunk_loader(
+        std::unique_ptr<terrain_generator> generator, job_system& jobs, int32 voxels_per_cell = 1
+    );
     ~chunk_loader();
 
     chunk_loader(const chunk_loader&)                    = delete;
@@ -25,6 +26,9 @@ public:
     [[nodiscard]] auto is_pending(vec2i coord) const -> bool;
     [[nodiscard]] auto pending_count() const -> uint32;
     [[nodiscard]] auto get_gen_stats() const -> column_gen_stats;
+    [[nodiscard]] auto get_job_stats() const -> job_group_stats {
+        return generation_jobs_.get_stats();
+    }
 
     [[nodiscard]] auto voxels_per_cell() const -> int32 {
         return voxels_per_cell_;
@@ -36,6 +40,7 @@ private:
 
     std::unique_ptr<terrain_generator> generator_;
     job_system* jobs_;
+    job_group generation_jobs_;
     int32 voxels_per_cell_ = 1;
     std::queue<std::unique_ptr<gen_column>> completed_queue_;
     mutable std::mutex completed_mutex_;

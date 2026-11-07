@@ -1,10 +1,8 @@
 module vw.world;
 
-
 import std;
 import vw.core;
 import vw.asset;
-
 
 namespace vw::ecs {
 
@@ -13,10 +11,11 @@ chunk_loader::chunk_loader(
 )
     : generator_(std::move(generator))
     , jobs_(&jobs)
+    , generation_jobs_(jobs)
     , voxels_per_cell_(std::max(voxels_per_cell, 1)) {}
 
 chunk_loader::~chunk_loader() {
-    jobs_->drain(job_lane::terrain);
+    generation_jobs_.close();
 }
 
 auto chunk_loader::request(
@@ -27,7 +26,10 @@ auto chunk_loader::request(
     }
     pending_columns_.insert(coord);
 
-    jobs_->submit(job_lane::terrain, [this, coord](uint32) { generate_(coord); });
+    if (!jobs_->submit(generation_jobs_, [this, coord](uint32) { generate_(coord); })) {
+        pending_columns_.erase(coord);
+        return false;
+    }
     return true;
 }
 
@@ -55,7 +57,9 @@ auto chunk_loader::pending_count() const -> uint32 {
     return static_cast<uint32>(pending_columns_.size());
 }
 
-auto chunk_loader::record_column_(uint64 elapsed_ns, uint64 chunks) -> void {
+auto chunk_loader::record_column_(
+    uint64 elapsed_ns, uint64 chunks
+) -> void {
     std::scoped_lock lock(stats_mutex_);
     gen_latency_.record(elapsed_ns);
     gen_chunks_ += chunks;
@@ -77,14 +81,16 @@ auto chunk_loader::get_gen_stats() const -> column_gen_stats {
         out.max_us   = summary.max_us;
     }
 
-    const auto lane = jobs_->get_lane_stats(job_lane::terrain);
-    out.queue_depth = lane.queued;
-    out.queue_peak  = lane.peak;
+    const auto jobs = generation_jobs_.get_stats();
+    out.queue_depth = jobs.queued;
+    out.queue_peak  = jobs.peak;
 
     return out;
 }
 
-auto chunk_loader::generate_(vec2i coord) -> void {
+auto chunk_loader::generate_(
+    vec2i coord
+) -> void {
     const auto started = std::chrono::steady_clock::now();
 
     auto col = std::make_unique<gen_column>(coord.x, coord.y);
@@ -118,9 +124,6 @@ auto chunk_loader::generate_(vec2i coord) -> void {
 
 }  // namespace vw::ecs
 
-
-
-
 namespace vw::ecs {
 
 // см. docs/architecture/world.md#мировая-сетка
@@ -145,13 +148,15 @@ perlin_terrain_generator::perlin_terrain_generator(
     , params_(p)
     , biomes_(p.biomes.empty() ? default_biomes() : p.biomes)
     , noise_(p.seed)
-    , regions_(region_map::params{
-          .seed           = p.seed,
-          .spacing_voxels = p.region_spacing_voxels,
-          .jitter         = p.region_jitter,
-          .warp_voxels    = p.region_warp_voxels,
-          .warp_frequency = p.region_warp_frequency,
-      }) {}
+    , regions_(
+          region_map::params{
+              .seed           = p.seed,
+              .spacing_voxels = p.region_spacing_voxels,
+              .jitter         = p.region_jitter,
+              .warp_voxels    = p.region_warp_voxels,
+              .warp_frequency = p.region_warp_frequency,
+          }
+      ) {}
 
 auto perlin_terrain_generator::cave_field_at(
     int32 wx, int32 wy, int32 wz, int32 depth
@@ -163,13 +168,14 @@ auto perlin_terrain_generator::cave_field_at(
         (static_cast<float64>(wz) * f) + 241.9
     ));
 
-    const float32 near_surface = depth < params_.cave_field_surface_reach
-        ? 1.0F - (static_cast<float32>(std::max(0, depth)) /
-                  static_cast<float32>(std::max(1, params_.cave_field_surface_reach)))
-        : 0.0F;
+    const float32 near_surface = depth < params_.cave_field_surface_reach ?
+        1.0F -
+            (static_cast<float32>(std::max(0, depth)) /
+             static_cast<float32>(std::max(1, params_.cave_field_surface_reach))) :
+        0.0F;
 
-    const float32 t = ((n + (near_surface * params_.cave_field_surface_bias)) -
-                       params_.cave_field_threshold) /
+    const float32 t =
+        ((n + (near_surface * params_.cave_field_surface_bias)) - params_.cave_field_threshold) /
         params_.cave_field_falloff;
     const float32 c = std::clamp(t, 0.0F, 1.0F);
     return c * c * (3.0F - (2.0F * c));
@@ -185,7 +191,8 @@ auto perlin_terrain_generator::cave_entrance_leak_at(
 
     return std::clamp(
         (n - params_.cave_entrance_threshold) / std::max(0.05F, params_.cave_entrance_falloff),
-        0.0F, 1.0F
+        0.0F,
+        1.0F
     );
 }
 
@@ -198,19 +205,18 @@ auto perlin_terrain_generator::cave_openness_at(
 
     const auto spacing = static_cast<float32>(std::max(1, params_.cave_level_spacing));
     const auto phase   = static_cast<float32>(wy) * 6.2831853F / spacing;
-    const float32 band =
-        1.0F - (params_.cave_level_contrast * (0.5F - (0.5F * std::cos(phase))));
+    const float32 band = 1.0F - (params_.cave_level_contrast * (0.5F - (0.5F * std::cos(phase))));
 
     const auto fc = params_.cave_cheese_frequency;
-    const auto cheese = static_cast<float32>(
-        noise_.noise3d(x * fc, y * fc * params_.cave_cheese_squash, z * fc)
-    );
-    const float32 cheese_open =
-        (params_.cave_cheese_width * field * band) - std::abs(cheese);
+    const auto cheese =
+        static_cast<float32>(noise_.noise3d(x * fc, y * fc * params_.cave_cheese_squash, z * fc));
+    const float32 cheese_open = (params_.cave_cheese_width * field * band) - std::abs(cheese);
 
     const auto ft = params_.cave_tunnel_frequency;
-    const auto ta = static_cast<float32>(noise_.noise3d((x * ft) + 71.5, (y * ft) + 13.7, (z * ft) + 39.1));
-    const auto tb = static_cast<float32>(noise_.noise3d((x * ft) - 128.3, (y * ft) + 96.2, (z * ft) - 57.4));
+    const auto ta =
+        static_cast<float32>(noise_.noise3d((x * ft) + 71.5, (y * ft) + 13.7, (z * ft) + 39.1));
+    const auto tb =
+        static_cast<float32>(noise_.noise3d((x * ft) - 128.3, (y * ft) + 96.2, (z * ft) - 57.4));
     const float32 tunnel_open =
         (params_.cave_tunnel_width * field) - std::sqrt((ta * ta) + (tb * tb));
 
@@ -220,7 +226,7 @@ auto perlin_terrain_generator::cave_openness_at(
     const int32 reach = params_.cave_surface_margin + params_.cave_surface_fade;
 
     if (depth < reach) {
-        const auto over = static_cast<float32>(reach - depth);
+        const auto over    = static_cast<float32>(reach - depth);
         const float32 fade = over / static_cast<float32>(std::max(1, params_.cave_surface_fade));
 
         open -= fade * 2.0F * (1.0F - leak);
@@ -236,7 +242,9 @@ auto perlin_terrain_generator::cave_openness_at(
 }
 
 auto perlin_terrain_generator::carve_caves_(
-    asset::model_edit_access& writer, terrain_context& ctx, int32 chunk_y,
+    asset::model_edit_access& writer,
+    terrain_context& ctx,
+    int32 chunk_y,
     const column_profile& profile
 ) const -> void {
     constexpr int32 s = 64;
@@ -285,9 +293,9 @@ auto perlin_terrain_generator::carve_caves_(
                 const int32 depth   = surface - wy;
 
                 const float32 leak =
-                    depth < (params_.cave_surface_margin + params_.cave_surface_fade)
-                    ? cave_entrance_leak_at(wx, wz)
-                    : 0.0F;
+                    depth < (params_.cave_surface_margin + params_.cave_surface_fade) ?
+                    cave_entrance_leak_at(wx, wz) :
+                    0.0F;
 
                 float32 shaft = 0.0F;
                 if (depth >= 0 && depth < params_.cave_entrance_depth) {
@@ -307,9 +315,10 @@ auto perlin_terrain_generator::carve_caves_(
 
                 const float32 value = cave_openness_at(wx, wy, wz, field, surface, leak);
 
-                open[(static_cast<std::size_t>(gy) * plane) + (static_cast<std::size_t>(gz) * points) + gx] =
-                    value;
-                any_open = any_open || value > 0.0F;
+                open
+                    [(static_cast<std::size_t>(gy) * plane) +
+                     (static_cast<std::size_t>(gz) * points) + gx] = value;
+                any_open                                           = any_open || value > 0.0F;
             }
         }
     }
@@ -319,8 +328,8 @@ auto perlin_terrain_generator::carve_caves_(
     }
 
     const auto sample = [&](int32 gx, int32 gy, int32 gz) -> float32 {
-        return open[(static_cast<std::size_t>(gy) * plane) +
-                    (static_cast<std::size_t>(gz) * points) + gx];
+        return open
+            [(static_cast<std::size_t>(gy) * plane) + (static_cast<std::size_t>(gz) * points) + gx];
     };
 
     const auto inv = 1.0F / static_cast<float32>(stride);
@@ -416,10 +425,10 @@ auto perlin_terrain_generator::relief_at(
     const float64 toning = std::max(0.01, static_cast<float64>(params_.tone_blend));
 
     std::array<float64, 256> distances{};
-    float64 nearest     = std::numeric_limits<float64>::max();
-    float64 runner_up   = std::numeric_limits<float64>::max();
-    std::size_t best    = 0;
-    std::size_t second  = 0;
+    float64 nearest    = std::numeric_limits<float64>::max();
+    float64 runner_up  = std::numeric_limits<float64>::max();
+    std::size_t best   = 0;
+    std::size_t second = 0;
 
     for (std::size_t index = 0; index < biomes_.size(); ++index) {
         const biome_climate& climate = climate_of(biomes_[index]);
@@ -492,11 +501,10 @@ auto perlin_terrain_generator::shape_at(
 
     const region_sample region = regions_.sample(x, z);
 
-    const float64 jf  = params_.island_jag_frequency;
-    const float64 jag = noise_.fractal((x * jf) + 133.0, (z * jf) + 77.0, 2) *
-                        params_.island_jag_voxels;
-    const float64 inside =
-        region_map::is_home(region.cell) ? region.edge_distance + jag : -1.0;
+    const float64 jf = params_.island_jag_frequency;
+    const float64 jag =
+        noise_.fractal((x * jf) + 133.0, (z * jf) + 77.0, 2) * params_.island_jag_voxels;
+    const float64 inside = region_map::is_home(region.cell) ? region.edge_distance + jag : -1.0;
 
     const relief_sample relief = relief_at(x, z);
     const float64 height       = relief.height;
@@ -512,10 +520,11 @@ auto perlin_terrain_generator::shape_at(
         };
     }
 
-    const float64 taper =
-        std::clamp(inside / std::max(1.0, static_cast<float64>(params_.island_taper_voxels)), 0.0, 1.0);
+    const float64 taper = std::clamp(
+        inside / std::max(1.0, static_cast<float64>(params_.island_taper_voxels)), 0.0, 1.0
+    );
     const float64 depth = static_cast<float64>(params_.island_min_thickness) +
-                          (taper * taper * static_cast<float64>(surface - params_.world_bottom_y));
+        (taper * taper * static_cast<float64>(surface - params_.world_bottom_y));
 
     return {
         .surface    = surface,
@@ -584,8 +593,11 @@ auto perlin_terrain_generator::surface_voxel_at(
         return std::nullopt;
     }
     const float32 slope = slope_between(
-        shape_at(wx - 1, wz).height, shape.height, shape_at(wx + 1, wz).height,
-        shape_at(wx, wz - 1).height, shape_at(wx, wz + 1).height
+        shape_at(wx - 1, wz).height,
+        shape.height,
+        shape_at(wx + 1, wz).height,
+        shape_at(wx, wz - 1).height,
+        shape_at(wx, wz + 1).height
     );
     return voxel_at(shape.surface, shape.surface, paint_at_(wx, wz, shape, slope)).color;
 }
@@ -673,12 +685,15 @@ auto perlin_terrain_generator::sample_column_(
                 continue;
             }
 
-            const float32 slope = slope_between(
-                profile.height[column_profile::ring_index(x - 1, z)], shape.height,
-                profile.height[column_profile::ring_index(x + 1, z)],
-                profile.height[column_profile::ring_index(x, z - 1)],
-                profile.height[column_profile::ring_index(x, z + 1)]
-            ) / static_cast<float32>(voxels_per_cell);
+            const float32 slope =
+                slope_between(
+                    profile.height[column_profile::ring_index(x - 1, z)],
+                    shape.height,
+                    profile.height[column_profile::ring_index(x + 1, z)],
+                    profile.height[column_profile::ring_index(x, z - 1)],
+                    profile.height[column_profile::ring_index(x, z + 1)]
+                ) /
+                static_cast<float32>(voxels_per_cell);
 
             const column_paint paint = paint_at_(
                 ((cx * s) + x) * voxels_per_cell, ((cz * s) + z) * voxels_per_cell, shape, slope
@@ -688,9 +703,10 @@ auto perlin_terrain_generator::sample_column_(
             const int32 page = ((x / p) * column_profile::pages) + (z / p);
             profile.page_min_rock[page] =
                 std::min(profile.page_min_rock[page], shape.surface - paint.depth());
-            profile.page_max_surface[page] = std::max(profile.page_max_surface[page], shape.surface);
-            profile.page_min_bottom[page]  = std::min(profile.page_min_bottom[page], shape.bottom);
-            profile.page_max_bottom[page]  = std::max(profile.page_max_bottom[page], shape.bottom);
+            profile.page_max_surface[page] =
+                std::max(profile.page_max_surface[page], shape.surface);
+            profile.page_min_bottom[page] = std::min(profile.page_min_bottom[page], shape.bottom);
+            profile.page_max_bottom[page] = std::max(profile.page_max_bottom[page], shape.bottom);
 
             profile.max_surface = std::max(profile.max_surface, shape.surface);
             profile.min_bottom  = std::min(profile.min_bottom, shape.bottom);
@@ -702,7 +718,10 @@ auto perlin_terrain_generator::sample_column_(
 
 // см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::cover_of_(
-    const terrain_context&, int32 chunk_y, const column_profile& profile, asset::content_read_view voxels,
+    const terrain_context&,
+    int32 chunk_y,
+    const column_profile& profile,
+    asset::content_read_view voxels,
     const plant_footing& footing
 ) const -> asset::cover_layer {
     constexpr int32 s = 64;
@@ -739,7 +758,10 @@ auto perlin_terrain_generator::cover_of_(
 }
 
 auto perlin_terrain_generator::generate_chunk(
-    terrain_context& ctx, int32 chunk_y, const column_profile& profile, std::span<const placed_plant> plants,
+    terrain_context& ctx,
+    int32 chunk_y,
+    const column_profile& profile,
+    std::span<const placed_plant> plants,
     const plant_footing& footing
 ) -> void {
     constexpr int32 s = 64;
@@ -747,7 +769,9 @@ auto perlin_terrain_generator::generate_chunk(
     const int32 voxels_per_cell = profile.voxels_per_cell;
 
     auto mdl = asset::create_model_resource(
-        *identity_pool_, *page_pool_, vec3i{s,s,s},
+        *identity_pool_,
+        *page_pool_,
+        vec3i{s, s, s},
         params_.world_units_per_voxel * voxels_per_cell
     );
 
@@ -801,14 +825,13 @@ auto perlin_terrain_generator::generate_chunk(
 
                         const int32 surface_cell = profile.cell_of(surface);
 
-                        const int32 top    = std::min(surface_cell, y1);
+                        const int32 top = std::min(surface_cell, y1);
                         const int32 bottom =
                             std::max(y0, std::max(bottom_cell, profile.cell_of(floor)));
 
                         for (int32 cell_y = bottom; cell_y <= top; ++cell_y) {
-                            const int32 wy = cell_y == surface_cell
-                                ? surface
-                                : cell_y * voxels_per_cell;
+                            const int32 wy =
+                                cell_y == surface_cell ? surface : cell_y * voxels_per_cell;
 
                             writer.set(x, cell_y - base_y, z, voxel_at(wy, surface, paint));
                         }
@@ -823,7 +846,7 @@ auto perlin_terrain_generator::generate_chunk(
 
     writer.compact_pages();
 
-    auto cover = cover_of_(ctx, chunk_y, profile, mdl.read(), footing);
+    auto cover                = cover_of_(ctx, chunk_y, profile, mdl.read(), footing);
     ctx.create_chunk(chunk_y) = {
         vec3i{ctx.cx, chunk_y, ctx.cz},
         std::make_shared<vw::asset::chunk_volume>(std::move(mdl), std::move(cover))
@@ -831,4 +854,3 @@ auto perlin_terrain_generator::generate_chunk(
 }
 
 }  // namespace vw::ecs
-

@@ -3,8 +3,10 @@ module;
 #ifdef _WIN32
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
+// clang-format off
 #include <Windows.h>
 #include <Psapi.h>
+// clang-format on
 #endif
 
 module vw.gfx;
@@ -48,8 +50,8 @@ engine::engine(
     window_         = std::make_unique<window>(width, height, title);
     vulkan_context_ = std::make_unique<vulkan_context>(*window_);
     renderer_       = std::make_unique<renderer_type>(
-        *vulkan_context_, *window_, voxel_registry_, *jobs_, msaa_samples,
-        bench_.present);
+        *vulkan_context_, *window_, voxel_registry_, *jobs_, msaa_samples, bench_.present
+    );
     camera_ =
         std::make_unique<camera>(45.0f, static_cast<float>(width) / static_cast<float>(height));
     world_      = std::make_unique<world_type>(voxel_registry_);
@@ -137,7 +139,8 @@ auto engine::main_loop() -> void {
         frame_start_time_ = std::chrono::high_resolution_clock::now();
         if (frame_index_ > 0) {
             stats_.between_frames_ms =
-                std::chrono::duration<float32, std::milli>(frame_start_time_ - frame_end_time_).count();
+                std::chrono::duration<float32, std::milli>(frame_start_time_ - frame_end_time_)
+                    .count();
         }
 
         auto current_time = std::chrono::high_resolution_clock::now();
@@ -172,9 +175,11 @@ auto engine::main_loop() -> void {
 
 auto engine::pace_frame_() -> void {
     const auto& present = renderer_->get_present_settings();
-    const float32 hz    = present.pace == present_pace::capped    ? present.capped_hz
-                        : present.pace == present_pace::matched ? static_cast<float32>(display_hz_)
-                                                                : 0.0f;
+    const float32 hz    = present.pace == present_pace::capped ?
+           present.capped_hz :
+           present.pace == present_pace::matched ?
+           static_cast<float32>(display_hz_) :
+           0.0f;
     if (hz <= 0.0f) {
         next_frame_at_ = {};
         return;
@@ -184,14 +189,17 @@ auto engine::pace_frame_() -> void {
         std::chrono::duration<float64>(1.0 / static_cast<float64>(hz))
     );
     const auto now = std::chrono::steady_clock::now();
-    if (next_frame_at_ == std::chrono::steady_clock::time_point{} || now - next_frame_at_ > interval) {
+    if (next_frame_at_ == std::chrono::steady_clock::time_point{} ||
+        now - next_frame_at_ > interval) {
         next_frame_at_ = now;
     }
     sleep_until_(next_frame_at_);
     next_frame_at_ += interval;
 }
 
-auto engine::sleep_until_(std::chrono::steady_clock::time_point wake) -> void {
+auto engine::sleep_until_(
+    std::chrono::steady_clock::time_point wake
+) -> void {
     constexpr auto spun = std::chrono::microseconds{600};
 
 #ifdef _WIN32
@@ -200,9 +208,11 @@ auto engine::sleep_until_(std::chrono::steady_clock::time_point wake) -> void {
             nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS
         );
     }
-    if (const auto left = wake - std::chrono::steady_clock::now(); pace_timer_ != nullptr && left > spun) {
+    if (const auto left = wake - std::chrono::steady_clock::now();
+        pace_timer_ != nullptr && left > spun) {
         LARGE_INTEGER due{};
-        due.QuadPart = -std::chrono::duration_cast<std::chrono::nanoseconds>(left - spun).count() / 100;
+        due.QuadPart =
+            -std::chrono::duration_cast<std::chrono::nanoseconds>(left - spun).count() / 100;
         if (SetWaitableTimer(pace_timer_, &due, 0, nullptr, nullptr, FALSE) != 0) {
             WaitForSingleObject(pace_timer_, INFINITE);
         }
@@ -217,8 +227,8 @@ auto engine::sleep_until_(std::chrono::steady_clock::time_point wake) -> void {
 }
 
 auto engine::note_hitch_() const -> void {
-    constexpr float32 hitch_ms        = 25.0f;
-    constexpr uint64 settling_frames  = 30;
+    constexpr float32 hitch_ms       = 25.0f;
+    constexpr uint64 settling_frames = 30;
     if (frame_index_ < settling_frames ||
         (stats_.frame_ms < hitch_ms && stats_.between_frames_ms < hitch_ms)) {
         return;
@@ -231,11 +241,24 @@ auto engine::note_hitch_() const -> void {
         "app update {:.1f}, track {:.1f}, begin {:.1f}, app render {:.1f}, debug {:.1f}, renderer "
         "{:.1f} "
         "(mesh sync {:.1f}, pool {:.1f}, grass {:.1f}, light cache {:.1f}), end {:.1f}",
-        std::chrono::duration<float32>(std::chrono::high_resolution_clock::now() - start_time_).count(),
-        frame_index_, stats_.frame_ms, stats_.between_frames_ms, stats_.poll_events_ms,
-        stats_.world_update_ms, stats_.app_update_ms, stats_.track_ms, stats_.begin_frame_ms,
-        stats_.app_render_ms, stats_.debug_tool_ms, stats_.renderer_ms, render.mesh_sync_ms,
-        render.buffer_pool_update_ms, render.grass_prepare_ms, render.light_cache_ms, stats_.end_frame_ms
+        std::chrono::duration<float32>(std::chrono::high_resolution_clock::now() - start_time_)
+            .count(),
+        frame_index_,
+        stats_.frame_ms,
+        stats_.between_frames_ms,
+        stats_.poll_events_ms,
+        stats_.world_update_ms,
+        stats_.app_update_ms,
+        stats_.track_ms,
+        stats_.begin_frame_ms,
+        stats_.app_render_ms,
+        stats_.debug_tool_ms,
+        stats_.renderer_ms,
+        render.mesh_sync_ms,
+        render.buffer_pool_update_ms,
+        render.grass_prepare_ms,
+        render.light_cache_ms,
+        stats_.end_frame_ms
     );
 }
 
@@ -248,9 +271,11 @@ auto engine::bench_tick_() -> void {
     if (!ready_recorded_) {
         ready_recorded_ = true;
         ready_frames_   = frame_index_;
-        ready_ms_       = std::chrono::duration<float32, std::milli>(
-                        std::chrono::high_resolution_clock::now() - start_time_
-                    ).count();
+        ready_ms_ =
+            std::chrono::duration<float32, std::milli>(
+                std::chrono::high_resolution_clock::now() - start_time_
+            )
+                .count();
     }
 
     if (frame_index_ - bench_start_frame_ <= bench_.warmup_frames) {
@@ -269,9 +294,9 @@ auto engine::sample_frame_() const -> frame_sample {
     const auto& render = renderer_->get_stats();
 
     return {
-        .engine  = stats_,
-        .render  = render.timing,
-        .grid    = world_->system<ecs::world_grid_system>().get_stats(),
+        .engine = stats_,
+        .render = render.timing,
+        .grid   = world_->system<ecs::world_grid_system>().get_stats(),
 
         .light_bricks     = render.light_cache.bricks_frame,
         .light_waiting    = render.light_cache.waiting,
@@ -286,9 +311,11 @@ auto engine::trace_tick_() -> void {
     const frame_sample sample = sample_frame_();
     const auto& pool          = renderer_->get_stats().combined_buffers.timing;
 
-    const float32 elapsed_ms = std::chrono::duration<float32, std::milli>(
-        std::chrono::high_resolution_clock::now() - start_time_
-    ).count();
+    const float32 elapsed_ms =
+        std::chrono::duration<float32, std::milli>(
+            std::chrono::high_resolution_clock::now() - start_time_
+        )
+            .count();
 
     trace_extras_.clear();
     trace_extras_.push_back({"elapsed_ms", elapsed_ms});
@@ -304,12 +331,15 @@ auto engine::trace_tick_() -> void {
     trace_extras_.push_back({"pool_transforms", pool.transforms_ms});
     trace_extras_.push_back({"pool_staging_flush", pool.staging_flush_ms});
     trace_extras_.push_back({"occupancy_pack", renderer_->get_stats().occupancy.pack_ms});
-    trace_extras_.push_back({
-        "jobs_terrain", static_cast<float32>(jobs_->get_lane_stats(job_lane::terrain).queued)
-    });
-    trace_extras_.push_back({
-        "jobs_mesh", static_cast<float32>(jobs_->get_lane_stats(job_lane::mesh).queued)
-    });
+    trace_extras_.push_back(
+        {"jobs_terrain",
+         static_cast<float32>(
+             world_->system<ecs::world_grid_system>().get_loader_job_stats().queued
+         )}
+    );
+    trace_extras_.push_back(
+        {"jobs_mesh", static_cast<float32>(renderer_->get_mesh_pool().get_job_stats().queued)}
+    );
     for (const auto& timing : world_->get_system_timings()) {
         trace_extras_.push_back({timing.name, timing.ms});
     }
@@ -534,10 +564,10 @@ auto engine::write_bench_report_() const -> void {
         "{} merged, {} pockets at most\n",
         cull.visible,
         cull.chunks,
-        cull.chunks > 0
-            ? 100.0F * static_cast<float32>(cull.chunks - cull.visible) /
-                  static_cast<float32>(cull.chunks)
-            : 0.0F,
+        cull.chunks > 0 ?
+            100.0F * static_cast<float32>(cull.chunks - cull.visible) /
+                static_cast<float32>(cull.chunks) :
+            0.0F,
         cull.walk_ms,
         cull.visited,
         cull.visited_empty,
@@ -627,8 +657,8 @@ auto engine::render(
         }
         stats_.app_render_ms = measure_ms([&] { app_->render(delta_time); });
         stats_.debug_tool_ms = measure_ms([&] { debug_tool_->render(delta_time); });
-        stats_.renderer_ms  = measure_ms([&] { renderer_->render(*world_, *camera_); });
-        stats_.end_frame_ms = measure_ms([&] { renderer_->end_frame(); });
+        stats_.renderer_ms   = measure_ms([&] { renderer_->render(*world_, *camera_); });
+        stats_.end_frame_ms  = measure_ms([&] { renderer_->end_frame(); });
     });
 
     world_->clear_changed();
@@ -668,7 +698,7 @@ auto engine::update_stats() -> void {
 auto engine::measure_cpu_load_() -> void {
 #ifdef _WIN32
     constexpr uint32 logged_readings = 15;
-    const auto ticks_of = [](const FILETIME& time) {
+    const auto ticks_of              = [](const FILETIME& time) {
         return (static_cast<uint64>(time.dwHighDateTime) << 32U) | time.dwLowDateTime;
     };
     FILETIME idle{};
@@ -687,14 +717,18 @@ auto engine::measure_cpu_load_() -> void {
     };
     const uint64 whole = now[1] - cpu_ticks_seen_[1];
     if (cpu_readings_ > 0 && whole > 0) {
-        const uint64 rested       = now[0] - cpu_ticks_seen_[0];
-        stats_.machine_cpu_share  = 1.0f - (static_cast<float32>(rested) / static_cast<float32>(whole));
-        stats_.process_cpu_share  =
+        const uint64 rested = now[0] - cpu_ticks_seen_[0];
+        stats_.machine_cpu_share =
+            1.0f - (static_cast<float32>(rested) / static_cast<float32>(whole));
+        stats_.process_cpu_share =
             static_cast<float32>(now[2] - cpu_ticks_seen_[2]) / static_cast<float32>(whole);
         if (cpu_readings_ <= logged_readings) {
             log::info(
-                lc_bench_, "cpu load in second {}: machine {:.0f} %, this process {:.0f} %, others {:.0f} %",
-                cpu_readings_, stats_.machine_cpu_share * 100.0f, stats_.process_cpu_share * 100.0f,
+                lc_bench_,
+                "cpu load in second {}: machine {:.0f} %, this process {:.0f} %, others {:.0f} %",
+                cpu_readings_,
+                stats_.machine_cpu_share * 100.0f,
+                stats_.process_cpu_share * 100.0f,
                 (stats_.machine_cpu_share - stats_.process_cpu_share) * 100.0f
             );
         }
@@ -729,9 +763,11 @@ auto engine::calculate_commit_usage() -> uint64 {
 }
 
 auto engine::calculate_vram_usage() const -> uint64 {
-    const auto chain = vulkan_context_->get_physical_device().getMemoryProperties2<
-        vk::PhysicalDeviceMemoryProperties2,
-        vk::PhysicalDeviceMemoryBudgetPropertiesEXT>();
+    const auto chain =
+        vulkan_context_->get_physical_device()
+            .getMemoryProperties2<
+                vk::PhysicalDeviceMemoryProperties2,
+                vk::PhysicalDeviceMemoryBudgetPropertiesEXT>();
 
     const auto& mem_props = chain.get<vk::PhysicalDeviceMemoryProperties2>().memoryProperties;
     const auto& budget    = chain.get<vk::PhysicalDeviceMemoryBudgetPropertiesEXT>();

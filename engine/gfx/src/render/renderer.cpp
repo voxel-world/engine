@@ -610,7 +610,7 @@ auto renderer::sync_meshes_(
                 break;
             }
             slice.done_one();
-            mesh_pool_.request_mesh(
+            const bool submitted = mesh_pool_.request_mesh(
                 comp.resource,
                 grid != nullptr ? grid->volume : no_grid,
                 mesh_options{
@@ -618,6 +618,9 @@ auto renderer::sync_meshes_(
                     .lod_step    = step,
                 }
             );
+            if (!submitted) {
+                break;
+            }
             if (ent.index >= pending_mesh_slots_.size()) {
                 pending_mesh_slots_.resize(
                     static_cast<std::size_t>(ent.index) + 1, no_pending_slot
