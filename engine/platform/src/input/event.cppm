@@ -3,6 +3,7 @@ export module vw.platform:event;
 import std;
 
 import vw.core;
+import vw.input;
 import :input;
 
 export namespace vw::plat {

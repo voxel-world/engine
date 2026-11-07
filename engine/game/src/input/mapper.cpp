@@ -2,6 +2,7 @@ module vw.game;
 
 import std;
 import vw.core;
+import vw.input;
 import vw.ecs;
 
 namespace vw::game {
@@ -32,13 +33,12 @@ auto default_input_bindings() -> input_bindings {
                 {mouse::buttons::LEFT, input_action::attack},
                 {mouse::buttons::RIGHT, input_action::block},
             },
-        .key_moves =
-            {
-                {keys::W, move_direction::forward},
-                {keys::S, move_direction::back},
-                {keys::A, move_direction::left},
-                {keys::D, move_direction::right},
-            },
+        .key_moves = {
+            {keys::W, move_direction::forward},
+            {keys::S, move_direction::back},
+            {keys::A, move_direction::left},
+            {keys::D, move_direction::right},
+        },
     };
 }
 

@@ -3,6 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
+import vw.input;
 import vw.ecs;
 import vw.world;
 import vw.platform;
@@ -13,7 +14,10 @@ namespace vw::sculptor {
 select_entity_tool::select_entity_tool(
     engine_type& eng, app_state& st, operation_manager& op_manager
 )
-    : engine_(&eng), state_(&st), hovered_entity_(ecs::invalid_entity), gizmo_(eng, st, op_manager) {}
+    : engine_(&eng)
+    , state_(&st)
+    , hovered_entity_(ecs::invalid_entity)
+    , gizmo_(eng, st, op_manager) {}
 
 auto select_entity_tool::render(
     [[maybe_unused]] float delta_time

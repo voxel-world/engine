@@ -8,12 +8,11 @@ target_sources(vw_core
     PUBLIC
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/core.cppm
-            src/types/types.cppm
+            src/types.cppm
             src/color/color.cppm
             src/color/palette.cppm
-            src/text/string_map.cppm
             src/time/timing.cppm
-            src/diagnostics/latency.cppm
+            src/time/latency.cppm
             src/concurrency/jobs.cppm
             src/build_info.cppm
             src/fs/files.cppm
@@ -28,9 +27,8 @@ target_sources(vw_core
             src/spatial/cube.cppm
             src/log/log.cppm
             src/json/json.cppm
-            src/input/input.cppm
     PRIVATE
-        src/diagnostics/latency.cpp
+        src/time/latency.cpp
         src/concurrency/jobs.cpp
         src/fs/files.cpp
         src/math/math.cpp

@@ -4,7 +4,9 @@ import std;
 
 namespace vw {
 
-auto latency_histogram::merge(const latency_histogram& other) -> void {
+auto latency_histogram::merge(
+    const latency_histogram& other
+) -> void {
     for (uint32 i = 0; i < bucket_count; ++i) {
         buckets_[i] += other.buckets_[i];
     }

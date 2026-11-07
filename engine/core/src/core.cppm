@@ -1,9 +1,8 @@
 export module vw.core;
 
 export import :types;
-export import :text.string_map;
 export import :time.timing;
-export import :diagnostics.latency;
+export import :time.latency;
 export import :concurrency.jobs;
 export import :build_info;
 export import :fs.files;
@@ -20,4 +19,3 @@ export import :voxels;
 export import :voxels.catalog;
 export import :voxels.materials;
 export import :spatial.cube;
-export import :input;

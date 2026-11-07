@@ -3,6 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
+import vw.input;
 import vw.ecs;
 import vw.world;
 import vw.platform;

@@ -2,6 +2,7 @@ module vw.game;
 
 import std;
 import vw.core;
+import vw.input;
 
 namespace vw::game {
 namespace {
@@ -9,7 +10,9 @@ namespace {
 constexpr std::string_view actions_key = "actions";
 constexpr std::string_view move_key    = "move";
 
-auto failure(const json::cursor& at, std::string_view message) -> std::unexpected<std::string> {
+auto failure(
+    const json::cursor& at, std::string_view message
+) -> std::unexpected<std::string> {
     return std::unexpected{std::format("{}: {}", at.path(), message)};
 }
 

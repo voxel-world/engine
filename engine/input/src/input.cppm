@@ -1,8 +1,8 @@
-export module vw.core:input;
+export module vw.input;
 
 import std;
 
-import :types;
+import vw.core;
 
 export namespace vw {
 
@@ -123,27 +123,116 @@ inline constexpr std::size_t key_count = std::to_underlying(keys::NUM_EQUAL) + 1
 
 inline constexpr std::array<std::string_view, key_count> key_names{
     "unknown",
-    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
-    "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
-    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
-    "escape", "enter", "tab", "space", "backspace", "delete", "insert", "home", "end",
-    "page_up", "page_down",
-    "left", "right", "up", "down",
-    "left_shift", "right_shift", "left_control", "right_control",
-    "left_alt", "right_alt", "left_super", "right_super",
-    "grave_accent", "minus", "equal", "left_bracket", "right_bracket", "backslash",
-    "semicolon", "apostrophe", "comma", "period", "slash",
-    "num_0", "num_1", "num_2", "num_3", "num_4", "num_5", "num_6", "num_7", "num_8", "num_9",
-    "num_decimal", "num_divide", "num_multiply", "num_subtract", "num_add", "num_enter",
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+    "j",
+    "k",
+    "l",
+    "m",
+    "n",
+    "o",
+    "p",
+    "q",
+    "r",
+    "s",
+    "t",
+    "u",
+    "v",
+    "w",
+    "x",
+    "y",
+    "z",
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "f8",
+    "f9",
+    "f10",
+    "f11",
+    "f12",
+    "escape",
+    "enter",
+    "tab",
+    "space",
+    "backspace",
+    "delete",
+    "insert",
+    "home",
+    "end",
+    "page_up",
+    "page_down",
+    "left",
+    "right",
+    "up",
+    "down",
+    "left_shift",
+    "right_shift",
+    "left_control",
+    "right_control",
+    "left_alt",
+    "right_alt",
+    "left_super",
+    "right_super",
+    "grave_accent",
+    "minus",
+    "equal",
+    "left_bracket",
+    "right_bracket",
+    "backslash",
+    "semicolon",
+    "apostrophe",
+    "comma",
+    "period",
+    "slash",
+    "num_0",
+    "num_1",
+    "num_2",
+    "num_3",
+    "num_4",
+    "num_5",
+    "num_6",
+    "num_7",
+    "num_8",
+    "num_9",
+    "num_decimal",
+    "num_divide",
+    "num_multiply",
+    "num_subtract",
+    "num_add",
+    "num_enter",
     "num_equal",
 };
 
-[[nodiscard]] constexpr auto key_name(keys key) -> std::string_view {
+[[nodiscard]] constexpr auto key_name(
+    keys key
+) -> std::string_view {
     return key_names[std::to_underlying(key)];
 }
 
-[[nodiscard]] constexpr auto key_from_name(std::string_view name) -> std::optional<keys> {
+[[nodiscard]] constexpr auto key_from_name(
+    std::string_view name
+) -> std::optional<keys> {
     for (std::size_t i = 1; i < key_count; ++i) {
         if (key_names[i] == name) {
             return static_cast<keys>(i);
@@ -162,11 +251,15 @@ enum class mods : uint8 {
     NUM_LOCK  = 1 << 5,
 };
 
-[[nodiscard]] constexpr auto operator&(mods lhs, mods rhs) -> bool {
+[[nodiscard]] constexpr auto operator&(
+    mods lhs, mods rhs
+) -> bool {
     return (std::to_underlying(lhs) & std::to_underlying(rhs)) != 0;
 }
 
-[[nodiscard]] constexpr auto operator|(mods lhs, mods rhs) -> mods {
+[[nodiscard]] constexpr auto operator|(
+    mods lhs, mods rhs
+) -> mods {
     return static_cast<mods>(std::to_underlying(lhs) | std::to_underlying(rhs));
 }
 
@@ -188,15 +281,25 @@ enum class buttons : uint8 {
 inline constexpr std::size_t button_count = std::to_underlying(buttons::BUTTON_8) + 1;
 
 inline constexpr std::array<std::string_view, button_count> button_names{
-    "mouse_left", "mouse_right", "mouse_middle", "mouse_4",
-    "mouse_5",    "mouse_6",     "mouse_7",      "mouse_8",
+    "mouse_left",
+    "mouse_right",
+    "mouse_middle",
+    "mouse_4",
+    "mouse_5",
+    "mouse_6",
+    "mouse_7",
+    "mouse_8",
 };
 
-[[nodiscard]] constexpr auto button_name(buttons button) -> std::string_view {
+[[nodiscard]] constexpr auto button_name(
+    buttons button
+) -> std::string_view {
     return button_names[std::to_underlying(button)];
 }
 
-[[nodiscard]] constexpr auto button_from_name(std::string_view name) -> std::optional<buttons> {
+[[nodiscard]] constexpr auto button_from_name(
+    std::string_view name
+) -> std::optional<buttons> {
     for (std::size_t i = 0; i < button_count; ++i) {
         if (button_names[i] == name) {
             return static_cast<buttons>(i);

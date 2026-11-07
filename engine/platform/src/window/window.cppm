@@ -3,6 +3,7 @@ export module vw.platform:window;
 import std;
 
 import vw.core;
+import vw.input;
 import :event;
 import :input;
 

@@ -3,6 +3,7 @@ export module vw.game:input.mapper;
 import std;
 
 import vw.core;
+import vw.input;
 import vw.ecs;
 
 export namespace vw::game {

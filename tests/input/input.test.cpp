@@ -2,11 +2,13 @@
 
 import std;
 
-import vw.core;
+import vw.input;
 
 using namespace vw;
 
-TEST_CASE("every key has a name of its own and is found by it", "[input]") {
+TEST_CASE(
+    "every key has a name of its own and is found by it", "[input]"
+) {
     std::set<std::string_view> seen;
 
     for (std::size_t i = 1; i < keyboard::key_count; ++i) {
@@ -20,7 +22,9 @@ TEST_CASE("every key has a name of its own and is found by it", "[input]") {
     }
 }
 
-TEST_CASE("key names follow the keys they stand for", "[input]") {
+TEST_CASE(
+    "key names follow the keys they stand for", "[input]"
+) {
     using keyboard::keys;
 
     REQUIRE(keyboard::key_name(keys::A) == "a");
@@ -37,14 +41,18 @@ TEST_CASE("key names follow the keys they stand for", "[input]") {
     REQUIRE(keyboard::key_name(keys::NUM_EQUAL) == "num_equal");
 }
 
-TEST_CASE("a name that is no key is not found", "[input]") {
+TEST_CASE(
+    "a name that is no key is not found", "[input]"
+) {
     REQUIRE_FALSE(keyboard::key_from_name("unknown").has_value());
     REQUIRE_FALSE(keyboard::key_from_name("W").has_value());
     REQUIRE_FALSE(keyboard::key_from_name("mouse_left").has_value());
     REQUIRE_FALSE(keyboard::key_from_name("").has_value());
 }
 
-TEST_CASE("mouse buttons are named apart from keys", "[input]") {
+TEST_CASE(
+    "mouse buttons are named apart from keys", "[input]"
+) {
     for (std::size_t i = 0; i < mouse::button_count; ++i) {
         const auto button = static_cast<mouse::buttons>(i);
         const auto name   = mouse::button_name(button);
@@ -57,7 +65,9 @@ TEST_CASE("mouse buttons are named apart from keys", "[input]") {
     REQUIRE(mouse::button_name(mouse::buttons::BUTTON_8) == "mouse_8");
 }
 
-TEST_CASE("modifiers combine as flags", "[input]") {
+TEST_CASE(
+    "modifiers combine as flags", "[input]"
+) {
     using keyboard::mods;
 
     const auto held = mods::SHIFT | mods::CTRL;

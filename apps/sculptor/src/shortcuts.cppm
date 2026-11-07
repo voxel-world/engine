@@ -3,6 +3,7 @@ export module vw.sculptor:shortcuts;
 import std;
 
 import vw.core;
+import vw.input;
 import vw.platform;
 import :state;
 

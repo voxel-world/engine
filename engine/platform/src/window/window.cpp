@@ -9,6 +9,7 @@ module vw.platform;
 
 import std;
 import vw.core;
+import vw.input;
 
 namespace vw::plat {
 namespace {

@@ -2,13 +2,16 @@ module vw.gfx;
 
 import std;
 import vw.core;
+import vw.input;
 import vw.ecs;
 import vw.world;
 import vw.platform;
 
 namespace vw::gfx {
 
-fps_camera_controller::fps_camera_controller(float mouse_sensitivity, float camera_speed)
+fps_camera_controller::fps_camera_controller(
+    float mouse_sensitivity, float camera_speed
+)
     : mouse_sensitivity_(mouse_sensitivity), camera_speed_(camera_speed) {}
 
 auto fps_camera_controller::setup(

@@ -1,6 +1,7 @@
 export module vw.platform:input;
 
 import vw.core;
+import vw.input;
 
 export namespace vw::plat {
 

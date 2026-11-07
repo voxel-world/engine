@@ -18,6 +18,7 @@ include(CTest)
 include(Catch)
 
 add_executable(core_tests
+    core/types.test.cpp
     core/cube.test.cpp
     core/voxels.test.cpp
     core/color.test.cpp
@@ -36,7 +37,6 @@ add_executable(core_tests
     core/build_info.test.cpp
     core/json.test.cpp
     core/json_suite.test.cpp
-    core/input.test.cpp
 )
 
 target_compile_definitions(core_tests PRIVATE
@@ -52,6 +52,12 @@ target_compile_features(core_tests PRIVATE cxx_std_23)
 vw_use_std_module(core_tests)
 
 catch_discover_tests(core_tests)
+
+add_executable(input_tests input/input.test.cpp)
+target_link_libraries(input_tests PRIVATE vw_input Catch2::Catch2WithMain)
+target_compile_features(input_tests PRIVATE cxx_std_23)
+vw_use_std_module(input_tests)
+catch_discover_tests(input_tests)
 
 add_executable(asset_tests
     asset/light_field.test.cpp

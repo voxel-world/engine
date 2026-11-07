@@ -2,6 +2,7 @@ module vw.testbed;
 
 import std;
 import vw.core;
+import vw.input;
 import vw.ecs;
 import vw.world;
 import vw.platform;
@@ -10,15 +11,15 @@ import vw.gfx;
 namespace vw::testbed {
 
 testbed_app::testbed_app(
-    gfx::engine& eng, const arg_reader& args, const scene_factory& make_scene,
+    gfx::engine& eng,
+    const arg_reader& args,
+    const scene_factory& make_scene,
     const camera_factory& make_camera
 )
     : app{eng}
     , sun_in_bench_{args.flag("--sun")}
     , quality_{quality_of(args)}
-    , view_distance_{
-          args.count("--view-distance", gfx::preset_of(quality_).view_distance_columns)
-      }
+    , view_distance_{args.count("--view-distance", gfx::preset_of(quality_).view_distance_columns)}
     , lod_distance_{args.real("--lod-distance", ecs::lod_base_chunks_behind_fog(view_distance_))}
     , lod_level_{args.text("--lod-level") ? args.integer("--lod-level", 0) : -1}
     , benching_{args.flag("--bench")}

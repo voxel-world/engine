@@ -4,7 +4,6 @@ import std;
 
 import :types;
 import :color.color;
-import :text.string_map;
 
 export namespace vw {
 

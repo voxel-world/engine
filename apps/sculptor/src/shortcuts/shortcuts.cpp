@@ -3,13 +3,16 @@ module vw.sculptor;
 import std;
 
 import vw.core;
+import vw.input;
 import vw.asset;
 import vw.platform;
 
 namespace vw::sculptor {
 namespace {
 
-constexpr auto held_mods(plat::keyboard::mods mods) -> uint32 {
+constexpr auto held_mods(
+    plat::keyboard::mods mods
+) -> uint32 {
     constexpr uint32 meaningful = mod_shift | mod_ctrl | mod_alt | mod_super;
     return static_cast<uint32>(mods) & meaningful;
 }

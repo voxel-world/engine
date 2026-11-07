@@ -116,7 +116,7 @@ target_sources(vw_game
         src/vfx/vfx.cpp
 )
 
-target_link_libraries(vw_game PUBLIC vw_core vw_asset vw_physics vw_ecs vw_world vw_ui)
+target_link_libraries(vw_game PUBLIC vw_core vw_input vw_asset vw_physics vw_ecs vw_world vw_ui)
 target_compile_features(vw_game PUBLIC cxx_std_23)
 vw_use_std_module(vw_game)
 vw_set_warnings(vw_game)

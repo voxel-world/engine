@@ -14,6 +14,7 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
+import vw.input;
 import vw.asset;
 import vw.ecs;
 import vw.world;

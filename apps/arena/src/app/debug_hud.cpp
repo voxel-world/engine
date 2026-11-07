@@ -7,6 +7,7 @@ module vw.arena;
 import std;
 
 import vw.core;
+import vw.input;
 import vw.ecs;
 import vw.physics;
 import vw.world;

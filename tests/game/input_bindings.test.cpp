@@ -4,13 +4,16 @@
 import std;
 
 import vw.core;
+import vw.input;
 import vw.game;
 
 using namespace vw;
 using Catch::Matchers::ContainsSubstring;
 using keyboard::keys;
 
-TEST_CASE("a layout names actions, keys and mouse buttons", "[game][bindings]") {
+TEST_CASE(
+    "a layout names actions, keys and mouse buttons", "[game][bindings]"
+) {
     const auto bindings = game::parse_input_bindings(R"({
         "actions": { "attack": ["mouse_left", "e"], "jump": ["space"] },
         "move": { "forward": ["w", "up"] }

@@ -1,4 +1,4 @@
-export module vw.core:diagnostics.latency;
+export module vw.core:time.latency;
 
 import std;
 
@@ -17,14 +17,16 @@ struct latency_summary {
 
 class latency_histogram final {
 public:
-    static constexpr uint32 exact_limit_us    = 4096;
-    static constexpr uint32 coarse_limit_us   = 65536;
-    static constexpr uint32 coarse_step_us    = 16;
-    static constexpr uint32 coarse_buckets    = (coarse_limit_us - exact_limit_us) / coarse_step_us;
-    static constexpr uint32 doubling_buckets  = 32;
-    static constexpr uint32 bucket_count      = exact_limit_us + coarse_buckets + doubling_buckets;
+    static constexpr uint32 exact_limit_us   = 4096;
+    static constexpr uint32 coarse_limit_us  = 65536;
+    static constexpr uint32 coarse_step_us   = 16;
+    static constexpr uint32 coarse_buckets   = (coarse_limit_us - exact_limit_us) / coarse_step_us;
+    static constexpr uint32 doubling_buckets = 32;
+    static constexpr uint32 bucket_count     = exact_limit_us + coarse_buckets + doubling_buckets;
 
-    auto record(uint64 nanos) -> void {
+    auto record(
+        uint64 nanos
+    ) -> void {
         const auto micros = static_cast<uint32>(nanos / 1000);
         ++buckets_[bucket_of(micros)];
         ++count_;
@@ -47,7 +49,9 @@ public:
     }
 
 private:
-    [[nodiscard]] static auto bucket_of(uint32 micros) -> uint32 {
+    [[nodiscard]] static auto bucket_of(
+        uint32 micros
+    ) -> uint32 {
         if (micros < exact_limit_us) {
             return micros;
         }
@@ -58,7 +62,9 @@ private:
         return exact_limit_us + coarse_buckets + std::min(doublings, doubling_buckets - 1);
     }
 
-    [[nodiscard]] static auto bucket_floor_us(uint32 index) -> uint32 {
+    [[nodiscard]] static auto bucket_floor_us(
+        uint32 index
+    ) -> uint32 {
         if (index < exact_limit_us) {
             return index;
         }
