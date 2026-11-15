@@ -5,7 +5,6 @@ import std;
 import vw.core;
 import vw.platform;
 import vulkan;
-import :resource.memory_blocks;
 
 namespace vw::gfx {
 using namespace ::vw::plat;
@@ -13,6 +12,7 @@ using namespace ::vw::plat;
 
 export namespace vw::gfx {
 
+class memory_blocks;
 
 struct queue_family_indices {
     std::optional<uint32> graphics_family;
@@ -41,6 +41,7 @@ public:
     [[nodiscard]] auto get_instance() const -> vk::Instance;
     [[nodiscard]] auto get_device() const -> vk::Device;
     [[nodiscard]] auto get_physical_device() const -> vk::PhysicalDevice;
+    [[nodiscard]] auto get_device_memory_usage() const -> uint64;
     [[nodiscard]] auto get_graphics_queue() const -> vk::Queue;
     [[nodiscard]] auto get_present_queue() const -> vk::Queue;
     [[nodiscard]] auto get_surface() const -> vk::SurfaceKHR;
@@ -76,13 +77,8 @@ private:
 
     window* window_;
 
-    vk::Instance instance_;
-    vk::SurfaceKHR surface_;
-    vk::PhysicalDevice physical_device_;
-    vk::Device device_;
-    vk::Queue graphics_queue_;
-    vk::Queue present_queue_;
-    vk::CommandPool command_pool_;
+    struct native_state;
+    std::unique_ptr<native_state> native_;
     queue_family_indices queue_families_;
     bool counts_pipeline_statistics_ = false;
     bool counts_samples_exactly_     = false;
@@ -92,8 +88,6 @@ private:
     std::unique_ptr<memory_blocks> memory_blocks_;
 
 #ifndef NDEBUG
-    vk::DebugUtilsMessengerEXT debug_messenger_;
-
     auto setup_debug_messenger_() -> void;
 #endif
 };

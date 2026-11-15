@@ -7,6 +7,7 @@ import vw.ecs;
 import vw.world;
 import vw.platform;
 import :vk;
+import :resource.memory_blocks;
 
 namespace vw::gfx {
 namespace {
@@ -43,10 +44,23 @@ auto debug_callback(
 
 }  // namespace
 
+struct vulkan_context::native_state {
+    vk::Instance instance_;
+    vk::SurfaceKHR surface_;
+    vk::PhysicalDevice physical_device_;
+    vk::Device device_;
+    vk::Queue graphics_queue_;
+    vk::Queue present_queue_;
+    vk::CommandPool command_pool_;
+#ifndef NDEBUG
+    vk::DebugUtilsMessengerEXT debug_messenger_;
+#endif
+};
+
 vulkan_context::vulkan_context(
     window& window
 )
-    : window_(&window) {
+    : window_(&window), native_(std::make_unique<native_state>()) {
     device_extensions_ = {vk::KHRSwapchainExtensionName, vk::EXTMemoryBudgetExtensionName};
 #ifdef __APPLE__
     device_extensions_.push_back("VK_KHR_portability_subset");
@@ -70,13 +84,13 @@ vulkan_context::vulkan_context(
 
 vulkan_context::~vulkan_context() {
     memory_blocks_.reset();
-    device_.destroyCommandPool(command_pool_);
-    device_.destroy();
+    native_->device_.destroyCommandPool(native_->command_pool_);
+    native_->device_.destroy();
 #ifndef NDEBUG
-    instance_.destroyDebugUtilsMessengerEXT(debug_messenger_);
+    native_->instance_.destroyDebugUtilsMessengerEXT(native_->debug_messenger_);
 #endif
-    instance_.destroySurfaceKHR(surface_);
-    instance_.destroy();
+    native_->instance_.destroySurfaceKHR(native_->surface_);
+    native_->instance_.destroy();
 }
 
 auto vulkan_context::get_memory_blocks() const -> memory_blocks& {
@@ -84,31 +98,31 @@ auto vulkan_context::get_memory_blocks() const -> memory_blocks& {
 }
 
 auto vulkan_context::get_instance() const -> vk::Instance {
-    return instance_;
+    return native_->instance_;
 }
 
 auto vulkan_context::get_device() const -> vk::Device {
-    return device_;
+    return native_->device_;
 }
 
 auto vulkan_context::get_physical_device() const -> vk::PhysicalDevice {
-    return physical_device_;
+    return native_->physical_device_;
 }
 
 auto vulkan_context::get_graphics_queue() const -> vk::Queue {
-    return graphics_queue_;
+    return native_->graphics_queue_;
 }
 
 auto vulkan_context::get_present_queue() const -> vk::Queue {
-    return present_queue_;
+    return native_->present_queue_;
 }
 
 auto vulkan_context::get_surface() const -> vk::SurfaceKHR {
-    return surface_;
+    return native_->surface_;
 }
 
 auto vulkan_context::get_command_pool() const -> vk::CommandPool {
-    return command_pool_;
+    return native_->command_pool_;
 }
 
 auto vulkan_context::get_queue_families() const -> queue_family_indices {
@@ -116,7 +130,7 @@ auto vulkan_context::get_queue_families() const -> queue_family_indices {
 }
 
 auto vulkan_context::query_swapchain_support_() const -> swapchain_support_details {
-    return query_swapchain_support_(physical_device_);
+    return query_swapchain_support_(native_->physical_device_);
 }
 
 auto vulkan_context::create_instance_() -> void {
@@ -171,20 +185,20 @@ auto vulkan_context::create_instance_() -> void {
     create_info.ppEnabledLayerNames = validation_layers.data();
 #endif
 
-    instance_ = vk_must(vk::createInstance(create_info), "create vulkan instance");
-    dispatcher().init(instance_);
+    native_->instance_ = vk_must(vk::createInstance(create_info), "create vulkan instance");
+    dispatcher().init(native_->instance_);
 }
 
 auto vulkan_context::create_surface_() -> void {
     const uint64 handle = window_->create_surface(
-        reinterpret_cast<uint64>(static_cast<vk::Instance::NativeType>(instance_))
+        reinterpret_cast<uint64>(static_cast<vk::Instance::NativeType>(native_->instance_))
     );
-    surface_ = vk::SurfaceKHR{reinterpret_cast<vk::SurfaceKHR::NativeType>(handle)};
+    native_->surface_ = vk::SurfaceKHR{reinterpret_cast<vk::SurfaceKHR::NativeType>(handle)};
 }
 
 auto vulkan_context::pick_physical_device_() -> void {
     const auto devices =
-        vk_must(instance_.enumeratePhysicalDevices(), "enumerate physical devices");
+        vk_must(native_->instance_.enumeratePhysicalDevices(), "enumerate physical devices");
 
     if (devices.empty()) {
         throw std::runtime_error("failed to find gpu with vulkan support");
@@ -194,7 +208,7 @@ auto vulkan_context::pick_physical_device_() -> void {
 
     for (const auto& device : devices) {
         if (is_device_suitable_(device)) {
-            physical_device_ = device;
+            native_->physical_device_ = device;
             log::info(lc_, "Selected device: {}", device.getProperties().deviceName.data());
             return;
         }
@@ -205,7 +219,7 @@ auto vulkan_context::pick_physical_device_() -> void {
 }
 
 auto vulkan_context::create_logical_device_() -> void {
-    queue_families_ = find_queue_families_(physical_device_);
+    queue_families_ = find_queue_families_(native_->physical_device_);
 
     const std::set<uint32> unique_queue_families = {
         queue_families_.graphics_family.value(), queue_families_.present_family.value()
@@ -223,9 +237,10 @@ auto vulkan_context::create_logical_device_() -> void {
     }
 
     counts_pipeline_statistics_ =
-        physical_device_.getFeatures().pipelineStatisticsQuery == vk::True;
+        native_->physical_device_.getFeatures().pipelineStatisticsQuery == vk::True;
 
-    counts_samples_exactly_ = physical_device_.getFeatures().occlusionQueryPrecise == vk::True;
+    counts_samples_exactly_ =
+        native_->physical_device_.getFeatures().occlusionQueryPrecise == vk::True;
 
     const vk::PhysicalDeviceFeatures device_features{
         .multiDrawIndirect         = vk::True,
@@ -251,22 +266,23 @@ auto vulkan_context::create_logical_device_() -> void {
             vk::PhysicalDeviceShaderDrawParametersFeatures{.shaderDrawParameters = vk::True},
         };
 
-    device_ = vk_must(
-        physical_device_.createDevice(create_info.get<vk::DeviceCreateInfo>()),
+    native_->device_ = vk_must(
+        native_->physical_device_.createDevice(create_info.get<vk::DeviceCreateInfo>()),
         "create logical device"
     );
-    dispatcher().init(device_);
+    dispatcher().init(native_->device_);
 
-    graphics_queue_ = device_.getQueue(queue_families_.graphics_family.value(), 0);
-    present_queue_  = device_.getQueue(queue_families_.present_family.value(), 0);
+    native_->graphics_queue_ =
+        native_->device_.getQueue(queue_families_.graphics_family.value(), 0);
+    native_->present_queue_ = native_->device_.getQueue(queue_families_.present_family.value(), 0);
 }
 
 auto vulkan_context::get_timestamp_period() const -> float32 {
-    return physical_device_.getProperties().limits.timestampPeriod;
+    return native_->physical_device_.getProperties().limits.timestampPeriod;
 }
 
 auto vulkan_context::get_timestamp_valid_bits() const -> uint32 {
-    const auto families = physical_device_.getQueueFamilyProperties();
+    const auto families   = native_->physical_device_.getQueueFamilyProperties();
     const uint32 graphics = queue_families_.graphics_family.value();
     if (graphics >= families.size()) {
         return 0;
@@ -275,8 +291,8 @@ auto vulkan_context::get_timestamp_valid_bits() const -> uint32 {
 }
 
 auto vulkan_context::create_command_pool_() -> void {
-    command_pool_ = vk_must(
-        device_.createCommandPool({
+    native_->command_pool_ = vk_must(
+        native_->device_.createCommandPool({
             .flags            = vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
             .queueFamilyIndex = queue_families_.graphics_family.value(),
         }),
@@ -321,8 +337,7 @@ auto vulkan_context::is_device_suitable_(
         }
 
         log::debug(lc_, "Available Extensions:");
-        for (const auto& extension :
-             device.enumerateDeviceExtensionProperties(nullptr).value_or(
+        for (const auto& extension : device.enumerateDeviceExtensionProperties(nullptr).value_or(
                  std::vector<vk::ExtensionProperties>{}
              )) {
             log::debug(lc_, "  - {}", extension.extensionName.data());
@@ -343,7 +358,8 @@ auto vulkan_context::is_device_suitable_(
     }
 
     const auto surface_support =
-        device.getSurfaceSupportKHR(indices.graphics_family.value(), surface_).value_or(vk::False);
+        device.getSurfaceSupportKHR(indices.graphics_family.value(), native_->surface_)
+            .value_or(vk::False);
     log::debug(lc_, "Surface Support: {}", surface_support != vk::False ? "Yes" : "No");
 
     const bool suitable = indices.is_complete() && extensions_supported && swapchain_adequate;
@@ -363,7 +379,7 @@ auto vulkan_context::find_queue_families_(
             indices.graphics_family = i;
         }
 
-        if (device.getSurfaceSupportKHR(i, surface_).value_or(vk::False) != vk::False) {
+        if (device.getSurfaceSupportKHR(i, native_->surface_).value_or(vk::False) != vk::False) {
             indices.present_family = i;
         }
 
@@ -401,19 +417,19 @@ auto vulkan_context::query_swapchain_support_(
     vk::PhysicalDevice device
 ) const -> swapchain_support_details {
     return {
-        .capabilities =
-            device.getSurfaceCapabilitiesKHR(surface_).value_or(vk::SurfaceCapabilitiesKHR{}),
-        .formats =
-            device.getSurfaceFormatsKHR(surface_).value_or(std::vector<vk::SurfaceFormatKHR>{}),
-        .present_modes =
-            device.getSurfacePresentModesKHR(surface_).value_or(std::vector<vk::PresentModeKHR>{}),
+        .capabilities = device.getSurfaceCapabilitiesKHR(native_->surface_)
+                            .value_or(vk::SurfaceCapabilitiesKHR{}),
+        .formats = device.getSurfaceFormatsKHR(native_->surface_)
+                       .value_or(std::vector<vk::SurfaceFormatKHR>{}),
+        .present_modes = device.getSurfacePresentModesKHR(native_->surface_)
+                             .value_or(std::vector<vk::PresentModeKHR>{}),
     };
 }
 
 #ifndef NDEBUG
 auto vulkan_context::setup_debug_messenger_() -> void {
-    debug_messenger_ = vk_must(
-        instance_.createDebugUtilsMessengerEXT({
+    native_->debug_messenger_ = vk_must(
+        native_->instance_.createDebugUtilsMessengerEXT({
             .messageSeverity = vk::DebugUtilsMessageSeverityFlagBitsEXT::eVerbose |
                 vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning |
                 vk::DebugUtilsMessageSeverityFlagBitsEXT::eError,
@@ -426,5 +442,22 @@ auto vulkan_context::setup_debug_messenger_() -> void {
     );
 }
 #endif
+
+auto vulkan_context::get_device_memory_usage() const -> uint64 {
+    const auto chain =
+        get_physical_device()
+            .getMemoryProperties2<
+                vk::PhysicalDeviceMemoryProperties2,
+                vk::PhysicalDeviceMemoryBudgetPropertiesEXT>();
+    const auto& mem_props = chain.get<vk::PhysicalDeviceMemoryProperties2>().memoryProperties;
+    const auto& budget    = chain.get<vk::PhysicalDeviceMemoryBudgetPropertiesEXT>();
+    uint64 total_usage    = 0;
+    for (uint32 i = 0; i < mem_props.memoryHeapCount; ++i) {
+        if (mem_props.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal) {
+            total_usage += budget.heapUsage[i];
+        }
+    }
+    return total_usage;
+}
 
 }  // namespace vw::gfx

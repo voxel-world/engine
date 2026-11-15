@@ -44,8 +44,6 @@ struct bench_config {
 
     std::string trace_path;
 
-    int32 workers = 0;
-
     float32 fixed_delta_seconds = 0.0f;
 
     present_settings present;

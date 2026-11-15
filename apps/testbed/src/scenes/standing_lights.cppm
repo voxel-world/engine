@@ -3,6 +3,7 @@ export module vw.testbed:scenes.standing_lights;
 import std;
 
 import vw.core;
+import vw.gfx;
 import vw.ecs;
 import :app;
 import :args;

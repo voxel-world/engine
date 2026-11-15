@@ -76,7 +76,9 @@ auto debug_window::render_render_panel() -> void {
     metric_row("staging", combined.timing.staging_flush_ms);
 
     ImGui::Text(
-        "%-16s %6u mesh  %6u transform", "pending", combined.mesh_pending,
+        "%-16s %6u mesh  %6u transform",
+        "pending",
+        combined.mesh_pending,
         combined.transform_pending
     );
     ImGui::Unindent();
@@ -115,12 +117,17 @@ auto debug_window::render_buffers_panel() -> void {
     const auto& stats = engine_->get_renderer().get_stats().combined_buffers;
 
     ImGui::Text(
-        "quad load avg %.2f min %.2f max %.2f", stats.quad_load_avg, stats.quad_load_min,
+        "quad load avg %.2f min %.2f max %.2f",
+        stats.quad_load_avg,
+        stats.quad_load_min,
         stats.quad_load_max
     );
     ImGui::Text(
-        "mesh %u/%u instance %u/%u", stats.mesh_count, stats.mesh_capacity,
-        stats.instance_count, stats.instance_capacity
+        "mesh %u/%u instance %u/%u",
+        stats.mesh_count,
+        stats.mesh_capacity,
+        stats.instance_count,
+        stats.instance_capacity
     );
     ImGui::Separator();
 
@@ -130,12 +137,17 @@ auto debug_window::render_buffers_panel() -> void {
         ImGui::Indent();
         ImGui::Text("chunk_size: %u quads", buffer.chunk_size.quad_count);
         ImGui::Text(
-            "quad load: avg %.2f min %.2f max %.2f", buffer.quad_load_avg,
-            buffer.quad_load_min, buffer.quad_load_max
+            "quad load: avg %.2f min %.2f max %.2f",
+            buffer.quad_load_avg,
+            buffer.quad_load_min,
+            buffer.quad_load_max
         );
         ImGui::Text(
-            "mesh %u/%u instance %u/%u", buffer.mesh_count, buffer.mesh_capacity,
-            buffer.instance_count, buffer.instance_capacity
+            "mesh %u/%u instance %u/%u",
+            buffer.mesh_count,
+            buffer.mesh_capacity,
+            buffer.instance_count,
+            buffer.instance_capacity
         );
         ImGui::Unindent();
         ImGui::Separator();
@@ -173,23 +185,31 @@ auto debug_window::render_world_panel() -> void {
     ImGui::SeparatorText("terrain workers");
     const auto loader = system.get_loader_stats();
     ImGui::Text(
-        "%llu columns, %llu chunks", static_cast<unsigned long long>(loader.columns),
+        "%llu columns, %llu chunks",
+        static_cast<unsigned long long>(loader.columns),
         static_cast<unsigned long long>(loader.chunks)
     );
     ImGui::Text(
-        "mean %.0fus p50 %.0fus p99 %.0fus max %.0fus", loader.mean_us, loader.p50_us,
-        loader.p99_us, loader.max_us
+        "mean %.0fus p50 %.0fus p99 %.0fus max %.0fus",
+        loader.mean_us,
+        loader.p50_us,
+        loader.p99_us,
+        loader.max_us
     );
     ImGui::Text("queue %u, peak %u", loader.queue_depth, loader.queue_peak);
 
     ImGui::SeparatorText("mesh workers");
     const auto mesh = engine_->get_renderer().get_mesh_pool().get_gen_stats();
     ImGui::Text(
-        "%llu chunks, %llu quads", static_cast<unsigned long long>(mesh.chunks),
+        "%llu chunks, %llu quads",
+        static_cast<unsigned long long>(mesh.chunks),
         static_cast<unsigned long long>(mesh.quads)
     );
     ImGui::Text(
-        "mean %.0fus p50 %.0fus p99 %.0fus max %.0fus", mesh.mean_us, mesh.p50_us, mesh.p99_us,
+        "mean %.0fus p50 %.0fus p99 %.0fus max %.0fus",
+        mesh.mean_us,
+        mesh.p50_us,
+        mesh.p99_us,
         mesh.max_us
     );
     ImGui::Text("queue %u, peak %u", mesh.queue_depth, mesh.queue_peak);
@@ -198,16 +218,13 @@ auto debug_window::render_world_panel() -> void {
     const auto& cull = engine_->get_renderer().get_stats().combined_buffers.chunk_cull;
     ImGui::Text(
         "%s, %u of %u visible",
-        engine_->get_renderer().is_chunk_cull_enabled() ? "on" : "off", cull.visible,
+        engine_->get_renderer().is_chunk_cull_enabled() ? "on" : "off",
+        cull.visible,
         cull.chunks
     );
     ImGui::Text("walk %.2f ms", cull.walk_ms);
-    ImGui::Text(
-        "visited %u (%u empty), sealed %u", cull.visited, cull.visited_empty, cull.sealed
-    );
-    ImGui::Text(
-        "links %u, merged %u, pockets %u", cull.known_links, cull.merged, cull.max_pockets
-    );
+    ImGui::Text("visited %u (%u empty), sealed %u", cull.visited, cull.visited_empty, cull.sealed);
+    ImGui::Text("links %u, merged %u, pockets %u", cull.known_links, cull.merged, cull.max_pockets);
 }
 
 }  // namespace vw::gfx

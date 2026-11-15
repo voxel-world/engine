@@ -57,13 +57,13 @@ target_sources(vw_gfx
             src/render/renderer.cppm
             src/render/day_night.cppm
             src/debug/debug.cppm
-            src/debug/debug_window.cppm
             src/debug/debug_primitive.cppm
-            src/engine/stats.cppm
-            src/engine/report.cppm
+            src/debug/debug_window.cppm
             src/engine/app.cppm
-            src/engine/frame_recorder.cppm
             src/engine/engine.cppm
+            src/engine/frame_recorder.cppm
+            src/engine/report.cppm
+            src/engine/stats.cppm
     PRIVATE
         src/camera/camera.cpp
         src/camera/fps_camera_controller.cpp
@@ -102,16 +102,16 @@ target_sources(vw_gfx
         src/render/day_night.cpp
         src/debug/debug_primitive.cpp
         src/debug/debug_window.cpp
-        src/debug/debug_panels_stats.cpp
         src/debug/debug_panels_animation.cpp
         src/debug/debug_panels_settings.cpp
-        src/engine/report.cpp
-        src/engine/frame_recorder.cpp
+        src/debug/debug_panels_stats.cpp
         src/engine/engine.cpp
+        src/engine/frame_recorder.cpp
+        src/engine/report.cpp
 )
 
 target_link_libraries(vw_gfx
-    PUBLIC vw_core vw_asset vw_ecs vw_world vw_platform VulkanHppModule
+    PUBLIC vw_core vw_runtime vw_asset vw_ecs vw_world vw_platform VulkanHppModule
     PRIVATE glfw imgui::imgui)
 target_compile_features(vw_gfx PUBLIC cxx_std_23)
 target_include_directories(vw_gfx SYSTEM PRIVATE ${Stb_INCLUDE_DIR})

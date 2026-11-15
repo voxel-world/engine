@@ -30,11 +30,11 @@ cmake -S . -B build/ci-headless -G Ninja -DCMAKE_BUILD_TYPE=Release -DVW_BUILD_G
 
 | Targets | Назначение |
 |---|---|
-| `vw_core`, `vw_input`, `vw_asset`, `vw_net`, `vw_physics`, `vw_ecs`, `vw_world` | Headless-библиотеки движка. |
+| `vw_core`, `vw_input`, `vw_runtime_jobs`, `vw_runtime`, `vw_asset`, `vw_net`, `vw_physics`, `vw_ecs`, `vw_world` | Headless-библиотеки движка. |
 | `vw_game`, `vw_ui` | Игра и UI, тоже без Vulkan. |
 | `vw_platform`, `vw_gfx` | Графическая конфигурация. |
 | `vw_engine` | INTERFACE-набор движка для приложений; game/UI линкуются отдельно. |
-| `core_tests`, `input_tests`, `asset_tests`, `net_tests`, `physics_tests`, `ecs_tests`, `world_tests`, `game_tests`, `ui_tests` | Catch2 test executables. |
+| `core_tests`, `input_tests`, `runtime_tests`, `asset_tests`, `net_tests`, `physics_tests`, `ecs_tests`, `world_tests`, `game_tests`, `ui_tests` | Catch2 test executables. |
 | `gfx_tests` | CPU-проверки gfx; target существует только при `VW_BUILD_GFX=ON`. |
 | `vw_compile_shaders` | Компиляция GLSL через glslc. |
 | `sculptor`, `arena`, `testbed` | Приложения графической конфигурации. |

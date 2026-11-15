@@ -9,6 +9,7 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
+import vw.runtime.jobs;
 import vw.ecs;
 import vw.world;
 import vw.platform;

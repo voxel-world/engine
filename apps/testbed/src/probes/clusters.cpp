@@ -6,7 +6,9 @@ import vw.gfx;
 
 namespace vw::testbed {
 
-auto cluster_probe::collect(gfx::renderer& renderer, bool measuring) -> void {
+auto cluster_probe::collect(
+    gfx::renderer& renderer, bool measuring
+) -> void {
     for (const gfx::cull_list kind : {gfx::cull_list::sources, gfx::cull_list::blobs}) {
         auto frame = renderer.take_cluster_readback(kind);
 

@@ -12,14 +12,12 @@ module;
 module vw.gfx;
 
 import std;
-import vulkan;
 import vw.core;
 import vw.input;
 import vw.asset;
 import vw.ecs;
 import vw.world;
 import vw.platform;
-import :vk;
 import :engine;
 import :engine.frame_recorder;
 
@@ -33,9 +31,14 @@ constexpr std::chrono::milliseconds hidden_window_tick{16};
 }  // namespace
 
 engine::engine(
-    int32 width, int32 height, std::string_view title, bench_config bench, uint32 msaa_samples
+    int32 width,
+    int32 height,
+    std::string_view title,
+    bench_config bench,
+    uint32 msaa_samples,
+    runtime::config runtime
 )
-    : bench_(std::move(bench)) {
+    : runtime_(runtime), bench_(std::move(bench)) {
     log::info("{}", build_info::to_string());
     if (bench_.enabled()) {
         recorder_ = std::make_unique<frame_recorder>(bench_.measure_frames);
@@ -47,15 +50,18 @@ engine::engine(
         }
     }
 
-    jobs_           = std::make_unique<vw::job_system>(bench_.workers);
     window_         = std::make_unique<window>(width, height, title);
     vulkan_context_ = std::make_unique<vulkan_context>(*window_);
     renderer_       = std::make_unique<renderer_type>(
-        *vulkan_context_, *window_, voxel_registry_, *jobs_, msaa_samples, bench_.present
+        *vulkan_context_,
+        *window_,
+        runtime_.get_voxel_registry(),
+        runtime_.get_jobs(),
+        msaa_samples,
+        bench_.present
     );
     camera_ =
         std::make_unique<camera>(45.0f, static_cast<float>(width) / static_cast<float>(height));
-    world_      = std::make_unique<world_type>(voxel_registry_);
     debug_tool_ = std::make_unique<debug_window_type>(*this);
 
     app_ = std::make_unique<app_type>(*this);
@@ -96,6 +102,7 @@ engine::~engine() {
 
 auto engine::shutdown() -> void {
     running_ = false;
+    runtime_.request_stop();
     renderer_->get_mesh_pool().stop_gen_threads();
     renderer_->wait_idle();
 }
@@ -117,11 +124,11 @@ auto engine::get_camera() const -> camera& {
 }
 
 auto engine::get_world() const -> world_type& {
-    return *world_;
+    return runtime_.get_world();
 }
 
 auto engine::get_voxel_registry() const -> const voxel_registry& {
-    return voxel_registry_;
+    return runtime_.get_voxel_registry();
 }
 
 auto engine::get_debug_tool() const -> debug_window_type& {
@@ -134,7 +141,7 @@ auto engine::main_loop() -> void {
     running_         = true;
     last_frame_time_ = std::chrono::high_resolution_clock::now();
 
-    while (running_ && !window_->should_close()) {
+    while (running_ && !runtime_.stop_requested() && !window_->should_close()) {
         pace_frame_();
 
         frame_start_time_ = std::chrono::high_resolution_clock::now();
@@ -283,7 +290,7 @@ auto engine::bench_tick_() -> void {
         return;
     }
 
-    recorder_->record(sample_frame_(), world_->get_system_timings());
+    recorder_->record(sample_frame_(), get_world().get_system_timings());
 
     if (recorder_->sample_count() >= bench_.measure_frames) {
         write_bench_report_();
@@ -297,7 +304,7 @@ auto engine::sample_frame_() const -> frame_sample {
     return {
         .engine = stats_,
         .render = render.timing,
-        .grid   = world_->system<ecs::world_grid_system>().get_stats(),
+        .grid   = get_world().system<ecs::world_grid_system>().get_stats(),
 
         .light_bricks     = render.light_cache.bricks_frame,
         .light_waiting    = render.light_cache.waiting,
@@ -335,13 +342,13 @@ auto engine::trace_tick_() -> void {
     trace_extras_.push_back(
         {"jobs_terrain",
          static_cast<float32>(
-             world_->system<ecs::world_grid_system>().get_loader_job_stats().queued
+             get_world().system<ecs::world_grid_system>().get_loader_job_stats().queued
          )}
     );
     trace_extras_.push_back(
         {"jobs_mesh", static_cast<float32>(renderer_->get_mesh_pool().get_job_stats().queued)}
     );
-    for (const auto& timing : world_->get_system_timings()) {
+    for (const auto& timing : get_world().get_system_timings()) {
         trace_extras_.push_back({timing.name, timing.ms});
     }
 
@@ -400,7 +407,7 @@ auto engine::write_bench_report_() const -> void {
         meshing.missing[5]
     );
 
-    const auto columns = world_->system<ecs::world_grid_system>().get_loader_stats();
+    const auto columns = get_world().system<ecs::world_grid_system>().get_loader_stats();
     std::format_to(
         std::back_inserter(report_text),
         "\nterrain: {} columns, {} chunks, {:.1f} ms total\n"
@@ -424,7 +431,7 @@ auto engine::write_bench_report_() const -> void {
         ready_ms_
     );
 
-    const auto grid = world_->system<ecs::world_grid_system>().get_stats();
+    const auto grid = get_world().system<ecs::world_grid_system>().get_stats();
     std::format_to(
         std::back_inserter(report_text),
         "\ngrid: {} chunks loaded, {} drawn, {} buried in rock or open air\n",
@@ -433,7 +440,7 @@ auto engine::write_bench_report_() const -> void {
         grid.loaded_count - grid.drawn_count
     );
 
-    const auto lod = world_->system<ecs::lod_system>().get_stats();
+    const auto lod = get_world().system<ecs::lod_system>().get_stats();
     std::format_to(
         std::back_inserter(report_text),
         "lod: {} entities levelled, {} at step 1, {} at 2, {} at 4, {} at 8; "
@@ -448,7 +455,7 @@ auto engine::write_bench_report_() const -> void {
         static_cast<float64>(lod.pick_ms)
     );
 
-    const auto& pool  = world_->resource<asset::model_registry>().get_page_pool();
+    const auto& pool  = get_world().resource<asset::model_registry>().get_page_pool();
     const auto in_use = pool.allocated_count();
 
     constexpr auto to_mb = 1.0F / (1024.0F * 1024.0F);
@@ -487,7 +494,7 @@ auto engine::write_bench_report_() const -> void {
         static_cast<float32>(blocks.handed_out) * to_mb
     );
 
-    const auto& registry = world_->registry();
+    const auto& registry = get_world().registry();
     std::format_to(
         std::back_inserter(report_text),
         "ecs: {} pools, {:.1f} MB in pools\n",
@@ -642,27 +649,25 @@ auto engine::render(
     float delta_time
 ) -> bool {
     constexpr float32 loading_ms_per_frame = 0.2F;
-    world_->resource<frame_budget>().start(loading_ms_per_frame);
+    get_world().resource<frame_budget>().start(loading_ms_per_frame);
 
-    stats_.world_update_ms = measure_ms([&] { world_->update(delta_time); });
+    stats_.world_update_ms = measure_ms([&] { runtime_.update(delta_time); });
 
     stats_.app_update_ms = measure_ms([&] { app_->update(delta_time); });
-    stats_.track_ms      = measure_ms([&] { renderer_->track(*world_); });
-
-    bool opened = false;
-
-    stats_.world_render_ms = measure_ms([&] {
-        stats_.begin_frame_ms = measure_ms([&] { opened = renderer_->begin_frame(); });
-        if (!opened) {
-            return;
-        }
-        stats_.app_render_ms = measure_ms([&] { app_->render(delta_time); });
-        stats_.debug_tool_ms = measure_ms([&] { debug_tool_->render(delta_time); });
-        stats_.renderer_ms   = measure_ms([&] { renderer_->render(*world_, *camera_); });
-        stats_.end_frame_ms  = measure_ms([&] { renderer_->end_frame(); });
+    bool opened          = false;
+    runtime_.consume_changes([&](world_type& world) {
+        stats_.track_ms        = measure_ms([&] { renderer_->track(world); });
+        stats_.world_render_ms = measure_ms([&] {
+            stats_.begin_frame_ms = measure_ms([&] { opened = renderer_->begin_frame(); });
+            if (!opened) {
+                return;
+            }
+            stats_.app_render_ms = measure_ms([&] { app_->render(delta_time); });
+            stats_.debug_tool_ms = measure_ms([&] { debug_tool_->render(delta_time); });
+            stats_.renderer_ms   = measure_ms([&] { renderer_->render(world, *camera_); });
+            stats_.end_frame_ms  = measure_ms([&] { renderer_->end_frame(); });
+        });
     });
-
-    world_->clear_changed();
 
     return opened;
 }
@@ -764,22 +769,7 @@ auto engine::calculate_commit_usage() -> uint64 {
 }
 
 auto engine::calculate_vram_usage() const -> uint64 {
-    const auto chain =
-        vulkan_context_->get_physical_device()
-            .getMemoryProperties2<
-                vk::PhysicalDeviceMemoryProperties2,
-                vk::PhysicalDeviceMemoryBudgetPropertiesEXT>();
-
-    const auto& mem_props = chain.get<vk::PhysicalDeviceMemoryProperties2>().memoryProperties;
-    const auto& budget    = chain.get<vk::PhysicalDeviceMemoryBudgetPropertiesEXT>();
-
-    uint64 total_usage = 0;
-    for (uint32 i = 0; i < mem_props.memoryHeapCount; ++i) {
-        if (mem_props.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal) {
-            total_usage += budget.heapUsage[i];
-        }
-    }
-    return total_usage;
+    return vulkan_context_->get_device_memory_usage();
 }
 
 }  // namespace vw::gfx

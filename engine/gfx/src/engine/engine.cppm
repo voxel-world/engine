@@ -8,6 +8,7 @@ import :debug.window;
 import std;
 
 import vw.core;
+import vw.runtime;
 import vw.ecs;
 import vw.world;
 import vw.platform;
@@ -19,7 +20,7 @@ import :engine.frame_recorder;
 namespace vw::gfx {
 using namespace ::vw::ecs;
 using namespace ::vw::plat;
-}
+}  // namespace vw::gfx
 
 export namespace vw::gfx {
 
@@ -30,15 +31,23 @@ public:
     using debug_window_type = debug_window;
     using app_type          = app;
 
-    engine(int32 width, int32 height, std::string_view title, bench_config bench = {},
-           uint32 msaa_samples = msaa_sample_count);
+    engine(
+        int32 width,
+        int32 height,
+        std::string_view title,
+        bench_config bench      = {},
+        uint32 msaa_samples     = msaa_sample_count,
+        runtime::config runtime = {}
+    );
     ~engine();
 
     engine(const engine&)                    = delete;
     auto operator=(const engine&) -> engine& = delete;
 
     template <typename TApp, typename... TArgs>
-    auto run(TArgs&&... args) -> void {
+    auto run(
+        TArgs&&... args
+    ) -> void {
         app_ = std::make_unique<TApp>(*this, std::forward<TArgs>(args)...);
         main_loop();
     }
@@ -54,10 +63,18 @@ public:
     [[nodiscard]] auto get_debug_tool() const -> debug_window_type&;
 
     [[nodiscard]] auto get_jobs() const -> vw::job_system& {
-        return *jobs_;
+        return runtime_.get_jobs();
     }
 
     [[nodiscard]] auto get_stats() const -> const engine_stats&;
+
+    [[nodiscard]] auto get_runtime() -> runtime::engine& {
+        return runtime_;
+    }
+
+    [[nodiscard]] auto get_runtime() const -> const runtime::engine& {
+        return runtime_;
+    }
 
 private:
     auto main_loop() -> void;
@@ -78,13 +95,11 @@ private:
     auto pace_frame_() -> void;
     auto sleep_until_(std::chrono::steady_clock::time_point wake) -> void;
 
-    std::unique_ptr<vw::job_system> jobs_;
+    runtime::engine runtime_;
     std::unique_ptr<window> window_;
     std::unique_ptr<vulkan_context> vulkan_context_;
     std::unique_ptr<renderer_type> renderer_;
     std::unique_ptr<camera> camera_;
-    voxel_registry voxel_registry_;
-    std::unique_ptr<world_type> world_;
     std::unique_ptr<debug_window_type> debug_tool_;
 
     std::unique_ptr<app_type> app_;
@@ -108,8 +123,8 @@ private:
     std::unique_ptr<frame_recorder> recorder_;
     trace_sink trace_;
     std::vector<trace_extra> trace_extras_;
-    bool trace_headed_ = false;
-    float32 trace_last_ms_ = 0.0f;
+    bool trace_headed_        = false;
+    float32 trace_last_ms_    = 0.0f;
     uint64 frame_index_       = 0;
     uint64 bench_start_frame_ = 0;
 

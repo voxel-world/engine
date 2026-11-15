@@ -14,27 +14,39 @@ namespace vw::gfx {
 
 namespace {
 
-auto state_text(asset::animation_state state) -> const char* {
+auto state_text(
+    asset::animation_state state
+) -> const char* {
     switch (state) {
-        case asset::animation_state::stopped: return "stopped";
-        case asset::animation_state::playing: return "playing";
-        case asset::animation_state::paused: return "paused";
+        case asset::animation_state::stopped:
+            return "stopped";
+        case asset::animation_state::playing:
+            return "playing";
+        case asset::animation_state::paused:
+            return "paused";
     }
 
     return "stopped";
 }
 
-auto loop_text(asset::animation_loop_mode mode) -> const char* {
+auto loop_text(
+    asset::animation_loop_mode mode
+) -> const char* {
     switch (mode) {
-        case asset::animation_loop_mode::once: return "once";
-        case asset::animation_loop_mode::loop: return "loop";
-        case asset::animation_loop_mode::ping_pong: return "ping_pong";
+        case asset::animation_loop_mode::once:
+            return "once";
+        case asset::animation_loop_mode::loop:
+            return "loop";
+        case asset::animation_loop_mode::ping_pong:
+            return "ping_pong";
     }
 
     return "loop";
 }
 
-auto clip_name(const std::shared_ptr<asset::animation_clip>& clip) -> const char* {
+auto clip_name(
+    const std::shared_ptr<asset::animation_clip>& clip
+) -> const char* {
     return clip ? clip->get_name().c_str() : "-";
 }
 
@@ -46,18 +58,20 @@ auto debug_window::collect_animation_events_(
     debug_clock_seconds_ += delta_time;
 
     auto& world = engine_->get_world();
-    world.for_each<ecs::animation_events_component>([&](ecs::entity ent, const ecs::animation_events_component& events) {
-        for (const auto& event : events.fired) {
-            animation_event_log_.push_back({
-                .entity  = ent,
-                .seconds = debug_clock_seconds_,
-                .layer   = event.layer,
-                .clip    = event.clip,
-                .name    = event.name,
-                .payload = event.payload,
-            });
+    world.for_each<ecs::animation_events_component>(
+        [&](ecs::entity ent, const ecs::animation_events_component& events) {
+            for (const auto& event : events.fired) {
+                animation_event_log_.push_back({
+                    .entity  = ent,
+                    .seconds = debug_clock_seconds_,
+                    .layer   = event.layer,
+                    .clip    = event.clip,
+                    .name    = event.name,
+                    .payload = event.payload,
+                });
+            }
         }
-    });
+    );
 
     while (animation_event_log_.size() > animation_event_log_capacity_) {
         animation_event_log_.pop_front();
@@ -87,8 +101,12 @@ auto debug_window::render_animation_event_log_() -> void {
         any = true;
 
         const auto text = std::format(
-            "{:8.2f}s  L{}  {:<18} {} {}", logged.seconds, logged.layer, logged.name,
-            logged.payload, logged.clip
+            "{:8.2f}s  L{}  {:<18} {} {}",
+            logged.seconds,
+            logged.layer,
+            logged.name,
+            logged.payload,
+            logged.clip
         );
         if (debug_clock_seconds_ - logged.seconds < fresh_event_seconds_) {
             ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", text.c_str());
@@ -109,9 +127,9 @@ auto debug_window::render_animation_panel() -> void {
 
     std::vector<ecs::entity> animated;
     world.for_each<ecs::animation_fsm_component, ecs::animation_player_component>(
-        [&](ecs::entity ent, const ecs::animation_fsm_component&, const ecs::animation_player_component&) {
-            animated.push_back(ent);
-        }
+        [&](ecs::entity ent,
+            const ecs::animation_fsm_component&,
+            const ecs::animation_player_component&) { animated.push_back(ent); }
     );
 
     if (animated.empty()) {
@@ -150,17 +168,23 @@ auto debug_window::render_animation_panel() -> void {
 
         const auto& layer = player.layer(index);
         ImGui::Text(
-            "%-10s %s (%s, %s, %.2fx)", "clip", clip_name(layer.clip), state_text(layer.state),
-            loop_text(layer.loop_mode), layer.playback_speed
+            "%-10s %s (%s, %s, %.2fx)",
+            "clip",
+            clip_name(layer.clip),
+            state_text(layer.state),
+            loop_text(layer.loop_mode),
+            layer.playback_speed
         );
 
         if (layer.is_blending()) {
             const auto fraction = layer.blend_elapsed / layer.blend_transition.duration;
             ImGui::Text("%-10s from %s", "blending", clip_name(layer.blend_prev_clip));
             ImGui::ProgressBar(
-                fraction, ImVec2(-1.0f, 0.0f),
-                std::format("{:.2f} / {:.2f}s", layer.blend_elapsed,
-                            layer.blend_transition.duration)
+                fraction,
+                ImVec2(-1.0f, 0.0f),
+                std::format(
+                    "{:.2f} / {:.2f}s", layer.blend_elapsed, layer.blend_transition.duration
+                )
                     .c_str()
             );
         }
@@ -178,7 +202,7 @@ auto debug_window::render_animation_panel() -> void {
 
     ImGui::SeparatorText("parameters");
 
-    auto& machines = world.edit<ecs::animation_fsm_component>(animation_entity_);
+    auto& machines      = world.edit<ecs::animation_fsm_component>(animation_entity_);
     const auto declared = fsm.declared;
     const auto entries  = fsm.board.entries();
 

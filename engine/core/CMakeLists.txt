@@ -13,7 +13,6 @@ target_sources(vw_core
             src/color/palette.cppm
             src/time/timing.cppm
             src/time/latency.cppm
-            src/concurrency/jobs.cppm
             src/build_info.cppm
             src/fs/files.cppm
             src/math/vector.cppm
@@ -29,7 +28,6 @@ target_sources(vw_core
             src/json/json.cppm
     PRIVATE
         src/time/latency.cpp
-        src/concurrency/jobs.cpp
         src/fs/files.cpp
         src/math/math.cpp
         src/math/transform.cpp

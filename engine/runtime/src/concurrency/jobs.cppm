@@ -1,8 +1,8 @@
-export module vw.core:concurrency.jobs;
+export module vw.runtime.jobs;
 
 import std;
 
-import :types;
+import vw.core;
 
 export namespace vw {
 

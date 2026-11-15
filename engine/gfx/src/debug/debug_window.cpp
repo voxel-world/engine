@@ -48,12 +48,14 @@ auto debug_window::add_panel(
     std::string menu, std::string name, std::function<void()> body
 ) -> void {
     std::string title = std::format("Debug Tool - {}", name);
-    app_panels_.push_back(app_panel{
-        .menu  = std::move(menu),
-        .name  = std::move(name),
-        .title = std::move(title),
-        .body  = std::move(body),
-    });
+    app_panels_.push_back(
+        app_panel{
+            .menu  = std::move(menu),
+            .name  = std::move(name),
+            .title = std::move(title),
+            .body  = std::move(body),
+        }
+    );
 }
 
 auto debug_window::render_main_window() -> void {
@@ -136,7 +138,7 @@ auto debug_window::render_frame_plot() -> void {
     const float32 frame_ms  = engine_->get_stats().frame_ms;
     fps_bucket_current_max_ = std::max(fps_bucket_current_max_, frame_ms);
     fps_bucket_current_min_ = std::min(fps_bucket_current_min_, frame_ms);
-    fps_bucket_accum_ms_   += frame_ms;
+    fps_bucket_accum_ms_ += frame_ms;
     if (fps_bucket_accum_ms_ >= fps_bucket_duration_ms_) {
         fps_bucket_max_[fps_bucket_index_] = fps_bucket_current_max_;
         fps_bucket_min_[fps_bucket_index_] = fps_bucket_current_min_;
@@ -161,14 +163,16 @@ auto debug_window::render_frame_plot() -> void {
 
     std::array<char, 96> overlay{};
     std::snprintf(
-        overlay.data(), overlay.size(), "peaks 10s  min %.2f max %.2f ms",
-        static_cast<float64>(window_min), static_cast<float64>(window_max)
+        overlay.data(),
+        overlay.size(),
+        "peaks 10s  min %.2f max %.2f ms",
+        static_cast<float64>(window_min),
+        static_cast<float64>(window_max)
     );
 
-    const auto plot_count  = static_cast<int32>(fps_bucket_filled_count_);
-    const auto plot_offset = (fps_bucket_filled_count_ < fps_bucket_count_)
-        ? 0
-        : static_cast<int32>(fps_bucket_index_);
+    const auto plot_count = static_cast<int32>(fps_bucket_filled_count_);
+    const auto plot_offset =
+        (fps_bucket_filled_count_ < fps_bucket_count_) ? 0 : static_cast<int32>(fps_bucket_index_);
 
     ImGui::PlotLines(
         "##frame_ms_peaks",

@@ -9,7 +9,9 @@ export namespace vw::testbed {
 
 class cluster_probe {
 public:
-    cluster_probe(bool stats, uint32 verify_every)
+    cluster_probe(
+        bool stats, uint32 verify_every
+    )
         : stats_{stats}, verify_every_{verify_every} {}
 
     [[nodiscard]] auto wanted() const -> bool {

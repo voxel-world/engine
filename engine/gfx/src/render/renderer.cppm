@@ -7,6 +7,7 @@ export import :renderer.stats;
 import std;
 
 import vw.core;
+import vw.runtime.jobs;
 import :frames_in_flight;
 import vw.ecs;
 import vw.world;

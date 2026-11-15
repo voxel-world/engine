@@ -26,35 +26,95 @@ constexpr auto gpu_stage_desc() -> stage_desc {
 
 constexpr std::array cpu_stages{
     stage_desc{"frame", [](const frame_sample& s) -> float32 { return s.engine.frame_ms; }},
-    stage_desc{"world_update", [](const frame_sample& s) -> float32 { return s.engine.world_update_ms; }},
-    stage_desc{"world_render", [](const frame_sample& s) -> float32 { return s.engine.world_render_ms; }},
-    stage_desc{"begin_frame", [](const frame_sample& s) -> float32 { return s.engine.begin_frame_ms; }},
-    stage_desc{"app_render", [](const frame_sample& s) -> float32 { return s.engine.app_render_ms; }},
+    stage_desc{
+        "world_update", [](const frame_sample& s) -> float32 { return s.engine.world_update_ms; }
+    },
+    stage_desc{
+        "world_render", [](const frame_sample& s) -> float32 { return s.engine.world_render_ms; }
+    },
+    stage_desc{
+        "begin_frame", [](const frame_sample& s) -> float32 { return s.engine.begin_frame_ms; }
+    },
+    stage_desc{
+        "app_render", [](const frame_sample& s) -> float32 { return s.engine.app_render_ms; }
+    },
     stage_desc{"renderer", [](const frame_sample& s) -> float32 { return s.engine.renderer_ms; }},
     stage_desc{"end_frame", [](const frame_sample& s) -> float32 { return s.engine.end_frame_ms; }},
     stage_desc{"mesh_sync", [](const frame_sample& s) -> float32 { return s.render.mesh_sync_ms; }},
-    stage_desc{"occupancy_update", [](const frame_sample& s) -> float32 { return s.render.occupancy_update_ms; }},
-    stage_desc{"light_cache", [](const frame_sample& s) -> float32 { return s.render.light_cache_ms; }},
-    stage_desc{"shadow_map_update", [](const frame_sample& s) -> float32 { return s.render.shadow_map_update_ms; }},
-    stage_desc{"buffer_pool_update", [](const frame_sample& s) -> float32 { return s.render.buffer_pool_update_ms; }},
-    stage_desc{"compute_cull", [](const frame_sample& s) -> float32 { return s.render.compute_cull_ms; }},
-    stage_desc{"light_gather", [](const frame_sample& s) -> float32 { return s.render.light_gather_ms; }},
-    stage_desc{"grass_prepare", [](const frame_sample& s) -> float32 { return s.render.grass_prepare_ms; }},
-    stage_desc{"light_cull", [](const frame_sample& s) -> float32 { return s.render.light_cull_ms; }},
-    stage_desc{"shadow_pass", [](const frame_sample& s) -> float32 { return s.render.shadow_pass_ms; }},
-    stage_desc{"world_pass", [](const frame_sample& s) -> float32 { return s.render.world_pass_ms; }},
-    stage_desc{"world_pass_uniform", [](const frame_sample& s) -> float32 { return s.render.world_pass_uniform_ms; }},
-    stage_desc{"world_pass_geometry", [](const frame_sample& s) -> float32 { return s.render.world_pass_geometry_ms; }},
-    stage_desc{"world_pass_debug", [](const frame_sample& s) -> float32 { return s.render.world_pass_debug_ms; }},
-    stage_desc{"world_pass_imgui", [](const frame_sample& s) -> float32 { return s.render.world_pass_imgui_ms; }},
-    stage_desc{"cascades drawn", [](const frame_sample& s) -> float32 { return s.render.shadow_cascades_drawn; }},
+    stage_desc{
+        "occupancy_update",
+        [](const frame_sample& s) -> float32 { return s.render.occupancy_update_ms; }
+    },
+    stage_desc{
+        "light_cache", [](const frame_sample& s) -> float32 { return s.render.light_cache_ms; }
+    },
+    stage_desc{
+        "shadow_map_update",
+        [](const frame_sample& s) -> float32 { return s.render.shadow_map_update_ms; }
+    },
+    stage_desc{
+        "buffer_pool_update",
+        [](const frame_sample& s) -> float32 { return s.render.buffer_pool_update_ms; }
+    },
+    stage_desc{
+        "compute_cull", [](const frame_sample& s) -> float32 { return s.render.compute_cull_ms; }
+    },
+    stage_desc{
+        "light_gather", [](const frame_sample& s) -> float32 { return s.render.light_gather_ms; }
+    },
+    stage_desc{
+        "grass_prepare", [](const frame_sample& s) -> float32 { return s.render.grass_prepare_ms; }
+    },
+    stage_desc{
+        "light_cull", [](const frame_sample& s) -> float32 { return s.render.light_cull_ms; }
+    },
+    stage_desc{
+        "shadow_pass", [](const frame_sample& s) -> float32 { return s.render.shadow_pass_ms; }
+    },
+    stage_desc{
+        "world_pass", [](const frame_sample& s) -> float32 { return s.render.world_pass_ms; }
+    },
+    stage_desc{
+        "world_pass_uniform",
+        [](const frame_sample& s) -> float32 { return s.render.world_pass_uniform_ms; }
+    },
+    stage_desc{
+        "world_pass_geometry",
+        [](const frame_sample& s) -> float32 { return s.render.world_pass_geometry_ms; }
+    },
+    stage_desc{
+        "world_pass_debug",
+        [](const frame_sample& s) -> float32 { return s.render.world_pass_debug_ms; }
+    },
+    stage_desc{
+        "world_pass_imgui",
+        [](const frame_sample& s) -> float32 { return s.render.world_pass_imgui_ms; }
+    },
+    stage_desc{
+        "cascades drawn",
+        [](const frame_sample& s) -> float32 { return s.render.shadow_cascades_drawn; }
+    },
     stage_desc{"grid_stage", [](const frame_sample& s) -> float32 { return s.grid.stage_ms; }},
-    stage_desc{"grid_integrate", [](const frame_sample& s) -> float32 { return s.grid.integrate_ms; }},
-    stage_desc{"grid_boundary_from", [](const frame_sample& s) -> float32 { return s.grid.boundary_from_ms; }},
-    stage_desc{"grid_chunk_create", [](const frame_sample& s) -> float32 { return s.grid.chunk_create_ms; }},
-    stage_desc{"grid_requests", [](const frame_sample& s) -> float32 { return s.grid.request_columns_ms; }},
-    stage_desc{"grid_pending", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.grid.pending_count); }},
-    stage_desc{"grid_staged", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.grid.staged_count); }},
+    stage_desc{
+        "grid_integrate", [](const frame_sample& s) -> float32 { return s.grid.integrate_ms; }
+    },
+    stage_desc{
+        "grid_boundary_from",
+        [](const frame_sample& s) -> float32 { return s.grid.boundary_from_ms; }
+    },
+    stage_desc{
+        "grid_chunk_create", [](const frame_sample& s) -> float32 { return s.grid.chunk_create_ms; }
+    },
+    stage_desc{
+        "grid_requests", [](const frame_sample& s) -> float32 { return s.grid.request_columns_ms; }
+    },
+    stage_desc{
+        "grid_pending",
+        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.grid.pending_count); }
+    },
+    stage_desc{"grid_staged", [](const frame_sample& s) -> float32 {
+                   return static_cast<float32>(s.grid.staged_count);
+               }},
 };
 
 constexpr std::array gpu_stages{
@@ -106,7 +166,9 @@ auto frame_recorder::sample_count() const -> uint32 {
     return static_cast<uint32>(samples_.size());
 }
 
-auto frame_recorder::percentile_of(stage_getter get, float32 quantile) const -> float32 {
+auto frame_recorder::percentile_of(
+    stage_getter get, float32 quantile
+) const -> float32 {
     if (samples_.empty()) {
         return 0.0f;
     }
@@ -206,14 +268,24 @@ auto frame_recorder::report() const -> std::string {
     return out;
 }
 
-
 namespace {
 
 constexpr std::array trace_counters{
-    stage_desc{"light_bricks", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_bricks); }},
-    stage_desc{"light_waiting", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_waiting); }},
-    stage_desc{"occupancy_packed", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.occupancy_packed); }},
-    stage_desc{"meshes_pending", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.meshes_pending); }},
+    stage_desc{
+        "light_bricks",
+        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_bricks); }
+    },
+    stage_desc{
+        "light_waiting",
+        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_waiting); }
+    },
+    stage_desc{
+        "occupancy_packed",
+        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.occupancy_packed); }
+    },
+    stage_desc{"meshes_pending", [](const frame_sample& s) -> float32 {
+                   return static_cast<float32>(s.meshes_pending);
+               }},
 };
 
 }  // namespace
@@ -239,7 +311,10 @@ auto write_trace_header(
 }
 
 auto write_trace_row(
-    std::ostream& out, uint64 frame, const frame_sample& sample, bool timed,
+    std::ostream& out,
+    uint64 frame,
+    const frame_sample& sample,
+    bool timed,
     std::span<const trace_extra> extras
 ) -> void {
     std::string line = std::format("{}", frame);
@@ -315,12 +390,27 @@ auto trace_sink::close() -> void {
     open_ = false;
 }
 
-auto frame_recorder::write_series(std::ostream& out) const -> void {
+auto frame_recorder::write_series(
+    std::ostream& out
+) const -> void {
     constexpr std::array counters{
-        stage_desc{"light_bricks", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_bricks); }},
-        stage_desc{"light_waiting", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_waiting); }},
-        stage_desc{"occupancy_packed", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.occupancy_packed); }},
-        stage_desc{"meshes_pending", [](const frame_sample& s) -> float32 { return static_cast<float32>(s.meshes_pending); }},
+        stage_desc{
+            "light_bricks",
+            [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_bricks); }
+        },
+        stage_desc{
+            "light_waiting",
+            [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_waiting); }
+        },
+        stage_desc{
+            "occupancy_packed",
+            [](const frame_sample& s) -> float32 {
+                return static_cast<float32>(s.occupancy_packed);
+            }
+        },
+        stage_desc{"meshes_pending", [](const frame_sample& s) -> float32 {
+                       return static_cast<float32>(s.meshes_pending);
+                   }},
     };
 
     const bool timed = !samples_.empty() && samples_.front().render.gpu.supported;
@@ -344,14 +434,16 @@ auto frame_recorder::write_series(std::ostream& out) const -> void {
     for (std::size_t at = 0; at < samples_.size(); ++at) {
         const frame_sample& sample = samples_[at];
 
-        line = std::format("{}", at);
+        line            = std::format("{}", at);
         const auto cell = [&](const stage_desc& stage) -> void {
             std::format_to(std::back_inserter(line), ",{:.4f}", stage.get(sample));
         };
         std::ranges::for_each(cpu_stages, cell);
         for (std::size_t system = 0; system < system_names_.size(); ++system) {
             std::format_to(
-                std::back_inserter(line), ",{:.4f}", system_ms_[(at * system_names_.size()) + system]
+                std::back_inserter(line),
+                ",{:.4f}",
+                system_ms_[(at * system_names_.size()) + system]
             );
         }
         std::ranges::for_each(counters, cell);
@@ -362,7 +454,9 @@ auto frame_recorder::write_series(std::ostream& out) const -> void {
     }
 }
 
-auto frame_recorder::collect(gfx::report& out) const -> void {
+auto frame_recorder::collect(
+    gfx::report& out
+) const -> void {
     if (samples_.empty()) {
         return;
     }

@@ -54,22 +54,34 @@ private:
         lod,
     };
 
-    static constexpr std::size_t panel_count = static_cast<std::size_t>(panel::lod) + 1;
-    static constexpr std::size_t first_settings_panel =
-        static_cast<std::size_t>(panel::view);
+    static constexpr std::size_t panel_count          = static_cast<std::size_t>(panel::lod) + 1;
+    static constexpr std::size_t first_settings_panel = static_cast<std::size_t>(panel::view);
 
     static constexpr std::array<const char*, panel_count> panel_names{
-        "Systems", "Render",   "Buffers", "World",  "Animation",
-        "View",    "Lighting", "Shadows", "Lights", "Fog",
+        "Systems",
+        "Render",
+        "Buffers",
+        "World",
+        "Animation",
+        "View",
+        "Lighting",
+        "Shadows",
+        "Lights",
+        "Fog",
         "LOD",
     };
 
     static constexpr std::array<const char*, panel_count> panel_titles{
-        "Debug Tool - Systems",   "Debug Tool - Render",
-        "Debug Tool - Buffers",   "Debug Tool - World",
-        "Debug Tool - Animation", "Debug Tool - View",
-        "Debug Tool - Lighting",  "Debug Tool - Shadows",
-        "Debug Tool - Lights",    "Debug Tool - Fog",
+        "Debug Tool - Systems",
+        "Debug Tool - Render",
+        "Debug Tool - Buffers",
+        "Debug Tool - World",
+        "Debug Tool - Animation",
+        "Debug Tool - View",
+        "Debug Tool - Lighting",
+        "Debug Tool - Shadows",
+        "Debug Tool - Lights",
+        "Debug Tool - Fog",
         "Debug Tool - LOD",
     };
 
@@ -111,7 +123,7 @@ private:
 
     struct logged_animation_event {
         ecs::entity entity;
-        float64 seconds = 0.0;
+        float64 seconds   = 0.0;
         std::size_t layer = 0;
         std::string clip;
         std::string name;

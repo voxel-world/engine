@@ -9,8 +9,12 @@ import vw.gfx;
 namespace vw::testbed {
 
 auto streaming_probe::collect(
-    const gfx::renderer& renderer, ecs::world& world, const gfx::camera& camera,
-    const ecs::perlin_terrain_generator& terrain, uint32 view_distance, bool measuring
+    const gfx::renderer& renderer,
+    ecs::world& world,
+    const gfx::camera& camera,
+    const ecs::perlin_terrain_generator& terrain,
+    uint32 view_distance,
+    bool measuring
 ) -> void {
     if (!wanted_) {
         return;

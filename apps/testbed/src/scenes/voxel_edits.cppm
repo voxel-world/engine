@@ -3,6 +3,7 @@ export module vw.testbed:scenes.voxel_edits;
 import std;
 
 import vw.core;
+import vw.gfx;
 import :app;
 import :args;
 import :scene;

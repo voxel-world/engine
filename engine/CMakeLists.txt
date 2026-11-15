@@ -15,6 +15,7 @@ target_compile_definitions(vw_core PRIVATE
     VW_ENGINE_VERSION="${VW_ENGINE_VERSION}"
     VW_ENGINE_BUILD_TYPE="${VW_ENGINE_BUILD_TYPE}"
 )
+add_subdirectory(runtime)
 add_subdirectory(input)
 add_subdirectory(asset)
 add_subdirectory(net)
@@ -43,6 +44,7 @@ target_link_libraries(${PROJECT_NAME} INTERFACE
         vw_physics
         vw_ecs
         vw_world
+        vw_runtime
         vw_platform
         vw_gfx
 )

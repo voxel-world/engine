@@ -2,6 +2,7 @@ export module vw.testbed:scenes.model_dormancy;
 
 import std;
 import vw.core;
+import vw.gfx;
 import vw.asset;
 import vw.ecs;
 import vw.world;

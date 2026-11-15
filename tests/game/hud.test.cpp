@@ -4,6 +4,7 @@
 import std;
 
 import vw.core;
+import vw.runtime.jobs;
 import vw.input;
 import vw.asset;
 import vw.ecs;

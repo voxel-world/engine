@@ -33,7 +33,6 @@ add_executable(core_tests
     core/log.test.cpp
     core/latency.test.cpp
     core/frame_budget.test.cpp
-    core/jobs.test.cpp
     core/build_info.test.cpp
     core/json.test.cpp
     core/json_suite.test.cpp
@@ -58,6 +57,15 @@ target_link_libraries(input_tests PRIVATE vw_input Catch2::Catch2WithMain)
 target_compile_features(input_tests PRIVATE cxx_std_23)
 vw_use_std_module(input_tests)
 catch_discover_tests(input_tests)
+
+add_executable(runtime_tests
+    runtime/jobs.test.cpp
+    runtime/engine.test.cpp
+)
+target_link_libraries(runtime_tests PRIVATE vw_runtime Catch2::Catch2WithMain)
+target_compile_features(runtime_tests PRIVATE cxx_std_23)
+vw_use_std_module(runtime_tests)
+catch_discover_tests(runtime_tests)
 
 add_executable(asset_tests
     asset/light_field.test.cpp

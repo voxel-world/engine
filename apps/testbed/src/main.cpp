@@ -2,6 +2,7 @@ import std;
 
 import vw.core;
 import vw.gfx;
+import vw.runtime;
 import vw.testbed;
 
 using namespace vw;
@@ -25,10 +26,6 @@ auto bench_from(
     const testbed::arg_reader& args
 ) -> gfx::bench_config {
     gfx::bench_config bench;
-
-    bench.workers = static_cast<int32>(
-        std::min(args.count("--workers", 0), static_cast<uint32>(std::numeric_limits<int32>::max()))
-    );
 
     if (const auto pace = args.text("--present")) {
         const auto found = std::ranges::find(gfx::present_pace_names, *pace);
@@ -118,7 +115,13 @@ auto main(
             720,
             std::format("vw_testbed {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
             bench_from(args),
-            args.count("--msaa", gfx::preset_of(testbed::quality_of(args)).msaa_samples)
+            args.count("--msaa", gfx::preset_of(testbed::quality_of(args)).msaa_samples),
+            runtime::config{
+                .workers = static_cast<int32>(std::min(
+                    args.count("--workers", 0),
+                    static_cast<uint32>(std::numeric_limits<int32>::max())
+                ))
+            }
         )
             ->run<testbed::testbed_app>(args, *scene, camera);
     } catch (const std::exception& e) {

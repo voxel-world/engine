@@ -1,9 +1,9 @@
 module;
 
 #ifdef _WIN32
-#  define NOMINMAX
-#  define WIN32_LEAN_AND_MEAN
-#  include <windows.h>
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #endif
 
 #include <version>
@@ -48,28 +48,46 @@ auto color_enabled() -> bool {
     return enabled;
 }
 
-auto level_name(level lvl) -> std::string_view {
+auto level_name(
+    level lvl
+) -> std::string_view {
     switch (lvl) {
-        case level::trace:    return "trace";
-        case level::debug:    return "debug";
-        case level::info:     return "info";
-        case level::warn:     return "warning";
-        case level::error:    return "error";
-        case level::critical: return "critical";
-        case level::off:      return "off";
+        case level::trace:
+            return "trace";
+        case level::debug:
+            return "debug";
+        case level::info:
+            return "info";
+        case level::warn:
+            return "warning";
+        case level::error:
+            return "error";
+        case level::critical:
+            return "critical";
+        case level::off:
+            return "off";
     }
     return "unknown";
 }
 
-auto level_color(level lvl) -> std::string_view {
+auto level_color(
+    level lvl
+) -> std::string_view {
     switch (lvl) {
-        case level::trace:    return "\x1b[37m";
-        case level::debug:    return "\x1b[36m";
-        case level::info:     return "\x1b[32m";
-        case level::warn:     return "\x1b[33m\x1b[1m";
-        case level::error:    return "\x1b[31m\x1b[1m";
-        case level::critical: return "\x1b[1m\x1b[41m";
-        default:              return "";
+        case level::trace:
+            return "\x1b[37m";
+        case level::debug:
+            return "\x1b[36m";
+        case level::info:
+            return "\x1b[32m";
+        case level::warn:
+            return "\x1b[33m\x1b[1m";
+        case level::error:
+            return "\x1b[31m\x1b[1m";
+        case level::critical:
+            return "\x1b[1m\x1b[41m";
+        default:
+            return "";
     }
 }
 
@@ -78,17 +96,19 @@ auto timestamp() -> std::string {
 
 #if defined(__cpp_lib_chrono) && __cpp_lib_chrono >= 201907L
     const auto local = std::chrono::current_zone()->to_local(now);
-    return std::format("{:%Y-%m-%d %H:%M:%S}",
-                       std::chrono::floor<std::chrono::milliseconds>(local));
+    return std::format(
+        "{:%Y-%m-%d %H:%M:%S}", std::chrono::floor<std::chrono::milliseconds>(local)
+    );
 #else
-    return std::format("{:%Y-%m-%d %H:%M:%S}",
-                       std::chrono::floor<std::chrono::milliseconds>(now));
+    return std::format("{:%Y-%m-%d %H:%M:%S}", std::chrono::floor<std::chrono::milliseconds>(now));
 #endif
 }
 
 }  // namespace
 
-auto set_level(level lvl) -> void {
+auto set_level(
+    level lvl
+) -> void {
     current_level.store(lvl, std::memory_order_relaxed);
 }
 
@@ -96,7 +116,9 @@ auto get_level() -> level {
     return current_level.load(std::memory_order_relaxed);
 }
 
-auto add_file_sink(std::string_view path) -> void {
+auto add_file_sink(
+    std::string_view path
+) -> void {
     const std::lock_guard lock{sink_mutex()};
     auto& file = file_sink();
     if (file.is_open()) {
@@ -106,11 +128,13 @@ auto add_file_sink(std::string_view path) -> void {
     file.open(std::string{path}, std::ios::out | std::ios::trunc);
 }
 
-auto write(level lvl, std::string_view category, std::string_view message) -> void {
+auto write(
+    level lvl, std::string_view category, std::string_view message
+) -> void {
     const auto stamp = timestamp();
-    const auto body = category.empty()
-                          ? std::string{message}
-                          : std::format("[{}] {}", category, message);
+    const auto body  = category.empty() ?  //
+        std::string{message} :            //
+        std::format("[{}] {}", category, message);
 
     const std::lock_guard lock{sink_mutex()};
 

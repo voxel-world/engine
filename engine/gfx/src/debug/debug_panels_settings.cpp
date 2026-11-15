@@ -19,12 +19,16 @@ constexpr float32 item_width = 170.0f;
 
 constexpr uint32 default_visible_cap = 256;
 
-auto reset_button(const char* id) -> bool {
+auto reset_button(
+    const char* id
+) -> bool {
     ImGui::Spacing();
     return ImGui::Button(id);
 }
 
-auto drag_uint(const char* label, uint32& value, uint32 low, uint32 high) -> void {
+auto drag_uint(
+    const char* label, uint32& value, uint32 low, uint32 high
+) -> void {
     auto shown = static_cast<int32>(value);
     if (ImGui::SliderInt(label, &shown, static_cast<int32>(low), static_cast<int32>(high))) {
         value = static_cast<uint32>(shown);
@@ -70,7 +74,9 @@ auto debug_window::render_view_panel() -> void {
     static constexpr std::array<const char*, 3> occlusion_names{"off", "on", "check"};
     auto occlusion = static_cast<int32>(renderer.get_occlusion_settings().mode);
     if (ImGui::Combo(
-            "occlusion", &occlusion, occlusion_names.data(),
+            "occlusion",
+            &occlusion,
+            occlusion_names.data(),
             static_cast<int32>(occlusion_names.size())
         )) {
         renderer.get_occlusion_settings().mode = static_cast<occlusion_mode>(occlusion);
@@ -83,7 +89,9 @@ auto debug_window::render_view_panel() -> void {
 
     auto present = renderer.get_present_settings();
     ImGui::PushItemWidth(item_width);
-    if (ImGui::BeginCombo("present", present_pace_names[static_cast<std::size_t>(present.pace)].data())) {
+    if (ImGui::BeginCombo(
+            "present", present_pace_names[static_cast<std::size_t>(present.pace)].data()
+        )) {
         for (std::size_t i = 0; i < present_pace_names.size(); ++i) {
             const bool selected = i == static_cast<std::size_t>(present.pace);
             if (ImGui::Selectable(present_pace_names[i].data(), selected)) {
@@ -257,7 +265,10 @@ auto debug_window::render_lights_panel() -> void {
 
     const auto grid = renderer.get_cluster_grid(engine_->get_camera());
     ImGui::Text(
-        "%u x %u x %u, %u clusters", grid.tiles_x(), grid.tiles_y(), clusters.slices,
+        "%u x %u x %u, %u clusters",
+        grid.tiles_x(),
+        grid.tiles_y(),
+        clusters.slices,
         grid.cluster_count()
     );
 
@@ -295,7 +306,7 @@ auto debug_window::render_lod_panel() -> void {
     auto& world = engine_->get_world();
     auto& lod   = world.system<ecs::lod_system>();
 
-    const auto* grid   = world.system<ecs::world_grid_system>().grid();
+    const auto* grid    = world.system<ecs::world_grid_system>().grid();
     const auto in_chunk = static_cast<float32>(
         ecs::chunk::size * (grid != nullptr ? grid->world_units_per_voxel() : 1)
     );
@@ -347,9 +358,9 @@ auto debug_window::render_lod_panel() -> void {
 
     for (uint32 level = 0; level < stats.at_level.size(); ++level) {
         const auto count = stats.at_level[level];
-        const auto share = stats.entities > 0
-            ? 100.0f * static_cast<float32>(count) / static_cast<float32>(stats.entities)
-            : 0.0f;
+        const auto share = stats.entities > 0 ?
+            100.0f * static_cast<float32>(count) / static_cast<float32>(stats.entities) :
+            0.0f;
 
         ImGui::Text(
             "step %d: %6u  %5.1f%%", asset::lod_step_of(static_cast<int32>(level)), count, share

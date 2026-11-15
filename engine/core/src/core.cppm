@@ -3,7 +3,6 @@ export module vw.core;
 export import :types;
 export import :time.timing;
 export import :time.latency;
-export import :concurrency.jobs;
 export import :build_info;
 export import :fs.files;
 export import :log;

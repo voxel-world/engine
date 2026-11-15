@@ -1,32 +1,38 @@
 export module vw.gfx:engine.app;
 
 import vw.core;
+import vw.runtime;
 import :engine.report;
 
 export namespace vw::gfx {
 
 class engine;
 
-class app {
+class app : public runtime::app {
 public:
     using engine_type = engine;
 
-    explicit app(engine_type& eng) : engine_(&eng) {}
+    explicit app(
+        engine_type& eng
+    )
+        : engine_(&eng) {}
 
     virtual ~app() = default;
 
     app(const app&)                    = delete;
     auto operator=(const app&) -> app& = delete;
 
-    virtual auto update([[maybe_unused]] float32 delta_time) -> void {}
-
-    virtual auto render([[maybe_unused]] float32 delta_time) -> void {}
+    virtual auto render(
+        [[maybe_unused]] float32 delta_time
+    ) -> void {}
 
     [[nodiscard]] virtual auto is_bench_ready() const -> bool {
         return true;
     }
 
-    virtual auto collect_report([[maybe_unused]] report& out) const -> void {}
+    virtual auto collect_report(
+        [[maybe_unused]] report& out
+    ) const -> void {}
 
 protected:
     [[nodiscard]] auto get_engine() const -> engine_type& {

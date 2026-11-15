@@ -3,6 +3,7 @@ export module vw.gfx:mesh_pool;
 import std;
 
 import vw.core;
+import vw.runtime.jobs;
 import vw.asset;
 import vw.world;
 import :meshing;

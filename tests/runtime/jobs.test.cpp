@@ -2,6 +2,7 @@
 
 import std;
 import vw.core;
+import vw.runtime.jobs;
 
 using vw::int32;
 using vw::job;

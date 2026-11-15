@@ -6,7 +6,9 @@ import vw.core;
 import vw.gfx;
 import vw.sculptor;
 
-auto main(int argc, char** argv) -> int {
+auto main(
+    int argc, char** argv
+) -> int {
     const std::vector<std::string_view> arguments(argv + std::min(argc, 1), argv + argc);
 
     const auto options = vw::sculptor::parse_launch_options(arguments);

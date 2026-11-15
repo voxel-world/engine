@@ -11,7 +11,9 @@ import vw.gfx;
 
 namespace vw::arena {
 
-auto setup_world_grid(gfx::engine& engine) -> world_setup_result {
+auto setup_world_grid(
+    gfx::engine& engine
+) -> world_setup_result {
     auto& world    = engine.get_world();
     auto& registry = world.resource<asset::model_registry>();
 

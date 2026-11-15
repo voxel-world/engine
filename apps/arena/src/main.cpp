@@ -9,7 +9,9 @@ namespace {
 constexpr std::string_view trace_flag{"--trace="};
 constexpr std::string_view vsync_flag{"--vsync"};
 
-auto bench_from(std::span<char*> args) -> vw::gfx::bench_config {
+auto bench_from(
+    std::span<char*> args
+) -> vw::gfx::bench_config {
     vw::gfx::bench_config bench;
     for (const std::string_view arg : args | std::views::drop(1)) {
         if (arg.starts_with(trace_flag)) {

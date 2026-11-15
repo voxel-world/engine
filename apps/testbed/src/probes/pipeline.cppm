@@ -9,7 +9,10 @@ export namespace vw::testbed {
 
 class pipeline_probe {
 public:
-    explicit pipeline_probe(bool wanted) : wanted_{wanted} {}
+    explicit pipeline_probe(
+        bool wanted
+    )
+        : wanted_{wanted} {}
 
     [[nodiscard]] auto wanted() const -> bool {
         return wanted_;

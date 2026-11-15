@@ -6,7 +6,7 @@ module;
 #include <Windows.h>
 #endif
 
-module vw.core;
+module vw.runtime.jobs;
 
 import std;
 

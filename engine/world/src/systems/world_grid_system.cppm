@@ -3,6 +3,7 @@ export module vw.world:systems.world_grid;
 import std;
 
 import vw.core;
+import vw.runtime.jobs;
 import vw.asset;
 import vw.ecs;
 import :systems.scheduler;

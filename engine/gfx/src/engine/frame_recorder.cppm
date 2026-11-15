@@ -28,7 +28,10 @@ struct trace_extra {
 
 auto write_trace_header(std::ostream& out, bool timed, std::span<const trace_extra> extras) -> void;
 auto write_trace_row(
-    std::ostream& out, uint64 frame, const frame_sample& sample, bool timed,
+    std::ostream& out,
+    uint64 frame,
+    const frame_sample& sample,
+    bool timed,
     std::span<const trace_extra> extras
 ) -> void;
 

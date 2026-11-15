@@ -5,6 +5,7 @@ import :terrain.column;
 import std;
 
 import vw.core;
+import vw.runtime.jobs;
 
 export namespace vw::ecs {
 

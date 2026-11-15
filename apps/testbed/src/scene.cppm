@@ -12,7 +12,10 @@ class testbed_app;
 
 class scene {
 public:
-    explicit scene(testbed_app& stand) : stand_{&stand} {}
+    explicit scene(
+        testbed_app& stand
+    )
+        : stand_{&stand} {}
 
     virtual ~scene() = default;
 
