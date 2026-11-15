@@ -1,24 +1,29 @@
 module vw.sculptor;
 
 import std;
+import :mcp.protocol;
 
 import vw.core;
-import vw.net;
+import vw.core.net;
 
 namespace vw::sculptor::mcp {
 
 struct server::impl {
-    impl(uint16 listening_port, const editor_bindings& bindings)
-        : protocol(make_editor_tools(bindings)),
-          listener(net::http::server_options{
-              .local              = net::loopback(listening_port),
-              .only_local_callers = true,
-              .max_head_bytes     = 16 * 1024,
-              .max_body_bytes     = 16 * 1024 * 1024,
-              .read_timeout       = std::chrono::seconds{10},
-              .reply_timeout      = std::chrono::seconds{30},
-          }),
-          port(listening_port) {}
+    impl(
+        uint16 listening_port, const editor_bindings& bindings
+    )
+        : protocol(make_editor_tools(bindings))
+        , listener(
+              net::http::server_options{
+                  .local              = net::loopback(listening_port),
+                  .only_local_callers = true,
+                  .max_head_bytes     = 16 * 1024,
+                  .max_body_bytes     = 16 * 1024 * 1024,
+                  .read_timeout       = std::chrono::seconds{10},
+                  .reply_timeout      = std::chrono::seconds{30},
+              }
+          )
+        , port(listening_port) {}
 
     struct waiting_call {
         std::shared_ptr<net::http::exchange> exchange;
@@ -35,7 +40,9 @@ auto server::compiled_in() -> bool {
     return true;
 }
 
-server::server(uint16 port, const editor_bindings& bindings)
+server::server(
+    uint16 port, const editor_bindings& bindings
+)
     : impl_(std::make_unique<impl>(port, bindings)) {}
 
 server::~server() = default;
@@ -74,7 +81,8 @@ auto server::status() const -> server_status {
     return server_status{
         .enabled   = true,
         .listening = impl_->listener.is_listening(),
-        .port      = impl_->listener.is_listening() ? impl_->listener.local_endpoint().port : impl_->port,
+        .port =
+            impl_->listener.is_listening() ? impl_->listener.local_endpoint().port : impl_->port,
         .requests  = impl_->protocol.request_count(),
         .last_tool = impl_->protocol.last_tool(),
         .failure   = impl_->listener.failure(),

@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -19,7 +18,9 @@ struct tuft_facts {
     bool same_ramp = true;
 };
 
-auto facts_of(asset::content_read_view tuft, voxel look) -> tuft_facts {
+auto facts_of(
+    vw::content::content_read_view tuft, voxel look
+) -> tuft_facts {
     tuft_facts facts;
     for (int32 y = 0; y < tuft.height(); ++y) {
         for (int32 z = 0; z < tuft.depth(); ++z) {
@@ -31,14 +32,17 @@ auto facts_of(asset::content_read_view tuft, voxel look) -> tuft_facts {
                 ++facts.filled;
                 facts.height = std::max(facts.height, y + 1);
                 facts.rooted += y == 0 ? 1 : 0;
-                facts.same_ramp = facts.same_ramp && voxels::green.contains(v) == voxels::green.contains(look);
+                facts.same_ramp =
+                    facts.same_ramp && voxels::green.contains(v) == voxels::green.contains(look);
             }
         }
     }
     return facts;
 }
 
-auto voxels_of(asset::content_read_view tuft) -> std::vector<uint8> {
+auto voxels_of(
+    vw::content::content_read_view tuft
+) -> std::vector<uint8> {
     std::vector<uint8> out;
     for (int32 y = 0; y < tuft.height(); ++y) {
         for (int32 z = 0; z < tuft.depth(); ++z) {
@@ -52,8 +56,10 @@ auto voxels_of(asset::content_read_view tuft) -> std::vector<uint8> {
 
 }  // namespace
 
-TEST_CASE("every grass form stands on the ground and fits its cell", "[world][grass]") {
-    asset::model_registry models;
+TEST_CASE(
+    "every grass form stands on the ground and fits its cell", "[world][grass]"
+) {
+    vw::content::model_registry models;
 
     for (uint8 form = 1; form <= grass_form_count; ++form) {
         const auto tuft  = grow_grass_tuft(models, form, voxels::green[5]);
@@ -69,17 +75,25 @@ TEST_CASE("every grass form stands on the ground and fits its cell", "[world][gr
     }
 }
 
-TEST_CASE("a grass form grows the same way every time", "[world][grass]") {
-    asset::model_registry models;
+TEST_CASE(
+    "a grass form grows the same way every time", "[world][grass]"
+) {
+    vw::content::model_registry models;
 
-    REQUIRE(voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read()) ==
-            voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read()));
-    REQUIRE(voxels_of(grow_grass_tuft(models, 1, voxels::green[4]).read()) !=
-            voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read()));
+    REQUIRE(
+        voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read()) ==
+        voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read())
+    );
+    REQUIRE(
+        voxels_of(grow_grass_tuft(models, 1, voxels::green[4]).read()) !=
+        voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read())
+    );
 }
 
-TEST_CASE("grass forms grow taller class by class", "[world][grass]") {
-    asset::model_registry models;
+TEST_CASE(
+    "grass forms grow taller class by class", "[world][grass]"
+) {
+    vw::content::model_registry models;
 
     int32 previous = 0;
     for (uint8 height_class = 0; height_class < grass_height_classes; ++height_class) {
@@ -87,7 +101,11 @@ TEST_CASE("grass forms grow taller class by class", "[world][grass]") {
         for (uint8 layout = 0; layout < grass_layouts; ++layout) {
             const uint8 form = grass_form_of(height_class, layout);
             REQUIRE(grass_height_class_of(form) == height_class);
-            tallest = std::max(tallest, facts_of(grow_grass_tuft(models, form, voxels::green[5]).read(), voxels::green[5]).height);
+            tallest = std::max(
+                tallest,
+                facts_of(grow_grass_tuft(models, form, voxels::green[5]).read(), voxels::green[5])
+                    .height
+            );
         }
         INFO("class " << static_cast<int32>(height_class));
         REQUIRE(tallest > previous);
@@ -95,10 +113,12 @@ TEST_CASE("grass forms grow taller class by class", "[world][grass]") {
     }
 }
 
-TEST_CASE("a tuft takes its shades from the ramp of the grass under it", "[world][grass]") {
-    asset::model_registry models;
+TEST_CASE(
+    "a tuft takes its shades from the ramp of the grass under it", "[world][grass]"
+) {
+    vw::content::model_registry models;
 
-    const auto tuft = grow_grass_tuft(models, 2, voxels::amber[0]);
+    const auto tuft  = grow_grass_tuft(models, 2, voxels::amber[0]);
     const auto facts = facts_of(tuft.read(), voxels::amber[0]);
     REQUIRE(facts.filled > 0);
 
@@ -107,8 +127,10 @@ TEST_CASE("a tuft takes its shades from the ramp of the grass under it", "[world
     }
 }
 
-TEST_CASE("every flower form stands on the ground with a crown of its own colour", "[world][grass]") {
-    asset::model_registry models;
+TEST_CASE(
+    "every flower form stands on the ground with a crown of its own colour", "[world][grass]"
+) {
+    vw::content::model_registry models;
 
     std::set<uint8> crowns;
     for (uint8 color = 0; color < flower_colors; ++color) {
@@ -120,10 +142,10 @@ TEST_CASE("every flower form stands on the ground with a crown of its own colour
             REQUIRE(flower_color_of(form) == color);
             REQUIRE(flower_count_of(form) == flower_bunches[bunch]);
 
-            const auto bed = grow_grass_tuft(models, form, voxels::green[5]);
-            int32 height   = 0;
-            int32 rooted   = 0;
-            int32 foreign  = 0;
+            const auto bed  = grow_grass_tuft(models, form, voxels::green[5]);
+            int32 height    = 0;
+            int32 rooted    = 0;
+            int32 foreign   = 0;
             uint8 brightest = 0;
             for (int32 y = 0; y < bed.read().height(); ++y) {
                 for (int32 z = 0; z < bed.read().depth(); ++z) {

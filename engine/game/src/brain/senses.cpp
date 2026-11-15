@@ -2,9 +2,7 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 
 namespace vw::game {
 namespace {
@@ -18,22 +16,30 @@ brain_context::brain_context(
 )
     : world_{&w} {}
 
-auto brain_context::share_of(uint32 seed, uint32 salt) -> float32 {
+auto brain_context::share_of(
+    uint32 seed, uint32 salt
+) -> float32 {
     const uint32 mixed = ((seed + 1U) * 2654435761U) ^ ((salt + 1U) * 2246822519U);
     return static_cast<float32>((mixed >> 8) % 1000U) / 1000.0f;
 }
 
-auto brain_context::wrapped(float32 angle) -> float32 {
+auto brain_context::wrapped(
+    float32 angle
+) -> float32 {
     return std::atan2(std::sin(angle), std::cos(angle));
 }
 
-auto brain_context::looks_at(float32 look_yaw_degrees, const vec3f& from, const vec3f& to) -> bool {
+auto brain_context::looks_at(
+    float32 look_yaw_degrees, const vec3f& from, const vec3f& to
+) -> bool {
     const float32 yaw = std::atan2(to.x - from.x, to.z - from.z);
     const float32 off = math::degrees(wrapped(yaw - math::radians(look_yaw_degrees)));
     return std::abs(off) <= aim_tolerance_degrees;
 }
 
-auto brain_context::flat_distance(const vec3f& from, const vec3f& to) -> float32 {
+auto brain_context::flat_distance(
+    const vec3f& from, const vec3f& to
+) -> float32 {
     const float32 x = to.x - from.x;
     const float32 z = to.z - from.z;
     return std::sqrt((x * x) + (z * z));
@@ -57,11 +63,15 @@ auto brain_context::look(
     blows_ = blows;
     seen_.clear();
     world_->for_each<faction_component, body_status_component, ecs::transform_component>(
-        [&](ecs::entity ent, const faction_component& side, const body_status_component& body,
+        [&](ecs::entity ent,
+            const faction_component& side,
+            const body_status_component& body,
             const ecs::transform_component& placed) {
             if (!body.dead && !world_->has<surface_placement_component>(ent)) {
                 seen_.push_back({
-                    ent, placed.get_position(), turned(placed.get_rotation(), {0.0f, 0.0f, 1.0f}),
+                    ent,
+                    placed.get_position(),
+                    turned(placed.get_rotation(), {0.0f, 0.0f, 1.0f}),
                     std::to_underlying(side.get_faction()),
                 });
             }
@@ -98,7 +108,9 @@ auto brain_context::notices(
         return false;
     }
     if (!known && away > profile.senses.notice_range && away > math::epsilon) {
-        const vec3f toward{other.position.x - self.position.x, 0.0f, other.position.z - self.position.z};
+        const vec3f toward{
+            other.position.x - self.position.x, 0.0f, other.position.z - self.position.z
+        };
         const vec3f ahead{self.facing.x, 0.0f, self.facing.z};
         const float32 faced = math::length(ahead);
         const float32 edge  = std::cos(math::radians(profile.senses.sight_half_angle_degrees));
@@ -179,7 +191,8 @@ auto brain_context::sense(
 
     if (!mind.sight.sees && mind.sight.target.is_valid()) {
         mind.sight.unseen_seconds += delta_time;
-        if (place_of(mind.sight.target) == nullptr || mind.sight.unseen_seconds >= profile.senses.forget_seconds) {
+        if (place_of(mind.sight.target) == nullptr ||
+            mind.sight.unseen_seconds >= profile.senses.forget_seconds) {
             mind.sight.target = ecs::invalid_entity;
         }
     }
@@ -195,8 +208,10 @@ auto brain_context::threat_from(
 ) const -> threat {
     constexpr float32 faces_me = 0.5f;
 
-    const vec3f to_me{self.position.x - target.position.x, 0.0f, self.position.z - target.position.z};
-    const float32 away = math::length(to_me);
+    const vec3f to_me{
+        self.position.x - target.position.x, 0.0f, self.position.z - target.position.z
+    };
+    const float32 away     = math::length(to_me);
     const auto aimed_at_me = [&](const vec3f& aim) {
         const vec3f ahead{aim.x, 0.0f, aim.z};
         const float32 faced = math::length(ahead);
@@ -205,7 +220,8 @@ auto brain_context::threat_from(
     };
     const auto* tell = world_->try_get<combat_tell_component>(target.fighter);
     if (tell == nullptr || tell->kind == threat_kind::none ||
-        (tell->kind != threat_kind::shot && away > profile.reflexes.threat_range) || !aimed_at_me(tell->aim)) {
+        (tell->kind != threat_kind::shot && away > profile.reflexes.threat_range) ||
+        !aimed_at_me(tell->aim)) {
         return {};
     }
     return {tell->kind, tell->id};
@@ -214,7 +230,9 @@ auto brain_context::threat_from(
 auto brain_context::ally_in_the_way(
     const seen_fighter& self, const seen_fighter& target, float32 lane_width
 ) const -> bool {
-    const vec3f lane{target.position.x - self.position.x, 0.0f, target.position.z - self.position.z};
+    const vec3f lane{
+        target.position.x - self.position.x, 0.0f, target.position.z - self.position.z
+    };
     const float32 length = math::length(lane);
     if (length <= math::epsilon) {
         return false;
@@ -224,7 +242,9 @@ auto brain_context::ally_in_the_way(
         if (other.side != self.side || other.fighter == self.fighter) {
             continue;
         }
-        const vec3f to{other.position.x - self.position.x, 0.0f, other.position.z - self.position.z};
+        const vec3f to{
+            other.position.x - self.position.x, 0.0f, other.position.z - self.position.z
+        };
         const float32 gone = math::dot(to, along);
         if (gone <= 0.0f || gone >= length - lane_width) {
             continue;
@@ -241,7 +261,8 @@ auto brain_context::within_leash(
     const brain_component& mind, const vec3f& at
 ) const -> bool {
     const auto* leader = place_of(mind.follow.leader);
-    return leader == nullptr || flat_distance(leader->position, at) <= mind.profile.senses.leash_range;
+    return leader == nullptr ||
+        flat_distance(leader->position, at) <= mind.profile.senses.leash_range;
 }
 
 }  // namespace vw::game

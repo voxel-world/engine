@@ -3,7 +3,6 @@ export module vw.game:effects;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 export namespace vw::game {
@@ -66,7 +65,9 @@ inline constexpr auto effect_defs = std::to_array<effect_def>({
 
 inline constexpr std::size_t effect_kind_count = effect_defs.size();
 
-[[nodiscard]] constexpr auto effect_def_of(effect_kind kind) -> const effect_def& {
+[[nodiscard]] constexpr auto effect_def_of(
+    effect_kind kind
+) -> const effect_def& {
     return effect_defs[std::to_underlying(kind)];
 }
 
@@ -78,23 +79,33 @@ struct effects_rules final {
 struct effects_component final {
     using written_by = effects_system;
 
-    [[nodiscard]] auto is_active(effect_kind kind) const -> bool {
+    [[nodiscard]] auto is_active(
+        effect_kind kind
+    ) const -> bool {
         return left[std::to_underlying(kind)] > 0.0f;
     }
 
-    [[nodiscard]] auto get_seconds_left(effect_kind kind) const -> float32 {
+    [[nodiscard]] auto get_seconds_left(
+        effect_kind kind
+    ) const -> float32 {
         return left[std::to_underlying(kind)];
     }
 
-    [[nodiscard]] auto get_seconds_full(effect_kind kind) const -> float32 {
+    [[nodiscard]] auto get_seconds_full(
+        effect_kind kind
+    ) const -> float32 {
         return full[std::to_underlying(kind)];
     }
 
-    [[nodiscard]] auto get_source(effect_kind kind) const -> effect_source {
+    [[nodiscard]] auto get_source(
+        effect_kind kind
+    ) const -> effect_source {
         return source[std::to_underlying(kind)];
     }
 
-    [[nodiscard]] auto has_ended(effect_kind kind) const -> bool {
+    [[nodiscard]] auto has_ended(
+        effect_kind kind
+    ) const -> bool {
         return ended[std::to_underlying(kind)];
     }
 

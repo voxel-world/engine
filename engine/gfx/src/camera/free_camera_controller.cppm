@@ -3,15 +3,14 @@ export module vw.gfx:camera.free_controller;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :camera;
 
 namespace vw::gfx {
 using namespace ::vw::ecs;
 using namespace ::vw::plat;
-}
+}  // namespace vw::gfx
 
 export namespace vw::gfx {
 

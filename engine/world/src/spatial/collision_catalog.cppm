@@ -2,7 +2,8 @@ export module vw.world:spatial.collision_catalog;
 
 import std;
 import vw.core;
-import vw.physics;
+import vw.world.content;
+import :physics;
 
 export namespace vw::ecs {
 

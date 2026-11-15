@@ -3,8 +3,7 @@ export module vw.gfx:resource.combined_buffer_pool;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :camera;
 import :gpu_buffers;
@@ -19,7 +18,6 @@ using namespace ::vw::ecs;
 
 export namespace vw::gfx {
 
-
 class vulkan_context;
 
 struct entity_buffer_info {
@@ -27,7 +25,7 @@ struct entity_buffer_info {
     std::size_t buffer_index;
     vw::spatial::aabb bounds{};
     instance_corners corners{};
-    uint32 volume_model = asset::model_identity::invalid_index;
+    uint32 volume_model = ::vw::content::model_identity::invalid_index;
 };
 
 struct buffer_pool_timing_stats {
@@ -38,8 +36,8 @@ struct buffer_pool_timing_stats {
 };
 
 struct chunk_cull_stats {
-    uint32 chunks  = 0;
-    uint32 visible = 0;
+    uint32 chunks   = 0;
+    uint32 visible  = 0;
     float32 walk_ms = 0.0f;
 
     uint32 visited       = 0;
@@ -59,10 +57,10 @@ struct combined_buffer_pool_stats {
     uint32 instance_capacity = 0;
     uint32 instance_count    = 0;
 
-    uint32 mesh_pending     = 0;
+    uint32 mesh_pending      = 0;
     uint32 transform_pending = 0;
-    uint32 meshes_placed    = 0;
-    uint32 meshes_rewritten = 0;
+    uint32 meshes_placed     = 0;
+    uint32 meshes_rewritten  = 0;
 
     std::vector<combined_buffer_stats> buffers;
     buffer_pool_timing_stats timing;
@@ -71,7 +69,7 @@ struct combined_buffer_pool_stats {
 
 class combined_buffer_pool {
 public:
-    using world_type = world;
+    using world_type = ecs::world;
 
     explicit combined_buffer_pool(
         vulkan_context& context,
@@ -83,33 +81,29 @@ public:
     );
     ~combined_buffer_pool() = default;
 
-    combined_buffer_pool(const combined_buffer_pool&)            = delete;
+    combined_buffer_pool(const combined_buffer_pool&)                    = delete;
     auto operator=(const combined_buffer_pool&) -> combined_buffer_pool& = delete;
-    combined_buffer_pool(combined_buffer_pool&&)                 = delete;
+    combined_buffer_pool(combined_buffer_pool&&)                         = delete;
     auto operator=(combined_buffer_pool&&) -> combined_buffer_pool&      = delete;
 
     auto track(world_type& world) -> void;
 
     auto mark_mesh_ready(entity ent) -> void;
 
-    auto update(
-        world_type& world,
-        const camera& camera,
-        vk::CommandBuffer cmd,
-        mesh_pool& pool
-    ) -> void;
+    auto update(world_type& world, const camera& camera, vk::CommandBuffer cmd, mesh_pool& pool)
+        -> void;
 
     [[nodiscard]] auto get_buffers() const -> const std::vector<std::unique_ptr<combined_buffer>>&;
 
     [[nodiscard]] auto get_index_buffer() const -> vk::Buffer;
 
-    [[nodiscard]] static auto get_chunk_size_for_mesh(
-        uint32 quad_count
-    ) -> buffer_chunk_size;
+    [[nodiscard]] static auto get_chunk_size_for_mesh(uint32 quad_count) -> buffer_chunk_size;
 
     [[nodiscard]] auto get_stats() const -> const combined_buffer_pool_stats&;
 
-    [[nodiscard]] auto holds_mesh(entity ent) const -> bool {
+    [[nodiscard]] auto holds_mesh(
+        entity ent
+    ) const -> bool {
         return entity_buffer_infos_.has(ent);
     }
 
@@ -117,7 +111,9 @@ public:
         return mesh_pending_entities_;
     }
 
-    auto set_chunk_cull_enabled(bool enabled) -> void {
+    auto set_chunk_cull_enabled(
+        bool enabled
+    ) -> void {
         chunk_cull_enabled_ = enabled;
     }
 
@@ -137,7 +133,9 @@ private:
         float32 dist_sq = 0.0f;
         entity ent;
 
-        [[nodiscard]] auto operator<(const write_candidate& other) const -> bool {
+        [[nodiscard]] auto operator<(
+            const write_candidate& other
+        ) const -> bool {
             return held != other.held ? !held : dist_sq < other.dist_sq;
         }
     };
@@ -170,9 +168,9 @@ private:
     ecs::component_pool<entity_buffer_info> entity_buffer_infos_;
     std::map<buffer_chunk_size, std::size_t> chunk_size_to_buffer_index_;
 
-    vk::DescriptorPool descriptor_pool_                     = nullptr;
-    vk::DescriptorSetLayout descriptor_set_layout_          = nullptr;
-    vk::DescriptorSetLayout compute_descriptor_set_layout_  = nullptr;
+    vk::DescriptorPool descriptor_pool_                    = nullptr;
+    vk::DescriptorSetLayout descriptor_set_layout_         = nullptr;
+    vk::DescriptorSetLayout compute_descriptor_set_layout_ = nullptr;
 
     std::vector<entity> entities_to_process_;
     std::vector<entity> destroyed_pending_entities_;
@@ -183,7 +181,7 @@ private:
     std::vector<write_candidate> sort_keys_;
     std::vector<entity> settled_entities_;
 
-    std::vector<std::pair<vw::asset::model_identity, int32>> uploaded_models_;
+    std::vector<std::pair<vw::content::model_identity, int32>> uploaded_models_;
     std::vector<uint8> upload_awaited_;
 
     bool chunk_cull_enabled_ = false;
@@ -196,7 +194,7 @@ private:
     bool hidden_changed_ = true;
     bool flags_culled_   = false;
 
-    std::unordered_map<entity, vw::asset::chunk_links> chunk_links_;
+    std::unordered_map<entity, vw::content::chunk_links> chunk_links_;
 
     std::unordered_map<vec2i, int32> column_top_;
     ecs::chunk_walk_scratch chunk_walk_scratch_;

@@ -3,9 +3,8 @@ export module vw.game:brain;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import :input.mapper;
+import :commands;
 export import :brain.path;
 export import :brain.mind;
 export import :brain.melee;
@@ -38,7 +37,7 @@ public:
 private:
     struct written_frame final {
         ecs::entity fighter;
-        input_frame frame;
+        command_frame frame;
     };
 
     ecs::world* world_;

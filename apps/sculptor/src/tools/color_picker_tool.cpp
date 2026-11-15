@@ -3,10 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.ecs;
+import vw.gfx.window;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -19,9 +17,8 @@ color_picker_tool::color_picker_tool(
 auto color_picker_tool::render(
     [[maybe_unused]] float delta_time
 ) -> void {
-    const bool is_hovered = hovered_voxel_ != vec3i{-1, -1, -1};
-    const bool has_edited_entity =
-        state_->scene.name_to_entity.contains(state_->edited_node());
+    const bool is_hovered        = hovered_voxel_ != vec3i{-1, -1, -1};
+    const bool has_edited_entity = state_->scene.name_to_entity.contains(state_->edited_node());
     if (!is_hovered || !has_edited_entity) {
         return;
     }
@@ -30,8 +27,7 @@ auto color_picker_tool::render(
     const auto ent = state_->scene.name_to_entity[state_->edited_node()];
 
     const bool is_renderable =  //
-        world.has<ecs::transform_component>(ent) &&
-        world.has<ecs::model_component>(ent);
+        world.has<ecs::transform_component>(ent) && world.has<ecs::model_component>(ent);
     if (!is_renderable) {
         return;
     }
@@ -43,8 +39,7 @@ auto color_picker_tool::render(
     };
 
     const auto voxel_world_pos =  //
-        ecs::model_matrix(ecs::world_matrix_of(world, ent), world.get<ecs::model_component>(ent)
-        ) *
+        ecs::model_matrix(ecs::world_matrix_of(world, ent), world.get<ecs::model_component>(ent)) *
         math::translation_matrix(voxel_local_pos) *       //
         math::scale_matrix(vec3f{1.01f, 1.01f, 1.01f}) *  //
         math::translation_matrix(vec3f{-0.005f, -0.005f, -0.005f});
@@ -70,9 +65,8 @@ auto color_picker_tool::on_mouse_press(
         return;
     }
 
-    const bool is_hovered = hovered_voxel_ != vec3i{-1, -1, -1};
-    const bool has_edited_entity =
-        state_->scene.name_to_entity.contains(state_->edited_node());
+    const bool is_hovered        = hovered_voxel_ != vec3i{-1, -1, -1};
+    const bool has_edited_entity = state_->scene.name_to_entity.contains(state_->edited_node());
     if (!is_hovered || !has_edited_entity) {
         return;
     }
@@ -81,8 +75,7 @@ auto color_picker_tool::on_mouse_press(
     const auto ent = state_->scene.name_to_entity[state_->edited_node()];
 
     const bool is_renderable =  //
-        world.has<ecs::transform_component>(ent) &&
-        world.has<ecs::model_component>(ent);
+        world.has<ecs::transform_component>(ent) && world.has<ecs::model_component>(ent);
     if (!is_renderable) {
         return;
     }

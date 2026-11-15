@@ -4,6 +4,7 @@ import :terrain.noise;
 import std;
 
 import vw.core;
+import vw.world.content;
 
 export namespace vw::ecs {
 
@@ -17,11 +18,11 @@ struct region_sample {
 class region_map {
 public:
     struct params {
-        uint32 seed               = 42;
-        float64 spacing_voxels    = 2048.0;
-        float64 jitter            = 0.35;
-        float64 warp_voxels       = 60.0;
-        float64 warp_frequency    = 0.004;
+        uint32 seed            = 42;
+        float64 spacing_voxels = 2048.0;
+        float64 jitter         = 0.35;
+        float64 warp_voxels    = 60.0;
+        float64 warp_frequency = 0.004;
     };
 
     explicit region_map(params p);
@@ -29,7 +30,9 @@ public:
     [[nodiscard]] auto sample(float64 x, float64 z) const -> region_sample;
     [[nodiscard]] auto site_of(vec2i cell) const -> std::pair<float64, float64>;
 
-    [[nodiscard]] static auto is_home(vec2i cell) -> bool {
+    [[nodiscard]] static auto is_home(
+        vec2i cell
+    ) -> bool {
         return cell.x == 0 && cell.y == 0;
     }
 

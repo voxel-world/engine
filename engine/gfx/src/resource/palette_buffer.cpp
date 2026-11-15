@@ -3,9 +3,8 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
@@ -26,7 +25,9 @@ struct material_entry {
 
 static_assert(sizeof(material_entry) == 16);
 
-[[nodiscard]] auto decode(uint8 channel) -> float32 {
+[[nodiscard]] auto decode(
+    uint8 channel
+) -> float32 {
     return std::pow(static_cast<float32>(channel) / 255.0f, palette_gamma);
 }
 
@@ -54,9 +55,11 @@ palette_buffer::palette_buffer(
     for (const voxel_type& type : types) {
         const color clr = type.clr;
 
-        palette_data.push_back(palette_entry{
-            .color = vec4f{decode(clr.r()), decode(clr.g()), decode(clr.b()), 1.0f},
-        });
+        palette_data.push_back(
+            palette_entry{
+                .color = vec4f{decode(clr.r()), decode(clr.g()), decode(clr.b()), 1.0f},
+            }
+        );
     }
 
     const material_table& materials = default_material_table();
@@ -64,9 +67,11 @@ palette_buffer::palette_buffer(
     std::vector<material_entry> material_data;
     material_data.reserve(materials.all().size());
     for (const material_type& row : materials.all()) {
-        material_data.push_back(material_entry{
-            .look = vec4f{static_cast<float32>(row.glow) / 255.0f, 0.0f, 0.0f, 0.0f},
-        });
+        material_data.push_back(
+            material_entry{
+                .look = vec4f{static_cast<float32>(row.glow) / 255.0f, 0.0f, 0.0f, 0.0f},
+            }
+        );
     }
 
     const std::size_t material_bytes = material_data.size() * sizeof(material_entry);
@@ -79,14 +84,16 @@ palette_buffer::palette_buffer(
     buffer_ = std::make_unique<storage_buffer>(*context_, palette_bytes);
     buffer_->copy_from(palette_data.data(), palette_bytes);
 
-    descriptor_set_ = vk_must(
-        context_->get_device().allocateDescriptorSets({
-            .descriptorPool     = descriptor_pool_,
-            .descriptorSetCount = 1,
-            .pSetLayouts        = &descriptor_set_layout_,
-        }),
-        "allocate palette descriptor set"
-    ).front();
+    descriptor_set_ =
+        vk_must(
+            context_->get_device().allocateDescriptorSets({
+                .descriptorPool     = descriptor_pool_,
+                .descriptorSetCount = 1,
+                .pSetLayouts        = &descriptor_set_layout_,
+            }),
+            "allocate palette descriptor set"
+        )
+            .front();
 
     const vk::DescriptorBufferInfo buffer_info{
         .buffer = buffer_->get_buffer(),

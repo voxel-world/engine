@@ -187,4 +187,4 @@ struct cluster_check {
     std::span<const uint32> indices
 ) -> cluster_check;
 
-}
+}  // namespace vw::gfx

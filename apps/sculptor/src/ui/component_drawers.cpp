@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -19,13 +18,17 @@ namespace {
 
 constexpr float32 label_column = 70.f;
 
-auto field_label(std::string_view label) -> void {
+auto field_label(
+    std::string_view label
+) -> void {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label.data(), label.data() + label.size());
     ImGui::SameLine(label_column);
 }
 
-auto add_by_operation(component_drawer& drawer) -> void {
+auto add_by_operation(
+    component_drawer& drawer
+) -> void {
     drawer.add = [make = drawer.make_add](const component_drawer_context& in) {
         in.ops.execute(make(in.engine, in.state, in.node_name));
     };
@@ -37,8 +40,9 @@ struct rotation_memory {
     vec3f degrees;
 };
 
-auto rotation_of(const ecs::transform_component& transform_comp, const std::string& node)
-    -> vec3f& {
+auto rotation_of(
+    const ecs::transform_component& transform_comp, const std::string& node
+) -> vec3f& {
     static rotation_memory memory;
 
     const auto& current = transform_comp.get_rotation();
@@ -52,16 +56,19 @@ auto rotation_of(const ecs::transform_component& transform_comp, const std::stri
     return memory.degrees;
 }
 
-auto commit_transform(const component_drawer_context& in, const transform& value) -> void {
+auto commit_transform(
+    const component_drawer_context& in, const transform& value
+) -> void {
     in.ops.execute(
         std::make_unique<set_transform_operation>(
-            in.engine, in.state,
-            set_transform_params{.name = in.node_name, .new_transform = value}
+            in.engine, in.state, set_transform_params{.name = in.node_name, .new_transform = value}
         )
     );
 }
 
-auto register_transform(component_drawer_registry& drawers) -> void {
+auto register_transform(
+    component_drawer_registry& drawers
+) -> void {
     component_drawer drawer;
     drawer.tag   = "transform";
     drawer.title = "Transform";
@@ -80,9 +87,7 @@ auto register_transform(component_drawer_registry& drawers) -> void {
         if (imgui_drag_vec3f("Rot", degrees, label_column).changed) {
             auto next = transform_comp;
             next.set_rotation_euler(
-                vec3f{
-                    math::radians(degrees.x), math::radians(degrees.y), math::radians(degrees.z)
-                }
+                vec3f{math::radians(degrees.x), math::radians(degrees.y), math::radians(degrees.z)}
             );
             commit_transform(in, next);
         }
@@ -98,7 +103,9 @@ auto register_transform(component_drawer_registry& drawers) -> void {
     drawers.register_for<ecs::transform_component>(std::move(drawer));
 }
 
-auto register_model(component_drawer_registry& drawers) -> void {
+auto register_model(
+    component_drawer_registry& drawers
+) -> void {
     component_drawer drawer;
     drawer.tag   = "model";
     drawer.title = "Model";
@@ -148,8 +155,7 @@ auto register_model(component_drawer_registry& drawers) -> void {
         } else if (imgui_drag_vec3f("Pivot", pivot, label_column).changed) {
             in.ops.execute(
                 std::make_unique<set_pivot_operation>(
-                    in.engine, in.state,
-                    set_pivot_params{.name = in.node_name, .new_pivot = pivot}
+                    in.engine, in.state, set_pivot_params{.name = in.node_name, .new_pivot = pivot}
                 )
             );
         }
@@ -179,7 +185,9 @@ auto register_model(component_drawer_registry& drawers) -> void {
     drawers.register_for<ecs::model_component>(std::move(drawer));
 }
 
-auto register_colliders(component_drawer_registry& drawers) -> void {
+auto register_colliders(
+    component_drawer_registry& drawers
+) -> void {
     component_drawer drawer;
     drawer.tag   = "collider";
     drawer.title = "Colliders";
@@ -202,30 +210,37 @@ auto register_colliders(component_drawer_registry& drawers) -> void {
 
     drawer.make_add = [](gfx::engine& eng, app_state& st, const std::string& node_name) {
         return std::make_unique<set_colliders_operation>(
-            eng, st,
-            set_colliders_params{.entity_name = node_name, .boxes = std::vector<ecs::collider_box>{}}
+            eng,
+            st,
+            set_colliders_params{
+                .entity_name = node_name, .boxes = std::vector<ecs::collider_box>{}
+            }
         );
     };
     add_by_operation(drawer);
 
     drawer.remove = [](const component_drawer_context& in) {
-        in.ops.execute(std::make_unique<set_colliders_operation>(
-            in.engine, in.state,
-            set_colliders_params{.entity_name = in.node_name, .boxes = std::nullopt}
-        ));
+        in.ops.execute(
+            std::make_unique<set_colliders_operation>(
+                in.engine,
+                in.state,
+                set_colliders_params{.entity_name = in.node_name, .boxes = std::nullopt}
+            )
+        );
     };
 
     drawers.register_for<ecs::collider_component>(std::move(drawer));
 }
 
-auto register_sockets(component_drawer_registry& drawers) -> void {
+auto register_sockets(
+    component_drawer_registry& drawers
+) -> void {
     component_drawer drawer;
     drawer.tag   = "socket";
     drawer.title = "Sockets";
 
     drawer.draw = [](const component_drawer_context& in) {
-        const auto& sockets =
-            in.engine.get_world().get<ecs::socket_component>(in.ent).sockets;
+        const auto& sockets = in.engine.get_world().get<ecs::socket_component>(in.ent).sockets;
 
         field_label("Points");
         ImGui::TextDisabled("%d", static_cast<int32>(sockets.size()));
@@ -236,8 +251,7 @@ auto register_sockets(component_drawer_registry& drawers) -> void {
     };
 
     drawer.summary = [](const component_drawer_context& in) {
-        const auto count =
-            in.engine.get_world().get<ecs::socket_component>(in.ent).sockets.size();
+        const auto count = in.engine.get_world().get<ecs::socket_component>(in.ent).sockets.size();
         return std::format("{} point(s)", count);
     };
 
@@ -259,14 +273,15 @@ auto register_sockets(component_drawer_registry& drawers) -> void {
     drawers.register_for<ecs::socket_component>(std::move(drawer));
 }
 
-auto register_anim_target(component_drawer_registry& drawers) -> void {
+auto register_anim_target(
+    component_drawer_registry& drawers
+) -> void {
     component_drawer drawer;
     drawer.tag   = "anim_target";
     drawer.title = "Animation target";
 
     drawer.draw = [](const component_drawer_context& in) {
-        const auto& target =
-            in.engine.get_world().get<ecs::animation_target_component>(in.ent);
+        const auto& target = in.engine.get_world().get<ecs::animation_target_component>(in.ent);
 
         field_label("Name");
         ImGui::TextDisabled("%s", target.name.c_str());
@@ -294,7 +309,9 @@ auto register_anim_target(component_drawer_registry& drawers) -> void {
     drawers.register_for<ecs::animation_target_component>(std::move(drawer));
 }
 
-auto register_variant(component_drawer_registry& drawers) -> void {
+auto register_variant(
+    component_drawer_registry& drawers
+) -> void {
     component_drawer drawer;
     drawer.tag   = "variant";
     drawer.title = "Variant";
@@ -349,7 +366,9 @@ auto register_variant(component_drawer_registry& drawers) -> void {
         if (picked.has_value()) {
             in.ops.execute(
                 std::make_unique<select_variant_operation>(
-                    in.engine, in.state, in.library,
+                    in.engine,
+                    in.state,
+                    in.library,
                     select_variant_params{.name = in.node_name, .index = *picked}
                 )
             );
@@ -361,8 +380,12 @@ auto register_variant(component_drawer_registry& drawers) -> void {
 
             in.ops.execute(
                 std::make_unique<set_variant_candidates_operation>(
-                    in.engine, in.state, in.library,
-                    set_variant_candidates_params{.name = in.node_name, .candidates = std::move(next)}
+                    in.engine,
+                    in.state,
+                    in.library,
+                    set_variant_candidates_params{
+                        .name = in.node_name, .candidates = std::move(next)
+                    }
                 )
             );
         }
@@ -383,8 +406,7 @@ auto register_variant(component_drawer_registry& drawers) -> void {
     drawer.remove = [](const component_drawer_context& in) {
         in.ops.execute(
             std::make_unique<remove_variant_slot_operation>(
-                in.engine, in.state, in.library,
-                remove_variant_slot_params{.name = in.node_name}
+                in.engine, in.state, in.library, remove_variant_slot_params{.name = in.node_name}
             )
         );
     };
@@ -392,7 +414,9 @@ auto register_variant(component_drawer_registry& drawers) -> void {
     drawers.register_for<ecs::variant_slot_component>(std::move(drawer));
 }
 
-auto register_machines(component_drawer_registry& drawers) -> void {
+auto register_machines(
+    component_drawer_registry& drawers
+) -> void {
     component_drawer drawer;
     drawer.tag   = "fsm";
     drawer.title = "State machines";
@@ -401,7 +425,7 @@ auto register_machines(component_drawer_registry& drawers) -> void {
         const auto sources =
             in.engine.get_world().get<ecs::animation_machines_component>(in.ent).sources;
 
-        std::vector<asset::asset_ref> machines{sources.begin(), sources.end()};
+        std::vector<vw::content::asset_ref> machines{sources.begin(), sources.end()};
 
         std::optional<std::size_t> to_remove;
         std::optional<std::size_t> to_lift;
@@ -412,8 +436,9 @@ auto register_machines(component_drawer_registry& drawers) -> void {
             ImGui::AlignTextToFramePadding();
             ImGui::Text("%zu", i);
             ImGui::SameLine(label_column);
-            ImGui::TextUnformatted(machines[i].stem().data(),
-                                   machines[i].stem().data() + machines[i].stem().size());
+            ImGui::TextUnformatted(
+                machines[i].stem().data(), machines[i].stem().data() + machines[i].stem().size()
+            );
 
             ImGui::SameLine();
             if (ImGui::SmallButton("Edit")) {
@@ -447,9 +472,11 @@ auto register_machines(component_drawer_registry& drawers) -> void {
             return;
         }
 
-        in.ops.execute(std::make_unique<set_machines_operation>(
-            in.engine, in.state, set_machines_params{.machines = std::move(machines)}
-        ));
+        in.ops.execute(
+            std::make_unique<set_machines_operation>(
+                in.engine, in.state, set_machines_params{.machines = std::move(machines)}
+            )
+        );
     };
 
     drawer.summary = [](const component_drawer_context& in) {
@@ -471,7 +498,9 @@ auto register_machines(component_drawer_registry& drawers) -> void {
     drawers.register_for<ecs::animation_machines_component>(std::move(drawer));
 }
 
-auto register_rig(component_drawer_registry& drawers) -> void {
+auto register_rig(
+    component_drawer_registry& drawers
+) -> void {
     component_drawer drawer;
     drawer.tag   = "rig";
     drawer.title = "Rig";
@@ -523,7 +552,9 @@ namespace {
 
 constexpr std::array<const char*, 5> structure_size_names{"-", "S", "M", "L", "XL"};
 
-auto races_to_text(std::span<const std::string> races) -> std::string {
+auto races_to_text(
+    std::span<const std::string> races
+) -> std::string {
     std::string text;
     for (const auto& race : races) {
         if (!text.empty()) {
@@ -534,7 +565,9 @@ auto races_to_text(std::span<const std::string> races) -> std::string {
     return text;
 }
 
-auto races_from_text(std::string_view text) -> std::vector<std::string> {
+auto races_from_text(
+    std::string_view text
+) -> std::vector<std::string> {
     std::vector<std::string> races;
 
     std::size_t pos = 0;
@@ -545,17 +578,18 @@ auto races_from_text(std::string_view text) -> std::vector<std::string> {
         }
 
         const auto end = text.find(' ', start);
-        races.emplace_back(text.substr(
-            start, end == std::string_view::npos ? std::string_view::npos : end - start
-        ));
+        races.emplace_back(
+            text.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start)
+        );
         pos = end == std::string_view::npos ? text.size() : end;
     }
 
     return races;
 }
 
-auto params_of(const ecs::structure_component& structure, std::string name)
-    -> set_structure_params {
+auto params_of(
+    const ecs::structure_component& structure, std::string name
+) -> set_structure_params {
     const auto races = structure.get_races();
 
     return set_structure_params{
@@ -567,14 +601,15 @@ auto params_of(const ecs::structure_component& structure, std::string name)
     };
 }
 
-auto register_structure(component_drawer_registry& drawers) -> void {
+auto register_structure(
+    component_drawer_registry& drawers
+) -> void {
     component_drawer drawer;
     drawer.tag   = "structure";
     drawer.title = "Structure";
 
     drawer.draw = [](const component_drawer_context& in) {
-        const auto& structure =
-            in.engine.get_world().get<ecs::structure_component>(in.ent);
+        const auto& structure = in.engine.get_world().get<ecs::structure_component>(in.ent);
 
         auto params = params_of(structure, in.node_name);
         bool commit = false;
@@ -587,7 +622,7 @@ auto register_structure(component_drawer_registry& drawers) -> void {
             commit      = true;
         }
 
-        auto races = races_to_text(structure.get_races());
+        auto races              = races_to_text(structure.get_races());
         const auto races_before = races;
         field_label("Races");
         imgui_input_text_string("##structure_races", races);
@@ -607,8 +642,12 @@ auto register_structure(component_drawer_registry& drawers) -> void {
         auto size = static_cast<int32>(params.size);
         field_label("Size");
         ImGui::SetNextItemWidth(80.f);
-        if (ImGui::Combo("##structure_size", &size, structure_size_names.data(),
-                         static_cast<int32>(structure_size_names.size()))) {
+        if (ImGui::Combo(
+                "##structure_size",
+                &size,
+                structure_size_names.data(),
+                static_cast<int32>(structure_size_names.size())
+            )) {
             params.size = static_cast<ecs::structure_size>(size);
             commit      = true;
         }
@@ -644,7 +683,10 @@ auto register_structure(component_drawer_registry& drawers) -> void {
 }
 
 auto register_point(
-    component_drawer_registry& drawers, point_kind kind, std::string tag, std::string title,
+    component_drawer_registry& drawers,
+    point_kind kind,
+    std::string tag,
+    std::string title,
     std::string_view field
 ) -> void {
     component_drawer drawer;
@@ -653,23 +695,26 @@ auto register_point(
 
     const auto read = [kind](const component_drawer_context& in) -> std::string {
         const auto& world = in.engine.get_world();
-        return kind == point_kind::furniture
-                   ? world.get<ecs::furniture_point_component>(in.ent).get_category()
-                   : world.get<ecs::connection_point_component>(in.ent).get_profile();
+        return kind == point_kind::furniture ?
+            world.get<ecs::furniture_point_component>(in.ent).get_category() :
+            world.get<ecs::connection_point_component>(in.ent).get_profile();
     };
 
     drawer.draw = [kind, read, label = std::string{field}](const component_drawer_context& in) {
-        auto value            = read(in);
-        const auto before     = value;
+        auto value        = read(in);
+        const auto before = value;
 
         field_label(label);
         imgui_input_text_string("##point_tag", value);
 
         if (ImGui::IsItemDeactivatedAfterEdit() && value != before) {
-            in.ops.execute(std::make_unique<set_point_operation>(
-                in.engine, in.state,
-                set_point_params{.name = in.node_name, .kind = kind, .tag = std::move(value)}
-            ));
+            in.ops.execute(
+                std::make_unique<set_point_operation>(
+                    in.engine,
+                    in.state,
+                    set_point_params{.name = in.node_name, .kind = kind, .tag = std::move(value)}
+                )
+            );
         }
     };
 
@@ -686,10 +731,13 @@ auto register_point(
     add_by_operation(drawer);
 
     drawer.remove = [kind](const component_drawer_context& in) {
-        in.ops.execute(std::make_unique<set_point_operation>(
-            in.engine, in.state,
-            set_point_params{.name = in.node_name, .kind = kind, .present = false}
-        ));
+        in.ops.execute(
+            std::make_unique<set_point_operation>(
+                in.engine,
+                in.state,
+                set_point_params{.name = in.node_name, .kind = kind, .present = false}
+            )
+        );
     };
 
     if (kind == point_kind::furniture) {

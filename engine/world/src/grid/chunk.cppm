@@ -4,8 +4,8 @@ import :grid.visibility;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :light;
 
 export namespace vw::ecs {
@@ -18,7 +18,7 @@ public:
     chunk(
         world& w,
         vec3i coord,
-        std::shared_ptr<asset::chunk_volume> content,
+        std::shared_ptr<::vw::content::chunk_volume> content,
         int32 world_units_per_voxel = 1
     );
     ~chunk();
@@ -55,16 +55,16 @@ public:
         return volume_->read_voxels().is_empty(x, y, z);
     }
 
-    [[nodiscard]] auto get_model() const -> const asset::model_resource& {
+    [[nodiscard]] auto get_model() const -> const ::vw::content::model_resource& {
         return volume_->voxel_resource();
     }
 
-    [[nodiscard]] auto get_volume() const -> const std::shared_ptr<asset::chunk_volume>&;
+    [[nodiscard]] auto get_volume() const -> const std::shared_ptr<::vw::content::chunk_volume>&;
 
     [[nodiscard]] auto get_entity() const -> entity;
     [[nodiscard]] auto is_drawn() const -> bool;
     [[nodiscard]] auto is_solid() const -> bool;
-    [[nodiscard]] auto get_fill() const -> asset::model_fill {
+    [[nodiscard]] auto get_fill() const -> ::vw::content::model_fill {
         return fill_;
     }
 
@@ -85,7 +85,7 @@ private:
     chunk(
         world& w,
         vec3i coord,
-        std::shared_ptr<asset::chunk_volume> content,
+        std::shared_ptr<::vw::content::chunk_volume> content,
         int32 world_units_per_voxel,
         std::nullptr_t
     );
@@ -96,10 +96,10 @@ private:
     vec3i coord_{};
     int32 world_units_per_voxel_{1};
     entity ent_;
-    std::shared_ptr<asset::chunk_volume> volume_;
-    asset::model_fill fill_ = asset::model_fill::mixed;
-    uint8 known_neighbors_  = 0;
-    bool drawn_             = false;
+    std::shared_ptr<::vw::content::chunk_volume> volume_;
+    ::vw::content::model_fill fill_ = ::vw::content::model_fill::mixed;
+    uint8 known_neighbors_          = 0;
+    bool drawn_                     = false;
 };
 
 }  // namespace vw::ecs

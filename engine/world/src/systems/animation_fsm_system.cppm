@@ -3,8 +3,8 @@ export module vw.world:systems.animation_fsm;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :components;
 import :grid;
 import :spatial;
@@ -24,7 +24,7 @@ public:
     auto update(float32 dt) -> void;
 
 private:
-    auto fill_builtins_(entity ent, asset::fsm_blackboard& board) const -> void;
+    auto fill_builtins_(entity ent, ::vw::content::fsm_blackboard& board) const -> void;
 
     world* world_;
 };

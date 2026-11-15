@@ -5,7 +5,9 @@ import vw.core;
 
 namespace vw::ecs {
 
-structure_system::structure_system(world& w)
+structure_system::structure_system(
+    world& w
+)
     : world_(&w) {}
 
 structure_system::modifier::modifier(

@@ -4,13 +4,15 @@
 import std;
 
 import vw.core;
-import vw.physics;
+import vw.world;
 
 using namespace vw;
 
 namespace {
 
-auto steps_for(physics::step_clock& clock, float32 seconds) -> uint32 {
+auto steps_for(
+    physics::step_clock& clock, float32 seconds
+) -> uint32 {
     clock.advance(seconds);
     uint32 taken = 0;
     while (clock.owes_step()) {

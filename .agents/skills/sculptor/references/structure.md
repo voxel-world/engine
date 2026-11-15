@@ -10,7 +10,7 @@
 | `:services` | `services.cppm`, `services/`: проверки и составные действия |
 | `:tools` | `tools.cppm`, `tools/`: инструменты и gizmo |
 | `:ui` | `ui.cppm`, `ui/`: панели и диалоги |
-| `:mcp` | `mcp.cppm`, `mcp/`: JSON-RPC поверх `vw.net` |
+| `:mcp` | `mcp.cppm`, `mcp/`: JSON-RPC поверх `vw.core.net` |
 | `:app` | `app.cppm`, `app/`: владение, запуск, update и render |
 
 Класс внутри существующей партиции добавляется в её `.cppm`; новое тело `.cpp`

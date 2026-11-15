@@ -3,9 +3,8 @@ export module vw.world:systems.world_grid;
 import std;
 
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :systems.scheduler;
 import :components;
 import :grid;
@@ -62,6 +61,8 @@ public:
     [[nodiscard]] auto context_epoch() const -> uint64 {
         return context_epoch_;
     }
+
+    auto request_boundary_refresh(std::span<const entity> entities) -> void;
 
     auto update(float32 dt) -> void;
     auto shutdown() -> void;
@@ -142,6 +143,7 @@ private:
         uint64 faced_since = 0;
     };
 
+    auto restore_boundaries_() -> void;
     auto seat_fixtures_() -> void;
     auto process_dirty_entity_(entity ent) -> bool;
     auto process_dirty_entities_() -> bool;
@@ -154,13 +156,15 @@ private:
     [[nodiscard]] auto within_draw_(const column_layer& layer, vec2i coord) const -> bool;
     [[nodiscard]] auto column_top_(column_layer& layer, vec2i coord) -> std::optional<int32>;
     auto fill_face_(
-        column_layer& layer, asset::chunk_volume& vol, vec3i chunk_coord, spatial::cube::face face
+        column_layer& layer,
+        ::vw::content::chunk_volume& vol,
+        vec3i chunk_coord,
+        spatial::cube::face face
     ) -> bool;
     auto refresh_boundary_(column_layer& layer, vec3i chunk_coord) -> bool;
-    auto restore_lod_boundaries_() -> void;
     auto run_layer_(column_layer& layer) -> void;
     [[nodiscard]] auto model_at_(column_layer& layer, vec3i chunk_coord) const
-        -> asset::content_read_view;
+        -> ::vw::content::content_read_view;
     auto queue_if_ready_(column_layer& layer, vec2i coord) -> void;
     auto demote_column_(column_layer& layer, vec2i coord) -> void;
     auto dispatch_column_requests_(column_layer& layer) -> void;
@@ -172,6 +176,7 @@ private:
     auto clear_loader_transient_state_(column_layer& layer) -> void;
 
     world* world_;
+    std::vector<entity> boundary_requests_;
     uint64 context_epoch_ = 1;
     std::vector<fixture_host_entry> fixture_hosts_;
     column_layer columns_;

@@ -3,8 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -128,31 +127,35 @@ constexpr std::array<std::pair<std::string_view, math::interpolation_type>, 6> i
     {"cubic_bezier", math::interpolation_type::cubic_bezier},
 }};
 
-constexpr std::array<std::pair<std::string_view, asset::fsm_compare>, 6> compare_names{{
-    {"==", asset::fsm_compare::equal},
-    {"!=", asset::fsm_compare::not_equal},
-    {"<", asset::fsm_compare::less},
-    {"<=", asset::fsm_compare::less_equal},
-    {">", asset::fsm_compare::greater},
-    {">=", asset::fsm_compare::greater_equal},
+constexpr std::array<std::pair<std::string_view, vw::content::fsm_compare>, 6> compare_names{{
+    {"==", vw::content::fsm_compare::equal},
+    {"!=", vw::content::fsm_compare::not_equal},
+    {"<", vw::content::fsm_compare::less},
+    {"<=", vw::content::fsm_compare::less_equal},
+    {">", vw::content::fsm_compare::greater},
+    {">=", vw::content::fsm_compare::greater_equal},
 }};
 
-constexpr std::array<std::pair<std::string_view, asset::voxf_param_type>, 4> param_type_names{{
-    {"float", asset::voxf_param_type::real},
-    {"int", asset::voxf_param_type::integer},
-    {"bool", asset::voxf_param_type::boolean},
-    {"trigger", asset::voxf_param_type::trigger},
-}};
+constexpr std::array<std::pair<std::string_view, vw::content::voxf_param_type>, 4> param_type_names{
+    {
+        {"float", vw::content::voxf_param_type::real},
+        {"int", vw::content::voxf_param_type::integer},
+        {"bool", vw::content::voxf_param_type::boolean},
+        {"trigger", vw::content::voxf_param_type::trigger},
+    }
+};
 
-constexpr std::array<std::pair<std::string_view, asset::animation_loop_mode>, 3> playback_names{{
-    {"once", asset::animation_loop_mode::once},
-    {"loop", asset::animation_loop_mode::loop},
-    {"ping_pong", asset::animation_loop_mode::ping_pong},
-}};
+constexpr std::array<std::pair<std::string_view, vw::content::animation_loop_mode>, 3>
+    playback_names{{
+        {"once", vw::content::animation_loop_mode::once},
+        {"loop", vw::content::animation_loop_mode::loop},
+        {"ping_pong", vw::content::animation_loop_mode::ping_pong},
+    }};
 
 template <typename T, std::size_t N>
-[[nodiscard]] auto name_of(const std::array<std::pair<std::string_view, T>, N>& names, T value)
-    -> std::string_view {
+[[nodiscard]] auto name_of(
+    const std::array<std::pair<std::string_view, T>, N>& names, T value
+) -> std::string_view {
     const auto found = std::ranges::find(names, value, &std::pair<std::string_view, T>::second);
     return found == names.end() ? names.front().first : found->first;
 }
@@ -166,8 +169,9 @@ template <typename T, std::size_t N>
 }
 
 template <typename T, std::size_t N>
-[[nodiscard]] auto choices_of(const std::array<std::pair<std::string_view, T>, N>& names)
-    -> std::string {
+[[nodiscard]] auto choices_of(
+    const std::array<std::pair<std::string_view, T>, N>& names
+) -> std::string {
     std::string list;
     for (const auto& entry : names) {
         list += list.empty() ? std::string{entry.first} : std::format(", {}", entry.first);
@@ -175,9 +179,11 @@ template <typename T, std::size_t N>
     return list;
 }
 
-[[nodiscard]] auto describe_fade(const asset::transition& fade) -> json::value {
-    const bool plain = fade.interp == math::interpolation_type::linear &&
-        fade.tangent_in == 0.0F && fade.tangent_out == 1.0F;
+[[nodiscard]] auto describe_fade(
+    const vw::content::transition& fade
+) -> json::value {
+    const bool plain = fade.interp == math::interpolation_type::linear && fade.tangent_in == 0.0F &&
+        fade.tangent_out == 1.0F;
     if (plain) {
         return json_of(fade.duration);
     }
@@ -193,21 +199,23 @@ template <typename T, std::size_t N>
     return described;
 }
 
-[[nodiscard]] auto describe_value(asset::voxf_param_type type, float32 value) -> json::value {
+[[nodiscard]] auto describe_value(
+    vw::content::voxf_param_type type, float32 value
+) -> json::value {
     switch (type) {
-        case asset::voxf_param_type::boolean:
+        case vw::content::voxf_param_type::boolean:
             return value != 0.0F;
-        case asset::voxf_param_type::integer:
+        case vw::content::voxf_param_type::integer:
             return static_cast<int64>(std::lround(value));
-        case asset::voxf_param_type::real:
-        case asset::voxf_param_type::trigger:
+        case vw::content::voxf_param_type::real:
+        case vw::content::voxf_param_type::trigger:
             break;
     }
     return json_of(value);
 }
 
 [[nodiscard]] auto describe_rule(
-    const asset::voxf_data& data, const asset::animation_fsm::transition_rule& rule
+    const vw::content::voxf_data& data, const vw::content::animation_fsm::transition_rule& rule
 ) -> json::value {
     json::object described{{"to", rule.target_state}};
 
@@ -217,15 +225,19 @@ template <typename T, std::size_t N>
 
     if (!rule.conditions.empty()) {
         json::array conditions;
-        for (const asset::fsm_condition& condition : rule.conditions) {
-            const auto param = std::ranges::find(data.params, condition.parameter, &asset::voxf_param::name);
-            const auto type  = param == data.params.end() ? asset::voxf_param_type::real : param->type;
+        for (const vw::content::fsm_condition& condition : rule.conditions) {
+            const auto param =
+                std::ranges::find(data.params, condition.parameter, &vw::content::voxf_param::name);
+            const auto type =
+                param == data.params.end() ? vw::content::voxf_param_type::real : param->type;
 
-            conditions.emplace_back(json::object{
-                {"param", condition.parameter},
-                {"op", name_of(compare_names, condition.compare)},
-                {"value", describe_value(type, condition.value)},
-            });
+            conditions.emplace_back(
+                json::object{
+                    {"param", condition.parameter},
+                    {"op", name_of(compare_names, condition.compare)},
+                    {"value", describe_value(type, condition.value)},
+                }
+            );
         }
         described.set("when", std::move(conditions));
     }
@@ -243,22 +255,24 @@ template <typename T, std::size_t N>
 }
 
 [[nodiscard]] auto describe_machine(
-    const editor_bindings& bindings, const asset::asset_ref& machine, const asset::voxf_data& data
+    const editor_bindings& bindings,
+    const vw::content::asset_ref& machine,
+    const vw::content::voxf_data& data
 ) -> json::value {
     json::array params;
-    for (const asset::voxf_param& param : data.params) {
+    for (const vw::content::voxf_param& param : data.params) {
         json::object entry{
             {"name", param.name},
             {"type", name_of(param_type_names, param.type)},
         };
-        if (param.type != asset::voxf_param_type::trigger) {
+        if (param.type != vw::content::voxf_param_type::trigger) {
             entry.set("value", describe_value(param.type, param.value));
         }
         params.emplace_back(std::move(entry));
     }
 
     json::array states;
-    for (const asset::voxf_state& state : data.states) {
+    for (const vw::content::voxf_state& state : data.states) {
         json::object entry{
             {"name", state.name},
             {"clip", json_or_null(state.clip.str())},
@@ -300,8 +314,9 @@ template <typename T, std::size_t N>
     };
 }
 
-[[nodiscard]] auto read_number(argument_reader& in, std::string_view key, float32 fallback)
-    -> float32 {
+[[nodiscard]] auto read_number(
+    argument_reader& in, std::string_view key, float32 fallback
+) -> float32 {
     if (!in.has(key) || in.is_null(key)) {
         return fallback;
     }
@@ -319,8 +334,10 @@ template <typename T, std::size_t N>
     return static_cast<float32>(*number);
 }
 
-[[nodiscard]] auto read_fade(argument_reader& in, std::string_view key) -> asset::transition {
-    asset::transition fade;
+[[nodiscard]] auto read_fade(
+    argument_reader& in, std::string_view key
+) -> vw::content::transition {
+    vw::content::transition fade;
     if (!in.has(key) || in.is_null(key)) {
         return fade;
     }
@@ -341,10 +358,14 @@ template <typename T, std::size_t N>
     const std::string interp_name = fields.optional_text("interp").value_or(std::string{"linear"});
     const auto interp             = value_of(interp_names, interp_name);
     if (!interp) {
-        fields.fail(std::format(
-            "{}: expected one of {}, found '{}'", at["interp"].path(), choices_of(interp_names),
-            interp_name
-        ));
+        fields.fail(
+            std::format(
+                "{}: expected one of {}, found '{}'",
+                at["interp"].path(),
+                choices_of(interp_names),
+                interp_name
+            )
+        );
     }
     fade.interp = interp.value_or(math::interpolation_type::linear);
 
@@ -354,9 +375,10 @@ template <typename T, std::size_t N>
     return fade;
 }
 
-[[nodiscard]] auto read_rules(argument_reader& in, std::string_view key)
-    -> std::vector<asset::animation_fsm::transition_rule> {
-    std::vector<asset::animation_fsm::transition_rule> rules;
+[[nodiscard]] auto read_rules(
+    argument_reader& in, std::string_view key
+) -> std::vector<vw::content::animation_fsm::transition_rule> {
+    std::vector<vw::content::animation_fsm::transition_rule> rules;
     if (!in.has(key) || in.is_null(key)) {
         return rules;
     }
@@ -371,7 +393,7 @@ template <typename T, std::size_t N>
         argument_reader fields{entry};
         fields.allow({"to", "on", "when", "blend", "wait_end", "wait_blend"});
 
-        asset::animation_fsm::transition_rule rule;
+        vw::content::animation_fsm::transition_rule rule;
         rule.target_state     = fields.text("to");
         rule.trigger_name     = fields.optional_text("on").value_or(std::string{});
         rule.blend            = read_fade(fields, "blend");
@@ -390,22 +412,31 @@ template <typename T, std::size_t N>
                     const std::string op_name = condition.text("op");
                     const auto compare        = value_of(compare_names, op_name);
                     if (!condition.failed() && !compare) {
-                        condition.fail(std::format(
-                            "{}: expected one of {}, found '{}'", condition_at["op"].path(),
-                            choices_of(compare_names), op_name
-                        ));
+                        condition.fail(
+                            std::format(
+                                "{}: expected one of {}, found '{}'",
+                                condition_at["op"].path(),
+                                choices_of(compare_names),
+                                op_name
+                            )
+                        );
                     }
                     if (!condition.has("value")) {
-                        condition.fail(std::format(
-                            "{}: missing, expected number or boolean", condition_at["value"].path()
-                        ));
+                        condition.fail(
+                            std::format(
+                                "{}: missing, expected number or boolean",
+                                condition_at["value"].path()
+                            )
+                        );
                     }
 
-                    rule.conditions.push_back(asset::fsm_condition{
-                        .parameter = condition.text("param"),
-                        .compare   = compare.value_or(asset::fsm_compare::equal),
-                        .value     = read_number(condition, "value", 0.0F),
-                    });
+                    rule.conditions.push_back(
+                        vw::content::fsm_condition{
+                            .parameter = condition.text("param"),
+                            .compare   = compare.value_or(vw::content::fsm_compare::equal),
+                            .value     = read_number(condition, "value", 0.0F),
+                        }
+                    );
                     if (condition.failed()) {
                         fields.fail(condition.error());
                         break;
@@ -423,8 +454,10 @@ template <typename T, std::size_t N>
     return rules;
 }
 
-[[nodiscard]] auto read_machine(argument_reader& in, std::string fallback_rig) -> asset::voxf_data {
-    asset::voxf_data data;
+[[nodiscard]] auto read_machine(
+    argument_reader& in, std::string fallback_rig
+) -> vw::content::voxf_data {
+    vw::content::voxf_data data;
     data.rig         = in.optional_text("rig").value_or(std::move(fallback_rig));
     data.entry_state = in.text("entry");
 
@@ -440,17 +473,23 @@ template <typename T, std::size_t N>
                 const std::string type_name = fields.text("type");
                 const auto type             = value_of(param_type_names, type_name);
                 if (!fields.failed() && !type) {
-                    fields.fail(std::format(
-                        "{}: expected one of {}, found '{}'", entry["type"].path(),
-                        choices_of(param_type_names), type_name
-                    ));
+                    fields.fail(
+                        std::format(
+                            "{}: expected one of {}, found '{}'",
+                            entry["type"].path(),
+                            choices_of(param_type_names),
+                            type_name
+                        )
+                    );
                 }
 
-                data.params.push_back(asset::voxf_param{
-                    .name  = fields.text("name"),
-                    .type  = type.value_or(asset::voxf_param_type::real),
-                    .value = read_number(fields, "value", 0.0F),
-                });
+                data.params.push_back(
+                    vw::content::voxf_param{
+                        .name  = fields.text("name"),
+                        .type  = type.value_or(vw::content::voxf_param_type::real),
+                        .value = read_number(fields, "value", 0.0F),
+                    }
+                );
                 if (fields.failed()) {
                     in.fail(fields.error());
                     return data;
@@ -473,16 +512,20 @@ template <typename T, std::size_t N>
             fields.optional_text("playback").value_or(std::string{"loop"});
         const auto playback = value_of(playback_names, playback_name);
         if (!playback) {
-            fields.fail(std::format(
-                "{}: expected one of {}, found '{}'", entry["playback"].path(),
-                choices_of(playback_names), playback_name
-            ));
+            fields.fail(
+                std::format(
+                    "{}: expected one of {}, found '{}'",
+                    entry["playback"].path(),
+                    choices_of(playback_names),
+                    playback_name
+                )
+            );
         }
 
-        asset::voxf_state state;
-        state.name        = fields.text("name");
-        state.clip        = asset::asset_ref{fields.optional_text("clip").value_or(std::string{})};
-        state.loop_mode   = playback.value_or(asset::animation_loop_mode::loop);
+        vw::content::voxf_state state;
+        state.name = fields.text("name");
+        state.clip = vw::content::asset_ref{fields.optional_text("clip").value_or(std::string{})};
+        state.loop_mode   = playback.value_or(vw::content::animation_loop_mode::loop);
         state.rate        = read_number(fields, "rate", 1.0F);
         state.fade_in     = read_fade(fields, "fade_in");
         state.fade_out    = read_fade(fields, "fade_out");
@@ -499,7 +542,9 @@ template <typename T, std::size_t N>
     return data;
 }
 
-[[nodiscard]] auto rig_of_prefab(const editor_bindings& bindings) -> std::string {
+[[nodiscard]] auto rig_of_prefab(
+    const editor_bindings& bindings
+) -> std::string {
     const auto& scene = bindings.state->scene;
     const auto root   = scene.name_to_entity.find(scene.root_name);
     if (root == scene.name_to_entity.end()) {
@@ -507,13 +552,14 @@ template <typename T, std::size_t N>
     }
 
     auto& world = bindings.engine->get_world();
-    return world.has<ecs::rig_component>(root->second)
-               ? world.get<ecs::rig_component>(root->second).name
-               : std::string{};
+    return world.has<ecs::rig_component>(root->second) ?
+        world.get<ecs::rig_component>(root->second).name :
+        std::string{};
 }
 
-[[nodiscard]] auto answer_with_machine(const editor_bindings& bindings, const asset::asset_ref& machine)
-    -> tool_outcome {
+[[nodiscard]] auto answer_with_machine(
+    const editor_bindings& bindings, const vw::content::asset_ref& machine
+) -> tool_outcome {
     const auto data = bindings.machines->read(machine);
     if (!data) {
         return tool_failure(data.error());
@@ -521,9 +567,11 @@ template <typename T, std::size_t N>
     return tool_success(describe_machine(bindings, machine, *data));
 }
 
-[[nodiscard]] auto describe_attached(const editor_bindings& bindings) -> json::value {
+[[nodiscard]] auto describe_attached(
+    const editor_bindings& bindings
+) -> json::value {
     json::array attached;
-    for (const asset::asset_ref& machine : bindings.machines->machines()) {
+    for (const vw::content::asset_ref& machine : bindings.machines->machines()) {
         attached.emplace_back(machine.str());
     }
     return json::object{{"machines", std::move(attached)}};
@@ -540,7 +588,9 @@ constexpr std::string_view drive_schema = R"({
 
 constexpr uint32 ticks_to_settle = 3;
 
-[[nodiscard]] auto describe_run(const editor_bindings& bindings) -> json::object {
+[[nodiscard]] auto describe_run(
+    const editor_bindings& bindings
+) -> json::object {
     const machine_run_status status = bindings.machines->run_status();
 
     json::array layers;
@@ -548,33 +598,35 @@ constexpr uint32 ticks_to_settle = 3;
         const machine_layer_status& layer = status.layers[index];
 
         std::string_view playback = "stopped";
-        if (layer.playback == asset::animation_state::playing) {
+        if (layer.playback == vw::content::animation_state::playing) {
             playback = "playing";
-        } else if (layer.playback == asset::animation_state::paused) {
+        } else if (layer.playback == vw::content::animation_state::paused) {
             playback = "paused";
         }
 
-        layers.emplace_back(json::object{
-            {"layer", index},
-            {"machine", std::string{layer.machine.stem()}},
-            {"state", layer.state},
-            {"clip", json_or_null(layer.clip)},
-            {"playback", playback},
-            {"time", json_of(layer.time)},
-        });
+        layers.emplace_back(
+            json::object{
+                {"layer", index},
+                {"machine", std::string{layer.machine.stem()}},
+                {"state", layer.state},
+                {"clip", json_or_null(layer.clip)},
+                {"playback", playback},
+                {"time", json_of(layer.time)},
+            }
+        );
     }
 
     json::object parameters;
     for (const machine_parameter& parameter : status.parameters) {
         switch (parameter.type) {
-            case asset::voxf_param_type::boolean:
+            case vw::content::voxf_param_type::boolean:
                 parameters.set(parameter.name, parameter.value != 0.0F);
                 break;
-            case asset::voxf_param_type::integer:
+            case vw::content::voxf_param_type::integer:
                 parameters.set(parameter.name, static_cast<int64>(std::lround(parameter.value)));
                 break;
-            case asset::voxf_param_type::real:
-            case asset::voxf_param_type::trigger:
+            case vw::content::voxf_param_type::real:
+            case vw::content::voxf_param_type::trigger:
                 parameters.set(parameter.name, json_of(parameter.value));
                 break;
         }
@@ -599,16 +651,18 @@ constexpr uint32 ticks_to_settle = 3;
 
 }  // namespace
 
-auto append_fsm_tools(std::vector<tool>& tools, const editor_bindings& bindings) -> void {
-    tools.push_back(tool{
-        .name = "fsm_get",
-        .description =
-            "Read a state machine: its parameters, its states with the clip each plays and the "
-            "transitions out of each, and the transitions tried from any state. The machine "
-            "open in the editor is read with its unsaved changes, any other from its file.",
-        .input_schema = get_schema,
-        .run =
-            [bindings](const json::value& arguments) -> tool_outcome {
+auto append_fsm_tools(
+    std::vector<tool>& tools, const editor_bindings& bindings
+) -> void {
+    tools.push_back(
+        tool{
+            .name = "fsm_get",
+            .description =
+                "Read a state machine: its parameters, its states with the clip each plays and the "
+                "transitions out of each, and the transitions tried from any state. The machine "
+                "open in the editor is read with its unsaved changes, any other from its file.",
+            .input_schema = get_schema,
+            .run          = [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"machine"});
                 const auto named = in.optional_text("machine");
@@ -625,71 +679,71 @@ auto append_fsm_tools(std::vector<tool>& tools, const editor_bindings& bindings)
                     bindings, named ? fsm_service::machine_ref(*named) : bindings.state->fsm.source
                 );
             },
-    });
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "fsm_set",
-        .description =
-            "Replace a state machine of the open prefab with the one given, whole, as one undo "
-            "step: read it with fsm_get, change what is needed and send it back. The machine "
-            "is checked first: names are unique, every transition goes to a state, triggers and "
-            "conditions read declared parameters, clips exist. Opens the machine in the editor; "
-            "fsm_save writes it.",
-        .input_schema = set_schema(),
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "fsm_set",
+            .description =
+                "Replace a state machine of the open prefab with the one given, whole, as one undo "
+                "step: read it with fsm_get, change what is needed and send it back. The machine "
+                "is checked first: names are unique, every transition goes to a state, triggers "
+                "and "
+                "conditions read declared parameters, clips exist. Opens the machine in the "
+                "editor; "
+                "fsm_save writes it.",
+            .input_schema = set_schema(),
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"machine", "rig", "entry", "params", "states", "any"});
-                const std::string named     = in.text("machine");
-                const asset::voxf_data data = read_machine(in, rig_of_prefab(bindings));
+                const std::string named           = in.text("machine");
+                const vw::content::voxf_data data = read_machine(in, rig_of_prefab(bindings));
                 if (in.failed()) {
                     return tool_failure(in.error());
                 }
 
-                const asset::asset_ref machine = fsm_service::machine_ref(named);
-                const auto replaced            = bindings.machines->replace(machine, data);
+                const vw::content::asset_ref machine = fsm_service::machine_ref(named);
+                const auto replaced                  = bindings.machines->replace(machine, data);
                 if (!replaced) {
                     return tool_failure(replaced.error());
                 }
                 return answer_with_machine(bindings, machine);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "fsm_run",
-        .description =
-            "Start the state machines of the open prefab, as the game runs them: machine i "
-            "drives animation layer i, each from its entry state with its parameters at their "
-            "defaults. The machine open in the editor runs with its unsaved changes, and "
-            "fsm_set applies to machines already running: they restart in the state they were "
-            "in, with their parameters. Drive them with fsm_drive, read them with fsm_status. "
-            "Any edit of the prefab or of a clip stops them and puts the rest pose back; so "
-            "does fsm_stop.",
-        .input_schema = no_arguments,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value&) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "fsm_run",
+            .description =
+                "Start the state machines of the open prefab, as the game runs them: machine i "
+                "drives animation layer i, each from its entry state with its parameters at their "
+                "defaults. The machine open in the editor runs with its unsaved changes, and "
+                "fsm_set applies to machines already running: they restart in the state they were "
+                "in, with their parameters. Drive them with fsm_drive, read them with fsm_status. "
+                "Any edit of the prefab or of a clip stops them and puts the rest pose back; so "
+                "does fsm_stop.",
+            .input_schema = no_arguments,
+            .run          = when_idle(bindings, [bindings](const json::value&) -> tool_outcome {
                 const auto started = bindings.machines->run();
                 if (!started) {
                     return tool_failure(started.error());
                 }
                 return tool_success(describe_run(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "fsm_drive",
-        .description =
-            "Set parameters of the running machines and fire their triggers, then report where "
-            "each machine is a few ticks later. A trigger lives for one tick. The game sets "
-            "'speed' and 'grounded' itself; here nothing does, so set them to play the part.",
-        .input_schema = drive_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "fsm_drive",
+            .description =
+                "Set parameters of the running machines and fire their triggers, then report where "
+                "each machine is a few ticks later. A trigger lives for one tick. The game sets "
+                "'speed' and 'grounded' itself; here nothing does, so set them to play the part.",
+            .input_schema = drive_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"set", "fire"});
 
@@ -708,7 +762,9 @@ auto append_fsm_tools(std::vector<tool>& tools, const editor_bindings& bindings)
                                     std::string{name}, static_cast<float32>(*number)
                                 );
                             } else {
-                                in.fail(std::format("{}: expected a number or a boolean", given.path()));
+                                in.fail(
+                                    std::format("{}: expected a number or a boolean", given.path())
+                                );
                             }
                         }
                     }
@@ -738,61 +794,63 @@ auto append_fsm_tools(std::vector<tool>& tools, const editor_bindings& bindings)
                     return tool_success(describe_run(bindings));
                 };
                 return waiting;
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name         = "fsm_status",
-        .description  = "Where the running machines are: the state, clip and time of each layer and the value of each parameter.",
-        .input_schema = no_arguments,
-        .run          = [bindings](const json::value&) -> tool_outcome {
-            return tool_success(describe_run(bindings));
-        },
-    });
+    tools.push_back(
+        tool{
+            .name        = "fsm_status",
+            .description = "Where the running machines are: the state, clip and time of each layer "
+                           "and the value of each parameter.",
+            .input_schema = no_arguments,
+            .run          = [bindings](const json::value&) -> tool_outcome {
+                return tool_success(describe_run(bindings));
+            },
+        }
+    );
 
-    tools.push_back(tool{
-        .name         = "fsm_stop",
-        .description  = "Stop the running machines and put the prefab back into its rest pose.",
-        .input_schema = no_arguments,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value&) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name         = "fsm_stop",
+            .description  = "Stop the running machines and put the prefab back into its rest pose.",
+            .input_schema = no_arguments,
+            .run          = when_idle(bindings, [bindings](const json::value&) -> tool_outcome {
                 bindings.machines->stop();
                 return tool_success(describe_run(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name         = "fsm_save",
-        .description  = "Write the state machine open in the editor to its file.",
-        .input_schema = no_arguments,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value&) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name         = "fsm_save",
+            .description  = "Write the state machine open in the editor to its file.",
+            .input_schema = no_arguments,
+            .run          = when_idle(bindings, [bindings](const json::value&) -> tool_outcome {
                 const auto saved = bindings.machines->save_open();
                 if (!saved) {
                     return tool_failure(saved.error());
                 }
-                return tool_success(json::object{
-                    {"saved", bindings.state->fsm.source.str()},
-                    {"unsaved", bindings.state->fsm.has_unsaved_changes},
-                });
-            }
-        ),
-    });
+                return tool_success(
+                    json::object{
+                                 {"saved", bindings.state->fsm.source.str()},
+                                 {"unsaved", bindings.state->fsm.has_unsaved_changes},
+                    }
+                );
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "fsm_create",
-        .description =
-            "Make a new state machine file with a single state 'idle' and, unless told not to, "
-            "attach it to the open prefab as its next layer. The file is written at once and "
-            "is not removed by undo; the attachment is.",
-        .input_schema = create_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "fsm_create",
+            .description =
+                "Make a new state machine file with a single state 'idle' and, unless told not to, "
+                "attach it to the open prefab as its next layer. The file is written at once and "
+                "is not removed by undo; the attachment is.",
+            .input_schema = create_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"name", "attach"});
                 const std::string name = in.text("name");
@@ -806,27 +864,26 @@ auto append_fsm_tools(std::vector<tool>& tools, const editor_bindings& bindings)
                     return tool_failure(made.error());
                 }
                 return answer_with_machine(bindings, *made);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "prefab_set_machines",
-        .description =
-            "Set which state machines the open prefab runs and in what order. Machine i drives "
-            "animation layer i: layer 0 is the base, higher layers play over it on the targets "
-            "their clips animate.",
-        .input_schema = machines_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "prefab_set_machines",
+            .description =
+                "Set which state machines the open prefab runs and in what order. Machine i drives "
+                "animation layer i: layer 0 is the base, higher layers play over it on the targets "
+                "their clips animate.",
+            .input_schema = machines_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"machines"});
                 if (!in.has("machines")) {
                     in.fail("arguments.machines: missing, expected array");
                 }
 
-                std::vector<asset::asset_ref> wanted;
+                std::vector<vw::content::asset_ref> wanted;
                 for (const std::string& name : in.text_list("machines")) {
                     wanted.push_back(fsm_service::machine_ref(name));
                 }
@@ -839,9 +896,9 @@ auto append_fsm_tools(std::vector<tool>& tools, const editor_bindings& bindings)
                     return tool_failure(set.error());
                 }
                 return tool_success(describe_attached(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 }
 
 }  // namespace vw::sculptor::mcp

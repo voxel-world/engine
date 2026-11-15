@@ -2,15 +2,15 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
 
 namespace {
 
-auto ray_enters(const vec3f& from, const vec3f& along, const vec3f& low, const vec3f& high)
-    -> std::optional<float32> {
+auto ray_enters(
+    const vec3f& from, const vec3f& along, const vec3f& low, const vec3f& high
+) -> std::optional<float32> {
     float32 enters = 0.0f;
     float32 leaves = std::numeric_limits<float32>::max();
     const std::array<std::array<float32, 4>, 3> axes{{
@@ -40,10 +40,12 @@ interaction_system::interaction_system(
 )
     : world_{&w} {}
 
-auto interaction_system::update(float32) -> void {
+auto interaction_system::update(
+    float32
+) -> void {
     world_->for_each<control_component>([&](ecs::entity actor, const control_component& input) {
-        const input_frame& frame = input.frame;
-        if (!frame.was_pressed(input_action::interact)) {
+        const command_frame& frame = input.frame;
+        if (!frame.was_pressed(command_action::interact)) {
             return;
         }
         ecs::entity target = frame.focus;
@@ -77,9 +79,7 @@ auto interaction_system::standing_of_(
 }
 
 auto interaction_system::reaches_(
-    const vec3f& from,
-    const interactable_component& offered,
-    const ecs::transform_component& placed
+    const vec3f& from, const interactable_component& offered, const ecs::transform_component& placed
 ) const -> bool {
     const float32 reach = offered.reach > 0.0f ? offered.reach : tuning_.reach;
     const vec3f spot    = placed.get_position();
@@ -99,7 +99,7 @@ auto interaction_system::still_reaches_(
 }
 
 auto interaction_system::focus_of(
-    ecs::entity actor, const input_frame& frame
+    ecs::entity actor, const command_frame& frame
 ) const -> ecs::entity {
     const auto* stands = standing_of_(actor);
     if (stands == nullptr) {
@@ -114,7 +114,9 @@ auto interaction_system::focus_of(
     ecs::entity beside  = ecs::invalid_entity;
     float32 beside_turn = std::cos(math::radians(tuning_.aim_cone_degrees));
     world_->for_each<interactable_component, ecs::transform_component>(
-        [&](ecs::entity target, const interactable_component& offered, const ecs::transform_component& placed) {
+        [&](ecs::entity target,
+            const interactable_component& offered,
+            const ecs::transform_component& placed) {
             if (target == actor || !reaches_(from, offered, placed)) {
                 return;
             }
@@ -131,7 +133,7 @@ auto interaction_system::focus_of(
             }
             const vec3f towards  = centre - eye;
             const float32 length = math::length(towards);
-            const float32 turn   = length > math::epsilon ? math::dot(towards, look) / length : 1.0f;
+            const float32 turn = length > math::epsilon ? math::dot(towards, look) / length : 1.0f;
             if (turn >= beside_turn) {
                 beside      = target;
                 beside_turn = turn;

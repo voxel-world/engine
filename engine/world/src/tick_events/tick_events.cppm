@@ -3,6 +3,7 @@ export module vw.world:tick_events;
 import std;
 
 import vw.core;
+import vw.world.content;
 
 namespace vw::ecs::detail {
 
@@ -27,10 +28,10 @@ private:
 
 class tick_event_channel_base {
 public:
-    tick_event_channel_base()                                                = default;
-    tick_event_channel_base(const tick_event_channel_base&)                  = delete;
+    tick_event_channel_base()                                                  = default;
+    tick_event_channel_base(const tick_event_channel_base&)                    = delete;
     auto operator=(const tick_event_channel_base&) -> tick_event_channel_base& = delete;
-    virtual ~tick_event_channel_base()                                       = default;
+    virtual ~tick_event_channel_base()                                         = default;
 
     virtual auto forget_before(uint64 tick) -> void = 0;
 };

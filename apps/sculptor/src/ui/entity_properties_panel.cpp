@@ -7,16 +7,18 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
 
 entity_properties_panel::entity_properties_panel(
-    engine_type& eng, app_state& st, operation_manager& op_manager, asset::model_library& library
+    engine_type& eng,
+    app_state& st,
+    operation_manager& op_manager,
+    vw::content::model_library& library
 )
     : engine_(&eng)
     , state_(&st)
@@ -101,7 +103,9 @@ auto entity_properties_panel::render_header_(
         ImGui::CalcTextSize(label.data()).x + (ImGui::GetStyle().FramePadding.x * 2.f);
 
     ImGui::SameLine();
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - width));
+    ImGui::SetCursorPosX(
+        ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - width)
+    );
     if (ImGui::SmallButton(label.data())) {
         components_modal_.open(name);
     }

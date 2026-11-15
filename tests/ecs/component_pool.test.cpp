@@ -1,12 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
-
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 import vw.core;
-import vw.ecs;
+import vw.world;
 
 using namespace vw;
 using namespace vw::ecs;

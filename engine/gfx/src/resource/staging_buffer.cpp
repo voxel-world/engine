@@ -7,9 +7,8 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
@@ -40,7 +39,8 @@ staging_buffer::staging_buffer(
     uint32 memory_type_index = 0;
     bool found               = false;
     for (uint32 i = 0; i < mem_properties.memoryTypeCount; i++) {
-        auto required = vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
+        auto required =
+            vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
         if ((mem_requirements.memoryTypeBits & (1 << i)) &&
             (mem_properties.memoryTypes[i].propertyFlags & required) == required) {
             memory_type_index = i;
@@ -100,8 +100,10 @@ auto staging_buffer::copy_to(
 }
 
 auto staging_buffer::copy_buffer(
-    vk::Buffer src, vk::DeviceSize src_offset,
-    vk::Buffer dst, vk::DeviceSize dst_offset,
+    vk::Buffer src,
+    vk::DeviceSize src_offset,
+    vk::Buffer dst,
+    vk::DeviceSize dst_offset,
     vk::DeviceSize size
 ) -> void {
     if (size == 0) {
@@ -113,11 +115,15 @@ auto staging_buffer::copy_buffer(
     pending_copies_.push_back({src, dst, {src_offset, dst_offset, size}});
 }
 
-auto staging_buffer::replace_buffer(vk::Buffer old_buf, vk::Buffer new_buf) -> void {
+auto staging_buffer::replace_buffer(
+    vk::Buffer old_buf, vk::Buffer new_buf
+) -> void {
     born_this_frame_.push_back(new_buf);
     for (auto& copy : pending_copies_) {
-        if (copy.src == old_buf) copy.src = new_buf;
-        if (copy.dst == old_buf) copy.dst = new_buf;
+        if (copy.src == old_buf)
+            copy.src = new_buf;
+        if (copy.dst == old_buf)
+            copy.dst = new_buf;
     }
 }
 
@@ -136,11 +142,12 @@ auto staging_buffer::flush(
     uint32 last = no_pair;
     for (std::size_t at = 0; at < pending_copies_.size(); ++at) {
         const pending_copy& copy = pending_copies_[at];
-        if (last == no_pair || flush_pairs_[last].src != copy.src || flush_pairs_[last].dst != copy.dst) {
+        if (last == no_pair || flush_pairs_[last].src != copy.src ||
+            flush_pairs_[last].dst != copy.dst) {
             const auto found = std::ranges::find_if(flush_pairs_, [&](const buffer_pair& pair) {
                 return pair.src == copy.src && pair.dst == copy.dst;
             });
-            last = static_cast<uint32>(found - flush_pairs_.begin());
+            last             = static_cast<uint32>(found - flush_pairs_.begin());
             if (found == flush_pairs_.end()) {
                 flush_pairs_.push_back({.src = copy.src, .dst = copy.dst});
             }
@@ -160,8 +167,10 @@ auto staging_buffer::flush(
         const buffer_pair& right = flush_pairs_[b];
         const bool left_staged   = left.src == buffer_;
         const bool right_staged  = right.src == buffer_;
-        if (left_staged != right_staged) return !left_staged;
-        if (left.src != right.src) return left.src < right.src;
+        if (left_staged != right_staged)
+            return !left_staged;
+        if (left.src != right.src)
+            return left.src < right.src;
         return left.dst < right.dst;
     });
     pair_ranks_.resize(flush_pairs_.size());
@@ -172,9 +181,12 @@ auto staging_buffer::flush(
         key.pair = pair_ranks_[key.pair];
     }
     std::ranges::sort(flush_keys_, [](const flush_key& a, const flush_key& b) {
-        if (a.pair != b.pair) return a.pair < b.pair;
-        if (a.offset != b.offset) return a.offset < b.offset;
-        if (a.size != b.size) return a.size < b.size;
+        if (a.pair != b.pair)
+            return a.pair < b.pair;
+        if (a.offset != b.offset)
+            return a.offset < b.offset;
+        if (a.size != b.size)
+            return a.size < b.size;
         return a.order < b.order;
     });
     sorted_copies_.clear();

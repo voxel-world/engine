@@ -4,8 +4,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -230,7 +229,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a system showing each frame runs once a frame after the places are shown", "[world][shown][ext]"
+    "a system showing each frame runs once a frame after the places are shown",
+    "[world][shown][ext]"
 ) {
     world w;
     auto& mover    = w.add_system<mover_system>(tick_stage::intent);
@@ -251,7 +251,9 @@ TEST_CASE(
     REQUIRE(watcher.seen_shown_x() == Approx(8.0F));
 }
 
-TEST_CASE("only what moved on a tick carries a shown pose", "[world][shown]") {
+TEST_CASE(
+    "only what moved on a tick carries a shown pose", "[world][shown]"
+) {
     world w;
     auto& mover     = w.add_system<mover_system>(tick_stage::intent);
     const auto kept = make_node(w);

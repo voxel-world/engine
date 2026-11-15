@@ -3,8 +3,8 @@ export module vw.world:components.animation;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :spatial;
 
 export namespace vw::ecs {
@@ -15,7 +15,7 @@ struct animation_machines_component final {
     auto remove(std::size_t index) -> void;
     auto move(std::size_t from, std::size_t to) -> void;
 
-    std::vector<asset::asset_ref> sources;
+    std::vector<::vw::content::asset_ref> sources;
 };
 
 struct rig_component final {
@@ -46,20 +46,28 @@ struct animation_player_component final {
         return layers.size();
     }
 
-    [[nodiscard]] auto has_layer(std::size_t index) const -> bool {
+    [[nodiscard]] auto has_layer(
+        std::size_t index
+    ) const -> bool {
         return index < layers.size();
     }
 
-    [[nodiscard]] auto layer(std::size_t index) const -> const asset::animation_layer& {
+    [[nodiscard]] auto layer(
+        std::size_t index
+    ) const -> const ::vw::content::animation_layer& {
         return layers[index];
     }
 
-    auto layer(std::size_t index) -> asset::animation_layer& {
+    auto layer(
+        std::size_t index
+    ) -> ::vw::content::animation_layer& {
         add_layer(index);
         return layers[index];
     }
 
-    auto add_layer(std::size_t index) -> void {
+    auto add_layer(
+        std::size_t index
+    ) -> void {
         if (index >= layers.size()) {
             layers.resize(index + 1);
         }
@@ -69,7 +77,7 @@ struct animation_player_component final {
         return std::ranges::any_of(layers, [](const auto& one) { return one.is_active(); });
     }
 
-    std::vector<asset::animation_layer> layers;
+    std::vector<::vw::content::animation_layer> layers;
     float32 time_scale = 1.0f;
 };
 
@@ -80,29 +88,33 @@ struct animation_events_component final {
 };
 
 struct animation_fsm_component final {
-    using trigger_set      = asset::animation_fsm::trigger_set;
+    using trigger_set      = ::vw::content::animation_fsm::trigger_set;
     using pinned_parameter = std::pair<std::string, float32>;
 
     [[nodiscard]] auto machine_count() const -> std::size_t {
         return machines.size();
     }
 
-    [[nodiscard]] auto is_pinned(std::string_view name) const -> bool {
-        return std::ranges::any_of(pinned, [name](const pinned_parameter& one) { return one.first == name; });
+    [[nodiscard]] auto is_pinned(
+        std::string_view name
+    ) const -> bool {
+        return std::ranges::any_of(pinned, [name](const pinned_parameter& one) {
+            return one.first == name;
+        });
     }
 
-    auto add_machine(std::size_t index, asset::animation_fsm machine) -> void;
+    auto add_machine(std::size_t index, ::vw::content::animation_fsm machine) -> void;
     auto fire_trigger(std::string_view name) -> void;
     auto set_parameter(std::string_view name, float32 value) -> void;
-    auto declare_parameters(const asset::voxf_data& data) -> void;
+    auto declare_parameters(const ::vw::content::voxf_data& data) -> void;
     auto pin_parameter(std::string_view name, float32 value) -> void;
     auto unpin_parameter(std::string_view name) -> void;
     auto unpin_all_parameters() -> void;
 
-    std::vector<asset::animation_fsm> machines;
+    std::vector<::vw::content::animation_fsm> machines;
     trigger_set triggers;
-    asset::fsm_blackboard board;
-    std::vector<asset::voxf_param> declared;
+    ::vw::content::fsm_blackboard board;
+    std::vector<::vw::content::animation_parameter> declared;
     std::vector<pinned_parameter> pinned;
 };
 

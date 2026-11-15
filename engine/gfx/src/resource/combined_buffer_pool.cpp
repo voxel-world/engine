@@ -3,10 +3,9 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
@@ -48,7 +47,7 @@ auto sorted_merge_range(
 }
 
 auto shown_bounds(
-    const world& scene, entity ent
+    const ecs::world& scene, entity ent
 ) -> vw::spatial::aabb {
     const auto* bounded = scene.try_get<model_bounds_component>(ent);
     if (bounded == nullptr || !bounded->valid) {
@@ -89,11 +88,11 @@ auto flash_of(
 auto combined_buffer_pool::release_volume_(
     entity_buffer_info& info
 ) -> void {
-    if (info.volume_model == asset::model_identity::invalid_index) {
+    if (info.volume_model == ::vw::content::model_identity::invalid_index) {
         return;
     }
     model_volumes_->release(info.volume_model);
-    info.volume_model = asset::model_identity::invalid_index;
+    info.volume_model = ::vw::content::model_identity::invalid_index;
 }
 
 auto combined_buffer_pool::track(
@@ -381,8 +380,9 @@ auto combined_buffer_pool::update_meshes_(
                         fresh                    = model_volumes_->acquire(model_comp.resource);
                         buffer_info.volume_model = fresh.has_volume() ?
                             model_id.index :
-                            asset::model_identity::invalid_index;
-                    } else if (buffer_info.volume_model != asset::model_identity::invalid_index) {
+                            ::vw::content::model_identity::invalid_index;
+                    } else if (buffer_info.volume_model !=
+                               ::vw::content::model_identity::invalid_index) {
                         fresh = model_volumes_->refresh(model_comp.resource);
                     }
                     if (fresh != buffer_info.corners) {
@@ -437,8 +437,9 @@ auto combined_buffer_pool::update_meshes_(
                 .buffer_index = buffer_index,
                 .bounds       = ent_bounds,
                 .corners      = corners,
-                .volume_model =
-                    corners.has_volume() ? model_id.index : asset::model_identity::invalid_index,
+                .volume_model = corners.has_volume() ?
+                    model_id.index :
+                    ::vw::content::model_identity::invalid_index,
             }
         );
         touched_bounds_.push_back(ent_bounds);
@@ -649,8 +650,8 @@ auto combined_buffer_pool::update_chunk_visibility_(
     lo.y = std::min(lo.y, camera_chunk.y);
     hi.y = std::max(hi.y + 1, camera_chunk.y);
 
-    constexpr int32 per_side    = vw::asset::chunk_links::cells_per_side;
-    constexpr int32 cell_voxels = vw::asset::chunk_links::cell_size * 1;
+    constexpr int32 per_side    = vw::content::chunk_links::cells_per_side;
+    constexpr int32 cell_voxels = vw::content::chunk_links::cell_size * 1;
 
     const auto to_chunk = [](int32 cell) -> int32 {
         return cell >= 0 ? cell / per_side : (cell - per_side + 1) / per_side;
@@ -688,7 +689,7 @@ auto combined_buffer_pool::update_chunk_visibility_(
         cell_lo,
         cell_hi,
         [&](vec3i cell) -> vw::ecs::cell_lookup {
-            static const vw::asset::cell_links sealed{};
+            static const vw::content::cell_links sealed{};
 
             auto* c = grid->get_chunk(vec3i{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)});
             if (c == nullptr) {
@@ -701,7 +702,7 @@ auto combined_buffer_pool::update_chunk_visibility_(
             if (it == chunk_links_.end()) {
                 return vw::ecs::cell_lookup::placed_without_links();
             }
-            return &it->second.cells[vw::asset::chunk_links::cell_index(
+            return &it->second.cells[vw::content::chunk_links::cell_index(
                 to_sub(cell.x), to_sub(cell.y), to_sub(cell.z)
             )];
         },
@@ -712,16 +713,16 @@ auto combined_buffer_pool::update_chunk_visibility_(
             }
             return to_chunk(cell.y) > it->second;
         },
-        [&](const vw::asset::chunk_pocket& pocket) -> bool {
+        [&](const vw::content::chunk_pocket& pocket) -> bool {
             const int32 voxels = grid->world_units_per_voxel();
             const auto local   = [&](int32 world, int32 cell) -> int32 {
-                return (world / voxels) - (cell * vw::asset::chunk_links::cell_size);
+                return (world / voxels) - (cell * vw::content::chunk_links::cell_size);
             };
             return pocket.holds(
                 local(camera_voxel.x, origin.x),
                 local(camera_voxel.y, origin.y),
                 local(camera_voxel.z, origin.z),
-                vw::asset::chunk_links::cell_size / vw::asset::chunk_pocket::volume_span
+                vw::content::chunk_links::cell_size / vw::content::chunk_pocket::volume_span
             );
         },
         [&](vec3i cell) {

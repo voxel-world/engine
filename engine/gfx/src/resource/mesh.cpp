@@ -7,10 +7,9 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
@@ -38,11 +37,11 @@ auto quad::pack(
         ((static_cast<uint32>(face) & 0x7u) << 21) |        //
         (static_cast<uint32>(made_of.value) << material_shift);
 
-    q.data1 =                                               //
-        (span_u & 0x7Fu) |                                  //
-        ((span_v & 0x7Fu) << 7) |                           //
-        (static_cast<uint32>(v.value) << 14) |               //
-        (sways ? sway_flag : 0U) |                           //
+    q.data1 =                                   //
+        (span_u & 0x7Fu) |                      //
+        ((span_v & 0x7Fu) << 7) |               //
+        (static_cast<uint32>(v.value) << 14) |  //
+        (sways ? sway_flag : 0U) |              //
         (static_cast<uint32>(state_code) << state_shift);
 
     return q;
@@ -65,7 +64,8 @@ auto measured(
         const auto face = static_cast<spatial::cube::face>((q.data0 >> 21U) & 0x7U);
 
         const vec3i from{
-            static_cast<int32>(q.data0 & 0x7FU), static_cast<int32>((q.data0 >> 7U) & 0x7FU),
+            static_cast<int32>(q.data0 & 0x7FU),
+            static_cast<int32>((q.data0 >> 7U) & 0x7FU),
             static_cast<int32>((q.data0 >> 14U) & 0x7FU)
         };
         vec3i to = from;
@@ -85,9 +85,9 @@ auto measured(
 }
 
 auto effective_lod_step(
-    vw::asset::content_read_view voxels, int32 requested
+    vw::content::content_read_view voxels, int32 requested
 ) -> int32 {
-    constexpr int32 side = vw::asset::chunk_occupancy::side;
+    constexpr int32 side = vw::content::chunk_occupancy::side;
 
     const auto step = static_cast<int32>(std::bit_floor(
         static_cast<uint32>(std::clamp(requested, 1, lod_step_of(lod_level_count - 1)))
@@ -109,9 +109,10 @@ auto entity_lod_step(
     if (comp == nullptr || !comp->has_model()) {
         return 1;
     }
-    const auto* level = w.try_get<vw::ecs::lod_level_component>(ent);
+    const auto* level = w.try_get<vw::gfx::lod_level_component>(ent);
     return effective_lod_step(
-        comp->read(), lod_step_of(static_cast<int32>(level != nullptr ? level->level : 0)));
+        comp->read(), lod_step_of(static_cast<int32>(level != nullptr ? level->level : 0))
+    );
 }
 
 auto quad::get_binding_descriptions() -> std::vector<vk::VertexInputBindingDescription> {
@@ -137,7 +138,6 @@ auto quad::get_attribute_descriptions() -> std::vector<vk::VertexInputAttributeD
     return attribute_descriptions;
 }
 
-
 namespace detail {
 
 struct face_axis_mapping {
@@ -157,8 +157,9 @@ struct face_axis_mapping {
 
 [[nodiscard]] auto sways_at(mesh_source src, int32 x, int32 y, int32 z) -> bool;
 
-[[nodiscard]] auto is_face_visible(mesh_source src, int32 x, int32 y, int32 z,
-                                   spatial::cube::face face) -> bool;
+[[nodiscard]] auto is_face_visible(
+    mesh_source src, int32 x, int32 y, int32 z, spatial::cube::face face
+) -> bool;
 
 auto build_face_mask(
     mesh_generation_storage& storage,
@@ -184,7 +185,7 @@ struct layer_rows {
 
 [[nodiscard]] auto build_layer_rows(
     mesh_source src,
-    const vw::asset::chunk_occupancy& occupancy,
+    const vw::content::chunk_occupancy& occupancy,
     const face_axis_mapping& axes,
     spatial::cube::face face,
     int32 layer,
@@ -206,9 +207,9 @@ auto emit_rect(
 face_axis_mapping::face_axis_mapping(
     mesh_source src, spatial::cube::face direction
 )
-    : face(direction),
-      world_units_per_voxel(src.voxels.world_units_per_voxel()),
-      step(src.lod_step) {
+    : face(direction)
+    , world_units_per_voxel(src.voxels.world_units_per_voxel())
+    , step(src.lod_step) {
     switch (spatial::cube::normal_axis(direction)) {
         case spatial::cube::axis::x:
             width  = src.cells_z();
@@ -289,7 +290,8 @@ auto is_face_visible(
             return false;
         }
         const vec2i on_plane = spatial::cube::project_onto_face_plane(face, vec3i{x, y, z});
-        return src.boundary->leaf_faces[face].test(on_plane.x, on_plane.y) != sways_at(src, x, y, z);
+        return src.boundary->leaf_faces[face].test(on_plane.x, on_plane.y) !=
+            sways_at(src, x, y, z);
     }
 
     if (src.cell_empty(nx, ny, nz)) {
@@ -307,10 +309,11 @@ auto build_face_mask(
     int layer,
     [[maybe_unused]] mesh_options opts
 ) -> void {
-    constexpr int ps = vw::asset::voxel_page_size;
+    constexpr int ps = vw::content::voxel_page_size;
 
     auto idx = [&](int u, int v) -> std::size_t {
-        return (static_cast<std::size_t>(u) * static_cast<std::size_t>(axes.height)) + static_cast<std::size_t>(v);
+        return (static_cast<std::size_t>(u) * static_cast<std::size_t>(axes.height)) +
+            static_cast<std::size_t>(v);
     };
 
     constexpr face_mask_cell empty_cell{};
@@ -323,7 +326,7 @@ auto build_face_mask(
             auto [pmx, pmy, pmz] = axes.to_model_coords(u_block, v_block, layer);
             auto pm              = src.voxels.get_page_mode(pmx / ps, pmy / ps, pmz / ps);
 
-            if (pm == vw::asset::page_mode::empty) {
+            if (pm == vw::content::page_mode::empty) {
                 for (int u = u_block; u < u_end; u++) {
                     for (int v = v_block; v < v_end; v++) {
                         storage.mask[idx(u, v)] = empty_cell;
@@ -332,7 +335,7 @@ auto build_face_mask(
                 continue;
             }
 
-            if (pm == vw::asset::page_mode::uniform) {
+            if (pm == vw::content::page_mode::uniform) {
                 const auto fid = src.voxels.get_page_fill(pmx / ps, pmy / ps, pmz / ps);
                 for (int u = u_block; u < u_end; u++) {
                     for (int v = v_block; v < v_end; v++) {
@@ -375,17 +378,22 @@ auto add_quad(
     const face_mask_cell& cell,
     bool at_full_detail
 ) -> void {
-    quads.push_back(quad::pack(
-        min_pos, max_pos, face, cell.index, cell.made_of, cell.state_code,
-        at_full_detail && default_material_table().get(cell.made_of).sways
-    ));
+    quads.push_back(
+        quad::pack(
+            min_pos,
+            max_pos,
+            face,
+            cell.index,
+            cell.made_of,
+            cell.state_code,
+            at_full_detail && default_material_table().get(cell.made_of).sways
+        )
+    );
 }
 
-
 auto boundary_row(
-    const vw::asset::face_occupancy& plane, spatial::cube::face face, int32 v, int32 width
+    const vw::content::face_occupancy& plane, spatial::cube::face face, int32 v, int32 width
 ) -> uint64 {
-
     if (spatial::cube::normal_axis(face) == spatial::cube::axis::x) {
         uint64 bits = 0;
         for (int32 z = 0; z < width; ++z) {
@@ -401,7 +409,7 @@ auto boundary_row(
 
 auto build_layer_rows(
     mesh_source src,
-    const vw::asset::chunk_occupancy& occupancy,
+    const vw::content::chunk_occupancy& occupancy,
     const face_axis_mapping& axes,
     spatial::cube::face face,
     int32 layer,
@@ -414,10 +422,10 @@ auto build_layer_rows(
 
     const bool seam = !inside && src.has_boundary_slice(face);
 
-    const auto across = [&](
-                            const vw::asset::chunk_occupancy& cells,
-                            const vw::asset::face_occupancy& plane, int32 v
-                        ) -> std::pair<uint64, uint64> {
+    const auto across =
+        [&](const vw::content::chunk_occupancy& cells,
+            const vw::content::face_occupancy& plane,
+            int32 v) -> std::pair<uint64, uint64> {
         const uint64 beyond = seam ? boundary_row(plane, face, v, axes.width) : 0;
         switch (spatial::cube::normal_axis(face)) {
             case spatial::cube::axis::x:
@@ -429,7 +437,7 @@ auto build_layer_rows(
         }
     };
 
-    static const vw::asset::face_occupancy no_plane{};
+    static const vw::content::face_occupancy no_plane{};
 
     uint64 any = 0;
 
@@ -450,7 +458,9 @@ auto build_layer_rows(
     return any != 0;
 }
 
-[[nodiscard]] auto sways(const face_mask_cell& cell, const face_axis_mapping& axes) -> bool {
+[[nodiscard]] auto sways(
+    const face_mask_cell& cell, const face_axis_mapping& axes
+) -> bool {
     return axes.step == 1 && default_material_table().get(cell.made_of).sways;
 }
 
@@ -479,11 +489,15 @@ auto emit_rect(
     add_quad(storage.quads, face, min_pos, max_pos, cell, axes.step == 1);
 }
 
-[[nodiscard]] auto cell_span_mask(int32 step) -> uint64 {
+[[nodiscard]] auto cell_span_mask(
+    int32 step
+) -> uint64 {
     return (uint64{1} << step) - 1;
 }
 
-[[nodiscard]] auto compress_row(uint64 bits, int32 step, int32 cells) -> uint64 {
+[[nodiscard]] auto compress_row(
+    uint64 bits, int32 step, int32 cells
+) -> uint64 {
     const uint64 span = cell_span_mask(step);
 
     uint64 out = 0;
@@ -495,7 +509,9 @@ auto emit_rect(
     return out;
 }
 
-[[nodiscard]] auto compress_row_full(uint64 bits, int32 step, int32 cells) -> uint64 {
+[[nodiscard]] auto compress_row_full(
+    uint64 bits, int32 step, int32 cells
+) -> uint64 {
     const uint64 span = cell_span_mask(step);
 
     uint64 out = 0;
@@ -508,9 +524,9 @@ auto emit_rect(
 }
 
 auto build_cell_occupancy(
-    const vw::asset::chunk_occupancy& fine, int32 step, vw::asset::chunk_occupancy& out
+    const vw::content::chunk_occupancy& fine, int32 step, vw::content::chunk_occupancy& out
 ) -> void {
-    const int32 cells = vw::asset::chunk_occupancy::side / step;
+    const int32 cells = vw::content::chunk_occupancy::side / step;
 
     out.clear();
 
@@ -538,10 +554,13 @@ auto build_cell_occupancy(
 }
 
 auto forget_cell_indices(
-    int32 step, std::vector<voxel>& out, std::vector<material>& made_of, std::vector<uint8>& state_codes,
+    int32 step,
+    std::vector<voxel>& out,
+    std::vector<material>& made_of,
+    std::vector<uint8>& state_codes,
     std::vector<uint64>& known
 ) -> void {
-    const auto cells = static_cast<std::size_t>(vw::asset::chunk_occupancy::side / step);
+    const auto cells        = static_cast<std::size_t>(vw::content::chunk_occupancy::side / step);
     const std::size_t count = cells * cells * cells;
     out.resize(count);
     made_of.resize(count);
@@ -551,9 +570,13 @@ auto forget_cell_indices(
 
 auto pick_cell_index(
     mesh_generation_storage& storage,
-    vw::asset::content_read_view voxels, int32 step, int32 cx, int32 cy, int32 cz
+    vw::content::content_read_view voxels,
+    int32 step,
+    int32 cx,
+    int32 cy,
+    int32 cz
 ) -> std::size_t {
-    const int32 cells = vw::asset::chunk_occupancy::side / step;
+    const int32 cells = vw::content::chunk_occupancy::side / step;
     const auto at     = (((static_cast<std::size_t>(cz) * cells) + cy) * cells) + cx;
     uint64& known     = storage.lod_known[at / 64];
     const uint64 bit  = uint64{1} << (at % 64);
@@ -590,9 +613,9 @@ auto pick_cell_index(
 }
 
 auto build_cell_boundary(
-    const vw::asset::model_boundary& fine, int32 step, vw::asset::model_boundary& covered
+    const vw::content::model_boundary& fine, int32 step, vw::content::model_boundary& covered
 ) -> void {
-    const int32 cells = vw::asset::face_occupancy::side / step;
+    const int32 cells = vw::content::face_occupancy::side / step;
 
     covered.valid = fine.valid;
 
@@ -618,7 +641,6 @@ auto build_cell_boundary(
 
 }  // namespace detail
 
-
 auto simple_mesh_generator::generate_mesh_data(
     mesh_source src, mesh_options opts
 ) -> mesh {
@@ -631,12 +653,9 @@ auto simple_mesh_generator::generate_mesh_data(
         for (int x = 0; x < src.voxels.width(); x++) {
             for (int y = 0; y < src.voxels.height(); y++) {
                 for (int z = 0; z < src.voxels.depth(); z++) {
-                    if (const voxel id = src.voxels.get_voxel(x, y, z);
-                        !id.is_empty()) {
+                    if (const voxel id = src.voxels.get_voxel(x, y, z); !id.is_empty()) {
                         if (is_face_visible(src, x, y, z, face)) {
-                            add_cube_face(
-                                quads, src, x, y, z, face, id, opts
-                            );
+                            add_cube_face(quads, src, x, y, z, face, id, opts);
                         }
                     }
                 }
@@ -660,7 +679,10 @@ auto simple_mesh_generator::add_cube_face(
     [[maybe_unused]] mesh_options opts
 ) -> void {
     detail::add_quad(
-        quads, face, {x, y, z}, {x + 1, y + 1, z + 1},
+        quads,
+        face,
+        {x, y, z},
+        {x + 1, y + 1, z + 1},
         face_mask_cell{
             voxel_id, src.voxels.get_material(x, y, z), shown_code(src.voxels.get_state(x, y, z))
         },
@@ -683,14 +705,11 @@ auto simple_mesh_generator::is_face_visible(
     }
 
     return src.voxels.is_empty(nx, ny, nz) ||
-           detail::sways_at(src, nx, ny, nz) != detail::sways_at(src, x, y, z);
+        detail::sways_at(src, nx, ny, nz) != detail::sways_at(src, x, y, z);
 }
 
-
 auto strip_mesh_generator::generate_mesh_data(
-    mesh_generation_storage& storage,
-    mesh_source src,
-    mesh_options opts
+    mesh_generation_storage& storage, mesh_source src, mesh_options opts
 ) -> mesh {
     storage.clear();
 
@@ -720,7 +739,8 @@ auto strip_mesh_generator::merge_and_emit_strips(
     [[maybe_unused]] mesh_options opts
 ) -> void {
     auto idx = [&](int u, int v) -> std::size_t {
-        return static_cast<std::size_t>(u) * static_cast<std::size_t>(axes.height) + static_cast<std::size_t>(v);
+        return static_cast<std::size_t>(u) * static_cast<std::size_t>(axes.height) +
+            static_cast<std::size_t>(v);
     };
 
     for (int v = 0; v < axes.height; v++) {
@@ -740,21 +760,16 @@ auto strip_mesh_generator::merge_and_emit_strips(
             }
             int w = u - strip_start;
 
-            detail::emit_rect(
-                storage, axes, face, layer, strip_start, v, w, 1, cell
-            );
+            detail::emit_rect(storage, axes, face, layer, strip_start, v, w, 1, cell);
         }
     }
 }
 
 auto strip_mesh_generator::generate_face_quads(
-    mesh_generation_storage& storage,
-    mesh_source src,
-    spatial::cube::face face,
-    mesh_options opts
+    mesh_generation_storage& storage, mesh_source src, spatial::cube::face face, mesh_options opts
 ) -> void {
     detail::face_axis_mapping axes(src, face);
-    constexpr int ps = vw::asset::voxel_page_size;
+    constexpr int ps = vw::content::voxel_page_size;
 
     auto mask_size = static_cast<std::size_t>(axes.width) * static_cast<std::size_t>(axes.height);
     storage.mask.resize(mask_size);
@@ -769,7 +784,8 @@ auto strip_mesh_generator::generate_face_quads(
         for (int pu = 0; pu < u_pages && !storage.depth_has_pages[pd]; pu++) {
             for (int pv = 0; pv < v_pages && !storage.depth_has_pages[pd]; pv++) {
                 auto [mx, my, mz] = axes.to_model_coords(pu * ps, pv * ps, pd * ps);
-                if (src.voxels.get_page_mode(mx / ps, my / ps, mz / ps) != vw::asset::page_mode::empty) {
+                if (src.voxels.get_page_mode(mx / ps, my / ps, mz / ps) !=
+                    vw::content::page_mode::empty) {
                     storage.depth_has_pages[pd] = true;
                 }
             }
@@ -795,11 +811,8 @@ auto strip_mesh_generator::generate_face_quads(
     }
 }
 
-
 auto greedy_mesh_generator::generate_mesh_data(
-    mesh_generation_storage& storage,
-    mesh_source src,
-    mesh_options opts
+    mesh_generation_storage& storage, mesh_source src, mesh_options opts
 ) -> mesh {
     storage.clear();
 
@@ -810,7 +823,7 @@ auto greedy_mesh_generator::generate_mesh_data(
     }
 
     if (!storage.occupancy) {
-        storage.occupancy = std::make_unique<vw::asset::chunk_occupancy>();
+        storage.occupancy = std::make_unique<vw::content::chunk_occupancy>();
     }
     storage.occupancy_valid = src.voxels.build_occupancy(*storage.occupancy);
 
@@ -818,12 +831,16 @@ auto greedy_mesh_generator::generate_mesh_data(
 
     if (step > 1 && storage.occupancy_valid) {
         if (!storage.lod_cells) {
-            storage.lod_cells = std::make_unique<vw::asset::chunk_occupancy>();
+            storage.lod_cells = std::make_unique<vw::content::chunk_occupancy>();
         }
 
         detail::build_cell_occupancy(*storage.occupancy, step, *storage.lod_cells);
         detail::forget_cell_indices(
-            step, storage.lod_indices, storage.lod_materials, storage.lod_state_codes, storage.lod_known
+            step,
+            storage.lod_indices,
+            storage.lod_materials,
+            storage.lod_state_codes,
+            storage.lod_known
         );
 
         if (src.boundary != nullptr) {
@@ -831,9 +848,9 @@ auto greedy_mesh_generator::generate_mesh_data(
             src.boundary = &storage.lod_boundary;
         }
 
-        src.lod_step    = step;
-        src.lod_cells   = storage.lod_cells.get();
-        src.lod_indices   = storage.lod_indices.data();
+        src.lod_step        = step;
+        src.lod_cells       = storage.lod_cells.get();
+        src.lod_indices     = storage.lod_indices.data();
         src.lod_materials   = storage.lod_materials.data();
         src.lod_state_codes = storage.lod_state_codes.data();
     }
@@ -841,14 +858,14 @@ auto greedy_mesh_generator::generate_mesh_data(
     if (step == 1 && storage.occupancy_valid) {
         static const material_set leaf_set = default_material_table().swaying();
         if (!storage.leaves) {
-            storage.leaves = std::make_unique<vw::asset::chunk_occupancy>();
+            storage.leaves = std::make_unique<vw::content::chunk_occupancy>();
         }
         const bool sways_inside = src.voxels.build_rows_of(*storage.leaves, leaf_set);
         const bool sways_beyond =
             src.boundary != nullptr &&
             std::ranges::any_of(spatial::cube::faces, [&](spatial::cube::face face) {
                 return src.has_boundary_slice(face) &&
-                       std::ranges::any_of(src.boundary->leaf_faces[face].rows, [](uint64 row) {
+                    std::ranges::any_of(src.boundary->leaf_faces[face].rows, [](uint64 row) {
                            return row != 0;
                        });
             });
@@ -865,12 +882,12 @@ auto greedy_mesh_generator::generate_mesh_data(
         face_counts[std::to_underlying(face)] = static_cast<uint32>(storage.quads.size() - before);
     }
 
-    vw::asset::chunk_links links;
+    vw::content::chunk_links links;
     if (opts.build_links && storage.occupancy_valid) {
-        links = vw::asset::build_chunk_links(*storage.occupancy, storage.link_scratch);
+        links = vw::content::build_chunk_links(*storage.occupancy, storage.link_scratch);
     } else {
         for (auto& cell : links.cells) {
-            cell.pockets.assign(1, vw::asset::chunk_pocket::wide_open());
+            cell.pockets.assign(1, vw::content::chunk_pocket::wide_open());
         }
     }
 
@@ -888,7 +905,7 @@ auto greedy_mesh_generator::merge_and_emit_rects_bits(
 ) -> void {
     auto idx = [&](int u, int v) -> std::size_t {
         return (static_cast<std::size_t>(v) * static_cast<std::size_t>(axes.width)) +
-               static_cast<std::size_t>(u);
+            static_cast<std::size_t>(u);
     };
 
     const auto keys_match = [&](int v, int u, int w, const face_mask_cell& key) -> bool {
@@ -904,7 +921,7 @@ auto greedy_mesh_generator::merge_and_emit_rects_bits(
         uint64 row = rows.visible[v];
 
         while (row != 0) {
-            const int u = std::countr_zero(row);
+            const int u              = std::countr_zero(row);
             const face_mask_cell key = storage.mask[idx(u, v)];
             const int reach_u        = detail::merge_reach(key, axes, u, axes.width);
             const int reach_v        = detail::merge_reach(key, axes, v, axes.height);
@@ -915,8 +932,7 @@ auto greedy_mesh_generator::merge_and_emit_rects_bits(
                 ++w;
             }
 
-            const uint64 span =
-                (w == 64) ? ~uint64{0} : (((uint64{1} << w) - 1) << u);
+            const uint64 span = (w == 64) ? ~uint64{0} : (((uint64{1} << w) - 1) << u);
 
             int h = 1;
             while (v + h < reach_v && (rows.visible[v + h] & span) == span &&
@@ -941,7 +957,8 @@ auto greedy_mesh_generator::merge_and_emit_rects(
     [[maybe_unused]] mesh_options opts
 ) -> void {
     auto idx = [&](int u, int v) -> std::size_t {
-        return static_cast<std::size_t>(u) * static_cast<std::size_t>(axes.height) + static_cast<std::size_t>(v);
+        return static_cast<std::size_t>(u) * static_cast<std::size_t>(axes.height) +
+            static_cast<std::size_t>(v);
     };
 
     face_mask_cell empty_cell{};
@@ -986,13 +1003,10 @@ auto greedy_mesh_generator::merge_and_emit_rects(
 }
 
 auto greedy_mesh_generator::generate_face_quads(
-    mesh_generation_storage& storage,
-    mesh_source src,
-    spatial::cube::face face,
-    mesh_options opts
+    mesh_generation_storage& storage, mesh_source src, spatial::cube::face face, mesh_options opts
 ) -> void {
     detail::face_axis_mapping axes(src, face);
-    constexpr int32 ps = vw::asset::voxel_page_size;
+    constexpr int32 ps = vw::content::voxel_page_size;
 
     const int32 cells_per_page = ps / axes.step;
 
@@ -1014,7 +1028,7 @@ auto greedy_mesh_generator::generate_face_quads(
                 const auto mode = src.voxels.get_page_mode(
                     (mx * axes.step) / ps, (my * axes.step) / ps, (mz * axes.step) / ps
                 );
-                if (mode != vw::asset::page_mode::empty) {
+                if (mode != vw::content::page_mode::empty) {
                     storage.depth_has_pages[pd] = true;
                 }
             }
@@ -1023,7 +1037,7 @@ auto greedy_mesh_generator::generate_face_quads(
 
     auto idx = [&](int32 u, int32 v) -> std::size_t {
         return (static_cast<std::size_t>(v) * static_cast<std::size_t>(axes.width)) +
-               static_cast<std::size_t>(u);
+            static_cast<std::size_t>(u);
     };
 
     const auto& cells = axes.step > 1 ? *src.lod_cells : *storage.occupancy;
@@ -1057,13 +1071,16 @@ auto greedy_mesh_generator::generate_face_quads(
                         const auto at =
                             detail::pick_cell_index(storage, src.voxels, src.lod_step, mx, my, mz);
                         storage.mask[idx(u, v)] = {
-                            storage.lod_indices[at], storage.lod_materials[at], storage.lod_state_codes[at]
+                            storage.lod_indices[at],
+                            storage.lod_materials[at],
+                            storage.lod_state_codes[at]
                         };
                         continue;
                     }
 
                     storage.mask[idx(u, v)] = {
-                        src.cell_index(mx, my, mz), src.cell_material(mx, my, mz),
+                        src.cell_index(mx, my, mz),
+                        src.cell_material(mx, my, mz),
                         src.cell_state_code(mx, my, mz)
                     };
                 }

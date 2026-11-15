@@ -3,8 +3,8 @@ module vw.world;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 
 namespace vw::ecs {
 
@@ -24,7 +24,9 @@ auto read_vec3f(
     std::string_view text, vec3f fallback
 ) -> vec3f {
     std::array<float32, 3> values{};
-    return asset::parse_floats(text, values) ? vec3f{values[0], values[1], values[2]} : fallback;
+    return ::vw::content::parse_floats(text, values) ?
+        vec3f{values[0], values[1], values[2]} :
+        fallback;
 }
 
 auto register_transform(
@@ -36,7 +38,7 @@ auto register_transform(
 
     codec.read = [](const component_read& in) {
         std::array<float32, 9> values{};
-        if (!asset::parse_floats(in.tags.front()->value, values)) {
+        if (!::vw::content::parse_floats(in.tags.front()->value, values)) {
             log::warn(
                 detail::component_codec_lc, "node '{}' has a malformed transform", in.node_name
             );
@@ -88,7 +90,7 @@ auto register_model(
     codec.tag = "model";
 
     codec.read = [](const component_read& in) {
-        const auto ref = asset::asset_ref{in.tags.front()->value};
+        const auto ref = ::vw::content::asset_ref{in.tags.front()->value};
 
         auto loaded = in.models == model_instance_mode::static_instance ?
             in.library.load_static_resource(ref) :
@@ -105,7 +107,7 @@ auto register_model(
 
         const bool editable = in.models == model_instance_mode::editable_instance ||
             (in.models == model_instance_mode::library_default &&
-             in.library.mode() == asset::model_library_mode::editor_document);
+             in.library.mode() == ::vw::content::model_library_mode::editor_document);
         const auto bound = editable ?
             in.target.system<model_system>().assign_copy(in.ent, *loaded, ref) :
             in.target.system<model_system>().bind(in.ent, *loaded, ref);
@@ -166,7 +168,7 @@ auto register_variant(
         auto& slot      = in.target.edit<variant_slot_component>(in.ent);
         slot.name       = std::string{tag->value};
 
-        std::vector<asset::asset_ref> candidates;
+        std::vector<::vw::content::asset_ref> candidates;
         std::vector<std::string> targets;
         std::vector<std::string> sockets;
         std::size_t selected = 0;
@@ -407,7 +409,7 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 3> former_co
 }};
 
 auto read_collider_layers(
-    const asset::vox_tag& tag, layer_table& table
+    const ::vw::content::vox_tag& tag, layer_table& table
 ) -> layer_mask {
     layer_mask mask = 0;
     for (const auto word : std::views::split(tag.prop("layers"), ' ')) {
@@ -496,14 +498,14 @@ auto default_components() -> component_registry& {
 auto apply_node_phase(
     world& target,
     entity ent,
-    const asset::vox_entity_data& data,
-    asset::model_library& library,
+    const ::vw::content::vox_entity_data& data,
+    ::vw::content::model_library& library,
     const component_registry& codecs,
     apply_phase phase,
     std::span<const std::string> skip_tags,
     model_instance_mode models
 ) -> void {
-    std::vector<const asset::vox_tag*> tags;
+    std::vector<const ::vw::content::vox_tag*> tags;
 
     for (const auto& codec : codecs.all()) {
         if (codec.phase != phase) {
@@ -542,8 +544,8 @@ auto apply_node_phase(
 auto apply_node(
     world& target,
     entity ent,
-    const asset::vox_entity_data& data,
-    asset::model_library& library,
+    const ::vw::content::vox_entity_data& data,
+    ::vw::content::model_library& library,
     const component_registry& codecs,
     std::span<const std::string> skip_tags,
     model_instance_mode models
@@ -554,7 +556,7 @@ auto apply_node(
 }
 
 auto extract_node(
-    world& source, entity ent, asset::vox_entity_data& out, const component_registry& codecs
+    world& source, entity ent, ::vw::content::vox_entity_data& out, const component_registry& codecs
 ) -> void {
     for (const auto& codec : codecs.all()) {
         if (!has_component(source, ent, codec.component)) {

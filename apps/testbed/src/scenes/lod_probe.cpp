@@ -6,8 +6,7 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -40,7 +39,7 @@ auto lod_probe_scene::build_step_(
     const int32 units_per_cell = stand().world_units_per_voxel() * voxels_per_cell;
     const int32 columns        = std::max(span_ / voxels_per_cell, columns_per_chunk);
 
-    std::unordered_map<vec3i, std::shared_ptr<asset::chunk_volume>> volumes;
+    std::unordered_map<vec3i, std::shared_ptr<vw::content::chunk_volume>> volumes;
 
     for (int32 cx = 0; cx < columns; ++cx) {
         for (int32 cz = 0; cz < columns; ++cz) {
@@ -148,7 +147,7 @@ auto lod_probe_scene::place_() -> void {
     auto& fog         = stand().renderer().get_fog_settings();
     fog.near_distance = std::max(fog.near_distance, required_far_);
     fog.far_distance  = std::max(fog.far_distance, required_far_ * 1.1F);
-    placed_ = true;
+    placed_           = true;
 
     for (const auto& one : steps_) {
         log::info(

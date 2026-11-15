@@ -26,17 +26,21 @@ auto bench_from(
 
 }  // namespace
 
-auto main(int argc, char** argv) -> int {
+auto main(
+    int argc, char** argv
+) -> int {
     try {
         vw::log::add_file_sink("arena.log");
         auto engine = std::make_unique<vw::gfx::engine>(
-            1280, 720,
+            1280,
+            720,
             std::format("vw_arena {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
             bench_from({argv, static_cast<std::size_t>(argc)})
         );
         std::optional<std::filesystem::path> memory_report;
         constexpr std::string_view report_flag{"--model-memory-report="};
-        for (const std::string_view arg : std::span{argv, static_cast<std::size_t>(argc)} | std::views::drop(1)) {
+        for (const std::string_view arg :
+             std::span{argv, static_cast<std::size_t>(argc)} | std::views::drop(1)) {
             if (arg.starts_with(report_flag)) {
                 memory_report = std::filesystem::path{arg.substr(report_flag.size())};
             }

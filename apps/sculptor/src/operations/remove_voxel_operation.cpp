@@ -2,8 +2,7 @@ module vw.sculptor;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 

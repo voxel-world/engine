@@ -7,12 +7,11 @@ export module vw.gfx:resource.light_cache;
 import std;
 
 import vw.core;
-import vw.asset;
+import vw.world.content;
 import :frames_in_flight;
 import :gpu_buffers;
 import :renderer.settings;
 import :resource.occupancy_clipmap;
-import vw.ecs;
 import vw.world;
 import vulkan;
 
@@ -68,7 +67,7 @@ public:
 
     static constexpr uint32 most_bricks_a_frame   = 4096;
     static constexpr uint32 fewest_bricks_a_frame = 16;
-    static constexpr uint32 most_sources_a_frame = 16384;
+    static constexpr uint32 most_sources_a_frame  = 16384;
 
     static constexpr vk::Format format = vk::Format::eR8G8B8A8Unorm;
 
@@ -76,8 +75,10 @@ public:
     static constexpr uint32 tint_binding = 5;
 
     light_cache(
-        vulkan_context& context, vk::DescriptorPool descriptor_pool,
-        vk::DescriptorSetLayout occupancy_layout, const voxel_registry& voxels
+        vulkan_context& context,
+        vk::DescriptorPool descriptor_pool,
+        vk::DescriptorSetLayout occupancy_layout,
+        const voxel_registry& voxels
     );
     ~light_cache();
 
@@ -89,9 +90,12 @@ public:
     auto make_ready(vk::CommandBuffer cmd) -> void;
 
     auto choose_bricks(
-        const ecs::world_grid* grid, vec3i centre_voxel,
-        std::span<const packed_change> changes, const light_cache_settings& settings,
-        uint32 frame, float32 measured_gpu_ms
+        const ecs::world_grid* grid,
+        vec3i centre_voxel,
+        std::span<const packed_change> changes,
+        const light_cache_settings& settings,
+        uint32 frame,
+        float32 measured_gpu_ms
     ) -> void;
 
     auto dispatch(
@@ -189,29 +193,29 @@ private:
     material_levels emission_;
     std::array<int32, voxel_type_capacity> tint_of_voxel_{};
 
-    vk::Sampler sampler_                     = nullptr;
-    vk::DescriptorSetLayout sampled_layout_  = nullptr;
-    vk::DescriptorSetLayout written_layout_  = nullptr;
-    vk::PipelineLayout pipeline_layout_      = nullptr;
-    vk::Pipeline pipeline_                   = nullptr;
-    vk::Pipeline scatter_pipeline_           = nullptr;
-    vk::DescriptorSet sampled_set_           = nullptr;
+    vk::Sampler sampler_                    = nullptr;
+    vk::DescriptorSetLayout sampled_layout_ = nullptr;
+    vk::DescriptorSetLayout written_layout_ = nullptr;
+    vk::PipelineLayout pipeline_layout_     = nullptr;
+    vk::Pipeline pipeline_                  = nullptr;
+    vk::Pipeline scatter_pipeline_          = nullptr;
+    vk::DescriptorSet sampled_set_          = nullptr;
 
     std::array<cascade_state, cascade_count> cascades_;
     std::array<frame_state, frames_in_flight> frames_;
     std::vector<vec4<int32>> chosen_;
 
-    std::unordered_map<vec3i, std::vector<asset::emitting_voxel>> sources_;
+    std::unordered_map<vec3i, std::vector<::vw::content::emitting_voxel>> sources_;
     std::unordered_set<vec3i> source_reach_;
     bool source_reach_stale_ = false;
-    std::vector<asset::emitting_voxel> found_;
+    std::vector<::vw::content::emitting_voxel> found_;
     std::vector<source_cell> touched_cells_;
     std::vector<source_cell> late_cells_;
     std::vector<vec4<int32>> source_entries_;
     uint32 serial_           = 0;
     float32 ms_per_brick_    = 0.002F;
     float32 last_brick_cost_ = 0.002F;
-    bool ready_    = false;
+    bool ready_              = false;
 
     light_cache_stats stats_;
 };

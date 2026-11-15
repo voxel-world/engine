@@ -9,10 +9,8 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.runtime.jobs;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
@@ -491,7 +489,7 @@ auto renderer::get_cascade_texel_sizes() const
 }
 
 auto renderer::draw_colliders(
-    world& w, color col
+    ecs::world& w, color col
 ) -> void {
     for (auto [ent, collider, tc] : w.registry().view<collider_component, transform_component>()) {
         const auto* box = collider.body();
@@ -592,7 +590,7 @@ auto renderer::sync_meshes_(
     constexpr float32 request_ms = 0.1F;
 
     budget_slice slice{world.resource<frame_budget>(), request_ms};
-    const std::shared_ptr<asset::chunk_volume> no_grid;
+    const std::shared_ptr<::vw::content::chunk_volume> no_grid;
     std::size_t handled = 0;
     for (; handled < changed_model_entities_.size(); ++handled) {
         const entity ent = changed_model_entities_[handled];
@@ -723,7 +721,7 @@ auto renderer::render(
             std::chrono::duration<float32>(std::chrono::steady_clock::now() - wind_start_).count();
         grass_->prepare(world, camera, grass_settings_, wind_settings_, wind_time_, current_frame_);
     });
-    particles_->prepare(world.system<ecs::particle_system>().pool(), current_frame_);
+    particles_->prepare(world.system<gfx::particle_system>().pool(), current_frame_);
 
     stats_.timing.light_cull_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::light_cull);

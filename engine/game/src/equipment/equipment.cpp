@@ -2,8 +2,7 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 namespace vw::game {
@@ -15,7 +14,9 @@ struct item_place final {
     hand_side hand;
 };
 
-auto place_of(item_kind kind) -> std::optional<item_place> {
+auto place_of(
+    item_kind kind
+) -> std::optional<item_place> {
     switch (kind) {
         case item_kind::sword:
             return item_place{"p_sword", "hand_right", hand_side::right};
@@ -29,20 +30,26 @@ auto place_of(item_kind kind) -> std::optional<item_place> {
     return std::nullopt;
 }
 
-auto hand_of(const humanoid_rig_component& body, hand_side hand) -> ecs::entity {
+auto hand_of(
+    const humanoid_rig_component& body, hand_side hand
+) -> ecs::entity {
     return hand == hand_side::right ? body.get_hand_right() : body.get_hand_left();
 }
 
 }  // namespace
 
 equipment_system::equipment_system(
-    ecs::world& w, asset::asset_storage& assets
+    ecs::world& w, ::vw::content::asset_storage& assets
 )
     : world_{&w}, assets_{&assets} {}
 
-auto equipment_system::update(float32) -> void {}
+auto equipment_system::update(
+    float32
+) -> void {}
 
-auto held_prefab(item_kind kind) -> std::string_view {
+auto held_prefab(
+    item_kind kind
+) -> std::string_view {
     const auto place = place_of(kind);
     return place ? place->prefab : std::string_view{};
 }
@@ -50,13 +57,16 @@ auto held_prefab(item_kind kind) -> std::string_view {
 auto equipment_system::attach(
     ecs::entity part, std::string_view socket, std::string_view prefab
 ) const -> ecs::entity {
-    const auto item = world_->create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .get_entity();
+    const auto item =
+        world_->create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
 
-    ecs::apply_node(*world_, item, assets_->get_entity(prefab, item_model_node), assets_->library());
+    ecs::apply_node(
+        *world_, item, assets_->get_entity(prefab, item_model_node), assets_->library()
+    );
     world_->system<ecs::socket_system>().attach(part, std::string{socket}, item);
     world_->edit<ecs::spatial_component>(item).layer = ecs::spatial_layer::character;
     return item;
@@ -99,7 +109,7 @@ auto equipment_system::hold(
 
     const auto item = attach(hand, place->socket, place->prefab);
 
-    auto& equipped        = world_->registry().get<equipment_component>(fighter);
+    auto& equipped       = world_->registry().get<equipment_component>(fighter);
     equipped.items[slot] = item;
     equipped.kinds[slot] = kind;
     return true;

@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -15,7 +14,7 @@ namespace {
 
 auto volume_of(
     gfx::engine& engine, app_state& state, const std::string& name
-) -> asset::model_resource {
+) -> vw::content::model_resource {
     const auto it = state.scene.name_to_entity.find(name);
     if (it == state.scene.name_to_entity.end()) {
         return {};
@@ -30,7 +29,10 @@ auto volume_of(
 }
 
 auto put_volume(
-    gfx::engine& engine, app_state& state, const std::string& name, asset::model_resource volume
+    gfx::engine& engine,
+    app_state& state,
+    const std::string& name,
+    vw::content::model_resource volume
 ) -> void {
     const auto found = state.scene.name_to_entity.find(name);
     if (found != state.scene.name_to_entity.end()) {
@@ -109,14 +111,14 @@ auto fill_voxels_operation::execute() -> void {
                      x <= std::min(size.x - 1, params_.region.max.x);
                      ++x) {
                     const auto old = before.get_matter(x, y, z);
-                    if (params_.scope == asset::fill_scope::solid_only && old.is_empty()) {
+                    if (params_.scope == vw::content::fill_scope::solid_only && old.is_empty()) {
                         continue;
                     }
                     edit.set_voxel(
                         x,
                         y,
                         z,
-                        params_.scope == asset::fill_scope::solid_only ?
+                        params_.scope == vw::content::fill_scope::solid_only ?
                             matter{params_.value.color, old.made_of} :
                             params_.value
                     );
@@ -151,14 +153,14 @@ auto paste_voxels_operation::execute() -> void {
         return;
     }
 
-    auto& model_reg = engine_->get_world().resource<asset::model_registry>();
+    auto& model_reg = engine_->get_world().resource<vw::content::model_registry>();
 
     previous_ = capture_volume(*engine_, state_->scene.name_to_entity.at(params_.name));
     put_volume(
         *engine_,
         *state_,
         params_.name,
-        asset::pasted(model, params_.clip, params_.origin, params_.mode, model_reg)
+        vw::content::pasted(model, params_.clip, params_.origin, params_.mode, model_reg)
     );
 }
 
@@ -219,9 +221,9 @@ auto resize_volume_operation::execute() -> void {
         return;
     }
 
-    auto& model_reg = engine_->get_world().resource<asset::model_registry>();
+    auto& model_reg = engine_->get_world().resource<vw::content::model_registry>();
 
-    auto next = asset::resized(model, params_.grown_at_min, params_.grown_at_max, model_reg);
+    auto next = vw::content::resized(model, params_.grown_at_min, params_.grown_at_max, model_reg);
     if (!next) {
         return;
     }

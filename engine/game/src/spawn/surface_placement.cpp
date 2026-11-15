@@ -2,7 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -79,8 +78,11 @@ auto surface_placement_system::update(
         if (ecs::body_box_of(*world_, ent) == nullptr) {
             const vec3f at = world_->get<ecs::transform_component>(ent).get_position();
             log::warn(
-                "fixture at ({:.0f}, {:.0f}, {:.0f}) has no solid collider box, it stands without collision", at.x,
-                at.y, at.z
+                "fixture at ({:.0f}, {:.0f}, {:.0f}) has no solid collider box, it stands without "
+                "collision",
+                at.x,
+                at.y,
+                at.z
             );
             continue;
         }

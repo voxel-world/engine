@@ -3,7 +3,7 @@ export module vw.game:outfit.inventory_actions;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world;
 import :items;
 import :outfit;
 import :drops;
@@ -43,10 +43,11 @@ struct inventory_choice final {
     std::size_t stats_first = 0;
 };
 
-inline constexpr std::size_t inventory_cell_count =
-    item_slot_count + 1 + outfit_component::pocket_count + inventory_component::most_slots + chest_component::slots;
+inline constexpr std::size_t inventory_cell_count = item_slot_count + 1 +
+    outfit_component::pocket_count + inventory_component::most_slots + chest_component::slots;
 
-auto apply_inventory_choice(ecs::world& w, ecs::entity fighter, ecs::entity chest, const inventory_choice& chosen)
-    -> outfit_system::outcome;
+auto apply_inventory_choice(
+    ecs::world& w, ecs::entity fighter, ecs::entity chest, const inventory_choice& chosen
+) -> outfit_system::outcome;
 
 }  // namespace vw::game

@@ -1,7 +1,7 @@
 # Форматы ассетов
 
 **Правка формата ассета**(`.vox`, `.voxm`, `.voxa`, `.voxf`, код в
-`engine/asset/src/serial/`). Версия — константа `<формат>_file_version`:
+`engine/world/src/content/`). Версия — константа `<формат>_file_version`:
 `vox_file_version` и `voxa_file_version` в `vox_format.cppm`,
 `voxm_file_version` в `voxm_format.cppm`, `voxf_file_version` в
 `voxf_format.cppm`. Писатель ставит её в шапку (`# Voxm File Version 5.0`).
@@ -16,7 +16,7 @@
 - После подъёма мажора сам переведи файлы в `assets/` на новый смысл и новую
   шапку. Старый мажор не откроют ни редактор, ни арена, так что пересохранить
   файлы через редактор уже не выйдет. Обнови строки версии в
-  `tests/asset/serial.test.cpp` и `voxf_format.test.cpp`, добавь тест на отказ
-  прежнего мажора и прогони `asset_tests`.
+  `tests/world/content/serial.test.cpp` и `voxf_format.test.cpp`, добавь тест на отказ
+  прежнего мажора и прогони `content_tests`.
 
 Рецепты инструмента и операции Sculptor — в навыке `sculptor`.

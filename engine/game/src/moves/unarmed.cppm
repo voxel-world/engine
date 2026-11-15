@@ -3,7 +3,6 @@ export module vw.game:moves.unarmed;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :combat.strike;
 import :moves.table;

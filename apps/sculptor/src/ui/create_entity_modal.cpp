@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -30,7 +29,10 @@ auto row_label(
 }  // namespace
 
 create_entity_modal::create_entity_modal(
-    engine_type& eng, app_state& state, operation_manager& op_manager, asset::model_library& library
+    engine_type& eng,
+    app_state& state,
+    operation_manager& op_manager,
+    vw::content::model_library& library
 )
     : engine_(&eng), state_(&state), op_manager_(&op_manager), library_(&library) {}
 
@@ -223,7 +225,7 @@ auto create_entity_modal::render_model_fields_() -> void {
 }
 
 auto create_entity_modal::pick_model_file_(
-    const asset::asset_ref& ref
+    const vw::content::asset_ref& ref
 ) -> void {
     model_file_ = ref;
 

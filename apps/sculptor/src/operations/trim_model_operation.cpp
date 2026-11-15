@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -20,14 +19,14 @@ auto trim_model_operation::execute() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
     auto& world     = engine_->get_world();
-    auto& model_reg = world.resource<asset::model_registry>();
+    auto& model_reg = world.resource<vw::content::model_registry>();
 
     const auto model = world.system<ecs::model_system>().resource(ent);
     if (!model) {
         return;
     }
 
-    auto cut = asset::trimmed(model, model_reg);
+    auto cut = vw::content::trimmed(model, model_reg);
     if (!cut) {
         return;
     }

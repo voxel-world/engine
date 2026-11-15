@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -30,7 +29,9 @@ auto label_width() -> float32 {
     return ImGui::GetFontSize() * 7.5f;
 }
 
-auto field_label(const char* text) -> void {
+auto field_label(
+    const char* text
+) -> void {
     const float32 field_start = ImGui::GetCursorPosX() + label_width();
 
     ImGui::AlignTextToFramePadding();
@@ -43,7 +44,9 @@ auto gap() -> void {
     ImGui::Dummy(ImVec2{0.0f, ImGui::GetFontSize() * 0.45f});
 }
 
-auto text_field(const char* id, std::string& value) -> void {
+auto text_field(
+    const char* id, std::string& value
+) -> void {
     std::array<char, 128> buffer{};
     value.copy(buffer.data(), buffer.size() - 1);
 
@@ -52,27 +55,34 @@ auto text_field(const char* id, std::string& value) -> void {
     }
 }
 
-auto type_of(const asset::voxf_data& data, std::string_view parameter) -> asset::voxf_param_type {
-    const auto it = std::ranges::find(data.params, parameter, &asset::voxf_param::name);
-    return it == data.params.end() ? asset::voxf_param_type::real : it->type;
+auto type_of(
+    const vw::content::voxf_data& data, std::string_view parameter
+) -> vw::content::voxf_param_type {
+    const auto it = std::ranges::find(data.params, parameter, &vw::content::voxf_param::name);
+    return it == data.params.end() ? vw::content::voxf_param_type::real : it->type;
 }
 
-auto condition_text(const asset::voxf_data& data, const asset::fsm_condition& condition)
-    -> std::string {
+auto condition_text(
+    const vw::content::voxf_data& data, const vw::content::fsm_condition& condition
+) -> std::string {
     const bool as_bool =
-        type_of(data, condition.parameter) == asset::voxf_param_type::boolean;
+        type_of(data, condition.parameter) == vw::content::voxf_param_type::boolean;
 
-    const auto value = as_bool ? std::string{condition.value != 0.0F ? "true" : "false"}
-                               : std::format("{:.6g}", condition.value);
+    const auto value = as_bool ?
+        std::string{condition.value != 0.0F ? "true" : "false"} :
+        std::format("{:.6g}", condition.value);
 
     return std::format(
-        "{} {} {}", condition.parameter, compare_names[static_cast<std::size_t>(condition.compare)],
+        "{} {} {}",
+        condition.parameter,
+        compare_names[static_cast<std::size_t>(condition.compare)],
         value
     );
 }
 
-auto rule_summary(const asset::voxf_data& data, const asset::animation_fsm::transition_rule& rule)
-    -> std::string {
+auto rule_summary(
+    const vw::content::voxf_data& data, const vw::content::animation_fsm::transition_rule& rule
+) -> std::string {
     std::string text = rule.target_state.empty() ? "(nowhere)" : rule.target_state;
 
     if (!rule.trigger_name.empty()) {
@@ -118,9 +128,11 @@ auto fsm_panel::commit_edit_() -> void {
         return;
     }
 
-    op_manager_->execute(std::make_unique<set_fsm_operation>(
-        *state_, set_fsm_params{.before = std::move(before_), .after = state_->fsm.data}
-    ));
+    op_manager_->execute(
+        std::make_unique<set_fsm_operation>(
+            *state_, set_fsm_params{.before = std::move(before_), .after = state_->fsm.data}
+        )
+    );
 }
 
 auto fsm_panel::render(
@@ -230,22 +242,22 @@ auto fsm_panel::render_run_window_() -> void {
         field_label(parameter.name.c_str());
 
         switch (parameter.type) {
-            case asset::voxf_param_type::boolean: {
+            case vw::content::voxf_param_type::boolean: {
                 bool flag = parameter.value != 0.0F;
                 if (ImGui::Checkbox("##value", &flag)) {
                     input.values.emplace_back(parameter.name, flag ? 1.0F : 0.0F);
                 }
                 break;
             }
-            case asset::voxf_param_type::integer: {
+            case vw::content::voxf_param_type::integer: {
                 auto whole = static_cast<int32>(std::lround(parameter.value));
                 if (ImGui::InputInt("##value", &whole)) {
                     input.values.emplace_back(parameter.name, static_cast<float32>(whole));
                 }
                 break;
             }
-            case asset::voxf_param_type::real:
-            case asset::voxf_param_type::trigger: {
+            case vw::content::voxf_param_type::real:
+            case vw::content::voxf_param_type::trigger: {
                 float32 value = parameter.value;
                 if (ImGui::DragFloat("##value", &value, 0.01f)) {
                     input.values.emplace_back(parameter.name, value);
@@ -316,10 +328,14 @@ auto fsm_panel::render_params_() -> void {
         ImGui::SameLine();
         auto type = static_cast<int32>(param.type);
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
-        if (ImGui::Combo("##type", &type, param_type_names.data(),
-                         static_cast<int32>(param_type_names.size()))) {
+        if (ImGui::Combo(
+                "##type",
+                &type,
+                param_type_names.data(),
+                static_cast<int32>(param_type_names.size())
+            )) {
             begin_edit_();
-            param.type = static_cast<asset::voxf_param_type>(type);
+            param.type = static_cast<vw::content::voxf_param_type>(type);
             commit_edit_();
         }
 
@@ -328,8 +344,9 @@ auto fsm_panel::render_params_() -> void {
             commit_edit_();
         }
 
-        ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() -
-                        ImGui::GetFontSize() * 1.6f);
+        ImGui::SameLine(
+            ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - ImGui::GetFontSize() * 1.6f
+        );
         if (ImGui::SmallButton("x")) {
             to_remove = i;
         }
@@ -345,24 +362,26 @@ auto fsm_panel::render_params_() -> void {
 
     if (ImGui::SmallButton("Add parameter")) {
         begin_edit_();
-        data.params.push_back(asset::voxf_param{.name = "parameter"});
+        data.params.push_back(vw::content::voxf_param{.name = "parameter"});
         commit_edit_();
     }
 }
 
 auto fsm_panel::value_field_(
-    const char* id, asset::voxf_param_type type, float32& value
+    const char* id, vw::content::voxf_param_type type, float32& value
 ) -> bool {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
 
     switch (type) {
-        case asset::voxf_param_type::trigger:
+        case vw::content::voxf_param_type::trigger:
             ImGui::Dummy(ImVec2{ImGui::GetFontSize() * 5.0f, ImGui::GetFrameHeight()});
             return false;
 
-        case asset::voxf_param_type::boolean: {
+        case vw::content::voxf_param_type::boolean: {
             auto truth = value != 0.0F ? 1 : 0;
-            if (ImGui::Combo(id, &truth, truth_names.data(), static_cast<int32>(truth_names.size()))) {
+            if (ImGui::Combo(
+                    id, &truth, truth_names.data(), static_cast<int32>(truth_names.size())
+                )) {
                 begin_edit_();
                 value = truth != 0 ? 1.0F : 0.0F;
                 return true;
@@ -370,7 +389,7 @@ auto fsm_panel::value_field_(
             return false;
         }
 
-        case asset::voxf_param_type::integer: {
+        case vw::content::voxf_param_type::integer: {
             auto whole = static_cast<int32>(std::lround(value));
             if (ImGui::DragInt(id, &whole, 0.1f)) {
                 begin_edit_();
@@ -379,7 +398,7 @@ auto fsm_panel::value_field_(
             return ImGui::IsItemDeactivatedAfterEdit();
         }
 
-        case asset::voxf_param_type::real:
+        case vw::content::voxf_param_type::real:
             if (ImGui::DragFloat(id, &value, 0.01f)) {
                 begin_edit_();
             }
@@ -442,7 +461,9 @@ auto fsm_panel::render_states_() -> void {
     gap();
     if (ImGui::SmallButton("Add state")) {
         begin_edit_();
-        data.states.push_back(asset::voxf_state{.name = std::format("state_{}", data.states.size())});
+        data.states.push_back(
+            vw::content::voxf_state{.name = std::format("state_{}", data.states.size())}
+        );
         commit_edit_();
     }
 }
@@ -455,9 +476,8 @@ auto fsm_panel::render_state_(
 
     ImGui::PushID(static_cast<int32>(index));
 
-    const auto header = std::format(
-        "{}{}###state", state.name, state.name == data.entry_state ? "  (entry)" : ""
-    );
+    const auto header =
+        std::format("{}{}###state", state.name, state.name == data.entry_state ? "  (entry)" : "");
 
     if (!ImGui::CollapsingHeader(header.c_str())) {
         ImGui::PopID();
@@ -501,16 +521,20 @@ auto fsm_panel::render_state_(
     auto clip = std::string{state.clip.str()};
     field_label("Clip");
     if (choice_combo_("##state_clip", clip, service_->clip_choices())) {
-        state.clip = asset::asset_ref{clip};
+        state.clip = vw::content::asset_ref{clip};
         commit_edit_();
     }
 
     auto playback = static_cast<int32>(state.loop_mode);
     field_label("Playback");
-    if (ImGui::Combo("##state_playback", &playback, playback_names.data(),
-                     static_cast<int32>(playback_names.size()))) {
+    if (ImGui::Combo(
+            "##state_playback",
+            &playback,
+            playback_names.data(),
+            static_cast<int32>(playback_names.size())
+        )) {
         begin_edit_();
-        state.loop_mode = static_cast<asset::animation_loop_mode>(playback);
+        state.loop_mode = static_cast<vw::content::animation_loop_mode>(playback);
         commit_edit_();
     }
 
@@ -560,7 +584,7 @@ auto fsm_panel::render_state_(
 }
 
 auto fsm_panel::render_rules_(
-    std::vector<asset::animation_fsm::transition_rule>& rules, const char* id
+    std::vector<vw::content::animation_fsm::transition_rule>& rules, const char* id
 ) -> void {
     ImGui::PushID(id);
 
@@ -578,7 +602,7 @@ auto fsm_panel::render_rules_(
 }
 
 auto fsm_panel::render_rule_(
-    std::vector<asset::animation_fsm::transition_rule>& rules, std::size_t index
+    std::vector<vw::content::animation_fsm::transition_rule>& rules, std::size_t index
 ) -> void {
     auto& data = state_->fsm.data;
     auto& rule = rules[index];
@@ -601,7 +625,7 @@ auto fsm_panel::render_rule_(
 
     std::vector<std::string> triggers;
     for (const auto& param : data.params) {
-        if (param.type == asset::voxf_param_type::trigger) {
+        if (param.type == vw::content::voxf_param_type::trigger) {
             triggers.push_back(param.name);
         }
     }
@@ -646,7 +670,7 @@ auto fsm_panel::render_rule_(
                 "##param", condition.parameter.empty() ? nothing : condition.parameter.c_str()
             )) {
             for (const auto& param : data.params) {
-                if (param.type == asset::voxf_param_type::trigger) {
+                if (param.type == vw::content::voxf_param_type::trigger) {
                     continue;
                 }
                 if (ImGui::Selectable(param.name.c_str(), param.name == condition.parameter)) {
@@ -661,10 +685,14 @@ auto fsm_panel::render_rule_(
         ImGui::SameLine();
         auto compare = static_cast<int32>(condition.compare);
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 3.5f);
-        if (ImGui::Combo("##compare", &compare, compare_names.data(),
-                         static_cast<int32>(compare_names.size()))) {
+        if (ImGui::Combo(
+                "##compare",
+                &compare,
+                compare_names.data(),
+                static_cast<int32>(compare_names.size())
+            )) {
             begin_edit_();
-            condition.compare = static_cast<asset::fsm_compare>(compare);
+            condition.compare = static_cast<vw::content::fsm_compare>(compare);
             commit_edit_();
         }
 

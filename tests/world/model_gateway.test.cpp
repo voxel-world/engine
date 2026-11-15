@@ -2,8 +2,7 @@
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -53,8 +52,9 @@ TEST_CASE(
     "model gateways invalidate shared holders before late bounds refresh", "[world][model_gateway]"
 ) {
     world w;
-    auto resource =
-        asset::create_model_resource(w.resource<asset::model_registry>(), vec3i{8, 8, 8});
+    auto resource = vw::content::create_model_resource(
+        w.resource<vw::content::model_registry>(), vec3i{8, 8, 8}
+    );
     resource.edit().fill(voxel{7});
     const auto first  = w.create().with<transform_component>().get_entity();
     const auto second = w.create().with<transform_component>().get_entity();
@@ -80,9 +80,10 @@ TEST_CASE(
     REQUIRE(resource.identity() != voxel_revision);
     REQUIRE(models.read(second).get_state(1, 1, 1) == voxel_state{5});
     REQUIRE(w.get<model_bounds_component>(second).revision > state_bounds_revision);
-    auto held = models.resource(first).snapshot();
-    auto replacement =
-        asset::create_model_resource(w.resource<asset::model_registry>(), vec3i{3, 4, 5});
+    auto held        = models.resource(first).snapshot();
+    auto replacement = vw::content::create_model_resource(
+        w.resource<vw::content::model_registry>(), vec3i{3, 4, 5}
+    );
     REQUIRE(models.bind(first, replacement));
     models.remove(second);
     models.refresh_bounds();
@@ -98,8 +99,9 @@ TEST_CASE(
     "[world][model_gateway]"
 ) {
     world w;
-    auto resource =
-        asset::create_model_resource(w.resource<asset::model_registry>(), vec3i{4, 6, 8});
+    auto resource = vw::content::create_model_resource(
+        w.resource<vw::content::model_registry>(), vec3i{4, 6, 8}
+    );
     resource.edit().fill(voxel{7});
     const auto first  = w.create().with<transform_component>().get_entity();
     const auto second = w.create().with<transform_component>().get_entity();
@@ -130,10 +132,10 @@ TEST_CASE(
     "[world][model_gateway]"
 ) {
     world w;
-    auto& registry     = w.resource<asset::model_registry>();
-    const auto visual  = asset::create_model_resource(registry, vec3i{4, 6, 8});
-    const auto terrain = asset::create_model_resource(registry, vec3i{64, 64, 64});
-    auto volume        = std::make_shared<asset::chunk_volume>(terrain);
+    auto& registry     = w.resource<vw::content::model_registry>();
+    const auto visual  = vw::content::create_model_resource(registry, vec3i{4, 6, 8});
+    const auto terrain = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
+    auto volume        = std::make_shared<vw::content::chunk_volume>(terrain);
     const auto ent     = w.create().with<transform_component>().get_entity();
     auto& models       = w.system<model_system>();
     REQUIRE(models.bind(ent, visual));
@@ -163,17 +165,17 @@ TEST_CASE(
     REQUIRE(published);
     const auto first  = w.create().with<transform_component>().get_entity();
     const auto second = w.create().with<transform_component>().get_entity();
-    const asset::asset_ref source{"models/shared.voxm"};
+    const vw::content::asset_ref source{"models/shared.voxm"};
     REQUIRE(models.assign_static(first, *published, source));
     REQUIRE(models.assign_static(second, *published, source));
     w.step();
     REQUIRE(models.reference(first) == models.reference(second));
-    REQUIRE(models.reference(first).kind == asset::model_kind::static_asset);
+    REQUIRE(models.reference(first).kind == vw::content::model_kind::static_asset);
     REQUIRE(models.read(second).get_voxel(1, 1, 1) == voxel{7});
     bool invoked      = false;
     const auto edited = models.edit(first, [&](auto&) { invoked = true; });
     REQUIRE_FALSE(edited);
-    REQUIRE(edited.error() == asset::model_error::immutable_model);
+    REQUIRE(edited.error() == vw::content::model_error::immutable_model);
     REQUIRE_FALSE(invoked);
     models.remove(first);
     REQUIRE(models.read(second).valid());
@@ -249,13 +251,13 @@ TEST_CASE(
     auto next = store.create_dynamic(std::move(*next_builder));
     REQUIRE(next);
     const auto ent = w.create().get_entity();
-    const asset::asset_ref first_source{"models/first.voxm"};
-    const asset::asset_ref next_source{"models/next.voxm"};
+    const vw::content::asset_ref first_source{"models/first.voxm"};
+    const vw::content::asset_ref next_source{"models/next.voxm"};
     auto pending = store.begin_edit(*first);
     REQUIRE(pending);
     const auto busy_incoming = models.adopt(ent, store, std::move(*first), first_source);
     REQUIRE_FALSE(busy_incoming);
-    REQUIRE(busy_incoming.error() == asset::model_error::busy_writer);
+    REQUIRE(busy_incoming.error() == vw::content::model_error::busy_writer);
     REQUIRE(first->valid());
     REQUIRE_FALSE(w.has<model_component>(ent));
     pending->abort();
@@ -264,7 +266,7 @@ TEST_CASE(
     REQUIRE(models.edit(ent, [&](auto&) {
         const auto refused = models.adopt(ent, store, std::move(*next), next_source);
         REQUIRE_FALSE(refused);
-        REQUIRE(refused.error() == asset::model_error::busy_writer);
+        REQUIRE(refused.error() == vw::content::model_error::busy_writer);
         REQUIRE(next->valid());
         REQUIRE(models.reference(ent) == first_ref);
         REQUIRE(w.get<model_component>(ent).source == first_source);
@@ -341,7 +343,9 @@ TEST_CASE(
     "[world][model_gateway][model_runtime]"
 ) {
     world w;
-    asset::model_store external{w.resource<asset::model_registry>().get_identity_pool()};
+    vw::content::model_store external{
+        w.resource<vw::content::model_registry>().get_identity_pool()
+    };
     auto& models = w.system<model_system>();
     auto built   = external.create_builder({4, 4, 4});
     REQUIRE(built);
@@ -351,7 +355,7 @@ TEST_CASE(
     const auto ent         = w.create().get_entity();
     const auto wrong_store = models.adopt(ent, models.store(), std::move(*dynamic));
     REQUIRE_FALSE(wrong_store);
-    REQUIRE(wrong_store.error() == asset::model_error::wrong_store);
+    REQUIRE(wrong_store.error() == vw::content::model_error::wrong_store);
     REQUIRE(dynamic->valid());
     REQUIRE(models.adopt(ent, external, std::move(*dynamic)));
     const auto ref      = models.reference(ent);
@@ -361,7 +365,7 @@ TEST_CASE(
         access.set_voxel(4, 0, 0, voxel{9});
     });
     REQUIRE_FALSE(failed);
-    REQUIRE(failed.error() == asset::model_error::invalid_position);
+    REQUIRE(failed.error() == vw::content::model_error::invalid_position);
     REQUIRE(models.read(ent).revision() == revision);
     REQUIRE(models.read(ent).get_voxel(0, 0, 0) == voxel{7});
     models.remove(ent);
@@ -390,7 +394,7 @@ TEST_CASE(
         models.remove(ent);
     });
     REQUIRE_FALSE(edited);
-    REQUIRE(edited.error() == asset::model_error::canceled);
+    REQUIRE(edited.error() == vw::content::model_error::canceled);
     REQUIRE_FALSE(store.acquire_read(ref));
     REQUIRE(pending->view().get_voxel(0, 0, 0) == voxel{7});
     pending->reset();
@@ -400,7 +404,7 @@ TEST_CASE(
     "runtime bindings reject stores with a different graphics identity namespace",
     "[world][model_gateway][model_runtime]"
 ) {
-    asset::model_store foreign;
+    vw::content::model_store foreign;
     world w;
     auto& models         = w.system<model_system>();
     auto foreign_scope   = foreign.create_scope();
@@ -411,17 +415,17 @@ TEST_CASE(
     REQUIRE(dynamic_builder);
     const auto id = foreign.publish_static(std::move(*static_builder), *foreign_scope);
     REQUIRE(id);
-    const auto resource = asset::resource_from(foreign, *id);
+    const auto resource = vw::content::resource_from(foreign, *id);
     REQUIRE(resource);
     auto dynamic = foreign.create_dynamic(std::move(*dynamic_builder));
     REQUIRE(dynamic);
     const auto ent            = w.create().get_entity();
     const auto refused_static = models.assign_static(ent, *resource);
     REQUIRE_FALSE(refused_static);
-    REQUIRE(refused_static.error() == asset::model_error::wrong_store);
+    REQUIRE(refused_static.error() == vw::content::model_error::wrong_store);
     const auto refused_dynamic = models.adopt(ent, foreign, std::move(*dynamic));
     REQUIRE_FALSE(refused_dynamic);
-    REQUIRE(refused_dynamic.error() == asset::model_error::wrong_store);
+    REQUIRE(refused_dynamic.error() == vw::content::model_error::wrong_store);
     REQUIRE(dynamic->valid());
     REQUIRE_FALSE(w.has<model_component>(ent));
 }
@@ -432,20 +436,21 @@ TEST_CASE(
 ) {
     world w;
     auto& models = w.system<model_system>();
-    auto source  = asset::create_model_resource(w.resource<asset::model_registry>(), {4, 4, 4});
+    auto source =
+        vw::content::create_model_resource(w.resource<vw::content::model_registry>(), {4, 4, 4});
     {
         auto writer = source.edit();
         writer.set_voxel({0, 0, 0}, {voxel{3}, material{4}});
         writer.set_state({0, 0, 0}, voxel_state{5});
         writer.set_pivot({1.0F, 2.0F, 3.0F});
     }
-    const asset::asset_ref path{"models/document.voxm"};
+    const vw::content::asset_ref path{"models/document.voxm"};
     const auto first  = w.create().get_entity();
     const auto second = w.create().get_entity();
     REQUIRE(models.assign_copy(first, source, path));
     REQUIRE(models.assign_copy(second, source, path));
     const auto original_ref = models.reference(first);
-    REQUIRE(original_ref.kind == asset::model_kind::dynamic_instance);
+    REQUIRE(original_ref.kind == vw::content::model_kind::dynamic_instance);
     REQUIRE(models.reference(second) != original_ref);
     auto before = models.capture(first);
     REQUIRE(before);
@@ -480,16 +485,18 @@ TEST_CASE(
 ) {
     world w;
     auto& models = w.system<model_system>();
-    auto source  = asset::create_model_resource(w.resource<asset::model_registry>(), {4, 4, 4});
+    auto source =
+        vw::content::create_model_resource(w.resource<vw::content::model_registry>(), {4, 4, 4});
     source.edit().fill(voxel{3});
     const auto ent = w.create().get_entity();
-    const asset::asset_ref path{"models/original.voxm"};
+    const vw::content::asset_ref path{"models/original.voxm"};
     REQUIRE(models.assign_copy(ent, source, path));
     const auto original_ref = models.reference(ent);
     auto before             = models.capture(ent);
     REQUIRE(before);
-    auto enlarged =
-        asset::resized(source, {1, 0, 0}, {0, 0, 0}, w.resource<asset::model_registry>());
+    auto enlarged = vw::content::resized(
+        source, {1, 0, 0}, {0, 0, 0}, w.resource<vw::content::model_registry>()
+    );
     REQUIRE(enlarged);
     REQUIRE(models.replace_content(ent, enlarged.read()));
     const auto enlarged_ref = models.reference(ent);
@@ -513,7 +520,7 @@ TEST_CASE(
     "document replacement refuses busy edits and imports foreign retained versions",
     "[world][model_document]"
 ) {
-    asset::model_store foreign;
+    vw::content::model_store foreign;
     auto content = foreign.create_builder({4, 4, 4}, 16);
     REQUIRE(content);
     REQUIRE(content->fill(voxel{7}));
@@ -531,14 +538,14 @@ TEST_CASE(
     REQUIRE(models.edit(ent, [&](auto& access) {
         const auto refused = models.restore(ent, *version);
         REQUIRE_FALSE(refused);
-        REQUIRE(refused.error() == asset::model_error::busy_writer);
+        REQUIRE(refused.error() == vw::content::model_error::busy_writer);
         access.set_voxel(0, 0, 0, voxel{9});
     }));
     REQUIRE(models.reference(ent) == ref);
     REQUIRE(models.read(ent).revision() == 2);
     REQUIRE(models.read(ent).get_voxel(0, 0, 0) == voxel{9});
     REQUIRE(version->view().get_voxel(0, 0, 0) == voxel{7});
-    asset::content_read_view invalid;
+    vw::content::content_read_view invalid;
     REQUIRE_FALSE(models.replace_content(ent, invalid));
     REQUIRE(models.reference(ent) == ref);
     REQUIRE(models.read(ent).revision() == 2);

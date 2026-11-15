@@ -4,7 +4,7 @@ import std;
 
 import vw.core;
 import :frames_in_flight;
-import vw.asset;
+import vw.world.content;
 import :gpu_buffers;
 import vulkan;
 
@@ -48,10 +48,10 @@ public:
     model_occupancy_buffer(model_occupancy_buffer&&)                         = delete;
     auto operator=(model_occupancy_buffer&&) -> model_occupancy_buffer&      = delete;
 
-    [[nodiscard]] auto acquire(const asset::model_resource& voxels) -> instance_corners;
-    [[nodiscard]] auto refresh(const asset::model_resource& voxels) -> instance_corners;
+    [[nodiscard]] auto acquire(const ::vw::content::model_resource& voxels) -> instance_corners;
+    [[nodiscard]] auto refresh(const ::vw::content::model_resource& voxels) -> instance_corners;
 
-    [[nodiscard]] auto keep_copy(const asset::model_resource& voxels) -> instance_corners;
+    [[nodiscard]] auto keep_copy(const ::vw::content::model_resource& voxels) -> instance_corners;
     auto release(uint32 model_index) -> void;
 
     auto next_frame() -> void;
@@ -77,16 +77,16 @@ private:
     };
 
     struct freed_range {
-        uint32 offset   = 0;
-        uint32 words    = 0;
-        uint64 ripe_at  = 0;
+        uint32 offset  = 0;
+        uint32 words   = 0;
+        uint64 ripe_at = 0;
     };
 
     [[nodiscard]] static auto words_for_(vec3i size) -> uint32;
     [[nodiscard]] static auto corners_of_(const volume& held) -> instance_corners;
     [[nodiscard]] auto take_range_(uint32 words) -> std::optional<uint32>;
     auto give_back_(const volume& held) -> void;
-    auto write_(const asset::model_resource& voxels, const volume& held) -> void;
+    auto write_(const ::vw::content::model_resource& voxels, const volume& held) -> void;
 
     std::unique_ptr<buffer> words_;
     uint32* mapped_    = nullptr;

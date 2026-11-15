@@ -5,15 +5,20 @@ import :grid.cell;
 import std;
 
 import vw.core;
+import vw.world.content;
 
 namespace vw::ecs {
 
-[[nodiscard]] inline auto smoothstep(float64 edge0, float64 edge1, float64 x) -> float64 {
+[[nodiscard]] inline auto smoothstep(
+    float64 edge0, float64 edge1, float64 x
+) -> float64 {
     const float64 t = std::clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
     return t * t * (3.0 - (2.0 * t));
 }
 
-[[nodiscard]] inline auto unit_noise(float64 n) -> float64 {
+[[nodiscard]] inline auto unit_noise(
+    float64 n
+) -> float64 {
     return (n + 1.0) * 0.5;
 }
 
@@ -29,10 +34,12 @@ struct tone_ramp {
     float32 spot_contrast  = 2.5F;
     material made_of       = materials::inert;
 
-    [[nodiscard]] auto operator==(const tone_ramp& other) const -> bool {
+    [[nodiscard]] auto operator==(
+        const tone_ramp& other
+    ) const -> bool {
         return row.first == other.row.first && row.count == other.row.count && from == other.from &&
-               to == other.to && spot_frequency == other.spot_frequency &&
-               spot_contrast == other.spot_contrast && made_of == other.made_of;
+            to == other.to && spot_frequency == other.spot_frequency &&
+            spot_contrast == other.spot_contrast && made_of == other.made_of;
     }
 };
 
@@ -44,8 +51,9 @@ struct wave {
     auto operator==(const wave&) const -> bool = default;
 };
 
-[[nodiscard]] auto wave_at(const wave& shape, const perlin_noise& noise, float64 x, float64 z,
-                           float64 salt) -> float64;
+[[nodiscard]] auto wave_at(
+    const wave& shape, const perlin_noise& noise, float64 x, float64 z, float64 salt
+) -> float64;
 
 struct biome_climate {
     float32 relief   = 0.5F;
@@ -56,10 +64,10 @@ struct biome_climate {
 
 struct biome_point {
     const perlin_noise* noise = nullptr;
-    float64 x        = 0.0;
-    float64 z        = 0.0;
-    float64 relief   = 0.0;
-    float64 moisture = 0.0;
+    float64 x                 = 0.0;
+    float64 z                 = 0.0;
+    float64 relief            = 0.0;
+    float64 moisture          = 0.0;
 };
 
 struct neighbour_tone {
@@ -71,18 +79,19 @@ struct column_facts {
     static constexpr std::size_t tone_capacity = 4;
 
     const perlin_noise* noise = nullptr;
-    float64 x     = 0.0;
-    float64 z     = 0.0;
-    int32 surface = 0;
-    float32 slope = 0.0F;
+    float64 x                 = 0.0;
+    float64 z                 = 0.0;
+    int32 surface             = 0;
+    float32 slope             = 0.0F;
 
     std::array<neighbour_tone, tone_capacity> neighbour{};
     uint8 neighbours        = 0;
     float32 neighbour_share = 0.0F;
 };
 
-[[nodiscard]] auto tone_at(const column_facts& column, const tone_ramp& own, std::string_view role,
-                           float64 salt) -> voxel;
+[[nodiscard]] auto tone_at(
+    const column_facts& column, const tone_ramp& own, std::string_view role, float64 salt
+) -> voxel;
 
 struct grass_cover {
     float32 density         = 0.4F;
@@ -106,7 +115,11 @@ struct tree_species {
     float32 crown_share  = 0.27F;
     float32 roughness    = 0.35F;
     tone_ramp bark{
-        .row = voxels::amber, .from = 3.0F, .to = 5.0F, .spot_frequency = 0.02F, .made_of = materials::wood
+        .row            = voxels::amber,
+        .from           = 3.0F,
+        .to             = 5.0F,
+        .spot_frequency = 0.02F,
+        .made_of        = materials::wood
     };
     tone_ramp leaves{
         .row            = voxels::green,
@@ -130,7 +143,9 @@ struct forest {
 };
 
 template <class Self, class Visit>
-auto visit_forest_fields(Self& self, Visit&& visit) -> void {
+auto visit_forest_fields(
+    Self& self, Visit&& visit
+) -> void {
     visit("forest_density", self.woods.density, 0.0F, 1.0F);
     visit("forest_patch_frequency", self.woods.patch_frequency, 0.001F, 0.05F);
     visit("forest_fill", self.woods.fill, 0.0F, 1.0F);
@@ -155,13 +170,17 @@ struct column_paint {
     static constexpr std::size_t capacity = 3;
 
     std::array<paint_layer, capacity> layers{};
-    uint8 count = 0;
-    uint8 cover = 0;
+    uint8 count  = 0;
+    uint8 cover  = 0;
     bool fertile = false;
 
-    auto add(matter fill, int32 thickness) -> column_paint& {
+    auto add(
+        matter fill, int32 thickness
+    ) -> column_paint& {
         if (count < capacity && thickness > 0) {
-            layers[count] = {.fill = fill, .thickness = static_cast<uint8>(std::min(thickness, 255))};
+            layers[count] = {
+                .fill = fill, .thickness = static_cast<uint8>(std::min(thickness, 255))
+            };
             ++count;
         }
         return *this;
@@ -175,7 +194,9 @@ struct column_paint {
         return total;
     }
 
-    [[nodiscard]] auto at(int32 below_surface) const -> std::optional<matter> {
+    [[nodiscard]] auto at(
+        int32 below_surface
+    ) const -> std::optional<matter> {
         int32 bottom = 0;
         for (uint8 index = 0; index < count; ++index) {
             bottom += layers[index].thickness;
@@ -188,20 +209,26 @@ struct column_paint {
 };
 
 template <class Self, class Visit>
-auto visit_climate_fields(Self& self, Visit&& visit) -> void {
+auto visit_climate_fields(
+    Self& self, Visit&& visit
+) -> void {
     visit("relief", self.climate.relief, 0.0F, 1.0F);
     visit("moisture", self.climate.moisture, 0.0F, 1.0F);
 }
 
 template <class Self, class Visit>
-auto visit_cover_fields(Self& self, Visit&& visit) -> void {
+auto visit_cover_fields(
+    Self& self, Visit&& visit
+) -> void {
     visit("grass_density", self.cover.density, 0.0F, 1.0F);
     visit("grass_patch_frequency", self.cover.patch_frequency, 0.005F, 0.5F);
     visit("flower_share", self.cover.flower_share, 0.0F, 1.0F);
 }
 
 template <class Self, class Visit>
-auto visit_wave_fields(Self& self, Visit&& visit) -> void {
+auto visit_wave_fields(
+    Self& self, Visit&& visit
+) -> void {
     visit("frequency", self.shape.frequency, 0.0005F, 0.05F);
     visit("octaves", self.shape.octaves, 1.0F, 5.0F);
     visit("persistence", self.shape.persistence, 0.1F, 0.8F);
@@ -221,15 +248,19 @@ struct plains_biome {
     int32 dirt_depth = 4;
     grass_cover cover{.density = 0.28F, .patch_frequency = 0.18F, .flower_share = 0.02F};
     forest woods{
-        .density = 0.06F, .fill = 0.5F, .lone_trees = 0.008F,
-        .tree    = {.min_height = 14, .max_height = 20, .crown_share = 0.3F},
+        .density    = 0.06F,
+        .fill       = 0.5F,
+        .lone_trees = 0.008F,
+        .tree       = {.min_height = 14, .max_height = 20, .crown_share = 0.3F},
     };
 
     [[nodiscard]] auto height_at(const biome_point& at) const -> float64;
     [[nodiscard]] auto paint_at(const column_facts& column) const -> column_paint;
 
     template <class Self, class Visit>
-    static auto visit_fields(Self& self, Visit&& visit) -> void {
+    static auto visit_fields(
+        Self& self, Visit&& visit
+    ) -> void {
         visit_climate_fields(self, visit);
         visit("base_height", self.base_height, -40.0F, 120.0F);
         visit("height", self.height, 0.0F, 80.0F);
@@ -259,15 +290,19 @@ struct hills_biome {
     float32 stone_slope = 1.2F;
     grass_cover cover{.density = 0.2F, .patch_frequency = 0.2F, .flower_share = 0.012F};
     forest woods{
-        .density = 0.45F, .fill = 0.7F, .lone_trees = 0.03F,
-        .tree    = {.min_height = 10, .max_height = 16},
+        .density    = 0.45F,
+        .fill       = 0.7F,
+        .lone_trees = 0.03F,
+        .tree       = {.min_height = 10, .max_height = 16},
     };
 
     [[nodiscard]] auto height_at(const biome_point& at) const -> float64;
     [[nodiscard]] auto paint_at(const column_facts& column) const -> column_paint;
 
     template <class Self, class Visit>
-    static auto visit_fields(Self& self, Visit&& visit) -> void {
+    static auto visit_fields(
+        Self& self, Visit&& visit
+    ) -> void {
         visit_climate_fields(self, visit);
         visit("base_height", self.base_height, -40.0F, 120.0F);
         visit("height", self.height, 0.0F, 160.0F);
@@ -287,35 +322,52 @@ using terrain_biome = std::variant<plains_biome, hills_biome>;
 
 [[nodiscard]] auto default_biomes() -> std::vector<terrain_biome>;
 
-[[nodiscard]] inline auto biome_name(const terrain_biome& biome) -> std::string_view {
+[[nodiscard]] inline auto biome_name(
+    const terrain_biome& biome
+) -> std::string_view {
     return std::visit([](const auto& b) -> std::string_view { return b.name; }, biome);
 }
 
-[[nodiscard]] inline auto climate_of(const terrain_biome& biome) -> const biome_climate& {
+[[nodiscard]] inline auto climate_of(
+    const terrain_biome& biome
+) -> const biome_climate& {
     return std::visit([](const auto& b) -> const biome_climate& { return b.climate; }, biome);
 }
 
-[[nodiscard]] inline auto height_of(const terrain_biome& biome, const biome_point& at) -> float64 {
+[[nodiscard]] inline auto height_of(
+    const terrain_biome& biome, const biome_point& at
+) -> float64 {
     return std::visit([&at](const auto& b) -> float64 { return b.height_at(at); }, biome);
 }
 
-[[nodiscard]] inline auto paint_of(const terrain_biome& biome, const column_facts& column)
-    -> column_paint {
-    return std::visit([&column](const auto& b) -> column_paint { return b.paint_at(column); }, biome);
+[[nodiscard]] inline auto paint_of(
+    const terrain_biome& biome, const column_facts& column
+) -> column_paint {
+    return std::visit(
+        [&column](const auto& b) -> column_paint { return b.paint_at(column); }, biome
+    );
 }
 
-[[nodiscard]] inline auto woods_of(const terrain_biome& biome) -> const forest& {
+[[nodiscard]] inline auto woods_of(
+    const terrain_biome& biome
+) -> const forest& {
     return std::visit([](const auto& b) -> const forest& { return b.woods; }, biome);
 }
 
 template <class Visit>
-auto visit_biome_fields(terrain_biome& biome, Visit&& visit) -> void {
+auto visit_biome_fields(
+    terrain_biome& biome, Visit&& visit
+) -> void {
     std::visit([&](auto& b) { std::remove_cvref_t<decltype(b)>::visit_fields(b, visit); }, biome);
 }
 
 template <class Visit>
-auto visit_biome_fields(const terrain_biome& biome, Visit&& visit) -> void {
-    std::visit([&](const auto& b) { std::remove_cvref_t<decltype(b)>::visit_fields(b, visit); }, biome);
+auto visit_biome_fields(
+    const terrain_biome& biome, Visit&& visit
+) -> void {
+    std::visit(
+        [&](const auto& b) { std::remove_cvref_t<decltype(b)>::visit_fields(b, visit); }, biome
+    );
 }
 
 auto lend_tones(const terrain_biome& biome, column_facts& column) -> void;

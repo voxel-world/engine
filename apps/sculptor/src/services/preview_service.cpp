@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -35,7 +34,7 @@ namespace {
 }  // namespace
 
 preview_service::preview_service(
-    engine_type& eng, app_state& state, asset::model_library& library
+    engine_type& eng, app_state& state, vw::content::model_library& library
 )
     : engine_(&eng), state_(&state), library_(&library) {}
 
@@ -105,7 +104,7 @@ auto preview_service::show(
         socket_state::socket_preview_key(std::string{node}, std::string{socket});
     state_->sockets.erase_preview(key, world);
 
-    asset::vox_parser_plain parser;
+    vw::content::vox_parser_plain parser;
     ecs::vox_deserializer deserializer{world, parser, *library_};
 
     const ecs::vox_deserializer::options opts{

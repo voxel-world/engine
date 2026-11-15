@@ -2,8 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::ecs {
 
@@ -137,12 +136,12 @@ auto perlin_terrain_generator::slope_between(
 }
 
 perlin_terrain_generator::perlin_terrain_generator(
-    vw::asset::model_identity_pool& identity_pool, vw::asset::page_pool& pool
+    vw::content::model_identity_pool& identity_pool, vw::content::page_pool& pool
 )
     : perlin_terrain_generator(identity_pool, pool, params{}) {}
 
 perlin_terrain_generator::perlin_terrain_generator(
-    vw::asset::model_identity_pool& identity_pool, vw::asset::page_pool& pool, params p
+    vw::content::model_identity_pool& identity_pool, vw::content::page_pool& pool, params p
 )
     : identity_pool_(&identity_pool)
     , page_pool_(&pool)
@@ -243,7 +242,7 @@ auto perlin_terrain_generator::cave_openness_at(
 }
 
 auto perlin_terrain_generator::carve_caves_(
-    asset::model_edit_access& writer,
+    ::vw::content::model_edit_access& writer,
     terrain_context& ctx,
     int32 chunk_y,
     const column_profile& profile
@@ -722,17 +721,17 @@ auto perlin_terrain_generator::cover_of_(
     const terrain_context&,
     int32 chunk_y,
     const column_profile& profile,
-    asset::content_read_view voxels,
+    ::vw::content::content_read_view voxels,
     const plant_footing& footing
-) const -> asset::cover_layer {
+) const -> ::vw::content::cover_layer {
     constexpr int32 s = 64;
 
     if (profile.voxels_per_cell != 1) {
-        return asset::cover_layer{};
+        return ::vw::content::cover_layer{};
     }
 
     const int32 base_y = chunk_y * s;
-    std::vector<asset::cover_layer::entry> entries;
+    std::vector<::vw::content::cover_layer::entry> entries;
 
     for (int32 x = 0; x < s; ++x) {
         for (int32 z = 0; z < s; ++z) {
@@ -755,7 +754,7 @@ auto perlin_terrain_generator::cover_of_(
         }
     }
 
-    return asset::cover_layer{entries};
+    return ::vw::content::cover_layer{entries};
 }
 
 auto perlin_terrain_generator::generate_chunk(
@@ -769,7 +768,7 @@ auto perlin_terrain_generator::generate_chunk(
 
     const int32 voxels_per_cell = profile.voxels_per_cell;
 
-    auto mdl = asset::create_model_resource(
+    auto mdl = ::vw::content::create_model_resource(
         *identity_pool_,
         *page_pool_,
         vec3i{s, s, s},
@@ -850,7 +849,7 @@ auto perlin_terrain_generator::generate_chunk(
     auto cover                = cover_of_(ctx, chunk_y, profile, mdl.read(), footing);
     ctx.create_chunk(chunk_y) = {
         vec3i{ctx.cx, chunk_y, ctx.cz},
-        std::make_shared<vw::asset::chunk_volume>(std::move(mdl), std::move(cover))
+        std::make_shared<vw::content::chunk_volume>(std::move(mdl), std::move(cover))
     };
 }
 

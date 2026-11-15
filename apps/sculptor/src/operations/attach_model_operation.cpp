@@ -3,16 +3,18 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
 
 attach_model_operation::attach_model_operation(
-    engine_type& engine, app_state& state, asset::model_library& library, attach_model_params params
+    engine_type& engine,
+    app_state& state,
+    vw::content::model_library& library,
+    attach_model_params params
 )
     : engine_(&engine), state_(&state), library_(&library), params_(std::move(params)) {}
 

@@ -2,19 +2,21 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.physics;
 
 namespace vw::game {
 namespace {
 
-auto reversed(const quat& q) -> quat {
+auto reversed(
+    const quat& q
+) -> quat {
     return {-q.x, -q.y, -q.z, q.w};
 }
 
-auto facing_along(const vec3f& direction) -> quat {
+auto facing_along(
+    const vec3f& direction
+) -> quat {
     const vec3f ahead{0.0f, 0.0f, 1.0f};
     const float32 length = math::length(direction);
     if (length <= math::epsilon) {
@@ -29,7 +31,9 @@ auto facing_along(const vec3f& direction) -> quat {
     return math::normalize(quat{axis.x, axis.y, axis.z, 1.0f + cosine});
 }
 
-auto tip_reach(const ecs::model_component& shape) -> float32 {
+auto tip_reach(
+    const ecs::model_component& shape
+) -> float32 {
     const auto model = shape.read();
     if (!model.valid()) {
         return 0.0f;
@@ -98,20 +102,26 @@ auto projectile_system::first_hit_(
         ground.emplace(*grid);
     }
     const physics::voxel_field* voxels = ground ? &*ground : nullptr;
-    const physics::body_filter counts  = [&](physics::body_id body) { return counts_(body, ignored_owner); };
+    const physics::body_filter counts  = [&](physics::body_id body) {
+        return counts_(body, ignored_owner);
+    };
     const auto struck = static_cast<physics::layer_mask>(
-        world_->resource<game_layers>().limb | ecs::spatial_layer::prop | ecs::spatial_layer::fixture
+        world_->resource<game_layers>().limb | ecs::spatial_layer::prop |
+        ecs::spatial_layer::fixture
     );
 
-    std::optional<physics::query_hit> nearest = physics.space().cast_ray(voxels, from, to, struck, counts);
+    std::optional<physics::query_hit> nearest =
+        physics.space().cast_ray(voxels, from, to, struck, counts);
     float32 along = nearest ? nearest->share * length : length;
     if (head != nullptr) {
-        auto swept = physics.space().sweep(voxels, head->box, direction * head->travel, struck, counts);
+        auto swept =
+            physics.space().sweep(voxels, head->box, direction * head->travel, struck, counts);
         if (swept && swept->is_voxel() && !voxels->solid_at(swept->cell)) {
             swept.reset();
         }
         if (swept) {
-            const float32 reach = math::clamp(math::dot(swept->point - from, direction), 0.0f, length);
+            const float32 reach =
+                math::clamp(math::dot(swept->point - from, direction), 0.0f, length);
             if (!nearest || reach < along) {
                 nearest = swept;
                 along   = reach;
@@ -130,11 +140,12 @@ auto projectile_system::first_hit_(
         .cell       = nearest->cell,
     };
     if (!nearest->is_voxel()) {
-        const ecs::entity ent = ecs::physics_system::owner_entity(physics.space().owner_of(nearest->body));
-        const auto* box       = world_->try_get<hurtbox_component>(ent);
-        found.target          = box != nullptr ? box->get_owner() : root_of_(ent);
-        found.part            = ent;
-        found.zone            = box != nullptr ? box->get_zone() : body_zone::none;
+        const ecs::entity ent =
+            ecs::physics_system::owner_entity(physics.space().owner_of(nearest->body));
+        const auto* box = world_->try_get<hurtbox_component>(ent);
+        found.target    = box != nullptr ? box->get_owner() : root_of_(ent);
+        found.part      = ent;
+        found.zone      = box != nullptr ? box->get_zone() : body_zone::none;
     }
     return found;
 }
@@ -143,15 +154,17 @@ auto projectile_system::launch(
     const projectile_launch& shot
 ) -> ecs::entity {
     if (shot.model.managed() &&
-        (!shot.model.valid() || shot.model.reference().kind == asset::model_kind::dynamic_instance)) {
+        (!shot.model.valid() ||
+         shot.model.reference().kind == ::vw::content::model_kind::dynamic_instance)) {
         return ecs::invalid_entity;
     }
-    const auto ent = world_->create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .with<ecs::model_component>()
-        .get_entity();
+    const auto ent =
+        world_->create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .with<ecs::model_component>()
+            .get_entity();
 
     if (!world_->system<ecs::model_system>().bind(ent, shot.model)) {
         world_->destroy(ent);
@@ -208,13 +221,15 @@ auto projectile_system::fly_(
     }
     auto hit = first_hit_(from, to + heading * tip, shot.owner, head ? &*head : nullptr);
     if (hit) {
-        hit->projectile = ent;
-        hit->velocity   = shot.velocity;
-        hit->multiplier = shot.weight.multiplier;
-        hit->power      = shot.weight.power;
+        hit->projectile   = ent;
+        hit->velocity     = shot.velocity;
+        hit->multiplier   = shot.weight.multiplier;
+        hit->power        = shot.weight.power;
         hit->root_seconds = shot.weight.root_seconds;
         hit->stun_seconds = shot.weight.stun_seconds;
-        world_->edit<ecs::transform_component>(ent).set_position(hit->point - heading * (tip - tuning_.sink_units));
+        world_->edit<ecs::transform_component>(ent).set_position(
+            hit->point - heading * (tip - tuning_.sink_units)
+        );
         world_->edit<ecs::transform_component>(ent).set_rotation(facing_along(heading));
         stick_(ent, shot, *hit);
         return;
@@ -238,7 +253,7 @@ auto projectile_system::stick_(
 
     const float32 keep = hit.target.is_valid() ? shot.keep_in_body : shot.keep_in_ground;
     auto& dice         = world_->system<dice_system>().dice_for(dice_stream::projectile);
-    shot.kept         = shot.leaves && keep > 0.0f && dice.chance(keep);
+    shot.kept          = shot.leaves && keep > 0.0f && dice.chance(keep);
     if (!shot.kept) {
         break_(ent, hit.velocity);
         return;
@@ -256,14 +271,15 @@ auto projectile_system::stick_(
     }
 
     const bool by_part = hit.part.is_valid() && world_->has<ecs::transform_component>(hit.part);
-    shot.carried_by   = by_part ? hit.part : hit.target;
+    shot.carried_by    = by_part ? hit.part : hit.target;
 
-    const auto& own     = world_->get<ecs::transform_component>(ent);
-    const mat4f back    =
-        math::inverse_matrix(ecs::world_matrix_of(*world_, shot.carried_by)).value_or(math::identity_matrix());
-    const vec3f ahead   = turned(own.get_rotation(), {0.0f, 0.0f, 1.0f});
-    shot.held_at       = back * own.get_position();
-    shot.held_heading  = (back * (own.get_position() + ahead)) - shot.held_at;
+    const auto& own = world_->get<ecs::transform_component>(ent);
+    const mat4f back =
+        math::inverse_matrix(ecs::world_matrix_of(*world_, shot.carried_by))
+            .value_or(math::identity_matrix());
+    const vec3f ahead = turned(own.get_rotation(), {0.0f, 0.0f, 1.0f});
+    shot.held_at      = back * own.get_position();
+    shot.held_heading = (back * (own.get_position() + ahead)) - shot.held_at;
 
     stuck_.push_back(ent);
     while (stuck_.size() > tuning_.stuck_limit) {
@@ -288,10 +304,11 @@ auto projectile_system::hold_(
         return;
     }
 
-    const bool held = world_->registry().alive(shot.stuck_in) &&
-        world_->registry().alive(shot.carried_by);
-    const auto* carrier = held ? world_->try_get<ecs::transform_component>(shot.carried_by) : nullptr;
-    const auto* body    = held ? world_->try_get<body_status_component>(shot.stuck_in) : nullptr;
+    const bool held =
+        world_->registry().alive(shot.stuck_in) && world_->registry().alive(shot.carried_by);
+    const auto* carrier =
+        held ? world_->try_get<ecs::transform_component>(shot.carried_by) : nullptr;
+    const auto* body = held ? world_->try_get<body_status_component>(shot.stuck_in) : nullptr;
     if (carrier == nullptr || (body != nullptr && body->dead)) {
         let_go_(ent, shot);
         return;
@@ -300,7 +317,9 @@ auto projectile_system::hold_(
     const mat4f& placing = ecs::world_matrix_of(*world_, shot.carried_by);
     const vec3f at       = placing * shot.held_at;
     world_->edit<ecs::transform_component>(ent).set_position(at);
-    world_->edit<ecs::transform_component>(ent).set_rotation(facing_along((placing * (shot.held_at + shot.held_heading)) - at));
+    world_->edit<ecs::transform_component>(ent).set_rotation(
+        facing_along((placing * (shot.held_at + shot.held_heading)) - at)
+    );
 }
 
 auto projectile_system::drop_(
@@ -333,7 +352,7 @@ auto projectile_system::break_(
             .model     = shown.resource.snapshot(),
             .placement = world_->get<ecs::world_transform_component>(ent).local *
                 math::translation_matrix(-shown.get_pivot()),
-            .velocity  = velocity,
+            .velocity = velocity,
         };
         world_->post_tick_event(std::move(gone));
     }
@@ -345,16 +364,18 @@ auto projectile_system::update(
 ) -> void {
     flying_count_ = 0;
 
-    world_->registry().for_each<projectile_component>([&](ecs::entity ent, projectile_component& shot) {
-        if (std::ranges::contains(dropped_, ent)) {
-            return;
+    world_->registry().for_each<projectile_component>(
+        [&](ecs::entity ent, projectile_component& shot) {
+            if (std::ranges::contains(dropped_, ent)) {
+                return;
+            }
+            if (shot.stuck) {
+                hold_(ent, shot, delta_time);
+            } else {
+                fly_(ent, shot, delta_time);
+            }
         }
-        if (shot.stuck) {
-            hold_(ent, shot, delta_time);
-        } else {
-            fly_(ent, shot, delta_time);
-        }
-    });
+    );
 
     for (const ecs::entity ent : dropped_) {
         if (world_->registry().alive(ent)) {

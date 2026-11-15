@@ -3,8 +3,9 @@ export module vw.world:components.physics;
 import std;
 
 import vw.core;
-import vw.ecs;
-import vw.physics;
+import vw.world.content;
+import :ecs;
+import :physics;
 import :spatial;
 
 export namespace vw::ecs {
@@ -21,8 +22,8 @@ class transform_system;
 class world_grid_system;
 
 struct rigid_body_component final {
-    float32 mass          = 1.0F;
-    bool shoving          = true;
+    float32 mass = 1.0F;
+    bool shoving = true;
     vec3f velocity{0.0F, 0.0F, 0.0F};
     vec3f impulse{0.0F, 0.0F, 0.0F};
     float32 gravity_scale = 1.0F;
@@ -75,7 +76,7 @@ inline auto wish_planar(
 ) -> void {
     intent.wish_velocity.x = planar.x;
     intent.wish_velocity.z = planar.z;
-    intent.wish_axes       = static_cast<axis_flags>(axis_flag::xz | (intent.wish_axes & axis_flag::y));
+    intent.wish_axes = static_cast<axis_flags>(axis_flag::xz | (intent.wish_axes & axis_flag::y));
 }
 
 inline auto launch(

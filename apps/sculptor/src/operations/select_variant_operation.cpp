@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -14,7 +13,7 @@ namespace vw::sculptor {
 select_variant_operation::select_variant_operation(
     engine_type& eng,
     app_state& st,
-    asset::model_library& library,
+    vw::content::model_library& library,
     const select_variant_params& params
 )
     : engine_(&eng), state_(&st), library_(&library), params_(params) {}

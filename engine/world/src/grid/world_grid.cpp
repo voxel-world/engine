@@ -2,8 +2,8 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.physics;
+import vw.world.content;
+import :physics;
 
 namespace vw::ecs {
 
@@ -194,18 +194,18 @@ auto world_grid::set_cover_(
 
 auto world_grid::export_cover_payload(
     vec3i support_chunk
-) const -> asset::cover_layer {
-    std::vector<asset::cover_layer::entry> entries;
+) const -> ::vw::content::cover_layer {
+    std::vector<::vw::content::cover_layer::entry> entries;
     const auto view = read_cover(support_chunk);
     entries.reserve(view.size());
     view.for_each([&](const cover_entry& entry) {
         entries.push_back({.support = entry.support, .form = entry.form});
     });
-    return asset::cover_layer{entries};
+    return ::vw::content::cover_layer{entries};
 }
 
 auto world_grid::stage_cover_payload_(
-    vec3i source_chunk, const asset::cover_layer& payload
+    vec3i source_chunk, const ::vw::content::cover_layer& payload
 ) -> void {
     if (payload.empty()) {
         return;
@@ -250,7 +250,7 @@ auto world_grid::clear_pending_cover_(
 }
 
 auto world_grid::import_cover_payload_(
-    vec3i source_chunk, const asset::cover_layer& payload
+    vec3i source_chunk, const ::vw::content::cover_layer& payload
 ) -> void {
     cover_import_scratch_.clear();
     const auto existing = read_cover(source_chunk);
@@ -259,7 +259,7 @@ auto world_grid::import_cover_payload_(
     const auto initial = cover_import_scratch_.size();
     const world_read_context context{*this};
     const auto* ground = find_chunk(source_chunk);
-    payload.for_each([&](const asset::cover_layer::entry& entry) {
+    payload.for_each([&](const ::vw::content::cover_layer::entry& entry) {
         const auto reject = [&](cover_import_reason reason) {
             cover_import_reports_.push_back(
                 {.source_chunk = source_chunk,
@@ -479,7 +479,7 @@ auto world_grid::drawn_chunk_count() const -> uint32 {
 }
 
 auto world_grid::place_chunk(
-    vec3i chunk_coord, std::shared_ptr<asset::chunk_volume> volume
+    vec3i chunk_coord, std::shared_ptr<::vw::content::chunk_volume> volume
 ) -> chunk* {
     chunk* placed = chunks_.find(chunk_coord);
     if (placed == nullptr) {

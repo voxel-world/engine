@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -17,29 +16,33 @@ constexpr std::string_view identity_transform = "0 0 0\t0 0 0\t1 1 1";
 struct structure_fixture final {
     world w;
     voxel_registry voxel_types;
-    asset::vox_parser_plain parser;
-    asset::model_library library{w.resource<asset::model_registry>(), voxel_types, "."};
+    vw::content::vox_parser_plain parser;
+    vw::content::model_library library{w.resource<vw::content::model_registry>(), voxel_types, "."};
 
-    [[nodiscard]] auto instantiate(const asset::vox_prefab_data& prefab)
-        -> vox_deserializer::result {
+    [[nodiscard]] auto instantiate(
+        const vw::content::vox_prefab_data& prefab
+    ) -> vox_deserializer::result {
         vox_deserializer deserializer{w, parser, library};
         auto res = deserializer.instantiate(prefab, {});
         w.step();
         return res;
     }
 
-    [[nodiscard]] auto extract(const vox_deserializer::result& res) -> asset::vox_prefab_data {
-        asset::vox_writer_plain writer;
+    [[nodiscard]] auto extract(
+        const vox_deserializer::result& res
+    ) -> vw::content::vox_prefab_data {
+        vw::content::vox_writer_plain writer;
         vox_serializer serializer{
-            w, writer, res.name_to_entity.at(res.root_name),
-            {.entity_names = res.entity_to_name}
+            w, writer, res.name_to_entity.at(res.root_name), {.entity_names = res.entity_to_name}
         };
         return serializer.extract();
     }
 };
 
-auto make_node(std::string name, std::string parent) -> asset::vox_entity_data {
-    asset::vox_entity_data data;
+auto make_node(
+    std::string name, std::string parent
+) -> vw::content::vox_entity_data {
+    vw::content::vox_entity_data data;
     data.name        = std::move(name);
     data.parent_name = std::move(parent);
     data.add("transform", std::string{identity_transform});
@@ -48,10 +51,12 @@ auto make_node(std::string name, std::string parent) -> asset::vox_entity_data {
 
 }  // namespace
 
-TEST_CASE("structure metadata survives a round trip", "[structure]") {
+TEST_CASE(
+    "structure metadata survives a round trip", "[structure]"
+) {
     structure_fixture fx;
 
-    asset::vox_prefab_data prefab;
+    vw::content::vox_prefab_data prefab;
     prefab.root_name = "root";
 
     auto root = make_node("root", "");
@@ -84,10 +89,12 @@ TEST_CASE("structure metadata survives a round trip", "[structure]") {
     REQUIRE(tag->prop("size") == "M");
 }
 
-TEST_CASE("an unset structure field is not written", "[structure]") {
+TEST_CASE(
+    "an unset structure field is not written", "[structure]"
+) {
     structure_fixture fx;
 
-    asset::vox_prefab_data prefab;
+    vw::content::vox_prefab_data prefab;
     prefab.root_name = "root";
 
     auto root = make_node("root", "");
@@ -105,10 +112,12 @@ TEST_CASE("an unset structure field is not written", "[structure]") {
     REQUIRE(tag->prop("race").empty());
 }
 
-TEST_CASE("furniture and connection points are ordinary nodes", "[structure]") {
+TEST_CASE(
+    "furniture and connection points are ordinary nodes", "[structure]"
+) {
     structure_fixture fx;
 
-    asset::vox_prefab_data prefab;
+    vw::content::vox_prefab_data prefab;
     prefab.root_name = "root";
     prefab.entities.push_back(make_node("root", ""));
 
@@ -134,9 +143,9 @@ TEST_CASE("furniture and connection points are ordinary nodes", "[structure]") {
     const auto written = fx.extract(res);
     REQUIRE(written.entities.size() == 3);
 
-    const auto* table_tag = std::ranges::find(
-                                written.entities, "table_spot", &asset::vox_entity_data::name
-                            )->find("furniture");
+    const auto* table_tag =
+        std::ranges::find(written.entities, "table_spot", &vw::content::vox_entity_data::name)
+            ->find("furniture");
     REQUIRE(table_tag != nullptr);
     REQUIRE(table_tag->value == "table");
 }

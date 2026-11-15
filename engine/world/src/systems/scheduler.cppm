@@ -3,7 +3,8 @@ export module vw.world:systems.scheduler;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 
 namespace vw::ecs::detail {
 
@@ -29,15 +30,30 @@ using component_hook_table = std::vector<std::vector<component_hook>>;
 
 export namespace vw::ecs {
 
-enum class tick_stage : uint8 { intent, simulate, post_physics, pose, react, stream, shown };
-
-inline constexpr std::size_t tick_stage_count = 7;
-
-inline constexpr std::array<tick_stage, 5> tick_stages{
-    tick_stage::intent, tick_stage::simulate, tick_stage::post_physics, tick_stage::pose, tick_stage::react,
+enum class tick_stage : uint8 {
+    intent,
+    simulate,
+    post_physics,
+    pose,
+    react,
+    prepare,
+    stream,
+    shown
 };
 
-inline constexpr std::array<tick_stage, 2> frame_stages{tick_stage::stream, tick_stage::shown};
+inline constexpr std::size_t tick_stage_count = 8;
+
+inline constexpr std::array<tick_stage, 5> tick_stages{
+    tick_stage::intent,
+    tick_stage::simulate,
+    tick_stage::post_physics,
+    tick_stage::pose,
+    tick_stage::react,
+};
+
+inline constexpr std::array<tick_stage, 3> frame_stages{
+    tick_stage::prepare, tick_stage::stream, tick_stage::shown
+};
 
 template <typename... Cs>
 struct component_list final {};
@@ -77,7 +93,13 @@ public:
     system_scheduler(system_scheduler&&)                         = delete;
     auto operator=(system_scheduler&&) -> system_scheduler&      = delete;
 
-    auto add(uint32 system_id, tick_stage stage, const detail::system_slot& slot) -> void;
+    auto validate_before(uint32 system_id, tick_stage stage) const -> void;
+    auto add(
+        uint32 system_id,
+        tick_stage stage,
+        const detail::system_slot& slot,
+        std::optional<uint32> before = std::nullopt
+    ) -> void;
     auto run(tick_stage stage, float32 seconds) -> void;
     auto open_frame() -> void;
     auto shutdown_all() noexcept -> void;
@@ -96,6 +118,8 @@ public:
     [[nodiscard]] auto actor_name(uint32 actor) const -> std::string_view;
 
 private:
+    [[nodiscard]] auto anchor_slot_(uint32 system_id, tick_stage stage) const -> uint32;
+
     registry* registry_;
     std::vector<detail::system_slot> slots_;
     std::vector<tick_stage> slot_stages_;

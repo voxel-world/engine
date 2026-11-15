@@ -3,9 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {

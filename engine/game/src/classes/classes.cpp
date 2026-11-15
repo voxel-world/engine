@@ -11,20 +11,32 @@ constexpr std::array<std::string_view, 3> resource_names{"none", "rage", "energy
 constexpr std::array<std::string_view, 3> arms_names{"unarmed", "melee", "bow"};
 constexpr std::array<std::string_view, 2> dodge_names{"roll", "dash"};
 constexpr std::array<std::string_view, 3> poise_names{"none", "steady", "unbreakable"};
-constexpr std::array<std::string_view, attribute_kind_count> attribute_names{"none", "strength", "agility"};
+constexpr std::array<std::string_view, attribute_kind_count> attribute_names{
+    "none", "strength", "agility"
+};
 constexpr std::array<std::string_view, 2> behavior_names{"melee", "ranged"};
 constexpr std::array<std::string_view, 8> cue_names{
-    "fighting",        "target_within", "crowd_near",  "crowd_ahead",
-    "target_guarding", "enemy_close",   "blow_coming", "heavy_coming",
+    "fighting",
+    "target_within",
+    "crowd_near",
+    "crowd_ahead",
+    "target_guarding",
+    "enemy_close",
+    "blow_coming",
+    "heavy_coming",
 };
 
 using outcome = std::expected<void, std::string>;
 
-auto failure(const json::cursor& at, std::string_view message) -> std::unexpected<std::string> {
+auto failure(
+    const json::cursor& at, std::string_view message
+) -> std::unexpected<std::string> {
     return std::unexpected{std::format("{}: {}", at.path(), message)};
 }
 
-auto known_only(const json::cursor& from, std::span<const std::string_view> known, std::string_view owner) -> outcome {
+auto known_only(
+    const json::cursor& from, std::span<const std::string_view> known, std::string_view owner
+) -> outcome {
     const auto fields = from.fields();
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
@@ -38,7 +50,9 @@ auto known_only(const json::cursor& from, std::span<const std::string_view> know
 }
 
 template <typename Kind, typename Names>
-auto read_name(const json::cursor& at, const Names& names, Kind& into) -> outcome {
+auto read_name(
+    const json::cursor& at, const Names& names, Kind& into
+) -> outcome {
     if (!at.exists()) {
         return {};
     }
@@ -54,7 +68,9 @@ auto read_name(const json::cursor& at, const Names& names, Kind& into) -> outcom
     return {};
 }
 
-auto read_number(const json::cursor& at, float32 lowest, float32& into) -> outcome {
+auto read_number(
+    const json::cursor& at, float32 lowest, float32& into
+) -> outcome {
     if (!at.exists()) {
         return {};
     }
@@ -69,7 +85,9 @@ auto read_number(const json::cursor& at, float32 lowest, float32& into) -> outco
     return {};
 }
 
-auto read_count(const json::cursor& at, uint32& into) -> outcome {
+auto read_count(
+    const json::cursor& at, uint32& into
+) -> outcome {
     if (!at.exists()) {
         return {};
     }
@@ -81,7 +99,9 @@ auto read_count(const json::cursor& at, uint32& into) -> outcome {
     return {};
 }
 
-auto read_flag(const json::cursor& at, bool& into) -> outcome {
+auto read_flag(
+    const json::cursor& at, bool& into
+) -> outcome {
     if (!at.exists()) {
         return {};
     }
@@ -94,7 +114,9 @@ auto read_flag(const json::cursor& at, bool& into) -> outcome {
 }
 
 template <typename Add>
-auto each_name(const json::cursor& list, Add&& add) -> outcome {
+auto each_name(
+    const json::cursor& list, Add&& add
+) -> outcome {
     if (!list.exists()) {
         return {};
     }
@@ -114,13 +136,19 @@ auto each_name(const json::cursor& list, Add&& add) -> outcome {
     return {};
 }
 
-auto ability_named(std::string_view name) -> std::optional<ability_id> {
+auto ability_named(
+    std::string_view name
+) -> std::optional<ability_id> {
     const auto found = std::ranges::find(ability_defs, name, &ability_def::name);
     return found != ability_defs.end() ? std::optional{found->id} : std::nullopt;
 }
 
-auto read_ability(const json::cursor& from, class_ability& made) -> outcome {
-    constexpr std::array<std::string_view, 5> known{"id", "effect", "cost", "seconds", "cooldown_seconds"};
+auto read_ability(
+    const json::cursor& from, class_ability& made
+) -> outcome {
+    constexpr std::array<std::string_view, 5> known{
+        "id", "effect", "cost", "seconds", "cooldown_seconds"
+    };
     if (const auto checked = known_only(from, known, "a class ability"); !checked) {
         return checked;
     }
@@ -132,7 +160,7 @@ auto read_ability(const json::cursor& from, class_ability& made) -> outcome {
     if (!ability || ability_def_of(*ability).slot != ability_slot::class_ability) {
         return failure(from["id"], std::format("'{}' is not a class ability", *id));
     }
-    made.id = *ability;
+    made.id           = *ability;
     const auto effect = from["effect"].string();
     if (!effect) {
         return std::unexpected{json::describe(effect.error())};
@@ -151,9 +179,18 @@ auto read_ability(const json::cursor& from, class_ability& made) -> outcome {
     return read_number(from["cooldown_seconds"], 0.0f, made.cooldown_seconds);
 }
 
-auto read_skill(const json::cursor& from, brain_skill& made) -> outcome {
+auto read_skill(
+    const json::cursor& from, brain_skill& made
+) -> outcome {
     constexpr std::array<std::string_view, 8> known{
-        "ability", "dodges", "cue", "least_range", "most_range", "crowd", "half_degrees", "instead_of_strike",
+        "ability",
+        "dodges",
+        "cue",
+        "least_range",
+        "most_range",
+        "crowd",
+        "half_degrees",
+        "instead_of_strike",
     };
     if (const auto checked = known_only(from, known, "a skill"); !checked) {
         return checked;
@@ -193,7 +230,9 @@ auto read_skill(const json::cursor& from, brain_skill& made) -> outcome {
     return read_flag(from["instead_of_strike"], made.instead_of_strike);
 }
 
-auto read_brain(const json::cursor& from, brain_profile& made) -> outcome {
+auto read_brain(
+    const json::cursor& from, brain_profile& made
+) -> outcome {
     constexpr std::array<std::string_view, 3> known{"behavior", "charges_heavy", "skills"};
     if (const auto checked = known_only(from, known, "a class brain"); !checked) {
         return checked;
@@ -221,10 +260,23 @@ auto read_brain(const json::cursor& from, brain_profile& made) -> outcome {
     return {};
 }
 
-auto read_class(const json::cursor& from, class_def& made) -> outcome {
+auto read_class(
+    const json::cursor& from, class_def& made
+) -> outcome {
     constexpr std::array<std::string_view, 13> known{
-        "resource",       "arms",           "dodge", "steadiness", "armor",   "health", "attribute",
-        "carry_capacity", "gathers_arrows", "holds", "kit",        "ability", "brain",
+        "resource",
+        "arms",
+        "dodge",
+        "steadiness",
+        "armor",
+        "health",
+        "attribute",
+        "carry_capacity",
+        "gathers_arrows",
+        "holds",
+        "kit",
+        "ability",
+        "brain",
     };
     if (const auto checked = known_only(from, known, "a class"); !checked) {
         return checked;
@@ -249,10 +301,12 @@ auto read_class(const json::cursor& from, class_def& made) -> outcome {
         return read;
     }
     made.health = static_cast<int32>(health);
-    if (const auto read = read_name(from["attribute"], attribute_names, made.gear.attribute); !read) {
+    if (const auto read = read_name(from["attribute"], attribute_names, made.gear.attribute);
+        !read) {
         return read;
     }
-    if (const auto read = read_number(from["carry_capacity"], 0.0f, made.gear.carry_capacity); !read) {
+    if (const auto read = read_number(from["carry_capacity"], 0.0f, made.gear.carry_capacity);
+        !read) {
         return read;
     }
     if (const auto read = read_flag(from["gathers_arrows"], made.gear.gathers_arrows); !read) {

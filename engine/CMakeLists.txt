@@ -15,36 +15,12 @@ target_compile_definitions(vw_core PRIVATE
     VW_ENGINE_VERSION="${VW_ENGINE_VERSION}"
     VW_ENGINE_BUILD_TYPE="${VW_ENGINE_BUILD_TYPE}"
 )
-add_subdirectory(runtime)
-add_subdirectory(input)
-add_subdirectory(asset)
-add_subdirectory(net)
-add_subdirectory(physics)
-add_subdirectory(ecs)
 add_subdirectory(world)
-add_subdirectory(game)
-add_subdirectory(ui)
 
-if(NOT VW_BUILD_GFX)
-    return()
+if(VW_BUILD_GFX)
+    add_subdirectory(gfx)
 endif()
 
-add_subdirectory(platform)
-add_subdirectory(gfx)
-
-add_library(${PROJECT_NAME} INTERFACE)
-
-target_compile_features(${PROJECT_NAME} INTERFACE cxx_std_23)
-
-target_link_libraries(${PROJECT_NAME} INTERFACE
-        vw_core
-        vw_input
-        vw_asset
-        vw_net
-        vw_physics
-        vw_ecs
-        vw_world
-        vw_runtime
-        vw_platform
-        vw_gfx
-)
+if(VW_BUILD_GAME)
+    add_subdirectory(game)
+endif()

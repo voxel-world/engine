@@ -8,7 +8,6 @@ import std;
 
 import vw.core;
 import :frames_in_flight;
-import vw.ecs;
 import vw.world;
 import :camera;
 import :resource;
@@ -23,7 +22,6 @@ using namespace ::vw::ecs;
 }
 
 export namespace vw::gfx {
-
 
 class vulkan_context;
 
@@ -84,7 +82,6 @@ struct cull_occlusion {
 
 class cull_pipeline {
 public:
-
     static constexpr float32 rings_per_doubling = 2.0F;
 
     [[nodiscard]] static auto rings_reaching(float32 farthest, float32 first_width) -> uint32;
@@ -97,9 +94,9 @@ public:
     );
     ~cull_pipeline();
 
-    cull_pipeline(const cull_pipeline&)            = delete;
+    cull_pipeline(const cull_pipeline&)                    = delete;
     auto operator=(const cull_pipeline&) -> cull_pipeline& = delete;
-    cull_pipeline(cull_pipeline&&)                 = delete;
+    cull_pipeline(cull_pipeline&&)                         = delete;
     auto operator=(cull_pipeline&&) -> cull_pipeline&      = delete;
 
     auto update_frustums(
@@ -131,8 +128,8 @@ private:
     vk::DescriptorPool descriptor_pool_ = nullptr;
 
     std::unique_ptr<shader> compute_shader_;
-    vk::Pipeline compute_pipeline_                      = nullptr;
-    vk::PipelineLayout compute_pipeline_layout_         = nullptr;
+    vk::Pipeline compute_pipeline_                         = nullptr;
+    vk::PipelineLayout compute_pipeline_layout_            = nullptr;
     vk::DescriptorSetLayout frustum_descriptor_set_layout_ = nullptr;
     vk::DescriptorSetLayout buffer_descriptor_set_layout_  = nullptr;
 

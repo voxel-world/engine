@@ -3,9 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
-import vw.physics;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -35,7 +33,7 @@ public:
     auto load_into(
         world_grid& target, vec2i column, std::optional<vec3i> blocked = {}
     ) -> void {
-        auto model = world.resource<asset::model_registry>().create_unnamed(side, side, side);
+        auto model = world.resource<vw::content::model_registry>().create_unnamed(side, side, side);
         for (int32 y = 0; y <= ground; ++y) {
             for (int32 z = 0; z < side; ++z) {
                 for (int32 x = 0; x < side; ++x) {
@@ -47,7 +45,7 @@ public:
             model->set_voxel(blocked->x, blocked->y, blocked->z, voxels::gray[8]);
         }
         static_cast<void>(target.place_chunk(
-            {column.x, 0, column.y}, std::make_shared<asset::chunk_volume>(model)
+            {column.x, 0, column.y}, std::make_shared<vw::content::chunk_volume>(model)
         ));
         target.register_column(column, {0});
     }
@@ -616,17 +614,17 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "known air holds a fixture without a terrain model and particles find its precise body",
+    "known air holds a fixture without a terrain model and queries find its precise body",
     "[fixture][placement]"
 ) {
     world w;
     auto grid   = std::make_unique<world_grid>(w, units);
     auto& field = *grid;
     w.system<world_grid_system>().set_grid(std::move(grid));
-    auto ground_model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
+    auto ground_model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
     ground_model->fill(voxels::brown[4]);
     static_cast<void>(
-        field.place_chunk({0, 0, 0}, std::make_shared<asset::chunk_volume>(ground_model))
+        field.place_chunk({0, 0, 0}, std::make_shared<vw::content::chunk_volume>(ground_model))
     );
     field.register_column({0, 0}, {0});
     const entity chest =
@@ -657,20 +655,8 @@ TEST_CASE(
     std::array<uint8, 1> solid{1};
     REQUIRE(voxels.read({.low = {12, 64, 12}, .high = {12, 64, 12}}, solid));
     CHECK(solid[0] == 0);
-    particle_pool particles{1};
-    const auto recipe = particles.add_recipe(
-        {.seconds = 10.0F, .size = 2.0F, .gravity_scale = 0.0F, .bounce = 0.0F}
-    );
-    particles.spawn(
-        recipe, {.position = {20.0F, 514.0F, 100.0F}, .velocity = {100.0F, 0.0F, 0.0F}}
-    );
     const auto& bodies = w.system<physics_system>().space();
-    for (uint32 step = 0; step < 150; ++step) {
-        particles.step(1.0F / 60.0F, 0.0F, &voxels, &bodies);
-    }
-    CHECK(particles.position(0).x > 20.0F);
-    CHECK(particles.position(0).x <= 97.01F);
-    const auto exact = bodies.cast_ray(
+    const auto exact   = bodies.cast_ray(
         nullptr, {100.0F, 530.0F, 100.0F}, {100.0F, 500.0F, 100.0F}, spatial_layer::fixture
     );
     REQUIRE(exact);

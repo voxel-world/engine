@@ -3,8 +3,7 @@ export module vw.gfx:mesh_pool;
 import std;
 
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
+import vw.world.content;
 import vw.world;
 import :meshing;
 import vulkan;
@@ -14,14 +13,14 @@ export namespace vw::gfx {
 class vulkan_context;
 
 struct mesh_generation_task {
-    vw::asset::model_snapshot voxels;
-    std::unique_ptr<const vw::asset::model_boundary> boundary;
+    vw::content::model_snapshot voxels;
+    std::unique_ptr<const vw::content::model_boundary> boundary;
     std::promise<mesh> promise;
     mesh_options opts;
 
     mesh_generation_task(
-        vw::asset::model_snapshot voxels,
-        std::unique_ptr<const vw::asset::model_boundary> boundary,
+        vw::content::model_snapshot voxels,
+        std::unique_ptr<const vw::content::model_boundary> boundary,
         mesh_options opts
     )
         : voxels(std::move(voxels)), boundary(std::move(boundary)), opts(opts) {}
@@ -56,21 +55,21 @@ public:
 
     auto stop_gen_threads() -> void;
     auto wait_for_generation() -> void;
-    [[nodiscard]] auto has(const vw::asset::model_identity& identity, int32 lod_step = 1) const
+    [[nodiscard]] auto has(const vw::content::model_identity& identity, int32 lod_step = 1) const
         -> bool;
     [[nodiscard]] auto is_pending(
-        const vw::asset::model_identity& identity, int32 lod_step = 1
+        const vw::content::model_identity& identity, int32 lod_step = 1
     ) const -> bool;
     [[nodiscard]] auto request_mesh(
-        const vw::asset::model_resource& model_ptr,
-        const std::shared_ptr<vw::asset::chunk_volume>& chunk_ptr,
+        const vw::content::model_resource& model_ptr,
+        const std::shared_ptr<vw::content::chunk_volume>& chunk_ptr,
         mesh_options opts = {}
     ) -> bool;
-    [[nodiscard]] auto get(const vw::asset::model_identity& identity, int32 lod_step = 1) const
+    [[nodiscard]] auto get(const vw::content::model_identity& identity, int32 lod_step = 1) const
         -> const mesh*;
-    auto remove(const vw::asset::model_identity& identity) -> void;
-    auto invalidate_boundary(const vw::asset::model_identity& identity, uint64 revision) -> void;
-    auto evict(const vw::asset::model_identity& identity, int32 lod_step = 1) -> void;
+    auto remove(const vw::content::model_identity& identity) -> void;
+    auto invalidate_boundary(const vw::content::model_identity& identity, uint64 revision) -> void;
+    auto evict(const vw::content::model_identity& identity, int32 lod_step = 1) -> void;
     auto process_completed(uint32 max_meshes) -> void;
     [[nodiscard]] auto get_pending_count() const -> uint32;
     [[nodiscard]] auto get_gen_stats() const -> mesh_gen_stats;
@@ -86,8 +85,8 @@ private:
         uint64 boundary_revision = 0;
         bool has_mesh            = false;
         mesh data;
-        vw::asset::weak_model_resource model_ref;
-        std::weak_ptr<vw::asset::chunk_volume> chunk_ref;
+        vw::content::weak_model_resource model_ref;
+        std::weak_ptr<vw::content::chunk_volume> chunk_ref;
         std::future<mesh> pending;
     };
 

@@ -3,9 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -35,7 +34,7 @@ auto remove_socket_component_operation::execute() -> void {
 }
 
 auto remove_socket_component_operation::undo() -> void {
-    auto& world         = engine_->get_world();
+    auto& world      = engine_->get_world();
     auto& socket_sys = world.system<ecs::socket_system>();
 
     if (!state_->scene.name_to_entity.contains(params_.name)) {

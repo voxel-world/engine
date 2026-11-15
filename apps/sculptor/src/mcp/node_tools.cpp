@@ -3,8 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -148,7 +147,8 @@ constexpr std::string_view rig_schema = R"({
     "required": ["name"],
     "additionalProperties": false
 }})",
-        placement_properties, component_properties
+        placement_properties,
+        component_properties
     );
     return schema;
 }
@@ -183,18 +183,24 @@ constexpr std::string_view rig_schema = R"({
     return schema;
 }
 
-[[nodiscard]] auto degrees_of(const quat& rotation) -> vec3f {
+[[nodiscard]] auto degrees_of(
+    const quat& rotation
+) -> vec3f {
     const vec3f euler = math::quat_to_euler(rotation);
     return vec3f{math::degrees(euler.x), math::degrees(euler.y), math::degrees(euler.z)};
 }
 
-[[nodiscard]] auto rotation_of(const vec3f& degrees) -> quat {
+[[nodiscard]] auto rotation_of(
+    const vec3f& degrees
+) -> quat {
     return math::euler_to_quat(
         vec3f{math::radians(degrees.x), math::radians(degrees.y), math::radians(degrees.z)}
     );
 }
 
-[[nodiscard]] auto name_of(ecs::structure_size size) -> json::value {
+[[nodiscard]] auto name_of(
+    ecs::structure_size size
+) -> json::value {
     switch (size) {
         case ecs::structure_size::small:
             return "S";
@@ -210,7 +216,9 @@ constexpr std::string_view rig_schema = R"({
     return {};
 }
 
-[[nodiscard]] auto structure_size_of(std::string_view text) -> std::optional<ecs::structure_size> {
+[[nodiscard]] auto structure_size_of(
+    std::string_view text
+) -> std::optional<ecs::structure_size> {
     if (text == "S") {
         return ecs::structure_size::small;
     }
@@ -226,7 +234,9 @@ constexpr std::string_view rig_schema = R"({
     return std::nullopt;
 }
 
-[[nodiscard]] auto read_placement(argument_reader& in, transform placement) -> transform {
+[[nodiscard]] auto read_placement(
+    argument_reader& in, transform placement
+) -> transform {
     if (const auto position = in.optional_vec3f("position")) {
         placement.set_position(*position);
     }
@@ -239,7 +249,9 @@ constexpr std::string_view rig_schema = R"({
     return placement;
 }
 
-auto read_volume(argument_reader& in, component_changes& changes) -> void {
+auto read_volume(
+    argument_reader& in, component_changes& changes
+) -> void {
     if (!in.has("volume")) {
         return;
     }
@@ -253,15 +265,16 @@ auto read_volume(argument_reader& in, component_changes& changes) -> void {
 
     changes.volume.value = volume_spec{
         .blank_size = volume.optional_vec3i("size"),
-        .source     = asset::asset_ref{volume.optional_text("ref").value_or(std::string{})},
+        .source     = vw::content::asset_ref{volume.optional_text("ref").value_or(std::string{})},
     };
     if (volume.failed()) {
         in.fail(volume.error());
     }
 }
 
-auto read_anim_target(argument_reader& in, const std::string& node_name, component_changes& changes)
-    -> void {
+auto read_anim_target(
+    argument_reader& in, const std::string& node_name, component_changes& changes
+) -> void {
     if (!in.has("anim_target")) {
         return;
     }
@@ -279,7 +292,9 @@ auto read_anim_target(argument_reader& in, const std::string& node_name, compone
     changes.anim_target.value = in.text("anim_target");
 }
 
-auto read_sockets(argument_reader& in, component_changes& changes) -> void {
+auto read_sockets(
+    argument_reader& in, component_changes& changes
+) -> void {
     if (!in.has("sockets")) {
         return;
     }
@@ -299,12 +314,15 @@ auto read_sockets(argument_reader& in, component_changes& changes) -> void {
         argument_reader socket{element};
         socket.allow({"name", "position", "rotation_degrees", "scale"});
 
-        sockets.push_back(socket_spec{
-            .name     = socket.text("name"),
-            .position = socket.optional_vec3f("position").value_or(vec3f{}),
-            .rotation = rotation_of(socket.optional_vec3f("rotation_degrees").value_or(vec3f{})),
-            .scale    = socket.optional_vec3f("scale").value_or(vec3f{1.0F, 1.0F, 1.0F}),
-        });
+        sockets.push_back(
+            socket_spec{
+                .name     = socket.text("name"),
+                .position = socket.optional_vec3f("position").value_or(vec3f{}),
+                .rotation =
+                    rotation_of(socket.optional_vec3f("rotation_degrees").value_or(vec3f{})),
+                .scale = socket.optional_vec3f("scale").value_or(vec3f{1.0F, 1.0F, 1.0F}),
+            }
+        );
         if (socket.failed()) {
             in.fail(socket.error());
             return;
@@ -344,13 +362,15 @@ auto read_colliders(
             }
             layers |= bit;
         }
-        boxes.push_back(ecs::collider_box{
-            .name     = box.text("name"),
-            .position = box.optional_vec3f("position").value_or(vec3f{}),
-            .rotation = rotation_of(box.optional_vec3f("rotation_degrees").value_or(vec3f{})),
-            .size     = box.optional_vec3f("size").value_or(vec3f{}),
-            .layers   = layers,
-        });
+        boxes.push_back(
+            ecs::collider_box{
+                .name     = box.text("name"),
+                .position = box.optional_vec3f("position").value_or(vec3f{}),
+                .rotation = rotation_of(box.optional_vec3f("rotation_degrees").value_or(vec3f{})),
+                .size     = box.optional_vec3f("size").value_or(vec3f{}),
+                .layers   = layers,
+            }
+        );
         if (box.failed()) {
             in.fail(box.error());
             return;
@@ -359,7 +379,9 @@ auto read_colliders(
     changes.colliders.value = std::move(boxes);
 }
 
-auto read_variant(argument_reader& in, component_changes& changes) -> void {
+auto read_variant(
+    argument_reader& in, component_changes& changes
+) -> void {
     if (!in.has("variant")) {
         return;
     }
@@ -387,7 +409,9 @@ auto read_variant(argument_reader& in, component_changes& changes) -> void {
     changes.variant.value = std::move(wanted);
 }
 
-auto read_structure(argument_reader& in, component_changes& changes) -> void {
+auto read_structure(
+    argument_reader& in, component_changes& changes
+) -> void {
     if (!in.has("structure")) {
         return;
     }
@@ -412,9 +436,13 @@ auto read_structure(argument_reader& in, component_changes& changes) -> void {
     if (const auto size = structure.optional_text("size")) {
         const auto parsed = structure_size_of(*size);
         if (!parsed) {
-            structure.fail(std::format(
-                "{}: expected S, M, L, XL or null, found '{}'", structure.at("size").path(), *size
-            ));
+            structure.fail(
+                std::format(
+                    "{}: expected S, M, L, XL or null, found '{}'",
+                    structure.at("size").path(),
+                    *size
+                )
+            );
         }
         wanted.size = parsed.value_or(ecs::structure_size::unspecified);
     }
@@ -453,10 +481,11 @@ auto read_point(
     return changes;
 }
 
-[[nodiscard]] auto requests_anything(const component_changes& changes) -> bool {
-    return changes.volume.requested || changes.anim_target.requested ||
-        changes.sockets.requested || changes.colliders.requested || changes.variant.requested ||
-        changes.structure.requested ||
+[[nodiscard]] auto requests_anything(
+    const component_changes& changes
+) -> bool {
+    return changes.volume.requested || changes.anim_target.requested || changes.sockets.requested ||
+        changes.colliders.requested || changes.variant.requested || changes.structure.requested ||
         changes.furniture.requested || changes.connection.requested;
 }
 
@@ -471,7 +500,9 @@ auto read_point(
 
 }  // namespace
 
-auto describe_node(const editor_bindings& bindings, std::string_view name) -> json::value {
+auto describe_node(
+    const editor_bindings& bindings, std::string_view name
+) -> json::value {
     const auto& scene = bindings.state->scene;
     const auto found  = scene.name_to_entity.find(std::string{name});
     if (found == scene.name_to_entity.end()) {
@@ -486,7 +517,8 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
     const ecs::entity parent = world.get<ecs::hierarchy_component>(ent).parent;
     const auto parent_name   = scene.entity_to_name.find(parent);
     node.set(
-        "parent", parent_name == scene.entity_to_name.end() ? json::value{} : json::value{parent_name->second}
+        "parent",
+        parent_name == scene.entity_to_name.end() ? json::value{} : json::value{parent_name->second}
     );
 
     const auto& placement = world.get<ecs::transform_component>(ent);
@@ -540,13 +572,15 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
                     layers.emplace_back(table.names()[at]);
                 }
             }
-            boxes.emplace_back(json::object{
-                {"name", box.name},
-                {"position", json_of(box.position)},
-                {"rotation_degrees", json_of(degrees_of(box.rotation))},
-                {"size", json_of(box.size)},
-                {"layers", std::move(layers)},
-            });
+            boxes.emplace_back(
+                json::object{
+                    {"name", box.name},
+                    {"position", json_of(box.position)},
+                    {"rotation_degrees", json_of(degrees_of(box.rotation))},
+                    {"size", json_of(box.size)},
+                    {"layers", std::move(layers)},
+                }
+            );
         }
         node.set("colliders", std::move(boxes));
     }
@@ -563,7 +597,7 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
         };
 
         json::array candidates;
-        for (const asset::asset_ref& candidate : slot.candidates) {
+        for (const vw::content::asset_ref& candidate : slot.candidates) {
             candidates.emplace_back(candidate.str());
         }
 
@@ -609,21 +643,32 @@ auto describe_node(const editor_bindings& bindings, std::string_view name) -> js
     return node;
 }
 
-auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings) -> void {
-    tools.push_back(tool{
-        .name = "node_create",
-        .description =
-            "Add a node to the open prefab, with its placement and any components, as one undo "
-            "step. The first node of an empty prefab is its root and takes no parent; every "
-            "other node names its parent. Returns the node as prefab_get shows it.",
-        .input_schema = create_schema(),
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+auto append_node_tools(
+    std::vector<tool>& tools, const editor_bindings& bindings
+) -> void {
+    tools.push_back(
+        tool{
+            .name = "node_create",
+            .description =
+                "Add a node to the open prefab, with its placement and any components, as one undo "
+                "step. The first node of an empty prefab is its root and takes no parent; every "
+                "other node names its parent. Returns the node as prefab_get shows it.",
+            .input_schema = create_schema(),
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({
-                    "name", "parent", "position", "rotation_degrees", "scale", "volume",
-                    "anim_target", "sockets", "colliders", "variant", "structure", "furniture",
+                    "name",
+                    "parent",
+                    "position",
+                    "rotation_degrees",
+                    "scale",
+                    "volume",
+                    "anim_target",
+                    "sockets",
+                    "colliders",
+                    "variant",
+                    "structure",
+                    "furniture",
                     "connection",
                 });
 
@@ -639,22 +684,24 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 }
 
                 return answer(bindings, bindings.nodes->create(spec), spec.name);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "node_duplicate",
-        .description =
-            "Copy a node with every node under it, as one undo step. Each copy gets a volume of "
-            "its own, not shared with the original, whose file is named after the copy when the "
-            "prefab is saved. A copied animation target takes the name of its new node. With "
-            "'mirror' the copy is the mirror image: build one side of a character and mirror it "
-            "to get the other. Clips are not copied or retargeted.",
-        .input_schema = duplicate_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "node_duplicate",
+            .description =
+                "Copy a node with every node under it, as one undo step. Each copy gets a volume "
+                "of "
+                "its own, not shared with the original, whose file is named after the copy when "
+                "the "
+                "prefab is saved. A copied animation target takes the name of its new node. With "
+                "'mirror' the copy is the mirror image: build one side of a character and mirror "
+                "it "
+                "to get the other. Clips are not copied or retargeted.",
+            .input_schema = duplicate_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"name", "names", "parent", "mirror"});
 
@@ -681,13 +728,15 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
 
                 if (const auto mirror = in.optional_text("mirror")) {
                     if (*mirror == "x") {
-                        spec.mirror = asset::voxel_axis::x;
+                        spec.mirror = vw::content::voxel_axis::x;
                     } else if (*mirror == "y") {
-                        spec.mirror = asset::voxel_axis::y;
+                        spec.mirror = vw::content::voxel_axis::y;
                     } else if (*mirror == "z") {
-                        spec.mirror = asset::voxel_axis::z;
+                        spec.mirror = vw::content::voxel_axis::z;
                     } else {
-                        in.fail(std::format("arguments.mirror: expected x, y or z, found '{}'", *mirror));
+                        in.fail(
+                            std::format("arguments.mirror: expected x, y or z, found '{}'", *mirror)
+                        );
                     }
                 }
                 if (in.failed()) {
@@ -703,26 +752,29 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 for (const auto& [from, to] : spec.names) {
                     made.emplace_back(describe_node(bindings, to));
                 }
-                return tool_success(json::object{
-                    {"copied", spec.name},
-                    {"nodes", std::move(made)},
-                    {"node_count", bindings.state->scene.name_to_entity.size()},
-                });
-            }
-        ),
-    });
+                return tool_success(
+                    json::object{
+                        {"copied", spec.name},
+                        {"nodes", std::move(made)},
+                        {"node_count", bindings.state->scene.name_to_entity.size()},
+                    }
+                );
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "node_rename",
-        .description =
-            "Give a node another name, as one undo step. Only the node is renamed: its animation "
-            "target, the name of its variant slot and its volume file stay as they are. Rename "
-            "the target with node_set_components and anim_target, move the keys of a clip to the "
-            "new target with clip_retarget, rename the volume file with volume_rename.",
-        .input_schema = rename_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "node_rename",
+            .description =
+                "Give a node another name, as one undo step. Only the node is renamed: its "
+                "animation "
+                "target, the name of its variant slot and its volume file stay as they are. Rename "
+                "the target with node_set_components and anim_target, move the keys of a clip to "
+                "the "
+                "new target with clip_retarget, rename the volume file with volume_rename.",
+            .input_schema = rename_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"name", "new_name"});
                 const std::string name     = in.text("name");
@@ -736,19 +788,18 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(renamed.error());
                 }
                 return tool_success(describe_node(bindings, new_name));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "node_delete",
-        .description =
-            "Delete a node together with every node under it, as one undo step. Deleting the "
-            "root empties the prefab. Volume files on disk are left alone.",
-        .input_schema = node_name_only_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "node_delete",
+            .description =
+                "Delete a node together with every node under it, as one undo step. Deleting the "
+                "root empties the prefab. Volume files on disk are left alone.",
+            .input_schema = node_name_only_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"name"});
                 const std::string name = in.text("name");
@@ -760,25 +811,26 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 if (!removed) {
                     return tool_failure(removed.error());
                 }
-                return tool_success(json::object{
-                    {"deleted", name},
-                    {"node_count", bindings.state->scene.name_to_entity.size()},
-                    {"root_node", json_or_null(bindings.state->scene.root_name)},
-                });
-            }
-        ),
-    });
+                return tool_success(
+                    json::object{
+                        {"deleted", name},
+                        {"node_count", bindings.state->scene.name_to_entity.size()},
+                        {"root_node", json_or_null(bindings.state->scene.root_name)},
+                    }
+                );
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "node_move",
-        .description =
-            "Put a node under another parent or at another place among its siblings. The node "
-            "stays where it is in the world: its position, rotation and scale are recomputed "
-            "relative to the new parent. The root cannot be moved.",
-        .input_schema = move_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "node_move",
+            .description =
+                "Put a node under another parent or at another place among its siblings. The node "
+                "stays where it is in the world: its position, rotation and scale are recomputed "
+                "relative to the new parent. The root cannot be moved.",
+            .input_schema = move_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"name", "parent", "index"});
                 const std::string name   = in.text("name");
@@ -789,20 +841,19 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 }
 
                 return answer(bindings, bindings.nodes->reparent(name, parent, index), name);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "node_set_transform",
-        .description =
-            "Set the position, rotation or scale of a node relative to its parent. Fields left "
-            "out keep their value. Clips key absolute transforms, so a node that clips animate "
-            "keeps playing from the keyed values, not from the new one.",
-        .input_schema = transform_schema(),
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "node_set_transform",
+            .description =
+                "Set the position, rotation or scale of a node relative to its parent. Fields left "
+                "out keep their value. Clips key absolute transforms, so a node that clips animate "
+                "keeps playing from the keyed values, not from the new one.",
+            .input_schema = transform_schema(),
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"name", "position", "rotation_degrees", "scale"});
                 const std::string name = in.text("name");
@@ -810,7 +861,9 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(in.error());
                 }
                 if (!in.has("position") && !in.has("rotation_degrees") && !in.has("scale")) {
-                    return tool_failure("give at least one of position, rotation_degrees and scale");
+                    return tool_failure(
+                        "give at least one of position, rotation_degrees and scale"
+                    );
                 }
 
                 const auto at_rest = bindings.nodes->rest_placement(name);
@@ -823,24 +876,30 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 }
 
                 return answer(bindings, bindings.nodes->set_transform(name, placement), name);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "node_set_components",
-        .description =
-            "Add, change or remove components of a node as one undo step. Only the components "
-            "named in the call are touched; a component given as null is removed. Returns the "
-            "node as prefab_get shows it.",
-        .input_schema = components_schema(),
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "node_set_components",
+            .description =
+                "Add, change or remove components of a node as one undo step. Only the components "
+                "named in the call are touched; a component given as null is removed. Returns the "
+                "node as prefab_get shows it.",
+            .input_schema = components_schema(),
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({
-                    "name", "volume", "anim_target", "sockets", "colliders", "variant", "structure",
-                    "furniture", "connection",
+                    "name",
+                    "volume",
+                    "anim_target",
+                    "sockets",
+                    "colliders",
+                    "variant",
+                    "structure",
+                    "furniture",
+                    "connection",
                 });
                 const std::string name          = in.text("name");
                 const component_changes changes = read_components(
@@ -857,19 +916,18 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 }
 
                 return answer(bindings, bindings.nodes->set_components(name, changes), name);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "prefab_set_rig",
-        .description =
-            "Name the rig of the open prefab. A clip or a state machine belongs to the prefab "
-            "only if it carries the same rig name.",
-        .input_schema = rig_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "prefab_set_rig",
+            .description =
+                "Name the rig of the open prefab. A clip or a state machine belongs to the prefab "
+                "only if it carries the same rig name.",
+            .input_schema = rig_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"rig"});
                 const std::string rig = in.text("rig");
@@ -882,9 +940,9 @@ auto append_node_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(named.error());
                 }
                 return tool_success(json::object{{"rig", rig}});
-            }
-        ),
-    });
+            }),
+        }
+    );
 }
 
 }  // namespace vw::sculptor::mcp

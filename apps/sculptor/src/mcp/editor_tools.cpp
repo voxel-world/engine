@@ -3,8 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -172,7 +171,7 @@ constexpr std::string_view no_arguments =
     const std::filesystem::path& dir, std::string_view extension
 ) -> json::value {
     std::vector<std::string> refs;
-    for (const asset::asset_ref& ref : collect_asset_refs(dir, extension)) {
+    for (const vw::content::asset_ref& ref : collect_asset_refs(dir, extension)) {
         refs.push_back(ref.str());
     }
     std::ranges::sort(refs);

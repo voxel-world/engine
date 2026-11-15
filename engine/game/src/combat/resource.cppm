@@ -3,7 +3,6 @@ export module vw.game:combat.resource;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :combat.rules;
 
@@ -27,19 +26,19 @@ enum class ability_slot : uint8 {
 inline constexpr std::size_t ability_slot_count = 4;
 
 struct resource_rules final {
-    float32 rage_max              = 100.0f;
-    float32 rage_per_hit          = 10.0f;
-    float32 rage_per_block        = 10.0f;
-    float32 rage_per_parry        = 20.0f;
-    float32 rage_per_wound        = 10.0f;
-    float32 rage_idle_seconds     = 8.0f;
-    float32 rage_leak_per_second  = 3.0f;
-    float32 energy_max            = 100.0f;
-    float32 energy_per_second     = 4.0f;
-    float32 energy_per_arrow      = 8.0f;
-    float32 energy_per_far_arrow  = 15.0f;
-    float32 energy_far_distance   = 300.0f;
-    float32 energy_stall_seconds  = 2.0f;
+    float32 rage_max             = 100.0f;
+    float32 rage_per_hit         = 10.0f;
+    float32 rage_per_block       = 10.0f;
+    float32 rage_per_parry       = 20.0f;
+    float32 rage_per_wound       = 10.0f;
+    float32 rage_idle_seconds    = 8.0f;
+    float32 rage_leak_per_second = 3.0f;
+    float32 energy_max           = 100.0f;
+    float32 energy_per_second    = 4.0f;
+    float32 energy_per_arrow     = 8.0f;
+    float32 energy_per_far_arrow = 15.0f;
+    float32 energy_far_distance  = 300.0f;
+    float32 energy_stall_seconds = 2.0f;
 };
 
 struct resource_component final {
@@ -59,15 +58,21 @@ struct resource_component final {
 struct cooldown_component final {
     using written_by = resource_system;
 
-    [[nodiscard]] auto get_seconds_left(ability_slot slot) const -> float32 {
+    [[nodiscard]] auto get_seconds_left(
+        ability_slot slot
+    ) const -> float32 {
         return left[std::to_underlying(slot)];
     }
 
-    [[nodiscard]] auto get_seconds_full(ability_slot slot) const -> float32 {
+    [[nodiscard]] auto get_seconds_full(
+        ability_slot slot
+    ) const -> float32 {
         return full[std::to_underlying(slot)];
     }
 
-    [[nodiscard]] auto is_ready(ability_slot slot) const -> bool {
+    [[nodiscard]] auto is_ready(
+        ability_slot slot
+    ) const -> bool {
         return left[std::to_underlying(slot)] <= 0.0f;
     }
 
@@ -88,7 +93,8 @@ public:
     auto give(ecs::entity fighter, float32 amount) -> void;
 
     [[nodiscard]] auto can_pay(ecs::entity fighter, ability_slot slot, float32 cost) const -> bool;
-    auto pay(ecs::entity fighter, ability_slot slot, float32 cost, float32 cooldown_seconds) -> bool;
+    auto pay(ecs::entity fighter, ability_slot slot, float32 cost, float32 cooldown_seconds)
+        -> bool;
 
     [[nodiscard]] auto rules() -> resource_rules& {
         return rules_;

@@ -2,9 +2,8 @@ module vw.gfx;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 
 namespace vw::gfx {
 
@@ -320,11 +319,11 @@ auto camera::update_view_matrix() const -> void {
 }
 
 auto camera::update_projection_matrix() const -> void {
-    projection_matrix_ = is_orthographic()
-        ? math::orthographic_matrix_reversed(
-              orthographic_height_ * aspect_, orthographic_height_, near_, far_
-          )
-        : math::perspective_matrix_reversed(fov_, aspect_, near_, far_);
+    projection_matrix_       = is_orthographic() ?
+              math::orthographic_matrix_reversed(
+            orthographic_height_ * aspect_, orthographic_height_, near_, far_
+        ) :
+              math::perspective_matrix_reversed(fov_, aspect_, near_, far_);
     projection_matrix_dirty_ = false;
 }
 
@@ -345,7 +344,7 @@ auto camera::get_frustum() const -> const vw::spatial::frustum& {
 }
 
 auto camera::update_frustum() const -> void {
-    frustum_       = vw::spatial::frustum::from_view_projection_matrix(get_view_projection_matrix());
+    frustum_ = vw::spatial::frustum::from_view_projection_matrix(get_view_projection_matrix());
     frustum_dirty_ = false;
 }
 

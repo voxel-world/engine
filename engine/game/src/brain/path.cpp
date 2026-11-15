@@ -2,8 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
-import vw.physics;
 import vw.world;
 
 namespace vw::game {
@@ -13,17 +11,20 @@ constexpr int32 straight_cost = 10;
 constexpr int32 diagonal_cost = 14;
 constexpr int32 level_cost    = 4;
 
-auto key_of(const vec3i& cell) -> uint64 {
+auto key_of(
+    const vec3i& cell
+) -> uint64 {
     constexpr uint64 mask = (uint64{1} << 21) - 1;
     constexpr int32 bias  = 1 << 20;
-    return (static_cast<uint64>(cell.x + bias) & mask) | ((static_cast<uint64>(cell.y + bias) & mask) << 21) |
+    return (static_cast<uint64>(cell.x + bias) & mask) |
+        ((static_cast<uint64>(cell.y + bias) & mask) << 21) |
         ((static_cast<uint64>(cell.z + bias) & mask) << 42);
 }
 
 struct ground_reader final {
     const ecs::world_grid* grid;
     std::span<const vec3f> crowd;
-    cell_table<bool>* memo = nullptr;
+    cell_table<bool>* memo               = nullptr;
     mutable const ecs::chunk* near_chunk = nullptr;
     mutable vec3i near_coord{0, 0, 0};
     mutable bool near_known = false;
@@ -34,7 +35,9 @@ struct ground_reader final {
     int32 leap;
 
     ground_reader(
-        const ecs::world_grid& g, const walker_shape& w, std::span<const vec3f> standing,
+        const ecs::world_grid& g,
+        const walker_shape& w,
+        std::span<const vec3f> standing,
         cell_table<bool>* remembered = nullptr
     )
         : grid{&g}
@@ -46,9 +49,11 @@ struct ground_reader final {
         , drop{std::max({static_cast<int32>(std::floor(w.height / unit)), climb, w.drop_voxels})}
         , leap{std::max(w.jump_voxels, climb)} {}
 
-    [[nodiscard]] auto solid(int32 x, int32 y, int32 z) const -> bool {
+    [[nodiscard]] auto solid(
+        int32 x, int32 y, int32 z
+    ) const -> bool {
         constexpr int32 side = ecs::chunk::size;
-        const auto part      = [](int32 at) { return at >= 0 ? at / side : (at - side + 1) / side; };
+        const auto part = [](int32 at) { return at >= 0 ? at / side : (at - side + 1) / side; };
         const vec3i coord{part(x), part(y), part(z)};
         if (!near_known || coord != near_coord) {
             near_chunk = grid->find_chunk(coord);
@@ -60,7 +65,9 @@ struct ground_reader final {
             grid->fixture_at({x, y, z}).is_valid();
     }
 
-    [[nodiscard]] auto crowded(const vec3i& cell) const -> bool {
+    [[nodiscard]] auto crowded(
+        const vec3i& cell
+    ) const -> bool {
         const vec3f at = centre(cell);
         for (const vec3f& body : crowd) {
             if (std::abs(body.x - at.x) < unit * 0.75f && std::abs(body.z - at.z) < unit * 0.75f &&
@@ -71,14 +78,19 @@ struct ground_reader final {
         return false;
     }
 
-    [[nodiscard]] auto centre(const vec3i& cell) const -> vec3f {
+    [[nodiscard]] auto centre(
+        const vec3i& cell
+    ) const -> vec3f {
         return {
-            (static_cast<float32>(cell.x) + 0.5f) * unit, static_cast<float32>(cell.y) * unit,
+            (static_cast<float32>(cell.x) + 0.5f) * unit,
+            static_cast<float32>(cell.y) * unit,
             (static_cast<float32>(cell.z) + 0.5f) * unit,
         };
     }
 
-    [[nodiscard]] auto stands(const vec3i& cell) const -> bool {
+    [[nodiscard]] auto stands(
+        const vec3i& cell
+    ) const -> bool {
         if (memo == nullptr) {
             return measured_stands(cell);
         }
@@ -91,7 +103,9 @@ struct ground_reader final {
         return fits;
     }
 
-    [[nodiscard]] auto measured_stands(const vec3i& cell) const -> bool {
+    [[nodiscard]] auto measured_stands(
+        const vec3i& cell
+    ) const -> bool {
         if (!solid(cell.x, cell.y - 1, cell.z) || solid(cell.x, cell.y, cell.z)) {
             return false;
         }
@@ -99,13 +113,19 @@ struct ground_reader final {
         const float32 leg   = std::min(walker.leg_voxels * unit, walker.height * 0.75f);
         const auto is_solid = [this](int32 x, int32 y, int32 z) { return solid(x, y, z); };
         return physics::body_fits(
-            is_solid, unit,
-            physics::footprint{.x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width},
-            at.y + leg, at.y + walker.height
+            is_solid,
+            unit,
+            physics::footprint{
+                .x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width
+            },
+            at.y + leg,
+            at.y + walker.height
         );
     }
 
-    [[nodiscard]] auto floor_near(const vec3f& point, int32 search) const -> std::optional<vec3i> {
+    [[nodiscard]] auto floor_near(
+        const vec3f& point, int32 search
+    ) const -> std::optional<vec3i> {
         const vec3i base{
             static_cast<int32>(std::floor(point.x / unit)),
             static_cast<int32>(std::floor((point.y + (unit * 0.25f)) / unit)),
@@ -137,21 +157,30 @@ struct ground_reader final {
         return best;
     }
 
-    [[nodiscard]] auto jump(const vec3i& from, int32 dx, int32 dz) const -> std::optional<vec3i> {
+    [[nodiscard]] auto jump(
+        const vec3i& from, int32 dx, int32 dz
+    ) const -> std::optional<vec3i> {
         for (int32 y = from.y + leap; y > from.y + climb; --y) {
             const vec3i cell{from.x + dx, y, from.z + dz};
             if (!stands(cell)) {
                 continue;
             }
             const vec3f at      = centre(from);
-            const auto is_solid = [this](int32 sx, int32 sy, int32 sz) { return solid(sx, sy, sz); };
-            const float32 lift  = static_cast<float32>(cell.y - from.y) * unit;
+            const auto is_solid = [this](int32 sx, int32 sy, int32 sz) {
+                return solid(sx, sy, sz);
+            };
+            const float32 lift = static_cast<float32>(cell.y - from.y) * unit;
             if (physics::body_fits(
-                    is_solid, unit,
+                    is_solid,
+                    unit,
                     physics::footprint{
-                        .x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width
+                        .x      = at.x,
+                        .z      = at.z,
+                        .half_x = walker.half_width,
+                        .half_z = walker.half_width
                     },
-                    at.y + walker.height, at.y + walker.height + lift
+                    at.y + walker.height,
+                    at.y + walker.height + lift
                 )) {
                 return cell;
             }
@@ -159,7 +188,9 @@ struct ground_reader final {
         return std::nullopt;
     }
 
-    [[nodiscard]] auto step(const vec3i& from, int32 dx, int32 dz) const -> std::optional<vec3i> {
+    [[nodiscard]] auto step(
+        const vec3i& from, int32 dx, int32 dz
+    ) const -> std::optional<vec3i> {
         const auto beside = [&](int32 sx, int32 sz) -> std::optional<vec3i> {
             for (int32 y = from.y + climb; y >= from.y - drop; --y) {
                 const vec3i cell{from.x + sx, y, from.z + sz};
@@ -179,11 +210,16 @@ struct ground_reader final {
             const auto is_solid = [this](int32 x, int32 y, int32 z) { return solid(x, y, z); };
             const float32 lift  = static_cast<float32>(there->y - from.y) * unit;
             if (!physics::body_fits(
-                    is_solid, unit,
+                    is_solid,
+                    unit,
                     physics::footprint{
-                        .x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width
+                        .x      = at.x,
+                        .z      = at.z,
+                        .half_x = walker.half_width,
+                        .half_z = walker.half_width
                     },
-                    at.y + walker.height, at.y + walker.height + lift
+                    at.y + walker.height,
+                    at.y + walker.height + lift
                 )) {
                 return std::nullopt;
             }
@@ -192,11 +228,16 @@ struct ground_reader final {
             const vec3f at      = centre(*there);
             const auto is_solid = [this](int32 x, int32 y, int32 z) { return solid(x, y, z); };
             if (!physics::body_fits(
-                    is_solid, unit,
+                    is_solid,
+                    unit,
                     physics::footprint{
-                        .x = at.x, .z = at.z, .half_x = walker.half_width, .half_z = walker.half_width
+                        .x      = at.x,
+                        .z      = at.z,
+                        .half_x = walker.half_width,
+                        .half_z = walker.half_width
                     },
-                    at.y + walker.height, (static_cast<float32>(from.y) * unit) + walker.height
+                    at.y + walker.height,
+                    (static_cast<float32>(from.y) * unit) + walker.height
                 )) {
                 return std::nullopt;
             }
@@ -212,19 +253,25 @@ struct ground_reader final {
     }
 };
 
-auto cell_of(uint64 key) -> vec3i {
+auto cell_of(
+    uint64 key
+) -> vec3i {
     constexpr uint64 mask = (uint64{1} << 21) - 1;
     constexpr int32 bias  = 1 << 20;
     return {
-        static_cast<int32>(key & mask) - bias, static_cast<int32>((key >> 21) & mask) - bias,
+        static_cast<int32>(key & mask) - bias,
+        static_cast<int32>((key >> 21) & mask) - bias,
         static_cast<int32>((key >> 42) & mask) - bias,
     };
 }
 
-auto gap(const vec3i& from, const vec3i& to) -> int32 {
+auto gap(
+    const vec3i& from, const vec3i& to
+) -> int32 {
     const int32 dx = std::abs(to.x - from.x);
     const int32 dz = std::abs(to.z - from.z);
-    return (straight_cost * std::max(dx, dz)) + ((diagonal_cost - straight_cost) * std::min(dx, dz)) +
+    return (straight_cost * std::max(dx, dz)) +
+        ((diagonal_cost - straight_cost) * std::min(dx, dz)) +
         (level_cost * std::abs(to.y - from.y));
 }
 
@@ -269,7 +316,8 @@ auto path_search::walks_straight(
     if (!start || !goal) {
         return false;
     }
-    if (std::max(std::abs(goal->x - start->x), std::abs(goal->z - start->z)) > limits_.straight_cells) {
+    if (std::max(std::abs(goal->x - start->x), std::abs(goal->z - start->z)) >
+        limits_.straight_cells) {
         return false;
     }
 
@@ -298,7 +346,10 @@ auto path_search::walks_straight(
 }
 
 auto path_search::find(
-    const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to,
+    const ecs::world_grid& grid,
+    const walker_shape& walker,
+    const vec3f& from,
+    const vec3f& to,
     std::vector<vec3f>& out
 ) -> path_outcome {
     out.clear();
@@ -321,11 +372,15 @@ auto path_search::begin(
         return false;
     }
     start_ = *start;
-    goal_  = ground.floor_near(to, limits_.floor_search_cells).value_or(vec3i{
-        static_cast<int32>(std::floor(to.x / ground.unit)),
-        static_cast<int32>(std::floor(to.y / ground.unit)),
-        static_cast<int32>(std::floor(to.z / ground.unit)),
-    });
+    goal_ =
+        ground.floor_near(to, limits_.floor_search_cells)
+            .value_or(
+                vec3i{
+                    static_cast<int32>(std::floor(to.x / ground.unit)),
+                    static_cast<int32>(std::floor(to.y / ground.unit)),
+                    static_cast<int32>(std::floor(to.z / ground.unit)),
+                }
+            );
     search_walker_ = walker;
     search_crowd_.assign(crowd_.begin(), crowd_.end());
 
@@ -340,7 +395,9 @@ auto path_search::begin(
 auto path_search::advance(
     const ecs::world_grid& grid, uint32 nodes, std::vector<vec3f>& out
 ) -> std::optional<path_outcome> {
-    const ground_reader ground{grid, search_walker_, search_crowd_, memo_for_(grid, search_walker_)};
+    const ground_reader ground{
+        grid, search_walker_, search_crowd_, memo_for_(grid, search_walker_)
+    };
 
     const uint32 pause = last_expanded_ + nodes;
     bool reached       = false;
@@ -376,7 +433,8 @@ auto path_search::advance(
                 std::abs(next->z - start_.z) > limits_.reach_cells) {
                 return;
             }
-            const int32 cost = now.cost + move_cost + (level_cost * std::abs(next->y - now.cell.y)) +
+            const int32 cost = now.cost + move_cost +
+                (level_cost * std::abs(next->y - now.cell.y)) +
                 (ground.crowded(*next) ? limits_.crowd_cost : 0);
             const uint64 key = key_of(*next);
             if (const visited_cell* found = visited_.find(key);

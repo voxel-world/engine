@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -20,25 +19,27 @@ namespace {
 constexpr float32 label_column = 70.f;
 
 struct axis_button {
-    asset::voxel_axis axis;
+    vw::content::voxel_axis axis;
     const char* label;
 };
 
 constexpr std::array axis_buttons{
-    axis_button{asset::voxel_axis::x, "X"},
-    axis_button{asset::voxel_axis::y, "Y"},
-    axis_button{asset::voxel_axis::z, "Z"},
+    axis_button{vw::content::voxel_axis::x, "X"},
+    axis_button{vw::content::voxel_axis::y, "Y"},
+    axis_button{vw::content::voxel_axis::z, "Z"},
 };
 
-auto pick_axis(const char* row) -> std::optional<asset::voxel_axis> {
-    std::optional<asset::voxel_axis> picked;
+auto pick_axis(
+    const char* row
+) -> std::optional<vw::content::voxel_axis> {
+    std::optional<vw::content::voxel_axis> picked;
 
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(row);
 
     ImGui::PushID(row);
     for (const auto& button : axis_buttons) {
-        if (button.axis == asset::voxel_axis::x) {
+        if (button.axis == vw::content::voxel_axis::x) {
             ImGui::SameLine(label_column);
         } else {
             ImGui::SameLine();
@@ -72,29 +73,28 @@ auto paste_panel::render(
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Size");
     ImGui::SameLine(label_column);
-    ImGui::TextDisabled(
-        "%dx%dx%d voxels", paste.clip.size.x, paste.clip.size.y, paste.clip.size.z
-    );
+    ImGui::TextDisabled("%dx%dx%d voxels", paste.clip.size.x, paste.clip.size.y, paste.clip.size.z);
 
     if (imgui_drag_vec3i("Offset", paste.origin, label_column)) {
         paste.preview_stale = true;
     }
 
-    std::optional<asset::voxel_orientation> turn;
+    std::optional<vw::content::voxel_orientation> turn;
 
     if (const auto axis = pick_axis("Flip")) {
-        turn = asset::mirrored_orientation(*axis);
+        turn = vw::content::mirrored_orientation(*axis);
     }
     if (const auto axis = pick_axis("Rotate +90")) {
-        turn = asset::rotated_orientation(*axis, 1);
+        turn = vw::content::rotated_orientation(*axis, 1);
     }
     if (const auto axis = pick_axis("Rotate -90")) {
-        turn = asset::rotated_orientation(*axis, -1);
+        turn = vw::content::rotated_orientation(*axis, -1);
     }
 
-    bool replaces = paste.mode == asset::paste_mode::replace;
+    bool replaces = paste.mode == vw::content::paste_mode::replace;
     if (ImGui::Checkbox("Air erases the target", &replaces)) {
-        paste.mode = replaces ? asset::paste_mode::replace : asset::paste_mode::keep_air;
+        paste.mode =
+            replaces ? vw::content::paste_mode::replace : vw::content::paste_mode::keep_air;
         paste.preview_stale = true;
     }
 

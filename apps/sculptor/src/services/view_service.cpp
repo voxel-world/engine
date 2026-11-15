@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -71,12 +70,13 @@ auto include_volume(
         return;
     }
 
-    const auto model          = world.system<ecs::model_system>().read(ent);
-    const vec3i size          = model.size();
+    const auto model = world.system<ecs::model_system>().read(ent);
+    const vec3i size = model.size();
 
-    const asset::voxel_bounds whole{.min = {}, .max = {size.x - 1, size.y - 1, size.z - 1}};
-    const asset::voxel_bounds solid =
-        asset::occupied_bounds(world.system<ecs::model_system>().resource(ent)).value_or(whole);
+    const vw::content::voxel_bounds whole{.min = {}, .max = {size.x - 1, size.y - 1, size.z - 1}};
+    const vw::content::voxel_bounds solid =
+        vw::content::occupied_bounds(world.system<ecs::model_system>().resource(ent))
+            .value_or(whole);
 
     const mat4f placement = ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp);
 
@@ -278,8 +278,9 @@ auto view_service::toggle_projection() -> void {
     set_projection(flat ? gfx::projection_kind::perspective : gfx::projection_kind::orthographic);
 }
 
-auto view_service::set_hidden(const std::vector<std::string>& nodes)
-    -> std::expected<void, std::string> {
+auto view_service::set_hidden(
+    const std::vector<std::string>& nodes
+) -> std::expected<void, std::string> {
     const auto& known = state_->scene.name_to_entity;
 
     for (const std::string& name : nodes) {

@@ -6,10 +6,8 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.input;
-import vw.ecs;
+import vw.gfx.window;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -51,7 +49,9 @@ auto testbed_app::render_ui() -> void {
     if (holes) {
         const auto& seen = streaming_.last();
         ImGui::Text(
-            "%u columns, %u chunks, nearest %.1f", seen.missing_columns, seen.unwritten_chunks,
+            "%u columns, %u chunks, nearest %.1f",
+            seen.missing_columns,
+            seen.unwritten_chunks,
             seen.nearest_columns.value_or(0.0f)
         );
     }
@@ -81,7 +81,10 @@ auto testbed_app::render_ui() -> void {
         ImGui::SliderFloat("Grass bend", &wind.grass_bend, 0.0f, 8.0f, "%.1f");
         ImGui::SliderFloat("Leaf sway, voxels", &wind.leaf_sway_voxels, 0.0f, 0.5f, "%.2f");
         ImGui::Text(
-            "%u tufts, %u meshes, %u commands, %u chunks", stats.instances, stats.meshes, stats.draws,
+            "%u tufts, %u meshes, %u commands, %u chunks",
+            stats.instances,
+            stats.meshes,
+            stats.draws,
             stats.chunks
         );
     }
@@ -90,9 +93,7 @@ auto testbed_app::render_ui() -> void {
         static constexpr std::array<const char*, 4> tool_names{"none", "place", "remove", "state"};
 
         auto tool = static_cast<int32>(tool_);
-        if (ImGui::Combo(
-                "Tool", &tool, tool_names.data(), static_cast<int32>(tool_names.size())
-            )) {
+        if (ImGui::Combo("Tool", &tool, tool_names.data(), static_cast<int32>(tool_names.size()))) {
             tool_ = static_cast<edit_tool>(tool);
         }
 

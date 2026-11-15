@@ -8,8 +8,7 @@ import std;
 
 import vw.core;
 import :frames_in_flight;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :camera;
 import :resource;

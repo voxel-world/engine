@@ -3,7 +3,6 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :vk;
 
@@ -11,19 +10,22 @@ namespace vw::gfx {
 
 namespace {
 
-constexpr uint32 initial_instances  = 1024;
-constexpr uint32 vertices_per_cube  = 36;
+constexpr uint32 initial_instances = 1024;
+constexpr uint32 vertices_per_cube = 36;
 
 }  // namespace
 
 particle_renderer::particle_renderer(
-    vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples, const lit_pass_layouts& layouts,
+    vulkan_context& context,
+    vk::DescriptorPool descriptor_pool,
+    vk::RenderPass render_pass,
+    vk::SampleCountFlagBits samples,
+    const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage
 )
-    : context_(&context)
-    , descriptor_pool_(descriptor_pool) {
-    vertex_shader_ = std::make_unique<shader>(*context_, "shaders/particle.vert.spv", shader_type::VERTEX);
+    : context_(&context), descriptor_pool_(descriptor_pool) {
+    vertex_shader_ =
+        std::make_unique<shader>(*context_, "shaders/particle.vert.spv", shader_type::VERTEX);
 
     const vk::DescriptorSetLayoutBinding binding{
         .binding         = 0,
@@ -32,7 +34,9 @@ particle_renderer::particle_renderer(
         .stageFlags      = vk::ShaderStageFlagBits::eVertex,
     };
     set_layout_ = vk_must(
-        context_->get_device().createDescriptorSetLayout({.bindingCount = 1, .pBindings = &binding}),
+        context_->get_device().createDescriptorSetLayout(
+            {.bindingCount = 1, .pBindings = &binding}
+        ),
         "create particle descriptor set layout"
     );
 
@@ -67,12 +71,19 @@ particle_renderer::~particle_renderer() {
 }
 
 auto particle_renderer::create_pipeline_(
-    vk::RenderPass render_pass, vk::SampleCountFlagBits samples,
-    const lit_pass_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
+    vk::RenderPass render_pass,
+    vk::SampleCountFlagBits samples,
+    const lit_pass_layouts& layouts,
+    const vk::PipelineShaderStageCreateInfo& fragment_stage
 ) -> void {
     const std::array<vk::DescriptorSetLayout, 7> set_layouts{
-        layouts.uniform, set_layout_, layouts.shadow, layouts.lights, layouts.palette,
-        layouts.occupancy, layouts.light_cache
+        layouts.uniform,
+        set_layout_,
+        layouts.shadow,
+        layouts.lights,
+        layouts.palette,
+        layouts.occupancy,
+        layouts.light_cache
     };
     pipeline_layout_ = vk_must(
         context_->get_device().createPipelineLayout({
@@ -108,7 +119,7 @@ auto particle_renderer::create_pipeline_(
     };
     const vk::PipelineColorBlendAttachmentState blend_attachment{
         .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                          vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
+            vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
     };
     const vk::PipelineColorBlendStateCreateInfo color_blending{
         .attachmentCount = 1,
@@ -172,7 +183,7 @@ auto particle_renderer::ensure_capacity_(
 }
 
 auto particle_renderer::prepare(
-    const ecs::particle_pool& pool, uint32 frame
+    const gfx::particle_pool& pool, uint32 frame
 ) -> void {
     const uint32 slots = pool.slot_count();
     stats_.instances   = 0;
@@ -187,7 +198,7 @@ auto particle_renderer::prepare(
         if (!pool.is_alive(slot)) {
             continue;
         }
-        const vec3f& at = pool.position(slot);
+        const vec3f& at  = pool.position(slot);
         shown[written++] = {
             .place = {at.x, at.y, at.z, pool.shown_size(slot)},
             .look  = {static_cast<float32>(pool.look(slot).value), pool.glow(slot), 0.0F, 0.0F},
@@ -208,7 +219,12 @@ auto particle_renderer::draw(
     }
     cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_);
     const std::array bound{
-        sets.uniform, frames_[frame].set, sets.shadow, sets.lights, sets.palette, sets.occupancy,
+        sets.uniform,
+        frames_[frame].set,
+        sets.shadow,
+        sets.lights,
+        sets.palette,
+        sets.occupancy,
         sets.light_cache
     };
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_, 0, bound, nullptr);

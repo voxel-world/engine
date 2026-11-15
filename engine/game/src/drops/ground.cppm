@@ -3,8 +3,7 @@ export module vw.game:drops.ground;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :items;
 
@@ -17,7 +16,9 @@ struct dropped_component final {
 
     dropped_component() = default;
 
-    explicit dropped_component(const item& made)
+    explicit dropped_component(
+        const item& made
+    )
         : thing{made} {}
 
     [[nodiscard]] auto get_rarity() const -> item_rarity {
@@ -65,11 +66,12 @@ class ground_item_system final {
 public:
     static constexpr std::string_view system_name = "ground_items";
 
-    ground_item_system(ecs::world& w, asset::asset_storage& assets);
+    ground_item_system(ecs::world& w, ::vw::content::asset_storage& assets);
 
     auto update(float32 delta_time) -> void;
 
-    auto drop(const vec3f& at, const item& thing, const vec3f& toss = {0.0f, 0.0f, 0.0f}) -> ecs::entity;
+    auto drop(const vec3f& at, const item& thing, const vec3f& toss = {0.0f, 0.0f, 0.0f})
+        -> ecs::entity;
     auto scatter(const vec3f& at, std::span<const item> things) -> void;
     auto remove(ecs::entity dropped) -> void;
     auto pick_up(ecs::entity taker, ecs::entity dropped) -> uint32;
@@ -81,7 +83,7 @@ public:
 
 private:
     ecs::world* world_;
-    asset::asset_storage* assets_;
+    ::vw::content::asset_storage* assets_;
     ground_item_tuning tuning_;
     ecs::tick_event_cursor use_cursor_;
 };

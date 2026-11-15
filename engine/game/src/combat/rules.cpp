@@ -2,38 +2,48 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
 
-auto health_of(const character_rules& rules, float32 vitality) -> float32 {
+auto health_of(
+    const character_rules& rules, float32 vitality
+) -> float32 {
     return rules.base_health + rules.health_per_vitality * vitality;
 }
 
-auto armor_reduction(const combat_rules& rules, float32 armor, uint32 attacker_tier) -> float32 {
+auto armor_reduction(
+    const combat_rules& rules, float32 armor, uint32 attacker_tier
+) -> float32 {
     const float32 against = rules.armor_constant *
         std::pow(rules.tier_growth, static_cast<float32>(std::max(attacker_tier, 1U) - 1U));
     return armor > 0.0f ? armor / (armor + against) : 0.0f;
 }
 
-auto outgoing_damage(const combat_rules& rules, const attack_numbers& attack) -> float32 {
+auto outgoing_damage(
+    const combat_rules& rules, const attack_numbers& attack
+) -> float32 {
     return (attack.weapon_damage + attack.main_attribute) * attack.action_multiplier *
         attack.state_multiplier * attack.zone_multiplier * attack.spread *
         (attack.crit ? rules.crit_multiplier : 1.0f);
 }
 
-auto taken_damage(const combat_rules& rules, float32 outgoing, const defense_numbers& defense)
-    -> float32 {
+auto taken_damage(
+    const combat_rules& rules, float32 outgoing, const defense_numbers& defense
+) -> float32 {
     return std::max(outgoing - defense.block_threshold, 0.0f) *
         (1.0f - armor_reduction(rules, defense.armor, defense.attacker_tier));
 }
 
-auto whole_damage(float32 taken) -> int32 {
+auto whole_damage(
+    float32 taken
+) -> int32 {
     return std::max(1, static_cast<int32>(std::lround(taken)));
 }
 
-auto zone_multiplier(const combat_rules& rules, body_zone zone) -> float32 {
+auto zone_multiplier(
+    const combat_rules& rules, body_zone zone
+) -> float32 {
     switch (zone) {
         case body_zone::head:
             return rules.head_multiplier;
@@ -58,9 +68,10 @@ auto combat_system::enlist(
     health_component vigor;
     vigor.health     = std::max(health, 1);
     vigor.max_health = vigor.health;
-    world_->modify(fighter).with(faction_component{side}).with(std::move(vigor)).with(
-        combat_stats_component{stats}
-    );
+    world_->modify(fighter)
+        .with(faction_component{side})
+        .with(std::move(vigor))
+        .with(combat_stats_component{stats});
 }
 
 auto combat_system::restore(
@@ -88,7 +99,8 @@ auto combat_system::resize(
 ) -> void {
     if (auto* vigor = world_->registry().try_get<health_component>(fighter)) {
         const int32 wanted = std::max(health, 1);
-        vigor->health     = vigor->health == vigor->max_health ? wanted : std::min(vigor->health, wanted);
+        vigor->health =
+            vigor->health == vigor->max_health ? wanted : std::min(vigor->health, wanted);
         vigor->max_health = wanted;
     }
 }
@@ -172,9 +184,10 @@ auto combat_system::faces_(
 auto combat_system::wear_guard_(
     guard_component& guard, float32 outgoing, strike_power power
 ) const -> bool {
-    const bool heavy   = std::to_underlying(power) >= std::to_underlying(strike_power::heavy);
-    const float32 cost = std::min(outgoing, guard.threshold) * (heavy ? rules_.heavy_guard_cost : 1.0f);
-    guard.durability  = std::max(guard.durability - cost, 0.0f);
+    const bool heavy = std::to_underlying(power) >= std::to_underlying(strike_power::heavy);
+    const float32 cost =
+        std::min(outgoing, guard.threshold) * (heavy ? rules_.heavy_guard_cost : 1.0f);
+    guard.durability = std::max(guard.durability - cost, 0.0f);
     ++guard.blocks;
     return guard.durability <= 0.0f;
 }
@@ -226,16 +239,20 @@ auto combat_system::settle_(
     outcome.crit         = dice.unit() < attack->crit_chance;
 
     const auto& ability    = world_->system<class_ability_system>();
-    const float32 outgoing = outgoing_damage(rules_, {
-        .weapon_damage     = struck.unarmed ? rules_.unarmed_damage : attack->weapon_damage,
-        .main_attribute    = attack->main_attribute,
-        .action_multiplier = struck.action_multiplier,
-        .state_multiplier  = ability.damage_multiplier(struck.attacker),
-        .zone_multiplier   =
-            attack->aims_at_zones && struck.ranged ? zone_multiplier(rules_, struck.zone) : 1.0f,
-        .spread            = spread,
-        .crit              = outcome.crit,
-    });
+    const float32 outgoing = outgoing_damage(
+        rules_,
+        {
+            .weapon_damage     = struck.unarmed ? rules_.unarmed_damage : attack->weapon_damage,
+            .main_attribute    = attack->main_attribute,
+            .action_multiplier = struck.action_multiplier,
+            .state_multiplier  = ability.damage_multiplier(struck.attacker),
+            .zone_multiplier   = attack->aims_at_zones && struck.ranged ?
+                  zone_multiplier(rules_, struck.zone) :
+                  1.0f,
+            .spread            = spread,
+            .crit              = outcome.crit,
+        }
+    );
     auto& reactions = world_->system<humanoid_reaction_system>();
     auto* guard     = world_->registry().try_get<guard_component>(struck.target);
     const bool up   = guard != nullptr && guard->raised;
@@ -250,9 +267,7 @@ auto combat_system::settle_(
         ));
         outcome.result = blow_result::guard_broken;
     };
-    const auto flinches = [&] {
-        return outcome.damage > 0 && reactions.flinch(struck.target);
-    };
+    const auto flinches = [&] { return outcome.damage > 0 && reactions.flinch(struck.target); };
 
     if (struck.zone == body_zone::shield) {
         if (!up) {
@@ -273,9 +288,9 @@ auto combat_system::settle_(
         if (!knocked && guard->can_parry(rules_.parry_window_seconds)) {
             guard->parry_armed = false;
             ++guard->parries;
-            static_cast<void>(reactions.stagger(
-                struck.attacker, rules_.parry_stun_seconds, stagger_kind::parried
-            ));
+            static_cast<void>(
+                reactions.stagger(struck.attacker, rules_.parry_stun_seconds, stagger_kind::parried)
+            );
             outcome.result  = blow_result::parried;
             outcome.recoils = true;
             return outcome;
@@ -289,11 +304,15 @@ auto combat_system::settle_(
         outcome.recoils = struck.recoils && !knocked;
     }
 
-    const float32 taken = taken_damage(rules_, outgoing, {
-        .armor         = defense->armor,
-        .attacker_tier = attack->tier,
-        .block_threshold = block_threshold,
-    });
+    const float32 taken = taken_damage(
+        rules_,
+        outgoing,
+        {
+            .armor           = defense->armor,
+            .attacker_tier   = attack->tier,
+            .block_threshold = block_threshold,
+        }
+    );
 
     outcome.damage = taken > 0.0f ? whole_damage(taken) : 0;
     if (struck.root_seconds > 0.0f && outcome.damage > 0) {
@@ -301,7 +320,7 @@ auto combat_system::settle_(
             struck.target, effect_kind::rooted, struck.root_seconds, effect_source::hit
         );
     }
-    vigor->health = std::max(vigor->health - outcome.damage, 0);
+    vigor->health  = std::max(vigor->health - outcome.damage, 0);
     outcome.result = blocked ? blow_result::blocked : blow_result::hurt;
 
     if (vigor->is_spent()) {
@@ -384,11 +403,13 @@ auto combat_system::update(
         world_->post_tick_event(outcome);
         if (outcome.result == blow_result::killed) {
             const auto* placed = world_->try_get<ecs::transform_component>(outcome.target);
-            world_->post_tick_event(tick_death{
-                .fighter = outcome.target,
-                .slayer  = outcome.attacker,
-                .at      = placed != nullptr ? placed->get_position() : outcome.point,
-            });
+            world_->post_tick_event(
+                tick_death{
+                    .fighter = outcome.target,
+                    .slayer  = outcome.attacker,
+                    .at      = placed != nullptr ? placed->get_position() : outcome.point,
+                }
+            );
         }
     }
     landed_.clear();

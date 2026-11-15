@@ -3,9 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -39,9 +38,8 @@ auto move_entity_operation::execute() -> void {
     const auto& node_transform = world.get<ecs::transform_component>(ent);
     previous_local_            = node_transform;
 
-    auto local = previous_local_;
-    const auto inverse =
-        math::inverse_matrix(ecs::world_matrix_of(world, parent->second));
+    auto local         = previous_local_;
+    const auto inverse = math::inverse_matrix(ecs::world_matrix_of(world, parent->second));
     if (inverse.has_value()) {
         local = transform::from_matrix(*inverse * ecs::world_matrix_of(world, ent));
     }

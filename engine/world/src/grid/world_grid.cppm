@@ -10,8 +10,8 @@ import :terrain.generator;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 
 export namespace vw::ecs {
 
@@ -29,7 +29,7 @@ enum class world_chunk_kind : uint8 { unknown, air, data };
 struct world_chunk_read {
     world_chunk_kind kind = world_chunk_kind::unknown;
     const chunk* held     = nullptr;
-    asset::content_read_view voxels;
+    ::vw::content::content_read_view voxels;
 };
 
 struct world_edit_storage;
@@ -139,7 +139,8 @@ public:
     ) const -> uint8 {
         return placements_.cover_at(occupied_cell);
     }
-    [[nodiscard]] auto export_cover_payload(vec3i support_chunk) const -> asset::cover_layer;
+    [[nodiscard]] auto export_cover_payload(vec3i support_chunk) const
+        -> ::vw::content::cover_layer;
     [[nodiscard]] auto cover_import_reports() const -> std::span<const cover_import_report> {
         return cover_import_reports_;
     }
@@ -192,7 +193,8 @@ public:
 
     [[nodiscard]] auto drawn_chunk_count() const -> uint32;
 
-    auto place_chunk(vec3i chunk_coord, std::shared_ptr<asset::chunk_volume> volume) -> chunk*;
+    auto place_chunk(vec3i chunk_coord, std::shared_ptr<::vw::content::chunk_volume> volume)
+        -> chunk*;
     auto register_column(vec2i coord, std::vector<int32> y_levels) -> void;
     auto unload_column(vec2i coord) -> void;
 
@@ -225,9 +227,11 @@ private:
     [[nodiscard]] auto chunk_holding_(vec3i at) const -> const chunk*;
     [[nodiscard]] auto chunk_holding_(vec3i at) -> chunk*;
     auto set_cover_(vec3i support, uint8 form) -> void;
-    auto stage_cover_payload_(vec3i source_chunk, const asset::cover_layer& payload) -> void;
+    auto stage_cover_payload_(vec3i source_chunk, const ::vw::content::cover_layer& payload)
+        -> void;
     auto flush_cover_payloads_(vec2i column) -> void;
-    auto import_cover_payload_(vec3i source_chunk, const asset::cover_layer& payload) -> void;
+    auto import_cover_payload_(vec3i source_chunk, const ::vw::content::cover_layer& payload)
+        -> void;
     auto reconcile_buried_cover_(vec3i terrain_chunk) -> void;
     auto clear_pending_cover_(vec2i column) -> void;
     auto renew_seam_(vec3i chunk_coord, spatial::cube::face face) -> void;
@@ -255,7 +259,7 @@ private:
     auto note_fixture_chunks_(const fixture_entry& entry, vec3i chunk_coord) -> void;
 
     placement_index placements_;
-    coord_map<vec3i, asset::cover_layer> pending_cover_;
+    coord_map<vec3i, ::vw::content::cover_layer> pending_cover_;
     coord_map<vec2i, std::vector<int32>> pending_cover_columns_;
     std::vector<cover_entry> cover_import_scratch_;
     std::vector<cover_import_report> cover_import_reports_;

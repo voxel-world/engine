@@ -3,9 +3,7 @@ export module vw.game:combat.strike;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 
 export namespace vw::game {
 
@@ -40,12 +38,15 @@ inline constexpr std::string_view blade_box_name  = "blade";
 inline constexpr std::string_view pommel_box_name = "pommel";
 inline constexpr std::string_view plate_box_name  = "plate";
 
-[[nodiscard]] auto placed_box(const mat4f& node, const ecs::collider_box& box) -> physics::oriented_box;
+[[nodiscard]] auto placed_box(const mat4f& node, const ecs::collider_box& box)
+    -> physics::oriented_box;
 
 struct hurtbox_component final {
     hurtbox_component() = default;
 
-    hurtbox_component(ecs::entity owner, body_zone zone, hurtbox_shape shape = hurtbox_shape::model)
+    hurtbox_component(
+        ecs::entity owner, body_zone zone, hurtbox_shape shape = hurtbox_shape::model
+    )
         : owner_{owner}, zone_{zone}, shape_{shape} {}
 
     [[nodiscard]] auto get_owner() const -> ecs::entity {
@@ -66,7 +67,8 @@ private:
     hurtbox_shape shape_ = hurtbox_shape::model;
 };
 
-auto hurtbox_boxes(const ecs::world& w, ecs::entity part, std::vector<physics::oriented_box>& out) -> void;
+auto hurtbox_boxes(const ecs::world& w, ecs::entity part, std::vector<physics::oriented_box>& out)
+    -> void;
 
 [[nodiscard]] auto dealing_box(const ecs::world& w, ecs::entity item, std::string_view name = {})
     -> std::optional<physics::oriented_box>;
@@ -86,11 +88,11 @@ struct strike_touch final {
     ecs::entity part;
     body_zone zone = body_zone::none;
     vec3f point{0.0f, 0.0f, 0.0f};
-    float32 multiplier = 1.0f;
-    strike_power power = strike_power::light;
-    float32 push       = 0.0f;
-    bool recoils       = false;
-    bool unarmed       = false;
+    float32 multiplier   = 1.0f;
+    strike_power power   = strike_power::light;
+    float32 push         = 0.0f;
+    bool recoils         = false;
+    bool unarmed         = false;
     float32 stun_seconds = 0.0f;
     strike_manner manner = strike_manner::slash;
     vec3f travel{0.0f, 0.0f, 0.0f};
@@ -132,8 +134,11 @@ public:
 
     auto fit(ecs::entity weapon, ecs::entity owner) -> void;
     auto swing(
-        ecs::entity weapon, bool open, uint32 swing, const strike_weight& weight = {},
-        std::string_view box = blade_box_name
+        ecs::entity weapon,
+        bool open,
+        uint32 swing,
+        const strike_weight& weight = {},
+        std::string_view box        = blade_box_name
     ) -> void;
 
     [[nodiscard]] auto box_of(ecs::entity weapon) const -> std::optional<physics::oriented_box>;
@@ -143,7 +148,8 @@ public:
     }
 
 private:
-    auto sweep_(ecs::entity weapon, strike_component& state, const physics::oriented_box& now) -> void;
+    auto sweep_(ecs::entity weapon, strike_component& state, const physics::oriented_box& now)
+        -> void;
 
     ecs::world* world_;
     strike_tuning tuning_;

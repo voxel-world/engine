@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -59,7 +58,7 @@ constexpr std::string_view memory_file = "sculptor_fittings.json";
 }  // namespace
 
 fitting_service::fitting_service(
-    engine_type& eng, app_state& state, asset::model_library& library
+    engine_type& eng, app_state& state, vw::content::model_library& library
 )
     : engine_(&eng), state_(&state), library_(&library) {}
 
@@ -123,7 +122,7 @@ auto fitting_service::show(
     auto& world = engine_->get_world();
     state_->fitting.clear(world);
 
-    asset::vox_parser_plain parser;
+    vw::content::vox_parser_plain parser;
     ecs::vox_deserializer deserializer{world, parser, *library_};
     const ecs::vox_deserializer::options opts{
         .skip_tags = {"anim_target"}, .models = ecs::model_instance_mode::static_instance

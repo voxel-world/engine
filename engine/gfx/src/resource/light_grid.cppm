@@ -5,7 +5,6 @@ import std;
 import vw.core;
 import :resource.clusters;
 import :frames_in_flight;
-import vw.ecs;
 import vw.world;
 import :camera;
 import :gpu_buffers;
@@ -39,7 +38,6 @@ struct cluster_readback {
 
 class light_grid {
 public:
-
     light_grid(
         vulkan_context& context,
         deletion_queue& deletion,
@@ -89,7 +87,10 @@ private:
     auto rebuild_mirrors_(cull_list kind, uint32 frame_index) -> void;
     auto harvest_(cull_list kind, uint32 frame_index) -> void;
     auto record_(
-        vk::CommandBuffer cmd, vk::DescriptorSet light_set, cull_list kind, uint32 sphere_count,
+        vk::CommandBuffer cmd,
+        vk::DescriptorSet light_set,
+        cull_list kind,
+        uint32 sphere_count,
         uint32 frame_index
     ) -> void;
     auto write_params_(cull_list kind, const mat4f& view, uint32 sphere_count, uint32 frame_index)
@@ -98,11 +99,15 @@ private:
 
     [[nodiscard]] auto cap_of(cull_list kind) const -> uint32;
 
-    [[nodiscard]] auto list_(cull_list kind, uint32 frame_index) -> list_frame& {
+    [[nodiscard]] auto list_(
+        cull_list kind, uint32 frame_index
+    ) -> list_frame& {
         return lists_[static_cast<uint32>(kind)][frame_index];
     }
 
-    [[nodiscard]] static auto params_slot_(cull_list kind, uint32 frame_index) -> uint32 {
+    [[nodiscard]] static auto params_slot_(
+        cull_list kind, uint32 frame_index
+    ) -> uint32 {
         return (frame_index * cull_list_count) + static_cast<uint32>(kind);
     }
 

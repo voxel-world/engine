@@ -20,7 +20,7 @@ include(Catch)
 add_executable(core_tests
     core/types.test.cpp
     core/cube.test.cpp
-    core/voxels.test.cpp
+    core/jobs.test.cpp
     core/color.test.cpp
     core/files.test.cpp
     core/vec2.test.cpp
@@ -52,80 +52,75 @@ vw_use_std_module(core_tests)
 
 catch_discover_tests(core_tests)
 
-add_executable(input_tests input/input.test.cpp)
-target_link_libraries(input_tests PRIVATE vw_input Catch2::Catch2WithMain)
-target_compile_features(input_tests PRIVATE cxx_std_23)
-vw_use_std_module(input_tests)
-catch_discover_tests(input_tests)
-
-add_executable(runtime_tests
-    runtime/jobs.test.cpp
-    runtime/engine.test.cpp
+add_executable(world_runtime_tests
+    world/runtime/engine.test.cpp
 )
-target_link_libraries(runtime_tests PRIVATE vw_runtime Catch2::Catch2WithMain)
-target_compile_features(runtime_tests PRIVATE cxx_std_23)
-vw_use_std_module(runtime_tests)
-catch_discover_tests(runtime_tests)
+target_link_libraries(world_runtime_tests PRIVATE vw_world_runtime Catch2::Catch2WithMain)
+target_compile_features(world_runtime_tests PRIVATE cxx_std_23)
+vw_use_std_module(world_runtime_tests)
+catch_discover_tests(world_runtime_tests)
 
-add_executable(asset_tests
-    asset/light_field.test.cpp
-    asset/file_io.test.cpp
-    asset/page_pool.test.cpp
-    asset/page_format.test.cpp
-    asset/model_store.test.cpp
-    asset/model_access.test.cpp
-    asset/model_emitters.test.cpp
-    asset/model_materials.test.cpp
-    asset/model_states.test.cpp
-    asset/model_fill.test.cpp
-    asset/occupancy_bricks.test.cpp
-    asset/model_edit.test.cpp
-    asset/model_trim.test.cpp
-    asset/model_reorient.test.cpp
-    asset/model_clip.test.cpp
-    asset/model_rewrite.test.cpp
-    asset/animation_fsm.test.cpp
-    asset/animation_events.test.cpp
-    asset/animation_edit.test.cpp
-    asset/voxf_format.test.cpp
-    asset/voxf_problems.test.cpp
-    asset/asset_ref.test.cpp
-    asset/model_library.test.cpp
-    asset/serial.test.cpp
-    asset/skeleton.test.cpp
-    asset/undead.test.cpp
-    asset/armor.test.cpp
+add_executable(content_tests
+    world/content/voxel_catalog.test.cpp
+    world/content/light_field.test.cpp
+    world/content/file_io.test.cpp
+    world/content/page_pool.test.cpp
+    world/content/page_format.test.cpp
+    world/content/model_store.test.cpp
+    world/content/model_access.test.cpp
+    world/content/model_emitters.test.cpp
+    world/content/model_materials.test.cpp
+    world/content/model_states.test.cpp
+    world/content/model_fill.test.cpp
+    world/content/occupancy_bricks.test.cpp
+    world/content/model_edit.test.cpp
+    world/content/model_trim.test.cpp
+    world/content/model_reorient.test.cpp
+    world/content/model_clip.test.cpp
+    world/content/model_rewrite.test.cpp
+    world/content/animation_fsm.test.cpp
+    world/content/animation_events.test.cpp
+    world/content/animation_edit.test.cpp
+    world/content/voxf_format.test.cpp
+    world/content/voxf_problems.test.cpp
+    world/content/asset_ref.test.cpp
+    world/content/model_library.test.cpp
+    world/content/serial.test.cpp
+    world/content/skeleton.test.cpp
+    world/content/undead.test.cpp
+    world/content/armor.test.cpp
 )
 
-target_link_libraries(asset_tests PRIVATE
+target_link_libraries(content_tests PRIVATE
     vw_core
-    vw_asset
+    vw_world_content
     Catch2::Catch2WithMain
 )
 
-target_compile_definitions(asset_tests PRIVATE
+target_compile_definitions(content_tests PRIVATE
     VW_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets"
 )
 
-target_compile_features(asset_tests PRIVATE cxx_std_23)
-vw_use_std_module(asset_tests)
+target_compile_features(content_tests PRIVATE cxx_std_23)
+vw_use_std_module(content_tests)
 
-catch_discover_tests(asset_tests)
+catch_discover_tests(content_tests)
 
-add_executable(model_store_bench asset/model_store_bench.cpp)
-target_link_libraries(model_store_bench PRIVATE vw_core vw_asset)
+add_executable(model_store_bench world/content/model_store_bench.cpp)
+target_link_libraries(model_store_bench PRIVATE vw_core vw_world_content)
 target_compile_features(model_store_bench PRIVATE cxx_std_23)
 vw_use_std_module(model_store_bench)
 
+if(VW_BUILD_NET)
 add_executable(net_tests
-    net/endpoint.test.cpp
-    net/socket.test.cpp
-    net/http.test.cpp
+    core/net/endpoint.test.cpp
+    core/net/socket.test.cpp
+    core/net/http.test.cpp
 )
 
 target_link_libraries(net_tests PRIVATE
     vw_core
-    vw_net
+    vw_core_net
     Catch2::Catch2WithMain
 )
 
@@ -133,6 +128,8 @@ target_compile_features(net_tests PRIVATE cxx_std_23)
 vw_use_std_module(net_tests)
 
 catch_discover_tests(net_tests)
+
+endif()
 
 add_executable(physics_tests
     physics/collision_filter.test.cpp
@@ -149,7 +146,7 @@ add_executable(physics_tests
 
 target_link_libraries(physics_tests PRIVATE
     vw_core
-    vw_physics
+    vw_world
     Catch2::Catch2WithMain
 )
 
@@ -169,8 +166,7 @@ add_executable(ecs_tests
 
 target_link_libraries(ecs_tests PRIVATE
     vw_core
-    vw_asset
-    vw_ecs
+    vw_world_content
     vw_world
     Catch2::Catch2WithMain
 )
@@ -199,7 +195,6 @@ add_executable(world_tests
     world/grass_tuft.test.cpp
     world/trees.test.cpp
     world/terrain_step.test.cpp
-    world/lod_levels.test.cpp
     world/sky_light.test.cpp
     world/emission.test.cpp
     world/block_light.test.cpp
@@ -224,15 +219,12 @@ add_executable(world_tests
     world/variant.test.cpp
     world/variant_subtree.test.cpp
     world/rig.test.cpp
-    world/particle.test.cpp
     world/grid_voxels.test.cpp
 )
 
 target_link_libraries(world_tests PRIVATE
     vw_core
-    vw_asset
-    vw_physics
-    vw_ecs
+    vw_world_content
     vw_world
     Catch2::Catch2WithMain
 )
@@ -246,38 +238,26 @@ vw_use_std_module(world_tests)
 
 catch_discover_tests(world_tests)
 
+if(VW_BUILD_GAME)
 add_executable(game_tests
-    game/surface_placement.test.cpp
-    game/input.test.cpp
-    game/tick.test.cpp
-    game/dice.test.cpp
-    game/input_bindings.test.cpp
-    game/player.test.cpp
-    game/undead.test.cpp
-    game/jump.test.cpp
     game/body_push.test.cpp
-    game/bow.test.cpp
-    game/projectile.test.cpp
-    game/sword.test.cpp
-    game/hud.test.cpp
+    game/commands.test.cpp
+    game/dice.test.cpp
+    game/effects.test.cpp
+    game/fsm_triggers.test.cpp
     game/items.test.cpp
     game/loot.test.cpp
-    game/outfit.test.cpp
-    game/drops.test.cpp
-    game/showcase.test.cpp
-    game/effects.test.cpp
-    game/vfx.test.cpp
-    game/fsm_triggers.test.cpp
-    game/third_person_camera.test.cpp
+    game/simulation.test.cpp
+    game/projectile.test.cpp
+    game/surface_placement.test.cpp
+    game/undead.test.cpp
 )
 
 target_link_libraries(game_tests PRIVATE
     vw_core
-    vw_asset
-    vw_ecs
+    vw_world_content
     vw_world
     vw_game
-    vw_ui
     Catch2::Catch2WithMain
 )
 
@@ -290,29 +270,67 @@ vw_use_std_module(game_tests)
 
 catch_discover_tests(game_tests)
 
-add_executable(ui_tests
-    ui/canvas.test.cpp
-    ui/text.test.cpp
-    ui/menu.test.cpp
-)
-
-target_link_libraries(ui_tests PRIVATE
-    vw_core
-    vw_ui
-    Catch2::Catch2WithMain
-)
-
-target_compile_definitions(ui_tests PRIVATE
-    VW_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets"
-)
-
-target_compile_features(ui_tests PRIVATE cxx_std_23)
-vw_use_std_module(ui_tests)
-
-catch_discover_tests(ui_tests)
+endif()
 
 if(VW_BUILD_GFX)
+    if(TARGET vw_game_client)
+    add_executable(game_client_tests
+        game/client/bow.test.cpp
+        game/client/drops.test.cpp
+        game/client/effects.test.cpp
+        game/client/hud.test.cpp
+        game/client/input.test.cpp
+        game/client/input_bindings.test.cpp
+        game/client/jump.test.cpp
+        game/client/outfit.test.cpp
+        game/client/player.test.cpp
+        game/client/showcase.test.cpp
+        game/client/sword.test.cpp
+        game/client/third_person_camera.test.cpp
+        game/client/tick.test.cpp
+        game/client/vfx.test.cpp
+    )
+    target_link_libraries(game_client_tests PRIVATE vw_game_client Catch2::Catch2WithMain)
+    target_compile_definitions(game_client_tests PRIVATE VW_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")
+    target_compile_features(game_client_tests PRIVATE cxx_std_23)
+    vw_use_std_module(game_client_tests)
+    catch_discover_tests(game_client_tests)
+
+    endif()
+
+    add_executable(particle_bench gfx/particle_bench.cpp)
+    target_link_libraries(particle_bench PRIVATE vw_gfx)
+    target_compile_features(particle_bench PRIVATE cxx_std_23)
+    vw_use_std_module(particle_bench)
+
+    add_executable(window_tests gfx/input/input.test.cpp)
+    target_link_libraries(window_tests PRIVATE vw_gfx_window Catch2::Catch2WithMain)
+    target_compile_features(window_tests PRIVATE cxx_std_23)
+    vw_use_std_module(window_tests)
+    catch_discover_tests(window_tests)
+    add_executable(ui_tests
+        ui/canvas.test.cpp
+        ui/text.test.cpp
+        ui/menu.test.cpp
+    )
+
+    target_link_libraries(ui_tests PRIVATE
+        vw_core
+        vw_gfx
+        Catch2::Catch2WithMain
+    )
+
+    target_compile_definitions(ui_tests PRIVATE
+        VW_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets"
+    )
+
+    target_compile_features(ui_tests PRIVATE cxx_std_23)
+    vw_use_std_module(ui_tests)
+
+    catch_discover_tests(ui_tests)
     add_executable(gfx_tests
+        gfx/lod_levels.test.cpp
+        gfx/particle.test.cpp
         gfx/voxel_state.test.cpp
         gfx/cluster_grid.test.cpp
         gfx/occupancy_march.test.cpp
@@ -329,8 +347,7 @@ if(VW_BUILD_GFX)
 
     target_link_libraries(gfx_tests PRIVATE
         vw_core
-        vw_asset
-        vw_ecs
+        vw_world_content
         vw_world
         vw_gfx
         Catch2::Catch2WithMain
@@ -343,18 +360,18 @@ if(VW_BUILD_GFX)
 endif()
 
 add_executable(view_bench ecs/view_bench.cpp)
-target_link_libraries(view_bench PRIVATE vw_core vw_ecs)
+target_link_libraries(view_bench PRIVATE vw_core vw_world)
 target_compile_features(view_bench PRIVATE cxx_std_23)
 vw_use_std_module(view_bench)
 
 add_executable(physics_bench world/physics_bench.cpp)
-target_link_libraries(physics_bench PRIVATE vw_core vw_asset vw_physics vw_ecs vw_world)
+target_link_libraries(physics_bench PRIVATE vw_core vw_world_content vw_world)
 target_compile_features(physics_bench PRIVATE cxx_std_23)
 vw_use_std_module(physics_bench)
 
 if(TARGET vw_gfx)
     add_executable(mesh_bench gfx/mesh_bench.cpp)
-    target_link_libraries(mesh_bench PRIVATE vw_core vw_asset vw_ecs vw_world vw_gfx)
+    target_link_libraries(mesh_bench PRIVATE vw_core vw_world_content vw_world vw_gfx)
     target_compile_features(mesh_bench PRIVATE cxx_std_23)
     vw_use_std_module(mesh_bench)
 endif()

@@ -2,7 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::ecs {
 
@@ -12,10 +12,12 @@ constexpr int32 chunk_side         = 64;
 constexpr float32 trunk_gap_voxels = 5.0F;
 constexpr float32 cave_root_margin = 0.15F;
 
-auto placement_hash(uint32 seed, vec2i cell, uint64 salt) -> uint64 {
+auto placement_hash(
+    uint32 seed, vec2i cell, uint64 salt
+) -> uint64 {
     uint64 h = (static_cast<uint64>(seed) * 0xD6E8FEB86659FD93ULL) ^ salt ^
-               (static_cast<uint64>(static_cast<uint32>(cell.x)) * 0x9E3779B97F4A7C15ULL) ^
-               (static_cast<uint64>(static_cast<uint32>(cell.y)) * 0xC2B2AE3D27D4EB4FULL);
+        (static_cast<uint64>(static_cast<uint32>(cell.x)) * 0x9E3779B97F4A7C15ULL) ^
+        (static_cast<uint64>(static_cast<uint32>(cell.y)) * 0xC2B2AE3D27D4EB4FULL);
     h ^= h >> 30U;
     h *= 0xBF58476D1CE4E5B9ULL;
     h ^= h >> 27U;
@@ -23,11 +25,15 @@ auto placement_hash(uint32 seed, vec2i cell, uint64 salt) -> uint64 {
     return h ^ (h >> 31U);
 }
 
-auto unit_of(uint64 h, uint32 lane) -> float64 {
+auto unit_of(
+    uint64 h, uint32 lane
+) -> float64 {
     return static_cast<float64>((h >> (lane * 16U)) & 0xFFFFU) / 65535.0;
 }
 
-auto floor_div(int32 a, int32 b) -> int32 {
+auto floor_div(
+    int32 a, int32 b
+) -> int32 {
     return a >= 0 ? a / b : ((a - b) + 1) / b;
 }
 
@@ -40,9 +46,10 @@ auto perlin_terrain_generator::cave_near_root_(
         return false;
     }
     for (int32 depth = 0; depth <= tree_root_depth; ++depth) {
-        const int32 y       = surface - depth;
-        const float32 leak  = cave_entrance_leak_at(x, z);
-        const float32 field = std::max(cave_field_at(x, y, z, depth), leak * params_.cave_entrance_field);
+        const int32 y      = surface - depth;
+        const float32 leak = cave_entrance_leak_at(x, z);
+        const float32 field =
+            std::max(cave_field_at(x, y, z, depth), leak * params_.cave_entrance_field);
         if (field <= 0.0F) {
             continue;
         }
@@ -70,8 +77,9 @@ auto perlin_terrain_generator::plant_candidate_(
 
     const forest& woods = woods_of(biomes_[shape.biome]);
     const float64 f     = woods.patch_frequency;
-    const float64 n =
-        noise_.fractal((static_cast<float64>(x) * f) + 3301.0, (static_cast<float64>(z) * f) - 3301.0, 2);
+    const float64 n     = noise_.fractal(
+        (static_cast<float64>(x) * f) + 3301.0, (static_cast<float64>(z) * f) - 3301.0, 2
+    );
     const float64 patch = 0.5 + (0.5 * std::tanh(n * 2.5));
     const bool in_woods = patch > 1.0 - static_cast<float64>(woods.density);
 
@@ -81,7 +89,10 @@ auto perlin_terrain_generator::plant_candidate_(
     }
 
     const float32 slope = slope_between(
-        shape_at(x - 1, z).height, shape.height, shape_at(x + 1, z).height, shape_at(x, z - 1).height,
+        shape_at(x - 1, z).height,
+        shape.height,
+        shape_at(x + 1, z).height,
+        shape_at(x, z - 1).height,
         shape_at(x, z + 1).height
     );
     if (!paint_at_(x, z, shape, slope).fertile || cave_near_root_(x, shape.surface, z)) {
@@ -109,7 +120,9 @@ auto perlin_terrain_generator::grow_plant_(
     };
 
     return grow_tree(
-        woods.tree, candidate.id, candidate.turns,
+        woods.tree,
+        candidate.id,
+        candidate.turns,
         matter{tone_at(facts, woods.tree.bark, "bark", 991.0), woods.tree.bark.made_of},
         matter{tone_at(facts, woods.tree.leaves, "leaves", 997.0), woods.tree.leaves.made_of}
     );
@@ -120,9 +133,10 @@ auto perlin_terrain_generator::reach_of_(
 ) const -> int32 {
     const auto& tree = woods_of(biomes_[candidate.biome]).tree;
     return static_cast<int32>(std::ceil(
-               static_cast<float32>(tree.max_height) * ((tree.branch_reach * 1.25F) + (tree.crown_share * 1.15F))
+               static_cast<float32>(tree.max_height) *
+               ((tree.branch_reach * 1.25F) + (tree.crown_share * 1.15F))
            )) +
-           4;
+        4;
 }
 
 auto perlin_terrain_generator::grown_plant_(
@@ -212,7 +226,9 @@ auto perlin_terrain_generator::plants_near_(
             if (hi.x <= cx * s || lo.x >= (cx * s) + s || hi.z <= cz * s || lo.z >= (cz * s) + s) {
                 continue;
             }
-            out.push_back({.id = candidate->id, .root = candidate->root, .shape = std::move(shape)});
+            out.push_back(
+                {.id = candidate->id, .root = candidate->root, .shape = std::move(shape)}
+            );
         }
     }
     std::ranges::sort(out, {}, &placed_plant::id);
@@ -243,7 +259,10 @@ auto perlin_terrain_generator::footing_of_(
 
 // см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::plant_chunk_(
-    asset::model_edit_access& writer, asset::content_read_view voxels, vec3i base, std::span<const placed_plant> plants
+    ::vw::content::model_edit_access& writer,
+    ::vw::content::content_read_view voxels,
+    vec3i base,
+    std::span<const placed_plant> plants
 ) -> void {
     constexpr int32 s = chunk_side;
 
@@ -264,7 +283,7 @@ auto perlin_terrain_generator::plant_chunk_(
                 }
                 const matter here = voxels.get_matter(at.x, at.y, at.z);
                 const bool open   = here.is_empty() || here.made_of == materials::leaves ||
-                                    (wood_pass && here.made_of == materials::wood);
+                    (wood_pass && here.made_of == materials::wood);
                 if (open) {
                     writer.set(at, v.look);
                 }

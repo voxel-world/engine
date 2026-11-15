@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -23,7 +22,10 @@ constexpr float32 action_column  = 250.f;
 }  // namespace
 
 edit_components_modal::edit_components_modal(
-    engine_type& eng, app_state& st, operation_manager& op_manager, asset::model_library& library
+    engine_type& eng,
+    app_state& st,
+    operation_manager& op_manager,
+    vw::content::model_library& library
 )
     : engine_(&eng)
     , state_(&st)

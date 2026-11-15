@@ -2,7 +2,6 @@
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 using namespace vw;

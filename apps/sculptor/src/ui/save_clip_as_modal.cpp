@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -51,9 +50,7 @@ auto save_clip_as_modal::render(
 
 auto save_clip_as_modal::render_overwrite_confirmation_() -> void {
     ImGui::TextColored(
-        ImVec4{1.0f, 1.0f, 0.0f, 1.0f},
-        "File \"%s.voxa\" already exists. Overwrite?",
-        name_.c_str()
+        ImVec4{1.0f, 1.0f, 0.0f, 1.0f}, "File \"%s.voxa\" already exists. Overwrite?", name_.c_str()
     );
     ImGui::Spacing();
 
@@ -113,7 +110,7 @@ auto save_clip_as_modal::save_clip_() -> bool {
         return false;
     }
 
-    auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     if (registry.has(name_)) {
         error_ = "A clip with this name is already open.";
         return false;

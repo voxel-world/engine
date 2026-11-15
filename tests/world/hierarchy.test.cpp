@@ -4,8 +4,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -13,17 +12,23 @@ using namespace vw::ecs;
 
 namespace {
 
-auto make_node(world& w) -> entity {
+auto make_node(
+    world& w
+) -> entity {
     return w.create().with<transform_component>().with<hierarchy_component>().get_entity();
 }
 
-auto children_of(world& w, entity ent) -> std::vector<entity> {
+auto children_of(
+    world& w, entity ent
+) -> std::vector<entity> {
     return w.get<hierarchy_component>(ent).children;
 }
 
 }  // namespace
 
-TEST_CASE("a new parent takes the node away from the old one", "[world][hierarchy]") {
+TEST_CASE(
+    "a new parent takes the node away from the old one", "[world][hierarchy]"
+) {
     world w;
     auto& hierarchy = w.system<hierarchy_system>();
 
@@ -41,7 +46,9 @@ TEST_CASE("a new parent takes the node away from the old one", "[world][hierarch
     REQUIRE(w.get<hierarchy_component>(hand).parent == arm);
 }
 
-TEST_CASE("a child can be put at a given place among its siblings", "[world][hierarchy]") {
+TEST_CASE(
+    "a child can be put at a given place among its siblings", "[world][hierarchy]"
+) {
     world w;
     auto& hierarchy = w.system<hierarchy_system>();
 
@@ -70,7 +77,9 @@ TEST_CASE("a child can be put at a given place among its siblings", "[world][hie
     }
 }
 
-TEST_CASE("moving the root reaches every level of a deep chain", "[world][hierarchy]") {
+TEST_CASE(
+    "moving the root reaches every level of a deep chain", "[world][hierarchy]"
+) {
     world w;
     auto& hierarchy = w.system<hierarchy_system>();
     auto& transform = w.system<transform_system>();
@@ -103,7 +112,9 @@ TEST_CASE("moving the root reaches every level of a deep chain", "[world][hierar
     }
 }
 
-TEST_CASE("a node moved after its parent in the same frame stays correct", "[world][hierarchy]") {
+TEST_CASE(
+    "a node moved after its parent in the same frame stays correct", "[world][hierarchy]"
+) {
     world w;
     auto& hierarchy = w.system<hierarchy_system>();
     auto& transform = w.system<transform_system>();
@@ -124,8 +135,7 @@ TEST_CASE("a node moved after its parent in the same frame stays correct", "[wor
     w.edit<ecs::transform_component>(middle).set_position({0.0F, 3.0F, 0.0F});
     w.step();
 
-    const auto leaf_at = world_matrix_of(w, leaf) *
-        vec3f{0.0F, 0.0F, 0.0F};
+    const auto leaf_at = world_matrix_of(w, leaf) * vec3f{0.0F, 0.0F, 0.0F};
 
     REQUIRE(leaf_at.x == Catch::Approx(5.0F));
     REQUIRE(leaf_at.y == Catch::Approx(3.0F));

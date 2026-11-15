@@ -2,11 +2,11 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::ecs {
 
-using namespace ::vw::asset;
+using namespace ::vw::content;
 
 namespace {
 
@@ -23,29 +23,39 @@ static_assert(bit0 + apron == 64);
 constexpr uint64 outside_low  = (uint64{1} << bit0) - 1;
 constexpr uint64 outside_high = ~((uint64{1} << (bit0 + span - 128)) - 1);
 
-[[nodiscard]] auto row_base(int32 y, int32 z) -> std::size_t {
+[[nodiscard]] auto row_base(
+    int32 y, int32 z
+) -> std::size_t {
     return ((static_cast<std::size_t>(y) * span) + static_cast<std::size_t>(z)) * words;
 }
 
-auto seal_outside(uint64* row) -> void {
+auto seal_outside(
+    uint64* row
+) -> void {
     row[0] |= outside_low;
     row[2] |= outside_high;
 }
 
-auto pad_as_sky(const uint64* in, uint64* out) -> void {
+auto pad_as_sky(
+    const uint64* in, uint64* out
+) -> void {
     out[0] = in[0] | outside_low;
     out[1] = in[1];
     out[2] = in[2] | outside_high;
 }
 
-auto shift_west(const uint64* in, uint64* out) -> void {
+auto shift_west(
+    const uint64* in, uint64* out
+) -> void {
     out[2] = (in[2] << 1) | (in[1] >> 63);
     out[1] = (in[1] << 1) | (in[0] >> 63);
     out[0] = in[0] << 1;
     seal_outside(out);
 }
 
-auto shift_east(const uint64* in, uint64* out) -> void {
+auto shift_east(
+    const uint64* in, uint64* out
+) -> void {
     out[0] = (in[0] >> 1) | (in[1] << 63);
     out[1] = (in[1] >> 1) | (in[2] << 63);
     out[2] = in[2] >> 1;
@@ -54,12 +64,21 @@ auto shift_east(const uint64* in, uint64* out) -> void {
 
 }  // namespace
 
-light_column::light_column(std::span<const chunk_occupancy* const> chunks_bottom_up)
+light_column::light_column(
+    std::span<const chunk_occupancy* const> chunks_bottom_up
+)
     : light_column{
-          neighbourhood{{
-              {}, {}, {}, {}, column_slice{.occupancy = chunks_bottom_up, .models = {}},
-              {}, {}, {}, {}
-          }},
+          neighbourhood{
+              {{},
+               {},
+               {},
+               {},
+               column_slice{.occupancy = chunks_bottom_up, .models = {}},
+               {},
+               {},
+               {},
+               {}}
+          },
           material_levels{},
           {}
       } {}
@@ -89,14 +108,17 @@ light_column::light_column(
     spread_(light_channel::block);
 }
 
-auto light_column::solid_at_(int32 x, int32 y, int32 z) const -> bool {
+auto light_column::solid_at_(
+    int32 x, int32 y, int32 z
+) const -> bool {
     const int32 bit = x + bit0;
-    return ((buffers_.solid[row_base(y, z) + static_cast<std::size_t>(bit / 64)] >>
-             (bit % 64)) &
+    return ((buffers_.solid[row_base(y, z) + static_cast<std::size_t>(bit / 64)] >> (bit % 64)) &
             1U) != 0;
 }
 
-auto light_column::build_solid_(const neighbourhood& around) -> void {
+auto light_column::build_solid_(
+    const neighbourhood& around
+) -> void {
     auto& solid = buffers_.solid;
 
     const auto plane = static_cast<std::size_t>(height_) * span * words;
@@ -177,10 +199,10 @@ auto light_column::seed_sky_() -> void {
 
     for (int32 y = 0; y < height_; ++y) {
         for (int32 z = 0; z < span; ++z) {
-            const auto at        = row_base(y, z);
-            const uint64* here   = &sky[at];
-            const uint64* north  = (z > 0) ? &sky[row_base(y, z - 1)] : all_sky;
-            const uint64* south  = (z + 1 < span) ? &sky[row_base(y, z + 1)] : all_sky;
+            const auto at       = row_base(y, z);
+            const uint64* here  = &sky[at];
+            const uint64* north = (z > 0) ? &sky[row_base(y, z - 1)] : all_sky;
+            const uint64* south = (z + 1 < span) ? &sky[row_base(y, z + 1)] : all_sky;
 
             if ((here[0] | here[1] | here[2]) == 0) {
                 continue;
@@ -203,13 +225,10 @@ auto light_column::seed_sky_() -> void {
                 while (lit != 0) {
                     const auto b = static_cast<int32>(std::countr_zero(lit));
                     lit &= lit - 1;
-                    levels[static_cast<std::size_t>(
-                        index_((w * 64) + b - bit0, y, z)
-                    )] = max_level;
+                    levels[static_cast<std::size_t>(index_((w * 64) + b - bit0, y, z))] = max_level;
                 }
 
-                uint64 edge =
-                    here[w] & ~(west[w] & east[w] & north_pad[w] & south_pad[w]);
+                uint64 edge = here[w] & ~(west[w] & east[w] & north_pad[w] & south_pad[w]);
                 while (edge != 0) {
                     const auto b = static_cast<int32>(std::countr_zero(edge));
                     edge &= edge - 1;
@@ -218,7 +237,6 @@ auto light_column::seed_sky_() -> void {
             }
         }
     }
-
 }
 
 auto light_column::seed_block_(
@@ -268,9 +286,7 @@ auto light_column::seed_block_(
                                     continue;
                                 }
 
-                                body(
-                                    mdl, px, py, pz, x0, floor + (py * ps), z0, uniform, fill
-                                );
+                                body(mdl, px, py, pz, x0, floor + (py * ps), z0, uniform, fill);
                             }
                         }
                     }
@@ -279,8 +295,15 @@ auto light_column::seed_block_(
         }
     };
 
-    each_page([&](content_read_view mdl, int32 px, int32 py, int32 pz, int32 x0, int32 y0,
-                  int32 z0, bool uniform, uint8 fill) {
+    each_page([&](content_read_view mdl,
+                  int32 px,
+                  int32 py,
+                  int32 pz,
+                  int32 x0,
+                  int32 y0,
+                  int32 z0,
+                  bool uniform,
+                  uint8 fill) {
         for (int32 lz = 0; lz < ps; ++lz) {
             const int32 z = z0 + lz;
             if (z < 0 || z >= span) {
@@ -296,10 +319,10 @@ auto light_column::seed_block_(
                         continue;
                     }
 
-                    const uint8 level =
-                        uniform ? fill
-                                : emission[mdl.get_material((px * ps) + lx, (py * ps) + ly, (pz * ps) + lz)
-                                               .value];
+                    const uint8 level = uniform ?
+                        fill :
+                        emission[mdl.get_material((px * ps) + lx, (py * ps) + ly, (pz * ps) + lz)
+                                     .value];
                     if (level == 0) {
                         continue;
                     }
@@ -325,50 +348,60 @@ auto light_column::seed_block_(
         };
 
         return lower(x - 1, y, z) || lower(x + 1, y, z) || lower(x, y, z - 1) ||
-               lower(x, y, z + 1) || lower(x, y - 1, z) || lower(x, y + 1, z);
+            lower(x, y, z + 1) || lower(x, y - 1, z) || lower(x, y + 1, z);
     };
 
-    each_page([&]([[maybe_unused]] content_read_view mdl, [[maybe_unused]] int32 px,
-                  [[maybe_unused]] int32 py, [[maybe_unused]] int32 pz, int32 x0, int32 y0,
-                  int32 z0, bool uniform, [[maybe_unused]] uint8 fill) {
-        for (int32 lz = 0; lz < ps; ++lz) {
-            const int32 z = z0 + lz;
-            if (z < 0 || z >= span) {
-                continue;
-            }
+    each_page(
+        [&]([[maybe_unused]] content_read_view mdl,
+            [[maybe_unused]] int32 px,
+            [[maybe_unused]] int32 py,
+            [[maybe_unused]] int32 pz,
+            int32 x0,
+            int32 y0,
+            int32 z0,
+            bool uniform,
+            [[maybe_unused]] uint8 fill) {
+            for (int32 lz = 0; lz < ps; ++lz) {
+                const int32 z = z0 + lz;
+                if (z < 0 || z >= span) {
+                    continue;
+                }
 
-            for (int32 ly = 0; ly < ps; ++ly) {
-                const int32 y = y0 + ly;
+                for (int32 ly = 0; ly < ps; ++ly) {
+                    const int32 y = y0 + ly;
 
-                for (int32 lx = 0; lx < ps; ++lx) {
-                    const bool shell = lx == 0 || lx == ps - 1 || ly == 0 || ly == ps - 1 ||
-                                       lz == 0 || lz == ps - 1;
-                    if (uniform && !shell) {
-                        continue;
-                    }
+                    for (int32 lx = 0; lx < ps; ++lx) {
+                        const bool shell = lx == 0 || lx == ps - 1 || ly == 0 || ly == ps - 1 ||
+                            lz == 0 || lz == ps - 1;
+                        if (uniform && !shell) {
+                            continue;
+                        }
 
-                    const int32 x = x0 + lx;
-                    if (x < 0 || x >= span) {
-                        continue;
-                    }
+                        const int32 x = x0 + lx;
+                        if (x < 0 || x >= span) {
+                            continue;
+                        }
 
-                    const auto at    = static_cast<std::size_t>(index_(x, y, z));
-                    const auto level = static_cast<uint8>(levels[at] >> 4);
+                        const auto at    = static_cast<std::size_t>(index_(x, y, z));
+                        const auto level = static_cast<uint8>(levels[at] >> 4);
 
-                    if (level <= 1) {
-                        continue;
-                    }
+                        if (level <= 1) {
+                            continue;
+                        }
 
-                    if (gives(x, y, z, level)) {
-                        buffers_.seeds[level].push_back(static_cast<int32>(at));
+                        if (gives(x, y, z, level)) {
+                            buffers_.seeds[level].push_back(static_cast<int32>(at));
+                        }
                     }
                 }
             }
         }
-    });
+    );
 }
 
-auto light_column::spread_(light_channel channel) -> void {
+auto light_column::spread_(
+    light_channel channel
+) -> void {
     auto& levels  = buffers_.levels;
     auto& solid   = buffers_.solid;
     auto& current = buffers_.frontier;
@@ -402,8 +435,7 @@ auto light_column::spread_(light_channel channel) -> void {
                 }
 
                 const int32 bit = nx + bit0;
-                if (((solid[row_base(ny, nz) + static_cast<std::size_t>(bit / 64)] >>
-                      (bit % 64)) &
+                if (((solid[row_base(ny, nz) + static_cast<std::size_t>(bit / 64)] >> (bit % 64)) &
                      1U) != 0) {
                     return;
                 }
@@ -413,8 +445,7 @@ auto light_column::spread_(light_channel channel) -> void {
                     return;
                 }
 
-                levels[to] =
-                    static_cast<uint8>((levels[to] & keep) | (child << shift));
+                levels[to] = static_cast<uint8>((levels[to] & keep) | (child << shift));
                 next.push_back(static_cast<int32>(to));
             };
 
@@ -521,9 +552,9 @@ auto gather_boundary(
     for (const vec3i step : spatial::cube::edge_offsets) {
         for (int32 along = 0; along < side; ++along) {
             out.set_edge_level(
-                step, along,
-                at(beyond(step.x, along), y_base + beyond(step.y, along),
-                   beyond(step.z, along))
+                step,
+                along,
+                at(beyond(step.x, along), y_base + beyond(step.y, along), beyond(step.z, along))
             );
         }
     }
@@ -531,7 +562,9 @@ auto gather_boundary(
     return out;
 }
 
-auto light_column::bake(int32 y_base, light_channel channel) const -> light_field {
+auto light_column::bake(
+    int32 y_base, light_channel channel
+) const -> light_field {
     constexpr int32 pages_side = light_field::pages_side;
     constexpr int32 page_count = light_field::page_count;
     constexpr int32 page_side  = light_field::page;
@@ -540,8 +573,8 @@ auto light_column::bake(int32 y_base, light_channel channel) const -> light_fiel
         return light_field{};
     }
 
-    const int32 shift          = shift_of(channel);
-    constexpr uint64 nibbles   = 0x0F0F0F0F0F0F0F0FULL;
+    const int32 shift        = shift_of(channel);
+    constexpr uint64 nibbles = 0x0F0F0F0F0F0F0F0FULL;
 
     auto around = gather_boundary(*this, y_base, channel);
 
@@ -563,14 +596,13 @@ auto light_column::bake(int32 y_base, light_channel channel) const -> light_fiel
                     run = (run >> shift) & nibbles;
 
                     const auto first = static_cast<uint8>(run & 0xFFU);
-                    const auto slot  = static_cast<std::size_t>(light_field::page_index(px, py, pz));
+                    const auto slot = static_cast<std::size_t>(light_field::page_index(px, py, pz));
 
                     if (ly == 0 && (z % page_side) == 0) {
                         level[slot] = first;
                     }
 
-                    const bool same =
-                        run == (static_cast<uint64>(first) * 0x0101010101010101ULL) &&
+                    const bool same = run == (static_cast<uint64>(first) * 0x0101010101010101ULL) &&
                         first == level[slot];
                     mixed[slot] |= static_cast<uint8>(!same);
                 }
@@ -578,9 +610,9 @@ auto light_column::bake(int32 y_base, light_channel channel) const -> light_fiel
         }
     }
 
-    const bool chunk_uniform = std::ranges::none_of(mixed, [](uint8 m) -> bool {
-        return m != 0;
-    }) && std::ranges::all_of(level, [&](uint8 l) -> bool { return l == level[0]; });
+    const bool chunk_uniform =
+        std::ranges::none_of(mixed, [](uint8 m) -> bool { return m != 0; }) &&
+        std::ranges::all_of(level, [&](uint8 l) -> bool { return l == level[0]; });
 
     if (chunk_uniform) {
         return light_field{level[0], std::move(around)};
@@ -608,11 +640,9 @@ auto light_column::bake(int32 y_base, light_channel channel) const -> light_fiel
 
                         for (int32 lx = 0; lx < page_side; ++lx) {
                             const int32 at = lx + (ly * page_side) + (lz * page_side * page_side);
-                            const auto nibble =
-                                static_cast<uint8>((row[lx] >> shift) & 0x0FU);
-                            packed[static_cast<std::size_t>(at / 2)] |= static_cast<uint8>(
-                                (at % 2) == 0 ? nibble : (nibble << 4)
-                            );
+                            const auto nibble = static_cast<uint8>((row[lx] >> shift) & 0x0FU);
+                            packed[static_cast<std::size_t>(at / 2)] |=
+                                static_cast<uint8>((at % 2) == 0 ? nibble : (nibble << 4));
                         }
                     }
                 }

@@ -2,9 +2,7 @@
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
-import vw.physics;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -52,8 +50,9 @@ public:
     auto load_into(
         world_grid& grid, vec2i column
     ) -> void {
-        auto model =
-            asset::create_model_resource(w.resource<asset::model_registry>(), {64, 64, 64});
+        auto model = vw::content::create_model_resource(
+            w.resource<vw::content::model_registry>(), {64, 64, 64}
+        );
         {
             auto writer = model.edit();
             for (int32 z = 0; z < chunk::size; ++z) {
@@ -62,9 +61,9 @@ public:
                 }
             }
         }
-        static_cast<void>(
-            grid.place_chunk({column.x, 0, column.y}, std::make_shared<asset::chunk_volume>(model))
-        );
+        static_cast<void>(grid.place_chunk(
+            {column.x, 0, column.y}, std::make_shared<vw::content::chunk_volume>(model)
+        ));
         grid.register_column(column, {0});
     }
 

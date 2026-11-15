@@ -9,8 +9,7 @@ import std;
 import vw.core;
 import :resource.occupancy_layout;
 import :frames_in_flight;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :gpu_buffers;
 import :resource.model_occupancy;
@@ -53,7 +52,8 @@ public:
     using layout = gfx::occupancy_clipmap_layout;
 
     occupancy_clipmap(
-        vulkan_context& context, vk::DescriptorPool descriptor_pool,
+        vulkan_context& context,
+        vk::DescriptorPool descriptor_pool,
         const model_occupancy_buffer& model_volumes
     );
     ~occupancy_clipmap();
@@ -70,7 +70,9 @@ public:
         return set_layout_;
     }
 
-    [[nodiscard]] auto get_descriptor_set(uint32 frame) const -> vk::DescriptorSet {
+    [[nodiscard]] auto get_descriptor_set(
+        uint32 frame
+    ) const -> vk::DescriptorSet {
         return sets_[frame];
     }
 
@@ -136,8 +138,10 @@ private:
     auto enqueue_(level_state& state, int32 index) -> void;
     auto pack_queued_(const ecs::world_grid& grid, frame_budget& budget, frame_state& frame)
         -> void;
-    [[nodiscard]] auto read_chunk_(const ecs::world_grid& grid, vec3i chunk) -> asset::model_fill;
-    auto stage_(frame_state& frame, int32 level, slot& held, asset::model_fill fill) -> bool;
+    [[nodiscard]] auto read_chunk_(const ecs::world_grid& grid, vec3i chunk)
+        -> ::vw::content::model_fill;
+    auto stage_(frame_state& frame, int32 level, slot& held, ::vw::content::model_fill fill)
+        -> bool;
     auto report_packed_(const packed_change& change) -> void;
     [[nodiscard]] auto known_below_(vec3i chunk, int32 level) const -> uint8;
     [[nodiscard]] auto has_room_for_(int32 level) const -> bool;
@@ -167,10 +171,9 @@ private:
 
     occupancy_params params_{};
     uint32 frames_behind_ = frames_in_flight;
-    auto mark_(level_state& state, int32 level, std::size_t index, bool known, bool hollow)
-        -> void;
+    auto mark_(level_state& state, int32 level, std::size_t index, bool known, bool hollow) -> void;
 
-    std::unique_ptr<asset::chunk_occupancy> scratch_;
+    std::unique_ptr<::vw::content::chunk_occupancy> scratch_;
     occupancy_stats stats_;
 };
 

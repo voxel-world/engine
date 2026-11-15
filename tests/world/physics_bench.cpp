@@ -1,10 +1,8 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.physics;
 
 using namespace vw;
 
@@ -22,9 +20,11 @@ const vec3f pull{0.0f, -300.0f, 0.0f};
 
 struct terrain_world final {
     ecs::world world;
-    asset::model_identity_pool identities;
-    asset::page_pool pages;
-    ecs::perlin_terrain_generator generator{identities, pages, ecs::perlin_terrain_generator::params{}};
+    vw::content::model_identity_pool identities;
+    vw::content::page_pool pages;
+    ecs::perlin_terrain_generator generator{
+        identities, pages, ecs::perlin_terrain_generator::params{}
+    };
     ecs::world_grid grid{world, ecs::perlin_terrain_generator::params{}.world_units_per_voxel};
 
     terrain_world() {
@@ -58,7 +58,9 @@ struct terrain_world final {
         return static_cast<float32>(columns_across / 2 * ecs::chunk::size - 8) * units();
     }
 
-    [[nodiscard]] auto surface(float32 x, float32 z) const -> float32 {
+    [[nodiscard]] auto surface(
+        float32 x, float32 z
+    ) const -> float32 {
         const auto cell = [&](float32 at) { return static_cast<int32>(std::floor(at / units())); };
         const auto top  = grid.get_surface_voxel_y(cell(x), cell(z));
         return top ? static_cast<float32>(*top + 1) * units() : 0.0f;
@@ -71,7 +73,9 @@ struct ray final {
 };
 
 template <typename Body>
-auto measure(std::string_view name, uint32 operations, Body&& body) -> void {
+auto measure(
+    std::string_view name, uint32 operations, Body&& body
+) -> void {
     std::array<float64, repeats> runs{};
     uint64 sink = 0;
     for (float64& run : runs) {
@@ -82,13 +86,18 @@ auto measure(std::string_view name, uint32 operations, Body&& body) -> void {
     }
     std::ranges::sort(runs);
     std::println(
-        "{:<26} {:>10.1f} ns/op   min {:>9.1f}   max {:>9.1f}   check {}", name, runs[repeats / 2], runs.front(),
-        runs.back(), sink % 100000U
+        "{:<26} {:>10.1f} ns/op   min {:>9.1f}   max {:>9.1f}   check {}",
+        name,
+        runs[repeats / 2],
+        runs.front(),
+        runs.back(),
+        sink % 100000U
     );
 }
 
-auto random_rays(const terrain_world& land, std::mt19937& dice, float32 least, float32 most, bool level)
-    -> std::vector<ray> {
+auto random_rays(
+    const terrain_world& land, std::mt19937& dice, float32 least, float32 most, bool level
+) -> std::vector<ray> {
     std::uniform_real_distribution<float32> across{-land.reach(), land.reach()};
     std::uniform_real_distribution<float32> unit{0.0f, 1.0f};
     std::vector<ray> made;
@@ -112,7 +121,9 @@ auto random_rays(const terrain_world& land, std::mt19937& dice, float32 least, f
     return made;
 }
 
-auto lying_boxes(const terrain_world& land, std::mt19937& dice, uint32 count) -> std::vector<physics::oriented_box> {
+auto lying_boxes(
+    const terrain_world& land, std::mt19937& dice, uint32 count
+) -> std::vector<physics::oriented_box> {
     std::uniform_real_distribution<float32> across{-land.reach(), land.reach()};
     std::uniform_real_distribution<float32> size{4.0f, 12.0f};
     std::vector<physics::oriented_box> made;
@@ -126,7 +137,9 @@ auto lying_boxes(const terrain_world& land, std::mt19937& dice, uint32 count) ->
     return made;
 }
 
-auto measure_queries(const terrain_world& land) -> void {
+auto measure_queries(
+    const terrain_world& land
+) -> void {
     std::mt19937 dice{7U};
     const ecs::grid_voxels field{land.grid};
 
@@ -147,7 +160,9 @@ auto measure_queries(const terrain_world& land) -> void {
 
     physics::space crowded;
     for (const auto& box : lying_boxes(land, dice, 1000)) {
-        static_cast<void>(crowded.add({.box = box, .layer = things, .motion = physics::body_motion::fixed}));
+        static_cast<void>(
+            crowded.add({.box = box, .layer = things, .motion = physics::body_motion::fixed})
+        );
     }
     measure("ray.bodies.short", query_count, [&] { return cast_all(crowded, short_rays); });
     measure("ray.bodies.long", query_count, [&] { return cast_all(crowded, long_rays); });
@@ -223,35 +238,49 @@ struct heap_tally final {
     uint64 reused = 0;
     std::vector<uint32> asleep;
 
-    auto print(std::string_view name) const -> void {
+    auto print(
+        std::string_view name
+    ) const -> void {
         const auto [fewest, most] = std::ranges::minmax(asleep);
         float64 sum               = 0.0;
         for (const uint32 one : asleep) {
             sum += one;
         }
         std::println(
-            "{:<26} {:>10.3f} ms/step  worst {:>7.3f}   awake {:>6.1f}   reused {:>6.1f}   asleep at end {:.1f} ({}..{})",
-            name, spent / static_cast<float64>(ticks), worst, static_cast<float64>(awake) / static_cast<float64>(ticks),
-            static_cast<float64>(reused) / static_cast<float64>(ticks), sum / static_cast<float64>(asleep.size()),
-            fewest, most
+            "{:<26} {:>10.3f} ms/step  worst {:>7.3f}   awake {:>6.1f}   reused {:>6.1f}   asleep "
+            "at end {:.1f} ({}..{})",
+            name,
+            spent / static_cast<float64>(ticks),
+            worst,
+            static_cast<float64>(awake) / static_cast<float64>(ticks),
+            static_cast<float64>(reused) / static_cast<float64>(ticks),
+            sum / static_cast<float64>(asleep.size()),
+            fewest,
+            most
         );
     }
 };
 
-auto heap_round(terrain_world& land, uint32 count, uint32 seed, heap_tally& settle, heap_tally& walked) -> void {
+auto heap_round(
+    terrain_world& land, uint32 count, uint32 seed, heap_tally& settle, heap_tally& walked
+) -> void {
     const ecs::grid_voxels field{land.grid};
     physics::space bodies;
     physics::solver steps;
     std::mt19937 dice{seed};
     std::uniform_real_distribution<float32> spread{-48.0f, 48.0f};
-    constexpr std::array<vec3f, 3> halves{vec3f{6.0f, 6.0f, 6.0f}, vec3f{10.0f, 8.0f, 12.0f}, vec3f{16.0f, 10.0f, 16.0f}};
+    constexpr std::array<vec3f, 3> halves{
+        vec3f{6.0f, 6.0f, 6.0f}, vec3f{10.0f, 8.0f, 12.0f}, vec3f{16.0f, 10.0f, 16.0f}
+    };
     const float32 ground = land.surface(0.0f, 0.0f);
     for (uint32 index = 0; index < count; ++index) {
         const vec3f half = halves[index % halves.size()];
         const float32 x  = spread(dice);
         const float32 z  = spread(dice);
         static_cast<void>(bodies.add({
-            .box           = {.center = {x, ground + 40.0f + static_cast<float32>(index / 20) * 26.0f, z}, .half = half},
+            .box =
+                {.center = {x, ground + 40.0f + static_cast<float32>(index / 20) * 26.0f, z},
+                 .half   = half},
             .layer         = things,
             .motion        = physics::body_motion::loose,
             .matter        = {.mass = half.x * half.y * half.z / 216.0f},
@@ -264,7 +293,8 @@ auto heap_round(terrain_world& land, uint32 count, uint32 seed, heap_tally& sett
             before_step(tick);
             const auto start = bench_clock::now();
             steps.step(bodies, &field, step_seconds, pull);
-            const float64 took = std::chrono::duration<float64, std::milli>(bench_clock::now() - start).count();
+            const float64 took =
+                std::chrono::duration<float64, std::milli>(bench_clock::now() - start).count();
             tally.spent += took;
             tally.worst = std::max(tally.worst, took);
             tally.awake += steps.report().awake;
@@ -284,7 +314,7 @@ auto heap_round(terrain_world& land, uint32 count, uint32 seed, heap_tally& sett
         .collides_with = things,
     });
     run(walked, 900, [&](uint32 tick) {
-        const float32 way = (tick / 180) % 2 == 0 ? 60.0f : -60.0f;
+        const float32 way           = (tick / 180) % 2 == 0 ? 60.0f : -60.0f;
         physics::oriented_box moved = bodies.box_of(walker);
         moved.center.x += way * step_seconds;
         moved.center.y = land.surface(moved.center.x, moved.center.z) + walker_half.y;
@@ -293,7 +323,9 @@ auto heap_round(terrain_world& land, uint32 count, uint32 seed, heap_tally& sett
     });
 }
 
-auto measure_heap(terrain_world& land, uint32 count) -> void {
+auto measure_heap(
+    terrain_world& land, uint32 count
+) -> void {
     constexpr std::array<uint32, 5> seeds{11U, 12U, 13U, 14U, 15U};
     heap_tally settle;
     heap_tally walked;
@@ -304,89 +336,6 @@ auto measure_heap(terrain_world& land, uint32 count) -> void {
     walked.print(std::format("solver.heap{}.walked", count));
 }
 
-auto measure_particles(terrain_world& land, std::string_view name, uint32 edits_per_fountain) -> void {
-    constexpr uint32 fountains     = 25;
-    constexpr uint32 born_per_step = 96;
-    constexpr uint32 warm_steps    = 240;
-    constexpr uint32 timed_steps   = 600;
-    const physics::space bodies;
-    ecs::particle_pool pool;
-    const ecs::particle_kind spark = pool.add_recipe({
-        .seconds = 3.0f, .size = 2.0f, .drag_per_second = 0.2f, .bounce = 0.3f, .slide = 0.5f,
-    });
-    std::mt19937 dice{19U};
-    std::uniform_real_distribution<float32> unit{-1.0f, 1.0f};
-    std::uniform_int_distribution<int32> around{-12, 12};
-    const int32 units = land.grid.world_units_per_voxel();
-    std::vector<vec3f> springs;
-    for (uint32 index = 0; index < fountains; ++index) {
-        const float32 x = static_cast<float32>(index % 5) * 600.0f - 1200.0f;
-        const float32 z = static_cast<float32>(index / 5) * 600.0f - 1200.0f;
-        springs.push_back({x, land.surface(x, z) + 40.0f, z});
-    }
-    std::vector<std::pair<vec3i, matter>> dug;
-    const auto edit = [&] {
-        for (const auto& [spot, kept] : dug) {
-            land.grid.set_voxel(spot, kept);
-        }
-        dug.clear();
-        for (const vec3f& spring : springs) {
-            for (uint32 index = 0; index < edits_per_fountain; ++index) {
-                const float32 x = spring.x + static_cast<float32>(around(dice) * units);
-                const float32 z = spring.z + static_cast<float32>(around(dice) * units);
-                const vec3i spot{
-                    static_cast<int32>(std::floor(x / land.units())) * units,
-                    static_cast<int32>(land.surface(x, z)) - units,
-                    static_cast<int32>(std::floor(z / land.units())) * units,
-                };
-                dug.emplace_back(spot, land.grid.get_matter(spot));
-                land.grid.set_voxel(spot, matter{});
-            }
-        }
-    };
-    float64 spent = 0.0;
-    uint64 alive  = 0;
-    uint64 seen   = land.grid.occupancy_serial();
-    for (uint32 tick = 0; tick < warm_steps + timed_steps; ++tick) {
-        if (edits_per_fountain > 0) {
-            edit();
-        }
-        for (uint32 born = 0; born < born_per_step; ++born) {
-            pool.spawn(spark, {
-                .position = springs[born % fountains],
-                .velocity = {unit(dice) * 120.0f, 200.0f + unit(dice) * 80.0f, unit(dice) * 120.0f},
-            });
-        }
-        const ecs::grid_voxels field{land.grid};
-        const auto start = bench_clock::now();
-        if (const auto changes = land.grid.occupancy_changes_since(seen)) {
-            pool.forget_open_cubes(*changes);
-        } else {
-            pool.forget_all_open_cubes();
-        }
-        seen = land.grid.occupancy_serial();
-        pool.step(step_seconds, pull.y, &field, &bodies);
-        if (tick >= warm_steps) {
-            spent += std::chrono::duration<float64, std::nano>(bench_clock::now() - start).count();
-            alive += pool.stats().alive;
-        }
-    }
-    for (const auto& [spot, kept] : dug) {
-        land.grid.set_voxel(spot, kept);
-    }
-    float64 check = 0.0;
-    for (uint32 slot = 0; slot < pool.slot_count(); ++slot) {
-        if (pool.is_alive(slot)) {
-            check += static_cast<float64>(pool.position(slot).y);
-        }
-    }
-    std::println(
-        "{:<26} {:>10.1f} ns/particle  {:.3f} ms/step   alive {:>6.0f}   asleep at end {}   check {:.0f}",
-        name, spent / static_cast<float64>(alive), spent / timed_steps * 1.0e-6,
-        static_cast<float64>(alive) / timed_steps, pool.stats().asleep, check
-    );
-}
-
 struct wide_world final {
     static constexpr int32 across = 64;
     static constexpr int32 levels = 4;
@@ -395,14 +344,16 @@ struct wide_world final {
     ecs::world_grid grid{world, 16};
 
     wide_world() {
-        const auto air = world.resource<asset::model_registry>().create_unnamed(
+        const auto air = world.resource<vw::content::model_registry>().create_unnamed(
             ecs::chunk::size, ecs::chunk::size, ecs::chunk::size
         );
         for (int32 cx = -across / 2; cx < across / 2; ++cx) {
             for (int32 cz = -across / 2; cz < across / 2; ++cz) {
                 std::vector<int32> held;
                 for (int32 cy = 0; cy < levels; ++cy) {
-                    static_cast<void>(grid.place_chunk({cx, cy, cz}, std::make_shared<asset::chunk_volume>(air)));
+                    static_cast<void>(grid.place_chunk(
+                        {cx, cy, cz}, std::make_shared<vw::content::chunk_volume>(air)
+                    ));
                     held.push_back(cy);
                 }
                 grid.register_column({cx, cz}, std::move(held));
@@ -411,7 +362,9 @@ struct wide_world final {
     }
 };
 
-auto measure_lookups(const ecs::world_grid& grid, std::string_view name, int32 across, int32 levels) -> void {
+auto measure_lookups(
+    const ecs::world_grid& grid, std::string_view name, int32 across, int32 levels
+) -> void {
     std::mt19937 dice{17U};
     std::uniform_int_distribution<int32> sideways{-across / 2 - 1, across / 2};
     std::uniform_int_distribution<int32> level{-2, levels + 1};
@@ -436,7 +389,9 @@ auto measure_lookups(const ecs::world_grid& grid, std::string_view name, int32 a
     });
 }
 
-auto measure_edits(terrain_world& land) -> void {
+auto measure_edits(
+    terrain_world& land
+) -> void {
     std::mt19937 dice{13U};
     std::uniform_real_distribution<float32> across{-land.reach(), land.reach()};
     std::vector<vec3i> spots;
@@ -469,8 +424,11 @@ auto main() -> int {
     const auto start = bench_clock::now();
     terrain_world land;
     std::println(
-        "physics_bench: {} chunks in {}x{} columns, {} units a voxel, built in {:.0f} ms", land.grid.chunk_count(),
-        columns_across, columns_across, land.grid.world_units_per_voxel(),
+        "physics_bench: {} chunks in {}x{} columns, {} units a voxel, built in {:.0f} ms",
+        land.grid.chunk_count(),
+        columns_across,
+        columns_across,
+        land.grid.world_units_per_voxel(),
         std::chrono::duration<float64, std::milli>(bench_clock::now() - start).count()
     );
     measure_queries(land);
@@ -481,8 +439,6 @@ auto main() -> int {
     }
     measure_heap(land, 100);
     measure_heap(land, 300);
-    measure_particles(land, "particle.storm", 0);
-    measure_particles(land, "particle.storm.dug", 2);
     measure_edits(land);
     return 0;
 }

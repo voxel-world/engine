@@ -3,16 +3,15 @@ export module vw.sculptor:state;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 export namespace vw::sculptor {
 
 using world_type     = ecs::world;
-using keyframe_value = std::variant<asset::keyframe_vec3f, asset::keyframe_quat>;
+using keyframe_value = std::variant<vw::content::keyframe_vec3f, vw::content::keyframe_quat>;
 
 auto destroy_editor_entities(world_type& world, std::span<const ecs::entity> roots) -> void;
 
@@ -85,9 +84,9 @@ struct ui_state {
 
 struct candidate_version {
     ecs::entity node;
-    asset::asset_ref source;
-    asset::model_read_lease version;
-    std::vector<asset::asset_ref> aliases;
+    vw::content::asset_ref source;
+    vw::content::model_read_lease version;
+    std::vector<vw::content::asset_ref> aliases;
 };
 
 struct file_state {
@@ -277,29 +276,29 @@ struct scene_state {
 };
 
 struct volume_selection {
-    asset::voxel_bounds box;
+    vw::content::voxel_bounds box;
     std::string node_name;
     vec3i volume_size;
 };
 
 struct volume_state {
-    asset::model_identity source = asset::invalid_model_identity;
-    std::optional<asset::voxel_bounds> occupied;
+    vw::content::model_identity source = vw::content::invalid_model_identity;
+    std::optional<vw::content::voxel_bounds> occupied;
     std::optional<volume_selection> selection;
 };
 
 struct clipboard_state {
-    asset::voxel_clip clip;
+    vw::content::voxel_clip clip;
 };
 
 struct paste_state {
-    asset::voxel_clip clip;
+    vw::content::voxel_clip clip;
     vec3i origin;
-    asset::paste_mode mode = asset::paste_mode::keep_air;
+    vw::content::paste_mode mode = vw::content::paste_mode::keep_air;
 
     std::string node_name;
-    asset::model_read_lease base;
-    asset::model_resource base_resource;
+    vw::content::model_read_lease base;
+    vw::content::model_resource base_resource;
     ecs::entity preview;
     bool base_visible  = true;
     bool valid_extents = true;
@@ -333,19 +332,19 @@ struct tool_state {
 };
 
 struct clip_settings {
-    float32 playback_speed               = 1.0f;
-    asset::animation_loop_mode loop_mode = asset::animation_loop_mode::once;
-    asset::transition blend_transition   = {};
-    asset::transition fade_in            = {};
-    asset::transition fade_out           = {};
+    float32 playback_speed                     = 1.0f;
+    vw::content::animation_loop_mode loop_mode = vw::content::animation_loop_mode::once;
+    vw::content::transition blend_transition   = {};
+    vw::content::transition fade_in            = {};
+    vw::content::transition fade_out           = {};
 };
 
 struct animation_state {
     std::string selected_clip_name;
     std::string selected_track_name;
-    asset::animation_property selected_property = asset::animation_property::position;
+    vw::content::animation_property selected_property = vw::content::animation_property::position;
 
-    uint32 selected_keyframe_id = asset::invalid_keyframe_id;
+    uint32 selected_keyframe_id = vw::content::invalid_keyframe_id;
     float32 timeline_cursor     = 0.f;
     std::unordered_set<std::string> expanded_tracks;
 
@@ -439,8 +438,8 @@ struct fitting_state {
 };
 
 struct fsm_document {
-    asset::asset_ref source;
-    asset::voxf_data data;
+    vw::content::asset_ref source;
+    vw::content::voxf_data data;
     bool has_unsaved_changes = false;
 
     std::string selected_state;
@@ -456,7 +455,8 @@ struct fsm_document {
 
         for (const auto& state : data.states) {
             const auto leads = std::ranges::any_of(
-                state.transitions, [state_name](const asset::animation_fsm::transition_rule& rule) {
+                state.transitions,
+                [state_name](const vw::content::animation_fsm::transition_rule& rule) {
                     return rule.target_state == state_name;
                 }
             );
@@ -466,7 +466,8 @@ struct fsm_document {
         }
 
         const auto from_any = std::ranges::any_of(
-            data.any_transitions, [state_name](const asset::animation_fsm::transition_rule& rule) {
+            data.any_transitions,
+            [state_name](const vw::content::animation_fsm::transition_rule& rule) {
                 return rule.target_state == state_name;
             }
         );

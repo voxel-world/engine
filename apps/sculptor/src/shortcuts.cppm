@@ -3,8 +3,7 @@ export module vw.sculptor:shortcuts;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.platform;
+import vw.gfx.window;
 import :state;
 
 export namespace vw::sculptor {
@@ -84,8 +83,7 @@ struct shortcut {
 inline constexpr std::array shortcuts{
     shortcut{plat::keyboard::keys::Z, mod_ctrl, command::undo, "Edit", "Ctrl+Z", "Undo"},
     shortcut{
-        plat::keyboard::keys::Z, mod_ctrl | mod_shift, command::redo, "Edit", "Ctrl+Shift+Z",
-        "Redo"
+        plat::keyboard::keys::Z, mod_ctrl | mod_shift, command::redo, "Edit", "Ctrl+Shift+Z", "Redo"
     },
     shortcut{
         plat::keyboard::keys::A, mod_ctrl, command::select_all, "Edit", "Ctrl+A", "Select all"
@@ -94,39 +92,54 @@ inline constexpr std::array shortcuts{
     shortcut{plat::keyboard::keys::X, mod_ctrl, command::cut, "Edit", "Ctrl+X", "Cut"},
     shortcut{plat::keyboard::keys::V, mod_ctrl, command::paste, "Edit", "Ctrl+V", "Paste"},
     shortcut{
-        plat::keyboard::keys::DELETE, mod_none, command::erase_selection, "Edit", "Delete",
+        plat::keyboard::keys::DELETE,
+        mod_none,
+        command::erase_selection,
+        "Edit",
+        "Delete",
         "Erase selection"
     },
     shortcut{
         plat::keyboard::keys::ENTER, mod_none, command::confirm, "Edit", "Enter", "Apply paste"
     },
     shortcut{
-        plat::keyboard::keys::ESCAPE, mod_none, command::cancel, "Edit", "Esc",
-        "Cancel / deselect"
+        plat::keyboard::keys::ESCAPE, mod_none, command::cancel, "Edit", "Esc", "Cancel / deselect"
     },
 
     shortcut{plat::keyboard::keys::N, mod_ctrl, command::file_new, "Prefab", "Ctrl+N", "New"},
     shortcut{plat::keyboard::keys::O, mod_ctrl, command::file_open, "Prefab", "Ctrl+O", "Open"},
     shortcut{plat::keyboard::keys::S, mod_ctrl, command::file_save, "Prefab", "Ctrl+S", "Save"},
     shortcut{
-        plat::keyboard::keys::S, mod_ctrl | mod_shift, command::file_save_as, "Prefab",
-        "Ctrl+Shift+S", "Save as"
+        plat::keyboard::keys::S,
+        mod_ctrl | mod_shift,
+        command::file_save_as,
+        "Prefab",
+        "Ctrl+Shift+S",
+        "Save as"
     },
 
-    shortcut{plat::keyboard::keys::Q, mod_none, command::tool_select, "Tools", "Q", "Select entity"},
+    shortcut{
+        plat::keyboard::keys::Q, mod_none, command::tool_select, "Tools", "Q", "Select entity"
+    },
     shortcut{plat::keyboard::keys::B, mod_none, command::tool_add_voxel, "Tools", "B", "Add voxel"},
     shortcut{
         plat::keyboard::keys::X, mod_none, command::tool_remove_voxel, "Tools", "X", "Remove voxel"
     },
     shortcut{plat::keyboard::keys::C, mod_none, command::tool_paint, "Tools", "C", "Paint voxel"},
     shortcut{
-        plat::keyboard::keys::N, mod_none, command::tool_material_brush, "Tools", "N",
+        plat::keyboard::keys::N,
+        mod_none,
+        command::tool_material_brush,
+        "Tools",
+        "N",
         "Material brush"
     },
     shortcut{
         plat::keyboard::keys::V, mod_none, command::tool_color_picker, "Tools", "V", "Color picker"
     },
-    shortcut{plat::keyboard::keys::G, mod_none, command::tool_move_pivot, "Tools", "G", "Move pivot"},
+    shortcut{
+        plat::keyboard::keys::G, mod_none, command::tool_move_pivot, "Tools", "G", "Move pivot"
+    },
     shortcut{
         plat::keyboard::keys::M, mod_none, command::tool_select_box, "Tools", "M", "Select box"
     },
@@ -139,7 +152,11 @@ inline constexpr std::array shortcuts{
     shortcut{plat::keyboard::keys::S, mod_alt, command::toggle_sockets, "View", "Alt+S", "Sockets"},
     shortcut{plat::keyboard::keys::F, mod_alt, command::toggle_fitting, "View", "Alt+F", "Fitting"},
     shortcut{
-        plat::keyboard::keys::H, mod_alt, command::toggle_fitting_body, "View", "Alt+H",
+        plat::keyboard::keys::H,
+        mod_alt,
+        command::toggle_fitting_body,
+        "View",
+        "Alt+H",
         "Show or hide the fitting body"
     },
     shortcut{
@@ -150,64 +167,119 @@ inline constexpr std::array shortcuts{
     },
 
     shortcut{
-        plat::keyboard::keys::NUM_5, mod_none, command::view_toggle_projection, "View", "Num 5",
+        plat::keyboard::keys::NUM_5,
+        mod_none,
+        command::view_toggle_projection,
+        "View",
+        "Num 5",
         "Perspective / orthographic"
     },
     shortcut{
-        plat::keyboard::keys::NUM_1, mod_none, command::view_from_plus_z, "View", "Num 1",
+        plat::keyboard::keys::NUM_1,
+        mod_none,
+        command::view_from_plus_z,
+        "View",
+        "Num 1",
         "From +Z, the front"
     },
     shortcut{
-        plat::keyboard::keys::NUM_1, mod_ctrl, command::view_from_minus_z, "View", "Ctrl+Num 1",
+        plat::keyboard::keys::NUM_1,
+        mod_ctrl,
+        command::view_from_minus_z,
+        "View",
+        "Ctrl+Num 1",
         "From -Z, the back"
     },
     shortcut{
-        plat::keyboard::keys::NUM_3, mod_none, command::view_from_plus_x, "View", "Num 3",
-        "From +X"
+        plat::keyboard::keys::NUM_3, mod_none, command::view_from_plus_x, "View", "Num 3", "From +X"
     },
     shortcut{
-        plat::keyboard::keys::NUM_3, mod_ctrl, command::view_from_minus_x, "View", "Ctrl+Num 3",
+        plat::keyboard::keys::NUM_3,
+        mod_ctrl,
+        command::view_from_minus_x,
+        "View",
+        "Ctrl+Num 3",
         "From -X"
     },
     shortcut{
-        plat::keyboard::keys::NUM_7, mod_none, command::view_from_plus_y, "View", "Num 7",
+        plat::keyboard::keys::NUM_7,
+        mod_none,
+        command::view_from_plus_y,
+        "View",
+        "Num 7",
         "From +Y, the top"
     },
     shortcut{
-        plat::keyboard::keys::NUM_7, mod_ctrl, command::view_from_minus_y, "View", "Ctrl+Num 7",
+        plat::keyboard::keys::NUM_7,
+        mod_ctrl,
+        command::view_from_minus_y,
+        "View",
+        "Ctrl+Num 7",
         "From -Y, the bottom"
     },
     shortcut{
-        plat::keyboard::keys::NUM_0, mod_none, command::view_from_iso, "View", "Num 0",
+        plat::keyboard::keys::NUM_0,
+        mod_none,
+        command::view_from_iso,
+        "View",
+        "Num 0",
         "From a corner"
     },
 
     shortcut{
-        plat::keyboard::keys::SPACE, mod_none, command::play_pause, "Animation", "Space",
+        plat::keyboard::keys::SPACE,
+        mod_none,
+        command::play_pause,
+        "Animation",
+        "Space",
         "Play / pause"
     },
     shortcut{
-        plat::keyboard::keys::LEFT, mod_none, command::step_back, "Animation", "Left",
+        plat::keyboard::keys::LEFT,
+        mod_none,
+        command::step_back,
+        "Animation",
+        "Left",
         "Step backward"
     },
     shortcut{
-        plat::keyboard::keys::RIGHT, mod_none, command::step_forward, "Animation", "Right",
+        plat::keyboard::keys::RIGHT,
+        mod_none,
+        command::step_forward,
+        "Animation",
+        "Right",
         "Step forward"
     },
     shortcut{
-        plat::keyboard::keys::K, mod_none, command::record_key, "Animation", "K",
+        plat::keyboard::keys::K,
+        mod_none,
+        command::record_key,
+        "Animation",
+        "K",
         "Key current channel"
     },
     shortcut{
-        plat::keyboard::keys::K, mod_shift, command::record_key_all, "Animation", "Shift+K",
+        plat::keyboard::keys::K,
+        mod_shift,
+        command::record_key_all,
+        "Animation",
+        "Shift+K",
         "Key all channels"
     },
     shortcut{
-        plat::keyboard::keys::LEFT, mod_alt, command::prev_key, "Animation", "Alt+Left",
+        plat::keyboard::keys::LEFT,
+        mod_alt,
+        command::prev_key,
+        "Animation",
+        "Alt+Left",
         "Previous key"
     },
     shortcut{
-        plat::keyboard::keys::RIGHT, mod_alt, command::next_key, "Animation", "Alt+Right",
+        plat::keyboard::keys::RIGHT,
+        mod_alt,
+        command::next_key,
+        "Animation",
+        "Alt+Right",
         "Next key"
     },
 };

@@ -3,9 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -55,7 +54,7 @@ auto operation_manager::redo() -> void {
         return;
     }
 
-    auto& op = redo_.back();
+    auto& op          = redo_.back();
     state_->ctx.stack = op->context_;
     op->execute();
     undo_.emplace_back(std::move(op));

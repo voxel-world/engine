@@ -3,7 +3,7 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.asset;
+import vw.world.content;
 import :vk;
 import :render.showcase_renderer;
 
@@ -11,14 +11,14 @@ namespace vw::gfx {
 
 namespace {
 
-constexpr vk::Format color_format      = vk::Format::eR8G8B8A8Srgb;
-constexpr vk::Format depth_format      = vk::Format::eD16Unorm;
+constexpr vk::Format color_format              = vk::Format::eR8G8B8A8Srgb;
+constexpr vk::Format depth_format              = vk::Format::eD16Unorm;
 constexpr vk::SampleCountFlagBits sample_count = vk::SampleCountFlagBits::e4;
-constexpr uint32 frames_until_unused   = static_cast<uint32>(frames_in_flight) + 1;
-constexpr uint32 first_quad_capacity   = 4096;
-constexpr uint32 first_piece_capacity  = 64;
-constexpr uint32 indices_per_quad      = 6;
-constexpr uint32 vertices_per_quad     = 4;
+constexpr uint32 frames_until_unused           = static_cast<uint32>(frames_in_flight) + 1;
+constexpr uint32 first_quad_capacity           = 4096;
+constexpr uint32 first_piece_capacity          = 64;
+constexpr uint32 indices_per_quad              = 6;
+constexpr uint32 vertices_per_quad             = 4;
 constexpr vk::MemoryPropertyFlags host_memory =
     vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
 
@@ -37,12 +37,16 @@ auto memory_type_for(
     throw std::runtime_error("no memory type fits the showcase target");
 }
 
-auto linear_from_display(uint8 channel) -> float32 {
+auto linear_from_display(
+    uint8 channel
+) -> float32 {
     const float32 shown = static_cast<float32>(channel) / 255.0f;
     return shown <= 0.04045f ? shown / 12.92f : std::pow((shown + 0.055f) / 1.055f, 2.4f);
 }
 
-auto mesh_key_of(vw::asset::model_identity identity) -> uint64 {
+auto mesh_key_of(
+    vw::content::model_identity identity
+) -> uint64 {
     return (static_cast<uint64>(identity.index) << 32U) | identity.generation;
 }
 
@@ -79,9 +83,12 @@ auto showcase_renderer::fill_tables_(
     std::vector<vec4f> colors;
     for (const voxel_type& type : registry.all()) {
         const color clr = type.clr;
-        colors.push_back({
-            linear_from_display(clr.r()), linear_from_display(clr.g()), linear_from_display(clr.b()), 1.0f
-        });
+        colors.push_back(
+            {linear_from_display(clr.r()),
+             linear_from_display(clr.g()),
+             linear_from_display(clr.b()),
+             1.0f}
+        );
     }
     if (colors.empty()) {
         colors.push_back({1.0f, 1.0f, 1.0f, 1.0f});
@@ -97,7 +104,7 @@ auto showcase_renderer::fill_tables_(
 
     const auto stored = [&](const std::vector<vec4f>& rows) {
         const vk::DeviceSize bytes = rows.size() * sizeof(vec4f);
-        auto made = std::make_unique<buffer>(
+        auto made                  = std::make_unique<buffer>(
             *context_, bytes, vk::BufferUsageFlagBits::eStorageBuffer, host_memory
         );
         made->copy_from(rows.data(), bytes);
@@ -130,9 +137,9 @@ auto showcase_renderer::create_layouts_() -> void {
     }
 
     set_layout_ = vk_must(
-        device.createDescriptorSetLayout({
-            .bindingCount = static_cast<uint32>(bindings.size()), .pBindings = bindings.data()
-        }),
+        device.createDescriptorSetLayout(
+            {.bindingCount = static_cast<uint32>(bindings.size()), .pBindings = bindings.data()}
+        ),
         "create showcase set layout"
     );
 
@@ -193,14 +200,14 @@ auto showcase_renderer::create_pass_() -> void {
     subpass.pDepthStencilAttachment = &depth_ref;
 
     vk::SubpassDependency before{};
-    before.srcSubpass    = vk::SubpassExternal;
-    before.dstSubpass    = 0;
-    before.srcStageMask  = vk::PipelineStageFlagBits::eFragmentShader;
-    before.dstStageMask  = vk::PipelineStageFlagBits::eColorAttachmentOutput |
-                           vk::PipelineStageFlagBits::eEarlyFragmentTests;
+    before.srcSubpass   = vk::SubpassExternal;
+    before.dstSubpass   = 0;
+    before.srcStageMask = vk::PipelineStageFlagBits::eFragmentShader;
+    before.dstStageMask = vk::PipelineStageFlagBits::eColorAttachmentOutput |
+        vk::PipelineStageFlagBits::eEarlyFragmentTests;
     before.srcAccessMask = vk::AccessFlagBits::eShaderRead;
     before.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite |
-                           vk::AccessFlagBits::eDepthStencilAttachmentWrite;
+        vk::AccessFlagBits::eDepthStencilAttachmentWrite;
 
     vk::SubpassDependency after{};
     after.srcSubpass    = 0;
@@ -253,7 +260,7 @@ auto showcase_renderer::create_pipeline_() -> void {
 
     vk::PipelineColorBlendAttachmentState blend{};
     blend.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                           vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
 
     vk::PipelineColorBlendStateCreateInfo color_blending{};
     color_blending.attachmentCount = 1;
@@ -285,7 +292,9 @@ auto showcase_renderer::create_pipeline_() -> void {
 }
 
 auto showcase_renderer::make_image_(
-    vk::Format format, vk::ImageUsageFlags usage, vk::ImageAspectFlags aspect,
+    vk::Format format,
+    vk::ImageUsageFlags usage,
+    vk::ImageAspectFlags aspect,
     vk::SampleCountFlagBits samples
 ) const -> target_image {
     const vk::Device device = context_->get_device();
@@ -310,7 +319,8 @@ auto showcase_renderer::make_image_(
     vk::MemoryAllocateInfo alloc_info{};
     alloc_info.allocationSize  = needs.size;
     alloc_info.memoryTypeIndex = memory_type_for(
-        context_->get_physical_device(), needs.memoryTypeBits,
+        context_->get_physical_device(),
+        needs.memoryTypeBits,
         vk::MemoryPropertyFlagBits::eDeviceLocal
     );
 
@@ -351,14 +361,21 @@ auto showcase_renderer::create_target_() -> void {
         return;
     }
     color_ = make_image_(
-        color_format, vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
-        vk::ImageAspectFlagBits::eColor, vk::SampleCountFlagBits::e1
+        color_format,
+        vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
+        vk::ImageAspectFlagBits::eColor,
+        vk::SampleCountFlagBits::e1
     );
     samples_ = make_image_(
-        color_format, vk::ImageUsageFlagBits::eColorAttachment, vk::ImageAspectFlagBits::eColor, sample_count
+        color_format,
+        vk::ImageUsageFlagBits::eColorAttachment,
+        vk::ImageAspectFlagBits::eColor,
+        sample_count
     );
     depth_ = make_image_(
-        depth_format, vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::ImageAspectFlagBits::eDepth,
+        depth_format,
+        vk::ImageUsageFlagBits::eDepthStencilAttachment,
+        vk::ImageAspectFlagBits::eDepth,
         sample_count
     );
 
@@ -372,7 +389,8 @@ auto showcase_renderer::create_target_() -> void {
     info.height          = extent_.height;
     info.layers          = 1;
 
-    framebuffer_ = vk_must(context_->get_device().createFramebuffer(info), "create showcase framebuffer");
+    framebuffer_ =
+        vk_must(context_->get_device().createFramebuffer(info), "create showcase framebuffer");
     target_written_ = false;
 }
 
@@ -411,8 +429,10 @@ auto showcase_renderer::reserve_quads_(
     quad_capacity_ = std::max({count, quad_capacity_ * 2, first_quad_capacity});
     retire_(std::move(quads_));
     quads_ = std::make_unique<buffer>(
-        *context_, static_cast<vk::DeviceSize>(quad_capacity_) * sizeof(quad),
-        vk::BufferUsageFlagBits::eStorageBuffer, host_memory
+        *context_,
+        static_cast<vk::DeviceSize>(quad_capacity_) * sizeof(quad),
+        vk::BufferUsageFlagBits::eStorageBuffer,
+        host_memory
     );
     if (!stored_quads_.empty()) {
         quads_->copy_from(stored_quads_.data(), stored_quads_.size() * sizeof(quad));
@@ -438,20 +458,24 @@ auto showcase_renderer::reserve_indices_(
 
     retire_(std::move(indices_));
     indices_ = std::make_unique<buffer>(
-        *context_, pattern.size() * sizeof(uint32), vk::BufferUsageFlagBits::eIndexBuffer, host_memory
+        *context_,
+        pattern.size() * sizeof(uint32),
+        vk::BufferUsageFlagBits::eIndexBuffer,
+        host_memory
     );
     indices_->copy_from(pattern.data(), pattern.size() * sizeof(uint32));
 }
 
 auto showcase_renderer::mesh_of_(
-    const vw::asset::model_resource& voxels
+    const vw::content::model_resource& voxels
 ) -> stored_mesh {
     const uint64 key = mesh_key_of(voxels.identity());
     if (const auto known = meshes_.find(key); known != meshes_.end()) {
         return known->second;
     }
 
-    const mesh made = greedy_mesh_generator::generate_mesh_data(meshing_, mesh_source{.voxels = voxels.read()});
+    const mesh made =
+        greedy_mesh_generator::generate_mesh_data(meshing_, mesh_source{.voxels = voxels.read()});
     const stored_mesh placed{
         .first_quad = static_cast<uint32>(stored_quads_.size()),
         .quad_count = static_cast<uint32>(made.quads.size()),
@@ -461,7 +485,8 @@ auto showcase_renderer::mesh_of_(
         stored_quads_.insert(stored_quads_.end(), made.quads.begin(), made.quads.end());
         if (fits) {
             quads_->copy_from(
-                made.quads.data(), made.quads.size() * sizeof(quad),
+                made.quads.data(),
+                made.quads.size() * sizeof(quad),
                 static_cast<vk::DeviceSize>(placed.first_quad) * sizeof(quad)
             );
         } else {
@@ -474,7 +499,10 @@ auto showcase_renderer::mesh_of_(
 }
 
 auto showcase_renderer::submit(
-    const vw::asset::model_resource& voxels, const mat4f& placement, const mat4f& facing, vec2f cell_low,
+    const vw::content::model_resource& voxels,
+    const mat4f& placement,
+    const mat4f& facing,
+    vec2f cell_low,
     vec2f cell_high
 ) -> void {
     if (!voxels) {
@@ -511,19 +539,29 @@ auto showcase_renderer::bind_frame_(
         set_info.descriptorSetCount = 1;
         set_info.pSetLayouts        = &set_layout_;
 
-        held.set = vk_must(device.allocateDescriptorSets(set_info), "allocate showcase set").front();
+        held.set =
+            vk_must(device.allocateDescriptorSets(set_info), "allocate showcase set").front();
         held.bound_quads  = nullptr;
         held.bound_pieces = nullptr;
     }
-    if (held.bound_quads == quads_->get_buffer() && held.bound_pieces == held.pieces->get_buffer()) {
+    if (held.bound_quads == quads_->get_buffer() &&
+        held.bound_pieces == held.pieces->get_buffer()) {
         return;
     }
 
     const std::array<vk::DescriptorBufferInfo, 4> infos{
-        vk::DescriptorBufferInfo{.buffer = quads_->get_buffer(), .offset = 0, .range = vk::WholeSize},
-        vk::DescriptorBufferInfo{.buffer = held.pieces->get_buffer(), .offset = 0, .range = vk::WholeSize},
-        vk::DescriptorBufferInfo{.buffer = palette_->get_buffer(), .offset = 0, .range = vk::WholeSize},
-        vk::DescriptorBufferInfo{.buffer = materials_->get_buffer(), .offset = 0, .range = vk::WholeSize},
+        vk::DescriptorBufferInfo{
+            .buffer = quads_->get_buffer(), .offset = 0, .range = vk::WholeSize
+        },
+        vk::DescriptorBufferInfo{
+            .buffer = held.pieces->get_buffer(), .offset = 0, .range = vk::WholeSize
+        },
+        vk::DescriptorBufferInfo{
+            .buffer = palette_->get_buffer(), .offset = 0, .range = vk::WholeSize
+        },
+        vk::DescriptorBufferInfo{
+            .buffer = materials_->get_buffer(), .offset = 0, .range = vk::WholeSize
+        },
     };
     std::array<vk::WriteDescriptorSet, 4> writes{};
     for (uint32 index = 0; index < writes.size(); ++index) {
@@ -553,17 +591,22 @@ auto showcase_renderer::record(
 
     frame_data& held = frames_[frame];
     if (!pieces_.empty()) {
-        const vk::DeviceSize piece_bytes   = pieces_.size() * sizeof(showcase_piece_data);
-        const vk::DeviceSize command_bytes = commands_.size() * sizeof(vk::DrawIndexedIndirectCommand);
+        const vk::DeviceSize piece_bytes = pieces_.size() * sizeof(showcase_piece_data);
+        const vk::DeviceSize command_bytes =
+            commands_.size() * sizeof(vk::DrawIndexedIndirectCommand);
         if (!held.pieces || held.pieces->get_size() < piece_bytes) {
             const auto count = std::max<vk::DeviceSize>(pieces_.size() * 2, first_piece_capacity);
-            held.pieces = std::make_unique<buffer>(
-                *context_, count * sizeof(showcase_piece_data), vk::BufferUsageFlagBits::eStorageBuffer,
+            held.pieces      = std::make_unique<buffer>(
+                *context_,
+                count * sizeof(showcase_piece_data),
+                vk::BufferUsageFlagBits::eStorageBuffer,
                 host_memory
             );
             held.commands = std::make_unique<buffer>(
-                *context_, count * sizeof(vk::DrawIndexedIndirectCommand),
-                vk::BufferUsageFlagBits::eIndirectBuffer, host_memory
+                *context_,
+                count * sizeof(vk::DrawIndexedIndirectCommand),
+                vk::BufferUsageFlagBits::eIndirectBuffer,
+                host_memory
             );
         }
         held.pieces->copy_from(pieces_.data(), piece_bytes);
@@ -596,17 +639,21 @@ auto showcase_renderer::record(
         cmd.setViewport(0, viewport);
         cmd.setScissor(0, vk::Rect2D{{0, 0}, extent_});
         cmd.pushConstants<showcase_push_constants>(
-            layout_, vk::ShaderStageFlagBits::eVertex, 0,
+            layout_,
+            vk::ShaderStageFlagBits::eVertex,
+            0,
             showcase_push_constants{
-                .inverse_extent = {
-                    1.0f / static_cast<float32>(extent_.width), 1.0f / static_cast<float32>(extent_.height)
-                }
+                .inverse_extent =
+                    {1.0f / static_cast<float32>(extent_.width),
+                     1.0f / static_cast<float32>(extent_.height)}
             }
         );
         cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, layout_, 0, held.set, nullptr);
         cmd.bindIndexBuffer(indices_->get_buffer(), 0, vk::IndexType::eUint32);
         cmd.drawIndexedIndirect(
-            held.commands->get_buffer(), 0, static_cast<uint32>(commands_.size()),
+            held.commands->get_buffer(),
+            0,
+            static_cast<uint32>(commands_.size()),
             sizeof(vk::DrawIndexedIndirectCommand)
         );
     }

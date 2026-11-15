@@ -2,18 +2,19 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 namespace vw::game {
 
 ground_item_system::ground_item_system(
-    ecs::world& w, asset::asset_storage& assets
+    ecs::world& w, ::vw::content::asset_storage& assets
 )
     : world_{&w}, assets_{&assets} {}
 
-auto ground_item_system::update(float32 delta_time) -> void {
+auto ground_item_system::update(
+    float32 delta_time
+) -> void {
     for (const interaction_use& use : world_->tick_events<interaction_use>(use_cursor_)) {
         if (world_->has<dropped_component>(use.target)) {
             static_cast<void>(pick_up(use.actor, use.target));
@@ -35,11 +36,13 @@ auto ground_item_system::pick_up(
     if (taken > 0) {
         item thing  = lying->thing;
         thing.count = taken;
-        world_->post_tick_event(tick_pickup{
-            .taker = taker,
-            .thing = std::move(thing),
-            .at    = world_->get<ecs::transform_component>(dropped).get_position(),
-        });
+        world_->post_tick_event(
+            tick_pickup{
+                .taker = taker,
+                .thing = std::move(thing),
+                .at    = world_->get<ecs::transform_component>(dropped).get_position(),
+            }
+        );
     }
     lying->thing.count -= taken;
     if (lying->thing.count == 0) {
@@ -65,7 +68,9 @@ auto ground_item_system::toss(
         }
     }
     const ecs::entity tossed = drop(
-        placed->get_position() + (ahead * tuning_.toss_ahead) + vec3f{0.0f, tuning_.loot_height, 0.0f}, thing,
+        placed->get_position() + (ahead * tuning_.toss_ahead) +
+            vec3f{0.0f, tuning_.loot_height, 0.0f},
+        thing,
         (ahead * tuning_.toss_speed) + vec3f{0.0f, tuning_.toss_lift, 0.0f}
     );
     if (auto* lying = world_->registry().try_get<dropped_component>(tossed)) {
@@ -77,14 +82,17 @@ auto ground_item_system::toss(
 auto ground_item_system::scatter(
     const vec3f& at, std::span<const item> things
 ) -> void {
-    const float32 crowd =
-        std::sqrt(std::max(1.0f, static_cast<float32>(things.size()) / std::max(tuning_.scatter_crowd, 1.0f)));
+    const float32 crowd = std::sqrt(
+        std::max(1.0f, static_cast<float32>(things.size()) / std::max(tuning_.scatter_crowd, 1.0f))
+    );
     auto& dice = world_->system<dice_system>().dice_for(dice_stream::drops);
     for (const item& thing : things) {
         const float32 turn  = dice.within(0.0f, 2.0f * std::numbers::pi_v<float32>);
         const float32 share = crowd > 1.0f ? dice.within(0.3f, crowd) : 1.0f;
         const float32 speed = tuning_.scatter_speed * share;
-        static_cast<void>(drop(at, thing, {std::cos(turn) * speed, tuning_.scatter_lift, std::sin(turn) * speed}));
+        static_cast<void>(
+            drop(at, thing, {std::cos(turn) * speed, tuning_.scatter_lift, std::sin(turn) * speed})
+        );
     }
 }
 
@@ -95,35 +103,41 @@ auto ground_item_system::drop(
         return ecs::invalid_entity;
     }
     const item_template& kind = world_->resource<item_catalog>().kind(thing.kind);
-    const bool held           = kind.wear.slot == item_slot::weapon || kind.wear.slot == item_slot::offhand;
-    std::string_view prefab   = tuning_.fallback_prefab;
+    const bool held = kind.wear.slot == item_slot::weapon || kind.wear.slot == item_slot::offhand;
+    std::string_view prefab = tuning_.fallback_prefab;
     if (held) {
         prefab = held_prefab(kind.wear.holds);
     } else if (!kind.looks.prefabs.empty()) {
         prefab = kind.looks.prefabs.front();
     }
 
-    const auto root = world_->create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .with<ecs::rigid_body_component>()
-        .with<ecs::collider_component>()
-        .get_entity();
-    const auto shown = world_->create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .get_entity();
-    ecs::apply_node(*world_, shown, assets_->get_entity(prefab, item_model_node), assets_->library());
+    const auto root =
+        world_->create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .with<ecs::rigid_body_component>()
+            .with<ecs::collider_component>()
+            .get_entity();
+    const auto shown =
+        world_->create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
+    ecs::apply_node(
+        *world_, shown, assets_->get_entity(prefab, item_model_node), assets_->library()
+    );
 
     auto& dice           = world_->system<dice_system>().dice_for(dice_stream::drops);
-    const float32 facing = tuning_.facings > 0
-        ? math::radians(360.0f / static_cast<float32>(tuning_.facings)) *
-            static_cast<float32>(dice.whole(0, tuning_.facings - 1))
-        : 0.0f;
-    const float32 tilt = held ? math::radians(tuning_.held_tilt_degrees) : 0.0f;
-    world_->edit<ecs::transform_component>(shown).set_rotation(math::euler_to_quat({0.0f, facing, 0.0f}) * math::euler_to_quat({tilt, 0.0f, 0.0f}));
+    const float32 facing = tuning_.facings > 0 ?
+        math::radians(360.0f / static_cast<float32>(tuning_.facings)) *
+            static_cast<float32>(dice.whole(0, tuning_.facings - 1)) :
+        0.0f;
+    const float32 tilt   = held ? math::radians(tuning_.held_tilt_degrees) : 0.0f;
+    world_->edit<ecs::transform_component>(shown).set_rotation(
+        math::euler_to_quat({0.0f, facing, 0.0f}) * math::euler_to_quat({tilt, 0.0f, 0.0f})
+    );
 
     vec3f low{0.0f, 0.0f, 0.0f};
     vec3f high{0.0f, 0.0f, 0.0f};
@@ -141,23 +155,32 @@ auto ground_item_system::drop(
                 (corner & 4U) != 0 ? static_cast<float32>(size.z) : 0.0f,
             };
             const vec3f from_pivot = inside - model->get_pivot();
-            const vec3f out = turned * vec3f{from_pivot.x * scale.x, from_pivot.y * scale.y, from_pivot.z * scale.z};
-            low  = first ? out : vec3f{std::min(low.x, out.x), std::min(low.y, out.y), std::min(low.z, out.z)};
-            high = first ? out : vec3f{std::max(high.x, out.x), std::max(high.y, out.y), std::max(high.z, out.z)};
+            const vec3f out        = turned *
+                vec3f{from_pivot.x * scale.x, from_pivot.y * scale.y, from_pivot.z * scale.z};
+            low   = first ?
+                  out :
+                  vec3f{std::min(low.x, out.x), std::min(low.y, out.y), std::min(low.z, out.z)};
+            high  = first ?
+                 out :
+                 vec3f{std::max(high.x, out.x), std::max(high.y, out.y), std::max(high.z, out.z)};
             first = false;
         }
     }
-    world_->edit<ecs::transform_component>(shown).set_position({-(low.x + high.x) * 0.5f, -low.y, -(low.z + high.z) * 0.5f});
+    world_->edit<ecs::transform_component>(shown).set_position(
+        {-(low.x + high.x) * 0.5f, -low.y, -(low.z + high.z) * 0.5f}
+    );
     world_->system<ecs::hierarchy_system>().set_parent(shown, root);
 
     const vec3f box{
-        std::max(high.x - low.x, tuning_.least_side), std::max(high.y - low.y, tuning_.least_side),
+        std::max(high.x - low.x, tuning_.least_side),
+        std::max(high.y - low.y, tuning_.least_side),
         std::max(high.z - low.z, tuning_.least_side),
     };
     world_->edit<ecs::collider_component>(root).set_body(box, {0.0f, box.y * 0.5f, 0.0f});
-    world_->edit<ecs::collider_component>(root).collides_with = ecs::spatial_layer::prop | ecs::spatial_layer::fixture |
-        ecs::spatial_layer::character | world_->resource<game_layers>().limb;
-    auto& physics = world_->system<ecs::physics_system>();
+    world_->edit<ecs::collider_component>(root).collides_with = ecs::spatial_layer::prop |
+        ecs::spatial_layer::fixture | ecs::spatial_layer::character |
+        world_->resource<game_layers>().limb;
+    auto& physics                                          = world_->system<ecs::physics_system>();
     world_->edit<ecs::rigid_body_component>(root).velocity = toss;
     physics.make_loose(root, kind.stats.weight * static_cast<float32>(thing.count));
     if (math::dot(toss, toss) > 0.0f && tuning_.throw_spin > 0.0f) {

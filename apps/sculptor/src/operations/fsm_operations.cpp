@@ -2,8 +2,7 @@ module vw.sculptor;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -58,7 +57,7 @@ auto set_machines_operation::undo() -> void {
 }
 
 auto set_machines_operation::apply_(
-    const std::vector<asset::asset_ref>& machines
+    const std::vector<vw::content::asset_ref>& machines
 ) -> void {
     auto& world    = engine_->get_world();
     const auto ent = state_->scene.name_to_entity[state_->scene.root_name];

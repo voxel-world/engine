@@ -2,18 +2,24 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::ecs {
 
 chunk::chunk(
-    world& w, vec3i coord, std::shared_ptr<asset::chunk_volume> content, int32 world_units_per_voxel
+    world& w,
+    vec3i coord,
+    std::shared_ptr<::vw::content::chunk_volume> content,
+    int32 world_units_per_voxel
 )
     : world_(&w)
     , coord_(coord)
     , world_units_per_voxel_(world_units_per_voxel)
     , ent_(invalid_entity)
-    , volume_(content ? std::make_shared<asset::chunk_volume>(content->clone_terrain()) : nullptr) {
+    , volume_(
+          content ? std::make_shared<::vw::content::chunk_volume>(content->clone_terrain()) :
+                    nullptr
+      ) {
     if (volume_ == nullptr || !volume_->read_voxels().valid()) {
         throw std::logic_error{"terrain requires readable voxel content"};
     }
@@ -25,8 +31,8 @@ chunk::chunk(
         }
     }
 
-    const bool has_faces = fill_ == asset::model_fill::mixed ||
-        (fill_ == asset::model_fill::solid && !volume_->boundaries_are_solid());
+    const bool has_faces = fill_ == ::vw::content::model_fill::mixed ||
+        (fill_ == ::vw::content::model_fill::solid && !volume_->boundaries_are_solid());
 
     if (has_faces) {
         try {
@@ -45,7 +51,7 @@ chunk::chunk(
 chunk::chunk(
     world& w,
     vec3i coord,
-    std::shared_ptr<asset::chunk_volume> content,
+    std::shared_ptr<::vw::content::chunk_volume> content,
     int32 world_units_per_voxel,
     std::nullptr_t
 )
@@ -167,7 +173,7 @@ auto chunk::set_voxel(
     int32 x, int32 y, int32 z, matter v
 ) -> void {
     const auto edited = world_->system<model_system>().edit(
-        ent_, [&](asset::model_edit_access& writer) { writer.set_voxel(x, y, z, v); }
+        ent_, [&](::vw::content::model_edit_access& writer) { writer.set_voxel(x, y, z, v); }
     );
     if (!edited) {
         std::terminate();
@@ -181,9 +187,9 @@ auto chunk::fill_box(
     written.clear();
     {
         const auto voxels = volume_->read_voxels();
-        const auto edited =
-            world_->system<model_system>().edit(ent_, [&](asset::model_edit_access& writer) {
-                constexpr int32 page = asset::voxel_page_size;
+        const auto edited = world_->system<model_system>().edit(
+            ent_, [&](::vw::content::model_edit_access& writer) {
+                constexpr int32 page = ::vw::content::voxel_page_size;
                 const auto fill_page = [&](vec3i low, vec3i high) {
                     for (int32 y = low.y; y <= high.y; ++y) {
                         for (int32 z = low.z; z <= high.z; ++z) {
@@ -203,8 +209,8 @@ auto chunk::fill_box(
                     for (int32 pz = from.z / page; pz <= to.z / page; ++pz) {
                         for (int32 px = from.x / page; px <= to.x / page; ++px) {
                             const auto mode = voxels.get_page_mode(px, py, pz);
-                            if ((mode == asset::page_mode::empty && v.is_empty()) ||
-                                (mode == asset::page_mode::uniform && only_empty)) {
+                            if ((mode == ::vw::content::page_mode::empty && v.is_empty()) ||
+                                (mode == ::vw::content::page_mode::uniform && only_empty)) {
                                 continue;
                             }
                             const vec3i base{px * page, py * page, pz * page};
@@ -219,7 +225,8 @@ auto chunk::fill_box(
                         }
                     }
                 }
-            });
+            }
+        );
         if (!edited) {
             std::terminate();
         }
@@ -239,14 +246,14 @@ auto chunk::set_state(
     vec3i local, voxel_state state
 ) -> void {
     const auto edited = world_->system<model_system>().edit(
-        ent_, [&](asset::model_edit_access& writer) { writer.set_state(local, state); }
+        ent_, [&](::vw::content::model_edit_access& writer) { writer.set_state(local, state); }
     );
     if (!edited) {
         std::terminate();
     }
 }
 
-auto chunk::get_volume() const -> const std::shared_ptr<asset::chunk_volume>& {
+auto chunk::get_volume() const -> const std::shared_ptr<::vw::content::chunk_volume>& {
     return volume_;
 }
 
@@ -259,7 +266,7 @@ auto chunk::is_drawn() const -> bool {
 }
 
 auto chunk::is_solid() const -> bool {
-    return fill_ == asset::model_fill::solid;
+    return fill_ == ::vw::content::model_fill::solid;
 }
 
 auto chunk::known_neighbors() const -> uint8 {

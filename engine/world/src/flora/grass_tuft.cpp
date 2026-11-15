@@ -2,7 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::ecs {
 
@@ -10,9 +10,14 @@ namespace {
 
 class tuft_dice {
 public:
-    explicit tuft_dice(uint8 form) : state_{0xA0761D6478BD642FULL ^ (static_cast<uint64>(form) * 0x9E3779B97F4A7C15ULL)} {}
+    explicit tuft_dice(
+        uint8 form
+    )
+        : state_{0xA0761D6478BD642FULL ^ (static_cast<uint64>(form) * 0x9E3779B97F4A7C15ULL)} {}
 
-    auto roll(int32 low, int32 high) -> int32 {
+    auto roll(
+        int32 low, int32 high
+    ) -> int32 {
         state_ += 0x9E3779B97F4A7C15ULL;
         uint64 z = state_;
         z        = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
@@ -25,7 +30,9 @@ private:
     uint64 state_;
 };
 
-auto shade_of(voxel look, int32 step) -> voxel {
+auto shade_of(
+    voxel look, int32 step
+) -> voxel {
     for (const auto& group : voxels::groups) {
         const int32 first = group.first.value;
         const int32 last  = first + group.count - 1;
@@ -37,23 +44,32 @@ auto shade_of(voxel look, int32 step) -> voxel {
 }
 
 constexpr std::array<voxel, flower_colors> petal_colors{
-    voxels::red[7], voxels::amber[9], voxels::purple[7], voxels::blue[8], voxels::white,
+    voxels::red[7],
+    voxels::amber[9],
+    voxels::purple[7],
+    voxels::blue[8],
+    voxels::white,
 };
 
 constexpr std::array<voxel, flower_colors> heart_colors{
-    voxels::amber[8], voxels::brown[4], voxels::amber[9], voxels::amber[8], voxels::amber[8],
+    voxels::amber[8],
+    voxels::brown[4],
+    voxels::amber[9],
+    voxels::amber[8],
+    voxels::amber[8],
 };
 
 // см. docs/architecture/world.md#мировая-сетка
 auto grow_flowers(
-    asset::model_registry& models, uint8 form, voxel look
-) -> asset::model_resource {
+    ::vw::content::model_registry& models, uint8 form, voxel look
+) -> ::vw::content::model_resource {
     constexpr int32 side  = grass_tuft_footprint;
     constexpr int32 slots = 2;
     constexpr int32 stem  = grass_stalk_width;
     constexpr int32 crown = 6;
 
-    auto bed = asset::create_model_resource(models, vec3i{side, grass_tuft_max_height, side});
+    auto bed =
+        ::vw::content::create_model_resource(models, vec3i{side, grass_tuft_max_height, side});
     auto writer = bed.edit();
     tuft_dice dice{form};
 
@@ -70,7 +86,9 @@ auto grow_flowers(
     std::array<int32, slots * slots> order{};
     std::iota(order.begin(), order.end(), 0);
     for (int32 i = static_cast<int32>(order.size()) - 1; i > 0; --i) {
-        std::swap(order[static_cast<std::size_t>(i)], order[static_cast<std::size_t>(dice.roll(0, i))]);
+        std::swap(
+            order[static_cast<std::size_t>(i)], order[static_cast<std::size_t>(dice.roll(0, i))]
+        );
     }
 
     for (int32 n = 0; n < flower_count_of(form); ++n) {
@@ -99,7 +117,8 @@ auto grow_flowers(
                 if (off_x + off_z > crown + 1) {
                     continue;
                 }
-                const bool middle = dx >= core && dx < core + stem && dz >= core && dz < core + stem;
+                const bool middle =
+                    dx >= core && dx < core + stem && dz >= core && dz < core + stem;
                 put(x + dx, top, z + dz, middle ? heart : petal);
             }
         }
@@ -112,8 +131,8 @@ auto grow_flowers(
 
 // см. docs/architecture/world.md#мировая-сетка
 auto grow_grass_tuft(
-    asset::model_registry& models, uint8 form, voxel look
-) -> asset::model_resource {
+    ::vw::content::model_registry& models, uint8 form, voxel look
+) -> ::vw::content::model_resource {
     if (is_flower_form(form)) {
         return grow_flowers(models, form, look);
     }
@@ -121,7 +140,8 @@ auto grow_grass_tuft(
     constexpr int32 side  = grass_tuft_footprint;
     constexpr int32 slots = 3;
 
-    auto tuft = asset::create_model_resource(models, vec3i{side, grass_tuft_max_height, side});
+    auto tuft =
+        ::vw::content::create_model_resource(models, vec3i{side, grass_tuft_max_height, side});
     auto writer = tuft.edit();
     tuft_dice dice{form};
 
@@ -136,7 +156,8 @@ auto grow_grass_tuft(
         }
     };
 
-    const int32 lowest = grass_tuft_min_height + (grass_height_class_of(form) * grass_tuft_height_step);
+    const int32 lowest =
+        grass_tuft_min_height + (grass_height_class_of(form) * grass_tuft_height_step);
     const int32 tallest = std::min(lowest + grass_tuft_height_step - 1, grass_tuft_max_height);
 
     const auto slot_start = [](int32 slot) -> int32 { return (slot * side) / slots; };

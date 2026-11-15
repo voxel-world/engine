@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -20,13 +19,15 @@ auto create_entity_operation::execute() -> void {
     auto& world         = engine_->get_world();
     auto& hierarchy_sys = world.system<ecs::hierarchy_system>();
 
-    const auto ent = world.create()
-                         .with<ecs::hierarchy_component>()
-                         .with<ecs::transform_component>()
-                         .with<ecs::spatial_component>()
-                         .get_entity();
+    const auto ent =
+        world.create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
 
-    if (!params_.parent_name.empty() && state_->scene.name_to_entity.contains(params_.parent_name)) {
+    if (!params_.parent_name.empty() &&
+        state_->scene.name_to_entity.contains(params_.parent_name)) {
         auto parent_ent = state_->scene.name_to_entity[params_.parent_name];
         hierarchy_sys.set_parent(ent, parent_ent);
     }
@@ -56,7 +57,7 @@ auto create_entity_operation::undo() -> void {
     if (state_->scene.root_name == params_.name) {
         state_->scene.root_name = "";
     }
-    state_->scene.selected_name       = "";
+    state_->scene.selected_name      = "";
     state_->file.has_unsaved_changes = true;
 }
 

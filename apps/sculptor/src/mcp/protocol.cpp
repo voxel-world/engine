@@ -5,9 +5,10 @@ module;
 module vw.sculptor;
 
 import std;
+import :mcp.protocol;
 
 import vw.core;
-import vw.net;
+import vw.core.net;
 
 namespace vw::sculptor::mcp {
 
@@ -35,11 +36,15 @@ constexpr int64 invalid_request_code  = -32600;
 constexpr int64 method_not_found_code = -32601;
 constexpr int64 invalid_params_code   = -32602;
 
-[[nodiscard]] auto path_of(std::string_view target) -> std::string_view {
+[[nodiscard]] auto path_of(
+    std::string_view target
+) -> std::string_view {
     return target.substr(0, target.find('?'));
 }
 
-[[nodiscard]] auto json_reply(uint32 status, const json::value& payload) -> net::http::response {
+[[nodiscard]] auto json_reply(
+    uint32 status, const json::value& payload
+) -> net::http::response {
     return net::http::response{
         .status       = status,
         .content_type = std::string{json_media_type},
@@ -52,7 +57,9 @@ constexpr int64 invalid_params_code   = -32602;
     return net::http::response{.status = 202, .content_type = {}, .fields = {}, .body = {}};
 }
 
-[[nodiscard]] auto rpc_result(const json::value& id, json::value result) -> json::value {
+[[nodiscard]] auto rpc_result(
+    const json::value& id, json::value result
+) -> json::value {
     return json::object{
         {"jsonrpc", "2.0"},
         {"id", id},
@@ -60,8 +67,9 @@ constexpr int64 invalid_params_code   = -32602;
     };
 }
 
-[[nodiscard]] auto rpc_error(const json::value& id, int64 code, std::string_view message)
-    -> json::value {
+[[nodiscard]] auto rpc_error(
+    const json::value& id, int64 code, std::string_view message
+) -> json::value {
     return json::object{
         {"jsonrpc", "2.0"},
         {"id", id},
@@ -69,7 +77,9 @@ constexpr int64 invalid_params_code   = -32602;
     };
 }
 
-[[nodiscard]] auto base64_of(std::span<const uint8> bytes) -> std::string {
+[[nodiscard]] auto base64_of(
+    std::span<const uint8> bytes
+) -> std::string {
     constexpr std::string_view alphabet =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -91,14 +101,18 @@ constexpr int64 invalid_params_code   = -32602;
     return text;
 }
 
-[[nodiscard]] auto tool_result(const tool_outcome& outcome) -> json::value {
+[[nodiscard]] auto tool_result(
+    const tool_outcome& outcome
+) -> json::value {
     json::array content;
     if (outcome.image) {
-        content.emplace_back(json::object{
-            {"type", "image"},
-            {"data", base64_of(outcome.image->bytes)},
-            {"mimeType", outcome.image->media_type},
-        });
+        content.emplace_back(
+            json::object{
+                {"type", "image"},
+                {"data", base64_of(outcome.image->bytes)},
+                {"mimeType", outcome.image->media_type},
+            }
+        );
     }
     if (!outcome.text.empty() || !outcome.image) {
         content.emplace_back(json::object{{"type", "text"}, {"text", outcome.text}});
@@ -112,26 +126,36 @@ constexpr int64 invalid_params_code   = -32602;
 
 }  // namespace
 
-auto tool_success(const json::value& payload) -> tool_outcome {
+auto tool_success(
+    const json::value& payload
+) -> tool_outcome {
     return tool_outcome{.text = json::dump(payload), .failed = false, .image = {}, .later = {}};
 }
 
-auto tool_failure(std::string reason) -> tool_outcome {
+auto tool_failure(
+    std::string reason
+) -> tool_outcome {
     return tool_outcome{.text = std::move(reason), .failed = true, .image = {}, .later = {}};
 }
 
-dispatcher::dispatcher(std::vector<tool> tools) {
+dispatcher::dispatcher(
+    std::vector<tool> tools
+) {
     tools_.reserve(tools.size());
     for (auto& tool : tools) {
         auto schema = json::parse(tool.input_schema);
         if (!schema) {
             log::error(
-                lc_, "tool {} has a broken input schema: {}", tool.name,
+                lc_,
+                "tool {} has a broken input schema: {}",
+                tool.name,
                 json::describe(schema.error())
             );
             schema = json::value{json::object{{"type", "object"}}};
         }
-        tools_.push_back(registered_tool{.definition = std::move(tool), .input_schema = std::move(*schema)});
+        tools_.push_back(
+            registered_tool{.definition = std::move(tool), .input_schema = std::move(*schema)}
+        );
     }
 }
 
@@ -143,26 +167,32 @@ auto dispatcher::last_tool() const -> const std::string& {
     return last_tool_;
 }
 
-auto dispatcher::handle(const net::http::request& request) -> dispatch_result {
+auto dispatcher::handle(
+    const net::http::request& request
+) -> dispatch_result {
     const auto at_once = [](net::http::response response) {
         return dispatch_result{.ready = std::move(response), .later = {}};
     };
 
     if (path_of(request.target) != endpoint_path) {
-        return at_once(net::http::response{
-            .status       = 404,
-            .content_type = "text/plain; charset=utf-8",
-            .fields       = {},
-            .body         = "the MCP endpoint is /mcp",
-        });
+        return at_once(
+            net::http::response{
+                .status       = 404,
+                .content_type = "text/plain; charset=utf-8",
+                .fields       = {},
+                .body         = "the MCP endpoint is /mcp",
+            }
+        );
     }
     if (request.method != "POST") {
-        return at_once(net::http::response{
-            .status       = 405,
-            .content_type = "text/plain; charset=utf-8",
-            .fields       = {net::http::field{.name = "Allow", .value = "POST"}},
-            .body         = "the MCP endpoint answers POST only",
-        });
+        return at_once(
+            net::http::response{
+                .status       = 405,
+                .content_type = "text/plain; charset=utf-8",
+                .fields       = {net::http::field{.name = "Allow", .value = "POST"}},
+                .body         = "the MCP endpoint answers POST only",
+            }
+        );
     }
 
     ++request_count_;
@@ -192,21 +222,24 @@ auto dispatcher::handle(const net::http::request& request) -> dispatch_result {
     return at_once(answer.reply ? json_reply(200, *answer.reply) : accepted());
 }
 
-auto dispatcher::answer_(const json::value& message) -> rpc_answer {
+auto dispatcher::answer_(
+    const json::value& message
+) -> rpc_answer {
     const auto at_once = [](std::optional<json::value> reply) {
         return rpc_answer{.reply = std::move(reply), .later = {}};
     };
 
     const json::value* id_field     = message.find("id");
     const json::value* method_field = message.find("method");
-    const std::string* method = method_field == nullptr ? nullptr : method_field->as_string();
+    const std::string* method       = method_field == nullptr ? nullptr : method_field->as_string();
 
     if (method == nullptr) {
         if (message.find("result") != nullptr || message.find("error") != nullptr) {
             return at_once(std::nullopt);
         }
         return at_once(rpc_error(
-            id_field == nullptr ? json::value{} : *id_field, invalid_request_code,
+            id_field == nullptr ? json::value{} : *id_field,
+            invalid_request_code,
             "the request has no method"
         ));
     }
@@ -253,12 +286,12 @@ auto dispatcher::answer_(const json::value& message) -> rpc_answer {
         };
     }
 
-    return at_once(
-        rpc_error(id, method_not_found_code, std::format("unknown method {}", *method))
-    );
+    return at_once(rpc_error(id, method_not_found_code, std::format("unknown method {}", *method)));
 }
 
-auto dispatcher::initialize_(const json::value& params) const -> json::value {
+auto dispatcher::initialize_(
+    const json::value& params
+) const -> json::value {
     std::string_view protocol = latest_protocol;
     if (const auto* asked = params.find("protocolVersion"); asked != nullptr) {
         if (const auto* text = asked->as_string(); text != nullptr) {
@@ -286,17 +319,20 @@ auto dispatcher::list_tools_() const -> json::value {
     json::array listed;
     listed.reserve(tools_.size());
     for (const auto& [definition, input_schema] : tools_) {
-        listed.emplace_back(json::object{
-            {"name", definition.name},
-            {"description", definition.description},
-            {"inputSchema", input_schema},
-        });
+        listed.emplace_back(
+            json::object{
+                {"name", definition.name},
+                {"description", definition.description},
+                {"inputSchema", input_schema},
+            }
+        );
     }
     return json::object{{"tools", std::move(listed)}};
 }
 
-auto dispatcher::call_tool_(const json::value& params)
-    -> std::expected<tool_outcome, std::string> {
+auto dispatcher::call_tool_(
+    const json::value& params
+) -> std::expected<tool_outcome, std::string> {
     const auto name = json::cursor{params, "params"}["name"].string();
     if (!name) {
         return std::unexpected(json::describe(name.error()));

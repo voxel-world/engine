@@ -6,18 +6,18 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 import vw.gfx;
 
 namespace vw::testbed {
 
 namespace {
 
-auto unit_of(uint32 counter, uint32 lane) -> float32 {
+auto unit_of(
+    uint32 counter, uint32 lane
+) -> float32 {
     uint64 mixed = (static_cast<uint64>(counter) * 0x9E3779B97F4A7C15ULL) ^
-                   (static_cast<uint64>(lane) * 0xC2B2AE3D27D4EB4FULL);
+        (static_cast<uint64>(lane) * 0xC2B2AE3D27D4EB4FULL);
     mixed ^= mixed >> 30U;
     mixed *= 0xBF58476D1CE4E5B9ULL;
     mixed ^= mixed >> 27U;
@@ -41,7 +41,7 @@ auto particle_storm_scene::default_camera() const -> camera_hint {
 }
 
 auto particle_storm_scene::is_ready() const -> bool {
-    const auto alive = stand().world().system<ecs::particle_system>().pool().stats().alive;
+    const auto alive = stand().world().system<gfx::particle_system>().pool().stats().alive;
     return ground_ && alive * 20U >= static_cast<uint32>(alive_asked_) * 19U;
 }
 
@@ -118,7 +118,7 @@ auto particle_storm_scene::seat_crate_(
 }
 
 auto particle_storm_scene::tick(float32) -> void {
-    auto& pool = stand().world().system<ecs::particle_system>().pool();
+    auto& pool = stand().world().system<gfx::particle_system>().pool();
 
     if (!ground_) {
         if (!settle_grounds_()) {
@@ -126,7 +126,7 @@ auto particle_storm_scene::tick(float32) -> void {
         }
         ground_ = true;
 
-        pool.resize(std::max(static_cast<uint32>(alive_asked_) * 2U, ecs::particle_pool::default_capacity));
+        pool.resize(std::max(static_cast<uint32>(alive_asked_) * 2U, gfx::particle_pool::default_capacity));
         const float32 seconds =
             static_cast<float32>(alive_asked_) / (static_cast<float32>(per_frame_asked_) * frames_a_second);
         const auto grid_side =
@@ -182,7 +182,7 @@ auto particle_storm_scene::tick(float32) -> void {
 }
 
 auto particle_storm_scene::collect_report(gfx::report& out) const -> void {
-    const auto stats = stand().world().system<ecs::particle_system>().pool().stats();
+    const auto stats = stand().world().system<gfx::particle_system>().pool().stats();
     out.section(name())
         .value("storms", static_cast<int64>(storms_))
         .value("storm_spacing", static_cast<float64>(storm_spacing_), 0)
@@ -192,7 +192,7 @@ auto particle_storm_scene::collect_report(gfx::report& out) const -> void {
 }
 
 auto particle_storm_scene::ui() -> void {
-    const auto stats = stand().world().system<ecs::particle_system>().pool().stats();
+    const auto stats = stand().world().system<gfx::particle_system>().pool().stats();
     ImGui::Text("particles: %u alive, %u asleep, pool %u", stats.alive, stats.asleep, stats.capacity);
 }
 

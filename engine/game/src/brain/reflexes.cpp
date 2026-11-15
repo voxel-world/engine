@@ -2,9 +2,7 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 
 namespace vw::game {
 namespace {
@@ -21,8 +19,9 @@ auto brain_context::choose_skill(
     const auto& profile         = mind.profile;
     const auto* self            = place_of(ent);
     const auto* target          = place_of(mind.sight.target);
-    if (profile.skills.empty() || mind.reflex.skill_wait > 0.0f || self == nullptr || target == nullptr ||
-        !mind.sight.sees || world_->get<body_status_component>(ent).body_locked) {
+    if (profile.skills.empty() || mind.reflex.skill_wait > 0.0f || self == nullptr ||
+        target == nullptr || !mind.sight.sees ||
+        world_->get<body_status_component>(ent).body_locked) {
         return;
     }
     const ability_states held = abilities_of(*world_, ent);
@@ -54,12 +53,14 @@ auto brain_context::choose_skill(
         std::optional<ability_slot> slot;
         if (dodges) {
             const auto& stamina = world_->system<stamina_system>();
-            if (dodge == nullptr || dodge->dodging || !stamina.can_pay(ent, stamina.tuning().segment) ||
+            if (dodge == nullptr || dodge->dodging ||
+                !stamina.can_pay(ent, stamina.tuning().segment) ||
                 mind.reflex.dodge_rest_left > 0.0f) {
                 continue;
             }
         } else {
-            const ability_state& found = held[std::to_underlying(ability_def_of(skill.ability).slot)];
+            const ability_state& found =
+                held[std::to_underlying(ability_def_of(skill.ability).slot)];
             if (found.id != skill.ability || !found.is_ready()) {
                 continue;
             }
@@ -75,9 +76,10 @@ auto brain_context::choose_skill(
                 break;
             case skill_cue::target_within:
                 holds = within(*target, skill.least_range, skill.most_range) &&
-                    (grid == nullptr || paths_.walks_straight(
-                                            *grid, walker_of(ent), self->position, target->position
-                                        ));
+                    (grid == nullptr ||
+                     paths_.walks_straight(
+                         *grid, walker_of(ent), self->position, target->position
+                     ));
                 break;
             case skill_cue::crowd_near: {
                 uint32 near = 0;
@@ -93,7 +95,8 @@ auto brain_context::choose_skill(
                 uint32 ahead         = 0;
                 enemies([&](const seen_fighter& other) {
                     const vec3f to{
-                        other.position.x - self->position.x, 0.0f,
+                        other.position.x - self->position.x,
+                        0.0f,
                         other.position.z - self->position.z
                     };
                     const float32 gap = math::length(to);
@@ -108,7 +111,7 @@ auto brain_context::choose_skill(
             }
             case skill_cue::target_guarding: {
                 const auto* guard = world_->try_get<guard_component>(target->fighter);
-                holds = guard != nullptr && guard->raised && away <= skill.most_range;
+                holds             = guard != nullptr && guard->raised && away <= skill.most_range;
                 break;
             }
             case skill_cue::enemy_close: {
@@ -133,10 +136,11 @@ auto brain_context::choose_skill(
                     const threat danger = threat_from(*self, other, profile);
                     const auto* tell    = world_->try_get<combat_tell_component>(other.fighter);
                     const bool warns    = tell != nullptr && tell->warning &&
-                        flat_distance(self->position, other.position) <= profile.reflexes.threat_range;
-                    const bool heavy   = danger.kind == threat_kind::charge || warns;
-                    const bool loosing = danger.kind != threat_kind::shot ||
-                        (tell != nullptr && tell->imminent);
+                        flat_distance(self->position, other.position) <=
+                            profile.reflexes.threat_range;
+                    const bool heavy = danger.kind == threat_kind::charge || warns;
+                    const bool loosing =
+                        danger.kind != threat_kind::shot || (tell != nullptr && tell->imminent);
                     if (!(heavy || (!heavy_only && danger.kind != threat_kind::none && loosing))) {
                         return;
                     }
@@ -168,7 +172,8 @@ auto brain_context::choose_skill(
         } else {
             wish.go_to.reset();
             wish.face = about->position - self->position;
-            if (const auto* tactic = tactic_of(profile.behavior); tactic != nullptr && tactic->aims()) {
+            if (const auto* tactic = tactic_of(profile.behavior);
+                tactic != nullptr && tactic->aims()) {
                 wish.aim_at = arc_aim(*self, *about, profile.ranged.lead_share);
             }
             if (skill.cue != skill_cue::fighting &&

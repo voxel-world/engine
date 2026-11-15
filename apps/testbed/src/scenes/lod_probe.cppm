@@ -4,8 +4,7 @@ import std;
 
 import vw.core;
 import vw.gfx;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :app;
 import :args;

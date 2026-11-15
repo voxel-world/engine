@@ -2,8 +2,7 @@ module vw.sculptor;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -11,13 +10,13 @@ namespace vw::sculptor {
 
 auto capture_volume(
     gfx::engine& engine, ecs::entity node
-) -> asset::model_read_lease {
+) -> vw::content::model_read_lease {
     auto captured = engine.get_world().system<ecs::model_system>().capture(node);
-    return captured ? std::move(*captured) : asset::model_read_lease{};
+    return captured ? std::move(*captured) : vw::content::model_read_lease{};
 }
 
 auto replace_volume(
-    gfx::engine& engine, ecs::entity node, const asset::model_resource& next
+    gfx::engine& engine, ecs::entity node, const vw::content::model_resource& next
 ) -> bool {
     return next &&
         engine.get_world()
@@ -27,7 +26,7 @@ auto replace_volume(
 }
 
 auto restore_volume(
-    gfx::engine& engine, ecs::entity node, const asset::model_read_lease& version
+    gfx::engine& engine, ecs::entity node, const vw::content::model_read_lease& version
 ) -> bool {
     return version.valid() &&
         engine.get_world().system<ecs::model_system>().restore(node, version).has_value();
@@ -70,7 +69,7 @@ auto remember_candidate(
 auto select_document_variant(
     gfx::engine& engine,
     app_state& state,
-    asset::model_library& library,
+    vw::content::model_library& library,
     ecs::entity node,
     std::size_t index,
     bool resolve_aliases
@@ -82,7 +81,7 @@ auto select_document_variant(
     }
     const auto wanted       = slot->candidates[index];
     auto& versions          = state.file.candidate_versions;
-    const auto find_version = [&](const asset::asset_ref& source) {
+    const auto find_version = [&](const vw::content::asset_ref& source) {
         const auto exact = std::ranges::find_if(versions, [&](const candidate_version& item) {
             return item.node == node && item.source == source;
         });
@@ -104,7 +103,7 @@ auto select_document_variant(
     }
     remember_candidate(engine, state, node);
     world.edit<ecs::variant_slot_component>(node).candidates[index] = effective;
-    asset::vox_parser_plain parser;
+    vw::content::vox_parser_plain parser;
     ecs::vox_deserializer deserializer{world, parser, library};
     if (!deserializer.put_variant(node, index, ecs::model_instance_mode::editable_instance)) {
         world.edit<ecs::variant_slot_component>(node).candidates[index] = wanted;

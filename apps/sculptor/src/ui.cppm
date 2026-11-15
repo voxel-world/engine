@@ -3,10 +3,9 @@ export module vw.sculptor:ui;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 import :state;
 import :shortcuts;
@@ -50,7 +49,7 @@ public:
         engine_type& eng,
         app_state& st,
         operation_manager& op_manager,
-        asset::model_library& library
+        vw::content::model_library& library
     );
 
     auto open(const std::string& entity_name) -> void;
@@ -62,12 +61,12 @@ private:
     engine_type* engine_;
     app_state* state_;
     operation_manager* op_manager_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
 
     bool need_open_ = false;
     std::string entity_name_;
     std::string selected_;
-    std::vector<asset::asset_ref> files_;
+    std::vector<vw::content::asset_ref> files_;
 };
 
 }  // namespace vw::sculptor
@@ -220,7 +219,7 @@ auto imgui_drag_vec3f(std::string_view label, vec3f& vec, float label_offset = 6
 auto imgui_drag_vec3i(std::string_view label, vec3i& vec, float32 label_offset = 60.f) -> bool;
 
 [[nodiscard]] auto collect_asset_refs(const std::filesystem::path& dir, std::string_view extension)
-    -> std::vector<asset::asset_ref>;
+    -> std::vector<vw::content::asset_ref>;
 
 }  // namespace vw::sculptor
 
@@ -253,7 +252,7 @@ public:
         engine_type& eng,
         app_state& state,
         operation_manager& op_manager,
-        asset::model_library& library
+        vw::content::model_library& library
     );
 
     auto open() -> void;
@@ -270,7 +269,7 @@ private:
     auto render_model_fields_() -> void;
     auto render_point_fields_() -> void;
     auto render_extras_() -> void;
-    auto pick_model_file_(const asset::asset_ref& ref) -> void;
+    auto pick_model_file_(const vw::content::asset_ref& ref) -> void;
 
     [[nodiscard]] auto covered_by_role_(uint32 component) const -> bool;
     [[nodiscard]] auto create_entity_() -> bool;
@@ -278,7 +277,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     operation_manager* op_manager_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
 
     bool need_open_ = false;
 
@@ -289,8 +288,8 @@ private:
     volume_source source_ = volume_source::blank;
     vec3i size_{8, 8, 8};
 
-    std::vector<asset::asset_ref> model_files_;
-    asset::asset_ref model_file_;
+    std::vector<vw::content::asset_ref> model_files_;
+    vw::content::asset_ref model_file_;
     std::string model_file_info_;
 
     point_kind point_kind_ = point_kind::furniture;
@@ -345,7 +344,7 @@ public:
         engine_type& eng,
         app_state& state,
         operation_manager& op_manager,
-        asset::model_library& library
+        vw::content::model_library& library
     );
 
     auto open(const std::string& delete_name) -> void;
@@ -356,7 +355,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     operation_manager* op_manager_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
 
     bool need_open_ = false;
 
@@ -423,7 +422,7 @@ struct component_drawer_context {
     engine_type& engine;
     app_state& state;
     operation_manager& ops;
-    asset::model_library& library;
+    vw::content::model_library& library;
 
     ecs::entity ent;
     const std::string& node_name;
@@ -483,7 +482,7 @@ public:
         engine_type& eng,
         app_state& st,
         operation_manager& op_manager,
-        asset::model_library& library
+        vw::content::model_library& library
     );
 
     auto open(const std::string& entity_name) -> void;
@@ -497,7 +496,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     operation_manager* op_manager_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
 
     add_model_component_modal add_model_modal_;
 
@@ -518,7 +517,7 @@ public:
         engine_type& eng,
         app_state& st,
         operation_manager& op_manager,
-        asset::model_library& library
+        vw::content::model_library& library
     );
 
     auto render(float delta_time) -> void;
@@ -529,7 +528,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     operation_manager* op_manager_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
 
     edit_components_modal components_modal_;
     add_candidate_modal candidate_modal_;
@@ -547,7 +546,7 @@ public:
         engine_type& eng,
         app_state& st,
         operation_manager& op_manager,
-        asset::model_library& library
+        vw::content::model_library& library
     );
 
     auto render(float delta_time) -> void;
@@ -602,7 +601,7 @@ private:
     keyframe_service* keyframe_service_;
 
     bool dragging_              = false;
-    uint32 dragged_keyframe_id_ = asset::invalid_keyframe_id;
+    uint32 dragged_keyframe_id_ = vw::content::invalid_keyframe_id;
     keyframe_value keyframe_before_drag_;
 };
 
@@ -740,7 +739,7 @@ private:
     app_state* state_;
     file_service* file_service_;
 
-    asset::asset_ref source_;
+    vw::content::asset_ref source_;
     std::string node_name_;
     std::string stem_;
     std::string error_;
@@ -911,8 +910,8 @@ public:
 private:
     struct row {
         std::string name;
-        const asset::animation_track* track = nullptr;
-        bool is_target                      = false;
+        const vw::content::animation_track* track = nullptr;
+        bool is_target                            = false;
     };
 
     [[nodiscard]] auto collect_rows_() const -> std::vector<row>;
@@ -936,16 +935,16 @@ private:
         -> void;
     auto render_track_context_menu(const std::string& target) -> void;
     auto render_expanded_channels(
-        const asset::animation_track& track,
+        const vw::content::animation_track& track,
         const std::string& target,
         float track_area_width,
         float clip_duration,
         float scroll_offset
     ) -> void;
     auto render_keyframe_markers(
-        const asset::animation_channel_variant& channel_var,
+        const vw::content::animation_channel_variant& channel_var,
         const std::string& track_name,
-        asset::animation_property prop,
+        vw::content::animation_property prop,
         float track_width,
         float clip_duration,
         float scroll_offset
@@ -962,27 +961,29 @@ private:
     auto render_keyframe_context_menu_() -> void;
 
     auto render_event_row_(
-        const asset::animation_clip& clip,
+        const vw::content::animation_clip& clip,
         float track_area_width,
         float clip_duration,
         float scroll_offset
     ) -> void;
-    auto render_event_problems_(const asset::animation_clip& clip) const -> void;
-    auto update_event_drag_(const asset::animation_clip& clip, float clip_duration) -> void;
-    auto render_event_menu_(const asset::animation_clip& clip) -> void;
-    auto render_event_editor_(const asset::animation_clip& clip) -> void;
-    auto open_event_editor_(std::optional<std::size_t> index, const asset::animation_event& event)
-        -> void;
+    auto render_event_problems_(const vw::content::animation_clip& clip) const -> void;
+    auto update_event_drag_(const vw::content::animation_clip& clip, float clip_duration) -> void;
+    auto render_event_menu_(const vw::content::animation_clip& clip) -> void;
+    auto render_event_editor_(const vw::content::animation_clip& clip) -> void;
+    auto open_event_editor_(
+        std::optional<std::size_t> index, const vw::content::animation_event& event
+    ) -> void;
     auto apply_events_(
-        const asset::animation_clip& clip,
-        std::vector<asset::animation_event> events,
-        const asset::animation_event& to_select
+        const vw::content::animation_clip& clip,
+        std::vector<vw::content::animation_event> events,
+        const vw::content::animation_event& to_select
     ) -> clip_service::outcome;
 
-    auto render_playback_controls(const std::shared_ptr<asset::animation_clip>& clip) -> void;
+    auto render_playback_controls(const std::shared_ptr<vw::content::animation_clip>& clip) -> void;
     auto render_clip_blend_controls_() const -> void;
-    auto handle_play(ecs::entity root, const std::shared_ptr<asset::animation_clip>& clip) const
-        -> void;
+    auto handle_play(
+        ecs::entity root, const std::shared_ptr<vw::content::animation_clip>& clip
+    ) const -> void;
     auto handle_pause(ecs::entity root) const -> void;
     auto handle_stop(ecs::entity root) const -> void;
     auto try_get_root_entity() const -> std::optional<ecs::entity>;
@@ -1021,7 +1022,7 @@ private:
 
     bool key_drag_         = false;
     bool key_drag_moved_   = false;
-    uint32 drag_key_id_    = asset::invalid_keyframe_id;
+    uint32 drag_key_id_    = vw::content::invalid_keyframe_id;
     float32 drag_key_time_ = 0.f;
     std::string drag_key_track_;
 
@@ -1033,9 +1034,9 @@ private:
     bool need_event_menu_    = false;
     bool need_event_editor_  = false;
     std::optional<std::size_t> edited_event_;
-    asset::animation_event event_draft_;
+    vw::content::animation_event event_draft_;
     std::string event_draft_error_;
-    asset::animation_property drag_key_property_ = asset::animation_property::position;
+    vw::content::animation_property drag_key_property_ = vw::content::animation_property::position;
     std::string prev_clip_name_;
 };
 
@@ -1143,7 +1144,7 @@ private:
     bool need_open_ = false;
     std::string selected_;
     std::string new_name_;
-    std::vector<asset::asset_ref> files_;
+    std::vector<vw::content::asset_ref> files_;
 };
 
 }  // namespace vw::sculptor
@@ -1165,17 +1166,19 @@ private:
     auto render_params_() -> void;
     auto render_states_() -> void;
     auto render_state_(std::size_t index) -> void;
-    auto render_rules_(std::vector<asset::animation_fsm::transition_rule>& rules, const char* id)
-        -> void;
-    auto render_rule_(std::vector<asset::animation_fsm::transition_rule>& rules, std::size_t index)
-        -> void;
+    auto render_rules_(
+        std::vector<vw::content::animation_fsm::transition_rule>& rules, const char* id
+    ) -> void;
+    auto render_rule_(
+        std::vector<vw::content::animation_fsm::transition_rule>& rules, std::size_t index
+    ) -> void;
     auto render_incoming_(const std::string& state_name) -> void;
 
     auto state_combo_(const char* label, std::string& target) -> bool;
     auto choice_combo_(
         const char* label, std::string& chosen, const std::vector<std::string>& choices
     ) -> bool;
-    auto value_field_(const char* id, asset::voxf_param_type type, float32& value) -> bool;
+    auto value_field_(const char* id, vw::content::voxf_param_type type, float32& value) -> bool;
 
     auto begin_edit_() -> void;
     auto commit_edit_() -> void;
@@ -1184,7 +1187,7 @@ private:
     operation_manager* op_manager_;
     fsm_service* service_;
 
-    asset::voxf_data before_;
+    vw::content::voxf_data before_;
     bool editing_ = false;
 
     std::string run_error_;

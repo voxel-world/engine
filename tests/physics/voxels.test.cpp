@@ -3,7 +3,7 @@
 import std;
 
 import vw.core;
-import vw.physics;
+import vw.world;
 
 using namespace vw;
 

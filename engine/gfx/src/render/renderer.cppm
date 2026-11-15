@@ -7,11 +7,9 @@ export import :renderer.stats;
 import std;
 
 import vw.core;
-import vw.runtime.jobs;
 import :frames_in_flight;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :camera;
 import :resource;
 import :debug.primitive;
@@ -21,10 +19,9 @@ import vulkan;
 namespace vw::gfx {
 using namespace ::vw::ecs;
 using namespace ::vw::plat;
-}
+}  // namespace vw::gfx
 
 export namespace vw::gfx {
-
 
 struct mesh_backlog {
     std::span<const entity> waiting;
@@ -39,13 +36,18 @@ struct frame_capture_request {
 
 class renderer final {
 public:
-    using world_type                = world;
+    using world_type                = ecs::world;
     using combined_buffer_pool_type = combined_buffer_pool;
     using light_buffer_type         = light_buffer;
 
-    renderer(vulkan_context& context, window& window, const voxel_registry& registry,
-             vw::job_system& jobs, uint32 wanted_msaa_samples = msaa_sample_count,
-             present_settings present = {});
+    renderer(
+        vulkan_context& context,
+        window& window,
+        const voxel_registry& registry,
+        vw::job_system& jobs,
+        uint32 wanted_msaa_samples = msaa_sample_count,
+        present_settings present   = {}
+    );
     ~renderer();
 
     renderer(const renderer&)            = delete;
@@ -157,7 +159,9 @@ public:
         return occlusion_settings_;
     }
 
-    auto set_frame_probe_enabled(bool enabled) -> void {
+    auto set_frame_probe_enabled(
+        bool enabled
+    ) -> void {
         frame_probe_->set_enabled(enabled);
     }
 
@@ -183,13 +187,19 @@ public:
     auto set_debug_view(debug_view view) -> void;
     [[nodiscard]] auto get_debug_view() const -> debug_view;
 
-    [[nodiscard]] auto get_cascade_splits() const -> const std::array<float32, shadow_map::cascade_count>&;
-    [[nodiscard]] auto get_cascade_texel_sizes() const -> const std::array<float32, shadow_map::cascade_count>&;
+    [[nodiscard]] auto get_cascade_splits() const
+        -> const std::array<float32, shadow_map::cascade_count>&;
+    [[nodiscard]] auto get_cascade_texel_sizes() const
+        -> const std::array<float32, shadow_map::cascade_count>&;
 
     [[nodiscard]] auto get_visible_light_count() const -> uint32;
 
-    [[nodiscard]] auto get_mesh_pool() -> mesh_pool& { return mesh_pool_; }
-    [[nodiscard]] auto get_mesh_pool() const -> const mesh_pool& { return mesh_pool_; }
+    [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
+        return mesh_pool_;
+    }
+    [[nodiscard]] auto get_mesh_pool() const -> const mesh_pool& {
+        return mesh_pool_;
+    }
 
     // см. docs/architecture/world.md#мировая-сетка
     [[nodiscard]] auto get_mesh_backlog() const -> mesh_backlog {
@@ -200,11 +210,15 @@ public:
         };
     }
 
-    [[nodiscard]] auto holds_mesh(entity ent) const -> bool {
+    [[nodiscard]] auto holds_mesh(
+        entity ent
+    ) const -> bool {
         return combined_buffer_pool_->holds_mesh(ent);
     }
 
-    auto set_chunk_cull_enabled(bool enabled) -> void {
+    auto set_chunk_cull_enabled(
+        bool enabled
+    ) -> void {
         combined_buffer_pool_->set_chunk_cull_enabled(enabled);
     }
 
@@ -266,7 +280,6 @@ private:
 
     auto update_uniform_buffer(world_type& world, const camera& camera) const -> void;
 
-
     auto render_world_pass(world_type& world, const camera& camera) -> void;
     auto render_post_() -> void;
     auto cover_swapchain_() -> void;
@@ -293,7 +306,9 @@ private:
 
     [[nodiscard]]
     auto find_supported_format(
-        const std::vector<vk::Format>& candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features
+        const std::vector<vk::Format>& candidates,
+        vk::ImageTiling tiling,
+        vk::FormatFeatureFlags features
     ) -> vk::Format;
 
     auto create_image(
@@ -308,7 +323,8 @@ private:
     ) -> void;
 
     [[nodiscard]]
-    auto create_image_view(vk::Image image, vk::Format format, vk::ImageAspectFlags aspect_flags) -> vk::ImageView;
+    auto create_image_view(vk::Image image, vk::Format format, vk::ImageAspectFlags aspect_flags)
+        -> vk::ImageView;
 
     [[nodiscard]]
     auto find_memory_type(uint32 typeFilter, vk::MemoryPropertyFlags properties) -> uint32;
@@ -333,7 +349,7 @@ private:
     std::vector<vk::Image> swapchain_images_;
     vk::Format swapchain_image_format_ = vk::Format::eUndefined;
     vk::Extent2D swapchain_extent_{};
-    vk::PresentModeKHR present_mode_   = vk::PresentModeKHR::eFifo;
+    vk::PresentModeKHR present_mode_ = vk::PresentModeKHR::eFifo;
     present_settings present_;
     std::vector<vk::ImageView> swapchain_image_views_;
 
@@ -391,8 +407,8 @@ private:
     uint32 current_frame_       = 0;
     uint64 frame_counter_       = 0;
     uint32 current_image_index_ = 0;
-    bool framebuffer_resized_     = false;
-    bool swapchain_stale_         = false;
+    bool framebuffer_resized_   = false;
+    bool swapchain_stale_       = false;
 
     bool capture_supported_ = false;
     bool capture_recorded_  = false;
@@ -400,7 +416,7 @@ private:
     std::optional<frame_capture_request> capture_request_;
     std::unique_ptr<buffer> capture_buffer_;
     std::optional<image_rgba> captured_;
-    vec4f clear_color_            = {0.1f, 0.1f, 0.1f, 1.0f};
+    vec4f clear_color_               = {0.1f, 0.1f, 0.1f, 1.0f};
     render_mode current_render_mode_ = render_mode::lit;
 
     vk::DescriptorPool imgui_descriptor_pool_ = nullptr;
@@ -456,7 +472,7 @@ private:
     grass_settings grass_settings_;
     wind_settings wind_settings_;
     std::chrono::steady_clock::time_point wind_start_ = std::chrono::steady_clock::now();
-    float32 wind_time_ = 0.0F;
+    float32 wind_time_                                = 0.0F;
 
     [[nodiscard]] auto wind_push_() const -> vec4f;
     ambient_settings ambient_settings_;
@@ -474,6 +490,5 @@ private:
     mutable renderer_stats stats_;
     uint32 draw_call_count_ = 0;
     uint32 drawn_rings_     = combined_buffer::cull_ring_count;
-
 };
 }  // namespace vw::gfx

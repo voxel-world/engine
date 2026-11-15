@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -138,17 +137,17 @@ public:
         F&& f
     ) const -> void {
         for (const auto& [coord, volume] : chunks_) {
-            volume->cover_payload().for_each([&](const asset::cover_layer::entry& e) {
+            volume->cover_payload().for_each([&](const vw::content::cover_layer::entry& e) {
                 f((coord * side) + e.support);
             });
         }
     }
 
 private:
-    asset::model_identity_pool identity_pool_;
-    asset::page_pool pages_;
+    vw::content::model_identity_pool identity_pool_;
+    vw::content::page_pool pages_;
     perlin_terrain_generator gen_;
-    std::map<vec3i, std::shared_ptr<asset::chunk_volume>, decltype([](vec3i a, vec3i b) {
+    std::map<vec3i, std::shared_ptr<vw::content::chunk_volume>, decltype([](vec3i a, vec3i b) {
                  return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z);
              })>
         chunks_;

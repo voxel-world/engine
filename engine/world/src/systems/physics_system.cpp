@@ -1180,8 +1180,8 @@ auto physics_system::step(
                         dt
                     );
                 });
-                new_position = state.position;
-                rb.velocity  = state.velocity;
+                new_position     = state.position;
+                rb.velocity      = state.velocity;
                 contact.grounded = state.riding ||
                     (rb.velocity.y <= 0.0f && rests_on_body_(ent, new_position, half, col.offset));
                 contact.stepped_to = new_position;

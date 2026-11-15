@@ -3,10 +3,12 @@ module;
 #include <imgui.h>
 
 #ifdef _WIN32
-#  define NOMINMAX
-#  define WIN32_LEAN_AND_MEAN
-#  include <windows.h>
-#  include <shellapi.h>
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+// clang-format off
+#include <windows.h>
+#include <shellapi.h>
+// clang-format on
 #endif
 
 module vw.sculptor;
@@ -14,17 +16,20 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
 
 menu_bar::menu_bar(
-    engine_type& eng, app_state& state, operation_manager& op_manager,
-    file_service& file_svc, clipboard_service& clipboard_svc, view_service& view_svc
+    engine_type& eng,
+    app_state& state,
+    operation_manager& op_manager,
+    file_service& file_svc,
+    clipboard_service& clipboard_svc,
+    view_service& view_svc
 )
     : engine_(&eng)
     , state_(&state)
@@ -116,16 +121,16 @@ auto menu_bar::render_edit_menu_() const -> void {
 
 auto menu_bar::render_volume_menu_() const -> void {
     struct axis_item {
-        asset::voxel_axis axis;
+        vw::content::voxel_axis axis;
         const char* flip;
         const char* turn_forward;
         const char* turn_back;
     };
 
     constexpr std::array axis_items{
-        axis_item{asset::voxel_axis::x, "Flip X", "Rotate X +90", "Rotate X -90"},
-        axis_item{asset::voxel_axis::y, "Flip Y", "Rotate Y +90", "Rotate Y -90"},
-        axis_item{asset::voxel_axis::z, "Flip Z", "Rotate Z +90", "Rotate Z -90"},
+        axis_item{vw::content::voxel_axis::x, "Flip X", "Rotate X +90", "Rotate X -90"},
+        axis_item{vw::content::voxel_axis::y, "Flip Y", "Rotate Y +90", "Rotate Y -90"},
+        axis_item{vw::content::voxel_axis::z, "Flip Z", "Rotate Z +90", "Rotate Z -90"},
     };
 
     const auto& node_name = state_->edited_node();
@@ -141,11 +146,11 @@ auto menu_bar::render_volume_menu_() const -> void {
         return;
     }
 
-    std::optional<asset::voxel_orientation> how;
+    std::optional<vw::content::voxel_orientation> how;
 
     for (const auto& entry : axis_items) {
         if (ImGui::MenuItem(entry.flip)) {
-            how = asset::mirrored_orientation(entry.axis);
+            how = vw::content::mirrored_orientation(entry.axis);
         }
     }
 
@@ -153,10 +158,10 @@ auto menu_bar::render_volume_menu_() const -> void {
 
     for (const auto& entry : axis_items) {
         if (ImGui::MenuItem(entry.turn_forward)) {
-            how = asset::rotated_orientation(entry.axis, 1);
+            how = vw::content::rotated_orientation(entry.axis, 1);
         }
         if (ImGui::MenuItem(entry.turn_back)) {
-            how = asset::rotated_orientation(entry.axis, -1);
+            how = vw::content::rotated_orientation(entry.axis, -1);
         }
     }
 
@@ -165,7 +170,7 @@ auto menu_bar::render_volume_menu_() const -> void {
     const auto& occupied = state_->volume.occupied;
     const bool can_trim  = occupied.has_value() &&
         occupied->size() != world.system<ecs::model_system>().read(it->second).size();
-    const bool trims     = ImGui::MenuItem("Trim", nullptr, false, can_trim);
+    const bool trims = ImGui::MenuItem("Trim", nullptr, false, can_trim);
 
     if (how) {
         op_manager_->execute(
@@ -188,9 +193,9 @@ auto menu_bar::render_mcp_status_() const -> void {
         return;
     }
 
-    const std::string label = server.listening
-        ? std::format("MCP :{} | {}", server.port, server.requests)
-        : std::string{"MCP off"};
+    const std::string label = server.listening ?
+        std::format("MCP :{} | {}", server.port, server.requests) :
+        std::string{"MCP off"};
 
     constexpr float32 right_margin = 12.0f;
     const float32 label_width      = ImGui::CalcTextSize(label.c_str()).x;
@@ -203,12 +208,16 @@ auto menu_bar::render_mcp_status_() const -> void {
     }
 
     if (ImGui::IsItemHovered()) {
-        const std::string hint = server.listening
-            ? std::format(
-                  "MCP server on 127.0.0.1:{}, {} requests, last tool: {}", server.port, server.requests,
-                  server.last_tool.empty() ? std::string_view{"none"} : std::string_view{server.last_tool}
-              )
-            : std::format("MCP server is not listening: {}", server.failure);
+        const std::string hint = server.listening ?
+            std::format(
+                "MCP server on 127.0.0.1:{}, {} requests, last tool: {}",
+                server.port,
+                server.requests,
+                server.last_tool.empty() ?
+                    std::string_view{"none"} :
+                    std::string_view{server.last_tool}
+            ) :
+            std::format("MCP server is not listening: {}", server.failure);
         ImGui::SetTooltip("%s", hint.c_str());
     }
 }
@@ -302,7 +311,7 @@ auto menu_bar::render(
         if (ImGui::MenuItem("Animation Timeline", "Alt+T", state_->ui.show_timeline)) {
             state_->ui.show_timeline ^= true;
         }
-        auto& renderer        = engine_->get_renderer();
+        auto& renderer         = engine_->get_renderer();
         const bool by_material = renderer.get_debug_view() == gfx::debug_view::material;
         if (ImGui::MenuItem("Materials", nullptr, by_material)) {
             renderer.set_debug_view(by_material ? gfx::debug_view::off : gfx::debug_view::material);
@@ -356,7 +365,7 @@ auto menu_bar::render(
                 "Delete Keyframe",
                 nullptr,
                 false,
-                state_->anim.selected_keyframe_id != asset::invalid_keyframe_id
+                state_->anim.selected_keyframe_id != vw::content::invalid_keyframe_id
             )) {
             state_->anim.need_delete_keyframe = true;
         }

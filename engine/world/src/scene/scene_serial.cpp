@@ -2,7 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::ecs {
 
@@ -12,7 +12,7 @@ constexpr log::log_category vox_deserializer_lc{"vox_deserializer"};
 
 vox_serializer::vox_serializer(
     world& world,
-    asset::vox_writer& writer,
+    ::vw::content::vox_writer& writer,
     entity root,
     options opts,
     const component_registry& codecs
@@ -32,8 +32,8 @@ auto vox_serializer::serialize(
     return writer_->write(filepath, prefab);
 }
 
-auto vox_serializer::extract() const -> asset::vox_prefab_data {
-    asset::vox_prefab_data prefab;
+auto vox_serializer::extract() const -> ::vw::content::vox_prefab_data {
+    ::vw::content::vox_prefab_data prefab;
     prefab.root_name = entity_names_.at(root_);
 
     if (world_->has<rig_component>(root_)) {
@@ -103,10 +103,10 @@ auto vox_serializer::generate_entity_names_() -> void {
 
 auto vox_serializer::extract_entity_(
     entity ent
-) const -> asset::vox_entity_data {
+) const -> ::vw::content::vox_entity_data {
     auto& hierarchy_comp = world_->get<hierarchy_component>(ent);
 
-    asset::vox_entity_data data;
+    ::vw::content::vox_entity_data data;
     data.name = entity_names_.at(ent);
 
     if (hierarchy_comp.has_parent()) {
@@ -124,8 +124,8 @@ namespace vw::ecs {
 
 vox_deserializer::vox_deserializer(
     world& world,
-    asset::vox_parser& parser,
-    asset::model_library& library,
+    ::vw::content::vox_parser& parser,
+    ::vw::content::model_library& library,
     const component_registry& codecs
 )
     : world_(&world), parser_(&parser), library_(&library), codecs_(&codecs) {}
@@ -148,7 +148,7 @@ auto vox_deserializer::deserialize(
 }
 
 auto vox_deserializer::instantiate(
-    const asset::vox_prefab_data& prefab, const options& opts
+    const ::vw::content::vox_prefab_data& prefab, const options& opts
 ) -> result {
     result res;
     res.root_name = prefab.root_name;
@@ -254,7 +254,7 @@ auto vox_deserializer::clear_content_(
 }
 
 auto vox_deserializer::attach_rig_(
-    const asset::vox_prefab_data& prefab, const result& res
+    const ::vw::content::vox_prefab_data& prefab, const result& res
 ) -> void {
     if (prefab.rig.empty()) {
         return;
@@ -276,7 +276,7 @@ auto vox_deserializer::attach_rig_(
 }
 
 auto vox_deserializer::attach_machines_(
-    const asset::vox_prefab_data& prefab, const result& res
+    const ::vw::content::vox_prefab_data& prefab, const result& res
 ) -> void {
     if (prefab.fsm_refs.empty()) {
         return;
@@ -292,7 +292,7 @@ auto vox_deserializer::attach_machines_(
 }
 
 auto vox_deserializer::create_entity_(
-    const asset::vox_entity_data& data, result& res
+    const ::vw::content::vox_entity_data& data, result& res
 ) -> void {
     const auto ent =
         world_->create()
@@ -307,7 +307,7 @@ auto vox_deserializer::create_entity_(
 }
 
 auto vox_deserializer::link_parent_(
-    const asset::vox_entity_data& data, result& res
+    const ::vw::content::vox_entity_data& data, result& res
 ) -> void {
     if (data.parent_name.empty()) {
         return;

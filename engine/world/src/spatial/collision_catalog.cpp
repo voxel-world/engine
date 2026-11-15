@@ -2,7 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.physics;
+import :physics;
 
 namespace vw::ecs {
 namespace {
@@ -362,9 +362,9 @@ auto collision_catalog::load(
     auto loaded = parse(*text);
     if (!loaded) {
         const auto path = file.generic_u8string();
-        return std::unexpected{std::format(
-            "{}: {}", std::string{path.begin(), path.end()}, loaded.error()
-        )};
+        return std::unexpected{
+            std::format("{}: {}", std::string{path.begin(), path.end()}, loaded.error())
+        };
     }
     return loaded;
 }

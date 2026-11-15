@@ -2,17 +2,16 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 
 namespace vw::game {
 auto brain_context::arc_aim(
     const seen_fighter& self, const seen_fighter& target, float32 lead_share
 ) const -> vec3f {
     constexpr float32 chest_height = 16.0f;
-    const float32 speed            = std::max(world_->system<bow_moves_system>().tuning().bow_full_arrow_speed, 1.0f);
-    const float32 pull             = std::abs(world_->system<ecs::physics_system>().get_gravity()) *
+    const float32 speed =
+        std::max(world_->system<bow_moves_system>().tuning().bow_full_arrow_speed, 1.0f);
+    const float32 pull = std::abs(world_->system<ecs::physics_system>().get_gravity()) *
         world_->system<projectile_system>().tuning().gravity_scale;
 
     vec3f drift{0.0f, 0.0f, 0.0f};
@@ -40,12 +39,16 @@ auto ranged_tactic::fire_line_(
 }
 
 auto ranged_tactic::fire_spot_near_(
-    brain_context& context, ecs::entity ent, const seen_fighter& self, const seen_fighter& target,
-    const brain_profile& profile, float32 least_range
+    brain_context& context,
+    ecs::entity ent,
+    const seen_fighter& self,
+    const seen_fighter& target,
+    const brain_profile& profile,
+    float32 least_range
 ) -> std::optional<vec3f> {
     constexpr std::array<float32, 4> steps{40.0f, 80.0f, 130.0f, 190.0f};
     constexpr int32 directions = 8;
-    const auto* grid = context.world().system<ecs::world_grid_system>().grid();
+    const auto* grid           = context.world().system<ecs::world_grid_system>().grid();
     if (grid == nullptr) {
         return std::nullopt;
     }
@@ -54,8 +57,9 @@ auto ranged_tactic::fire_spot_near_(
         for (int32 turn = 0; turn < directions; ++turn) {
             const float32 angle = 2.0f * std::numbers::pi_v<float32> * static_cast<float32>(turn) /
                 static_cast<float32>(directions);
-            const vec3f wanted = self.position + vec3f{std::sin(angle), 0.0f, std::cos(angle)} * step;
-            const auto spot    = context.paths().stand_near(*grid, walker, wanted);
+            const vec3f wanted =
+                self.position + vec3f{std::sin(angle), 0.0f, std::cos(angle)} * step;
+            const auto spot = context.paths().stand_near(*grid, walker, wanted);
             if (!spot) {
                 continue;
             }
@@ -126,25 +130,27 @@ auto ranged_tactic::decide(
     const auto phase = bow != nullptr ? bow->phase : bow_phase::rest;
     if (bow != nullptr && bow->ability != bow_ability::none) {
         wish.aim_at = context.arc_aim(*self, *target, profile.ranged.lead_share);
-        mind.state = brain_state::shooting;
+        mind.state  = brain_state::shooting;
         return wish;
     }
     const bool backs_off = away < profile.ranged.backpedal_range;
     if (mind.ranged.loosing) {
         wish.back_off = backs_off;
-        wish.aim_at = context.arc_aim(*self, *target, profile.ranged.lead_share);
-        mind.state = brain_state::shooting;
-        if (bow == nullptr || bow->arrows_loosed != mind.ranged.loosed_before || phase == bow_phase::rest) {
+        wish.aim_at   = context.arc_aim(*self, *target, profile.ranged.lead_share);
+        mind.state    = brain_state::shooting;
+        if (bow == nullptr || bow->arrows_loosed != mind.ranged.loosed_before ||
+            phase == bow_phase::rest) {
             mind.ranged.settle_left -= delta_time;
             mind.ranged.loosing = mind.ranged.settle_left > 0.0f;
         }
         return wish;
     }
     if (mind.ranged.drawing) {
-        wish.aim_at           = context.arc_aim(*self, *target, profile.ranged.lead_share);
-        wish.back_off         = backs_off;
-        mind.state            = brain_state::shooting;
-        mind.ranged.draw_wait = phase == bow_phase::rest ? mind.ranged.draw_wait + delta_time : 0.0f;
+        wish.aim_at   = context.arc_aim(*self, *target, profile.ranged.lead_share);
+        wish.back_off = backs_off;
+        mind.state    = brain_state::shooting;
+        mind.ranged.draw_wait =
+            phase == bow_phase::rest ? mind.ranged.draw_wait + delta_time : 0.0f;
         if (bow == nullptr || mind.ranged.draw_wait > profile.ranged.cornered_seconds) {
             mind.ranged.drawing = false;
             return wish;
@@ -166,7 +172,8 @@ auto ranged_tactic::decide(
     }
 
     mind.ranged.closing = away > profile.ranged.keep_max_range ||
-        (mind.ranged.closing && away > profile.ranged.keep_max_range * (1.0f - profile.ranged.keep_slack_share));
+        (mind.ranged.closing &&
+         away > profile.ranged.keep_max_range * (1.0f - profile.ranged.keep_slack_share));
     if (mind.ranged.closing) {
         mind.state                = brain_state::chasing;
         mind.ranged.has_fire_spot = false;
@@ -179,7 +186,8 @@ auto ranged_tactic::decide(
         mind.ranged.line_flip_seconds = 0.0f;
     } else {
         mind.ranged.line_flip_seconds += delta_time;
-        if (mind.ranged.line_flip_seconds >= (clear_now ? profile.ranged.line_found_seconds : profile.ranged.line_lost_seconds)) {
+        if (mind.ranged.line_flip_seconds >=
+            (clear_now ? profile.ranged.line_found_seconds : profile.ranged.line_lost_seconds)) {
             mind.ranged.line_clear        = clear_now;
             mind.ranged.line_flip_seconds = 0.0f;
         }
@@ -213,7 +221,8 @@ auto ranged_tactic::decide(
     }
 
     const bool walking = mind.ranged.has_fire_spot &&
-        brain_context::flat_distance(self->position, mind.ranged.fire_spot) >= profile.legs.arrive_range &&
+        brain_context::flat_distance(self->position, mind.ranged.fire_spot) >=
+            profile.legs.arrive_range &&
         mind.ranged.spot_wait > -profile.legs.lost_path_seconds;
     if (walking) {
         mind.state = mind.ranged.fleeing ? brain_state::retreating : brain_state::chasing;
@@ -225,17 +234,18 @@ auto ranged_tactic::decide(
     const bool wants_room = pressed && mind.ranged.hold_left <= 0.0f;
     if ((!mind.ranged.line_clear || wants_room) && mind.ranged.spot_wait <= 0.0f) {
         mind.ranged.spot_wait = profile.legs.path_seconds;
-        const float32 roomy   = profile.ranged.keep_min_range * (1.0f + profile.ranged.keep_slack_share);
-        auto spot             = fire_spot_near_(context, ent, *self, *target, profile, roomy);
-        mind.ranged.fleeing   = spot.has_value() && pressed;
+        const float32 roomy =
+            profile.ranged.keep_min_range * (1.0f + profile.ranged.keep_slack_share);
+        auto spot           = fire_spot_near_(context, ent, *self, *target, profile, roomy);
+        mind.ranged.fleeing = spot.has_value() && pressed;
         if (!spot && !mind.ranged.line_clear) {
             spot = fire_spot_near_(context, ent, *self, *target, profile, 0.0f);
         }
         if (spot) {
             mind.ranged.has_fire_spot = true;
             mind.ranged.fire_spot     = *spot;
-            mind.state                = mind.ranged.fleeing ? brain_state::retreating : brain_state::chasing;
-            wish.go_to                = *spot;
+            mind.state = mind.ranged.fleeing ? brain_state::retreating : brain_state::chasing;
+            wish.go_to = *spot;
             return wish;
         }
         if (mind.ranged.line_clear) {
@@ -249,7 +259,8 @@ auto ranged_tactic::decide(
     }
 
     mind.state = brain_state::shooting;
-    if (can_draw && brain_context::looks_at(mind.look_yaw_degrees, self->position, target->position)) {
+    if (can_draw &&
+        brain_context::looks_at(mind.look_yaw_degrees, self->position, target->position)) {
         static_cast<void>(begin_draw());
     }
     return wish;

@@ -3,9 +3,10 @@ export module vw.world:systems.spatial;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :systems.scheduler;
-import vw.physics;
+import :physics;
 import :components;
 import :grid;
 import :spatial;
@@ -25,21 +26,29 @@ struct voxel_ray_hit {
 class spatial_system {
 public:
     static constexpr std::string_view system_name = "spatial";
-    using observed_components = component_list<spatial_component>;
+    using observed_components                     = component_list<spatial_component>;
 
     explicit spatial_system(world& w);
 
     auto update(float32 dt) -> void;
 
-    auto query_all(const spatial::ray& r, std::vector<entity>& result_out,
-                   layer_mask layer_mask = spatial_layer::all) const -> void;
+    auto query_all(
+        const spatial::ray& r,
+        std::vector<entity>& result_out,
+        layer_mask layer_mask = spatial_layer::all
+    ) const -> void;
 
-    auto query_all(const spatial::aabb& bounds, std::vector<entity>& result_out,
-                   layer_mask layer_mask = spatial_layer::all) const -> void;
+    auto query_all(
+        const spatial::aabb& bounds,
+        std::vector<entity>& result_out,
+        layer_mask layer_mask = spatial_layer::all
+    ) const -> void;
 
-    [[nodiscard]] auto voxel_ray_cast(const spatial::ray& r, std::vector<entity>& candidates,
-                                      layer_mask layer_mask = spatial_layer::all) const
-        -> std::optional<voxel_ray_hit>;
+    [[nodiscard]] auto voxel_ray_cast(
+        const spatial::ray& r,
+        std::vector<entity>& candidates,
+        layer_mask layer_mask = spatial_layer::all
+    ) const -> std::optional<voxel_ray_hit>;
 
     [[nodiscard]] auto closest_voxel_hit(const spatial::ray& r, std::span<const entity> among) const
         -> std::optional<voxel_ray_hit>;
@@ -58,19 +67,27 @@ private:
     friend class world;
     auto resume_(std::span<const entity> members) -> void;
     auto update_entity(
-        entity ent, const spatial_component& spatial, spatial_bounds_component& placed,
-        const transform_component& transform_comp, const model_component* model, const collider_box* collider
+        entity ent,
+        const spatial_component& spatial,
+        spatial_bounds_component& placed,
+        const transform_component& transform_comp,
+        const model_component* model,
+        const collider_box* collider
     ) -> void;
-    auto calculate_aabb_from_model(entity ent, const model_component& model_comp,
-                                   const transform_component& transform_comp) const
-        -> spatial::aabb;
+    auto calculate_aabb_from_model(
+        entity ent, const model_component& model_comp, const transform_component& transform_comp
+    ) const -> spatial::aabb;
     [[nodiscard]] static auto body_of_(const registry& reg, entity ent) -> const collider_box*;
-    static auto calculate_aabb_from_collider(const collider_box& body,
-                                             const transform_component& transform_comp)
-        -> spatial::aabb;
+    static auto calculate_aabb_from_collider(
+        const collider_box& body, const transform_component& transform_comp
+    ) -> spatial::aabb;
     auto place_shape_(
-        entity ent, const spatial_component& spatial, const spatial_bounds_component& placed,
-        const transform_component& transform_comp, const model_component* model, const collider_box* collider
+        entity ent,
+        const spatial_component& spatial,
+        const spatial_bounds_component& placed,
+        const transform_component& transform_comp,
+        const model_component* model,
+        const collider_box* collider
     ) -> void;
     [[nodiscard]] auto shape_body_(entity ent) const -> physics::body_id;
     auto gather_entities_(std::vector<entity>& out) const -> void;

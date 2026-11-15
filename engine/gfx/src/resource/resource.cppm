@@ -18,13 +18,12 @@ export import :resource.light_cache;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :camera;
 import vulkan;
 
 namespace vw::gfx {
 using namespace ::vw::ecs;
 using namespace ::vw::plat;
-}
+}  // namespace vw::gfx

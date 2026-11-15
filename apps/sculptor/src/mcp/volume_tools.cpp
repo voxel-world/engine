@@ -3,8 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -212,7 +211,7 @@ constexpr std::string_view rename_schema = R"({
 }
 
 [[nodiscard]] auto cells_of(
-    const asset::voxel_bounds& region
+    const vw::content::voxel_bounds& region
 ) -> std::size_t {
     const vec3i size = region.size();
     return static_cast<std::size_t>(size.x) * static_cast<std::size_t>(size.y) *
@@ -220,13 +219,13 @@ constexpr std::string_view rename_schema = R"({
 }
 
 [[nodiscard]] auto describe_bounds(
-    const asset::voxel_bounds& bounds
+    const vw::content::voxel_bounds& bounds
 ) -> json::value {
     return json::object{{"min", json_of(bounds.min)}, {"max", json_of(bounds.max)}};
 }
 
 [[nodiscard]] auto count_solid(
-    const asset::content_read_view& model
+    const vw::content::content_read_view& model
 ) -> std::size_t {
     const vec3i size = model.size();
 
@@ -255,7 +254,7 @@ constexpr std::string_view rename_schema = R"({
     const auto ent    = bindings.state->scene.name_to_entity.at(std::string{node});
     const auto source = bindings.engine->get_world().get<ecs::model_component>(ent).source;
 
-    const auto occupied = asset::occupied_bounds(*held);
+    const auto occupied = vw::content::occupied_bounds(*held);
 
     json::object summary{
         {"node", node},
@@ -270,8 +269,8 @@ constexpr std::string_view rename_schema = R"({
 
 [[nodiscard]] auto describe_layers(
     const voxel_registry& registry,
-    const asset::content_read_view& model,
-    const asset::voxel_bounds& region
+    const vw::content::content_read_view& model,
+    const vw::content::voxel_bounds& region
 ) -> json::value {
     std::array<std::size_t, voxel_type_capacity> counts{};
 
@@ -507,16 +506,16 @@ public:
                 fail_(std::format("{}: min must not exceed max on any axis", box.path()));
                 return;
             }
-            if (!asset::contains(size_, *low)) {
+            if (!vw::content::contains(size_, *low)) {
                 fail_(outside(box["min"], *low, size_));
                 return;
             }
-            if (!asset::contains(size_, *high)) {
+            if (!vw::content::contains(size_, *high)) {
                 fail_(outside(box["max"], *high, size_));
                 return;
             }
 
-            const asset::voxel_bounds region{.min = *low, .max = *high};
+            const vw::content::voxel_bounds region{.min = *low, .max = *high};
             if (!reserve_(cells_of(region))) {
                 return;
             }
@@ -526,7 +525,9 @@ public:
                 for (at.y = low->y; at.y <= high->y; ++at.y) {
                     for (at.z = low->z; at.z <= high->z; ++at.z) {
                         edits_.push_back(
-                            asset::voxel_edit{.position = at, .value = matter{*value, *made_of}}
+                            vw::content::voxel_edit{
+                                .position = at, .value = matter{*value, *made_of}
+                            }
                         );
                     }
                 }
@@ -536,9 +537,9 @@ public:
 
     auto add_materials(
         const json::cursor& positions,
-        const asset::voxel_bounds& region,
+        const vw::content::voxel_bounds& region,
         material made_of,
-        const asset::content_read_view& held
+        const vw::content::content_read_view& held
     ) -> void {
         const auto mark = [&](vec3i at) -> void {
             const matter there = held.get_matter(at);
@@ -550,7 +551,7 @@ public:
                 return;
             }
             edits_.push_back(
-                asset::voxel_edit{.position = at, .value = matter{there.color, made_of}}
+                vw::content::voxel_edit{.position = at, .value = matter{there.color, made_of}}
             );
         };
 
@@ -566,7 +567,7 @@ public:
                     fail_(position.error());
                     return;
                 }
-                if (!asset::contains(size_, *position)) {
+                if (!vw::content::contains(size_, *position)) {
                     fail_(outside(entry, *position, size_));
                     return;
                 }
@@ -590,7 +591,7 @@ public:
     }
 
     auto add_recolors(
-        const json::cursor& recolors, const asset::content_read_view& painted
+        const json::cursor& recolors, const vw::content::content_read_view& painted
     ) -> void {
         const auto entries = recolors.elements();
         if (!entries) {
@@ -620,7 +621,7 @@ public:
                 return;
             }
             for (const vec3i corner : {low, high}) {
-                if (!asset::contains(size_, corner)) {
+                if (!vw::content::contains(size_, corner)) {
                     fail_(outside(entry, corner, size_));
                     return;
                 }
@@ -637,7 +638,7 @@ public:
                             return;
                         }
                         edits_.push_back(
-                            asset::voxel_edit{
+                            vw::content::voxel_edit{
                                 .position = at, .value = matter{*to, painted.get_material(at)}
                             }
                         );
@@ -685,12 +686,14 @@ public:
                     fail_(position.error());
                     return;
                 }
-                if (!asset::contains(size_, *position)) {
+                if (!vw::content::contains(size_, *position)) {
                     fail_(outside(entry, *position, size_));
                     return;
                 }
                 edits_.push_back(
-                    asset::voxel_edit{.position = *position, .value = matter{*value, *made_of}}
+                    vw::content::voxel_edit{
+                        .position = *position, .value = matter{*value, *made_of}
+                    }
                 );
             }
         }
@@ -866,12 +869,12 @@ public:
                         );
                         return;
                     }
-                    if (!asset::contains(size_, position)) {
+                    if (!vw::content::contains(size_, position)) {
                         fail_(outside(row_at, position, size_));
                         return;
                     }
                     edits_.push_back(
-                        asset::voxel_edit{
+                        vw::content::voxel_edit{
                             .position = position,
                             .value    = matter{*value, material_at(slice_index, row_index, column)},
                         }
@@ -889,7 +892,7 @@ public:
         return error_;
     }
 
-    [[nodiscard]] auto take() -> std::vector<asset::voxel_edit> {
+    [[nodiscard]] auto take() -> std::vector<vw::content::voxel_edit> {
         return std::move(edits_);
     }
 
@@ -920,22 +923,22 @@ private:
 
     const voxel_registry* registry_;
     vec3i size_;
-    std::vector<asset::voxel_edit> edits_;
+    std::vector<vw::content::voxel_edit> edits_;
     std::string error_;
     std::size_t skipped_air_ = 0;
 };
 
 [[nodiscard]] auto axis_of(
     std::string_view text
-) -> std::optional<asset::voxel_axis> {
+) -> std::optional<vw::content::voxel_axis> {
     if (text == "x") {
-        return asset::voxel_axis::x;
+        return vw::content::voxel_axis::x;
     }
     if (text == "y") {
-        return asset::voxel_axis::y;
+        return vw::content::voxel_axis::y;
     }
     if (text == "z") {
-        return asset::voxel_axis::z;
+        return vw::content::voxel_axis::z;
     }
     return std::nullopt;
 }
@@ -962,19 +965,19 @@ private:
 
     json::object described = describe_volume(bindings, node);
 
-    const auto occupied = asset::occupied_bounds(*held);
+    const auto occupied = vw::content::occupied_bounds(*held);
     if (!occupied && !low && !high) {
         described.set("layers", json::value{});
         return tool_success(described);
     }
 
-    const asset::voxel_bounds whole{.min = {}, .max = {size.x - 1, size.y - 1, size.z - 1}};
-    const asset::voxel_bounds fallback = occupied.value_or(whole);
-    const asset::voxel_bounds region{
+    const vw::content::voxel_bounds whole{.min = {}, .max = {size.x - 1, size.y - 1, size.z - 1}};
+    const vw::content::voxel_bounds fallback = occupied.value_or(whole);
+    const vw::content::voxel_bounds region{
         .min = low.value_or(fallback.min), .max = high.value_or(fallback.max)
     };
 
-    if (!asset::contains(size, region.min) || !asset::contains(size, region.max) ||
+    if (!vw::content::contains(size, region.min) || !vw::content::contains(size, region.max) ||
         region.min.x > region.max.x || region.min.y > region.max.y || region.min.z > region.max.z) {
         return tool_failure(
             std::format(
@@ -1025,7 +1028,7 @@ private:
         return tool_failure("give at least one of recolor, boxes, points and layers");
     }
 
-    std::optional<asset::voxel_axis> symmetry;
+    std::optional<vw::content::voxel_axis> symmetry;
     if (symmetry_named) {
         symmetry = axis_of(*symmetry_named);
         if (!symmetry) {
@@ -1103,11 +1106,11 @@ private:
     }
 
     const vec3i size = held->read().size();
-    const asset::voxel_bounds region{
+    const vw::content::voxel_bounds region{
         .min = low.value_or(vec3i{}),
         .max = high.value_or(vec3i{size.x - 1, size.y - 1, size.z - 1})
     };
-    if (!asset::contains(size, region.min) || !asset::contains(size, region.max) ||
+    if (!vw::content::contains(size, region.min) || !vw::content::contains(size, region.max) ||
         region.min.x > region.max.x || region.min.y > region.max.y || region.min.z > region.max.z) {
         return tool_failure(
             std::format(
@@ -1190,7 +1193,7 @@ private:
         done  = bindings.volumes->resize(node, at_min, at_max);
         shift = json_of(at_min);
     } else if (trims) {
-        const auto occupied = asset::occupied_bounds(*held);
+        const auto occupied = vw::content::occupied_bounds(*held);
         done                = bindings.volumes->trim(node);
         if (occupied) {
             shift = json_of(vec3i{-occupied->min.x, -occupied->min.y, -occupied->min.z});
@@ -1209,7 +1212,7 @@ private:
         }
 
         done = bindings.volumes->reorient(
-            node, asset::rotated_orientation(*axis, static_cast<int32>(*turns % 4))
+            node, vw::content::rotated_orientation(*axis, static_cast<int32>(*turns % 4))
         );
     } else {
         const auto axis = axis_of(in.text("mirror"));
@@ -1219,7 +1222,7 @@ private:
             );
         }
 
-        done = bindings.volumes->reorient(node, asset::mirrored_orientation(*axis));
+        done = bindings.volumes->reorient(node, vw::content::mirrored_orientation(*axis));
     }
 
     if (!done) {

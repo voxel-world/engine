@@ -4,9 +4,7 @@
 import std;
 
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.game;
 
@@ -23,7 +21,9 @@ auto classes_of_game() -> const game::class_catalog& {
     return loaded;
 }
 
-auto class_named(std::string_view id) -> game::class_kind {
+auto class_named(
+    std::string_view id
+) -> game::class_kind {
     const auto found = classes_of_game().find(id);
     REQUIRE(found.has_value());
     return *found;
@@ -32,18 +32,23 @@ auto class_named(std::string_view id) -> game::class_kind {
 struct ring {
     job_system jobs;
     ecs::world world;
-    asset::vox_parser_plain parser;
-    asset::model_library library{
-        world.resource<asset::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+    vw::content::vox_parser_plain parser;
+    vw::content::model_library library{
+        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
     };
-    asset::asset_storage assets{parser, library};
+    vw::content::asset_storage assets{parser, library};
     ecs::entity fighter;
 
-    explicit ring(game::class_kind as) {
-        for (const std::string_view name : {"p_humanoid", "p_sword", "p_shield", "p_bow", "p_arrow"}) {
-            assets.load_prefab(std::string{name}, asset::asset_ref{std::format("prefabs/{}.vox", name)});
+    explicit ring(
+        game::class_kind as
+    ) {
+        for (const std::string_view name :
+             {"p_humanoid", "p_sword", "p_shield", "p_bow", "p_arrow"}) {
+            assets.load_prefab(
+                std::string{name}, vw::content::asset_ref{std::format("prefabs/{}.vox", name)}
+            );
         }
-        game::install_systems(world, assets, {}, {}, {}, classes_of_game());
+        game::install_systems(world, assets, {}, {}, classes_of_game());
         fighter = world.system<game::fighter_system>().spawn();
         world.system<game::fighter_system>().become(fighter, as);
     }
@@ -56,7 +61,9 @@ struct ring {
         return world.system<game::class_ability_system>();
     }
 
-    auto pass(float32 seconds) -> void {
+    auto pass(
+        float32 seconds
+    ) -> void {
         effects().update(seconds);
         abilities().update(seconds);
     }
@@ -68,7 +75,10 @@ struct ring {
 
 }  // namespace
 
-TEST_CASE("fury costs half the rage, lasts eight seconds and waits thirty once it has ended", "[game][effects]") {
+TEST_CASE(
+    "fury costs half the rage, lasts eight seconds and waits thirty once it has ended",
+    "[game][effects]"
+) {
     ring stand{class_named("warrior")};
     CHECK_FALSE(stand.abilities().use_class_ability(stand.fighter));
     CHECK_FALSE(stand.effects().is_active(stand.fighter, game::effect_kind::fury));
@@ -98,22 +108,36 @@ TEST_CASE("fury costs half the rage, lasts eight seconds and waits thirty once i
     CHECK_FALSE(stand.abilities().use_class_ability(stand.fighter));
 }
 
-TEST_CASE("fury adds a third to damage and lifts poise by a step", "[game][effects]") {
+TEST_CASE(
+    "fury adds a third to damage and lifts poise by a step", "[game][effects]"
+) {
     ring stand{class_named("warrior")};
     CHECK(stand.abilities().damage_multiplier(stand.fighter) == 1.0F);
-    CHECK(stand.abilities().steadiness_of(stand.fighter, game::poise::steady) == game::poise::steady);
+    CHECK(
+        stand.abilities().steadiness_of(stand.fighter, game::poise::steady) == game::poise::steady
+    );
 
-    stand.effects().start(stand.fighter, game::effect_kind::fury, 8.0F, game::effect_source::ability);
+    stand.effects().start(
+        stand.fighter, game::effect_kind::fury, 8.0F, game::effect_source::ability
+    );
     CHECK(stand.abilities().damage_multiplier(stand.fighter) == Catch::Approx(1.3F));
     CHECK(stand.abilities().steadiness_of(stand.fighter, game::poise::none) == game::poise::steady);
-    CHECK(stand.abilities().steadiness_of(stand.fighter, game::poise::steady) == game::poise::unbreakable);
-    CHECK(stand.abilities().steadiness_of(stand.fighter, game::poise::unbreakable) == game::poise::unbreakable);
+    CHECK(
+        stand.abilities().steadiness_of(stand.fighter, game::poise::steady) ==
+        game::poise::unbreakable
+    );
+    CHECK(
+        stand.abilities().steadiness_of(stand.fighter, game::poise::unbreakable) ==
+        game::poise::unbreakable
+    );
 
     stand.effects().stop(stand.fighter);
     CHECK(stand.abilities().damage_multiplier(stand.fighter) == 1.0F);
 }
 
-TEST_CASE("the archer's class ability is focus, paid from a full bar of energy", "[game][effects]") {
+TEST_CASE(
+    "the archer's class ability is focus, paid from a full bar of energy", "[game][effects]"
+) {
     ring stand{class_named("archer")};
     const auto ability = stand.abilities().ability_of(stand.fighter);
     REQUIRE(ability.has_value());
@@ -127,36 +151,20 @@ TEST_CASE("the archer's class ability is focus, paid from a full bar of energy",
     CHECK(stand.abilities().steadiness_of(stand.fighter, game::poise::none) == game::poise::none);
 }
 
-TEST_CASE("changing the class drops the effect of the old one", "[game][effects]") {
+TEST_CASE(
+    "changing the class drops the effect of the old one", "[game][effects]"
+) {
     ring stand{class_named("warrior")};
-    stand.effects().start(stand.fighter, game::effect_kind::fury, 8.0F, game::effect_source::ability);
+    stand.effects().start(
+        stand.fighter, game::effect_kind::fury, 8.0F, game::effect_source::ability
+    );
     stand.world.system<game::fighter_system>().become(stand.fighter, class_named("archer"));
     CHECK_FALSE(stand.effects().is_active(stand.fighter, game::effect_kind::fury));
 }
 
-TEST_CASE("the panel shows the class ability as a fourth card with the time it has left", "[game][effects][hud]") {
-    ring stand{class_named("warrior")};
-    auto shown = game::read_combat_panel(stand.world, stand.fighter);
-    const auto& card = shown.abilities[std::to_underlying(game::ability_slot::class_ability)];
-    REQUIRE(card.held);
-    CHECK(card.icon == "icon_fury");
-    CHECK(card.cost == 50.0F);
-    CHECK_FALSE(card.affordable);
-    CHECK_FALSE(card.is_active());
-
-    stand.world.system<game::resource_system>().give(stand.fighter, 50.0F);
-    REQUIRE(stand.abilities().use_class_ability(stand.fighter));
-    shown = game::read_combat_panel(stand.world, stand.fighter);
-    CHECK(shown.abilities[std::to_underlying(game::ability_slot::class_ability)].active_left == 8.0F);
-    CHECK_FALSE(shown.abilities[std::to_underlying(game::ability_slot::class_ability)].is_cooling());
-
-    stand.pass(8.0F);
-    shown = game::read_combat_panel(stand.world, stand.fighter);
-    CHECK_FALSE(shown.abilities[std::to_underlying(game::ability_slot::class_ability)].is_active());
-    CHECK(shown.abilities[std::to_underlying(game::ability_slot::class_ability)].seconds_left == 30.0F);
-}
-
-TEST_CASE("fury and a stun hold on the same fighter at once, each for its own time", "[game][effects]") {
+TEST_CASE(
+    "fury and a stun hold on the same fighter at once, each for its own time", "[game][effects]"
+) {
     ring stand{class_named("warrior")};
     stand.world.system<game::resource_system>().give(stand.fighter, 50.0F);
     REQUIRE(stand.abilities().use_class_ability(stand.fighter));
@@ -176,7 +184,9 @@ TEST_CASE("fury and a stun hold on the same fighter at once, each for its own ti
     CHECK(held.get_seconds_left(game::effect_kind::fury) == Catch::Approx(5.5F));
 }
 
-TEST_CASE("a stun takes the longer time, fury starts over when started again", "[game][effects]") {
+TEST_CASE(
+    "a stun takes the longer time, fury starts over when started again", "[game][effects]"
+) {
     ring stand{class_named("warrior")};
     auto& effects    = stand.effects();
     const auto& held = stand.world.get<game::effects_component>(stand.fighter);

@@ -8,8 +8,7 @@ import std;
 
 import vw.core;
 import :frames_in_flight;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :gpu_buffers;
 import :meshing;
@@ -154,14 +153,14 @@ public:
 
     auto allocate(
         instance_key instance,
-        vw::asset::model_identity model_id,
+        vw::content::model_identity model_id,
         const mesh& mesh_data,
         const mat4f& transform_matrix,
         const vw::spatial::aabb& bounds,
         const instance_corners& corners
     ) -> void;
-    auto allocate_mesh(vw::asset::model_identity model_id, const mesh& mesh_data) -> void;
-    auto write_mesh(vw::asset::model_identity model_id, const mesh& mesh_data) -> void;
+    auto allocate_mesh(vw::content::model_identity model_id, const mesh& mesh_data) -> void;
+    auto write_mesh(vw::content::model_identity model_id, const mesh& mesh_data) -> void;
     auto write_transform(
         instance_key instance,
         const mat4f& transform_matrix,

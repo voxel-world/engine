@@ -3,8 +3,8 @@ export module vw.world:components.model;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :spatial;
 import :components.transform;
 
@@ -14,7 +14,6 @@ class animation_fsm_system;
 class animation_system;
 class hierarchy_system;
 class light_system;
-class lod_system;
 class model_system;
 class physics_system;
 class socket_system;
@@ -25,11 +24,11 @@ class world_grid_system;
 enum class model_instance_mode : uint8 { library_default, static_instance, editable_instance };
 
 struct model_component final {
-    [[nodiscard]] auto reference() const -> asset::model_ref {
+    [[nodiscard]] auto reference() const -> ::vw::content::model_ref {
         return resource.reference();
     }
 
-    [[nodiscard]] auto read() const -> asset::content_read_view {
+    [[nodiscard]] auto read() const -> ::vw::content::content_read_view {
         return resource.read();
     }
 
@@ -77,7 +76,7 @@ struct model_component final {
         return resource.read().size();
     }
 
-    [[nodiscard]] auto get_identity() const -> asset::model_identity {
+    [[nodiscard]] auto get_identity() const -> ::vw::content::model_identity {
         return resource.identity();
     }
 
@@ -86,7 +85,7 @@ struct model_component final {
     }
 
     template <typename T>
-        requires std::same_as<std::remove_cvref_t<T>, asset::model_resource>
+        requires std::same_as<std::remove_cvref_t<T>, ::vw::content::model_resource>
     auto set_model(
         T&& placed
     ) -> void {
@@ -94,13 +93,13 @@ struct model_component final {
     }
 
     auto set_model(
-        std::shared_ptr<asset::model> placed
+        std::shared_ptr<::vw::content::model> placed
     ) -> void {
-        resource = asset::legacy_model_resource(std::move(placed));
+        resource = ::vw::content::legacy_model_resource(std::move(placed));
     }
 
     auto set_model(
-        std::shared_ptr<asset::model> placed, const asset::asset_ref& from
+        std::shared_ptr<::vw::content::model> placed, const ::vw::content::asset_ref& from
     ) -> void {
         source = from;
         set_model(std::move(placed));
@@ -136,8 +135,8 @@ struct model_component final {
         }
     }
 
-    asset::model_resource resource;
-    asset::asset_ref source;
+    ::vw::content::model_resource resource;
+    ::vw::content::asset_ref source;
     bool visible = true;
 };
 
@@ -150,12 +149,6 @@ struct model_bounds_component final {
     spatial::aabb shown_bounds{};
     bool valid      = false;
     uint64 revision = 0;
-};
-
-struct lod_level_component final {
-    using written_by = lod_system;
-
-    uint32 level = 0;
 };
 
 struct flash_component final {

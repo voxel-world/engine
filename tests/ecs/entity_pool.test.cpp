@@ -1,12 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 import vw.core;
-import vw.ecs;
+import vw.world;
 
 using namespace vw;
 using namespace vw::ecs;
 
-TEST_CASE("entity_pool create", "[entity_pool]") {
+TEST_CASE(
+    "entity_pool create", "[entity_pool]"
+) {
     entity_pool pool;
 
     SECTION("sequential indices") {

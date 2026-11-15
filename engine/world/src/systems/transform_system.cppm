@@ -3,7 +3,8 @@ export module vw.world:systems.transform;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :systems.scheduler;
 import :components;
 import :grid;

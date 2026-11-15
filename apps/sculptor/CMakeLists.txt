@@ -3,7 +3,7 @@ project(sculptor VERSION 0.2.0 LANGUAGES CXX)
 set(VW_SCULPTOR_ASSET_ROOT "${CMAKE_SOURCE_DIR}/assets"
     CACHE PATH "Asset directory Sculptor reads and writes")
 
-option(VW_SCULPTOR_MCP "Build the MCP server into Sculptor" ON)
+option(VW_SCULPTOR_MCP "Build the MCP server into Sculptor" ${VW_BUILD_NET})
 
 find_package(imgui CONFIG REQUIRED)
 
@@ -137,7 +137,14 @@ target_sources(${PROJECT_NAME}
         src/ui/ui_utils.cpp
 )
 
-if (VW_SCULPTOR_MCP)
+if(VW_SCULPTOR_MCP)
+    if(NOT TARGET vw_core_net)
+        message(FATAL_ERROR "VW_SCULPTOR_MCP requires VW_BUILD_NET")
+    endif()
+    target_link_libraries(${PROJECT_NAME} PRIVATE vw_core_net)
+    target_sources(${PROJECT_NAME} PUBLIC
+        FILE_SET CXX_MODULES FILES src/mcp/protocol.cppm
+    )
     target_sources(${PROJECT_NAME} PRIVATE
         src/mcp/editor_tools.cpp
         src/mcp/fsm_tools.cpp
@@ -154,7 +161,7 @@ else()
     target_sources(${PROJECT_NAME} PRIVATE src/mcp/server_disabled.cpp)
 endif()
 
-target_link_libraries(${PROJECT_NAME} PRIVATE vw_engine imgui::imgui)
+target_link_libraries(${PROJECT_NAME} PRIVATE vw_world_runtime vw_gfx vw_gfx_window vw_world_content imgui::imgui)
 
 target_compile_definitions(${PROJECT_NAME}
     PRIVATE VW_SCULPTOR_ASSET_ROOT="${VW_SCULPTOR_ASSET_ROOT}")

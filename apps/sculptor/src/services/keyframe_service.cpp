@@ -3,37 +3,45 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
 namespace {
 
-constexpr float32 same_instant_tolerance_seconds = asset::same_instant_seconds;
+constexpr float32 same_instant_tolerance_seconds = vw::content::same_instant_seconds;
 
 constexpr std::array pose_properties{
-    asset::animation_property::position,
-    asset::animation_property::rotation,
-    asset::animation_property::scale,
+    vw::content::animation_property::position,
+    vw::content::animation_property::rotation,
+    vw::content::animation_property::scale,
 };
 
-auto property_of(gizmo_mode mode) -> asset::animation_property {
+auto property_of(
+    gizmo_mode mode
+) -> vw::content::animation_property {
     switch (mode) {
-        case gizmo_mode::rotate: return asset::animation_property::rotation;
-        case gizmo_mode::scale: return asset::animation_property::scale;
-        case gizmo_mode::translate: break;
+        case gizmo_mode::rotate:
+            return vw::content::animation_property::rotation;
+        case gizmo_mode::scale:
+            return vw::content::animation_property::scale;
+        case gizmo_mode::translate:
+            break;
     }
-    return asset::animation_property::position;
+    return vw::content::animation_property::position;
 }
 
-auto time_of(const keyframe_value& value) -> float32 {
+auto time_of(
+    const keyframe_value& value
+) -> float32 {
     return std::visit([](const auto& kf) { return kf.time; }, value);
 }
 
-auto id_of(const keyframe_value& value) -> uint32 {
+auto id_of(
+    const keyframe_value& value
+) -> uint32 {
     return std::visit([](const auto& kf) { return kf.id(); }, value);
 }
 
@@ -45,24 +53,25 @@ keyframe_service::keyframe_service(
     : engine_(&eng), state_(&state), op_manager_(&op_manager) {}
 
 auto keyframe_service::pose_value_(
-    ecs::entity ent, asset::animation_property property, float32 time
+    ecs::entity ent, vw::content::animation_property property, float32 time
 ) const -> keyframe_value {
     const auto& tc = engine_->get_world().get<ecs::transform_component>(ent);
 
     switch (property) {
-        case asset::animation_property::rotation:
-            return asset::keyframe_quat(time, tc.get_rotation());
-        case asset::animation_property::scale:
-            return asset::keyframe_vec3f(time, tc.get_scale());
-        default: break;
+        case vw::content::animation_property::rotation:
+            return vw::content::keyframe_quat(time, tc.get_rotation());
+        case vw::content::animation_property::scale:
+            return vw::content::keyframe_vec3f(time, tc.get_scale());
+        default:
+            break;
     }
-    return asset::keyframe_vec3f(time, tc.get_position());
+    return vw::content::keyframe_vec3f(time, tc.get_position());
 }
 
 auto keyframe_service::key_at_(
-    const std::string& track_name, asset::animation_property property, float32 time
+    const std::string& track_name, vw::content::animation_property property, float32 time
 ) const -> std::optional<keyframe_value> {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         return std::nullopt;
@@ -92,8 +101,10 @@ auto keyframe_service::key_at_(
 }
 
 auto keyframe_service::place_keyframe_(
-    const std::string& track_name, asset::animation_property property,
-    const keyframe_value& keyframe, const std::optional<keyframe_value>& replaced,
+    const std::string& track_name,
+    vw::content::animation_property property,
+    const keyframe_value& keyframe,
+    const std::optional<keyframe_value>& replaced,
     bool track_exists
 ) const -> std::vector<std::unique_ptr<base_operation>> {
     const auto& clip_name = state_->anim.selected_clip_name;
@@ -188,10 +199,11 @@ auto keyframe_service::execute_parts_(
 }
 
 auto keyframe_service::set_keyframe(
-    const std::string& track_name, asset::animation_property property,
+    const std::string& track_name,
+    vw::content::animation_property property,
     const keyframe_value& keyframe
 ) -> void {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         return;
@@ -203,10 +215,12 @@ auto keyframe_service::set_keyframe(
 }
 
 auto keyframe_service::modify_keyframe(
-    const std::string& track_name, asset::animation_property property,
-    const keyframe_value& old_keyframe, const keyframe_value& new_keyframe
+    const std::string& track_name,
+    vw::content::animation_property property,
+    const keyframe_value& old_keyframe,
+    const keyframe_value& new_keyframe
 ) -> void {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(state_->anim.selected_clip_name);
     if (!clip || !clip->has_track(track_name)) {
         return;
@@ -216,10 +230,11 @@ auto keyframe_service::modify_keyframe(
 }
 
 auto keyframe_service::preview_keyframe(
-    const std::string& track_name, asset::animation_property property,
+    const std::string& track_name,
+    vw::content::animation_property property,
     const keyframe_value& keyframe
 ) -> void {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         return;
@@ -237,12 +252,12 @@ auto keyframe_service::preview_keyframe(
 
     const uint32 id = std::visit([](const auto& kf) -> uint32 { return kf.id(); }, keyframe);
 
-    if (property == asset::animation_property::rotation) {
-        auto& channel = std::get<asset::animation_channel<quat>>(*channel_var);
-        channel.replace(id, std::get<asset::keyframe_quat>(keyframe));
+    if (property == vw::content::animation_property::rotation) {
+        auto& channel = std::get<vw::content::animation_channel<quat>>(*channel_var);
+        channel.replace(id, std::get<vw::content::keyframe_quat>(keyframe));
     } else {
-        auto& channel = std::get<asset::animation_channel<vec3f>>(*channel_var);
-        channel.replace(id, std::get<asset::keyframe_vec3f>(keyframe));
+        auto& channel = std::get<vw::content::animation_channel<vec3f>>(*channel_var);
+        channel.replace(id, std::get<vw::content::keyframe_vec3f>(keyframe));
     }
 
     track->mark_dirty();
@@ -269,7 +284,7 @@ auto keyframe_service::record_pose(
     }
 
     auto& world          = engine_->get_world();
-    const auto& registry = world.resource<asset::animation_clip_registry>();
+    const auto& registry = world.resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         return;
@@ -284,7 +299,7 @@ auto keyframe_service::record_pose(
 
     const float32 time = state_->anim.timeline_cursor;
 
-    std::vector<asset::animation_property> properties;
+    std::vector<vw::content::animation_property> properties;
     if (all_channels) {
         properties.assign(pose_properties.begin(), pose_properties.end());
     } else {
@@ -319,7 +334,7 @@ auto keyframe_service::step_to_key(
         return;
     }
 
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         return;
@@ -346,8 +361,9 @@ auto keyframe_service::step_to_key(
         std::visit(
             [&best, from, forward](const auto& channel) {
                 for (const auto& kf : channel.get_keyframes()) {
-                    const bool ahead = forward ? kf.time > from + same_instant_tolerance_seconds
-                                               : kf.time < from - same_instant_tolerance_seconds;
+                    const bool ahead = forward ?
+                        kf.time > from + same_instant_tolerance_seconds :
+                        kf.time < from - same_instant_tolerance_seconds;
                     if (!ahead) {
                         continue;
                     }
@@ -366,10 +382,12 @@ auto keyframe_service::step_to_key(
 }
 
 auto keyframe_service::move_keyframe(
-    const std::string& track_name, asset::animation_property property, uint32 keyframe_id,
+    const std::string& track_name,
+    vw::content::animation_property property,
+    uint32 keyframe_id,
     float32 time
 ) -> void {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         return;
@@ -408,13 +426,13 @@ auto keyframe_service::move_keyframe(
 }
 
 auto keyframe_service::delete_keyframe() -> void {
-    if (state_->anim.selected_keyframe_id == asset::invalid_keyframe_id ||
+    if (state_->anim.selected_keyframe_id == vw::content::invalid_keyframe_id ||
         state_->anim.selected_clip_name.empty() || state_->anim.selected_track_name.empty()) {
         return;
     }
 
     auto& world          = engine_->get_world();
-    const auto& clip_reg = world.resource<asset::animation_clip_registry>();
+    const auto& clip_reg = world.resource<vw::content::animation_clip_registry>();
     const auto clip      = clip_reg.get(state_->anim.selected_clip_name);
     if (!clip) {
         return;

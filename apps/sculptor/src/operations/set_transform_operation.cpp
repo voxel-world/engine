@@ -3,9 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -16,12 +15,12 @@ set_transform_operation::set_transform_operation(
     : engine_(&engine), state_(&st), params_(params) {}
 
 auto set_transform_operation::execute() -> void {
-    auto& world            = engine_->get_world();
+    auto& world = engine_->get_world();
 
     auto ent = state_->scene.name_to_entity[params_.name];
 
-    auto& transform_comp = world.get<ecs::transform_component>(ent);
-    previous_transform_  = transform_comp;
+    auto& transform_comp                      = world.get<ecs::transform_component>(ent);
+    previous_transform_                       = transform_comp;
     world.edit<ecs::transform_component>(ent) = params_.new_transform;
 
     if (world.has<ecs::animation_target_component>(ent)) {
@@ -32,9 +31,9 @@ auto set_transform_operation::execute() -> void {
 }
 
 auto set_transform_operation::undo() -> void {
-    auto& world            = engine_->get_world();
+    auto& world = engine_->get_world();
 
-    auto ent = state_->scene.name_to_entity[params_.name];
+    auto ent                                  = state_->scene.name_to_entity[params_.name];
     world.edit<ecs::transform_component>(ent) = previous_transform_;
 
     if (world.has<ecs::animation_target_component>(ent)) {

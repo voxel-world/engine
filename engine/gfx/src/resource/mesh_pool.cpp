@@ -2,11 +2,9 @@ module vw.gfx;
 
 import std;
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 
 namespace vw::gfx {
 
@@ -151,25 +149,25 @@ auto mesh_pool::acquire_slot_(
 }
 
 [[nodiscard]] auto mesh_pool::has(
-    const vw::asset::model_identity& identity, int32 lod_step
+    const vw::content::model_identity& identity, int32 lod_step
 ) const -> bool {
     const auto* slot = live_slot_(mesh_key_of(identity, lod_step), identity.generation);
     return slot != nullptr && slot->has_mesh;
 }
 
 [[nodiscard]] auto mesh_pool::is_pending(
-    const vw::asset::model_identity& identity, int32 lod_step
+    const vw::content::model_identity& identity, int32 lod_step
 ) const -> bool {
     const auto* slot = live_slot_(mesh_key_of(identity, lod_step), identity.generation);
     return slot != nullptr && slot->pending.valid();
 }
 
 auto mesh_pool::request_mesh(
-    const vw::asset::model_resource& model_ptr,
-    const std::shared_ptr<vw::asset::chunk_volume>& chunk_ptr,
+    const vw::content::model_resource& model_ptr,
+    const std::shared_ptr<vw::content::chunk_volume>& chunk_ptr,
     mesh_options opts
 ) -> bool {
-    const vw::asset::model_identity identity = model_ptr.identity();
+    const vw::content::model_identity identity = model_ptr.identity();
 
     if (chunk_ptr != nullptr) {
         invalidate_boundary(identity, chunk_ptr->boundary_revision());
@@ -206,7 +204,8 @@ auto mesh_pool::request_mesh(
     const auto live_boundary = chunk_ptr ? chunk_ptr->share_boundary() : nullptr;
     auto task                = std::make_unique<mesh_generation_task>(
         model_ptr.snapshot(),
-        live_boundary ? std::make_unique<const vw::asset::model_boundary>(*live_boundary) : nullptr,
+        live_boundary ? std::make_unique<const vw::content::model_boundary>(*live_boundary) :
+                                       nullptr,
         opts
     );
 
@@ -225,14 +224,14 @@ auto mesh_pool::request_mesh(
 }
 
 [[nodiscard]] auto mesh_pool::get(
-    const vw::asset::model_identity& identity, int32 lod_step
+    const vw::content::model_identity& identity, int32 lod_step
 ) const -> const mesh* {
     const auto* slot = live_slot_(mesh_key_of(identity, lod_step), identity.generation);
     return slot != nullptr && slot->has_mesh ? &slot->data : nullptr;
 }
 
 auto mesh_pool::remove(
-    const vw::asset::model_identity& identity
+    const vw::content::model_identity& identity
 ) -> void {
     for (int32 level = 0; level < lod_level_count; ++level) {
         const uint32 at = slot_of_(mesh_key{identity.index, static_cast<uint32>(level)});
@@ -243,7 +242,7 @@ auto mesh_pool::remove(
 }
 
 auto mesh_pool::evict(
-    const vw::asset::model_identity& identity, int32 lod_step
+    const vw::content::model_identity& identity, int32 lod_step
 ) -> void {
     if (auto* slot = live_slot_(mesh_key_of(identity, lod_step), identity.generation)) {
         drop_mesh_(*slot);
@@ -251,7 +250,7 @@ auto mesh_pool::evict(
 }
 
 auto mesh_pool::invalidate_boundary(
-    const vw::asset::model_identity& identity, uint64 revision
+    const vw::content::model_identity& identity, uint64 revision
 ) -> void {
     for (int32 level = 0; level < lod_level_count; ++level) {
         const uint32 at = slot_of_(mesh_key{identity.index, static_cast<uint32>(level)});

@@ -3,7 +3,6 @@ export module vw.game:moves.arrow_recovery;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :items;
 

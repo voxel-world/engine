@@ -3,11 +3,9 @@ export module vw.game:humanoid.body;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.physics;
-import :input.mapper;
+import :commands;
 import :effects;
 
 export namespace vw::game {
@@ -108,8 +106,12 @@ struct pose_tuning final {
 ) -> float32;
 
 [[nodiscard]] auto approach_planar(
-    const vec3f& now, const vec3f& goal, float32 speed, float32 speed_up_seconds,
-    float32 slow_down_seconds, float32 delta_time
+    const vec3f& now,
+    const vec3f& goal,
+    float32 speed,
+    float32 speed_up_seconds,
+    float32 slow_down_seconds,
+    float32 delta_time
 ) -> vec3f;
 
 [[nodiscard]] auto turned_toward(
@@ -136,22 +138,33 @@ struct body_drive final {
 };
 
 [[nodiscard]] auto dash_drive(
-    const vec3f& direction, float32 distance, float32 seconds, float32 elapsed, float32 delta_time,
-    const drive_tuning& drive, drive_rank rank
+    const vec3f& direction,
+    float32 distance,
+    float32 seconds,
+    float32 elapsed,
+    float32 delta_time,
+    const drive_tuning& drive,
+    drive_rank rank
 ) -> body_drive;
 
 struct body_orders_component final {
-    auto offer_drive(const body_drive& wanted) -> void {
+    auto offer_drive(
+        const body_drive& wanted
+    ) -> void {
         if (!drive || drive->rank <= wanted.rank) {
             drive = wanted;
         }
     }
 
-    [[nodiscard]] auto held_by_other(std::string_view by) const -> bool {
+    [[nodiscard]] auto held_by_other(
+        std::string_view by
+    ) const -> bool {
         return !action_claim.empty() && action_claim != by;
     }
 
-    auto claim(std::string_view by, bool holding) -> void {
+    auto claim(
+        std::string_view by, bool holding
+    ) -> void {
         if (holding && action_claim.empty()) {
             action_claim = by;
         } else if (!holding && action_claim == by) {
@@ -182,7 +195,9 @@ struct control_heading final {
 
 struct humanoid_rig_component final {
     humanoid_rig_component() = default;
-    humanoid_rig_component(ecs::entity pose, const std::array<ecs::entity, 6>& parts)
+    humanoid_rig_component(
+        ecs::entity pose, const std::array<ecs::entity, 6>& parts
+    )
         : pose_{pose}, parts_{parts} {}
 
     [[nodiscard]] auto get_pose() const -> ecs::entity {
@@ -256,27 +271,27 @@ struct locomotion_component final {
         .turn_degrees_per_second = 900.0f,
     };
     vec3f facing{0.0f, 0.0f, 1.0f};
-    bool jump_wanted      = false;
-    float32 burden_pace   = 1.0f;
-    float32 jump_buffered = -1.0f;
+    bool jump_wanted           = false;
+    float32 burden_pace        = 1.0f;
+    float32 jump_buffered      = -1.0f;
     float32 seconds_off_ground = std::numeric_limits<float32>::max();
-    uint32 jump_count     = 0;
-    bool left_ground_by_jump = false;
-    air_state air         = air_state::ground;
-    float32 ground_height = 0.0f;
-    float32 air_top       = 0.0f;
-    uint32 soft_landings  = 0;
-    uint32 hard_landings  = 0;
-    bool air_from_jump    = false;
-    bool leapt            = false;
-    bool watchful         = false;
-    bool watch_turning    = false;
-    bool in_stance        = false;
-    bool sprinting        = false;
-    bool sprint_spent     = false;
-    bool braced           = false;
-    bool attacking        = false;
-    bool committed        = false;
+    uint32 jump_count          = 0;
+    bool left_ground_by_jump   = false;
+    air_state air              = air_state::ground;
+    float32 ground_height      = 0.0f;
+    float32 air_top            = 0.0f;
+    uint32 soft_landings       = 0;
+    uint32 hard_landings       = 0;
+    bool air_from_jump         = false;
+    bool leapt                 = false;
+    bool watchful              = false;
+    bool watch_turning         = false;
+    bool in_stance             = false;
+    bool sprinting             = false;
+    bool sprint_spent          = false;
+    bool braced                = false;
+    bool attacking             = false;
+    bool committed             = false;
 };
 
 struct body_pose_component final {
@@ -290,11 +305,15 @@ struct body_pose_component final {
         vec3f anchor{0.0f, 0.0f, 0.0f};
     };
 
-    [[nodiscard]] auto foot_twist_degrees(std::size_t foot) const -> float32 {
+    [[nodiscard]] auto foot_twist_degrees(
+        std::size_t foot
+    ) const -> float32 {
         return math::degrees(feet[foot].twist);
     }
 
-    [[nodiscard]] auto is_foot_stepping(std::size_t foot) const -> bool {
+    [[nodiscard]] auto is_foot_stepping(
+        std::size_t foot
+    ) const -> bool {
         return feet[foot].step_elapsed >= 0.0f;
     }
 
@@ -312,13 +331,13 @@ struct body_pose_component final {
     bool model_height_known = false;
 };
 
-[[nodiscard]] auto heading_of(const input_frame& frame) -> control_heading;
+[[nodiscard]] auto heading_of(const command_frame& frame) -> control_heading;
 
 class humanoid_reaction_system final {
 public:
     static constexpr std::string_view system_name = "humanoid_reaction";
 
-    humanoid_reaction_system(ecs::world& w, asset::asset_storage& assets);
+    humanoid_reaction_system(ecs::world& w, ::vw::content::asset_storage& assets);
 
     auto update(float32 delta_time) -> void;
 
@@ -336,7 +355,7 @@ public:
 
 private:
     ecs::world* world_;
-    asset::asset_storage* assets_;
+    ::vw::content::asset_storage* assets_;
     reaction_tuning tuning_;
 };
 
@@ -356,7 +375,7 @@ class humanoid_system final {
 public:
     static constexpr std::string_view system_name = "humanoid";
 
-    humanoid_system(ecs::world& w, asset::asset_storage& assets);
+    humanoid_system(ecs::world& w, ::vw::content::asset_storage& assets);
 
     auto update(float32 delta_time) -> void;
 
@@ -372,7 +391,7 @@ private:
     auto attach_machines_(ecs::entity root, std::string_view body_prefab) const -> void;
 
     ecs::world* world_;
-    asset::asset_storage* assets_;
+    ::vw::content::asset_storage* assets_;
 };
 
 class body_drive_system final {
@@ -441,11 +460,16 @@ public:
     }
 
 private:
-    auto lean_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
-    auto swing_legs_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
-    auto plant_feet_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const -> void;
+    auto lean_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const
+        -> void;
+    auto swing_legs_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const
+        -> void;
+    auto plant_feet_(ecs::entity ent, const locomotion_component& moving, float32 delta_time) const
+        -> void;
     auto turn_head_(ecs::entity ent, const vec3f& look, float32 delta_time) const -> void;
-    auto ease_model_(ecs::entity ent, body_pose_component& state, bool dead, float32 delta_time) const -> float32;
+    auto ease_model_(
+        ecs::entity ent, body_pose_component& state, bool dead, float32 delta_time
+    ) const -> float32;
     auto pace_steps_(ecs::entity ent) const -> void;
 
     ecs::world* world_;

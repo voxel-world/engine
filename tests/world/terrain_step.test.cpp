@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -84,7 +83,7 @@ private:
     int32 voxels_per_cell_ = 1;
     int32 min_cell_        = std::numeric_limits<int32>::max();
     int32 max_cell_        = std::numeric_limits<int32>::lowest();
-    std::map<int32, asset::model_resource> models_;
+    std::map<int32, vw::content::model_resource> models_;
 };
 
 }  // namespace
@@ -92,8 +91,8 @@ private:
 TEST_CASE(
     "a coarser step keeps the surface within the soil it can shift", "[terrain][lod]"
 ) {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
 
     perlin_terrain_generator::params params{};
     params.plants = false;
@@ -129,8 +128,8 @@ TEST_CASE(
 TEST_CASE(
     "a coarser step carries its scale into the models", "[terrain][lod]"
 ) {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
 
     const perlin_terrain_generator::params params{};
     perlin_terrain_generator gen{identity_pool, pages, params};
@@ -145,8 +144,8 @@ TEST_CASE(
 TEST_CASE(
     "a coarser step spends fewer chunks on the same world", "[terrain][lod]"
 ) {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
 
     perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
 
@@ -161,10 +160,11 @@ TEST_CASE(
     "[terrain][model_store]"
 ) {
     world w;
-    auto source =
-        asset::create_model_resource(w.resource<asset::model_registry>(), vec3i{64, 64, 64});
+    auto source = vw::content::create_model_resource(
+        w.resource<vw::content::model_registry>(), vec3i{64, 64, 64}
+    );
     source.edit().fill(voxels::gray[8]);
-    auto staging = std::make_shared<asset::chunk_volume>(source);
+    auto staging = std::make_shared<vw::content::chunk_volume>(source);
     for (const spatial::cube::face face : spatial::cube::faces) {
         staging->set_boundary_slice(face, source.read());
     }
@@ -176,7 +176,7 @@ TEST_CASE(
     REQUIRE_FALSE(w.registry().has<spatial_component>(terrain.get_entity()));
     REQUIRE_FALSE(w.get<model_component>(terrain.get_entity()).visible);
     REQUIRE(terrain.get_model().managed());
-    REQUIRE(terrain.get_model().reference().kind == asset::model_kind::dynamic_instance);
+    REQUIRE(terrain.get_model().reference().kind == vw::content::model_kind::dynamic_instance);
     REQUIRE(terrain.get_model() == w.system<model_system>().resource(terrain.get_entity()));
     const auto owner     = terrain.get_entity();
     const auto reference = terrain.get_model().reference();
@@ -199,11 +199,11 @@ TEST_CASE(
     world w;
     const auto before = w.system<model_system>().store().metrics();
     REQUIRE_THROWS_AS((chunk{w, {0, 0, 0}, nullptr}), std::logic_error);
-    auto invalid = std::make_shared<asset::chunk_volume>(asset::model_resource{});
+    auto invalid = std::make_shared<vw::content::chunk_volume>(vw::content::model_resource{});
     REQUIRE_THROWS_AS((chunk{w, {0, 0, 0}, invalid}), std::logic_error);
-    auto oversized = std::make_shared<asset::chunk_volume>(
-        asset::create_model_resource(w.resource<asset::model_registry>(), vec3i{65, 64, 64})
-    );
+    auto oversized = std::make_shared<vw::content::chunk_volume>(vw::content::create_model_resource(
+        w.resource<vw::content::model_registry>(), vec3i{65, 64, 64}
+    ));
     REQUIRE_THROWS_AS((chunk{w, {0, 0, 0}, oversized}), std::logic_error);
     uint32 models = 0;
     w.registry().for_each<model_component>([&](entity, const model_component&) { ++models; });
@@ -216,10 +216,11 @@ TEST_CASE(
     "terrain imports do not share owners when staging volumes are reused", "[terrain][model_store]"
 ) {
     world w;
-    auto source =
-        asset::create_model_resource(w.resource<asset::model_registry>(), vec3i{64, 64, 64});
+    auto source = vw::content::create_model_resource(
+        w.resource<vw::content::model_registry>(), vec3i{64, 64, 64}
+    );
     source.edit().set(1, 2, 3, voxels::gray[8]);
-    const auto staging = std::make_shared<asset::chunk_volume>(source);
+    const auto staging = std::make_shared<vw::content::chunk_volume>(source);
     chunk first{w, {0, 0, 0}, staging};
     chunk second{w, {1, 0, 0}, staging};
     REQUIRE(first.get_volume() != second.get_volume());
@@ -254,13 +255,14 @@ TEST_CASE(
 ) {
     world w;
     const auto before = w.system<model_system>().store().metrics();
-    asset::model_resource borrowed;
-    std::shared_ptr<asset::chunk_volume> bridge;
+    vw::content::model_resource borrowed;
+    std::shared_ptr<vw::content::chunk_volume> bridge;
     entity owner;
     {
-        auto staging = std::make_shared<asset::chunk_volume>(
-            asset::create_model_resource(w.resource<asset::model_registry>(), vec3i{64, 64, 64})
-        );
+        auto staging =
+            std::make_shared<vw::content::chunk_volume>(vw::content::create_model_resource(
+                w.resource<vw::content::model_registry>(), vec3i{64, 64, 64}
+            ));
         chunk terrain{w, {0, 0, 0}, std::move(staging)};
         REQUIRE_FALSE(terrain.is_drawn());
         owner    = terrain.get_entity();

@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -20,14 +19,14 @@ auto reorient_model_operation::execute() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
     auto& world     = engine_->get_world();
-    auto& model_reg = world.resource<asset::model_registry>();
+    auto& model_reg = world.resource<vw::content::model_registry>();
 
     const auto model = world.system<ecs::model_system>().resource(ent);
     if (!model) {
         return;
     }
 
-    auto turned = asset::reoriented(model, params_.how, model_reg);
+    auto turned = vw::content::reoriented(model, params_.how, model_reg);
 
     previous_ = capture_volume(*engine_, ent);
     static_cast<void>(replace_volume(*engine_, ent, turned));

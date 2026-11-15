@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -27,7 +26,7 @@ auto modify_keyframe_operation::undo() -> void {
 auto modify_keyframe_operation::apply(
     const keyframe_value& replacement
 ) const -> void {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(params_.clip_name);
     if (!clip) {
         return;
@@ -46,12 +45,12 @@ auto modify_keyframe_operation::apply(
     const uint32 id =
         std::visit([](const auto& kf) -> uint32 { return kf.id(); }, params_.old_keyframe);
 
-    if (params_.property == asset::animation_property::rotation) {
-        auto& channel = std::get<asset::animation_channel<quat>>(*channel_var);
-        channel.replace(id, std::get<asset::keyframe_quat>(replacement));
+    if (params_.property == vw::content::animation_property::rotation) {
+        auto& channel = std::get<vw::content::animation_channel<quat>>(*channel_var);
+        channel.replace(id, std::get<vw::content::keyframe_quat>(replacement));
     } else {
-        auto& channel = std::get<asset::animation_channel<vec3f>>(*channel_var);
-        channel.replace(id, std::get<asset::keyframe_vec3f>(replacement));
+        auto& channel = std::get<vw::content::animation_channel<vec3f>>(*channel_var);
+        channel.replace(id, std::get<vw::content::keyframe_vec3f>(replacement));
     }
 
     track->mark_dirty();

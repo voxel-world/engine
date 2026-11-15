@@ -6,10 +6,9 @@ module vw.gfx;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 
 namespace vw::gfx {
 
@@ -304,7 +303,7 @@ auto debug_window::render_fog_panel() -> void {
 
 auto debug_window::render_lod_panel() -> void {
     auto& world = engine_->get_world();
-    auto& lod   = world.system<ecs::lod_system>();
+    auto& lod   = world.system<gfx::lod_system>();
 
     const auto* grid    = world.system<ecs::world_grid_system>().grid();
     const auto in_chunk = static_cast<float32>(
@@ -323,8 +322,9 @@ auto debug_window::render_lod_panel() -> void {
 
     const auto& ladder = lod.get_level_distances();
     for (uint32 level = 1; level < ladder.size(); ++level) {
-        const auto label =
-            std::format("step {} from (chunks)", asset::lod_step_of(static_cast<int32>(level)));
+        const auto label = std::format(
+            "step {} from (chunks)", ::vw::content::lod_step_of(static_cast<int32>(level))
+        );
 
         float32 at = ladder[level] / in_chunk;
         if (ImGui::SliderFloat(label.c_str(), &at, 0.0f, 96.0f, "%.1f")) {
@@ -335,7 +335,7 @@ auto debug_window::render_lod_panel() -> void {
 
     ImGui::Spacing();
 
-    static constexpr std::array<const char*, asset::lod_level_count + 1> forced_names{
+    static constexpr std::array<const char*, ::vw::content::lod_level_count + 1> forced_names{
         "by distance", "1", "2", "4", "8"
     };
 
@@ -363,13 +363,16 @@ auto debug_window::render_lod_panel() -> void {
             0.0f;
 
         ImGui::Text(
-            "step %d: %6u  %5.1f%%", asset::lod_step_of(static_cast<int32>(level)), count, share
+            "step %d: %6u  %5.1f%%",
+            ::vw::content::lod_step_of(static_cast<int32>(level)),
+            count,
+            share
         );
     }
 
     if (reset_button("reset##lod")) {
         lod.set_default_base_distance(
-            ecs::lod_base_chunks_behind_fog(ecs::default_view_distance) * in_chunk
+            gfx::lod_base_chunks_behind_fog(ecs::default_view_distance) * in_chunk
         );
         lod.set_forced_level(-1);
     }

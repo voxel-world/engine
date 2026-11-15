@@ -3,9 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -16,16 +15,18 @@ add_socket_operation::add_socket_operation(
     : engine_(&engine), state_(&st), params_(params) {}
 
 auto add_socket_operation::execute() -> void {
-    auto& world         = engine_->get_world();
+    auto& world      = engine_->get_world();
     auto& socket_sys = world.system<ecs::socket_system>();
 
     const auto ent = state_->scene.name_to_entity[params_.entity_name];
-    socket_sys.add_socket(ent, params_.socket_name, params_.position, params_.rotation, params_.scale);
+    socket_sys.add_socket(
+        ent, params_.socket_name, params_.position, params_.rotation, params_.scale
+    );
     state_->file.has_unsaved_changes = true;
 }
 
 auto add_socket_operation::undo() -> void {
-    auto& world         = engine_->get_world();
+    auto& world      = engine_->get_world();
     auto& socket_sys = world.system<ecs::socket_system>();
 
     const auto ent  = state_->scene.name_to_entity[params_.entity_name];

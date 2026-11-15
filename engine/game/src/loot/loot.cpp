@@ -12,13 +12,16 @@ constexpr std::array<std::string_view, 3> rank_names{"common", "elite", "boss"};
 
 using outcome = std::expected<void, std::string>;
 
-auto failure(const json::cursor& at, std::string_view message) -> std::unexpected<std::string> {
+auto failure(
+    const json::cursor& at, std::string_view message
+) -> std::unexpected<std::string> {
     return std::unexpected{std::format("{}: {}", at.path(), message)};
 }
 
 template <std::size_t Count>
-auto one_of(const json::cursor& at, const std::array<std::string_view, Count>& names)
-    -> std::expected<std::size_t, std::string> {
+auto one_of(
+    const json::cursor& at, const std::array<std::string_view, Count>& names
+) -> std::expected<std::size_t, std::string> {
     const auto text = at.string();
     if (!text) {
         return std::unexpected{json::describe(text.error())};
@@ -30,7 +33,9 @@ auto one_of(const json::cursor& at, const std::array<std::string_view, Count>& n
     return static_cast<std::size_t>(found - names.begin());
 }
 
-auto known_only(const json::cursor& from, std::span<const std::string_view> known, std::string_view owner) -> outcome {
+auto known_only(
+    const json::cursor& from, std::span<const std::string_view> known, std::string_view owner
+) -> outcome {
     const auto fields = from.fields();
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
@@ -43,7 +48,9 @@ auto known_only(const json::cursor& from, std::span<const std::string_view> know
     return {};
 }
 
-auto read_span(const json::cursor& at, uint32 lowest, uint32 highest, uint32& from, uint32& to) -> outcome {
+auto read_span(
+    const json::cursor& at, uint32 lowest, uint32 highest, uint32& from, uint32& to
+) -> outcome {
     if (!at.exists()) {
         return {};
     }
@@ -82,10 +89,16 @@ auto read_span(const json::cursor& at, uint32 lowest, uint32 highest, uint32& fr
     return {};
 }
 
-auto read_entry(const json::cursor& from, const item_catalog& items, const class_catalog& classes)
-    -> std::expected<loot_entry, std::string> {
+auto read_entry(
+    const json::cursor& from, const item_catalog& items, const class_catalog& classes
+) -> std::expected<loot_entry, std::string> {
     constexpr std::array<std::string_view, 6> known{
-        "chance", "older_chance", "class_chance", "count", "item", "gear",
+        "chance",
+        "older_chance",
+        "class_chance",
+        "count",
+        "item",
+        "gear",
     };
     if (const auto checked = known_only(from, known, "a loot entry"); !checked) {
         return std::unexpected{checked.error()};
@@ -152,7 +165,9 @@ auto read_entry(const json::cursor& from, const item_catalog& items, const class
         return std::unexpected{json::describe(listed.error())};
     }
     if (listed->size() != item_rarity_count) {
-        return failure(from["gear"], std::format("one weight for each of {} rarities", item_rarity_count));
+        return failure(
+            from["gear"], std::format("one weight for each of {} rarities", item_rarity_count)
+        );
     }
     float32 total = 0.0f;
     for (std::size_t rarity = 0; rarity < item_rarity_count; ++rarity) {
@@ -169,9 +184,19 @@ auto read_entry(const json::cursor& from, const item_catalog& items, const class
     return made;
 }
 
-auto read_rule(const json::cursor& from, std::span<const loot_table> tables) -> std::expected<loot_rule, std::string> {
+auto read_rule(
+    const json::cursor& from, std::span<const loot_table> tables
+) -> std::expected<loot_rule, std::string> {
     constexpr std::array<std::string_view, 9> known{
-        "origin", "who", "arms", "rank", "tier", "floor", "region", "extra", "table",
+        "origin",
+        "who",
+        "arms",
+        "rank",
+        "tier",
+        "floor",
+        "region",
+        "extra",
+        "table",
     };
     if (const auto checked = known_only(from, known, "a loot rule"); !checked) {
         return std::unexpected{checked.error()};
@@ -213,10 +238,12 @@ auto read_rule(const json::cursor& from, std::span<const loot_table> tables) -> 
         }
         *into = std::string{*text};
     }
-    if (const auto tier = read_span(from["tier"], 1, item_tier_count, made.tier_from, made.tier_to); !tier) {
+    if (const auto tier = read_span(from["tier"], 1, item_tier_count, made.tier_from, made.tier_to);
+        !tier) {
         return std::unexpected{tier.error()};
     }
-    if (const auto floor = read_span(from["floor"], 0, 9999, made.floor_from, made.floor_to); !floor) {
+    if (const auto floor = read_span(from["floor"], 0, 9999, made.floor_from, made.floor_to);
+        !floor) {
         return std::unexpected{floor.error()};
     }
     if (from["extra"].exists()) {
@@ -266,7 +293,10 @@ auto loot_catalog::parse(
         if (root["gear"]["last_common_tier"].exists()) {
             const auto tier = root["gear"]["last_common_tier"].integer();
             if (!tier || *tier < 0 || *tier > static_cast<int64>(item_tier_count)) {
-                return failure(root["gear"]["last_common_tier"], std::format("a tier from 0 to {}", item_tier_count));
+                return failure(
+                    root["gear"]["last_common_tier"],
+                    std::format("a tier from 0 to {}", item_tier_count)
+                );
             }
             made.last_common_tier_ = static_cast<uint32>(*tier);
         }
@@ -332,7 +362,10 @@ auto loot_catalog::tables_for(
 }
 
 auto loot_catalog::roll(
-    const loot_source& source, const item_catalog& items, const class_def& wearer, dice& dice,
+    const loot_source& source,
+    const item_catalog& items,
+    const class_def& wearer,
+    dice& dice,
     std::vector<item>& into
 ) const -> void {
     const class_gear* gear = wearer.kind != class_kind::none ? &wearer.gear : nullptr;
@@ -355,7 +388,7 @@ auto loot_catalog::roll(
             while (count > 0) {
                 item made  = items.plain(entry.kind);
                 made.count = std::min(count, stack);
-                count     -= made.count;
+                count -= made.count;
                 into.push_back(made);
             }
         }
@@ -363,7 +396,11 @@ auto loot_catalog::roll(
 }
 
 auto loot_catalog::roll_gear_(
-    const loot_entry& entry, uint32 tier, const item_catalog& items, const class_gear* wearer, dice& dice,
+    const loot_entry& entry,
+    uint32 tier,
+    const item_catalog& items,
+    const class_gear* wearer,
+    dice& dice,
     std::vector<item>& into
 ) const -> void {
     if (entry.older_chance > 0.0f && tier > 1 && dice.chance(entry.older_chance)) {
@@ -383,8 +420,8 @@ auto loot_catalog::roll_gear_(
     const auto kinds       = items.kinds();
     const auto styles_like = [&](const item_template& kind) {
         return std::ranges::count_if(kinds, [&](const item_template& other) {
-            return other.wear.slot == kind.wear.slot && other.wear.line == kind.wear.line && other.wear.holds == kind.wear.holds &&
-                other.stats.tier == kind.stats.tier;
+            return other.wear.slot == kind.wear.slot && other.wear.line == kind.wear.line &&
+                other.wear.holds == kind.wear.holds && other.stats.tier == kind.stats.tier;
         });
     };
     const auto gather = [&](attribute_kind wanted, bool own) {
@@ -397,11 +434,14 @@ auto loot_catalog::roll_gear_(
             }
             float32 weight = 1.0f;
             if (kind.wear.line != armor_line::none) {
-                const bool natural = rules.line_attributes[std::to_underlying(kind.wear.line)] == wanted;
-                weight = wanted == attribute_kind::none ? 1.0f
-                    : (natural ? rules.attribute_share : 1.0f - rules.attribute_share);
+                const bool natural =
+                    rules.line_attributes[std::to_underlying(kind.wear.line)] == wanted;
+                weight = wanted == attribute_kind::none ?
+                    1.0f :
+                    (natural ? rules.attribute_share : 1.0f - rules.attribute_share);
             } else if (wanted != attribute_kind::none) {
-                const bool held = rules.held_attributes[std::to_underlying(kind.wear.holds)] == wanted;
+                const bool held =
+                    rules.held_attributes[std::to_underlying(kind.wear.holds)] == wanted;
                 weight = held && (!own || wearer->allows(kind)) ? 1.0f : 0.0f;
             }
             if (weight > 0.0f) {

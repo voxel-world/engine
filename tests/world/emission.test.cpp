@@ -3,12 +3,14 @@
 import std;
 
 import vw.core;
-import vw.asset;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
 
-TEST_CASE("the emission levels mirror the material table", "[emission]") {
+TEST_CASE(
+    "the emission levels mirror the material table", "[emission]"
+) {
     const material_table table;
     const material_levels levels = table.emission();
 
@@ -22,7 +24,9 @@ TEST_CASE("the emission levels mirror the material table", "[emission]") {
     }
 }
 
-TEST_CASE("default levels emit nothing", "[emission]") {
+TEST_CASE(
+    "default levels emit nothing", "[emission]"
+) {
     const material_levels levels{};
 
     REQUIRE(std::ranges::all_of(levels, [](uint8 level) { return level == 0; }));

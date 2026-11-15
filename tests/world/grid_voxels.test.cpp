@@ -4,9 +4,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.physics;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -18,14 +16,14 @@ constexpr int32 side = 64;
 
 auto ground_chunk(
     world& w
-) -> std::shared_ptr<asset::chunk_volume> {
-    auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
+) -> std::shared_ptr<vw::content::chunk_volume> {
+    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
             model->set_voxel(x, 0, z, voxels::brown[4]);
         }
     }
-    return std::make_shared<asset::chunk_volume>(model);
+    return std::make_shared<vw::content::chunk_volume>(model);
 }
 
 }  // namespace
@@ -179,8 +177,8 @@ namespace {
 
 struct generated_land final {
     world w;
-    asset::model_identity_pool identities;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identities;
+    vw::content::page_pool pages;
     perlin_terrain_generator generator{identities, pages, perlin_terrain_generator::params{}};
     world_grid grid{w, perlin_terrain_generator::params{}.world_units_per_voxel};
 
@@ -390,7 +388,7 @@ TEST_CASE(
     CHECK(field.probe({64, 0, 0}).open_side == chunk::size);
 
     vec3i sky{3, land.surface(3, 3) + 2, 3};
-    while (field.probe(sky).open_side != asset::voxel_page_size) {
+    while (field.probe(sky).open_side != vw::content::voxel_page_size) {
         ++sky.y;
         REQUIRE(sky.y < land.surface(3, 3) + 64);
     }

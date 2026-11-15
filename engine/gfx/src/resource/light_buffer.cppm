@@ -8,7 +8,6 @@ import std;
 
 import vw.core;
 import :frames_in_flight;
-import vw.ecs;
 import vw.world;
 import :gpu_buffers;
 import vulkan;
@@ -18,7 +17,6 @@ using namespace ::vw::ecs;
 }
 
 export namespace vw::gfx {
-
 
 class vulkan_context;
 
@@ -54,8 +52,7 @@ static_assert(sizeof(blob_data) == 64);
 
 class light_buffer {
 public:
-    using world_type = world;
-
+    using world_type = ecs::world;
 
     explicit light_buffer(
         vulkan_context& context,
@@ -147,13 +144,10 @@ static_assert(sizeof(light_cull_ubo) == 144);
 
 class blob_buffer {
 public:
-    using world_type = world;
-
+    using world_type = ecs::world;
 
     blob_buffer(
-        vulkan_context& context,
-        deletion_queue& deletion,
-        std::span<const vk::DescriptorSet> sets
+        vulkan_context& context, deletion_queue& deletion, std::span<const vk::DescriptorSet> sets
     );
 
     auto update(world_type& world, uint32 frame_index) -> void;

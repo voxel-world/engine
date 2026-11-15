@@ -2,18 +2,19 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 namespace vw::game {
 
 chest_system::chest_system(
-    ecs::world& w, asset::asset_storage& assets
+    ecs::world& w, ::vw::content::asset_storage& assets
 )
     : world_{&w}, assets_{&assets} {}
 
-auto chest_system::update(float32) -> void {
+auto chest_system::update(
+    float32
+) -> void {
     for (const interaction_use& use : world_->tick_events<interaction_use>(use_cursor_)) {
         if (world_->has<chest_component>(use.target)) {
             static_cast<void>(open(use.actor, use.target));
@@ -28,7 +29,7 @@ auto chest_system::fill_(
     if (chest.rolled) {
         return;
     }
-    chest.rolled = true;
+    chest.rolled      = true;
     const auto rolled = world_->system<loot_drop_system>().roll(
         {.origin = loot_origin::chest, .who = chest.kind, .tier = chest.tier}, opener
     );
@@ -56,7 +57,9 @@ auto chest_system::spill_broken_() -> void {
             }
         }
         auto& ground = world_->system<ground_item_system>();
-        ground.scatter(placed->get_position() + vec3f{0.0f, ground.tuning().loot_height, 0.0f}, things);
+        ground.scatter(
+            placed->get_position() + vec3f{0.0f, ground.tuning().loot_height, 0.0f}, things
+        );
         std::vector<ecs::entity> parts;
         if (const auto* links = world_->try_get<ecs::hierarchy_component>(broken)) {
             parts.assign(links->children.begin(), links->children.end());
@@ -77,7 +80,9 @@ auto chest_system::make_chest(
     world_->modify(chest).with<chest_component>(std::move(made));
 
     if (const auto* described = assets_->get_prefab(prefab)) {
-        world_->modify(chest).with<ecs::animation_player_component>().with<ecs::animation_fsm_component>();
+        world_->modify(chest)
+            .with<ecs::animation_player_component>()
+            .with<ecs::animation_fsm_component>();
         for (std::size_t layer = 0; layer < described->fsm_refs.size(); ++layer) {
             if (const auto* data = assets_->get_fsm(described->fsm_refs[layer])) {
                 auto& machines = world_->edit<ecs::animation_fsm_component>(chest);
@@ -196,13 +201,14 @@ auto chest_system::take(
 auto chest_system::store(
     ecs::entity giver, std::size_t bag_index, ecs::entity chest, std::optional<std::size_t> into
 ) -> uint32 {
-    auto* held = world_->registry().try_get<chest_component>(chest);
+    auto* held      = world_->registry().try_get<chest_component>(chest);
     const auto* bag = world_->try_get<inventory_component>(giver);
-    if (held == nullptr || bag == nullptr || bag_index >= bag->get_bag().size() || !bag->get_bag()[bag_index]) {
+    if (held == nullptr || bag == nullptr || bag_index >= bag->get_bag().size() ||
+        !bag->get_bag()[bag_index]) {
         return 0;
     }
-    auto& outfit = world_->system<outfit_system>();
-    const auto given = outfit.discard(giver, bag_index);
+    auto& outfit        = world_->system<outfit_system>();
+    const auto given    = outfit.discard(giver, bag_index);
     const uint32 stored = put_(*held, *given, into);
     if (stored < given->count) {
         item back  = *given;
@@ -215,8 +221,8 @@ auto chest_system::store(
 auto chest_system::store(
     ecs::entity giver, item_slot slot, ecs::entity chest, std::optional<std::size_t> into
 ) -> uint32 {
-    auto* held          = world_->registry().try_get<chest_component>(chest);
-    const auto* outfit  = world_->try_get<outfit_component>(giver);
+    auto* held         = world_->registry().try_get<chest_component>(chest);
+    const auto* outfit = world_->try_get<outfit_component>(giver);
     if (held == nullptr || outfit == nullptr || !outfit->get_worn(slot)) {
         return 0;
     }
@@ -235,13 +241,14 @@ auto chest_system::shift(
     ecs::entity chest, std::size_t from, std::size_t to
 ) -> bool {
     auto* held = world_->registry().try_get<chest_component>(chest);
-    if (held == nullptr || from >= held->contents.size() || to >= held->contents.size() || from == to ||
-        !held->contents[from]) {
+    if (held == nullptr || from >= held->contents.size() || to >= held->contents.size() ||
+        from == to || !held->contents[from]) {
         return false;
     }
-    auto& source       = held->contents[from];
-    auto& target       = held->contents[to];
-    const uint32 limit = std::max(world_->resource<item_catalog>().kind(source->kind).stack.bag, 1U);
+    auto& source = held->contents[from];
+    auto& target = held->contents[to];
+    const uint32 limit =
+        std::max(world_->resource<item_catalog>().kind(source->kind).stack.bag, 1U);
     if (target && limit > 1 && target->kind == source->kind && target->count < limit) {
         const uint32 moved = std::min(limit - target->count, source->count);
         target->count += moved;

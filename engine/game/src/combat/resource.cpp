@@ -2,7 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -85,10 +84,10 @@ auto resource_system::update(
     float32 delta_time
 ) -> void {
     for (const auto& outcome : world_->tick_events<blow_outcome>(blow_cursor_)) {
-        const bool landed = outcome.result != blow_result::ignored &&
-            outcome.result != blow_result::parried;
-        const bool held_off = outcome.result == blow_result::blocked ||
-            outcome.result == blow_result::parried;
+        const bool landed =
+            outcome.result != blow_result::ignored && outcome.result != blow_result::parried;
+        const bool held_off =
+            outcome.result == blow_result::blocked || outcome.result == blow_result::parried;
 
         for (const ecs::entity side : {outcome.attacker, outcome.target}) {
             if (auto* held = world_->registry().try_get<resource_component>(side)) {
@@ -101,8 +100,11 @@ auto resource_system::update(
         }
         if (held_off) {
             gain_(
-                outcome.target, resource_kind::rage,
-                outcome.result == blow_result::parried ? rules_.rage_per_parry : rules_.rage_per_block
+                outcome.target,
+                resource_kind::rage,
+                outcome.result == blow_result::parried ?
+                    rules_.rage_per_parry :
+                    rules_.rage_per_block
             );
         }
         if (outcome.damage > 0) {
@@ -116,11 +118,13 @@ auto resource_system::update(
             const auto* own   = world_->try_get<ecs::transform_component>(outcome.attacker);
             const auto* their = world_->try_get<ecs::transform_component>(outcome.target);
             const bool far    = own != nullptr && their != nullptr &&
-                math::length(their->get_position() - own->get_position()) >= rules_.energy_far_distance;
+                math::length(their->get_position() - own->get_position()) >=
+                    rules_.energy_far_distance;
             const bool strong =
                 std::to_underlying(outcome.power) >= std::to_underlying(strike_power::heavy);
             gain_(
-                outcome.attacker, resource_kind::energy,
+                outcome.attacker,
+                resource_kind::energy,
                 far || strong ? rules_.energy_per_far_arrow : rules_.energy_per_arrow
             );
         }

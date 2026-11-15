@@ -3,10 +3,9 @@ export module vw.game:brain.mind;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :combat.rules;
-import :input.mapper;
+import :commands;
 import :moves.table;
 import :abilities;
 import :brain.path;
@@ -173,13 +172,13 @@ struct crowd_spacing final {
 };
 
 struct crowd_following final {
-    float32 follow_gap              = 44.0f;
-    float32 follow_near             = 40.0f;
-    float32 follow_far              = 90.0f;
-    float32 follow_arc_degrees      = 100.0f;
-    float32 follow_settle_range     = 120.0f;
-    float32 follow_spot_gap         = 30.0f;
-    uint32 follow_spot_tries        = 6;
+    float32 follow_gap          = 44.0f;
+    float32 follow_near         = 40.0f;
+    float32 follow_far          = 90.0f;
+    float32 follow_arc_degrees  = 100.0f;
+    float32 follow_settle_range = 120.0f;
+    float32 follow_spot_gap     = 30.0f;
+    uint32 follow_spot_tries    = 6;
     vec2f follow_idle_seconds{3.0f, 8.0f};
     vec2f follow_shuffle_seconds{6.0f, 12.0f};
     float32 follow_shuffle_range    = 25.0f;
@@ -222,7 +221,7 @@ struct brain_wish final {
     bool back_off     = false;
     bool draw         = false;
     std::optional<vec3f> aim_at;
-    std::optional<input_action> skill;
+    std::optional<command_action> skill;
     std::optional<vec3f> dodge_from;
 };
 
@@ -252,24 +251,24 @@ struct follow_state final {
 struct path_state final {
     vec3f goal{0.0f, 0.0f, 0.0f};
     std::vector<vec3f> points;
-    std::size_t at  = 0;
-    float32 wait    = 0.0f;
-    bool direct     = false;
-    bool known      = false;
-    bool cut_short  = false;
+    std::size_t at = 0;
+    float32 wait   = 0.0f;
+    bool direct    = false;
+    bool known     = false;
+    bool cut_short = false;
 };
 
 struct crowd_state final {
-    bool has_token        = false;
-    float32 token_rest    = 0.0f;
-    float32 token_wait    = 0.0f;
-    int32 ring_slot       = -1;
-    int32 anchored_slot   = -1;
+    bool has_token      = false;
+    float32 token_rest  = 0.0f;
+    float32 token_wait  = 0.0f;
+    int32 ring_slot     = -1;
+    int32 anchored_slot = -1;
     vec3f ring_anchor{0.0f, 0.0f, 0.0f};
-    bool ring_anchored    = false;
-    float32 ring_delay    = 0.0f;
-    bool flanks           = false;
-    float32 approach_yaw  = 0.0f;
+    bool ring_anchored   = false;
+    float32 ring_delay   = 0.0f;
+    bool flanks          = false;
+    float32 approach_yaw = 0.0f;
 };
 
 struct melee_state final {
@@ -304,12 +303,12 @@ struct ranged_state final {
     float32 settle_left       = 0.0f;
     float32 spot_wait         = 0.0f;
     vec3f fire_spot{0.0f, 0.0f, 0.0f};
-    bool line_clear           = true;
-    bool fleeing              = false;
-    bool closing              = false;
-    bool has_fire_spot        = false;
-    bool drawing              = false;
-    bool loosing              = false;
+    bool line_clear    = true;
+    bool fleeing       = false;
+    bool closing       = false;
+    bool has_fire_spot = false;
+    bool drawing       = false;
+    bool loosing       = false;
 };
 
 struct reflex_state final {
@@ -388,10 +387,10 @@ struct brain_component final {
     }
 
     brain_profile profile;
-    brain_state state = brain_state::idle;
+    brain_state state          = brain_state::idle;
     float32 look_yaw_degrees   = 0.0f;
     float32 look_pitch_degrees = 0.0f;
-    input_action_mask held     = 0;
+    command_action_mask held   = 0;
     bool asleep                = false;
     sight_state sight;
     follow_state follow;
@@ -439,7 +438,8 @@ public:
 
     [[nodiscard]] static auto share_of(uint32 seed, uint32 salt) -> float32;
     [[nodiscard]] static auto wrapped(float32 angle) -> float32;
-    [[nodiscard]] static auto looks_at(float32 look_yaw_degrees, const vec3f& from, const vec3f& to) -> bool;
+    [[nodiscard]] static auto looks_at(float32 look_yaw_degrees, const vec3f& from, const vec3f& to)
+        -> bool;
     [[nodiscard]] static auto flat_distance(const vec3f& from, const vec3f& to) -> float32;
 
     [[nodiscard]] auto world() const -> ecs::world& {
@@ -468,7 +468,10 @@ public:
     }
     [[nodiscard]] auto clear_between(const vec3f& from, const vec3f& to) const -> bool;
     [[nodiscard]] auto notices(
-        const seen_fighter& self, const seen_fighter& other, const brain_profile& profile, bool known
+        const seen_fighter& self,
+        const seen_fighter& other,
+        const brain_profile& profile,
+        bool known
     ) const -> bool;
     auto sense(ecs::entity ent, brain_component& mind, float32 delta_time) const -> void;
     [[nodiscard]] auto threat_from(
@@ -480,23 +483,27 @@ public:
     [[nodiscard]] auto within_leash(const brain_component& mind, const vec3f& at) const -> bool;
 
     auto lay_trails() -> void;
-    [[nodiscard]] auto follow_leader(ecs::entity ent, brain_component& mind, float32 delta_time) const
-        -> brain_wish;
+    [[nodiscard]] auto follow_leader(
+        ecs::entity ent, brain_component& mind, float32 delta_time
+    ) const -> brain_wish;
     [[nodiscard]] auto ring_spot(const vec3f& centre, int32 slot, ecs::entity brain) const -> vec3f;
     auto share_turns(float32 delta_time) -> void;
     auto start_volleys(float32 delta_time) -> void;
     [[nodiscard]] auto take_volley(ecs::entity target) -> bool;
 
-    [[nodiscard]] auto arc_aim(const seen_fighter& self, const seen_fighter& target, float32 lead_share) const
-        -> vec3f;
-    auto choose_skill(ecs::entity ent, brain_component& mind, brain_wish& wish, float32 delta_time) const
-        -> void;
+    [[nodiscard]] auto arc_aim(
+        const seen_fighter& self, const seen_fighter& target, float32 lead_share
+    ) const -> vec3f;
+    auto choose_skill(
+        ecs::entity ent, brain_component& mind, brain_wish& wish, float32 delta_time
+    ) const -> void;
 
     [[nodiscard]] auto walker_of(ecs::entity ent) const -> walker_shape;
     auto start_searches() -> void;
     auto forget_search(ecs::entity ent) -> void;
-    [[nodiscard]] auto steer(ecs::entity ent, brain_component& mind, const brain_wish& wish, float32 delta_time)
-        -> input_frame;
+    [[nodiscard]] auto steer(
+        ecs::entity ent, brain_component& mind, const brain_wish& wish, float32 delta_time
+    ) -> command_frame;
 
 private:
     struct turn_claim final {
@@ -522,11 +529,15 @@ private:
     [[nodiscard]] auto trail_spot_(ecs::entity leader, uint32 rank) const -> std::optional<vec3f>;
     auto spread_waiting_(float32 delta_time) -> void;
     auto note_crowd_(ecs::entity ent) -> void;
-    [[nodiscard]] auto way_to_(ecs::entity ent, brain_component& mind, const vec3f& goal, float32 delta_time)
-        -> std::optional<vec3f>;
+    [[nodiscard]] auto way_to_(
+        ecs::entity ent, brain_component& mind, const vec3f& goal, float32 delta_time
+    ) -> std::optional<vec3f>;
     auto run_search_() -> void;
     [[nodiscard]] auto pace_behind_(
-        ecs::entity ent, brain_component& mind, const seen_fighter& self, const vec3f& heading,
+        ecs::entity ent,
+        brain_component& mind,
+        const seen_fighter& self,
+        const vec3f& heading,
         float32 delta_time
     ) const -> float32;
 

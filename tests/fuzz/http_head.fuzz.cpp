@@ -1,7 +1,7 @@
 import std;
 
 import vw.core;
-import vw.net;
+import vw.core.net;
 
 extern "C" auto LLVMFuzzerTestOneInput(
     const vw::uint8* data, std::size_t size

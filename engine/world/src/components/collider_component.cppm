@@ -3,7 +3,8 @@ export module vw.world:components.collider;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :spatial;
 
 export namespace vw::ecs {
@@ -21,7 +22,9 @@ struct collider_box final {
 struct collider_component final {
     static constexpr std::string_view body_name = "body";
 
-    [[nodiscard]] auto find(std::string_view name) const -> const collider_box* {
+    [[nodiscard]] auto find(
+        std::string_view name
+    ) const -> const collider_box* {
         const auto it = std::ranges::find(boxes, name, &collider_box::name);
         return it != boxes.end() ? &(*it) : nullptr;
     }
@@ -33,13 +36,17 @@ struct collider_component final {
         return it != boxes.end() ? &(*it) : nullptr;
     }
 
-    auto add_box(const collider_box& box) -> void {
+    auto add_box(
+        const collider_box& box
+    ) -> void {
         if (find(box.name) == nullptr) {
             boxes.push_back(box);
         }
     }
 
-    auto set_box(std::string_view name, const collider_box& box) -> void {
+    auto set_box(
+        std::string_view name, const collider_box& box
+    ) -> void {
         const auto it    = std::ranges::find(boxes, name, &collider_box::name);
         const bool taken = box.name != name && find(box.name) != nullptr;
         if (it != boxes.end() && !taken) {
@@ -47,11 +54,15 @@ struct collider_component final {
         }
     }
 
-    auto remove_box(std::string_view name) -> void {
+    auto remove_box(
+        std::string_view name
+    ) -> void {
         std::erase_if(boxes, [&](const collider_box& box) { return box.name == name; });
     }
 
-    auto set_body(const vec3f& size, const vec3f& centre) -> void {
+    auto set_body(
+        const vec3f& size, const vec3f& centre
+    ) -> void {
         const auto it = std::ranges::find(boxes, body_name, &collider_box::name);
         collider_box made{
             .name     = std::string{body_name},

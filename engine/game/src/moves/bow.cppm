@@ -3,10 +3,9 @@ export module vw.game:moves.bow;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import :input.mapper;
+import :commands;
 import :control;
 import :combat.strike;
 import :combat.resource;
@@ -78,34 +77,34 @@ struct bow_moves_component final {
     float32 shot_power      = 0.0f;
     float32 release_seconds = 0.0f;
     press_buffer attack_buffered;
-    uint32 arrows_loosed    = 0;
-    bool draw_ready         = false;
-    bool release_fired      = false;
-    bool arrow_loosed       = false;
-    bool cancel_open        = false;
-    bool aiming             = false;
-    bool draw_owed          = false;
+    uint32 arrows_loosed = 0;
+    bool draw_ready      = false;
+    bool release_fired   = false;
+    bool arrow_loosed    = false;
+    bool cancel_open     = false;
+    bool aiming          = false;
+    bool draw_owed       = false;
 
     vec3f backstep_facing{0.0f, 0.0f, 1.0f};
     press_buffer volley_buffered;
     press_buffer pin_buffered;
     press_buffer backstep_buffered;
-    float32 ability_seconds   = 0.0f;
-    uint32 volley_count       = 0;
-    uint32 pin_count          = 0;
-    uint32 backstep_count     = 0;
-    uint32 refused_count      = 0;
-    uint32 dry_count          = 0;
-    float32 dry_seconds       = 0.0f;
-    bow_ability ability       = bow_ability::none;
-    bool ability_fired        = false;
+    float32 ability_seconds = 0.0f;
+    uint32 volley_count     = 0;
+    uint32 pin_count        = 0;
+    uint32 backstep_count   = 0;
+    uint32 refused_count    = 0;
+    uint32 dry_count        = 0;
+    float32 dry_seconds     = 0.0f;
+    bow_ability ability     = bow_ability::none;
+    bool ability_fired      = false;
 };
 
 class bow_moves_system final {
 public:
     static constexpr std::string_view system_name = "bow_moves";
 
-    bow_moves_system(ecs::world& w, asset::asset_storage& assets);
+    bow_moves_system(ecs::world& w, ::vw::content::asset_storage& assets);
 
     auto update(float32 delta_time) -> void;
 
@@ -144,9 +143,8 @@ private:
         bool action_playing = false;
     };
 
-    auto draw_(
-        ecs::entity ent, bow_moves_component& state, const bearing& now, float32 delta_time
-    ) -> void;
+    auto draw_(ecs::entity ent, bow_moves_component& state, const bearing& now, float32 delta_time)
+        -> void;
     static auto rest_(bow_moves_component& state) -> void;
     auto drop_draw_(ecs::entity ent, bow_moves_component& state) -> void;
     auto nock_(ecs::entity fighter) const -> void;
@@ -158,7 +156,10 @@ private:
     [[nodiscard]] auto arrow_left_behind_() const -> std::optional<uint32>;
     auto run_dry_(bow_moves_component& state) const -> void;
     auto cast_(
-        ecs::entity ent, bow_moves_component& state, const input_frame& frame, bool free_hands,
+        ecs::entity ent,
+        bow_moves_component& state,
+        const command_frame& frame,
+        bool free_hands,
         float32 delta_time
     ) -> void;
     [[nodiscard]] auto sighted_heading_(
@@ -167,7 +168,7 @@ private:
     [[nodiscard]] auto arrow_boxes_() -> const std::vector<ecs::collider_box>&;
 
     ecs::world* world_;
-    asset::asset_storage* assets_;
+    ::vw::content::asset_storage* assets_;
     std::vector<pending_chore> chores_;
     std::optional<std::vector<ecs::collider_box>> arrow_boxes_cache_;
     bow_tuning tuning_;

@@ -3,9 +3,8 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
@@ -22,9 +21,7 @@ light_buffer::light_buffer(
     , deletion_(&deletion)
     , descriptor_pool_(descriptor_pool)
     , descriptor_set_layout_(descriptor_set_layout) {
-    const std::vector<vk::DescriptorSetLayout> layouts(
-        frames_in_flight, descriptor_set_layout_
-    );
+    const std::vector<vk::DescriptorSetLayout> layouts(frames_in_flight, descriptor_set_layout_);
 
     const auto sets = vk_must(
         context_->get_device().allocateDescriptorSets({
@@ -60,30 +57,32 @@ auto light_buffer::update(
     std::vector<point_light_data>& point_lights_data = lights_;
     point_lights_data.clear();
 
-    world.for_each<light_component, transform_component>([&](
-        entity ent, const light_component& light_comp, const transform_component&
-    ) {
-        const vec3f pos       = shown_position_of(world, ent);
-        const float32 range   = light_comp.range;
+    world.for_each<light_component, transform_component>(
+        [&](entity ent, const light_component& light_comp, const transform_component&) {
+            const vec3f pos     = shown_position_of(world, ent);
+            const float32 range = light_comp.range;
 
-        const spatial::aabb reach{
-            .min = vec3f{pos.x - range, pos.y - range, pos.z - range},
-            .max = vec3f{pos.x + range, pos.y + range, pos.z + range},
-        };
+            const spatial::aabb reach{
+                .min = vec3f{pos.x - range, pos.y - range, pos.z - range},
+                .max = vec3f{pos.x + range, pos.y + range, pos.z + range},
+            };
 
-        if (!frustum.intersects(reach)) {
-            return;
+            if (!frustum.intersects(reach)) {
+                return;
+            }
+
+            const vec3f& col = light_comp.color;
+
+            point_lights_data.push_back(
+                point_light_data{
+                    .position  = vec4f(pos.x, pos.y, pos.z, 0.0f),
+                    .color     = vec4f(col.x, col.y, col.z, 0.0f),
+                    .intensity = light_comp.intensity,
+                    .range     = range,
+                }
+            );
         }
-
-        const vec3f& col = light_comp.color;
-
-        point_lights_data.push_back(point_light_data{
-            .position  = vec4f(pos.x, pos.y, pos.z, 0.0f),
-            .color     = vec4f(col.x, col.y, col.z, 0.0f),
-            .intensity = light_comp.intensity,
-            .range     = range,
-        });
-    });
+    );
 
     const auto max_visible = static_cast<std::size_t>(max_visible_);
 
@@ -91,7 +90,9 @@ auto light_buffer::update(
         const auto nth = point_lights_data.begin() + static_cast<std::ptrdiff_t>(max_visible);
 
         std::nth_element(
-            point_lights_data.begin(), nth, point_lights_data.end(),
+            point_lights_data.begin(),
+            nth,
+            point_lights_data.end(),
             [&eye](const point_light_data& a, const point_light_data& b) -> bool {
                 const auto d2 = [&eye](const point_light_data& l) -> float32 {
                     const float32 dx = l.position.x - eye.x;
@@ -115,7 +116,9 @@ auto light_buffer::update(
     }
 }
 
-auto light_buffer::get_descriptor_set(uint32 frame_index) const -> vk::DescriptorSet {
+auto light_buffer::get_descriptor_set(
+    uint32 frame_index
+) const -> vk::DescriptorSet {
     return descriptor_sets_[frame_index];
 }
 
@@ -127,7 +130,9 @@ auto light_buffer::get_lights_count() const -> uint32 {
     return lights_count_;
 }
 
-auto light_buffer::expand_buffer_if_needed_(uint32 frame_index, uint32 required_count) -> void {
+auto light_buffer::expand_buffer_if_needed_(
+    uint32 frame_index, uint32 required_count
+) -> void {
     uint32& capacity = capacities_[frame_index];
 
     if (required_count <= capacity) {
@@ -138,15 +143,16 @@ auto light_buffer::expand_buffer_if_needed_(uint32 frame_index, uint32 required_
         capacity *= 2;
     }
 
-    auto new_lights_buffer = std::make_unique<storage_buffer>(
-        *context_, capacity * sizeof(point_light_data)
-    );
+    auto new_lights_buffer =
+        std::make_unique<storage_buffer>(*context_, capacity * sizeof(point_light_data));
 
     deletion_->retire(std::exchange(lights_buffers_[frame_index], std::move(new_lights_buffer)));
     update_descriptor_set_(frame_index);
 }
 
-auto light_buffer::update_descriptor_set_(uint32 frame_index) -> void {
+auto light_buffer::update_descriptor_set_(
+    uint32 frame_index
+) -> void {
     const vk::DescriptorBufferInfo storage_buffer_info{
         .buffer = lights_buffers_[frame_index]->get_buffer(),
         .offset = 0,

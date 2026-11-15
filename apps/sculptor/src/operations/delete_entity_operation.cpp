@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -36,7 +35,7 @@ namespace {
 delete_entity_operation::delete_entity_operation(
     engine_type& engine,
     app_state& state,
-    asset::model_library& library,
+    vw::content::model_library& library,
     const delete_entity_params& params
 )
     : engine_(&engine), state_(&state), library_(&library), params_(params) {}
@@ -70,12 +69,12 @@ auto delete_entity_operation::execute() -> void {
 
     was_root_ = scene.root_name == params_.name;
 
-    asset::vox_writer_plain writer;
+    vw::content::vox_writer_plain writer;
     snapshot_ =
         ecs::vox_serializer{world, writer, top, {.entity_names = scene.entity_to_name}}.extract();
 
     saved_nodes_.clear();
-    for (const asset::vox_entity_data& data : snapshot_.entities) {
+    for (const vw::content::vox_entity_data& data : snapshot_.entities) {
         const ecs::entity ent = scene.name_to_entity.at(data.name);
 
         saved_node saved{
@@ -135,7 +134,7 @@ auto delete_entity_operation::undo() -> void {
     auto& scene = state_->scene;
     auto& world = engine_->get_world();
 
-    asset::vox_parser_plain parser;
+    vw::content::vox_parser_plain parser;
     ecs::vox_deserializer deserializer{world, parser, *library_};
     auto restored = deserializer.instantiate(snapshot_, {});
 

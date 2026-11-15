@@ -3,7 +3,7 @@ export module vw.gfx:debug.window;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world;
 
 export namespace vw::gfx {
 

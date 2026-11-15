@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -18,7 +17,8 @@ constexpr int32 ground = 10;
 class meadow {
 public:
     meadow() : grid_{world_} {
-        auto model = world_.resource<asset::model_registry>().create_unnamed(side, side, side);
+        auto model =
+            world_.resource<vw::content::model_registry>().create_unnamed(side, side, side);
         for (int32 y = 0; y <= ground; ++y) {
             for (int32 z = 0; z < side; ++z) {
                 for (int32 x = 0; x < side; ++x) {
@@ -26,7 +26,7 @@ public:
                 }
             }
         }
-        volume_ = std::make_shared<asset::chunk_volume>(model);
+        volume_ = std::make_shared<vw::content::chunk_volume>(model);
         volume_ = grid_.place_chunk({0, 0, 0}, volume_)->get_volume();
         grid_.register_column({0, 0}, {0});
     }
@@ -35,7 +35,7 @@ public:
         return grid_;
     }
 
-    [[nodiscard]] auto volume() const -> const asset::chunk_volume& {
+    [[nodiscard]] auto volume() const -> const vw::content::chunk_volume& {
         return *volume_;
     }
 
@@ -48,7 +48,7 @@ public:
 private:
     ecs::world world_;
     world_grid grid_;
-    std::shared_ptr<asset::chunk_volume> volume_;
+    std::shared_ptr<vw::content::chunk_volume> volume_;
 };
 
 class generated_column {
@@ -86,7 +86,7 @@ public:
         F&& f
     ) const -> void {
         for (const auto& [cy, volume] : chunks_) {
-            volume->cover_payload().for_each([&](const asset::cover_layer::entry& e) {
+            volume->cover_payload().for_each([&](const vw::content::cover_layer::entry& e) {
                 f(vec3i{e.support.x, (cy * side) + e.support.y, e.support.z}, e.form);
             });
         }
@@ -99,10 +99,10 @@ public:
     }
 
 private:
-    asset::model_identity_pool identity_pool_;
-    asset::page_pool pages_;
+    vw::content::model_identity_pool identity_pool_;
+    vw::content::page_pool pages_;
     perlin_terrain_generator gen_;
-    std::map<int32, std::shared_ptr<asset::chunk_volume>> chunks_;
+    std::map<int32, std::shared_ptr<vw::content::chunk_volume>> chunks_;
 };
 
 auto flat_params(
@@ -124,7 +124,7 @@ auto flat_params(
 TEST_CASE(
     "a cover layer keeps one form per support and forgets a zero", "[world][cover]"
 ) {
-    asset::cover_layer layer{std::vector<asset::cover_layer::entry>{
+    vw::content::cover_layer layer{std::vector<vw::content::cover_layer::entry>{
         {.support = {5, 2, 7}, .form = 3},
         {.support = {1, 0, 0}, .form = 1},
         {.support = {5, 2, 7}, .form = 9},
@@ -153,8 +153,8 @@ TEST_CASE(
 TEST_CASE(
     "two layers never share a revision", "[world][cover]"
 ) {
-    const asset::cover_layer first;
-    const asset::cover_layer second;
+    const vw::content::cover_layer first;
+    const vw::content::cover_layer second;
     REQUIRE(first.revision() != second.revision());
 }
 
@@ -163,15 +163,16 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
-    std::vector<asset::cover_layer::entry> entries;
+    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
+    std::vector<vw::content::cover_layer::entry> entries;
     for (int32 x = 0; x < 32; ++x) {
         model->set_voxel(x, 63, 5, voxels::green[4]);
         entries.push_back({.support = {x, 63, 5}, .form = 2});
     }
     const vec3i support_chunk{-1, -1, -1};
     static_cast<void>(grid.place_chunk(
-        support_chunk, std::make_shared<asset::chunk_volume>(model, asset::cover_layer{entries})
+        support_chunk,
+        std::make_shared<vw::content::chunk_volume>(model, vw::content::cover_layer{entries})
     ));
     const auto entities = w.registry().alive_entities().size();
     CHECK(grid.read_cover(support_chunk).empty());
@@ -211,17 +212,18 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
+    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
     model->set_voxel(1, 1, 1, voxels::green[4]);
     model->set_voxel(1, 2, 1, voxels::gray[8]);
     model->set_voxel(2, 1, 2, voxels::green[4]);
-    const std::array<asset::cover_layer::entry, 3> entries{{
+    const std::array<vw::content::cover_layer::entry, 3> entries{{
         {.support = {1, 1, 1}, .form = 1},
         {.support = {2, 1, 2}, .form = 255},
         {.support = {3, 1, 3}, .form = 1},
     }};
     static_cast<void>(grid.place_chunk(
-        {0, 0, 0}, std::make_shared<asset::chunk_volume>(model, asset::cover_layer{entries})
+        {0, 0, 0},
+        std::make_shared<vw::content::chunk_volume>(model, vw::content::cover_layer{entries})
     ));
     grid.register_column({0, 0}, {0});
     REQUIRE(grid.cover_import_reports().size() == 3);
@@ -249,15 +251,16 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
+    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
     model->set_voxel(5, 3, 7, voxels::green[4]);
-    const std::array<asset::cover_layer::entry, 3> entries{{
+    const std::array<vw::content::cover_layer::entry, 3> entries{{
         {.support = {64, 1, 1}, .form = 1},
         {.support = {1, 255, 1}, .form = 2},
         {.support = {5, 3, 7}, .form = 3},
     }};
     static_cast<void>(grid.place_chunk(
-        {0, 0, 0}, std::make_shared<asset::chunk_volume>(model, asset::cover_layer{entries})
+        {0, 0, 0},
+        std::make_shared<vw::content::chunk_volume>(model, vw::content::cover_layer{entries})
     ));
     grid.register_column({0, 0}, {0});
     REQUIRE(grid.cover_import_reports().size() == 2);
@@ -283,8 +286,8 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w, 1};
-    const auto load = [&](vec2i column, asset::cover_layer payload = {}) {
-        auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
+    const auto load = [&](vec2i column, vw::content::cover_layer payload = {}) {
+        auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
         for (int32 z = 0; z < side; ++z) {
             for (int32 x = 0; x < side; ++x) {
                 model->set_voxel(x, 0, z, voxels::green[4]);
@@ -292,7 +295,7 @@ TEST_CASE(
         }
         static_cast<void>(grid.place_chunk(
             {column.x, 0, column.y},
-            std::make_shared<asset::chunk_volume>(model, std::move(payload))
+            std::make_shared<vw::content::chunk_volume>(model, std::move(payload))
         ));
         grid.register_column(column, {0});
     };
@@ -316,11 +319,11 @@ TEST_CASE(
     REQUIRE(grid.fixture_at({64, 1, 4}) == owner);
     grid.unload_column({1, 0});
     REQUIRE(w.get<fixture_component>(owner).is_seated());
-    const std::array<asset::cover_layer::entry, 2> entries{{
+    const std::array<vw::content::cover_layer::entry, 2> entries{{
         {.support = {0, 0, 4}, .form = 1},
         {.support = {5, 0, 5}, .form = 2},
     }};
-    load({1, 0}, asset::cover_layer{entries});
+    load({1, 0}, vw::content::cover_layer{entries});
     REQUIRE(grid.cover_import_reports().size() == 1);
     CHECK(grid.cover_import_reports()[0].reason == cover_import_reason::fixture);
     CHECK(grid.cover_import_reports()[0].source_chunk == vec3i{1, 0, 0});

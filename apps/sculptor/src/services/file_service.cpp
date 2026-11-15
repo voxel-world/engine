@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -19,8 +18,8 @@ constexpr std::string_view forbidden_in_stem = "/\\:*?\"<>|";
 
 auto make_prefab_ref(
     std::string_view filename
-) -> asset::asset_ref {
-    return asset::asset_ref{std::format("{}/{}", asset::dirs::prefabs, filename)};
+) -> vw::content::asset_ref {
+    return vw::content::asset_ref{std::format("{}/{}", vw::content::dirs::prefabs, filename)};
 }
 }  // namespace
 
@@ -58,7 +57,10 @@ auto list_prefabs() -> std::vector<std::string> {
 }
 
 file_service::file_service(
-    engine_type& eng, app_state& state, asset::model_library& library, operation_manager& op_manager
+    engine_type& eng,
+    app_state& state,
+    vw::content::model_library& library,
+    operation_manager& op_manager
 )
     : engine_(&eng), state_(&state), library_(&library), op_manager_(&op_manager) {}
 
@@ -81,7 +83,7 @@ auto file_service::create(
 
     const auto written = vw::fs::write_text(
         filepath,
-        std::format("# Vox File Version {}\n", asset::vox_file_version),
+        std::format("# Vox File Version {}\n", vw::content::vox_file_version),
         vw::fs::write_mode::replace
     );
     if (!written) {
@@ -113,7 +115,7 @@ auto file_service::open(
         return std::unexpected(prefab_error::not_found);
     }
 
-    asset::vox_parser_plain parser;
+    vw::content::vox_parser_plain parser;
     const auto prefab = parser.parse(filepath);
     if (!prefab.has_value()) {
         return std::unexpected(prefab_error::read_failed);
@@ -163,7 +165,7 @@ auto file_service::reset_document_() -> void {
     state_->reset(world);
     op_manager_->clear();
     library_->clear_resources();
-    world.resource<asset::animation_clip_registry>().clear();
+    world.resource<vw::content::animation_clip_registry>().clear();
 }
 
 auto file_service::rename_model(
@@ -181,8 +183,8 @@ auto file_service::rename_model(
     }
     remember_candidate(*engine_, *state_, ent);
     const auto original = held->source;
-    const auto target   = asset::renamed_model_ref(
-        asset::default_model_ref(make_prefab_ref(state_->file.filename), node), stem
+    const auto target   = vw::content::renamed_model_ref(
+        vw::content::default_model_ref(make_prefab_ref(state_->file.filename), node), stem
     );
     if (!target) {
         return std::unexpected(rename_model_error::invalid_name);
@@ -200,7 +202,7 @@ auto file_service::rename_model(
     if (error || !library_->save_resource(*target, held->resource)) {
         return std::unexpected(rename_model_error::write_failed);
     }
-    std::vector<asset::asset_ref> candidates;
+    std::vector<vw::content::asset_ref> candidates;
     if (const auto* slot = world.try_get<ecs::variant_slot_component>(ent)) {
         candidates   = slot->candidates;
         auto& edited = world.registry().get<ecs::variant_slot_component>(ent);
@@ -236,14 +238,14 @@ auto file_service::rename_model(
 
 auto file_service::free_model_ref(
     std::string_view stem, bool overwrite
-) const -> std::expected<asset::asset_ref, rename_model_error> {
+) const -> std::expected<vw::content::asset_ref, rename_model_error> {
     if (state_->file.filename.empty()) {
         return std::unexpected(rename_model_error::write_failed);
     }
 
     const auto prefab_ref = make_prefab_ref(state_->file.filename);
     const auto wanted =
-        asset::renamed_model_ref(asset::default_model_ref(prefab_ref, "volume"), stem);
+        vw::content::renamed_model_ref(vw::content::default_model_ref(prefab_ref, "volume"), stem);
     if (!wanted.has_value()) {
         return std::unexpected(rename_model_error::invalid_name);
     }
@@ -259,7 +261,7 @@ auto file_service::free_model_ref(
 }
 
 auto file_service::is_model_referenced_(
-    const asset::asset_ref& ref
+    const vw::content::asset_ref& ref
 ) const -> bool {
     auto& world = engine_->get_world();
 
@@ -290,7 +292,7 @@ auto file_service::collect_dirty_models() -> void {
 }
 
 auto file_service::write_(
-    const asset::asset_ref& prefab_ref, bool copy_all, std::optional<ecs::entity> fixed_ref
+    const vw::content::asset_ref& prefab_ref, bool copy_all, std::optional<ecs::entity> fixed_ref
 ) -> bool {
     auto& world = engine_->get_world();
     if (state_->scene.root_name.empty() ||
@@ -307,12 +309,12 @@ auto file_service::write_(
     const auto previous_prefab = make_prefab_ref(state_->file.filename);
     struct reference_state {
         ecs::entity node;
-        asset::asset_ref source;
-        std::vector<asset::asset_ref> candidates;
+        vw::content::asset_ref source;
+        std::vector<vw::content::asset_ref> candidates;
     };
     struct write_item {
-        asset::asset_ref target;
-        asset::content_read_view content;
+        vw::content::asset_ref target;
+        vw::content::content_read_view content;
     };
     std::vector<std::pair<std::string, ecs::entity>> nodes;
     for (const auto& [name, ent] : state_->scene.name_to_entity) {
@@ -320,11 +322,12 @@ auto file_service::write_(
     }
     std::ranges::sort(nodes, {}, &std::pair<std::string, ecs::entity>::first);
     std::vector<reference_state> before;
-    std::vector<std::pair<asset::asset_ref, std::vector<asset::asset_ref>>> cache_before;
+    std::vector<std::pair<vw::content::asset_ref, std::vector<vw::content::asset_ref>>>
+        cache_before;
     std::unordered_map<ecs::entity, std::vector<std::size_t>> cached_by_node;
-    std::unordered_map<asset::asset_ref, uint32> usages;
-    std::unordered_set<asset::asset_ref> reserved;
-    std::unordered_set<asset::asset_ref> external;
+    std::unordered_map<vw::content::asset_ref, uint32> usages;
+    std::unordered_set<vw::content::asset_ref> reserved;
+    std::unordered_set<vw::content::asset_ref> external;
     for (std::size_t index = 0; index < state_->file.candidate_versions.size(); ++index) {
         const auto& version = state_->file.candidate_versions[index];
         cache_before.emplace_back(version.source, version.aliases);
@@ -332,7 +335,7 @@ auto file_service::write_(
     }
     for (const auto& [name, ent] : nodes) {
         reference_state saved{.node = ent};
-        std::unordered_set<asset::asset_ref> refs;
+        std::unordered_set<vw::content::asset_ref> refs;
         if (const auto* model = world.try_get<ecs::model_component>(ent)) {
             saved.source = model->source;
             if (!model->source.empty()) {
@@ -359,7 +362,7 @@ auto file_service::write_(
     }
     bool references_known = true;
     std::error_code error;
-    const auto prefab_folder = library_->root() / std::string{asset::dirs::prefabs};
+    const auto prefab_folder = library_->root() / std::string{vw::content::dirs::prefabs};
     std::filesystem::recursive_directory_iterator files{prefab_folder, error};
     const std::filesystem::recursive_directory_iterator end;
     if (error) {
@@ -369,7 +372,7 @@ auto file_service::write_(
         if (files->path().extension() == prefab_extension &&
             files->path() != library_->path_of(previous_prefab) &&
             files->path() != library_->path_of(prefab_ref)) {
-            asset::vox_parser_plain parser;
+            vw::content::vox_parser_plain parser;
             const auto parsed = parser.parse(files->path());
             if (!parsed) {
                 references_known = false;
@@ -407,10 +410,11 @@ auto file_service::write_(
             state_->file.candidate_versions[index].aliases = cache_before[index].second;
         }
     };
-    const auto free_ref = [&](std::string_view name, const asset::asset_ref& old) {
-        auto desired = asset::default_model_ref(prefab_ref, name);
+    const auto free_ref = [&](std::string_view name, const vw::content::asset_ref& old) {
+        auto desired = vw::content::default_model_ref(prefab_ref, name);
         if (copy_all) {
-            if (const auto moved = asset::rehomed_model_ref(old, previous_prefab, prefab_ref)) {
+            if (const auto moved =
+                    vw::content::rehomed_model_ref(old, previous_prefab, prefab_ref)) {
                 desired = *moved;
             }
         }
@@ -419,18 +423,19 @@ auto file_service::write_(
             std::error_code exists_error;
             const bool exists = std::filesystem::exists(library_->path_of(candidate), exists_error);
             if (exists_error) {
-                return asset::asset_ref{};
+                return vw::content::asset_ref{};
             }
             if (!reserved.contains(candidate) && !external.contains(candidate) && !exists) {
                 reserved.insert(candidate);
                 return candidate;
             }
-            candidate =
-                *asset::renamed_model_ref(desired, std::format("{}_{}", desired.stem(), suffix));
+            candidate = *vw::content::renamed_model_ref(
+                desired, std::format("{}_{}", desired.stem(), suffix)
+            );
         }
     };
     std::vector<write_item> writes;
-    const auto retarget_cached = [&](std::size_t index, const asset::asset_ref& target) {
+    const auto retarget_cached = [&](std::size_t index, const vw::content::asset_ref& target) {
         auto& version = state_->file.candidate_versions[index];
         if (version.source != target && !std::ranges::contains(version.aliases, version.source)) {
             version.aliases.push_back(version.source);
@@ -438,16 +443,16 @@ auto file_service::write_(
         version.source = target;
     };
     for (const auto& [name, ent] : nodes) {
-        std::unordered_map<asset::asset_ref, asset::asset_ref> moves;
+        std::unordered_map<vw::content::asset_ref, vw::content::asset_ref> moves;
         auto* model = world.registry().try_get<ecs::model_component>(ent);
         const auto plan_content =
-            [&](const asset::asset_ref& source,
-                asset::content_read_view content,
+            [&](const vw::content::asset_ref& source,
+                vw::content::content_read_view content,
                 std::string_view label,
                 bool dirty) {
                 auto target = source;
                 const bool owned =
-                    asset::rehomed_model_ref(source, prefab_ref, prefab_ref).has_value();
+                    vw::content::rehomed_model_ref(source, prefab_ref, prefab_ref).has_value();
                 const bool fixed = fixed_ref == ent && model != nullptr && source == model->source;
                 if (!fixed &&
                     (copy_all || source.empty() || !owned || usages[source] > 1 ||
@@ -507,7 +512,7 @@ auto file_service::write_(
                     continue;
                 }
                 if (!copy_all || ref.extension() != ".voxm" ||
-                    !asset::rehomed_model_ref(ref, previous_prefab, prefab_ref)) {
+                    !vw::content::rehomed_model_ref(ref, previous_prefab, prefab_ref)) {
                     continue;
                 }
                 const auto loaded = library_->load_resource(ref);
@@ -532,7 +537,7 @@ auto file_service::write_(
         }
     }
     for (const auto& item : writes) {
-        asset::voxm_serializer serializer{item.content};
+        vw::content::voxm_serializer serializer{item.content};
         const auto path = library_->path_of(item.target);
         error.clear();
         std::filesystem::create_directories(path.parent_path(), error);
@@ -542,7 +547,7 @@ auto file_service::write_(
         }
         library_->forget(item.target);
     }
-    asset::vox_writer_plain writer;
+    vw::content::vox_writer_plain writer;
     ecs::vox_serializer serializer{
         world,
         writer,

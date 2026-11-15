@@ -3,14 +3,12 @@ export module vw.arena;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.asset;
-import vw.ecs;
+import vw.gfx.window;
+import vw.world.content;
 import vw.world;
 import vw.game;
-import vw.platform;
+import vw.game.client;
 import vw.gfx;
-import vw.ui;
 
 export namespace vw::arena {
 
@@ -46,7 +44,7 @@ private:
     std::vector<vec2f> ally_posts_;
     std::size_t next_fill_ = 0;
     int32 frames_waited_   = 0;
-    bool planned_ = false;
+    bool planned_          = false;
 };
 
 }  // namespace vw::arena
@@ -94,7 +92,7 @@ private:
     auto load_interface_() -> void;
     auto draw_interface_() -> void;
     auto load_words_() -> void;
-    auto open_screen_(std::unique_ptr<game::screen> shown, bool alone = false) -> void;
+    auto open_screen_(std::unique_ptr<client::screen> shown, bool alone = false) -> void;
     auto close_screens_() -> void;
     auto screens_changed_(bool was_open) -> void;
     auto draw_screens_() -> void;
@@ -107,13 +105,13 @@ private:
     auto place_chest_() -> void;
     auto show_interface_() -> void;
 
-    asset::vox_parser_plain parser_;
-    asset::model_library model_library_;
-    asset::asset_storage assets_;
+    vw::content::vox_parser_plain parser_;
+    vw::content::model_library model_library_;
+    vw::content::asset_storage assets_;
 
     gfx::day_night_cycle day_night_;
 
-    std::optional<game::local_player> session_;
+    std::optional<client::local_player> session_;
     std::optional<training_ground> ground_;
     std::vector<ecs::entity> skeletons_;
     std::vector<ecs::entity> allies_;
@@ -122,43 +120,43 @@ private:
     bool skeletons_think_ = false;
     bool ground_staffed_  = false;
     int32 staffing_wait_  = 0;
-    bool show_colliders_ = false;
-    bool mouse_captured_ = false;
+    bool show_colliders_  = false;
+    bool mouse_captured_  = false;
     gfx::sprite_sheet ui_sheet_;
     std::optional<ui::atlas> ui_atlas_;
     ui::canvas ui_canvas_;
     std::vector<gfx::sprite_quad> ui_quads_;
-    std::vector<game::showcase_shape> ui_shapes_;
-    std::vector<game::showcase_piece> ui_pieces_;
+    std::vector<client::showcase_shape> ui_shapes_;
+    std::vector<client::showcase_piece> ui_pieces_;
     float32 ui_spin_degrees_ = 0.0f;
-    std::vector<game::creature_mark> ui_marks_;
-    game::hud_memory ui_memory_;
+    std::vector<client::creature_mark> ui_marks_;
+    client::hud_memory ui_memory_;
     vec2f ui_pointer_{0.0f, 0.0f};
     bool ui_pointer_moved_ = false;
     bool ui_pointer_held_  = false;
     bool ui_alt_click_     = false;
     int32 ui_step_         = 0;
     bool ui_accept_        = false;
-    game::screen_stack screens_;
+    client::screen_stack screens_;
     std::vector<debug_key> debug_keys_;
-    std::vector<game::debug_shape> debug_shapes_;
-    game::screen_hooks screen_hooks_;
+    std::vector<client::debug_shape> debug_shapes_;
+    client::screen_hooks screen_hooks_;
     bool captured_before_screens_ = false;
-    bool was_dead_         = false;
-    bool started_          = false;
-    float32 frame_seconds_ = 0.0f;
-    uint32 drops_thrown_   = 0;
-    float32 ui_wheel_        = 0.0f;
+    bool was_dead_                = false;
+    bool started_                 = false;
+    float32 frame_seconds_        = 0.0f;
+    uint32 drops_thrown_          = 0;
+    float32 ui_wheel_             = 0.0f;
     ecs::tick_event_cursor chest_cursor_;
     ecs::entity chest_;
     ecs::entity chest_lid_;
-    bool props_placed_     = false;
+    bool props_placed_ = false;
     std::unique_ptr<ui::font> ui_font_;
     std::optional<ui::glyph_sheet> ui_glyphs_;
     gfx::sprite_sheet ui_glyph_sheet_;
     uint64 ui_glyphs_shown_ = 0;
     ui::text_table ui_words_;
-    game::hud_keys ui_keys_;
+    client::hud_keys ui_keys_;
     bool ui_in_russian_ = true;
 };
 
@@ -168,12 +166,14 @@ export namespace vw::arena {
 
 struct model_memory_probe_result final {
     bool completed = false;
-    bool success = false;
+    bool success   = false;
 };
 
 class model_memory_probe_app final : public gfx::app {
 public:
-    model_memory_probe_app(gfx::engine& eng, std::filesystem::path report_path, model_memory_probe_result& result);
+    model_memory_probe_app(
+        gfx::engine& eng, std::filesystem::path report_path, model_memory_probe_result& result
+    );
     ~model_memory_probe_app() override;
     auto update(float32 delta_time) -> void override;
     auto render(float32 delta_time) -> void override;
@@ -184,19 +184,22 @@ private:
     std::unique_ptr<state> state_;
 };
 
-}
+}  // namespace vw::arena
 
 export namespace vw::arena {
 
 auto register_debug_panels(
     gfx::engine& engine,
     ecs::entity player,
-    game::third_person_camera_controller& camera_controller,
+    client::third_person_camera_controller& camera_controller,
     gfx::day_night_cycle& day_night
 ) -> void;
 
 auto render_debug_hud(
-    const gfx::engine& engine, std::span<const debug_key> keys, bool mouse_captured, float32 ground_built_share
+    const gfx::engine& engine,
+    std::span<const debug_key> keys,
+    bool mouse_captured,
+    float32 ground_built_share
 ) -> void;
 
 }  // namespace vw::arena

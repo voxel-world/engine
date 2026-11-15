@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -66,8 +65,9 @@ auto timeline_panel::render(
 ) -> void {
     keyframe_clicked_ = false;
 
-    const auto& clip_registry = engine_->get_world().resource<asset::animation_clip_registry>();
-    const auto clip           = clip_registry.get(state_->anim.selected_clip_name);
+    const auto& clip_registry =
+        engine_->get_world().resource<vw::content::animation_clip_registry>();
+    const auto clip = clip_registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         state_->ui.show_timeline = false;
         return;
@@ -79,7 +79,7 @@ auto timeline_panel::render(
 
     if (!still_open && state_->ui.show_timeline) {
         state_->anim.selected_track_name.clear();
-        state_->anim.selected_keyframe_id = asset::invalid_keyframe_id;
+        state_->anim.selected_keyframe_id = vw::content::invalid_keyframe_id;
         state_->ui.show_timeline          = false;
     }
 
@@ -96,8 +96,7 @@ auto timeline_panel::render(
     if (is_current_layer_playing()) {
         const auto root_ent  = state_->scene.name_to_entity[state_->scene.root_name];
         const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
-        const auto& player =
-            engine_->get_world().get<ecs::animation_player_component>(root_ent);
+        const auto& player   = engine_->get_world().get<ecs::animation_player_component>(root_ent);
         state_->anim.timeline_cursor = player.layer(layer_idx).time;
         prev_cursor_time_            = state_->anim.timeline_cursor;
     } else if (clip_changed) {
@@ -137,7 +136,7 @@ auto timeline_panel::render(
             ensure_clip_on_layer(*root);
             auto& anim_sys       = engine_->get_world().system<ecs::animation_system>();
             const auto layer_idx = state_->anim.get_layer_for_clip(state_->anim.selected_clip_name);
-            auto& player          = engine_->get_world().edit<ecs::animation_player_component>(*root);
+            auto& player = engine_->get_world().edit<ecs::animation_player_component>(*root);
             player.layer(layer_idx).time = state_->anim.timeline_cursor;
             anim_sys.apply_pose(*root);
         }
@@ -166,7 +165,7 @@ auto timeline_panel::render(
 auto timeline_panel::render_toolbar(
     float clip_duration
 ) -> void {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         return;
@@ -211,10 +210,11 @@ auto timeline_panel::render_toolbar(
     ImGui::PushItemWidth(80.f);
     constexpr std::array loop_modes = {"Once", "Loop", "Ping-Pong"};
     int loop_index                  = static_cast<int>(cs.loop_mode);
-    const bool loop_changed =
-        ImGui::Combo("##Loop", &loop_index, loop_modes.data(), static_cast<int32>(loop_modes.size()));
+    const bool loop_changed         = ImGui::Combo(
+        "##Loop", &loop_index, loop_modes.data(), static_cast<int32>(loop_modes.size())
+    );
     if (loop_changed) {
-        cs.loop_mode = static_cast<asset::animation_loop_mode>(loop_index);
+        cs.loop_mode = static_cast<vw::content::animation_loop_mode>(loop_index);
     }
     ImGui::PopItemWidth();
 
@@ -226,12 +226,13 @@ auto timeline_panel::render_toolbar(
         auto& world          = engine_->get_world();
         if (world.has<ecs::animation_player_component>(root_ent)) {
             if (speed_changed) {
-                world.edit<ecs::animation_player_component>(root_ent).layer(layer_idx).playback_speed = 
-                    cs.playback_speed
-                ;
+                world.edit<ecs::animation_player_component>(root_ent)
+                    .layer(layer_idx)
+                    .playback_speed = cs.playback_speed;
             }
             if (loop_changed) {
-                world.edit<ecs::animation_player_component>(root_ent).layer(layer_idx).loop_mode = cs.loop_mode;
+                world.edit<ecs::animation_player_component>(root_ent).layer(layer_idx).loop_mode =
+                    cs.loop_mode;
             }
         }
     }
@@ -255,7 +256,7 @@ auto timeline_panel::render_toolbar(
 }
 
 auto timeline_panel::render_clip_controls_() -> void {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
 
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("Clip");
@@ -274,9 +275,9 @@ auto timeline_panel::render_clip_controls_() -> void {
                       std::format("[{}] {}", state_->anim.get_layer_for_clip(name), name);
 
             if (ImGui::Selectable(label.c_str(), is_selected) && !is_selected) {
-                state_->anim.selected_clip_name   = name;
+                state_->anim.selected_clip_name = name;
                 state_->anim.selected_track_name.clear();
-                state_->anim.selected_keyframe_id = asset::invalid_keyframe_id;
+                state_->anim.selected_keyframe_id = vw::content::invalid_keyframe_id;
             }
             if (is_selected) {
                 ImGui::SetItemDefaultFocus();
@@ -364,8 +365,9 @@ auto timeline_panel::render_record_controls_() -> void {
 
     ImGui::BeginDisabled(!can_record);
 
-    const bool updates  = can_record && keyframe_service_->has_key_at_cursor();
-    const auto caption  = std::format("{} ({})", updates ? "Update key" : "Key", keys_of(command::record_key));
+    const bool updates = can_record && keyframe_service_->has_key_at_cursor();
+    const auto caption =
+        std::format("{} ({})", updates ? "Update key" : "Key", keys_of(command::record_key));
 
     if (updates) {
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.65f, 0.45f, 0.1f, 1.f});
@@ -414,7 +416,9 @@ auto timeline_panel::render_target_hint_() -> void {
         return;
     }
 
-    ImGui::TextColored(ImVec4{1.f, 0.8f, 0.3f, 1.f}, "'%s' is not an animation target", name.c_str());
+    ImGui::TextColored(
+        ImVec4{1.f, 0.8f, 0.3f, 1.f}, "'%s' is not an animation target", name.c_str()
+    );
     ImGui::SameLine();
     if (ImGui::SmallButton("Add target")) {
         op_manager_->execute(
@@ -428,7 +432,8 @@ auto timeline_panel::render_target_hint_() -> void {
 }
 
 auto timeline_panel::render_tracks() -> void {
-    const auto& clip_registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& clip_registry =
+        engine_->get_world().resource<vw::content::animation_clip_registry>();
 
     const auto clip = clip_registry.get(state_->anim.selected_clip_name);
     if (!clip) {
@@ -494,7 +499,9 @@ auto timeline_panel::render_tracks() -> void {
     track_area_screen_x_ = ruler_start.x;
     track_area_width_    = track_area_width;
 
-    render_time_ruler(vec2f{ruler_start.x, ruler_start.y}, ruler_width, track_area_width, clip_duration);
+    render_time_ruler(
+        vec2f{ruler_start.x, ruler_start.y}, ruler_width, track_area_width, clip_duration
+    );
     ImGui::NextColumn();
 
     auto* draw_list = ImGui::GetWindowDrawList();
@@ -536,7 +543,7 @@ auto timeline_panel::render_tracks() -> void {
 }
 
 auto timeline_panel::collect_rows_() const -> std::vector<row> {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         return {};
@@ -554,10 +561,9 @@ auto timeline_panel::collect_rows_() const -> std::vector<row> {
     }
 
     for (const auto& track : clip->get_tracks()) {
-        const auto& name  = track.get_target_name();
-        const bool listed = std::ranges::any_of(rows, [&name](const row& entry) {
-            return entry.name == name;
-        });
+        const auto& name = track.get_target_name();
+        const bool listed =
+            std::ranges::any_of(rows, [&name](const row& entry) { return entry.name == name; });
         if (!listed) {
             rows.push_back(row{.name = name, .track = &track, .is_target = false});
         }
@@ -569,15 +575,15 @@ auto timeline_panel::collect_rows_() const -> std::vector<row> {
 auto timeline_panel::render_target_row_(
     const row& entry, float track_area_width
 ) -> void {
-    const bool is_selected = state_->anim.selected_track_name == entry.name ||
-        state_->scene.selected_name == entry.name;
+    const bool is_selected =
+        state_->anim.selected_track_name == entry.name || state_->scene.selected_name == entry.name;
 
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
     const auto label = std::format("  {}##target", entry.name);
     if (ImGui::Selectable(label.c_str(), is_selected)) {
         state_->scene.selected_name       = entry.name;
         state_->anim.selected_track_name  = entry.name;
-        state_->anim.selected_keyframe_id = asset::invalid_keyframe_id;
+        state_->anim.selected_keyframe_id = vw::content::invalid_keyframe_id;
     }
     ImGui::PopStyleColor();
 
@@ -587,10 +593,7 @@ auto timeline_panel::render_target_row_(
 }
 
 auto timeline_panel::render_track_row(
-    const row& entry,
-    float track_area_width,
-    float clip_duration,
-    float scroll_offset
+    const row& entry, float track_area_width, float clip_duration, float scroll_offset
 ) -> void {
     const auto& track            = *entry.track;
     const auto& target           = entry.name;
@@ -631,10 +634,10 @@ auto timeline_panel::render_track_row(
     ImGui::NextColumn();
 
     if (!opened) {
-        constexpr asset::animation_property props[] = {
-            asset::animation_property::position,
-            asset::animation_property::rotation,
-            asset::animation_property::scale
+        constexpr vw::content::animation_property props[] = {
+            vw::content::animation_property::position,
+            vw::content::animation_property::rotation,
+            vw::content::animation_property::scale
         };
 
         for (auto prop : props) {
@@ -672,7 +675,7 @@ auto timeline_panel::is_current_layer_playing() const -> bool {
         return false;
     }
     const auto& layer = player.layer(idx);
-    return layer.state == asset::animation_state::playing && layer.clip &&
+    return layer.state == vw::content::animation_state::playing && layer.clip &&
         layer.clip->get_name() == state_->anim.selected_clip_name;
 }
 
@@ -695,7 +698,7 @@ auto timeline_panel::handle_pause(
 }
 
 auto timeline_panel::handle_play(
-    ecs::entity root, const std::shared_ptr<asset::animation_clip>& clip
+    ecs::entity root, const std::shared_ptr<vw::content::animation_clip>& clip
 ) const -> void {
     auto& world = engine_->get_world();
 
@@ -714,24 +717,31 @@ auto timeline_panel::handle_play(
 
     const auto& cs = state_->anim.get_clip_settings(state_->anim.selected_clip_name);
 
-    if (is_same_clip && player.layer(layer_idx).state == asset::animation_state::paused) {
+    if (is_same_clip && player.layer(layer_idx).state == vw::content::animation_state::paused) {
         layer.playback_speed = cs.playback_speed;
-        layer.loop_mode = cs.loop_mode;
+        layer.loop_mode      = cs.loop_mode;
         layer.resume();
     } else {
         const auto& bt           = cs.blend_transition;
         const bool has_prev_clip = player.has_layer(layer_idx) && player.layer(layer_idx).clip;
 
         if (layer_idx > 0 && cs.fade_in.duration > 0.f) {
-            anim_sys.blend_to(root, layer_idx, clip, has_prev_clip && bt.duration > 0.f ? std::optional{bt} : std::nullopt);
+            anim_sys.blend_to(
+                root,
+                layer_idx,
+                clip,
+                has_prev_clip && bt.duration > 0.f ? std::optional{bt} : std::nullopt
+            );
             layer.play(cs.fade_in);
         } else {
-            anim_sys.blend_to(root, layer_idx, clip, bt.duration > 0.f ? std::optional{bt} : std::nullopt);
+            anim_sys.blend_to(
+                root, layer_idx, clip, bt.duration > 0.f ? std::optional{bt} : std::nullopt
+            );
             layer.play();
         }
-        layer.fade_out = cs.fade_out;
+        layer.fade_out       = cs.fade_out;
         layer.playback_speed = cs.playback_speed;
-        layer.loop_mode = cs.loop_mode;
+        layer.loop_mode      = cs.loop_mode;
     }
 }
 
@@ -747,7 +757,7 @@ auto timeline_panel::handle_stop(
 }
 
 auto timeline_panel::render_playback_controls(
-    const std::shared_ptr<asset::animation_clip>& clip
+    const std::shared_ptr<vw::content::animation_clip>& clip
 ) -> void {
     const bool playing     = is_current_layer_playing();
     const char* play_label = playing ? "||" : ">";
@@ -925,7 +935,7 @@ auto timeline_panel::render_track_context_menu(
 }
 
 auto timeline_panel::render_expanded_channels(
-    const asset::animation_track& track,
+    const vw::content::animation_track& track,
     const std::string& target,
     float track_area_width,
     float clip_duration,
@@ -934,9 +944,9 @@ auto timeline_panel::render_expanded_channels(
     for (int i = 0; i < 3; ++i) {
         constexpr std::array prop_names{"Position", "Rotation", "Scale"};
         constexpr std::array props = {
-            asset::animation_property::position,
-            asset::animation_property::rotation,
-            asset::animation_property::scale
+            vw::content::animation_property::position,
+            vw::content::animation_property::rotation,
+            vw::content::animation_property::scale
         };
 
         const auto prop = props[i];
@@ -968,9 +978,9 @@ auto timeline_panel::render_expanded_channels(
 }
 
 auto timeline_panel::render_keyframe_markers(
-    const asset::animation_channel_variant& channel_var,
+    const vw::content::animation_channel_variant& channel_var,
     const std::string& track_name,
-    asset::animation_property prop,
+    vw::content::animation_property prop,
     float track_width,
     float clip_duration,
     float scroll_offset
@@ -1073,7 +1083,8 @@ auto timeline_panel::update_key_drag_(
         }
 
         const float local_x = ImGui::GetMousePos().x - track_area_screen_x_ + scroll_offset_;
-        const float time    = std::clamp((local_x / track_area_width_) * clip_duration, 0.f, clip_duration);
+        const float time =
+            std::clamp((local_x / track_area_width_) * clip_duration, 0.f, clip_duration);
 
         if (std::abs(ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x) > 2.f) {
             key_drag_moved_ = true;
@@ -1154,9 +1165,8 @@ auto timeline_panel::render_playhead(
 
     ImVec2 mouse = ImGui::GetMousePos();
     if (!keyframe_clicked_ && !key_drag_ && !event_drag_ &&
-        ImGui::IsWindowHovered(ImGuiHoveredFlags_None) &&
-        mouse.x >= track_area_x && mouse.x <= track_area_x + track_width &&
-        mouse.y >= area_top && mouse.y <= area_bottom) {
+        ImGui::IsWindowHovered(ImGuiHoveredFlags_None) && mouse.x >= track_area_x &&
+        mouse.x <= track_area_x + track_width && mouse.y >= area_top && mouse.y <= area_bottom) {
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) ||
             ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             if (!ImGui::IsAnyItemActive()) {
@@ -1191,7 +1201,8 @@ auto timeline_panel::ensure_clip_on_layer(
     }
 
     auto& world = engine_->get_world();
-    auto clip   = world.resource<asset::animation_clip_registry>().get(state_->anim.selected_clip_name);
+    auto clip =
+        world.resource<vw::content::animation_clip_registry>().get(state_->anim.selected_clip_name);
     if (!clip) {
         return;
     }
@@ -1205,9 +1216,14 @@ auto timeline_panel::ensure_clip_on_layer(
     const auto& cs       = state_->anim.get_clip_settings(state_->anim.selected_clip_name);
 
     auto& layer = world.edit<ecs::animation_player_component>(root).layer(layer_idx);
-    anim_sys.blend_to(root, layer_idx, clip, cs.blend_transition.duration > 0.f ? std::optional{cs.blend_transition} : std::nullopt);
+    anim_sys.blend_to(
+        root,
+        layer_idx,
+        clip,
+        cs.blend_transition.duration > 0.f ? std::optional{cs.blend_transition} : std::nullopt
+    );
     layer.playback_speed = cs.playback_speed;
-    layer.loop_mode = cs.loop_mode;
+    layer.loop_mode      = cs.loop_mode;
     layer.pause();
 }
 

@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -14,9 +13,9 @@ namespace {
 
 auto empty_volume(
     world& w
-) -> std::shared_ptr<asset::chunk_volume> {
-    auto model = w.resource<asset::model_registry>().create_unnamed(64, 64, 64);
-    return std::make_shared<asset::chunk_volume>(std::move(model));
+) -> std::shared_ptr<vw::content::chunk_volume> {
+    auto model = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
+    return std::make_shared<vw::content::chunk_volume>(std::move(model));
 }
 
 auto make_chunk(

@@ -9,9 +9,11 @@ namespace {
 
 constexpr int32 search_reach = 2;
 
-auto cell_hash(vec2i cell, uint32 seed, uint32 salt) -> float64 {
-    uint32 h = (static_cast<uint32>(cell.x) * 0x27d4eb2dU) ^ (static_cast<uint32>(cell.y) * 0x165667b1U) ^
-               (salt * 0x9e3779b9U) ^ (seed * 0x85ebca6bU);
+auto cell_hash(
+    vec2i cell, uint32 seed, uint32 salt
+) -> float64 {
+    uint32 h = (static_cast<uint32>(cell.x) * 0x27d4eb2dU) ^
+        (static_cast<uint32>(cell.y) * 0x165667b1U) ^ (salt * 0x9e3779b9U) ^ (seed * 0x85ebca6bU);
     h ^= h >> 15U;
     h *= 0x2c1b3c6dU;
     h ^= h >> 12U;
@@ -57,8 +59,8 @@ auto region_map::sample(
     std::array<vec2i, count> cells{};
     std::array<std::pair<float64, float64>, count> sites{};
 
-    int32 nearest       = 0;
-    float64 nearest_sq  = std::numeric_limits<float64>::max();
+    int32 nearest      = 0;
+    float64 nearest_sq = std::numeric_limits<float64>::max();
 
     for (int32 i = 0; i < count; ++i) {
         cells[i] = around + vec2i{(i % side) - search_reach, (i / side) - search_reach};
@@ -83,7 +85,7 @@ auto region_map::sample(
         const auto [bx, bz] = sites[i];
         const float64 gap   = std::sqrt(((bx - ax) * (bx - ax)) + ((bz - az) * (bz - az)));
         const float64 to_b  = ((wx - bx) * (wx - bx)) + ((wz - bz) * (wz - bz));
-        edge = std::min(edge, (to_b - nearest_sq) / (2.0 * gap));
+        edge                = std::min(edge, (to_b - nearest_sq) / (2.0 * gap));
     }
 
     return region_sample{

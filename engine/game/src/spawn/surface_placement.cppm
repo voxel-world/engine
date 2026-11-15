@@ -3,7 +3,6 @@ export module vw.game:spawn.surface_placement;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 export namespace vw::game {
@@ -29,13 +28,13 @@ public:
     auto update(float32 delta_time) -> void;
 
     auto place(
-        ecs::entity ent, const vec2f& world_xz,
-        float32 clearance_voxels = default_clearance_voxels
+        ecs::entity ent, const vec2f& world_xz, float32 clearance_voxels = default_clearance_voxels
     ) -> void;
 
     // см. docs/architecture/world.md#мировая-сетка
-    auto place_fixture(ecs::entity ent, const vec2f& world_xz, float32 clearance_voxels = default_clearance_voxels)
-        -> void;
+    auto place_fixture(
+        ecs::entity ent, const vec2f& world_xz, float32 clearance_voxels = default_clearance_voxels
+    ) -> void;
 
     [[nodiscard]] auto is_waiting(ecs::entity ent) const -> bool;
 

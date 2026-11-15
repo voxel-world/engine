@@ -2,10 +2,8 @@ module vw.gfx;
 
 import std;
 import vw.core;
-import vw.input;
-import vw.ecs;
+import vw.gfx.window;
 import vw.world;
-import vw.platform;
 
 namespace vw::gfx {
 
@@ -125,8 +123,7 @@ auto free_camera_controller::update_camera_movement_(
         camera_->move_right(move_speed);
     }
 
-    const vec3f lift =
-        camera_->is_orthographic() ? camera_->get_up() : vec3f{0.0f, 1.0f, 0.0f};
+    const vec3f lift = camera_->is_orthographic() ? camera_->get_up() : vec3f{0.0f, 1.0f, 0.0f};
 
     if (window_->is_key_pressed(keyboard::keys::SPACE)) {
         camera_->set_position(camera_->get_position() + lift * move_speed);

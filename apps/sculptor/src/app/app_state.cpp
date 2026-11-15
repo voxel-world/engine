@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -176,19 +175,19 @@ auto animation_state::get_clip_settings_mut(
 }
 
 auto app_state::prefab_dir() -> std::filesystem::path {
-    return std::filesystem::path{asset_root_name} / asset::dirs::prefabs;
+    return std::filesystem::path{asset_root_name} / vw::content::dirs::prefabs;
 }
 
 auto app_state::model_dir() -> std::filesystem::path {
-    return std::filesystem::path{asset_root_name} / asset::dirs::models;
+    return std::filesystem::path{asset_root_name} / vw::content::dirs::models;
 }
 
 auto app_state::clip_dir() -> std::filesystem::path {
-    return std::filesystem::path{asset_root_name} / asset::dirs::animations;
+    return std::filesystem::path{asset_root_name} / vw::content::dirs::animations;
 }
 
 auto app_state::fsm_dir() -> std::filesystem::path {
-    return std::filesystem::path{asset_root_name} / asset::dirs::fsm;
+    return std::filesystem::path{asset_root_name} / vw::content::dirs::fsm;
 }
 
 }  // namespace vw::sculptor

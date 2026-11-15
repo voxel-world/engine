@@ -3,8 +3,7 @@ export module vw.testbed:scenes.blob_shadows;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :app;
 import :args;
@@ -55,7 +54,7 @@ private:
     std::vector<bob> bodies_;
 
     std::vector<int32> pending_;
-    asset::model_resource model_;
+    vw::content::model_resource model_;
 };
 
 }  // namespace vw::testbed

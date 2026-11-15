@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -41,7 +40,7 @@ auto clipboard_service::volume_entity_(
         ecs::invalid_entity;
 }
 
-auto clipboard_service::edited_volume_() const -> asset::model_resource {
+auto clipboard_service::edited_volume_() const -> vw::content::model_resource {
     const auto ent = volume_entity_(state_->edited_node());
     if (!ent.is_valid()) {
         return {};
@@ -57,13 +56,13 @@ auto clipboard_service::select_all() -> void {
     }
 
     const auto size  = model.read().size();
-    const auto whole = asset::voxel_bounds{
+    const auto whole = vw::content::voxel_bounds{
         .min = vec3i{0, 0, 0},
         .max = vec3i{size.x - 1, size.y - 1, size.z - 1},
     };
 
     state_->volume.selection = volume_selection{
-        .box         = asset::occupied_bounds(model).value_or(whole),
+        .box         = vw::content::occupied_bounds(model).value_or(whole),
         .node_name   = state_->edited_node(),
         .volume_size = size,
     };
@@ -79,7 +78,7 @@ auto clipboard_service::copy() -> void {
         return;
     }
 
-    auto clip = asset::copied(model, state_->volume.selection->box);
+    auto clip = vw::content::copied(model, state_->volume.selection->box);
     if (!clip.empty()) {
         state_->clipboard.clip = std::move(clip);
     }
@@ -102,7 +101,7 @@ auto clipboard_service::erase() -> void {
 }
 
 auto clipboard_service::fill(
-    asset::fill_scope scope
+    vw::content::fill_scope scope
 ) -> void {
     if (!edited_volume_() || !state_->volume.selection || !state_->ctx.allows_volume_edit()) {
         return;
@@ -136,7 +135,7 @@ auto clipboard_service::begin_paste() -> void {
     auto& paste = state_->paste;
 
     paste.clip          = state_->clipboard.clip;
-    paste.origin        = asset::paste_origin(model, paste.clip);
+    paste.origin        = vw::content::paste_origin(model, paste.clip);
     paste.node_name     = state_->edited_node();
     paste.base          = capture_volume(*engine_, volume_entity_(paste.node_name));
     paste.base_resource = model;
@@ -150,14 +149,14 @@ auto clipboard_service::begin_paste() -> void {
 }
 
 auto clipboard_service::reorient_paste(
-    const asset::voxel_orientation& how
+    const vw::content::voxel_orientation& how
 ) -> void {
     auto& paste = state_->paste;
     if (!paste.active()) {
         return;
     }
 
-    auto turned = asset::reoriented(paste.clip, how);
+    auto turned = vw::content::reoriented(paste.clip, how);
 
     for (std::size_t i = 0; i < 3; ++i) {
         paste.origin[i] = floor_half((2 * paste.origin[i]) + paste.clip.size[i] - turned.size[i]);
@@ -182,7 +181,7 @@ auto clipboard_service::leave_paste_() -> void {
     paste.base.reset();
     paste.base_resource = {};
     paste.node_name.clear();
-    paste.clip          = asset::voxel_clip{};
+    paste.clip          = vw::content::voxel_clip{};
     paste.preview_stale = false;
 
     auto& stack = state_->ctx.stack;
@@ -283,10 +282,10 @@ auto clipboard_service::sync() -> void {
     }
 
     auto& world     = engine_->get_world();
-    auto& model_reg = world.resource<asset::model_registry>();
+    auto& model_reg = world.resource<vw::content::model_registry>();
 
     paste.valid_extents = true;
-    if (const auto solid = asset::occupied_bounds(paste.clip)) {
+    if (const auto solid = vw::content::occupied_bounds(paste.clip)) {
         for (std::size_t axis = 0; axis < 3; ++axis) {
             const auto low  = std::min(0, paste.origin[axis] + solid->min[axis]);
             const auto high = std::max(base_size[axis] - 1, paste.origin[axis] + solid->max[axis]);
@@ -307,7 +306,7 @@ auto clipboard_service::sync() -> void {
         world.system<ecs::variant_system>().mark_content(paste.preview, node);
     }
     const auto preview =
-        asset::pasted(paste.base_resource, paste.clip, paste.origin, paste.mode, model_reg);
+        vw::content::pasted(paste.base_resource, paste.clip, paste.origin, paste.mode, model_reg);
     if (!preview) {
         return;
     }

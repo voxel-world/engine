@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -21,9 +20,9 @@ create_clip_modal::create_clip_modal(
     : engine_(&eng), state_(&state), op_manager_(&op_manager) {}
 
 auto create_clip_modal::open() -> void {
-    need_open_ = true;
-    auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
-    name_ = std::format("clip_{}", registry.count());
+    need_open_     = true;
+    auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
+    name_          = std::format("clip_{}", registry.count());
     error_.clear();
     need_overwrite_confirmation_ = false;
     has_overwrite_confirmation_  = false;
@@ -92,7 +91,7 @@ auto create_clip_modal::create_clip() -> bool {
         return false;
     }
 
-    auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     if (registry.has(name_)) {
         error_ = "A clip with this name already exists.";
         return false;
@@ -107,7 +106,7 @@ auto create_clip_modal::create_clip() -> bool {
     }
 
     create_clip_params params = {.name = name_};
-    auto op = std::make_unique<create_clip_operation>(*engine_, *state_, params);
+    auto op                   = std::make_unique<create_clip_operation>(*engine_, *state_, params);
     op_manager_->execute(std::move(op));
 
     return true;

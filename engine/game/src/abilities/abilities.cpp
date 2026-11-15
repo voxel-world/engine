@@ -2,21 +2,18 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
 
-static_assert(
-    [] {
-        for (std::size_t index = 0; index < ability_defs.size(); ++index) {
-            if (std::to_underlying(ability_defs[index].id) != index) {
-                return false;
-            }
+static_assert([] {
+    for (std::size_t index = 0; index < ability_defs.size(); ++index) {
+        if (std::to_underlying(ability_defs[index].id) != index) {
+            return false;
         }
-        return true;
-    }()
-);
+    }
+    return true;
+}());
 
 auto offer(
     ability_states& offered, ability_id id, float32 cost

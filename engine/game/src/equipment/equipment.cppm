@@ -3,8 +3,7 @@ export module vw.game:equipment;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 export namespace vw::game {
@@ -31,15 +30,21 @@ inline constexpr std::string_view arrow_prefab    = "p_arrow";
 struct equipment_component final {
     using written_by = equipment_system;
 
-    [[nodiscard]] auto get_item(hand_side hand) const -> item_kind {
+    [[nodiscard]] auto get_item(
+        hand_side hand
+    ) const -> item_kind {
         return kinds[std::to_underlying(hand)];
     }
 
-    [[nodiscard]] auto get_item_entity(hand_side hand) const -> ecs::entity {
+    [[nodiscard]] auto get_item_entity(
+        hand_side hand
+    ) const -> ecs::entity {
         return items[std::to_underlying(hand)];
     }
 
-    [[nodiscard]] auto holds(item_kind kind) const -> bool {
+    [[nodiscard]] auto holds(
+        item_kind kind
+    ) const -> bool {
         return kind != item_kind::none && (kinds[0] == kind || kinds[1] == kind);
     }
 
@@ -63,7 +68,7 @@ class equipment_system final {
 public:
     static constexpr std::string_view system_name = "equipment";
 
-    equipment_system(ecs::world& w, asset::asset_storage& assets);
+    equipment_system(ecs::world& w, ::vw::content::asset_storage& assets);
 
     auto update(float32 delta_time) -> void;
 
@@ -77,7 +82,7 @@ public:
 
 private:
     ecs::world* world_;
-    asset::asset_storage* assets_;
+    ::vw::content::asset_storage* assets_;
 };
 
 }  // namespace vw::game

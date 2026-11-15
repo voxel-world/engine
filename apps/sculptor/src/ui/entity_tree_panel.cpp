@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -23,8 +22,10 @@ constexpr float32 drop_edge = 0.25f;
 }  // namespace
 
 entity_tree_panel::entity_tree_panel(
-    engine_type& eng, app_state& st, operation_manager& op_manager,
-    asset::model_library& library
+    engine_type& eng,
+    app_state& st,
+    operation_manager& op_manager,
+    vw::content::model_library& library
 )
     : engine_(&eng)
     , state_(&st)
@@ -79,7 +80,9 @@ auto entity_tree_panel::render(
     end_panel(*state_, panel_slot::right);
 }
 
-auto entity_tree_panel::select_(const std::string& name) const -> void {
+auto entity_tree_panel::select_(
+    const std::string& name
+) const -> void {
     if (!state_->ctx.allows_node_select()) {
         return;
     }
@@ -87,7 +90,8 @@ auto entity_tree_panel::select_(const std::string& name) const -> void {
 }
 
 auto entity_tree_panel::render_entity_node(
-    const std::string& name, const std::unordered_set<ecs::entity>& preview_entities,
+    const std::string& name,
+    const std::unordered_set<ecs::entity>& preview_entities,
     bool parent_hidden
 ) -> void {
     const auto found = state_->scene.name_to_entity.find(name);
@@ -101,7 +105,7 @@ auto entity_tree_panel::render_entity_node(
     bool has_children = false;
     if (world.has<ecs::hierarchy_component>(ent)) {
         const auto& hierarchy_comp = world.get<ecs::hierarchy_component>(ent);
-        has_children = std::ranges::any_of(hierarchy_comp.children, [&](auto child) {
+        has_children               = std::ranges::any_of(hierarchy_comp.children, [&](auto child) {
             return !preview_entities.contains(child);
         });
     }
@@ -114,10 +118,10 @@ auto entity_tree_panel::render_entity_node(
     render_visibility_toggle_(name);
     ImGui::SameLine();
 
-    ImGuiTreeNodeFlags node_flags =           //
-        ImGuiTreeNodeFlags_OpenOnArrow |      //
-        ImGuiTreeNodeFlags_OpenOnDoubleClick | //
-        ImGuiTreeNodeFlags_DefaultOpen |      //
+    ImGuiTreeNodeFlags node_flags =             //
+        ImGuiTreeNodeFlags_OpenOnArrow |        //
+        ImGuiTreeNodeFlags_OpenOnDoubleClick |  //
+        ImGuiTreeNodeFlags_DefaultOpen |        //
         ImGuiTreeNodeFlags_SpanAvailWidth;
 
     if (is_selected) {
@@ -181,8 +185,7 @@ auto entity_tree_panel::render_entity_node(
 auto entity_tree_panel::render_visibility_toggle_(
     const std::string& name
 ) -> void {
-    const bool locked =
-        state_->ctx.kind() == edit_kind::model && state_->ctx.node_name() == name;
+    const bool locked = state_->ctx.kind() == edit_kind::model && state_->ctx.node_name() == name;
 
     bool shown = !state_->scene.hidden_nodes.contains(name);
 
@@ -231,7 +234,7 @@ auto entity_tree_panel::render_drag_and_drop_(
         }
     }
 
-    constexpr ImGuiDragDropFlags accept_flags =  //
+    constexpr ImGuiDragDropFlags accept_flags =    //
         ImGuiDragDropFlags_AcceptBeforeDelivery |  //
         ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
 
@@ -249,7 +252,9 @@ auto entity_tree_panel::render_drag_and_drop_(
                 case drop_place::after:
                     draw_list->AddLine(ImVec2(min.x, max.y), ImVec2(max.x, max.y), colour, 2.f);
                     break;
-                case drop_place::inside: draw_list->AddRect(min, max, colour, 0.f, 0, 2.f); break;
+                case drop_place::inside:
+                    draw_list->AddRect(min, max, colour, 0.f, 0, 2.f);
+                    break;
             }
 
             if (payload->IsDelivery()) {
@@ -276,9 +281,9 @@ auto entity_tree_panel::plan_move_(
     const auto& world = engine_->get_world();
 
     const auto parent_of = [&world](ecs::entity ent) -> ecs::entity {
-        return world.has<ecs::hierarchy_component>(ent)
-                   ? world.get<ecs::hierarchy_component>(ent).parent
-                   : ecs::invalid_entity;
+        return world.has<ecs::hierarchy_component>(ent) ?
+            world.get<ecs::hierarchy_component>(ent).parent :
+            ecs::invalid_entity;
     };
 
     for (auto ent = target_it->second; ent.is_valid(); ent = parent_of(ent)) {
@@ -305,7 +310,7 @@ auto entity_tree_panel::plan_move_(
 
     std::size_t index_among_other_children = siblings.size();
     if (place != drop_place::inside) {
-        const auto at = std::ranges::find(siblings, target_it->second);
+        const auto at              = std::ranges::find(siblings, target_it->second);
         index_among_other_children = static_cast<std::size_t>(std::distance(siblings.begin(), at)) +
             (place == drop_place::after ? 1 : 0);
     }

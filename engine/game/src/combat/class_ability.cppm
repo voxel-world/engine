@@ -3,7 +3,6 @@ export module vw.game:combat.class_ability;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :effects;
 import :abilities;

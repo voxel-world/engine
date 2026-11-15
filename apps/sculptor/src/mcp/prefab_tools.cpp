@@ -3,8 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -54,8 +53,9 @@ constexpr std::string_view save_as_schema = R"({
     "additionalProperties": false
 })";
 
-[[nodiscard]] auto flag(const json::value& arguments, std::string_view name)
-    -> std::expected<bool, std::string> {
+[[nodiscard]] auto flag(
+    const json::value& arguments, std::string_view name
+) -> std::expected<bool, std::string> {
     const json::cursor field = json::cursor{arguments, "arguments"}[name];
     if (!field.exists()) {
         return false;
@@ -65,15 +65,18 @@ constexpr std::string_view save_as_schema = R"({
     });
 }
 
-[[nodiscard]] auto text(const json::value& arguments, std::string_view name)
-    -> std::expected<std::string, std::string> {
+[[nodiscard]] auto text(
+    const json::value& arguments, std::string_view name
+) -> std::expected<std::string, std::string> {
     return json::cursor{arguments, "arguments"}[name]
         .string()
         .transform([](std::string_view value) { return std::string{value}; })
         .transform_error([](const json::access_error& error) { return json::describe(error); });
 }
 
-[[nodiscard]] auto joined(const std::vector<std::string>& names) -> std::string {
+[[nodiscard]] auto joined(
+    const std::vector<std::string>& names
+) -> std::string {
     std::string list;
     for (const std::string& name : names) {
         if (!list.empty()) {
@@ -84,7 +87,9 @@ constexpr std::string_view save_as_schema = R"({
     return list;
 }
 
-[[nodiscard]] auto unsaved_summary(const app_state& state) -> std::string {
+[[nodiscard]] auto unsaved_summary(
+    const app_state& state
+) -> std::string {
     std::vector<std::string> parts;
 
     if (state.file.has_unsaved_changes) {
@@ -108,25 +113,32 @@ constexpr std::string_view save_as_schema = R"({
     return joined(parts);
 }
 
-[[nodiscard]] auto refuse_unsaved(const app_state& state, bool discard)
-    -> std::optional<tool_outcome> {
+[[nodiscard]] auto refuse_unsaved(
+    const app_state& state, bool discard
+) -> std::optional<tool_outcome> {
     if (discard || !state.has_unsaved_changes()) {
         return std::nullopt;
     }
-    return tool_failure(std::format(
-        "there are unsaved changes in {}; save them first or pass discard_unsaved: true",
-        unsaved_summary(state)
-    ));
+    return tool_failure(
+        std::format(
+            "there are unsaved changes in {}; save them first or pass discard_unsaved: true",
+            unsaved_summary(state)
+        )
+    );
 }
 
-[[nodiscard]] auto describe(prefab_error error, std::string_view name) -> std::string {
+[[nodiscard]] auto describe(
+    prefab_error error, std::string_view name
+) -> std::string {
     switch (error) {
         case prefab_error::invalid_name:
             return std::format(
                 "'{}' cannot name a prefab: use a plain file name without path separators", name
             );
         case prefab_error::already_exists:
-            return std::format("the prefab '{}' already exists; pass overwrite: true to replace it", name);
+            return std::format(
+                "the prefab '{}' already exists; pass overwrite: true to replace it", name
+            );
         case prefab_error::not_found:
             return std::format(
                 "there is no prefab '{}'; the prefabs are: {}", name, joined(list_prefabs())
@@ -139,7 +151,9 @@ constexpr std::string_view save_as_schema = R"({
     return "unknown prefab error";
 }
 
-[[nodiscard]] auto prefab_summary(const editor_bindings& bindings) -> json::value {
+[[nodiscard]] auto prefab_summary(
+    const editor_bindings& bindings
+) -> json::value {
     const app_state& state = *bindings.state;
 
     return json::object{
@@ -150,7 +164,9 @@ constexpr std::string_view save_as_schema = R"({
     };
 }
 
-[[nodiscard]] auto describe_prefab(const editor_bindings& bindings) -> tool_outcome {
+[[nodiscard]] auto describe_prefab(
+    const editor_bindings& bindings
+) -> tool_outcome {
     const app_state& state = *bindings.state;
 
     if (state.file.filename.empty()) {
@@ -171,19 +187,19 @@ constexpr std::string_view save_as_schema = R"({
 
     auto& world = bindings.engine->get_world();
 
-    asset::vox_writer_plain writer;
+    vw::content::vox_writer_plain writer;
     const ecs::vox_serializer serializer{
         world, writer, root->second, {.entity_names = state.scene.entity_to_name}
     };
-    const asset::vox_prefab_data data = serializer.extract();
+    const vw::content::vox_prefab_data data = serializer.extract();
 
     json::array machines;
-    for (const asset::asset_ref& machine : data.fsm_refs) {
+    for (const vw::content::asset_ref& machine : data.fsm_refs) {
         machines.emplace_back(machine.str());
     }
 
     json::array nodes;
-    for (const asset::vox_entity_data& node : data.entities) {
+    for (const vw::content::vox_entity_data& node : data.entities) {
         nodes.push_back(describe_node(bindings, node.name));
     }
 
@@ -196,33 +212,42 @@ constexpr std::string_view save_as_schema = R"({
 
 }  // namespace
 
-auto append_prefab_tools(std::vector<tool>& tools, const editor_bindings& bindings) -> void {
-    tools.push_back(tool{
-        .name = "prefab_get",
-        .description =
-            "Read the open prefab: its rig, its state machines and every node with its parent, "
-            "position, rotation in degrees, scale, volume (file, size in voxels, pivot) and the "
-            "other components, in the same shape node_set_components takes them.",
-        .input_schema = no_arguments,
-        .run =
-            [bindings](const json::value&) -> tool_outcome { return describe_prefab(bindings); },
-    });
+auto append_prefab_tools(
+    std::vector<tool>& tools, const editor_bindings& bindings
+) -> void {
+    tools.push_back(
+        tool{
+            .name = "prefab_get",
+            .description =
+                "Read the open prefab: its rig, its state machines and every node with its parent, "
+                "position, rotation in degrees, scale, volume (file, size in voxels, pivot) and "
+                "the "
+                "other components, in the same shape node_set_components takes them.",
+            .input_schema = no_arguments,
+            .run          = [bindings](const json::value&) -> tool_outcome {
+                return describe_prefab(bindings);
+            },
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "prefab_new",
-        .description =
-            "Create an empty prefab file and open it in place of what is open now. The new "
-            "prefab has no nodes; the first node created becomes its root. Clears the undo "
-            "history.",
-        .input_schema = new_prefab_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "prefab_new",
+            .description =
+                "Create an empty prefab file and open it in place of what is open now. The new "
+                "prefab has no nodes; the first node created becomes its root. Clears the undo "
+                "history.",
+            .input_schema = new_prefab_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 const auto name      = text(arguments, "name");
                 const auto overwrite = flag(arguments, "overwrite");
                 const auto discard   = flag(arguments, "discard_unsaved");
                 if (!name || !overwrite || !discard) {
-                    return tool_failure(!name ? name.error() : !overwrite ? overwrite.error() : discard.error());
+                    return tool_failure(
+                        !name          ? name.error() :
+                            !overwrite ? overwrite.error() :
+                                         discard.error()
+                    );
                 }
                 if (auto refused = refuse_unsaved(*bindings.state, *discard)) {
                     return *refused;
@@ -233,19 +258,18 @@ auto append_prefab_tools(std::vector<tool>& tools, const editor_bindings& bindin
                     return tool_failure(describe(created.error(), *name));
                 }
                 return tool_success(prefab_summary(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "prefab_open",
-        .description =
-            "Open a prefab from the prefabs folder in place of what is open now. Volumes are "
-            "read from disk again, open clips are closed, the undo history is cleared.",
-        .input_schema = open_prefab_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "prefab_open",
+            .description =
+                "Open a prefab from the prefabs folder in place of what is open now. Volumes are "
+                "read from disk again, open clips are closed, the undo history is cleared.",
+            .input_schema = open_prefab_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 const auto name    = text(arguments, "name");
                 const auto discard = flag(arguments, "discard_unsaved");
                 if (!name || !discard) {
@@ -260,44 +284,46 @@ auto append_prefab_tools(std::vector<tool>& tools, const editor_bindings& bindin
                     return tool_failure(describe(opened.error(), *name));
                 }
                 return tool_success(prefab_summary(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "prefab_save",
-        .description =
-            "Write the open prefab and every volume changed since the last save. Clips and "
-            "state machines are saved by their own tools.",
-        .input_schema = no_arguments,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value&) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "prefab_save",
+            .description =
+                "Write the open prefab and every volume changed since the last save. Clips and "
+                "state machines are saved by their own tools.",
+            .input_schema = no_arguments,
+            .run          = when_idle(bindings, [bindings](const json::value&) -> tool_outcome {
                 if (bindings.state->file.filename.empty()) {
                     return tool_failure("no prefab is open; use prefab_open or prefab_new");
                 }
                 if (bindings.state->scene.root_name.empty()) {
-                    return tool_failure("the prefab has no nodes yet; create its root node before saving");
+                    return tool_failure(
+                        "the prefab has no nodes yet; create its root node before saving"
+                    );
                 }
                 if (!bindings.files->save()) {
-                    return tool_failure(std::format(
-                        "the prefab '{}' could not be written", bindings.state->file.filename
-                    ));
+                    return tool_failure(
+                        std::format(
+                            "the prefab '{}' could not be written", bindings.state->file.filename
+                        )
+                    );
                 }
                 return tool_success(prefab_summary(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "prefab_save_as",
-        .description =
-            "Save the open prefab under another name and keep editing the copy. The volumes of "
-            "the prefab are copied into the folder of the new prefab. Clears the undo history.",
-        .input_schema = save_as_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "prefab_save_as",
+            .description =
+                "Save the open prefab under another name and keep editing the copy. The volumes of "
+                "the prefab are copied into the folder of the new prefab. Clears the undo history.",
+            .input_schema = save_as_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 const auto name      = text(arguments, "name");
                 const auto overwrite = flag(arguments, "overwrite");
                 if (!name || !overwrite) {
@@ -313,26 +339,26 @@ auto append_prefab_tools(std::vector<tool>& tools, const editor_bindings& bindin
                 }
 
                 std::error_code ec;
-                if (!*overwrite && std::filesystem::exists(app_state::prefab_dir() / *filename, ec)) {
+                if (!*overwrite &&
+                    std::filesystem::exists(app_state::prefab_dir() / *filename, ec)) {
                     return tool_failure(describe(prefab_error::already_exists, *filename));
                 }
                 if (!bindings.files->save_as(*filename)) {
                     return tool_failure(describe(prefab_error::write_failed, *filename));
                 }
                 return tool_success(prefab_summary(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "prefab_close",
-        .description =
-            "Close the open prefab without saving and leave the editor empty. Open clips are "
-            "closed too, the undo history is cleared.",
-        .input_schema = close_prefab_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "prefab_close",
+            .description =
+                "Close the open prefab without saving and leave the editor empty. Open clips are "
+                "closed too, the undo history is cleared.",
+            .input_schema = close_prefab_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 const auto discard = flag(arguments, "discard_unsaved");
                 if (!discard) {
                     return tool_failure(discard.error());
@@ -346,9 +372,9 @@ auto append_prefab_tools(std::vector<tool>& tools, const editor_bindings& bindin
 
                 bindings.files->close();
                 return tool_success(prefab_summary(bindings));
-            }
-        ),
-    });
+            }),
+        }
+    );
 }
 
 }  // namespace vw::sculptor::mcp

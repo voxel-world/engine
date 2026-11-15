@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -229,9 +228,8 @@ auto socket_panel::render_add_socket_modal_() -> void {
             if (new_socket_name_.empty()) {
                 add_socket_error_ = "Name cannot be empty.";
             } else {
-                auto ent = state_->scene.name_to_entity[state_->scene.selected_name];
-                const auto& sc =
-                    engine_->get_world().get<ecs::socket_component>(ent);
+                auto ent       = state_->scene.name_to_entity[state_->scene.selected_name];
+                const auto& sc = engine_->get_world().get<ecs::socket_component>(ent);
                 if (sc.find(new_socket_name_) != nullptr) {
                     add_socket_error_ = "A socket with this name already exists.";
                 } else {
@@ -263,7 +261,7 @@ auto socket_panel::render_preview_file_list_() -> void {
 
         vox_filenames_.clear();
 
-        namespace fs = std::filesystem;
+        namespace fs              = std::filesystem;
         const fs::path prefab_dir = app_state::prefab_dir();
         if (fs::exists(prefab_dir)) {
             for (const auto& entry : fs::directory_iterator(prefab_dir)) {

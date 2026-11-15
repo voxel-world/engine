@@ -3,9 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -47,7 +46,7 @@ auto add_animation_target_operation::execute() -> void {
 
     world.modify(ent).with<ecs::animation_target_component>();
     auto& target_mod = world.edit<ecs::animation_target_component>(ent);
-    target_mod.name = params_.target_name;
+    target_mod.name  = params_.target_name;
     if (world.has<ecs::transform_component>(ent)) {
         target_mod.rest = world.get<ecs::transform_component>(ent);
     }

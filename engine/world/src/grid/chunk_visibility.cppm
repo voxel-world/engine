@@ -3,8 +3,8 @@ export module vw.world:grid.visibility;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :light;
 
 export namespace vw::ecs {
@@ -13,12 +13,14 @@ class world;
 
 // см. docs/architecture/world.md#мировая-сетка
 struct cell_lookup {
-    const asset::cell_links* links = nullptr;
-    bool placed                    = false;
+    const ::vw::content::cell_links* links = nullptr;
+    bool placed                            = false;
 
     cell_lookup() = default;
 
-    cell_lookup(const asset::cell_links* placed_links)
+    cell_lookup(
+        const ::vw::content::cell_links* placed_links
+    )
         : links{placed_links}, placed{placed_links != nullptr} {}
 
     [[nodiscard]] static auto placed_without_links() -> cell_lookup {
@@ -42,17 +44,25 @@ struct chunk_walk_scratch {
 
 template <typename LinksAt, typename IsSky, typename StartsIn, typename Visit>
 auto walk_visible_chunks(
-    chunk_walk_scratch& scratch, vec3i origin, vec3i lo, vec3i hi, LinksAt&& links_at,
-    IsSky&& is_sky, StartsIn&& starts_in, Visit&& visit
+    chunk_walk_scratch& scratch,
+    vec3i origin,
+    vec3i lo,
+    vec3i hi,
+    LinksAt&& links_at,
+    IsSky&& is_sky,
+    StartsIn&& starts_in,
+    Visit&& visit
 ) -> void {
-    static const asset::chunk_pocket open_pocket = asset::chunk_pocket::wide_open();
+    static const ::vw::content::chunk_pocket open_pocket = ::vw::content::chunk_pocket::wide_open();
 
     constexpr uint64 seen_bit = uint64{1} << 63;
 
-    const vec3i span_lo{std::min(lo.x, origin.x), std::min(lo.y, origin.y),
-                        std::min(lo.z, origin.z)};
-    const vec3i span_hi{std::max(hi.x, origin.x), std::max(hi.y, origin.y),
-                        std::max(hi.z, origin.z)};
+    const vec3i span_lo{
+        std::min(lo.x, origin.x), std::min(lo.y, origin.y), std::min(lo.z, origin.z)
+    };
+    const vec3i span_hi{
+        std::max(hi.x, origin.x), std::max(hi.y, origin.y), std::max(hi.z, origin.z)
+    };
 
     const auto width  = static_cast<std::size_t>(span_hi.x - span_lo.x + 1);
     const auto height = static_cast<std::size_t>(span_hi.y - span_lo.y + 1);
@@ -70,8 +80,8 @@ auto walk_visible_chunks(
     const auto slot_of = [&](vec3i cell) -> std::size_t {
         return ((static_cast<std::size_t>(cell.y - span_lo.y) * depth) +
                 static_cast<std::size_t>(cell.z - span_lo.z)) *
-                   width +
-               static_cast<std::size_t>(cell.x - span_lo.x);
+            width +
+            static_cast<std::size_t>(cell.x - span_lo.x);
     };
 
     const auto lookup_at = [&](vec3i cell) -> const cell_lookup& {
@@ -83,7 +93,8 @@ auto walk_visible_chunks(
         return scratch.cells[slot];
     };
 
-    const auto pockets_of = [&](const cell_lookup& cell) -> std::span<const asset::chunk_pocket> {
+    const auto pockets_of =
+        [&](const cell_lookup& cell) -> std::span<const ::vw::content::chunk_pocket> {
         if (cell.links == nullptr) {
             return {&open_pocket, 1};
         }
@@ -132,8 +143,8 @@ auto walk_visible_chunks(
             }
 
             const vec3i next = coord + spatial::cube::normal_offset(face);
-            if (next.x < lo.x || next.y < lo.y || next.z < lo.z || next.x > hi.x ||
-                next.y > hi.y || next.z > hi.z) {
+            if (next.x < lo.x || next.y < lo.y || next.z < lo.z || next.x > hi.x || next.y > hi.y ||
+                next.z > hi.z) {
                 continue;
             }
 
@@ -165,12 +176,19 @@ auto walk_visible_chunks(
 }
 
 template <typename LinksAt, typename Visit>
-auto walk_visible_chunks(vec3i origin, int32 radius, LinksAt&& links_at, Visit&& visit) -> void {
+auto walk_visible_chunks(
+    vec3i origin, int32 radius, LinksAt&& links_at, Visit&& visit
+) -> void {
     const vec3i extent{radius, radius, radius};
     chunk_walk_scratch scratch;
     walk_visible_chunks(
-        scratch, origin, origin - extent, origin + extent, std::forward<LinksAt>(links_at),
-        [](vec3i) { return true; }, [](const asset::chunk_pocket&) { return true; },
+        scratch,
+        origin,
+        origin - extent,
+        origin + extent,
+        std::forward<LinksAt>(links_at),
+        [](vec3i) { return true; },
+        [](const ::vw::content::chunk_pocket&) { return true; },
         std::forward<Visit>(visit)
     );
 }

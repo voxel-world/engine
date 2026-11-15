@@ -3,9 +3,8 @@ export module vw.sculptor:tools;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 import :state;
 import :operations;
@@ -170,9 +169,8 @@ private:
 
 namespace vw::sculptor {
 
-auto closest_on_axis(
-    const vec3f& origin, const vec3f& axis, const spatial::ray& r, float32& t_out
-) -> bool;
+auto closest_on_axis(const vec3f& origin, const vec3f& axis, const spatial::ray& r, float32& t_out)
+    -> bool;
 
 auto distance_to_ray(const vec3f& point, const spatial::ray& r) -> float32;
 
@@ -193,7 +191,9 @@ public:
     using engine_type = gfx::engine;
 
     gizmo(
-        engine_type& eng, app_state& st, operation_manager& op_manager,
+        engine_type& eng,
+        app_state& st,
+        operation_manager& op_manager,
         gizmo_target target = gizmo_target::node,
         gizmo_commit commit = gizmo_commit::history
     );
@@ -228,9 +228,8 @@ private:
     [[nodiscard]] auto plane_faces_camera_(const frame& fr, gizmo_handle plane) const -> bool;
     [[nodiscard]] auto snap_enabled_() const -> bool;
 
-    [[nodiscard]] auto translation_delta_(
-        const frame& fr, std::optional<float32> snap_step
-    ) const -> std::optional<vec3f>;
+    [[nodiscard]] auto translation_delta_(const frame& fr, std::optional<float32> snap_step) const
+        -> std::optional<vec3f>;
 
     auto apply_translate_(ecs::entity ent, const frame& fr) -> void;
     auto apply_pivot_(ecs::entity ent, const frame& fr) -> void;
@@ -320,7 +319,7 @@ private:
     struct face_grip {
         vec3f center;
         vec3f outward;
-        float32 half             = 0.0F;
+        float32 half            = 0.0F;
         float32 world_per_voxel = 1.0F;
     };
 

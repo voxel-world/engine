@@ -3,7 +3,7 @@ export module vw.gfx:render.vulkan_context;
 import std;
 
 import vw.core;
-import vw.platform;
+import vw.gfx.window;
 import vulkan;
 
 namespace vw::gfx {

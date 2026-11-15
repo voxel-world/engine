@@ -3,17 +3,17 @@
 import std;
 
 import vw.core;
-import vw.asset;
+import vw.world.content;
 import vw.gfx;
 
 using namespace vw;
 
 namespace {
 
-constexpr int32 side = asset::chunk_occupancy::side;
+constexpr int32 side = vw::content::chunk_occupancy::side;
 
-auto scattered() -> asset::chunk_occupancy {
-    asset::chunk_occupancy solid;
+auto scattered() -> vw::content::chunk_occupancy {
+    vw::content::chunk_occupancy solid;
 
     std::mt19937 rng{11};
     std::uniform_int_distribution<int32> place{0, side - 1};
@@ -28,7 +28,9 @@ auto scattered() -> asset::chunk_occupancy {
     return solid;
 }
 
-auto any_in(const asset::chunk_occupancy& solid, vec3i cell, int32 level) -> bool {
+auto any_in(
+    const vw::content::chunk_occupancy& solid, vec3i cell, int32 level
+) -> bool {
     const int32 span = 1 << level;
     for (int32 z = 0; z < span; ++z) {
         for (int32 y = 0; y < span; ++y) {
@@ -44,12 +46,14 @@ auto any_in(const asset::chunk_occupancy& solid, vec3i cell, int32 level) -> boo
 
 }  // namespace
 
-TEST_CASE("every brick bit says whether its cell holds anything solid", "[occupancy]") {
-    const auto solid = std::make_unique<asset::chunk_occupancy>(scattered());
+TEST_CASE(
+    "every brick bit says whether its cell holds anything solid", "[occupancy]"
+) {
+    const auto solid = std::make_unique<vw::content::chunk_occupancy>(scattered());
 
     for (int32 level = 0; level < gfx::occupancy_clipmap_layout::level_count; ++level) {
-        std::vector<uint8> bricks(asset::occupancy_brick_count(level));
-        asset::pack_occupancy_bricks(*solid, level, bricks);
+        std::vector<uint8> bricks(vw::content::occupancy_brick_count(level));
+        vw::content::pack_occupancy_bricks(*solid, level, bricks);
 
         const int32 cells  = side >> level;
         const int32 across = cells / 2;

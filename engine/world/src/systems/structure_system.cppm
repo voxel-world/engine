@@ -3,8 +3,8 @@ export module vw.world:systems.structure;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :components;
 
 export namespace vw::ecs {
@@ -17,7 +17,9 @@ public:
 
     explicit structure_system(world& w);
 
-    auto update(float32) -> void {}
+    auto update(
+        float32
+    ) -> void {}
 
     class modifier {
     public:

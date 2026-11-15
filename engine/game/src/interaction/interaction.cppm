@@ -3,9 +3,8 @@ export module vw.game:interaction;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import :input.mapper;
+import :commands;
 
 export namespace vw::game {
 
@@ -18,10 +17,10 @@ struct interactable_component final {
 };
 
 struct interaction_tuning final {
-    float32 reach      = 40.0f;
-    float32 aim_slack  = 2.0f;
+    float32 reach            = 40.0f;
+    float32 aim_slack        = 2.0f;
     float32 aim_cone_degrees = 9.0f;
-    float32 eye_height = 30.0f;
+    float32 eye_height       = 30.0f;
 };
 
 struct interaction_use final {
@@ -39,7 +38,7 @@ public:
 
     auto offer(ecs::entity target, float32 reach = 0.0f) -> void;
 
-    [[nodiscard]] auto focus_of(ecs::entity actor, const input_frame& frame) const -> ecs::entity;
+    [[nodiscard]] auto focus_of(ecs::entity actor, const command_frame& frame) const -> ecs::entity;
 
     [[nodiscard]] auto tuning() -> interaction_tuning& {
         return tuning_;

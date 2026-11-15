@@ -2,15 +2,18 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 namespace vw::game {
 
 auto install_systems(
-    ecs::world& world, asset::asset_storage& assets, item_catalog items, vfx_catalog effects, loot_catalog loot,
-    class_catalog classes, character_rules character
+    ecs::world& world,
+    ::vw::content::asset_storage& assets,
+    item_catalog items,
+    loot_catalog loot,
+    class_catalog classes,
+    character_rules character
 ) -> void {
     world.add_resource<game_layers>(game_layers::from(world.resource<ecs::layer_table>()));
     world.add_resource<item_catalog>(std::move(items));
@@ -49,7 +52,6 @@ auto install_systems(
     world.add_system<combat_system>(ecs::tick_stage::react);
     world.add_system<impact_system>(ecs::tick_stage::react);
     world.add_system<resource_system>(ecs::tick_stage::react);
-    world.add_system<vfx_system>(ecs::tick_stage::react, std::move(effects));
 
     auto& brains = world.system<brain_system>();
     brains.add_tactic(brain_behavior::melee, std::make_unique<melee_tactic>());
@@ -63,10 +65,13 @@ auto install_systems(
 }
 
 auto load_content(
-    asset::asset_storage& assets, const item_catalog& items
+    ::vw::content::asset_storage& assets, const item_catalog& items
 ) -> void {
     std::vector<std::string_view> named{
-        humanoid_prefab, skeleton_recipe.body, skeleton_archer_recipe.body, arrow_prefab,
+        humanoid_prefab,
+        skeleton_recipe.body,
+        skeleton_archer_recipe.body,
+        arrow_prefab,
         ground_item_tuning{}.fallback_prefab,
     };
     for (const item_kind held : {item_kind::sword, item_kind::shield, item_kind::bow}) {
@@ -74,16 +79,13 @@ auto load_content(
     }
     for (const item_template& kind : items.kinds()) {
         named.insert(named.end(), kind.looks.prefabs.begin(), kind.looks.prefabs.end());
-        for (const showcase_part& part : kind.looks.showcase.parts) {
-            named.push_back(part.prefab);
-        }
     }
     std::ranges::sort(named);
     const auto repeated = std::ranges::unique(named);
     named.erase(repeated.begin(), repeated.end());
     for (const std::string_view name : named) {
         if (!name.empty() && assets.get_prefab(name) == nullptr) {
-            assets.load_prefab(name, asset::asset_ref{std::format("prefabs/{}.vox", name)});
+            assets.load_prefab(name, ::vw::content::asset_ref{std::format("prefabs/{}.vox", name)});
         }
     }
 }

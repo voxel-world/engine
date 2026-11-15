@@ -44,18 +44,24 @@ constexpr std::array flag_fields = {
     terrain_flag_field{"plants", &P::plants},
 };
 
-auto failure(const json::cursor& at, std::string_view message) -> std::unexpected<std::string> {
+auto failure(
+    const json::cursor& at, std::string_view message
+) -> std::unexpected<std::string> {
     return std::unexpected{std::format("{}: {}", at.path(), message)};
 }
 
-auto plain_number(float32 value) -> json::value {
-    float64 shortest = 0.0;
+auto plain_number(
+    float32 value
+) -> json::value {
+    float64 shortest       = 0.0;
     const std::string text = std::format("{}", value);
     std::from_chars(text.data(), text.data() + text.size(), shortest);
     return json::value{shortest};
 }
 
-auto parse_world(const json::cursor& world, terrain_params& out) -> std::expected<void, std::string> {
+auto parse_world(
+    const json::cursor& world, terrain_params& out
+) -> std::expected<void, std::string> {
     const auto fields = world.fields();
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
@@ -95,8 +101,9 @@ auto parse_world(const json::cursor& world, terrain_params& out) -> std::expecte
     return {};
 }
 
-auto read_value(const json::cursor& item, float32& out, const voxel_registry&)
-    -> std::expected<void, std::string> {
+auto read_value(
+    const json::cursor& item, float32& out, const voxel_registry&
+) -> std::expected<void, std::string> {
     const auto value = item.number();
     if (!value) {
         return std::unexpected{json::describe(value.error())};
@@ -105,8 +112,9 @@ auto read_value(const json::cursor& item, float32& out, const voxel_registry&)
     return {};
 }
 
-auto read_value(const json::cursor& item, int32& out, const voxel_registry&)
-    -> std::expected<void, std::string> {
+auto read_value(
+    const json::cursor& item, int32& out, const voxel_registry&
+) -> std::expected<void, std::string> {
     const auto value = item.number();
     if (!value) {
         return std::unexpected{json::describe(value.error())};
@@ -115,18 +123,23 @@ auto read_value(const json::cursor& item, int32& out, const voxel_registry&)
     return {};
 }
 
-auto row_named(std::string_view name) -> const voxel_group* {
+auto row_named(
+    std::string_view name
+) -> const voxel_group* {
     const auto found = std::ranges::find(voxels::groups, name, &voxel_group::name);
     return found == voxels::groups.end() ? nullptr : &*found;
 }
 
-auto row_name(const voxel_span& row) -> std::string_view {
+auto row_name(
+    const voxel_span& row
+) -> std::string_view {
     const auto found = std::ranges::find(voxels::groups, row.first, &voxel_group::first);
     return found == voxels::groups.end() ? std::string_view{"?"} : found->name;
 }
 
-auto read_value(const json::cursor& item, tone_ramp& out, const voxel_registry& voxels)
-    -> std::expected<void, std::string> {
+auto read_value(
+    const json::cursor& item, tone_ramp& out, const voxel_registry& voxels
+) -> std::expected<void, std::string> {
     const auto fields = item.fields();
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
@@ -144,7 +157,9 @@ auto read_value(const json::cursor& item, tone_ramp& out, const voxel_registry& 
                 for (const auto& group : voxels::groups) {
                     known += std::format("{}{}", known.empty() ? "" : ", ", group.name);
                 }
-                return failure(value, std::format("no palette row named '{}', known: {}", *name, known));
+                return failure(
+                    value, std::format("no palette row named '{}', known: {}", *name, known)
+                );
             }
             out.row = voxel_span{row->first.value, row->count};
             continue;
@@ -161,21 +176,24 @@ auto read_value(const json::cursor& item, tone_ramp& out, const voxel_registry& 
                 for (const material_type& row : default_material_table().named()) {
                     known += std::format("{}{}", known.empty() ? "" : ", ", row.name);
                 }
-                return failure(value, std::format("no material named '{}', known: {}", *name, known));
+                return failure(
+                    value, std::format("no material named '{}', known: {}", *name, known)
+                );
             }
             out.made_of = *found;
             continue;
         }
 
-        float32* number = key == "from"             ? &out.from
-                        : key == "to"               ? &out.to
-                        : key == "spot_frequency" ? &out.spot_frequency
-                        : key == "spot_contrast"  ? &out.spot_contrast
-                                                  : nullptr;
+        float32* number = key == "from" ? &out.from :
+            key == "to"                 ? &out.to :
+            key == "spot_frequency"     ? &out.spot_frequency :
+            key == "spot_contrast"      ? &out.spot_contrast :
+                                          nullptr;
         if (number == nullptr) {
             return failure(
                 value,
-                "unknown ramp setting, expected row, material, from, to, spot_frequency or spot_contrast"
+                "unknown ramp setting, expected row, material, from, to, spot_frequency or "
+                "spot_contrast"
             );
         }
         const auto read = read_value(value, *number, voxels);
@@ -186,8 +204,9 @@ auto read_value(const json::cursor& item, tone_ramp& out, const voxel_registry& 
     return {};
 }
 
-auto parse_biome(const json::cursor& entry, terrain_biome& biome, const voxel_registry& voxels)
-    -> std::expected<void, std::string> {
+auto parse_biome(
+    const json::cursor& entry, terrain_biome& biome, const voxel_registry& voxels
+) -> std::expected<void, std::string> {
     const auto fields = entry.fields();
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
@@ -238,19 +257,27 @@ auto parse_biomes(
     return {};
 }
 
-auto write_value(float32 value, const voxel_registry&) -> json::value {
+auto write_value(
+    float32 value, const voxel_registry&
+) -> json::value {
     return plain_number(value);
 }
 
-auto write_value(int32 value, const voxel_registry&) -> json::value {
+auto write_value(
+    int32 value, const voxel_registry&
+) -> json::value {
     return json::value{value};
 }
 
-auto write_value(const tone_ramp& ramp, const voxel_registry&) -> json::value {
+auto write_value(
+    const tone_ramp& ramp, const voxel_registry&
+) -> json::value {
     json::object out;
     out.set("row", json::value{std::string{row_name(ramp.row)}});
     if (ramp.made_of != materials::inert) {
-        out.set("material", json::value{std::string{default_material_table().get(ramp.made_of).name}});
+        out.set(
+            "material", json::value{std::string{default_material_table().get(ramp.made_of).name}}
+        );
     }
     out.set("from", plain_number(ramp.from));
     out.set("to", plain_number(ramp.to));
@@ -259,9 +286,12 @@ auto write_value(const tone_ramp& ramp, const voxel_registry&) -> json::value {
     return json::value{std::move(out)};
 }
 
-auto dump_biome(const terrain_biome& biome, const voxel_registry& voxels) -> std::optional<json::value> {
+auto dump_biome(
+    const terrain_biome& biome, const voxel_registry& voxels
+) -> std::optional<json::value> {
     const terrain_biome stock = std::visit(
-        [](const auto& tuned) -> terrain_biome { return std::remove_cvref_t<decltype(tuned)>{}; }, biome
+        [](const auto& tuned) -> terrain_biome { return std::remove_cvref_t<decltype(tuned)>{}; },
+        biome
     );
 
     std::vector<std::string> stock_values;
@@ -293,7 +323,9 @@ auto terrain_number_count() -> std::size_t {
     return number_fields.size();
 }
 
-auto terrain_number(terrain_params& params, std::size_t index) -> terrain_number_slot {
+auto terrain_number(
+    terrain_params& params, std::size_t index
+) -> terrain_number_slot {
     const auto& field = number_fields[index];
     return {
         .key   = field.key,
@@ -310,11 +342,15 @@ auto terrain_flag_count() -> std::size_t {
     return flag_fields.size();
 }
 
-auto terrain_flag_key(std::size_t index) -> std::string_view {
+auto terrain_flag_key(
+    std::size_t index
+) -> std::string_view {
     return flag_fields[index].key;
 }
 
-auto terrain_flag(terrain_params& params, std::size_t index) -> bool& {
+auto terrain_flag(
+    terrain_params& params, std::size_t index
+) -> bool& {
     return params.*(flag_fields[index].member);
 }
 
@@ -365,9 +401,9 @@ auto load_terrain_settings(
     auto params = parse_terrain_settings(*text, voxels, std::move(base));
     if (!params) {
         const auto path = file.generic_u8string();
-        return std::unexpected{std::format(
-            "{}: {}", std::string{path.begin(), path.end()}, params.error()
-        )};
+        return std::unexpected{
+            std::format("{}: {}", std::string{path.begin(), path.end()}, params.error())
+        };
     }
     return params;
 }
@@ -410,9 +446,8 @@ auto dump_terrain_settings(
 auto save_terrain_settings(
     const std::filesystem::path& file, const terrain_params& params, const voxel_registry& voxels
 ) -> std::expected<void, std::string> {
-    const auto saved = fs::write_text(
-        file, dump_terrain_settings(params, voxels) + '\n', fs::write_mode::replace
-    );
+    const auto saved =
+        fs::write_text(file, dump_terrain_settings(params, voxels) + '\n', fs::write_mode::replace);
     if (!saved) {
         return std::unexpected{fs::describe(saved.error())};
     }

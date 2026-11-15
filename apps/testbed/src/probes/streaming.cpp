@@ -2,7 +2,6 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 import vw.gfx;
 

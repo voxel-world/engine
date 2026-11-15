@@ -1,7 +1,7 @@
 export module vw.game;
 
 export import :layers;
-export import :input;
+export import :commands;
 export import :control;
 export import :effects;
 export import :humanoid;
@@ -26,23 +26,21 @@ export import :spawn.surface_placement;
 export import :spawn.fighter;
 export import :brain;
 export import :classes;
-export import :vfx;
-export import :hud.showcase;
-export import :hud;
-export import :camera;
-export import :player;
-export import :debug;
 
-import vw.asset;
+import vw.world.content;
 import vw.world;
 
 export namespace vw::game {
 
 auto install_systems(
-    ecs::world& world, asset::asset_storage& assets, item_catalog items = {}, vfx_catalog effects = {},
-    loot_catalog loot = {}, class_catalog classes = {}, character_rules character = {}
+    ecs::world& world,
+    ::vw::content::asset_storage& assets,
+    item_catalog items        = {},
+    loot_catalog loot         = {},
+    class_catalog classes     = {},
+    character_rules character = {}
 ) -> void;
 
-auto load_content(asset::asset_storage& assets, const item_catalog& items) -> void;
+auto load_content(::vw::content::asset_storage& assets, const item_catalog& items) -> void;
 
 }  // namespace vw::game

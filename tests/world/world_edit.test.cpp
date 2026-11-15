@@ -2,9 +2,7 @@
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
-import vw.physics;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -28,8 +26,9 @@ struct transaction_world {
     auto add_chunk(
         vec3i coord
     ) -> void {
-        auto model =
-            asset::create_model_resource(w.resource<asset::model_registry>(), {64, 64, 64});
+        auto model = vw::content::create_model_resource(
+            w.resource<vw::content::model_registry>(), {64, 64, 64}
+        );
         {
             auto writer = model.edit();
             for (int32 z = 0; z < chunk::size; ++z) {
@@ -38,7 +37,9 @@ struct transaction_world {
                 }
             }
         }
-        static_cast<void>(grid.place_chunk(coord, std::make_shared<asset::chunk_volume>(model)));
+        static_cast<void>(
+            grid.place_chunk(coord, std::make_shared<vw::content::chunk_volume>(model))
+        );
         grid.register_column({coord.x, coord.z}, {coord.y});
     }
 
@@ -427,10 +428,11 @@ TEST_CASE(
     owner_edit->abort();
     {
         auto transient = std::make_unique<world_grid>(stand.w, 8);
-        auto source =
-            asset::create_model_resource(stand.w.resource<asset::model_registry>(), {64, 64, 64});
+        auto source    = vw::content::create_model_resource(
+            stand.w.resource<vw::content::model_registry>(), {64, 64, 64}
+        );
         static_cast<void>(
-            transient->place_chunk({}, std::make_shared<asset::chunk_volume>(source))
+            transient->place_chunk({}, std::make_shared<vw::content::chunk_volume>(source))
         );
         transient->register_column({}, {0});
         auto edit = transient->begin_edit();
@@ -512,10 +514,11 @@ TEST_CASE(
     activation_report report;
     transaction_world stand{report};
     stand.grid.set_voxel({3 * 8, 63 * 8, 3 * 8}, voxels::brown[4]);
-    auto source =
-        asset::create_model_resource(stand.w.resource<asset::model_registry>(), {64, 64, 64});
+    auto source = vw::content::create_model_resource(
+        stand.w.resource<vw::content::model_registry>(), {64, 64, 64}
+    );
     static_cast<void>(
-        stand.grid.place_chunk({0, 1, 0}, std::make_shared<asset::chunk_volume>(source))
+        stand.grid.place_chunk({0, 1, 0}, std::make_shared<vw::content::chunk_volume>(source))
     );
     stand.grid.register_column({0, 0}, {0, 1});
     const entity fixture = stand.fixture({3, 64, 3});
@@ -664,14 +667,16 @@ TEST_CASE(
     grid.register_column({0, 1}, {0});
     for (const auto face : spatial::cube::faces) {
         const auto coord = spatial::cube::normal_offset(face);
-        auto resource =
-            asset::create_model_resource(w.resource<asset::model_registry>(), {64, 64, 64});
+        auto resource    = vw::content::create_model_resource(
+            w.resource<vw::content::model_registry>(), {64, 64, 64}
+        );
         auto writer = resource.edit();
         writer.fill(voxels::gray[8]);
         REQUIRE(writer.commit());
-        REQUIRE(resource.read().scan_fill() == asset::model_fill::solid);
+        REQUIRE(resource.read().scan_fill() == vw::content::model_fill::solid);
         REQUIRE(
-            grid.place_chunk(coord, std::make_shared<asset::chunk_volume>(resource)) != nullptr
+            grid.place_chunk(coord, std::make_shared<vw::content::chunk_volume>(resource)) !=
+            nullptr
         );
     }
     auto edit = grid.begin_edit();
@@ -680,7 +685,7 @@ TEST_CASE(
     REQUIRE(edit->commit());
     const auto* held = grid.find_chunk(center);
     REQUIRE(held != nullptr);
-    CHECK(held->get_fill() == asset::model_fill::solid);
+    CHECK(held->get_fill() == vw::content::model_fill::solid);
     CHECK(held->get_volume()->boundaries_are_solid());
     CHECK_FALSE(held->is_drawn());
     for (const auto face : spatial::cube::faces) {

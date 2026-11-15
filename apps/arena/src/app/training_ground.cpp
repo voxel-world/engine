@@ -3,7 +3,6 @@ module vw.arena;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::arena {
@@ -15,11 +14,11 @@ constexpr int32 wall_height      = 3;
 constexpr int32 piece_side       = 32;
 constexpr int32 frames_per_piece = 3;
 
-constexpr voxel floor_stone    = voxels::gray[8];
-constexpr voxel wall_stone     = voxels::gray[4];
-constexpr voxel step_stone     = voxels::gray[11];
-constexpr voxel pillar_wood    = voxels::brown[4];
-constexpr voxel trench_floor   = voxels::gray[6];
+constexpr voxel floor_stone  = voxels::gray[8];
+constexpr voxel wall_stone   = voxels::gray[4];
+constexpr voxel step_stone   = voxels::gray[11];
+constexpr voxel pillar_wood  = voxels::brown[4];
+constexpr voxel trench_floor = voxels::gray[6];
 
 }  // namespace
 
@@ -50,8 +49,9 @@ auto training_ground::post_of_(
     int32 x, int32 z
 ) const -> vec2f {
     const auto* grid   = world_->system<ecs::world_grid_system>().grid();
-    const float32 unit = grid != nullptr ? static_cast<float32>(grid->world_units_per_voxel())
-                                         : static_cast<float32>(ecs::default_world_units_per_voxel);
+    const float32 unit = grid != nullptr ?
+        static_cast<float32>(grid->world_units_per_voxel()) :
+        static_cast<float32>(ecs::default_world_units_per_voxel);
     return {
         (static_cast<float32>(centre_.x + x) + 0.5f) * unit,
         (static_cast<float32>(centre_.y + z) + 0.5f) * unit,
@@ -112,13 +112,14 @@ auto training_ground::plan_(
     int32 floor_y
 ) -> void {
     const int32 top = floor_y + 1;
-    const auto put = [&](vec3i low, vec3i high, voxel with, bool only_empty = false) {
+    const auto put  = [&](vec3i low, vec3i high, voxel with, bool only_empty = false) {
         for (int32 z = low.z; z <= high.z; z += piece_side) {
             for (int32 x = low.x; x <= high.x; x += piece_side) {
                 fills_.push_back({
                     {centre_.x + x, low.y, centre_.y + z},
                     {
-                        centre_.x + std::min(x + piece_side - 1, high.x), high.y,
+                        centre_.x + std::min(x + piece_side - 1, high.x),
+                        high.y,
                         centre_.y + std::min(z + piece_side - 1, high.z),
                     },
                     with,
@@ -136,7 +137,10 @@ auto training_ground::plan_(
 
     put({-half_size, top, -half_size}, {half_size, top + clear_height - 1, half_size}, voxels::air);
     put({-half_size, floor_y, -half_size}, {half_size, floor_y, half_size}, floor_stone);
-    put({-half_size, floor_y - 3, -half_size}, {half_size, floor_y - 1, half_size}, floor_stone, true);
+    put({-half_size, floor_y - 3, -half_size},
+        {half_size, floor_y - 1, half_size},
+        floor_stone,
+        true);
 
     wall(-12, 14, 12, 14);
 

@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -19,8 +18,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-auto collect_machines() -> std::vector<asset::asset_ref> {
-    std::vector<asset::asset_ref> files;
+auto collect_machines() -> std::vector<vw::content::asset_ref> {
+    std::vector<vw::content::asset_ref> files;
 
     std::error_code ec;
     const auto dir = app_state::fsm_dir();
@@ -34,9 +33,11 @@ auto collect_machines() -> std::vector<asset::asset_ref> {
         }
 
         const auto relative = fs::relative(entry.path(), fs::path{app_state::asset_root_name}, ec);
-        files.push_back(asset::asset_ref{
-            ec ? entry.path().filename().generic_string() : relative.generic_string()
-        });
+        files.push_back(
+            vw::content::asset_ref{
+                ec ? entry.path().filename().generic_string() : relative.generic_string()
+            }
+        );
     }
 
     return files;
@@ -127,12 +128,14 @@ auto add_machine_modal::confirm_() -> void {
         }
         machines.push_back(*created);
     } else {
-        machines.push_back(asset::asset_ref{selected_});
+        machines.push_back(vw::content::asset_ref{selected_});
     }
 
-    op_manager_->execute(std::make_unique<set_machines_operation>(
-        *engine_, *state_, set_machines_params{.machines = std::move(machines)}
-    ));
+    op_manager_->execute(
+        std::make_unique<set_machines_operation>(
+            *engine_, *state_, set_machines_params{.machines = std::move(machines)}
+        )
+    );
 }
 
 }  // namespace vw::sculptor

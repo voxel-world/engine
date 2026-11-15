@@ -3,8 +3,8 @@ export module vw.gfx:render.particle_renderer;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
+import :presentation.particle;
 import :frames_in_flight;
 import :resource;
 import :render.vulkan_context;
@@ -27,8 +27,11 @@ struct particle_draw_stats {
 class particle_renderer {
 public:
     particle_renderer(
-        vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::RenderPass render_pass,
-        vk::SampleCountFlagBits samples, const lit_pass_layouts& layouts,
+        vulkan_context& context,
+        vk::DescriptorPool descriptor_pool,
+        vk::RenderPass render_pass,
+        vk::SampleCountFlagBits samples,
+        const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage
     );
     ~particle_renderer();
@@ -38,7 +41,7 @@ public:
     particle_renderer(particle_renderer&&)                         = delete;
     auto operator=(particle_renderer&&) -> particle_renderer&      = delete;
 
-    auto prepare(const ecs::particle_pool& pool, uint32 frame) -> void;
+    auto prepare(const gfx::particle_pool& pool, uint32 frame) -> void;
     auto draw(vk::CommandBuffer cmd, uint32 frame, const lit_pass_sets& sets) -> void;
 
     [[nodiscard]] auto get_stats() const -> const particle_draw_stats& {
@@ -53,8 +56,10 @@ private:
     };
 
     auto create_pipeline_(
-        vk::RenderPass render_pass, vk::SampleCountFlagBits samples,
-        const lit_pass_layouts& layouts, const vk::PipelineShaderStageCreateInfo& fragment_stage
+        vk::RenderPass render_pass,
+        vk::SampleCountFlagBits samples,
+        const lit_pass_layouts& layouts,
+        const vk::PipelineShaderStageCreateInfo& fragment_stage
     ) -> void;
     auto ensure_capacity_(frame_buffers& buffers, uint32 instances) -> void;
 

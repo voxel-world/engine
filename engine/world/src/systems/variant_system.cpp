@@ -3,8 +3,8 @@ module vw.world;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 
 namespace vw::ecs {
 
@@ -14,7 +14,7 @@ variant_system::variant_system(
     : world_(&w) {}
 
 auto replace_candidates(
-    variant_slot_component& slot, std::vector<asset::asset_ref> candidates
+    variant_slot_component& slot, std::vector<::vw::content::asset_ref> candidates
 ) -> bool {
     const auto chosen = slot.selected_ref();
 
@@ -33,7 +33,7 @@ auto replace_candidates(
 }
 
 auto check_candidate(
-    const variant_slot_component& slot, const asset::vox_prefab_data& candidate
+    const variant_slot_component& slot, const ::vw::content::vox_prefab_data& candidate
 ) -> variant_report {
     std::unordered_set<std::string_view> targets;
     std::unordered_set<std::string_view> sockets;
@@ -73,7 +73,7 @@ auto variant_system::mark_content(
 }
 
 auto variant_system::apply(
-    entity ent, asset::model_library& library, std::size_t index, model_instance_mode models
+    entity ent, ::vw::content::model_library& library, std::size_t index, model_instance_mode models
 ) -> std::expected<void, variant_error> {
     auto& registry = world_->registry();
     if (!registry.has<variant_slot_component>(ent)) {
@@ -99,7 +99,7 @@ auto variant_system::apply(
 
     const bool editable = models == model_instance_mode::editable_instance ||
         (models == model_instance_mode::library_default &&
-         library.mode() == asset::model_library_mode::editor_document);
+         library.mode() == ::vw::content::model_library_mode::editor_document);
     const auto bound = editable ?
         world_->system<model_system>().assign_copy(ent, *loaded, ref) :
         world_->system<model_system>().bind(ent, *loaded, ref);

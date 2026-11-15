@@ -3,6 +3,7 @@ export module vw.world:grid.chunk_storage;
 import std;
 
 import vw.core;
+import vw.world.content;
 import :grid.chunk;
 import :grid.coord_map;
 

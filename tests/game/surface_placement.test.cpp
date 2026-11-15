@@ -3,9 +3,7 @@
 import std;
 
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.game;
 
@@ -17,11 +15,11 @@ constexpr int32 units_per_voxel = 8;
 
 struct game_world {
     ecs::world world;
-    asset::vox_parser_plain parser;
-    asset::model_library library{
-        world.resource<asset::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+    vw::content::vox_parser_plain parser;
+    vw::content::model_library library{
+        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
     };
-    asset::asset_storage assets{parser, library};
+    vw::content::asset_storage assets{parser, library};
 };
 
 auto shallow_params() -> ecs::perlin_terrain_generator::params {
@@ -30,8 +28,10 @@ auto shallow_params() -> ecs::perlin_terrain_generator::params {
     return p;
 }
 
-auto start_streaming(ecs::world& w, job_system& jobs) -> void {
-    auto& models = w.resource<asset::model_registry>();
+auto start_streaming(
+    ecs::world& w, job_system& jobs
+) -> void {
+    auto& models = w.resource<vw::content::model_registry>();
     auto& gs     = w.system<ecs::world_grid_system>();
 
     gs.set_grid(std::make_unique<ecs::world_grid>(w, units_per_voxel));
@@ -44,14 +44,14 @@ auto start_streaming(ecs::world& w, job_system& jobs) -> void {
         )
     );
 
-    const auto viewer = w.create()
-                            .with<ecs::transform_component>()
-                            .with<ecs::world_view_component>()
-                            .get_entity();
+    const auto viewer =
+        w.create().with<ecs::transform_component>().with<ecs::world_view_component>().get_entity();
     w.edit<ecs::world_view_component>(viewer).view_distance = 2;
 }
 
-auto tick_until_placed(ecs::world& w, ecs::entity ent) -> bool {
+auto tick_until_placed(
+    ecs::world& w, ecs::entity ent
+) -> bool {
     const auto& placement = w.system<game::surface_placement_system>();
 
     for (int32 frame = 0; frame < 4000 && placement.is_waiting(ent); ++frame) {
@@ -64,7 +64,9 @@ auto tick_until_placed(ecs::world& w, ecs::entity ent) -> bool {
 
 }  // namespace
 
-TEST_CASE("the game installs its systems into a world", "[game]") {
+TEST_CASE(
+    "the game installs its systems into a world", "[game]"
+) {
     game_world g;
     auto& w = g.world;
     REQUIRE(w.try_system<game::surface_placement_system>() == nullptr);
@@ -78,24 +80,53 @@ TEST_CASE("the game installs its systems into a world", "[game]") {
 
     std::vector<std::string_view> game_order;
     for (const auto& timing : w.get_system_timings()) {
-        if (timing.stage == ecs::tick_stage::intent || timing.stage == ecs::tick_stage::post_physics ||
+        if (timing.stage == ecs::tick_stage::intent ||
+            timing.stage == ecs::tick_stage::post_physics ||
             timing.stage == ecs::tick_stage::react) {
             game_order.push_back(timing.name);
         }
     }
-    const std::array<std::string_view, 34> in_tick_order{
-        "dice", "surface_place", "brain", "control", "effects", "class_ability", "humanoid_reaction", "body_orders", "dodge", "stamina", "bow_moves",  "sword_moves",
-        "shield_moves",  "unarmed_moves", "humanoid", "body_drive", "body_air", "locomotion", "equipment", "fighter", "outfit", "interaction", "ground_items", "chests", "loot_drop", "arrow_recovery", "body_pose", "body_push", "strike",
+    const std::array<std::string_view, 33> in_tick_order{
+        "dice",
+        "surface_place",
+        "brain",
+        "control",
+        "effects",
+        "class_ability",
+        "humanoid_reaction",
+        "body_orders",
+        "dodge",
+        "stamina",
+        "bow_moves",
+        "sword_moves",
+        "shield_moves",
+        "unarmed_moves",
+        "humanoid",
+        "body_drive",
+        "body_air",
+        "locomotion",
+        "equipment",
+        "fighter",
+        "outfit",
+        "interaction",
+        "ground_items",
+        "chests",
+        "loot_drop",
+        "arrow_recovery",
+        "body_pose",
+        "body_push",
+        "strike",
         "projectile",
         "combat",
         "impact",
         "resource",
-        "vfx",
     };
     REQUIRE(std::ranges::equal(game_order, in_tick_order));
 }
 
-TEST_CASE("an entity waits for the ground when there is no terrain yet", "[game][spawn]") {
+TEST_CASE(
+    "an entity waits for the ground when there is no terrain yet", "[game][spawn]"
+) {
     game_world g;
     auto& w = g.world;
     game::install_systems(w, g.assets);
@@ -110,7 +141,9 @@ TEST_CASE("an entity waits for the ground when there is no terrain yet", "[game]
     REQUIRE(w.get<ecs::transform_component>(ent).get_position().y == 500.0F);
 }
 
-TEST_CASE("an entity is put above the surface once its column is loaded", "[game][spawn]") {
+TEST_CASE(
+    "an entity is put above the surface once its column is loaded", "[game][spawn]"
+) {
     job_system jobs;
     game_world g;
     auto& w = g.world;
@@ -134,5 +167,7 @@ TEST_CASE("an entity is put above the surface once its column is loaded", "[game
     const auto at = w.get<ecs::transform_component>(ent).get_position();
     REQUIRE(at.x == spot.x);
     REQUIRE(at.z == spot.y);
-    REQUIRE(at.y == (static_cast<float32>(*surface) + clearance) * static_cast<float32>(units_per_voxel));
+    REQUIRE(
+        at.y == (static_cast<float32>(*surface) + clearance) * static_cast<float32>(units_per_voxel)
+    );
 }

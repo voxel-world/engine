@@ -2,10 +2,8 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.input;
-import vw.ecs;
+import vw.gfx.window;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -20,7 +18,7 @@ testbed_app::testbed_app(
     , sun_in_bench_{args.flag("--sun")}
     , quality_{quality_of(args)}
     , view_distance_{args.count("--view-distance", gfx::preset_of(quality_).view_distance_columns)}
-    , lod_distance_{args.real("--lod-distance", ecs::lod_base_chunks_behind_fog(view_distance_))}
+    , lod_distance_{args.real("--lod-distance", gfx::lod_base_chunks_behind_fog(view_distance_))}
     , lod_level_{args.text("--lod-level") ? args.integer("--lod-level", 0) : -1}
     , benching_{args.flag("--bench")}
     , fly_speed_{args.real("--fly-speed", 10000.0f)}
@@ -29,7 +27,7 @@ testbed_app::testbed_app(
     , pipeline_{args.flag("--pipeline-stats") || args.text("--occlusion") == "check"}
     , streaming_{args.flag("--streaming-stats")} {
     if (const auto shot = args.text("--shot")) {
-        shot_path_ = std::filesystem::path{*shot};
+        shot_path_  = std::filesystem::path{*shot};
         shot_frame_ = std::max(args.integer("--shot-frame", 0), 0);
     }
     if (args.text("--pitch")) {
@@ -43,7 +41,7 @@ testbed_app::testbed_app(
     auto& renderer = get_engine().get_renderer();
 
     renderer.set_chunk_cull_enabled(args.flag("--chunk-cull"));
-    renderer.get_grass_settings().enabled = !args.flag("--no-grass");
+    renderer.get_grass_settings().enabled        = !args.flag("--no-grass");
     renderer.get_grass_settings().radius_columns = gfx::preset_of(quality_).grass_radius_columns;
     renderer.get_bloom_settings().enabled =
         gfx::preset_of(quality_).bloom && !args.flag("--no-bloom");
@@ -54,9 +52,11 @@ testbed_app::testbed_app(
         constexpr std::array<std::string_view, 3> known{"off", "on", "check"};
         const auto named = std::ranges::find(known, *occlusion);
         if (named == known.end()) {
-            throw std::runtime_error(std::format(
-                "unknown value '{}' of --occlusion; known ones are: off, on, check", *occlusion
-            ));
+            throw std::runtime_error(
+                std::format(
+                    "unknown value '{}' of --occlusion; known ones are: off, on, check", *occlusion
+                )
+            );
         }
         renderer.get_occlusion_settings().mode =
             static_cast<gfx::occlusion_mode>(named - known.begin());
@@ -65,7 +65,7 @@ testbed_app::testbed_app(
         "--occluder-thickness",
         static_cast<uint32>(renderer.get_occlusion_settings().thickness_voxels)
     ));
-    renderer.get_occlusion_settings().most_steps = static_cast<int32>(args.count(
+    renderer.get_occlusion_settings().most_steps       = static_cast<int32>(args.count(
         "--occluder-steps", static_cast<uint32>(renderer.get_occlusion_settings().most_steps)
     ));
 
@@ -73,17 +73,22 @@ testbed_app::testbed_app(
     const bool flat                = args.flag("--flat");
     const auto skips               = [&](std::string_view part) -> bool {
         return flat || std::ranges::any_of(skipped | std::views::split(','), [&](auto&& named) {
-            return std::string_view{named} == part;
-        });
+                   return std::string_view{named} == part;
+               });
     };
     for (const auto named : skipped | std::views::split(',')) {
-        constexpr std::array<std::string_view, 5> known{"corners", "cache", "lights", "blobs", "fog"};
-        if (!std::string_view{named}.empty() && !std::ranges::contains(known, std::string_view{named})) {
-            throw std::runtime_error(std::format(
+        constexpr std::array<std::string_view, 5> known{
+            "corners", "cache", "lights", "blobs", "fog"
+        };
+        if (!std::string_view{named}.empty() &&
+            !std::ranges::contains(known, std::string_view{named})) {
+            throw std::runtime_error(
+                std::format(
                     "unknown part '{}' in --skip; known ones are: corners, cache, lights, blobs, "
                     "fog",
-                std::string_view{named}
-            ));
+                    std::string_view{named}
+                )
+            );
         }
     }
     skips_fog_ = skips("fog");
@@ -128,12 +133,13 @@ testbed_app::testbed_app(
     }
 
     if (args.text("--sun-elevation")) {
-        sun_pinned_ = true;
+        sun_pinned_             = true;
         const float32 elevation = math::radians(args.real("--sun-elevation", 90.0f));
         const float32 azimuth   = math::radians(args.real("--sun-azimuth", 0.0f));
 
         renderer.get_directional_light_settings().direction = vec3f{
-            -std::cos(elevation) * std::cos(azimuth), -std::sin(elevation),
+            -std::cos(elevation) * std::cos(azimuth),
+            -std::sin(elevation),
             -std::cos(elevation) * std::sin(azimuth)
         };
     }
@@ -159,8 +165,7 @@ testbed_app::testbed_app(
     });
 
     window.sub<plat::mouse_press_event>([this](const plat::mouse_press_event& event) -> bool {
-        if (event.button == plat::mouse::buttons::LEFT &&
-            camera_controller_->is_mouse_captured()) {
+        if (event.button == plat::mouse::buttons::LEFT && camera_controller_->is_mouse_captured()) {
             apply_tool_();
         }
         return true;
@@ -172,13 +177,13 @@ testbed_app::testbed_app(
     setup_world_grid();
 
     const float32 draw_reach = static_cast<float32>(view_distance_) *
-                               static_cast<float32>(ecs::chunk::size) *
-                               static_cast<float32>(generator_params_.world_units_per_voxel);
+        static_cast<float32>(ecs::chunk::size) *
+        static_cast<float32>(generator_params_.world_units_per_voxel);
 
     auto& fog         = renderer.get_fog_settings();
     fog.color         = {0.4f, 0.6f, 0.9f};
-    fog.near_distance = ecs::fog_near_share * draw_reach;
-    fog.far_distance  = ecs::fog_far_share * draw_reach;
+    fog.near_distance = gfx::fog_near_share * draw_reach;
+    fog.far_distance  = gfx::fog_far_share * draw_reach;
     fog.enabled       = !skips_fog_;
 
     camera.set_far(fog.far_distance);
@@ -271,14 +276,18 @@ auto testbed_app::render(
     clusters_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
     pipeline_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
     streaming_.collect(
-        get_engine().get_renderer(), get_engine().get_world(), get_engine().get_camera(),
-        *generator_, view_distance_, !benching_ || bench_ready_
+        get_engine().get_renderer(),
+        get_engine().get_world(),
+        get_engine().get_camera(),
+        *generator_,
+        view_distance_,
+        !benching_ || bench_ready_
     );
     tick_day_night_(delta_time);
 
     const auto cam_pos = get_engine().get_camera().get_position();
 
-    auto& world_ref     = get_engine().get_world();
+    auto& world_ref = get_engine().get_world();
     world_ref.edit<ecs::transform_component>(viewer_).set_position(cam_pos);
 
     tick_torch_(cam_pos);
@@ -351,7 +360,9 @@ auto testbed_app::tick_shot_() -> void {
     }
 }
 
-auto testbed_app::collect_report(gfx::report& out) const -> void {
+auto testbed_app::collect_report(
+    gfx::report& out
+) const -> void {
     out.section("stand")
         .value("scene", scene_->name())
         .value("camera", rig_->name())

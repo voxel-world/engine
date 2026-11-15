@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -17,7 +16,7 @@ add_keyframe_operation::add_keyframe_operation(
     : engine_(&engine), state_(&state), params_(params) {}
 
 auto add_keyframe_operation::execute() -> void {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(params_.clip_name);
     if (!clip) {
         return;
@@ -30,27 +29,30 @@ auto add_keyframe_operation::execute() -> void {
 
     auto* channel_var = track->get_channel_mut(params_.property);
     if (!channel_var) {
-        if (params_.property == asset::animation_property::rotation) {
-            auto channel = asset::make_animation_channel<asset::animation_property::rotation>();
-            channel.add(std::get<asset::keyframe_quat>(params_.keyframe));
-            track->add<asset::animation_property::rotation>(std::move(channel));
-        } else if (params_.property == asset::animation_property::position) {
-            auto channel = asset::make_animation_channel<asset::animation_property::position>();
-            channel.add(std::get<asset::keyframe_vec3f>(params_.keyframe));
-            track->add<asset::animation_property::position>(std::move(channel));
-        } else if (params_.property == asset::animation_property::scale) {
-            auto channel = asset::make_animation_channel<asset::animation_property::scale>();
-            channel.add(std::get<asset::keyframe_vec3f>(params_.keyframe));
-            track->add<asset::animation_property::scale>(std::move(channel));
+        if (params_.property == vw::content::animation_property::rotation) {
+            auto channel =
+                vw::content::make_animation_channel<vw::content::animation_property::rotation>();
+            channel.add(std::get<vw::content::keyframe_quat>(params_.keyframe));
+            track->add<vw::content::animation_property::rotation>(std::move(channel));
+        } else if (params_.property == vw::content::animation_property::position) {
+            auto channel =
+                vw::content::make_animation_channel<vw::content::animation_property::position>();
+            channel.add(std::get<vw::content::keyframe_vec3f>(params_.keyframe));
+            track->add<vw::content::animation_property::position>(std::move(channel));
+        } else if (params_.property == vw::content::animation_property::scale) {
+            auto channel =
+                vw::content::make_animation_channel<vw::content::animation_property::scale>();
+            channel.add(std::get<vw::content::keyframe_vec3f>(params_.keyframe));
+            track->add<vw::content::animation_property::scale>(std::move(channel));
         }
         created_channel_ = true;
     } else {
-        if (params_.property == asset::animation_property::rotation) {
-            auto& channel = std::get<asset::animation_channel<quat>>(*channel_var);
-            channel.add(std::get<asset::keyframe_quat>(params_.keyframe));
+        if (params_.property == vw::content::animation_property::rotation) {
+            auto& channel = std::get<vw::content::animation_channel<quat>>(*channel_var);
+            channel.add(std::get<vw::content::keyframe_quat>(params_.keyframe));
         } else {
-            auto& channel = std::get<asset::animation_channel<vec3f>>(*channel_var);
-            channel.add(std::get<asset::keyframe_vec3f>(params_.keyframe));
+            auto& channel = std::get<vw::content::animation_channel<vec3f>>(*channel_var);
+            channel.add(std::get<vw::content::keyframe_vec3f>(params_.keyframe));
         }
         created_channel_ = false;
     }
@@ -61,7 +63,7 @@ auto add_keyframe_operation::execute() -> void {
 }
 
 auto add_keyframe_operation::undo() -> void {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(params_.clip_name);
     if (!clip) {
         return;

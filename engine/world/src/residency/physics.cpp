@@ -2,9 +2,9 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
-import vw.physics;
+import vw.world.content;
+import :ecs;
+import :physics;
 
 namespace vw::ecs {
 namespace {

@@ -13,11 +13,9 @@ module vw.gfx;
 
 import std;
 import vw.core;
-import vw.input;
-import vw.asset;
-import vw.ecs;
+import vw.gfx.window;
+import vw.world.content;
 import vw.world;
-import vw.platform;
 import :engine;
 import :engine.frame_recorder;
 
@@ -64,6 +62,7 @@ engine::engine(
         std::make_unique<camera>(45.0f, static_cast<float>(width) / static_cast<float>(height));
     debug_tool_ = std::make_unique<debug_window_type>(*this);
 
+    install_presentation(get_world());
     app_ = std::make_unique<app_type>(*this);
 
     window_resize_sub_ =
@@ -440,7 +439,7 @@ auto engine::write_bench_report_() const -> void {
         grid.loaded_count - grid.drawn_count
     );
 
-    const auto lod = get_world().system<ecs::lod_system>().get_stats();
+    const auto lod = get_world().system<gfx::lod_system>().get_stats();
     std::format_to(
         std::back_inserter(report_text),
         "lod: {} entities levelled, {} at step 1, {} at 2, {} at 4, {} at 8; "
@@ -455,7 +454,7 @@ auto engine::write_bench_report_() const -> void {
         static_cast<float64>(lod.pick_ms)
     );
 
-    const auto& pool  = get_world().resource<asset::model_registry>().get_page_pool();
+    const auto& pool  = get_world().resource<::vw::content::model_registry>().get_page_pool();
     const auto in_use = pool.allocated_count();
 
     constexpr auto to_mb = 1.0F / (1024.0F * 1024.0F);
@@ -475,8 +474,8 @@ auto engine::write_bench_report_() const -> void {
         static_cast<float32>(pool.bytes_reserved()) * to_mb,
         static_cast<float32>(pool.allocated_bytes()) * to_mb,
         pool.dense_count(),
-        asset::page_pool::dense_store::capacity,
-        fullest(pool.dense_count(), asset::page_pool::dense_store::capacity),
+        ::vw::content::page_pool::dense_store::capacity,
+        fullest(pool.dense_count(), ::vw::content::page_pool::dense_store::capacity),
         static_cast<float32>(stats_.ram_usage_bytes) * to_mb,
         static_cast<float32>(stats_.ram_peak_bytes) * to_mb,
         static_cast<float32>(stats_.commit_bytes) * to_mb,

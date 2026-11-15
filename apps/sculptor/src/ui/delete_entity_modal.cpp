@@ -7,17 +7,18 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
 
 delete_entity_modal::delete_entity_modal(
-    engine_type& eng, app_state& state, operation_manager& op_manager,
-    asset::model_library& library
+    engine_type& eng,
+    app_state& state,
+    operation_manager& op_manager,
+    vw::content::model_library& library
 )
     : engine_(&eng), state_(&state), op_manager_(&op_manager), library_(&library) {}
 
@@ -45,9 +46,7 @@ auto delete_entity_modal::render(
         );
 
         if (ImGui::Button("Delete")) {
-            delete_entity_params params = {
-                .name = delete_name_
-            };
+            delete_entity_params params = {.name = delete_name_};
 
             auto op =
                 std::make_unique<delete_entity_operation>(*engine_, *state_, *library_, params);

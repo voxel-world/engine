@@ -5,10 +5,14 @@ import vw.core;
 
 namespace vw::ecs {
 
-hierarchy_system::hierarchy_system(world& w)
+hierarchy_system::hierarchy_system(
+    world& w
+)
     : world_{&w} {}
 
-auto hierarchy_system::update(float32) -> void {}
+auto hierarchy_system::update(
+    float32
+) -> void {}
 
 auto hierarchy_system::cleanup(
     entity ent
@@ -19,7 +23,7 @@ auto hierarchy_system::cleanup(
     }
 
     auto& hierarchy_comp = reg.get<hierarchy_component>(ent);
-    auto parent = invalid_entity;
+    auto parent          = invalid_entity;
 
     if (hierarchy_comp.has_parent()) {
         parent = hierarchy_comp.parent;
@@ -32,7 +36,7 @@ auto hierarchy_system::cleanup(
     const auto& children = hierarchy_comp.children;
     for (entity child : children) {
         if (reg.has<hierarchy_component>(child)) {
-            auto& child_comp = reg.get<hierarchy_component>(child);
+            auto& child_comp  = reg.get<hierarchy_component>(child);
             child_comp.parent = invalid_entity;
 
             world_->system<transform_system>().mark_world_dirty(child);
@@ -97,12 +101,11 @@ auto hierarchy_system::set_parent(
     }
 
     if (reg.has<hierarchy_component>(child)) {
-        auto& child_component   = reg.get<hierarchy_component>(child);
+        auto& child_component  = reg.get<hierarchy_component>(child);
         child_component.parent = parent;
 
         world_->system<transform_system>().mark_world_dirty(child);
     }
-
 }
 
 auto hierarchy_system::remove_parent(
@@ -113,21 +116,19 @@ auto hierarchy_system::remove_parent(
         auto& child_component = reg.get<hierarchy_component>(child);
 
         if (reg.has<hierarchy_component>(child_component.parent)) {
-            auto& parent_component =
-                reg.get<hierarchy_component>(child_component.parent);
-            std::erase_if(parent_component.children, [child](entity e) {
-                return e == child;
-            });
+            auto& parent_component = reg.get<hierarchy_component>(child_component.parent);
+            std::erase_if(parent_component.children, [child](entity e) { return e == child; });
         }
 
         child_component.parent = invalid_entity;
 
         world_->system<transform_system>().mark_world_dirty(child);
     }
-
 }
 
-auto hierarchy_system::check_hierarchy_cycle(entity parent, entity child) const -> bool {
+auto hierarchy_system::check_hierarchy_cycle(
+    entity parent, entity child
+) const -> bool {
     entity current = parent;
 
     auto& reg = world_->registry();

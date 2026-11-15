@@ -2,7 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -34,7 +33,9 @@ auto class_ability_system::use_class_ability(
     if ((vigor != nullptr && vigor->is_spent()) || effects.is_active(fighter, ability->effect)) {
         return false;
     }
-    if (!world_->system<resource_system>().pay(fighter, ability_def_of(ability->id).slot, ability->cost, 0.0f)) {
+    if (!world_->system<resource_system>().pay(
+            fighter, ability_def_of(ability->id).slot, ability->cost, 0.0f
+        )) {
         return false;
     }
     effects.start(fighter, ability->effect, ability->seconds, effect_source::ability);
@@ -73,9 +74,9 @@ auto class_ability_system::update(
 auto class_ability_system::damage_multiplier(
     ecs::entity attacker
 ) const -> float32 {
-    return world_->system<effects_system>().is_active(attacker, effect_kind::fury)
-        ? rules_.fury_damage_multiplier
-        : 1.0f;
+    return world_->system<effects_system>().is_active(attacker, effect_kind::fury) ?
+        rules_.fury_damage_multiplier :
+        1.0f;
 }
 
 auto class_ability_system::steadiness_of(

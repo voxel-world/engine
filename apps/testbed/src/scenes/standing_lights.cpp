@@ -6,7 +6,6 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 import vw.gfx;
 
@@ -23,7 +22,9 @@ standing_lights_scene::standing_lights_scene(
     , light_speed_{std::max(args.real("--light-speed", 1.0F), 0.0F)}
     , spread_{std::max(args.integer("--lamp-spread", radius), 1)} {}
 
-auto standing_lights_scene::spiral_point(int32 i, int32 count, float32 span) -> vec2f {
+auto standing_lights_scene::spiral_point(
+    int32 i, int32 count, float32 span
+) -> vec2f {
     constexpr float32 golden = 2.39996323f;
 
     const auto n    = static_cast<float32>(std::max(count, 1));

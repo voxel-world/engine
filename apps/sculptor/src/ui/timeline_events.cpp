@@ -7,20 +7,19 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
 
 namespace {
 
-constexpr float32 event_row_height   = 18.f;
-constexpr float32 event_flag_width   = 6.f;
-constexpr float32 event_hit_slop     = 4.f;
-constexpr float32 event_drag_pixels  = 2.f;
+constexpr float32 event_row_height    = 18.f;
+constexpr float32 event_flag_width    = 6.f;
+constexpr float32 event_hit_slop      = 4.f;
+constexpr float32 event_drag_pixels   = 2.f;
 constexpr const char* event_menu_id   = "TimelineEventMenu";
 constexpr const char* event_editor_id = "Animation Event";
 
@@ -31,22 +30,26 @@ constexpr ImU32 event_label_color    = IM_COL32(170, 220, 230, 255);
 }  // namespace
 
 auto timeline_panel::render_event_problems_(
-    const asset::animation_clip& clip
+    const vw::content::animation_clip& clip
 ) const -> void {
-    for (const auto& problem : asset::find_problems(clip)) {
+    for (const auto& problem : vw::content::find_problems(clip)) {
         ImGui::TextColored(ImVec4{1.f, 0.6f, 0.3f, 1.f}, "%s", problem.c_str());
     }
 }
 
 auto timeline_panel::render_event_row_(
-    const asset::animation_clip& clip, float track_area_width, float clip_duration,
+    const vw::content::animation_clip& clip,
+    float track_area_width,
+    float clip_duration,
     float scroll_offset
 ) -> void {
-    ImGui::Selectable("Events##event_row", false, ImGuiSelectableFlags_None, ImVec2(0.f, event_row_height));
+    ImGui::Selectable(
+        "Events##event_row", false, ImGuiSelectableFlags_None, ImVec2(0.f, event_row_height)
+    );
     if (ImGui::BeginPopupContextItem("EventRowCtx")) {
         if (ImGui::MenuItem("Add Event at Playhead...")) {
             open_event_editor_(
-                std::nullopt, asset::animation_event{.time = state_->anim.timeline_cursor}
+                std::nullopt, vw::content::animation_event{.time = state_->anim.timeline_cursor}
             );
         }
         ImGui::EndPopup();
@@ -80,16 +83,21 @@ auto timeline_panel::render_event_row_(
 
         draw_list->AddLine(ImVec2(x, top), ImVec2(x, bottom), color, 2.f);
         draw_list->AddTriangleFilled(
-            ImVec2(x, top), ImVec2(x + event_flag_width, top + event_flag_width * 0.5f),
-            ImVec2(x, top + event_flag_width), color
+            ImVec2(x, top),
+            ImVec2(x + event_flag_width, top + event_flag_width * 0.5f),
+            ImVec2(x, top + event_flag_width),
+            color
         );
         draw_list->AddText(
             ImVec2(x + event_flag_width + 2.f, top + 1.f), event_label_color, event.name.c_str()
         );
 
         if (event_drag_ && event_drag_moved_ && drag_event_ == index) {
-            const float ghost = start.x + (drag_event_time_ / clip_duration) * scale - scroll_offset;
-            draw_list->AddLine(ImVec2(ghost, top), ImVec2(ghost, bottom), selected_event_color, 1.f);
+            const float ghost =
+                start.x + (drag_event_time_ / clip_duration) * scale - scroll_offset;
+            draw_list->AddLine(
+                ImVec2(ghost, top), ImVec2(ghost, bottom), selected_event_color, 1.f
+            );
         }
 
         const bool hovered = ImGui::IsWindowHovered() &&
@@ -100,8 +108,11 @@ auto timeline_panel::render_event_row_(
         }
 
         ImGui::SetTooltip(
-            "%s%s%s  at %.3f s", event.name.c_str(), event.payload.empty() ? "" : " ",
-            event.payload.c_str(), event.time
+            "%s%s%s  at %.3f s",
+            event.name.c_str(),
+            event.payload.empty() ? "" : " ",
+            event.payload.c_str(),
+            event.time
         );
 
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -128,7 +139,7 @@ auto timeline_panel::render_event_row_(
 }
 
 auto timeline_panel::update_event_drag_(
-    const asset::animation_clip& clip, float clip_duration
+    const vw::content::animation_clip& clip, float clip_duration
 ) -> void {
     if (!event_drag_) {
         return;
@@ -151,9 +162,9 @@ auto timeline_panel::update_event_drag_(
     }
 
     if (event_drag_moved_ && drag_event_ < clip.get_events().size()) {
-        auto events                    = clip.get_events();
-        events[drag_event_].time       = drag_event_time_;
-        const asset::animation_event moved = events[drag_event_];
+        auto events                              = clip.get_events();
+        events[drag_event_].time                 = drag_event_time_;
+        const vw::content::animation_event moved = events[drag_event_];
         static_cast<void>(apply_events_(clip, std::move(events), moved));
     }
 
@@ -162,7 +173,7 @@ auto timeline_panel::update_event_drag_(
 }
 
 auto timeline_panel::render_event_menu_(
-    const asset::animation_clip& clip
+    const vw::content::animation_clip& clip
 ) -> void {
     if (need_event_menu_) {
         need_event_menu_ = false;
@@ -188,22 +199,24 @@ auto timeline_panel::render_event_menu_(
         auto remaining = events;
         remaining.erase(remaining.begin() + static_cast<std::ptrdiff_t>(index));
         selected_event_.reset();
-        static_cast<void>(apply_events_(clip, std::move(remaining), asset::animation_event{}));
+        static_cast<void>(
+            apply_events_(clip, std::move(remaining), vw::content::animation_event{})
+        );
     }
     ImGui::EndPopup();
 }
 
 auto timeline_panel::open_event_editor_(
-    std::optional<std::size_t> index, const asset::animation_event& event
+    std::optional<std::size_t> index, const vw::content::animation_event& event
 ) -> void {
-    edited_event_      = index;
-    event_draft_       = event;
+    edited_event_ = index;
+    event_draft_  = event;
     event_draft_error_.clear();
     need_event_editor_ = true;
 }
 
 auto timeline_panel::render_event_editor_(
-    const asset::animation_clip& clip
+    const vw::content::animation_clip& clip
 ) -> void {
     if (need_event_editor_) {
         need_event_editor_ = false;
@@ -218,7 +231,9 @@ auto timeline_panel::render_event_editor_(
     imgui_input_text_string("Payload", event_draft_.payload, 70.f);
     ImGui::SetNextItemWidth(120.f);
     ImGui::DragFloat("Time", &event_draft_.time, 0.005f, 0.f, clip.get_duration(), "%.3f s");
-    ImGui::TextDisabled("Names follow hit.start, footstep, cancel.ok; payload is one word or empty");
+    ImGui::TextDisabled(
+        "Names follow hit.start, footstep, cancel.ok; payload is one word or empty"
+    );
 
     if (!event_draft_error_.empty()) {
         ImGui::PushTextWrapPos(420.f);
@@ -250,8 +265,9 @@ auto timeline_panel::render_event_editor_(
 }
 
 auto timeline_panel::apply_events_(
-    const asset::animation_clip& clip, std::vector<asset::animation_event> events,
-    const asset::animation_event& to_select
+    const vw::content::animation_clip& clip,
+    std::vector<vw::content::animation_event> events,
+    const vw::content::animation_event& to_select
 ) -> clip_service::outcome {
     const std::string clip_name = clip.get_name();
     auto applied                = clip_service_->set_events(clip_name, std::move(events));
@@ -261,9 +277,9 @@ auto timeline_panel::apply_events_(
 
     const auto& now   = clip.get_events();
     const auto picked = std::ranges::find(now, to_select);
-    selected_event_   = picked == now.end()
-          ? std::nullopt
-          : std::optional{static_cast<std::size_t>(picked - now.begin())};
+    selected_event_   = picked == now.end() ?
+          std::nullopt :
+          std::optional{static_cast<std::size_t>(picked - now.begin())};
     return applied;
 }
 

@@ -3,10 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.ecs;
+import vw.gfx.window;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -22,8 +20,7 @@ select_entity_tool::select_entity_tool(
 auto select_entity_tool::render(
     [[maybe_unused]] float delta_time
 ) -> void {
-    const bool has_selected =
-        state_->scene.name_to_entity.contains(state_->scene.selected_name);
+    const bool has_selected = state_->scene.name_to_entity.contains(state_->scene.selected_name);
 
     if (has_selected) {
         const auto selected_ent = state_->scene.name_to_entity[state_->scene.selected_name];
@@ -40,8 +37,7 @@ auto select_entity_tool::render(
 
 auto select_entity_tool::on_key_press(
     [[maybe_unused]] const plat::key_press_event& ev
-) -> void {
-}
+) -> void {}
 
 auto select_entity_tool::on_mouse_move(
     [[maybe_unused]] const plat::mouse_move_event& ev
@@ -121,8 +117,7 @@ auto select_entity_tool::draw_entity_box_(
     auto& world = engine_->get_world();
 
     const bool is_renderable =
-        world.has<ecs::transform_component>(ent) &&
-        world.has<ecs::model_component>(ent);
+        world.has<ecs::transform_component>(ent) && world.has<ecs::model_component>(ent);
     if (!is_renderable) {
         return;
     }
@@ -141,12 +136,11 @@ auto select_entity_tool::draw_entity_box_(
     const auto padding = 0.1f;
     const auto offset  = vec3f{-padding, -padding, -padding};
 
-    const auto box_matrix = ecs::model_matrix(ecs::world_matrix_of(world, ent), mc) * math::translation_matrix(offset);
+    const auto box_matrix =
+        ecs::model_matrix(ecs::world_matrix_of(world, ent), mc) * math::translation_matrix(offset);
 
     const auto box_size = vec3f{
-        model_size.x + padding * 2.f,
-        model_size.y + padding * 2.f,
-        model_size.z + padding * 2.f
+        model_size.x + padding * 2.f, model_size.y + padding * 2.f, model_size.z + padding * 2.f
     };
 
     auto& renderer = engine_->get_renderer();

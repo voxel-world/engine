@@ -4,6 +4,7 @@ import :terrain.biomes;
 import std;
 
 import vw.core;
+import vw.world.content;
 
 export namespace vw::ecs {
 
@@ -21,7 +22,8 @@ struct plant_shape {
     vec3i max{};
 };
 
-[[nodiscard]] auto grow_tree(const tree_species& species, uint64 seed, uint8 quarter_turns, matter bark,
-                             matter leaves) -> plant_shape;
+[[nodiscard]] auto grow_tree(
+    const tree_species& species, uint64 seed, uint8 quarter_turns, matter bark, matter leaves
+) -> plant_shape;
 
 }  // namespace vw::ecs

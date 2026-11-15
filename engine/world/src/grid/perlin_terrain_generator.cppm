@@ -8,14 +8,14 @@ import :flora.trees;
 import std;
 
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 export namespace vw::ecs {
 
 class perlin_terrain_generator final : public terrain_generator {
 public:
     struct params {
-        uint32 seed       = 42;
+        uint32 seed                 = 42;
         int32 world_units_per_voxel = default_world_units_per_voxel;
 
         int32 world_bottom_y = -448;
@@ -58,30 +58,33 @@ public:
 
         int32 cave_sample_stride = 4;
 
-        bool island                    = true;
-        float32 region_spacing_voxels  = 1000.0F;
-        float32 region_jitter          = 0.35F;
-        float32 region_warp_voxels     = 60.0F;
-        float32 region_warp_frequency  = 0.004F;
-        float32 island_taper_voxels    = 128.0F;
-        int32 island_min_thickness     = 6;
-        float32 island_jag_voxels      = 10.0F;
-        float32 island_jag_frequency   = 0.03F;
+        bool island                   = true;
+        float32 region_spacing_voxels = 1000.0F;
+        float32 region_jitter         = 0.35F;
+        float32 region_warp_voxels    = 60.0F;
+        float32 region_warp_frequency = 0.004F;
+        float32 island_taper_voxels   = 128.0F;
+        int32 island_min_thickness    = 6;
+        float32 island_jag_voxels     = 10.0F;
+        float32 island_jag_frequency  = 0.03F;
 
-        float32 relief_warp_frequency  = 0.003F;
-        float32 relief_warp_voxels     = 40.0F;
-        float32 landscape_frequency    = 0.003F;
+        float32 relief_warp_frequency = 0.003F;
+        float32 relief_warp_voxels    = 40.0F;
+        float32 landscape_frequency   = 0.003F;
 
-        float32 moisture_frequency     = 0.002F;
-        float32 biome_blend            = 0.15F;
-        float32 tone_blend             = 0.3F;
+        float32 moisture_frequency = 0.002F;
+        float32 biome_blend        = 0.15F;
+        float32 tone_blend         = 0.3F;
 
         std::vector<terrain_biome> biomes = default_biomes();
     };
 
-    perlin_terrain_generator(asset::model_identity_pool& identity_pool, asset::page_pool& pool);
-    perlin_terrain_generator(asset::model_identity_pool& identity_pool, asset::page_pool& pool,
-                             params p);
+    perlin_terrain_generator(
+        ::vw::content::model_identity_pool& identity_pool, ::vw::content::page_pool& pool
+    );
+    perlin_terrain_generator(
+        ::vw::content::model_identity_pool& identity_pool, ::vw::content::page_pool& pool, params p
+    );
 
     auto generate(terrain_context& ctx) -> void override;
 
@@ -155,11 +158,15 @@ private:
 
         int32 voxels_per_cell = 1;
 
-        [[nodiscard]] static auto ring_index(int32 x, int32 z) -> int32 {
+        [[nodiscard]] static auto ring_index(
+            int32 x, int32 z
+        ) -> int32 {
             return ((x + apron) * stride) + (z + apron);
         }
 
-        [[nodiscard]] auto cell_of(int32 world_y) const -> int32 {
+        [[nodiscard]] auto cell_of(
+            int32 world_y
+        ) const -> int32 {
             const int32 towards_zero = world_y / voxels_per_cell;
             const bool below         = world_y < 0 && (world_y % voxels_per_cell) != 0;
             return below ? towards_zero - 1 : towards_zero;
@@ -184,31 +191,51 @@ private:
         std::shared_ptr<const plant_shape> shape;
     };
 
-    [[nodiscard]] auto cover_of_(const terrain_context& ctx, int32 chunk_y, const column_profile& profile,
-                                 asset::content_read_view voxels, const plant_footing& footing) const
-        -> asset::cover_layer;
-    auto carve_caves_(asset::model_edit_access& writer, terrain_context& ctx, int32 chunk_y,
-                      const column_profile& profile) const -> void;
+    [[nodiscard]] auto cover_of_(
+        const terrain_context& ctx,
+        int32 chunk_y,
+        const column_profile& profile,
+        ::vw::content::content_read_view voxels,
+        const plant_footing& footing
+    ) const -> ::vw::content::cover_layer;
+    auto carve_caves_(
+        ::vw::content::model_edit_access& writer,
+        terrain_context& ctx,
+        int32 chunk_y,
+        const column_profile& profile
+    ) const -> void;
 
-    auto generate_chunk(terrain_context& ctx, int32 chunk_y, const column_profile& profile,
-                        std::span<const placed_plant> plants, const plant_footing& footing) -> void;
+    auto generate_chunk(
+        terrain_context& ctx,
+        int32 chunk_y,
+        const column_profile& profile,
+        std::span<const placed_plant> plants,
+        const plant_footing& footing
+    ) -> void;
 
-    [[nodiscard]] static auto slope_between(float32 west, float32 here, float32 east, float32 north,
-                                            float32 south) -> float32;
+    [[nodiscard]] static auto slope_between(
+        float32 west, float32 here, float32 east, float32 north, float32 south
+    ) -> float32;
 
     [[nodiscard]] auto plant_candidate_(vec2i cell) const -> std::optional<plant_candidate>;
     [[nodiscard]] auto plants_near_(int32 cx, int32 cz) const -> std::vector<placed_plant>;
     [[nodiscard]] auto grow_plant_(const plant_candidate& candidate) const -> plant_shape;
-    [[nodiscard]] auto grown_plant_(const plant_candidate& candidate) const -> std::shared_ptr<const plant_shape>;
+    [[nodiscard]] auto grown_plant_(const plant_candidate& candidate) const
+        -> std::shared_ptr<const plant_shape>;
     [[nodiscard]] auto reach_of_(const plant_candidate& candidate) const -> int32;
     [[nodiscard]] auto cave_near_root_(int32 x, int32 surface, int32 z) const -> bool;
-    [[nodiscard]] static auto footing_of_(int32 cx, int32 cz, const column_profile& profile,
-                                          std::span<const placed_plant> plants) -> plant_footing;
-    static auto plant_chunk_(asset::model_edit_access& writer, asset::content_read_view voxels, vec3i base,
-                             std::span<const placed_plant> plants) -> void;
+    [[nodiscard]] static auto footing_of_(
+        int32 cx, int32 cz, const column_profile& profile, std::span<const placed_plant> plants
+    ) -> plant_footing;
+    static auto plant_chunk_(
+        ::vw::content::model_edit_access& writer,
+        ::vw::content::content_read_view voxels,
+        vec3i base,
+        std::span<const placed_plant> plants
+    ) -> void;
 
-    asset::model_identity_pool* identity_pool_;
-    asset::page_pool* page_pool_;
+    ::vw::content::model_identity_pool* identity_pool_;
+    ::vw::content::page_pool* page_pool_;
     mutable std::mutex grown_mutex_;
     mutable std::unordered_map<uint64, std::shared_ptr<const plant_shape>> grown_;
     params params_;

@@ -3,9 +3,8 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
@@ -56,11 +55,13 @@ auto shadow_map::create_shadow_map_image() -> void {
     image_info.format        = depth_format;
     image_info.tiling        = vk::ImageTiling::eOptimal;
     image_info.initialLayout = vk::ImageLayout::eUndefined;
-    image_info.usage   = vk::ImageUsageFlagBits::eDepthStencilAttachment | vk::ImageUsageFlagBits::eSampled;
-    image_info.samples = vk::SampleCountFlagBits::e1;
+    image_info.usage =
+        vk::ImageUsageFlagBits::eDepthStencilAttachment | vk::ImageUsageFlagBits::eSampled;
+    image_info.samples     = vk::SampleCountFlagBits::e1;
     image_info.sharingMode = vk::SharingMode::eExclusive;
 
-    shadow_image_ = vk_must(context_->get_device().createImage(image_info), "create shadow map image");
+    shadow_image_ =
+        vk_must(context_->get_device().createImage(image_info), "create shadow map image");
 
     const vk::MemoryRequirements mem_requirements =
         context_->get_device().getImageMemoryRequirements(shadow_image_);
@@ -75,7 +76,8 @@ auto shadow_map::create_shadow_map_image() -> void {
     for (uint32 i = 0; i < mem_properties.memoryTypeCount; i++) {
         if ((mem_requirements.memoryTypeBits & (1 << i)) &&
             (mem_properties.memoryTypes[i].propertyFlags &
-             vk::MemoryPropertyFlagBits::eDeviceLocal) == vk::MemoryPropertyFlagBits::eDeviceLocal) {
+             vk::MemoryPropertyFlagBits::eDeviceLocal) ==
+                vk::MemoryPropertyFlagBits::eDeviceLocal) {
             memory_type_index = i;
             break;
         }
@@ -249,18 +251,14 @@ auto shadow_map::update(
     const float cam_far    = camera.get_far();
     const float shadow_far = std::min(settings_.distance, cam_far);
 
-    if (settings_.first_split != built_first_split_ ||
-        settings_.distance != built_distance_) {
+    if (settings_.first_split != built_first_split_ || settings_.distance != built_distance_) {
         built_first_split_ = settings_.first_split;
         built_distance_    = settings_.distance;
         invalidate_all();
     }
 
-    const float first =
-        std::clamp(settings_.first_split, cam_near * 2.0f, shadow_far * 0.5f);
-    const float ratio = std::pow(
-        shadow_far / first, 1.0f / static_cast<float>(cascade_count - 1)
-    );
+    const float first = std::clamp(settings_.first_split, cam_near * 2.0f, shadow_far * 0.5f);
+    const float ratio = std::pow(shadow_far / first, 1.0f / static_cast<float>(cascade_count - 1));
 
     float split = first;
     for (uint32 i = 0; i < cascade_count; ++i) {
@@ -335,8 +333,7 @@ auto shadow_map::update(
 }
 
 auto shadow_map::select_cascades_(
-    const std::array<vec3f, cascade_count>& centers,
-    const std::array<float32, cascade_count>& radii
+    const std::array<vec3f, cascade_count>& centers, const std::array<float32, cascade_count>& radii
 ) -> uint32 {
     uint32 selected = 0;
     std::array<float32, cascade_count> priority{};
@@ -351,8 +348,8 @@ auto shadow_map::select_cascades_(
         if (stale) {
             priority[i] = 100.0f + reach;
         } else if ((dirty_mask_ & bit) != 0) {
-            priority[i] = 1.0f + reach +
-                          (static_cast<float32>(std::min(frames_waited_[i], 1000U)) * 0.001f);
+            priority[i] =
+                1.0f + reach + (static_cast<float32>(std::min(frames_waited_[i], 1000U)) * 0.001f);
         } else if (reach > cascade_trigger_ratio_) {
             priority[i] = reach;
         } else {
@@ -449,11 +446,10 @@ auto shadow_map::build_cascade_matrix_(
     lsm[1, 3] += (rounded_y - shadow_origin.y * half_size) / half_size;
 
     light_space_matrices_[cascade_index] = lsm;
-    cascade_frustums_[cascade_index] = vw::spatial::frustum::from_view_projection_matrix(lsm);
+    cascade_frustums_[cascade_index]     = vw::spatial::frustum::from_view_projection_matrix(lsm);
 }
 
-auto shadow_map::get_cascade_texel_sizes() const
-    -> const std::array<float32, cascade_count>& {
+auto shadow_map::get_cascade_texel_sizes() const -> const std::array<float32, cascade_count>& {
     return cascade_texel_sizes_;
 }
 
@@ -463,8 +459,7 @@ auto shadow_map::get_light_space_matrix(
     return light_space_matrices_[cascade_index];
 }
 
-auto shadow_map::
-    get_light_space_matrices() const -> const std::array<mat4f, cascade_count>& {
+auto shadow_map::get_light_space_matrices() const -> const std::array<mat4f, cascade_count>& {
     return light_space_matrices_;
 }
 
@@ -472,7 +467,8 @@ auto shadow_map::get_cascade_splits() const -> const std::array<float, cascade_c
     return cascade_splits_;
 }
 
-auto shadow_map::get_cascade_frustums() const -> const std::array<vw::spatial::frustum, cascade_count>& {
+auto shadow_map::get_cascade_frustums() const
+    -> const std::array<vw::spatial::frustum, cascade_count>& {
     return cascade_frustums_;
 }
 

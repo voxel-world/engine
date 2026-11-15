@@ -2,10 +2,9 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -13,14 +12,17 @@ namespace vw::testbed {
 auto testbed_app::setup_world_grid() -> void {
     auto& world = get_engine().get_world();
 
-    install_terrain_(ecs::perlin_terrain_generator::params{
-        .island = false,
-    });
+    install_terrain_(
+        ecs::perlin_terrain_generator::params{
+            .island = false,
+        }
+    );
 
-    viewer_ = world.create()
-        .with<ecs::transform_component>()
-        .with<ecs::world_view_component>()
-        .get_entity();
+    viewer_ =
+        world.create()
+            .with<ecs::transform_component>()
+            .with<ecs::world_view_component>()
+            .get_entity();
 
     world.edit<ecs::world_view_component>(viewer_).view_distance = view_distance_;
 }
@@ -37,25 +39,23 @@ auto testbed_app::install_terrain_(
     auto& world = get_engine().get_world();
 
     generator_params_ = std::move(params);
-    auto& registry = world.resource<asset::model_registry>();
-    auto generator = std::make_unique<ecs::perlin_terrain_generator>(
-        registry.get_identity_pool(), registry.get_page_pool(), generator_params_);
-    generator_  = generator.get();
-    auto grid   = std::make_unique<ecs::world_grid>(
-        world, generator_params_.world_units_per_voxel
+    auto& registry    = world.resource<vw::content::model_registry>();
+    auto generator    = std::make_unique<ecs::perlin_terrain_generator>(
+        registry.get_identity_pool(), registry.get_page_pool(), generator_params_
     );
-    world_grid_  = grid.get();
-    auto loader  = std::make_unique<ecs::chunk_loader>(
-        std::move(generator), get_engine().get_jobs());
-    auto& gs     = world.system<ecs::world_grid_system>();
+    generator_  = generator.get();
+    auto grid   = std::make_unique<ecs::world_grid>(world, generator_params_.world_units_per_voxel);
+    world_grid_ = grid.get();
+    auto loader =
+        std::make_unique<ecs::chunk_loader>(std::move(generator), get_engine().get_jobs());
+    auto& gs = world.system<ecs::world_grid_system>();
     gs.set_grid(std::move(grid));
     gs.set_loader(std::move(loader));
 
-    const auto chunk_units = static_cast<float32>(
-        ecs::chunk::size * generator_params_.world_units_per_voxel
-    );
+    const auto chunk_units =
+        static_cast<float32>(ecs::chunk::size * generator_params_.world_units_per_voxel);
 
-    auto& lod = world.system<ecs::lod_system>();
+    auto& lod = world.system<gfx::lod_system>();
     lod.set_default_base_distance(lod_distance_ * chunk_units);
     lod.set_forced_level(lod_level_);
 }
@@ -96,9 +96,10 @@ auto testbed_app::try_place_camera() -> void {
 
     log::info(
         "camera at y {} -- {} voxels over the highest ground near the origin, which is {}",
-        cam_y, eye_height, *highest
+        cam_y,
+        eye_height,
+        *highest
     );
-
 }
 
 [[nodiscard]] auto testbed_app::streaming_settled() const -> bool {
@@ -106,8 +107,8 @@ auto testbed_app::try_place_camera() -> void {
     const auto& renderer = get_engine().get_renderer();
     const auto backlog   = renderer.get_mesh_backlog();
     return stats.pending_count == 0 && stats.ready_count == 0 &&
-           renderer.get_mesh_pool().get_pending_count() == 0 && backlog.waiting.empty() &&
-           backlog.meshing.empty() && backlog.writing.empty();
+        renderer.get_mesh_pool().get_pending_count() == 0 && backlog.waiting.empty() &&
+        backlog.meshing.empty() && backlog.writing.empty();
 }
 
 }  // namespace vw::testbed

@@ -3,8 +3,8 @@ export module vw.world:grid.voxels;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.physics;
+import vw.world.content;
+import :physics;
 import :grid.chunk;
 import :grid.world_grid;
 

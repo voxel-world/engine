@@ -3,7 +3,7 @@
 Транспорт и запуск описаны в `docs/tools/sculptor-mcp.md`.
 Точные схемы клиент получает из tools/list; здесь нет второй копии каталога API.
 Код сервера находится в `apps/sculptor/src/mcp/`, namespace `vw::sculptor::mcp`.
-HTTP и сокеты принадлежат `vw.net`, не редактору.
+HTTP и сокеты принадлежат `vw.core.net`, не редактору.
 
 Инструменты группируются через append_*_tools, объявления — в mcp.cppm.
 Проверь текущий `mcp::tool`, editor_bindings и родственную группу перед добавлением.

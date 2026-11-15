@@ -3,7 +3,7 @@ export module vw.gfx:render.showcase_renderer;
 import std;
 
 import vw.core;
-import vw.asset;
+import vw.world.content;
 import :frames_in_flight;
 import :resource;
 import :render.vulkan_context;
@@ -44,7 +44,10 @@ public:
     auto resize(vk::Extent2D extent) -> void;
 
     auto submit(
-        const vw::asset::model_resource& voxels, const mat4f& placement, const mat4f& facing, vec2f cell_low,
+        const vw::content::model_resource& voxels,
+        const mat4f& placement,
+        const mat4f& facing,
+        vec2f cell_low,
         vec2f cell_high
     ) -> void;
 
@@ -77,7 +80,7 @@ private:
     struct frame_data {
         std::unique_ptr<buffer> pieces;
         std::unique_ptr<buffer> commands;
-        vk::DescriptorSet set = nullptr;
+        vk::DescriptorSet set   = nullptr;
         vk::Buffer bound_quads  = nullptr;
         vk::Buffer bound_pieces = nullptr;
     };
@@ -89,11 +92,13 @@ private:
     auto destroy_target_() -> void;
     auto fill_tables_(const voxel_registry& registry) -> void;
     [[nodiscard]] auto make_image_(
-        vk::Format format, vk::ImageUsageFlags usage, vk::ImageAspectFlags aspect,
+        vk::Format format,
+        vk::ImageUsageFlags usage,
+        vk::ImageAspectFlags aspect,
         vk::SampleCountFlagBits samples
     ) const -> target_image;
     auto destroy_image_(target_image& image) const -> void;
-    [[nodiscard]] auto mesh_of_(const vw::asset::model_resource& voxels) -> stored_mesh;
+    [[nodiscard]] auto mesh_of_(const vw::content::model_resource& voxels) -> stored_mesh;
     auto reserve_quads_(uint32 count) -> void;
     auto reserve_indices_(uint32 quads) -> void;
     auto retire_(std::unique_ptr<buffer> old) -> void;
@@ -111,17 +116,17 @@ private:
     vk::Framebuffer framebuffer_ = nullptr;
     bool target_written_         = false;
 
-    vk::DescriptorPool pool_          = nullptr;
+    vk::DescriptorPool pool_            = nullptr;
     vk::DescriptorSetLayout set_layout_ = nullptr;
-    vk::PipelineLayout layout_        = nullptr;
-    vk::Pipeline pipeline_            = nullptr;
+    vk::PipelineLayout layout_          = nullptr;
+    vk::Pipeline pipeline_              = nullptr;
 
     std::unique_ptr<buffer> palette_;
     std::unique_ptr<buffer> materials_;
     std::unique_ptr<buffer> quads_;
     std::unique_ptr<buffer> indices_;
-    uint32 quad_capacity_  = 0;
-    uint32 index_quads_    = 0;
+    uint32 quad_capacity_ = 0;
+    uint32 index_quads_   = 0;
 
     std::vector<quad> stored_quads_;
     std::unordered_map<uint64, stored_mesh> meshes_;

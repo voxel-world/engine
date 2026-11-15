@@ -3,7 +3,7 @@ export module vw.world:components.structure;
 import std;
 
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 export namespace vw::ecs {
 

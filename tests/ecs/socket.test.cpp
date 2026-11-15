@@ -4,18 +4,21 @@
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 using namespace vw;
 using namespace vw::ecs;
 
-TEST_CASE("socket_component default construction", "[socket]") {
+TEST_CASE(
+    "socket_component default construction", "[socket]"
+) {
     socket_component comp;
     REQUIRE(comp.sockets.empty());
 }
 
-TEST_CASE("socket_component construction with sockets", "[socket]") {
+TEST_CASE(
+    "socket_component construction with sockets", "[socket]"
+) {
     socket_component comp({
         socket_point{"hand"},
         socket_point{"head"},

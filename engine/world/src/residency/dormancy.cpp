@@ -2,9 +2,9 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
-import vw.physics;
+import vw.world.content;
+import :ecs;
+import :physics;
 
 namespace vw::ecs {
 namespace {
@@ -182,7 +182,7 @@ auto world::deactivate(
     if (updating_ || lifecycle_committing_ || lifecycle_sealed_) {
         return std::unexpected{world_dormancy_error::busy};
     }
-    if (installed_systems_ != core_systems_) {
+    if (installed_systems_ != dormancy_supported_systems_) {
         return std::unexpected{world_dormancy_error::unsupported_system};
     }
     auto members = collect_dormancy_group_(root);
@@ -271,7 +271,7 @@ auto world::reactivate(
     if (updating_ || lifecycle_committing_ || lifecycle_sealed_) {
         return std::unexpected{world_dormancy_error::busy};
     }
-    if (installed_systems_ != core_systems_) {
+    if (installed_systems_ != dormancy_supported_systems_) {
         return std::unexpected{world_dormancy_error::unsupported_system};
     }
     if (!registry_.exists(root)) {

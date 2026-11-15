@@ -3,30 +3,36 @@
 import std;
 
 import vw.core;
-import vw.asset;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
 
 namespace {
 
-constexpr int32 side = asset::chunk_occupancy::side;
-constexpr auto sky   = asset::light_channel::sky;
-constexpr auto block = asset::light_channel::block;
+constexpr int32 side = vw::content::chunk_occupancy::side;
+constexpr auto sky   = vw::content::light_channel::sky;
+constexpr auto block = vw::content::light_channel::block;
 
 class column_fixture {
 public:
-    explicit column_fixture(int32 chunks) {
+    explicit column_fixture(
+        int32 chunks
+    ) {
         for (int32 i = 0; i < chunks; ++i) {
-            models_.push_back(std::make_unique<asset::model>(ids_, pages_, side, side, side));
+            models_.push_back(std::make_unique<vw::content::model>(ids_, pages_, side, side, side));
         }
     }
 
-    auto set(int32 x, int32 y, int32 z, matter id) -> void {
+    auto set(
+        int32 x, int32 y, int32 z, matter id
+    ) -> void {
         models_[static_cast<std::size_t>(y / side)]->set_voxel(x, y % side, z, id);
     }
 
-    auto fill(vec3i from, vec3i to, matter id) -> void {
+    auto fill(
+        vec3i from, vec3i to, matter id
+    ) -> void {
         for (int32 y = from.y; y <= to.y; ++y) {
             for (int32 z = from.z; z <= to.z; ++z) {
                 for (int32 x = from.x; x <= to.x; ++x) {
@@ -50,23 +56,23 @@ public:
         ecs::light_column::neighbourhood around{};
         around[4] = ecs::light_column::column_slice{.occupancy = occ_, .models = emitters_};
 
-        return ecs::light_column{
-            around, material_table{}.emission(), {}
-        };
+        return ecs::light_column{around, material_table{}.emission(), {}};
     }
 
 private:
-    asset::model_identity_pool ids_;
-    asset::page_pool pages_;
-    std::vector<std::unique_ptr<asset::model>> models_;
-    std::vector<asset::chunk_occupancy> occupancy_;
-    std::vector<const asset::chunk_occupancy*> occ_;
-    std::vector<asset::content_read_view> emitters_;
+    vw::content::model_identity_pool ids_;
+    vw::content::page_pool pages_;
+    std::vector<std::unique_ptr<vw::content::model>> models_;
+    std::vector<vw::content::chunk_occupancy> occupancy_;
+    std::vector<const vw::content::chunk_occupancy*> occ_;
+    std::vector<vw::content::content_read_view> emitters_;
 };
 
 }  // namespace
 
-TEST_CASE("a lamp lights its own voxel and falls one level a step", "[block_light]") {
+TEST_CASE(
+    "a lamp lights its own voxel and falls one level a step", "[block_light]"
+) {
     column_fixture fixture{1};
     fixture.set(32, 32, 32, matter{voxels::amber[8], materials::lamp});
 
@@ -83,7 +89,9 @@ TEST_CASE("a lamp lights its own voxel and falls one level a step", "[block_ligh
     REQUIRE(light.level_at(46, 32, 32, block) == 0);
 }
 
-TEST_CASE("lava carries one voxel further than a lamp", "[block_light]") {
+TEST_CASE(
+    "lava carries one voxel further than a lamp", "[block_light]"
+) {
     column_fixture fixture{1};
     fixture.set(10, 32, 32, matter{voxels::red[8], materials::fire});
 
@@ -95,7 +103,9 @@ TEST_CASE("lava carries one voxel further than a lamp", "[block_light]") {
     REQUIRE(light.level_at(25, 32, 32, block) == 0);
 }
 
-TEST_CASE("a wall stops block light", "[block_light]") {
+TEST_CASE(
+    "a wall stops block light", "[block_light]"
+) {
     column_fixture fixture{1};
     fixture.set(32, 32, 32, matter{voxels::amber[8], materials::lamp});
     fixture.fill(vec3i{34, 0, 0}, vec3i{34, side - 1, side - 1}, voxels::gray[8]);
@@ -107,7 +117,9 @@ TEST_CASE("a wall stops block light", "[block_light]") {
     REQUIRE(light.level_at(63, 32, 32, block) == 0);
 }
 
-TEST_CASE("a world with no emitters has no block light at all", "[block_light]") {
+TEST_CASE(
+    "a world with no emitters has no block light at all", "[block_light]"
+) {
     column_fixture fixture{1};
     fixture.fill(vec3i{0, 0, 0}, vec3i{side - 1, 20, side - 1}, voxels::gray[8]);
 
@@ -121,12 +133,14 @@ TEST_CASE("a world with no emitters has no block light at all", "[block_light]")
         }
     }
 
-    const asset::light_field field = light.bake(0, block);
+    const vw::content::light_field field = light.bake(0, block);
     REQUIRE(field.is_uniform());
     REQUIRE(field.uniform_level() == 0);
 }
 
-TEST_CASE("a solid page of lava lights all the way round itself", "[block_light]") {
+TEST_CASE(
+    "a solid page of lava lights all the way round itself", "[block_light]"
+) {
     column_fixture fixture{1};
     fixture.fill(vec3i{8, 8, 8}, vec3i{15, 15, 15}, matter{voxels::red[8], materials::fire});
 
@@ -145,7 +159,9 @@ TEST_CASE("a solid page of lava lights all the way round itself", "[block_light]
     REQUIRE(light.level_at(17, 12, 12, block) == 13);
 }
 
-TEST_CASE("the two channels do not touch each other", "[block_light]") {
+TEST_CASE(
+    "the two channels do not touch each other", "[block_light]"
+) {
     column_fixture fixture{1};
     fixture.set(32, 32, 32, matter{voxels::amber[8], materials::lamp});
 
@@ -158,15 +174,17 @@ TEST_CASE("the two channels do not touch each other", "[block_light]") {
     REQUIRE(light.level_at(33, 32, 32, block) == 13);
 }
 
-TEST_CASE("a baked block field reads back what was flooded", "[block_light]") {
+TEST_CASE(
+    "a baked block field reads back what was flooded", "[block_light]"
+) {
     column_fixture fixture{1};
     fixture.set(20, 30, 40, matter{voxels::amber[8], materials::lamp});
     fixture.set(50, 10, 12, matter{voxels::red[8], materials::fire});
 
     const ecs::light_column light = fixture.light();
 
-    const asset::light_field baked_block = light.bake(0, block);
-    const asset::light_field baked_sky   = light.bake(0, sky);
+    const vw::content::light_field baked_block = light.bake(0, block);
+    const vw::content::light_field baked_sky   = light.bake(0, sky);
 
     REQUIRE_FALSE(baked_block.is_uniform());
 

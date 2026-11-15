@@ -2,7 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::ecs {
 
@@ -72,9 +72,9 @@ auto valid_region(
 }
 
 auto model_failure(
-    asset::model_error error
+    ::vw::content::model_error error
 ) -> world_edit_error {
-    return error == asset::model_error::busy_writer ?
+    return error == ::vw::content::model_error::busy_writer ?
         world_edit_error::busy :
         world_edit_error::model_failure;
 }
@@ -120,11 +120,11 @@ struct world_edit_storage {
     struct chunk_edit {
         vec3i coord;
         chunk* target = nullptr;
-        asset::model_ref reference;
-        asset::model_identity identity;
-        asset::content_read_view before;
-        asset::model_builder builder;
-        asset::dynamic_model_owner owner;
+        ::vw::content::model_ref reference;
+        ::vw::content::model_identity identity;
+        ::vw::content::content_read_view before;
+        ::vw::content::model_builder builder;
+        ::vw::content::dynamic_model_owner owner;
         std::unique_ptr<chunk> prepared;
         bool materialized = false;
         bool geometry     = false;
@@ -261,7 +261,7 @@ struct world_edit_storage {
 
     auto source(
         vec3i coord
-    ) -> asset::content_read_view {
+    ) -> ::vw::content::content_read_view {
         const uint32 index = index_of(coord);
         if (index == no_edit) {
             return context_.read(coord).voxels;
@@ -864,7 +864,7 @@ struct world_edit_storage {
 
     auto write_voxel(
         uint32 index, vec3i local, matter value
-    ) -> std::expected<void, asset::model_error> {
+    ) -> std::expected<void, ::vw::content::model_error> {
         return chunks_[index].builder.valid() ?
             chunks_[index].builder.set_voxel(local, value) :
             sessions_[index].set_voxel(local, value);
@@ -1227,13 +1227,15 @@ struct world_edit_storage {
                         static_cast<void>(fail(model_failure(owner.error())));
                         return std::unexpected(*error_);
                     }
-                    edit.owner    = std::move(*owner);
-                    auto resource = asset::resource_from(models.store(), edit.owner.reference());
+                    edit.owner = std::move(*owner);
+                    auto resource =
+                        ::vw::content::resource_from(models.store(), edit.owner.reference());
                     if (!resource) {
                         static_cast<void>(fail(model_failure(resource.error())));
                         return std::unexpected(*error_);
                     }
-                    auto volume   = std::make_shared<asset::chunk_volume>(std::move(*resource));
+                    auto volume =
+                        std::make_shared<::vw::content::chunk_volume>(std::move(*resource));
                     edit.prepared = std::unique_ptr<chunk>(new chunk(
                         *grid_->world_,
                         edit.coord,
@@ -1367,8 +1369,8 @@ struct world_edit_storage {
     uint32 cached_ = no_edit;
     coord_map<vec3i, uint32> indices_;
     std::vector<chunk_edit> chunks_;
-    std::vector<asset::model_edit_session> sessions_;
-    std::vector<asset::model_edit_session> committing_;
+    std::vector<::vw::content::model_edit_session> sessions_;
+    std::vector<::vw::content::model_edit_session> committing_;
     std::vector<uint64> dirty_;
     std::vector<cell_edit> actual_;
     std::vector<vec3i> geometry_;
@@ -1595,8 +1597,8 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
     storage.notify_new_chunks();
     for (const auto& edit : storage.chunks_) {
         const bool surface = !edit.materialized ||
-            edit.target->get_fill() == asset::model_fill::mixed ||
-            (edit.target->get_fill() == asset::model_fill::solid &&
+            edit.target->get_fill() == ::vw::content::model_fill::mixed ||
+            (edit.target->get_fill() == ::vw::content::model_fill::solid &&
              !edit.target->get_volume()->boundaries_are_solid());
         if ((edit.geometry || edit.state) && surface) {
             grid_->redraw_chunk_(edit.coord);
@@ -1609,7 +1611,7 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
                     const auto* neighbor       = grid_->find_chunk(neighbor_coord);
                     const bool newly_closed    = index != no_edit &&
                         storage.chunks_[index].materialized && neighbor != nullptr &&
-                        neighbor->get_fill() == asset::model_fill::solid &&
+                        neighbor->get_fill() == ::vw::content::model_fill::solid &&
                         neighbor->get_volume()->boundaries_are_solid();
                     if (!newly_closed) {
                         grid_->redraw_chunk_(neighbor_coord);

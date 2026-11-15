@@ -3,6 +3,27 @@ find_package(glfw3 CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 find_package(Stb REQUIRED)
 
+add_library(vw_gfx_window STATIC)
+
+target_sources(vw_gfx_window
+    PUBLIC
+        FILE_SET CXX_MODULES BASE_DIRS src FILES
+            src/window.cppm
+            src/input/devices.cppm
+            src/input/input.cppm
+            src/input/event.cppm
+            src/window/window.cppm
+    PRIVATE
+        src/input/event.cpp
+        src/window/window.cpp
+)
+
+target_include_directories(vw_gfx_window SYSTEM PRIVATE ${Vulkan_INCLUDE_DIRS})
+target_link_libraries(vw_gfx_window PUBLIC vw_core PRIVATE glfw)
+target_compile_features(vw_gfx_window PUBLIC cxx_std_23)
+vw_use_std_module(vw_gfx_window)
+vw_set_warnings(vw_gfx_window)
+
 vw_add_vulkan_module()
 
 add_library(vw_gfx STATIC)
@@ -11,6 +32,16 @@ target_sources(vw_gfx
     PUBLIC
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/gfx.cppm
+            src/presentation/presentation.cppm
+            src/presentation/lod.cppm
+            src/presentation/particle.cppm
+            src/ui/atlas/atlas.cppm
+            src/ui/canvas/canvas.cppm
+            src/ui/font/font.cppm
+            src/ui/layout/layout.cppm
+            src/ui/menu/menu.cppm
+            src/ui/text/text.cppm
+            src/ui/ui.cppm
             src/vk.cppm
             src/frames_in_flight.cppm
             src/camera/camera.cppm
@@ -65,6 +96,15 @@ target_sources(vw_gfx
             src/engine/report.cppm
             src/engine/stats.cppm
     PRIVATE
+        src/ui/atlas/atlas.cpp
+        src/ui/canvas/canvas.cpp
+        src/ui/font/font.cpp
+        src/ui/layout/layout.cpp
+        src/ui/menu/menu.cpp
+        src/ui/text/text.cpp
+
+        src/presentation/lod.cpp
+        src/presentation/particle.cpp
         src/camera/camera.cpp
         src/camera/fps_camera_controller.cpp
         src/camera/free_camera_controller.cpp
@@ -111,7 +151,7 @@ target_sources(vw_gfx
 )
 
 target_link_libraries(vw_gfx
-    PUBLIC vw_core vw_runtime vw_asset vw_ecs vw_world vw_platform VulkanHppModule
+    PUBLIC vw_core vw_world_runtime vw_world_content vw_world vw_gfx_window VulkanHppModule
     PRIVATE glfw imgui::imgui)
 target_compile_features(vw_gfx PUBLIC cxx_std_23)
 target_include_directories(vw_gfx SYSTEM PRIVATE ${Stb_INCLUDE_DIR})

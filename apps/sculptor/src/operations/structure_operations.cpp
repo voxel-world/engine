@@ -2,8 +2,7 @@ module vw.sculptor;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -86,11 +85,11 @@ auto remove_structure_operation::execute() -> void {
     const auto& structure = world.get<ecs::structure_component>(node->second);
     const auto races      = structure.get_races();
     removed_              = set_structure_params{
-        .name  = params_.name,
-        .type  = structure.get_type(),
-        .races = {races.begin(), races.end()},
-        .tier  = structure.get_tier(),
-        .size  = structure.get_size(),
+                     .name  = params_.name,
+                     .type  = structure.get_type(),
+                     .races = {races.begin(), races.end()},
+                     .tier  = structure.get_tier(),
+                     .size  = structure.get_size(),
     };
 
     world.modify(node->second).without<ecs::structure_component>();

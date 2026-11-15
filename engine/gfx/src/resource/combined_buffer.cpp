@@ -3,10 +3,9 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
@@ -199,7 +198,7 @@ combined_buffer::combined_buffer(
 
 auto combined_buffer::allocate(
     instance_key instance,
-    vw::asset::model_identity model_id,
+    vw::content::model_identity model_id,
     const mesh& mesh_data,
     const mat4f& transform_matrix,
     const vw::spatial::aabb& bounds,
@@ -346,7 +345,7 @@ auto combined_buffer::write_draw_command_(
 }
 
 auto combined_buffer::allocate_mesh(
-    vw::asset::model_identity model_id, const mesh& mesh_data
+    vw::content::model_identity model_id, const mesh& mesh_data
 ) -> void {
     const auto quad_count = static_cast<uint32>(mesh_data.quads.size());
     uint32 quad_offset    = quad_used_;
@@ -385,7 +384,7 @@ auto combined_buffer::allocate_mesh(
 }
 
 auto combined_buffer::write_mesh(
-    vw::asset::model_identity model_id, const mesh& mesh_data
+    vw::content::model_identity model_id, const mesh& mesh_data
 ) -> void {
     const auto key   = mesh_key_of(model_id, mesh_data.lod_step);
     auto& mesh_alloc = mesh_allocations_[key];

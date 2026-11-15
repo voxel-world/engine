@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -27,10 +26,10 @@ auto create_keyframe_modal::open(
     track_name_ = track_name;
     error_.clear();
 
-    time_          = state_->anim.timeline_cursor;
-    interp_index_  = 0;
-    tangent_in_    = 0.f;
-    tangent_out_   = 1.f;
+    time_           = state_->anim.timeline_cursor;
+    interp_index_   = 0;
+    tangent_in_     = 0.f;
+    tangent_out_    = 1.f;
     property_index_ = static_cast<int>(state_->anim.selected_property);
 
     if (state_->scene.name_to_entity.contains(track_name)) {
@@ -39,11 +38,11 @@ auto create_keyframe_modal::open(
         if (world.has<ecs::transform_component>(ent)) {
             auto& tc = world.get<ecs::transform_component>(ent);
 
-            auto prop = static_cast<asset::animation_property>(property_index_);
-            if (prop == asset::animation_property::position) {
+            auto prop = static_cast<vw::content::animation_property>(property_index_);
+            if (prop == vw::content::animation_property::position) {
                 value_vec3f_ = tc.get_position();
-            } else if (prop == asset::animation_property::rotation) {
-                auto rot       = tc.get_rotation_euler();
+            } else if (prop == vw::content::animation_property::rotation) {
+                auto rot         = tc.get_rotation_euler();
                 value_euler_deg_ = {
                     math::degrees(rot.x), math::degrees(rot.y), math::degrees(rot.z)
                 };
@@ -86,11 +85,11 @@ auto create_keyframe_modal::render(
             auto& world = engine_->get_world();
             if (world.has<ecs::transform_component>(ent)) {
                 auto& tc  = world.get<ecs::transform_component>(ent);
-                auto prop = static_cast<asset::animation_property>(property_index_);
-                if (prop == asset::animation_property::position) {
+                auto prop = static_cast<vw::content::animation_property>(property_index_);
+                if (prop == vw::content::animation_property::position) {
                     value_vec3f_ = tc.get_position();
-                } else if (prop == asset::animation_property::rotation) {
-                    auto rot       = tc.get_rotation_euler();
+                } else if (prop == vw::content::animation_property::rotation) {
+                    auto rot         = tc.get_rotation_euler();
                     value_euler_deg_ = {
                         math::degrees(rot.x), math::degrees(rot.y), math::degrees(rot.z)
                     };
@@ -107,11 +106,11 @@ auto create_keyframe_modal::render(
         ImGui::DragFloat("##Time", &time_, 0.01f, 0.f, 100.f, "%.3f");
         ImGui::PopItemWidth();
 
-        auto prop = static_cast<asset::animation_property>(property_index_);
+        auto prop = static_cast<vw::content::animation_property>(property_index_);
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Value");
         ImGui::SameLine(110.f);
-        if (prop == asset::animation_property::rotation) {
+        if (prop == vw::content::animation_property::rotation) {
             ImGui::PushItemWidth(60.f);
             ImGui::DragFloat("##valX", &value_euler_deg_.x, 0.1f, 0, 0, "%.2f");
             ImGui::SameLine();
@@ -178,24 +177,24 @@ auto create_keyframe_modal::create_keyframe() -> bool {
         return false;
     }
 
-    auto& clip_registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    auto& clip_registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     auto clip           = clip_registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         error_ = "Clip not found.";
         return false;
     }
 
-    auto prop  = static_cast<asset::animation_property>(property_index_);
+    auto prop   = static_cast<vw::content::animation_property>(property_index_);
     auto interp = static_cast<math::interpolation_type>(interp_index_);
 
     keyframe_value kf_val;
-    if (prop == asset::animation_property::rotation) {
+    if (prop == vw::content::animation_property::rotation) {
         vec3f euler_rad{
             math::radians(value_euler_deg_.x),
             math::radians(value_euler_deg_.y),
             math::radians(value_euler_deg_.z),
         };
-        asset::keyframe_quat kf;
+        vw::content::keyframe_quat kf;
         kf.time        = time_;
         kf.value       = math::euler_to_quat(euler_rad);
         kf.interp      = interp;
@@ -203,7 +202,7 @@ auto create_keyframe_modal::create_keyframe() -> bool {
         kf.tangent_out = tangent_out_;
         kf_val         = kf;
     } else {
-        asset::keyframe_vec3f kf;
+        vw::content::keyframe_vec3f kf;
         kf.time        = time_;
         kf.value       = value_vec3f_;
         kf.interp      = interp;

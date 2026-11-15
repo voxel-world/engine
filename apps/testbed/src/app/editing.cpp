@@ -6,9 +6,8 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -151,7 +150,9 @@ auto testbed_app::apply_tool_() -> void {
     ++edit_clicks_;
 }
 
-auto testbed_app::drop_emitter(matter id, int32 radius) -> void {
+auto testbed_app::drop_emitter(
+    matter id, int32 radius
+) -> void {
     const int32 scale = generator_params_.world_units_per_voxel;
 
     const auto floor_div = [](int32 a, int32 b) -> int32 {
@@ -172,16 +173,14 @@ auto testbed_app::drop_emitter(matter id, int32 radius) -> void {
         for (int32 dz = -radius; dz <= radius; ++dz) {
             for (int32 dx = -radius; dx <= radius; ++dx) {
                 world_grid_->set_voxel(
-                    {(vx + dx) * scale, (*surface + dy) * scale, (vz + dz) * scale},
-                    id
+                    {(vx + dx) * scale, (*surface + dy) * scale, (vz + dz) * scale}, id
                 );
             }
         }
     }
 
     const int32 side = (2 * radius) + 1;
-    drop_status_ =
-        std::format("{} voxels at {},{},{}", side * side * side, vx, *surface, vz);
+    drop_status_     = std::format("{} voxels at {},{},{}", side * side * side, vx, *surface, vz);
 }
 
 }  // namespace vw::testbed

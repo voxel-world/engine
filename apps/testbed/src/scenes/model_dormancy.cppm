@@ -3,8 +3,7 @@ export module vw.testbed:scenes.model_dormancy;
 import std;
 import vw.core;
 import vw.gfx;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :app;
 import :args;
@@ -32,7 +31,7 @@ private:
     struct group final {
         ecs::entity root;
         ecs::entity part;
-        asset::model_ref reference;
+        vw::content::model_ref reference;
         vec3f initial_position;
     };
     auto spawn_() -> void;

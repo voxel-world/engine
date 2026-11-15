@@ -2,15 +2,13 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 
 namespace vw::game {
 namespace {
 
 constexpr uint32 searches_per_tick = 2;
-constexpr uint32 nodes_per_tick = 400;
+constexpr uint32 nodes_per_tick    = 400;
 constexpr float32 min_turning_pace = 0.2f;
 
 }  // namespace
@@ -35,8 +33,9 @@ auto brain_context::walker_of(
         const float32 pull    = std::abs(world_->system<ecs::physics_system>().get_gravity());
         const float32 rise    = pull > math::epsilon ? (impulse * impulse) / (2.0f * pull) : 0.0f;
         if (mind->profile.legs.jumps) {
-            walker.jump_voxels =
-                std::max(static_cast<int32>(std::floor((rise - mind->profile.legs.jump_clearance) / unit)), 0);
+            walker.jump_voxels = std::max(
+                static_cast<int32>(std::floor((rise - mind->profile.legs.jump_clearance) / unit)), 0
+            );
         }
         walker.drop_voxels = static_cast<int32>(std::floor(mind->profile.legs.drop_height / unit));
     }
@@ -105,8 +104,8 @@ auto brain_context::way_to_(
 
 auto brain_context::steer(
     ecs::entity ent, brain_component& mind, const brain_wish& wish, float32 delta_time
-) -> input_frame {
-    input_frame frame;
+) -> command_frame {
+    command_frame frame;
     std::optional<vec3f> aim;
     bool leaps = false;
     note_crowd_(ent);
@@ -133,9 +132,12 @@ auto brain_context::steer(
             const float32 near = flat_distance(other.position, self->position);
             if (near > math::epsilon && near < crowd_.spacing.separation_range) {
                 const float32 press = (1.0f - (near / crowd_.spacing.separation_range)) / near;
-                push = push + vec3f{
-                    self->position.x - other.position.x, 0.0f, self->position.z - other.position.z
-                } * press;
+                push                = push +
+                    vec3f{
+                        self->position.x - other.position.x,
+                        0.0f,
+                        self->position.z - other.position.z
+                    } * press;
             }
         }
         const vec3f mixed    = heading + push * crowd_.spacing.separation_weight;
@@ -146,7 +148,9 @@ auto brain_context::steer(
             const float32 unit =
                 grid != nullptr ? static_cast<float32>(grid->world_units_per_voxel()) : 0.0f;
             if (grid == nullptr || math::length(push) <= math::epsilon ||
-                paths_.walks_straight(*grid, walker_of(ent), self->position, self->position + aside * unit)) {
+                paths_.walks_straight(
+                    *grid, walker_of(ent), self->position, self->position + aside * unit
+                )) {
                 heading = aside;
             }
         }
@@ -159,7 +163,7 @@ auto brain_context::steer(
             const float32 unit = static_cast<float32>(grid->world_units_per_voxel());
             const float32 legs = walker_of(ent).leg_voxels * unit;
             const auto* body   = world_->try_get<ecs::rigid_body_state_component>(ent);
-            leaps              = aim->y - self->position.y > legs + (unit * 0.25f) && run < unit * 1.75f &&
+            leaps = aim->y - self->position.y > legs + (unit * 0.25f) && run < unit * 1.75f &&
                 body != nullptr && body->grounded;
         }
     } else if (wish.face) {
@@ -168,34 +172,36 @@ auto brain_context::steer(
     mind.look_pitch_degrees = 0.0f;
     if (wish.aim_at && self != nullptr && !wish.go_to) {
         constexpr float32 eye_above_feet = 30.0f;
-        const vec3f from = self->position + vec3f{0.0f, eye_above_feet, 0.0f};
-        const vec3f line = *wish.aim_at - from;
-        const float32 flat = std::sqrt((line.x * line.x) + (line.z * line.z));
+        const vec3f from                 = self->position + vec3f{0.0f, eye_above_feet, 0.0f};
+        const vec3f line                 = *wish.aim_at - from;
+        const float32 flat               = std::sqrt((line.x * line.x) + (line.z * line.z));
         if (flat > math::epsilon) {
             wanted_yaw              = math::degrees(std::atan2(line.x, line.z));
             mind.look_pitch_degrees = math::degrees(std::atan2(line.y, flat));
         }
     }
     if (wanted_yaw) {
-        const float32 turn = *wanted_yaw - mind.look_yaw_degrees;
-        const float32 left = math::degrees(wrapped(math::radians(turn)));
-        const float32 step = mind.profile.legs.turn_degrees_per_second * delta_time;
-        mind.look_yaw_degrees = sharp || std::abs(left) <= step
-            ? *wanted_yaw
-            : mind.look_yaw_degrees + (left > 0.0f ? step : -step);
+        const float32 turn    = *wanted_yaw - mind.look_yaw_degrees;
+        const float32 left    = math::degrees(wrapped(math::radians(turn)));
+        const float32 step    = mind.profile.legs.turn_degrees_per_second * delta_time;
+        mind.look_yaw_degrees = sharp || std::abs(left) <= step ?
+            *wanted_yaw :
+            mind.look_yaw_degrees + (left > 0.0f ? step : -step);
         if (pace > 0.0f) {
             const float32 still = math::radians(*wanted_yaw - mind.look_yaw_degrees);
             frame.move_forward  = pace * std::max(std::cos(still), min_turning_pace);
         }
     }
     if (wish.back_off && wish.face && self != nullptr) {
-        const auto* grid   = world_->system<ecs::world_grid_system>().grid();
-        const float32 run  = math::length(vec3f{wish.face->x, 0.0f, wish.face->z});
-        const float32 unit = grid != nullptr ? static_cast<float32>(grid->world_units_per_voxel()) : 0.0f;
+        const auto* grid  = world_->system<ecs::world_grid_system>().grid();
+        const float32 run = math::length(vec3f{wish.face->x, 0.0f, wish.face->z});
+        const float32 unit =
+            grid != nullptr ? static_cast<float32>(grid->world_units_per_voxel()) : 0.0f;
         if (run > math::epsilon) {
-            const vec3f behind = self->position -
-                vec3f{wish.face->x, 0.0f, wish.face->z} * (unit * 1.5f / run);
-            if (grid == nullptr || paths_.walks_straight(*grid, walker_of(ent), self->position, behind)) {
+            const vec3f behind =
+                self->position - vec3f{wish.face->x, 0.0f, wish.face->z} * (unit * 1.5f / run);
+            if (grid == nullptr ||
+                paths_.walks_straight(*grid, walker_of(ent), self->position, behind)) {
                 frame.move_forward = -1.0f;
             }
         }
@@ -203,21 +209,21 @@ auto brain_context::steer(
     frame.look_yaw_degrees   = mind.look_yaw_degrees;
     frame.look_pitch_degrees = mind.look_pitch_degrees;
 
-    input_action_mask held = 0;
+    command_action_mask held = 0;
     if (wish.draw) {
-        held |= action_bit(input_action::attack);
+        held |= action_bit(command_action::attack);
     }
     if (wish.guard) {
-        held |= action_bit(input_action::block);
+        held |= action_bit(command_action::block);
     }
     if (wish.strike) {
-        held |= action_bit(input_action::attack);
+        held |= action_bit(command_action::attack);
     }
     if (wish.heavy) {
-        held |= action_bit(input_action::ability_1);
+        held |= action_bit(command_action::ability_1);
     }
     if (wish.charge) {
-        held |= action_bit(input_action::attack);
+        held |= action_bit(command_action::attack);
     }
     if (wish.skill) {
         held |= action_bit(*wish.skill);
@@ -230,20 +236,20 @@ auto brain_context::steer(
         const vec3f away =
             length > math::epsilon ? from * (1.0f / length) : vec3f{0.0f, 0.0f, -1.0f};
         const vec3f left{-away.z, 0.0f, away.x};
-        const auto* grid   = world_->system<ecs::world_grid_system>().grid();
+        const auto* grid = world_->system<ecs::world_grid_system>().grid();
         const float32 unit =
             grid != nullptr ? static_cast<float32>(grid->world_units_per_voxel()) : 0.0f;
         const vec3f aside = self->position + left * (unit * 3.0f);
-        const bool room   = grid == nullptr ||
-            paths_.walks_straight(*grid, walker_of(ent), self->position, aside);
+        const bool room =
+            grid == nullptr || paths_.walks_straight(*grid, walker_of(ent), self->position, aside);
         const vec3f way    = room ? left : left * -1.0f;
         const float32 yaw  = math::radians(frame.look_yaw_degrees);
         frame.move_forward = (way.x * std::sin(yaw)) + (way.z * std::cos(yaw));
         frame.move_right   = (way.x * std::cos(yaw)) - (way.z * std::sin(yaw));
-        held |= action_bit(input_action::dodge);
+        held |= action_bit(command_action::dodge);
     }
     if (leaps) {
-        held |= action_bit(input_action::jump);
+        held |= action_bit(command_action::jump);
     }
     frame.held     = held;
     frame.pressed  = held & ~mind.held;

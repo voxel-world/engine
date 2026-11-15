@@ -3,7 +3,6 @@ export module vw.game:spawn.fighter;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :humanoid.body;
 import :humanoid.dodge;
@@ -49,7 +48,7 @@ struct fighter_recipe final {
     voxel innards = voxels::red[5];
     std::string_view kind;
     loot_rank rank = loot_rank::common;
-    float32 mass = 60.0f;
+    float32 mass   = 60.0f;
 };
 
 inline constexpr fighter_recipe skeleton_recipe{
@@ -59,15 +58,16 @@ inline constexpr fighter_recipe skeleton_recipe{
     .side   = faction::undead,
     .health = 40,
     .moves  = skeleton_moves,
-    .stats  = {
-        .weapon_damage  = 26.0f,
-        .main_attribute = 0.0f,
-        .armor          = 0.0f,
-        .crit_chance    = 0.0f,
-        .tier           = 1,
-        .steadiness     = poise::none,
-        .aims_at_zones  = false,
-    },
+    .stats =
+        {
+            .weapon_damage  = 26.0f,
+            .main_attribute = 0.0f,
+            .armor          = 0.0f,
+            .crit_chance    = 0.0f,
+            .tier           = 1,
+            .steadiness     = poise::none,
+            .aims_at_zones  = false,
+        },
     .innards = voxels::gray[16],
     .kind    = "skeleton",
 };
@@ -79,20 +79,22 @@ inline constexpr fighter_recipe skeleton_archer_recipe{
     .side   = faction::undead,
     .health = 32,
     .moves  = skeleton_moves,
-    .stats  = {
-        .weapon_damage  = 10.0f,
-        .main_attribute = 0.0f,
-        .armor          = 0.0f,
-        .crit_chance    = 0.0f,
-        .tier           = 1,
-        .steadiness     = poise::none,
-        .aims_at_zones  = false,
-    },
+    .stats =
+        {
+            .weapon_damage  = 10.0f,
+            .main_attribute = 0.0f,
+            .armor          = 0.0f,
+            .crit_chance    = 0.0f,
+            .tier           = 1,
+            .steadiness     = poise::none,
+            .aims_at_zones  = false,
+        },
     .innards = voxels::gray[16],
     .kind    = "skeleton",
 };
 
 struct fighter_component final {
+    voxel innards    = voxels::red[5];
     using written_by = fighter_system;
 
     float32 mass = 60.0f;
@@ -111,7 +113,10 @@ struct held_kit final {
 };
 
 struct fighter_view final {
-    fighter_view(const ecs::world& w, ecs::entity ent) : world_{&w}, fighter_{ent} {}
+    fighter_view(
+        const ecs::world& w, ecs::entity ent
+    )
+        : world_{&w}, fighter_{ent} {}
 
     [[nodiscard]] auto rig() const -> const humanoid_rig_component& {
         return part_<humanoid_rig_component>();
@@ -198,7 +203,10 @@ private:
 };
 
 struct fighter_tuning final {
-    explicit fighter_tuning(ecs::world& w) : world_{&w} {}
+    explicit fighter_tuning(
+        ecs::world& w
+    )
+        : world_{&w} {}
 
     [[nodiscard]] auto drive() const -> drive_tuning&;
     [[nodiscard]] auto air() const -> air_tuning&;
@@ -221,8 +229,9 @@ public:
     auto update(float32 delta_time) -> void;
 
     [[nodiscard]] auto spawn(const fighter_recipe& recipe = {}) -> ecs::entity;
-    [[nodiscard]] auto spawn_at(const fighter_recipe& recipe, const vec2f& post, float32 clearance_voxels = 0.0f)
-        -> ecs::entity;
+    [[nodiscard]] auto spawn_at(
+        const fighter_recipe& recipe, const vec2f& post, float32 clearance_voxels = 0.0f
+    ) -> ecs::entity;
     auto revive(ecs::entity fighter) -> void;
     auto arm(ecs::entity fighter, loadout wanted) -> void;
     auto hold(ecs::entity fighter, const held_kit& kit) -> void;

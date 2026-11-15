@@ -7,9 +7,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -19,7 +18,9 @@ add_model_component_modal::add_model_component_modal(
 )
     : engine_(&eng), state_(&state), op_manager_(&op_manager) {}
 
-auto add_model_component_modal::open(const std::string& entity_name) -> void {
+auto add_model_component_modal::open(
+    const std::string& entity_name
+) -> void {
     need_open_   = true;
     entity_name_ = entity_name;
     size_        = {8, 8, 8};
@@ -71,8 +72,7 @@ auto add_model_component_modal::confirm_() -> bool {
     }
 
     auto op = std::make_unique<add_model_component_operation>(
-        *engine_, *state_,
-        add_model_component_params{.name = entity_name_, .size = size_}
+        *engine_, *state_, add_model_component_params{.name = entity_name_, .size = size_}
     );
     op_manager_->execute(std::move(op));
     return true;

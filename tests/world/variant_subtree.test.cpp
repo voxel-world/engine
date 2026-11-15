@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -17,7 +16,9 @@ namespace fs = std::filesystem;
 struct temp_assets final {
     fs::path root;
 
-    explicit temp_assets(std::string_view name)
+    explicit temp_assets(
+        std::string_view name
+    )
         : root(fs::temp_directory_path() / std::format("vw_variant_{}", name)) {
         fs::remove_all(root);
         fs::create_directories(root / "prefabs");
@@ -31,7 +32,9 @@ struct temp_assets final {
     temp_assets(const temp_assets&)                    = delete;
     auto operator=(const temp_assets&) -> temp_assets& = delete;
 
-    auto write(std::string_view relative, std::string_view text) const -> void {
+    auto write(
+        std::string_view relative, std::string_view text
+    ) const -> void {
         std::ofstream file(root / fs::path{relative});
         file << text;
     }
@@ -59,12 +62,14 @@ struct subtree_fixture final {
     temp_assets assets;
     world w;
     voxel_registry voxel_types;
-    asset::vox_parser_plain parser;
-    asset::model_library library;
+    vw::content::vox_parser_plain parser;
+    vw::content::model_library library;
 
-    explicit subtree_fixture(std::string_view name)
+    explicit subtree_fixture(
+        std::string_view name
+    )
         : assets(name)
-        , library(w.resource<asset::model_registry>(), voxel_types, assets.root.string()) {
+        , library(w.resource<vw::content::model_registry>(), voxel_types, assets.root.string()) {
         assets.write("prefabs/head_orc.vox", orc_head);
         assets.write("prefabs/head_bare.vox", bare_head);
     }
@@ -74,11 +79,11 @@ struct subtree_fixture final {
     }
 };
 
-auto make_prefab() -> asset::vox_prefab_data {
-    asset::vox_prefab_data prefab;
+auto make_prefab() -> vw::content::vox_prefab_data {
+    vw::content::vox_prefab_data prefab;
     prefab.root_name = "head";
 
-    asset::vox_entity_data head;
+    vw::content::vox_entity_data head;
     head.name = "head";
     head.add("transform", "0 11 0\t0 0 0\t1 1 1");
     head.add("variant", "head")
@@ -94,7 +99,9 @@ auto make_prefab() -> asset::vox_prefab_data {
 
 }  // namespace
 
-TEST_CASE("a subtree candidate hangs under the node", "[variant]") {
+TEST_CASE(
+    "a subtree candidate hangs under the node", "[variant]"
+) {
     subtree_fixture fx{"put"};
 
     auto deserializer = fx.deserializer();
@@ -116,7 +123,9 @@ TEST_CASE("a subtree candidate hangs under the node", "[variant]") {
     REQUIRE(fx.w.has<socket_component>(content));
 }
 
-TEST_CASE("a candidate that does not close the slot is refused", "[variant]") {
+TEST_CASE(
+    "a candidate that does not close the slot is refused", "[variant]"
+) {
     subtree_fixture fx{"contract"};
 
     auto deserializer = fx.deserializer();
@@ -138,7 +147,9 @@ TEST_CASE("a candidate that does not close the slot is refused", "[variant]") {
     REQUIRE(slot.content == before);
 }
 
-TEST_CASE("content by reference stays out of the file", "[variant]") {
+TEST_CASE(
+    "content by reference stays out of the file", "[variant]"
+) {
     subtree_fixture fx{"write"};
 
     auto deserializer = fx.deserializer();
@@ -149,7 +160,7 @@ TEST_CASE("content by reference stays out of the file", "[variant]") {
     REQUIRE(deserializer.put_variant(head, 0).has_value());
     fx.w.step();
 
-    asset::vox_writer_plain writer;
+    vw::content::vox_writer_plain writer;
     vox_serializer serializer{fx.w, writer, head, {.entity_names = res.entity_to_name}};
 
     const auto written = serializer.extract();

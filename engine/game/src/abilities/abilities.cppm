@@ -3,8 +3,8 @@ export module vw.game:abilities;
 import std;
 
 import vw.core;
-import vw.ecs;
-import :input.mapper;
+import vw.world;
+import :commands;
 import :combat.resource;
 
 export namespace vw::game {
@@ -20,18 +20,20 @@ enum class ability_id : uint8 {
     focus,
 };
 
-[[nodiscard]] constexpr auto action_of(ability_slot slot) -> input_action {
+[[nodiscard]] constexpr auto action_of(
+    ability_slot slot
+) -> command_action {
     switch (slot) {
         case ability_slot::first:
-            return input_action::ability_1;
+            return command_action::ability_1;
         case ability_slot::second:
-            return input_action::ability_2;
+            return command_action::ability_2;
         case ability_slot::third:
-            return input_action::ability_3;
+            return command_action::ability_3;
         case ability_slot::class_ability:
             break;
     }
-    return input_action::ability_class;
+    return command_action::ability_class;
 }
 
 struct ability_def final {
@@ -40,26 +42,43 @@ struct ability_def final {
     ability_slot slot = ability_slot::first;
     std::string_view icon;
 
-    [[nodiscard]] constexpr auto action() const -> input_action {
+    [[nodiscard]] constexpr auto action() const -> command_action {
         return action_of(slot);
     }
 };
 
 inline constexpr auto ability_defs = std::to_array<ability_def>({
     {.id = ability_id::whirl, .name = "whirl", .slot = ability_slot::first, .icon = "icon_whirl"},
-    {.id = ability_id::pommel, .name = "pommel", .slot = ability_slot::second, .icon = "icon_pommel"},
-    {.id = ability_id::charge, .name = "charge", .slot = ability_slot::third, .icon = "icon_charge"},
-    {.id = ability_id::volley, .name = "volley", .slot = ability_slot::first, .icon = "icon_volley"},
+    {.id   = ability_id::pommel,
+     .name = "pommel",
+     .slot = ability_slot::second,
+     .icon = "icon_pommel"},
+    {.id   = ability_id::charge,
+     .name = "charge",
+     .slot = ability_slot::third,
+     .icon = "icon_charge"},
+    {.id   = ability_id::volley,
+     .name = "volley",
+     .slot = ability_slot::first,
+     .icon = "icon_volley"},
     {.id = ability_id::pin, .name = "pin", .slot = ability_slot::second, .icon = "icon_pin"},
     {.id   = ability_id::backstep,
      .name = "backstep",
      .slot = ability_slot::third,
      .icon = "icon_backstep"},
-    {.id = ability_id::fury, .name = "fury", .slot = ability_slot::class_ability, .icon = "icon_fury"},
-    {.id = ability_id::focus, .name = "focus", .slot = ability_slot::class_ability, .icon = "icon_focus"},
+    {.id   = ability_id::fury,
+     .name = "fury",
+     .slot = ability_slot::class_ability,
+     .icon = "icon_fury"},
+    {.id   = ability_id::focus,
+     .name = "focus",
+     .slot = ability_slot::class_ability,
+     .icon = "icon_focus"},
 });
 
-[[nodiscard]] constexpr auto ability_def_of(ability_id id) -> const ability_def& {
+[[nodiscard]] constexpr auto ability_def_of(
+    ability_id id
+) -> const ability_def& {
     return ability_defs[std::to_underlying(id)];
 }
 

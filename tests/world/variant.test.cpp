@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -12,20 +11,20 @@ using namespace vw::ecs;
 
 namespace {
 
-const asset::asset_ref small_ref{"models/m_human/head.voxm"};
-const asset::asset_ref big_ref{"models/m_human/head_big.voxm"};
+const vw::content::asset_ref small_ref{"models/m_human/head.voxm"};
+const vw::content::asset_ref big_ref{"models/m_human/head_big.voxm"};
 
 struct variant_fixture final {
     world w;
     voxel_registry voxel_types;
-    asset::vox_parser_plain parser;
-    asset::model_library library;
+    vw::content::vox_parser_plain parser;
+    vw::content::model_library library;
 
     explicit variant_fixture(
-        asset::model_library_mode mode = asset::model_library_mode::runtime_static
+        vw::content::model_library_mode mode = vw::content::model_library_mode::runtime_static
     )
-        : library{w.resource<asset::model_registry>(), voxel_types, ".", mode} {
-        auto& models = w.resource<asset::model_registry>();
+        : library{w.resource<vw::content::model_registry>(), voxel_types, ".", mode} {
+        auto& models = w.resource<vw::content::model_registry>();
 
         auto small = models.create_unnamed(vec3i{4, 4, 4});
         small->set_pivot(vec3f{2.0F, 2.0F, 2.0F});
@@ -37,7 +36,7 @@ struct variant_fixture final {
     }
 
     [[nodiscard]] auto instantiate(
-        const asset::vox_prefab_data& prefab, const vox_deserializer::options& options = {}
+        const vw::content::vox_prefab_data& prefab, const vox_deserializer::options& options = {}
     ) -> vox_deserializer::result {
         vox_deserializer deserializer{w, parser, library};
         auto res = deserializer.instantiate(prefab, options);
@@ -46,11 +45,11 @@ struct variant_fixture final {
     }
 };
 
-auto make_prefab() -> asset::vox_prefab_data {
-    asset::vox_prefab_data prefab;
+auto make_prefab() -> vw::content::vox_prefab_data {
+    vw::content::vox_prefab_data prefab;
     prefab.root_name = "head";
 
-    asset::vox_entity_data head;
+    vw::content::vox_entity_data head;
     head.name = "head";
     head.add("transform", "0 11 0\t0 0 0\t1 1 1");
     head.add("model", small_ref.str());
@@ -62,7 +61,7 @@ auto make_prefab() -> asset::vox_prefab_data {
         .set_prop("socket", "helmet");
     prefab.entities.push_back(head);
 
-    asset::vox_entity_data helmet;
+    vw::content::vox_entity_data helmet;
     helmet.name        = "helmet";
     helmet.parent_name = "head";
     helmet.add("transform", "0 3 0\t0 0 0\t1 1 1");
@@ -91,7 +90,7 @@ TEST_CASE(
     REQUIRE(slot.required_targets == std::vector<std::string>{"head"});
     REQUIRE(slot.required_sockets == std::vector<std::string>{"helmet"});
 
-    asset::vox_writer_plain writer;
+    vw::content::vox_writer_plain writer;
     vox_serializer serializer{fx.w, writer, head, {.entity_names = res.entity_to_name}};
 
     const auto written = serializer.extract();
@@ -205,17 +204,18 @@ TEST_CASE(
     const auto second_head = second.name_to_entity.at("head");
     const auto& initial    = fx.w.get<model_component>(first_head);
     REQUIRE(initial.resource.managed());
-    REQUIRE(initial.reference().kind == asset::model_kind::static_asset);
+    REQUIRE(initial.reference().kind == vw::content::model_kind::static_asset);
     REQUIRE(initial.reference() == fx.w.get<model_component>(second_head).reference());
     const auto shared = initial.reference();
     REQUIRE(fx.w.system<variant_system>().apply(first_head, fx.library, 1));
     REQUIRE(fx.w.get<model_component>(first_head).reference() != shared);
     REQUIRE(fx.w.get<model_component>(second_head).reference() == shared);
-    asset::vox_writer_plain writer;
+    vw::content::vox_writer_plain writer;
     vox_serializer serializer{fx.w, writer, first_head, {.entity_names = first.entity_to_name}};
     const auto prefab = serializer.extract();
-    const auto found =
-        std::ranges::find(prefab.entities, std::string{"head"}, &asset::vox_entity_data::name);
+    const auto found  = std::ranges::find(
+        prefab.entities, std::string{"head"}, &vw::content::vox_entity_data::name
+    );
     REQUIRE(found != prefab.entities.end());
     const auto* model = found->find("model");
     REQUIRE(model != nullptr);
@@ -227,7 +227,7 @@ TEST_CASE(
     "document prefab instances and variants receive independent editable volumes",
     "[variant][model_document]"
 ) {
-    variant_fixture fx{asset::model_library_mode::editor_document};
+    variant_fixture fx{vw::content::model_library_mode::editor_document};
     auto prefab = make_prefab();
     prefab.entities.back().add("model", small_ref.str());
     const auto first    = fx.instantiate(prefab);
@@ -237,7 +237,7 @@ TEST_CASE(
     const auto other    = second.name_to_entity.at("head");
     auto& models        = fx.w.system<model_system>();
     const auto original = models.reference(head);
-    REQUIRE(original.kind == asset::model_kind::dynamic_instance);
+    REQUIRE(original.kind == vw::content::model_kind::dynamic_instance);
     REQUIRE(original != models.reference(helmet));
     REQUIRE(original != models.reference(other));
     REQUIRE(models.edit(head, [](auto& edit) {
@@ -251,12 +251,12 @@ TEST_CASE(
     REQUIRE(retained);
     REQUIRE(fx.w.system<variant_system>().apply(head, fx.library, 1));
     REQUIRE(models.reference(head) != original);
-    REQUIRE(models.reference(head).kind == asset::model_kind::dynamic_instance);
+    REQUIRE(models.reference(head).kind == vw::content::model_kind::dynamic_instance);
     REQUIRE(models.read(head).size() == vec3i{8, 10, 8});
     REQUIRE(retained->view().get_state(0, 0, 0) == voxel_state{7});
     REQUIRE(models.restore(head, *retained, small_ref));
     REQUIRE(models.read(head).size() == vec3i{4, 4, 4});
-    asset::vox_writer_plain writer;
+    vw::content::vox_writer_plain writer;
     vox_serializer serializer{fx.w, writer, head, {.entity_names = first.entity_to_name}};
     const auto saved = serializer.extract();
     REQUIRE(saved.entities.front().find("model")->value == small_ref.str());
@@ -267,7 +267,7 @@ TEST_CASE(
     "document previews explicitly share static models while editable overrides remain independent",
     "[variant][model_document]"
 ) {
-    variant_fixture fx{asset::model_library_mode::editor_document};
+    variant_fixture fx{vw::content::model_library_mode::editor_document};
     const auto first =
         fx.instantiate(make_prefab(), {.models = model_instance_mode::static_instance});
     const auto second =
@@ -278,17 +278,17 @@ TEST_CASE(
     const auto second_head   = second.name_to_entity.at("head");
     const auto editable_head = editable.name_to_entity.at("head");
     auto& models             = fx.w.system<model_system>();
-    REQUIRE(models.reference(first_head).kind == asset::model_kind::static_asset);
+    REQUIRE(models.reference(first_head).kind == vw::content::model_kind::static_asset);
     REQUIRE(models.reference(first_head) == models.reference(second_head));
-    REQUIRE(models.reference(editable_head).kind == asset::model_kind::dynamic_instance);
+    REQUIRE(models.reference(editable_head).kind == vw::content::model_kind::dynamic_instance);
     REQUIRE(
         models.edit(first_head, [](auto& edit) { edit.fill(voxel{9}); }).error() ==
-        asset::model_error::immutable_model
+        vw::content::model_error::immutable_model
     );
     REQUIRE(fx.w.system<variant_system>().apply(
         first_head, fx.library, 1, model_instance_mode::static_instance
     ));
-    REQUIRE(models.reference(first_head).kind == asset::model_kind::static_asset);
+    REQUIRE(models.reference(first_head).kind == vw::content::model_kind::static_asset);
     REQUIRE(models.read(second_head).size() == vec3i{4, 4, 4});
     REQUIRE(models.read(editable_head).size() == vec3i{4, 4, 4});
     auto old_static = fx.library.find_resource(small_ref);

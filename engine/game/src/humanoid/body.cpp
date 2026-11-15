@@ -2,10 +2,8 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.physics;
 
 namespace vw::game {
 namespace {
@@ -20,10 +18,17 @@ constexpr float32 head_ignore_beyond_degrees  = 110.0f;
 constexpr std::array<std::string_view, 3> hit_reactions{"hit", "hit_half", "hit_quarter"};
 
 constexpr std::array<std::string_view, 6> part_names{
-    "body", "head", "hand_right", "hand_left", "foot_right", "foot_left",
+    "body",
+    "head",
+    "hand_right",
+    "hand_left",
+    "foot_right",
+    "foot_left",
 };
 
-auto stun_effect_of(stagger_kind kind) -> effect_kind {
+auto stun_effect_of(
+    stagger_kind kind
+) -> effect_kind {
     switch (kind) {
         case stagger_kind::guard_break:
             return effect_kind::guard_broken;
@@ -35,18 +40,23 @@ auto stun_effect_of(stagger_kind kind) -> effect_kind {
     return effect_kind::stun;
 }
 
-auto wrapped_radians(float32 angle) -> float32 {
+auto wrapped_radians(
+    float32 angle
+) -> float32 {
     return std::atan2(std::sin(angle), std::cos(angle));
 }
 
-auto same_gait(const physics::walker_gait& one, const physics::walker_gait& other) -> bool {
+auto same_gait(
+    const physics::walker_gait& one, const physics::walker_gait& other
+) -> bool {
     return one.leg_voxels == other.leg_voxels && one.step_hop_voxels == other.step_hop_voxels &&
         one.rise_speed == other.rise_speed && one.sink_speed == other.sink_speed &&
         one.move_speed == other.move_speed && one.lead_voxels == other.lead_voxels;
 }
 
-auto lean_degrees(float32 acceleration, float32 full_acceleration, float32 full_degrees)
-    -> float32 {
+auto lean_degrees(
+    float32 acceleration, float32 full_acceleration, float32 full_degrees
+) -> float32 {
     if (full_acceleration <= 0.0f) {
         return 0.0f;
     }
@@ -55,21 +65,28 @@ auto lean_degrees(float32 acceleration, float32 full_acceleration, float32 full_
 
 }  // namespace
 
-auto turned(const quat& turn, const vec3f& v) -> vec3f {
+auto turned(
+    const quat& turn, const vec3f& v
+) -> vec3f {
     const vec3f axis{turn.x, turn.y, turn.z};
     const vec3f t = math::cross(axis, v) * 2.0f;
     return v + t * turn.w + math::cross(axis, t);
 }
 
 auto approach_planar(
-    const vec3f& now, const vec3f& goal, float32 speed, float32 speed_up_seconds,
-    float32 slow_down_seconds, float32 delta_time
+    const vec3f& now,
+    const vec3f& goal,
+    float32 speed,
+    float32 speed_up_seconds,
+    float32 slow_down_seconds,
+    float32 delta_time
 ) -> vec3f {
     const bool slowing    = math::length_squared(goal) < math::length_squared(now);
     const float32 seconds = slowing ? slow_down_seconds : speed_up_seconds;
-    const float32 step    = seconds > 0.0f ? speed / seconds * delta_time : std::numeric_limits<float32>::max();
-    const vec3f gap       = goal - now;
-    const float32 length  = math::length(gap);
+    const float32 step =
+        seconds > 0.0f ? speed / seconds * delta_time : std::numeric_limits<float32>::max();
+    const vec3f gap      = goal - now;
+    const float32 length = math::length(gap);
     return length <= step ? goal : now + gap * (step / length);
 }
 
@@ -79,10 +96,10 @@ auto turned_toward(
     if (math::length(facing) <= 0.001f) {
         return now;
     }
-    const quat target         = math::quat_look_y(facing);
-    const float32 alignment   = math::clamp(std::abs(math::dot(now, target)), 0.0f, 1.0f);
-    const float32 remaining   = 2.0f * std::acos(alignment);
-    const float32 step        = math::radians(degrees_per_second) * delta_time;
+    const quat target       = math::quat_look_y(facing);
+    const float32 alignment = math::clamp(std::abs(math::dot(now, target)), 0.0f, 1.0f);
+    const float32 remaining = 2.0f * std::acos(alignment);
+    const float32 step      = math::radians(degrees_per_second) * delta_time;
     if (remaining > step) {
         return math::slerp(now, target, step / remaining);
     }
@@ -90,8 +107,13 @@ auto turned_toward(
 }
 
 auto dash_drive(
-    const vec3f& direction, float32 distance, float32 seconds, float32 elapsed, float32 delta_time,
-    const drive_tuning& drive, drive_rank rank
+    const vec3f& direction,
+    float32 distance,
+    float32 seconds,
+    float32 elapsed,
+    float32 delta_time,
+    const drive_tuning& drive,
+    drive_rank rank
 ) -> body_drive {
     float32 speed = 0.0f;
     if (seconds > 0.0f) {
@@ -108,7 +130,9 @@ auto dash_drive(
     };
 }
 
-auto age_input_buffer(float32& seconds_left, float32 delta_time) -> void {
+auto age_input_buffer(
+    float32& seconds_left, float32 delta_time
+) -> void {
     if (seconds_left < 0.0f) {
         return;
     }
@@ -124,14 +148,16 @@ auto stance_pace(
     const float32 ahead = math::dot(move_dir, forward);
     const float32 aside = math::dot(move_dir, right);
     return ahead * ahead *
-            (ahead >= 0.0f ? tuning.guard_speed_scale : tuning.guard_back_speed_scale) +
+        (ahead >= 0.0f ? tuning.guard_speed_scale : tuning.guard_back_speed_scale) +
         aside * aside * tuning.guard_side_speed_scale;
 }
 
-auto heading_of(const input_frame& frame) -> control_heading {
+auto heading_of(
+    const command_frame& frame
+) -> control_heading {
     control_heading heading;
-    heading.forward  = frame.look_forward_flat();
-    heading.right    = frame.look_right_flat();
+    heading.forward    = frame.look_forward_flat();
+    heading.right      = frame.look_right_flat();
     const vec3f pushed = heading.forward * frame.move_forward + heading.right * frame.move_right;
     heading.move_dir   = math::normalize(pushed);
     heading.pace       = std::min(math::length(pushed), 1.0f);
@@ -140,7 +166,7 @@ auto heading_of(const input_frame& frame) -> control_heading {
 }
 
 humanoid_reaction_system::humanoid_reaction_system(
-    ecs::world& w, asset::asset_storage& assets
+    ecs::world& w, ::vw::content::asset_storage& assets
 )
     : world_{&w}, assets_{&assets} {}
 
@@ -149,92 +175,102 @@ auto humanoid_reaction_system::update(
 ) -> void {
     auto& animation = world_->system<ecs::animation_system>();
 
-    world_->registry().for_each<body_status_component>([&](ecs::entity ent, body_status_component& state) {
-        if (world_->has<surface_placement_component>(ent)) {
-            return;
-        }
-
-        if (state.freeze_left > 0.0f) {
-            const bool fresh    = state.freeze_fresh;
-            state.freeze_fresh = false;
-            state.freeze_left -= delta_time;
-            if (state.freeze_left <= 0.0f) {
-                state.freeze_left = 0.0f;
-                state.frozen      = false;
-                world_->edit<ecs::animation_player_component>(ent).time_scale = 1.0f;
-            } else if (fresh) {
-                state.frozen = false;
-            } else {
-                state.frozen = true;
+    world_->registry().for_each<body_status_component>(
+        [&](ecs::entity ent, body_status_component& state) {
+            if (world_->has<surface_placement_component>(ent)) {
                 return;
             }
-        }
 
-        state.struck = false;
-        state.stagger_immunity_left = std::max(state.stagger_immunity_left - delta_time, 0.0f);
-        if (state.stagger_tier > 0) {
-            state.stagger_memory_left -= delta_time;
-            if (state.stagger_memory_left <= 0.0f) {
-                state.stagger_tier = 0;
+            if (state.freeze_left > 0.0f) {
+                const bool fresh   = state.freeze_fresh;
+                state.freeze_fresh = false;
+                state.freeze_left -= delta_time;
+                if (state.freeze_left <= 0.0f) {
+                    state.freeze_left                                             = 0.0f;
+                    state.frozen                                                  = false;
+                    world_->edit<ecs::animation_player_component>(ent).time_scale = 1.0f;
+                } else if (fresh) {
+                    state.frozen = false;
+                } else {
+                    state.frozen = true;
+                    return;
+                }
             }
-        }
 
-        for (const auto& event : world_->get<ecs::animation_events_component>(ent).fired) {
-            if (event.layer != humanoid_locomotion_layer) {
-                continue;
+            state.struck                = false;
+            state.stagger_immunity_left = std::max(state.stagger_immunity_left - delta_time, 0.0f);
+            if (state.stagger_tier > 0) {
+                state.stagger_memory_left -= delta_time;
+                if (state.stagger_memory_left <= 0.0f) {
+                    state.stagger_tier = 0;
+                }
             }
-            if (event.name == "control.lock") {
+
+            for (const auto& event : world_->get<ecs::animation_events_component>(ent).fired) {
+                if (event.layer != humanoid_locomotion_layer) {
+                    continue;
+                }
+                if (event.name == "control.lock") {
+                    state.body_locked         = true;
+                    state.body_locked_seconds = 0.0f;
+                } else if (event.name == "control.unlock") {
+                    state.body_locked = false;
+                }
+            }
+
+            if (state.blow == blow_kind::flinch) {
+                state.blow = blow_kind::none;
+                if (auto clip = assets_->load_clip(
+                        ::vw::content::asset_ref{std::string{humanoid_flinch_clip}}
+                    )) {
+                    constexpr float32 fade_seconds = 0.06f;
+                    auto& layer = world_->edit<ecs::animation_player_component>(ent).layer(
+                        humanoid_reaction_layer
+                    );
+                    animation.blend_to(ent, humanoid_reaction_layer, std::move(clip));
+                    layer.loop_mode = ::vw::content::animation_loop_mode::once;
+                    layer.fade_out  = ::vw::content::transition{.duration = fade_seconds};
+                    layer.play(::vw::content::transition{.duration = fade_seconds});
+                }
+            }
+            if (state.blow != blow_kind::none) {
+                state.struck              = true;
                 state.body_locked         = true;
                 state.body_locked_seconds = 0.0f;
-            } else if (event.name == "control.unlock") {
-                state.body_locked = false;
-            }
-        }
-
-        if (state.blow == blow_kind::flinch) {
-            state.blow = blow_kind::none;
-            if (auto clip = assets_->load_clip(asset::asset_ref{std::string{humanoid_flinch_clip}})) {
-                constexpr float32 fade_seconds = 0.06f;
-                auto& layer = world_->edit<ecs::animation_player_component>(ent).layer(humanoid_reaction_layer);
-                animation.blend_to(ent, humanoid_reaction_layer, std::move(clip));
-                layer.loop_mode = asset::animation_loop_mode::once;
-                layer.fade_out = asset::transition{.duration = fade_seconds};
-                layer.play(asset::transition{.duration = fade_seconds});
-            }
-        }
-        if (state.blow != blow_kind::none) {
-            state.struck              = true;
-            state.body_locked         = true;
-            state.body_locked_seconds = 0.0f;
-            world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("dodge");
-            if (state.blow == blow_kind::stagger) {
-                const std::size_t hit_tier =
-                    std::clamp<std::size_t>(state.stagger_tier, 1, hit_reactions.size()) - 1;
-                std::string_view reaction = hit_reactions[hit_tier];
-                if (state.stagger == stagger_kind::guard_break) {
-                    reaction = "guard_break";
-                } else if (state.stagger == stagger_kind::parried) {
-                    reaction = "parried";
+                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger("dodge");
+                if (state.blow == blow_kind::stagger) {
+                    const std::size_t hit_tier =
+                        std::clamp<std::size_t>(state.stagger_tier, 1, hit_reactions.size()) - 1;
+                    std::string_view reaction = hit_reactions[hit_tier];
+                    if (state.stagger == stagger_kind::guard_break) {
+                        reaction = "guard_break";
+                    } else if (state.stagger == stagger_kind::parried) {
+                        reaction = "parried";
+                    }
+                    world_->edit<ecs::animation_fsm_component>(ent).fire_trigger(
+                        std::string{reaction}
+                    );
                 }
-                world_->edit<ecs::animation_fsm_component>(ent).fire_trigger(std::string{reaction});
+                state.blow = blow_kind::none;
             }
-            state.blow = blow_kind::none;
+            const auto* held      = world_->try_get<effects_component>(ent);
+            const bool held_still = !state.dead && held != nullptr && held->is_held_still();
+            if (state.dead) {
+                state.body_locked = true;
+            } else if (held_still) {
+                state.body_locked         = true;
+                state.body_locked_seconds = 0.0f;
+            } else if (held != nullptr && held->has_let_go()) {
+                state.body_locked = false;
+            } else if (state.body_locked) {
+                state.body_locked_seconds += delta_time;
+                state.body_locked = state.body_locked_seconds <= longest_lock_seconds;
+            }
+            world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
+                "stunned", held_still ? 1.0f : 0.0f
+            );
         }
-        const auto* held      = world_->try_get<effects_component>(ent);
-        const bool held_still = !state.dead && held != nullptr && held->is_held_still();
-        if (state.dead) {
-            state.body_locked = true;
-        } else if (held_still) {
-            state.body_locked         = true;
-            state.body_locked_seconds = 0.0f;
-        } else if (held != nullptr && held->has_let_go()) {
-            state.body_locked = false;
-        } else if (state.body_locked) {
-            state.body_locked_seconds += delta_time;
-            state.body_locked = state.body_locked_seconds <= longest_lock_seconds;
-        }
-        world_->edit<ecs::animation_fsm_component>(ent).set_parameter("stunned", held_still ? 1.0f : 0.0f);
-    });
+    );
 }
 
 auto humanoid_reaction_system::stagger(
@@ -299,9 +335,9 @@ auto humanoid_reaction_system::revive(
     if (state == nullptr || !state->dead) {
         return false;
     }
-    state->dead        = false;
-    state->blow        = blow_kind::none;
-    state->body_locked = false;
+    state->dead                  = false;
+    state->blow                  = blow_kind::none;
+    state->body_locked           = false;
     state->stagger_tier          = 0;
     state->stagger_immunity_left = 0.0f;
     if (world_->has<ecs::collider_component>(fighter)) {
@@ -330,17 +366,21 @@ body_orders_system::body_orders_system(
 auto body_orders_system::update(
     float32
 ) -> void {
-    world_->for_each<ecs::edit<body_orders_component>>([](ecs::entity, body_orders_component& orders) {
-        orders = {.action_claim = orders.action_claim};
-    });
+    world_->for_each<ecs::edit<body_orders_component>>(
+        [](ecs::entity, body_orders_component& orders) {
+            orders = {.action_claim = orders.action_claim};
+        }
+    );
 }
 
 humanoid_system::humanoid_system(
-    ecs::world& w, asset::asset_storage& assets
+    ecs::world& w, ::vw::content::asset_storage& assets
 )
     : world_{&w}, assets_{&assets} {}
 
-auto humanoid_system::update(float32) -> void {}
+auto humanoid_system::update(
+    float32
+) -> void {}
 
 body_drive_system::body_drive_system(
     ecs::world& w
@@ -368,29 +408,33 @@ auto body_drive_system::burden(
 auto humanoid_system::spawn(
     std::string_view body_prefab
 ) -> ecs::entity {
-    const auto root = world_->create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .with<ecs::rigid_body_component>()
-        .with<ecs::collider_component>()
-        .with<ecs::walker_gait_component>()
-        .with<ecs::movement_intent_component>()
-        .with<ecs::animation_player_component>()
-        .with<ecs::animation_fsm_component>()
-        .with<effects_component>()
-        .get_entity();
+    const auto root =
+        world_->create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .with<ecs::rigid_body_component>()
+            .with<ecs::collider_component>()
+            .with<ecs::walker_gait_component>()
+            .with<ecs::movement_intent_component>()
+            .with<ecs::animation_player_component>()
+            .with<ecs::animation_fsm_component>()
+            .with<effects_component>()
+            .get_entity();
 
-    world_->edit<ecs::collider_component>(root).set_body({12.0f, 28.0f, 12.0f}, {0.0f, 13.5f, 0.0f});
+    world_->edit<ecs::collider_component>(root).set_body(
+        {12.0f, 28.0f, 12.0f}, {0.0f, 13.5f, 0.0f}
+    );
     world_->edit<ecs::walker_gait_component>(root).gait = world_->system<body_air_system>().gait();
 
     world_->edit<ecs::spatial_component>(root).layer = ecs::spatial_layer::character;
 
-    const auto pose = world_->create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .get_entity();
+    const auto pose =
+        world_->create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
     world_->system<ecs::hierarchy_system>().set_parent(pose, root);
     world_->edit<ecs::spatial_component>(pose).layer = ecs::spatial_layer::character;
 
@@ -455,7 +499,9 @@ auto humanoid_system::select_variant(
         }
     }
     for (const ecs::entity part : parts) {
-        if (auto applied = world_->system<ecs::variant_system>().apply(part, assets_->library(), index); !applied) {
+        if (auto applied =
+                world_->system<ecs::variant_system>().apply(part, assets_->library(), index);
+            !applied) {
             return std::unexpected(applied.error());
         }
     }
@@ -465,11 +511,12 @@ auto humanoid_system::select_variant(
 auto humanoid_system::create_body_part_(
     ecs::entity parent, std::string_view body_prefab, std::string_view part_name
 ) const -> ecs::entity {
-    const auto ent = world_->create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .get_entity();
+    const auto ent =
+        world_->create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
 
     world_->system<ecs::hierarchy_system>().set_parent(ent, parent);
 
@@ -523,7 +570,9 @@ auto body_pose_system::pace_steps_(
 
     const auto& wish     = world_->get<ecs::movement_intent_component>(ent).wish_velocity;
     const float32 planar = math::length(vec3f{wish.x, 0.0f, wish.z});
-    world_->edit<ecs::animation_player_component>(ent).layer(humanoid_locomotion_layer).playback_speed = stepping->playback_speed * planar / authored;
+    world_->edit<ecs::animation_player_component>(ent)
+        .layer(humanoid_locomotion_layer)
+        .playback_speed = stepping->playback_speed * planar / authored;
 }
 
 auto body_pose_system::lean_(
@@ -533,8 +582,8 @@ auto body_pose_system::lean_(
     if (delta_time <= 0.0f || !posed.is_valid()) {
         return;
     }
-    auto& state        = world_->edit<body_pose_component>(ent);
-    const bool dead    = world_->get<body_status_component>(ent).dead;
+    auto& state     = world_->edit<body_pose_component>(ent);
+    const bool dead = world_->get<body_status_component>(ent).dead;
 
     const auto& wish = world_->get<ecs::movement_intent_component>(ent).wish_velocity;
     const vec3f planar_velocity{wish.x, 0.0f, wish.z};
@@ -545,23 +594,24 @@ auto body_pose_system::lean_(
     const float32 forward  = math::dot(acceleration, turned(facing, {0.0f, 0.0f, 1.0f}));
     const float32 sideways = math::dot(acceleration, turned(facing, {1.0f, 0.0f, 0.0f}));
 
-    const auto& drive     = world_->system<body_drive_system>().tuning();
-    const float32 speed   = drive.run_speed;
+    const auto& drive   = world_->system<body_drive_system>().tuning();
+    const float32 speed = drive.run_speed;
     const float32 full_gain =
         drive.acceleration_seconds > 0.0f ? speed / drive.acceleration_seconds : 0.0f;
     const float32 full_loss =
         drive.deceleration_seconds > 0.0f ? speed / drive.deceleration_seconds : 0.0f;
 
     const float32 sprint_lean    = moving.sprinting ? tuning_.sprint_lean_degrees : 0.0f;
-    const float32 target_forward = sprint_lean + (forward >= 0.0f
-        ? lean_degrees(forward, full_gain, tuning_.lean_forward_degrees)
-        : lean_degrees(forward, full_loss, tuning_.lean_back_degrees));
+    const float32 target_forward = sprint_lean +
+        (forward >= 0.0f ?
+             lean_degrees(forward, full_gain, tuning_.lean_forward_degrees) :
+             lean_degrees(forward, full_loss, tuning_.lean_back_degrees));
     const float32 target_right = lean_degrees(sideways, full_gain, tuning_.lean_side_degrees);
 
-    const float32 follow = tuning_.lean_follow_seconds > 0.0f
-        ? 1.0f - std::exp(-delta_time / tuning_.lean_follow_seconds)
-        : 1.0f;
-    auto& pose = world_->edit<ecs::transform_component>(posed);
+    const float32 follow = tuning_.lean_follow_seconds > 0.0f ?
+        1.0f - std::exp(-delta_time / tuning_.lean_follow_seconds) :
+        1.0f;
+    auto& pose           = world_->edit<ecs::transform_component>(posed);
 
     const float32 model_lift = ease_model_(ent, state, dead, delta_time);
     const auto& orders       = world_->get<body_orders_component>(ent);
@@ -581,7 +631,9 @@ auto body_pose_system::lean_(
     pose.set_rotation(
         quat{0.0f, std::sin(half_spin), 0.0f, std::cos(half_spin)} *
         math::euler_to_quat(
-            {-math::radians(state.lean_forward_degrees), 0.0f, math::radians(state.lean_right_degrees)}
+            {-math::radians(state.lean_forward_degrees),
+             0.0f,
+             math::radians(state.lean_right_degrees)}
         )
     );
     pose.set_position({0.0f, orders.lift + model_lift, 0.0f});
@@ -598,11 +650,11 @@ auto body_pose_system::ease_model_(
         return 0.0f;
     }
     const vec3f at        = world_->get<ecs::transform_component>(ent).get_position();
-    const float32 longest =
-        ecs::transform_system::longest_shown_step * static_cast<float32>(grid->world_units_per_voxel());
-    const vec3f moved     = at - state.model_followed;
-    const bool held       = math::dot(moved, moved) > longest * longest || body->frozen;
-    state.model_followed  = at;
+    const float32 longest = ecs::transform_system::longest_shown_step *
+        static_cast<float32>(grid->world_units_per_voxel());
+    const vec3f moved    = at - state.model_followed;
+    const bool held      = math::dot(moved, moved) > longest * longest || body->frozen;
+    state.model_followed = at;
 
     if (dead || tuning_.model_sink_seconds <= 0.0f) {
         state.model_height_known = false;
@@ -613,8 +665,9 @@ auto body_pose_system::ease_model_(
         state.model_height       = at.y;
         state.model_height_known = true;
     } else {
-        const float32 seconds = body->grounded ? tuning_.model_sink_seconds : tuning_.model_air_sink_seconds;
-        const float32 closer  = seconds > 0.0f ? 1.0f - std::exp(-delta_time / seconds) : 1.0f;
+        const float32 seconds =
+            body->grounded ? tuning_.model_sink_seconds : tuning_.model_air_sink_seconds;
+        const float32 closer = seconds > 0.0f ? 1.0f - std::exp(-delta_time / seconds) : 1.0f;
         state.model_height += (at.y - state.model_height) * closer;
         state.model_height = std::clamp(state.model_height, at.y, at.y + tuning_.model_lift_limit);
     }
@@ -648,21 +701,21 @@ auto body_pose_system::turn_head_(
     if (!dead && math::length(body) > math::epsilon && math::length(look) > math::epsilon) {
         const vec3f along   = math::normalize(body);
         const vec3f towards = math::normalize(vec3f{look.x, 0.0f, look.z});
-        const float32 apart = math::degrees(
-            std::atan2(math::cross(along, towards).y, math::dot(along, towards))
-        );
+        const float32 apart =
+            math::degrees(std::atan2(math::cross(along, towards).y, math::dot(along, towards)));
         if (std::abs(apart) <= head_ignore_beyond_degrees) {
             target = math::clamp(apart, -tuning_.head_turn_degrees, tuning_.head_turn_degrees);
         }
     }
 
-    const float32 follow = tuning_.head_follow_seconds > 0.0f
-        ? 1.0f - std::exp(-delta_time / tuning_.head_follow_seconds)
-        : 1.0f;
+    const float32 follow = tuning_.head_follow_seconds > 0.0f ?
+        1.0f - std::exp(-delta_time / tuning_.head_follow_seconds) :
+        1.0f;
     state.head_yaw_degrees += (target - state.head_yaw_degrees) * follow;
 
     const float32 half = math::radians(state.head_yaw_degrees) * 0.5f;
-    world_->system<ecs::animation_system>().adjustment(head).rotation = quat{0.0f, std::sin(half), 0.0f, std::cos(half)};
+    world_->system<ecs::animation_system>().adjustment(head).rotation =
+        quat{0.0f, std::sin(half), 0.0f, std::cos(half)};
 }
 
 auto body_pose_system::plant_feet_(
@@ -671,12 +724,13 @@ auto body_pose_system::plant_feet_(
     auto& state     = world_->edit<body_pose_component>(ent);
     const auto& rig = world_->get<humanoid_rig_component>(ent);
     const bool dead = world_->get<body_status_component>(ent).dead;
-    const vec3f facing     = turned(world_->get<ecs::transform_component>(ent).get_rotation(), {0.0f, 0.0f, 1.0f});
+    const vec3f facing =
+        turned(world_->get<ecs::transform_component>(ent).get_rotation(), {0.0f, 0.0f, 1.0f});
     const float32 body_yaw = std::atan2(facing.x, facing.z);
     const auto& wish       = world_->get<ecs::movement_intent_component>(ent).wish_velocity;
     const bool standing    = math::length(vec3f{wish.x, 0.0f, wish.z}) <= math::epsilon;
-    const bool planting    = (moving.braced || moving.watchful) && standing && !dead &&
-        moving.air == air_state::ground;
+    const bool planting =
+        (moving.braced || moving.watchful) && standing && !dead && moving.air == air_state::ground;
     const float32 step_seconds = std::max(tuning_.stance_turn_step_seconds, math::epsilon);
 
     if (!planting) {
@@ -694,10 +748,10 @@ auto body_pose_system::plant_feet_(
                 continue;
             }
             foot.step_elapsed += delta_time;
-            const float32 u      = math::clamp(foot.step_elapsed / step_seconds, 0.0f, 1.0f);
-            const float32 eased  = u * u * (3.0f - 2.0f * u);
-            foot.twist           = foot.step_from * (1.0f - eased);
-            foot.lift            = std::sin(std::numbers::pi_v<float32> * u) * tuning_.stance_turn_step_lift;
+            const float32 u     = math::clamp(foot.step_elapsed / step_seconds, 0.0f, 1.0f);
+            const float32 eased = u * u * (3.0f - 2.0f * u);
+            foot.twist          = foot.step_from * (1.0f - eased);
+            foot.lift = std::sin(std::numbers::pi_v<float32> * u) * tuning_.stance_turn_step_lift;
             if (u >= 1.0f) {
                 foot.step_elapsed = -1.0f;
                 foot.twist        = 0.0f;
@@ -707,7 +761,9 @@ auto body_pose_system::plant_feet_(
             }
         }
 
-        const bool stepping = std::ranges::any_of(state.feet, [](const auto& foot) { return foot.step_elapsed >= 0.0f; });
+        const bool stepping = std::ranges::any_of(state.feet, [](const auto& foot) {
+            return foot.step_elapsed >= 0.0f;
+        });
         if (!stepping) {
             const float32 step_at   = math::radians(tuning_.stance_turn_step_degrees);
             const float32 follow_at = math::radians(tuning_.stance_turn_follow_degrees);
@@ -716,7 +772,8 @@ auto body_pose_system::plant_feet_(
                 const float32 other = std::abs(state.feet[1 - index].twist);
                 return own > step_at || (own > follow_at && other < follow_at);
             };
-            const std::size_t turning_side = state.feet[0].twist + state.feet[1].twist > 0.0f ? 1 : 0;
+            const std::size_t turning_side =
+                state.feet[0].twist + state.feet[1].twist > 0.0f ? 1 : 0;
             for (const std::size_t index : {turning_side, 1 - turning_side}) {
                 if (wants_step(index)) {
                     state.feet[index].step_from    = state.feet[index].twist;
@@ -733,13 +790,16 @@ auto body_pose_system::plant_feet_(
         if (!parts[index].is_valid()) {
             continue;
         }
-        const bool unturned = std::abs(foot.twist) < anchor_twist_radians && foot.lift < anchor_lift_voxels;
+        const bool unturned =
+            std::abs(foot.twist) < anchor_twist_radians && foot.lift < anchor_lift_voxels;
         if (unturned) {
-            foot.anchor = world_->get<ecs::transform_component>(parts[index]).get_position() - foot.turn_offset;
+            foot.anchor = world_->get<ecs::transform_component>(parts[index]).get_position() -
+                foot.turn_offset;
         }
         const float32 half = -foot.twist * 0.5f;
         const quat counter{0.0f, std::sin(half), 0.0f, std::cos(half)};
-        foot.turn_offset = turned(counter, foot.anchor) - foot.anchor + vec3f{0.0f, foot.lift, 0.0f};
+        foot.turn_offset =
+            turned(counter, foot.anchor) - foot.anchor + vec3f{0.0f, foot.lift, 0.0f};
     }
 }
 
@@ -765,33 +825,34 @@ auto body_pose_system::swing_legs_(
         target                = leading * reach;
     }
 
-    const float32 follow = tuning_.stride_follow_seconds > 0.0f
-        ? 1.0f - std::exp(-delta_time / tuning_.stride_follow_seconds)
-        : 1.0f;
+    const float32 follow = tuning_.stride_follow_seconds > 0.0f ?
+        1.0f - std::exp(-delta_time / tuning_.stride_follow_seconds) :
+        1.0f;
     state.stride += (target - state.stride) * follow;
 
     const auto pitch = [this](float32 lead) {
-        const float32 degrees = lead >= 0.0f ? -lead * tuning_.stride_lead_pitch_degrees
-                                             : -lead * tuning_.stride_trail_pitch_degrees;
-        const float32 half = math::radians(degrees) * 0.5f;
+        const float32 degrees = lead >= 0.0f ?
+            -lead * tuning_.stride_lead_pitch_degrees :
+            -lead * tuning_.stride_trail_pitch_degrees;
+        const float32 half    = math::radians(degrees) * 0.5f;
         return quat{std::sin(half), 0.0f, 0.0f, std::cos(half)};
     };
 
-    auto& animation = world_->system<ecs::animation_system>();
-    const float32 step = state.stride * tuning_.stride_voxels;
-    const float32 arm  = state.stride * tuning_.stride_arm_swing_voxels;
+    auto& animation         = world_->system<ecs::animation_system>();
+    const float32 step      = state.stride * tuning_.stride_voxels;
+    const float32 arm       = state.stride * tuning_.stride_arm_swing_voxels;
     const auto counter_turn = [](const body_pose_component::planted_foot& foot) {
         const float32 half = -foot.twist * 0.5f;
         return quat{0.0f, std::sin(half), 0.0f, std::cos(half)};
     };
     if (rig.get_foot_right().is_valid()) {
-        const auto& planted = state.feet[1];
+        const auto& planted  = state.feet[1];
         auto& adjusted       = animation.adjustment(rig.get_foot_right());
         adjusted.translation = vec3f{0.0f, 0.0f, step} + planted.turn_offset;
         adjusted.rotation    = counter_turn(planted) * pitch(state.stride);
     }
     if (rig.get_foot_left().is_valid()) {
-        const auto& planted = state.feet[0];
+        const auto& planted  = state.feet[0];
         auto& adjusted       = animation.adjustment(rig.get_foot_left());
         adjusted.translation = vec3f{0.0f, 0.0f, -step} + planted.turn_offset;
         adjusted.rotation    = counter_turn(planted) * pitch(-state.stride);
@@ -815,9 +876,10 @@ auto body_drive_system::face(
 auto body_drive_system::update(
     float32 delta_time
 ) -> void {
-
     world_->for_each<ecs::edit<locomotion_component>, body_status_component, control_component>(
-        [&](ecs::entity ent, locomotion_component& state, const body_status_component& status,
+        [&](ecs::entity ent,
+            locomotion_component& state,
+            const body_status_component& status,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
@@ -833,10 +895,10 @@ auto body_drive_system::update(
             const auto& orders  = world_->get<body_orders_component>(ent);
             const auto* dodging = world_->try_get<dodge_component>(ent);
             const bool locked   = status.body_locked;
-            const bool on_feet  = !(dodging != nullptr && dodging->dodging) && !state.leapt &&
-                !status.dead;
+            const bool on_feet =
+                !(dodging != nullptr && dodging->dodging) && !state.leapt && !status.dead;
 
-            const auto& layers = world_->get<ecs::animation_player_component>(ent);
+            const auto& layers        = world_->get<ecs::animation_player_component>(ent);
             const bool action_playing = layers.has_layer(humanoid_action_layer) &&
                 layers.layer(humanoid_action_layer).is_active();
 
@@ -845,58 +907,64 @@ auto body_drive_system::update(
             state.committed = orders.committed;
             state.attacking = action_playing || orders.busy;
             world_->edit<ecs::rigid_body_component>(ent).shoving = !orders.striking;
-            world_->edit<ecs::animation_fsm_component>(ent).set_parameter("stance", state.in_stance ? 1.0f : 0.0f);
+            world_->edit<ecs::animation_fsm_component>(ent).set_parameter(
+                "stance", state.in_stance ? 1.0f : 0.0f
+            );
 
             body_drive drive;
-            const bool wants_sprint  = frame.is_held(input_action::sprint);
+            const bool wants_sprint  = frame.is_held(command_action::sprint);
             const bool was_sprinting = state.sprinting;
-            state.sprint_spent      = state.sprint_spent && wants_sprint;
-            state.sprinting         = false;
+            state.sprint_spent       = state.sprint_spent && wants_sprint;
+            state.sprinting          = false;
             if (orders.drive) {
                 drive = *orders.drive;
             } else if (state.braced) {
-                const float32 pace = orders.unslowed
-                    ? 1.0f
-                    : stance_pace(tuning_, heading.move_dir, heading.forward, heading.right);
-                drive = {
-                    .move_input = heading.moving ? heading.move_dir * (pace * state.burden_pace)
-                                                 : vec3f{0.0f, 0.0f, 0.0f},
-                    .acceleration_seconds    = tuning_.acceleration_seconds,
-                    .deceleration_seconds    = tuning_.deceleration_seconds,
-                    .turn_degrees_per_second = tuning_.guard_turn_degrees_per_second,
-                    .facing                  = heading.forward,
+                const float32 pace = orders.unslowed ?
+                    1.0f :
+                    stance_pace(tuning_, heading.move_dir, heading.forward, heading.right);
+                drive              = {
+                                 .move_input              = heading.moving ?
+                                                  heading.move_dir * (pace * state.burden_pace) :
+                                                  vec3f{0.0f, 0.0f, 0.0f},
+                                 .acceleration_seconds    = tuning_.acceleration_seconds,
+                                 .deceleration_seconds    = tuning_.deceleration_seconds,
+                                 .turn_degrees_per_second = tuning_.guard_turn_degrees_per_second,
+                                 .facing                  = heading.forward,
                 };
             } else {
                 const bool steering = heading.moving && !locked;
-                const bool free   = !state.attacking && !state.committed;
-                const bool footed = state.air == air_state::ground || was_sprinting;
-                state.sprinting  = steering && wants_sprint && !state.sprint_spent && free && footed;
+                const bool free     = !state.attacking && !state.committed;
+                const bool footed   = state.air == air_state::ground || was_sprinting;
+                state.sprinting = steering && wants_sprint && !state.sprint_spent && free && footed;
                 if (state.sprinting) {
-                    auto& stamina       = world_->system<stamina_system>();
-                    const float32 cost  = stamina.tuning().sprint_per_second * delta_time;
+                    auto& stamina      = world_->system<stamina_system>();
+                    const float32 cost = stamina.tuning().sprint_per_second * delta_time;
                     state.sprinting    = stamina.drain(ent, cost);
                     state.sprint_spent = !state.sprinting;
                 }
                 const float32 sprint = state.sprinting ? tuning_.sprint_pace : 1.0f;
-                drive = {
-                    .move_input = steering
-                        ? heading.move_dir * (heading.pace * state.burden_pace * sprint)
-                        : vec3f{0.0f, 0.0f, 0.0f},
-                    .acceleration_seconds = state.sprinting
-                        ? tuning_.sprint_acceleration_seconds / tuning_.sprint_pace
-                        : tuning_.acceleration_seconds,
-                    .deceleration_seconds    = tuning_.deceleration_seconds,
-                    .turn_degrees_per_second = tuning_.run_turn_degrees_per_second,
+                drive                = {
+                                   .move_input              = steering ?
+                                                    heading.move_dir * (heading.pace * state.burden_pace * sprint) :
+                                                    vec3f{0.0f, 0.0f, 0.0f},
+                                   .acceleration_seconds    = state.sprinting ?
+                                          tuning_.sprint_acceleration_seconds / tuning_.sprint_pace :
+                                          tuning_.acceleration_seconds,
+                                   .deceleration_seconds    = tuning_.deceleration_seconds,
+                                   .turn_degrees_per_second = tuning_.run_turn_degrees_per_second,
                 };
                 if (steering) {
                     state.watch_turning = false;
-                    drive.facing         = heading.move_dir;
+                    drive.facing        = heading.move_dir;
                 } else if (state.watchful && !locked) {
                     const auto& placed = world_->get<ecs::transform_component>(ent);
                     const vec3f body   = turned(placed.get_rotation(), {0.0f, 0.0f, 1.0f});
-                    const float32 off  = std::abs(math::degrees(wrapped_radians(
-                        std::atan2(heading.forward.x, heading.forward.z) - std::atan2(body.x, body.z)
-                    )));
+                    const float32 off  = std::abs(
+                        math::degrees(wrapped_radians(
+                            std::atan2(heading.forward.x, heading.forward.z) -
+                            std::atan2(body.x, body.z)
+                        ))
+                    );
                     state.watch_turning = off > tuning_.watch_turn_degrees ||
                         (state.watch_turning && off > tuning_.watch_settle_degrees);
                     if (state.watch_turning) {
@@ -927,11 +995,16 @@ locomotion_system::locomotion_system(
 auto locomotion_system::update(
     float32 delta_time
 ) -> void {
-    const float32 run  = world_->system<body_drive_system>().tuning().run_speed;
-    const auto& rules  = world_->system<body_air_system>().tuning();
+    const float32 run = world_->system<body_drive_system>().tuning().run_speed;
+    const auto& rules = world_->system<body_air_system>().tuning();
 
-    world_->for_each<ecs::edit<locomotion_component>, ecs::rigid_body_state_component, ecs::movement_intent_component>(
-        [&](ecs::entity ent, locomotion_component& state, const ecs::rigid_body_state_component& contact,
+    world_->for_each<
+        ecs::edit<locomotion_component>,
+        ecs::rigid_body_state_component,
+        ecs::movement_intent_component>(
+        [&](ecs::entity ent,
+            locomotion_component& state,
+            const ecs::rigid_body_state_component& contact,
             const ecs::movement_intent_component& intent) {
             const auto forget = [&] {
                 state.jump_wanted      = false;
@@ -943,10 +1016,17 @@ auto locomotion_system::update(
             }
             const body_drive& drive = state.drive;
             const vec3f& wish       = intent.wish_velocity;
-            ecs::wish_planar(world_->edit<ecs::movement_intent_component>(ent), approach_planar(
-                {wish.x, 0.0f, wish.z}, {drive.move_input.x * run, 0.0f, drive.move_input.z * run}, run,
-                drive.acceleration_seconds, drive.deceleration_seconds, delta_time
-            ));
+            ecs::wish_planar(
+                world_->edit<ecs::movement_intent_component>(ent),
+                approach_planar(
+                    {wish.x, 0.0f, wish.z},
+                    {drive.move_input.x * run, 0.0f, drive.move_input.z * run},
+                    run,
+                    drive.acceleration_seconds,
+                    drive.deceleration_seconds,
+                    delta_time
+                )
+            );
 
             const bool waiting = (intent.wish_axes & ecs::axis_flag::y) != 0;
             if (contact.grounded) {
@@ -964,8 +1044,9 @@ auto locomotion_system::update(
                 ++state.jump_count;
             }
 
-            const quat now    = world_->get<ecs::transform_component>(ent).get_rotation();
-            const quat facing = turned_toward(now, state.facing, drive.turn_degrees_per_second, delta_time);
+            const quat now = world_->get<ecs::transform_component>(ent).get_rotation();
+            const quat facing =
+                turned_toward(now, state.facing, drive.turn_degrees_per_second, delta_time);
             if (facing != now) {
                 world_->edit<ecs::transform_component>(ent).set_rotation(facing);
             }
@@ -1004,16 +1085,18 @@ auto body_air_system::update(
     }
 
     world_->for_each<ecs::edit<locomotion_component>, body_status_component, control_component>(
-        [&](ecs::entity ent, locomotion_component& state, const body_status_component& status,
+        [&](ecs::entity ent,
+            locomotion_component& state,
+            const body_status_component& status,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent)) {
                 return;
             }
             const auto& contact = world_->get<ecs::rigid_body_state_component>(ent);
             const auto& frame   = input.frame;
-            const auto& body  = world_->get<ecs::rigid_body_component>(ent);
+            const auto& body    = world_->get<ecs::rigid_body_component>(ent);
             if (status.frozen) {
-                if (frame.was_pressed(input_action::jump)) {
+                if (frame.was_pressed(command_action::jump)) {
                     state.jump_buffered = keys.input_buffer_seconds;
                 }
                 return;
@@ -1022,20 +1105,20 @@ auto body_air_system::update(
             if (status.struck) {
                 state.jump_buffered = -1.0f;
             }
-            if (frame.was_pressed(input_action::jump)) {
+            if (frame.was_pressed(command_action::jump)) {
                 state.jump_buffered = keys.input_buffer_seconds;
             }
             const auto* dodging  = world_->try_get<dodge_component>(ent);
             const bool mid_dodge = dodging != nullptr && dodging->is_dodging();
-            state.jump_wanted =
-                state.jump_buffered >= 0.0f && !status.body_locked && !mid_dodge;
+            state.jump_wanted    = state.jump_buffered >= 0.0f && !status.body_locked && !mid_dodge;
 
             const air_state before = state.air;
             if (contact.grounded) {
                 state.air = air_state::ground;
             } else if (state.left_ground_by_jump && body.velocity.y > 0.0f) {
                 state.air = air_state::rising;
-            } else if (state.left_ground_by_jump || state.seconds_off_ground > tuning_.fall_after_seconds) {
+            } else if (state.left_ground_by_jump ||
+                       state.seconds_off_ground > tuning_.fall_after_seconds) {
                 state.air = air_state::falling;
             }
             state.leapt = state.air != air_state::ground && state.left_ground_by_jump;
@@ -1048,8 +1131,8 @@ auto body_air_system::update(
                 state.air_top       = std::max(state.air_top, height);
                 state.air_from_jump = state.air_from_jump || state.left_ground_by_jump;
             } else if (before != air_state::ground) {
-                const float32 from   = state.air_from_jump ? state.ground_height : state.air_top;
-                const bool hard      = from - height > tuning_.hard_landing_voxels * block;
+                const float32 from  = state.air_from_jump ? state.ground_height : state.air_top;
+                const bool hard     = from - height > tuning_.hard_landing_voxels * block;
                 state.air_from_jump = false;
                 if (hard) {
                     ++state.hard_landings;
@@ -1073,7 +1156,9 @@ auto body_pose_system::update(
     float32 delta_time
 ) -> void {
     world_->for_each<locomotion_component, body_status_component, control_component>(
-        [&](ecs::entity ent, const locomotion_component& state, const body_status_component& status,
+        [&](ecs::entity ent,
+            const locomotion_component& state,
+            const body_status_component& status,
             const control_component& input) {
             if (world_->has<surface_placement_component>(ent) || status.frozen) {
                 return;

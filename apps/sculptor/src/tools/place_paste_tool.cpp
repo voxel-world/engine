@@ -3,11 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.asset;
-import vw.ecs;
+import vw.gfx.window;
+import vw.world.content;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -29,8 +27,9 @@ auto place_paste_tool::target_entity_() const -> ecs::entity {
         return ecs::invalid_entity;
     }
 
-    return engine_->get_world().has<ecs::transform_component>(it->second) ? it->second
-                                                                           : ecs::invalid_entity;
+    return engine_->get_world().has<ecs::transform_component>(it->second) ?
+        it->second :
+        ecs::invalid_entity;
 }
 
 auto place_paste_tool::render(
@@ -55,7 +54,9 @@ auto place_paste_tool::render(
     };
 
     engine_->get_renderer().draw_box(
-        paste.base_matrix(ecs::world_matrix_of(engine_->get_world(), ent)) * math::translation_matrix(corner), size,
+        paste.base_matrix(ecs::world_matrix_of(engine_->get_world(), ent)) *
+            math::translation_matrix(corner),
+        size,
         colors::white
     );
 

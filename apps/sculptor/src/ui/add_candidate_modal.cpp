@@ -7,16 +7,18 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
 
 add_candidate_modal::add_candidate_modal(
-    engine_type& eng, app_state& st, operation_manager& op_manager, asset::model_library& library
+    engine_type& eng,
+    app_state& st,
+    operation_manager& op_manager,
+    vw::content::model_library& library
 )
     : engine_(&eng), state_(&st), op_manager_(&op_manager), library_(&library) {}
 
@@ -99,7 +101,9 @@ auto add_candidate_modal::confirm_() -> void {
 
     op_manager_->execute(
         std::make_unique<set_variant_candidates_operation>(
-            *engine_, *state_, *library_,
+            *engine_,
+            *state_,
+            *library_,
             set_variant_candidates_params{.name = entity_name_, .candidates = std::move(candidates)}
         )
     );

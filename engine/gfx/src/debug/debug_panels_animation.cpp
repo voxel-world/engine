@@ -6,8 +6,7 @@ module vw.gfx;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 namespace vw::gfx {
@@ -15,14 +14,14 @@ namespace vw::gfx {
 namespace {
 
 auto state_text(
-    asset::animation_state state
+    ::vw::content::animation_state state
 ) -> const char* {
     switch (state) {
-        case asset::animation_state::stopped:
+        case ::vw::content::animation_state::stopped:
             return "stopped";
-        case asset::animation_state::playing:
+        case ::vw::content::animation_state::playing:
             return "playing";
-        case asset::animation_state::paused:
+        case ::vw::content::animation_state::paused:
             return "paused";
     }
 
@@ -30,14 +29,14 @@ auto state_text(
 }
 
 auto loop_text(
-    asset::animation_loop_mode mode
+    ::vw::content::animation_loop_mode mode
 ) -> const char* {
     switch (mode) {
-        case asset::animation_loop_mode::once:
+        case ::vw::content::animation_loop_mode::once:
             return "once";
-        case asset::animation_loop_mode::loop:
+        case ::vw::content::animation_loop_mode::loop:
             return "loop";
-        case asset::animation_loop_mode::ping_pong:
+        case ::vw::content::animation_loop_mode::ping_pong:
             return "ping_pong";
     }
 
@@ -45,7 +44,7 @@ auto loop_text(
 }
 
 auto clip_name(
-    const std::shared_ptr<asset::animation_clip>& clip
+    const std::shared_ptr<::vw::content::animation_clip>& clip
 ) -> const char* {
     return clip ? clip->get_name().c_str() : "-";
 }
@@ -208,7 +207,7 @@ auto debug_window::render_animation_panel() -> void {
 
     bool any_trigger = false;
     for (const auto& param : declared) {
-        if (param.type != asset::voxf_param_type::trigger) {
+        if (param.type != ::vw::content::voxf_param_type::trigger) {
             continue;
         }
         if (ImGui::Button(param.name.c_str())) {
@@ -240,25 +239,26 @@ auto debug_window::render_animation_panel() -> void {
         }
         ImGui::SameLine();
 
-        const auto param = std::ranges::find(declared, name, &asset::voxf_param::name);
-        const auto type  = param != declared.end() ? param->type : asset::voxf_param_type::real;
+        const auto param = std::ranges::find(declared, name, &::vw::content::voxf_param::name);
+        const auto type =
+            param != declared.end() ? param->type : ::vw::content::voxf_param_type::real;
         switch (type) {
-            case asset::voxf_param_type::boolean: {
+            case ::vw::content::voxf_param_type::boolean: {
                 bool on = value != 0.0F;
                 if (ImGui::Checkbox(name.c_str(), &on)) {
                     machines.pin_parameter(name, on ? 1.0F : 0.0F);
                 }
                 break;
             }
-            case asset::voxf_param_type::integer: {
+            case ::vw::content::voxf_param_type::integer: {
                 int32 number = static_cast<int32>(value);
                 if (ImGui::InputInt(name.c_str(), &number)) {
                     machines.pin_parameter(name, static_cast<float32>(number));
                 }
                 break;
             }
-            case asset::voxf_param_type::real:
-            case asset::voxf_param_type::trigger: {
+            case ::vw::content::voxf_param_type::real:
+            case ::vw::content::voxf_param_type::trigger: {
                 float32 number = value;
                 if (ImGui::DragFloat(name.c_str(), &number, 0.5F)) {
                     machines.pin_parameter(name, number);

@@ -3,11 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.asset;
-import vw.ecs;
+import vw.gfx.window;
+import vw.world.content;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -20,7 +18,9 @@ constexpr float32 handle_reach_in_halves       = 1.8F;
 
 constexpr std::size_t axis_count = 3;
 
-auto to_float(vec3i value) -> vec3f {
+auto to_float(
+    vec3i value
+) -> vec3f {
     return vec3f{
         static_cast<float32>(value.x),
         static_cast<float32>(value.y),
@@ -43,7 +43,7 @@ auto select_box_tool::edited_entity_() const -> ecs::entity {
 
     const auto& world        = engine_->get_world();
     const bool is_renderable = world.has<ecs::transform_component>(it->second) &&
-                               world.has<ecs::model_component>(it->second);
+        world.has<ecs::model_component>(it->second);
     return is_renderable ? it->second : ecs::invalid_entity;
 }
 
@@ -71,9 +71,8 @@ auto select_box_tool::voxel_under_cursor_() -> std::optional<vec3i> {
 
 auto select_box_tool::shows_handles_() const -> bool {
     const auto& window = engine_->get_window();
-    return active_handle_.has_value() ||
-           window.is_key_pressed(plat::keyboard::keys::LEFT_SHIFT) ||
-           window.is_key_pressed(plat::keyboard::keys::RIGHT_SHIFT);
+    return active_handle_.has_value() || window.is_key_pressed(plat::keyboard::keys::LEFT_SHIFT) ||
+        window.is_key_pressed(plat::keyboard::keys::RIGHT_SHIFT);
 }
 
 auto select_box_tool::grip_of_(
@@ -85,8 +84,8 @@ auto select_box_tool::grip_of_(
     }
 
     const auto& world = engine_->get_world();
-    const auto volume = ecs::model_matrix(ecs::world_matrix_of(world, ent), world.get<ecs::model_component>(ent)
-    );
+    const auto volume =
+        ecs::model_matrix(ecs::world_matrix_of(world, ent), world.get<ecs::model_component>(ent));
 
     const auto& box = state_->volume.selection->box;
     const auto low  = to_float(box.min);
@@ -109,9 +108,8 @@ auto select_box_tool::grip_of_(
     face_grip grip;
     grip.outward         = step * (1.0F / step_length);
     grip.world_per_voxel = step_length;
-    grip.half            = engine_->get_camera().apparent_distance(face_world) *
-                           handle_half_of_view_distance;
-    grip.center          = face_world + (grip.outward * (grip.half * handle_gap_in_halves));
+    grip.half = engine_->get_camera().apparent_distance(face_world) * handle_half_of_view_distance;
+    grip.center = face_world + (grip.outward * (grip.half * handle_gap_in_halves));
 
     return grip;
 }
@@ -157,7 +155,7 @@ auto select_box_tool::select_between_(
         return;
     }
 
-    asset::voxel_bounds box;
+    vw::content::voxel_bounds box;
     for (std::size_t i = 0; i < axis_count; ++i) {
         box.min[i] = std::min(first[i], second[i]);
         box.max[i] = std::max(first[i], second[i]);
@@ -215,9 +213,12 @@ auto select_box_tool::render(
                 continue;
             }
 
-            const bool lit = active_handle_ ? handle == *active_handle_
-                                            : hovered_handle_ && handle == *hovered_handle_;
-            draw_handle_box(*engine_, grip->center, grip->half, lit ? colors::amber_10 : colors::white);
+            const bool lit = active_handle_ ?
+                handle == *active_handle_ :
+                hovered_handle_ && handle == *hovered_handle_;
+            draw_handle_box(
+                *engine_, grip->center, grip->half, lit ? colors::amber_10 : colors::white
+            );
         }
     }
 
@@ -229,8 +230,7 @@ auto select_box_tool::render(
     auto& world = engine_->get_world();
 
     const auto outline =
-        ecs::model_matrix(ecs::world_matrix_of(world, ent), world.get<ecs::model_component>(ent)
-        ) *
+        ecs::model_matrix(ecs::world_matrix_of(world, ent), world.get<ecs::model_component>(ent)) *
         math::translation_matrix(to_float(*hovered_voxel_)) *  //
         math::scale_matrix(vec3f{1.1f, 1.1f, 1.1f}) *          //
         math::translation_matrix(vec3f{-0.05f, -0.05f, -0.05f});

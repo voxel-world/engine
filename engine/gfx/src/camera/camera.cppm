@@ -3,14 +3,13 @@ export module vw.gfx:camera;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 
 namespace vw::gfx {
 using namespace ::vw::ecs;
 using namespace ::vw::plat;
-}
+}  // namespace vw::gfx
 
 export namespace vw::gfx {
 
@@ -69,10 +68,8 @@ public:
     auto get_right() const -> vec3f;
     auto get_up() const -> vec3f;
 
-    [[nodiscard]] auto screen_to_world_ray(
-        const vec2d& mouse_pos,
-        const vec2i& window_size
-    ) const -> vw::spatial::ray;
+    [[nodiscard]] auto screen_to_world_ray(const vec2d& mouse_pos, const vec2i& window_size) const
+        -> vw::spatial::ray;
 
 private:
     auto update_vectors() const -> void;
@@ -94,7 +91,7 @@ private:
     mutable mat4f projection_matrix_;
     mutable bool view_matrix_dirty_;
     mutable bool projection_matrix_dirty_;
-    
+
     mutable vw::spatial::frustum frustum_;
     mutable bool frustum_dirty_;
 };

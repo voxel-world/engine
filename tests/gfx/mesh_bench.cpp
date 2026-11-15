@@ -1,8 +1,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -17,9 +16,11 @@ constexpr std::size_t repeats  = 7;
 
 struct terrain_world final {
     ecs::world world;
-    asset::model_identity_pool identities;
-    asset::page_pool pages;
-    ecs::perlin_terrain_generator generator{identities, pages, ecs::perlin_terrain_generator::params{}};
+    vw::content::model_identity_pool identities;
+    vw::content::page_pool pages;
+    ecs::perlin_terrain_generator generator{
+        identities, pages, ecs::perlin_terrain_generator::params{}
+    };
     ecs::world_grid grid{world, ecs::perlin_terrain_generator::params{}.world_units_per_voxel};
 
     terrain_world() {
@@ -47,11 +48,13 @@ struct terrain_world final {
 };
 
 struct drawn_chunk final {
-    asset::model_resource model;
-    std::shared_ptr<const asset::model_boundary> boundary;
+    vw::content::model_resource model;
+    std::shared_ptr<const vw::content::model_boundary> boundary;
 };
 
-auto digest_of(const gfx::mesh& made, uint64 into) -> uint64 {
+auto digest_of(
+    const gfx::mesh& made, uint64 into
+) -> uint64 {
     for (const gfx::quad& one : made.quads) {
         into = (into ^ one.data0) * 1099511628211ULL;
         into = (into ^ one.data1) * 1099511628211ULL;
@@ -59,41 +62,54 @@ auto digest_of(const gfx::mesh& made, uint64 into) -> uint64 {
     return into;
 }
 
-auto median_of(std::vector<float64> takes) -> float64 {
+auto median_of(
+    std::vector<float64> takes
+) -> float64 {
     std::ranges::sort(takes);
     return takes[takes.size() / 2];
 }
 
-auto measure_step(const std::vector<drawn_chunk>& chunks, int32 lod_step) -> void {
+auto measure_step(
+    const std::vector<drawn_chunk>& chunks, int32 lod_step
+) -> void {
     gfx::mesh_generation_storage storage;
     std::vector<float64> takes;
-    uint64 quads  = 0;
-    uint64 digest = 14695981039346656037ULL;
+    uint64 quads   = 0;
+    uint64 digest  = 14695981039346656037ULL;
     uint32 swaying = 0;
     for (std::size_t repeat = 0; repeat < repeats; ++repeat) {
-        quads   = 0;
-        digest  = 14695981039346656037ULL;
-        swaying = 0;
+        quads         = 0;
+        digest        = 14695981039346656037ULL;
+        swaying       = 0;
         float64 spent = 0.0;
         for (const drawn_chunk& one : chunks) {
-            const gfx::mesh_source source{.voxels = one.model.read(), .boundary = one.boundary.get()};
-            const auto start = bench_clock::now();
-            const gfx::mesh made =
-                gfx::greedy_mesh_generator::generate_mesh_data(storage, source, {.lod_step = lod_step});
+            const gfx::mesh_source source{
+                .voxels = one.model.read(), .boundary = one.boundary.get()
+            };
+            const auto start     = bench_clock::now();
+            const gfx::mesh made = gfx::greedy_mesh_generator::generate_mesh_data(
+                storage, source, {.lod_step = lod_step}
+            );
             spent += std::chrono::duration<float64, std::micro>(bench_clock::now() - start).count();
             quads += made.quads.size();
-            digest  = digest_of(made, digest);
+            digest = digest_of(made, digest);
             swaying += made.sways ? 1U : 0U;
         }
         takes.push_back(spent / static_cast<float64>(chunks.size()));
     }
     std::println(
-        "mesh.step{}                {:>9.1f} us/chunk   quads {:>8}   swaying {:>4}   check {}", lod_step,
-        median_of(takes), quads, swaying, digest
+        "mesh.step{}                {:>9.1f} us/chunk   quads {:>8}   swaying {:>4}   check {}",
+        lod_step,
+        median_of(takes),
+        quads,
+        swaying,
+        digest
     );
 }
 
-auto measure_snapshot(const std::vector<drawn_chunk>& chunks) -> void {
+auto measure_snapshot(
+    const std::vector<drawn_chunk>& chunks
+) -> void {
     std::vector<float64> takes;
     for (std::size_t repeat = 0; repeat < repeats; ++repeat) {
         float64 spent = 0.0;
@@ -110,7 +126,7 @@ auto measure_snapshot(const std::vector<drawn_chunk>& chunks) -> void {
 auto describe_content_memory(
     const terrain_world& land
 ) -> void {
-    asset::voxel_content_memory total;
+    vw::content::voxel_content_memory total;
     uint64 models = 0;
     land.grid.for_each_chunk([&](const vec3i&, const ecs::chunk& chunk) {
         if (const auto model = chunk.get_model()) {
@@ -131,7 +147,7 @@ auto describe_content_memory(
         "ownership_capacity {} "
         "material {} material_capacity {} state {} state_capacity {}",
         models,
-        models * asset::model_resource::storage_inline_bytes(),
+        models * vw::content::model_resource::storage_inline_bytes(),
         total.color_payload_bytes,
         total.color_directory_bytes,
         total.color_directory_capacity_bytes,
@@ -150,7 +166,7 @@ auto main() -> int {
     terrain_world land;
     std::vector<drawn_chunk> chunks;
     land.grid.for_each_chunk([&](const vec3i&, const ecs::chunk& held) {
-        if (!held.is_drawn() || held.get_fill() != asset::model_fill::mixed) {
+        if (!held.is_drawn() || held.get_fill() != vw::content::model_fill::mixed) {
             return;
         }
         const auto& volume = held.get_volume();
@@ -160,8 +176,11 @@ auto main() -> int {
         });
     });
     std::println(
-        "mesh_bench: {} mixed drawn chunks of {} in {}x{} columns, built in {:.0f} ms", chunks.size(),
-        land.grid.chunk_count(), columns_across, columns_across,
+        "mesh_bench: {} mixed drawn chunks of {} in {}x{} columns, built in {:.0f} ms",
+        chunks.size(),
+        land.grid.chunk_count(),
+        columns_across,
+        columns_across,
         std::chrono::duration<float64, std::milli>(bench_clock::now() - start).count()
     );
     measure_step(chunks, 1);

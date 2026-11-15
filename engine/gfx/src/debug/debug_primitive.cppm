@@ -3,7 +3,6 @@ export module vw.gfx:debug.primitive;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :camera;
 import :gpu_buffers;
@@ -47,7 +46,8 @@ public:
     auto add_grid(
         const transform& transform, float cell_size, int cols, int rows, color clr = colors::red_8
     ) -> void;
-    auto add_grid(const vec3f& pos, float cell_size, int cols, int rows, color clr = colors::red_8) -> void;
+    auto add_grid(const vec3f& pos, float cell_size, int cols, int rows, color clr = colors::red_8)
+        -> void;
 
     auto add_triangle(const vec3f& a, const vec3f& b, const vec3f& c, color clr = colors::red_8)
         -> void;

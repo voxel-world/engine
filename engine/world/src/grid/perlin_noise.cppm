@@ -3,12 +3,15 @@ export module vw.world:terrain.noise;
 import std;
 
 import vw.core;
+import vw.world.content;
 
 export namespace vw::ecs {
 
 class perlin_noise {
 public:
-    explicit perlin_noise(uint32 seed) {
+    explicit perlin_noise(
+        uint32 seed
+    ) {
         for (int32 i = 0; i < 256; ++i) {
             perm_[i] = i;
         }
@@ -25,7 +28,9 @@ public:
         }
     }
 
-    [[nodiscard]] auto noise2d(float64 x, float64 y) const -> float64 {
+    [[nodiscard]] auto noise2d(
+        float64 x, float64 y
+    ) const -> float64 {
         const int32 xi = static_cast<int32>(std::floor(x)) & 255;
         const int32 yi = static_cast<int32>(std::floor(y)) & 255;
 
@@ -46,7 +51,9 @@ public:
         return lerp(v, x1, x2);
     }
 
-    [[nodiscard]] auto noise3d(float64 x, float64 y, float64 z) const -> float64 {
+    [[nodiscard]] auto noise3d(
+        float64 x, float64 y, float64 z
+    ) const -> float64 {
         const int32 xi = static_cast<int32>(std::floor(x)) & 255;
         const int32 yi = static_cast<int32>(std::floor(y)) & 255;
         const int32 zi = static_cast<int32>(std::floor(z)) & 255;
@@ -76,11 +83,11 @@ public:
         const float64 x1 = lerp(u, g(perm_[aa], xf, yf, zf), g(perm_[ba], xf - 1.0, yf, zf));
         const float64 x2 =
             lerp(u, g(perm_[ab], xf, yf - 1.0, zf), g(perm_[bb], xf - 1.0, yf - 1.0, zf));
-        const float64 x3 = lerp(
-            u, g(perm_[aa + 1], xf, yf, zf - 1.0), g(perm_[ba + 1], xf - 1.0, yf, zf - 1.0)
-        );
+        const float64 x3 =
+            lerp(u, g(perm_[aa + 1], xf, yf, zf - 1.0), g(perm_[ba + 1], xf - 1.0, yf, zf - 1.0));
         const float64 x4 = lerp(
-            u, g(perm_[ab + 1], xf, yf - 1.0, zf - 1.0),
+            u,
+            g(perm_[ab + 1], xf, yf - 1.0, zf - 1.0),
             g(perm_[bb + 1], xf - 1.0, yf - 1.0, zf - 1.0)
         );
 
@@ -125,15 +132,21 @@ public:
     }
 
 private:
-    [[nodiscard]] static auto fade(float64 t) -> float64 {
+    [[nodiscard]] static auto fade(
+        float64 t
+    ) -> float64 {
         return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
     }
 
-    [[nodiscard]] static auto lerp(float64 t, float64 a, float64 b) -> float64 {
+    [[nodiscard]] static auto lerp(
+        float64 t, float64 a, float64 b
+    ) -> float64 {
         return a + t * (b - a);
     }
 
-    [[nodiscard]] static auto grad(int32 hash, float64 x, float64 y) -> float64 {
+    [[nodiscard]] static auto grad(
+        int32 hash, float64 x, float64 y
+    ) -> float64 {
         const int32 h   = hash & 3;
         const float64 u = h < 2 ? x : y;
         const float64 v = h < 2 ? y : x;

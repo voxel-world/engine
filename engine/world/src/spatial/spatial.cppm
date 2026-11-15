@@ -3,6 +3,7 @@ export module vw.world:spatial;
 import std;
 
 import vw.core;
+import vw.world.content;
 import :spatial.collision_catalog;
 
 export namespace vw::ecs {
@@ -21,15 +22,19 @@ inline constexpr layer_mask all       = 0xFFFFFFFFU;
 
 }  // namespace spatial_layer
 
-inline constexpr std::array<std::string_view, 5> builtin_layers{"terrain", "fixture", "character", "prop", "solid"};
+inline constexpr std::array<std::string_view, 5> builtin_layers{
+    "terrain", "fixture", "character", "prop", "solid"
+};
 inline constexpr uint32 most_layers = 32;
 
 class layer_table final {
 public:
     layer_table();
 
-    [[nodiscard]] static auto parse(std::string_view text) -> std::expected<layer_table, std::string>;
-    [[nodiscard]] static auto load(const std::filesystem::path& file) -> std::expected<layer_table, std::string>;
+    [[nodiscard]] static auto parse(std::string_view text)
+        -> std::expected<layer_table, std::string>;
+    [[nodiscard]] static auto load(const std::filesystem::path& file)
+        -> std::expected<layer_table, std::string>;
 
     auto ensure(std::string_view name) -> layer_mask;
     [[nodiscard]] auto bit(std::string_view name) const -> layer_mask;

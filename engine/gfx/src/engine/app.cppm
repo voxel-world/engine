@@ -1,7 +1,7 @@
 export module vw.gfx:engine.app;
 
 import vw.core;
-import vw.runtime;
+import vw.world.runtime;
 import :engine.report;
 
 export namespace vw::gfx {

@@ -3,8 +3,8 @@ export module vw.world:scene.codecs;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :components;
 
 export namespace vw::ecs {
@@ -16,18 +16,18 @@ enum class apply_phase : uint8 { transform, general };
 struct component_read {
     world& target;
     entity ent;
-    asset::model_library& library;
+    ::vw::content::model_library& library;
 
     std::string_view node_name;
 
-    std::span<const asset::vox_tag* const> tags;
+    std::span<const ::vw::content::vox_tag* const> tags;
     model_instance_mode models = model_instance_mode::library_default;
 };
 
 struct component_write {
     world& source;
     entity ent;
-    asset::vox_entity_data& out;
+    ::vw::content::vox_entity_data& out;
 };
 
 struct component_codec {
@@ -70,8 +70,8 @@ private:
 auto apply_node_phase(
     world& target,
     entity ent,
-    const asset::vox_entity_data& data,
-    asset::model_library& library,
+    const ::vw::content::vox_entity_data& data,
+    ::vw::content::model_library& library,
     const component_registry& codecs,
     apply_phase phase,
     std::span<const std::string> skip_tags = {},
@@ -81,8 +81,8 @@ auto apply_node_phase(
 auto apply_node(
     world& target,
     entity ent,
-    const asset::vox_entity_data& data,
-    asset::model_library& library,
+    const ::vw::content::vox_entity_data& data,
+    ::vw::content::model_library& library,
     const component_registry& codecs       = default_components(),
     std::span<const std::string> skip_tags = {},
     model_instance_mode models             = model_instance_mode::library_default
@@ -91,7 +91,7 @@ auto apply_node(
 auto extract_node(
     world& source,
     entity ent,
-    asset::vox_entity_data& out,
+    ::vw::content::vox_entity_data& out,
     const component_registry& codecs = default_components()
 ) -> void;
 

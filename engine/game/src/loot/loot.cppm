@@ -54,8 +54,11 @@ struct loot_entry final {
     std::array<float32, item_rarity_count> rarity_weights{1.0f, 0.0f, 0.0f};
     std::vector<std::pair<class_kind, float32>> class_chance;
 
-    [[nodiscard]] auto chance_for(class_kind wearer) const -> float32 {
-        const auto found = std::ranges::find(class_chance, wearer, &std::pair<class_kind, float32>::first);
+    [[nodiscard]] auto chance_for(
+        class_kind wearer
+    ) const -> float32 {
+        const auto found =
+            std::ranges::find(class_chance, wearer, &std::pair<class_kind, float32>::first);
         return found != class_chance.end() ? found->second : chance;
     }
 };
@@ -78,7 +81,9 @@ struct loot_rule final {
     bool extra   = false;
     uint32 table = 0;
 
-    [[nodiscard]] auto suits(const loot_source& source) const -> bool {
+    [[nodiscard]] auto suits(
+        const loot_source& source
+    ) const -> bool {
         return (!origin || *origin == source.origin) && (who.empty() || who == source.who) &&
             (!arms || *arms == source.arms) && (!rank || *rank == source.rank) &&
             source.tier >= tier_from && source.tier <= tier_to &&
@@ -114,13 +119,20 @@ public:
 
     auto tables_for(const loot_source& source, std::vector<uint32>& chosen) const -> void;
     auto roll(
-        const loot_source& source, const item_catalog& items, const class_def& wearer, dice& dice,
+        const loot_source& source,
+        const item_catalog& items,
+        const class_def& wearer,
+        dice& dice,
         std::vector<item>& into
     ) const -> void;
 
 private:
     auto roll_gear_(
-        const loot_entry& entry, uint32 tier, const item_catalog& items, const class_gear* wearer, dice& dice,
+        const loot_entry& entry,
+        uint32 tier,
+        const item_catalog& items,
+        const class_gear* wearer,
+        dice& dice,
         std::vector<item>& into
     ) const -> void;
 

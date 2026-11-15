@@ -2,7 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -41,8 +40,8 @@ auto stamina_system::pay(
     if (!can_pay(fighter, amount)) {
         return false;
     }
-    auto& state      = world_->registry().get<stamina_component>(fighter);
-    state.stamina  -= amount;
+    auto& state = world_->registry().get<stamina_component>(fighter);
+    state.stamina -= amount;
     state.rest_left = tuning_.regen_delay;
     return true;
 }
@@ -67,7 +66,8 @@ auto stamina_system::update(
         if (world_->has<surface_placement_component>(ent)) {
             return;
         }
-        if (const auto* body = world_->try_get<body_status_component>(ent); body != nullptr && body->frozen) {
+        if (const auto* body = world_->try_get<body_status_component>(ent);
+            body != nullptr && body->frozen) {
             return;
         }
         if (state.rest_left > 0.0f) {

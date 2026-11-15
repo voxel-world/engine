@@ -3,7 +3,6 @@ export module vw.gfx:resource.palette_buffer;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :gpu_buffers;
 import vulkan;

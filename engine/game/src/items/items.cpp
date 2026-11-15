@@ -8,22 +8,37 @@ namespace vw::game {
 namespace {
 
 constexpr std::array<std::string_view, item_slot_count + 1> slot_names{
-    "head", "body", "hands", "feet", "weapon", "offhand", "back", "none",
+    "head",
+    "body",
+    "hands",
+    "feet",
+    "weapon",
+    "offhand",
+    "back",
+    "none",
 };
-constexpr std::array<std::string_view, item_rarity_count> rarity_names{"common", "uncommon", "rare"};
+constexpr std::array<std::string_view, item_rarity_count> rarity_names{
+    "common", "uncommon", "rare"
+};
 constexpr std::array<std::string_view, armor_line_count> line_names{"none", "medium", "heavy"};
 constexpr std::array<std::string_view, attribute_kind_count> attribute_names{
-    "none", "strength", "agility",
+    "none",
+    "strength",
+    "agility",
 };
 
 using outcome = std::expected<void, std::string>;
 
-auto failure(const json::cursor& at, std::string_view message) -> std::unexpected<std::string> {
+auto failure(
+    const json::cursor& at, std::string_view message
+) -> std::unexpected<std::string> {
     return std::unexpected{std::format("{}: {}", at.path(), message)};
 }
 
 template <std::size_t Count>
-auto index_of(const std::array<std::string_view, Count>& names, std::string_view name) -> std::optional<std::size_t> {
+auto index_of(
+    const std::array<std::string_view, Count>& names, std::string_view name
+) -> std::optional<std::size_t> {
     const auto found = std::ranges::find(names, name);
     if (found == names.end()) {
         return std::nullopt;
@@ -32,8 +47,9 @@ auto index_of(const std::array<std::string_view, Count>& names, std::string_view
 }
 
 template <std::size_t Count>
-auto one_of(const json::cursor& at, const std::array<std::string_view, Count>& names)
-    -> std::expected<std::size_t, std::string> {
+auto one_of(
+    const json::cursor& at, const std::array<std::string_view, Count>& names
+) -> std::expected<std::size_t, std::string> {
     const auto text = at.string();
     if (!text) {
         return std::unexpected{json::describe(text.error())};
@@ -45,7 +61,9 @@ auto one_of(const json::cursor& at, const std::array<std::string_view, Count>& n
     return *found;
 }
 
-auto number_or(const json::cursor& at, float32 fallback) -> std::expected<float32, std::string> {
+auto number_or(
+    const json::cursor& at, float32 fallback
+) -> std::expected<float32, std::string> {
     if (!at.exists()) {
         return fallback;
     }
@@ -56,7 +74,9 @@ auto number_or(const json::cursor& at, float32 fallback) -> std::expected<float3
     return static_cast<float32>(*read);
 }
 
-auto count_or(const json::cursor& at, uint32 fallback) -> std::expected<uint32, std::string> {
+auto count_or(
+    const json::cursor& at, uint32 fallback
+) -> std::expected<uint32, std::string> {
     if (!at.exists()) {
         return fallback;
     }
@@ -70,7 +90,9 @@ auto count_or(const json::cursor& at, uint32 fallback) -> std::expected<uint32, 
     return static_cast<uint32>(*read);
 }
 
-auto read_triple(const json::cursor& at, vec3f fallback) -> std::expected<vec3f, std::string> {
+auto read_triple(
+    const json::cursor& at, vec3f fallback
+) -> std::expected<vec3f, std::string> {
     if (!at.exists()) {
         return fallback;
     }
@@ -92,7 +114,9 @@ auto read_triple(const json::cursor& at, vec3f fallback) -> std::expected<vec3f,
     return vec3f{made[0], made[1], made[2]};
 }
 
-auto read_showcase(const json::cursor& from, item_showcase& shown) -> outcome {
+auto read_showcase(
+    const json::cursor& from, item_showcase& shown
+) -> outcome {
     const auto fields = from.fields();
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
@@ -123,7 +147,9 @@ auto read_showcase(const json::cursor& from, item_showcase& shown) -> outcome {
         return std::unexpected{json::describe(listed.error())};
     }
     if (listed->empty() || listed->size() > showcase_part_limit) {
-        return failure(from["parts"], std::format("a showcase holds 1 to {} parts", showcase_part_limit));
+        return failure(
+            from["parts"], std::format("a showcase holds 1 to {} parts", showcase_part_limit)
+        );
     }
     shown.parts.clear();
     for (const json::cursor& one : *listed) {
@@ -142,12 +168,12 @@ auto read_showcase(const json::cursor& from, item_showcase& shown) -> outcome {
         if (!prefab) {
             return std::unexpected{json::describe(prefab.error())};
         }
-        part.prefab = std::string{*prefab};
+        part.prefab   = std::string{*prefab};
         const auto at = read_triple(one["at"], part.at);
         if (!at) {
             return std::unexpected{at.error()};
         }
-        part.at = *at;
+        part.at         = *at;
         const auto turn = read_triple(one["turn"], part.turn_degrees);
         if (!turn) {
             return std::unexpected{turn.error()};
@@ -165,15 +191,31 @@ auto read_showcase(const json::cursor& from, item_showcase& shown) -> outcome {
     return {};
 }
 
-auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<item_template, std::string> {
+auto read_kind(
+    std::string_view id, const json::cursor& from
+) -> std::expected<item_template, std::string> {
     const auto fields = from.fields();
     if (!fields) {
         return std::unexpected{json::describe(fields.error())};
     }
     constexpr std::array<std::string_view, 17> known{
-        "slot", "line", "holds", "tier", "damage", "armor", "vitality", "weight",
-        "block_threshold", "block_durability", "two_handed", "prefabs", "showcase",
-        "stack", "pocket_stack", "use", "capacity",
+        "slot",
+        "line",
+        "holds",
+        "tier",
+        "damage",
+        "armor",
+        "vitality",
+        "weight",
+        "block_threshold",
+        "block_durability",
+        "two_handed",
+        "prefabs",
+        "showcase",
+        "stack",
+        "pocket_stack",
+        "use",
+        "capacity",
     };
     for (const auto& [name, field] : *fields) {
         if (!std::ranges::contains(known, name)) {
@@ -266,9 +308,9 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     if (!capacity) {
         return std::unexpected{capacity.error()};
     }
-    made.stack.bag        = *stack;
-    made.stack.pocket = *pocket_stack;
-    made.wear.capacity     = *capacity;
+    made.stack.bag     = *stack;
+    made.stack.pocket  = *pocket_stack;
+    made.wear.capacity = *capacity;
     if (from["use"].exists()) {
         const auto use_fields = from["use"].fields();
         if (!use_fields) {
@@ -281,7 +323,7 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
         if (!amount || *amount <= 0.0) {
             return failure(from["use"]["heal"], "health to restore, above 0");
         }
-        made.use.effect        = item_use::heal;
+        made.use.effect = item_use::heal;
         made.use.amount = static_cast<float32>(*amount);
     }
 
@@ -289,17 +331,24 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     const bool held  = made.wear.slot == item_slot::weapon || made.wear.slot == item_slot::offhand;
     const bool pack  = made.wear.slot == item_slot::back;
     const bool worn  = !loose && !held && !pack;
-    if (worn && (made.wear.line == armor_line::none || made.looks.prefabs.empty() || made.looks.prefabs.size() > 2)) {
+    if (worn &&
+        (made.wear.line == armor_line::none || made.looks.prefabs.empty() ||
+         made.looks.prefabs.size() > 2)) {
         return failure(from, "armour names its line and one or two prefabs");
     }
     if (held && made.wear.holds == item_kind::none) {
         return failure(from, "a weapon or a shield names what the hand holds");
     }
-    if (loose && (made.looks.prefabs.size() != 1 || made.wear.line != armor_line::none || made.wear.holds != item_kind::none)) {
-        return failure(from, "a thing that is not worn names the one prefab it is shown by and nothing to wear");
+    if (loose &&
+        (made.looks.prefabs.size() != 1 || made.wear.line != armor_line::none ||
+         made.wear.holds != item_kind::none)) {
+        return failure(
+            from, "a thing that is not worn names the one prefab it is shown by and nothing to wear"
+        );
     }
-    if (pack && (made.looks.prefabs.size() != 1 || made.wear.capacity == 0 || made.wear.line != armor_line::none ||
-                 made.wear.holds != item_kind::none)) {
+    if (pack &&
+        (made.looks.prefabs.size() != 1 || made.wear.capacity == 0 ||
+         made.wear.line != armor_line::none || made.wear.holds != item_kind::none)) {
         return failure(from, "a backpack names one prefab and the bag slots it adds");
     }
     if (!pack && made.wear.capacity != 0) {
@@ -308,7 +357,8 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
     if (made.stack.bag < 1 || (!loose && made.stack.bag != 1)) {
         return failure(from, "a stack holds at least one, and only what is not worn stacks");
     }
-    if (made.stack.pocket > made.stack.bag || (made.stack.pocket > 0 && made.use.effect == item_use::none)) {
+    if (made.stack.pocket > made.stack.bag ||
+        (made.stack.pocket > 0 && made.use.effect == item_use::none)) {
         return failure(from, "a pocket holds only what can be used, and no more than a bag slot");
     }
 
@@ -330,7 +380,8 @@ auto read_kind(std::string_view id, const json::cursor& from) -> std::expected<i
 
 template <std::size_t Count>
 auto read_attributes(
-    const json::cursor& from, const std::array<std::string_view, Count>& names,
+    const json::cursor& from,
+    const std::array<std::string_view, Count>& names,
     std::array<attribute_kind, Count>& into
 ) -> outcome {
     if (!from.exists()) {
@@ -354,14 +405,18 @@ auto read_attributes(
     return {};
 }
 
-auto natural_of(const item_rules& rules, const item_template& kind) -> attribute_kind {
+auto natural_of(
+    const item_rules& rules, const item_template& kind
+) -> attribute_kind {
     if (kind.wear.line != armor_line::none) {
         return rules.line_attributes[std::to_underlying(kind.wear.line)];
     }
     return rules.held_attributes[std::to_underlying(kind.wear.holds)];
 }
 
-auto other_than(const item_rules& rules, attribute_kind own) -> attribute_kind {
+auto other_than(
+    const item_rules& rules, attribute_kind own
+) -> attribute_kind {
     for (const attribute_kind one : rules.line_attributes) {
         if (one != attribute_kind::none && one != own) {
             return one;
@@ -370,7 +425,9 @@ auto other_than(const item_rules& rules, attribute_kind own) -> attribute_kind {
     return own;
 }
 
-auto read_rules(const json::cursor& from, item_rules& rules) -> outcome {
+auto read_rules(
+    const json::cursor& from, item_rules& rules
+) -> outcome {
     const auto spread = number_or(from["base_spread"], rules.base_spread);
     if (!spread) {
         return std::unexpected{spread.error()};
@@ -407,7 +464,9 @@ auto read_rules(const json::cursor& from, item_rules& rules) -> outcome {
 
         const auto first = from["first_tier"][rarity_names[rarity]].integer();
         if (!first || *first < 1) {
-            return failure(from["first_tier"][rarity_names[rarity]], "the first tier a rarity drops at");
+            return failure(
+                from["first_tier"][rarity_names[rarity]], "the first tier a rarity drops at"
+            );
         }
         rules.first_tier[rarity] = static_cast<uint32>(*first);
 
@@ -438,7 +497,9 @@ auto read_rules(const json::cursor& from, item_rules& rules) -> outcome {
     return read_attributes(from["held_attributes"], held_names, rules.held_attributes);
 }
 
-auto read_character(const json::cursor& from, character_rules& rules) -> outcome {
+auto read_character(
+    const json::cursor& from, character_rules& rules
+) -> outcome {
     if (!from.exists()) {
         return {};
     }
@@ -471,15 +532,21 @@ auto read_character(const json::cursor& from, character_rules& rules) -> outcome
 
 }  // namespace
 
-auto name_of(item_slot slot) -> std::string_view {
+auto name_of(
+    item_slot slot
+) -> std::string_view {
     return slot_names[std::to_underlying(slot)];
 }
 
-auto name_of(item_rarity rarity) -> std::string_view {
+auto name_of(
+    item_rarity rarity
+) -> std::string_view {
     return rarity_names[std::to_underlying(rarity)];
 }
 
-auto name_of(armor_line line) -> std::string_view {
+auto name_of(
+    armor_line line
+) -> std::string_view {
     return line_names[std::to_underlying(line)];
 }
 
@@ -563,7 +630,8 @@ auto item_catalog::highest_rarity(
     uint32 tier, item_rarity wanted
 ) const -> item_rarity {
     item_rarity allowed = wanted;
-    while (allowed != item_rarity::common && tier < rules_.first_tier[std::to_underlying(allowed)]) {
+    while (allowed != item_rarity::common &&
+           tier < rules_.first_tier[std::to_underlying(allowed)]) {
         allowed = static_cast<item_rarity>(std::to_underlying(allowed) - 1);
     }
     return allowed;
@@ -593,8 +661,8 @@ auto item_catalog::roll(
     }
     made.rarity = highest_rarity(from.stats.tier, wanted);
 
-    const float32 lowest = rules_.base_floor[std::to_underlying(made.rarity)];
-    const float32 share  = 1.0f + dice.within(lowest, rules_.base_spread);
+    const float32 lowest  = rules_.base_floor[std::to_underlying(made.rarity)];
+    const float32 share   = 1.0f + dice.within(lowest, rules_.base_spread);
     made.damage           = std::round(from.stats.damage * share);
     made.armor            = std::round(from.stats.armor * share);
     made.block_threshold  = std::round(from.stats.block_threshold * share);
@@ -606,7 +674,7 @@ auto item_catalog::roll(
         units *= 2;
     }
     if (made.rarity == item_rarity::uncommon) {
-        const bool to_main = dice.chance(0.5f);
+        const bool to_main  = dice.chance(0.5f);
         made.main_attribute = to_main ? units : 0;
         made.vitality_bonus = to_main ? 0 : units;
     } else if (made.rarity == item_rarity::rare && units >= 2) {

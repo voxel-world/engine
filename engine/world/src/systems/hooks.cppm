@@ -3,7 +3,8 @@ export module vw.world:systems.hooks;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :components;
 import :grid;
 import :spatial;

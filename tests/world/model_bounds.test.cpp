@@ -4,8 +4,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -20,7 +19,7 @@ namespace {
 auto make_model(
     world& w, std::string_view name = "visual", vec3i size = {4, 6, 8}
 ) -> entity {
-    auto model = w.resource<asset::model_registry>().create(name, size.x, size.y, size.z);
+    auto model = w.resource<vw::content::model_registry>().create(name, size.x, size.y, size.z);
     model->fill(voxels::green[4]);
     const entity ent = w.create().with<transform_component>().with<model_component>().get_entity();
     w.edit<model_component>(ent).set_model(std::move(model));
@@ -219,7 +218,7 @@ TEST_CASE(
     const entity ent = make_model(w);
     w.step();
     const uint64 revision = w.get<model_bounds_component>(ent).revision;
-    auto replacement      = w.resource<asset::model_registry>().create("replacement", 10, 2, 3);
+    auto replacement = w.resource<vw::content::model_registry>().create("replacement", 10, 2, 3);
     w.edit<model_component>(ent).set_model(std::move(replacement));
     w.system<model_system>().refresh_bounds();
     REQUIRE(w.get<model_bounds_component>(ent).local_bounds.max.x == 10.0F);
@@ -236,10 +235,10 @@ TEST_CASE(
     world w;
     const entity ent = make_model(w);
     w.step();
-    const auto legacy = w.resource<asset::model_registry>().get("visual");
-    const auto* address = legacy.get();
+    const auto legacy     = w.resource<vw::content::model_registry>().get("visual");
+    const auto* address   = legacy.get();
     const uint64 revision = w.get<model_bounds_component>(ent).revision;
-    auto replacement      = w.resource<asset::model_registry>().create("in_place", 17, 5, 2);
+    auto replacement      = w.resource<vw::content::model_registry>().create("in_place", 17, 5, 2);
     static_cast<void>(w.edit<model_component>(ent));
     *legacy = std::move(*replacement);
     w.system<model_system>().refresh_bounds();
@@ -345,9 +344,9 @@ TEST_CASE(
         {{17.0F, -4.0F, -5.0F}, {23.0F, 4.0F, 5.0F}}
     );
 
-    auto replacement = w.resource<asset::model_registry>().create("shared_resize", 13, 7, 3);
+    auto replacement = w.resource<vw::content::model_registry>().create("shared_resize", 13, 7, 3);
     static_cast<void>(w.edit<model_component>(first));
-    *w.resource<asset::model_registry>().get("shared") = std::move(*replacement);
+    *w.resource<vw::content::model_registry>().get("shared") = std::move(*replacement);
     w.system<model_system>().refresh_bounds();
     REQUIRE(w.get<model_bounds_component>(second).local_bounds.max == vec3f{13.0F, 7.0F, 3.0F});
     require_same(
@@ -404,7 +403,7 @@ TEST_CASE(
 TEST_CASE(
     "model identity index collisions do not mix independent assets", "[world][model_bounds]"
 ) {
-    asset::model_registry external;
+    vw::content::model_registry external;
     world w;
     const entity first = make_model(w, "local_pool");
     const entity second =
@@ -458,10 +457,11 @@ TEST_CASE(
     w.step();
     const uint64 revision = w.get<model_bounds_component>(first).revision;
     auto replacement =
-        w.resource<asset::model_registry>().create("stable_pointer_replacement", 19, 11, 3);
+        w.resource<vw::content::model_registry>().create("stable_pointer_replacement", 19, 11, 3);
     auto& rebound = w.edit<model_component>(second);
     rebound.set_model(w.get<model_component>(first).resource);
-    *w.resource<asset::model_registry>().get("stable_pointer_shared") = std::move(*replacement);
+    *w.resource<vw::content::model_registry>().get("stable_pointer_shared") =
+        std::move(*replacement);
     w.system<model_system>().refresh_bounds();
 
     REQUIRE(w.get<model_bounds_component>(first).revision > revision);
@@ -653,7 +653,7 @@ TEST_CASE(
     world w;
     auto& pose       = w.add_system<visual_pose_system>(tick_stage::intent);
     const entity ent = w.create().with<model_component>().with<transform_component>().get_entity();
-    auto model       = w.resource<asset::model_registry>().create("presence_first", 4, 6, 8);
+    auto model       = w.resource<vw::content::model_registry>().create("presence_first", 4, 6, 8);
     w.edit<model_component>(ent).set_model(std::move(model));
     REQUIRE(w.get<world_transform_component>(ent).model_present);
     w.step();

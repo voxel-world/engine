@@ -15,6 +15,16 @@ else()
         "Help/dev/experimental.rst shipped with this CMake and add a branch above.")
 endif()
 
+option(VW_BUILD_GFX "Build the window, Vulkan renderer and graphical components" ON)
+option(VW_BUILD_NET "Build the networking component of core" ON)
+option(VW_BUILD_GAME "Build game simulation" ON)
+option(VW_BUILD_GAME_CLIENT "Build the client presentation of game" ${VW_BUILD_GFX})
+
+list(REMOVE_ITEM VCPKG_MANIFEST_FEATURES gfx)
+if(VW_BUILD_GFX)
+    list(APPEND VCPKG_MANIFEST_FEATURES gfx)
+endif()
+
 project(voxelworld LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -42,7 +52,6 @@ include(vw_std_module)
 include(vw_warnings)
 include(vw_vulkan_module)
 
-option(VW_BUILD_GFX "Build the Vulkan renderer and everything that needs a GPU" ON)
 option(VW_BUILD_APPS "Build applications" ON)
 option(VW_BUILD_TESTS "Build unit tests" ON)
 
@@ -52,9 +61,7 @@ if(VW_BUILD_FUZZERS AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "VW_BUILD_FUZZERS needs Clang: libFuzzer ships with it and nothing else")
 endif()
 
-if(VW_BUILD_APPS AND NOT VW_BUILD_GFX)
-    message(FATAL_ERROR "VW_BUILD_APPS needs VW_BUILD_GFX: every app opens a window")
-endif()
+
 
 enable_testing()
 

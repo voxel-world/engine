@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -19,12 +18,17 @@ namespace {
 constexpr float32 panel_margin          = 10.f;
 constexpr float32 smallest_panel_height = 120.f;
 
-auto slot_offset(app_state& state, panel_slot slot) -> float32& {
+auto slot_offset(
+    app_state& state, panel_slot slot
+) -> float32& {
     switch (slot) {
-        case panel_slot::left: return state.ui.left_offset;
-        case panel_slot::right: return state.ui.right_offset;
+        case panel_slot::left:
+            return state.ui.left_offset;
+        case panel_slot::right:
+            return state.ui.right_offset;
         case panel_slot::bottom:
-        case panel_slot::footer: break;
+        case panel_slot::footer:
+            break;
     }
     return state.ui.bottom_offset;
 }
@@ -32,7 +36,11 @@ auto slot_offset(app_state& state, panel_slot slot) -> float32& {
 }  // namespace
 
 auto begin_panel(
-    app_state& state, panel_slot slot, std::string_view title, bool* open, bool title_bar,
+    app_state& state,
+    panel_slot slot,
+    std::string_view title,
+    bool* open,
+    bool title_bar,
     float32 fixed_width
 ) -> void {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -43,7 +51,7 @@ auto begin_panel(
 
     switch (slot) {
         case panel_slot::left:
-            pos   = {viewport->WorkPos.x + panel_margin, viewport->WorkPos.y + offset + panel_margin};
+            pos = {viewport->WorkPos.x + panel_margin, viewport->WorkPos.y + offset + panel_margin};
             pivot = {0.f, 0.f};
             break;
         case panel_slot::right:
@@ -163,7 +171,9 @@ auto imgui_clamp_window_pos_to_viewport() -> void {
     }
 }
 
-auto imgui_drag_vec3f(std::string_view label, vec3f& vec, float label_offset) -> drag_edit {
+auto imgui_drag_vec3f(
+    std::string_view label, vec3f& vec, float label_offset
+) -> drag_edit {
     drag_edit edit;
 
     const auto field_id = std::format("##drag_vec3f_{}", label);
@@ -174,21 +184,24 @@ auto imgui_drag_vec3f(std::string_view label, vec3f& vec, float label_offset) ->
     ImGui::SameLine(label_offset);
 
     ImGui::PushItemWidth(80.0f);
-    edit.changed |= ImGui::DragFloat(std::format("##{}X", label).c_str(), &vec.x, 0.1f, 0, 0, "%.4f");
+    edit.changed |=
+        ImGui::DragFloat(std::format("##{}X", label).c_str(), &vec.x, 0.1f, 0, 0, "%.4f");
     edit.started |= ImGui::IsItemActivated();
     edit.finished |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::PopItemWidth();
     ImGui::SameLine();
 
     ImGui::PushItemWidth(80.0f);
-    edit.changed |= ImGui::DragFloat(std::format("##{}Y", label).c_str(), &vec.y, 0.1f, 0, 0, "%.4f");
+    edit.changed |=
+        ImGui::DragFloat(std::format("##{}Y", label).c_str(), &vec.y, 0.1f, 0, 0, "%.4f");
     edit.started |= ImGui::IsItemActivated();
     edit.finished |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::PopItemWidth();
     ImGui::SameLine();
 
     ImGui::PushItemWidth(80.0f);
-    edit.changed |= ImGui::DragFloat(std::format("##{}Z", label).c_str(), &vec.z, 0.1f, 0, 0, "%.4f");
+    edit.changed |=
+        ImGui::DragFloat(std::format("##{}Z", label).c_str(), &vec.z, 0.1f, 0, 0, "%.4f");
     edit.started |= ImGui::IsItemActivated();
     edit.finished |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::PopItemWidth();
@@ -231,10 +244,10 @@ auto imgui_drag_vec3i(
 
 auto collect_asset_refs(
     const std::filesystem::path& dir, std::string_view extension
-) -> std::vector<asset::asset_ref> {
+) -> std::vector<vw::content::asset_ref> {
     namespace fs = std::filesystem;
 
-    std::vector<asset::asset_ref> refs;
+    std::vector<vw::content::asset_ref> refs;
 
     std::error_code ec;
     if (!fs::exists(dir, ec)) {
@@ -246,8 +259,7 @@ auto collect_asset_refs(
             continue;
         }
 
-        const auto relative =
-            fs::relative(entry.path(), fs::path{app_state::asset_root_name}, ec);
+        const auto relative = fs::relative(entry.path(), fs::path{app_state::asset_root_name}, ec);
         refs.emplace_back(
             ec ? entry.path().filename().generic_string() : relative.generic_string()
         );

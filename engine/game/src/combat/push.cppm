@@ -3,9 +3,7 @@ export module vw.game:combat.push;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 
 export namespace vw::game {
 

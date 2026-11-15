@@ -2,19 +2,19 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 
 namespace vw::game {
 namespace {
 
-constexpr uint32 most_sweep_steps  = 16;
-constexpr float32 thinnest_step    = 0.5f;
+constexpr uint32 most_sweep_steps = 16;
+constexpr float32 thinnest_step   = 0.5f;
 
-auto between(const physics::oriented_box& before, const physics::oriented_box& now, float32 share) -> physics::oriented_box {
+auto between(
+    const physics::oriented_box& before, const physics::oriented_box& now, float32 share
+) -> physics::oriented_box {
     physics::oriented_box mixed = now;
-    mixed.center       = before.center + (now.center - before.center) * share;
+    mixed.center                = before.center + (now.center - before.center) * share;
 
     const vec3f first  = before.axes[0] + (now.axes[0] - before.axes[0]) * share;
     const vec3f second = before.axes[1] + (now.axes[1] - before.axes[1]) * share;
@@ -47,7 +47,8 @@ auto placed_box(
     const std::array<float32, 3> sizes{box.size.x, box.size.y, box.size.z};
     std::array<float32, 3> halves{};
     for (std::size_t index = 0; index < units.size(); ++index) {
-        const vec3f along    = (node * (box.position + turned(box.rotation, units[index]))) - placed.center;
+        const vec3f along =
+            (node * (box.position + turned(box.rotation, units[index]))) - placed.center;
         const float32 length = math::length(along);
         placed.axes[index]   = length > math::epsilon ? along / length : units[index];
         halves[index]        = 0.5f * sizes[index] * length;
@@ -83,9 +84,12 @@ auto hurtbox_boxes(
         return;
     }
     const vec3i size = shape->resource.read().size();
-    const vec3f full{static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)};
+    const vec3f full{
+        static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)
+    };
     out.push_back(placed_box(
-        ecs::model_matrix(ecs::world_matrix_of(w, part), *shape), ecs::collider_box{.position = full * 0.5f, .size = full}
+        ecs::model_matrix(ecs::world_matrix_of(w, part), *shape),
+        ecs::collider_box{.position = full * 0.5f, .size = full}
     ));
 }
 
@@ -170,31 +174,38 @@ auto strike_system::sweep_(
     ecs::entity weapon, strike_component& state, const physics::oriented_box& now
 ) -> void {
     const physics::oriented_box before = state.swept ? state.swept_from : now;
-    const auto was            = corners_of(before);
-    const auto is             = corners_of(now);
+    const auto was                     = corners_of(before);
+    const auto is                      = corners_of(now);
 
     float32 travel = 0.0f;
     spatial::aabb reach{.min = is[0], .max = is[0]};
     for (std::size_t index = 0; index < is.size(); ++index) {
         travel = std::max(travel, math::length(is[index] - was[index]));
         for (const vec3f& point : {was[index], is[index]}) {
-            reach.min = {std::min(reach.min.x, point.x), std::min(reach.min.y, point.y),
-                         std::min(reach.min.z, point.z)};
-            reach.max = {std::max(reach.max.x, point.x), std::max(reach.max.y, point.y),
-                         std::max(reach.max.z, point.z)};
+            reach.min = {
+                std::min(reach.min.x, point.x),
+                std::min(reach.min.y, point.y),
+                std::min(reach.min.z, point.z)
+            };
+            reach.max = {
+                std::max(reach.max.x, point.x),
+                std::max(reach.max.y, point.y),
+                std::max(reach.max.z, point.z)
+            };
         }
     }
-    const float32 thin = std::max(
-        2.0f * std::min({now.half.x, now.half.y, now.half.z}), thinnest_step
-    );
-    const uint32 steps = std::clamp(
-        static_cast<uint32>(std::ceil(travel / thin)), 1U, most_sweep_steps
-    );
+    const float32 thin =
+        std::max(2.0f * std::min({now.half.x, now.half.y, now.half.z}), thinnest_step);
+    const uint32 steps =
+        std::clamp(static_cast<uint32>(std::ceil(travel / thin)), 1U, most_sweep_steps);
 
     const auto& space = world_->system<ecs::physics_system>().space();
     met_bodies_.clear();
     static_cast<void>(space.overlap(
-        nullptr, physics::upright_box(reach.min, reach.max), world_->resource<game_layers>().limb, met_bodies_
+        nullptr,
+        physics::upright_box(reach.min, reach.max),
+        world_->resource<game_layers>().limb,
+        met_bodies_
     ));
     candidates_.clear();
     for (const physics::body_id body : met_bodies_) {
@@ -217,9 +228,10 @@ auto strike_system::sweep_(
 
             target_boxes_.clear();
             hurtbox_boxes(*world_, part, target_boxes_);
-            const auto met = std::ranges::find_if(target_boxes_, [&](const physics::oriented_box& target) {
-                return boxes_overlap(blade, target);
-            });
+            const auto met =
+                std::ranges::find_if(target_boxes_, [&](const physics::oriented_box& target) {
+                    return boxes_overlap(blade, target);
+                });
             if (met == target_boxes_.end()) {
                 continue;
             }
@@ -228,27 +240,29 @@ auto strike_system::sweep_(
             ++state.touch_count;
             state.last_zone = box->get_zone();
             const strike_touch touch{
-                .striker    = state.owner,
-                .weapon     = weapon,
-                .target     = box->get_owner(),
-                .part       = part,
-                .zone       = box->get_zone(),
-                .point      = closest_point(*met, blade.center),
-                .multiplier = state.weight.multiplier,
-                .power      = state.weight.power,
-                .push       = state.weight.push,
-                .recoils    = state.weight.recoils,
-                .unarmed    = state.weight.unarmed,
+                .striker      = state.owner,
+                .weapon       = weapon,
+                .target       = box->get_owner(),
+                .part         = part,
+                .zone         = box->get_zone(),
+                .point        = closest_point(*met, blade.center),
+                .multiplier   = state.weight.multiplier,
+                .power        = state.weight.power,
+                .push         = state.weight.push,
+                .recoils      = state.weight.recoils,
+                .unarmed      = state.weight.unarmed,
                 .stun_seconds = state.weight.stun_seconds,
-                .manner     = state.weight.manner,
-                .travel     = now.center - before.center,
+                .manner       = state.weight.manner,
+                .travel       = now.center - before.center,
             };
             world_->post_tick_event(touch);
         }
     }
 }
 
-auto strike_system::update(float32) -> void {
+auto strike_system::update(
+    float32
+) -> void {
     world_->registry().for_each<strike_component>([&](ecs::entity weapon, strike_component& state) {
         if (!state.open) {
             state.swept = false;

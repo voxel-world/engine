@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.game;
 
@@ -13,16 +12,21 @@ using namespace vw;
 namespace {
 
 constexpr std::array<std::string_view, 6> part_names{
-    "body", "head", "hand_right", "hand_left", "foot_right", "foot_left",
+    "body",
+    "head",
+    "hand_right",
+    "hand_left",
+    "foot_right",
+    "foot_left",
 };
 
 struct undead_world {
     ecs::world world;
-    asset::vox_parser_plain parser;
-    asset::model_library library{
-        world.resource<asset::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+    vw::content::vox_parser_plain parser;
+    vw::content::model_library library{
+        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
     };
-    asset::asset_storage assets{parser, library};
+    vw::content::asset_storage assets{parser, library};
 
     undead_world() {
         game::load_content(assets, game::item_catalog{});
@@ -32,7 +36,9 @@ struct undead_world {
 
 }  // namespace
 
-TEST_CASE("skeleton combat archetypes use the single production undead body", "[game][undead]") {
+TEST_CASE(
+    "skeleton combat archetypes use the single production undead body", "[game][undead]"
+) {
     CHECK(game::skeleton_recipe.body == "p_undead");
     CHECK(game::skeleton_recipe.arms == game::loadout::melee);
     CHECK(game::skeleton_recipe.health == 40);
@@ -58,11 +64,15 @@ TEST_CASE("skeleton combat archetypes use the single production undead body", "[
     }
 }
 
-TEST_CASE("normal content loading spawns only approved animated revivable skeletons", "[game][undead]") {
+TEST_CASE(
+    "normal content loading spawns only approved animated revivable skeletons", "[game][undead]"
+) {
     undead_world fixture;
     auto& world = fixture.world;
     for (const std::string_view draft : {
-             "p_undead_draft_fresh", "p_undead_draft_withered", "p_undead_draft_swamp",
+             "p_undead_draft_fresh",
+             "p_undead_draft_withered",
+             "p_undead_draft_swamp",
          }) {
         CHECK(fixture.assets.get_prefab(draft) == nullptr);
     }
@@ -86,9 +96,12 @@ TEST_CASE("normal content loading spawns only approved animated revivable skelet
             const auto& slot = world.get<ecs::variant_slot_component>(parts[index]);
             REQUIRE(slot.candidates.size() == 1);
             CHECK(slot.selected == 0);
-            CHECK(slot.selected_ref() == asset::asset_ref{
-                std::format("models/p_undead/m_{}_skeleton.voxm", part_names[index])
-            });
+            CHECK(
+                slot.selected_ref() ==
+                vw::content::asset_ref{
+                    std::format("models/p_undead/m_{}_skeleton.voxm", part_names[index])
+                }
+            );
             const auto& model = world.get<ecs::model_component>(parts[index]);
             REQUIRE(model.has_model());
             CHECK(model.source == slot.selected_ref());
@@ -96,9 +109,9 @@ TEST_CASE("normal content loading spawns only approved animated revivable skelet
         }
         REQUIRE(world.system<game::humanoid_system>().select_variant(fighter, 0));
         if (recipe.arms == game::loadout::melee) {
-            game::input_frame attack;
-            attack.pressed = game::action_bit(game::input_action::attack);
-            attack.held = attack.pressed;
+            game::command_frame attack;
+            attack.pressed = game::action_bit(game::command_action::attack);
+            attack.held    = attack.pressed;
             world.system<game::control_system>().submit(fighter, attack);
             world.step();
             world.clear_changed();
@@ -110,32 +123,39 @@ TEST_CASE("normal content loading spawns only approved animated revivable skelet
         CHECK(view.vigor().health == recipe.health);
         for (const ecs::entity part : parts) {
             CHECK(world.get<ecs::variant_slot_component>(part).selected == 0);
-            CHECK(world.get<ecs::model_component>(part).source ==
-                  world.get<ecs::variant_slot_component>(part).selected_ref());
+            CHECK(
+                world.get<ecs::model_component>(part).source ==
+                world.get<ecs::variant_slot_component>(part).selected_ref()
+            );
         }
         const auto outside = world.system<game::humanoid_system>().select_variant(fighter, 1);
         REQUIRE_FALSE(outside);
         CHECK(outside.error() == ecs::variant_error::out_of_range);
         for (const ecs::entity part : parts) {
             CHECK(world.get<ecs::variant_slot_component>(part).selected == 0);
-            CHECK(world.get<ecs::model_component>(part).source ==
-                  world.get<ecs::variant_slot_component>(part).selected_ref());
+            CHECK(
+                world.get<ecs::model_component>(part).source ==
+                world.get<ecs::variant_slot_component>(part).selected_ref()
+            );
         }
         world.destroy(fighter);
     }
 }
 
-TEST_CASE("humanoid variants switch a test-only multi-candidate body coherently", "[game][undead][variant]") {
+TEST_CASE(
+    "humanoid variants switch a test-only multi-candidate body coherently",
+    "[game][undead][variant]"
+) {
     undead_world fixture;
-    auto& world = fixture.world;
+    auto& world        = fixture.world;
     const auto fighter = world.system<game::fighter_system>().spawn(game::skeleton_recipe);
-    const auto parts = game::fighter_view{world, fighter}.rig().get_parts();
+    const auto parts   = game::fighter_view{world, fighter}.rig().get_parts();
     REQUIRE(parts.size() == part_names.size());
-    std::array<asset::asset_ref, 6> originals;
+    std::array<vw::content::asset_ref, 6> originals;
     for (std::size_t index = 0; index < parts.size(); ++index) {
         auto& slot = world.edit<ecs::variant_slot_component>(parts[index]);
         REQUIRE(slot.candidates.size() == 1);
-        originals[index] = slot.selected_ref();
+        originals[index]  = slot.selected_ref();
         const auto& human = fixture.assets.get_entity("p_humanoid", part_names[index]);
         slot.candidates.emplace_back(std::string{human.value_of("model")});
         REQUIRE(slot.candidates.size() == 2);
@@ -144,11 +164,13 @@ TEST_CASE("humanoid variants switch a test-only multi-candidate body coherently"
     SECTION("all six candidates change and can change back") {
         REQUIRE(world.system<game::humanoid_system>().select_variant(fighter, 1));
         for (std::size_t index = 0; index < parts.size(); ++index) {
-            const auto& slot = world.get<ecs::variant_slot_component>(parts[index]);
+            const auto& slot  = world.get<ecs::variant_slot_component>(parts[index]);
             const auto& model = world.get<ecs::model_component>(parts[index]);
             CHECK(slot.selected == 1);
             CHECK(model.source == slot.candidates[1]);
-            CHECK(model.resource == fixture.assets.get_model_resource("p_humanoid", part_names[index]));
+            CHECK(
+                model.resource == fixture.assets.get_model_resource("p_humanoid", part_names[index])
+            );
             CHECK(model.source != originals[index]);
         }
         REQUIRE(world.system<game::humanoid_system>().select_variant(fighter, 0));
@@ -162,12 +184,12 @@ TEST_CASE("humanoid variants switch a test-only multi-candidate body coherently"
         auto expected = ecs::variant_error::load_failed;
         SECTION("missing model") {
             world.edit<ecs::variant_slot_component>(parts.back()).candidates[1] =
-                asset::asset_ref{"models/test_fixture_missing.voxm"};
+                vw::content::asset_ref{"models/test_fixture_missing.voxm"};
         }
         SECTION("unsupported candidate kind") {
             expected = ecs::variant_error::unsupported_kind;
             world.edit<ecs::variant_slot_component>(parts.back()).candidates[1] =
-                asset::asset_ref{"prefabs/p_humanoid.vox"};
+                vw::content::asset_ref{"prefabs/p_humanoid.vox"};
         }
         SECTION("missing candidate") {
             expected = ecs::variant_error::out_of_range;
@@ -186,12 +208,16 @@ TEST_CASE("humanoid variants switch a test-only multi-candidate body coherently"
             }
             const auto& model = world.get<ecs::model_component>(parts[index]);
             CHECK(model.source == originals[index]);
-            CHECK(model.resource == fixture.assets.get_model_resource("p_undead", part_names[index]));
+            CHECK(
+                model.resource == fixture.assets.get_model_resource("p_undead", part_names[index])
+            );
         }
     }
 }
 
-TEST_CASE("humanoid variant selection refuses entities without a humanoid rig", "[game][undead][variant]") {
+TEST_CASE(
+    "humanoid variant selection refuses entities without a humanoid rig", "[game][undead][variant]"
+) {
     undead_world fixture;
     const auto entity = fixture.world.create().get_entity();
     const auto failed = fixture.world.system<game::humanoid_system>().select_variant(entity, 0);

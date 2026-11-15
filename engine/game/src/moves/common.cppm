@@ -3,9 +3,8 @@ export module vw.game:moves.common;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import :input.mapper;
+import :commands;
 import :humanoid.body;
 import :control;
 
@@ -14,7 +13,9 @@ export namespace vw::game {
 inline constexpr float32 longest_swing_seconds = 2.0f;
 
 struct press_buffer final {
-    auto hold(float32 seconds) -> void {
+    auto hold(
+        float32 seconds
+    ) -> void {
         left_ = seconds;
     }
 
@@ -22,7 +23,9 @@ struct press_buffer final {
         left_ = -1.0f;
     }
 
-    auto age(float32 delta_time) -> void {
+    auto age(
+        float32 delta_time
+    ) -> void {
         age_input_buffer(left_, delta_time);
     }
 
@@ -64,18 +67,19 @@ struct move_context final {
         return moving->air == air_state::ground;
     }
 
-    const input_frame* frame = nullptr;
+    const command_frame* frame = nullptr;
     control_heading heading;
     const body_status_component* status = nullptr;
     const locomotion_component* moving  = nullptr;
     body_orders_component* orders       = nullptr;
     const drive_tuning* drive           = nullptr;
-    bool dodging        = false;
-    bool dodge_started  = false;
-    bool action_playing = false;
+    bool dodging                        = false;
+    bool dodge_started                  = false;
+    bool action_playing                 = false;
 };
 
-[[nodiscard]] auto move_context_of(ecs::world& w, ecs::entity fighter, const control_component& input)
-    -> move_context;
+[[nodiscard]] auto move_context_of(
+    ecs::world& w, ecs::entity fighter, const control_component& input
+) -> move_context;
 
 }  // namespace vw::game

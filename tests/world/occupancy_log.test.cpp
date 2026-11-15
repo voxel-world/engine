@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -16,14 +15,14 @@ constexpr int32 side = 64;
 
 auto ground_chunk(
     world& w
-) -> std::shared_ptr<asset::chunk_volume> {
-    auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
+) -> std::shared_ptr<vw::content::chunk_volume> {
+    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
             model->set_voxel(x, 0, z, voxels::brown[4]);
         }
     }
-    return std::make_shared<asset::chunk_volume>(model);
+    return std::make_shared<vw::content::chunk_volume>(model);
 }
 
 }  // namespace
@@ -238,7 +237,7 @@ TEST_CASE(
     world w;
     world_grid grid{w};
     const auto rough = [&] {
-        auto model = w.resource<asset::model_registry>().create_unnamed(side, side, side);
+        auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
         for (int32 z = 0; z < side; ++z) {
             for (int32 x = 0; x < side; ++x) {
                 const int32 top = 20 + ((x * 7 + z * 13) % 9);
@@ -249,7 +248,7 @@ TEST_CASE(
                 }
             }
         }
-        return std::make_shared<asset::chunk_volume>(model);
+        return std::make_shared<vw::content::chunk_volume>(model);
     };
     for (int32 cz = -1; cz <= 1; ++cz) {
         for (int32 cx = -1; cx <= 1; ++cx) {

@@ -2,7 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.ecs;
+import :ecs;
 
 namespace vw::ecs {
 namespace detail {
@@ -19,12 +19,37 @@ system_scheduler::system_scheduler(
 )
     : registry_{&reg} {}
 
+auto system_scheduler::anchor_slot_(
+    uint32 system_id, tick_stage stage
+) const -> uint32 {
+    void* anchor = instance(system_id);
+    if (anchor == nullptr) {
+        throw std::logic_error("the anchor system is not installed");
+    }
+    const auto found = std::ranges::find(slots_, anchor, &detail::system_slot::instance);
+    const auto index = static_cast<uint32>(found - slots_.begin());
+    if (slot_stages_[index] != stage) {
+        throw std::logic_error("the anchor system belongs to a different stage");
+    }
+    return index;
+}
+
+auto system_scheduler::validate_before(
+    uint32 system_id, tick_stage stage
+) const -> void {
+    static_cast<void>(anchor_slot_(system_id, stage));
+}
+
 auto system_scheduler::add(
-    uint32 system_id, tick_stage stage, const detail::system_slot& slot
+    uint32 system_id,
+    tick_stage stage,
+    const detail::system_slot& slot,
+    std::optional<uint32> before
 ) -> void {
     if (instance(system_id) != nullptr) {
         throw std::logic_error("the system is already added to this world");
     }
+    const auto anchor = before ? std::optional{anchor_slot_(*before, stage)} : std::nullopt;
     if (system_id >= instances_.size()) {
         instances_.resize(static_cast<std::size_t>(system_id) + 1, nullptr);
     }
@@ -33,9 +58,14 @@ auto system_scheduler::add(
     const auto at = static_cast<uint32>(slots_.size());
     slots_.push_back(slot);
     slot_stages_.push_back(stage);
-    order_[std::to_underlying(stage)].push_back(at);
+    auto& stage_order   = order_[std::to_underlying(stage)];
+    const auto position = anchor ? std::ranges::find(stage_order, *anchor) : stage_order.end();
+    stage_order.insert(position, at);
     if (slot.show != nullptr && stage != tick_stage::shown) {
-        order_[std::to_underlying(tick_stage::shown)].push_back(at);
+        auto& shown_order = order_[std::to_underlying(tick_stage::shown)];
+        const auto shown_position =
+            anchor ? std::ranges::find(shown_order, *anchor) : shown_order.end();
+        shown_order.insert(shown_position, at);
     }
 
     timings_.clear();

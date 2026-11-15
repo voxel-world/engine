@@ -2,17 +2,15 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 
 namespace vw::game {
 namespace {
 
-constexpr float32 leader_moving_pace = 10.0f;
-constexpr float32 leader_glance_share = 0.25f;
-constexpr uint32 idle_salt = 0x9E3779B1U;
-constexpr float32 shortest_shuffle = 8.0f;
+constexpr float32 leader_moving_pace   = 10.0f;
+constexpr float32 leader_glance_share  = 0.25f;
+constexpr uint32 idle_salt             = 0x9E3779B1U;
+constexpr float32 shortest_shuffle     = 8.0f;
 constexpr float32 shuffle_arrive_share = 0.25f;
 
 }  // namespace
@@ -32,7 +30,8 @@ auto brain_context::lay_trails() -> void {
         }
         found->followed = true;
         auto& points    = found->points;
-        if (points.empty() || flat_distance(points.back(), leader->position) >= crowd_.trail.trail_step ||
+        if (points.empty() ||
+            flat_distance(points.back(), leader->position) >= crowd_.trail.trail_step ||
             std::abs(points.back().y - leader->position.y) >= crowd_.trail.trail_step) {
             points.push_back(leader->position);
             if (points.size() > crowd_.trail.trail_points) {
@@ -77,7 +76,7 @@ auto brain_context::follow_leader(
 
     const vec3f looks{leader->facing.x, 0.0f, leader->facing.z};
     const float32 facing = math::length(looks);
-    const vec3f ahead    = facing > math::epsilon ? looks * (1.0f / facing) : vec3f{0.0f, 0.0f, 1.0f};
+    const vec3f ahead = facing > math::epsilon ? looks * (1.0f / facing) : vec3f{0.0f, 0.0f, 1.0f};
     const vec3f right{ahead.z, 0.0f, -ahead.x};
     const auto* grid          = world_->system<ecs::world_grid_system>().grid();
     const walker_shape walker = walker_of(ent);
@@ -88,7 +87,9 @@ auto brain_context::follow_leader(
     if (const auto* body = world_->try_get<ecs::rigid_body_component>(mind.follow.leader)) {
         const vec3f going{body->velocity.x, 0.0f, body->velocity.z};
         const float32 pace = math::length(going);
-        const vec3f to{self->position.x - leader->position.x, 0.0f, self->position.z - leader->position.z};
+        const vec3f to{
+            self->position.x - leader->position.x, 0.0f, self->position.z - leader->position.z
+        };
         const vec3f heading = pace > math::epsilon ? going * (1.0f / pace) : ahead;
         const float32 along = math::dot(to, heading);
         const vec3f aside   = to - heading * along;
@@ -97,10 +98,10 @@ auto brain_context::follow_leader(
             off < crowd_.following.follow_lane_width) {
             const vec3f away =
                 off > math::epsilon ? aside * (1.0f / off) : vec3f{heading.z, 0.0f, -heading.x};
-            const vec3f step = self->position + away * crowd_.following.yield_aside;
-            wish.go_to       = walks(self->position, step)
-                ? step
-                : self->position + heading * crowd_.following.yield_range;
+            const vec3f step        = self->position + away * crowd_.following.yield_aside;
+            wish.go_to              = walks(self->position, step) ?
+                             step :
+                             self->position + heading * crowd_.following.yield_range;
             mind.follow.catching_up = true;
             return wish;
         }
@@ -192,7 +193,8 @@ auto brain_context::follow_leader(
         if (roll(1) < leader_glance_share) {
             mind.follow.idle_face = outward * -1.0f;
         } else {
-            const float32 turn = (roll(2) * 2.0f - 1.0f) * math::radians(crowd_.following.follow_arc_degrees);
+            const float32 turn =
+                (roll(2) * 2.0f - 1.0f) * math::radians(crowd_.following.follow_arc_degrees);
             const vec3f side{outward.z, 0.0f, -outward.x};
             mind.follow.idle_face = outward * std::cos(turn) + side * std::sin(turn);
         }
@@ -211,8 +213,9 @@ auto brain_context::follow_leader(
             const float32 step    = shortest_shuffle + roll(2) * widest;
             const vec3f offset    = from + vec3f{std::cos(bearing), 0.0f, std::sin(bearing)} * step;
             const float32 reach   = math::length(vec3f{offset.x, 0.0f, offset.z});
-            const bool in_ring    = reach >= crowd_.following.follow_near && reach <= crowd_.following.follow_far;
-            const bool behind     =
+            const bool in_ring =
+                reach >= crowd_.following.follow_near && reach <= crowd_.following.follow_far;
+            const bool behind =
                 reach > math::epsilon && math::dot(offset, ahead * -1.0f) / reach >= edge;
             if (in_ring && behind && spot_free(leader->position + offset)) {
                 mind.follow.offset      = offset;
@@ -232,9 +235,9 @@ auto brain_context::ring_spot(
 ) const -> vec3f {
     const float32 sector = 2.0f * std::numbers::pi_v<float32> /
         static_cast<float32>(std::max(crowd_.ring.ring_slots, 1U));
-    const float32 turn   = (sector * static_cast<float32>(slot)) +
+    const float32 turn = (sector * static_cast<float32>(slot)) +
         (sector * 0.6f * (share_of(brain.index, 1U) - 0.5f));
-    const float32 reach  = crowd_.ring.ring_range * (0.85f + (0.35f * share_of(brain.index, 2U)));
+    const float32 reach = crowd_.ring.ring_range * (0.85f + (0.35f * share_of(brain.index, 2U)));
     return centre + vec3f{std::sin(turn), 0.0f, std::cos(turn)} * reach;
 }
 
@@ -261,14 +264,18 @@ auto brain_context::share_turns(
         const auto* self      = place_of(ent);
         const auto* target    = place_of(mind.sight.target);
         const auto* tactic    = tactic_of(mind.profile.behavior);
-        if (self == nullptr || target == nullptr || !mind.sight.sees || mind.asleep || tactic == nullptr ||
-            !tactic->takes_turns()) {
+        if (self == nullptr || target == nullptr || !mind.sight.sees || mind.asleep ||
+            tactic == nullptr || !tactic->takes_turns()) {
             mind.crowd.has_token = false;
             mind.crowd.ring_slot = -1;
             return;
         }
         claims_.push_back({
-            &mind, ent, mind.sight.target, self->position, target->position,
+            &mind,
+            ent,
+            mind.sight.target,
+            self->position,
+            target->position,
             flat_distance(self->position, target->position),
         });
     });
@@ -317,9 +324,10 @@ auto brain_context::share_turns(
                 for (uint32 before = 0; before < granted && before < sides.size(); ++before) {
                     const float32 apart = wrapped(side - sides[before]);
                     if (std::abs(apart) < spread) {
-                        const float32 lean = chosen ? wrapped(mind.crowd.approach_yaw - sides[before]) : apart;
-                        side               = sides[before] + (lean >= 0.0f ? spread : -spread);
-                        mind.crowd.flanks  = true;
+                        const float32 lean =
+                            chosen ? wrapped(mind.crowd.approach_yaw - sides[before]) : apart;
+                        side              = sides[before] + (lean >= 0.0f ? spread : -spread);
+                        mind.crowd.flanks = true;
                     }
                 }
                 mind.crowd.approach_yaw = side;
@@ -345,11 +353,10 @@ auto brain_context::share_turns(
                 if ((taken & (1U << slot)) != 0) {
                     continue;
                 }
-                const float32 away =
-                    flat_distance(
-                        claims_[at].position,
-                        ring_spot(claims_[at].target_position, slot, claims_[at].brain)
-                    );
+                const float32 away = flat_distance(
+                    claims_[at].position,
+                    ring_spot(claims_[at].target_position, slot, claims_[at].brain)
+                );
                 if (away < nearest) {
                     nearest              = away;
                     mind.crowd.ring_slot = slot;
@@ -414,7 +421,10 @@ auto brain_context::spread_waiting_(
 }
 
 auto brain_context::pace_behind_(
-    ecs::entity ent, brain_component& mind, const seen_fighter& self, const vec3f& heading,
+    ecs::entity ent,
+    brain_component& mind,
+    const seen_fighter& self,
+    const vec3f& heading,
     float32 delta_time
 ) const -> float32 {
     constexpr float32 moving_speed = 10.0f;
@@ -426,7 +436,9 @@ auto brain_context::pace_behind_(
         if (other.side != self.side || other.fighter == ent) {
             continue;
         }
-        const vec3f to{other.position.x - self.position.x, 0.0f, other.position.z - self.position.z};
+        const vec3f to{
+            other.position.x - self.position.x, 0.0f, other.position.z - self.position.z
+        };
         const float32 ahead = math::dot(to, heading);
         if (ahead <= 0.0f || ahead >= nearest) {
             continue;
@@ -457,7 +469,8 @@ auto brain_context::pace_behind_(
     }
 
     const float32 room = crowd_.following.follow_gap - crowd_.following.follow_close_gap;
-    const float32 pace = room > math::epsilon ? (nearest - crowd_.following.follow_close_gap) / room : 0.0f;
+    const float32 pace =
+        room > math::epsilon ? (nearest - crowd_.following.follow_close_gap) / room : 0.0f;
     if (pace >= slowest_pace) {
         mind.follow.wait = 0.0f;
         return std::min(pace, 1.0f);
@@ -481,7 +494,8 @@ auto brain_context::start_volleys(
 auto brain_context::take_volley(
     ecs::entity target
 ) -> bool {
-    const auto begun  = std::ranges::find(draws_begun_, target, &std::pair<ecs::entity, float32>::first);
+    const auto begun =
+        std::ranges::find(draws_begun_, target, &std::pair<ecs::entity, float32>::first);
     const float32 gap = crowd_.volley_gap_seconds;
     if (begun != draws_begun_.end() && clock_seconds_ - begun->second < gap) {
         return false;

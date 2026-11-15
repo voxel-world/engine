@@ -2,7 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -39,13 +38,13 @@ auto move_context_of(
     const auto& layers = w.get<ecs::animation_player_component>(fighter);
     const auto* dodge  = w.try_get<dodge_component>(fighter);
     return {
-        .frame    = &input.frame,
-        .heading  = heading_of(input.frame),
-        .status   = &w.get<body_status_component>(fighter),
-        .moving   = &w.get<locomotion_component>(fighter),
-        .orders   = &w.edit<body_orders_component>(fighter),
-        .drive    = &w.system<body_drive_system>().tuning(),
-        .dodging  = dodge != nullptr && dodge->dodging,
+        .frame          = &input.frame,
+        .heading        = heading_of(input.frame),
+        .status         = &w.get<body_status_component>(fighter),
+        .moving         = &w.get<locomotion_component>(fighter),
+        .orders         = &w.edit<body_orders_component>(fighter),
+        .drive          = &w.system<body_drive_system>().tuning(),
+        .dodging        = dodge != nullptr && dodge->dodging,
         .dodge_started  = dodge != nullptr && dodge->started,
         .action_playing = layers.has_layer(humanoid_action_layer) &&
             layers.layer(humanoid_action_layer).is_active(),

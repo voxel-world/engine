@@ -3,8 +3,8 @@ export module vw.world:systems.model;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :systems.scheduler;
 import :components;
 import :grid;
@@ -28,45 +28,53 @@ public:
     auto settle_edits() -> void;
     auto refresh_bounds() -> void;
 
-    [[nodiscard]] auto read(entity ent) const -> asset::content_read_view;
-    [[nodiscard]] auto resource(entity ent) const -> asset::model_resource;
-    [[nodiscard]] auto store() -> asset::model_store& {
+    [[nodiscard]] auto read(entity ent) const -> ::vw::content::content_read_view;
+    [[nodiscard]] auto resource(entity ent) const -> ::vw::content::model_resource;
+    [[nodiscard]] auto store() -> ::vw::content::model_store& {
         return store_;
     }
-    auto publish_static(asset::model_builder&& builder)
-        -> std::expected<asset::model_resource, asset::model_error>;
-    auto bind(entity ent, asset::model_resource resource)
-        -> std::expected<void, asset::model_error>;
-    auto bind(entity ent, asset::model_resource resource, const asset::asset_ref& source)
-        -> std::expected<void, asset::model_error>;
+    auto publish_static(::vw::content::model_builder&& builder)
+        -> std::expected<::vw::content::model_resource, ::vw::content::model_error>;
+    auto bind(entity ent, ::vw::content::model_resource resource)
+        -> std::expected<void, ::vw::content::model_error>;
+    auto bind(
+        entity ent, ::vw::content::model_resource resource, const ::vw::content::asset_ref& source
+    ) -> std::expected<void, ::vw::content::model_error>;
     auto assign_static(
-        entity ent, asset::model_resource resource, const asset::asset_ref& source = {}
-    ) -> std::expected<void, asset::model_error>;
+        entity ent,
+        ::vw::content::model_resource resource,
+        const ::vw::content::asset_ref& source = {}
+    ) -> std::expected<void, ::vw::content::model_error>;
     auto adopt(
         entity ent,
-        asset::model_store& store,
-        asset::dynamic_model_owner&& owner,
-        const asset::asset_ref& source = {}
-    ) -> std::expected<void, asset::model_error>;
-    [[nodiscard]] auto reference(entity ent) const -> asset::model_ref;
+        ::vw::content::model_store& store,
+        ::vw::content::dynamic_model_owner&& owner,
+        const ::vw::content::asset_ref& source = {}
+    ) -> std::expected<void, ::vw::content::model_error>;
+    [[nodiscard]] auto reference(entity ent) const -> ::vw::content::model_ref;
     [[nodiscard]] auto capture(entity ent) const
-        -> std::expected<asset::model_read_lease, asset::model_error>;
+        -> std::expected<::vw::content::model_read_lease, ::vw::content::model_error>;
     auto assign_copy(
-        entity ent, const asset::model_resource& resource, const asset::asset_ref& source = {}
-    ) -> std::expected<void, asset::model_error>;
-    auto replace_content(entity ent, asset::content_read_view content)
-        -> std::expected<void, asset::model_error>;
-    auto restore(entity ent, const asset::model_read_lease& version)
-        -> std::expected<void, asset::model_error>;
-    auto restore(entity ent, const asset::model_read_lease& version, const asset::asset_ref& source)
-        -> std::expected<void, asset::model_error>;
+        entity ent,
+        const ::vw::content::model_resource& resource,
+        const ::vw::content::asset_ref& source = {}
+    ) -> std::expected<void, ::vw::content::model_error>;
+    auto replace_content(entity ent, ::vw::content::content_read_view content)
+        -> std::expected<void, ::vw::content::model_error>;
+    auto restore(entity ent, const ::vw::content::model_read_lease& version)
+        -> std::expected<void, ::vw::content::model_error>;
+    auto restore(
+        entity ent,
+        const ::vw::content::model_read_lease& version,
+        const ::vw::content::asset_ref& source
+    ) -> std::expected<void, ::vw::content::model_error>;
     auto remove(entity ent) -> void;
     auto begin_transaction_edit(entity ent)
-        -> std::expected<asset::model_edit_session, asset::model_error>;
+        -> std::expected<::vw::content::model_edit_session, ::vw::content::model_error>;
     template <typename F>
     auto edit(
         entity ent, F&& operation
-    ) -> std::expected<void, asset::model_error> {
+    ) -> std::expected<void, ::vw::content::model_error> {
         auto access = begin_edit_(ent);
         if (!access) {
             return std::unexpected(access.error());
@@ -103,15 +111,15 @@ private:
     friend struct world_edit_storage;
     auto adopt_(
         entity ent,
-        asset::model_store& store,
-        asset::dynamic_model_owner&& owner,
-        const asset::asset_ref& source,
+        ::vw::content::model_store& store,
+        ::vw::content::dynamic_model_owner&& owner,
+        const ::vw::content::asset_ref& source,
         bool mark_edit
-    ) -> std::expected<void, asset::model_error>;
+    ) -> std::expected<void, ::vw::content::model_error>;
     struct seen_model final {
         entity ent;
         uint64 key = 0;
-        asset::model_identity identity;
+        ::vw::content::model_identity identity;
         vec3f pivot{0.0F, 0.0F, 0.0F};
         vec3i size{};
         bool visible = true;
@@ -120,7 +128,7 @@ private:
     struct model_user final {
         entity ent;
         uint64 key    = 0;
-        uint32 bucket = asset::model_identity::invalid_index;
+        uint32 bucket = ::vw::content::model_identity::invalid_index;
         uint32 slot   = 0;
     };
 
@@ -132,23 +140,24 @@ private:
 
     struct owned_model final {
         entity ent;
-        asset::model_store* store = nullptr;
-        asset::dynamic_model_owner owner;
+        ::vw::content::model_store* store = nullptr;
+        ::vw::content::dynamic_model_owner owner;
     };
 
-    auto begin_edit_(entity ent) -> std::expected<asset::model_edit_access, asset::model_error>;
-    auto replace_(entity ent, asset::model_resource resource)
-        -> std::expected<void, asset::model_error>;
+    auto begin_edit_(entity ent)
+        -> std::expected<::vw::content::model_edit_access, ::vw::content::model_error>;
+    auto replace_(entity ent, ::vw::content::model_resource resource)
+        -> std::expected<void, ::vw::content::model_error>;
     auto release_owner_(entity ent) -> void;
     auto owner_(entity ent) -> owned_model*;
     auto owner_(entity ent) const -> const owned_model*;
-    auto validate_replacement_(entity ent) const -> std::expected<void, asset::model_error>;
+    auto validate_replacement_(entity ent) const -> std::expected<void, ::vw::content::model_error>;
     auto publish_content_(
         entity ent,
-        asset::model_builder&& content,
-        const asset::asset_ref& source,
+        ::vw::content::model_builder&& content,
+        const ::vw::content::asset_ref& source,
         bool preserve_owner
-    ) -> std::expected<void, asset::model_error>;
+    ) -> std::expected<void, ::vw::content::model_error>;
     auto edited_(entity ent) -> void;
     auto update_bounds_() -> void;
     auto bind_user_(entity ent, const model_component& model) -> void;
@@ -160,8 +169,8 @@ private:
     auto rehash_buckets_(std::size_t capacity) -> void;
 
     world* world_;
-    asset::model_store store_;
-    asset::resource_scope scope_;
+    ::vw::content::model_store store_;
+    ::vw::content::resource_scope scope_;
     std::vector<owned_model> owners_;
     std::vector<uint32> owner_slots_;
     std::vector<seen_model> seen_;

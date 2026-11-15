@@ -3,10 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.ecs;
+import vw.gfx.window;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -42,13 +40,15 @@ constexpr float32 snap_translate = 0.5F;
 constexpr float32 snap_pivot    = 0.5F;
 constexpr float32 snap_fragment = 1.0F;
 constexpr float32 snap_rotate   = 15.0F * math::deg_to_rad;
-constexpr float32 snap_scale     = 0.1F;
+constexpr float32 snap_scale    = 0.1F;
 
 constexpr auto axis_x = vec3f{1.0F, 0.0F, 0.0F};
 constexpr auto axis_y = vec3f{0.0F, 1.0F, 0.0F};
 constexpr auto axis_z = vec3f{0.0F, 0.0F, 1.0F};
 
-constexpr std::array<gizmo_handle, 3> axis_handles{gizmo_handle::x, gizmo_handle::y, gizmo_handle::z};
+constexpr std::array<gizmo_handle, 3> axis_handles{
+    gizmo_handle::x, gizmo_handle::y, gizmo_handle::z
+};
 constexpr std::array<gizmo_handle, 3> plane_handles{
     gizmo_handle::xy, gizmo_handle::yz, gizmo_handle::zx
 };
@@ -59,23 +59,34 @@ struct plane_axes {
     std::size_t normal;
 };
 
-auto is_plane(gizmo_handle handle) -> bool {
+auto is_plane(
+    gizmo_handle handle
+) -> bool {
     return handle == gizmo_handle::xy || handle == gizmo_handle::yz || handle == gizmo_handle::zx;
 }
 
-auto plane_axes_of(gizmo_handle plane) -> plane_axes {
+auto plane_axes_of(
+    gizmo_handle plane
+) -> plane_axes {
     switch (plane) {
-        case gizmo_handle::yz: return {.first = 1, .second = 2, .normal = 0};
-        case gizmo_handle::zx: return {.first = 2, .second = 0, .normal = 1};
-        default: return {.first = 0, .second = 1, .normal = 2};
+        case gizmo_handle::yz:
+            return {.first = 1, .second = 2, .normal = 0};
+        case gizmo_handle::zx:
+            return {.first = 2, .second = 0, .normal = 1};
+        default:
+            return {.first = 0, .second = 1, .normal = 2};
     }
 }
 
-auto with_alpha(color col, uint8 alpha) -> color {
+auto with_alpha(
+    color col, uint8 alpha
+) -> color {
     return color{col.r(), col.g(), col.b(), alpha};
 }
 
-auto basis_of(const vec3f& axis) -> std::pair<vec3f, vec3f> {
+auto basis_of(
+    const vec3f& axis
+) -> std::pair<vec3f, vec3f> {
     const auto ax = std::abs(axis.x);
     const auto ay = std::abs(axis.y);
     const auto az = std::abs(axis.z);
@@ -87,26 +98,38 @@ auto basis_of(const vec3f& axis) -> std::pair<vec3f, vec3f> {
     return {u, v};
 }
 
-auto quat_from_axis_angle(const vec3f& axis, float32 angle) -> quat {
+auto quat_from_axis_angle(
+    const vec3f& axis, float32 angle
+) -> quat {
     const auto half = angle * 0.5F;
     const auto s    = std::sin(half);
     return quat{axis.x * s, axis.y * s, axis.z * s, std::cos(half)};
 }
 
-auto axis_index(gizmo_handle axis) -> std::size_t {
+auto axis_index(
+    gizmo_handle axis
+) -> std::size_t {
     switch (axis) {
-        case gizmo_handle::y: return 1;
-        case gizmo_handle::z: return 2;
-        default: return 0;
+        case gizmo_handle::y:
+            return 1;
+        case gizmo_handle::z:
+            return 2;
+        default:
+            return 0;
     }
 }
 
-auto axis_color(gizmo_handle axis, bool highlighted) -> color {
+auto axis_color(
+    gizmo_handle axis, bool highlighted
+) -> color {
     const auto base = [axis]() -> color {
         switch (axis) {
-            case gizmo_handle::y: return colors::green_8;
-            case gizmo_handle::z: return colors::red_8;
-            default: return colors::blue_8;
+            case gizmo_handle::y:
+                return colors::green_8;
+            case gizmo_handle::z:
+                return colors::red_8;
+            default:
+                return colors::blue_8;
         }
     }();
 
@@ -130,11 +153,15 @@ auto ray_plane(
     return true;
 }
 
-auto angle_on_plane(const vec3f& from_center, const vec3f& u, const vec3f& v) -> float32 {
+auto angle_on_plane(
+    const vec3f& from_center, const vec3f& u, const vec3f& v
+) -> float32 {
     return std::atan2(math::dot(from_center, v), math::dot(from_center, u));
 }
 
-auto snapped(float32 value, float32 step) -> float32 {
+auto snapped(
+    float32 value, float32 step
+) -> float32 {
     return std::round(value / step) * step;
 }
 
@@ -146,7 +173,7 @@ auto closest_on_axis(
     const auto& d = r.direction;
     const auto w  = origin - r.start;
 
-    const auto ad = math::dot(axis, d);
+    const auto ad  = math::dot(axis, d);
     const auto det = 1.0F - (ad * ad);
     if (std::abs(det) < 1e-5F) {
         return false;
@@ -196,14 +223,13 @@ auto draw_handle_box(
 }
 
 gizmo::gizmo(
-    engine_type& eng, app_state& st, operation_manager& op_manager, gizmo_target target,
+    engine_type& eng,
+    app_state& st,
+    operation_manager& op_manager,
+    gizmo_target target,
     gizmo_commit commit
 )
-    : engine_(&eng)
-    , state_(&st)
-    , op_manager_(&op_manager)
-    , target_(target)
-    , commit_(commit) {}
+    : engine_(&eng), state_(&st), op_manager_(&op_manager), target_(target), commit_(commit) {}
 
 auto gizmo::mode_() const -> gizmo_mode {
     if (dragging_) {
@@ -220,15 +246,13 @@ auto gizmo::build_frame_(
         return std::nullopt;
     }
 
-
     if (target_ == gizmo_target::fragment && !state_->paste.active()) {
         return std::nullopt;
     }
 
-    const auto pivot = target_ == gizmo_target::fragment
-                           ? state_->paste.base_matrix(ecs::world_matrix_of(world, ent)) *
-                                 state_->paste.centre()
-                           : ecs::world_matrix_of(world, ent) * vec3f{0.0F, 0.0F, 0.0F};
+    const auto pivot = target_ == gizmo_target::fragment ?
+        state_->paste.base_matrix(ecs::world_matrix_of(world, ent)) * state_->paste.centre() :
+        ecs::world_matrix_of(world, ent) * vec3f{0.0F, 0.0F, 0.0F};
 
     frame fr;
     fr.pivot = pivot;
@@ -256,7 +280,7 @@ auto gizmo::build_frame_(
     }
 
     const auto& camera = engine_->get_camera();
-    fr.scale = camera.apparent_distance(pivot) * screen_height_fraction;
+    fr.scale           = camera.apparent_distance(pivot) * screen_height_fraction;
 
     return fr;
 }
@@ -412,9 +436,15 @@ auto gizmo::on_mouse_move(
     }
 
     switch (mode_()) {
-        case gizmo_mode::translate: apply_translate_(ent, drag_frame_); break;
-        case gizmo_mode::rotate: apply_rotate_(ent, drag_frame_); break;
-        case gizmo_mode::scale: apply_scale_(ent, drag_frame_); break;
+        case gizmo_mode::translate:
+            apply_translate_(ent, drag_frame_);
+            break;
+        case gizmo_mode::rotate:
+            apply_rotate_(ent, drag_frame_);
+            break;
+        case gizmo_mode::scale:
+            apply_scale_(ent, drag_frame_);
+            break;
     }
 }
 
@@ -508,12 +538,11 @@ auto gizmo::on_mouse_release() -> void {
         return;
     }
 
-    const auto final_transform = world.get<ecs::transform_component>(ent);
+    const auto final_transform                = world.get<ecs::transform_component>(ent);
     world.edit<ecs::transform_component>(ent) = start_transform_;
 
     auto op = std::make_unique<set_transform_operation>(
-        *engine_, *state_,
-        set_transform_params{.name = name, .new_transform = final_transform}
+        *engine_, *state_, set_transform_params{.name = name, .new_transform = final_transform}
     );
     op_manager_->execute(std::move(op));
 }
@@ -568,7 +597,9 @@ auto gizmo::apply_translate_(
         return;
     }
 
-    engine_->get_world().edit<ecs::transform_component>(ent).set_position(start_transform_.get_position() + *delta);
+    engine_->get_world().edit<ecs::transform_component>(ent).set_position(
+        start_transform_.get_position() + *delta
+    );
 }
 
 auto gizmo::apply_pivot_(
@@ -624,10 +655,12 @@ auto gizmo::apply_rotate_(
     }
 
     const std::array<vec3f, 3> local_axes{axis_x, axis_y, axis_z};
-    const auto rotation =
-        quat_from_axis_angle(local_axes[axis_index(active_)], delta) * start_transform_.get_rotation();
+    const auto rotation = quat_from_axis_angle(local_axes[axis_index(active_)], delta) *
+        start_transform_.get_rotation();
 
-    engine_->get_world().edit<ecs::transform_component>(ent).set_rotation(math::normalize(rotation));
+    engine_->get_world().edit<ecs::transform_component>(ent).set_rotation(
+        math::normalize(rotation)
+    );
 }
 
 auto gizmo::apply_scale_(
@@ -647,14 +680,21 @@ auto gizmo::apply_scale_(
     }
 
     constexpr float32 min_factor = 0.01F;
-    factor = std::max(factor, min_factor);
+    factor                       = std::max(factor, min_factor);
 
     auto next = start_transform_.get_scale();
     switch (active_) {
-        case gizmo_handle::x: next.x *= factor; break;
-        case gizmo_handle::y: next.y *= factor; break;
-        case gizmo_handle::z: next.z *= factor; break;
-        default: return;
+        case gizmo_handle::x:
+            next.x *= factor;
+            break;
+        case gizmo_handle::y:
+            next.y *= factor;
+            break;
+        case gizmo_handle::z:
+            next.z *= factor;
+            break;
+        default:
+            return;
     }
 
     engine_->get_world().edit<ecs::transform_component>(ent).set_scale(next);
@@ -675,8 +715,12 @@ auto gizmo::render(
         const auto col   = axis_color(axis_id, axis_id == lit);
 
         switch (mode_()) {
-            case gizmo_mode::translate: draw_arrow_(*fr, axis, col); break;
-            case gizmo_mode::rotate: draw_torus_(*fr, axis, col); break;
+            case gizmo_mode::translate:
+                draw_arrow_(*fr, axis, col);
+                break;
+            case gizmo_mode::rotate:
+                draw_torus_(*fr, axis, col);
+                break;
             case gizmo_mode::scale: {
                 const auto tip = fr->pivot + (axis * fr->scale);
                 engine_->get_renderer().draw_line(fr->pivot, tip, col);
@@ -698,7 +742,8 @@ auto gizmo::render(
 
         const auto normal_axis = axis_handles[plane_axes_of(plane_id).normal];
         draw_plane_handle_(
-            *fr, plane_id,
+            *fr,
+            plane_id,
             with_alpha(
                 axis_color(normal_axis, highlighted),
                 highlighted ? plane_alpha_highlighted : plane_alpha
@@ -718,8 +763,11 @@ auto gizmo::draw_plane_handle_(
     const auto second_outer = fr.axes[plane.second] * (plane_handle_outer * fr.scale);
 
     engine_->get_renderer().draw_quad(
-        fr.pivot + first_inner + second_inner, fr.pivot + first_outer + second_inner,
-        fr.pivot + first_outer + second_outer, fr.pivot + first_inner + second_outer, col
+        fr.pivot + first_inner + second_inner,
+        fr.pivot + first_outer + second_inner,
+        fr.pivot + first_outer + second_outer,
+        fr.pivot + first_inner + second_outer,
+        col
     );
 }
 
@@ -744,12 +792,17 @@ auto gizmo::draw_arrow_(
         const auto d1 = (u * std::cos(a1)) + (v * std::sin(a1));
 
         renderer.draw_quad(
-            fr.pivot + (d0 * shaft_r), shaft_end + (d0 * shaft_r), shaft_end + (d1 * shaft_r),
-            fr.pivot + (d1 * shaft_r), col
+            fr.pivot + (d0 * shaft_r),
+            shaft_end + (d0 * shaft_r),
+            shaft_end + (d1 * shaft_r),
+            fr.pivot + (d1 * shaft_r),
+            col
         );
 
         renderer.draw_triangle(shaft_end + (d0 * head_r), tip, shaft_end + (d1 * head_r), col);
-        renderer.draw_triangle(shaft_end, shaft_end + (d0 * head_r), shaft_end + (d1 * head_r), col);
+        renderer.draw_triangle(
+            shaft_end, shaft_end + (d0 * head_r), shaft_end + (d1 * head_r), col
+        );
     }
 }
 
@@ -782,8 +835,11 @@ auto gizmo::draw_torus_(
             const auto off11 = (dir1 * std::cos(b1)) + (axis * std::sin(b1));
 
             renderer.draw_quad(
-                center0 + (off00 * tube), center1 + (off10 * tube), center1 + (off11 * tube),
-                center0 + (off01 * tube), col
+                center0 + (off00 * tube),
+                center1 + (off10 * tube),
+                center1 + (off11 * tube),
+                center0 + (off01 * tube),
+                col
             );
         }
     }

@@ -3,23 +3,21 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
 using namespace vw::ecs;
-using namespace vw::asset;
-
+using namespace vw::content;
 
 struct anim_test_fixture {
     world w;
 
-    registry& reg = w.registry();
+    registry& reg                     = w.registry();
     animation_clip_registry& clip_reg = w.resource<animation_clip_registry>();
-    animation_system& anim_sys = w.system<animation_system>();
-    hierarchy_system& hierarchy_sys = w.system<hierarchy_system>();
-    transform_system& transform_sys = w.system<transform_system>();
+    animation_system& anim_sys        = w.system<animation_system>();
+    hierarchy_system& hierarchy_sys   = w.system<hierarchy_system>();
+    transform_system& transform_sys   = w.system<transform_system>();
 
     auto create_root() -> entity {
         auto ent = reg.create();
@@ -29,7 +27,9 @@ struct anim_test_fixture {
         return ent;
     }
 
-    auto create_child(entity parent, const std::string& target_name) -> entity {
+    auto create_child(
+        entity parent, const std::string& target_name
+    ) -> entity {
         auto ent = reg.create();
         reg.add(ent, hierarchy_component{});
         w.modify(ent).with<transform_component>();
@@ -39,8 +39,9 @@ struct anim_test_fixture {
         return ent;
     }
 
-    auto make_clip(const std::string& name, const std::vector<std::string>& targets)
-        -> std::shared_ptr<animation_clip> {
+    auto make_clip(
+        const std::string& name, const std::vector<std::string>& targets
+    ) -> std::shared_ptr<animation_clip> {
         auto clip = clip_reg.create(name);
         for (const auto& target : targets) {
             animation_track track(target, 60.0f);
@@ -54,22 +55,26 @@ struct anim_test_fixture {
     }
 };
 
-TEST_CASE("animation_layer is_active", "[animation_layer]") {
+TEST_CASE(
+    "animation_layer is_active", "[animation_layer]"
+) {
     animation_layer layer;
     REQUIRE_FALSE(layer.is_active());
 
-    layer.state = vw::asset::animation_state::playing;
+    layer.state = vw::content::animation_state::playing;
     REQUIRE(layer.is_active());
 
-    layer.state = vw::asset::animation_state::paused;
+    layer.state = vw::content::animation_state::paused;
     REQUIRE_FALSE(layer.is_active());
 
-    layer.state = vw::asset::animation_state::stopped;
+    layer.state       = vw::content::animation_state::stopped;
     layer.fade_is_out = true;
     REQUIRE(layer.is_active());
 }
 
-TEST_CASE("animation_layer affects_target", "[animation_layer]") {
+TEST_CASE(
+    "animation_layer affects_target", "[animation_layer]"
+) {
     animation_layer layer;
     layer.mask.insert("arm_l");
     layer.mask.insert("arm_r");
@@ -79,7 +84,9 @@ TEST_CASE("animation_layer affects_target", "[animation_layer]") {
     REQUIRE_FALSE(layer.affects_target("leg_l"));
 }
 
-TEST_CASE("animation_player_component layer management", "[animation_layer]") {
+TEST_CASE(
+    "animation_player_component layer management", "[animation_layer]"
+) {
     anim_test_fixture f;
     auto root = f.create_root();
 
@@ -94,7 +101,9 @@ TEST_CASE("animation_player_component layer management", "[animation_layer]") {
     REQUIRE(comp.layer_count() == 3);
 }
 
-TEST_CASE("single layer plays animation", "[animation_layer]") {
+TEST_CASE(
+    "single layer plays animation", "[animation_layer]"
+) {
     anim_test_fixture f;
     auto root  = f.create_root();
     auto child = f.create_child(root, "body");
@@ -113,11 +122,13 @@ TEST_CASE("single layer plays animation", "[animation_layer]") {
     }
 
     auto& transform_comp = f.reg.get<transform_component>(child);
-    auto pos = transform_comp.get_position();
+    auto pos             = transform_comp.get_position();
     REQUIRE(pos.y > 0.0f);
 }
 
-TEST_CASE("a track added to a playing clip moves its target", "[animation_layer]") {
+TEST_CASE(
+    "a track added to a playing clip moves its target", "[animation_layer]"
+) {
     anim_test_fixture f;
     auto root = f.create_root();
     auto body = f.create_child(root, "body");
@@ -156,7 +167,9 @@ TEST_CASE("a track added to a playing clip moves its target", "[animation_layer]
     }
 }
 
-TEST_CASE("auto mask computed from clip", "[animation_layer]") {
+TEST_CASE(
+    "auto mask computed from clip", "[animation_layer]"
+) {
     anim_test_fixture f;
     auto root = f.create_root();
 
@@ -165,7 +178,7 @@ TEST_CASE("auto mask computed from clip", "[animation_layer]") {
     auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
     f.anim_sys.blend_to(root, 0, clip);
 
-    auto& comp = f.reg.get<animation_player_component>(root);
+    auto& comp       = f.reg.get<animation_player_component>(root);
     const auto& mask = comp.layer(0).mask;
     REQUIRE(mask.size() == 3);
     REQUIRE(mask.contains("arm_l"));
@@ -173,7 +186,9 @@ TEST_CASE("auto mask computed from clip", "[animation_layer]") {
     REQUIRE(mask.contains("torso"));
 }
 
-TEST_CASE("two layers override targets", "[animation_layer]") {
+TEST_CASE(
+    "two layers override targets", "[animation_layer]"
+) {
     anim_test_fixture f;
     auto root = f.create_root();
     auto leg  = f.create_child(root, "leg");
@@ -232,7 +247,9 @@ TEST_CASE("two layers override targets", "[animation_layer]") {
 
 namespace {
 
-auto fired_names(const animation_events_component& comp) -> std::vector<std::string> {
+auto fired_names(
+    const animation_events_component& comp
+) -> std::vector<std::string> {
     std::vector<std::string> names;
     for (const auto& event : comp.fired) {
         names.push_back(event.name);
@@ -242,7 +259,9 @@ auto fired_names(const animation_events_component& comp) -> std::vector<std::str
 
 }  // namespace
 
-TEST_CASE("a fired event is handed out for exactly one tick", "[animation_layer][animation_events]") {
+TEST_CASE(
+    "a fired event is handed out for exactly one tick", "[animation_layer][animation_events]"
+) {
     anim_test_fixture f;
     auto root = f.create_root();
     f.create_child(root, "body");
@@ -260,9 +279,10 @@ TEST_CASE("a fired event is handed out for exactly one tick", "[animation_layer]
 
     f.anim_sys.update(1.0f / 60.0f);
     REQUIRE(comp.fired.size() == 1);
-    REQUIRE(comp.fired.front() == fired_animation_event{
-        .layer = 0, .clip = "swing", .name = "start", .payload = ""
-    });
+    REQUIRE(
+        comp.fired.front() ==
+        fired_animation_event{.layer = 0, .clip = "swing", .name = "start", .payload = ""}
+    );
 
     f.anim_sys.update(1.0f / 60.0f);
     REQUIRE(comp.fired.empty());
@@ -285,7 +305,10 @@ TEST_CASE("a fired event is handed out for exactly one tick", "[animation_layer]
     REQUIRE(comp.fired.empty());
 }
 
-TEST_CASE("a tick without an animation step still clears the events", "[animation_layer][animation_events]") {
+TEST_CASE(
+    "a tick without an animation step still clears the events",
+    "[animation_layer][animation_events]"
+) {
     anim_test_fixture f;
     auto root = f.create_root();
     f.create_child(root, "body");
@@ -308,7 +331,9 @@ TEST_CASE("a tick without an animation step still clears the events", "[animatio
     REQUIRE(comp.fired.empty());
 }
 
-TEST_CASE("a clip fading out in a crossfade fires nothing", "[animation_layer][animation_events]") {
+TEST_CASE(
+    "a clip fading out in a crossfade fires nothing", "[animation_layer][animation_events]"
+) {
     anim_test_fixture f;
     auto root = f.create_root();
     f.create_child(root, "body");
@@ -345,7 +370,9 @@ TEST_CASE("a clip fading out in a crossfade fires nothing", "[animation_layer][a
     REQUIRE(fired == std::vector<std::string>{"incoming.start"});
 }
 
-TEST_CASE("animation keeps real time when a tick is longer than its step", "[animation_layer]") {
+TEST_CASE(
+    "animation keeps real time when a tick is longer than its step", "[animation_layer]"
+) {
     anim_test_fixture f;
     auto root = f.create_root();
     f.create_child(root, "body");
@@ -373,23 +400,27 @@ TEST_CASE("animation keeps real time when a tick is longer than its step", "[ani
     REQUIRE(std::abs(comp.layer(0).time - 1.0f) < 0.01f);
 }
 
-TEST_CASE("an adjustment lies on top of the pose and does not pile up", "[animation_layer][adjustment]") {
+TEST_CASE(
+    "an adjustment lies on top of the pose and does not pile up", "[animation_layer][adjustment]"
+) {
     anim_test_fixture f;
-    auto root  = f.create_root();
-    auto body  = f.create_child(root, "body");
-    auto head  = f.create_child(root, "head");
+    auto root = f.create_root();
+    auto body = f.create_child(root, "body");
+    auto head = f.create_child(root, "head");
 
     transform head_rest;
     head_rest.set_position(vec3f{0.0f, 22.0f, 0.0f});
     f.w.edit<ecs::animation_target_component>(head).rest = head_rest;
 
-    auto clip  = f.make_clip("walk", {"body"});
+    auto clip   = f.make_clip("walk", {"body"});
     auto& layer = f.w.edit<ecs::animation_player_component>(root).layer(0);
     f.anim_sys.blend_to(root, 0, clip);
     layer.loop_mode = animation_loop_mode::loop;
     layer.play();
 
-    const quat quarter_turn{0.0f, std::sin(0.25f * 3.14159265f), 0.0f, std::cos(0.25f * 3.14159265f)};
+    const quat quarter_turn{
+        0.0f, std::sin(0.25f * 3.14159265f), 0.0f, std::cos(0.25f * 3.14159265f)
+    };
     f.anim_sys.adjustment(body).rotation    = quarter_turn;
     f.anim_sys.adjustment(body).translation = {1.0f, 0.0f, 0.0f};
     f.anim_sys.adjustment(head).rotation    = quarter_turn;
@@ -413,7 +444,9 @@ TEST_CASE("an adjustment lies on top of the pose and does not pile up", "[animat
     REQUIRE(std::abs(std::abs(head_back.get_rotation().w) - 1.0f) < 1.0e-4f);
 }
 
-TEST_CASE("is_any_playing reflects layer state", "[animation_layer]") {
+TEST_CASE(
+    "is_any_playing reflects layer state", "[animation_layer]"
+) {
     anim_test_fixture f;
     auto root = f.create_root();
 

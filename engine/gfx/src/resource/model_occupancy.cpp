@@ -3,33 +3,42 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::gfx {
 
-model_occupancy_buffer::model_occupancy_buffer(vulkan_context& context)
+model_occupancy_buffer::model_occupancy_buffer(
+    vulkan_context& context
+)
     : words_{std::make_unique<buffer>(
-          context, byte_size(), vk::BufferUsageFlagBits::eStorageBuffer,
+          context,
+          byte_size(),
+          vk::BufferUsageFlagBits::eStorageBuffer,
           vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
       )}
     , mapped_{static_cast<uint32*>(words_->map())} {}
 
-auto model_occupancy_buffer::words_for_(vec3i size) -> uint32 {
-    return asset::bit_row_words(size.x) * static_cast<uint32>(size.y) *
-           static_cast<uint32>(size.z);
+auto model_occupancy_buffer::words_for_(
+    vec3i size
+) -> uint32 {
+    return ::vw::content::bit_row_words(size.x) * static_cast<uint32>(size.y) *
+        static_cast<uint32>(size.z);
 }
 
-auto model_occupancy_buffer::corners_of_(const volume& held) -> instance_corners {
-    const auto packed = static_cast<uint32>(held.size.x) |
-                        (static_cast<uint32>(held.size.y) << 8) |
-                        (static_cast<uint32>(held.size.z) << 16);
+auto model_occupancy_buffer::corners_of_(
+    const volume& held
+) -> instance_corners {
+    const auto packed = static_cast<uint32>(held.size.x) | (static_cast<uint32>(held.size.y) << 8) |
+        (static_cast<uint32>(held.size.z) << 16);
     return {
         .packed_size = static_cast<float32>(packed),
         .word_offset = static_cast<float32>(held.offset),
     };
 }
 
-auto model_occupancy_buffer::take_range_(uint32 words) -> std::optional<uint32> {
+auto model_occupancy_buffer::take_range_(
+    uint32 words
+) -> std::optional<uint32> {
     for (std::size_t index = 0; index < freed_.size(); ++index) {
         auto& range = freed_[index];
         if (range.ripe_at > frame_ || range.words < words) {
@@ -55,7 +64,9 @@ auto model_occupancy_buffer::take_range_(uint32 words) -> std::optional<uint32> 
     return offset;
 }
 
-auto model_occupancy_buffer::give_back_(const volume& held) -> void {
+auto model_occupancy_buffer::give_back_(
+    const volume& held
+) -> void {
     freed_.push_back({
         .offset  = held.offset,
         .words   = held.words,
@@ -64,11 +75,15 @@ auto model_occupancy_buffer::give_back_(const volume& held) -> void {
     stats_.words_used -= held.words;
 }
 
-auto model_occupancy_buffer::write_(const asset::model_resource& voxels, const volume& held) -> void {
+auto model_occupancy_buffer::write_(
+    const ::vw::content::model_resource& voxels, const volume& held
+) -> void {
     voxels.read().build_bit_rows(std::span<uint32>{mapped_ + held.offset, held.words});
 }
 
-auto model_occupancy_buffer::acquire(const asset::model_resource& voxels) -> instance_corners {
+auto model_occupancy_buffer::acquire(
+    const ::vw::content::model_resource& voxels
+) -> instance_corners {
     const uint32 model_index = voxels.identity().index;
 
     if (const auto found = volumes_.find(model_index); found != volumes_.end()) {
@@ -99,7 +114,9 @@ auto model_occupancy_buffer::acquire(const asset::model_resource& voxels) -> ins
     return corners_of_(held);
 }
 
-auto model_occupancy_buffer::keep_copy(const asset::model_resource& voxels) -> instance_corners {
+auto model_occupancy_buffer::keep_copy(
+    const ::vw::content::model_resource& voxels
+) -> instance_corners {
     const vec3i size = voxels.read().size();
     if (size.x > longest_side || size.y > longest_side || size.z > longest_side) {
         ++stats_.refused;
@@ -122,7 +139,9 @@ auto model_occupancy_buffer::keep_copy(const asset::model_resource& voxels) -> i
     return corners_of_(held);
 }
 
-auto model_occupancy_buffer::refresh(const asset::model_resource& voxels) -> instance_corners {
+auto model_occupancy_buffer::refresh(
+    const ::vw::content::model_resource& voxels
+) -> instance_corners {
     const auto found = volumes_.find(voxels.identity().index);
     if (found == volumes_.end()) {
         return instance_corners::baked();
@@ -133,9 +152,9 @@ auto model_occupancy_buffer::refresh(const asset::model_resource& voxels) -> ins
     const vec3i size = voxels.read().size();
     if (size != held.size) {
         const uint32 words = words_for_(size);
-        const bool fits    = size.x <= longest_side && size.y <= longest_side &&
-                             size.z <= longest_side;
-        const auto offset  = fits ? take_range_(words) : std::nullopt;
+        const bool fits =
+            size.x <= longest_side && size.y <= longest_side && size.z <= longest_side;
+        const auto offset = fits ? take_range_(words) : std::nullopt;
         if (!offset) {
             return corners_of_(held);
         }
@@ -151,7 +170,9 @@ auto model_occupancy_buffer::refresh(const asset::model_resource& voxels) -> ins
     return corners_of_(held);
 }
 
-auto model_occupancy_buffer::release(uint32 model_index) -> void {
+auto model_occupancy_buffer::release(
+    uint32 model_index
+) -> void {
     const auto found = volumes_.find(model_index);
     if (found == volumes_.end()) {
         return;

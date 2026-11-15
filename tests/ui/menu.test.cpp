@@ -2,7 +2,7 @@
 
 import std;
 import vw.core;
-import vw.ui;
+import vw.gfx;
 
 using namespace vw;
 
@@ -14,7 +14,9 @@ constexpr std::array<ui::rect, 3> rows{{
     {{0.0F, 60.0F}, {100.0F, 80.0F}},
 }};
 
-auto pass(ui::menu& buttons, const ui::menu_input& input) -> std::array<ui::item_state, 3> {
+auto pass(
+    ui::menu& buttons, const ui::menu_input& input
+) -> std::array<ui::item_state, 3> {
     std::array<ui::item_state, 3> made;
     buttons.begin(input);
     for (std::size_t at = 0; at < rows.size(); ++at) {

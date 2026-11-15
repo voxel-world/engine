@@ -2,8 +2,7 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -28,9 +27,9 @@ auto visual_bounds_scene::on_world_ready() -> void {
         return;
     }
     auto& world         = stand().world();
-    auto& models        = world.resource<asset::model_registry>();
+    auto& models        = world.resource<vw::content::model_registry>();
     const float32 floor = stand().altitude() - 80.0F;
-    auto platform       = asset::create_model_resource(models, "bounds_platform", {240, 2, 160});
+    auto platform = vw::content::create_model_resource(models, "bounds_platform", {240, 2, 160});
     platform.edit().fill(voxels::gray[10]);
     platform.edit().set_pivot({120.0F, 0.0F, 80.0F});
     const auto ground =
@@ -41,7 +40,7 @@ auto visual_bounds_scene::on_world_ready() -> void {
     constexpr std::array colors{voxels::red[8], voxels::blue[8]};
     for (uint32 index = 0; index < bars_.size(); ++index) {
         const bool probe = grid_binding_probe_ && index == 0;
-        auto model       = asset::create_model_resource(
+        auto model       = vw::content::create_model_resource(
             models,
             std::format("bounds_bar_{}", index),
             {probe ? 16 : 128, probe ? 16 : 6, probe ? 16 : 6}
@@ -49,7 +48,7 @@ auto visual_bounds_scene::on_world_ready() -> void {
         model.edit().fill(colors[index]);
         model.edit().set_pivot(probe ? vec3f{8.0F, 8.0F, 8.0F} : vec3f{64.0F, 3.0F, 3.0F});
         if (probe) {
-            probe_volume_   = std::make_shared<asset::chunk_volume>(model);
+            probe_volume_   = std::make_shared<vw::content::chunk_volume>(model);
             probe_identity_ = model.identity();
         }
         const auto ent =
@@ -93,9 +92,11 @@ auto visual_bounds_scene::tick(
             stand().world().modify(bars_[1]).without<ecs::transform_component>();
         }
         if (empty_model_) {
-            stand().world().system<ecs::model_system>().edit(bars_[0], [](auto& edit) {
-                edit.fill(matter{});
-            }).value();
+            stand()
+                .world()
+                .system<ecs::model_system>()
+                .edit(bars_[0], [](auto& edit) { edit.fill(matter{}); })
+                .value();
         }
         if (remove_models_) {
             for (const auto ent : bars_) {

@@ -4,8 +4,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -13,7 +12,9 @@ using namespace vw::ecs;
 
 namespace {
 
-auto make_cube(world& w, asset::model_registry& models, const char* name) -> entity {
+auto make_cube(
+    world& w, vw::content::model_registry& models, const char* name
+) -> entity {
     auto model = models.create(name, 4, 4, 4);
     model->fill(voxels::green[4]);
 
@@ -25,9 +26,11 @@ auto make_cube(world& w, asset::model_registry& models, const char* name) -> ent
 
 }  // namespace
 
-TEST_CASE("world runs without a graphics device", "[world]") {
+TEST_CASE(
+    "world runs without a graphics device", "[world]"
+) {
     world w;
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
 
     const auto ent = make_cube(w, models, "cube");
     w.step();
@@ -36,9 +39,11 @@ TEST_CASE("world runs without a graphics device", "[world]") {
     REQUIRE(w.get<spatial_bounds_component>(ent).bounds.size().x > 0.0F);
 }
 
-TEST_CASE("moving a transform refreshes the spatial bounds", "[world]") {
+TEST_CASE(
+    "moving a transform refreshes the spatial bounds", "[world]"
+) {
     world w;
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
 
     const auto ent = make_cube(w, models, "cube");
     w.step();
@@ -52,7 +57,9 @@ TEST_CASE("moving a transform refreshes the spatial bounds", "[world]") {
     REQUIRE(after.min.x > before.min.x + 50.0F);
 }
 
-TEST_CASE("a moved viewer is reported to the world grid", "[world]") {
+TEST_CASE(
+    "a moved viewer is reported to the world grid", "[world]"
+) {
     world w;
 
     const auto ent =
@@ -66,8 +73,10 @@ TEST_CASE("a moved viewer is reported to the world grid", "[world]") {
     REQUIRE(std::ranges::contains(w.registry().requested<world_view_component>(), ent));
 }
 
-TEST_CASE("voxels survive a round trip through the model registry", "[world]") {
-    asset::model_registry models;
+TEST_CASE(
+    "voxels survive a round trip through the model registry", "[world]"
+) {
+    vw::content::model_registry models;
 
     auto model = models.create("scratch", 16, 16, 16);
     model->set_voxel(1, 2, 3, voxels::brown[0]);
@@ -76,14 +85,16 @@ TEST_CASE("voxels survive a round trip through the model registry", "[world]") {
     REQUIRE(models.get("scratch")->is_empty(4, 5, 6));
 }
 
-TEST_CASE("chunk occupancy matches the voxel volume bit for bit", "[world][occupancy]") {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+TEST_CASE(
+    "chunk occupancy matches the voxel volume bit for bit", "[world][occupancy]"
+) {
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
 
-    constexpr int32 side = asset::chunk_occupancy::side;
-    asset::model model{identity_pool, pages, side, side, side};
+    constexpr int32 side = vw::content::chunk_occupancy::side;
+    vw::content::model model{identity_pool, pages, side, side, side};
 
-    asset::model_writer writer{model};
+    vw::content::model_writer writer{model};
 
     for (int32 x = 0; x < 8; ++x) {
         for (int32 y = 0; y < 8; ++y) {
@@ -95,14 +106,14 @@ TEST_CASE("chunk occupancy matches the voxel volume bit for bit", "[world][occup
 
     uint32 state = 4242;
     for (int32 i = 0; i < 4000; ++i) {
-        state = (state * 1664525U) + 1013904223U;
+        state         = (state * 1664525U) + 1013904223U;
         const int32 x = static_cast<int32>((state >> 8) % side);
         const int32 y = static_cast<int32>((state >> 14) % side);
         const int32 z = static_cast<int32>((state >> 20) % side);
         writer.set(x, y, z, voxels::amber[4]);
     }
 
-    asset::chunk_occupancy occupancy;
+    vw::content::chunk_occupancy occupancy;
     REQUIRE(model.build_occupancy(occupancy));
 
     std::size_t mismatches = 0;
@@ -118,26 +129,33 @@ TEST_CASE("chunk occupancy matches the voxel volume bit for bit", "[world][occup
     REQUIRE(mismatches == 0);
 }
 
-TEST_CASE("chunk occupancy declines models that are not 64 cubes", "[world][occupancy]") {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
-    asset::model model{identity_pool, pages, 32, 32, 32};
+TEST_CASE(
+    "chunk occupancy declines models that are not 64 cubes", "[world][occupancy]"
+) {
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
+    vw::content::model model{identity_pool, pages, 32, 32, 32};
 
-    asset::chunk_occupancy occupancy;
+    vw::content::chunk_occupancy occupancy;
     REQUIRE_FALSE(model.build_occupancy(occupancy));
 }
 
-TEST_CASE("a collider without a model still gets spatial bounds", "[world]") {
+TEST_CASE(
+    "a collider without a model still gets spatial bounds", "[world]"
+) {
     world w;
 
-    const auto ent = w.create()
-                         .with<transform_component>()
-                         .with<spatial_component>()
-                         .with<collider_component>()
-                         .get_entity();
+    const auto ent =
+        w.create()
+            .with<transform_component>()
+            .with<spatial_component>()
+            .with<collider_component>()
+            .get_entity();
 
     w.edit<ecs::spatial_component>(ent).layer = spatial_layer::character;
-    w.edit<ecs::collider_component>(ent).set_body(vec3f{12.0F, 24.0F, 12.0F}, vec3f{0.0F, 12.0F, 0.0F});
+    w.edit<ecs::collider_component>(ent).set_body(
+        vec3f{12.0F, 24.0F, 12.0F}, vec3f{0.0F, 12.0F, 0.0F}
+    );
     w.edit<ecs::transform_component>(ent).set_position(vec3f{100.0F, 40.0F, -20.0F});
     w.step();
 
@@ -149,33 +167,37 @@ TEST_CASE("a collider without a model still gets spatial bounds", "[world]") {
 
     std::vector<entity> found;
     w.system<spatial_system>().query_all(
-        spatial::aabb{vec3f{96.0F, 36.0F, -24.0F}, vec3f{104.0F, 44.0F, -16.0F}}, found,
+        spatial::aabb{vec3f{96.0F, 36.0F, -24.0F}, vec3f{104.0F, 44.0F, -16.0F}},
+        found,
         spatial_layer::character
     );
     REQUIRE(std::ranges::find(found, ent) != found.end());
 }
 
-TEST_CASE("voxel scale reaches the bounds once", "[world]") {
+TEST_CASE(
+    "voxel scale reaches the bounds once", "[world]"
+) {
     world w;
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
 
     constexpr int32 world_units_per_voxel = 16;
-    constexpr int32 side        = 4;
+    constexpr int32 side                  = 4;
 
-    auto model = std::make_shared<asset::model>(
-        models.get_identity_pool(), models.get_page_pool(), side,
-        side, side, world_units_per_voxel
+    auto model = std::make_shared<vw::content::model>(
+        models.get_identity_pool(), models.get_page_pool(), side, side, side, world_units_per_voxel
     );
     model->fill(voxels::green[4]);
 
     const auto ent = w.create().with<transform_component>().with<model_component>().get_entity();
     w.edit<ecs::model_component>(ent).set_model(std::move(model));
     w.modify(ent).with<spatial_component>();
-    w.edit<ecs::transform_component>(ent).set_scale(vec3f{
+    w.edit<ecs::transform_component>(ent).set_scale(
+        vec3f{
             static_cast<float32>(world_units_per_voxel),
             static_cast<float32>(world_units_per_voxel),
             static_cast<float32>(world_units_per_voxel)
-        });
+        }
+    );
     w.step();
 
     const auto bounds = w.get<spatial_bounds_component>(ent).bounds;
@@ -184,13 +206,17 @@ TEST_CASE("voxel scale reaches the bounds once", "[world]") {
     REQUIRE(bounds.size().z == static_cast<float32>(side * world_units_per_voxel));
 }
 
-TEST_CASE("an entity with both a model and a collider is bounded by both", "[world]") {
+TEST_CASE(
+    "an entity with both a model and a collider is bounded by both", "[world]"
+) {
     world w;
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
 
     const auto ent = make_cube(w, models, "cube");
     w.modify(ent).with<collider_component>();
-    w.edit<ecs::collider_component>(ent).set_body(vec3f{2.0F, 100.0F, 2.0F}, vec3f{0.0F, 0.0F, 0.0F});
+    w.edit<ecs::collider_component>(ent).set_body(
+        vec3f{2.0F, 100.0F, 2.0F}, vec3f{0.0F, 0.0F, 0.0F}
+    );
     w.step();
 
     const auto bounds = w.get<spatial_bounds_component>(ent).bounds;
@@ -198,22 +224,28 @@ TEST_CASE("an entity with both a model and a collider is bounded by both", "[wor
     REQUIRE(bounds.size().y >= 100.0F);
 }
 
-TEST_CASE("every system reports its own timing", "[world]") {
+TEST_CASE(
+    "every system reports its own timing", "[world]"
+) {
     world w;
     w.step();
 
     const auto timings = w.get_system_timings();
 
-    REQUIRE(timings.size() == 14);
+    REQUIRE(timings.size() == 12);
+    REQUIRE_FALSE(std::ranges::contains(timings, "lod", &system_timing::name));
+    REQUIRE_FALSE(std::ranges::contains(timings, "particle", &system_timing::name));
     for (const auto& timing : timings) {
         REQUIRE_FALSE(timing.name.empty());
         REQUIRE(timing.ms >= 0.0F);
     }
 }
 
-TEST_CASE("removing a model is reported as a model change", "[world]") {
+TEST_CASE(
+    "removing a model is reported as a model change", "[world]"
+) {
     world w;
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
 
     const auto ent = make_cube(w, models, "cube");
     w.step();
@@ -226,9 +258,11 @@ TEST_CASE("removing a model is reported as a model change", "[world]") {
 }
 
 // см. docs/architecture/world.md#мировая-сетка
-TEST_CASE("picking through shapes finds the voxel a check of every model finds", "[world]") {
+TEST_CASE(
+    "picking through shapes finds the voxel a check of every model finds", "[world]"
+) {
     world w;
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
 
     std::vector<entity> all;
     for (int32 index = 0; index < 6; ++index) {
@@ -236,11 +270,15 @@ TEST_CASE("picking through shapes finds the voxel a check of every model finds",
     }
     auto& placing = w.system<transform_system>();
     w.edit<ecs::transform_component>(all[1]).set_position(vec3f{6.0F, 1.0F, 3.0F});
-    w.edit<ecs::transform_component>(all[1]).set_rotation(math::quat_look_y(vec3f{1.0F, 0.0F, 1.0F}));
+    w.edit<ecs::transform_component>(all[1]).set_rotation(
+        math::quat_look_y(vec3f{1.0F, 0.0F, 1.0F})
+    );
     w.edit<ecs::transform_component>(all[2]).set_position(vec3f{-5.0F, 2.0F, 8.0F});
     w.edit<ecs::transform_component>(all[2]).set_scale(vec3f{3.0F, 1.0F, 2.0F});
     w.edit<ecs::transform_component>(all[3]).set_position(vec3f{2.0F, -3.0F, 14.0F});
-    w.edit<ecs::transform_component>(all[3]).set_rotation(math::quat_look_y(vec3f{-1.0F, 0.0F, 2.0F}));
+    w.edit<ecs::transform_component>(all[3]).set_rotation(
+        math::quat_look_y(vec3f{-1.0F, 0.0F, 2.0F})
+    );
     w.modify(all[3]).with<hierarchy_component>();
     w.modify(all[4]).with<hierarchy_component>();
     w.system<hierarchy_system>().set_parent(all[4], all[3]);
@@ -270,9 +308,11 @@ TEST_CASE("picking through shapes finds the voxel a check of every model finds",
     CHECK(hits > 50);
 }
 
-TEST_CASE("a moved model is picked where it went, and a destroyed one is not picked", "[world]") {
+TEST_CASE(
+    "a moved model is picked where it went, and a destroyed one is not picked", "[world]"
+) {
     world w;
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
 
     const auto cube = make_cube(w, models, "cube");
     w.step();
@@ -293,9 +333,11 @@ TEST_CASE("a moved model is picked where it went, and a destroyed one is not pic
     CHECK_FALSE(w.system<spatial_system>().voxel_ray_cast(here, candidates));
 }
 
-TEST_CASE("a hidden model lets the picking ray through", "[world]") {
+TEST_CASE(
+    "a hidden model lets the picking ray through", "[world]"
+) {
     world w;
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
 
     const auto front = make_cube(w, models, "front");
     const auto back  = make_cube(w, models, "back");

@@ -1,6 +1,7 @@
 export module vw.core;
 
 export import :types;
+export import :concurrency.jobs;
 export import :time.timing;
 export import :time.latency;
 export import :build_info;
@@ -14,7 +15,4 @@ export import :color.color;
 export import :color.palette;
 export import :math;
 export import :spatial;
-export import :voxels;
-export import :voxels.catalog;
-export import :voxels.materials;
 export import :spatial.cube;

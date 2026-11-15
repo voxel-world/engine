@@ -6,19 +6,19 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.physics;
 import vw.gfx;
 
 namespace vw::testbed {
 
 namespace {
 
-auto unit_of(uint32 counter, uint32 lane) -> float32 {
+auto unit_of(
+    uint32 counter, uint32 lane
+) -> float32 {
     uint64 mixed = (static_cast<uint64>(counter) * 0x9E3779B97F4A7C15ULL) ^
-                   (static_cast<uint64>(lane) * 0xC2B2AE3D27D4EB4FULL);
+        (static_cast<uint64>(lane) * 0xC2B2AE3D27D4EB4FULL);
     mixed ^= mixed >> 30U;
     mixed *= 0xBF58476D1CE4E5B9ULL;
     mixed ^= mixed >> 27U;
@@ -74,8 +74,12 @@ auto physics_pile_scene::spawn_piles_() -> bool {
     for (std::size_t pile = 0; pile < piles; ++pile) {
         const vec2f middle = pile_xz_(pile);
         float32 top        = std::numeric_limits<float32>::lowest();
-        for (const vec2f corner : {vec2f{-reach, -reach}, vec2f{reach, -reach}, vec2f{-reach, reach},
-                                   vec2f{reach, reach}, vec2f{0.0f, 0.0f}}) {
+        for (const vec2f corner :
+             {vec2f{-reach, -reach},
+              vec2f{reach, -reach},
+              vec2f{-reach, reach},
+              vec2f{reach, reach},
+              vec2f{0.0f, 0.0f}}) {
             const auto ground = surface_at_(middle + corner);
             if (!ground) {
                 return false;
@@ -88,11 +92,15 @@ auto physics_pile_scene::spawn_piles_() -> bool {
     auto& model_system = stand().world().system<ecs::model_system>();
     for (std::size_t shape = 0; shape < shapes.size(); ++shape) {
         const thing_shape& one = shapes[shape];
-        auto content = model_system.store().create_builder(one.size).value();
+        auto content           = model_system.store().create_builder(one.size).value();
         content.fill(one.fill).value();
-        content.set_pivot({
-            static_cast<float32>(one.size.x) * 0.5f, 0.0f, static_cast<float32>(one.size.z) * 0.5f
-        }).value();
+        content
+            .set_pivot(
+                {static_cast<float32>(one.size.x) * 0.5f,
+                 0.0f,
+                 static_cast<float32>(one.size.z) * 0.5f}
+            )
+            .value();
         models_[shape] = model_system.publish_static(std::move(content)).value();
     }
 
@@ -106,8 +114,10 @@ auto physics_pile_scene::spawn_piles_() -> bool {
         for (uint32 index = 0; index < things_asked_; ++index) {
             const uint32 cell = index / layers;
             const vec2f at{
-                middle.x + ((static_cast<float32>(cell % side) - mid) * thing_spacing) + (unit_of(index, 0) * 4.0f),
-                middle.y + ((static_cast<float32>(cell / side) - mid) * thing_spacing) + (unit_of(index, 1) * 4.0f),
+                middle.x + ((static_cast<float32>(cell % side) - mid) * thing_spacing) +
+                    (unit_of(index, 0) * 4.0f),
+                middle.y + ((static_cast<float32>(cell / side) - mid) * thing_spacing) +
+                    (unit_of(index, 1) * 4.0f),
             };
             const float32 layer = static_cast<float32>(index % layers) * layer_rise;
             spawn_thing_(pile, index, at, highest[pile] + drop_lift + layer);
@@ -129,7 +139,10 @@ auto physics_pile_scene::spawn_piles_() -> bool {
     );
 
     log::info(
-        "physics-pile: {} piles of {} things, {} tossed, {} walkers each", piles, things_asked_, tossed_asked_,
+        "physics-pile: {} piles of {} things, {} tossed, {} walkers each",
+        piles,
+        things_asked_,
+        tossed_asked_,
         walkers_asked_
     );
     return true;
@@ -140,48 +153,58 @@ auto physics_pile_scene::spawn_thing_(
 ) -> void {
     auto& world             = stand().world();
     const thing_shape& kind = shapes[index % shapes.size()];
-    const auto ent          = world.create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .with<ecs::rigid_body_component>()
-        .with<ecs::collider_component>()
-        .with<ecs::model_component>()
-        .get_entity();
+    const auto ent =
+        world.create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .with<ecs::rigid_body_component>()
+            .with<ecs::collider_component>()
+            .with<ecs::model_component>()
+            .get_entity();
     world.system<ecs::model_system>().bind(ent, models_[index % shapes.size()]).value();
     const vec3f size{
-        static_cast<float32>(kind.size.x), static_cast<float32>(kind.size.y), static_cast<float32>(kind.size.z)
+        static_cast<float32>(kind.size.x),
+        static_cast<float32>(kind.size.y),
+        static_cast<float32>(kind.size.z)
     };
     world.edit<ecs::collider_component>(ent).set_body(size, {0.0f, size.y * 0.5f, 0.0f});
-    world.edit<ecs::collider_component>(ent).collides_with = ecs::spatial_layer::prop | ecs::spatial_layer::fixture |
-        ecs::spatial_layer::character | world.resource<ecs::layer_table>().ensure("limb");
+    world.edit<ecs::collider_component>(ent).collides_with = ecs::spatial_layer::prop |
+        ecs::spatial_layer::fixture | ecs::spatial_layer::character |
+        world.resource<ecs::layer_table>().ensure("limb");
     world.system<ecs::physics_system>().make_loose(ent, kind.mass);
     world.edit<ecs::spatial_component>(ent).layer = ecs::spatial_layer::prop;
     world.edit<ecs::transform_component>(ent).set_position({at.x, height, at.y});
-    world.edit<ecs::transform_component>(ent).set_rotation(math::euler_to_quat({0.0f, unit_of(index, 2) * 2.0f * math::pi, 0.0f}));
+    world.edit<ecs::transform_component>(ent).set_rotation(
+        math::euler_to_quat({0.0f, unit_of(index, 2) * 2.0f * math::pi, 0.0f})
+    );
     things_[pile].push_back(ent);
 }
 
 auto physics_pile_scene::spawn_walker_(
     std::size_t pile, uint32 index, float32 height
 ) -> void {
-    auto& world         = stand().world();
-    const float32 phase = static_cast<float32>(index) * 2.0f * math::pi / static_cast<float32>(walkers_asked_);
-    const vec2f middle  = pile_xz_(pile);
-    const float32 ring  = pile_radius_();
-    const auto ent      = world.create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .with<ecs::rigid_body_component>()
-        .with<ecs::collider_component>()
-        .with<ecs::walker_gait_component>()
-        .get_entity();
+    auto& world = stand().world();
+    const float32 phase =
+        static_cast<float32>(index) * 2.0f * math::pi / static_cast<float32>(walkers_asked_);
+    const vec2f middle = pile_xz_(pile);
+    const float32 ring = pile_radius_();
+    const auto ent =
+        world.create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .with<ecs::rigid_body_component>()
+            .with<ecs::collider_component>()
+            .with<ecs::walker_gait_component>()
+            .get_entity();
     world.edit<ecs::spatial_component>(ent).layer = ecs::spatial_layer::character;
-    world.edit<ecs::collider_component>(ent).set_body(walker_extents, {0.0f, walker_extents.y * 0.5f, 0.0f});
-    world.edit<ecs::transform_component>(ent).set_position({
-        middle.x + (std::cos(phase) * ring), height, middle.y + (std::sin(phase) * ring)
-    });
+    world.edit<ecs::collider_component>(ent).set_body(
+        walker_extents, {0.0f, walker_extents.y * 0.5f, 0.0f}
+    );
+    world.edit<ecs::transform_component>(ent).set_position(
+        {middle.x + (std::cos(phase) * ring), height, middle.y + (std::sin(phase) * ring)}
+    );
     walkers_.push_back({.ent = ent, .pile = pile, .phase = phase});
 }
 
@@ -207,16 +230,16 @@ auto physics_pile_scene::toss_() -> void {
 }
 
 auto physics_pile_scene::walk_() -> void {
-    auto& world         = stand().world();
-    auto& physics       = world.system<ecs::physics_system>();
+    auto& world                = stand().world();
+    auto& physics              = world.system<ecs::physics_system>();
     const ecs::layer_mask limb = world.resource<ecs::layer_table>().ensure("limb");
-    const float32 ring  = pile_radius_();
+    const float32 ring         = pile_radius_();
     const float32 swing = standing_ ? 0.0f : std::sin(static_cast<float32>(frame_) * arm_swing);
     for (const walker& one : walkers_) {
         const vec3f at     = world.get<ecs::transform_component>(one.ent).get_position();
         const vec2f middle = pile_xz_(one.pile);
         const vec2f out{at.x - middle.x, at.z - middle.y};
-        const float32 far = std::max(math::length(out), math::epsilon);
+        const float32 far  = std::max(math::length(out), math::epsilon);
         const vec2f radial = out * (1.0f / far);
         const vec2f along{-radial.y, radial.x};
         const vec2f wish = (along * walker_speed) + (radial * ((ring - far) * walker_pull));
@@ -227,17 +250,22 @@ auto physics_pile_scene::walk_() -> void {
 
         const vec3f ahead{along.x, 0.0f, along.y};
         const vec3f side{radial.x, 0.0f, radial.y};
-        const auto axes   = physics::axes_of(math::quat_look_y(ahead));
-        const float32 own = standing_ ? 0.0f : std::sin((static_cast<float32>(frame_) * arm_swing) + one.phase);
+        const auto axes = physics::axes_of(math::quat_look_y(ahead));
+        const float32 own =
+            standing_ ? 0.0f : std::sin((static_cast<float32>(frame_) * arm_swing) + one.phase);
         const std::array<physics::oriented_box, ecs::physics_system::most_driven_boxes> limbs{{
-            {.center = at + (side * 8.0f) + vec3f{0.0f, 16.0f, 0.0f} + (ahead * (own * 6.0f)), .axes = axes,
-             .half = {1.5f, 5.0f, 1.5f}},
-            {.center = at - (side * 8.0f) + vec3f{0.0f, 16.0f, 0.0f} - (ahead * (own * 6.0f)), .axes = axes,
-             .half = {1.5f, 5.0f, 1.5f}},
-            {.center = at + (side * 3.0f) + vec3f{0.0f, 4.0f, 0.0f} - (ahead * (swing * 4.0f)), .axes = axes,
-             .half = {2.0f, 4.0f, 2.0f}},
-            {.center = at - (side * 3.0f) + vec3f{0.0f, 4.0f, 0.0f} + (ahead * (swing * 4.0f)), .axes = axes,
-             .half = {2.0f, 4.0f, 2.0f}},
+            {.center = at + (side * 8.0f) + vec3f{0.0f, 16.0f, 0.0f} + (ahead * (own * 6.0f)),
+             .axes   = axes,
+             .half   = {1.5f, 5.0f, 1.5f}},
+            {.center = at - (side * 8.0f) + vec3f{0.0f, 16.0f, 0.0f} - (ahead * (own * 6.0f)),
+             .axes   = axes,
+             .half   = {1.5f, 5.0f, 1.5f}},
+            {.center = at + (side * 3.0f) + vec3f{0.0f, 4.0f, 0.0f} - (ahead * (swing * 4.0f)),
+             .axes   = axes,
+             .half   = {2.0f, 4.0f, 2.0f}},
+            {.center = at - (side * 3.0f) + vec3f{0.0f, 4.0f, 0.0f} + (ahead * (swing * 4.0f)),
+             .axes   = axes,
+             .half   = {2.0f, 4.0f, 2.0f}},
         }};
         for (std::size_t slot = 0; slot < limbs.size(); ++slot) {
             physics.drive_box(one.ent, slot, limbs[slot], limb);
@@ -267,7 +295,9 @@ auto physics_pile_scene::is_ready() const -> bool {
     return walking_;
 }
 
-auto physics_pile_scene::tick(float32) -> void {
+auto physics_pile_scene::tick(
+    float32
+) -> void {
     auto& world = stand().world();
     if (!spawned_) {
         if (!spawn_piles_()) {
@@ -282,7 +312,10 @@ auto physics_pile_scene::tick(float32) -> void {
     if (!walking_ && has_settled_()) {
         walking_ = true;
         if (frame_ - spawned_frame_ >= most_settle_frames) {
-            log::warn("physics-pile: the pile did not settle in {} frames, measuring it anyway", most_settle_frames);
+            log::warn(
+                "physics-pile: the pile did not settle in {} frames, measuring it anyway",
+                most_settle_frames
+            );
         }
     }
     if (walking_) {
@@ -298,9 +331,11 @@ auto physics_pile_scene::tick(float32) -> void {
     }
 }
 
-auto physics_pile_scene::collect_report(gfx::report& out) const -> void {
-    const auto& report  = stand().world().system<ecs::physics_system>().solver_report();
-    const auto counted  = static_cast<float64>(std::max<uint64>(counted_frames_, 1));
+auto physics_pile_scene::collect_report(
+    gfx::report& out
+) const -> void {
+    const auto& report = stand().world().system<ecs::physics_system>().solver_report();
+    const auto counted = static_cast<float64>(std::max<uint64>(counted_frames_, 1));
     out.section(name())
         .value("things", static_cast<int64>(things_asked_))
         .value("tossed", static_cast<int64>(tossed_asked_))
@@ -318,8 +353,13 @@ auto physics_pile_scene::collect_report(gfx::report& out) const -> void {
 auto physics_pile_scene::ui() -> void {
     const auto& report = stand().world().system<ecs::physics_system>().solver_report();
     ImGui::Text(
-        "physics-pile: %u things, %u walkers, awake %u, asleep %u, frozen %u, contacts %u", things_asked_,
-        walkers_asked_, report.awake, report.asleep, report.frozen, report.contacts
+        "physics-pile: %u things, %u walkers, awake %u, asleep %u, frozen %u, contacts %u",
+        things_asked_,
+        walkers_asked_,
+        report.awake,
+        report.asleep,
+        report.frozen,
+        report.contacts
     );
 }
 

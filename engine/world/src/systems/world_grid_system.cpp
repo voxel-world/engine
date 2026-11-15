@@ -2,8 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::ecs {
 
@@ -123,11 +122,18 @@ auto world_grid_system::shutdown() -> void {
     columns_.loader.reset();
 }
 
+auto world_grid_system::request_boundary_refresh(
+    std::span<const entity> entities
+) -> void {
+    boundary_requests_.insert(boundary_requests_.end(), entities.begin(), entities.end());
+}
+
 auto world_grid_system::update(
     float32
 ) -> void {
     seat_fixtures_();
     if (!columns_.grid || !columns_.loader) {
+        boundary_requests_.clear();
         return;
     }
 
@@ -138,7 +144,7 @@ auto world_grid_system::update(
     auto& reg = world_->registry();
 
     run_layer_(columns_);
-    restore_lod_boundaries_();
+    restore_boundaries_();
     update_grid_stats_();
 
     const bool view_changed =
@@ -191,7 +197,10 @@ constexpr vec2i column_neighbor_offsets[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 }  // namespace
 
 auto world_grid_system::fill_face_(
-    column_layer& layer, asset::chunk_volume& vol, vec3i chunk_coord, spatial::cube::face face
+    column_layer& layer,
+    ::vw::content::chunk_volume& vol,
+    vec3i chunk_coord,
+    spatial::cube::face face
 ) -> bool {
     const auto at = chunk_coord + spatial::cube::normal_offset(face);
 
@@ -232,17 +241,16 @@ auto world_grid_system::refresh_boundary_(
     return filled;
 }
 
-auto world_grid_system::restore_lod_boundaries_() -> void {
+auto world_grid_system::restore_boundaries_() -> void {
     if (columns_.grid == nullptr) {
         return;
     }
 
-    auto& reg       = world_->registry();
-    const auto& lod = world_->system<lod_system>();
+    auto& reg = world_->registry();
 
     stats_.boundary_restored = 0;
 
-    for (const entity ent : lod.levels_changed_this_frame()) {
+    for (const entity ent : boundary_requests_) {
         if (!reg.has<transform_component>(ent)) {
             continue;
         }
@@ -261,6 +269,7 @@ auto world_grid_system::restore_lod_boundaries_() -> void {
             ++stats_.boundary_restored;
         }
     }
+    boundary_requests_.clear();
 }
 
 auto world_grid_system::column_available_(
@@ -347,7 +356,7 @@ auto world_grid_system::stage_completed_columns_(
 
 auto world_grid_system::model_at_(
     column_layer& layer, vec3i chunk_coord
-) const -> asset::content_read_view {
+) const -> ::vw::content::content_read_view {
     if (auto* placed = layer.grid->get_chunk(chunk_coord)) {
         return placed->get_model().read();
     }
@@ -358,7 +367,7 @@ auto world_grid_system::model_at_(
     }
 
     const auto* data = it->second->get_chunk_data(chunk_coord.y);
-    return data != nullptr ? data->volume->read_voxels() : asset::content_read_view{};
+    return data != nullptr ? data->volume->read_voxels() : ::vw::content::content_read_view{};
 }
 
 auto world_grid_system::next_column_to_integrate_(
@@ -548,8 +557,9 @@ auto world_grid_system::demote_column_(
             if (!version) {
                 std::terminate();
             }
-            auto volume =
-                std::make_shared<asset::chunk_volume>(placed->get_volume()->clone_terrain());
+            auto volume = std::make_shared<::vw::content::chunk_volume>(
+                placed->get_volume()->clone_terrain()
+            );
             volume->set_cover_payload(layer.grid->export_cover_payload(chunk_coord));
             if (!volume->retain_voxels(std::move(*version))) {
                 std::terminate();

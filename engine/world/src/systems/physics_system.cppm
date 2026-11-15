@@ -3,9 +3,10 @@ export module vw.world:systems.physics;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :systems.scheduler;
-import vw.physics;
+import :physics;
 import :components;
 import :grid;
 import :spatial;

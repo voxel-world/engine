@@ -3,20 +3,23 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
 
 namespace {
 
-auto counts_binding_of(cull_list kind) -> uint32 {
+auto counts_binding_of(
+    cull_list kind
+) -> uint32 {
     return kind == cull_list::sources ? 1U : 4U;
 }
 
-auto indices_binding_of(cull_list kind) -> uint32 {
+auto indices_binding_of(
+    cull_list kind
+) -> uint32 {
     return kind == cull_list::sources ? 2U : 5U;
 }
 
@@ -40,9 +43,8 @@ light_grid::light_grid(
     , light_set_layout_(light_set_layout) {
     std::ranges::copy_n(light_sets.begin(), frames_in_flight, light_sets_.begin());
 
-    compute_shader_ = std::make_unique<shader>(
-        *context_, "shaders/light_cull.comp.spv", shader_type::COMPUTE
-    );
+    compute_shader_ =
+        std::make_unique<shader>(*context_, "shaders/light_cull.comp.spv", shader_type::COMPUTE);
 
     create_params_ubos_();
     create_pipeline_();
@@ -140,16 +142,20 @@ auto light_grid::create_pipeline_() -> void {
     );
 }
 
-auto light_grid::cap_of(cull_list kind) const -> uint32 {
+auto light_grid::cap_of(
+    cull_list kind
+) const -> uint32 {
     return kind == cull_list::sources ? cap_ : blob_cap_;
 }
 
 auto light_grid::counts_size_() const -> vk::DeviceSize {
     return (static_cast<vk::DeviceSize>(cluster_count_) * sizeof(uint32)) +
-           sizeof(cluster_readback::overflow_count);
+        sizeof(cluster_readback::overflow_count);
 }
 
-auto light_grid::indices_size_(cull_list kind) const -> vk::DeviceSize {
+auto light_grid::indices_size_(
+    cull_list kind
+) const -> vk::DeviceSize {
     return static_cast<vk::DeviceSize>(cluster_count_) * cap_of(kind) * sizeof(uint32);
 }
 
@@ -359,7 +365,10 @@ auto light_grid::write_params_(
 }
 
 auto light_grid::record_(
-    vk::CommandBuffer cmd, vk::DescriptorSet light_set, cull_list kind, uint32 sphere_count,
+    vk::CommandBuffer cmd,
+    vk::DescriptorSet light_set,
+    cull_list kind,
+    uint32 sphere_count,
     uint32 frame_index
 ) -> void {
     if (sphere_count == 0) {
@@ -367,8 +376,11 @@ auto light_grid::record_(
     }
 
     cmd.bindDescriptorSets(
-        vk::PipelineBindPoint::eCompute, compute_pipeline_layout_, 0,
-        params_descriptor_sets_[params_slot_(kind, frame_index)], nullptr
+        vk::PipelineBindPoint::eCompute,
+        compute_pipeline_layout_,
+        0,
+        params_descriptor_sets_[params_slot_(kind, frame_index)],
+        nullptr
     );
 
     cmd.bindDescriptorSets(
@@ -445,15 +457,15 @@ auto light_grid::dispatch(
 
     cmd.pipelineBarrier(
         vk::PipelineStageFlagBits::eComputeShader,
-        reading_back
-            ? vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eTransfer
-            : vk::PipelineStageFlagBits::eFragmentShader,
+        reading_back ?
+            vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eTransfer :
+            vk::PipelineStageFlagBits::eFragmentShader,
         {},
         vk::MemoryBarrier{
             .srcAccessMask = vk::AccessFlagBits::eShaderWrite,
-            .dstAccessMask = reading_back
-                ? vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eTransferRead
-                : vk::AccessFlagBits::eShaderRead,
+            .dstAccessMask = reading_back ?
+                vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eTransferRead :
+                vk::AccessFlagBits::eShaderRead,
         },
         nullptr,
         nullptr
@@ -468,14 +480,16 @@ auto light_grid::dispatch(
 
         if (lf.counts_host) {
             cmd.copyBuffer(
-                lf.counts->get_buffer(), lf.counts_host->get_buffer(),
+                lf.counts->get_buffer(),
+                lf.counts_host->get_buffer(),
                 vk::BufferCopy{.size = counts_size_()}
             );
         }
 
         if (lf.indices_host) {
             cmd.copyBuffer(
-                lf.indices->get_buffer(), lf.indices_host->get_buffer(),
+                lf.indices->get_buffer(),
+                lf.indices_host->get_buffer(),
                 vk::BufferCopy{.size = indices_size_(kind)}
             );
         }
@@ -493,20 +507,26 @@ auto light_grid::dispatch(
     for (const point_light_data& light : lights) {
         const gfx::view_depth_point at = to_view_depth(light.position);
 
-        sources.columns.push_back(gfx::view_capsule{
-            .end_a = at, .end_b = at, .radius = light.range,
-        });
+        sources.columns.push_back(
+            gfx::view_capsule{
+                .end_a  = at,
+                .end_b  = at,
+                .radius = light.range,
+            }
+        );
     }
 
     cluster_readback& bodies = snapshot_(cull_list::blobs, frame_index);
 
     bodies.columns.reserve(blobs.size());
     for (const blob_data& blob : blobs) {
-        bodies.columns.push_back(gfx::view_capsule{
-            .end_a  = to_view_depth(blob.cull_a),
-            .end_b  = to_view_depth(blob.cull_b),
-            .radius = blob.cull_a.w,
-        });
+        bodies.columns.push_back(
+            gfx::view_capsule{
+                .end_a  = to_view_depth(blob.cull_a),
+                .end_b  = to_view_depth(blob.cull_b),
+                .radius = blob.cull_a.w,
+            }
+        );
     }
 }
 

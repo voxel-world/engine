@@ -2,13 +2,12 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
 namespace {
 
-constexpr uint32 chain_length           = 2;
+constexpr uint32 chain_length = 2;
 
 }  // namespace
 
@@ -81,7 +80,7 @@ auto unarmed_moves_system::update(
             const move_context ctx = move_context_of(*world_, ent, input);
             const auto& frame      = *ctx.frame;
             const auto remember    = [&] {
-                if (frame.was_pressed(input_action::attack)) {
+                if (frame.was_pressed(command_action::attack)) {
                     state.attack_buffered.hold(ctx.drive->input_buffer_seconds);
                 }
             };
@@ -123,8 +122,9 @@ auto unarmed_moves_system::update(
             }
 
             auto& orders       = *ctx.orders;
-            const bool allowed = !ctx.dodging && !ctx.status->body_locked && state.recoil_left <= 0.0f &&
-                !orders.held_by_other(system_name) && (!state.swing.swinging || state.swing.cancel_open);
+            const bool allowed = !ctx.dodging && !ctx.status->body_locked &&
+                state.recoil_left <= 0.0f && !orders.held_by_other(system_name) &&
+                (!state.swing.swinging || state.swing.cancel_open);
             if (state.attack_buffered.is_waiting() && allowed) {
                 const bool chaining = state.swing.swinging ||
                     state.since_swing_seconds <= tuning_.chain_reset_seconds;
@@ -169,11 +169,17 @@ auto unarmed_moves_system::update(
                 .manner     = strike_manner::blunt,
             };
             strikes.swing(
-                rig.get_hand_right(), state.swing.hit_window && !with_left, state.swing_count, weight,
+                rig.get_hand_right(),
+                state.swing.hit_window && !with_left,
+                state.swing_count,
+                weight,
                 fist_box_name
             );
             strikes.swing(
-                rig.get_hand_left(), state.swing.hit_window && with_left, state.swing_count, weight,
+                rig.get_hand_left(),
+                state.swing.hit_window && with_left,
+                state.swing_count,
+                weight,
                 fist_box_name
             );
         }
@@ -181,7 +187,9 @@ auto unarmed_moves_system::update(
 
     constexpr uint32 fist_ids = 0x10000000U;
     world_->for_each<unarmed_moves_component, ecs::edit<combat_tell_component>, control_component>(
-        [&](ecs::entity, const unarmed_moves_component& state, combat_tell_component& tell,
+        [&](ecs::entity,
+            const unarmed_moves_component& state,
+            combat_tell_component& tell,
             const control_component& input) {
             tell = {};
             if (state.is_swinging() && !state.can_cancel()) {

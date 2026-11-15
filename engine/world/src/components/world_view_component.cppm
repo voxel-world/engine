@@ -3,7 +3,8 @@ export module vw.world:components.world_view;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :spatial;
 
 export namespace vw::ecs {

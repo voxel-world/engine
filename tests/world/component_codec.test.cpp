@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -25,7 +24,7 @@ auto make_probe_codec() -> component_codec {
         in.target.modify(in.ent).with<probe_component>();
 
         std::array<float32, 1> range{};
-        static_cast<void>(asset::parse_floats(in.tags.front()->prop("range"), range));
+        static_cast<void>(vw::content::parse_floats(in.tags.front()->prop("range"), range));
 
         auto& probe  = in.target.edit<probe_component>(in.ent);
         probe.range  = range[0];
@@ -45,12 +44,13 @@ auto make_probe_codec() -> component_codec {
 struct codec_fixture final {
     world w;
     voxel_registry voxel_types;
-    asset::vox_parser_plain parser;
-    asset::model_library library{w.resource<asset::model_registry>(), voxel_types, "."};
+    vw::content::vox_parser_plain parser;
+    vw::content::model_library library{w.resource<vw::content::model_registry>(), voxel_types, "."};
     component_registry codecs;
 
-    [[nodiscard]] auto instantiate(const asset::vox_prefab_data& prefab)
-        -> vox_deserializer::result {
+    [[nodiscard]] auto instantiate(
+        const vw::content::vox_prefab_data& prefab
+    ) -> vox_deserializer::result {
         vox_deserializer deserializer{w, parser, library, codecs};
         auto res = deserializer.instantiate(prefab, {});
         w.step();
@@ -60,14 +60,16 @@ struct codec_fixture final {
 
 }  // namespace
 
-TEST_CASE("a component the engine knows nothing about survives a round trip", "[codec]") {
+TEST_CASE(
+    "a component the engine knows nothing about survives a round trip", "[codec]"
+) {
     codec_fixture fx;
     fx.codecs.register_for<probe_component>(make_probe_codec());
 
-    asset::vox_prefab_data prefab;
+    vw::content::vox_prefab_data prefab;
     prefab.root_name = "probe_node";
 
-    asset::vox_entity_data node;
+    vw::content::vox_entity_data node;
     node.name = "probe_node";
     node.add("transform", "1 2 3\t0 0 0\t1 1 1");
     node.add("probe").set_prop("range", "12.5").set_prop("colour", "amber");
@@ -80,10 +82,8 @@ TEST_CASE("a component the engine knows nothing about survives a round trip", "[
     REQUIRE(fx.w.get<probe_component>(ent).range == 12.5F);
     REQUIRE(fx.w.get<probe_component>(ent).colour == "amber");
 
-    asset::vox_writer_plain writer;
-    vox_serializer serializer{
-        fx.w, writer, ent, {.entity_names = res.entity_to_name}, fx.codecs
-    };
+    vw::content::vox_writer_plain writer;
+    vox_serializer serializer{fx.w, writer, ent, {.entity_names = res.entity_to_name}, fx.codecs};
 
     const auto written = serializer.extract();
     REQUIRE(written.entities.size() == 1);
@@ -94,13 +94,15 @@ TEST_CASE("a component the engine knows nothing about survives a round trip", "[
     REQUIRE(probe->prop("colour") == "amber");
 }
 
-TEST_CASE("a tag without a codec is ignored, not lost", "[codec]") {
+TEST_CASE(
+    "a tag without a codec is ignored, not lost", "[codec]"
+) {
     codec_fixture fx;
 
-    asset::vox_prefab_data prefab;
+    vw::content::vox_prefab_data prefab;
     prefab.root_name = "node";
 
-    asset::vox_entity_data node;
+    vw::content::vox_entity_data node;
     node.name = "node";
     node.add("transform", "0 0 0\t0 0 0\t1 1 1");
     node.add("probe").set_prop("range", "12.5");
@@ -111,10 +113,10 @@ TEST_CASE("a tag without a codec is ignored, not lost", "[codec]") {
     REQUIRE_FALSE(fx.w.has<probe_component>(res.name_to_entity.at("node")));
 
     std::ostringstream written;
-    asset::vox_writer_plain writer;
+    vw::content::vox_writer_plain writer;
     REQUIRE(writer.write(written, prefab).has_value());
 
-    asset::vox_parser_plain parser;
+    vw::content::vox_parser_plain parser;
     std::istringstream input{written.str()};
     const auto reread = parser.parse(input);
 
@@ -122,13 +124,15 @@ TEST_CASE("a tag without a codec is ignored, not lost", "[codec]") {
     REQUIRE(reread->entities.front().find("probe")->prop("range") == "12.5");
 }
 
-TEST_CASE("the transform phase runs before the general one", "[codec]") {
+TEST_CASE(
+    "the transform phase runs before the general one", "[codec]"
+) {
     codec_fixture fx;
 
-    asset::vox_prefab_data prefab;
+    vw::content::vox_prefab_data prefab;
     prefab.root_name = "body";
 
-    asset::vox_entity_data node;
+    vw::content::vox_entity_data node;
     node.name = "body";
 
     node.add("anim_target", "body");
@@ -140,7 +144,6 @@ TEST_CASE("the transform phase runs before the general one", "[codec]") {
 
     REQUIRE(fx.w.has<animation_target_component>(ent));
     REQUIRE(
-        fx.w.get<animation_target_component>(ent).rest.get_position() ==
-        vec3f{4.0F, 5.0F, 6.0F}
+        fx.w.get<animation_target_component>(ent).rest.get_position() == vec3f{4.0F, 5.0F, 6.0F}
     );
 }

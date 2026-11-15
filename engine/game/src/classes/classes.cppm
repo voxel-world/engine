@@ -26,7 +26,9 @@ struct class_gear final {
     std::vector<item_kind> holds;
     std::vector<std::string> kit;
 
-    [[nodiscard]] auto allows(const item_template& kind) const -> bool {
+    [[nodiscard]] auto allows(
+        const item_template& kind
+    ) const -> bool {
         if (!kind.is_worn()) {
             return false;
         }
@@ -63,7 +65,8 @@ class class_catalog final {
 public:
     class_catalog();
 
-    [[nodiscard]] static auto parse(std::string_view text) -> std::expected<class_catalog, std::string>;
+    [[nodiscard]] static auto parse(std::string_view text)
+        -> std::expected<class_catalog, std::string>;
     [[nodiscard]] static auto load(const std::filesystem::path& file)
         -> std::expected<class_catalog, std::string>;
 

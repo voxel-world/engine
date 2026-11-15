@@ -3,7 +3,6 @@ export module vw.game:drops.loot_drop;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :items;
 import :loot;
@@ -18,8 +17,11 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    auto loot(const vec3f& at, const loot_source& source, ecs::entity receiver = ecs::invalid_entity) -> uint32;
-    [[nodiscard]] auto roll(const loot_source& source, ecs::entity receiver) -> std::span<const item>;
+    auto loot(
+        const vec3f& at, const loot_source& source, ecs::entity receiver = ecs::invalid_entity
+    ) -> uint32;
+    [[nodiscard]] auto roll(const loot_source& source, ecs::entity receiver)
+        -> std::span<const item>;
 
     [[nodiscard]] auto loot_rules() const -> const loot_catalog& {
         return loot_;

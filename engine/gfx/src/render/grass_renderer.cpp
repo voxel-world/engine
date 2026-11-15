@@ -3,8 +3,7 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :vk;
 
@@ -295,7 +294,8 @@ auto grass_renderer::mesh_for_(
     }
     tufts_->done_one();
 
-    const auto tuft  = ecs::grow_grass_tuft(world.resource<asset::model_registry>(), form, look);
+    const auto tuft =
+        ecs::grow_grass_tuft(world.resource<::vw::content::model_registry>(), form, look);
     const mesh built = greedy_mesh_generator::generate_mesh_data(
         mesh_scratch_, mesh_source{.voxels = tuft.read()}
     );

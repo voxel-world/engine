@@ -2,9 +2,7 @@ module vw.arena;
 
 import std;
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -18,14 +16,14 @@ struct color_pages {
     uint64 dense = 0;
 
     [[nodiscard]] auto payload() const -> uint64 {
-        return static_cast<uint64>(sizeof(asset::page_pool::page_type)) * dense;
+        return static_cast<uint64>(sizeof(vw::content::page_pool::page_type)) * dense;
     }
 
     auto operator==(const color_pages&) const -> bool = default;
 };
 
 auto sample_pool(
-    const asset::page_pool& pool
+    const vw::content::page_pool& pool
 ) -> color_pages {
     return {pool.dense_count()};
 }
@@ -40,7 +38,7 @@ auto describe_pages(
 }
 
 auto count_pages(
-    asset::content_read_view model, page_counts& counts
+    vw::content::content_read_view model, page_counts& counts
 ) -> void {
     for (int32 z = 0; z < model.pages_z(); ++z) {
         for (int32 y = 0; y < model.pages_y(); ++y) {
@@ -62,7 +60,7 @@ auto describe_modes(
 }
 
 auto describe_content_memory(
-    const asset::voxel_content_memory& memory
+    const vw::content::voxel_content_memory& memory
 ) -> json::object {
     return {
         {"color_payload_bytes", memory.color_payload_bytes},
@@ -77,7 +75,7 @@ auto describe_content_memory(
 }
 
 auto accumulate_memory(
-    asset::voxel_content_memory& total, const asset::voxel_content_memory& added
+    vw::content::voxel_content_memory& total, const vw::content::voxel_content_memory& added
 ) -> void {
     total.color_payload_bytes += added.color_payload_bytes;
     total.color_directory_bytes += added.color_directory_bytes;
@@ -126,7 +124,7 @@ struct model_memory_probe_app::state {
         gfx::engine& engine, const arena_app& arena, bool settled, float64 elapsed
     ) -> void {
         auto& world             = engine.get_world();
-        const auto& pool        = world.resource<asset::model_registry>().get_page_pool();
+        const auto& pool        = world.resource<vw::content::model_registry>().get_page_pool();
         const auto pool_pages   = sample_pool(pool);
         const auto& grid_system = world.system<ecs::world_grid_system>();
         const auto& grid_stats  = grid_system.get_stats();
@@ -191,7 +189,7 @@ struct model_memory_probe_app::state {
         bool consistent = true;
         if (settled) {
             struct model_entry {
-                const asset::model_resource* resource;
+                const vw::content::model_resource* resource;
                 uint64 key;
                 bool terrain;
             };
@@ -221,8 +219,8 @@ struct model_memory_probe_app::state {
             uint64 legacy_models      = 0;
             uint64 managed_models     = 0;
             uint64 legacy_dense_pages = 0;
-            asset::voxel_content_memory terrain_memory;
-            asset::voxel_content_memory other_memory;
+            vw::content::voxel_content_memory terrain_memory;
+            vw::content::voxel_content_memory other_memory;
             for (std::size_t i = 0; i < models.size();) {
                 const auto* resource = models[i].resource;
                 const uint64 key     = models[i].key;
@@ -254,7 +252,7 @@ struct model_memory_probe_app::state {
             out.set("other_ecs_content_memory", describe_content_memory(other_memory));
             out.set(
                 "census_legacy_model_inline_bytes",
-                legacy_models * asset::model_resource::storage_inline_bytes()
+                legacy_models * vw::content::model_resource::storage_inline_bytes()
             );
             out.set("census_managed_models", managed_models);
             const int64 dense =
@@ -265,7 +263,7 @@ struct model_memory_probe_app::state {
                 json::object{
                     {"dense", dense},
                     {"current_color_payload_bytes",
-                     static_cast<int64>(sizeof(asset::page_pool::page_type)) * dense},
+                     static_cast<int64>(sizeof(vw::content::page_pool::page_type)) * dense},
                 }
             );
         }
@@ -315,7 +313,7 @@ auto model_memory_probe_app::update(
     const float64 elapsed = std::chrono::duration<float64>(now - probe.began).count();
     const auto& grid      = engine.get_world().system<ecs::world_grid_system>().get_stats();
     const auto pages =
-        sample_pool(engine.get_world().resource<asset::model_registry>().get_page_pool());
+        sample_pool(engine.get_world().resource<vw::content::model_registry>().get_page_pool());
     ++probe.samples;
     if (pages.payload() > probe.sample_at_max_payload.payload()) {
         probe.sample_at_max_payload = pages;

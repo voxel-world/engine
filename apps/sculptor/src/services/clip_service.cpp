@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -21,14 +20,14 @@ auto clip_service::save_clip(
 ) const -> bool {
     namespace fs = std::filesystem;
 
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const auto clip      = registry.get(clip_name);
     if (!clip) {
         return false;
     }
 
     const fs::path filepath = app_state::clip_dir() / std::format("{}.voxa", clip->get_name());
-    asset::voxa_serializer serializer(*clip);
+    vw::content::voxa_serializer serializer(*clip);
     const auto result = serializer.serialize(filepath);
     if (result.has_value()) {
         state_->anim.unsaved_clips[clip_name] = false;
@@ -41,7 +40,7 @@ auto clip_service::save_clip_as(
 ) const -> bool {
     namespace fs = std::filesystem;
 
-    auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     auto clip      = registry.get(clip_name);
     if (!clip) {
         return false;
@@ -53,7 +52,7 @@ auto clip_service::save_clip_as(
     registry.add(new_name, clip);
 
     const fs::path filepath = app_state::clip_dir() / std::format("{}.voxa", new_name);
-    asset::voxa_serializer serializer(*clip);
+    vw::content::voxa_serializer serializer(*clip);
     const auto result = serializer.serialize(filepath);
 
     state_->anim.unsaved_clips.erase(old_name);
@@ -79,7 +78,7 @@ auto clip_service::save_clip_as(
 auto clip_service::save_all_clips() const -> void {
     namespace fs = std::filesystem;
 
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     const fs::path asset_dir_path = app_state::clip_dir();
 
     for (const auto& [name, clip] : registry.all()) {
@@ -88,7 +87,7 @@ auto clip_service::save_all_clips() const -> void {
         }
 
         fs::path filepath = asset_dir_path / std::format("{}.voxa", name);
-        asset::voxa_serializer serializer(*clip);
+        vw::content::voxa_serializer serializer(*clip);
         if (serializer.serialize(filepath).has_value()) {
             state_->anim.unsaved_clips[name] = false;
         }
@@ -101,7 +100,7 @@ auto clip_service::load_clip(
     namespace fs = std::filesystem;
 
     const fs::path filepath = app_state::clip_dir() / fs::path{filename};
-    asset::voxa_deserializer deserializer;
+    vw::content::voxa_deserializer deserializer;
     const auto result = deserializer.deserialize(filepath);
     if (!result) {
         return {.status = clip_load_status::file_error};
@@ -121,13 +120,13 @@ auto clip_service::load_clip(
         return report;
     }
 
-    auto& registry = world.resource<asset::animation_clip_registry>();
+    auto& registry = world.resource<vw::content::animation_clip_registry>();
     registry.add(clip->get_name(), clip);
 
     state_->anim.selected_clip_name = clip->get_name();
     state_->ui.show_timeline        = true;
     state_->anim.selected_track_name.clear();
-    state_->anim.selected_keyframe_id = asset::invalid_keyframe_id;
+    state_->anim.selected_keyframe_id = vw::content::invalid_keyframe_id;
 
     report.status = clip_load_status::loaded;
     return report;
@@ -137,14 +136,14 @@ auto clip_service::close_clip(
     const std::string& clip_name
 ) const -> void {
     close_clip_params params = {.name = clip_name};
-    auto op = std::make_unique<close_clip_operation>(*engine_, *state_, params);
+    auto op                  = std::make_unique<close_clip_operation>(*engine_, *state_, params);
     op_manager_->execute(std::move(op));
 }
 
 auto clip_service::clip_for_machine(
-    const asset::asset_ref& clip
-) -> std::shared_ptr<asset::animation_clip> {
-    auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const vw::content::asset_ref& clip
+) -> std::shared_ptr<vw::content::animation_clip> {
+    auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     if (auto open = registry.get(clip.stem())) {
         return open;
     }
@@ -155,7 +154,7 @@ auto clip_service::clip_for_machine(
 
     namespace fs = std::filesystem;
 
-    asset::voxa_deserializer deserializer;
+    vw::content::voxa_deserializer deserializer;
     const auto loaded = deserializer.deserialize(fs::path{app_state::asset_root_name} / clip.str());
     if (!loaded) {
         return nullptr;
@@ -252,7 +251,7 @@ auto clip_service::save_transforms() -> void {
 
     for (const auto& [name, ent] : state_->scene.name_to_entity) {
         if (world.has<ecs::transform_component>(ent)) {
-            auto& tc                             = world.get<ecs::transform_component>(ent);
+            auto& tc                            = world.get<ecs::transform_component>(ent);
             state_->anim.saved_transforms[name] = tc;
         }
     }
@@ -265,7 +264,7 @@ auto clip_service::restore_transforms() -> void {
         return;
     }
 
-    auto& world            = engine_->get_world();
+    auto& world = engine_->get_world();
 
     for (const auto& [name, t] : state_->anim.saved_transforms) {
         if (state_->scene.name_to_entity.contains(name)) {
@@ -284,7 +283,7 @@ auto clip_service::reset_all() -> void {
     stop_all_layers();
 
     if (state_->anim.has_saved_transforms) {
-        auto& world            = engine_->get_world();
+        auto& world = engine_->get_world();
         for (const auto& [name, t] : state_->anim.saved_transforms) {
             if (state_->scene.name_to_entity.contains(name)) {
                 const auto ent = state_->scene.name_to_entity[name];

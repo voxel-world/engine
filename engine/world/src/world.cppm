@@ -2,6 +2,8 @@ export module vw.world;
 
 import std;
 
+export import :ecs;
+export import :physics;
 export import :scene;
 export import :spatial;
 export import :spatial.collision_catalog;
@@ -15,9 +17,7 @@ export import :systems;
 export import :tick_events;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
-import vw.physics;
+export import vw.world.content;
 
 // см. docs/README.md
 export namespace vw::ecs {
@@ -281,31 +281,16 @@ public:
     auto add_system(
         tick_stage stage, Args&&... args
     ) -> S& {
-        if (!dormant_units_.empty()) {
-            throw std::logic_error("a system cannot be installed while world units are dormant");
-        }
-        auto owned = std::make_unique<S>(*this, std::forward<Args>(args)...);
-        S& added   = *owned;
+        return add_system_<S>(stage, std::nullopt, std::forward<Args>(args)...);
+    }
 
-        scheduler_.add(
-            system_id_of<S>(),
-            stage,
-            detail::system_slot{
-                .instance = owned.get(),
-                .update   = +[](void* self, float32 dt) { static_cast<S*>(self)->update(dt); },
-                .show     = show_thunk_<S>(),
-                .shutdown = shutdown_thunk_<S>(),
-                .destroy  = +[](void* self) { delete static_cast<S*>(self); },
-                .name     = S::system_name,
-            }
-        );
-        static_cast<void>(owned.release());
-
-        if constexpr (has_observed_components<S>) {
-            observe_(added, typename S::observed_components{});
-        }
-        ++installed_systems_;
-        return added;
+    template <typename S, typename Before, typename... Args>
+        requires world_system<S> && world_system<Before> &&
+        std::constructible_from<S, world&, Args...>
+    auto add_system_before(
+        tick_stage stage, Args&&... args
+    ) -> S& {
+        return add_system_<S>(stage, system_id_of<Before>(), std::forward<Args>(args)...);
     }
 
     template <typename S>
@@ -383,6 +368,47 @@ public:
 
 private:
     friend struct world_edit_storage;
+
+    template <typename S, typename... Args>
+        requires world_system<S> && std::constructible_from<S, world&, Args...>
+    auto add_system_(
+        tick_stage stage, std::optional<uint32> before, Args&&... args
+    ) -> S& {
+        if (!dormant_units_.empty()) {
+            throw std::logic_error("a system cannot be installed while world units are dormant");
+        }
+        if (before) {
+            scheduler_.validate_before(*before, stage);
+        }
+        auto owned = std::make_unique<S>(*this, std::forward<Args>(args)...);
+        S& added   = *owned;
+
+        scheduler_.add(
+            system_id_of<S>(),
+            stage,
+            detail::system_slot{
+                .instance = owned.get(),
+                .update   = +[](void* self, float32 dt) { static_cast<S*>(self)->update(dt); },
+                .show     = show_thunk_<S>(),
+                .shutdown = shutdown_thunk_<S>(),
+                .destroy  = +[](void* self) { delete static_cast<S*>(self); },
+                .name     = S::system_name,
+            },
+            before
+        );
+        static_cast<void>(owned.release());
+
+        if constexpr (has_observed_components<S>) {
+            observe_(added, typename S::observed_components{});
+        }
+        ++installed_systems_;
+        if constexpr (requires { S::supports_dormancy; }) {
+            if constexpr (S::supports_dormancy) {
+                ++dormancy_supported_systems_;
+            }
+        }
+        return added;
+    }
 
     template <typename C>
     auto stage_component_(
@@ -578,13 +604,13 @@ private:
     }
 
     physics::step_clock clock_;
-    float64 elapsed_seconds_ = 0.0;
-    bool ticking_            = false;
-    bool updating_             = false;
-    bool lifecycle_committing_ = false;
-    bool lifecycle_sealed_     = false;
-    uint32 installed_systems_  = 0;
-    uint32 core_systems_       = 0;
+    float64 elapsed_seconds_           = 0.0;
+    bool ticking_                      = false;
+    bool updating_                     = false;
+    bool lifecycle_committing_         = false;
+    bool lifecycle_sealed_             = false;
+    uint32 installed_systems_          = 0;
+    uint32 dormancy_supported_systems_ = 0;
     std::vector<dormant_unit> dormant_units_;
     std::vector<dormant_member> dormant_members_;
     mutable std::vector<dormancy_visit> dormancy_visits_;

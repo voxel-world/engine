@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -102,12 +101,15 @@ auto fitting_panel::render(
     if (chosen_for_ != state_->file.filename) {
         chosen_for_    = state_->file.filename;
         chosen_prefab_ = shown.prefab;
-        chosen_point_  = shown.is_shown() ? std::format("{} : {}", shown.node, shown.socket) : std::string{};
-        points_        = fitting_->sockets_of(chosen_prefab_);
+        chosen_point_ =
+            shown.is_shown() ? std::format("{} : {}", shown.node, shown.socket) : std::string{};
+        points_ = fitting_->sockets_of(chosen_prefab_);
     }
 
     ImGui::TextDisabled("Body to wear it on");
-    if (ImGui::BeginCombo("##fitting_prefab", chosen_prefab_.empty() ? "choose a prefab" : chosen_prefab_.c_str())) {
+    if (ImGui::BeginCombo(
+            "##fitting_prefab", chosen_prefab_.empty() ? "choose a prefab" : chosen_prefab_.c_str()
+        )) {
         for (const std::string& name : list_prefabs()) {
             if (name == state_->file.filename) {
                 continue;
@@ -121,11 +123,13 @@ auto fitting_panel::render(
         ImGui::EndCombo();
     }
 
-    if (ImGui::BeginCombo("##fitting_socket", chosen_point_.empty() ? "choose a socket" : chosen_point_.c_str())) {
+    if (ImGui::BeginCombo(
+            "##fitting_socket", chosen_point_.empty() ? "choose a socket" : chosen_point_.c_str()
+        )) {
         for (const fitting_point& point : points_) {
             const std::string label = std::format("{} : {}", point.node, point.socket);
             if (ImGui::Selectable(label.c_str(), label == chosen_point_)) {
-                chosen_point_ = label;
+                chosen_point_     = label;
                 const auto fitted = fitting_->show(chosen_prefab_, point.node, point.socket);
                 failure_          = fitted ? std::string{} : fitted.error();
             }

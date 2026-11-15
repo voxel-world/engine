@@ -4,6 +4,7 @@ import :terrain.generator;
 import std;
 
 import vw.core;
+import vw.world.content;
 
 export namespace vw::ecs {
 
@@ -11,7 +12,10 @@ enum class column_phase : uint8 { empty, terrain, complete };
 
 class gen_column {
 public:
-    explicit gen_column(int32 cx, int32 cz) : coord_{cx, cz} {}
+    explicit gen_column(
+        int32 cx, int32 cz
+    )
+        : coord_{cx, cz} {}
 
     [[nodiscard]] auto get_coord() const -> vec2i {
         return coord_;
@@ -21,21 +25,29 @@ public:
         return phase_;
     }
 
-    [[nodiscard]] auto has_chunk_data(int32 y) const -> bool {
+    [[nodiscard]] auto has_chunk_data(
+        int32 y
+    ) const -> bool {
         return chunks_.contains(y);
     }
 
-    [[nodiscard]] auto get_chunk_data(int32 y) -> chunk_data* {
+    [[nodiscard]] auto get_chunk_data(
+        int32 y
+    ) -> chunk_data* {
         const auto it = chunks_.find(y);
         return it != chunks_.end() ? &it->second : nullptr;
     }
 
-    [[nodiscard]] auto get_chunk_data(int32 y) const -> const chunk_data* {
+    [[nodiscard]] auto get_chunk_data(
+        int32 y
+    ) const -> const chunk_data* {
         const auto it = chunks_.find(y);
         return it != chunks_.end() ? &it->second : nullptr;
     }
 
-    auto create_chunk(int32 y, chunk_data data) -> chunk_data& {
+    auto create_chunk(
+        int32 y, chunk_data data
+    ) -> chunk_data& {
         auto [it, inserted] = chunks_.emplace(y, std::move(data));
         return it->second;
     }
@@ -46,7 +58,9 @@ public:
         return chunks_;
     }
 
-    auto set_phase(column_phase phase) -> void {
+    auto set_phase(
+        column_phase phase
+    ) -> void {
         phase_ = phase;
     }
 

@@ -3,7 +3,6 @@ export module vw.game:moves.sword;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :combat.strike;
 import :combat.resource;
@@ -11,6 +10,11 @@ import :moves.table;
 import :moves.common;
 
 export namespace vw::game {
+
+struct sword_warning final {
+    ecs::entity blade;
+    bool lit = false;
+};
 
 class sword_moves_system;
 
@@ -50,20 +54,19 @@ struct sword_tuning final {
     float32 whirl_settle_seconds    = 0.06f;
     float32 pommel_lunge_distance   = 25.0f;
     std::array<float32, 3> chain_multipliers{1.0f, 1.0f, 1.5f};
-    float32 overhead_multiplier     = 1.0f;
-    float32 heavy_multiplier        = 2.0f;
-    float32 whirl_multiplier        = 1.3f;
-    float32 pommel_multiplier       = 0.5f;
-    float32 pommel_stun_seconds     = 5.0f;
-    float32 finisher_push           = 250.0f;
-    float32 whirl_push              = 350.0f;
-    float32 recoil_seconds          = 0.36f;
-    float32 whirl_cost              = 30.0f;
-    float32 whirl_cooldown_seconds  = 4.0f;
-    float32 pommel_cost             = 20.0f;
-    float32 pommel_cooldown_seconds = 5.0f;
+    float32 overhead_multiplier          = 1.0f;
+    float32 heavy_multiplier             = 2.0f;
+    float32 whirl_multiplier             = 1.3f;
+    float32 pommel_multiplier            = 0.5f;
+    float32 pommel_stun_seconds          = 5.0f;
+    float32 finisher_push                = 250.0f;
+    float32 whirl_push                   = 350.0f;
+    float32 recoil_seconds               = 0.36f;
+    float32 whirl_cost                   = 30.0f;
+    float32 whirl_cooldown_seconds       = 4.0f;
+    float32 pommel_cost                  = 20.0f;
+    float32 pommel_cooldown_seconds      = 5.0f;
     float32 telegraphed_heavy_multiplier = 1.7f;
-    voxel warning_color             = voxels::amber[5];
 };
 
 struct sword_moves_component final {
@@ -102,7 +105,7 @@ struct sword_moves_component final {
     sword_table moves;
     vec3f attack_facing{0.0f, 0.0f, 0.0f};
     press_buffer heavy_buffered;
-    float32 lunge_seconds       = 0.0f;
+    float32 lunge_seconds = 0.0f;
     press_buffer attack_buffered;
     press_buffer whirl_buffered;
     press_buffer pommel_buffered;
@@ -161,14 +164,8 @@ private:
     auto spin_whirl_(sword_moves_component& state, float32 delta_time) const -> void;
     [[nodiscard]] auto weight_of_(const sword_moves_component& state) const -> strike_weight;
 
-    struct warned_blade {
-        ecs::entity blade;
-        bool lit = false;
-    };
-
     ecs::world* world_;
     sword_tuning tuning_;
-    std::vector<warned_blade> warnings_;
     ecs::tick_event_cursor blow_cursor_;
 };
 

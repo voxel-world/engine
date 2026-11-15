@@ -4,8 +4,9 @@ import :grid.coord_map;
 
 import std;
 import vw.core;
-import vw.ecs;
-import vw.physics;
+import vw.world.content;
+import :ecs;
+import :physics;
 
 export namespace vw::ecs {
 

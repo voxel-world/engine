@@ -8,8 +8,8 @@ import tokenize
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCES = ["engine", "apps", "tests"]
 
-VULKAN_C_ALLOWED = {"engine/gfx/src/render/renderer.cpp", "engine/platform/src/window/window.cpp"}
-SOCKET_API_ALLOWED = "engine/net/src/socket/socket.cpp"
+VULKAN_C_ALLOWED = {"engine/gfx/src/render/renderer.cpp", "engine/gfx/src/window/window.cpp"}
+SOCKET_API_ALLOWED = "engine/core/src/net/socket/socket.cpp"
 SOCKET_HEADER = re.compile(
     r"^\s*#\s*include <(winsock2\.h|ws2tcpip\.h|sys/socket\.h|netinet/in\.h|arpa/inet\.h|poll\.h)>",
     re.M)
@@ -210,6 +210,54 @@ def rel(path):
     return path.relative_to(ROOT).as_posix()
 
 
+def dependency_violations(name: str, raw: str):
+    text = code_only(raw)
+    imports = set(re.findall(
+        r"\bimport\s+([A-Za-z_][\w.]*(?::[\w.]+)?|:[\w.]+)\s*;", text))
+    problems = []
+    shared = any(name.startswith("engine/%s/src/" % library) for library in ("core", "world", "game"))
+    game_client = name.startswith("engine/game/src/client/")
+    if shared and not game_client:
+        for imported in sorted(imports):
+            module = imported.split(":", 1)[0]
+            if module == "vulkan" or \
+                    module == "vw.gfx" or module.startswith("vw.gfx.") or \
+                    module == "vw.game.client" or module.startswith("vw.game.client.") or \
+                    (name.startswith("engine/game/src/") and
+                     re.fullmatch(r":client(?:\.[\w.]+)?", imported)):
+                problems.append("%s: shared code must not import %s" % (name, imported))
+    if name.startswith("engine/core/src/"):
+        for imported in sorted(imports):
+            module = imported.split(":", 1)[0]
+            if module in {"vw.world", "vw.game"} or module.startswith(("vw.world.", "vw.game.")):
+                problems.append("%s: core infrastructure must not import %s" % (name, imported))
+    if name.startswith("engine/world/src/"):
+        for imported in sorted(imports):
+            module = imported.split(":", 1)[0]
+            if module == "vw.game" or module.startswith("vw.game."):
+                problems.append("%s: world must not depend on game, found %s" % (name, imported))
+    content = any(name.startswith("engine/world/src/%s/" % directory)
+                  for directory in ("voxel", "model", "animation", "content")) or re.search(
+        r"\bmodule\s+vw\.world\.content(?::[\w.]+)?\s*;", text)
+    if content:
+        for imported in sorted(imports):
+            module = imported.split(":", 1)[0]
+            if ((module == "vw.world" or module.startswith("vw.world.")) and
+                    module != "vw.world.content") or \
+                    re.fullmatch(r":(?:ecs|components|systems|physics|grid|scene)(?:\.[\w.]+)?", imported):
+                problems.append("%s: world content must not depend on simulation, found %s"
+                                % (name, imported))
+        if "vw::ecs" in text or re.search(r"\b(?:namespace ecs|ecs::)", text):
+            problems.append("%s: world content must not name ECS entities or systems" % name)
+    if name.startswith("engine/world/src/physics/"):
+        for imported in sorted(imports):
+            if imported not in {"std", "vw.core", "vw.world.content"} and not re.fullmatch(
+                    r":physics(?:\.[\w.]+)?", imported):
+                problems.append("%s: physics may import only std, core, world content and physics partitions, found %s"
+                                % (name, imported))
+    return problems
+
+
 def main() -> int:
     problems = []
 
@@ -244,18 +292,7 @@ def main() -> int:
         if path.suffix == ".cppm" and re.search(r"^export import vulkan;", raw, re.M):
             problems.append("%s: re-exports the Vulkan binding" % name)
 
-        if name.startswith("engine/asset/src"):
-            if re.search(r"^\s*(?:export )?import vw\.ecs;", text, re.M):
-                problems.append("%s: vw.asset must not import vw.ecs" % name)
-            if "vw::ecs" in text or re.search(r"\bnamespace ecs\b", text):
-                problems.append("%s: names the ecs namespace inside vw.asset" % name)
-
-        elif re.search(r"^\s*(?:export )?namespace vw::asset\b", text, re.M):
-            problems.append("%s: opens namespace vw::asset outside vw.asset" % name)
-
-        if name.startswith("engine/physics/src") and re.search(
-                r"^\s*(?:export )?import vw\.(?:ecs|world);", text, re.M):
-            problems.append("%s: vw.physics must not import vw.ecs or vw.world" % name)
+        problems.extend(dependency_violations(name, raw))
 
         if path.suffix == ".cppm":
             for line in exported_details(raw):
@@ -274,4 +311,5 @@ def main() -> int:
     return 1 if problems else 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

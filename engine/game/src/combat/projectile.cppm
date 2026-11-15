@@ -3,10 +3,8 @@ export module vw.game:combat.projectile;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.physics;
 import :combat.strike;
 
 export namespace vw::game {
@@ -22,7 +20,7 @@ struct projectile_tuning final {
 };
 
 struct projectile_launch final {
-    asset::model_resource model;
+    ::vw::content::model_resource model;
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 1.0f};
     ecs::entity owner;
@@ -42,7 +40,7 @@ struct projectile_kept final {
 };
 
 struct projectile_broken final {
-    asset::model_snapshot model;
+    ::vw::content::model_snapshot model;
     mat4f placement = math::identity_matrix();
     vec3f velocity{0.0f, 0.0f, 0.0f};
 };
@@ -55,7 +53,7 @@ struct projectile_hit final {
     vec3f point{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 0.0f};
     vec3i cell{0, 0, 0};
-    body_zone zone = body_zone::none;
+    body_zone zone       = body_zone::none;
     float32 multiplier   = 1.0f;
     strike_power power   = strike_power::light;
     float32 root_seconds = 0.0f;

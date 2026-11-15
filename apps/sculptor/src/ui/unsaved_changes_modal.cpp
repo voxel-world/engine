@@ -7,9 +7,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -68,9 +67,15 @@ auto unsaved_changes_modal::proceed_(
     action confirmed
 ) const -> void {
     switch (confirmed) {
-        case action::close_file: file_service_->close(); break;
-        case action::new_file: state_->ui.need_new_file_modal = true; break;
-        case action::open_file: state_->ui.need_open_file_modal = true; break;
+        case action::close_file:
+            file_service_->close();
+            break;
+        case action::new_file:
+            state_->ui.need_new_file_modal = true;
+            break;
+        case action::open_file:
+            state_->ui.need_open_file_modal = true;
+            break;
     }
 }
 

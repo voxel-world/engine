@@ -3,8 +3,8 @@ export module vw.world:systems.variant;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :components;
 
 export namespace vw::ecs {
@@ -32,7 +32,7 @@ struct variant_report {
 };
 
 [[nodiscard]] auto check_candidate(
-    const variant_slot_component& slot, const asset::vox_prefab_data& candidate
+    const variant_slot_component& slot, const ::vw::content::vox_prefab_data& candidate
 ) -> variant_report;
 
 class variant_system {
@@ -45,7 +45,7 @@ public:
 
     auto apply(
         entity ent,
-        asset::model_library& library,
+        ::vw::content::model_library& library,
         std::size_t index,
         model_instance_mode models = model_instance_mode::library_default
     ) -> std::expected<void, variant_error>;

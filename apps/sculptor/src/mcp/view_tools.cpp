@@ -3,8 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -12,7 +11,7 @@ namespace vw::sculptor::mcp {
 
 namespace {
 
-constexpr uint32 default_shot_side = 1024;
+constexpr uint32 default_shot_side  = 1024;
 constexpr uint32 smallest_shot_side = 64;
 constexpr uint32 largest_shot_side  = 2048;
 
@@ -62,11 +61,15 @@ constexpr std::array<std::pair<std::string_view, gfx::projection_kind>, 2> proje
     {"orthographic", gfx::projection_kind::orthographic},
 }};
 
-[[nodiscard]] auto name_of(gfx::projection_kind kind) -> std::string_view {
+[[nodiscard]] auto name_of(
+    gfx::projection_kind kind
+) -> std::string_view {
     return kind == gfx::projection_kind::orthographic ? "orthographic" : "perspective";
 }
 
-[[nodiscard]] auto describe_camera(const editor_bindings& bindings) -> json::object {
+[[nodiscard]] auto describe_camera(
+    const editor_bindings& bindings
+) -> json::object {
     const auto& camera     = bindings.engine->get_camera();
     const view_report seen = bindings.views->report();
 
@@ -83,8 +86,9 @@ constexpr std::array<std::pair<std::string_view, gfx::projection_kind>, 2> proje
     return described;
 }
 
-[[nodiscard]] auto set_view(const editor_bindings& bindings, const json::value& arguments)
-    -> tool_outcome {
+[[nodiscard]] auto set_view(
+    const editor_bindings& bindings, const json::value& arguments
+) -> tool_outcome {
     argument_reader in{arguments};
     in.allow({"node", "from", "yaw_degrees", "pitch_degrees", "distance", "projection", "height"});
 
@@ -112,13 +116,12 @@ constexpr std::array<std::pair<std::string_view, gfx::projection_kind>, 2> proje
         return tool_failure(in.error());
     }
 
-    const auto named_side = std::ranges::find(side_names, side, [](const auto& entry) {
-        return entry.first;
-    });
+    const auto named_side =
+        std::ranges::find(side_names, side, [](const auto& entry) { return entry.first; });
     if (named_side == side_names.end()) {
-        return tool_failure(std::format(
-            "arguments.from: expected iso, +x, -x, +y, -y, +z or -z, found '{}'", side
-        ));
+        return tool_failure(
+            std::format("arguments.from: expected iso, +x, -x, +y, -y, +z or -z, found '{}'", side)
+        );
     }
 
     view_request request{
@@ -136,10 +139,12 @@ constexpr std::array<std::pair<std::string_view, gfx::projection_kind>, 2> proje
             return entry.first;
         });
         if (named == projection_names.end()) {
-            return tool_failure(std::format(
-                "arguments.projection: expected perspective or orthographic, found '{}'",
-                *projection
-            ));
+            return tool_failure(
+                std::format(
+                    "arguments.projection: expected perspective or orthographic, found '{}'",
+                    *projection
+                )
+            );
         }
         request.projection = named->second;
     }
@@ -197,7 +202,9 @@ constexpr std::string_view fitting_hide_schema = R"({
     "additionalProperties": false
 })";
 
-[[nodiscard]] auto describe_fitting(const editor_bindings& bindings) -> json::value {
+[[nodiscard]] auto describe_fitting(
+    const editor_bindings& bindings
+) -> json::value {
     const fitting_state& shown = bindings.state->fitting;
     if (!shown.is_shown()) {
         return json::value{};
@@ -226,21 +233,27 @@ struct shot_progress {
     bool requested       = false;
 };
 
-[[nodiscard]] auto take_screenshot(const editor_bindings& bindings, const json::value& arguments)
-    -> tool_outcome {
+[[nodiscard]] auto take_screenshot(
+    const editor_bindings& bindings, const json::value& arguments
+) -> tool_outcome {
     argument_reader in{arguments};
     in.allow({"max_size", "overlays", "interface"});
 
-    const auto side      = in.optional_index("max_size").value_or(default_shot_side);
-    const bool overlays  = in.flag_or("overlays", false);
-    const bool panels    = in.flag_or("interface", false);
+    const auto side     = in.optional_index("max_size").value_or(default_shot_side);
+    const bool overlays = in.flag_or("overlays", false);
+    const bool panels   = in.flag_or("interface", false);
     if (in.failed()) {
         return tool_failure(in.error());
     }
     if (side < smallest_shot_side || side > largest_shot_side) {
-        return tool_failure(std::format(
-            "arguments.max_size: must be {}..{}, got {}", smallest_shot_side, largest_shot_side, side
-        ));
+        return tool_failure(
+            std::format(
+                "arguments.max_size: must be {}..{}, got {}",
+                smallest_shot_side,
+                largest_shot_side,
+                side
+            )
+        );
     }
     if (!bindings.engine->get_renderer().has_drawable_surface()) {
         return tool_failure(std::string{minimised_reason});
@@ -250,8 +263,8 @@ struct shot_progress {
     auto progress           = std::make_shared<shot_progress>();
 
     tool_outcome waiting;
-    waiting.later = [bindings, progress, longest_side, overlays,
-                     panels]() -> std::optional<tool_outcome> {
+    waiting.later =
+        [bindings, progress, longest_side, overlays, panels]() -> std::optional<tool_outcome> {
         auto& renderer = bindings.engine->get_renderer();
         if (!renderer.has_drawable_surface()) {
             return tool_failure(std::string{minimised_reason});
@@ -270,7 +283,9 @@ struct shot_progress {
                 .with_interface = panels, .with_overlays = overlays
             };
             if (!renderer.request_capture(request)) {
-                return tool_failure("this display cannot be captured: its surface format is not supported");
+                return tool_failure(
+                    "this display cannot be captured: its surface format is not supported"
+                );
             }
             progress->requested = true;
             return std::nullopt;
@@ -301,7 +316,7 @@ struct shot_progress {
         }
 
         tool_outcome shot = tool_success(described);
-        shot.image = tool_image{.media_type = "image/png", .bytes = std::move(*encoded)};
+        shot.image        = tool_image{.media_type = "image/png", .bytes = std::move(*encoded)};
         return shot;
     };
     return waiting;
@@ -309,35 +324,35 @@ struct shot_progress {
 
 }  // namespace
 
-auto append_view_tools(std::vector<tool>& tools, const editor_bindings& bindings) -> void {
-    tools.push_back(tool{
-        .name = "view_set",
-        .description =
-            "Point the editor's camera at a node or at the whole prefab, from a named side or "
-            "by yaw and pitch, framed so that the target fills the view, in perspective or "
-            "orthographic projection. y is up and a character faces +z. Seen from '-z' x grows "
-            "to the right, as in the layer text of volume_get; seen from '+z', the front, the "
-            "picture is mirrored and x = 0 is on the right. The camera is shared with the user "
-            "and keeps the projection until it is set again. Use it before view_screenshot.",
-        .input_schema = set_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+auto append_view_tools(
+    std::vector<tool>& tools, const editor_bindings& bindings
+) -> void {
+    tools.push_back(
+        tool{
+            .name = "view_set",
+            .description =
+                "Point the editor's camera at a node or at the whole prefab, from a named side or "
+                "by yaw and pitch, framed so that the target fills the view, in perspective or "
+                "orthographic projection. y is up and a character faces +z. Seen from '-z' x grows "
+                "to the right, as in the layer text of volume_get; seen from '+z', the front, the "
+                "picture is mirrored and x = 0 is on the right. The camera is shared with the user "
+                "and keeps the projection until it is set again. Use it before view_screenshot.",
+            .input_schema = set_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 return set_view(bindings, arguments);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "view_hide",
-        .description =
-            "Hide nodes in the viewport, to look at what they cover. It changes what is drawn, "
-            "not the prefab: nothing is saved and there is nothing to undo. The user sees it "
-            "too, so show everything again with an empty list when done.",
-        .input_schema = hide_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "view_hide",
+            .description =
+                "Hide nodes in the viewport, to look at what they cover. It changes what is drawn, "
+                "not the prefab: nothing is saved and there is nothing to undo. The user sees it "
+                "too, so show everything again with an empty list when done.",
+            .input_schema = hide_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"nodes"});
                 const std::vector<std::string> nodes = in.text_list("nodes");
@@ -355,21 +370,20 @@ auto append_view_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     listed.emplace_back(name);
                 }
                 return tool_success(json::object{{"hidden", std::move(listed)}});
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "socket_preview",
-        .description =
-            "Show another prefab in a socket of a node, the way the game attaches it: a sword "
-            "in a hand, a hat on a head. It is a preview for looking and for placing the "
-            "socket, not part of the prefab: nothing is saved and there is nothing to undo. "
-            "The preview follows the socket when node_set_components moves it.",
-        .input_schema = preview_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "socket_preview",
+            .description =
+                "Show another prefab in a socket of a node, the way the game attaches it: a sword "
+                "in a hand, a hat on a head. It is a preview for looking and for placing the "
+                "socket, not part of the prefab: nothing is saved and there is nothing to undo. "
+                "The preview follows the socket when node_set_components moves it.",
+            .input_schema = preview_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"node", "socket", "prefab"});
                 const std::string node   = in.text("node");
@@ -379,29 +393,29 @@ auto append_view_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(in.error());
                 }
 
-                const auto done = prefab ? bindings.previews->show(node, socket, *prefab)
-                                         : bindings.previews->hide(node, socket);
+                const auto done = prefab ?
+                    bindings.previews->show(node, socket, *prefab) :
+                    bindings.previews->hide(node, socket);
                 if (!done) {
                     return tool_failure(done.error());
                 }
                 return tool_success(describe_node(bindings, node));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "fitting_show",
-        .description =
-            "Stand a body around the open prefab so that the open thing sits in one of the "
-            "body's sockets, the way the game wears it: open a helmet, then show p_humanoid "
-            "with node 'head' and socket 'head'. The open prefab stays the document: tools, "
-            "undo and saving work on it as usual, and the body is only there to look at. It "
-            "cannot be selected or edited and is never saved. The editor remembers the choice "
-            "and shows the same body the next time this prefab is opened.",
-        .input_schema = fitting_show_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "fitting_show",
+            .description =
+                "Stand a body around the open prefab so that the open thing sits in one of the "
+                "body's sockets, the way the game wears it: open a helmet, then show p_humanoid "
+                "with node 'head' and socket 'head'. The open prefab stays the document: tools, "
+                "undo and saving work on it as usual, and the body is only there to look at. It "
+                "cannot be selected or edited and is never saved. The editor remembers the choice "
+                "and shows the same body the next time this prefab is opened.",
+            .input_schema = fitting_show_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"prefab", "node", "socket", "hidden", "visible"});
                 const std::string prefab = in.text("prefab");
@@ -424,18 +438,17 @@ auto append_view_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 }
                 bindings.fitting->set_visible(visible);
                 return tool_success(json::object{{"fitting", describe_fitting(bindings)}});
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "fitting_hide",
-        .description =
-            "Take away the body shown by fitting_show and forget it for this prefab.",
-        .input_schema = fitting_hide_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "fitting_hide",
+            .description =
+                "Take away the body shown by fitting_show and forget it for this prefab.",
+            .input_schema = fitting_hide_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow(std::initializer_list<std::string_view>{});
                 if (in.failed()) {
@@ -443,21 +456,23 @@ auto append_view_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 }
                 bindings.fitting->hide();
                 return tool_success(json::object{{"fitting", json::value{}}});
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "view_screenshot",
-        .description =
-            "Take a picture of the editor's viewport as it is drawn now, without the panels "
-            "unless asked for. Waits for the meshes of the last edits. Needs the window "
-            "visible: a minimised editor draws nothing.",
-        .input_schema = screenshot_schema,
-        .run          = [bindings](const json::value& arguments) -> tool_outcome {
-            return take_screenshot(bindings, arguments);
-        },
-    });
+    tools.push_back(
+        tool{
+            .name = "view_screenshot",
+            .description =
+                "Take a picture of the editor's viewport as it is drawn now, without the panels "
+                "unless asked for. Waits for the meshes of the last edits. Needs the window "
+                "visible: a minimised editor draws nothing.",
+            .input_schema = screenshot_schema,
+            .run          = [bindings](const json::value& arguments) -> tool_outcome {
+                return take_screenshot(bindings, arguments);
+            },
+        }
+    );
 }
 
 }  // namespace vw::sculptor::mcp

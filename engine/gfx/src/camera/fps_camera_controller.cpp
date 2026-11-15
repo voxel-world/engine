@@ -2,10 +2,8 @@ module vw.gfx;
 
 import std;
 import vw.core;
-import vw.input;
-import vw.ecs;
+import vw.gfx.window;
 import vw.world;
-import vw.platform;
 
 namespace vw::gfx {
 

@@ -2,7 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -10,16 +9,20 @@ namespace vw::game {
 auto apply_inventory_choice(
     ecs::world& w, ecs::entity fighter, ecs::entity chest, const inventory_choice& chosen
 ) -> outfit_system::outcome {
-    using place = inventory_cell::place;
-    auto& outfit = w.system<outfit_system>();
-    auto& chests = w.system<chest_system>();
+    using place                = inventory_cell::place;
+    auto& outfit               = w.system<outfit_system>();
+    auto& chests               = w.system<chest_system>();
     const inventory_cell& from = chosen.from;
     const inventory_cell& to   = chosen.to;
-    const auto slot_of         = [](const inventory_cell& cell) { return static_cast<item_slot>(cell.index); };
+    const auto slot_of         = [](const inventory_cell& cell) {
+        return static_cast<item_slot>(cell.index);
+    };
 
     switch (chosen.what) {
-        case inventory_choice::kind::wear: return outfit.wear(fighter, chosen.bag_index);
-        case inventory_choice::kind::take_off: return outfit.take_off(fighter, chosen.slot);
+        case inventory_choice::kind::wear:
+            return outfit.wear(fighter, chosen.bag_index);
+        case inventory_choice::kind::take_off:
+            return outfit.take_off(fighter, chosen.slot);
         case inventory_choice::kind::take:
             if (chests.take(fighter, chest, chosen.from.index) == 0) {
                 return std::unexpected{wear_refusal::no_room};
@@ -50,17 +53,20 @@ auto apply_inventory_choice(
             }
             return {};
         }
-        case inventory_choice::kind::move: break;
+        case inventory_choice::kind::move:
+            break;
         case inventory_choice::kind::none:
-        case inventory_choice::kind::toggle_stats: return {};
+        case inventory_choice::kind::toggle_stats:
+            return {};
     }
 
     if (from.where == place::bag && to.where == place::bag) {
         static_cast<void>(outfit.shift(fighter, from.index, to.index));
     } else if (from.where == place::bag && to.where == place::worn) {
         const auto* bag   = w.try_get<inventory_component>(fighter);
-        const auto& there = bag != nullptr && from.index < bag->get_bag().size() ? bag->get_bag()[from.index]
-                                                                                : std::optional<item>{};
+        const auto& there = bag != nullptr && from.index < bag->get_bag().size() ?
+            bag->get_bag()[from.index] :
+            std::optional<item>{};
         if (!there || w.resource<item_catalog>().kind(there->kind).wear.slot != slot_of(to)) {
             return std::unexpected{wear_refusal::not_worn};
         }

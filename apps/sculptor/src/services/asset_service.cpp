@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -126,8 +125,8 @@ auto asset_service::remove_prefab_(
         return refuse(std::format("the prefab '{}' is open; close it first", filename));
     }
 
-    const std::string as_candidate = std::format("{}/{}", asset::dirs::prefabs, filename);
-    const std::string its_volumes  = std::format("{}/{}/", asset::dirs::models, stem);
+    const std::string as_candidate = std::format("{}/{}", vw::content::dirs::prefabs, filename);
+    const std::string its_volumes  = std::format("{}/{}/", vw::content::dirs::models, stem);
 
     std::vector<std::string> users =
         files_naming(app_state::prefab_dir(), prefab_extension, as_candidate, file);
@@ -183,11 +182,11 @@ auto asset_service::remove_clip_(
             std::format("there is no clip '{}'; assets_list names the clips there are", filename)
         );
     }
-    if (engine_->get_world().resource<asset::animation_clip_registry>().has(stem)) {
+    if (engine_->get_world().resource<vw::content::animation_clip_registry>().has(stem)) {
         return refuse(std::format("the clip '{}' is open; close it with clip_close first", stem));
     }
 
-    const std::string as_state_clip = std::format("{}/{}", asset::dirs::animations, filename);
+    const std::string as_state_clip = std::format("{}/{}", vw::content::dirs::animations, filename);
     const auto users =
         files_naming(app_state::fsm_dir(), machine_extension, as_state_clip, fs::path{});
     if (!users.empty()) {
@@ -226,13 +225,13 @@ auto asset_service::remove_machine_(
         );
     }
 
-    const std::string as_layer = std::format("{}/{}", asset::dirs::fsm, filename);
+    const std::string as_layer = std::format("{}/{}", vw::content::dirs::fsm, filename);
 
     const auto root = state_->scene.name_to_entity.find(state_->scene.root_name);
     if (root != state_->scene.name_to_entity.end()) {
         auto& world = engine_->get_world();
         if (world.has<ecs::animation_machines_component>(root->second)) {
-            for (const asset::asset_ref& attached :
+            for (const vw::content::asset_ref& attached :
                  world.get<ecs::animation_machines_component>(root->second).sources) {
                 if (attached.str() == as_layer) {
                     return refuse(

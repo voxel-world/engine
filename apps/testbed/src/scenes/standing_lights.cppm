@@ -4,7 +4,7 @@ import std;
 
 import vw.core;
 import vw.gfx;
-import vw.ecs;
+import vw.world;
 import :app;
 import :args;
 import :camera;

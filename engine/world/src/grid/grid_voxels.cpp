@@ -2,8 +2,8 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.physics;
+import vw.world.content;
+import :physics;
 
 namespace vw::ecs {
 
@@ -29,9 +29,9 @@ auto grid_voxels::filled_(
     const chunk& held, const vec3i& local
 ) const -> bool {
     switch (held.get_fill()) {
-        case asset::model_fill::air:
+        case ::vw::content::model_fill::air:
             return false;
-        case asset::model_fill::solid:
+        case ::vw::content::model_fill::solid:
             return true;
         default:
             return !held.get_model().read().get_voxel(local).is_empty();
@@ -79,7 +79,7 @@ auto grid_voxels::terrain_probe_(
     const vec3i& cell
 ) const -> physics::cell_probe {
     constexpr int32 mask      = chunk::size - 1;
-    constexpr int32 page      = asset::voxel_page_size;
+    constexpr int32 page      = ::vw::content::voxel_page_size;
     constexpr int32 page_mask = page - 1;
     constexpr int32 to_page   = std::countr_zero(static_cast<uint32>(page));
     const chunk* held         = chunk_of_(cell);
@@ -88,9 +88,9 @@ auto grid_voxels::terrain_probe_(
     }
     const vec3i local{cell.x & mask, cell.y & mask, cell.z & mask};
     switch (held->get_fill()) {
-        case asset::model_fill::air:
+        case ::vw::content::model_fill::air:
             return {.open_side = chunk::size};
-        case asset::model_fill::solid:
+        case ::vw::content::model_fill::solid:
             return {.solid = true};
         default:
             break;
@@ -98,9 +98,9 @@ auto grid_voxels::terrain_probe_(
     const vec3i at_page{local.x >> to_page, local.y >> to_page, local.z >> to_page};
     const auto voxels = held->get_model().read();
     switch (voxels.get_page_mode(at_page.x, at_page.y, at_page.z)) {
-        case asset::page_mode::empty:
+        case ::vw::content::page_mode::empty:
             return {.open_side = page};
-        case asset::page_mode::uniform:
+        case ::vw::content::page_mode::uniform:
             return voxels.get_page_fill(at_page.x, at_page.y, at_page.z).is_empty() ?
                 physics::cell_probe{.open_side = page} :
                 physics::cell_probe{.solid = true};
@@ -118,26 +118,26 @@ auto grid_voxels::cube_at(
     const vec3i& cell
 ) const -> physics::cell_cube {
     constexpr int32 mask      = chunk::size - 1;
-    constexpr int32 page      = asset::voxel_page_size;
+    constexpr int32 page      = ::vw::content::voxel_page_size;
     constexpr int32 page_mask = page - 1;
     constexpr int32 to_page   = std::countr_zero(static_cast<uint32>(page));
     if (!column_loaded_(cell)) {
         return {};
     }
     const chunk* held = chunk_of_(cell);
-    if (held == nullptr || held->get_fill() == asset::model_fill::air) {
+    if (held == nullptr || held->get_fill() == ::vw::content::model_fill::air) {
         return {.kind = physics::cell_kind::open, .side = chunk::size};
     }
-    if (held->get_fill() == asset::model_fill::solid) {
+    if (held->get_fill() == ::vw::content::model_fill::solid) {
         return {.kind = physics::cell_kind::solid};
     }
     const auto voxels = held->get_model().read();
     const vec3i local{cell.x & mask, cell.y & mask, cell.z & mask};
     const vec3i at_page{local.x >> to_page, local.y >> to_page, local.z >> to_page};
     switch (voxels.get_page_mode(at_page.x, at_page.y, at_page.z)) {
-        case asset::page_mode::empty:
+        case ::vw::content::page_mode::empty:
             return {.kind = physics::cell_kind::open, .side = page};
-        case asset::page_mode::uniform:
+        case ::vw::content::page_mode::uniform:
             return voxels.get_page_fill(at_page.x, at_page.y, at_page.z).is_empty() ?
                 physics::cell_cube{.kind = physics::cell_kind::open, .side = page} :
                 physics::cell_cube{.kind = physics::cell_kind::solid};
@@ -156,7 +156,7 @@ auto grid_voxels::read(
 ) const -> bool {
     constexpr int32 shift     = std::countr_zero(static_cast<uint32>(chunk::size));
     constexpr int32 mask      = chunk::size - 1;
-    constexpr int32 page      = asset::voxel_page_size;
+    constexpr int32 page      = ::vw::content::voxel_page_size;
     constexpr int32 page_mask = page - 1;
     constexpr int32 to_page   = std::countr_zero(static_cast<uint32>(page));
     for (int32 cx = region.low.x >> shift; cx <= region.high.x >> shift; ++cx) {
@@ -203,10 +203,10 @@ auto grid_voxels::read(
             split(region.low.x, region.high.x, chunk::size, [&](int32 x0, int32 x1) {
                 const auto current = context_.read({x0 >> shift, y0 >> shift, z0 >> shift});
                 const chunk* held  = current.held;
-                if (held == nullptr || held->get_fill() == asset::model_fill::air) {
+                if (held == nullptr || held->get_fill() == ::vw::content::model_fill::air) {
                     return;
                 }
-                if (held->get_fill() == asset::model_fill::solid) {
+                if (held->get_fill() == ::vw::content::model_fill::solid) {
                     fill_rows(x0, x1, y0, y1, z0, z1);
                     return;
                 }
@@ -219,19 +219,19 @@ auto grid_voxels::read(
                                 (py0 & mask) >> to_page,
                                 (pz0 & mask) >> to_page
                             };
-                            const asset::page_mode mode =
+                            const ::vw::content::page_mode mode =
                                 voxels.get_page_mode(at_page.x, at_page.y, at_page.z);
-                            if (mode == asset::page_mode::empty) {
+                            if (mode == ::vw::content::page_mode::empty) {
                                 return;
                             }
-                            if (mode == asset::page_mode::uniform) {
+                            if (mode == ::vw::content::page_mode::uniform) {
                                 if (!voxels.get_page_fill(at_page.x, at_page.y, at_page.z)
                                          .is_empty()) {
                                     fill_rows(px0, px1, py0, py1, pz0, pz1);
                                 }
                                 return;
                             }
-                            const asset::page_view view =
+                            const ::vw::content::page_view view =
                                 voxels.get_page(at_page.x, at_page.y, at_page.z);
                             const int32 page_x0 = px0 & -page;
                             for (int32 y = py0; y <= py1; ++y) {

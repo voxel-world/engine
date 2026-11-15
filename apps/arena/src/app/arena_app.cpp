@@ -3,13 +3,11 @@ module vw.arena;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.asset;
-import vw.ecs;
+import vw.gfx.window;
+import vw.world.content;
 import vw.world;
-import vw.physics;
 import vw.game;
-import vw.platform;
+import vw.game.client;
 import vw.gfx;
 
 namespace vw::arena {
@@ -21,11 +19,11 @@ constexpr uint64 arena_seed          = 0x5EED0A2E4AULL;
 
 auto player_shadow() -> ecs::blob_shadow_component {
     return ecs::blob_shadow_component{
-        .radius = 10.0F,
-        .fall = 48.0F,
+        .radius   = 10.0F,
+        .fall     = 48.0F,
         .strength = 0.6F,
-        .anchor = {0.0F, -0.5F, 0.0F},
-        .height = 28.0F,
+        .anchor   = {0.0F, -0.5F, 0.0F},
+        .height   = 28.0F,
     };
 }
 
@@ -36,7 +34,9 @@ arena_app::arena_app(
 )
     : app{eng}
     , model_library_(
-          eng.get_world().resource<asset::model_registry>(), eng.get_voxel_registry(), "assets"
+          eng.get_world().resource<vw::content::model_registry>(),
+          eng.get_voxel_registry(),
+          "assets"
       )
     , assets_(parser_, model_library_) {
     if (auto layers = ecs::layer_table::load("assets/data/layers.json")) {
@@ -51,8 +51,8 @@ arena_app::arena_app(
 
     auto items = load_assets();
 
-    auto& world = get_engine().get_world();
-    auto effects = game::vfx_catalog::load("assets/data/vfx.json", world.voxel_types());
+    auto& world  = get_engine().get_world();
+    auto effects = client::vfx_catalog::load("assets/data/vfx.json", world.voxel_types());
     if (!effects) {
         log::warn("the effect catalog is refused: {}", effects.error());
     }
@@ -64,13 +64,19 @@ arena_app::arena_app(
     if (!character) {
         log::warn("the character rules are refused: {}", character.error());
     }
-    auto loot = game::loot_catalog::load("assets/data/loot.json", items, classes ? *classes : game::class_catalog{});
+    auto loot = game::loot_catalog::load(
+        "assets/data/loot.json", items, classes ? *classes : game::class_catalog{}
+    );
     if (!loot) {
         log::warn("the loot rules are refused: {}", loot.error());
     }
-    game::install_systems(
-        world, assets_, std::move(items), effects ? std::move(*effects) : game::vfx_catalog{},
-        loot ? std::move(*loot) : game::loot_catalog{}, classes ? std::move(*classes) : game::class_catalog{},
+    client::install_systems(
+        world,
+        assets_,
+        std::move(items),
+        effects ? std::move(*effects) : client::vfx_catalog{},
+        loot ? std::move(*loot) : game::loot_catalog{},
+        classes ? std::move(*classes) : game::class_catalog{},
         character.value_or(game::character_rules{})
     );
     world.system<game::dice_system>().set_seed(arena_seed);
@@ -80,25 +86,49 @@ arena_app::arena_app(
     forward_input_();
     set_mouse_captured_(true);
     screen_hooks_ = {
-        .quit            = [this] { get_engine().shutdown(); },
-        .switch_language = [this] {
-            ui_in_russian_ = !ui_in_russian_;
-            load_words_();
-            ui_keys_ = game::label_hud_keys(
-                get_engine().get_world().system<game::control_system>().mapper().bindings(), ui_words_
-            );
-        },
+        .quit = [this] { get_engine().shutdown(); },
+        .switch_language =
+            [this] {
+                ui_in_russian_ = !ui_in_russian_;
+                load_words_();
+                ui_keys_ = client::label_hud_keys(
+                    get_engine()
+                        .get_world()
+                        .system<client::local_control_system>()
+                        .mapper()
+                        .bindings(),
+                    ui_words_
+                );
+            },
     };
-    open_screen_(std::make_unique<game::class_choice_screen>());
+    open_screen_(std::make_unique<client::class_choice_screen>());
     debug_keys_ = {
-        {plat::keyboard::keys::F1, "F1", "cursor", [this] { set_mouse_captured_(!mouse_captured_); }, {}},
-        {plat::keyboard::keys::F2, "F2", "boxes and paths", [this] { show_colliders_ = !show_colliders_; },
+        {plat::keyboard::keys::F1,
+         "F1",
+         "cursor",
+         [this] { set_mouse_captured_(!mouse_captured_); },
+         {}},
+        {plat::keyboard::keys::F2,
+         "F2",
+         "boxes and paths",
+         [this] { show_colliders_ = !show_colliders_; },
          [this] { return show_colliders_; }},
-        {plat::keyboard::keys::F5, "F5", "throw a thing ahead, every third the debug loot",
-         [this] { throw_debug_thing_(); }, {}},
-        {plat::keyboard::keys::F6, "F6", "everyone to posts, a fresh chest", [this] { reset_ground_(); }, {}},
+        {plat::keyboard::keys::F5,
+         "F5",
+         "throw a thing ahead, every third the debug loot",
+         [this] { throw_debug_thing_(); },
+         {}},
+        {plat::keyboard::keys::F6,
+         "F6",
+         "everyone to posts, a fresh chest",
+         [this] { reset_ground_(); },
+         {}},
         {plat::keyboard::keys::F7, "F7", "revive all", [this] { revive_everyone_(); }, {}},
-        {plat::keyboard::keys::F9, "F9", "brains", [this] { toggle_brains_(); }, [this] { return skeletons_think_; }},
+        {plat::keyboard::keys::F9,
+         "F9",
+         "brains",
+         [this] { toggle_brains_(); },
+         [this] { return skeletons_think_; }},
     };
 
     const auto result = setup_world_grid(get_engine());
@@ -108,8 +138,9 @@ arena_app::arena_app(
     const vec2f post = ground_->player_post();
 
     session_.emplace(
-        world, world.system<game::fighter_system>().spawn_at({}, post),
-        game::third_person_camera_params{
+        world,
+        world.system<game::fighter_system>().spawn_at({}, post),
+        client::third_person_camera_params{
             .arm_length            = 80.0f,
             .arm_length_min        = 10.0f,
             .arm_length_max        = 200.0f,
@@ -126,12 +157,12 @@ arena_app::arena_app(
     register_debug_panels(get_engine(), session_->body(), session_->camera(), day_night_);
 
     const float32 draw_reach = static_cast<float32>(ecs::default_view_distance) *
-                               static_cast<float32>(ecs::chunk::size) *
-                               static_cast<float32>(generator_params_.world_units_per_voxel);
+        static_cast<float32>(ecs::chunk::size) *
+        static_cast<float32>(generator_params_.world_units_per_voxel);
 
     auto& fog         = get_engine().get_renderer().get_fog_settings();
-    fog.near_distance = ecs::fog_near_share * draw_reach;
-    fog.far_distance  = ecs::fog_far_share * draw_reach;
+    fog.near_distance = gfx::fog_near_share * draw_reach;
+    fog.far_distance  = gfx::fog_far_share * draw_reach;
 }
 
 auto arena_app::model_memory_scene_ready() const -> bool {
@@ -145,19 +176,19 @@ auto arena_app::model_memory_scene_started() const -> bool {
 auto arena_app::load_input_bindings_() -> void {
     constexpr log::log_category lc{"arena"};
 
-    auto& mapper  = get_engine().get_world().system<game::control_system>().mapper();
-    auto bindings = game::load_input_bindings("assets/data/input_bindings.json");
+    auto& mapper  = get_engine().get_world().system<client::local_control_system>().mapper();
+    auto bindings = client::load_input_bindings("assets/data/input_bindings.json");
     if (bindings) {
         mapper.set_bindings(std::move(*bindings));
     } else {
         log::warn(lc, "input layout not loaded, built-in keys are used: {}", bindings.error());
     }
-    ui_keys_ = game::label_hud_keys(mapper.bindings(), ui_words_);
+    ui_keys_ = client::label_hud_keys(mapper.bindings(), ui_words_);
 }
 
 auto arena_app::forward_input_() -> void {
     auto& window = get_engine().get_window();
-    auto& mapper = get_engine().get_world().system<game::control_system>().mapper();
+    auto& mapper = get_engine().get_world().system<client::local_control_system>().mapper();
 
     window.sub<plat::key_press_event>([this, &mapper](const plat::key_press_event& event) -> bool {
         handle_key_press(event.key);
@@ -166,45 +197,55 @@ auto arena_app::forward_input_() -> void {
         }
         return true;
     });
-    window.sub<plat::key_release_event>([this, &mapper](const plat::key_release_event& event) -> bool {
-        mapper.key(event.key, false);
-        return false;
-    });
-    window.sub<plat::mouse_move_event>([this, &mapper](const plat::mouse_move_event& event) -> bool {
-        ui_pointer_       = {static_cast<float32>(event.x), static_cast<float32>(event.y)};
-        ui_pointer_moved_ = true;
-        if (mouse_captured_) {
-            mapper.cursor_at(event.x, event.y);
+    window.sub<plat::key_release_event>(
+        [this, &mapper](const plat::key_release_event& event) -> bool {
+            mapper.key(event.key, false);
+            return false;
         }
-        return false;
-    });
-    window.sub<plat::mouse_press_event>([this, &mapper](const plat::mouse_press_event& event) -> bool {
-        if (event.button == plat::mouse::buttons::LEFT) {
-            ui_pointer_held_ = true;
+    );
+    window.sub<plat::mouse_move_event>(
+        [this, &mapper](const plat::mouse_move_event& event) -> bool {
+            ui_pointer_       = {static_cast<float32>(event.x), static_cast<float32>(event.y)};
+            ui_pointer_moved_ = true;
+            if (mouse_captured_) {
+                mapper.cursor_at(event.x, event.y);
+            }
+            return false;
         }
-        if (event.button == plat::mouse::buttons::RIGHT && screens_.is_open()) {
-            ui_alt_click_ = true;
+    );
+    window.sub<plat::mouse_press_event>(
+        [this, &mapper](const plat::mouse_press_event& event) -> bool {
+            if (event.button == plat::mouse::buttons::LEFT) {
+                ui_pointer_held_ = true;
+            }
+            if (event.button == plat::mouse::buttons::RIGHT && screens_.is_open()) {
+                ui_alt_click_ = true;
+            }
+            if (mouse_captured_) {
+                mapper.button(event.button, true);
+            }
+            return false;
         }
-        if (mouse_captured_) {
-            mapper.button(event.button, true);
+    );
+    window.sub<plat::mouse_release_event>(
+        [this, &mapper](const plat::mouse_release_event& event) -> bool {
+            if (event.button == plat::mouse::buttons::LEFT) {
+                ui_pointer_held_ = false;
+            }
+            mapper.button(event.button, false);
+            return false;
         }
-        return false;
-    });
-    window.sub<plat::mouse_release_event>([this, &mapper](const plat::mouse_release_event& event) -> bool {
-        if (event.button == plat::mouse::buttons::LEFT) {
-            ui_pointer_held_ = false;
+    );
+    window.sub<plat::mouse_scroll_event>(
+        [this, &mapper](const plat::mouse_scroll_event& event) -> bool {
+            if (screens_.is_open()) {
+                ui_wheel_ += static_cast<float32>(event.offset_y);
+            } else {
+                mapper.scroll(static_cast<float32>(event.offset_y));
+            }
+            return false;
         }
-        mapper.button(event.button, false);
-        return false;
-    });
-    window.sub<plat::mouse_scroll_event>([this, &mapper](const plat::mouse_scroll_event& event) -> bool {
-        if (screens_.is_open()) {
-            ui_wheel_ += static_cast<float32>(event.offset_y);
-        } else {
-            mapper.scroll(static_cast<float32>(event.offset_y));
-        }
-        return false;
-    });
+    );
     window.sub<plat::window_focus_event>([&mapper](const plat::window_focus_event& event) -> bool {
         if (!event.focused) {
             mapper.release_all();
@@ -226,7 +267,7 @@ auto arena_app::set_mouse_captured_(
     window.set_cursor_mode(captured ? plat::cursor_modes::DISABLED : plat::cursor_modes::NORMAL);
     window.set_input_mode(plat::input_modes::RAW_MOUSE_MOTION, captured);
 
-    get_engine().get_world().system<game::control_system>().mapper().drop_cursor();
+    get_engine().get_world().system<client::local_control_system>().mapper().drop_cursor();
 }
 
 auto arena_app::staff_ground_() -> void {
@@ -247,18 +288,21 @@ auto arena_app::staff_ground_() -> void {
 
     const vec2f post    = posts[skeletons_.size()];
     const bool archer   = ground_->is_archer_post(skeletons_.size());
-    const auto skeleton =
-        fighters.spawn_at(archer ? game::skeleton_archer_recipe : game::skeleton_recipe, post, 1.0f);
+    const auto skeleton = fighters.spawn_at(
+        archer ? game::skeleton_archer_recipe : game::skeleton_recipe, post, 1.0f
+    );
     world.modify(skeleton).with(player_shadow());
-    brains.grant(skeleton, {.behavior = archer ? game::brain_behavior::ranged : game::brain_behavior::melee});
+    brains.grant(
+        skeleton, {.behavior = archer ? game::brain_behavior::ranged : game::brain_behavior::melee}
+    );
     brains.set_asleep(skeleton, !skeletons_think_);
     skeletons_.push_back(skeleton);
 }
 
 auto arena_app::send_to_posts_() -> void {
-    auto& world      = get_engine().get_world();
-    auto& placement  = world.system<game::surface_placement_system>();
-    auto& fighters   = world.system<game::fighter_system>();
+    auto& world                   = get_engine().get_world();
+    auto& placement               = world.system<game::surface_placement_system>();
+    auto& fighters                = world.system<game::fighter_system>();
     constexpr float32 drop_voxels = 1.0f;
 
     const auto send = [&](ecs::entity fighter, const vec2f& post) {
@@ -303,9 +347,9 @@ auto ally_class(
 }  // namespace
 
 auto arena_app::spawn_allies_() -> void {
-    auto& world      = get_engine().get_world();
-    auto& fighters   = world.system<game::fighter_system>();
-    const auto posts = ground_->ally_posts();
+    auto& world             = get_engine().get_world();
+    auto& fighters          = world.system<game::fighter_system>();
+    const auto posts        = ground_->ally_posts();
     const std::size_t count = fighters.classes().defs().size();
     for (std::size_t index = 0; index < count && index < posts.size(); ++index) {
         const vec2f post = posts[index];
@@ -313,7 +357,7 @@ auto arena_app::spawn_allies_() -> void {
         world.system<game::outfit_system>().grant(ally);
         world.modify(ally).with(player_shadow());
         fighters.become(ally, ally_class(world, index).kind);
-        auto& brains = world.system<game::brain_system>();
+        auto& brains               = world.system<game::brain_system>();
         game::brain_profile mind   = ally_class(world, index).brain;
         mind.ranged.endless_arrows = true;
         brains.grant(ally, mind);
@@ -338,7 +382,7 @@ auto arena_app::revive_allies_() -> void {
 
 auto arena_app::load_words_() -> void {
     const std::string_view path = ui_in_russian_ ? "assets/lang/ru.json" : "assets/lang/en.json";
-    const auto text = vw::fs::read_text(path);
+    const auto text             = vw::fs::read_text(path);
     if (!text) {
         log::warn("{}", vw::fs::describe(text.error()));
         return;
@@ -355,12 +399,19 @@ auto arena_app::load_interface_() -> void {
     if (!ui_font_) {
         constexpr std::string_view font_path = "assets/ui/fonts/fusion-pixel-10.bdf";
         const auto started                   = std::chrono::steady_clock::now();
-        auto letters = vw::fs::read_text(font_path)
-                           .transform_error(vw::fs::describe)
-                           .and_then([](const std::string& text) { return ui::font::parse_bdf(text); });
+        auto letters =
+            vw::fs::read_text(font_path)
+                .transform_error(vw::fs::describe)
+                .and_then([](const std::string& text) { return ui::font::parse_bdf(text); });
         if (letters) {
-            const std::chrono::duration<float64, std::milli> spent = std::chrono::steady_clock::now() - started;
-            log::info("the font {} is read in {:.1f} ms, {} glyphs", font_path, spent.count(), letters->glyph_count());
+            const std::chrono::duration<float64, std::milli> spent =
+                std::chrono::steady_clock::now() - started;
+            log::info(
+                "the font {} is read in {:.1f} ms, {} glyphs",
+                font_path,
+                spent.count(),
+                letters->glyph_count()
+            );
             ui_font_ = std::make_unique<ui::font>(std::move(*letters));
             ui_glyphs_.emplace(*ui_font_);
         } else {
@@ -387,10 +438,14 @@ auto arena_app::load_interface_() -> void {
         log::warn("the interface layout {} is refused: {}", layout_path, described.error());
         return;
     }
-    if (described->size() != vec2i{static_cast<int32>(pixels->width), static_cast<int32>(pixels->height)}) {
+    if (described->size() !=
+        vec2i{static_cast<int32>(pixels->width), static_cast<int32>(pixels->height)}) {
         log::warn(
-            "the interface layout says {}x{}, the sheet is {}x{}", described->size().x,
-            described->size().y, pixels->width, pixels->height
+            "the interface layout says {}x{}, the sheet is {}x{}",
+            described->size().x,
+            described->size().y,
+            pixels->width,
+            pixels->height
         );
         return;
     }
@@ -410,44 +465,55 @@ auto arena_app::draw_interface_() -> void {
     }
     auto& renderer    = get_engine().get_renderer();
     const auto extent = renderer.get_render_extent();
-    const auto shown  = ui::screen::fit({static_cast<float32>(extent.x), static_cast<float32>(extent.y)});
+    const auto shown =
+        ui::screen::fit({static_cast<float32>(extent.x), static_cast<float32>(extent.y)});
     ui_canvas_.begin(*ui_atlas_, shown);
 
     auto& world = get_engine().get_world();
-    const game::hud_skin skin{
+    const client::hud_skin skin{
         .atlas        = &*ui_atlas_,
         .glyphs       = ui_glyphs_ ? &*ui_glyphs_ : nullptr,
         .keys         = &ui_keys_,
         .blocked_word = ui_words_.get("hud.blocked"),
     };
     const auto& camera = get_engine().get_camera();
-    const game::hud_view view{
+    const client::hud_view view{
         .view_projection = camera.get_view_projection_matrix(), .eye = camera.get_position()
     };
-    game::read_creature_marks(world, session_->body(), ui_marks_);
-    game::draw_creature_marks(ui_canvas_, skin, view, ui_marks_);
-    game::draw_damage_numbers(ui_canvas_, skin, view, ui_memory_.numbers);
-    game::draw_combat_panel(
-        ui_canvas_, skin, game::read_combat_panel(world, session_->body()), {.shapes = ui_shapes_, .pieces = &ui_pieces_}
+    client::read_creature_marks(world, session_->body(), ui_marks_);
+    client::draw_creature_marks(ui_canvas_, skin, view, ui_marks_);
+    client::draw_damage_numbers(ui_canvas_, skin, view, ui_memory_.numbers);
+    client::draw_combat_panel(
+        ui_canvas_,
+        skin,
+        client::read_combat_panel(world, session_->body()),
+        {.shapes = ui_shapes_, .pieces = &ui_pieces_}
     );
 
-    game::draw_crosshair(ui_canvas_, skin);
+    client::draw_crosshair(ui_canvas_, skin);
     if (!screens_.is_open() && session_->is_placed()) {
-        game::hud_skin worded = skin;
-        worded.words          = &ui_words_;
-        const ecs::entity focus = world.system<game::control_system>().mapper().peek_frame().focus;
-        game::draw_pickup_hint(ui_canvas_, worded, game::read_pickup_hint(world, session_->body(), focus));
+        client::hud_skin worded = skin;
+        worded.words            = &ui_words_;
+        const ecs::entity focus =
+            world.system<client::local_control_system>().mapper().peek_frame().focus;
+        client::draw_pickup_hint(
+            ui_canvas_, worded, client::read_pickup_hint(world, session_->body(), focus)
+        );
     }
     draw_screens_();
 
     if (ui_glyphs_) {
         const std::string_view named = ui_words_.get("language.name");
         ui_canvas_.text(
-            *ui_glyphs_, named,
-            shown.place(
-                ui::anchor::top_right, ui_canvas_.measure(*ui_font_, named) * (1.0f / shown.units(1.0f)),
-                {-4.0f, 4.0f}
-            ).low,
+            *ui_glyphs_,
+            named,
+            shown
+                .place(
+                    ui::anchor::top_right,
+                    ui_canvas_.measure(*ui_font_, named) * (1.0f / shown.units(1.0f)),
+                    {-4.0f, 4.0f}
+                )
+                .low,
             {.fill = color{248, 220, 132, 255}}
         );
     }
@@ -478,20 +544,25 @@ auto arena_app::show_interface_() -> void {
         while (last < quads.size() && quads[last].sheet == quads[first].sheet) {
             const ui::quad& one = quads[last];
             ui_quads_.push_back({
-                .low = one.low, .high = one.high, .uv_low = one.uv_low, .uv_high = one.uv_high,
-                .tint = one.tint,
+                .low     = one.low,
+                .high    = one.high,
+                .uv_low  = one.uv_low,
+                .uv_high = one.uv_high,
+                .tint    = one.tint,
             });
             ++last;
         }
-        const gfx::sprite_sheet from = quads[first].sheet == ui::sheet_kind::glyphs ? ui_glyph_sheet_
-            : quads[first].sheet == ui::sheet_kind::showcase ? get_engine().get_renderer().showcase_sheet()
-            : ui_sheet_;
+        const gfx::sprite_sheet from = quads[first].sheet == ui::sheet_kind::glyphs ?
+            ui_glyph_sheet_ :
+            quads[first].sheet == ui::sheet_kind::showcase ?
+            get_engine().get_renderer().showcase_sheet() :
+            ui_sheet_;
         sprites.submit(from, ui_quads_);
         first = last;
     }
 
     auto& models = get_engine().get_renderer().showcase();
-    for (const game::showcase_piece& piece : ui_pieces_) {
+    for (const client::showcase_piece& piece : ui_pieces_) {
         models.submit(piece.model, piece.placement, piece.facing, piece.cell.low, piece.cell.high);
     }
     ui_pieces_.clear();
@@ -518,11 +589,12 @@ auto arena_app::update(
         get_engine().get_camera().set_rotation(shown.pitch_degrees, shown.yaw_degrees);
     }
 
-    game::remember_blows(world, session_->body(), ui_memory_, delta_time);
+    client::remember_blows(world, session_->body(), ui_memory_, delta_time);
     ui_spin_degrees_ = std::fmod(ui_spin_degrees_ + (delta_time * 60.0f), 360.0f);
     frame_seconds_   = delta_time;
 
-    const bool dead = session_->is_placed() && game::fighter_view{world, session_->body()}.status().dead;
+    const bool dead =
+        session_->is_placed() && game::fighter_view{world, session_->body()}.status().dead;
     if (was_dead_ && !dead) {
         revive_allies_();
     }
@@ -531,24 +603,25 @@ auto arena_app::update(
         start_ground_();
     }
 
-    for (const game::tick_chest_open& opened : world.tick_events<game::tick_chest_open>(chest_cursor_)) {
+    for (const game::tick_chest_open& opened :
+         world.tick_events<game::tick_chest_open>(chest_cursor_)) {
         if (opened.opener == session_->body() && !dead &&
             (!screens_.is_open() || screens_.shows("inventory"))) {
-            open_screen_(std::make_unique<game::inventory_screen>(opened.chest), true);
+            open_screen_(std::make_unique<client::inventory_screen>(opened.chest), true);
         }
     }
     if (screens_.shows("class_choice")) {
         return;
     }
     if (dead && !screens_.shows("death")) {
-        open_screen_(std::make_unique<game::death_screen>(), true);
+        open_screen_(std::make_unique<client::death_screen>(), true);
     } else if (!dead && screens_.shows("death")) {
         close_screens_();
     }
 }
 
 auto arena_app::open_screen_(
-    std::unique_ptr<game::screen> shown, bool alone
+    std::unique_ptr<client::screen> shown, bool alone
 ) -> void {
     const bool was_open = screens_.is_open();
     if (alone) {
@@ -572,7 +645,7 @@ auto arena_app::screens_changed_(
         if (!was_open) {
             captured_before_screens_ = mouse_captured_;
         }
-        get_engine().get_world().system<game::control_system>().mapper().release_all();
+        get_engine().get_world().system<client::local_control_system>().mapper().release_all();
         set_mouse_captured_(false);
     } else if (was_open) {
         set_mouse_captured_(captured_before_screens_);
@@ -611,21 +684,28 @@ auto arena_app::draw_screens_() -> void {
         size.x > 0 ? static_cast<float32>(extent.x) / static_cast<float32>(size.x) : 1.0f,
         size.y > 0 ? static_cast<float32>(extent.y) / static_cast<float32>(size.y) : 1.0f,
     };
-    game::screen_context at{
+    client::screen_context at{
         .world  = &get_engine().get_world(),
         .player = &*session_,
         .canvas = &ui_canvas_,
-        .skin   = {.atlas = &*ui_atlas_, .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr, .words = &ui_words_},
-        .input  = {
-            .pointer       = {ui_pointer_.x * scaling.x, ui_pointer_.y * scaling.y},
-            .pointer_moved = ui_pointer_moved_,
-            .pointer_held  = ui_pointer_held_,
-            .step          = ui_step_,
-            .accept        = ui_accept_,
-            .drag_reach    = 4.0f * ui::screen::fit({static_cast<float32>(extent.x), static_cast<float32>(extent.y)}).units(1.0f),
-            .wheel         = ui_wheel_,
-            .alt_click     = ui_alt_click_,
-        },
+        .skin =
+            {.atlas  = &*ui_atlas_,
+             .glyphs = ui_glyphs_ ? &*ui_glyphs_ : nullptr,
+             .words  = &ui_words_},
+        .input =
+            {
+                .pointer       = {ui_pointer_.x * scaling.x, ui_pointer_.y * scaling.y},
+                .pointer_moved = ui_pointer_moved_,
+                .pointer_held  = ui_pointer_held_,
+                .step          = ui_step_,
+                .accept        = ui_accept_,
+                .drag_reach    = 4.0f *
+                    ui::screen::fit({static_cast<float32>(extent.x),
+                                     static_cast<float32>(extent.y)})
+                        .units(1.0f),
+                .wheel     = ui_wheel_,
+                .alt_click = ui_alt_click_,
+            },
         .delta_time   = frame_seconds_,
         .hooks        = &screen_hooks_,
         .shapes       = ui_shapes_,
@@ -653,8 +733,8 @@ auto arena_app::render(
         renderer.draw_colliders(world);
 
         debug_shapes_.clear();
-        game::collect_debug_shapes(world, debug_shapes_);
-        for (const game::debug_shape& one : debug_shapes_) {
+        client::collect_debug_shapes(world, debug_shapes_);
+        for (const client::debug_shape& one : debug_shapes_) {
             renderer.draw_box(physics::box_placing(one.box), one.box.half * 2.0f, one.tint);
         }
         if (const auto* grid = world.system<ecs::world_grid_system>().grid()) {
@@ -662,13 +742,19 @@ auto arena_app::render(
             const auto& physics = world.system<ecs::physics_system>();
             std::vector<physics::body_contact> touching;
             world.for_each<ecs::collider_component, ecs::rigid_body_component>(
-                [&](ecs::entity ent, const ecs::collider_component& col, const ecs::rigid_body_component&) {
-                    physics.space().touching(&voxels, physics.body_of(ent), col.collides_with, touching);
+                [&](ecs::entity ent,
+                    const ecs::collider_component& col,
+                    const ecs::rigid_body_component&) {
+                    physics.space().touching(
+                        &voxels, physics.body_of(ent), col.collides_with, touching
+                    );
                     for (const auto& one : touching) {
                         const color tint = one.is_voxel() ? colors::amber_8 : colors::red_8;
                         for (uint32 index = 0; index < one.manifold.count; ++index) {
                             const vec3f at = one.manifold.points[index].position;
-                            renderer.draw_box(at - vec3f{0.5f, 0.5f, 0.5f}, {1.0f, 1.0f, 1.0f}, tint);
+                            renderer.draw_box(
+                                at - vec3f{0.5f, 0.5f, 0.5f}, {1.0f, 1.0f, 1.0f}, tint
+                            );
                             renderer.draw_line(at, at + one.manifold.normal * 4.0f, tint);
                         }
                     }
@@ -676,9 +762,11 @@ auto arena_app::render(
             );
         }
         if (session_->is_placed()) {
-            const auto& probe  = world.get<ecs::rigid_body_state_component>(session_->body()).ride_probe;
+            const auto& probe =
+                world.get<ecs::rigid_body_state_component>(session_->body()).ride_probe;
             const auto& placed = world.get<ecs::transform_component>(session_->body());
-            const vec3f shown  = ecs::shown_position_of(world, session_->body()) - placed.get_position();
+            const vec3f shown =
+                ecs::shown_position_of(world, session_->body()) - placed.get_position();
             if (probe.looks_ahead) {
                 renderer.draw_box(probe.ahead_corner + shown, probe.size, colors::red_8);
             }
@@ -699,13 +787,16 @@ auto arena_app::load_assets() -> game::item_catalog {
         log::warn("the item catalog is refused: {}", loaded.error());
     }
     game::item_catalog items = loaded ? std::move(*loaded) : game::item_catalog{};
-    game::load_content(assets_, items);
+    client::load_content(assets_, items);
     for (const prop_spot& prop : prop_spots) {
-        assets_.load_prefab(std::string{prop.prefab}, asset::asset_ref{std::format("prefabs/{}.vox", prop.prefab)});
+        assets_.load_prefab(
+            std::string{prop.prefab},
+            vw::content::asset_ref{std::format("prefabs/{}.vox", prop.prefab)}
+        );
     }
     ui_shapes_.clear();
     for (const game::item_template& kind : items.kinds()) {
-        ui_shapes_.push_back(game::shape_showcase(assets_, kind.looks.showcase));
+        ui_shapes_.push_back(client::shape_showcase(assets_, kind.looks.showcase));
     }
     return items;
 }
@@ -714,11 +805,12 @@ auto arena_app::place_props_() -> void {
     auto& world       = get_engine().get_world();
     const vec2f start = ground_->player_post();
     const auto node   = [&](std::string_view prefab, std::string_view name) {
-        const auto made = world.create()
-            .with<ecs::hierarchy_component>()
-            .with<ecs::transform_component>()
-            .with<ecs::spatial_component>()
-            .get_entity();
+        const auto made =
+            world.create()
+                .with<ecs::hierarchy_component>()
+                .with<ecs::transform_component>()
+                .with<ecs::spatial_component>()
+                .get_entity();
         ecs::apply_node(world, made, assets_.get_entity(prefab, name), assets_.library());
         return made;
     };
@@ -749,11 +841,12 @@ auto arena_app::place_chest_() -> void {
     }
     const auto spot = std::ranges::find(prop_spots, chest_prefab, &prop_spot::prefab);
     const auto node = [&](std::string_view name) {
-        const auto made = world.create()
-            .with<ecs::hierarchy_component>()
-            .with<ecs::transform_component>()
-            .with<ecs::spatial_component>()
-            .get_entity();
+        const auto made =
+            world.create()
+                .with<ecs::hierarchy_component>()
+                .with<ecs::transform_component>()
+                .with<ecs::spatial_component>()
+                .get_entity();
         ecs::apply_node(world, made, assets_.get_entity(chest_prefab, name), assets_.library());
         return made;
     };
@@ -774,7 +867,7 @@ auto arena_app::handle_key_press(
     switch (key) {
         case plat::keyboard::keys::ESCAPE:
             if (!screens_.is_open()) {
-                open_screen_(std::make_unique<game::game_menu_screen>());
+                open_screen_(std::make_unique<client::game_menu_screen>());
             } else if (screens_.top()->closes_on_escape()) {
                 const bool was_open = screens_.is_open();
                 screens_.pop(world);
@@ -783,7 +876,7 @@ auto arena_app::handle_key_press(
             break;
         case plat::keyboard::keys::TAB:
             if (!screens_.is_open() && session_->is_placed()) {
-                open_screen_(std::make_unique<game::inventory_screen>());
+                open_screen_(std::make_unique<client::inventory_screen>());
             } else if (screens_.shows("inventory")) {
                 close_screens_();
             }
@@ -826,7 +919,7 @@ auto arena_app::throw_debug_thing_() -> void {
     const auto& feet  = world.get<ecs::transform_component>(session_->body());
     const vec3f ahead = math::rotation_matrix(feet.get_rotation()) * vec3f{0.0f, 0.0f, 1.0f};
     const auto rolled = [&] {
-        auto& dice = world.system<game::dice_system>().dice_for(game::dice_stream::app);
+        auto& dice        = world.system<game::dice_system>().dice_for(game::dice_stream::app);
         const auto last   = static_cast<uint32>(items.kinds().size() - 1);
         const uint32 kind = dice.whole(0, last);
         const auto rarity = static_cast<game::item_rarity>(dice.whole(0, 2));
@@ -837,7 +930,9 @@ auto arena_app::throw_debug_thing_() -> void {
     auto& drops     = world.system<game::ground_item_system>();
     const vec3f out = feet.get_position() + (ahead * 20.0f) + vec3f{0.0f, 18.0f, 0.0f};
     if (++drops_thrown_ % 3 == 0) {
-        static_cast<void>(world.system<game::loot_drop_system>().loot(out + (ahead * 30.0f), {.who = "debug", .tier = 2}, session_->body()));
+        static_cast<void>(world.system<game::loot_drop_system>().loot(
+            out + (ahead * 30.0f), {.who = "debug", .tier = 2}, session_->body()
+        ));
     } else {
         static_cast<void>(drops.drop(out, rolled(), (ahead * 60.0f) + vec3f{0.0f, 60.0f, 0.0f}));
     }

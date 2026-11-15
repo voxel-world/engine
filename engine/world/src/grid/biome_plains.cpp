@@ -9,7 +9,8 @@ namespace vw::ecs {
 auto plains_biome::height_at(
     const biome_point& at
 ) const -> float64 {
-    return static_cast<float64>(base_height) + (wave_at(shape, *at.noise, at.x, at.z, 31.0) * height);
+    return static_cast<float64>(base_height) +
+        (wave_at(shape, *at.noise, at.x, at.z, 31.0) * height);
 }
 
 auto plains_biome::paint_at(

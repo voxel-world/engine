@@ -8,11 +8,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.asset;
-import vw.ecs;
+import vw.gfx.window;
+import vw.world.content;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -24,10 +22,10 @@ app::app(
     , camera_controller_(0.1f, 5.0f)
 
     , model_library_(
-          eng.get_world().resource<asset::model_registry>(),
+          eng.get_world().resource<vw::content::model_registry>(),
           eng.get_voxel_registry(),
           app_state::asset_root_name,
-          asset::model_library_mode::editor_document
+          vw::content::model_library_mode::editor_document
       )
     , file_service_(eng, state_, model_library_, op_manager_)
     , clip_service_(eng, state_, op_manager_)
@@ -550,8 +548,9 @@ auto app::cancel_() -> void {
         return;
     }
 
-    if (state_.ctx.in_clip() && state_.anim.selected_keyframe_id != asset::invalid_keyframe_id) {
-        state_.anim.selected_keyframe_id = asset::invalid_keyframe_id;
+    if (state_.ctx.in_clip() &&
+        state_.anim.selected_keyframe_id != vw::content::invalid_keyframe_id) {
+        state_.anim.selected_keyframe_id = vw::content::invalid_keyframe_id;
         return;
     }
 
@@ -676,8 +675,11 @@ auto app::update_title_() -> void {
     } else {
         auto filename_suffix = state_.file.has_unsaved_changes ? "*" : "";
         title                = std::format(
-            "Sculptor {}-{} | {}{}", version_string, VW_APP_BUILD_TYPE,
-            state_.file.filename, filename_suffix
+            "Sculptor {}-{} | {}{}",
+            version_string,
+            VW_APP_BUILD_TYPE,
+            state_.file.filename,
+            filename_suffix
         );
 
         if (!state_.anim.selected_clip_name.empty()) {
@@ -764,14 +766,14 @@ auto app::sync_visibility_() -> void {
 auto app::refresh_volume_bounds_() -> void {
     auto& world = get_engine().get_world();
 
-    asset::model_resource model;
+    vw::content::model_resource model;
     const auto it = state_.scene.name_to_entity.find(state_.edited_node());
     if (it != state_.scene.name_to_entity.end() && world.has<ecs::model_component>(it->second)) {
         model = world.system<ecs::model_system>().resource(it->second);
     }
 
     if (!model) {
-        state_.volume.source = asset::invalid_model_identity;
+        state_.volume.source = vw::content::invalid_model_identity;
         state_.volume.occupied.reset();
         return;
     }
@@ -782,7 +784,7 @@ auto app::refresh_volume_bounds_() -> void {
     }
 
     state_.volume.source   = id;
-    state_.volume.occupied = asset::occupied_bounds(model);
+    state_.volume.occupied = vw::content::occupied_bounds(model);
 }
 
 auto app::render_collider_overlay_() -> void {

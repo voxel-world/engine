@@ -3,11 +3,11 @@ export module vw.world:light.column;
 import std;
 
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 export namespace vw::ecs {
 
-using namespace ::vw::asset;
+using namespace ::vw::content;
 
 struct light_scratch {
     std::vector<uint8> levels;
@@ -34,11 +34,14 @@ public:
 
     using neighbourhood = std::array<column_slice, 9>;
 
-    explicit light_column(const neighbourhood& around)
+    explicit light_column(
+        const neighbourhood& around
+    )
         : light_column{around, material_levels{}, {}} {}
 
-    light_column(const neighbourhood& around, const material_levels& emission,
-                 light_scratch scratch);
+    light_column(
+        const neighbourhood& around, const material_levels& emission, light_scratch scratch
+    );
 
     explicit light_column(std::span<const chunk_occupancy* const> chunks_bottom_up);
 
@@ -65,11 +68,15 @@ public:
     [[nodiscard]] auto bake(int32 y_base, light_channel channel) const -> light_field;
 
 private:
-    [[nodiscard]] auto row_(int32 y, int32 z) const -> const uint8* {
+    [[nodiscard]] auto row_(
+        int32 y, int32 z
+    ) const -> const uint8* {
         return &buffers_.levels[static_cast<std::size_t>(index_(apron, y, z + apron))];
     }
 
-    [[nodiscard]] static auto index_(int32 x, int32 y, int32 z) -> int32 {
+    [[nodiscard]] static auto index_(
+        int32 x, int32 y, int32 z
+    ) -> int32 {
         return (((y * span) + z) * span) + x;
     }
 

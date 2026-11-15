@@ -4,8 +4,7 @@ import std;
 
 import vw.core;
 import vw.gfx;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :app;
 import :args;
@@ -61,14 +60,34 @@ private:
     };
 
     static constexpr std::array<body_part, 4> parts{{
-        {.target = "body", .model = "crowd_body", .size = {6, 12, 4},
-         .rest = {-3.0f, 0.0f, -2.0f}, .fill = voxels::blue[4], .lift = 1.0f, .peak = 0.30f},
-        {.target = "head", .model = "crowd_head", .size = {6, 6, 6},
-         .rest = {-3.0f, 13.0f, -3.0f}, .fill = voxels::brown[4], .lift = 2.0f, .peak = 0.45f},
-        {.target = "hand_left", .model = "crowd_hand", .size = {3, 8, 3},
-         .rest = {-7.0f, 2.0f, -1.5f}, .fill = voxels::green[8], .lift = 6.0f, .peak = 0.15f},
-        {.target = "hand_right", .model = "crowd_hand", .size = {3, 8, 3},
-         .rest = {4.0f, 2.0f, -1.5f}, .fill = voxels::green[8], .lift = 6.0f, .peak = 0.60f},
+        {.target = "body",
+         .model  = "crowd_body",
+         .size   = {6, 12, 4},
+         .rest   = {-3.0f, 0.0f, -2.0f},
+         .fill   = voxels::blue[4],
+         .lift   = 1.0f,
+         .peak   = 0.30f},
+        {.target = "head",
+         .model  = "crowd_head",
+         .size   = {6, 6, 6},
+         .rest   = {-3.0f, 13.0f, -3.0f},
+         .fill   = voxels::brown[4],
+         .lift   = 2.0f,
+         .peak   = 0.45f},
+        {.target = "hand_left",
+         .model  = "crowd_hand",
+         .size   = {3, 8, 3},
+         .rest   = {-7.0f, 2.0f, -1.5f},
+         .fill   = voxels::green[8],
+         .lift   = 6.0f,
+         .peak   = 0.15f},
+        {.target = "hand_right",
+         .model  = "crowd_hand",
+         .size   = {3, 8, 3},
+         .rest   = {4.0f, 2.0f, -1.5f},
+         .fill   = voxels::green[8],
+         .lift   = 6.0f,
+         .peak   = 0.60f},
     }};
 
     struct body {
@@ -77,7 +96,7 @@ private:
     };
 
     [[nodiscard]] auto make_clip_(ecs::world& world, std::string_view name, float32 swing) const
-        -> std::shared_ptr<asset::animation_clip>;
+        -> std::shared_ptr<vw::content::animation_clip>;
 
     auto spawn_bone_chain_(ecs::entity root) -> void;
 
@@ -91,7 +110,7 @@ private:
     uint32 bones_ = 0;
     uint32 blend_ = 0;
 
-    std::array<std::shared_ptr<asset::animation_clip>, 2> clips_{};
+    std::array<std::shared_ptr<vw::content::animation_clip>, 2> clips_{};
     uint32 blend_frames_ = 0;
     uint32 blend_slot_   = 0;
 

@@ -8,10 +8,10 @@ import :debug.window;
 import std;
 
 import vw.core;
-import vw.runtime;
-import vw.ecs;
+import vw.world.runtime;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
+import :presentation;
 import :camera;
 import :render;
 import :renderer;
@@ -27,7 +27,7 @@ export namespace vw::gfx {
 class engine final {
 public:
     using renderer_type     = renderer;
-    using world_type        = world;
+    using world_type        = ecs::world;
     using debug_window_type = debug_window;
     using app_type          = app;
 

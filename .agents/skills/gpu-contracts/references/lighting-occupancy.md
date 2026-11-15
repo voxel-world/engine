@@ -145,7 +145,7 @@
   общие.
 - **Сторож:** `static_assert` на `occupancy_params` (`valid` 48, размер 1328) и на
   `occupancy_view_push` (16, 80, 96, размер 112); тесты `[occupancy]` в
-  `tests/gfx/occupancy_march.test.cpp` и `tests/asset/occupancy_bricks.test.cpp`
+  `tests/gfx/occupancy_march.test.cpp` и `tests/world/content/occupancy_bricks.test.cpp`
   — только C++. Шейдер не сверяет ничто, кроме глаза: `--debug-view=occupancy`
   обязан дать те же силуэты, что обычный кадр.
 - **Если разошлись:** в виде занятости мир зеркален или собран из перемешанных

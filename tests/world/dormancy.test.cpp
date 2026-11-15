@@ -3,9 +3,7 @@
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
-import vw.physics;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -76,7 +74,7 @@ public:
 
     auto dynamic(
         entity owner
-    ) -> asset::model_ref {
+    ) -> vw::content::model_ref {
         auto& models = w.system<model_system>();
         auto built   = models.store().create_builder({4, 4, 4});
         REQUIRE(built);
@@ -218,12 +216,12 @@ TEST_CASE(
     const entity control = scene.node({256.0F, 128.0F, 128.0F});
     scene.w.modify(child).with<animation_target_component>();
     scene.w.edit<animation_target_component>(child).name = "part";
-    auto clip = scene.w.resource<asset::animation_clip_registry>().create("dormant_motion");
-    asset::animation_track track{"part", 60.0F};
-    auto channel = asset::make_animation_channel<asset::animation_property::position>();
+    auto clip = scene.w.resource<vw::content::animation_clip_registry>().create("dormant_motion");
+    vw::content::animation_track track{"part", 60.0F};
+    auto channel = vw::content::make_animation_channel<vw::content::animation_property::position>();
     channel.add({0.0F, vec3f{12.0F, 0.0F, 0.0F}});
     channel.add({4.0F, vec3f{12.0F, 4.0F, 0.0F}});
-    track.add<asset::animation_property::position>(std::move(channel));
+    track.add<vw::content::animation_property::position>(std::move(channel));
     clip->add_track(std::move(track));
     clip->set_events({{0.0F, "start", ""}});
     auto& animation = scene.w.system<animation_system>();
@@ -232,7 +230,7 @@ TEST_CASE(
         scene.w.modify(owner).with<animation_player_component>();
         animation.blend_to(owner, 0, clip);
         auto& layer     = scene.w.edit<animation_player_component>(owner).layer(0);
-        layer.loop_mode = asset::animation_loop_mode::loop;
+        layer.loop_mode = vw::content::animation_loop_mode::loop;
         layer.play();
     }
     scene.w.step();

@@ -4,8 +4,7 @@ import std;
 
 import vw.core;
 import vw.gfx;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :app;
 import :args;
@@ -47,18 +46,18 @@ private:
         {.model = "pile_chest", .size = {16, 10, 16}, .fill = voxels::green[8], .mass = 5.0f},
     }};
 
-    static constexpr float32 thing_spacing   = 20.0f;
-    static constexpr float32 layer_rise      = 22.0f;
-    static constexpr float32 drop_lift       = 40.0f;
-    static constexpr uint32 layers           = 4;
-    static constexpr float32 toss_speed      = 260.0f;
-    static constexpr float32 toss_lean       = 40.0f;
-    static constexpr uint32 toss_round       = 90;
-    static constexpr float32 walker_speed    = 60.0f;
-    static constexpr float32 walker_pull     = 2.0f;
+    static constexpr float32 thing_spacing = 20.0f;
+    static constexpr float32 layer_rise    = 22.0f;
+    static constexpr float32 drop_lift     = 40.0f;
+    static constexpr uint32 layers         = 4;
+    static constexpr float32 toss_speed    = 260.0f;
+    static constexpr float32 toss_lean     = 40.0f;
+    static constexpr uint32 toss_round     = 90;
+    static constexpr float32 walker_speed  = 60.0f;
+    static constexpr float32 walker_pull   = 2.0f;
     static constexpr vec3f walker_extents{10.0f, 27.0f, 10.0f};
-    static constexpr float32 arm_swing       = 0.15f;
-    static constexpr float32 settled_share   = 0.9f;
+    static constexpr float32 arm_swing         = 0.15f;
+    static constexpr float32 settled_share     = 0.9f;
     static constexpr uint32 most_settle_frames = 1800;
 
     struct walker final {
@@ -78,19 +77,19 @@ private:
     [[nodiscard]] auto settled_count_() const -> uint32;
     [[nodiscard]] auto has_settled_() const -> bool;
 
-    uint32 things_asked_    = 100;
-    uint32 tossed_asked_    = 10;
-    uint32 walkers_asked_   = 10;
-    bool standing_          = false;
+    uint32 things_asked_  = 100;
+    uint32 tossed_asked_  = 10;
+    uint32 walkers_asked_ = 10;
+    bool standing_        = false;
 
-    std::array<asset::model_resource, shapes.size()> models_{};
+    std::array<vw::content::model_resource, shapes.size()> models_{};
     std::vector<std::vector<ecs::entity>> things_;
     std::vector<walker> walkers_;
     std::vector<float32> grounds_;
-    bool spawned_         = false;
-    uint32 frame_         = 0;
-    uint32 spawned_frame_ = 0;
-    bool walking_         = false;
+    bool spawned_          = false;
+    uint32 frame_          = 0;
+    uint32 spawned_frame_  = 0;
+    bool walking_          = false;
     uint64 counted_frames_ = 0;
     uint64 awake_sum_      = 0;
     uint64 contacts_sum_   = 0;

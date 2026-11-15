@@ -7,9 +7,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -50,7 +49,12 @@ auto layer_blend_modal::render(
         ImGui::PushItemWidth(100.f);
         ImGui::DragFloat("Duration##fade_in", &fade_in_duration_, 0.01f, 0.f, 10.f, "%.2fs");
         ImGui::SameLine();
-        ImGui::Combo("Interp##fade_in", &fade_in_interp_, interp_names.data(), static_cast<int32>(interp_names.size()));
+        ImGui::Combo(
+            "Interp##fade_in",
+            &fade_in_interp_,
+            interp_names.data(),
+            static_cast<int32>(interp_names.size())
+        );
         ImGui::PopItemWidth();
 
         ImGui::Spacing();
@@ -60,7 +64,10 @@ auto layer_blend_modal::render(
         ImGui::DragFloat("Duration##fade_out", &fade_out_duration_, 0.01f, 0.f, 10.f, "%.2fs");
         ImGui::SameLine();
         ImGui::Combo(
-            "Interp##fade_out", &fade_out_interp_, interp_names.data(), static_cast<int32>(interp_names.size())
+            "Interp##fade_out",
+            &fade_out_interp_,
+            interp_names.data(),
+            static_cast<int32>(interp_names.size())
         );
         ImGui::PopItemWidth();
 
@@ -69,7 +76,7 @@ auto layer_blend_modal::render(
         ImGui::Spacing();
 
         if (ImGui::Button("Apply")) {
-            auto& cs         = state_->anim.get_clip_settings_mut(state_->anim.selected_clip_name);
+            auto& cs = state_->anim.get_clip_settings_mut(state_->anim.selected_clip_name);
             cs.fade_in.duration  = fade_in_duration_;
             cs.fade_in.interp    = static_cast<math::interpolation_type>(fade_in_interp_);
             cs.fade_out.duration = fade_out_duration_;

@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -16,7 +15,9 @@ class sampled_column {
 public:
     static constexpr int32 chunk = 64;
 
-    sampled_column(perlin_terrain_generator& gen, int32 cx, int32 cz) {
+    sampled_column(
+        perlin_terrain_generator& gen, int32 cx, int32 cz
+    ) {
         ecs::gen_column column{cx, cz};
 
         terrain_context ctx{
@@ -43,7 +44,9 @@ public:
         return max_y_;
     }
 
-    [[nodiscard]] auto id_at(int32 x, int32 wy, int32 z) const -> voxel {
+    [[nodiscard]] auto id_at(
+        int32 x, int32 wy, int32 z
+    ) const -> voxel {
         const int32 cy = wy >= 0 ? wy / chunk : ((wy - chunk) + 1) / chunk;
 
         const auto it = models_.find(cy);
@@ -53,7 +56,9 @@ public:
         return it->second.read().get_voxel(x, wy - (cy * chunk), z);
     }
 
-    [[nodiscard]] auto surface_of(int32 x, int32 z) const -> int32 {
+    [[nodiscard]] auto surface_of(
+        int32 x, int32 z
+    ) const -> int32 {
         for (int32 wy = max_y_; wy >= min_y_; --wy) {
             if (id_at(x, wy, z) != voxels::air) {
                 return wy;
@@ -63,7 +68,7 @@ public:
     }
 
 private:
-    std::unordered_map<int32, asset::model_resource> models_;
+    std::unordered_map<int32, vw::content::model_resource> models_;
     int32 min_y_ = std::numeric_limits<int32>::max();
     int32 max_y_ = std::numeric_limits<int32>::lowest();
 };
@@ -84,17 +89,21 @@ auto settled_params() -> perlin_terrain_generator::params {
     return p;
 }
 
-auto column_has_turf(const sampled_column& column, int32 x, int32 z) -> bool {
+auto column_has_turf(
+    const sampled_column& column, int32 x, int32 z
+) -> bool {
     return column.id_at(x, column.surface_of(x, z), z) == voxels::green[4];
 }
 
 }  // namespace
 
-TEST_CASE("ground is layers, not paint", "[world][surface]") {
+TEST_CASE(
+    "ground is layers, not paint", "[world][surface]"
+) {
     const auto p = settled_params();
 
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
     perlin_terrain_generator gen{identity_pool, pages, p};
 
     const sampled_column column{gen, 0, 0};
@@ -139,11 +148,13 @@ TEST_CASE("ground is layers, not paint", "[world][surface]") {
     REQUIRE(bare_rock > 0);
 }
 
-TEST_CASE("rock changes with absolute depth", "[world][surface]") {
+TEST_CASE(
+    "rock changes with absolute depth", "[world][surface]"
+) {
     const auto p = settled_params();
 
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
     perlin_terrain_generator gen{identity_pool, pages, p};
 
     const sampled_column column{gen, 3, 5};
@@ -168,11 +179,13 @@ TEST_CASE("rock changes with absolute depth", "[world][surface]") {
     }
 }
 
-TEST_CASE("hills turn to stone only where they are steep", "[world][surface]") {
+TEST_CASE(
+    "hills turn to stone only where they are steep", "[world][surface]"
+) {
     auto p = settled_params();
 
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
 
     std::get<hills_biome>(p.biomes[0]).stone_slope = 1.0e6F;
 
@@ -200,7 +213,10 @@ TEST_CASE("hills turn to stone only where they are steep", "[world][surface]") {
     REQUIRE(soft_soil > hard_soil);
 }
 
-TEST_CASE("the home region sits on the origin and its edge distance runs out at the border", "[world][regions]") {
+TEST_CASE(
+    "the home region sits on the origin and its edge distance runs out at the border",
+    "[world][regions]"
+) {
     const region_map regions{region_map::params{}};
     const region_map same{region_map::params{}};
 
@@ -211,10 +227,10 @@ TEST_CASE("the home region sits on the origin and its edge distance runs out at 
     for (const auto& [dx, dz] : {std::pair{1.0, 0.0}, std::pair{0.0, -1.0}, std::pair{-0.7, 0.7}}) {
         INFO("heading " << dx << "," << dz);
         float64 last_inside = -1.0;
-        bool crossed = false;
+        bool crossed        = false;
 
         for (float64 step = 8.0; step < 4096.0 && !crossed; step += 8.0) {
-            const region_sample at = regions.sample(dx * step, dz * step);
+            const region_sample at    = regions.sample(dx * step, dz * step);
             const region_sample again = same.sample(dx * step, dz * step);
             REQUIRE(at.cell == again.cell);
             REQUIRE(at.edge_distance == again.edge_distance);
@@ -232,9 +248,11 @@ TEST_CASE("the home region sits on the origin and its edge distance runs out at 
     }
 }
 
-TEST_CASE("past the edge of the home region there is no ground at all", "[world][regions]") {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+TEST_CASE(
+    "past the edge of the home region there is no ground at all", "[world][regions]"
+) {
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
     const perlin_terrain_generator::params p{};
     perlin_terrain_generator gen{identity_pool, pages, p};
 
@@ -245,23 +263,26 @@ TEST_CASE("past the edge of the home region there is no ground at all", "[world]
     REQUIRE_FALSE(gen.surface_height_at(0, -far).has_value());
 
     perlin_terrain_generator::params endless = p;
-    endless.island = false;
+    endless.island                           = false;
     perlin_terrain_generator open{identity_pool, pages, endless};
     REQUIRE(open.surface_height_at(far, 0).has_value());
 }
 
-TEST_CASE("dump the surface of the home region", "[.terrain_map]") {
+TEST_CASE(
+    "dump the surface of the home region", "[.terrain_map]"
+) {
     const char* out = std::getenv("VW_TERRAIN_MAP");
     REQUIRE(out != nullptr);
 
     const auto settings = load_terrain_settings(
-        std::filesystem::path{VW_ASSET_DIR} / "data" / "world_gen.json", default_voxel_registry(),
+        std::filesystem::path{VW_ASSET_DIR} / "data" / "world_gen.json",
+        default_voxel_registry(),
         terrain_params{}
     );
     REQUIRE(settings.has_value());
 
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
     perlin_terrain_generator gen{identity_pool, pages, *settings};
 
     constexpr int32 half = 800;
@@ -275,21 +296,28 @@ TEST_CASE("dump the surface of the home region", "[.terrain_map]") {
     for (int32 z = -half; z < half; z += step) {
         for (int32 x = -half; x < half; x += step) {
             heights.push_back(static_cast<int16>(gen.surface_height_at(x, z).value_or(-1000)));
-            tops.push_back(static_cast<uint8>(gen.surface_voxel_at(x, z).value_or(voxels::air).value));
+            tops.push_back(
+                static_cast<uint8>(gen.surface_voxel_at(x, z).value_or(voxels::air).value)
+            );
         }
     }
 
     std::ofstream file{out, std::ios::binary};
-    file.write(reinterpret_cast<const char*>(heights.data()),
-               static_cast<std::streamsize>(heights.size() * sizeof(int16)));
-    file.write(reinterpret_cast<const char*>(tops.data()),
-               static_cast<std::streamsize>(tops.size()));
+    file.write(
+        reinterpret_cast<const char*>(heights.data()),
+        static_cast<std::streamsize>(heights.size() * sizeof(int16))
+    );
+    file.write(
+        reinterpret_cast<const char*>(tops.data()), static_cast<std::streamsize>(tops.size())
+    );
     REQUIRE(file.good());
 }
 
-TEST_CASE("a step up has no trench dug in front of it", "[world][surface]") {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+TEST_CASE(
+    "a step up has no trench dug in front of it", "[world][surface]"
+) {
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
     perlin_terrain_generator::params p{};
     for (auto& biome : p.biomes) {
         std::visit([](auto& b) { b.shape.frequency = 0.004F; }, biome);
@@ -297,8 +325,8 @@ TEST_CASE("a step up has no trench dug in front of it", "[world][surface]") {
     perlin_terrain_generator gen{identity_pool, pages, p};
 
     constexpr int32 reach = 384;
-    int32 steps    = 0;
-    int32 trenches = 0;
+    int32 steps           = 0;
+    int32 trenches        = 0;
 
     for (int32 z = -reach; z < reach; z += 3) {
         std::vector<int32> row;
@@ -321,24 +349,34 @@ TEST_CASE("a step up has no trench dug in front of it", "[world][surface]") {
     REQUIRE(trenches * 1000 < steps);
 }
 
-TEST_CASE("the world settings file reads and writes back the same settings", "[world][settings]") {
+TEST_CASE(
+    "the world settings file reads and writes back the same settings", "[world][settings]"
+) {
     const auto& voxels = default_voxel_registry();
     const auto loaded  = load_terrain_settings(
         std::filesystem::path{VW_ASSET_DIR} / "data" / "world_gen.json", voxels, terrain_params{}
     );
     REQUIRE(loaded.has_value());
     REQUIRE(loaded->biomes.size() == 2);
-    REQUIRE(std::get<plains_biome>(loaded->biomes[0]).grass.to > std::get<plains_biome>(loaded->biomes[0]).grass.from);
+    REQUIRE(
+        std::get<plains_biome>(loaded->biomes[0]).grass.to >
+        std::get<plains_biome>(loaded->biomes[0]).grass.from
+    );
 
     const std::string text = dump_terrain_settings(*loaded, voxels);
     const auto again       = parse_terrain_settings(text, voxels, terrain_params{});
     REQUIRE(again.has_value());
     REQUIRE(dump_terrain_settings(*again, voxels) == text);
     REQUIRE(again->region_spacing_voxels == loaded->region_spacing_voxels);
-    REQUIRE(std::get<hills_biome>(again->biomes[1]).stone == std::get<hills_biome>(loaded->biomes[1]).stone);
+    REQUIRE(
+        std::get<hills_biome>(again->biomes[1]).stone ==
+        std::get<hills_biome>(loaded->biomes[1]).stone
+    );
 }
 
-TEST_CASE("the settings file keeps only what differs from the code", "[world][settings]") {
+TEST_CASE(
+    "the settings file keeps only what differs from the code", "[world][settings]"
+) {
     const auto& voxels = default_voxel_registry();
 
     REQUIRE(dump_terrain_settings(terrain_params{}, voxels).find("height") == std::string::npos);
@@ -346,7 +384,8 @@ TEST_CASE("the settings file keeps only what differs from the code", "[world][se
     const auto tuned = parse_terrain_settings(
         R"({"world": {"biome_blend": 0.2}, "biomes": {"plains": {"height": 9,
             "grass": {"row": "amber", "from": 2, "to": 3}}}})",
-        voxels, terrain_params{}
+        voxels,
+        terrain_params{}
     );
     REQUIRE(tuned.has_value());
 
@@ -364,10 +403,13 @@ TEST_CASE("the settings file keeps only what differs from the code", "[world][se
     REQUIRE(text.find("\"frequency\"") == std::string::npos);
 }
 
-TEST_CASE("a typo in the world settings is refused with its place", "[world][settings]") {
+TEST_CASE(
+    "a typo in the world settings is refused with its place", "[world][settings]"
+) {
     const auto& voxels = default_voxel_registry();
 
-    const auto key = parse_terrain_settings(R"({"world": {"hils_from": 0.3}})", voxels, terrain_params{});
+    const auto key =
+        parse_terrain_settings(R"({"world": {"hils_from": 0.3}})", voxels, terrain_params{});
     REQUIRE_FALSE(key.has_value());
     REQUIRE(key.error().find("hils_from") != std::string::npos);
 
@@ -378,7 +420,8 @@ TEST_CASE("a typo in the world settings is refused with its place", "[world][set
     REQUIRE(shade.error().find("mos") != std::string::npos);
     REQUIRE(shade.error().find("green") != std::string::npos);
 
-    const auto biome = parse_terrain_settings(R"({"biomes": {"swamp": {}}})", voxels, terrain_params{});
+    const auto biome =
+        parse_terrain_settings(R"({"biomes": {"swamp": {}}})", voxels, terrain_params{});
     REQUIRE_FALSE(biome.has_value());
     REQUIRE(biome.error().find("swamp") != std::string::npos);
     REQUIRE(biome.error().find("plains") != std::string::npos);
@@ -390,7 +433,9 @@ TEST_CASE("a typo in the world settings is refused with its place", "[world][set
     REQUIRE(setting.error().find("stone_slope") != std::string::npos);
 }
 
-TEST_CASE("grass spots step through neighbouring shades only", "[world][surface]") {
+TEST_CASE(
+    "grass spots step through neighbouring shades only", "[world][surface]"
+) {
     const perlin_noise noise{7};
     const tone_ramp ramp{.row = voxels::green, .from = 2.0F, .to = 8.0F};
     const column_facts column{.noise = &noise};
@@ -398,13 +443,15 @@ TEST_CASE("grass spots step through neighbouring shades only", "[world][surface]
     std::set<uint8> seen;
     voxel last = voxels::air;
     for (int32 x = 0; x < 2000; ++x) {
-        column_facts at = column;
-        at.x            = static_cast<float64>(x);
-        at.z            = 17.0;
+        column_facts at   = column;
+        at.x              = static_cast<float64>(x);
+        at.z              = 17.0;
         const voxel shade = tone_at(at, ramp, "grass", 401.0);
         REQUIRE(voxels::green.contains(shade));
         if (last != voxels::air) {
-            REQUIRE(std::abs(static_cast<int32>(shade.value) - static_cast<int32>(last.value)) <= 1);
+            REQUIRE(
+                std::abs(static_cast<int32>(shade.value) - static_cast<int32>(last.value)) <= 1
+            );
         }
         seen.insert(shade.value);
         last = shade;
@@ -412,7 +459,9 @@ TEST_CASE("grass spots step through neighbouring shades only", "[world][surface]
     REQUIRE(seen.size() >= 4);
 }
 
-TEST_CASE("both sides of a biome border pick the same grass on the border", "[world][surface]") {
+TEST_CASE(
+    "both sides of a biome border pick the same grass on the border", "[world][surface]"
+) {
     const perlin_noise noise{7};
     const tone_ramp light{.row = voxels::green, .from = 6.0F, .to = 10.0F};
     const tone_ramp dark{.row = voxels::green, .from = 2.0F, .to = 6.0F};
@@ -426,19 +475,24 @@ TEST_CASE("both sides of a biome border pick the same grass on the border", "[wo
         column_facts from_dark      = from_light;
         from_dark.neighbour[0].ramp = &light;
 
-        REQUIRE(tone_at(from_light, light, "grass", 401.0) == tone_at(from_dark, dark, "grass", 401.0));
+        REQUIRE(
+            tone_at(from_light, light, "grass", 401.0) == tone_at(from_dark, dark, "grass", 401.0)
+        );
     }
 }
 
-TEST_CASE("the home region holds both biomes of the settings file", "[world][settings]") {
+TEST_CASE(
+    "the home region holds both biomes of the settings file", "[world][settings]"
+) {
     const auto loaded = load_terrain_settings(
-        std::filesystem::path{VW_ASSET_DIR} / "data" / "world_gen.json", default_voxel_registry(),
+        std::filesystem::path{VW_ASSET_DIR} / "data" / "world_gen.json",
+        default_voxel_registry(),
         terrain_params{}
     );
     REQUIRE(loaded.has_value());
 
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
     perlin_terrain_generator gen{identity_pool, pages, *loaded};
 
     std::set<std::string> seen;
@@ -455,7 +509,10 @@ TEST_CASE("the home region holds both biomes of the settings file", "[world][set
     REQUIRE(seen.contains("hills"));
 }
 
-TEST_CASE("a tone ramp of the settings names its material, and a tree keeps wood and leaves by default", "[world][settings]") {
+TEST_CASE(
+    "a tone ramp of the settings names its material, and a tree keeps wood and leaves by default",
+    "[world][settings]"
+) {
     const auto& voxels = default_voxel_registry();
 
     const tree_species stock{};
@@ -467,7 +524,8 @@ TEST_CASE("a tone ramp of the settings names its material, and a tree keeps wood
     const auto tuned = parse_terrain_settings(
         R"({"biomes": {"hills": {"leaves": {"row": "red", "from": 4, "to": 6},
             "grass": {"material": "glow"}}}})",
-        voxels, terrain_params{}
+        voxels,
+        terrain_params{}
     );
     REQUIRE(tuned.has_value());
 

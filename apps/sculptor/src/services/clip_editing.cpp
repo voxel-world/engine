@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -15,11 +14,15 @@ namespace {
 
 constexpr std::string_view clip_extension = ".voxa";
 
-[[nodiscard]] auto refuse(std::string message) -> std::unexpected<std::string> {
+[[nodiscard]] auto refuse(
+    std::string message
+) -> std::unexpected<std::string> {
     return std::unexpected(std::move(message));
 }
 
-[[nodiscard]] auto joined(const std::vector<std::string>& names) -> std::string {
+[[nodiscard]] auto joined(
+    const std::vector<std::string>& names
+) -> std::string {
     std::string list;
     for (const std::string& name : names) {
         if (!list.empty()) {
@@ -30,7 +33,9 @@ constexpr std::string_view clip_extension = ".voxa";
     return list.empty() ? std::string{"none"} : list;
 }
 
-[[nodiscard]] auto is_plain_name(std::string_view text) -> bool {
+[[nodiscard]] auto is_plain_name(
+    std::string_view text
+) -> bool {
     return !text.empty() && std::ranges::all_of(text, [](char symbol) {
         const bool letter = (symbol >= 'a' && symbol <= 'z') || (symbol >= 'A' && symbol <= 'Z');
         const bool digit  = symbol >= '0' && symbol <= '9';
@@ -38,7 +43,9 @@ constexpr std::string_view clip_extension = ".voxa";
     });
 }
 
-[[nodiscard]] auto stem_of(std::string_view name) -> std::string_view {
+[[nodiscard]] auto stem_of(
+    std::string_view name
+) -> std::string_view {
     if (name.ends_with(clip_extension)) {
         name.remove_suffix(clip_extension.size());
     }
@@ -78,7 +85,7 @@ auto clip_service::root_() const -> std::expected<ecs::entity, std::string> {
 }
 
 auto clip_service::open_clips() const -> std::vector<std::string> {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
 
     std::vector<std::string> names;
     for (const auto& name : registry.all() | std::views::keys) {
@@ -88,22 +95,29 @@ auto clip_service::open_clips() const -> std::vector<std::string> {
     return names;
 }
 
-auto clip_service::find(std::string_view name) const
-    -> std::expected<std::shared_ptr<asset::animation_clip>, std::string> {
-    const auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+auto clip_service::find(
+    std::string_view name
+) const -> std::expected<std::shared_ptr<vw::content::animation_clip>, std::string> {
+    const auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
 
     auto clip = registry.get(stem_of(name));
     if (!clip) {
-        return refuse(std::format(
-            "the clip '{}' is not open; open clips: {}; open one with clip_open or make one with "
-            "clip_create",
-            stem_of(name), joined(open_clips())
-        ));
+        return refuse(
+            std::format(
+                "the clip '{}' is not open; open clips: {}; open one with clip_open or make one "
+                "with "
+                "clip_create",
+                stem_of(name),
+                joined(open_clips())
+            )
+        );
     }
     return clip;
 }
 
-auto clip_service::select(std::string_view name) -> outcome {
+auto clip_service::select(
+    std::string_view name
+) -> outcome {
     if (const auto root = root_(); !root) {
         return refuse(root.error());
     }
@@ -117,7 +131,7 @@ auto clip_service::select(std::string_view name) -> outcome {
     if (anim.selected_clip_name != (*clip)->get_name()) {
         anim.selected_clip_name = (*clip)->get_name();
         anim.selected_track_name.clear();
-        anim.selected_keyframe_id = asset::invalid_keyframe_id;
+        anim.selected_keyframe_id = vw::content::invalid_keyframe_id;
         anim.timeline_cursor      = 0.0F;
     }
 
@@ -126,7 +140,9 @@ auto clip_service::select(std::string_view name) -> outcome {
     return {};
 }
 
-auto clip_service::create(std::string_view name, bool overwrite) -> outcome {
+auto clip_service::create(
+    std::string_view name, bool overwrite
+) -> outcome {
     namespace fs = std::filesystem;
 
     const auto root = root_();
@@ -136,32 +152,35 @@ auto clip_service::create(std::string_view name, bool overwrite) -> outcome {
 
     const std::string stem{stem_of(name)};
     if (!is_plain_name(stem)) {
-        return refuse(std::format(
-            "'{}' cannot name a clip: use letters, digits, '_' and '-'", stem
-        ));
+        return refuse(
+            std::format("'{}' cannot name a clip: use letters, digits, '_' and '-'", stem)
+        );
     }
 
     auto& world = engine_->get_world();
-    if (world.resource<asset::animation_clip_registry>().has(stem)) {
+    if (world.resource<vw::content::animation_clip_registry>().has(stem)) {
         return refuse(std::format("the clip '{}' is already open", stem));
     }
 
     std::error_code ec;
     const fs::path filepath = app_state::clip_dir() / std::format("{}{}", stem, clip_extension);
     if (!overwrite && fs::exists(filepath, ec)) {
-        return refuse(std::format(
-            "a clip file '{}' already exists; open it with clip_open, or pass overwrite: true to "
-            "start it anew",
-            stem
-        ));
+        return refuse(
+            std::format(
+                "a clip file '{}' already exists; open it with clip_open, or pass overwrite: true "
+                "to "
+                "start it anew",
+                stem
+            )
+        );
     }
 
-    op_manager_->execute(std::make_unique<create_clip_operation>(
-        *engine_, *state_, create_clip_params{.name = stem}
-    ));
+    op_manager_->execute(
+        std::make_unique<create_clip_operation>(*engine_, *state_, create_clip_params{.name = stem})
+    );
 
     if (world.has<ecs::rig_component>(*root)) {
-        if (const auto clip = world.resource<asset::animation_clip_registry>().get(stem)) {
+        if (const auto clip = world.resource<vw::content::animation_clip_registry>().get(stem)) {
             clip->set_rig(world.get<ecs::rig_component>(*root).name);
         }
     }
@@ -169,13 +188,15 @@ auto clip_service::create(std::string_view name, bool overwrite) -> outcome {
     return select(stem);
 }
 
-auto clip_service::open(std::string_view name, bool ignore_rig) -> outcome {
+auto clip_service::open(
+    std::string_view name, bool ignore_rig
+) -> outcome {
     if (const auto root = root_(); !root) {
         return refuse(root.error());
     }
 
     const std::string stem{stem_of(name)};
-    if (engine_->get_world().resource<asset::animation_clip_registry>().has(stem)) {
+    if (engine_->get_world().resource<vw::content::animation_clip_registry>().has(stem)) {
         return select(stem);
     }
 
@@ -184,28 +205,42 @@ auto clip_service::open(std::string_view name, bool ignore_rig) -> outcome {
         case clip_load_status::loaded:
             break;
         case clip_load_status::file_error:
-            return refuse(std::format(
-                "the clip '{}' could not be read; the clip files are: {}", stem, joined(clip_files())
-            ));
+            return refuse(
+                std::format(
+                    "the clip '{}' could not be read; the clip files are: {}",
+                    stem,
+                    joined(clip_files())
+                )
+            );
         case clip_load_status::rig_mismatch:
             if (!report.rig.rig_matches()) {
-                return refuse(std::format(
-                    "the clip '{}' is made for the rig '{}' and the prefab has the rig '{}'; pass "
-                    "ignore_rig: true to open it anyway",
-                    stem, report.rig.clip_rig, report.rig.rig
-                ));
+                return refuse(
+                    std::format(
+                        "the clip '{}' is made for the rig '{}' and the prefab has the rig '{}'; "
+                        "pass "
+                        "ignore_rig: true to open it anyway",
+                        stem,
+                        report.rig.clip_rig,
+                        report.rig.rig
+                    )
+                );
             }
-            return refuse(std::format(
-                "the clip '{}' animates targets the prefab does not have: {}; pass ignore_rig: "
-                "true to open it anyway",
-                stem, joined(report.rig.unknown_targets)
-            ));
+            return refuse(
+                std::format(
+                    "the clip '{}' animates targets the prefab does not have: {}; pass ignore_rig: "
+                    "true to open it anyway",
+                    stem,
+                    joined(report.rig.unknown_targets)
+                )
+            );
     }
 
     return select(stem);
 }
 
-auto clip_service::save(std::string_view name) -> outcome {
+auto clip_service::save(
+    std::string_view name
+) -> outcome {
     const auto clip = find(name);
     if (!clip) {
         return refuse(clip.error());
@@ -216,7 +251,9 @@ auto clip_service::save(std::string_view name) -> outcome {
     return {};
 }
 
-auto clip_service::close(std::string_view name, bool discard_unsaved) -> outcome {
+auto clip_service::close(
+    std::string_view name, bool discard_unsaved
+) -> outcome {
     const auto clip = find(name);
     if (!clip) {
         return refuse(clip.error());
@@ -224,11 +261,14 @@ auto clip_service::close(std::string_view name, bool discard_unsaved) -> outcome
 
     const std::string clip_name = (*clip)->get_name();
     if (!discard_unsaved && state_->anim.has_unsaved_clip(clip_name)) {
-        return refuse(std::format(
-            "the clip '{}' has unsaved changes; save it with clip_save or pass discard_unsaved: "
-            "true",
-            clip_name
-        ));
+        return refuse(
+            std::format(
+                "the clip '{}' has unsaved changes; save it with clip_save or pass "
+                "discard_unsaved: "
+                "true",
+                clip_name
+            )
+        );
     }
 
     stop_layer_for_clip(clip_name);
@@ -240,8 +280,9 @@ auto clip_service::close(std::string_view name, bool discard_unsaved) -> outcome
     return {};
 }
 
-auto clip_service::set_tracks(std::string_view name, std::vector<asset::animation_track> tracks)
-    -> outcome {
+auto clip_service::set_tracks(
+    std::string_view name, std::vector<vw::content::animation_track> tracks
+) -> outcome {
     const auto root = root_();
     if (!root) {
         return refuse(root.error());
@@ -255,13 +296,17 @@ auto clip_service::set_tracks(std::string_view name, std::vector<asset::animatio
     auto targets = engine_->get_world().system<ecs::animation_system>().collect_targets(*root);
     std::ranges::sort(targets);
 
-    for (const asset::animation_track& track : tracks) {
+    for (const vw::content::animation_track& track : tracks) {
         if (!std::ranges::binary_search(targets, track.get_target_name())) {
-            return refuse(std::format(
-                "'{}' is not an animation target of this prefab; the targets are: {}; make a node "
-                "a target with node_set_components and anim_target",
-                track.get_target_name(), joined(targets)
-            ));
+            return refuse(
+                std::format(
+                    "'{}' is not an animation target of this prefab; the targets are: {}; make a "
+                    "node "
+                    "a target with node_set_components and anim_target",
+                    track.get_target_name(),
+                    joined(targets)
+                )
+            );
         }
     }
 
@@ -269,43 +314,54 @@ auto clip_service::set_tracks(std::string_view name, std::vector<asset::animatio
         return selected;
     }
 
-    op_manager_->execute(std::make_unique<set_clip_tracks_operation>(
-        *engine_, *state_,
-        set_clip_tracks_params{.clip_name = (*clip)->get_name(), .tracks = std::move(tracks)}
-    ));
+    op_manager_->execute(
+        std::make_unique<set_clip_tracks_operation>(
+            *engine_,
+            *state_,
+            set_clip_tracks_params{.clip_name = (*clip)->get_name(), .tracks = std::move(tracks)}
+        )
+    );
     return {};
 }
 
-auto clip_service::set_events(std::string_view name, std::vector<asset::animation_event> events)
-    -> outcome {
+auto clip_service::set_events(
+    std::string_view name, std::vector<vw::content::animation_event> events
+) -> outcome {
     const auto clip = find(name);
     if (!clip) {
         return refuse(clip.error());
     }
 
-    asset::animation_clip checked = **clip;
+    vw::content::animation_clip checked = **clip;
     checked.set_events(events);
-    if (const auto problems = asset::find_problems(checked); !problems.empty()) {
-        return refuse(std::format(
-            "{}; an event name is one word such as hit.start, its payload one word or empty, "
-            "and its time within the clip, 0 to {:.3g} s",
-            joined(problems), (*clip)->get_duration()
-        ));
+    if (const auto problems = vw::content::find_problems(checked); !problems.empty()) {
+        return refuse(
+            std::format(
+                "{}; an event name is one word such as hit.start, its payload one word or empty, "
+                "and its time within the clip, 0 to {:.3g} s",
+                joined(problems),
+                (*clip)->get_duration()
+            )
+        );
     }
 
     if (auto selected = select((*clip)->get_name()); !selected) {
         return selected;
     }
 
-    op_manager_->execute(std::make_unique<set_clip_events_operation>(
-        *engine_, *state_,
-        set_clip_events_params{.clip_name = (*clip)->get_name(), .events = std::move(events)}
-    ));
+    op_manager_->execute(
+        std::make_unique<set_clip_events_operation>(
+            *engine_,
+            *state_,
+            set_clip_events_params{.clip_name = (*clip)->get_name(), .events = std::move(events)}
+        )
+    );
     return {};
 }
 
-auto clip_service::retarget(std::string_view name, std::string_view from, std::string_view to)
-    -> outcome {
+auto clip_service::retarget(
+    std::string_view name, std::string_view from, std::string_view to
+) -> outcome {
     const auto root = root_();
     if (!root) {
         return refuse(root.error());
@@ -316,36 +372,48 @@ auto clip_service::retarget(std::string_view name, std::string_view from, std::s
         return refuse(clip.error());
     }
 
-    std::vector<asset::animation_track> tracks = (*clip)->get_tracks();
+    std::vector<vw::content::animation_track> tracks = (*clip)->get_tracks();
 
-    const auto moved = std::ranges::find(tracks, from, &asset::animation_track::get_target_name);
+    const auto moved =
+        std::ranges::find(tracks, from, &vw::content::animation_track::get_target_name);
     if (moved == tracks.end()) {
         std::vector<std::string> keyed;
-        for (const asset::animation_track& track : tracks) {
+        for (const vw::content::animation_track& track : tracks) {
             keyed.push_back(track.get_target_name());
         }
-        return refuse(std::format(
-            "the clip '{}' has no track for '{}'; its tracks are: {}", (*clip)->get_name(), from,
-            joined(keyed)
-        ));
+        return refuse(
+            std::format(
+                "the clip '{}' has no track for '{}'; its tracks are: {}",
+                (*clip)->get_name(),
+                from,
+                joined(keyed)
+            )
+        );
     }
     if (from == to) {
         return {};
     }
-    if (std::ranges::contains(tracks, to, &asset::animation_track::get_target_name)) {
-        return refuse(std::format(
-            "the clip '{}' already has a track for '{}'; remove its keys with clip_remove_keys "
-            "first",
-            (*clip)->get_name(), to
-        ));
+    if (std::ranges::contains(tracks, to, &vw::content::animation_track::get_target_name)) {
+        return refuse(
+            std::format(
+                "the clip '{}' already has a track for '{}'; remove its keys with clip_remove_keys "
+                "first",
+                (*clip)->get_name(),
+                to
+            )
+        );
     }
 
-    const auto targets = engine_->get_world().system<ecs::animation_system>().collect_targets(*root);
+    const auto targets =
+        engine_->get_world().system<ecs::animation_system>().collect_targets(*root);
     if (!std::ranges::contains(targets, to)) {
-        return refuse(std::format(
-            "'{}' is not an animation target of this prefab; the targets are: {}", to,
-            joined(targets)
-        ));
+        return refuse(
+            std::format(
+                "'{}' is not an animation target of this prefab; the targets are: {}",
+                to,
+                joined(targets)
+            )
+        );
     }
 
     *moved = moved->retargeted(std::string{to});
@@ -354,14 +422,19 @@ auto clip_service::retarget(std::string_view name, std::string_view from, std::s
         return selected;
     }
 
-    op_manager_->execute(std::make_unique<set_clip_tracks_operation>(
-        *engine_, *state_,
-        set_clip_tracks_params{.clip_name = (*clip)->get_name(), .tracks = std::move(tracks)}
-    ));
+    op_manager_->execute(
+        std::make_unique<set_clip_tracks_operation>(
+            *engine_,
+            *state_,
+            set_clip_tracks_params{.clip_name = (*clip)->get_name(), .tracks = std::move(tracks)}
+        )
+    );
     return {};
 }
 
-auto clip_service::layer_for_(std::string_view name) -> std::expected<clip_layer, std::string> {
+auto clip_service::layer_for_(
+    std::string_view name
+) -> std::expected<clip_layer, std::string> {
     const auto root = root_();
     if (!root) {
         return refuse(root.error());
@@ -390,14 +463,16 @@ auto clip_service::layer_for_(std::string_view name) -> std::expected<clip_layer
     }
 
     const auto& settings = state_->anim.get_clip_settings((*clip)->get_name());
-    auto& layer     = world.edit<ecs::animation_player_component>(*root).layer(layer_idx);
+    auto& layer          = world.edit<ecs::animation_player_component>(*root).layer(layer_idx);
     layer.playback_speed = settings.playback_speed;
-    layer.loop_mode = settings.loop_mode;
+    layer.loop_mode      = settings.loop_mode;
 
     return clip_layer{.root = *root, .clip = *clip, .index = layer_idx};
 }
 
-auto clip_service::show_pose(std::string_view name, float32 time) -> outcome {
+auto clip_service::show_pose(
+    std::string_view name, float32 time
+) -> outcome {
     if (time < 0.0F) {
         return refuse(std::format("the time must not be negative, got {}", time));
     }
@@ -417,7 +492,9 @@ auto clip_service::show_pose(std::string_view name, float32 time) -> outcome {
     return {};
 }
 
-auto clip_service::play(std::string_view name, const clip_playback& how) -> outcome {
+auto clip_service::play(
+    std::string_view name, const clip_playback& how
+) -> outcome {
     if (how.from < 0.0F) {
         return refuse(std::format("the start time must not be negative, got {}", how.from));
     }
@@ -430,9 +507,13 @@ auto clip_service::play(std::string_view name, const clip_playback& how) -> outc
         return refuse(clip.error());
     }
     if (how.from > (*clip)->get_duration()) {
-        return refuse(std::format(
-            "the start time {} is past the end of the clip, {} s", how.from, (*clip)->get_duration()
-        ));
+        return refuse(
+            std::format(
+                "the start time {} is past the end of the clip, {} s",
+                how.from,
+                (*clip)->get_duration()
+            )
+        );
     }
 
     auto& settings = state_->anim.get_clip_settings_mut((*clip)->get_name());
@@ -448,7 +529,8 @@ auto clip_service::play(std::string_view name, const clip_playback& how) -> outc
         return refuse(on.error());
     }
 
-    auto& layer = engine_->get_world().edit<ecs::animation_player_component>(on->root).layer(on->index);
+    auto& layer =
+        engine_->get_world().edit<ecs::animation_player_component>(on->root).layer(on->index);
     layer.stop();
     layer.play();
     layer.time = how.from;
@@ -458,15 +540,19 @@ auto clip_service::play(std::string_view name, const clip_playback& how) -> outc
     return {};
 }
 
-auto clip_service::stop(std::string_view name) -> outcome {
+auto clip_service::stop(
+    std::string_view name
+) -> outcome {
     return show_pose(name, 0.0F);
 }
 
-auto clip_service::playback(std::string_view name) const -> clip_playback_status {
+auto clip_service::playback(
+    std::string_view name
+) const -> clip_playback_status {
     const auto& settings = state_->anim.get_clip_settings(std::string{name});
 
     clip_playback_status status{
-        .state = asset::animation_state::stopped,
+        .state = vw::content::animation_state::stopped,
         .time  = 0.0F,
         .loop  = settings.loop_mode,
         .speed = settings.playback_speed,

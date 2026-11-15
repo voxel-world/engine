@@ -2,7 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -47,8 +46,12 @@ auto fighter_system::spawn(
     world_->modify(fighter).with<equipment_component>().with<fighter_component>();
     const auto parts = world_->get<humanoid_rig_component>(fighter).get_parts();
     const std::array<body_zone, 6> zones{
-        body_zone::torso, body_zone::head, body_zone::limb,
-        body_zone::limb,  body_zone::limb, body_zone::limb,
+        body_zone::torso,
+        body_zone::head,
+        body_zone::limb,
+        body_zone::limb,
+        body_zone::limb,
+        body_zone::limb,
     };
     for (std::size_t index = 0; index < parts.size(); ++index) {
         if (parts[index].is_valid()) {
@@ -60,13 +63,15 @@ auto fighter_system::spawn(
     }
     world_->system<combat_system>().enlist(fighter, recipe.side, recipe.health, recipe.stats);
     {
-        auto& made  = world_->registry().get<fighter_component>(fighter);
-        made.moves = recipe.moves;
-        made.mass  = recipe.mass;
+        auto& made   = world_->registry().get<fighter_component>(fighter);
+        made.moves   = recipe.moves;
+        made.mass    = recipe.mass;
+        made.innards = recipe.innards;
     }
-    world_->modify(fighter).with(gore_component{.innards = recipe.innards});
     if (!recipe.kind.empty()) {
-        world_->modify(fighter).with(loot_identity_component{.kind = std::string{recipe.kind}, .rank = recipe.rank});
+        world_->modify(fighter).with(
+            loot_identity_component{.kind = std::string{recipe.kind}, .rank = recipe.rank}
+        );
     }
     world_->edit<ecs::rigid_body_component>(fighter).mass = recipe.mass;
     if (recipe.dodges) {
@@ -151,7 +156,7 @@ auto fighter_system::hold(
     }
 
     const auto held = std::ranges::find(move_sets_, kit.weapon, &move_set::item);
-    made.loadout   = held != move_sets_.end() ? held->arms : loadout::unarmed;
+    made.loadout    = held != move_sets_.end() ? held->arms : loadout::unarmed;
 }
 
 auto fighter_system::become(
@@ -183,6 +188,8 @@ auto fighter_system::become(
     }
 }
 
-auto fighter_system::update(float32) -> void {}
+auto fighter_system::update(
+    float32
+) -> void {}
 
 }  // namespace vw::game

@@ -3,7 +3,6 @@ export module vw.game:brain.path;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -24,7 +23,9 @@ public:
         return count_;
     }
 
-    [[nodiscard]] auto find(uint64 key) -> V* {
+    [[nodiscard]] auto find(
+        uint64 key
+    ) -> V* {
         if (slots_.empty()) {
             return nullptr;
         }
@@ -40,7 +41,9 @@ public:
         }
     }
 
-    auto put(uint64 key, const V& value) -> V& {
+    auto put(
+        uint64 key, const V& value
+    ) -> V& {
         if ((count_ + 1) * 2 > slots_.size()) {
             grow_();
         }
@@ -66,7 +69,9 @@ private:
         V value{};
     };
 
-    [[nodiscard]] auto home_(uint64 key) const -> std::size_t {
+    [[nodiscard]] auto home_(
+        uint64 key
+    ) const -> std::size_t {
         return static_cast<std::size_t>((key * 0x9E3779B97F4A7C15ULL) >> shift_);
     }
 
@@ -126,16 +131,18 @@ enum class path_outcome : uint8 {
 class path_search final {
 public:
     [[nodiscard]] auto find(
-        const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to,
+        const ecs::world_grid& grid,
+        const walker_shape& walker,
+        const vec3f& from,
+        const vec3f& to,
         std::vector<vec3f>& out
     ) -> path_outcome;
 
     [[nodiscard]] auto begin(
         const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to
     ) -> bool;
-    [[nodiscard]] auto advance(
-        const ecs::world_grid& grid, uint32 nodes, std::vector<vec3f>& out
-    ) -> std::optional<path_outcome>;
+    [[nodiscard]] auto advance(const ecs::world_grid& grid, uint32 nodes, std::vector<vec3f>& out)
+        -> std::optional<path_outcome>;
 
     [[nodiscard]] auto walks_straight(
         const ecs::world_grid& grid, const walker_shape& walker, const vec3f& from, const vec3f& to
@@ -157,9 +164,9 @@ public:
 
 private:
     struct visited_cell {
-        uint64 parent  = 0;
-        int32 cost     = 0;
-        bool closed    = false;
+        uint64 parent = 0;
+        int32 cost    = 0;
+        bool closed   = false;
     };
 
     struct open_cell {
@@ -167,7 +174,9 @@ private:
         int32 cost = 0;
         vec3i cell{0, 0, 0};
 
-        [[nodiscard]] auto operator<(const open_cell& other) const -> bool {
+        [[nodiscard]] auto operator<(
+            const open_cell& other
+        ) const -> bool {
             return rank > other.rank;
         }
     };

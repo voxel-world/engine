@@ -2,7 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -11,13 +10,6 @@ impact_system::impact_system(
     ecs::world& w
 )
     : world_{&w} {}
-
-auto impact_system::shake_of(
-    ecs::entity fighter
-) const -> float32 {
-    const auto* felt = world_->try_get<impact_component>(fighter);
-    return felt != nullptr ? felt->shake * tuning_.shake_distance : 0.0f;
-}
 
 auto impact_system::felt_by_(
     ecs::entity fighter
@@ -31,30 +23,14 @@ auto impact_system::felt_by_(
     return world_->registry().try_get<impact_component>(fighter);
 }
 
-auto impact_system::show_(
-    const shown_flash& flash
-) const -> void {
-    auto& models = world_->system<ecs::model_system>();
-    const auto paint = [&](ecs::entity part) {
-        if (part.is_valid() && world_->has<ecs::model_component>(part)) {
-            models.flash(part, flash.color, flash.strength);
-        }
-    };
-
-    if (const auto* body = world_->try_get<humanoid_rig_component>(flash.fighter)) {
-        for (const ecs::entity part : body->get_parts()) {
-            paint(part);
-        }
-    }
-}
-
 auto impact_system::update(
-    float32 delta_time
+    float32
 ) -> void {
     auto& reactions = world_->system<humanoid_reaction_system>();
 
     for (const auto& outcome : world_->tick_events<blow_outcome>(blow_cursor_)) {
-        const bool heavy = std::to_underlying(outcome.power) >= std::to_underlying(strike_power::heavy);
+        const bool heavy =
+            std::to_underlying(outcome.power) >= std::to_underlying(strike_power::heavy);
         const float32 stop = (heavy ? tuning_.heavy_stop_seconds : tuning_.light_stop_seconds) *
             (outcome.crit ? tuning_.crit_stop_scale : 1.0f);
 
@@ -65,17 +41,7 @@ auto impact_system::update(
 
         const bool turned_away = outcome.result == blow_result::blocked ||
             outcome.result == blow_result::parried || outcome.result == blow_result::guard_broken;
-        const bool jolts = heavy || outcome.crit || outcome.result == blow_result::parried ||
-            outcome.result == blow_result::guard_broken;
-
         if (auto* felt = felt_by_(outcome.target)) {
-            if (outcome.damage > 0) {
-                felt->flash_seconds = tuning_.flash_seconds;
-                felt->flash_left    = tuning_.flash_seconds;
-                felt->flash_color   = tuning_.flash_color;
-                felt->flashing      = true;
-            }
-
             const auto* own   = world_->try_get<ecs::transform_component>(outcome.attacker);
             const auto* their = world_->try_get<ecs::transform_component>(outcome.target);
             if (outcome.push > 0.0f && !turned_away && own != nullptr && their != nullptr) {
@@ -85,45 +51,21 @@ auto impact_system::update(
                     felt->pending_push = math::normalize(away) * outcome.push;
                 }
             }
-            if (jolts) {
-                felt->shake = 1.0f;
-            }
-        }
-        if (jolts) {
-            if (auto* dealt = felt_by_(outcome.attacker)) {
-                dealt->shake = 1.0f;
-            }
         }
     }
 
-    flashes_.clear();
     pushes_.clear();
     world_->registry().for_each<impact_component, body_status_component>(
         [&](ecs::entity ent, impact_component& felt, const body_status_component& body) {
-            if (felt.flashing) {
-                flashes_.push_back({ent, felt.flash_color, felt.get_flash_strength()});
-                felt.flashing = felt.flash_left > 0.0f;
-                felt.flash_left -= delta_time;
-            }
-
             const bool pushed = math::length(felt.pending_push) > math::epsilon;
             if (pushed && body.freeze_left <= 0.0f) {
                 pushes_.push_back({ent, felt.pending_push});
                 felt.pending_push = {0.0f, 0.0f, 0.0f};
                 ++felt.pushes;
             }
-
-            if (felt.shake > 0.0f) {
-                felt.shake = tuning_.shake_seconds > 0.0f
-                    ? std::max(felt.shake - delta_time / tuning_.shake_seconds, 0.0f)
-                    : 0.0f;
-            }
         }
     );
 
-    for (const auto& flash : flashes_) {
-        show_(flash);
-    }
     for (const auto& push : pushes_) {
         world_->edit<ecs::rigid_body_component>(push.fighter).impulse += push.impulse;
     }

@@ -3,9 +3,8 @@ export module vw.gfx:render.shadow_map;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :camera;
 import :resource;
 import :render.vulkan_context;
@@ -14,7 +13,7 @@ import vulkan;
 namespace vw::gfx {
 using namespace ::vw::ecs;
 using namespace ::vw::plat;
-}
+}  // namespace vw::gfx
 
 export namespace vw::gfx {
 
@@ -44,7 +43,9 @@ public:
 
     explicit shadow_map(vulkan_context& context, uint32 size = 2048);
 
-    [[nodiscard]] auto get_size() const -> uint32 { return size_; }
+    [[nodiscard]] auto get_size() const -> uint32 {
+        return size_;
+    }
     ~shadow_map();
 
     shadow_map(const shadow_map&)                    = delete;
@@ -54,8 +55,12 @@ public:
 
     auto update(const camera& camera, const vec3f& light_direction) -> void;
 
-    [[nodiscard]] auto get_settings() -> shadow_settings& { return settings_; }
-    [[nodiscard]] auto get_settings() const -> const shadow_settings& { return settings_; }
+    [[nodiscard]] auto get_settings() -> shadow_settings& {
+        return settings_;
+    }
+    [[nodiscard]] auto get_settings() const -> const shadow_settings& {
+        return settings_;
+    }
 
     auto invalidate(const vw::spatial::aabb& bounds) -> void;
     auto invalidate_all() -> void;
@@ -67,8 +72,7 @@ public:
     [[nodiscard]] auto get_light_space_matrices() const -> const std::array<mat4f, cascade_count>&;
     [[nodiscard]] auto get_cascade_splits() const -> const std::array<float32, cascade_count>&;
 
-    [[nodiscard]] auto get_cascade_texel_sizes() const
-        -> const std::array<float32, cascade_count>&;
+    [[nodiscard]] auto get_cascade_texel_sizes() const -> const std::array<float32, cascade_count>&;
     [[nodiscard]] auto get_cascade_frustums() const
         -> const std::array<vw::spatial::frustum, cascade_count>&;
     [[nodiscard]] auto get_image() const -> vk::Image;
@@ -122,8 +126,8 @@ private:
     std::array<vec3f, cascade_count> drawn_light_dirs_ = {};
 
     std::array<uint32, cascade_count> frames_waited_ = {};
-    uint32 dirty_mask_   = 0;
-    uint32 pending_mask_ = 0;
+    uint32 dirty_mask_                               = 0;
+    uint32 pending_mask_                             = 0;
 
     uint32 size_;
 

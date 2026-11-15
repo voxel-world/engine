@@ -8,7 +8,9 @@ namespace vw::game {
 
 namespace {
 
-constexpr auto mixed(uint64 value) -> uint64 {
+constexpr auto mixed(
+    uint64 value
+) -> uint64 {
     value += 0x9E3779B97F4A7C15ULL;
     value = (value ^ (value >> 30U)) * 0xBF58476D1CE4E5B9ULL;
     value = (value ^ (value >> 27U)) * 0x94D049BB133111EBULL;
@@ -22,8 +24,7 @@ constexpr float32 unit_step = 1.0f / 16777216.0f;
 dice::dice(
     uint64 seed, dice_stream stream
 )
-    : seed_{seed}
-    , stream_{std::to_underlying(stream)} {}
+    : seed_{seed}, stream_{std::to_underlying(stream)} {}
 
 auto dice::next_() -> uint64 {
     const uint64 tick = clock_ != nullptr ? clock_->tick_count() : 0;
@@ -78,7 +79,7 @@ auto dice::weighted(
             continue;
         }
         reached += weights[i];
-        last     = i;
+        last = i;
         if (target < reached) {
             return i;
         }
@@ -96,7 +97,9 @@ dice_system::dice_system(
     }
 }
 
-auto dice_system::update(float32) -> void {}
+auto dice_system::update(
+    float32
+) -> void {}
 
 auto dice_system::set_seed(
     uint64 seed

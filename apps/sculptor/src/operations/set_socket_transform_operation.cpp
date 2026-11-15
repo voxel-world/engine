@@ -3,9 +3,8 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -70,7 +69,9 @@ auto set_socket_transform_operation::update_attached_(
     auto& world = engine_->get_world();
     auto ent    = state_->scene.name_to_entity[params_.entity_name];
 
-    world.system<ecs::socket_system>().move_socket(ent, params_.socket_name, {.position = position, .rotation = rotation, .scale = scale});
+    world.system<ecs::socket_system>().move_socket(
+        ent, params_.socket_name, {.position = position, .rotation = rotation, .scale = scale}
+    );
 }
 
 auto set_socket_transform_operation::update_preview_(
@@ -89,8 +90,12 @@ auto set_socket_transform_operation::update_preview_(
 
     const ecs::socket_point moved{.position = position, .rotation = rotation, .scale = scale};
     const ecs::socket_placement at = ecs::place_in_socket(moved, preview.own);
-    engine_->get_world().edit<ecs::transform_component>(preview.entities[0]).set_position(at.position);
-    engine_->get_world().edit<ecs::transform_component>(preview.entities[0]).set_rotation(at.rotation);
+    engine_->get_world()
+        .edit<ecs::transform_component>(preview.entities[0])
+        .set_position(at.position);
+    engine_->get_world()
+        .edit<ecs::transform_component>(preview.entities[0])
+        .set_rotation(at.rotation);
     engine_->get_world().edit<ecs::transform_component>(preview.entities[0]).set_scale(at.scale);
 }
 

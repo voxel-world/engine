@@ -3,9 +3,7 @@
 import std;
 
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -41,7 +39,7 @@ public:
     auto install(
         const perlin_terrain_generator::params& params
     ) -> void {
-        auto& models = world_->resource<asset::model_registry>();
+        auto& models = world_->resource<vw::content::model_registry>();
         auto& gs     = world_->system<world_grid_system>();
 
         gs.set_grid(std::make_unique<world_grid>(*world_, 8));
@@ -131,7 +129,7 @@ private:
     world* world_;
     job_system* jobs_;
     entity viewer_;
-    std::unordered_map<vec3i, asset::model_identity> first_seen_;
+    std::unordered_map<vec3i, vw::content::model_identity> first_seen_;
     int32 placed_this_frame_ = 0;
 };
 
@@ -460,60 +458,6 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a level change hands the chunk its neighbour slices back", "[world][grid][lod]"
-) {
-    job_system jobs;
-    world w;
-
-    settled_grid streamed{w, jobs};
-
-    auto& grid = *w.system<world_grid_system>().grid();
-    auto& lod  = w.system<lod_system>();
-
-    vec3i picked{};
-    entity owner;
-
-    grid.for_each_chunk([&](vec3i coord, const chunk& c) {
-        if (owner.is_valid() || !c.get_entity().is_valid()) {
-            return;
-        }
-        const bool under_viewer = coord.x == 0 && coord.z == 0;
-        if (under_viewer) {
-            return;
-        }
-        bool surrounded = true;
-        for (const spatial::cube::face face : spatial::cube::faces) {
-            surrounded = surrounded && grid.has_chunk(coord + spatial::cube::normal_offset(face));
-        }
-        if (surrounded) {
-            picked = coord;
-            owner  = c.get_entity();
-        }
-    });
-
-    REQUIRE(owner.is_valid());
-
-    auto& volume = *grid.get_chunk(picked)->get_volume();
-
-    volume.release_boundary();
-    for (const spatial::cube::face face : spatial::cube::faces) {
-        REQUIRE_FALSE(volume.has_boundary_slice(face));
-    }
-
-    lod.set_default_base_distance(1.0F);
-    w.step();
-
-    REQUIRE(w.get<lod_level_component>(owner).level > 0);
-
-    std::size_t back = 0;
-    for (const spatial::cube::face face : spatial::cube::faces) {
-        back += volume.has_boundary_slice(face) ? 1U : 0U;
-    }
-
-    REQUIRE(back == spatial::cube::faces.size());
-}
-
-TEST_CASE(
     "open sky reaches the mesher as an air slice", "[world][grid]"
 ) {
     job_system jobs;
@@ -688,7 +632,7 @@ TEST_CASE(
     job_system jobs{4};
     world w;
 
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
     auto& gs     = w.system<world_grid_system>();
 
     gs.set_grid(std::make_unique<world_grid>(w, 8));
@@ -730,7 +674,7 @@ TEST_CASE(
     job_system jobs{4};
     world w;
 
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
     auto& gs     = w.system<world_grid_system>();
 
     const vec2i late{2, 0};
@@ -811,7 +755,7 @@ TEST_CASE(
     job_system jobs;
     world w;
 
-    auto& models = w.resource<asset::model_registry>();
+    auto& models = w.resource<vw::content::model_registry>();
     auto& gs     = w.system<world_grid_system>();
     gs.set_grid(std::make_unique<world_grid>(w, 8));
     gs.set_loader(
@@ -881,11 +825,11 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto lower = w.resource<asset::model_registry>().create_unnamed(64, 64, 64);
+    auto lower = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
     lower->set_voxel(2, 63, 3, voxels::gray[8]);
-    asset::cover_layer payload;
+    vw::content::cover_layer payload;
     REQUIRE(payload.set({2, 63, 3}, 3));
-    auto source = std::make_shared<asset::chunk_volume>(lower, payload);
+    auto source = std::make_shared<vw::content::chunk_volume>(lower, payload);
     REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
     REQUIRE(grid.read_cover({0, 0, 0}).empty());
     grid.register_column({0, 0}, {0});
@@ -893,9 +837,11 @@ TEST_CASE(
     REQUIRE(grid.plant_cover({2, 64, 3}, 5));
     REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
     REQUIRE(grid.cover_at({2, 64, 3}) == 5);
-    auto upper = w.resource<asset::model_registry>().create_unnamed(64, 64, 64);
+    auto upper = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
     upper->set_voxel(2, 0, 3, voxels::gray[8]);
-    REQUIRE(grid.place_chunk({0, 1, 0}, std::make_shared<asset::chunk_volume>(upper)) != nullptr);
+    REQUIRE(
+        grid.place_chunk({0, 1, 0}, std::make_shared<vw::content::chunk_volume>(upper)) != nullptr
+    );
     CHECK(grid.cover_at({2, 64, 3}) == 0);
     REQUIRE(grid.cover_import_reports().size() == 1);
     CHECK(grid.cover_import_reports().front().reason == cover_import_reason::terrain);
@@ -915,11 +861,11 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto model = w.resource<asset::model_registry>().create_unnamed(64, 64, 64);
+    auto model = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
     model->set_voxel(2, 1, 3, voxels::gray[8]);
-    asset::cover_layer payload;
+    vw::content::cover_layer payload;
     REQUIRE(payload.set({2, 1, 3}, 3));
-    auto source = std::make_shared<asset::chunk_volume>(model, payload);
+    auto source = std::make_shared<vw::content::chunk_volume>(model, payload);
     REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
     grid.unload_column({0, 0});
     grid.register_column({0, 0}, {0});

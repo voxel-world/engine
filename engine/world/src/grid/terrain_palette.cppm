@@ -3,6 +3,7 @@ export module vw.world:terrain.palette;
 import std;
 
 import vw.core;
+import vw.world.content;
 
 export namespace vw::ecs::terrain {
 

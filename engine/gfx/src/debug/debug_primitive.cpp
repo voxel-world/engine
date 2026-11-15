@@ -7,15 +7,13 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
 
-auto debug_vertex::get_binding_descriptions()
-    -> std::vector<vk::VertexInputBindingDescription> {
+auto debug_vertex::get_binding_descriptions() -> std::vector<vk::VertexInputBindingDescription> {
     std::vector<vk::VertexInputBindingDescription> bindings(1);
 
     bindings[0].binding   = 0;

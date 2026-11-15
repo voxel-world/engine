@@ -4,15 +4,17 @@
 import std;
 
 import vw.core;
-import vw.physics;
+import vw.world;
 
 using namespace vw;
 
-TEST_CASE("two boxes overlap when no axis keeps them apart, turned or not", "[physics][geometry]") {
+TEST_CASE(
+    "two boxes overlap when no axis keeps them apart, turned or not", "[physics][geometry]"
+) {
     const physics::oriented_box still{.center = {0.0F, 0.0F, 0.0F}, .half = {1.0F, 1.0F, 1.0F}};
 
     physics::oriented_box beside = still;
-    beside.center             = {2.5F, 0.0F, 0.0F};
+    beside.center                = {2.5F, 0.0F, 0.0F};
     REQUIRE_FALSE(physics::boxes_overlap(still, beside));
     beside.center = {1.9F, 0.0F, 0.0F};
     REQUIRE(physics::boxes_overlap(still, beside));

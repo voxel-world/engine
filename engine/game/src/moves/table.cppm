@@ -3,7 +3,7 @@ export module vw.game:moves.table;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world;
 import :equipment;
 import :abilities;
 
@@ -44,7 +44,8 @@ struct move_table final {
 };
 
 inline constexpr move_table skeleton_moves{
-    .sword  = {.chains = true, .charges = false, .whirls = false, .pommels = false, .telegraphs = true},
+    .sword =
+        {.chains = true, .charges = false, .whirls = false, .pommels = false, .telegraphs = true},
     .shield = {.charges = false, .parries = false, .block = 8.0f, .guard = 40.0f},
     .bow    = {.quick_shots = false, .abilities = false},
 };

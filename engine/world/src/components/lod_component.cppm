@@ -3,7 +3,8 @@ export module vw.world:components.lod;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 
 export namespace vw::ecs {
 

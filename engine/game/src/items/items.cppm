@@ -3,7 +3,7 @@ export module vw.game:items;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world;
 import :combat.rules;
 import :dice;
 import :equipment;
@@ -51,8 +51,8 @@ enum class attribute_kind : uint8 {
 inline constexpr std::size_t attribute_kind_count = 3;
 inline constexpr std::size_t armor_line_count     = 3;
 inline constexpr std::size_t held_kind_count      = 4;
-inline constexpr std::string_view arrow_item     = "arrows";
-inline constexpr std::size_t item_tier_count   = 5;
+inline constexpr std::string_view arrow_item      = "arrows";
+inline constexpr std::size_t item_tier_count      = 5;
 
 struct showcase_part final {
     std::string prefab;
@@ -129,15 +129,18 @@ struct item_rules final {
 };
 
 inline constexpr std::array<std::string_view, held_kind_count> held_names{
-    "none", "sword", "shield", "bow",
+    "none",
+    "sword",
+    "shield",
+    "bow",
 };
 
 struct item final {
-    uint32 kind         = 0;
-    uint32 count        = 1;
-    item_rarity rarity  = item_rarity::common;
-    float32 damage      = 0.0f;
-    float32 armor       = 0.0f;
+    uint32 kind              = 0;
+    uint32 count             = 1;
+    item_rarity rarity       = item_rarity::common;
+    float32 damage           = 0.0f;
+    float32 armor            = 0.0f;
     float32 block_threshold  = 0.0f;
     float32 block_durability = 0.0f;
     attribute_kind attribute = attribute_kind::none;
@@ -150,8 +153,10 @@ struct item final {
 
 class item_catalog final {
 public:
-    [[nodiscard]] static auto parse(std::string_view text) -> std::expected<item_catalog, std::string>;
-    [[nodiscard]] static auto load(const std::filesystem::path& file) -> std::expected<item_catalog, std::string>;
+    [[nodiscard]] static auto parse(std::string_view text)
+        -> std::expected<item_catalog, std::string>;
+    [[nodiscard]] static auto load(const std::filesystem::path& file)
+        -> std::expected<item_catalog, std::string>;
 
     [[nodiscard]] auto find(std::string_view id) const -> std::optional<uint32>;
 
@@ -163,7 +168,9 @@ public:
         return kinds_;
     }
 
-    [[nodiscard]] auto kind(uint32 index) const -> const item_template& {
+    [[nodiscard]] auto kind(
+        uint32 index
+    ) const -> const item_template& {
         return kinds_[index];
     }
 
@@ -173,7 +180,9 @@ public:
 
     [[nodiscard]] auto highest_rarity(uint32 tier, item_rarity wanted) const -> item_rarity;
     [[nodiscard]] auto roll(
-        uint32 kind_index, item_rarity wanted, dice& dice,
+        uint32 kind_index,
+        item_rarity wanted,
+        dice& dice,
         attribute_kind attribute = attribute_kind::none
     ) const -> item;
     [[nodiscard]] auto plain(uint32 kind_index) const -> item;

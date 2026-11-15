@@ -3,10 +3,9 @@ export module vw.sculptor:app;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 import :state;
 import :shortcuts;
@@ -68,7 +67,7 @@ private:
 
     app_state state_;
     operation_manager op_manager_{state_};
-    asset::model_library model_library_;
+    vw::content::model_library model_library_;
     file_service file_service_;
     clip_service clip_service_;
     playback_service playback_service_;

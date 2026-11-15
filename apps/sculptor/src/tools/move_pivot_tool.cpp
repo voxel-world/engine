@@ -3,11 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.asset;
-import vw.ecs;
+import vw.gfx.window;
+import vw.world.content;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -23,8 +21,9 @@ auto move_pivot_tool::target_entity_() const -> ecs::entity {
         return ecs::invalid_entity;
     }
 
-    return engine_->get_world().has<ecs::model_component>(it->second) ? it->second :
-                                                                       ecs::invalid_entity;
+    return engine_->get_world().has<ecs::model_component>(it->second) ?
+        it->second :
+        ecs::invalid_entity;
 }
 
 auto move_pivot_tool::render(

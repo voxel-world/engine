@@ -3,7 +3,6 @@ export module vw.game:combat.rules;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :combat.strike;
 import :dice;
@@ -13,21 +12,21 @@ export namespace vw::game {
 class combat_system;
 
 struct combat_rules final {
-    float32 armor_constant      = 60.0f;
-    float32 tier_growth         = 1.6f;
-    float32 damage_spread       = 0.05f;
-    float32 crit_multiplier     = 2.0f;
-    float32 head_multiplier     = 1.5f;
-    float32 limb_multiplier     = 0.75f;
-    float32 unarmed_damage      = 5.0f;
-    float32 guard_cone_degrees        = 120.0f;
-    float32 heavy_guard_cost          = 2.0f;
-    float32 guard_regen_per_second    = 15.0f;
-    float32 guard_rearm_share         = 0.5f;
-    float32 guard_break_stun_seconds  = 1.0f;
-    float32 parry_window_seconds      = 0.2f;
-    float32 parry_rearm_seconds       = 0.5f;
-    float32 parry_stun_seconds        = 0.8f;
+    float32 armor_constant           = 60.0f;
+    float32 tier_growth              = 1.6f;
+    float32 damage_spread            = 0.05f;
+    float32 crit_multiplier          = 2.0f;
+    float32 head_multiplier          = 1.5f;
+    float32 limb_multiplier          = 0.75f;
+    float32 unarmed_damage           = 5.0f;
+    float32 guard_cone_degrees       = 120.0f;
+    float32 heavy_guard_cost         = 2.0f;
+    float32 guard_regen_per_second   = 15.0f;
+    float32 guard_rearm_share        = 0.5f;
+    float32 guard_break_stun_seconds = 1.0f;
+    float32 parry_window_seconds     = 0.2f;
+    float32 parry_rearm_seconds      = 0.5f;
+    float32 parry_stun_seconds       = 0.8f;
 };
 
 struct character_rules final {
@@ -43,7 +42,8 @@ struct character_rules final {
     float32 dash_weight         = 10.0f;
     uint32 bag_slots            = 8;
 
-    [[nodiscard]] static auto parse(std::string_view text) -> std::expected<character_rules, std::string>;
+    [[nodiscard]] static auto parse(std::string_view text)
+        -> std::expected<character_rules, std::string>;
     [[nodiscard]] static auto load(const std::filesystem::path& file)
         -> std::expected<character_rules, std::string>;
 };
@@ -59,8 +59,8 @@ struct attack_numbers final {
 };
 
 struct defense_numbers final {
-    float32 armor        = 0.0f;
-    uint32 attacker_tier = 1;
+    float32 armor           = 0.0f;
+    uint32 attacker_tier    = 1;
     float32 block_threshold = 0.0f;
 };
 
@@ -89,7 +89,10 @@ enum class poise : uint8 {
 struct faction_component final {
     faction_component() = default;
 
-    explicit faction_component(faction side) : side_{side} {}
+    explicit faction_component(
+        faction side
+    )
+        : side_{side} {}
 
     [[nodiscard]] auto get_faction() const -> faction {
         return side_;
@@ -123,7 +126,9 @@ struct health_component final {
 struct guard_component final {
     using written_by = combat_system;
 
-    [[nodiscard]] auto can_parry(float32 window_seconds) const -> bool {
+    [[nodiscard]] auto can_parry(
+        float32 window_seconds
+    ) const -> bool {
         return may_parry && raised && parry_armed && raised_seconds <= window_seconds;
     }
 
@@ -144,14 +149,14 @@ struct guard_component final {
 struct blow final {
     ecs::entity attacker;
     ecs::entity target;
-    body_zone zone           = body_zone::torso;
+    body_zone zone            = body_zone::torso;
     float32 action_multiplier = 1.0f;
     strike_power power        = strike_power::light;
     vec3f point{0.0f, 0.0f, 0.0f};
-    float32 push = 0.0f;
-    bool ranged  = false;
-    bool recoils = false;
-    bool unarmed = false;
+    float32 push         = 0.0f;
+    bool ranged          = false;
+    bool recoils         = false;
+    bool unarmed         = false;
     float32 root_seconds = 0.0f;
     float32 stun_seconds = 0.0f;
     strike_manner manner = strike_manner::slash;
@@ -177,9 +182,9 @@ struct blow_outcome final {
     blow_result result = blow_result::ignored;
     strike_power power = strike_power::light;
     vec3f point{0.0f, 0.0f, 0.0f};
-    float32 push = 0.0f;
-    bool ranged  = false;
-    bool recoils = false;
+    float32 push         = 0.0f;
+    bool ranged          = false;
+    bool recoils         = false;
     strike_manner manner = strike_manner::slash;
     vec3f travel{0.0f, 0.0f, 0.0f};
 };
@@ -198,14 +203,16 @@ public:
 
     auto update(float32 delta_time) -> void;
 
-    auto enlist(ecs::entity fighter, faction side, int32 health, const combat_stats_component& stats)
-        -> void;
+    auto enlist(
+        ecs::entity fighter, faction side, int32 health, const combat_stats_component& stats
+    ) -> void;
     auto land(const blow& struck) -> blow_outcome;
     auto restore(ecs::entity fighter) -> void;
     auto resize(ecs::entity fighter, int32 health) -> void;
     auto heal(ecs::entity fighter, int32 amount) -> int32;
 
-    auto shield(ecs::entity fighter, float32 threshold, float32 durability, bool parries = true) -> void;
+    auto shield(ecs::entity fighter, float32 threshold, float32 durability, bool parries = true)
+        -> void;
     auto unshield(ecs::entity fighter) -> void;
     auto hold_guard(ecs::entity fighter, bool raised) -> bool;
     auto break_guard(ecs::entity fighter) -> bool;
@@ -218,8 +225,9 @@ private:
     [[nodiscard]] auto settle_(const blow& struck) -> blow_outcome;
     [[nodiscard]] auto faces_(ecs::entity guarding, ecs::entity attacker) const -> bool;
     auto wear_guard_(guard_component& guard, float32 outgoing, strike_power power) const -> bool;
-    [[nodiscard]] auto knocks_down_(const guard_component& guard, float32 outgoing, strike_power power) const
-        -> bool;
+    [[nodiscard]] auto knocks_down_(
+        const guard_component& guard, float32 outgoing, strike_power power
+    ) const -> bool;
 
     ecs::world* world_;
     combat_rules rules_;

@@ -1,9 +1,88 @@
+add_library(vw_world_content STATIC)
+
+target_sources(vw_world_content
+    PUBLIC
+        FILE_SET CXX_MODULES BASE_DIRS src FILES
+            src/content.cppm
+            src/voxel/voxels.cppm
+            src/voxel/catalog.cppm
+            src/voxel/materials.cppm
+            src/model/model.cppm
+            src/model/model_identity.cppm
+            src/model/model_lod.cppm
+            src/model/model_occupancy.cppm
+            src/model/model_links.cppm
+            src/model/model_materials.cppm
+            src/model/model_content.cppm
+            src/model/model_store.cppm
+            src/model/model_volume.cppm
+            src/model/model_edit.cppm
+            src/model/model_access.cppm
+            src/model/light_channel.cppm
+            src/model/light_field.cppm
+            src/model/cover_layer.cppm
+            src/model/chunk_volume.cppm
+            src/animation/anim.cppm
+            src/animation/animation_keyframe.cppm
+            src/animation/animation_channel.cppm
+            src/animation/animation_clip.cppm
+            src/animation/animation_edit.cppm
+            src/animation/animation_fsm.cppm
+            src/content/serial.cppm
+            src/content/version.cppm
+            src/content/text_format.cppm
+            src/content/asset_ref.cppm
+            src/content/vox_format.cppm
+            src/content/voxm_format.cppm
+            src/content/model_library.cppm
+            src/content/voxa_format.cppm
+            src/content/voxf_format.cppm
+            src/content/asset_storage.cppm
+    PRIVATE
+        src/voxel/voxels.cpp
+        src/voxel/catalog.cpp
+        src/voxel/materials.cpp
+        src/model/model.cpp
+        src/model/model_content.cpp
+        src/model/model_store.cpp
+        src/model/model_access.cpp
+        src/model/occupancy_bricks.cpp
+        src/model/model_edit.cpp
+        src/model/cover_layer.cpp
+        src/model/chunk_volume.cpp
+        src/animation/anim.cpp
+        src/animation/animation_edit.cpp
+        src/content/serial.cpp
+        src/content/voxm.cpp
+        src/content/voxf.cpp
+        src/content/asset_ref.cpp
+        src/content/model_library.cpp
+)
+
+target_link_libraries(vw_world_content PUBLIC vw_core)
+target_compile_features(vw_world_content PUBLIC cxx_std_23)
+vw_use_std_module(vw_world_content)
+vw_set_warnings(vw_world_content)
+
 add_library(vw_world STATIC)
 
 target_sources(vw_world
     PUBLIC
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/world.cppm
+            src/ecs/ecs.cppm
+            src/ecs/entity.cppm
+            src/ecs/pool.cppm
+            src/ecs/registry.cppm
+            src/physics/clock/clock.cppm
+            src/physics/collision/collision.cppm
+            src/physics/contact/contact.cppm
+            src/physics/geometry/geometry.cppm
+            src/physics/physics.cppm
+            src/physics/solver/solver.cppm
+            src/physics/space/space.cppm
+            src/physics/voxels/voxels.cppm
+            src/physics/walker/walker.cppm
             src/scene/scene.cppm
             src/scene/scene_codecs.cppm
             src/scene/scene_serial.cppm
@@ -64,10 +143,21 @@ target_sources(vw_world
             src/systems/variant_system.cppm
             src/systems/structure_system.cppm
             src/systems/world_grid_system.cppm
-            src/systems/lod_system.cppm
-            src/systems/particle_system.cppm
     PRIVATE
         src/world.cpp
+        src/ecs/entity.cpp
+        src/ecs/pool.cpp
+        src/ecs/registry.cpp
+        src/physics/clock/clock.cpp
+        src/physics/collision/collision.cpp
+        src/physics/contact/contact.cpp
+        src/physics/geometry/geometry.cpp
+        src/physics/solver/bundles.cpp
+        src/physics/solver/solver.cpp
+        src/physics/solver/touches.cpp
+        src/physics/space/space.cpp
+        src/physics/voxels/voxels.cpp
+        src/physics/walker/walker.cpp
         src/systems/scheduler.cpp
         src/spatial/layers.cpp
         src/spatial/collision_catalog.cpp
@@ -105,11 +195,24 @@ target_sources(vw_world
         src/systems/spatial_system.cpp
         src/systems/transform_system.cpp
         src/systems/world_grid_system.cpp
-        src/systems/lod_system.cpp
-        src/systems/particle_system.cpp
 )
 
-target_link_libraries(vw_world PUBLIC vw_core vw_runtime_jobs vw_asset vw_ecs vw_physics)
+target_link_libraries(vw_world PUBLIC vw_core vw_world_content)
 target_compile_features(vw_world PUBLIC cxx_std_23)
 vw_use_std_module(vw_world)
 vw_set_warnings(vw_world)
+
+add_library(vw_world_runtime STATIC)
+target_sources(vw_world_runtime
+    PUBLIC
+        FILE_SET CXX_MODULES BASE_DIRS src FILES
+            src/runtime.cppm
+            src/runtime/app.cppm
+            src/runtime/engine.cppm
+    PRIVATE
+        src/runtime/engine.cpp
+)
+target_link_libraries(vw_world_runtime PUBLIC vw_core vw_world)
+target_compile_features(vw_world_runtime PUBLIC cxx_std_23)
+vw_use_std_module(vw_world_runtime)
+vw_set_warnings(vw_world_runtime)

@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -17,7 +16,7 @@ create_clip_operation::create_clip_operation(
     : base_operation(), engine_(&engine), state_(&state), params_(params) {}
 
 auto create_clip_operation::execute() -> void {
-    auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     (void)registry.create(params_.name);
     state_->anim.selected_clip_name          = params_.name;
     state_->ui.show_timeline                 = true;
@@ -25,7 +24,7 @@ auto create_clip_operation::execute() -> void {
 }
 
 auto create_clip_operation::undo() -> void {
-    auto& registry = engine_->get_world().resource<asset::animation_clip_registry>();
+    auto& registry = engine_->get_world().resource<vw::content::animation_clip_registry>();
     registry.remove(params_.name);
     state_->anim.selected_clip_name.clear();
     state_->anim.unsaved_clips.erase(params_.name);

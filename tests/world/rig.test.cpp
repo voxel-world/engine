@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -14,8 +13,10 @@ namespace {
 
 constexpr std::string_view identity_transform = "0 0 0\t0 0 0\t1 1 1";
 
-auto make_target(std::string name, std::string parent) -> asset::vox_entity_data {
-    asset::vox_entity_data data;
+auto make_target(
+    std::string name, std::string parent
+) -> vw::content::vox_entity_data {
+    vw::content::vox_entity_data data;
     data.name        = name;
     data.parent_name = std::move(parent);
     data.add("transform", std::string{identity_transform});
@@ -26,17 +27,19 @@ auto make_target(std::string name, std::string parent) -> asset::vox_entity_data
 struct rig_fixture final {
     world w;
     voxel_registry voxel_types;
-    asset::vox_parser_plain parser;
-    asset::model_library library{w.resource<asset::model_registry>(), voxel_types, "."};
+    vw::content::vox_parser_plain parser;
+    vw::content::model_library library{w.resource<vw::content::model_registry>(), voxel_types, "."};
 
     vox_deserializer::result res;
 
-    auto load(std::string_view rig) -> void {
-        asset::vox_prefab_data prefab;
+    auto load(
+        std::string_view rig
+    ) -> void {
+        vw::content::vox_prefab_data prefab;
         prefab.root_name = "root";
         prefab.rig       = rig;
 
-        asset::vox_entity_data root;
+        vw::content::vox_entity_data root;
         root.name = "root";
         root.add("transform", std::string{identity_transform});
         prefab.entities.push_back(root);
@@ -57,19 +60,22 @@ struct rig_fixture final {
     }
 };
 
-auto make_clip(std::string_view rig, std::initializer_list<std::string_view> targets)
-    -> asset::animation_clip {
-    asset::animation_clip clip{"a_walk"};
+auto make_clip(
+    std::string_view rig, std::initializer_list<std::string_view> targets
+) -> vw::content::animation_clip {
+    vw::content::animation_clip clip{"a_walk"};
     clip.set_rig(std::string{rig});
     for (const auto target : targets) {
-        clip.add_track(asset::animation_track{std::string{target}});
+        clip.add_track(vw::content::animation_track{std::string{target}});
     }
     return clip;
 }
 
 }  // namespace
 
-TEST_CASE("the targets of a rig come from the nodes that carry them", "[rig]") {
+TEST_CASE(
+    "the targets of a rig come from the nodes that carry them", "[rig]"
+) {
     rig_fixture fx;
     fx.load("humanoid");
 
@@ -78,7 +84,9 @@ TEST_CASE("the targets of a rig come from the nodes that carry them", "[rig]") {
     REQUIRE(targets == std::vector<std::string>{"body", "head"});
 }
 
-TEST_CASE("a clip of the same rig passes the check", "[rig]") {
+TEST_CASE(
+    "a clip of the same rig passes the check", "[rig]"
+) {
     rig_fixture fx;
     fx.load("humanoid");
 
@@ -91,7 +99,9 @@ TEST_CASE("a clip of the same rig passes the check", "[rig]") {
     REQUIRE(report.unknown_targets.empty());
 }
 
-TEST_CASE("a clip of a foreign rig names both rigs", "[rig]") {
+TEST_CASE(
+    "a clip of a foreign rig names both rigs", "[rig]"
+) {
     rig_fixture fx;
     fx.load("humanoid");
 
@@ -104,7 +114,9 @@ TEST_CASE("a clip of a foreign rig names both rigs", "[rig]") {
     REQUIRE(report.clip_rig == "goblin");
 }
 
-TEST_CASE("a track without a node is reported even when the rigs match", "[rig]") {
+TEST_CASE(
+    "a track without a node is reported even when the rigs match", "[rig]"
+) {
     rig_fixture fx;
     fx.load("humanoid");
 
@@ -116,7 +128,9 @@ TEST_CASE("a track without a node is reported even when the rigs match", "[rig]"
     REQUIRE(report.unknown_targets == std::vector<std::string>{"tail"});
 }
 
-TEST_CASE("a clip without a rig is not a mismatch", "[rig]") {
+TEST_CASE(
+    "a clip without a rig is not a mismatch", "[rig]"
+) {
     rig_fixture fx;
     fx.load("humanoid");
 
@@ -127,7 +141,9 @@ TEST_CASE("a clip without a rig is not a mismatch", "[rig]") {
     REQUIRE(report.clip_rig.empty());
 }
 
-TEST_CASE("a document without a rig checks nothing but the targets", "[rig]") {
+TEST_CASE(
+    "a document without a rig checks nothing but the targets", "[rig]"
+) {
     rig_fixture fx;
     fx.load("");
 

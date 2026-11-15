@@ -2,7 +2,7 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.physics;
+import :physics;
 
 namespace vw::ecs {
 namespace {
@@ -32,15 +32,13 @@ world::world(
 world::world(
     const voxel_registry& voxel_types, collision_catalog collisions
 )
-    : voxel_types_{&voxel_types}
-    , collisions_{std::move(collisions)}
-    , scheduler_{registry_} {
-    resources_.add<asset::model_registry>();
-    resources_.add<asset::animation_clip_registry>();
+    : voxel_types_{&voxel_types}, collisions_{std::move(collisions)}, scheduler_{registry_} {
+    resources_.add<::vw::content::model_registry>();
+    resources_.add<::vw::content::animation_clip_registry>();
     resources_.add<frame_budget>();
     resources_.add<layer_table>();
     add_engine_systems_();
-    core_systems_ = installed_systems_;
+    dormancy_supported_systems_ = installed_systems_;
 
     const uint32 transform_id = component_id_of<transform_component>();
     const uint32 model_id     = component_id_of<model_component>();
@@ -68,10 +66,8 @@ auto world::add_engine_systems_() -> void {
     add_system<animation_system>(tick_stage::pose);
     add_system<variant_system>(tick_stage::pose);
     add_system<structure_system>(tick_stage::pose);
-    add_system<lod_system>(tick_stage::stream);
     add_system<light_system>(tick_stage::stream);
     add_system<world_grid_system>(tick_stage::stream);
-    add_system<particle_system>(tick_stage::stream);
 }
 
 world::~world() {
@@ -85,7 +81,9 @@ world::~world() {
     scheduler_.destroy_all();
 }
 
-auto world::update(float32 frame_seconds) -> void {
+auto world::update(
+    float32 frame_seconds
+) -> void {
     const update_scope processing{updating_};
     scheduler_.open_frame();
     clock_.advance(frame_seconds);
@@ -119,7 +117,9 @@ auto world::tick_() -> void {
     ticking_ = false;
 }
 
-auto world::show_(float32 frame_seconds) -> void {
+auto world::show_(
+    float32 frame_seconds
+) -> void {
     registry_.open_change_tick();
     for (const tick_stage stage : frame_stages) {
         scheduler_.run(stage, frame_seconds);
@@ -135,7 +135,8 @@ auto world::report_late_changes_() -> void {
         log::warn(
             lc_,
             "system '{}' reads the changed set of component {} before system '{}' writes it",
-            scheduler_.actor_name(change.reader), change.component_id,
+            scheduler_.actor_name(change.reader),
+            change.component_id,
             scheduler_.actor_name(change.writer)
         );
     }
@@ -166,11 +167,15 @@ auto world::create() -> modifier {
     return modifier(*this, registry_.create());
 }
 
-auto world::modify(entity ent) -> modifier {
+auto world::modify(
+    entity ent
+) -> modifier {
     return modifier(*this, ent);
 }
 
-auto world::destroy(entity ent) noexcept -> void {
+auto world::destroy(
+    entity ent
+) noexcept -> void {
     if (ent.index < dormant_members_.size() && dormant_members_[ent.index].member == ent) {
         const auto slot = dormant_unit_slot_(dormant_members_[ent.index].root);
         if (slot != dormant_units_.size()) {
@@ -182,15 +187,21 @@ auto world::destroy(entity ent) noexcept -> void {
     registry_.destroy(ent);
 }
 
-auto world::batch_create(uint32 count) -> batch_modifier {
+auto world::batch_create(
+    uint32 count
+) -> batch_modifier {
     return batch_modifier(*this, registry_.batch_create(count));
 }
 
-auto world::batch_modify(std::vector<entity> entities) -> batch_modifier {
+auto world::batch_modify(
+    std::vector<entity> entities
+) -> batch_modifier {
     return batch_modifier(*this, std::move(entities));
 }
 
-auto world::batch_destroy(const std::vector<entity>& entities) noexcept -> void {
+auto world::batch_destroy(
+    const std::vector<entity>& entities
+) noexcept -> void {
     for (const entity ent : entities) {
         if (registry_.exists(ent)) {
             destroy(ent);
@@ -210,7 +221,9 @@ auto world::get_system_timings() const -> std::span<const system_timing> {
     return scheduler_.timings();
 }
 
-auto world::detach_components_(entity ent) noexcept -> void {
+auto world::detach_components_(
+    entity ent
+) noexcept -> void {
     for (uint32 id = 0; id < registry_.pool_count(); ++id) {
         const auto* pool = registry_.try_pool(id);
         if (pool == nullptr || !pool->has(ent)) {

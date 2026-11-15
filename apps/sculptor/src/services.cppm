@@ -3,10 +3,9 @@ export module vw.sculptor:services;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 import :state;
 import :operations;
@@ -22,20 +21,20 @@ struct clip_load_report {
 
 struct clip_playback {
     float32 from = 0.0F;
-    std::optional<asset::animation_loop_mode> loop;
+    std::optional<vw::content::animation_loop_mode> loop;
     std::optional<float32> speed;
 };
 
 struct machine_to_run {
-    asset::animation_fsm machine;
-    asset::voxf_data data;
+    vw::content::animation_fsm machine;
+    vw::content::voxf_data data;
 };
 
 struct clip_playback_status {
-    asset::animation_state state   = asset::animation_state::stopped;
-    float32 time                   = 0.0F;
-    asset::animation_loop_mode loop = asset::animation_loop_mode::once;
-    float32 speed                  = 1.0F;
+    vw::content::animation_state state    = vw::content::animation_state::stopped;
+    float32 time                          = 0.0F;
+    vw::content::animation_loop_mode loop = vw::content::animation_loop_mode::once;
+    float32 speed                         = 1.0F;
 };
 
 class clip_service final {
@@ -47,8 +46,7 @@ public:
     auto save_clip(const std::string& clip_name) const -> bool;
     auto save_clip_as(const std::string& clip_name, const std::string& new_name) const -> bool;
     auto save_all_clips() const -> void;
-    auto load_clip(const std::string& filename, bool ignore_rig = false) const
-        -> clip_load_report;
+    auto load_clip(const std::string& filename, bool ignore_rig = false) const -> clip_load_report;
     auto close_clip(const std::string& clip_name) const -> void;
 
     auto enter_animation_mode() -> void;
@@ -66,30 +64,32 @@ public:
 
     [[nodiscard]] auto open_clips() const -> std::vector<std::string>;
     [[nodiscard]] auto find(std::string_view name) const
-        -> std::expected<std::shared_ptr<asset::animation_clip>, std::string>;
+        -> std::expected<std::shared_ptr<vw::content::animation_clip>, std::string>;
 
     auto create(std::string_view name, bool overwrite) -> outcome;
     auto open(std::string_view name, bool ignore_rig) -> outcome;
     auto select(std::string_view name) -> outcome;
     auto save(std::string_view name) -> outcome;
     auto close(std::string_view name, bool discard_unsaved) -> outcome;
-    auto set_tracks(std::string_view name, std::vector<asset::animation_track> tracks) -> outcome;
-    auto set_events(std::string_view name, std::vector<asset::animation_event> events) -> outcome;
+    auto set_tracks(std::string_view name, std::vector<vw::content::animation_track> tracks)
+        -> outcome;
+    auto set_events(std::string_view name, std::vector<vw::content::animation_event> events)
+        -> outcome;
     auto retarget(std::string_view name, std::string_view from, std::string_view to) -> outcome;
     auto show_pose(std::string_view name, float32 time) -> outcome;
     auto play(std::string_view name, const clip_playback& how) -> outcome;
     auto stop(std::string_view name) -> outcome;
     [[nodiscard]] auto playback(std::string_view name) const -> clip_playback_status;
 
-    [[nodiscard]] auto clip_for_machine(const asset::asset_ref& clip)
-        -> std::shared_ptr<asset::animation_clip>;
+    [[nodiscard]] auto clip_for_machine(const vw::content::asset_ref& clip)
+        -> std::shared_ptr<vw::content::animation_clip>;
     auto run_machines(std::vector<machine_to_run> machines) -> outcome;
     auto stop_machines() -> void;
 
 private:
     struct clip_layer {
         ecs::entity root;
-        std::shared_ptr<asset::animation_clip> clip;
+        std::shared_ptr<vw::content::animation_clip> clip;
         std::size_t index = 0;
     };
 
@@ -100,7 +100,8 @@ private:
     app_state* state_;
     operation_manager* op_manager_;
 
-    std::unordered_map<asset::asset_ref, std::shared_ptr<asset::animation_clip>> machine_clips_;
+    std::unordered_map<vw::content::asset_ref, std::shared_ptr<vw::content::animation_clip>>
+        machine_clips_;
 };
 
 }  // namespace vw::sculptor
@@ -109,7 +110,13 @@ export namespace vw::sculptor {
 
 enum class rename_model_error : uint8 { invalid_name, name_in_use, file_exists, write_failed };
 
-enum class prefab_error : uint8 { invalid_name, already_exists, not_found, read_failed, write_failed };
+enum class prefab_error : uint8 {
+    invalid_name,
+    already_exists,
+    not_found,
+    read_failed,
+    write_failed
+};
 
 [[nodiscard]] auto prefab_filename(std::string_view name) -> std::optional<std::string>;
 [[nodiscard]] auto list_prefabs() -> std::vector<std::string>;
@@ -119,7 +126,9 @@ public:
     using engine_type = gfx::engine;
 
     file_service(
-        engine_type& eng, app_state& state, asset::model_library& library,
+        engine_type& eng,
+        app_state& state,
+        vw::content::model_library& library,
         operation_manager& op_manager
     );
 
@@ -133,22 +142,23 @@ public:
     auto rename_model(std::string_view node, std::string_view stem, bool overwrite)
         -> std::expected<void, rename_model_error>;
     [[nodiscard]] auto free_model_ref(std::string_view stem, bool overwrite) const
-        -> std::expected<asset::asset_ref, rename_model_error>;
+        -> std::expected<vw::content::asset_ref, rename_model_error>;
 
     auto collect_dirty_models() -> void;
 
 private:
     auto write_(
-        const asset::asset_ref& prefab_ref, bool copy_all = false,
+        const vw::content::asset_ref& prefab_ref,
+        bool copy_all                        = false,
         std::optional<ecs::entity> fixed_ref = {}
     ) -> bool;
     auto reset_document_() -> void;
 
-    [[nodiscard]] auto is_model_referenced_(const asset::asset_ref& ref) const -> bool;
+    [[nodiscard]] auto is_model_referenced_(const vw::content::asset_ref& ref) const -> bool;
 
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
     operation_manager* op_manager_;
 };
 
@@ -168,10 +178,10 @@ public:
     auto copy() -> void;
     auto cut() -> void;
     auto erase() -> void;
-    auto fill(asset::fill_scope scope) -> void;
+    auto fill(vw::content::fill_scope scope) -> void;
 
     auto begin_paste() -> void;
-    auto reorient_paste(const asset::voxel_orientation& how) -> void;
+    auto reorient_paste(const vw::content::voxel_orientation& how) -> void;
     auto apply_paste() -> void;
     auto cancel_paste() -> void;
 
@@ -179,7 +189,7 @@ public:
 
 private:
     [[nodiscard]] auto volume_entity_(const std::string& node_name) const -> ecs::entity;
-    [[nodiscard]] auto edited_volume_() const -> asset::model_resource;
+    [[nodiscard]] auto edited_volume_() const -> vw::content::model_resource;
 
     auto drop_stale_selection_() -> void;
     auto leave_paste_() -> void;
@@ -208,40 +218,48 @@ public:
     [[nodiscard]] auto has_key_at_cursor() const -> bool;
 
     auto move_keyframe(
-        const std::string& track_name, asset::animation_property property, uint32 keyframe_id,
+        const std::string& track_name,
+        vw::content::animation_property property,
+        uint32 keyframe_id,
         float32 time
     ) -> void;
 
     auto set_keyframe(
-        const std::string& track_name, asset::animation_property property,
+        const std::string& track_name,
+        vw::content::animation_property property,
         const keyframe_value& keyframe
     ) -> void;
 
     auto modify_keyframe(
-        const std::string& track_name, asset::animation_property property,
-        const keyframe_value& old_keyframe, const keyframe_value& new_keyframe
+        const std::string& track_name,
+        vw::content::animation_property property,
+        const keyframe_value& old_keyframe,
+        const keyframe_value& new_keyframe
     ) -> void;
 
     auto preview_keyframe(
-        const std::string& track_name, asset::animation_property property,
+        const std::string& track_name,
+        vw::content::animation_property property,
         const keyframe_value& keyframe
     ) -> void;
 
 private:
     [[nodiscard]] auto place_keyframe_(
-        const std::string& track_name, asset::animation_property property,
-        const keyframe_value& keyframe, const std::optional<keyframe_value>& replaced,
+        const std::string& track_name,
+        vw::content::animation_property property,
+        const keyframe_value& keyframe,
+        const std::optional<keyframe_value>& replaced,
         bool track_exists
     ) const -> std::vector<std::unique_ptr<base_operation>>;
 
     auto execute_parts_(std::vector<std::unique_ptr<base_operation>> parts) -> void;
 
     [[nodiscard]] auto key_at_(
-        const std::string& track_name, asset::animation_property property, float32 time
+        const std::string& track_name, vw::content::animation_property property, float32 time
     ) const -> std::optional<keyframe_value>;
 
     [[nodiscard]] auto pose_value_(
-        ecs::entity ent, asset::animation_property property, float32 time
+        ecs::entity ent, vw::content::animation_property property, float32 time
     ) const -> keyframe_value;
 
     engine_type* engine_;
@@ -273,16 +291,16 @@ export namespace vw::sculptor {
 
 struct machine_parameter {
     std::string name;
-    asset::voxf_param_type type = asset::voxf_param_type::real;
-    float32 value               = 0.0F;
+    vw::content::voxf_param_type type = vw::content::voxf_param_type::real;
+    float32 value                     = 0.0F;
 };
 
 struct machine_layer_status {
-    asset::asset_ref machine;
+    vw::content::asset_ref machine;
     std::string state;
     std::string clip;
-    asset::animation_state playback = asset::animation_state::stopped;
-    float32 time                    = 0.0F;
+    vw::content::animation_state playback = vw::content::animation_state::stopped;
+    float32 time                          = 0.0F;
 };
 
 struct machine_run_status {
@@ -303,8 +321,11 @@ public:
     using engine_type = gfx::engine;
 
     fsm_service(
-        engine_type& eng, app_state& state, asset::model_library& library,
-        operation_manager& op_manager, clip_service& clips
+        engine_type& eng,
+        app_state& state,
+        vw::content::model_library& library,
+        operation_manager& op_manager,
+        clip_service& clips
     );
 
     auto enter(std::size_t layer) -> bool;
@@ -312,24 +333,24 @@ public:
     auto save() -> bool;
     auto leave() -> void;
 
-    auto create(std::string_view filename) -> std::optional<asset::asset_ref>;
+    auto create(std::string_view filename) -> std::optional<vw::content::asset_ref>;
 
-    [[nodiscard]] auto machines() const -> std::vector<asset::asset_ref>;
+    [[nodiscard]] auto machines() const -> std::vector<vw::content::asset_ref>;
 
     using outcome = std::expected<void, std::string>;
 
-    [[nodiscard]] static auto machine_ref(std::string_view name) -> asset::asset_ref;
+    [[nodiscard]] static auto machine_ref(std::string_view name) -> vw::content::asset_ref;
     [[nodiscard]] auto machine_files() const -> std::vector<std::string>;
-    [[nodiscard]] auto layer_of(const asset::asset_ref& machine) const
+    [[nodiscard]] auto layer_of(const vw::content::asset_ref& machine) const
         -> std::optional<std::size_t>;
 
-    [[nodiscard]] auto read(const asset::asset_ref& machine) const
-        -> std::expected<asset::voxf_data, std::string>;
-    auto replace(const asset::asset_ref& machine, asset::voxf_data data) -> outcome;
+    [[nodiscard]] auto read(const vw::content::asset_ref& machine) const
+        -> std::expected<vw::content::voxf_data, std::string>;
+    auto replace(const vw::content::asset_ref& machine, vw::content::voxf_data data) -> outcome;
     auto save_open() -> outcome;
     auto create_machine(std::string_view name, bool attach)
-        -> std::expected<asset::asset_ref, std::string>;
-    auto set_machines(std::vector<asset::asset_ref> wanted) -> outcome;
+        -> std::expected<vw::content::asset_ref, std::string>;
+    auto set_machines(std::vector<vw::content::asset_ref> wanted) -> outcome;
 
     auto run() -> outcome;
     auto stop() -> void;
@@ -351,14 +372,14 @@ private:
     [[nodiscard]] auto snapshot_() const -> run_snapshot;
     auto start_(const run_snapshot* kept) -> outcome;
 
-    std::vector<asset::asset_ref> running_refs_;
-    std::vector<asset::voxf_param> running_params_;
-    asset::voxf_data running_document_;
+    std::vector<vw::content::asset_ref> running_refs_;
+    std::vector<vw::content::voxf_param> running_params_;
+    vw::content::voxf_data running_document_;
     std::string run_note_;
 
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
     operation_manager* op_manager_;
     clip_service* clips_;
 };
@@ -369,7 +390,7 @@ export namespace vw::sculptor {
 
 struct volume_spec {
     std::optional<vec3i> blank_size;
-    asset::asset_ref source;
+    vw::content::asset_ref source;
 };
 
 struct socket_spec {
@@ -380,7 +401,7 @@ struct socket_spec {
 };
 
 struct variant_spec {
-    std::vector<asset::asset_ref> candidates;
+    std::vector<vw::content::asset_ref> candidates;
     std::size_t selected = 0;
 };
 
@@ -419,7 +440,7 @@ struct duplicate_spec {
     std::string name;
     std::optional<std::string> parent;
     std::unordered_map<std::string, std::string> names;
-    std::optional<asset::voxel_axis> mirror;
+    std::optional<vw::content::voxel_axis> mirror;
 };
 
 inline constexpr int32 max_volume_side = 64;
@@ -430,8 +451,11 @@ public:
     using outcome     = std::expected<void, std::string>;
 
     node_service(
-        engine_type& eng, app_state& state, asset::model_library& library,
-        operation_manager& op_manager, clip_service& clips
+        engine_type& eng,
+        app_state& state,
+        vw::content::model_library& library,
+        operation_manager& op_manager,
+        clip_service& clips
     );
 
     [[nodiscard]] auto names() const -> std::vector<std::string>;
@@ -459,41 +483,57 @@ private:
         -> outcome;
 
     [[nodiscard]] auto plan_components_(
-        const std::string& name, std::optional<ecs::entity> existing,
-        const component_changes& changes, parts& steps
+        const std::string& name,
+        std::optional<ecs::entity> existing,
+        const component_changes& changes,
+        parts& steps
     ) const -> outcome;
     [[nodiscard]] auto plan_volume_(
-        const std::string& name, std::optional<ecs::entity> existing,
-        const component_changes& changes, parts& steps
+        const std::string& name,
+        std::optional<ecs::entity> existing,
+        const component_changes& changes,
+        parts& steps
     ) const -> outcome;
     [[nodiscard]] auto plan_anim_target_(
-        const std::string& name, std::optional<ecs::entity> existing,
-        const component_changes& changes, parts& steps
+        const std::string& name,
+        std::optional<ecs::entity> existing,
+        const component_changes& changes,
+        parts& steps
     ) const -> outcome;
     [[nodiscard]] auto plan_sockets_(
-        const std::string& name, std::optional<ecs::entity> existing,
-        const component_changes& changes, parts& steps
+        const std::string& name,
+        std::optional<ecs::entity> existing,
+        const component_changes& changes,
+        parts& steps
     ) const -> outcome;
     [[nodiscard]] auto plan_colliders_(
-        const std::string& name, std::optional<ecs::entity> existing,
-        const component_changes& changes, parts& steps
+        const std::string& name,
+        std::optional<ecs::entity> existing,
+        const component_changes& changes,
+        parts& steps
     ) const -> outcome;
     [[nodiscard]] auto plan_variant_(
-        const std::string& name, std::optional<ecs::entity> existing,
-        const component_changes& changes, parts& steps
+        const std::string& name,
+        std::optional<ecs::entity> existing,
+        const component_changes& changes,
+        parts& steps
     ) const -> outcome;
     [[nodiscard]] auto plan_structure_(
-        const std::string& name, std::optional<ecs::entity> existing,
-        const component_changes& changes, parts& steps
+        const std::string& name,
+        std::optional<ecs::entity> existing,
+        const component_changes& changes,
+        parts& steps
     ) const -> outcome;
     [[nodiscard]] auto plan_points_(
-        const std::string& name, std::optional<ecs::entity> existing,
-        const component_changes& changes, parts& steps
+        const std::string& name,
+        std::optional<ecs::entity> existing,
+        const component_changes& changes,
+        parts& steps
     ) const -> outcome;
 
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
     operation_manager* op_manager_;
     clip_service* clips_;
 };
@@ -513,22 +553,26 @@ class volume_service final {
 public:
     using engine_type = gfx::engine;
     using outcome     = std::expected<void, std::string>;
-    using volume      = asset::model_resource;
+    using volume      = vw::content::model_resource;
 
     volume_service(
-        engine_type& eng, app_state& state, operation_manager& op_manager, file_service& files,
+        engine_type& eng,
+        app_state& state,
+        operation_manager& op_manager,
+        file_service& files,
         clip_service& clips
     );
 
     [[nodiscard]] auto find(std::string_view node) const -> std::expected<volume, std::string>;
 
     auto write(
-        std::string_view node, std::vector<asset::voxel_edit> edits,
-        std::optional<asset::voxel_axis> symmetry = std::nullopt
+        std::string_view node,
+        std::vector<vw::content::voxel_edit> edits,
+        std::optional<vw::content::voxel_axis> symmetry = std::nullopt
     ) -> outcome;
     auto resize(std::string_view node, vec3i grown_at_min, vec3i grown_at_max) -> outcome;
     auto trim(std::string_view node) -> outcome;
-    auto reorient(std::string_view node, const asset::voxel_orientation& how) -> outcome;
+    auto reorient(std::string_view node, const vw::content::voxel_orientation& how) -> outcome;
     auto set_pivot(std::string_view node, const vec3f& pivot) -> outcome;
     auto rename(std::string_view node, std::string_view stem, bool overwrite) -> outcome;
 
@@ -566,9 +610,9 @@ struct view_request {
 struct view_report {
     std::string looking_at;
     vec3f target;
-    float32 distance = 0.0F;
-    float32 height   = 0.0F;
-    float32 width    = 0.0F;
+    float32 distance                = 0.0F;
+    float32 height                  = 0.0F;
+    float32 width                   = 0.0F;
     gfx::projection_kind projection = gfx::projection_kind::perspective;
 };
 
@@ -605,7 +649,7 @@ public:
     using engine_type = gfx::engine;
     using outcome     = std::expected<void, std::string>;
 
-    preview_service(engine_type& eng, app_state& state, asset::model_library& library);
+    preview_service(engine_type& eng, app_state& state, vw::content::model_library& library);
 
     auto show(std::string_view node, std::string_view socket, std::string_view prefab) -> outcome;
     auto hide(std::string_view node, std::string_view socket) -> outcome;
@@ -619,7 +663,7 @@ private:
 
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
 };
 
 }  // namespace vw::sculptor
@@ -637,7 +681,7 @@ public:
     using engine_type = gfx::engine;
     using outcome     = std::expected<void, std::string>;
 
-    fitting_service(engine_type& eng, app_state& state, asset::model_library& library);
+    fitting_service(engine_type& eng, app_state& state, vw::content::model_library& library);
 
     auto show(std::string_view prefab, std::string_view node, std::string_view socket) -> outcome;
     auto hide() -> void;
@@ -655,7 +699,7 @@ private:
 
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
 };
 
 }  // namespace vw::sculptor

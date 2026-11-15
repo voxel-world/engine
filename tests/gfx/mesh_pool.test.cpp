@@ -3,9 +3,7 @@
 import std;
 
 import vw.core;
-import vw.runtime.jobs;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -18,7 +16,7 @@ public:
     pool_fixture()
         : jobs_{2}
         , pool_{registry_, jobs_}
-        , model_{std::make_shared<asset::model>(identity_pool_, pages_, 64, 64, 64)} {
+        , model_{std::make_shared<vw::content::model>(identity_pool_, pages_, 64, 64, 64)} {
         for (int32 x = 0; x < 64; ++x) {
             for (int32 z = 0; z < 64; ++z) {
                 const int32 height = 8 + ((x + z) % 3);
@@ -33,11 +31,11 @@ public:
         return pool_;
     }
 
-    [[nodiscard]] auto identity() const -> asset::model_identity {
+    [[nodiscard]] auto identity() const -> vw::content::model_identity {
         return model_->get_identity();
     }
 
-    [[nodiscard]] auto voxels() -> asset::model& {
+    [[nodiscard]] auto voxels() -> vw::content::model& {
         return *model_;
     }
 
@@ -45,7 +43,7 @@ public:
         int32 step
     ) -> void {
         REQUIRE(pool_.request_mesh(
-            asset::legacy_model_resource(model_), nullptr, gfx::mesh_options{.lod_step = step}
+            vw::content::legacy_model_resource(model_), nullptr, gfx::mesh_options{.lod_step = step}
         ));
     }
 
@@ -55,12 +53,12 @@ public:
     }
 
 private:
-    asset::model_identity_pool identity_pool_;
-    asset::page_pool pages_;
+    vw::content::model_identity_pool identity_pool_;
+    vw::content::page_pool pages_;
     voxel_registry registry_;
     job_system jobs_;
     gfx::mesh_pool pool_;
-    std::shared_ptr<asset::model> model_;
+    std::shared_ptr<vw::content::model> model_;
 };
 
 }  // namespace
@@ -68,8 +66,8 @@ private:
 TEST_CASE(
     "a closed mesh pool rejects requests without leaving a pending completion", "[mesh][jobs]"
 ) {
-    asset::model_registry models;
-    auto model = asset::create_model_resource(models, vec3i{8, 8, 8});
+    vw::content::model_registry models;
+    auto model = vw::content::create_model_resource(models, vec3i{8, 8, 8});
     model.edit().set(1, 1, 1, voxels::gray[8]);
     voxel_registry registry;
     job_system jobs{1};
@@ -86,8 +84,8 @@ TEST_CASE(
 TEST_CASE(
     "closing one mesh pool leaves another pool on the same workers usable", "[mesh][jobs]"
 ) {
-    asset::model_registry models;
-    auto model = asset::create_model_resource(models, vec3i{8, 8, 8});
+    vw::content::model_registry models;
+    auto model = vw::content::create_model_resource(models, vec3i{8, 8, 8});
     model.edit().set(1, 1, 1, voxels::gray[8]);
     voxel_registry registry;
     job_system jobs{1};
@@ -106,7 +104,7 @@ TEST_CASE(
 TEST_CASE(
     "a pending managed mesh survives removal of its owner and store", "[mesh][model_runtime]"
 ) {
-    asset::model_identity_pool identities;
+    vw::content::model_identity_pool identities;
     voxel_registry registry;
     std::promise<void> released;
     std::promise<void> started;
@@ -122,15 +120,15 @@ TEST_CASE(
         gate.wait();
     }));
     REQUIRE(begun.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
-    asset::model_identity asked;
+    vw::content::model_identity asked;
     {
-        asset::model_store store{identities};
+        vw::content::model_store store{identities};
         auto builder = store.create_builder({64, 64, 64});
         REQUIRE(builder.has_value());
         REQUIRE(builder->fill(voxels::red[8]).has_value());
         auto owner = store.create_dynamic(std::move(*builder));
         REQUIRE(owner.has_value());
-        auto resource = asset::resource_from(store, owner->reference());
+        auto resource = vw::content::resource_from(store, owner->reference());
         REQUIRE(resource.has_value());
         asked = resource->identity();
         REQUIRE(pool.request_mesh(*resource, nullptr));
@@ -174,12 +172,12 @@ TEST_CASE(
     "boundary edits retire pending meshes across every level without editing content",
     "[mesh][boundary]"
 ) {
-    asset::model_registry registry;
-    auto model = asset::create_model_resource(registry, vec3i{64, 64, 64});
+    vw::content::model_registry registry;
+    auto model = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
     model.edit().set(63, 2, 2, voxels::gray[8]);
-    auto neighbor = asset::create_model_resource(registry, vec3i{64, 64, 64});
+    auto neighbor = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
     neighbor.edit().set(0, 2, 2, voxels::gray[8]);
-    auto volume = std::make_shared<asset::chunk_volume>(model);
+    auto volume = std::make_shared<vw::content::chunk_volume>(model);
     for (const spatial::cube::face face : spatial::cube::faces) {
         volume->set_boundary_air(face);
     }
@@ -230,12 +228,12 @@ TEST_CASE(
     "stale boundary completions cannot publish a mesh or clear fresher neighbor data",
     "[mesh][boundary]"
 ) {
-    asset::model_registry registry;
-    auto model = asset::create_model_resource(registry, vec3i{64, 64, 64});
+    vw::content::model_registry registry;
+    auto model = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
     model.edit().set(63, 2, 2, voxels::gray[8]);
-    auto neighbor = asset::create_model_resource(registry, vec3i{64, 64, 64});
+    auto neighbor = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
     neighbor.edit().set(0, 2, 2, voxels::gray[8]);
-    auto volume = std::make_shared<asset::chunk_volume>(model);
+    auto volume = std::make_shared<vw::content::chunk_volume>(model);
     volume->set_boundary_air(spatial::cube::face::pos_x);
     voxel_registry voxels;
     job_system jobs{2};
@@ -352,17 +350,17 @@ TEST_CASE(
 TEST_CASE(
     "the pool keys by the level asked for, the mesh by the one it got", "[mesh][lod]"
 ) {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
     voxel_registry registry;
     job_system jobs{2};
     gfx::mesh_pool pool{registry, jobs};
 
-    auto small = std::make_shared<asset::model>(identity_pool, pages, 32, 32, 32);
+    auto small = std::make_shared<vw::content::model>(identity_pool, pages, 32, 32, 32);
     small->set_voxel(4, 4, 4, voxels::gray[8]);
 
     REQUIRE(pool.request_mesh(
-        asset::legacy_model_resource(small), nullptr, gfx::mesh_options{.lod_step = 4}
+        vw::content::legacy_model_resource(small), nullptr, gfx::mesh_options{.lod_step = 4}
     ));
     pool.wait_for_generation();
     pool.process_completed(64);

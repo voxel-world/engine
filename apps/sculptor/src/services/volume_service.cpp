@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -91,8 +90,8 @@ auto volume_service::enter_(
 
 auto volume_service::write(
     std::string_view node,
-    std::vector<asset::voxel_edit> edits,
-    std::optional<asset::voxel_axis> symmetry
+    std::vector<vw::content::voxel_edit> edits,
+    std::optional<vw::content::voxel_axis> symmetry
 ) -> outcome {
     const auto held = enter_(node);
     if (!held) {
@@ -126,15 +125,15 @@ auto volume_service::write(
         const std::size_t given = edits.size();
         edits.reserve(given * 2);
         for (std::size_t index = 0; index < given; ++index) {
-            asset::voxel_edit across = edits[index];
-            across.position[axis]    = last - across.position[axis];
+            vw::content::voxel_edit across = edits[index];
+            across.position[axis]          = last - across.position[axis];
             edits.push_back(across);
         }
     }
 
     const vec3i size = held->read().size();
-    for (const asset::voxel_edit& edit : edits) {
-        if (!asset::contains(size, edit.position)) {
+    for (const vw::content::voxel_edit& edit : edits) {
+        if (!vw::content::contains(size, edit.position)) {
             return refuse(
                 std::format(
                     "[{}, {}, {}] is outside the volume of '{}', which spans [0, 0, 0] to [{}, {}, "
@@ -226,7 +225,7 @@ auto volume_service::trim(
         return refuse(held.error());
     }
 
-    const auto occupied = asset::occupied_bounds(*held);
+    const auto occupied = vw::content::occupied_bounds(*held);
     if (!occupied) {
         return refuse(
             std::format("the volume of '{}' is empty, there is nothing to trim to", node)
@@ -245,13 +244,13 @@ auto volume_service::trim(
 }
 
 auto volume_service::reorient(
-    std::string_view node, const asset::voxel_orientation& how
+    std::string_view node, const vw::content::voxel_orientation& how
 ) -> outcome {
     const auto held = enter_(node);
     if (!held) {
         return refuse(held.error());
     }
-    if (how == asset::voxel_orientation{}) {
+    if (how == vw::content::voxel_orientation{}) {
         return {};
     }
 

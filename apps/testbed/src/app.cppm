@@ -3,10 +3,8 @@ export module vw.testbed:app;
 import std;
 
 import vw.core;
-import vw.input;
-import vw.ecs;
+import vw.gfx.window;
 import vw.world;
-import vw.platform;
 import vw.gfx;
 
 import :args;
@@ -57,7 +55,9 @@ struct voxel_pick {
 class testbed_app final : public gfx::app {
 public:
     testbed_app(
-        gfx::engine& eng, const arg_reader& args, const scene_factory& make_scene,
+        gfx::engine& eng,
+        const arg_reader& args,
+        const scene_factory& make_scene,
         const camera_factory& make_camera
     );
     ~testbed_app() override;
@@ -148,11 +148,9 @@ private:
     auto tick_shot_() -> void;
     [[nodiscard]] auto aimed_(camera_hint hint) const -> camera_hint;
 
-
-
     std::unique_ptr<gfx::free_camera_controller> camera_controller_;
-    ecs::world_grid* world_grid_ = nullptr;
-    ecs::entity viewer_          = ecs::invalid_entity;
+    ecs::world_grid* world_grid_              = nullptr;
+    ecs::entity viewer_                       = ecs::invalid_entity;
     ecs::perlin_terrain_generator* generator_ = nullptr;
     ecs::perlin_terrain_generator::params generator_params_;
     bool camera_placed_ = false;
@@ -172,9 +170,9 @@ private:
     std::optional<voxel_pick> hovered_;
 
     gfx::quality_tier quality_ = gfx::default_quality;
-    uint32 view_distance_ = ecs::default_view_distance;
-    float32 lod_distance_ = ecs::lod_base_chunks_behind_fog(ecs::default_view_distance);
-    int32 lod_level_       = -1;
+    uint32 view_distance_      = ecs::default_view_distance;
+    float32 lod_distance_      = gfx::lod_base_chunks_behind_fog(ecs::default_view_distance);
+    int32 lod_level_           = -1;
 
     float32 bench_altitude_   = 0.0f;
     mutable bool bench_ready_ = false;
@@ -193,11 +191,11 @@ private:
     std::optional<std::filesystem::path> shot_path_;
     std::optional<float32> pitch_;
     std::optional<float32> yaw_;
-    float32 lift_ = 0.0f;
-    int32 shot_frames_   = 0;
+    float32 lift_               = 0.0f;
+    int32 shot_frames_          = 0;
     int32 shot_frame_           = 0;
     int32 shot_requested_frame_ = 0;
-    bool shot_requested_ = false;
+    bool shot_requested_        = false;
 
     std::unique_ptr<scene> scene_;
 

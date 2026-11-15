@@ -3,13 +3,14 @@ export module vw.world:systems.resources;
 import std;
 
 import vw.core;
+import vw.world.content;
 
 namespace vw::ecs::detail {
 
 auto next_resource_id() -> uint32;
 
 struct held_resource {
-    void* value             = nullptr;
+    void* value            = nullptr;
     void (*destroy)(void*) = nullptr;
 };
 

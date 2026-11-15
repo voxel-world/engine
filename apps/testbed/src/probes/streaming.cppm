@@ -3,7 +3,6 @@ export module vw.testbed:probes.streaming;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import vw.gfx;
 
@@ -18,7 +17,10 @@ struct streaming_holes {
 // см. docs/architecture/world.md#мировая-сетка
 class streaming_probe {
 public:
-    explicit streaming_probe(bool wanted) : wanted_{wanted} {}
+    explicit streaming_probe(
+        bool wanted
+    )
+        : wanted_{wanted} {}
 
     [[nodiscard]] auto wanted() const -> bool {
         return wanted_;

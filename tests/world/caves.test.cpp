@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -17,11 +16,14 @@ public:
     static constexpr int32 chunk = 64;
 
     sampled_region(
-        int32 columns_x, int32 columns_z, perlin_terrain_generator& gen, int32 origin_x = 0,
+        int32 columns_x,
+        int32 columns_z,
+        perlin_terrain_generator& gen,
+        int32 origin_x = 0,
         int32 origin_z = 0
     )
         : columns_x_{columns_x}, columns_z_{columns_z} {
-        std::vector<std::pair<vec3i, asset::model_resource>> chunks;
+        std::vector<std::pair<vec3i, vw::content::model_resource>> chunks;
 
         for (int32 ix = 0; ix < columns_x_; ++ix) {
             for (int32 iz = 0; iz < columns_z_; ++iz) {
@@ -41,8 +43,7 @@ public:
                 for (auto& [cy, data] : column.get_all_chunk_data()) {
                     min_y_ = std::min(min_y_, cy);
                     max_y_ = std::max(max_y_, cy);
-                    chunks.emplace_back(
-                        vec3i{ix, cy, iz}, data.volume->voxel_resource());
+                    chunks.emplace_back(vec3i{ix, cy, iz}, data.volume->voxel_resource());
                 }
             }
         }
@@ -58,8 +59,11 @@ public:
                         if (voxels.is_empty(x, y, z)) {
                             continue;
                         }
-                        solid_[at((coord.x * chunk) + x, ((coord.y - min_y_) * chunk) + y,
-                                  (coord.z * chunk) + z)] = true;
+                        solid_[at(
+                            (coord.x * chunk) + x,
+                            ((coord.y - min_y_) * chunk) + y,
+                            (coord.z * chunk) + z
+                        )] = true;
                     }
                 }
             }
@@ -80,23 +84,35 @@ public:
         }
     }
 
-    [[nodiscard]] auto size_x() const -> int32 { return columns_x_ * chunk; }
-    [[nodiscard]] auto size_y() const -> int32 { return columns_y_ * chunk; }
-    [[nodiscard]] auto size_z() const -> int32 { return columns_z_ * chunk; }
+    [[nodiscard]] auto size_x() const -> int32 {
+        return columns_x_ * chunk;
+    }
+    [[nodiscard]] auto size_y() const -> int32 {
+        return columns_y_ * chunk;
+    }
+    [[nodiscard]] auto size_z() const -> int32 {
+        return columns_z_ * chunk;
+    }
 
-    [[nodiscard]] auto is_solid(int32 x, int32 y, int32 z) const -> bool {
+    [[nodiscard]] auto is_solid(
+        int32 x, int32 y, int32 z
+    ) const -> bool {
         if (x < 0 || y < 0 || z < 0 || x >= size_x() || y >= size_y() || z >= size_z()) {
             return true;
         }
         return solid_[at(x, y, z)];
     }
 
-    [[nodiscard]] auto is_underground(int32 x, int32 y, int32 z) const -> bool {
+    [[nodiscard]] auto is_underground(
+        int32 x, int32 y, int32 z
+    ) const -> bool {
         const std::size_t column = (static_cast<std::size_t>(z) * size_x()) + x;
         return y > lowest_solid_[column] && y < highest_solid_[column];
     }
 
-    [[nodiscard]] auto at(int32 x, int32 y, int32 z) const -> std::size_t {
+    [[nodiscard]] auto at(
+        int32 x, int32 y, int32 z
+    ) const -> std::size_t {
         return (static_cast<std::size_t>(y) * size_z() + z) * size_x() + x;
     }
 
@@ -119,9 +135,9 @@ struct cave_stats {
 
     std::size_t roomy = 0;
 
-    std::size_t systems         = 0;
-    std::size_t largest_system  = 0;
-    std::size_t median_system   = 0;
+    std::size_t systems        = 0;
+    std::size_t largest_system = 0;
+    std::size_t median_system  = 0;
 
     std::size_t reachable = 0;
 
@@ -131,7 +147,9 @@ struct cave_stats {
 constexpr vec3i arena_body_units{12, 28, 12};
 const int32 world_units_per_voxel = perlin_terrain_generator::params{}.world_units_per_voxel;
 
-[[nodiscard]] auto voxels_covering(int32 world_units) -> int32 {
+[[nodiscard]] auto voxels_covering(
+    int32 world_units
+) -> int32 {
     return (world_units + world_units_per_voxel - 1) / world_units_per_voxel;
 }
 
@@ -141,7 +159,9 @@ const vec3i arena_body_voxels{
     voxels_covering(arena_body_units.z),
 };
 
-auto fits_arena_body(const sampled_region& r, int32 x, int32 y, int32 z) -> bool {
+auto fits_arena_body(
+    const sampled_region& r, int32 x, int32 y, int32 z
+) -> bool {
     for (int32 dx = 0; dx < arena_body_voxels.x; ++dx) {
         for (int32 dy = 0; dy < arena_body_voxels.y; ++dy) {
             for (int32 dz = 0; dz < arena_body_voxels.z; ++dz) {
@@ -154,7 +174,9 @@ auto fits_arena_body(const sampled_region& r, int32 x, int32 y, int32 z) -> bool
     return true;
 }
 
-auto clear_cube(const sampled_region& r, int32 x, int32 y, int32 z, int32 radius) -> bool {
+auto clear_cube(
+    const sampled_region& r, int32 x, int32 y, int32 z, int32 radius
+) -> bool {
     for (int32 dx = -radius; dx <= radius; ++dx) {
         for (int32 dy = -radius; dy <= radius; ++dy) {
             for (int32 dz = -radius; dz <= radius; ++dz) {
@@ -167,11 +189,12 @@ auto clear_cube(const sampled_region& r, int32 x, int32 y, int32 z, int32 radius
     return true;
 }
 
-auto measure(const sampled_region& r) -> cave_stats {
+auto measure(
+    const sampled_region& r
+) -> cave_stats {
     cave_stats stats;
 
-    const std::size_t volume =
-        static_cast<std::size_t>(r.size_x()) * r.size_y() * r.size_z();
+    const std::size_t volume = static_cast<std::size_t>(r.size_x()) * r.size_y() * r.size_z();
 
     std::vector<uint8> walkable(volume, 0);
 
@@ -190,8 +213,12 @@ auto measure(const sampled_region& r) -> cave_stats {
                 ++stats.underground_air;
 
                 constexpr std::array<vec3i, 6> sides{
-                    vec3i{1, 0, 0},  vec3i{-1, 0, 0}, vec3i{0, 1, 0},
-                    vec3i{0, -1, 0}, vec3i{0, 0, 1},  vec3i{0, 0, -1},
+                    vec3i{1, 0, 0},
+                    vec3i{-1, 0, 0},
+                    vec3i{0, 1, 0},
+                    vec3i{0, -1, 0},
+                    vec3i{0, 0, 1},
+                    vec3i{0, 0, -1},
                 };
                 for (const auto& d : sides) {
                     if (r.is_solid(x + d.x, y + d.y, z + d.z)) {
@@ -231,8 +258,12 @@ auto measure(const sampled_region& r) -> cave_stats {
                     ++size;
 
                     constexpr std::array<vec3i, 6> dirs{
-                        vec3i{1, 0, 0},  vec3i{-1, 0, 0}, vec3i{0, 1, 0},
-                        vec3i{0, -1, 0}, vec3i{0, 0, 1},  vec3i{0, 0, -1},
+                        vec3i{1, 0, 0},
+                        vec3i{-1, 0, 0},
+                        vec3i{0, 1, 0},
+                        vec3i{0, -1, 0},
+                        vec3i{0, 0, 1},
+                        vec3i{0, 0, -1},
                     };
                     for (const auto& d : dirs) {
                         const vec3i n{p.x + d.x, p.y + d.y, p.z + d.z};
@@ -282,8 +313,12 @@ auto measure(const sampled_region& r) -> cave_stats {
         }
 
         constexpr std::array<vec3i, 6> dirs{
-            vec3i{1, 0, 0},  vec3i{-1, 0, 0}, vec3i{0, 1, 0},
-            vec3i{0, -1, 0}, vec3i{0, 0, 1},  vec3i{0, 0, -1},
+            vec3i{1, 0, 0},
+            vec3i{-1, 0, 0},
+            vec3i{0, 1, 0},
+            vec3i{0, -1, 0},
+            vec3i{0, 0, 1},
+            vec3i{0, 0, -1},
         };
         for (const auto& d : dirs) {
             const vec3i n{p.x + d.x, p.y + d.y, p.z + d.z};
@@ -302,7 +337,9 @@ auto measure(const sampled_region& r) -> cave_stats {
     return stats;
 }
 
-auto report(std::string_view label, const cave_stats& stats) -> void {
+auto report(
+    std::string_view label, const cave_stats& stats
+) -> void {
     const auto total = static_cast<float64>(stats.underground_total);
     const auto air   = static_cast<float64>(stats.underground_air);
 
@@ -314,13 +351,12 @@ auto report(std::string_view label, const cave_stats& stats) -> void {
         air > 0 ? static_cast<float64>(stats.walkable) / air : 0.0,
         air > 0 ? static_cast<float64>(stats.roomy) / air : 0.0,
         stats.systems,
-        stats.walkable > 0
-            ? static_cast<float64>(stats.largest_system) / static_cast<float64>(stats.walkable)
-            : 0.0,
-        stats.median_system > 0
-            ? static_cast<float64>(stats.largest_system) /
-                  static_cast<float64>(stats.median_system)
-            : 0.0,
+        stats.walkable > 0 ?
+            static_cast<float64>(stats.largest_system) / static_cast<float64>(stats.walkable) :
+            0.0,
+        stats.median_system > 0 ?
+            static_cast<float64>(stats.largest_system) / static_cast<float64>(stats.median_system) :
+            0.0,
         air > 0 ? static_cast<float64>(stats.reachable) / air : 0.0,
         total > 0 ? static_cast<float64>(stats.faces) * 1000.0 / total : 0.0
     );
@@ -328,7 +364,9 @@ auto report(std::string_view label, const cave_stats& stats) -> void {
 
 }  // namespace
 
-TEST_CASE("cave shape sweep", "[world][caves][.sweep]") {
+TEST_CASE(
+    "cave shape sweep", "[world][caves][.sweep]"
+) {
     struct probe {
         const char* label;
         int32 origin_x;
@@ -341,8 +379,8 @@ TEST_CASE("cave shape sweep", "[world][caves][.sweep]") {
              probe{"at 40,24 ", 40, 24},
              probe{"at 64,64 ", 64, 64},
          }) {
-        asset::model_identity_pool identity_pool;
-        asset::page_pool pages;
+        vw::content::model_identity_pool identity_pool;
+        vw::content::page_pool pages;
 
         perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
         const sampled_region area{5, 5, gen, origin_x, origin_z};
@@ -350,9 +388,11 @@ TEST_CASE("cave shape sweep", "[world][caves][.sweep]") {
     }
 }
 
-TEST_CASE("caves are rooms, not a tunnel network", "[world][caves]") {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+TEST_CASE(
+    "caves are rooms, not a tunnel network", "[world][caves]"
+) {
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
 
     perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
 
@@ -365,19 +405,22 @@ TEST_CASE("caves are rooms, not a tunnel network", "[world][caves]") {
     const auto fraction = total > 0 ? air / total : 0.0;
     const auto walkable = air > 0 ? static_cast<float64>(stats.walkable) / air : 0.0;
     const auto roomy    = air > 0 ? static_cast<float64>(stats.roomy) / air : 0.0;
-    const auto biggest  = stats.walkable > 0
-         ? static_cast<float64>(stats.largest_system) / static_cast<float64>(stats.walkable)
-         : 0.0;
+    const auto biggest  = stats.walkable > 0 ?
+         static_cast<float64>(stats.largest_system) / static_cast<float64>(stats.walkable) :
+         0.0;
 
     INFO("air fraction: " << fraction);
     INFO("walkable share: " << walkable);
     INFO("roomy share: " << roomy);
     INFO("systems: " << stats.systems);
     INFO("largest system share: " << biggest);
-    INFO("largest/median size: "
-         << (stats.median_system > 0 ? static_cast<float64>(stats.largest_system) /
-                                           static_cast<float64>(stats.median_system)
-                                     : 0.0));
+    INFO(
+        "largest/median size: "
+        << (stats.median_system > 0 ?
+                static_cast<float64>(stats.largest_system) /
+                    static_cast<float64>(stats.median_system) :
+                0.0)
+    );
     REQUIRE(stats.underground_air > 0);
 
     REQUIRE(fraction > 0.0004);
@@ -389,17 +432,18 @@ TEST_CASE("caves are rooms, not a tunnel network", "[world][caves]") {
 
     REQUIRE(stats.systems >= 4);
     REQUIRE(biggest < 0.7);
-
 }
 
-TEST_CASE("some caves are open to the sky", "[world][caves]") {
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+TEST_CASE(
+    "some caves are open to the sky", "[world][caves]"
+) {
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
 
     perlin_terrain_generator::params rugged{};
     rugged.island = false;
     hills_biome hills{};
-    rugged.biomes    = {hills};
+    rugged.biomes = {hills};
     perlin_terrain_generator gen{identity_pool, pages, rugged};
 
     std::size_t air       = 0;

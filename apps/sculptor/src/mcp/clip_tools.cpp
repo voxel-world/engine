@@ -3,8 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -181,30 +180,30 @@ constexpr std::string_view play_schema = R"({
     "additionalProperties": false
 })";
 
-constexpr std::array<std::pair<std::string_view, asset::animation_loop_mode>, 3> loop_names{{
-    {"once", asset::animation_loop_mode::once},
-    {"loop", asset::animation_loop_mode::loop},
-    {"ping_pong", asset::animation_loop_mode::ping_pong},
+constexpr std::array<std::pair<std::string_view, vw::content::animation_loop_mode>, 3> loop_names{{
+    {"once", vw::content::animation_loop_mode::once},
+    {"loop", vw::content::animation_loop_mode::loop},
+    {"ping_pong", vw::content::animation_loop_mode::ping_pong},
 }};
 
-constexpr std::array<std::pair<std::string_view, asset::animation_state>, 3> playback_names{{
-    {"stopped", asset::animation_state::stopped},
-    {"playing", asset::animation_state::playing},
-    {"paused", asset::animation_state::paused},
+constexpr std::array<std::pair<std::string_view, vw::content::animation_state>, 3> playback_names{{
+    {"stopped", vw::content::animation_state::stopped},
+    {"playing", vw::content::animation_state::playing},
+    {"paused", vw::content::animation_state::paused},
 }};
 
 template <typename Value, std::size_t Count>
 [[nodiscard]] auto name_in(
     const std::array<std::pair<std::string_view, Value>, Count>& names, Value value
 ) -> std::string_view {
-    const auto found = std::ranges::find(names, value, [](const auto& entry) {
-        return entry.second;
-    });
+    const auto found =
+        std::ranges::find(names, value, [](const auto& entry) { return entry.second; });
     return found == names.end() ? std::string_view{} : found->first;
 }
 
-[[nodiscard]] auto describe_playback(const editor_bindings& bindings, std::string_view clip_name)
-    -> json::object {
+[[nodiscard]] auto describe_playback(
+    const editor_bindings& bindings, std::string_view clip_name
+) -> json::object {
     const clip_playback_status status = bindings.clips->playback(clip_name);
     return json::object{
         {"state", name_in(playback_names, status.state)},
@@ -223,45 +222,57 @@ constexpr std::array<std::pair<std::string_view, math::interpolation_type>, 6> i
     {"cubic_bezier", math::interpolation_type::cubic_bezier},
 }};
 
-[[nodiscard]] auto name_of(math::interpolation_type interp) -> std::string_view {
+[[nodiscard]] auto name_of(
+    math::interpolation_type interp
+) -> std::string_view {
     const auto found = std::ranges::find(
         interp_names, interp, &std::pair<std::string_view, math::interpolation_type>::second
     );
     return found == interp_names.end() ? std::string_view{"linear"} : found->first;
 }
 
-[[nodiscard]] auto interp_of(std::string_view name) -> std::optional<math::interpolation_type> {
+[[nodiscard]] auto interp_of(
+    std::string_view name
+) -> std::optional<math::interpolation_type> {
     const auto found = std::ranges::find(
         interp_names, name, &std::pair<std::string_view, math::interpolation_type>::first
     );
     return found == interp_names.end() ? std::nullopt : std::optional{found->second};
 }
 
-[[nodiscard]] auto property_of(std::string_view name) -> std::optional<asset::animation_property> {
+[[nodiscard]] auto property_of(
+    std::string_view name
+) -> std::optional<vw::content::animation_property> {
     if (name == "position") {
-        return asset::animation_property::position;
+        return vw::content::animation_property::position;
     }
     if (name == "rotation") {
-        return asset::animation_property::rotation;
+        return vw::content::animation_property::rotation;
     }
     if (name == "scale") {
-        return asset::animation_property::scale;
+        return vw::content::animation_property::scale;
     }
     return std::nullopt;
 }
 
-[[nodiscard]] auto degrees_of(const quat& rotation) -> vec3f {
+[[nodiscard]] auto degrees_of(
+    const quat& rotation
+) -> vec3f {
     const vec3f euler = math::quat_to_euler(rotation);
     return vec3f{math::degrees(euler.x), math::degrees(euler.y), math::degrees(euler.z)};
 }
 
-[[nodiscard]] auto rotation_of(const vec3f& degrees) -> quat {
+[[nodiscard]] auto rotation_of(
+    const vec3f& degrees
+) -> quat {
     return math::euler_to_quat(
         vec3f{math::radians(degrees.x), math::radians(degrees.y), math::radians(degrees.z)}
     );
 }
 
-[[nodiscard]] auto clip_name_of(const editor_bindings& bindings, argument_reader& in) -> std::string {
+[[nodiscard]] auto clip_name_of(
+    const editor_bindings& bindings, argument_reader& in
+) -> std::string {
     if (const auto named = in.optional_text("clip")) {
         return *named;
     }
@@ -272,7 +283,7 @@ constexpr std::array<std::pair<std::string_view, math::interpolation_type>, 6> i
 }
 
 struct merged_key {
-    float32 time = 0.0F;
+    float32 time                    = 0.0F;
     math::interpolation_type interp = math::interpolation_type::linear;
     float32 tangent_in              = 0.0F;
     float32 tangent_out             = 1.0F;
@@ -283,15 +294,18 @@ struct merged_key {
 };
 
 template <typename T>
-[[nodiscard]] auto same_curve(const merged_key& merged, const asset::keyframe<T>& key) -> bool {
-    return std::abs(merged.time - key.time) < asset::same_instant_seconds &&
+[[nodiscard]] auto same_curve(
+    const merged_key& merged, const vw::content::keyframe<T>& key
+) -> bool {
+    return std::abs(merged.time - key.time) < vw::content::same_instant_seconds &&
         merged.interp == key.interp && merged.tangent_in == key.tangent_in &&
         merged.tangent_out == key.tangent_out;
 }
 
 template <typename T>
-[[nodiscard]] auto slot_for(std::vector<merged_key>& merged, const asset::keyframe<T>& key)
-    -> merged_key& {
+[[nodiscard]] auto slot_for(
+    std::vector<merged_key>& merged, const vw::content::keyframe<T>& key
+) -> merged_key& {
     const auto found = std::ranges::find_if(merged, [&key](const merged_key& candidate) {
         return same_curve(candidate, key);
     });
@@ -299,32 +313,39 @@ template <typename T>
         return *found;
     }
 
-    return merged.emplace_back(merged_key{
-        .time             = key.time,
-        .interp           = key.interp,
-        .tangent_in       = key.tangent_in,
-        .tangent_out      = key.tangent_out,
-        .position         = {},
-        .rotation_degrees = {},
-        .scale            = {},
-    });
+    return merged.emplace_back(
+        merged_key{
+            .time             = key.time,
+            .interp           = key.interp,
+            .tangent_in       = key.tangent_in,
+            .tangent_out      = key.tangent_out,
+            .position         = {},
+            .rotation_degrees = {},
+            .scale            = {},
+        }
+    );
 }
 
-[[nodiscard]] auto describe_track(const asset::animation_track& track) -> json::value {
+[[nodiscard]] auto describe_track(
+    const vw::content::animation_track& track
+) -> json::value {
     std::vector<merged_key> merged;
 
-    if (const auto* channel = track.get_channel(asset::animation_property::position)) {
-        for (const auto& key : std::get<asset::animation_channel<vec3f>>(*channel).get_keyframes()) {
+    if (const auto* channel = track.get_channel(vw::content::animation_property::position)) {
+        for (const auto& key :
+             std::get<vw::content::animation_channel<vec3f>>(*channel).get_keyframes()) {
             slot_for(merged, key).position = key.value;
         }
     }
-    if (const auto* channel = track.get_channel(asset::animation_property::rotation)) {
-        for (const auto& key : std::get<asset::animation_channel<quat>>(*channel).get_keyframes()) {
+    if (const auto* channel = track.get_channel(vw::content::animation_property::rotation)) {
+        for (const auto& key :
+             std::get<vw::content::animation_channel<quat>>(*channel).get_keyframes()) {
             slot_for(merged, key).rotation_degrees = degrees_of(key.value);
         }
     }
-    if (const auto* channel = track.get_channel(asset::animation_property::scale)) {
-        for (const auto& key : std::get<asset::animation_channel<vec3f>>(*channel).get_keyframes()) {
+    if (const auto* channel = track.get_channel(vw::content::animation_property::scale)) {
+        for (const auto& key :
+             std::get<vw::content::animation_channel<vec3f>>(*channel).get_keyframes()) {
             slot_for(merged, key).scale = key.value;
         }
     }
@@ -360,13 +381,13 @@ template <typename T>
 }
 
 [[nodiscard]] auto describe_clip(
-    const editor_bindings& bindings, const asset::animation_clip& clip, bool with_tracks
+    const editor_bindings& bindings, const vw::content::animation_clip& clip, bool with_tracks
 ) -> json::object {
     const auto& anim = bindings.state->anim;
 
     std::size_t key_count = 0;
-    for (const asset::animation_track& track : clip.get_tracks()) {
-        key_count += asset::count_keys(track);
+    for (const vw::content::animation_track& track : clip.get_tracks()) {
+        key_count += vw::content::count_keys(track);
     }
 
     json::object described{
@@ -383,13 +404,13 @@ template <typename T>
 
     if (with_tracks) {
         json::array tracks;
-        for (const asset::animation_track& track : clip.get_tracks()) {
+        for (const vw::content::animation_track& track : clip.get_tracks()) {
             tracks.push_back(describe_track(track));
         }
         described.set("tracks", std::move(tracks));
 
         json::array events;
-        for (const asset::animation_event& event : clip.get_events()) {
+        for (const vw::content::animation_event& event : clip.get_events()) {
             json::object entry{{"time", json_of(event.time)}, {"name", event.name}};
             if (!event.payload.empty()) {
                 entry.set("payload", event.payload);
@@ -399,7 +420,7 @@ template <typename T>
         described.set("events", std::move(events));
     }
 
-    if (const auto problems = asset::find_problems(clip); !problems.empty()) {
+    if (const auto problems = vw::content::find_problems(clip); !problems.empty()) {
         json::array listed;
         for (const std::string& problem : problems) {
             listed.emplace_back(problem);
@@ -409,8 +430,9 @@ template <typename T>
     return described;
 }
 
-[[nodiscard]] auto set_events(const editor_bindings& bindings, const json::value& arguments)
-    -> tool_outcome {
+[[nodiscard]] auto set_events(
+    const editor_bindings& bindings, const json::value& arguments
+) -> tool_outcome {
     argument_reader in{arguments};
     in.allow({"clip", "events"});
     const std::string clip_name = clip_name_of(bindings, in);
@@ -423,12 +445,12 @@ template <typename T>
         return tool_failure(json::describe(entries.error()));
     }
 
-    std::vector<asset::animation_event> events;
+    std::vector<vw::content::animation_event> events;
     for (const json::cursor& entry : *entries) {
         argument_reader event{entry};
         event.allow({"time", "name", "payload"});
-        const auto time          = event.at("time").number();
-        const std::string name   = event.text("name");
+        const auto time           = event.at("time").number();
+        const std::string name    = event.text("name");
         const std::string payload = event.optional_text("payload").value_or(std::string{});
         if (!time) {
             event.fail(json::describe(time.error()));
@@ -465,14 +487,17 @@ template <typename T>
     return tool_success(describe_clip(bindings, **clip, false));
 }
 
-[[nodiscard]] auto find_track(std::vector<asset::animation_track>& tracks, std::string_view target)
-    -> asset::animation_track* {
-    const auto found = std::ranges::find(tracks, target, &asset::animation_track::get_target_name);
+[[nodiscard]] auto find_track(
+    std::vector<vw::content::animation_track>& tracks, std::string_view target
+) -> vw::content::animation_track* {
+    const auto found =
+        std::ranges::find(tracks, target, &vw::content::animation_track::get_target_name);
     return found == tracks.end() ? nullptr : &*found;
 }
 
-[[nodiscard]] auto set_keys(const editor_bindings& bindings, const json::value& arguments)
-    -> tool_outcome {
+[[nodiscard]] auto set_keys(
+    const editor_bindings& bindings, const json::value& arguments
+) -> tool_outcome {
     argument_reader in{arguments};
     in.allow({"clip", "keys"});
     const std::string clip_name = clip_name_of(bindings, in);
@@ -493,12 +518,18 @@ template <typename T>
         return tool_failure("arguments.keys: give at least one key");
     }
 
-    std::vector<asset::animation_track> tracks = (*clip)->get_tracks();
+    std::vector<vw::content::animation_track> tracks = (*clip)->get_tracks();
 
     for (const json::cursor& entry : *entries) {
         argument_reader key{entry};
         key.allow({
-            "target", "time", "position", "rotation_degrees", "scale", "interp", "tangent_in",
+            "target",
+            "time",
+            "position",
+            "rotation_degrees",
+            "scale",
+            "interp",
+            "tangent_in",
             "tangent_out",
         });
 
@@ -532,29 +563,35 @@ template <typename T>
 
         const auto interp = interp_of(interp_name);
         if (!interp) {
-            return tool_failure(std::format(
-                "{}: expected linear, step, ease_in, ease_out, ease_in_out or cubic_bezier, found "
-                "'{}'",
-                entry["interp"].path(), interp_name
-            ));
+            return tool_failure(
+                std::format(
+                    "{}: expected linear, step, ease_in, ease_out, ease_in_out or cubic_bezier, "
+                    "found "
+                    "'{}'",
+                    entry["interp"].path(),
+                    interp_name
+                )
+            );
         }
         if (*time < 0.0) {
             return tool_failure(std::format("{}: must not be negative", entry["time"].path()));
         }
         if (!position && !degrees && !scale) {
-            return tool_failure(std::format(
-                "{}: give at least one of position, rotation_degrees and scale", entry.path()
-            ));
+            return tool_failure(
+                std::format(
+                    "{}: give at least one of position, rotation_degrees and scale", entry.path()
+                )
+            );
         }
 
-        asset::animation_track* track = find_track(tracks, target);
+        vw::content::animation_track* track = find_track(tracks, target);
         if (track == nullptr) {
             track = &tracks.emplace_back(target);
         }
 
-        asset::put_key(
+        vw::content::put_key(
             *track,
-            asset::pose_key{
+            vw::content::pose_key{
                 .time        = static_cast<float32>(*time),
                 .position    = position,
                 .rotation    = degrees ? std::optional{rotation_of(*degrees)} : std::nullopt,
@@ -571,8 +608,9 @@ template <typename T>
     );
 }
 
-[[nodiscard]] auto remove_keys(const editor_bindings& bindings, const json::value& arguments)
-    -> tool_outcome {
+[[nodiscard]] auto remove_keys(
+    const editor_bindings& bindings, const json::value& arguments
+) -> tool_outcome {
     argument_reader in{arguments};
     in.allow({"clip", "target", "property", "from", "to"});
     const std::string clip_name = clip_name_of(bindings, in);
@@ -596,14 +634,16 @@ template <typename T>
         return tool_failure(in.error());
     }
 
-    std::optional<asset::animation_property> property;
+    std::optional<vw::content::animation_property> property;
     if (property_name) {
         property = property_of(*property_name);
         if (!property) {
-            return tool_failure(std::format(
-                "arguments.property: expected position, rotation or scale, found '{}'",
-                *property_name
-            ));
+            return tool_failure(
+                std::format(
+                    "arguments.property: expected position, rotation or scale, found '{}'",
+                    *property_name
+                )
+            );
         }
     }
     if (from > to) {
@@ -615,29 +655,34 @@ template <typename T>
         return tool_failure(clip.error());
     }
 
-    std::vector<asset::animation_track> tracks = (*clip)->get_tracks();
+    std::vector<vw::content::animation_track> tracks = (*clip)->get_tracks();
 
-    asset::animation_track* track = find_track(tracks, target);
+    vw::content::animation_track* track = find_track(tracks, target);
     if (track == nullptr) {
         std::string listed;
-        for (const asset::animation_track& present : tracks) {
-            listed += listed.empty() ? present.get_target_name()
-                                     : std::format(", {}", present.get_target_name());
+        for (const vw::content::animation_track& present : tracks) {
+            listed += listed.empty() ?
+                present.get_target_name() :
+                std::format(", {}", present.get_target_name());
         }
-        return tool_failure(std::format(
-            "the clip '{}' has no track for '{}'; its tracks are: {}", clip_name, target,
-            listed.empty() ? std::string{"none"} : listed
-        ));
+        return tool_failure(
+            std::format(
+                "the clip '{}' has no track for '{}'; its tracks are: {}",
+                clip_name,
+                target,
+                listed.empty() ? std::string{"none"} : listed
+            )
+        );
     }
 
-    const uint32 dropped = asset::drop_keys(*track, property, from, to);
+    const uint32 dropped = vw::content::drop_keys(*track, property, from, to);
     if (dropped == 0) {
-        return tool_failure(std::format(
-            "the track '{}' has no keys in that span; nothing was removed", target
-        ));
+        return tool_failure(
+            std::format("the track '{}' has no keys in that span; nothing was removed", target)
+        );
     }
-    if (asset::count_keys(*track) == 0) {
-        std::erase_if(tracks, [&target](const asset::animation_track& present) {
+    if (vw::content::count_keys(*track) == 0) {
+        std::erase_if(tracks, [&target](const vw::content::animation_track& present) {
             return present.get_target_name() == target;
         });
     }
@@ -654,16 +699,17 @@ template <typename T>
 
 }  // namespace
 
-auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings) -> void {
-    tools.push_back(tool{
-        .name = "clip_create",
-        .description =
-            "Make a new, empty animation clip for the open prefab and open it for editing. The "
-            "clip takes the rig of the prefab. It is written to disk by clip_save.",
-        .input_schema = create_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+auto append_clip_tools(
+    std::vector<tool>& tools, const editor_bindings& bindings
+) -> void {
+    tools.push_back(
+        tool{
+            .name = "clip_create",
+            .description =
+                "Make a new, empty animation clip for the open prefab and open it for editing. The "
+                "clip takes the rig of the prefab. It is written to disk by clip_save.",
+            .input_schema = create_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"name", "overwrite"});
                 const std::string name = in.text("name");
@@ -672,20 +718,19 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(in.error());
                 }
                 return answer_with_clip(bindings, bindings.clips->create(name, overwrite), name);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_open",
-        .description =
-            "Open an animation clip from the animations folder on the open prefab and make it "
-            "the clip being edited. A clip that is already open is only selected, its unsaved "
-            "changes stay.",
-        .input_schema = open_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_open",
+            .description =
+                "Open an animation clip from the animations folder on the open prefab and make it "
+                "the clip being edited. A clip that is already open is only selected, its unsaved "
+                "changes stay.",
+            .input_schema = open_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"name", "ignore_rig"});
                 const std::string name = in.text("name");
@@ -694,21 +739,21 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(in.error());
                 }
                 return answer_with_clip(bindings, bindings.clips->open(name, ignore_rig), name);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_get",
-        .description =
-            "Read an open clip: its rig, its length in seconds, for every animated target its "
-            "keys in the order of time, and its events. A key carries any of position, "
-            "rotation_degrees and scale, the node's transform relative to its parent at that "
-            "time. An event is a named moment game code reacts to, such as hit.start. "
-            "'problems' lists events the clip cannot fire.",
-        .input_schema = clip_only_schema,
-        .run =
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_get",
+            .description =
+                "Read an open clip: its rig, its length in seconds, for every animated target its "
+                "keys in the order of time, and its events. A key carries any of position, "
+                "rotation_degrees and scale, the node's transform relative to its parent at that "
+                "time. An event is a named moment game code reacts to, such as hit.start. "
+                "'problems' lists events the clip cannot fire.",
+            .input_schema = clip_only_schema,
+            .run          = [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"clip"});
                 const std::string clip_name = clip_name_of(bindings, in);
@@ -722,63 +767,62 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 }
                 return tool_success(describe_clip(bindings, **clip, true));
             },
-    });
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_set_keys",
-        .description =
-            "Put keys into an open clip as one undo step. A track is made for a target that has "
-            "none; the target must be an anim_target of a node. The clip lasts until its last "
-            "key. Opens the clip in the editor.",
-        .input_schema = set_keys_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_set_keys",
+            .description =
+                "Put keys into an open clip as one undo step. A track is made for a target that "
+                "has "
+                "none; the target must be an anim_target of a node. The clip lasts until its last "
+                "key. Opens the clip in the editor.",
+            .input_schema = set_keys_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 return set_keys(bindings, arguments);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_set_events",
-        .description =
-            "Replace the events of an open clip as one undo step. An event is a named moment "
-            "the game reacts to: hit.start and hit.end bound a strike, cancel.ok opens a cancel, "
-            "footstep marks a sole touching the ground. Events do not lengthen the clip; each "
-            "must lie between 0 and its last key. Opens the clip in the editor; clip_save "
-            "writes it.",
-        .input_schema = set_events_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_set_events",
+            .description =
+                "Replace the events of an open clip as one undo step. An event is a named moment "
+                "the game reacts to: hit.start and hit.end bound a strike, cancel.ok opens a "
+                "cancel, "
+                "footstep marks a sole touching the ground. Events do not lengthen the clip; each "
+                "must lie between 0 and its last key. Opens the clip in the editor; clip_save "
+                "writes it.",
+            .input_schema = set_events_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 return set_events(bindings, arguments);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_remove_keys",
-        .description =
-            "Remove the keys of one target within a span of time as one undo step, for one "
-            "property or for all three. With no span, every key goes and the track with them.",
-        .input_schema = remove_keys_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_remove_keys",
+            .description =
+                "Remove the keys of one target within a span of time as one undo step, for one "
+                "property or for all three. With no span, every key goes and the track with them.",
+            .input_schema = remove_keys_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 return remove_keys(bindings, arguments);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_pose_at",
-        .description =
-            "Put the prefab into the pose the clip gives at a time, so that view_screenshot "
-            "shows it. The pose is a preview: leaving the clip restores the rest pose.",
-        .input_schema = pose_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_pose_at",
+            .description =
+                "Put the prefab into the pose the clip gives at a time, so that view_screenshot "
+                "shows it. The pose is a preview: leaving the clip restores the rest pose.",
+            .input_schema = pose_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"clip", "time"});
                 const std::string clip_name = clip_name_of(bindings, in);
@@ -793,24 +837,23 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(posed.error());
                 }
 
-                const auto clip = bindings.clips->find(clip_name);
+                const auto clip        = bindings.clips->find(clip_name);
                 json::object described = describe_clip(bindings, **clip, false);
                 described.set("posed_at", json_of(static_cast<float32>(*time)));
                 return tool_success(described);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_retarget",
-        .description =
-            "Make the track of one target drive another target, keys untouched, as one undo "
-            "step. Use it after an animation target was renamed: the clips are not followed "
-            "automatically, each open clip is retargeted and saved on its own.",
-        .input_schema = retarget_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_retarget",
+            .description =
+                "Make the track of one target drive another target, keys untouched, as one undo "
+                "step. Use it after an animation target was renamed: the clips are not followed "
+                "automatically, each open clip is retargeted and saved on its own.",
+            .input_schema = retarget_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"clip", "from", "to"});
                 const std::string clip_name = clip_name_of(bindings, in);
@@ -827,27 +870,25 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
 
                 const auto clip = bindings.clips->find(clip_name);
                 return tool_success(describe_clip(bindings, **clip, true));
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_filmstrip",
-        .description =
-            "Take pictures of the prefab at several moments of an open clip and return them as "
-            "one image, moments left to right and top to bottom, four to a row. One call "
-            "instead of clip_pose_at and view_screenshot for each moment. The view is the one "
-            "view_set left; the clip stays posed at the last moment. Needs the window visible.",
-        .input_schema = filmstrip_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_filmstrip",
+            .description =
+                "Take pictures of the prefab at several moments of an open clip and return them as "
+                "one image, moments left to right and top to bottom, four to a row. One call "
+                "instead of clip_pose_at and view_screenshot for each moment. The view is the one "
+                "view_set left; the clip stays posed at the last moment. Needs the window visible.",
+            .input_schema = filmstrip_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"clip", "times", "frames", "max_size"});
                 const std::string clip_name = clip_name_of(bindings, in);
-                const auto frame_count =
-                    in.optional_index("frames").value_or(default_strip_frames);
-                const auto side = in.optional_index("max_size").value_or(default_frame_side);
+                const auto frame_count = in.optional_index("frames").value_or(default_strip_frames);
+                const auto side        = in.optional_index("max_size").value_or(default_frame_side);
 
                 std::vector<float32> times;
                 if (in.has("times")) {
@@ -874,17 +915,25 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(clip.error());
                 }
                 if (side < smallest_frame_side || side > largest_frame_side) {
-                    return tool_failure(std::format(
-                        "arguments.max_size: must be {}..{}, got {}", smallest_frame_side,
-                        largest_frame_side, side
-                    ));
+                    return tool_failure(
+                        std::format(
+                            "arguments.max_size: must be {}..{}, got {}",
+                            smallest_frame_side,
+                            largest_frame_side,
+                            side
+                        )
+                    );
                 }
 
                 if (times.empty()) {
                     if (frame_count < 2 || frame_count > most_strip_frames) {
-                        return tool_failure(std::format(
-                            "arguments.frames: must be 2..{}, got {}", most_strip_frames, frame_count
-                        ));
+                        return tool_failure(
+                            std::format(
+                                "arguments.frames: must be 2..{}, got {}",
+                                most_strip_frames,
+                                frame_count
+                            )
+                        );
                     }
                     const float32 duration = (*clip)->get_duration();
                     for (std::size_t index = 0; index < frame_count; ++index) {
@@ -895,10 +944,13 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     }
                 }
                 if (times.size() > most_strip_frames) {
-                    return tool_failure(std::format(
-                        "arguments.times: at most {} moments, got {}", most_strip_frames,
-                        times.size()
-                    ));
+                    return tool_failure(
+                        std::format(
+                            "arguments.times: at most {} moments, got {}",
+                            most_strip_frames,
+                            times.size()
+                        )
+                    );
                 }
                 if (!bindings.engine->get_renderer().has_drawable_surface()) {
                     return tool_failure(std::string{minimised_reason});
@@ -933,9 +985,11 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                         if (++progress->ticks_waited <= pose_settle_ticks) {
                             return std::nullopt;
                         }
-                        if (!renderer.request_capture(gfx::frame_capture_request{
-                                .with_interface = false, .with_overlays = false
-                            })) {
+                        if (!renderer.request_capture(
+                                gfx::frame_capture_request{
+                                    .with_interface = false, .with_overlays = false
+                                }
+                            )) {
                             return tool_failure(
                                 "this display cannot be captured: its surface format is not "
                                 "supported"
@@ -973,35 +1027,40 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                         moments.emplace_back(json_of(time));
                     }
 
-                    tool_outcome strip = tool_success(json::object{
-                        {"clip", progress->clip_name},
-                        {"times", std::move(moments)},
-                        {"columns", std::min<std::size_t>(frames_in_a_row, progress->frames.size())},
-                        {"frame_width", progress->frames.front().width},
-                        {"frame_height", progress->frames.front().height},
-                        {"width", sheet.width},
-                        {"height", sheet.height},
-                    });
+                    tool_outcome strip = tool_success(
+                        json::object{
+                            {"clip", progress->clip_name},
+                            {"times", std::move(moments)},
+                            {"columns",
+                             std::min<std::size_t>(frames_in_a_row, progress->frames.size())},
+                            {"frame_width", progress->frames.front().width},
+                            {"frame_height", progress->frames.front().height},
+                            {"width", sheet.width},
+                            {"height", sheet.height},
+                        }
+                    );
                     strip.image =
                         tool_image{.media_type = "image/png", .bytes = std::move(*encoded)};
                     return strip;
                 };
                 return waiting;
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_play",
-        .description =
-            "Play an open clip in the editor so that the user can watch it; the answer comes at "
-            "once and the clip keeps playing. 'loop' and 'speed' stay with the clip for the rest "
-            "of the session. To look at a moment yourself use clip_pose_at and view_screenshot: "
-            "a screenshot of a playing clip shows whatever moment it happens to catch.",
-        .input_schema = play_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_play",
+            .description =
+                "Play an open clip in the editor so that the user can watch it; the answer comes "
+                "at "
+                "once and the clip keeps playing. 'loop' and 'speed' stay with the clip for the "
+                "rest "
+                "of the session. To look at a moment yourself use clip_pose_at and "
+                "view_screenshot: "
+                "a screenshot of a playing clip shows whatever moment it happens to catch.",
+            .input_schema = play_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"clip", "from", "loop", "speed"});
                 const std::string clip_name = clip_name_of(bindings, in);
@@ -1028,9 +1087,11 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                         return entry.first;
                     });
                     if (found == loop_names.end()) {
-                        in.fail(std::format(
-                            "loop: '{}' is not a loop mode; one of once, loop, ping_pong", *loop
-                        ));
+                        in.fail(
+                            std::format(
+                                "loop: '{}' is not a loop mode; one of once, loop, ping_pong", *loop
+                            )
+                        );
                     } else {
                         how.loop = found->second;
                     }
@@ -1040,18 +1101,17 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 }
 
                 return answer_with_clip(bindings, bindings.clips->play(clip_name, how), clip_name);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_stop",
-        .description =
-            "Stop a playing clip and put the prefab into the pose the clip gives at its start.",
-        .input_schema = clip_only_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name = "clip_stop",
+            .description =
+                "Stop a playing clip and put the prefab into the pose the clip gives at its start.",
+            .input_schema = clip_only_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"clip"});
                 const std::string clip_name = clip_name_of(bindings, in);
@@ -1059,17 +1119,16 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(in.error());
                 }
                 return answer_with_clip(bindings, bindings.clips->stop(clip_name), clip_name);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name         = "clip_save",
-        .description  = "Write an open clip to its file in the animations folder.",
-        .input_schema = clip_only_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name         = "clip_save",
+            .description  = "Write an open clip to its file in the animations folder.",
+            .input_schema = clip_only_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"clip"});
                 const std::string clip_name = clip_name_of(bindings, in);
@@ -1077,19 +1136,18 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                     return tool_failure(in.error());
                 }
                 return answer_with_clip(bindings, bindings.clips->save(clip_name), clip_name);
-            }
-        ),
-    });
+            }),
+        }
+    );
 
-    tools.push_back(tool{
-        .name = "clip_close",
-        .description =
-            "Close an open clip. When no clip is left open the editor returns to the prefab and "
-            "its rest pose.",
-        .input_schema = close_schema,
-        .run          = when_idle(
-            bindings,
-            [bindings](const json::value& arguments) -> tool_outcome {
+    tools.push_back(
+        tool{
+            .name         = "clip_close",
+            .description  = "Close an open clip. When no clip is left open the editor returns to "
+                            "the prefab and "
+                            "its rest pose.",
+            .input_schema = close_schema,
+            .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};
                 in.allow({"clip", "discard_unsaved"});
                 const std::string clip_name = clip_name_of(bindings, in);
@@ -1107,13 +1165,15 @@ auto append_clip_tools(std::vector<tool>& tools, const editor_bindings& bindings
                 for (std::string& name : bindings.clips->open_clips()) {
                     still_open.emplace_back(std::move(name));
                 }
-                return tool_success(json::object{
-                    {"closed", clip_name},
-                    {"open_clips", std::move(still_open)},
-                });
-            }
-        ),
-    });
+                return tool_success(
+                    json::object{
+                        {"closed", clip_name},
+                        {"open_clips", std::move(still_open)},
+                    }
+                );
+            }),
+        }
+    );
 }
 
 }  // namespace vw::sculptor::mcp

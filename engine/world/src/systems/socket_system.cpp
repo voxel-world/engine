@@ -9,7 +9,8 @@ auto compose_placements(
     const socket_placement& outer, const socket_placement& inner
 ) -> socket_placement {
     return {
-        .position = outer.position + (math::rotation_matrix(outer.rotation) * (outer.scale * inner.position)),
+        .position = outer.position +
+            (math::rotation_matrix(outer.rotation) * (outer.scale * inner.position)),
         .rotation = outer.rotation * inner.rotation,
         .scale    = outer.scale * inner.scale,
     };
@@ -38,25 +39,34 @@ auto place_in_socket(
 
 namespace {
 
-auto settle(world& w, const socket_point& socket, const socket_attachment& held) -> void {
+auto settle(
+    world& w, const socket_point& socket, const socket_attachment& held
+) -> void {
     const socket_placement at = place_in_socket(socket, held.own);
     w.edit<ecs::transform_component>(held.item).set_position(at.position);
     w.edit<ecs::transform_component>(held.item).set_rotation(at.rotation);
     w.edit<ecs::transform_component>(held.item).set_scale(at.scale);
 }
 
-auto find_socket(socket_component* comp, std::vector<socket_point>& sockets, const std::string& name) -> socket_point* {
+auto find_socket(
+    socket_component* comp, std::vector<socket_point>& sockets, const std::string& name
+) -> socket_point* {
     static_cast<void>(comp);
-    const auto it = std::ranges::find_if(sockets, [&](const socket_point& sp) { return sp.name == name; });
+    const auto it =
+        std::ranges::find_if(sockets, [&](const socket_point& sp) { return sp.name == name; });
     return it != sockets.end() ? &*it : nullptr;
 }
 
 }  // namespace
 
-socket_system::socket_system(world& w)
+socket_system::socket_system(
+    world& w
+)
     : world_(&w) {}
 
-auto socket_system::update(float32) -> void {}
+auto socket_system::update(
+    float32
+) -> void {}
 
 auto socket_system::cleanup(
     entity ent
@@ -90,7 +100,9 @@ auto socket_system::attach(
     socket_attachment held{.item = child};
     if (const auto* placed = reg.try_get<transform_component>(child)) {
         held.own = {
-            .position = placed->get_position(), .rotation = placed->get_rotation(), .scale = placed->get_scale()
+            .position = placed->get_position(),
+            .rotation = placed->get_rotation(),
+            .scale    = placed->get_scale()
         };
     }
     slot->attached.push_back(held);
@@ -128,7 +140,9 @@ auto socket_system::detach(
     if (slot == nullptr || !slot->holds(child)) {
         return;
     }
-    std::erase_if(slot->attached, [&](const socket_attachment& held) { return held.item == child; });
+    std::erase_if(slot->attached, [&](const socket_attachment& held) {
+        return held.item == child;
+    });
     world_->system<hierarchy_system>().remove_parent(child);
 }
 
@@ -153,7 +167,11 @@ auto socket_system::move_socket(
 }
 
 auto socket_system::add_socket(
-    entity holder, const std::string& name, const vec3f& position, const quat& rotation, const vec3f& scale
+    entity holder,
+    const std::string& name,
+    const vec3f& position,
+    const quat& rotation,
+    const vec3f& scale
 ) -> void {
     auto& reg = world_->registry();
     if (!reg.has<socket_component>(holder)) {

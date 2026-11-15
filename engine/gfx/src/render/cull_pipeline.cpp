@@ -3,9 +3,8 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
@@ -16,11 +15,9 @@ cull_pipeline::cull_pipeline(
     vk::Buffer occluder_depths,
     vk::DeviceSize occluder_depths_bytes
 )
-    : context_(&context)
-    , descriptor_pool_(descriptor_pool) {
-    compute_shader_ = std::make_unique<shader>(
-        *context_, "shaders/cull.comp.spv", shader_type::COMPUTE
-    );
+    : context_(&context), descriptor_pool_(descriptor_pool) {
+    compute_shader_ =
+        std::make_unique<shader>(*context_, "shaders/cull.comp.spv", shader_type::COMPUTE);
 
     create_descriptor_set_layouts_();
     create_frustum_ubos_(occluder_depths, occluder_depths_bytes);
@@ -177,7 +174,9 @@ static_assert(
     "one cull pass for the camera and one per shadow cascade"
 );
 
-auto cull_pipeline::rings_reaching(float32 farthest, float32 first_width) -> uint32 {
+auto cull_pipeline::rings_reaching(
+    float32 farthest, float32 first_width
+) -> uint32 {
     constexpr uint32 all_rings = combined_buffer::cull_ring_count;
     if (!std::isfinite(farthest) || first_width <= 0.0F) {
         return all_rings;
@@ -185,8 +184,11 @@ auto cull_pipeline::rings_reaching(float32 farthest, float32 first_width) -> uin
     if (farthest < first_width) {
         return 1;
     }
-    const float32 beyond = 1.0F + std::floor(std::log2(farthest / first_width) * rings_per_doubling);
-    return beyond + 1.0F >= static_cast<float32>(all_rings) ? all_rings : static_cast<uint32>(beyond) + 1U;
+    const float32 beyond =
+        1.0F + std::floor(std::log2(farthest / first_width) * rings_per_doubling);
+    return beyond + 1.0F >= static_cast<float32>(all_rings) ?
+        all_rings :
+        static_cast<uint32>(beyond) + 1U;
 }
 
 auto cull_pipeline::update_frustums(
@@ -199,18 +201,19 @@ auto cull_pipeline::update_frustums(
 ) -> void {
     cull_frustum_ubo ubo{};
     ubo.pass_count =
-        std::min(combined_buffer::cull_pass_count,
-                 1 + static_cast<uint32>(shadow_frustums.size()));
-    ubo.eye        = eye;
+        std::min(combined_buffer::cull_pass_count, 1 + static_cast<uint32>(shadow_frustums.size()));
+    ubo.eye = eye;
 
     ubo.ring_count         = combined_buffer::cull_ring_count;
     ubo.rings_per_doubling = rings_per_doubling;
-    ubo.rings = vec4f{rings.origin.x, rings.origin.y, rings.origin.z, rings.first_width};
+    ubo.rings       = vec4f{rings.origin.x, rings.origin.y, rings.origin.z, rings.first_width};
     ubo.drawn_rings = rings.drawn;
 
     ubo.hidden_region = combined_buffer::cull_hidden_region;
     ubo.view_eye      = vec4f{
-        occlusion.eye.x, occlusion.eye.y, occlusion.eye.z,
+        occlusion.eye.x,
+        occlusion.eye.y,
+        occlusion.eye.z,
         static_cast<float32>(std::to_underlying(occlusion.mode))
     };
     ubo.view_forward = vec4f{
@@ -219,9 +222,8 @@ auto cull_pipeline::update_frustums(
     ubo.view_right = vec4f{
         occlusion.right_over_span.x, occlusion.right_over_span.y, occlusion.right_over_span.z, 0.0f
     };
-    ubo.view_up = vec4f{
-        occlusion.up_over_span.x, occlusion.up_over_span.y, occlusion.up_over_span.z, 0.0f
-    };
+    ubo.view_up =
+        vec4f{occlusion.up_over_span.x, occlusion.up_over_span.y, occlusion.up_over_span.z, 0.0f};
 
     const occluder_pyramid& pyramid = occluder_pass::pyramid;
     ubo.occluder_level_count        = pyramid.level_count;
@@ -237,9 +239,8 @@ auto cull_pipeline::update_frustums(
 
     for (uint32 c = 0; c + 1 < ubo.pass_count; c++) {
         for (uint32 i = 0; i < 6; i++) {
-            const auto& p = shadow_frustums[c].planes[i];
-            ubo.planes[(c + 1) * 6 + i] =
-                vec4f{p.normal.x, p.normal.y, p.normal.z, p.distance};
+            const auto& p               = shadow_frustums[c].planes[i];
+            ubo.planes[(c + 1) * 6 + i] = vec4f{p.normal.x, p.normal.y, p.normal.z, p.distance};
         }
     }
 
@@ -282,8 +283,11 @@ auto cull_pipeline::dispatch(
     cmd.bindPipeline(vk::PipelineBindPoint::eCompute, compute_pipeline_);
 
     cmd.bindDescriptorSets(
-        vk::PipelineBindPoint::eCompute, compute_pipeline_layout_, 0,
-        frustum_descriptor_sets_[frame_index], nullptr
+        vk::PipelineBindPoint::eCompute,
+        compute_pipeline_layout_,
+        0,
+        frustum_descriptor_sets_[frame_index],
+        nullptr
     );
 
     for (const auto& buffer : buffers) {
@@ -293,8 +297,11 @@ auto cull_pipeline::dispatch(
         }
 
         cmd.bindDescriptorSets(
-            vk::PipelineBindPoint::eCompute, compute_pipeline_layout_, 1,
-            buffer->get_compute_descriptor_set(frame_index), nullptr
+            vk::PipelineBindPoint::eCompute,
+            compute_pipeline_layout_,
+            1,
+            buffer->get_compute_descriptor_set(frame_index),
+            nullptr
         );
 
         cmd.pushConstants<uint32>(

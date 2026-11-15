@@ -3,8 +3,7 @@ export module vw.game:drops.chest;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :items;
 
@@ -37,7 +36,7 @@ class chest_system final {
 public:
     static constexpr std::string_view system_name = "chests";
 
-    chest_system(ecs::world& w, asset::asset_storage& assets);
+    chest_system(ecs::world& w, ::vw::content::asset_storage& assets);
 
     auto update(float32 delta_time) -> void;
 
@@ -46,13 +45,24 @@ public:
     ) -> void;
     auto open(ecs::entity opener, ecs::entity chest) -> bool;
     auto close(ecs::entity chest) -> void;
-    auto take(ecs::entity taker, ecs::entity chest, std::size_t index, std::optional<std::size_t> into = std::nullopt)
-        -> uint32;
-    auto store(
-        ecs::entity giver, std::size_t bag_index, ecs::entity chest, std::optional<std::size_t> into = std::nullopt
+    auto take(
+        ecs::entity taker,
+        ecs::entity chest,
+        std::size_t index,
+        std::optional<std::size_t> into = std::nullopt
     ) -> uint32;
-    auto store(ecs::entity giver, item_slot slot, ecs::entity chest, std::optional<std::size_t> into = std::nullopt)
-        -> uint32;
+    auto store(
+        ecs::entity giver,
+        std::size_t bag_index,
+        ecs::entity chest,
+        std::optional<std::size_t> into = std::nullopt
+    ) -> uint32;
+    auto store(
+        ecs::entity giver,
+        item_slot slot,
+        ecs::entity chest,
+        std::optional<std::size_t> into = std::nullopt
+    ) -> uint32;
     auto shift(ecs::entity chest, std::size_t from, std::size_t to) -> bool;
     auto take_out(ecs::entity chest, std::size_t index) -> std::optional<item>;
 
@@ -68,7 +78,7 @@ private:
     auto put_(chest_component& chest, const item& thing, std::optional<std::size_t> into) -> uint32;
 
     ecs::world* world_;
-    asset::asset_storage* assets_;
+    ::vw::content::asset_storage* assets_;
     chest_tuning tuning_;
     ecs::tick_event_cursor use_cursor_;
 };

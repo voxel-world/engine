@@ -3,7 +3,6 @@ export module vw.game:moves.shield;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import :combat.strike;
 import :moves.table;
@@ -29,12 +28,12 @@ struct shield_moves_component final {
     shield_table moves;
     vec3f charge_facing{0.0f, 0.0f, 1.0f};
     press_buffer charge_buffered;
-    float32 charge_elapsed  = 0.0f;
-    uint32 blocked_hits     = 0;
-    uint32 guard_breaks     = 0;
-    uint32 charge_count     = 0;
-    bool guarding           = false;
-    bool charging           = false;
+    float32 charge_elapsed = 0.0f;
+    uint32 blocked_hits    = 0;
+    uint32 guard_breaks    = 0;
+    uint32 charge_count    = 0;
+    bool guarding          = false;
+    bool charging          = false;
 };
 
 class shield_moves_system final {

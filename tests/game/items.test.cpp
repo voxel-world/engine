@@ -41,7 +41,9 @@ constexpr std::string_view two_tiers = R"({
 
 }  // namespace
 
-TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[game][items]") {
+TEST_CASE(
+    "the shipped catalog holds the first tier of gear for both lines", "[game][items]"
+) {
     const auto catalog = shipped();
     CHECK(catalog.kinds().size() == 68);
 
@@ -65,14 +67,18 @@ TEST_CASE("the shipped catalog holds the first tier of gear for both lines", "[g
         medium += first && kind.wear.line == game::armor_line::medium ? kind.stats.armor : 0.0F;
         for (const std::string& prefab : kind.looks.prefabs) {
             INFO(prefab);
-            CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/" + prefab + ".vox"));
+            CHECK(
+                std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/" + prefab + ".vox")
+            );
         }
     }
     CHECK(heavy == 108.0F);
     CHECK(medium == 61.0F);
 }
 
-TEST_CASE("the shipped catalog holds the second tier of gear on the models of the first", "[game][items]") {
+TEST_CASE(
+    "the shipped catalog holds the second tier of gear on the models of the first", "[game][items]"
+) {
     const auto catalog = shipped();
     const auto kind_of = [&](std::string_view id) -> const game::item_template& {
         const auto found = catalog.find(id);
@@ -86,8 +92,8 @@ TEST_CASE("the shipped catalog holds the second tier of gear on the models of th
     CHECK(kind_of("shield_2").stats.block_threshold == 48.0F);
     CHECK(kind_of("shield_2").stats.block_durability == 190.0F);
 
-    float32 heavy  = 0.0F;
-    float32 medium = 0.0F;
+    float32 heavy    = 0.0F;
+    float32 medium   = 0.0F;
     std::size_t worn = 0;
     for (const auto& kind : catalog.kinds()) {
         if (kind.stats.tier != 2 || !kind.is_worn() || kind.wear.slot == game::item_slot::back) {
@@ -95,8 +101,8 @@ TEST_CASE("the shipped catalog holds the second tier of gear on the models of th
         }
         ++worn;
         INFO(kind.id);
-        std::string first_id = kind.id;
-        first_id.back()      = '1';
+        std::string first_id             = kind.id;
+        first_id.back()                  = '1';
         const game::item_template& first = kind_of(first_id);
         CHECK(kind.wear.slot == first.wear.slot);
         CHECK(kind.wear.holds == first.wear.holds);
@@ -119,7 +125,9 @@ TEST_CASE("the shipped catalog holds the second tier of gear on the models of th
     CHECK(medium == 95.0F);
 }
 
-TEST_CASE("blue gear of the second tier carries both its attribute and vitality", "[game][items]") {
+TEST_CASE(
+    "blue gear of the second tier carries both its attribute and vitality", "[game][items]"
+) {
     const auto catalog = shipped();
     game::dice dice{11, game::dice_stream::loot};
     const auto kinds = catalog.kinds();
@@ -130,7 +138,8 @@ TEST_CASE("blue gear of the second tier carries both its attribute and vitality"
         }
         INFO(kind.id);
         for (int32 turn = 0; turn < 20; ++turn) {
-            const game::item made = catalog.roll(static_cast<uint32>(index), game::item_rarity::rare, dice);
+            const game::item made =
+                catalog.roll(static_cast<uint32>(index), game::item_rarity::rare, dice);
             if (kind.stats.tier == 1) {
                 CHECK(made.rarity == game::item_rarity::uncommon);
                 continue;
@@ -142,7 +151,9 @@ TEST_CASE("blue gear of the second tier carries both its attribute and vitality"
     }
 }
 
-TEST_CASE("a catalog that does not describe items is refused with the place", "[game][items]") {
+TEST_CASE(
+    "a catalog that does not describe items is refused with the place", "[game][items]"
+) {
     CHECK_FALSE(game::item_catalog::parse("{}").has_value());
     CHECK_FALSE(game::item_catalog::parse("nonsense").has_value());
 
@@ -161,7 +172,9 @@ TEST_CASE("a catalog that does not describe items is refused with the place", "[
     CHECK_FALSE(game::item_catalog::parse(armour_without_prefab).has_value());
 }
 
-TEST_CASE("a rolled item stays within a tenth of its base", "[game][items]") {
+TEST_CASE(
+    "a rolled item stays within a tenth of its base", "[game][items]"
+) {
     const auto catalog = *game::item_catalog::parse(two_tiers);
     const auto sword   = *catalog.find("sword_2");
     game::dice dice{11, game::dice_stream::loot};
@@ -184,7 +197,9 @@ TEST_CASE("a rolled item stays within a tenth of its base", "[game][items]") {
     CHECK(plain.rarity == game::item_rarity::common);
 }
 
-TEST_CASE("rarity gives attribute units: green to one attribute, blue split between two", "[game][items]") {
+TEST_CASE(
+    "rarity gives attribute units: green to one attribute, blue split between two", "[game][items]"
+) {
     const auto catalog = *game::item_catalog::parse(two_tiers);
     const auto sword   = *catalog.find("sword_2");
     const auto bow     = *catalog.find("bow_2");
@@ -217,7 +232,9 @@ TEST_CASE("rarity gives attribute units: green to one attribute, blue split betw
     CHECK(to_vitality);
 }
 
-TEST_CASE("a rarity that does not drop at a tier falls to the one below", "[game][items]") {
+TEST_CASE(
+    "a rarity that does not drop at a tier falls to the one below", "[game][items]"
+) {
     const auto catalog = shipped();
     const auto sword   = *catalog.find("sword_1");
     game::dice dice{3, game::dice_stream::loot};
@@ -231,7 +248,9 @@ TEST_CASE("a rarity that does not drop at a tier falls to the one below", "[game
     CHECK(made.main_attribute + made.vitality_bonus == 1);
 }
 
-TEST_CASE("an item shows its own prefabs unless the showcase arranges them", "[game][items]") {
+TEST_CASE(
+    "an item shows its own prefabs unless the showcase arranges them", "[game][items]"
+) {
     const auto catalog = shipped();
 
     const auto& helmet = catalog.kind(*catalog.find("helmet_heavy_templar_1"));
@@ -254,12 +273,18 @@ TEST_CASE("an item shows its own prefabs unless the showcase arranges them", "[g
     for (const auto& kind : catalog.kinds()) {
         for (const auto& part : kind.looks.showcase.parts) {
             INFO(kind.id << " " << part.prefab);
-            CHECK(std::filesystem::exists(std::string{VW_ASSET_DIR} + "/prefabs/" + part.prefab + ".vox"));
+            CHECK(
+                std::filesystem::exists(
+                    std::string{VW_ASSET_DIR} + "/prefabs/" + part.prefab + ".vox"
+                )
+            );
         }
     }
 }
 
-TEST_CASE("a showcase that names something unknown or holds no parts is refused", "[game][items]") {
+TEST_CASE(
+    "a showcase that names something unknown or holds no parts is refused", "[game][items]"
+) {
     const auto with = [](std::string_view showcase) {
         std::string text{two_tiers};
         const std::string anchor = "\"damage\": 16, \"weight\": 3}";
@@ -268,7 +293,8 @@ TEST_CASE("a showcase that names something unknown or holds no parts is refused"
         text.replace(at + anchor.size() - 1, 1, std::format(", \"showcase\": {}}}", showcase));
         return game::item_catalog::parse(text);
     };
-    const auto turned = with(R"({"yaw": 10, "parts": [{"prefab": "p_sword", "turn": [0, 90, 0]}]})");
+    const auto turned =
+        with(R"({"yaw": 10, "parts": [{"prefab": "p_sword", "turn": [0, 90, 0]}]})");
     REQUIRE(turned.has_value());
     const auto& sword = turned->kind(*turned->find("sword_2"));
     CHECK(sword.looks.showcase.yaw_degrees == 10.0F);
@@ -281,9 +307,13 @@ TEST_CASE("a showcase that names something unknown or holds no parts is refused"
     CHECK_FALSE(with(R"({"parts": [{"at": [0, 0, 0]}]})").has_value());
 }
 
-TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and potions", "[game][items]") {
+TEST_CASE(
+    "the shipped catalog holds what stacks: materials, gold, arrows and potions", "[game][items]"
+) {
     const auto catalog = shipped();
-    const std::array stacked{"cloth", "leather", "iron", "wood", "spark", "clot", "arrows", "gold", "potion_1"};
+    const std::array stacked{
+        "cloth", "leather", "iron", "wood", "spark", "clot", "arrows", "gold", "potion_1"
+    };
     for (const std::string_view id : stacked) {
         INFO(id);
         const auto found = catalog.find(id);
@@ -300,7 +330,9 @@ TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and po
     CHECK(catalog.kind(*catalog.find("gold")).stack.bag == 50);
 
     const std::array potions{
-        std::tuple{"potion_1", 1U, 40.0F}, std::tuple{"potion_2", 2U, 64.0F}, std::tuple{"potion_3", 3U, 102.0F},
+        std::tuple{"potion_1", 1U, 40.0F},
+        std::tuple{"potion_2", 2U, 64.0F},
+        std::tuple{"potion_3", 3U, 102.0F},
     };
     for (const auto& [id, tier, heal] : potions) {
         INFO(id);
@@ -318,33 +350,50 @@ TEST_CASE("the shipped catalog holds what stacks: materials, gold, arrows and po
     CHECK(rolled.count == 1);
 }
 
-TEST_CASE("a catalog refuses a stack of what is worn and a pocket for what cannot be used", "[game][items]") {
+TEST_CASE(
+    "a catalog refuses a stack of what is worn and a pocket for what cannot be used",
+    "[game][items]"
+) {
     const auto with = [](std::string_view described) {
-        return game::item_catalog::parse(std::format(
-            R"({{"rules": {{"attribute_units": {{"uncommon": [1,1,2,2,3], "rare": [0,3,4,5,7]}},
+        return game::item_catalog::parse(
+            std::format(
+                R"({{"rules": {{"attribute_units": {{"uncommon": [1,1,2,2,3], "rare": [0,3,4,5,7]}},
                  "first_tier": {{"uncommon": 1, "rare": 2}},
                  "crit": {{"uncommon": [0.02, 0.04], "rare": [0.04, 0.06]}}}},
                  "items": {{"thing": {}}}}})",
-            described
-        ));
+                described
+            )
+        );
     };
     CHECK(with(R"({"slot": "none", "stack": 10, "prefabs": ["p"]})").has_value());
     CHECK_FALSE(with(R"({"slot": "none", "stack": 10})").has_value());
     CHECK_FALSE(with(R"({"slot": "none", "stack": 0, "prefabs": ["p"]})").has_value());
     CHECK_FALSE(with(R"({"slot": "weapon", "holds": "sword", "tier": 1, "stack": 5})").has_value());
-    CHECK_FALSE(with(R"({"slot": "none", "stack": 5, "pocket_stack": 3, "prefabs": ["p"]})").has_value());
-    CHECK_FALSE(with(R"({"slot": "none", "stack": 2, "pocket_stack": 3, "use": {"heal": 0.4}, "prefabs": ["p"]})")
-                    .has_value());
-    CHECK_FALSE(with(R"({"slot": "none", "stack": 5, "use": {"burn": 1}, "prefabs": ["p"]})").has_value());
+    CHECK_FALSE(
+        with(R"({"slot": "none", "stack": 5, "pocket_stack": 3, "prefabs": ["p"]})").has_value()
+    );
+    CHECK_FALSE(
+        with(
+            R"({"slot": "none", "stack": 2, "pocket_stack": 3, "use": {"heal": 0.4}, "prefabs": ["p"]})"
+        )
+            .has_value()
+    );
+    CHECK_FALSE(
+        with(R"({"slot": "none", "stack": 5, "use": {"burn": 1}, "prefabs": ["p"]})").has_value()
+    );
     CHECK_FALSE(with(R"({"slot": "weapon", "holds": "sword"})").has_value());
 }
 
-TEST_CASE("rarity lifts the floor of the base and keeps its top", "[game][items]") {
+TEST_CASE(
+    "rarity lifts the floor of the base and keeps its top", "[game][items]"
+) {
     std::string text{two_tiers};
     const std::string spread = "\"base_spread\": 0.1,";
     text.replace(
-        text.find(spread), spread.size(),
-        "\"base_spread\": 0.2, \"base_floor\": {\"common\": -0.2, \"uncommon\": -0.1, \"rare\": 0.0},"
+        text.find(spread),
+        spread.size(),
+        "\"base_spread\": 0.2, \"base_floor\": {\"common\": -0.2, \"uncommon\": -0.1, \"rare\": "
+        "0.0},"
     );
     const auto catalog = game::item_catalog::parse(text);
     REQUIRE(catalog.has_value());
@@ -366,14 +415,18 @@ TEST_CASE("rarity lifts the floor of the base and keeps its top", "[game][items]
     CHECK(bounds(game::item_rarity::rare) == std::pair{16.0F, 19.0F});
 
     std::string above{two_tiers};
-    above.replace(above.find(spread), spread.size(), "\"base_spread\": 0.1, \"base_floor\": {\"rare\": 0.3},");
+    above.replace(
+        above.find(spread), spread.size(), "\"base_spread\": 0.1, \"base_floor\": {\"rare\": 0.3},"
+    );
     const auto refused = game::item_catalog::parse(above);
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().contains("base_floor"));
 }
 
-TEST_CASE("armour takes the attribute of its line four times in five, a weapon that of its hand",
-          "[game][items]") {
+TEST_CASE(
+    "armour takes the attribute of its line four times in five, a weapon that of its hand",
+    "[game][items]"
+) {
     const auto catalog = shipped();
     const auto helmet  = *catalog.find("helmet_heavy_templar_1");
     const auto bow     = *catalog.find("bow_1");
@@ -396,13 +449,17 @@ TEST_CASE("armour takes the attribute of its line four times in five, a weapon t
     CHECK(catalog.plain(*catalog.find("gloves_medium_1")).attribute == agility);
     CHECK(catalog.plain(*catalog.find("shield_1")).attribute == game::attribute_kind::strength);
 
-    const auto character = game::character_rules::load(std::string{VW_ASSET_DIR} + "/data/items.json");
+    const auto character =
+        game::character_rules::load(std::string{VW_ASSET_DIR} + "/data/items.json");
     REQUIRE(character.has_value());
     CHECK(character->dash_weight == 10.0F);
     CHECK(character->bag_slots == 8);
 }
 
-TEST_CASE("the shipped classes come from classes.json with their numbers, kit and brain", "[game][classes]") {
+TEST_CASE(
+    "the shipped classes come from classes.json with their numbers, kit and brain",
+    "[game][classes]"
+) {
     const auto& classes = classes_of_game();
     const auto items    = shipped();
     REQUIRE(classes.defs().size() == 2);
@@ -455,7 +512,9 @@ TEST_CASE("the shipped classes come from classes.json with their numbers, kit an
     CHECK(classes.get(game::class_kind::none).id.empty());
 }
 
-TEST_CASE("a class catalog refuses what it does not know", "[game][classes]") {
+TEST_CASE(
+    "a class catalog refuses what it does not know", "[game][classes]"
+) {
     const auto refused = [](std::string_view text, std::string_view about) {
         const auto made = game::class_catalog::parse(text);
         REQUIRE_FALSE(made.has_value());
@@ -467,11 +526,20 @@ TEST_CASE("a class catalog refuses what it does not know", "[game][classes]") {
     refused(R"({ "classes": { "mage": { "mana": 1 } } })", "mana");
     refused(R"({ "classes": { "mage": { "resource": "mana" } } })", "mana");
     refused(R"({ "classes": { "mage": { "holds": ["staff"] } } })", "staff");
-    refused(R"({ "classes": { "mage": { "ability": { "id": "whirl", "effect": "fury" } } } })", "not a class ability");
-    refused(R"({ "classes": { "mage": { "ability": { "id": "fury", "effect": "rage" } } } })", "not an effect");
+    refused(
+        R"({ "classes": { "mage": { "ability": { "id": "whirl", "effect": "fury" } } } })",
+        "not a class ability"
+    );
+    refused(
+        R"({ "classes": { "mage": { "ability": { "id": "fury", "effect": "rage" } } } })",
+        "not an effect"
+    );
     refused(
         R"({ "classes": { "mage": { "brain": { "skills": [ { "ability": "pin", "dodges": true } ] } } } })",
         "one of the two"
     );
-    refused(R"({ "classes": { "mage": { "brain": { "skills": [ { "ability": "pin", "cue": "dusk" } ] } } } })", "dusk");
+    refused(
+        R"({ "classes": { "mage": { "brain": { "skills": [ { "ability": "pin", "cue": "dusk" } ] } } } })",
+        "dusk"
+    );
 }

@@ -4,14 +4,14 @@
 import std;
 
 import vw.core;
-import vw.physics;
+import vw.world;
 
 using namespace vw;
 using Catch::Approx;
 
 namespace {
 
-constexpr float32 step_seconds = 1.0F / 60.0F;
+constexpr float32 step_seconds      = 1.0F / 60.0F;
 constexpr physics::layer_mask items = 1U << 2;
 const vec3f pull{0.0F, -300.0F, 0.0F};
 

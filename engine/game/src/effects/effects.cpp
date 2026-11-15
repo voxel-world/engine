@@ -2,21 +2,18 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
 
-static_assert(
-    [] {
-        for (std::size_t index = 0; index < effect_defs.size(); ++index) {
-            if (std::to_underlying(effect_defs[index].kind) != index) {
-                return false;
-            }
+static_assert([] {
+    for (std::size_t index = 0; index < effect_defs.size(); ++index) {
+        if (std::to_underlying(effect_defs[index].kind) != index) {
+            return false;
         }
-        return true;
-    }()
-);
+    }
+    return true;
+}());
 
 auto effects_component::is_held_still() const -> bool {
     for (std::size_t index = 0; index < effect_kind_count; ++index) {
@@ -100,7 +97,7 @@ auto effects_system::update(
             if (left <= 0.0f) {
                 continue;
             }
-            left               = std::max(left - delta_time, 0.0f);
+            left              = std::max(left - delta_time, 0.0f);
             held.ended[index] = left <= 0.0f;
         }
         if (held.stun_tier > 0 && !held.is_active(effect_kind::stun)) {

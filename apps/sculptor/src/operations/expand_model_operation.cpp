@@ -2,8 +2,7 @@ module vw.sculptor;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -31,9 +30,10 @@ auto expand_model_operation::execute() -> void {
     if (size.x > 64 || size.y > 64 || size.z > 64) {
         return;
     }
-    previous_ = capture_volume(*engine_, ent);
-    const auto grown =
-        asset::resized(current, at_min, at_max, world.resource<asset::model_registry>());
+    previous_        = capture_volume(*engine_, ent);
+    const auto grown = vw::content::resized(
+        current, at_min, at_max, world.resource<vw::content::model_registry>()
+    );
     if (grown && replace_volume(*engine_, ent, grown)) {
         state_->file.has_unsaved_changes = true;
     }

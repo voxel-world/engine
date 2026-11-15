@@ -190,7 +190,9 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Interface hygiene
-        run: python scripts/lint_modules.py
+        run: |
+          python scripts/test_lint_modules.py
+          python scripts/lint_modules.py
 
       - name: Combat cases match the calculator
         run: python tools/combat_balance.py --check-cases tests/data/combat_cases.txt

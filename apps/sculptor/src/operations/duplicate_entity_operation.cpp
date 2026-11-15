@@ -3,10 +3,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -35,35 +34,35 @@ constexpr std::string_view target_tag = "anim_target";
 }
 
 [[nodiscard]] auto mirrored(
-    const vec3f& position, asset::voxel_axis across
+    const vec3f& position, vw::content::voxel_axis across
 ) -> vec3f {
     switch (across) {
-        case asset::voxel_axis::x:
+        case vw::content::voxel_axis::x:
             return vec3f{-position.x, position.y, position.z};
-        case asset::voxel_axis::y:
+        case vw::content::voxel_axis::y:
             return vec3f{position.x, -position.y, position.z};
-        case asset::voxel_axis::z:
+        case vw::content::voxel_axis::z:
             return vec3f{position.x, position.y, -position.z};
     }
     return position;
 }
 
 [[nodiscard]] auto mirrored(
-    const quat& rotation, asset::voxel_axis across
+    const quat& rotation, vw::content::voxel_axis across
 ) -> quat {
     switch (across) {
-        case asset::voxel_axis::x:
+        case vw::content::voxel_axis::x:
             return quat{rotation.x, -rotation.y, -rotation.z, rotation.w};
-        case asset::voxel_axis::y:
+        case vw::content::voxel_axis::y:
             return quat{-rotation.x, rotation.y, -rotation.z, rotation.w};
-        case asset::voxel_axis::z:
+        case vw::content::voxel_axis::z:
             return quat{-rotation.x, -rotation.y, rotation.z, rotation.w};
     }
     return rotation;
 }
 
 [[nodiscard]] auto mirrored(
-    const transform& placement, asset::voxel_axis across
+    const transform& placement, vw::content::voxel_axis across
 ) -> transform {
     transform flipped = placement;
     flipped.set_position(mirrored(placement.get_position(), across));
@@ -76,7 +75,7 @@ constexpr std::string_view target_tag = "anim_target";
 duplicate_entity_operation::duplicate_entity_operation(
     engine_type& engine,
     app_state& state,
-    asset::model_library& library,
+    vw::content::model_library& library,
     const duplicate_entity_params& params
 )
     : engine_(&engine), state_(&state), library_(&library), params_(params) {}
@@ -91,19 +90,19 @@ auto duplicate_entity_operation::execute() -> void {
         return;
     }
 
-    asset::vox_writer_plain writer;
-    asset::vox_prefab_data copied = ecs::vox_serializer{
+    vw::content::vox_writer_plain writer;
+    vw::content::vox_prefab_data copied = ecs::vox_serializer{
         world, writer, source->second, {.entity_names = scene.entity_to_name}
     }.extract();
 
-    const asset::voxel_orientation turned = params_.mirror ?
-        asset::mirrored_orientation(*params_.mirror) :
-        asset::rotated_orientation(asset::voxel_axis::y, 0);
+    const vw::content::voxel_orientation turned = params_.mirror ?
+        vw::content::mirrored_orientation(*params_.mirror) :
+        vw::content::rotated_orientation(vw::content::voxel_axis::y, 0);
 
-    auto& model_reg = world.resource<asset::model_registry>();
+    auto& model_reg = world.resource<vw::content::model_registry>();
 
     std::vector<copied_node> planned;
-    for (asset::vox_entity_data& data : copied.entities) {
+    for (vw::content::vox_entity_data& data : copied.entities) {
         const auto renamed = params_.names.find(data.name);
         if (renamed == params_.names.end()) {
             return;
@@ -120,7 +119,7 @@ auto duplicate_entity_operation::execute() -> void {
 
         if (world.has<ecs::model_component>(original)) {
             if (const auto held = world.system<ecs::model_system>().resource(original)) {
-                node.volume = asset::reoriented(held, turned, model_reg);
+                node.volume = vw::content::reoriented(held, turned, model_reg);
             }
         }
         if (world.has<ecs::socket_component>(original)) {
@@ -142,8 +141,10 @@ auto duplicate_entity_operation::execute() -> void {
             }
         }
 
-        std::erase_if(data.tags, [](const asset::vox_tag& tag) { return tag.name == volume_tag; });
-        for (asset::vox_tag& tag : data.tags) {
+        std::erase_if(data.tags, [](const vw::content::vox_tag& tag) {
+            return tag.name == volume_tag;
+        });
+        for (vw::content::vox_tag& tag : data.tags) {
             if (tag.name == target_tag) {
                 tag.value = renamed->second;
             }
@@ -160,7 +161,7 @@ auto duplicate_entity_operation::execute() -> void {
     copied.rig.clear();
     copied.fsm_refs.clear();
 
-    asset::vox_parser_plain parser;
+    vw::content::vox_parser_plain parser;
     ecs::vox_deserializer deserializer{world, parser, *library_};
     auto made = deserializer.instantiate(copied, {});
 
@@ -190,9 +191,9 @@ auto duplicate_entity_operation::execute() -> void {
             if (!world.has<ecs::model_component>(ent)) {
                 world.modify(ent).with<ecs::model_component>();
             }
-            static_cast<void>(
-                world.system<ecs::model_system>().assign_copy(ent, node.volume, asset::asset_ref{})
-            );
+            static_cast<void>(world.system<ecs::model_system>().assign_copy(
+                ent, node.volume, vw::content::asset_ref{}
+            ));
         }
 
         if (params_.mirror && world.has<ecs::collider_component>(ent)) {
@@ -235,15 +236,16 @@ auto duplicate_entity_operation::execute() -> void {
             if (!owner) {
                 continue;
             }
-            auto borrowed = asset::resource_from(models.store(), owner->reference());
+            auto borrowed = vw::content::resource_from(models.store(), owner->reference());
             if (!borrowed) {
                 continue;
             }
-            const auto turned_volume = asset::reoriented(*borrowed, turned, model_reg);
+            const auto turned_volume = vw::content::reoriented(*borrowed, turned, model_reg);
             if (!turned_volume) {
                 continue;
             }
-            auto copied_content = asset::copy_model_content(models.store(), turned_volume.read());
+            auto copied_content =
+                vw::content::copy_model_content(models.store(), turned_volume.read());
             if (!copied_content) {
                 continue;
             }

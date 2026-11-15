@@ -7,10 +7,9 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
@@ -23,13 +22,14 @@ keyframe_properties_panel::keyframe_properties_panel(
 auto keyframe_properties_panel::render(
     float
 ) -> void {
-    if (state_->anim.selected_keyframe_id == asset::invalid_keyframe_id ||
+    if (state_->anim.selected_keyframe_id == vw::content::invalid_keyframe_id ||
         state_->anim.selected_clip_name.empty() || state_->anim.selected_track_name.empty()) {
         return;
     }
 
-    const auto& clip_registry = engine_->get_world().resource<asset::animation_clip_registry>();
-    const auto clip           = clip_registry.get(state_->anim.selected_clip_name);
+    const auto& clip_registry =
+        engine_->get_world().resource<vw::content::animation_clip_registry>();
+    const auto clip = clip_registry.get(state_->anim.selected_clip_name);
     if (!clip) {
         return;
     }

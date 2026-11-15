@@ -3,7 +3,6 @@ export module vw.game:humanoid.stamina;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 export namespace vw::game {

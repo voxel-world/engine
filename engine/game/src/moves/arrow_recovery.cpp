@@ -2,7 +2,6 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
@@ -12,7 +11,9 @@ arrow_recovery_system::arrow_recovery_system(
 )
     : world_{&w} {}
 
-auto arrow_recovery_system::update(float32) -> void {
+auto arrow_recovery_system::update(
+    float32
+) -> void {
     keep_landed_();
     loosen_pinned_();
     gather_();
@@ -42,13 +43,18 @@ auto arrow_recovery_system::pin_(
     world_->modify(stuck).without<projectile_component>();
     world_->modify(stuck).with<dropped_component>(dropped_component{thing});
 
-    if (const auto* shape = world_->try_get<ecs::model_component>(stuck); shape != nullptr && shape->has_model()) {
+    if (const auto* shape = world_->try_get<ecs::model_component>(stuck);
+        shape != nullptr && shape->has_model()) {
         const vec3i size = shape->resource.read().size();
-        const vec3f full{static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)};
+        const vec3f full{
+            static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)
+        };
         if (!world_->has<ecs::collider_component>(stuck)) {
             world_->modify(stuck).with<ecs::collider_component>();
         }
-        world_->edit<ecs::collider_component>(stuck).set_body(full, (full * 0.5f) - shape->get_pivot());
+        world_->edit<ecs::collider_component>(stuck).set_body(
+            full, (full * 0.5f) - shape->get_pivot()
+        );
     }
     world_->edit<ecs::spatial_component>(stuck).layer = ecs::spatial_layer::prop;
     pinned_.push_back({.arrow = stuck, .cell = cell});
@@ -62,8 +68,9 @@ auto arrow_recovery_system::loosen_pinned_() -> void {
     }
     pinned_serial_ = grid->occupancy_serial();
     std::erase_if(pinned_, [&](const pinned_arrow& one) {
-        const auto* lying =
-            world_->registry().alive(one.arrow) ? world_->try_get<dropped_component>(one.arrow) : nullptr;
+        const auto* lying = world_->registry().alive(one.arrow) ?
+            world_->try_get<dropped_component>(one.arrow) :
+            nullptr;
         if (lying == nullptr) {
             return true;
         }
@@ -81,12 +88,19 @@ auto arrow_recovery_system::loosen_pinned_() -> void {
 }
 
 auto arrow_recovery_system::gather_() -> void {
-    const item_catalog& items          = world_->resource<item_catalog>();
-    const class_catalog& classes       = world_->system<fighter_system>().classes();
+    const item_catalog& items         = world_->resource<item_catalog>();
+    const class_catalog& classes      = world_->system<fighter_system>().classes();
     const std::optional<uint32> arrow = items.arrow_kind();
     gatherers_.clear();
-    world_->for_each<inventory_component, outfit_component, class_component, ecs::transform_component>(
-        [&](ecs::entity fighter, const inventory_component&, const outfit_component&, const class_component& cls,
+    world_->for_each<
+        inventory_component,
+        outfit_component,
+        class_component,
+        ecs::transform_component>(
+        [&](ecs::entity fighter,
+            const inventory_component&,
+            const outfit_component&,
+            const class_component& cls,
             const ecs::transform_component& placed) {
             const auto* body = world_->try_get<body_status_component>(fighter);
             if (world_->has<brain_component>(fighter) || (body != nullptr && body->dead)) {
@@ -100,7 +114,9 @@ auto arrow_recovery_system::gather_() -> void {
     const float32 reach = tuning_.reach;
     gathered_.clear();
     world_->for_each<dropped_component, ecs::transform_component>(
-        [&](ecs::entity lying, const dropped_component& one, const ecs::transform_component& placed) {
+        [&](
+            ecs::entity lying, const dropped_component& one, const ecs::transform_component& placed
+        ) {
             if (one.is_tossed() || !arrow || one.thing.kind != *arrow) {
                 return;
             }

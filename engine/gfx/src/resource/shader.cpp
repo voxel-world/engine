@@ -3,15 +3,16 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
 namespace {
 
-auto to_vulkan_shader_stage(shader_type type) -> vk::ShaderStageFlagBits {
+auto to_vulkan_shader_stage(
+    shader_type type
+) -> vk::ShaderStageFlagBits {
     switch (type) {
         case shader_type::VERTEX:
             return vk::ShaderStageFlagBits::eVertex;
@@ -25,8 +26,11 @@ auto to_vulkan_shader_stage(shader_type type) -> vk::ShaderStageFlagBits {
 
 }  // namespace
 
-shader::shader(vulkan_context& context, const std::string& path, shader_type type) : context_(&context) {
-    stage_ = to_vulkan_shader_stage(type);
+shader::shader(
+    vulkan_context& context, const std::string& path, shader_type type
+)
+    : context_(&context) {
+    stage_           = to_vulkan_shader_stage(type);
     const auto bytes = fs::read_bytes(path);
     if (!bytes) {
         throw std::runtime_error(fs::describe(bytes.error()));
@@ -51,7 +55,9 @@ auto shader::get_stage_info() const -> vk::PipelineShaderStageCreateInfo {
     };
 }
 
-auto shader::create_shader_module(std::span<const uint32> code) const -> vk::ShaderModule {
+auto shader::create_shader_module(
+    std::span<const uint32> code
+) const -> vk::ShaderModule {
     return vk_must(
         context_->get_device().createShaderModule({
             .codeSize = code.size_bytes(),
@@ -61,4 +67,4 @@ auto shader::create_shader_module(std::span<const uint32> code) const -> vk::Sha
     );
 }
 
-}// namespace vw::gfx
+}  // namespace vw::gfx

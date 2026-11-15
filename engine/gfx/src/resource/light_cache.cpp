@@ -3,8 +3,7 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :vk;
 
@@ -24,7 +23,9 @@ constexpr int32 near_sources       = 64;
 constexpr int32 source_level_shift = 8;
 constexpr int32 source_tint_shift  = 12;
 
-auto packed_tint_of(color clr) -> int32 {
+auto packed_tint_of(
+    color clr
+) -> int32 {
     const vec3f shown       = palette_color_of(clr);
     const float32 brightest = std::max({shown.x, shown.y, shown.z});
     if (brightest <= 0.0f) {
@@ -37,11 +38,15 @@ auto packed_tint_of(color clr) -> int32 {
     return (channel(shown.x, 7) << 5) | (channel(shown.y, 7) << 2) | channel(shown.z, 3);
 }
 
-auto chunk_of(vec3i voxel) -> vec3i {
+auto chunk_of(
+    vec3i voxel
+) -> vec3i {
     return {voxel.x >> 6, voxel.y >> 6, voxel.z >> 6};
 }
 
-auto page_key_of(const asset::emitting_voxel& at) -> int32 {
+auto page_key_of(
+    const ::vw::content::emitting_voxel& at
+) -> int32 {
     return ((at.z >> 3) << 6) | ((at.y >> 3) << 3) | (at.x >> 3);
 }
 
@@ -72,7 +77,9 @@ auto whole_image() -> vk::ImageSubresourceRange {
     return range;
 }
 
-auto window_origin(vec3i centre_voxel, int32 cascade) -> vec3i {
+auto window_origin(
+    vec3i centre_voxel, int32 cascade
+) -> vec3i {
     const auto& shape = light_cache::shapes[static_cast<std::size_t>(cascade)];
 
     const int32 shift = brick_shift + shape.cell_shift;
@@ -80,7 +87,8 @@ auto window_origin(vec3i centre_voxel, int32 cascade) -> vec3i {
     const int32 back  = shape.bricks_per_side() / 2;
 
     return {
-        ((centre_voxel.x + half) >> shift) - back, ((centre_voxel.y + half) >> shift) - back,
+        ((centre_voxel.x + half) >> shift) - back,
+        ((centre_voxel.y + half) >> shift) - back,
         ((centre_voxel.z + half) >> shift) - back
     };
 }
@@ -88,8 +96,10 @@ auto window_origin(vec3i centre_voxel, int32 cascade) -> vec3i {
 }  // namespace
 
 light_cache::light_cache(
-    vulkan_context& context, vk::DescriptorPool descriptor_pool,
-    vk::DescriptorSetLayout occupancy_layout, const voxel_registry& voxels
+    vulkan_context& context,
+    vk::DescriptorPool descriptor_pool,
+    vk::DescriptorSetLayout occupancy_layout,
+    const voxel_registry& voxels
 )
     : context_{&context}
     , descriptor_pool_{descriptor_pool}
@@ -154,42 +164,44 @@ light_cache::~light_cache() {
 auto light_cache::create_images_() -> void {
     const vk::Device device = context_->get_device();
 
-    const auto make = [&](uint32 side, vk::Image& image, vk::DeviceMemory& memory, vk::ImageView& view) {
-        vk::ImageCreateInfo image_info{};
-        image_info.imageType     = vk::ImageType::e3D;
-        image_info.extent        = vk::Extent3D{side, side, side};
-        image_info.mipLevels     = 1;
-        image_info.arrayLayers   = 1;
-        image_info.format        = format;
-        image_info.tiling        = vk::ImageTiling::eOptimal;
-        image_info.initialLayout = vk::ImageLayout::eUndefined;
-        image_info.usage = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled |
-                           vk::ImageUsageFlagBits::eTransferDst;
-        image_info.samples     = vk::SampleCountFlagBits::e1;
-        image_info.sharingMode = vk::SharingMode::eExclusive;
+    const auto make =
+        [&](uint32 side, vk::Image& image, vk::DeviceMemory& memory, vk::ImageView& view) {
+            vk::ImageCreateInfo image_info{};
+            image_info.imageType     = vk::ImageType::e3D;
+            image_info.extent        = vk::Extent3D{side, side, side};
+            image_info.mipLevels     = 1;
+            image_info.arrayLayers   = 1;
+            image_info.format        = format;
+            image_info.tiling        = vk::ImageTiling::eOptimal;
+            image_info.initialLayout = vk::ImageLayout::eUndefined;
+            image_info.usage = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled |
+                vk::ImageUsageFlagBits::eTransferDst;
+            image_info.samples     = vk::SampleCountFlagBits::e1;
+            image_info.sharingMode = vk::SharingMode::eExclusive;
 
-        image = vk_must(device.createImage(image_info), "create light cascade");
+            image = vk_must(device.createImage(image_info), "create light cascade");
 
-        const vk::MemoryRequirements needs = device.getImageMemoryRequirements(image);
+            const vk::MemoryRequirements needs = device.getImageMemoryRequirements(image);
 
-        vk::MemoryAllocateInfo alloc_info{};
-        alloc_info.allocationSize  = needs.size;
-        alloc_info.memoryTypeIndex = memory_type_for(
-            context_->get_physical_device(), needs.memoryTypeBits,
-            vk::MemoryPropertyFlagBits::eDeviceLocal
-        );
+            vk::MemoryAllocateInfo alloc_info{};
+            alloc_info.allocationSize  = needs.size;
+            alloc_info.memoryTypeIndex = memory_type_for(
+                context_->get_physical_device(),
+                needs.memoryTypeBits,
+                vk::MemoryPropertyFlagBits::eDeviceLocal
+            );
 
-        memory = vk_must(device.allocateMemory(alloc_info), "allocate light cascade");
-        vk_must(device.bindImageMemory(image, memory, 0), "bind light cascade");
+            memory = vk_must(device.allocateMemory(alloc_info), "allocate light cascade");
+            vk_must(device.bindImageMemory(image, memory, 0), "bind light cascade");
 
-        vk::ImageViewCreateInfo view_info{};
-        view_info.image            = image;
-        view_info.viewType         = vk::ImageViewType::e3D;
-        view_info.format           = format;
-        view_info.subresourceRange = whole_image();
+            vk::ImageViewCreateInfo view_info{};
+            view_info.image            = image;
+            view_info.viewType         = vk::ImageViewType::e3D;
+            view_info.format           = format;
+            view_info.subresourceRange = whole_image();
 
-        view = vk_must(device.createImageView(view_info), "create light cascade view");
-    };
+            view = vk_must(device.createImageView(view_info), "create light cascade view");
+        };
 
     for (std::size_t index = 0; index < cascades_.size(); ++index) {
         auto& cascade   = cascades_[index];
@@ -211,7 +223,9 @@ auto light_cache::create_images_() -> void {
     sampler_ = vk_must(device.createSampler(sampler_info), "create light cache sampler");
 }
 
-auto light_cache::create_pipeline_(vk::DescriptorSetLayout occupancy_layout) -> void {
+auto light_cache::create_pipeline_(
+    vk::DescriptorSetLayout occupancy_layout
+) -> void {
     const vk::Device device = context_->get_device();
 
     std::array<vk::DescriptorSetLayoutBinding, 2> sampled{};
@@ -389,7 +403,9 @@ auto light_cache::create_sets_() -> void {
     }
 }
 
-auto light_cache::make_ready(vk::CommandBuffer cmd) -> void {
+auto light_cache::make_ready(
+    vk::CommandBuffer cmd
+) -> void {
     if (ready_) {
         return;
     }
@@ -407,8 +423,12 @@ auto light_cache::make_ready(vk::CommandBuffer cmd) -> void {
         to_general.subresourceRange    = whole_image();
 
         cmd.pipelineBarrier(
-            vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eTransfer, {},
-            nullptr, nullptr, to_general
+            vk::PipelineStageFlagBits::eTopOfPipe,
+            vk::PipelineStageFlagBits::eTransfer,
+            {},
+            nullptr,
+            nullptr,
+            to_general
         );
 
         cmd.clearColorImage(
@@ -429,11 +449,14 @@ auto light_cache::make_ready(vk::CommandBuffer cmd) -> void {
             .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
             .dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite,
         },
-        nullptr, nullptr
+        nullptr,
+        nullptr
     );
 }
 
-auto light_cache::slot_index_(int32 cascade, vec3i brick) -> std::size_t {
+auto light_cache::slot_index_(
+    int32 cascade, vec3i brick
+) -> std::size_t {
     const int32 side = shapes[static_cast<std::size_t>(cascade)].bricks_per_side();
     const int32 mask = side - 1;
 
@@ -450,7 +473,9 @@ auto light_cache::move_wave_(
     state.waves[to][index / 64] |= bit;
 }
 
-auto light_cache::arm_(int32 cascade, slot& held) -> void {
+auto light_cache::arm_(
+    int32 cascade, slot& held
+) -> void {
     auto& state = cascades_[static_cast<std::size_t>(cascade)];
 
     if (cascade > 0 && held.passes_left > 0 && !held.fresh) {
@@ -465,7 +490,9 @@ auto light_cache::arm_(int32 cascade, slot& held) -> void {
     move_wave_(state, static_cast<std::size_t>(&held - state.slots.data()), was, held.passes_left);
 }
 
-auto light_cache::move_window_(int32 cascade, vec3i origin) -> void {
+auto light_cache::move_window_(
+    int32 cascade, vec3i origin
+) -> void {
     auto& state  = cascades_[static_cast<std::size_t>(cascade)];
     state.origin = origin;
     state.placed = true;
@@ -491,7 +518,9 @@ auto light_cache::move_window_(int32 cascade, vec3i origin) -> void {
     }
 }
 
-auto light_cache::mark_box_(vec3i low_voxel, vec3i high_voxel, uint8 cascades) -> void {
+auto light_cache::mark_box_(
+    vec3i low_voxel, vec3i high_voxel, uint8 cascades
+) -> void {
     for (int32 cascade = 0; cascade < cascade_count; ++cascade) {
         auto& state = cascades_[static_cast<std::size_t>(cascade)];
         if (!state.placed || ((cascades >> cascade) & 1U) == 0) {
@@ -505,12 +534,15 @@ auto light_cache::mark_box_(vec3i low_voxel, vec3i high_voxel, uint8 cascades) -
         const vec3i low{low_voxel.x >> shift, low_voxel.y >> shift, low_voxel.z >> shift};
         const vec3i high{high_voxel.x >> shift, high_voxel.y >> shift, high_voxel.z >> shift};
 
-        for (int32 z = std::max(low.z, state.origin.z); z <= std::min(high.z, state.origin.z + last);
+        for (int32 z = std::max(low.z, state.origin.z);
+             z <= std::min(high.z, state.origin.z + last);
              ++z) {
             for (int32 y = std::max(low.y, state.origin.y);
-                 y <= std::min(high.y, state.origin.y + last); ++y) {
+                 y <= std::min(high.y, state.origin.y + last);
+                 ++y) {
                 for (int32 x = std::max(low.x, state.origin.x);
-                     x <= std::min(high.x, state.origin.x + last); ++x) {
+                     x <= std::min(high.x, state.origin.x + last);
+                     ++x) {
                     arm_(cascade, state.slots[slot_index_(cascade, {x, y, z})]);
                 }
             }
@@ -518,7 +550,9 @@ auto light_cache::mark_box_(vec3i low_voxel, vec3i high_voxel, uint8 cascades) -
     }
 }
 
-auto light_cache::cascades_reading_(const packed_change& packed) -> uint8 {
+auto light_cache::cascades_reading_(
+    const packed_change& packed
+) -> uint8 {
     constexpr uint8 every_cascade = (1U << cascade_count) - 1;
     if (packed.level == packed_change::every_level) {
         return every_cascade;
@@ -526,9 +560,10 @@ auto light_cache::cascades_reading_(const packed_change& packed) -> uint8 {
 
     uint8 cascades = 0;
     for (int32 cascade = 0; cascade < cascade_count; ++cascade) {
-        const int32 ray_level = ray_levels[static_cast<std::size_t>(cascade)];
+        const int32 ray_level    = ray_levels[static_cast<std::size_t>(cascade)];
         const bool read_as_solid = packed.level == cascade;
-        const bool read_by_ray   = packed.level >= ray_level && (packed.known_below >> ray_level) == 0;
+        const bool read_by_ray =
+            packed.level >= ray_level && (packed.known_below >> ray_level) == 0;
         if (read_as_solid || read_by_ray) {
             cascades |= static_cast<uint8>(1U << cascade);
         }
@@ -536,29 +571,33 @@ auto light_cache::cascades_reading_(const packed_change& packed) -> uint8 {
     return cascades;
 }
 
-auto light_cache::mark_changed_(const packed_change& packed) -> void {
+auto light_cache::mark_changed_(
+    const packed_change& packed
+) -> void {
     const ecs::occupancy_change& change = packed.change;
-    vec3i low  = change.voxel;
-    vec3i high = change.voxel;
+    vec3i low                           = change.voxel;
+    vec3i high                          = change.voxel;
     if (change.whole_chunk) {
         low = {
-            change.chunk.x * chunk_voxels, change.chunk.y * chunk_voxels,
+            change.chunk.x * chunk_voxels,
+            change.chunk.y * chunk_voxels,
             change.chunk.z * chunk_voxels
         };
         high = {low.x + chunk_voxels - 1, low.y + chunk_voxels - 1, low.z + chunk_voxels - 1};
     }
 
     mark_box_(
-        {
-            low.x - flood_reach_voxels, low.y - shaft_depth_voxels - flood_reach_voxels,
-            low.z - flood_reach_voxels
-        },
+        {low.x - flood_reach_voxels,
+         low.y - shaft_depth_voxels - flood_reach_voxels,
+         low.z - flood_reach_voxels},
         {high.x + flood_reach_voxels, high.y + flood_reach_voxels, high.z + flood_reach_voxels},
         cascades_reading_(packed)
     );
 }
 
-auto light_cache::touch_sources_at_(vec3i voxel) -> void {
+auto light_cache::touch_sources_at_(
+    vec3i voxel
+) -> void {
     for (int32 cascade = 0; cascade < cascade_count; ++cascade) {
         const int32 shift = shapes[static_cast<std::size_t>(cascade)].cell_shift;
         touched_cells_.push_back({
@@ -568,7 +607,9 @@ auto light_cache::touch_sources_at_(vec3i voxel) -> void {
     }
 }
 
-auto light_cache::rescan_sources_(const ecs::world_grid& grid, vec3i chunk) -> void {
+auto light_cache::rescan_sources_(
+    const ecs::world_grid& grid, vec3i chunk
+) -> void {
     found_.clear();
     if (const ecs::chunk* placed = grid.find_chunk(chunk);
         placed != nullptr && placed->get_model().valid()) {
@@ -582,8 +623,8 @@ auto light_cache::rescan_sources_(const ecs::world_grid& grid, vec3i chunk) -> v
     }
 
     const vec3i base{chunk.x * chunk_voxels, chunk.y * chunk_voxels, chunk.z * chunk_voxels};
-    const auto touch = [&](const std::vector<asset::emitting_voxel>& voxels) {
-        for (const asset::emitting_voxel& at : voxels) {
+    const auto touch = [&](const std::vector<::vw::content::emitting_voxel>& voxels) {
+        for (const ::vw::content::emitting_voxel& at : voxels) {
             touch_sources_at_({base.x + at.x, base.y + at.y, base.z + at.z});
         }
     };
@@ -644,7 +685,9 @@ auto light_cache::refresh_source_reach_() -> void {
     }
 }
 
-auto light_cache::seed_sources_(int32 cascade, vec3i brick) -> void {
+auto light_cache::seed_sources_(
+    int32 cascade, vec3i brick
+) -> void {
     const int32 cell_shift  = shapes[static_cast<std::size_t>(cascade)].cell_shift;
     const int32 brick_reach = brick_shift + cell_shift;
 
@@ -657,7 +700,7 @@ auto light_cache::seed_sources_(int32 cascade, vec3i brick) -> void {
     }
 
     const vec3i base{chunk.x * chunk_voxels, chunk.y * chunk_voxels, chunk.z * chunk_voxels};
-    for (const asset::emitting_voxel& at : known->second) {
+    for (const ::vw::content::emitting_voxel& at : known->second) {
         const vec3i voxel{base.x + at.x, base.y + at.y, base.z + at.z};
         if ((voxel.x >> brick_reach) != brick.x || (voxel.y >> brick_reach) != brick.y ||
             (voxel.z >> brick_reach) != brick.z) {
@@ -670,7 +713,9 @@ auto light_cache::seed_sources_(int32 cascade, vec3i brick) -> void {
     }
 }
 
-auto light_cache::strongest_source_in_(int32 cascade, vec3i cell) const -> held_source {
+auto light_cache::strongest_source_in_(
+    int32 cascade, vec3i cell
+) const -> held_source {
     const int32 shift = shapes[static_cast<std::size_t>(cascade)].cell_shift;
 
     const vec3i low{cell.x << shift, cell.y << shift, cell.z << shift};
@@ -681,14 +726,14 @@ auto light_cache::strongest_source_in_(int32 cascade, vec3i cell) const -> held_
         return {};
     }
 
-    const asset::emitting_voxel first{
+    const ::vw::content::emitting_voxel first{
         .x = static_cast<uint8>(low.x - (chunk.x * chunk_voxels)),
         .y = static_cast<uint8>(low.y - (chunk.y * chunk_voxels)),
         .z = static_cast<uint8>(low.z - (chunk.z * chunk_voxels)),
     };
 
     held_source strongest{};
-    for (const asset::emitting_voxel& at :
+    for (const ::vw::content::emitting_voxel& at :
          std::ranges::equal_range(known->second, page_key_of(first), {}, page_key_of)) {
         if ((at.x >> shift) == (first.x >> shift) && (at.y >> shift) == (first.y >> shift) &&
             (at.z >> shift) == (first.z >> shift) && at.level > strongest.level) {
@@ -698,7 +743,9 @@ auto light_cache::strongest_source_in_(int32 cascade, vec3i cell) const -> held_
     return strongest;
 }
 
-auto light_cache::flush_sources_(frame_state& current) -> void {
+auto light_cache::flush_sources_(
+    frame_state& current
+) -> void {
     const auto order = [](const source_cell& at) {
         return std::tuple{at.cascade, at.cell.z, at.cell.y, at.cell.x};
     };
@@ -716,11 +763,13 @@ auto light_cache::flush_sources_(frame_state& current) -> void {
         }
 
         const vec3i brick{
-            touched.cell.x >> brick_shift, touched.cell.y >> brick_shift,
+            touched.cell.x >> brick_shift,
+            touched.cell.y >> brick_shift,
             touched.cell.z >> brick_shift
         };
-        const slot& held = cascades_[static_cast<std::size_t>(touched.cascade)]
-                               .slots[slot_index_(touched.cascade, brick)];
+        const slot& held =
+            cascades_[static_cast<std::size_t>(touched.cascade)]
+                .slots[slot_index_(touched.cascade, brick)];
         if (!held.assigned || held.fresh || held.brick != brick) {
             continue;
         }
@@ -736,7 +785,8 @@ auto light_cache::flush_sources_(frame_state& current) -> void {
         for (int32 corner = 0; corner < 8; ++corner) {
             const held_source beside = strongest_source_in_(
                 touched.cascade,
-                {block_low.x + (corner & 1), block_low.y + ((corner >> 1) & 1),
+                {block_low.x + (corner & 1),
+                 block_low.y + ((corner >> 1) & 1),
                  block_low.z + (corner >> 2)}
             );
             if (beside.level > in_block.level) {
@@ -745,11 +795,13 @@ auto light_cache::flush_sources_(frame_state& current) -> void {
         }
         const int32 block_tint = in_block.level > 0 ? tint_of_voxel_[in_block.color.value] : 0;
 
-        source_entries_.push_back({
-            touched.cell.x, touched.cell.y, touched.cell.z,
-            touched.cascade | (int32{source.level} << source_level_shift) |
-                (block_tint << source_tint_shift)
-        });
+        source_entries_.push_back(
+            {touched.cell.x,
+             touched.cell.y,
+             touched.cell.z,
+             touched.cascade | (int32{source.level} << source_level_shift) |
+                 (block_tint << source_tint_shift)}
+        );
     }
     touched_cells_.swap(late_cells_);
 
@@ -763,9 +815,12 @@ auto light_cache::flush_sources_(frame_state& current) -> void {
 }
 
 auto light_cache::choose_bricks(
-    const ecs::world_grid* grid, vec3i centre_voxel,
-    std::span<const packed_change> changes, const light_cache_settings& settings,
-    uint32 frame, float32 measured_gpu_ms
+    const ecs::world_grid* grid,
+    vec3i centre_voxel,
+    std::span<const packed_change> changes,
+    const light_cache_settings& settings,
+    uint32 frame,
+    float32 measured_gpu_ms
 ) -> void {
     for (int32 cascade = 0; cascade < cascade_count; ++cascade) {
         const vec3i origin = window_origin(centre_voxel, cascade);
@@ -786,14 +841,17 @@ auto light_cache::choose_bricks(
 
     constexpr float32 cost_memory    = 0.999F;
     constexpr float32 most_cost_rise = 2.0F;
-    if (const uint32 sent = frames_[frame].bricks; sent >= fewest_bricks_a_frame && measured_gpu_ms > 0.0F) {
+    if (const uint32 sent = frames_[frame].bricks;
+        sent >= fewest_bricks_a_frame && measured_gpu_ms > 0.0F) {
         const float32 cost   = measured_gpu_ms / static_cast<float32>(sent);
         const float32 steady = std::min(cost, std::exchange(last_brick_cost_, cost));
-        ms_per_brick_        = std::max(ms_per_brick_ * cost_memory, std::min(steady, ms_per_brick_ * most_cost_rise));
+        ms_per_brick_ =
+            std::max(ms_per_brick_ * cost_memory, std::min(steady, ms_per_brick_ * most_cost_rise));
     }
     const auto affordable = static_cast<uint32>(settings.gpu_ms_per_frame / ms_per_brick_);
     const uint32 budget   = std::min(
-        std::max(affordable, fewest_bricks_a_frame), std::min(settings.bricks_per_frame, most_bricks_a_frame)
+        std::max(affordable, fewest_bricks_a_frame),
+        std::min(settings.bricks_per_frame, most_bricks_a_frame)
     );
 
     chosen_.clear();
@@ -813,29 +871,34 @@ auto light_cache::choose_bricks(
             taken_above = 0;
 
             const auto& waiting_bits = state.waves[wave];
-            for (std::size_t word = 0; word < waiting_bits.size() && left > 0 && chosen_.size() < budget;
+            for (std::size_t word = 0;
+                 word < waiting_bits.size() && left > 0 && chosen_.size() < budget;
                  ++word) {
-                for (uint64 bits = waiting_bits[word]; bits != 0 && left > 0 && chosen_.size() < budget;
+                for (uint64 bits = waiting_bits[word];
+                     bits != 0 && left > 0 && chosen_.size() < budget;
                      bits &= bits - 1) {
-                    const std::size_t index = (word * 64) + static_cast<std::size_t>(std::countr_zero(bits));
-                    slot& held              = state.slots[index];
+                    const std::size_t index =
+                        (word * 64) + static_cast<std::size_t>(std::countr_zero(bits));
+                    slot& held = state.slots[index];
                     if (held.chosen_at == serial_) {
                         continue;
                     }
                     --left;
                     ++taken_above;
 
-                    int32 flags = (wave == passes ? seeds_from_sky : 0) | (wave == 1 ? last_pass : 0);
+                    int32 flags =
+                        (wave == passes ? seeds_from_sky : 0) | (wave == 1 ? last_pass : 0);
                     if (wave == passes && held.fresh) {
-                        flags      |= wipes_sources;
+                        flags |= wipes_sources;
                         held.fresh = false;
                         seed_sources_(cascade, held.brick);
                     }
                     if (!source_reach_.empty() &&
-                        source_reach_.contains(chunk_of({
-                            held.brick.x << brick_reach, held.brick.y << brick_reach,
-                            held.brick.z << brick_reach
-                        }))) {
+                        source_reach_.contains(chunk_of(
+                            {held.brick.x << brick_reach,
+                             held.brick.y << brick_reach,
+                             held.brick.z << brick_reach}
+                        ))) {
                         flags |= near_sources;
                     }
                     chosen_.push_back({held.brick.x, held.brick.y, held.brick.z, cascade | flags});
@@ -898,7 +961,8 @@ auto light_cache::dispatch(
                 .srcAccessMask = vk::AccessFlagBits::eShaderWrite,
                 .dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite,
             },
-            nullptr, nullptr
+            nullptr,
+            nullptr
         );
     };
 
@@ -925,7 +989,9 @@ auto light_cache::dispatch(
     }
 }
 
-auto light_cache::wrap_of(int32 cascade, vec3i base_chunk) -> vec4f {
+auto light_cache::wrap_of(
+    int32 cascade, vec3i base_chunk
+) -> vec4f {
     const int32 span = shapes[static_cast<std::size_t>(cascade)].span_voxels();
 
     const auto along = [&](int32 chunk) -> float32 {

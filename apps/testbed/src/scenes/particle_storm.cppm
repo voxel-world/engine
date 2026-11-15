@@ -4,7 +4,6 @@ import std;
 
 import vw.core;
 import vw.gfx;
-import vw.ecs;
 import vw.world;
 import :app;
 import :args;
@@ -54,7 +53,7 @@ private:
     std::vector<float32> grounds_;
     std::vector<vec3f> crate_feet_;
     bool ground_ = false;
-    std::optional<ecs::particle_kind> debris_;
+    std::optional<gfx::particle_kind> debris_;
     uint32 spawned_ = 0;
 };
 

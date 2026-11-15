@@ -6,8 +6,7 @@ module vw.testbed;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -27,8 +26,8 @@ auto blob_shadows_scene::spawn_() -> void {
         return;
     }
 
-    auto& world         = stand().world();
-    auto& models        = world.system<ecs::model_system>();
+    auto& world  = stand().world();
+    auto& models = world.system<ecs::model_system>();
 
     const auto scale = static_cast<float32>(stand().world_units_per_voxel());
     const auto count = std::max(bodies_asked_, 1);
@@ -74,37 +73,43 @@ auto blob_shadows_scene::spawn_() -> void {
             continue;
         }
 
-        const auto ent = world.create()
-                             .with<ecs::transform_component>()
-                             .with<ecs::spatial_component>()
-                             .with<ecs::model_component>()
-                             .with(ecs::blob_shadow_component{
-                                 .radius = 20.0F,
-                                 .fall = 48.0F,
-                                 .strength = 0.6F,
-                                 .anchor = {8.0F, 0.0F, 8.0F},
-                                 .height = 40.0F,
-                             })
-                             .get_entity();
+        const auto ent =
+            world.create()
+                .with<ecs::transform_component>()
+                .with<ecs::spatial_component>()
+                .with<ecs::model_component>()
+                .with(
+                    ecs::blob_shadow_component{
+                        .radius   = 20.0F,
+                        .fall     = 48.0F,
+                        .strength = 0.6F,
+                        .anchor   = {8.0F, 0.0F, 8.0F},
+                        .height   = 40.0F,
+                    }
+                )
+                .get_entity();
 
         world.system<ecs::model_system>().bind(ent, model_).value();
 
         const float32 ground = static_cast<float32>(*surface + 1) * scale;
 
-        world.edit<ecs::transform_component>(ent).set_position({static_cast<float32>(vx) * scale, ground, static_cast<float32>(vz) * scale});
+        world.edit<ecs::transform_component>(ent).set_position(
+            {static_cast<float32>(vx) * scale, ground, static_cast<float32>(vz) * scale}
+        );
 
-        bodies_.push_back(bob{
-            .ent    = ent,
-            .x      = static_cast<float32>(vx) * scale,
-            .z      = static_cast<float32>(vz) * scale,
-            .ground = ground,
+        bodies_.push_back(
+            bob{
+                .ent    = ent,
+                .x      = static_cast<float32>(vx) * scale,
+                .z      = static_cast<float32>(vz) * scale,
+                .ground = ground,
 
-            .amplitude =
-                (static_cast<float32>(i) / static_cast<float32>(count)) * 1.3f * 48.0f,
+                .amplitude = (static_cast<float32>(i) / static_cast<float32>(count)) * 1.3f * 48.0f,
 
-            .speed = 0.012f + (0.004f * static_cast<float32>(i % 4)),
-            .phase = static_cast<float32>(i) * 0.9f,
-        });
+                .speed = 0.012f + (0.004f * static_cast<float32>(i % 4)),
+                .phase = static_cast<float32>(i) * 0.9f,
+            }
+        );
     }
 
     pending_.resize(keep);
@@ -134,26 +139,31 @@ auto blob_shadows_scene::spawn_() -> void {
             80.0F
         );
         log::info(
-            "blob-shadows: {} bodies of {} asked on a ring of {} voxels", bodies_.size(), bodies_asked_,
+            "blob-shadows: {} bodies of {} asked on a ring of {} voxels",
+            bodies_.size(),
+            bodies_asked_,
             ring
         );
     }
 }
 
-auto blob_shadows_scene::tick(float32) -> void {
+auto blob_shadows_scene::tick(
+    float32
+) -> void {
     spawn_();
 
     if (bodies_.empty()) {
         return;
     }
 
-    const auto frame    = static_cast<float32>(bob_frame_++);
+    const auto frame = static_cast<float32>(bob_frame_++);
 
     for (const bob& b : bodies_) {
-        const float32 rise =
-            b.amplitude * 0.5f * (1.0f - std::cos((frame * b.speed) + b.phase));
+        const float32 rise = b.amplitude * 0.5f * (1.0f - std::cos((frame * b.speed) + b.phase));
 
-        stand().world().edit<ecs::transform_component>(b.ent).set_position({b.x, b.ground + rise, b.z});
+        stand().world().edit<ecs::transform_component>(b.ent).set_position(
+            {b.x, b.ground + rise, b.z}
+        );
     }
 }
 

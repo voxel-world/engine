@@ -2,8 +2,6 @@
 
 import std;
 import vw.core;
-import vw.ecs;
-import vw.physics;
 import vw.world;
 import vw.game;
 

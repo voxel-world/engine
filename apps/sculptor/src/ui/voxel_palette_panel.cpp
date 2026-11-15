@@ -7,15 +7,16 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
 namespace {
 
-auto to_imvec4(color clr) -> ImVec4 {
+auto to_imvec4(
+    color clr
+) -> ImVec4 {
     return {
         static_cast<float>(clr.r()) / 255.0f,
         static_cast<float>(clr.g()) / 255.0f,
@@ -30,7 +31,6 @@ constexpr float unused_alpha     = 0.45f;
 constexpr float panel_gap        = 8.0f;
 
 }  // namespace
-
 
 voxel_palette_panel::voxel_palette_panel(
     engine_type& eng, app_state& st
@@ -66,9 +66,9 @@ auto voxel_palette_panel::render(
 ) -> void {
     const voxel_registry& registry = engine_->get_voxel_registry();
 
-    const tools active       = state_->tool.selected_tool;
-    const bool colour_in_use = active == tools::add_voxel || active == tools::paint_voxel ||
-        active == tools::color_picker;
+    const tools active = state_->tool.selected_tool;
+    const bool colour_in_use =
+        active == tools::add_voxel || active == tools::paint_voxel || active == tools::color_picker;
     const bool material_in_use = active == tools::add_voxel || active == tools::material_brush;
 
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, colour_in_use ? 1.0f : unused_alpha);
@@ -114,7 +114,8 @@ auto voxel_palette_panel::render(
 
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, material_in_use ? 1.0f : unused_alpha);
     ImGui::SetNextWindowPos(
-        ImVec2(palette_at.x + palette_size.x + panel_gap, palette_at.y + palette_size.y), ImGuiCond_Always,
+        ImVec2(palette_at.x + palette_size.x + panel_gap, palette_at.y + palette_size.y),
+        ImGuiCond_Always,
         ImVec2(0.0f, 1.0f)
     );
     constexpr ImGuiWindowFlags material_flags =  //
@@ -134,6 +135,5 @@ auto voxel_palette_panel::render(
     ImGui::End();
     ImGui::PopStyleVar();
 }
-
 
 }  // namespace vw::sculptor

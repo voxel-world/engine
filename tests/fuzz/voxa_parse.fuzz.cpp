@@ -1,7 +1,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 namespace {
 
@@ -9,7 +9,9 @@ volatile vw::uint32 sink = 0;
 
 }  // namespace
 
-extern "C" auto LLVMFuzzerTestOneInput(const vw::uint8* data, std::size_t size) -> int {
+extern "C" auto LLVMFuzzerTestOneInput(
+    const vw::uint8* data, std::size_t size
+) -> int {
     static const bool log_silenced = [] {
         vw::log::set_level(vw::log::level::off);
         return true;
@@ -18,7 +20,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const vw::uint8* data, std::size_t size) 
 
     std::istringstream stream(std::string(reinterpret_cast<const char*>(data), size));
 
-    vw::asset::voxa_deserializer deserializer;
+    vw::content::voxa_deserializer deserializer;
     const auto result = deserializer.deserialize(stream);
 
     if (result.has_value() && *result) {

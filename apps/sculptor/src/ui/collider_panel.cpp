@@ -7,18 +7,19 @@ module vw.sculptor;
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::sculptor {
 namespace {
 
-constexpr std::size_t name_capacity = 64;
+constexpr std::size_t name_capacity  = 64;
 constexpr std::size_t layers_per_row = 3;
 
-auto fresh_name(const std::vector<ecs::collider_box>& boxes) -> std::string {
+auto fresh_name(
+    const std::vector<ecs::collider_box>& boxes
+) -> std::string {
     for (uint32 number = 1;; ++number) {
         std::string name = number == 1 ? std::string{"box"} : std::format("box_{}", number);
         if (!std::ranges::contains(boxes, name, &ecs::collider_box::name)) {
@@ -27,7 +28,9 @@ auto fresh_name(const std::vector<ecs::collider_box>& boxes) -> std::string {
     }
 }
 
-auto drag_three(const char* label, vec3f& value, float32 speed) -> bool {
+auto drag_three(
+    const char* label, vec3f& value, float32 speed
+) -> bool {
     bool changed = false;
     ImGui::PushID(label);
     ImGui::Text("%s", label);
@@ -91,9 +94,8 @@ auto collider_panel::render(
         ecs::collider_box& box = boxes[index];
         ImGui::PushID(static_cast<int32>(index));
 
-        constexpr ImGuiTreeNodeFlags flags =
-            ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
-            ImGuiTreeNodeFlags_DefaultOpen;
+        constexpr ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow |
+            ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_DefaultOpen;
         if (ImGui::TreeNodeEx("##box", flags, "%s", box.name.c_str())) {
             std::array<char, name_capacity> typed{};
             box.name.copy(typed.data(), typed.size() - 1);
@@ -120,15 +122,19 @@ auto collider_panel::render(
             ImGui::PushItemWidth(80.0f);
             changed |= drag_three("Pos", box.position, 0.1f);
             if (drag_three("Rot", turn_degrees, 0.5f)) {
-                box.rotation = math::euler_to_quat(vec3f{
-                    math::radians(turn_degrees.x), math::radians(turn_degrees.y),
-                    math::radians(turn_degrees.z)
-                });
+                box.rotation = math::euler_to_quat(
+                    vec3f{
+                        math::radians(turn_degrees.x),
+                        math::radians(turn_degrees.y),
+                        math::radians(turn_degrees.z)
+                    }
+                );
                 changed = true;
             }
             if (drag_three("Size", box.size, 0.1f)) {
                 box.size = {
-                    std::max(box.size.x, 0.1f), std::max(box.size.y, 0.1f),
+                    std::max(box.size.x, 0.1f),
+                    std::max(box.size.y, 0.1f),
                     std::max(box.size.z, 0.1f)
                 };
                 changed = true;
@@ -160,10 +166,15 @@ auto collider_panel::render(
     }
 
     if (changed) {
-        op_manager_->execute(std::make_unique<set_colliders_operation>(
-            *engine_, *state_,
-            set_colliders_params{.entity_name = state_->scene.selected_name, .boxes = std::move(boxes)}
-        ));
+        op_manager_->execute(
+            std::make_unique<set_colliders_operation>(
+                *engine_,
+                *state_,
+                set_colliders_params{
+                    .entity_name = state_->scene.selected_name, .boxes = std::move(boxes)
+                }
+            )
+        );
     }
 
     ImGui::Dummy({220.0f, 0.0f});

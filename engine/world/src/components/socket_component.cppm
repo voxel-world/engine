@@ -3,7 +3,8 @@ export module vw.world:components.socket;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :spatial;
 
 export namespace vw::ecs {
@@ -26,24 +27,33 @@ struct socket_point {
     vec3f scale{1.0F, 1.0F, 1.0F};
     std::vector<socket_attachment> attached;
 
-    [[nodiscard]] auto holds(entity item) const -> bool {
-        return std::ranges::any_of(attached, [&](const socket_attachment& one) { return one.item == item; });
+    [[nodiscard]] auto holds(
+        entity item
+    ) const -> bool {
+        return std::ranges::any_of(attached, [&](const socket_attachment& one) {
+            return one.item == item;
+        });
     }
 };
 
-[[nodiscard]] auto place_in_socket(const socket_point& socket, const socket_placement& own) -> socket_placement;
+[[nodiscard]] auto place_in_socket(const socket_point& socket, const socket_placement& own)
+    -> socket_placement;
 [[nodiscard]] auto compose_placements(const socket_placement& outer, const socket_placement& inner)
     -> socket_placement;
 [[nodiscard]] auto invert_placement(const socket_placement& placed) -> socket_placement;
 
 struct socket_component final {
-    [[nodiscard]] auto find(const std::string& name) const -> const socket_point* {
+    [[nodiscard]] auto find(
+        const std::string& name
+    ) const -> const socket_point* {
         const auto it =
             std::ranges::find_if(sockets, [&](const socket_point& sp) { return sp.name == name; });
         return it != sockets.end() ? &(*it) : nullptr;
     }
 
-    [[nodiscard]] auto is_occupied(const std::string& name) const -> bool {
+    [[nodiscard]] auto is_occupied(
+        const std::string& name
+    ) const -> bool {
         const auto* sp = find(name);
         return sp != nullptr && !sp->attached.empty();
     }

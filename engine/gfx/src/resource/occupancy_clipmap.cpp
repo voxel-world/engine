@@ -3,8 +3,7 @@ module vw.gfx;
 import std;
 import vulkan;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import :vk;
 
@@ -45,12 +44,13 @@ constexpr vk::PipelineStageFlags reading_stages =
 }  // namespace
 
 occupancy_clipmap::occupancy_clipmap(
-    vulkan_context& context, vk::DescriptorPool descriptor_pool,
+    vulkan_context& context,
+    vk::DescriptorPool descriptor_pool,
     const model_occupancy_buffer& model_volumes
 )
     : context_{&context}
     , descriptor_pool_{descriptor_pool}
-    , scratch_{std::make_unique<asset::chunk_occupancy>()} {
+    , scratch_{std::make_unique<::vw::content::chunk_occupancy>()} {
     for (int32 level = 0; level < layout::level_count; ++level) {
         levels_[static_cast<std::size_t>(level)].slots.resize(
             static_cast<std::size_t>(layout::slot_count(level))
@@ -60,7 +60,9 @@ occupancy_clipmap::occupancy_clipmap(
 
     for (auto& frame : frames_) {
         frame.staging = std::make_unique<buffer>(
-            context, staging_bytes, vk::BufferUsageFlagBits::eTransferSrc,
+            context,
+            staging_bytes,
+            vk::BufferUsageFlagBits::eTransferSrc,
             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
         );
         frame.mapped = static_cast<uint8*>(frame.staging->map());
@@ -97,7 +99,8 @@ auto occupancy_clipmap::create_images_() -> void {
         vk::ImageCreateInfo image_info{};
         image_info.imageType = vk::ImageType::e3D;
         image_info.extent    = vk::Extent3D{
-            static_cast<uint32>(extent.x), static_cast<uint32>(extent.y),
+            static_cast<uint32>(extent.x),
+            static_cast<uint32>(extent.y),
             static_cast<uint32>(extent.z)
         };
         image_info.mipLevels     = 1;
@@ -105,8 +108,7 @@ auto occupancy_clipmap::create_images_() -> void {
         image_info.format        = brick_format;
         image_info.tiling        = vk::ImageTiling::eOptimal;
         image_info.initialLayout = vk::ImageLayout::eUndefined;
-        image_info.usage =
-            vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled;
+        image_info.usage = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled;
         image_info.samples     = vk::SampleCountFlagBits::e1;
         image_info.sharingMode = vk::SharingMode::eExclusive;
 
@@ -117,7 +119,8 @@ auto occupancy_clipmap::create_images_() -> void {
         vk::MemoryAllocateInfo alloc_info{};
         alloc_info.allocationSize  = needs.size;
         alloc_info.memoryTypeIndex = memory_type_for(
-            context_->get_physical_device(), needs.memoryTypeBits,
+            context_->get_physical_device(),
+            needs.memoryTypeBits,
             vk::MemoryPropertyFlagBits::eDeviceLocal
         );
 
@@ -145,7 +148,9 @@ auto occupancy_clipmap::create_images_() -> void {
     sampler_ = vk_must(device.createSampler(sampler_info), "create occupancy sampler");
 }
 
-auto occupancy_clipmap::create_sets_(const model_occupancy_buffer& model_volumes) -> void {
+auto occupancy_clipmap::create_sets_(
+    const model_occupancy_buffer& model_volumes
+) -> void {
     const vk::Device device = context_->get_device();
 
     constexpr vk::ShaderStageFlags readers =
@@ -270,7 +275,9 @@ auto occupancy_clipmap::forget_everything_() -> void {
     touched_head_ = 0;
 }
 
-auto occupancy_clipmap::enqueue_(level_state& state, int32 index) -> void {
+auto occupancy_clipmap::enqueue_(
+    level_state& state, int32 index
+) -> void {
     auto& held = state.slots[static_cast<std::size_t>(index)];
     if (held.queued) {
         return;
@@ -279,12 +286,14 @@ auto occupancy_clipmap::enqueue_(level_state& state, int32 index) -> void {
     state.queue.push_back(index);
 }
 
-auto occupancy_clipmap::move_window_(int32 level, vec3i origin) -> void {
+auto occupancy_clipmap::move_window_(
+    int32 level, vec3i origin
+) -> void {
     auto& state  = levels_[static_cast<std::size_t>(level)];
     state.origin = origin;
 
     params_.origin[static_cast<std::size_t>(level)] = vec4<int32>{origin.x, origin.y, origin.z, 0};
-    frames_behind_ = frames_in_flight;
+    frames_behind_                                  = frames_in_flight;
 
     const vec3i side = layout::window_chunks(level);
     for (int32 z = 0; z < side.z; ++z) {
@@ -311,14 +320,18 @@ auto occupancy_clipmap::move_window_(int32 level, vec3i origin) -> void {
     }
 }
 
-auto occupancy_clipmap::coarsest_slot_(vec3i chunk) -> slot& {
+auto occupancy_clipmap::coarsest_slot_(
+    vec3i chunk
+) -> slot& {
     constexpr int32 coarsest = layout::level_count - 1;
     return levels_[static_cast<std::size_t>(coarsest)].slots[static_cast<std::size_t>(
         gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, coarsest), coarsest)
     )];
 }
 
-auto occupancy_clipmap::touch_(const ecs::occupancy_change& change) -> void {
+auto occupancy_clipmap::touch_(
+    const ecs::occupancy_change& change
+) -> void {
     constexpr int32 coarsest = layout::level_count - 1;
 
     const auto& widest = levels_[static_cast<std::size_t>(coarsest)];
@@ -350,14 +363,18 @@ auto occupancy_clipmap::touch_(const ecs::occupancy_change& change) -> void {
     touched_.push_back(change);
 }
 
-auto occupancy_clipmap::report_packed_(const packed_change& change) -> void {
+auto occupancy_clipmap::report_packed_(
+    const packed_change& change
+) -> void {
     if (!packed_changes_.empty() && packed_changes_.back() == change) {
         return;
     }
     packed_changes_.push_back(change);
 }
 
-auto occupancy_clipmap::update(ecs::world& world, const vec3f& eye, uint32 frame) -> void {
+auto occupancy_clipmap::update(
+    ecs::world& world, const vec3f& eye, uint32 frame
+) -> void {
     auto& current = frames_[frame];
     for (auto& copies : current.copies) {
         copies.clear();
@@ -410,37 +427,43 @@ auto occupancy_clipmap::update(ecs::world& world, const vec3f& eye, uint32 frame
     write_params_(current);
 }
 
-auto occupancy_clipmap::read_chunk_(const ecs::world_grid& grid, vec3i chunk)
-    -> asset::model_fill {
+auto occupancy_clipmap::read_chunk_(
+    const ecs::world_grid& grid, vec3i chunk
+) -> ::vw::content::model_fill {
     const ecs::chunk* placed = grid.find_chunk(chunk);
     if (placed == nullptr) {
-        return asset::model_fill::air;
+        return ::vw::content::model_fill::air;
     }
 
     const auto fill = placed->get_fill();
-    if (fill != asset::model_fill::mixed) {
+    if (fill != ::vw::content::model_fill::mixed) {
         return fill;
     }
-    return placed->get_model().read().build_rows_page_by_page(*scratch_) ? asset::model_fill::mixed
-                                                        : asset::model_fill::air;
+    return placed->get_model().read().build_rows_page_by_page(*scratch_) ?
+        ::vw::content::model_fill::mixed :
+        ::vw::content::model_fill::air;
 }
 
-auto occupancy_clipmap::has_room_for_(int32 level) const -> bool {
-    return staged_ + asset::occupancy_brick_count(level) <= staging_bytes;
+auto occupancy_clipmap::has_room_for_(
+    int32 level
+) const -> bool {
+    return staged_ + ::vw::content::occupancy_brick_count(level) <= staging_bytes;
 }
 
 auto occupancy_clipmap::stage_(
-    frame_state& frame, int32 level, slot& held, asset::model_fill fill
+    frame_state& frame, int32 level, slot& held, ::vw::content::model_fill fill
 ) -> bool {
     const bool seen_before = held.valid && !held.hollow;
-    const int32 across = layout::bricks_per_chunk(level);
-    const auto bytes   = asset::occupancy_brick_count(level);
+    const int32 across     = layout::bricks_per_chunk(level);
+    const auto bytes       = ::vw::content::occupancy_brick_count(level);
 
     const std::span<uint8> bricks{frame.mapped + staged_, bytes};
-    if (fill == asset::model_fill::mixed) {
-        asset::pack_occupancy_bricks(*scratch_, level, bricks);
+    if (fill == ::vw::content::model_fill::mixed) {
+        ::vw::content::pack_occupancy_bricks(*scratch_, level, bricks);
     } else {
-        std::ranges::fill(bricks, fill == asset::model_fill::solid ? uint8{0xFF} : uint8{0});
+        std::ranges::fill(
+            bricks, fill == ::vw::content::model_fill::solid ? uint8{0xFF} : uint8{0}
+        );
     }
 
     const vec3i slot_at = gfx::occupancy_slot_of(held.chunk, level);
@@ -449,8 +472,7 @@ auto occupancy_clipmap::stage_(
     region.bufferOffset                = staged_;
     region.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
     region.imageSubresource.layerCount = 1;
-    region.imageOffset =
-        vk::Offset3D{slot_at.x * across, slot_at.y * across, slot_at.z * across};
+    region.imageOffset = vk::Offset3D{slot_at.x * across, slot_at.y * across, slot_at.z * across};
     region.imageExtent = vk::Extent3D{
         static_cast<uint32>(across), static_cast<uint32>(across), static_cast<uint32>(across)
     };
@@ -458,26 +480,30 @@ auto occupancy_clipmap::stage_(
 
     staged_ += bytes;
     mark_(
-        levels_[static_cast<std::size_t>(level)], level,
+        levels_[static_cast<std::size_t>(level)],
+        level,
         static_cast<std::size_t>(
             gfx::occupancy_slot_index(gfx::occupancy_slot_of(held.chunk, level), level)
         ),
-        true, fill == asset::model_fill::air
+        true,
+        fill == ::vw::content::model_fill::air
     );
     ++stats_.packed_frame;
-    return seen_before || fill != asset::model_fill::air;
+    return seen_before || fill != ::vw::content::model_fill::air;
 }
 
-auto occupancy_clipmap::known_below_(vec3i chunk, int32 level) const -> uint8 {
+auto occupancy_clipmap::known_below_(
+    vec3i chunk, int32 level
+) const -> uint8 {
     uint8 known = 0;
     for (int32 finer = 0; finer < level; ++finer) {
         const auto& state = levels_[static_cast<std::size_t>(finer)];
         if (!gfx::occupancy_window_holds(chunk, state.origin, finer)) {
             continue;
         }
-        const slot& held = state.slots[static_cast<std::size_t>(gfx::occupancy_slot_index(
-            gfx::occupancy_slot_of(chunk, finer), finer
-        ))];
+        const slot& held = state.slots[static_cast<std::size_t>(
+            gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, finer), finer)
+        )];
         if (held.assigned && held.chunk == chunk && held.valid && !held.hollow) {
             known |= static_cast<uint8>(1U << finer);
         }
@@ -496,7 +522,7 @@ auto occupancy_clipmap::pack_queued_(
     bool out_of_budget = false;
 
     while (!out_of_budget && touched_head_ < touched_.size()) {
-        if (staged_ + (asset::occupancy_brick_count(0) * 2) > staging_bytes) {
+        if (staged_ + (::vw::content::occupancy_brick_count(0) * 2) > staging_bytes) {
             out_of_budget = true;
             break;
         }
@@ -513,16 +539,17 @@ auto occupancy_clipmap::pack_queued_(
                 continue;
             }
             stage_(
-                frame, level,
-                state.slots[static_cast<std::size_t>(gfx::occupancy_slot_index(
-                    gfx::occupancy_slot_of(chunk, level), level
-                ))],
+                frame,
+                level,
+                state.slots[static_cast<std::size_t>(
+                    gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, level), level)
+                )],
                 fill
             );
         }
 
         slice.done_one();
-        out_of_budget = fill == asset::model_fill::mixed && slice.exhausted();
+        out_of_budget = fill == ::vw::content::model_fill::mixed && slice.exhausted();
     }
 
     if (touched_head_ == touched_.size()) {
@@ -555,7 +582,7 @@ auto occupancy_clipmap::pack_queued_(
             }
 
             slice.done_one();
-            out_of_budget = fill == asset::model_fill::mixed && slice.exhausted();
+            out_of_budget = fill == ::vw::content::model_fill::mixed && slice.exhausted();
         }
 
         if (state.queue_head == state.queue.size()) {
@@ -575,7 +602,9 @@ auto occupancy_clipmap::pack_queued_(
     stats_.uploaded_bytes += staged_;
 }
 
-auto occupancy_clipmap::write_params_(frame_state& frame) -> void {
+auto occupancy_clipmap::write_params_(
+    frame_state& frame
+) -> void {
     if (frames_behind_ == 0 && frame.params_written) {
         return;
     }
@@ -587,7 +616,9 @@ auto occupancy_clipmap::write_params_(frame_state& frame) -> void {
     frame.params_written = true;
 }
 
-auto occupancy_clipmap::record_uploads(vk::CommandBuffer cmd, uint32 frame) -> void {
+auto occupancy_clipmap::record_uploads(
+    vk::CommandBuffer cmd, uint32 frame
+) -> void {
     auto& current = frames_[frame];
 
     for (std::size_t level = 0; level < levels_.size(); ++level) {
@@ -599,11 +630,11 @@ auto occupancy_clipmap::record_uploads(vk::CommandBuffer cmd, uint32 frame) -> v
         }
 
         vk::ImageMemoryBarrier to_write{};
-        to_write.srcAccessMask = state.readable ? vk::AccessFlagBits::eShaderRead
-                                                : vk::AccessFlags{};
+        to_write.srcAccessMask =
+            state.readable ? vk::AccessFlagBits::eShaderRead : vk::AccessFlags{};
         to_write.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
-        to_write.oldLayout     = state.readable ? vk::ImageLayout::eShaderReadOnlyOptimal
-                                                : vk::ImageLayout::eUndefined;
+        to_write.oldLayout =
+            state.readable ? vk::ImageLayout::eShaderReadOnlyOptimal : vk::ImageLayout::eUndefined;
         to_write.newLayout           = vk::ImageLayout::eTransferDstOptimal;
         to_write.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
         to_write.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
@@ -611,15 +642,22 @@ auto occupancy_clipmap::record_uploads(vk::CommandBuffer cmd, uint32 frame) -> v
         to_write.subresourceRange    = whole_image();
 
         cmd.pipelineBarrier(
-            state.readable ? reading_stages
-                           : vk::PipelineStageFlags{vk::PipelineStageFlagBits::eTopOfPipe},
-            vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, to_write
+            state.readable ?
+                reading_stages :
+                vk::PipelineStageFlags{vk::PipelineStageFlagBits::eTopOfPipe},
+            vk::PipelineStageFlagBits::eTransfer,
+            {},
+            nullptr,
+            nullptr,
+            to_write
         );
 
         if (!copies.empty()) {
             cmd.copyBufferToImage(
-                current.staging->get_buffer(), state.image,
-                vk::ImageLayout::eTransferDstOptimal, copies
+                current.staging->get_buffer(),
+                state.image,
+                vk::ImageLayout::eTransferDstOptimal,
+                copies
             );
         }
 

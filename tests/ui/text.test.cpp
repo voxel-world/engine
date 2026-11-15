@@ -3,7 +3,7 @@
 
 import std;
 import vw.core;
-import vw.ui;
+import vw.gfx;
 
 using namespace vw;
 

@@ -2,8 +2,7 @@ module vw.sculptor;
 
 import std;
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -16,16 +15,15 @@ constexpr log::log_category fsm_service_lc{"fsm_service"};
 }  // namespace
 
 fsm_service::fsm_service(
-    engine_type& eng, app_state& state, asset::model_library& library,
-    operation_manager& op_manager, clip_service& clips
+    engine_type& eng,
+    app_state& state,
+    vw::content::model_library& library,
+    operation_manager& op_manager,
+    clip_service& clips
 )
-    : engine_(&eng)
-    , state_(&state)
-    , library_(&library)
-    , op_manager_(&op_manager)
-    , clips_(&clips) {}
+    : engine_(&eng), state_(&state), library_(&library), op_manager_(&op_manager), clips_(&clips) {}
 
-auto fsm_service::machines() const -> std::vector<asset::asset_ref> {
+auto fsm_service::machines() const -> std::vector<vw::content::asset_ref> {
     const auto it = state_->scene.name_to_entity.find(state_->scene.root_name);
     if (it == state_->scene.name_to_entity.end()) {
         return {};
@@ -51,7 +49,7 @@ auto fsm_service::enter(
     const bool same_open = state_->fsm.source == sources[layer] && state_->fsm.has_unsaved_changes;
 
     if (!same_open) {
-        asset::voxf_deserializer deserializer;
+        vw::content::voxf_deserializer deserializer;
         auto result = deserializer.deserialize(library_->path_of(sources[layer]));
         if (!result.has_value()) {
             log::warn(fsm_service_lc, "failed to open machine: {}", sources[layer].str());
@@ -75,7 +73,7 @@ auto fsm_service::save() -> bool {
         return false;
     }
 
-    asset::voxf_serializer serializer{state_->fsm.data};
+    vw::content::voxf_serializer serializer{state_->fsm.data};
     if (!serializer.serialize(library_->path_of(state_->fsm.source)).has_value()) {
         log::warn(fsm_service_lc, "failed to save machine: {}", state_->fsm.source.str());
         return false;
@@ -97,7 +95,7 @@ auto fsm_service::leave() -> void {
 
 auto fsm_service::create(
     std::string_view filename
-) -> std::optional<asset::asset_ref> {
+) -> std::optional<vw::content::asset_ref> {
     auto name = std::string{filename};
     if (name.empty()) {
         return std::nullopt;
@@ -106,13 +104,13 @@ auto fsm_service::create(
         name += ".voxf";
     }
 
-    const asset::asset_ref ref{std::format("{}/{}", asset::dirs::fsm, name)};
+    const vw::content::asset_ref ref{std::format("{}/{}", vw::content::dirs::fsm, name)};
 
-    asset::voxf_data data;
+    vw::content::voxf_data data;
     data.entry_state = "idle";
-    data.states.push_back(asset::voxf_state{.name = "idle"});
+    data.states.push_back(vw::content::voxf_state{.name = "idle"});
 
-    asset::voxf_serializer serializer{data};
+    vw::content::voxf_serializer serializer{data};
     if (!serializer.serialize(library_->path_of(ref)).has_value()) {
         log::warn(fsm_service_lc, "failed to create machine: {}", ref.str());
         return std::nullopt;

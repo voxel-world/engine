@@ -3,7 +3,6 @@
 import std;
 
 import vw.core;
-import vw.ecs;
 import vw.world;
 import vw.game;
 
@@ -11,7 +10,9 @@ using namespace vw;
 
 namespace {
 
-auto units_of(game::dice& dice, uint32 count) -> std::vector<float32> {
+auto units_of(
+    game::dice& dice, uint32 count
+) -> std::vector<float32> {
     std::vector<float32> rolled;
     for (uint32 at = 0; at < count; ++at) {
         rolled.push_back(dice.unit());
@@ -21,7 +22,9 @@ auto units_of(game::dice& dice, uint32 count) -> std::vector<float32> {
 
 }  // namespace
 
-TEST_CASE("the same seed and stream roll the same numbers", "[game][dice]") {
+TEST_CASE(
+    "the same seed and stream roll the same numbers", "[game][dice]"
+) {
     game::dice one{5, game::dice_stream::loot};
     game::dice two{5, game::dice_stream::loot};
     game::dice other_seed{6, game::dice_stream::loot};
@@ -34,7 +37,9 @@ TEST_CASE("the same seed and stream roll the same numbers", "[game][dice]") {
     REQUIRE(std::ranges::all_of(rolled, [](float32 unit) { return unit >= 0.0F && unit < 1.0F; }));
 }
 
-TEST_CASE("a roll on a tick does not depend on the rolls of earlier ticks", "[game][dice]") {
+TEST_CASE(
+    "a roll on a tick does not depend on the rolls of earlier ticks", "[game][dice]"
+) {
     ecs::world busy;
     ecs::world quiet;
     auto& busy_dice  = busy.add_system<game::dice_system>(ecs::tick_stage::intent);
@@ -49,13 +54,19 @@ TEST_CASE("a roll on a tick does not depend on the rolls of earlier ticks", "[ga
     busy.step();
     quiet.step();
 
-    REQUIRE(units_of(busy_dice.dice_for(game::dice_stream::combat), 8) ==
-            units_of(quiet_dice.dice_for(game::dice_stream::combat), 8));
-    REQUIRE(busy_dice.dice_for(game::dice_stream::drops).unit() ==
-            quiet_dice.dice_for(game::dice_stream::drops).unit());
+    REQUIRE(
+        units_of(busy_dice.dice_for(game::dice_stream::combat), 8) ==
+        units_of(quiet_dice.dice_for(game::dice_stream::combat), 8)
+    );
+    REQUIRE(
+        busy_dice.dice_for(game::dice_stream::drops).unit() ==
+        quiet_dice.dice_for(game::dice_stream::drops).unit()
+    );
 }
 
-TEST_CASE("a whole roll reaches every value and never leaves its bounds", "[game][dice]") {
+TEST_CASE(
+    "a whole roll reaches every value and never leaves its bounds", "[game][dice]"
+) {
     game::dice dice{3, game::dice_stream::app};
     std::array<uint32, 5> seen{};
     for (uint32 at = 0; at < 1000; ++at) {
@@ -68,7 +79,9 @@ TEST_CASE("a whole roll reaches every value and never leaves its bounds", "[game
     REQUIRE(dice.whole(5, 5) == 5);
 }
 
-TEST_CASE("a weighted roll never picks a zero weight", "[game][dice]") {
+TEST_CASE(
+    "a weighted roll never picks a zero weight", "[game][dice]"
+) {
     game::dice dice{4, game::dice_stream::loot};
     const std::array weights{0.0F, 1.0F, 0.0F, 3.0F};
     std::array<uint32, 4> seen{};
@@ -81,7 +94,9 @@ TEST_CASE("a weighted roll never picks a zero weight", "[game][dice]") {
     REQUIRE(seen[3] > seen[1] * 2);
 }
 
-TEST_CASE("a chance of nothing never comes and a chance of all always does", "[game][dice]") {
+TEST_CASE(
+    "a chance of nothing never comes and a chance of all always does", "[game][dice]"
+) {
     game::dice dice{8, game::dice_stream::combat};
     for (uint32 at = 0; at < 200; ++at) {
         REQUIRE_FALSE(dice.chance(0.0F));

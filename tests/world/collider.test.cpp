@@ -4,8 +4,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -16,10 +15,12 @@ namespace {
 struct collider_fixture final {
     world w;
     voxel_registry voxel_types;
-    asset::model_library library{w.resource<asset::model_registry>(), voxel_types, "."};
+    vw::content::model_library library{w.resource<vw::content::model_registry>(), voxel_types, "."};
     component_registry codecs;
 
-    [[nodiscard]] auto layer(std::string_view name) -> layer_mask {
+    [[nodiscard]] auto layer(
+        std::string_view name
+    ) -> layer_mask {
         return w.resource<layer_table>().ensure(name);
     }
 
@@ -30,14 +31,18 @@ struct collider_fixture final {
 
 }  // namespace
 
-TEST_CASE("boxes are added, replaced and removed by name", "[collider]") {
+TEST_CASE(
+    "boxes are added, replaced and removed by name", "[collider]"
+) {
     collider_fixture f;
     const auto ent = f.node();
 
     REQUIRE(f.w.try_edit<collider_component>(ent) == nullptr);
 
     f.w.modify(ent).with<collider_component>();
-    f.w.edit<ecs::collider_component>(ent).add_box({.name = "blade", .size = {2.0F, 19.0F, 5.0F}, .layers = f.layer("hitbox")});
+    f.w.edit<ecs::collider_component>(ent).add_box(
+        {.name = "blade", .size = {2.0F, 19.0F, 5.0F}, .layers = f.layer("hitbox")}
+    );
     f.w.edit<ecs::collider_component>(ent).add_box({.name = "pommel"});
     f.w.edit<ecs::collider_component>(ent).add_box({.name = "blade", .size = {9.0F, 9.0F, 9.0F}});
 
@@ -49,7 +54,9 @@ TEST_CASE("boxes are added, replaced and removed by name", "[collider]") {
     f.w.edit<ecs::collider_component>(ent).set_box("pommel", {.name = "blade"});
     REQUIRE(held.find("pommel") != nullptr);
 
-    f.w.edit<ecs::collider_component>(ent).set_box("pommel", {.name = "knob", .position = {0.0F, -3.0F, 0.0F}});
+    f.w.edit<ecs::collider_component>(ent).set_box(
+        "pommel", {.name = "knob", .position = {0.0F, -3.0F, 0.0F}}
+    );
     REQUIRE(held.find("pommel") == nullptr);
     REQUIRE(held.find("knob")->position.y == -3.0F);
 
@@ -58,7 +65,9 @@ TEST_CASE("boxes are added, replaced and removed by name", "[collider]") {
     REQUIRE(held.find("blade") == nullptr);
 }
 
-TEST_CASE("a layer table names the engine layers first and gives new names the next bits", "[collider]") {
+TEST_CASE(
+    "a layer table names the engine layers first and gives new names the next bits", "[collider]"
+) {
     layer_table table;
     REQUIRE(table.bit("terrain") == spatial_layer::terrain);
     REQUIRE(table.bit("solid") == spatial_layer::solid);
@@ -71,7 +80,9 @@ TEST_CASE("a layer table names the engine layers first and gives new names the n
     REQUIRE(table.words_of(spatial_layer::solid | hitbox) == "solid hitbox");
 }
 
-TEST_CASE("a layer table reads its names from data and stops at the bit count", "[collider]") {
+TEST_CASE(
+    "a layer table reads its names from data and stops at the bit count", "[collider]"
+) {
     const auto read = layer_table::parse(R"({"layers": ["limb", "hurtbox", "limb"]})");
     REQUIRE(read.has_value());
     REQUIRE(read->names().size() == builtin_layers.size() + 2);
@@ -87,26 +98,30 @@ TEST_CASE("a layer table reads its names from data and stops at the bit count", 
     REQUIRE(full.ensure("one_too_many") == 0);
 }
 
-TEST_CASE("boxes on a node survive a write to a prefab and a read back", "[collider]") {
+TEST_CASE(
+    "boxes on a node survive a write to a prefab and a read back", "[collider]"
+) {
     collider_fixture f;
     const auto written = f.node();
-    f.w.modify(written).with(collider_component{{
-        collider_box{
-            .name     = "blade",
-            .position = {-0.5F, 13.5F, 0.0F},
-            .rotation = math::euler_to_quat({0.0F, 0.0F, 0.5F}),
-            .size     = {2.0F, 19.0F, 5.0F},
-            .layers   = f.layer("hitbox"),
-        },
-        collider_box{
-            .name   = "plate",
-            .size   = {2.0F, 16.0F, 10.0F},
-            .layers = f.layer("hurtbox") | f.layer("hitbox"),
-        },
-        collider_box{.name = "idle"},
-    }});
+    f.w.modify(written).with(
+        collider_component{{
+            collider_box{
+                .name     = "blade",
+                .position = {-0.5F, 13.5F, 0.0F},
+                .rotation = math::euler_to_quat({0.0F, 0.0F, 0.5F}),
+                .size     = {2.0F, 19.0F, 5.0F},
+                .layers   = f.layer("hitbox"),
+            },
+            collider_box{
+                .name   = "plate",
+                .size   = {2.0F, 16.0F, 10.0F},
+                .layers = f.layer("hurtbox") | f.layer("hitbox"),
+            },
+            collider_box{.name = "idle"},
+        }}
+    );
 
-    asset::vox_entity_data data;
+    vw::content::vox_entity_data data;
     extract_node(f.w, written, data, f.codecs);
 
     const auto* blade = data.find("collider");
@@ -124,12 +139,16 @@ TEST_CASE("boxes on a node survive a write to a prefab and a read back", "[colli
     REQUIRE(held.find("blade")->position.y == Catch::Approx(13.5F));
     REQUIRE(held.find("blade")->size.y == Catch::Approx(19.0F));
     REQUIRE(held.find("blade")->layers == f.layer("hitbox"));
-    REQUIRE(math::quat_to_euler(held.find("blade")->rotation).z == Catch::Approx(0.5F).margin(1.0e-4F));
+    REQUIRE(
+        math::quat_to_euler(held.find("blade")->rotation).z == Catch::Approx(0.5F).margin(1.0e-4F)
+    );
     REQUIRE(held.find("plate")->layers == (f.layer("hurtbox") | f.layer("hitbox")));
     REQUIRE(held.find("idle")->layers == spatial_layer::none);
 }
 
-TEST_CASE("the first solid box is the body, and set_body keeps one box named body", "[collider]") {
+TEST_CASE(
+    "the first solid box is the body, and set_body keeps one box named body", "[collider]"
+) {
     collider_fixture f;
     const auto ent = f.node();
     f.w.modify(ent).with<collider_component>();
@@ -147,20 +166,28 @@ TEST_CASE("the first solid box is the body, and set_body keeps one box named bod
     REQUIRE(held.body()->position == vec3f{0.0F, 14.0F, 0.0F});
     REQUIRE(held.body()->layers == spatial_layer::solid);
 
-    f.w.edit<ecs::collider_component>(ent).passable = true;
+    f.w.edit<ecs::collider_component>(ent).passable      = true;
     f.w.edit<ecs::collider_component>(ent).collides_with = spatial_layer::fixture;
     REQUIRE(held.passable);
     REQUIRE(held.collides_with == spatial_layer::fixture);
 }
 
-TEST_CASE("a solid box is written as a word and read back", "[collider]") {
+TEST_CASE(
+    "a solid box is written as a word and read back", "[collider]"
+) {
     collider_fixture f;
     const auto written = f.node();
-    f.w.modify(written).with(collider_component{{
-        collider_box{.name = "body", .size = {15.0F, 11.0F, 11.0F}, .layers = spatial_layer::solid | f.layer("hurtbox")},
-    }});
+    f.w.modify(written).with(
+        collider_component{{
+            collider_box{
+                .name   = "body",
+                .size   = {15.0F, 11.0F, 11.0F},
+                .layers = spatial_layer::solid | f.layer("hurtbox")
+            },
+        }}
+    );
 
-    asset::vox_entity_data data;
+    vw::content::vox_entity_data data;
     extract_node(f.w, written, data, f.codecs);
     REQUIRE(data.find("collider")->prop("layers") == "solid hurtbox");
 
@@ -169,9 +196,11 @@ TEST_CASE("a solid box is written as a word and read back", "[collider]") {
     REQUIRE(f.w.get<collider_component>(read).body()->size.x == Catch::Approx(15.0F));
 }
 
-TEST_CASE("a prefab from before the rename still gives its boxes", "[collider]") {
+TEST_CASE(
+    "a prefab from before the rename still gives its boxes", "[collider]"
+) {
     collider_fixture f;
-    asset::vox_entity_data data;
+    vw::content::vox_entity_data data;
     data.add("hitbox", "blade").set_prop("size", "2 19 5").set_prop("flags", "deals_hits");
 
     const auto read = f.node();
@@ -182,9 +211,11 @@ TEST_CASE("a prefab from before the rename still gives its boxes", "[collider]")
     REQUIRE(blade->size.y == Catch::Approx(19.0F));
 }
 
-TEST_CASE("the old flags of a box read as the layers that replaced them", "[collider]") {
+TEST_CASE(
+    "the old flags of a box read as the layers that replaced them", "[collider]"
+) {
     collider_fixture f;
-    asset::vox_entity_data data;
+    vw::content::vox_entity_data data;
     data.add("collider", "body").set_prop("flags", "solid takes_hits deals_hits");
 
     const auto read = f.node();
@@ -194,9 +225,11 @@ TEST_CASE("the old flags of a box read as the layers that replaced them", "[coll
     REQUIRE(body->layers == (spatial_layer::solid | f.layer("hurtbox") | f.layer("hitbox")));
 }
 
-TEST_CASE("a layer the table does not know yet is kept by name", "[collider]") {
+TEST_CASE(
+    "a layer the table does not know yet is kept by name", "[collider]"
+) {
     collider_fixture f;
-    asset::vox_entity_data data;
+    vw::content::vox_entity_data data;
     data.add("collider", "web").set_prop("layers", "sticky");
 
     const auto read = f.node();

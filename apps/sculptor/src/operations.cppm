@@ -3,10 +3,9 @@ export module vw.sculptor:operations;
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.platform;
+import vw.gfx.window;
 import vw.gfx;
 import :state;
 
@@ -49,16 +48,18 @@ private:
     std::vector<std::unique_ptr<base_operation>> parts_;
 };
 
-[[nodiscard]] auto capture_volume(gfx::engine& engine, ecs::entity node) -> asset::model_read_lease;
-auto replace_volume(gfx::engine& engine, ecs::entity node, const asset::model_resource& next)
+[[nodiscard]] auto capture_volume(gfx::engine& engine, ecs::entity node)
+    -> vw::content::model_read_lease;
+auto replace_volume(gfx::engine& engine, ecs::entity node, const vw::content::model_resource& next)
     -> bool;
-auto restore_volume(gfx::engine& engine, ecs::entity node, const asset::model_read_lease& version)
-    -> bool;
+auto restore_volume(
+    gfx::engine& engine, ecs::entity node, const vw::content::model_read_lease& version
+) -> bool;
 auto remember_candidate(gfx::engine& engine, app_state& state, ecs::entity node) -> void;
 auto select_document_variant(
     gfx::engine& engine,
     app_state& state,
-    asset::model_library& library,
+    vw::content::model_library& library,
     ecs::entity node,
     std::size_t index,
     bool resolve_aliases = false
@@ -99,7 +100,7 @@ export namespace vw::sculptor {
 struct add_keyframe_params {
     std::string clip_name;
     std::string track_name;
-    asset::animation_property property;
+    vw::content::animation_property property;
     keyframe_value keyframe;
 };
 
@@ -154,7 +155,7 @@ export namespace vw::sculptor {
 
 struct attach_model_params {
     std::string name;
-    asset::asset_ref source;
+    vw::content::asset_ref source;
 };
 
 class attach_model_operation final : public base_operation {
@@ -164,7 +165,7 @@ public:
     attach_model_operation(
         engine_type& engine,
         app_state& state,
-        asset::model_library& library,
+        vw::content::model_library& library,
         attach_model_params params
     );
 
@@ -174,7 +175,7 @@ public:
 private:
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
     attach_model_params params_;
 };
 
@@ -237,7 +238,7 @@ export namespace vw::sculptor {
 struct add_track_params {
     std::string clip_name;
     std::string track_name;
-    std::optional<asset::animation_property> property;
+    std::optional<vw::content::animation_property> property;
     std::optional<keyframe_value> keyframe;
 };
 
@@ -280,7 +281,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     add_voxel_params params_;
-    asset::model_read_lease previous_version_;
+    vw::content::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -304,7 +305,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     close_clip_params params_;
-    std::shared_ptr<asset::animation_clip> saved_clip_;
+    std::shared_ptr<vw::content::animation_clip> saved_clip_;
 };
 
 }  // namespace vw::sculptor
@@ -404,7 +405,7 @@ public:
     delete_entity_operation(
         engine_type& engine,
         app_state& state,
-        asset::model_library& library,
+        vw::content::model_library& library,
         const delete_entity_params& params
     );
 
@@ -415,18 +416,18 @@ private:
     struct saved_node {
         std::string name;
         transform placement;
-        asset::model_read_lease volume;
-        asset::asset_ref source;
+        vw::content::model_read_lease volume;
+        vw::content::asset_ref source;
         ecs::entity original;
         std::vector<candidate_version> candidates;
     };
 
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
     delete_entity_params params_;
 
-    asset::vox_prefab_data snapshot_;
+    vw::content::vox_prefab_data snapshot_;
     std::vector<saved_node> saved_nodes_;
     std::string parent_name_;
     std::size_t index_among_siblings_ = 0;
@@ -455,7 +456,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     expand_model_params params_;
-    asset::model_read_lease previous_;
+    vw::content::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor
@@ -498,7 +499,7 @@ public:
     remove_variant_slot_operation(
         engine_type& eng,
         app_state& st,
-        asset::model_library& library,
+        vw::content::model_library& library,
         const remove_variant_slot_params& params
     );
 
@@ -508,15 +509,15 @@ public:
 private:
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
     remove_variant_slot_params params_;
 
     std::string saved_name_;
-    std::vector<asset::asset_ref> saved_;
+    std::vector<vw::content::asset_ref> saved_;
     std::size_t saved_index_ = 0;
     std::vector<std::string> saved_targets_;
     std::vector<std::string> saved_sockets_;
-    asset::model_read_lease previous_volume_;
+    vw::content::model_read_lease previous_volume_;
 };
 
 }  // namespace vw::sculptor
@@ -525,7 +526,7 @@ export namespace vw::sculptor {
 
 struct set_variant_candidates_params {
     std::string name;
-    std::vector<asset::asset_ref> candidates;
+    std::vector<vw::content::asset_ref> candidates;
 };
 
 class set_variant_candidates_operation final : public base_operation {
@@ -535,7 +536,7 @@ public:
     set_variant_candidates_operation(
         engine_type& eng,
         app_state& st,
-        asset::model_library& library,
+        vw::content::model_library& library,
         const set_variant_candidates_params& params
     );
 
@@ -547,12 +548,12 @@ private:
 
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
     set_variant_candidates_params params_;
 
-    std::vector<asset::asset_ref> previous_;
+    std::vector<vw::content::asset_ref> previous_;
     std::size_t previous_index_ = 0;
-    asset::model_read_lease previous_volume_;
+    vw::content::model_read_lease previous_volume_;
     bool executed_ = false;
 };
 
@@ -572,7 +573,7 @@ public:
     select_variant_operation(
         engine_type& eng,
         app_state& st,
-        asset::model_library& library,
+        vw::content::model_library& library,
         const select_variant_params& params
     );
 
@@ -583,7 +584,7 @@ private:
     engine_type* engine_;
     app_state* state_;
 
-    asset::model_library* library_;
+    vw::content::model_library* library_;
 
     select_variant_params params_;
     std::size_t previous_ = 0;
@@ -612,7 +613,7 @@ private:
     app_state* state_;
     trim_model_params params_;
 
-    asset::model_read_lease previous_;
+    vw::content::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor
@@ -621,7 +622,7 @@ export namespace vw::sculptor {
 
 struct reorient_model_params {
     std::string name;
-    asset::voxel_orientation how;
+    vw::content::voxel_orientation how;
 };
 
 class reorient_model_operation final : public base_operation {
@@ -638,7 +639,7 @@ private:
     app_state* state_;
     reorient_model_params params_;
 
-    asset::model_read_lease previous_;
+    vw::content::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor
@@ -647,7 +648,7 @@ export namespace vw::sculptor {
 
 struct erase_voxels_params {
     std::string name;
-    asset::voxel_bounds region;
+    vw::content::voxel_bounds region;
 };
 
 class erase_voxels_operation final : public base_operation {
@@ -664,14 +665,14 @@ private:
     app_state* state_;
     erase_voxels_params params_;
 
-    asset::model_read_lease previous_;
+    vw::content::model_read_lease previous_;
 };
 
 struct fill_voxels_params {
     std::string name;
-    asset::voxel_bounds region;
+    vw::content::voxel_bounds region;
     matter value;
-    asset::fill_scope scope = asset::fill_scope::every_cell;
+    vw::content::fill_scope scope = vw::content::fill_scope::every_cell;
 };
 
 class fill_voxels_operation final : public base_operation {
@@ -688,14 +689,14 @@ private:
     app_state* state_;
     fill_voxels_params params_;
 
-    asset::model_read_lease previous_;
+    vw::content::model_read_lease previous_;
 };
 
 struct paste_voxels_params {
     std::string name;
-    asset::voxel_clip clip;
+    vw::content::voxel_clip clip;
     vec3i origin;
-    asset::paste_mode mode = asset::paste_mode::keep_air;
+    vw::content::paste_mode mode = vw::content::paste_mode::keep_air;
 };
 
 class paste_voxels_operation final : public base_operation {
@@ -712,7 +713,7 @@ private:
     app_state* state_;
     paste_voxels_params params_;
 
-    asset::model_read_lease previous_;
+    vw::content::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor
@@ -722,7 +723,7 @@ export namespace vw::sculptor {
 struct modify_keyframe_params {
     std::string clip_name;
     std::string track_name;
-    asset::animation_property property;
+    vw::content::animation_property property;
     keyframe_value old_keyframe;
     keyframe_value new_keyframe;
 };
@@ -798,7 +799,7 @@ private:
     app_state* state_;
     set_material_params params_;
     matter previous_;
-    asset::model_read_lease previous_version_;
+    vw::content::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -825,7 +826,7 @@ private:
     app_state* state_;
     paint_voxel_params params_;
     matter previous_voxel_;
-    asset::model_read_lease previous_version_;
+    vw::content::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -864,7 +865,7 @@ export namespace vw::sculptor {
 struct remove_keyframe_params {
     std::string clip_name;
     std::string track_name;
-    asset::animation_property property;
+    vw::content::animation_property property;
     keyframe_value keyframe;
 };
 
@@ -893,7 +894,7 @@ struct duplicate_entity_params {
     std::string name;
     std::string parent_name;
     std::unordered_map<std::string, std::string> names;
-    std::optional<asset::voxel_axis> mirror;
+    std::optional<vw::content::voxel_axis> mirror;
 };
 
 class duplicate_entity_operation final : public base_operation {
@@ -903,7 +904,7 @@ public:
     duplicate_entity_operation(
         engine_type& engine,
         app_state& state,
-        asset::model_library& library,
+        vw::content::model_library& library,
         const duplicate_entity_params& params
     );
 
@@ -914,14 +915,14 @@ private:
     struct copied_node {
         std::string name;
         transform placement;
-        asset::model_resource volume;
+        vw::content::model_resource volume;
         std::vector<ecs::socket_point> sockets;
         std::vector<ecs::collider_box> colliders;
     };
 
     engine_type* engine_;
     app_state* state_;
-    asset::model_library* library_;
+    vw::content::model_library* library_;
     duplicate_entity_params params_;
 
     std::vector<std::string> made_names_;
@@ -1003,7 +1004,7 @@ private:
     app_state* state_;
     set_pivot_params params_;
     vec3f previous_pivot_;
-    asset::model_read_lease previous_version_;
+    vw::content::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -1030,8 +1031,8 @@ private:
     app_state* state_;
     remove_model_component_params params_;
 
-    asset::model_read_lease saved_model_;
-    asset::asset_ref saved_source_;
+    vw::content::model_read_lease saved_model_;
+    vw::content::asset_ref saved_source_;
 };
 
 }  // namespace vw::sculptor
@@ -1117,7 +1118,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     remove_track_params params_;
-    std::optional<asset::animation_track> saved_track_;
+    std::optional<vw::content::animation_track> saved_track_;
 };
 
 }  // namespace vw::sculptor
@@ -1143,7 +1144,7 @@ private:
     app_state* state_;
     remove_voxel_params params_;
     matter previous_voxel_;
-    asset::model_read_lease previous_version_;
+    vw::content::model_read_lease previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -1211,9 +1212,9 @@ private:
 export namespace vw::sculptor {
 
 struct set_fsm_params {
-    asset::voxf_data before;
-    asset::voxf_data after;
-    asset::asset_ref machine;
+    vw::content::voxf_data before;
+    vw::content::voxf_data after;
+    vw::content::asset_ref machine;
 };
 
 class set_fsm_operation final : public base_operation {
@@ -1231,7 +1232,7 @@ private:
 };
 
 struct set_machines_params {
-    std::vector<asset::asset_ref> machines;
+    std::vector<vw::content::asset_ref> machines;
 };
 
 class set_machines_operation final : public base_operation {
@@ -1244,12 +1245,12 @@ public:
     auto undo() -> void override;
 
 private:
-    auto apply_(const std::vector<asset::asset_ref>& machines) -> void;
+    auto apply_(const std::vector<vw::content::asset_ref>& machines) -> void;
 
     engine_type* engine_;
     app_state* state_;
     set_machines_params params_;
-    std::vector<asset::asset_ref> previous_;
+    std::vector<vw::content::asset_ref> previous_;
 };
 
 }  // namespace vw::sculptor
@@ -1337,7 +1338,7 @@ export namespace vw::sculptor {
 
 struct edit_voxels_params {
     std::string name;
-    std::vector<asset::voxel_edit> edits;
+    std::vector<vw::content::voxel_edit> edits;
 };
 
 class edit_voxels_operation final : public base_operation {
@@ -1353,7 +1354,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     edit_voxels_params params_;
-    asset::model_read_lease previous_;
+    vw::content::model_read_lease previous_;
 };
 
 struct resize_volume_params {
@@ -1375,7 +1376,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     resize_volume_params params_;
-    asset::model_read_lease previous_;
+    vw::content::model_read_lease previous_;
 };
 
 }  // namespace vw::sculptor
@@ -1384,7 +1385,7 @@ export namespace vw::sculptor {
 
 struct set_clip_tracks_params {
     std::string clip_name;
-    std::vector<asset::animation_track> tracks;
+    std::vector<vw::content::animation_track> tracks;
 };
 
 class set_clip_tracks_operation final : public base_operation {
@@ -1397,12 +1398,12 @@ public:
     auto undo() -> void override;
 
 private:
-    auto apply_(const std::vector<asset::animation_track>& tracks) -> void;
+    auto apply_(const std::vector<vw::content::animation_track>& tracks) -> void;
 
     engine_type* engine_;
     app_state* state_;
     set_clip_tracks_params params_;
-    std::vector<asset::animation_track> previous_;
+    std::vector<vw::content::animation_track> previous_;
 };
 
 }  // namespace vw::sculptor
@@ -1411,7 +1412,7 @@ export namespace vw::sculptor {
 
 struct set_clip_events_params {
     std::string clip_name;
-    std::vector<asset::animation_event> events;
+    std::vector<vw::content::animation_event> events;
 };
 
 class set_clip_events_operation final : public base_operation {
@@ -1424,12 +1425,12 @@ public:
     auto undo() -> void override;
 
 private:
-    auto apply_(std::vector<asset::animation_event> events) -> void;
+    auto apply_(std::vector<vw::content::animation_event> events) -> void;
 
     engine_type* engine_;
     app_state* state_;
     set_clip_events_params params_;
-    std::vector<asset::animation_event> previous_;
+    std::vector<vw::content::animation_event> previous_;
 };
 
 }  // namespace vw::sculptor

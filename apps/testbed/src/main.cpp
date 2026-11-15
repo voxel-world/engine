@@ -2,7 +2,7 @@ import std;
 
 import vw.core;
 import vw.gfx;
-import vw.runtime;
+import vw.world.runtime;
 import vw.testbed;
 
 using namespace vw;

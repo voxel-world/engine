@@ -4,10 +4,8 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
-import vw.physics;
 import vw.game;
 
 using namespace vw;
@@ -20,19 +18,19 @@ constexpr int32 reach_columns  = 4;
 
 struct range {
     ecs::world world;
-    asset::vox_parser_plain parser;
-    asset::model_library library{
-        world.resource<asset::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+    vw::content::vox_parser_plain parser;
+    vw::content::model_library library{
+        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
     };
-    asset::asset_storage assets{parser, library};
-    std::shared_ptr<asset::model> arrow;
+    vw::content::asset_storage assets{parser, library};
+    std::shared_ptr<vw::content::model> arrow;
     std::vector<game::projectile_hit> seen;
     ecs::tick_event_cursor hit_cursor;
     ecs::world_grid* grid = nullptr;
 
     range() {
         game::install_systems(world, assets);
-        arrow = world.resource<asset::model_registry>().create_unnamed(1, 1, 8);
+        arrow = world.resource<vw::content::model_registry>().create_unnamed(1, 1, 8);
         arrow->fill(voxels::brown[5]);
         arrow->set_pivot({0.5F, 0.5F, 4.0F});
 
@@ -50,9 +48,12 @@ struct range {
         return world.system<game::projectile_system>();
     }
 
-    auto wall(const vec3f& at, const vec3i& size) -> void {
+    auto wall(
+        const vec3f& at, const vec3i& size
+    ) -> void {
         const vec3f half{
-            static_cast<float32>(size.x) * 0.5F, static_cast<float32>(size.y) * 0.5F,
+            static_cast<float32>(size.x) * 0.5F,
+            static_cast<float32>(size.y) * 0.5F,
             static_cast<float32>(size.z) * 0.5F,
         };
         const auto cell = [](float32 units) {
@@ -61,18 +62,20 @@ struct range {
         const vec3i low{cell(at.x - half.x), cell(at.y - half.y), cell(at.z - half.z)};
         const vec3i high{cell(at.x + half.x) - 1, cell(at.y + half.y) - 1, cell(at.z + half.z) - 1};
         const auto chunk = [](int32 at_cell) {
-            return at_cell >= 0 ? at_cell / ecs::chunk::size : ((at_cell + 1) / ecs::chunk::size) - 1;
+            return at_cell >= 0 ?
+                at_cell / ecs::chunk::size :
+                ((at_cell + 1) / ecs::chunk::size) - 1;
         };
         for (int32 cy = chunk(low.y); cy <= chunk(high.y); ++cy) {
             for (int32 cz = chunk(low.z); cz <= chunk(high.z); ++cz) {
                 for (int32 cx = chunk(low.x); cx <= chunk(high.x); ++cx) {
                     if (!grid->has_chunk({cx, cy, cz})) {
-                        auto empty = world.resource<asset::model_registry>().create_unnamed(
+                        auto empty = world.resource<vw::content::model_registry>().create_unnamed(
                             ecs::chunk::size, ecs::chunk::size, ecs::chunk::size
                         );
-                        static_cast<void>(
-                            grid->place_chunk({cx, cy, cz}, std::make_shared<asset::chunk_volume>(empty))
-                        );
+                        static_cast<void>(grid->place_chunk(
+                            {cx, cy, cz}, std::make_shared<vw::content::chunk_volume>(empty)
+                        ));
                     }
                 }
             }
@@ -81,16 +84,21 @@ struct range {
     }
 
     [[nodiscard]] auto part(
-        const vec3f& at, const vec3i& size, ecs::entity owner = {}, game::body_zone zone = game::body_zone::torso
+        const vec3f& at,
+        const vec3i& size,
+        ecs::entity owner    = {},
+        game::body_zone zone = game::body_zone::torso
     ) -> ecs::entity {
         const auto ent = block(at, size, ecs::spatial_layer::character);
         world.modify(ent).with(game::hurtbox_component{owner.is_valid() ? owner : ent, zone});
         return ent;
     }
 
-    [[nodiscard]] auto block(const vec3f& at, const vec3i& size, ecs::layer_mask layer)
-        -> ecs::entity {
-        auto model = world.resource<asset::model_registry>().create_unnamed(size.x, size.y, size.z);
+    [[nodiscard]] auto block(
+        const vec3f& at, const vec3i& size, ecs::layer_mask layer
+    ) -> ecs::entity {
+        auto model =
+            world.resource<vw::content::model_registry>().create_unnamed(size.x, size.y, size.z);
         model->fill(voxels::gray[9]);
         model->set_pivot({
             static_cast<float32>(size.x) * 0.5F,
@@ -98,12 +106,13 @@ struct range {
             static_cast<float32>(size.z) * 0.5F,
         });
 
-        const auto ent = world.create()
-            .with<ecs::hierarchy_component>()
-            .with<ecs::transform_component>()
-            .with<ecs::spatial_component>()
-            .with<ecs::model_component>()
-            .get_entity();
+        const auto ent =
+            world.create()
+                .with<ecs::hierarchy_component>()
+                .with<ecs::transform_component>()
+                .with<ecs::spatial_component>()
+                .with<ecs::model_component>()
+                .get_entity();
         world.edit<ecs::model_component>(ent).set_model(model);
         world.edit<ecs::spatial_component>(ent).layer = layer;
         world.edit<ecs::transform_component>(ent).set_position(at);
@@ -118,16 +127,19 @@ struct range {
         world.clear_changed();
     }
 
-    auto run_for(float32 seconds) -> void {
+    auto run_for(
+        float32 seconds
+    ) -> void {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += tick_seconds) {
             tick();
         }
     }
 
-    [[nodiscard]] auto loose(const vec3f& from, const vec3f& velocity, ecs::entity owner = {}, float32 keep = 1.0F)
-        -> ecs::entity {
+    [[nodiscard]] auto loose(
+        const vec3f& from, const vec3f& velocity, ecs::entity owner = {}, float32 keep = 1.0F
+    ) -> ecs::entity {
         return shots().launch({
-            .model          = asset::legacy_model_resource(arrow),
+            .model          = vw::content::legacy_model_resource(arrow),
             .position       = from,
             .velocity       = velocity,
             .owner          = owner,
@@ -137,21 +149,27 @@ struct range {
         });
     }
 
-    [[nodiscard]] auto at(ecs::entity ent) const -> vec3f {
+    [[nodiscard]] auto at(
+        ecs::entity ent
+    ) const -> vec3f {
         return world.get<ecs::transform_component>(ent).get_position();
     }
 
-    [[nodiscard]] auto alive(ecs::entity ent) -> bool {
+    [[nodiscard]] auto alive(
+        ecs::entity ent
+    ) -> bool {
         return world.registry().alive(ent);
     }
 };
 
 }  // namespace
 
-TEST_CASE("an arrow flies in an arc: steady ahead, faster and faster down", "[game][projectile]") {
+TEST_CASE(
+    "an arrow flies in an arc: steady ahead, faster and faster down", "[game][projectile]"
+) {
     range r;
     r.shots().tuning().gravity_scale = 0.5F;
-    const float32 pull = r.world.system<ecs::physics_system>().get_gravity() * 0.5F;
+    const float32 pull               = r.world.system<ecs::physics_system>().get_gravity() * 0.5F;
     REQUIRE(pull < 0.0F);
 
     const auto shot = r.loose({0.0F, 100.0F, 0.0F}, {300.0F, 0.0F, 0.0F});
@@ -171,7 +189,9 @@ TEST_CASE("an arrow flies in an arc: steady ahead, faster and faster down", "[ga
     REQUIRE(r.shots().get_flying_count() == 1);
 }
 
-TEST_CASE("an arrow sticks in the first voxel on its way and stays there", "[game][projectile]") {
+TEST_CASE(
+    "an arrow sticks in the first voxel on its way and stays there", "[game][projectile]"
+) {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     r.wall({200.0F, 0.0F, 0.0F}, {8, 64, 64});
@@ -199,7 +219,9 @@ TEST_CASE("an arrow sticks in the first voxel on its way and stays there", "[gam
     REQUIRE(r.at(shot) == rested);
 }
 
-TEST_CASE("an arrow in a body is reported with its owner and travels with the body", "[game][projectile]") {
+TEST_CASE(
+    "an arrow in a body is reported with its owner and travels with the body", "[game][projectile]"
+) {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     const auto archer = r.world.create().with<ecs::hierarchy_component>().get_entity();
@@ -230,11 +252,13 @@ TEST_CASE("an arrow in a body is reported with its owner and travels with the bo
     REQUIRE_FALSE(r.alive(shot));
 }
 
-TEST_CASE("an arrow passes through whoever loosed it, held things included", "[game][projectile]") {
+TEST_CASE(
+    "an arrow passes through whoever loosed it, held things included", "[game][projectile]"
+) {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
-    const auto archer = r.part({0.0F, 0.0F, 0.0F}, {16, 32, 16});
-    const auto held   = r.part({0.0F, 0.0F, 20.0F}, {4, 24, 4});
+    const auto archer                = r.part({0.0F, 0.0F, 0.0F}, {16, 32, 16});
+    const auto held                  = r.part({0.0F, 0.0F, 20.0F}, {4, 24, 4});
     r.world.system<ecs::hierarchy_system>().set_parent(held, archer);
     r.wall({0.0F, 0.0F, 200.0F}, {64, 64, 8});
     r.tick();
@@ -249,7 +273,9 @@ TEST_CASE("an arrow passes through whoever loosed it, held things included", "[g
     REQUIRE(r.at(shot).z > 150.0F);
 }
 
-TEST_CASE("an arrow does not fly forever", "[game][projectile]") {
+TEST_CASE(
+    "an arrow does not fly forever", "[game][projectile]"
+) {
     range r;
     r.shots().tuning().gravity_scale  = 0.0F;
     r.shots().tuning().flight_seconds = 0.3F;
@@ -261,14 +287,17 @@ TEST_CASE("an arrow does not fly forever", "[game][projectile]") {
     REQUIRE_FALSE(r.alive(lost));
 }
 
-TEST_CASE("launching a projectile cannot borrow another dynamic owner", "[game][projectile][model_runtime]") {
+TEST_CASE(
+    "launching a projectile cannot borrow another dynamic owner",
+    "[game][projectile][model_runtime]"
+) {
     range r;
     auto& models = r.world.system<ecs::model_system>();
     auto builder = models.store().create_builder({1, 1, 8});
     REQUIRE(builder.has_value());
     auto owner = models.store().create_dynamic(std::move(*builder));
     REQUIRE(owner.has_value());
-    auto resource = asset::resource_from(models.store(), owner->reference());
+    auto resource = vw::content::resource_from(models.store(), owner->reference());
     REQUIRE(resource.has_value());
     const auto launched = r.shots().get_launched_count();
     CHECK_FALSE(r.shots().launch({.model = *resource}).is_valid());
@@ -278,10 +307,15 @@ TEST_CASE("launching a projectile cannot borrow another dynamic owner", "[game][
     CHECK_FALSE(r.shots().launch({.model = *resource}).is_valid());
 }
 
-TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or in a body", "[game][projectile]") {
+TEST_CASE(
+    "an arrow that does not survive the hit breaks at once, in a wall or in a body",
+    "[game][projectile]"
+) {
     for (const auto [in_body, managed] : std::array{
-             std::pair{false, false}, std::pair{true, false},
-             std::pair{false, true}, std::pair{true, true},
+             std::pair{false, false},
+             std::pair{true, false},
+             std::pair{false, true},
+             std::pair{true, true},
          }) {
         range r;
         r.shots().tuning().gravity_scale = 0.0F;
@@ -293,11 +327,11 @@ TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or i
         r.tick();
 
         const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, {}, 0.0F);
-        auto identity = r.arrow->get_identity();
-        asset::model_resource borrowed;
+        auto identity   = r.arrow->get_identity();
+        vw::content::model_resource borrowed;
         if (managed) {
             auto& models = r.world.system<ecs::model_system>();
-            auto builder = asset::copy_model_content(models.store(), r.arrow->read_view());
+            auto builder = vw::content::copy_model_content(models.store(), r.arrow->read_view());
             REQUIRE(builder.has_value());
             auto owner = models.store().create_dynamic(std::move(*builder));
             REQUIRE(owner.has_value());
@@ -331,7 +365,9 @@ TEST_CASE("an arrow that does not survive the hit breaks at once, in a wall or i
     }
 }
 
-TEST_CASE("an arrow kept in a body falls out of it after a while", "[game][projectile]") {
+TEST_CASE(
+    "an arrow kept in a body falls out of it after a while", "[game][projectile]"
+) {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     r.shots().tuning().stuck_seconds = 0.5F;
@@ -360,7 +396,9 @@ TEST_CASE("an arrow kept in a body falls out of it after a while", "[game][proje
     CHECK(r.shots().get_stuck_count() == 0);
 }
 
-TEST_CASE("an arrow kept in the ground has no time limit", "[game][projectile]") {
+TEST_CASE(
+    "an arrow kept in the ground has no time limit", "[game][projectile]"
+) {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     r.shots().tuning().stuck_seconds = 0.2F;
@@ -372,7 +410,9 @@ TEST_CASE("an arrow kept in the ground has no time limit", "[game][projectile]")
     CHECK(r.alive(shot));
 }
 
-TEST_CASE("only so many arrows stay in bodies; the oldest fall out first", "[game][projectile]") {
+TEST_CASE(
+    "only so many arrows stay in bodies; the oldest fall out first", "[game][projectile]"
+) {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     r.shots().tuning().stuck_limit   = 3;
@@ -404,13 +444,15 @@ TEST_CASE("only so many arrows stay in bodies; the oldest fall out first", "[gam
     REQUIRE(r.alive(loosed[4]));
 }
 
-TEST_CASE("a stuck arrow has its head inside what it hit, however it is held", "[game][projectile]") {
+TEST_CASE(
+    "a stuck arrow has its head inside what it hit, however it is held", "[game][projectile]"
+) {
     for (const float32 held_at : {0.5F, 4.0F}) {
         range r;
         r.arrow->set_pivot({0.5F, 0.5F, held_at});
         r.shots().tuning().gravity_scale = 0.0F;
-        const float32 sink   = r.shots().tuning().sink_units;
-        const float32 length = 8.0F - held_at;
+        const float32 sink               = r.shots().tuning().sink_units;
+        const float32 length             = 8.0F - held_at;
         REQUIRE(sink >= 3.0F);
 
         r.wall({0.0F, -100.0F, 0.0F}, {128, 16, 128});
@@ -432,7 +474,10 @@ TEST_CASE("a stuck arrow has its head inside what it hit, however it is held", "
     }
 }
 
-TEST_CASE("an item is hit only where its authored box says, whatever its model fills", "[game][projectile]") {
+TEST_CASE(
+    "an item is hit only where its authored box says, whatever its model fills",
+    "[game][projectile]"
+) {
     range r;
     const auto bearer = r.world.create().with<ecs::hierarchy_component>().get_entity();
     const auto shield = r.block({0.0F, 0.0F, 150.0F}, {16, 16, 16}, ecs::spatial_layer::character);
@@ -443,20 +488,22 @@ TEST_CASE("an item is hit only where its authored box says, whatever its model f
 
     REQUIRE_FALSE(r.shots().first_hit({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 300.0F}, {}).has_value());
 
-    r.world.modify(shield).with(ecs::collider_component{{
-        ecs::collider_box{
-            .name     = "plate",
-            .position = {0.0F, 0.0F, -7.5F},
-            .size     = {16.0F, 16.0F, 1.0F},
-            .layers   = r.world.resource<game::game_layers>().hurtbox,
-        },
-        ecs::collider_box{
-            .name     = "rim",
-            .position = {0.0F, 0.0F, 6.0F},
-            .size     = {16.0F, 16.0F, 2.0F},
-            .layers   = r.world.resource<game::game_layers>().hitbox,
-        },
-    }});
+    r.world.modify(shield).with(
+        ecs::collider_component{{
+            ecs::collider_box{
+                .name     = "plate",
+                .position = {0.0F, 0.0F, -7.5F},
+                .size     = {16.0F, 16.0F, 1.0F},
+                .layers   = r.world.resource<game::game_layers>().hurtbox,
+            },
+            ecs::collider_box{
+                .name     = "rim",
+                .position = {0.0F, 0.0F, 6.0F},
+                .size     = {16.0F, 16.0F, 2.0F},
+                .layers   = r.world.resource<game::game_layers>().hitbox,
+            },
+        }}
+    );
     r.tick();
 
     const auto behind = r.shots().first_hit({-100.0F, 0.0F, 156.0F}, {100.0F, 0.0F, 156.0F}, {});
@@ -470,11 +517,15 @@ TEST_CASE("an item is hit only where its authored box says, whatever its model f
     REQUIRE(front->point.z == Catch::Approx(142.0F).margin(0.01F));
 }
 
-TEST_CASE("a body part is hit by the whole grid of its model", "[game][projectile]") {
+TEST_CASE(
+    "a body part is hit by the whole grid of its model", "[game][projectile]"
+) {
     range r;
     const auto owner = r.world.create().with<ecs::hierarchy_component>().get_entity();
     const auto part  = r.block({0.0F, 0.0F, 150.0F}, {16, 16, 16}, ecs::spatial_layer::character);
-    REQUIRE(r.world.system<ecs::model_system>().edit(part, [](auto& edit) { edit.fill(voxels::air); }).has_value());
+    REQUIRE(r.world.system<ecs::model_system>()
+                .edit(part, [](auto& edit) { edit.fill(voxels::air); })
+                .has_value());
     r.world.modify(part).with(game::hurtbox_component{owner, game::body_zone::limb});
     r.tick();
 
@@ -484,7 +535,10 @@ TEST_CASE("a body part is hit by the whole grid of its model", "[game][projectil
     REQUIRE(struck->point.z == Catch::Approx(142.0F).margin(0.01F));
 }
 
-TEST_CASE("an arrow with a head box hits what its box touches; a bare arrow is a point", "[game][projectile]") {
+TEST_CASE(
+    "an arrow with a head box hits what its box touches; a bare arrow is a point",
+    "[game][projectile]"
+) {
     for (const bool boxed : {false, true}) {
         range r;
         r.shots().tuning().gravity_scale = 0.0F;
@@ -503,7 +557,7 @@ TEST_CASE("an arrow with a head box hits what its box touches; a bare arrow is a
             });
         }
         static_cast<void>(r.shots().launch({
-            .model    = asset::legacy_model_resource(r.arrow),
+            .model    = vw::content::legacy_model_resource(r.arrow),
             .position = {0.0F, 0.0F, 0.0F},
             .velocity = {0.0F, 0.0F, 600.0F},
             .boxes    = boxes,
@@ -519,7 +573,10 @@ TEST_CASE("an arrow with a head box hits what its box touches; a bare arrow is a
     }
 }
 
-TEST_CASE("an arrow stuck in a part of a body goes where the part goes, not where the body stands", "[game][projectile]") {
+TEST_CASE(
+    "an arrow stuck in a part of a body goes where the part goes, not where the body stands",
+    "[game][projectile]"
+) {
     range r;
     r.shots().tuning().gravity_scale = 0.0F;
     const auto body = r.block({0.0F, -100.0F, 150.0F}, {4, 4, 4}, ecs::spatial_layer::character);
@@ -536,7 +593,9 @@ TEST_CASE("an arrow stuck in a part of a body goes where the part goes, not wher
 
     const vec3f before = r.at(shot);
     r.world.edit<ecs::transform_component>(limb).set_position({30.0F, -20.0F, 150.0F});
-    r.world.edit<ecs::transform_component>(limb).set_rotation(math::euler_to_quat({0.0F, math::radians(90.0F), 0.0F}));
+    r.world.edit<ecs::transform_component>(limb).set_rotation(
+        math::euler_to_quat({0.0F, math::radians(90.0F), 0.0F})
+    );
     r.tick();
     r.tick();
 

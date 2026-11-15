@@ -2,9 +2,7 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
-import vw.physics;
 
 namespace vw::game {
 brain_system::brain_system(
@@ -35,7 +33,7 @@ auto brain_system::revoke(
     if (mind == nullptr) {
         return;
     }
-    input_frame rest;
+    command_frame rest;
     rest.look_yaw_degrees = mind->look_yaw_degrees;
     rest.released         = mind->held;
     world_->modify(fighter).without<brain_component>();
@@ -59,7 +57,7 @@ auto brain_system::set_asleep(
         world_->system<body_drive_system>().keep_watch(fighter, true);
         return;
     }
-    input_frame rest;
+    command_frame rest;
     rest.look_yaw_degrees = mind->look_yaw_degrees;
     rest.released         = mind->held;
     brain_component kept;

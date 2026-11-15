@@ -2,13 +2,14 @@ module vw.game;
 
 import std;
 import vw.core;
-import vw.ecs;
 import vw.world;
 
 namespace vw::game {
 namespace {
 
-auto carries_anything(const inventory_component& bag, const outfit_component& outfit) -> bool {
+auto carries_anything(
+    const inventory_component& bag, const outfit_component& outfit
+) -> bool {
     const auto held = [](const std::optional<item>& one) { return one.has_value(); };
     if (std::ranges::any_of(bag.get_bag(), held)) {
         return true;
@@ -26,7 +27,9 @@ auto carries_anything(const inventory_component& bag, const outfit_component& ou
     return false;
 }
 
-auto arms_of(loadout kit) -> item_kind {
+auto arms_of(
+    loadout kit
+) -> item_kind {
     switch (kit) {
         case loadout::melee:
             return item_kind::sword;
@@ -45,7 +48,9 @@ loot_drop_system::loot_drop_system(
 )
     : world_{&w}, loot_{std::move(loot)} {}
 
-auto loot_drop_system::update(float32) -> void {
+auto loot_drop_system::update(
+    float32
+) -> void {
     for (const tick_death& death : world_->tick_events<tick_death>(death_cursor_)) {
         loot_slain_(death.fighter, death.slayer);
     }
@@ -60,10 +65,11 @@ auto loot_drop_system::loot_slain_(
     if (who == nullptr || placed == nullptr || who->kind.empty()) {
         return;
     }
-    const auto* kit = world_->try_get<fighter_component>(slain);
+    const auto* kit   = world_->try_get<fighter_component>(slain);
     const auto* stats = world_->try_get<combat_stats_component>(slain);
     static_cast<void>(loot(
-        placed->get_position() + vec3f{0.0f, world_->system<ground_item_system>().tuning().loot_height, 0.0f},
+        placed->get_position() +
+            vec3f{0.0f, world_->system<ground_item_system>().tuning().loot_height, 0.0f},
         {
             .origin = loot_origin::creature,
             .who    = who->kind,
@@ -78,7 +84,9 @@ auto loot_drop_system::loot_slain_(
 auto loot_drop_system::spill_fallen_() -> void {
     fallen_.clear();
     world_->for_each<body_status_component, inventory_component, outfit_component>(
-        [&](ecs::entity fighter, const body_status_component& body, const inventory_component& bag,
+        [&](ecs::entity fighter,
+            const body_status_component& body,
+            const inventory_component& bag,
             const outfit_component& outfit) {
             if (body.dead && carries_anything(bag, outfit)) {
                 fallen_.push_back(fighter);
@@ -90,8 +98,8 @@ auto loot_drop_system::spill_fallen_() -> void {
         if (placed == nullptr) {
             continue;
         }
-        auto& ground                   = world_->system<ground_item_system>();
-        const vec3f at                 = placed->get_position() + vec3f{0.0f, ground.tuning().loot_height, 0.0f};
+        auto& ground   = world_->system<ground_item_system>();
+        const vec3f at = placed->get_position() + vec3f{0.0f, ground.tuning().loot_height, 0.0f};
         const std::vector<item> things = world_->system<outfit_system>().spill(fighter);
         ground.scatter(at, things);
     }
@@ -103,9 +111,13 @@ auto loot_drop_system::roll(
     const auto* cls = receiver.is_valid() ? world_->try_get<class_component>(receiver) : nullptr;
     looted_.clear();
     loot_.roll(
-        source, world_->resource<item_catalog>(),
-        world_->system<fighter_system>().classes().get(cls != nullptr ? cls->kind : class_kind::none),
-        world_->system<dice_system>().dice_for(dice_stream::loot), looted_
+        source,
+        world_->resource<item_catalog>(),
+        world_->system<fighter_system>().classes().get(
+            cls != nullptr ? cls->kind : class_kind::none
+        ),
+        world_->system<dice_system>().dice_for(dice_stream::loot),
+        looted_
     );
     return looted_;
 }

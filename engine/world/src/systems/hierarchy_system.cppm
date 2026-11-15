@@ -3,7 +3,8 @@ export module vw.world:systems.hierarchy;
 import std;
 
 import vw.core;
-import vw.ecs;
+import vw.world.content;
+import :ecs;
 import :systems.scheduler;
 import :components;
 import :grid;
@@ -18,7 +19,7 @@ class world;
 class hierarchy_system final {
 public:
     static constexpr std::string_view system_name = "hierarchy";
-    using observed_components = component_list<hierarchy_component>;
+    using observed_components                     = component_list<hierarchy_component>;
 
     explicit hierarchy_system(world& w);
 
@@ -32,7 +33,9 @@ public:
 
     template <typename C>
         requires std::same_as<C, hierarchy_component>
-    auto on_remove(entity e) -> void {
+    auto on_remove(
+        entity e
+    ) -> void {
         cleanup(e);
     }
 

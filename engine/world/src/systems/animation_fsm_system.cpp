@@ -2,17 +2,19 @@ module vw.world;
 
 import std;
 import vw.core;
-import vw.asset;
+import vw.world.content;
 
 namespace vw::ecs {
 
-animation_fsm_system::animation_fsm_system(world& w)
+animation_fsm_system::animation_fsm_system(
+    world& w
+)
     : world_(&w) {}
 
-auto animation_fsm_system::update(float32) -> void {
-    auto view =
-        world_->registry()
-            .view<animation_fsm_component, animation_player_component>();
+auto animation_fsm_system::update(
+    float32
+) -> void {
+    auto view = world_->registry().view<animation_fsm_component, animation_player_component>();
 
     auto& anims = world_->system<animation_system>();
     for (auto [ent, fsm_comp, player_comp] : view) {
@@ -32,7 +34,7 @@ auto animation_fsm_system::update(float32) -> void {
             auto& lm          = player_comp.layer(i);
             const auto& layer = lm;
 
-            if (layer.state == asset::animation_state::stopped && !layer.clip) {
+            if (layer.state == ::vw::content::animation_state::stopped && !layer.clip) {
                 const auto* state = machine.get_current_state_node();
                 if (!state) {
                     continue;
@@ -56,7 +58,7 @@ auto animation_fsm_system::update(float32) -> void {
 
             if (result->clip) {
                 const bool shown =
-                    layer.state == asset::animation_state::playing && !layer.fade_is_out;
+                    layer.state == ::vw::content::animation_state::playing && !layer.fade_is_out;
                 const float32 lingering = layer.fade_is_out ? layer.fade_influence : 0.0f;
                 anims.blend_to(ent, i, result->clip, result->blend);
                 lm.loop_mode      = result->loop_mode;
@@ -66,7 +68,8 @@ auto animation_fsm_system::update(float32) -> void {
                 if (!shown) {
                     lm.play(result->layer_blend_in, lingering);
                 }
-            } else if (layer.state == asset::animation_state::playing && !layer.fade_is_out) {
+            } else if (layer.state == ::vw::content::animation_state::playing &&
+                       !layer.fade_is_out) {
                 lm.stop(result->blend);
             }
 
@@ -80,7 +83,7 @@ auto animation_fsm_system::update(float32) -> void {
 }
 
 auto animation_fsm_component::add_machine(
-    std::size_t index, asset::animation_fsm machine
+    std::size_t index, ::vw::content::animation_fsm machine
 ) -> void {
     if (index >= machines.size()) {
         machines.resize(index + 1);
@@ -89,21 +92,22 @@ auto animation_fsm_component::add_machine(
 }
 
 auto animation_fsm_system::fill_builtins_(
-    entity ent, asset::fsm_blackboard& board
+    entity ent, ::vw::content::fsm_blackboard& board
 ) const -> void {
     auto& registry = world_->registry();
 
     if (registry.has<movement_intent_component>(ent)) {
-        const auto& wish    = registry.get<movement_intent_component>(ent).wish_velocity;
+        const auto& wish = registry.get<movement_intent_component>(ent).wish_velocity;
         const vec3f planar{wish.x, 0.0F, wish.z};
         const float32 speed = math::length(planar);
         board.set("speed", speed);
 
         vec3f along_body{0.0F, 0.0F, 0.0F};
         if (speed > math::epsilon && registry.has<transform_component>(ent)) {
-            const mat4f turn  = math::rotation_matrix(registry.get<transform_component>(ent).get_rotation());
+            const mat4f turn =
+                math::rotation_matrix(registry.get<transform_component>(ent).get_rotation());
             const vec3f moved = planar / speed;
-            along_body = {
+            along_body        = {
                 math::dot(moved, turn * vec3f{1.0F, 0.0F, 0.0F}),
                 0.0F,
                 math::dot(moved, turn * vec3f{0.0F, 0.0F, 1.0F}),
@@ -114,9 +118,7 @@ auto animation_fsm_system::fill_builtins_(
     }
 
     if (registry.has<rigid_body_component>(ent)) {
-        board.set(
-            "grounded", registry.get<rigid_body_state_component>(ent).grounded ? 1.0F : 0.0F
-        );
+        board.set("grounded", registry.get<rigid_body_state_component>(ent).grounded ? 1.0F : 0.0F);
     }
 }
 
@@ -133,11 +135,13 @@ auto animation_fsm_component::set_parameter(
 }
 
 auto animation_fsm_component::declare_parameters(
-    const asset::voxf_data& data
+    const ::vw::content::voxf_data& data
 ) -> void {
-    asset::apply_defaults(data, board);
+    ::vw::content::apply_defaults(data, board);
     for (const auto& param : data.params) {
-        if (!std::ranges::contains(declared, param.name, &asset::voxf_param::name)) {
+        if (!std::ranges::contains(
+                declared, param.name, &::vw::content::animation_parameter::name
+            )) {
             declared.push_back(param);
         }
     }

@@ -3,8 +3,7 @@
 import std;
 
 import vw.core;
-import vw.asset;
-import vw.ecs;
+import vw.world.content;
 import vw.world;
 
 using namespace vw;
@@ -12,17 +11,24 @@ using namespace vw::ecs;
 
 namespace {
 
-constexpr int32 side = asset::chunk_occupancy::side;
+constexpr int32 side = vw::content::chunk_occupancy::side;
 
 class column_fixture {
 public:
-    explicit column_fixture(int32 chunks) : occupancy_(static_cast<std::size_t>(chunks)) {}
+    explicit column_fixture(
+        int32 chunks
+    )
+        : occupancy_(static_cast<std::size_t>(chunks)) {}
 
-    auto set_solid(int32 x, int32 y, int32 z) -> void {
+    auto set_solid(
+        int32 x, int32 y, int32 z
+    ) -> void {
         occupancy_[static_cast<std::size_t>(y / side)].set_row(y % side, z, uint64{1} << x);
     }
 
-    auto fill_solid(int32 x0, int32 y0, int32 z0, int32 x1, int32 y1, int32 z1) -> void {
+    auto fill_solid(
+        int32 x0, int32 y0, int32 z0, int32 x1, int32 y1, int32 z1
+    ) -> void {
         for (int32 y = y0; y <= y1; ++y) {
             for (int32 z = z0; z <= z1; ++z) {
                 for (int32 x = x0; x <= x1; ++x) {
@@ -32,27 +38,29 @@ public:
         }
     }
 
-    auto floor_at(int32 y) -> void {
+    auto floor_at(
+        int32 y
+    ) -> void {
         fill_solid(0, 0, 0, side - 1, y, side - 1);
     }
 
     [[nodiscard]] auto light() const -> ecs::light_column {
-        std::vector<const asset::chunk_occupancy*> bottom_up;
+        std::vector<const vw::content::chunk_occupancy*> bottom_up;
         for (const auto& occ : occupancy_) {
             bottom_up.push_back(&occ);
         }
-        return ecs::light_column{
-            std::span<const asset::chunk_occupancy* const>{bottom_up}
-        };
+        return ecs::light_column{std::span<const vw::content::chunk_occupancy* const>{bottom_up}};
     }
 
 private:
-    std::vector<asset::chunk_occupancy> occupancy_;
+    std::vector<vw::content::chunk_occupancy> occupancy_;
 };
 
 }  // namespace
 
-TEST_CASE("open sky is fully lit and rock is dark", "[sky_light]") {
+TEST_CASE(
+    "open sky is fully lit and rock is dark", "[sky_light]"
+) {
     column_fixture fixture{2};
     fixture.floor_at(40);
 
@@ -65,7 +73,9 @@ TEST_CASE("open sky is fully lit and rock is dark", "[sky_light]") {
     REQUIRE(light.level_at(32, 0, 32) == 0);
 }
 
-TEST_CASE("a shaft open to the sky is lit to the bottom", "[sky_light]") {
+TEST_CASE(
+    "a shaft open to the sky is lit to the bottom", "[sky_light]"
+) {
     column_fixture fixture{2};
 
     for (int32 y = 0; y <= 100; ++y) {
@@ -87,7 +97,9 @@ TEST_CASE("a shaft open to the sky is lit to the bottom", "[sky_light]") {
     REQUIRE(light.level_at(33, 50, 32) == 0);
 }
 
-TEST_CASE("under an overhang light falls one level a step", "[sky_light]") {
+TEST_CASE(
+    "under an overhang light falls one level a step", "[sky_light]"
+) {
     column_fixture fixture{2};
     fixture.floor_at(40);
 
@@ -118,7 +130,9 @@ TEST_CASE("under an overhang light falls one level a step", "[sky_light]") {
     }
 }
 
-TEST_CASE("light reaches into a chamber a height map would call sealed", "[sky_light]") {
+TEST_CASE(
+    "light reaches into a chamber a height map would call sealed", "[sky_light]"
+) {
     column_fixture fixture{2};
     fixture.floor_at(40);
 
@@ -141,13 +155,15 @@ TEST_CASE("light reaches into a chamber a height map would call sealed", "[sky_l
     }
 }
 
-TEST_CASE("a flat world costs one layer of pages", "[sky_light]") {
+TEST_CASE(
+    "a flat world costs one layer of pages", "[sky_light]"
+) {
     column_fixture fixture{2};
     fixture.floor_at(40);
 
-    const auto light = fixture.light();
-    const asset::light_field bottom = light.bake(0, asset::light_channel::sky);
-    const asset::light_field top = light.bake(side, asset::light_channel::sky);
+    const auto light                      = fixture.light();
+    const vw::content::light_field bottom = light.bake(0, vw::content::light_channel::sky);
+    const vw::content::light_field top    = light.bake(side, vw::content::light_channel::sky);
 
     SECTION("a chunk of open sky is a byte") {
         REQUIRE(top.is_uniform());
@@ -162,7 +178,9 @@ TEST_CASE("a flat world costs one layer of pages", "[sky_light]") {
     }
 }
 
-TEST_CASE("a paged field reads back what was flooded", "[sky_light]") {
+TEST_CASE(
+    "a paged field reads back what was flooded", "[sky_light]"
+) {
     column_fixture fixture{2};
     fixture.floor_at(40);
     fixture.fill_solid(0, 60, 0, 31, 60, side - 1);
@@ -172,7 +190,8 @@ TEST_CASE("a paged field reads back what was flooded", "[sky_light]") {
 
     int32 mismatches = 0;
     for (int32 chunk = 0; chunk < 2; ++chunk) {
-        const asset::light_field field = light.bake(chunk * side, asset::light_channel::sky);
+        const vw::content::light_field field =
+            light.bake(chunk * side, vw::content::light_channel::sky);
 
         for (int32 y = 0; y < side; ++y) {
             for (int32 z = 0; z < side; ++z) {
@@ -187,7 +206,7 @@ TEST_CASE("a paged field reads back what was flooded", "[sky_light]") {
 
     REQUIRE(mismatches == 0);
 
-    const asset::light_field bottom = light.bake(0, asset::light_channel::sky);
+    const vw::content::light_field bottom = light.bake(0, vw::content::light_channel::sky);
     REQUIRE(bottom.level_at(31, 59, 32) == 14);
     REQUIRE(bottom.level_at(30, 59, 32) == 13);
 }
@@ -198,18 +217,24 @@ class world_fixture {
 public:
     static constexpr int32 wide = side * 3;
 
-    explicit world_fixture(int32 chunks)
+    explicit world_fixture(
+        int32 chunks
+    )
         : chunks_{chunks}, occupancy_(static_cast<std::size_t>(9 * chunks)) {
         heights_.fill(chunks);
     }
 
-    auto set_solid(int32 x, int32 y, int32 z) -> void {
+    auto set_solid(
+        int32 x, int32 y, int32 z
+    ) -> void {
         occupancy_[slot(x / side, z / side, y / side)].set_row(
             y % side, z % side, uint64{1} << (x % side)
         );
     }
 
-    auto fill_solid(int32 x0, int32 y0, int32 z0, int32 x1, int32 y1, int32 z1) -> void {
+    auto fill_solid(
+        int32 x0, int32 y0, int32 z0, int32 x1, int32 y1, int32 z1
+    ) -> void {
         for (int32 y = y0; y <= y1; ++y) {
             for (int32 z = z0; z <= z1; ++z) {
                 for (int32 x = x0; x <= x1; ++x) {
@@ -219,18 +244,24 @@ public:
         }
     }
 
-    auto floor_at(int32 y) -> void {
+    auto floor_at(
+        int32 y
+    ) -> void {
         fill_solid(0, 0, 0, wide - 1, y, wide - 1);
     }
 
-    auto lid_with_hole(int32 y, int32 hx0, int32 hz0, int32 hx1, int32 hz1) -> void {
+    auto lid_with_hole(
+        int32 y, int32 hx0, int32 hz0, int32 hx1, int32 hz1
+    ) -> void {
         fill_solid(0, y, 0, hx0 - 1, y, wide - 1);
         fill_solid(hx1 + 1, y, 0, wide - 1, y, wide - 1);
         fill_solid(hx0, y, 0, hx1, y, hz0 - 1);
         fill_solid(hx0, y, hz1 + 1, hx1, y, wide - 1);
     }
 
-    auto set_column_height(int32 cx, int32 cz, int32 chunks) -> void {
+    auto set_column_height(
+        int32 cx, int32 cz, int32 chunks
+    ) -> void {
         heights_[static_cast<std::size_t>((cz * 3) + cx)] = chunks;
     }
 
@@ -238,7 +269,9 @@ public:
         return chunks_ * side;
     }
 
-    [[nodiscard]] auto solid_at(int32 x, int32 y, int32 z) const -> bool {
+    [[nodiscard]] auto solid_at(
+        int32 x, int32 y, int32 z
+    ) const -> bool {
         if (x < 0 || x >= wide || z < 0 || z >= wide || y < 0 || y >= height()) {
             return true;
         }
@@ -250,8 +283,10 @@ public:
         return occupancy_[slot(cx, cz, y / side)].test(x % side, y % side, z % side);
     }
 
-    [[nodiscard]] auto light(bool drop_diagonals = false) const -> ecs::light_column {
-        std::vector<std::vector<const asset::chunk_occupancy*>> held(9);
+    [[nodiscard]] auto light(
+        bool drop_diagonals = false
+    ) const -> ecs::light_column {
+        std::vector<std::vector<const vw::content::chunk_occupancy*>> held(9);
         ecs::light_column::neighbourhood around{};
 
         for (int32 i = 0; i < 9; ++i) {
@@ -269,11 +304,11 @@ public:
     }
 
     [[nodiscard]] auto sealed() const -> ecs::light_column {
-        std::vector<const asset::chunk_occupancy*> middle;
+        std::vector<const vw::content::chunk_occupancy*> middle;
         for (int32 y = 0; y < heights_[4]; ++y) {
             middle.push_back(&occupancy_[slot(1, 1, y)]);
         }
-        return ecs::light_column{std::span<const asset::chunk_occupancy* const>{middle}};
+        return ecs::light_column{std::span<const vw::content::chunk_occupancy* const>{middle}};
     }
 
     [[nodiscard]] auto reference() const -> std::vector<uint8> {
@@ -296,12 +331,16 @@ public:
         }
 
         static constexpr int32 steps[6][3] = {
-            {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1},
+            {1, 0, 0},
+            {-1, 0, 0},
+            {0, 1, 0},
+            {0, -1, 0},
+            {0, 0, 1},
+            {0, 0, -1},
         };
 
         std::vector<std::size_t> next;
-        for (uint8 value = ecs::light_column::max_level; value > 1 && !current.empty();
-             --value) {
+        for (uint8 value = ecs::light_column::max_level; value > 1 && !current.empty(); --value) {
             const auto child = static_cast<uint8>(value - 1);
             next.clear();
 
@@ -336,23 +375,28 @@ public:
         return level;
     }
 
-    [[nodiscard]] static auto flat(int32 x, int32 y, int32 z) -> std::size_t {
+    [[nodiscard]] static auto flat(
+        int32 x, int32 y, int32 z
+    ) -> std::size_t {
         return (((static_cast<std::size_t>(y) * wide) + static_cast<std::size_t>(z)) * wide) +
             static_cast<std::size_t>(x);
     }
 
 private:
-    [[nodiscard]] auto slot(int32 cx, int32 cz, int32 y) const -> std::size_t {
+    [[nodiscard]] auto slot(
+        int32 cx, int32 cz, int32 y
+    ) const -> std::size_t {
         return static_cast<std::size_t>(((((cz * 3) + cx) * chunks_) + y));
     }
 
     int32 chunks_;
     std::array<int32, 9> heights_{};
-    std::vector<asset::chunk_occupancy> occupancy_;
+    std::vector<vw::content::chunk_occupancy> occupancy_;
 };
 
 auto middle_mismatches(
-    const ecs::light_column& light, const world_fixture& fixture,
+    const ecs::light_column& light,
+    const world_fixture& fixture,
     const std::vector<uint8>& reference
 ) -> int32 {
     int32 mismatches = 0;
@@ -367,8 +411,9 @@ auto middle_mismatches(
                 }
                 if (mismatches == 0) {
                     UNSCOPED_INFO(
-                        "first mismatch at " << x << "," << y << "," << z << ": got "
-                                             << int32{got} << ", want " << int32{want}
+                        "first mismatch at "
+                        << x << "," << y << "," << z << ": got " << int32{got} << ", want "
+                        << int32{want}
                     );
                 }
                 ++mismatches;
@@ -381,7 +426,9 @@ auto middle_mismatches(
 
 }  // namespace
 
-TEST_CASE("the skirt reproduces a flood over the whole neighbourhood", "[sky_light]") {
+TEST_CASE(
+    "the skirt reproduces a flood over the whole neighbourhood", "[sky_light]"
+) {
     world_fixture fixture{2};
     fixture.floor_at(40);
 
@@ -405,7 +452,9 @@ TEST_CASE("the skirt reproduces a flood over the whole neighbourhood", "[sky_lig
     }
 }
 
-TEST_CASE("the skirt corners come from the diagonal neighbours", "[sky_light]") {
+TEST_CASE(
+    "the skirt corners come from the diagonal neighbours", "[sky_light]"
+) {
     world_fixture fixture{2};
     fixture.floor_at(40);
 
@@ -426,7 +475,9 @@ TEST_CASE("the skirt corners come from the diagonal neighbours", "[sky_light]") 
     }
 }
 
-TEST_CASE("a column shorter than its neighbours is not walled off", "[sky_light]") {
+TEST_CASE(
+    "a column shorter than its neighbours is not walled off", "[sky_light]"
+) {
     world_fixture fixture{3};
     fixture.floor_at(40);
     fixture.fill_solid(0, 41, 0, 63, 170, world_fixture::wide - 1);
@@ -438,13 +489,15 @@ TEST_CASE("a column shorter than its neighbours is not walled off", "[sky_light]
     REQUIRE(fixture.light().level_at(32, 130, 32) == 15);
 }
 
-TEST_CASE("sky light cost on real terrain", "[.sky_light_measure]") {
+TEST_CASE(
+    "sky light cost on real terrain", "[.sky_light_measure]"
+) {
     static constexpr int32 grid           = 5;
     static constexpr int32 pages_per_side = side / 8;
     static constexpr int32 skirt_pages    = 2;
 
-    asset::model_identity_pool identity_pool;
-    asset::page_pool pages;
+    vw::content::model_identity_pool identity_pool;
+    vw::content::page_pool pages;
     perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
 
     std::unordered_map<vec2i, std::unique_ptr<gen_column>> columns;
@@ -469,7 +522,7 @@ TEST_CASE("sky light cost on real terrain", "[.sky_light_measure]") {
         }
     }
 
-    std::unordered_map<vec2i, std::vector<asset::model*>> stacks;
+    std::unordered_map<vec2i, std::vector<vw::content::model*>> stacks;
     int32 chunk_count = 0;
 
     for (auto& [coord, column] : columns) {
@@ -497,8 +550,8 @@ TEST_CASE("sky light cost on real terrain", "[.sky_light_measure]") {
     int32 uniform_chunks    = 0;
     int32 mixed_pages       = 0;
 
-    std::vector<std::vector<asset::chunk_occupancy>> held(9);
-    std::vector<std::vector<const asset::chunk_occupancy*>> pointers(9);
+    std::vector<std::vector<vw::content::chunk_occupancy>> held(9);
+    std::vector<std::vector<const vw::content::chunk_occupancy*>> pointers(9);
     ecs::light_scratch scratch;
 
     for (int32 cx = 1; cx < grid - 1; ++cx) {
@@ -520,9 +573,7 @@ TEST_CASE("sky light cost on real terrain", "[.sky_light_measure]") {
                     held[slot].resize(from.size());
                     pointers[slot].clear();
                     for (std::size_t i = 0; i < from.size(); ++i) {
-                        static_cast<void>(
-                            from[i]->build_x_rows(held[slot][i], px0, px1, pz0, pz1)
-                        );
+                        static_cast<void>(from[i]->build_x_rows(held[slot][i], px0, px1, pz0, pz1));
                         pointers[slot].push_back(&held[slot][i]);
                     }
                     around[slot].occupancy = pointers[slot];
@@ -562,9 +613,10 @@ TEST_CASE("sky light cost on real terrain", "[.sky_light_measure]") {
             );
             unheld_ns += fresh_ns;
 
-            for (int32 y_base = 0; y_base < light.height();
-                 y_base += asset::light_field::side) {
-                const asset::light_field field = light.bake(y_base, asset::light_channel::sky);
+            for (int32 y_base = 0; y_base < light.height(); y_base +=
+                 vw::content::light_field::side) {
+                const vw::content::light_field field =
+                    light.bake(y_base, vw::content::light_channel::sky);
 
                 field_bytes += field.bytes();
                 mixed_pages += field.mixed_pages();
@@ -590,24 +642,20 @@ TEST_CASE("sky light cost on real terrain", "[.sky_light_measure]") {
     }
 
     WARN(
-        "generated " << columns.size() << " columns / " << chunk_count << " chunks, lit " << lit
-                     << " of them with a skirt\n  rows "
-                     << (rows_ns / 1000 / static_cast<uint64>(lit)) << " us, flood "
-                     << (flood_ns / 1000 / static_cast<uint64>(lit)) << " us, bake "
-                     << (bake_ns / 1000 / static_cast<uint64>(lit)) << " us -- job "
-                     << ((rows_ns + flood_ns + bake_ns) / 1000 / static_cast<uint64>(lit))
-                     << " us a column\n  fields " << field_chunks << " chunks, "
-                     << uniform_chunks << " uniform (" << (100.0 * uniform_chunks / field_chunks)
-                     << "%), " << mixed_pages << " mixed pages ("
-                     << (100.0 * mixed_pages / (field_chunks * 512)) << "%)\n  resident "
-                     << (field_bytes / 1024) << " KB, "
-                     << (field_bytes / static_cast<std::size_t>(field_chunks))
-                     << " bytes a chunk\n  flood in kept buffers "
-                     << (held_ns / 1000 / static_cast<uint64>(lit)) << " us, in fresh ones "
-                     << (unheld_ns / 1000 / static_cast<uint64>(lit)) << " us -- "
-                     << (100.0 - (100.0 * static_cast<float64>(held_ns) /
-                                  static_cast<float64>(unheld_ns)))
-                     << "% saved"
+        "generated "
+        << columns.size() << " columns / " << chunk_count << " chunks, lit " << lit
+        << " of them with a skirt\n  rows " << (rows_ns / 1000 / static_cast<uint64>(lit))
+        << " us, flood " << (flood_ns / 1000 / static_cast<uint64>(lit)) << " us, bake "
+        << (bake_ns / 1000 / static_cast<uint64>(lit)) << " us -- job "
+        << ((rows_ns + flood_ns + bake_ns) / 1000 / static_cast<uint64>(lit))
+        << " us a column\n  fields " << field_chunks << " chunks, " << uniform_chunks
+        << " uniform (" << (100.0 * uniform_chunks / field_chunks) << "%), " << mixed_pages
+        << " mixed pages (" << (100.0 * mixed_pages / (field_chunks * 512)) << "%)\n  resident "
+        << (field_bytes / 1024) << " KB, " << (field_bytes / static_cast<std::size_t>(field_chunks))
+        << " bytes a chunk\n  flood in kept buffers " << (held_ns / 1000 / static_cast<uint64>(lit))
+        << " us, in fresh ones " << (unheld_ns / 1000 / static_cast<uint64>(lit)) << " us -- "
+        << (100.0 - (100.0 * static_cast<float64>(held_ns) / static_cast<float64>(unheld_ns)))
+        << "% saved"
     );
 
     REQUIRE(field_chunks > 0);
