@@ -3,8 +3,6 @@ module vw.world.content:content.text;
 import std;
 
 import vw.core;
-import :voxel.materials;
-import :voxel.catalog;
 
 namespace vw::content::detail {
 

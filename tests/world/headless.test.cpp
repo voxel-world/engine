@@ -91,7 +91,7 @@ TEST_CASE(
     vw::content::model_identity_pool identity_pool;
     vw::content::page_pool pages;
 
-    constexpr int32 side = vw::content::chunk_occupancy::side;
+    constexpr int32 side = vw::content::voxel_occupancy::side;
     vw::content::model model{identity_pool, pages, side, side, side};
 
     vw::content::model_writer writer{model};
@@ -113,7 +113,7 @@ TEST_CASE(
         writer.set(x, y, z, voxels::amber[4]);
     }
 
-    vw::content::chunk_occupancy occupancy;
+    vw::content::voxel_occupancy occupancy;
     REQUIRE(model.build_occupancy(occupancy));
 
     std::size_t mismatches = 0;
@@ -136,7 +136,7 @@ TEST_CASE(
     vw::content::page_pool pages;
     vw::content::model model{identity_pool, pages, 32, 32, 32};
 
-    vw::content::chunk_occupancy occupancy;
+    vw::content::voxel_occupancy occupancy;
     REQUIRE_FALSE(model.build_occupancy(occupancy));
 }
 

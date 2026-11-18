@@ -105,12 +105,12 @@ struct mesh_source {
     const vw::content::model_boundary* boundary = nullptr;
 
     int32 lod_step                                = 1;
-    const vw::content::chunk_occupancy* lod_cells = nullptr;
+    const vw::content::voxel_occupancy* lod_cells = nullptr;
     const voxel* lod_indices                      = nullptr;
     const material* lod_materials                 = nullptr;
     const uint8* lod_state_codes                  = nullptr;
 
-    const vw::content::chunk_occupancy* leaves = nullptr;
+    const vw::content::voxel_occupancy* leaves = nullptr;
 
     [[nodiscard]] auto has_boundary_slice(
         spatial::cube::face face
@@ -235,11 +235,11 @@ struct mesh_generation_storage {
     std::vector<face_mask_cell> mask;
     std::vector<bool> depth_has_pages;
 
-    std::unique_ptr<vw::content::chunk_occupancy> occupancy;
+    std::unique_ptr<vw::content::voxel_occupancy> occupancy;
     bool occupancy_valid = false;
 
-    std::unique_ptr<vw::content::chunk_occupancy> lod_cells;
-    std::unique_ptr<vw::content::chunk_occupancy> leaves;
+    std::unique_ptr<vw::content::voxel_occupancy> lod_cells;
+    std::unique_ptr<vw::content::voxel_occupancy> leaves;
     std::vector<voxel> lod_indices;
     std::vector<material> lod_materials;
     std::vector<uint8> lod_state_codes;

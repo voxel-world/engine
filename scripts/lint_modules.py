@@ -214,6 +214,9 @@ def dependency_violations(name: str, raw: str):
     text = code_only(raw)
     imports = set(re.findall(
         r"\bimport\s+([A-Za-z_][\w.]*(?::[\w.]+)?|:[\w.]+)\s*;", text))
+    declaration = re.search(r"\bmodule\s+([A-Za-z_][\w.]*)(?::([\w.]+))?\s*;", text)
+    owner = declaration.group(1) if declaration else None
+    partition = declaration.group(2) if declaration else None
     problems = []
     shared = any(name.startswith("engine/%s/src/" % library) for library in ("core", "world", "game"))
     game_client = name.startswith("engine/game/src/client/")
@@ -230,21 +233,43 @@ def dependency_violations(name: str, raw: str):
         for imported in sorted(imports):
             module = imported.split(":", 1)[0]
             if module in {"vw.world", "vw.game"} or module.startswith(("vw.world.", "vw.game.")):
-                problems.append("%s: core infrastructure must not import %s" % (name, imported))
+                problems.append("%s: core must not import %s" % (name, imported))
+        if "vw::ecs" in text or re.search(r"\b(?:namespace ecs|ecs::)", text):
+            problems.append("%s: core must not name ECS entities or systems" % name)
+        owner = owner or ("vw.core.net" if name.startswith("engine/core/src/net/") else "vw.core")
+        for imported in sorted(imports):
+            module = imported.split(":", 1)[0]
+            if module.startswith("vw.core.") and module != owner:
+                problems.append("%s: %s must not depend on %s" % (name, owner, imported))
+            if owner == "vw.core" and partition and module == "vw.core":
+                problems.append("%s: core partitions must import sibling partitions directly, found %s"
+                                % (name, imported))
+        if owner == "vw.core" and partition:
+            component = partition.split(".", 1)[0]
+            foundation_components = {"voxel", "model", "animation", "runtime"}
+            allowed = {
+                "voxel": {"voxel"},
+                "model": {"voxel", "model"},
+                "animation": {"animation"},
+                "runtime": {"runtime"},
+            }.get(component, set())
+            for imported in sorted(imports):
+                dependency = imported.removeprefix(":").split(".", 1)[0]
+                if imported.startswith(":") and dependency in foundation_components and dependency not in allowed:
+                    problems.append("%s: core partition %s must not depend on %s"
+                                    % (name, partition, imported))
     if name.startswith("engine/world/src/"):
         for imported in sorted(imports):
             module = imported.split(":", 1)[0]
             if module == "vw.game" or module.startswith("vw.game."):
                 problems.append("%s: world must not depend on game, found %s" % (name, imported))
-    content = any(name.startswith("engine/world/src/%s/" % directory)
-                  for directory in ("voxel", "model", "animation", "content")) or re.search(
-        r"\bmodule\s+vw\.world\.content(?::[\w.]+)?\s*;", text)
+    content = name.startswith("engine/world/src/content/") or owner == "vw.world.content"
     if content:
         for imported in sorted(imports):
             module = imported.split(":", 1)[0]
             if ((module == "vw.world" or module.startswith("vw.world.")) and
                     module != "vw.world.content") or \
-                    re.fullmatch(r":(?:ecs|components|systems|physics|grid|scene)(?:\.[\w.]+)?", imported):
+                    re.fullmatch(r":(?:ecs|components|systems|physics|scene)(?:\.[\w.]+)?", imported):
                 problems.append("%s: world content must not depend on simulation, found %s"
                                 % (name, imported))
         if "vw::ecs" in text or re.search(r"\b(?:namespace ecs|ecs::)", text):

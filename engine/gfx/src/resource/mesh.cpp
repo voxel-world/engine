@@ -87,7 +87,7 @@ auto measured(
 auto effective_lod_step(
     vw::content::content_read_view voxels, int32 requested
 ) -> int32 {
-    constexpr int32 side = vw::content::chunk_occupancy::side;
+    constexpr int32 side = vw::content::voxel_occupancy::side;
 
     const auto step = static_cast<int32>(std::bit_floor(
         static_cast<uint32>(std::clamp(requested, 1, lod_step_of(lod_level_count - 1)))
@@ -185,7 +185,7 @@ struct layer_rows {
 
 [[nodiscard]] auto build_layer_rows(
     mesh_source src,
-    const vw::content::chunk_occupancy& occupancy,
+    const vw::content::voxel_occupancy& occupancy,
     const face_axis_mapping& axes,
     spatial::cube::face face,
     int32 layer,
@@ -409,7 +409,7 @@ auto boundary_row(
 
 auto build_layer_rows(
     mesh_source src,
-    const vw::content::chunk_occupancy& occupancy,
+    const vw::content::voxel_occupancy& occupancy,
     const face_axis_mapping& axes,
     spatial::cube::face face,
     int32 layer,
@@ -423,7 +423,7 @@ auto build_layer_rows(
     const bool seam = !inside && src.has_boundary_slice(face);
 
     const auto across =
-        [&](const vw::content::chunk_occupancy& cells,
+        [&](const vw::content::voxel_occupancy& cells,
             const vw::content::face_occupancy& plane,
             int32 v) -> std::pair<uint64, uint64> {
         const uint64 beyond = seam ? boundary_row(plane, face, v, axes.width) : 0;
@@ -524,9 +524,9 @@ auto emit_rect(
 }
 
 auto build_cell_occupancy(
-    const vw::content::chunk_occupancy& fine, int32 step, vw::content::chunk_occupancy& out
+    const vw::content::voxel_occupancy& fine, int32 step, vw::content::voxel_occupancy& out
 ) -> void {
-    const int32 cells = vw::content::chunk_occupancy::side / step;
+    const int32 cells = vw::content::voxel_occupancy::side / step;
 
     out.clear();
 
@@ -560,7 +560,7 @@ auto forget_cell_indices(
     std::vector<uint8>& state_codes,
     std::vector<uint64>& known
 ) -> void {
-    const auto cells        = static_cast<std::size_t>(vw::content::chunk_occupancy::side / step);
+    const auto cells        = static_cast<std::size_t>(vw::content::voxel_occupancy::side / step);
     const std::size_t count = cells * cells * cells;
     out.resize(count);
     made_of.resize(count);
@@ -576,7 +576,7 @@ auto pick_cell_index(
     int32 cy,
     int32 cz
 ) -> std::size_t {
-    const int32 cells = vw::content::chunk_occupancy::side / step;
+    const int32 cells = vw::content::voxel_occupancy::side / step;
     const auto at     = (((static_cast<std::size_t>(cz) * cells) + cy) * cells) + cx;
     uint64& known     = storage.lod_known[at / 64];
     const uint64 bit  = uint64{1} << (at % 64);
@@ -823,7 +823,7 @@ auto greedy_mesh_generator::generate_mesh_data(
     }
 
     if (!storage.occupancy) {
-        storage.occupancy = std::make_unique<vw::content::chunk_occupancy>();
+        storage.occupancy = std::make_unique<vw::content::voxel_occupancy>();
     }
     storage.occupancy_valid = src.voxels.build_occupancy(*storage.occupancy);
 
@@ -831,7 +831,7 @@ auto greedy_mesh_generator::generate_mesh_data(
 
     if (step > 1 && storage.occupancy_valid) {
         if (!storage.lod_cells) {
-            storage.lod_cells = std::make_unique<vw::content::chunk_occupancy>();
+            storage.lod_cells = std::make_unique<vw::content::voxel_occupancy>();
         }
 
         detail::build_cell_occupancy(*storage.occupancy, step, *storage.lod_cells);
@@ -858,7 +858,7 @@ auto greedy_mesh_generator::generate_mesh_data(
     if (step == 1 && storage.occupancy_valid) {
         static const material_set leaf_set = default_material_table().swaying();
         if (!storage.leaves) {
-            storage.leaves = std::make_unique<vw::content::chunk_occupancy>();
+            storage.leaves = std::make_unique<vw::content::voxel_occupancy>();
         }
         const bool sways_inside = src.voxels.build_rows_of(*storage.leaves, leaf_set);
         const bool sways_beyond =

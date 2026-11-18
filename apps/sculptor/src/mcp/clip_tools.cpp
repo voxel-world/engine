@@ -387,7 +387,7 @@ template <typename T>
 
     std::size_t key_count = 0;
     for (const vw::content::animation_track& track : clip.get_tracks()) {
-        key_count += vw::content::count_keys(track);
+        key_count += track.keyframe_count();
     }
 
     json::object described{
@@ -589,8 +589,7 @@ template <typename T>
             track = &tracks.emplace_back(target);
         }
 
-        vw::content::put_key(
-            *track,
+        track->put_key(
             vw::content::pose_key{
                 .time        = static_cast<float32>(*time),
                 .position    = position,
@@ -675,13 +674,13 @@ template <typename T>
         );
     }
 
-    const uint32 dropped = vw::content::drop_keys(*track, property, from, to);
+    const uint32 dropped = track->drop_keys(property, from, to);
     if (dropped == 0) {
         return tool_failure(
             std::format("the track '{}' has no keys in that span; nothing was removed", target)
         );
     }
-    if (vw::content::count_keys(*track) == 0) {
+    if (track->keyframe_count() == 0) {
         std::erase_if(tracks, [&target](const vw::content::animation_track& present) {
             return present.get_target_name() == target;
         });
@@ -1142,10 +1141,11 @@ auto append_clip_tools(
 
     tools.push_back(
         tool{
-            .name         = "clip_close",
-            .description  = "Close an open clip. When no clip is left open the editor returns to "
-                            "the prefab and "
-                            "its rest pose.",
+            .name = "clip_close",
+            .description =
+                "Close an open clip. When no clip is left open the editor returns to "
+                "the prefab and "
+                "its rest pose.",
             .input_schema = close_schema,
             .run = when_idle(bindings, [bindings](const json::value& arguments) -> tool_outcome {
                 argument_reader in{arguments};

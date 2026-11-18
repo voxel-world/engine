@@ -11,12 +11,12 @@ using namespace vw::ecs;
 
 namespace {
 
-constexpr int32 side = vw::content::chunk_occupancy::side;
+constexpr int32 side = vw::content::voxel_occupancy::side;
 
 using enum spatial::cube::face;
 
-auto solid_chunk() -> vw::content::chunk_occupancy {
-    vw::content::chunk_occupancy occupancy;
+auto solid_chunk() -> vw::content::voxel_occupancy {
+    vw::content::voxel_occupancy occupancy;
     for (int32 y = 0; y < side; ++y) {
         for (int32 z = 0; z < side; ++z) {
             occupancy.set_row(y, z, ~uint64{0});
@@ -27,14 +27,14 @@ auto solid_chunk() -> vw::content::chunk_occupancy {
 }
 
 auto clear_voxel(
-    vw::content::chunk_occupancy& occupancy, int32 x, int32 y, int32 z
+    vw::content::voxel_occupancy& occupancy, int32 x, int32 y, int32 z
 ) -> void {
     occupancy.rows[(y * side) + z] &= ~(uint64{1} << x);
     occupancy.zrows[(y * side) + x] &= ~(uint64{1} << z);
 }
 
 auto bore(
-    vw::content::chunk_occupancy& occupancy, int32 axis, int32 radius
+    vw::content::voxel_occupancy& occupancy, int32 axis, int32 radius
 ) -> void {
     constexpr int32 mid = side / 2;
 
@@ -96,7 +96,7 @@ TEST_CASE(
 TEST_CASE(
     "empty space is one pocket open on every face", "[world][links]"
 ) {
-    const vw::content::chunk_occupancy empty;
+    const vw::content::voxel_occupancy empty;
     const auto links = vw::content::build_chunk_links(empty);
 
     for (const auto& cell : links.cells) {

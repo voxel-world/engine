@@ -11,7 +11,7 @@ using namespace vw::ecs;
 
 namespace {
 
-constexpr int32 side = vw::content::chunk_occupancy::side;
+constexpr int32 side = vw::content::voxel_occupancy::side;
 
 class column_fixture {
 public:
@@ -45,15 +45,15 @@ public:
     }
 
     [[nodiscard]] auto light() const -> ecs::light_column {
-        std::vector<const vw::content::chunk_occupancy*> bottom_up;
+        std::vector<const vw::content::voxel_occupancy*> bottom_up;
         for (const auto& occ : occupancy_) {
             bottom_up.push_back(&occ);
         }
-        return ecs::light_column{std::span<const vw::content::chunk_occupancy* const>{bottom_up}};
+        return ecs::light_column{std::span<const vw::content::voxel_occupancy* const>{bottom_up}};
     }
 
 private:
-    std::vector<vw::content::chunk_occupancy> occupancy_;
+    std::vector<vw::content::voxel_occupancy> occupancy_;
 };
 
 }  // namespace
@@ -286,7 +286,7 @@ public:
     [[nodiscard]] auto light(
         bool drop_diagonals = false
     ) const -> ecs::light_column {
-        std::vector<std::vector<const vw::content::chunk_occupancy*>> held(9);
+        std::vector<std::vector<const vw::content::voxel_occupancy*>> held(9);
         ecs::light_column::neighbourhood around{};
 
         for (int32 i = 0; i < 9; ++i) {
@@ -304,11 +304,11 @@ public:
     }
 
     [[nodiscard]] auto sealed() const -> ecs::light_column {
-        std::vector<const vw::content::chunk_occupancy*> middle;
+        std::vector<const vw::content::voxel_occupancy*> middle;
         for (int32 y = 0; y < heights_[4]; ++y) {
             middle.push_back(&occupancy_[slot(1, 1, y)]);
         }
-        return ecs::light_column{std::span<const vw::content::chunk_occupancy* const>{middle}};
+        return ecs::light_column{std::span<const vw::content::voxel_occupancy* const>{middle}};
     }
 
     [[nodiscard]] auto reference() const -> std::vector<uint8> {
@@ -391,7 +391,7 @@ private:
 
     int32 chunks_;
     std::array<int32, 9> heights_{};
-    std::vector<vw::content::chunk_occupancy> occupancy_;
+    std::vector<vw::content::voxel_occupancy> occupancy_;
 };
 
 auto middle_mismatches(
@@ -550,8 +550,8 @@ TEST_CASE(
     int32 uniform_chunks    = 0;
     int32 mixed_pages       = 0;
 
-    std::vector<std::vector<vw::content::chunk_occupancy>> held(9);
-    std::vector<std::vector<const vw::content::chunk_occupancy*>> pointers(9);
+    std::vector<std::vector<vw::content::voxel_occupancy>> held(9);
+    std::vector<std::vector<const vw::content::voxel_occupancy*>> pointers(9);
     ecs::light_scratch scratch;
 
     for (int32 cx = 1; cx < grid - 1; ++cx) {

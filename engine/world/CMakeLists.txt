@@ -4,30 +4,12 @@ target_sources(vw_world_content
     PUBLIC
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/content.cppm
-            src/voxel/voxels.cppm
-            src/voxel/catalog.cppm
-            src/voxel/materials.cppm
-            src/model/model.cppm
-            src/model/model_identity.cppm
-            src/model/model_lod.cppm
-            src/model/model_occupancy.cppm
-            src/model/model_links.cppm
-            src/model/model_materials.cppm
-            src/model/model_content.cppm
-            src/model/model_store.cppm
-            src/model/model_volume.cppm
-            src/model/model_edit.cppm
-            src/model/model_access.cppm
-            src/model/light_channel.cppm
-            src/model/light_field.cppm
-            src/model/cover_layer.cppm
-            src/model/chunk_volume.cppm
-            src/animation/anim.cppm
-            src/animation/animation_keyframe.cppm
-            src/animation/animation_channel.cppm
-            src/animation/animation_clip.cppm
-            src/animation/animation_edit.cppm
-            src/animation/animation_fsm.cppm
+            src/grid/chunk_volume.cppm
+            src/grid/cover_layer.cppm
+            src/grid/chunk_links.cppm
+            src/grid/model_lod.cppm
+            src/light/light_channel.cppm
+            src/light/light_field.cppm
             src/content/serial.cppm
             src/content/version.cppm
             src/content/text_format.cppm
@@ -39,19 +21,9 @@ target_sources(vw_world_content
             src/content/voxf_format.cppm
             src/content/asset_storage.cppm
     PRIVATE
-        src/voxel/voxels.cpp
-        src/voxel/catalog.cpp
-        src/voxel/materials.cpp
-        src/model/model.cpp
-        src/model/model_content.cpp
-        src/model/model_store.cpp
-        src/model/model_access.cpp
-        src/model/occupancy_bricks.cpp
-        src/model/model_edit.cpp
-        src/model/cover_layer.cpp
-        src/model/chunk_volume.cpp
-        src/animation/anim.cpp
-        src/animation/animation_edit.cpp
+        src/grid/chunk_volume.cpp
+        src/grid/cover_layer.cpp
+        src/grid/chunk_links.cpp
         src/content/serial.cpp
         src/content/voxm.cpp
         src/content/voxf.cpp
@@ -207,7 +179,6 @@ target_sources(vw_world_runtime
     PUBLIC
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/runtime.cppm
-            src/runtime/app.cppm
             src/runtime/engine.cppm
     PRIVATE
         src/runtime/engine.cpp

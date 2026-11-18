@@ -7,10 +7,6 @@ import vw.world;
 
 export namespace vw::runtime {
 
-struct config {
-    int32 workers = 0;
-};
-
 class engine final {
 public:
     explicit engine(config settings = {});
@@ -22,7 +18,7 @@ public:
     auto operator=(engine&&) -> engine&      = delete;
 
     [[nodiscard]] auto get_jobs() const -> job_system& {
-        return *jobs_;
+        return context_.get_jobs();
     }
     [[nodiscard]] auto get_world() const -> ecs::world& {
         return *world_;
@@ -44,17 +40,16 @@ public:
     }
 
     auto request_stop() noexcept -> void {
-        stopped_.store(true, std::memory_order_relaxed);
+        context_.request_stop();
     }
     [[nodiscard]] auto stop_requested() const noexcept -> bool {
-        return stopped_.load(std::memory_order_relaxed);
+        return context_.stop_requested();
     }
 
 private:
-    std::unique_ptr<job_system> jobs_;
+    context context_;
     voxel_registry voxel_registry_;
     std::unique_ptr<ecs::world> world_;
-    std::atomic_bool stopped_{false};
 };
 
 }  // namespace vw::runtime

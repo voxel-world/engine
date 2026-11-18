@@ -10,7 +10,7 @@ using namespace vw;
 
 namespace {
 
-constexpr int32 side = vw::content::chunk_occupancy::side;
+constexpr int32 side = vw::content::voxel_occupancy::side;
 constexpr auto sky   = vw::content::light_channel::sky;
 constexpr auto block = vw::content::light_channel::block;
 
@@ -63,8 +63,8 @@ private:
     vw::content::model_identity_pool ids_;
     vw::content::page_pool pages_;
     std::vector<std::unique_ptr<vw::content::model>> models_;
-    std::vector<vw::content::chunk_occupancy> occupancy_;
-    std::vector<const vw::content::chunk_occupancy*> occ_;
+    std::vector<vw::content::voxel_occupancy> occupancy_;
+    std::vector<const vw::content::voxel_occupancy*> occ_;
     std::vector<vw::content::content_read_view> emitters_;
 };
 

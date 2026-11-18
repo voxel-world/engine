@@ -3,7 +3,6 @@ export module vw.world:physics.geometry;
 import std;
 
 import vw.core;
-import vw.world.content;
 
 export namespace vw::physics {
 

@@ -3,9 +3,6 @@ export module vw.world.content:content.voxm;
 import std;
 
 import vw.core;
-import :voxel.materials;
-import :voxel.catalog;
-import :model;
 import :content.version;
 
 export namespace vw::content {

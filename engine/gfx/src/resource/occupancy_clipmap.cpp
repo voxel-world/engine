@@ -50,7 +50,7 @@ occupancy_clipmap::occupancy_clipmap(
 )
     : context_{&context}
     , descriptor_pool_{descriptor_pool}
-    , scratch_{std::make_unique<::vw::content::chunk_occupancy>()} {
+    , scratch_{std::make_unique<::vw::content::voxel_occupancy>()} {
     for (int32 level = 0; level < layout::level_count; ++level) {
         levels_[static_cast<std::size_t>(level)].slots.resize(
             static_cast<std::size_t>(layout::slot_count(level))

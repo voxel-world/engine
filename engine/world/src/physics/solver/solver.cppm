@@ -3,7 +3,6 @@ export module vw.world:physics.solver;
 import std;
 
 import vw.core;
-import vw.world.content;
 import :physics.geometry;
 import :physics.voxels;
 import :physics.contact;

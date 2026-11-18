@@ -10,10 +10,10 @@ using namespace vw;
 
 namespace {
 
-constexpr int32 side = vw::content::chunk_occupancy::side;
+constexpr int32 side = vw::content::voxel_occupancy::side;
 
-auto scattered() -> vw::content::chunk_occupancy {
-    vw::content::chunk_occupancy solid;
+auto scattered() -> vw::content::voxel_occupancy {
+    vw::content::voxel_occupancy solid;
 
     std::mt19937 rng{11};
     std::uniform_int_distribution<int32> place{0, side - 1};
@@ -29,7 +29,7 @@ auto scattered() -> vw::content::chunk_occupancy {
 }
 
 auto any_in(
-    const vw::content::chunk_occupancy& solid, vec3i cell, int32 level
+    const vw::content::voxel_occupancy& solid, vec3i cell, int32 level
 ) -> bool {
     const int32 span = 1 << level;
     for (int32 z = 0; z < span; ++z) {
@@ -49,7 +49,7 @@ auto any_in(
 TEST_CASE(
     "every brick bit says whether its cell holds anything solid", "[occupancy]"
 ) {
-    const auto solid = std::make_unique<vw::content::chunk_occupancy>(scattered());
+    const auto solid = std::make_unique<vw::content::voxel_occupancy>(scattered());
 
     for (int32 level = 0; level < gfx::occupancy_clipmap_layout::level_count; ++level) {
         std::vector<uint8> bricks(vw::content::occupancy_brick_count(level));

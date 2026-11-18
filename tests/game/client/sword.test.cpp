@@ -4,6 +4,7 @@
 import std;
 
 import vw.core;
+import vw.core;
 import vw.gfx.window;
 import vw.world.content;
 import vw.world;

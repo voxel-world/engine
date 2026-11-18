@@ -3,10 +3,6 @@ export module vw.world.content:content.vox;
 import std;
 
 import vw.core;
-import :voxel.materials;
-import :voxel.catalog;
-import :model;
-import :animation;
 import :content.ref;
 import :content.version;
 import :content.text;

@@ -11,7 +11,7 @@ using namespace vw::ecs;
 
 namespace {
 
-constexpr int32 chunk_side = vw::content::chunk_occupancy::side;
+constexpr int32 chunk_side = vw::content::voxel_occupancy::side;
 
 class occupancy_world {
 public:
@@ -31,7 +31,7 @@ public:
                 gen.generate(ctx);
 
                 for (auto& [cy, data] : column.get_all_chunk_data()) {
-                    vw::content::chunk_occupancy occupancy;
+                    vw::content::voxel_occupancy occupancy;
                     if (!data.volume->voxels().build_occupancy(occupancy)) {
                         continue;
                     }
@@ -46,7 +46,7 @@ public:
 
     [[nodiscard]] auto occupancy_at(
         vec3i coord
-    ) const -> const vw::content::chunk_occupancy* {
+    ) const -> const vw::content::voxel_occupancy* {
         const auto it = chunks_.find(coord);
         return it == chunks_.end() ? nullptr : &it->second;
     }
@@ -66,7 +66,7 @@ public:
     }
 
 private:
-    std::unordered_map<vec3i, vw::content::chunk_occupancy> chunks_;
+    std::unordered_map<vec3i, vw::content::voxel_occupancy> chunks_;
     vec3i lo_{
         std::numeric_limits<int32>::max(),
         std::numeric_limits<int32>::max(),
@@ -80,7 +80,7 @@ private:
 };
 
 auto sub_links(
-    const vw::content::chunk_occupancy& occupancy, vec3i origin, int32 size
+    const vw::content::voxel_occupancy& occupancy, vec3i origin, int32 size
 ) -> vw::content::cell_links {
     using enum spatial::cube::face;
 

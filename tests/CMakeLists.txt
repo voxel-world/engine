@@ -20,7 +20,6 @@ include(Catch)
 add_executable(core_tests
     core/types.test.cpp
     core/cube.test.cpp
-    core/jobs.test.cpp
     core/color.test.cpp
     core/files.test.cpp
     core/vec2.test.cpp
@@ -52,6 +51,39 @@ vw_use_std_module(core_tests)
 
 catch_discover_tests(core_tests)
 
+add_executable(core_runtime_tests
+    core/runtime/jobs.test.cpp
+    core/runtime/context.test.cpp
+)
+target_link_libraries(core_runtime_tests PRIVATE vw_core Catch2::Catch2WithMain)
+target_compile_features(core_runtime_tests PRIVATE cxx_std_23)
+vw_use_std_module(core_runtime_tests)
+catch_discover_tests(core_runtime_tests)
+
+add_executable(core_data_tests
+    core/model/page_pool.test.cpp
+    core/model/page_format.test.cpp
+    core/model/model_store.test.cpp
+    core/model/model_emitters.test.cpp
+    core/model/model_materials.test.cpp
+    core/model/model_states.test.cpp
+    core/model/occupancy_bricks.test.cpp
+    core/model/model_edit.test.cpp
+    core/model/model_trim.test.cpp
+    core/model/model_reorient.test.cpp
+    core/model/model_clip.test.cpp
+    core/model/model_rewrite.test.cpp
+    core/animation/animation_fsm.test.cpp
+    core/animation/animation_events.test.cpp
+    core/animation/animation_edit.test.cpp
+    core/voxel/voxel_catalog.test.cpp
+    core/model/resource_boundary.test.cpp
+)
+target_link_libraries(core_data_tests PRIVATE vw_core Catch2::Catch2WithMain)
+target_compile_features(core_data_tests PRIVATE cxx_std_23)
+vw_use_std_module(core_data_tests)
+catch_discover_tests(core_data_tests)
+
 add_executable(world_runtime_tests
     world/runtime/engine.test.cpp
 )
@@ -61,26 +93,10 @@ vw_use_std_module(world_runtime_tests)
 catch_discover_tests(world_runtime_tests)
 
 add_executable(content_tests
-    world/content/voxel_catalog.test.cpp
     world/content/light_field.test.cpp
     world/content/file_io.test.cpp
-    world/content/page_pool.test.cpp
-    world/content/page_format.test.cpp
-    world/content/model_store.test.cpp
     world/content/model_access.test.cpp
-    world/content/model_emitters.test.cpp
-    world/content/model_materials.test.cpp
-    world/content/model_states.test.cpp
     world/content/model_fill.test.cpp
-    world/content/occupancy_bricks.test.cpp
-    world/content/model_edit.test.cpp
-    world/content/model_trim.test.cpp
-    world/content/model_reorient.test.cpp
-    world/content/model_clip.test.cpp
-    world/content/model_rewrite.test.cpp
-    world/content/animation_fsm.test.cpp
-    world/content/animation_events.test.cpp
-    world/content/animation_edit.test.cpp
     world/content/voxf_format.test.cpp
     world/content/voxf_problems.test.cpp
     world/content/asset_ref.test.cpp
@@ -106,8 +122,8 @@ vw_use_std_module(content_tests)
 
 catch_discover_tests(content_tests)
 
-add_executable(model_store_bench world/content/model_store_bench.cpp)
-target_link_libraries(model_store_bench PRIVATE vw_core vw_world_content)
+add_executable(model_store_bench core/model/model_store_bench.cpp)
+target_link_libraries(model_store_bench PRIVATE vw_core)
 target_compile_features(model_store_bench PRIVATE cxx_std_23)
 vw_use_std_module(model_store_bench)
 

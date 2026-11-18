@@ -3,7 +3,6 @@ export module vw.world:physics.walker;
 import std;
 
 import vw.core;
-import vw.world.content;
 import :physics.voxels;
 
 // см. docs/architecture/world.md#мировая-сетка

@@ -9,12 +9,10 @@ target_sources(vw_core
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/core.cppm
             src/types.cppm
-            src/concurrency/jobs.cppm
             src/color/color.cppm
             src/color/palette.cppm
             src/time/timing.cppm
             src/time/latency.cppm
-            src/build_info.cppm
             src/fs/files.cppm
             src/math/vector.cppm
             src/math/matrix.cppm
@@ -24,8 +22,28 @@ target_sources(vw_core
             src/spatial/cube.cppm
             src/log/log.cppm
             src/json/json.cppm
+            src/voxel/catalog.cppm
+            src/voxel/materials.cppm
+            src/voxel/voxels.cppm
+            src/model/model.cppm
+            src/model/model_access.cppm
+            src/model/model_content.cppm
+            src/model/model_edit.cppm
+            src/model/model_identity.cppm
+            src/model/model_materials.cppm
+            src/model/model_occupancy.cppm
+            src/model/model_store.cppm
+            src/model/model_volume.cppm
+            src/animation/animation.cppm
+            src/animation/animation_channel.cppm
+            src/animation/animation_clip.cppm
+            src/animation/animation_fsm.cppm
+            src/animation/animation_keyframe.cppm
+            src/animation/animation_track.cppm
+            src/runtime/app.cppm
+            src/runtime/context.cppm
+            src/runtime/jobs.cppm
     PRIVATE
-        src/concurrency/jobs.cpp
         src/time/latency.cpp
         src/fs/files.cpp
         src/math/math.cpp
@@ -33,6 +51,19 @@ target_sources(vw_core
         src/spatial/spatial.cpp
         src/log/log.cpp
         src/json/json.cpp
+        src/voxel/catalog.cpp
+        src/voxel/materials.cpp
+        src/voxel/voxels.cpp
+        src/model/model.cpp
+        src/model/model_access.cpp
+        src/model/model_content.cpp
+        src/model/model_edit.cpp
+        src/model/model_store.cpp
+        src/model/occupancy_bricks.cpp
+        src/animation/animation.cpp
+        src/animation/animation_track.cpp
+        src/runtime/context.cpp
+        src/runtime/jobs.cpp
 )
 
 target_compile_definitions(vw_core PRIVATE

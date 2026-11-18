@@ -122,7 +122,7 @@ auto model_library::load_editable_resource(
     auto result = load(ref);
     if (!result)
         return std::unexpected(result.error());
-    return model_resource{*result};
+    return legacy_model_resource(*result);
 }
 
 auto model_library::load_resource(
@@ -173,7 +173,7 @@ auto model_library::adopt_resource(
     if (mode_ == model_library_mode::editor_legacy) {
         if (volume.managed())
             throw std::logic_error{"editor adoption requires editable legacy content"};
-        adopt(ref, std::move(volume.target_));
+        adopt(ref, volume.legacy_model());
         return;
     }
     if (!volume) {
@@ -193,7 +193,7 @@ auto model_library::find_resource(
     const asset_ref& ref
 ) const -> model_resource {
     if (mode_ == model_library_mode::editor_legacy)
-        return model_resource{find(ref)};
+        return legacy_model_resource(find(ref));
     const auto found = static_loaded_.find(ref);
     return found == static_loaded_.end() ? model_resource{} : found->second;
 }

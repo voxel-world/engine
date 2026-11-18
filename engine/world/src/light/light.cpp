@@ -65,7 +65,7 @@ auto shift_east(
 }  // namespace
 
 light_column::light_column(
-    std::span<const chunk_occupancy* const> chunks_bottom_up
+    std::span<const voxel_occupancy* const> chunks_bottom_up
 )
     : light_column{
           neighbourhood{
@@ -144,7 +144,7 @@ auto light_column::build_solid_(
                 }
 
                 for (std::size_t i = 0; i < column.size(); ++i) {
-                    const chunk_occupancy* occ = column[i];
+                    const voxel_occupancy* occ = column[i];
                     if (occ == nullptr) {
                         continue;
                     }

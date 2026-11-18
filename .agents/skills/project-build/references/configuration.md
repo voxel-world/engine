@@ -30,15 +30,18 @@ cmake -S . -B build/ci-headless -G Ninja -DCMAKE_BUILD_TYPE=Release -DVW_BUILD_G
 
 | Targets | Назначение |
 |---|---|
-| `vw_core`, `vw_world_runtime`, `vw_world_content`, `vw_core_net`, `vw_world`, `vw_game` | Общие headless-библиотеки движка и игровой симуляции. |
+| `vw_core`, `vw_core_net`, `vw_world_content`, `vw_world`, `vw_world_runtime`, `vw_game` | Общие headless-библиотеки движка и игровой симуляции. |
 | `vw_gfx_window`, `vw_gfx`, `vw_game_client` | Клиентская конфигурация: окно и ввод, графика и UI, представление игры. |
 | Приложения | Линкуют используемые библиотеки явно; общего target `vw_engine` нет. |
-| `core_tests`, `world_runtime_tests`, `content_tests`, `net_tests`, `physics_tests`, `ecs_tests`, `world_tests`, `game_tests` | Catch2 test executables. |
+| `core_tests`, `core_runtime_tests`, `core_data_tests`, `world_runtime_tests`, `content_tests`, `net_tests`, `physics_tests`, `ecs_tests`, `world_tests`, `game_tests` | Catch2 test executables. |
 | `window_tests`, `ui_tests`, `gfx_tests`, `game_client_tests` | Клиентские проверки; targets существуют только при `VW_BUILD_GFX=ON`. |
 | `vw_compile_shaders` | Компиляция GLSL через glslc. |
 | `sculptor`, `arena`, `testbed` | Приложения графической конфигурации. |
 | `view_bench`, `physics_bench` | Общие диагностические CPU-стенды; timing снимай в Release. |
 | `particle_bench` | CPU-стенд декоративных частиц; требует графической конфигурации. |
+
+core_data_tests проверяет воксели, модели и анимацию без world;
+core_runtime_tests проверяет контекст и jobs без world.
 
 CTest regex выбирает cases, а не эти targets. Для сложного изменения расширяй
 набор по реальным зависимостям; путь файла сам по себе его не определяет.

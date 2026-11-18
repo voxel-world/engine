@@ -21,14 +21,14 @@ struct light_scratch {
 
 class light_column {
 public:
-    static constexpr int32 side      = chunk_occupancy::side;
+    static constexpr int32 side      = voxel_occupancy::side;
     static constexpr int32 apron     = 15;
     static constexpr int32 span      = side + (2 * apron);
     static constexpr int32 page      = 8;
     static constexpr uint8 max_level = 15;
 
     struct column_slice {
-        std::span<const chunk_occupancy* const> occupancy;
+        std::span<const voxel_occupancy* const> occupancy;
         std::span<const content_read_view> models;
     };
 
@@ -43,7 +43,7 @@ public:
         const neighbourhood& around, const material_levels& emission, light_scratch scratch
     );
 
-    explicit light_column(std::span<const chunk_occupancy* const> chunks_bottom_up);
+    explicit light_column(std::span<const voxel_occupancy* const> chunks_bottom_up);
 
     [[nodiscard]] auto release() && -> light_scratch {
         return std::move(buffers_);

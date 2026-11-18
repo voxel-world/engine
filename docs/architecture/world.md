@@ -2,11 +2,18 @@
 
 ## Модели
 
-Модели, воксельные типы, материалы, анимации и загрузка содержимого входят
-в компонент `vw.world.content`. Он не зависит от ECS, рендера или игры.
-Пространство имён доменных моделей и анимации — `vw::content`.
+Базовые воксели и материалы, модели и их хранение, анимационные данные
+и исполнение принадлежат партициям единого `vw.core`: `:voxel.*`, `:model.*`
+и `:animation.*`.
+Эти компоненты не зависят от мира, ECS, рендера или игры. Пространство имён
+моделей и анимации сохраняется: `vw::content`.
+
+`vw.world.content` загружает и сохраняет эти данные, переэкспортирует `vw.core` и содержит надстройки мировой сетки. Чанк заимствует базовую модель;
+сама модель не знает ни про чанк, ни про его соседей.
 
 - Содержимое модели отделено от сценария использования и от сущности ECS.
+- Маска `voxel_occupancy` описывает занятость объёма до 64³ и относится к базовой модели.
+- Связность пустот `chunk_links`/`chunk_pocket` относится к чанкам и вычисляется в world.
 - `model_store` публикует static assets и dynamic instances с проверяемыми handles.
 - Static неизменяем и может использоваться множеством сущностей.
 - Dynamic имеет единственного move-only владельца; право записи не копируется с ресурсом.
@@ -48,6 +55,8 @@ ECS входит в партиции `vw.world:ecs.*`, пространство 
 ## Мировая сетка
 
 - `world_grid` хранит чанки 64³ в вертикальных колонках XZ с единым размером вокселя.
+- `chunk_volume`, `model_boundary`, `cover_layer` и связи пустот принадлежат world.
+- Политика LOD и мировые световые данные остаются надстройками world над базовой моделью.
 - Known air и неизвестная колонка — разные результаты чтения.
 - Явный чанк имеет сущность-владельца managed dynamic модели; чанк заимствует ресурс.
 - `world_grid_component` задаёт связь графического узла с `chunk_volume` и соседними границами.
@@ -137,7 +146,8 @@ Driven поза восстанавливается без старой кине�
 Lifecycle вызывается до `renderer.track`; после отслеживания изменений он запечатан до `clear_changed`.
 Уничтожение dormant члена уничтожает всю единицу; автоматического архивирования при streaming и записи на диск нет.
 
-Код: `engine/world/src/model/`, `engine/world/src/animation/`, `engine/world/src/voxel/`,
-`engine/world/src/content/`, `engine/world/src/runtime/`, `engine/world/src/ecs/`,
+Код основ: `engine/core/src/model/`, `engine/core/src/animation/`,
+`engine/core/src/voxel/`, `engine/core/src/runtime/`.
+Код мира: `engine/world/src/content/`, `engine/world/src/runtime/`, `engine/world/src/ecs/`,
 `engine/world/src/grid/`, `engine/world/src/residency/`, `engine/world/src/systems/`,
 `engine/world/src/physics/`.
