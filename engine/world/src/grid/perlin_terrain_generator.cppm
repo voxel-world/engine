@@ -95,7 +95,7 @@ public:
     }
 
     [[nodiscard]] auto biome_at(int32 wx, int32 wz) const -> const terrain_biome&;
-    [[nodiscard]] auto surface_voxel_at(int32 wx, int32 wz) const -> std::optional<voxel>;
+    [[nodiscard]] auto surface_color_at(int32 wx, int32 wz) const -> std::optional<color_id>;
 
 private:
     struct column_shape {
@@ -133,8 +133,8 @@ private:
     [[nodiscard]] auto paint_at_(int32 wx, int32 wz, const column_shape& shape, float32 slope) const
         -> column_paint;
 
-    [[nodiscard]] auto rock_voxel_at(int32 wy) const -> voxel;
-    [[nodiscard]] auto voxel_at(int32 wy, int32 surface, const column_paint& paint) const -> matter;
+    [[nodiscard]] auto rock_color_at(int32 wy) const -> color_id;
+    [[nodiscard]] auto color_at(int32 wy, int32 surface, const column_paint& paint) const -> voxel;
 
     struct column_profile {
         static constexpr int32 size   = 64;

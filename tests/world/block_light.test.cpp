@@ -25,13 +25,13 @@ public:
     }
 
     auto set(
-        int32 x, int32 y, int32 z, matter id
+        int32 x, int32 y, int32 z, voxel id
     ) -> void {
         models_[static_cast<std::size_t>(y / side)]->set_voxel(x, y % side, z, id);
     }
 
     auto fill(
-        vec3i from, vec3i to, matter id
+        vec3i from, vec3i to, voxel id
     ) -> void {
         for (int32 y = from.y; y <= to.y; ++y) {
             for (int32 z = from.z; z <= to.z; ++z) {
@@ -56,7 +56,7 @@ public:
         ecs::light_column::neighbourhood around{};
         around[4] = ecs::light_column::column_slice{.occupancy = occ_, .models = emitters_};
 
-        return ecs::light_column{around, material_table{}.emission(), {}};
+        return ecs::light_column{around, material_catalog{}.emission(), {}};
     }
 
 private:
@@ -74,7 +74,7 @@ TEST_CASE(
     "a lamp lights its own voxel and falls one level a step", "[block_light]"
 ) {
     column_fixture fixture{1};
-    fixture.set(32, 32, 32, matter{voxels::amber[8], materials::lamp});
+    fixture.set(32, 32, 32, voxel{color_ids::amber[8], material_ids::lamp});
 
     const ecs::light_column light = fixture.light();
 
@@ -93,7 +93,7 @@ TEST_CASE(
     "lava carries one voxel further than a lamp", "[block_light]"
 ) {
     column_fixture fixture{1};
-    fixture.set(10, 32, 32, matter{voxels::red[8], materials::fire});
+    fixture.set(10, 32, 32, voxel{color_ids::red[8], material_ids::fire});
 
     const ecs::light_column light = fixture.light();
 
@@ -107,8 +107,8 @@ TEST_CASE(
     "a wall stops block light", "[block_light]"
 ) {
     column_fixture fixture{1};
-    fixture.set(32, 32, 32, matter{voxels::amber[8], materials::lamp});
-    fixture.fill(vec3i{34, 0, 0}, vec3i{34, side - 1, side - 1}, voxels::gray[8]);
+    fixture.set(32, 32, 32, voxel{color_ids::amber[8], material_ids::lamp});
+    fixture.fill(vec3i{34, 0, 0}, vec3i{34, side - 1, side - 1}, color_ids::gray[8]);
 
     const ecs::light_column light = fixture.light();
 
@@ -121,7 +121,7 @@ TEST_CASE(
     "a world with no emitters has no block light at all", "[block_light]"
 ) {
     column_fixture fixture{1};
-    fixture.fill(vec3i{0, 0, 0}, vec3i{side - 1, 20, side - 1}, voxels::gray[8]);
+    fixture.fill(vec3i{0, 0, 0}, vec3i{side - 1, 20, side - 1}, color_ids::gray[8]);
 
     const ecs::light_column light = fixture.light();
 
@@ -142,7 +142,7 @@ TEST_CASE(
     "a solid page of lava lights all the way round itself", "[block_light]"
 ) {
     column_fixture fixture{1};
-    fixture.fill(vec3i{8, 8, 8}, vec3i{15, 15, 15}, matter{voxels::red[8], materials::fire});
+    fixture.fill(vec3i{8, 8, 8}, vec3i{15, 15, 15}, voxel{color_ids::red[8], material_ids::fire});
 
     const ecs::light_column light = fixture.light();
 
@@ -163,7 +163,7 @@ TEST_CASE(
     "the two channels do not touch each other", "[block_light]"
 ) {
     column_fixture fixture{1};
-    fixture.set(32, 32, 32, matter{voxels::amber[8], materials::lamp});
+    fixture.set(32, 32, 32, voxel{color_ids::amber[8], material_ids::lamp});
 
     const ecs::light_column light = fixture.light();
 
@@ -178,8 +178,8 @@ TEST_CASE(
     "a baked block field reads back what was flooded", "[block_light]"
 ) {
     column_fixture fixture{1};
-    fixture.set(20, 30, 40, matter{voxels::amber[8], materials::lamp});
-    fixture.set(50, 10, 12, matter{voxels::red[8], materials::fire});
+    fixture.set(20, 30, 40, voxel{color_ids::amber[8], material_ids::lamp});
+    fixture.set(50, 10, 12, voxel{color_ids::red[8], material_ids::fire});
 
     const ecs::light_column light = fixture.light();
 

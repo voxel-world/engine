@@ -162,20 +162,25 @@ constexpr std::string_view rename_schema = R"({
 })";
 
 [[nodiscard]] auto label_of(
-    const voxel_registry& registry, voxel value
+    const voxel_catalog& registry, color_id value
 ) -> json::value {
     if (value.is_empty()) {
         return "air";
     }
-    if (registry.known(value) && !registry.get(value).name.empty()) {
-        return registry.get(value).name;
+    if (registry.colors.known(value) && !registry.colors.get(value).name.empty()) {
+        return registry.colors.get(value).name;
     }
     return value.value;
 }
 
-[[nodiscard]] auto known_materials() -> std::string {
+[[nodiscard]] auto known_materials(
+    const voxel_catalog& catalog
+) -> std::string {
     std::string names;
-    for (const material_type& row : default_material_table().named()) {
+    for (const material_def& row : catalog.materials.all()) {
+        if (!catalog.materials.known(row.id)) {
+            continue;
+        }
         names += names.empty() ? "" : ", ";
         names += row.name;
     }
@@ -183,30 +188,35 @@ constexpr std::string_view rename_schema = R"({
 }
 
 [[nodiscard]] auto material_named(
-    std::string_view path, std::string_view name
-) -> std::expected<material, std::string> {
-    if (const auto found = default_material_table().find(name)) {
+    const voxel_catalog& catalog, std::string_view path, std::string_view name
+) -> std::expected<material_id, std::string> {
+    if (const auto found = catalog.materials.find(name)) {
         return *found;
     }
     return std::unexpected(
         std::format(
-            "{}: there is no material named '{}'; there are: {}", path, name, known_materials()
+            "{}: there is no material named '{}'; there are: {}",
+            path,
+            name,
+            known_materials(catalog)
         )
     );
 }
 
 [[nodiscard]] auto read_material(
-    const json::cursor& at
-) -> std::expected<material, std::string> {
+    const voxel_catalog& catalog, const json::cursor& at
+) -> std::expected<material_id, std::string> {
     const json::value* given = at.get();
     if (given == nullptr || given->is_null()) {
-        return materials::inert;
+        return material_ids::inert;
     }
     if (const std::string* name = given->as_string()) {
-        return material_named(at.path(), *name);
+        return material_named(catalog, at.path(), *name);
     }
     return std::unexpected(
-        std::format("{}: expected a material name; there are: {}", at.path(), known_materials())
+        std::format(
+            "{}: expected a material name; there are: {}", at.path(), known_materials(catalog)
+        )
     );
 }
 
@@ -268,17 +278,17 @@ constexpr std::string_view rename_schema = R"({
 }
 
 [[nodiscard]] auto describe_layers(
-    const voxel_registry& registry,
+    const voxel_catalog& registry,
     const vw::content::content_read_view& model,
     const vw::content::voxel_bounds& region
 ) -> json::value {
-    std::array<std::size_t, voxel_type_capacity> counts{};
+    std::array<std::size_t, color_capacity> counts{};
 
     vec3i at;
     for (at.y = region.min.y; at.y <= region.max.y; ++at.y) {
         for (at.z = region.min.z; at.z <= region.max.z; ++at.z) {
             for (at.x = region.min.x; at.x <= region.max.x; ++at.x) {
-                ++counts[model.get_voxel(at).value];
+                ++counts[model.get_color(at).value];
             }
         }
     }
@@ -293,14 +303,14 @@ constexpr std::string_view rename_schema = R"({
         return counts[left] != counts[right] ? counts[left] > counts[right] : left < right;
     });
 
-    std::array<char, voxel_type_capacity> symbol_of{};
+    std::array<char, color_capacity> symbol_of{};
     symbol_of.fill('?');
     symbol_of[0] = air_symbol;
 
     json::object legend;
     for (std::size_t rank = 0; rank < used.size() && rank < voxel_symbols.size(); ++rank) {
         symbol_of[used[rank]] = voxel_symbols[rank];
-        legend.set(std::string(1, voxel_symbols[rank]), label_of(registry, voxel{used[rank]}));
+        legend.set(std::string(1, voxel_symbols[rank]), label_of(registry, color_id{used[rank]}));
     }
 
     json::array slices;
@@ -309,7 +319,7 @@ constexpr std::string_view rename_schema = R"({
         for (at.z = region.min.z; at.z <= region.max.z; ++at.z) {
             std::string row;
             for (at.x = region.min.x; at.x <= region.max.x; ++at.x) {
-                row.push_back(symbol_of[model.get_voxel(at).value]);
+                row.push_back(symbol_of[model.get_color(at).value]);
             }
             rows.emplace_back(std::move(row));
         }
@@ -322,14 +332,14 @@ constexpr std::string_view rename_schema = R"({
         {"slices", std::move(slices)},
     };
 
-    std::array<bool, material_capacity> made_of_used{};
+    std::array<bool, material_capacity> used_materials{};
     bool any_material = false;
     for (at.y = region.min.y; at.y <= region.max.y; ++at.y) {
         for (at.z = region.min.z; at.z <= region.max.z; ++at.z) {
             for (at.x = region.min.x; at.x <= region.max.x; ++at.x) {
-                const material held      = model.get_material(at);
-                made_of_used[held.value] = true;
-                any_material             = any_material || held != materials::inert;
+                const material_id held     = model.get_material(at);
+                used_materials[held.value] = true;
+                any_material               = any_material || held != material_ids::inert;
             }
         }
     }
@@ -337,7 +347,7 @@ constexpr std::string_view rename_schema = R"({
         return layers;
     }
 
-    const material_table& table = default_material_table();
+    const material_catalog& table = registry.materials;
 
     std::array<char, material_capacity> material_symbol{};
     material_symbol.fill('?');
@@ -345,11 +355,11 @@ constexpr std::string_view rename_schema = R"({
 
     json::object material_legend;
     std::size_t rank = 0;
-    for (std::size_t row = 1; row < made_of_used.size() && rank < voxel_symbols.size(); ++row) {
-        if (!made_of_used[row]) {
+    for (std::size_t row = 1; row < used_materials.size() && rank < voxel_symbols.size(); ++row) {
+        if (!used_materials[row]) {
             continue;
         }
-        const std::string_view name = table.get(material{static_cast<uint8>(row)}).name;
+        const std::string_view name = table.get(material_id{static_cast<uint8>(row)}).name;
         material_symbol[row]        = voxel_symbols[rank];
         material_legend.set(
             std::string(1, voxel_symbols[rank]),
@@ -405,8 +415,8 @@ constexpr std::string_view rename_schema = R"({
 }
 
 [[nodiscard]] auto read_voxel(
-    const voxel_registry& registry, const json::cursor& at
-) -> std::expected<voxel, std::string> {
+    const voxel_catalog& registry, const json::cursor& at
+) -> std::expected<color_id, std::string> {
     const json::value* given = at.get();
     if (given == nullptr) {
         return std::unexpected(
@@ -414,14 +424,14 @@ constexpr std::string_view rename_schema = R"({
         );
     }
     if (given->is_null()) {
-        return voxel{};
+        return color_id{};
     }
 
     if (const std::string* name = given->as_string()) {
         if (*name == "air") {
-            return voxel{};
+            return color_id{};
         }
-        if (const auto found = registry.find(*name)) {
+        if (const auto found = registry.colors.find(*name)) {
             return *found;
         }
         return std::unexpected(
@@ -433,11 +443,11 @@ constexpr std::string_view rename_schema = R"({
 
     if (const auto index = given->as_integer()) {
         if (*index == 0) {
-            return voxel{};
+            return color_id{};
         }
-        if (*index > 0 && *index < static_cast<int64>(voxel_type_capacity) &&
-            registry.known(voxel{static_cast<uint8>(*index)})) {
-            return voxel{static_cast<uint8>(*index)};
+        if (*index > 0 && *index < static_cast<int64>(color_capacity) &&
+            registry.colors.known(color_id{static_cast<uint8>(*index)})) {
+            return color_id{static_cast<uint8>(*index)};
         }
         return std::unexpected(
             std::format(
@@ -468,7 +478,7 @@ constexpr std::string_view rename_schema = R"({
 class edit_collector final {
 public:
     edit_collector(
-        const voxel_registry& registry, vec3i size
+        const voxel_catalog& registry, vec3i size
     )
         : registry_(&registry), size_(size) {}
 
@@ -489,16 +499,16 @@ public:
                 return;
             }
 
-            const auto low     = read_position(box["min"]);
-            const auto high    = read_position(box["max"]);
-            const auto value   = read_voxel(*registry_, box["voxel"]);
-            const auto made_of = read_material(box["material"]);
-            if (!low || !high || !value || !made_of) {
+            const auto low      = read_position(box["min"]);
+            const auto high     = read_position(box["max"]);
+            const auto value    = read_voxel(*registry_, box["voxel"]);
+            const auto material = read_material(*registry_, box["material"]);
+            if (!low || !high || !value || !material) {
                 fail_(
                     !low       ? low.error() :
                         !high  ? high.error() :
                         !value ? value.error() :
-                                 made_of.error()
+                                 material.error()
                 );
                 return;
             }
@@ -526,7 +536,7 @@ public:
                     for (at.z = low->z; at.z <= high->z; ++at.z) {
                         edits_.push_back(
                             vw::content::voxel_edit{
-                                .position = at, .value = matter{*value, *made_of}
+                                .position = at, .value = voxel{*value, *material}
                             }
                         );
                     }
@@ -538,20 +548,20 @@ public:
     auto add_materials(
         const json::cursor& positions,
         const vw::content::voxel_bounds& region,
-        material made_of,
+        material_id material,
         const vw::content::content_read_view& held
     ) -> void {
         const auto mark = [&](vec3i at) -> void {
-            const matter there = held.get_matter(at);
+            const voxel there = held.get_voxel(at);
             if (there.is_empty()) {
                 ++skipped_air_;
                 return;
             }
-            if (there.made_of == made_of || !reserve_(1)) {
+            if (there.material == material || !reserve_(1)) {
                 return;
             }
             edits_.push_back(
-                vw::content::voxel_edit{.position = at, .value = matter{there.color, made_of}}
+                vw::content::voxel_edit{.position = at, .value = voxel{there.color, material}}
             );
         };
 
@@ -631,7 +641,7 @@ public:
             for (at.x = low.x; at.x <= high.x; ++at.x) {
                 for (at.y = low.y; at.y <= high.y; ++at.y) {
                     for (at.z = low.z; at.z <= high.z; ++at.z) {
-                        if (painted.get_voxel(at) != *from) {
+                        if (painted.get_color(at) != *from) {
                             continue;
                         }
                         if (!reserve_(1)) {
@@ -639,7 +649,7 @@ public:
                         }
                         edits_.push_back(
                             vw::content::voxel_edit{
-                                .position = at, .value = matter{*to, painted.get_material(at)}
+                                .position = at, .value = voxel{*to, painted.get_material(at)}
                             }
                         );
                     }
@@ -666,13 +676,13 @@ public:
             }
 
             const auto value     = read_voxel(*registry_, group["voxel"]);
-            const auto made_of   = read_material(group["material"]);
+            const auto material  = read_material(*registry_, group["material"]);
             const auto positions = group["at"].elements();
-            if (!value || !made_of || !positions) {
+            if (!value || !material || !positions) {
                 fail_(
-                    !value       ? value.error() :
-                        !made_of ? made_of.error() :
-                                   json::describe(positions.error())
+                    !value        ? value.error() :
+                        !material ? material.error() :
+                                    json::describe(positions.error())
                 );
                 return;
             }
@@ -692,7 +702,7 @@ public:
                 }
                 edits_.push_back(
                     vw::content::voxel_edit{
-                        .position = *position, .value = matter{*value, *made_of}
+                        .position = *position, .value = voxel{*value, *material}
                     }
                 );
             }
@@ -726,7 +736,7 @@ public:
             return;
         }
 
-        std::array<std::optional<voxel>, 256> voxel_of{};
+        std::array<std::optional<color_id>, 256> voxel_of{};
         for (const auto& [symbol, entry] : *legend) {
             if (symbol.size() != 1 || symbol.front() == air_symbol) {
                 fail_(
@@ -746,7 +756,7 @@ public:
             voxel_of[static_cast<uint8>(symbol.front())] = *value;
         }
 
-        std::array<std::optional<material>, 256> material_of{};
+        std::array<std::optional<material_id>, 256> material_of{};
         std::vector<std::vector<std::string>> material_rows;
         if (layers["material_slices"].get() != nullptr) {
             if (layers["material_legend"].get() != nullptr) {
@@ -766,12 +776,12 @@ public:
                         );
                         return;
                     }
-                    const auto made_of = read_material(entry);
-                    if (!made_of) {
-                        fail_(made_of.error());
+                    const auto material = read_material(*registry_, entry);
+                    if (!material) {
+                        fail_(material.error());
                         return;
                     }
-                    material_of[static_cast<uint8>(symbol.front())] = *made_of;
+                    material_of[static_cast<uint8>(symbol.front())] = *material;
                 }
             }
 
@@ -811,14 +821,14 @@ public:
         }
 
         const auto material_at =
-            [&](std::size_t slice, std::size_t row, std::size_t column) -> material {
+            [&](std::size_t slice, std::size_t row, std::size_t column) -> material_id {
             if (slice >= material_rows.size() || row >= material_rows[slice].size() ||
                 column >= material_rows[slice][row].size()) {
-                return materials::inert;
+                return material_ids::inert;
             }
             const char symbol = material_rows[slice][row][column];
             return symbol == air_symbol ?
-                materials::inert :
+                material_ids::inert :
                 *material_of[static_cast<uint8>(symbol)];
         };
 
@@ -848,12 +858,12 @@ public:
                         origin.z + static_cast<int32>(row_index),
                     };
 
-                    std::optional<voxel> value;
+                    std::optional<color_id> value;
                     if (symbol == air_symbol) {
                         if (air_mode == "keep") {
                             continue;
                         }
-                        value = voxel{};
+                        value = color_id{};
                     } else {
                         value = voxel_of[static_cast<uint8>(symbol)];
                     }
@@ -876,7 +886,7 @@ public:
                     edits_.push_back(
                         vw::content::voxel_edit{
                             .position = position,
-                            .value    = matter{*value, material_at(slice_index, row_index, column)},
+                            .value    = voxel{*value, material_at(slice_index, row_index, column)},
                         }
                     );
                 }
@@ -921,7 +931,7 @@ private:
         return true;
     }
 
-    const voxel_registry* registry_;
+    const voxel_catalog* registry_;
     vec3i size_;
     std::vector<vw::content::voxel_edit> edits_;
     std::string error_;
@@ -1010,7 +1020,7 @@ private:
         return tool_success(described);
     }
 
-    described.set("layers", describe_layers(bindings.engine->get_voxel_registry(), model, region));
+    described.set("layers", describe_layers(bindings.engine->get_catalog(), model, region));
     return tool_success(described);
 }
 
@@ -1043,7 +1053,7 @@ private:
         return tool_failure(held.error());
     }
 
-    edit_collector collected{bindings.engine->get_voxel_registry(), held->read().size()};
+    edit_collector collected{bindings.engine->get_catalog(), held->read().size()};
     if (in.has("recolor")) {
         collected.add_recolors(in.at("recolor"), held->read());
     }
@@ -1095,9 +1105,10 @@ private:
         return tool_failure("give either 'at' or a region with min and max, not both");
     }
 
-    const auto made_of = material_named("arguments.material", name);
-    if (!made_of) {
-        return tool_failure(made_of.error());
+    const auto material =
+        material_named(bindings.engine->get_catalog(), "arguments.material", name);
+    if (!material) {
+        return tool_failure(material.error());
     }
 
     const auto held = bindings.volumes->find(node);
@@ -1130,8 +1141,8 @@ private:
         );
     }
 
-    edit_collector collected{bindings.engine->get_voxel_registry(), size};
-    collected.add_materials(in.at("at"), region, *made_of, held->read());
+    edit_collector collected{bindings.engine->get_catalog(), size};
+    collected.add_materials(in.at("at"), region, *material, held->read());
     if (collected.failed()) {
         return tool_failure(collected.error());
     }

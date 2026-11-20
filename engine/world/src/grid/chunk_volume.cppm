@@ -64,11 +64,17 @@ public:
         return voxels_.legacy_model();
     }
 
-    auto set_boundary_slice(spatial::cube::face face, content_read_view neighbor) -> void;
     auto set_boundary_slice(
-        spatial::cube::face face, const model& neighbor
+        spatial::cube::face face,
+        content_read_view neighbor,
+        const material_set& swaying = default_voxel_catalog().materials.swaying()
+    ) -> void;
+    auto set_boundary_slice(
+        spatial::cube::face face,
+        const model& neighbor,
+        const material_set& swaying = default_voxel_catalog().materials.swaying()
     ) -> void {
-        set_boundary_slice(face, neighbor.read_view());
+        set_boundary_slice(face, neighbor.read_view(), swaying);
     }
 
     auto set_boundary_air(spatial::cube::face face) -> void;

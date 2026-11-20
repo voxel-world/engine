@@ -11,7 +11,9 @@ namespace vw::gfx {
 
 namespace {
 
-auto mixed(const vec3f& from, const vec3f& to, float32 t) -> vec3f {
+auto mixed(
+    const vec3f& from, const vec3f& to, float32 t
+) -> vec3f {
     return vec3f{
         std::lerp(from.x, to.x, t),
         std::lerp(from.y, to.y, t),

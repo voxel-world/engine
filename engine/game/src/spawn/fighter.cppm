@@ -45,7 +45,7 @@ struct fighter_recipe final {
         .steadiness     = poise::steady,
         .aims_at_zones  = true,
     };
-    voxel innards = voxels::red[5];
+    color_id innards = color_ids::red[5];
     std::string_view kind;
     loot_rank rank = loot_rank::common;
     float32 mass   = 60.0f;
@@ -68,7 +68,7 @@ inline constexpr fighter_recipe skeleton_recipe{
             .steadiness     = poise::none,
             .aims_at_zones  = false,
         },
-    .innards = voxels::gray[16],
+    .innards = color_ids::gray[16],
     .kind    = "skeleton",
 };
 
@@ -89,12 +89,12 @@ inline constexpr fighter_recipe skeleton_archer_recipe{
             .steadiness     = poise::none,
             .aims_at_zones  = false,
         },
-    .innards = voxels::gray[16],
+    .innards = color_ids::gray[16],
     .kind    = "skeleton",
 };
 
 struct fighter_component final {
-    voxel innards    = voxels::red[5];
+    color_id innards = color_ids::red[5];
     using written_by = fighter_system;
 
     float32 mass = 60.0f;

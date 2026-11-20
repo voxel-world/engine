@@ -37,12 +37,12 @@ public:
         for (int32 y = 0; y <= ground; ++y) {
             for (int32 z = 0; z < side; ++z) {
                 for (int32 x = 0; x < side; ++x) {
-                    model->set_voxel(x, y, z, voxels::brown[4]);
+                    model->set_voxel(x, y, z, color_ids::brown[4]);
                 }
             }
         }
         if (blocked) {
-            model->set_voxel(blocked->x, blocked->y, blocked->z, voxels::gray[8]);
+            model->set_voxel(blocked->x, blocked->y, blocked->z, color_ids::gray[8]);
         }
         static_cast<void>(target.place_chunk(
             {column.x, 0, column.y}, std::make_shared<vw::content::chunk_volume>(model)
@@ -107,7 +107,7 @@ public:
     auto clear_ground(
         vec3i cell
     ) -> void {
-        grid_->set_voxel(cell * units, voxels::air);
+        grid_->set_voxel(cell * units, color_ids::air);
     }
 
     static constexpr float32 floor_y = static_cast<float32>((ground + 1) * units);
@@ -622,7 +622,7 @@ TEST_CASE(
     auto& field = *grid;
     w.system<world_grid_system>().set_grid(std::move(grid));
     auto ground_model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
-    ground_model->fill(voxels::brown[4]);
+    ground_model->fill(color_ids::brown[4]);
     static_cast<void>(
         field.place_chunk({0, 0, 0}, std::make_shared<vw::content::chunk_volume>(ground_model))
     );

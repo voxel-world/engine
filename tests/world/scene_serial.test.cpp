@@ -40,9 +40,9 @@ auto transform_value(
 
 struct scene_fixture final {
     world w;
-    voxel_registry voxel_types;
+    voxel_catalog catalog;
     vw::content::vox_parser_plain parser;
-    vw::content::model_library library{w.resource<vw::content::model_registry>(), voxel_types, "."};
+    vw::content::model_library library{w.resource<vw::content::model_registry>(), catalog, "."};
 
     [[nodiscard]] auto deserializer() -> vox_deserializer {
         return vox_deserializer{w, parser, library};
@@ -316,7 +316,7 @@ TEST_CASE(
     auto& models = w.resource<vw::content::model_registry>();
 
     auto model = models.create_unnamed(vec3i{4, 4, 4});
-    model->fill(voxels::green[4]);
+    model->fill(color_ids::green[4]);
 
     const auto ent =
         w.create()
@@ -327,7 +327,7 @@ TEST_CASE(
 
     w.edit<ecs::model_component>(ent).set_model(model);
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
 
     w.edit<ecs::model_component>(ent).set_pivot(vec3f{2.0F, 0.0F, 0.0F});
     w.step();

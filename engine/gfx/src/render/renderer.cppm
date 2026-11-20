@@ -43,8 +43,8 @@ public:
     renderer(
         vulkan_context& context,
         window& window,
-        const voxel_registry& registry,
-        vw::job_system& jobs,
+        const voxel_catalog& catalog,
+        vw::task_executor& jobs,
         uint32 wanted_msaa_samples = msaa_sample_count,
         present_settings present   = {}
     );
@@ -445,7 +445,7 @@ private:
     std::unique_ptr<light_grid> light_grid_;
     std::unique_ptr<blob_buffer> blob_buffer_;
 
-    const voxel_registry* voxel_registry_;
+    const voxel_catalog* catalog_;
     std::unique_ptr<palette_buffer> palette_buffer_;
     std::unique_ptr<grass_renderer> grass_;
     std::unique_ptr<post_process> post_process_;

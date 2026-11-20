@@ -39,7 +39,7 @@ TEST_CASE(
     "a world owns an immutable collision catalog before installing consumers",
     "[collision][bootstrap]"
 ) {
-    world w{default_voxel_registry(), reordered_catalog()};
+    world w{default_voxel_catalog(), reordered_catalog()};
     uint32 observed_terrain = 0;
     w.add_system<catalog_observer>(tick_stage::intent, observed_terrain);
 
@@ -70,7 +70,7 @@ TEST_CASE(
     "legacy masks cross the catalog boundary by names instead of bit positions",
     "[collision][bootstrap]"
 ) {
-    world w{default_voxel_registry(), reordered_catalog()};
+    world w{default_voxel_catalog(), reordered_catalog()};
     const auto& legacy = w.resource<layer_table>();
     REQUIRE(legacy.bit("terrain") == spatial_layer::terrain);
     REQUIRE(w.collisions().bit("terrain") != legacy.bit("terrain"));
@@ -129,7 +129,7 @@ TEST_CASE(
 ) {
     const auto made = [] {
         const auto source = reordered_catalog();
-        return std::make_unique<world>(default_voxel_registry(), source);
+        return std::make_unique<world>(default_voxel_catalog(), source);
     }();
     REQUIRE(made->collisions().bit("terrain") == 2U);
     REQUIRE(made->collisions().bit("prop") == 1U);

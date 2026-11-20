@@ -62,8 +62,8 @@ auto unpack_slot(
 
 auto unpack_material(
     const gfx::quad& q
-) -> material {
-    return material{static_cast<uint8>(q.data0 >> 24)};
+) -> material_id {
+    return material_id{static_cast<uint8>(q.data0 >> 24)};
 }
 
 auto unpack_state_code(
@@ -137,7 +137,7 @@ auto quads_facing(
 }
 
 auto quad_carries(
-    const gfx::mesh& m, voxel v
+    const gfx::mesh& m, color_id v
 ) -> bool {
     return std::ranges::all_of(m.quads, [v](const gfx::quad& q) {
         return ((q.data1 >> 14) & 0xFFu) == v.value;
@@ -222,7 +222,7 @@ TEST_CASE(
 
     SECTION("single voxel") {
         model_fixture fixture{16};
-        fixture.get()->set_voxel(4, 5, 6, voxels::amber[6]);
+        fixture.get()->set_voxel(4, 5, 6, color_ids::amber[6]);
 
         const auto greedy = fixture.greedy();
         REQUIRE(greedy.quads.size() == 6);
@@ -231,13 +231,13 @@ TEST_CASE(
 
     SECTION("voxel in the corner") {
         model_fixture fixture{16};
-        fixture.get()->set_voxel(0, 0, 0, voxels::gray[10]);
+        fixture.get()->set_voxel(0, 0, 0, color_ids::gray[10]);
         REQUIRE(to_face_cells(fixture.greedy()) == to_face_cells(fixture.simple()));
     }
 
     SECTION("solid block merges into six quads") {
         model_fixture fixture{16};
-        fixture.get()->fill(voxels::green[4]);
+        fixture.get()->fill(color_ids::green[4]);
 
         const auto greedy = fixture.greedy();
         REQUIRE(greedy.quads.size() == 6);
@@ -250,7 +250,7 @@ TEST_CASE(
             for (int32 y = 0; y < fixture.size(); ++y) {
                 for (int32 z = 0; z < fixture.size(); ++z) {
                     if (((x + y + z) % 2) == 0) {
-                        fixture.get()->set_voxel(x, y, z, voxels::blue[8]);
+                        fixture.get()->set_voxel(x, y, z, color_ids::blue[8]);
                     }
                 }
             }
@@ -263,7 +263,7 @@ TEST_CASE(
         for (int32 x = 0; x < fixture.size(); ++x) {
             for (int32 y = 0; y < 4; ++y) {
                 for (int32 z = 0; z < fixture.size(); ++z) {
-                    const voxel id = (x < 8) ? voxels::brown[4] : voxels::gray[4];
+                    const color_id id = (x < 8) ? color_ids::brown[4] : color_ids::gray[4];
                     fixture.get()->set_voxel(x, y, z, id);
                 }
             }
@@ -279,7 +279,7 @@ TEST_CASE(
                 state              = (state * 1664525U) + 1013904223U;
                 const int32 height = 8 + static_cast<int32>((state >> 26) % 24);
                 for (int32 y = 0; y < height; ++y) {
-                    fixture.get()->set_voxel(x, y, z, voxels::brown[6]);
+                    fixture.get()->set_voxel(x, y, z, color_ids::brown[6]);
                 }
             }
         }
@@ -294,7 +294,7 @@ TEST_CASE(
                 for (int32 z = 0; z < fixture.size(); ++z) {
                     state = (state * 1664525U) + 1013904223U;
                     if ((state >> 29) == 0) {
-                        fixture.get()->set_voxel(x, y, z, voxel{static_cast<uint8>(state % 40)});
+                        fixture.get()->set_voxel(x, y, z, color_id{static_cast<uint8>(state % 40)});
                     }
                 }
             }
@@ -304,7 +304,7 @@ TEST_CASE(
 
     SECTION("full-size chunk, solid") {
         model_fixture fixture{64};
-        fixture.get()->fill(voxels::gray[12]);
+        fixture.get()->fill(color_ids::gray[12]);
 
         const auto greedy = fixture.greedy();
         REQUIRE(greedy.quads.size() == 6);
@@ -319,7 +319,7 @@ TEST_CASE(
                 for (int32 z = 0; z < fixture.size(); ++z) {
                     state = (state * 1664525U) + 1013904223U;
                     if ((state >> 28) < 6) {
-                        fixture.get()->set_voxel(x, y, z, voxel{static_cast<uint8>(state % 40)});
+                        fixture.get()->set_voxel(x, y, z, color_id{static_cast<uint8>(state % 40)});
                     }
                 }
             }
@@ -338,8 +338,8 @@ TEST_CASE(
     auto left  = std::make_shared<vw::content::model>(identity_pool, pages, size, size, size);
     auto right = std::make_shared<vw::content::model>(identity_pool, pages, size, size, size);
 
-    left->fill(voxels::gray[8]);
-    right->fill(voxels::gray[8]);
+    left->fill(color_ids::gray[8]);
+    right->fill(color_ids::gray[8]);
 
     vw::content::chunk_volume left_chunk{left};
 
@@ -380,9 +380,9 @@ TEST_CASE(
 
     for (int32 x = 0; x < side; ++x) {
         for (int32 z = 0; z < side; ++z) {
-            fixture.get()->set_voxel(x, floor, z, voxels::gray[10]);
+            fixture.get()->set_voxel(x, floor, z, color_ids::gray[10]);
             for (int32 y = floor + 1; x >= wall && y < floor + 4; ++y) {
-                fixture.get()->set_voxel(x, y, z, voxels::gray[10]);
+                fixture.get()->set_voxel(x, y, z, color_ids::gray[10]);
             }
         }
     }
@@ -415,7 +415,7 @@ TEST_CASE(
             state              = (state * 1664525U) + 1013904223U;
             const int32 height = 4 + static_cast<int32>((state >> 27) % 8);
             for (int32 y = 0; y < height; ++y) {
-                fixture.get()->set_voxel(x, y, z, voxels::green[6]);
+                fixture.get()->set_voxel(x, y, z, color_ids::green[6]);
             }
         }
     }
@@ -426,7 +426,7 @@ TEST_CASE(
     const auto digest = hash_mesh(mesh);
     INFO("mesh digest: " << digest << ", quads: " << mesh.quads.size());
     REQUIRE(mesh.quads.size() == 2632);
-    REQUIRE(quad_carries(mesh, voxels::green[6]));
+    REQUIRE(quad_carries(mesh, color_ids::green[6]));
     REQUIRE(digest == 2061791383763684293ULL);
 }
 
@@ -441,7 +441,7 @@ TEST_CASE(
             state              = (state * 1664525U) + 1013904223U;
             const int32 height = 6 + static_cast<int32>((state >> 26) % 20);
             for (int32 y = 0; y < height; ++y) {
-                fixture.get()->set_voxel(x, y, z, voxels::green[6]);
+                fixture.get()->set_voxel(x, y, z, color_ids::green[6]);
             }
         }
     }
@@ -450,7 +450,7 @@ TEST_CASE(
     const auto digest = hash_mesh(mesh);
     INFO("full-size digest: " << digest << ", quads: " << mesh.quads.size());
     REQUIRE(mesh.quads.size() == 11499);
-    REQUIRE(quad_carries(mesh, voxels::green[6]));
+    REQUIRE(quad_carries(mesh, color_ids::green[6]));
     REQUIRE(digest == 12132135778226986332ULL);
 }
 
@@ -458,7 +458,7 @@ TEST_CASE(
     "a coarse step inflates a lone voxel to a whole cell", "[mesh][lod]"
 ) {
     model_fixture fixture{64};
-    fixture.get()->set_voxel(10, 10, 10, voxels::gray[8]);
+    fixture.get()->set_voxel(10, 10, 10, color_ids::gray[8]);
 
     const auto fine = fixture.greedy();
     REQUIRE(fine.quads.size() == 6);
@@ -492,13 +492,13 @@ TEST_CASE(
     for (int32 x = 10; x < 12; ++x) {
         for (int32 y = 10; y < 12; ++y) {
             for (int32 z = 10; z < 12; ++z) {
-                fixture.get()->set_voxel(x, y, z, voxels::gray[8]);
+                fixture.get()->set_voxel(x, y, z, color_ids::gray[8]);
             }
         }
     }
     for (int32 x = 10; x < 12; ++x) {
         for (int32 z = 10; z < 12; ++z) {
-            fixture.get()->set_voxel(x, 11, z, voxels::green[6]);
+            fixture.get()->set_voxel(x, 11, z, color_ids::green[6]);
         }
     }
 
@@ -525,7 +525,7 @@ TEST_CASE(
         for (int32 z = 0; z < 64; ++z) {
             const int32 height = 8 + ((x + z) % 2);
             for (int32 y = 0; y < height; ++y) {
-                fixture.get()->set_voxel(x, y, z, voxels::green[6]);
+                fixture.get()->set_voxel(x, y, z, color_ids::green[6]);
             }
         }
     }
@@ -553,11 +553,11 @@ TEST_CASE(
     auto left  = std::make_shared<vw::content::model>(identity_pool, pages, size, size, size);
     auto right = std::make_shared<vw::content::model>(identity_pool, pages, size, size, size);
 
-    left->fill(voxels::gray[8]);
+    left->fill(color_ids::gray[8]);
     for (int32 x = 0; x < size; ++x) {
         for (int32 y = 0; y < size; ++y) {
             for (int32 z = 0; z < half; ++z) {
-                right->set_voxel(x, y, z, voxels::gray[8]);
+                right->set_voxel(x, y, z, color_ids::gray[8]);
             }
         }
     }
@@ -603,7 +603,7 @@ TEST_CASE(
         for (int32 x = 0; x < size; ++x) {
             for (int32 z = 0; z < size; ++z) {
                 for (int32 y = 0; y <= surface; ++y) {
-                    built->set_voxel(x, y, z, voxels::gray[8]);
+                    built->set_voxel(x, y, z, color_ids::gray[8]);
                 }
             }
         }
@@ -654,7 +654,7 @@ TEST_CASE(
             state              = (state * 1664525U) + 1013904223U;
             const int32 height = 6 + static_cast<int32>((state >> 26) % 20);
             for (int32 y = 0; y < height; ++y) {
-                fixture.get()->set_voxel(x, y, z, voxels::green[6]);
+                fixture.get()->set_voxel(x, y, z, color_ids::green[6]);
             }
         }
     }
@@ -680,7 +680,7 @@ TEST_CASE(
 ) {
     SECTION("a chunk-sized model takes the step it was asked for") {
         model_fixture fixture{64};
-        fixture.get()->set_voxel(10, 10, 10, voxels::gray[8]);
+        fixture.get()->set_voxel(10, 10, 10, color_ids::gray[8]);
 
         for (const int32 step : {1, 2, 4, 8}) {
             const auto built = fixture.greedy({.lod_step = step});
@@ -694,7 +694,7 @@ TEST_CASE(
 
     SECTION("a model the occupancy cannot describe stays at full detail") {
         model_fixture fixture{32};
-        fixture.get()->set_voxel(10, 10, 10, voxels::gray[8]);
+        fixture.get()->set_voxel(10, 10, 10, color_ids::gray[8]);
 
         const auto built = fixture.greedy({.lod_step = 4});
         REQUIRE(built.lod_step == 1);
@@ -731,11 +731,11 @@ TEST_CASE(
     auto left  = std::make_shared<vw::content::model>(identity_pool, pages, size, size, size);
     auto right = std::make_shared<vw::content::model>(identity_pool, pages, size, size, size);
 
-    left->fill(voxels::gray[8]);
+    left->fill(color_ids::gray[8]);
     for (int32 x = 0; x < size; ++x) {
         for (int32 y = 0; y < size; y += 2) {
             for (int32 z = 0; z < size; ++z) {
-                right->set_voxel(x, y, z, voxels::gray[8]);
+                right->set_voxel(x, y, z, color_ids::gray[8]);
             }
         }
     }
@@ -784,7 +784,7 @@ TEST_CASE(
         for (int32 x = 0; x < size; ++x) {
             for (int32 y = 0; y <= top; ++y) {
                 for (int32 z = 0; z < size; ++z) {
-                    ground->set_voxel(x, y, z, voxels::green[6]);
+                    ground->set_voxel(x, y, z, color_ids::green[6]);
                 }
             }
         }
@@ -881,7 +881,7 @@ TEST_CASE(
             state              = (state * 1664525U) + 1013904223U;
             const int32 height = 6 + static_cast<int32>((state >> 26) % 20);
             for (int32 y = 0; y < height; ++y) {
-                fixture.get()->set_voxel(x, y, z, voxels::green[6]);
+                fixture.get()->set_voxel(x, y, z, color_ids::green[6]);
             }
         }
     }
@@ -920,7 +920,7 @@ TEST_CASE(
                 state              = (state * 1664525U) + 1013904223U;
                 const int32 height = 10 + static_cast<int32>((state >> 26) % 24);
                 for (int32 y = 0; y < height; ++y) {
-                    m->set_voxel(x, y, z, voxels::green[6]);
+                    m->set_voxel(x, y, z, color_ids::green[6]);
                 }
             }
         }
@@ -992,7 +992,7 @@ TEST_CASE(
             state              = (state * 1664525U) + 1013904223U;
             const int32 height = 8 + static_cast<int32>((state >> 26) % 24);
             for (int32 y = 0; y < height; ++y) {
-                fixture.get()->set_voxel(x, y, z, voxels::green[6]);
+                fixture.get()->set_voxel(x, y, z, color_ids::green[6]);
             }
         }
     }
@@ -1043,14 +1043,14 @@ constexpr uint32 leaf_tones = 8;
 
 constexpr auto bark_of(
     uint32 tone
-) -> matter {
-    return matter{voxels::amber[2 + tone], materials::wood};
+) -> voxel {
+    return voxel{color_ids::amber[2 + tone], material_ids::wood};
 }
 
 constexpr auto leaf_of(
     uint32 tone
-) -> matter {
-    return matter{voxels::green[1 + tone], materials::leaves};
+) -> voxel {
+    return voxel{color_ids::green[1 + tone], material_ids::leaves};
 }
 
 auto grow_test_tree(
@@ -1058,7 +1058,7 @@ auto grow_test_tree(
 ) -> void {
     for (int32 x = 0; x < m.width(); ++x) {
         for (int32 z = 0; z < m.depth(); ++z) {
-            m.set_voxel(x, 2, z, voxels::gray[10]);
+            m.set_voxel(x, 2, z, color_ids::gray[10]);
         }
     }
     for (int32 y = 3; y < 12; ++y) {
@@ -1088,16 +1088,16 @@ TEST_CASE(
     "a quad carries the material of its voxel and an empty state code", "[mesh][material]"
 ) {
     model_fixture fixture{64};
-    fixture.get()->set_voxel(3, 3, 3, voxels::gray[10]);
-    fixture.get()->set_voxel(9, 3, 3, matter{voxels::blue[8], materials::glow});
+    fixture.get()->set_voxel(3, 3, 3, color_ids::gray[10]);
+    fixture.get()->set_voxel(9, 3, 3, voxel{color_ids::blue[8], material_ids::glow});
     fixture.get()->set_voxel(15, 3, 3, leaf_of(2));
 
     const auto check = [&fixture](const gfx::mesh& m) -> void {
         REQUIRE(m.quads.size() == 18);
         for (const auto& q : m.quads) {
-            const material want = fixture.get()->get_material(unpack_min(q));
+            const material_id want = fixture.get()->get_material(unpack_min(q));
             REQUIRE(unpack_material(q) == want);
-            REQUIRE(unpack_sways(q) == (want == materials::leaves));
+            REQUIRE(unpack_sways(q) == (want == material_ids::leaves));
             REQUIRE((q.data1 >> 23) == 0);
         }
     };
@@ -1105,9 +1105,9 @@ TEST_CASE(
     check(fixture.simple());
     check(fixture.greedy());
 
-    REQUIRE(fixture.get()->get_material(3, 3, 3) == materials::inert);
-    REQUIRE(fixture.get()->get_material(9, 3, 3) == materials::glow);
-    REQUIRE(fixture.get()->get_material(15, 3, 3) == materials::leaves);
+    REQUIRE(fixture.get()->get_material(3, 3, 3) == material_ids::inert);
+    REQUIRE(fixture.get()->get_material(9, 3, 3) == material_ids::glow);
+    REQUIRE(fixture.get()->get_material(15, 3, 3) == material_ids::leaves);
 }
 
 TEST_CASE(
@@ -1143,7 +1143,7 @@ TEST_CASE(
     const auto check = [](const gfx::mesh& m) -> int32 {
         int32 swaying = 0;
         for (const auto& q : m.quads) {
-            REQUIRE(unpack_sways(q) == (unpack_material(q) == materials::leaves));
+            REQUIRE(unpack_sways(q) == (unpack_material(q) == material_ids::leaves));
             REQUIRE((q.data1 >> 23) == 0);
             if (unpack_sways(q)) {
                 const vec3i lo = unpack_min(q);
@@ -1169,7 +1169,7 @@ TEST_CASE(
     fixture.get()->set_voxel(4, 5, 5, leaf_of(1));
     fixture.get()->set_voxel(6, 5, 5, bark_of(2));
     fixture.get()->set_voxel(7, 5, 5, bark_of(2));
-    fixture.get()->set_voxel(5, 4, 5, voxels::gray[10]);
+    fixture.get()->set_voxel(5, 4, 5, color_ids::gray[10]);
 
     const auto check = [](const gfx::mesh& m) -> void {
         REQUIRE(has_face(m, {5, 5, 5}, 0));
@@ -1221,33 +1221,33 @@ TEST_CASE(
 TEST_CASE(
     "neighbours of one colour merge only when they are of one material", "[mesh][material]"
 ) {
-    const material glowing = materials::glow;
+    const material_id glowing = material_ids::glow;
 
-    const auto top_quads = [](material second) -> std::vector<material> {
+    const auto top_quads = [](material_id second) -> std::vector<material_id> {
         model_fixture fixture{64};
-        fixture.get()->set_voxel(3, 3, 3, voxels::amber[4], material{});
-        fixture.get()->set_voxel(4, 3, 3, voxels::amber[4], second);
+        fixture.get()->set_voxel(3, 3, 3, color_ids::amber[4], material_id{});
+        fixture.get()->set_voxel(4, 3, 3, color_ids::amber[4], second);
 
-        std::vector<material> found;
+        std::vector<material_id> found;
         for (const auto& q : fixture.greedy().quads) {
             if (unpack_normal(q) == 2) {
                 found.push_back(unpack_material(q));
             }
         }
-        std::ranges::sort(found, {}, &material::value);
+        std::ranges::sort(found, {}, &material_id::value);
         return found;
     };
 
-    REQUIRE(top_quads(material{}) == std::vector<material>{material{}});
-    REQUIRE(top_quads(glowing) == std::vector<material>{material{}, glowing});
+    REQUIRE(top_quads(material_id{}) == std::vector<material_id>{material_id{}});
+    REQUIRE(top_quads(glowing) == std::vector<material_id>{material_id{}, glowing});
 }
 
 TEST_CASE(
     "a quad carries the shown code of its voxel's state and zero without one", "[mesh][state]"
 ) {
     model_fixture fixture{64};
-    fixture.get()->set_voxel(3, 3, 3, voxels::gray[10]);
-    fixture.get()->set_voxel(9, 3, 3, voxels::gray[10]);
+    fixture.get()->set_voxel(3, 3, 3, color_ids::gray[10]);
+    fixture.get()->set_voxel(9, 3, 3, color_ids::gray[10]);
     fixture.get()->set_state(9, 3, 3, voxel_state{64 + 21});
 
     const auto check = [](const gfx::mesh& m) -> void {
@@ -1267,8 +1267,8 @@ TEST_CASE(
 ) {
     const auto top_quads = [](voxel_state second) -> std::vector<uint8> {
         model_fixture fixture{64};
-        fixture.get()->set_voxel(3, 3, 3, voxels::amber[4]);
-        fixture.get()->set_voxel(4, 3, 3, voxels::amber[4]);
+        fixture.get()->set_voxel(3, 3, 3, color_ids::amber[4]);
+        fixture.get()->set_voxel(4, 3, 3, color_ids::amber[4]);
         fixture.get()->set_state(4, 3, 3, second);
 
         std::vector<uint8> found;
@@ -1292,7 +1292,7 @@ TEST_CASE(
     model_fixture fixture{64};
     for (int32 x = 0; x < 64; ++x) {
         for (int32 z = 0; z < 64; ++z) {
-            fixture.get()->set_voxel(x, 1, z, voxels::gray[10]);
+            fixture.get()->set_voxel(x, 1, z, color_ids::gray[10]);
             fixture.get()->set_state(x, 1, z, voxel_state{7});
         }
     }
@@ -1302,4 +1302,79 @@ TEST_CASE(
     for (const auto& q : mesh.quads) {
         REQUIRE(unpack_state_code(q) == 7);
     }
+}
+
+TEST_CASE(
+    "meshing uses the supplied material catalog for sway and packed material ids", "[mesh][catalog]"
+) {
+    constexpr auto id = material_id{200};
+    const auto fixed  = std::array{material_def{.id = id, .name = "custom"}};
+    const auto moving = std::array{material_def{.id = id, .name = "custom", .sways = true}};
+    const voxel_catalog fixed_catalog{{}, fixed};
+    const voxel_catalog moving_catalog{{}, moving};
+    model_fixture fixture{8};
+    fixture.get()->fill(voxel{color_id{200}, id});
+
+    for (const auto* catalog : {&fixed_catalog, &moving_catalog}) {
+        auto source      = fixture.source();
+        source.materials = &catalog->materials;
+        gfx::mesh_generation_storage storage;
+        const std::array meshes{
+            gfx::simple_mesh_generator::generate_mesh_data(source),
+            gfx::strip_mesh_generator::generate_mesh_data(storage, source),
+            gfx::greedy_mesh_generator::generate_mesh_data(storage, source),
+        };
+        for (const auto& mesh : meshes) {
+            REQUIRE_FALSE(mesh.quads.empty());
+            for (const auto& quad : mesh.quads) {
+                CHECK(unpack_material(quad) == id);
+                CHECK(unpack_slot(quad) == 200);
+                CHECK(unpack_sways(quad) == catalog->materials.get(id).sways);
+            }
+        }
+    }
+}
+
+TEST_CASE(
+    "GPU material palette values come from the supplied catalog", "[gfx][palette][catalog]"
+) {
+    const auto first_defs =
+        std::array{material_def{.id = material_id{200}, .name = "custom", .glow = 51}};
+    const auto second_defs =
+        std::array{material_def{.id = material_id{200}, .name = "custom", .glow = 204}};
+    const voxel_catalog first{{}, first_defs};
+    const voxel_catalog second{{}, second_defs};
+    const auto first_value  = gfx::palette_material_of(first, material_id{200});
+    const auto second_value = gfx::palette_material_of(second, material_id{200});
+    CHECK(std::abs(first_value.x - 0.2F) < 1e-6F);
+    CHECK(std::abs(second_value.x - 0.8F) < 1e-6F);
+    CHECK(first_value.y == 0.0F);
+    CHECK(first_value.z == 0.0F);
+    CHECK(first_value.w == 0.0F);
+}
+
+TEST_CASE(
+    "chunk seam leaf masks use the supplied material catalog", "[mesh][catalog][boundary]"
+) {
+    const auto fixed = std::array{material_def{.id = material_id{200}, .name = "custom"}};
+    const auto moving =
+        std::array{material_def{.id = material_id{200}, .name = "custom", .sways = true}};
+    const voxel_catalog fixed_catalog{{}, fixed};
+    const voxel_catalog moving_catalog{{}, moving};
+    model_fixture center{64};
+    model_fixture neighbor{64};
+    neighbor.get()->set_voxel(vec3i{0, 1, 1}, voxel{color_ids::green[4], material_id{200}});
+    constexpr auto face = spatial::cube::face::pos_x;
+
+    center.chunk().set_boundary_slice(
+        face, neighbor.get()->read_view(), fixed_catalog.materials.swaying()
+    );
+    REQUIRE(center.chunk().share_boundary());
+    CHECK_FALSE(center.chunk().share_boundary()->leaf_faces[face].test(1, 1));
+    const auto revision = center.chunk().boundary_revision();
+    center.chunk().set_boundary_slice(
+        face, neighbor.get()->read_view(), moving_catalog.materials.swaying()
+    );
+    CHECK(center.chunk().share_boundary()->leaf_faces[face].test(1, 1));
+    CHECK(center.chunk().boundary_revision() > revision);
 }

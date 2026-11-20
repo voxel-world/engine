@@ -357,7 +357,7 @@ auto collision_catalog::load(
 ) -> std::expected<collision_catalog, std::string> {
     const auto text = fs::read_text(file);
     if (!text) {
-        return std::unexpected{fs::describe(text.error())};
+        return std::unexpected{text.error().describe()};
     }
     auto loaded = parse(*text);
     if (!loaded) {

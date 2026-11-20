@@ -100,9 +100,9 @@
 ## Палитра
 
 - **C++:** `palette_buffer` (`resource/palette_buffer.cpp`) — запись
-  `palette_entry` на тип в порядке `voxel_registry::all()`: `color` — цвет через
+  `palette_entry` на тип в порядке `color_catalog::all()`: `color` — цвет через
   `palette_gamma`, `w` не читается. Рядом — запись `material_entry` на строку
-  `material_table::all()`: `look.x` — `glow / 255`, остальное свободно.
+  `material_catalog::all()`: `look.x` — `glow / 255`, остальное свободно.
 - **GLSL:** `PaletteBuffer` (`set = 4`, привязка 0) из `PaletteEntry`
   (`vec4 color`) в `voxel.vert` и `grass.vert` по индексу
   `(data1 >> 14) & 0xFF`, то есть по вокселю; `MaterialBuffer` (привязка 1) из
@@ -112,7 +112,7 @@
 - **Номер материала в кваде** пишет `quad::pack` сдвигом `quad::material_shift`
   (24); биты `31:26` второго слова (`quad::state_shift`) несут код состояния (см.
   «Квад: упаковка»). Номер в кваде мешер берёт из слоя материала модели,
-  таблицу на GPU `palette_buffer` пишет из `default_material_table()` — строки
+  таблицу на GPU `palette_buffer` пишет из `voxel_catalog::materials` — строки
   обоих нумерует один каталог `default_material_catalog`.
 - **Менять вместе:** номер в `all()` обязан совпадать со слотом (сторож —
   `slots are dense and within the quad's ten bits`); раскладку обеих записей —

@@ -10,8 +10,8 @@ namespace {
 
 constexpr int32 side = 64;
 
-constexpr material wood{7};
-constexpr material leaf{9};
+constexpr material_id wood{7};
+constexpr material_id leaf{9};
 
 }  // namespace
 
@@ -22,11 +22,11 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     vw::content::model m{ids, pages, side, side, side};
-    m.set_voxel(3, 4, 5, voxels::gray[8], material{});
+    m.set_voxel(3, 4, 5, color_ids::gray[8], material_id{});
 
-    REQUIRE(m.get_material(3, 4, 5) == material{});
-    REQUIRE(m.get_material(40, 40, 40) == material{});
-    REQUIRE(m.get_page_material(0, 0, 0) == material{});
+    REQUIRE(m.get_material(3, 4, 5) == material_id{});
+    REQUIRE(m.get_material(40, 40, 40) == material_id{});
+    REQUIRE(m.get_page_material(0, 0, 0) == material_id{});
 }
 
 TEST_CASE(
@@ -36,18 +36,18 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     vw::content::model m{ids, pages, side, side, side};
-    m.set_voxel(3, 4, 5, voxels::amber[4], wood);
-    m.set_voxel(4, 4, 5, voxels::amber[4], leaf);
-    m.set_voxel(60, 60, 60, voxels::green[3], leaf);
+    m.set_voxel(3, 4, 5, color_ids::amber[4], wood);
+    m.set_voxel(4, 4, 5, color_ids::amber[4], leaf);
+    m.set_voxel(60, 60, 60, color_ids::green[3], leaf);
 
     REQUIRE(m.get_material(3, 4, 5) == wood);
     REQUIRE(m.get_material(4, 4, 5) == leaf);
-    REQUIRE(m.get_material(5, 4, 5) == material{});
+    REQUIRE(m.get_material(5, 4, 5) == material_id{});
     REQUIRE(m.get_material(60, 60, 60) == leaf);
     REQUIRE_FALSE(m.get_page_material(0, 0, 0).has_value());
 
-    m.set_voxel(4, 4, 5, voxels::air, leaf);
-    REQUIRE(m.get_material(4, 4, 5) == material{});
+    m.set_voxel(4, 4, 5, color_ids::air, leaf);
+    REQUIRE(m.get_material(4, 4, 5) == material_id{});
 }
 
 TEST_CASE(
@@ -61,7 +61,7 @@ TEST_CASE(
     for (int32 z = 8; z < 16; ++z) {
         for (int32 y = 0; y < 8; ++y) {
             for (int32 x = 16; x < 24; ++x) {
-                m.set_voxel(x, y, z, voxels::green[3], leaf);
+                m.set_voxel(x, y, z, color_ids::green[3], leaf);
             }
         }
     }
@@ -71,7 +71,7 @@ TEST_CASE(
     REQUIRE(m.get_page_material(2, 0, 1) == leaf);
     REQUIRE(m.get_material(20, 3, 12) == leaf);
 
-    m.set_voxel(20, 3, 12, voxels::amber[4], wood);
+    m.set_voxel(20, 3, 12, color_ids::amber[4], wood);
     REQUIRE_FALSE(m.get_page_material(2, 0, 1).has_value());
     REQUIRE(m.get_material(20, 3, 12) == wood);
     REQUIRE(m.get_material(21, 3, 12) == leaf);
@@ -84,14 +84,14 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     vw::content::model m{ids, pages, side, side, side};
-    m.set_voxel(3, 4, 5, voxels::amber[4], wood);
+    m.set_voxel(3, 4, 5, color_ids::amber[4], wood);
     REQUIRE_FALSE(m.get_page_material(0, 0, 0).has_value());
 
-    m.set_voxel(3, 4, 5, voxels::air);
+    m.set_voxel(3, 4, 5, color_ids::air);
     static_cast<void>(m.compact_pages());
 
-    REQUIRE(m.get_page_material(0, 0, 0) == material{});
-    REQUIRE(m.get_page_material(7, 7, 7) == material{});
+    REQUIRE(m.get_page_material(0, 0, 0) == material_id{});
+    REQUIRE(m.get_page_material(7, 7, 7) == material_id{});
 }
 
 TEST_CASE(
@@ -101,8 +101,8 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     vw::content::model source{ids, pages, side, side, side};
-    source.set_voxel(3, 4, 5, voxels::amber[4], wood);
-    source.set_voxel(33, 4, 5, voxels::green[3], leaf);
+    source.set_voxel(3, 4, 5, color_ids::amber[4], wood);
+    source.set_voxel(33, 4, 5, color_ids::green[3], leaf);
 
     vw::content::model copy{ids, pages, side, side, side};
     copy.clone_pages_from(source);
@@ -110,7 +110,7 @@ TEST_CASE(
     REQUIRE(copy.get_material(3, 4, 5) == wood);
     REQUIRE(copy.get_material(33, 4, 5) == leaf);
 
-    source.set_voxel(3, 4, 5, voxels::amber[4], leaf);
+    source.set_voxel(3, 4, 5, color_ids::amber[4], leaf);
     REQUIRE(copy.get_material(3, 4, 5) == wood);
 }
 
@@ -121,9 +121,9 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     vw::content::model m{ids, pages, side, side, side};
-    m.set_voxel(3, 4, 5, voxels::amber[4], wood);
-    m.set_voxel(4, 4, 5, voxels::green[3], leaf);
-    m.set_voxel(63, 63, 63, voxels::green[3], leaf);
+    m.set_voxel(3, 4, 5, color_ids::amber[4], wood);
+    m.set_voxel(4, 4, 5, color_ids::green[3], leaf);
+    m.set_voxel(63, 63, 63, color_ids::green[3], leaf);
 
     material_set wanted;
     wanted.set(leaf.value);
@@ -146,9 +146,9 @@ TEST_CASE(
 
 namespace {
 
-constexpr matter trunk{voxels::amber[4], materials::wood};
-constexpr matter crown{voxels::green[3], materials::leaves};
-constexpr matter ember{voxels::red[8], materials::fire};
+constexpr voxel trunk{color_ids::amber[4], material_ids::wood};
+constexpr voxel crown{color_ids::green[3], material_ids::leaves};
+constexpr voxel ember{color_ids::red[8], material_ids::fire};
 
 auto small_tree(
     vw::content::model_registry& registry
@@ -158,7 +158,7 @@ auto small_tree(
     tree->set_voxel(vec3i{2, 2, 2}, trunk);
     tree->set_voxel(vec3i{2, 3, 2}, crown);
     tree->set_voxel(vec3i{3, 3, 2}, crown);
-    tree->set_voxel(vec3i{2, 3, 3}, voxels::gray[8]);
+    tree->set_voxel(vec3i{2, 3, 3}, color_ids::gray[8]);
     return tree;
 }
 
@@ -171,9 +171,9 @@ TEST_CASE(
 
     auto volume = registry.create_unnamed(vec3i{4, 4, 4});
     volume->set_voxel(vec3i{1, 1, 1}, crown);
-    volume->set_voxel(vec3i{1, 1, 1}, voxels::green[3]);
+    volume->set_voxel(vec3i{1, 1, 1}, color_ids::green[3]);
 
-    REQUIRE(volume->get_matter(1, 1, 1) == matter{voxels::green[3], materials::inert});
+    REQUIRE(volume->get_voxel(1, 1, 1) == voxel{color_ids::green[3], material_ids::inert});
 }
 
 TEST_CASE(
@@ -193,12 +193,12 @@ TEST_CASE(
     batch.fill_page(vec3i{0, 1, 1}, ember);
     batch.apply_to(*volume);
 
-    REQUIRE(volume->get_matter(1, 2, 3) == ember);
-    REQUIRE(volume->get_matter(8, 0, 0) == crown);
-    REQUIRE(volume->get_matter(15, 7, 7) == crown);
-    REQUIRE(volume->get_page_material(1, 0, 0) == materials::leaves);
-    REQUIRE(volume->get_matter(4, 4, 4) == trunk);
-    REQUIRE(volume->get_matter(3, 12, 12) == ember);
+    REQUIRE(volume->get_voxel(1, 2, 3) == ember);
+    REQUIRE(volume->get_voxel(8, 0, 0) == crown);
+    REQUIRE(volume->get_voxel(15, 7, 7) == crown);
+    REQUIRE(volume->get_page_material(1, 0, 0) == material_ids::leaves);
+    REQUIRE(volume->get_voxel(4, 4, 4) == trunk);
+    REQUIRE(volume->get_voxel(3, 12, 12) == ember);
 }
 
 TEST_CASE(
@@ -208,12 +208,12 @@ TEST_CASE(
 
     auto volume = registry.create_unnamed(vec3i{16, 8, 8});
     volume->fill(crown);
-    REQUIRE(volume->get_matter(0, 0, 0) == crown);
-    REQUIRE(volume->get_matter(15, 7, 7) == crown);
+    REQUIRE(volume->get_voxel(0, 0, 0) == crown);
+    REQUIRE(volume->get_voxel(15, 7, 7) == crown);
 
-    volume->fill(voxels::air);
-    REQUIRE(volume->get_matter(3, 3, 3) == matter{});
-    REQUIRE(volume->get_page_material(0, 0, 0) == materials::inert);
+    volume->fill(color_ids::air);
+    REQUIRE(volume->get_voxel(3, 3, 3) == voxel{});
+    REQUIRE(volume->get_page_material(0, 0, 0) == material_ids::inert);
 }
 
 TEST_CASE(
@@ -225,22 +225,22 @@ TEST_CASE(
     const auto tight = vw::content::trimmed(*tree, registry);
     REQUIRE(tight != nullptr);
     REQUIRE(tight->size() == vec3i{2, 3, 2});
-    REQUIRE(tight->get_matter(0, 0, 0) == trunk);
-    REQUIRE(tight->get_matter(0, 2, 0) == crown);
-    REQUIRE(tight->get_matter(1, 2, 0) == crown);
-    REQUIRE(tight->get_matter(0, 2, 1) == matter{voxels::gray[8]});
+    REQUIRE(tight->get_voxel(0, 0, 0) == trunk);
+    REQUIRE(tight->get_voxel(0, 2, 0) == crown);
+    REQUIRE(tight->get_voxel(1, 2, 0) == crown);
+    REQUIRE(tight->get_voxel(0, 2, 1) == voxel{color_ids::gray[8]});
 
     const auto mirrored = vw::content::reoriented(
         *tree, vw::content::mirrored_orientation(vw::content::voxel_axis::x), registry
     );
-    REQUIRE(mirrored->get_matter(3, 1, 2) == trunk);
-    REQUIRE(mirrored->get_matter(2, 3, 2) == crown);
-    REQUIRE(mirrored->get_matter(3, 3, 3) == matter{voxels::gray[8]});
+    REQUIRE(mirrored->get_voxel(3, 1, 2) == trunk);
+    REQUIRE(mirrored->get_voxel(2, 3, 2) == crown);
+    REQUIRE(mirrored->get_voxel(3, 3, 3) == voxel{color_ids::gray[8]});
 
     const auto grown = vw::content::resized(*tree, vec3i{1, 0, 2}, vec3i{0, 0, 0}, registry);
     REQUIRE(grown->size() == vec3i{7, 8, 8});
-    REQUIRE(grown->get_matter(3, 1, 4) == trunk);
-    REQUIRE(grown->get_matter(4, 3, 4) == crown);
+    REQUIRE(grown->get_voxel(3, 1, 4) == trunk);
+    REQUIRE(grown->get_voxel(4, 3, 4) == crown);
 }
 
 TEST_CASE(
@@ -252,19 +252,19 @@ TEST_CASE(
     const auto topped = vw::content::erased(
         *tree, vw::content::voxel_bounds{.min = vec3i{0, 3, 0}, .max = vec3i{5, 7, 5}}, registry
     );
-    REQUIRE(topped->get_matter(2, 1, 2) == trunk);
-    REQUIRE(topped->get_matter(2, 2, 2) == trunk);
-    REQUIRE(topped->get_matter(2, 3, 2) == matter{});
+    REQUIRE(topped->get_voxel(2, 1, 2) == trunk);
+    REQUIRE(topped->get_voxel(2, 2, 2) == trunk);
+    REQUIRE(topped->get_voxel(2, 3, 2) == voxel{});
 
     const std::array edits{
         vw::content::voxel_edit{.position = vec3i{0, 0, 0}, .value = ember},
-        vw::content::voxel_edit{.position = vec3i{2, 2, 2}, .value = voxels::air},
+        vw::content::voxel_edit{.position = vec3i{2, 2, 2}, .value = color_ids::air},
     };
     const auto changed = vw::content::edited(*tree, edits, registry);
-    REQUIRE(changed->get_matter(0, 0, 0) == ember);
-    REQUIRE(changed->get_matter(2, 2, 2) == matter{});
-    REQUIRE(changed->get_matter(2, 1, 2) == trunk);
-    REQUIRE(changed->get_matter(3, 3, 2) == crown);
+    REQUIRE(changed->get_voxel(0, 0, 0) == ember);
+    REQUIRE(changed->get_voxel(2, 2, 2) == voxel{});
+    REQUIRE(changed->get_voxel(2, 1, 2) == trunk);
+    REQUIRE(changed->get_voxel(3, 3, 2) == crown);
 }
 
 TEST_CASE(
@@ -277,18 +277,18 @@ TEST_CASE(
     const vw::content::voxel_bounds everything{.min = vec3i{0, 0, 0}, .max = vec3i{5, 7, 5}};
 
     const auto repainted = vw::content::filled(
-        *tree, everything, voxels::blue[5], vw::content::fill_scope::solid_only, registry
+        *tree, everything, color_ids::blue[5], vw::content::fill_scope::solid_only, registry
     );
-    REQUIRE(repainted->get_matter(2, 1, 2) == matter{voxels::blue[5], materials::wood});
-    REQUIRE(repainted->get_matter(3, 3, 2) == matter{voxels::blue[5], materials::leaves});
-    REQUIRE(repainted->get_matter(2, 3, 3) == matter{voxels::blue[5], materials::inert});
-    REQUIRE(repainted->get_matter(0, 0, 0) == matter{});
+    REQUIRE(repainted->get_voxel(2, 1, 2) == voxel{color_ids::blue[5], material_ids::wood});
+    REQUIRE(repainted->get_voxel(3, 3, 2) == voxel{color_ids::blue[5], material_ids::leaves});
+    REQUIRE(repainted->get_voxel(2, 3, 3) == voxel{color_ids::blue[5], material_ids::inert});
+    REQUIRE(repainted->get_voxel(0, 0, 0) == voxel{});
 
     const auto flooded = vw::content::filled(
         *tree, everything, ember, vw::content::fill_scope::every_cell, registry
     );
-    REQUIRE(flooded->get_matter(2, 1, 2) == ember);
-    REQUIRE(flooded->get_matter(0, 0, 0) == ember);
+    REQUIRE(flooded->get_voxel(2, 1, 2) == ember);
+    REQUIRE(flooded->get_voxel(0, 0, 0) == ember);
 }
 
 TEST_CASE(
@@ -303,7 +303,7 @@ TEST_CASE(
     REQUIRE(clip.size == vec3i{2, 3, 2});
     REQUIRE(clip.at(vec3i{0, 0, 0}) == trunk);
     REQUIRE(clip.at(vec3i{1, 2, 0}) == crown);
-    REQUIRE(clip.at(vec3i{1, 0, 0}) == matter{});
+    REQUIRE(clip.at(vec3i{1, 0, 0}) == voxel{});
 
     const auto turned = vw::content::reoriented(
         clip, vw::content::mirrored_orientation(vw::content::voxel_axis::x)
@@ -317,9 +317,23 @@ TEST_CASE(
     const auto result = vw::content::pasted(
         *target, clip, vec3i{1, 0, 1}, vw::content::paste_mode::keep_air, registry
     );
-    REQUIRE(result->get_matter(1, 0, 1) == trunk);
-    REQUIRE(result->get_matter(1, 1, 1) == trunk);
-    REQUIRE(result->get_matter(2, 2, 1) == crown);
-    REQUIRE(result->get_matter(1, 2, 2) == matter{voxels::gray[8]});
-    REQUIRE(result->get_matter(0, 0, 0) == ember);
+    REQUIRE(result->get_voxel(1, 0, 1) == trunk);
+    REQUIRE(result->get_voxel(1, 1, 1) == trunk);
+    REQUIRE(result->get_voxel(2, 2, 1) == crown);
+    REQUIRE(result->get_voxel(1, 2, 2) == voxel{color_ids::gray[8]});
+    REQUIRE(result->get_voxel(0, 0, 0) == ember);
+}
+
+TEST_CASE(
+    "a voxel keeps two independent byte identifiers", "[model][material][layout]"
+) {
+    static_assert(sizeof(color_id) == 1);
+    static_assert(sizeof(material_id) == 1);
+    static_assert(sizeof(voxel) == 2);
+    const voxel cell{color_id{128}, material_id{231}};
+    const auto bytes = std::bit_cast<std::array<uint8, 2>>(cell);
+    CHECK(bytes[0] == 128);
+    CHECK(bytes[1] == 231);
+    CHECK_FALSE(cell.is_empty());
+    CHECK(voxel{color_id{}, material_id{231}}.is_empty());
 }

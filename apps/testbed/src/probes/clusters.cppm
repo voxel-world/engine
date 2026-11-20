@@ -19,8 +19,9 @@ public:
     }
 
     [[nodiscard]] auto readback_level() const -> gfx::cluster_readback_level {
-        return verify_every_ > 0 ? gfx::cluster_readback_level::full
-                                 : gfx::cluster_readback_level::counts;
+        return verify_every_ > 0 ?
+            gfx::cluster_readback_level::full :
+            gfx::cluster_readback_level::counts;
     }
 
     auto collect(gfx::renderer& renderer, bool measuring) -> void;
@@ -53,8 +54,8 @@ private:
 
     auto report_list_(gfx::report& out, gfx::cull_list kind, std::string_view what) const -> void;
 
-    bool stats_           = false;
-    uint32 verify_every_  = 0;
+    bool stats_          = false;
+    uint32 verify_every_ = 0;
 
     std::array<tally, gfx::cull_list_count> tally_{};
     std::array<std::unique_ptr<gfx::cluster_lights>, gfx::cull_list_count> reference_;

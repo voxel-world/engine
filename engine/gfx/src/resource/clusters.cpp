@@ -25,7 +25,9 @@ auto projected_span(
     };
 }
 
-auto tile_of(float32 pixel, float32 tile_size, int32 last) -> uint32 {
+auto tile_of(
+    float32 pixel, float32 tile_size, int32 last
+) -> uint32 {
     const auto index = static_cast<int32>(std::floor(pixel / tile_size));
     return static_cast<uint32>(std::clamp(index, 0, last));
 }
@@ -86,9 +88,8 @@ auto scatter_slice(
         return {};
     }
 
-    const float32 outside = std::max(
-        {0.0F, slab.near_depth - spine_far, spine_near - slab.far_depth}
-    );
+    const float32 outside =
+        std::max({0.0F, slab.near_depth - spine_far, spine_near - slab.far_depth});
     const float32 radius_squared = (shape.radius * shape.radius) - (outside * outside);
 
     if (radius_squared <= 0.0F) {
@@ -105,10 +106,8 @@ auto scatter_slice(
     float32 t_far  = 1.0F;
 
     if (std::abs(along_depth) > 1.0e-6F) {
-        const float32 first =
-            (slab.near_depth - shape.radius - shape.end_a.depth) / along_depth;
-        const float32 second =
-            (slab.far_depth + shape.radius - shape.end_a.depth) / along_depth;
+        const float32 first  = (slab.near_depth - shape.radius - shape.end_a.depth) / along_depth;
+        const float32 second = (slab.far_depth + shape.radius - shape.end_a.depth) / along_depth;
 
         t_near = std::clamp(std::min(first, second), 0.0F, 1.0F);
         t_far  = std::clamp(std::max(first, second), 0.0F, 1.0F);
@@ -120,11 +119,17 @@ auto scatter_slice(
     const float32 y_far  = shape.end_a.y + (t_far * along_y);
 
     const auto [x_min, x_max] = projected_span(
-        grid, std::min(x_near, x_far) - radius, std::max(x_near, x_far) + radius, depth_min,
+        grid,
+        std::min(x_near, x_far) - radius,
+        std::max(x_near, x_far) + radius,
+        depth_min,
         depth_max
     );
     const auto [y_min, y_max] = projected_span(
-        grid, std::min(y_near, y_far) - radius, std::max(y_near, y_far) + radius, depth_min,
+        grid,
+        std::min(y_near, y_far) - radius,
+        std::max(y_near, y_far) + radius,
+        depth_min,
         depth_max
     );
 
@@ -202,8 +207,8 @@ auto check_clusters(
     uint32 overflow_count,
     std::span<const uint32> indices
 ) -> cluster_check {
-    const cluster_grid& grid  = reference.get_grid();
-    const uint32 cap          = reference.get_cap();
+    const cluster_grid& grid   = reference.get_grid();
+    const uint32 cap           = reference.get_cap();
     const uint32 cluster_count = grid.cluster_count();
 
     cluster_check result{};
@@ -240,9 +245,7 @@ auto check_clusters(
         }
 
         const auto expected_list = reference.lights_of(cluster);
-        const auto actual_list   = indices.subspan(
-            static_cast<std::size_t>(cluster) * cap, expected
-        );
+        const auto actual_list = indices.subspan(static_cast<std::size_t>(cluster) * cap, expected);
 
         mine.assign(expected_list.begin(), expected_list.end());
         theirs.assign(actual_list.begin(), actual_list.end());

@@ -10,8 +10,8 @@ namespace {
 
 constexpr int32 side = 64;
 
-constexpr material amber_lamp{5};
-constexpr material blue_lamp{9};
+constexpr material_id amber_lamp{5};
+constexpr material_id blue_lamp{9};
 
 auto emission_of_lamps() -> material_levels {
     material_levels emission{};
@@ -38,8 +38,8 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     vw::content::model m{ids, pages, side, side, side};
-    m.fill(voxels::gray[8]);
-    m.set_voxel(5, 5, 5, voxels::air);
+    m.fill(color_ids::gray[8]);
+    m.set_voxel(5, 5, 5, color_ids::air);
 
     std::vector<vw::content::emitting_voxel> found;
     m.collect_emitters(emission_of_lamps(), found);
@@ -54,19 +54,19 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     vw::content::model m{ids, pages, side, side, side};
-    m.set_voxel(1, 2, 3, voxels::gray[8]);
-    m.set_voxel(9, 2, 3, voxels::amber[8], amber_lamp);
-    m.set_voxel(63, 63, 63, voxels::blue[8], blue_lamp);
-    m.set_voxel(40, 17, 8, voxels::amber[8], amber_lamp);
-    m.set_voxel(41, 17, 8, voxels::gray[3]);
+    m.set_voxel(1, 2, 3, color_ids::gray[8]);
+    m.set_voxel(9, 2, 3, color_ids::amber[8], amber_lamp);
+    m.set_voxel(63, 63, 63, color_ids::blue[8], blue_lamp);
+    m.set_voxel(40, 17, 8, color_ids::amber[8], amber_lamp);
+    m.set_voxel(41, 17, 8, color_ids::gray[3]);
 
     std::vector<vw::content::emitting_voxel> found;
     m.collect_emitters(emission_of_lamps(), found);
 
     const std::vector<vw::content::emitting_voxel> expected{
-        {.x = 9, .y = 2, .z = 3, .level = 14, .color = voxels::amber[8]},
-        {.x = 40, .y = 17, .z = 8, .level = 14, .color = voxels::amber[8]},
-        {.x = 63, .y = 63, .z = 63, .level = 9, .color = voxels::blue[8]},
+        {.x = 9, .y = 2, .z = 3, .level = 14, .color = color_ids::amber[8]},
+        {.x = 40, .y = 17, .z = 8, .level = 14, .color = color_ids::amber[8]},
+        {.x = 63, .y = 63, .z = 63, .level = 9, .color = color_ids::blue[8]},
     };
     REQUIRE(sorted(found) == sorted(expected));
 }
@@ -81,7 +81,7 @@ TEST_CASE(
     for (int32 z = 8; z < 16; ++z) {
         for (int32 y = 0; y < 8; ++y) {
             for (int32 x = 16; x < 24; ++x) {
-                m.set_voxel(x, y, z, voxels::blue[8], blue_lamp);
+                m.set_voxel(x, y, z, color_ids::blue[8], blue_lamp);
             }
         }
     }
@@ -92,7 +92,7 @@ TEST_CASE(
 
     REQUIRE(found.size() == 512);
     REQUIRE(std::ranges::all_of(found, [](const vw::content::emitting_voxel& at) {
-        return at.level == 9 && at.color == voxels::blue[8] && at.x >= 16 && at.x < 24 &&
+        return at.level == 9 && at.color == color_ids::blue[8] && at.x >= 16 && at.x < 24 &&
             at.y < 8 && at.z >= 8 && at.z < 16;
     }));
 }

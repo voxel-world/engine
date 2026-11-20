@@ -29,7 +29,7 @@ class voxm_deserializer final {
 public:
     enum class error_type : uint8 { file_open_failed, parse_error, unsupported_version };
 
-    voxm_deserializer(model_registry& registry, const voxel_registry& voxel_types);
+    voxm_deserializer(model_registry& registry, const voxel_catalog& catalog);
 
     auto deserialize(const std::filesystem::path& filepath)
         -> std::expected<std::shared_ptr<model>, error_type>;
@@ -48,7 +48,7 @@ private:
     [[nodiscard]] auto ensure_model_() -> bool;
 
     model_registry* registry_;
-    const voxel_registry* voxel_types_;
+    const voxel_catalog* catalog_;
 
     std::shared_ptr<model> model_;
     std::optional<error_type> error_;

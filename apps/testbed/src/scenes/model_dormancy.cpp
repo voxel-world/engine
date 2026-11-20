@@ -50,10 +50,10 @@ auto model_dormancy_scene::spawn_() -> void {
     }
     auto& models      = world.system<ecs::model_system>();
     auto pole_content = models.store().create_builder({12, 32, 12}).value();
-    pole_content.fill(voxels::red[12]).value();
+    pole_content.fill(color_ids::red[12]).value();
     const auto pole  = models.publish_static(std::move(pole_content)).value();
     auto cap_content = models.store().create_builder({8, 8, 8}).value();
-    cap_content.fill(voxels::blue[12]).value();
+    cap_content.fill(color_ids::blue[12]).value();
     const auto cap = models.publish_static(std::move(cap_content)).value();
     vec3f low      = positions.front();
     vec3f high     = low;

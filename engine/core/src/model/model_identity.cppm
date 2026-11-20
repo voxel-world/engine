@@ -4,7 +4,7 @@ import std;
 
 import :types;
 import :color.color;
-import :voxel;
+import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
 
@@ -221,7 +221,7 @@ private:
 
 class page_pool final {
 public:
-    using page_type                    = std::array<voxel, voxel_page_volume>;
+    using page_type                    = std::array<color_id, voxel_page_volume>;
     using dense_store                  = page_store<page_type, 4096, 1280>;
     static constexpr uint32 block_size = dense_store::block_slots;
     static constexpr uint32 max_blocks = dense_store::max_blocks;
@@ -306,7 +306,7 @@ struct emitting_voxel {
     uint8 y     = 0;
     uint8 z     = 0;
     uint8 level = 0;
-    voxel color{};
+    color_id color{};
 
     auto operator==(const emitting_voxel&) const -> bool = default;
 };
@@ -318,8 +318,8 @@ struct page_entry {
     [[nodiscard]] auto mode() const -> page_mode {
         return static_cast<page_mode>(data & 3U);
     }
-    [[nodiscard]] auto fill_voxel() const -> voxel {
-        return voxel{static_cast<uint8>((data >> mode_bits) & 255U)};
+    [[nodiscard]] auto fill_color() const -> color_id {
+        return color_id{static_cast<uint8>((data >> mode_bits) & 255U)};
     }
     [[nodiscard]] auto dense_slot() const -> uint32 {
         return data >> mode_bits;
@@ -328,7 +328,7 @@ struct page_entry {
         return {};
     }
     [[nodiscard]] static auto make_uniform(
-        voxel value
+        color_id value
     ) -> page_entry {
         return value.is_empty() ?
             make_empty() :
@@ -352,18 +352,18 @@ public:
     [[nodiscard]] auto valid() const -> bool {
         return dense_ != nullptr;
     }
-    [[nodiscard]] auto voxel_at(
+    [[nodiscard]] auto color_at(
         int32 x, int32 y, int32 z
-    ) const -> voxel {
+    ) const -> color_id {
         return (*dense_)[static_cast<std::size_t>(voxel_page_local_index(x, y, z))];
     }
-    [[nodiscard]] auto cells() const -> std::span<const voxel, voxel_page_volume> {
+    [[nodiscard]] auto cells() const -> std::span<const color_id, voxel_page_volume> {
         return *dense_;
     }
     [[nodiscard]] auto row_bits(
         int32 y, int32 z
     ) const -> uint32 {
-        static_assert(sizeof(voxel) == 1);
+        static_assert(sizeof(color_id) == 1);
         uint64 row = 0;
         std::memcpy(
             &row, &(*dense_)[static_cast<std::size_t>(voxel_page_local_index(0, y, z))], sizeof(row)

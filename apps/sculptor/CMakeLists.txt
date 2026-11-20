@@ -161,7 +161,7 @@ else()
     target_sources(${PROJECT_NAME} PRIVATE src/mcp/server_disabled.cpp)
 endif()
 
-target_link_libraries(${PROJECT_NAME} PRIVATE vw_world_runtime vw_gfx vw_gfx_window vw_world_content imgui::imgui)
+target_link_libraries(${PROJECT_NAME} PRIVATE vw_world vw_gfx vw_gfx_window vw_world_content imgui::imgui)
 
 target_compile_definitions(${PROJECT_NAME}
     PRIVATE VW_SCULPTOR_ASSET_ROOT="${VW_SCULPTOR_ASSET_ROOT}")

@@ -73,7 +73,7 @@ auto fitting_service::sockets_of(
     }
     const auto text = vw::fs::read_text(app_state::prefab_dir() / std::filesystem::path{*filename});
     if (!text) {
-        log::warn("{}", vw::fs::describe(text.error()));
+        log::warn("{}", text.error().describe());
         return found;
     }
     std::istringstream file{*text};
@@ -110,8 +110,11 @@ auto fitting_service::show(
     }
     const std::filesystem::path filepath =
         app_state::prefab_dir() / std::filesystem::path{*filename};
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(filepath, ec)) {
+    const auto status = fs::status(filepath);
+    if (!status) {
+        return refuse(status.error().describe());
+    }
+    if (status->type() != std::filesystem::file_type::regular) {
         return refuse(
             std::format(
                 "there is no prefab '{}'; assets_list names the prefabs there are", *filename
@@ -362,7 +365,7 @@ auto fitting_service::remember_() const -> void {
         vw::fs::write_mode::replace
     );
     if (!written) {
-        log::warn("{}", vw::fs::describe(written.error()));
+        log::warn("{}", written.error().describe());
     }
 }
 

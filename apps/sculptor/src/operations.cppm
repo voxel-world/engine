@@ -129,7 +129,7 @@ export namespace vw::sculptor {
 struct add_model_component_params {
     std::string name;
     vec3i size{8, 8, 8};
-    std::optional<voxel> fill;
+    std::optional<color_id> fill;
 };
 
 class add_model_component_operation final : public base_operation {
@@ -265,7 +265,7 @@ export namespace vw::sculptor {
 struct add_voxel_params {
     std::string name;
     vec3i position;
-    matter new_voxel;
+    voxel new_voxel;
 };
 
 class add_voxel_operation final : public base_operation {
@@ -668,18 +668,18 @@ private:
     vw::content::model_read_lease previous_;
 };
 
-struct fill_voxels_params {
+struct fill_colors_params {
     std::string name;
     vw::content::voxel_bounds region;
-    matter value;
+    voxel value;
     vw::content::fill_scope scope = vw::content::fill_scope::every_cell;
 };
 
-class fill_voxels_operation final : public base_operation {
+class fill_colors_operation final : public base_operation {
 public:
     using engine_type = gfx::engine;
 
-    fill_voxels_operation(engine_type& eng, app_state& st, const fill_voxels_params& params);
+    fill_colors_operation(engine_type& eng, app_state& st, const fill_colors_params& params);
 
     auto execute() -> void override;
     auto undo() -> void override;
@@ -687,7 +687,7 @@ public:
 private:
     engine_type* engine_;
     app_state* state_;
-    fill_voxels_params params_;
+    fill_colors_params params_;
 
     vw::content::model_read_lease previous_;
 };
@@ -782,7 +782,7 @@ export namespace vw::sculptor {
 struct set_material_params {
     std::string name;
     vec3i position;
-    material made_of;
+    material_id material;
 };
 
 class set_material_operation final : public base_operation {
@@ -798,7 +798,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     set_material_params params_;
-    matter previous_;
+    voxel previous_;
     vw::content::model_read_lease previous_version_;
 };
 
@@ -809,7 +809,7 @@ export namespace vw::sculptor {
 struct paint_voxel_params {
     std::string name;
     vec3i position;
-    voxel new_voxel;
+    color_id new_voxel;
 };
 
 class paint_voxel_operation final : public base_operation {
@@ -825,7 +825,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     paint_voxel_params params_;
-    matter previous_voxel_;
+    voxel previous_voxel_;
     vw::content::model_read_lease previous_version_;
 };
 
@@ -1143,7 +1143,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     remove_voxel_params params_;
-    matter previous_voxel_;
+    voxel previous_voxel_;
     vw::content::model_read_lease previous_version_;
 };
 

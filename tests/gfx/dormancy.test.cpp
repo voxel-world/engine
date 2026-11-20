@@ -8,6 +8,19 @@ import vw.gfx;
 
 using namespace vw;
 
+namespace {
+
+template <typename T>
+concept exposes_task_executor = requires(const T& graphics) { graphics.get_executor(); };
+
+}  // namespace
+
+TEST_CASE(
+    "graphics cannot expose an owned executor to world task groups", "[gfx][composition]"
+) {
+    CHECK_FALSE(exposes_task_executor<gfx::engine>);
+}
+
 TEST_CASE(
     "a pending mesh completion cannot reactivate a dormant world model", "[gfx][mesh][dormancy]"
 ) {
@@ -16,7 +29,7 @@ TEST_CASE(
     const auto owner = world.create().with<ecs::transform_component>().get_entity();
     auto builder     = models.store().create_builder({8, 8, 8});
     REQUIRE(builder);
-    REQUIRE(builder->fill(voxels::red[8]));
+    REQUIRE(builder->fill(color_ids::red[8]));
     auto dynamic = models.store().create_dynamic(std::move(*builder));
     REQUIRE(dynamic);
     const auto reference = dynamic->reference();
@@ -24,14 +37,14 @@ TEST_CASE(
     const auto resource = models.resource(owner);
     const auto identity = resource.identity();
     const auto revision = models.read(owner).revision();
-    voxel_registry voxel_types;
+    voxel_catalog catalog;
     std::promise<void> released;
     std::promise<void> started;
     auto gate  = released.get_future().share();
     auto begun = started.get_future();
-    job_system jobs{1};
-    job_group blocker{jobs};
-    gfx::mesh_pool pool{voxel_types, jobs};
+    task_executor jobs{1};
+    task_group blocker{jobs};
+    gfx::mesh_pool pool{catalog, jobs};
     using release_signal = decltype([](std::promise<void>* signal) { signal->set_value(); });
     std::unique_ptr<std::promise<void>, release_signal> unblock{&released};
     REQUIRE(jobs.submit(blocker, [gate, &started](uint32) {
@@ -60,7 +73,7 @@ TEST_CASE(
     REQUIRE(world.reactivate(owner));
     CHECK(models.reference(owner) == reference);
     CHECK(models.read(owner).revision() == revision);
-    CHECK(models.read(owner).get_voxel(1, 1, 1) == voxels::red[8]);
+    CHECK(models.read(owner).get_color(1, 1, 1) == color_ids::red[8]);
     active_models = 0;
     world.for_each<ecs::model_component>([&](ecs::entity, const ecs::model_component&) {
         ++active_models;

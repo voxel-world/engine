@@ -53,13 +53,14 @@ auto mesh_key_of(
 }  // namespace
 
 showcase_renderer::showcase_renderer(
-    vulkan_context& context, const voxel_registry& registry, vk::Extent2D extent
+    vulkan_context& context, const voxel_catalog& catalog, vk::Extent2D extent
 )
     : context_(&context)
+    , catalog_(&catalog)
     , vertex_shader_(context, "shaders/showcase.vert.spv", shader_type::VERTEX)
     , fragment_shader_(context, "shaders/showcase.frag.spv", shader_type::FRAGMENT)
     , extent_(extent) {
-    fill_tables_(registry);
+    fill_tables_(catalog);
     create_layouts_();
     create_pass_();
     create_pipeline_();
@@ -78,11 +79,11 @@ showcase_renderer::~showcase_renderer() {
 }
 
 auto showcase_renderer::fill_tables_(
-    const voxel_registry& registry
+    const voxel_catalog& catalog
 ) -> void {
     std::vector<vec4f> colors;
-    for (const voxel_type& type : registry.all()) {
-        const color clr = type.clr;
+    for (const color_def& type : catalog.colors.all()) {
+        const color clr = type.value;
         colors.push_back(
             {linear_from_display(clr.r()),
              linear_from_display(clr.g()),
@@ -95,8 +96,8 @@ auto showcase_renderer::fill_tables_(
     }
 
     std::vector<vec4f> looks;
-    for (const material_type& row : default_material_table().all()) {
-        looks.push_back({static_cast<float32>(row.glow) / 255.0f, 0.0f, 0.0f, 0.0f});
+    for (const material_def& row : catalog.materials.all()) {
+        looks.push_back(palette_material_of(catalog, row.id));
     }
     if (looks.empty()) {
         looks.push_back({0.0f, 0.0f, 0.0f, 0.0f});
@@ -474,8 +475,9 @@ auto showcase_renderer::mesh_of_(
         return known->second;
     }
 
-    const mesh made =
-        greedy_mesh_generator::generate_mesh_data(meshing_, mesh_source{.voxels = voxels.read()});
+    const mesh made = greedy_mesh_generator::generate_mesh_data(
+        meshing_, mesh_source{.voxels = voxels.read(), .materials = &catalog_->materials}
+    );
     const stored_mesh placed{
         .first_quad = static_cast<uint32>(stored_quads_.size()),
         .quad_count = static_cast<uint32>(made.quads.size()),

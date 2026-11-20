@@ -16,7 +16,7 @@ struct game_world {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
 

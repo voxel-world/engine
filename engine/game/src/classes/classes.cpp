@@ -386,7 +386,7 @@ auto class_catalog::load(
 ) -> std::expected<class_catalog, std::string> {
     const auto text = vw::fs::read_text(file);
     if (!text) {
-        return std::unexpected{vw::fs::describe(text.error())};
+        return std::unexpected{text.error().describe()};
     }
     return parse(*text);
 }

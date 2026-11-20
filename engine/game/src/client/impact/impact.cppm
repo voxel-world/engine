@@ -15,9 +15,9 @@ export namespace vw::client {
 class presentation_impact_system;
 
 struct presentation_impact_tuning final {
-    voxel warning_color    = voxels::amber[5];
+    color_id warning_color = color_ids::amber[5];
     float32 flash_seconds  = 0.05f;
-    voxel flash_color      = voxels::red[6];
+    color_id flash_color   = color_ids::red[6];
     float32 shake_seconds  = 0.25f;
     float32 shake_distance = 1.0f;
 };
@@ -32,7 +32,7 @@ struct presentation_impact_component final {
     float32 flash_left    = 0.0f;
     float32 flash_seconds = 0.0f;
     float32 shake         = 0.0f;
-    voxel flash_color;
+    color_id flash_color;
     bool flashing = false;
 };
 
@@ -53,7 +53,7 @@ public:
 private:
     struct shown_flash {
         ecs::entity fighter;
-        voxel color;
+        color_id color;
         float32 strength = 0.0f;
     };
 

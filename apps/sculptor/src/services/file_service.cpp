@@ -40,15 +40,60 @@ auto prefab_filename(
     return std::format("{}{}", stem, prefab_extension);
 }
 
+auto ensure_asset_directory(
+    const std::filesystem::path& path
+) -> std::expected<void, fs::file_error> {
+    if (path.empty()) {
+        return {};
+    }
+    const auto parent = path.parent_path();
+    if (parent != path) {
+        if (const auto created = ensure_asset_directory(parent); !created) {
+            return created;
+        }
+    }
+    const auto created = fs::create_directory(path);
+    if (!created) {
+        return std::unexpected{created.error()};
+    }
+    return {};
+}
+
+auto read_asset_tree(
+    const std::filesystem::path& path
+) -> std::expected<std::vector<fs::directory_entry>, fs::file_error> {
+    std::vector<fs::directory_entry> files;
+    std::vector<std::filesystem::path> pending{path};
+    while (!pending.empty()) {
+        auto directory = std::move(pending.back());
+        pending.pop_back();
+        auto entries = fs::read_directory(directory);
+        if (!entries) {
+            return std::unexpected{entries.error()};
+        }
+        for (auto& entry : *entries) {
+            if (entry.type == std::filesystem::file_type::directory) {
+                pending.push_back(entry.path);
+            }
+            files.push_back(std::move(entry));
+        }
+    }
+    return files;
+}
+
 auto list_prefabs() -> std::vector<std::string> {
     namespace fs = std::filesystem;
 
     std::vector<std::string> filenames;
 
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(app_state::prefab_dir(), ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == prefab_extension) {
-            filenames.emplace_back(entry.path().filename().string());
+    const auto entries = vw::fs::read_directory(app_state::prefab_dir());
+    if (!entries) {
+        log::warn(lc_file, "{}", entries.error().describe());
+        return {};
+    }
+    for (const auto& entry : *entries) {
+        if (entry.type == fs::file_type::regular && entry.path.extension() == prefab_extension) {
+            filenames.emplace_back(entry.path.filename().string());
         }
     }
 
@@ -76,9 +121,15 @@ auto file_service::create(
 
     const fs::path filepath = app_state::prefab_dir() / *filename;
 
-    std::error_code ec;
-    if (!overwrite && fs::exists(filepath, ec)) {
-        return std::unexpected(prefab_error::already_exists);
+    if (!overwrite) {
+        const auto exists = vw::fs::exists(filepath);
+        if (!exists) {
+            log::warn(lc_file, "{}", exists.error().describe());
+            return std::unexpected(prefab_error::write_failed);
+        }
+        if (*exists) {
+            return std::unexpected(prefab_error::already_exists);
+        }
     }
 
     const auto written = vw::fs::write_text(
@@ -87,7 +138,7 @@ auto file_service::create(
         vw::fs::write_mode::replace
     );
     if (!written) {
-        log::warn(lc_file, "{}", vw::fs::describe(written.error()));
+        log::warn(lc_file, "{}", written.error().describe());
         return std::unexpected(prefab_error::write_failed);
     }
 
@@ -110,8 +161,12 @@ auto file_service::open(
 
     const fs::path filepath = app_state::prefab_dir() / *filename;
 
-    std::error_code ec;
-    if (!fs::is_regular_file(filepath, ec)) {
+    const auto status = vw::fs::status(filepath);
+    if (!status) {
+        log::warn(lc_file, "{}", status.error().describe());
+        return std::unexpected(prefab_error::read_failed);
+    }
+    if (status->type() != fs::file_type::regular) {
         return std::unexpected(prefab_error::not_found);
     }
 
@@ -195,11 +250,17 @@ auto file_service::rename_model(
     if (is_model_referenced_(*target)) {
         return std::unexpected(rename_model_error::name_in_use);
     }
-    std::error_code error;
-    if (!overwrite && std::filesystem::exists(library_->path_of(*target), error)) {
-        return std::unexpected(rename_model_error::file_exists);
+    if (!overwrite) {
+        const auto exists = fs::exists(library_->path_of(*target));
+        if (!exists) {
+            log::warn(lc_file, "{}", exists.error().describe());
+            return std::unexpected(rename_model_error::write_failed);
+        }
+        if (*exists) {
+            return std::unexpected(rename_model_error::file_exists);
+        }
     }
-    if (error || !library_->save_resource(*target, held->resource)) {
+    if (!library_->save_resource(*target, held->resource)) {
         return std::unexpected(rename_model_error::write_failed);
     }
     std::vector<vw::content::asset_ref> candidates;
@@ -253,9 +314,15 @@ auto file_service::free_model_ref(
         return std::unexpected(rename_model_error::name_in_use);
     }
 
-    std::error_code ec;
-    if (!overwrite && std::filesystem::exists(library_->path_of(*wanted), ec)) {
-        return std::unexpected(rename_model_error::file_exists);
+    if (!overwrite) {
+        const auto exists = fs::exists(library_->path_of(*wanted));
+        if (!exists) {
+            log::warn(lc_file, "{}", exists.error().describe());
+            return std::unexpected(rename_model_error::write_failed);
+        }
+        if (*exists) {
+            return std::unexpected(rename_model_error::file_exists);
+        }
     }
     return *wanted;
 }
@@ -360,20 +427,20 @@ auto file_service::write_(
         }
         before.push_back(std::move(saved));
     }
-    bool references_known = true;
-    std::error_code error;
+    bool references_known    = true;
     const auto prefab_folder = library_->root() / std::string{vw::content::dirs::prefabs};
-    std::filesystem::recursive_directory_iterator files{prefab_folder, error};
-    const std::filesystem::recursive_directory_iterator end;
-    if (error) {
-        references_known = false;
+    const auto files         = read_asset_tree(prefab_folder);
+    if (!files) {
+        log::warn(lc_file, "{}", files.error().describe());
+        return false;
     }
-    while (!error && files != end) {
-        if (files->path().extension() == prefab_extension &&
-            files->path() != library_->path_of(previous_prefab) &&
-            files->path() != library_->path_of(prefab_ref)) {
+    for (const auto& entry : *files) {
+        if (entry.type == std::filesystem::file_type::regular &&
+            entry.path.extension() == prefab_extension &&
+            entry.path != library_->path_of(previous_prefab) &&
+            entry.path != library_->path_of(prefab_ref)) {
             vw::content::vox_parser_plain parser;
-            const auto parsed = parser.parse(files->path());
+            const auto parsed = parser.parse(entry.path);
             if (!parsed) {
                 references_known = false;
             } else {
@@ -393,9 +460,7 @@ auto file_service::write_(
                 }
             }
         }
-        files.increment(error);
     }
-    references_known    = references_known && !error;
     const auto rollback = [&] {
         for (const auto& saved : before) {
             if (world.has<ecs::model_component>(saved.node)) {
@@ -420,12 +485,12 @@ auto file_service::write_(
         }
         auto candidate = desired;
         for (uint32 suffix = 2;; ++suffix) {
-            std::error_code exists_error;
-            const bool exists = std::filesystem::exists(library_->path_of(candidate), exists_error);
-            if (exists_error) {
+            const auto exists = fs::exists(library_->path_of(candidate));
+            if (!exists) {
+                log::warn(lc_file, "{}", exists.error().describe());
                 return vw::content::asset_ref{};
             }
-            if (!reserved.contains(candidate) && !external.contains(candidate) && !exists) {
+            if (!reserved.contains(candidate) && !external.contains(candidate) && !*exists) {
                 reserved.insert(candidate);
                 return candidate;
             }
@@ -538,10 +603,14 @@ auto file_service::write_(
     }
     for (const auto& item : writes) {
         vw::content::voxm_serializer serializer{item.content};
-        const auto path = library_->path_of(item.target);
-        error.clear();
-        std::filesystem::create_directories(path.parent_path(), error);
-        if (error || !serializer.serialize(path)) {
+        const auto path      = library_->path_of(item.target);
+        const auto directory = ensure_asset_directory(path.parent_path());
+        if (!directory) {
+            log::warn(lc_file, "{}", directory.error().describe());
+            rollback();
+            return false;
+        }
+        if (!serializer.serialize(path)) {
             rollback();
             return false;
         }

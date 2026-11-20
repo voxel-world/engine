@@ -9,10 +9,10 @@ import vw.gfx.window;
 namespace vw::gfx {
 
 mesh_pool::mesh_pool(
-    const voxel_registry& registry, vw::job_system& jobs
+    const voxel_catalog& catalog, vw::task_executor& jobs
 )
-    : registry_{&registry}
-    , jobs_{&jobs}
+    : catalog_{&catalog}
+    , executor_{&jobs}
     , generation_jobs_(jobs)
     , storage_(jobs.get_stats().workers) {}
 
@@ -213,7 +213,7 @@ auto mesh_pool::request_mesh(
     pending_slots_.push_back(slot_index);
 
     const auto submitted =
-        jobs_->submit(generation_jobs_, [this, task = std::move(task)](uint32 worker) {
+        executor_->submit(generation_jobs_, [this, task = std::move(task)](uint32 worker) {
             generate_(*task, storage_[worker]);
         });
     if (!submitted) {
@@ -379,7 +379,11 @@ auto mesh_pool::get_gen_stats() const -> mesh_gen_stats {
 auto mesh_pool::generate_(
     mesh_generation_task& task, mesh_generation_storage& storage
 ) -> void {
-    const mesh_source source{.voxels = task.voxels.read(), .boundary = task.boundary.get()};
+    const mesh_source source{
+        .voxels    = task.voxels.read(),
+        .boundary  = task.boundary.get(),
+        .materials = &catalog_->materials
+    };
 
     try {
         const auto started = std::chrono::steady_clock::now();

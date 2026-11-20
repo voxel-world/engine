@@ -4,7 +4,6 @@
 import std;
 
 import vw.core;
-import vw.core;
 import vw.gfx.window;
 import vw.world.content;
 import vw.world;
@@ -38,11 +37,11 @@ constexpr int32 units_per_voxel = 8;
 constexpr float32 tick_seconds  = 1.0F / 60.0F;
 
 struct fencer {
-    job_system jobs;
+    task_executor jobs;
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     ecs::entity player;
@@ -72,7 +71,6 @@ struct fencer {
 
     auto tick() -> void {
         world.step();
-        world.clear_changed();
     }
 
     auto run_for(
@@ -1122,7 +1120,8 @@ TEST_CASE(
     d.f.ticks_until([&] { return d.blade().touch_count == 1; });
     const auto& flash = d.f.world.get<ecs::flash_component>(head);
     REQUIRE(flash.get_strength() == 1.0F);
-    const voxel red = d.f.world.system<client::presentation_impact_system>().tuning().flash_color;
+    const color_id red =
+        d.f.world.system<client::presentation_impact_system>().tuning().flash_color;
     REQUIRE(flash.color == red);
     REQUIRE(flash.packed() > static_cast<float32>(red.value));
     REQUIRE(flash.packed() < static_cast<float32>(red.value) + 1.0F);
@@ -2855,7 +2854,7 @@ TEST_CASE(
 namespace {
 
 auto wall_ahead(
-    duel& d, float32 ahead, voxel with, int32 tall = 8
+    duel& d, float32 ahead, color_id with, int32 tall = 8
 ) -> void {
     const vec3f at   = d.spot_ahead(ahead);
     const vec3f side = vec3f{d.look().z, 0.0F, -d.look().x};
@@ -2895,7 +2894,7 @@ TEST_CASE(
 ) {
     duel d;
     const auto skeleton = armed_undead_ahead(d, 200.0F);
-    wall_ahead(d, 100.0F, voxels::gray[4]);
+    wall_ahead(d, 100.0F, color_ids::gray[4]);
     d.f.world.system<game::brain_system>().grant(skeleton);
     const float32 stood_at = along_look(d, skeleton);
 
@@ -2904,7 +2903,7 @@ TEST_CASE(
     REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::idle);
     REQUIRE(along_look(d, skeleton) == Catch::Approx(stood_at).margin(1.0F));
 
-    wall_ahead(d, 100.0F, voxels::air);
+    wall_ahead(d, 100.0F, color_ids::air);
     d.f.run_for(0.5F);
     REQUIRE(mind_of(d, skeleton).get_target() == d.f.player);
     REQUIRE(mind_of(d, skeleton).sees_target());
@@ -2949,7 +2948,7 @@ TEST_CASE(
     REQUIRE(mind_of(d, skeleton).sees_target());
     const float32 seen_from = along_look(d, skeleton);
 
-    wall_ahead(d, 100.0F, voxels::gray[4]);
+    wall_ahead(d, 100.0F, color_ids::gray[4]);
     d.f.run_for(0.5F);
     REQUIRE_FALSE(mind_of(d, skeleton).sees_target());
     REQUIRE(mind_of(d, skeleton).get_target() == d.f.player);
@@ -2981,7 +2980,7 @@ struct stair_site {
     }
 
     auto raise(
-        int32 z0, int32 z1, int32 height, voxel with = voxels::gray[8]
+        int32 z0, int32 z1, int32 height, color_id with = color_ids::gray[8]
     ) const -> void {
         static_cast<void>(grid->fill_voxels(
             {feet.x - 3, feet.y, feet.z + z0}, {feet.x + 3, feet.y + height - 1, feet.z + z1}, with
@@ -3010,7 +3009,7 @@ TEST_CASE(
     const game::walker_shape walker;
     const vec3f from = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
     const vec3f to   = d.spot_ahead(200.0F);
-    wall_ahead(d, 100.0F, voxels::gray[4]);
+    wall_ahead(d, 100.0F, color_ids::gray[4]);
 
     game::path_search whole;
     std::vector<vec3f> at_once;
@@ -3047,7 +3046,7 @@ TEST_CASE(
 
     REQUIRE(search.walks_straight(*grid, walker, from, to));
 
-    wall_ahead(d, 100.0F, voxels::gray[4]);
+    wall_ahead(d, 100.0F, color_ids::gray[4]);
     REQUIRE_FALSE(search.walks_straight(*grid, walker, from, to));
 
     std::vector<vec3f> path;
@@ -3061,7 +3060,7 @@ TEST_CASE(
             1.5F * units_per_voxel + 8.0F
         );
         REQUIRE(
-            grid->get_voxel(
+            grid->get_color(
                     vec3i{
                         static_cast<int32>(std::floor(at.x)),
                         static_cast<int32>(std::floor(at.y + 1.0F)),
@@ -3096,7 +3095,7 @@ TEST_CASE(
     REQUIRE(path.back().y == Catch::Approx(top.y));
     REQUIRE_FALSE(search.walks_straight(*site.grid, walker, ground, site.point(0, 0, -30)));
 
-    site.raise(-18, -16, 3, voxels::air);
+    site.raise(-18, -16, 3, color_ids::air);
     REQUIRE(search.find(*site.grid, walker, ground, top, path) == game::path_outcome::partial);
     REQUIRE(path.back().y == Catch::Approx(ground.y));
 }
@@ -3133,7 +3132,7 @@ TEST_CASE(
     duel d;
     d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
     const auto skeleton = armed_undead_ahead(d, 200.0F);
-    wall_ahead(d, 100.0F, voxels::gray[4]);
+    wall_ahead(d, 100.0F, color_ids::gray[4]);
     d.f.world.system<game::brain_system>().grant(skeleton);
     d.f.run_for(0.5F);
     REQUIRE_FALSE(mind_of(d, skeleton).get_target().is_valid());
@@ -3163,7 +3162,7 @@ TEST_CASE(
     d.f.run_for(0.4F);
     REQUIRE(mind_of(d, skeleton).sees_target());
 
-    wall_ahead(d, 100.0F, voxels::gray[4]);
+    wall_ahead(d, 100.0F, color_ids::gray[4]);
     d.f.run_for(0.4F);
     REQUIRE(mind_of(d, skeleton).get_state() == game::brain_state::searching);
 
@@ -3179,7 +3178,7 @@ TEST_CASE(
     const auto* grid = d.f.world.system<ecs::world_grid_system>().grid();
     const vec3f from = d.f.world.get<ecs::transform_component>(d.f.player).get_position();
     const vec3f to   = d.spot_ahead(200.0F);
-    wall_ahead(d, 100.0F, voxels::gray[4], 3);
+    wall_ahead(d, 100.0F, color_ids::gray[4], 3);
 
     game::path_search search;
     std::vector<vec3f> round;
@@ -4010,7 +4009,7 @@ TEST_CASE(
     duel d{false};
     d.f.world.system<game::combat_system>().resize(d.f.player, 10000);
     const auto bowman = archer_ahead(d, 300.0F);
-    wall_ahead(d, 280.0F, voxels::gray[4], 2);
+    wall_ahead(d, 280.0F, color_ids::gray[4], 2);
     d.f.world.system<game::brain_system>().grant(
         bowman, {.behavior = game::brain_behavior::ranged}
     );
@@ -4230,7 +4229,7 @@ TEST_CASE(
                 static_cast<void>(site.grid->fill_voxels(
                     {site.feet.x - 1, site.feet.y, site.feet.z - 1},
                     {site.feet.x + 1, site.feet.y + 5, site.feet.z + 1},
-                    voxels::gray[8]
+                    color_ids::gray[8]
                 ));
                 d.f.world.edit<ecs::transform_component>(d.f.player)
                     .set_position(site.point(0, 6, 0) + vec3f{0.0F, 2.0F, 0.0F});
@@ -4271,7 +4270,6 @@ TEST_CASE(
                         std::chrono::steady_clock::now() - before
                     )
                         .count();
-                d.f.world.clear_changed();
                 whole += took;
                 worst = std::max(worst, took);
                 physics += d.f.world.system<ecs::physics_system>().get_stats().step_ms;

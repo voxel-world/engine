@@ -26,7 +26,9 @@ public:
         return wanted_;
     }
 
-    auto set_wanted(bool wanted) -> void {
+    auto set_wanted(
+        bool wanted
+    ) -> void {
         wanted_ = wanted;
     }
 
@@ -35,8 +37,12 @@ public:
     }
 
     auto collect(
-        const gfx::renderer& renderer, ecs::world& world, const gfx::camera& camera,
-        const ecs::perlin_terrain_generator& terrain, uint32 view_distance, bool measuring
+        const gfx::renderer& renderer,
+        ecs::world& world,
+        const gfx::camera& camera,
+        const ecs::perlin_terrain_generator& terrain,
+        uint32 view_distance,
+        bool measuring
     ) -> void;
 
     auto collect_report(gfx::report& out) const -> void;
@@ -46,15 +52,20 @@ private:
         uint64 sum  = 0;
         uint64 peak = 0;
 
-        auto add(uint64 value) -> void {
+        auto add(
+            uint64 value
+        ) -> void {
             sum += value;
             peak = std::max(peak, value);
         }
     };
 
     [[nodiscard]] auto look_(
-        const gfx::renderer& renderer, const ecs::world_grid& grid, const gfx::camera& camera,
-        const ecs::perlin_terrain_generator& terrain, uint32 view_distance
+        const gfx::renderer& renderer,
+        const ecs::world_grid& grid,
+        const gfx::camera& camera,
+        const ecs::perlin_terrain_generator& terrain,
+        uint32 view_distance
     ) -> streaming_holes;
 
     bool wanted_ = false;

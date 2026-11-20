@@ -9,8 +9,7 @@ namespace vw::gfx {
 namespace {
 constexpr log::log_category lc_{"frame_probe"};
 
-constexpr auto counted_statistics =
-    vk::QueryPipelineStatisticFlagBits::eVertexShaderInvocations |
+constexpr auto counted_statistics = vk::QueryPipelineStatisticFlagBits::eVertexShaderInvocations |
     vk::QueryPipelineStatisticFlagBits::eClippingPrimitives |
     vk::QueryPipelineStatisticFlagBits::eFragmentShaderInvocations;
 
@@ -28,7 +27,8 @@ frame_probe::frame_probe(
     frames_.resize(frame_count);
     for (frame_state& frame : frames_) {
         frame.counts = std::make_unique<storage_buffer>(
-            *context_, vk::DeviceSize{most_buffers} * counts_bytes,
+            *context_,
+            vk::DeviceSize{most_buffers} * counts_bytes,
             vk::BufferUsageFlagBits::eTransferDst
         );
     }
@@ -70,10 +70,10 @@ auto frame_probe::reset(
 ) -> void {
     frame_state& frame = frames_[frame_index];
 
-    recording_frame_       = frame_index;
-    frame.queried          = false;
-    frame.hidden_queried   = false;
-    frame.hidden_reset     = false;
+    recording_frame_     = frame_index;
+    frame.queried        = false;
+    frame.hidden_queried = false;
+    frame.hidden_reset   = false;
 
     if (watching_hidden_) {
         cmd.resetQueryPool(hidden_pool_, frame_index, 1);
@@ -92,7 +92,8 @@ auto frame_probe::reset(
 }
 
 auto frame_probe::copy_cull_counts(
-    vk::CommandBuffer cmd, std::span<const std::unique_ptr<combined_buffer>> buffers,
+    vk::CommandBuffer cmd,
+    std::span<const std::unique_ptr<combined_buffer>> buffers,
     uint32 frame_index
 ) -> void {
     frame_state& frame = frames_[frame_index];
@@ -115,7 +116,8 @@ auto frame_probe::copy_cull_counts(
         }
 
         cmd.copyBuffer(
-            buffer->get_count_buffer(), frame.counts->get_buffer(),
+            buffer->get_count_buffer(),
+            frame.counts->get_buffer(),
             vk::BufferCopy{
                 .srcOffset = 0,
                 .dstOffset = vk::DeviceSize{frame.buffers_copied} * counts_bytes,
@@ -153,9 +155,11 @@ auto frame_probe::begin_hidden(
     }
 
     cmd.beginQuery(
-        hidden_pool_, recording_frame_,
-        context_->counts_samples_exactly() ? vk::QueryControlFlagBits::ePrecise
-                                           : vk::QueryControlFlags{}
+        hidden_pool_,
+        recording_frame_,
+        context_->counts_samples_exactly() ?
+            vk::QueryControlFlagBits::ePrecise :
+            vk::QueryControlFlags{}
     );
     frame.hidden_queried = true;
 }
@@ -182,7 +186,8 @@ auto frame_probe::resolve(
         stats_.cull_counted     = true;
         stats_.commands_offered = frame.commands_offered;
         for (uint32 buffer = 0; buffer < frame.buffers_copied; ++buffer) {
-            const uint32* regions = &drawn[std::size_t{buffer} * combined_buffer::cull_region_count];
+            const uint32* regions =
+                &drawn[std::size_t{buffer} * combined_buffer::cull_region_count];
             for (uint32 ring = 0; ring < combined_buffer::cull_ring_count; ++ring) {
                 stats_.commands_drawn += regions[ring];
                 stats_.draws_filled += regions[ring] != 0 ? 1U : 0U;
@@ -195,7 +200,11 @@ auto frame_probe::resolve(
         std::array<uint64, 2> shown{};
 
         const vk::Result hidden_result = context_->get_device().getQueryPoolResults(
-            hidden_pool_, frame_index, 1, shown.size() * sizeof(uint64), shown.data(),
+            hidden_pool_,
+            frame_index,
+            1,
+            shown.size() * sizeof(uint64),
+            shown.data(),
             shown.size() * sizeof(uint64),
             vk::QueryResultFlagBits::e64 | vk::QueryResultFlagBits::eWithAvailability
         );

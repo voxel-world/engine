@@ -249,20 +249,18 @@ auto collect_asset_refs(
 
     std::vector<vw::content::asset_ref> refs;
 
-    std::error_code ec;
-    if (!fs::exists(dir, ec)) {
-        return refs;
+    const auto entries = read_asset_tree(dir);
+    if (!entries) {
+        log::warn("{}", entries.error().describe());
+        return {};
     }
-
-    for (const auto& entry : fs::recursive_directory_iterator(dir, ec)) {
-        if (!entry.is_regular_file() || entry.path().extension() != extension) {
+    for (const auto& entry : *entries) {
+        if (entry.type != fs::file_type::regular || entry.path.extension() != extension) {
             continue;
         }
 
-        const auto relative = fs::relative(entry.path(), fs::path{app_state::asset_root_name}, ec);
-        refs.emplace_back(
-            ec ? entry.path().filename().generic_string() : relative.generic_string()
-        );
+        const auto relative = entry.path.lexically_relative(fs::path{app_state::asset_root_name});
+        refs.emplace_back(relative.generic_string());
     }
 
     return refs;

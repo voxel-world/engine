@@ -628,7 +628,7 @@ auto node_service::plan_volume_(
             std::make_unique<add_model_component_operation>(
                 *engine_,
                 *state_,
-                add_model_component_params{.name = name, .size = size, .fill = voxel{}}
+                add_model_component_params{.name = name, .size = size, .fill = color_id{}}
             )
         );
         return {};
@@ -929,8 +929,11 @@ auto node_service::plan_variant_(
             );
         }
 
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(library_->path_of(candidate), ec)) {
+        const auto status = fs::status(library_->path_of(candidate));
+        if (!status) {
+            return refuse(status.error().describe());
+        }
+        if (status->type() != std::filesystem::file_type::regular) {
             return refuse(
                 std::format("variant.candidates[{}]: there is no file '{}'", index, candidate.str())
             );

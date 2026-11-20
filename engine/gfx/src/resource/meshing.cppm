@@ -41,8 +41,8 @@ struct quad {
         vec3i min_pos,
         vec3i max_pos,
         spatial::cube::face face,
-        voxel v,
-        material made_of,
+        color_id v,
+        material_id material,
         uint8 state_code,
         bool sways
     ) -> quad;
@@ -103,11 +103,12 @@ struct mesh_options {
 struct mesh_source {
     vw::content::content_read_view voxels;
     const vw::content::model_boundary* boundary = nullptr;
+    const material_catalog* materials           = &default_voxel_catalog().materials;
 
     int32 lod_step                                = 1;
     const vw::content::voxel_occupancy* lod_cells = nullptr;
-    const voxel* lod_indices                      = nullptr;
-    const material* lod_materials                 = nullptr;
+    const color_id* lod_indices                   = nullptr;
+    const material_id* lod_materials              = nullptr;
     const uint8* lod_state_codes                  = nullptr;
 
     const vw::content::voxel_occupancy* leaves = nullptr;
@@ -167,16 +168,16 @@ struct mesh_source {
 
     [[nodiscard]] auto cell_index(
         int32 x, int32 y, int32 z
-    ) const -> voxel {
+    ) const -> color_id {
         if (lod_step == 1) {
-            return voxels.get_voxel(x, y, z);
+            return voxels.get_color(x, y, z);
         }
         return lod_indices[cell_offset(x, y, z)];
     }
 
     [[nodiscard]] auto cell_material(
         int32 x, int32 y, int32 z
-    ) const -> material {
+    ) const -> material_id {
         if (lod_step == 1) {
             return voxels.get_material(x, y, z);
         }
@@ -206,7 +207,7 @@ private:
         int32 y,
         int32 z,
         spatial::cube::face face,
-        voxel voxel_id,
+        color_id voxel_id,
         mesh_options opts
     ) -> void;
 
@@ -217,8 +218,8 @@ private:
 };
 
 struct face_mask_cell {
-    voxel index;
-    material made_of;
+    color_id index;
+    material_id material;
     uint8 state_code = 0;
 
     [[nodiscard]]
@@ -240,8 +241,8 @@ struct mesh_generation_storage {
 
     std::unique_ptr<vw::content::voxel_occupancy> lod_cells;
     std::unique_ptr<vw::content::voxel_occupancy> leaves;
-    std::vector<voxel> lod_indices;
-    std::vector<material> lod_materials;
+    std::vector<color_id> lod_indices;
+    std::vector<material_id> lod_materials;
     std::vector<uint8> lod_state_codes;
     std::vector<uint64> lod_known;
     vw::content::model_boundary lod_boundary;

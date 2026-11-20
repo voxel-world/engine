@@ -13,7 +13,9 @@ struct shape final {
     int32 count  = 0;
 };
 
-auto shape_of(std::string_view model) -> shape {
+auto shape_of(
+    std::string_view model
+) -> shape {
     std::ifstream file{std::string{VW_ASSET_DIR} + "/models/" + std::string{model}};
     REQUIRE(file.good());
     shape made;
@@ -99,7 +101,10 @@ constexpr std::array<piece, 52> pieces{{
 
 }  // namespace
 
-TEST_CASE("a piece of armour stands on the voxel grid of its part, and a boot never sinks below the sole", "[asset][armor]") {
+TEST_CASE(
+    "a piece of armour stands on the voxel grid of its part, and a boot never sinks below the sole",
+    "[asset][armor]"
+) {
     const auto off_grid = [](float32 value) { return value - std::floor(value); };
     for (const piece& one : pieces) {
         INFO(one.armor);

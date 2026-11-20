@@ -43,15 +43,15 @@ private:
 };
 
 auto shade_of(
-    matter look, int32 step
-) -> matter {
-    for (const auto& group : voxels::groups) {
+    voxel look, int32 step
+) -> voxel {
+    for (const auto& group : color_ids::groups) {
         const int32 first = group.first.value;
         const int32 last  = first + group.count - 1;
         if (look.color.value >= first && look.color.value <= last) {
-            return matter{
-                voxel{static_cast<uint8>(std::clamp(look.color.value + step, first, last))},
-                look.made_of
+            return voxel{
+                color_id{static_cast<uint8>(std::clamp(look.color.value + step, first, last))},
+                look.material
             };
         }
     }
@@ -59,8 +59,8 @@ auto shade_of(
 }
 
 struct draft_cell {
-    uint8 color   = 0;
-    uint8 made_of = 0;
+    uint8 color    = 0;
+    uint8 material = 0;
 };
 
 auto cell_noise(
@@ -119,23 +119,23 @@ public:
     auto operator=(draft&&) -> draft&      = delete;
 
     auto put(
-        vec3i at, matter look
+        vec3i at, voxel look
     ) -> void {
         if (at.x < 0 || at.y < 0 || at.z < 0 || at.x >= draft_side || at.y >= draft_side ||
             at.z >= draft_side) {
             return;
         }
         const auto i = index_(at);
-        if (looks_[i].made_of == materials::wood.value && look.made_of != materials::wood) {
+        if (looks_[i].material == material_ids::wood.value && look.material != material_ids::wood) {
             return;
         }
-        looks_[i] = draft_cell{.color = look.color.value, .made_of = look.made_of.value};
+        looks_[i] = draft_cell{.color = look.color.value, .material = look.material.value};
         lo_       = {std::min(lo_.x, at.x), std::min(lo_.y, at.y), std::min(lo_.z, at.z)};
         hi_       = {std::max(hi_.x, at.x), std::max(hi_.y, at.y), std::max(hi_.z, at.z)};
     }
 
     auto blob(
-        vec3f centre, float32 radius, float32 roughness, uint64 seed, matter look
+        vec3f centre, float32 radius, float32 roughness, uint64 seed, voxel look
     ) -> void {
         const int32 r = static_cast<int32>(std::ceil(radius)) + 1;
         const vec3i c{
@@ -165,7 +165,7 @@ public:
     }
 
     auto line(
-        vec3f from, vec3f to, matter look
+        vec3f from, vec3f to, voxel look
     ) -> void {
         const vec3f d     = to - from;
         const float32 len = std::max({std::abs(d.x), std::abs(d.y), std::abs(d.z), 1.0F});
@@ -207,7 +207,7 @@ public:
                     const vec3i offset = turned(vec3i{x, y, z} - root, quarter_turns);
                     out.voxels.push_back(
                         {.offset = offset,
-                         .look   = matter{voxel{look.color}, material{look.made_of}}}
+                         .look   = voxel{color_id{look.color}, material_id{look.material}}}
                     );
                     out.min = {
                         std::min(out.min.x, offset.x),
@@ -241,7 +241,7 @@ private:
 
 // см. docs/architecture/world.md#мировая-сетка
 auto grow_tree(
-    const tree_species& species, uint64 seed, uint8 quarter_turns, matter bark, matter leaves
+    const tree_species& species, uint64 seed, uint8 quarter_turns, voxel bark, voxel leaves
 ) -> plant_shape {
     tree_dice dice{seed};
     draft shape;

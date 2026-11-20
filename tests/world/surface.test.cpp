@@ -46,21 +46,21 @@ public:
 
     [[nodiscard]] auto id_at(
         int32 x, int32 wy, int32 z
-    ) const -> voxel {
+    ) const -> color_id {
         const int32 cy = wy >= 0 ? wy / chunk : ((wy - chunk) + 1) / chunk;
 
         const auto it = models_.find(cy);
         if (it == models_.end()) {
-            return voxels::air;
+            return color_ids::air;
         }
-        return it->second.read().get_voxel(x, wy - (cy * chunk), z);
+        return it->second.read().get_color(x, wy - (cy * chunk), z);
     }
 
     [[nodiscard]] auto surface_of(
         int32 x, int32 z
     ) const -> int32 {
         for (int32 wy = max_y_; wy >= min_y_; --wy) {
-            if (id_at(x, wy, z) != voxels::air) {
+            if (id_at(x, wy, z) != color_ids::air) {
                 return wy;
             }
         }
@@ -80,9 +80,9 @@ auto settled_params() -> perlin_terrain_generator::params {
     p.island = false;
 
     hills_biome settled{};
-    settled.grass           = {.row = voxels::green, .from = 4.0F, .to = 4.0F};
-    settled.dirt            = {.row = voxels::brown, .from = 0.0F, .to = 0.0F};
-    settled.stone           = {.row = voxels::gray, .from = 10.0F, .to = 10.0F};
+    settled.grass           = {.row = color_ids::green, .from = 4.0F, .to = 4.0F};
+    settled.dirt            = {.row = color_ids::brown, .from = 0.0F, .to = 0.0F};
+    settled.stone           = {.row = color_ids::gray, .from = 10.0F, .to = 10.0F};
     settled.height          = 120.0F;
     settled.shape.frequency = 0.02F;
     p.biomes                = {settled};
@@ -92,7 +92,7 @@ auto settled_params() -> perlin_terrain_generator::params {
 auto column_has_turf(
     const sampled_column& column, int32 x, int32 z
 ) -> bool {
-    return column.id_at(x, column.surface_of(x, z), z) == voxels::green[4];
+    return column.id_at(x, column.surface_of(x, z), z) == color_ids::green[4];
 }
 
 }  // namespace
@@ -119,27 +119,27 @@ TEST_CASE(
             INFO("column " << x << "," << z << " surface at " << surface);
             REQUIRE(surface >= p.world_bottom_y);
 
-            REQUIRE(column.id_at(x, surface + 1, z) == voxels::air);
+            REQUIRE(column.id_at(x, surface + 1, z) == color_ids::air);
 
             bool unbroken = true;
             for (int32 wy = p.world_bottom_y; wy <= surface; ++wy) {
-                unbroken = unbroken && (column.id_at(x, wy, z) != voxels::air);
+                unbroken = unbroken && (column.id_at(x, wy, z) != color_ids::air);
             }
             REQUIRE(unbroken);
 
             const auto crown = column.id_at(x, surface, z);
 
-            if (crown == voxels::green[4]) {
+            if (crown == color_ids::green[4]) {
                 ++with_soil;
 
-                REQUIRE(column.id_at(x, surface - 1, z) == voxels::brown[0]);
+                REQUIRE(column.id_at(x, surface - 1, z) == color_ids::brown[0]);
                 continue;
             }
 
-            REQUIRE(crown == voxels::gray[10]);
+            REQUIRE(crown == color_ids::gray[10]);
             ++bare_rock;
 
-            REQUIRE(column.id_at(x, surface - 1, z) == voxels::gray[10]);
+            REQUIRE(column.id_at(x, surface - 1, z) == color_ids::gray[10]);
         }
     }
 
@@ -161,17 +161,17 @@ TEST_CASE(
 
     struct probe {
         int32 wy;
-        voxel expected;
+        color_id expected;
     };
 
     for (const auto& [wy, expected] : {
-             probe{p.world_bottom_y, voxels::gray[0]},
-             probe{p.world_bottom_y + p.bedrock_thickness - 1, voxels::gray[0]},
-             probe{p.world_bottom_y + p.bedrock_thickness, voxels::gray[2]},
-             probe{p.rock_bottom_y - 1, voxels::gray[2]},
-             probe{p.rock_bottom_y, voxels::gray[4]},
-             probe{p.rock_deep_y - 1, voxels::gray[4]},
-             probe{p.rock_deep_y, voxels::gray[6]},
+             probe{p.world_bottom_y, color_ids::gray[0]},
+             probe{p.world_bottom_y + p.bedrock_thickness - 1, color_ids::gray[0]},
+             probe{p.world_bottom_y + p.bedrock_thickness, color_ids::gray[2]},
+             probe{p.rock_bottom_y - 1, color_ids::gray[2]},
+             probe{p.rock_bottom_y, color_ids::gray[4]},
+             probe{p.rock_deep_y - 1, color_ids::gray[4]},
+             probe{p.rock_deep_y, color_ids::gray[6]},
          }) {
         INFO("at height " << wy);
         REQUIRE(column.id_at(0, wy, 0) == expected);
@@ -276,7 +276,7 @@ TEST_CASE(
 
     const auto settings = load_terrain_settings(
         std::filesystem::path{VW_ASSET_DIR} / "data" / "world_gen.json",
-        default_voxel_registry(),
+        default_voxel_catalog(),
         terrain_params{}
     );
     REQUIRE(settings.has_value());
@@ -297,7 +297,7 @@ TEST_CASE(
         for (int32 x = -half; x < half; x += step) {
             heights.push_back(static_cast<int16>(gen.surface_height_at(x, z).value_or(-1000)));
             tops.push_back(
-                static_cast<uint8>(gen.surface_voxel_at(x, z).value_or(voxels::air).value)
+                static_cast<uint8>(gen.surface_color_at(x, z).value_or(color_ids::air).value)
             );
         }
     }
@@ -352,7 +352,7 @@ TEST_CASE(
 TEST_CASE(
     "the world settings file reads and writes back the same settings", "[world][settings]"
 ) {
-    const auto& voxels = default_voxel_registry();
+    const auto& voxels = default_voxel_catalog();
     const auto loaded  = load_terrain_settings(
         std::filesystem::path{VW_ASSET_DIR} / "data" / "world_gen.json", voxels, terrain_params{}
     );
@@ -377,7 +377,7 @@ TEST_CASE(
 TEST_CASE(
     "the settings file keeps only what differs from the code", "[world][settings]"
 ) {
-    const auto& voxels = default_voxel_registry();
+    const auto& voxels = default_voxel_catalog();
 
     REQUIRE(dump_terrain_settings(terrain_params{}, voxels).find("height") == std::string::npos);
 
@@ -391,7 +391,7 @@ TEST_CASE(
 
     const auto& plains = std::get<plains_biome>(tuned->biomes[0]);
     REQUIRE(plains.height == 9.0F);
-    REQUIRE(plains.grass.row.first == voxels::amber[0]);
+    REQUIRE(plains.grass.row.first == color_ids::amber[0]);
     REQUIRE(plains.grass.from == 2.0F);
     REQUIRE(plains.grass.to == 3.0F);
     REQUIRE(plains.grass.spot_contrast == plains_biome{}.grass.spot_contrast);
@@ -406,7 +406,7 @@ TEST_CASE(
 TEST_CASE(
     "a typo in the world settings is refused with its place", "[world][settings]"
 ) {
-    const auto& voxels = default_voxel_registry();
+    const auto& voxels = default_voxel_catalog();
 
     const auto key =
         parse_terrain_settings(R"({"world": {"hils_from": 0.3}})", voxels, terrain_params{});
@@ -437,18 +437,18 @@ TEST_CASE(
     "grass spots step through neighbouring shades only", "[world][surface]"
 ) {
     const perlin_noise noise{7};
-    const tone_ramp ramp{.row = voxels::green, .from = 2.0F, .to = 8.0F};
+    const tone_ramp ramp{.row = color_ids::green, .from = 2.0F, .to = 8.0F};
     const column_facts column{.noise = &noise};
 
     std::set<uint8> seen;
-    voxel last = voxels::air;
+    color_id last = color_ids::air;
     for (int32 x = 0; x < 2000; ++x) {
-        column_facts at   = column;
-        at.x              = static_cast<float64>(x);
-        at.z              = 17.0;
-        const voxel shade = tone_at(at, ramp, "grass", 401.0);
-        REQUIRE(voxels::green.contains(shade));
-        if (last != voxels::air) {
+        column_facts at      = column;
+        at.x                 = static_cast<float64>(x);
+        at.z                 = 17.0;
+        const color_id shade = tone_at(at, ramp, "grass", 401.0);
+        REQUIRE(color_ids::green.contains(shade));
+        if (last != color_ids::air) {
             REQUIRE(
                 std::abs(static_cast<int32>(shade.value) - static_cast<int32>(last.value)) <= 1
             );
@@ -463,8 +463,8 @@ TEST_CASE(
     "both sides of a biome border pick the same grass on the border", "[world][surface]"
 ) {
     const perlin_noise noise{7};
-    const tone_ramp light{.row = voxels::green, .from = 6.0F, .to = 10.0F};
-    const tone_ramp dark{.row = voxels::green, .from = 2.0F, .to = 6.0F};
+    const tone_ramp light{.row = color_ids::green, .from = 6.0F, .to = 10.0F};
+    const tone_ramp dark{.row = color_ids::green, .from = 2.0F, .to = 6.0F};
 
     for (int32 x = 0; x < 200; x += 7) {
         column_facts from_light{.noise = &noise, .x = static_cast<float64>(x), .z = 3.0};
@@ -486,7 +486,7 @@ TEST_CASE(
 ) {
     const auto loaded = load_terrain_settings(
         std::filesystem::path{VW_ASSET_DIR} / "data" / "world_gen.json",
-        default_voxel_registry(),
+        default_voxel_catalog(),
         terrain_params{}
     );
     REQUIRE(loaded.has_value());
@@ -513,13 +513,13 @@ TEST_CASE(
     "a tone ramp of the settings names its material, and a tree keeps wood and leaves by default",
     "[world][settings]"
 ) {
-    const auto& voxels = default_voxel_registry();
+    const auto& voxels = default_voxel_catalog();
 
     const tree_species stock{};
-    REQUIRE(stock.bark.made_of == materials::wood);
-    REQUIRE(stock.leaves.made_of == materials::leaves);
-    REQUIRE(stock.bark.row.first == voxels::amber[0]);
-    REQUIRE(stock.leaves.row.first == voxels::green[0]);
+    REQUIRE(stock.bark.material == material_ids::wood);
+    REQUIRE(stock.leaves.material == material_ids::leaves);
+    REQUIRE(stock.bark.row.first == color_ids::amber[0]);
+    REQUIRE(stock.leaves.row.first == color_ids::green[0]);
 
     const auto tuned = parse_terrain_settings(
         R"({"biomes": {"hills": {"leaves": {"row": "red", "from": 4, "to": 6},
@@ -530,19 +530,40 @@ TEST_CASE(
     REQUIRE(tuned.has_value());
 
     const auto& hills = std::get<hills_biome>(tuned->biomes[1]);
-    REQUIRE(hills.woods.tree.leaves.row.first == voxels::red[0]);
-    REQUIRE(hills.woods.tree.leaves.made_of == materials::leaves);
-    REQUIRE(hills.grass.made_of == materials::glow);
+    REQUIRE(hills.woods.tree.leaves.row.first == color_ids::red[0]);
+    REQUIRE(hills.woods.tree.leaves.material == material_ids::leaves);
+    REQUIRE(hills.grass.material == material_ids::glow);
 
     const std::string text = dump_terrain_settings(*tuned, voxels);
     const auto again       = parse_terrain_settings(text, voxels, terrain_params{});
     REQUIRE(again.has_value());
-    REQUIRE(std::get<hills_biome>(again->biomes[1]).grass.made_of == materials::glow);
-    REQUIRE(std::get<hills_biome>(again->biomes[1]).woods.tree.leaves.made_of == materials::leaves);
+    REQUIRE(std::get<hills_biome>(again->biomes[1]).grass.material == material_ids::glow);
+    REQUIRE(
+        std::get<hills_biome>(again->biomes[1]).woods.tree.leaves.material == material_ids::leaves
+    );
 
     const auto unknown = parse_terrain_settings(
         R"({"biomes": {"hills": {"grass": {"material": "granite"}}}})", voxels, terrain_params{}
     );
     REQUIRE_FALSE(unknown.has_value());
     REQUIRE(unknown.error().find("granite") != std::string::npos);
+}
+
+TEST_CASE(
+    "terrain material settings round trip through the world's catalog", "[terrain][catalog]"
+) {
+    const auto definitions =
+        std::array{material_def{.id = material_id{200}, .name = "custom.grass", .sways = true}};
+    const voxel_catalog catalog{{}, definitions};
+    const auto parsed = parse_terrain_settings(
+        R"({"biomes":{"hills":{"grass":{"material":"custom.grass"}}}})", catalog, terrain_params{}
+    );
+    REQUIRE(parsed);
+    CHECK(std::get<hills_biome>(parsed->biomes[1]).grass.material == material_id{200});
+    const auto text = dump_terrain_settings(*parsed, catalog);
+    CHECK(text.contains("custom.grass"));
+    const auto restored = parse_terrain_settings(text, catalog, terrain_params{});
+    REQUIRE(restored);
+    CHECK(std::get<hills_biome>(restored->biomes[1]).grass.material == material_id{200});
+    CHECK_FALSE(parse_terrain_settings(text, default_voxel_catalog(), terrain_params{}));
 }

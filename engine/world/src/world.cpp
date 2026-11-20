@@ -11,28 +11,31 @@ constexpr log::log_category lc_{"world"};
 
 struct update_scope final {
     bool& active;
+    registry& changes;
     explicit update_scope(
-        bool& value
+        bool& value, registry& changes
     )
-        : active{value} {
+        : active{value}, changes{changes} {
+        changes.begin_update();
         active = true;
     }
     ~update_scope() {
         active = false;
+        changes.end_update();
     }
 };
 
 }  // namespace
 
 world::world(
-    const voxel_registry& voxel_types
+    const voxel_catalog& catalog
 )
-    : world{voxel_types, collision_catalog::minimal()} {}
+    : world{catalog, collision_catalog::minimal()} {}
 
 world::world(
-    const voxel_registry& voxel_types, collision_catalog collisions
+    const voxel_catalog& catalog, collision_catalog collisions
 )
-    : voxel_types_{&voxel_types}, collisions_{std::move(collisions)}, scheduler_{registry_} {
+    : catalog_{&catalog}, collisions_{std::move(collisions)}, scheduler_{registry_} {
     resources_.add<::vw::content::model_registry>();
     resources_.add<::vw::content::animation_clip_registry>();
     resources_.add<frame_budget>();
@@ -84,7 +87,7 @@ world::~world() {
 auto world::update(
     float32 frame_seconds
 ) -> void {
-    const update_scope processing{updating_};
+    const update_scope processing{updating_, registry_};
     scheduler_.open_frame();
     clock_.advance(frame_seconds);
     elapsed_seconds_ += static_cast<float64>(std::max(frame_seconds, 0.0f));
@@ -96,7 +99,7 @@ auto world::update(
 }
 
 auto world::step() -> void {
-    const update_scope processing{updating_};
+    const update_scope processing{updating_, registry_};
     scheduler_.open_frame();
     clock_.advance(physics::step_clock::step_seconds);
     elapsed_seconds_ += static_cast<float64>(physics::step_clock::step_seconds);
@@ -156,11 +159,6 @@ auto world::add_hook_(
         hooks.resize(static_cast<std::size_t>(component_id) + 1);
     }
     hooks[component_id].push_back(hook);
-}
-
-auto world::clear_changed() -> void {
-    registry_.clear_changed();
-    lifecycle_sealed_ = false;
 }
 
 auto world::create() -> modifier {

@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.gfx;
+import vw.world;
 import vw.sculptor;
 
 auto main(
@@ -22,10 +23,20 @@ auto main(
     }
 
     try {
-        const auto title = std::format(
-            "Sculptor {}-{}", vw::sculptor::version_string, VW_APP_BUILD_TYPE
-        );
-        vw::gfx::engine{1800, 1200, title}.run<vw::sculptor::app>(*options);
+        const auto title =
+            std::format("Sculptor {}-{}", vw::sculptor::version_string, VW_APP_BUILD_TYPE);
+        vw::task_executor executor;
+        const vw::voxel_catalog catalog;
+        vw::ecs::world world{catalog};
+        vw::gfx::engine graphics{world, executor, {.width = 1800, .height = 1200, .title = title}};
+        vw::sculptor::app application{graphics, *options};
+        while (const auto delta_time = graphics.begin_frame()) {
+            const vw::gfx::frame_update_stats updates{
+                .world_ms = vw::measure_ms([&] { world.update(*delta_time); }),
+                .app_ms   = vw::measure_ms([&] { application.update(*delta_time); })
+            };
+            graphics.render_frame(application, *delta_time, updates);
+        }
     } catch (const std::exception& e) {
         vw::log::error("Ошибка выполнения: {}", e.what());
     }

@@ -12,7 +12,9 @@ struct scene_entry {
 };
 
 template <typename Scene>
-constexpr auto entry_for(std::string_view name) -> scene_entry {
+constexpr auto entry_for(
+    std::string_view name
+) -> scene_entry {
     return {name, [](testbed_app& stand, const arg_reader& args) -> std::unique_ptr<scene> {
                 return std::make_unique<Scene>(stand, args);
             }};

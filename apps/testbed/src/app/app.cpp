@@ -10,11 +10,13 @@ namespace vw::testbed {
 
 testbed_app::testbed_app(
     gfx::engine& eng,
+    task_executor& executor,
     const arg_reader& args,
     const scene_factory& make_scene,
     const camera_factory& make_camera
 )
     : app{eng}
+    , executor_{&executor}
     , sun_in_bench_{args.flag("--sun")}
     , quality_{quality_of(args)}
     , view_distance_{args.count("--view-distance", gfx::preset_of(quality_).view_distance_columns)}
@@ -349,7 +351,7 @@ auto testbed_app::tick_shot_() -> void {
         if (const auto saved = fs::write_bytes(*shot_path_, *encoded); saved) {
             log::info(lc, "frame written to {}", shot_path_->string());
         } else {
-            log::error(lc, "cannot write frame: {}", fs::describe(saved.error()));
+            log::error(lc, "cannot write frame: {}", saved.error().describe());
         }
     } else {
         log::warn(lc, "the frame could not be encoded");

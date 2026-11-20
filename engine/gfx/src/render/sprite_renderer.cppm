@@ -66,10 +66,10 @@ private:
     };
 
     struct sheet_image {
-        vk::Image image          = nullptr;
-        vk::DeviceMemory memory  = nullptr;
-        vk::ImageView view       = nullptr;
-        vk::DescriptorSet set    = nullptr;
+        vk::Image image         = nullptr;
+        vk::DeviceMemory memory = nullptr;
+        vk::ImageView view      = nullptr;
+        vk::DescriptorSet set   = nullptr;
         std::unique_ptr<buffer> staging;
         vk::Extent2D extent{};
         bool uploaded = false;
@@ -99,11 +99,11 @@ private:
     shader vertex_shader_;
     shader fragment_shader_;
 
-    vk::Sampler sampler_               = nullptr;
-    vk::DescriptorPool pool_           = nullptr;
-    vk::DescriptorSetLayout set_layout_ = nullptr;
-    vk::PipelineLayout layout_         = nullptr;
-    vk::Pipeline pipeline_             = nullptr;
+    vk::Sampler sampler_                 = nullptr;
+    vk::DescriptorPool pool_             = nullptr;
+    vk::DescriptorSetLayout set_layout_  = nullptr;
+    vk::PipelineLayout layout_           = nullptr;
+    vk::Pipeline pipeline_               = nullptr;
     vk::Pipeline premultiplied_pipeline_ = nullptr;
 
     std::vector<sheet_image> sheets_;

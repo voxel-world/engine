@@ -78,18 +78,18 @@ public:
         auto& models = w.system<model_system>();
         auto built   = models.store().create_builder({4, 4, 4});
         REQUIRE(built);
-        REQUIRE(built->fill(voxel{7}));
+        REQUIRE(built->fill(color_id{7}));
         auto owned = models.store().create_dynamic(std::move(*built));
         REQUIRE(owned);
         const auto ref = owned->reference();
         REQUIRE(models.adopt(owner, models.store(), std::move(*owned)));
-        REQUIRE(models.edit(owner, [](auto& access) { access.set_voxel(1, 1, 1, voxel{9}); }));
+        REQUIRE(models.edit(owner, [](auto& access) { access.set_voxel(1, 1, 1, color_id{9}); }));
         return ref;
     }
 
     auto warm() -> void {
         w.step();
-        w.clear_changed();
+        w.update(0.0F);
     }
 
     auto spatial_owners() -> std::vector<entity> {
@@ -183,9 +183,9 @@ TEST_CASE(
             scene.w.step();
         }
         CHECK(models.store().acquire_read(reference).has_value());
-        CHECK(retained->view().get_voxel(1, 1, 1) == voxel{9});
+        CHECK(retained->view().get_color(1, 1, 1) == color_id{9});
         CHECK(released == 0);
-        scene.w.clear_changed();
+        scene.w.update(0.0F);
         REQUIRE(scene.w.reactivate(root));
         CHECK(scene.spatial_owners().size() == 4);
         CHECK(scene.physical_owners().size() == 4);
@@ -198,12 +198,12 @@ TEST_CASE(
         CHECK(scene.w.get<model_bounds_component>(child).valid);
         CHECK(scene.w.get<runtime_state>(root).payload.get() == payload);
         CHECK(payload->progress == 37);
-        scene.w.clear_changed();
+        scene.w.update(0.0F);
     }
-    REQUIRE(models.edit(child, [](auto& access) { access.set_voxel(2, 2, 2, voxel{11}); }));
+    REQUIRE(models.edit(child, [](auto& access) { access.set_voxel(2, 2, 2, color_id{11}); }));
     CHECK(models.read(child).revision() > revision);
-    CHECK(models.read(child).get_voxel(2, 2, 2) == voxel{11});
-    CHECK(retained->view().get_voxel(2, 2, 2) == voxel{7});
+    CHECK(models.read(child).get_color(2, 2, 2) == color_id{11});
+    CHECK(retained->view().get_color(2, 2, 2) == color_id{7});
 }
 
 TEST_CASE(
@@ -238,13 +238,13 @@ TEST_CASE(
     REQUIRE(phase > 0.0F);
     REQUIRE_FALSE(scene.w.get<animation_events_component>(root).fired.empty());
     const vec3f pose = scene.w.get<transform_component>(child).get_position();
-    scene.w.clear_changed();
+    scene.w.update(0.0F);
     REQUIRE(scene.w.deactivate(root));
     for (uint32 tick = 0; tick < 30; ++tick) {
         scene.w.step();
     }
     REQUIRE(scene.w.get<animation_player_component>(control).layer(0).time > phase + 0.25F);
-    scene.w.clear_changed();
+    scene.w.update(0.0F);
     REQUIRE(scene.w.reactivate(root));
     CHECK(scene.w.get<animation_player_component>(root).layer(0).time == Approx(phase));
     CHECK(scene.w.get<transform_component>(child).get_position() == pose);
@@ -431,25 +431,18 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "world lifecycle sealing ends only when change tracking is cleared", "[world][dormancy]"
+    "reading world notifications does not block lifecycle changes", "[world][dormancy]"
 ) {
     dormant_scene scene;
     const entity root = scene.node();
     scene.warm();
-    scene.w.seal_lifecycle_changes();
-    const auto sealed = scene.w.deactivate(root);
-    REQUIRE_FALSE(sealed);
-    CHECK(sealed.error() == world_dormancy_error::busy);
-    CHECK(scene.w.registry().alive(root));
-    scene.w.clear_changed();
+    static_cast<void>(scene.w.changed<model_component>());
     REQUIRE(scene.w.deactivate(root));
-    scene.w.seal_lifecycle_changes();
-    const auto sealed_resume = scene.w.reactivate(root);
-    REQUIRE_FALSE(sealed_resume);
-    CHECK(sealed_resume.error() == world_dormancy_error::busy);
     CHECK(scene.w.registry().dormant(root));
-    scene.w.clear_changed();
+    CHECK(std::ranges::contains(scene.w.changed<model_component>(), root));
     REQUIRE(scene.w.reactivate(root));
+    CHECK(scene.w.registry().alive(root));
+    CHECK(std::ranges::contains(scene.w.changed<model_component>(), root));
 }
 
 TEST_CASE(
@@ -565,7 +558,7 @@ TEST_CASE(
     }
     CHECK(released == 1);
     CHECK_FALSE(scene.w.system<model_system>().store().acquire_read(reference));
-    CHECK(retained->view().get_voxel(1, 1, 1) == voxel{9});
+    CHECK(retained->view().get_color(1, 1, 1) == color_id{9});
     CHECK(scene.spatial_owners().empty());
     CHECK(scene.physical_owners().empty());
     const auto replacements = scene.w.registry().batch_create(3);

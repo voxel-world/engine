@@ -133,11 +133,11 @@ auto testbed_app::render_ui() -> void {
 
         if (world_grid_ != nullptr) {
             if (ImGui::Button("Drop lamp")) {
-                drop_emitter(matter{voxels::amber[8], materials::lamp}, 1);
+                drop_emitter(voxel{color_ids::amber[8], material_ids::lamp}, 1);
             }
             ImGui::SameLine();
             if (ImGui::Button("Pour lava")) {
-                drop_emitter(matter{voxels::red[8], materials::fire}, 3);
+                drop_emitter(voxel{color_ids::red[8], material_ids::fire}, 3);
             }
 
             if (!drop_status_.empty()) {

@@ -39,8 +39,9 @@ struct occluder_pyramid {
     }
 };
 
-[[nodiscard]] constexpr auto pyramid_over(int32 rays_wide, int32 rays_high, int32 stretches)
-    -> occluder_pyramid {
+[[nodiscard]] constexpr auto pyramid_over(
+    int32 rays_wide, int32 rays_high, int32 stretches
+) -> occluder_pyramid {
     occluder_pyramid out{.rays_wide = rays_wide, .rays_high = rays_high, .stretches = stretches};
 
     int32 offset = out.corner_count() * stretches;
@@ -103,7 +104,8 @@ public:
     static constexpr occluder_pyramid pyramid = pyramid_over(rays_wide, rays_high, stretches);
 
     occluder_pass(
-        vulkan_context& context, vk::DescriptorPool descriptor_pool,
+        vulkan_context& context,
+        vk::DescriptorPool descriptor_pool,
         vk::DescriptorSetLayout occupancy_layout
     );
     ~occluder_pass();
@@ -114,7 +116,9 @@ public:
     auto operator=(occluder_pass&&) -> occluder_pass&      = delete;
 
     auto dispatch(
-        vk::CommandBuffer cmd, vk::DescriptorSet occupancy_set, const occluder_view& view,
+        vk::CommandBuffer cmd,
+        vk::DescriptorSet occupancy_set,
+        const occluder_view& view,
         uint32 frame_index
     ) -> void;
 
@@ -131,11 +135,11 @@ private:
     shader rays_shader_;
     shader levels_shader_;
 
-    vk::DescriptorSetLayout set_layout_      = nullptr;
-    vk::PipelineLayout rays_layout_          = nullptr;
-    vk::PipelineLayout levels_layout_        = nullptr;
-    vk::Pipeline rays_pipeline_              = nullptr;
-    vk::Pipeline levels_pipeline_            = nullptr;
+    vk::DescriptorSetLayout set_layout_ = nullptr;
+    vk::PipelineLayout rays_layout_     = nullptr;
+    vk::PipelineLayout levels_layout_   = nullptr;
+    vk::Pipeline rays_pipeline_         = nullptr;
+    vk::Pipeline levels_pipeline_       = nullptr;
 
     std::unique_ptr<device_storage_buffer> depths_;
     std::array<std::unique_ptr<uniform_buffer>, frames_in_flight> params_;

@@ -8,7 +8,9 @@ import vw.gfx;
 
 using namespace vw;
 
-TEST_CASE("the picking ray spans the whole view depth", "[camera]") {
+TEST_CASE(
+    "the picking ray spans the whole view depth", "[camera]"
+) {
     constexpr float32 near_plane = 0.1F;
     constexpr float32 far_plane  = 1000.0F;
 
@@ -26,19 +28,26 @@ TEST_CASE("the picking ray spans the whole view depth", "[camera]") {
 
 namespace {
 
-auto near_to(const vec3f& left, const vec3f& right, float32 tolerance = 1.0e-3F) -> bool {
+auto near_to(
+    const vec3f& left, const vec3f& right, float32 tolerance = 1.0e-3F
+) -> bool {
     return math::length(left - right) <= tolerance;
 }
 
-auto unprojected(const gfx::camera& cam, float32 ndc_x, float32 ndc_y, float32 depth) -> vec3f {
+auto unprojected(
+    const gfx::camera& cam, float32 ndc_x, float32 ndc_y, float32 depth
+) -> vec3f {
     const auto inverse = math::inverse_matrix(cam.get_view_projection_matrix());
-    const vec4f point  = inverse.value_or(math::identity_matrix()) * vec4f{ndc_x, ndc_y, depth, 1.0F};
+    const vec4f point =
+        inverse.value_or(math::identity_matrix()) * vec4f{ndc_x, ndc_y, depth, 1.0F};
     return vec3f{point.x / point.w, point.y / point.w, point.z / point.w};
 }
 
 }  // namespace
 
-TEST_CASE("the camera keeps its right hand level at any tilt", "[camera]") {
+TEST_CASE(
+    "the camera keeps its right hand level at any tilt", "[camera]"
+) {
     gfx::camera cam{60.0F, 1.0F, 0.1F, 1000.0F};
 
     for (const float32 yaw : {0.0F, 37.0F, 180.0F, -135.0F}) {
@@ -62,7 +71,9 @@ TEST_CASE("the camera keeps its right hand level at any tilt", "[camera]") {
     CHECK(std::isfinite(view[1, 2]));
 }
 
-TEST_CASE("an orthographic camera sees along parallel rays", "[camera]") {
+TEST_CASE(
+    "an orthographic camera sees along parallel rays", "[camera]"
+) {
     constexpr float32 near_plane = 0.1F;
     constexpr float32 far_plane  = 1000.0F;
 
@@ -84,7 +95,9 @@ TEST_CASE("an orthographic camera sees along parallel rays", "[camera]") {
     CHECK(math::dot(across, cam.get_up()) == Catch::Approx(20.0F).epsilon(0.001));
 }
 
-TEST_CASE("an orthographic picking ray lands on what is drawn under the cursor", "[camera]") {
+TEST_CASE(
+    "an orthographic picking ray lands on what is drawn under the cursor", "[camera]"
+) {
     gfx::camera cam{45.0F, 1.5F, 0.1F, 50000.0F};
     cam.set_position(vec3f{40.0F, 30.0F, -200.0F});
     cam.set_rotation(-20.0F, 15.0F);
@@ -108,7 +121,9 @@ TEST_CASE("an orthographic picking ray lands on what is drawn under the cursor",
     CHECK(math::dot(along, r.direction) > 0.0F);
 }
 
-TEST_CASE("an orthographic camera draws a thing the same size at any depth", "[camera]") {
+TEST_CASE(
+    "an orthographic camera draws a thing the same size at any depth", "[camera]"
+) {
     gfx::camera cam{60.0F, 1.0F, 0.1F, 1000.0F};
     cam.set_rotation(0.0F, 0.0F);
     cam.set_orthographic(20.0F);
@@ -124,7 +139,9 @@ TEST_CASE("an orthographic camera draws a thing the same size at any depth", "[c
     CHECK(close_by.z > far_off.z);
 }
 
-TEST_CASE("switching the projection keeps what fills the view", "[camera]") {
+TEST_CASE(
+    "switching the projection keeps what fills the view", "[camera]"
+) {
     gfx::camera cam{45.0F, 1.5F, 0.1F, 1000.0F};
     cam.set_position(vec3f{0.0F, 0.0F, -30.0F});
     cam.set_rotation(0.0F, 0.0F);
@@ -146,7 +163,9 @@ TEST_CASE("switching the projection keeps what fills the view", "[camera]") {
     CHECK(cam.view_height_at(30.0F) == Catch::Approx(shown));
 }
 
-TEST_CASE("the corners of the view are where the projection puts them", "[camera]") {
+TEST_CASE(
+    "the corners of the view are where the projection puts them", "[camera]"
+) {
     gfx::camera cam{60.0F, 16.0F / 9.0F, 0.5F, 200.0F};
     cam.set_position(vec3f{3.0F, 7.0F, -4.0F});
     cam.set_rotation(-25.0F, 40.0F);
@@ -168,7 +187,9 @@ TEST_CASE("the corners of the view are where the projection puts them", "[camera
     }
 }
 
-TEST_CASE("faces are culled from a point in perspective and along a direction without", "[camera]") {
+TEST_CASE(
+    "faces are culled from a point in perspective and along a direction without", "[camera]"
+) {
     gfx::camera cam{60.0F, 1.0F, 0.1F, 1000.0F};
     cam.set_position(vec3f{1.0F, 2.0F, 3.0F});
     cam.set_rotation(0.0F, 90.0F);
@@ -186,7 +207,9 @@ TEST_CASE("faces are culled from a point in perspective and along a direction wi
     CHECK(near_to(cam.direction_to(vec3f{1.0F, 2.0F, 9.0F}), vec3f{1.0F, 0.0F, 0.0F}));
 }
 
-TEST_CASE("coming closer narrows an orthographic view and leaves the camera where it is", "[camera]") {
+TEST_CASE(
+    "coming closer narrows an orthographic view and leaves the camera where it is", "[camera]"
+) {
     gfx::camera cam{60.0F, 1.0F, 0.1F, 1000.0F};
     cam.set_position(vec3f{0.0F, 0.0F, -50.0F});
     cam.set_rotation(0.0F, 0.0F);
@@ -206,7 +229,9 @@ TEST_CASE("coming closer narrows an orthographic view and leaves the camera wher
     CHECK(near_to(cam.get_position(), vec3f{0.0F, 0.0F, -40.0F}));
 }
 
-TEST_CASE("turning about the centre of the view keeps that centre in place", "[camera]") {
+TEST_CASE(
+    "turning about the centre of the view keeps that centre in place", "[camera]"
+) {
     gfx::camera cam{60.0F, 1.0F, 0.1F, 1000.0F};
     cam.set_position(vec3f{0.0F, 0.0F, -20.0F});
     cam.set_rotation(0.0F, 0.0F);
@@ -220,7 +245,9 @@ TEST_CASE("turning about the centre of the view keeps that centre in place", "[c
     CHECK(cam.get_pitch() == Catch::Approx(-30.0F));
 }
 
-TEST_CASE("the picking ray reaches a model in front of the camera", "[camera]") {
+TEST_CASE(
+    "the picking ray reaches a model in front of the camera", "[camera]"
+) {
     gfx::camera cam{60.0F, 1.0F, 0.1F, 1000.0F};
     cam.set_position(vec3f{25.0F, 25.0F, 25.0F});
     cam.set_rotation(-30.0F, -135.0F);

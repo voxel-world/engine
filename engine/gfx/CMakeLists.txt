@@ -151,7 +151,7 @@ target_sources(vw_gfx
 )
 
 target_link_libraries(vw_gfx
-    PUBLIC vw_core vw_world_runtime vw_world_content vw_world vw_gfx_window VulkanHppModule
+    PUBLIC vw_core vw_world vw_world_content vw_gfx_window VulkanHppModule
     PRIVATE glfw imgui::imgui)
 target_compile_features(vw_gfx PUBLIC cxx_std_23)
 target_include_directories(vw_gfx SYSTEM PRIVATE ${Stb_INCLUDE_DIR})

@@ -11,7 +11,9 @@ namespace {
 constexpr std::string_view mcp_flag  = "--mcp";
 constexpr std::string_view help_flag = "--help";
 
-[[nodiscard]] auto parse_port(std::string_view text) -> std::optional<uint16> {
+[[nodiscard]] auto parse_port(
+    std::string_view text
+) -> std::optional<uint16> {
     uint16 port     = 0;
     const auto* end = text.data() + text.size();
     const auto done = std::from_chars(text.data(), end, port);
@@ -24,8 +26,9 @@ constexpr std::string_view help_flag = "--help";
 
 }  // namespace
 
-auto parse_launch_options(std::span<const std::string_view> arguments)
-    -> std::expected<launch_options, std::string> {
+auto parse_launch_options(
+    std::span<const std::string_view> arguments
+) -> std::expected<launch_options, std::string> {
     launch_options options;
 
     for (const std::string_view argument : arguments) {

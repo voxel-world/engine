@@ -25,18 +25,18 @@ struct terrain_number_slot {
 [[nodiscard]] auto terrain_flag(terrain_params& params, std::size_t index) -> bool&;
 
 [[nodiscard]] auto parse_terrain_settings(
-    std::string_view text, const voxel_registry& voxels, terrain_params base
+    std::string_view text, const voxel_catalog& voxels, terrain_params base
 ) -> std::expected<terrain_params, std::string>;
 
 [[nodiscard]] auto load_terrain_settings(
-    const std::filesystem::path& file, const voxel_registry& voxels, terrain_params base
+    const std::filesystem::path& file, const voxel_catalog& voxels, terrain_params base
 ) -> std::expected<terrain_params, std::string>;
 
-[[nodiscard]] auto dump_terrain_settings(const terrain_params& params, const voxel_registry& voxels)
+[[nodiscard]] auto dump_terrain_settings(const terrain_params& params, const voxel_catalog& voxels)
     -> std::string;
 
 [[nodiscard]] auto save_terrain_settings(
-    const std::filesystem::path& file, const terrain_params& params, const voxel_registry& voxels
+    const std::filesystem::path& file, const terrain_params& params, const voxel_catalog& voxels
 ) -> std::expected<void, std::string>;
 
 }  // namespace vw::ecs

@@ -11,26 +11,26 @@ using namespace vw::ecs;
 
 namespace {
 
-constexpr matter bark{voxels::amber[4], materials::wood};
-constexpr matter leaves{voxels::green[4], materials::leaves};
+constexpr voxel bark{color_ids::amber[4], material_ids::wood};
+constexpr voxel leaves{color_ids::green[4], material_ids::leaves};
 
 auto look_at(
     const plant_shape& shape, vec3i offset
-) -> matter {
+) -> voxel {
     const auto found = std::ranges::find(shape.voxels, offset, &plant_voxel::offset);
-    return found == shape.voxels.end() ? matter{} : found->look;
+    return found == shape.voxels.end() ? voxel{} : found->look;
 }
 
 auto is_wood(
-    matter held
+    voxel held
 ) -> bool {
-    return !held.is_empty() && held.made_of == materials::wood;
+    return !held.is_empty() && held.material == material_ids::wood;
 }
 
 auto is_leaf(
-    matter held
+    voxel held
 ) -> bool {
-    return !held.is_empty() && held.made_of == materials::leaves;
+    return !held.is_empty() && held.material == material_ids::leaves;
 }
 
 auto same_voxels(
@@ -80,19 +80,19 @@ public:
         }
     }
 
-    [[nodiscard]] auto voxel_at(
+    [[nodiscard]] auto color_at(
         vec3i at
-    ) const -> matter {
+    ) const -> voxel {
         const auto down = [](int32 v) -> int32 {
             return v >= 0 ? v / side : ((v - side) + 1) / side;
         };
         const vec3i coord{down(at.x), down(at.y), down(at.z)};
         const auto it = chunks_.find(coord);
         if (it == chunks_.end()) {
-            return matter{};
+            return voxel{};
         }
         const vec3i local = at - (coord * side);
-        return it->second->voxels().get_matter(local.x, local.y, local.z);
+        return it->second->voxels().get_voxel(local.x, local.y, local.z);
     }
 
     [[nodiscard]] auto column_voxels(
@@ -107,9 +107,9 @@ public:
             for (int32 z = 0; z < side; ++z) {
                 for (int32 y = 0; y < side; ++y) {
                     for (int32 x = 0; x < side; ++x) {
-                        const matter held = volume->voxels().get_matter(x, y, z);
+                        const voxel held = volume->voxels().get_voxel(x, y, z);
                         out.push_back(held.color.value);
-                        out.push_back(held.made_of.value);
+                        out.push_back(held.material.value);
                     }
                 }
             }
@@ -125,7 +125,7 @@ public:
             for (int32 z = 0; z < side; ++z) {
                 for (int32 y = 0; y < side; ++y) {
                     for (int32 x = 0; x < side; ++x) {
-                        f((coord * side) + vec3i{x, y, z}, volume->voxels().get_matter(x, y, z));
+                        f((coord * side) + vec3i{x, y, z}, volume->voxels().get_voxel(x, y, z));
                     }
                 }
             }
@@ -195,8 +195,8 @@ TEST_CASE(
         int32 leaf_count = 0;
         for (const plant_voxel& v : shape.voxels) {
             REQUIRE((is_wood(v.look) || is_leaf(v.look)));
-            REQUIRE(voxels::amber.contains(v.look.color) == is_wood(v.look));
-            REQUIRE(voxels::green.contains(v.look.color) == is_leaf(v.look));
+            REQUIRE(color_ids::amber.contains(v.look.color) == is_wood(v.look));
+            REQUIRE(color_ids::green.contains(v.look.color) == is_leaf(v.look));
             if (is_wood(v.look)) {
                 ++wood_count;
             } else {
@@ -251,7 +251,7 @@ TEST_CASE(
 
     int32 wood_count = 0;
     int32 leaf_count = 0;
-    columns.for_each_voxel([&](vec3i, matter v) {
+    columns.for_each_voxel([&](vec3i, voxel v) {
         wood_count += is_wood(v) ? 1 : 0;
         leaf_count += is_leaf(v) ? 1 : 0;
     });
@@ -288,8 +288,8 @@ TEST_CASE(
     int32 crossing = 0;
     for (int32 y = -64; y < 192; ++y) {
         for (int32 z = 0; z < side; ++z) {
-            const matter west = columns.voxel_at({side - 1, y, z});
-            const matter east = columns.voxel_at({side, y, z});
+            const voxel west = columns.color_at({side - 1, y, z});
+            const voxel east = columns.color_at({side, y, z});
             crossing += (is_leaf(west) && is_leaf(east)) ? 1 : 0;
         }
     }
@@ -305,7 +305,7 @@ TEST_CASE(
     int32 grass = 0;
     columns.for_each_grass([&](vec3i support) {
         ++grass;
-        REQUIRE(columns.voxel_at(support + vec3i{0, 1, 0}).is_empty());
+        REQUIRE(columns.color_at(support + vec3i{0, 1, 0}).is_empty());
     });
     REQUIRE(grass > 0);
 }

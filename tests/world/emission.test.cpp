@@ -11,13 +11,13 @@ using namespace vw;
 TEST_CASE(
     "the emission levels mirror the material table", "[emission]"
 ) {
-    const material_table table;
+    const material_catalog table;
     const material_levels levels = table.emission();
 
-    REQUIRE(levels[materials::inert.value] == 0);
-    REQUIRE(levels[materials::leaves.value] == 0);
-    REQUIRE(levels[materials::lamp.value] == 14);
-    REQUIRE(levels[materials::fire.value] == 15);
+    REQUIRE(levels[material_ids::inert.value] == 0);
+    REQUIRE(levels[material_ids::leaves.value] == 0);
+    REQUIRE(levels[material_ids::lamp.value] == 14);
+    REQUIRE(levels[material_ids::fire.value] == 15);
 
     for (std::size_t row = 0; row < table.all().size(); ++row) {
         REQUIRE(levels[row] == table.all()[row].emission);

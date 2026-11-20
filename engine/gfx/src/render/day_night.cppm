@@ -14,17 +14,37 @@ public:
     auto step(float32 delta, renderer& target) -> void;
     auto draw_controls(renderer& target) -> void;
 
-    [[nodiscard]] auto get_time_of_day() const -> float32 { return time_of_day_; }
+    [[nodiscard]] auto get_time_of_day() const -> float32 {
+        return time_of_day_;
+    }
     auto set_time_of_day(float32 time_of_day) -> void;
 
-    [[nodiscard]] auto get_day_length_seconds() const -> float32 { return day_length_seconds_; }
-    auto set_day_length_seconds(float32 seconds) -> void { day_length_seconds_ = seconds; }
+    [[nodiscard]] auto get_day_length_seconds() const -> float32 {
+        return day_length_seconds_;
+    }
+    auto set_day_length_seconds(
+        float32 seconds
+    ) -> void {
+        day_length_seconds_ = seconds;
+    }
 
-    [[nodiscard]] auto is_running() const -> bool { return running_; }
-    auto set_running(bool running) -> void { running_ = running; }
+    [[nodiscard]] auto is_running() const -> bool {
+        return running_;
+    }
+    auto set_running(
+        bool running
+    ) -> void {
+        running_ = running;
+    }
 
-    [[nodiscard]] auto get_night_intensity() const -> float32 { return night_intensity_; }
-    auto set_night_intensity(float32 intensity) -> void { night_intensity_ = intensity; }
+    [[nodiscard]] auto get_night_intensity() const -> float32 {
+        return night_intensity_;
+    }
+    auto set_night_intensity(
+        float32 intensity
+    ) -> void {
+        night_intensity_ = intensity;
+    }
 
     [[nodiscard]] auto hour() const -> int32;
     [[nodiscard]] auto minute() const -> int32;

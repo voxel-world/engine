@@ -23,11 +23,11 @@ constexpr float32 display_tick_seconds = 0.016F;
 constexpr float32 drop_height          = 9.4F;
 
 struct grounded_world {
-    job_system jobs;
+    task_executor jobs;
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     ecs::entity player;
@@ -52,7 +52,6 @@ struct grounded_world {
 
     auto tick() -> void {
         world.update(tick_seconds);
-        world.clear_changed();
     }
 
     auto next_tick() -> void {
@@ -628,7 +627,7 @@ TEST_CASE(
     const int32 top_y  = feet_y + 8;
     for (int32 x = voxel_of(start.x) - 4; x <= voxel_of(start.x) + 4; ++x) {
         for (int32 y = feet_y - 3; y <= top_y; ++y) {
-            grid.set_voxel(vec3i{x, y, wall_z} * unit, voxels::gray[14]);
+            grid.set_voxel(vec3i{x, y, wall_z} * unit, color_ids::gray[14]);
         }
     }
 
@@ -1121,7 +1120,8 @@ auto run_up_stairs(
                 const vec3i offset =
                     along_x ? vec3i{along * ahead, up, aside} : vec3i{aside, up, along * ahead};
                 grid.set_voxel(
-                    (origin + offset) * units_per_voxel, up <= height ? voxels::red[6] : voxels::air
+                    (origin + offset) * units_per_voxel,
+                    up <= height ? color_ids::red[6] : color_ids::air
                 );
             }
         }
@@ -1278,7 +1278,7 @@ auto zigzag_over_bumps(
             for (int32 up = -2; up <= 12; ++up) {
                 grid.set_voxel(
                     (origin + vec3i{x, up, z}) * units_per_voxel,
-                    up <= height ? voxels::red[6] : voxels::air
+                    up <= height ? color_ids::red[6] : color_ids::air
                 );
             }
         }
@@ -1296,7 +1296,7 @@ auto zigzag_over_bumps(
     const auto& collider = *ecs::body_box_of(g.world, g.player);
     const vec3f half     = collider.size * 0.5F;
     const auto solid     = [&](int32 vx, int32 vy, int32 vz) {
-        return !grid.get_voxel(vec3i{vx, vy, vz} * units_per_voxel).is_empty();
+        return !grid.get_color(vec3i{vx, vy, vz} * units_per_voxel).is_empty();
     };
     const auto stood_on = [&](const vec3f& at) {
         const float32 feet = at.y + collider.position.y - half.y;
@@ -1379,21 +1379,21 @@ TEST_CASE(
 ) {
     const bool across_the_corner = GENERATE(false, true);
     const stair_run seen         = run_up_stairs(across_the_corner);
-    const auto voxel             = static_cast<float32>(game_units_per_voxel);
+    const auto voxel_size        = static_cast<float32>(game_units_per_voxel);
 
     REQUIRE(seen.grounded_at_the_end);
     REQUIRE(seen.risen >= 5.9F);
     REQUIRE(seen.pace_on_the_flat > 0.0F);
     REQUIRE(seen.slowest_on_stairs >= seen.pace_on_the_flat * 0.8F);
     REQUIRE(seen.longest_in_the_air == 0.0F);
-    REQUIRE(seen.biggest_jolt < 0.6F * voxel);
+    REQUIRE(seen.biggest_jolt < 0.6F * voxel_size);
 }
 
 namespace {
 
 struct riding_track {
     grounded_world g{display_tick_seconds, game_units_per_voxel};
-    float32 voxel = static_cast<float32>(game_units_per_voxel);
+    float32 voxel_size = static_cast<float32>(game_units_per_voxel);
     vec3f start{};
     vec3i origin{};
     bool along_x = false;
@@ -1413,9 +1413,9 @@ struct riding_track {
 
         start  = at();
         origin = {
-            static_cast<int32>(std::floor(start.x / voxel)),
-            static_cast<int32>(std::lround((start.y - 0.5F) / voxel)) - 1,
-            static_cast<int32>(std::floor(start.z / voxel))
+            static_cast<int32>(std::floor(start.x / voxel_size)),
+            static_cast<int32>(std::lround((start.y - 0.5F) / voxel_size)) - 1,
+            static_cast<int32>(std::floor(start.z / voxel_size))
         };
 
         auto& grid = *g.world.system<ecs::world_grid_system>().grid();
@@ -1426,7 +1426,7 @@ struct riding_track {
                         along_x ? vec3i{along * ahead, up, aside} : vec3i{aside, up, along * ahead};
                     grid.set_voxel(
                         (origin + offset) * game_units_per_voxel,
-                        up <= height_at(along) ? voxels::red[6] : voxels::air
+                        up <= height_at(along) ? color_ids::red[6] : color_ids::air
                     );
                 }
             }
@@ -1444,12 +1444,13 @@ struct riding_track {
     }
 
     [[nodiscard]] auto risen() const -> float32 {
-        return (at().y - start.y) / voxel;
+        return (at().y - start.y) / voxel_size;
     }
 
     [[nodiscard]] auto gone() const -> float32 {
         const vec3f now = at();
-        return static_cast<float32>(ahead) * (along_x ? now.x - start.x : now.z - start.z) / voxel;
+        return static_cast<float32>(ahead) * (along_x ? now.x - start.x : now.z - start.z) /
+            voxel_size;
     }
 };
 
@@ -1470,14 +1471,14 @@ TEST_CASE(
         lowest_step = std::min(lowest_step, track.at().y - before);
         before      = track.at().y;
 
-        over_the_edge = over_the_edge || track.gone() > 4.0F - (5.9F / track.voxel);
+        over_the_edge = over_the_edge || track.gone() > 4.0F - (5.9F / track.voxel_size);
         if (!over_the_edge) {
             REQUIRE(track.risen() == Catch::Approx(0.0F).margin(0.01F));
         }
     }
 
     REQUIRE(track.risen() == Catch::Approx(-1.0F).margin(0.02F));
-    REQUIRE(lowest_step > -0.45F * track.voxel);
+    REQUIRE(lowest_step > -0.45F * track.voxel_size);
 }
 
 TEST_CASE(
@@ -1535,7 +1536,7 @@ TEST_CASE(
 ) {
     constexpr int32 step_at = 5;
     riding_track track{[](int32 along) { return along >= step_at ? 1 : 0; }};
-    const float32 face = static_cast<float32>(step_at) - (6.0F / track.voxel) - 0.5F;
+    const float32 face = static_cast<float32>(step_at) - (6.0F / track.voxel_size) - 0.5F;
 
     float32 risen_at_the_face = -1.0F;
     bool grounded_all_along   = true;
@@ -1603,7 +1604,7 @@ TEST_CASE(
         model_high         = std::max(model_high, body + fighter.model_lift);
     }
 
-    REQUIRE(body_high - body_low > 0.5F * track.voxel);
+    REQUIRE(body_high - body_low > 0.5F * track.voxel_size);
     REQUIRE(model_high - model_low < 0.6F * (body_high - body_low));
 }
 
@@ -1740,7 +1741,7 @@ TEST_CASE(
                     vec3i{aside, up, along * track.ahead};
                 grid.set_voxel(
                     (track.origin + offset) * game_units_per_voxel,
-                    up == 2 ? voxels::air : voxels::red[6]
+                    up == 2 ? color_ids::air : color_ids::red[6]
                 );
             }
         }

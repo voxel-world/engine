@@ -5,7 +5,7 @@ import :types;
 import :vector;
 import :spatial.cube;
 import :color.color;
-import :voxel;
+import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
 import :model.identity;
@@ -30,9 +30,9 @@ struct voxel_content_memory {
 };
 
 struct page_copy_counts {
-    uint64 color    = 0;
-    uint64 material = 0;
-    uint64 state    = 0;
+    uint64 color       = 0;
+    uint64 material_id = 0;
+    uint64 state       = 0;
 };
 
 class voxel_content {
@@ -58,43 +58,43 @@ public:
     voxel_content(voxel_content&& other) noexcept;
     auto operator=(voxel_content&& other) noexcept -> voxel_content&;
 
-    auto set_voxel(int32 x, int32 y, int32 z, matter value) -> void;
+    auto set_voxel(int32 x, int32 y, int32 z, voxel value) -> void;
 
     // см. docs/architecture/world.md#мировая-сетка
 
     auto set_voxel(
-        vec3i pos, matter value
+        vec3i pos, voxel value
     ) -> void {
         set_voxel(pos.x, pos.y, pos.z, value);
     }
 
     auto set_voxel(
-        int32 x, int32 y, int32 z, voxel v, material made_of
+        int32 x, int32 y, int32 z, color_id v, material_id material
     ) -> void {
-        set_voxel(x, y, z, matter{v, made_of});
+        set_voxel(x, y, z, voxel{v, material});
     }
 
     auto set_voxel(
-        vec3i pos, voxel v, material made_of
+        vec3i pos, color_id v, material_id material
     ) -> void {
-        set_voxel(pos.x, pos.y, pos.z, matter{v, made_of});
+        set_voxel(pos.x, pos.y, pos.z, voxel{v, material});
     }
 
-    [[nodiscard]] auto get_matter(
+    [[nodiscard]] auto get_voxel(
         int32 x, int32 y, int32 z
-    ) const -> matter {
-        return matter{get_voxel(x, y, z), get_material(x, y, z)};
+    ) const -> voxel {
+        return voxel{get_color(x, y, z), get_material(x, y, z)};
     }
 
-    [[nodiscard]] auto get_matter(
+    [[nodiscard]] auto get_voxel(
         vec3i pos
-    ) const -> matter {
-        return get_matter(pos.x, pos.y, pos.z);
+    ) const -> voxel {
+        return get_voxel(pos.x, pos.y, pos.z);
     }
 
     [[nodiscard]] auto get_material(
         int32 x, int32 y, int32 z
-    ) const -> material {
+    ) const -> material_id {
         return materials_.get(
             static_cast<std::size_t>(page_index(x / page_size, y / page_size, z / page_size)),
             voxel_page_local_index(x % page_size, y % page_size, z % page_size)
@@ -103,13 +103,13 @@ public:
 
     [[nodiscard]] auto get_material(
         vec3i pos
-    ) const -> material {
+    ) const -> material_id {
         return get_material(pos.x, pos.y, pos.z);
     }
 
     [[nodiscard]] auto get_page_material(
         int32 px, int32 py, int32 pz
-    ) const -> std::optional<material> {
+    ) const -> std::optional<material_id> {
         return materials_.whole_page(static_cast<std::size_t>(page_index(px, py, pz)));
     }
 
@@ -142,25 +142,25 @@ public:
         return states_.whole_page(static_cast<std::size_t>(page_index(px, py, pz)));
     }
 
-    [[nodiscard]] auto get_voxel(
+    [[nodiscard]] auto get_color(
         int32 x, int32 y, int32 z
-    ) const -> voxel {
+    ) const -> color_id {
         const auto& entry = pages_[page_index(x / page_size, y / page_size, z / page_size)];
 
         switch (entry.mode()) {
             case page_mode::empty:
-                return voxel{};
+                return color_id{};
             case page_mode::uniform:
-                return entry.fill_voxel();
+                return entry.fill_color();
             default:
-                return view_of(entry).voxel_at(x % page_size, y % page_size, z % page_size);
+                return view_of(entry).color_at(x % page_size, y % page_size, z % page_size);
         }
     }
 
-    [[nodiscard]] auto get_voxel(
+    [[nodiscard]] auto get_color(
         vec3i pos
-    ) const -> voxel {
-        return get_voxel(pos.x, pos.y, pos.z);
+    ) const -> color_id {
+        return get_color(pos.x, pos.y, pos.z);
     }
 
     [[nodiscard]] auto is_empty(
@@ -175,7 +175,7 @@ public:
                 return false;
             default:
                 return view_of(entry)
-                    .voxel_at(x % page_size, y % page_size, z % page_size)
+                    .color_at(x % page_size, y % page_size, z % page_size)
                     .is_empty();
         }
     }
@@ -219,15 +219,15 @@ public:
     auto compact_pages() -> uint32;
     [[nodiscard]] auto read_color_page(
         int32 x, int32 y, int32 z
-    ) const -> voxel_channel_view<voxel> {
+    ) const -> voxel_channel_view<color_id> {
         const auto& entry = pages_[page_index(x, y, z)];
         return entry.mode() == page_mode::dense ?
-            voxel_channel_view<voxel>{{}, pool_ptr_->get_dense(entry.dense_slot())} :
-            voxel_channel_view<voxel>{entry.fill_voxel(), {}};
+            voxel_channel_view<color_id>{{}, pool_ptr_->get_dense(entry.dense_slot())} :
+            voxel_channel_view<color_id>{entry.fill_color(), {}};
     }
     [[nodiscard]] auto read_material_page(
         int32 x, int32 y, int32 z
-    ) const -> voxel_channel_view<material> {
+    ) const -> voxel_channel_view<material_id> {
         return materials_.read_page(static_cast<std::size_t>(page_index(x, y, z)));
     }
     [[nodiscard]] auto read_state_page(
@@ -276,7 +276,7 @@ public:
 
     auto invalidate() -> void;
 
-    auto fill(matter value) -> void;
+    auto fill(voxel value) -> void;
 
     auto clone_pages_from(const voxel_content& source) -> void;
 
@@ -286,10 +286,10 @@ public:
         return pages_[page_index(px, py, pz)].mode();
     }
 
-    [[nodiscard]] auto get_page_fill(
+    [[nodiscard]] auto get_page_color(
         int32 px, int32 py, int32 pz
-    ) const -> voxel {
-        return pages_[page_index(px, py, pz)].fill_voxel();
+    ) const -> color_id {
+        return pages_[page_index(px, py, pz)].fill_color();
     }
 
     [[nodiscard]] auto get_page(
@@ -314,8 +314,8 @@ private:
     friend class model;
     friend class model_edit_session;
 
-    auto set_voxel_raw_(int32 x, int32 y, int32 z, matter value) -> void;
-    auto fill_page_raw_(int32 px, int32 py, int32 pz, matter value) -> void;
+    auto set_voxel_raw_(int32 x, int32 y, int32 z, voxel value) -> void;
+    auto fill_page_raw_(int32 px, int32 py, int32 pz, voxel value) -> void;
 
     [[nodiscard]] auto page_index(
         int32 px, int32 py, int32 pz

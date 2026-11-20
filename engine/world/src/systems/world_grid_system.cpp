@@ -107,8 +107,8 @@ auto world_grid_system::get_loader_stats() const -> column_gen_stats {
     return columns_.loader ? columns_.loader->get_gen_stats() : column_gen_stats{};
 }
 
-auto world_grid_system::get_loader_job_stats() const -> job_group_stats {
-    return columns_.loader ? columns_.loader->get_job_stats() : job_group_stats{};
+auto world_grid_system::get_loader_task_stats() const -> task_group_stats {
+    return columns_.loader ? columns_.loader->get_task_stats() : task_group_stats{};
 }
 
 auto world_grid_system::get_stats() const -> const world_grid_system_stats& {
@@ -205,7 +205,7 @@ auto world_grid_system::fill_face_(
     const auto at = chunk_coord + spatial::cube::normal_offset(face);
 
     if (auto neighbor = model_at_(layer, at); neighbor.valid()) {
-        vol.set_boundary_slice(face, neighbor);
+        vol.set_boundary_slice(face, neighbor, world_->catalog().materials.swaying());
         return true;
     }
 

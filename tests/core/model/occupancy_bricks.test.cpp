@@ -22,12 +22,12 @@ TEST_CASE(
     std::mt19937 rng{3};
     std::uniform_int_distribution<int32> place{0, side - 1};
     for (int32 i = 0; i < 4000; ++i) {
-        scattered_model.set_voxel(place(rng), place(rng), place(rng), voxels::gray[8]);
+        scattered_model.set_voxel(place(rng), place(rng), place(rng), color_ids::gray[8]);
     }
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
             for (int32 y = 0; y < 12; ++y) {
-                scattered_model.set_voxel(x, y, z, voxels::brown[4]);
+                scattered_model.set_voxel(x, y, z, color_ids::brown[4]);
             }
         }
     }
@@ -59,7 +59,7 @@ TEST_CASE(
             for (int32 y = 0; y < size.y; ++y) {
                 for (int32 x = 0; x < size.x; ++x) {
                     if (filled(rng) || y == 0) {
-                        figure.set_voxel(x, y, z, voxels::gray[8]);
+                        figure.set_voxel(x, y, z, color_ids::gray[8]);
                     }
                 }
             }
@@ -101,7 +101,7 @@ TEST_CASE(
                 std::cos(static_cast<float32>(z) * 0.09F);
             const int32 top = 24 + static_cast<int32>(wave * 9.0F);
             for (int32 y = 0; y <= top; ++y) {
-                hills.set_voxel(x, y, z, y == top ? voxels::green[4] : voxels::brown[4]);
+                hills.set_voxel(x, y, z, y == top ? color_ids::green[4] : color_ids::brown[4]);
             }
         }
     }

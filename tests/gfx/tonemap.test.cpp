@@ -8,7 +8,9 @@ import vw.gfx;
 
 using namespace vw;
 
-TEST_CASE("a display colour survives the trip into the scene and back", "[tonemap]") {
+TEST_CASE(
+    "a display colour survives the trip into the scene and back", "[tonemap]"
+) {
     const gfx::tonemap_settings curves[] = {
         {},
         {.exposure = 0.4f, .white_point = 0.5f},
@@ -29,11 +31,13 @@ TEST_CASE("a display colour survives the trip into the scene and back", "[tonema
     }
 }
 
-TEST_CASE("the white point is the scene level that lands on display white", "[tonemap]") {
+TEST_CASE(
+    "the white point is the scene level that lands on display white", "[tonemap]"
+) {
     const gfx::tonemap_settings curve{};
 
     const float32 scene_white = curve.white_point / curve.exposure;
-    const vec3f shown = gfx::display_from_scene(vec3f{scene_white, 0.0f, 0.0f}, curve);
+    const vec3f shown         = gfx::display_from_scene(vec3f{scene_white, 0.0f, 0.0f}, curve);
 
     CHECK(shown.x == Catch::Approx(1.0f).margin(1e-5));
     CHECK(shown.y == 0.0f);

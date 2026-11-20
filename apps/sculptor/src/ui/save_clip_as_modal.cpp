@@ -118,7 +118,12 @@ auto save_clip_as_modal::save_clip_() -> bool {
 
     if (!has_overwrite_confirmation_) {
         const fs::path filepath = app_state::clip_dir() / std::format("{}.voxa", name_);
-        if (fs::exists(filepath)) {
+        const auto exists       = vw::fs::exists(filepath);
+        if (!exists) {
+            error_ = exists.error().describe();
+            return false;
+        }
+        if (*exists) {
             need_overwrite_confirmation_ = true;
             return false;
         }

@@ -26,7 +26,7 @@ auto paint_voxel_operation::execute() -> void {
     const auto before = previous_version_.view();
     const auto edited = engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& edit) {
         edit.set_voxel(
-            params_.position, matter{params_.new_voxel, before.get_material(params_.position)}
+            params_.position, voxel{params_.new_voxel, before.get_material(params_.position)}
         );
     });
     if (edited) {

@@ -33,7 +33,10 @@ struct camera_hint {
 
 class camera_rig {
 public:
-    explicit camera_rig(testbed_app& stand) : stand_{&stand} {}
+    explicit camera_rig(
+        testbed_app& stand
+    )
+        : stand_{&stand} {}
 
     virtual ~camera_rig() = default;
 

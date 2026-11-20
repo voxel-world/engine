@@ -17,7 +17,7 @@ struct game_world {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
 };
@@ -29,7 +29,7 @@ auto shallow_params() -> ecs::perlin_terrain_generator::params {
 }
 
 auto start_streaming(
-    ecs::world& w, job_system& jobs
+    ecs::world& w, task_executor& jobs
 ) -> void {
     auto& models = w.resource<vw::content::model_registry>();
     auto& gs     = w.system<ecs::world_grid_system>();
@@ -56,7 +56,6 @@ auto tick_until_placed(
 
     for (int32 frame = 0; frame < 4000 && placement.is_waiting(ent); ++frame) {
         w.step();
-        w.clear_changed();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     return !placement.is_waiting(ent);
@@ -144,7 +143,7 @@ TEST_CASE(
 TEST_CASE(
     "an entity is put above the surface once its column is loaded", "[game][spawn]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     game_world g;
     auto& w = g.world;
     game::install_systems(w, g.assets);

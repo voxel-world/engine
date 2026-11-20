@@ -3,7 +3,7 @@ export module vw.core:model.occupancy;
 import std;
 
 import :types;
-import :voxel;
+import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
 import :model.identity;

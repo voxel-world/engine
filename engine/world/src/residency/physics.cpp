@@ -22,10 +22,9 @@ auto same_description(
 ) -> bool {
     return left.box.center == right.box.center && left.box.half == right.box.half &&
         left.box.axes == right.box.axes && left.layer == right.layer && left.owner == right.owner &&
-        left.motion == right.motion && left.matter.mass == right.matter.mass &&
-        left.matter.friction == right.matter.friction &&
-        left.matter.shoves == right.matter.shoves && left.collides_with == right.collides_with &&
-        left.still == right.still;
+        left.motion == right.motion && left.voxel.mass == right.voxel.mass &&
+        left.voxel.friction == right.voxel.friction && left.voxel.shoves == right.voxel.shoves &&
+        left.collides_with == right.collides_with && left.still == right.still;
 }
 
 auto support_region(

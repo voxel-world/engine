@@ -84,8 +84,8 @@ public:
               context,
               size,
               vk::BufferUsageFlagBits::eVertexBuffer |     //
-                  vk::BufferUsageFlagBits::eTransferSrc |   //
-                  vk::BufferUsageFlagBits::eTransferDst,    //
+                  vk::BufferUsageFlagBits::eTransferSrc |  //
+                  vk::BufferUsageFlagBits::eTransferDst,   //
               vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
           ) {}
 
@@ -97,8 +97,8 @@ public:
               context,
               sizeof(T) * vertices.size(),
               vk::BufferUsageFlagBits::eVertexBuffer |     //
-                  vk::BufferUsageFlagBits::eTransferSrc |   //
-                  vk::BufferUsageFlagBits::eTransferDst,    //
+                  vk::BufferUsageFlagBits::eTransferSrc |  //
+                  vk::BufferUsageFlagBits::eTransferDst,   //
               vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
           ) {
         copy_from_vector(vertices);
@@ -114,8 +114,8 @@ public:
               context,
               size,
               vk::BufferUsageFlagBits::eIndexBuffer |      //
-                  vk::BufferUsageFlagBits::eTransferSrc |   //
-                  vk::BufferUsageFlagBits::eTransferDst,    //
+                  vk::BufferUsageFlagBits::eTransferSrc |  //
+                  vk::BufferUsageFlagBits::eTransferDst,   //
               vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
           ) {}
 
@@ -127,8 +127,8 @@ public:
               context,
               sizeof(T) * indices.size(),
               vk::BufferUsageFlagBits::eIndexBuffer |      //
-                  vk::BufferUsageFlagBits::eTransferSrc |   //
-                  vk::BufferUsageFlagBits::eTransferDst,    //
+                  vk::BufferUsageFlagBits::eTransferSrc |  //
+                  vk::BufferUsageFlagBits::eTransferDst,   //
               vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
           ) {
         copy_from(indices.data(), size_);
@@ -175,7 +175,9 @@ public:
 
     template <typename T>
     storage_buffer(
-        vulkan_context& context, const std::vector<T>& data, vk::BufferUsageFlags additional_usage = {}
+        vulkan_context& context,
+        const std::vector<T>& data,
+        vk::BufferUsageFlags additional_usage = {}
     )
         : buffer(
               context,
@@ -194,9 +196,9 @@ public:
         : buffer(
               context,
               size,
-              vk::BufferUsageFlagBits::eVertexBuffer |      //
-                  vk::BufferUsageFlagBits::eTransferSrc |    //
-                  vk::BufferUsageFlagBits::eTransferDst,     //
+              vk::BufferUsageFlagBits::eVertexBuffer |     //
+                  vk::BufferUsageFlagBits::eTransferSrc |  //
+                  vk::BufferUsageFlagBits::eTransferDst,   //
               vk::MemoryPropertyFlagBits::eDeviceLocal
           ) {}
 };
@@ -209,9 +211,9 @@ public:
         : buffer(
               context,
               size,
-              vk::BufferUsageFlagBits::eIndexBuffer |        //
-                  vk::BufferUsageFlagBits::eTransferSrc |    //
-                  vk::BufferUsageFlagBits::eTransferDst,     //
+              vk::BufferUsageFlagBits::eIndexBuffer |      //
+                  vk::BufferUsageFlagBits::eTransferSrc |  //
+                  vk::BufferUsageFlagBits::eTransferDst,   //
               vk::MemoryPropertyFlagBits::eDeviceLocal
           ) {}
 };
@@ -224,9 +226,9 @@ public:
         : buffer(
               context,
               size,
-              vk::BufferUsageFlagBits::eStorageBuffer |      //
-                  vk::BufferUsageFlagBits::eTransferSrc |    //
-                  vk::BufferUsageFlagBits::eTransferDst |    //
+              vk::BufferUsageFlagBits::eStorageBuffer |    //
+                  vk::BufferUsageFlagBits::eTransferSrc |  //
+                  vk::BufferUsageFlagBits::eTransferDst |  //
                   additional_usage,
               vk::MemoryPropertyFlagBits::eDeviceLocal
           ) {}

@@ -54,7 +54,7 @@ private:
         std::string_view model;
         vec3i size;
         vec3f rest;
-        voxel fill;
+        color_id fill;
         float32 lift;
         float32 peak;
     };
@@ -64,28 +64,28 @@ private:
          .model  = "crowd_body",
          .size   = {6, 12, 4},
          .rest   = {-3.0f, 0.0f, -2.0f},
-         .fill   = voxels::blue[4],
+         .fill   = color_ids::blue[4],
          .lift   = 1.0f,
          .peak   = 0.30f},
         {.target = "head",
          .model  = "crowd_head",
          .size   = {6, 6, 6},
          .rest   = {-3.0f, 13.0f, -3.0f},
-         .fill   = voxels::brown[4],
+         .fill   = color_ids::brown[4],
          .lift   = 2.0f,
          .peak   = 0.45f},
         {.target = "hand_left",
          .model  = "crowd_hand",
          .size   = {3, 8, 3},
          .rest   = {-7.0f, 2.0f, -1.5f},
-         .fill   = voxels::green[8],
+         .fill   = color_ids::green[8],
          .lift   = 6.0f,
          .peak   = 0.15f},
         {.target = "hand_right",
          .model  = "crowd_hand",
          .size   = {3, 8, 3},
          .rest   = {4.0f, 2.0f, -1.5f},
-         .fill   = voxels::green[8],
+         .fill   = color_ids::green[8],
          .lift   = 6.0f,
          .peak   = 0.60f},
     }};

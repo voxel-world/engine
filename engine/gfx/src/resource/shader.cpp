@@ -33,7 +33,7 @@ shader::shader(
     stage_           = to_vulkan_shader_stage(type);
     const auto bytes = fs::read_bytes(path);
     if (!bytes) {
-        throw std::runtime_error(fs::describe(bytes.error()));
+        throw std::runtime_error(bytes.error().describe());
     }
     if (bytes->empty() || bytes->size() % sizeof(uint32) != 0) {
         throw std::runtime_error(std::format("invalid SPIR-V size: {}", path));

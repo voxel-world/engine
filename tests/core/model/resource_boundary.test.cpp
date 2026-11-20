@@ -14,12 +14,12 @@ TEST_CASE(
     REQUIRE_FALSE(resource.managed());
     const auto& legacy = resource.legacy_model();
     REQUIRE(legacy != nullptr);
-    legacy->set_voxel({1, 2, 3}, voxel{7});
+    legacy->set_voxel({1, 2, 3}, color_id{7});
 
     auto wrapped = content::legacy_model_resource(legacy);
     REQUIRE(wrapped.legacy_model().get() == legacy.get());
     REQUIRE(wrapped.identity() == resource.identity());
-    REQUIRE(wrapped.read().get_voxel({1, 2, 3}) == voxel{7});
+    REQUIRE(wrapped.read().get_color({1, 2, 3}) == color_id{7});
 }
 
 TEST_CASE(
@@ -28,12 +28,12 @@ TEST_CASE(
     content::model_store store;
     auto builder = store.create_builder({8, 8, 8});
     REQUIRE(builder.has_value());
-    REQUIRE(builder->set_voxel({1, 2, 3}, {voxel{7}, material{}}));
+    REQUIRE(builder->set_voxel({1, 2, 3}, {color_id{7}, material_id{}}));
     auto owner = store.create_dynamic(std::move(*builder));
     REQUIRE(owner.has_value());
     auto resource = content::resource_from(store, owner->reference());
     REQUIRE(resource.has_value());
     REQUIRE(resource->managed());
     REQUIRE(resource->legacy_model() == nullptr);
-    REQUIRE(resource->read().get_voxel({1, 2, 3}) == voxel{7});
+    REQUIRE(resource->read().get_color({1, 2, 3}) == color_id{7});
 }

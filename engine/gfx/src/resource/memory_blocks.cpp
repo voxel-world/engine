@@ -11,9 +11,10 @@ namespace {
 constexpr log::log_category lc_memory_{"memory"};
 }
 
-memory_blocks::memory_blocks(vulkan_context& context)
-    : context_(&context)
-    , properties_(context.get_physical_device().getMemoryProperties()) {}
+memory_blocks::memory_blocks(
+    vulkan_context& context
+)
+    : context_(&context), properties_(context.get_physical_device().getMemoryProperties()) {}
 
 memory_blocks::~memory_blocks() {
     const vk::Device device = context_->get_device();
@@ -28,8 +29,9 @@ memory_blocks::~memory_blocks() {
     }
 }
 
-auto memory_blocks::take(const vk::MemoryRequirements& needs, vk::MemoryPropertyFlags properties)
-    -> memory_piece {
+auto memory_blocks::take(
+    const vk::MemoryRequirements& needs, vk::MemoryPropertyFlags properties
+) -> memory_piece {
     const std::scoped_lock lock{mutex_};
 
     const uint32 type              = type_for_(needs.memoryTypeBits, properties);
@@ -65,7 +67,9 @@ auto memory_blocks::take(const vk::MemoryRequirements& needs, vk::MemoryProperty
     return piece_of(index, carve_(blocks_[index], needs.size, alignment).value());
 }
 
-auto memory_blocks::give_back(const memory_piece& piece) -> void {
+auto memory_blocks::give_back(
+    const memory_piece& piece
+) -> void {
     const std::scoped_lock lock{mutex_};
 
     auto& owner = blocks_[piece.block];
@@ -90,7 +94,8 @@ auto memory_blocks::give_back(const memory_piece& piece) -> void {
         span_free{.offset = piece.offset, .size = piece.size}
     );
 
-    if (const auto next = std::next(at); next != gaps.end() && at->offset + at->size == next->offset) {
+    if (const auto next = std::next(at);
+        next != gaps.end() && at->offset + at->size == next->offset) {
         at->size += next->size;
         gaps.erase(next);
     }
@@ -107,16 +112,21 @@ auto memory_blocks::get_stats() const -> memory_blocks_stats {
     return stats_;
 }
 
-auto memory_blocks::type_for_(uint32 allowed, vk::MemoryPropertyFlags properties) const -> uint32 {
+auto memory_blocks::type_for_(
+    uint32 allowed, vk::MemoryPropertyFlags properties
+) const -> uint32 {
     for (uint32 i = 0; i < properties_.memoryTypeCount; ++i) {
-        if ((allowed & (1U << i)) != 0 && (properties_.memoryTypes[i].propertyFlags & properties) == properties) {
+        if ((allowed & (1U << i)) != 0 &&
+            (properties_.memoryTypes[i].propertyFlags & properties) == properties) {
             return i;
         }
     }
     throw std::runtime_error("failed to find suitable memory type");
 }
 
-auto memory_blocks::make_block_(uint32 type, vk::DeviceSize size, bool single) -> uint32 {
+auto memory_blocks::make_block_(
+    uint32 type, vk::DeviceSize size, bool single
+) -> uint32 {
     const auto started      = std::chrono::steady_clock::now();
     const vk::Device device = context_->get_device();
 
@@ -130,8 +140,9 @@ auto memory_blocks::make_block_(uint32 type, vk::DeviceSize size, bool single) -
         .single = single,
     };
     if (properties_.memoryTypes[type].propertyFlags & vk::MemoryPropertyFlagBits::eHostVisible) {
-        made.mapped =
-            static_cast<std::byte*>(vk_must(device.mapMemory(made.memory, 0, size), "map memory block"));
+        made.mapped = static_cast<std::byte*>(
+            vk_must(device.mapMemory(made.memory, 0, size), "map memory block")
+        );
     }
     if (!single) {
         made.gaps.push_back({.offset = 0, .size = size});
@@ -142,9 +153,13 @@ auto memory_blocks::make_block_(uint32 type, vk::DeviceSize size, bool single) -
 
     if (!single) {
         log::info(
-            lc_memory_, "block {} of {} MB for memory type {} made in {:.2f} ms", stats_.blocks,
-            size >> 20, type,
-            std::chrono::duration<float32, std::milli>(std::chrono::steady_clock::now() - started).count()
+            lc_memory_,
+            "block {} of {} MB for memory type {} made in {:.2f} ms",
+            stats_.blocks,
+            size >> 20,
+            type,
+            std::chrono::duration<float32, std::milli>(std::chrono::steady_clock::now() - started)
+                .count()
         );
     }
 
@@ -158,8 +173,9 @@ auto memory_blocks::make_block_(uint32 type, vk::DeviceSize size, bool single) -
     return static_cast<uint32>(blocks_.size() - 1);
 }
 
-auto memory_blocks::carve_(block& from, vk::DeviceSize size, vk::DeviceSize alignment)
-    -> std::optional<vk::DeviceSize> {
+auto memory_blocks::carve_(
+    block& from, vk::DeviceSize size, vk::DeviceSize alignment
+) -> std::optional<vk::DeviceSize> {
     for (auto gap = from.gaps.begin(); gap != from.gaps.end(); ++gap) {
         const vk::DeviceSize start = (gap->offset + alignment - 1) / alignment * alignment;
         const vk::DeviceSize end   = gap->offset + gap->size;

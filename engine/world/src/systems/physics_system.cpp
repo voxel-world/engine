@@ -158,7 +158,7 @@ auto physics_system::refit_body_(
         moving != nullptr ?
         physics::body_motion::driven :
         physics::body_motion::fixed;
-    const physics::body_matter matter{
+    const physics::body_matter voxel{
         .mass = std::max(
             loose != nullptr      ? loose->mass :
                 moving != nullptr ? moving->mass :
@@ -176,7 +176,7 @@ auto physics_system::refit_body_(
             .layer         = layer,
             .owner         = (static_cast<uint64>(ent.generation) << 32U) | ent.index,
             .motion        = motion,
-            .matter        = matter,
+            .voxel         = voxel,
             .collides_with = collides_with,
         });
         if (moving != nullptr) {
@@ -186,7 +186,7 @@ auto physics_system::refit_body_(
     }
     space_.place(body, shape);
     space_.set_layer(body, layer);
-    space_.set_motion(body, motion, matter, collides_with);
+    space_.set_motion(body, motion, voxel, collides_with);
     if (physics::moves_itself(motion)) {
         space_.set_velocity(body, moving->velocity);
     }

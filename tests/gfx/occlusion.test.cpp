@@ -56,9 +56,9 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     vw::content::model m{ids, pages, 64, 64, 64};
-    m.set_voxel(10, 20, 30, voxels::gray[10]);
-    m.set_voxel(11, 20, 30, voxels::gray[10]);
-    m.set_voxel(40, 22, 33, voxels::gray[4]);
+    m.set_voxel(10, 20, 30, color_ids::gray[10]);
+    m.set_voxel(11, 20, 30, color_ids::gray[10]);
+    m.set_voxel(40, 22, 33, color_ids::gray[4]);
 
     const gfx::mesh simple =
         gfx::simple_mesh_generator::generate_mesh_data({.voxels = m.read_view()});
@@ -88,7 +88,7 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     vw::content::model leafy{ids, pages, 64, 64, 64};
-    leafy.set_voxel(5, 5, 5, voxels::green[3], materials::leaves);
+    leafy.set_voxel(5, 5, 5, color_ids::green[3], material_ids::leaves);
     REQUIRE(gfx::simple_mesh_generator::generate_mesh_data({.voxels = leafy.read_view()}).sways);
 
     vw::content::model empty{ids, pages, 64, 64, 64};

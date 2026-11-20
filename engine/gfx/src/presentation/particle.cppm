@@ -35,7 +35,7 @@ struct particle_kind final {
 struct particle_seed final {
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 0.0f};
-    voxel look;
+    color_id look;
     float32 age = 0.0f;
     vec3f anchor{0.0f, 0.0f, 0.0f};
 };
@@ -104,7 +104,7 @@ public:
 
     [[nodiscard]] auto look(
         uint32 slot
-    ) const -> voxel {
+    ) const -> color_id {
         return look_[slot];
     }
 
@@ -148,7 +148,7 @@ private:
     std::vector<vec3f> anchor_;
     std::vector<float32> age_;
     std::vector<uint16> kind_;
-    std::vector<voxel> look_;
+    std::vector<color_id> look_;
     std::vector<uint8> state_;
     std::vector<vec3i> open_low_;
     std::vector<int32> open_side_;

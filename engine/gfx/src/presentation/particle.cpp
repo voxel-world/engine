@@ -58,7 +58,7 @@ auto particle_pool::resize(
     anchor_.assign(capacity, vec3f{0.0f, 0.0f, 0.0f});
     age_.assign(capacity, 0.0f);
     kind_.assign(capacity, 0);
-    look_.assign(capacity, voxel{});
+    look_.assign(capacity, color_id{});
     state_.assign(capacity, dead);
     open_low_.assign(capacity, vec3i{0, 0, 0});
     open_side_.assign(capacity, 0);
@@ -265,7 +265,7 @@ auto particle_pool::forget_open_cubes(
         if (change.whole_chunk) {
             mark(forgotten_whole_, change.chunk);
         } else {
-            mark(forgotten_pages_, shifted(change.voxel, to_page));
+            mark(forgotten_pages_, shifted(change.position, to_page));
         }
     }
 }

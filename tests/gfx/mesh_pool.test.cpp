@@ -14,14 +14,14 @@ namespace {
 class pool_fixture {
 public:
     pool_fixture()
-        : jobs_{2}
-        , pool_{registry_, jobs_}
+        : executor_{2}
+        , pool_{registry_, executor_}
         , model_{std::make_shared<vw::content::model>(identity_pool_, pages_, 64, 64, 64)} {
         for (int32 x = 0; x < 64; ++x) {
             for (int32 z = 0; z < 64; ++z) {
                 const int32 height = 8 + ((x + z) % 3);
                 for (int32 y = 0; y < height; ++y) {
-                    model_->set_voxel(x, y, z, voxels::green[6]);
+                    model_->set_voxel(x, y, z, color_ids::green[6]);
                 }
             }
         }
@@ -55,8 +55,8 @@ public:
 private:
     vw::content::model_identity_pool identity_pool_;
     vw::content::page_pool pages_;
-    voxel_registry registry_;
-    job_system jobs_;
+    voxel_catalog registry_;
+    task_executor executor_;
     gfx::mesh_pool pool_;
     std::shared_ptr<vw::content::model> model_;
 };
@@ -68,9 +68,9 @@ TEST_CASE(
 ) {
     vw::content::model_registry models;
     auto model = vw::content::create_model_resource(models, vec3i{8, 8, 8});
-    model.edit().set(1, 1, 1, voxels::gray[8]);
-    voxel_registry registry;
-    job_system jobs{1};
+    model.edit().set(1, 1, 1, color_ids::gray[8]);
+    voxel_catalog registry;
+    task_executor jobs{1};
     gfx::mesh_pool pool{registry, jobs};
 
     pool.stop_gen_threads();
@@ -86,9 +86,9 @@ TEST_CASE(
 ) {
     vw::content::model_registry models;
     auto model = vw::content::create_model_resource(models, vec3i{8, 8, 8});
-    model.edit().set(1, 1, 1, voxels::gray[8]);
-    voxel_registry registry;
-    job_system jobs{1};
+    model.edit().set(1, 1, 1, color_ids::gray[8]);
+    voxel_catalog registry;
+    task_executor jobs{1};
     gfx::mesh_pool first{registry, jobs};
     gfx::mesh_pool second{registry, jobs};
 
@@ -105,13 +105,13 @@ TEST_CASE(
     "a pending managed mesh survives removal of its owner and store", "[mesh][model_runtime]"
 ) {
     vw::content::model_identity_pool identities;
-    voxel_registry registry;
+    voxel_catalog registry;
     std::promise<void> released;
     std::promise<void> started;
     auto gate  = released.get_future().share();
     auto begun = started.get_future();
-    job_system jobs{1};
-    job_group blocker{jobs};
+    task_executor jobs{1};
+    task_group blocker{jobs};
     gfx::mesh_pool pool{registry, jobs};
     using release_signal = decltype([](std::promise<void>* signal) { signal->set_value(); });
     std::unique_ptr<std::promise<void>, release_signal> unblock{&released};
@@ -125,7 +125,7 @@ TEST_CASE(
         vw::content::model_store store{identities};
         auto builder = store.create_builder({64, 64, 64});
         REQUIRE(builder.has_value());
-        REQUIRE(builder->fill(voxels::red[8]).has_value());
+        REQUIRE(builder->fill(color_ids::red[8]).has_value());
         auto owner = store.create_dynamic(std::move(*builder));
         REQUIRE(owner.has_value());
         auto resource = vw::content::resource_from(store, owner->reference());
@@ -174,17 +174,17 @@ TEST_CASE(
 ) {
     vw::content::model_registry registry;
     auto model = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
-    model.edit().set(63, 2, 2, voxels::gray[8]);
+    model.edit().set(63, 2, 2, color_ids::gray[8]);
     auto neighbor = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
-    neighbor.edit().set(0, 2, 2, voxels::gray[8]);
+    neighbor.edit().set(0, 2, 2, color_ids::gray[8]);
     auto volume = std::make_shared<vw::content::chunk_volume>(model);
     for (const spatial::cube::face face : spatial::cube::faces) {
         volume->set_boundary_air(face);
     }
 
-    voxel_registry voxels;
-    job_system jobs{1};
-    job_group blocker{jobs};
+    voxel_catalog voxels;
+    task_executor jobs{1};
+    task_group blocker{jobs};
     gfx::mesh_pool pool{voxels, jobs};
     std::promise<void> released;
     std::promise<void> started;
@@ -230,13 +230,13 @@ TEST_CASE(
 ) {
     vw::content::model_registry registry;
     auto model = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
-    model.edit().set(63, 2, 2, voxels::gray[8]);
+    model.edit().set(63, 2, 2, color_ids::gray[8]);
     auto neighbor = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
-    neighbor.edit().set(0, 2, 2, voxels::gray[8]);
+    neighbor.edit().set(0, 2, 2, color_ids::gray[8]);
     auto volume = std::make_shared<vw::content::chunk_volume>(model);
     volume->set_boundary_air(spatial::cube::face::pos_x);
-    voxel_registry voxels;
-    job_system jobs{2};
+    voxel_catalog voxels;
+    task_executor jobs{2};
     gfx::mesh_pool pool{voxels, jobs};
     REQUIRE(pool.request_mesh(model, volume));
     pool.wait_for_generation();
@@ -286,7 +286,7 @@ TEST_CASE(
     REQUIRE(fixture.pool().get_gen_stats().held == 2);
 
     const auto before = fixture.identity();
-    fixture.voxels().set_voxel(0, 40, 0, voxels::gray[8]);
+    fixture.voxels().set_voxel(0, 40, 0, color_ids::gray[8]);
     const auto after = fixture.identity();
     REQUIRE(before.generation != after.generation);
 
@@ -313,8 +313,8 @@ TEST_CASE(
         fixture.request(1);
         for (int32 x = 0; x < 64; ++x) {
             for (int32 z = 0; z < 64; ++z) {
-                fixture.voxels().set_voxel(x, 30, z, voxels::gray[8]);
-                fixture.voxels().set_voxel(x, 0, z, voxels::air);
+                fixture.voxels().set_voxel(x, 30, z, color_ids::gray[8]);
+                fixture.voxels().set_voxel(x, 0, z, color_ids::air);
             }
         }
         fixture.settle();
@@ -352,12 +352,12 @@ TEST_CASE(
 ) {
     vw::content::model_identity_pool identity_pool;
     vw::content::page_pool pages;
-    voxel_registry registry;
-    job_system jobs{2};
+    voxel_catalog registry;
+    task_executor jobs{2};
     gfx::mesh_pool pool{registry, jobs};
 
     auto small = std::make_shared<vw::content::model>(identity_pool, pages, 32, 32, 32);
-    small->set_voxel(4, 4, 4, voxels::gray[8]);
+    small->set_voxel(4, 4, 4, color_ids::gray[8]);
 
     REQUIRE(pool.request_mesh(
         vw::content::legacy_model_resource(small), nullptr, gfx::mesh_options{.lod_step = 4}

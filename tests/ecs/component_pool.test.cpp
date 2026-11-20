@@ -21,13 +21,22 @@ int live_instances = 0;
 struct tracked_component {
     std::string label;
 
-    explicit tracked_component(std::string text = {}) : label{std::move(text)} {
+    explicit tracked_component(
+        std::string text = {}
+    )
+        : label{std::move(text)} {
         ++live_instances;
     }
-    tracked_component(const tracked_component& other) : label{other.label} {
+    tracked_component(
+        const tracked_component& other
+    )
+        : label{other.label} {
         ++live_instances;
     }
-    tracked_component(tracked_component&& other) noexcept : label{std::move(other.label)} {
+    tracked_component(
+        tracked_component&& other
+    ) noexcept
+        : label{std::move(other.label)} {
         ++live_instances;
     }
     auto operator=(const tracked_component&) -> tracked_component& = delete;
@@ -39,7 +48,9 @@ struct tracked_component {
 
 }  // namespace
 
-TEST_CASE("component_pool emplace and get", "[component_pool]") {
+TEST_CASE(
+    "component_pool emplace and get", "[component_pool]"
+) {
     component_pool<test_component> pool;
 
     entity e{0, 0};
@@ -50,13 +61,17 @@ TEST_CASE("component_pool emplace and get", "[component_pool]") {
     REQUIRE(pool.size() == 1);
 }
 
-TEST_CASE("component_pool get returns nullptr for absent entity", "[component_pool]") {
+TEST_CASE(
+    "component_pool get returns nullptr for absent entity", "[component_pool]"
+) {
     component_pool<test_component> pool;
 
     REQUIRE(pool.get(entity{7, 0}) == nullptr);
 }
 
-TEST_CASE("component_pool distinguishes generations", "[component_pool]") {
+TEST_CASE(
+    "component_pool distinguishes generations", "[component_pool]"
+) {
     component_pool<test_component> pool;
 
     pool.emplace(entity{3, 0}, 1);
@@ -65,7 +80,9 @@ TEST_CASE("component_pool distinguishes generations", "[component_pool]") {
     REQUIRE_FALSE(pool.has(entity{3, 1}));
 }
 
-TEST_CASE("component_pool remove", "[component_pool]") {
+TEST_CASE(
+    "component_pool remove", "[component_pool]"
+) {
     component_pool<test_component> pool;
 
     entity e{0, 0};
@@ -76,7 +93,9 @@ TEST_CASE("component_pool remove", "[component_pool]") {
     REQUIRE(pool.size() == 0);
 }
 
-TEST_CASE("component_pool emplace on existing entity overwrites in place", "[component_pool]") {
+TEST_CASE(
+    "component_pool emplace on existing entity overwrites in place", "[component_pool]"
+) {
     component_pool<test_component> pool;
 
     entity e{0, 0};
@@ -87,7 +106,9 @@ TEST_CASE("component_pool emplace on existing entity overwrites in place", "[com
     REQUIRE(pool.get(e)->value == 42);
 }
 
-TEST_CASE("component_pool keeps a dense array", "[component_pool]") {
+TEST_CASE(
+    "component_pool keeps a dense array", "[component_pool]"
+) {
     component_pool<test_component> pool;
 
     const std::vector<entity> entities = {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}};
@@ -106,7 +127,9 @@ TEST_CASE("component_pool keeps a dense array", "[component_pool]") {
     }
 }
 
-TEST_CASE("component_pool remove swaps the last element into the hole", "[component_pool]") {
+TEST_CASE(
+    "component_pool remove swaps the last element into the hole", "[component_pool]"
+) {
     component_pool<test_component> pool;
 
     pool.emplace(entity{0, 0}, 10);
@@ -121,7 +144,9 @@ TEST_CASE("component_pool remove swaps the last element into the hole", "[compon
     REQUIRE(pool.get(entity{1, 0})->value == 20);
 }
 
-TEST_CASE("component_pool batch_remove", "[component_pool]") {
+TEST_CASE(
+    "component_pool batch_remove", "[component_pool]"
+) {
     component_pool<test_component> pool;
 
     const std::vector<entity> entities = {{0, 0}, {1, 0}, {2, 0}};
@@ -137,7 +162,9 @@ TEST_CASE("component_pool batch_remove", "[component_pool]") {
     REQUIRE(pool.size() == 0);
 }
 
-TEST_CASE("component_pool grows the sparse table on demand", "[component_pool]") {
+TEST_CASE(
+    "component_pool grows the sparse table on demand", "[component_pool]"
+) {
     component_pool<test_component> pool;
 
     pool.emplace(entity{10, 0}, 5);
@@ -147,7 +174,9 @@ TEST_CASE("component_pool grows the sparse table on demand", "[component_pool]")
     REQUIRE(pool.get(entity{2000, 0})->value == 6);
 }
 
-TEST_CASE("component_pool destroys non-trivial components", "[component_pool]") {
+TEST_CASE(
+    "component_pool destroys non-trivial components", "[component_pool]"
+) {
     live_instances = 0;
 
     {
@@ -165,7 +194,9 @@ TEST_CASE("component_pool destroys non-trivial components", "[component_pool]") 
     REQUIRE(live_instances == 0);
 }
 
-TEST_CASE("component_pool relocates non-trivial components on growth", "[component_pool]") {
+TEST_CASE(
+    "component_pool relocates non-trivial components on growth", "[component_pool]"
+) {
     live_instances = 0;
 
     {
@@ -185,7 +216,9 @@ TEST_CASE("component_pool relocates non-trivial components on growth", "[compone
     REQUIRE(live_instances == 0);
 }
 
-TEST_CASE("component_pool clear destroys everything", "[component_pool]") {
+TEST_CASE(
+    "component_pool clear destroys everything", "[component_pool]"
+) {
     live_instances = 0;
 
     component_pool<tracked_component> pool;
@@ -199,7 +232,9 @@ TEST_CASE("component_pool clear destroys everything", "[component_pool]") {
     REQUIRE_FALSE(pool.has(entity{0, 0}));
 }
 
-TEST_CASE("dynamic_pool stores a component known only at runtime", "[component_pool]") {
+TEST_CASE(
+    "dynamic_pool stores a component known only at runtime", "[component_pool]"
+) {
     dynamic_pool pool{component_layout{.size = sizeof(int), .align = alignof(int)}};
 
     entity first{0, 0};

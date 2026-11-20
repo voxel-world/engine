@@ -108,13 +108,13 @@ auto clipboard_service::fill(
     }
 
     op_manager_->execute(
-        std::make_unique<fill_voxels_operation>(
+        std::make_unique<fill_colors_operation>(
             *engine_,
             *state_,
-            fill_voxels_params{
+            fill_colors_params{
                 .name   = state_->edited_node(),
                 .region = state_->volume.selection->box,
-                .value  = matter{state_->tool.selected_voxel, state_->tool.selected_material},
+                .value  = voxel{state_->tool.selected_voxel, state_->tool.selected_material},
                 .scope  = scope,
             }
         )

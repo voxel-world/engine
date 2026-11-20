@@ -2,7 +2,7 @@ import std;
 
 import vw.core;
 import vw.gfx;
-import vw.world.runtime;
+import vw.world;
 import vw.testbed;
 
 using namespace vw;
@@ -110,20 +110,29 @@ auto main(
 
     try {
         log::add_file_sink("testbed.log");
-        std::make_unique<gfx::engine>(
-            1280,
-            720,
-            std::format("vw_testbed {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
-            bench_from(args),
-            args.count("--msaa", gfx::preset_of(testbed::quality_of(args)).msaa_samples),
-            runtime::config{
-                .workers = static_cast<int32>(std::min(
-                    args.count("--workers", 0),
-                    static_cast<uint32>(std::numeric_limits<int32>::max())
-                ))
-            }
-        )
-            ->run<testbed::testbed_app>(args, *scene, camera);
+        task_executor executor{static_cast<int32>(std::min(
+            args.count("--workers", 0), static_cast<uint32>(std::numeric_limits<int32>::max())
+        ))};
+        const voxel_catalog catalog;
+        ecs::world world{catalog};
+        gfx::engine graphics{
+            world,
+            executor,
+            {.width  = 1280,
+             .height = 720,
+             .title  = std::format("vw_testbed {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
+             .bench  = bench_from(args),
+             .msaa_samples =
+                 args.count("--msaa", gfx::preset_of(testbed::quality_of(args)).msaa_samples)}
+        };
+        testbed::testbed_app application{graphics, executor, args, *scene, camera};
+        while (const auto delta_time = graphics.begin_frame()) {
+            const gfx::frame_update_stats updates{
+                .world_ms = measure_ms([&] { world.update(*delta_time); }),
+                .app_ms   = measure_ms([&] { application.update(*delta_time); })
+            };
+            graphics.render_frame(application, *delta_time, updates);
+        }
     } catch (const std::exception& e) {
         log::error("Error: {}", e.what());
         return 1;

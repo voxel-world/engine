@@ -21,7 +21,7 @@ auto sample_body_state() -> physics::body_state {
                 .layer         = 8U,
                 .owner         = (uint64{19} << 32U) | 7U,
                 .motion        = physics::body_motion::loose,
-                .matter        = {.mass = 3.5F, .friction = 0.25F, .shoves = false},
+                .voxel         = {.mass = 3.5F, .friction = 0.25F, .shoves = false},
                 .collides_with = 13U,
                 .still         = true,
             },
@@ -43,9 +43,9 @@ auto check_body_state(
     CHECK(actual.description.layer == expected.description.layer);
     CHECK(actual.description.owner == expected.description.owner);
     CHECK(actual.description.motion == expected.description.motion);
-    CHECK(actual.description.matter.mass == expected.description.matter.mass);
-    CHECK(actual.description.matter.friction == expected.description.matter.friction);
-    CHECK(actual.description.matter.shoves == expected.description.matter.shoves);
+    CHECK(actual.description.voxel.mass == expected.description.voxel.mass);
+    CHECK(actual.description.voxel.friction == expected.description.voxel.friction);
+    CHECK(actual.description.voxel.shoves == expected.description.voxel.shoves);
     CHECK(actual.description.collides_with == expected.description.collides_with);
     CHECK(actual.description.still == expected.description.still);
     CHECK(actual.velocity == expected.velocity);
@@ -134,10 +134,10 @@ TEST_CASE(
         malformed.still_seconds = nan;
     }
     SECTION("nonpositive mass") {
-        malformed.description.matter.mass = 0.0F;
+        malformed.description.voxel.mass = 0.0F;
     }
     SECTION("nonfinite friction") {
-        malformed.description.matter.friction = nan;
+        malformed.description.voxel.friction = nan;
     }
     SECTION("out of range bounds") {
         malformed.description.box.center.x = 1.0e12F;

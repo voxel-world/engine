@@ -89,8 +89,11 @@ auto preview_service::show(
 
     const fs::path filepath = app_state::prefab_dir() / fs::path{*filename};
 
-    std::error_code ec;
-    if (!fs::is_regular_file(filepath, ec)) {
+    const auto status = vw::fs::status(filepath);
+    if (!status) {
+        return refuse(status.error().describe());
+    }
+    if (status->type() != fs::file_type::regular) {
         return refuse(
             std::format(
                 "there is no prefab '{}'; assets_list names the prefabs there are", *filename

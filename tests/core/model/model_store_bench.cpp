@@ -50,9 +50,9 @@ auto run(
         for (int32 y = 0; y < side; ++y) {
             for (int32 x = 0; x < side; ++x) {
                 const uint8 alternate = static_cast<uint8>((x + y + z) % 2);
-                const matter value{
-                    voxel{static_cast<uint8>(3 + alternate)},
-                    material{static_cast<uint8>(4 + alternate)}
+                const voxel value{
+                    color_id{static_cast<uint8>(3 + alternate)},
+                    material_id{static_cast<uint8>(4 + alternate)}
                 };
                 const voxel_state state{static_cast<uint8>(1 + alternate)};
                 checked(builder.set_voxel({x, y, z}, value));
@@ -88,7 +88,8 @@ auto run(
         const uint8 alternate = static_cast<uint8>(i % 2);
         checked(edit.set_voxel(
             {0, 0, 0},
-            {voxel{static_cast<uint8>(9 + alternate)}, material{static_cast<uint8>(10 + alternate)}}
+            {color_id{static_cast<uint8>(9 + alternate)},
+             material_id{static_cast<uint8>(10 + alternate)}}
         ));
         checked(edit.set_state({0, 0, 0}, voxel_state{static_cast<uint8>(12 + alternate)}));
         checksum += checked(edit.commit());

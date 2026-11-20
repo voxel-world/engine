@@ -163,13 +163,13 @@ public:
     ) -> void {
         auto edit = grid->begin_edit();
         REQUIRE(edit);
-        REQUIRE(
-            edit->fill_voxels({14, 15, 14}, {18, 15, 18}, solid ? voxels::gray[8] : voxels::air)
-        );
+        REQUIRE(edit->fill_voxels(
+            {14, 15, 14}, {18, 15, 18}, solid ? color_ids::gray[8] : color_ids::air
+        ));
         const auto committed = edit->commit();
         REQUIRE(committed);
         CHECK(committed->voxels == 25);
-        CHECK(grid->get_voxel({128, 120, 128}).is_empty() == !solid);
+        CHECK(grid->get_color({128, 120, 128}).is_empty() == !solid);
     }
 
     world w;
@@ -338,9 +338,9 @@ TEST_CASE(
     SECTION("a distant terrain edit and advanced global occupancy cursor") {
         auto edit = scene.grid->begin_edit();
         REQUIRE(edit);
-        REQUIRE(edit->set_voxel({144, 15, 16}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({144, 15, 16}, color_ids::gray[8]));
         REQUIRE(edit->commit());
-        REQUIRE_FALSE(scene.grid->get_voxel({1152, 120, 128}).is_empty());
+        REQUIRE_FALSE(scene.grid->get_color({1152, 120, 128}).is_empty());
         scene.tick();
     }
     SECTION("a distant new physical body") {

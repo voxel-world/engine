@@ -53,7 +53,8 @@ public:
         vk::SampleCountFlagBits samples,
         const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage,
-        model_occupancy_buffer& model_volumes
+        model_occupancy_buffer& model_volumes,
+        const voxel_catalog& catalog
     );
     ~grass_renderer();
 
@@ -114,11 +115,12 @@ private:
         const ecs::chunk& c,
         chunk_grass& entry
     ) -> bool;
-    [[nodiscard]] auto mesh_for_(ecs::world& world, uint8 form, voxel look)
+    [[nodiscard]] auto mesh_for_(ecs::world& world, uint8 form, color_id look)
         -> std::optional<uint16>;
     auto ensure_frame_buffers_(frame_buffers& buffers, uint32 instances, uint32 commands) -> void;
 
     vulkan_context* context_;
+    const voxel_catalog* catalog_;
     model_occupancy_buffer* model_volumes_;
     vk::DescriptorPool descriptor_pool_ = nullptr;
 

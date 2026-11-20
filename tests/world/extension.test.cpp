@@ -287,7 +287,7 @@ TEST_CASE(
 
     const auto ent = w.create().with<transform_component>().get_entity();
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
 
     second.push(ent);
     journal.ticks.clear();
@@ -391,7 +391,7 @@ TEST_CASE(
     REQUIRE(reader.seen() == 1);
     REQUIRE(w.registry().late_changes().empty());
 
-    w.clear_changed();
+    w.update(0.0F);
     writer.aim(invalid_entity);
     w.step();
 
@@ -408,7 +408,7 @@ TEST_CASE(
     const auto ent = w.create().with<charge_component>().get_entity();
     writer.aim(ent);
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
     w.step();
 
     REQUIRE(reader.seen() == 0);
@@ -505,7 +505,7 @@ TEST_CASE(
     world w;
     const auto ent = w.create().with<transform_component>().with<charge_component>().get_entity();
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
     REQUIRE(w.registry().requested<transform_component>().empty());
 
     w.edit<charge_component>(ent).amount = 2.0F;
@@ -515,7 +515,7 @@ TEST_CASE(
     static_cast<void>(w.edit<transform_component>(ent));
     REQUIRE(w.registry().requested<transform_component>().size() == 1);
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
     REQUIRE(w.registry().requested<transform_component>().empty());
 
     w.for_each<transform_component>([](entity, const transform_component&) {});
@@ -575,4 +575,182 @@ TEST_CASE(
     w.add_system<charge_system>(tick_stage::intent, journal);
     CHECK(w.try_system<charge_system>() != nullptr);
     w.step();
+}
+
+namespace {
+
+struct notification_probe final {};
+
+class notification_writer final {
+public:
+    static constexpr std::string_view system_name = "notification_writer";
+
+    explicit notification_writer(
+        world& value
+    )
+        : world_{&value} {}
+
+    auto update(
+        float32
+    ) -> void {
+        if (calls < targets.size()) {
+            const entity target = targets[calls];
+            if (destroy_targets) {
+                world_->destroy(target);
+            } else {
+                world_->registry().notify_changed<notification_probe>(target);
+            }
+        }
+        ++calls;
+    }
+
+    std::vector<entity> targets;
+    uint32 calls         = 0;
+    bool destroy_targets = false;
+
+private:
+    world* world_;
+};
+
+}  // namespace
+
+TEST_CASE(
+    "initial world notifications survive the first update and expire at the next",
+    "[world][notifications]"
+) {
+    world w;
+    const entity ent = w.create().get_entity();
+    w.registry().notify_changed<notification_probe>(ent);
+    REQUIRE(w.changed<notification_probe>() == std::vector{ent});
+
+    w.update(0.0F);
+    CHECK(w.tick_count() == 0);
+    CHECK(w.changed<notification_probe>() == std::vector{ent});
+
+    w.update(0.0F);
+    CHECK(w.changed<notification_probe>().empty());
+}
+
+TEST_CASE(
+    "world notifications emitted after update remain visible and survive processing",
+    "[world][notifications]"
+) {
+    world w;
+    const entity ent = w.create().get_entity();
+    w.update(0.0F);
+    for (uint32 repetition = 0; repetition < 3; ++repetition) {
+        w.registry().notify_changed<notification_probe>(ent);
+    }
+    REQUIRE(w.changed<notification_probe>() == std::vector{ent});
+
+    w.update(0.0F);
+    CHECK(w.changed<notification_probe>() == std::vector{ent});
+    w.update(0.0F);
+    CHECK(w.changed<notification_probe>().empty());
+}
+
+TEST_CASE(
+    "a world notification boundary leaves unprocessed owner requests intact",
+    "[world][notifications]"
+) {
+    world w;
+    const entity ent = w.create().get_entity();
+    w.registry().request_change<notification_probe>(ent);
+    w.registry().notify_changed<notification_probe>(ent);
+
+    w.update(0.0F);
+    w.update(0.0F);
+
+    CHECK(w.changed<notification_probe>().empty());
+    CHECK(w.registry().requested<notification_probe>() == std::vector{ent});
+}
+
+TEST_CASE(
+    "one world update accumulates notifications from all its physical ticks",
+    "[world][notifications]"
+) {
+    world w;
+    auto& writer        = w.add_system<notification_writer>(tick_stage::intent);
+    const entity first  = w.create().get_entity();
+    const entity second = w.create().get_entity();
+    writer.targets      = {first, second};
+
+    w.update(world::tick_seconds * 2.25F);
+
+    REQUIRE(writer.calls == 2);
+    CHECK(w.changed<notification_probe>() == std::vector{first, second});
+    w.update(0.0F);
+    CHECK(w.changed<notification_probe>().empty());
+}
+
+TEST_CASE(
+    "a deferred world consumer retains handles across notification expiration",
+    "[world][notifications]"
+) {
+    world w;
+    auto& writer        = w.add_system<notification_writer>(tick_stage::intent);
+    const entity first  = w.create().get_entity();
+    const entity second = w.create().get_entity();
+    writer.targets      = {first, second};
+    std::vector<entity> pending;
+
+    w.step();
+    pending.insert(
+        pending.end(),
+        w.changed<notification_probe>().begin(),
+        w.changed<notification_probe>().end()
+    );
+    w.step();
+    pending.insert(
+        pending.end(),
+        w.changed<notification_probe>().begin(),
+        w.changed<notification_probe>().end()
+    );
+    w.update(0.0F);
+
+    CHECK(w.changed<notification_probe>().empty());
+    CHECK(pending == std::vector{first, second});
+    CHECK(std::ranges::all_of(pending, [&](entity ent) { return w.registry().alive(ent); }));
+}
+
+TEST_CASE(
+    "deferred notification handles cannot alias recycled entities", "[world][notifications]"
+) {
+    world w;
+    const entity original = w.create().get_entity();
+    w.registry().notify_changed<notification_probe>(original);
+    w.update(0.0F);
+    const auto pending = w.changed<notification_probe>();
+    w.destroy(original);
+    const entity replacement = w.create().get_entity();
+    REQUIRE(replacement.index == original.index);
+    REQUIRE(replacement != original);
+    w.registry().notify_changed<notification_probe>(replacement);
+    w.registry().notify_changed<notification_probe>(replacement);
+
+    w.update(0.0F);
+
+    CHECK(pending == std::vector{original});
+    CHECK_FALSE(w.registry().alive(pending.front()));
+    CHECK(w.registry().alive(replacement));
+    CHECK(w.changed<notification_probe>() == std::vector{replacement});
+    CHECK(w.destroyed() == std::vector{original});
+    w.update(0.0F);
+    CHECK(w.destroyed().empty());
+}
+
+TEST_CASE(
+    "destroyed notifications produced within a world step expire automatically",
+    "[world][notifications]"
+) {
+    world w;
+    auto& writer           = w.add_system<notification_writer>(tick_stage::intent);
+    const entity ent       = w.create().get_entity();
+    writer.targets         = {ent};
+    writer.destroy_targets = true;
+
+    w.step();
+    REQUIRE(w.destroyed() == std::vector{ent});
+    w.update(0.0F);
+    CHECK(w.destroyed().empty());
 }

@@ -34,7 +34,7 @@ auto grid_voxels::filled_(
         case ::vw::content::model_fill::solid:
             return true;
         default:
-            return !held.get_model().read().get_voxel(local).is_empty();
+            return !held.get_model().read().get_color(local).is_empty();
     }
 }
 
@@ -101,7 +101,7 @@ auto grid_voxels::terrain_probe_(
         case ::vw::content::page_mode::empty:
             return {.open_side = page};
         case ::vw::content::page_mode::uniform:
-            return voxels.get_page_fill(at_page.x, at_page.y, at_page.z).is_empty() ?
+            return voxels.get_page_color(at_page.x, at_page.y, at_page.z).is_empty() ?
                 physics::cell_probe{.open_side = page} :
                 physics::cell_probe{.solid = true};
         default:
@@ -109,7 +109,7 @@ auto grid_voxels::terrain_probe_(
     }
     const bool filled =
         !voxels.get_page(at_page.x, at_page.y, at_page.z)
-             .voxel_at(local.x & page_mask, local.y & page_mask, local.z & page_mask)
+             .color_at(local.x & page_mask, local.y & page_mask, local.z & page_mask)
              .is_empty();
     return filled ? physics::cell_probe{.solid = true} : physics::cell_probe{.open_side = 1};
 }
@@ -138,7 +138,7 @@ auto grid_voxels::cube_at(
         case ::vw::content::page_mode::empty:
             return {.kind = physics::cell_kind::open, .side = page};
         case ::vw::content::page_mode::uniform:
-            return voxels.get_page_fill(at_page.x, at_page.y, at_page.z).is_empty() ?
+            return voxels.get_page_color(at_page.x, at_page.y, at_page.z).is_empty() ?
                 physics::cell_cube{.kind = physics::cell_kind::open, .side = page} :
                 physics::cell_cube{.kind = physics::cell_kind::solid};
         default:
@@ -146,7 +146,7 @@ auto grid_voxels::cube_at(
     }
     const bool filled =
         !voxels.get_page(at_page.x, at_page.y, at_page.z)
-             .voxel_at(local.x & page_mask, local.y & page_mask, local.z & page_mask)
+             .color_at(local.x & page_mask, local.y & page_mask, local.z & page_mask)
              .is_empty();
     return {.kind = filled ? physics::cell_kind::solid : physics::cell_kind::open};
 }
@@ -225,7 +225,7 @@ auto grid_voxels::read(
                                 return;
                             }
                             if (mode == ::vw::content::page_mode::uniform) {
-                                if (!voxels.get_page_fill(at_page.x, at_page.y, at_page.z)
+                                if (!voxels.get_page_color(at_page.x, at_page.y, at_page.z)
                                          .is_empty()) {
                                     fill_rows(px0, px1, py0, py1, pz0, pz1);
                                 }

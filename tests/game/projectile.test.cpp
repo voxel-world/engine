@@ -20,7 +20,7 @@ struct range {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     std::shared_ptr<vw::content::model> arrow;
@@ -31,7 +31,7 @@ struct range {
     range() {
         game::install_systems(world, assets);
         arrow = world.resource<vw::content::model_registry>().create_unnamed(1, 1, 8);
-        arrow->fill(voxels::brown[5]);
+        arrow->fill(color_ids::brown[5]);
         arrow->set_pivot({0.5F, 0.5F, 4.0F});
 
         auto made = std::make_unique<ecs::world_grid>(world, cell_units);
@@ -80,7 +80,7 @@ struct range {
                 }
             }
         }
-        REQUIRE(grid->fill_voxels(low, high, voxels::gray[9]) > 0);
+        REQUIRE(grid->fill_voxels(low, high, color_ids::gray[9]) > 0);
     }
 
     [[nodiscard]] auto part(
@@ -99,7 +99,7 @@ struct range {
     ) -> ecs::entity {
         auto model =
             world.resource<vw::content::model_registry>().create_unnamed(size.x, size.y, size.z);
-        model->fill(voxels::gray[9]);
+        model->fill(color_ids::gray[9]);
         model->set_pivot({
             static_cast<float32>(size.x) * 0.5F,
             static_cast<float32>(size.y) * 0.5F,
@@ -124,7 +124,6 @@ struct range {
         for (const auto& hit : world.tick_events<game::projectile_hit>(hit_cursor)) {
             seen.push_back(hit);
         }
-        world.clear_changed();
     }
 
     auto run_for(
@@ -350,7 +349,7 @@ TEST_CASE(
                 broke_at = gone.placement * vec3f{0.5F, 0.5F, 4.0F};
                 CHECK(gone.model.identity() == identity);
                 CHECK(gone.model.read().size() == r.arrow->size());
-                CHECK(gone.model.read().get_voxel(0, 0, 0) == voxels::brown[5]);
+                CHECK(gone.model.read().get_color(0, 0, 0) == color_ids::brown[5]);
                 CHECK(gone.velocity.z == Catch::Approx(500.0F));
             }
         }
@@ -524,7 +523,7 @@ TEST_CASE(
     const auto owner = r.world.create().with<ecs::hierarchy_component>().get_entity();
     const auto part  = r.block({0.0F, 0.0F, 150.0F}, {16, 16, 16}, ecs::spatial_layer::character);
     REQUIRE(r.world.system<ecs::model_system>()
-                .edit(part, [](auto& edit) { edit.fill(voxels::air); })
+                .edit(part, [](auto& edit) { edit.fill(color_ids::air); })
                 .has_value());
     r.world.modify(part).with(game::hurtbox_component{owner, game::body_zone::limb});
     r.tick();

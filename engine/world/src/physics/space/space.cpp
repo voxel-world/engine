@@ -18,8 +18,8 @@ auto valid_body_state(
         default:
             return false;
     }
-    if (!std::isfinite(desc.matter.mass) || desc.matter.mass <= 0.0F ||
-        !std::isfinite(desc.matter.friction) || desc.matter.friction < 0.0F ||
+    if (!std::isfinite(desc.voxel.mass) || desc.voxel.mass <= 0.0F ||
+        !std::isfinite(desc.voxel.friction) || desc.voxel.friction < 0.0F ||
         !std::isfinite(state.still_seconds) || state.still_seconds < 0.0F) {
         return false;
     }
@@ -65,7 +65,7 @@ auto space::capture(
                 .layer         = one.layer,
                 .owner         = one.owner,
                 .motion        = one.motion,
-                .matter        = one.matter,
+                .voxel         = one.voxel,
                 .collides_with = one.collides_with,
                 .still         = one.still,
             },
@@ -500,7 +500,7 @@ auto space::add(
     one.layer         = desc.layer;
     one.owner         = desc.owner;
     one.motion        = desc.motion;
-    one.matter        = desc.matter;
+    one.voxel         = desc.voxel;
     one.collides_with = desc.collides_with;
     one.still         = desc.still;
     one.alive         = true;
@@ -568,7 +568,7 @@ auto space::clear_moved_() -> void {
 }
 
 auto space::set_motion(
-    body_id body, body_motion motion, const body_matter& matter, layer_mask collides_with
+    body_id body, body_motion motion, const body_matter& voxel, layer_mask collides_with
 ) -> void {
     if (!contains(body)) {
         return;
@@ -582,7 +582,7 @@ auto space::set_motion(
         mark_moved_(body.index);
     }
     one.motion        = motion;
-    one.matter        = matter;
+    one.voxel         = voxel;
     one.collides_with = collides_with;
 }
 

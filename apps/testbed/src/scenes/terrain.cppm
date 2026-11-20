@@ -11,7 +11,10 @@ export namespace vw::testbed {
 
 class terrain_scene final : public scene {
 public:
-    terrain_scene(testbed_app& stand, const arg_reader&) : scene{stand} {}
+    terrain_scene(
+        testbed_app& stand, const arg_reader&
+    )
+        : scene{stand} {}
 
     [[nodiscard]] auto name() const -> std::string_view override {
         return "terrain";

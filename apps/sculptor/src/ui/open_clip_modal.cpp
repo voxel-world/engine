@@ -136,14 +136,14 @@ auto open_clip_modal::load_filenames_() -> void {
 
     filenames_.clear();
 
-    const fs::path dir = app_state::clip_dir();
-    if (!fs::exists(dir)) {
+    const auto entries = vw::fs::read_directory(app_state::clip_dir());
+    if (!entries) {
+        log::warn("{}", entries.error().describe());
         return;
     }
-
-    for (const auto& entry : fs::directory_iterator(dir)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".voxa") {
-            filenames_.emplace_back(entry.path().filename().string());
+    for (const auto& entry : *entries) {
+        if (entry.type == fs::file_type::regular && entry.path.extension() == ".voxa") {
+            filenames_.emplace_back(entry.path.filename().string());
         }
     }
 }

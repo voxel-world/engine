@@ -22,7 +22,9 @@ public:
         for (int32 y = 0; y <= ground; ++y) {
             for (int32 z = 0; z < side; ++z) {
                 for (int32 x = 0; x < side; ++x) {
-                    model->set_voxel(x, y, z, y == ground ? voxels::green[4] : voxels::brown[4]);
+                    model->set_voxel(
+                        x, y, z, y == ground ? color_ids::green[4] : color_ids::brown[4]
+                    );
                 }
             }
         }
@@ -71,14 +73,14 @@ public:
         }
     }
 
-    [[nodiscard]] auto voxel_at(
+    [[nodiscard]] auto color_at(
         int32 x, int32 wy, int32 z
-    ) const -> voxel {
+    ) const -> color_id {
         const int32 cy = wy >= 0 ? wy / side : ((wy - side) + 1) / side;
         const auto it  = chunks_.find(cy);
         return it == chunks_.end() ?
-            voxels::air :
-            it->second->voxels().get_voxel(x, wy - (cy * side), z);
+            color_ids::air :
+            it->second->voxels().get_color(x, wy - (cy * side), z);
     }
 
     template <typename F>
@@ -166,7 +168,7 @@ TEST_CASE(
     auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
     std::vector<vw::content::cover_layer::entry> entries;
     for (int32 x = 0; x < 32; ++x) {
-        model->set_voxel(x, 63, 5, voxels::green[4]);
+        model->set_voxel(x, 63, 5, color_ids::green[4]);
         entries.push_back({.support = {x, 63, 5}, .form = 2});
     }
     const vec3i support_chunk{-1, -1, -1};
@@ -186,7 +188,7 @@ TEST_CASE(
         CHECK(grid.cover_at(occupied) == 2);
         CHECK(
             grid.cell_at(occupied) ==
-            cell{.kind = occupant_kind::grass, .look = voxels::green[4], .form = 2}
+            cell{.kind = occupant_kind::grass, .look = color_ids::green[4], .form = 2}
         );
     });
     CHECK(grid.cover_import_reports().empty());
@@ -213,9 +215,9 @@ TEST_CASE(
     world w;
     world_grid grid{w};
     auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
-    model->set_voxel(1, 1, 1, voxels::green[4]);
-    model->set_voxel(1, 2, 1, voxels::gray[8]);
-    model->set_voxel(2, 1, 2, voxels::green[4]);
+    model->set_voxel(1, 1, 1, color_ids::green[4]);
+    model->set_voxel(1, 2, 1, color_ids::gray[8]);
+    model->set_voxel(2, 1, 2, color_ids::green[4]);
     const std::array<vw::content::cover_layer::entry, 3> entries{{
         {.support = {1, 1, 1}, .form = 1},
         {.support = {2, 1, 2}, .form = 255},
@@ -252,7 +254,7 @@ TEST_CASE(
     world w;
     world_grid grid{w};
     auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
-    model->set_voxel(5, 3, 7, voxels::green[4]);
+    model->set_voxel(5, 3, 7, color_ids::green[4]);
     const std::array<vw::content::cover_layer::entry, 3> entries{{
         {.support = {64, 1, 1}, .form = 1},
         {.support = {1, 255, 1}, .form = 2},
@@ -290,7 +292,7 @@ TEST_CASE(
         auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
         for (int32 z = 0; z < side; ++z) {
             for (int32 x = 0; x < side; ++x) {
-                model->set_voxel(x, 0, z, voxels::green[4]);
+                model->set_voxel(x, 0, z, color_ids::green[4]);
             }
         }
         static_cast<void>(grid.place_chunk(
@@ -346,7 +348,7 @@ TEST_CASE(
 
     REQUIRE(
         grid.cell_at({3, ground, 3}) ==
-        cell{.kind = occupant_kind::terrain, .look = voxels::green[4]}
+        cell{.kind = occupant_kind::terrain, .look = color_ids::green[4]}
     );
     REQUIRE(grid.cell_at({3, ground + 1, 3}) == cell{});
     REQUIRE_FALSE(grid.cell_at({side + 3, ground + 1, 3}).has_value());
@@ -354,7 +356,7 @@ TEST_CASE(
     REQUIRE(grid.plant_cover({3, ground + 1, 3}, 2).has_value());
 
     const auto grass = grid.cell_at({3, ground + 1, 3});
-    REQUIRE(grass == cell{.kind = occupant_kind::grass, .look = voxels::green[4], .form = 2});
+    REQUIRE(grass == cell{.kind = occupant_kind::grass, .look = color_ids::green[4], .form = 2});
     REQUIRE(grass->traits() == cell_traits{});
     REQUIRE(traits_of(occupant_kind::terrain).solid);
     REQUIRE(grid.cell_at({3, ground + 2, 3}) == cell{});
@@ -383,11 +385,11 @@ TEST_CASE(
     REQUIRE(grid.plant_cover({3, ground + 1, 3}, 1).has_value());
     REQUIRE(grid.plant_cover({8, ground + 1, 8}, 1).has_value());
 
-    grid.set_voxel(m.units_at({3, ground + 1, 3}), voxels::gray[10]);
+    grid.set_voxel(m.units_at({3, ground + 1, 3}), color_ids::gray[10]);
     REQUIRE(grid.cell_at({3, ground + 1, 3})->kind == occupant_kind::terrain);
     REQUIRE(grid.cell_at({3, ground + 2, 3}) == cell{});
 
-    grid.set_voxel(m.units_at({8, ground, 8}), voxels::air);
+    grid.set_voxel(m.units_at({8, ground, 8}), color_ids::air);
     REQUIRE(grid.cell_at({8, ground + 1, 8}) == cell{});
     REQUIRE(m.grid().read_cover({0, 0, 0}).empty());
 }
@@ -431,8 +433,8 @@ TEST_CASE(
         INFO("grass at " << support.x << "," << support.y << "," << support.z);
         REQUIRE(form >= 1);
         REQUIRE(form <= cover_form_count);
-        REQUIRE(voxels::green.contains(column.voxel_at(support.x, support.y, support.z)));
-        REQUIRE(column.voxel_at(support.x, support.y + 1, support.z) == voxels::air);
+        REQUIRE(color_ids::green.contains(column.color_at(support.x, support.y, support.z)));
+        REQUIRE(column.color_at(support.x, support.y + 1, support.z) == color_ids::air);
     });
 }
 
@@ -480,7 +482,7 @@ TEST_CASE(
     REQUIRE(column.grass_count() > 0);
     REQUIRE(column.grass_count() < side * side);
     column.for_each_grass([&column](vec3i support, uint8) {
-        REQUIRE(voxels::green.contains(column.voxel_at(support.x, support.y, support.z)));
+        REQUIRE(color_ids::green.contains(column.color_at(support.x, support.y, support.z)));
     });
 }
 
@@ -553,13 +555,13 @@ TEST_CASE(
     auto& grid = m.grid();
 
     const vec3i at = m.units_at({5, ground + 1, 5});
-    grid.set_voxel(at, matter{voxels::amber[8], materials::lamp});
+    grid.set_voxel(at, voxel{color_ids::amber[8], material_ids::lamp});
 
-    REQUIRE(grid.get_voxel(at) == voxels::amber[8]);
-    REQUIRE(grid.get_matter(at) == matter{voxels::amber[8], materials::lamp});
-    REQUIRE(grid.get_matter(m.units_at({5, ground, 5})) == matter{voxels::green[4]});
+    REQUIRE(grid.get_color(at) == color_ids::amber[8]);
+    REQUIRE(grid.get_voxel(at) == voxel{color_ids::amber[8], material_ids::lamp});
+    REQUIRE(grid.get_voxel(m.units_at({5, ground, 5})) == voxel{color_ids::green[4]});
 
-    grid.set_voxel(at, voxels::air);
-    REQUIRE(grid.get_matter(at) == matter{});
-    REQUIRE(m.volume().read_voxels().get_material({5, ground + 1, 5}) == materials::inert);
+    grid.set_voxel(at, color_ids::air);
+    REQUIRE(grid.get_voxel(at) == voxel{});
+    REQUIRE(m.volume().read_voxels().get_material({5, ground + 1, 5}) == material_ids::inert);
 }

@@ -78,10 +78,10 @@ class DependencyBoundaries(unittest.TestCase):
             "voxel": {"voxel"},
             "model": {"model", "voxel"},
             "animation": {"animation"},
-            "runtime": {"runtime"},
+            "tasks": {"tasks"},
         }
         for owner, allowed in dependencies.items():
-            for imported in ("voxel", "model", "animation", "runtime"):
+            for imported in ("voxel", "model", "animation", "tasks"):
                 with self.subTest(owner=owner, imported=imported):
                     violations = dependency_violations(
                         "engine/core/src/unit.cppm",
@@ -92,10 +92,10 @@ class DependencyBoundaries(unittest.TestCase):
         self.assertEqual([], dependency_violations(
             "engine/core/src/core.cppm",
             "export module vw.core;\nexport import :types;\nexport import :voxel;\n"
-            "export import :model;\nexport import :animation;\nexport import :runtime.jobs;"))
+            "export import :model;\nexport import :animation;\nexport import :tasks.jobs;"))
 
     def test_core_foundation_partitions_can_import_base_utilities(self):
-        for component in ("voxel", "model", "animation", "runtime"):
+        for component in ("voxel", "model", "animation", "tasks"):
             with self.subTest(component=component):
                 self.assertEqual([], dependency_violations(
                     "engine/core/src/%s/unit.cppm" % component,
@@ -103,14 +103,14 @@ class DependencyBoundaries(unittest.TestCase):
                     % component))
 
     def test_core_partition_cannot_import_its_primary_interface(self):
-        for imported in ("vw.core", "vw.core:runtime.jobs"):
+        for imported in ("vw.core", "vw.core:tasks.jobs"):
             with self.subTest(imported=imported):
                 self.assertTrue(dependency_violations(
-                    "engine/core/src/runtime/context.cppm",
-                    "export module vw.core:runtime.context;\nimport %s;" % imported))
+                    "engine/core/src/tasks/task_executor.cppm",
+                    "export module vw.core:tasks.context;\nimport %s;" % imported))
 
     def test_core_does_not_depend_on_optional_network(self):
-        for declaration in ("export module vw.core;", "export module vw.core:runtime.context;"):
+        for declaration in ("export module vw.core;", "export module vw.core:tasks.context;"):
             with self.subTest(declaration=declaration):
                 self.assertTrue(dependency_violations(
                     "engine/core/src/core.cppm", declaration + "\nexport import vw.core.net;"))
@@ -123,12 +123,12 @@ class DependencyBoundaries(unittest.TestCase):
 
     def test_core_implementation_can_import_its_primary_interface(self):
         self.assertEqual([], dependency_violations(
-            "engine/core/src/runtime/context.cpp", "module vw.core;\nimport vw.core;"))
+            "engine/core/src/tasks/task_executor.cpp", "module vw.core;\nimport vw.core;"))
 
     def test_core_runtime_cannot_name_world_entities(self):
         self.assertTrue(dependency_violations(
-            "engine/core/src/runtime/context.cppm",
-            "export module vw.core:runtime.context;\nnamespace ecs { class world; }"))
+            "engine/core/src/tasks/task_executor.cppm",
+            "export module vw.core:tasks.context;\nnamespace ecs { class world; }"))
 
     def test_physics_is_independent_of_world_systems(self):
         for module in ("vw.world", ":ecs", ":components", ":systems.physics", "vw.world.runtime"):

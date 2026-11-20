@@ -234,7 +234,7 @@ public:
     auto render(float delta_time) -> void;
 
 private:
-    auto swatch_(const voxel_type& type, int32 index_in_row) -> void;
+    auto swatch_(const color_def& type, int32 index_in_row) -> void;
 
     engine_type* engine_;
     app_state* state_;

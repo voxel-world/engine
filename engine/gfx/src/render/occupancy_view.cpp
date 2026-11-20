@@ -8,7 +8,9 @@ import :vk;
 namespace vw::gfx {
 
 occupancy_view::occupancy_view(
-    vulkan_context& context, vk::RenderPass scene_pass, vk::SampleCountFlagBits samples,
+    vulkan_context& context,
+    vk::RenderPass scene_pass,
+    vk::SampleCountFlagBits samples,
     vk::DescriptorSetLayout occupancy_layout
 )
     : context_{&context}
@@ -59,7 +61,7 @@ occupancy_view::occupancy_view(
 
     vk::PipelineColorBlendAttachmentState blend{};
     blend.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                           vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
     blend.blendEnable = vk::False;
 
     vk::PipelineColorBlendStateCreateInfo color_blending{};
@@ -96,8 +98,11 @@ occupancy_view::~occupancy_view() {
 }
 
 auto occupancy_view::draw(
-    vk::CommandBuffer cmd, const occupancy_clipmap& occupancy, uint32 frame,
-    const camera& camera, vec4f tonemap
+    vk::CommandBuffer cmd,
+    const occupancy_clipmap& occupancy,
+    uint32 frame,
+    const camera& camera,
+    vec4f tonemap
 ) const -> void {
     constexpr int32 chunk_voxels = gfx::occupancy_clipmap_layout::chunk_voxels;
 
@@ -116,7 +121,7 @@ auto occupancy_view::draw(
     };
     for (std::size_t corner = 0; corner < push.corners.size(); ++corner) {
         const vec3f& far_corner = corners[corner + 4];
-        push.corners[corner]    =
+        push.corners[corner] =
             vec4f{far_corner.x - eye.x, far_corner.y - eye.y, far_corner.z - eye.z, 0.0f};
     }
     push.tonemap    = tonemap;
@@ -126,9 +131,7 @@ auto occupancy_view::draw(
     cmd.bindDescriptorSets(
         vk::PipelineBindPoint::eGraphics, layout_, 0, occupancy.get_descriptor_set(frame), nullptr
     );
-    cmd.pushConstants<occupancy_view_push>(
-        layout_, vk::ShaderStageFlagBits::eFragment, 0, push
-    );
+    cmd.pushConstants<occupancy_view_push>(layout_, vk::ShaderStageFlagBits::eFragment, 0, push);
     cmd.draw(3, 1, 0, 0);
 }
 

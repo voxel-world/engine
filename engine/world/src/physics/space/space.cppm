@@ -82,7 +82,7 @@ struct body_desc final {
     layer_mask layer         = 0;
     uint64 owner             = 0;
     body_motion motion       = body_motion::fixed;
-    body_matter matter       = {};
+    body_matter voxel        = {};
     layer_mask collides_with = 0;
     bool still               = false;
 };
@@ -167,7 +167,7 @@ public:
     }
 
     auto set_motion(
-        body_id body, body_motion motion, const body_matter& matter, layer_mask collides_with
+        body_id body, body_motion motion, const body_matter& voxel, layer_mask collides_with
     ) -> void;
     auto set_velocity(body_id body, const vec3f& velocity) -> void;
     auto set_spin(body_id body, const vec3f& spin) -> void;
@@ -269,7 +269,7 @@ private:
         uint32 generation        = 0;
         bool alive               = false;
         body_motion motion       = body_motion::fixed;
-        body_matter matter       = {};
+        body_matter voxel        = {};
         layer_mask collides_with = 0;
         vec3f velocity{0.0f, 0.0f, 0.0f};
         vec3f spin{0.0f, 0.0f, 0.0f};

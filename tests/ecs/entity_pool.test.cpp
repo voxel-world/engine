@@ -45,7 +45,9 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("entity_pool batch_create", "[entity_pool]") {
+TEST_CASE(
+    "entity_pool batch_create", "[entity_pool]"
+) {
     entity_pool pool;
 
     SECTION("creates requested count") {
@@ -71,7 +73,9 @@ TEST_CASE("entity_pool batch_create", "[entity_pool]") {
     }
 }
 
-TEST_CASE("entity_pool batch_destroy", "[entity_pool]") {
+TEST_CASE(
+    "entity_pool batch_destroy", "[entity_pool]"
+) {
     entity_pool pool;
 
     auto entities = pool.batch_create(5);

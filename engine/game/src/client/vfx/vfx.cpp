@@ -138,7 +138,7 @@ auto read_particle(
 }
 
 auto read_burst(
-    const json::cursor& from, const voxel_registry& voxels, vfx_burst& made
+    const json::cursor& from, const voxel_catalog& voxels, vfx_burst& made
 ) -> outcome {
     constexpr std::array<std::string_view, 12> known{
         "particle",
@@ -208,7 +208,7 @@ auto read_burst(
         if (!name) {
             return std::unexpected{json::describe(name.error())};
         }
-        made.look = voxels.find(*name);
+        made.look = voxels.colors.find(*name);
         if (!made.look) {
             return failure(from["look"], std::format("'{}' is not a voxel", *name));
         }
@@ -228,7 +228,7 @@ auto steady_basis(
 }  // namespace
 
 auto vfx_catalog::parse(
-    std::string_view text, const voxel_registry& voxels
+    std::string_view text, const voxel_catalog& voxels
 ) -> std::expected<vfx_catalog, std::string> {
     const auto document = json::parse(text);
     if (!document) {
@@ -264,11 +264,11 @@ auto vfx_catalog::parse(
 }
 
 auto vfx_catalog::load(
-    const std::filesystem::path& file, const voxel_registry& voxels
+    const std::filesystem::path& file, const voxel_catalog& voxels
 ) -> std::expected<vfx_catalog, std::string> {
     const auto text = vw::fs::read_text(file);
     if (!text) {
-        return std::unexpected{vw::fs::describe(text.error())};
+        return std::unexpected{text.error().describe()};
     }
     return parse(*text, voxels);
 }
@@ -341,14 +341,14 @@ auto vfx_system::update(
 
 auto vfx_system::ground_at_(
     const vec3f& point, const vec3f& heading
-) const -> voxel {
+) const -> color_id {
     const auto* grid = world_->system<ecs::world_grid_system>().grid();
     if (grid == nullptr) {
         return tuning_.bare_ground;
     }
     const vec3f inside =
         point + (heading * (static_cast<float32>(grid->world_units_per_voxel()) * 0.25f));
-    const voxel found = grid->get_voxel(
+    const color_id found = grid->get_color(
         {static_cast<int32>(std::floor(inside.x)),
          static_cast<int32>(std::floor(inside.y)),
          static_cast<int32>(std::floor(inside.z))}
@@ -704,7 +704,7 @@ auto vfx_system::emit_(
     gfx::particle_kind kind,
     const vec3f& position,
     const vec3f& direction,
-    voxel look
+    color_id look
 ) -> void {
     world_->system<gfx::particle_system>().pool().spawn(
         kind,
@@ -823,7 +823,7 @@ auto vfx_system::shatter(
         for (int32 z = 0; z < size.z; z += step.z) {
             for (int32 y = 0; y < size.y; y += step.y) {
                 for (int32 x = 0; x < size.x; x += step.x) {
-                    const voxel own = voxels.get_voxel(x, y, z);
+                    const color_id own = voxels.get_color(x, y, z);
                     if (own.is_empty() || buried(x, y, z)) {
                         continue;
                     }
@@ -852,7 +852,7 @@ auto vfx_system::shatter(
         }
     }
 
-    play(effect, {.position = middle, .direction = push, .look = voxel{}});
+    play(effect, {.position = middle, .direction = push, .look = color_id{}});
 }
 
 }  // namespace vw::client

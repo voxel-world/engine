@@ -592,10 +592,10 @@ namespace {
 auto parse_voxm(
     vw::content::model_registry& registry, std::string_view text
 ) {
-    static const voxel_registry voxel_types;
+    static const voxel_catalog catalog;
 
     std::istringstream input{std::string{text}};
-    vw::content::voxm_deserializer deserializer{registry, voxel_types};
+    vw::content::voxm_deserializer deserializer{registry, catalog};
     return deserializer.deserialize(input);
 }
 
@@ -616,12 +616,12 @@ TEST_CASE(
 
     const auto source = registry.create_unnamed(vec3i{6, 4, 3});
     source->set_pivot(vec3f{2.5F, 1.5F, 0.5F});
-    source->set_voxel(vec3i{0, 0, 0}, voxels::gray[14]);
-    source->set_voxel(vec3i{1, 0, 0}, voxels::gray[14]);
-    source->set_voxel(vec3i{2, 0, 0}, voxels::gray[16]);
-    source->set_voxel(vec3i{5, 3, 2}, voxels::gray[18]);
-    source->set_voxel(vec3i{3, 1, 1}, matter{voxels::amber[8], materials::lamp});
-    source->set_voxel(vec3i{4, 1, 1}, matter{voxels::amber[8], materials::glow});
+    source->set_voxel(vec3i{0, 0, 0}, color_ids::gray[14]);
+    source->set_voxel(vec3i{1, 0, 0}, color_ids::gray[14]);
+    source->set_voxel(vec3i{2, 0, 0}, color_ids::gray[16]);
+    source->set_voxel(vec3i{5, 3, 2}, color_ids::gray[18]);
+    source->set_voxel(vec3i{3, 1, 1}, voxel{color_ids::amber[8], material_ids::lamp});
+    source->set_voxel(vec3i{4, 1, 1}, voxel{color_ids::amber[8], material_ids::glow});
 
     const auto restored = parse_voxm(registry, write_voxm(*source));
 
@@ -634,7 +634,7 @@ TEST_CASE(
     for (int32 z = 0; z < model.depth(); ++z) {
         for (int32 y = 0; y < model.height(); ++y) {
             for (int32 x = 0; x < model.width(); ++x) {
-                REQUIRE(model.get_matter(x, y, z) == source->get_matter(x, y, z));
+                REQUIRE(model.get_voxel(x, y, z) == source->get_voxel(x, y, z));
             }
         }
     }
@@ -647,7 +647,7 @@ TEST_CASE(
 
     const auto source = registry.create_unnamed(vec3i{8, 1, 1});
     for (int32 x = 0; x < 8; ++x) {
-        source->set_voxel(vec3i{x, 0, 0}, voxels::green[4]);
+        source->set_voxel(vec3i{x, 0, 0}, color_ids::green[4]);
     }
 
     const auto text = write_voxm(*source);
@@ -662,7 +662,7 @@ TEST_CASE(
     }
 
     REQUIRE(runs == 1);
-    REQUIRE(text.contains(std::format("r 0 0 0 8 {} 0\n", voxels::green[4].value)));
+    REQUIRE(text.contains(std::format("r 0 0 0 8 {} 0\n", color_ids::green[4].value)));
 }
 
 TEST_CASE(
@@ -673,15 +673,16 @@ TEST_CASE(
     const auto source = registry.create_unnamed(vec3i{8, 1, 1});
     for (int32 x = 0; x < 8; ++x) {
         source->set_voxel(
-            vec3i{x, 0, 0}, matter{voxels::green[4], x < 5 ? materials::inert : materials::leaves}
+            vec3i{x, 0, 0},
+            voxel{color_ids::green[4], x < 5 ? material_ids::inert : material_ids::leaves}
         );
     }
 
     const auto text = write_voxm(*source);
 
-    REQUIRE(text.contains(std::format("r 0 0 0 5 {} 0\n", voxels::green[4].value)));
+    REQUIRE(text.contains(std::format("r 0 0 0 5 {} 0\n", color_ids::green[4].value)));
     REQUIRE(text.contains(
-        std::format("r 5 0 0 3 {} {}\n", voxels::green[4].value, materials::leaves.value)
+        std::format("r 5 0 0 3 {} {}\n", color_ids::green[4].value, material_ids::leaves.value)
     ));
     REQUIRE(text.starts_with("# Voxm File Version 5.1\n"));
 }
@@ -805,7 +806,7 @@ TEST_CASE(
     );
 
     REQUIRE(restored.has_value());
-    REQUIRE((*restored)->get_voxel(0, 0, 0) == voxel{200});
+    REQUIRE((*restored)->get_color(0, 0, 0) == color_id{200});
 }
 
 TEST_CASE(
@@ -817,7 +818,9 @@ TEST_CASE(
     {
         vw::content::model_writer writer{source};
         for (int32 x = 0; x < 9; ++x) {
-            writer.set({x, 1, 1}, {voxels::green[4], x < 5 ? materials::inert : materials::leaves});
+            writer.set(
+                {x, 1, 1}, {color_ids::green[4], x < 5 ? material_ids::inert : material_ids::leaves}
+            );
             writer.set_state({x, 1, 1}, voxel_state{static_cast<uint8>(x < 8 ? 255 : 3)});
         }
     }
@@ -835,7 +838,7 @@ TEST_CASE(
     for (int32 z = 0; z < 2; ++z) {
         for (int32 y = 0; y < 3; ++y) {
             for (int32 x = 0; x < 9; ++x) {
-                REQUIRE((*restored)->get_matter(x, y, z) == source.get_matter(x, y, z));
+                REQUIRE((*restored)->get_voxel(x, y, z) == source.get_voxel(x, y, z));
                 REQUIRE((*restored)->get_state(x, y, z) == source.get_state(x, y, z));
             }
         }
@@ -877,4 +880,23 @@ TEST_CASE(
             registry, std::string{"# Voxm File Version 5.1\nsize 2 2 2\n"} + std::string{commands}
         ));
     }
+}
+
+TEST_CASE(
+    "custom catalog voxel ids survive a voxm round trip", "[serial][catalog]"
+) {
+    const auto colors = std::array{color_def{color_id{200}, "custom.color", vw::colors::red_6}};
+    const auto materials =
+        std::array{material_def{.id = material_id{201}, .name = "custom.material", .emission = 7}};
+    const voxel_catalog catalog{colors, materials};
+    vw::content::model_registry registry;
+    const auto source = registry.create_unnamed(vec3i{2, 1, 1});
+    const voxel expected{color_id{200}, material_id{201}};
+    source->set_voxel(vec3i{0, 0, 0}, expected);
+    std::istringstream input{write_voxm(*source)};
+    vw::content::voxm_deserializer parser{registry, catalog};
+    const auto restored = parser.deserialize(input);
+    REQUIRE(restored);
+    CHECK((*restored)->get_voxel(0, 0, 0) == expected);
+    CHECK((*restored)->get_voxel(1, 0, 0).is_empty());
 }

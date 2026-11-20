@@ -22,7 +22,8 @@ struct level_push {
 }  // namespace
 
 occluder_pass::occluder_pass(
-    vulkan_context& context, vk::DescriptorPool descriptor_pool,
+    vulkan_context& context,
+    vk::DescriptorPool descriptor_pool,
     vk::DescriptorSetLayout occupancy_layout
 )
     : context_{&context}
@@ -157,18 +158,26 @@ auto occluder_pass::get_depths() const -> vk::Buffer {
 }
 
 auto occluder_pass::dispatch(
-    vk::CommandBuffer cmd, vk::DescriptorSet occupancy_set, const occluder_view& view,
+    vk::CommandBuffer cmd,
+    vk::DescriptorSet occupancy_set,
+    const occluder_view& view,
     uint32 frame_index
 ) -> void {
-    params_[frame_index]->copy_from_struct(occluder_params{
-        .eye = {view.eye_voxels.x, view.eye_voxels.y, view.eye_voxels.z, view.world_units_per_voxel},
-        .forward    = {view.forward.x, view.forward.y, view.forward.z, 0.0f},
-        .right      = {view.right.x, view.right.y, view.right.z, 0.0f},
-        .up         = {view.up.x, view.up.y, view.up.z, 0.0f},
-        .base_chunk = {view.base_chunk.x, view.base_chunk.y, view.base_chunk.z, 0},
-        .rays       = {rays_wide, rays_high, view.thickness_voxels, view.most_steps},
-        .stretches  = {stretches, stretch_voxels, 0, 0},
-    });
+    params_[frame_index]->copy_from_struct(
+        occluder_params{
+            .eye =
+                {view.eye_voxels.x,
+                 view.eye_voxels.y,
+                 view.eye_voxels.z,
+                 view.world_units_per_voxel},
+            .forward    = {view.forward.x, view.forward.y, view.forward.z, 0.0f},
+            .right      = {view.right.x, view.right.y, view.right.z, 0.0f},
+            .up         = {view.up.x, view.up.y, view.up.z, 0.0f},
+            .base_chunk = {view.base_chunk.x, view.base_chunk.y, view.base_chunk.z, 0},
+            .rays       = {rays_wide, rays_high, view.thickness_voxels, view.most_steps},
+            .stretches  = {stretches, stretch_voxels, 0, 0},
+        }
+    );
 
     const auto settle = [&] {
         cmd.pipelineBarrier(
@@ -179,7 +188,8 @@ auto occluder_pass::dispatch(
                 .srcAccessMask = vk::AccessFlagBits::eShaderWrite,
                 .dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite,
             },
-            nullptr, nullptr
+            nullptr,
+            nullptr
         );
     };
 
@@ -203,10 +213,12 @@ auto occluder_pass::dispatch(
         const occluder_level target = pyramid.levels[level];
 
         cmd.pushConstants<level_push>(
-            levels_layout_, vk::ShaderStageFlagBits::eCompute, 0,
+            levels_layout_,
+            vk::ShaderStageFlagBits::eCompute,
+            0,
             level_push{
                 .source = {source.offset, source.width, source.height, level == 0 ? 1 : 2},
-                .target    = {target.offset, target.width, target.height, level == 0 ? widening : 0},
+                .target = {target.offset, target.width, target.height, level == 0 ? widening : 0},
                 .stretches = {level == 0 ? stretches : 1, pyramid.corner_count(), 0, 0},
             }
         );

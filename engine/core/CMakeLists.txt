@@ -13,7 +13,7 @@ target_sources(vw_core
             src/color/palette.cppm
             src/time/timing.cppm
             src/time/latency.cppm
-            src/fs/files.cppm
+            src/fs/fs.cppm
             src/math/vector.cppm
             src/math/matrix.cppm
             src/math/transform.cppm
@@ -24,7 +24,8 @@ target_sources(vw_core
             src/json/json.cppm
             src/voxel/catalog.cppm
             src/voxel/materials.cppm
-            src/voxel/voxels.cppm
+            src/voxel/colors.cppm
+            src/tasks/task_executor.cppm
             src/model/model.cppm
             src/model/model_access.cppm
             src/model/model_content.cppm
@@ -40,12 +41,9 @@ target_sources(vw_core
             src/animation/animation_fsm.cppm
             src/animation/animation_keyframe.cppm
             src/animation/animation_track.cppm
-            src/runtime/app.cppm
-            src/runtime/context.cppm
-            src/runtime/jobs.cppm
     PRIVATE
         src/time/latency.cpp
-        src/fs/files.cpp
+        src/fs/fs.cpp
         src/math/math.cpp
         src/math/transform.cpp
         src/spatial/spatial.cpp
@@ -53,7 +51,8 @@ target_sources(vw_core
         src/json/json.cpp
         src/voxel/catalog.cpp
         src/voxel/materials.cpp
-        src/voxel/voxels.cpp
+        src/voxel/colors.cpp
+        src/tasks/task_executor.cpp
         src/model/model.cpp
         src/model/model_access.cpp
         src/model/model_content.cpp
@@ -62,8 +61,6 @@ target_sources(vw_core
         src/model/occupancy_bricks.cpp
         src/animation/animation.cpp
         src/animation/animation_track.cpp
-        src/runtime/context.cpp
-        src/runtime/jobs.cpp
 )
 
 target_compile_definitions(vw_core PRIVATE

@@ -21,23 +21,23 @@ auto pipeline_probe::collect(
 
     if (frame.pipeline_counted) {
         ++pipeline_frames;
-        vertex_runs   += frame.vertex_invocations;
+        vertex_runs += frame.vertex_invocations;
         fragment_runs += frame.fragment_invocations;
-        primitives    += frame.clipped_primitives;
+        primitives += frame.clipped_primitives;
     }
     if (frame.cull_counted) {
         ++cull_frames;
         commands_offered += frame.commands_offered;
-        commands_drawn   += frame.commands_drawn;
-        commands_hidden  += frame.commands_hidden;
-        draw_calls       += renderer.get_stats().draw_call_count;
-        draws_filled     += frame.draws_filled;
-        grass_calls      += renderer.get_grass_stats().draws != 0 ? 1U : 0U;
+        commands_drawn += frame.commands_drawn;
+        commands_hidden += frame.commands_hidden;
+        draw_calls += renderer.get_stats().draw_call_count;
+        draws_filled += frame.draws_filled;
+        grass_calls += renderer.get_grass_stats().draws != 0 ? 1U : 0U;
     }
     if (frame.hidden_counted) {
         ++hidden_frames;
-        hidden_samples      += frame.hidden_samples_shown;
-        hidden_samples_peak  = std::max(hidden_samples_peak, frame.hidden_samples_shown);
+        hidden_samples += frame.hidden_samples_shown;
+        hidden_samples_peak = std::max(hidden_samples_peak, frame.hidden_samples_shown);
         hidden_frames_wrong += frame.hidden_samples_shown > 0 ? 1 : 0;
     }
 }
@@ -64,7 +64,8 @@ auto pipeline_probe::collect_report(
             .value("msaa_samples", static_cast<uint64>(msaa_samples))
             .value(
                 "fragment_runs_per_pixel",
-                screen_pixels > 0 ? fragment / static_cast<float64>(screen_pixels) : 0.0, 3
+                screen_pixels > 0 ? fragment / static_cast<float64>(screen_pixels) : 0.0,
+                3
             );
     }
 
@@ -87,12 +88,14 @@ auto pipeline_probe::collect_report(
         section.value("hidden_frames", hidden_frames)
             .value(
                 "commands_hidden_per_frame",
-                cull_frames > 0 ? static_cast<float64>(commands_hidden) /
-                                      static_cast<float64>(cull_frames)
-                                : 0.0,
+                cull_frames > 0 ?
+                    static_cast<float64>(commands_hidden) / static_cast<float64>(cull_frames) :
+                    0.0,
                 0
             )
-            .value("hidden_samples_shown_per_frame", static_cast<float64>(hidden_samples) / frames, 2)
+            .value(
+                "hidden_samples_shown_per_frame", static_cast<float64>(hidden_samples) / frames, 2
+            )
             .value("hidden_samples_shown_peak", hidden_samples_peak)
             .value("hidden_frames_with_samples", hidden_frames_wrong);
     }

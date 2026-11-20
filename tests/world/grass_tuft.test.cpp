@@ -19,21 +19,21 @@ struct tuft_facts {
 };
 
 auto facts_of(
-    vw::content::content_read_view tuft, voxel look
+    vw::content::content_read_view tuft, color_id look
 ) -> tuft_facts {
     tuft_facts facts;
     for (int32 y = 0; y < tuft.height(); ++y) {
         for (int32 z = 0; z < tuft.depth(); ++z) {
             for (int32 x = 0; x < tuft.width(); ++x) {
-                const voxel v = tuft.get_voxel(x, y, z);
+                const color_id v = tuft.get_color(x, y, z);
                 if (v.is_empty()) {
                     continue;
                 }
                 ++facts.filled;
                 facts.height = std::max(facts.height, y + 1);
                 facts.rooted += y == 0 ? 1 : 0;
-                facts.same_ramp =
-                    facts.same_ramp && voxels::green.contains(v) == voxels::green.contains(look);
+                facts.same_ramp = facts.same_ramp &&
+                    color_ids::green.contains(v) == color_ids::green.contains(look);
             }
         }
     }
@@ -47,7 +47,7 @@ auto voxels_of(
     for (int32 y = 0; y < tuft.height(); ++y) {
         for (int32 z = 0; z < tuft.depth(); ++z) {
             for (int32 x = 0; x < tuft.width(); ++x) {
-                out.push_back(tuft.get_voxel(x, y, z).value);
+                out.push_back(tuft.get_color(x, y, z).value);
             }
         }
     }
@@ -62,8 +62,8 @@ TEST_CASE(
     vw::content::model_registry models;
 
     for (uint8 form = 1; form <= grass_form_count; ++form) {
-        const auto tuft  = grow_grass_tuft(models, form, voxels::green[5]);
-        const auto facts = facts_of(tuft.read(), voxels::green[5]);
+        const auto tuft  = grow_grass_tuft(models, form, color_ids::green[5]);
+        const auto facts = facts_of(tuft.read(), color_ids::green[5]);
         INFO("form " << static_cast<int32>(form));
 
         REQUIRE(tuft.read().width() == grass_tuft_footprint);
@@ -81,12 +81,12 @@ TEST_CASE(
     vw::content::model_registry models;
 
     REQUIRE(
-        voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read()) ==
-        voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read())
+        voxels_of(grow_grass_tuft(models, 2, color_ids::green[4]).read()) ==
+        voxels_of(grow_grass_tuft(models, 2, color_ids::green[4]).read())
     );
     REQUIRE(
-        voxels_of(grow_grass_tuft(models, 1, voxels::green[4]).read()) !=
-        voxels_of(grow_grass_tuft(models, 2, voxels::green[4]).read())
+        voxels_of(grow_grass_tuft(models, 1, color_ids::green[4]).read()) !=
+        voxels_of(grow_grass_tuft(models, 2, color_ids::green[4]).read())
     );
 }
 
@@ -103,7 +103,9 @@ TEST_CASE(
             REQUIRE(grass_height_class_of(form) == height_class);
             tallest = std::max(
                 tallest,
-                facts_of(grow_grass_tuft(models, form, voxels::green[5]).read(), voxels::green[5])
+                facts_of(
+                    grow_grass_tuft(models, form, color_ids::green[5]).read(), color_ids::green[5]
+                )
                     .height
             );
         }
@@ -118,12 +120,12 @@ TEST_CASE(
 ) {
     vw::content::model_registry models;
 
-    const auto tuft  = grow_grass_tuft(models, 2, voxels::amber[0]);
-    const auto facts = facts_of(tuft.read(), voxels::amber[0]);
+    const auto tuft  = grow_grass_tuft(models, 2, color_ids::amber[0]);
+    const auto facts = facts_of(tuft.read(), color_ids::amber[0]);
     REQUIRE(facts.filled > 0);
 
     for (const uint8 v : voxels_of(tuft.read())) {
-        REQUIRE((v == 0 || voxels::amber.contains(voxel{v})));
+        REQUIRE((v == 0 || color_ids::amber.contains(color_id{v})));
     }
 }
 
@@ -142,7 +144,7 @@ TEST_CASE(
             REQUIRE(flower_color_of(form) == color);
             REQUIRE(flower_count_of(form) == flower_bunches[bunch]);
 
-            const auto bed  = grow_grass_tuft(models, form, voxels::green[5]);
+            const auto bed  = grow_grass_tuft(models, form, color_ids::green[5]);
             int32 height    = 0;
             int32 rooted    = 0;
             int32 foreign   = 0;
@@ -150,13 +152,13 @@ TEST_CASE(
             for (int32 y = 0; y < bed.read().height(); ++y) {
                 for (int32 z = 0; z < bed.read().depth(); ++z) {
                     for (int32 x = 0; x < bed.read().width(); ++x) {
-                        const voxel v = bed.read().get_voxel(x, y, z);
+                        const color_id v = bed.read().get_color(x, y, z);
                         if (v.is_empty()) {
                             continue;
                         }
                         height = std::max(height, y + 1);
                         rooted += y == 0 ? 1 : 0;
-                        if (!voxels::green.contains(v)) {
+                        if (!color_ids::green.contains(v)) {
                             ++foreign;
                             brightest = std::max(brightest, v.value);
                         }

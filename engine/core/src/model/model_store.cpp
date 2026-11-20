@@ -586,7 +586,7 @@ auto model_store::resize_copy(
                 const int64 dz = static_cast<int64>(z) + offset.z;
                 if (dx < 0 || dy < 0 || dz < 0 || dx >= extents.x || dy >= extents.y ||
                     dz >= extents.z) {
-                    if (source.get_matter(x, y, z) != matter{} ||
+                    if (source.get_voxel(x, y, z) != voxel{} ||
                         source.get_state(x, y, z) != voxel_state{}) {
                         return std::unexpected(model_error::data_loss);
                     }
@@ -613,7 +613,7 @@ auto model_store::resize_copy(
                     const vec3i to{
                         static_cast<int32>(dx), static_cast<int32>(dy), static_cast<int32>(dz)
                     };
-                    result->content_->set_voxel(to, source.get_matter(x, y, z));
+                    result->content_->set_voxel(to, source.get_voxel(x, y, z));
                     result->content_->set_state(to, source.get_state(x, y, z));
                 }
             }
@@ -679,7 +679,7 @@ auto model_builder::reset_() -> void {
     }
 }
 auto model_builder::set_voxel(
-    vec3i position, matter value
+    vec3i position, voxel value
 ) -> std::expected<void, model_error> {
     if (!content_)
         return std::unexpected(model_error::invalid_handle);
@@ -709,7 +709,7 @@ auto model_builder::set_pivot(
     return {};
 }
 auto model_builder::fill(
-    matter value
+    voxel value
 ) -> std::expected<void, model_error> {
     if (!content_)
         return std::unexpected(model_error::invalid_handle);
@@ -875,7 +875,7 @@ auto model_edit_session::operator=(
     return *this;
 }
 auto model_edit_session::set_voxel(
-    vec3i position, matter value
+    vec3i position, voxel value
 ) -> std::expected<void, model_error> {
     if (auto error = edit_error(state_.get()))
         return std::unexpected(*error);
@@ -885,7 +885,7 @@ auto model_edit_session::set_voxel(
     return {};
 }
 auto model_edit_session::fill_page(
-    vec3i page, matter value
+    vec3i page, voxel value
 ) -> std::expected<void, model_error> {
     if (auto error = edit_error(state_.get()))
         return std::unexpected(*error);
@@ -917,7 +917,7 @@ auto model_edit_session::set_pivot(
     return {};
 }
 auto model_edit_session::fill(
-    matter value
+    voxel value
 ) -> std::expected<void, model_error> {
     if (auto error = edit_error(state_.get()))
         return std::unexpected(*error);
@@ -935,7 +935,7 @@ auto model_edit_session::cow_copied_pages() const -> std::array<uint64, 3> {
         return {};
     state_->store->check_thread();
     const auto copies = state_->content->copy_counts();
-    return {copies.color, copies.material, copies.state};
+    return {copies.color, copies.material_id, copies.state};
 }
 auto model_edit_session::commit() -> std::expected<content_revision, model_error> {
     if (auto error = edit_error(state_.get()))
@@ -1020,13 +1020,13 @@ auto model_store::metrics() const -> model_store_metrics {
         for (int32 z = 0; z < content.pages_z(); ++z)
             for (int32 y = 0; y < content.pages_y(); ++y)
                 for (int32 x = 0; x < content.pages_x(); ++x) {
-                    const auto color    = content.read_color_page(x, y, z);
-                    const auto material = content.read_material_page(x, y, z);
-                    const auto state    = content.read_state_page(x, y, z);
+                    const auto color       = content.read_color_page(x, y, z);
+                    const auto material_id = content.read_material_page(x, y, z);
+                    const auto state       = content.read_state_page(x, y, z);
                     if (!color.dense.empty())
                         dense[0].insert(color.dense.data());
-                    if (!material.dense.empty())
-                        dense[1].insert(material.dense.data());
+                    if (!material_id.dense.empty())
+                        dense[1].insert(material_id.dense.data());
                     if (!state.dense.empty())
                         dense[2].insert(state.dense.data());
                 }

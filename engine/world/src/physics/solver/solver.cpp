@@ -86,17 +86,17 @@ auto solver::part_walkers(
     const auto inverse_of = [&](uint32 index) {
         const auto& one = slots[index];
         return one.motion == body_motion::walker && !one.frozen && pinned_[index] == 0 ?
-            1.0f / std::max(one.matter.mass, 1.0e-3f) :
+            1.0f / std::max(one.voxel.mass, 1.0e-3f) :
             0.0f;
     };
     const auto shares = [&](uint32 a_index, uint32 b_index, bool b_walker) {
         const float32 own   = inverse_of(a_index);
         const float32 their = b_walker ? inverse_of(b_index) : 0.0f;
-        if (!b_walker || slots[a_index].matter.shoves == slots[b_index].matter.shoves) {
+        if (!b_walker || slots[a_index].voxel.shoves == slots[b_index].voxel.shoves) {
             return std::pair{own, their};
         }
         const std::pair firm =
-            slots[a_index].matter.shoves ? std::pair{0.0f, their} : std::pair{own, 0.0f};
+            slots[a_index].voxel.shoves ? std::pair{0.0f, their} : std::pair{own, 0.0f};
         return firm.first + firm.second > 0.0f ? firm : std::pair{own, their};
     };
     const auto shift = [&](uint32 index, const vec3f& by) {
@@ -306,7 +306,7 @@ auto solver::step(
         before_spin_[index] = one.spin;
         motions_[index].at  = motion_of(one.velocity, one.spin);
         frames_[index]      = {
-                 .inverse_inertia = inverse_inertia_of(one.box, std::max(one.matter.mass, 1.0e-3f)),
+                 .inverse_inertia = inverse_inertia_of(one.box, std::max(one.voxel.mass, 1.0e-3f)),
                  .axes            = one.box.axes,
         };
     }
@@ -387,7 +387,7 @@ auto solver::gather_rows_(
         const std::span<const body_contact> touches{
             touches_.data() + touch_starts_[order], touch_starts_[order + 1] - touch_starts_[order]
         };
-        const float32 inverse_a = 1.0f / std::max(a.matter.mass, 1.0e-3f);
+        const float32 inverse_a = 1.0f / std::max(a.voxel.mass, 1.0e-3f);
 
         const auto is_driven = [&](const body_contact& touch) {
             return touch.other.is_valid() && moves_itself(slots[touch.other.index].motion);
@@ -423,7 +423,7 @@ auto solver::gather_rows_(
             float32 inverse_b     = 0.0f;
             vec3f carried{0.0f, 0.0f, 0.0f};
             uint32 carrier   = body_id::no_index;
-            float32 friction = a.matter.friction;
+            float32 friction = a.voxel.friction;
             uint64 pair_key  = mixed_key(mixed_key(a_index, a.generation), made.key);
 
             if (touch.other.is_valid()) {
@@ -436,11 +436,11 @@ auto solver::gather_rows_(
                      (their_reach == lookahead && touch.other.index < a_index))) {
                     continue;
                 }
-                friction = std::sqrt(a.matter.friction * other.matter.friction);
+                friction = std::sqrt(a.voxel.friction * other.voxel.friction);
                 pair_key = mixed_key(mixed_key(pair_key, touch.other.index), other.generation);
                 if (solvable) {
                     b_index   = touch.other.index;
-                    inverse_b = 1.0f / std::max(other.matter.mass, 1.0e-3f);
+                    inverse_b = 1.0f / std::max(other.voxel.mass, 1.0e-3f);
                 } else if (moves_itself(other.motion)) {
                     carried             = other.velocity;
                     carrier             = touch.other.index;

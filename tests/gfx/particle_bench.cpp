@@ -90,7 +90,7 @@ auto measure_particles(
         const float32 z = static_cast<float32>(index / 5) * 600.0f - 1200.0f;
         springs.push_back({x, land.surface(x, z) + 40.0f, z});
     }
-    std::vector<std::pair<vec3i, matter>> dug;
+    std::vector<std::pair<vec3i, voxel>> dug;
     const auto edit = [&] {
         for (const auto& [spot, kept] : dug) {
             land.grid.set_voxel(spot, kept);
@@ -105,8 +105,8 @@ auto measure_particles(
                     static_cast<int32>(land.surface(x, z)) - units,
                     static_cast<int32>(std::floor(z / land.units())) * units,
                 };
-                dug.emplace_back(spot, land.grid.get_matter(spot));
-                land.grid.set_voxel(spot, matter{});
+                dug.emplace_back(spot, land.grid.get_voxel(spot));
+                land.grid.set_voxel(spot, voxel{});
             }
         }
     };

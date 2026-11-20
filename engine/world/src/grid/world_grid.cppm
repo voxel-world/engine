@@ -17,7 +17,7 @@ export namespace vw::ecs {
 
 struct occupancy_change {
     vec3i chunk{};
-    vec3i voxel{};
+    vec3i position{};
     bool whole_chunk  = true;
     bool whole_column = false;
 
@@ -65,14 +65,14 @@ public:
     auto operator=(const world_edit_transaction&) -> world_edit_transaction& = delete;
     world_edit_transaction(world_edit_transaction&& other) noexcept;
     auto operator=(world_edit_transaction&& other) noexcept -> world_edit_transaction&;
-    auto set_voxel(vec3i cell, matter value) -> std::expected<void, world_edit_error>;
-    auto fill_voxels(vec3i low, vec3i high, matter value, bool only_empty = false)
+    auto set_voxel(vec3i cell, voxel value) -> std::expected<void, world_edit_error>;
+    auto fill_voxels(vec3i low, vec3i high, voxel value, bool only_empty = false)
         -> std::expected<uint32, world_edit_error>;
     auto set_state(vec3i cell, voxel_state state) -> std::expected<void, world_edit_error>;
     auto carve(vec3i low, vec3i high) -> std::expected<uint32, world_edit_error>;
     auto set_cover(vec3i occupied_cell, uint8 form) -> std::expected<void, world_edit_error>;
     auto cover_at(vec3i occupied_cell) -> std::expected<uint8, world_edit_error>;
-    auto read_matter(vec3i cell) -> std::expected<matter, world_edit_error>;
+    auto read_matter(vec3i cell) -> std::expected<voxel, world_edit_error>;
     auto seat_fixture(entity owner, const physics::cell_box& footprint)
         -> std::expected<void, world_edit_error>;
     auto move_fixture(entity owner, const transform& pose, const physics::cell_box& footprint)
@@ -116,13 +116,13 @@ public:
     world_grid(world_grid&&)                         = delete;
     auto operator=(world_grid&&) -> world_grid&      = delete;
 
+    [[nodiscard]] auto get_color(vec3i world_pos) const -> color_id;
     [[nodiscard]] auto get_voxel(vec3i world_pos) const -> voxel;
-    [[nodiscard]] auto get_matter(vec3i world_pos) const -> matter;
-    auto set_voxel(vec3i world_pos, matter v) -> void;
+    auto set_voxel(vec3i world_pos, voxel v) -> void;
     [[nodiscard]] auto begin_edit() -> std::expected<world_edit_transaction, world_edit_error>;
 
     // см. docs/architecture/world.md#мировая-сетка
-    auto fill_voxels(vec3i low, vec3i high, matter v, bool only_empty = false) -> uint32;
+    auto fill_voxels(vec3i low, vec3i high, voxel v, bool only_empty = false) -> uint32;
 
     [[nodiscard]] auto get_state(vec3i world_pos) const -> voxel_state;
     auto set_state(vec3i world_pos, voxel_state state) -> void;

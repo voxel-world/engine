@@ -598,16 +598,16 @@ struct world_edit_storage {
 
     auto matter_at(
         vec3i cell, bool original = false
-    ) -> matter {
+    ) -> voxel {
         const vec3i coord = chunk_of(cell);
         const auto index  = index_of(coord);
         const auto view   = original && index != no_edit ? chunks_[index].before : source(coord);
-        return view.valid() ? view.get_matter(local_of(cell)) : matter{};
+        return view.valid() ? view.get_voxel(local_of(cell)) : voxel{};
     }
 
     auto read_matter(
         vec3i cell
-    ) -> std::expected<matter, world_edit_error> {
+    ) -> std::expected<voxel, world_edit_error> {
         if (const auto status = ready(); !status) {
             return std::unexpected(status.error());
         }
@@ -710,7 +710,7 @@ struct world_edit_storage {
     }
 
     auto set(
-        vec3i cell, matter value
+        vec3i cell, voxel value
     ) -> std::expected<void, world_edit_error> {
         if (const auto status = ready(); !status) {
             return status;
@@ -731,7 +731,7 @@ struct world_edit_storage {
         }
         const vec3i local = local_of(cell);
         const auto before = source(coord);
-        if ((before.valid() ? before.get_matter(local) : matter{}) == value) {
+        if ((before.valid() ? before.get_voxel(local) : voxel{}) == value) {
             return {};
         }
         const auto index = ensure(coord);
@@ -781,7 +781,7 @@ struct world_edit_storage {
     }
 
     auto fill(
-        vec3i low, vec3i high, matter value, bool only_empty
+        vec3i low, vec3i high, voxel value, bool only_empty
     ) -> std::expected<uint32, world_edit_error> {
         if (const auto status = ready(); !status) {
             return std::unexpected(status.error());
@@ -826,8 +826,7 @@ struct world_edit_storage {
                         for (int32 z = from.z; z <= to.z; ++z) {
                             for (int32 x = from.x; x <= to.x; ++x) {
                                 const vec3i local{x, y, z};
-                                const matter before =
-                                    view.valid() ? view.get_matter(local) : matter{};
+                                const voxel before = view.valid() ? view.get_voxel(local) : voxel{};
                                 const vec3i cell   = base + local;
                                 const bool fixture = !value.is_empty() && occupied(cell);
                                 if (fixture && !only_empty) {
@@ -863,7 +862,7 @@ struct world_edit_storage {
     }
 
     auto write_voxel(
-        uint32 index, vec3i local, matter value
+        uint32 index, vec3i local, voxel value
     ) -> std::expected<void, ::vw::content::model_error> {
         return chunks_[index].builder.valid() ?
             chunks_[index].builder.set_voxel(local, value) :
@@ -1177,13 +1176,13 @@ struct world_edit_storage {
         dirty_.erase(unique.begin(), unique.end());
         world_edit_result result;
         for (const uint64 key : dirty_) {
-            const auto index   = static_cast<uint32>(key >> 32);
-            auto& edit         = chunks_[index];
-            const vec3i local  = local_from_key(key);
-            const auto after   = source(edit.coord);
-            const matter value = after.get_matter(local);
+            const auto index  = static_cast<uint32>(key >> 32);
+            auto& edit        = chunks_[index];
+            const vec3i local = local_from_key(key);
+            const auto after  = source(edit.coord);
+            const voxel value = after.get_voxel(local);
             const bool geometry =
-                (edit.before.valid() ? edit.before.get_matter(local) : matter{}) != value;
+                (edit.before.valid() ? edit.before.get_voxel(local) : voxel{}) != value;
             const bool state =
                 (edit.before.valid() ? edit.before.get_state(local) : voxel_state{}) !=
                 after.get_state(local);
@@ -1319,7 +1318,11 @@ struct world_edit_storage {
                 if (edit.materialized) {
                     auto& volume = *edit.target->get_volume();
                     if (neighbor != nullptr) {
-                        volume.set_boundary_slice(face, neighbor->get_model().read());
+                        volume.set_boundary_slice(
+                            face,
+                            neighbor->get_model().read(),
+                            grid_->world_->catalog().materials.swaying()
+                        );
                     } else if (grid_->has_column(
                                    {edit.coord.x + spatial::cube::normal_offset(face).x,
                                     edit.coord.z + spatial::cube::normal_offset(face).z}
@@ -1335,7 +1338,9 @@ struct world_edit_storage {
                 if (neighbor != nullptr) {
                     const auto opposite = spatial::cube::opposite(face);
                     neighbor->get_volume()->set_boundary_slice(
-                        opposite, edit.target->get_model().read()
+                        opposite,
+                        edit.target->get_model().read(),
+                        grid_->world_->catalog().materials.swaying()
                     );
                     neighbor->set_known_neighbors(
                         neighbor->known_neighbors() | spatial::cube::face_mask(opposite)
@@ -1459,7 +1464,7 @@ auto world_edit_transaction::operator=(
 }
 
 auto world_edit_transaction::set_voxel(
-    vec3i cell, matter value
+    vec3i cell, voxel value
 ) -> std::expected<void, world_edit_error> {
     return grid_ != nullptr ?
         grid_->edit_storage_->set(cell, value) :
@@ -1475,7 +1480,7 @@ auto world_edit_transaction::set_state(
 }
 
 auto world_edit_transaction::fill_voxels(
-    vec3i low, vec3i high, matter value, bool only_empty
+    vec3i low, vec3i high, voxel value, bool only_empty
 ) -> std::expected<uint32, world_edit_error> {
     return grid_ != nullptr ?
         grid_->edit_storage_->fill(low, high, value, only_empty) :
@@ -1485,7 +1490,7 @@ auto world_edit_transaction::fill_voxels(
 auto world_edit_transaction::carve(
     vec3i low, vec3i high
 ) -> std::expected<uint32, world_edit_error> {
-    const auto result = fill_voxels(low, high, voxels::air, false);
+    const auto result = fill_voxels(low, high, color_ids::air, false);
     if (result && grid_ != nullptr) {
         grid_->edit_storage_->carve_fixtures(low, high);
     }
@@ -1510,7 +1515,7 @@ auto world_edit_transaction::cover_at(
 
 auto world_edit_transaction::read_matter(
     vec3i cell
-) -> std::expected<matter, world_edit_error> {
+) -> std::expected<voxel, world_edit_error> {
     return grid_ != nullptr ?
         grid_->edit_storage_->read_matter(cell) :
         std::unexpected(world_edit_error::closed);
@@ -1587,7 +1592,7 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
         }
         if (storage.cell_event_) {
             grid_->note_occupancy_change_(
-                {.chunk = edit.coord, .voxel = *storage.cell_event_, .whole_chunk = false}
+                {.chunk = edit.coord, .position = *storage.cell_event_, .whole_chunk = false}
             );
         } else {
             grid_->note_occupancy_change_({.chunk = edit.coord});
@@ -1625,7 +1630,7 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
 }
 
 auto world_grid::set_voxel(
-    vec3i world_pos, matter value
+    vec3i world_pos, voxel value
 ) -> void {
     auto edit        = begin_edit_(true);
     const vec3i cell = cell_from_world(world_pos, world_units_per_voxel_);
@@ -1647,7 +1652,7 @@ auto world_grid::set_state(
 }
 
 auto world_grid::fill_voxels(
-    vec3i low, vec3i high, matter value, bool only_empty
+    vec3i low, vec3i high, voxel value, bool only_empty
 ) -> uint32 {
     auto edit = begin_edit_(true);
     if (!edit || !edit->fill_voxels(low, high, value, only_empty)) {

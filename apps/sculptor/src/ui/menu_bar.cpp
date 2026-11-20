@@ -312,9 +312,11 @@ auto menu_bar::render(
             state_->ui.show_timeline ^= true;
         }
         auto& renderer         = engine_->get_renderer();
-        const bool by_material = renderer.get_debug_view() == gfx::debug_view::material;
+        const bool by_material = renderer.get_debug_view() == gfx::debug_view::material_id;
         if (ImGui::MenuItem("Materials", nullptr, by_material)) {
-            renderer.set_debug_view(by_material ? gfx::debug_view::off : gfx::debug_view::material);
+            renderer.set_debug_view(
+                by_material ? gfx::debug_view::off : gfx::debug_view::material_id
+            );
         }
         ImGui::Separator();
         render_camera_menu_();

@@ -37,7 +37,7 @@ struct vfx_burst final {
     float32 stagger        = 0.0f;
     vfx_range speed;
     vfx_range lift;
-    std::optional<voxel> look;
+    std::optional<color_id> look;
     bool against = false;
 };
 
@@ -48,9 +48,9 @@ struct vfx_effect final {
 
 class vfx_catalog final {
 public:
-    [[nodiscard]] static auto parse(std::string_view text, const voxel_registry& voxels)
+    [[nodiscard]] static auto parse(std::string_view text, const voxel_catalog& voxels)
         -> std::expected<vfx_catalog, std::string>;
-    [[nodiscard]] static auto load(const std::filesystem::path& file, const voxel_registry& voxels)
+    [[nodiscard]] static auto load(const std::filesystem::path& file, const voxel_catalog& voxels)
         -> std::expected<vfx_catalog, std::string>;
 
     [[nodiscard]] auto find(std::string_view id) const -> std::optional<uint32>;
@@ -72,7 +72,7 @@ struct vfx_tuning final {
     float32 stun_trail_spacing  = 6.0f;
     float32 aura_seconds        = 0.04f;
     float32 loot_glow_seconds   = 0.14f;
-    voxel bare_ground           = voxels::gray[10];
+    color_id bare_ground        = color_ids::gray[10];
 };
 
 struct vfx_pulse final {
@@ -129,7 +129,7 @@ struct vfx_trail final {
 struct vfx_order final {
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f direction{0.0f, 1.0f, 0.0f};
-    voxel look;
+    color_id look;
     vec3f against{0.0f, 1.0f, 0.0f};
     float32 age = 0.0f;
 };
@@ -182,7 +182,7 @@ private:
         gfx::particle_kind kind,
         const vec3f& position,
         const vec3f& direction,
-        voxel look
+        color_id look
     ) -> void;
 
     struct shattered_body final {
@@ -200,7 +200,7 @@ private:
 
     auto answer_arrows_() -> void;
     auto trail_arrows_(float32 delta_time) -> void;
-    [[nodiscard]] auto ground_at_(const vec3f& point, const vec3f& heading) const -> voxel;
+    [[nodiscard]] auto ground_at_(const vec3f& point, const vec3f& heading) const -> color_id;
 
     auto raise_whirl_dust_(float32 age) -> void;
     auto raise_charge_dust_(float32 delta_time) -> void;

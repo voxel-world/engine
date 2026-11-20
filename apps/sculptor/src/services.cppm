@@ -120,6 +120,10 @@ enum class prefab_error : uint8 {
 
 [[nodiscard]] auto prefab_filename(std::string_view name) -> std::optional<std::string>;
 [[nodiscard]] auto list_prefabs() -> std::vector<std::string>;
+[[nodiscard]] auto ensure_asset_directory(const std::filesystem::path& path)
+    -> std::expected<void, fs::file_error>;
+[[nodiscard]] auto read_asset_tree(const std::filesystem::path& path)
+    -> std::expected<std::vector<fs::directory_entry>, fs::file_error>;
 
 class file_service final {
 public:

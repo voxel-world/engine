@@ -56,7 +56,7 @@ auto occupied_bounds(
                     std::min(base.z + voxel_page_size, size.z),
                 };
                 if (mode == page_mode::uniform) {
-                    if (!source.get_page_fill(px, py, pz).is_empty()) {
+                    if (!source.get_page_color(px, py, pz).is_empty()) {
                         include(base, {limit.x - 1, limit.y - 1, limit.z - 1});
                     }
                     continue;
@@ -111,7 +111,7 @@ auto trimmed(
                 for (int32 z = 0; z < new_size.z; ++z) {
                     const auto from =
                         vec3i{x + bounds->min.x, y + bounds->min.y, z + bounds->min.z};
-                    writer.set(x, y, z, source.get_matter(from));
+                    writer.set(x, y, z, source.get_voxel(from));
                     writer.set_state({x, y, z}, source.get_state(from));
                 }
             }
@@ -253,7 +253,7 @@ auto reoriented(
             for (at.y = 0; at.y < new_size.y; ++at.y) {
                 for (at.z = 0; at.z < new_size.z; ++at.z) {
                     const auto from = source_position(at, source_size, how);
-                    writer.set(at, source.get_matter(from));
+                    writer.set(at, source.get_voxel(from));
                     writer.set_state(at, source.get_state(from));
                 }
             }
@@ -298,7 +298,7 @@ auto copied(
     for (at.x = 0; at.x < clip.size.x; ++at.x) {
         for (at.y = 0; at.y < clip.size.y; ++at.y) {
             for (at.z = 0; at.z < clip.size.z; ++at.z) {
-                clip.voxels[clip.index_of(at)] = source.get_matter(
+                clip.voxels[clip.index_of(at)] = source.get_voxel(
                     at.x + inside->min.x, at.y + inside->min.y, at.z + inside->min.z
                 );
                 clip.states[clip.index_of(at)] = source.get_state(
@@ -328,7 +328,7 @@ auto erased(
                         continue;
                     }
 
-                    writer.set(at, source.get_matter(at));
+                    writer.set(at, source.get_voxel(at));
                     writer.set_state(at, source.get_state(at));
                 }
             }
@@ -343,7 +343,7 @@ auto erased(
 auto filled(
     const model& source,
     const voxel_bounds& region,
-    matter value,
+    voxel value,
     fill_scope scope,
     model_registry& registry
 ) -> std::shared_ptr<model> {
@@ -357,19 +357,19 @@ auto filled(
         for (at.x = 0; at.x < size.x; ++at.x) {
             for (at.y = 0; at.y < size.y; ++at.y) {
                 for (at.z = 0; at.z < size.z; ++at.z) {
-                    auto cell = source.get_matter(at);
+                    auto cell = source.get_voxel(at);
 
                     const bool takes = contains(region, at) &&
                         (scope == fill_scope::every_cell || !cell.is_empty());
                     if (takes) {
                         cell = scope == fill_scope::solid_only ?
-                            matter{value.color, cell.made_of} :
+                            voxel{value.color, cell.material} :
                             value;
                     }
 
                     writer.set(at, cell);
                     writer.set_state(
-                        at, cell == source.get_matter(at) ? source.get_state(at) : voxel_state{}
+                        at, cell == source.get_voxel(at) ? source.get_state(at) : voxel_state{}
                     );
                 }
             }
@@ -461,7 +461,7 @@ auto pasted(
                     const auto in_target =
                         vec3i{at.x + grown.min.x, at.y + grown.min.y, at.z + grown.min.z};
 
-                    matter value;
+                    voxel value;
                     voxel_state state;
                     bool taken = false;
 
@@ -475,7 +475,7 @@ auto pasted(
                     }
 
                     if (!taken && contains(target_box, in_target)) {
-                        value = target.get_matter(in_target);
+                        value = target.get_voxel(in_target);
                         state = target.get_state(in_target);
                     } else if (!taken) {
                         value = {};
@@ -543,7 +543,7 @@ auto edited(
         for (at.x = 0; at.x < size.x; ++at.x) {
             for (at.y = 0; at.y < size.y; ++at.y) {
                 for (at.z = 0; at.z < size.z; ++at.z) {
-                    const auto cell = source.get_matter(at);
+                    const auto cell = source.get_voxel(at);
                     writer.set(at, cell);
                     writer.set_state(at, source.get_state(at));
                 }
@@ -591,7 +591,7 @@ auto resized(
                         continue;
                     }
 
-                    writer.set(at, source.get_matter(from));
+                    writer.set(at, source.get_voxel(from));
                     writer.set_state(at, source.get_state(from));
                 }
             }

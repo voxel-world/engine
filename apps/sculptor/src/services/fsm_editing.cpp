@@ -77,10 +77,14 @@ auto fsm_service::machine_files() const -> std::vector<std::string> {
 
     std::vector<std::string> refs;
 
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(app_state::fsm_dir(), ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == machine_extension) {
-            refs.push_back(machine_ref(entry.path().filename().string()).str());
+    const auto entries = vw::fs::read_directory(app_state::fsm_dir());
+    if (!entries) {
+        log::warn("{}", entries.error().describe());
+        return {};
+    }
+    for (const auto& entry : *entries) {
+        if (entry.type == fs::file_type::regular && entry.path.extension() == machine_extension) {
+            refs.push_back(machine_ref(entry.path.filename().string()).str());
         }
     }
     std::ranges::sort(refs);
@@ -189,9 +193,12 @@ auto fsm_service::replace(
             continue;
         }
 
-        std::error_code ec;
+        const auto status = fs::status(library_->path_of(state.clip));
+        if (!status) {
+            return refuse(status.error().describe());
+        }
         const bool is_clip = state.clip.extension() == clip_extension &&
-            std::filesystem::is_regular_file(library_->path_of(state.clip), ec);
+            status->type() == std::filesystem::file_type::regular;
         if (!is_clip) {
             return refuse(
                 std::format(
@@ -267,8 +274,11 @@ auto fsm_service::create_machine(
         );
     }
 
-    std::error_code ec;
-    if (std::filesystem::exists(library_->path_of(machine), ec)) {
+    const auto exists = fs::exists(library_->path_of(machine));
+    if (!exists) {
+        return refuse(exists.error().describe());
+    }
+    if (*exists) {
         return refuse(
             std::format(
                 "a state machine file '{}' already exists; attach it with prefab_set_machines and "
@@ -307,9 +317,12 @@ auto fsm_service::set_machines(
     for (std::size_t index = 0; index < wanted.size(); ++index) {
         const vw::content::asset_ref& machine = wanted[index];
 
-        std::error_code ec;
+        const auto status = fs::status(library_->path_of(machine));
+        if (!status) {
+            return refuse(status.error().describe());
+        }
         const bool is_machine = machine.extension() == machine_extension &&
-            std::filesystem::is_regular_file(library_->path_of(machine), ec);
+            status->type() == std::filesystem::file_type::regular;
         if (!is_machine) {
             return refuse(
                 std::format(
@@ -359,13 +372,15 @@ auto fsm_service::clip_choices() const -> std::vector<std::string> {
 
     std::vector<std::string> choices;
 
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(app_state::clip_dir(), ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".voxa") {
+    const auto entries = vw::fs::read_directory(app_state::clip_dir());
+    if (!entries) {
+        log::warn("{}", entries.error().describe());
+        return {};
+    }
+    for (const auto& entry : *entries) {
+        if (entry.type == fs::file_type::regular && entry.path.extension() == ".voxa") {
             choices.push_back(
-                std::format(
-                    "{}/{}", vw::content::dirs::animations, entry.path().filename().string()
-                )
+                std::format("{}/{}", vw::content::dirs::animations, entry.path.filename().string())
             );
         }
     }

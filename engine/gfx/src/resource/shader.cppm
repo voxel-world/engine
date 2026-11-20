@@ -33,7 +33,6 @@ private:
     [[nodiscard]]
     auto create_shader_module(std::span<const uint32> code) const -> vk::ShaderModule;
 
-
     vulkan_context* context_;
 
     vk::ShaderModule shader_module_;

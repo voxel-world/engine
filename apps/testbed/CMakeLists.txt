@@ -55,7 +55,7 @@ target_sources(${PROJECT_NAME}
         src/scenes/visual_bounds.cpp
 )
 
-target_link_libraries(${PROJECT_NAME} PRIVATE vw_world_runtime vw_gfx vw_gfx_window vw_world_content imgui::imgui)
+target_link_libraries(${PROJECT_NAME} PRIVATE vw_world vw_gfx vw_gfx_window vw_world_content imgui::imgui)
 target_compile_definitions(${PROJECT_NAME} PRIVATE VW_TESTBED_ASSET_ROOT="${CMAKE_SOURCE_DIR}/assets")
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 vw_use_std_module(${PROJECT_NAME})

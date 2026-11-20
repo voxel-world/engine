@@ -116,7 +116,7 @@ constexpr std::string_view no_arguments =
             }
         }
     );
-    const auto mesh_jobs = bindings.engine->get_renderer().get_mesh_pool().get_job_stats();
+    const auto mesh_jobs = bindings.engine->get_renderer().get_mesh_pool().get_task_stats();
     return json::object{
         {"world_entity_count", static_cast<uint64>(world.registry().alive_entities().size())},
         {"world_model_count", model_count},
@@ -198,18 +198,23 @@ constexpr std::string_view no_arguments =
     };
 }
 
-[[nodiscard]] auto list_materials() -> json::value {
-    const std::span<const material_type> rows = default_material_table().named();
+[[nodiscard]] auto list_materials(
+    const voxel_catalog& catalog
+) -> json::value {
+    const auto rows = catalog.materials.all();
 
     json::array listed;
-    for (std::size_t row = 0; row < rows.size(); ++row) {
+    for (const material_def& row : rows) {
+        if (!catalog.materials.known(row.id)) {
+            continue;
+        }
         listed.emplace_back(
             json::object{
-                {"index", row},
-                {"name", rows[row].name},
-                {"glow", rows[row].glow},
-                {"emission", rows[row].emission},
-                {"sways", rows[row].sways},
+                {"index", row.id.value},
+                {"name", row.name},
+                {"glow", row.glow},
+                {"emission", row.emission},
+                {"sways", row.sways},
             }
         );
     }
@@ -217,15 +222,15 @@ constexpr std::string_view no_arguments =
 }
 
 [[nodiscard]] auto list_palette(
-    const voxel_registry& registry
+    const voxel_catalog& registry
 ) -> json::value {
     json::array voxels;
-    for (const voxel_type& type : registry.all()) {
-        if (type.id.value == 0 || !registry.known(type.id)) {
+    for (const color_def& type : registry.colors.all()) {
+        if (type.id.value == 0 || !registry.colors.known(type.id)) {
             continue;
         }
 
-        const color tint = type.clr;
+        const color tint = type.value;
         json::object entry{
             {"index", type.id.value},
             {"name", type.name},
@@ -235,7 +240,7 @@ constexpr std::string_view no_arguments =
     }
 
     json::array groups;
-    for (const voxel_group& group : registry.groups()) {
+    for (const color_group& group : registry.colors.groups()) {
         groups.emplace_back(
             json::object{
                 {"name", group.name},
@@ -394,7 +399,7 @@ auto make_editor_tools(
                 "The palette is fixed and shared by all volumes.",
             .input_schema = no_arguments,
             .run          = [bindings](const json::value&) -> tool_outcome {
-                return tool_success(list_palette(bindings.engine->get_voxel_registry()));
+                return tool_success(list_palette(bindings.engine->get_catalog()));
             },
         }
     );
@@ -409,8 +414,8 @@ auto make_editor_tools(
                 "casts on its surroundings (0-15), 'sways' whether it moves in the wind. A voxel "
                 "is a colour from palette_list plus one of these; 'inert' does nothing.",
             .input_schema = no_arguments,
-            .run          = [](const json::value&) -> tool_outcome {
-                return tool_success(list_materials());
+            .run          = [bindings](const json::value&) -> tool_outcome {
+                return tool_success(list_materials(bindings.engine->get_catalog()));
             },
         }
     );

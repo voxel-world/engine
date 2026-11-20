@@ -7,26 +7,26 @@ import :physics;
 
 namespace vw::ecs {
 
-auto world_grid::get_voxel(
+auto world_grid::get_color(
     vec3i world_pos
-) const -> voxel {
+) const -> color_id {
     auto cc         = world_to_chunk_coord(world_pos);
     const chunk* it = find_chunk(cc);
     if (it == nullptr) {
-        return voxels::air;
+        return color_ids::air;
     }
     auto lc = world_to_local_coord(world_pos);
-    return it->get_voxel(lc / world_units_per_voxel_);
+    return it->get_color(lc / world_units_per_voxel_);
 }
 
-auto world_grid::get_matter(
+auto world_grid::get_voxel(
     vec3i world_pos
-) const -> matter {
+) const -> voxel {
     const chunk* it = find_chunk(world_to_chunk_coord(world_pos));
     if (it == nullptr) {
-        return matter{};
+        return voxel{};
     }
-    return it->get_matter(world_to_local_coord(world_pos) / world_units_per_voxel_);
+    return it->get_voxel(world_to_local_coord(world_pos) / world_units_per_voxel_);
 }
 
 // см. docs/architecture/world.md#мировая-сетка
@@ -38,7 +38,9 @@ auto world_grid::renew_seam_(
     if (it == nullptr || source == nullptr) {
         return;
     }
-    it->get_volume()->set_boundary_slice(face, source->get_volume()->read_voxels());
+    it->get_volume()->set_boundary_slice(
+        face, source->get_volume()->read_voxels(), world_->catalog().materials.swaying()
+    );
     redraw_chunk_(chunk_coord);
 }
 
@@ -105,7 +107,7 @@ auto world_grid::cell_at(
     }
 
     if (const chunk* holder = chunk_holding_(at); holder != nullptr) {
-        const voxel own = holder->get_voxel({at.x & 63, at.y & 63, at.z & 63});
+        const color_id own = holder->get_color({at.x & 63, at.y & 63, at.z & 63});
         if (!own.is_empty()) {
             return cell{.kind = occupant_kind::terrain, .look = own};
         }
@@ -126,7 +128,7 @@ auto world_grid::cell_at(
     const vec3i local{support.x & 63, support.y & 63, support.z & 63};
     return cell{
         .kind = is_flower_form(form) ? occupant_kind::flower : occupant_kind::grass,
-        .look = ground->get_voxel(local),
+        .look = ground->get_color(local),
         .form = form,
     };
 }
@@ -169,7 +171,7 @@ auto world_grid::clear_cell(
     }
     switch (here->kind) {
         case occupant_kind::terrain:
-            set_voxel(at * world_units_per_voxel_, voxels::air);
+            set_voxel(at * world_units_per_voxel_, color_ids::air);
             break;
         case occupant_kind::grass:
         case occupant_kind::flower:
@@ -302,14 +304,14 @@ auto world_grid::import_cover_payload_(
             static_cast<int32>(wide[0]), static_cast<int32>(wide[1]), static_cast<int32>(wide[2])
         };
         const vec3i occupied = support + vec3i{0, 1, 0};
-        if (ground == nullptr || ground->get_voxel(local).is_empty()) {
+        if (ground == nullptr || ground->get_color(local).is_empty()) {
             reject(cover_import_reason::missing_support);
             return;
         }
         const auto* terrain =
             context.find_chunk({occupied.x >> 6, occupied.y >> 6, occupied.z >> 6});
         if (terrain != nullptr &&
-            !terrain->get_voxel({occupied.x & 63, occupied.y & 63, occupied.z & 63}).is_empty()) {
+            !terrain->get_color({occupied.x & 63, occupied.y & 63, occupied.z & 63}).is_empty()) {
             reject(cover_import_reason::terrain);
             return;
         }
@@ -352,7 +354,7 @@ auto world_grid::reconcile_buried_cover_(
                 static_cast<int32>(occupied[1]),
                 static_cast<int32>(occupied[2])
             };
-            if (!terrain->get_voxel({cell.x & 63, cell.y & 63, cell.z & 63}).is_empty()) {
+            if (!terrain->get_color({cell.x & 63, cell.y & 63, cell.z & 63}).is_empty()) {
                 placement_cover_scratch_.push_back(cell);
                 cover_import_reports_.push_back(
                     {.source_chunk = source_chunk,
@@ -389,7 +391,9 @@ auto world_grid::refresh_chunk(
         if (neighbor == nullptr) {
             continue;
         }
-        vol.set_boundary_slice(face, neighbor->get_volume()->read_voxels());
+        vol.set_boundary_slice(
+            face, neighbor->get_volume()->read_voxels(), world_->catalog().materials.swaying()
+        );
         mask |= spatial::cube::face_mask(face);
     }
 
@@ -444,7 +448,7 @@ auto world_grid::get_surface_voxel_y(
         }
 
         for (int32 local_y = s - 1; local_y >= 0; --local_y) {
-            if (!chunk_it->get_voxel(local_x, local_y, local_z).is_empty()) {
+            if (!chunk_it->get_color(local_x, local_y, local_z).is_empty()) {
                 return (cy * s) + local_y;
             }
         }

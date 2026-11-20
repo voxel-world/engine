@@ -1,14 +1,13 @@
 export module vw.gfx:engine.app;
 
 import vw.core;
-import vw.world.runtime;
 import :engine.report;
 
 export namespace vw::gfx {
 
 class engine;
 
-class app : public runtime::app {
+class app {
 public:
     using engine_type = engine;
 
@@ -21,6 +20,10 @@ public:
 
     app(const app&)                    = delete;
     auto operator=(const app&) -> app& = delete;
+
+    virtual auto update(
+        [[maybe_unused]] float32 delta_time
+    ) -> void {}
 
     virtual auto render(
         [[maybe_unused]] float32 delta_time

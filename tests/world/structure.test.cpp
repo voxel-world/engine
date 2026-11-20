@@ -15,9 +15,9 @@ constexpr std::string_view identity_transform = "0 0 0\t0 0 0\t1 1 1";
 
 struct structure_fixture final {
     world w;
-    voxel_registry voxel_types;
+    voxel_catalog catalog;
     vw::content::vox_parser_plain parser;
-    vw::content::model_library library{w.resource<vw::content::model_registry>(), voxel_types, "."};
+    vw::content::model_library library{w.resource<vw::content::model_registry>(), catalog, "."};
 
     [[nodiscard]] auto instantiate(
         const vw::content::vox_prefab_data& prefab

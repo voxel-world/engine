@@ -66,7 +66,7 @@ struct stage {
         const vec3i& centre, const vec3i& size
     ) -> void {
         const vec3i low = centre - (size / 2);
-        static_cast<void>(grid->fill_voxels(low, low + size - vec3i{1, 1, 1}, voxels::gray[9]));
+        static_cast<void>(grid->fill_voxels(low, low + size - vec3i{1, 1, 1}, color_ids::gray[9]));
         settle();
     }
 
@@ -74,7 +74,7 @@ struct stage {
         const vec3i& centre, const vec3i& size
     ) -> void {
         const vec3i low = centre - (size / 2);
-        static_cast<void>(grid->fill_voxels(low, low + size - vec3i{1, 1, 1}, voxels::air));
+        static_cast<void>(grid->fill_voxels(low, low + size - vec3i{1, 1, 1}, color_ids::air));
         settle();
     }
 
@@ -83,7 +83,7 @@ struct stage {
     ) -> ecs::entity {
         auto model =
             world.resource<vw::content::model_registry>().create_unnamed(size.x, size.y, size.z);
-        model->fill(voxels::gray[9]);
+        model->fill(color_ids::gray[9]);
         model->set_pivot({
             static_cast<float32>(size.x) * 0.5F,
             static_cast<float32>(size.y) * 0.5F,
@@ -106,7 +106,6 @@ struct stage {
 
     auto settle() -> void {
         world.update(tick_seconds);
-        world.clear_changed();
     }
 
     auto look(

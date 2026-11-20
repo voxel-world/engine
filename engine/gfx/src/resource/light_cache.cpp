@@ -39,9 +39,9 @@ auto packed_tint_of(
 }
 
 auto chunk_of(
-    vec3i voxel
+    vec3i position
 ) -> vec3i {
-    return {voxel.x >> 6, voxel.y >> 6, voxel.z >> 6};
+    return {position.x >> 6, position.y >> 6, position.z >> 6};
 }
 
 auto page_key_of(
@@ -99,13 +99,13 @@ light_cache::light_cache(
     vulkan_context& context,
     vk::DescriptorPool descriptor_pool,
     vk::DescriptorSetLayout occupancy_layout,
-    const voxel_registry& voxels
+    const voxel_catalog& voxels
 )
     : context_{&context}
     , descriptor_pool_{descriptor_pool}
     , compute_{context, "shaders/light_cache.comp.spv", shader_type::COMPUTE}
     , scatter_{context, "shaders/light_sources.comp.spv", shader_type::COMPUTE}
-    , emission_{default_material_table().emission()} {
+    , emission_{voxels.materials.emission()} {
     for (std::size_t cascade = 0; cascade < cascades_.size(); ++cascade) {
         const auto slots = static_cast<std::size_t>(shapes[cascade].slot_count());
 
@@ -126,8 +126,8 @@ light_cache::light_cache(
     chosen_.reserve(most_bricks_a_frame);
     source_entries_.reserve(most_sources_a_frame);
 
-    for (const voxel_type& type : voxels.all()) {
-        tint_of_voxel_[type.id.value] = packed_tint_of(type.clr);
+    for (const color_def& type : voxels.colors.all()) {
+        tint_of_voxel_[type.id.value] = packed_tint_of(type.value);
     }
 
     create_images_();
@@ -575,8 +575,8 @@ auto light_cache::mark_changed_(
     const packed_change& packed
 ) -> void {
     const ecs::occupancy_change& change = packed.change;
-    vec3i low                           = change.voxel;
-    vec3i high                          = change.voxel;
+    vec3i low                           = change.position;
+    vec3i high                          = change.position;
     if (change.whole_chunk) {
         low = {
             change.chunk.x * chunk_voxels,
@@ -596,13 +596,13 @@ auto light_cache::mark_changed_(
 }
 
 auto light_cache::touch_sources_at_(
-    vec3i voxel
+    vec3i position
 ) -> void {
     for (int32 cascade = 0; cascade < cascade_count; ++cascade) {
         const int32 shift = shapes[static_cast<std::size_t>(cascade)].cell_shift;
         touched_cells_.push_back({
             .cascade = cascade,
-            .cell    = {voxel.x >> shift, voxel.y >> shift, voxel.z >> shift},
+            .cell    = {position.x >> shift, position.y >> shift, position.z >> shift},
         });
     }
 }
@@ -655,9 +655,9 @@ auto light_cache::note_sources_(
         }
 
         const vec3i local{
-            change.voxel.x - (change.chunk.x * chunk_voxels),
-            change.voxel.y - (change.chunk.y * chunk_voxels),
-            change.voxel.z - (change.chunk.z * chunk_voxels)
+            change.position.x - (change.chunk.x * chunk_voxels),
+            change.position.y - (change.chunk.y * chunk_voxels),
+            change.position.z - (change.chunk.z * chunk_voxels)
         };
         if (emission_[placed->get_model().read().get_material(local).value] == 0) {
             return;
@@ -701,14 +701,14 @@ auto light_cache::seed_sources_(
 
     const vec3i base{chunk.x * chunk_voxels, chunk.y * chunk_voxels, chunk.z * chunk_voxels};
     for (const ::vw::content::emitting_voxel& at : known->second) {
-        const vec3i voxel{base.x + at.x, base.y + at.y, base.z + at.z};
-        if ((voxel.x >> brick_reach) != brick.x || (voxel.y >> brick_reach) != brick.y ||
-            (voxel.z >> brick_reach) != brick.z) {
+        const vec3i position{base.x + at.x, base.y + at.y, base.z + at.z};
+        if ((position.x >> brick_reach) != brick.x || (position.y >> brick_reach) != brick.y ||
+            (position.z >> brick_reach) != brick.z) {
             continue;
         }
         touched_cells_.push_back({
             .cascade = cascade,
-            .cell    = {voxel.x >> cell_shift, voxel.y >> cell_shift, voxel.z >> cell_shift},
+            .cell = {position.x >> cell_shift, position.y >> cell_shift, position.z >> cell_shift},
         });
     }
 }
@@ -995,8 +995,8 @@ auto light_cache::wrap_of(
     const int32 span = shapes[static_cast<std::size_t>(cascade)].span_voxels();
 
     const auto along = [&](int32 chunk) -> float32 {
-        const int32 voxel = chunk * chunk_voxels;
-        return static_cast<float32>(((voxel % span) + span) % span) / static_cast<float32>(span);
+        const int32 position = chunk * chunk_voxels;
+        return static_cast<float32>(((position % span) + span) % span) / static_cast<float32>(span);
     };
 
     return {along(base_chunk.x), along(base_chunk.y), along(base_chunk.z), 0.0f};

@@ -51,14 +51,14 @@ vw_use_std_module(core_tests)
 
 catch_discover_tests(core_tests)
 
-add_executable(core_runtime_tests
-    core/runtime/jobs.test.cpp
-    core/runtime/context.test.cpp
+add_executable(core_task_tests
+    core/tasks/task_executor.test.cpp
+    core/tasks/executor_lifetime.test.cpp
 )
-target_link_libraries(core_runtime_tests PRIVATE vw_core Catch2::Catch2WithMain)
-target_compile_features(core_runtime_tests PRIVATE cxx_std_23)
-vw_use_std_module(core_runtime_tests)
-catch_discover_tests(core_runtime_tests)
+target_link_libraries(core_task_tests PRIVATE vw_core Catch2::Catch2WithMain)
+target_compile_features(core_task_tests PRIVATE cxx_std_23)
+vw_use_std_module(core_task_tests)
+catch_discover_tests(core_task_tests)
 
 add_executable(core_data_tests
     core/model/page_pool.test.cpp
@@ -84,13 +84,6 @@ target_compile_features(core_data_tests PRIVATE cxx_std_23)
 vw_use_std_module(core_data_tests)
 catch_discover_tests(core_data_tests)
 
-add_executable(world_runtime_tests
-    world/runtime/engine.test.cpp
-)
-target_link_libraries(world_runtime_tests PRIVATE vw_world_runtime Catch2::Catch2WithMain)
-target_compile_features(world_runtime_tests PRIVATE cxx_std_23)
-vw_use_std_module(world_runtime_tests)
-catch_discover_tests(world_runtime_tests)
 
 add_executable(content_tests
     world/content/light_field.test.cpp
@@ -199,6 +192,7 @@ add_executable(world_tests
     world/headless.test.cpp
     world/dormancy.test.cpp
     world/moving_dormancy.test.cpp
+    world/application_composition.test.cpp
     world/extension.test.cpp
     world/tick_events.test.cpp
     world/hierarchy.test.cpp

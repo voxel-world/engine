@@ -23,7 +23,7 @@ app::app(
 
     , model_library_(
           eng.get_world().resource<vw::content::model_registry>(),
-          eng.get_voxel_registry(),
+          eng.get_catalog(),
           app_state::asset_root_name,
           vw::content::model_library_mode::editor_document
       )
@@ -900,18 +900,8 @@ auto app::init_asset_dirs_() -> void {
           app_state::model_dir(),
           app_state::clip_dir(),
           app_state::fsm_dir()}) {
-        if (std::filesystem::exists(dir)) {
-            continue;
-        }
-
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        if (ec) {
-            log::critical(
-                "Failed to create asset directory '{}': {}",  //
-                dir.string(),
-                ec.message()
-            );
+        if (const auto created = ensure_asset_directory(dir); !created) {
+            log::critical("Failed to create asset directory: {}", created.error().describe());
         }
     }
 }

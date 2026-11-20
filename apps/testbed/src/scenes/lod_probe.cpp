@@ -66,7 +66,9 @@ auto lod_probe_scene::build_step_(
         for (const auto face : spatial::cube::faces) {
             const auto neighbor = volumes.find(coord + spatial::cube::normal_offset(face));
             if (neighbor != volumes.end()) {
-                volume->set_boundary_slice(face, neighbor->second->read_voxels());
+                volume->set_boundary_slice(
+                    face, neighbor->second->read_voxels(), world.catalog().materials.swaying()
+                );
             }
         }
     }

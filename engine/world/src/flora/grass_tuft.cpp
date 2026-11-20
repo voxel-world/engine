@@ -31,37 +31,37 @@ private:
 };
 
 auto shade_of(
-    voxel look, int32 step
-) -> voxel {
-    for (const auto& group : voxels::groups) {
+    color_id look, int32 step
+) -> color_id {
+    for (const auto& group : color_ids::groups) {
         const int32 first = group.first.value;
         const int32 last  = first + group.count - 1;
         if (look.value >= first && look.value <= last) {
-            return voxel{static_cast<uint8>(std::clamp(look.value + step, first, last))};
+            return color_id{static_cast<uint8>(std::clamp(look.value + step, first, last))};
         }
     }
     return look;
 }
 
-constexpr std::array<voxel, flower_colors> petal_colors{
-    voxels::red[7],
-    voxels::amber[9],
-    voxels::purple[7],
-    voxels::blue[8],
-    voxels::white,
+constexpr std::array<color_id, flower_colors> petal_colors{
+    color_ids::red[7],
+    color_ids::amber[9],
+    color_ids::purple[7],
+    color_ids::blue[8],
+    color_ids::white,
 };
 
-constexpr std::array<voxel, flower_colors> heart_colors{
-    voxels::amber[8],
-    voxels::brown[4],
-    voxels::amber[9],
-    voxels::amber[8],
-    voxels::amber[8],
+constexpr std::array<color_id, flower_colors> heart_colors{
+    color_ids::amber[8],
+    color_ids::brown[4],
+    color_ids::amber[9],
+    color_ids::amber[8],
+    color_ids::amber[8],
 };
 
 // см. docs/architecture/world.md#мировая-сетка
 auto grow_flowers(
-    ::vw::content::model_registry& models, uint8 form, voxel look
+    ::vw::content::model_registry& models, uint8 form, color_id look
 ) -> ::vw::content::model_resource {
     constexpr int32 side  = grass_tuft_footprint;
     constexpr int32 slots = 2;
@@ -73,11 +73,11 @@ auto grow_flowers(
     auto writer = bed.edit();
     tuft_dice dice{form};
 
-    const voxel stalk = shade_of(look, -1);
-    const voxel petal = petal_colors[flower_color_of(form)];
-    const voxel heart = heart_colors[flower_color_of(form)];
+    const color_id stalk = shade_of(look, -1);
+    const color_id petal = petal_colors[flower_color_of(form)];
+    const color_id heart = heart_colors[flower_color_of(form)];
 
-    const auto put = [&writer](int32 x, int32 y, int32 z, voxel v) {
+    const auto put = [&writer](int32 x, int32 y, int32 z, color_id v) {
         if (x >= 0 && x < side && z >= 0 && z < side && y >= 0 && y < grass_tuft_max_height) {
             writer.set(x, y, z, v);
         }
@@ -131,7 +131,7 @@ auto grow_flowers(
 
 // см. docs/architecture/world.md#мировая-сетка
 auto grow_grass_tuft(
-    ::vw::content::model_registry& models, uint8 form, voxel look
+    ::vw::content::model_registry& models, uint8 form, color_id look
 ) -> ::vw::content::model_resource {
     if (is_flower_form(form)) {
         return grow_flowers(models, form, look);
@@ -145,12 +145,12 @@ auto grow_grass_tuft(
     auto writer = tuft.edit();
     tuft_dice dice{form};
 
-    const voxel root  = shade_of(look, -2);
-    const voxel blade = shade_of(look, -1);
-    const voxel tip   = look;
-    const voxel ear   = shade_of(look, 1);
+    const color_id root  = shade_of(look, -2);
+    const color_id blade = shade_of(look, -1);
+    const color_id tip   = look;
+    const color_id ear   = shade_of(look, 1);
 
-    const auto put = [&writer](int32 x, int32 y, int32 z, voxel v) {
+    const auto put = [&writer](int32 x, int32 y, int32 z, color_id v) {
         if (x >= 0 && x < side && z >= 0 && z < side && y >= 0 && y < grass_tuft_max_height) {
             writer.set(x, y, z, v);
         }
@@ -179,7 +179,7 @@ auto grow_grass_tuft(
 
             for (int32 y = 0; y < h; ++y) {
                 const bool in_ear = eared && y >= h - ear_h;
-                const voxel v     = y == 0 ? root : (in_ear ? ear : (y * 2 >= h ? tip : blade));
+                const color_id v  = y == 0 ? root : (in_ear ? ear : (y * 2 >= h ? tip : blade));
                 for (int32 dx = 0; dx < w; ++dx) {
                     for (int32 dz = 0; dz < w; ++dz) {
                         put(x + dx, y, z + dz, v);

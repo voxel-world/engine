@@ -69,8 +69,11 @@ auto streaming_probe::collect(
 }
 
 auto streaming_probe::look_(
-    const gfx::renderer& renderer, const ecs::world_grid& grid, const gfx::camera& camera,
-    const ecs::perlin_terrain_generator& terrain, uint32 view_distance
+    const gfx::renderer& renderer,
+    const ecs::world_grid& grid,
+    const gfx::camera& camera,
+    const ecs::perlin_terrain_generator& terrain,
+    uint32 view_distance
 ) -> streaming_holes {
     const gfx::mesh_backlog backlog = renderer.get_mesh_backlog();
     queued_.clear();
@@ -118,10 +121,13 @@ auto streaming_probe::look_(
                     continue;
                 }
                 const spatial::aabb box{
-                    .min = {low_x, static_cast<float32>((*surface - ecs::chunk::size) * scale),
-                            low_z},
-                    .max = {low_x + column_units, static_cast<float32>((*surface + 1) * scale),
-                            low_z + column_units},
+                    .min =
+                        {low_x, static_cast<float32>((*surface - ecs::chunk::size) * scale), low_z},
+                    .max = {
+                        low_x + column_units,
+                        static_cast<float32>((*surface + 1) * scale),
+                        low_z + column_units
+                    },
                 };
                 if (sight.intersects(box)) {
                     ++holes.missing_columns;
@@ -136,7 +142,7 @@ auto streaming_probe::look_(
                     continue;
                 }
                 const ecs::entity ent = held->get_entity();
-                const bool queued = std::binary_search(queued_.begin(), queued_.end(), ent);
+                const bool queued     = std::binary_search(queued_.begin(), queued_.end(), ent);
                 if (renderer.holds_mesh(ent) || !queued) {
                     continue;
                 }
@@ -189,7 +195,8 @@ auto streaming_probe::collect_report(
         .value("nearest_hole_columns", static_cast<float64>(nearest_columns_.value_or(0.0f)), 2)
         .value(
             "nearest_hole_columns_mean",
-            frames_holed_ > 0 ? nearest_sum_ / static_cast<float64>(frames_holed_) : 0.0, 2
+            frames_holed_ > 0 ? nearest_sum_ / static_cast<float64>(frames_holed_) : 0.0,
+            2
         )
         .value("seconds", seconds, 2)
         .value("units_per_second", seconds > 0.0 ? travelled_ / seconds : 0.0, 0)

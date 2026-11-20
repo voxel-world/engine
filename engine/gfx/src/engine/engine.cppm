@@ -8,7 +8,6 @@ import :debug.window;
 import std;
 
 import vw.core;
-import vw.world.runtime;
 import vw.world;
 import vw.gfx.window;
 import :presentation;
@@ -24,6 +23,19 @@ using namespace ::vw::plat;
 
 export namespace vw::gfx {
 
+struct engine_config {
+    int32 width       = 1280;
+    int32 height      = 720;
+    std::string title = "Voxel World";
+    bench_config bench;
+    uint32 msaa_samples = msaa_sample_count;
+};
+
+struct frame_update_stats {
+    float32 world_ms = 0.0F;
+    float32 app_ms   = 0.0F;
+};
+
 class engine final {
 public:
     using renderer_type     = renderer;
@@ -31,26 +43,16 @@ public:
     using debug_window_type = debug_window;
     using app_type          = app;
 
-    engine(
-        int32 width,
-        int32 height,
-        std::string_view title,
-        bench_config bench      = {},
-        uint32 msaa_samples     = msaa_sample_count,
-        runtime::config runtime = {}
-    );
+    engine(ecs::world& world, task_executor& executor, engine_config settings = {});
+    explicit engine(ecs::world& world, engine_config settings = {});
     ~engine();
 
     engine(const engine&)                    = delete;
     auto operator=(const engine&) -> engine& = delete;
 
-    template <typename TApp, typename... TArgs>
-    auto run(
-        TArgs&&... args
-    ) -> void {
-        app_ = std::make_unique<TApp>(*this, std::forward<TArgs>(args)...);
-        main_loop();
-    }
+    [[nodiscard]] auto begin_frame() -> std::optional<float32>;
+    auto render_frame(app& application, float32 delta_time, frame_update_stats updates = {})
+        -> void;
 
     auto shutdown() -> void;
 
@@ -59,33 +61,21 @@ public:
     [[nodiscard]] auto get_renderer() const -> renderer_type&;
     [[nodiscard]] auto get_camera() const -> camera&;
     [[nodiscard]] auto get_world() const -> world_type&;
-    [[nodiscard]] auto get_voxel_registry() const -> const voxel_registry&;
+    [[nodiscard]] auto get_catalog() const -> const voxel_catalog&;
     [[nodiscard]] auto get_debug_tool() const -> debug_window_type&;
-
-    [[nodiscard]] auto get_jobs() const -> vw::job_system& {
-        return runtime_.get_jobs();
-    }
 
     [[nodiscard]] auto get_stats() const -> const engine_stats&;
 
-    [[nodiscard]] auto get_runtime() -> runtime::engine& {
-        return runtime_;
-    }
-
-    [[nodiscard]] auto get_runtime() const -> const runtime::engine& {
-        return runtime_;
-    }
-
 private:
-    auto main_loop() -> void;
+    engine(ecs::world& world, std::unique_ptr<task_executor> executor, engine_config settings);
+    auto initialize_(engine_config settings) -> void;
+    [[nodiscard]] auto render_(app& application, float32 delta_time) -> bool;
 
-    [[nodiscard]] auto render(float32 delta_time) -> bool;
-
-    auto bench_tick_() -> void;
+    auto bench_tick_(const app& application) -> void;
     auto trace_tick_() -> void;
     auto note_hitch_() const -> void;
     [[nodiscard]] auto sample_frame_() const -> frame_sample;
-    auto write_bench_report_() const -> void;
+    auto write_bench_report_(const app& application) const -> void;
 
     auto update_stats() -> void;
     [[nodiscard]] static auto calculate_ram_usage() -> uint64;
@@ -95,16 +85,18 @@ private:
     auto pace_frame_() -> void;
     auto sleep_until_(std::chrono::steady_clock::time_point wake) -> void;
 
-    runtime::engine runtime_;
+    std::unique_ptr<task_executor> owned_executor_;
+    task_executor* executor_;
+    ecs::world* world_;
     std::unique_ptr<window> window_;
     std::unique_ptr<vulkan_context> vulkan_context_;
     std::unique_ptr<renderer_type> renderer_;
     std::unique_ptr<camera> camera_;
     std::unique_ptr<debug_window_type> debug_tool_;
 
-    std::unique_ptr<app_type> app_;
-
-    bool running_ = false;
+    bool running_   = true;
+    bool started_   = false;
+    bool shut_down_ = false;
     std::chrono::high_resolution_clock::time_point start_time_ =
         std::chrono::high_resolution_clock::now();
     std::chrono::high_resolution_clock::time_point last_frame_time_;

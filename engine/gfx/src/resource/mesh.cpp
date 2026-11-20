@@ -18,8 +18,8 @@ auto quad::pack(
     vec3i min_pos,
     vec3i max_pos,
     spatial::cube::face face,
-    voxel v,
-    material made_of,
+    color_id v,
+    material_id material,
     uint8 state_code,
     bool sways
 ) -> quad {
@@ -35,7 +35,7 @@ auto quad::pack(
         ((static_cast<uint32>(min_pos.y) & 0x7Fu) << 7) |   //
         ((static_cast<uint32>(min_pos.z) & 0x7Fu) << 14) |  //
         ((static_cast<uint32>(face) & 0x7u) << 21) |        //
-        (static_cast<uint32>(made_of.value) << material_shift);
+        (static_cast<uint32>(material.value) << material_shift);
 
     q.data1 =                                   //
         (span_u & 0x7Fu) |                      //
@@ -145,6 +145,7 @@ struct face_axis_mapping {
     spatial::cube::face face;
     int32 world_units_per_voxel;
     int32 step;
+    const material_catalog* materials;
 
     face_axis_mapping(mesh_source src, spatial::cube::face direction);
 
@@ -176,7 +177,8 @@ auto add_quad(
     vec3i min_pos,
     vec3i max_pos,
     const face_mask_cell& cell,
-    bool at_full_detail
+    bool at_full_detail,
+    const material_catalog& materials
 ) -> void;
 
 struct layer_rows {
@@ -209,7 +211,8 @@ face_axis_mapping::face_axis_mapping(
 )
     : face(direction)
     , world_units_per_voxel(src.voxels.world_units_per_voxel())
-    , step(src.lod_step) {
+    , step(src.lod_step)
+    , materials(src.materials) {
     switch (spatial::cube::normal_axis(direction)) {
         case spatial::cube::axis::x:
             width  = src.cells_z();
@@ -269,7 +272,7 @@ face_axis_mapping::face_axis_mapping(
 auto sways_at(
     mesh_source src, int32 x, int32 y, int32 z
 ) -> bool {
-    return default_material_table().get(src.voxels.get_material(x, y, z)).sways;
+    return src.materials->get(src.voxels.get_material(x, y, z)).sways;
 }
 
 auto is_face_visible(
@@ -336,7 +339,7 @@ auto build_face_mask(
             }
 
             if (pm == vw::content::page_mode::uniform) {
-                const auto fid = src.voxels.get_page_fill(pmx / ps, pmy / ps, pmz / ps);
+                const auto fid = src.voxels.get_page_color(pmx / ps, pmy / ps, pmz / ps);
                 for (int u = u_block; u < u_end; u++) {
                     for (int v = v_block; v < v_end; v++) {
                         auto [mx, my, mz] = axes.to_model_coords(u, v, layer);
@@ -356,7 +359,7 @@ auto build_face_mask(
             for (int u = u_block; u < u_end; u++) {
                 for (int v = v_block; v < v_end; v++) {
                     auto [mx, my, mz] = axes.to_model_coords(u, v, layer);
-                    const auto vx     = page.voxel_at(mx % ps, my % ps, mz % ps);
+                    const auto vx     = page.color_at(mx % ps, my % ps, mz % ps);
                     if (!vx.is_empty() && is_face_visible(src, mx, my, mz, face)) {
                         storage.mask[idx(u, v)] = {
                             vx, src.cell_material(mx, my, mz), src.cell_state_code(mx, my, mz)
@@ -376,7 +379,8 @@ auto add_quad(
     vec3i min_pos,
     vec3i max_pos,
     const face_mask_cell& cell,
-    bool at_full_detail
+    bool at_full_detail,
+    const material_catalog& materials
 ) -> void {
     quads.push_back(
         quad::pack(
@@ -384,9 +388,9 @@ auto add_quad(
             max_pos,
             face,
             cell.index,
-            cell.made_of,
+            cell.material,
             cell.state_code,
-            at_full_detail && default_material_table().get(cell.made_of).sways
+            at_full_detail && materials.get(cell.material).sways
         )
     );
 }
@@ -461,7 +465,7 @@ auto build_layer_rows(
 [[nodiscard]] auto sways(
     const face_mask_cell& cell, const face_axis_mapping& axes
 ) -> bool {
-    return axes.step == 1 && default_material_table().get(cell.made_of).sways;
+    return axes.step == 1 && axes.materials->get(cell.material).sways;
 }
 
 [[nodiscard]] auto merge_reach(
@@ -486,7 +490,7 @@ auto emit_rect(
 ) -> void {
     auto [min_pos, max_pos] = axes.to_local_min_max(u_start, v_start, w, h, layer);
 
-    add_quad(storage.quads, face, min_pos, max_pos, cell, axes.step == 1);
+    add_quad(storage.quads, face, min_pos, max_pos, cell, axes.step == 1, *axes.materials);
 }
 
 [[nodiscard]] auto cell_span_mask(
@@ -555,15 +559,15 @@ auto build_cell_occupancy(
 
 auto forget_cell_indices(
     int32 step,
-    std::vector<voxel>& out,
-    std::vector<material>& made_of,
+    std::vector<color_id>& out,
+    std::vector<material_id>& material,
     std::vector<uint8>& state_codes,
     std::vector<uint64>& known
 ) -> void {
     const auto cells        = static_cast<std::size_t>(vw::content::voxel_occupancy::side / step);
     const std::size_t count = cells * cells * cells;
     out.resize(count);
-    made_of.resize(count);
+    material.resize(count);
     state_codes.resize(count);
     known.assign((count + 63) / 64, 0);
 }
@@ -587,8 +591,8 @@ auto pick_cell_index(
 
     const auto& fine  = *storage.occupancy;
     const uint64 span = cell_span_mask(step);
-    voxel pick{};
-    material pick_made_of{};
+    color_id pick{};
+    material_id picked_material{};
     uint8 pick_state_code = 0;
 
     for (int32 dy = step - 1; dy >= 0 && pick.is_empty(); --dy) {
@@ -600,14 +604,14 @@ auto pick_cell_index(
                 continue;
             }
             const int32 fx  = (cx * step) + static_cast<int32>(std::countr_zero(bits));
-            pick            = voxels.get_voxel(fx, fy, fz);
-            pick_made_of    = voxels.get_material(fx, fy, fz);
+            pick            = voxels.get_color(fx, fy, fz);
+            picked_material = voxels.get_material(fx, fy, fz);
             pick_state_code = shown_code(voxels.get_state(fx, fy, fz));
         }
     }
 
     storage.lod_indices[at]     = pick;
-    storage.lod_materials[at]   = pick_made_of;
+    storage.lod_materials[at]   = picked_material;
     storage.lod_state_codes[at] = pick_state_code;
     return at;
 }
@@ -653,7 +657,7 @@ auto simple_mesh_generator::generate_mesh_data(
         for (int x = 0; x < src.voxels.width(); x++) {
             for (int y = 0; y < src.voxels.height(); y++) {
                 for (int z = 0; z < src.voxels.depth(); z++) {
-                    if (const voxel id = src.voxels.get_voxel(x, y, z); !id.is_empty()) {
+                    if (const color_id id = src.voxels.get_color(x, y, z); !id.is_empty()) {
                         if (is_face_visible(src, x, y, z, face)) {
                             add_cube_face(quads, src, x, y, z, face, id, opts);
                         }
@@ -675,7 +679,7 @@ auto simple_mesh_generator::add_cube_face(
     int y,
     int z,
     spatial::cube::face face,
-    voxel voxel_id,
+    color_id voxel_id,
     [[maybe_unused]] mesh_options opts
 ) -> void {
     detail::add_quad(
@@ -686,7 +690,8 @@ auto simple_mesh_generator::add_cube_face(
         face_mask_cell{
             voxel_id, src.voxels.get_material(x, y, z), shown_code(src.voxels.get_state(x, y, z))
         },
-        true
+        true,
+        *src.materials
     );
 }
 
@@ -856,7 +861,7 @@ auto greedy_mesh_generator::generate_mesh_data(
     }
 
     if (step == 1 && storage.occupancy_valid) {
-        static const material_set leaf_set = default_material_table().swaying();
+        const material_set& leaf_set = src.materials->swaying();
         if (!storage.leaves) {
             storage.leaves = std::make_unique<vw::content::voxel_occupancy>();
         }

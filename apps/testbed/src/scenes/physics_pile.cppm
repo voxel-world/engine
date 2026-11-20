@@ -36,14 +36,14 @@ private:
     struct thing_shape final {
         std::string_view model;
         vec3i size;
-        voxel fill;
+        color_id fill;
         float32 mass;
     };
 
     static constexpr std::array<thing_shape, 3> shapes{{
-        {.model = "pile_small", .size = {6, 6, 6}, .fill = voxels::brown[4], .mass = 1.0f},
-        {.model = "pile_crate", .size = {10, 8, 12}, .fill = voxels::gray[9], .mass = 2.0f},
-        {.model = "pile_chest", .size = {16, 10, 16}, .fill = voxels::green[8], .mass = 5.0f},
+        {.model = "pile_small", .size = {6, 6, 6}, .fill = color_ids::brown[4], .mass = 1.0f},
+        {.model = "pile_crate", .size = {10, 8, 12}, .fill = color_ids::gray[9], .mass = 2.0f},
+        {.model = "pile_chest", .size = {16, 10, 16}, .fill = color_ids::green[8], .mass = 5.0f},
     }};
 
     static constexpr float32 thing_spacing = 20.0f;

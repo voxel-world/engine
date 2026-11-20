@@ -20,7 +20,7 @@ auto make_model(
     world& w, std::string_view name = "visual", vec3i size = {4, 6, 8}
 ) -> entity {
     auto model = w.resource<vw::content::model_registry>().create(name, size.x, size.y, size.z);
-    model->fill(voxels::green[4]);
+    model->fill(color_ids::green[4]);
     const entity ent = w.create().with<transform_component>().with<model_component>().get_entity();
     w.edit<model_component>(ent).set_model(std::move(model));
     return ent;
@@ -33,9 +33,9 @@ TEST_CASE(
     const entity ent = make_model(w);
     w.step();
     REQUIRE(w.get<model_bounds_component>(ent).valid);
-    w.clear_changed();
+    w.update(0.0F);
     w.modify(ent).without<transform_component>();
-    w.clear_changed();
+    w.update(0.0F);
     w.system<model_system>().refresh_bounds();
     REQUIRE_FALSE(w.get<model_bounds_component>(ent).valid);
     REQUIRE(std::ranges::contains(w.changed<model_bounds_component>(), ent));
@@ -247,7 +247,7 @@ TEST_CASE(
     REQUIRE(w.get<model_bounds_component>(ent).revision > revision);
 
     const uint64 replaced = w.get<model_bounds_component>(ent).revision;
-    w.edit<model_component>(ent).set_voxel(0, 0, 0, voxels::green[4]);
+    w.edit<model_component>(ent).set_voxel(0, 0, 0, color_ids::green[4]);
     w.system<model_system>().refresh_bounds();
     REQUIRE(w.get<model_bounds_component>(ent).revision > replaced);
 }
@@ -355,7 +355,7 @@ TEST_CASE(
     );
 
     const uint64 resized_revision = w.get<model_bounds_component>(first).revision;
-    w.edit<model_component>(second).set_voxel(0, 0, 0, voxels::green[4]);
+    w.edit<model_component>(second).set_voxel(0, 0, 0, color_ids::green[4]);
     w.system<model_system>().refresh_bounds();
     REQUIRE(w.get<model_bounds_component>(first).revision > resized_revision);
 }
@@ -592,7 +592,7 @@ TEST_CASE(
     const auto shared     = w.get<model_component>(original).resource;
     const entity removed  = make_model(w, "stamp_removed");
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
     w.edit<model_component>(removed).visible = false;
     w.destroy(removed);
     const entity recycled =
@@ -622,7 +622,7 @@ TEST_CASE(
     w.modify(child).with<hierarchy_component>();
     w.system<hierarchy_system>().set_parent(child, parent);
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
     const uint64 revision = w.get<model_bounds_component>(child).revision;
     transform pose        = w.get<transform_component>(parent);
     pose.set_position({11.0F, 17.0F, 23.0F});

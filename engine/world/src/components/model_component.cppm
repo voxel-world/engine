@@ -36,16 +36,16 @@ struct model_component final {
         return resource.valid();
     }
 
-    [[nodiscard]] auto get_voxel(
+    [[nodiscard]] auto get_color(
         int32 x, int32 y, int32 z
-    ) const -> voxel {
-        return resource.read().get_voxel(x, y, z);
+    ) const -> color_id {
+        return resource.read().get_color(x, y, z);
     }
 
-    [[nodiscard]] auto get_voxel(
+    [[nodiscard]] auto get_color(
         vec3i pos
-    ) const -> voxel {
-        return resource.read().get_voxel(pos);
+    ) const -> color_id {
+        return resource.read().get_color(pos);
     }
 
     [[nodiscard]] auto is_empty(
@@ -106,7 +106,7 @@ struct model_component final {
     }
 
     auto set_voxel(
-        vec3i at, matter v
+        vec3i at, voxel v
     ) -> void {
         if (resource) {
             resource.edit().set_voxel(at, v);
@@ -114,13 +114,13 @@ struct model_component final {
     }
 
     auto set_voxel(
-        int32 x, int32 y, int32 z, matter v
+        int32 x, int32 y, int32 z, voxel v
     ) -> void {
         set_voxel(vec3i{x, y, z}, v);
     }
 
     auto fill(
-        matter v
+        voxel v
     ) -> void {
         if (resource) {
             resource.edit().fill(v);
@@ -162,7 +162,7 @@ struct flash_component final {
         return static_cast<float32>(color.value) + static_cast<float32>(level) / 256.0f;
     }
 
-    voxel color;
+    color_id color;
     uint8 level = 0;
 };
 

@@ -15,7 +15,9 @@ inline constexpr uint32 msaa_sample_count = 4;
 
 enum class present_pace : uint8 { unbound, display, matched, capped };
 
-inline constexpr std::array<std::string_view, 4> present_pace_names{"unbound", "display", "matched", "capped"};
+inline constexpr std::array<std::string_view, 4> present_pace_names{
+    "unbound", "display", "matched", "capped"
+};
 
 struct present_settings {
     present_pace pace = present_pace::unbound;
@@ -56,15 +58,21 @@ inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_p
     },
 }};
 
-[[nodiscard]] constexpr auto preset_of(quality_tier tier) -> const quality_preset& {
+[[nodiscard]] constexpr auto preset_of(
+    quality_tier tier
+) -> const quality_preset& {
     return quality_presets[static_cast<std::size_t>(tier)];
 }
 
-[[nodiscard]] constexpr auto name_of(quality_tier tier) -> std::string_view {
+[[nodiscard]] constexpr auto name_of(
+    quality_tier tier
+) -> std::string_view {
     return quality_tier_names[static_cast<std::size_t>(tier)];
 }
 
-[[nodiscard]] constexpr auto find_quality(std::string_view name) -> std::optional<quality_tier> {
+[[nodiscard]] constexpr auto find_quality(
+    std::string_view name
+) -> std::optional<quality_tier> {
     for (std::size_t tier = 0; tier < quality_tier_names.size(); ++tier) {
         if (quality_tier_names[tier] == name) {
             return static_cast<quality_tier>(tier);
@@ -105,8 +113,9 @@ struct tonemap_settings {
     float32 white_point = 1.75f;
 };
 
-[[nodiscard]] inline auto display_from_scene(const vec3f& scene, const tonemap_settings& tonemap)
-    -> vec3f {
+[[nodiscard]] inline auto display_from_scene(
+    const vec3f& scene, const tonemap_settings& tonemap
+) -> vec3f {
     const float32 white_squared = tonemap.white_point * tonemap.white_point;
 
     const auto channel = [&](float32 value) -> float32 {
@@ -117,12 +126,13 @@ struct tonemap_settings {
     return {channel(scene.x), channel(scene.y), channel(scene.z)};
 }
 
-[[nodiscard]] inline auto scene_from_display(const vec3f& display, const tonemap_settings& tonemap)
-    -> vec3f {
+[[nodiscard]] inline auto scene_from_display(
+    const vec3f& display, const tonemap_settings& tonemap
+) -> vec3f {
     const float32 white_squared = tonemap.white_point * tonemap.white_point;
 
     const auto channel = [&](float32 value) -> float32 {
-        const float32 gap     = 1.0f - value;
+        const float32 gap = 1.0f - value;
         const float32 exposed =
             0.5f * white_squared * (std::sqrt((gap * gap) + (4.0f * value / white_squared)) - gap);
         return exposed / tonemap.exposure;
@@ -160,22 +170,29 @@ enum class debug_view : uint32 {
 
     state,
 
-    material,
+    material_id,
 
     overdraw,
 };
 
 inline constexpr std::array<std::string_view, 14> debug_view_names{
-    "off",         "ambient occlusion", "normals",
-    "sky light",   "convexity",         "block light",
-    "blob shadow", "light complexity",  "blob complexity",
-    "occupancy",       "sun-light",         "state",
-    "material",        "overdraw",
+    "off",
+    "ambient occlusion",
+    "normals",
+    "sky light",
+    "convexity",
+    "block light",
+    "blob shadow",
+    "light complexity",
+    "blob complexity",
+    "occupancy",
+    "sun-light",
+    "state",
+    "material",
+    "overdraw",
 };
 
-static_assert(
-    debug_view_names.size() == static_cast<std::size_t>(debug_view::overdraw) + 1
-);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::overdraw) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 
@@ -204,7 +221,7 @@ struct shading_parts {
 
     [[nodiscard]] constexpr auto skips() const -> uint32 {
         return (corners ? 0U : skips_corners) | (light_cache ? 0U : skips_light_cache) |
-               (point_lights ? 0U : skips_point_lights) | (blob_shadows ? 0U : skips_blob_shadows);
+            (point_lights ? 0U : skips_point_lights) | (blob_shadows ? 0U : skips_blob_shadows);
     }
 };
 

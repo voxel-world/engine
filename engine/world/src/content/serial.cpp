@@ -14,7 +14,7 @@ auto vox_parser_plain::parse(
 ) -> std::expected<vox_prefab_data, error_type> {
     auto text = vw::fs::read_text(filepath);
     if (!text) {
-        log::warn(detail::vox_parser_plain_lc, "{}", vw::fs::describe(text.error()));
+        log::warn(detail::vox_parser_plain_lc, "{}", text.error().describe());
         return std::unexpected(error_type::file_open_failed);
     }
     std::istringstream file{std::move(*text)};
@@ -205,7 +205,7 @@ auto vox_writer_plain::write(
     }
     const auto written = vw::fs::write_text(filepath, file.view(), vw::fs::write_mode::replace);
     if (!written) {
-        log::warn(detail::vox_writer_plain_lc, "{}", vw::fs::describe(written.error()));
+        log::warn(detail::vox_writer_plain_lc, "{}", written.error().describe());
         return std::unexpected(
             written.error().operation == vw::fs::file_operation::open ?
                 error_type::file_open_failed :
@@ -289,7 +289,7 @@ auto voxa_serializer::serialize(
     }
     const auto written = vw::fs::write_text(filepath, file.view(), vw::fs::write_mode::replace);
     if (!written) {
-        log::warn(detail::voxa_serializer_lc, "{}", vw::fs::describe(written.error()));
+        log::warn(detail::voxa_serializer_lc, "{}", written.error().describe());
         return std::unexpected(
             written.error().operation == vw::fs::file_operation::open ?
                 error_type::file_open_failed :
@@ -420,7 +420,7 @@ auto voxa_deserializer::deserialize(
 ) -> std::expected<std::shared_ptr<animation_clip>, error_type> {
     auto text = vw::fs::read_text(filepath);
     if (!text) {
-        log::warn(detail::voxa_deserializer_lc, "{}", vw::fs::describe(text.error()));
+        log::warn(detail::voxa_deserializer_lc, "{}", text.error().describe());
         return std::unexpected(error_type::file_open_failed);
     }
     std::istringstream file{std::move(*text)};

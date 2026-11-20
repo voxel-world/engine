@@ -173,17 +173,3 @@ target_link_libraries(vw_world PUBLIC vw_core vw_world_content)
 target_compile_features(vw_world PUBLIC cxx_std_23)
 vw_use_std_module(vw_world)
 vw_set_warnings(vw_world)
-
-add_library(vw_world_runtime STATIC)
-target_sources(vw_world_runtime
-    PUBLIC
-        FILE_SET CXX_MODULES BASE_DIRS src FILES
-            src/runtime.cppm
-            src/runtime/engine.cppm
-    PRIVATE
-        src/runtime/engine.cpp
-)
-target_link_libraries(vw_world_runtime PUBLIC vw_core vw_world)
-target_compile_features(vw_world_runtime PUBLIC cxx_std_23)
-vw_use_std_module(vw_world_runtime)
-vw_set_warnings(vw_world_runtime)

@@ -14,11 +14,11 @@ constexpr int32 wall_height      = 3;
 constexpr int32 piece_side       = 32;
 constexpr int32 frames_per_piece = 3;
 
-constexpr voxel floor_stone  = voxels::gray[8];
-constexpr voxel wall_stone   = voxels::gray[4];
-constexpr voxel step_stone   = voxels::gray[11];
-constexpr voxel pillar_wood  = voxels::brown[4];
-constexpr voxel trench_floor = voxels::gray[6];
+constexpr color_id floor_stone  = color_ids::gray[8];
+constexpr color_id wall_stone   = color_ids::gray[4];
+constexpr color_id step_stone   = color_ids::gray[11];
+constexpr color_id pillar_wood  = color_ids::brown[4];
+constexpr color_id trench_floor = color_ids::gray[6];
 
 }  // namespace
 
@@ -112,7 +112,7 @@ auto training_ground::plan_(
     int32 floor_y
 ) -> void {
     const int32 top = floor_y + 1;
-    const auto put  = [&](vec3i low, vec3i high, voxel with, bool only_empty = false) {
+    const auto put  = [&](vec3i low, vec3i high, color_id with, bool only_empty = false) {
         for (int32 z = low.z; z <= high.z; z += piece_side) {
             for (int32 x = low.x; x <= high.x; x += piece_side) {
                 fills_.push_back({
@@ -128,14 +128,16 @@ auto training_ground::plan_(
             }
         }
     };
-    const auto raise = [&](int32 x0, int32 z0, int32 x1, int32 z1, int32 height, voxel with) {
+    const auto raise = [&](int32 x0, int32 z0, int32 x1, int32 z1, int32 height, color_id with) {
         put({x0, top, z0}, {x1, top + height - 1, z1}, with);
     };
     const auto wall = [&](int32 x0, int32 z0, int32 x1, int32 z1) {
         raise(x0, z0, x1, z1, wall_height, wall_stone);
     };
 
-    put({-half_size, top, -half_size}, {half_size, top + clear_height - 1, half_size}, voxels::air);
+    put({-half_size, top, -half_size},
+        {half_size, top + clear_height - 1, half_size},
+        color_ids::air);
     put({-half_size, floor_y, -half_size}, {half_size, floor_y, half_size}, floor_stone);
     put({-half_size, floor_y - 3, -half_size},
         {half_size, floor_y - 1, half_size},
@@ -170,8 +172,8 @@ auto training_ground::plan_(
     wall(-38, 36, -33, 36);
     wall(-30, 36, -24, 36);
 
-    put({20, floor_y - 1, -40}, {22, floor_y, -28}, voxels::air);
-    put({20, floor_y - 1, -25}, {22, floor_y, -12}, voxels::air);
+    put({20, floor_y - 1, -40}, {22, floor_y, -28}, color_ids::air);
+    put({20, floor_y - 1, -25}, {22, floor_y, -12}, color_ids::air);
     put({20, floor_y - 2, -40}, {22, floor_y - 2, -12}, trench_floor);
 
     raise(37, 22, 41, 23, 1, step_stone);

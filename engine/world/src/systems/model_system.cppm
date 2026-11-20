@@ -87,7 +87,7 @@ public:
         return {};
     }
 
-    auto flash(entity e, voxel color, float32 strength) -> void;
+    auto flash(entity e, color_id color, float32 strength) -> void;
     auto update(float32 dt) -> void;
 
     template <typename C>

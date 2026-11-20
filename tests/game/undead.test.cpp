@@ -24,7 +24,7 @@ struct undead_world {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
 
@@ -57,7 +57,7 @@ TEST_CASE(
         CHECK(recipe.stats.tier == 1);
         CHECK(recipe.stats.steadiness == game::poise::none);
         CHECK_FALSE(recipe.stats.aims_at_zones);
-        CHECK(recipe.innards == voxels::gray[16]);
+        CHECK(recipe.innards == color_ids::gray[16]);
         CHECK(recipe.kind == "skeleton");
         CHECK(recipe.rank == game::loot_rank::common);
         CHECK(recipe.mass == 60.0f);
@@ -114,7 +114,6 @@ TEST_CASE(
             attack.held    = attack.pressed;
             world.system<game::control_system>().submit(fighter, attack);
             world.step();
-            world.clear_changed();
             CHECK(view.sword().swing_count == 1);
         }
         REQUIRE(world.system<game::humanoid_reaction_system>().die(fighter));

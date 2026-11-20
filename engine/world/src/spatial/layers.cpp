@@ -47,7 +47,7 @@ auto layer_table::load(
 ) -> std::expected<layer_table, std::string> {
     const auto text = fs::read_text(file);
     if (!text) {
-        return std::unexpected{fs::describe(text.error())};
+        return std::unexpected{text.error().describe()};
     }
     return parse(*text);
 }

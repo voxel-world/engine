@@ -141,7 +141,7 @@ auto load_input_bindings(
 ) -> std::expected<input_bindings, std::string> {
     const auto text = vw::fs::read_text(file);
     if (!text) {
-        return std::unexpected{vw::fs::describe(text.error())};
+        return std::unexpected{text.error().describe()};
     }
 
     auto bindings = parse_input_bindings(*text);

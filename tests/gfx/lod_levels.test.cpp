@@ -19,7 +19,7 @@ auto place(
     world& w, vw::content::model_registry& models, const char* name, vec3f at
 ) -> entity {
     auto model = models.create(name, 4, 4, 4);
-    model->fill(voxels::green[4]);
+    model->fill(color_ids::green[4]);
 
     const auto ent =
         w.create()
@@ -281,7 +281,7 @@ TEST_CASE(
     place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
 
     auto model = models.create("prop", 4, 4, 4);
-    model->fill(voxels::green[4]);
+    model->fill(color_ids::green[4]);
 
     const auto prop = w.create().with<transform_component>().with<model_component>().get_entity();
     w.edit<ecs::model_component>(prop).set_model(std::move(model));
@@ -384,9 +384,9 @@ auto shallow_params() -> perlin_terrain_generator::params {
 class settled_grid {
 public:
     settled_grid(
-        world& w, job_system& jobs
+        world& w, task_executor& jobs
     )
-        : world_{&w}, jobs_{&jobs} {
+        : world_{&w}, executor_{&jobs} {
         install(shallow_params());
 
         viewer_ = w.create().with<transform_component>().with<world_view_component>().get_entity();
@@ -407,7 +407,7 @@ public:
                 std::make_unique<perlin_terrain_generator>(
                     models.get_identity_pool(), models.get_page_pool(), params
                 ),
-                *jobs_
+                *executor_
             )
         );
         first_seen_.clear();
@@ -486,7 +486,7 @@ private:
     }
 
     world* world_;
-    job_system* jobs_;
+    task_executor* executor_;
     entity viewer_;
     std::unordered_map<vec3i, vw::content::model_identity> first_seen_;
     int32 placed_this_frame_ = 0;
@@ -497,7 +497,7 @@ private:
 TEST_CASE(
     "a level change hands the chunk its neighbour slices back", "[world][grid][lod]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     install_presentation(w);
 
@@ -603,18 +603,15 @@ TEST_CASE(
     const entity model = place(w, models, "dormant", {400.0F, 0.0F, 0.0F});
     w.step();
     REQUIRE(w.get<lod_level_component>(model).level == 2);
-    w.clear_changed();
 
     REQUIRE(w.deactivate(model));
     CHECK(w.registry().dormant(model));
     CHECK_FALSE(w.has<lod_level_component>(model));
     w.step();
-    w.clear_changed();
     REQUIRE(w.reactivate(model));
     CHECK(w.get<lod_level_component>(model).level == 2);
     w.step();
     CHECK(w.get<lod_level_component>(model).level == 2);
-    w.clear_changed();
 
     w.add_system<unsupported_presentation_system>(tick_stage::shown);
     const auto rejected = w.deactivate(model);

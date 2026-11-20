@@ -59,7 +59,8 @@ public:
     auto hand_over() -> void;
 
 private:
-    std::ofstream file_;
+    std::optional<fs::file_writer> file_;
+    std::optional<fs::file_error> error_;
     std::ostringstream rows_;
     std::mutex guard_;
     std::condition_variable_any wake_;
@@ -79,7 +80,8 @@ public:
 
     auto collect(gfx::report& out) const -> void;
 
-    auto write_series(std::ostream& out) const -> void;
+    [[nodiscard]] auto write_series(fs::file_writer& out) const
+        -> std::expected<void, fs::file_error>;
 
 private:
     using stage_getter = auto (*)(const frame_sample&) -> float32;

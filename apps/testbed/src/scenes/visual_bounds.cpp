@@ -30,14 +30,14 @@ auto visual_bounds_scene::on_world_ready() -> void {
     auto& models        = world.resource<vw::content::model_registry>();
     const float32 floor = stand().altitude() - 80.0F;
     auto platform = vw::content::create_model_resource(models, "bounds_platform", {240, 2, 160});
-    platform.edit().fill(voxels::gray[10]);
+    platform.edit().fill(color_ids::gray[10]);
     platform.edit().set_pivot({120.0F, 0.0F, 80.0F});
     const auto ground =
         world.create().with<ecs::transform_component>().with<ecs::model_component>().get_entity();
     world.system<ecs::model_system>().bind(ground, std::move(platform)).value();
     world.edit<ecs::transform_component>(ground).set_position({0.0F, floor, 0.0F});
 
-    constexpr std::array colors{voxels::red[8], voxels::blue[8]};
+    constexpr std::array colors{color_ids::red[8], color_ids::blue[8]};
     for (uint32 index = 0; index < bars_.size(); ++index) {
         const bool probe = grid_binding_probe_ && index == 0;
         auto model       = vw::content::create_model_resource(
@@ -95,7 +95,7 @@ auto visual_bounds_scene::tick(
             stand()
                 .world()
                 .system<ecs::model_system>()
-                .edit(bars_[0], [](auto& edit) { edit.fill(matter{}); })
+                .edit(bars_[0], [](auto& edit) { edit.fill(voxel{}); })
                 .value();
         }
         if (remove_models_) {

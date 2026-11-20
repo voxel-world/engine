@@ -18,8 +18,8 @@ auto make_builder(
 auto seed_channels(
     vw::content::model_builder& builder
 ) -> void {
-    REQUIRE(builder.set_voxel({0, 0, 0}, {voxel{3}, material{4}}));
-    REQUIRE(builder.set_voxel({1, 0, 0}, {voxel{5}, material{6}}));
+    REQUIRE(builder.set_voxel({0, 0, 0}, {color_id{3}, material_id{4}}));
+    REQUIRE(builder.set_voxel({1, 0, 0}, {color_id{5}, material_id{6}}));
     REQUIRE(builder.set_state({0, 0, 0}, voxel_state{7}));
     REQUIRE(builder.set_state({1, 0, 0}, voxel_state{8}));
     REQUIRE(builder.set_pivot({2.5F, -3.0F, 4.0F}));
@@ -60,20 +60,20 @@ TEST_CASE(
     auto second_edit = store.begin_edit(second);
     REQUIRE(first_edit);
     REQUIRE(second_edit);
-    REQUIRE(first_edit->set_voxel({0, 0, 0}, voxel{9}));
-    REQUIRE(second_edit->set_voxel({1, 0, 0}, voxels::air));
-    REQUIRE(first_edit->read().get_voxel(0, 0, 0) == voxel{9});
-    REQUIRE(store.read(first.reference())->get_voxel(0, 0, 0) == voxel{3});
+    REQUIRE(first_edit->set_voxel({0, 0, 0}, color_id{9}));
+    REQUIRE(second_edit->set_voxel({1, 0, 0}, color_ids::air));
+    REQUIRE(first_edit->read().get_color(0, 0, 0) == color_id{9});
+    REQUIRE(store.read(first.reference())->get_color(0, 0, 0) == color_id{3});
     std::array edits{std::move(*first_edit), std::move(*second_edit)};
     const auto before = store.metrics();
     REQUIRE(store.commit(edits));
-    CHECK(store.read(first.reference())->get_voxel(0, 0, 0) == voxel{9});
-    CHECK(store.read(second.reference())->get_voxel(1, 0, 0).is_empty());
+    CHECK(store.read(first.reference())->get_color(0, 0, 0) == color_id{9});
+    CHECK(store.read(second.reference())->get_color(1, 0, 0).is_empty());
     CHECK(store.read(second.reference())->get_state(1, 0, 0) == voxel_state{});
     CHECK(store.read(first.reference())->revision() == old_first->view().revision() + 1);
     CHECK(store.read(second.reference())->revision() == old_second->view().revision() + 1);
-    CHECK(old_first->view().get_voxel(0, 0, 0) == voxel{3});
-    CHECK(old_second->view().get_voxel(1, 0, 0) == voxel{5});
+    CHECK(old_first->view().get_color(0, 0, 0) == color_id{3});
+    CHECK(old_second->view().get_color(1, 0, 0) == color_id{5});
     CHECK(store.metrics().commits == before.commits + 2);
     CHECK(store.metrics().active_sessions == 0);
 }
@@ -89,14 +89,14 @@ TEST_CASE(
     auto second_edit  = store.begin_edit(second);
     REQUIRE(first_edit);
     REQUIRE(second_edit);
-    REQUIRE(first_edit->set_voxel({0, 0, 0}, voxel{9}));
-    REQUIRE(second_edit->set_voxel({0, 0, 0}, voxel{9}));
+    REQUIRE(first_edit->set_voxel({0, 0, 0}, color_id{9}));
+    REQUIRE(second_edit->set_voxel({0, 0, 0}, color_id{9}));
     std::array edits{std::move(*first_edit), std::move(*second_edit)};
     second.reset();
     const auto committed = store.metrics().commits;
     REQUIRE(store.commit(edits).error() == vw::content::model_error::canceled);
     CHECK(store.read(first.reference())->revision() == before.revision());
-    CHECK(store.read(first.reference())->get_voxel(0, 0, 0) == voxel{3});
+    CHECK(store.read(first.reference())->get_color(0, 0, 0) == color_id{3});
     CHECK(store.metrics().commits == committed);
     CHECK(store.metrics().active_sessions == 0);
     CHECK_FALSE(edits[0].valid());
@@ -115,12 +115,12 @@ TEST_CASE(
     auto second_edit = second_store.begin_edit(second);
     REQUIRE(first_edit);
     REQUIRE(second_edit);
-    REQUIRE(first_edit->set_voxel({0, 0, 0}, voxel{9}));
-    REQUIRE(second_edit->set_voxel({0, 0, 0}, voxel{9}));
+    REQUIRE(first_edit->set_voxel({0, 0, 0}, color_id{9}));
+    REQUIRE(second_edit->set_voxel({0, 0, 0}, color_id{9}));
     std::array edits{std::move(*first_edit), std::move(*second_edit)};
     REQUIRE(first_store.commit(edits).error() == vw::content::model_error::wrong_store);
-    CHECK(first_store.read(first.reference())->get_voxel(0, 0, 0) == voxel{3});
-    CHECK(second_store.read(second.reference())->get_voxel(0, 0, 0) == voxel{3});
+    CHECK(first_store.read(first.reference())->get_color(0, 0, 0) == color_id{3});
+    CHECK(second_store.read(second.reference())->get_color(0, 0, 0) == color_id{3});
     CHECK(first_store.metrics().active_sessions == 0);
     CHECK(second_store.metrics().active_sessions == 0);
     REQUIRE(first_store.commit(std::span<vw::content::model_edit_session>{}));
@@ -144,7 +144,8 @@ TEST_CASE(
     REQUIRE(store.create_builder({1, 1, 1}, -1).error() == vw::content::model_error::invalid_units);
     auto builder = make_builder(store, {1, 1, 1});
     REQUIRE(
-        builder.set_voxel({1, 0, 0}, voxel{3}).error() == vw::content::model_error::invalid_position
+        builder.set_voxel({1, 0, 0}, color_id{3}).error() ==
+        vw::content::model_error::invalid_position
     );
     REQUIRE(
         builder.set_state({0, -1, 0}, voxel_state{2}).error() ==
@@ -156,8 +157,8 @@ TEST_CASE(
     );
     vw::content::model_builder moved{std::move(builder)};
     REQUIRE_FALSE(builder.valid());
-    REQUIRE(builder.fill(voxel{2}).error() == vw::content::model_error::invalid_handle);
-    REQUIRE(moved.fill(voxel{9}));
+    REQUIRE(builder.fill(color_id{2}).error() == vw::content::model_error::invalid_handle);
+    REQUIRE(moved.fill(color_id{9}));
 }
 
 TEST_CASE(
@@ -179,7 +180,7 @@ TEST_CASE(
     REQUIRE(view.get_state({0, 0, 0}) == voxel_state{7});
     scope->reset();
     REQUIRE(store.acquire_read(*id).error() == vw::content::model_error::stale_handle);
-    REQUIRE(view.get_matter({1, 0, 0}) == matter{voxel{5}, material{6}});
+    REQUIRE(view.get_voxel({1, 0, 0}) == voxel{color_id{5}, material_id{6}});
     REQUIRE(store.metrics().live_roots == 1);
     lease->reset();
     REQUIRE(store.metrics().live_roots == 0);
@@ -248,14 +249,14 @@ TEST_CASE(
     REQUIRE(store.metrics().copied_pages == std::array<uint64, 3>{0, 0, 1});
     auto color_edit = store.begin_edit(owner);
     REQUIRE(color_edit);
-    REQUIRE(color_edit->set_voxel({0, 0, 0}, {voxel{11}, material{4}}));
-    REQUIRE(color_edit->set_voxel({1, 0, 0}, {voxel{12}, material{6}}));
+    REQUIRE(color_edit->set_voxel({0, 0, 0}, {color_id{11}, material_id{4}}));
+    REQUIRE(color_edit->set_voxel({1, 0, 0}, {color_id{12}, material_id{6}}));
     REQUIRE(color_edit->cow_copied_pages() == std::array<uint64, 3>{1, 0, 1});
     REQUIRE(color_edit->commit() == 3);
     auto material_edit = store.begin_edit(owner);
     REQUIRE(material_edit);
-    REQUIRE(material_edit->set_voxel({0, 0, 0}, {voxel{11}, material{13}}));
-    REQUIRE(material_edit->set_voxel({1, 0, 0}, {voxel{12}, material{14}}));
+    REQUIRE(material_edit->set_voxel({0, 0, 0}, {color_id{11}, material_id{13}}));
+    REQUIRE(material_edit->set_voxel({1, 0, 0}, {color_id{12}, material_id{14}}));
     REQUIRE(material_edit->cow_copied_pages() == std::array<uint64, 3>{0, 1, 0});
     material_edit->abort();
     REQUIRE(store.acquire_read(owner.reference())->view().revision() == 3);
@@ -269,13 +270,13 @@ TEST_CASE(
     {
         auto edit = store.begin_edit(owner);
         REQUIRE(edit);
-        REQUIRE(edit->fill(voxel{99}));
+        REQUIRE(edit->fill(color_id{99}));
         REQUIRE(edit->set_pivot({9, 8, 7}));
     }
     auto lease = store.acquire_read(owner.reference());
     REQUIRE(lease);
     REQUIRE(lease->view().revision() == 1);
-    REQUIRE(lease->view().get_voxel({0, 0, 0}) == voxel{3});
+    REQUIRE(lease->view().get_color({0, 0, 0}) == color_id{3});
     REQUIRE(lease->view().pivot() == vec3f{2.5F, -3.0F, 4.0F});
     REQUIRE(store.metrics().active_sessions == 0);
 }
@@ -291,7 +292,7 @@ TEST_CASE(
     REQUIRE(lease);
     auto edit = store.begin_edit(owner);
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({0, 0, 0}, {voxel{17}, material{18}}));
+    REQUIRE(edit->set_voxel({0, 0, 0}, {color_id{17}, material_id{18}}));
     owner.reset();
     REQUIRE(
         edit->set_state({0, 0, 0}, voxel_state{4}).error() == vw::content::model_error::canceled
@@ -302,7 +303,7 @@ TEST_CASE(
     REQUIRE(replacement.id().slot == stale.slot);
     REQUIRE(replacement.id().generation > stale.generation);
     REQUIRE(store.acquire_read(stale).error() == vw::content::model_error::stale_handle);
-    REQUIRE(lease->view().get_voxel({0, 0, 0}) == voxel{3});
+    REQUIRE(lease->view().get_color({0, 0, 0}) == color_id{3});
     edit->abort();
     REQUIRE(store.metrics().active_sessions == 0);
     REQUIRE(store.acquire_read(replacement.reference())->view().revision() == 1);
@@ -341,9 +342,9 @@ TEST_CASE(
     REQUIRE(enlarged);
     REQUIRE(enlarged->view().world_units_per_voxel() == 16);
     REQUIRE(enlarged->view().pivot() == vec3f{9.5F, 0.0F, 6.0F});
-    REQUIRE(enlarged->view().get_matter({7, 3, 2}) == matter{voxel{3}, material{4}});
+    REQUIRE(enlarged->view().get_voxel({7, 3, 2}) == voxel{color_id{3}, material_id{4}});
     REQUIRE(enlarged->view().get_state({7, 3, 2}) == voxel_state{7});
-    REQUIRE(enlarged->view().get_voxel({16, 12, 10}).is_empty());
+    REQUIRE(enlarged->view().get_color({16, 12, 10}).is_empty());
     REQUIRE(
         store.resize_copy(owner.reference(), {1, 1, 1}, {}).error() ==
         vw::content::model_error::data_loss
@@ -376,7 +377,7 @@ TEST_CASE(
     std::atomic<bool> read_after_shutdown{false};
     std::jthread worker{[&](std::stop_token token) {
         const auto matches = [&]() -> bool {
-            return view.get_matter({0, 0, 0}) == matter{voxel{3}, material{4}} &&
+            return view.get_voxel({0, 0, 0}) == voxel{color_id{3}, material_id{4}} &&
                 view.get_state({0, 0, 0}) == voxel_state{7} &&
                 view.scan_fill() == vw::content::model_fill::mixed;
         };
@@ -398,7 +399,9 @@ TEST_CASE(
     for (uint32 i = 0; i < 200; ++i) {
         auto edit = store.begin_edit(owner);
         REQUIRE(edit);
-        REQUIRE(edit->set_voxel({0, 0, 0}, {voxel{static_cast<uint8>(10 + i % 90)}, material{4}}));
+        REQUIRE(
+            edit->set_voxel({0, 0, 0}, {color_id{static_cast<uint8>(10 + i % 90)}, material_id{4}})
+        );
         REQUIRE(edit->commit() == i + 2);
     }
     owner.reset();
@@ -440,7 +443,7 @@ TEST_CASE(
         for (int32 z = 0; z < 16; ++z)
             for (int32 y = 0; y < 16; ++y)
                 for (int32 x = 0; x < 16; ++x) {
-                    if (!builder.set_voxel({x, y, z}, voxel{19}))
+                    if (!builder.set_voxel({x, y, z}, color_id{19}))
                         valid.store(false);
                 }
     }};
@@ -452,8 +455,8 @@ TEST_CASE(
     REQUIRE(store.create_scope().error() == vw::content::model_error::closing);
     REQUIRE(store.acquire_read(owner.reference()).error() == vw::content::model_error::closing);
     REQUIRE(edit->commit().error() == vw::content::model_error::closing);
-    REQUIRE(edit->fill(voxel{3}).error() == vw::content::model_error::closing);
-    REQUIRE(lease->view().get_voxel({0, 0, 0}) == voxel{3});
+    REQUIRE(edit->fill(color_id{3}).error() == vw::content::model_error::closing);
+    REQUIRE(lease->view().get_color({0, 0, 0}) == color_id{3});
     finish.store(true, std::memory_order_release);
     worker.join();
     REQUIRE(valid.load());
@@ -492,7 +495,7 @@ TEST_CASE(
     REQUIRE(metrics.color_pool_allocated_bytes > 0);
     REQUIRE(metrics.color_pool_metadata_bytes > 0);
     scope->reset();
-    REQUIRE(readers.back().view().get_voxel({0, 0, 0}) == voxel{3});
+    REQUIRE(readers.back().view().get_color({0, 0, 0}) == color_id{3});
     readers.clear();
     REQUIRE(store.metrics().live_roots == 0);
 }
@@ -508,9 +511,9 @@ TEST_CASE(
             for (int32 y = 0; y < 17; ++y)
                 for (int32 x = 0; x < 17; ++x) {
                     const auto index = x + 17 * y + 289 * z;
-                    const matter value{
-                        voxel{static_cast<uint8>(1 + index % 200)},
-                        material{static_cast<uint8>(1 + index % 50)}
+                    const voxel value{
+                        color_id{static_cast<uint8>(1 + index % 200)},
+                        material_id{static_cast<uint8>(1 + index % 50)}
                     };
                     const voxel_state state{static_cast<uint8>(1 + index % 127)};
                     if (!builder.set_voxel({x, y, z}, value) ||
@@ -535,10 +538,10 @@ TEST_CASE(
             for (int32 x = 0; x < 17; ++x) {
                 const auto index = x + 17 * y + 289 * z;
                 REQUIRE(
-                    view.get_matter({x, y, z}) ==
-                    matter{
-                        voxel{static_cast<uint8>(1 + index % 200)},
-                        material{static_cast<uint8>(1 + index % 50)}
+                    view.get_voxel({x, y, z}) ==
+                    voxel{
+                        color_id{static_cast<uint8>(1 + index % 200)},
+                        material_id{static_cast<uint8>(1 + index % 50)}
                     }
                 );
                 REQUIRE(
@@ -586,7 +589,7 @@ TEST_CASE(
 ) {
     vw::content::model_store store;
     auto builder = make_builder(store);
-    REQUIRE(builder.set_voxel({8, 8, 8}, {voxel{13}, material{14}}));
+    REQUIRE(builder.set_voxel({8, 8, 8}, {color_id{13}, material_id{14}}));
     REQUIRE(builder.set_state({8, 8, 8}, voxel_state{15}));
     REQUIRE(builder.set_pivot({8, 8, 8}));
     auto owner = store.create_dynamic(std::move(builder));
@@ -594,8 +597,8 @@ TEST_CASE(
     auto lease = store.acquire_read(owner->reference());
     REQUIRE(lease);
     const auto view = lease->view();
-    REQUIRE(view.read_color_page({1, 1, 1}).dense[511] == voxel{});
-    REQUIRE(view.read_material_page({1, 1, 1}).dense[511] == material{});
+    REQUIRE(view.read_color_page({1, 1, 1}).dense[511] == color_id{});
+    REQUIRE(view.read_material_page({1, 1, 1}).dense[511] == material_id{});
     REQUIRE(view.read_state_page({1, 1, 1}).dense[511] == voxel_state{});
     auto resized = store.resize_copy(owner->reference(), {1, 1, 1}, {-8, -8, -8});
     REQUIRE(resized);
@@ -603,7 +606,7 @@ TEST_CASE(
     REQUIRE(small);
     auto read = store.acquire_read(small->reference());
     REQUIRE(read);
-    REQUIRE(read->view().get_matter({0, 0, 0}) == matter{voxel{13}, material{14}});
+    REQUIRE(read->view().get_voxel({0, 0, 0}) == voxel{color_id{13}, material_id{14}});
     REQUIRE(read->view().get_state({0, 0, 0}) == voxel_state{15});
     REQUIRE(read->view().pivot() == vec3f{});
 }
@@ -618,7 +621,7 @@ TEST_CASE(
     sessions.reserve(1000);
     for (uint32 i = 0; i < 1000; ++i) {
         auto builder = make_builder(store, {1, 1, 1});
-        REQUIRE(builder.fill(voxel{static_cast<uint8>(1 + i % 200)}));
+        REQUIRE(builder.fill(color_id{static_cast<uint8>(1 + i % 200)}));
         auto owner = store.create_dynamic(std::move(builder));
         REQUIRE(owner);
         owners.push_back(std::move(*owner));
@@ -631,10 +634,10 @@ TEST_CASE(
         sessions[i].abort();
     }
     for (uint32 i = 1; i < 1000; i += 2) {
-        REQUIRE(sessions[i].set_voxel({0, 0, 0}, voxel{201}));
+        REQUIRE(sessions[i].set_voxel({0, 0, 0}, color_id{201}));
         REQUIRE(sessions[i].commit() == 2);
         REQUIRE(
-            store.acquire_read(owners[i].reference())->view().get_voxel({0, 0, 0}) == voxel{201}
+            store.acquire_read(owners[i].reference())->view().get_color({0, 0, 0}) == color_id{201}
         );
     }
     REQUIRE(store.metrics().published_models == 500);
@@ -656,7 +659,7 @@ TEST_CASE(
     REQUIRE(retained);
     auto edit = store.begin_edit(owner);
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({0, 0, 0}, {voxel{11}, material{12}}));
+    REQUIRE(edit->set_voxel({0, 0, 0}, {color_id{11}, material_id{12}}));
     REQUIRE(edit->set_state({0, 0, 0}, voxel_state{13}));
     REQUIRE(edit->set_pivot({14.0F, 15.0F, 16.0F}));
     REQUIRE(edit->commit() == 2);
@@ -671,7 +674,7 @@ TEST_CASE(
     REQUIRE(store.metrics().deep_clones == 0);
     auto restored = store.acquire_read(ref);
     REQUIRE(restored);
-    REQUIRE(restored->view().get_matter({0, 0, 0}) == matter{voxel{3}, material{4}});
+    REQUIRE(restored->view().get_voxel({0, 0, 0}) == voxel{color_id{3}, material_id{4}});
     REQUIRE(restored->view().get_state({0, 0, 0}) == voxel_state{7});
     REQUIRE(restored->view().pivot() == vec3f{2.5F, -3.0F, 4.0F});
     REQUIRE(original->view().revision() == 1);

@@ -4,11 +4,12 @@ import std;
 
 import :types;
 import :color.color;
-import :voxel;
+import :voxel.colors;
 
 namespace vw {
 
 struct material_catalog_entry {
+    uint8 id;
     std::string_view name;
     uint8 glow     = 0;
     uint8 emission = 0;
@@ -21,55 +22,56 @@ export namespace vw {
 
 inline constexpr int32 material_capacity = 256;
 
-struct material {
+struct material_id {
     uint8 value = 0;
 
-    [[nodiscard]] constexpr auto operator==(const material&) const -> bool = default;
+    [[nodiscard]] constexpr auto operator==(const material_id&) const -> bool = default;
 };
 
-struct material_type {
+struct material_def {
+    material_id id;
     std::string name;
     uint8 glow     = 0;
     uint8 emission = 0;
     bool sways     = false;
 
-    [[nodiscard]] constexpr auto operator==(const material_type&) const -> bool = default;
+    [[nodiscard]] constexpr auto operator==(const material_def&) const -> bool = default;
 };
 
-namespace materials {
-inline constexpr auto inert  = material{0};
-inline constexpr auto wood   = material{1};
-inline constexpr auto leaves = material{2};
-inline constexpr auto glow   = material{3};
-inline constexpr auto lamp   = material{4};
-inline constexpr auto fire   = material{5};
-}  // namespace materials
+namespace material_ids {
+inline constexpr auto inert  = material_id{0};
+inline constexpr auto wood   = material_id{1};
+inline constexpr auto leaves = material_id{2};
+inline constexpr auto glow   = material_id{3};
+inline constexpr auto lamp   = material_id{4};
+inline constexpr auto fire   = material_id{5};
+}  // namespace material_ids
 
-inline constexpr std::array default_material_catalog = {
-    material_catalog_entry{.name = "inert"},
-    material_catalog_entry{.name = "wood"},
-    material_catalog_entry{.name = "leaves", .sways = true},
-    material_catalog_entry{.name = "glow", .glow = 200},
-    material_catalog_entry{.name = "lamp", .glow = 200, .emission = 14},
-    material_catalog_entry{.name = "fire", .glow = 255, .emission = 15},
+inline constexpr std::array default_material_defs = {
+    material_catalog_entry{.id = 0, .name = "inert"},
+    material_catalog_entry{.id = 1, .name = "wood"},
+    material_catalog_entry{.id = 2, .name = "leaves", .sways = true},
+    material_catalog_entry{.id = 3, .name = "glow", .glow = 200},
+    material_catalog_entry{.id = 4, .name = "lamp", .glow = 200, .emission = 14},
+    material_catalog_entry{.id = 5, .name = "fire", .glow = 255, .emission = 15},
 };
 
-struct matter {
-    voxel color;
-    material made_of;
+struct voxel {
+    color_id color;
+    material_id material;
 
-    constexpr matter() = default;
+    constexpr voxel() = default;
 
-    constexpr matter(
-        voxel color_, material made_of_ = material{}
+    constexpr voxel(
+        color_id color_, material_id material_ = material_id{}
     )
-        : color(color_), made_of(made_of_) {}
+        : color(color_), material(material_) {}
 
     [[nodiscard]] constexpr auto is_empty() const -> bool {
         return color.is_empty();
     }
 
-    [[nodiscard]] constexpr auto operator==(const matter&) const -> bool = default;
+    [[nodiscard]] constexpr auto operator==(const voxel&) const -> bool = default;
 };
 
 struct voxel_state {
@@ -81,37 +83,46 @@ struct voxel_state {
 using material_set    = std::bitset<material_capacity>;
 using material_levels = std::array<uint8, material_capacity>;
 
-class material_table {
+class material_catalog {
 public:
-    material_table();
+    material_catalog();
 
-    explicit material_table(std::span<const material_type> rows);
+    explicit material_catalog(std::span<const material_def> rows);
 
-    [[nodiscard]] auto all() const -> std::span<const material_type> {
+    [[nodiscard]] auto all() const -> std::span<const material_def> {
         return rows_;
     }
 
-    [[nodiscard]] auto named() const -> std::span<const material_type> {
-        return std::span{rows_}.first(named_);
-    }
-
     [[nodiscard]] auto get(
-        material id
-    ) const -> const material_type& {
+        material_id id
+    ) const -> const material_def& {
         return rows_[id.value];
     }
 
-    [[nodiscard]] auto find(std::string_view name) const -> std::optional<material>;
+    [[nodiscard]] auto find(std::string_view name) const -> std::optional<material_id>;
 
-    [[nodiscard]] auto swaying() const -> material_set;
+    [[nodiscard]] auto known(
+        material_id id
+    ) const -> bool {
+        return known_[id.value];
+    }
 
-    [[nodiscard]] auto emission() const -> material_levels;
+    [[nodiscard]] auto swaying() const -> const material_set& {
+        return swaying_;
+    }
+
+    [[nodiscard]] auto emission() const -> const material_levels& {
+        return emission_;
+    }
 
 private:
-    std::vector<material_type> rows_;
-    std::size_t named_ = 0;
-};
+    auto add_(const material_def& definition) -> void;
 
-[[nodiscard]] auto default_material_table() -> const material_table&;
+    std::vector<material_def> rows_;
+    std::bitset<material_capacity> known_;
+    string_map<material_id> by_name_;
+    material_set swaying_;
+    material_levels emission_{};
+};
 
 }  // namespace vw

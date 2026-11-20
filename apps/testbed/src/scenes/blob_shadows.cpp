@@ -34,7 +34,7 @@ auto blob_shadows_scene::spawn_() -> void {
 
     if (!seeded_) {
         auto content = models.store().create_builder({16, 40, 16}).value();
-        content.fill(voxels::red[8]).value();
+        content.fill(color_ids::red[8]).value();
         model_ = models.publish_static(std::move(content)).value();
 
         pending_.reserve(static_cast<std::size_t>(count));

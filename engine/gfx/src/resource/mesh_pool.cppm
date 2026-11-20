@@ -45,7 +45,7 @@ struct mesh_gen_stats {
 
 class mesh_pool final {
 public:
-    explicit mesh_pool(const voxel_registry& registry, vw::job_system& jobs);
+    explicit mesh_pool(const voxel_catalog& catalog, vw::task_executor& jobs);
     ~mesh_pool();
 
     mesh_pool(const mesh_pool&)                    = delete;
@@ -73,7 +73,7 @@ public:
     auto process_completed(uint32 max_meshes) -> void;
     [[nodiscard]] auto get_pending_count() const -> uint32;
     [[nodiscard]] auto get_gen_stats() const -> mesh_gen_stats;
-    [[nodiscard]] auto get_job_stats() const -> vw::job_group_stats {
+    [[nodiscard]] auto get_task_stats() const -> vw::task_group_stats {
         return generation_jobs_.get_stats();
     }
 
@@ -103,7 +103,7 @@ private:
     auto drop_mesh_(mesh_slot& slot) -> void;
     auto drop_pending_(uint32 slot_index) -> void;
 
-    const voxel_registry* registry_;
+    const voxel_catalog* catalog_;
 
     std::vector<mesh_slot> slots_;
     static constexpr uint32 no_slot = std::numeric_limits<uint32>::max();
@@ -112,8 +112,8 @@ private:
     std::vector<uint32> pending_slots_;
     uint32 held_ = 0;
 
-    vw::job_system* jobs_;
-    vw::job_group generation_jobs_;
+    vw::task_executor* executor_;
+    vw::task_group generation_jobs_;
     std::vector<mesh_generation_storage> storage_;
     std::size_t sweep_cursor_                             = 0;
     static constexpr std::size_t sweep_slots_per_frame_   = 512;

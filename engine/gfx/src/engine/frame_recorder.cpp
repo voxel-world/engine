@@ -339,10 +339,17 @@ trace_sink::~trace_sink() {
 auto trace_sink::open(
     const std::string& path
 ) -> bool {
-    file_.open(path);
-    if (!file_) {
+    close();
+    auto opened = fs::file_writer::open(path);
+    if (!opened) {
+        log::error("cannot open frame trace: {}", opened.error().describe());
         return false;
     }
+    file_.emplace(std::move(*opened));
+    error_.reset();
+    rows_.str({});
+    rows_.clear();
+    handed_.clear();
     open_   = true;
     writer_ = std::jthread{[this](const std::stop_token& stopping) {
         while (true) {
@@ -355,8 +362,11 @@ auto trace_sink::open(
             if (taken.empty()) {
                 return;
             }
-            file_ << taken;
-            file_.flush();
+            if (!error_) {
+                if (const auto written = file_->write_text(taken); !written) {
+                    error_ = written.error();
+                }
+            }
         }
     }};
     return true;
@@ -385,14 +395,25 @@ auto trace_sink::close() -> void {
     hand_over();
     writer_.request_stop();
     writer_.join();
-    file_ << handed_;
-    file_.close();
+    if (!error_ && !handed_.empty()) {
+        if (const auto written = file_->write_text(handed_); !written) {
+            error_ = written.error();
+        }
+    }
+    if (const auto closed = file_->close(); !closed && !error_) {
+        error_ = closed.error();
+    }
+    if (error_) {
+        log::error("cannot write frame trace: {}", error_->describe());
+    }
+    file_.reset();
+    handed_.clear();
     open_ = false;
 }
 
 auto frame_recorder::write_series(
-    std::ostream& out
-) const -> void {
+    fs::file_writer& out
+) const -> std::expected<void, fs::file_error> {
     constexpr std::array counters{
         stage_desc{
             "light_bricks",
@@ -415,8 +436,21 @@ auto frame_recorder::write_series(
 
     const bool timed = !samples_.empty() && samples_.front().render.gpu.supported;
 
-    std::string line = "sample";
-    const auto name  = [&](const stage_desc& stage) -> void {
+    constexpr std::size_t batch_size = 65536;
+    std::string batch;
+    batch.reserve(batch_size);
+    std::string line      = "sample";
+    const auto write_line = [&]() -> std::expected<void, fs::file_error> {
+        batch += line;
+        batch.push_back('\n');
+        if (batch.size() < batch_size) {
+            return {};
+        }
+        const auto written = out.write_text(batch);
+        batch.clear();
+        return written;
+    };
+    const auto name = [&](const stage_desc& stage) -> void {
         line += ',';
         line += stage.name;
     };
@@ -429,12 +463,15 @@ auto frame_recorder::write_series(
     if (timed) {
         std::ranges::for_each(gpu_stages, name);
     }
-    out << line << '\n';
+    if (const auto written = write_line(); !written) {
+        return written;
+    }
 
     for (std::size_t at = 0; at < samples_.size(); ++at) {
         const frame_sample& sample = samples_[at];
 
-        line            = std::format("{}", at);
+        line.clear();
+        std::format_to(std::back_inserter(line), "{}", at);
         const auto cell = [&](const stage_desc& stage) -> void {
             std::format_to(std::back_inserter(line), ",{:.4f}", stage.get(sample));
         };
@@ -450,8 +487,11 @@ auto frame_recorder::write_series(
         if (timed) {
             std::ranges::for_each(gpu_stages, cell);
         }
-        out << line << '\n';
+        if (const auto written = write_line(); !written) {
+            return written;
+        }
     }
+    return out.write_text(batch);
 }
 
 auto frame_recorder::collect(

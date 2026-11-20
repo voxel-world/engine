@@ -4,7 +4,7 @@ import std;
 
 import :types;
 import :vector;
-import :voxel;
+import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
 import :model.identity;
@@ -452,7 +452,7 @@ private:
     uint64 copied_pages_ = 0;
 };
 
-using material_layer = voxel_layer<material>;
+using material_layer = voxel_layer<material_id>;
 
 using state_layer = voxel_layer<voxel_state>;
 

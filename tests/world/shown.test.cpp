@@ -215,11 +215,11 @@ TEST_CASE(
     const auto ent   = make_node(w);
     const auto still = make_node(w);
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
 
     mover.place(ent, {16.0F, 0.0F, 0.0F});
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
 
     w.update(tick_seconds / 4.0F);
     const auto& shown = w.changed<shown_transform>();

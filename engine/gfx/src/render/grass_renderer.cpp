@@ -54,9 +54,13 @@ grass_renderer::grass_renderer(
     vk::SampleCountFlagBits samples,
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage,
-    model_occupancy_buffer& model_volumes
+    model_occupancy_buffer& model_volumes,
+    const voxel_catalog& catalog
 )
-    : context_(&context), model_volumes_(&model_volumes), descriptor_pool_(descriptor_pool) {
+    : context_(&context)
+    , catalog_(&catalog)
+    , model_volumes_(&model_volumes)
+    , descriptor_pool_(descriptor_pool) {
     vertex_shader_ =
         std::make_unique<shader>(*context_, "shaders/grass.vert.spv", shader_type::VERTEX);
 
@@ -283,7 +287,7 @@ auto grass_renderer::ensure_frame_buffers_(
 }
 
 auto grass_renderer::mesh_for_(
-    ecs::world& world, uint8 form, voxel look
+    ecs::world& world, uint8 form, color_id look
 ) -> std::optional<uint16> {
     const auto kind = static_cast<uint16>((static_cast<uint32>(form) << 8U) | look.value);
     if (const auto it = mesh_by_kind_.find(kind); it != mesh_by_kind_.end()) {
@@ -297,7 +301,7 @@ auto grass_renderer::mesh_for_(
     const auto tuft =
         ecs::grow_grass_tuft(world.resource<::vw::content::model_registry>(), form, look);
     const mesh built = greedy_mesh_generator::generate_mesh_data(
-        mesh_scratch_, mesh_source{.voxels = tuft.read()}
+        mesh_scratch_, mesh_source{.voxels = tuft.read(), .materials = &catalog_->materials}
     );
 
     const auto count =
@@ -333,7 +337,7 @@ auto grass_renderer::refresh_chunk_(
         if (!complete) {
             return;
         }
-        const voxel look = c.get_voxel(e.support);
+        const color_id look = c.get_color(e.support);
         if (look.is_empty()) {
             return;
         }

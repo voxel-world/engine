@@ -26,9 +26,13 @@ public:
 
     [[nodiscard]] virtual auto name() const -> std::string_view = 0;
 
-    virtual auto update([[maybe_unused]] float32 delta_time) -> void {}
+    virtual auto update(
+        [[maybe_unused]] float32 delta_time
+    ) -> void {}
 
-    virtual auto tick([[maybe_unused]] float32 delta_time) -> void {}
+    virtual auto tick(
+        [[maybe_unused]] float32 delta_time
+    ) -> void {}
 
     [[nodiscard]] virtual auto default_camera() const -> camera_hint {
         return {};
@@ -40,7 +44,9 @@ public:
 
     virtual auto on_world_ready() -> void {}
 
-    virtual auto collect_report([[maybe_unused]] gfx::report& out) const -> void {}
+    virtual auto collect_report(
+        [[maybe_unused]] gfx::report& out
+    ) const -> void {}
 
     virtual auto ui() -> void {}
 

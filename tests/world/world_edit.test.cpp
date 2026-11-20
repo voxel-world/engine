@@ -33,7 +33,7 @@ struct transaction_world {
             auto writer = model.edit();
             for (int32 z = 0; z < chunk::size; ++z) {
                 for (int32 x = 0; x < chunk::size; ++x) {
-                    writer.set(x, 0, z, voxels::brown[4]);
+                    writer.set(x, 0, z, color_ids::brown[4]);
                 }
             }
         }
@@ -45,8 +45,8 @@ struct transaction_world {
 
     [[nodiscard]] auto matter_at(
         vec3i cell
-    ) const -> matter {
-        return grid.get_matter(cell * grid.world_units_per_voxel());
+    ) const -> voxel {
+        return grid.get_voxel(cell * grid.world_units_per_voxel());
     }
 
     [[nodiscard]] auto revision(
@@ -107,7 +107,7 @@ public:
         if (ent == report_->watched) {
             report_->seen = true;
             report_->terrain_ready =
-                !grid_->get_matter(report_->cell * grid_->world_units_per_voxel()).is_empty();
+                !grid_->get_voxel(report_->cell * grid_->world_units_per_voxel()).is_empty();
             report_->fixture_gone = !grid_->fixture_at(report_->cell).is_valid();
             report_->bodies       = world_->system<physics_system>().space().body_count();
         }
@@ -200,7 +200,7 @@ public:
             }
             const auto root = world_->system<model_system>().capture(ent);
             report_->coherent &= root.has_value() &&
-                !held->get_matter({cell.x & 63, cell.y & 63, cell.z & 63}).is_empty() &&
+                !held->get_voxel({cell.x & 63, cell.y & 63, cell.z & 63}).is_empty() &&
                 registry.get<model_component>(ent).reference() == held->get_model().reference();
             if (report_->cover_form != 0) {
                 report_->coherent &= grid_->cover_at(cell + vec3i{0, 1, 0}) == report_->cover_form;
@@ -235,7 +235,7 @@ TEST_CASE(
     const grid_voxels physics{stand.grid};
     auto edit = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->fill_voxels({63, 2, 3}, {64, 2, 3}, voxels::gray[8]) == 2);
+    REQUIRE(edit->fill_voxels({63, 2, 3}, {64, 2, 3}, color_ids::gray[8]) == 2);
     REQUIRE(edit->set_state({64, 2, 3}, voxel_state{9}));
     CHECK(stand.matter_at({63, 2, 3}).is_empty());
     CHECK(stand.matter_at({64, 2, 3}).is_empty());
@@ -251,7 +251,7 @@ TEST_CASE(
     CHECK(stand.revision({0, 0, 0}) == first + 1);
     CHECK(stand.revision({1, 0, 0}) == second + 1);
     CHECK(stand.grid.get_state({64 * 8, 2 * 8, 3 * 8}) == voxel_state{9});
-    CHECK(old_first->view().get_matter({63, 2, 3}).is_empty());
+    CHECK(old_first->view().get_voxel({63, 2, 3}).is_empty());
     REQUIRE(stand.grid.occupancy_changes_since(serial)->size() == 2);
     CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
 }
@@ -261,14 +261,15 @@ TEST_CASE(
 ) {
     transaction_world stand;
     stand.w.system<model_system>().refresh_bounds();
-    stand.w.clear_changed();
+    stand.w.update(0.0F);
+    stand.w.update(0.0F);
     const uint64 revision = stand.revision({0, 0, 0});
     const uint64 serial   = stand.grid.occupancy_serial();
     auto edit             = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({3, 2, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({3, 2, 3}, color_ids::gray[8]));
     REQUIRE(
-        edit->set_voxel({200, 2, 3}, voxels::gray[8]).error() == world_edit_error::unknown_column
+        edit->set_voxel({200, 2, 3}, color_ids::gray[8]).error() == world_edit_error::unknown_column
     );
     REQUIRE(edit->commit().error() == world_edit_error::unknown_column);
     CHECK(stand.revision({0, 0, 0}) == revision);
@@ -290,9 +291,9 @@ TEST_CASE(
     const auto look_revision = stand.grid.read_cover({0, 0, 0}).look_revision();
     auto edit                = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({3, 1, 3}, voxels::gray[8]));
-    REQUIRE(edit->fill_voxels({3, 1, 3}, {3, 1, 3}, voxels::green[4], true) == 0);
-    REQUIRE(edit->set_voxel({3, 1, 3}, voxels::air));
+    REQUIRE(edit->set_voxel({3, 1, 3}, color_ids::gray[8]));
+    REQUIRE(edit->fill_voxels({3, 1, 3}, {3, 1, 3}, color_ids::green[4], true) == 0);
+    REQUIRE(edit->set_voxel({3, 1, 3}, color_ids::air));
     REQUIRE(edit->set_state({3, 1, 3}, voxel_state{9}));
     const auto result = edit->commit();
     REQUIRE(result);
@@ -322,7 +323,7 @@ TEST_CASE(
     REQUIRE(stand.grid.get_state({3 * 8, 0, 3 * 8}) == voxel_state{9});
     auto remove = stand.grid.begin_edit();
     REQUIRE(remove);
-    REQUIRE(remove->set_voxel({3, 0, 3}, voxels::air));
+    REQUIRE(remove->set_voxel({3, 0, 3}, color_ids::air));
     REQUIRE(remove->set_state({3, 0, 3}, voxel_state{7}));
     REQUIRE(remove->commit());
     CHECK(stand.grid.get_state({3 * 8, 0, 3 * 8}) == voxel_state{});
@@ -338,14 +339,14 @@ TEST_CASE(
     const uint64 serial   = stand.grid.occupancy_serial();
     auto edit             = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({3, 1, 3}, voxels::gray[8]));
-    REQUIRE(edit->set_voxel({4, 1, 3}, voxels::gray[8]).error() == world_edit_error::occupied);
+    REQUIRE(edit->set_voxel({3, 1, 3}, color_ids::gray[8]));
+    REQUIRE(edit->set_voxel({4, 1, 3}, color_ids::gray[8]).error() == world_edit_error::occupied);
     REQUIRE(edit->commit().error() == world_edit_error::occupied);
     CHECK(stand.matter_at({3, 1, 3}).is_empty());
     CHECK(stand.revision({0, 0, 0}) == revision);
     CHECK(stand.grid.occupancy_serial() == serial);
     CHECK(stand.grid.fixture_at({4, 1, 3}) == fixture);
-    CHECK(stand.grid.fill_voxels({3, 1, 3}, {5, 1, 3}, voxels::gray[8], true) == 2);
+    CHECK(stand.grid.fill_voxels({3, 1, 3}, {5, 1, 3}, color_ids::gray[8], true) == 2);
     CHECK(stand.matter_at({4, 1, 3}).is_empty());
     CHECK(stand.grid.fixture_at({4, 1, 3}) == fixture);
 }
@@ -361,7 +362,8 @@ TEST_CASE(
     REQUIRE(failed);
     REQUIRE(failed->carve({3, 1, 3}, {3, 1, 3}) == 0);
     REQUIRE(
-        failed->set_voxel({200, 2, 3}, voxels::gray[8]).error() == world_edit_error::unknown_column
+        failed->set_voxel({200, 2, 3}, color_ids::gray[8]).error() ==
+        world_edit_error::unknown_column
     );
     REQUIRE_FALSE(failed->commit());
     CHECK(stand.grid.fixture_at({3, 1, 3}) == first);
@@ -388,11 +390,11 @@ TEST_CASE(
     auto edit            = stand.grid.begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->carve({3, 1, 3}, {3, 1, 3}) == 0);
-    REQUIRE(edit->fill_voxels({3, 1, 3}, {3, 1, 3}, voxels::gray[8], true) == 1);
+    REQUIRE(edit->fill_voxels({3, 1, 3}, {3, 1, 3}, color_ids::gray[8], true) == 1);
     const auto result = edit->commit();
     REQUIRE(result);
     CHECK(result->voxels == 1);
-    CHECK(stand.matter_at({3, 1, 3}) == matter{voxels::gray[8]});
+    CHECK(stand.matter_at({3, 1, 3}) == voxel{color_ids::gray[8]});
     CHECK_FALSE(stand.grid.fixture_at({3, 1, 3}).is_valid());
     CHECK(std::ranges::contains(stand.grid.take_broken_fixtures(), fixture));
 }
@@ -408,7 +410,7 @@ TEST_CASE(
         auto edit = stand.grid.begin_edit();
         REQUIRE(edit);
         REQUIRE(stand.grid.begin_edit().error() == world_edit_error::busy);
-        REQUIRE(edit->set_voxel({3, 2, 3}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({3, 2, 3}, color_ids::gray[8]));
         auto moved = std::move(*edit);
         CHECK(edit->commit().error() == world_edit_error::closed);
         closed = std::move(moved);
@@ -421,8 +423,8 @@ TEST_CASE(
     REQUIRE(owner_edit);
     auto blocked = stand.grid.begin_edit();
     REQUIRE(blocked);
-    REQUIRE(blocked->set_voxel({3, 2, 3}, voxels::gray[8]));
-    REQUIRE(blocked->set_voxel({64, 2, 3}, voxels::gray[8]).error() == world_edit_error::busy);
+    REQUIRE(blocked->set_voxel({3, 2, 3}, color_ids::gray[8]));
+    REQUIRE(blocked->set_voxel({64, 2, 3}, color_ids::gray[8]).error() == world_edit_error::busy);
     REQUIRE(blocked->commit().error() == world_edit_error::busy);
     CHECK(stand.matter_at({3, 2, 3}).is_empty());
     owner_edit->abort();
@@ -437,13 +439,13 @@ TEST_CASE(
         transient->register_column({}, {0});
         auto edit = transient->begin_edit();
         REQUIRE(edit);
-        REQUIRE(edit->set_voxel({3, 2, 3}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({3, 2, 3}, color_ids::gray[8]));
         REQUIRE(stand.w.system<model_system>().store().metrics().active_sessions == 1);
         closed = std::move(*edit);
         transient.reset();
     }
     CHECK(closed.commit().error() == world_edit_error::closed);
-    CHECK(closed.set_voxel({}, voxels::gray[8]).error() == world_edit_error::closed);
+    CHECK(closed.set_voxel({}, color_ids::gray[8]).error() == world_edit_error::closed);
     CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
 }
 
@@ -453,7 +455,7 @@ TEST_CASE(
     transaction_world stand;
     auto edit = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({3, 2, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({3, 2, 3}, color_ids::gray[8]));
     stand.grid.unload_column({0, 0});
     REQUIRE(edit->set_state({3, 2, 3}, voxel_state{9}).error() == world_edit_error::stale);
     REQUIRE(edit->commit().error() == world_edit_error::stale);
@@ -469,25 +471,26 @@ TEST_CASE(
     auto missing      = stand.grid.begin_edit();
     REQUIRE(missing);
     REQUIRE(
-        missing->set_voxel({192, 2, 3}, voxels::gray[8]).error() == world_edit_error::unknown_column
+        missing->set_voxel({192, 2, 3}, color_ids::gray[8]).error() ==
+        world_edit_error::unknown_column
     );
     REQUIRE_FALSE(missing->commit());
     auto bounds = stand.grid.begin_edit();
     REQUIRE(bounds);
-    REQUIRE(bounds->set_voxel({3, 2, 3}, voxels::gray[8]));
+    REQUIRE(bounds->set_voxel({3, 2, 3}, color_ids::gray[8]));
     REQUIRE(
         bounds
             ->fill_voxels(
                 {std::numeric_limits<int32>::min(), 0, 0},
                 {std::numeric_limits<int32>::max(), 0, 0},
-                voxels::gray[8]
+                color_ids::gray[8]
             )
             .error() == world_edit_error::invalid_region
     );
     REQUIRE_FALSE(bounds->commit());
     CHECK(stand.grid.occupancy_serial() == serial);
     CHECK(stand.matter_at({3, 2, 3}).is_empty());
-    CHECK(stand.grid.fill_voxels({128, 2, 3}, {130, 2, 3}, voxels::gray[8]) == 0);
+    CHECK(stand.grid.fill_voxels({128, 2, 3}, {130, 2, 3}, color_ids::gray[8]) == 0);
 }
 
 TEST_CASE(
@@ -498,13 +501,13 @@ TEST_CASE(
     stand.add_chunk({-1, 0, 0});
     auto edit = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->fill_voxels({-1, 2, 3}, {0, 2, 3}, voxels::gray[8]) == 2);
+    REQUIRE(edit->fill_voxels({-1, 2, 3}, {0, 2, 3}, color_ids::gray[8]) == 2);
     REQUIRE(edit->commit());
-    CHECK(stand.matter_at({-1, 2, 3}) == matter{voxels::gray[8]});
-    CHECK(stand.matter_at({0, 2, 3}) == matter{voxels::gray[8]});
-    stand.grid.set_voxel({-1, 2 * 8, 3 * 8}, voxels::air);
+    CHECK(stand.matter_at({-1, 2, 3}) == voxel{color_ids::gray[8]});
+    CHECK(stand.matter_at({0, 2, 3}) == voxel{color_ids::gray[8]});
+    stand.grid.set_voxel({-1, 2 * 8, 3 * 8}, color_ids::air);
     CHECK(stand.matter_at({-1, 2, 3}).is_empty());
-    CHECK(stand.matter_at({0, 2, 3}) == matter{voxels::gray[8]});
+    CHECK(stand.matter_at({0, 2, 3}) == voxel{color_ids::gray[8]});
 }
 
 TEST_CASE(
@@ -513,7 +516,7 @@ TEST_CASE(
 ) {
     activation_report report;
     transaction_world stand{report};
-    stand.grid.set_voxel({3 * 8, 63 * 8, 3 * 8}, voxels::brown[4]);
+    stand.grid.set_voxel({3 * 8, 63 * 8, 3 * 8}, color_ids::brown[4]);
     auto source = vw::content::create_model_resource(
         stand.w.resource<vw::content::model_registry>(), {64, 64, 64}
     );
@@ -532,7 +535,7 @@ TEST_CASE(
     auto edit = stand.grid.begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->carve({3, 64, 3}, {3, 64, 3}) == 0);
-    REQUIRE(edit->set_voxel({3, 64, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({3, 64, 3}, color_ids::gray[8]));
     REQUIRE(edit->commit());
     CHECK(report.seen);
     CHECK(report.terrain_ready);
@@ -555,9 +558,9 @@ TEST_CASE(
     const auto serial   = stand.grid.occupancy_serial();
     auto edit           = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({3, 65, 4}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({3, 65, 4}, color_ids::gray[8]));
     REQUIRE(edit->set_state({3, 65, 4}, voxel_state{7}));
-    REQUIRE(edit->set_voxel({3, 2, 4}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({3, 2, 4}, color_ids::gray[8]));
     CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
     CHECK(models.store().metrics().live_roots == roots);
     CHECK(stand.grid.occupancy_serial() == serial);
@@ -593,14 +596,14 @@ TEST_CASE(
     {
         auto edit = stand.grid.begin_edit();
         REQUIRE(edit);
-        REQUIRE(edit->set_voxel({3, 65, 3}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({3, 65, 3}, color_ids::gray[8]));
     }
     {
         auto edit = stand.grid.begin_edit();
         REQUIRE(edit);
-        REQUIRE(edit->set_voxel({3, 65, 3}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({3, 65, 3}, color_ids::gray[8]));
         REQUIRE(edit->set_state({3, 65, 3}, voxel_state{7}));
-        REQUIRE(edit->set_voxel({3, 65, 3}, voxels::air));
+        REQUIRE(edit->set_voxel({3, 65, 3}, color_ids::air));
         REQUIRE(edit->set_state({4, 65, 3}, voxel_state{7}));
         auto result = edit->commit();
         REQUIRE(result);
@@ -611,8 +614,8 @@ TEST_CASE(
         REQUIRE(busy);
         auto edit = stand.grid.begin_edit();
         REQUIRE(edit);
-        REQUIRE(edit->set_voxel({3, 65, 3}, voxels::gray[8]));
-        REQUIRE(edit->set_voxel({66, 2, 3}, voxels::gray[8]).error() == world_edit_error::busy);
+        REQUIRE(edit->set_voxel({3, 65, 3}, color_ids::gray[8]));
+        REQUIRE(edit->set_voxel({66, 2, 3}, color_ids::gray[8]).error() == world_edit_error::busy);
         CHECK_FALSE(edit->commit());
     }
     CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
@@ -639,7 +642,7 @@ TEST_CASE(
     auto edit     = grid.begin_edit();
     REQUIRE(edit);
     for (const auto cell : report.cells) {
-        REQUIRE(edit->set_voxel(cell, voxels::gray[8]));
+        REQUIRE(edit->set_voxel(cell, color_ids::gray[8]));
     }
     REQUIRE(edit->commit());
     CHECK(report.notifications == 6);
@@ -671,7 +674,7 @@ TEST_CASE(
             w.resource<vw::content::model_registry>(), {64, 64, 64}
         );
         auto writer = resource.edit();
-        writer.fill(voxels::gray[8]);
+        writer.fill(color_ids::gray[8]);
         REQUIRE(writer.commit());
         REQUIRE(resource.read().scan_fill() == vw::content::model_fill::solid);
         REQUIRE(
@@ -681,7 +684,7 @@ TEST_CASE(
     }
     auto edit = grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->fill_voxels({0, 0, 0}, {63, 63, 63}, voxels::gray[8]));
+    REQUIRE(edit->fill_voxels({0, 0, 0}, {63, 63, 63}, color_ids::gray[8]));
     REQUIRE(edit->commit());
     const auto* held = grid.find_chunk(center);
     REQUIRE(held != nullptr);
@@ -706,15 +709,17 @@ TEST_CASE(
     "[world][transaction]"
 ) {
     transaction_world stand;
-    stand.grid.set_voxel({3 * 8, 63 * 8, 3 * 8}, voxels::gray[8]);
+    stand.grid.set_voxel({3 * 8, 63 * 8, 3 * 8}, color_ids::gray[8]);
     const auto fixture = stand.fixture({3, 64, 3});
     auto& models       = stand.w.system<model_system>();
     const auto roots   = models.store().metrics().live_roots;
     const auto serial  = stand.grid.occupancy_serial();
     auto failed        = stand.grid.begin_edit();
     REQUIRE(failed);
-    REQUIRE(failed->set_voxel({4, 65, 3}, voxels::gray[8]));
-    REQUIRE(failed->set_voxel({3, 64, 3}, voxels::gray[8]).error() == world_edit_error::occupied);
+    REQUIRE(failed->set_voxel({4, 65, 3}, color_ids::gray[8]));
+    REQUIRE(
+        failed->set_voxel({3, 64, 3}, color_ids::gray[8]).error() == world_edit_error::occupied
+    );
     CHECK_FALSE(failed->commit());
     CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
     CHECK(stand.grid.fixture_at({3, 64, 3}) == fixture);
@@ -722,16 +727,16 @@ TEST_CASE(
     CHECK(stand.grid.occupancy_serial() == serial);
     auto skipped = stand.grid.begin_edit();
     REQUIRE(skipped);
-    REQUIRE(skipped->fill_voxels({3, 64, 3}, {3, 64, 3}, voxels::gray[8], true) == 0);
+    REQUIRE(skipped->fill_voxels({3, 64, 3}, {3, 64, 3}, color_ids::gray[8], true) == 0);
     REQUIRE(skipped->commit()->chunks == 0);
     CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
     auto edit = stand.grid.begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->carve({3, 64, 3}, {3, 64, 3}) == 0);
-    REQUIRE(edit->set_voxel({3, 64, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({3, 64, 3}, color_ids::gray[8]));
     REQUIRE(edit->commit());
     CHECK_FALSE(stand.grid.fixture_at({3, 64, 3}).is_valid());
-    CHECK(stand.matter_at({3, 64, 3}) == matter{voxels::gray[8]});
+    CHECK(stand.matter_at({3, 64, 3}) == voxel{color_ids::gray[8]});
 }
 
 TEST_CASE(
@@ -744,16 +749,16 @@ TEST_CASE(
     const auto serial = stand.grid.occupancy_serial();
     auto unknown      = stand.grid.begin_edit();
     REQUIRE(unknown);
-    REQUIRE(unknown->set_voxel({3, 65, 3}, voxels::gray[8]));
+    REQUIRE(unknown->set_voxel({3, 65, 3}, color_ids::gray[8]));
     REQUIRE(
-        unknown->set_voxel({128, 65, 3}, voxels::gray[8]).error() ==
+        unknown->set_voxel({128, 65, 3}, color_ids::gray[8]).error() ==
         world_edit_error::unknown_column
     );
     CHECK_FALSE(unknown->commit());
     CHECK(stand.grid.occupancy_serial() == serial);
     auto stale = stand.grid.begin_edit();
     REQUIRE(stale);
-    REQUIRE(stale->set_voxel({3, 65, 3}, voxels::gray[8]));
+    REQUIRE(stale->set_voxel({3, 65, 3}, color_ids::gray[8]));
     stand.grid.register_column({2, 0}, {});
     const auto changed_serial = stand.grid.occupancy_serial();
     REQUIRE(stale->commit().error() == world_edit_error::stale);
@@ -771,13 +776,13 @@ TEST_CASE(
     grid.register_column({-1, -1}, {});
     auto edit = grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({-1, -65, -1}, voxels::gray[8]));
-    REQUIRE(edit->set_voxel({-1, 65, -1}, voxels::gray[8]));
-    REQUIRE(edit->set_voxel({-1, -1, -1}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({-1, -65, -1}, color_ids::gray[8]));
+    REQUIRE(edit->set_voxel({-1, 65, -1}, color_ids::gray[8]));
+    REQUIRE(edit->set_voxel({-1, -1, -1}, color_ids::gray[8]));
     REQUIRE(edit->commit()->chunks == 3);
-    CHECK(grid.get_matter({-8, -520, -8}) == matter{voxels::gray[8]});
-    CHECK(grid.get_matter({-8, 520, -8}) == matter{voxels::gray[8]});
-    CHECK(grid.get_matter({-8, -8, -8}) == matter{voxels::gray[8]});
+    CHECK(grid.get_voxel({-8, -520, -8}) == voxel{color_ids::gray[8]});
+    CHECK(grid.get_voxel({-8, 520, -8}) == voxel{color_ids::gray[8]});
+    CHECK(grid.get_voxel({-8, -8, -8}) == voxel{color_ids::gray[8]});
     CHECK(std::ranges::equal(grid.column_levels({-1, -1}), std::array<int32, 3>{-2, -1, 1}));
     CHECK(w.system<model_system>().store().metrics().live_roots == 3);
     grid.unload_column({-1, -1});
@@ -801,8 +806,8 @@ TEST_CASE(
     for (const auto support : supports) {
         REQUIRE(edit->read_matter(support));
         CHECK(edit->read_matter(support)->is_empty());
-        REQUIRE(edit->set_voxel(support, voxels::gray[8]));
-        CHECK(edit->read_matter(support) == matter{voxels::gray[8]});
+        REQUIRE(edit->set_voxel(support, color_ids::gray[8]));
+        CHECK(edit->read_matter(support) == voxel{color_ids::gray[8]});
         REQUIRE(edit->set_cover(support + vec3i{0, 1, 0}, 3));
         CHECK(edit->cover_at(support + vec3i{0, 1, 0}) == 3);
         CHECK(grid.cover_at(support + vec3i{0, 1, 0}) == 0);
@@ -846,7 +851,7 @@ TEST_CASE(
         auto edit = stand.grid.begin_edit();
         REQUIRE(edit);
         REQUIRE(edit->set_cover({3, 1, 3}, 2));
-        REQUIRE(edit->set_voxel({4, 65, 3}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({4, 65, 3}, color_ids::gray[8]));
         REQUIRE(edit->set_cover({4, 66, 3}, 3));
         CHECK(edit->cover_at({3, 1, 3}) == 2);
         CHECK(edit->cover_at({4, 66, 3}) == 3);
@@ -875,7 +880,7 @@ TEST_CASE(
     auto edit           = stand.grid.begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->set_cover({3, 1, 3}, 2));
-    REQUIRE(edit->set_voxel({4, 65, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({4, 65, 3}, color_ids::gray[8]));
     REQUIRE(edit->set_cover({4, 66, 3}, 255).error() == world_edit_error::invalid_cover);
     CHECK(edit->set_cover({3, 1, 3}, 3).error() == world_edit_error::invalid_cover);
     CHECK(edit->commit().error() == world_edit_error::invalid_cover);
@@ -895,7 +900,7 @@ TEST_CASE(
     auto edit         = stand.grid.begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->cover_at({3, 1, 3}) == 1);
-    REQUIRE(edit->set_voxel({4, 65, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({4, 65, 3}, color_ids::gray[8]));
     REQUIRE(stand.grid.plant_cover({3, 1, 3}, 2));
     CHECK(stand.grid.occupancy_serial() == serial);
     CHECK(edit->commit().error() == world_edit_error::stale);
@@ -988,10 +993,10 @@ TEST_CASE(
     REQUIRE(stand.grid.plant_cover({5, 1, 3}, 1));
     auto edit = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::air));
-    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::brown[4]));
-    REQUIRE(edit->set_voxel({4, 0, 3}, voxels::air));
-    REQUIRE(edit->set_voxel({5, 0, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({3, 0, 3}, color_ids::air));
+    REQUIRE(edit->set_voxel({3, 0, 3}, color_ids::brown[4]));
+    REQUIRE(edit->set_voxel({4, 0, 3}, color_ids::air));
+    REQUIRE(edit->set_voxel({5, 0, 3}, color_ids::gray[8]));
     REQUIRE(edit->set_cover({5, 1, 3}, 2));
     const auto result = edit->commit();
     REQUIRE(result);
@@ -1091,7 +1096,7 @@ TEST_CASE(
     auto edit     = grid.begin_edit();
     REQUIRE(edit);
     for (const auto cell : report.cells) {
-        REQUIRE(edit->set_voxel(cell, voxels::gray[8]));
+        REQUIRE(edit->set_voxel(cell, color_ids::gray[8]));
         REQUIRE(edit->set_cover(cell + vec3i{0, 1, 0}, report.cover_form));
     }
     REQUIRE(edit->commit());
@@ -1111,7 +1116,7 @@ TEST_CASE(
     auto edit = stand.grid.begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->cover_at({3, 1, 3}) == 0);
-    REQUIRE(edit->set_voxel({4, 65, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({4, 65, 3}, color_ids::gray[8]));
     REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
     stand.grid.clear_cell({3, 1, 3});
     REQUIRE(stand.grid.read_cover({0, 0, 0}).empty());
@@ -1132,8 +1137,8 @@ TEST_CASE(
     auto edit                   = stand.grid.begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->set_cover({3, 1, 3}, 2));
-    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::gray[8]));
-    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::brown[4]));
+    REQUIRE(edit->set_voxel({3, 0, 3}, color_ids::gray[8]));
+    REQUIRE(edit->set_voxel({3, 0, 3}, color_ids::brown[4]));
     CHECK(edit->cover_at({3, 1, 3}) == 2);
     const auto result = edit->commit();
     REQUIRE(result);
@@ -1183,8 +1188,8 @@ TEST_CASE(
     CHECK(stand.grid.read_cover({1, 0, 0}).revision() == revisions[1]);
     auto replace = stand.grid.begin_edit();
     REQUIRE(replace);
-    REQUIRE(replace->set_voxel({0, 0, 0}, voxels::gray[8]));
-    REQUIRE(replace->set_voxel({1, 1, 0}, voxels::gray[8]));
+    REQUIRE(replace->set_voxel({0, 0, 0}, color_ids::gray[8]));
+    REQUIRE(replace->set_voxel({1, 1, 0}, color_ids::gray[8]));
     const auto replaced = replace->commit();
     REQUIRE(replaced);
     CHECK(replaced->cover_cells == 2);
@@ -1213,15 +1218,15 @@ TEST_CASE(
     uint8 expected_cover   = 0;
     uint32 expected_voxels = 1;
     SECTION("final support color change") {
-        REQUIRE(edit->set_voxel({3, 0, 3}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({3, 0, 3}, color_ids::gray[8]));
     }
     SECTION("final occupied cell is terrain") {
-        REQUIRE(edit->set_voxel({3, 1, 3}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({3, 1, 3}, color_ids::gray[8]));
     }
     SECTION("restoring occupied air keeps the explicit cover") {
-        REQUIRE(edit->set_voxel({3, 1, 3}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({3, 1, 3}, color_ids::gray[8]));
         CHECK(edit->cover_at({3, 1, 3}) == 0);
-        REQUIRE(edit->set_voxel({3, 1, 3}, voxels::air));
+        REQUIRE(edit->set_voxel({3, 1, 3}, color_ids::air));
         expected_cover  = 2;
         expected_voxels = 0;
     }
@@ -1270,10 +1275,10 @@ TEST_CASE(
     REQUIRE(captured);
     auto edit = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({3, 0, 3}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({3, 0, 3}, color_ids::gray[8]));
     REQUIRE(edit->set_cover({3, 1, 3}, 1));
     REQUIRE(edit->cover_at({3, 1, 3}) == 1);
-    CHECK(stand.matter_at({3, 0, 3}) == matter{voxels::brown[4]});
+    CHECK(stand.matter_at({3, 0, 3}) == voxel{color_ids::brown[4]});
     const auto result = edit->commit();
     REQUIRE(result);
     CHECK(result->voxels == 1);
@@ -1283,13 +1288,13 @@ TEST_CASE(
     CHECK(stand.grid.read_cover({0, 0, 0}).look_revision() != look_revision);
     CHECK(held->get_model().identity() != identity);
     CHECK(held->get_model().read().revision() == revision + 1);
-    CHECK(held->get_matter({3, 0, 3}) == matter{voxels::gray[8]});
-    CHECK(captured->view().get_matter({3, 0, 3}) == matter{voxels::brown[4]});
+    CHECK(held->get_voxel({3, 0, 3}) == voxel{color_ids::gray[8]});
+    CHECK(captured->view().get_voxel({3, 0, 3}) == voxel{color_ids::brown[4]});
     const auto occupied = stand.grid.cell_at({3, 1, 3});
     REQUIRE(occupied);
     CHECK(occupied->kind == occupant_kind::grass);
     CHECK(occupied->form == 1);
-    CHECK(occupied->look == voxels::gray[8]);
+    CHECK(occupied->look == color_ids::gray[8]);
 }
 
 TEST_CASE(
@@ -1305,7 +1310,7 @@ TEST_CASE(
     const auto look_revision  = stand.grid.read_cover({0, 0, 0}).look_revision();
     auto edit                 = stand.grid.begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({60, 0, 60}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({60, 0, 60}, color_ids::gray[8]));
     const auto result = edit->commit();
     REQUIRE(result);
     CHECK(result->voxels == 1);
@@ -1313,12 +1318,12 @@ TEST_CASE(
     CHECK(result->cover_cells == 0);
     CHECK(held->get_model().identity() != identity);
     CHECK(held->get_model().read().revision() == revision + 1);
-    CHECK(held->get_matter({60, 0, 60}) == matter{voxels::gray[8]});
+    CHECK(held->get_voxel({60, 0, 60}) == voxel{color_ids::gray[8]});
     CHECK(stand.grid.read_cover({0, 0, 0}).revision() == cover_revision);
     CHECK(stand.grid.read_cover({0, 0, 0}).look_revision() == look_revision);
     const auto occupied = stand.grid.cell_at({3, 1, 3});
     REQUIRE(occupied);
     CHECK(occupied->kind == occupant_kind::grass);
     CHECK(occupied->form == 1);
-    CHECK(occupied->look == voxels::brown[4]);
+    CHECK(occupied->look == color_ids::brown[4]);
 }

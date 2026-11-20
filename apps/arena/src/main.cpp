@@ -2,6 +2,7 @@ import std;
 
 import vw.core;
 import vw.gfx;
+import vw.world;
 import vw.arena;
 
 namespace {
@@ -31,12 +32,17 @@ auto main(
 ) -> int {
     try {
         vw::log::add_file_sink("arena.log");
-        auto engine = std::make_unique<vw::gfx::engine>(
-            1280,
-            720,
-            std::format("vw_arena {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
-            bench_from({argv, static_cast<std::size_t>(argc)})
-        );
+        vw::task_executor executor;
+        const vw::voxel_catalog catalog;
+        vw::ecs::world world{catalog};
+        vw::gfx::engine graphics{
+            world,
+            executor,
+            {.width  = 1280,
+             .height = 720,
+             .title  = std::format("vw_arena {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
+             .bench  = bench_from({argv, static_cast<std::size_t>(argc)})}
+        };
         std::optional<std::filesystem::path> memory_report;
         constexpr std::string_view report_flag{"--model-memory-report="};
         for (const std::string_view arg :
@@ -45,12 +51,25 @@ auto main(
                 memory_report = std::filesystem::path{arg.substr(report_flag.size())};
             }
         }
+        vw::arena::model_memory_probe_result result;
+        std::unique_ptr<vw::gfx::app> application;
         if (memory_report) {
-            vw::arena::model_memory_probe_result result;
-            engine->run<vw::arena::model_memory_probe_app>(*memory_report, result);
+            application = std::make_unique<vw::arena::model_memory_probe_app>(
+                graphics, executor, *memory_report, result
+            );
+        } else {
+            application = std::make_unique<vw::arena::arena_app>(graphics, executor);
+        }
+        while (const auto delta_time = graphics.begin_frame()) {
+            const vw::gfx::frame_update_stats updates{
+                .world_ms = vw::measure_ms([&] { world.update(*delta_time); }),
+                .app_ms   = vw::measure_ms([&] { application->update(*delta_time); })
+            };
+            graphics.render_frame(*application, *delta_time, updates);
+        }
+        if (memory_report) {
             return result.completed && result.success ? 0 : 1;
         }
-        engine->run<vw::arena::arena_app>();
     } catch (const std::exception& e) {
         vw::log::error("Error: {}", e.what());
         return 1;

@@ -32,7 +32,9 @@ public:
     static constexpr float32 reach_voxels = 768.0F;
 
     occupancy_view(
-        vulkan_context& context, vk::RenderPass scene_pass, vk::SampleCountFlagBits samples,
+        vulkan_context& context,
+        vk::RenderPass scene_pass,
+        vk::SampleCountFlagBits samples,
         vk::DescriptorSetLayout occupancy_layout
     );
     ~occupancy_view();
@@ -43,8 +45,11 @@ public:
     auto operator=(occupancy_view&&) -> occupancy_view&      = delete;
 
     auto draw(
-        vk::CommandBuffer cmd, const occupancy_clipmap& occupancy, uint32 frame,
-        const camera& camera, vec4f tonemap
+        vk::CommandBuffer cmd,
+        const occupancy_clipmap& occupancy,
+        uint32 frame,
+        const camera& camera,
+        vec4f tonemap
     ) const -> void;
 
 private:

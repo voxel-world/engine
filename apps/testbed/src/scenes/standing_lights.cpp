@@ -35,9 +35,10 @@ auto standing_lights_scene::spiral_point(
     return vec2f{r * std::cos(a), r * std::sin(a)};
 }
 
-auto standing_lights_scene::site(int32 i) const -> vec2i {
-    const vec2f at =
-        spiral_point(i, std::max(static_lights_, 1), static_cast<float32>(spread_));
+auto standing_lights_scene::site(
+    int32 i
+) const -> vec2i {
+    const vec2f at = spiral_point(i, std::max(static_lights_, 1), static_cast<float32>(spread_));
 
     return vec2i{
         static_cast<int32>(std::lround(at.x)),
@@ -45,11 +46,15 @@ auto standing_lights_scene::site(int32 i) const -> vec2i {
     };
 }
 
-auto standing_lights_scene::orbit_home(std::size_t) const -> vec2f {
+auto standing_lights_scene::orbit_home(
+    std::size_t
+) const -> vec2f {
     return vec2f{0.0f, 0.0f};
 }
 
-auto standing_lights_scene::orbit_radius(std::size_t, float32 spread) const -> float32 {
+auto standing_lights_scene::orbit_radius(
+    std::size_t, float32 spread
+) const -> float32 {
     return static_cast<float32>(radius) * (0.2f + (0.8f * spread));
 }
 
@@ -62,7 +67,10 @@ auto standing_lights_scene::spawn_lights_() -> void {
 
     while (static_cast<int32>(lights_.size()) < dynamic_lights_) {
         lights_.push_back(
-            world.create().with<ecs::transform_component>().with<ecs::light_component>().get_entity()
+            world.create()
+                .with<ecs::transform_component>()
+                .with<ecs::light_component>()
+                .get_entity()
         );
     }
 }
@@ -94,15 +102,19 @@ auto standing_lights_scene::place_emitters_() -> void {
             const vec2i at = site(at_site);
             if (const auto surface = stand().grid().get_surface_voxel_y(at.x, at.y)) {
                 static constexpr std::array lamp_colours{
-                    voxels::blue[8],   voxels::green[8], voxels::amber[8],
-                    voxels::red[8],    voxels::purple[8], voxels::white,
+                    color_ids::blue[8],
+                    color_ids::green[8],
+                    color_ids::amber[8],
+                    color_ids::red[8],
+                    color_ids::purple[8],
+                    color_ids::white,
                 };
 
                 stand().grid().set_voxel(
                     {at.x * scale, (*surface + 1) * scale, at.y * scale},
-                    matter{
+                    voxel{
                         lamp_colours[static_cast<std::size_t>(at_site) % lamp_colours.size()],
-                        materials::lamp
+                        material_ids::lamp
                     }
                 );
 
@@ -123,12 +135,12 @@ auto standing_lights_scene::place_emitters_() -> void {
 
     standing_ = true;
 
-    log::info(
-        "{}: {} emitters standing, {} moving lights", name(), placed_, lights_.size()
-    );
+    log::info("{}: {} emitters standing, {} moving lights", name(), placed_, lights_.size());
 }
 
-auto standing_lights_scene::drive_lights_(float32 delta_time) -> void {
+auto standing_lights_scene::drive_lights_(
+    float32 delta_time
+) -> void {
     if (lights_.empty()) {
         return;
     }
@@ -139,19 +151,18 @@ auto standing_lights_scene::drive_lights_(float32 delta_time) -> void {
         visible_sum_ += visible;
         ++visible_frames_;
 
-        capped_frames_ +=
-            (visible >= stand().renderer().get_max_visible_lights()) ? 1 : 0;
+        capped_frames_ += (visible >= stand().renderer().get_max_visible_lights()) ? 1 : 0;
     }
 
-    auto& world         = stand().world();
+    auto& world = stand().world();
 
     const auto& lamp = stand().renderer().get_block_light_settings();
     const auto scale = static_cast<float32>(stand().world_units_per_voxel());
     const auto phase = static_cast<float32>(phase_);
 
-    phase_ += stand().benching()
-        ? static_cast<float64>(light_speed_)
-        : static_cast<float64>(delta_time * steps_per_second * light_speed_);
+    phase_ += stand().benching() ?
+        static_cast<float64>(light_speed_) :
+        static_cast<float64>(delta_time * steps_per_second * light_speed_);
 
     for (std::size_t i = 0; i < lights_.size(); ++i) {
         const auto k      = static_cast<float32>(i);
@@ -173,22 +184,30 @@ auto standing_lights_scene::drive_lights_(float32 delta_time) -> void {
         const float32 y =
             surface ? (static_cast<float32>(*surface + 3) * scale) : stand().altitude();
 
-        world.edit<ecs::transform_component>(lights_[i]).set_position({at_x * scale, y, at_z * scale});
+        world.edit<ecs::transform_component>(lights_[i])
+            .set_position({at_x * scale, y, at_z * scale});
 
         world.edit<ecs::light_component>(lights_[i]) = {
-            .color     = {lamp.color.x * lamp.intensity, lamp.color.y * lamp.intensity, lamp.color.z * lamp.intensity},
+            .color =
+                {lamp.color.x * lamp.intensity,
+                 lamp.color.y * lamp.intensity,
+                 lamp.color.z * lamp.intensity},
             .intensity = 14.0f / 15.0f,
             .range     = 14.0f * round_reach * scale,
         };
     }
 }
 
-auto standing_lights_scene::tick(float32 delta_time) -> void {
+auto standing_lights_scene::tick(
+    float32 delta_time
+) -> void {
     place_emitters_();
     drive_lights_(delta_time);
 }
 
-auto standing_lights_scene::collect_report(gfx::report& out) const -> void {
+auto standing_lights_scene::collect_report(
+    gfx::report& out
+) const -> void {
     if (visible_frames_ == 0) {
         return;
     }
@@ -202,8 +221,11 @@ auto standing_lights_scene::collect_report(gfx::report& out) const -> void {
         .value("moving_lights", static_cast<uint64>(lights_.size()))
         .value("layout", layout_text())
         .value("radius_voxels", static_cast<int64>(radius))
-        .value("visible_mean",
-               static_cast<float64>(visible_sum_) / static_cast<float64>(visible_frames_), 1)
+        .value(
+            "visible_mean",
+            static_cast<float64>(visible_sum_) / static_cast<float64>(visible_frames_),
+            1
+        )
         .value("visible_peak", static_cast<uint64>(visible_peak_))
         .value("frames", visible_frames_);
 
@@ -215,17 +237,24 @@ auto standing_lights_scene::collect_report(gfx::report& out) const -> void {
 
 auto standing_lights_scene::ui() -> void {
     ImGui::Text(
-        "%s: %llu of %d emitters, %zu moving, %u visible", std::string{name()}.c_str(),
-        static_cast<unsigned long long>(placed_), static_lights_, lights_.size(),
+        "%s: %llu of %d emitters, %zu moving, %u visible",
+        std::string{name()}.c_str(),
+        static_cast<unsigned long long>(placed_),
+        static_lights_,
+        lights_.size(),
         stand().renderer().get_visible_light_count()
     );
 }
 
-auto clustered_lights_scene::centre_(int32 group) const -> vec2f {
+auto clustered_lights_scene::centre_(
+    int32 group
+) const -> vec2f {
     return spiral_point(group, hamlets(), static_cast<float32>(radius));
 }
 
-auto clustered_lights_scene::site(int32 i) const -> vec2i {
+auto clustered_lights_scene::site(
+    int32 i
+) const -> vec2i {
     const int32 groups = std::max(hamlets(), 1);
 
     const int32 group  = i % groups;
@@ -241,18 +270,21 @@ auto clustered_lights_scene::site(int32 i) const -> vec2i {
     };
 }
 
-auto clustered_lights_scene::orbit_home(std::size_t i) const -> vec2f {
+auto clustered_lights_scene::orbit_home(
+    std::size_t i
+) const -> vec2f {
     return centre_(static_cast<int32>(i) % std::max(hamlets(), 1));
 }
 
-auto clustered_lights_scene::orbit_radius(std::size_t, float32 spread) const -> float32 {
+auto clustered_lights_scene::orbit_radius(
+    std::size_t, float32 spread
+) const -> float32 {
     return static_cast<float32>(hamlet_spread) * (0.3f + (0.7f * spread));
 }
 
 auto clustered_lights_scene::layout_text() const -> std::string {
     return std::format(
-        "{} hamlets {} voxels across, spread over a spiral", hamlets(),
-        hamlet_spread * 2
+        "{} hamlets {} voxels across, spread over a spiral", hamlets(), hamlet_spread * 2
     );
 }
 

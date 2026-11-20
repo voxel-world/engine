@@ -16,10 +16,10 @@ auto make_block(
     auto m = registry.create_unnamed(block_size);
     {
         vw::content::model_writer writer{*m};
-        writer.set(1, 1, 1, voxels::gray[8]);
-        writer.set(2, 1, 1, voxels::gray[14]);
-        writer.set(2, 2, 1, voxels::gray[4]);
-        writer.set(5, 4, 3, voxels::gray[18]);
+        writer.set(1, 1, 1, color_ids::gray[8]);
+        writer.set(2, 1, 1, color_ids::gray[14]);
+        writer.set(2, 2, 1, color_ids::gray[4]);
+        writer.set(5, 4, 3, color_ids::gray[18]);
     }
     m->set_pivot(vec3f{3.f, 2.5f, 2.f});
     return m;
@@ -60,9 +60,9 @@ TEST_CASE(
     const auto source = make_block(registry);
 
     const std::array edits{
-        vw::content::voxel_edit{.position = {0, 0, 0}, .value = voxels::gray[2]},
-        vw::content::voxel_edit{.position = {1, 1, 1}, .value = voxels::gray[16]},
-        vw::content::voxel_edit{.position = {2, 2, 1}, .value = voxel{}},
+        vw::content::voxel_edit{.position = {0, 0, 0}, .value = color_ids::gray[2]},
+        vw::content::voxel_edit{.position = {1, 1, 1}, .value = color_ids::gray[16]},
+        vw::content::voxel_edit{.position = {2, 2, 1}, .value = color_id{}},
     };
 
     const auto result = vw::content::edited(*source, edits, registry);
@@ -70,11 +70,11 @@ TEST_CASE(
     REQUIRE(result != nullptr);
     CHECK(result->size() == block_size);
     CHECK(result->pivot() == source->pivot());
-    CHECK(result->get_voxel(0, 0, 0) == voxels::gray[2]);
-    CHECK(result->get_voxel(1, 1, 1) == voxels::gray[16]);
+    CHECK(result->get_color(0, 0, 0) == color_ids::gray[2]);
+    CHECK(result->get_color(1, 1, 1) == color_ids::gray[16]);
     CHECK(result->is_empty(2, 2, 1));
-    CHECK(result->get_voxel(2, 1, 1) == voxels::gray[14]);
-    CHECK(result->get_voxel(5, 4, 3) == voxels::gray[18]);
+    CHECK(result->get_color(2, 1, 1) == color_ids::gray[14]);
+    CHECK(result->get_color(5, 4, 3) == color_ids::gray[18]);
     CHECK(solid_count(*result) == 4);
 }
 
@@ -84,11 +84,11 @@ TEST_CASE(
     vw::content::model_registry registry;
     const auto source = make_block(registry);
 
-    const std::array edits{vw::content::voxel_edit{.position = {1, 1, 1}, .value = voxel{}}};
+    const std::array edits{vw::content::voxel_edit{.position = {1, 1, 1}, .value = color_id{}}};
     const auto result = vw::content::edited(*source, edits, registry);
 
     CHECK(result.get() != source.get());
-    CHECK(source->get_voxel(1, 1, 1) == voxels::gray[8]);
+    CHECK(source->get_color(1, 1, 1) == color_ids::gray[8]);
     CHECK(solid_count(*source) == 4);
 }
 
@@ -99,13 +99,13 @@ TEST_CASE(
     const auto source = make_block(registry);
 
     const std::array edits{
-        vw::content::voxel_edit{.position = {3, 3, 3}, .value = voxels::gray[2]},
-        vw::content::voxel_edit{.position = {3, 3, 3}, .value = voxels::gray[10]},
+        vw::content::voxel_edit{.position = {3, 3, 3}, .value = color_ids::gray[2]},
+        vw::content::voxel_edit{.position = {3, 3, 3}, .value = color_ids::gray[10]},
     };
 
     const auto result = vw::content::edited(*source, edits, registry);
 
-    CHECK(result->get_voxel(3, 3, 3) == voxels::gray[10]);
+    CHECK(result->get_color(3, 3, 3) == color_ids::gray[10]);
 }
 
 TEST_CASE(
@@ -115,9 +115,9 @@ TEST_CASE(
     const auto source = make_block(registry);
 
     const std::array edits{
-        vw::content::voxel_edit{.position = {6, 0, 0}, .value = voxels::gray[2]},
-        vw::content::voxel_edit{.position = {0, -1, 0}, .value = voxels::gray[2]},
-        vw::content::voxel_edit{.position = {0, 0, 40}, .value = voxels::gray[2]},
+        vw::content::voxel_edit{.position = {6, 0, 0}, .value = color_ids::gray[2]},
+        vw::content::voxel_edit{.position = {0, -1, 0}, .value = color_ids::gray[2]},
+        vw::content::voxel_edit{.position = {0, 0, 40}, .value = color_ids::gray[2]},
     };
 
     const auto result = vw::content::edited(*source, edits, registry);
@@ -136,10 +136,10 @@ TEST_CASE(
     REQUIRE(result != nullptr);
     CHECK(result->size() == vec3i{8, 8, 5});
     CHECK(result->pivot() == vec3f{5.f, 2.5f, 3.f});
-    CHECK(result->get_voxel(3, 1, 2) == voxels::gray[8]);
-    CHECK(result->get_voxel(4, 1, 2) == voxels::gray[14]);
-    CHECK(result->get_voxel(4, 2, 2) == voxels::gray[4]);
-    CHECK(result->get_voxel(7, 4, 4) == voxels::gray[18]);
+    CHECK(result->get_color(3, 1, 2) == color_ids::gray[8]);
+    CHECK(result->get_color(4, 1, 2) == color_ids::gray[14]);
+    CHECK(result->get_color(4, 2, 2) == color_ids::gray[4]);
+    CHECK(result->get_color(7, 4, 4) == color_ids::gray[18]);
     CHECK(solid_count(*result) == 4);
 }
 
@@ -154,8 +154,8 @@ TEST_CASE(
     REQUIRE(result != nullptr);
     CHECK(result->size() == vec3i{10, 9, 8});
     CHECK(result->pivot() == source->pivot());
-    CHECK(result->get_voxel(1, 1, 1) == voxels::gray[8]);
-    CHECK(result->get_voxel(5, 4, 3) == voxels::gray[18]);
+    CHECK(result->get_color(1, 1, 1) == color_ids::gray[8]);
+    CHECK(result->get_color(5, 4, 3) == color_ids::gray[18]);
     CHECK(solid_count(*result) == 4);
 }
 
@@ -171,9 +171,9 @@ TEST_CASE(
     REQUIRE(result != nullptr);
     CHECK(result->size() == vec3i{3, 3, 2});
     CHECK(result->pivot() == vec3f{2.f, 1.5f, 1.f});
-    CHECK(result->get_voxel(0, 0, 0) == voxels::gray[8]);
-    CHECK(result->get_voxel(1, 0, 0) == voxels::gray[14]);
-    CHECK(result->get_voxel(1, 1, 0) == voxels::gray[4]);
+    CHECK(result->get_color(0, 0, 0) == color_ids::gray[8]);
+    CHECK(result->get_color(1, 0, 0) == color_ids::gray[14]);
+    CHECK(result->get_color(1, 1, 0) == color_ids::gray[4]);
     CHECK(solid_count(*result) == 3);
 }
 

@@ -189,7 +189,7 @@ auto model_edit_access::valid() const -> bool {
     return target_ || session_.valid();
 }
 auto model_edit_access::set(
-    vec3i at, matter value
+    vec3i at, voxel value
 ) -> model_edit_access& {
     if (target_) {
         target_->set_voxel_raw_(at.x, at.y, at.z, value);
@@ -202,7 +202,7 @@ auto model_edit_access::set(
     return *this;
 }
 auto model_edit_access::fill_page(
-    vec3i page, matter value
+    vec3i page, voxel value
 ) -> model_edit_access& {
     if (target_) {
         target_->fill_page_raw_(page.x, page.y, page.z, value);
@@ -215,7 +215,7 @@ auto model_edit_access::fill_page(
     return *this;
 }
 auto model_edit_access::fill(
-    matter value
+    voxel value
 ) -> void {
     if (target_)
         target_->fill(value);
@@ -265,11 +265,11 @@ auto model_edit_access::clone_pages_from(
     if (!source)
         return;
     const auto read = source.read();
-    fill(matter{});
+    fill(voxel{});
     for (int32 z = 0; z < read.depth(); ++z)
         for (int32 y = 0; y < read.height(); ++y)
             for (int32 x = 0; x < read.width(); ++x) {
-                set(x, y, z, read.get_matter(x, y, z));
+                set(x, y, z, read.get_voxel(x, y, z));
                 set_state(x, y, z, read.get_state(x, y, z));
             }
 }
@@ -424,7 +424,7 @@ auto erased(
 auto filled(
     const model_resource& source,
     const voxel_bounds& region,
-    matter value,
+    voxel value,
     fill_scope scope,
     model_registry& registry
 ) -> model_resource {

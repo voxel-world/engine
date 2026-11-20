@@ -34,11 +34,11 @@ auto class_named(
 }
 
 struct yard {
-    job_system jobs;
+    task_executor jobs;
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
 
@@ -220,7 +220,6 @@ struct field : yard {
 
     auto tick() -> void {
         world.step();
-        world.clear_changed();
     }
 
     auto run_for(
@@ -265,14 +264,14 @@ struct field : yard {
     [[nodiscard]] auto floor_at(
         float32 x, float32 z
     ) -> float32 {
-        const auto& grid  = *world.system<ecs::world_grid_system>().grid();
-        const int32 voxel = grid.world_units_per_voxel();
-        const auto top    = grid.get_surface_voxel_y(
-            static_cast<int32>(std::floor(x / static_cast<float32>(voxel))),
-            static_cast<int32>(std::floor(z / static_cast<float32>(voxel)))
+        const auto& grid       = *world.system<ecs::world_grid_system>().grid();
+        const int32 voxel_size = grid.world_units_per_voxel();
+        const auto top         = grid.get_surface_voxel_y(
+            static_cast<int32>(std::floor(x / static_cast<float32>(voxel_size))),
+            static_cast<int32>(std::floor(z / static_cast<float32>(voxel_size)))
         );
         REQUIRE(top.has_value());
-        return static_cast<float32>((*top + 1) * voxel);
+        return static_cast<float32>((*top + 1) * voxel_size);
     }
 
     [[nodiscard]] auto fixture(
@@ -485,7 +484,6 @@ auto settle_flat_ground(
     uint32 loaded         = 0;
     for (int32 frame = 0; frame < 20000 && steady < 200; ++frame) {
         w.update(0.0F);
-        w.clear_changed();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         const auto& stats = streaming.get_stats();
         const bool idle   = stats.pending_count == 0 && stats.ready_count == 0;
@@ -586,7 +584,6 @@ auto battle_at(
         for (const game::tick_drop& one : w.tick_events<game::tick_drop>(drops)) {
             heard.dropped.push_back(one.thing);
         }
-        w.clear_changed();
     }
     battle_end ended = trace.end();
     ended.heard      = std::move(heard);
@@ -837,10 +834,10 @@ auto dig_corridor(
     const int32 floor = *grid.get_surface_voxel_y(0, 0) + 1;
     const int32 from  = static_cast<int32>(corridor_from) / units;
     const int32 to    = static_cast<int32>(corridor_to) / units;
-    static_cast<void>(grid.fill_voxels({-2, floor, from}, {-2, floor + 5, to}, voxels::gray[8]));
-    static_cast<void>(grid.fill_voxels({2, floor, from}, {2, floor + 5, to}, voxels::gray[8]));
+    static_cast<void>(grid.fill_voxels({-2, floor, from}, {-2, floor + 5, to}, color_ids::gray[8]));
+    static_cast<void>(grid.fill_voxels({2, floor, from}, {2, floor + 5, to}, color_ids::gray[8]));
     static_cast<void>(
-        grid.fill_voxels({1, floor, from + 10}, {1, floor + 5, from + 12}, voxels::gray[8])
+        grid.fill_voxels({1, floor, from + 10}, {1, floor + 5, from + 12}, color_ids::gray[8])
     );
     w.step();
 }
@@ -1852,7 +1849,7 @@ TEST_CASE(
 ) {
     yard place;
     const auto effects = client::vfx_catalog::load(
-        std::string{VW_ASSET_DIR} + "/data/vfx.json", place.world.voxel_types()
+        std::string{VW_ASSET_DIR} + "/data/vfx.json", place.world.catalog()
     );
     REQUIRE(effects.has_value());
     CHECK(effects->find("loot_glow_uncommon").has_value());
@@ -2185,7 +2182,7 @@ TEST_CASE(
         static_cast<int32>(std::floor(place.place_of(standing).y / static_cast<float32>(units)));
     const int32 wall = 40 / units;
     static_cast<void>(
-        grid.fill_voxels({wall, floor, 0}, {wall + 1, floor + 6, 6}, voxels::gray[8])
+        grid.fill_voxels({wall, floor, 0}, {wall + 1, floor + 6, 6}, color_ids::gray[8])
     );
     place.tick();
 
@@ -2637,14 +2634,16 @@ TEST_CASE(
     place.run_for(2.0F);
     REQUIRE(place.place_of(thing).y == Catch::Approx(ground.y + 11.0F).margin(1.0F));
 
-    auto& grid        = *place.world.system<ecs::world_grid_system>().grid();
-    const int32 voxel = grid.world_units_per_voxel();
-    const auto cell   = [&](float32 units) {
-        return static_cast<int32>(std::floor(units / static_cast<float32>(voxel)));
+    auto& grid             = *place.world.system<ecs::world_grid_system>().grid();
+    const int32 voxel_size = grid.world_units_per_voxel();
+    const auto cell        = [&](float32 units) {
+        return static_cast<int32>(std::floor(units / static_cast<float32>(voxel_size)));
     };
     for (int32 x = cell(ground.x - 8.0F); x <= cell(ground.x + 8.0F); ++x) {
         for (int32 z = cell(ground.z - 6.0F); z <= cell(ground.z + 6.0F); ++z) {
-            grid.set_voxel({x * voxel, cell(ground.y - 1.0F) * voxel, z * voxel}, voxels::air);
+            grid.set_voxel(
+                {x * voxel_size, cell(ground.y - 1.0F) * voxel_size, z * voxel_size}, color_ids::air
+            );
         }
     }
     place.run_for(2.0F);
@@ -2664,7 +2663,7 @@ TEST_CASE(
     auto model = place.world.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
     for (int32 z = 0; z < 64; ++z) {
         for (int32 x = 0; x < 64; ++x) {
-            model->set_voxel(x, 0, z, voxels::gray[8]);
+            model->set_voxel(x, 0, z, color_ids::gray[8]);
         }
     }
     static_cast<void>(
@@ -2678,10 +2677,7 @@ TEST_CASE(
     place.world.edit<ecs::collider_component>(thing).set_body(
         {16.0F, 8.0F, 16.0F}, {0.0F, 4.0F, 0.0F}
     );
-    const auto tick = [&] {
-        place.world.step();
-        place.world.clear_changed();
-    };
+    const auto tick = [&] { place.world.step(); };
     for (int32 frame = 0; frame < 240; ++frame) {
         tick();
     }
@@ -2717,18 +2713,18 @@ TEST_CASE(
     REQUIRE(place.world.get<ecs::loose_body_state_component>(thing).asleep);
     const vec3f ground = place.place_of(thing);
 
-    auto& grid        = *place.world.system<ecs::world_grid_system>().grid();
-    const int32 voxel = grid.world_units_per_voxel();
-    const auto cell   = [&](float32 units) {
-        return static_cast<int32>(std::floor(units / static_cast<float32>(voxel)));
+    auto& grid             = *place.world.system<ecs::world_grid_system>().grid();
+    const int32 voxel_size = grid.world_units_per_voxel();
+    const auto cell        = [&](float32 units) {
+        return static_cast<int32>(std::floor(units / static_cast<float32>(voxel_size)));
     };
     grid.fill_voxels(
         {cell(ground.x - 12.0F), cell(ground.y - 1.0F) - 2, cell(ground.z - 12.0F)},
         {cell(ground.x + 12.0F), cell(ground.y - 1.0F), cell(ground.z + 12.0F)},
-        voxels::air
+        color_ids::air
     );
     place.run_for(1.0F);
-    CHECK(place.place_of(thing).y < ground.y - static_cast<float32>(voxel));
+    CHECK(place.place_of(thing).y < ground.y - static_cast<float32>(voxel_size));
 }
 
 TEST_CASE(
@@ -2747,15 +2743,15 @@ TEST_CASE(
     place.run_for(1.0F);
     REQUIRE(pool.position(slot).y == Catch::Approx(ground.y + 11.5F).margin(0.2F));
 
-    auto& grid        = *place.world.system<ecs::world_grid_system>().grid();
-    const int32 voxel = grid.world_units_per_voxel();
-    const auto cell   = [&](float32 units) {
-        return static_cast<int32>(std::floor(units / static_cast<float32>(voxel)));
+    auto& grid             = *place.world.system<ecs::world_grid_system>().grid();
+    const int32 voxel_size = grid.world_units_per_voxel();
+    const auto cell        = [&](float32 units) {
+        return static_cast<int32>(std::floor(units / static_cast<float32>(voxel_size)));
     };
     grid.fill_voxels(
         {cell(ground.x - 8.0F), cell(ground.y - 1.0F), cell(ground.z - 6.0F)},
         {cell(ground.x + 8.0F), cell(ground.y - 1.0F), cell(ground.z + 6.0F)},
-        voxels::air
+        color_ids::air
     );
     place.run_for(1.0F);
     CHECK_FALSE(place.world.registry().alive(chest));
@@ -2818,7 +2814,7 @@ struct butts : field {
     butts() {
         world.system<game::projectile_system>().tuning().gravity_scale = 0.0F;
         shaft = world.resource<vw::content::model_registry>().create_unnamed(1, 1, 8);
-        shaft->fill(voxels::brown[5]);
+        shaft->fill(color_ids::brown[5]);
         shaft->set_pivot({0.5F, 0.5F, 4.0F});
         height = floor_at(0.0F, 0.0F) + 24.0F;
     }
@@ -2833,7 +2829,7 @@ struct butts : field {
     }
 
     auto wall(
-        float32 face_z, matter stuff = voxels::gray[9]
+        float32 face_z, voxel stuff = color_ids::gray[9]
     ) -> void {
         auto& grid = *world.system<ecs::world_grid_system>().grid();
         static_cast<void>(grid.fill_voxels(
@@ -2848,7 +2844,7 @@ struct butts : field {
     ) -> ecs::entity {
         auto model =
             world.resource<vw::content::model_registry>().create_unnamed(size.x, size.y, size.z);
-        model->fill(voxels::gray[9]);
+        model->fill(color_ids::gray[9]);
         model->set_pivot({
             static_cast<float32>(size.x) * 0.5F,
             static_cast<float32>(size.y) * 0.5F,
@@ -2965,7 +2961,7 @@ TEST_CASE(
     place.run_for(0.1F);
     REQUIRE(place.world.registry().alive(arrow));
 
-    place.wall(152.0F, voxels::air);
+    place.wall(152.0F, color_ids::air);
     place.run_for(0.1F);
     CHECK_FALSE(place.world.registry().alive(arrow));
     ecs::entity fallen;

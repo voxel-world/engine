@@ -29,14 +29,28 @@ constexpr std::chrono::milliseconds hidden_window_tick{16};
 }  // namespace
 
 engine::engine(
-    int32 width,
-    int32 height,
-    std::string_view title,
-    bench_config bench,
-    uint32 msaa_samples,
-    runtime::config runtime
+    ecs::world& world, task_executor& executor, engine_config settings
 )
-    : runtime_(runtime), bench_(std::move(bench)) {
+    : executor_{&executor}, world_{&world} {
+    initialize_(std::move(settings));
+}
+
+engine::engine(
+    ecs::world& world, engine_config settings
+)
+    : engine{world, std::make_unique<task_executor>(), std::move(settings)} {}
+
+engine::engine(
+    ecs::world& world, std::unique_ptr<task_executor> executor, engine_config settings
+)
+    : owned_executor_{std::move(executor)}, executor_{owned_executor_.get()}, world_{&world} {
+    initialize_(std::move(settings));
+}
+
+auto engine::initialize_(
+    engine_config settings
+) -> void {
+    bench_ = std::move(settings.bench);
     log::info("{}", build_info::to_string());
     if (bench_.enabled()) {
         recorder_ = std::make_unique<frame_recorder>(bench_.measure_frames);
@@ -48,22 +62,17 @@ engine::engine(
         }
     }
 
-    window_         = std::make_unique<window>(width, height, title);
+    window_         = std::make_unique<window>(settings.width, settings.height, settings.title);
     vulkan_context_ = std::make_unique<vulkan_context>(*window_);
     renderer_       = std::make_unique<renderer_type>(
-        *vulkan_context_,
-        *window_,
-        runtime_.get_voxel_registry(),
-        runtime_.get_jobs(),
-        msaa_samples,
-        bench_.present
+        *vulkan_context_, *window_, get_catalog(), *executor_, settings.msaa_samples, bench_.present
     );
-    camera_ =
-        std::make_unique<camera>(45.0f, static_cast<float>(width) / static_cast<float>(height));
+    camera_ = std::make_unique<camera>(
+        45.0f, static_cast<float32>(settings.width) / static_cast<float32>(settings.height)
+    );
     debug_tool_ = std::make_unique<debug_window_type>(*this);
 
     install_presentation(get_world());
-    app_ = std::make_unique<app_type>(*this);
 
     window_resize_sub_ =
         window_->sub<window_resize_event>([this](const window_resize_event& event) -> bool {
@@ -101,7 +110,9 @@ engine::~engine() {
 
 auto engine::shutdown() -> void {
     running_ = false;
-    runtime_.request_stop();
+    if (std::exchange(shut_down_, true)) {
+        return;
+    }
     renderer_->get_mesh_pool().stop_gen_threads();
     renderer_->wait_idle();
 }
@@ -123,60 +134,62 @@ auto engine::get_camera() const -> camera& {
 }
 
 auto engine::get_world() const -> world_type& {
-    return runtime_.get_world();
+    return *world_;
 }
 
-auto engine::get_voxel_registry() const -> const voxel_registry& {
-    return runtime_.get_voxel_registry();
+auto engine::get_catalog() const -> const voxel_catalog& {
+    return world_->catalog();
 }
 
 auto engine::get_debug_tool() const -> debug_window_type& {
     return *debug_tool_;
 }
 
-auto engine::main_loop() -> void {
-    window_->show();
+auto engine::begin_frame() -> std::optional<float32> {
+    if (!running_ || window_->should_close()) {
+        return std::nullopt;
+    }
+    if (!started_) {
+        window_->show();
+        last_frame_time_ = std::chrono::high_resolution_clock::now();
+        started_         = true;
+    }
+    pace_frame_();
+    frame_start_time_ = std::chrono::high_resolution_clock::now();
+    if (frame_index_ > 0) {
+        stats_.between_frames_ms =
+            std::chrono::duration<float32, std::milli>(frame_start_time_ - frame_end_time_).count();
+    }
+    const auto current_time = std::chrono::high_resolution_clock::now();
+    auto delta_time = std::chrono::duration<float32>(current_time - last_frame_time_).count();
+    delta_time      = std::min(delta_time, 0.1F);
+    if (bench_.fixed_delta_seconds > 0.0F) {
+        delta_time = bench_.fixed_delta_seconds;
+    }
+    last_frame_time_                       = current_time;
+    stats_.poll_events_ms                  = measure_ms([&] { window_->poll_events(); });
+    constexpr float32 loading_ms_per_frame = 0.2F;
+    get_world().resource<frame_budget>().start(loading_ms_per_frame);
+    return delta_time;
+}
 
-    running_         = true;
-    last_frame_time_ = std::chrono::high_resolution_clock::now();
-
-    while (running_ && !runtime_.stop_requested() && !window_->should_close()) {
-        pace_frame_();
-
-        frame_start_time_ = std::chrono::high_resolution_clock::now();
-        if (frame_index_ > 0) {
-            stats_.between_frames_ms =
-                std::chrono::duration<float32, std::milli>(frame_start_time_ - frame_end_time_)
-                    .count();
-        }
-
-        auto current_time = std::chrono::high_resolution_clock::now();
-        auto delta_time   = std::chrono::duration<float>(current_time - last_frame_time_).count();
-        delta_time        = std::min(delta_time, 0.1f);
-
-        if (bench_.fixed_delta_seconds > 0.0f) {
-            delta_time = bench_.fixed_delta_seconds;
-        }
-
-        stats_.poll_events_ms = measure_ms([&] { window_->poll_events(); });
-
-        const bool presented = render(delta_time);
-
-        update_stats();
-        last_frame_time_ = current_time;
-        ++frame_index_;
-        note_hitch_();
-
-        if (bench_.enabled() && presented) {
-            bench_tick_();
-        }
-        if (trace_.is_open() && presented) {
-            trace_tick_();
-        }
-
-        if (!presented && !renderer_->has_drawable_surface()) {
-            std::this_thread::sleep_for(hidden_window_tick);
-        }
+auto engine::render_frame(
+    app& application, float32 delta_time, frame_update_stats updates
+) -> void {
+    stats_.world_update_ms = updates.world_ms;
+    stats_.app_update_ms   = updates.app_ms;
+    const bool presented   = render_(application, delta_time);
+    update_stats();
+    ++frame_index_;
+    note_hitch_();
+    if (bench_.enabled() && presented) {
+        bench_tick_(application);
+    }
+    if (trace_.is_open() && presented) {
+        trace_tick_();
+    }
+    if (!presented && !renderer_->has_drawable_surface()) {
+        std::this_thread::sleep_for(hidden_window_tick);
     }
 }
 
@@ -269,8 +282,10 @@ auto engine::note_hitch_() const -> void {
     );
 }
 
-auto engine::bench_tick_() -> void {
-    if (!app_->is_bench_ready()) {
+auto engine::bench_tick_(
+    const app& application
+) -> void {
+    if (!application.is_bench_ready()) {
         bench_start_frame_ = frame_index_;
         return;
     }
@@ -292,7 +307,7 @@ auto engine::bench_tick_() -> void {
     recorder_->record(sample_frame_(), get_world().get_system_timings());
 
     if (recorder_->sample_count() >= bench_.measure_frames) {
-        write_bench_report_();
+        write_bench_report_(application);
         shutdown();
     }
 }
@@ -341,11 +356,11 @@ auto engine::trace_tick_() -> void {
     trace_extras_.push_back(
         {"jobs_terrain",
          static_cast<float32>(
-             get_world().system<ecs::world_grid_system>().get_loader_job_stats().queued
+             get_world().system<ecs::world_grid_system>().get_loader_task_stats().queued
          )}
     );
     trace_extras_.push_back(
-        {"jobs_mesh", static_cast<float32>(renderer_->get_mesh_pool().get_job_stats().queued)}
+        {"jobs_mesh", static_cast<float32>(renderer_->get_mesh_pool().get_task_stats().queued)}
     );
     for (const auto& timing : get_world().get_system_timings()) {
         trace_extras_.push_back({timing.name, timing.ms});
@@ -363,7 +378,9 @@ auto engine::trace_tick_() -> void {
     }
 }
 
-auto engine::write_bench_report_() const -> void {
+auto engine::write_bench_report_(
+    const app& application
+) const -> void {
     const auto props = vulkan_context_->get_physical_device().getProperties();
 
     std::string report_text = std::format(
@@ -585,25 +602,29 @@ auto engine::write_bench_report_() const -> void {
     );
 
     report extra;
-    if (app_) {
-        app_->collect_report(extra);
-    }
+    application.collect_report(extra);
     report_text += extra.to_text();
 
     log::info(lc_bench_, "benchmark report\n{}", report_text);
 
     if (!bench_.report_path.empty()) {
         if (const auto saved = fs::write_text(bench_.report_path, report_text); !saved) {
-            log::error(lc_bench_, "cannot write bench report: {}", fs::describe(saved.error()));
+            log::error(lc_bench_, "cannot write bench report: {}", saved.error().describe());
         }
     }
 
     if (!bench_.series_path.empty()) {
-        std::ofstream series{bench_.series_path};
+        auto series = fs::file_writer::open(bench_.series_path);
         if (!series) {
-            log::error(lc_bench_, "cannot write bench series to {}", bench_.series_path);
+            log::error(lc_bench_, "cannot open bench series: {}", series.error().describe());
         } else {
-            recorder_->write_series(series);
+            const auto written = recorder_->write_series(*series);
+            const auto closed  = series->close();
+            if (!written) {
+                log::error(lc_bench_, "cannot write bench series: {}", written.error().describe());
+            } else if (!closed) {
+                log::error(lc_bench_, "cannot close bench series: {}", closed.error().describe());
+            }
         }
     }
 
@@ -635,39 +656,29 @@ auto engine::write_bench_report_() const -> void {
         .value("max_us", static_cast<float64>(meshing.max_us), 0)
         .value("queue_peak", static_cast<uint64>(meshing.queue_peak));
 
-    if (app_) {
-        app_->collect_report(structured);
-    }
+    application.collect_report(structured);
 
     if (const auto saved = fs::write_text(bench_.json_path, structured.to_json()); !saved) {
-        log::error(lc_bench_, "cannot write bench json: {}", fs::describe(saved.error()));
+        log::error(lc_bench_, "cannot write bench json: {}", saved.error().describe());
     }
 }
 
-auto engine::render(
-    float delta_time
+auto engine::render_(
+    app& application, float32 delta_time
 ) -> bool {
-    constexpr float32 loading_ms_per_frame = 0.2F;
-    get_world().resource<frame_budget>().start(loading_ms_per_frame);
-
-    stats_.world_update_ms = measure_ms([&] { runtime_.update(delta_time); });
-
-    stats_.app_update_ms = measure_ms([&] { app_->update(delta_time); });
-    bool opened          = false;
-    runtime_.consume_changes([&](world_type& world) {
-        stats_.track_ms        = measure_ms([&] { renderer_->track(world); });
-        stats_.world_render_ms = measure_ms([&] {
-            stats_.begin_frame_ms = measure_ms([&] { opened = renderer_->begin_frame(); });
-            if (!opened) {
-                return;
-            }
-            stats_.app_render_ms = measure_ms([&] { app_->render(delta_time); });
-            stats_.debug_tool_ms = measure_ms([&] { debug_tool_->render(delta_time); });
-            stats_.renderer_ms   = measure_ms([&] { renderer_->render(world, *camera_); });
-            stats_.end_frame_ms  = measure_ms([&] { renderer_->end_frame(); });
-        });
+    auto& world            = get_world();
+    stats_.track_ms        = measure_ms([&] { renderer_->track(world); });
+    bool opened            = false;
+    stats_.world_render_ms = measure_ms([&] {
+        stats_.begin_frame_ms = measure_ms([&] { opened = renderer_->begin_frame(); });
+        if (!opened) {
+            return;
+        }
+        stats_.app_render_ms = measure_ms([&] { application.render(delta_time); });
+        stats_.debug_tool_ms = measure_ms([&] { debug_tool_->render(delta_time); });
+        stats_.renderer_ms   = measure_ms([&] { renderer_->render(world, *camera_); });
+        stats_.end_frame_ms  = measure_ms([&] { renderer_->end_frame(); });
     });
-
     return opened;
 }
 

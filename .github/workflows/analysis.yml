@@ -192,7 +192,7 @@ jobs:
           cov=llvm-cov-${{ env.VW_LLVM_VERSION }}
           $profdata merge -sparse prof/*.profraw -o merged.profdata
 
-          test_targets="core_tests core_runtime_tests core_data_tests world_runtime_tests content_tests net_tests physics_tests ecs_tests world_tests game_tests"
+          test_targets="core_tests core_task_tests core_data_tests content_tests net_tests physics_tests ecs_tests world_tests game_tests"
 
           first=""
           objects=""

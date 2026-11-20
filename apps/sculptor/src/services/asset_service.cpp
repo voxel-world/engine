@@ -61,19 +61,25 @@ constexpr std::string_view machine_extension = ".voxf";
     std::string_view extension,
     std::string_view needle,
     const fs::path& except
-) -> std::vector<std::string> {
+) -> std::expected<std::vector<std::string>, std::string> {
     std::vector<std::string> users;
 
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(folder, ec)) {
-        if (!entry.is_regular_file() || entry.path().extension() != extension ||
-            entry.path() == except) {
+    const auto entries = vw::fs::read_directory(folder);
+    if (!entries) {
+        return refuse(entries.error().describe());
+    }
+    for (const auto& entry : *entries) {
+        if (entry.type != fs::file_type::regular || entry.path.extension() != extension ||
+            entry.path == except) {
             continue;
         }
 
-        const auto text = vw::fs::read_text(entry.path());
-        if (text && text->contains(needle)) {
-            users.push_back(entry.path().filename().string());
+        const auto text = vw::fs::read_text(entry.path);
+        if (!text) {
+            return refuse(text.error().describe());
+        }
+        if (text->contains(needle)) {
+            users.push_back(entry.path.filename().string());
         }
     }
 
@@ -113,8 +119,11 @@ auto asset_service::remove_prefab_(
     const std::string filename = std::format("{}{}", stem, prefab_extension);
     const fs::path file        = app_state::prefab_dir() / filename;
 
-    std::error_code ec;
-    if (!fs::is_regular_file(file, ec)) {
+    const auto status = vw::fs::status(file);
+    if (!status) {
+        return refuse(status.error().describe());
+    }
+    if (status->type() != fs::file_type::regular) {
         return refuse(
             std::format(
                 "there is no prefab '{}'; assets_list names the prefabs there are", filename
@@ -128,37 +137,70 @@ auto asset_service::remove_prefab_(
     const std::string as_candidate = std::format("{}/{}", vw::content::dirs::prefabs, filename);
     const std::string its_volumes  = std::format("{}/{}/", vw::content::dirs::models, stem);
 
-    std::vector<std::string> users =
-        files_naming(app_state::prefab_dir(), prefab_extension, as_candidate, file);
-    for (std::string& user :
-         files_naming(app_state::prefab_dir(), prefab_extension, its_volumes, file)) {
-        if (!std::ranges::contains(users, user)) {
-            users.push_back(std::move(user));
+    auto users = files_naming(app_state::prefab_dir(), prefab_extension, as_candidate, file);
+    if (!users) {
+        return refuse(users.error());
+    }
+    auto volume_users = files_naming(app_state::prefab_dir(), prefab_extension, its_volumes, file);
+    if (!volume_users) {
+        return refuse(volume_users.error());
+    }
+    for (std::string& user : *volume_users) {
+        if (!std::ranges::contains(*users, user)) {
+            users->push_back(std::move(user));
         }
     }
-    if (!users.empty()) {
+    if (!users->empty()) {
         return refuse(
             std::format(
                 "the prefab '{}' or its volumes are used by: {}; change them first",
                 filename,
-                joined(users)
+                joined(*users)
             )
         );
     }
 
     std::vector<std::string> removed;
+    const fs::path volumes   = app_state::model_dir() / fs::path{stem};
+    const auto volume_status = vw::fs::status(volumes);
+    if (!volume_status) {
+        return refuse(volume_status.error().describe());
+    }
+    std::vector<vw::fs::directory_entry> volume_files;
+    if (volume_status->type() == fs::file_type::directory) {
+        auto entries = read_asset_tree(volumes);
+        if (!entries) {
+            return refuse(entries.error().describe());
+        }
+        volume_files = std::move(*entries);
+    }
 
-    if (!fs::remove(file, ec) || ec) {
+    const auto erased = vw::fs::remove(file);
+    if (!erased) {
+        return refuse(erased.error().describe());
+    }
+    if (!*erased) {
         return refuse(std::format("the file '{}' could not be removed", filename));
     }
     removed.push_back(as_candidate);
 
-    const fs::path volumes = app_state::model_dir() / fs::path{stem};
-    if (fs::is_directory(volumes, ec)) {
-        for (const auto& entry : fs::directory_iterator(volumes, ec)) {
-            removed.push_back(std::format("{}{}", its_volumes, entry.path().filename().string()));
+    for (const auto& entry : volume_files | std::views::reverse) {
+        const auto erased_volume = vw::fs::remove(entry.path);
+        if (!erased_volume) {
+            return refuse(erased_volume.error().describe());
         }
-        fs::remove_all(volumes, ec);
+        if (*erased_volume) {
+            removed.push_back(
+                std::format(
+                    "{}{}", its_volumes, entry.path.lexically_relative(volumes).generic_string()
+                )
+            );
+        }
+    }
+    if (volume_status->type() == fs::file_type::directory) {
+        if (const auto erased_directory = vw::fs::remove(volumes); !erased_directory) {
+            return refuse(erased_directory.error().describe());
+        }
     }
 
     std::ranges::sort(removed);
@@ -176,8 +218,11 @@ auto asset_service::remove_clip_(
     const std::string filename = std::format("{}{}", stem, clip_extension);
     const fs::path file        = app_state::clip_dir() / filename;
 
-    std::error_code ec;
-    if (!fs::is_regular_file(file, ec)) {
+    const auto status = vw::fs::status(file);
+    if (!status) {
+        return refuse(status.error().describe());
+    }
+    if (status->type() != fs::file_type::regular) {
         return refuse(
             std::format("there is no clip '{}'; assets_list names the clips there are", filename)
         );
@@ -189,17 +234,24 @@ auto asset_service::remove_clip_(
     const std::string as_state_clip = std::format("{}/{}", vw::content::dirs::animations, filename);
     const auto users =
         files_naming(app_state::fsm_dir(), machine_extension, as_state_clip, fs::path{});
-    if (!users.empty()) {
+    if (!users) {
+        return refuse(users.error());
+    }
+    if (!users->empty()) {
         return refuse(
             std::format(
                 "the clip '{}' is played by the state machines: {}; change them first",
                 stem,
-                joined(users)
+                joined(*users)
             )
         );
     }
 
-    if (!fs::remove(file, ec) || ec) {
+    const auto erased = vw::fs::remove(file);
+    if (!erased) {
+        return refuse(erased.error().describe());
+    }
+    if (!*erased) {
         return refuse(std::format("the file '{}' could not be removed", filename));
     }
     return std::vector<std::string>{as_state_clip};
@@ -216,8 +268,11 @@ auto asset_service::remove_machine_(
     const std::string filename = std::format("{}{}", stem, machine_extension);
     const fs::path file        = app_state::fsm_dir() / filename;
 
-    std::error_code ec;
-    if (!fs::is_regular_file(file, ec)) {
+    const auto status = vw::fs::status(file);
+    if (!status) {
+        return refuse(status.error().describe());
+    }
+    if (status->type() != fs::file_type::regular) {
         return refuse(
             std::format(
                 "there is no state machine '{}'; assets_list names the machines there are", filename
@@ -248,17 +303,24 @@ auto asset_service::remove_machine_(
 
     const auto users =
         files_naming(app_state::prefab_dir(), prefab_extension, as_layer, fs::path{});
-    if (!users.empty()) {
+    if (!users) {
+        return refuse(users.error());
+    }
+    if (!users->empty()) {
         return refuse(
             std::format(
                 "the state machine '{}' is run by the prefabs: {}; detach it there first",
                 stem,
-                joined(users)
+                joined(*users)
             )
         );
     }
 
-    if (!fs::remove(file, ec) || ec) {
+    const auto erased = vw::fs::remove(file);
+    if (!erased) {
+        return refuse(erased.error().describe());
+    }
+    if (!*erased) {
         return refuse(std::format("the file '{}' could not be removed", filename));
     }
     if (state_->fsm.is_open() && state_->fsm.source.str() == as_layer) {

@@ -78,7 +78,7 @@ public:
         vulkan_context& context,
         vk::DescriptorPool descriptor_pool,
         vk::DescriptorSetLayout occupancy_layout,
-        const voxel_registry& voxels
+        const voxel_catalog& voxels
     );
     ~light_cache();
 
@@ -156,7 +156,7 @@ private:
 
     struct held_source {
         uint8 level = 0;
-        voxel color{};
+        color_id color{};
     };
 
     struct source_cell {
@@ -178,7 +178,7 @@ private:
 
     auto note_sources_(const ecs::world_grid& grid, const ecs::occupancy_change& change) -> void;
     auto rescan_sources_(const ecs::world_grid& grid, vec3i chunk) -> void;
-    auto touch_sources_at_(vec3i voxel) -> void;
+    auto touch_sources_at_(vec3i position) -> void;
     auto seed_sources_(int32 cascade, vec3i brick) -> void;
     auto flush_sources_(frame_state& current) -> void;
     auto refresh_source_reach_() -> void;
@@ -191,7 +191,7 @@ private:
     shader compute_;
     shader scatter_;
     material_levels emission_;
-    std::array<int32, voxel_type_capacity> tint_of_voxel_{};
+    std::array<int32, color_capacity> tint_of_voxel_{};
 
     vk::Sampler sampler_                    = nullptr;
     vk::DescriptorSetLayout sampled_layout_ = nullptr;

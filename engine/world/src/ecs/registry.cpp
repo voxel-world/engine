@@ -40,6 +40,9 @@ auto registry::destroy(
     }
     destroy_components_(e);
     destroyed_set_.push_back(e);
+    if (!updating_changes_) {
+        pending_destroyed_.push_back(e);
+    }
     entity_pool_.destroy(e);
 }
 
@@ -122,6 +125,11 @@ auto registry::transition_(
         transfer.destination->prepare_insert(transfer.count, largest_index);
         if (restore) {
             changed_sets_[transfer.component].prepare_insert(transfer.count, largest_index);
+            if (!updating_changes_) {
+                pending_changed_sets_[transfer.component].prepare_insert(
+                    transfer.count, largest_index
+                );
+            }
             request_sets_[transfer.component].prepare_insert(transfer.count, largest_index);
         }
     }
@@ -140,6 +148,9 @@ auto registry::transition_(
             for (auto& set : changed_sets_) {
                 set.erase(e);
             }
+            for (auto& set : pending_changed_sets_) {
+                set.erase(e);
+            }
             for (auto& set : request_sets_) {
                 set.erase(e);
             }
@@ -149,7 +160,7 @@ auto registry::transition_(
         for (const auto& transfer : transfers) {
             for (const entity e : members) {
                 if (transfer.destination->has(e)) {
-                    changed_sets_[transfer.component].insert(e);
+                    record_changed_(transfer.component, e);
                     request_sets_[transfer.component].insert(e);
                 }
             }
@@ -240,7 +251,7 @@ auto registry::notify_changed(
     uint32 component_id, entity e
 ) -> void {
     ensure_id_slot_(component_id);
-    changed_sets_[component_id].insert(e);
+    record_changed_(component_id, e);
 
     const uint64 read   = changed_reads_[component_id].load(std::memory_order_relaxed);
     const uint32 reader = static_cast<uint32>(read & read_reader_mask);
@@ -259,6 +270,15 @@ auto registry::notify_changed(
         if (pool != nullptr && pool->has(e)) {
             request_sets_[dep].insert(e);
         }
+    }
+}
+
+auto registry::record_changed_(
+    uint32 component_id, entity e
+) -> void {
+    changed_sets_[component_id].insert(e);
+    if (!updating_changes_) {
+        pending_changed_sets_[component_id].insert(e);
     }
 }
 
@@ -353,7 +373,25 @@ auto registry::clear_changed() -> void {
     for (auto& set : changed_sets_) {
         set.clear();
     }
+    for (auto& set : pending_changed_sets_) {
+        set.clear();
+    }
     destroyed_set_.clear();
+    pending_destroyed_.clear();
+}
+
+auto registry::begin_update() -> void {
+    for (std::size_t index = 0; index < changed_sets_.size(); ++index) {
+        changed_sets_[index].clear();
+        changed_sets_[index].swap(pending_changed_sets_[index]);
+    }
+    destroyed_set_.clear();
+    destroyed_set_.swap(pending_destroyed_);
+    updating_changes_ = true;
+}
+
+auto registry::end_update() -> void {
+    updating_changes_ = false;
 }
 
 auto registry::ensure_id_slot_(
@@ -366,6 +404,7 @@ auto registry::ensure_id_slot_(
         change_deps_.resize(needed);
         request_sets_.resize(needed);
         changed_sets_.resize(needed);
+        pending_changed_sets_.resize(needed);
         while (changed_reads_.size() < needed) {
             changed_reads_.emplace_back(0);
         }

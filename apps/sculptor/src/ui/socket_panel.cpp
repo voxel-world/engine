@@ -261,15 +261,7 @@ auto socket_panel::render_preview_file_list_() -> void {
 
         vox_filenames_.clear();
 
-        namespace fs              = std::filesystem;
-        const fs::path prefab_dir = app_state::prefab_dir();
-        if (fs::exists(prefab_dir)) {
-            for (const auto& entry : fs::directory_iterator(prefab_dir)) {
-                if (entry.is_regular_file() && entry.path().extension() == ".vox") {
-                    vox_filenames_.emplace_back(entry.path().filename().string());
-                }
-            }
-        }
+        vox_filenames_ = list_prefabs();
     }
 
     constexpr ImGuiWindowFlags dialog_flags =  //

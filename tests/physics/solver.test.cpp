@@ -25,14 +25,17 @@ struct ground final : physics::voxel_field {
         return 16.0F;
     }
 
-    [[nodiscard]] auto read(const physics::cell_box& region, std::span<uint8> solid) const -> bool override {
+    [[nodiscard]] auto read(
+        const physics::cell_box& region, std::span<uint8> solid
+    ) const -> bool override {
         if (std::abs(region.low.x) > loaded_reach || std::abs(region.high.x) > loaded_reach) {
             return false;
         }
         for (int32 y = region.low.y; y <= region.high.y; ++y) {
             for (int32 z = region.low.z; z <= region.high.z; ++z) {
                 for (int32 x = region.low.x; x <= region.high.x; ++x) {
-                    solid[region.index_of({x, y, z})] = y < floor_top || solid_cells.contains({x, y, z}) ? 1 : 0;
+                    solid[region.index_of({x, y, z})] =
+                        y < floor_top || solid_cells.contains({x, y, z}) ? 1 : 0;
                 }
             }
         }
@@ -43,7 +46,9 @@ struct ground final : physics::voxel_field {
         return edits;
     }
 
-    [[nodiscard]] auto changed_since(uint64 revision, const physics::cell_box&) const -> bool override {
+    [[nodiscard]] auto changed_since(
+        uint64 revision, const physics::cell_box&
+    ) const -> bool override {
         return revision != edits;
     }
 };
@@ -53,30 +58,38 @@ struct bench {
     physics::space bodies;
     physics::solver steps;
 
-    auto drop(const vec3f& center, const vec3f& half, float32 mass = 1.0F) -> physics::body_id {
+    auto drop(
+        const vec3f& center, const vec3f& half, float32 mass = 1.0F
+    ) -> physics::body_id {
         return bodies.add({
             .box           = {.center = center, .half = half},
             .layer         = items,
             .motion        = physics::body_motion::loose,
-            .matter        = {.mass = mass},
+            .voxel         = {.mass = mass},
             .collides_with = items,
         });
     }
 
-    auto run_for(float32 seconds) -> void {
+    auto run_for(
+        float32 seconds
+    ) -> void {
         for (float32 elapsed = 0.0F; elapsed < seconds; elapsed += step_seconds) {
             steps.step(bodies, &field, step_seconds, pull);
         }
     }
 
-    [[nodiscard]] auto at(physics::body_id body) const -> vec3f {
+    [[nodiscard]] auto at(
+        physics::body_id body
+    ) const -> vec3f {
         return bodies.box_of(body).center;
     }
 };
 
 }  // namespace
 
-TEST_CASE("a dropped box lands on the floor, stays on it and falls asleep", "[physics][solver]") {
+TEST_CASE(
+    "a dropped box lands on the floor, stays on it and falls asleep", "[physics][solver]"
+) {
     bench b;
     const auto crate = b.drop({8.0F, 60.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
     b.run_for(2.0F);
@@ -86,10 +99,12 @@ TEST_CASE("a dropped box lands on the floor, stays on it and falls asleep", "[ph
     CHECK(b.at(crate).x == Approx(8.0F).margin(0.1F));
 }
 
-TEST_CASE("a fast fall lands without bouncing up", "[physics][solver]") {
+TEST_CASE(
+    "a fast fall lands without bouncing up", "[physics][solver]"
+) {
     bench b;
     const auto crate = b.drop({8.0F, 200.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
-    float32 rise = 0.0F;
+    float32 rise     = 0.0F;
     for (int32 tick = 0; tick < 120; ++tick) {
         b.steps.step(b.bodies, &b.field, step_seconds, pull);
         rise = std::max(rise, b.bodies.velocity_of(crate).y);
@@ -98,11 +113,15 @@ TEST_CASE("a fast fall lands without bouncing up", "[physics][solver]") {
     CHECK(b.at(crate).y == Approx(4.0F).margin(0.2F));
 }
 
-TEST_CASE("three boxes stacked stay stacked and sleep", "[physics][solver]") {
+TEST_CASE(
+    "three boxes stacked stay stacked and sleep", "[physics][solver]"
+) {
     bench b;
     std::vector<physics::body_id> stack;
     for (int32 level = 0; level < 3; ++level) {
-        stack.push_back(b.drop({8.0F, 4.05F + static_cast<float32>(level) * 8.1F, 8.0F}, {4.0F, 4.0F, 4.0F}));
+        stack.push_back(
+            b.drop({8.0F, 4.05F + static_cast<float32>(level) * 8.1F, 8.0F}, {4.0F, 4.0F, 4.0F})
+        );
     }
     b.run_for(3.0F);
     for (int32 level = 0; level < 3; ++level) {
@@ -114,7 +133,9 @@ TEST_CASE("three boxes stacked stay stacked and sleep", "[physics][solver]") {
     }
 }
 
-TEST_CASE("twenty boxes thrown at one spot settle into a heap and all fall asleep", "[physics][solver]") {
+TEST_CASE(
+    "twenty boxes thrown at one spot settle into a heap and all fall asleep", "[physics][solver]"
+) {
     bench b;
     std::mt19937 dice{5U};
     std::uniform_real_distribution<float32> jitter{-3.0F, 3.0F};
@@ -135,13 +156,16 @@ TEST_CASE("twenty boxes thrown at one spot settle into a heap and all fall aslee
     }
     for (std::size_t i = 0; i < heap.size(); ++i) {
         for (std::size_t j = i + 1; j < heap.size(); ++j) {
-            const auto parting = physics::box_parted(b.bodies.box_of(heap[i]), b.bodies.box_of(heap[j]));
+            const auto parting =
+                physics::box_parted(b.bodies.box_of(heap[i]), b.bodies.box_of(heap[j]));
             CHECK((!parting || parting->depth < 1.0F));
         }
     }
 }
 
-TEST_CASE("a box hanging past the edge of a ledge slides off it", "[physics][solver]") {
+TEST_CASE(
+    "a box hanging past the edge of a ledge slides off it", "[physics][solver]"
+) {
     bench b;
     b.field.floor_top   = -2;
     b.field.solid_cells = {{0, -2, 0}, {0, -1, 0}};
@@ -150,7 +174,9 @@ TEST_CASE("a box hanging past the edge of a ledge slides off it", "[physics][sol
     CHECK(b.at(crate).y < -20.0F);
 }
 
-TEST_CASE("a box sliding along the floor comes to a stop", "[physics][solver]") {
+TEST_CASE(
+    "a box sliding along the floor comes to a stop", "[physics][solver]"
+) {
     bench b;
     const auto crate = b.drop({8.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
     b.bodies.set_velocity(crate, {120.0F, 0.0F, 0.0F});
@@ -160,7 +186,10 @@ TEST_CASE("a box sliding along the floor comes to a stop", "[physics][solver]") 
     CHECK(b.at(crate).x < 80.0F);
 }
 
-TEST_CASE("a driven body walking into a box pushes it, and the box does not push back", "[physics][solver]") {
+TEST_CASE(
+    "a driven body walking into a box pushes it, and the box does not push back",
+    "[physics][solver]"
+) {
     bench b;
     const auto crate  = b.drop({40.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
     const auto walker = b.bodies.add({
@@ -183,7 +212,9 @@ TEST_CASE("a driven body walking into a box pushes it, and the box does not push
     CHECK(b.at(crate).x - 4.0F > b.at(walker).x + 6.0F - 1.5F);
 }
 
-TEST_CASE("a sleeping heap wakes when something falls on it hard", "[physics][solver]") {
+TEST_CASE(
+    "a sleeping heap wakes when something falls on it hard", "[physics][solver]"
+) {
     bench b;
     const auto low = b.drop({8.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
     b.run_for(1.0F);
@@ -199,7 +230,9 @@ TEST_CASE("a sleeping heap wakes when something falls on it hard", "[physics][so
     CHECK(b.at(falling).y > b.at(low).y + 7.0F);
 }
 
-TEST_CASE("a frozen body does not move, and one over unloaded ground waits", "[physics][solver]") {
+TEST_CASE(
+    "a frozen body does not move, and one over unloaded ground waits", "[physics][solver]"
+) {
     bench b;
     const auto frozen = b.drop({8.0F, 60.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
     b.bodies.set_frozen(frozen, true);
@@ -212,7 +245,10 @@ TEST_CASE("a frozen body does not move, and one over unloaded ground waits", "[p
     CHECK(b.steps.report().unloaded == 1);
 }
 
-TEST_CASE("a heavy box on a light one is held up, the light one is not crushed into the floor", "[physics][solver]") {
+TEST_CASE(
+    "a heavy box on a light one is held up, the light one is not crushed into the floor",
+    "[physics][solver]"
+) {
     bench b;
     const auto light = b.drop({8.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F}, 0.05F);
     const auto heavy = b.drop({8.0F, 12.05F, 8.0F}, {4.0F, 4.0F, 4.0F}, 10.0F);
@@ -221,20 +257,24 @@ TEST_CASE("a heavy box on a light one is held up, the light one is not crushed i
     CHECK(b.at(heavy).y == Approx(12.0F).margin(0.8F));
 }
 
-TEST_CASE("a box stood on its edge falls over onto a face and lies flat", "[physics][solver]") {
+TEST_CASE(
+    "a box stood on its edge falls over onto a face and lies flat", "[physics][solver]"
+) {
     bench b;
     const float32 tilt = math::radians(30.0F);
     const auto crate   = b.bodies.add({
-        .box =
+          .box =
             {
-                .center = {8.0F, 8.0F, 8.0F},
-                .axes   = {vec3f{std::cos(tilt), std::sin(tilt), 0.0F}, vec3f{-std::sin(tilt), std::cos(tilt), 0.0F},
-                           vec3f{0.0F, 0.0F, 1.0F}},
-                .half   = {4.0F, 6.0F, 4.0F},
+                  .center = {8.0F, 8.0F, 8.0F},
+                  .axes =
+                    {vec3f{std::cos(tilt), std::sin(tilt), 0.0F},
+                       vec3f{-std::sin(tilt), std::cos(tilt), 0.0F},
+                       vec3f{0.0F, 0.0F, 1.0F}},
+                  .half = {4.0F, 6.0F, 4.0F},
             },
-        .layer         = items,
-        .motion        = physics::body_motion::loose,
-        .collides_with = items,
+          .layer         = items,
+          .motion        = physics::body_motion::loose,
+          .collides_with = items,
     });
     b.run_for(4.0F);
     const auto& box = b.bodies.box_of(crate);
@@ -252,7 +292,9 @@ TEST_CASE("a box stood on its edge falls over onto a face and lies flat", "[phys
     CHECK(b.bodies.is_asleep(crate));
 }
 
-TEST_CASE("a spinning box on the floor stops turning", "[physics][solver]") {
+TEST_CASE(
+    "a spinning box on the floor stops turning", "[physics][solver]"
+) {
     bench b;
     const auto crate = b.drop({8.0F, 4.0F, 8.0F}, {6.0F, 4.0F, 3.0F});
     b.bodies.set_spin(crate, {0.0F, 8.0F, 0.0F});
@@ -261,7 +303,9 @@ TEST_CASE("a spinning box on the floor stops turning", "[physics][solver]") {
     CHECK(b.at(crate).y == Approx(4.0F).margin(0.2F));
 }
 
-TEST_CASE("a bar hanging mostly past a ledge tips over the edge and falls", "[physics][solver]") {
+TEST_CASE(
+    "a bar hanging mostly past a ledge tips over the edge and falls", "[physics][solver]"
+) {
     bench b;
     b.field.floor_top   = -4;
     b.field.solid_cells = {{0, -4, 0}, {0, -3, 0}, {0, -2, 0}, {0, -1, 0}};
@@ -275,7 +319,9 @@ TEST_CASE("a bar hanging mostly past a ledge tips over the edge and falls", "[ph
     CHECK(b.at(bar).y < -30.0F);
 }
 
-TEST_CASE("a box thrown spinning lands and comes to rest", "[physics][solver]") {
+TEST_CASE(
+    "a box thrown spinning lands and comes to rest", "[physics][solver]"
+) {
     bench b;
     const auto crate = b.drop({8.0F, 60.0F, 8.0F}, {5.0F, 3.0F, 4.0F});
     b.bodies.set_velocity(crate, {40.0F, 30.0F, -20.0F});
@@ -286,7 +332,9 @@ TEST_CASE("a box thrown spinning lands and comes to rest", "[physics][solver]") 
     CHECK(b.at(crate).y > 2.5F);
 }
 
-TEST_CASE("a box thrown very fast at a one-voxel wall stops at it", "[physics][solver]") {
+TEST_CASE(
+    "a box thrown very fast at a one-voxel wall stops at it", "[physics][solver]"
+) {
     for (const float32 speed : {500.0F, 2000.0F, 6000.0F}) {
         bench b;
         b.field.solid_cells = {{10, 0, 0}, {10, 1, 0}};
@@ -298,7 +346,9 @@ TEST_CASE("a box thrown very fast at a one-voxel wall stops at it", "[physics][s
     }
 }
 
-TEST_CASE("a box thrown fast at a resting box pushes it instead of passing through", "[physics][solver]") {
+TEST_CASE(
+    "a box thrown fast at a resting box pushes it instead of passing through", "[physics][solver]"
+) {
     bench b;
     const auto resting = b.drop({200.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
     b.run_for(1.0F);
@@ -310,7 +360,10 @@ TEST_CASE("a box thrown fast at a resting box pushes it instead of passing throu
     CHECK(b.at(resting).x > 200.5F);
 }
 
-TEST_CASE("a box lying awake takes its touches from the last step and stays on the floor", "[physics][solver]") {
+TEST_CASE(
+    "a box lying awake takes its touches from the last step and stays on the floor",
+    "[physics][solver]"
+) {
     bench b;
     const auto crate = b.drop({8.0F, 4.05F, 8.0F}, {4.0F, 4.0F, 4.0F});
     uint32 reused    = 0;
@@ -324,7 +377,9 @@ TEST_CASE("a box lying awake takes its touches from the last step and stays on t
     CHECK(b.at(crate).x == Approx(8.0F).margin(0.01F));
 }
 
-TEST_CASE("a floor taken away under a box lying awake lets it fall", "[physics][solver]") {
+TEST_CASE(
+    "a floor taken away under a box lying awake lets it fall", "[physics][solver]"
+) {
     bench b;
     const auto crate = b.drop({8.0F, 4.05F, 8.0F}, {4.0F, 4.0F, 4.0F});
     b.run_for(0.25F);
@@ -336,13 +391,15 @@ TEST_CASE("a floor taken away under a box lying awake lets it fall", "[physics][
     CHECK(b.at(crate).y < -5.0F);
 }
 
-TEST_CASE("a fixed body set down against a box lying awake pushes it aside", "[physics][solver]") {
+TEST_CASE(
+    "a fixed body set down against a box lying awake pushes it aside", "[physics][solver]"
+) {
     bench b;
     const auto crate = b.drop({8.0F, 4.05F, 8.0F}, {4.0F, 4.0F, 4.0F});
     const auto wall  = b.bodies.add({
-        .box           = {.center = {200.0F, 8.0F, 8.0F}, .half = {2.0F, 8.0F, 8.0F}},
-        .layer         = items,
-        .collides_with = items,
+         .box           = {.center = {200.0F, 8.0F, 8.0F}, .half = {2.0F, 8.0F, 8.0F}},
+         .layer         = items,
+         .collides_with = items,
     });
     b.run_for(0.25F);
     REQUIRE_FALSE(b.bodies.is_asleep(crate));
@@ -352,9 +409,12 @@ TEST_CASE("a fixed body set down against a box lying awake pushes it aside", "[p
     CHECK(b.at(crate).x < 7.2F);
 }
 
-TEST_CASE("a driven body crossing a box faster than half of it in one step drives it ahead", "[physics][solver]") {
+TEST_CASE(
+    "a driven body crossing a box faster than half of it in one step drives it ahead",
+    "[physics][solver]"
+) {
     bench b;
-    const auto crate = b.drop({40.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
+    const auto crate  = b.drop({40.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
     const auto rusher = b.bodies.add({
         .box    = {.center = {29.0F, 14.0F, 8.0F}, .half = {6.0F, 14.0F, 6.0F}},
         .layer  = items,
@@ -373,15 +433,17 @@ TEST_CASE("a driven body crossing a box faster than half of it in one step drive
     CHECK(b.bodies.velocity_of(crate).x > 100.0F);
 }
 
-TEST_CASE("a thing pressed against a wall by a body walking into it lies still", "[physics][solver]") {
+TEST_CASE(
+    "a thing pressed against a wall by a body walking into it lies still", "[physics][solver]"
+) {
     for (const float32 press : {1.0F, 3.0F}) {
         bench b;
         b.field.solid_cells = {{2, 0, 0}, {2, 1, 0}};
         const auto crate    = b.drop({28.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
         const auto walker   = b.bodies.add({
-            .box    = {.center = {18.0F + press, 14.0F, 8.0F}, .half = {6.0F, 14.0F, 6.0F}},
-            .layer  = items,
-            .motion = physics::body_motion::driven,
+              .box    = {.center = {18.0F + press, 14.0F, 8.0F}, .half = {6.0F, 14.0F, 6.0F}},
+              .layer  = items,
+              .motion = physics::body_motion::driven,
         });
         b.bodies.set_velocity(walker, {5.0F, 0.0F, 0.0F});
         float32 fastest = 0.0F;
@@ -399,15 +461,18 @@ TEST_CASE("a thing pressed against a wall by a body walking into it lies still",
     }
 }
 
-TEST_CASE("things leaning into a body that stands still fall asleep, and wake when it walks off", "[physics][solver]") {
+TEST_CASE(
+    "things leaning into a body that stands still fall asleep, and wake when it walks off",
+    "[physics][solver]"
+) {
     for (const auto motion : {physics::body_motion::driven, physics::body_motion::walker}) {
         bench b;
         const auto leaning = b.drop({10.5F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
         const auto beside  = b.drop({19.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
         const auto stands  = b.bodies.add({
-            .box    = {.center = {0.0F, 14.0F, 8.0F}, .half = {8.0F, 14.0F, 6.0F}},
-            .layer  = items,
-            .motion = motion,
+             .box    = {.center = {0.0F, 14.0F, 8.0F}, .half = {8.0F, 14.0F, 6.0F}},
+             .layer  = items,
+             .motion = motion,
         });
         b.run_for(2.0F);
         std::vector<physics::body_contact> touched;
@@ -424,7 +489,9 @@ TEST_CASE("things leaning into a body that stands still fall asleep, and wake wh
     }
 }
 
-TEST_CASE("things knocked about in a heap neither leap up nor spin wildly", "[physics][solver]") {
+TEST_CASE(
+    "things knocked about in a heap neither leap up nor spin wildly", "[physics][solver]"
+) {
     bench b;
     std::mt19937 dice{3U};
     std::uniform_real_distribution<float32> spread{-6.0F, 6.0F};
@@ -451,14 +518,17 @@ TEST_CASE("things knocked about in a heap neither leap up nor spin wildly", "[ph
     CHECK(b.steps.report().awake == 0);
 }
 
-TEST_CASE("a heap that has settled stops creeping and falls asleep", "[physics][solver]") {
+TEST_CASE(
+    "a heap that has settled stops creeping and falls asleep", "[physics][solver]"
+) {
     bench b;
     std::mt19937 dice{9U};
     std::uniform_real_distribution<float32> spread{-15.0F, 15.0F};
     std::vector<physics::body_id> heap;
     for (int32 index = 0; index < 80; ++index) {
         heap.push_back(b.drop(
-            {spread(dice), 10.0F + static_cast<float32>(index % 20) * 10.0F, spread(dice)}, {3.0F, 2.0F, 3.0F}
+            {spread(dice), 10.0F + static_cast<float32>(index % 20) * 10.0F, spread(dice)},
+            {3.0F, 2.0F, 3.0F}
         ));
     }
     b.run_for(15.0F);
@@ -475,11 +545,16 @@ TEST_CASE("a heap that has settled stops creeping and falls asleep", "[physics][
     CHECK(b.steps.report().awake == 0);
 }
 
-TEST_CASE("things in a row fall asleep away from one that keeps moving, and stay where they lay", "[physics][solver]") {
+TEST_CASE(
+    "things in a row fall asleep away from one that keeps moving, and stay where they lay",
+    "[physics][solver]"
+) {
     bench b;
     std::vector<physics::body_id> row;
     for (int32 index = 0; index < 6; ++index) {
-        row.push_back(b.drop({8.0F + static_cast<float32>(index) * 8.1F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F}));
+        row.push_back(
+            b.drop({8.0F + static_cast<float32>(index) * 8.1F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F})
+        );
     }
     b.run_for(1.0F);
     std::vector<vec3f> lay;
@@ -508,7 +583,10 @@ TEST_CASE("things in a row fall asleep away from one that keeps moving, and stay
     CHECK(woken <= 2);
 }
 
-TEST_CASE("a thing lying on a sleeping one falls when the one below is knocked out from under it", "[physics][solver]") {
+TEST_CASE(
+    "a thing lying on a sleeping one falls when the one below is knocked out from under it",
+    "[physics][solver]"
+) {
     bench b;
     const auto low = b.drop({8.0F, 4.0F, 8.0F}, {4.0F, 4.0F, 4.0F});
     const auto top = b.drop({8.0F, 12.05F, 8.0F}, {4.0F, 4.0F, 4.0F});
@@ -524,7 +602,9 @@ TEST_CASE("a thing lying on a sleeping one falls when the one below is knocked o
     CHECK(b.bodies.is_asleep(top));
 }
 
-TEST_CASE("a thing riding on a moving one stays awake and rides along", "[physics][solver]") {
+TEST_CASE(
+    "a thing riding on a moving one stays awake and rides along", "[physics][solver]"
+) {
     bench b;
     const auto low = b.drop({8.0F, 4.0F, 8.0F}, {8.0F, 4.0F, 8.0F}, 5.0F);
     const auto top = b.drop({8.0F, 12.05F, 8.0F}, {3.0F, 4.0F, 3.0F});
@@ -542,7 +622,9 @@ TEST_CASE("a thing riding on a moving one stays awake and rides along", "[physic
     CHECK(b.at(top).y == Approx(12.0F).margin(0.3F));
 }
 
-TEST_CASE("a turning driven bar sweeps a lying box along with its tip", "[physics][solver]") {
+TEST_CASE(
+    "a turning driven bar sweeps a lying box along with its tip", "[physics][solver]"
+) {
     bench b;
     const auto crate = b.drop({30.0F, 3.0F, 8.0F}, {3.0F, 3.0F, 3.0F});
     b.run_for(0.5F);
@@ -550,9 +632,11 @@ TEST_CASE("a turning driven bar sweeps a lying box along with its tip", "[physic
 
     const float32 length = 36.0F;
     const auto bar       = b.bodies.add({
-        .box    = {.center = {8.0F + length * 0.5F, 3.0F, 8.0F - 12.0F}, .half = {length * 0.5F, 1.0F, 1.0F}},
-        .layer  = items,
-        .motion = physics::body_motion::driven,
+              .box =
+            {.center = {8.0F + length * 0.5F, 3.0F, 8.0F - 12.0F},
+                   .half   = {length * 0.5F, 1.0F, 1.0F}},
+              .layer  = items,
+              .motion = physics::body_motion::driven,
     });
     const vec3f pivot{8.0F, 3.0F, -4.0F};
     const float32 turn_rate = 4.0F;
@@ -574,11 +658,16 @@ TEST_CASE("a turning driven bar sweeps a lying box along with its tip", "[physic
     CHECK(b.at(crate).z > 12.0F);
 }
 
-TEST_CASE("the spin between two poses turns the first into the second", "[physics][geometry]") {
+TEST_CASE(
+    "the spin between two poses turns the first into the second", "[physics][geometry]"
+) {
     const float32 angle = 0.3F;
-    const std::array<vec3f, 3> before{vec3f{1.0F, 0.0F, 0.0F}, vec3f{0.0F, 1.0F, 0.0F}, vec3f{0.0F, 0.0F, 1.0F}};
+    const std::array<vec3f, 3> before{
+        vec3f{1.0F, 0.0F, 0.0F}, vec3f{0.0F, 1.0F, 0.0F}, vec3f{0.0F, 0.0F, 1.0F}
+    };
     const std::array<vec3f, 3> after{
-        vec3f{std::cos(angle), std::sin(angle), 0.0F}, vec3f{-std::sin(angle), std::cos(angle), 0.0F},
+        vec3f{std::cos(angle), std::sin(angle), 0.0F},
+        vec3f{-std::sin(angle), std::cos(angle), 0.0F},
         vec3f{0.0F, 0.0F, 1.0F}
     };
     const vec3f spin = physics::spin_between(before, after, 0.5F);
@@ -588,24 +677,28 @@ TEST_CASE("the spin between two poses turns the first into the second", "[physic
     CHECK(math::length(turned[0] - after[0]) < 1.0e-4F);
 }
 
-TEST_CASE("solver cost on heaps", "[.physics_measure]") {
+TEST_CASE(
+    "solver cost on heaps", "[.physics_measure]"
+) {
     for (const int32 count : {20, 100, 300}) {
         bench b;
         std::mt19937 dice{9U};
         std::uniform_real_distribution<float32> spread{-40.0F, 40.0F};
         for (int32 index = 0; index < count; ++index) {
             static_cast<void>(b.drop(
-                {spread(dice), 10.0F + static_cast<float32>(index % 20) * 10.0F, spread(dice)}, {3.0F, 2.0F, 3.0F}
+                {spread(dice), 10.0F + static_cast<float32>(index % 20) * 10.0F, spread(dice)},
+                {3.0F, 2.0F, 3.0F}
             ));
         }
-        using clock = std::chrono::steady_clock;
+        using clock     = std::chrono::steady_clock;
         float64 busiest = 0.0;
         float64 moving  = 0.0;
         int32 steps     = 0;
         while (steps < 1800) {
             const auto start = clock::now();
             b.steps.step(b.bodies, &b.field, step_seconds, pull);
-            const float64 took = std::chrono::duration<float64, std::milli>(clock::now() - start).count();
+            const float64 took =
+                std::chrono::duration<float64, std::milli>(clock::now() - start).count();
             busiest = std::max(busiest, took);
             moving += took;
             ++steps;
@@ -614,8 +707,10 @@ TEST_CASE("solver cost on heaps", "[.physics_measure]") {
         for (int32 index = 0; index < 60; ++index) {
             b.steps.step(b.bodies, &b.field, step_seconds, pull);
         }
-        const float64 resting = std::chrono::duration<float64, std::milli>(clock::now() - start).count() / 60.0;
-        std::cout << count << " boxes: mean " << moving / steps << " ms, worst " << busiest << " ms, asleep "
-                  << b.steps.report().asleep << ", resting step " << resting << " ms\n";
+        const float64 resting =
+            std::chrono::duration<float64, std::milli>(clock::now() - start).count() / 60.0;
+        std::cout << count << " boxes: mean " << moving / steps << " ms, worst " << busiest
+                  << " ms, asleep " << b.steps.report().asleep << ", resting step " << resting
+                  << " ms\n";
     }
 }

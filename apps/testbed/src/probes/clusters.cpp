@@ -18,7 +18,9 @@ auto cluster_probe::collect(
     }
 }
 
-auto cluster_probe::account_(gfx::cull_list kind, const gfx::cluster_readback& frame) -> void {
+auto cluster_probe::account_(
+    gfx::cull_list kind, const gfx::cluster_readback& frame
+) -> void {
     const uint32 clusters = frame.grid.cluster_count();
 
     if (frame.cluster_counts.size() < clusters) {
@@ -59,8 +61,9 @@ auto cluster_probe::account_(gfx::cull_list kind, const gfx::cluster_readback& f
     verify_frame_(kind, frame);
 }
 
-auto cluster_probe::verify_frame_(gfx::cull_list kind, const gfx::cluster_readback& frame)
-    -> void {
+auto cluster_probe::verify_frame_(
+    gfx::cull_list kind, const gfx::cluster_readback& frame
+) -> void {
     const auto slot = static_cast<std::size_t>(kind);
 
     auto& reference = reference_[slot];
@@ -75,9 +78,8 @@ auto cluster_probe::verify_frame_(gfx::cull_list kind, const gfx::cluster_readba
         reference->add(static_cast<uint32>(i), frame.columns[i]);
     }
 
-    const auto check = gfx::check_clusters(
-        *reference, frame.cluster_counts, frame.overflow_count, frame.indices
-    );
+    const auto check =
+        gfx::check_clusters(*reference, frame.cluster_counts, frame.overflow_count, frame.indices);
 
     tally& counted = tally_[slot];
 
@@ -102,19 +104,25 @@ auto cluster_probe::verify_frame_(gfx::cull_list kind, const gfx::cluster_readba
         "verify-lights ({}): {} counts and {} lists disagree with the reference, "
         "overflow tally {}; first at cluster {}, {} on the GPU and {} expected",
         kind == gfx::cull_list::sources ? "sources" : "bodies",
-        check.count_mismatches, check.set_mismatches,
-        check.overflow_matches ? "matches" : "does not match", check.first_bad,
-        check.actual_count, check.reference_count
+        check.count_mismatches,
+        check.set_mismatches,
+        check.overflow_matches ? "matches" : "does not match",
+        check.first_bad,
+        check.actual_count,
+        check.reference_count
     );
 }
 
-auto cluster_probe::collect_report(gfx::report& out) const -> void {
+auto cluster_probe::collect_report(
+    gfx::report& out
+) const -> void {
     report_list_(out, gfx::cull_list::sources, "sources");
     report_list_(out, gfx::cull_list::blobs, "bodies");
 }
 
-auto cluster_probe::report_list_(gfx::report& out, gfx::cull_list kind, std::string_view what) const
-    -> void {
+auto cluster_probe::report_list_(
+    gfx::report& out, gfx::cull_list kind, std::string_view what
+) const -> void {
     const tally& counted = tally_[static_cast<std::size_t>(kind)];
 
     if (counted.frames == 0) {

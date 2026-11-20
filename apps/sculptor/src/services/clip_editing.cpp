@@ -57,10 +57,14 @@ constexpr std::string_view clip_extension = ".voxa";
 
     std::vector<std::string> stems;
 
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(app_state::clip_dir(), ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == clip_extension) {
-            stems.push_back(entry.path().stem().string());
+    const auto entries = vw::fs::read_directory(app_state::clip_dir());
+    if (!entries) {
+        log::warn("{}", entries.error().describe());
+        return {};
+    }
+    for (const auto& entry : *entries) {
+        if (entry.type == fs::file_type::regular && entry.path.extension() == clip_extension) {
+            stems.push_back(entry.path.stem().string());
         }
     }
     std::ranges::sort(stems);
@@ -162,9 +166,12 @@ auto clip_service::create(
         return refuse(std::format("the clip '{}' is already open", stem));
     }
 
-    std::error_code ec;
     const fs::path filepath = app_state::clip_dir() / std::format("{}{}", stem, clip_extension);
-    if (!overwrite && fs::exists(filepath, ec)) {
+    const auto exists       = vw::fs::exists(filepath);
+    if (!exists) {
+        return refuse(exists.error().describe());
+    }
+    if (!overwrite && *exists) {
         return refuse(
             std::format(
                 "a clip file '{}' already exists; open it with clip_open, or pass overwrite: true "

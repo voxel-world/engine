@@ -22,31 +22,31 @@ auto yield_to_frame_thread() -> void {
 
 }  // namespace
 
-job_group::job_group(
-    job_system& jobs, uint32 limit
+task_group::task_group(
+    task_executor& executor, uint32 limit
 )
-    : jobs_(&jobs), limit_(limit) {
-    jobs_->register_(*this);
+    : executor_(&executor), limit_(limit) {
+    executor_->register_(*this);
 }
 
-job_group::~job_group() {
+task_group::~task_group() {
     close();
-    jobs_->unregister_(*this);
+    executor_->unregister_(*this);
 }
 
-auto job_group::wait() -> void {
-    jobs_->wait_(*this);
+auto task_group::wait() -> void {
+    executor_->wait_(*this);
 }
 
-auto job_group::close() -> void {
-    jobs_->close_(*this);
+auto task_group::close() -> void {
+    executor_->close_(*this);
 }
 
-auto job_group::get_stats() const -> job_group_stats {
-    return jobs_->get_stats_(*this);
+auto task_group::get_stats() const -> task_group_stats {
+    return executor_->get_stats_(*this);
 }
 
-auto job_system::default_worker_count_() -> uint32 {
+auto task_executor::default_worker_count_() -> uint32 {
     const auto hardware = std::thread::hardware_concurrency();
     if (hardware <= 1) {
         return 1;
@@ -54,7 +54,7 @@ auto job_system::default_worker_count_() -> uint32 {
     return std::min(hardware - 1, worker_ceiling_);
 }
 
-job_system::job_system(
+task_executor::task_executor(
     int32 workers
 ) {
     const uint32 count = workers <= 0 ?
@@ -64,7 +64,7 @@ job_system::job_system(
     workers_.reserve(count);
     try {
         for (uint32 index = 0; index < count; ++index) {
-            workers_.emplace_back(&job_system::worker_, this, index);
+            workers_.emplace_back(&task_executor::worker_, this, index);
         }
     } catch (...) {
         stop_();
@@ -72,20 +72,20 @@ job_system::job_system(
     }
 }
 
-job_system::~job_system() {
+task_executor::~task_executor() {
     stop_();
 }
 
-auto job_system::register_(
-    job_group& group
+auto task_executor::register_(
+    task_group& group
 ) -> void {
     const std::scoped_lock guard(mutex_);
     group.closed_ = !accepting_;
     groups_.push_back(&group);
 }
 
-auto job_system::unregister_(
-    job_group& group
+auto task_executor::unregister_(
+    task_group& group
 ) -> void {
     const std::scoped_lock guard(mutex_);
     const auto found = std::ranges::find(groups_, &group);
@@ -99,22 +99,22 @@ auto job_system::unregister_(
     }
 }
 
-auto job_system::submit(
-    job_group& group, job work
-) -> std::expected<void, job_error> {
+auto task_executor::submit(
+    task_group& group, task work
+) -> std::expected<void, task_error> {
     if (!work) {
-        return std::unexpected(job_error::empty_job);
+        return std::unexpected(task_error::empty_task);
     }
-    if (group.jobs_ != this) {
-        return std::unexpected(job_error::foreign_group);
+    if (group.executor_ != this) {
+        return std::unexpected(task_error::foreign_group);
     }
     {
         const std::scoped_lock guard(mutex_);
         if (!accepting_) {
-            return std::unexpected(job_error::stopped);
+            return std::unexpected(task_error::stopped);
         }
         if (group.closed_) {
-            return std::unexpected(job_error::closed_group);
+            return std::unexpected(task_error::closed_group);
         }
 
         group.queue_.push_back(std::move(work));
@@ -127,15 +127,15 @@ auto job_system::submit(
     return {};
 }
 
-auto job_system::take_(
-    job& taken, job_group*& group
+auto task_executor::take_(
+    task& taken, task_group*& group
 ) -> bool {
     std::unique_lock guard(mutex_);
 
     while (true) {
         for (std::size_t step = 0; step < groups_.size(); ++step) {
             const std::size_t candidate = (next_group_ + step) % groups_.size();
-            job_group& source           = *groups_[candidate];
+            task_group& source          = *groups_[candidate];
             if (source.queue_.empty()) {
                 continue;
             }
@@ -162,14 +162,14 @@ auto job_system::take_(
     }
 }
 
-auto job_system::worker_(
+auto task_executor::worker_(
     uint32 index
 ) -> void {
     yield_to_frame_thread();
 
     while (true) {
-        job work;
-        job_group* group = nullptr;
+        task work;
+        task_group* group = nullptr;
         if (!take_(work, group)) {
             return;
         }
@@ -187,22 +187,22 @@ auto job_system::worker_(
     }
 }
 
-auto job_system::wait_(
-    const job_group& group
+auto task_executor::wait_(
+    const task_group& group
 ) -> void {
     std::unique_lock guard(mutex_);
     idle_.wait(guard, [&group] { return group.queue_.empty() && group.running_ == 0; });
 }
 
-auto job_system::close_(
-    job_group& group
+auto task_executor::close_(
+    task_group& group
 ) -> void {
     std::unique_lock guard(mutex_);
     group.closed_ = true;
     idle_.wait(guard, [&group] { return group.queue_.empty() && group.running_ == 0; });
 }
 
-auto job_system::stop_() -> void {
+auto task_executor::stop_() -> void {
     {
         const std::scoped_lock guard(mutex_);
         accepting_ = false;
@@ -216,9 +216,9 @@ auto job_system::stop_() -> void {
     }
 }
 
-auto job_system::get_stats_(
-    const job_group& group
-) const -> job_group_stats {
+auto task_executor::get_stats_(
+    const task_group& group
+) const -> task_group_stats {
     const std::scoped_lock guard(mutex_);
     return {
         .queued  = static_cast<uint32>(group.queue_.size()),
@@ -227,7 +227,7 @@ auto job_system::get_stats_(
     };
 }
 
-auto job_system::get_stats() const -> job_system_stats {
+auto task_executor::get_stats() const -> task_executor_stats {
     const std::scoped_lock guard(mutex_);
     return {
         .workers = static_cast<uint32>(workers_.size()),

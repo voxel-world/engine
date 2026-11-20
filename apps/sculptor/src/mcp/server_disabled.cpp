@@ -12,7 +12,9 @@ auto server::compiled_in() -> bool {
     return false;
 }
 
-server::server(uint16, const editor_bindings&) {}
+server::server(
+    uint16, const editor_bindings&
+) {}
 
 server::~server() = default;
 

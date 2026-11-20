@@ -10,7 +10,9 @@ namespace {
 
 constexpr log::log_category lc_{"cameras"};
 
-auto eye(const testbed_app& stand, const camera_hint& hint) -> vec3f {
+auto eye(
+    const testbed_app& stand, const camera_hint& hint
+) -> vec3f {
     return hint.target ?
         hint.offset :
         vec3f{hint.offset.x, stand.altitude() + hint.offset.y, hint.offset.z};
@@ -19,12 +21,16 @@ auto eye(const testbed_app& stand, const camera_hint& hint) -> vec3f {
 constexpr float32 rise_height           = 3000.0f;
 constexpr float32 rise_units_per_second = 1500.0f;
 
-auto back_and_forth(float32 travelled, float32 span) -> float32 {
+auto back_and_forth(
+    float32 travelled, float32 span
+) -> float32 {
     const float32 along = std::fmod(travelled, 2.0f * span);
     return along < span ? along : (2.0f * span) - along;
 }
 
-auto risen_eye(const testbed_app& stand, const camera_hint& hint, float32 seconds) -> vec3f {
+auto risen_eye(
+    const testbed_app& stand, const camera_hint& hint, float32 seconds
+) -> vec3f {
     const auto from = eye(stand, hint);
     return {from.x, from.y + back_and_forth(seconds * rise_units_per_second, rise_height), from.z};
 }
@@ -35,7 +41,9 @@ struct camera_entry {
 };
 
 template <typename Rig>
-constexpr auto entry_for(std::string_view name) -> camera_entry {
+constexpr auto entry_for(
+    std::string_view name
+) -> camera_entry {
     return {name, [](testbed_app& stand) -> std::unique_ptr<camera_rig> {
                 return std::make_unique<Rig>(stand);
             }};
@@ -85,7 +93,9 @@ auto spin_rig::drive(
 ) -> void {
     auto& camera = stand().camera();
     camera.set_position(eye(stand(), hint));
-    camera.set_rotation(hint.pitch, hint.yaw + static_cast<float32>(frame_) * hint.degrees_per_frame);
+    camera.set_rotation(
+        hint.pitch, hint.yaw + static_cast<float32>(frame_) * hint.degrees_per_frame
+    );
     if (stand().is_bench_ready()) {
         ++frame_;
     }
@@ -123,12 +133,12 @@ auto fly_rig::drive(
     const auto from = eye(stand(), hint);
     const float32 x = from.x + travelled_;
 
-    const auto cleared   = [](float32 ground) -> float32 { return ground + clearance; };
-    const float32 wanted = ground_ahead_(x, from.z)
-                               .transform(cleared)
-                               .value_or(height_.value_or(from.y + clearance));
-    height_ = height_ ? *height_ + ((wanted - *height_) * std::min(1.0f, real * climbs_per_second))
-                      : wanted;
+    const auto cleared = [](float32 ground) -> float32 { return ground + clearance; };
+    const float32 wanted =
+        ground_ahead_(x, from.z).transform(cleared).value_or(height_.value_or(from.y + clearance));
+    height_ = height_ ?
+        *height_ + ((wanted - *height_) * std::min(1.0f, real * climbs_per_second)) :
+        wanted;
 
     auto& camera = stand().camera();
     camera.set_position({x, *height_, from.z});
@@ -138,9 +148,9 @@ auto fly_rig::drive(
 auto fly_rig::ground_ahead_(
     float32 x, float32 z
 ) const -> std::optional<float32> {
-    const auto scale    = static_cast<float32>(stand().world_units_per_voxel());
-    const auto voxel_x  = static_cast<int32>(std::floor(x / scale));
-    const auto voxel_z  = static_cast<int32>(std::floor(z / scale));
+    const auto scale   = static_cast<float32>(stand().world_units_per_voxel());
+    const auto voxel_x = static_cast<int32>(std::floor(x / scale));
+    const auto voxel_z = static_cast<int32>(std::floor(z / scale));
 
     std::optional<int32> highest;
     for (int32 ahead = 0; ahead <= columns_ahead; ++ahead) {
@@ -167,7 +177,7 @@ auto cave_rig::find_pocket_() const -> std::optional<vec3f> {
         if (!grid.has_chunk(grid.world_to_chunk_coord(world))) {
             return cell::unknown;
         }
-        return grid.get_voxel(world).is_empty() ? cell::air : cell::solid;
+        return grid.get_color(world).is_empty() ? cell::air : cell::solid;
     };
 
     const auto air_around = [&cell_at](vec3i at) -> bool {
@@ -184,7 +194,12 @@ auto cave_rig::find_pocket_() const -> std::optional<vec3f> {
     };
 
     static constexpr std::array<vec3i, 6> ways{{
-        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1},
+        {1, 0, 0},
+        {-1, 0, 0},
+        {0, 1, 0},
+        {0, -1, 0},
+        {0, 0, 1},
+        {0, 0, -1},
     }};
 
     const auto walled_in = [&cell_at](vec3i at) -> bool {
@@ -242,7 +257,9 @@ auto cave_rig::drive(
     if (!pocket_ && stand().is_bench_ready()) {
         pocket_ = find_pocket_();
         if (pocket_) {
-            log::info(lc_, "cave: standing in a pocket at {}, {}, {}", pocket_->x, pocket_->y, pocket_->z);
+            log::info(
+                lc_, "cave: standing in a pocket at {}, {}, {}", pocket_->x, pocket_->y, pocket_->z
+            );
         } else if (!warned_) {
             log::warn(lc_, "cave: no walled pocket in reach, the camera stays above ground");
             warned_ = true;

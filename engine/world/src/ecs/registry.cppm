@@ -26,6 +26,13 @@ public:
         slots_[e.index] = static_cast<uint32>(entities_.size());
     }
 
+    auto swap(
+        change_set& other
+    ) noexcept -> void {
+        entities_.swap(other.entities_);
+        slots_.swap(other.slots_);
+    }
+
     auto clear() -> void {
         for (const entity e : entities_) {
             slots_[e.index] = 0;
@@ -172,6 +179,8 @@ public:
     [[nodiscard]] auto requested_set(uint32 component_id) const -> const std::vector<entity>&;
     auto clear_requested(uint32 component_id) -> void;
     auto clear_changed() -> void;
+    auto begin_update() -> void;
+    auto end_update() -> void;
 
     auto open_change_tick() -> void;
     auto set_change_actor(uint32 actor) -> void;
@@ -355,6 +364,7 @@ private:
     auto pool_slot_(uint32 component_id) -> std::unique_ptr<pool_base>&;
 
     auto mark_read_(uint32 component_id) const -> void;
+    auto record_changed_(uint32 component_id, entity e) -> void;
 
     entity_pool entity_pool_;
     std::vector<std::unique_ptr<pool_base>> pools_;
@@ -363,11 +373,14 @@ private:
     std::vector<detail::change_set> request_sets_;
     std::vector<uint8> watched_;
     std::vector<detail::change_set> changed_sets_;
+    std::vector<detail::change_set> pending_changed_sets_;
     mutable std::deque<std::atomic<uint64>> changed_reads_;
     std::vector<late_change> late_changes_;
     std::vector<entity> destroyed_set_;
-    uint64 change_tick_  = 1;
-    uint32 change_actor_ = no_change_actor;
+    std::vector<entity> pending_destroyed_;
+    bool updating_changes_ = false;
+    uint64 change_tick_    = 1;
+    uint32 change_actor_   = no_change_actor;
 };
 
 // см. docs/README.md

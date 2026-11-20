@@ -11,7 +11,9 @@ constexpr log::log_category lc_{"gpu_timer"};
 
 constexpr uint32 queries_per_frame = gpu_stage_count * 2;
 
-auto mask_for_bits(uint32 bits) -> uint64 {
+auto mask_for_bits(
+    uint32 bits
+) -> uint64 {
     if (bits == 0) {
         return 0;
     }

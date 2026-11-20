@@ -27,19 +27,19 @@ namespace vw::ecs {
 export namespace vw::ecs {
 
 struct tone_ramp {
-    voxel_span row         = voxels::green;
+    color_span row         = color_ids::green;
     float32 from           = 0.0F;
     float32 to             = 4.0F;
     float32 spot_frequency = 0.01F;
     float32 spot_contrast  = 2.5F;
-    material made_of       = materials::inert;
+    material_id material   = material_ids::inert;
 
     [[nodiscard]] auto operator==(
         const tone_ramp& other
     ) const -> bool {
         return row.first == other.row.first && row.count == other.row.count && from == other.from &&
             to == other.to && spot_frequency == other.spot_frequency &&
-            spot_contrast == other.spot_contrast && made_of == other.made_of;
+            spot_contrast == other.spot_contrast && material == other.material;
     }
 };
 
@@ -91,7 +91,7 @@ struct column_facts {
 
 [[nodiscard]] auto tone_at(
     const column_facts& column, const tone_ramp& own, std::string_view role, float64 salt
-) -> voxel;
+) -> color_id;
 
 struct grass_cover {
     float32 density         = 0.4F;
@@ -115,18 +115,18 @@ struct tree_species {
     float32 crown_share  = 0.27F;
     float32 roughness    = 0.35F;
     tone_ramp bark{
-        .row            = voxels::amber,
+        .row            = color_ids::amber,
         .from           = 3.0F,
         .to             = 5.0F,
         .spot_frequency = 0.02F,
-        .made_of        = materials::wood
+        .material       = material_ids::wood
     };
     tone_ramp leaves{
-        .row            = voxels::green,
+        .row            = color_ids::green,
         .from           = 2.0F,
         .to             = 6.0F,
         .spot_frequency = 0.012F,
-        .made_of        = materials::leaves,
+        .material       = material_ids::leaves,
     };
 
     auto operator==(const tree_species&) const -> bool = default;
@@ -162,7 +162,7 @@ auto visit_forest_fields(
 }
 
 struct paint_layer {
-    matter fill;
+    voxel fill;
     uint8 thickness = 0;
 };
 
@@ -175,7 +175,7 @@ struct column_paint {
     bool fertile = false;
 
     auto add(
-        matter fill, int32 thickness
+        voxel fill, int32 thickness
     ) -> column_paint& {
         if (count < capacity && thickness > 0) {
             layers[count] = {
@@ -196,7 +196,7 @@ struct column_paint {
 
     [[nodiscard]] auto at(
         int32 below_surface
-    ) const -> std::optional<matter> {
+    ) const -> std::optional<voxel> {
         int32 bottom = 0;
         for (uint8 index = 0; index < count; ++index) {
             bottom += layers[index].thickness;
@@ -243,8 +243,8 @@ struct plains_biome {
     float32 height    = 12.0F;
     wave shape{.frequency = 0.01F, .octaves = 4, .persistence = 0.2F};
 
-    tone_ramp grass{.row = voxels::green, .from = 4.0F, .to = 8.0F};
-    tone_ramp dirt{.row = voxels::brown, .from = 4.0F, .to = 8.0F};
+    tone_ramp grass{.row = color_ids::green, .from = 4.0F, .to = 8.0F};
+    tone_ramp dirt{.row = color_ids::brown, .from = 4.0F, .to = 8.0F};
     int32 dirt_depth = 4;
     grass_cover cover{.density = 0.28F, .patch_frequency = 0.18F, .flower_share = 0.02F};
     forest woods{
@@ -282,9 +282,9 @@ struct hills_biome {
     float32 height    = 25.48F;
     wave shape{.frequency = 0.015F, .octaves = 4, .persistence = 0.25F};
 
-    tone_ramp grass{.row = voxels::green, .from = 2.0F, .to = 6.0F};
-    tone_ramp dirt{.row = voxels::brown, .from = 3.0F, .to = 7.0F};
-    tone_ramp stone{.row = voxels::gray, .from = 10.0F, .to = 14.0F};
+    tone_ramp grass{.row = color_ids::green, .from = 2.0F, .to = 6.0F};
+    tone_ramp dirt{.row = color_ids::brown, .from = 3.0F, .to = 7.0F};
+    tone_ramp stone{.row = color_ids::gray, .from = 10.0F, .to = 14.0F};
     int32 dirt_depth    = 3;
     int32 stone_depth   = 4;
     float32 stone_slope = 1.2F;

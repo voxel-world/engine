@@ -17,7 +17,7 @@ auto fill_block(
     for (int32 x = from.x; x <= to.x; ++x) {
         for (int32 y = from.y; y <= to.y; ++y) {
             for (int32 z = from.z; z <= to.z; ++z) {
-                writer.set(x, y, z, voxels::gray[8]);
+                writer.set(x, y, z, color_ids::gray[8]);
             }
         }
     }
@@ -60,8 +60,8 @@ TEST_CASE(
 
     REQUIRE(cut != nullptr);
     REQUIRE(cut->size() == vec3i{3, 3, 3});
-    REQUIRE(cut->get_voxel(0, 0, 0) == voxels::gray[8]);
-    REQUIRE(cut->get_voxel(2, 2, 2) == voxels::gray[8]);
+    REQUIRE(cut->get_color(0, 0, 0) == color_ids::gray[8]);
+    REQUIRE(cut->get_color(2, 2, 2) == color_ids::gray[8]);
 }
 
 TEST_CASE(
@@ -85,13 +85,13 @@ TEST_CASE(
     auto m = registry.create_unnamed(vec3i{side, side, side});
     {
         vw::content::model_writer writer{*m};
-        writer.set(1, 1, 1, voxels::gray[14]);
+        writer.set(1, 1, 1, color_ids::gray[14]);
     }
 
     const auto cut = vw::content::trimmed(*m, registry);
 
     REQUIRE(cut != nullptr);
-    REQUIRE(cut->get_voxel(0, 0, 0) == voxels::gray[14]);
+    REQUIRE(cut->get_color(0, 0, 0) == color_ids::gray[14]);
     REQUIRE(cut->size() == vec3i{1, 1, 1});
 }
 

@@ -20,10 +20,10 @@ auto make_slab(
     auto m = registry.create_unnamed(slab_size);
     {
         vw::content::model_writer writer{*m};
-        writer.set(1, 2, 3, voxels::gray[8]);
-        writer.set(0, 0, 0, voxels::gray[14]);
-        writer.set(3, 4, 5, voxels::gray[4]);
-        writer.set(2, 0, 4, voxels::gray[18]);
+        writer.set(1, 2, 3, color_ids::gray[8]);
+        writer.set(0, 0, 0, color_ids::gray[14]);
+        writer.set(3, 4, 5, color_ids::gray[4]);
+        writer.set(2, 0, 4, color_ids::gray[18]);
     }
     m->set_pivot(vec3f{1.5f, 2.f, 0.5f});
     return m;
@@ -40,7 +40,7 @@ auto same_volume(
     for (int32 x = 0; x < size.x; ++x) {
         for (int32 y = 0; y < size.y; ++y) {
             for (int32 z = 0; z < size.z; ++z) {
-                if (left.get_voxel(x, y, z) != right.get_voxel(x, y, z)) {
+                if (left.get_color(x, y, z) != right.get_color(x, y, z)) {
                     return false;
                 }
             }
@@ -91,10 +91,10 @@ TEST_CASE(
     );
 
     REQUIRE(mirror->size() == slab_size);
-    REQUIRE(mirror->get_voxel(2, 2, 3) == voxels::gray[8]);
-    REQUIRE(mirror->get_voxel(3, 0, 0) == voxels::gray[14]);
-    REQUIRE(mirror->get_voxel(0, 4, 5) == voxels::gray[4]);
-    REQUIRE(mirror->get_voxel(1, 0, 4) == voxels::gray[18]);
+    REQUIRE(mirror->get_color(2, 2, 3) == color_ids::gray[8]);
+    REQUIRE(mirror->get_color(3, 0, 0) == color_ids::gray[14]);
+    REQUIRE(mirror->get_color(0, 4, 5) == color_ids::gray[4]);
+    REQUIRE(mirror->get_color(1, 0, 4) == color_ids::gray[18]);
     REQUIRE(solid_count(*mirror) == 4);
 }
 
@@ -162,10 +162,10 @@ TEST_CASE(
         *source, vw::content::rotated_orientation(vw::content::voxel_axis::y, 1), registry
     );
 
-    REQUIRE(turned->get_voxel(3, 2, 2) == voxels::gray[8]);
-    REQUIRE(turned->get_voxel(0, 0, 3) == voxels::gray[14]);
-    REQUIRE(turned->get_voxel(5, 4, 0) == voxels::gray[4]);
-    REQUIRE(turned->get_voxel(4, 0, 1) == voxels::gray[18]);
+    REQUIRE(turned->get_color(3, 2, 2) == color_ids::gray[8]);
+    REQUIRE(turned->get_color(0, 0, 3) == color_ids::gray[14]);
+    REQUIRE(turned->get_color(5, 4, 0) == color_ids::gray[4]);
+    REQUIRE(turned->get_color(4, 0, 1) == color_ids::gray[18]);
     REQUIRE(solid_count(*turned) == 4);
     REQUIRE(turned->pivot() == vec3f{0.5f, 2.f, 2.5f});
 }
@@ -251,5 +251,5 @@ TEST_CASE(
 
     REQUIRE(source->get_identity() == before);
     REQUIRE(turned->get_identity() != before);
-    REQUIRE(source->get_voxel(1, 2, 3) == voxels::gray[8]);
+    REQUIRE(source->get_color(1, 2, 3) == color_ids::gray[8]);
 }

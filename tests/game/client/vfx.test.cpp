@@ -34,7 +34,7 @@ struct stage {
     )
         : effects{world, [&] {
                       gfx::install_presentation(world);
-                      return *client::vfx_catalog::parse(text, world.voxel_types());
+                      return *client::vfx_catalog::parse(text, world.catalog());
                   }()} {}
 
     [[nodiscard]] auto pool() -> gfx::particle_pool& {
@@ -48,9 +48,8 @@ TEST_CASE(
     "the shipped effects are read and name their bursts", "[game][vfx]"
 ) {
     ecs::world world;
-    const auto shipped = client::vfx_catalog::load(
-        std::string{VW_ASSET_DIR} + "/data/vfx.json", world.voxel_types()
-    );
+    const auto shipped =
+        client::vfx_catalog::load(std::string{VW_ASSET_DIR} + "/data/vfx.json", world.catalog());
     if (!shipped) {
         FAIL(shipped.error());
     }
@@ -88,7 +87,7 @@ TEST_CASE(
     const ecs::world world;
     const auto with = [&](std::string_view burst) {
         return client::vfx_catalog::parse(
-            std::format(R"({{"effects": {{"odd": [{}]}}}})", burst), world.voxel_types()
+            std::format(R"({{"effects": {{"odd": [{}]}}}})", burst), world.catalog()
         );
     };
     CHECK(with(R"({"particle": {"seconds": 1}})").has_value());
@@ -103,7 +102,7 @@ TEST_CASE(
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().contains("odd"));
     CHECK_FALSE(
-        client::vfx_catalog::parse(R"({"effects": {"empty": []}})", world.voxel_types()).has_value()
+        client::vfx_catalog::parse(R"({"effects": {"empty": []}})", world.catalog()).has_value()
     );
 }
 
@@ -125,7 +124,7 @@ TEST_CASE(
             math::length(speed) ==
             Catch::Approx(std::sqrt((50.0F * 50.0F) + (20.0F * 20.0F))).margin(0.01F)
         );
-        CHECK(set.pool().look(slot) == *set.world.voxel_types().find("gray_12"));
+        CHECK(set.pool().look(slot) == *set.world.catalog().colors.find("gray_12"));
     }
 }
 
@@ -134,7 +133,7 @@ TEST_CASE(
 ) {
     stage set;
     const vec3f along = math::normalize(vec3f{1.0F, 0.5F, 0.0F});
-    set.effects.play("spray", {.direction = along * 7.0F, .look = voxels::red[5]});
+    set.effects.play("spray", {.direction = along * 7.0F, .look = color_ids::red[5]});
     REQUIRE(set.pool().stats().alive == 64);
 
     const float32 widest = std::cos(math::radians(20.0F)) - 0.001F;
@@ -145,7 +144,7 @@ TEST_CASE(
         CHECK(fast >= 60.0F - 0.01F);
         CHECK(fast <= 120.0F + 0.01F);
         CHECK(math::dot(speed, along) / fast >= widest);
-        CHECK(set.pool().look(slot) == voxels::red[5]);
+        CHECK(set.pool().look(slot) == color_ids::red[5]);
         staggered = staggered || set.pool().shown_size(slot) > 0.0F;
     }
     CHECK(staggered);
@@ -159,8 +158,8 @@ TEST_CASE(
 ) {
     stage set;
     auto block = set.world.resource<vw::content::model_registry>().create_unnamed(4, 4, 4);
-    block->fill(voxels::gray[8]);
-    block->set_voxel(0, 0, 0, voxels::red[5]);
+    block->fill(color_ids::gray[8]);
+    block->set_voxel(0, 0, 0, color_ids::red[5]);
 
     const auto crumble = *set.effects.find("crumble");
     const mat4f placed = math::translation_matrix({50.0F, 10.0F, 0.0F});
@@ -177,11 +176,11 @@ TEST_CASE(
         CHECK(at.y > 10.0F);
         CHECK(at.y < 14.0F);
         CHECK(set.pool().velocity(slot).z > 30.0F - 20.01F);
-        red += set.pool().look(slot) == voxels::red[5] ? 1U : 0U;
+        red += set.pool().look(slot) == color_ids::red[5] ? 1U : 0U;
     }
     CHECK(red == 1);
     for (uint32 slot = surface; slot < surface + 5; ++slot) {
-        CHECK(set.pool().look(slot) == *set.world.voxel_types().find("amber_8"));
+        CHECK(set.pool().look(slot) == *set.world.catalog().colors.find("amber_8"));
         CHECK(set.pool().glow(slot) == 1.0F);
         CHECK(math::length(set.pool().position(slot) - vec3f{52.0F, 12.0F, 2.0F}) <= 2.01F);
     }
@@ -190,11 +189,11 @@ TEST_CASE(
 namespace {
 
 struct duel {
-    job_system jobs;
+    task_executor jobs;
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     ecs::entity hero;
@@ -208,7 +207,7 @@ struct duel {
             );
         }
         auto effects = client::vfx_catalog::load(
-            std::string{VW_ASSET_DIR} + "/data/vfx.json", world.voxel_types()
+            std::string{VW_ASSET_DIR} + "/data/vfx.json", world.catalog()
         );
         REQUIRE(effects.has_value());
         gfx::install_presentation(world);
@@ -270,7 +269,7 @@ TEST_CASE(
     const auto sprayed = fight.pool().stats().alive;
     REQUIRE(sprayed > 0);
     for (uint32 slot = 0; slot < sprayed; ++slot) {
-        CHECK(fight.pool().look(slot) == voxels::gray[16]);
+        CHECK(fight.pool().look(slot) == color_ids::gray[16]);
         CHECK(fight.pool().velocity(slot).x < 0.0F);
         CHECK(fight.pool().position(slot).x < 40.0F);
     }
@@ -369,7 +368,7 @@ TEST_CASE(
     float32 towards_hero = 0.0F;
     for (uint32 slot = 0; slot < fight.pool().slot_count(); ++slot) {
         CHECK(fight.pool().glow(slot) > 0.0F);
-        CHECK(fight.pool().look(slot) != voxels::gray[16]);
+        CHECK(fight.pool().look(slot) != color_ids::gray[16]);
         towards_hero += fight.pool().velocity(slot).z;
     }
     CHECK(towards_hero > 0.0F);

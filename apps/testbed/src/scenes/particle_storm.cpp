@@ -80,8 +80,11 @@ auto particle_storm_scene::settle_grounds_() -> bool {
         }
         grounds_.push_back(*surface);
         for (int32 index = 0; meets_bodies_ && index < crates; ++index) {
-            const float32 angle = static_cast<float32>(index) * 2.0f * math::pi / static_cast<float32>(crates);
-            const vec2f spot{at.x + (std::cos(angle) * crate_ring), at.y + (std::sin(angle) * crate_ring)};
+            const float32 angle =
+                static_cast<float32>(index) * 2.0f * math::pi / static_cast<float32>(crates);
+            const vec2f spot{
+                at.x + (std::cos(angle) * crate_ring), at.y + (std::sin(angle) * crate_ring)
+            };
             const auto under = surface_at_(spot);
             if (!under) {
                 return false;
@@ -95,29 +98,36 @@ auto particle_storm_scene::settle_grounds_() -> bool {
 auto particle_storm_scene::seat_crate_(
     const vec3f& foot
 ) -> void {
-    auto& w         = stand().world();
-    const auto made = w.create()
-        .with<ecs::hierarchy_component>()
-        .with<ecs::transform_component>()
-        .with<ecs::spatial_component>()
-        .get_entity();
-    w.modify(made).with(ecs::collider_component{{
-        ecs::collider_box{
-            .name     = "body",
-            .position = {0.0f, crate_side * 0.5f, 0.0f},
-            .size     = {crate_side, crate_side, crate_side},
-            .layers   = ecs::spatial_layer::solid,
-        },
-    }});
+    auto& w = stand().world();
+    const auto made =
+        w.create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
+    w.modify(made).with(
+        ecs::collider_component{{
+            ecs::collider_box{
+                .name     = "body",
+                .position = {0.0f, crate_side * 0.5f, 0.0f},
+                .size     = {crate_side, crate_side, crate_side},
+                .layers   = ecs::spatial_layer::solid,
+            },
+        }}
+    );
     w.edit<ecs::spatial_component>(made).layer = ecs::spatial_layer::fixture;
     w.edit<ecs::transform_component>(made).set_position(foot);
     w.modify(made).with<ecs::fixture_component>();
     if (!stand().grid().seat_fixture(made)) {
-        log::warn("particle-storm: crate at ({:.0f}, {:.0f}, {:.0f}) took no seat", foot.x, foot.y, foot.z);
+        log::warn(
+            "particle-storm: crate at ({:.0f}, {:.0f}, {:.0f}) took no seat", foot.x, foot.y, foot.z
+        );
     }
 }
 
-auto particle_storm_scene::tick(float32) -> void {
+auto particle_storm_scene::tick(
+    float32
+) -> void {
     auto& pool = stand().world().system<gfx::particle_system>().pool();
 
     if (!ground_) {
@@ -126,9 +136,11 @@ auto particle_storm_scene::tick(float32) -> void {
         }
         ground_ = true;
 
-        pool.resize(std::max(static_cast<uint32>(alive_asked_) * 2U, gfx::particle_pool::default_capacity));
-        const float32 seconds =
-            static_cast<float32>(alive_asked_) / (static_cast<float32>(per_frame_asked_) * frames_a_second);
+        pool.resize(
+            std::max(static_cast<uint32>(alive_asked_) * 2U, gfx::particle_pool::default_capacity)
+        );
+        const float32 seconds = static_cast<float32>(alive_asked_) /
+            (static_cast<float32>(per_frame_asked_) * frames_a_second);
         const auto grid_side =
             static_cast<int32>(std::ceil(std::sqrt(static_cast<float32>(storms_))));
         const float32 half = static_cast<float32>(grid_side - 1) * storm_spacing_ * 0.5F +
@@ -157,7 +169,11 @@ auto particle_storm_scene::tick(float32) -> void {
         log::info(
             "particle-storm: {} particles alive at {} a frame in {} storms {} apart, each lives "
             "{:.1f} s, {}",
-            alive_asked_, per_frame_asked_, storms_, storm_spacing_, seconds,
+            alive_asked_,
+            per_frame_asked_,
+            storms_,
+            storm_spacing_,
+            seconds,
             meets_bodies_ ? "meeting 16 crates a storm" : "through bodies"
         );
     }
@@ -172,16 +188,19 @@ auto particle_storm_scene::tick(float32) -> void {
             *debris_,
             {
                 .position = {at.x, grounds_[static_cast<std::size_t>(storm)] + fountain_rise, at.y},
-                .velocity = {
-                    std::cos(angle) * push, 120.0f + (160.0f * unit_of(counter, 2)), std::sin(angle) * push
-                },
-                .look = voxel{static_cast<uint8>(1U + (counter % 80U))},
+                .velocity =
+                    {std::cos(angle) * push,
+                     120.0f + (160.0f * unit_of(counter, 2)),
+                     std::sin(angle) * push},
+                .look = color_id{static_cast<uint8>(1U + (counter % 80U))},
             }
         );
     }
 }
 
-auto particle_storm_scene::collect_report(gfx::report& out) const -> void {
+auto particle_storm_scene::collect_report(
+    gfx::report& out
+) const -> void {
     const auto stats = stand().world().system<gfx::particle_system>().pool().stats();
     out.section(name())
         .value("storms", static_cast<int64>(storms_))
@@ -193,7 +212,9 @@ auto particle_storm_scene::collect_report(gfx::report& out) const -> void {
 
 auto particle_storm_scene::ui() -> void {
     const auto stats = stand().world().system<gfx::particle_system>().pool().stats();
-    ImGui::Text("particles: %u alive, %u asleep, pool %u", stats.alive, stats.asleep, stats.capacity);
+    ImGui::Text(
+        "particles: %u alive, %u asleep, pool %u", stats.alive, stats.asleep, stats.capacity
+    );
 }
 
 }  // namespace vw::testbed

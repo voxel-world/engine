@@ -88,7 +88,7 @@ struct cell_traits {
 
 struct cell {
     occupant_kind kind = occupant_kind::empty;
-    voxel look         = voxels::air;
+    color_id look      = color_ids::air;
     uint8 form         = 0;
 
     [[nodiscard]] auto traits() const -> cell_traits {

@@ -15,7 +15,9 @@ namespace {
 
 constexpr std::string_view asset_root = VW_TESTBED_ASSET_ROOT;
 
-auto settings_file(const arg_reader& args) -> std::filesystem::path {
+auto settings_file(
+    const arg_reader& args
+) -> std::filesystem::path {
     if (const auto given = args.text("--settings")) {
         return std::filesystem::path{*given};
     }
@@ -31,13 +33,12 @@ auto lab_base() -> ecs::perlin_terrain_generator::params {
 terrain_lab_scene::terrain_lab_scene(
     testbed_app& stand, const arg_reader& args
 )
-    : scene{stand}
-    , file_{settings_file(args)} {
+    : scene{stand}, file_{settings_file(args)} {
     reload_();
 }
 
 auto terrain_lab_scene::reload_() -> void {
-    auto loaded = ecs::load_terrain_settings(file_, default_voxel_registry(), lab_base());
+    auto loaded = ecs::load_terrain_settings(file_, stand().world().catalog(), lab_base());
     if (!loaded) {
         status_ = loaded.error();
         params_ = lab_base();
@@ -49,8 +50,8 @@ auto terrain_lab_scene::reload_() -> void {
 }
 
 auto terrain_lab_scene::save_() -> void {
-    const auto saved = ecs::save_terrain_settings(file_, params_, default_voxel_registry());
-    status_ = saved ? std::format("saved {}", file_.generic_string()) : saved.error();
+    const auto saved = ecs::save_terrain_settings(file_, params_, stand().world().catalog());
+    status_          = saved ? std::format("saved {}", file_.generic_string()) : saved.error();
 }
 
 auto terrain_lab_scene::tick(
@@ -60,19 +61,20 @@ auto terrain_lab_scene::tick(
         return;
     }
     since_edit_ += delta_time;
-    if (live_ && since_edit_ >= rebuild_after_seconds_ && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    if (live_ && since_edit_ >= rebuild_after_seconds_ &&
+        !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         rebuild_();
     }
 }
 
 auto terrain_lab_scene::voxel_combo_(
-    const char* label, voxel& value
+    const char* label, color_id& value
 ) -> bool {
-    const auto& voxels = default_voxel_registry();
+    const auto& voxels = stand().world().catalog();
     bool changed       = false;
-    if (ImGui::BeginCombo(label, std::string{voxels.get(value).name}.c_str())) {
-        for (const auto& type : voxels.all()) {
-            if (type.id == voxels::air) {
+    if (ImGui::BeginCombo(label, std::string{voxels.colors.get(value).name}.c_str())) {
+        for (const auto& type : voxels.colors.all()) {
+            if (type.id == color_ids::air || !voxels.colors.known(type.id)) {
                 continue;
             }
             const std::string name{type.name};
@@ -132,7 +134,7 @@ auto terrain_lab_scene::biome_ui_(
             changed |= ImGui::SliderInt(
                 label.c_str(), &value, static_cast<int32>(min), static_cast<int32>(max)
             );
-        } else if constexpr (std::is_same_v<field_type, voxel>) {
+        } else if constexpr (std::is_same_v<field_type, color_id>) {
             changed |= voxel_combo_(label.c_str(), value);
         } else {
             changed |= ramp_ui_(label.c_str(), value);
@@ -141,7 +143,9 @@ auto terrain_lab_scene::biome_ui_(
 
     if (ImGui::Button("back to the code values")) {
         biome = std::visit(
-            [](const auto& tuned) -> ecs::terrain_biome { return std::remove_cvref_t<decltype(tuned)>{}; },
+            [](const auto& tuned) -> ecs::terrain_biome {
+                return std::remove_cvref_t<decltype(tuned)>{};
+            },
             biome
         );
         changed = true;
@@ -155,13 +159,13 @@ auto terrain_lab_scene::ramp_ui_(
     bool changed = false;
     ImGui::PushID(label);
     if (ImGui::TreeNode(label)) {
-        const auto row = std::ranges::find(voxels::groups, ramp.row.first, &voxel_group::first);
-        const std::string current{row == voxels::groups.end() ? "?" : row->name};
+        const auto row = std::ranges::find(color_ids::groups, ramp.row.first, &color_group::first);
+        const std::string current{row == color_ids::groups.end() ? "?" : row->name};
         if (ImGui::BeginCombo("row", current.c_str())) {
-            for (const auto& group : voxels::groups) {
+            for (const auto& group : color_ids::groups) {
                 const std::string name{group.name};
                 if (ImGui::Selectable(name.c_str(), group.first == ramp.row.first)) {
-                    ramp.row = voxel_span{group.first.value, group.count};
+                    ramp.row = color_span{group.first.value, group.count};
                     changed  = true;
                 }
             }
@@ -171,7 +175,8 @@ auto terrain_lab_scene::ramp_ui_(
         const auto last = static_cast<float32>(ramp.row.count - 1);
         changed |= ImGui::SliderFloat("from", &ramp.from, 0.0F, last, "%.1f");
         changed |= ImGui::SliderFloat("to", &ramp.to, 0.0F, last, "%.1f");
-        changed |= ImGui::SliderFloat("spot_frequency", &ramp.spot_frequency, 0.0005F, 0.05F, "%.4g");
+        changed |=
+            ImGui::SliderFloat("spot_frequency", &ramp.spot_frequency, 0.0005F, 0.05F, "%.4g");
         changed |= ImGui::SliderFloat("spot_contrast", &ramp.spot_contrast, 0.5F, 6.0F, "%.2f");
         ImGui::TreePop();
     }
@@ -218,7 +223,8 @@ auto terrain_lab_scene::ui() -> void {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(
         ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 10.0F, viewport->WorkPos.y + 10.0F),
-        ImGuiCond_FirstUseEver, ImVec2(1.0F, 0.0F)
+        ImGuiCond_FirstUseEver,
+        ImVec2(1.0F, 0.0F)
     );
     ImGui::SetNextWindowSize(ImVec2(440.0F, viewport->WorkSize.y * 0.8F), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Terrain generation")) {
@@ -247,7 +253,7 @@ auto terrain_lab_scene::ui() -> void {
     }
 
     for (std::size_t index = 0; index < params_.biomes.size(); ++index) {
-        auto& biome = params_.biomes[index];
+        auto& biome              = params_.biomes[index];
         const std::string header = std::format("Biome {}###biome{}", ecs::biome_name(biome), index);
         if (ImGui::CollapsingHeader(header.c_str())) {
             ImGui::PushID(static_cast<int>(index));

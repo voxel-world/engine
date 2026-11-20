@@ -9,7 +9,9 @@ using namespace vw;
 
 namespace {
 
-auto flat_image(uint32 width, uint32 height, std::array<uint8, 4> texel) -> gfx::image_rgba {
+auto flat_image(
+    uint32 width, uint32 height, std::array<uint8, 4> texel
+) -> gfx::image_rgba {
     gfx::image_rgba image{.width = width, .height = height, .pixels = {}};
     image.pixels.reserve(static_cast<std::size_t>(width) * height * 4);
     for (uint32 index = 0; index < width * height; ++index) {
@@ -18,19 +20,25 @@ auto flat_image(uint32 width, uint32 height, std::array<uint8, 4> texel) -> gfx:
     return image;
 }
 
-auto big_endian_at(const std::vector<uint8>& bytes, std::size_t at) -> uint32 {
+auto big_endian_at(
+    const std::vector<uint8>& bytes, std::size_t at
+) -> uint32 {
     return (static_cast<uint32>(bytes[at]) << 24) | (static_cast<uint32>(bytes[at + 1]) << 16) |
         (static_cast<uint32>(bytes[at + 2]) << 8) | static_cast<uint32>(bytes[at + 3]);
 }
 
-auto texel_at(const gfx::image_rgba& image, uint32 x, uint32 y) -> std::array<uint8, 4> {
+auto texel_at(
+    const gfx::image_rgba& image, uint32 x, uint32 y
+) -> std::array<uint8, 4> {
     const std::size_t at = (static_cast<std::size_t>(y) * image.width + x) * 4;
     return {image.pixels[at], image.pixels[at + 1], image.pixels[at + 2], image.pixels[at + 3]};
 }
 
 }  // namespace
 
-TEST_CASE("a png starts with its signature and names its size", "[image]") {
+TEST_CASE(
+    "a png starts with its signature and names its size", "[image]"
+) {
     const auto encoded = gfx::encode_png(flat_image(5, 3, {10, 20, 30, 255}));
 
     REQUIRE(encoded.has_value());
@@ -50,9 +58,11 @@ TEST_CASE("a png starts with its signature and names its size", "[image]") {
     CHECK(end_tag == "IEND");
 }
 
-TEST_CASE("a png decodes back to the pixels it was made from", "[image]") {
-    gfx::image_rgba image = flat_image(7, 4, {10, 20, 30, 255});
-    image.pixels[0] = 200;
+TEST_CASE(
+    "a png decodes back to the pixels it was made from", "[image]"
+) {
+    gfx::image_rgba image         = flat_image(7, 4, {10, 20, 30, 255});
+    image.pixels[0]               = 200;
     image.pixels[(4 * 7 * 3) + 3] = 0;
 
     const auto encoded = gfx::encode_png(image);
@@ -65,14 +75,18 @@ TEST_CASE("a png decodes back to the pixels it was made from", "[image]") {
     CHECK(decoded->pixels == image.pixels);
 }
 
-TEST_CASE("bytes that are not a png do not decode", "[image]") {
+TEST_CASE(
+    "bytes that are not a png do not decode", "[image]"
+) {
     const std::array<uint8, 6> junk{1, 2, 3, 4, 5, 6};
     CHECK(gfx::decode_png(junk).error() == gfx::png_error::decoder_failed);
     CHECK(gfx::decode_png({}).error() == gfx::png_error::empty_image);
     CHECK(gfx::load_png("no/such/file.png").error() == gfx::png_error::file_unreadable);
 }
 
-TEST_CASE("a flat image compresses far below its raw size", "[image]") {
+TEST_CASE(
+    "a flat image compresses far below its raw size", "[image]"
+) {
     const auto image   = flat_image(256, 256, {200, 100, 50, 255});
     const auto encoded = gfx::encode_png(image);
 
@@ -80,21 +94,27 @@ TEST_CASE("a flat image compresses far below its raw size", "[image]") {
     CHECK(encoded->size() < image.pixels.size() / 20);
 }
 
-TEST_CASE("an image without pixels is not encoded", "[image]") {
+TEST_CASE(
+    "an image without pixels is not encoded", "[image]"
+) {
     CHECK(gfx::encode_png(gfx::image_rgba{}).error() == gfx::png_error::empty_image);
 
     gfx::image_rgba no_rows{.width = 4, .height = 0, .pixels = {}};
     CHECK(gfx::encode_png(no_rows).error() == gfx::png_error::empty_image);
 }
 
-TEST_CASE("an image whose pixels do not match its size is not encoded", "[image]") {
+TEST_CASE(
+    "an image whose pixels do not match its size is not encoded", "[image]"
+) {
     auto image = flat_image(4, 4, {1, 2, 3, 255});
     image.pixels.pop_back();
 
     CHECK(gfx::encode_png(image).error() == gfx::png_error::size_mismatch);
 }
 
-TEST_CASE("shrinking keeps an image that already fits", "[image]") {
+TEST_CASE(
+    "shrinking keeps an image that already fits", "[image]"
+) {
     const auto image = flat_image(40, 30, {9, 8, 7, 255});
 
     const auto same = gfx::shrunk_to_fit(image, 40);
@@ -107,7 +127,9 @@ TEST_CASE("shrinking keeps an image that already fits", "[image]") {
     CHECK(larger_limit.height == 30);
 }
 
-TEST_CASE("shrinking fits the longest side and keeps the proportions", "[image]") {
+TEST_CASE(
+    "shrinking fits the longest side and keeps the proportions", "[image]"
+) {
     const auto wide = gfx::shrunk_to_fit(flat_image(1800, 1200, {1, 2, 3, 255}), 900);
     CHECK(wide.width == 900);
     CHECK(wide.height == 600);
@@ -122,7 +144,9 @@ TEST_CASE("shrinking fits the longest side and keeps the proportions", "[image]"
     CHECK(sliver.height == 1);
 }
 
-TEST_CASE("shrinking averages the pixels it merges", "[image]") {
+TEST_CASE(
+    "shrinking averages the pixels it merges", "[image]"
+) {
     gfx::image_rgba image{.width = 4, .height = 2, .pixels = {}};
     const std::array<std::array<uint8, 4>, 8> texels{{
         {0, 0, 0, 255},
@@ -146,7 +170,9 @@ TEST_CASE("shrinking averages the pixels it merges", "[image]") {
     CHECK(texel_at(small, 1, 0) == std::array<uint8, 4>{10, 20, 30, 255});
 }
 
-TEST_CASE("a shrunk flat image stays flat", "[image]") {
+TEST_CASE(
+    "a shrunk flat image stays flat", "[image]"
+) {
     const auto small = gfx::shrunk_to_fit(flat_image(333, 217, {40, 80, 120, 255}), 64);
 
     REQUIRE(small.is_consistent());
@@ -157,7 +183,9 @@ TEST_CASE("a shrunk flat image stays flat", "[image]") {
     }
 }
 
-TEST_CASE("tiles are laid out in rows, each in its own cell", "[image]") {
+TEST_CASE(
+    "tiles are laid out in rows, each in its own cell", "[image]"
+) {
     const std::array tiles{
         flat_image(2, 3, {255, 0, 0, 255}),
         flat_image(2, 3, {0, 255, 0, 255}),
@@ -179,7 +207,9 @@ TEST_CASE("tiles are laid out in rows, each in its own cell", "[image]") {
     CHECK(texel_at(sheet, 2, 3) == std::array<uint8, 4>{0, 0, 0, 0});
 }
 
-TEST_CASE("fewer tiles than columns make one short row", "[image]") {
+TEST_CASE(
+    "fewer tiles than columns make one short row", "[image]"
+) {
     const std::array tiles{flat_image(3, 2, {9, 9, 9, 255}), flat_image(3, 2, {7, 7, 7, 255})};
 
     const gfx::image_rgba sheet = gfx::tiled(tiles, 6);
@@ -189,8 +219,12 @@ TEST_CASE("fewer tiles than columns make one short row", "[image]") {
     CHECK(texel_at(sheet, 5, 1) == std::array<uint8, 4>{7, 7, 7, 255});
 }
 
-TEST_CASE("a smaller tile sits in the corner of a cell sized for the largest", "[image]") {
-    const std::array tiles{flat_image(4, 4, {1, 1, 1, 255}), flat_image(2, 1, {200, 200, 200, 255})};
+TEST_CASE(
+    "a smaller tile sits in the corner of a cell sized for the largest", "[image]"
+) {
+    const std::array tiles{
+        flat_image(4, 4, {1, 1, 1, 255}), flat_image(2, 1, {200, 200, 200, 255})
+    };
 
     const gfx::image_rgba sheet = gfx::tiled(tiles, 2);
 
@@ -202,7 +236,9 @@ TEST_CASE("a smaller tile sits in the corner of a cell sized for the largest", "
     CHECK(texel_at(sheet, 4, 1) == std::array<uint8, 4>{0, 0, 0, 0});
 }
 
-TEST_CASE("nothing to tile gives an empty image", "[image]") {
+TEST_CASE(
+    "nothing to tile gives an empty image", "[image]"
+) {
     CHECK(gfx::tiled(std::span<const gfx::image_rgba>{}, 3).empty());
 
     const std::array tiles{flat_image(2, 2, {1, 2, 3, 255})};

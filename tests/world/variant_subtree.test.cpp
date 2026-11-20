@@ -61,7 +61,7 @@ constexpr std::string_view bare_head =
 struct subtree_fixture final {
     temp_assets assets;
     world w;
-    voxel_registry voxel_types;
+    voxel_catalog catalog;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library;
 
@@ -69,7 +69,7 @@ struct subtree_fixture final {
         std::string_view name
     )
         : assets(name)
-        , library(w.resource<vw::content::model_registry>(), voxel_types, assets.root.string()) {
+        , library(w.resource<vw::content::model_registry>(), catalog, assets.root.string()) {
         assets.write("prefabs/head_orc.vox", orc_head);
         assets.write("prefabs/head_bare.vox", bare_head);
     }

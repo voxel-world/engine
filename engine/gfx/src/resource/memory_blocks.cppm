@@ -53,7 +53,8 @@ private:
         std::vector<span_free> gaps;
     };
 
-    [[nodiscard]] auto type_for_(uint32 allowed, vk::MemoryPropertyFlags properties) const -> uint32;
+    [[nodiscard]] auto type_for_(uint32 allowed, vk::MemoryPropertyFlags properties) const
+        -> uint32;
     [[nodiscard]] auto make_block_(uint32 type, vk::DeviceSize size, bool single) -> uint32;
     [[nodiscard]] static auto carve_(block& from, vk::DeviceSize size, vk::DeviceSize alignment)
         -> std::optional<vk::DeviceSize>;

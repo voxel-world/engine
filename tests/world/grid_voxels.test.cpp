@@ -20,7 +20,7 @@ auto ground_chunk(
     auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
-            model->set_voxel(x, 0, z, voxels::brown[4]);
+            model->set_voxel(x, 0, z, color_ids::brown[4]);
         }
     }
     return std::make_shared<vw::content::chunk_volume>(model);
@@ -84,11 +84,11 @@ TEST_CASE(
     REQUIRE(context.read({0, 0, 0}).kind == world_chunk_kind::data);
     CHECK_FALSE(field.solid_at(cell));
 
-    grid.set_voxel(at, voxels::gray[8]);
+    grid.set_voxel(at, color_ids::gray[8]);
 
     CHECK(field.solid_at(cell));
     CHECK(field.probe(cell).solid);
-    CHECK(context.read({0, 0, 0}).voxels.get_voxel(cell) == voxels::gray[8]);
+    CHECK(context.read({0, 0, 0}).voxels.get_color(cell) == color_ids::gray[8]);
     const uint64 occupied_revision = field.revision();
     grid.set_state(at, voxel_state{9});
     CHECK(field.revision() == occupied_revision);
@@ -102,7 +102,7 @@ TEST_CASE(
     grid.register_column({0, 0}, {0});
     CHECK_FALSE(field.solid_at(cell));
     CHECK_FALSE(field.probe(cell).solid);
-    CHECK(context.read({0, 0, 0}).voxels.get_voxel(cell).is_empty());
+    CHECK(context.read({0, 0, 0}).voxels.get_color(cell).is_empty());
     CHECK(field.solid_at({3, 0, 5}));
 }
 
@@ -116,7 +116,7 @@ TEST_CASE(
     grid.register_column({0, 0}, {0});
     grid.register_column({1, 0}, {0});
     const int32 units = grid.world_units_per_voxel();
-    grid.set_voxel({side * units, 2 * units, 3 * units}, voxels::gray[8]);
+    grid.set_voxel({side * units, 2 * units, 3 * units}, color_ids::gray[8]);
 
     const grid_voxels field{grid};
     CHECK(field.cell_units() == static_cast<float32>(units));
@@ -129,7 +129,7 @@ TEST_CASE(
                 INFO(x << " " << y << " " << z);
                 CHECK(
                     block.is_solid({x, y, z}) ==
-                    !grid.get_voxel({x * units, y * units, z * units}).is_empty()
+                    !grid.get_color({x * units, y * units, z * units}).is_empty()
                 );
                 CHECK(field.solid_at({x, y, z}) == block.is_solid({x, y, z}));
             }
@@ -159,7 +159,7 @@ TEST_CASE(
 
     const uint64 seen = field.revision();
     CHECK_FALSE(field.changed_since(seen, near));
-    grid.set_voxel({4 * units, 1 * units, 4 * units}, voxels::gray[8]);
+    grid.set_voxel({4 * units, 1 * units, 4 * units}, color_ids::gray[8]);
     CHECK(field.changed_since(seen, near));
     CHECK_FALSE(field.changed_since(seen, beside));
     CHECK_FALSE(field.changed_since(field.revision(), near));
@@ -209,7 +209,7 @@ struct generated_land final {
         const vec3i& cell
     ) const -> bool {
         const int32 units = grid.world_units_per_voxel();
-        return !grid.get_voxel(cell * units).is_empty();
+        return !grid.get_color(cell * units).is_empty();
     }
 
     [[nodiscard]] auto surface(

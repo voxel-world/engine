@@ -338,10 +338,14 @@ auto append_prefab_tools(
                     return tool_failure(describe(prefab_error::invalid_name, *name));
                 }
 
-                std::error_code ec;
-                if (!*overwrite &&
-                    std::filesystem::exists(app_state::prefab_dir() / *filename, ec)) {
-                    return tool_failure(describe(prefab_error::already_exists, *filename));
+                if (!*overwrite) {
+                    const auto exists = fs::exists(app_state::prefab_dir() / *filename);
+                    if (!exists) {
+                        return tool_failure(exists.error().describe());
+                    }
+                    if (*exists) {
+                        return tool_failure(describe(prefab_error::already_exists, *filename));
+                    }
                 }
                 if (!bindings.files->save_as(*filename)) {
                     return tool_failure(describe(prefab_error::write_failed, *filename));

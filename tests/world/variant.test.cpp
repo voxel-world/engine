@@ -16,14 +16,14 @@ const vw::content::asset_ref big_ref{"models/m_human/head_big.voxm"};
 
 struct variant_fixture final {
     world w;
-    voxel_registry voxel_types;
+    voxel_catalog catalog;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library;
 
     explicit variant_fixture(
         vw::content::model_library_mode mode = vw::content::model_library_mode::runtime_static
     )
-        : library{w.resource<vw::content::model_registry>(), voxel_types, ".", mode} {
+        : library{w.resource<vw::content::model_registry>(), catalog, ".", mode} {
         auto& models = w.resource<vw::content::model_registry>();
 
         auto small = models.create_unnamed(vec3i{4, 4, 4});
@@ -241,12 +241,12 @@ TEST_CASE(
     REQUIRE(original != models.reference(helmet));
     REQUIRE(original != models.reference(other));
     REQUIRE(models.edit(head, [](auto& edit) {
-        edit.set_voxel(0, 0, 0, voxel{9});
+        edit.set_voxel(0, 0, 0, color_id{9});
         edit.set_state(0, 0, 0, voxel_state{7});
     }));
-    REQUIRE(models.read(helmet).get_voxel(0, 0, 0).is_empty());
-    REQUIRE(models.read(other).get_voxel(0, 0, 0).is_empty());
-    REQUIRE(fx.library.find_resource(small_ref).read().get_voxel(0, 0, 0).is_empty());
+    REQUIRE(models.read(helmet).get_color(0, 0, 0).is_empty());
+    REQUIRE(models.read(other).get_color(0, 0, 0).is_empty());
+    REQUIRE(fx.library.find_resource(small_ref).read().get_color(0, 0, 0).is_empty());
     auto retained = models.capture(head);
     REQUIRE(retained);
     REQUIRE(fx.w.system<variant_system>().apply(head, fx.library, 1));
@@ -282,7 +282,7 @@ TEST_CASE(
     REQUIRE(models.reference(first_head) == models.reference(second_head));
     REQUIRE(models.reference(editable_head).kind == vw::content::model_kind::dynamic_instance);
     REQUIRE(
-        models.edit(first_head, [](auto& edit) { edit.fill(voxel{9}); }).error() ==
+        models.edit(first_head, [](auto& edit) { edit.fill(color_id{9}); }).error() ==
         vw::content::model_error::immutable_model
     );
     REQUIRE(fx.w.system<variant_system>().apply(

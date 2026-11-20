@@ -58,21 +58,21 @@ public:
 
     [[nodiscard]] auto at(
         int32 x, int32 cell_y, int32 z
-    ) const -> voxel {
+    ) const -> color_id {
         const int32 cy = floor_div(cell_y, cells_per_chunk);
 
         const auto it = models_.find(cy);
         if (it == models_.end()) {
-            return voxels::air;
+            return color_ids::air;
         }
-        return it->second.read().get_voxel(x, cell_y - (cy * cells_per_chunk), z);
+        return it->second.read().get_color(x, cell_y - (cy * cells_per_chunk), z);
     }
 
     [[nodiscard]] auto surface_cell_of(
         int32 x, int32 z
     ) const -> std::optional<int32> {
         for (int32 cell_y = max_cell_; cell_y >= min_cell_; --cell_y) {
-            if (at(x, cell_y, z) != voxels::air) {
+            if (at(x, cell_y, z) != color_ids::air) {
                 return cell_y;
             }
         }
@@ -163,7 +163,7 @@ TEST_CASE(
     auto source = vw::content::create_model_resource(
         w.resource<vw::content::model_registry>(), vec3i{64, 64, 64}
     );
-    source.edit().fill(voxels::gray[8]);
+    source.edit().fill(color_ids::gray[8]);
     auto staging = std::make_shared<vw::content::chunk_volume>(source);
     for (const spatial::cube::face face : spatial::cube::faces) {
         staging->set_boundary_slice(face, source.read());
@@ -219,7 +219,7 @@ TEST_CASE(
     auto source = vw::content::create_model_resource(
         w.resource<vw::content::model_registry>(), vec3i{64, 64, 64}
     );
-    source.edit().set(1, 2, 3, voxels::gray[8]);
+    source.edit().set(1, 2, 3, color_ids::gray[8]);
     const auto staging = std::make_shared<vw::content::chunk_volume>(source);
     chunk first{w, {0, 0, 0}, staging};
     chunk second{w, {1, 0, 0}, staging};
@@ -230,23 +230,23 @@ TEST_CASE(
     auto previous = w.system<model_system>().capture(first.get_entity());
     REQUIRE(previous);
     const auto revision = first.get_model().read().revision();
-    first.set_voxel({1, 2, 3}, voxels::air);
+    first.set_voxel({1, 2, 3}, color_ids::air);
     REQUIRE(first.get_model().read().revision() == revision + 1);
-    REQUIRE(first.get_voxel(1, 2, 3).is_empty());
-    REQUIRE(previous->view().get_voxel(1, 2, 3) == voxels::gray[8]);
-    REQUIRE(second.get_voxel(1, 2, 3) == voxels::gray[8]);
-    REQUIRE(source.read().get_voxel(1, 2, 3) == voxels::gray[8]);
-    source.edit().set(1, 2, 3, voxels::air);
-    REQUIRE(second.get_voxel(1, 2, 3) == voxels::gray[8]);
+    REQUIRE(first.get_color(1, 2, 3).is_empty());
+    REQUIRE(previous->view().get_color(1, 2, 3) == color_ids::gray[8]);
+    REQUIRE(second.get_color(1, 2, 3) == color_ids::gray[8]);
+    REQUIRE(source.read().get_color(1, 2, 3) == color_ids::gray[8]);
+    source.edit().set(1, 2, 3, color_ids::air);
+    REQUIRE(second.get_color(1, 2, 3) == color_ids::gray[8]);
 
-    first.set_voxel({4, 5, 6}, voxels::gray[8]);
+    first.set_voxel({4, 5, 6}, color_ids::gray[8]);
     first.set_state({4, 5, 6}, voxel_state{9});
     REQUIRE(first.get_model().read().get_state({4, 5, 6}) == voxel_state{9});
     std::vector<vec3i> written;
-    first.fill_box({4, 5, 6}, {5, 5, 6}, voxels::gray[4], true, written);
+    first.fill_box({4, 5, 6}, {5, 5, 6}, color_ids::gray[4], true, written);
     REQUIRE(written == std::vector<vec3i>{{5, 5, 6}});
-    REQUIRE(first.get_voxel(4, 5, 6) == voxels::gray[8]);
-    REQUIRE(first.get_voxel(5, 5, 6) == voxels::gray[4]);
+    REQUIRE(first.get_color(4, 5, 6) == color_ids::gray[8]);
+    REQUIRE(first.get_color(5, 5, 6) == color_ids::gray[4]);
 }
 
 TEST_CASE(

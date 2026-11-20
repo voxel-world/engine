@@ -16,10 +16,10 @@ auto make_block(
     auto m = registry.create_unnamed(block_size);
     {
         vw::content::model_writer writer{*m};
-        writer.set(1, 1, 1, voxels::gray[8]);
-        writer.set(2, 1, 1, voxels::gray[14]);
-        writer.set(2, 2, 1, voxels::gray[4]);
-        writer.set(5, 4, 3, voxels::gray[18]);
+        writer.set(1, 1, 1, color_ids::gray[8]);
+        writer.set(2, 1, 1, color_ids::gray[14]);
+        writer.set(2, 2, 1, color_ids::gray[4]);
+        writer.set(5, 4, 3, color_ids::gray[18]);
     }
     m->set_pivot(vec3f{3.f, 2.5f, 2.f});
     return m;
@@ -65,9 +65,9 @@ TEST_CASE(
     const auto clip = vw::content::copied(*source, {.min = {1, 1, 1}, .max = {2, 2, 1}});
 
     REQUIRE(clip.size == vec3i{2, 2, 1});
-    REQUIRE(clip.at({0, 0, 0}) == voxels::gray[8]);
-    REQUIRE(clip.at({1, 0, 0}) == voxels::gray[14]);
-    REQUIRE(clip.at({1, 1, 0}) == voxels::gray[4]);
+    REQUIRE(clip.at({0, 0, 0}) == color_ids::gray[8]);
+    REQUIRE(clip.at({1, 0, 0}) == color_ids::gray[14]);
+    REQUIRE(clip.at({1, 1, 0}) == color_ids::gray[4]);
     REQUIRE(clip.at({0, 1, 0}).is_empty());
 }
 
@@ -107,8 +107,8 @@ TEST_CASE(
     REQUIRE(cleared->pivot() == source->pivot());
     REQUIRE(cleared->is_empty(1, 1, 1));
     REQUIRE(cleared->is_empty(2, 1, 1));
-    REQUIRE(cleared->get_voxel(2, 2, 1) == voxels::gray[4]);
-    REQUIRE(cleared->get_voxel(5, 4, 3) == voxels::gray[18]);
+    REQUIRE(cleared->get_color(2, 2, 1) == color_ids::gray[4]);
+    REQUIRE(cleared->get_color(5, 4, 3) == color_ids::gray[18]);
     REQUIRE(solid_count(*source) == 4);
 }
 
@@ -121,17 +121,17 @@ TEST_CASE(
     const auto block = vw::content::filled(
         *source,
         {.min = {1, 1, 1}, .max = {2, 2, 2}},
-        voxels::gray[2],
+        color_ids::gray[2],
         vw::content::fill_scope::every_cell,
         registry
     );
 
     REQUIRE(block->size() == block_size);
     REQUIRE(block->pivot() == source->pivot());
-    REQUIRE(block->get_voxel(1, 1, 1) == voxels::gray[2]);
-    REQUIRE(block->get_voxel(1, 2, 2) == voxels::gray[2]);
-    REQUIRE(block->get_voxel(2, 2, 1) == voxels::gray[2]);
-    REQUIRE(block->get_voxel(5, 4, 3) == voxels::gray[18]);
+    REQUIRE(block->get_color(1, 1, 1) == color_ids::gray[2]);
+    REQUIRE(block->get_color(1, 2, 2) == color_ids::gray[2]);
+    REQUIRE(block->get_color(2, 2, 1) == color_ids::gray[2]);
+    REQUIRE(block->get_color(5, 4, 3) == color_ids::gray[18]);
     REQUIRE(solid_count(*block) == 9);
     REQUIRE(solid_count(*source) == 4);
 }
@@ -145,16 +145,16 @@ TEST_CASE(
     const auto painted = vw::content::filled(
         *source,
         {.min = {1, 1, 1}, .max = {2, 2, 2}},
-        voxels::gray[2],
+        color_ids::gray[2],
         vw::content::fill_scope::solid_only,
         registry
     );
 
-    REQUIRE(painted->get_voxel(1, 1, 1) == voxels::gray[2]);
-    REQUIRE(painted->get_voxel(2, 1, 1) == voxels::gray[2]);
-    REQUIRE(painted->get_voxel(2, 2, 1) == voxels::gray[2]);
+    REQUIRE(painted->get_color(1, 1, 1) == color_ids::gray[2]);
+    REQUIRE(painted->get_color(2, 1, 1) == color_ids::gray[2]);
+    REQUIRE(painted->get_color(2, 2, 1) == color_ids::gray[2]);
     REQUIRE(painted->is_empty(1, 2, 1));
-    REQUIRE(painted->get_voxel(5, 4, 3) == voxels::gray[18]);
+    REQUIRE(painted->get_color(5, 4, 3) == color_ids::gray[18]);
     REQUIRE(solid_count(*painted) == 4);
 }
 
@@ -167,14 +167,14 @@ TEST_CASE(
     const auto block = vw::content::filled(
         *source,
         {.min = {4, 3, 2}, .max = {9, 9, 9}},
-        voxels::gray[2],
+        color_ids::gray[2],
         vw::content::fill_scope::every_cell,
         registry
     );
 
     REQUIRE(block->size() == block_size);
-    REQUIRE(block->get_voxel(5, 4, 3) == voxels::gray[2]);
-    REQUIRE(block->get_voxel(4, 3, 2) == voxels::gray[2]);
+    REQUIRE(block->get_color(5, 4, 3) == color_ids::gray[2]);
+    REQUIRE(block->get_color(4, 3, 2) == color_ids::gray[2]);
     REQUIRE(solid_count(*block) == 3 + 8);
 }
 
@@ -204,10 +204,10 @@ TEST_CASE(
 
     REQUIRE(result->size() == block_size);
     REQUIRE(result->pivot() == source->pivot());
-    REQUIRE(result->get_voxel(3, 2, 2) == voxels::gray[8]);
-    REQUIRE(result->get_voxel(4, 2, 2) == voxels::gray[14]);
-    REQUIRE(result->get_voxel(4, 3, 2) == voxels::gray[4]);
-    REQUIRE(result->get_voxel(1, 1, 1) == voxels::gray[8]);
+    REQUIRE(result->get_color(3, 2, 2) == color_ids::gray[8]);
+    REQUIRE(result->get_color(4, 2, 2) == color_ids::gray[14]);
+    REQUIRE(result->get_color(4, 3, 2) == color_ids::gray[4]);
+    REQUIRE(result->get_color(1, 1, 1) == color_ids::gray[8]);
     REQUIRE(solid_count(*result) == 7);
 }
 
@@ -221,8 +221,8 @@ TEST_CASE(
     auto target = registry.create_unnamed(block_size);
     {
         vw::content::model_writer writer{*target};
-        writer.set(1, 2, 1, voxels::gray[10]);
-        writer.set(1, 1, 1, voxels::gray[10]);
+        writer.set(1, 2, 1, color_ids::gray[10]);
+        writer.set(1, 1, 1, color_ids::gray[10]);
     }
 
     const auto kept =
@@ -230,9 +230,9 @@ TEST_CASE(
     const auto replaced =
         vw::content::pasted(*target, clip, {1, 1, 1}, vw::content::paste_mode::replace, registry);
 
-    REQUIRE(kept->get_voxel(1, 1, 1) == voxels::gray[8]);
-    REQUIRE(kept->get_voxel(1, 2, 1) == voxels::gray[10]);
-    REQUIRE(replaced->get_voxel(1, 1, 1) == voxels::gray[8]);
+    REQUIRE(kept->get_color(1, 1, 1) == color_ids::gray[8]);
+    REQUIRE(kept->get_color(1, 2, 1) == color_ids::gray[10]);
+    REQUIRE(replaced->get_color(1, 1, 1) == color_ids::gray[8]);
     REQUIRE(replaced->is_empty(1, 2, 1));
 }
 
@@ -248,11 +248,11 @@ TEST_CASE(
 
     REQUIRE(result->size() == vec3i{8, 6, 4});
     REQUIRE(result->pivot() == vec3f{5.f, 2.5f, 2.f});
-    REQUIRE(result->get_voxel(0, 4, 3) == voxels::gray[8]);
-    REQUIRE(result->get_voxel(1, 4, 3) == voxels::gray[14]);
-    REQUIRE(result->get_voxel(1, 5, 3) == voxels::gray[4]);
-    REQUIRE(result->get_voxel(3, 1, 1) == voxels::gray[8]);
-    REQUIRE(result->get_voxel(7, 4, 3) == voxels::gray[18]);
+    REQUIRE(result->get_color(0, 4, 3) == color_ids::gray[8]);
+    REQUIRE(result->get_color(1, 4, 3) == color_ids::gray[14]);
+    REQUIRE(result->get_color(1, 5, 3) == color_ids::gray[4]);
+    REQUIRE(result->get_color(3, 1, 1) == color_ids::gray[8]);
+    REQUIRE(result->get_color(7, 4, 3) == color_ids::gray[18]);
     REQUIRE(solid_count(*result) == 7);
 }
 
@@ -268,9 +268,9 @@ TEST_CASE(
     );
 
     REQUIRE(result->size() == block_size);
-    REQUIRE(result->get_voxel(0, 0, 0) == voxels::gray[8]);
-    REQUIRE(result->get_voxel(1, 0, 0) == voxels::gray[14]);
-    REQUIRE(result->get_voxel(1, 1, 0) == voxels::gray[4]);
+    REQUIRE(result->get_color(0, 0, 0) == color_ids::gray[8]);
+    REQUIRE(result->get_color(1, 0, 0) == color_ids::gray[14]);
+    REQUIRE(result->get_color(1, 1, 0) == color_ids::gray[4]);
     REQUIRE(result->is_empty(1, 1, 1));
 }
 
@@ -301,9 +301,9 @@ TEST_CASE(
 
     REQUIRE(mirror.size == clip.size);
     REQUIRE(mirror.corner_from_pivot == clip.corner_from_pivot);
-    REQUIRE(mirror.at({1, 0, 0}) == voxels::gray[8]);
-    REQUIRE(mirror.at({0, 0, 0}) == voxels::gray[14]);
-    REQUIRE(mirror.at({0, 1, 0}) == voxels::gray[4]);
+    REQUIRE(mirror.at({1, 0, 0}) == color_ids::gray[8]);
+    REQUIRE(mirror.at({0, 0, 0}) == color_ids::gray[14]);
+    REQUIRE(mirror.at({0, 1, 0}) == color_ids::gray[4]);
     REQUIRE(mirror.at({1, 1, 0}).is_empty());
 }
 
@@ -321,9 +321,9 @@ TEST_CASE(
     REQUIRE(clip.size == vec3i{4, 2, 1});
     REQUIRE(turned.size == vec3i{2, 4, 1});
     REQUIRE(turned.corner_from_pivot == clip.corner_from_pivot + vec3f{1.f, -1.f, 0.f});
-    REQUIRE(turned.at({1, 0, 0}) == voxels::gray[8]);
-    REQUIRE(turned.at({1, 1, 0}) == voxels::gray[14]);
-    REQUIRE(turned.at({0, 1, 0}) == voxels::gray[4]);
+    REQUIRE(turned.at({1, 0, 0}) == color_ids::gray[8]);
+    REQUIRE(turned.at({1, 1, 0}) == color_ids::gray[14]);
+    REQUIRE(turned.at({0, 1, 0}) == color_ids::gray[4]);
 }
 
 TEST_CASE(
@@ -345,5 +345,5 @@ TEST_CASE(
     REQUIRE(result->size() == block_size);
     REQUIRE(result->pivot() == source->pivot());
     REQUIRE(solid_count(*result) == 4);
-    REQUIRE(result->get_voxel(5, 4, 3) == voxels::gray[18]);
+    REQUIRE(result->get_color(5, 4, 3) == color_ids::gray[18]);
 }

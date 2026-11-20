@@ -18,7 +18,7 @@ inline constexpr int32 flower_min_height      = 6;
 inline constexpr int32 flower_max_height      = grass_tuft_max_height;
 
 // см. docs/architecture/world.md#мировая-сетка
-[[nodiscard]] auto grow_grass_tuft(::vw::content::model_registry& models, uint8 form, voxel look)
+[[nodiscard]] auto grow_grass_tuft(::vw::content::model_registry& models, uint8 form, color_id look)
     -> ::vw::content::model_resource;
 
 }  // namespace vw::ecs

@@ -38,7 +38,7 @@ voxel_palette_panel::voxel_palette_panel(
     : engine_(&eng), state_(&st) {}
 
 auto voxel_palette_panel::swatch_(
-    const voxel_type& type, int32 index_in_row
+    const color_def& type, int32 index_in_row
 ) -> void {
     if (index_in_row % swatches_per_row != 0) {
         ImGui::SameLine(0, 0);
@@ -52,7 +52,7 @@ auto voxel_palette_panel::swatch_(
         ImGuiColorEditFlags_NoBorder;
 
     if (ImGui::ColorButton(
-            "##voxel", to_imvec4(type.clr), btn_flags, ImVec2(swatch_side, swatch_side)
+            "##voxel", to_imvec4(type.value), btn_flags, ImVec2(swatch_side, swatch_side)
         )) {
         state_->tool.selected_voxel = type.id;
     }
@@ -64,7 +64,7 @@ auto voxel_palette_panel::swatch_(
 auto voxel_palette_panel::render(
     [[maybe_unused]] float delta_time
 ) -> void {
-    const voxel_registry& registry = engine_->get_voxel_registry();
+    const voxel_catalog& registry = engine_->get_catalog();
 
     const tools active = state_->tool.selected_tool;
     const bool colour_in_use =
@@ -74,8 +74,8 @@ auto voxel_palette_panel::render(
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, colour_in_use ? 1.0f : unused_alpha);
     begin_panel(*state_, panel_slot::bottom, "Voxel Palette");
 
-    const voxel_type& selected = registry.get(state_->tool.selected_voxel);
-    const color selected_color = selected.clr;
+    const color_def& selected  = registry.colors.get(state_->tool.selected_voxel);
+    const color selected_color = selected.value;
 
     ImGui::ColorButton(
         "##current_block",
@@ -94,15 +94,25 @@ auto voxel_palette_panel::render(
     ImGui::Spacing();
 
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-    for (const voxel_group& group : registry.groups()) {
+    std::bitset<color_capacity> displayed;
+    for (const color_group& group : registry.colors.groups()) {
         int32 in_row = 0;
         for (uint8 offset = 0; offset < group.count; ++offset) {
-            const voxel& id = group.at(offset);
-            if (!registry.known(id)) {
+            const color_id& id = group.at(offset);
+            if (!registry.colors.known(id)) {
                 continue;
             }
-            swatch_(registry.get(id), in_row);
+            displayed.set(id.value);
+            swatch_(registry.colors.get(id), in_row);
             ++in_row;
+        }
+    }
+    int32 extra_in_row = 0;
+    for (const color_def& definition : registry.colors.all()) {
+        if (!definition.id.is_empty() &&             //
+            registry.colors.known(definition.id) &&  //
+            !displayed.test(definition.id.value)) {
+            swatch_(definition, extra_in_row++);
         }
     }
     ImGui::PopStyleVar();
@@ -124,13 +134,18 @@ auto voxel_palette_panel::render(
         ImGuiWindowFlags_NoMove |                //
         ImGuiWindowFlags_AlwaysAutoResize;
     ImGui::Begin("Material", nullptr, material_flags);
-    const std::span<const material_type> rows = default_material_table().named();
-    for (std::size_t row = 0; row < rows.size(); ++row) {
-        const material made_of{static_cast<uint8>(row)};
-        const std::string label{rows[row].name};
-        if (ImGui::RadioButton(label.c_str(), state_->tool.selected_material == made_of)) {
-            state_->tool.selected_material = made_of;
+    for (const material_def& row : registry.materials.all()) {
+        if (!registry.materials.known(row.id)) {
+            continue;
         }
+        ImGui::PushID(static_cast<int32>(row.id.value));
+        const std::string label = row.name.empty() ?
+            std::format("Material {}", static_cast<uint32>(row.id.value)) :
+            row.name;
+        if (ImGui::RadioButton(label.c_str(), state_->tool.selected_material == row.id)) {
+            state_->tool.selected_material = row.id;
+        }
+        ImGui::PopID();
     }
     ImGui::End();
     ImGui::PopStyleVar();

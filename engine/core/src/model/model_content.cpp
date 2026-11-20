@@ -72,7 +72,7 @@ auto drop_owned(
 }
 
 struct page_summary {
-    voxel solid{};
+    color_id solid{};
     bool air   = false;
     bool mixed = false;
 };
@@ -97,7 +97,7 @@ struct page_summary {
             for (uint32 lane = 0; lane < sizeof(uint64); ++lane) {
                 const auto value = static_cast<uint8>(word >> (lane * 8));
                 if (value != 0) {
-                    out.solid = voxel{value};
+                    out.solid = color_id{value};
                     break;
                 }
             }
@@ -127,7 +127,7 @@ struct page_summary {
     if (extent == vec3i{voxel_page_size, voxel_page_size, voxel_page_size}) {
         return classify_page(page);
     }
-    const voxel first = page.front();
+    const color_id first = page.front();
     for (int32 z = 0; z < extent.z; ++z) {
         for (int32 y = 0; y < extent.y; ++y) {
             for (int32 x = 0; x < extent.x; ++x) {
@@ -239,7 +239,7 @@ auto voxel_content::fork_shared() const -> voxel_content {
 }
 
 auto voxel_content::set_voxel(
-    int32 x, int32 y, int32 z, matter value
+    int32 x, int32 y, int32 z, voxel value
 ) -> void {
     set_voxel_raw_(x, y, z, value);
 }
@@ -259,11 +259,11 @@ auto voxel_content::set_state(
 }
 
 auto voxel_content::set_voxel_raw_(
-    int32 x, int32 y, int32 z, matter value
+    int32 x, int32 y, int32 z, voxel value
 ) -> void {
-    const voxel index = value.color;
+    const color_id index = value.color;
 
-    if (!states_.blank() && get_matter(x, y, z) != value) {
+    if (!states_.blank() && get_voxel(x, y, z) != value) {
         states_.set(
             static_cast<std::size_t>(page_index(x / page_size, y / page_size, z / page_size)),
             voxel_page_local_index(x % page_size, y % page_size, z % page_size),
@@ -281,7 +281,7 @@ auto voxel_content::set_voxel_raw_(
     materials_.set(
         static_cast<std::size_t>(page_index(px, py, pz)),
         li,
-        index.is_empty() ? material{} : value.made_of
+        index.is_empty() ? material_id{} : value.material
     );
 
     switch (entry.mode()) {
@@ -292,7 +292,7 @@ auto voxel_content::set_voxel_raw_(
             promote_to_dense(px, py, pz)[li] = index;
             break;
         case page_mode::uniform:
-            if (index == entry.fill_voxel()) {
+            if (index == entry.fill_color()) {
                 return;
             }
             promote_to_dense(px, py, pz)[li] = index;
@@ -486,7 +486,7 @@ auto voxel_content::build_x_rows(
     constexpr int32 ps   = page_size;
     constexpr int32 side = voxel_occupancy::side;
 
-    static_assert(sizeof(voxel) == 1);
+    static_assert(sizeof(color_id) == 1);
 
     if (width_ != side || height_ != side || depth_ != side) {
         return false;
@@ -633,7 +633,7 @@ auto voxel_content::extract_face(
                 uint64 bits = 0;
                 for (int32 a = 0; a < ps; ++a) {
                     const auto cell = spatial::cube::lift_off_face_plane(face, vec2i{a, b}, ll);
-                    if (!data.voxel_at(cell.x, cell.y, cell.z).is_empty()) {
+                    if (!data.color_at(cell.x, cell.y, cell.z).is_empty()) {
                         bits |= uint64{1} << a;
                     }
                 }
@@ -666,7 +666,7 @@ auto voxel_content::collect_emitters(
                 for (int32 lz = 0; lz < std::min(ps, depth_ - pz * ps); ++lz) {
                     for (int32 ly = 0; ly < std::min(ps, height_ - py * ps); ++ly) {
                         for (int32 lx = 0; lx < std::min(ps, width_ - px * ps); ++lx) {
-                            const material held =
+                            const material_id held =
                                 materials_.get(at, voxel_page_local_index(lx, ly, lz));
                             const uint8 level = emission_of_material[held.value];
                             if (level == 0) {
@@ -678,7 +678,7 @@ auto voxel_content::collect_emitters(
                                 .y     = static_cast<uint8>((py * ps) + ly),
                                 .z     = static_cast<uint8>((pz * ps) + lz),
                                 .level = level,
-                                .color = get_voxel((px * ps) + lx, (py * ps) + ly, (pz * ps) + lz),
+                                .color = get_color((px * ps) + lx, (py * ps) + ly, (pz * ps) + lz),
                             });
                         }
                     }
@@ -730,7 +730,7 @@ auto voxel_content::build_rows_of(
                     for (int32 lz = 0; lz < ps; ++lz) {
                         uint64 bits = 0;
                         for (int32 lx = 0; lx < ps; ++lx) {
-                            const material held =
+                            const material_id held =
                                 cells[static_cast<std::size_t>(voxel_page_local_index(lx, ly, lz))];
                             if (wanted.test(held.value)) {
                                 bits |= uint64{1} << lx;
@@ -793,8 +793,8 @@ auto voxel_content::extract_face(
             for (int32 b = 0; b < ps; ++b) {
                 uint64 held_bits = 0;
                 for (int32 a = 0; a < ps; ++a) {
-                    const auto cell     = spatial::cube::lift_off_face_plane(face, vec2i{a, b}, ll);
-                    const material held = cells[static_cast<std::size_t>(
+                    const auto cell = spatial::cube::lift_off_face_plane(face, vec2i{a, b}, ll);
+                    const material_id held = cells[static_cast<std::size_t>(
                         voxel_page_local_index(cell.x, cell.y, cell.z)
                     )];
                     if (wanted.test(held.value)) {
@@ -814,12 +814,12 @@ auto voxel_content::invalidate() -> void {
 }
 
 auto voxel_content::fill(
-    matter value
+    voxel value
 ) -> void {
-    const voxel v = value.color;
+    const color_id v = value.color;
 
     release_all_pages_();
-    materials_.fill(v.is_empty() ? material{} : value.made_of);
+    materials_.fill(v.is_empty() ? material_id{} : value.material);
     states_.fill(voxel_state{});
 
     if (v.is_empty()) {
@@ -833,15 +833,16 @@ auto voxel_content::fill(
 }
 
 auto voxel_content::fill_page_raw_(
-    int32 px, int32 py, int32 pz, matter value
+    int32 px, int32 py, int32 pz, voxel value
 ) -> void {
-    const voxel v = value.color;
+    const color_id v = value.color;
 
     fill_known_ = false;
     auto& entry = pages_[page_index(px, py, pz)];
 
     materials_.fill_page(
-        static_cast<std::size_t>(page_index(px, py, pz)), v.is_empty() ? material{} : value.made_of
+        static_cast<std::size_t>(page_index(px, py, pz)),
+        v.is_empty() ? material_id{} : value.material
     );
     states_.fill_page(static_cast<std::size_t>(page_index(px, py, pz)), voxel_state{});
 
@@ -924,7 +925,7 @@ auto voxel_content::promote_to_dense(
     const uint32 slot = pool_ptr_->alloc_dense();
     owned_dense_.push_back(slot);
     auto& page = pool_ptr_->get_dense(slot);
-    page.fill(was.mode() == page_mode::uniform ? was.fill_voxel() : voxel{});
+    page.fill(was.mode() == page_mode::uniform ? was.fill_color() : color_id{});
     if (was.mode() == page_mode::uniform) {
         const vec3i extent{
             std::min(page_size, width_ - px * page_size),
@@ -936,7 +937,9 @@ auto voxel_content::promote_to_dense(
                 for (int32 y = 0; y < page_size; ++y) {
                     const auto row   = static_cast<std::size_t>(voxel_page_local_index(0, y, z));
                     const int32 from = y < extent.y && z < extent.z ? extent.x : 0;
-                    std::fill(page.begin() + row + from, page.begin() + row + page_size, voxel{});
+                    std::fill(
+                        page.begin() + row + from, page.begin() + row + page_size, color_id{}
+                    );
                 }
             }
         }

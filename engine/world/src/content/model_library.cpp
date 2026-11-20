@@ -7,16 +7,36 @@ namespace vw::content {
 
 namespace {
 constexpr log::log_category lc_library{"model_library"};
+
+auto ensure_directory(
+    const std::filesystem::path& path
+) -> std::expected<void, fs::file_error> {
+    if (path.empty()) {
+        return {};
+    }
+    const auto parent = path.parent_path();
+    if (parent != path) {
+        if (const auto created = ensure_directory(parent); !created) {
+            return created;
+        }
+    }
+    const auto created = fs::create_directory(path);
+    if (!created) {
+        return std::unexpected{created.error()};
+    }
+    return {};
+}
+
 }  // namespace
 
 model_library::model_library(
     model_registry& registry,
-    const voxel_registry& voxel_types,
+    const voxel_catalog& catalog,
     std::filesystem::path root,
     model_library_mode mode
 )
     : registry_(&registry)
-    , voxel_types_(&voxel_types)
+    , catalog_(&catalog)
     , root_(std::move(root))
     , mode_(mode)
     , store_(registry.get_identity_pool())
@@ -33,7 +53,7 @@ auto model_library::load(
         return it->second;
     }
 
-    voxm_deserializer deserializer{*registry_, *voxel_types_};
+    voxm_deserializer deserializer{*registry_, *catalog_};
     auto result = deserializer.deserialize(path_of(ref));
     if (!result.has_value()) {
         log::warn(lc_library, "failed to load model '{}'", ref.str());
@@ -49,10 +69,9 @@ auto model_library::save(
 ) -> std::expected<void, save_error> {
     const auto filepath = path_of(ref);
 
-    std::error_code ec;
-    std::filesystem::create_directories(filepath.parent_path(), ec);
-    if (ec) {
-        log::warn(lc_library, "failed to create directory for '{}': {}", ref.str(), ec.message());
+    const auto directory = ensure_directory(filepath.parent_path());
+    if (!directory) {
+        log::warn(lc_library, "{}", directory.error().describe());
         return std::unexpected(save_error::file_open_failed);
     }
 
@@ -106,7 +125,7 @@ auto model_library::load_content(
 ) -> std::expected<model_builder, load_error> {
     if (ref.empty())
         return std::unexpected(load_error::file_open_failed);
-    voxm_deserializer deserializer{*registry_, *voxel_types_};
+    voxm_deserializer deserializer{*registry_, *catalog_};
     auto content = deserializer.deserialize(path_of(ref));
     if (!content)
         return std::unexpected(content.error());
@@ -157,10 +176,10 @@ auto model_library::save_resource(
     if (!volume)
         return std::unexpected(save_error::file_open_failed);
     const auto filepath = path_of(ref);
-    std::error_code error;
-    std::filesystem::create_directories(filepath.parent_path(), error);
-    if (error)
+    if (const auto directory = ensure_directory(filepath.parent_path()); !directory) {
+        log::warn(lc_library, "{}", directory.error().describe());
         return std::unexpected(save_error::file_open_failed);
+    }
     voxm_serializer serializer{volume.read()};
     return serializer.serialize(filepath);
 }

@@ -71,8 +71,12 @@ public:
     auto end(vk::CommandBuffer cmd, gpu_stage stage) const -> void;
     auto resolve(uint32 frame_index) -> void;
 
-    [[nodiscard]] auto get_stats() const -> const gpu_timing_stats& { return stats_; }
-    [[nodiscard]] auto is_supported() const -> bool { return supported_; }
+    [[nodiscard]] auto get_stats() const -> const gpu_timing_stats& {
+        return stats_;
+    }
+    [[nodiscard]] auto is_supported() const -> bool {
+        return supported_;
+    }
 
 private:
     [[nodiscard]] auto first_query_(uint32 frame_index) const -> uint32;

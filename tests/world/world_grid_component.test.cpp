@@ -14,7 +14,7 @@ auto make_model(
     world& w
 ) -> entity {
     auto model = w.resource<vw::content::model_registry>().create_unnamed(4, 6, 8);
-    model->fill(voxels::green[4]);
+    model->fill(color_ids::green[4]);
     const entity ent = w.create().with<transform_component>().with<model_component>().get_entity();
     w.edit<model_component>(ent).set_model(std::move(model));
     return ent;
@@ -23,7 +23,7 @@ auto make_model(
 auto require_grid_publication(
     world& w, entity ent
 ) -> void {
-    w.clear_changed();
+    w.update(0.0F);
     w.system<model_system>().refresh_bounds();
     REQUIRE(std::ranges::contains(w.changed<world_grid_component>(), ent));
     REQUIRE(std::ranges::contains(w.changed<model_component>(), ent));
@@ -39,7 +39,7 @@ TEST_CASE(
     world w;
     world_grid grid{w};
     auto model = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
-    model->set_voxel(1, 0, 1, voxels::brown[4]);
+    model->set_voxel(1, 0, 1, color_ids::brown[4]);
     const auto volume = std::make_shared<vw::content::chunk_volume>(model);
     static_cast<void>(grid.place_chunk({0, 0, 0}, volume));
     const auto* placed = grid.get_chunk({0, 0, 0});
@@ -71,7 +71,7 @@ TEST_CASE(
     world w;
     const entity ent = make_model(w);
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
     const auto model    = w.get<model_component>(ent).resource;
     const auto identity = model.identity();
     const auto first    = std::make_shared<vw::content::chunk_volume>(model);

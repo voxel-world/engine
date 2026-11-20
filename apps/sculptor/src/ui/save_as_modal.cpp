@@ -99,9 +99,16 @@ auto save_as_modal::save_file_() -> bool {
         filename.replace_extension("vox");
     }
 
-    if (!has_overwrite_confirmation_ && fs::exists(app_state::prefab_dir() / filename)) {
-        need_overwrite_confirmation_ = true;
-        return false;
+    if (!has_overwrite_confirmation_) {
+        const auto exists = vw::fs::exists(app_state::prefab_dir() / filename);
+        if (!exists) {
+            error_ = exists.error().describe();
+            return false;
+        }
+        if (*exists) {
+            need_overwrite_confirmation_ = true;
+            return false;
+        }
     }
 
     if (!file_service_->save_as(filename.generic_string())) {

@@ -47,7 +47,7 @@ auto voxm_serializer::serialize(
     }
     const auto written = vw::fs::write_text(filepath, file.view(), vw::fs::write_mode::replace);
     if (!written) {
-        log::warn(detail::voxm_lc, "{}", vw::fs::describe(written.error()));
+        log::warn(detail::voxm_lc, "{}", written.error().describe());
         return std::unexpected(
             written.error().operation == vw::fs::file_operation::open ?
                 error_type::file_open_failed :
@@ -73,19 +73,19 @@ auto voxm_serializer::serialize(
         for (int32 y = 0; y < size.y; ++y) {
             int32 x = 0;
             while (x < size.x) {
-                const matter held = model_.get_matter(x, y, z);
-                if (held == matter{}) {
+                const voxel held = model_.get_voxel(x, y, z);
+                if (held == voxel{}) {
                     ++x;
                     continue;
                 }
 
                 int32 run = 1;
-                while (x + run < size.x && model_.get_matter(x + run, y, z) == held) {
+                while (x + run < size.x && model_.get_voxel(x + run, y, z) == held) {
                     ++run;
                 }
 
                 output << std::format(
-                    "r {} {} {} {} {} {}\n", x, y, z, run, held.color.value, held.made_of.value
+                    "r {} {} {} {} {} {}\n", x, y, z, run, held.color.value, held.material.value
                 );
                 x += run;
             }
@@ -112,16 +112,16 @@ auto voxm_serializer::serialize(
 }
 
 voxm_deserializer::voxm_deserializer(
-    model_registry& registry, const voxel_registry& voxel_types
+    model_registry& registry, const voxel_catalog& catalog
 )
-    : registry_(&registry), voxel_types_(&voxel_types) {}
+    : registry_(&registry), catalog_(&catalog) {}
 
 auto voxm_deserializer::deserialize(
     const std::filesystem::path& filepath
 ) -> std::expected<std::shared_ptr<model>, error_type> {
     auto text = vw::fs::read_text(filepath);
     if (!text) {
-        log::warn(detail::voxm_lc, "{}", vw::fs::describe(text.error()));
+        log::warn(detail::voxm_lc, "{}", text.error().describe());
         return std::unexpected(error_type::file_open_failed);
     }
     std::istringstream file{std::move(*text)};
@@ -278,12 +278,12 @@ auto voxm_deserializer::process_run_(
     }
 
     vec3i at;
-    int32 count    = 0;
-    uint32 index   = 0;
-    uint32 made_of = 0;
-    iss >> at.x >> at.y >> at.z >> count >> index >> made_of;
+    int32 count     = 0;
+    uint32 index    = 0;
+    uint32 material = 0;
+    iss >> at.x >> at.y >> at.z >> count >> index >> material;
     if (iss.fail() || count <= 0 || index > std::numeric_limits<uint8>::max() ||
-        made_of > std::numeric_limits<uint8>::max()) {
+        material > std::numeric_limits<uint8>::max()) {
         error_ = error_type::parse_error;
         return;
     }
@@ -294,9 +294,10 @@ auto voxm_deserializer::process_run_(
         return;
     }
 
-    const auto id = voxel{static_cast<uint8>(index)};
+    const auto id = color_id{static_cast<uint8>(index)};
 
-    if (id != voxels::air && !voxel_types_->known(id) && unknown_voxels_.insert(id.value).second) {
+    if (id != color_ids::air && !catalog_->colors.known(id) &&
+        unknown_voxels_.insert(id.value).second) {
         log::warn(
             detail::voxm_lc,
             "voxel {} is not in the catalog and will draw as the missing voxel",
@@ -306,7 +307,9 @@ auto voxm_deserializer::process_run_(
 
     model_writer writer{*model_};
     for (int32 i = 0; i < count; ++i) {
-        writer.set(vec3i{at.x + i, at.y, at.z}, matter{id, material{static_cast<uint8>(made_of)}});
+        writer.set(
+            vec3i{at.x + i, at.y, at.z}, voxel{id, material_id{static_cast<uint8>(material)}}
+        );
     }
 }
 

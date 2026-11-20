@@ -99,7 +99,7 @@ struct duelist {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     ecs::entity player;
@@ -135,7 +135,6 @@ auto trace_at(
     mapper.button(mouse::buttons::LEFT, false);
     while (d.world.tick_count() < traced_ticks) {
         d.world.update(frame_seconds);
-        d.world.clear_changed();
     }
 
     auto kept = trace.trace();
@@ -178,7 +177,6 @@ auto charge_at(
 
     while (d.world.tick_count() < charged_ticks) {
         d.world.update(frame_seconds);
-        d.world.clear_changed();
     }
 
     charged_run run{.holds = holds.trace(), .places = places.trace()};

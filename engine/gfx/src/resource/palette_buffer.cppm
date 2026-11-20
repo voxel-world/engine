@@ -16,6 +16,7 @@ export namespace vw::gfx {
 class vulkan_context;
 
 [[nodiscard]] auto palette_color_of(color clr) -> vec3f;
+[[nodiscard]] auto palette_material_of(const voxel_catalog& catalog, material_id id) -> vec4f;
 
 class palette_buffer {
 public:
@@ -23,7 +24,7 @@ public:
         vulkan_context& context,
         vk::DescriptorPool descriptor_pool,
         vk::DescriptorSetLayout descriptor_set_layout,
-        const voxel_registry& registry
+        const voxel_catalog& catalog
     );
     ~palette_buffer();
 

@@ -18,8 +18,8 @@ namespace vw::gfx {
 renderer::renderer(
     vulkan_context& context,
     window& window,
-    const voxel_registry& registry,
-    vw::job_system& jobs,
+    const voxel_catalog& catalog,
+    vw::task_executor& jobs,
     uint32 wanted_msaa_samples,
     present_settings present
 )
@@ -27,8 +27,8 @@ renderer::renderer(
     , window_(&window)
     , wanted_msaa_samples_(wanted_msaa_samples)
     , present_(present)
-    , mesh_pool_(registry, jobs)
-    , voxel_registry_(&registry) {
+    , mesh_pool_(catalog, jobs)
+    , catalog_(&catalog) {
     vertex_shader_ =
         std::make_unique<shader>(*context_, "shaders/voxel.vert.spv", shader_type::VERTEX);
     fragment_shader_ =
@@ -69,7 +69,7 @@ renderer::renderer(
     model_volumes_ = std::make_unique<model_occupancy_buffer>(*context_);
     occupancy_ = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
     light_cache_ = std::make_unique<light_cache>(
-        *context_, descriptor_pool_, occupancy_->get_descriptor_set_layout(), *voxel_registry_
+        *context_, descriptor_pool_, occupancy_->get_descriptor_set_layout(), *catalog_
     );
     create_graphics_pipeline();
     create_wireframe_pipeline();
@@ -127,7 +127,7 @@ renderer::renderer(
     );
 
     palette_buffer_ = std::make_unique<palette_buffer>(
-        *context_, descriptor_pool_, palette_descriptor_set_layout_, *voxel_registry_
+        *context_, descriptor_pool_, palette_descriptor_set_layout_, *catalog_
     );
 
     grass_ = std::make_unique<grass_renderer>(
@@ -144,7 +144,8 @@ renderer::renderer(
             .light_cache = light_cache_->get_sampled_layout(),
         },
         fragment_shader_->get_stage_info(),
-        *model_volumes_
+        *model_volumes_,
+        *catalog_
     );
 
     particles_ = std::make_unique<particle_renderer>(
@@ -168,7 +169,7 @@ renderer::renderer(
 
     sprites_ = std::make_unique<sprite_renderer>(*context_, composite_pass_);
 
-    showcase_ = std::make_unique<showcase_renderer>(*context_, *voxel_registry_, swapchain_extent_);
+    showcase_       = std::make_unique<showcase_renderer>(*context_, *catalog_, swapchain_extent_);
     showcase_sheet_ = sprites_->add_view_sheet(showcase_->get_view());
 
     occupancy_view_ = std::make_unique<occupancy_view>(
@@ -540,7 +541,6 @@ auto renderer::get_render_mode() const -> render_mode {
 auto renderer::track(
     world_type& world
 ) -> void {
-    world.seal_lifecycle_changes();
     world.system<ecs::model_system>().refresh_bounds();
     const auto& changed = world.changed<model_component>();
     changed_model_entities_.insert(changed_model_entities_.end(), changed.begin(), changed.end());

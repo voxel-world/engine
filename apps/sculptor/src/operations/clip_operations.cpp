@@ -65,7 +65,7 @@ auto erase_voxels_operation::execute() -> void {
                 for (int32 x = std::max(0, params_.region.min.x);
                      x <= std::min(size.x - 1, params_.region.max.x);
                      ++x) {
-                    edit.set_voxel(x, y, z, matter{});
+                    edit.set_voxel(x, y, z, voxel{});
                     edit.set_state(x, y, z, voxel_state{});
                 }
             }
@@ -87,12 +87,12 @@ auto erase_voxels_operation::undo() -> void {
     state_->file.has_unsaved_changes = true;
 }
 
-fill_voxels_operation::fill_voxels_operation(
-    engine_type& eng, app_state& st, const fill_voxels_params& params
+fill_colors_operation::fill_colors_operation(
+    engine_type& eng, app_state& st, const fill_colors_params& params
 )
     : engine_(&eng), state_(&st), params_(params) {}
 
-auto fill_voxels_operation::execute() -> void {
+auto fill_colors_operation::execute() -> void {
     const auto ent = state_->scene.name_to_entity.at(params_.name);
     previous_      = capture_volume(*engine_, ent);
     if (!previous_.valid()) {
@@ -110,7 +110,7 @@ auto fill_voxels_operation::execute() -> void {
                 for (int32 x = std::max(0, params_.region.min.x);
                      x <= std::min(size.x - 1, params_.region.max.x);
                      ++x) {
-                    const auto old = before.get_matter(x, y, z);
+                    const auto old = before.get_voxel(x, y, z);
                     if (params_.scope == vw::content::fill_scope::solid_only && old.is_empty()) {
                         continue;
                     }
@@ -119,7 +119,7 @@ auto fill_voxels_operation::execute() -> void {
                         y,
                         z,
                         params_.scope == vw::content::fill_scope::solid_only ?
-                            matter{params_.value.color, old.made_of} :
+                            voxel{params_.value.color, old.material} :
                             params_.value
                     );
                 }
@@ -131,7 +131,7 @@ auto fill_voxels_operation::execute() -> void {
     }
 }
 
-auto fill_voxels_operation::undo() -> void {
+auto fill_colors_operation::undo() -> void {
     if (!previous_.valid()) {
         return;
     }

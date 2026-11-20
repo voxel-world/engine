@@ -246,7 +246,7 @@ auto world_grid::seat_fixture_(
                 const vec3i at{static_cast<int32>(x), static_cast<int32>(y), static_cast<int32>(z)};
                 const auto* terrain = terrain_reads.find_chunk({at.x >> 6, at.y >> 6, at.z >> 6});
                 if (terrain != nullptr &&
-                    !terrain->get_voxel({at.x & 63, at.y & 63, at.z & 63}).is_empty()) {
+                    !terrain->get_color({at.x & 63, at.y & 63, at.z & 63}).is_empty()) {
                     return std::unexpected(placement_error::terrain_conflict);
                 }
                 if (placements_.at(at).is_valid()) {
@@ -263,7 +263,7 @@ auto world_grid::seat_fixture_(
         for (int32 x = entry.under_low.x; x <= entry.under_high.x; ++x) {
             const auto* ground = support_reads.find_chunk({x >> 6, entry.under_low.y >> 6, z >> 6});
             if (ground != nullptr &&
-                !ground->get_voxel({x & 63, entry.under_low.y & 63, z & 63}).is_empty()) {
+                !ground->get_color({x & 63, entry.under_low.y & 63, z & 63}).is_empty()) {
                 supported = true;
                 break;
             }
@@ -447,7 +447,7 @@ auto world_grid::check_support_near_(
                 }
                 const auto* ground = find_chunk({x >> 6, entry.under_low.y >> 6, z >> 6});
                 if (ground != nullptr &&
-                    !ground->get_voxel({x & 63, entry.under_low.y & 63, z & 63}).is_empty()) {
+                    !ground->get_color({x & 63, entry.under_low.y & 63, z & 63}).is_empty()) {
                     supported = true;
                     break;
                 }
@@ -545,7 +545,7 @@ auto world_grid::reconcile_fixture_chunk_(
             for (int64 z = from.z; z <= to.z && !conflict; ++z) {
                 for (int64 x = from.x; x <= to.x; ++x) {
                     if (!terrain
-                             ->get_voxel(
+                             ->get_color(
                                  {static_cast<int32>(x & 63),
                                   static_cast<int32>(y & 63),
                                   static_cast<int32>(z & 63)}

@@ -521,7 +521,7 @@ auto model_system::on_remove(
 }
 
 auto model_system::flash(
-    entity e, voxel color, float32 strength
+    entity e, color_id color, float32 strength
 ) -> void {
     const auto level = static_cast<uint8>(std::lround(math::clamp(strength, 0.0f, 1.0f) * 255.0f));
     auto* state      = world_->registry().try_get<flash_component>(e);

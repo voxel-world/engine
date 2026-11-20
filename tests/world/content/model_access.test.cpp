@@ -23,7 +23,7 @@ TEST_CASE(
     vw::content::model_store store;
     auto builder = store.create_builder({64, 64, 64});
     REQUIRE(builder);
-    REQUIRE(builder->set_voxel({1, 2, 3}, matter{voxels::gray[8], material{3}}));
+    REQUIRE(builder->set_voxel({1, 2, 3}, voxel{color_ids::gray[8], material_id{3}}));
     REQUIRE(builder->set_state({1, 2, 3}, voxel_state{7}));
     auto owner = store.create_dynamic(std::move(*builder));
     REQUIRE(owner);
@@ -51,10 +51,10 @@ TEST_CASE(
     REQUIRE(store.metrics().active_leases == before.active_leases);
     auto edit = vw::content::edit_model_resource(store, *owner);
     REQUIRE(edit);
-    edit->set(1, 2, 3, voxels::air);
+    edit->set(1, 2, 3, color_ids::air);
     REQUIRE(edit->commit());
-    REQUIRE(resource->read().get_voxel(1, 2, 3).is_empty());
-    REQUIRE(first.read().get_matter(1, 2, 3) == matter{voxels::gray[8], material{3}});
+    REQUIRE(resource->read().get_color(1, 2, 3).is_empty());
+    REQUIRE(first.read().get_voxel(1, 2, 3) == voxel{color_ids::gray[8], material_id{3}});
     REQUIRE(second.read().get_state(1, 2, 3) == voxel_state{7});
 }
 
@@ -67,7 +67,7 @@ TEST_CASE(
         vw::content::model_store store;
         auto builder = store.create_builder({64, 64, 64});
         REQUIRE(builder);
-        REQUIRE(builder->set_voxel({1, 2, 3}, matter{voxels::gray[8], material{3}}));
+        REQUIRE(builder->set_voxel({1, 2, 3}, voxel{color_ids::gray[8], material_id{3}}));
         REQUIRE(builder->set_state({1, 2, 3}, voxel_state{7}));
         auto owner = store.create_dynamic(std::move(*builder));
         REQUIRE(owner);
@@ -80,7 +80,7 @@ TEST_CASE(
     }
     bool read = false;
     std::thread worker{[held = std::move(snapshot), &read]() mutable {
-        read = held.read().get_matter(1, 2, 3) == matter{voxels::gray[8], material{3}} &&
+        read = held.read().get_voxel(1, 2, 3) == voxel{color_ids::gray[8], material_id{3}} &&
             held.read().get_state(1, 2, 3) == voxel_state{7};
         held = vw::content::model_snapshot{};
     }};
@@ -95,7 +95,7 @@ TEST_CASE(
     vw::content::model_store store;
     auto builder = store.create_builder({64, 64, 64});
     REQUIRE(builder);
-    REQUIRE(builder->fill(voxels::gray[8]));
+    REQUIRE(builder->fill(color_ids::gray[8]));
     auto owner = store.create_dynamic(std::move(*builder));
     REQUIRE(owner);
     auto resource = vw::content::resource_from(store, owner->reference());
@@ -125,7 +125,7 @@ TEST_CASE(
     vw::content::model_store store{registry.get_identity_pool()};
     auto builder = store.create_builder({64, 64, 64});
     REQUIRE(builder);
-    REQUIRE(builder->set_voxel({1, 2, 3}, voxels::gray[8]));
+    REQUIRE(builder->set_voxel({1, 2, 3}, color_ids::gray[8]));
     auto owner = store.create_dynamic(std::move(*builder));
     REQUIRE(owner);
     auto resource = vw::content::resource_from(store, owner->reference());
@@ -138,13 +138,13 @@ TEST_CASE(
     owner->reset();
     REQUIRE_FALSE(borrowed.read_voxels().valid());
     REQUIRE_FALSE(staged.voxel_resource().valid());
-    REQUIRE(staged.read_voxels().get_voxel(1, 2, 3) == voxels::gray[8]);
+    REQUIRE(staged.read_voxels().get_color(1, 2, 3) == color_ids::gray[8]);
     REQUIRE(store.metrics().active_leases == 1);
     {
         auto terrain = staged.clone_terrain();
         REQUIRE(store.metrics().active_leases == 2);
         REQUIRE(terrain.cover_payload().empty());
-        REQUIRE(terrain.read_voxels().get_voxel(1, 2, 3) == voxels::gray[8]);
+        REQUIRE(terrain.read_voxels().get_color(1, 2, 3) == color_ids::gray[8]);
     }
     REQUIRE(store.metrics().active_leases == 1);
     {
@@ -158,7 +158,7 @@ TEST_CASE(
         REQUIRE(restored_resource);
         REQUIRE(copied.bind_voxels(*restored_resource));
         REQUIRE(store.metrics().active_leases == 1);
-        REQUIRE(copied.read_voxels().get_voxel(1, 2, 3) == voxels::gray[8]);
+        REQUIRE(copied.read_voxels().get_color(1, 2, 3) == color_ids::gray[8]);
     }
     auto wrong_builder = store.create_builder({1, 1, 1});
     REQUIRE(wrong_builder);
@@ -170,7 +170,7 @@ TEST_CASE(
     REQUIRE_FALSE(rejected);
     REQUIRE(rejected.error() == vw::content::model_error::invalid_extents);
     REQUIRE(wrong_lease->valid());
-    REQUIRE(staged.read_voxels().get_voxel(1, 2, 3) == voxels::gray[8]);
+    REQUIRE(staged.read_voxels().get_color(1, 2, 3) == color_ids::gray[8]);
 }
 
 TEST_CASE(
@@ -180,7 +180,7 @@ TEST_CASE(
     vw::content::model_registry registry;
     vw::content::model_store store{registry.get_identity_pool()};
     auto staging = vw::content::create_model_resource(registry, vec3i{64, 64, 64});
-    staging.edit().set(1, 2, 3, voxels::gray[8]);
+    staging.edit().set(1, 2, 3, color_ids::gray[8]);
     vw::content::chunk_volume source{staging};
     source.set_boundary_air(spatial::cube::face::neg_x);
     vw::content::cover_layer payload;
@@ -195,7 +195,7 @@ TEST_CASE(
     REQUIRE(borrowed);
     REQUIRE(bridge.bind_voxels(*borrowed));
     REQUIRE(bridge.voxel_resource() == *borrowed);
-    REQUIRE(bridge.read_voxels().get_voxel(1, 2, 3) == voxels::gray[8]);
+    REQUIRE(bridge.read_voxels().get_color(1, 2, 3) == color_ids::gray[8]);
     REQUIRE(bridge.cover_payload().form_at({1, 2, 3}) == 2);
     REQUIRE(bridge.has_boundary_slice(spatial::cube::face::neg_x));
     REQUIRE(bridge.share_boundary() != source.share_boundary());
@@ -219,23 +219,23 @@ TEST_CASE(
     const auto before = source.identity();
     {
         auto edit = source.edit();
-        edit.set(0, 0, 0, matter{voxel{7}, material{2}});
-        edit.set(8, 4, 2, matter{voxel{9}, material{3}});
+        edit.set(0, 0, 0, voxel{color_id{7}, material_id{2}});
+        edit.set(8, 4, 2, voxel{color_id{9}, material_id{3}});
     }
     REQUIRE(source.identity().index == before.index);
     REQUIRE(source.identity().generation == before.generation + 1);
-    REQUIRE(alias.read().get_matter(8, 4, 2) == matter{voxel{9}, material{3}});
+    REQUIRE(alias.read().get_voxel(8, 4, 2) == voxel{color_id{9}, material_id{3}});
     auto snapshot = source.snapshot();
     REQUIRE(snapshot.identity() == source.identity());
     REQUIRE(snapshot.read().revision() == source.read().revision());
     const auto weak = source.weak();
     REQUIRE(weak.lock() == source);
     auto clone = vw::content::clone_model_resource(source, registry);
-    clone.edit().set_voxel(0, 0, 0, voxels::air);
-    REQUIRE(source.read().get_voxel(0, 0, 0) == voxel{7});
-    source.edit().fill(voxels::air);
-    REQUIRE(snapshot.read().get_voxel(0, 0, 0) == voxel{7});
-    REQUIRE(snapshot.read().get_voxel(8, 4, 2) == voxel{9});
+    clone.edit().set_voxel(0, 0, 0, color_ids::air);
+    REQUIRE(source.read().get_color(0, 0, 0) == color_id{7});
+    source.edit().fill(color_ids::air);
+    REQUIRE(snapshot.read().get_color(0, 0, 0) == color_id{7});
+    REQUIRE(snapshot.read().get_color(8, 4, 2) == color_id{9});
 }
 
 TEST_CASE(
@@ -246,14 +246,14 @@ TEST_CASE(
     vw::content::weak_model_resource weak;
     {
         auto source = vw::content::create_model_resource(registry, vec3i{1, 1, 1});
-        source.edit().fill(voxel{7});
+        source.edit().fill(color_id{7});
         weak = source.weak();
         held = source.snapshot();
     }
     REQUIRE(weak.expired());
     REQUIRE(held.valid());
     REQUIRE(held.read().size() == vec3i{1, 1, 1});
-    REQUIRE(held.read().get_voxel(0, 0, 0) == voxel{7});
+    REQUIRE(held.read().get_color(0, 0, 0) == color_id{7});
 }
 
 TEST_CASE(
@@ -274,14 +274,14 @@ TEST_CASE(
         )
     };
     vw::content::model_registry registry;
-    const voxel_registry types;
+    const voxel_catalog types;
     vw::content::model_library library{
         registry, types, root.path, vw::content::model_library_mode::editor_legacy
     };
     auto source = vw::content::create_model_resource(registry, vec3i{4, 5, 6});
     {
         auto edit = source.edit();
-        edit.set_voxel(1, 2, 3, voxels::green[4]);
+        edit.set_voxel(1, 2, 3, color_ids::green[4]);
         edit.set_pivot({1.0F, 2.0F, 3.0F});
     }
     const vw::content::asset_ref ref{"models/resource.voxm"};
@@ -296,11 +296,11 @@ TEST_CASE(
     auto loaded = library.load_resource(ref);
     REQUIRE(loaded.has_value());
     REQUIRE(loaded->read().size() == source.read().size());
-    REQUIRE(loaded->read().get_voxel(1, 2, 3) == voxels::green[4]);
+    REQUIRE(loaded->read().get_color(1, 2, 3) == color_ids::green[4]);
     REQUIRE(loaded->read().pivot() == vec3f{1.0F, 2.0F, 3.0F});
     REQUIRE(loaded->key() != source.key());
-    loaded->edit().set_voxel(1, 2, 3, voxels::air);
-    REQUIRE(source.read().get_voxel(1, 2, 3) == voxels::green[4]);
+    loaded->edit().set_voxel(1, 2, 3, color_ids::air);
+    REQUIRE(source.read().get_color(1, 2, 3) == color_ids::green[4]);
 }
 TEST_CASE(
     "managed resources borrow identities and snapshots survive store destruction",
@@ -315,7 +315,7 @@ TEST_CASE(
         auto legacy  = vw::content::create_model_resource(registry, vec3i{1, 1, 1});
         auto builder = store.create_builder({9, 2, 1}, 3);
         REQUIRE(builder);
-        REQUIRE(builder->set_voxel({8, 1, 0}, matter{voxel{9}, material{3}}));
+        REQUIRE(builder->set_voxel({8, 1, 0}, voxel{color_id{9}, material_id{3}}));
         REQUIRE(builder->set_state({8, 1, 0}, voxel_state{7}));
         REQUIRE(builder->set_pivot({2, 1, 0}));
         auto owner = store.create_dynamic(std::move(*builder));
@@ -333,11 +333,11 @@ TEST_CASE(
         auto edit           = vw::content::edit_model_resource(store, *owner);
         REQUIRE(edit);
         REQUIRE(store.validate_owner(*owner).error() == vw::content::model_error::busy_writer);
-        edit->set(8, 1, 0, voxels::air);
+        edit->set(8, 1, 0, color_ids::air);
         REQUIRE(edit->commit());
         REQUIRE(borrowed.identity().index == identity.index);
         REQUIRE(borrowed.identity().generation == identity.generation + 1);
-        REQUIRE(snapshot.read().get_voxel(8, 1, 0) == voxel{9});
+        REQUIRE(snapshot.read().get_color(8, 1, 0) == color_id{9});
         REQUIRE(snapshot.read().get_state(8, 1, 0) == voxel_state{7});
         REQUIRE(snapshot.read().world_units_per_voxel() == 3);
         REQUIRE(snapshot.read().pivot() == vec3f{2, 1, 0});
@@ -349,7 +349,7 @@ TEST_CASE(
     REQUIRE_FALSE(borrowed.valid());
     REQUIRE_FALSE(borrowed.read().valid());
     REQUIRE_FALSE(weak.lock());
-    REQUIRE(snapshot.read().get_matter(8, 1, 0) == matter{voxel{9}, material{3}});
+    REQUIRE(snapshot.read().get_voxel(8, 1, 0) == voxel{color_id{9}, material_id{3}});
 }
 
 TEST_CASE(
@@ -366,14 +366,14 @@ TEST_CASE(
     {
         auto uncommitted = vw::content::edit_model_resource(store, *owner);
         REQUIRE(uncommitted);
-        uncommitted->set(0, 0, 0, voxel{7});
+        uncommitted->set(0, 0, 0, color_id{7});
     }
     REQUIRE(resource->read().is_empty(0, 0, 0));
     REQUIRE(resource->identity() == identity);
     auto edit = vw::content::edit_model_resource(store, *owner);
     REQUIRE(edit);
-    edit->set(0, 0, 0, voxel{9});
-    edit->set(9, 0, 0, voxel{7});
+    edit->set(0, 0, 0, color_id{9});
+    edit->set(9, 0, 0, color_id{7});
     REQUIRE(edit->commit().error() == vw::content::model_error::invalid_position);
     REQUIRE(resource->read().is_empty(0, 0, 0));
     REQUIRE(resource->identity() == identity);
@@ -428,10 +428,10 @@ TEST_CASE(
         )
     };
     vw::content::model_registry registry;
-    const voxel_registry types;
+    const voxel_catalog types;
     vw::content::model_library library{registry, types, root.path};
     auto source = vw::content::create_model_resource(registry, vec3i{3, 2, 1});
-    source.edit().set(1, 1, 0, voxels::green[4]);
+    source.edit().set(1, 1, 0, color_ids::green[4]);
     const vw::content::asset_ref ref{"models/static.voxm"};
     REQUIRE(library.save_resource(ref, source));
     auto first  = library.load_resource(ref);
@@ -445,8 +445,8 @@ TEST_CASE(
     auto editable = library.load_editable_resource(ref);
     REQUIRE(editable);
     REQUIRE_FALSE(editable->managed());
-    editable->edit().set(1, 1, 0, voxels::air);
-    REQUIRE(first->read().get_voxel(1, 1, 0) == voxels::green[4]);
+    editable->edit().set(1, 1, 0, color_ids::air);
+    REQUIRE(first->read().get_color(1, 1, 0) == color_ids::green[4]);
     REQUIRE(library.save_resource(ref, *first));
     const auto old_key = first->key();
     library.forget(ref);
@@ -455,10 +455,10 @@ TEST_CASE(
     auto reloaded = library.load_resource(ref);
     REQUIRE(reloaded);
     REQUIRE(reloaded->key() != old_key);
-    REQUIRE(reloaded->read().get_voxel(1, 1, 0) == voxels::green[4]);
+    REQUIRE(reloaded->read().get_color(1, 1, 0) == color_ids::green[4]);
     library.adopt_resource(ref, source);
-    source.edit().fill(voxels::air);
-    REQUIRE(library.find_resource(ref).read().get_voxel(1, 1, 0) == voxels::green[4]);
+    source.edit().fill(color_ids::air);
+    REQUIRE(library.find_resource(ref).read().get_color(1, 1, 0) == color_ids::green[4]);
 }
 
 TEST_CASE(
@@ -468,7 +468,7 @@ TEST_CASE(
     vw::content::model_store store;
     auto builder = store.create_builder({1, 1, 1});
     REQUIRE(builder);
-    REQUIRE(builder->set_voxel({0, 0, 0}, voxel{7}));
+    REQUIRE(builder->set_voxel({0, 0, 0}, color_id{7}));
     auto owner = store.create_dynamic(std::move(*builder));
     REQUIRE(owner);
     auto resource = vw::content::resource_from(store, owner->reference());
@@ -480,14 +480,14 @@ TEST_CASE(
     REQUIRE(lease);
     auto edit = vw::content::edit_model_resource(store, *owner);
     REQUIRE(edit);
-    edit->set(0, 0, 0, voxel{9});
+    edit->set(0, 0, 0, color_id{9});
     REQUIRE(edit->commit());
-    REQUIRE(alias.read().get_voxel(0, 0, 0) == voxel{9});
+    REQUIRE(alias.read().get_color(0, 0, 0) == color_id{9});
     REQUIRE(alias.read().revision() == 2);
     REQUIRE(alias.identity().index == identity.index);
     REQUIRE(alias.identity().generation == identity.generation + 1);
     REQUIRE(alias.key() == key);
-    REQUIRE(lease->view().get_voxel(0, 0, 0) == voxel{7});
+    REQUIRE(lease->view().get_color(0, 0, 0) == color_id{7});
     std::vector<vw::content::dynamic_model_owner> owners;
     owners.reserve(256);
     for (uint32 index = 0; index < 256; ++index) {
@@ -497,7 +497,7 @@ TEST_CASE(
         REQUIRE(next_owner);
         owners.push_back(std::move(*next_owner));
     }
-    REQUIRE(alias.read().get_voxel(0, 0, 0) == voxel{9});
+    REQUIRE(alias.read().get_color(0, 0, 0) == color_id{9});
     const auto weak = alias.weak();
     owner->reset();
     REQUIRE_FALSE(alias.valid());
@@ -531,13 +531,13 @@ TEST_CASE(
     REQUIRE(scope);
     auto builder = store.create_builder({1, 1, 1});
     REQUIRE(builder);
-    REQUIRE(builder->fill(voxel{7}));
+    REQUIRE(builder->fill(color_id{7}));
     auto id = store.publish_static(std::move(*builder), *scope);
     REQUIRE(id);
     auto resource = vw::content::resource_from(store, vw::content::model_ref{*id});
     REQUIRE(resource);
     const auto weak = resource->weak();
-    REQUIRE(resource->read().get_voxel(0, 0, 0) == voxel{7});
+    REQUIRE(resource->read().get_color(0, 0, 0) == color_id{7});
     scope->reset();
     REQUIRE_FALSE(resource->valid());
     REQUIRE_FALSE(resource->read().valid());
@@ -553,9 +553,9 @@ TEST_CASE(
     vw::content::model_store store;
     auto builder = store.create_builder({17, 10, 9});
     REQUIRE(builder);
-    REQUIRE(builder->set_voxel({1, 2, 3}, voxel{7}));
-    REQUIRE(builder->set_voxel({7, 2, 3}, voxel{7}));
-    REQUIRE(builder->set_voxel({16, 9, 8}, voxel{9}));
+    REQUIRE(builder->set_voxel({1, 2, 3}, color_id{7}));
+    REQUIRE(builder->set_voxel({7, 2, 3}, color_id{7}));
+    REQUIRE(builder->set_voxel({16, 9, 8}, color_id{9}));
     auto owner = store.create_dynamic(std::move(*builder));
     REQUIRE(owner);
     auto resource = vw::content::resource_from(store, owner->reference());
@@ -582,7 +582,7 @@ TEST_CASE(
     REQUIRE(after.unique_dense_pages == before.unique_dense_pages);
     auto trimmed = vw::content::edit_model_resource(store, *owner);
     REQUIRE(trimmed);
-    trimmed->set_voxel({16, 9, 8}, voxels::air);
+    trimmed->set_voxel({16, 9, 8}, color_ids::air);
     REQUIRE(trimmed->commit());
     const auto row_bounds = vw::content::occupied_bounds(*resource);
     REQUIRE(row_bounds);
@@ -590,7 +590,7 @@ TEST_CASE(
     REQUIRE(row_bounds->max == vec3i{7, 2, 3});
     auto edit = vw::content::edit_model_resource(store, *owner);
     REQUIRE(edit);
-    edit->fill(voxel{7});
+    edit->fill(color_id{7});
     REQUIRE(edit->commit());
     const auto filled = vw::content::occupied_bounds(*resource);
     REQUIRE(filled);
@@ -601,7 +601,7 @@ TEST_CASE(
     REQUIRE(old_bounds->min == vec3i{1, 2, 3});
     auto cleared = vw::content::edit_model_resource(store, *owner);
     REQUIRE(cleared);
-    cleared->fill(voxels::air);
+    cleared->fill(color_ids::air);
     REQUIRE(cleared->commit());
     REQUIRE_FALSE(vw::content::occupied_bounds(*resource));
     REQUIRE_FALSE(vw::content::occupied_bounds(vw::content::content_read_view{}));
@@ -614,14 +614,14 @@ TEST_CASE(
 ) {
     vw::content::model_registry registry;
     auto resource = vw::content::create_model_resource(registry, {64, 64, 64});
-    resource.edit().set({1, 2, 3}, voxels::gray[8]);
+    resource.edit().set({1, 2, 3}, color_ids::gray[8]);
     vw::content::cover_layer payload;
     REQUIRE(payload.set({1, 2, 3}, 2));
     vw::content::chunk_volume source{resource, payload};
     source.set_boundary_air(spatial::cube::face::neg_x);
     auto terrain = source.clone_terrain();
     REQUIRE(terrain.cover_payload().empty());
-    REQUIRE(terrain.read_voxels().get_matter({1, 2, 3}) == matter{voxels::gray[8]});
+    REQUIRE(terrain.read_voxels().get_voxel({1, 2, 3}) == voxel{color_ids::gray[8]});
     REQUIRE(terrain.has_boundary_slice(spatial::cube::face::neg_x));
     REQUIRE(terrain.boundary_revision() == source.boundary_revision());
     REQUIRE(source.cover_payload().form_at({1, 2, 3}) == 2);

@@ -61,7 +61,7 @@ struct ground_reader final {
             near_known = true;
         }
         const vec3i local{x - (coord.x * side), y - (coord.y * side), z - (coord.z * side)};
-        return (near_chunk != nullptr && !near_chunk->get_voxel(local).is_empty()) ||
+        return (near_chunk != nullptr && !near_chunk->get_color(local).is_empty()) ||
             grid->fixture_at({x, y, z}).is_valid();
     }
 

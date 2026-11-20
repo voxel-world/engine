@@ -5,15 +5,6 @@ import vw.core;
 
 namespace vw::content {
 
-namespace {
-
-[[nodiscard]] auto swaying_materials() -> const material_set& {
-    static const material_set swaying = default_material_table().swaying();
-    return swaying;
-}
-
-}  // namespace
-
 chunk_volume::chunk_volume(
     const chunk_volume& other
 )
@@ -109,7 +100,7 @@ auto chunk_volume::set_boundary_air(
 }
 
 auto chunk_volume::set_boundary_slice(
-    spatial::cube::face face, content_read_view neighbor
+    spatial::cube::face face, content_read_view neighbor, const material_set& swaying
 ) -> void {
     constexpr int32 side = face_occupancy::side;
 
@@ -138,9 +129,9 @@ auto chunk_volume::set_boundary_slice(
             leaves.clear();
             break;
         case model_fill::mixed:
-            static_cast<void>(neighbor.extract_face(
-                spatial::cube::opposite(face), plane, swaying_materials(), leaves
-            ));
+            static_cast<void>(
+                neighbor.extract_face(spatial::cube::opposite(face), plane, swaying, leaves)
+            );
             break;
     }
 

@@ -29,7 +29,7 @@ TEST_CASE(
     vw::content::page_pool pool;
 
     const uint32 first = pool.alloc_dense();
-    pool.get_dense(first).fill(voxel{7});
+    pool.get_dense(first).fill(color_id{7});
 
     pool.free_dense(first);
     REQUIRE(pool.allocated_count() == 0);
@@ -38,7 +38,7 @@ TEST_CASE(
     const uint32 again = pool.alloc_dense();
     REQUIRE(again == first);
     REQUIRE(pool.free_count() == 0);
-    REQUIRE(pool.get_dense(again)[0] == voxel{7});
+    REQUIRE(pool.get_dense(again)[0] == color_id{7});
 }
 
 TEST_CASE(
@@ -48,14 +48,14 @@ TEST_CASE(
 
     const uint32 early = pool.alloc_dense();
     auto* held         = &pool.get_dense(early);
-    pool.get_dense(early).fill(voxel{3});
+    pool.get_dense(early).fill(color_id{3});
 
     for (uint32 i = 0; i < vw::content::page_pool::block_size + 16; ++i) {
         static_cast<void>(pool.alloc_dense());
     }
 
     REQUIRE(&pool.get_dense(early) == held);
-    REQUIRE(pool.get_dense(early)[0] == voxel{3});
+    REQUIRE(pool.get_dense(early)[0] == color_id{3});
 }
 
 TEST_CASE(
@@ -138,11 +138,11 @@ TEST_CASE(
 TEST_CASE(
     "page descriptors distinguish air uniform and dense without payload aliases", "[asset][pages]"
 ) {
-    const auto air = vw::content::page_entry::make_uniform(voxel{});
+    const auto air = vw::content::page_entry::make_uniform(color_id{});
     REQUIRE(air.mode() == vw::content::page_mode::empty);
-    const auto uniform = vw::content::page_entry::make_uniform(voxel{255});
+    const auto uniform = vw::content::page_entry::make_uniform(color_id{255});
     REQUIRE(uniform.mode() == vw::content::page_mode::uniform);
-    REQUIRE(uniform.fill_voxel() == voxel{255});
+    REQUIRE(uniform.fill_color() == color_id{255});
     const uint32 last = vw::content::page_pool::dense_store::capacity - 1;
     const auto dense  = vw::content::page_entry::make_dense(last);
     REQUIRE(dense.mode() == vw::content::page_mode::dense);
@@ -160,7 +160,9 @@ TEST_CASE(
         for (int32 y = 0; y < 8; ++y) {
             for (int32 x = 0; x < 8; ++x) {
                 cells[static_cast<std::size_t>(x + 8 * y + 64 * z)] =
-                    ((x + y * 3 + z * 7) % 5) == 0 ? voxel{} : voxel{static_cast<uint8>(128 + x)};
+                    ((x + y * 3 + z * 7) % 5) == 0 ?
+                    color_id{} :
+                    color_id{static_cast<uint8>(128 + x)};
             }
         }
     }
@@ -172,7 +174,7 @@ TEST_CASE(
             uint32 expected = 0;
             for (int32 x = 0; x < 8; ++x) {
                 const auto value = cells[static_cast<std::size_t>(x + 8 * y + 64 * z)];
-                REQUIRE(view.voxel_at(x, y, z) == value);
+                REQUIRE(view.color_at(x, y, z) == value);
                 if (!value.is_empty()) {
                     expected |= uint32{1} << x;
                 }
@@ -189,13 +191,13 @@ TEST_CASE(
 ) {
     vw::content::page_pool pool;
     const auto slots = pool.alloc_dense_batch(3);
-    pool.get_dense(slots[0]).fill(voxel{173});
+    pool.get_dense(slots[0]).fill(color_id{173});
     pool.retain_dense_batch(slots);
     REQUIRE(pool.dense_count() == 3);
     pool.free_dense_batch(slots);
     REQUIRE(pool.dense_count() == 3);
     REQUIRE(pool.free_count() == 0);
-    REQUIRE(pool.get_dense(slots[0])[37] == voxel{173});
+    REQUIRE(pool.get_dense(slots[0])[37] == color_id{173});
     const auto fresh = pool.alloc_dense();
     REQUIRE(std::ranges::find(slots, fresh) == slots.end());
     pool.free_dense(slots[1]);
@@ -215,7 +217,7 @@ TEST_CASE(
 ) {
     vw::content::page_pool pool;
     const auto first = pool.alloc_dense();
-    pool.get_dense(first).fill(voxel{213});
+    pool.get_dense(first).fill(color_id{213});
     const auto* address = &pool.get_dense(first);
     std::atomic<bool> start{false};
     std::atomic<bool> correct{true};
@@ -225,7 +227,7 @@ TEST_CASE(
         }
         for (uint32 pass = 0; pass < 10000; ++pass) {
             const auto& page = std::as_const(pool).get_dense(first);
-            if (&page != address || page[pass % page.size()] != voxel{213}) {
+            if (&page != address || page[pass % page.size()] != color_id{213}) {
                 correct.store(false, std::memory_order_relaxed);
             }
         }

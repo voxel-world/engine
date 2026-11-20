@@ -17,7 +17,7 @@ public:
 
     model_library(
         model_registry& registry,
-        const voxel_registry& voxel_types,
+        const voxel_catalog& catalog,
         std::filesystem::path root,
         model_library_mode mode = model_library_mode::runtime_static
     );
@@ -66,7 +66,7 @@ public:
 
 private:
     model_registry* registry_;
-    const voxel_registry* voxel_types_;
+    const voxel_catalog* catalog_;
     std::filesystem::path root_;
     std::unordered_map<asset_ref, std::shared_ptr<model>> loaded_;
     model_library_mode mode_;

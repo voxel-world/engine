@@ -22,8 +22,8 @@ auto sink_mutex() -> std::mutex& {
     return instance;
 }
 
-auto file_sink() -> std::ofstream& {
-    static std::ofstream instance;
+auto file_sink() -> std::optional<fs::file_writer>& {
+    static std::optional<fs::file_writer> instance;
     return instance;
 }
 
@@ -121,11 +121,18 @@ auto add_file_sink(
 ) -> void {
     const std::lock_guard lock{sink_mutex()};
     auto& file = file_sink();
-    if (file.is_open()) {
-        file.close();
+    if (file) {
+        if (const auto closed = file->close(); !closed) {
+            std::println(std::cerr, "cannot close log file: {}", closed.error().describe());
+        }
     }
-    file.clear();
-    file.open(std::string{path}, std::ios::out | std::ios::trunc);
+    file.reset();
+    auto opened = fs::file_writer::open(std::filesystem::path{path});
+    if (opened) {
+        file.emplace(std::move(*opened));
+    } else {
+        std::println(std::cerr, "cannot open log file: {}", opened.error().describe());
+    }
 }
 
 auto write(
@@ -145,8 +152,13 @@ auto write(
     }
 
     auto& file = file_sink();
-    if (file.is_open()) {
-        file << std::format("[{}] [{}] {}\n", stamp, level_name(lvl), body) << std::flush;
+    if (file) {
+        const auto written =
+            file->write_text(std::format("[{}] [{}] {}\n", stamp, level_name(lvl), body));
+        if (!written) {
+            std::println(std::cerr, "cannot write log file: {}", written.error().describe());
+            file.reset();
+        }
     }
 }
 

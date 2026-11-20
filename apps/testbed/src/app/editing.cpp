@@ -62,7 +62,7 @@ namespace vw::testbed {
             at.z * generator_params_.world_units_per_voxel,
         };
 
-        if (!world_grid_->get_voxel(world).is_empty()) {
+        if (!world_grid_->get_color(world).is_empty()) {
             return voxel_pick{.solid_voxel_pos = at, .empty_voxel_pos = empty};
         }
 
@@ -144,14 +144,14 @@ auto testbed_app::apply_tool_() -> void {
 
     world_grid_->set_voxel(
         {cell.x * scale, cell.y * scale, cell.z * scale},
-        placing ? voxel_menu[static_cast<std::size_t>(place_choice_)].id : matter{}
+        placing ? voxel_menu[static_cast<std::size_t>(place_choice_)].id : voxel{}
     );
 
     ++edit_clicks_;
 }
 
 auto testbed_app::drop_emitter(
-    matter id, int32 radius
+    voxel id, int32 radius
 ) -> void {
     const int32 scale = generator_params_.world_units_per_voxel;
 

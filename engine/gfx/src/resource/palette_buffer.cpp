@@ -39,21 +39,27 @@ auto palette_color_of(
     return vec3f{decode(clr.r()), decode(clr.g()), decode(clr.b())};
 }
 
+auto palette_material_of(
+    const voxel_catalog& catalog, material_id id
+) -> vec4f {
+    return vec4f{static_cast<float32>(catalog.materials.get(id).glow) / 255.0F, 0.0F, 0.0F, 0.0F};
+}
+
 palette_buffer::palette_buffer(
     vulkan_context& context,
     vk::DescriptorPool descriptor_pool,
     vk::DescriptorSetLayout descriptor_set_layout,
-    const voxel_registry& registry
+    const voxel_catalog& catalog
 )
     : context_(&context)
     , descriptor_pool_(descriptor_pool)
     , descriptor_set_layout_(descriptor_set_layout) {
-    const std::span<const voxel_type> types = registry.all();
+    const std::span<const color_def> types = catalog.colors.all();
 
     std::vector<palette_entry> palette_data;
     palette_data.reserve(types.size());
-    for (const voxel_type& type : types) {
-        const color clr = type.clr;
+    for (const color_def& type : types) {
+        const color clr = type.value;
 
         palette_data.push_back(
             palette_entry{
@@ -62,14 +68,14 @@ palette_buffer::palette_buffer(
         );
     }
 
-    const material_table& materials = default_material_table();
+    const material_catalog& materials = catalog.materials;
 
     std::vector<material_entry> material_data;
     material_data.reserve(materials.all().size());
-    for (const material_type& row : materials.all()) {
+    for (const material_def& row : materials.all()) {
         material_data.push_back(
             material_entry{
-                .look = vec4f{static_cast<float32>(row.glow) / 255.0f, 0.0f, 0.0f, 0.0f},
+                .look = palette_material_of(catalog, row.id),
             }
         );
     }

@@ -24,7 +24,9 @@ struct health_component {
 
 }  // namespace
 
-TEST_CASE("registry create and destroy", "[registry]") {
+TEST_CASE(
+    "registry create and destroy", "[registry]"
+) {
     registry reg;
 
     auto e0 = reg.create();
@@ -38,7 +40,9 @@ TEST_CASE("registry create and destroy", "[registry]") {
     REQUIRE(e2.generation == 1);
 }
 
-TEST_CASE("registry add and get components", "[registry]") {
+TEST_CASE(
+    "registry add and get components", "[registry]"
+) {
     registry reg;
     auto e = reg.create();
 
@@ -49,7 +53,9 @@ TEST_CASE("registry add and get components", "[registry]") {
     REQUIRE_FALSE(reg.has<velocity_component>(e));
 }
 
-TEST_CASE("registry emplace constructs in place", "[registry]") {
+TEST_CASE(
+    "registry emplace constructs in place", "[registry]"
+) {
     registry reg;
     auto e = reg.create();
 
@@ -58,7 +64,9 @@ TEST_CASE("registry emplace constructs in place", "[registry]") {
     REQUIRE(reg.get<health_component>(e).hp == 55);
 }
 
-TEST_CASE("registry remove components", "[registry]") {
+TEST_CASE(
+    "registry remove components", "[registry]"
+) {
     registry reg;
     auto e = reg.create();
 
@@ -67,7 +75,9 @@ TEST_CASE("registry remove components", "[registry]") {
     REQUIRE_FALSE(reg.has<position_component>(e));
 }
 
-TEST_CASE("registry remove_all", "[registry]") {
+TEST_CASE(
+    "registry remove_all", "[registry]"
+) {
     registry reg;
     auto e = reg.create();
 
@@ -82,7 +92,9 @@ TEST_CASE("registry remove_all", "[registry]") {
     REQUIRE_FALSE(reg.has<health_component>(e));
 }
 
-TEST_CASE("registry has is false for stale handles", "[registry]") {
+TEST_CASE(
+    "registry has is false for stale handles", "[registry]"
+) {
     registry reg;
     auto e = reg.create();
     reg.add<position_component>(e);
@@ -93,7 +105,9 @@ TEST_CASE("registry has is false for stale handles", "[registry]") {
     REQUIRE_FALSE(reg.alive(e));
 }
 
-TEST_CASE("registry batch_create", "[registry]") {
+TEST_CASE(
+    "registry batch_create", "[registry]"
+) {
     registry reg;
 
     auto entities = reg.batch_create(10);
@@ -103,7 +117,9 @@ TEST_CASE("registry batch_create", "[registry]") {
     }
 }
 
-TEST_CASE("registry batch_destroy", "[registry]") {
+TEST_CASE(
+    "registry batch_destroy", "[registry]"
+) {
     registry reg;
 
     auto entities = reg.batch_create(5);
@@ -115,7 +131,9 @@ TEST_CASE("registry batch_destroy", "[registry]") {
     }
 }
 
-TEST_CASE("registry batch_add", "[registry]") {
+TEST_CASE(
+    "registry batch_add", "[registry]"
+) {
     registry reg;
 
     auto entities = reg.batch_create(5);
@@ -127,7 +145,9 @@ TEST_CASE("registry batch_add", "[registry]") {
     }
 }
 
-TEST_CASE("registry batch_remove", "[registry]") {
+TEST_CASE(
+    "registry batch_remove", "[registry]"
+) {
     registry reg;
 
     auto entities = reg.batch_create(5);
@@ -139,7 +159,9 @@ TEST_CASE("registry batch_remove", "[registry]") {
     }
 }
 
-TEST_CASE("registry component_view", "[registry]") {
+TEST_CASE(
+    "registry component_view", "[registry]"
+) {
     registry reg;
 
     auto e0 = reg.create();
@@ -164,29 +186,34 @@ TEST_CASE("registry component_view", "[registry]") {
     REQUIRE(count == 2);
 }
 
-TEST_CASE("registry view over an unregistered component is empty", "[registry]") {
+TEST_CASE(
+    "registry view over an unregistered component is empty", "[registry]"
+) {
     registry reg;
 
     auto e = reg.create();
     reg.add<position_component>(e);
 
-    auto view  = reg.view<position_component, health_component>();
-    int  count = 0;
+    auto view = reg.view<position_component, health_component>();
+    int count = 0;
     for ([[maybe_unused]] const auto& row : view) {
         ++count;
     }
     REQUIRE(count == 0);
 }
 
-TEST_CASE("registry change sets and dependencies", "[registry]") {
+TEST_CASE(
+    "registry change sets and dependencies", "[registry]"
+) {
     registry reg;
 
     auto e = reg.create();
     reg.add<position_component>(e);
     reg.add<velocity_component>(e);
 
-    reg.add_change_dep(component_id_of<position_component>(),
-                       component_id_of<velocity_component>());
+    reg.add_change_dep(
+        component_id_of<position_component>(), component_id_of<velocity_component>()
+    );
 
     reg.notify_changed<position_component>(e);
 
@@ -205,20 +232,25 @@ TEST_CASE("registry change sets and dependencies", "[registry]") {
     REQUIRE(reg.changed<position_component>().empty());
 }
 
-TEST_CASE("registry propagates a change only to entities holding the dependent", "[registry]") {
+TEST_CASE(
+    "registry propagates a change only to entities holding the dependent", "[registry]"
+) {
     registry reg;
 
     auto e = reg.create();
     reg.add<position_component>(e);
 
-    reg.add_change_dep(component_id_of<position_component>(),
-                       component_id_of<velocity_component>());
+    reg.add_change_dep(
+        component_id_of<position_component>(), component_id_of<velocity_component>()
+    );
     reg.notify_changed<position_component>(e);
 
     REQUIRE(reg.requested<velocity_component>().empty());
 }
 
-TEST_CASE("registry reports a change written after another actor read the set", "[registry]") {
+TEST_CASE(
+    "registry reports a change written after another actor read the set", "[registry]"
+) {
     registry reg;
     auto e = reg.create();
     reg.add<position_component>(e);
@@ -242,7 +274,9 @@ TEST_CASE("registry reports a change written after another actor read the set", 
     REQUIRE(late.front().writer == writer);
 }
 
-TEST_CASE("registry accepts a change order that puts the writer first", "[registry]") {
+TEST_CASE(
+    "registry accepts a change order that puts the writer first", "[registry]"
+) {
     registry reg;
     auto e = reg.create();
     reg.add<position_component>(e);
@@ -265,7 +299,9 @@ TEST_CASE("registry accepts a change order that puts the writer first", "[regist
     REQUIRE(reg.late_changes().empty());
 }
 
-TEST_CASE("registry ignores reads and writes made outside of an actor", "[registry]") {
+TEST_CASE(
+    "registry ignores reads and writes made outside of an actor", "[registry]"
+) {
     registry reg;
     auto e = reg.create();
     reg.add<position_component>(e);
@@ -282,7 +318,9 @@ TEST_CASE("registry ignores reads and writes made outside of an actor", "[regist
     REQUIRE(reg.late_changes().empty());
 }
 
-TEST_CASE("a change set holds each entity once, in the order it first changed", "[registry]") {
+TEST_CASE(
+    "a change set holds each entity once, in the order it first changed", "[registry]"
+) {
     registry reg;
     const auto first  = reg.create();
     const auto second = reg.create();
@@ -300,7 +338,10 @@ TEST_CASE("a change set holds each entity once, in the order it first changed", 
     REQUIRE(reg.changed<position_component>() == std::vector<entity>{first});
 }
 
-TEST_CASE("an entity born again on a freed index enters the change set apart from the old one", "[registry]") {
+TEST_CASE(
+    "an entity born again on a freed index enters the change set apart from the old one",
+    "[registry]"
+) {
     registry reg;
     const auto old_one = reg.create();
     reg.add<position_component>(old_one);
@@ -315,7 +356,9 @@ TEST_CASE("an entity born again on a freed index enters the change set apart fro
     REQUIRE(reg.changed<position_component>() == std::vector<entity>{old_one, new_one});
 }
 
-TEST_CASE("reading the sets of a component never seen changes nothing in the registry", "[registry]") {
+TEST_CASE(
+    "reading the sets of a component never seen changes nothing in the registry", "[registry]"
+) {
     registry reg;
     const registry& seen = reg;
     const uint32 pools   = reg.pool_count();
@@ -325,7 +368,9 @@ TEST_CASE("reading the sets of a component never seen changes nothing in the reg
     REQUIRE(reg.pool_count() == pools);
 }
 
-TEST_CASE("registry accepts a component registered without its type", "[registry]") {
+TEST_CASE(
+    "registry accepts a component registered without its type", "[registry]"
+) {
     registry reg;
 
     const uint32 script_component = component_id_of<struct script_tag>();
@@ -333,7 +378,7 @@ TEST_CASE("registry accepts a component registered without its type", "[registry
 
     auto& pool = reg.ensure_pool(script_component, layout);
 
-    auto e = reg.create();
+    auto e                              = reg.create();
     *static_cast<int*>(pool.emplace(e)) = 7;
 
     REQUIRE(reg.try_pool(script_component) == &pool);
@@ -346,7 +391,9 @@ TEST_CASE("registry accepts a component registered without its type", "[registry
     REQUIRE(ids.front() == script_component);
 }
 
-TEST_CASE("registry destroy drops component storage", "[registry]") {
+TEST_CASE(
+    "registry destroy drops component storage", "[registry]"
+) {
     registry reg;
 
     auto e = reg.create();

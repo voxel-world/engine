@@ -4,7 +4,7 @@ import std;
 
 import :types;
 import :vector;
-import :voxel;
+import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
 import :model.volume;
@@ -17,14 +17,14 @@ class model_writer;
 class voxel_batch {
 public:
     auto set(
-        vec3i pos, matter value
+        vec3i pos, voxel value
     ) -> voxel_batch& {
         edits_.push_back({.at = pos, .value = value, .kind = edit_kind::voxel});
         return *this;
     }
 
     auto fill_page(
-        vec3i page, matter value
+        vec3i page, voxel value
     ) -> voxel_batch& {
         edits_.push_back({.at = page, .value = value, .kind = edit_kind::page});
         return *this;
@@ -52,7 +52,7 @@ private:
 
     struct edit {
         vec3i at;
-        matter value;
+        voxel value;
         edit_kind kind;
     };
 
@@ -78,7 +78,7 @@ public:
     auto operator=(model_writer&&) -> model_writer&      = delete;
 
     auto set(
-        int32 x, int32 y, int32 z, matter value
+        int32 x, int32 y, int32 z, voxel value
     ) -> model_writer& {
         target_->set_voxel_raw_(x, y, z, value);
         touched_ = true;
@@ -86,7 +86,7 @@ public:
     }
 
     auto set(
-        vec3i pos, matter value
+        vec3i pos, voxel value
     ) -> model_writer& {
         return set(pos.x, pos.y, pos.z, value);
     }
@@ -100,7 +100,7 @@ public:
     }
 
     auto fill_page(
-        int32 px, int32 py, int32 pz, matter value
+        int32 px, int32 py, int32 pz, voxel value
     ) -> model_writer& {
         target_->fill_page_raw_(px, py, pz, value);
         touched_ = true;
@@ -108,7 +108,7 @@ public:
     }
 
     auto fill_page(
-        vec3i page, matter value
+        vec3i page, voxel value
     ) -> model_writer& {
         return fill_page(page.x, page.y, page.z, value);
     }
@@ -168,7 +168,7 @@ struct voxel_orientation {
 
 struct voxel_clip {
     vec3i size;
-    std::vector<matter> voxels;
+    std::vector<voxel> voxels;
     vec3f corner_from_pivot;
     std::vector<voxel_state> states;
     int32 world_units_per_voxel = 1;
@@ -179,7 +179,7 @@ struct voxel_clip {
 
     [[nodiscard]] auto at(
         vec3i pos
-    ) const -> matter {
+    ) const -> voxel {
         return voxels[index_of(pos)];
     }
 
@@ -210,7 +210,7 @@ enum class fill_scope : uint8 { every_cell, solid_only };
 [[nodiscard]] auto filled(
     const model& source,
     const voxel_bounds& region,
-    matter value,
+    voxel value,
     fill_scope scope,
     model_registry& registry
 ) -> std::shared_ptr<model>;
@@ -231,7 +231,7 @@ enum class fill_scope : uint8 { every_cell, solid_only };
 
 struct voxel_edit {
     vec3i position;
-    matter value;
+    voxel value;
 };
 
 [[nodiscard]] auto contains(vec3i size, vec3i position) -> bool;

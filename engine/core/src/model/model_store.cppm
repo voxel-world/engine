@@ -4,7 +4,7 @@ import std;
 import :types;
 import :vector;
 import :spatial.cube;
-import :voxel;
+import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
 import :model.content;
@@ -117,19 +117,19 @@ public:
     [[nodiscard]] inline auto pivot() const -> const vec3f& {
         return content_->pivot();
     }
-    [[nodiscard]] inline auto get_matter(
-        vec3i position
-    ) const -> matter {
-        return content_->get_matter(position);
-    }
     [[nodiscard]] inline auto get_voxel(
         vec3i position
     ) const -> voxel {
         return content_->get_voxel(position);
     }
+    [[nodiscard]] inline auto get_color(
+        vec3i position
+    ) const -> color_id {
+        return content_->get_color(position);
+    }
     [[nodiscard]] inline auto get_material(
         vec3i position
-    ) const -> material {
+    ) const -> material_id {
         return content_->get_material(position);
     }
     [[nodiscard]] inline auto get_state(
@@ -139,12 +139,12 @@ public:
     }
     [[nodiscard]] inline auto read_color_page(
         vec3i page
-    ) const -> voxel_channel_view<voxel> {
+    ) const -> voxel_channel_view<color_id> {
         return content_->read_color_page(page.x, page.y, page.z);
     }
     [[nodiscard]] inline auto read_material_page(
         vec3i page
-    ) const -> voxel_channel_view<material> {
+    ) const -> voxel_channel_view<material_id> {
         return content_->read_material_page(page.x, page.y, page.z);
     }
     [[nodiscard]] inline auto read_state_page(
@@ -163,19 +163,19 @@ public:
     ) const -> bool {
         return content_->is_empty(x, y, z);
     }
+    [[nodiscard]] inline auto get_color(
+        int32 x, int32 y, int32 z
+    ) const -> color_id {
+        return content_->get_color(x, y, z);
+    }
     [[nodiscard]] inline auto get_voxel(
         int32 x, int32 y, int32 z
     ) const -> voxel {
         return content_->get_voxel(x, y, z);
     }
-    [[nodiscard]] inline auto get_matter(
-        int32 x, int32 y, int32 z
-    ) const -> matter {
-        return content_->get_matter(x, y, z);
-    }
     [[nodiscard]] inline auto get_material(
         int32 x, int32 y, int32 z
-    ) const -> material {
+    ) const -> material_id {
         return content_->get_material(x, y, z);
     }
     [[nodiscard]] inline auto get_state(
@@ -188,10 +188,10 @@ public:
     ) const -> page_mode {
         return content_->get_page_mode(x, y, z);
     }
-    [[nodiscard]] inline auto get_page_fill(
+    [[nodiscard]] inline auto get_page_color(
         int32 x, int32 y, int32 z
-    ) const -> voxel {
-        return content_->get_page_fill(x, y, z);
+    ) const -> color_id {
+        return content_->get_page_color(x, y, z);
     }
     [[nodiscard]] inline auto get_page(
         int32 x, int32 y, int32 z
@@ -200,7 +200,7 @@ public:
     }
     [[nodiscard]] inline auto get_page_material(
         int32 x, int32 y, int32 z
-    ) const -> std::optional<material> {
+    ) const -> std::optional<material_id> {
         return content_->get_page_material(x, y, z);
     }
     [[nodiscard]] inline auto get_page_state(
@@ -210,12 +210,12 @@ public:
     }
     [[nodiscard]] inline auto read_color_page(
         int32 x, int32 y, int32 z
-    ) const -> voxel_channel_view<voxel> {
+    ) const -> voxel_channel_view<color_id> {
         return content_->read_color_page(x, y, z);
     }
     [[nodiscard]] inline auto read_material_page(
         int32 x, int32 y, int32 z
-    ) const -> voxel_channel_view<material> {
+    ) const -> voxel_channel_view<material_id> {
         return content_->read_material_page(x, y, z);
     }
     [[nodiscard]] inline auto read_state_page(
@@ -326,13 +326,13 @@ public:
     [[nodiscard]] auto read() const -> content_read_view {
         return content_ ? content_read_view{content_.get(), 0} : content_read_view{};
     }
-    auto set_voxel(vec3i position, matter value) -> std::expected<void, model_error>;
+    auto set_voxel(vec3i position, voxel value) -> std::expected<void, model_error>;
     auto set_state(vec3i position, voxel_state state) -> std::expected<void, model_error>;
     auto set_pivot(vec3f pivot) -> std::expected<void, model_error>;
     auto compact_pages() -> uint32 {
         return content_ ? content_->compact_pages() : 0;
     }
-    auto fill(matter value) -> std::expected<void, model_error>;
+    auto fill(voxel value) -> std::expected<void, model_error>;
 
 private:
     friend class model_store;
@@ -419,11 +419,11 @@ public:
     auto operator=(const model_edit_session&) -> model_edit_session& = delete;
     model_edit_session(model_edit_session&& other) noexcept;
     auto operator=(model_edit_session&& other) noexcept -> model_edit_session&;
-    auto set_voxel(vec3i position, matter value) -> std::expected<void, model_error>;
-    auto fill_page(vec3i page, matter value) -> std::expected<void, model_error>;
+    auto set_voxel(vec3i position, voxel value) -> std::expected<void, model_error>;
+    auto fill_page(vec3i page, voxel value) -> std::expected<void, model_error>;
     auto set_state(vec3i position, voxel_state state) -> std::expected<void, model_error>;
     auto set_pivot(vec3f pivot) -> std::expected<void, model_error>;
-    auto fill(matter value) -> std::expected<void, model_error>;
+    auto fill(voxel value) -> std::expected<void, model_error>;
     [[nodiscard]] auto read() const -> content_read_view;
     auto commit() -> std::expected<content_revision, model_error>;
     auto abort() -> void;

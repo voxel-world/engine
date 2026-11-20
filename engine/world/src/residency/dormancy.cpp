@@ -179,7 +179,7 @@ auto world::check_dormancy_links_(
 auto world::deactivate(
     entity root
 ) -> std::expected<void, world_dormancy_error> {
-    if (updating_ || lifecycle_committing_ || lifecycle_sealed_) {
+    if (updating_ || lifecycle_committing_) {
         return std::unexpected{world_dormancy_error::busy};
     }
     if (installed_systems_ != dormancy_supported_systems_) {
@@ -268,7 +268,7 @@ auto world::erase_dormant_unit_(
 auto world::reactivate(
     entity root
 ) -> std::expected<void, world_dormancy_error> {
-    if (updating_ || lifecycle_committing_ || lifecycle_sealed_) {
+    if (updating_ || lifecycle_committing_) {
         return std::unexpected{world_dormancy_error::busy};
     }
     if (installed_systems_ != dormancy_supported_systems_) {

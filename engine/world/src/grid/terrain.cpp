@@ -7,10 +7,10 @@ import vw.world.content;
 namespace vw::ecs {
 
 chunk_loader::chunk_loader(
-    std::unique_ptr<terrain_generator> generator, job_system& jobs, int32 voxels_per_cell
+    std::unique_ptr<terrain_generator> generator, task_executor& jobs, int32 voxels_per_cell
 )
     : generator_(std::move(generator))
-    , jobs_(&jobs)
+    , executor_(&jobs)
     , generation_jobs_(jobs)
     , voxels_per_cell_(std::max(voxels_per_cell, 1)) {}
 
@@ -26,7 +26,7 @@ auto chunk_loader::request(
     }
     pending_columns_.insert(coord);
 
-    if (!jobs_->submit(generation_jobs_, [this, coord](uint32) { generate_(coord); })) {
+    if (!executor_->submit(generation_jobs_, [this, coord](uint32) { generate_(coord); })) {
         pending_columns_.erase(coord);
         return false;
     }
@@ -378,7 +378,7 @@ auto perlin_terrain_generator::carve_caves_(
                         for (int32 x = cx * stride; x < x_end; ++x) {
                             const float32 tx = static_cast<float32>(x - (cx * stride)) * inv;
                             if (std::lerp(z0v, z1v, tx) > 0.0F) {
-                                writer.set(x, y, z, voxels::air);
+                                writer.set(x, y, z, color_ids::air);
                             }
                         }
                     }
@@ -554,9 +554,9 @@ auto perlin_terrain_generator::paint_at_(
     return paint_of(biomes_[shape.biome], column);
 }
 
-auto perlin_terrain_generator::rock_voxel_at(
+auto perlin_terrain_generator::rock_color_at(
     int32 wy
-) const -> voxel {
+) const -> color_id {
     if (wy < (params_.world_bottom_y + params_.bedrock_thickness)) {
         return terrain::bedrock;
     }
@@ -569,10 +569,10 @@ auto perlin_terrain_generator::rock_voxel_at(
     return terrain::stone_deep[4];
 }
 
-auto perlin_terrain_generator::voxel_at(
+auto perlin_terrain_generator::color_at(
     int32 wy, int32 surface, const column_paint& paint
-) const -> matter {
-    return paint.at(surface - wy).value_or(matter{rock_voxel_at(wy)});
+) const -> voxel {
+    return paint.at(surface - wy).value_or(voxel{rock_color_at(wy)});
 }
 
 auto perlin_terrain_generator::surface_height_at(
@@ -585,9 +585,9 @@ auto perlin_terrain_generator::surface_height_at(
     return shape.surface;
 }
 
-auto perlin_terrain_generator::surface_voxel_at(
+auto perlin_terrain_generator::surface_color_at(
     int32 wx, int32 wz
-) const -> std::optional<voxel> {
+) const -> std::optional<color_id> {
     const column_shape shape = shape_at(wx, wz);
     if (shape.is_void()) {
         return std::nullopt;
@@ -599,7 +599,7 @@ auto perlin_terrain_generator::surface_voxel_at(
         shape_at(wx, wz - 1).height,
         shape_at(wx, wz + 1).height
     );
-    return voxel_at(shape.surface, shape.surface, paint_at_(wx, wz, shape, slope)).color;
+    return color_at(shape.surface, shape.surface, paint_at_(wx, wz, shape, slope)).color;
 }
 
 auto perlin_terrain_generator::generate(
@@ -744,10 +744,10 @@ auto perlin_terrain_generator::cover_of_(
             if (local_y < 0 || local_y >= s || profile.bottom[(x * s) + z] > surface) {
                 continue;
             }
-            if (voxels.get_voxel(x, local_y, z).is_empty()) {
+            if (voxels.get_color(x, local_y, z).is_empty()) {
                 continue;
             }
-            if (local_y + 1 < s && !voxels.get_voxel(x, local_y + 1, z).is_empty()) {
+            if (local_y + 1 < s && !voxels.get_color(x, local_y + 1, z).is_empty()) {
                 continue;
             }
             entries.push_back({.support = vec3i{x, local_y, z}, .form = form});
@@ -792,8 +792,8 @@ auto perlin_terrain_generator::generate_chunk(
         }
 
         const bool one_rock = y0 >= bottom_cell &&
-            rock_voxel_at(y0 * voxels_per_cell) ==
-                rock_voxel_at((y1 * voxels_per_cell) + voxels_per_cell - 1);
+            rock_color_at(y0 * voxels_per_cell) ==
+                rock_color_at((y1 * voxels_per_cell) + voxels_per_cell - 1);
 
         for (int32 px = 0; px < pn; ++px) {
             for (int32 pz = 0; pz < pn; ++pz) {
@@ -806,7 +806,7 @@ auto perlin_terrain_generator::generate_chunk(
 
                 if (one_rock && y0 > profile.cell_of(profile.page_max_bottom[page]) &&
                     ((y1 * voxels_per_cell) + voxels_per_cell - 1) < profile.page_min_rock[page]) {
-                    writer.fill_page(px, py, pz, rock_voxel_at(y0 * voxels_per_cell));
+                    writer.fill_page(px, py, pz, rock_color_at(y0 * voxels_per_cell));
                     continue;
                 }
 
@@ -833,7 +833,7 @@ auto perlin_terrain_generator::generate_chunk(
                             const int32 wy =
                                 cell_y == surface_cell ? surface : cell_y * voxels_per_cell;
 
-                            writer.set(x, cell_y - base_y, z, voxel_at(wy, surface, paint));
+                            writer.set(x, cell_y - base_y, z, color_at(wy, surface, paint));
                         }
                     }
                 }

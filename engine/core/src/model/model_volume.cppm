@@ -4,7 +4,7 @@ import std;
 import :types;
 import :vector;
 import :spatial.cube;
-import :voxel;
+import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
 import :model.identity;
@@ -36,56 +36,56 @@ public:
     model(model&& other) noexcept;
     auto operator=(model&& other) noexcept -> model&;
 
-    auto set_voxel(int32 x, int32 y, int32 z, matter value) -> void;
+    auto set_voxel(int32 x, int32 y, int32 z, voxel value) -> void;
 
     // см. docs/architecture/world.md#мировая-сетка
     auto mark_changed() -> void;
 
     auto set_voxel(
-        vec3i pos, matter value
+        vec3i pos, voxel value
     ) -> void {
         set_voxel(pos.x, pos.y, pos.z, value);
     }
 
     auto set_voxel(
-        int32 x, int32 y, int32 z, voxel v, material made_of
+        int32 x, int32 y, int32 z, color_id v, material_id material
     ) -> void {
-        set_voxel(x, y, z, matter{v, made_of});
+        set_voxel(x, y, z, voxel{v, material});
     }
 
     auto set_voxel(
-        vec3i pos, voxel v, material made_of
+        vec3i pos, color_id v, material_id material
     ) -> void {
-        set_voxel(pos.x, pos.y, pos.z, matter{v, made_of});
+        set_voxel(pos.x, pos.y, pos.z, voxel{v, material});
     }
 
-    [[nodiscard]] auto get_matter(
+    [[nodiscard]] auto get_voxel(
         int32 x, int32 y, int32 z
-    ) const -> matter {
-        return matter{get_voxel(x, y, z), get_material(x, y, z)};
+    ) const -> voxel {
+        return voxel{get_color(x, y, z), get_material(x, y, z)};
     }
 
-    [[nodiscard]] auto get_matter(
+    [[nodiscard]] auto get_voxel(
         vec3i pos
-    ) const -> matter {
-        return get_matter(pos.x, pos.y, pos.z);
+    ) const -> voxel {
+        return get_voxel(pos.x, pos.y, pos.z);
     }
 
     [[nodiscard]] auto get_material(
         int32 x, int32 y, int32 z
-    ) const -> material {
+    ) const -> material_id {
         return content_.get_material(x, y, z);
     }
 
     [[nodiscard]] auto get_material(
         vec3i pos
-    ) const -> material {
+    ) const -> material_id {
         return get_material(pos.x, pos.y, pos.z);
     }
 
     [[nodiscard]] auto get_page_material(
         int32 px, int32 py, int32 pz
-    ) const -> std::optional<material> {
+    ) const -> std::optional<material_id> {
         return content_.get_page_material(px, py, pz);
     }
 
@@ -115,16 +115,16 @@ public:
         return content_.get_page_state(px, py, pz);
     }
 
-    [[nodiscard]] auto get_voxel(
+    [[nodiscard]] auto get_color(
         int32 x, int32 y, int32 z
-    ) const -> voxel {
-        return content_.get_voxel(x, y, z);
+    ) const -> color_id {
+        return content_.get_color(x, y, z);
     }
 
-    [[nodiscard]] auto get_voxel(
+    [[nodiscard]] auto get_color(
         vec3i pos
-    ) const -> voxel {
-        return get_voxel(pos.x, pos.y, pos.z);
+    ) const -> color_id {
+        return get_color(pos.x, pos.y, pos.z);
     }
 
     [[nodiscard]] auto is_empty(
@@ -207,7 +207,7 @@ public:
 
     auto invalidate() -> void;
 
-    auto fill(matter value) -> void;
+    auto fill(voxel value) -> void;
 
     [[nodiscard]] auto get_identity() const -> model_identity {
         return identity_;
@@ -223,10 +223,10 @@ public:
         return content_.get_page_mode(px, py, pz);
     }
 
-    [[nodiscard]] auto get_page_fill(
+    [[nodiscard]] auto get_page_color(
         int32 px, int32 py, int32 pz
-    ) const -> voxel {
-        return content_.get_page_fill(px, py, pz);
+    ) const -> color_id {
+        return content_.get_page_color(px, py, pz);
     }
 
     [[nodiscard]] auto get_page(
@@ -259,8 +259,8 @@ private:
     friend class model_writer;
     friend class model_edit_access;
     friend class model_resource;
-    auto set_voxel_raw_(int32 x, int32 y, int32 z, matter value) -> void;
-    auto fill_page_raw_(int32 px, int32 py, int32 pz, matter value) -> void;
+    auto set_voxel_raw_(int32 x, int32 y, int32 z, voxel value) -> void;
+    auto fill_page_raw_(int32 px, int32 py, int32 pz, voxel value) -> void;
     auto increment_generation_() -> void;
     model_identity_pool* identity_pool_;
     model_identity identity_;

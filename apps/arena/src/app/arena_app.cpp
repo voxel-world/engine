@@ -30,13 +30,12 @@ auto player_shadow() -> ecs::blob_shadow_component {
 }  // namespace
 
 arena_app::arena_app(
-    gfx::engine& eng
+    gfx::engine& eng, task_executor& executor
 )
     : app{eng}
+    , executor_{&executor}
     , model_library_(
-          eng.get_world().resource<vw::content::model_registry>(),
-          eng.get_voxel_registry(),
-          "assets"
+          eng.get_world().resource<vw::content::model_registry>(), eng.get_catalog(), "assets"
       )
     , assets_(parser_, model_library_) {
     if (auto layers = ecs::layer_table::load("assets/data/layers.json")) {
@@ -52,7 +51,7 @@ arena_app::arena_app(
     auto items = load_assets();
 
     auto& world  = get_engine().get_world();
-    auto effects = client::vfx_catalog::load("assets/data/vfx.json", world.voxel_types());
+    auto effects = client::vfx_catalog::load("assets/data/vfx.json", world.catalog());
     if (!effects) {
         log::warn("the effect catalog is refused: {}", effects.error());
     }
@@ -131,7 +130,7 @@ arena_app::arena_app(
          [this] { return skeletons_think_; }},
     };
 
-    const auto result = setup_world_grid(get_engine());
+    const auto result = setup_world_grid(get_engine().get_world(), *executor_);
     generator_params_ = result.generator_params;
 
     ground_.emplace(world, vec2i{0, 0});
@@ -384,7 +383,7 @@ auto arena_app::load_words_() -> void {
     const std::string_view path = ui_in_russian_ ? "assets/lang/ru.json" : "assets/lang/en.json";
     const auto text             = vw::fs::read_text(path);
     if (!text) {
-        log::warn("{}", vw::fs::describe(text.error()));
+        log::warn("{}", text.error().describe());
         return;
     }
     auto words = ui::text_table::parse(*text);
@@ -401,7 +400,7 @@ auto arena_app::load_interface_() -> void {
         const auto started                   = std::chrono::steady_clock::now();
         auto letters =
             vw::fs::read_text(font_path)
-                .transform_error(vw::fs::describe)
+                .transform_error([](const vw::fs::file_error& error) { return error.describe(); })
                 .and_then([](const std::string& text) { return ui::font::parse_bdf(text); });
         if (letters) {
             const std::chrono::duration<float64, std::milli> spent =
@@ -430,7 +429,7 @@ auto arena_app::load_interface_() -> void {
     }
     const auto layout = vw::fs::read_text(layout_path);
     if (!layout) {
-        log::warn("{}", vw::fs::describe(layout.error()));
+        log::warn("{}", layout.error().describe());
         return;
     }
     auto described = ui::atlas::parse(*layout);

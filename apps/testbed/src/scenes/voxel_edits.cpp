@@ -137,7 +137,7 @@ auto voxel_edits_scene::tick(
 
         if (build_known_air_) {
             auto edit = stand().grid().begin_edit();
-            if (!edit || !edit->set_voxel({x, y, z}, voxels::gray[8]) || !edit->commit()) {
+            if (!edit || !edit->set_voxel({x, y, z}, color_ids::gray[8]) || !edit->commit()) {
                 ++build_failures_;
                 build_failed_ = true;
                 return;
@@ -149,11 +149,11 @@ auto voxel_edits_scene::tick(
 
         const vec3i at{x * scale, y * scale, z * scale};
 
-        if (stand().grid().get_voxel(at).is_empty()) {
+        if (stand().grid().get_color(at).is_empty()) {
             continue;
         }
 
-        stand().grid().set_voxel(at, voxels::air);
+        stand().grid().set_voxel(at, color_ids::air);
         ++edits_;
         ++done;
     }

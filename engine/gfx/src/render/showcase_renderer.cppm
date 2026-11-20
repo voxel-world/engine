@@ -33,7 +33,7 @@ struct showcase_stats {
 
 class showcase_renderer {
 public:
-    showcase_renderer(vulkan_context& context, const voxel_registry& registry, vk::Extent2D extent);
+    showcase_renderer(vulkan_context& context, const voxel_catalog& catalog, vk::Extent2D extent);
     ~showcase_renderer();
 
     showcase_renderer(const showcase_renderer&)                    = delete;
@@ -90,7 +90,7 @@ private:
     auto create_pipeline_() -> void;
     auto create_target_() -> void;
     auto destroy_target_() -> void;
-    auto fill_tables_(const voxel_registry& registry) -> void;
+    auto fill_tables_(const voxel_catalog& catalog) -> void;
     [[nodiscard]] auto make_image_(
         vk::Format format,
         vk::ImageUsageFlags usage,
@@ -105,6 +105,7 @@ private:
     auto bind_frame_(frame_data& held) -> void;
 
     vulkan_context* context_;
+    const voxel_catalog* catalog_;
     shader vertex_shader_;
     shader fragment_shader_;
 

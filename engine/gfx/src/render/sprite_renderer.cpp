@@ -10,10 +10,10 @@ namespace vw::gfx {
 
 namespace {
 
-constexpr uint32 most_sheets          = 64;
-constexpr uint32 vertices_per_quad    = 6;
-constexpr vk::Format sheet_format     = vk::Format::eR8G8B8A8Srgb;
-constexpr uint32 frames_until_unused  = static_cast<uint32>(frames_in_flight) + 1;
+constexpr uint32 most_sheets                = 64;
+constexpr uint32 vertices_per_quad          = 6;
+constexpr vk::Format sheet_format           = vk::Format::eR8G8B8A8Srgb;
+constexpr uint32 frames_until_unused        = static_cast<uint32>(frames_in_flight) + 1;
 constexpr vk::DeviceSize first_vertex_bytes = 4096 * 20;
 
 auto memory_type_for(
@@ -173,7 +173,7 @@ auto sprite_renderer::make_pipeline_(
 
     vk::PipelineColorBlendAttachmentState blend{};
     blend.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                           vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
     blend.blendEnable         = vk::True;
     blend.srcColorBlendFactor = premultiplied ? vk::BlendFactor::eOne : vk::BlendFactor::eSrcAlpha;
     blend.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
@@ -238,7 +238,8 @@ auto sprite_renderer::make_image_(
     vk::MemoryAllocateInfo alloc_info{};
     alloc_info.allocationSize  = needs.size;
     alloc_info.memoryTypeIndex = memory_type_for(
-        context_->get_physical_device(), needs.memoryTypeBits,
+        context_->get_physical_device(),
+        needs.memoryTypeBits,
         vk::MemoryPropertyFlagBits::eDeviceLocal
     );
 
@@ -255,7 +256,9 @@ auto sprite_renderer::make_image_(
     made.set  = make_set_(made.view);
 
     made.staging = std::make_unique<buffer>(
-        *context_, pixels.pixels.size(), vk::BufferUsageFlagBits::eTransferSrc,
+        *context_,
+        pixels.pixels.size(),
+        vk::BufferUsageFlagBits::eTransferSrc,
         vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
     );
     made.staging->copy_from(pixels.pixels.data(), pixels.pixels.size());
@@ -315,7 +318,9 @@ auto sprite_renderer::point_sheet(
     fresh.set      = make_set_(view);
     fresh.uploaded = true;
     fresh.borrowed = true;
-    retired_.push_back({.image = std::move(sheets_[sheet.index]), .frames_left = frames_until_unused});
+    retired_.push_back(
+        {.image = std::move(sheets_[sheet.index]), .frames_left = frames_until_unused}
+    );
     sheets_[sheet.index] = std::move(fresh);
 }
 
@@ -353,7 +358,9 @@ auto sprite_renderer::replace_sheet(
         return;
     }
     sheet_image fresh = make_image_(pixels);
-    retired_.push_back({.image = std::move(sheets_[sheet.index]), .frames_left = frames_until_unused});
+    retired_.push_back(
+        {.image = std::move(sheets_[sheet.index]), .frames_left = frames_until_unused}
+    );
     sheets_[sheet.index] = std::move(fresh);
 }
 
@@ -371,7 +378,9 @@ auto sprite_renderer::submit(
         const vertex high_low{{quad.high.x, quad.low.y}, {quad.uv_high.x, quad.uv_low.y}, tint};
         const vertex high_high{quad.high, quad.uv_high, tint};
         const vertex low_high{{quad.low.x, quad.high.y}, {quad.uv_low.x, quad.uv_high.y}, tint};
-        vertices_.insert(vertices_.end(), {low_low, high_low, high_high, high_high, low_high, low_low});
+        vertices_.insert(
+            vertices_.end(), {low_low, high_low, high_high, high_high, low_high, low_low}
+        );
     }
     const auto count = static_cast<uint32>(vertices_.size()) - first;
 
@@ -408,8 +417,12 @@ auto sprite_renderer::record_uploads(
         to_write.subresourceRange    = whole_image();
 
         cmd.pipelineBarrier(
-            vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eTransfer, {}, nullptr,
-            nullptr, to_write
+            vk::PipelineStageFlagBits::eTopOfPipe,
+            vk::PipelineStageFlagBits::eTransfer,
+            {},
+            nullptr,
+            nullptr,
+            to_write
         );
 
         vk::BufferImageCopy copy{};
@@ -432,8 +445,12 @@ auto sprite_renderer::record_uploads(
         to_read.subresourceRange    = whole_image();
 
         cmd.pipelineBarrier(
-            vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader, {},
-            nullptr, nullptr, to_read
+            vk::PipelineStageFlagBits::eTransfer,
+            vk::PipelineStageFlagBits::eFragmentShader,
+            {},
+            nullptr,
+            nullptr,
+            to_read
         );
 
         sheet.uploaded = true;
@@ -451,7 +468,7 @@ auto sprite_renderer::draw(
         return;
     }
 
-    auto& held             = frame_vertices_[frame];
+    auto& held                  = frame_vertices_[frame];
     const vk::DeviceSize needed = vertices_.size() * sizeof(vertex);
     if (!held || held->get_size() < needed) {
         const vk::DeviceSize had = held ? held->get_size() : first_vertex_bytes;
@@ -469,11 +486,13 @@ auto sprite_renderer::draw(
     cmd.setViewport(0, viewport);
     cmd.setScissor(0, vk::Rect2D{{0, 0}, extent});
     cmd.pushConstants<sprite_push_constants>(
-        layout_, vk::ShaderStageFlagBits::eVertex, 0,
+        layout_,
+        vk::ShaderStageFlagBits::eVertex,
+        0,
         sprite_push_constants{
-            .inverse_extent = {
-                1.0f / static_cast<float32>(extent.width), 1.0f / static_cast<float32>(extent.height)
-            }
+            .inverse_extent =
+                {1.0f / static_cast<float32>(extent.width),
+                 1.0f / static_cast<float32>(extent.height)}
         }
     );
     cmd.bindVertexBuffers(0, held->get_buffer(), vk::DeviceSize{0});

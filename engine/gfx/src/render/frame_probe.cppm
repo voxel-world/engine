@@ -39,7 +39,9 @@ public:
     frame_probe(frame_probe&&)                         = delete;
     auto operator=(frame_probe&&) -> frame_probe&      = delete;
 
-    auto set_enabled(bool enabled) -> void {
+    auto set_enabled(
+        bool enabled
+    ) -> void {
         enabled_ = enabled;
     }
 
@@ -50,14 +52,17 @@ public:
     auto reset(vk::CommandBuffer cmd, uint32 frame_index) -> void;
 
     auto copy_cull_counts(
-        vk::CommandBuffer cmd, std::span<const std::unique_ptr<combined_buffer>> buffers,
+        vk::CommandBuffer cmd,
+        std::span<const std::unique_ptr<combined_buffer>> buffers,
         uint32 frame_index
     ) -> void;
 
     auto begin(vk::CommandBuffer cmd) const -> void;
     auto end(vk::CommandBuffer cmd) const -> void;
 
-    auto set_watching_hidden(bool watching) -> void {
+    auto set_watching_hidden(
+        bool watching
+    ) -> void {
         watching_hidden_ = watching;
     }
 

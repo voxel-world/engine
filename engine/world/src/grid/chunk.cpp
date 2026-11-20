@@ -159,10 +159,10 @@ auto chunk::operator=(
     return *this;
 }
 
-auto chunk::get_matter(
+auto chunk::get_voxel(
     vec3i local
-) const -> matter {
-    return volume_->read_voxels().get_matter(local);
+) const -> voxel {
+    return volume_->read_voxels().get_voxel(local);
 }
 
 auto chunk::refresh_fill() -> void {
@@ -170,7 +170,7 @@ auto chunk::refresh_fill() -> void {
 }
 
 auto chunk::set_voxel(
-    int32 x, int32 y, int32 z, matter v
+    int32 x, int32 y, int32 z, voxel v
 ) -> void {
     const auto edited = world_->system<model_system>().edit(
         ent_, [&](::vw::content::model_edit_access& writer) { writer.set_voxel(x, y, z, v); }
@@ -182,7 +182,7 @@ auto chunk::set_voxel(
 }
 
 auto chunk::fill_box(
-    vec3i from, vec3i to, matter v, bool only_empty, std::vector<vec3i>& written
+    vec3i from, vec3i to, voxel v, bool only_empty, std::vector<vec3i>& written
 ) -> void {
     written.clear();
     {
@@ -194,7 +194,7 @@ auto chunk::fill_box(
                     for (int32 y = low.y; y <= high.y; ++y) {
                         for (int32 z = low.z; z <= high.z; ++z) {
                             for (int32 x = low.x; x <= high.x; ++x) {
-                                const matter was = voxels.get_matter({x, y, z});
+                                const voxel was = voxels.get_voxel({x, y, z});
                                 if (was == v || (only_empty && !was.is_empty())) {
                                     continue;
                                 }
@@ -237,7 +237,7 @@ auto chunk::fill_box(
 }
 
 auto chunk::set_voxel(
-    vec3i local, matter v
+    vec3i local, voxel v
 ) -> void {
     set_voxel(local.x, local.y, local.z, v);
 }

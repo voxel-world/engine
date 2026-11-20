@@ -20,7 +20,9 @@ namespace vw::gfx {
 
 namespace {
 
-auto append_encoded(void* context, void* data, int32 size) -> void {
+auto append_encoded(
+    void* context, void* data, int32 size
+) -> void {
     auto* encoded     = static_cast<std::vector<uint8>*>(context);
     const auto* bytes = static_cast<const uint8*>(data);
     encoded->insert(encoded->end(), bytes, bytes + size);
@@ -28,16 +30,22 @@ auto append_encoded(void* context, void* data, int32 size) -> void {
 
 }  // namespace
 
-auto decode_png(std::span<const uint8> encoded) -> std::expected<image_rgba, png_error> {
+auto decode_png(
+    std::span<const uint8> encoded
+) -> std::expected<image_rgba, png_error> {
     if (encoded.empty()) {
         return std::unexpected(png_error::empty_image);
     }
 
-    int32 width    = 0;
-    int32 height   = 0;
-    int32 channels = 0;
+    int32 width            = 0;
+    int32 height           = 0;
+    int32 channels         = 0;
     stbi_uc* const decoded = stbi_load_from_memory(
-        encoded.data(), static_cast<int32>(encoded.size()), &width, &height, &channels,
+        encoded.data(),
+        static_cast<int32>(encoded.size()),
+        &width,
+        &height,
+        &channels,
         static_cast<int32>(image_rgba::channels)
     );
     if (decoded == nullptr || width <= 0 || height <= 0) {
@@ -49,13 +57,17 @@ auto decode_png(std::span<const uint8> encoded) -> std::expected<image_rgba, png
     image.height = static_cast<uint32>(height);
     image.pixels.assign(
         decoded,
-        decoded + (static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * image_rgba::channels)
+        decoded +
+            (static_cast<std::size_t>(width) * static_cast<std::size_t>(height) *
+             image_rgba::channels)
     );
     stbi_image_free(decoded);
     return image;
 }
 
-auto load_png(const std::filesystem::path& path) -> std::expected<image_rgba, png_error> {
+auto load_png(
+    const std::filesystem::path& path
+) -> std::expected<image_rgba, png_error> {
     const auto bytes = fs::read_bytes(path);
     if (!bytes) {
         return std::unexpected(png_error::file_unreadable);
@@ -63,7 +75,9 @@ auto load_png(const std::filesystem::path& path) -> std::expected<image_rgba, pn
     return decode_png(*bytes);
 }
 
-auto encode_png(const image_rgba& image) -> std::expected<std::vector<uint8>, png_error> {
+auto encode_png(
+    const image_rgba& image
+) -> std::expected<std::vector<uint8>, png_error> {
     if (image.empty()) {
         return std::unexpected(png_error::empty_image);
     }
@@ -75,9 +89,13 @@ auto encode_png(const image_rgba& image) -> std::expected<std::vector<uint8>, pn
 
     const auto row_bytes = static_cast<int32>(image.width * image_rgba::channels);
     const int32 written  = stbi_write_png_to_func(
-        &append_encoded, &encoded, static_cast<int32>(image.width),
-        static_cast<int32>(image.height), static_cast<int32>(image_rgba::channels),
-        image.pixels.data(), row_bytes
+        &append_encoded,
+        &encoded,
+        static_cast<int32>(image.width),
+        static_cast<int32>(image.height),
+        static_cast<int32>(image_rgba::channels),
+        image.pixels.data(),
+        row_bytes
     );
 
     if (written == 0 || encoded.empty()) {
@@ -86,7 +104,9 @@ auto encode_png(const image_rgba& image) -> std::expected<std::vector<uint8>, pn
     return encoded;
 }
 
-auto tiled(std::span<const image_rgba> tiles, uint32 columns) -> image_rgba {
+auto tiled(
+    std::span<const image_rgba> tiles, uint32 columns
+) -> image_rgba {
     if (tiles.empty() || columns == 0) {
         return {};
     }
@@ -101,7 +121,7 @@ auto tiled(std::span<const image_rgba> tiles, uint32 columns) -> image_rgba {
         cell_height = std::max(cell_height, tile.height);
     }
 
-    const auto count = static_cast<uint32>(tiles.size());
+    const auto count    = static_cast<uint32>(tiles.size());
     const uint32 across = std::min(columns, count);
     const uint32 down   = (count + across - 1) / across;
 
@@ -124,14 +144,19 @@ auto tiled(std::span<const image_rgba> tiles, uint32 columns) -> image_rgba {
             const std::size_t from = static_cast<std::size_t>(y) * row_bytes;
             const std::size_t to =
                 (static_cast<std::size_t>(top + y) * sheet.width + left) * image_rgba::channels;
-            std::copy_n(tile.pixels.begin() + static_cast<std::ptrdiff_t>(from), row_bytes,
-                        sheet.pixels.begin() + static_cast<std::ptrdiff_t>(to));
+            std::copy_n(
+                tile.pixels.begin() + static_cast<std::ptrdiff_t>(from),
+                row_bytes,
+                sheet.pixels.begin() + static_cast<std::ptrdiff_t>(to)
+            );
         }
     }
     return sheet;
 }
 
-auto shrunk_to_fit(const image_rgba& image, uint32 longest_side) -> image_rgba {
+auto shrunk_to_fit(
+    const image_rgba& image, uint32 longest_side
+) -> image_rgba {
     const uint32 longest = std::max(image.width, image.height);
     if (image.empty() || !image.is_consistent() || longest_side == 0 || longest <= longest_side) {
         return image;

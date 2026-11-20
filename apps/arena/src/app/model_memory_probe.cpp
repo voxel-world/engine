@@ -10,6 +10,25 @@ namespace vw::arena {
 
 namespace {
 
+auto ensure_directory(
+    const std::filesystem::path& path
+) -> std::expected<void, fs::file_error> {
+    if (path.empty()) {
+        return {};
+    }
+    const auto parent = path.parent_path();
+    if (parent != path) {
+        if (const auto created = ensure_directory(parent); !created) {
+            return created;
+        }
+    }
+    const auto created = fs::create_directory(path);
+    if (!created) {
+        return std::unexpected{created.error()};
+    }
+    return {};
+}
+
 using page_counts = std::array<uint64, 3>;
 
 struct color_pages {
@@ -88,14 +107,14 @@ auto accumulate_memory(
 }
 
 auto workers_idle(
-    const job_system& jobs
+    const task_executor& jobs
 ) -> bool {
     const auto stats = jobs.get_stats();
     return stats.queued == 0 && stats.running == 0;
 }
 
 auto streaming_idle(
-    gfx::engine& engine
+    gfx::engine& engine, const task_executor& executor
 ) -> bool {
     const auto& grid     = engine.get_world().system<ecs::world_grid_system>();
     const auto& stats    = grid.get_stats();
@@ -104,7 +123,7 @@ auto streaming_idle(
     return stats.pending_count == 0 && stats.ready_count == 0 &&
         grid.get_loader_stats().queue_depth == 0 &&
         renderer.get_mesh_pool().get_pending_count() == 0 && backlog.waiting.empty() &&
-        backlog.meshing.empty() && backlog.writing.empty() && workers_idle(engine.get_jobs());
+        backlog.meshing.empty() && backlog.writing.empty() && workers_idle(executor);
 }
 
 }  // namespace
@@ -121,7 +140,11 @@ struct model_memory_probe_app::state {
     uint32 previous_chunks = 0;
 
     auto finish(
-        gfx::engine& engine, const arena_app& arena, bool settled, float64 elapsed
+        gfx::engine& engine,
+        const task_executor& executor,
+        const arena_app& arena,
+        bool settled,
+        float64 elapsed
     ) -> void {
         auto& world             = engine.get_world();
         const auto& pool        = world.resource<vw::content::model_registry>().get_page_pool();
@@ -138,7 +161,7 @@ struct model_memory_probe_app::state {
             {"scene", arena.model_memory_scene_started() ? "gameplay" : "base_scene_class_menu"},
             {"scene_ready", arena.model_memory_scene_ready()},
             {"elapsed_seconds", elapsed},
-            {"workers_idle", workers_idle(engine.get_jobs())},
+            {"workers_idle", workers_idle(executor)},
             {"resident_census_performed", settled},
             {"stable_frames", stable_frames},
             {"pool_active", describe_pages(pool_pages)},
@@ -268,18 +291,15 @@ struct model_memory_probe_app::state {
             );
         }
         out.set("census_consistent", consistent);
-        std::error_code error;
-        if (!report_path.parent_path().empty()) {
-            std::filesystem::create_directories(report_path.parent_path(), error);
-        }
-        result->completed = true;
-        if (error) {
-            log::error("model memory report directory failed: {}", error.message());
+        const auto directory = ensure_directory(report_path.parent_path());
+        result->completed    = true;
+        if (!directory) {
+            log::error("model memory report directory failed: {}", directory.error().describe());
         } else if (const auto written = fs::write_text(
                        report_path, json::dump(json::value{std::move(out)}, {.indent = 2})
                    );
                    !written) {
-            log::error("model memory report failed: {}", fs::describe(written.error()));
+            log::error("model memory report failed: {}", written.error().describe());
         } else {
             result->success = settled && consistent;
             log::info(
@@ -293,9 +313,12 @@ struct model_memory_probe_app::state {
 };
 
 model_memory_probe_app::model_memory_probe_app(
-    gfx::engine& eng, std::filesystem::path report_path, model_memory_probe_result& result
+    gfx::engine& eng,
+    task_executor& executor,
+    std::filesystem::path report_path,
+    model_memory_probe_result& result
 )
-    : app{eng}, arena_{eng}, state_{std::make_unique<state>()} {
+    : app{eng}, executor_{&executor}, arena_{eng, executor}, state_{std::make_unique<state>()} {
     state_->report_path = std::move(report_path);
     state_->result      = &result;
     log::info("model memory probe waits for a settled Arena; class selection remains manual");
@@ -318,7 +341,7 @@ auto model_memory_probe_app::update(
     if (pages.payload() > probe.sample_at_max_payload.payload()) {
         probe.sample_at_max_payload = pages;
     }
-    const bool idle = arena_.model_memory_scene_ready() && streaming_idle(engine);
+    const bool idle = arena_.model_memory_scene_ready() && streaming_idle(engine, *executor_);
     if (!idle || pages != probe.previous || grid.loaded_count != probe.previous_chunks) {
         probe.stable_since  = now;
         probe.stable_frames = 0;
@@ -330,7 +353,7 @@ auto model_memory_probe_app::update(
     const bool settled    = idle && elapsed >= 5.0 && probe.stable_frames >= 8 &&
         std::chrono::duration<float64>(now - probe.stable_since).count() >= 1.0;
     if (settled || elapsed >= 90.0) {
-        probe.finish(engine, arena_, settled, elapsed);
+        probe.finish(engine, *executor_, arena_, settled, elapsed);
     }
 }
 

@@ -15,11 +15,11 @@ using namespace vw;
 namespace {
 
 struct shelf {
-    job_system jobs;
+    task_executor jobs;
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.voxel_types(), VW_ASSET_DIR
+        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     game::item_catalog items;
@@ -197,7 +197,7 @@ TEST_CASE(
     auto& models = world.system<ecs::model_system>();
     auto builder = models.store().create_builder({2, 3, 4});
     REQUIRE(builder.has_value());
-    REQUIRE(builder->fill(voxels::red[8]).has_value());
+    REQUIRE(builder->fill(color_ids::red[8]).has_value());
     auto owner = models.store().create_dynamic(std::move(*builder));
     REQUIRE(owner.has_value());
     const auto ent = world.create().with<ecs::transform_component>().get_entity();

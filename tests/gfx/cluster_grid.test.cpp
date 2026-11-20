@@ -1,5 +1,5 @@
-#include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
 
 import std;
 import vw.core;
@@ -46,7 +46,9 @@ auto flat_grid() -> cluster_grid {
     };
 }
 
-auto cluster_of(const cluster_grid& grid, const view_depth_point& point) -> std::optional<uint32> {
+auto cluster_of(
+    const cluster_grid& grid, const view_depth_point& point
+) -> std::optional<uint32> {
     if (point.depth < grid.near_depth || point.depth > grid.far_depth) {
         return std::nullopt;
     }
@@ -54,12 +56,12 @@ auto cluster_of(const cluster_grid& grid, const view_depth_point& point) -> std:
     const float32 divisor = grid.orthographic ? 1.0F : point.depth;
 
     const float32 pixel_x = (((grid.proj_x * point.x / divisor) * 0.5F) + 0.5F) *
-                            static_cast<float32>(grid.screen_width);
+        static_cast<float32>(grid.screen_width);
     const float32 pixel_y = (((grid.proj_y * point.y / divisor) * 0.5F) + 0.5F) *
-                            static_cast<float32>(grid.screen_height);
+        static_cast<float32>(grid.screen_height);
 
-    if (pixel_x < 0.0F || pixel_x >= static_cast<float32>(grid.screen_width) ||
-        pixel_y < 0.0F || pixel_y >= static_cast<float32>(grid.screen_height)) {
+    if (pixel_x < 0.0F || pixel_x >= static_cast<float32>(grid.screen_width) || pixel_y < 0.0F ||
+        pixel_y >= static_cast<float32>(grid.screen_height)) {
         return std::nullopt;
     }
 
@@ -70,16 +72,19 @@ auto cluster_of(const cluster_grid& grid, const view_depth_point& point) -> std:
     );
 }
 
-auto reaches(const view_sphere& light, const view_depth_point& point) -> bool {
+auto reaches(
+    const view_sphere& light, const view_depth_point& point
+) -> bool {
     const float32 across = point.x - light.center.x;
     const float32 down   = point.y - light.center.y;
     const float32 depth  = point.depth - light.center.depth;
 
-    return ((across * across) + (down * down) + (depth * depth)) <
-           (light.radius * light.radius);
+    return ((across * across) + (down * down) + (depth * depth)) < (light.radius * light.radius);
 }
 
-auto random_light(const cluster_grid& grid, std::mt19937& rng) -> view_sphere {
+auto random_light(
+    const cluster_grid& grid, std::mt19937& rng
+) -> view_sphere {
     std::uniform_real_distribution<float32> across{-1.2F, 1.2F};
     std::uniform_real_distribution<float32> log_depth{std::log(0.5F), std::log(2000.0F)};
     std::uniform_real_distribution<float32> reach{0.05F, 0.8F};
@@ -87,18 +92,21 @@ auto random_light(const cluster_grid& grid, std::mt19937& rng) -> view_sphere {
     const float32 depth = std::exp(log_depth(rng));
 
     return view_sphere{
-        .center = view_depth_point{
-            .x     = across(rng) * depth / grid.proj_x,
-            .y     = across(rng) * depth / std::abs(grid.proj_y),
-            .depth = depth,
-        },
+        .center =
+            view_depth_point{
+                .x     = across(rng) * depth / grid.proj_x,
+                .y     = across(rng) * depth / std::abs(grid.proj_y),
+                .depth = depth,
+            },
         .radius = depth * reach(rng),
     };
 }
 
 }  // namespace
 
-TEST_CASE("slices tile the depth range with no hole and no overlap", "[cluster]") {
+TEST_CASE(
+    "slices tile the depth range with no hole and no overlap", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     REQUIRE(grid.z_range_of(0).near_depth == Approx(grid.near_depth));
@@ -109,7 +117,9 @@ TEST_CASE("slices tile the depth range with no hole and no overlap", "[cluster]"
     }
 }
 
-TEST_CASE("slice_of and z_range_of invert each other", "[cluster]") {
+TEST_CASE(
+    "slice_of and z_range_of invert each other", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     for (uint32 slice = 0; slice < grid.slices; ++slice) {
@@ -119,16 +129,17 @@ TEST_CASE("slice_of and z_range_of invert each other", "[cluster]") {
     }
 }
 
-TEST_CASE("every depth lands in the slab its slice names", "[cluster]") {
+TEST_CASE(
+    "every depth lands in the slab its slice names", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     constexpr int32 samples  = 2000;
     constexpr float32 margin = 1.0001F;
 
     for (int32 i = 0; i < samples; ++i) {
-        const float32 t = static_cast<float32>(i) / static_cast<float32>(samples - 1);
-        const float32 depth =
-            grid.near_depth * std::pow(grid.far_depth / grid.near_depth, t);
+        const float32 t     = static_cast<float32>(i) / static_cast<float32>(samples - 1);
+        const float32 depth = grid.near_depth * std::pow(grid.far_depth / grid.near_depth, t);
 
         const auto range = grid.z_range_of(grid.slice_of(depth));
 
@@ -137,7 +148,9 @@ TEST_CASE("every depth lands in the slab its slice names", "[cluster]") {
     }
 }
 
-TEST_CASE("slice_of never goes backwards and stops at both ends", "[cluster]") {
+TEST_CASE(
+    "slice_of never goes backwards and stops at both ends", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     REQUIRE(grid.slice_of(-100.0F) == 0);
@@ -156,7 +169,9 @@ TEST_CASE("slice_of never goes backwards and stops at both ends", "[cluster]") {
     }
 }
 
-TEST_CASE("one slice is exactly flat tiles", "[cluster]") {
+TEST_CASE(
+    "one slice is exactly flat tiles", "[cluster]"
+) {
     cluster_grid grid = bench_grid();
     grid.slices       = 1;
 
@@ -168,7 +183,9 @@ TEST_CASE("one slice is exactly flat tiles", "[cluster]") {
     REQUIRE(grid.slice_of(37.0F) == 0);
 }
 
-TEST_CASE("a source is listed in every cluster it can light", "[cluster]") {
+TEST_CASE(
+    "a source is listed in every cluster it can light", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights clusters{grid, 8};
@@ -213,7 +230,9 @@ TEST_CASE("a source is listed in every cluster it can light", "[cluster]") {
     REQUIRE(missed == 0);
 }
 
-TEST_CASE("a source is listed in every cluster it can light without perspective", "[cluster]") {
+TEST_CASE(
+    "a source is listed in every cluster it can light without perspective", "[cluster]"
+) {
     const cluster_grid grid = flat_grid();
 
     cluster_lights clusters{grid, 8};
@@ -228,11 +247,12 @@ TEST_CASE("a source is listed in every cluster it can light without perspective"
 
     for (int32 light_n = 0; light_n < 160; ++light_n) {
         const view_sphere light{
-            .center = view_depth_point{
-                .x     = across(rng),
-                .y     = across(rng) * 0.6F,
-                .depth = std::exp(log_depth(rng)),
-            },
+            .center =
+                view_depth_point{
+                    .x     = across(rng),
+                    .y     = across(rng) * 0.6F,
+                    .depth = std::exp(log_depth(rng)),
+                },
             .radius = reach(rng),
         };
 
@@ -268,7 +288,9 @@ TEST_CASE("a source is listed in every cluster it can light without perspective"
     REQUIRE(missed == 0);
 }
 
-TEST_CASE("without perspective a source covers the same tiles at any depth", "[cluster]") {
+TEST_CASE(
+    "without perspective a source covers the same tiles at any depth", "[cluster]"
+) {
     const cluster_grid grid = flat_grid();
 
     const auto tiles_at = [&grid](float32 depth) {
@@ -285,7 +307,7 @@ TEST_CASE("without perspective a source covers the same tiles at any depth", "[c
     CHECK(near_tiles.min_y == far_tiles.min_y);
     CHECK(near_tiles.max_y == far_tiles.max_y);
 
-    const cluster_grid angled  = bench_grid();
+    const cluster_grid angled = bench_grid();
     const view_sphere close_by{.center = {1.0F, 0.0F, 8.0F}, .radius = 4.0F};
     const view_sphere far_off{.center = {1.0F, 0.0F, 900.0F}, .radius = 4.0F};
 
@@ -294,7 +316,9 @@ TEST_CASE("without perspective a source covers the same tiles at any depth", "[c
     CHECK((wide.max_x - wide.min_x) > (narrow.max_x - narrow.min_x));
 }
 
-TEST_CASE("a source behind the camera reaches nothing", "[cluster]") {
+TEST_CASE(
+    "a source behind the camera reaches nothing", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights clusters{grid, 8};
@@ -307,7 +331,9 @@ TEST_CASE("a source behind the camera reaches nothing", "[cluster]") {
     REQUIRE(clusters.get_assignment_count() == 0);
 }
 
-TEST_CASE("a source across the near plane keeps to the frame", "[cluster]") {
+TEST_CASE(
+    "a source across the near plane keeps to the frame", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights clusters{grid, 8};
@@ -323,7 +349,9 @@ TEST_CASE("a source across the near plane keeps to the frame", "[cluster]") {
     REQUIRE(std::ranges::find(listed, 0U) != listed.end());
 }
 
-TEST_CASE("a source with no reach is listed nowhere", "[cluster]") {
+TEST_CASE(
+    "a source with no reach is listed nowhere", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights clusters{grid, 8};
@@ -332,7 +360,9 @@ TEST_CASE("a source with no reach is listed nowhere", "[cluster]") {
     REQUIRE(clusters.get_assignment_count() == 0);
 }
 
-TEST_CASE("a source larger than the scene is listed everywhere", "[cluster]") {
+TEST_CASE(
+    "a source larger than the scene is listed everywhere", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights clusters{grid, 8};
@@ -345,7 +375,9 @@ TEST_CASE("a source larger than the scene is listed everywhere", "[cluster]") {
     }
 }
 
-TEST_CASE("a cluster past its cap counts the rest and stays out of its neighbour", "[cluster]") {
+TEST_CASE(
+    "a cluster past its cap counts the rest and stays out of its neighbour", "[cluster]"
+) {
     const cluster_grid grid{
         .screen_width  = 64,
         .screen_height = 32,
@@ -389,7 +421,9 @@ TEST_CASE("a cluster past its cap counts the rest and stays out of its neighbour
     REQUIRE(clusters.lights_of(1)[0] == 3);
 }
 
-TEST_CASE("clear puts the grid back where it started", "[cluster]") {
+TEST_CASE(
+    "clear puts the grid back where it started", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights clusters{grid, 2};
@@ -418,7 +452,9 @@ struct gpu_buffers {
     std::vector<uint32> indices;
 };
 
-auto as_gpu_wrote(const cluster_lights& reference) -> gpu_buffers {
+auto as_gpu_wrote(
+    const cluster_lights& reference
+) -> gpu_buffers {
     const uint32 clusters = reference.get_grid().cluster_count();
     const uint32 cap      = reference.get_cap();
 
@@ -432,15 +468,15 @@ auto as_gpu_wrote(const cluster_lights& reference) -> gpu_buffers {
         out.cluster_counts[cluster] = reference.count_of(cluster);
 
         const auto list = reference.lights_of(cluster);
-        std::ranges::copy(
-            list, out.indices.begin() + (static_cast<std::ptrdiff_t>(cluster) * cap)
-        );
+        std::ranges::copy(list, out.indices.begin() + (static_cast<std::ptrdiff_t>(cluster) * cap));
     }
 
     return out;
 }
 
-auto lit_reference(const cluster_grid& grid, uint32 cap) -> cluster_lights {
+auto lit_reference(
+    const cluster_grid& grid, uint32 cap
+) -> cluster_lights {
     cluster_lights clusters{grid, cap};
 
     clusters.add(0, view_sphere{.center = {0.0F, 0.0F, 12.0F}, .radius = 6.0F});
@@ -451,11 +487,15 @@ auto lit_reference(const cluster_grid& grid, uint32 cap) -> cluster_lights {
     return clusters;
 }
 
-auto check_gpu(const cluster_lights& reference, const gpu_buffers& gpu) -> gfx::cluster_check {
+auto check_gpu(
+    const cluster_lights& reference, const gpu_buffers& gpu
+) -> gfx::cluster_check {
     return gfx::check_clusters(reference, gpu.cluster_counts, gpu.overflow_count, gpu.indices);
 }
 
-auto first_cluster_with_two(const gpu_buffers& gpu, uint32 clusters) -> uint32 {
+auto first_cluster_with_two(
+    const gpu_buffers& gpu, uint32 clusters
+) -> uint32 {
     for (uint32 cluster = 0; cluster < clusters; ++cluster) {
         if (gpu.cluster_counts[cluster] >= 2) {
             return cluster;
@@ -466,8 +506,10 @@ auto first_cluster_with_two(const gpu_buffers& gpu, uint32 clusters) -> uint32 {
 
 }  // namespace
 
-TEST_CASE("the comparator agrees with a cull that did the same thing", "[cluster]") {
-    const cluster_grid grid = bench_grid();
+TEST_CASE(
+    "the comparator agrees with a cull that did the same thing", "[cluster]"
+) {
+    const cluster_grid grid        = bench_grid();
     const cluster_lights reference = lit_reference(grid, 8);
     const gpu_buffers gpu          = as_gpu_wrote(reference);
 
@@ -480,8 +522,10 @@ TEST_CASE("the comparator agrees with a cull that did the same thing", "[cluster
     REQUIRE(check.overflow_matches);
 }
 
-TEST_CASE("the order inside a cluster is not something to agree on", "[cluster]") {
-    const cluster_grid grid = bench_grid();
+TEST_CASE(
+    "the order inside a cluster is not something to agree on", "[cluster]"
+) {
+    const cluster_grid grid        = bench_grid();
     const cluster_lights reference = lit_reference(grid, 8);
     gpu_buffers gpu                = as_gpu_wrote(reference);
 
@@ -495,8 +539,10 @@ TEST_CASE("the order inside a cluster is not something to agree on", "[cluster]"
     REQUIRE(check_gpu(reference, gpu).ok());
 }
 
-TEST_CASE("a count off by one is caught and located", "[cluster]") {
-    const cluster_grid grid = bench_grid();
+TEST_CASE(
+    "a count off by one is caught and located", "[cluster]"
+) {
+    const cluster_grid grid        = bench_grid();
     const cluster_lights reference = lit_reference(grid, 8);
     gpu_buffers gpu                = as_gpu_wrote(reference);
 
@@ -513,8 +559,10 @@ TEST_CASE("a count off by one is caught and located", "[cluster]") {
     REQUIRE(check.actual_count == was - 1);
 }
 
-TEST_CASE("a different source with the same count is caught", "[cluster]") {
-    const cluster_grid grid = bench_grid();
+TEST_CASE(
+    "a different source with the same count is caught", "[cluster]"
+) {
+    const cluster_grid grid        = bench_grid();
     const cluster_lights reference = lit_reference(grid, 8);
     gpu_buffers gpu                = as_gpu_wrote(reference);
 
@@ -531,7 +579,9 @@ TEST_CASE("a different source with the same count is caught", "[cluster]") {
     REQUIRE(check.first_bad == cluster);
 }
 
-TEST_CASE("past the cap only the count is compared", "[cluster]") {
+TEST_CASE(
+    "past the cap only the count is compared", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights reference{grid, 1};
@@ -549,7 +599,9 @@ TEST_CASE("past the cap only the count is compared", "[cluster]") {
     REQUIRE(check.ok());
 }
 
-TEST_CASE("a wrong overflow tally is caught on its own", "[cluster]") {
+TEST_CASE(
+    "a wrong overflow tally is caught on its own", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights reference{grid, 1};
@@ -570,8 +622,10 @@ TEST_CASE("a wrong overflow tally is caught on its own", "[cluster]") {
     REQUIRE_FALSE(check.overflow_matches);
 }
 
-TEST_CASE("buffers too short to hold the grid are not silently agreed with", "[cluster]") {
-    const cluster_grid grid = bench_grid();
+TEST_CASE(
+    "buffers too short to hold the grid are not silently agreed with", "[cluster]"
+) {
+    const cluster_grid grid        = bench_grid();
     const cluster_lights reference = lit_reference(grid, 8);
     const gpu_buffers gpu          = as_gpu_wrote(reference);
 
@@ -587,7 +641,9 @@ namespace {
 
 using gfx::view_capsule;
 
-auto distance_to_segment(const view_capsule& shape, const view_depth_point& point) -> float32 {
+auto distance_to_segment(
+    const view_capsule& shape, const view_depth_point& point
+) -> float32 {
     const vec3f along{
         shape.end_b.x - shape.end_a.x,
         shape.end_b.y - shape.end_a.y,
@@ -603,14 +659,18 @@ auto distance_to_segment(const view_capsule& shape, const view_depth_point& poin
     const float32 t =
         length_sq > 0.0F ? std::clamp(math::dot(from, along) / length_sq, 0.0F, 1.0F) : 0.0F;
 
-    return math::length(vec3f{
-        from.x - (t * along.x),
-        from.y - (t * along.y),
-        from.z - (t * along.z),
-    });
+    return math::length(
+        vec3f{
+            from.x - (t * along.x),
+            from.y - (t * along.y),
+            from.z - (t * along.z),
+        }
+    );
 }
 
-auto listed_clusters(const cluster_lights& clusters) -> uint32 {
+auto listed_clusters(
+    const cluster_lights& clusters
+) -> uint32 {
     uint32 total = 0;
     for (uint32 cluster = 0; cluster < clusters.get_grid().cluster_count(); ++cluster) {
         total += (clusters.count_of(cluster) > 0) ? 1U : 0U;
@@ -620,7 +680,9 @@ auto listed_clusters(const cluster_lights& clusters) -> uint32 {
 
 }  // namespace
 
-TEST_CASE("a capsule with both ends together is the ball it came from", "[cluster]") {
+TEST_CASE(
+    "a capsule with both ends together is the ball it came from", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     const view_sphere ball{.center = {2.0F, -1.0F, 18.0F}, .radius = 7.0F};
@@ -636,27 +698,25 @@ TEST_CASE("a capsule with both ends together is the ball it came from", "[cluste
     }
 }
 
-TEST_CASE("a column is listed in every cluster it can reach", "[cluster]") {
+TEST_CASE(
+    "a column is listed in every cluster it can reach", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights clusters{grid, 64};
 
     const std::array<view_capsule, 4> columns{
         view_capsule{
-            .end_a = {0.0F, 20.0F, 30.0F}, .end_b = {0.0F, -140.0F, 30.0F},
-            .radius = 8.0F
+            .end_a = {0.0F, 20.0F, 30.0F}, .end_b = {0.0F, -140.0F, 30.0F}, .radius = 8.0F
         },
         view_capsule{
-            .end_a = {25.0F, 10.0F, 60.0F}, .end_b = {25.0F, -150.0F, 62.0F},
-            .radius = 12.0F
+            .end_a = {25.0F, 10.0F, 60.0F}, .end_b = {25.0F, -150.0F, 62.0F}, .radius = 12.0F
         },
         view_capsule{
-            .end_a = {-18.0F, 40.0F, 12.0F}, .end_b = {-18.0F, -60.0F, 14.0F},
-            .radius = 6.0F
+            .end_a = {-18.0F, 40.0F, 12.0F}, .end_b = {-18.0F, -60.0F, 14.0F}, .radius = 6.0F
         },
         view_capsule{
-            .end_a = {5.0F, 30.0F, 20.0F}, .end_b = {-40.0F, -90.0F, 220.0F},
-            .radius = 10.0F
+            .end_a = {5.0F, 30.0F, 20.0F}, .end_b = {-40.0F, -90.0F, 220.0F}, .radius = 10.0F
         },
     };
 
@@ -677,12 +737,12 @@ TEST_CASE("a column is listed in every cluster it can reach", "[cluster]") {
             const float32 t = along(rng);
 
             const view_depth_point point{
-                .x     = shape.end_a.x + (t * (shape.end_b.x - shape.end_a.x)) +
-                         (offset(rng) * shape.radius),
-                .y     = shape.end_a.y + (t * (shape.end_b.y - shape.end_a.y)) +
-                         (offset(rng) * shape.radius),
+                .x = shape.end_a.x + (t * (shape.end_b.x - shape.end_a.x)) +
+                    (offset(rng) * shape.radius),
+                .y = shape.end_a.y + (t * (shape.end_b.y - shape.end_a.y)) +
+                    (offset(rng) * shape.radius),
                 .depth = shape.end_a.depth + (t * (shape.end_b.depth - shape.end_a.depth)) +
-                         (offset(rng) * shape.radius),
+                    (offset(rng) * shape.radius),
             };
 
             if (distance_to_segment(shape, point) > shape.radius) {
@@ -704,7 +764,9 @@ TEST_CASE("a column is listed in every cluster it can reach", "[cluster]") {
     REQUIRE(checked > 4000);
 }
 
-TEST_CASE("a column costs far fewer clusters than the ball around it", "[cluster]") {
+TEST_CASE(
+    "a column costs far fewer clusters than the ball around it", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     const view_capsule column{
@@ -733,15 +795,16 @@ TEST_CASE("a column costs far fewer clusters than the ball around it", "[cluster
     REQUIRE(ball_clusters > (column_clusters * 3));
 }
 
-TEST_CASE("a column behind the camera reaches nothing", "[cluster]") {
+TEST_CASE(
+    "a column behind the camera reaches nothing", "[cluster]"
+) {
     const cluster_grid grid = bench_grid();
 
     cluster_lights clusters{grid, 4};
     clusters.add(
         0,
         view_capsule{
-            .end_a = {0.0F, 20.0F, -40.0F}, .end_b = {0.0F, -20.0F, -10.0F},
-            .radius = 5.0F
+            .end_a = {0.0F, 20.0F, -40.0F}, .end_b = {0.0F, -20.0F, -10.0F}, .radius = 5.0F
         }
     );
 

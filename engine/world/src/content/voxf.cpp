@@ -273,7 +273,7 @@ auto voxf_serializer::serialize(
     }
     const auto written = vw::fs::write_text(filepath, file.view(), vw::fs::write_mode::replace);
     if (!written) {
-        log::warn(detail::voxf_lc, "{}", vw::fs::describe(written.error()));
+        log::warn(detail::voxf_lc, "{}", written.error().describe());
         return std::unexpected(
             written.error().operation == vw::fs::file_operation::open ?
                 error_type::file_open_failed :
@@ -399,7 +399,7 @@ auto voxf_deserializer::deserialize(
 ) -> std::expected<voxf_data, error_type> {
     auto text = vw::fs::read_text(filepath);
     if (!text) {
-        log::warn(detail::voxf_lc, "{}", vw::fs::describe(text.error()));
+        log::warn(detail::voxf_lc, "{}", text.error().describe());
         return std::unexpected(error_type::file_open_failed);
     }
     std::istringstream file{std::move(*text)};

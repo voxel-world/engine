@@ -15,7 +15,7 @@ auto solid_cube(
     vw::content::model_identity_pool& ids, vw::content::page_pool& pages
 ) -> std::unique_ptr<vw::content::model> {
     auto m = std::make_unique<vw::content::model>(ids, pages, side, side, side);
-    m->fill(voxels::gray[8]);
+    m->fill(color_ids::gray[8]);
     return m;
 }
 
@@ -30,13 +30,13 @@ TEST_CASE(
     vw::content::model m{ids, pages, side, side, side};
     REQUIRE(m.scan_fill() == vw::content::model_fill::air);
 
-    m.fill(voxels::gray[8]);
+    m.fill(color_ids::gray[8]);
     REQUIRE(m.scan_fill() == vw::content::model_fill::solid);
 
-    m.set_voxel(3, 3, 3, voxels::air);
+    m.set_voxel(3, 3, 3, color_ids::air);
     REQUIRE(m.scan_fill() == vw::content::model_fill::mixed);
 
-    m.set_voxel(3, 3, 3, voxels::gray[8]);
+    m.set_voxel(3, 3, 3, color_ids::gray[8]);
     REQUIRE(m.compact_pages() == 1);
     REQUIRE(m.scan_fill() == vw::content::model_fill::solid);
 }
@@ -48,7 +48,7 @@ TEST_CASE(
     vw::content::page_pool pages;
 
     auto voxels = std::make_shared<vw::content::model>(ids, pages, side, side, side);
-    voxels->fill(voxels::gray[8]);
+    voxels->fill(color_ids::gray[8]);
     vw::content::chunk_volume center{voxels};
 
     spatial::cube::per_face<std::unique_ptr<vw::content::model>> neighbors;
@@ -70,11 +70,11 @@ TEST_CASE(
     center.set_boundary_slice(last_face, *neighbors[last_face]);
     REQUIRE(center.boundaries_are_solid());
 
-    neighbors[spatial::cube::face::pos_x]->set_voxel(0, 10, 10, voxels::air);
+    neighbors[spatial::cube::face::pos_x]->set_voxel(0, 10, 10, color_ids::air);
     center.set_boundary_slice(spatial::cube::face::pos_x, *neighbors[spatial::cube::face::pos_x]);
     REQUIRE_FALSE(center.boundaries_are_solid());
 
-    neighbors[spatial::cube::face::neg_x]->set_voxel(side - 2, 10, 10, voxels::air);
+    neighbors[spatial::cube::face::neg_x]->set_voxel(side - 2, 10, 10, color_ids::air);
     center.set_boundary_slice(spatial::cube::face::neg_x, *neighbors[spatial::cube::face::neg_x]);
     center.set_boundary_slice(spatial::cube::face::pos_x, *solid_cube(ids, pages));
     REQUIRE(center.boundaries_are_solid());
@@ -96,12 +96,12 @@ TEST_CASE(
     REQUIRE(m.extract_face(spatial::cube::face::pos_x, face));
     REQUIRE(std::ranges::all_of(face.rows, [](uint64 row) -> bool { return row == 0; }));
 
-    m.fill(voxels::gray[8]);
+    m.fill(color_ids::gray[8]);
     REQUIRE(m.extract_face(spatial::cube::face::pos_x, face));
     REQUIRE(std::ranges::all_of(face.rows, [](uint64 row) -> bool { return row == ~uint64{0}; }));
 
-    m.set_voxel(side - 1, 5, 9, voxels::air);
-    m.set_voxel(side - 2, 7, 9, voxels::air);
+    m.set_voxel(side - 1, 5, 9, color_ids::air);
+    m.set_voxel(side - 2, 7, 9, color_ids::air);
 
     REQUIRE(m.extract_face(spatial::cube::face::pos_x, face));
     REQUIRE_FALSE(face.test(5, 9));

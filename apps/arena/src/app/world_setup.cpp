@@ -11,17 +11,15 @@ import vw.gfx;
 namespace vw::arena {
 
 auto setup_world_grid(
-    gfx::engine& engine
+    ecs::world& world, task_executor& executor
 ) -> world_setup_result {
-    auto& world    = engine.get_world();
     auto& registry = world.resource<vw::content::model_registry>();
 
     constexpr log::log_category lc{"arena"};
 
     ecs::perlin_terrain_generator::params params{};
-    if (auto loaded = ecs::load_terrain_settings(
-            "assets/data/world_gen.json", engine.get_voxel_registry(), params
-        )) {
+    if (auto loaded =
+            ecs::load_terrain_settings("assets/data/world_gen.json", world.catalog(), params)) {
         params = std::move(*loaded);
     } else {
         log::warn(
@@ -33,10 +31,9 @@ auto setup_world_grid(
         registry.get_identity_pool(), registry.get_page_pool(), params
     );
 
-    auto& jobs = engine.get_jobs();
-    auto& gs   = world.system<ecs::world_grid_system>();
+    auto& gs = world.system<ecs::world_grid_system>();
     gs.set_grid(std::make_unique<ecs::world_grid>(world, params.world_units_per_voxel));
-    gs.set_loader(std::make_unique<ecs::chunk_loader>(std::move(generator), jobs));
+    gs.set_loader(std::make_unique<ecs::chunk_loader>(std::move(generator), executor));
 
     const auto chunk_units = static_cast<float32>(ecs::chunk::size * params.world_units_per_voxel);
 

@@ -83,9 +83,6 @@ class world final {
 public:
     [[nodiscard]] auto deactivate(entity root) -> std::expected<void, world_dormancy_error>;
     [[nodiscard]] auto reactivate(entity root) -> std::expected<void, world_dormancy_error>;
-    auto seal_lifecycle_changes() -> void {
-        lifecycle_sealed_ = true;
-    }
 
     class modifier {
     public:
@@ -151,8 +148,10 @@ public:
         std::vector<entity> entities_;
     };
 
-    explicit world(const voxel_registry& voxel_types = default_voxel_registry());
-    world(const voxel_registry& voxel_types, collision_catalog collisions);
+    explicit world(const voxel_catalog& catalog = default_voxel_catalog());
+    world(const voxel_catalog& catalog, collision_catalog collisions);
+    world(const voxel_catalog&&)                    = delete;
+    world(const voxel_catalog&&, collision_catalog) = delete;
     ~world();
 
     world(const world&)                    = delete;
@@ -168,7 +167,6 @@ public:
 
     auto update(float32 frame_seconds) -> void;
     auto step() -> void;
-    auto clear_changed() -> void;
 
     [[nodiscard]] auto tick_count() const -> uint64 {
         return clock_.get_tick();
@@ -190,8 +188,8 @@ public:
         return ticking_;
     }
 
-    [[nodiscard]] auto voxel_types() const -> const voxel_registry& {
-        return *voxel_types_;
+    [[nodiscard]] auto catalog() const -> const voxel_catalog& {
+        return *catalog_;
     }
 
     [[nodiscard]] auto create() -> modifier;
@@ -608,7 +606,6 @@ private:
     bool ticking_                      = false;
     bool updating_                     = false;
     bool lifecycle_committing_         = false;
-    bool lifecycle_sealed_             = false;
     uint32 installed_systems_          = 0;
     uint32 dormancy_supported_systems_ = 0;
     std::vector<dormant_unit> dormant_units_;
@@ -616,7 +613,7 @@ private:
     mutable std::vector<dormancy_visit> dormancy_visits_;
     mutable uint32 dormancy_visit_stamp_ = 0;
 
-    const voxel_registry* voxel_types_;
+    const voxel_catalog* catalog_;
     const collision_catalog collisions_;
 
     ecs::registry registry_;

@@ -17,7 +17,7 @@ TEST_CASE(
         auto& models = w.system<model_system>();
         auto built   = models.store().create_builder({4, 4, 4});
         REQUIRE(built);
-        REQUIRE(built->fill(voxel{7}));
+        REQUIRE(built->fill(color_id{7}));
         const entity ent = w.create().with<transform_component>().get_entity();
         if (editable) {
             auto owner = models.store().create_dynamic(std::move(*built));
@@ -32,7 +32,7 @@ TEST_CASE(
         w.step();
         REQUIRE_FALSE(w.get<model_bounds_component>(ent).valid);
         const auto identity = models.resource(ent).identity();
-        w.clear_changed();
+        w.update(0.0F);
 
         w.edit<model_component>(ent).visible = true;
         models.refresh_bounds();
@@ -40,7 +40,10 @@ TEST_CASE(
         CHECK(models.resource(ent).identity() == identity);
         CHECK(w.get<model_bounds_component>(ent).valid);
         CHECK(std::ranges::contains(w.changed<model_component>(), ent));
-        w.clear_changed();
+        w.update(0.0F);
+        REQUIRE(std::ranges::contains(w.changed<model_component>(), ent));
+        w.update(0.0F);
+        REQUIRE_FALSE(std::ranges::contains(w.changed<model_component>(), ent));
         w.edit<model_component>(ent).visible = false;
         models.refresh_bounds();
         CHECK_FALSE(w.get<model_bounds_component>(ent).valid);
@@ -55,7 +58,7 @@ TEST_CASE(
     auto resource = vw::content::create_model_resource(
         w.resource<vw::content::model_registry>(), vec3i{8, 8, 8}
     );
-    resource.edit().fill(voxel{7});
+    resource.edit().fill(color_id{7});
     const auto first  = w.create().with<transform_component>().get_entity();
     const auto second = w.create().with<transform_component>().get_entity();
     auto& models      = w.system<model_system>();
@@ -65,17 +68,17 @@ TEST_CASE(
     const auto revision = w.get<model_bounds_component>(second).revision;
     REQUIRE(models.edit(first, [&](auto& edit) {
         edit.set_pivot({2.0F, 3.0F, 4.0F});
-        edit.set_voxel(1, 1, 1, voxel{9});
+        edit.set_voxel(1, 1, 1, color_id{9});
     }));
     models.refresh_bounds();
     REQUIRE(w.get<model_bounds_component>(second).revision > revision);
-    REQUIRE(models.read(second).get_voxel(1, 1, 1) == voxel{9});
+    REQUIRE(models.read(second).get_color(1, 1, 1) == color_id{9});
     REQUIRE(models.resource(second) == resource);
     const auto voxel_revision        = resource.identity();
     const auto state_bounds_revision = w.get<model_bounds_component>(second).revision;
-    w.clear_changed();
+    w.update(0.0F);
     REQUIRE(models.edit(first, [](auto& edit) { edit.set_state(1, 1, 1, voxel_state{5}); }));
-    w.clear_changed();
+    w.update(0.0F);
     models.refresh_bounds();
     REQUIRE(resource.identity() != voxel_revision);
     REQUIRE(models.read(second).get_state(1, 1, 1) == voxel_state{5});
@@ -90,7 +93,7 @@ TEST_CASE(
     REQUIRE_FALSE(w.has<model_component>(second));
     REQUIRE(models.read(first).size() == vec3i{3, 4, 5});
     REQUIRE(held.read().size() == vec3i{8, 8, 8});
-    REQUIRE(held.read().get_voxel(1, 1, 1) == voxel{9});
+    REQUIRE(held.read().get_color(1, 1, 1) == color_id{9});
     REQUIRE(held.read().get_state(1, 1, 1) == voxel_state{5});
 }
 
@@ -102,20 +105,20 @@ TEST_CASE(
     auto resource = vw::content::create_model_resource(
         w.resource<vw::content::model_registry>(), vec3i{4, 6, 8}
     );
-    resource.edit().fill(voxel{7});
+    resource.edit().fill(color_id{7});
     const auto first  = w.create().with<transform_component>().get_entity();
     const auto second = w.create().with<transform_component>().get_entity();
     auto& models      = w.system<model_system>();
     REQUIRE(models.bind(first, resource));
     REQUIRE(models.bind(second, resource));
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
     const auto identity        = resource.identity();
     const auto first_revision  = w.get<model_bounds_component>(first).revision;
     const auto second_revision = w.get<model_bounds_component>(second).revision;
     REQUIRE(models.edit(first, [](auto& edit) { edit.set_pivot({1.0F, 2.0F, 3.0F}); }));
     REQUIRE(resource.identity() == identity);
-    w.clear_changed();
+    w.update(0.0F);
     models.refresh_bounds();
     REQUIRE(w.get<model_bounds_component>(first).revision > first_revision);
     REQUIRE(w.get<model_bounds_component>(second).revision > second_revision);
@@ -160,7 +163,7 @@ TEST_CASE(
     auto& models = w.system<model_system>();
     auto built   = models.store().create_builder({8, 8, 8});
     REQUIRE(built);
-    REQUIRE(built->fill(voxel{7}));
+    REQUIRE(built->fill(color_id{7}));
     const auto published = models.publish_static(std::move(*built));
     REQUIRE(published);
     const auto first  = w.create().with<transform_component>().get_entity();
@@ -171,7 +174,7 @@ TEST_CASE(
     w.step();
     REQUIRE(models.reference(first) == models.reference(second));
     REQUIRE(models.reference(first).kind == vw::content::model_kind::static_asset);
-    REQUIRE(models.read(second).get_voxel(1, 1, 1) == voxel{7});
+    REQUIRE(models.read(second).get_color(1, 1, 1) == color_id{7});
     bool invoked      = false;
     const auto edited = models.edit(first, [&](auto&) { invoked = true; });
     REQUIRE_FALSE(edited);
@@ -191,7 +194,7 @@ TEST_CASE(
     auto& store  = models.store();
     auto built   = store.create_builder({8, 8, 8});
     REQUIRE(built);
-    REQUIRE(built->fill(voxel{7}));
+    REQUIRE(built->fill(color_id{7}));
     auto created = store.create_dynamic(std::move(*built));
     REQUIRE(created);
     const auto original = created->reference();
@@ -209,19 +212,19 @@ TEST_CASE(
     auto snapshot           = borrowed.snapshot();
     const auto old_revision = models.read(ent).revision();
     REQUIRE(models.edit(ent, [](auto& access) {
-        access.set_voxel(1, 1, 1, voxel{9});
+        access.set_voxel(1, 1, 1, color_id{9});
         access.set_state(1, 1, 1, voxel_state{4});
         access.set_pivot({2.0F, 3.0F, 4.0F});
     }));
-    w.clear_changed();
+    w.update(0.0F);
     models.refresh_bounds();
     REQUIRE(models.reference(ent) == original);
     REQUIRE(models.read(ent).revision() > old_revision);
-    REQUIRE(models.read(ent).get_voxel(1, 1, 1) == voxel{9});
+    REQUIRE(models.read(ent).get_color(1, 1, 1) == color_id{9});
     REQUIRE(models.read(ent).get_state(1, 1, 1) == voxel_state{4});
     REQUIRE(models.read(ent).pivot() == vec3f{2.0F, 3.0F, 4.0F});
-    REQUIRE(pending->view().get_voxel(1, 1, 1) == voxel{7});
-    REQUIRE(snapshot.read().get_voxel(1, 1, 1) == voxel{7});
+    REQUIRE(pending->view().get_color(1, 1, 1) == color_id{7});
+    REQUIRE(snapshot.read().get_color(1, 1, 1) == color_id{7});
     auto replacement_builder = store.create_builder({2, 3, 4});
     REQUIRE(replacement_builder);
     const auto replacement = models.publish_static(std::move(*replacement_builder));
@@ -231,7 +234,7 @@ TEST_CASE(
     REQUIRE_FALSE(store.acquire_read(original));
     REQUIRE(models.read(ent).size() == vec3i{2, 3, 4});
     REQUIRE(pending->view().size() == vec3i{8, 8, 8});
-    REQUIRE(snapshot.read().get_voxel(1, 1, 1) == voxel{7});
+    REQUIRE(snapshot.read().get_color(1, 1, 1) == color_id{7});
     pending->reset();
 }
 
@@ -335,7 +338,7 @@ TEST_CASE(
     REQUIRE(store.acquire_read(second_ref));
     REQUIRE_FALSE(models.resource(first_ent));
     REQUIRE(models.reference(second_ent) == second_ref);
-    REQUIRE(models.edit(second_ent, [](auto& access) { access.set_voxel(0, 0, 0, voxel{7}); }));
+    REQUIRE(models.edit(second_ent, [](auto& access) { access.set_voxel(0, 0, 0, color_id{7}); }));
 }
 
 TEST_CASE(
@@ -349,7 +352,7 @@ TEST_CASE(
     auto& models = w.system<model_system>();
     auto built   = external.create_builder({4, 4, 4});
     REQUIRE(built);
-    REQUIRE(built->fill(voxel{7}));
+    REQUIRE(built->fill(color_id{7}));
     auto dynamic = external.create_dynamic(std::move(*built));
     REQUIRE(dynamic);
     const auto ent         = w.create().get_entity();
@@ -361,13 +364,13 @@ TEST_CASE(
     const auto ref      = models.reference(ent);
     const auto revision = models.read(ent).revision();
     const auto failed   = models.edit(ent, [](auto& access) {
-        access.set_voxel(0, 0, 0, voxel{9});
-        access.set_voxel(4, 0, 0, voxel{9});
+        access.set_voxel(0, 0, 0, color_id{9});
+        access.set_voxel(4, 0, 0, color_id{9});
     });
     REQUIRE_FALSE(failed);
     REQUIRE(failed.error() == vw::content::model_error::invalid_position);
     REQUIRE(models.read(ent).revision() == revision);
-    REQUIRE(models.read(ent).get_voxel(0, 0, 0) == voxel{7});
+    REQUIRE(models.read(ent).get_color(0, 0, 0) == color_id{7});
     models.remove(ent);
     REQUIRE_FALSE(external.acquire_read(ref));
 }
@@ -381,7 +384,7 @@ TEST_CASE(
     auto& store  = models.store();
     auto built   = store.create_builder({4, 4, 4});
     REQUIRE(built);
-    REQUIRE(built->fill(voxel{7}));
+    REQUIRE(built->fill(color_id{7}));
     auto created = store.create_dynamic(std::move(*built));
     REQUIRE(created);
     const auto ref = created->reference();
@@ -390,13 +393,13 @@ TEST_CASE(
     auto pending = store.acquire_read(ref);
     REQUIRE(pending);
     const auto edited = models.edit(ent, [&](auto& access) {
-        access.set_voxel(0, 0, 0, voxel{9});
+        access.set_voxel(0, 0, 0, color_id{9});
         models.remove(ent);
     });
     REQUIRE_FALSE(edited);
     REQUIRE(edited.error() == vw::content::model_error::canceled);
     REQUIRE_FALSE(store.acquire_read(ref));
-    REQUIRE(pending->view().get_voxel(0, 0, 0) == voxel{7});
+    REQUIRE(pending->view().get_color(0, 0, 0) == color_id{7});
     pending->reset();
 }
 
@@ -440,7 +443,7 @@ TEST_CASE(
         vw::content::create_model_resource(w.resource<vw::content::model_registry>(), {4, 4, 4});
     {
         auto writer = source.edit();
-        writer.set_voxel({0, 0, 0}, {voxel{3}, material{4}});
+        writer.set_voxel({0, 0, 0}, {color_id{3}, material_id{4}});
         writer.set_state({0, 0, 0}, voxel_state{5});
         writer.set_pivot({1.0F, 2.0F, 3.0F});
     }
@@ -455,7 +458,7 @@ TEST_CASE(
     auto before = models.capture(first);
     REQUIRE(before);
     REQUIRE(models.edit(first, [](auto& edit) {
-        edit.set_voxel({0, 0, 0}, {voxel{6}, material{7}});
+        edit.set_voxel({0, 0, 0}, {color_id{6}, material_id{7}});
         edit.set_state({0, 0, 0}, voxel_state{8});
         edit.set_pivot({3.0F, 2.0F, 1.0F});
     }));
@@ -464,14 +467,14 @@ TEST_CASE(
     REQUIRE(models.restore(first, *before));
     REQUIRE(models.reference(first) == original_ref);
     REQUIRE(models.read(first).revision() == 3);
-    REQUIRE(models.read(first).get_matter({0, 0, 0}) == matter{voxel{3}, material{4}});
+    REQUIRE(models.read(first).get_voxel({0, 0, 0}) == voxel{color_id{3}, material_id{4}});
     REQUIRE(models.read(first).get_state({0, 0, 0}) == voxel_state{5});
     REQUIRE(models.read(first).pivot() == vec3f{1.0F, 2.0F, 3.0F});
     REQUIRE(models.restore(first, *after));
     REQUIRE(models.read(first).revision() == 4);
     REQUIRE(models.read(first).get_state({0, 0, 0}) == voxel_state{8});
     REQUIRE(models.read(second).get_state({0, 0, 0}) == voxel_state{5});
-    REQUIRE(source.read().get_matter({0, 0, 0}) == matter{voxel{3}, material{4}});
+    REQUIRE(source.read().get_voxel({0, 0, 0}) == voxel{color_id{3}, material_id{4}});
     REQUIRE(w.get<model_component>(first).source == path);
     REQUIRE(models.assign_copy(first, source, path));
     REQUIRE(models.reference(first) != original_ref);
@@ -487,7 +490,7 @@ TEST_CASE(
     auto& models = w.system<model_system>();
     auto source =
         vw::content::create_model_resource(w.resource<vw::content::model_registry>(), {4, 4, 4});
-    source.edit().fill(voxel{3});
+    source.edit().fill(color_id{3});
     const auto ent = w.create().get_entity();
     const vw::content::asset_ref path{"models/original.voxm"};
     REQUIRE(models.assign_copy(ent, source, path));
@@ -510,7 +513,7 @@ TEST_CASE(
     const auto replacement = w.create().get_entity();
     REQUIRE(replacement != ent);
     REQUIRE(models.restore(replacement, *before, path));
-    REQUIRE(models.read(replacement).get_voxel({0, 0, 0}) == voxel{3});
+    REQUIRE(models.read(replacement).get_color({0, 0, 0}) == color_id{3});
     REQUIRE(w.get<model_component>(replacement).source == path);
     REQUIRE(models.reference(replacement) != original_ref);
     REQUIRE(before->view().size() == vec3i{4, 4, 4});
@@ -523,7 +526,7 @@ TEST_CASE(
     vw::content::model_store foreign;
     auto content = foreign.create_builder({4, 4, 4}, 16);
     REQUIRE(content);
-    REQUIRE(content->fill(voxel{7}));
+    REQUIRE(content->fill(color_id{7}));
     auto owner = foreign.create_dynamic(std::move(*content));
     REQUIRE(owner);
     auto version = foreign.acquire_read(owner->reference());
@@ -539,12 +542,12 @@ TEST_CASE(
         const auto refused = models.restore(ent, *version);
         REQUIRE_FALSE(refused);
         REQUIRE(refused.error() == vw::content::model_error::busy_writer);
-        access.set_voxel(0, 0, 0, voxel{9});
+        access.set_voxel(0, 0, 0, color_id{9});
     }));
     REQUIRE(models.reference(ent) == ref);
     REQUIRE(models.read(ent).revision() == 2);
-    REQUIRE(models.read(ent).get_voxel(0, 0, 0) == voxel{9});
-    REQUIRE(version->view().get_voxel(0, 0, 0) == voxel{7});
+    REQUIRE(models.read(ent).get_color(0, 0, 0) == color_id{9});
+    REQUIRE(version->view().get_color(0, 0, 0) == color_id{7});
     vw::content::content_read_view invalid;
     REQUIRE_FALSE(models.replace_content(ent, invalid));
     REQUIRE(models.reference(ent) == ref);

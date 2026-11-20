@@ -3,7 +3,7 @@ export module vw.core:model.access;
 import std;
 import :types;
 import :vector;
-import :voxel;
+import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
 import :model.volume;
@@ -28,32 +28,32 @@ public:
     auto operator=(const model_edit_access&) -> model_edit_access& = delete;
     model_edit_access(model_edit_access&& other) noexcept;
     auto operator=(model_edit_access&& other) noexcept -> model_edit_access&;
-    auto set(vec3i at, matter value) -> model_edit_access&;
+    auto set(vec3i at, voxel value) -> model_edit_access&;
     auto set(
-        int32 x, int32 y, int32 z, matter value
+        int32 x, int32 y, int32 z, voxel value
     ) -> model_edit_access& {
         return set({x, y, z}, value);
     }
     auto set_voxel(
-        vec3i at, matter value
+        vec3i at, voxel value
     ) -> model_edit_access& {
         return set(at, value);
     }
     auto set_voxel(
-        int32 x, int32 y, int32 z, matter value
+        int32 x, int32 y, int32 z, voxel value
     ) -> model_edit_access& {
         return set({x, y, z}, value);
     }
-    auto fill_page(vec3i page, matter value) -> model_edit_access&;
+    auto fill_page(vec3i page, voxel value) -> model_edit_access&;
     auto fill_page(
-        int32 x, int32 y, int32 z, matter value
+        int32 x, int32 y, int32 z, voxel value
     ) -> model_edit_access& {
         return fill_page({x, y, z}, value);
     }
     [[nodiscard]] auto valid() const -> bool;
     auto commit() -> std::expected<content_revision, model_error>;
     auto abort() -> void;
-    auto fill(matter value) -> void;
+    auto fill(voxel value) -> void;
     auto set_state(vec3i at, voxel_state value) -> void;
     auto set_state(int32 x, int32 y, int32 z, voxel_state value) -> void;
     auto set_pivot(vec3f pivot) -> void;
@@ -211,7 +211,7 @@ private:
 [[nodiscard]] auto filled(
     const model_resource& source,
     const voxel_bounds& region,
-    matter value,
+    voxel value,
     fill_scope scope,
     model_registry& registry
 ) -> model_resource;

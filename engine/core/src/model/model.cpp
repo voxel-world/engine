@@ -118,7 +118,7 @@ auto model::operator=(
 }
 
 auto model::set_voxel(
-    int32 x, int32 y, int32 z, matter value
+    int32 x, int32 y, int32 z, voxel value
 ) -> void {
     content_.set_voxel(x, y, z, value);
     increment_generation_();
@@ -135,7 +135,7 @@ auto model::set_state(
 }
 
 auto model::set_voxel_raw_(
-    int32 x, int32 y, int32 z, matter value
+    int32 x, int32 y, int32 z, voxel value
 ) -> void {
     content_.set_voxel(x, y, z, value);
 }
@@ -205,14 +205,14 @@ auto model::invalidate() -> void {
 }
 
 auto model::fill(
-    matter value
+    voxel value
 ) -> void {
     content_.fill(value);
     increment_generation_();
 }
 
 auto model::fill_page_raw_(
-    int32 px, int32 py, int32 pz, matter value
+    int32 px, int32 py, int32 pz, voxel value
 ) -> void {
     content_.fill_page_raw_(px, py, pz, value);
 }

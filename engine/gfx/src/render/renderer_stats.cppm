@@ -11,24 +11,24 @@ export namespace vw::gfx {
 struct render_timing_stats {
     gpu_timing_stats gpu{};
 
-    float32 mesh_sync_ms            = 0.0f;
-    float32 occupancy_update_ms     = 0.0f;
-    float32 light_cache_ms          = 0.0f;
-    float32 shadow_map_update_ms    = 0.0f;
-    float32 buffer_pool_update_ms   = 0.0f;
-    float32 compute_cull_ms         = 0.0f;
+    float32 mesh_sync_ms          = 0.0f;
+    float32 occupancy_update_ms   = 0.0f;
+    float32 light_cache_ms        = 0.0f;
+    float32 shadow_map_update_ms  = 0.0f;
+    float32 buffer_pool_update_ms = 0.0f;
+    float32 compute_cull_ms       = 0.0f;
 
-    float32 light_gather_ms         = 0.0f;
-    float32 grass_prepare_ms        = 0.0f;
-    float32 light_cull_ms           = 0.0f;
+    float32 light_gather_ms  = 0.0f;
+    float32 grass_prepare_ms = 0.0f;
+    float32 light_cull_ms    = 0.0f;
 
-    float32 shadow_pass_ms          = 0.0f;
-    float32 world_pass_ms           = 0.0f;
-    float32 world_pass_uniform_ms   = 0.0f;
-    float32 world_pass_geometry_ms  = 0.0f;
-    float32 world_pass_debug_ms     = 0.0f;
-    float32 world_pass_imgui_ms     = 0.0f;
-    float32 shadow_cascades_drawn   = 0.0f;
+    float32 shadow_pass_ms         = 0.0f;
+    float32 world_pass_ms          = 0.0f;
+    float32 world_pass_uniform_ms  = 0.0f;
+    float32 world_pass_geometry_ms = 0.0f;
+    float32 world_pass_debug_ms    = 0.0f;
+    float32 world_pass_imgui_ms    = 0.0f;
+    float32 shadow_cascades_drawn  = 0.0f;
 };
 
 struct renderer_stats {

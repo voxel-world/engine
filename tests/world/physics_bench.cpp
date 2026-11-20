@@ -283,7 +283,7 @@ auto heap_round(
                  .half   = half},
             .layer         = things,
             .motion        = physics::body_motion::loose,
-            .matter        = {.mass = half.x * half.y * half.z / 216.0f},
+            .voxel         = {.mass = half.x * half.y * half.z / 216.0f},
             .collides_with = things | walkers,
         }));
     }
@@ -409,8 +409,8 @@ auto measure_edits(
     measure("edit.dig_and_fill", query_count * 2, [&] {
         uint64 changed = 0;
         for (const vec3i& spot : spots) {
-            const matter kept = land.grid.get_matter(spot);
-            land.grid.set_voxel(spot, matter{});
+            const voxel kept = land.grid.get_voxel(spot);
+            land.grid.set_voxel(spot, voxel{});
             land.grid.set_voxel(spot, kept);
             changed += kept.is_empty() ? 0U : 1U;
         }

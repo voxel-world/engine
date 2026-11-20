@@ -29,7 +29,7 @@ private:
     struct fill {
         vec3i low;
         vec3i high;
-        voxel with;
+        color_id with;
         bool only_empty = false;
     };
 
@@ -55,7 +55,7 @@ struct world_setup_result {
     ecs::perlin_terrain_generator::params generator_params;
 };
 
-auto setup_world_grid(gfx::engine& engine) -> world_setup_result;
+auto setup_world_grid(ecs::world& world, task_executor& executor) -> world_setup_result;
 
 }  // namespace vw::arena
 
@@ -71,7 +71,7 @@ struct debug_key final {
 
 class arena_app final : public gfx::app {
 public:
-    explicit arena_app(gfx::engine& eng);
+    arena_app(gfx::engine& eng, task_executor& executor);
     ~arena_app() override = default;
 
     auto update(float32 delta_time) -> void override;
@@ -105,6 +105,7 @@ private:
     auto place_chest_() -> void;
     auto show_interface_() -> void;
 
+    task_executor* executor_;
     vw::content::vox_parser_plain parser_;
     vw::content::model_library model_library_;
     vw::content::asset_storage assets_;
@@ -172,7 +173,10 @@ struct model_memory_probe_result final {
 class model_memory_probe_app final : public gfx::app {
 public:
     model_memory_probe_app(
-        gfx::engine& eng, std::filesystem::path report_path, model_memory_probe_result& result
+        gfx::engine& eng,
+        task_executor& executor,
+        std::filesystem::path report_path,
+        model_memory_probe_result& result
     );
     ~model_memory_probe_app() override;
     auto update(float32 delta_time) -> void override;
@@ -180,6 +184,7 @@ public:
 
 private:
     struct state;
+    task_executor* executor_;
     arena_app arena_;
     std::unique_ptr<state> state_;
 };

@@ -596,7 +596,7 @@ auto render_flash_color(
     auto& impact      = world.system<client::presentation_impact_system>().tuning();
     int32 flash_color = impact.flash_color.value;
     if (ImGui::SliderInt("flash colour, palette slot", &flash_color, 1, 87)) {
-        impact.flash_color = voxel{static_cast<uint8>(flash_color)};
+        impact.flash_color = color_id{static_cast<uint8>(flash_color)};
     }
 }
 

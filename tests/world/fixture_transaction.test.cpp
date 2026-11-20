@@ -57,7 +57,7 @@ public:
             auto writer = model.edit();
             for (int32 z = 0; z < chunk::size; ++z) {
                 for (int32 x = 0; x < chunk::size; ++x) {
-                    writer.set(x, 0, z, voxels::brown[4]);
+                    writer.set(x, 0, z, color_ids::brown[4]);
                 }
             }
         }
@@ -110,8 +110,8 @@ public:
 
     [[nodiscard]] auto matter_at(
         vec3i cell
-    ) const -> matter {
-        return grid_->get_matter(cell * fixture_units);
+    ) const -> voxel {
+        return grid_->get_voxel(cell * fixture_units);
     }
 
     [[nodiscard]] auto bodies_at(
@@ -191,7 +191,7 @@ public:
             const vec3i cell   = report_->desired[index];
             report_->coherent &= grid_->fixture_at(cell) == owner &&
                 !grid_->fixture_at(report_->prior[index]).is_valid() &&
-                !grid_->get_matter((cell - vec3i{0, 1, 0}) * fixture_units).is_empty() &&
+                !grid_->get_voxel((cell - vec3i{0, 1, 0}) * fixture_units).is_empty() &&
                 world_->get<transform_component>(owner).get_position() ==
                     fixture_pose(cell).get_position();
             const auto found =
@@ -224,7 +224,7 @@ TEST_CASE(
     const auto entities = stand.w.registry().alive_entities().size();
     auto edit           = stand.grid().begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel(support, voxels::gray[8]));
+    REQUIRE(edit->set_voxel(support, color_ids::gray[8]));
     REQUIRE(edit->seat_fixture(owner, fixture_cell(cell)));
     CHECK(edit->fixture_at(cell) == owner);
     CHECK_FALSE(stand.grid().fixture_at(cell).is_valid());
@@ -236,7 +236,7 @@ TEST_CASE(
     CHECK(result->voxels == 1);
     CHECK(result->fixtures == 1);
     CHECK(stand.grid().fixture_at(cell) == owner);
-    CHECK(stand.matter_at(support) == matter{voxels::gray[8]});
+    CHECK(stand.matter_at(support) == voxel{color_ids::gray[8]});
     CHECK(stand.w.get<fixture_component>(owner).is_seated());
     CHECK_FALSE(stand.w.get<fixture_component>(owner).is_broken());
     CHECK(stand.bodies_at(cell).size() == 1);
@@ -250,12 +250,12 @@ TEST_CASE(
     fixture_world stand;
     const vec3i cell{3, 1, 3};
     const entity owner = stand.make_fixture(cell);
-    stand.grid().set_voxel(cell * fixture_units, voxels::gray[8]);
+    stand.grid().set_voxel(cell * fixture_units, color_ids::gray[8]);
     auto edit = stand.grid().begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->carve(cell, cell) == 1);
     REQUIRE(edit->seat_fixture(owner, fixture_cell(cell)));
-    CHECK(stand.matter_at(cell) == matter{voxels::gray[8]});
+    CHECK(stand.matter_at(cell) == voxel{color_ids::gray[8]});
     REQUIRE(edit->commit());
     CHECK(stand.matter_at(cell).is_empty());
     CHECK(stand.grid().fixture_at(cell) == owner);
@@ -275,11 +275,11 @@ TEST_CASE(
     REQUIRE(edit->unseat_fixture(owner));
     CHECK(edit->fixture_at(cell) == invalid_entity);
     CHECK(stand.grid().fixture_at(cell) == owner);
-    REQUIRE(edit->set_voxel(cell, voxels::gray[8]));
+    REQUIRE(edit->set_voxel(cell, color_ids::gray[8]));
     const auto result = edit->commit();
     REQUIRE(result);
     CHECK(result->fixtures == 1);
-    CHECK(stand.matter_at(cell) == matter{voxels::gray[8]});
+    CHECK(stand.matter_at(cell) == voxel{color_ids::gray[8]});
     CHECK(stand.bodies() == 0);
     CHECK_FALSE(stand.w.get<fixture_component>(owner).is_seated());
     CHECK_FALSE(stand.w.get<fixture_component>(owner).is_broken());
@@ -309,12 +309,12 @@ TEST_CASE(
     CHECK(stand.entry(owner)->bodies == old_bodies);
     CHECK(stand.bodies_at(prior).size() == 1);
     CHECK(stand.bodies_at(desired).empty());
-    REQUIRE(edit->set_voxel(prior, voxels::gray[8]));
+    REQUIRE(edit->set_voxel(prior, color_ids::gray[8]));
     const auto result = edit->commit();
     REQUIRE(result);
     CHECK(result->fixtures == 1);
     CHECK(stand.grid().fixture_at(desired) == owner);
-    CHECK(stand.matter_at(prior) == matter{voxels::gray[8]});
+    CHECK(stand.matter_at(prior) == voxel{color_ids::gray[8]});
     CHECK(stand.w.get<transform_component>(owner).get_position() == pose.get_position());
     CHECK(stand.bodies_at(prior).empty());
     REQUIRE(stand.entry(owner) != nullptr);
@@ -342,7 +342,7 @@ TEST_CASE(
         auto edit = stand.grid().begin_edit();
         REQUIRE(edit);
         REQUIRE(edit->move_fixture(owner, fixture_pose({9, 1, 3}), fixture_cell({9, 1, 3})));
-        REQUIRE(edit->set_voxel({13, 1, 13}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel({13, 1, 13}, color_ids::gray[8]));
         REQUIRE(edit->set_cover({12, 1, 12}, 2));
     }
     CHECK(stand.grid().fixture_at(prior) == owner);
@@ -368,7 +368,7 @@ TEST_CASE(
     const auto entities = stand.w.registry().alive_entities().size();
     auto edit           = stand.grid().begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel({12, 1, 12}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel({12, 1, 12}, color_ids::gray[8]));
     REQUIRE(edit->seat_fixture(first, fixture_cell(cell)));
     REQUIRE(edit->seat_fixture(second, fixture_cell(cell)).error() == world_edit_error::occupied);
     CHECK(edit->commit().error() == world_edit_error::occupied);
@@ -437,7 +437,7 @@ TEST_CASE(
         const entity owner = stand.make_fixture(cell);
         auto edit          = stand.grid().begin_edit();
         REQUIRE(edit);
-        REQUIRE(edit->set_voxel(cell - vec3i{0, 1, 0}, voxels::air));
+        REQUIRE(edit->set_voxel(cell - vec3i{0, 1, 0}, color_ids::air));
         CHECK(
             edit->seat_fixture(owner, fixture_cell(cell)).error() == world_edit_error::no_support
         );
@@ -478,7 +478,7 @@ TEST_CASE(
     auto edit          = stand.grid().begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->seat_fixture(owner, fixture_cell(cell)));
-    REQUIRE(edit->set_voxel(cell - vec3i{0, 1, 0}, voxels::air));
+    REQUIRE(edit->set_voxel(cell - vec3i{0, 1, 0}, color_ids::air));
     CHECK(edit->commit().error() == world_edit_error::no_support);
     CHECK_FALSE(stand.grid().fixture_at(cell).is_valid());
     CHECK_FALSE(stand.matter_at(cell - vec3i{0, 1, 0}).is_empty());
@@ -725,10 +725,10 @@ TEST_CASE(
     REQUIRE(edit);
     for (uint32 index = 0; index < report.owners.size(); ++index) {
         const vec3i cell = report.desired[index];
-        REQUIRE(edit->set_voxel(cell - vec3i{0, 1, 0}, voxels::gray[8]));
+        REQUIRE(edit->set_voxel(cell - vec3i{0, 1, 0}, color_ids::gray[8]));
         REQUIRE(edit->move_fixture(report.owners[index], fixture_pose(cell), fixture_cell(cell)));
     }
-    REQUIRE(edit->set_voxel(report.cover_cell - vec3i{0, 1, 0}, voxels::gray[8]));
+    REQUIRE(edit->set_voxel(report.cover_cell - vec3i{0, 1, 0}, color_ids::gray[8]));
     REQUIRE(edit->set_cover(report.cover_cell, 2));
     REQUIRE(edit->commit());
     CHECK(report.notifications >= 2);
@@ -937,7 +937,7 @@ TEST_CASE(
     const auto prior_bodies = stand.entry(owner)->bodies;
     auto edit               = stand.grid().begin_edit();
     REQUIRE(edit);
-    REQUIRE(edit->set_voxel(support, voxels::air));
+    REQUIRE(edit->set_voxel(support, color_ids::air));
     CHECK(stand.grid().fixture_at(cell) == owner);
     CHECK(stand.entry(owner)->bodies == prior_bodies);
     CHECK(stand.bodies_at(cell).size() == 1);

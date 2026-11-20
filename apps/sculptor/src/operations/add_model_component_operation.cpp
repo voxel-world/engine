@@ -29,7 +29,7 @@ auto add_model_component_operation::execute() -> void {
     }
     world.modify(ent).with<ecs::model_component>();
 
-    const voxel fill = params_.fill.value_or(state_->tool.selected_voxel);
+    const color_id fill = params_.fill.value_or(state_->tool.selected_voxel);
 
     auto& models = world.system<ecs::model_system>();
     auto content = models.store().create_builder(params_.size);

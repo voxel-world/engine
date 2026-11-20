@@ -46,9 +46,8 @@ auto testbed_app::install_terrain_(
     generator_  = generator.get();
     auto grid   = std::make_unique<ecs::world_grid>(world, generator_params_.world_units_per_voxel);
     world_grid_ = grid.get();
-    auto loader =
-        std::make_unique<ecs::chunk_loader>(std::move(generator), get_engine().get_jobs());
-    auto& gs = world.system<ecs::world_grid_system>();
+    auto loader = std::make_unique<ecs::chunk_loader>(std::move(generator), *executor_);
+    auto& gs    = world.system<ecs::world_grid_system>();
     gs.set_grid(std::move(grid));
     gs.set_loader(std::move(loader));
 

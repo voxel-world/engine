@@ -54,7 +54,7 @@ auto wave_at(
 // см. docs/architecture/world.md#мировая-сетка
 auto tone_at(
     const column_facts& column, const tone_ramp& own, std::string_view role, float64 salt
-) -> voxel {
+) -> color_id {
     float64 from      = own.from;
     float64 to        = own.to;
     float64 frequency = own.spot_frequency;
@@ -80,7 +80,7 @@ auto tone_at(
     const auto last = static_cast<int64>(own.row.count) - 1;
     const auto index =
         std::clamp(static_cast<int64>(std::lround(from + (t * (to - from)))), int64{0}, last);
-    return voxel{static_cast<uint8>(own.row.first.value + index)};
+    return color_id{static_cast<uint8>(own.row.first.value + index)};
 }
 
 namespace {

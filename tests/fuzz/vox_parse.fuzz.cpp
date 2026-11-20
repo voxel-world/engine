@@ -12,7 +12,7 @@ volatile vw::uint32 sink = 0;
 extern "C" auto LLVMFuzzerTestOneInput(
     const vw::uint8* data, std::size_t size
 ) -> int {
-    static const vw::voxel_registry registry;
+    static const vw::voxel_catalog registry;
 
     static const bool log_silenced = [] {
         vw::log::set_level(vw::log::level::off);

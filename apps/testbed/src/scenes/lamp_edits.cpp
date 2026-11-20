@@ -58,12 +58,14 @@ auto lamp_edits_scene::start_() -> void {
     mesh_base_  = mesh_gen.chunks;
     quads_base_ = mesh_gen.quads;
 
-    quads_per_chunk_base_ = mesh_gen.chunks == 0
-        ? 0.0
-        : static_cast<float64>(mesh_gen.quads) / static_cast<float64>(mesh_gen.chunks);
+    quads_per_chunk_base_ = mesh_gen.chunks == 0 ?
+        0.0 :
+        static_cast<float64>(mesh_gen.quads) / static_cast<float64>(mesh_gen.chunks);
 }
 
-auto lamp_edits_scene::tick(float32) -> void {
+auto lamp_edits_scene::tick(
+    float32
+) -> void {
     if (!stand().is_bench_ready()) {
         return;
     }
@@ -88,7 +90,7 @@ auto lamp_edits_scene::tick(float32) -> void {
 
         stand().grid().set_voxel(
             {vx * scale, (*surface + 1) * scale, vz * scale},
-            inert_ ? matter{voxels::gray[10]} : matter{voxels::amber[8], materials::lamp}
+            inert_ ? voxel{color_ids::gray[10]} : voxel{color_ids::amber[8], material_ids::lamp}
         );
 
         ++placed_;
@@ -96,7 +98,9 @@ auto lamp_edits_scene::tick(float32) -> void {
     }
 }
 
-auto lamp_edits_scene::collect_report(gfx::report& out) const -> void {
+auto lamp_edits_scene::collect_report(
+    gfx::report& out
+) const -> void {
     if (!started_ || placed_ == 0) {
         return;
     }
@@ -128,9 +132,13 @@ auto lamp_edits_scene::collect_report(gfx::report& out) const -> void {
 }
 
 auto lamp_edits_scene::ui() -> void {
-    ImGui::Text("lamp-edits: %llu %s placed, cursor %d of %d",
-                static_cast<unsigned long long>(placed_), inert_ ? "inert voxels" : "lamps",
-                cursor_, cells);
+    ImGui::Text(
+        "lamp-edits: %llu %s placed, cursor %d of %d",
+        static_cast<unsigned long long>(placed_),
+        inert_ ? "inert voxels" : "lamps",
+        cursor_,
+        cells
+    );
 }
 
 }  // namespace vw::testbed

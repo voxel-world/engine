@@ -16,7 +16,7 @@ auto make_cube(
     world& w, vw::content::model_registry& models, const char* name
 ) -> entity {
     auto model = models.create(name, 4, 4, 4);
-    model->fill(voxels::green[4]);
+    model->fill(color_ids::green[4]);
 
     const auto ent = w.create().with<transform_component>().with<model_component>().get_entity();
     w.edit<ecs::model_component>(ent).set_model(std::move(model));
@@ -79,9 +79,9 @@ TEST_CASE(
     vw::content::model_registry models;
 
     auto model = models.create("scratch", 16, 16, 16);
-    model->set_voxel(1, 2, 3, voxels::brown[0]);
+    model->set_voxel(1, 2, 3, color_ids::brown[0]);
 
-    REQUIRE(models.get("scratch")->get_voxel(1, 2, 3) == voxels::brown[0]);
+    REQUIRE(models.get("scratch")->get_color(1, 2, 3) == color_ids::brown[0]);
     REQUIRE(models.get("scratch")->is_empty(4, 5, 6));
 }
 
@@ -99,7 +99,7 @@ TEST_CASE(
     for (int32 x = 0; x < 8; ++x) {
         for (int32 y = 0; y < 8; ++y) {
             for (int32 z = 0; z < 8; ++z) {
-                writer.set(x, y, z, voxels::gray[6]);
+                writer.set(x, y, z, color_ids::gray[6]);
             }
         }
     }
@@ -110,7 +110,7 @@ TEST_CASE(
         const int32 x = static_cast<int32>((state >> 8) % side);
         const int32 y = static_cast<int32>((state >> 14) % side);
         const int32 z = static_cast<int32>((state >> 20) % side);
-        writer.set(x, y, z, voxels::amber[4]);
+        writer.set(x, y, z, color_ids::amber[4]);
     }
 
     vw::content::voxel_occupancy occupancy;
@@ -186,7 +186,7 @@ TEST_CASE(
     auto model = std::make_shared<vw::content::model>(
         models.get_identity_pool(), models.get_page_pool(), side, side, side, world_units_per_voxel
     );
-    model->fill(voxels::green[4]);
+    model->fill(color_ids::green[4]);
 
     const auto ent = w.create().with<transform_component>().with<model_component>().get_entity();
     w.edit<ecs::model_component>(ent).set_model(std::move(model));
@@ -249,7 +249,7 @@ TEST_CASE(
 
     const auto ent = make_cube(w, models, "cube");
     w.step();
-    w.clear_changed();
+    w.update(0.0F);
 
     w.modify(ent).without<model_component>();
     w.step();

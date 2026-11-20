@@ -25,9 +25,9 @@ auto shallow_params() -> perlin_terrain_generator::params {
 class settled_grid {
 public:
     settled_grid(
-        world& w, job_system& jobs
+        world& w, task_executor& jobs
     )
-        : world_{&w}, jobs_{&jobs} {
+        : world_{&w}, executor_{&jobs} {
         install(shallow_params());
 
         viewer_ = w.create().with<transform_component>().with<world_view_component>().get_entity();
@@ -48,7 +48,7 @@ public:
                 std::make_unique<perlin_terrain_generator>(
                     models.get_identity_pool(), models.get_page_pool(), params
                 ),
-                *jobs_
+                *executor_
             )
         );
         first_seen_.clear();
@@ -127,7 +127,7 @@ private:
     }
 
     world* world_;
-    job_system* jobs_;
+    task_executor* executor_;
     entity viewer_;
     std::unordered_map<vec3i, vw::content::model_identity> first_seen_;
     int32 placed_this_frame_ = 0;
@@ -138,7 +138,7 @@ private:
 TEST_CASE(
     "a placed chunk is never reissued", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
@@ -150,7 +150,7 @@ TEST_CASE(
 TEST_CASE(
     "terrain demotion keeps a private leased root through return and shutdown", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     settled_grid streamed{w, jobs};
     auto& gs          = w.system<world_grid_system>();
@@ -161,7 +161,7 @@ TEST_CASE(
     const vec3i coord{0, levels.back(), 0};
     const vec3i local{8, 30, 8};
     const vec3i position = grid.chunk_to_world_coord(coord) + local * grid.world_units_per_voxel();
-    grid.set_voxel(position, voxels::gray[8]);
+    grid.set_voxel(position, color_ids::gray[8]);
     grid.set_state(position, voxel_state{9});
     auto* placed = grid.get_chunk(coord);
     REQUIRE(placed != nullptr);
@@ -169,9 +169,9 @@ TEST_CASE(
     const vec3i occupied         = support + vec3i{0, 1, 0};
     const vec3i removed_support  = support + vec3i{1, 0, 0};
     const vec3i removed_occupied = removed_support + vec3i{0, 1, 0};
-    grid.set_voxel(occupied * grid.world_units_per_voxel(), voxels::air);
-    grid.set_voxel(removed_support * grid.world_units_per_voxel(), voxels::gray[8]);
-    grid.set_voxel(removed_occupied * grid.world_units_per_voxel(), voxels::air);
+    grid.set_voxel(occupied * grid.world_units_per_voxel(), color_ids::air);
+    grid.set_voxel(removed_support * grid.world_units_per_voxel(), color_ids::gray[8]);
+    grid.set_voxel(removed_occupied * grid.world_units_per_voxel(), color_ids::air);
     REQUIRE(grid.plant_cover(occupied, 3));
     REQUIRE(grid.plant_cover(occupied, 5));
     REQUIRE(grid.plant_cover(removed_occupied, 2));
@@ -200,7 +200,7 @@ TEST_CASE(
     REQUIRE(returned != nullptr);
     CHECK(returned->get_volume().get() != previous_bridge.get());
     CHECK(returned->get_entity() != previous_owner);
-    CHECK(returned->get_model().read().get_voxel(local) == voxels::gray[8]);
+    CHECK(returned->get_model().read().get_color(local) == color_ids::gray[8]);
     CHECK(returned->get_model().read().get_state(local) == voxel_state{9});
     CHECK(grid.cover_at(occupied) == 5);
     CHECK(grid.cover_at(removed_occupied) == 0);
@@ -220,7 +220,7 @@ TEST_CASE(
 TEST_CASE(
     "world teardown releases terrain leases held by demoted columns", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     {
         world w;
         settled_grid streamed{w, jobs};
@@ -233,7 +233,7 @@ TEST_CASE(
 TEST_CASE(
     "a new generator fills the view without the viewer moving", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     settled_grid settled{w, jobs};
     REQUIRE(settled.seen_count() > 0);
@@ -250,7 +250,7 @@ TEST_CASE(
 TEST_CASE(
     "a placed chunk knows every neighbour it has", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
@@ -278,7 +278,7 @@ TEST_CASE(
 TEST_CASE(
     "buried rock costs no entity", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
@@ -295,7 +295,7 @@ TEST_CASE(
                 const vec3i local =
                     spatial::cube::lift_off_face_plane(facing_back, vec2i{a, b}, seam);
 
-                if (neighbor.get_voxel(local).is_empty()) {
+                if (neighbor.get_color(local).is_empty()) {
                     return false;
                 }
             }
@@ -349,7 +349,7 @@ TEST_CASE(
 TEST_CASE(
     "a chunk with no entity still holds its voxels", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
@@ -374,7 +374,7 @@ TEST_CASE(
 TEST_CASE(
     "digging a seam tells both sides", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
@@ -402,9 +402,9 @@ TEST_CASE(
     const auto scale     = grid.world_units_per_voxel();
     const auto world_pos = grid.chunk_to_world_coord(*target) + (local * scale);
 
-    grid.set_voxel(world_pos, voxels::air);
+    grid.set_voxel(world_pos, color_ids::air);
 
-    REQUIRE(grid.get_voxel(world_pos).is_empty());
+    REQUIRE(grid.get_color(world_pos).is_empty());
 
     REQUIRE(digger->is_drawn());
     REQUIRE(digger->known_neighbors() != 0);
@@ -422,7 +422,7 @@ TEST_CASE(
 TEST_CASE(
     "the apron is generated but not placed", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
@@ -460,7 +460,7 @@ TEST_CASE(
 TEST_CASE(
     "open sky reaches the mesher as an air slice", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
 
     settled_grid streamed{w, jobs};
@@ -494,7 +494,7 @@ TEST_CASE(
 TEST_CASE(
     "a settled world leaves no sideways hole in any chunk", "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
 
     settled_grid streamed{w, jobs};
@@ -546,7 +546,7 @@ TEST_CASE(
     "digging an edge of a chunk wakes the two chunks across its faces, not the diagonal one",
     "[world][grid]"
 ) {
-    job_system jobs;
+    task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
@@ -580,7 +580,7 @@ TEST_CASE(
     constexpr int32 last = chunk::size - 1;
     const vec3i local{last, 20, last};
     grid.set_voxel(
-        grid.chunk_to_world_coord(*target) + (local * grid.world_units_per_voxel()), voxels::air
+        grid.chunk_to_world_coord(*target) + (local * grid.world_units_per_voxel()), color_ids::air
     );
 
     REQUIRE(woken(*target));
@@ -629,7 +629,7 @@ TEST_CASE(
 ) {
     std::atomic<bool> released{false};
 
-    job_system jobs{4};
+    task_executor jobs{4};
     world w;
 
     auto& models = w.resource<vw::content::model_registry>();
@@ -671,7 +671,7 @@ TEST_CASE(
 ) {
     std::atomic<bool> released{false};
 
-    job_system jobs{4};
+    task_executor jobs{4};
     world w;
 
     auto& models = w.resource<vw::content::model_registry>();
@@ -731,7 +731,7 @@ TEST_CASE(
         if (grid.has_column(late)) {
             break;
         }
-        const matter wall = frame % 2 == 0 ? matter{} : matter{voxels::gray[8]};
+        const voxel wall = frame % 2 == 0 ? voxel{} : voxel{color_ids::gray[8]};
         static_cast<void>(grid.fill_voxels({seam, -190, 10}, {seam, 190, 20}, wall));
     }
     REQUIRE(grid.has_column(late));
@@ -752,7 +752,7 @@ TEST_CASE(
 ) {
     constexpr int32 wide_view = 5;
 
-    job_system jobs;
+    task_executor jobs;
     world w;
 
     auto& models = w.resource<vw::content::model_registry>();
@@ -826,7 +826,7 @@ TEST_CASE(
     world w;
     world_grid grid{w};
     auto lower = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
-    lower->set_voxel(2, 63, 3, voxels::gray[8]);
+    lower->set_voxel(2, 63, 3, color_ids::gray[8]);
     vw::content::cover_layer payload;
     REQUIRE(payload.set({2, 63, 3}, 3));
     auto source = std::make_shared<vw::content::chunk_volume>(lower, payload);
@@ -838,7 +838,7 @@ TEST_CASE(
     REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
     REQUIRE(grid.cover_at({2, 64, 3}) == 5);
     auto upper = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
-    upper->set_voxel(2, 0, 3, voxels::gray[8]);
+    upper->set_voxel(2, 0, 3, color_ids::gray[8]);
     REQUIRE(
         grid.place_chunk({0, 1, 0}, std::make_shared<vw::content::chunk_volume>(upper)) != nullptr
     );
@@ -847,7 +847,7 @@ TEST_CASE(
     CHECK(grid.cover_import_reports().front().reason == cover_import_reason::terrain);
     CHECK(grid.cover_import_reports().front().source_chunk == vec3i{0, 0, 0});
     grid.register_column({0, 0}, {0, 1});
-    grid.set_voxel(vec3i{2, 64, 3} * grid.world_units_per_voxel(), voxels::air);
+    grid.set_voxel(vec3i{2, 64, 3} * grid.world_units_per_voxel(), color_ids::air);
     grid.register_column({0, 0}, {0, 1});
     CHECK(grid.cover_at({2, 64, 3}) == 0);
     CHECK(source->cover_payload().form_at({2, 63, 3}) == 3);
@@ -862,7 +862,7 @@ TEST_CASE(
     world w;
     world_grid grid{w};
     auto model = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
-    model->set_voxel(2, 1, 3, voxels::gray[8]);
+    model->set_voxel(2, 1, 3, color_ids::gray[8]);
     vw::content::cover_layer payload;
     REQUIRE(payload.set({2, 1, 3}, 3));
     auto source = std::make_shared<vw::content::chunk_volume>(model, payload);

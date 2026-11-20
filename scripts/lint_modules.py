@@ -246,12 +246,12 @@ def dependency_violations(name: str, raw: str):
                                 % (name, imported))
         if owner == "vw.core" and partition:
             component = partition.split(".", 1)[0]
-            foundation_components = {"voxel", "model", "animation", "runtime"}
+            foundation_components = {"voxel", "model", "animation", "tasks"}
             allowed = {
                 "voxel": {"voxel"},
                 "model": {"voxel", "model"},
                 "animation": {"animation"},
-                "runtime": {"runtime"},
+                "tasks": {"tasks"},
             }.get(component, set())
             for imported in sorted(imports):
                 dependency = imported.removeprefix(":").split(".", 1)[0]

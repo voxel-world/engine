@@ -18,7 +18,7 @@ static_assert(sizeof(post_push_constants) == 16);
 
 class post_process {
 public:
-    static constexpr uint32 bloom_level_count = 5;
+    static constexpr uint32 bloom_level_count   = 5;
     static constexpr uint32 sampled_image_count = bloom_level_count + 1;
 
     static constexpr vk::Format scene_format = vk::Format::eR16G16B16A16Sfloat;
@@ -39,7 +39,9 @@ public:
     auto record_bloom(vk::CommandBuffer cmd) const -> void;
 
     auto draw_composite(
-        vk::CommandBuffer cmd, const tonemap_settings& tonemap, const bloom_settings& bloom,
+        vk::CommandBuffer cmd,
+        const tonemap_settings& tonemap,
+        const bloom_settings& bloom,
         float32 heat_full_scale
     ) const -> void;
 
@@ -64,8 +66,12 @@ private:
     auto point_set_at_(vk::DescriptorSet set, vk::ImageView view) const -> void;
 
     auto blur_into_(
-        vk::CommandBuffer cmd, const bloom_level& target, vk::DescriptorSet source,
-        vk::Extent2D source_extent, bool upward, bool takes_glow_share
+        vk::CommandBuffer cmd,
+        const bloom_level& target,
+        vk::DescriptorSet source,
+        vk::Extent2D source_extent,
+        bool upward,
+        bool takes_glow_share
     ) const -> void;
 
     vulkan_context* context_;
@@ -76,10 +82,10 @@ private:
     shader bloom_up_fragment_;
     shader composite_fragment_;
 
-    vk::Sampler sampler_                  = nullptr;
+    vk::Sampler sampler_                    = nullptr;
     vk::DescriptorSetLayout sampled_layout_ = nullptr;
-    vk::PipelineLayout blur_layout_       = nullptr;
-    vk::PipelineLayout composite_layout_  = nullptr;
+    vk::PipelineLayout blur_layout_         = nullptr;
+    vk::PipelineLayout composite_layout_    = nullptr;
 
     vk::RenderPass bloom_down_pass_ = nullptr;
     vk::RenderPass bloom_up_pass_   = nullptr;

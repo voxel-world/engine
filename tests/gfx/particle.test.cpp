@@ -24,7 +24,7 @@ auto ground_chunk(
     auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
-            model->set_voxel(x, 0, z, voxels::brown[4]);
+            model->set_voxel(x, 0, z, color_ids::brown[4]);
         }
     }
     return std::make_shared<vw::content::chunk_volume>(model);
@@ -97,7 +97,7 @@ TEST_CASE(
 ) {
     field stand;
     const int32 units = stand.grid.world_units_per_voxel();
-    REQUIRE(stand.grid.fill_voxels({10, 1, 0}, {10, 8, 63}, voxels::gray[8]) > 0);
+    REQUIRE(stand.grid.fill_voxels({10, 1, 0}, {10, 8, 63}, color_ids::gray[8]) > 0);
     const float32 wall = static_cast<float32>(10 * units);
 
     const auto debris = stand.pool.add_recipe({.seconds = 10.0F});
@@ -437,7 +437,7 @@ TEST_CASE(
     for (int32 pillar = 0; pillar < 12; ++pillar) {
         for (int32 y = 1; y < 4 + pillar; ++y) {
             stand.grid.set_voxel(
-                {(6 + pillar * 4) * units, y * units, (10 + pillar * 3) * units}, voxels::gray[8]
+                {(6 + pillar * 4) * units, y * units, (10 + pillar * 3) * units}, color_ids::gray[8]
             );
         }
     }
@@ -498,7 +498,7 @@ TEST_CASE(
     }
     REQUIRE(particles.pool().position(0).y < 150.0F);
     REQUIRE(particles.pool().position(0).y > 136.0F);
-    grid.set_voxel({96, 128, 96}, voxels::gray[8]);
+    grid.set_voxel({96, 128, 96}, color_ids::gray[8]);
 
     float32 lowest = particles.pool().position(0).y;
     for (int32 step = 0; step < 120; ++step) {
@@ -525,7 +525,7 @@ TEST_CASE(
     for (int32 step = 0; step < 10; ++step) {
         pool.step(tick, gravity, &voxels, nullptr);
     }
-    grid.set_voxel({96, 1152, 96}, voxels::gray[8]);
+    grid.set_voxel({96, 1152, 96}, color_ids::gray[8]);
     const std::array changes{occupancy_change{.chunk = {0, 0, 0}, .whole_column = true}};
     pool.forget_open_cubes(changes);
     float32 lowest = pool.position(0).y;
@@ -548,7 +548,7 @@ TEST_CASE(
     auto ground_model = w.resource<vw::content::model_registry>().create_unnamed(
         chunk::size, chunk::size, chunk::size
     );
-    ground_model->fill(voxels::brown[4]);
+    ground_model->fill(color_ids::brown[4]);
     static_cast<void>(
         field.place_chunk({0, 0, 0}, std::make_shared<vw::content::chunk_volume>(ground_model))
     );

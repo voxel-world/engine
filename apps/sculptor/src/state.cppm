@@ -324,11 +324,11 @@ struct paste_state {
 };
 
 struct tool_state {
-    tools selected_tool        = tools::add_voxel;
-    tools tool_before_paste    = tools::add_voxel;
-    gizmo_mode gizmo           = gizmo_mode::translate;
-    voxel selected_voxel       = voxels::gray[18];
-    material selected_material = materials::inert;
+    tools selected_tool           = tools::add_voxel;
+    tools tool_before_paste       = tools::add_voxel;
+    gizmo_mode gizmo              = gizmo_mode::translate;
+    color_id selected_voxel       = color_ids::gray[18];
+    material_id selected_material = material_ids::inert;
 };
 
 struct clip_settings {

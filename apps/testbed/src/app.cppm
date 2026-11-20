@@ -27,24 +27,24 @@ enum class edit_tool : int32 {
 
 struct voxel_choice {
     const char* name;
-    matter id;
+    voxel id;
 };
 
 constexpr std::array<voxel_choice, 14> voxel_menu{{
-    {"glowstone (emits 14)", matter{voxels::amber[8], materials::lamp}},
-    {"blue lamp", matter{voxels::blue[8], materials::lamp}},
-    {"green lamp", matter{voxels::green[8], materials::lamp}},
-    {"purple lamp", matter{voxels::purple[8], materials::lamp}},
-    {"white lamp", matter{voxels::white, materials::lamp}},
-    {"lava (emits 15)", matter{voxels::red[8], materials::fire}},
-    {"crystal (glows)", matter{voxels::blue[8], materials::glow}},
-    {"leaves (sway)", matter{voxels::green[4], materials::leaves}},
-    {"stone", voxels::gray[10]},
-    {"dark stone", voxels::gray[4]},
-    {"grass", voxels::green[10]},
-    {"dirt", voxels::brown[4]},
-    {"sand", voxels::brown[8]},
-    {"white", voxels::white},
+    {"glowstone (emits 14)", voxel{color_ids::amber[8], material_ids::lamp}},
+    {"blue lamp", voxel{color_ids::blue[8], material_ids::lamp}},
+    {"green lamp", voxel{color_ids::green[8], material_ids::lamp}},
+    {"purple lamp", voxel{color_ids::purple[8], material_ids::lamp}},
+    {"white lamp", voxel{color_ids::white, material_ids::lamp}},
+    {"lava (emits 15)", voxel{color_ids::red[8], material_ids::fire}},
+    {"crystal (glows)", voxel{color_ids::blue[8], material_ids::glow}},
+    {"leaves (sway)", voxel{color_ids::green[4], material_ids::leaves}},
+    {"stone", color_ids::gray[10]},
+    {"dark stone", color_ids::gray[4]},
+    {"grass", color_ids::green[10]},
+    {"dirt", color_ids::brown[4]},
+    {"sand", color_ids::brown[8]},
+    {"white", color_ids::white},
 }};
 
 struct voxel_pick {
@@ -56,6 +56,7 @@ class testbed_app final : public gfx::app {
 public:
     testbed_app(
         gfx::engine& eng,
+        task_executor& executor,
         const arg_reader& args,
         const scene_factory& make_scene,
         const camera_factory& make_camera
@@ -125,7 +126,7 @@ public:
         return fly_speed_;
     }
 
-    auto drop_emitter(matter id, int32 radius) -> void;
+    auto drop_emitter(voxel id, int32 radius) -> void;
 
 private:
     auto setup_world_grid() -> void;
@@ -148,6 +149,7 @@ private:
     auto tick_shot_() -> void;
     [[nodiscard]] auto aimed_(camera_hint hint) const -> camera_hint;
 
+    task_executor* executor_;
     std::unique_ptr<gfx::free_camera_controller> camera_controller_;
     ecs::world_grid* world_grid_              = nullptr;
     ecs::entity viewer_                       = ecs::invalid_entity;

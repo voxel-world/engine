@@ -14,37 +14,6 @@ import vw.gfx;
 
 namespace vw::sculptor {
 
-namespace fs = std::filesystem;
-
-namespace {
-
-auto collect_machines() -> std::vector<vw::content::asset_ref> {
-    std::vector<vw::content::asset_ref> files;
-
-    std::error_code ec;
-    const auto dir = app_state::fsm_dir();
-    if (!fs::exists(dir, ec)) {
-        return files;
-    }
-
-    for (const auto& entry : fs::recursive_directory_iterator(dir, ec)) {
-        if (!entry.is_regular_file() || entry.path().extension() != ".voxf") {
-            continue;
-        }
-
-        const auto relative = fs::relative(entry.path(), fs::path{app_state::asset_root_name}, ec);
-        files.push_back(
-            vw::content::asset_ref{
-                ec ? entry.path().filename().generic_string() : relative.generic_string()
-            }
-        );
-    }
-
-    return files;
-}
-
-}  // namespace
-
 add_machine_modal::add_machine_modal(
     engine_type& eng, app_state& st, operation_manager& op_manager, fsm_service& service
 )
@@ -54,7 +23,7 @@ auto add_machine_modal::open() -> void {
     need_open_ = true;
     selected_.clear();
     new_name_.clear();
-    files_ = collect_machines();
+    files_ = collect_asset_refs(app_state::fsm_dir(), ".voxf");
 }
 
 auto add_machine_modal::render() -> void {

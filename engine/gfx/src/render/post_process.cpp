@@ -84,8 +84,9 @@ struct fullscreen_pipeline_request {
     bool additive = false;
 };
 
-auto fullscreen_pipeline(vk::Device device, const fullscreen_pipeline_request& request)
-    -> vk::Pipeline {
+auto fullscreen_pipeline(
+    vk::Device device, const fullscreen_pipeline_request& request
+) -> vk::Pipeline {
     const std::array stages{request.vertex, request.fragment};
 
     vk::PipelineVertexInputStateCreateInfo vertex_input{};
@@ -114,7 +115,7 @@ auto fullscreen_pipeline(vk::Device device, const fullscreen_pipeline_request& r
 
     vk::PipelineColorBlendAttachmentState blend{};
     blend.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                           vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
     blend.blendEnable         = request.additive ? vk::True : vk::False;
     blend.srcColorBlendFactor = vk::BlendFactor::eOne;
     blend.dstColorBlendFactor = vk::BlendFactor::eOne;
@@ -147,7 +148,9 @@ auto fullscreen_pipeline(vk::Device device, const fullscreen_pipeline_request& r
     return vk_must(device.createGraphicsPipeline(nullptr, info), "create fullscreen pipeline");
 }
 
-auto cover(vk::CommandBuffer cmd, vk::Extent2D extent) -> void {
+auto cover(
+    vk::CommandBuffer cmd, vk::Extent2D extent
+) -> void {
     vk::Viewport viewport{};
     viewport.width    = static_cast<float32>(extent.width);
     viewport.height   = static_cast<float32>(extent.height);
@@ -200,12 +203,12 @@ post_process::~post_process() {
 
 auto post_process::create_sampler_() -> void {
     vk::SamplerCreateInfo info{};
-    info.magFilter    = vk::Filter::eLinear;
-    info.minFilter    = vk::Filter::eLinear;
-    info.mipmapMode   = vk::SamplerMipmapMode::eNearest;
-    info.addressModeU = vk::SamplerAddressMode::eClampToEdge;
-    info.addressModeV = vk::SamplerAddressMode::eClampToEdge;
-    info.addressModeW = vk::SamplerAddressMode::eClampToEdge;
+    info.magFilter     = vk::Filter::eLinear;
+    info.minFilter     = vk::Filter::eLinear;
+    info.mipmapMode    = vk::SamplerMipmapMode::eNearest;
+    info.addressModeU  = vk::SamplerAddressMode::eClampToEdge;
+    info.addressModeV  = vk::SamplerAddressMode::eClampToEdge;
+    info.addressModeW  = vk::SamplerAddressMode::eClampToEdge;
     info.maxAnisotropy = 1.0f;
     info.maxLod        = 1.0f;
 
@@ -265,30 +268,41 @@ auto post_process::create_bloom_passes_() -> void {
     );
 }
 
-auto post_process::create_pipelines_(vk::RenderPass composite_pass) -> void {
+auto post_process::create_pipelines_(
+    vk::RenderPass composite_pass
+) -> void {
     const vk::Device device = context_->get_device();
 
-    bloom_down_pipeline_ = fullscreen_pipeline(device, {
-        .pass     = bloom_down_pass_,
-        .layout   = blur_layout_,
-        .vertex   = fullscreen_vertex_.get_stage_info(),
-        .fragment = bloom_down_fragment_.get_stage_info(),
-    });
+    bloom_down_pipeline_ = fullscreen_pipeline(
+        device,
+        {
+            .pass     = bloom_down_pass_,
+            .layout   = blur_layout_,
+            .vertex   = fullscreen_vertex_.get_stage_info(),
+            .fragment = bloom_down_fragment_.get_stage_info(),
+        }
+    );
 
-    bloom_up_pipeline_ = fullscreen_pipeline(device, {
-        .pass     = bloom_up_pass_,
-        .layout   = blur_layout_,
-        .vertex   = fullscreen_vertex_.get_stage_info(),
-        .fragment = bloom_up_fragment_.get_stage_info(),
-        .additive = true,
-    });
+    bloom_up_pipeline_ = fullscreen_pipeline(
+        device,
+        {
+            .pass     = bloom_up_pass_,
+            .layout   = blur_layout_,
+            .vertex   = fullscreen_vertex_.get_stage_info(),
+            .fragment = bloom_up_fragment_.get_stage_info(),
+            .additive = true,
+        }
+    );
 
-    composite_pipeline_ = fullscreen_pipeline(device, {
-        .pass     = composite_pass,
-        .layout   = composite_layout_,
-        .vertex   = fullscreen_vertex_.get_stage_info(),
-        .fragment = composite_fragment_.get_stage_info(),
-    });
+    composite_pipeline_ = fullscreen_pipeline(
+        device,
+        {
+            .pass     = composite_pass,
+            .layout   = composite_layout_,
+            .vertex   = fullscreen_vertex_.get_stage_info(),
+            .fragment = composite_fragment_.get_stage_info(),
+        }
+    );
 }
 
 auto post_process::allocate_sets_() -> void {
@@ -310,7 +324,9 @@ auto post_process::allocate_sets_() -> void {
     }
 }
 
-auto post_process::resize(vk::Extent2D extent, vk::ImageView scene_view) -> void {
+auto post_process::resize(
+    vk::Extent2D extent, vk::ImageView scene_view
+) -> void {
     scene_extent_ = extent;
     point_set_at_(scene_sampled_as_, scene_view);
 
@@ -324,7 +340,9 @@ auto post_process::resize(vk::Extent2D extent, vk::ImageView scene_view) -> void
     }
 }
 
-auto post_process::create_level_(bloom_level& level, vk::Extent2D extent) -> void {
+auto post_process::create_level_(
+    bloom_level& level, vk::Extent2D extent
+) -> void {
     const vk::Device device = context_->get_device();
 
     vk::ImageCreateInfo image_info{};
@@ -335,8 +353,7 @@ auto post_process::create_level_(bloom_level& level, vk::Extent2D extent) -> voi
     image_info.format        = bloom_format;
     image_info.tiling        = vk::ImageTiling::eOptimal;
     image_info.initialLayout = vk::ImageLayout::eUndefined;
-    image_info.usage =
-        vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled;
+    image_info.usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled;
     image_info.samples     = vk::SampleCountFlagBits::e1;
     image_info.sharingMode = vk::SharingMode::eExclusive;
 
@@ -348,7 +365,8 @@ auto post_process::create_level_(bloom_level& level, vk::Extent2D extent) -> voi
     vk::MemoryAllocateInfo alloc_info{};
     alloc_info.allocationSize  = needs.size;
     alloc_info.memoryTypeIndex = memory_type_for(
-        context_->get_physical_device(), needs.memoryTypeBits,
+        context_->get_physical_device(),
+        needs.memoryTypeBits,
         vk::MemoryPropertyFlagBits::eDeviceLocal
     );
 
@@ -379,7 +397,9 @@ auto post_process::create_level_(bloom_level& level, vk::Extent2D extent) -> voi
     point_set_at_(level.sampled_as, level.view);
 }
 
-auto post_process::destroy_level_(bloom_level& level) const -> void {
+auto post_process::destroy_level_(
+    bloom_level& level
+) const -> void {
     const vk::Device device = context_->get_device();
 
     if (level.framebuffer != nullptr) {
@@ -400,7 +420,9 @@ auto post_process::destroy_level_(bloom_level& level) const -> void {
     }
 }
 
-auto post_process::point_set_at_(vk::DescriptorSet set, vk::ImageView view) const -> void {
+auto post_process::point_set_at_(
+    vk::DescriptorSet set, vk::ImageView view
+) const -> void {
     vk::DescriptorImageInfo image_info{};
     image_info.sampler     = sampler_;
     image_info.imageView   = view;
@@ -417,8 +439,12 @@ auto post_process::point_set_at_(vk::DescriptorSet set, vk::ImageView view) cons
 }
 
 auto post_process::blur_into_(
-    vk::CommandBuffer cmd, const bloom_level& target, vk::DescriptorSet source,
-    vk::Extent2D source_extent, bool upward, bool takes_glow_share
+    vk::CommandBuffer cmd,
+    const bloom_level& target,
+    vk::DescriptorSet source,
+    vk::Extent2D source_extent,
+    bool upward,
+    bool takes_glow_share
 ) const -> void {
     vk::RenderPassBeginInfo pass_info{};
     pass_info.renderPass        = upward ? bloom_up_pass_ : bloom_down_pass_;
@@ -449,7 +475,9 @@ auto post_process::blur_into_(
     cmd.endRenderPass();
 }
 
-auto post_process::record_bloom(vk::CommandBuffer cmd) const -> void {
+auto post_process::record_bloom(
+    vk::CommandBuffer cmd
+) const -> void {
     blur_into_(cmd, levels_[0], scene_sampled_as_, scene_extent_, false, true);
 
     for (uint32 level = 1; level < bloom_level_count; ++level) {
@@ -464,7 +492,9 @@ auto post_process::record_bloom(vk::CommandBuffer cmd) const -> void {
 }
 
 auto post_process::draw_composite(
-    vk::CommandBuffer cmd, const tonemap_settings& tonemap, const bloom_settings& bloom,
+    vk::CommandBuffer cmd,
+    const tonemap_settings& tonemap,
+    const bloom_settings& bloom,
     float32 heat_full_scale
 ) const -> void {
     const std::array sets{
@@ -473,9 +503,7 @@ auto post_process::draw_composite(
     };
 
     cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, composite_pipeline_);
-    cmd.bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics, composite_layout_, 0, sets, nullptr
-    );
+    cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, composite_layout_, 0, sets, nullptr);
 
     const post_push_constants push{
         .params = vec4f{

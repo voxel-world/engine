@@ -28,25 +28,25 @@ public:
     chunk(chunk&& other) noexcept;
     auto operator=(chunk&& other) noexcept -> chunk&;
 
-    [[nodiscard]] auto get_voxel(
+    [[nodiscard]] auto get_color(
         int32 x, int32 y, int32 z
-    ) const -> voxel {
-        return volume_->read_voxels().get_voxel(x, y, z);
+    ) const -> color_id {
+        return volume_->read_voxels().get_color(x, y, z);
     }
 
-    [[nodiscard]] auto get_voxel(
+    [[nodiscard]] auto get_color(
         vec3i local
-    ) const -> voxel {
-        return volume_->read_voxels().get_voxel(local);
+    ) const -> color_id {
+        return volume_->read_voxels().get_color(local);
     }
 
-    [[nodiscard]] auto get_matter(vec3i local) const -> matter;
-    auto set_voxel(int32 x, int32 y, int32 z, matter v) -> void;
-    auto set_voxel(vec3i local, matter v) -> void;
+    [[nodiscard]] auto get_voxel(vec3i local) const -> voxel;
+    auto set_voxel(int32 x, int32 y, int32 z, voxel v) -> void;
+    auto set_voxel(vec3i local, voxel v) -> void;
     auto set_state(vec3i local, voxel_state state) -> void;
 
     // см. docs/architecture/world.md#мировая-сетка
-    auto fill_box(vec3i from, vec3i to, matter v, bool only_empty, std::vector<vec3i>& written)
+    auto fill_box(vec3i from, vec3i to, voxel v, bool only_empty, std::vector<vec3i>& written)
         -> void;
     auto refresh_fill() -> void;
     [[nodiscard]] auto is_empty(

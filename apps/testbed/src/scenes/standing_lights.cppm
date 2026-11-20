@@ -63,16 +63,16 @@ private:
 
     int32 static_lights_  = 400;
     int32 dynamic_lights_ = 64;
-    int32 hamlets_ = 24;
+    int32 hamlets_        = 24;
     int32 per_frame_      = 1;
 
     float32 light_speed_ = 1.0F;
     int32 spread_        = radius;
 
-    uint64 placed_  = 0;
-    bool seeded_    = false;
-    bool standing_  = false;
-    float64 phase_  = 0.0;
+    uint64 placed_ = 0;
+    bool seeded_   = false;
+    bool standing_ = false;
+    float64 phase_ = 0.0;
 
     std::vector<int32> pending_;
     std::vector<ecs::entity> lights_;
