@@ -152,10 +152,7 @@ public:
     auto play(std::string_view id, const vfx_order& order) -> void;
 
     auto shatter(
-        uint32 effect,
-        ::vw::content::content_read_view voxels,
-        const mat4f& placement,
-        const vec3f& push
+        uint32 effect, ::vw::content::model_view voxels, const mat4f& placement, const vec3f& push
     ) -> void;
 
     [[nodiscard]] auto catalog() const -> const vfx_catalog& {

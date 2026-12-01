@@ -192,7 +192,7 @@ auto animated_crowd_scene::spawn_() -> void {
     auto& world        = stand().world();
     auto& model_system = world.system<ecs::model_system>();
 
-    std::array<vw::content::model_resource, parts.size()> models;
+    std::array<vw::content::model, parts.size()> models;
     for (std::size_t part = 0; part < parts.size(); ++part) {
         const auto earlier = std::span{parts}.first(part);
         const auto shared  = std::ranges::find(earlier, parts[part].model, &body_part::model);
@@ -200,7 +200,7 @@ auto animated_crowd_scene::spawn_() -> void {
             models[part] = models[static_cast<std::size_t>(shared - earlier.begin())];
             continue;
         }
-        auto content = model_system.store().create_builder(parts[part].size).value();
+        auto content = vw::content::model_draft::create(parts[part].size).value();
         content.fill(parts[part].fill).value();
         models[part] = model_system.publish_static(std::move(content)).value();
     }
@@ -269,7 +269,7 @@ auto animated_crowd_scene::spawn_() -> void {
             transform rest;
             rest.set_position(parts[part].rest);
             world.edit<ecs::transform_component>(ent) = rest;
-            world.system<ecs::model_system>().bind(ent, models[part]).value();
+            world.system<ecs::model_system>().assign_static(ent, models[part]).value();
 
             auto& target = world.edit<ecs::animation_target_component>(ent);
             target.name  = std::string{parts[part].target};

@@ -68,7 +68,7 @@ auto world_grid::get_state(
     if (it == nullptr) {
         return voxel_state{};
     }
-    return it->get_model().read().get_state(
+    return it->get_volume()->read_voxels().state_at(
         world_to_local_coord(world_pos) / world_units_per_voxel_
     );
 }
@@ -483,16 +483,16 @@ auto world_grid::drawn_chunk_count() const -> uint32 {
 }
 
 auto world_grid::place_chunk(
-    vec3i chunk_coord, std::shared_ptr<::vw::content::chunk_volume> volume
+    vec3i chunk_coord,
+    std::shared_ptr<::vw::content::chunk_volume> volume,
+    ::vw::content::model_owner owner
 ) -> chunk* {
     chunk* placed = chunks_.find(chunk_coord);
     if (placed == nullptr) {
-        if (volume != nullptr) {
-            stage_cover_payload_(chunk_coord, volume->cover_payload());
-        }
         auto prepared = std::make_unique<chunk>(
-            *world_, chunk_coord, std::move(volume), world_units_per_voxel_
+            *world_, chunk_coord, volume, world_units_per_voxel_, std::move(owner)
         );
+        stage_cover_payload_(chunk_coord, volume->cover_payload());
         auto [held, inserted] = chunks_.insert(chunk_coord, std::move(prepared));
         if (!inserted) {
             std::terminate();

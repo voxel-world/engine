@@ -30,11 +30,9 @@ target_sources(vw_core
             src/model/model_access.cppm
             src/model/model_content.cppm
             src/model/model_edit.cppm
-            src/model/model_identity.cppm
+            src/model/model_pages.cppm
             src/model/model_materials.cppm
             src/model/model_occupancy.cppm
-            src/model/model_store.cppm
-            src/model/model_volume.cppm
             src/animation/animation.cppm
             src/animation/animation_channel.cppm
             src/animation/animation_clip.cppm
@@ -57,7 +55,6 @@ target_sources(vw_core
         src/model/model_access.cpp
         src/model/model_content.cpp
         src/model/model_edit.cpp
-        src/model/model_store.cpp
         src/model/occupancy_bricks.cpp
         src/animation/animation.cpp
         src/animation/animation_track.cpp

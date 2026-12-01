@@ -6,34 +6,39 @@ import vw.core;
 using namespace vw;
 
 TEST_CASE(
-    "a legacy model resource preserves its model across the loader boundary", "[model][core]"
+    "a model handle borrows its static publication and detects scope release", "[model][core]"
 ) {
-    content::model_registry registry;
-    auto resource = content::create_model_resource(registry, vec3i{8, 8, 8});
-    REQUIRE(resource.valid());
-    REQUIRE_FALSE(resource.managed());
-    const auto& legacy = resource.legacy_model();
-    REQUIRE(legacy != nullptr);
-    legacy->set_voxel({1, 2, 3}, color_id{7});
-
-    auto wrapped = content::legacy_model_resource(legacy);
-    REQUIRE(wrapped.legacy_model().get() == legacy.get());
-    REQUIRE(wrapped.identity() == resource.identity());
-    REQUIRE(wrapped.read().get_color({1, 2, 3}) == color_id{7});
+    content::model_store store;
+    content::model handle;
+    {
+        auto scope = store.create_scope();
+        REQUIRE(scope);
+        auto draft = content::model_draft::create({8, 8, 8});
+        REQUIRE(draft->set_voxel({1, 2, 3}, color_id{7}));
+        auto published = store.publish_static(*scope, std::move(*draft));
+        REQUIRE(published);
+        REQUIRE_FALSE(draft->read().valid());
+        REQUIRE(draft->compact_pages() == 0);
+        REQUIRE(content::copy_draft(draft->read()).error() == content::model_error::invalid_handle);
+        handle = *published;
+        REQUIRE(handle.read()->voxel_at({1, 2, 3}) == color_id{7});
+    }
+    REQUIRE_FALSE(handle.valid());
+    REQUIRE_FALSE(handle.read());
 }
 
 TEST_CASE(
-    "a managed model resource has no mutable legacy facade", "[model][core]"
+    "copying a dynamic model handle only grants read access", "[model][core]"
 ) {
     content::model_store store;
-    auto builder = store.create_builder({8, 8, 8});
-    REQUIRE(builder.has_value());
-    REQUIRE(builder->set_voxel({1, 2, 3}, {color_id{7}, material_id{}}));
-    auto owner = store.create_dynamic(std::move(*builder));
-    REQUIRE(owner.has_value());
-    auto resource = content::resource_from(store, owner->reference());
-    REQUIRE(resource.has_value());
-    REQUIRE(resource->managed());
-    REQUIRE(resource->legacy_model() == nullptr);
-    REQUIRE(resource->read().get_color({1, 2, 3}) == color_id{7});
+    auto draft = content::model_draft::create({8, 8, 8});
+    REQUIRE(draft->set_voxel({1, 2, 3}, color_id{7}));
+    auto owner = store.create_dynamic(std::move(*draft));
+    REQUIRE(owner);
+    auto handle     = owner->handle();
+    const auto copy = handle;
+    REQUIRE(copy.id() == handle.id());
+    REQUIRE(copy.read()->voxel_at({1, 2, 3}) == color_id{7});
+    static_assert(std::is_copy_constructible_v<content::model>);
+    static_assert(!std::is_copy_constructible_v<content::model_owner>);
 }

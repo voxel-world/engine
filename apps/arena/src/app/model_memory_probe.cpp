@@ -35,16 +35,16 @@ struct color_pages {
     uint64 dense = 0;
 
     [[nodiscard]] auto payload() const -> uint64 {
-        return static_cast<uint64>(sizeof(vw::content::page_pool::page_type)) * dense;
+        return static_cast<uint64>(vw::content::voxel_page_volume * sizeof(color_id)) * dense;
     }
 
     auto operator==(const color_pages&) const -> bool = default;
 };
 
 auto sample_pool(
-    const vw::content::page_pool& pool
+    vw::content::model_page_metrics pool
 ) -> color_pages {
-    return {pool.dense_count()};
+    return {pool.dense};
 }
 
 auto describe_pages(
@@ -57,12 +57,15 @@ auto describe_pages(
 }
 
 auto count_pages(
-    vw::content::content_read_view model, page_counts& counts
+    vw::content::model_view model, page_counts& counts
 ) -> void {
-    for (int32 z = 0; z < model.pages_z(); ++z) {
-        for (int32 y = 0; y < model.pages_y(); ++y) {
-            for (int32 x = 0; x < model.pages_x(); ++x) {
-                ++counts[static_cast<std::size_t>(model.get_page_mode(x, y, z))];
+    const auto size      = model.size();
+    constexpr int32 side = vw::content::voxel_page_size;
+    for (int32 z = 0; z * side < size.z; ++z) {
+        for (int32 y = 0; y * side < size.y; ++y) {
+            for (int32 x = 0; x * side < size.x; ++x) {
+                const auto colors = model.page_at({x, y, z}).colors;
+                ++counts[colors.is_uniform() ? (colors.uniform.is_empty() ? 0 : 1) : 2];
             }
         }
     }
@@ -146,8 +149,9 @@ struct model_memory_probe_app::state {
         bool settled,
         float64 elapsed
     ) -> void {
-        auto& world             = engine.get_world();
-        const auto& pool        = world.resource<vw::content::model_registry>().get_page_pool();
+        auto& world = engine.get_world();
+        const auto& pool =
+            ::vw::content::model_diagnostics::pages(world.system<ecs::model_system>().store());
         const auto pool_pages   = sample_pool(pool);
         const auto& grid_system = world.system<ecs::world_grid_system>();
         const auto& grid_stats  = grid_system.get_stats();
@@ -155,7 +159,7 @@ struct model_memory_probe_app::state {
         const auto& memory      = engine.get_stats();
         const auto backlog      = engine.get_renderer().get_mesh_backlog();
         json::object out{
-            {"schema_version", 3},
+            {"schema_version", 4},
             {"storage", "uniform_dense_8"},
             {"status", settled ? "settled" : "timeout"},
             {"scene", arena.model_memory_scene_started() ? "gameplay" : "base_scene_class_menu"},
@@ -167,9 +171,9 @@ struct model_memory_probe_app::state {
             {"pool_active", describe_pages(pool_pages)},
             {"sample_at_max_observed_current_payload", describe_pages(sample_at_max_payload)},
             {"frame_samples", samples},
-            {"pool_highwater_slot_bytes", pool.bytes_reserved()},
-            {"pool_allocated_block_bytes", pool.allocated_bytes()},
-            {"pool_free_slots", pool.free_count()},
+            {"pool_highwater_slot_bytes", pool.highwater_bytes},
+            {"pool_allocated_block_bytes", pool.allocated_bytes},
+            {"pool_free_slots", pool.free},
             {"ram_current_bytes", memory.ram_usage_bytes},
             {"ram_observed_peak_bytes", memory.ram_peak_bytes},
             {"commit_current_bytes", memory.commit_bytes},
@@ -200,35 +204,30 @@ struct model_memory_probe_app::state {
                  "Observed color payload is not measured process RAM or commit growth.",
                  "No class is selected automatically; base_scene_class_menu includes normal "
                  "startup loading.",
-                 "Residual pool pages belong to resources outside grid/ECS and any transient "
-                 "owners; no exact attribution is claimed.",
-                 "Settled staged columns may remain as the permanent terrain apron and are "
-                 "included in pool totals.",
-                 "Pool totals and legacy inline bytes exclude managed stores. Managed model "
-                 "content is included in the ECS channel census; store metadata and retained "
-                 "older roots are not attributed here.",
+                 "The pool includes retained versions and staged terrain. Resident logical page "
+                 "counts can include shared COW payloads.",
              }},
         };
         bool consistent = true;
         if (settled) {
             struct model_entry {
-                const vw::content::model_resource* resource;
-                uint64 key;
+                vw::content::model handle;
+                vw::content::model_id key;
                 bool terrain;
             };
             std::vector<model_entry> models;
             if (grid) {
                 models.reserve(grid->chunk_count());
                 grid->for_each_chunk([&](const vec3i&, const ecs::chunk& chunk) {
-                    if (chunk.get_model()) {
-                        models.push_back({&chunk.get_model(), chunk.get_model().key(), true});
+                    if (chunk.get_model().valid()) {
+                        models.push_back({chunk.get_model(), chunk.get_model().id(), true});
                     }
                 });
             }
             world.registry().for_each<ecs::model_component>(
                 [&](ecs::entity, const ecs::model_component& component) {
-                    if (component.resource) {
-                        models.push_back({&component.resource, component.resource.key(), false});
+                    if (component.has_model()) {
+                        models.push_back({component.handle, component.handle.id(), false});
                     }
                 }
             );
@@ -237,35 +236,27 @@ struct model_memory_probe_app::state {
             });
             page_counts terrain_modes{};
             page_counts other_modes{};
-            uint64 terrain_models     = 0;
-            uint64 other_models       = 0;
-            uint64 legacy_models      = 0;
-            uint64 managed_models     = 0;
-            uint64 legacy_dense_pages = 0;
+            uint64 terrain_models = 0;
+            uint64 other_models   = 0;
             vw::content::voxel_content_memory terrain_memory;
             vw::content::voxel_content_memory other_memory;
             for (std::size_t i = 0; i < models.size();) {
-                const auto* resource = models[i].resource;
-                const uint64 key     = models[i].key;
-                bool terrain         = false;
+                const auto handle = models[i].handle;
+                const auto key    = models[i].key;
+                bool terrain      = false;
                 do {
                     terrain = terrain || models[i].terrain;
                     ++i;
                 } while (i < models.size() && models[i].key == key);
                 page_counts modes{};
-                count_pages(resource->read(), modes);
+                count_pages(*handle.read(), modes);
                 auto& total_modes = terrain ? terrain_modes : other_modes;
                 for (std::size_t channel = 0; channel < modes.size(); ++channel) {
                     total_modes[channel] += modes[channel];
                 }
-                if (resource->managed()) {
-                    ++managed_models;
-                } else {
-                    ++legacy_models;
-                    legacy_dense_pages += modes[2];
-                }
                 accumulate_memory(
-                    terrain ? terrain_memory : other_memory, resource->read().memory()
+                    terrain ? terrain_memory : other_memory,
+                    *vw::content::model_diagnostics::inspect(handle)
                 );
                 ++(terrain ? terrain_models : other_models);
             }
@@ -273,22 +264,13 @@ struct model_memory_probe_app::state {
             out.set("other_ecs_models", describe_modes(other_modes, other_models));
             out.set("terrain_content_memory", describe_content_memory(terrain_memory));
             out.set("other_ecs_content_memory", describe_content_memory(other_memory));
-            out.set(
-                "census_legacy_model_inline_bytes",
-                legacy_models * vw::content::model_resource::storage_inline_bytes()
+            const auto stats = ::vw::content::model_diagnostics::inspect(
+                world.system<ecs::model_system>().store()
             );
-            out.set("census_managed_models", managed_models);
-            const int64 dense =
-                static_cast<int64>(pool_pages.dense) - static_cast<int64>(legacy_dense_pages);
-            consistent = dense >= 0;
-            out.set(
-                "residual_pool_pages",
-                json::object{
-                    {"dense", dense},
-                    {"current_color_payload_bytes",
-                     static_cast<int64>(sizeof(vw::content::page_pool::page_type)) * dense},
-                }
-            );
+            out.set("census_managed_models", terrain_models + other_models);
+            out.set("store_live_roots", stats.live_roots);
+            out.set("store_published_models", stats.published_models);
+            consistent = terrain_models + other_models <= stats.published_models;
         }
         out.set("census_consistent", consistent);
         const auto directory = ensure_directory(report_path.parent_path());
@@ -335,8 +317,11 @@ auto model_memory_probe_app::update(
     const auto now        = std::chrono::steady_clock::now();
     const float64 elapsed = std::chrono::duration<float64>(now - probe.began).count();
     const auto& grid      = engine.get_world().system<ecs::world_grid_system>().get_stats();
-    const auto pages =
-        sample_pool(engine.get_world().resource<vw::content::model_registry>().get_page_pool());
+    const auto pages      = sample_pool(
+        ::vw::content::model_diagnostics::pages(
+            engine.get_world().system<ecs::model_system>().store()
+        )
+    );
     ++probe.samples;
     if (pages.payload() > probe.sample_at_max_payload.payload()) {
         probe.sample_at_max_payload = pages;

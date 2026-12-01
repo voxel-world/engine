@@ -333,18 +333,31 @@ auto world_grid_system::column_top_(
 auto world_grid_system::stage_completed_columns_(
     column_layer& layer
 ) -> void {
-    while (true) {
-        auto col = layer.loader->try_pop_completed();
-        if (!col) {
+    static constexpr float32 own_ms = 0.15F;
+    budget_slice slice{world_->resource<frame_budget>(), own_ms};
+    while (!slice.exhausted()) {
+        auto draft = layer.loader->try_pop_completed();
+        if (!draft) {
             break;
         }
+        slice.done_one();
 
-        const auto coord = col->get_coord();
+        const auto coord = draft->coord;
         if (!layer.active_columns.contains(coord) &&
             !layer.pending_active_columns.contains(coord)) {
             continue;
         }
 
+        auto& store = world_->system<model_system>().store();
+        auto col    = std::make_unique<gen_column>(coord.x, coord.y);
+        for (auto& chunk : draft->chunks) {
+            auto published = std::move(chunk).publish(store);
+            if (!published) {
+                std::terminate();
+            }
+            col->create_chunk(published->coord.y, std::move(*published));
+        }
+        col->set_phase(column_phase::terrain);
         layer.staged_columns[coord] = std::move(col);
 
         queue_if_ready_(layer, coord);
@@ -356,9 +369,9 @@ auto world_grid_system::stage_completed_columns_(
 
 auto world_grid_system::model_at_(
     column_layer& layer, vec3i chunk_coord
-) const -> ::vw::content::content_read_view {
+) const -> ::vw::content::model_view {
     if (auto* placed = layer.grid->get_chunk(chunk_coord)) {
-        return placed->get_model().read();
+        return placed->get_volume()->read_voxels();
     }
 
     const auto it = layer.staged_columns.find(vec2i{chunk_coord.x, chunk_coord.z});
@@ -367,7 +380,7 @@ auto world_grid_system::model_at_(
     }
 
     const auto* data = it->second->get_chunk_data(chunk_coord.y);
-    return data != nullptr ? data->volume->read_voxels() : ::vw::content::content_read_view{};
+    return data != nullptr ? data->volume->read_voxels() : ::vw::content::model_view{};
 }
 
 auto world_grid_system::next_column_to_integrate_(
@@ -480,7 +493,7 @@ auto world_grid_system::integrate_completed_columns_(
         std::vector<int32> y_levels;
         for (auto& [y, cd] : col->get_all_chunk_data()) {
             chunk_create_total += measure_ms([&] -> auto {
-                layer.grid->place_chunk(cd.coord, std::move(cd.volume));
+                layer.grid->place_chunk(cd.coord, std::move(cd.volume), std::move(cd.owner));
             });
             y_levels.push_back(y);
         }

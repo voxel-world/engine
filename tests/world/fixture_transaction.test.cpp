@@ -50,19 +50,17 @@ public:
     auto load_into(
         world_grid& grid, vec2i column
     ) -> void {
-        auto model = vw::content::create_model_resource(
-            w.resource<vw::content::model_registry>(), {64, 64, 64}
-        );
-        {
-            auto writer = model.edit();
-            for (int32 z = 0; z < chunk::size; ++z) {
-                for (int32 x = 0; x < chunk::size; ++x) {
-                    writer.set(x, 0, z, color_ids::brown[4]);
-                }
+        auto model = vw::content::model_draft::create({64, 64, 64}).value();
+        for (int32 z = 0; z < chunk::size; ++z) {
+            for (int32 x = 0; x < chunk::size; ++x) {
+                model.set_voxel({x, 0, z}, color_ids::brown[4]).value();
             }
         }
         static_cast<void>(grid.place_chunk(
-            {column.x, 0, column.y}, std::make_shared<vw::content::chunk_volume>(model)
+            {column.x, 0, column.y},
+            std::make_shared<vw::content::chunk_volume>(
+                w.system<vw::ecs::model_system>().publish_static(std::move(model)).value()
+            )
         ));
         grid.register_column(column, {0});
     }
@@ -334,7 +332,7 @@ TEST_CASE(
     const entity owner = stand.make_fixture(prior);
     stand.seat(owner, prior);
     const auto old_bodies = stand.entry(owner)->bodies;
-    const auto old_root   = stand.grid().find_chunk({0, 0, 0})->get_model().identity();
+    const auto old_root   = stand.grid().find_chunk({0, 0, 0})->get_model().id();
     const auto serial     = stand.grid().occupancy_serial();
     const auto entities   = stand.w.registry().alive_entities().size();
     REQUIRE(stand.grid().plant_cover({12, 1, 12}, 1));
@@ -352,7 +350,7 @@ TEST_CASE(
     CHECK(stand.entry(owner)->bodies == old_bodies);
     CHECK(stand.matter_at({13, 1, 13}).is_empty());
     CHECK(stand.grid().cover_at({12, 1, 12}) == 1);
-    CHECK(stand.grid().find_chunk({0, 0, 0})->get_model().identity() == old_root);
+    CHECK(stand.grid().find_chunk({0, 0, 0})->get_model().id() == old_root);
     CHECK(stand.grid().occupancy_serial() == serial);
     CHECK(stand.w.registry().alive_entities().size() == entities);
 }

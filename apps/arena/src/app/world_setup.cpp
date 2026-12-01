@@ -13,8 +13,6 @@ namespace vw::arena {
 auto setup_world_grid(
     ecs::world& world, task_executor& executor
 ) -> world_setup_result {
-    auto& registry = world.resource<vw::content::model_registry>();
-
     constexpr log::log_category lc{"arena"};
 
     ecs::perlin_terrain_generator::params params{};
@@ -27,9 +25,7 @@ auto setup_world_grid(
         );
     }
 
-    auto generator = std::make_unique<ecs::perlin_terrain_generator>(
-        registry.get_identity_pool(), registry.get_page_pool(), params
-    );
+    auto generator = std::make_unique<ecs::perlin_terrain_generator>(params);
 
     auto& gs = world.system<ecs::world_grid_system>();
     gs.set_grid(std::make_unique<ecs::world_grid>(world, params.world_units_per_voxel));

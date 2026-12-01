@@ -260,7 +260,7 @@ auto file_service::rename_model(
             return std::unexpected(rename_model_error::file_exists);
         }
     }
-    if (!library_->save_resource(*target, held->resource)) {
+    if (!library_->save(*target, held->read())) {
         return std::unexpected(rename_model_error::write_failed);
     }
     std::vector<vw::content::asset_ref> candidates;
@@ -381,7 +381,7 @@ auto file_service::write_(
     };
     struct write_item {
         vw::content::asset_ref target;
-        vw::content::content_read_view content;
+        vw::content::model_view content;
     };
     std::vector<std::pair<std::string, ecs::entity>> nodes;
     for (const auto& [name, ent] : state_->scene.name_to_entity) {
@@ -512,7 +512,7 @@ auto file_service::write_(
         auto* model = world.registry().try_get<ecs::model_component>(ent);
         const auto plan_content =
             [&](const vw::content::asset_ref& source,
-                vw::content::content_read_view content,
+                vw::content::model_view content,
                 std::string_view label,
                 bool dirty) {
                 auto target = source;
@@ -561,7 +561,7 @@ auto file_service::write_(
             }
             const auto target = plan_content(
                 version.source,
-                version.version.view(),
+                version.version.read(),
                 std::format("{}_{}", name, version.source.stem()),
                 true
             );
@@ -580,7 +580,7 @@ auto file_service::write_(
                     !vw::content::rehomed_model_ref(ref, previous_prefab, prefab_ref)) {
                     continue;
                 }
-                const auto loaded = library_->load_resource(ref);
+                const auto loaded = library_->load(ref);
                 if (!loaded) {
                     rollback();
                     return false;
@@ -590,7 +590,7 @@ auto file_service::write_(
                     rollback();
                     return false;
                 }
-                writes.push_back({target, loaded->read()});
+                writes.push_back({target, *loaded->read()});
                 ref = target;
             }
         }

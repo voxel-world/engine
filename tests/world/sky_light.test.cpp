@@ -496,10 +496,9 @@ TEST_CASE(
     static constexpr int32 pages_per_side = side / 8;
     static constexpr int32 skirt_pages    = 2;
 
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-    perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
+    perlin_terrain_generator gen{perlin_terrain_generator::params{}};
 
+    vw::content::model_store store;
     std::unordered_map<vec2i, std::unique_ptr<gen_column>> columns;
     int32 bottom = std::numeric_limits<int32>::max();
 
@@ -507,22 +506,22 @@ TEST_CASE(
         for (int32 cz = 0; cz < grid; ++cz) {
             auto column = std::make_unique<gen_column>(cx, cz);
             terrain_context ctx{
-                .cx           = cx,
-                .cz           = cz,
-                .create_chunk = [&column](int32 y) -> chunk_data& {
-                    return column->create_chunk(y, chunk_data{});
-                },
+                .cx = cx,
+                .cz = cz,
             };
             gen.generate(ctx);
 
-            for (const auto& [cy, data] : column->get_all_chunk_data()) {
-                bottom = std::min(bottom, cy);
+            for (auto& draft : ctx.chunks) {
+                auto data    = std::move(draft).publish(store).value();
+                const auto y = data.coord.y;
+                bottom       = std::min(bottom, y);
+                column->create_chunk(y, std::move(data));
             }
             columns.emplace(vec2i{cx, cz}, std::move(column));
         }
     }
 
-    std::unordered_map<vec2i, std::vector<vw::content::model*>> stacks;
+    std::unordered_map<vec2i, std::vector<std::optional<vw::content::model_view>>> stacks;
     int32 chunk_count = 0;
 
     for (auto& [coord, column] : columns) {
@@ -530,9 +529,9 @@ TEST_CASE(
         for (const auto& [cy, data] : column->get_all_chunk_data()) {
             const auto slot = static_cast<std::size_t>(cy - bottom);
             if (stack.size() <= slot) {
-                stack.resize(slot + 1, nullptr);
+                stack.resize(slot + 1);
             }
-            stack[slot] = &data.volume->voxels();
+            stack[slot] = data.volume->read_voxels();
             ++chunk_count;
         }
     }
@@ -573,7 +572,13 @@ TEST_CASE(
                     held[slot].resize(from.size());
                     pointers[slot].clear();
                     for (std::size_t i = 0; i < from.size(); ++i) {
-                        static_cast<void>(from[i]->build_x_rows(held[slot][i], px0, px1, pz0, pz1));
+                        if (from[i]) {
+                            static_cast<void>(vw::content::build_x_rows(
+                                *from[i], held[slot][i], px0, px1, pz0, pz1
+                            ));
+                        } else {
+                            held[slot][i] = {};
+                        }
                         pointers[slot].push_back(&held[slot][i]);
                     }
                     around[slot].occupancy = pointers[slot];

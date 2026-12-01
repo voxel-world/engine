@@ -36,7 +36,6 @@ world::world(
     const voxel_catalog& catalog, collision_catalog collisions
 )
     : catalog_{&catalog}, collisions_{std::move(collisions)}, scheduler_{registry_} {
-    resources_.add<::vw::content::model_registry>();
     resources_.add<::vw::content::animation_clip_registry>();
     resources_.add<frame_budget>();
     resources_.add<layer_table>();

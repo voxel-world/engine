@@ -21,7 +21,13 @@ export import :spatial.cube;
 export import :voxel.colors;
 export import :voxel.catalog;
 export import :voxel.materials;
+export import :model.pages;
+export import :model.occupancy;
+export import :model.materials;
+export import :model.content;
 export import :model;
+export import :model.edit;
+export import :model.access;
 export import :animation;
 export import :tasks.executor;
 

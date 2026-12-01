@@ -49,10 +49,10 @@ auto model_dormancy_scene::spawn_() -> void {
         world.system<ecs::physics_system>().set_gravity(0.0F);
     }
     auto& models      = world.system<ecs::model_system>();
-    auto pole_content = models.store().create_builder({12, 32, 12}).value();
+    auto pole_content = vw::content::model_draft::create({12, 32, 12}).value();
     pole_content.fill(color_ids::red[12]).value();
     const auto pole  = models.publish_static(std::move(pole_content)).value();
-    auto cap_content = models.store().create_builder({8, 8, 8}).value();
+    auto cap_content = vw::content::model_draft::create({8, 8, 8}).value();
     cap_content.fill(color_ids::blue[12]).value();
     const auto cap = models.publish_static(std::move(cap_content)).value();
     vec3f low      = positions.front();
@@ -89,7 +89,9 @@ auto model_dormancy_scene::spawn_() -> void {
         models.assign_copy(part, cap).value();
         world.edit<ecs::transform_component>(part).set_position({16.0F, 24.0F, 0.0F});
         world.system<ecs::hierarchy_system>().set_parent(part, root);
-        groups_.push_back({root, part, models.reference(part), position});
+        groups_.push_back(
+            {root, part, world.get<ecs::model_component>(part).handle.id(), position}
+        );
         low  = math::min(low, position - vec3f{8.0F, 8.0F, 8.0F});
         high = math::max(high, position + vec3f{loose_ ? 64.0F : 32.0F, 48.0F, 24.0F});
     }
@@ -203,7 +205,7 @@ auto model_dormancy_scene::collect_report(
                 )
             );
             invalid_models +=
-                world.system<ecs::model_system>().reference(group.part) != group.reference ?
+                world.get<ecs::model_component>(group.part).handle.id() != group.reference ?
                 1U :
                 0U;
         }

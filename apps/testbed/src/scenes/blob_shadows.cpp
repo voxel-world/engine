@@ -33,7 +33,7 @@ auto blob_shadows_scene::spawn_() -> void {
     const auto count = std::max(bodies_asked_, 1);
 
     if (!seeded_) {
-        auto content = models.store().create_builder({16, 40, 16}).value();
+        auto content = vw::content::model_draft::create({16, 40, 16}).value();
         content.fill(color_ids::red[8]).value();
         model_ = models.publish_static(std::move(content)).value();
 
@@ -89,7 +89,7 @@ auto blob_shadows_scene::spawn_() -> void {
                 )
                 .get_entity();
 
-        world.system<ecs::model_system>().bind(ent, model_).value();
+        world.system<ecs::model_system>().assign_static(ent, model_).value();
 
         const float32 ground = static_cast<float32>(*surface + 1) * scale;
 

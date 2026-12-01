@@ -42,10 +42,7 @@ auto run(
     int32 side
 ) -> void {
     vw::content::model_store store;
-    auto builder = checked(store.create_builder({side, side, side}, 16));
-    vw::content::model_identity_pool identities;
-    vw::content::page_pool pages;
-    vw::content::model legacy{identities, pages, side, side, side, 16};
+    auto builder = checked(vw::content::model_draft::create({side, side, side}, 16));
     for (int32 z = 0; z < side; ++z) {
         for (int32 y = 0; y < side; ++y) {
             for (int32 x = 0; x < side; ++x) {
@@ -57,34 +54,30 @@ auto run(
                 const voxel_state state{static_cast<uint8>(1 + alternate)};
                 checked(builder.set_voxel({x, y, z}, value));
                 checked(builder.set_state({x, y, z}, state));
-                legacy.set_voxel(x, y, z, value);
-                legacy.set_state(x, y, z, state);
             }
         }
     }
     auto owner                = checked(store.create_dynamic(std::move(builder)));
+    const auto handle         = owner.handle();
     uint64 checksum           = 0;
     const float64 acquire_us  = timed(10000, [&](uint32) {
-        auto lease = checked(store.acquire_read(owner.reference()));
-        checksum += lease.view().get_state({0, 0, 0}).bits;
+        auto view = checked(handle.read());
+        checksum += view.state_at({0, 0, 0}).bits;
     });
     const float64 snapshot_us = timed(128, [&](uint32) {
-        auto snapshot = legacy.snapshot();
-        checksum += snapshot->get_state(0, 0, 0).bits;
+        auto snapshot = checked(handle.snapshot());
+        checksum += snapshot.read().state_at({0, 0, 0}).bits;
     });
     const float64 clone_us    = timed(128, [&](uint32) {
-        auto copy = checked(store.clone(owner.reference()));
-        checksum += static_cast<uint64>(copy.size().x);
+        auto copy = checked(vw::content::copy_draft(checked(handle.read())));
+        checksum += static_cast<uint64>(copy.read().size().x);
     });
-    const float64 abort_us    = timed(1000, [&](uint32) {
-        auto edit = checked(store.begin_edit(owner));
-        edit.abort();
-    });
-    std::vector<vw::content::model_read_lease> retained;
+    const float64 abort_us    = timed(1000, [&](uint32) { auto edit = checked(owner.edit()); });
+    std::vector<vw::content::model_snapshot> retained;
     retained.reserve(129);
-    retained.push_back(checked(store.acquire_read(owner.reference())));
+    retained.push_back(checked(handle.snapshot()));
     const float64 commit_us = timed(128, [&](uint32 i) {
-        auto edit             = checked(store.begin_edit(owner));
+        auto edit             = checked(owner.edit());
         const uint8 alternate = static_cast<uint8>(i % 2);
         checked(edit.set_voxel(
             {0, 0, 0},
@@ -93,13 +86,13 @@ auto run(
         ));
         checked(edit.set_state({0, 0, 0}, voxel_state{static_cast<uint8>(12 + alternate)}));
         checksum += checked(edit.commit());
-        retained.push_back(checked(store.acquire_read(owner.reference())));
+        retained.push_back(checked(handle.snapshot()));
     });
-    const auto pinned       = store.metrics();
+    const auto pinned       = ::vw::content::model_diagnostics::inspect(store);
     retained.clear();
-    const auto released = store.metrics();
+    const auto released = ::vw::content::model_diagnostics::inspect(store);
     std::println(
-        "side={} acquire_us={:.3f} deep_snapshot_us={:.3f} deep_clone_us={:.3f} "
+        "side={} read_us={:.3f} snapshot_us={:.3f} copy_draft_us={:.3f} "
         "begin_abort_us={:.3f} cow_edit_publish_pin_us={:.3f}",
         side,
         acquire_us,

@@ -16,13 +16,15 @@ constexpr int32 side = 64;
 auto ground_chunk(
     world& w
 ) -> std::shared_ptr<vw::content::chunk_volume> {
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
+    auto model = vw::content::model_draft::create({side, side, side});
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
-            model->set_voxel(x, 0, z, color_ids::brown[4]);
+            model->set_voxel({x, 0, z}, color_ids::brown[4]).value();
         }
     }
-    return std::make_shared<vw::content::chunk_volume>(model);
+    return std::make_shared<vw::content::chunk_volume>(
+        w.system<vw::ecs::model_system>().publish_static(std::move(*model)).value()
+    );
 }
 
 }  // namespace
@@ -111,20 +113,20 @@ TEST_CASE(
     const vec3i air      = {5 * units, 9 * units, 5 * units};
     const auto& voxels   = grid.find_chunk({0, 0, 0})->get_model();
     const uint64 settled = grid.occupancy_serial();
-    const auto before    = voxels.identity();
+    const auto before    = voxels.read()->revision();
 
     grid.set_state(ground, voxel_state{9});
 
     REQUIRE(grid.get_state(ground) == voxel_state{9});
-    REQUIRE(voxels.identity() != before);
+    REQUIRE(voxels.read()->revision() != before);
     REQUIRE(grid.occupancy_serial() == settled);
     REQUIRE(grid.occupancy_changes_since(settled)->empty());
 
-    const auto marked = voxels.identity();
+    const auto marked = voxels.read()->revision();
     grid.set_state(ground, voxel_state{9});
     grid.set_state(air, voxel_state{9});
 
-    REQUIRE(voxels.identity() == marked);
+    REQUIRE(voxels.read()->revision() == marked);
     REQUIRE(grid.get_state(air) == voxel_state{});
     REQUIRE(grid.get_state({900 * units, 0, 0}) == voxel_state{});
 }
@@ -161,7 +163,7 @@ TEST_CASE(
     REQUIRE(grid.fill_voxels({60, 2, 4}, {67, 3, 5}, color_ids::gray[8]) == 0);
 
     const auto shape_of = [&](vec3i chunk) {
-        return grid.find_chunk(chunk)->get_model().identity();
+        return grid.find_chunk(chunk)->get_model().read()->revision();
     };
     const auto requested = [&] {
         return std::ranges::contains(
@@ -181,7 +183,7 @@ TEST_CASE(
     const auto inner = shape_of({1, 0, 0});
     w.registry().clear_requested<model_component>();
     grid.set_voxel({30 * units, 6 * units, 9 * units}, color_ids::gray[8]);
-    CHECK(shape_of({1, 0, 0}).generation == inner.generation);
+    CHECK(shape_of({1, 0, 0}) == inner);
     CHECK_FALSE(requested());
     REQUIRE(grid.fill_voxels({60, 0, 4}, {61, 2, 4}, color_ids::gray[4], true) == 2);
     CHECK(at(60, 1, 4) == color_ids::gray[4]);
@@ -237,18 +239,23 @@ TEST_CASE(
     world w;
     world_grid grid{w};
     const auto rough = [&] {
-        auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
+        auto model = vw::content::model_draft::create({side, side, side});
         for (int32 z = 0; z < side; ++z) {
             for (int32 x = 0; x < side; ++x) {
                 const int32 top = 20 + ((x * 7 + z * 13) % 9);
                 for (int32 y = 0; y <= top; ++y) {
-                    model->set_voxel(
-                        x, y, z, (x + y + z) % 3 == 0 ? color_ids::brown[4] : color_ids::gray[6]
-                    );
+                    model
+                        ->set_voxel(
+                            {x, y, z},
+                            (x + y + z) % 3 == 0 ? color_ids::brown[4] : color_ids::gray[6]
+                        )
+                        .value();
                 }
             }
         }
-        return std::make_shared<vw::content::chunk_volume>(model);
+        return std::make_shared<vw::content::chunk_volume>(
+            w.system<vw::ecs::model_system>().publish_static(std::move(*model)).value()
+        );
     };
     for (int32 cz = -1; cz <= 1; ++cz) {
         for (int32 cx = -1; cx <= 1; ++cx) {

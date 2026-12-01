@@ -475,7 +475,10 @@ TEST_CASE(
     world w;
 
     REQUIRE(w.try_resource<tick_journal>() == nullptr);
-    REQUIRE(w.try_resource<vw::content::model_registry>() != nullptr);
+    REQUIRE(
+        ::vw::content::model_diagnostics::inspect(w.system<model_system>().store())
+            .published_models == 0
+    );
 
     auto& journal = w.add_resource<tick_journal>();
     journal.added = 7;

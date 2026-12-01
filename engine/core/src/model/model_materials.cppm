@@ -7,11 +7,11 @@ import :vector;
 import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
-import :model.identity;
+import :model.pages;
 
-export namespace vw::content {
+namespace vw::content {
 
-template <typename Value>
+export template <typename Value>
 struct voxel_channel_view {
     Value uniform{};
     std::span<const Value> dense;

@@ -20,19 +20,22 @@ struct range {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
+        world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
-    std::shared_ptr<vw::content::model> arrow;
+    vw::content::model arrow;
     std::vector<game::projectile_hit> seen;
     ecs::tick_event_cursor hit_cursor;
     ecs::world_grid* grid = nullptr;
 
-    range() {
+    explicit range(
+        float32 held_at = 4.0F
+    ) {
         game::install_systems(world, assets);
-        arrow = world.resource<vw::content::model_registry>().create_unnamed(1, 1, 8);
-        arrow->fill(color_ids::brown[5]);
-        arrow->set_pivot({0.5F, 0.5F, 4.0F});
+        auto draft = vw::content::model_draft::create({1, 1, 8}).value();
+        draft.fill(color_ids::brown[5]).value();
+        draft.set_pivot({0.5F, 0.5F, held_at}).value();
+        arrow = world.system<ecs::model_system>().publish_static(std::move(draft)).value();
 
         auto made = std::make_unique<ecs::world_grid>(world, cell_units);
         grid      = made.get();
@@ -70,9 +73,13 @@ struct range {
             for (int32 cz = chunk(low.z); cz <= chunk(high.z); ++cz) {
                 for (int32 cx = chunk(low.x); cx <= chunk(high.x); ++cx) {
                     if (!grid->has_chunk({cx, cy, cz})) {
-                        auto empty = world.resource<vw::content::model_registry>().create_unnamed(
-                            ecs::chunk::size, ecs::chunk::size, ecs::chunk::size
-                        );
+                        auto empty =
+                            world.system<ecs::model_system>()
+                                .publish_static(
+                                    vw::content::model_draft::create(vec3i{ecs::chunk::size})
+                                        .value()
+                                )
+                                .value();
                         static_cast<void>(grid->place_chunk(
                             {cx, cy, cz}, std::make_shared<vw::content::chunk_volume>(empty)
                         ));
@@ -97,14 +104,13 @@ struct range {
     [[nodiscard]] auto block(
         const vec3f& at, const vec3i& size, ecs::layer_mask layer
     ) -> ecs::entity {
-        auto model =
-            world.resource<vw::content::model_registry>().create_unnamed(size.x, size.y, size.z);
-        model->fill(color_ids::gray[9]);
-        model->set_pivot({
+        auto model = vw::content::model_draft::create(size);
+        REQUIRE(model->fill(color_ids::gray[9]));
+        REQUIRE(model->set_pivot({
             static_cast<float32>(size.x) * 0.5F,
             static_cast<float32>(size.y) * 0.5F,
             static_cast<float32>(size.z) * 0.5F,
-        });
+        }));
 
         const auto ent =
             world.create()
@@ -113,7 +119,7 @@ struct range {
                 .with<ecs::spatial_component>()
                 .with<ecs::model_component>()
                 .get_entity();
-        world.edit<ecs::model_component>(ent).set_model(model);
+        world.system<ecs::model_system>().replace_content(ent, std::move(*model)).value();
         world.edit<ecs::spatial_component>(ent).layer = layer;
         world.edit<ecs::transform_component>(ent).set_position(at);
         return ent;
@@ -138,7 +144,7 @@ struct range {
         const vec3f& from, const vec3f& velocity, ecs::entity owner = {}, float32 keep = 1.0F
     ) -> ecs::entity {
         return shots().launch({
-            .model          = vw::content::legacy_model_resource(arrow),
+            .model          = arrow,
             .position       = from,
             .velocity       = velocity,
             .owner          = owner,
@@ -292,18 +298,17 @@ TEST_CASE(
 ) {
     range r;
     auto& models = r.world.system<ecs::model_system>();
-    auto builder = models.store().create_builder({1, 1, 8});
+    auto builder = vw::content::model_draft::create({1, 1, 8});
     REQUIRE(builder.has_value());
     auto owner = models.store().create_dynamic(std::move(*builder));
     REQUIRE(owner.has_value());
-    auto resource = vw::content::resource_from(models.store(), owner->reference());
-    REQUIRE(resource.has_value());
+    auto resource       = owner->handle();
     const auto launched = r.shots().get_launched_count();
-    CHECK_FALSE(r.shots().launch({.model = *resource}).is_valid());
+    CHECK_FALSE(r.shots().launch({.model = resource}).is_valid());
     CHECK(r.shots().get_launched_count() == launched);
-    CHECK(owner->valid());
+    CHECK(owner->handle().valid());
     owner->reset();
-    CHECK_FALSE(r.shots().launch({.model = *resource}).is_valid());
+    CHECK_FALSE(r.shots().launch({.model = resource}).is_valid());
 }
 
 TEST_CASE(
@@ -325,18 +330,15 @@ TEST_CASE(
         }
         r.tick();
 
-        const auto shot = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, {}, 0.0F);
-        auto identity   = r.arrow->get_identity();
-        vw::content::model_resource borrowed;
+        const auto shot         = r.loose({0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 500.0F}, {}, 0.0F);
+        const auto initial_view = r.arrow.read().value();
+        vw::content::model borrowed;
         if (managed) {
             auto& models = r.world.system<ecs::model_system>();
-            auto builder = vw::content::copy_model_content(models.store(), r.arrow->read_view());
-            REQUIRE(builder.has_value());
-            auto owner = models.store().create_dynamic(std::move(*builder));
+            auto owner   = models.store().create_dynamic(r.arrow.snapshot().value());
             REQUIRE(owner.has_value());
-            REQUIRE(models.adopt(shot, models.store(), std::move(*owner)).has_value());
+            REQUIRE(models.adopt(shot, std::move(*owner)).has_value());
             borrowed = models.resource(shot);
-            identity = borrowed.identity();
         }
         std::size_t broken = 0;
         vec3f broke_at{0.0F, 0.0F, 0.0F};
@@ -347,9 +349,9 @@ TEST_CASE(
             for (const auto& gone : r.world.tick_events<game::projectile_broken>(gone_cursor)) {
                 ++broken;
                 broke_at = gone.placement * vec3f{0.5F, 0.5F, 4.0F};
-                CHECK(gone.model.identity() == identity);
-                CHECK(gone.model.read().size() == r.arrow->size());
-                CHECK(gone.model.read().get_color(0, 0, 0) == color_ids::brown[5]);
+                CHECK(gone.model.read().pivot() == initial_view.pivot());
+                CHECK(gone.model.read().size() == initial_view.size());
+                CHECK(gone.model.read().voxel_at({0, 0, 0}).color == color_ids::brown[5]);
                 CHECK(gone.velocity.z == Catch::Approx(500.0F));
             }
         }
@@ -447,8 +449,7 @@ TEST_CASE(
     "a stuck arrow has its head inside what it hit, however it is held", "[game][projectile]"
 ) {
     for (const float32 held_at : {0.5F, 4.0F}) {
-        range r;
-        r.arrow->set_pivot({0.5F, 0.5F, held_at});
+        range r{held_at};
         r.shots().tuning().gravity_scale = 0.0F;
         const float32 sink               = r.shots().tuning().sink_units;
         const float32 length             = 8.0F - held_at;
@@ -523,7 +524,7 @@ TEST_CASE(
     const auto owner = r.world.create().with<ecs::hierarchy_component>().get_entity();
     const auto part  = r.block({0.0F, 0.0F, 150.0F}, {16, 16, 16}, ecs::spatial_layer::character);
     REQUIRE(r.world.system<ecs::model_system>()
-                .edit(part, [](auto& edit) { edit.fill(color_ids::air); })
+                .edit(part, [](auto& edit) { return edit.fill(color_ids::air); })
                 .has_value());
     r.world.modify(part).with(game::hurtbox_component{owner, game::body_zone::limb});
     r.tick();
@@ -556,7 +557,7 @@ TEST_CASE(
             });
         }
         static_cast<void>(r.shots().launch({
-            .model    = vw::content::legacy_model_resource(r.arrow),
+            .model    = r.arrow,
             .position = {0.0F, 0.0F, 0.0F},
             .velocity = {0.0F, 0.0F, 600.0F},
             .boxes    = boxes,

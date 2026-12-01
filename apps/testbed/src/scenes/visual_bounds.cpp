@@ -27,30 +27,29 @@ auto visual_bounds_scene::on_world_ready() -> void {
         return;
     }
     auto& world         = stand().world();
-    auto& models        = world.resource<vw::content::model_registry>();
+    auto& models        = world.system<ecs::model_system>();
     const float32 floor = stand().altitude() - 80.0F;
-    auto platform = vw::content::create_model_resource(models, "bounds_platform", {240, 2, 160});
-    platform.edit().fill(color_ids::gray[10]);
-    platform.edit().set_pivot({120.0F, 0.0F, 80.0F});
-    const auto ground =
-        world.create().with<ecs::transform_component>().with<ecs::model_component>().get_entity();
-    world.system<ecs::model_system>().bind(ground, std::move(platform)).value();
-    world.edit<ecs::transform_component>(ground).set_position({0.0F, floor, 0.0F});
+    for (int32 z = 0; z < 160; z += 64) {
+        for (int32 x = 0; x < 240; x += 64) {
+            auto tile =
+                vw::content::model_draft::create({std::min(64, 240 - x), 2, std::min(64, 160 - z)})
+                    .value();
+            tile.fill(color_ids::gray[10]).value();
+            const auto ent = world.create().with<ecs::transform_component>().get_entity();
+            models.replace_content(ent, std::move(tile)).value();
+            world.edit<ecs::transform_component>(ent).set_position(
+                {static_cast<float32>(x - 120), floor, static_cast<float32>(z - 80)}
+            );
+        }
+    }
 
     constexpr std::array colors{color_ids::red[8], color_ids::blue[8]};
     for (uint32 index = 0; index < bars_.size(); ++index) {
         const bool probe = grid_binding_probe_ && index == 0;
-        auto model       = vw::content::create_model_resource(
-            models,
-            std::format("bounds_bar_{}", index),
-            {probe ? 16 : 128, probe ? 16 : 6, probe ? 16 : 6}
-        );
-        model.edit().fill(colors[index]);
-        model.edit().set_pivot(probe ? vec3f{8.0F, 8.0F, 8.0F} : vec3f{64.0F, 3.0F, 3.0F});
-        if (probe) {
-            probe_volume_   = std::make_shared<vw::content::chunk_volume>(model);
-            probe_identity_ = model.identity();
-        }
+        auto bar =
+            vw::content::model_draft::create(probe ? vec3i{16, 16, 16} : vec3i{64, 6, 6}).value();
+        bar.fill(colors[index]).value();
+        bar.set_pivot(probe ? vec3f{8.0F, 8.0F, 8.0F} : vec3f{32.0F, 3.0F, 3.0F}).value();
         const auto ent =
             world.create()
                 .with<ecs::transform_component>()
@@ -64,7 +63,14 @@ auto visual_bounds_scene::on_world_ready() -> void {
                     }
                 )
                 .get_entity();
-        world.system<ecs::model_system>().bind(ent, std::move(model)).value();
+        models.replace_content(ent, std::move(bar)).value();
+        if (probe) {
+            const auto model = world.get<ecs::model_component>(ent).handle;
+            probe_volume_    = std::make_shared<vw::content::chunk_volume>(model);
+            probe_identity_  = model.id();
+        } else {
+            world.edit<ecs::transform_component>(ent).set_scale({2.0F, 1.0F, 1.0F});
+        }
         world.edit<ecs::transform_component>(ent).set_position(
             {index == 0 ? -72.0F : 72.0F, floor + 48.0F, 0.0F}
         );
@@ -86,7 +92,7 @@ auto visual_bounds_scene::tick(
     }
     if (++frames_ == 60) {
         if (clear_model_) {
-            stand().world().system<ecs::model_system>().bind(bars_[0], {}).value();
+            stand().world().system<ecs::model_system>().clear(bars_[0]).value();
         }
         if (remove_transform_) {
             stand().world().modify(bars_[1]).without<ecs::transform_component>();
@@ -95,7 +101,7 @@ auto visual_bounds_scene::tick(
             stand()
                 .world()
                 .system<ecs::model_system>()
-                .edit(bars_[0], [](auto& edit) { edit.fill(voxel{}); })
+                .edit(bars_[0], [](auto& edit) { return edit.fill(voxel{}); })
                 .value();
         }
         if (remove_models_) {
@@ -136,7 +142,7 @@ auto visual_bounds_scene::tick_grid_probe_() -> void {
     const uint32 phase        = (frames_ - 30) / 60;
     probe_volumes_[phase]     = stand().renderer().get_stats().model_volumes.volumes;
     const auto* model         = world.try_get<ecs::model_component>(bars_[0]);
-    const bool unchanged      = model != nullptr && model->get_identity() == probe_identity_;
+    const bool unchanged      = model != nullptr && model->handle.id() == probe_identity_;
     probe_identity_unchanged_ = probe_identity_unchanged_ && unchanged;
     probe_errors_ += unchanged ? 0U : 1U;
     if (phase == 0) {

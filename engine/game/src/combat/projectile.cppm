@@ -20,7 +20,7 @@ struct projectile_tuning final {
 };
 
 struct projectile_launch final {
-    ::vw::content::model_resource model;
+    ::vw::content::model model;
     vec3f position{0.0f, 0.0f, 0.0f};
     vec3f velocity{0.0f, 0.0f, 1.0f};
     ecs::entity owner;

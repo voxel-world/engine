@@ -24,7 +24,7 @@ auto attach_model_operation::execute() -> void {
         return;
     }
 
-    auto loaded = library_->load_resource(params_.source);
+    auto loaded = library_->load(params_.source);
     if (!loaded.has_value()) {
         return;
     }

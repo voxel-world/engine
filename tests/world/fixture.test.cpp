@@ -33,19 +33,22 @@ public:
     auto load_into(
         world_grid& target, vec2i column, std::optional<vec3i> blocked = {}
     ) -> void {
-        auto model = world.resource<vw::content::model_registry>().create_unnamed(side, side, side);
+        auto model = vw::content::model_draft::create({side, side, side});
         for (int32 y = 0; y <= ground; ++y) {
             for (int32 z = 0; z < side; ++z) {
                 for (int32 x = 0; x < side; ++x) {
-                    model->set_voxel(x, y, z, color_ids::brown[4]);
+                    model->set_voxel({x, y, z}, color_ids::brown[4]).value();
                 }
             }
         }
         if (blocked) {
-            model->set_voxel(blocked->x, blocked->y, blocked->z, color_ids::gray[8]);
+            model->set_voxel({blocked->x, blocked->y, blocked->z}, color_ids::gray[8]).value();
         }
         static_cast<void>(target.place_chunk(
-            {column.x, 0, column.y}, std::make_shared<vw::content::chunk_volume>(model)
+            {column.x, 0, column.y},
+            std::make_shared<vw::content::chunk_volume>(
+                world.system<vw::ecs::model_system>().publish_static(std::move(*model)).value()
+            )
         ));
         target.register_column(column, {0});
     }
@@ -621,11 +624,14 @@ TEST_CASE(
     auto grid   = std::make_unique<world_grid>(w, units);
     auto& field = *grid;
     w.system<world_grid_system>().set_grid(std::move(grid));
-    auto ground_model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
-    ground_model->fill(color_ids::brown[4]);
-    static_cast<void>(
-        field.place_chunk({0, 0, 0}, std::make_shared<vw::content::chunk_volume>(ground_model))
-    );
+    auto ground_model = vw::content::model_draft::create({side, side, side});
+    ground_model->fill(color_ids::brown[4]).value();
+    static_cast<void>(field.place_chunk(
+        {0, 0, 0},
+        std::make_shared<vw::content::chunk_volume>(
+            w.system<vw::ecs::model_system>().publish_static(std::move(*ground_model)).value()
+        )
+    ));
     field.register_column({0, 0}, {0});
     const entity chest =
         w.create().with<transform_component>().with<spatial_component>().get_entity();

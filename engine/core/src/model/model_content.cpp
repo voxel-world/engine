@@ -11,12 +11,11 @@ import std;
 namespace vw::content {
 namespace {
 auto dense_occupancy_rows(
-    page_view page
+    std::span<const color_id> cells
 ) -> std::array<uint8, 64> {
     std::array<uint8, 64> masks;
 #if defined(__AVX2__)
-    const auto cells = page.cells();
-    const auto zero  = _mm256_setzero_si256();
+    const auto zero = _mm256_setzero_si256();
     for (int32 offset = 0; offset < voxel_page_volume; offset += 32) {
         const auto packed =
             _mm256_loadu_si256(reinterpret_cast<const __m256i*>(cells.data() + offset));
@@ -30,8 +29,9 @@ auto dense_occupancy_rows(
 #else
     for (int32 z = 0; z < voxel_page_size; ++z) {
         for (int32 y = 0; y < voxel_page_size; ++y) {
-            masks[static_cast<std::size_t>(voxel_page_row_index(y, z))] =
-                static_cast<uint8>(page.row_bits(y, z));
+            masks[static_cast<std::size_t>(voxel_page_row_index(y, z))] = static_cast<uint8>(
+                detail::color_row_bits(cells.data() + voxel_page_local_index(0, y, z))
+            );
         }
     }
 #endif
@@ -310,32 +310,34 @@ auto voxel_content::set_voxel_raw_(
     }
 }
 
-auto voxel_content::build_occupancy(
-    voxel_occupancy& out
-) const -> bool {
-    constexpr int32 ps   = page_size;
+auto build_occupancy(
+    model_view view, voxel_occupancy& out
+) -> bool {
+    const auto size      = view.size();
+    const auto counts    = detail::voxel_page_of(view.size() + vec3i{voxel_page_size - 1});
+    constexpr int32 ps   = voxel_page_size;
     constexpr int32 side = voxel_occupancy::side;
 
-    if (width_ != side || height_ != side || depth_ != side) {
+    if (size.x != side || size.y != side || size.z != side) {
         return false;
     }
 
     out.clear();
 
-    for (int32 px = 0; px < pages_x_; ++px) {
+    for (int32 px = 0; px < counts.x; ++px) {
         const int32 x0 = px * ps;
 
-        for (int32 py = 0; py < pages_y_; ++py) {
-            for (int32 pz = 0; pz < pages_z_; ++pz) {
-                const auto mode = get_page_mode(px, py, pz);
-                if (mode == page_mode::empty) {
+        for (int32 py = 0; py < counts.y; ++py) {
+            for (int32 pz = 0; pz < counts.z; ++pz) {
+                const auto colors = view.page_at({px, py, pz}).colors;
+                if (colors.is_uniform() && colors.uniform.is_empty()) {
                     continue;
                 }
 
                 const int32 y0 = py * ps;
                 const int32 z0 = pz * ps;
 
-                if (mode == page_mode::uniform) {
+                if (colors.is_uniform()) {
                     const uint64 xspan = uint64{0xFF} << x0;
                     const uint64 zspan = uint64{0xFF} << z0;
                     for (int32 ly = 0; ly < ps; ++ly) {
@@ -347,7 +349,7 @@ auto voxel_content::build_occupancy(
                     continue;
                 }
 
-                const auto masks = dense_occupancy_rows(get_page(px, py, pz));
+                const auto masks = dense_occupancy_rows(colors.dense);
                 for (int32 ly = 0; ly < ps; ++ly) {
                     uint64 rows = 0;
                     for (int32 lz = 0; lz < ps; ++lz) {
@@ -371,33 +373,41 @@ auto voxel_content::build_occupancy(
     return true;
 }
 
-auto voxel_content::build_rows_page_by_page(
+auto voxel_content::build_occupancy(
     voxel_occupancy& out
 ) const -> bool {
-    constexpr int32 ps   = page_size;
+    return vw::content::build_occupancy(model_view{*this, 0}, out);
+}
+
+auto build_rows_page_by_page(
+    model_view view, voxel_occupancy& out
+) -> bool {
+    const auto size      = view.size();
+    const auto counts    = detail::voxel_page_of(view.size() + vec3i{voxel_page_size - 1});
+    constexpr int32 ps   = voxel_page_size;
     constexpr int32 side = voxel_occupancy::side;
 
-    if (width_ != side || height_ != side || depth_ != side) {
+    if (size.x != side || size.y != side || size.z != side) {
         return false;
     }
 
     out.rows.fill(0);
 
-    for (int32 px = 0; px < pages_x_; ++px) {
+    for (int32 px = 0; px < counts.x; ++px) {
         const int32 x0 = px * ps;
 
-        for (int32 py = 0; py < pages_y_; ++py) {
+        for (int32 py = 0; py < counts.y; ++py) {
             const int32 y0 = py * ps;
 
-            for (int32 pz = 0; pz < pages_z_; ++pz) {
-                const auto mode = get_page_mode(px, py, pz);
-                if (mode == page_mode::empty) {
+            for (int32 pz = 0; pz < counts.z; ++pz) {
+                const auto colors = view.page_at({px, py, pz}).colors;
+                if (colors.is_uniform() && colors.uniform.is_empty()) {
                     continue;
                 }
 
                 const int32 z0 = pz * ps;
 
-                if (mode == page_mode::uniform) {
+                if (colors.is_uniform()) {
                     const uint64 span = uint64{0xFF} << x0;
                     for (int32 ly = 0; ly < ps; ++ly) {
                         for (int32 lz = 0; lz < ps; ++lz) {
@@ -407,7 +417,7 @@ auto voxel_content::build_rows_page_by_page(
                     continue;
                 }
 
-                const auto masks = dense_occupancy_rows(get_page(px, py, pz));
+                const auto masks = dense_occupancy_rows(colors.dense);
                 for (int32 ly = 0; ly < ps; ++ly) {
                     for (int32 lz = 0; lz < ps; ++lz) {
                         out.rows[((y0 + ly) * side) + z0 + lz] |=
@@ -422,52 +432,60 @@ auto voxel_content::build_rows_page_by_page(
     return true;
 }
 
-auto voxel_content::build_bit_rows(
-    std::span<uint32> out
-) const -> void {
-    constexpr int32 ps = page_size;
+auto voxel_content::build_rows_page_by_page(
+    voxel_occupancy& out
+) const -> bool {
+    return vw::content::build_rows_page_by_page(model_view{*this, 0}, out);
+}
 
-    const uint32 row_words = bit_row_words(width_);
-    const auto needed = static_cast<std::size_t>(row_words) * static_cast<std::size_t>(height_) *
-        static_cast<std::size_t>(depth_);
+auto build_bit_rows(
+    model_view view, std::span<uint32> out
+) -> void {
+    const auto size    = view.size();
+    const auto counts  = detail::voxel_page_of(view.size() + vec3i{voxel_page_size - 1});
+    constexpr int32 ps = voxel_page_size;
+
+    const uint32 row_words = bit_row_words(size.x);
+    const auto needed = static_cast<std::size_t>(row_words) * static_cast<std::size_t>(size.y) *
+        static_cast<std::size_t>(size.z);
     if (out.size() != needed) {
         throw std::invalid_argument("bit rows need a span of exactly the model volume");
     }
 
     std::ranges::fill(out, uint32{0});
 
-    const uint32 tail_bits = static_cast<uint32>(width_) & 31U;
+    const uint32 tail_bits = static_cast<uint32>(size.x) & 31U;
     const uint32 tail_mask = tail_bits == 0 ? ~uint32{0} : (uint32{1} << tail_bits) - 1;
 
-    for (int32 pz = 0; pz < pages_z_; ++pz) {
-        for (int32 py = 0; py < pages_y_; ++py) {
-            for (int32 px = 0; px < pages_x_; ++px) {
-                const auto mode = get_page_mode(px, py, pz);
-                if (mode == page_mode::empty) {
+    for (int32 pz = 0; pz < counts.z; ++pz) {
+        for (int32 py = 0; py < counts.y; ++py) {
+            for (int32 px = 0; px < counts.x; ++px) {
+                const auto colors = view.page_at({px, py, pz}).colors;
+                if (colors.is_uniform() && colors.uniform.is_empty()) {
                     continue;
                 }
 
-                const bool whole = mode == page_mode::uniform;
+                const bool whole = colors.is_uniform();
                 const auto masks =
-                    whole ? std::array<uint8, 64>{} : dense_occupancy_rows(get_page(px, py, pz));
+                    whole ? std::array<uint8, 64>{} : dense_occupancy_rows(colors.dense);
                 const auto word   = static_cast<std::size_t>((px * ps) >> 5);
                 const uint32 from = static_cast<uint32>(px * ps) & 31U;
 
                 for (int32 lz = 0; lz < ps; ++lz) {
                     const int32 z = (pz * ps) + lz;
-                    if (z >= depth_) {
+                    if (z >= size.z) {
                         break;
                     }
                     for (int32 ly = 0; ly < ps; ++ly) {
                         const int32 y = (py * ps) + ly;
-                        if (y >= height_) {
+                        if (y >= size.y) {
                             break;
                         }
 
                         const uint32 bits = whole ?
                             0xFFU :
                             uint32{masks[static_cast<std::size_t>(voxel_page_row_index(ly, lz))]};
-                        const auto row    = static_cast<std::size_t>(y + (height_ * z)) * row_words;
+                        const auto row    = static_cast<std::size_t>(y + (size.y * z)) * row_words;
                         out[row + word] |= bits << from;
                     }
                 }
@@ -480,19 +498,27 @@ auto voxel_content::build_bit_rows(
     }
 }
 
-auto voxel_content::build_x_rows(
-    voxel_occupancy& out, int32 px0, int32 px1, int32 pz0, int32 pz1
-) const -> bool {
-    constexpr int32 ps   = page_size;
+auto voxel_content::build_bit_rows(
+    std::span<uint32> out
+) const -> void {
+    return vw::content::build_bit_rows(model_view{*this, 0}, out);
+}
+
+auto build_x_rows(
+    model_view view, voxel_occupancy& out, int32 px0, int32 px1, int32 pz0, int32 pz1
+) -> bool {
+    const auto size      = view.size();
+    const auto counts    = detail::voxel_page_of(view.size() + vec3i{voxel_page_size - 1});
+    constexpr int32 ps   = voxel_page_size;
     constexpr int32 side = voxel_occupancy::side;
 
     static_assert(sizeof(color_id) == 1);
 
-    if (width_ != side || height_ != side || depth_ != side) {
+    if (size.x != side || size.y != side || size.z != side) {
         return false;
     }
 
-    for (int32 py = 0; py < pages_y_; ++py) {
+    for (int32 py = 0; py < counts.y; ++py) {
         const int32 y0 = py * ps;
         for (int32 pz = pz0; pz < pz1; ++pz) {
             const int32 z0 = pz * ps;
@@ -502,12 +528,12 @@ auto voxel_content::build_x_rows(
                 }
             }
             for (int32 px = px0; px < px1; ++px) {
-                const auto& entry = pages_[page_index(px, py, pz)];
-                if (entry.mode() == page_mode::empty) {
+                const auto colors = view.page_at({px, py, pz}).colors;
+                if (colors.is_uniform() && colors.uniform.is_empty()) {
                     continue;
                 }
                 const int32 x0 = px * ps;
-                if (entry.mode() == page_mode::uniform) {
+                if (colors.is_uniform()) {
                     const uint64 bits = uint64{0xFF} << x0;
                     for (int32 ly = 0; ly < ps; ++ly) {
                         for (int32 lz = 0; lz < ps; ++lz) {
@@ -516,7 +542,7 @@ auto voxel_content::build_x_rows(
                     }
                     continue;
                 }
-                const auto masks = dense_occupancy_rows(view_of(entry));
+                const auto masks = dense_occupancy_rows(colors.dense);
                 for (int32 ly = 0; ly < ps; ++ly) {
                     for (int32 lz = 0; lz < ps; ++lz) {
                         out.rows[((y0 + ly) * side) + z0 + lz] |=
@@ -529,6 +555,12 @@ auto voxel_content::build_x_rows(
     }
 
     return true;
+}
+
+auto voxel_content::build_x_rows(
+    voxel_occupancy& out, int32 px0, int32 px1, int32 pz0, int32 pz1
+) const -> bool {
+    return vw::content::build_x_rows(model_view{*this, 0}, out, px0, px1, pz0, pz1);
 }
 
 auto voxel_content::compact_pages() -> uint32 {
@@ -562,6 +594,29 @@ auto voxel_content::compact_pages() -> uint32 {
     return compacted;
 }
 
+auto scan_fill(
+    model_view view
+) -> model_fill {
+    if (const auto* content = detail::model_view_access::published(view))
+        return content->scan_fill();
+    const auto counts = detail::voxel_page_of(view.size() + vec3i{voxel_page_size - 1});
+    auto fill         = model_fill::mixed;
+    for (int32 z = 0; z < counts.z; ++z) {
+        for (int32 y = 0; y < counts.y; ++y) {
+            for (int32 x = 0; x < counts.x; ++x) {
+                const auto channel = view.page_at({x, y, z}).colors;
+                if (!channel.is_uniform())
+                    return model_fill::mixed;
+                const auto item = channel.uniform.is_empty() ? model_fill::air : model_fill::solid;
+                if (fill != model_fill::mixed && item != fill)
+                    return model_fill::mixed;
+                fill = item;
+            }
+        }
+    }
+    return fill;
+}
+
 auto voxel_content::scan_fill() const -> model_fill {
     if (fill_known_) {
         return fill_;
@@ -593,14 +648,15 @@ auto voxel_content::scan_fill() const -> model_fill {
     return fill_;
 }
 
-auto voxel_content::extract_face(
-    spatial::cube::face face, face_occupancy& out
-) const -> bool {
+auto extract_face(
+    model_view view, spatial::cube::face face, face_occupancy& out
+) -> bool {
+    const auto size       = view.size();
     constexpr int32 side  = face_occupancy::side;
-    constexpr int32 ps    = page_size;
+    constexpr int32 ps    = voxel_page_size;
     constexpr int32 pages = side / ps;
 
-    if (width_ != side || height_ != side || depth_ != side) {
+    if (size.x != side || size.y != side || size.z != side) {
         return false;
     }
 
@@ -612,14 +668,14 @@ auto voxel_content::extract_face(
 
     for (int32 pb = 0; pb < pages; ++pb) {
         for (int32 pa = 0; pa < pages; ++pa) {
-            const auto page = spatial::cube::lift_off_face_plane(face, vec2i{pa, pb}, pl);
-            const auto mode = get_page_mode(page.x, page.y, page.z);
+            const auto page   = spatial::cube::lift_off_face_plane(face, vec2i{pa, pb}, pl);
+            const auto colors = view.page_at(page).colors;
 
-            if (mode == page_mode::empty) {
+            if (colors.is_uniform() && colors.uniform.is_empty()) {
                 continue;
             }
 
-            if (mode == page_mode::uniform) {
+            if (colors.is_uniform()) {
                 const uint64 bits = uint64{0xFF} << (pa * ps);
                 for (int32 b = 0; b < ps; ++b) {
                     out.rows[(pb * ps) + b] |= bits;
@@ -627,13 +683,11 @@ auto voxel_content::extract_face(
                 continue;
             }
 
-            const auto data = get_page(page.x, page.y, page.z);
-
             for (int32 b = 0; b < ps; ++b) {
                 uint64 bits = 0;
                 for (int32 a = 0; a < ps; ++a) {
                     const auto cell = spatial::cube::lift_off_face_plane(face, vec2i{a, b}, ll);
-                    if (!data.color_at(cell.x, cell.y, cell.z).is_empty()) {
+                    if (!colors.dense[voxel_page_local_index(cell.x, cell.y, cell.z)].is_empty()) {
                         bits |= uint64{1} << a;
                     }
                 }
@@ -645,30 +699,39 @@ auto voxel_content::extract_face(
     return true;
 }
 
-auto voxel_content::collect_emitters(
-    const material_levels& emission_of_material, std::vector<emitting_voxel>& out
-) const -> void {
-    constexpr int32 ps = page_size;
+auto voxel_content::extract_face(
+    spatial::cube::face face, face_occupancy& out
+) const -> bool {
+    return vw::content::extract_face(model_view{*this, 0}, face, out);
+}
 
-    if (materials_.blank()) {
+auto collect_emitters(
+    model_view view, const material_levels& emission_of_material, std::vector<emitting_voxel>& out
+) -> void {
+    const auto size    = view.size();
+    const auto counts  = detail::voxel_page_of(view.size() + vec3i{voxel_page_size - 1});
+    constexpr int32 ps = voxel_page_size;
+
+    if (!detail::model_view_access::has_materials(view)) {
         return;
     }
 
-    for (int32 pz = 0; pz < pages_z_; ++pz) {
-        for (int32 py = 0; py < pages_y_; ++py) {
-            for (int32 px = 0; px < pages_x_; ++px) {
-                const auto at    = static_cast<std::size_t>(page_index(px, py, pz));
-                const auto whole = materials_.whole_page(at);
-                if (whole.has_value() && emission_of_material[whole->value] == 0) {
+    for (int32 pz = 0; pz < counts.z; ++pz) {
+        for (int32 py = 0; py < counts.y; ++py) {
+            for (int32 px = 0; px < counts.x; ++px) {
+                const auto page      = view.page_at({px, py, pz});
+                const auto materials = page.materials;
+                if (materials.is_uniform() && emission_of_material[materials.uniform.value] == 0) {
                     continue;
                 }
 
-                for (int32 lz = 0; lz < std::min(ps, depth_ - pz * ps); ++lz) {
-                    for (int32 ly = 0; ly < std::min(ps, height_ - py * ps); ++ly) {
-                        for (int32 lx = 0; lx < std::min(ps, width_ - px * ps); ++lx) {
-                            const material_id held =
-                                materials_.get(at, voxel_page_local_index(lx, ly, lz));
-                            const uint8 level = emission_of_material[held.value];
+                for (int32 lz = 0; lz < std::min(ps, size.z - pz * ps); ++lz) {
+                    for (int32 ly = 0; ly < std::min(ps, size.y - py * ps); ++ly) {
+                        for (int32 lx = 0; lx < std::min(ps, size.x - px * ps); ++lx) {
+                            const material_id held = materials.is_uniform() ?
+                                materials.uniform :
+                                materials.dense[voxel_page_local_index(lx, ly, lz)];
+                            const uint8 level      = emission_of_material[held.value];
                             if (level == 0) {
                                 continue;
                             }
@@ -678,7 +741,9 @@ auto voxel_content::collect_emitters(
                                 .y     = static_cast<uint8>((py * ps) + ly),
                                 .z     = static_cast<uint8>((pz * ps) + lz),
                                 .level = level,
-                                .color = get_color((px * ps) + lx, (py * ps) + ly, (pz * ps) + lz),
+                                .color = page.colors.is_uniform() ?
+                                    page.colors.uniform :
+                                    page.colors.dense[voxel_page_local_index(lx, ly, lz)],
                             });
                         }
                     }
@@ -688,24 +753,33 @@ auto voxel_content::collect_emitters(
     }
 }
 
-auto voxel_content::build_rows_of(
-    voxel_occupancy& out, const material_set& wanted
-) const -> bool {
-    constexpr int32 ps   = page_size;
+auto voxel_content::collect_emitters(
+    const material_levels& emission_of_material, std::vector<emitting_voxel>& out
+) const -> void {
+    return vw::content::collect_emitters(model_view{*this, 0}, emission_of_material, out);
+}
+
+auto build_rows_of(
+    model_view view, voxel_occupancy& out, const material_set& wanted
+) -> bool {
+    const auto size      = view.size();
+    const auto counts    = detail::voxel_page_of(view.size() + vec3i{voxel_page_size - 1});
+    constexpr int32 ps   = voxel_page_size;
     constexpr int32 side = voxel_occupancy::side;
 
     out.clear();
-    if (width_ != side || height_ != side || depth_ != side || materials_.blank()) {
+    if (size.x != side || size.y != side || size.z != side ||
+        !detail::model_view_access::has_materials(view)) {
         return false;
     }
 
     bool any = false;
-    for (int32 pz = 0; pz < pages_z_; ++pz) {
-        for (int32 py = 0; py < pages_y_; ++py) {
-            for (int32 px = 0; px < pages_x_; ++px) {
-                const auto at    = static_cast<std::size_t>(page_index(px, py, pz));
-                const auto whole = materials_.whole_page(at);
-                if (whole.has_value() && !wanted.test(whole->value)) {
+    for (int32 pz = 0; pz < counts.z; ++pz) {
+        for (int32 py = 0; py < counts.y; ++py) {
+            for (int32 px = 0; px < counts.x; ++px) {
+                const auto page      = view.page_at({px, py, pz});
+                const auto materials = page.materials;
+                if (materials.is_uniform() && !wanted.test(materials.uniform.value)) {
                     continue;
                 }
 
@@ -713,7 +787,7 @@ auto voxel_content::build_rows_of(
                 const int32 y0 = py * ps;
                 const int32 z0 = pz * ps;
 
-                if (whole.has_value()) {
+                if (materials.is_uniform()) {
                     any = true;
                     for (int32 ly = 0; ly < ps; ++ly) {
                         for (int32 l = 0; l < ps; ++l) {
@@ -724,7 +798,7 @@ auto voxel_content::build_rows_of(
                     continue;
                 }
 
-                const auto& cells = materials_.cells_of(at);
+                const auto& cells = materials.dense;
                 for (int32 ly = 0; ly < ps; ++ly) {
                     uint64 rows = 0;
                     for (int32 lz = 0; lz < ps; ++lz) {
@@ -752,21 +826,28 @@ auto voxel_content::build_rows_of(
     return any;
 }
 
-auto voxel_content::extract_face(
+auto voxel_content::build_rows_of(
+    voxel_occupancy& out, const material_set& wanted
+) const -> bool {
+    return vw::content::build_rows_of(model_view{*this, 0}, out, wanted);
+}
+
+auto extract_face(
+    model_view view,
     spatial::cube::face face,
     face_occupancy& out,
     const material_set& wanted,
     face_occupancy& wanted_out
-) const -> bool {
+) -> bool {
     constexpr int32 side  = face_occupancy::side;
-    constexpr int32 ps    = page_size;
+    constexpr int32 ps    = voxel_page_size;
     constexpr int32 pages = side / ps;
 
     wanted_out.clear();
-    if (!extract_face(face, out)) {
+    if (!extract_face(view, face, out)) {
         return false;
     }
-    if (materials_.blank()) {
+    if (!detail::model_view_access::has_materials(view)) {
         return true;
     }
 
@@ -776,12 +857,11 @@ auto voxel_content::extract_face(
 
     for (int32 pb = 0; pb < pages; ++pb) {
         for (int32 pa = 0; pa < pages; ++pa) {
-            const auto page  = spatial::cube::lift_off_face_plane(face, vec2i{pa, pb}, pl);
-            const auto at    = static_cast<std::size_t>(page_index(page.x, page.y, page.z));
-            const auto whole = materials_.whole_page(at);
+            const auto page      = spatial::cube::lift_off_face_plane(face, vec2i{pa, pb}, pl);
+            const auto materials = view.page_at(page).materials;
 
-            if (whole.has_value()) {
-                if (wanted.test(whole->value)) {
+            if (materials.is_uniform()) {
+                if (wanted.test(materials.uniform.value)) {
                     for (int32 b = 0; b < ps; ++b) {
                         wanted_out.rows[(pb * ps) + b] |= uint64{0xFF} << (pa * ps);
                     }
@@ -789,7 +869,7 @@ auto voxel_content::extract_face(
                 continue;
             }
 
-            const auto& cells = materials_.cells_of(at);
+            const auto& cells = materials.dense;
             for (int32 b = 0; b < ps; ++b) {
                 uint64 held_bits = 0;
                 for (int32 a = 0; a < ps; ++a) {
@@ -807,6 +887,15 @@ auto voxel_content::extract_face(
     }
 
     return true;
+}
+
+auto voxel_content::extract_face(
+    spatial::cube::face face,
+    face_occupancy& out,
+    const material_set& wanted,
+    face_occupancy& wanted_out
+) const -> bool {
+    return vw::content::extract_face(model_view{*this, 0}, face, out, wanted, wanted_out);
 }
 
 auto voxel_content::invalidate() -> void {

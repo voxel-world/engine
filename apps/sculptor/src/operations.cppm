@@ -3,6 +3,7 @@ export module vw.sculptor:operations;
 import std;
 
 import vw.core;
+import vw.sculptor.clipboard;
 import vw.world.content;
 import vw.world;
 import vw.gfx.window;
@@ -49,11 +50,10 @@ private:
 };
 
 [[nodiscard]] auto capture_volume(gfx::engine& engine, ecs::entity node)
-    -> vw::content::model_read_lease;
-auto replace_volume(gfx::engine& engine, ecs::entity node, const vw::content::model_resource& next)
-    -> bool;
+    -> vw::content::model_snapshot;
+auto replace_volume(gfx::engine& engine, ecs::entity node, vw::content::model_draft&& next) -> bool;
 auto restore_volume(
-    gfx::engine& engine, ecs::entity node, const vw::content::model_read_lease& version
+    gfx::engine& engine, ecs::entity node, const vw::content::model_snapshot& version
 ) -> bool;
 auto remember_candidate(gfx::engine& engine, app_state& state, ecs::entity node) -> void;
 auto select_document_variant(
@@ -281,7 +281,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     add_voxel_params params_;
-    vw::content::model_read_lease previous_version_;
+    vw::content::model_snapshot previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -416,7 +416,7 @@ private:
     struct saved_node {
         std::string name;
         transform placement;
-        vw::content::model_read_lease volume;
+        vw::content::model_snapshot volume;
         vw::content::asset_ref source;
         ecs::entity original;
         std::vector<candidate_version> candidates;
@@ -456,7 +456,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     expand_model_params params_;
-    vw::content::model_read_lease previous_;
+    vw::content::model_snapshot previous_;
 };
 
 }  // namespace vw::sculptor
@@ -517,7 +517,7 @@ private:
     std::size_t saved_index_ = 0;
     std::vector<std::string> saved_targets_;
     std::vector<std::string> saved_sockets_;
-    vw::content::model_read_lease previous_volume_;
+    vw::content::model_snapshot previous_volume_;
 };
 
 }  // namespace vw::sculptor
@@ -553,7 +553,7 @@ private:
 
     std::vector<vw::content::asset_ref> previous_;
     std::size_t previous_index_ = 0;
-    vw::content::model_read_lease previous_volume_;
+    vw::content::model_snapshot previous_volume_;
     bool executed_ = false;
 };
 
@@ -613,7 +613,7 @@ private:
     app_state* state_;
     trim_model_params params_;
 
-    vw::content::model_read_lease previous_;
+    vw::content::model_snapshot previous_;
 };
 
 }  // namespace vw::sculptor
@@ -639,7 +639,7 @@ private:
     app_state* state_;
     reorient_model_params params_;
 
-    vw::content::model_read_lease previous_;
+    vw::content::model_snapshot previous_;
 };
 
 }  // namespace vw::sculptor
@@ -665,14 +665,14 @@ private:
     app_state* state_;
     erase_voxels_params params_;
 
-    vw::content::model_read_lease previous_;
+    vw::content::model_snapshot previous_;
 };
 
 struct fill_colors_params {
     std::string name;
     vw::content::voxel_bounds region;
     voxel value;
-    vw::content::fill_scope scope = vw::content::fill_scope::every_cell;
+    vw::sculptor::fill_scope scope = vw::sculptor::fill_scope::every_cell;
 };
 
 class fill_colors_operation final : public base_operation {
@@ -689,14 +689,14 @@ private:
     app_state* state_;
     fill_colors_params params_;
 
-    vw::content::model_read_lease previous_;
+    vw::content::model_snapshot previous_;
 };
 
 struct paste_voxels_params {
     std::string name;
-    vw::content::voxel_clip clip;
+    vw::sculptor::voxel_clip clip;
     vec3i origin;
-    vw::content::paste_mode mode = vw::content::paste_mode::keep_air;
+    vw::sculptor::paste_mode mode = vw::sculptor::paste_mode::keep_air;
 };
 
 class paste_voxels_operation final : public base_operation {
@@ -713,7 +713,7 @@ private:
     app_state* state_;
     paste_voxels_params params_;
 
-    vw::content::model_read_lease previous_;
+    vw::content::model_snapshot previous_;
 };
 
 }  // namespace vw::sculptor
@@ -799,7 +799,7 @@ private:
     app_state* state_;
     set_material_params params_;
     voxel previous_;
-    vw::content::model_read_lease previous_version_;
+    vw::content::model_snapshot previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -826,7 +826,7 @@ private:
     app_state* state_;
     paint_voxel_params params_;
     voxel previous_voxel_;
-    vw::content::model_read_lease previous_version_;
+    vw::content::model_snapshot previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -915,7 +915,7 @@ private:
     struct copied_node {
         std::string name;
         transform placement;
-        vw::content::model_resource volume;
+        std::optional<vw::content::model_draft> volume;
         std::vector<ecs::socket_point> sockets;
         std::vector<ecs::collider_box> colliders;
     };
@@ -1004,7 +1004,7 @@ private:
     app_state* state_;
     set_pivot_params params_;
     vec3f previous_pivot_;
-    vw::content::model_read_lease previous_version_;
+    vw::content::model_snapshot previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -1031,7 +1031,7 @@ private:
     app_state* state_;
     remove_model_component_params params_;
 
-    vw::content::model_read_lease saved_model_;
+    vw::content::model_snapshot saved_model_;
     vw::content::asset_ref saved_source_;
 };
 
@@ -1144,7 +1144,7 @@ private:
     app_state* state_;
     remove_voxel_params params_;
     voxel previous_voxel_;
-    vw::content::model_read_lease previous_version_;
+    vw::content::model_snapshot previous_version_;
 };
 
 }  // namespace vw::sculptor
@@ -1354,7 +1354,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     edit_voxels_params params_;
-    vw::content::model_read_lease previous_;
+    vw::content::model_snapshot previous_;
 };
 
 struct resize_volume_params {
@@ -1376,7 +1376,7 @@ private:
     engine_type* engine_;
     app_state* state_;
     resize_volume_params params_;
-    vw::content::model_read_lease previous_;
+    vw::content::model_snapshot previous_;
 };
 
 }  // namespace vw::sculptor

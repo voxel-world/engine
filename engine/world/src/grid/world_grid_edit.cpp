@@ -120,11 +120,11 @@ struct world_edit_storage {
     struct chunk_edit {
         vec3i coord;
         chunk* target = nullptr;
-        ::vw::content::model_ref reference;
-        ::vw::content::model_identity identity;
-        ::vw::content::content_read_view before;
-        ::vw::content::model_builder builder;
-        ::vw::content::dynamic_model_owner owner;
+        ::vw::content::model_id id;
+        ::vw::content::model_revision revision;
+        ::vw::content::model_snapshot before;
+        std::optional<::vw::content::model_draft> draft;
+        ::vw::content::model_owner owner;
         std::unique_ptr<chunk> prepared;
         bool materialized = false;
         bool geometry     = false;
@@ -261,14 +261,24 @@ struct world_edit_storage {
 
     auto source(
         vec3i coord
-    ) -> ::vw::content::content_read_view {
+    ) -> std::optional<::vw::content::model_view> {
         const uint32 index = index_of(coord);
         if (index == no_edit) {
-            return context_.read(coord).voxels;
+            const auto current = context_.read(coord);
+            if (!current.voxels.valid()) {
+                if (current.held != nullptr)
+                    static_cast<void>(fail(world_edit_error::stale));
+                return std::nullopt;
+            }
+            return current.voxels;
         }
-        return chunks_[index].builder.valid() ?
-            chunks_[index].builder.read() :
-            sessions_[index].read();
+        const auto view =
+            chunks_[index].draft ? chunks_[index].draft->read() : sessions_[index].read();
+        if (!view.valid()) {
+            static_cast<void>(fail(world_edit_error::stale));
+            return std::nullopt;
+        }
+        return view;
     }
 
     auto ensure(
@@ -280,14 +290,14 @@ struct world_edit_storage {
         auto* target = grid_->get_chunk(coord);
         auto& models = grid_->world_->system<model_system>();
         if (target == nullptr) {
-            auto builder =
-                models.store().create_builder({chunk::size, chunk::size, chunk::size}, 1);
-            if (!builder) {
-                static_cast<void>(fail(model_failure(builder.error())));
+            auto draft =
+                ::vw::content::model_draft::create({chunk::size, chunk::size, chunk::size});
+            if (!draft) {
+                static_cast<void>(fail(model_failure(draft.error())));
                 return std::unexpected(*error_);
             }
             const auto index = static_cast<uint32>(chunks_.size());
-            chunks_.push_back({.coord = coord, .builder = std::move(*builder)});
+            chunks_.push_back({.coord = coord, .draft = std::move(*draft)});
             sessions_.emplace_back();
             *indices_.try_emplace(coord).first = index;
             cached_                            = index;
@@ -300,12 +310,17 @@ struct world_edit_storage {
         }
         const auto index     = static_cast<uint32>(chunks_.size());
         const auto& resource = target->get_model();
+        auto snapshot        = resource.snapshot();
+        if (!snapshot) {
+            static_cast<void>(fail(model_failure(snapshot.error())));
+            return std::unexpected(*error_);
+        }
         chunks_.push_back(
-            {.coord     = coord,
-             .target    = target,
-             .reference = resource.reference(),
-             .identity  = resource.identity(),
-             .before    = resource.read()}
+            {.coord    = coord,
+             .target   = target,
+             .id       = resource.id(),
+             .revision = snapshot->read().revision(),
+             .before   = std::move(*snapshot)}
         );
         sessions_.push_back(std::move(*session));
         *indices_.try_emplace(coord).first = index;
@@ -601,8 +616,12 @@ struct world_edit_storage {
     ) -> voxel {
         const vec3i coord = chunk_of(cell);
         const auto index  = index_of(coord);
-        const auto view   = original && index != no_edit ? chunks_[index].before : source(coord);
-        return view.valid() ? view.get_voxel(local_of(cell)) : voxel{};
+        if (original && index != no_edit) {
+            const auto view = chunks_[index].before.read();
+            return view.valid() ? view.voxel_at(local_of(cell)) : voxel{};
+        }
+        const auto view = source(coord);
+        return view ? view->voxel_at(local_of(cell)) : voxel{};
     }
 
     auto read_matter(
@@ -615,7 +634,10 @@ struct world_edit_storage {
             static_cast<void>(fail(world_edit_error::unknown_column));
             return std::unexpected(*error_);
         }
-        return matter_at(cell);
+        const auto value = matter_at(cell);
+        if (error_)
+            return std::unexpected(*error_);
+        return value;
     }
 
     auto cover_edit_at(
@@ -731,7 +753,9 @@ struct world_edit_storage {
         }
         const vec3i local = local_of(cell);
         const auto before = source(coord);
-        if ((before.valid() ? before.get_voxel(local) : voxel{}) == value) {
+        if (error_)
+            return std::unexpected(*error_);
+        if ((before ? before->voxel_at(local) : voxel{}) == value) {
             return {};
         }
         const auto index = ensure(coord);
@@ -762,7 +786,9 @@ struct world_edit_storage {
         }
         const vec3i local = local_of(cell);
         const auto before = source(coord);
-        if (!before.valid() || before.is_empty(local) || before.get_state(local) == state) {
+        if (error_)
+            return std::unexpected(*error_);
+        if (!before || before->voxel_at(local).is_empty() || before->state_at(local) == state) {
             return {};
         }
         const auto index = ensure(coord);
@@ -770,8 +796,8 @@ struct world_edit_storage {
             return std::unexpected(index.error());
         }
         if (const auto edited =
-                (chunks_[*index].builder.valid() ?
-                     chunks_[*index].builder.set_state(local, state) :
+                (chunks_[*index].draft ?
+                     chunks_[*index].draft->set_state(local, state) :
                      sessions_[*index].set_state(local, state));
             !edited) {
             return fail(model_failure(edited.error()));
@@ -820,13 +846,15 @@ struct world_edit_storage {
                         static_cast<int32>(std::min(int64{high.y} - base.y, int64{chunk_mask})),
                         static_cast<int32>(std::min(int64{high.z} - base.z, int64{chunk_mask}))
                     };
-                    auto view    = source(coord);
+                    auto view = source(coord);
+                    if (error_)
+                        return std::unexpected(*error_);
                     uint32 index = index_of(coord);
                     for (int32 y = from.y; y <= to.y; ++y) {
                         for (int32 z = from.z; z <= to.z; ++z) {
                             for (int32 x = from.x; x <= to.x; ++x) {
                                 const vec3i local{x, y, z};
-                                const voxel before = view.valid() ? view.get_voxel(local) : voxel{};
+                                const voxel before = view ? view->voxel_at(local) : voxel{};
                                 const vec3i cell   = base + local;
                                 const bool fixture = !value.is_empty() && occupied(cell);
                                 if (fixture && !only_empty) {
@@ -843,7 +871,9 @@ struct world_edit_storage {
                                         return std::unexpected(acquired.error());
                                     }
                                     index = *acquired;
-                                    view  = source(coord);
+                                    view  = chunks_[index].draft ?
+                                         chunks_[index].draft->read() :
+                                         sessions_[index].read();
                                 }
                                 if (const auto edited = write_voxel(index, local, value); !edited) {
                                     static_cast<void>(fail(model_failure(edited.error())));
@@ -864,8 +894,8 @@ struct world_edit_storage {
     auto write_voxel(
         uint32 index, vec3i local, voxel value
     ) -> std::expected<void, ::vw::content::model_error> {
-        return chunks_[index].builder.valid() ?
-            chunks_[index].builder.set_voxel(local, value) :
+        return chunks_[index].draft ?
+            chunks_[index].draft->set_voxel(local, value) :
             sessions_[index].set_voxel(local, value);
     }
 
@@ -1157,15 +1187,15 @@ struct world_edit_storage {
             const auto& edit   = chunks_[index];
             const auto* target = grid_->find_chunk(edit.coord);
             if (edit.target == nullptr) {
-                if (target != nullptr || !edit.builder.valid()) {
+                if (target != nullptr || !edit.draft) {
                     static_cast<void>(fail(world_edit_error::stale));
                     return std::unexpected(*error_);
                 }
                 continue;
             }
             if (target != edit.target || !target->get_model().valid() ||
-                target->get_model().reference() != edit.reference ||
-                target->get_model().identity() != edit.identity ||
+                target->get_model().id() != edit.id ||
+                target->get_volume()->read_voxels().revision() != edit.revision ||
                 !sessions_[index].read().valid()) {
                 static_cast<void>(fail(world_edit_error::stale));
                 return std::unexpected(*error_);
@@ -1176,16 +1206,15 @@ struct world_edit_storage {
         dirty_.erase(unique.begin(), unique.end());
         world_edit_result result;
         for (const uint64 key : dirty_) {
-            const auto index  = static_cast<uint32>(key >> 32);
-            auto& edit        = chunks_[index];
-            const vec3i local = local_from_key(key);
-            const auto after  = source(edit.coord);
-            const voxel value = after.get_voxel(local);
-            const bool geometry =
-                (edit.before.valid() ? edit.before.get_voxel(local) : voxel{}) != value;
+            const auto index    = static_cast<uint32>(key >> 32);
+            auto& edit          = chunks_[index];
+            const vec3i local   = local_from_key(key);
+            const auto after    = source(edit.coord);
+            const voxel value   = after->voxel_at(local);
+            const auto before   = edit.before.read();
+            const bool geometry = (before.valid() ? before.voxel_at(local) : voxel{}) != value;
             const bool state =
-                (edit.before.valid() ? edit.before.get_state(local) : voxel_state{}) !=
-                after.get_state(local);
+                (before.valid() ? before.state_at(local) : voxel_state{}) != after->state_at(local);
             if (!geometry && !state) {
                 continue;
             }
@@ -1220,21 +1249,15 @@ struct world_edit_storage {
                     committing_.push_back(std::move(sessions_[index]));
                 } else {
                     auto& models = grid_->world_->system<model_system>();
-                    static_cast<void>(edit.builder.compact_pages());
-                    auto owner = models.store().create_dynamic(std::move(edit.builder));
+                    static_cast<void>(edit.draft->compact_pages());
+                    auto owner = models.store().create_dynamic(std::move(*edit.draft));
                     if (!owner) {
                         static_cast<void>(fail(model_failure(owner.error())));
                         return std::unexpected(*error_);
                     }
                     edit.owner = std::move(*owner);
-                    auto resource =
-                        ::vw::content::resource_from(models.store(), edit.owner.reference());
-                    if (!resource) {
-                        static_cast<void>(fail(model_failure(resource.error())));
-                        return std::unexpected(*error_);
-                    }
                     auto volume =
-                        std::make_shared<::vw::content::chunk_volume>(std::move(*resource));
+                        std::make_shared<::vw::content::chunk_volume>(edit.owner.handle());
                     edit.prepared = std::unique_ptr<chunk>(new chunk(
                         *grid_->world_,
                         edit.coord,
@@ -1300,9 +1323,7 @@ struct world_edit_storage {
         }
         for (auto& edit : chunks_) {
             if (edit.materialized &&
-                !models.adopt_(
-                    edit.target->get_entity(), models.store(), std::move(edit.owner), {}, false
-                )) {
+                !models.adopt_(edit.target->get_entity(), std::move(edit.owner), {}, false)) {
                 std::terminate();
             }
         }
@@ -1320,7 +1341,7 @@ struct world_edit_storage {
                     if (neighbor != nullptr) {
                         volume.set_boundary_slice(
                             face,
-                            neighbor->get_model().read(),
+                            neighbor->get_volume()->read_voxels(),
                             grid_->world_->catalog().materials.swaying()
                         );
                     } else if (grid_->has_column(
@@ -1339,7 +1360,7 @@ struct world_edit_storage {
                     const auto opposite = spatial::cube::opposite(face);
                     neighbor->get_volume()->set_boundary_slice(
                         opposite,
-                        edit.target->get_model().read(),
+                        edit.target->get_volume()->read_voxels(),
                         grid_->world_->catalog().materials.swaying()
                     );
                     neighbor->set_known_neighbors(
@@ -1374,8 +1395,8 @@ struct world_edit_storage {
     uint32 cached_ = no_edit;
     coord_map<vec3i, uint32> indices_;
     std::vector<chunk_edit> chunks_;
-    std::vector<::vw::content::model_edit_session> sessions_;
-    std::vector<::vw::content::model_edit_session> committing_;
+    std::vector<::vw::content::model_edit> sessions_;
+    std::vector<::vw::content::model_edit> committing_;
     std::vector<uint64> dirty_;
     std::vector<cell_edit> actual_;
     std::vector<vec3i> geometry_;

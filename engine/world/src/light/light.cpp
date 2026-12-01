@@ -254,39 +254,38 @@ auto light_column::seed_block_(
 
                 for (std::size_t i = 0; i < models.size(); ++i) {
                     const auto mdl = models[i];
-                    if (!mdl.valid()) {
+                    if (!mdl.valid())
                         continue;
-                    }
-
+                    const auto size = mdl.size();
+                    const vec3i pages{
+                        (size.x + ps - 1) / ps, (size.y + ps - 1) / ps, (size.z + ps - 1) / ps
+                    };
                     const int32 floor = static_cast<int32>(i) * s;
 
-                    for (int32 pz = 0; pz < mdl.pages_z(); ++pz) {
+                    for (int32 pz = 0; pz < pages.z; ++pz) {
                         const int32 z0 = apron + (dz * s) + (pz * ps);
                         if (z0 + ps <= 0 || z0 >= span) {
                             continue;
                         }
 
-                        for (int32 px = 0; px < mdl.pages_x(); ++px) {
+                        for (int32 px = 0; px < pages.x; ++px) {
                             const int32 x0 = apron + (dx * s) + (px * ps);
                             if (x0 + ps <= 0 || x0 >= span) {
                                 continue;
                             }
 
-                            for (int32 py = 0; py < mdl.pages_y(); ++py) {
-                                const page_mode mode = mdl.get_page_mode(px, py, pz);
-                                if (mode == page_mode::empty) {
+                            for (int32 py = 0; py < pages.y; ++py) {
+                                const auto page = mdl.page_at({px, py, pz});
+                                if (page.colors.is_uniform() && page.colors.uniform.is_empty())
                                     continue;
-                                }
-
-                                const auto whole   = mdl.get_page_material(px, py, pz);
-                                const bool uniform = whole.has_value();
-                                const uint8 fill   = uniform ? emission[whole->value] : uint8{0};
-
+                                const bool uniform = page.materials.is_uniform();
+                                const uint8 fill =
+                                    uniform ? emission[page.materials.uniform.value] : uint8{0};
                                 if (uniform && fill == 0) {
                                     continue;
                                 }
 
-                                body(mdl, px, py, pz, x0, floor + (py * ps), z0, uniform, fill);
+                                body(page, x0, floor + (py * ps), z0, uniform, fill);
                             }
                         }
                     }
@@ -295,44 +294,38 @@ auto light_column::seed_block_(
         }
     };
 
-    each_page([&](content_read_view mdl,
-                  int32 px,
-                  int32 py,
-                  int32 pz,
-                  int32 x0,
-                  int32 y0,
-                  int32 z0,
-                  bool uniform,
-                  uint8 fill) {
-        for (int32 lz = 0; lz < ps; ++lz) {
-            const int32 z = z0 + lz;
-            if (z < 0 || z >= span) {
-                continue;
-            }
+    each_page(
+        [&](const model_page_view& tile, int32 x0, int32 y0, int32 z0, bool uniform, uint8 fill) {
+            for (int32 lz = 0; lz < tile.extent.z; ++lz) {
+                const int32 z = z0 + lz;
+                if (z < 0 || z >= span) {
+                    continue;
+                }
 
-            for (int32 ly = 0; ly < ps; ++ly) {
-                const int32 y = y0 + ly;
+                for (int32 ly = 0; ly < tile.extent.y; ++ly) {
+                    const int32 y = y0 + ly;
 
-                for (int32 lx = 0; lx < ps; ++lx) {
-                    const int32 x = x0 + lx;
-                    if (x < 0 || x >= span) {
-                        continue;
+                    for (int32 lx = 0; lx < tile.extent.x; ++lx) {
+                        const int32 x = x0 + lx;
+                        if (x < 0 || x >= span) {
+                            continue;
+                        }
+
+                        const uint8 level = uniform ?
+                            fill :
+                            emission[tile.materials.dense[voxel_page_local_index(lx, ly, lz)]
+                                         .value];
+                        if (level == 0) {
+                            continue;
+                        }
+
+                        const auto at = static_cast<std::size_t>(index_(x, y, z));
+                        levels[at]    = static_cast<uint8>((levels[at] & 0x0FU) | (level << 4));
                     }
-
-                    const uint8 level = uniform ?
-                        fill :
-                        emission[mdl.get_material((px * ps) + lx, (py * ps) + ly, (pz * ps) + lz)
-                                     .value];
-                    if (level == 0) {
-                        continue;
-                    }
-
-                    const auto at = static_cast<std::size_t>(index_(x, y, z));
-                    levels[at]    = static_cast<uint8>((levels[at] & 0x0FU) | (level << 4));
                 }
             }
         }
-    });
+    );
 
     const auto gives = [&](int32 x, int32 y, int32 z, uint8 level) -> bool {
         const auto child = static_cast<uint8>(level - 1);
@@ -352,27 +345,24 @@ auto light_column::seed_block_(
     };
 
     each_page(
-        [&]([[maybe_unused]] content_read_view mdl,
-            [[maybe_unused]] int32 px,
-            [[maybe_unused]] int32 py,
-            [[maybe_unused]] int32 pz,
+        [&](const model_page_view& tile,
             int32 x0,
             int32 y0,
             int32 z0,
             bool uniform,
             [[maybe_unused]] uint8 fill) {
-            for (int32 lz = 0; lz < ps; ++lz) {
+            for (int32 lz = 0; lz < tile.extent.z; ++lz) {
                 const int32 z = z0 + lz;
                 if (z < 0 || z >= span) {
                     continue;
                 }
 
-                for (int32 ly = 0; ly < ps; ++ly) {
+                for (int32 ly = 0; ly < tile.extent.y; ++ly) {
                     const int32 y = y0 + ly;
 
-                    for (int32 lx = 0; lx < ps; ++lx) {
-                        const bool shell = lx == 0 || lx == ps - 1 || ly == 0 || ly == ps - 1 ||
-                            lz == 0 || lz == ps - 1;
+                    for (int32 lx = 0; lx < tile.extent.x; ++lx) {
+                        const bool shell = lx == 0 || lx == tile.extent.x - 1 || ly == 0 ||
+                            ly == tile.extent.y - 1 || lz == 0 || lz == tile.extent.z - 1;
                         if (uniform && !shell) {
                             continue;
                         }

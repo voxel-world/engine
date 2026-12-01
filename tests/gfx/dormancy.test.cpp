@@ -27,15 +27,15 @@ TEST_CASE(
     ecs::world world;
     auto& models     = world.system<ecs::model_system>();
     const auto owner = world.create().with<ecs::transform_component>().get_entity();
-    auto builder     = models.store().create_builder({8, 8, 8});
+    auto builder     = vw::content::model_draft::create({8, 8, 8});
     REQUIRE(builder);
     REQUIRE(builder->fill(color_ids::red[8]));
     auto dynamic = models.store().create_dynamic(std::move(*builder));
     REQUIRE(dynamic);
-    const auto reference = dynamic->reference();
-    REQUIRE(models.adopt(owner, models.store(), std::move(*dynamic)));
-    const auto resource = models.resource(owner);
-    const auto identity = resource.identity();
+    const auto handle = dynamic->handle();
+    REQUIRE(models.adopt(owner, std::move(*dynamic)));
+
+    const auto identity = gfx::mesh_version::of(handle);
     const auto revision = models.read(owner).revision();
     voxel_catalog catalog;
     std::promise<void> released;
@@ -52,7 +52,7 @@ TEST_CASE(
         gate.wait();
     }));
     REQUIRE(begun.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
-    REQUIRE(pool.request_mesh(resource, nullptr));
+    REQUIRE(pool.request_mesh(handle, nullptr));
     REQUIRE(pool.is_pending(identity));
     REQUIRE(world.deactivate(owner));
     REQUIRE(world.registry().dormant(owner));
@@ -69,11 +69,11 @@ TEST_CASE(
         ++active_models;
     });
     CHECK(active_models == 0);
-    CHECK(resource.valid());
+    CHECK(handle.valid());
     REQUIRE(world.reactivate(owner));
-    CHECK(models.reference(owner) == reference);
+    CHECK(world.get<ecs::model_component>(owner).handle == handle);
     CHECK(models.read(owner).revision() == revision);
-    CHECK(models.read(owner).get_color(1, 1, 1) == color_ids::red[8]);
+    CHECK(models.read(owner).voxel_at({1, 1, 1}).color == color_ids::red[8]);
     active_models = 0;
     world.for_each<ecs::model_component>([&](ecs::entity, const ecs::model_component&) {
         ++active_models;

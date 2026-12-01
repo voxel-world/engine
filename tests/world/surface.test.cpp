@@ -18,21 +18,17 @@ public:
     sampled_column(
         perlin_terrain_generator& gen, int32 cx, int32 cz
     ) {
-        ecs::gen_column column{cx, cz};
-
         terrain_context ctx{
-            .cx           = cx,
-            .cz           = cz,
-            .create_chunk = [&column](int32 y) -> chunk_data& {
-                return column.create_chunk(y, chunk_data{});
-            },
+            .cx = cx,
+            .cz = cz,
         };
         gen.generate(ctx);
 
-        for (auto& [cy, data] : column.get_all_chunk_data()) {
-            models_[cy] = data.volume->voxel_resource();
-            min_y_      = std::min(min_y_, cy * chunk);
-            max_y_      = std::max(max_y_, (cy * chunk) + chunk - 1);
+        for (auto& data : ctx.chunks) {
+            const int32 cy = data.coord.y;
+            models_.emplace(cy, std::move(data.voxels));
+            min_y_ = std::min(min_y_, cy * chunk);
+            max_y_ = std::max(max_y_, (cy * chunk) + chunk - 1);
         }
     }
 
@@ -53,7 +49,7 @@ public:
         if (it == models_.end()) {
             return color_ids::air;
         }
-        return it->second.read().get_color(x, wy - (cy * chunk), z);
+        return it->second.read().voxel_at({x, wy - (cy * chunk), z}).color;
     }
 
     [[nodiscard]] auto surface_of(
@@ -68,7 +64,7 @@ public:
     }
 
 private:
-    std::unordered_map<int32, vw::content::model_resource> models_;
+    std::unordered_map<int32, vw::content::model_draft> models_;
     int32 min_y_ = std::numeric_limits<int32>::max();
     int32 max_y_ = std::numeric_limits<int32>::lowest();
 };
@@ -102,9 +98,7 @@ TEST_CASE(
 ) {
     const auto p = settled_params();
 
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-    perlin_terrain_generator gen{identity_pool, pages, p};
+    perlin_terrain_generator gen{p};
 
     const sampled_column column{gen, 0, 0};
 
@@ -153,9 +147,7 @@ TEST_CASE(
 ) {
     const auto p = settled_params();
 
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-    perlin_terrain_generator gen{identity_pool, pages, p};
+    perlin_terrain_generator gen{p};
 
     const sampled_column column{gen, 3, 5};
 
@@ -184,13 +176,10 @@ TEST_CASE(
 ) {
     auto p = settled_params();
 
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-
     std::get<hills_biome>(p.biomes[0]).stone_slope = 1.0e6F;
 
-    perlin_terrain_generator gentle{identity_pool, pages, p};
-    perlin_terrain_generator strict{identity_pool, pages, settled_params()};
+    perlin_terrain_generator gentle{p};
+    perlin_terrain_generator strict{settled_params()};
 
     int32 soft_soil = 0;
     int32 hard_soil = 0;
@@ -251,10 +240,8 @@ TEST_CASE(
 TEST_CASE(
     "past the edge of the home region there is no ground at all", "[world][regions]"
 ) {
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
     const perlin_terrain_generator::params p{};
-    perlin_terrain_generator gen{identity_pool, pages, p};
+    perlin_terrain_generator gen{p};
 
     REQUIRE(gen.surface_height_at(0, 0).has_value());
 
@@ -264,7 +251,7 @@ TEST_CASE(
 
     perlin_terrain_generator::params endless = p;
     endless.island                           = false;
-    perlin_terrain_generator open{identity_pool, pages, endless};
+    perlin_terrain_generator open{endless};
     REQUIRE(open.surface_height_at(far, 0).has_value());
 }
 
@@ -281,9 +268,7 @@ TEST_CASE(
     );
     REQUIRE(settings.has_value());
 
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-    perlin_terrain_generator gen{identity_pool, pages, *settings};
+    perlin_terrain_generator gen{*settings};
 
     constexpr int32 half = 800;
     constexpr int32 step = 2;
@@ -316,13 +301,11 @@ TEST_CASE(
 TEST_CASE(
     "a step up has no trench dug in front of it", "[world][surface]"
 ) {
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
     perlin_terrain_generator::params p{};
     for (auto& biome : p.biomes) {
         std::visit([](auto& b) { b.shape.frequency = 0.004F; }, biome);
     }
-    perlin_terrain_generator gen{identity_pool, pages, p};
+    perlin_terrain_generator gen{p};
 
     constexpr int32 reach = 384;
     int32 steps           = 0;
@@ -491,9 +474,7 @@ TEST_CASE(
     );
     REQUIRE(loaded.has_value());
 
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-    perlin_terrain_generator gen{identity_pool, pages, *loaded};
+    perlin_terrain_generator gen{*loaded};
 
     std::set<std::string> seen;
     const auto reach = static_cast<int32>(loaded->region_spacing_voxels * 0.45F);

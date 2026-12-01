@@ -61,22 +61,19 @@ public:
     explicit grown_columns(
         const perlin_terrain_generator::params& params
     )
-        : gen_{identity_pool_, pages_, params} {}
+        : gen_{params} {}
 
     auto grow(
         int32 cx, int32 cz
     ) -> void {
-        gen_column column{cx, cz};
         terrain_context ctx{
-            .cx           = cx,
-            .cz           = cz,
-            .create_chunk = [&column](int32 y) -> chunk_data& {
-                return column.create_chunk(y, chunk_data{});
-            },
+            .cx = cx,
+            .cz = cz,
         };
         gen_.generate(ctx);
-        for (auto& [cy, data] : column.get_all_chunk_data()) {
-            chunks_[{cx, cy, cz}] = data.volume;
+        for (auto& data : ctx.chunks) {
+            const int32 cy = data.coord.y;
+            chunks_.insert_or_assign(vec3i{cx, cy, cz}, std::move(data));
         }
     }
 
@@ -92,7 +89,7 @@ public:
             return voxel{};
         }
         const vec3i local = at - (coord * side);
-        return it->second->voxels().get_voxel(local.x, local.y, local.z);
+        return it->second.voxels.read().voxel_at(local);
     }
 
     [[nodiscard]] auto column_voxels(
@@ -107,7 +104,7 @@ public:
             for (int32 z = 0; z < side; ++z) {
                 for (int32 y = 0; y < side; ++y) {
                     for (int32 x = 0; x < side; ++x) {
-                        const voxel held = volume->voxels().get_voxel(x, y, z);
+                        const voxel held = volume.voxels.read().voxel_at({x, y, z});
                         out.push_back(held.color.value);
                         out.push_back(held.material.value);
                     }
@@ -125,7 +122,8 @@ public:
             for (int32 z = 0; z < side; ++z) {
                 for (int32 y = 0; y < side; ++y) {
                     for (int32 x = 0; x < side; ++x) {
-                        f((coord * side) + vec3i{x, y, z}, volume->voxels().get_voxel(x, y, z));
+                        f((coord * side) + vec3i{x, y, z},
+                          volume.voxels.read().voxel_at({x, y, z}));
                     }
                 }
             }
@@ -137,17 +135,15 @@ public:
         F&& f
     ) const -> void {
         for (const auto& [coord, volume] : chunks_) {
-            volume->cover_payload().for_each([&](const vw::content::cover_layer::entry& e) {
+            volume.cover.for_each([&](const vw::content::cover_layer::entry& e) {
                 f((coord * side) + e.support);
             });
         }
     }
 
 private:
-    vw::content::model_identity_pool identity_pool_;
-    vw::content::page_pool pages_;
     perlin_terrain_generator gen_;
-    std::map<vec3i, std::shared_ptr<vw::content::chunk_volume>, decltype([](vec3i a, vec3i b) {
+    std::map<vec3i, terrain_chunk_draft, decltype([](vec3i a, vec3i b) {
                  return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z);
              })>
         chunks_;

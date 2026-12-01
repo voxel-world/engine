@@ -13,6 +13,7 @@ target_sources(${PROJECT_NAME}
     PUBLIC
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/sculptor.cppm
+            src/clipboard.cppm
             src/state.cppm
             src/shortcuts.cppm
             src/operations.cppm
@@ -23,6 +24,7 @@ target_sources(${PROJECT_NAME}
             src/app.cppm
     PRIVATE
         src/main.cpp
+        src/clipboard.cpp
         src/app/app.cpp
         src/app/app_state.cpp
         src/app/launch_options.cpp

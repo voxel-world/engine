@@ -85,7 +85,7 @@ auto color_picker_tool::on_mouse_press(
         return;
     }
 
-    state_->tool.selected_voxel = model_comp.read().get_color(hovered_voxel_);
+    state_->tool.selected_voxel = model_comp.read().voxel_at(hovered_voxel_).color;
 }
 
 auto color_picker_tool::on_mouse_release(

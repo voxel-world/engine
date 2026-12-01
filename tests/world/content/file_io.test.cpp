@@ -81,20 +81,19 @@ TEST_CASE(
 ) {
     const asset_file_workspace workspace;
     const auto path = workspace.path() / std::filesystem::path{u8"тело.voxm"};
-    vw::content::model_registry registry;
     const voxel_catalog palette;
-    const auto source = registry.create_unnamed(vec3i{3, 2, 1});
-    source->set_pivot(vec3f{1.5F, 0.5F, 0.0F});
-    source->set_voxel(0, 0, 0, voxel{color_ids::amber[8], material_ids::lamp});
-    source->set_voxel(2, 1, 0, voxel{color_ids::green[4], material_ids::leaves});
-    REQUIRE(vw::content::voxm_serializer{*source}.serialize(path));
-    const auto restored = vw::content::voxm_deserializer{registry, palette}.deserialize(path);
+    auto source = vw::content::model_draft::create(vec3i{3, 2, 1});
+    REQUIRE(source->set_pivot(vec3f{1.5F, 0.5F, 0.0F}));
+    REQUIRE(source->set_voxel({0, 0, 0}, voxel{color_ids::amber[8], material_ids::lamp}));
+    REQUIRE(source->set_voxel({2, 1, 0}, voxel{color_ids::green[4], material_ids::leaves}));
+    REQUIRE(vw::content::voxm_serializer{source->read()}.serialize(path));
+    const auto restored = vw::content::voxm_deserializer{palette}.deserialize(path);
     REQUIRE(restored);
-    CHECK((*restored)->size() == source->size());
-    CHECK((*restored)->pivot() == source->pivot());
+    CHECK(restored->read().size() == source->read().size());
+    CHECK(restored->read().pivot() == source->read().pivot());
     for (int32 y = 0; y < 2; ++y) {
         for (int32 x = 0; x < 3; ++x) {
-            CHECK((*restored)->get_voxel(x, y, 0) == source->get_voxel(x, y, 0));
+            CHECK(restored->read().voxel_at({x, y, 0}) == source->read().voxel_at({x, y, 0}));
         }
     }
     CHECK(entries_in(workspace.path()) == 1);
@@ -150,9 +149,8 @@ TEST_CASE(
 ) {
     const asset_file_workspace workspace;
     const auto path = workspace.path() / "absent" / "document";
-    vw::content::model_registry registry;
     const voxel_catalog palette;
-    const auto volume = registry.create_unnamed(vec3i{1, 1, 1});
+    const auto volume = vw::content::model_draft::create(vec3i{1, 1, 1});
     vw::content::animation_clip clip{"idle"};
     vw::content::vox_parser_plain parser;
     vw::content::vox_writer_plain writer;
@@ -160,7 +158,7 @@ TEST_CASE(
     const auto vox = parser.parse(path);
     REQUIRE_FALSE(vox);
     CHECK(vox.error() == vw::content::vox_parser::error_type::file_open_failed);
-    const auto voxm = vw::content::voxm_deserializer{registry, palette}.deserialize(path);
+    const auto voxm = vw::content::voxm_deserializer{palette}.deserialize(path);
     REQUIRE_FALSE(voxm);
     CHECK(voxm.error() == vw::content::voxm_deserializer::error_type::file_open_failed);
     const auto voxa = vw::content::voxa_deserializer{}.deserialize(path);
@@ -173,7 +171,7 @@ TEST_CASE(
     const auto written_vox = writer.write(path, prefab_document());
     REQUIRE_FALSE(written_vox);
     CHECK(written_vox.error() == vw::content::vox_writer::error_type::file_open_failed);
-    const auto written_voxm = vw::content::voxm_serializer{*volume}.serialize(path);
+    const auto written_voxm = vw::content::voxm_serializer{volume->read()}.serialize(path);
     REQUIRE_FALSE(written_voxm);
     CHECK(written_voxm.error() == vw::content::voxm_serializer::error_type::file_open_failed);
     const auto written_voxa = vw::content::voxa_serializer{clip}.serialize(path);
@@ -193,15 +191,14 @@ TEST_CASE(
     REQUIRE(std::filesystem::create_directory(path));
     const auto original = path / "original";
     REQUIRE(vw::fs::write_text(original, "preserve"));
-    vw::content::model_registry registry;
-    const auto volume = registry.create_unnamed(vec3i{1, 1, 1});
+    const auto volume = vw::content::model_draft::create(vec3i{1, 1, 1});
     vw::content::animation_clip clip{"idle"};
     vw::content::vox_writer_plain writer;
 
     const auto vox = writer.write(path, prefab_document());
     REQUIRE_FALSE(vox);
     CHECK(vox.error() == vw::content::vox_writer::error_type::write_failed);
-    const auto voxm = vw::content::voxm_serializer{*volume}.serialize(path);
+    const auto voxm = vw::content::voxm_serializer{volume->read()}.serialize(path);
     REQUIRE_FALSE(voxm);
     CHECK(voxm.error() == vw::content::voxm_serializer::error_type::write_failed);
     const auto voxa = vw::content::voxa_serializer{clip}.serialize(path);
@@ -249,11 +246,10 @@ TEST_CASE(
     REQUIRE(prefab);
     CHECK(prefab->root_name == "body");
     CHECK(prefab->entities.front().value_of("model") == "models/body.voxm");
-    vw::content::model_registry registry;
     const voxel_catalog palette;
-    const auto model = vw::content::voxm_deserializer{registry, palette}.deserialize(voxm_path);
+    const auto model = vw::content::voxm_deserializer{palette}.deserialize(voxm_path);
     REQUIRE(model);
-    CHECK((*model)->size() == vec3i{1, 1, 1});
+    CHECK(model->read().size() == vec3i{1, 1, 1});
     const auto clip = vw::content::voxa_deserializer{}.deserialize(voxa_path);
     REQUIRE(clip);
     CHECK((*clip)->get_rig() == "humanoid");
@@ -286,9 +282,8 @@ TEST_CASE(
     const auto prefab = parser.parse(vox_path);
     REQUIRE_FALSE(prefab);
     CHECK(prefab.error() == vw::content::vox_parser::error_type::parse_error);
-    vw::content::model_registry registry;
     const voxel_catalog palette;
-    const auto model = vw::content::voxm_deserializer{registry, palette}.deserialize(voxm_path);
+    const auto model = vw::content::voxm_deserializer{palette}.deserialize(voxm_path);
     REQUIRE_FALSE(model);
     CHECK(model.error() == vw::content::voxm_deserializer::error_type::parse_error);
     const auto clip = vw::content::voxa_deserializer{}.deserialize(voxa_path);

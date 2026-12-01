@@ -76,22 +76,25 @@ auto model_occupancy_buffer::give_back_(
 }
 
 auto model_occupancy_buffer::write_(
-    const ::vw::content::model_resource& voxels, const volume& held
+    ::vw::content::model_view voxels, const volume& held
 ) -> void {
-    voxels.read().build_bit_rows(std::span<uint32>{mapped_ + held.offset, held.words});
+    ::vw::content::build_bit_rows(voxels, std::span<uint32>{mapped_ + held.offset, held.words});
 }
 
 auto model_occupancy_buffer::acquire(
-    const ::vw::content::model_resource& voxels
+    ::vw::content::model voxels
 ) -> instance_corners {
-    const uint32 model_index = voxels.identity().index;
+    const auto model_index = voxels.id();
 
     if (const auto found = volumes_.find(model_index); found != volumes_.end()) {
         ++found->second.holders;
         return corners_of_(found->second);
     }
 
-    const vec3i size = voxels.read().size();
+    const auto view = voxels.read();
+    if (!view)
+        return instance_corners::baked();
+    const auto size = view->size();
     if (size.x > longest_side || size.y > longest_side || size.z > longest_side) {
         ++stats_.refused;
         return instance_corners::baked();
@@ -105,7 +108,7 @@ auto model_occupancy_buffer::acquire(
     }
 
     const volume held{.offset = *offset, .words = words, .size = size, .holders = 1};
-    write_(voxels, held);
+    write_(*view, held);
 
     volumes_.emplace(model_index, held);
     ++stats_.volumes;
@@ -115,9 +118,9 @@ auto model_occupancy_buffer::acquire(
 }
 
 auto model_occupancy_buffer::keep_copy(
-    const ::vw::content::model_resource& voxels
+    ::vw::content::model_view voxels
 ) -> instance_corners {
-    const vec3i size = voxels.read().size();
+    const auto size = voxels.size();
     if (size.x > longest_side || size.y > longest_side || size.z > longest_side) {
         ++stats_.refused;
         return instance_corners::baked();
@@ -140,16 +143,19 @@ auto model_occupancy_buffer::keep_copy(
 }
 
 auto model_occupancy_buffer::refresh(
-    const ::vw::content::model_resource& voxels
+    ::vw::content::model voxels
 ) -> instance_corners {
-    const auto found = volumes_.find(voxels.identity().index);
+    const auto found = volumes_.find(voxels.id());
     if (found == volumes_.end()) {
         return instance_corners::baked();
     }
 
     volume& held = found->second;
 
-    const vec3i size = voxels.read().size();
+    const auto view = voxels.read();
+    if (!view)
+        return instance_corners::baked();
+    const auto size = view->size();
     if (size != held.size) {
         const uint32 words = words_for_(size);
         const bool fits =
@@ -166,12 +172,12 @@ auto model_occupancy_buffer::refresh(
         stats_.words_used += words;
     }
 
-    write_(voxels, held);
+    write_(*view, held);
     return corners_of_(held);
 }
 
 auto model_occupancy_buffer::release(
-    uint32 model_index
+    ::vw::content::model_id model_index
 ) -> void {
     const auto found = volumes_.find(model_index);
     if (found == volumes_.end()) {

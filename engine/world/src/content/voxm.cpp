@@ -21,12 +21,7 @@ auto encoding_name(
 }  // namespace detail
 
 voxm_serializer::voxm_serializer(
-    const model& model
-)
-    : model_(model.read_view()) {}
-
-voxm_serializer::voxm_serializer(
-    content_read_view model
+    model_view model
 )
     : model_(model) {}
 
@@ -60,6 +55,10 @@ auto voxm_serializer::serialize(
 auto voxm_serializer::serialize(
     std::ostream& output
 ) -> void {
+    if (!model_.valid()) {
+        output.setstate(std::ios_base::failbit);
+        return;
+    }
     const auto size  = model_.size();
     const auto pivot = model_.pivot();
 
@@ -73,14 +72,14 @@ auto voxm_serializer::serialize(
         for (int32 y = 0; y < size.y; ++y) {
             int32 x = 0;
             while (x < size.x) {
-                const voxel held = model_.get_voxel(x, y, z);
+                const voxel held = model_.voxel_at({x, y, z});
                 if (held == voxel{}) {
                     ++x;
                     continue;
                 }
 
                 int32 run = 1;
-                while (x + run < size.x && model_.get_voxel(x + run, y, z) == held) {
+                while (x + run < size.x && model_.voxel_at({x + run, y, z}) == held) {
                     ++run;
                 }
 
@@ -95,13 +94,13 @@ auto voxm_serializer::serialize(
         for (int32 y = 0; y < size.y; ++y) {
             int32 x = 0;
             while (x < size.x) {
-                const auto state = model_.get_state(x, y, z);
+                const auto state = model_.state_at({x, y, z});
                 if (state == voxel_state{}) {
                     ++x;
                     continue;
                 }
                 int32 run = 1;
-                while (x + run < size.x && model_.get_state(x + run, y, z) == state) {
+                while (x + run < size.x && model_.state_at({x + run, y, z}) == state) {
                     ++run;
                 }
                 output << std::format("s {} {} {} {} {}\n", x, y, z, run, state.bits);
@@ -112,13 +111,13 @@ auto voxm_serializer::serialize(
 }
 
 voxm_deserializer::voxm_deserializer(
-    model_registry& registry, const voxel_catalog& catalog
+    const voxel_catalog& catalog
 )
-    : registry_(&registry), catalog_(&catalog) {}
+    : catalog_(&catalog) {}
 
 auto voxm_deserializer::deserialize(
     const std::filesystem::path& filepath
-) -> std::expected<std::shared_ptr<model>, error_type> {
+) -> std::expected<model_draft, error_type> {
     auto text = vw::fs::read_text(filepath);
     if (!text) {
         log::warn(detail::voxm_lc, "{}", text.error().describe());
@@ -139,8 +138,8 @@ auto voxm_deserializer::deserialize(
 
 auto voxm_deserializer::deserialize(
     std::istream& input
-) -> std::expected<std::shared_ptr<model>, error_type> {
-    model_    = nullptr;
+) -> std::expected<model_draft, error_type> {
+    model_.reset();
     error_    = std::nullopt;
     has_size_ = false;
     pivot_    = vec3f{};
@@ -189,9 +188,11 @@ auto voxm_deserializer::deserialize(
     }
 
     model_->compact_pages();
-    model_->set_pivot(pivot_);
+    if (!model_->set_pivot(pivot_)) {
+        return std::unexpected(error_type::parse_error);
+    }
 
-    return std::move(model_);
+    return std::move(*model_);
 }
 
 auto voxm_deserializer::process_comment_(
@@ -231,11 +232,12 @@ auto voxm_deserializer::process_size_(
 ) -> void {
     vec3i size;
     iss >> size.x >> size.y >> size.z;
-    if (iss.fail() || size.x <= 0 || size.y <= 0 || size.z <= 0) {
+    if (iss.fail() || size.x <= 0 || size.y <= 0 || size.z <= 0 || size.x > 64 || size.y > 64 ||
+        size.z > 64) {
         error_ = error_type::parse_error;
         return;
     }
-    if (model_ && model_->size() != size) {
+    if (model_ && model_->read().size() != size) {
         error_ = error_type::parse_error;
         return;
     }
@@ -249,7 +251,7 @@ auto voxm_deserializer::process_units_(
 ) -> void {
     int32 units = 0;
     iss >> units;
-    if (iss.fail() || units <= 0 || (model_ && model_->world_units_per_voxel() != units)) {
+    if (iss.fail() || units <= 0 || (model_ && model_->read().world_units_per_voxel() != units)) {
         error_ = error_type::parse_error;
         return;
     }
@@ -305,11 +307,13 @@ auto voxm_deserializer::process_run_(
         );
     }
 
-    model_writer writer{*model_};
     for (int32 i = 0; i < count; ++i) {
-        writer.set(
-            vec3i{at.x + i, at.y, at.z}, voxel{id, material_id{static_cast<uint8>(material)}}
-        );
+        if (!model_->set_voxel(
+                vec3i{at.x + i, at.y, at.z}, voxel{id, material_id{static_cast<uint8>(material)}}
+            )) {
+            error_ = error_type::parse_error;
+            return;
+        }
     }
 }
 
@@ -330,9 +334,11 @@ auto voxm_deserializer::process_state_run_(
         error_ = error_type::parse_error;
         return;
     }
-    model_writer writer{*model_};
     for (int32 i = 0; i < count; ++i) {
-        writer.set_state({at.x + i, at.y, at.z}, voxel_state{static_cast<uint8>(bits)});
+        if (!model_->set_state({at.x + i, at.y, at.z}, voxel_state{static_cast<uint8>(bits)})) {
+            error_ = error_type::parse_error;
+            return;
+        }
     }
 }
 
@@ -345,15 +351,12 @@ auto voxm_deserializer::ensure_model_() -> bool {
         return false;
     }
 
-    model_ = std::make_shared<model>(
-        registry_->get_identity_pool(),
-        registry_->get_page_pool(),
-        size_.x,
-        size_.y,
-        size_.z,
-        units_
-    );
-    return model_ != nullptr;
+    auto draft = model_draft::create(size_, units_);
+    if (!draft) {
+        return false;
+    }
+    model_.emplace(std::move(*draft));
+    return true;
 }
 
 }  // namespace vw::content

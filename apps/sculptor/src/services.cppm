@@ -3,6 +3,7 @@ export module vw.sculptor:services;
 import std;
 
 import vw.core;
+import vw.sculptor.clipboard;
 import vw.world.content;
 import vw.world;
 import vw.gfx.window;
@@ -182,7 +183,7 @@ public:
     auto copy() -> void;
     auto cut() -> void;
     auto erase() -> void;
-    auto fill(vw::content::fill_scope scope) -> void;
+    auto fill(vw::sculptor::fill_scope scope) -> void;
 
     auto begin_paste() -> void;
     auto reorient_paste(const vw::content::voxel_orientation& how) -> void;
@@ -193,7 +194,7 @@ public:
 
 private:
     [[nodiscard]] auto volume_entity_(const std::string& node_name) const -> ecs::entity;
-    [[nodiscard]] auto edited_volume_() const -> vw::content::model_resource;
+    [[nodiscard]] auto edited_volume_() const -> vw::content::model;
 
     auto drop_stale_selection_() -> void;
     auto leave_paste_() -> void;
@@ -557,7 +558,7 @@ class volume_service final {
 public:
     using engine_type = gfx::engine;
     using outcome     = std::expected<void, std::string>;
-    using volume      = vw::content::model_resource;
+    using volume      = vw::content::model_view;
 
     volume_service(
         engine_type& eng,

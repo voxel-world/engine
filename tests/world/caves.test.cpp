@@ -23,27 +23,24 @@ public:
         int32 origin_z = 0
     )
         : columns_x_{columns_x}, columns_z_{columns_z} {
-        std::vector<std::pair<vec3i, vw::content::model_resource>> chunks;
+        std::vector<std::pair<vec3i, vw::content::model_draft>> chunks;
 
         for (int32 ix = 0; ix < columns_x_; ++ix) {
             for (int32 iz = 0; iz < columns_z_; ++iz) {
                 const int32 cx = origin_x + ix;
                 const int32 cz = origin_z + iz;
 
-                ecs::gen_column column{cx, cz};
                 terrain_context ctx{
-                    .cx           = cx,
-                    .cz           = cz,
-                    .create_chunk = [&column](int32 y) -> chunk_data& {
-                        return column.create_chunk(y, chunk_data{});
-                    },
+                    .cx = cx,
+                    .cz = cz,
                 };
                 gen.generate(ctx);
 
-                for (auto& [cy, data] : column.get_all_chunk_data()) {
-                    min_y_ = std::min(min_y_, cy);
-                    max_y_ = std::max(max_y_, cy);
-                    chunks.emplace_back(vec3i{ix, cy, iz}, data.volume->voxel_resource());
+                for (auto& data : ctx.chunks) {
+                    const int32 cy = data.coord.y;
+                    min_y_         = std::min(min_y_, cy);
+                    max_y_         = std::max(max_y_, cy);
+                    chunks.emplace_back(vec3i{ix, cy, iz}, std::move(data.voxels));
                 }
             }
         }
@@ -56,7 +53,7 @@ public:
             for (int32 x = 0; x < chunk; ++x) {
                 for (int32 y = 0; y < chunk; ++y) {
                     for (int32 z = 0; z < chunk; ++z) {
-                        if (voxels.is_empty(x, y, z)) {
+                        if (voxels.voxel_at({x, y, z}).is_empty()) {
                             continue;
                         }
                         solid_[at(
@@ -379,10 +376,7 @@ TEST_CASE(
              probe{"at 40,24 ", 40, 24},
              probe{"at 64,64 ", 64, 64},
          }) {
-        vw::content::model_identity_pool identity_pool;
-        vw::content::page_pool pages;
-
-        perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
+        perlin_terrain_generator gen{perlin_terrain_generator::params{}};
         const sampled_region area{5, 5, gen, origin_x, origin_z};
         report(label, measure(area));
     }
@@ -391,10 +385,7 @@ TEST_CASE(
 TEST_CASE(
     "caves are rooms, not a tunnel network", "[world][caves]"
 ) {
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-
-    perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
+    perlin_terrain_generator gen{perlin_terrain_generator::params{}};
 
     const sampled_region area{5, 5, gen};
     const auto stats = measure(area);
@@ -437,14 +428,11 @@ TEST_CASE(
 TEST_CASE(
     "some caves are open to the sky", "[world][caves]"
 ) {
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-
     perlin_terrain_generator::params rugged{};
     rugged.island = false;
     hills_biome hills{};
     rugged.biomes = {hills};
-    perlin_terrain_generator gen{identity_pool, pages, rugged};
+    perlin_terrain_generator gen{rugged};
 
     std::size_t air       = 0;
     std::size_t reachable = 0;

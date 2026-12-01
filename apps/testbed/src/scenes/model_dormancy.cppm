@@ -31,7 +31,7 @@ private:
     struct group final {
         ecs::entity root;
         ecs::entity part;
-        vw::content::model_ref reference;
+        vw::content::model_id reference;
         vec3f initial_position;
     };
     auto spawn_() -> void;

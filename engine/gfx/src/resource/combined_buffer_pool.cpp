@@ -88,11 +88,11 @@ auto flash_of(
 auto combined_buffer_pool::release_volume_(
     entity_buffer_info& info
 ) -> void {
-    if (info.volume_model == ::vw::content::model_identity::invalid_index) {
+    if (!info.volume_model) {
         return;
     }
-    model_volumes_->release(info.volume_model);
-    info.volume_model = ::vw::content::model_identity::invalid_index;
+    model_volumes_->release(*info.volume_model);
+    info.volume_model.reset();
 }
 
 auto combined_buffer_pool::track(
@@ -324,9 +324,12 @@ auto combined_buffer_pool::update_meshes_(
 
         const auto& model_comp = world.get<model_component>(ent);
 
-        auto model_id    = model_comp.get_identity();
-        const int32 step = entity_lod_step(world, ent);
-        auto mesh_ptr    = pool.get(model_id, step);
+        const auto view = model_comp.read();
+        if (!view.valid())
+            continue;
+        const int32 step = entity_lod_step(world, ent, view);
+        const mesh_version version{model_comp.handle.id(), view.revision()};
+        auto mesh_ptr = pool.get(version, step);
         if (!mesh_ptr) {
             continue;
         }
@@ -367,23 +370,21 @@ auto combined_buffer_pool::update_meshes_(
 
             if (buffer_info.chunk_size == required_chunk_size) {
                 const auto& ent_alloc = buffer->get_allocation(key_of(ent));
-                if (ent_alloc.key == mesh_key_of(model_id, mesh_ptr->lod_step)) {
+                if (ent_alloc.key == mesh_key_of(version.id, mesh_ptr->lod_step)) {
                     if (staging_.available() < mesh_staging_cost) {
                         continue;
                     }
-                    buffer->write_mesh(model_id, *mesh_ptr);
+                    buffer->write_mesh(version, *mesh_ptr);
                     auto fresh = buffer_info.corners;
                     if (on_world_grid) {
                         release_volume_(buffer_info);
                         fresh = instance_corners::on_world_grid();
                     } else if (buffer_info.corners == instance_corners::on_world_grid()) {
-                        fresh                    = model_volumes_->acquire(model_comp.resource);
-                        buffer_info.volume_model = fresh.has_volume() ?
-                            model_id.index :
-                            ::vw::content::model_identity::invalid_index;
-                    } else if (buffer_info.volume_model !=
-                               ::vw::content::model_identity::invalid_index) {
-                        fresh = model_volumes_->refresh(model_comp.resource);
+                        fresh = model_volumes_->acquire(model_comp.handle);
+                        buffer_info.volume_model =
+                            fresh.has_volume() ? std::optional{version.id} : std::nullopt;
+                    } else if (buffer_info.volume_model) {
+                        fresh = model_volumes_->refresh(model_comp.handle);
                     }
                     if (fresh != buffer_info.corners) {
                         buffer_info.corners = fresh;
@@ -394,7 +395,7 @@ auto combined_buffer_pool::update_meshes_(
                             instance_shading{.corners = fresh, .flash = flash_of(world, ent)}
                         );
                     }
-                    uploaded_models_.emplace_back(model_id, step);
+                    uploaded_models_.emplace_back(version, step);
                     touched_bounds_.push_back(buffer_info.bounds);
                     touched_bounds_.push_back(ent_bounds);
                     buffer_info.bounds = ent_bounds;
@@ -425,10 +426,10 @@ auto combined_buffer_pool::update_meshes_(
 
         const auto corners = on_world_grid ?
             instance_corners::on_world_grid() :
-            model_volumes_->acquire(model_comp.resource);
+            model_volumes_->acquire(model_comp.handle);
 
-        buffer->allocate(key_of(ent), model_id, *mesh_ptr, transform_matrix, ent_bounds, corners);
-        uploaded_models_.emplace_back(model_id, step);
+        buffer->allocate(key_of(ent), version, *mesh_ptr, transform_matrix, ent_bounds, corners);
+        uploaded_models_.emplace_back(version, step);
 
         entity_buffer_infos_.emplace(
             ent,
@@ -437,9 +438,7 @@ auto combined_buffer_pool::update_meshes_(
                 .buffer_index = buffer_index,
                 .bounds       = ent_bounds,
                 .corners      = corners,
-                .volume_model = corners.has_volume() ?
-                    model_id.index :
-                    ::vw::content::model_identity::invalid_index,
+                .volume_model = corners.has_volume() ? std::optional{version.id} : std::nullopt,
             }
         );
         touched_bounds_.push_back(ent_bounds);
@@ -474,7 +473,7 @@ auto combined_buffer_pool::evict_uploaded_(
         if (!model_comp.has_model()) {
             continue;
         }
-        const auto identity = model_comp.get_identity();
+        const auto identity = mesh_version::of(model_comp.handle);
         for (std::size_t i = 0; i < uploaded_models_.size(); ++i) {
             if (uploaded_models_[i].first == identity) {
                 upload_awaited_[i] = 1;

@@ -640,7 +640,7 @@ auto node_service::plan_volume_(
     if (has && world.get<ecs::model_component>(*existing).source == wanted.source) {
         return {};
     }
-    if (!library_->load_resource(wanted.source).has_value()) {
+    if (!library_->load(wanted.source).has_value()) {
         return refuse(
             std::format(
                 "volume.ref: '{}' does not load; assets_list names the volumes there are",

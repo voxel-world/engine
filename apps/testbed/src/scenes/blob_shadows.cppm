@@ -54,7 +54,7 @@ private:
     std::vector<bob> bodies_;
 
     std::vector<int32> pending_;
-    vw::content::model_resource model_;
+    vw::content::model model_;
 };
 
 }  // namespace vw::testbed

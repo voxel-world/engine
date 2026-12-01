@@ -16,8 +16,8 @@ expand_model_operation::expand_model_operation(
 auto expand_model_operation::execute() -> void {
     const auto ent     = state_->scene.name_to_entity.at(params_.name);
     auto& world        = engine_->get_world();
-    const auto current = world.system<ecs::model_system>().resource(ent);
-    if (!current) {
+    const auto current = world.system<ecs::model_system>().read(ent);
+    if (!current.valid()) {
         return;
     }
     const vec3i at_min{
@@ -26,15 +26,13 @@ auto expand_model_operation::execute() -> void {
     const vec3i at_max{
         std::max(params_.dir.x, 0), std::max(params_.dir.y, 0), std::max(params_.dir.z, 0)
     };
-    const auto size = current.read().size() + at_min + at_max;
+    const auto size = current.size() + at_min + at_max;
     if (size.x > 64 || size.y > 64 || size.z > 64) {
         return;
     }
-    previous_        = capture_volume(*engine_, ent);
-    const auto grown = vw::content::resized(
-        current, at_min, at_max, world.resource<vw::content::model_registry>()
-    );
-    if (grown && replace_volume(*engine_, ent, grown)) {
+    previous_  = capture_volume(*engine_, ent);
+    auto grown = vw::content::resized(current, at_min, at_max);
+    if (grown && replace_volume(*engine_, ent, std::move(*grown))) {
         state_->file.has_unsaved_changes = true;
     }
 }

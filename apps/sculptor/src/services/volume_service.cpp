@@ -61,7 +61,7 @@ auto volume_service::find(
             std::format("the node '{}' has no volume; give it one with node_set_components", node)
         );
     }
-    return world.system<ecs::model_system>().resource(found->second);
+    return world.system<ecs::model_system>().read(found->second);
 }
 
 auto volume_service::enter_(
@@ -103,7 +103,7 @@ auto volume_service::write(
 
     if (symmetry) {
         const auto axis         = static_cast<std::size_t>(*symmetry);
-        const vec3f pivot       = held->read().pivot();
+        const vec3f pivot       = held->pivot();
         const float32 doubled   = pivot[axis] * 2.0F;
         const float32 on_a_cell = std::round(doubled);
         if (std::abs(doubled - on_a_cell) > 1.0e-3F) {
@@ -131,7 +131,7 @@ auto volume_service::write(
         }
     }
 
-    const vec3i size = held->read().size();
+    const vec3i size = held->size();
     for (const vw::content::voxel_edit& edit : edits) {
         if (!vw::content::contains(size, edit.position)) {
             return refuse(
@@ -172,7 +172,7 @@ auto volume_service::resize(
         return refuse("there is nothing to resize: every amount is zero");
     }
 
-    const vec3i old_size = held->read().size();
+    const vec3i old_size = held->size();
     const std::array<int64, 3> size{
         static_cast<int64>(old_size.x) + grown_at_min.x + grown_at_max.x,
         static_cast<int64>(old_size.y) + grown_at_min.y + grown_at_max.y,
@@ -231,7 +231,7 @@ auto volume_service::trim(
             std::format("the volume of '{}' is empty, there is nothing to trim to", node)
         );
     }
-    if (occupied->size() == held->read().size()) {
+    if (occupied->size() == held->size()) {
         return {};
     }
 

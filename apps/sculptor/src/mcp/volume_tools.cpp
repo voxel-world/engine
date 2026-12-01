@@ -235,7 +235,7 @@ constexpr std::string_view rename_schema = R"({
 }
 
 [[nodiscard]] auto count_solid(
-    const vw::content::content_read_view& model
+    const vw::content::model_view& model
 ) -> std::size_t {
     const vec3i size = model.size();
 
@@ -244,7 +244,7 @@ constexpr std::string_view rename_schema = R"({
     for (at.x = 0; at.x < size.x; ++at.x) {
         for (at.y = 0; at.y < size.y; ++at.y) {
             for (at.z = 0; at.z < size.z; ++at.z) {
-                count += model.is_empty(at.x, at.y, at.z) ? 0 : 1;
+                count += model.voxel_at(at).is_empty() ? 0 : 1;
             }
         }
     }
@@ -259,7 +259,7 @@ constexpr std::string_view rename_schema = R"({
         return json::object{{"node", node}};
     }
 
-    const auto model = held->read();
+    const auto model = *held;
 
     const auto ent    = bindings.state->scene.name_to_entity.at(std::string{node});
     const auto source = bindings.engine->get_world().get<ecs::model_component>(ent).source;
@@ -279,7 +279,7 @@ constexpr std::string_view rename_schema = R"({
 
 [[nodiscard]] auto describe_layers(
     const voxel_catalog& registry,
-    const vw::content::content_read_view& model,
+    const vw::content::model_view& model,
     const vw::content::voxel_bounds& region
 ) -> json::value {
     std::array<std::size_t, color_capacity> counts{};
@@ -288,7 +288,7 @@ constexpr std::string_view rename_schema = R"({
     for (at.y = region.min.y; at.y <= region.max.y; ++at.y) {
         for (at.z = region.min.z; at.z <= region.max.z; ++at.z) {
             for (at.x = region.min.x; at.x <= region.max.x; ++at.x) {
-                ++counts[model.get_color(at).value];
+                ++counts[model.voxel_at(at).color.value];
             }
         }
     }
@@ -319,7 +319,7 @@ constexpr std::string_view rename_schema = R"({
         for (at.z = region.min.z; at.z <= region.max.z; ++at.z) {
             std::string row;
             for (at.x = region.min.x; at.x <= region.max.x; ++at.x) {
-                row.push_back(symbol_of[model.get_color(at).value]);
+                row.push_back(symbol_of[model.voxel_at(at).color.value]);
             }
             rows.emplace_back(std::move(row));
         }
@@ -337,7 +337,7 @@ constexpr std::string_view rename_schema = R"({
     for (at.y = region.min.y; at.y <= region.max.y; ++at.y) {
         for (at.z = region.min.z; at.z <= region.max.z; ++at.z) {
             for (at.x = region.min.x; at.x <= region.max.x; ++at.x) {
-                const material_id held     = model.get_material(at);
+                const material_id held     = model.voxel_at(at).material;
                 used_materials[held.value] = true;
                 any_material               = any_material || held != material_ids::inert;
             }
@@ -374,7 +374,7 @@ constexpr std::string_view rename_schema = R"({
         for (at.z = region.min.z; at.z <= region.max.z; ++at.z) {
             std::string row;
             for (at.x = region.min.x; at.x <= region.max.x; ++at.x) {
-                row.push_back(material_symbol[model.get_material(at).value]);
+                row.push_back(material_symbol[model.voxel_at(at).material.value]);
             }
             rows.emplace_back(std::move(row));
         }
@@ -549,10 +549,10 @@ public:
         const json::cursor& positions,
         const vw::content::voxel_bounds& region,
         material_id material,
-        const vw::content::content_read_view& held
+        const vw::content::model_view& held
     ) -> void {
         const auto mark = [&](vec3i at) -> void {
-            const voxel there = held.get_voxel(at);
+            const voxel there = held.voxel_at(at);
             if (there.is_empty()) {
                 ++skipped_air_;
                 return;
@@ -601,7 +601,7 @@ public:
     }
 
     auto add_recolors(
-        const json::cursor& recolors, const vw::content::content_read_view& painted
+        const json::cursor& recolors, const vw::content::model_view& painted
     ) -> void {
         const auto entries = recolors.elements();
         if (!entries) {
@@ -641,7 +641,7 @@ public:
             for (at.x = low.x; at.x <= high.x; ++at.x) {
                 for (at.y = low.y; at.y <= high.y; ++at.y) {
                     for (at.z = low.z; at.z <= high.z; ++at.z) {
-                        if (painted.get_color(at) != *from) {
+                        if (painted.voxel_at(at).color != *from) {
                             continue;
                         }
                         if (!reserve_(1)) {
@@ -649,7 +649,7 @@ public:
                         }
                         edits_.push_back(
                             vw::content::voxel_edit{
-                                .position = at, .value = voxel{*to, painted.get_material(at)}
+                                .position = at, .value = voxel{*to, painted.voxel_at(at).material}
                             }
                         );
                     }
@@ -970,7 +970,7 @@ private:
         return tool_failure(held.error());
     }
 
-    const auto model = held->read();
+    const auto model = *held;
     const vec3i size = model.size();
 
     json::object described = describe_volume(bindings, node);
@@ -1053,9 +1053,9 @@ private:
         return tool_failure(held.error());
     }
 
-    edit_collector collected{bindings.engine->get_catalog(), held->read().size()};
+    edit_collector collected{bindings.engine->get_catalog(), held->size()};
     if (in.has("recolor")) {
-        collected.add_recolors(in.at("recolor"), held->read());
+        collected.add_recolors(in.at("recolor"), *held);
     }
     if (in.has("boxes") && !collected.failed()) {
         collected.add_boxes(in.at("boxes"));
@@ -1116,7 +1116,7 @@ private:
         return tool_failure(held.error());
     }
 
-    const vec3i size = held->read().size();
+    const vec3i size = held->size();
     const vw::content::voxel_bounds region{
         .min = low.value_or(vec3i{}),
         .max = high.value_or(vec3i{size.x - 1, size.y - 1, size.z - 1})
@@ -1142,7 +1142,7 @@ private:
     }
 
     edit_collector collected{bindings.engine->get_catalog(), size};
-    collected.add_materials(in.at("at"), region, *material, held->read());
+    collected.add_materials(in.at("at"), region, *material, *held);
     if (collected.failed()) {
         return tool_failure(collected.error());
     }

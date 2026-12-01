@@ -3,6 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
+import vw.sculptor.clipboard;
 import vw.world.content;
 import vw.world;
 import vw.gfx.window;
@@ -14,7 +15,7 @@ namespace {
 
 auto volume_of(
     gfx::engine& engine, app_state& state, const std::string& name
-) -> vw::content::model_resource {
+) -> vw::content::model {
     const auto it = state.scene.name_to_entity.find(name);
     if (it == state.scene.name_to_entity.end()) {
         return {};
@@ -25,20 +26,20 @@ auto volume_of(
         return {};
     }
 
-    return world.system<ecs::model_system>().resource(it->second);
+    return world.get<ecs::model_component>(it->second).handle;
 }
 
 auto put_volume(
     gfx::engine& engine,
     app_state& state,
     const std::string& name,
-    vw::content::model_resource volume
+    std::expected<vw::content::model_draft, vw::content::model_error> volume
 ) -> void {
     const auto found = state.scene.name_to_entity.find(name);
-    if (found != state.scene.name_to_entity.end()) {
-        static_cast<void>(replace_volume(engine, found->second, volume));
+    if (volume && found != state.scene.name_to_entity.end() &&
+        replace_volume(engine, found->second, std::move(*volume))) {
+        state.file.has_unsaved_changes = true;
     }
-    state.file.has_unsaved_changes = true;
 }
 
 }  // namespace
@@ -54,23 +55,26 @@ auto erase_voxels_operation::execute() -> void {
     if (!previous_.valid()) {
         return;
     }
-    const auto size   = previous_.view().size();
-    const auto edited = engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& edit) {
-        for (int32 z = std::max(0, params_.region.min.z);
-             z <= std::min(size.z - 1, params_.region.max.z);
-             ++z) {
-            for (int32 y = std::max(0, params_.region.min.y);
-                 y <= std::min(size.y - 1, params_.region.max.y);
-                 ++y) {
-                for (int32 x = std::max(0, params_.region.min.x);
-                     x <= std::min(size.x - 1, params_.region.max.x);
-                     ++x) {
-                    edit.set_voxel(x, y, z, voxel{});
-                    edit.set_state(x, y, z, voxel_state{});
+    const auto size   = previous_.read().size();
+    const auto edited = engine_->get_world().system<ecs::model_system>().edit(
+        ent, [&](auto& edit) -> std::expected<void, vw::content::model_error> {
+            for (int32 z = std::max(0, params_.region.min.z);
+                 z <= std::min(size.z - 1, params_.region.max.z);
+                 ++z) {
+                for (int32 y = std::max(0, params_.region.min.y);
+                     y <= std::min(size.y - 1, params_.region.max.y);
+                     ++y) {
+                    for (int32 x = std::max(0, params_.region.min.x);
+                         x <= std::min(size.x - 1, params_.region.max.x);
+                         ++x) {
+                        if (auto written = edit.set_voxel({x, y, z}, voxel{}); !written)
+                            return written;
+                    }
                 }
             }
+            return {};
         }
-    });
+    );
     if (edited) {
         state_->file.has_unsaved_changes = true;
     }
@@ -98,34 +102,38 @@ auto fill_colors_operation::execute() -> void {
     if (!previous_.valid()) {
         return;
     }
-    const auto before = previous_.view();
+    const auto before = previous_.read();
     const auto size   = before.size();
-    const auto edited = engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& edit) {
-        for (int32 z = std::max(0, params_.region.min.z);
-             z <= std::min(size.z - 1, params_.region.max.z);
-             ++z) {
-            for (int32 y = std::max(0, params_.region.min.y);
-                 y <= std::min(size.y - 1, params_.region.max.y);
-                 ++y) {
-                for (int32 x = std::max(0, params_.region.min.x);
-                     x <= std::min(size.x - 1, params_.region.max.x);
-                     ++x) {
-                    const auto old = before.get_voxel(x, y, z);
-                    if (params_.scope == vw::content::fill_scope::solid_only && old.is_empty()) {
-                        continue;
+    const auto edited = engine_->get_world().system<ecs::model_system>().edit(
+        ent, [&](auto& edit) -> std::expected<void, vw::content::model_error> {
+            for (int32 z = std::max(0, params_.region.min.z);
+                 z <= std::min(size.z - 1, params_.region.max.z);
+                 ++z) {
+                for (int32 y = std::max(0, params_.region.min.y);
+                     y <= std::min(size.y - 1, params_.region.max.y);
+                     ++y) {
+                    for (int32 x = std::max(0, params_.region.min.x);
+                         x <= std::min(size.x - 1, params_.region.max.x);
+                         ++x) {
+                        const auto old = before.voxel_at({x, y, z});
+                        if (params_.scope == vw::sculptor::fill_scope::solid_only &&
+                            old.is_empty()) {
+                            continue;
+                        }
+                        auto written = edit.set_voxel(
+                            {x, y, z},
+                            params_.scope == vw::sculptor::fill_scope::solid_only ?
+                                voxel{params_.value.color, old.material} :
+                                params_.value
+                        );
+                        if (!written)
+                            return written;
                     }
-                    edit.set_voxel(
-                        x,
-                        y,
-                        z,
-                        params_.scope == vw::content::fill_scope::solid_only ?
-                            voxel{params_.value.color, old.material} :
-                            params_.value
-                    );
                 }
             }
+            return {};
         }
-    });
+    );
     if (edited) {
         state_->file.has_unsaved_changes = true;
     }
@@ -149,18 +157,16 @@ paste_voxels_operation::paste_voxels_operation(
 
 auto paste_voxels_operation::execute() -> void {
     const auto model = volume_of(*engine_, *state_, params_.name);
-    if (!model) {
+    if (!model.valid()) {
         return;
     }
-
-    auto& model_reg = engine_->get_world().resource<vw::content::model_registry>();
 
     previous_ = capture_volume(*engine_, state_->scene.name_to_entity.at(params_.name));
     put_volume(
         *engine_,
         *state_,
         params_.name,
-        vw::content::pasted(model, params_.clip, params_.origin, params_.mode, model_reg)
+        vw::sculptor::pasted(*model.read(), params_.clip, params_.origin, params_.mode)
     );
 }
 
@@ -186,12 +192,15 @@ auto edit_voxels_operation::execute() -> void {
     if (!previous_.valid()) {
         return;
     }
-    const auto edited =
-        engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& access) {
+    const auto edited = engine_->get_world().system<ecs::model_system>().edit(
+        ent, [&](auto& access) -> std::expected<void, vw::content::model_error> {
             for (const auto& edit : params_.edits) {
-                access.set_voxel(edit.position, edit.value);
+                if (auto written = access.set_voxel(edit.position, edit.value); !written)
+                    return written;
             }
-        });
+            return {};
+        }
+    );
     if (edited) {
         state_->file.has_unsaved_changes = true;
     }
@@ -217,13 +226,11 @@ auto resize_volume_operation::execute() -> void {
     previous_ = {};
 
     const auto model = volume_of(*engine_, *state_, params_.name);
-    if (!model) {
+    if (!model.valid()) {
         return;
     }
 
-    auto& model_reg = engine_->get_world().resource<vw::content::model_registry>();
-
-    auto next = vw::content::resized(model, params_.grown_at_min, params_.grown_at_max, model_reg);
+    auto next = vw::content::resized(*model.read(), params_.grown_at_min, params_.grown_at_max);
     if (!next) {
         return;
     }

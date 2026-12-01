@@ -39,11 +39,8 @@ auto testbed_app::install_terrain_(
     auto& world = get_engine().get_world();
 
     generator_params_ = std::move(params);
-    auto& registry    = world.resource<vw::content::model_registry>();
-    auto generator    = std::make_unique<ecs::perlin_terrain_generator>(
-        registry.get_identity_pool(), registry.get_page_pool(), generator_params_
-    );
-    generator_  = generator.get();
+    auto generator    = std::make_unique<ecs::perlin_terrain_generator>(generator_params_);
+    generator_        = generator.get();
     auto grid   = std::make_unique<ecs::world_grid>(world, generator_params_.world_units_per_voxel);
     world_grid_ = grid.get();
     auto loader = std::make_unique<ecs::chunk_loader>(std::move(generator), *executor_);

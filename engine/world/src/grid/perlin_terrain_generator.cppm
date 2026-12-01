@@ -79,12 +79,7 @@ public:
         std::vector<terrain_biome> biomes = default_biomes();
     };
 
-    perlin_terrain_generator(
-        ::vw::content::model_identity_pool& identity_pool, ::vw::content::page_pool& pool
-    );
-    perlin_terrain_generator(
-        ::vw::content::model_identity_pool& identity_pool, ::vw::content::page_pool& pool, params p
-    );
+    explicit perlin_terrain_generator(params p);
 
     auto generate(terrain_context& ctx) -> void override;
 
@@ -137,7 +132,7 @@ private:
     [[nodiscard]] auto color_at(int32 wy, int32 surface, const column_paint& paint) const -> voxel;
 
     struct column_profile {
-        static constexpr int32 size   = 64;
+        static constexpr int32 size   = ::vw::content::chunk_volume::side;
         static constexpr int32 apron  = 1;
         static constexpr int32 stride = size + (2 * apron);
         static constexpr int32 page   = 8;
@@ -195,11 +190,11 @@ private:
         const terrain_context& ctx,
         int32 chunk_y,
         const column_profile& profile,
-        ::vw::content::content_read_view voxels,
+        const ::vw::content::model_draft& voxels,
         const plant_footing& footing
     ) const -> ::vw::content::cover_layer;
     auto carve_caves_(
-        ::vw::content::model_edit_access& writer,
+        ::vw::content::model_draft& voxels,
         terrain_context& ctx,
         int32 chunk_y,
         const column_profile& profile
@@ -228,14 +223,9 @@ private:
         int32 cx, int32 cz, const column_profile& profile, std::span<const placed_plant> plants
     ) -> plant_footing;
     static auto plant_chunk_(
-        ::vw::content::model_edit_access& writer,
-        ::vw::content::content_read_view voxels,
-        vec3i base,
-        std::span<const placed_plant> plants
+        ::vw::content::model_draft& voxels, vec3i base, std::span<const placed_plant> plants
     ) -> void;
 
-    ::vw::content::model_identity_pool* identity_pool_;
-    ::vw::content::page_pool* page_pool_;
     mutable std::mutex grown_mutex_;
     mutable std::unordered_map<uint64, std::shared_ptr<const plant_shape>> grown_;
     params params_;

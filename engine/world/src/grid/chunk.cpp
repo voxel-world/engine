@@ -10,7 +10,8 @@ chunk::chunk(
     world& w,
     vec3i coord,
     std::shared_ptr<::vw::content::chunk_volume> content,
-    int32 world_units_per_voxel
+    int32 world_units_per_voxel,
+    ::vw::content::model_owner owner
 )
     : world_(&w)
     , coord_(coord)
@@ -20,11 +21,12 @@ chunk::chunk(
           content ? std::make_shared<::vw::content::chunk_volume>(content->clone_terrain()) :
                     nullptr
       ) {
-    if (volume_ == nullptr || !volume_->read_voxels().valid()) {
-        throw std::logic_error{"terrain requires readable voxel content"};
+    const auto voxels = volume_ ? volume_->read_voxels() : ::vw::content::model_view{};
+    if (!voxels.valid() || voxels.size() != vec3i{size}) {
+        throw std::logic_error{"terrain requires a complete chunk volume"};
     }
-    create_owner_();
-    fill_ = volume_->read_voxels().scan_fill();
+    create_owner_(std::move(owner));
+    fill_ = ::vw::content::scan_fill(volume_->read_voxels());
     for (const spatial::cube::face face : spatial::cube::faces) {
         if (volume_->has_boundary_slice(face)) {
             known_neighbors_ |= spatial::cube::face_mask(face);
@@ -60,9 +62,11 @@ chunk::chunk(
     , world_units_per_voxel_(world_units_per_voxel)
     , ent_(invalid_entity)
     , volume_(std::move(content))
-    , fill_(volume_->read_voxels().scan_fill()) {}
+    , fill_(::vw::content::scan_fill(volume_->read_voxels())) {}
 
-auto chunk::create_owner_() -> void {
+auto chunk::create_owner_(
+    ::vw::content::model_owner owner
+) -> void {
     auto& w = *world_;
 
     ent_ =
@@ -74,11 +78,22 @@ auto chunk::create_owner_() -> void {
 
     try {
         w.edit<model_component>(ent_).visible = false;
-        const auto copied = w.system<model_system>().replace_content(ent_, volume_->read_voxels());
-        if (!copied) {
+        auto& models                          = w.system<model_system>();
+        std::expected<void, ::vw::content::model_error> attached;
+        if (owner.valid()) {
+            if (owner.handle() != volume_->voxel_resource()) {
+                throw std::logic_error{"terrain volume and owner describe different models"};
+            }
+            attached = models.adopt(ent_, std::move(owner));
+        } else if (volume_->retained_voxels().valid()) {
+            attached = models.restore(ent_, volume_->retained_voxels());
+        } else {
+            attached = models.assign_copy(ent_, volume_->voxel_resource());
+        }
+        if (!attached) {
             throw std::logic_error{"terrain model ownership could not be published"};
         }
-        const auto bound = volume_->bind_voxels(w.system<model_system>().resource(ent_));
+        const auto bound = volume_->bind_voxels(models.resource(ent_));
         if (!bound) {
             throw std::logic_error{"terrain volume could not borrow its owner binding"};
         }
@@ -162,23 +177,23 @@ auto chunk::operator=(
 auto chunk::get_voxel(
     vec3i local
 ) const -> voxel {
-    return volume_->read_voxels().get_voxel(local);
+    return volume_->read_voxels().voxel_at(local);
 }
 
 auto chunk::refresh_fill() -> void {
-    fill_ = volume_->read_voxels().scan_fill();
+    fill_ = ::vw::content::scan_fill(volume_->read_voxels());
 }
 
 auto chunk::set_voxel(
     int32 x, int32 y, int32 z, voxel v
 ) -> void {
     const auto edited = world_->system<model_system>().edit(
-        ent_, [&](::vw::content::model_edit_access& writer) { writer.set_voxel(x, y, z, v); }
+        ent_, [&](::vw::content::model_edit& writer) { return writer.set_voxel({x, y, z}, v); }
     );
     if (!edited) {
         std::terminate();
     }
-    fill_ = volume_->read_voxels().scan_fill();
+    fill_ = ::vw::content::scan_fill(volume_->read_voxels());
 }
 
 auto chunk::fill_box(
@@ -187,18 +202,19 @@ auto chunk::fill_box(
     written.clear();
     {
         const auto voxels = volume_->read_voxels();
-        const auto edited = world_->system<model_system>().edit(
-            ent_, [&](::vw::content::model_edit_access& writer) {
+        const auto edited =
+            world_->system<model_system>().edit(ent_, [&](::vw::content::model_edit& writer) {
                 constexpr int32 page = ::vw::content::voxel_page_size;
                 const auto fill_page = [&](vec3i low, vec3i high) {
                     for (int32 y = low.y; y <= high.y; ++y) {
                         for (int32 z = low.z; z <= high.z; ++z) {
                             for (int32 x = low.x; x <= high.x; ++x) {
-                                const voxel was = voxels.get_voxel({x, y, z});
+                                const voxel was = voxels.voxel_at({x, y, z});
                                 if (was == v || (only_empty && !was.is_empty())) {
                                     continue;
                                 }
-                                writer.set(x, y, z, v);
+                                if (!writer.set_voxel({x, y, z}, v))
+                                    std::terminate();
                                 written.push_back({x, y, z});
                             }
                         }
@@ -208,9 +224,9 @@ auto chunk::fill_box(
                 for (int32 py = from.y / page; py <= to.y / page; ++py) {
                     for (int32 pz = from.z / page; pz <= to.z / page; ++pz) {
                         for (int32 px = from.x / page; px <= to.x / page; ++px) {
-                            const auto mode = voxels.get_page_mode(px, py, pz);
-                            if ((mode == ::vw::content::page_mode::empty && v.is_empty()) ||
-                                (mode == ::vw::content::page_mode::uniform && only_empty)) {
+                            const auto colors = voxels.page_at({px, py, pz}).colors;
+                            if (colors.is_uniform() &&
+                                (colors.uniform.is_empty() ? v.is_empty() : only_empty)) {
                                 continue;
                             }
                             const vec3i base{px * page, py * page, pz * page};
@@ -225,14 +241,13 @@ auto chunk::fill_box(
                         }
                     }
                 }
-            }
-        );
+            });
         if (!edited) {
             std::terminate();
         }
     }
     if (!written.empty()) {
-        fill_ = volume_->read_voxels().scan_fill();
+        fill_ = ::vw::content::scan_fill(volume_->read_voxels());
     }
 }
 
@@ -246,7 +261,7 @@ auto chunk::set_state(
     vec3i local, voxel_state state
 ) -> void {
     const auto edited = world_->system<model_system>().edit(
-        ent_, [&](::vw::content::model_edit_access& writer) { writer.set_state(local, state); }
+        ent_, [&](::vw::content::model_edit& writer) { return writer.set_state(local, state); }
     );
     if (!edited) {
         std::terminate();

@@ -471,8 +471,9 @@ auto engine::write_bench_report_(
         static_cast<float64>(lod.pick_ms)
     );
 
-    const auto& pool  = get_world().resource<::vw::content::model_registry>().get_page_pool();
-    const auto in_use = pool.allocated_count();
+    const auto pool =
+        ::vw::content::model_diagnostics::pages(get_world().system<ecs::model_system>().store());
+    const auto in_use = pool.dense;
 
     constexpr auto to_mb = 1.0F / (1024.0F * 1024.0F);
 
@@ -487,12 +488,12 @@ auto engine::write_bench_report_(
         "memory: ram {:.0f} MB now, {:.0f} MB peak; commit {:.0f} MB now, {:.0f} MB peak; "
         "vram {:.0f} MB now, {:.0f} MB peak\n",
         in_use,
-        pool.free_count(),
-        static_cast<float32>(pool.bytes_reserved()) * to_mb,
-        static_cast<float32>(pool.allocated_bytes()) * to_mb,
-        pool.dense_count(),
-        ::vw::content::page_pool::dense_store::capacity,
-        fullest(pool.dense_count(), ::vw::content::page_pool::dense_store::capacity),
+        pool.free,
+        static_cast<float32>(pool.highwater_bytes) * to_mb,
+        static_cast<float32>(pool.allocated_bytes) * to_mb,
+        pool.dense,
+        pool.capacity,
+        fullest(pool.dense, pool.capacity),
         static_cast<float32>(stats_.ram_usage_bytes) * to_mb,
         static_cast<float32>(stats_.ram_peak_bytes) * to_mb,
         static_cast<float32>(stats_.commit_bytes) * to_mb,

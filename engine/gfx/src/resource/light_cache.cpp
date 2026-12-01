@@ -611,9 +611,9 @@ auto light_cache::rescan_sources_(
     const ecs::world_grid& grid, vec3i chunk
 ) -> void {
     found_.clear();
-    if (const ecs::chunk* placed = grid.find_chunk(chunk);
-        placed != nullptr && placed->get_model().valid()) {
-        placed->get_model().read().collect_emitters(emission_, found_);
+    if (const auto* placed = grid.find_chunk(chunk)) {
+        if (const auto view = placed->get_model().read())
+            ::vw::content::collect_emitters(*view, emission_, found_);
     }
     std::ranges::stable_sort(found_, {}, page_key_of);
 
@@ -659,7 +659,8 @@ auto light_cache::note_sources_(
             change.position.y - (change.chunk.y * chunk_voxels),
             change.position.z - (change.chunk.z * chunk_voxels)
         };
-        if (emission_[placed->get_model().read().get_material(local).value] == 0) {
+        if (const auto view = placed->get_model().read();
+            !view || emission_[view->voxel_at(local).material.value] == 0) {
             return;
         }
     }

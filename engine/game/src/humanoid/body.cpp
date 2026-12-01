@@ -464,9 +464,11 @@ auto humanoid_system::wear(
 
     const auto& parts = state->get_parts();
     for (std::size_t index = 0; index < parts.size(); ++index) {
-        if (auto model = assets_->get_model_resource(body_prefab, part_names[index]);
-            parts[index].is_valid() && model) {
-            if (!world_->system<ecs::model_system>().bind(parts[index], std::move(model))) {
+        if (auto model = assets_->get_model(body_prefab, part_names[index]);
+            parts[index].is_valid() && model.valid()) {
+            if (!world_->system<ecs::model_system>().assign_static(
+                    parts[index], std::move(model)
+                )) {
                 return false;
             }
         }
@@ -494,7 +496,7 @@ auto humanoid_system::select_variant(
         if (ref.extension() != ".voxm") {
             return std::unexpected(ecs::variant_error::unsupported_kind);
         }
-        if (!assets_->library().load_resource(ref)) {
+        if (!assets_->library().load(ref)) {
             return std::unexpected(ecs::variant_error::load_failed);
         }
     }

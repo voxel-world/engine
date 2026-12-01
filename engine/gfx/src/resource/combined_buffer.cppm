@@ -95,7 +95,8 @@ struct instance_allocation {
 struct mesh_allocation {
     uint32 quad_offset;
     uint32 quad_count;
-    uint32 generation;
+    vw::content::model_revision revision;
+    uint64 boundary_revision;
     uint32 ref_count;
 
     std::array<uint32, 6> face_counts{};
@@ -153,14 +154,14 @@ public:
 
     auto allocate(
         instance_key instance,
-        vw::content::model_identity model_id,
+        mesh_version version,
         const mesh& mesh_data,
         const mat4f& transform_matrix,
         const vw::spatial::aabb& bounds,
         const instance_corners& corners
     ) -> void;
-    auto allocate_mesh(vw::content::model_identity model_id, const mesh& mesh_data) -> void;
-    auto write_mesh(vw::content::model_identity model_id, const mesh& mesh_data) -> void;
+    auto allocate_mesh(mesh_version version, const mesh& mesh_data) -> void;
+    auto write_mesh(mesh_version version, const mesh& mesh_data) -> void;
     auto write_transform(
         instance_key instance,
         const mat4f& transform_matrix,

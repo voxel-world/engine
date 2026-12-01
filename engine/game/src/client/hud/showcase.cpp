@@ -58,10 +58,10 @@ auto each_corner(
     const showcase_shape& shape, Visit&& visit
 ) -> void {
     for (const showcase_shape::part& part : shape.parts) {
-        if (!part.model) {
+        if (!part.model.valid()) {
             continue;
         }
-        const vec3i size = part.model.read().size();
+        const vec3i size = part.model.read()->size();
         for (uint32 corner = 0; corner < 8; ++corner) {
             visit(part.local * box_corner(size, corner));
         }
@@ -114,12 +114,12 @@ auto shape_showcase(
             if (node.find("model") == nullptr) {
                 continue;
             }
-            auto volume = assets.get_model_resource(part.prefab, node.name);
-            if (!volume) {
+            auto volume = assets.get_model(part.prefab, node.name);
+            if (!volume.valid()) {
                 continue;
             }
             const mat4f local = arranged * chain_matrix(*prefab, node) *
-                math::translation_matrix(-volume.read().pivot());
+                math::translation_matrix(-volume.read()->pivot());
             made.parts.push_back({.model = std::move(volume), .local = local});
         }
     }
@@ -146,7 +146,7 @@ auto place_showcase(
         math::scale_matrix({scale, -scale, -0.5f / shape.radius}) * turned *
         math::translation_matrix(-shape.centre);
     for (const showcase_shape::part& part : shape.parts) {
-        if (!part.model) {
+        if (!part.model.valid()) {
             continue;
         }
         into.push_back({

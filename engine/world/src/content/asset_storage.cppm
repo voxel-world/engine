@@ -23,11 +23,7 @@ public:
         -> const vox_entity_data&;
 
     [[nodiscard]] auto get_model(std::string_view prefab, std::string_view entity_name) const
-        -> std::shared_ptr<model>;
-
-    [[nodiscard]] auto get_model_resource(
-        std::string_view prefab, std::string_view entity_name
-    ) const -> model_resource;
+        -> model;
 
     [[nodiscard]] auto library() const -> model_library& {
         return *library_;

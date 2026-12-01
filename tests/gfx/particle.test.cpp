@@ -21,13 +21,15 @@ constexpr float32 tick    = 1.0F / 60.0F;
 auto ground_chunk(
     world& w
 ) -> std::shared_ptr<vw::content::chunk_volume> {
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
+    auto model = vw::content::model_draft::create({side, side, side}).value();
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
-            model->set_voxel(x, 0, z, color_ids::brown[4]);
+            model.set_voxel({x, 0, z}, color_ids::brown[4]).value();
         }
     }
-    return std::make_shared<vw::content::chunk_volume>(model);
+    return std::make_shared<vw::content::chunk_volume>(
+        w.system<model_system>().publish_static(std::move(model)).value()
+    );
 }
 
 struct field {
@@ -545,13 +547,15 @@ TEST_CASE(
     auto grid   = std::make_unique<world_grid>(w, 8);
     auto& field = *grid;
     w.system<world_grid_system>().set_grid(std::move(grid));
-    auto ground_model = w.resource<vw::content::model_registry>().create_unnamed(
-        chunk::size, chunk::size, chunk::size
-    );
-    ground_model->fill(color_ids::brown[4]);
-    static_cast<void>(
-        field.place_chunk({0, 0, 0}, std::make_shared<vw::content::chunk_volume>(ground_model))
-    );
+    auto ground_model =
+        vw::content::model_draft::create({chunk::size, chunk::size, chunk::size}).value();
+    ground_model.fill(color_ids::brown[4]).value();
+    static_cast<void>(field.place_chunk(
+        {0, 0, 0},
+        std::make_shared<vw::content::chunk_volume>(
+            w.system<model_system>().publish_static(std::move(ground_model)).value()
+        )
+    ));
     field.register_column({0, 0}, {0});
     const entity chest =
         w.create().with<transform_component>().with<spatial_component>().get_entity();

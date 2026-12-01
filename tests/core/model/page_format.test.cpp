@@ -1,7 +1,10 @@
+module;
 #include <catch2/catch_test_macros.hpp>
 
+module vw.core;
 import std;
-import vw.core;
+import :model.pages;
+import :model.content;
 
 using namespace vw;
 
@@ -29,14 +32,13 @@ auto each_position(
 }
 
 auto partial_uniform(
-    vw::content::model& model
+    vw::content::voxel_content& model
 ) -> void {
-    vw::content::model_writer writer{model};
     each_position(model.size(), [&](vec3i p) {
-        writer.set(p, voxel{color_id{7}, material_ids::leaves});
+        model.set_voxel(p, voxel{color_id{7}, material_ids::leaves});
         model.set_state(p, voxel_state{213});
     });
-    writer.compact_pages();
+    model.compact_pages();
 }
 
 auto check_uniform_channels(
@@ -102,14 +104,12 @@ auto check_dense_padding(
 TEST_CASE(
     "sparse one-color pages remain dense and preserve their air", "[asset][pages]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
-    vw::content::model model{ids, pool, side, side, side};
+    vw::content::voxel_content model{pool, side, side, side};
     {
-        vw::content::model_writer writer{model};
         each_position(model.size(), [&](vec3i p) {
             if (scatter(p.x, p.y, p.z)) {
-                writer.set(p, voxel{color_id{7}});
+                model.set_voxel(p, voxel{color_id{7}});
             }
         });
     }
@@ -125,9 +125,8 @@ TEST_CASE(
 TEST_CASE(
     "small color sets use the same dense representation as arbitrary colors", "[asset][pages]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
-    vw::content::model model{ids, pool, 8, 8, 8};
+    vw::content::voxel_content model{pool, 8, 8, 8};
     for (const uint8 colors : {uint8{2}, uint8{15}, uint8{16}, uint8{255}}) {
         each_position(model.size(), [&](vec3i p) {
             model.set_voxel(
@@ -149,9 +148,8 @@ TEST_CASE(
 TEST_CASE(
     "digging a uniform page creates one dense page without changing its neighbors", "[asset][pages]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
-    vw::content::model model{ids, pool, side, side, side};
+    vw::content::voxel_content model{pool, side, side, side};
     model.fill(voxel{color_id{7}, material_ids::wood});
     REQUIRE(pool.dense_count() == 0);
     model.set_state(1, 2, 3, voxel_state{9});
@@ -170,9 +168,8 @@ TEST_CASE(
     "restoring a changed color page folds it to uniform and clearing it folds to air",
     "[asset][pages]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
-    vw::content::model model{ids, pool, 8, 8, 8};
+    vw::content::voxel_content model{pool, 8, 8, 8};
     model.fill(voxel{color_id{7}});
     model.set_voxel(1, 2, 3, voxel{color_id{9}});
     REQUIRE(pool.dense_count() == 1);
@@ -190,19 +187,18 @@ TEST_CASE(
 TEST_CASE(
     "channel edits allocate only the channel they change", "[asset][pages][material][state]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
-    vw::content::model model{ids, pool, 8, 8, 8};
+    vw::content::voxel_content model{pool, 8, 8, 8};
     model.fill(voxel{color_id{7}, material_ids::wood});
     model.set_state(1, 2, 3, voxel_state{9});
-    auto memory = model.content().memory();
+    auto memory = model.memory();
     REQUIRE(memory.color_payload_bytes == 0);
     REQUIRE(memory.material_payload_bytes == 0);
     REQUIRE(memory.state_payload_bytes == 512);
     model.set_voxel(1, 2, 3, voxel{color_id{7}, material_ids::leaves});
     REQUIRE(model.get_state(1, 2, 3) == voxel_state{});
     model.compact_pages();
-    memory = model.content().memory();
+    memory = model.memory();
     REQUIRE(memory.color_payload_bytes == 0);
     REQUIRE(memory.material_payload_bytes == 512);
     REQUIRE(memory.state_payload_bytes == 0);
@@ -239,20 +235,18 @@ TEST_CASE(
     "partial pages fold all three channels using only logical cells",
     "[asset][pages][material][state]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
     for (const vec3i size : {vec3i{1, 1, 1}, vec3i{9, 5, 3}, vec3i{7, 9, 15}, vec3i{8, 8, 8}}) {
-        vw::content::model model{ids, pool, size.x, size.y, size.z};
+        vw::content::voxel_content model{pool, size.x, size.y, size.z};
         partial_uniform(model);
-        check_uniform_channels(model.content());
+        check_uniform_channels(model);
         each_position(size, [&](vec3i p) {
             REQUIRE(model.get_voxel(p) == voxel{color_id{7}, material_ids::leaves});
             REQUIRE(model.get_state(p) == voxel_state{213});
         });
         {
-            vw::content::model_writer writer{model};
-            each_position(size, [&](vec3i p) { writer.set(p, voxel{}); });
-            writer.compact_pages();
+            each_position(size, [&](vec3i p) { model.set_voxel(p, voxel{}); });
+            model.compact_pages();
         }
         each_position(size, [&](vec3i p) {
             REQUIRE(model.get_color(p).is_empty());
@@ -260,7 +254,7 @@ TEST_CASE(
             REQUIRE(model.get_state(p) == voxel_state{});
         });
         REQUIRE(model.scan_fill() == vw::content::model_fill::air);
-        const auto memory = model.content().memory();
+        const auto memory = model.memory();
         REQUIRE(memory.color_payload_bytes == 0);
         REQUIRE(memory.material_payload_bytes == 0);
         REQUIRE(memory.state_payload_bytes == 0);
@@ -271,28 +265,27 @@ TEST_CASE(
     "unfolding partial uniform channels makes canonical air padding and independent snapshots",
     "[asset][pages][state]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
     for (const vec3i size : {vec3i{1, 1, 1}, vec3i{9, 5, 3}, vec3i{7, 9, 15}}) {
-        vw::content::model model{ids, pool, size.x, size.y, size.z};
+        vw::content::voxel_content model{pool, size.x, size.y, size.z};
         partial_uniform(model);
         const vec3i edge{size.x - 1, size.y - 1, size.z - 1};
         model.set_voxel(edge, voxel{color_id{9}, material_ids::wood});
         model.set_state(edge, voxel_state{17});
-        check_dense_padding(model.content());
-        auto snapshot = model.snapshot();
-        REQUIRE(snapshot->get_voxel(edge) == voxel{color_id{9}, material_ids::wood});
-        REQUIRE(snapshot->get_state(edge) == voxel_state{17});
-        check_dense_padding(snapshot->content());
+        check_dense_padding(model);
+        auto snapshot = model.fork_shared();
+        REQUIRE(snapshot.get_voxel(edge) == voxel{color_id{9}, material_ids::wood});
+        REQUIRE(snapshot.get_state(edge) == voxel_state{17});
+        check_dense_padding(snapshot);
         model.set_voxel(edge, voxel{color_id{7}, material_ids::leaves});
         model.set_state(edge, voxel_state{213});
         model.compact_pages();
-        check_uniform_channels(model.content());
-        REQUIRE(snapshot->get_voxel(edge) == voxel{color_id{9}, material_ids::wood});
-        REQUIRE(snapshot->get_state(edge) == voxel_state{17});
+        check_uniform_channels(model);
+        REQUIRE(snapshot.get_voxel(edge) == voxel{color_id{9}, material_ids::wood});
+        REQUIRE(snapshot.get_state(edge) == voxel_state{17});
         const uint32 words = static_cast<uint32>((size.x + 31) / 32);
         std::vector<uint32> actual(static_cast<std::size_t>(words) * size.y * size.z);
-        snapshot->build_bit_rows(actual);
+        snapshot.build_bit_rows(actual);
         each_position(size, [&](vec3i p) {
             REQUIRE(
                 ((actual[(static_cast<std::size_t>(p.z) * size.y + p.y) * words + p.x / 32] >>
@@ -361,41 +354,32 @@ TEST_CASE(
     "whole page writes preserve other pages and clear only the written page states",
     "[asset][pages]"
 ) {
-    vw::content::model_identity_pool ids;
-    vw::content::page_pool pool;
-    vw::content::model model{ids, pool, 9, 5, 3};
-    model.set_voxel(0, 0, 0, voxel{color_id{7}, material_ids::wood});
-    model.set_state(0, 0, 0, voxel_state{9});
-    {
-        vw::content::model_writer writer{model};
-        writer.fill_page(1, 0, 0, voxel{color_id{8}, material_ids::leaves});
-    }
-    REQUIRE(model.get_state(0, 0, 0) == voxel_state{9});
-    REQUIRE(model.get_voxel(0, 0, 0) == voxel{color_id{7}, material_ids::wood});
+    auto model = vw::content::model_draft::create({9, 5, 3});
+    model->set_voxel({0, 0, 0}, voxel{color_id{7}, material_ids::wood}).value();
+    model->set_state({0, 0, 0}, voxel_state{9}).value();
+    REQUIRE(model->fill_page({1, 0, 0}, voxel{color_id{8}, material_ids::leaves}));
+    REQUIRE(model->read().state_at({0, 0, 0}) == voxel_state{9});
+    REQUIRE(model->read().voxel_at({0, 0, 0}) == voxel{color_id{7}, material_ids::wood});
     for (int32 z = 0; z < 3; ++z) {
         for (int32 y = 0; y < 5; ++y) {
-            REQUIRE(model.get_voxel(8, y, z) == voxel{color_id{8}, material_ids::leaves});
-            REQUIRE(model.get_state(8, y, z) == voxel_state{});
+            REQUIRE(model->read().voxel_at({8, y, z}) == voxel{color_id{8}, material_ids::leaves});
+            REQUIRE(model->read().state_at({8, y, z}) == voxel_state{});
         }
     }
-    model.set_state(8, 0, 0, voxel_state{19});
-    {
-        vw::content::model_writer writer{model};
-        writer.fill_page(1, 0, 0, voxel{color_id{8}, material_ids::leaves});
-    }
-    REQUIRE(model.get_state(8, 0, 0) == voxel_state{});
-    auto snapshot = model.snapshot();
-    snapshot->fill(voxel{});
-    REQUIRE(model.get_color(8, 0, 0) == color_id{8});
-    REQUIRE(snapshot->scan_fill() == vw::content::model_fill::air);
+    model->set_state({8, 0, 0}, voxel_state{19}).value();
+    REQUIRE(model->fill_page({1, 0, 0}, voxel{color_id{8}, material_ids::leaves}));
+    REQUIRE(model->read().state_at({8, 0, 0}) == voxel_state{});
+    auto snapshot = vw::content::edited(model->read(), {});
+    snapshot->fill(voxel{}).value();
+    REQUIRE(model->read().voxel_at({8, 0, 0}).color == color_id{8});
+    REQUIRE(vw::content::scan_fill(snapshot->read()) == vw::content::model_fill::air);
 }
 TEST_CASE(
     "occupancy material rows boundaries and GPU bits match independent voxel data",
     "[asset][pages][material]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
-    vw::content::model model{ids, pool, 64, 64, 64};
+    vw::content::voxel_content model{pool, 64, 64, 64};
     const auto expected_color = [](vec3i p) {
         return scatter(p.x, p.y, p.z) ?
             color_id{static_cast<uint8>(1 + (p.x + p.y * 3 + p.z * 7) % 254)} :
@@ -407,11 +391,10 @@ TEST_CASE(
             material_id{static_cast<uint8>((p.x / 8 + p.y / 8 + p.z / 8) % 3)};
     };
     {
-        vw::content::model_writer writer{model};
         each_position(model.size(), [&](vec3i p) {
-            writer.set(p, voxel{expected_color(p), expected_material(p)});
+            model.set_voxel(p, voxel{expected_color(p), expected_material(p)});
         });
-        writer.compact_pages();
+        model.compact_pages();
     }
     auto occupancy = std::make_unique<vw::content::voxel_occupancy>();
     auto rows      = std::make_unique<vw::content::voxel_occupancy>();
@@ -468,12 +451,11 @@ TEST_CASE(
     "emitter collection never includes canonical padding outside logical extents",
     "[asset][pages][emission]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
     material_levels levels{};
     levels[material_ids::lamp.value] = 14;
     for (const vec3i size : {vec3i{1, 1, 1}, vec3i{9, 5, 3}, vec3i{8, 8, 8}}) {
-        vw::content::model model{ids, pool, size.x, size.y, size.z};
+        vw::content::voxel_content model{pool, size.x, size.y, size.z};
         model.fill(voxel{color_id{7}, material_ids::lamp});
         model.compact_pages();
         std::vector<vw::content::emitting_voxel> emitters;
@@ -494,10 +476,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "content rejects invalid cold dimensions and legacy oversized volumes keep one storage",
-    "[asset][pages]"
+    "model dimensions reject oversized drafts and preserve partial word padding", "[asset][pages]"
 ) {
-    vw::content::model_identity_pool ids;
     vw::content::page_pool pool;
     REQUIRE_THROWS_AS((vw::content::voxel_content{pool, 0, 1, 1}), std::invalid_argument);
     REQUIRE_THROWS_AS((vw::content::voxel_content{pool, 1, -1, 1}), std::invalid_argument);
@@ -507,24 +487,28 @@ TEST_CASE(
         std::invalid_argument
     );
     REQUIRE(pool.dense_count() == 0);
-    vw::content::model legacy{ids, pool, 129, 3, 2, 7};
-    legacy.set_pivot({0.25F, -2.0F, 3.0F});
-    legacy.set_voxel(128, 2, 1, voxel{color_id{9}, material_ids::wood});
-    legacy.set_state(128, 2, 1, voxel_state{27});
-    REQUIRE(legacy.content().page_count() == 17);
-    REQUIRE(legacy.content().size() == legacy.size());
-    std::vector<uint32> bits(5 * 3 * 2);
-    legacy.build_bit_rows(bits);
-    for (std::size_t at = 0; at < bits.size(); ++at) {
-        REQUIRE(bits[at] == (at == bits.size() - 1 ? 1U : 0U));
-    }
-    const auto snapshot = legacy.snapshot();
-    REQUIRE(snapshot->world_units_per_voxel() == 7);
-    REQUIRE(snapshot->pivot() == legacy.pivot());
-    REQUIRE(snapshot->get_voxel(128, 2, 1) == voxel{color_id{9}, material_ids::wood});
-    REQUIRE(snapshot->get_state(128, 2, 1) == voxel_state{27});
-    check_dense_padding(legacy.content());
-    check_dense_padding(snapshot->content());
+    REQUIRE(
+        vw::content::model_draft::create({129, 3, 2}, 7).error() ==
+        vw::content::model_error::invalid_extents
+    );
+    auto draft = vw::content::model_draft::create({63, 3, 2}, 7);
+    REQUIRE(draft);
+    REQUIRE(draft->set_pivot({0.25F, -2.F, 3.F}));
+    REQUIRE(draft->set_voxel({62, 2, 1}, {color_id{9}, material_ids::wood}));
+    REQUIRE(draft->set_state({62, 2, 1}, voxel_state{27}));
+    vw::content::model_store store;
+    auto owner    = store.create_dynamic(std::move(*draft));
+    auto snapshot = owner->handle().snapshot();
+    REQUIRE(snapshot);
+    const auto view = snapshot->read();
+    REQUIRE(view.world_units_per_voxel() == 7);
+    REQUIRE(view.pivot() == vec3f{0.25F, -2.F, 3.F});
+    REQUIRE(view.voxel_at({62, 2, 1}) == voxel{color_id{9}, material_ids::wood});
+    REQUIRE(view.state_at({62, 2, 1}) == voxel_state{27});
+    std::vector<uint32> bits(2 * 3 * 2);
+    build_bit_rows(view, bits);
+    for (std::size_t at = 0; at < bits.size(); ++at)
+        REQUIRE(bits[at] == (at + 1 == bits.size() ? 1U << 30 : 0U));
 }
 
 TEST_CASE(
@@ -808,4 +792,34 @@ TEST_CASE(
     REQUIRE(first.copy_counts().color == 1);
     REQUIRE(first.copy_counts().material_id == 1);
     REQUIRE(first.copy_counts().state == 1);
+}
+TEST_CASE(
+    "partial draft pages compact their logical channels and pad dense rows with air",
+    "[model][draft][pages]"
+) {
+    const auto solid = voxel{color_id{8}, material_id{5}};
+    auto draft       = vw::content::model_draft::create({9, 2, 2}).value();
+    REQUIRE(draft.fill(solid));
+    for (int32 z = 0; z < 2; ++z)
+        for (int32 y = 0; y < 2; ++y)
+            REQUIRE(draft.set_state({8, y, z}, voxel_state{13}));
+    draft.compact_pages();
+    const auto uniform = draft.read().page_at({1, 0, 0});
+    REQUIRE(uniform.states.is_uniform());
+    REQUIRE(uniform.states.uniform == voxel_state{13});
+    REQUIRE(draft.set_voxel({8, 1, 1}, {}));
+    const auto mixed = draft.read().page_at({1, 0, 0});
+    REQUIRE(mixed.extent == vec3i{1, 2, 2});
+    REQUIRE_FALSE(mixed.colors.is_uniform());
+    REQUIRE_FALSE(mixed.materials.is_uniform());
+    REQUIRE_FALSE(mixed.states.is_uniform());
+    for (const auto offset : {1U, 16U, 128U, 511U}) {
+        REQUIRE(mixed.colors.dense[offset] == color_id{});
+        REQUIRE(mixed.materials.dense[offset] == material_id{});
+        REQUIRE(mixed.states.dense[offset] == voxel_state{});
+    }
+    auto copy = vw::content::copy_draft(draft.read()).value();
+    REQUIRE(draft.set_voxel({8, 1, 1}, solid));
+    REQUIRE(copy.read().voxel_at({8, 1, 1}).is_empty());
+    REQUIRE(copy.read().state_at({8, 0, 0}) == voxel_state{13});
 }

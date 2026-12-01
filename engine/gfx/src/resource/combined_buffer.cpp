@@ -198,18 +198,18 @@ combined_buffer::combined_buffer(
 
 auto combined_buffer::allocate(
     instance_key instance,
-    vw::content::model_identity model_id,
+    mesh_version version,
     const mesh& mesh_data,
     const mat4f& transform_matrix,
     const vw::spatial::aabb& bounds,
     const instance_corners& corners
 ) -> void {
-    const auto key = mesh_key_of(model_id, mesh_data.lod_step);
+    const auto key = mesh_key_of(version.id, mesh_data.lod_step);
 
     if (!mesh_allocations_.contains(key)) {
-        allocate_mesh(model_id, mesh_data);
+        allocate_mesh(version, mesh_data);
     } else {
-        write_mesh(model_id, mesh_data);
+        write_mesh(version, mesh_data);
     }
 
     auto& mesh_alloc = mesh_allocations_[key];
@@ -345,7 +345,7 @@ auto combined_buffer::write_draw_command_(
 }
 
 auto combined_buffer::allocate_mesh(
-    vw::content::model_identity model_id, const mesh& mesh_data
+    mesh_version version, const mesh& mesh_data
 ) -> void {
     const auto quad_count = static_cast<uint32>(mesh_data.quads.size());
     uint32 quad_offset    = quad_used_;
@@ -374,21 +374,23 @@ auto combined_buffer::allocate_mesh(
     mesh_allocation new_mesh_alloc{};
     new_mesh_alloc.quad_offset                                   = quad_offset;
     new_mesh_alloc.quad_count                                    = quad_count;
-    new_mesh_alloc.generation                                    = model_id.generation;
+    new_mesh_alloc.revision                                      = version.revision;
+    new_mesh_alloc.boundary_revision                             = mesh_data.boundary_revision;
     new_mesh_alloc.ref_count                                     = 0;
     new_mesh_alloc.face_counts                                   = mesh_data.face_counts;
     new_mesh_alloc.sways                                         = mesh_data.sways;
     std::tie(new_mesh_alloc.reach_min, new_mesh_alloc.reach_max) = reach_of(mesh_data);
 
-    mesh_allocations_[mesh_key_of(model_id, mesh_data.lod_step)] = new_mesh_alloc;
+    mesh_allocations_[mesh_key_of(version.id, mesh_data.lod_step)] = new_mesh_alloc;
 }
 
 auto combined_buffer::write_mesh(
-    vw::content::model_identity model_id, const mesh& mesh_data
+    mesh_version version, const mesh& mesh_data
 ) -> void {
-    const auto key   = mesh_key_of(model_id, mesh_data.lod_step);
+    const auto key   = mesh_key_of(version.id, mesh_data.lod_step);
     auto& mesh_alloc = mesh_allocations_[key];
-    if (mesh_alloc.generation == model_id.generation) {
+    if (mesh_alloc.revision == version.revision &&
+        mesh_alloc.boundary_revision == mesh_data.boundary_revision) {
         return;
     }
 
@@ -403,7 +405,8 @@ auto combined_buffer::write_mesh(
     );
 
     mesh_alloc.quad_count                                = quad_count;
-    mesh_alloc.generation                                = model_id.generation;
+    mesh_alloc.revision                                  = version.revision;
+    mesh_alloc.boundary_revision                         = mesh_data.boundary_revision;
     mesh_alloc.face_counts                               = mesh_data.face_counts;
     mesh_alloc.sways                                     = mesh_data.sways;
     std::tie(mesh_alloc.reach_min, mesh_alloc.reach_max) = reach_of(mesh_data);

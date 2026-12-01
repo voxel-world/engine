@@ -80,10 +80,10 @@ auto hurtbox_boxes(
     }
 
     const auto* shape = w.try_get<ecs::model_component>(part);
-    if (shape == nullptr || !shape->resource) {
+    if (shape == nullptr || !shape->has_model()) {
         return;
     }
-    const vec3i size = shape->resource.read().size();
+    const vec3i size = shape->size();
     const vec3f full{
         static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)
     };

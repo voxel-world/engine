@@ -90,9 +90,7 @@ auto variant_system::apply(
         return std::unexpected(variant_error::unsupported_kind);
     }
 
-    auto loaded = models == model_instance_mode::static_instance ?
-        library.load_static_resource(ref) :
-        library.load_resource(ref);
+    auto loaded = library.load(ref);
     if (!loaded.has_value()) {
         return std::unexpected(variant_error::load_failed);
     }
@@ -102,7 +100,7 @@ auto variant_system::apply(
          library.mode() == ::vw::content::model_library_mode::editor_document);
     const auto bound = editable ?
         world_->system<model_system>().assign_copy(ent, *loaded, ref) :
-        world_->system<model_system>().bind(ent, *loaded, ref);
+        world_->system<model_system>().assign_static(ent, *loaded, ref);
     if (!bound) {
         return std::unexpected(variant_error::binding_failed);
     }

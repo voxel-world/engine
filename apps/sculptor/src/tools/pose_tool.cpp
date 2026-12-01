@@ -102,9 +102,9 @@ auto pose_tool::draw_entity_box_(
         math::translation_matrix(vec3f{-padding, -padding, -padding});
 
     const auto box_size = vec3f{
-        static_cast<float32>(mc.read().width()) + (padding * 2.f),
-        static_cast<float32>(mc.read().height()) + (padding * 2.f),
-        static_cast<float32>(mc.read().depth()) + (padding * 2.f),
+        static_cast<float32>(mc.size().x) + (padding * 2.f),
+        static_cast<float32>(mc.size().y) + (padding * 2.f),
+        static_cast<float32>(mc.size().z) + (padding * 2.f),
     };
 
     engine_->get_renderer().draw_box(box_matrix, box_size, col);

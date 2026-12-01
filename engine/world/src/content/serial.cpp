@@ -692,7 +692,7 @@ auto asset_storage::load_prefab(
     for (const auto& ent : result->entities) {
         const auto source = ent.value_of("model");
         if (!source.empty()) {
-            static_cast<void>(library_->load_resource(asset_ref{source}));
+            static_cast<void>(library_->load(asset_ref{source}));
         }
     }
 
@@ -780,33 +780,16 @@ auto asset_storage::get_entity(
     return pit->second.entities.front();
 }
 
-auto asset_storage::get_model_resource(
+auto asset_storage::get_model(
     std::string_view prefab, std::string_view entity_name
-) const -> model_resource {
+) const -> model {
     const auto pit = prefabs_.find(prefab);
     if (pit == prefabs_.end())
         return {};
     for (const auto& ent : pit->second.entities)
         if (ent.name == entity_name)
-            return library_->find_resource(asset_ref{ent.value_of("model")});
+            return library_->find(asset_ref{ent.value_of("model")});
     return {};
-}
-
-auto asset_storage::get_model(
-    std::string_view prefab, std::string_view entity_name
-) const -> std::shared_ptr<model> {
-    const auto pit = prefabs_.find(prefab);
-    if (pit == prefabs_.end()) {
-        return nullptr;
-    }
-
-    for (const auto& ent : pit->second.entities) {
-        if (ent.name == entity_name) {
-            auto loaded = library_->load(asset_ref{ent.value_of("model")});
-            return loaded ? *loaded : nullptr;
-        }
-    }
-    return nullptr;
 }
 
 auto asset_storage::get_clip(

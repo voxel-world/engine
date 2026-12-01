@@ -527,7 +527,7 @@ auto gizmo::on_mouse_release() -> void {
     if (target_ == gizmo_target::pivot) {
         const auto final_pivot = world.system<ecs::model_system>().read(ent).pivot();
         static_cast<void>(world.system<ecs::model_system>().edit(ent, [&](auto& edit) {
-            edit.set_pivot(start_pivot_);
+            return edit.set_pivot(start_pivot_);
         }));
 
         op_manager_->execute(
@@ -611,7 +611,7 @@ auto gizmo::apply_pivot_(
     }
 
     static_cast<void>(engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& edit) {
-        edit.set_pivot(start_pivot_ + *delta);
+        return edit.set_pivot(start_pivot_ + *delta);
     }));
 }
 

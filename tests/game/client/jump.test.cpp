@@ -27,7 +27,7 @@ struct grounded_world {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
+        world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     ecs::entity player;
@@ -111,8 +111,7 @@ struct grounded_world {
 
 private:
     auto start_streaming_() -> void {
-        auto& models = world.resource<vw::content::model_registry>();
-        auto& grid   = world.system<ecs::world_grid_system>();
+        auto& grid = world.system<ecs::world_grid_system>();
 
         ecs::perlin_terrain_generator::params terrain{};
         terrain.world_bottom_y = -192;
@@ -125,10 +124,7 @@ private:
         grid.set_grid(std::make_unique<ecs::world_grid>(world, units));
         grid.set_loader(
             std::make_unique<ecs::chunk_loader>(
-                std::make_unique<ecs::perlin_terrain_generator>(
-                    models.get_identity_pool(), models.get_page_pool(), terrain
-                ),
-                jobs
+                std::make_unique<ecs::perlin_terrain_generator>(terrain), jobs
             )
         );
 

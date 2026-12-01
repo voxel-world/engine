@@ -41,7 +41,7 @@ struct fencer {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
+        world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     ecs::entity player;
@@ -161,8 +161,7 @@ private:
     }
 
     auto start_streaming_() -> void {
-        auto& models = world.resource<vw::content::model_registry>();
-        auto& grid   = world.system<ecs::world_grid_system>();
+        auto& grid = world.system<ecs::world_grid_system>();
 
         ecs::perlin_terrain_generator::params terrain{};
         terrain.world_bottom_y = -192;
@@ -175,10 +174,7 @@ private:
         grid.set_grid(std::make_unique<ecs::world_grid>(world, units_per_voxel));
         grid.set_loader(
             std::make_unique<ecs::chunk_loader>(
-                std::make_unique<ecs::perlin_terrain_generator>(
-                    models.get_identity_pool(), models.get_page_pool(), terrain
-                ),
-                jobs
+                std::make_unique<ecs::perlin_terrain_generator>(terrain), jobs
             )
         );
 
@@ -696,7 +692,7 @@ TEST_CASE(
     constexpr std::size_t head_part = 1;
     const auto head =
         f.world.get<ecs::hierarchy_component>(f.state().rig().get_pose()).children[head_part];
-    const auto worn  = [&] { return f.world.get<ecs::model_component>(head).resource; };
+    const auto worn  = [&] { return f.world.get<ecs::model_component>(head).handle; };
     const auto human = worn();
 
     REQUIRE_FALSE(f.world.system<game::humanoid_system>().wear(f.player, "p_nobody"));
@@ -705,7 +701,7 @@ TEST_CASE(
     REQUIRE(f.world.system<game::humanoid_system>().wear(f.player, "p_undead"));
     const auto skull = worn();
     REQUIRE(skull != human);
-    REQUIRE(skull == f.assets.get_model_resource("p_undead", "head"));
+    REQUIRE(skull.id() == f.assets.get_model("p_undead", "head").id());
 
     f.click();
     f.tick();
@@ -1311,12 +1307,12 @@ TEST_CASE(
         for (const std::string_view part :
              {"body", "head", "hand_right", "hand_left", "foot_right", "foot_left"}) {
             const auto model = f.assets.get_model(prefab, part);
-            REQUIRE(model != nullptr);
-            const auto solid = vw::content::occupied_bounds(*model);
+            REQUIRE(model.valid());
+            const auto solid = vw::content::occupied_bounds(*model.read());
             INFO(prefab << " " << part);
             REQUIRE(solid.has_value());
             REQUIRE(solid->min == vec3i{0, 0, 0});
-            REQUIRE(solid->size() == model->size());
+            REQUIRE(solid->size() == model.read()->size());
         }
     }
 }
@@ -1884,18 +1880,18 @@ auto clips_of(
     std::string line;
     std::string state;
     while (std::getline(file, line)) {
-        if (!line.empty() && line.back() == '') {
+        if (!line.empty() && line.back() == '\r') {
             line.pop_back();
+        }
+        if (line.starts_with("state ")) {
+            state = line.substr(6);
+        } else if (line.starts_with("	clip ") && !state.empty()) {
+            clips[state].path = line.substr(6);
+        } else if (line.starts_with("\trate ") && !state.empty()) {
+            clips[state].rated = true;
+        }
     }
-    if (line.starts_with("state ")) {
-        state = line.substr(6);
-    } else if (line.starts_with("	clip ") && !state.empty()) {
-        clips[state].path = line.substr(6);
-    } else if (line.starts_with("\trate ") && !state.empty()) {
-        clips[state].rated = true;
-    }
-}
-return clips;
+    return clips;
 }
 
 }  // namespace

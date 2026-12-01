@@ -259,10 +259,7 @@ auto perlin_terrain_generator::footing_of_(
 
 // см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::plant_chunk_(
-    ::vw::content::model_edit_access& writer,
-    ::vw::content::content_read_view voxels,
-    vec3i base,
-    std::span<const placed_plant> plants
+    ::vw::content::model_draft& voxels, vec3i base, std::span<const placed_plant> plants
 ) -> void {
     constexpr int32 s = chunk_side;
 
@@ -281,11 +278,11 @@ auto perlin_terrain_generator::plant_chunk_(
                 if (at.x < 0 || at.y < 0 || at.z < 0 || at.x >= s || at.y >= s || at.z >= s) {
                     continue;
                 }
-                const voxel here = voxels.get_voxel(at.x, at.y, at.z);
+                const voxel here = voxels.read().voxel_at(at);
                 const bool open  = here.is_empty() || here.material == material_ids::leaves ||
                     (wood_pass && here.material == material_ids::wood);
                 if (open) {
-                    writer.set(at, v.look);
+                    voxels.set_voxel(at, v.look).value();
                 }
             }
         }

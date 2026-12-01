@@ -7,6 +7,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
+import vw.sculptor.clipboard;
 import vw.world.content;
 import vw.world;
 import vw.gfx.window;
@@ -72,9 +73,9 @@ auto selection_panel::render(
     end_panel(*state_, panel_slot::left);
 
     if (fills) {
-        clipboard_service_->fill(vw::content::fill_scope::every_cell);
+        clipboard_service_->fill(vw::sculptor::fill_scope::every_cell);
     } else if (recolors) {
-        clipboard_service_->fill(vw::content::fill_scope::solid_only);
+        clipboard_service_->fill(vw::sculptor::fill_scope::solid_only);
     }
 }
 

@@ -20,29 +20,25 @@ const vec3f pull{0.0f, -300.0f, 0.0f};
 
 struct terrain_world final {
     ecs::world world;
-    vw::content::model_identity_pool identities;
-    vw::content::page_pool pages;
-    ecs::perlin_terrain_generator generator{
-        identities, pages, ecs::perlin_terrain_generator::params{}
-    };
+    ecs::perlin_terrain_generator generator{ecs::perlin_terrain_generator::params{}};
     ecs::world_grid grid{world, ecs::perlin_terrain_generator::params{}.world_units_per_voxel};
 
     terrain_world() {
         for (int32 cx = -columns_across / 2; cx < columns_across / 2; ++cx) {
             for (int32 cz = -columns_across / 2; cz < columns_across / 2; ++cz) {
-                ecs::gen_column column{cx, cz};
                 ecs::terrain_context made{
-                    .cx           = cx,
-                    .cz           = cz,
-                    .create_chunk = [&column](int32 y) -> ecs::chunk_data& {
-                        return column.create_chunk(y, ecs::chunk_data{});
-                    },
+                    .cx = cx,
+                    .cz = cz,
                 };
                 generator.generate(made);
                 std::vector<int32> levels;
-                for (auto& [y, data] : column.get_all_chunk_data()) {
-                    static_cast<void>(grid.place_chunk(data.coord, std::move(data.volume)));
-                    levels.push_back(y);
+                for (auto& draft : made.chunks) {
+                    auto data =
+                        std::move(draft).publish(world.system<ecs::model_system>().store()).value();
+                    static_cast<void>(
+                        grid.place_chunk(data.coord, std::move(data.volume), std::move(data.owner))
+                    );
+                    levels.push_back(data.coord.y);
                 }
                 std::ranges::sort(levels);
                 grid.register_column({cx, cz}, std::move(levels));
@@ -344,9 +340,15 @@ struct wide_world final {
     ecs::world_grid grid{world, 16};
 
     wide_world() {
-        const auto air = world.resource<vw::content::model_registry>().create_unnamed(
-            ecs::chunk::size, ecs::chunk::size, ecs::chunk::size
-        );
+        auto air =
+            world.system<vw::ecs::model_system>()
+                .publish_static(
+                    vw::content::model_draft::create(
+                        {ecs::chunk::size, ecs::chunk::size, ecs::chunk::size}
+                    )
+                        .value()
+                )
+                .value();
         for (int32 cx = -across / 2; cx < across / 2; ++cx) {
             for (int32 cz = -across / 2; cz < across / 2; ++cz) {
                 std::vector<int32> held;

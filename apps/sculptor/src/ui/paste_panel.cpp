@@ -7,6 +7,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
+import vw.sculptor.clipboard;
 import vw.world.content;
 import vw.world;
 import vw.gfx.window;
@@ -91,10 +92,10 @@ auto paste_panel::render(
         turn = vw::content::rotated_orientation(*axis, -1);
     }
 
-    bool replaces = paste.mode == vw::content::paste_mode::replace;
+    bool replaces = paste.mode == vw::sculptor::paste_mode::replace;
     if (ImGui::Checkbox("Air erases the target", &replaces)) {
         paste.mode =
-            replaces ? vw::content::paste_mode::replace : vw::content::paste_mode::keep_air;
+            replaces ? vw::sculptor::paste_mode::replace : vw::sculptor::paste_mode::keep_air;
         paste.preview_stale = true;
     }
 

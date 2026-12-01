@@ -23,7 +23,7 @@ public:
 
     auto request(vec2i coord) -> bool;
 
-    [[nodiscard]] auto try_pop_completed() -> std::unique_ptr<gen_column>;
+    [[nodiscard]] auto try_pop_completed() -> std::unique_ptr<terrain_column_draft>;
     [[nodiscard]] auto is_pending(vec2i coord) const -> bool;
     [[nodiscard]] auto pending_count() const -> uint32;
     [[nodiscard]] auto get_gen_stats() const -> column_gen_stats;
@@ -43,7 +43,7 @@ private:
     task_executor* executor_;
     task_group generation_jobs_;
     int32 voxels_per_cell_ = 1;
-    std::queue<std::unique_ptr<gen_column>> completed_queue_;
+    std::queue<std::unique_ptr<terrain_column_draft>> completed_queue_;
     mutable std::mutex completed_mutex_;
     std::unordered_set<vec2i> pending_columns_;
 

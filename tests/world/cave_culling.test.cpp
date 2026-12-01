@@ -18,21 +18,20 @@ public:
     occupancy_world(
         int32 columns, perlin_terrain_generator& gen
     ) {
+        vw::content::model_store store;
         for (int32 cx = 0; cx < columns; ++cx) {
             for (int32 cz = 0; cz < columns; ++cz) {
-                ecs::gen_column column{cx, cz};
                 terrain_context ctx{
-                    .cx           = cx,
-                    .cz           = cz,
-                    .create_chunk = [&column](int32 y) -> chunk_data& {
-                        return column.create_chunk(y, chunk_data{});
-                    },
+                    .cx = cx,
+                    .cz = cz,
                 };
                 gen.generate(ctx);
 
-                for (auto& [cy, data] : column.get_all_chunk_data()) {
+                for (auto& data : ctx.chunks) {
+                    const int32 cy = data.coord.y;
                     vw::content::voxel_occupancy occupancy;
-                    if (!data.volume->voxels().build_occupancy(occupancy)) {
+                    const auto published = std::move(data).publish(store).value();
+                    if (!content::build_occupancy(published.volume->read_voxels(), occupancy)) {
                         continue;
                     }
                     chunks_.emplace(vec3i{cx, cy, cz}, occupancy);
@@ -259,10 +258,7 @@ auto measure_culling(
 TEST_CASE(
     "cave culling resolution sweep", "[world][culling][.sweep]"
 ) {
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-
-    perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
+    perlin_terrain_generator gen{perlin_terrain_generator::params{}};
     const occupancy_world world{16, gen};
 
     for (const int32 cell_size : {32, 16}) {
@@ -285,10 +281,7 @@ TEST_CASE(
 TEST_CASE(
     "how much of the cave system the sky can reach", "[world][culling][.sweep]"
 ) {
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-
-    perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
+    perlin_terrain_generator gen{perlin_terrain_generator::params{}};
     const occupancy_world world{4, gen};
 
     const vec3i lo = world.lo();
@@ -395,10 +388,7 @@ TEST_CASE(
 TEST_CASE(
     "engine pockets agree with a voxel flood fill", "[world][culling][.sweep]"
 ) {
-    vw::content::model_identity_pool identity_pool;
-    vw::content::page_pool pages;
-
-    perlin_terrain_generator gen{identity_pool, pages, perlin_terrain_generator::params{}};
+    perlin_terrain_generator gen{perlin_terrain_generator::params{}};
     const occupancy_world world{2, gen};
 
     constexpr int32 cell_size = vw::content::chunk_links::cell_size;

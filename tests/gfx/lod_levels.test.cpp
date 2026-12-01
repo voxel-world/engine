@@ -16,10 +16,10 @@ namespace {
 constexpr float32 base = 100.0F;
 
 auto place(
-    world& w, vw::content::model_registry& models, const char* name, vec3f at
+    world& w, vec3f at
 ) -> entity {
-    auto model = models.create(name, 4, 4, 4);
-    model->fill(color_ids::green[4]);
+    auto model = vw::content::model_draft::create({4, 4, 4}).value();
+    model.fill(color_ids::green[4]).value();
 
     const auto ent =
         w.create()
@@ -27,7 +27,7 @@ auto place(
             .with<model_component>()
             .with<lod_component>()
             .get_entity();
-    w.edit<ecs::model_component>(ent).set_model(std::move(model));
+    w.system<ecs::model_system>().replace_content(ent, std::move(model)).value();
     w.edit<ecs::transform_component>(ent).set_position(at);
     return ent;
 }
@@ -102,15 +102,14 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& lod    = w.system<lod_system>();
+    auto& lod = w.system<lod_system>();
 
     lod.set_default_base_distance(base);
     place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
 
-    const auto low  = place(w, models, "low", vec3f{base * 4.0F, 0.0F, 0.0F});
-    const auto high = place(w, models, "high", vec3f{base * 4.0F, base * 40.0F, 0.0F});
-    const auto near = place(w, models, "near", vec3f{0.0F, base * 40.0F, 0.0F});
+    const auto low  = place(w, vec3f{base * 4.0F, 0.0F, 0.0F});
+    const auto high = place(w, vec3f{base * 4.0F, base * 40.0F, 0.0F});
+    const auto near = place(w, vec3f{0.0F, base * 40.0F, 0.0F});
 
     w.step();
 
@@ -124,12 +123,11 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& lod    = w.system<lod_system>();
+    auto& lod = w.system<lod_system>();
 
     lod.set_default_base_distance(base);
     const auto viewer = place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
-    const auto ent    = place(w, models, "block", vec3f{0.0F, 0.0F, 0.0F});
+    const auto ent    = place(w, vec3f{0.0F, 0.0F, 0.0F});
 
     w.step();
     REQUIRE(w.get<lod_level_component>(ent).level == 0);
@@ -152,14 +150,13 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& lod    = w.system<lod_system>();
+    auto& lod = w.system<lod_system>();
 
     lod.set_default_base_distance(base);
     place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
 
-    const auto plain   = place(w, models, "plain", vec3f{base * 4.0F, 0.0F, 0.0F});
-    const auto patient = place(w, models, "patient", vec3f{base * 4.0F, 0.0F, 0.0F});
+    const auto plain   = place(w, vec3f{base * 4.0F, 0.0F, 0.0F});
+    const auto patient = place(w, vec3f{base * 4.0F, 0.0F, 0.0F});
 
     w.edit<lod_component>(patient).base_distance = base * 4.0F;
 
@@ -174,17 +171,16 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& lod    = w.system<lod_system>();
+    auto& lod = w.system<lod_system>();
 
     lod.set_default_base_distance(base);
     place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
 
-    place(w, models, "near", vec3f{0.0F, 0.0F, 0.0F});
-    place(w, models, "one", vec3f{base * 2.0F, 0.0F, 0.0F});
-    place(w, models, "two_near", vec3f{base * 4.0F, 0.0F, 0.0F});
-    place(w, models, "two_far", vec3f{base * 5.0F, 0.0F, 0.0F});
-    place(w, models, "three", vec3f{base * 8.0F, 0.0F, 0.0F});
+    place(w, vec3f{0.0F, 0.0F, 0.0F});
+    place(w, vec3f{base * 2.0F, 0.0F, 0.0F});
+    place(w, vec3f{base * 4.0F, 0.0F, 0.0F});
+    place(w, vec3f{base * 5.0F, 0.0F, 0.0F});
+    place(w, vec3f{base * 8.0F, 0.0F, 0.0F});
 
     w.step();
 
@@ -210,8 +206,7 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& lod    = w.system<lod_system>();
+    auto& lod = w.system<lod_system>();
 
     lod.set_default_base_distance(base);
     lod.set_level_distance(2, base * 1.5F);
@@ -219,7 +214,7 @@ TEST_CASE(
 
     place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
 
-    const auto ent = place(w, models, "block", vec3f{base * 2.0F, 0.0F, 0.0F});
+    const auto ent = place(w, vec3f{base * 2.0F, 0.0F, 0.0F});
 
     w.step();
 
@@ -233,16 +228,15 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& lod    = w.system<lod_system>();
+    auto& lod = w.system<lod_system>();
 
     lod.set_default_base_distance(base);
     lod.set_level_distance(2, 0.0F);
 
     place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
 
-    const auto near = place(w, models, "near", vec3f{base * 2.0F, 0.0F, 0.0F});
-    const auto far  = place(w, models, "far", vec3f{base * 1000.0F, 0.0F, 0.0F});
+    const auto near = place(w, vec3f{base * 2.0F, 0.0F, 0.0F});
+    const auto far  = place(w, vec3f{base * 1000.0F, 0.0F, 0.0F});
 
     w.step();
 
@@ -274,20 +268,19 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& lod    = w.system<lod_system>();
+    auto& lod = w.system<lod_system>();
 
     lod.set_default_base_distance(base);
     place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
 
-    auto model = models.create("prop", 4, 4, 4);
-    model->fill(color_ids::green[4]);
+    auto model = vw::content::model_draft::create({4, 4, 4}).value();
+    model.fill(color_ids::green[4]).value();
 
     const auto prop = w.create().with<transform_component>().with<model_component>().get_entity();
-    w.edit<ecs::model_component>(prop).set_model(std::move(model));
+    w.system<ecs::model_system>().replace_content(prop, std::move(model)).value();
     w.edit<ecs::transform_component>(prop).set_position(vec3f{base * 8.0F, 0.0F, 0.0F});
 
-    const auto chunk = place(w, models, "chunk", vec3f{base * 8.0F, 0.0F, 0.0F});
+    const auto chunk = place(w, vec3f{base * 8.0F, 0.0F, 0.0F});
 
     w.step();
 
@@ -301,11 +294,10 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
     w.system<lod_system>().set_default_base_distance(base);
     place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
-    const auto near  = place(w, models, "near", vec3f{base * 0.5F, 0.0F, 0.0F});
-    const auto other = place(w, models, "other", vec3f{base * 4.0F, 0.0F, 0.0F});
+    const auto near  = place(w, vec3f{base * 0.5F, 0.0F, 0.0F});
+    const auto other = place(w, vec3f{base * 4.0F, 0.0F, 0.0F});
 
     w.step();
     REQUIRE(w.get<lod_level_component>(near).level == 0);
@@ -322,10 +314,9 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
     w.system<lod_system>().set_default_base_distance(base);
     const auto viewer = place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
-    const auto model  = place(w, models, "model", vec3f{base * 2.5F, 0.0F, 0.0F});
+    const auto model  = place(w, vec3f{base * 2.5F, 0.0F, 0.0F});
 
     w.step();
     REQUIRE(w.get<lod_level_component>(model).level == 1);
@@ -352,7 +343,6 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
     w.system<lod_system>().set_default_base_distance(base);
     const auto viewer = place_viewer(w, vec3f{0.0F, 0.0F, 0.0F});
 
@@ -363,7 +353,7 @@ TEST_CASE(
     w.step();
     w.step();
 
-    const auto model = place(w, models, "late", vec3f{base * 5.0F, 0.0F, 0.0F});
+    const auto model = place(w, vec3f{base * 5.0F, 0.0F, 0.0F});
     w.step();
     REQUIRE(w.get<lod_level_component>(model).level == 2);
 }
@@ -398,16 +388,12 @@ public:
     auto install(
         const perlin_terrain_generator::params& params
     ) -> void {
-        auto& models = world_->resource<vw::content::model_registry>();
-        auto& gs     = world_->system<world_grid_system>();
+        auto& gs = world_->system<world_grid_system>();
 
         gs.set_grid(std::make_unique<world_grid>(*world_, 8));
         gs.set_loader(
             std::make_unique<chunk_loader>(
-                std::make_unique<perlin_terrain_generator>(
-                    models.get_identity_pool(), models.get_page_pool(), params
-                ),
-                *executor_
+                std::make_unique<perlin_terrain_generator>(params), *executor_
             )
         );
         first_seen_.clear();
@@ -456,7 +442,7 @@ public:
         world_->system<world_grid_system>().grid()->for_each_chunk(
             [&](vec3i coord, const chunk& c) {
                 const auto it = first_seen_.find(coord);
-                if (it != first_seen_.end() && !(it->second == c.get_model().identity())) {
+                if (it != first_seen_.end() && !(it->second == c.get_model().id())) {
                     ++count;
                 }
             }
@@ -478,7 +464,7 @@ private:
 
         world_->system<world_grid_system>().grid()->for_each_chunk(
             [&](vec3i coord, const chunk& c) {
-                if (first_seen_.try_emplace(coord, c.get_model().identity()).second) {
+                if (first_seen_.try_emplace(coord, c.get_model().id()).second) {
                     ++placed_this_frame_;
                 }
             }
@@ -488,7 +474,7 @@ private:
     world* world_;
     task_executor* executor_;
     entity viewer_;
-    std::unordered_map<vec3i, vw::content::model_identity> first_seen_;
+    std::unordered_map<vec3i, vw::content::model_id> first_seen_;
     int32 placed_this_frame_ = 0;
 };
 
@@ -598,9 +584,8 @@ TEST_CASE(
 ) {
     world w;
     install_presentation(w);
-    auto& models = w.resource<vw::content::model_registry>();
     w.system<lod_system>().set_forced_level(2);
-    const entity model = place(w, models, "dormant", {400.0F, 0.0F, 0.0F});
+    const entity model = place(w, {400.0F, 0.0F, 0.0F});
     w.step();
     REQUIRE(w.get<lod_level_component>(model).level == 2);
 

@@ -1,8 +1,10 @@
+module;
 #include <catch2/catch_test_macros.hpp>
 
+module vw.core;
 import std;
 
-import vw.core;
+import :model.pages;
 
 using namespace vw;
 

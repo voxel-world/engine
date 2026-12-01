@@ -8,13 +8,17 @@ import :color.color;
 import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
-import :model.identity;
+import :model.pages;
 import :model.occupancy;
 import :model.materials;
 
-export namespace vw::content {
+namespace vw::content::detail {
+struct model_view_access;
+}
 
-struct voxel_content_memory {
+namespace vw::content {
+
+export struct voxel_content_memory {
     uint64 color_payload_bytes             = 0;
     uint64 color_directory_bytes           = 0;
     uint64 color_directory_capacity_bytes  = 0;
@@ -311,8 +315,9 @@ public:
     }
 
 private:
-    friend class model;
-    friend class model_edit_session;
+    friend struct detail::model_view_access;
+    friend class model_draft;
+    friend class model_edit;
 
     auto set_voxel_raw_(int32 x, int32 y, int32 z, voxel value) -> void;
     auto fill_page_raw_(int32 px, int32 py, int32 pz, voxel value) -> void;
@@ -351,4 +356,252 @@ private:
     mutable bool fill_known_ = false;
 };
 
+export struct model_page_view {
+    vec3i extent;
+    voxel_channel_view<color_id> colors;
+    voxel_channel_view<material_id> materials;
+    voxel_channel_view<voxel_state> states;
+};
+
 }  // namespace vw::content
+
+namespace vw::content::detail {
+
+[[nodiscard]] constexpr auto page_extent(
+    vec3i size, vec3i page
+) -> vec3i {
+    return {
+        std::min(voxel_page_size, size.x - page.x * voxel_page_size),
+        std::min(voxel_page_size, size.y - page.y * voxel_page_size),
+        std::min(voxel_page_size, size.z - page.z * voxel_page_size)
+    };
+}
+
+template <typename T>
+struct draft_channel {
+    T uniform{};
+    std::unique_ptr<std::array<T, voxel_page_volume>> dense;
+
+    [[nodiscard]] auto read() const -> voxel_channel_view<T> {
+        return {uniform, dense ? std::span<const T>{*dense} : std::span<const T>{}};
+    }
+
+    [[nodiscard]] auto at(
+        std::size_t cell
+    ) const -> T {
+        return dense ? (*dense)[cell] : uniform;
+    }
+
+    auto set(
+        std::size_t cell, T value, vec3i size, vec3i page
+    ) -> void {
+        if (!dense) {
+            if (value == uniform)
+                return;
+            dense = std::make_unique<std::array<T, voxel_page_volume>>();
+            if (uniform != T{}) {
+                const auto extent = page_extent(size, page);
+                if (extent == vec3i{voxel_page_size}) {
+                    dense->fill(uniform);
+                } else {
+                    for (int32 z = 0; z < extent.z; ++z)
+                        for (int32 y = 0; y < extent.y; ++y)
+                            std::fill_n(
+                                dense->begin() + voxel_page_local_index(0, y, z), extent.x, uniform
+                            );
+                }
+            }
+        }
+        (*dense)[cell] = value;
+    }
+
+    auto compact(
+        vec3i extent
+    ) -> bool {
+        if (!dense)
+            return false;
+        const auto first   = dense->front();
+        const auto matches = [first](T value) { return value == first; };
+        if (extent == vec3i{voxel_page_size}) {
+            if (!std::ranges::all_of(*dense, matches))
+                return false;
+        } else {
+            for (int32 z = 0; z < extent.z; ++z) {
+                for (int32 y = 0; y < extent.y; ++y) {
+                    const auto row = dense->begin() + voxel_page_local_index(0, y, z);
+                    if (!std::all_of(row, row + extent.x, matches))
+                        return false;
+                }
+            }
+        }
+        *this = {first, {}};
+        return true;
+    }
+};
+
+struct draft_page {
+    draft_channel<color_id> colors;
+    draft_channel<material_id> materials;
+    draft_channel<voxel_state> states;
+};
+
+struct draft_volume {
+    vec3i size;
+    int32 units;
+    vec3f pivot{};
+    vec3i page_counts;
+    std::vector<draft_page> pages;
+
+    [[nodiscard]] auto page_index(
+        vec3i page
+    ) const -> std::size_t {
+        return static_cast<std::size_t>(page.x + page_counts.x * (page.y + page_counts.y * page.z));
+    }
+};
+
+[[nodiscard]] constexpr auto voxel_page_of(
+    vec3i p
+) -> vec3i {
+    return {p.x / voxel_page_size, p.y / voxel_page_size, p.z / voxel_page_size};
+}
+
+[[nodiscard]] constexpr auto voxel_cell_of(
+    vec3i p
+) -> std::size_t {
+    return static_cast<std::size_t>(
+        voxel_page_local_index(p.x % voxel_page_size, p.y % voxel_page_size, p.z % voxel_page_size)
+    );
+}
+
+}  // namespace vw::content::detail
+
+export namespace vw::content {
+
+class model_view {
+public:
+    model_view() = default;
+    [[nodiscard]] auto valid() const -> bool {
+        return content_ != nullptr || draft_ != nullptr;
+    }
+    [[nodiscard]] auto size() const -> vec3i {
+        return content_ ? content_->size() : draft_->size;
+    }
+    [[nodiscard]] auto pivot() const -> vec3f {
+        return content_ ? content_->pivot() : draft_->pivot;
+    }
+    [[nodiscard]] auto world_units_per_voxel() const -> int32 {
+        return content_ ? content_->world_units_per_voxel() : draft_->units;
+    }
+    [[nodiscard]] auto revision() const -> uint64 {
+        return revision_;
+    }
+    [[nodiscard]] auto voxel_at(
+        vec3i pos
+    ) const -> voxel {
+        if (content_)
+            return content_->get_voxel(pos);
+        const auto& page = draft_->pages[draft_->page_index(detail::voxel_page_of(pos))];
+        const auto cell  = detail::voxel_cell_of(pos);
+        return {page.colors.at(cell), page.materials.at(cell)};
+    }
+    [[nodiscard]] auto state_at(
+        vec3i pos
+    ) const -> voxel_state {
+        if (content_)
+            return content_->get_state(pos);
+        return draft_->pages[draft_->page_index(detail::voxel_page_of(pos))].states.at(
+            detail::voxel_cell_of(pos)
+        );
+    }
+    [[nodiscard]] auto page_at(
+        vec3i page
+    ) const -> model_page_view {
+        const auto extent = detail::page_extent(size(), page);
+        if (content_)
+            return {
+                extent,
+                content_->read_color_page(page.x, page.y, page.z),
+                content_->read_material_page(page.x, page.y, page.z),
+                content_->read_state_page(page.x, page.y, page.z)
+            };
+        const auto& entry = draft_->pages[draft_->page_index(page)];
+        return {extent, entry.colors.read(), entry.materials.read(), entry.states.read()};
+    }
+
+private:
+    friend class model;
+    friend class model_store;
+    friend class model_owner;
+    friend class model_edit;
+    friend class model_snapshot;
+    friend class model_draft;
+    friend class voxel_content;
+    friend struct detail::model_view_access;
+
+    model_view(
+        const voxel_content& content, uint64 revision
+    )
+        : content_{&content}, revision_{revision} {}
+    explicit model_view(
+        const detail::draft_volume& draft
+    )
+        : draft_{&draft} {}
+
+    const voxel_content* content_      = nullptr;
+    const detail::draft_volume* draft_ = nullptr;
+    uint64 revision_                   = 0;
+};
+
+[[nodiscard]] auto build_occupancy(model_view view, voxel_occupancy& out) -> bool;
+[[nodiscard]] auto build_rows_page_by_page(model_view view, voxel_occupancy& out) -> bool;
+auto build_bit_rows(model_view view, std::span<uint32> out) -> void;
+[[nodiscard]] auto build_x_rows(
+    model_view view, voxel_occupancy& out, int32 px0, int32 px1, int32 pz0, int32 pz1
+) -> bool;
+[[nodiscard]] auto extract_face(model_view view, spatial::cube::face face, face_occupancy& out)
+    -> bool;
+auto collect_emitters(
+    model_view view, const material_levels& emission_of_material, std::vector<emitting_voxel>& out
+) -> void;
+[[nodiscard]] auto build_rows_of(model_view view, voxel_occupancy& out, const material_set& wanted)
+    -> bool;
+[[nodiscard]] auto extract_face(
+    model_view view,
+    spatial::cube::face face,
+    face_occupancy& out,
+    const material_set& wanted,
+    face_occupancy& wanted_out
+) -> bool;
+[[nodiscard]] inline auto build_x_rows(
+    model_view view, voxel_occupancy& out
+) -> bool {
+    return build_x_rows(
+        view,
+        out,
+        0,
+        voxel_occupancy::side / voxel_page_size,
+        0,
+        voxel_occupancy::side / voxel_page_size
+    );
+}
+[[nodiscard]] auto scan_fill(model_view view) -> model_fill;
+}  // namespace vw::content
+
+namespace vw::content::detail {
+struct model_view_access {
+    static auto published(
+        model_view view
+    ) -> const voxel_content* {
+        return view.content_;
+    }
+    static auto has_materials(
+        model_view view
+    ) -> bool {
+        if (view.content_)
+            return !view.content_->materials_.blank();
+        return std::ranges::any_of(view.draft_->pages, [](const auto& page) {
+            return page.materials.dense || page.materials.uniform != material_id{};
+        });
+    }
+};
+}  // namespace vw::content::detail

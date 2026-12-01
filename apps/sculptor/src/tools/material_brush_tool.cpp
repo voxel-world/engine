@@ -83,8 +83,8 @@ auto material_brush_tool::on_mouse_press(
             return;
         }
 
-        const auto model  = world.system<ecs::model_system>().resource(ent);
-        const voxel there = model.read().get_voxel(hovered_voxel_);
+        const auto model  = world.system<ecs::model_system>().read(ent);
+        const voxel there = model.voxel_at(hovered_voxel_);
         if (there.is_empty() || there.material == state_->tool.selected_material) {
             return;
         }

@@ -25,7 +25,7 @@ struct entity_buffer_info {
     std::size_t buffer_index;
     vw::spatial::aabb bounds{};
     instance_corners corners{};
-    uint32 volume_model = ::vw::content::model_identity::invalid_index;
+    std::optional<::vw::content::model_id> volume_model;
 };
 
 struct buffer_pool_timing_stats {
@@ -181,7 +181,7 @@ private:
     std::vector<write_candidate> sort_keys_;
     std::vector<entity> settled_entities_;
 
-    std::vector<std::pair<vw::content::model_identity, int32>> uploaded_models_;
+    std::vector<std::pair<mesh_version, int32>> uploaded_models_;
     std::vector<uint8> upload_awaited_;
 
     bool chunk_cull_enabled_ = false;

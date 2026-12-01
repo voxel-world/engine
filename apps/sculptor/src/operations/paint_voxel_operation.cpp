@@ -23,10 +23,10 @@ auto paint_voxel_operation::execute() -> void {
     if (!previous_version_.valid()) {
         return;
     }
-    const auto before = previous_version_.view();
+    const auto before = previous_version_.read();
     const auto edited = engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& edit) {
-        edit.set_voxel(
-            params_.position, voxel{params_.new_voxel, before.get_material(params_.position)}
+        return edit.set_voxel(
+            params_.position, voxel{params_.new_voxel, before.voxel_at(params_.position).material}
         );
     });
     if (edited) {

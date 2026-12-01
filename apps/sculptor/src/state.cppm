@@ -3,6 +3,7 @@ export module vw.sculptor:state;
 import std;
 
 import vw.core;
+import vw.sculptor.clipboard;
 import vw.world.content;
 import vw.world;
 import vw.gfx.window;
@@ -85,7 +86,7 @@ struct ui_state {
 struct candidate_version {
     ecs::entity node;
     vw::content::asset_ref source;
-    vw::content::model_read_lease version;
+    vw::content::model_snapshot version;
     std::vector<vw::content::asset_ref> aliases;
 };
 
@@ -282,23 +283,24 @@ struct volume_selection {
 };
 
 struct volume_state {
-    vw::content::model_identity source = vw::content::invalid_model_identity;
+    vw::content::model_id source;
+    vw::content::model_revision revision = 0;
     std::optional<vw::content::voxel_bounds> occupied;
     std::optional<volume_selection> selection;
 };
 
 struct clipboard_state {
-    vw::content::voxel_clip clip;
+    vw::sculptor::voxel_clip clip;
 };
 
 struct paste_state {
-    vw::content::voxel_clip clip;
+    vw::sculptor::voxel_clip clip;
     vec3i origin;
-    vw::content::paste_mode mode = vw::content::paste_mode::keep_air;
+    vw::sculptor::paste_mode mode = vw::sculptor::paste_mode::keep_air;
 
     std::string node_name;
-    vw::content::model_read_lease base;
-    vw::content::model_resource base_resource;
+    vw::content::model_snapshot base;
+    vw::content::model base_resource;
     ecs::entity preview;
     bool base_visible  = true;
     bool valid_extents = true;
@@ -311,7 +313,7 @@ struct paste_state {
     [[nodiscard]] auto base_matrix(
         const mat4f& node_world_matrix
     ) const -> mat4f {
-        return node_world_matrix * math::translation_matrix(-base.view().pivot());
+        return node_world_matrix * math::translation_matrix(-base.read().pivot());
     }
 
     [[nodiscard]] auto centre() const -> vec3f {

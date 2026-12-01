@@ -48,11 +48,11 @@ public:
     model_occupancy_buffer(model_occupancy_buffer&&)                         = delete;
     auto operator=(model_occupancy_buffer&&) -> model_occupancy_buffer&      = delete;
 
-    [[nodiscard]] auto acquire(const ::vw::content::model_resource& voxels) -> instance_corners;
-    [[nodiscard]] auto refresh(const ::vw::content::model_resource& voxels) -> instance_corners;
+    [[nodiscard]] auto acquire(::vw::content::model voxels) -> instance_corners;
+    [[nodiscard]] auto refresh(::vw::content::model voxels) -> instance_corners;
 
-    [[nodiscard]] auto keep_copy(const ::vw::content::model_resource& voxels) -> instance_corners;
-    auto release(uint32 model_index) -> void;
+    [[nodiscard]] auto keep_copy(::vw::content::model_view voxels) -> instance_corners;
+    auto release(::vw::content::model_id id) -> void;
 
     auto next_frame() -> void;
 
@@ -86,14 +86,14 @@ private:
     [[nodiscard]] static auto corners_of_(const volume& held) -> instance_corners;
     [[nodiscard]] auto take_range_(uint32 words) -> std::optional<uint32>;
     auto give_back_(const volume& held) -> void;
-    auto write_(const ::vw::content::model_resource& voxels, const volume& held) -> void;
+    auto write_(::vw::content::model_view voxels, const volume& held) -> void;
 
     std::unique_ptr<buffer> words_;
     uint32* mapped_    = nullptr;
     uint32 high_water_ = 0;
     uint64 frame_      = 0;
 
-    std::unordered_map<uint32, volume> volumes_;
+    std::unordered_map<::vw::content::model_id, volume> volumes_;
     std::vector<freed_range> freed_;
     model_occupancy_stats stats_;
 };

@@ -164,7 +164,7 @@ private:
     auto refresh_boundary_(column_layer& layer, vec3i chunk_coord) -> bool;
     auto run_layer_(column_layer& layer) -> void;
     [[nodiscard]] auto model_at_(column_layer& layer, vec3i chunk_coord) const
-        -> ::vw::content::content_read_view;
+        -> ::vw::content::model_view;
     auto queue_if_ready_(column_layer& layer, vec2i coord) -> void;
     auto demote_column_(column_layer& layer, vec2i coord) -> void;
     auto dispatch_column_requests_(column_layer& layer) -> void;

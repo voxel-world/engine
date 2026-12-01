@@ -41,56 +41,56 @@ TEST_CASE(
     "a model survives a round trip through the library", "[library]"
 ) {
     const temp_root root{"library_round_trip"};
-    vw::content::model_registry registry;
+    vw::content::model_store store;
     const voxel_catalog catalog;
-    vw::content::model_library library{registry, catalog, root.path()};
+    vw::content::model_library library{store, catalog, root.path()};
 
-    auto source = registry.create_unnamed(vec3i{4, 4, 4});
-    source->set_voxel(1, 2, 3, color_ids::green[4]);
-    source->set_pivot(vec3f{1.5F, 2.5F, 3.5F});
+    auto source = vw::content::model_draft::create(vec3i{4, 4, 4});
+    REQUIRE(source->set_voxel({1, 2, 3}, color_ids::green[4]));
+    REQUIRE(source->set_pivot(vec3f{1.5F, 2.5F, 3.5F}));
 
     const vw::content::asset_ref ref{"models/m_human/body.voxm"};
-    REQUIRE(library.save(ref, *source).has_value());
+    REQUIRE(library.save(ref, source->read()).has_value());
 
     REQUIRE(std::filesystem::exists(root.path() / "models/m_human/body.voxm"));
 
-    vw::content::model_registry other_registry;
-    vw::content::model_library other{other_registry, catalog, root.path()};
+    vw::content::model_store other_store;
+    vw::content::model_library other{other_store, catalog, root.path()};
 
     const auto restored = other.load(ref);
     REQUIRE(restored.has_value());
-    REQUIRE((*restored)->size() == vec3i{4, 4, 4});
-    REQUIRE((*restored)->get_color(1, 2, 3) == color_ids::green[4]);
-    REQUIRE((*restored)->pivot() == vec3f{1.5F, 2.5F, 3.5F});
+    REQUIRE(restored->read()->size() == vec3i{4, 4, 4});
+    REQUIRE(restored->read()->voxel_at({1, 2, 3}).color == color_ids::green[4]);
+    REQUIRE(restored->read()->pivot() == vec3f{1.5F, 2.5F, 3.5F});
 }
 
 TEST_CASE(
     "the library hands out one model per ref", "[library]"
 ) {
     const temp_root root{"library_dedup"};
-    vw::content::model_registry registry;
+    vw::content::model_store store;
     const voxel_catalog catalog;
-    vw::content::model_library library{registry, catalog, root.path()};
+    vw::content::model_library library{store, catalog, root.path()};
 
-    auto source = registry.create_unnamed(vec3i{2, 2, 2});
+    auto source = vw::content::model_draft::create(vec3i{2, 2, 2});
     const vw::content::asset_ref ref{"models/head.voxm"};
-    REQUIRE(library.save(ref, *source).has_value());
+    REQUIRE(library.save(ref, source->read()).has_value());
 
     const auto first  = library.load(ref);
     const auto second = library.load(ref);
 
     REQUIRE(first.has_value());
     REQUIRE(second.has_value());
-    REQUIRE(*first == *second);
+    REQUIRE(first->id() == second->id());
 }
 
 TEST_CASE(
     "a missing model is an error, not a crash", "[library]"
 ) {
     const temp_root root{"library_missing"};
-    vw::content::model_registry registry;
+    vw::content::model_store store;
     const voxel_catalog catalog;
-    vw::content::model_library library{registry, catalog, root.path()};
+    vw::content::model_library library{store, catalog, root.path()};
 
     const auto missing = library.load(vw::content::asset_ref{"models/nothing.voxm"});
 
@@ -102,43 +102,43 @@ TEST_CASE(
     "an adopted model answers the next lookup", "[library]"
 ) {
     const temp_root root{"library_adopt"};
-    vw::content::model_registry registry;
+    vw::content::model_store store;
     const voxel_catalog catalog;
-    vw::content::model_library library{registry, catalog, root.path()};
+    vw::content::model_library library{store, catalog, root.path()};
 
-    auto source = registry.create_unnamed(vec3i{2, 2, 2});
+    auto source = vw::content::model_draft::create(vec3i{2, 2, 2});
     const vw::content::asset_ref ref{"models/hand.voxm"};
 
-    REQUIRE(library.find(ref) == nullptr);
-    library.adopt(ref, source);
-    REQUIRE(library.find(ref) == source);
+    REQUIRE(!library.find(ref).valid());
+    const auto adopted = library.adopt(ref, std::move(*source)).value();
+    REQUIRE(library.find(ref).id() == adopted.id());
 
     const auto loaded = library.load(ref);
     REQUIRE(loaded.has_value());
-    REQUIRE(*loaded == source);
+    REQUIRE(loaded->id() == adopted.id());
 }
 
 TEST_CASE(
     "a forgotten model is read from disk again", "[library]"
 ) {
     const temp_root root{"library_forget"};
-    vw::content::model_registry registry;
+    vw::content::model_store store;
     const voxel_catalog catalog;
-    vw::content::model_library library{registry, catalog, root.path()};
+    vw::content::model_library library{store, catalog, root.path()};
 
-    auto saved = registry.create_unnamed(vec3i{2, 2, 2});
+    auto saved = vw::content::model_draft::create(vec3i{2, 2, 2});
     const vw::content::asset_ref ref{"models/foot.voxm"};
-    REQUIRE(library.save(ref, *saved).has_value());
+    REQUIRE(library.save(ref, saved->read()).has_value());
 
-    auto edited = registry.create_unnamed(vec3i{2, 2, 2});
-    edited->set_voxel(0, 0, 0, color_ids::green[4]);
-    library.adopt(ref, edited);
+    auto edited = vw::content::model_draft::create(vec3i{2, 2, 2});
+    REQUIRE(edited->set_voxel({0, 0, 0}, color_ids::green[4]));
+    const auto old = library.adopt(ref, std::move(*edited)).value();
 
     library.forget(ref);
-    REQUIRE(library.find(ref) == nullptr);
+    REQUIRE(!library.find(ref).valid());
 
     const auto loaded = library.load(ref);
     REQUIRE(loaded.has_value());
-    REQUIRE(*loaded != edited);
-    REQUIRE((*loaded)->is_empty(0, 0, 0));
+    REQUIRE(loaded->id() != old.id());
+    REQUIRE(loaded->read()->voxel_at({0, 0, 0}).is_empty());
 }

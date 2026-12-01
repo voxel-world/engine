@@ -92,7 +92,7 @@ auto physics_pile_scene::spawn_piles_() -> bool {
     auto& model_system = stand().world().system<ecs::model_system>();
     for (std::size_t shape = 0; shape < shapes.size(); ++shape) {
         const thing_shape& one = shapes[shape];
-        auto content           = model_system.store().create_builder(one.size).value();
+        auto content           = vw::content::model_draft::create(one.size).value();
         content.fill(one.fill).value();
         content
             .set_pivot(
@@ -162,7 +162,7 @@ auto physics_pile_scene::spawn_thing_(
             .with<ecs::collider_component>()
             .with<ecs::model_component>()
             .get_entity();
-    world.system<ecs::model_system>().bind(ent, models_[index % shapes.size()]).value();
+    world.system<ecs::model_system>().assign_static(ent, models_[index % shapes.size()]).value();
     const vec3f size{
         static_cast<float32>(kind.size.x),
         static_cast<float32>(kind.size.y),

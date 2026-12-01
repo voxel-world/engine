@@ -157,13 +157,13 @@ TEST_CASE(
     "a model shatters into its surface voxels, each in its own colour", "[game][vfx]"
 ) {
     stage set;
-    auto block = set.world.resource<vw::content::model_registry>().create_unnamed(4, 4, 4);
-    block->fill(color_ids::gray[8]);
-    block->set_voxel(0, 0, 0, color_ids::red[5]);
+    auto block = vw::content::model_draft::create({4, 4, 4});
+    REQUIRE(block->fill(color_ids::gray[8]));
+    REQUIRE(block->set_voxel({0, 0, 0}, color_ids::red[5]));
 
     const auto crumble = *set.effects.find("crumble");
     const mat4f placed = math::translation_matrix({50.0F, 10.0F, 0.0F});
-    set.effects.shatter(crumble, block->read_view(), placed, {0.0F, 0.0F, 30.0F});
+    set.effects.shatter(crumble, block->read(), placed, {0.0F, 0.0F, 30.0F});
 
     constexpr uint32 surface = (4 * 4 * 4) - (2 * 2 * 2);
     REQUIRE(set.pool().stats().alive == surface + 5);
@@ -193,7 +193,7 @@ struct duel {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
+        world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     ecs::entity hero;
@@ -459,9 +459,9 @@ TEST_CASE(
         duel fight;
         fight.pool().clear();
         const auto arrow = fight.assets.get_model("p_arrow", "root");
-        REQUIRE(arrow != nullptr);
+        REQUIRE(arrow.valid());
         static_cast<void>(fight.world.system<game::projectile_system>().launch({
-            .model    = vw::content::legacy_model_resource(arrow),
+            .model    = arrow,
             .position = {0.0F, 60.0F, 200.0F},
             .velocity = {0.0F, 0.0F, 300.0F},
             .owner    = fight.hero,
@@ -499,11 +499,11 @@ TEST_CASE(
 ) {
     duel fight;
     const auto model = fight.assets.get_model("p_arrow", "root");
-    REQUIRE(model != nullptr);
+    REQUIRE(model.valid());
     auto& shots = fight.world.system<game::projectile_system>();
     fight.pool().clear();
     const auto arrow   = shots.launch({
-          .model    = vw::content::legacy_model_resource(model),
+          .model    = model,
           .position = {0.0F, 14.0F, 0.0F},
           .velocity = {300.0F, 0.0F, 0.0F},
           .owner    = fight.hero,
@@ -525,10 +525,10 @@ TEST_CASE(
 ) {
     duel fight;
     const auto model = fight.assets.get_model("p_arrow", "root");
-    REQUIRE(model != nullptr);
+    REQUIRE(model.valid());
     auto& shots      = fight.world.system<game::projectile_system>();
     const auto arrow = shots.launch({
-        .model        = vw::content::legacy_model_resource(model),
+        .model        = model,
         .position     = {0.0F, 14.0F, 0.0F},
         .velocity     = {300.0F, 0.0F, 0.0F},
         .owner        = fight.hero,
@@ -565,7 +565,7 @@ TEST_CASE(
     CHECK_FALSE(fight.world.registry().alive(arrow));
 
     const auto late = shots.launch({
-        .model    = vw::content::legacy_model_resource(model),
+        .model    = model,
         .position = {0.0F, 14.0F, 0.0F},
         .velocity = {300.0F, 0.0F, 0.0F},
         .owner    = fight.hero,
@@ -584,10 +584,10 @@ TEST_CASE(
     duel fight;
     fight.pool().clear();
     const auto model = fight.assets.get_model("p_arrow", "root");
-    REQUIRE(model != nullptr);
+    REQUIRE(model.valid());
     auto& effects = fight.world.system<client::vfx_system>();
     effects.shatter(
-        *effects.find("death"), model->read_view(), math::identity_matrix(), {0.0F, 0.0F, 0.0F}
+        *effects.find("death"), *model.read(), math::identity_matrix(), {0.0F, 0.0F, 0.0F}
     );
     CHECK(fight.pool().stats().alive >= 10);
 }

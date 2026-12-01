@@ -1,4 +1,4 @@
-export module vw.core:model.identity;
+export module vw.core:model.pages;
 
 import std;
 
@@ -14,68 +14,19 @@ namespace vw::content::detail {
 
 }  // namespace vw::content::detail
 
-export namespace vw::content {
+namespace vw::content {
 
-struct model_identity {
-    static constexpr uint32 invalid_index = std::numeric_limits<uint32>::max();
+export inline constexpr int32 voxel_page_size = 8;
+export inline constexpr int32 voxel_page_volume =
+    voxel_page_size * voxel_page_size * voxel_page_size;
 
-    uint32 index      = invalid_index;
-    uint32 generation = 0;
-
-    [[nodiscard]] auto operator==(
-        const model_identity& other
-    ) const -> bool {
-        return index == other.index && generation == other.generation;
-    }
-
-    [[nodiscard]] auto operator!=(
-        const model_identity& other
-    ) const -> bool {
-        return !(*this == other);
-    }
-
-    [[nodiscard]] auto is_valid() const -> bool {
-        return index != invalid_index;
-    }
-};
-
-inline constexpr auto invalid_model_identity = model_identity{};
-
-class model_identity_pool final {
-public:
-    static constexpr std::size_t default_capacity = 1024;
-
-    explicit model_identity_pool(std::size_t capacity = default_capacity);
-
-    [[nodiscard]] auto create() -> model_identity;
-    [[nodiscard]] auto next_generation(model_identity id) -> model_identity;
-    [[nodiscard]] auto has(model_identity id) const -> bool;
-
-    auto destroy(model_identity id) -> void;
-
-private:
-    [[nodiscard]] auto has_unlocked_(
-        model_identity id
-    ) const -> bool {
-        return id.index != model_identity::invalid_index && id.index < generations_.size() &&
-            generations_[id.index] == id.generation;
-    }
-
-    mutable std::mutex mutex_;
-    std::vector<uint32> generations_;
-    std::vector<uint32> free_indices_;
-};
-
-inline constexpr int32 voxel_page_size   = 8;
-inline constexpr int32 voxel_page_volume = voxel_page_size * voxel_page_size * voxel_page_size;
-
-[[nodiscard]] constexpr auto voxel_page_local_index(
+export [[nodiscard]] constexpr auto voxel_page_local_index(
     int32 lx, int32 ly, int32 lz
 ) -> int32 {
     return lx + (ly * voxel_page_size) + (lz * voxel_page_size * voxel_page_size);
 }
 
-[[nodiscard]] constexpr auto voxel_page_row_index(
+export [[nodiscard]] constexpr auto voxel_page_row_index(
     int32 ly, int32 lz
 ) -> int32 {
     return ly + (lz * voxel_page_size);
@@ -226,31 +177,26 @@ public:
     static constexpr uint32 block_size = dense_store::block_slots;
     static constexpr uint32 max_blocks = dense_store::max_blocks;
     [[nodiscard]] auto alloc_dense() -> uint32 {
-        const std::scoped_lock lock(mutex_);
         return dense_.alloc();
     }
     auto free_dense(
         uint32 index
     ) -> void {
-        const std::scoped_lock lock(mutex_);
         dense_.free(index);
     }
     [[nodiscard]] auto alloc_dense_batch(
         uint32 count
     ) -> std::vector<uint32> {
-        const std::scoped_lock lock(mutex_);
         return dense_.alloc_batch(count);
     }
     auto free_dense_batch(
         std::span<const uint32> indices
     ) -> void {
-        const std::scoped_lock lock(mutex_);
         dense_.free_batch(indices);
     }
     auto retain_dense_batch(
         std::span<const uint32> indices
     ) -> void {
-        const std::scoped_lock lock(mutex_);
         dense_.retain_batch(indices);
     }
     [[nodiscard]] auto get_dense(
@@ -264,32 +210,26 @@ public:
         return dense_.get(index);
     }
     [[nodiscard]] auto dense_count() const -> uint32 {
-        const std::scoped_lock lock(mutex_);
         return dense_.allocated_count();
     }
     [[nodiscard]] auto allocated_count() const -> uint32 {
         return dense_count();
     }
     [[nodiscard]] auto free_count() const -> uint32 {
-        const std::scoped_lock lock(mutex_);
         return dense_.free_count();
     }
     [[nodiscard]] auto bytes_reserved() const -> std::size_t {
-        const std::scoped_lock lock(mutex_);
         return std::size_t{dense_.allocated_count() + dense_.free_count()} *
             dense_store::slot_bytes;
     }
     [[nodiscard]] auto allocated_bytes() const -> std::size_t {
-        const std::scoped_lock lock(mutex_);
         return dense_.allocated_bytes();
     }
     [[nodiscard]] auto metadata_bytes() const -> std::size_t {
-        const std::scoped_lock lock(mutex_);
         return sizeof(page_pool) - sizeof(dense_store) + dense_.metadata_bytes();
     }
 
 private:
-    mutable std::mutex mutex_;
     dense_store dense_;
 };
 
@@ -299,9 +239,9 @@ enum class page_mode : uint8 {
     dense   = 2,
 };
 
-enum class model_fill : uint8 { mixed = 0, air = 1, solid = 2 };
+export enum class model_fill : uint8 { mixed = 0, air = 1, solid = 2 };
 
-struct emitting_voxel {
+export struct emitting_voxel {
     uint8 x     = 0;
     uint8 y     = 0;
     uint8 z     = 0;
@@ -342,6 +282,21 @@ struct page_entry {
 };
 static_assert(page_pool::dense_store::capacity <= page_entry::slot_limit);
 
+namespace detail {
+[[nodiscard]] inline auto color_row_bits(
+    const color_id* cells
+) -> uint32 {
+    static_assert(sizeof(color_id) == 1);
+    uint64 row = 0;
+    std::memcpy(&row, cells, sizeof(row));
+    row |= row >> 4;
+    row |= row >> 2;
+    row |= row >> 1;
+    row &= 0x0101010101010101ULL;
+    return static_cast<uint32>((row * 0x0102040810204080ULL) >> 56);
+}
+}  // namespace detail
+
 class page_view {
 public:
     page_view() = default;
@@ -363,16 +318,7 @@ public:
     [[nodiscard]] auto row_bits(
         int32 y, int32 z
     ) const -> uint32 {
-        static_assert(sizeof(color_id) == 1);
-        uint64 row = 0;
-        std::memcpy(
-            &row, &(*dense_)[static_cast<std::size_t>(voxel_page_local_index(0, y, z))], sizeof(row)
-        );
-        row |= row >> 4;
-        row |= row >> 2;
-        row |= row >> 1;
-        row &= 0x0101010101010101ULL;
-        return static_cast<uint32>((row * 0x0102040810204080ULL) >> 56);
+        return detail::color_row_bits(dense_->data() + voxel_page_local_index(0, y, z));
     }
 
 private:
@@ -380,18 +326,3 @@ private:
 };
 
 }  // namespace vw::content
-export template <>
-struct std::hash<vw::content::model_identity> {
-    auto operator()(
-        const vw::content::model_identity& id
-    ) const noexcept -> std::size_t {
-        std::size_t x = (std::size_t{id.generation} << 32) | std::size_t{id.index};
-
-        x += 0x9e3779b97f4a7c15ULL;
-        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-        x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-        x = x ^ (x >> 31);
-
-        return x;
-    }
-};

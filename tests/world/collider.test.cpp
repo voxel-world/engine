@@ -15,7 +15,7 @@ namespace {
 struct collider_fixture final {
     world w;
     voxel_catalog catalog;
-    vw::content::model_library library{w.resource<vw::content::model_registry>(), catalog, "."};
+    vw::content::model_library library{w.system<vw::ecs::model_system>().store(), catalog, "."};
     component_registry codecs;
 
     [[nodiscard]] auto layer(

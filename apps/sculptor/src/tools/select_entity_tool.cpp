@@ -128,9 +128,9 @@ auto select_entity_tool::draw_entity_box_(
     }
 
     const auto model_size = vec3f{
-        static_cast<float32>(mc.read().width()),
-        static_cast<float32>(mc.read().height()),
-        static_cast<float32>(mc.read().depth())
+        static_cast<float32>(mc.size().x),
+        static_cast<float32>(mc.size().y),
+        static_cast<float32>(mc.size().z)
     };
 
     const auto padding = 0.1f;

@@ -79,6 +79,13 @@ add_executable(core_data_tests
     core/voxel/voxel_catalog.test.cpp
     core/model/resource_boundary.test.cpp
 )
+target_sources(core_data_tests
+    PRIVATE
+        FILE_SET CXX_MODULES BASE_DIRS "${CMAKE_SOURCE_DIR}/apps/sculptor/src" FILES
+            "${CMAKE_SOURCE_DIR}/apps/sculptor/src/clipboard.cppm"
+    PRIVATE
+        "${CMAKE_SOURCE_DIR}/apps/sculptor/src/clipboard.cpp"
+)
 target_link_libraries(core_data_tests PRIVATE vw_core Catch2::Catch2WithMain)
 target_compile_features(core_data_tests PRIVATE cxx_std_23)
 vw_use_std_module(core_data_tests)

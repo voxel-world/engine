@@ -10,6 +10,11 @@ export namespace vw::ecs {
 
 enum class column_phase : uint8 { empty, terrain, complete };
 
+struct terrain_column_draft {
+    vec2i coord;
+    std::vector<terrain_chunk_draft> chunks;
+};
+
 class gen_column {
 public:
     explicit gen_column(

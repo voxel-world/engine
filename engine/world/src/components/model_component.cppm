@@ -24,118 +24,25 @@ class world_grid_system;
 enum class model_instance_mode : uint8 { library_default, static_instance, editable_instance };
 
 struct model_component final {
-    [[nodiscard]] auto reference() const -> ::vw::content::model_ref {
-        return resource.reference();
-    }
-
-    [[nodiscard]] auto read() const -> ::vw::content::content_read_view {
-        return resource.read();
+    [[nodiscard]] auto read() const -> ::vw::content::model_view {
+        return handle.read().value_or(::vw::content::model_view{});
     }
 
     [[nodiscard]] auto has_model() const -> bool {
-        return resource.valid();
-    }
-
-    [[nodiscard]] auto get_color(
-        int32 x, int32 y, int32 z
-    ) const -> color_id {
-        return resource.read().get_color(x, y, z);
-    }
-
-    [[nodiscard]] auto get_color(
-        vec3i pos
-    ) const -> color_id {
-        return resource.read().get_color(pos);
-    }
-
-    [[nodiscard]] auto is_empty(
-        int32 x, int32 y, int32 z
-    ) const -> bool {
-        return resource.read().is_empty(x, y, z);
-    }
-
-    [[nodiscard]] auto is_empty(
-        vec3i pos
-    ) const -> bool {
-        return resource.read().is_empty(pos);
-    }
-
-    [[nodiscard]] auto width() const -> int32 {
-        return resource.read().width();
-    }
-
-    [[nodiscard]] auto height() const -> int32 {
-        return resource.read().height();
-    }
-
-    [[nodiscard]] auto depth() const -> int32 {
-        return resource.read().depth();
+        return handle.valid();
     }
 
     [[nodiscard]] auto size() const -> vec3i {
-        return resource.read().size();
-    }
-
-    [[nodiscard]] auto get_identity() const -> ::vw::content::model_identity {
-        return resource.identity();
+        const auto view = handle.read();
+        return view ? view->size() : vec3i{};
     }
 
     [[nodiscard]] auto get_pivot() const -> vec3f {
-        return resource ? resource.read().pivot() : vec3f{};
+        const auto view = handle.read();
+        return view ? view->pivot() : vec3f{};
     }
 
-    template <typename T>
-        requires std::same_as<std::remove_cvref_t<T>, ::vw::content::model_resource>
-    auto set_model(
-        T&& placed
-    ) -> void {
-        resource = std::forward<T>(placed);
-    }
-
-    auto set_model(
-        std::shared_ptr<::vw::content::model> placed
-    ) -> void {
-        resource = ::vw::content::legacy_model_resource(std::move(placed));
-    }
-
-    auto set_model(
-        std::shared_ptr<::vw::content::model> placed, const ::vw::content::asset_ref& from
-    ) -> void {
-        source = from;
-        set_model(std::move(placed));
-    }
-
-    auto set_voxel(
-        vec3i at, voxel v
-    ) -> void {
-        if (resource) {
-            resource.edit().set_voxel(at, v);
-        }
-    }
-
-    auto set_voxel(
-        int32 x, int32 y, int32 z, voxel v
-    ) -> void {
-        set_voxel(vec3i{x, y, z}, v);
-    }
-
-    auto fill(
-        voxel v
-    ) -> void {
-        if (resource) {
-            resource.edit().fill(v);
-        }
-    }
-
-    auto set_pivot(
-        const vec3f& pivot
-    ) -> void {
-        if (resource) {
-            resource.edit().set_pivot(pivot);
-        }
-    }
-
-    ::vw::content::model_resource resource;
+    ::vw::content::model handle;
     ::vw::content::asset_ref source;
     bool visible = true;
 };

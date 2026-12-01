@@ -24,7 +24,7 @@ auto add_voxel_operation::execute() -> void {
         return;
     }
     const auto edited = engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& edit) {
-        edit.set_voxel(params_.position, params_.new_voxel);
+        return edit.set_voxel(params_.position, params_.new_voxel);
     });
     if (edited) {
         state_->file.dirty_models.insert(ent);

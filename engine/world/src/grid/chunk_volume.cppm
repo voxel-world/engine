@@ -16,67 +16,36 @@ struct model_boundary {
 
 class chunk_volume {
 public:
+    static constexpr int32 side = face_occupancy::side;
     explicit chunk_volume(
-        model_resource voxels, cover_layer cover = {}
+        model handle, cover_layer cover = {}
     )
-        : voxels_{std::move(voxels)}, cover_payload_{std::move(cover)} {}
-    explicit chunk_volume(
-        std::shared_ptr<model> voxels, cover_layer cover = {}
-    )
-        : chunk_volume(legacy_model_resource(std::move(voxels)), std::move(cover)) {}
+        : voxels_{handle}, cover_payload_{std::move(cover)} {}
     chunk_volume(const chunk_volume& other);
     chunk_volume(chunk_volume&& other) noexcept                    = default;
     auto operator=(const chunk_volume&) -> chunk_volume&           = delete;
     auto operator=(chunk_volume&& other) noexcept -> chunk_volume& = default;
-    [[nodiscard]] auto voxel_resource() const -> const model_resource& {
+    [[nodiscard]] auto voxel_resource() const -> const model& {
         return voxels_;
     }
-    auto bind_voxels(model_resource voxels) -> std::expected<void, model_error>;
-    auto retain_voxels(model_read_lease&& voxels) -> std::expected<void, model_error>;
+    auto bind_voxels(model voxels) -> std::expected<void, model_error>;
+    auto retain_voxels(model_snapshot&& voxels) -> std::expected<void, model_error>;
+    [[nodiscard]] auto retained_voxels() const -> const model_snapshot& {
+        return retained_voxels_;
+    }
     [[nodiscard]] auto boundary_revision() const -> uint64 {
         return boundary_revision_;
     }
-    [[nodiscard]] auto read_voxels() const -> content_read_view {
-        return retained_voxels_.valid() ? retained_voxels_.view() : voxels_.read();
+    [[nodiscard]] auto read_voxels() const -> model_view {
+        return retained_voxels_.valid() ?
+            retained_voxels_.read() :
+            voxels_.read().value_or(model_view{});
     }
-    [[nodiscard]] auto edit_voxels() -> model_edit_access {
-        return voxels_.edit();
-    }
-
-    [[nodiscard]] auto voxels() -> model& {
-        if (voxels_.managed()) {
-            throw std::logic_error{"managed terrain has no mutable model facade"};
-        }
-        return *voxels_.legacy_model();
-    }
-
-    [[nodiscard]] auto voxels() const -> const model& {
-        if (voxels_.managed()) {
-            throw std::logic_error{"managed terrain has no model facade"};
-        }
-        return *voxels_.legacy_model();
-    }
-
-    [[nodiscard]] auto shared_voxels() const -> const std::shared_ptr<model>& {
-        if (voxels_.managed()) {
-            throw std::logic_error{"managed terrain has no shared model facade"};
-        }
-        return voxels_.legacy_model();
-    }
-
     auto set_boundary_slice(
         spatial::cube::face face,
-        content_read_view neighbor,
+        model_view neighbor,
         const material_set& swaying = default_voxel_catalog().materials.swaying()
     ) -> void;
-    auto set_boundary_slice(
-        spatial::cube::face face,
-        const model& neighbor,
-        const material_set& swaying = default_voxel_catalog().materials.swaying()
-    ) -> void {
-        set_boundary_slice(face, neighbor.read_view(), swaying);
-    }
-
     auto set_boundary_air(spatial::cube::face face) -> void;
 
     [[nodiscard]] auto get_boundary_face(
@@ -113,8 +82,8 @@ public:
 
 private:
     chunk_volume(const chunk_volume& other, std::nullptr_t);
-    model_resource voxels_;
-    model_read_lease retained_voxels_;
+    model voxels_;
+    model_snapshot retained_voxels_;
     cover_layer cover_payload_;
     std::shared_ptr<model_boundary> boundary_;
     uint64 boundary_revision_ = 0;

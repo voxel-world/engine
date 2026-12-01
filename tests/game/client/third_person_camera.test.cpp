@@ -48,11 +48,16 @@ struct stage {
         auto made            = std::make_unique<ecs::world_grid>(world, 1);
         grid                 = made.get();
         world.system<ecs::world_grid_system>().set_grid(std::move(made));
-        auto& models = world.resource<vw::content::model_registry>();
+        auto& models = world.system<ecs::model_system>();
         for (int32 cz = -2; cz <= 1; ++cz) {
             for (int32 cx = -2; cx <= 1; ++cx) {
                 for (int32 cy = -1; cy <= 0; ++cy) {
-                    auto empty = models.create_unnamed(side, side, side);
+                    auto empty =
+                        models
+                            .publish_static(
+                                vw::content::model_draft::create({side, side, side}).value()
+                            )
+                            .value();
                     static_cast<void>(grid->place_chunk(
                         {cx, cy, cz}, std::make_shared<vw::content::chunk_volume>(std::move(empty))
                     ));
@@ -81,14 +86,13 @@ struct stage {
     auto model(
         const vec3f& centre, const vec3i& size
     ) -> ecs::entity {
-        auto model =
-            world.resource<vw::content::model_registry>().create_unnamed(size.x, size.y, size.z);
-        model->fill(color_ids::gray[9]);
-        model->set_pivot({
+        auto model = vw::content::model_draft::create(size);
+        REQUIRE(model->fill(color_ids::gray[9]));
+        REQUIRE(model->set_pivot({
             static_cast<float32>(size.x) * 0.5F,
             static_cast<float32>(size.y) * 0.5F,
             static_cast<float32>(size.z) * 0.5F,
-        });
+        }));
 
         const auto ent =
             world.create()
@@ -97,7 +101,7 @@ struct stage {
                 .with<ecs::spatial_component>()
                 .with<ecs::model_component>()
                 .get_entity();
-        world.edit<ecs::model_component>(ent).set_model(model);
+        world.system<ecs::model_system>().replace_content(ent, std::move(*model)).value();
         world.edit<ecs::spatial_component>(ent).layer = ecs::spatial_layer::prop;
         world.edit<ecs::transform_component>(ent).set_position(centre);
         settle();

@@ -3,6 +3,7 @@ module vw.sculptor;
 import std;
 
 import vw.core;
+import vw.sculptor.clipboard;
 import vw.world.content;
 import vw.world;
 import vw.gfx.window;
@@ -40,7 +41,7 @@ auto clipboard_service::volume_entity_(
         ecs::invalid_entity;
 }
 
-auto clipboard_service::edited_volume_() const -> vw::content::model_resource {
+auto clipboard_service::edited_volume_() const -> vw::content::model {
     const auto ent = volume_entity_(state_->edited_node());
     if (!ent.is_valid()) {
         return {};
@@ -51,18 +52,18 @@ auto clipboard_service::edited_volume_() const -> vw::content::model_resource {
 
 auto clipboard_service::select_all() -> void {
     const auto model = edited_volume_();
-    if (!model || !state_->ctx.allows_volume_edit()) {
+    if (!model.valid() || !state_->ctx.allows_volume_edit()) {
         return;
     }
 
-    const auto size  = model.read().size();
+    const auto size  = model.read()->size();
     const auto whole = vw::content::voxel_bounds{
         .min = vec3i{0, 0, 0},
         .max = vec3i{size.x - 1, size.y - 1, size.z - 1},
     };
 
     state_->volume.selection = volume_selection{
-        .box         = vw::content::occupied_bounds(model).value_or(whole),
+        .box         = vw::content::occupied_bounds(*model.read()).value_or(whole),
         .node_name   = state_->edited_node(),
         .volume_size = size,
     };
@@ -74,18 +75,19 @@ auto clipboard_service::deselect() -> void {
 
 auto clipboard_service::copy() -> void {
     const auto model = edited_volume_();
-    if (!model || !state_->volume.selection) {
+    if (!model.valid() || !state_->volume.selection) {
         return;
     }
 
-    auto clip = vw::content::copied(model, state_->volume.selection->box);
+    auto clip = vw::sculptor::copied(*model.read(), state_->volume.selection->box);
     if (!clip.empty()) {
         state_->clipboard.clip = std::move(clip);
     }
 }
 
 auto clipboard_service::erase() -> void {
-    if (!edited_volume_() || !state_->volume.selection || !state_->ctx.allows_volume_edit()) {
+    if (!edited_volume_().valid() || !state_->volume.selection ||
+        !state_->ctx.allows_volume_edit()) {
         return;
     }
 
@@ -101,9 +103,10 @@ auto clipboard_service::erase() -> void {
 }
 
 auto clipboard_service::fill(
-    vw::content::fill_scope scope
+    vw::sculptor::fill_scope scope
 ) -> void {
-    if (!edited_volume_() || !state_->volume.selection || !state_->ctx.allows_volume_edit()) {
+    if (!edited_volume_().valid() || !state_->volume.selection ||
+        !state_->ctx.allows_volume_edit()) {
         return;
     }
 
@@ -128,14 +131,14 @@ auto clipboard_service::cut() -> void {
 
 auto clipboard_service::begin_paste() -> void {
     const auto model = edited_volume_();
-    if (!model || !state_->ctx.allows_volume_edit() || state_->clipboard.clip.empty()) {
+    if (!model.valid() || !state_->ctx.allows_volume_edit() || state_->clipboard.clip.empty()) {
         return;
     }
 
     auto& paste = state_->paste;
 
     paste.clip          = state_->clipboard.clip;
-    paste.origin        = vw::content::paste_origin(model, paste.clip);
+    paste.origin        = vw::sculptor::paste_origin(*model.read(), paste.clip);
     paste.node_name     = state_->edited_node();
     paste.base          = capture_volume(*engine_, volume_entity_(paste.node_name));
     paste.base_resource = model;
@@ -156,7 +159,7 @@ auto clipboard_service::reorient_paste(
         return;
     }
 
-    auto turned = vw::content::reoriented(paste.clip, how);
+    auto turned = vw::sculptor::reoriented(paste.clip, how);
 
     for (std::size_t i = 0; i < 3; ++i) {
         paste.origin[i] = floor_half((2 * paste.origin[i]) + paste.clip.size[i] - turned.size[i]);
@@ -181,7 +184,7 @@ auto clipboard_service::leave_paste_() -> void {
     paste.base.reset();
     paste.base_resource = {};
     paste.node_name.clear();
-    paste.clip          = vw::content::voxel_clip{};
+    paste.clip          = vw::sculptor::voxel_clip{};
     paste.preview_stale = false;
 
     auto& stack = state_->ctx.stack;
@@ -207,13 +210,6 @@ auto clipboard_service::apply_paste() -> void {
     if (!paste.valid_extents) {
         log::warn("a pasted model must fit within 64 voxels on each axis");
         return;
-    }
-    if (paste.preview.is_valid()) {
-        const auto shown = engine_->get_world().system<ecs::model_system>().read(paste.preview);
-        if (shown.valid() && (shown.width() > 64 || shown.height() > 64 || shown.depth() > 64)) {
-            log::warn("a pasted model must fit within 64 voxels on each axis");
-            return;
-        }
     }
     paste_voxels_params params{
         .name   = paste.node_name,
@@ -244,9 +240,9 @@ auto clipboard_service::drop_stale_selection_() -> void {
     }
 
     const auto model = edited_volume_();
-    const bool holds = model && state_->ctx.shows_volume() &&
+    const bool holds = model.valid() && state_->ctx.shows_volume() &&
         selection->node_name == state_->edited_node() &&
-        selection->volume_size == model.read().size();
+        selection->volume_size == model.read()->size();
     if (!holds) {
         selection.reset();
     }
@@ -272,7 +268,7 @@ auto clipboard_service::sync() -> void {
     }
     paste.preview_stale = false;
 
-    const auto base_size = paste.base.view().size();
+    const auto base_size = paste.base.read().size();
     for (std::size_t i = 0; i < 3; ++i) {
         paste.origin[i] = std::clamp(
             paste.origin[i],
@@ -281,11 +277,10 @@ auto clipboard_service::sync() -> void {
         );
     }
 
-    auto& world     = engine_->get_world();
-    auto& model_reg = world.resource<vw::content::model_registry>();
+    auto& world = engine_->get_world();
 
     paste.valid_extents = true;
-    if (const auto solid = vw::content::occupied_bounds(paste.clip)) {
+    if (const auto solid = vw::sculptor::occupied_bounds(paste.clip)) {
         for (std::size_t axis = 0; axis < 3; ++axis) {
             const auto low  = std::min(0, paste.origin[axis] + solid->min[axis]);
             const auto high = std::max(base_size[axis] - 1, paste.origin[axis] + solid->max[axis]);
@@ -305,12 +300,12 @@ auto clipboard_service::sync() -> void {
         world.system<ecs::hierarchy_system>().set_parent(paste.preview, node);
         world.system<ecs::variant_system>().mark_content(paste.preview, node);
     }
-    const auto preview =
-        vw::content::pasted(paste.base_resource, paste.clip, paste.origin, paste.mode, model_reg);
+    auto preview = vw::sculptor::pasted(paste.base.read(), paste.clip, paste.origin, paste.mode);
     if (!preview) {
         return;
     }
-    const auto shown = world.system<ecs::model_system>().assign_copy(paste.preview, preview);
+    const auto shown =
+        world.system<ecs::model_system>().replace_content(paste.preview, std::move(*preview));
     if (shown) {
         world.edit<ecs::model_component>(node).visible = false;
     }

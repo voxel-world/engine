@@ -439,7 +439,8 @@ auto occupancy_clipmap::read_chunk_(
     if (fill != ::vw::content::model_fill::mixed) {
         return fill;
     }
-    return placed->get_model().read().build_rows_page_by_page(*scratch_) ?
+    const auto view = placed->get_model().read();
+    return view && ::vw::content::build_rows_page_by_page(*view, *scratch_) ?
         ::vw::content::model_fill::mixed :
         ::vw::content::model_fill::air;
 }

@@ -15,26 +15,25 @@ class voxm_serializer final {
 public:
     enum class error_type : uint8 { file_open_failed, write_failed };
 
-    explicit voxm_serializer(const model& model);
-    explicit voxm_serializer(content_read_view model);
+    explicit voxm_serializer(model_view model);
 
     auto serialize(const std::filesystem::path& filepath) -> std::expected<void, error_type>;
     auto serialize(std::ostream& output) -> void;
 
 private:
-    content_read_view model_;
+    model_view model_;
 };
 
 class voxm_deserializer final {
 public:
     enum class error_type : uint8 { file_open_failed, parse_error, unsupported_version };
 
-    voxm_deserializer(model_registry& registry, const voxel_catalog& catalog);
+    explicit voxm_deserializer(const voxel_catalog& catalog);
 
     auto deserialize(const std::filesystem::path& filepath)
-        -> std::expected<std::shared_ptr<model>, error_type>;
+        -> std::expected<model_draft, error_type>;
 
-    auto deserialize(std::istream& input) -> std::expected<std::shared_ptr<model>, error_type>;
+    auto deserialize(std::istream& input) -> std::expected<model_draft, error_type>;
 
 private:
     auto process_comment_(std::istringstream& iss) -> void;
@@ -47,10 +46,9 @@ private:
 
     [[nodiscard]] auto ensure_model_() -> bool;
 
-    model_registry* registry_;
     const voxel_catalog* catalog_;
 
-    std::shared_ptr<model> model_;
+    std::optional<model_draft> model_;
     std::optional<error_type> error_;
 
     std::unordered_set<uint8> unknown_voxels_;

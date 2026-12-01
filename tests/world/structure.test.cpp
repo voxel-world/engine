@@ -17,7 +17,7 @@ struct structure_fixture final {
     world w;
     voxel_catalog catalog;
     vw::content::vox_parser_plain parser;
-    vw::content::model_library library{w.resource<vw::content::model_registry>(), catalog, "."};
+    vw::content::model_library library{w.system<vw::ecs::model_system>().store(), catalog, "."};
 
     [[nodiscard]] auto instantiate(
         const vw::content::vox_prefab_data& prefab

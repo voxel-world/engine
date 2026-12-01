@@ -82,7 +82,7 @@ private:
     uint32 walkers_asked_ = 10;
     bool standing_        = false;
 
-    std::array<vw::content::model_resource, shapes.size()> models_{};
+    std::array<vw::content::model, shapes.size()> models_{};
     std::vector<std::vector<ecs::entity>> things_;
     std::vector<walker> walkers_;
     std::vector<float32> grounds_;

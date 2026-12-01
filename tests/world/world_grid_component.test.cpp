@@ -13,10 +13,10 @@ namespace {
 auto make_model(
     world& w
 ) -> entity {
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(4, 6, 8);
-    model->fill(color_ids::green[4]);
+    auto model = vw::content::model_draft::create({4, 6, 8});
+    model->fill(color_ids::green[4]).value();
     const entity ent = w.create().with<transform_component>().with<model_component>().get_entity();
-    w.edit<model_component>(ent).set_model(std::move(model));
+    w.system<model_system>().replace_content(ent, std::move(*model)).value();
     return ent;
 }
 
@@ -38,9 +38,11 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
-    model->set_voxel(1, 0, 1, color_ids::brown[4]);
-    const auto volume = std::make_shared<vw::content::chunk_volume>(model);
+    auto model = vw::content::model_draft::create({64, 64, 64});
+    model->set_voxel({1, 0, 1}, color_ids::brown[4]).value();
+    const auto volume = std::make_shared<vw::content::chunk_volume>(
+        w.system<vw::ecs::model_system>().publish_static(std::move(*model)).value()
+    );
     static_cast<void>(grid.place_chunk({0, 0, 0}, volume));
     const auto* placed = grid.get_chunk({0, 0, 0});
     REQUIRE(placed != nullptr);
@@ -48,9 +50,9 @@ TEST_CASE(
     REQUIRE(ent.is_valid());
     REQUIRE(w.get<world_grid_component>(ent).volume == placed->get_volume());
     REQUIRE(placed->get_volume() != volume);
-    REQUIRE(w.get<model_component>(ent).resource == placed->get_model());
-    REQUIRE(placed->get_model().managed());
-    REQUIRE(placed->get_model().reference().kind == vw::content::model_kind::dynamic_instance);
+    REQUIRE(w.get<model_component>(ent).handle == placed->get_model());
+    REQUIRE(placed->get_model().valid());
+    REQUIRE_FALSE(w.system<model_system>().store().validate_static(placed->get_model()));
     REQUIRE_FALSE(placed->get_model() == volume->voxel_resource());
     w.step();
     REQUIRE(w.get<model_bounds_component>(ent).valid);
@@ -72,30 +74,30 @@ TEST_CASE(
     const entity ent = make_model(w);
     w.step();
     w.update(0.0F);
-    const auto model    = w.get<model_component>(ent).resource;
-    const auto identity = model.identity();
+    const auto model    = w.get<model_component>(ent).handle;
+    const auto identity = model.id();
     const auto first    = std::make_shared<vw::content::chunk_volume>(model);
     const auto second   = std::make_shared<vw::content::chunk_volume>(model);
 
     w.modify(ent).with(world_grid_component{first});
     require_grid_publication(w, ent);
-    REQUIRE(w.get<model_component>(ent).resource == model);
-    REQUIRE(w.get<model_component>(ent).get_identity() == identity);
+    REQUIRE(w.get<model_component>(ent).handle == model);
+    REQUIRE(w.get<model_component>(ent).handle.id() == identity);
 
     w.edit<world_grid_component>(ent).volume = second;
     require_grid_publication(w, ent);
     REQUIRE(w.get<world_grid_component>(ent).volume == second);
-    REQUIRE(w.get<model_component>(ent).get_identity() == identity);
+    REQUIRE(w.get<model_component>(ent).handle.id() == identity);
 
     w.edit<world_grid_component>(ent).volume.reset();
     require_grid_publication(w, ent);
     REQUIRE_FALSE(w.get<world_grid_component>(ent).volume);
-    REQUIRE(w.get<model_component>(ent).resource == model);
+    REQUIRE(w.get<model_component>(ent).handle == model);
 
     w.modify(ent).without<world_grid_component>();
     require_grid_publication(w, ent);
     REQUIRE_FALSE(w.has<world_grid_component>(ent));
-    REQUIRE(w.get<model_component>(ent).resource == model);
+    REQUIRE(w.get<model_component>(ent).handle == model);
 }
 
 TEST_CASE(
@@ -103,34 +105,40 @@ TEST_CASE(
 ) {
     world w;
     const entity ent    = make_model(w);
-    const auto original = w.get<model_component>(ent).resource;
-    auto other          = w.resource<vw::content::model_registry>().create_unnamed(8, 8, 8);
-    const auto volume   = std::make_shared<vw::content::chunk_volume>(other);
+    const auto original = w.get<model_component>(ent).handle;
+    auto other =
+        w.system<model_system>()
+            .publish_static(vw::content::model_draft::create({8, 8, 8}).value())
+            .value();
+    const auto volume = std::make_shared<vw::content::chunk_volume>(other);
     w.modify(ent).with(world_grid_component{volume});
     w.system<model_system>().refresh_bounds();
-    REQUIRE(w.get<model_component>(ent).resource == original);
+    REQUIRE(w.get<model_component>(ent).handle == original);
     REQUIRE(w.get<world_grid_component>(ent).volume == volume);
 
     w.modify(ent).without<world_grid_component>();
-    w.edit<model_component>(ent).set_model(other);
+    w.system<model_system>().assign_static(ent, other).value();
     w.system<model_system>().refresh_bounds();
     REQUIRE_FALSE(w.has<world_grid_component>(ent));
-    REQUIRE(w.get<model_component>(ent).resource == vw::content::legacy_model_resource(other));
+    REQUIRE(w.get<model_component>(ent).handle == other);
 }
 
 TEST_CASE(
     "grid components may precede explicit model binding", "[world][world_grid_component]"
 ) {
     world w;
-    auto model        = w.resource<vw::content::model_registry>().create_unnamed(4, 4, 4);
+    const auto model =
+        w.system<model_system>()
+            .publish_static(vw::content::model_draft::create({4, 4, 4}).value())
+            .value();
     const auto volume = std::make_shared<vw::content::chunk_volume>(model);
     const entity ent =
         w.create().with<transform_component>().with(world_grid_component{volume}).get_entity();
     w.step();
     REQUIRE_FALSE(w.has<model_component>(ent));
     w.modify(ent).with<model_component>();
-    w.edit<model_component>(ent).set_model(volume->voxel_resource());
+    w.system<model_system>().assign_static(ent, model).value();
     w.system<model_system>().refresh_bounds();
-    REQUIRE(w.get<model_component>(ent).resource == volume->voxel_resource());
+    REQUIRE(w.get<model_component>(ent).handle == volume->voxel_resource());
     REQUIRE(w.get<model_bounds_component>(ent).valid);
 }

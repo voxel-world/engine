@@ -20,14 +20,14 @@ public:
         int32 chunks
     ) {
         for (int32 i = 0; i < chunks; ++i) {
-            models_.push_back(std::make_unique<vw::content::model>(ids_, pages_, side, side, side));
+            models_.push_back(vw::content::model_draft::create({side, side, side}).value());
         }
     }
 
     auto set(
         int32 x, int32 y, int32 z, voxel id
     ) -> void {
-        models_[static_cast<std::size_t>(y / side)]->set_voxel(x, y % side, z, id);
+        models_[static_cast<std::size_t>(y / side)].set_voxel({x, y % side, z}, id).value();
     }
 
     auto fill(
@@ -48,9 +48,9 @@ public:
         emitters_.clear();
 
         for (std::size_t i = 0; i < models_.size(); ++i) {
-            REQUIRE(models_[i]->build_x_rows(occupancy_[i]));
+            REQUIRE(vw::content::build_x_rows(models_[i].read(), occupancy_[i]));
             occ_.push_back(&occupancy_[i]);
-            emitters_.push_back(models_[i]->read_view());
+            emitters_.push_back(models_[i].read());
         }
 
         ecs::light_column::neighbourhood around{};
@@ -60,12 +60,10 @@ public:
     }
 
 private:
-    vw::content::model_identity_pool ids_;
-    vw::content::page_pool pages_;
-    std::vector<std::unique_ptr<vw::content::model>> models_;
+    std::vector<vw::content::model_draft> models_;
     std::vector<vw::content::voxel_occupancy> occupancy_;
     std::vector<const vw::content::voxel_occupancy*> occ_;
-    std::vector<vw::content::content_read_view> emitters_;
+    std::vector<vw::content::model_view> emitters_;
 };
 
 }  // namespace

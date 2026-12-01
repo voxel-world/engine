@@ -32,15 +32,14 @@ auto add_model_component_operation::execute() -> void {
     const color_id fill = params_.fill.value_or(state_->tool.selected_voxel);
 
     auto& models = world.system<ecs::model_system>();
-    auto content = models.store().create_builder(params_.size);
+    auto content = vw::content::model_draft::create(params_.size);
     if (!content || !content->fill(fill) ||
         !content->set_pivot(
             vec3f{params_.size.x / 2.f, params_.size.y / 2.f, params_.size.z / 2.f}
         )) {
         return;
     }
-    auto owner = models.store().create_dynamic(std::move(*content));
-    if (!owner || !models.adopt(ent, models.store(), std::move(*owner))) {
+    if (!models.replace_content(ent, std::move(*content))) {
         return;
     }
     state_->file.has_unsaved_changes = true;

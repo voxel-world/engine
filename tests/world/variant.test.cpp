@@ -23,16 +23,14 @@ struct variant_fixture final {
     explicit variant_fixture(
         vw::content::model_library_mode mode = vw::content::model_library_mode::runtime_static
     )
-        : library{w.resource<vw::content::model_registry>(), catalog, ".", mode} {
-        auto& models = w.resource<vw::content::model_registry>();
+        : library{w.system<vw::ecs::model_system>().store(), catalog, ".", mode} {
+        auto small = vw::content::model_draft::create(vec3i{4, 4, 4});
+        small->set_pivot(vec3f{2.0F, 2.0F, 2.0F}).value();
+        REQUIRE(library.adopt(small_ref, std::move(*small)));
 
-        auto small = models.create_unnamed(vec3i{4, 4, 4});
-        small->set_pivot(vec3f{2.0F, 2.0F, 2.0F});
-        library.adopt(small_ref, small);
-
-        auto big = models.create_unnamed(vec3i{8, 10, 8});
-        big->set_pivot(vec3f{4.0F, 5.0F, 4.0F});
-        library.adopt(big_ref, big);
+        auto big = vw::content::model_draft::create(vec3i{8, 10, 8});
+        big->set_pivot(vec3f{4.0F, 5.0F, 4.0F}).value();
+        REQUIRE(library.adopt(big_ref, std::move(*big)));
     }
 
     [[nodiscard]] auto instantiate(
@@ -203,13 +201,13 @@ TEST_CASE(
     const auto first_head  = first.name_to_entity.at("head");
     const auto second_head = second.name_to_entity.at("head");
     const auto& initial    = fx.w.get<model_component>(first_head);
-    REQUIRE(initial.resource.managed());
-    REQUIRE(initial.reference().kind == vw::content::model_kind::static_asset);
-    REQUIRE(initial.reference() == fx.w.get<model_component>(second_head).reference());
-    const auto shared = initial.reference();
+    REQUIRE(initial.handle.valid());
+    REQUIRE(fx.w.system<model_system>().store().validate_static(initial.handle));
+    REQUIRE(initial.handle == fx.w.get<model_component>(second_head).handle);
+    const auto shared = initial.handle;
     REQUIRE(fx.w.system<variant_system>().apply(first_head, fx.library, 1));
-    REQUIRE(fx.w.get<model_component>(first_head).reference() != shared);
-    REQUIRE(fx.w.get<model_component>(second_head).reference() == shared);
+    REQUIRE(fx.w.get<model_component>(first_head).handle != shared);
+    REQUIRE(fx.w.get<model_component>(second_head).handle == shared);
     vw::content::vox_writer_plain writer;
     vox_serializer serializer{fx.w, writer, first_head, {.entity_names = first.entity_to_name}};
     const auto prefab = serializer.extract();
@@ -236,24 +234,24 @@ TEST_CASE(
     const auto helmet   = first.name_to_entity.at("helmet");
     const auto other    = second.name_to_entity.at("head");
     auto& models        = fx.w.system<model_system>();
-    const auto original = models.reference(head);
-    REQUIRE(original.kind == vw::content::model_kind::dynamic_instance);
-    REQUIRE(original != models.reference(helmet));
-    REQUIRE(original != models.reference(other));
+    const auto original = models.resource(head);
+    REQUIRE_FALSE(fx.w.system<model_system>().store().validate_static(original));
+    REQUIRE(original != models.resource(helmet));
+    REQUIRE(original != models.resource(other));
     REQUIRE(models.edit(head, [](auto& edit) {
-        edit.set_voxel(0, 0, 0, color_id{9});
-        edit.set_state(0, 0, 0, voxel_state{7});
+        edit.set_voxel({0, 0, 0}, color_id{9}).value();
+        edit.set_state({0, 0, 0}, voxel_state{7}).value();
     }));
-    REQUIRE(models.read(helmet).get_color(0, 0, 0).is_empty());
-    REQUIRE(models.read(other).get_color(0, 0, 0).is_empty());
-    REQUIRE(fx.library.find_resource(small_ref).read().get_color(0, 0, 0).is_empty());
+    REQUIRE(models.read(helmet).voxel_at({0, 0, 0}).color.is_empty());
+    REQUIRE(models.read(other).voxel_at({0, 0, 0}).color.is_empty());
+    REQUIRE(fx.library.find(small_ref).read()->voxel_at({0, 0, 0}).color.is_empty());
     auto retained = models.capture(head);
     REQUIRE(retained);
     REQUIRE(fx.w.system<variant_system>().apply(head, fx.library, 1));
-    REQUIRE(models.reference(head) != original);
-    REQUIRE(models.reference(head).kind == vw::content::model_kind::dynamic_instance);
+    REQUIRE(models.resource(head) != original);
+    REQUIRE_FALSE(fx.w.system<model_system>().store().validate_static(models.resource(head)));
     REQUIRE(models.read(head).size() == vec3i{8, 10, 8});
-    REQUIRE(retained->view().get_state(0, 0, 0) == voxel_state{7});
+    REQUIRE(retained->read().state_at({0, 0, 0}) == voxel_state{7});
     REQUIRE(models.restore(head, *retained, small_ref));
     REQUIRE(models.read(head).size() == vec3i{4, 4, 4});
     vw::content::vox_writer_plain writer;
@@ -278,20 +276,22 @@ TEST_CASE(
     const auto second_head   = second.name_to_entity.at("head");
     const auto editable_head = editable.name_to_entity.at("head");
     auto& models             = fx.w.system<model_system>();
-    REQUIRE(models.reference(first_head).kind == vw::content::model_kind::static_asset);
-    REQUIRE(models.reference(first_head) == models.reference(second_head));
-    REQUIRE(models.reference(editable_head).kind == vw::content::model_kind::dynamic_instance);
+    REQUIRE(fx.w.system<model_system>().store().validate_static(models.resource(first_head)));
+    REQUIRE(models.resource(first_head) == models.resource(second_head));
+    REQUIRE_FALSE(
+        fx.w.system<model_system>().store().validate_static(models.resource(editable_head))
+    );
     REQUIRE(
-        models.edit(first_head, [](auto& edit) { edit.fill(color_id{9}); }).error() ==
+        models.edit(first_head, [](auto& edit) { return edit.fill(color_id{9}); }).error() ==
         vw::content::model_error::immutable_model
     );
     REQUIRE(fx.w.system<variant_system>().apply(
         first_head, fx.library, 1, model_instance_mode::static_instance
     ));
-    REQUIRE(models.reference(first_head).kind == vw::content::model_kind::static_asset);
+    REQUIRE(fx.w.system<model_system>().store().validate_static(models.resource(first_head)));
     REQUIRE(models.read(second_head).size() == vec3i{4, 4, 4});
     REQUIRE(models.read(editable_head).size() == vec3i{4, 4, 4});
-    auto old_static = fx.library.find_resource(small_ref);
+    auto old_static = fx.library.find(small_ref);
     fx.library.clear_resources();
     REQUIRE_FALSE(old_static.valid());
     REQUIRE(models.resource(editable_head).valid());

@@ -33,8 +33,8 @@ auto chunk_loader::request(
     return true;
 }
 
-auto chunk_loader::try_pop_completed() -> std::unique_ptr<gen_column> {
-    std::unique_ptr<gen_column> col;
+auto chunk_loader::try_pop_completed() -> std::unique_ptr<terrain_column_draft> {
+    std::unique_ptr<terrain_column_draft> col;
     {
         std::scoped_lock lock(completed_mutex_);
         if (completed_queue_.empty()) {
@@ -43,7 +43,7 @@ auto chunk_loader::try_pop_completed() -> std::unique_ptr<gen_column> {
         col = std::move(completed_queue_.front());
         completed_queue_.pop();
     }
-    pending_columns_.erase(col->get_coord());
+    pending_columns_.erase(col->coord);
     return col;
 }
 
@@ -93,28 +93,18 @@ auto chunk_loader::generate_(
 ) -> void {
     const auto started = std::chrono::steady_clock::now();
 
-    auto col = std::make_unique<gen_column>(coord.x, coord.y);
+    auto col   = std::make_unique<terrain_column_draft>();
+    col->coord = coord;
 
-    terrain_context ctx{
-        .cx              = coord.x,
-        .cz              = coord.y,
-        .voxels_per_cell = voxels_per_cell_,
-        .create_chunk    = [&col](int32 y) -> chunk_data& {
-            return col->create_chunk(y, chunk_data{});
-        }
-    };
+    terrain_context ctx{.cx = coord.x, .cz = coord.y, .voxels_per_cell = voxels_per_cell_};
 
     generator_->generate(ctx);
-    col->set_phase(column_phase::terrain);
-
-    for (auto& [y, cd] : col->get_all_chunk_data()) {
-        static_cast<void>(cd.volume->read_voxels().scan_fill());
-    }
+    col->chunks = std::move(ctx.chunks);
 
     const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now() - started
     );
-    record_column_(static_cast<uint64>(elapsed.count()), col->get_all_chunk_data().size());
+    record_column_(static_cast<uint64>(elapsed.count()), col->chunks.size());
 
     {
         std::scoped_lock lock(completed_mutex_);
@@ -136,16 +126,9 @@ auto perlin_terrain_generator::slope_between(
 }
 
 perlin_terrain_generator::perlin_terrain_generator(
-    vw::content::model_identity_pool& identity_pool, vw::content::page_pool& pool
+    params p
 )
-    : perlin_terrain_generator(identity_pool, pool, params{}) {}
-
-perlin_terrain_generator::perlin_terrain_generator(
-    vw::content::model_identity_pool& identity_pool, vw::content::page_pool& pool, params p
-)
-    : identity_pool_(&identity_pool)
-    , page_pool_(&pool)
-    , params_(p)
+    : params_(p)
     , biomes_(p.biomes.empty() ? default_biomes() : p.biomes)
     , noise_(p.seed)
     , regions_(
@@ -242,7 +225,7 @@ auto perlin_terrain_generator::cave_openness_at(
 }
 
 auto perlin_terrain_generator::carve_caves_(
-    ::vw::content::model_edit_access& writer,
+    ::vw::content::model_draft& voxels,
     terrain_context& ctx,
     int32 chunk_y,
     const column_profile& profile
@@ -378,7 +361,7 @@ auto perlin_terrain_generator::carve_caves_(
                         for (int32 x = cx * stride; x < x_end; ++x) {
                             const float32 tx = static_cast<float32>(x - (cx * stride)) * inv;
                             if (std::lerp(z0v, z1v, tx) > 0.0F) {
-                                writer.set(x, y, z, color_ids::air);
+                                voxels.set_voxel({x, y, z}, color_ids::air).value();
                             }
                         }
                     }
@@ -721,7 +704,7 @@ auto perlin_terrain_generator::cover_of_(
     const terrain_context&,
     int32 chunk_y,
     const column_profile& profile,
-    ::vw::content::content_read_view voxels,
+    const ::vw::content::model_draft& voxels,
     const plant_footing& footing
 ) const -> ::vw::content::cover_layer {
     constexpr int32 s = 64;
@@ -744,10 +727,10 @@ auto perlin_terrain_generator::cover_of_(
             if (local_y < 0 || local_y >= s || profile.bottom[(x * s) + z] > surface) {
                 continue;
             }
-            if (voxels.get_color(x, local_y, z).is_empty()) {
+            if (voxels.read().voxel_at({x, local_y, z}).is_empty()) {
                 continue;
             }
-            if (local_y + 1 < s && !voxels.get_color(x, local_y + 1, z).is_empty()) {
+            if (local_y + 1 < s && !voxels.read().voxel_at({x, local_y + 1, z}).is_empty()) {
                 continue;
             }
             entries.push_back({.support = vec3i{x, local_y, z}, .form = form});
@@ -768,20 +751,17 @@ auto perlin_terrain_generator::generate_chunk(
 
     const int32 voxels_per_cell = profile.voxels_per_cell;
 
-    auto mdl = ::vw::content::create_model_resource(
-        *identity_pool_,
-        *page_pool_,
-        vec3i{s, s, s},
-        params_.world_units_per_voxel * voxels_per_cell
-    );
+    auto voxels =
+        ::vw::content::model_draft::create(
+            {s, s, s}, params_.world_units_per_voxel * voxels_per_cell
+        )
+            .value();
 
     constexpr int32 p  = column_profile::page;
     constexpr int32 pn = column_profile::pages;
 
     const int32 base_y      = chunk_y * s;
     const int32 bottom_cell = profile.cell_of(params_.world_bottom_y);
-
-    auto writer = mdl.edit();
 
     for (int32 py = 0; py < pn; ++py) {
         const int32 y0 = base_y + (py * p);
@@ -806,7 +786,7 @@ auto perlin_terrain_generator::generate_chunk(
 
                 if (one_rock && y0 > profile.cell_of(profile.page_max_bottom[page]) &&
                     ((y1 * voxels_per_cell) + voxels_per_cell - 1) < profile.page_min_rock[page]) {
-                    writer.fill_page(px, py, pz, rock_color_at(y0 * voxels_per_cell));
+                    voxels.fill_page({px, py, pz}, rock_color_at(y0 * voxels_per_cell)).value();
                     continue;
                 }
 
@@ -833,7 +813,8 @@ auto perlin_terrain_generator::generate_chunk(
                             const int32 wy =
                                 cell_y == surface_cell ? surface : cell_y * voxels_per_cell;
 
-                            writer.set(x, cell_y - base_y, z, color_at(wy, surface, paint));
+                            voxels.set_voxel({x, cell_y - base_y, z}, color_at(wy, surface, paint))
+                                .value();
                         }
                     }
                 }
@@ -841,16 +822,14 @@ auto perlin_terrain_generator::generate_chunk(
         }
     }
 
-    carve_caves_(writer, ctx, chunk_y, profile);
-    plant_chunk_(writer, mdl.read(), vec3i{ctx.cx * s, base_y, ctx.cz * s}, plants);
+    carve_caves_(voxels, ctx, chunk_y, profile);
+    plant_chunk_(voxels, vec3i{ctx.cx * s, base_y, ctx.cz * s}, plants);
 
-    writer.compact_pages();
+    voxels.compact_pages();
 
-    auto cover                = cover_of_(ctx, chunk_y, profile, mdl.read(), footing);
-    ctx.create_chunk(chunk_y) = {
-        vec3i{ctx.cx, chunk_y, ctx.cz},
-        std::make_shared<vw::content::chunk_volume>(std::move(mdl), std::move(cover))
-    };
+    const vec3i coord{ctx.cx, chunk_y, ctx.cz};
+    auto cover = cover_of_(ctx, chunk_y, profile, voxels, footing);
+    ctx.chunks.push_back({coord, std::move(voxels), std::move(cover)});
 }
 
 }  // namespace vw::ecs

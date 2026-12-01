@@ -287,7 +287,7 @@ auto grass_renderer::ensure_frame_buffers_(
 }
 
 auto grass_renderer::mesh_for_(
-    ecs::world& world, uint8 form, color_id look
+    uint8 form, color_id look
 ) -> std::optional<uint16> {
     const auto kind = static_cast<uint16>((static_cast<uint32>(form) << 8U) | look.value);
     if (const auto it = mesh_by_kind_.find(kind); it != mesh_by_kind_.end()) {
@@ -298,8 +298,7 @@ auto grass_renderer::mesh_for_(
     }
     tufts_->done_one();
 
-    const auto tuft =
-        ecs::grow_grass_tuft(world.resource<::vw::content::model_registry>(), form, look);
+    const auto tuft  = ecs::grow_grass_tuft(form, look);
     const mesh built = greedy_mesh_generator::generate_mesh_data(
         mesh_scratch_, mesh_source{.voxels = tuft.read(), .materials = &catalog_->materials}
     );
@@ -309,7 +308,7 @@ auto grass_renderer::mesh_for_(
     const tuft_mesh entry{
         .quad_offset = static_cast<uint32>(quads_.size()),
         .quad_count  = count,
-        .corners     = model_volumes_->keep_copy(tuft),
+        .corners     = model_volumes_->keep_copy(tuft.read()),
     };
     quads_.insert(quads_.end(), built.quads.begin(), built.quads.begin() + count);
     ++quads_revision_;
@@ -321,11 +320,7 @@ auto grass_renderer::mesh_for_(
 }
 
 auto grass_renderer::refresh_chunk_(
-    ecs::world& world,
-    const ecs::world_grid& grid,
-    vec3i coord,
-    const ecs::chunk& c,
-    chunk_grass& entry
+    const ecs::world_grid& grid, vec3i coord, const ecs::chunk& c, chunk_grass& entry
 ) -> bool {
     const auto cover = grid.read_cover(coord);
     const auto vs    = static_cast<float32>(grid.world_units_per_voxel());
@@ -341,7 +336,7 @@ auto grass_renderer::refresh_chunk_(
         if (look.is_empty()) {
             return;
         }
-        const auto found = mesh_for_(world, e.form, look);
+        const auto found = mesh_for_(e.form, look);
         if (!found) {
             complete = false;
             return;
@@ -451,7 +446,7 @@ auto grass_renderer::prepare(
                     entry.look_revision != cover.look_revision();
                 bool refreshed = false;
                 if (stale && refreshes < refreshes_per_frame && !refresh_slice.exhausted()) {
-                    refreshed = refresh_chunk_(world, *grid, coord, *c, entry);
+                    refreshed = refresh_chunk_(*grid, coord, *c, entry);
                     ++refreshes;
                     refresh_slice.done_one();
                 }

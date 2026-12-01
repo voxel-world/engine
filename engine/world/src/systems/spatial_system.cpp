@@ -342,11 +342,12 @@ auto spatial_system::closest_voxel_hit(
 
         const auto& model_comp = reg.get<model_component>(ent);
 
-        if (!model_comp.has_model() || !model_comp.visible) {
+        const auto view = model_comp.read();
+        if (!view.valid() || !model_comp.visible) {
             continue;
         }
 
-        const vec3i model_size = model_comp.size();
+        const vec3i model_size = view.size();
 
         if (model_size.x <= 0 || model_size.y <= 0 || model_size.z <= 0) {
             continue;
@@ -453,7 +454,7 @@ auto spatial_system::closest_voxel_hit(
             bool is_out_of_bounds =  //
                 x == -1 || x == width || y == -1 || y == height || z == -1 || z == depth;
 
-            if (!is_out_of_bounds && !model_comp.is_empty(x, y, z)) {
+            if (!is_out_of_bounds && !view.voxel_at({x, y, z}).is_empty()) {
                 vec3f hit_point_local{
                     static_cast<float>(x) + 0.5f,
                     static_cast<float>(y) + 0.5f,

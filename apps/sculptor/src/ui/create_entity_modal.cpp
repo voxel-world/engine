@@ -229,14 +229,14 @@ auto create_entity_modal::pick_model_file_(
 ) -> void {
     model_file_ = ref;
 
-    const auto loaded = library_->load_resource(ref);
+    const auto loaded = library_->load(ref);
     if (!loaded.has_value()) {
         model_file_info_ = "failed to load";
         return;
     }
 
     const auto volume = loaded->read();
-    const auto size   = volume.size();
+    const auto size   = volume->size();
 
     model_file_info_ = std::format("{}x{}x{}", size.x, size.y, size.z);
 }
@@ -351,7 +351,7 @@ auto create_entity_modal::create_entity_() -> bool {
                     )
                 );
             } else {
-                if (model_file_.empty() || !library_->load_resource(model_file_).has_value()) {
+                if (model_file_.empty() || !library_->load(model_file_).has_value()) {
                     error_ = "Choose a volume file that loads.";
                     return false;
                 }

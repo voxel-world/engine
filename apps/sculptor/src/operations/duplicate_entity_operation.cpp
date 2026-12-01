@@ -99,8 +99,6 @@ auto duplicate_entity_operation::execute() -> void {
         vw::content::mirrored_orientation(*params_.mirror) :
         vw::content::rotated_orientation(vw::content::voxel_axis::y, 0);
 
-    auto& model_reg = world.resource<vw::content::model_registry>();
-
     std::vector<copied_node> planned;
     for (vw::content::vox_entity_data& data : copied.entities) {
         const auto renamed = params_.names.find(data.name);
@@ -118,8 +116,11 @@ auto duplicate_entity_operation::execute() -> void {
         };
 
         if (world.has<ecs::model_component>(original)) {
-            if (const auto held = world.system<ecs::model_system>().resource(original)) {
-                node.volume = vw::content::reoriented(held, turned, model_reg);
+            if (const auto held = world.system<ecs::model_system>().read(original); held.valid()) {
+                auto draft = vw::content::reoriented(held, turned);
+                if (!draft)
+                    return;
+                node.volume.emplace(std::move(*draft));
             }
         }
         if (world.has<ecs::socket_component>(original)) {
@@ -167,7 +168,7 @@ auto duplicate_entity_operation::execute() -> void {
 
     auto& socket_sys = world.system<ecs::socket_system>();
 
-    for (const copied_node& node : planned) {
+    for (copied_node& node : planned) {
         const auto found = made.name_to_entity.find(node.name);
         if (found == made.name_to_entity.end()) {
             continue;
@@ -191,9 +192,9 @@ auto duplicate_entity_operation::execute() -> void {
             if (!world.has<ecs::model_component>(ent)) {
                 world.modify(ent).with<ecs::model_component>();
             }
-            static_cast<void>(world.system<ecs::model_system>().assign_copy(
-                ent, node.volume, vw::content::asset_ref{}
-            ));
+            static_cast<void>(
+                world.system<ecs::model_system>().replace_content(ent, std::move(*node.volume))
+            );
         }
 
         if (params_.mirror && world.has<ecs::collider_component>(ent)) {
@@ -228,32 +229,13 @@ auto duplicate_entity_operation::execute() -> void {
         auto retained = cached.version.retain();
         if (retained && params_.mirror) {
             auto& models = world.system<ecs::model_system>();
-            auto built   = models.store().fork(cached.version);
-            if (!built) {
+            auto draft   = vw::content::reoriented(cached.version.read(), turned);
+            if (!draft)
                 continue;
-            }
-            auto owner = models.store().create_dynamic(std::move(*built));
-            if (!owner) {
+            auto transformed = models.store().create_dynamic(std::move(*draft));
+            if (!transformed)
                 continue;
-            }
-            auto borrowed = vw::content::resource_from(models.store(), owner->reference());
-            if (!borrowed) {
-                continue;
-            }
-            const auto turned_volume = vw::content::reoriented(*borrowed, turned, model_reg);
-            if (!turned_volume) {
-                continue;
-            }
-            auto copied_content =
-                vw::content::copy_model_content(models.store(), turned_volume.read());
-            if (!copied_content) {
-                continue;
-            }
-            auto transformed = models.store().create_dynamic(std::move(*copied_content));
-            if (!transformed) {
-                continue;
-            }
-            retained = models.store().acquire_read(transformed->reference());
+            retained = transformed->handle().snapshot();
         }
         if (retained) {
             const auto source_ref = cached.source;

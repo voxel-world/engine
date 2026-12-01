@@ -24,7 +24,7 @@ auto set_pivot_operation::execute() -> void {
         return;
     }
     const auto edited = engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& edit) {
-        edit.set_pivot(params_.new_pivot);
+        return edit.set_pivot(params_.new_pivot);
     });
     if (edited) {
         state_->file.dirty_models.insert(ent);

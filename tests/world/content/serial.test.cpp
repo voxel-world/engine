@@ -590,17 +590,17 @@ TEST_CASE(
 namespace {
 
 auto parse_voxm(
-    vw::content::model_registry& registry, std::string_view text
+    std::string_view text
 ) {
     static const voxel_catalog catalog;
 
     std::istringstream input{std::string{text}};
-    vw::content::voxm_deserializer deserializer{registry, catalog};
+    vw::content::voxm_deserializer deserializer{catalog};
     return deserializer.deserialize(input);
 }
 
 auto write_voxm(
-    const vw::content::model& model
+    vw::content::model_view model
 ) -> std::string {
     std::ostringstream output;
     vw::content::voxm_serializer{model}.serialize(output);
@@ -610,31 +610,38 @@ auto write_voxm(
 }  // namespace
 
 TEST_CASE(
+    "voxm refuses an invalid model view before writing a header", "[serial]"
+) {
+    std::ostringstream stream;
+    vw::content::voxm_serializer{vw::content::model_view{}}.serialize(stream);
+    CHECK(stream.fail());
+    CHECK(stream.str().empty());
+}
+
+TEST_CASE(
     "a voxm volume survives a round trip", "[serial]"
 ) {
-    vw::content::model_registry registry;
+    auto source = vw::content::model_draft::create(vec3i{6, 4, 3});
+    REQUIRE(source->set_pivot(vec3f{2.5F, 1.5F, 0.5F}));
+    REQUIRE(source->set_voxel(vec3i{0, 0, 0}, color_ids::gray[14]));
+    REQUIRE(source->set_voxel(vec3i{1, 0, 0}, color_ids::gray[14]));
+    REQUIRE(source->set_voxel(vec3i{2, 0, 0}, color_ids::gray[16]));
+    REQUIRE(source->set_voxel(vec3i{5, 3, 2}, color_ids::gray[18]));
+    REQUIRE(source->set_voxel(vec3i{3, 1, 1}, voxel{color_ids::amber[8], material_ids::lamp}));
+    REQUIRE(source->set_voxel(vec3i{4, 1, 1}, voxel{color_ids::amber[8], material_ids::glow}));
 
-    const auto source = registry.create_unnamed(vec3i{6, 4, 3});
-    source->set_pivot(vec3f{2.5F, 1.5F, 0.5F});
-    source->set_voxel(vec3i{0, 0, 0}, color_ids::gray[14]);
-    source->set_voxel(vec3i{1, 0, 0}, color_ids::gray[14]);
-    source->set_voxel(vec3i{2, 0, 0}, color_ids::gray[16]);
-    source->set_voxel(vec3i{5, 3, 2}, color_ids::gray[18]);
-    source->set_voxel(vec3i{3, 1, 1}, voxel{color_ids::amber[8], material_ids::lamp});
-    source->set_voxel(vec3i{4, 1, 1}, voxel{color_ids::amber[8], material_ids::glow});
-
-    const auto restored = parse_voxm(registry, write_voxm(*source));
+    const auto restored = parse_voxm(write_voxm(source->read()));
 
     REQUIRE(restored.has_value());
 
-    const auto& model = **restored;
-    REQUIRE(model.size() == source->size());
-    REQUIRE(model.pivot() == source->pivot());
+    const auto model = restored->read();
+    REQUIRE(model.size() == source->read().size());
+    REQUIRE(model.pivot() == source->read().pivot());
 
-    for (int32 z = 0; z < model.depth(); ++z) {
-        for (int32 y = 0; y < model.height(); ++y) {
-            for (int32 x = 0; x < model.width(); ++x) {
-                REQUIRE(model.get_voxel(x, y, z) == source->get_voxel(x, y, z));
+    for (int32 z = 0; z < model.size().z; ++z) {
+        for (int32 y = 0; y < model.size().y; ++y) {
+            for (int32 x = 0; x < model.size().x; ++x) {
+                REQUIRE(model.voxel_at({x, y, z}) == source->read().voxel_at({x, y, z}));
             }
         }
     }
@@ -643,14 +650,12 @@ TEST_CASE(
 TEST_CASE(
     "a voxm run collapses a row of equal voxels", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
-    const auto source = registry.create_unnamed(vec3i{8, 1, 1});
+    auto source = vw::content::model_draft::create(vec3i{8, 1, 1});
     for (int32 x = 0; x < 8; ++x) {
-        source->set_voxel(vec3i{x, 0, 0}, color_ids::green[4]);
+        REQUIRE(source->set_voxel(vec3i{x, 0, 0}, color_ids::green[4]));
     }
 
-    const auto text = write_voxm(*source);
+    const auto text = write_voxm(source->read());
 
     std::istringstream lines{text};
     std::string line;
@@ -668,17 +673,15 @@ TEST_CASE(
 TEST_CASE(
     "a voxm run ends where the material changes", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
-    const auto source = registry.create_unnamed(vec3i{8, 1, 1});
+    auto source = vw::content::model_draft::create(vec3i{8, 1, 1});
     for (int32 x = 0; x < 8; ++x) {
-        source->set_voxel(
+        REQUIRE(source->set_voxel(
             vec3i{x, 0, 0},
             voxel{color_ids::green[4], x < 5 ? material_ids::inert : material_ids::leaves}
-        );
+        ));
     }
 
-    const auto text = write_voxm(*source);
+    const auto text = write_voxm(source->read());
 
     REQUIRE(text.contains(std::format("r 0 0 0 5 {} 0\n", color_ids::green[4].value)));
     REQUIRE(text.contains(
@@ -690,10 +693,7 @@ TEST_CASE(
 TEST_CASE(
     "a voxm run without a material is a parse error", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
     const auto restored = parse_voxm(
-        registry,
         "# Voxm File Version 5.0\n"
         "size 2 2 2\n"
         "r 0 0 0 1 51\n"
@@ -706,10 +706,7 @@ TEST_CASE(
 TEST_CASE(
     "a voxm file from before materials is rejected", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
     const auto restored = parse_voxm(
-        registry,
         "# Voxm File Version 4.0\n"
         "size 2 2 2\n"
         "r 0 0 0 1 51\n"
@@ -722,22 +719,17 @@ TEST_CASE(
 TEST_CASE(
     "an empty voxm volume is a valid file", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
-    const auto source   = registry.create_unnamed(vec3i{4, 4, 4});
-    const auto restored = parse_voxm(registry, write_voxm(*source));
+    auto source         = vw::content::model_draft::create(vec3i{4, 4, 4});
+    const auto restored = parse_voxm(write_voxm(source->read()));
 
     REQUIRE(restored.has_value());
-    REQUIRE((*restored)->size() == vec3i{4, 4, 4});
+    REQUIRE(restored->read().size() == vec3i{4, 4, 4});
 }
 
 TEST_CASE(
     "a voxm file of an unsupported major version is rejected", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
     const auto restored = parse_voxm(
-        registry,
         "# Voxm File Version 99.0\n"
         "size 2 2 2\n"
     );
@@ -749,10 +741,7 @@ TEST_CASE(
 TEST_CASE(
     "a voxm file numbered by the six shade palette is rejected", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
     const auto restored = parse_voxm(
-        registry,
         "# Voxm File Version 3.0\n"
         "size 2 2 2\n"
         "r 0 0 0 1 41\n"
@@ -765,10 +754,7 @@ TEST_CASE(
 TEST_CASE(
     "a voxm run outside the volume is a parse error", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
     const auto restored = parse_voxm(
-        registry,
         "size 2 2 2\n"
         "r 0 0 0 5 51 0\n"
     );
@@ -776,7 +762,6 @@ TEST_CASE(
     REQUIRE_FALSE(restored.has_value());
 
     const auto inside = parse_voxm(
-        registry,
         "size 2 2 2\n"
         "r 0 0 0 2 51 0\n"
     );
@@ -787,73 +772,75 @@ TEST_CASE(
 TEST_CASE(
     "a voxm file without a size is a parse error", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
-    const auto restored = parse_voxm(registry, "pivot 0 0 0\n");
+    const auto restored = parse_voxm("pivot 0 0 0\n");
 
     REQUIRE_FALSE(restored.has_value());
 }
 
 TEST_CASE(
+    "voxm enforces the model size limit before allocating a draft", "[serial][model]"
+) {
+    REQUIRE(parse_voxm("size 64 1 1\nr 63 0 0 1 51 0\n"));
+    for (const auto text : {"size 65 1 1\n", "size 1 65 1\n", "size 1 1 65\nr 0 0 0 1 51 0\n"}) {
+        const auto result = parse_voxm(text);
+        REQUIRE_FALSE(result);
+        CHECK(result.error() == vw::content::voxm_deserializer::error_type::parse_error);
+    }
+}
+
+TEST_CASE(
     "a voxm voxel outside the catalog still parses", "[serial]"
 ) {
-    vw::content::model_registry registry;
-
     const auto restored = parse_voxm(
-        registry,
         "size 2 2 2\n"
         "r 0 0 0 1 200 0\n"
     );
 
     REQUIRE(restored.has_value());
-    REQUIRE((*restored)->get_color(0, 0, 0) == color_id{200});
+    REQUIRE(restored->read().voxel_at({0, 0, 0}).color == color_id{200});
 }
 
 TEST_CASE(
     "voxm 5.1 round trips units and state runs independently of material runs",
     "[serial][model_document]"
 ) {
-    vw::content::model_registry registry;
-    vw::content::model source{registry.get_identity_pool(), registry.get_page_pool(), 9, 3, 2, 16};
+    auto source = vw::content::model_draft::create({9, 3, 2}, 16).value();
     {
-        vw::content::model_writer writer{source};
         for (int32 x = 0; x < 9; ++x) {
-            writer.set(
+            REQUIRE(source.set_voxel(
                 {x, 1, 1}, {color_ids::green[4], x < 5 ? material_ids::inert : material_ids::leaves}
-            );
-            writer.set_state({x, 1, 1}, voxel_state{static_cast<uint8>(x < 8 ? 255 : 3)});
+            ));
+            REQUIRE(source.set_state({x, 1, 1}, voxel_state{static_cast<uint8>(x < 8 ? 255 : 3)}));
         }
     }
-    source.set_pivot({-1.5F, 2.0F, 3.5F});
-    const auto text = write_voxm(source);
+    REQUIRE(source.set_pivot({-1.5F, 2.0F, 3.5F}));
+    const auto text = write_voxm(source.read());
     REQUIRE(text.starts_with("# Voxm File Version 5.1\n"));
     REQUIRE(text.contains("units 16\n"));
     REQUIRE(text.contains("s 0 1 1 8 255\n"));
     REQUIRE(text.contains("s 8 1 1 1 3\n"));
-    const auto restored = parse_voxm(registry, text);
+    const auto restored = parse_voxm(text);
     REQUIRE(restored);
-    REQUIRE((*restored)->world_units_per_voxel() == 16);
-    REQUIRE((*restored)->size() == source.size());
-    REQUIRE((*restored)->pivot() == source.pivot());
+    REQUIRE(restored->read().world_units_per_voxel() == 16);
+    REQUIRE(restored->read().size() == source.read().size());
+    REQUIRE(restored->read().pivot() == source.read().pivot());
     for (int32 z = 0; z < 2; ++z) {
         for (int32 y = 0; y < 3; ++y) {
             for (int32 x = 0; x < 9; ++x) {
-                REQUIRE((*restored)->get_voxel(x, y, z) == source.get_voxel(x, y, z));
-                REQUIRE((*restored)->get_state(x, y, z) == source.get_state(x, y, z));
+                REQUIRE(restored->read().voxel_at({x, y, z}) == source.read().voxel_at({x, y, z}));
+                REQUIRE(restored->read().state_at({x, y, z}) == source.read().state_at({x, y, z}));
             }
         }
     }
-    const auto legacy =
-        parse_voxm(registry, "# Voxm File Version 5.0\nsize 1 1 1\nr 0 0 0 1 51 0\n");
+    const auto legacy = parse_voxm("# Voxm File Version 5.0\nsize 1 1 1\nr 0 0 0 1 51 0\n");
     REQUIRE(legacy);
-    REQUIRE((*legacy)->world_units_per_voxel() == 1);
-    REQUIRE((*legacy)->get_state(0, 0, 0) == voxel_state{});
+    REQUIRE(legacy->read().world_units_per_voxel() == 1);
+    REQUIRE(legacy->read().state_at({0, 0, 0}) == voxel_state{});
 }
 
 TEST_CASE(
     "voxm validates new units and state commands without run overflow", "[serial][model_document]"
 ) {
-    vw::content::model_registry registry;
     for (const std::string_view commands : {
              "units 0\n",
              "units -1\n",
@@ -876,9 +863,9 @@ TEST_CASE(
              "s 0 0 0 1\n",
          }) {
         INFO(commands);
-        REQUIRE_FALSE(parse_voxm(
-            registry, std::string{"# Voxm File Version 5.1\nsize 2 2 2\n"} + std::string{commands}
-        ));
+        REQUIRE_FALSE(
+            parse_voxm(std::string{"# Voxm File Version 5.1\nsize 2 2 2\n"} + std::string{commands})
+        );
     }
 }
 
@@ -889,14 +876,13 @@ TEST_CASE(
     const auto materials =
         std::array{material_def{.id = material_id{201}, .name = "custom.material", .emission = 7}};
     const voxel_catalog catalog{colors, materials};
-    vw::content::model_registry registry;
-    const auto source = registry.create_unnamed(vec3i{2, 1, 1});
+    auto source = vw::content::model_draft::create(vec3i{2, 1, 1});
     const voxel expected{color_id{200}, material_id{201}};
-    source->set_voxel(vec3i{0, 0, 0}, expected);
-    std::istringstream input{write_voxm(*source)};
-    vw::content::voxm_deserializer parser{registry, catalog};
+    REQUIRE(source->set_voxel(vec3i{0, 0, 0}, expected));
+    std::istringstream input{write_voxm(source->read())};
+    vw::content::voxm_deserializer parser{catalog};
     const auto restored = parser.deserialize(input);
     REQUIRE(restored);
-    CHECK((*restored)->get_voxel(0, 0, 0) == expected);
-    CHECK((*restored)->get_voxel(1, 0, 0).is_empty());
+    CHECK(restored->read().voxel_at({0, 0, 0}) == expected);
+    CHECK(restored->read().voxel_at({1, 0, 0}).is_empty());
 }

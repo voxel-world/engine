@@ -10,30 +10,26 @@ namespace {
 
 constexpr vec3i block_size{6, 5, 4};
 
-auto make_block(
-    vw::content::model_registry& registry
-) -> std::shared_ptr<vw::content::model> {
-    auto m = registry.create_unnamed(block_size);
-    {
-        vw::content::model_writer writer{*m};
-        writer.set(1, 1, 1, color_ids::gray[8]);
-        writer.set(2, 1, 1, color_ids::gray[14]);
-        writer.set(2, 2, 1, color_ids::gray[4]);
-        writer.set(5, 4, 3, color_ids::gray[18]);
-    }
-    m->set_pivot(vec3f{3.f, 2.5f, 2.f});
-    return m;
+auto make_block() -> vw::content::model_draft {
+    auto m = vw::content::model_draft::create(block_size);
+    m->set_voxel({1, 1, 1}, color_ids::gray[8]).value();
+    m->set_voxel({2, 1, 1}, color_ids::gray[14]).value();
+    m->set_voxel({2, 2, 1}, color_ids::gray[4]).value();
+    m->set_voxel({5, 4, 3}, color_ids::gray[18]).value();
+
+    m->set_pivot(vec3f{3.f, 2.5f, 2.f}).value();
+    return std::move(*m);
 }
 
 auto solid_count(
-    const vw::content::model& m
+    vw::content::model_view m
 ) -> int32 {
     int32 count     = 0;
     const auto size = m.size();
     for (int32 x = 0; x < size.x; ++x) {
         for (int32 y = 0; y < size.y; ++y) {
             for (int32 z = 0; z < size.z; ++z) {
-                count += m.is_empty(x, y, z) ? 0 : 1;
+                count += m.voxel_at({x, y, z}).is_empty() ? 0 : 1;
             }
         }
     }
@@ -56,8 +52,7 @@ TEST_CASE(
 TEST_CASE(
     "edits set, repaint and erase voxels in a new volume", "[rewrite]"
 ) {
-    vw::content::model_registry registry;
-    const auto source = make_block(registry);
+    const auto source = make_block();
 
     const std::array edits{
         vw::content::voxel_edit{.position = {0, 0, 0}, .value = color_ids::gray[2]},
@@ -65,54 +60,52 @@ TEST_CASE(
         vw::content::voxel_edit{.position = {2, 2, 1}, .value = color_id{}},
     };
 
-    const auto result = vw::content::edited(*source, edits, registry);
+    const auto result = vw::content::edited(source.read(), edits);
 
-    REQUIRE(result != nullptr);
-    CHECK(result->size() == block_size);
-    CHECK(result->pivot() == source->pivot());
-    CHECK(result->get_color(0, 0, 0) == color_ids::gray[2]);
-    CHECK(result->get_color(1, 1, 1) == color_ids::gray[16]);
-    CHECK(result->is_empty(2, 2, 1));
-    CHECK(result->get_color(2, 1, 1) == color_ids::gray[14]);
-    CHECK(result->get_color(5, 4, 3) == color_ids::gray[18]);
-    CHECK(solid_count(*result) == 4);
+    REQUIRE(result);
+    CHECK(result->read().size() == block_size);
+    CHECK(result->read().pivot() == source.read().pivot());
+    CHECK(result->read().voxel_at({0, 0, 0}).color == color_ids::gray[2]);
+    CHECK(result->read().voxel_at({1, 1, 1}).color == color_ids::gray[16]);
+    CHECK(result->read().voxel_at({2, 2, 1}).is_empty());
+    CHECK(result->read().voxel_at({2, 1, 1}).color == color_ids::gray[14]);
+    CHECK(result->read().voxel_at({5, 4, 3}).color == color_ids::gray[18]);
+    CHECK(solid_count(result->read()) == 4);
 }
 
 TEST_CASE(
     "edits leave the source volume as it was", "[rewrite]"
 ) {
-    vw::content::model_registry registry;
-    const auto source = make_block(registry);
+    const auto source = make_block();
 
     const std::array edits{vw::content::voxel_edit{.position = {1, 1, 1}, .value = color_id{}}};
-    const auto result = vw::content::edited(*source, edits, registry);
+    const auto result = vw::content::edited(source.read(), edits);
 
-    CHECK(result.get() != source.get());
-    CHECK(source->get_color(1, 1, 1) == color_ids::gray[8]);
-    CHECK(solid_count(*source) == 4);
+    REQUIRE(result);
+    CHECK(result->read().voxel_at({1, 1, 1}).is_empty());
+    CHECK(source.read().voxel_at({1, 1, 1}).color == color_ids::gray[8]);
+    CHECK(solid_count(source.read()) == 4);
 }
 
 TEST_CASE(
     "a later edit of one cell wins over an earlier one", "[rewrite]"
 ) {
-    vw::content::model_registry registry;
-    const auto source = make_block(registry);
+    const auto source = make_block();
 
     const std::array edits{
         vw::content::voxel_edit{.position = {3, 3, 3}, .value = color_ids::gray[2]},
         vw::content::voxel_edit{.position = {3, 3, 3}, .value = color_ids::gray[10]},
     };
 
-    const auto result = vw::content::edited(*source, edits, registry);
+    const auto result = vw::content::edited(source.read(), edits);
 
-    CHECK(result->get_color(3, 3, 3) == color_ids::gray[10]);
+    CHECK(result->read().voxel_at({3, 3, 3}).color == color_ids::gray[10]);
 }
 
 TEST_CASE(
     "an edit outside the volume is dropped", "[rewrite]"
 ) {
-    vw::content::model_registry registry;
-    const auto source = make_block(registry);
+    const auto source = make_block();
 
     const std::array edits{
         vw::content::voxel_edit{.position = {6, 0, 0}, .value = color_ids::gray[2]},
@@ -120,84 +113,78 @@ TEST_CASE(
         vw::content::voxel_edit{.position = {0, 0, 40}, .value = color_ids::gray[2]},
     };
 
-    const auto result = vw::content::edited(*source, edits, registry);
+    const auto result = vw::content::edited(source.read(), edits);
 
-    CHECK(solid_count(*result) == 4);
+    CHECK(solid_count(result->read()) == 4);
 }
 
 TEST_CASE(
     "growing at the low side shifts the voxels and the pivot with them", "[rewrite]"
 ) {
-    vw::content::model_registry registry;
-    const auto source = make_block(registry);
+    const auto source = make_block();
 
-    const auto result = vw::content::resized(*source, vec3i{2, 0, 1}, vec3i{0, 3, 0}, registry);
+    const auto result = vw::content::resized(source.read(), vec3i{2, 0, 1}, vec3i{0, 3, 0});
 
-    REQUIRE(result != nullptr);
-    CHECK(result->size() == vec3i{8, 8, 5});
-    CHECK(result->pivot() == vec3f{5.f, 2.5f, 3.f});
-    CHECK(result->get_color(3, 1, 2) == color_ids::gray[8]);
-    CHECK(result->get_color(4, 1, 2) == color_ids::gray[14]);
-    CHECK(result->get_color(4, 2, 2) == color_ids::gray[4]);
-    CHECK(result->get_color(7, 4, 4) == color_ids::gray[18]);
-    CHECK(solid_count(*result) == 4);
+    REQUIRE(result);
+    CHECK(result->read().size() == vec3i{8, 8, 5});
+    CHECK(result->read().pivot() == vec3f{5.f, 2.5f, 3.f});
+    CHECK(result->read().voxel_at({3, 1, 2}).color == color_ids::gray[8]);
+    CHECK(result->read().voxel_at({4, 1, 2}).color == color_ids::gray[14]);
+    CHECK(result->read().voxel_at({4, 2, 2}).color == color_ids::gray[4]);
+    CHECK(result->read().voxel_at({7, 4, 4}).color == color_ids::gray[18]);
+    CHECK(solid_count(result->read()) == 4);
 }
 
 TEST_CASE(
     "growing at the high side leaves every voxel where it was", "[rewrite]"
 ) {
-    vw::content::model_registry registry;
-    const auto source = make_block(registry);
+    const auto source = make_block();
 
-    const auto result = vw::content::resized(*source, vec3i{0, 0, 0}, vec3i{4, 4, 4}, registry);
+    const auto result = vw::content::resized(source.read(), vec3i{0, 0, 0}, vec3i{4, 4, 4});
 
-    REQUIRE(result != nullptr);
-    CHECK(result->size() == vec3i{10, 9, 8});
-    CHECK(result->pivot() == source->pivot());
-    CHECK(result->get_color(1, 1, 1) == color_ids::gray[8]);
-    CHECK(result->get_color(5, 4, 3) == color_ids::gray[18]);
-    CHECK(solid_count(*result) == 4);
+    REQUIRE(result);
+    CHECK(result->read().size() == vec3i{10, 9, 8});
+    CHECK(result->read().pivot() == source.read().pivot());
+    CHECK(result->read().voxel_at({1, 1, 1}).color == color_ids::gray[8]);
+    CHECK(result->read().voxel_at({5, 4, 3}).color == color_ids::gray[18]);
+    CHECK(solid_count(result->read()) == 4);
 }
 
 TEST_CASE(
     "shrinking cuts off the voxels that no longer fit", "[rewrite]"
 ) {
-    vw::content::model_registry registry;
-    const auto source = make_block(registry);
+    const auto source = make_block();
 
-    const auto result =
-        vw::content::resized(*source, vec3i{-1, -1, -1}, vec3i{-2, -1, -1}, registry);
+    const auto result = vw::content::resized(source.read(), vec3i{-1, -1, -1}, vec3i{-2, -1, -1});
 
-    REQUIRE(result != nullptr);
-    CHECK(result->size() == vec3i{3, 3, 2});
-    CHECK(result->pivot() == vec3f{2.f, 1.5f, 1.f});
-    CHECK(result->get_color(0, 0, 0) == color_ids::gray[8]);
-    CHECK(result->get_color(1, 0, 0) == color_ids::gray[14]);
-    CHECK(result->get_color(1, 1, 0) == color_ids::gray[4]);
-    CHECK(solid_count(*result) == 3);
+    REQUIRE(result);
+    CHECK(result->read().size() == vec3i{3, 3, 2});
+    CHECK(result->read().pivot() == vec3f{2.f, 1.5f, 1.f});
+    CHECK(result->read().voxel_at({0, 0, 0}).color == color_ids::gray[8]);
+    CHECK(result->read().voxel_at({1, 0, 0}).color == color_ids::gray[14]);
+    CHECK(result->read().voxel_at({1, 1, 0}).color == color_ids::gray[4]);
+    CHECK(solid_count(result->read()) == 3);
 }
 
 TEST_CASE(
     "a volume cannot be resized to nothing", "[rewrite]"
 ) {
-    vw::content::model_registry registry;
-    const auto source = make_block(registry);
+    const auto source = make_block();
 
-    CHECK(vw::content::resized(*source, vec3i{-6, 0, 0}, vec3i{0, 0, 0}, registry) == nullptr);
-    CHECK(vw::content::resized(*source, vec3i{0, -2, 0}, vec3i{0, -3, 0}, registry) == nullptr);
-    CHECK(vw::content::resized(*source, vec3i{0, 0, -5}, vec3i{0, 0, 0}, registry) == nullptr);
+    CHECK_FALSE(vw::content::resized(source.read(), vec3i{-6, 0, 0}, vec3i{0, 0, 0}));
+    CHECK_FALSE(vw::content::resized(source.read(), vec3i{0, -2, 0}, vec3i{0, -3, 0}));
+    CHECK_FALSE(vw::content::resized(source.read(), vec3i{0, 0, -5}, vec3i{0, 0, 0}));
 }
 
 TEST_CASE(
     "resizing by nothing gives an equal volume", "[rewrite]"
 ) {
-    vw::content::model_registry registry;
-    const auto source = make_block(registry);
+    const auto source = make_block();
 
-    const auto result = vw::content::resized(*source, vec3i{0, 0, 0}, vec3i{0, 0, 0}, registry);
+    const auto result = vw::content::resized(source.read(), vec3i{0, 0, 0}, vec3i{0, 0, 0});
 
-    REQUIRE(result != nullptr);
-    CHECK(result->size() == block_size);
-    CHECK(result->pivot() == source->pivot());
-    CHECK(solid_count(*result) == 4);
+    REQUIRE(result);
+    CHECK(result->read().size() == block_size);
+    CHECK(result->read().pivot() == source.read().pivot());
+    CHECK(solid_count(result->read()) == 4);
 }

@@ -22,7 +22,7 @@ app::app(
     , camera_controller_(0.1f, 5.0f)
 
     , model_library_(
-          eng.get_world().resource<vw::content::model_registry>(),
+          eng.get_world().system<vw::ecs::model_system>().store(),
           eng.get_catalog(),
           app_state::asset_root_name,
           vw::content::model_library_mode::editor_document
@@ -766,25 +766,27 @@ auto app::sync_visibility_() -> void {
 auto app::refresh_volume_bounds_() -> void {
     auto& world = get_engine().get_world();
 
-    vw::content::model_resource model;
+    vw::content::model model;
     const auto it = state_.scene.name_to_entity.find(state_.edited_node());
     if (it != state_.scene.name_to_entity.end() && world.has<ecs::model_component>(it->second)) {
         model = world.system<ecs::model_system>().resource(it->second);
     }
 
-    if (!model) {
-        state_.volume.source = vw::content::invalid_model_identity;
+    const auto view = model.read();
+    if (!view) {
+        state_.volume.source = {};
         state_.volume.occupied.reset();
         return;
     }
 
-    const auto id = model.identity();
-    if (id == state_.volume.source) {
+    const auto id = model.id();
+    if (id == state_.volume.source && view->revision() == state_.volume.revision) {
         return;
     }
 
     state_.volume.source   = id;
-    state_.volume.occupied = vw::content::occupied_bounds(model);
+    state_.volume.revision = view->revision();
+    state_.volume.occupied = vw::content::occupied_bounds(*view);
 }
 
 auto app::render_collider_overlay_() -> void {

@@ -42,16 +42,16 @@ auto chunk_volume::clone_terrain() const -> chunk_volume {
 }
 
 auto chunk_volume::retain_voxels(
-    model_read_lease&& voxels
+    model_snapshot&& voxels
 ) -> std::expected<void, model_error> {
-    if (!voxels_.managed() || !voxels.valid()) {
+    if (!voxels.valid()) {
         return std::unexpected(model_error::invalid_handle);
     }
     const auto source = read_voxels();
     if (!source.valid()) {
         return std::unexpected(model_error::stale_handle);
     }
-    const auto retained = voxels.view();
+    const auto retained = voxels.read();
     if (retained.size() != source.size()) {
         return std::unexpected(model_error::invalid_extents);
     }
@@ -63,10 +63,9 @@ auto chunk_volume::retain_voxels(
 }
 
 auto chunk_volume::bind_voxels(
-    model_resource voxels
+    model voxels
 ) -> std::expected<void, model_error> {
-    if (!voxels.managed() || !voxels.valid() ||
-        voxels.reference().kind != model_kind::dynamic_instance) {
+    if (!voxels.valid()) {
         return std::unexpected(model_error::invalid_handle);
     }
     if (boundary_ != nullptr && boundary_.use_count() != 1) {
@@ -100,11 +99,9 @@ auto chunk_volume::set_boundary_air(
 }
 
 auto chunk_volume::set_boundary_slice(
-    spatial::cube::face face, content_read_view neighbor, const material_set& swaying
+    spatial::cube::face face, model_view neighbor, const material_set& swaying
 ) -> void {
-    constexpr int32 side = face_occupancy::side;
-
-    if (neighbor.width() != side || neighbor.height() != side || neighbor.depth() != side) {
+    if (!neighbor.valid() || neighbor.size() != vec3i{side, side, side}) {
         return;
     }
 
@@ -119,7 +116,7 @@ auto chunk_volume::set_boundary_slice(
     const auto previous_plane  = plane.rows;
     const auto previous_leaves = leaves.rows;
 
-    switch (neighbor.scan_fill()) {
+    switch (scan_fill(neighbor)) {
         case model_fill::solid:
             plane.rows.fill(~uint64{0});
             leaves.clear();
@@ -130,7 +127,7 @@ auto chunk_volume::set_boundary_slice(
             break;
         case model_fill::mixed:
             static_cast<void>(
-                neighbor.extract_face(spatial::cube::opposite(face), plane, swaying, leaves)
+                extract_face(neighbor, spatial::cube::opposite(face), plane, swaying, leaves)
             );
             break;
     }
@@ -154,8 +151,7 @@ auto chunk_volume::boundaries_are_solid() const -> bool {
     }
 
     const auto mdl = read_voxels();
-    if (mdl.width() != face_occupancy::side || mdl.height() != face_occupancy::side ||
-        mdl.depth() != face_occupancy::side) {
+    if (!mdl.valid() || mdl.size() != vec3i{face_occupancy::side}) {
         return false;
     }
 

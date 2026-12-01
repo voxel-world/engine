@@ -22,44 +22,49 @@ mesh_pool::~mesh_pool() {
 
 auto mesh_pool::stop_gen_threads() -> void {
     generation_jobs_.close();
+    for (const auto& pending : pending_) {
+        if (pending.slot != no_slot) {
+            slots_[pending.slot].pending = no_slot;
+        }
+    }
+    pending_.clear();
+    pending_count_ = 0;
 }
 
 auto mesh_pool::wait_for_generation() -> void {
     generation_jobs_.wait();
 }
 
+auto mesh_pool::bucket_of_(
+    vw::content::model_id id
+) const -> std::size_t {
+    return std::hash<vw::content::model_id>{}(id) & (buckets_.size() - 1);
+}
+
 auto mesh_pool::slot_of_(
-    mesh_key key
+    mesh_version version, int32 step
 ) const -> uint32 {
-    return key.model_index < slots_by_model_.size() ?
-        slots_by_model_[key.model_index][key.level] :
-        no_slot;
-}
-
-auto mesh_pool::live_slot_(
-    mesh_key key, uint32 generation
-) -> mesh_slot* {
-    const uint32 at = slot_of_(key);
-    if (at == no_slot) {
-        return nullptr;
+    if (buckets_.empty())
+        return no_slot;
+    const auto level = lod_level_of(step);
+    for (auto at = buckets_[bucket_of_(version.id)]; at != no_slot; at = slots_[at].next) {
+        const auto& slot = slots_[at];
+        if (slot.version == version && slot.level == level)
+            return at;
     }
-
-    auto& slot = slots_[at];
-    return slot.generation == generation ? &slot : nullptr;
+    return no_slot;
 }
 
-auto mesh_pool::live_slot_(
-    mesh_key key, uint32 generation
-) const -> const mesh_slot* {
-    const uint32 at = slot_of_(key);
-    if (at == no_slot) {
-        return nullptr;
+auto mesh_pool::grow_index_() -> void {
+    buckets_.assign(std::max(std::size_t{16}, buckets_.size() * 2), no_slot);
+    for (uint32 at = 0; at < slots_.size(); ++at) {
+        auto& slot = slots_[at];
+        if (slot.live) {
+            auto& first = buckets_[bucket_of_(slot.version.id)];
+            slot.next   = std::exchange(first, at);
+        }
     }
-
-    const auto& slot = slots_[at];
-    return slot.generation == generation ? &slot : nullptr;
 }
-
 auto mesh_pool::drop_mesh_(
     mesh_slot& slot
 ) -> void {
@@ -72,15 +77,31 @@ auto mesh_pool::drop_mesh_(
     --held_;
 }
 
-auto mesh_pool::drop_pending_(
-    uint32 slot_index
+auto mesh_pool::detach_pending_(
+    mesh_slot& slot
 ) -> void {
-    if (slot_index >= slots_.size() || !slots_[slot_index].pending.valid()) {
-        return;
+    if (slot.pending != no_slot) {
+        pending_[slot.pending].slot = no_slot;
+        slot.pending                = no_slot;
+        --pending_count_;
     }
+}
 
-    slots_[slot_index].pending = {};
-    std::erase(pending_slots_, slot_index);
+auto mesh_pool::release_pending_(
+    uint32 pending_index
+) -> void {
+    const auto slot = pending_[pending_index].slot;
+    if (slot != no_slot) {
+        detach_pending_(slots_[slot]);
+    }
+    if (pending_index != pending_.size() - 1) {
+        pending_[pending_index] = std::move(pending_.back());
+        const auto moved_slot   = pending_[pending_index].slot;
+        if (moved_slot != no_slot) {
+            slots_[moved_slot].pending = pending_index;
+        }
+    }
+    pending_.pop_back();
 }
 
 auto mesh_pool::release_slot_(
@@ -92,38 +113,38 @@ auto mesh_pool::release_slot_(
     }
 
     drop_mesh_(slot);
-    drop_pending_(slot_index);
+    detach_pending_(slot);
 
-    slots_by_model_[slot.key.model_index][slot.key.level] = no_slot;
-    slot.live                                             = false;
-    slot.key                                              = {};
-    slot.model_ref                                        = {};
+    auto* entry = &buckets_[bucket_of_(slot.version.id)];
+    while (*entry != slot_index)
+        entry = &slots_[*entry].next;
+    *entry       = slot.next;
+    slot.live    = false;
+    slot.version = {};
+    slot.model   = {};
     slot.chunk_ref.reset();
 
     free_slots_.push_back(slot_index);
 }
 
-auto mesh_pool::retire_stale_(
-    uint32 model_index, uint32 generation
-) -> void {
-    for (int32 level = 0; level < lod_level_count; ++level) {
-        const uint32 at = slot_of_(mesh_key{model_index, static_cast<uint32>(level)});
-        if (at == no_slot || slots_[at].generation == generation) {
-            continue;
-        }
-        release_slot_(at);
-    }
-}
-
 auto mesh_pool::acquire_slot_(
-    mesh_key key, uint32 generation
+    mesh_version version, int32 step
 ) -> uint32 {
-    retire_stale_(key.model_index, generation);
-
-    if (const uint32 at = slot_of_(key); at != no_slot) {
-        return at;
+    if (slots_.size() - free_slots_.size() >= buckets_.size())
+        grow_index_();
+    const auto bucket = bucket_of_(version.id);
+    const auto level  = lod_level_of(step);
+    for (auto at = buckets_[bucket]; at != no_slot;) {
+        const auto& slot = slots_[at];
+        const auto next  = slot.next;
+        if (slot.version.id == version.id) {
+            if (slot.version.revision != version.revision)
+                release_slot_(at);
+            else if (slot.level == level)
+                return at;
+        }
+        at = next;
     }
-
     uint32 slot_index = 0;
     if (!free_slots_.empty()) {
         slot_index = free_slots_.back();
@@ -134,54 +155,50 @@ auto mesh_pool::acquire_slot_(
         slots_.emplace_back();
     }
 
-    auto& slot      = slots_[slot_index];
-    slot.key        = key;
-    slot.live       = true;
-    slot.generation = generation;
-
-    if (key.model_index >= slots_by_model_.size()) {
-        std::array<uint32, lod_level_count> none{};
-        none.fill(no_slot);
-        slots_by_model_.resize(static_cast<std::size_t>(key.model_index) + 1, none);
-    }
-    slots_by_model_[key.model_index][key.level] = slot_index;
+    auto& slot   = slots_[slot_index];
+    slot.version = version;
+    slot.live    = true;
+    slot.level   = level;
+    slot.next    = std::exchange(buckets_[bucket], slot_index);
     return slot_index;
 }
 
 [[nodiscard]] auto mesh_pool::has(
-    const vw::content::model_identity& identity, int32 lod_step
+    mesh_version version, int32 lod_step
 ) const -> bool {
-    const auto* slot = live_slot_(mesh_key_of(identity, lod_step), identity.generation);
-    return slot != nullptr && slot->has_mesh;
+    const auto at = slot_of_(version, lod_step);
+    return at != no_slot && slots_[at].has_mesh;
 }
 
 [[nodiscard]] auto mesh_pool::is_pending(
-    const vw::content::model_identity& identity, int32 lod_step
+    mesh_version version, int32 lod_step
 ) const -> bool {
-    const auto* slot = live_slot_(mesh_key_of(identity, lod_step), identity.generation);
-    return slot != nullptr && slot->pending.valid();
+    const auto at = slot_of_(version, lod_step);
+    return at != no_slot && slots_[at].pending != no_slot;
 }
 
 auto mesh_pool::request_mesh(
-    const vw::content::model_resource& model_ptr,
+    vw::content::model model,
     const std::shared_ptr<vw::content::chunk_volume>& chunk_ptr,
     mesh_options opts
 ) -> bool {
-    const vw::content::model_identity identity = model_ptr.identity();
-
-    if (chunk_ptr != nullptr) {
-        invalidate_boundary(identity, chunk_ptr->boundary_revision());
-    }
-
-    if (has(identity, opts.lod_step) || is_pending(identity, opts.lod_step)) {
+    const auto version = mesh_version::of(model);
+    if (version.revision == 0)
+        return false;
+    if (chunk_ptr)
+        invalidate_boundary(version, chunk_ptr->boundary_revision());
+    const auto existing = slot_of_(version, opts.lod_step);
+    if (existing != no_slot && (slots_[existing].has_mesh || slots_[existing].pending != no_slot))
         return true;
-    }
-
-    const auto slot_index =
-        acquire_slot_(mesh_key_of(identity, opts.lod_step), identity.generation);
-
+    auto snapshot = model.snapshot();
+    if (!snapshot)
+        return false;
+    const auto voxels = snapshot->read();
+    pending_mesh pending;
+    pending.snapshot       = std::move(*snapshot);
+    const auto slot_index  = acquire_slot_(version, opts.lod_step);
     auto& slot             = slots_[slot_index];
-    slot.model_ref         = model_ptr.weak();
+    slot.model             = model;
     slot.chunk_ref         = chunk_ptr;
     slot.boundary_revision = chunk_ptr ? chunk_ptr->boundary_revision() : 0;
 
@@ -202,39 +219,43 @@ auto mesh_pool::request_mesh(
     }
 
     const auto live_boundary = chunk_ptr ? chunk_ptr->share_boundary() : nullptr;
-    auto task                = std::make_unique<mesh_generation_task>(
-        model_ptr.snapshot(),
-        live_boundary ? std::make_unique<const vw::content::model_boundary>(*live_boundary) :
-                                       nullptr,
-        opts
-    );
+    auto task                = std::make_unique<mesh_generation_task>();
+    task->voxels             = voxels;
+    if (live_boundary) {
+        task->boundary = std::make_unique<const vw::content::model_boundary>(*live_boundary);
+    }
+    task->opts = opts;
 
-    slot.pending = task->promise.get_future();
-    pending_slots_.push_back(slot_index);
+    pending.slot             = slot_index;
+    pending.result           = task->promise.get_future();
+    const auto pending_index = static_cast<uint32>(pending_.size());
+    pending_.push_back(std::move(pending));
+    slot.pending = pending_index;
+    ++pending_count_;
 
     const auto submitted =
         executor_->submit(generation_jobs_, [this, task = std::move(task)](uint32 worker) {
             generate_(*task, storage_[worker]);
         });
     if (!submitted) {
-        drop_pending_(slot_index);
+        release_pending_(pending_index);
         return false;
     }
     return true;
 }
 
 [[nodiscard]] auto mesh_pool::get(
-    const vw::content::model_identity& identity, int32 lod_step
+    mesh_version version, int32 lod_step
 ) const -> const mesh* {
-    const auto* slot = live_slot_(mesh_key_of(identity, lod_step), identity.generation);
-    return slot != nullptr && slot->has_mesh ? &slot->data : nullptr;
+    const auto at = slot_of_(version, lod_step);
+    return at != no_slot && slots_[at].has_mesh ? &slots_[at].data : nullptr;
 }
 
 auto mesh_pool::remove(
-    const vw::content::model_identity& identity
+    mesh_version version
 ) -> void {
     for (int32 level = 0; level < lod_level_count; ++level) {
-        const uint32 at = slot_of_(mesh_key{identity.index, static_cast<uint32>(level)});
+        const uint32 at = slot_of_(version, lod_step_of(level));
         if (at != no_slot) {
             release_slot_(at);
         }
@@ -242,22 +263,24 @@ auto mesh_pool::remove(
 }
 
 auto mesh_pool::evict(
-    const vw::content::model_identity& identity, int32 lod_step
+    mesh_version version, int32 lod_step
 ) -> void {
-    if (auto* slot = live_slot_(mesh_key_of(identity, lod_step), identity.generation)) {
-        drop_mesh_(*slot);
+    if (const auto at = slot_of_(version, lod_step); at != no_slot) {
+        drop_mesh_(slots_[at]);
     }
 }
 
 auto mesh_pool::invalidate_boundary(
-    const vw::content::model_identity& identity, uint64 revision
+    mesh_version version, uint64 revision
 ) -> void {
-    for (int32 level = 0; level < lod_level_count; ++level) {
-        const uint32 at = slot_of_(mesh_key{identity.index, static_cast<uint32>(level)});
-        if (at != no_slot && slots_[at].generation == identity.generation &&
-            slots_[at].boundary_revision != revision) {
+    if (buckets_.empty())
+        return;
+    for (auto at = buckets_[bucket_of_(version.id)]; at != no_slot;) {
+        const auto& slot = slots_[at];
+        const auto next  = slot.next;
+        if (slot.version == version && slot.boundary_revision != revision)
             release_slot_(at);
-        }
+        at = next;
     }
 }
 
@@ -279,7 +302,7 @@ auto mesh_pool::sweep_orphaned_() -> void {
         auto& slot       = slots_[sweep_cursor_];
         ++sweep_cursor_;
 
-        if (!slot.live || !slot.model_ref.expired()) {
+        if (!slot.live || slot.model.valid()) {
             continue;
         }
 
@@ -294,50 +317,52 @@ auto mesh_pool::process_completed(
     sweep_orphaned_();
 
     uint32 completed = 0;
-
-    for (std::size_t i = 0; i < pending_slots_.size() && completed < max_meshes;) {
-        const auto index = pending_slots_[i];
-        auto& slot       = slots_[index];
-
-        const auto chunk = slot.chunk_ref.lock();
-        if (chunk != nullptr && chunk->boundary_revision() != slot.boundary_revision) {
-            release_slot_(index);
+    for (uint32 i = 0; i < pending_.size();) {
+        auto& pending = pending_[i];
+        if (pending.slot != no_slot && completed == max_meshes) {
+            ++i;
             continue;
         }
-
-        const bool ready = slot.pending.valid() &&
-            slot.pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-
-        if (slot.pending.valid() && !ready) {
+        if (pending.result.wait_for(std::chrono::seconds{0}) != std::future_status::ready) {
             ++i;
             continue;
         }
 
-        if (ready) {
-            auto data    = slot.pending.get();
-            slot.pending = {};
-
-            if (!slot.has_mesh) {
-                ++held_;
-            }
-            slot.has_mesh = true;
-            slot.data     = std::move(data);
-            held_peak_    = std::max(held_peak_, held_);
-
-            if (chunk != nullptr) {
-                chunk->release_boundary();
-            }
-
-            ++completed;
+        const auto index = pending.slot;
+        if (index == no_slot) {
+            release_pending_(i);
+            continue;
         }
 
-        pending_slots_[i] = pending_slots_.back();
-        pending_slots_.pop_back();
+        auto& slot       = slots_[index];
+        const auto chunk = slot.chunk_ref.lock();
+        if (mesh_version::of(slot.model) != slot.version ||
+            (chunk && chunk->boundary_revision() != slot.boundary_revision)) {
+            release_slot_(index);
+            release_pending_(i);
+            continue;
+        }
+
+        auto result = std::move(pending.result);
+        release_pending_(i);
+        auto data              = result.get();
+        data.boundary_revision = slot.boundary_revision;
+        if (!slot.has_mesh) {
+            ++held_;
+        }
+        slot.has_mesh = true;
+        slot.data     = std::move(data);
+        held_peak_    = std::max(held_peak_, held_);
+
+        if (chunk) {
+            chunk->release_boundary();
+        }
+        ++completed;
     }
 }
 
 auto mesh_pool::get_pending_count() const -> uint32 {
-    return static_cast<uint32>(pending_slots_.size());
+    return pending_count_;
 }
 
 auto mesh_pool::record_chunk_(
@@ -380,9 +405,7 @@ auto mesh_pool::generate_(
     mesh_generation_task& task, mesh_generation_storage& storage
 ) -> void {
     const mesh_source source{
-        .voxels    = task.voxels.read(),
-        .boundary  = task.boundary.get(),
-        .materials = &catalog_->materials
+        .voxels = task.voxels, .boundary = task.boundary.get(), .materials = &catalog_->materials
     };
 
     try {

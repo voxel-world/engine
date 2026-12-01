@@ -14,7 +14,7 @@ using namespace ::vw::game;
 export namespace vw::client {
 
 struct showcase_piece final {
-    ::vw::content::model_resource model;
+    ::vw::content::model model;
     mat4f placement;
     mat4f facing;
     ui::rect cell;
@@ -22,7 +22,7 @@ struct showcase_piece final {
 
 struct showcase_shape final {
     struct part final {
-        ::vw::content::model_resource model;
+        ::vw::content::model model;
         mat4f local;
     };
 

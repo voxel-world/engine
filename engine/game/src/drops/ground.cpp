@@ -144,7 +144,7 @@ auto ground_item_system::drop(
     const auto* model  = world_->try_get<ecs::model_component>(shown);
     const auto* placed = world_->try_get<ecs::transform_component>(shown);
     if (model != nullptr && model->has_model() && placed != nullptr) {
-        const vec3i size   = model->resource.read().size();
+        const vec3i size   = model->size();
         const mat4f turned = math::rotation_matrix(placed->get_rotation());
         const vec3f scale  = placed->get_scale();
         bool first         = true;

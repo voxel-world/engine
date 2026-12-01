@@ -42,7 +42,7 @@ struct scene_fixture final {
     world w;
     voxel_catalog catalog;
     vw::content::vox_parser_plain parser;
-    vw::content::model_library library{w.resource<vw::content::model_registry>(), catalog, "."};
+    vw::content::model_library library{w.system<vw::ecs::model_system>().store(), catalog, "."};
 
     [[nodiscard]] auto deserializer() -> vox_deserializer {
         return vox_deserializer{w, parser, library};
@@ -117,19 +117,18 @@ TEST_CASE(
     "the pivot of a parent does not move its child", "[scene]"
 ) {
     scene_fixture fx;
-    auto& w      = fx.w;
-    auto& models = w.resource<vw::content::model_registry>();
+    auto& w = fx.w;
 
     const vw::content::asset_ref root_ref{"models/m_human/root.voxm"};
     const vw::content::asset_ref hand_ref{"models/m_human/hand_right.voxm"};
 
-    auto root_volume = models.create_unnamed(vec3i{12, 12, 12});
-    root_volume->set_pivot(vec3f{6.0F, 6.0F, 6.0F});
-    fx.library.adopt(root_ref, root_volume);
+    auto root_volume = vw::content::model_draft::create(vec3i{12, 12, 12});
+    root_volume->set_pivot(vec3f{6.0F, 6.0F, 6.0F}).value();
+    REQUIRE(fx.library.adopt(root_ref, std::move(*root_volume)));
 
-    auto hand_volume = models.create_unnamed(vec3i{5, 7, 5});
-    hand_volume->set_pivot(vec3f{2.5F, 3.5F, 2.5F});
-    fx.library.adopt(hand_ref, hand_volume);
+    auto hand_volume = vw::content::model_draft::create(vec3i{5, 7, 5});
+    hand_volume->set_pivot(vec3f{2.5F, 3.5F, 2.5F}).value();
+    REQUIRE(fx.library.adopt(hand_ref, std::move(*hand_volume)));
 
     vw::content::vox_prefab_data prefab;
     prefab.root_name = "root";
@@ -160,7 +159,7 @@ TEST_CASE(
 
     const auto expected =
         math::transform_matrix(hand_position, hand_rotation, vec3f{1.0F, 1.0F, 1.0F}) *
-        math::translation_matrix(-hand_volume->pivot());
+        math::translation_matrix(-vec3f{2.5F, 3.5F, 2.5F});
 
     REQUIRE(math::approx_equal(volume_matrix, expected));
 }
@@ -249,11 +248,10 @@ TEST_CASE(
     "a model ref survives a round trip through the world", "[scene]"
 ) {
     scene_fixture fx;
-    auto& w      = fx.w;
-    auto& models = w.resource<vw::content::model_registry>();
+    auto& w = fx.w;
 
     const vw::content::asset_ref ref{"models/m_human/body.voxm"};
-    fx.library.adopt(ref, models.create_unnamed(vec3i{4, 4, 4}));
+    REQUIRE(fx.library.adopt(ref, vw::content::model_draft::create({4, 4, 4}).value()));
 
     vw::content::vox_prefab_data prefab;
     prefab.root_name = "body";
@@ -313,10 +311,9 @@ TEST_CASE(
     "moving the pivot reports a transform change", "[scene]"
 ) {
     world w;
-    auto& models = w.resource<vw::content::model_registry>();
 
-    auto model = models.create_unnamed(vec3i{4, 4, 4});
-    model->fill(color_ids::green[4]);
+    auto model = vw::content::model_draft::create(vec3i{4, 4, 4});
+    model->fill(color_ids::green[4]).value();
 
     const auto ent =
         w.create()
@@ -325,11 +322,13 @@ TEST_CASE(
             .with<spatial_component>()
             .get_entity();
 
-    w.edit<ecs::model_component>(ent).set_model(model);
+    w.system<ecs::model_system>().replace_content(ent, std::move(*model)).value();
     w.step();
     w.update(0.0F);
 
-    w.edit<ecs::model_component>(ent).set_pivot(vec3f{2.0F, 0.0F, 0.0F});
+    w.system<model_system>()
+        .edit(ent, [](auto& edit) { return edit.set_pivot({2.0F, 0.0F, 0.0F}); })
+        .value();
     w.step();
 
     REQUIRE(std::ranges::contains(w.changed<transform_component>(), ent));

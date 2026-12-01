@@ -29,7 +29,7 @@ enum class world_chunk_kind : uint8 { unknown, air, data };
 struct world_chunk_read {
     world_chunk_kind kind = world_chunk_kind::unknown;
     const chunk* held     = nullptr;
-    ::vw::content::content_read_view voxels;
+    ::vw::content::model_view voxels;
 };
 
 struct world_edit_storage;
@@ -193,8 +193,11 @@ public:
 
     [[nodiscard]] auto drawn_chunk_count() const -> uint32;
 
-    auto place_chunk(vec3i chunk_coord, std::shared_ptr<::vw::content::chunk_volume> volume)
-        -> chunk*;
+    auto place_chunk(
+        vec3i chunk_coord,
+        std::shared_ptr<::vw::content::chunk_volume> volume,
+        ::vw::content::model_owner owner = {}
+    ) -> chunk*;
     auto register_column(vec2i coord, std::vector<int32> y_levels) -> void;
     auto unload_column(vec2i coord) -> void;
 
@@ -307,7 +310,9 @@ public:
     ) const -> world_chunk_read {
         if (const chunk* held = find_chunk(coord); held != nullptr) {
             return {
-                .kind = world_chunk_kind::data, .held = held, .voxels = held->get_model().read()
+                .kind   = world_chunk_kind::data,
+                .held   = held,
+                .voxels = held->get_volume()->read_voxels()
             };
         }
         return {

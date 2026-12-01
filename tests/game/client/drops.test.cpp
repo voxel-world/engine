@@ -38,7 +38,7 @@ struct yard {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
+        world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
 
@@ -164,9 +164,9 @@ struct yard {
 
     [[nodiscard]] auto model_of(
         ecs::entity dropped
-    ) -> vw::content::model_resource {
+    ) -> vw::content::model {
         const ecs::entity shown = world.get<game::dropped_component>(dropped).shown;
-        return world.get<ecs::model_component>(shown).resource;
+        return world.get<ecs::model_component>(shown).handle;
     }
 };
 
@@ -175,8 +175,7 @@ constexpr float32 tick_seconds = 1.0F / 60.0F;
 auto lay_flat_ground(
     yard& place
 ) -> void {
-    auto& models = place.world.resource<vw::content::model_registry>();
-    auto& grid   = place.world.system<ecs::world_grid_system>();
+    auto& grid = place.world.system<ecs::world_grid_system>();
 
     ecs::perlin_terrain_generator::params terrain{};
     terrain.world_bottom_y = -192;
@@ -189,10 +188,7 @@ auto lay_flat_ground(
     grid.set_grid(std::make_unique<ecs::world_grid>(place.world, 8));
     grid.set_loader(
         std::make_unique<ecs::chunk_loader>(
-            std::make_unique<ecs::perlin_terrain_generator>(
-                models.get_identity_pool(), models.get_page_pool(), terrain
-            ),
-            place.jobs
+            std::make_unique<ecs::perlin_terrain_generator>(terrain), place.jobs
         )
     );
     const auto viewer =
@@ -2239,19 +2235,19 @@ TEST_CASE(
         place.ground().drop({0.0F, 50.0F, 0.0F}, place.thing("helmet_heavy_templar_1"));
     REQUIRE(helmet.is_valid());
     CHECK(
-        place.model_of(helmet) ==
-        place.assets.get_model_resource("p_helmet_heavy_templar_1", "root")
+        place.model_of(helmet).id() ==
+        place.assets.get_model("p_helmet_heavy_templar_1", "root").id()
     );
 
     const auto sword = place.ground().drop({20.0F, 50.0F, 0.0F}, place.thing("sword_1"));
-    CHECK(place.model_of(sword) == place.assets.get_model_resource("p_sword", "root"));
+    CHECK(place.model_of(sword).id() == place.assets.get_model("p_sword", "root").id());
 
     const auto cloth = place.ground().drop({40.0F, 50.0F, 0.0F}, place.thing("cloth", 7));
     CHECK(place.world.get<game::dropped_component>(cloth).thing.count == 7);
-    CHECK(place.model_of(cloth) == place.assets.get_model_resource("p_loot_bag", "root"));
+    CHECK(place.model_of(cloth).id() == place.assets.get_model("p_loot_bag", "root").id());
 
     const auto sheaf = place.ground().drop({60.0F, 50.0F, 0.0F}, place.thing("arrows", 12));
-    CHECK(place.model_of(sheaf) == place.assets.get_model_resource("p_arrow", "root"));
+    CHECK(place.model_of(sheaf).id() == place.assets.get_model("p_arrow", "root").id());
 
     CHECK_FALSE(place.ground().drop({0.0F, 0.0F, 0.0F}, place.thing("cloth", 0)).is_valid());
 }
@@ -2660,15 +2656,18 @@ TEST_CASE(
     auto& grid_system = place.world.system<ecs::world_grid_system>();
     grid_system.set_grid(std::make_unique<ecs::world_grid>(place.world, 8));
     auto& grid = *grid_system.grid();
-    auto model = place.world.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
+    auto model = vw::content::model_draft::create({64, 64, 64});
     for (int32 z = 0; z < 64; ++z) {
         for (int32 x = 0; x < 64; ++x) {
-            model->set_voxel(x, 0, z, color_ids::gray[8]);
+            REQUIRE(model->set_voxel({x, 0, z}, color_ids::gray[8]));
         }
     }
-    static_cast<void>(
-        grid.place_chunk({0, 2, 0}, std::make_shared<vw::content::chunk_volume>(std::move(model)))
-    );
+    static_cast<void>(grid.place_chunk(
+        {0, 2, 0},
+        std::make_shared<vw::content::chunk_volume>(
+            place.world.system<ecs::model_system>().publish_static(std::move(*model)).value()
+        )
+    ));
     grid.register_column({0, 0}, {2});
     grid.register_column({1, 0}, {});
     grid.register_column({2, 0}, {});
@@ -2808,14 +2807,15 @@ TEST_CASE(
 namespace {
 
 struct butts : field {
-    std::shared_ptr<vw::content::model> shaft;
+    vw::content::model shaft;
     float32 height = 0.0F;
 
     butts() {
         world.system<game::projectile_system>().tuning().gravity_scale = 0.0F;
-        shaft = world.resource<vw::content::model_registry>().create_unnamed(1, 1, 8);
-        shaft->fill(color_ids::brown[5]);
-        shaft->set_pivot({0.5F, 0.5F, 4.0F});
+        auto draft = vw::content::model_draft::create({1, 1, 8}).value();
+        draft.fill(color_ids::brown[5]).value();
+        draft.set_pivot({0.5F, 0.5F, 4.0F}).value();
+        shaft  = world.system<ecs::model_system>().publish_static(std::move(draft)).value();
         height = floor_at(0.0F, 0.0F) + 24.0F;
     }
 
@@ -2842,14 +2842,13 @@ struct butts : field {
     [[nodiscard]] auto part(
         const vec3f& at, const vec3i& size
     ) -> ecs::entity {
-        auto model =
-            world.resource<vw::content::model_registry>().create_unnamed(size.x, size.y, size.z);
-        model->fill(color_ids::gray[9]);
-        model->set_pivot({
+        auto model = vw::content::model_draft::create(size);
+        REQUIRE(model->fill(color_ids::gray[9]));
+        REQUIRE(model->set_pivot({
             static_cast<float32>(size.x) * 0.5F,
             static_cast<float32>(size.y) * 0.5F,
             static_cast<float32>(size.z) * 0.5F,
-        });
+        }));
         const auto ent =
             world.create()
                 .with<ecs::hierarchy_component>()
@@ -2857,7 +2856,7 @@ struct butts : field {
                 .with<ecs::spatial_component>()
                 .with<ecs::model_component>()
                 .get_entity();
-        world.edit<ecs::model_component>(ent).set_model(model);
+        world.system<ecs::model_system>().replace_content(ent, std::move(*model)).value();
         world.edit<ecs::spatial_component>(ent).layer = ecs::spatial_layer::character;
         world.edit<ecs::transform_component>(ent).set_position(at);
         world.modify(ent).with(game::hurtbox_component{ent, game::body_zone::torso});
@@ -2874,7 +2873,7 @@ struct butts : field {
         const vec3f& from, const vec3f& velocity, float32 keep_in_ground, float32 keep_in_body
     ) -> ecs::entity {
         return world.system<game::projectile_system>().launch({
-            .model          = vw::content::legacy_model_resource(shaft),
+            .model          = shaft,
             .position       = from,
             .velocity       = velocity,
             .leaves         = world.resource<game::item_catalog>().arrow_kind(),

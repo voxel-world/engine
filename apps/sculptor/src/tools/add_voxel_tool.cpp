@@ -34,11 +34,10 @@ auto add_voxel_tool::render(
         return;
     }
 
-    const auto& model_comp = world.get<ecs::model_component>(ent);
-    const bool is_outside  =  //
-        hovered_voxel_.x < 0 || hovered_voxel_.x >= model_comp.read().width() ||
-        hovered_voxel_.y < 0 || hovered_voxel_.y >= model_comp.read().height() ||
-        hovered_voxel_.z < 0 || hovered_voxel_.z >= model_comp.read().depth();
+    const auto size       = world.get<ecs::model_component>(ent).size();
+    const bool is_outside =  //
+        hovered_voxel_.x < 0 || hovered_voxel_.x >= size.x || hovered_voxel_.y < 0 ||
+        hovered_voxel_.y >= size.y || hovered_voxel_.z < 0 || hovered_voxel_.z >= size.z;
 
     const vec3f voxel_local_pos{
         static_cast<float>(hovered_voxel_.x),
@@ -91,22 +90,21 @@ auto add_voxel_tool::on_mouse_press(
             return;
         }
 
-        const auto& model_comp = world.get<ecs::model_component>(ent);
-        const bool is_outside  =  //
-            hovered_voxel_.x < 0 || hovered_voxel_.x >= model_comp.read().width() ||
-            hovered_voxel_.y < 0 || hovered_voxel_.y >= model_comp.read().height() ||
-            hovered_voxel_.z < 0 || hovered_voxel_.z >= model_comp.read().depth();
+        const auto size       = world.get<ecs::model_component>(ent).size();
+        const bool is_outside =  //
+            hovered_voxel_.x < 0 || hovered_voxel_.x >= size.x || hovered_voxel_.y < 0 ||
+            hovered_voxel_.y >= size.y || hovered_voxel_.z < 0 || hovered_voxel_.z >= size.z;
         if (is_outside) {
             const auto is_x_less    = hovered_voxel_.x < 0;
-            const auto is_x_greater = hovered_voxel_.x >= model_comp.read().width();
+            const auto is_x_greater = hovered_voxel_.x >= size.x;
             const auto x            = is_x_less ? -1 : is_x_greater ? 1 : 0;
 
             const auto is_y_less    = hovered_voxel_.y < 0;
-            const auto is_y_greater = hovered_voxel_.y >= model_comp.read().height();
+            const auto is_y_greater = hovered_voxel_.y >= size.y;
             const auto y            = is_y_less ? -1 : is_y_greater ? 1 : 0;
 
             const auto is_z_less    = hovered_voxel_.z < 0;
-            const auto is_z_greater = hovered_voxel_.z >= model_comp.read().depth();
+            const auto is_z_greater = hovered_voxel_.z >= size.z;
             const auto z            = is_z_less ? -1 : is_z_greater ? 1 : 0;
 
             const auto expand_dir = vec3i{x, y, z};

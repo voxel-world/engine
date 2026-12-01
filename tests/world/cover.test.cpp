@@ -17,18 +17,21 @@ constexpr int32 ground = 10;
 class meadow {
 public:
     meadow() : grid_{world_} {
-        auto model =
-            world_.resource<vw::content::model_registry>().create_unnamed(side, side, side);
+        auto model = vw::content::model_draft::create({side, side, side});
         for (int32 y = 0; y <= ground; ++y) {
             for (int32 z = 0; z < side; ++z) {
                 for (int32 x = 0; x < side; ++x) {
-                    model->set_voxel(
-                        x, y, z, y == ground ? color_ids::green[4] : color_ids::brown[4]
-                    );
+                    model
+                        ->set_voxel(
+                            {x, y, z}, y == ground ? color_ids::green[4] : color_ids::brown[4]
+                        )
+                        .value();
                 }
             }
         }
-        volume_ = std::make_shared<vw::content::chunk_volume>(model);
+        volume_ = std::make_shared<vw::content::chunk_volume>(
+            world_.system<vw::ecs::model_system>().publish_static(std::move(*model)).value()
+        );
         volume_ = grid_.place_chunk({0, 0, 0}, volume_)->get_volume();
         grid_.register_column({0, 0}, {0});
     }
@@ -58,18 +61,15 @@ public:
     generated_column(
         const perlin_terrain_generator::params& params, int32 cx, int32 cz
     )
-        : gen_{identity_pool_, pages_, params} {
-        gen_column column{cx, cz};
+        : gen_{params} {
         terrain_context ctx{
-            .cx           = cx,
-            .cz           = cz,
-            .create_chunk = [&column](int32 y) -> chunk_data& {
-                return column.create_chunk(y, chunk_data{});
-            },
+            .cx = cx,
+            .cz = cz,
         };
         gen_.generate(ctx);
-        for (auto& [cy, data] : column.get_all_chunk_data()) {
-            chunks_[cy] = data.volume;
+        for (auto& data : ctx.chunks) {
+            const int32 cy = data.coord.y;
+            chunks_.emplace(cy, std::move(data));
         }
     }
 
@@ -80,7 +80,7 @@ public:
         const auto it  = chunks_.find(cy);
         return it == chunks_.end() ?
             color_ids::air :
-            it->second->voxels().get_color(x, wy - (cy * side), z);
+            it->second.voxels.read().voxel_at({x, wy - (cy * side), z}).color;
     }
 
     template <typename F>
@@ -88,7 +88,7 @@ public:
         F&& f
     ) const -> void {
         for (const auto& [cy, volume] : chunks_) {
-            volume->cover_payload().for_each([&](const vw::content::cover_layer::entry& e) {
+            volume.cover.for_each([&](const vw::content::cover_layer::entry& e) {
                 f(vec3i{e.support.x, (cy * side) + e.support.y, e.support.z}, e.form);
             });
         }
@@ -101,10 +101,8 @@ public:
     }
 
 private:
-    vw::content::model_identity_pool identity_pool_;
-    vw::content::page_pool pages_;
     perlin_terrain_generator gen_;
-    std::map<int32, std::shared_ptr<vw::content::chunk_volume>> chunks_;
+    std::map<int32, terrain_chunk_draft> chunks_;
 };
 
 auto flat_params(
@@ -165,16 +163,19 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
+    auto model = vw::content::model_draft::create({side, side, side});
     std::vector<vw::content::cover_layer::entry> entries;
     for (int32 x = 0; x < 32; ++x) {
-        model->set_voxel(x, 63, 5, color_ids::green[4]);
+        model->set_voxel({x, 63, 5}, color_ids::green[4]).value();
         entries.push_back({.support = {x, 63, 5}, .form = 2});
     }
     const vec3i support_chunk{-1, -1, -1};
     static_cast<void>(grid.place_chunk(
         support_chunk,
-        std::make_shared<vw::content::chunk_volume>(model, vw::content::cover_layer{entries})
+        std::make_shared<vw::content::chunk_volume>(
+            w.system<vw::ecs::model_system>().publish_static(std::move(*model)).value(),
+            vw::content::cover_layer{entries}
+        )
     ));
     const auto entities = w.registry().alive_entities().size();
     CHECK(grid.read_cover(support_chunk).empty());
@@ -214,10 +215,10 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
-    model->set_voxel(1, 1, 1, color_ids::green[4]);
-    model->set_voxel(1, 2, 1, color_ids::gray[8]);
-    model->set_voxel(2, 1, 2, color_ids::green[4]);
+    auto model = vw::content::model_draft::create({side, side, side});
+    model->set_voxel({1, 1, 1}, color_ids::green[4]).value();
+    model->set_voxel({1, 2, 1}, color_ids::gray[8]).value();
+    model->set_voxel({2, 1, 2}, color_ids::green[4]).value();
     const std::array<vw::content::cover_layer::entry, 3> entries{{
         {.support = {1, 1, 1}, .form = 1},
         {.support = {2, 1, 2}, .form = 255},
@@ -225,7 +226,10 @@ TEST_CASE(
     }};
     static_cast<void>(grid.place_chunk(
         {0, 0, 0},
-        std::make_shared<vw::content::chunk_volume>(model, vw::content::cover_layer{entries})
+        std::make_shared<vw::content::chunk_volume>(
+            w.system<vw::ecs::model_system>().publish_static(std::move(*model)).value(),
+            vw::content::cover_layer{entries}
+        )
     ));
     grid.register_column({0, 0}, {0});
     REQUIRE(grid.cover_import_reports().size() == 3);
@@ -253,8 +257,8 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
-    model->set_voxel(5, 3, 7, color_ids::green[4]);
+    auto model = vw::content::model_draft::create({side, side, side});
+    model->set_voxel({5, 3, 7}, color_ids::green[4]).value();
     const std::array<vw::content::cover_layer::entry, 3> entries{{
         {.support = {64, 1, 1}, .form = 1},
         {.support = {1, 255, 1}, .form = 2},
@@ -262,7 +266,10 @@ TEST_CASE(
     }};
     static_cast<void>(grid.place_chunk(
         {0, 0, 0},
-        std::make_shared<vw::content::chunk_volume>(model, vw::content::cover_layer{entries})
+        std::make_shared<vw::content::chunk_volume>(
+            w.system<vw::ecs::model_system>().publish_static(std::move(*model)).value(),
+            vw::content::cover_layer{entries}
+        )
     ));
     grid.register_column({0, 0}, {0});
     REQUIRE(grid.cover_import_reports().size() == 2);
@@ -289,15 +296,18 @@ TEST_CASE(
     world w;
     world_grid grid{w, 1};
     const auto load = [&](vec2i column, vw::content::cover_layer payload = {}) {
-        auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
+        auto model = vw::content::model_draft::create({side, side, side});
         for (int32 z = 0; z < side; ++z) {
             for (int32 x = 0; x < side; ++x) {
-                model->set_voxel(x, 0, z, color_ids::green[4]);
+                model->set_voxel({x, 0, z}, color_ids::green[4]).value();
             }
         }
         static_cast<void>(grid.place_chunk(
             {column.x, 0, column.y},
-            std::make_shared<vw::content::chunk_volume>(model, std::move(payload))
+            std::make_shared<vw::content::chunk_volume>(
+                w.system<vw::ecs::model_system>().publish_static(std::move(*model)).value(),
+                std::move(payload)
+            )
         ));
         grid.register_column(column, {0});
     };
@@ -415,12 +425,12 @@ TEST_CASE(
     "planting grass does not touch the terrain mesh", "[world][cover]"
 ) {
     meadow m;
-    const auto identity = m.volume().voxel_resource().identity();
+    const auto identity = m.volume().read_voxels().revision();
 
     REQUIRE(m.grid().plant_cover({3, ground + 1, 3}, 1).has_value());
     m.grid().clear_cell({3, ground + 1, 3});
 
-    REQUIRE(m.volume().voxel_resource().identity() == identity);
+    REQUIRE(m.volume().read_voxels().revision() == identity);
 }
 
 TEST_CASE(
@@ -563,5 +573,5 @@ TEST_CASE(
 
     grid.set_voxel(at, color_ids::air);
     REQUIRE(grid.get_voxel(at) == voxel{});
-    REQUIRE(m.volume().read_voxels().get_material({5, ground + 1, 5}) == material_ids::inert);
+    REQUIRE(m.volume().read_voxels().voxel_at({5, ground + 1, 5}).material == material_ids::inert);
 }

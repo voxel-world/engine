@@ -45,7 +45,7 @@ auto arrow_recovery_system::pin_(
 
     if (const auto* shape = world_->try_get<ecs::model_component>(stuck);
         shape != nullptr && shape->has_model()) {
-        const vec3i size = shape->resource.read().size();
+        const vec3i size = shape->size();
         const vec3f full{
             static_cast<float32>(size.x), static_cast<float32>(size.y), static_cast<float32>(size.z)
         };

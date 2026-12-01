@@ -29,7 +29,7 @@ public:
 
     struct column_slice {
         std::span<const voxel_occupancy* const> occupancy;
-        std::span<const content_read_view> models;
+        std::span<const model_view> models;
     };
 
     using neighbourhood = std::array<column_slice, 9>;

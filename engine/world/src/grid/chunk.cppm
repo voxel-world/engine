@@ -12,14 +12,15 @@ export namespace vw::ecs {
 
 class chunk {
 public:
-    static constexpr int32 size   = 64;
+    static constexpr int32 size   = ::vw::content::chunk_volume::side;
     static constexpr int32 volume = size * size * size;
 
     chunk(
         world& w,
         vec3i coord,
         std::shared_ptr<::vw::content::chunk_volume> content,
-        int32 world_units_per_voxel = 1
+        int32 world_units_per_voxel      = 1,
+        ::vw::content::model_owner owner = {}
     );
     ~chunk();
 
@@ -31,13 +32,13 @@ public:
     [[nodiscard]] auto get_color(
         int32 x, int32 y, int32 z
     ) const -> color_id {
-        return volume_->read_voxels().get_color(x, y, z);
+        return volume_->read_voxels().voxel_at({x, y, z}).color;
     }
 
     [[nodiscard]] auto get_color(
         vec3i local
     ) const -> color_id {
-        return volume_->read_voxels().get_color(local);
+        return volume_->read_voxels().voxel_at(local).color;
     }
 
     [[nodiscard]] auto get_voxel(vec3i local) const -> voxel;
@@ -52,10 +53,10 @@ public:
     [[nodiscard]] auto is_empty(
         int32 x, int32 y, int32 z
     ) const -> bool {
-        return volume_->read_voxels().is_empty(x, y, z);
+        return volume_->read_voxels().voxel_at({x, y, z}).is_empty();
     }
 
-    [[nodiscard]] auto get_model() const -> const ::vw::content::model_resource& {
+    [[nodiscard]] auto get_model() const -> const ::vw::content::model& {
         return volume_->voxel_resource();
     }
 
@@ -89,7 +90,7 @@ private:
         int32 world_units_per_voxel,
         std::nullptr_t
     );
-    auto create_owner_() -> void;
+    auto create_owner_(::vw::content::model_owner owner) -> void;
     auto create_entity_() -> void;
 
     world* world_;

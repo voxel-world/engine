@@ -61,25 +61,23 @@ constexpr std::array<color_id, flower_colors> heart_colors{
 
 // см. docs/architecture/world.md#мировая-сетка
 auto grow_flowers(
-    ::vw::content::model_registry& models, uint8 form, color_id look
-) -> ::vw::content::model_resource {
+    uint8 form, color_id look
+) -> ::vw::content::model_draft {
     constexpr int32 side  = grass_tuft_footprint;
     constexpr int32 slots = 2;
     constexpr int32 stem  = grass_stalk_width;
     constexpr int32 crown = 6;
 
-    auto bed =
-        ::vw::content::create_model_resource(models, vec3i{side, grass_tuft_max_height, side});
-    auto writer = bed.edit();
+    auto draft = ::vw::content::model_draft::create({side, grass_tuft_max_height, side}).value();
     tuft_dice dice{form};
 
     const color_id stalk = shade_of(look, -1);
     const color_id petal = petal_colors[flower_color_of(form)];
     const color_id heart = heart_colors[flower_color_of(form)];
 
-    const auto put = [&writer](int32 x, int32 y, int32 z, color_id v) {
+    const auto put = [&draft](int32 x, int32 y, int32 z, color_id v) {
         if (x >= 0 && x < side && z >= 0 && z < side && y >= 0 && y < grass_tuft_max_height) {
-            writer.set(x, y, z, v);
+            draft.set_voxel({x, y, z}, v).value();
         }
     };
 
@@ -124,25 +122,23 @@ auto grow_flowers(
         }
     }
 
-    return bed;
+    return draft;
 }
 
 }  // namespace
 
 // см. docs/architecture/world.md#мировая-сетка
 auto grow_grass_tuft(
-    ::vw::content::model_registry& models, uint8 form, color_id look
-) -> ::vw::content::model_resource {
+    uint8 form, color_id look
+) -> ::vw::content::model_draft {
     if (is_flower_form(form)) {
-        return grow_flowers(models, form, look);
+        return grow_flowers(form, look);
     }
 
     constexpr int32 side  = grass_tuft_footprint;
     constexpr int32 slots = 3;
 
-    auto tuft =
-        ::vw::content::create_model_resource(models, vec3i{side, grass_tuft_max_height, side});
-    auto writer = tuft.edit();
+    auto draft = ::vw::content::model_draft::create({side, grass_tuft_max_height, side}).value();
     tuft_dice dice{form};
 
     const color_id root  = shade_of(look, -2);
@@ -150,9 +146,9 @@ auto grow_grass_tuft(
     const color_id tip   = look;
     const color_id ear   = shade_of(look, 1);
 
-    const auto put = [&writer](int32 x, int32 y, int32 z, color_id v) {
+    const auto put = [&draft](int32 x, int32 y, int32 z, color_id v) {
         if (x >= 0 && x < side && z >= 0 && z < side && y >= 0 && y < grass_tuft_max_height) {
-            writer.set(x, y, z, v);
+            draft.set_voxel({x, y, z}, v).value();
         }
     };
 
@@ -189,7 +185,7 @@ auto grow_grass_tuft(
         }
     }
 
-    return tuft;
+    return draft;
 }
 
 }  // namespace vw::ecs

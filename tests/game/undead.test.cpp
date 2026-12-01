@@ -24,7 +24,7 @@ struct undead_world {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
+        world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
 
@@ -168,7 +168,7 @@ TEST_CASE(
             CHECK(slot.selected == 1);
             CHECK(model.source == slot.candidates[1]);
             CHECK(
-                model.resource == fixture.assets.get_model_resource("p_humanoid", part_names[index])
+                model.handle.id() == fixture.assets.get_model("p_humanoid", part_names[index]).id()
             );
             CHECK(model.source != originals[index]);
         }
@@ -208,7 +208,7 @@ TEST_CASE(
             const auto& model = world.get<ecs::model_component>(parts[index]);
             CHECK(model.source == originals[index]);
             CHECK(
-                model.resource == fixture.assets.get_model_resource("p_undead", part_names[index])
+                model.handle.id() == fixture.assets.get_model("p_undead", part_names[index]).id()
             );
         }
     }

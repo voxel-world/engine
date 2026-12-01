@@ -153,9 +153,7 @@ auto projectile_system::first_hit_(
 auto projectile_system::launch(
     const projectile_launch& shot
 ) -> ecs::entity {
-    if (shot.model.managed() &&
-        (!shot.model.valid() ||
-         shot.model.reference().kind == ::vw::content::model_kind::dynamic_instance)) {
+    if (shot.model.id() != ::vw::content::model_id{} && !shot.model.valid()) {
         return ecs::invalid_entity;
     }
     const auto ent =
@@ -166,7 +164,7 @@ auto projectile_system::launch(
             .with<ecs::model_component>()
             .get_entity();
 
-    if (!world_->system<ecs::model_system>().bind(ent, shot.model)) {
+    if (shot.model.valid() && !world_->system<ecs::model_system>().assign_static(ent, shot.model)) {
         world_->destroy(ent);
         return ecs::invalid_entity;
     }
@@ -347,9 +345,9 @@ auto projectile_system::break_(
     ecs::entity ent, const vec3f& velocity
 ) -> void {
     const auto& shown = world_->get<ecs::model_component>(ent);
-    if (shown.has_model()) {
+    if (auto version = world_->system<ecs::model_system>().capture(ent)) {
         projectile_broken gone{
-            .model     = shown.resource.snapshot(),
+            .model     = std::move(*version),
             .placement = world_->get<ecs::world_transform_component>(ent).local *
                 math::translation_matrix(-shown.get_pivot()),
             .velocity = velocity,

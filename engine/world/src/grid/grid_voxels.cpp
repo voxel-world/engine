@@ -34,7 +34,7 @@ auto grid_voxels::filled_(
         case ::vw::content::model_fill::solid:
             return true;
         default:
-            return !held.get_model().read().get_color(local).is_empty();
+            return !held.get_voxel(local).is_empty();
     }
 }
 
@@ -96,21 +96,17 @@ auto grid_voxels::terrain_probe_(
             break;
     }
     const vec3i at_page{local.x >> to_page, local.y >> to_page, local.z >> to_page};
-    const auto voxels = held->get_model().read();
-    switch (voxels.get_page_mode(at_page.x, at_page.y, at_page.z)) {
-        case ::vw::content::page_mode::empty:
-            return {.open_side = page};
-        case ::vw::content::page_mode::uniform:
-            return voxels.get_page_color(at_page.x, at_page.y, at_page.z).is_empty() ?
-                physics::cell_probe{.open_side = page} :
-                physics::cell_probe{.solid = true};
-        default:
-            break;
+    const auto voxels = held->get_volume()->read_voxels();
+    const auto colors = voxels.page_at(at_page).colors;
+    if (colors.is_uniform()) {
+        return colors.uniform.is_empty() ?
+            physics::cell_probe{.open_side = page} :
+            physics::cell_probe{.solid = true};
     }
-    const bool filled =
-        !voxels.get_page(at_page.x, at_page.y, at_page.z)
-             .color_at(local.x & page_mask, local.y & page_mask, local.z & page_mask)
-             .is_empty();
+    const int32 offset = ::vw::content::voxel_page_local_index(
+        local.x & page_mask, local.y & page_mask, local.z & page_mask
+    );
+    const bool filled = !colors.dense[offset].is_empty();
     return filled ? physics::cell_probe{.solid = true} : physics::cell_probe{.open_side = 1};
 }
 
@@ -131,23 +127,19 @@ auto grid_voxels::cube_at(
     if (held->get_fill() == ::vw::content::model_fill::solid) {
         return {.kind = physics::cell_kind::solid};
     }
-    const auto voxels = held->get_model().read();
+    const auto voxels = held->get_volume()->read_voxels();
     const vec3i local{cell.x & mask, cell.y & mask, cell.z & mask};
     const vec3i at_page{local.x >> to_page, local.y >> to_page, local.z >> to_page};
-    switch (voxels.get_page_mode(at_page.x, at_page.y, at_page.z)) {
-        case ::vw::content::page_mode::empty:
-            return {.kind = physics::cell_kind::open, .side = page};
-        case ::vw::content::page_mode::uniform:
-            return voxels.get_page_color(at_page.x, at_page.y, at_page.z).is_empty() ?
-                physics::cell_cube{.kind = physics::cell_kind::open, .side = page} :
-                physics::cell_cube{.kind = physics::cell_kind::solid};
-        default:
-            break;
+    const auto colors = voxels.page_at(at_page).colors;
+    if (colors.is_uniform()) {
+        return colors.uniform.is_empty() ?
+            physics::cell_cube{.kind = physics::cell_kind::open, .side = page} :
+            physics::cell_cube{.kind = physics::cell_kind::solid};
     }
-    const bool filled =
-        !voxels.get_page(at_page.x, at_page.y, at_page.z)
-             .color_at(local.x & page_mask, local.y & page_mask, local.z & page_mask)
-             .is_empty();
+    const int32 offset = ::vw::content::voxel_page_local_index(
+        local.x & page_mask, local.y & page_mask, local.z & page_mask
+    );
+    const bool filled = !colors.dense[offset].is_empty();
     return {.kind = filled ? physics::cell_kind::solid : physics::cell_kind::open};
 }
 
@@ -175,12 +167,6 @@ auto grid_voxels::read(
             ((static_cast<std::size_t>(y - region.low.y) * deep +
               static_cast<std::size_t>(z - region.low.z)) *
              wide);
-    };
-    const auto mark = [&](int32 x0, int32 x1, int32 y, int32 z, uint32 bits, int32 bits_from) {
-        uint8* row = row_of(y, z);
-        for (int32 x = x0; x <= x1; ++x) {
-            row[x - region.low.x] = static_cast<uint8>((bits >> (x - bits_from)) & 1U);
-        }
     };
     const auto split = [](int32 low, int32 high, int32 side, auto&& each) {
         for (int32 from = low; from <= high;) {
@@ -219,31 +205,22 @@ auto grid_voxels::read(
                                 (py0 & mask) >> to_page,
                                 (pz0 & mask) >> to_page
                             };
-                            const ::vw::content::page_mode mode =
-                                voxels.get_page_mode(at_page.x, at_page.y, at_page.z);
-                            if (mode == ::vw::content::page_mode::empty) {
-                                return;
-                            }
-                            if (mode == ::vw::content::page_mode::uniform) {
-                                if (!voxels.get_page_color(at_page.x, at_page.y, at_page.z)
-                                         .is_empty()) {
+                            const auto colors = voxels.page_at(at_page).colors;
+                            if (colors.is_uniform()) {
+                                if (!colors.uniform.is_empty())
                                     fill_rows(px0, px1, py0, py1, pz0, pz1);
-                                }
                                 return;
                             }
-                            const ::vw::content::page_view view =
-                                voxels.get_page(at_page.x, at_page.y, at_page.z);
                             const int32 page_x0 = px0 & -page;
                             for (int32 y = py0; y <= py1; ++y) {
                                 for (int32 z = pz0; z <= pz1; ++z) {
-                                    mark(
-                                        px0,
-                                        px1,
-                                        y,
-                                        z,
-                                        view.row_bits(y & page_mask, z & page_mask),
-                                        page_x0
+                                    uint8* row       = row_of(y, z);
+                                    const auto index = ::vw::content::voxel_page_local_index(
+                                        px0 - page_x0, y & page_mask, z & page_mask
                                     );
+                                    for (int32 x = px0; x <= px1; ++x)
+                                        row[x - region.low.x] =
+                                            !colors.dense[index + x - px0].is_empty();
                                 }
                             }
                         });

@@ -19,7 +19,7 @@ struct shelf {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
+        world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
     game::item_catalog items;
@@ -47,7 +47,7 @@ struct shelf {
 auto corners_of(
     const client::showcase_piece& piece
 ) -> std::array<vec3f, 8> {
-    const vec3i size = piece.model.read().size();
+    const vec3i size = piece.model.read()->size();
     std::array<vec3f, 8> made;
     for (uint32 corner = 0; corner < 8; ++corner) {
         made[corner] = piece.placement *
@@ -134,7 +134,7 @@ TEST_CASE(
     const auto shape = stand.shape_of("helmet_heavy_templar_1");
     std::vector<client::showcase_piece> pieces;
     client::place_showcase(shape, {}, cell, pieces);
-    const vec3i size = pieces[0].model.read().size();
+    const vec3i size = pieces[0].model.read()->size();
     const vec3f centre{
         static_cast<float32>(size.x) * 0.5F,
         static_cast<float32>(size.y) * 0.5F,
@@ -163,7 +163,7 @@ TEST_CASE(
     REQUIRE(shape.parts.size() == 2);
     CHECK(shape.parts[0].model == shape.parts[1].model);
 
-    const vec3i size = shape.parts[0].model.read().size();
+    const vec3i size = shape.parts[0].model.read()->size();
     const vec3f inner{0.0F, 0.0F, 0.0F};
     const vec3f outer{static_cast<float32>(size.x), 0.0F, 0.0F};
     const vec3f right_low  = shape.parts[0].local * inner;
@@ -195,13 +195,13 @@ TEST_CASE(
 ) {
     ecs::world world;
     auto& models = world.system<ecs::model_system>();
-    auto builder = models.store().create_builder({2, 3, 4});
+    auto builder = vw::content::model_draft::create({2, 3, 4});
     REQUIRE(builder.has_value());
     REQUIRE(builder->fill(color_ids::red[8]).has_value());
     auto owner = models.store().create_dynamic(std::move(*builder));
     REQUIRE(owner.has_value());
     const auto ent = world.create().with<ecs::transform_component>().get_entity();
-    REQUIRE(models.adopt(ent, models.store(), std::move(*owner)).has_value());
+    REQUIRE(models.adopt(ent, std::move(*owner)).has_value());
     auto shape = client::read_doll(world, ent);
     REQUIRE_FALSE(shape.is_empty());
     std::vector<client::showcase_piece> pieces;

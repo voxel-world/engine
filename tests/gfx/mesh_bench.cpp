@@ -16,29 +16,25 @@ constexpr std::size_t repeats  = 7;
 
 struct terrain_world final {
     ecs::world world;
-    vw::content::model_identity_pool identities;
-    vw::content::page_pool pages;
-    ecs::perlin_terrain_generator generator{
-        identities, pages, ecs::perlin_terrain_generator::params{}
-    };
+    ecs::perlin_terrain_generator generator{ecs::perlin_terrain_generator::params{}};
     ecs::world_grid grid{world, ecs::perlin_terrain_generator::params{}.world_units_per_voxel};
 
     terrain_world() {
         for (int32 cx = -columns_across / 2; cx < columns_across / 2; ++cx) {
             for (int32 cz = -columns_across / 2; cz < columns_across / 2; ++cz) {
-                ecs::gen_column column{cx, cz};
                 ecs::terrain_context made{
-                    .cx           = cx,
-                    .cz           = cz,
-                    .create_chunk = [&column](int32 y) -> ecs::chunk_data& {
-                        return column.create_chunk(y, ecs::chunk_data{});
-                    },
+                    .cx = cx,
+                    .cz = cz,
                 };
                 generator.generate(made);
                 std::vector<int32> levels;
-                for (auto& [y, data] : column.get_all_chunk_data()) {
-                    static_cast<void>(grid.place_chunk(data.coord, std::move(data.volume)));
-                    levels.push_back(y);
+                for (auto& draft : made.chunks) {
+                    auto data =
+                        std::move(draft).publish(world.system<ecs::model_system>().store()).value();
+                    static_cast<void>(
+                        grid.place_chunk(data.coord, std::move(data.volume), std::move(data.owner))
+                    );
+                    levels.push_back(data.coord.y);
                 }
                 std::ranges::sort(levels);
                 grid.register_column({cx, cz}, std::move(levels));
@@ -48,7 +44,7 @@ struct terrain_world final {
 };
 
 struct drawn_chunk final {
-    vw::content::model_resource model;
+    vw::content::model model;
     std::shared_ptr<const vw::content::model_boundary> boundary;
 };
 
@@ -84,7 +80,7 @@ auto measure_step(
         float64 spent = 0.0;
         for (const drawn_chunk& one : chunks) {
             const gfx::mesh_source source{
-                .voxels = one.model.read(), .boundary = one.boundary.get()
+                .voxels = *one.model.read(), .boundary = one.boundary.get()
             };
             const auto start     = bench_clock::now();
             const gfx::mesh made = gfx::greedy_mesh_generator::generate_mesh_data(
@@ -124,41 +120,23 @@ auto measure_snapshot(
 }
 
 auto describe_content_memory(
-    const terrain_world& land
+    terrain_world& land
 ) -> void {
-    vw::content::voxel_content_memory total;
-    uint64 models = 0;
-    land.grid.for_each_chunk([&](const vec3i&, const ecs::chunk& chunk) {
-        if (const auto model = chunk.get_model()) {
-            const auto held = model.read().memory();
-            total.color_payload_bytes += held.color_payload_bytes;
-            total.color_directory_bytes += held.color_directory_bytes;
-            total.color_directory_capacity_bytes += held.color_directory_capacity_bytes;
-            total.color_ownership_capacity_bytes += held.color_ownership_capacity_bytes;
-            total.material_payload_bytes += held.material_payload_bytes;
-            total.material_capacity_bytes += held.material_capacity_bytes;
-            total.state_payload_bytes += held.state_payload_bytes;
-            total.state_capacity_bytes += held.state_capacity_bytes;
-            ++models;
-        }
-    });
+    const auto memory =
+        ::vw::content::model_diagnostics::inspect(land.world.system<ecs::model_system>().store());
     std::println(
-        "content.bytes models {} inline {} color {} directory {} directory_capacity {} "
-        "ownership_capacity {} "
-        "material {} material_capacity {} state {} state_capacity {}",
-        models,
-        models * vw::content::model_resource::storage_inline_bytes(),
-        total.color_payload_bytes,
-        total.color_directory_bytes,
-        total.color_directory_capacity_bytes,
-        total.color_ownership_capacity_bytes,
-        total.material_payload_bytes,
-        total.material_capacity_bytes,
-        total.state_payload_bytes,
-        total.state_capacity_bytes
+        "content.bytes models {} handles {} roots {} color_pool {} pool_metadata {} material {} "
+        "state {} slots {}",
+        memory.published_models,
+        memory.published_models * sizeof(vw::content::model),
+        memory.root_directory_bytes,
+        memory.color_pool_allocated_bytes,
+        memory.color_pool_metadata_bytes,
+        memory.material_backing_bytes,
+        memory.state_backing_bytes,
+        memory.slot_metadata_bytes
     );
 }
-
 }  // namespace
 
 auto main() -> int {

@@ -74,16 +74,18 @@ public:
 
     auto dynamic(
         entity owner
-    ) -> vw::content::model_ref {
+    ) -> vw::content::model {
         auto& models = w.system<model_system>();
-        auto built   = models.store().create_builder({4, 4, 4});
+        auto built   = vw::content::model_draft::create({4, 4, 4});
         REQUIRE(built);
         REQUIRE(built->fill(color_id{7}));
         auto owned = models.store().create_dynamic(std::move(*built));
         REQUIRE(owned);
-        const auto ref = owned->reference();
-        REQUIRE(models.adopt(owner, models.store(), std::move(*owned)));
-        REQUIRE(models.edit(owner, [](auto& access) { access.set_voxel(1, 1, 1, color_id{9}); }));
+        const auto ref = owned->handle();
+        REQUIRE(models.adopt(owner, std::move(*owned)));
+        REQUIRE(models.edit(owner, [](auto& access) {
+            return access.set_voxel({1, 1, 1}, color_id{9});
+        }));
         return ref;
     }
 
@@ -182,8 +184,8 @@ TEST_CASE(
         for (uint32 tick = 0; tick < 3; ++tick) {
             scene.w.step();
         }
-        CHECK(models.store().acquire_read(reference).has_value());
-        CHECK(retained->view().get_color(1, 1, 1) == color_id{9});
+        CHECK(reference.snapshot().has_value());
+        CHECK(retained->read().voxel_at({1, 1, 1}).color == color_id{9});
         CHECK(released == 0);
         scene.w.update(0.0F);
         REQUIRE(scene.w.reactivate(root));
@@ -193,17 +195,19 @@ TEST_CASE(
         CHECK(scene.w.get<hierarchy_component>(child).parent == root);
         CHECK(scene.w.get<hierarchy_component>(child).children == std::vector{tip});
         CHECK(scene.w.get<hierarchy_component>(tip).parent == child);
-        CHECK(models.reference(child) == reference);
+        CHECK(models.resource(child) == reference);
         CHECK(models.read(child).revision() == revision);
         CHECK(scene.w.get<model_bounds_component>(child).valid);
         CHECK(scene.w.get<runtime_state>(root).payload.get() == payload);
         CHECK(payload->progress == 37);
         scene.w.update(0.0F);
     }
-    REQUIRE(models.edit(child, [](auto& access) { access.set_voxel(2, 2, 2, color_id{11}); }));
+    REQUIRE(models.edit(child, [](auto& access) {
+        return access.set_voxel({2, 2, 2}, color_id{11});
+    }));
     CHECK(models.read(child).revision() > revision);
-    CHECK(models.read(child).get_color(2, 2, 2) == color_id{11});
-    CHECK(retained->view().get_color(2, 2, 2) == color_id{7});
+    CHECK(models.read(child).voxel_at({2, 2, 2}).color == color_id{11});
+    CHECK(retained->read().voxel_at({2, 2, 2}).color == color_id{7});
 }
 
 TEST_CASE(
@@ -424,7 +428,7 @@ TEST_CASE(
     CHECK(result.error() == world_dormancy_error::unsupported_component);
     CHECK(scene.w.registry().alive(root));
     CHECK(scene.w.registry().alive(child));
-    CHECK(scene.w.system<model_system>().reference(child) == reference);
+    CHECK(scene.w.system<model_system>().resource(child) == reference);
     CHECK(scene.spatial_owners() == spatial_before);
     CHECK(scene.physical_owners() == physical_before);
     CHECK(scene.w.destroyed().empty());
@@ -522,7 +526,7 @@ TEST_CASE(
         REQUIRE(scene.w.deactivate(root));
         REQUIRE(scene.w.registry().dormant(root));
         REQUIRE(scene.w.registry().dormant(child));
-        CHECK(scene.w.system<model_system>().store().acquire_read(reference).has_value());
+        CHECK(reference.snapshot().has_value());
         CHECK(observed.destroyed == std::array<int32, 2>{0, 0});
     }
     CHECK_FALSE(resource_alive);
@@ -557,8 +561,8 @@ TEST_CASE(
         CHECK(std::ranges::contains(scene.w.destroyed(), member));
     }
     CHECK(released == 1);
-    CHECK_FALSE(scene.w.system<model_system>().store().acquire_read(reference));
-    CHECK(retained->view().get_color(1, 1, 1) == color_id{9});
+    CHECK_FALSE(reference.snapshot());
+    CHECK(retained->read().voxel_at({1, 1, 1}).color == color_id{9});
     CHECK(scene.spatial_owners().empty());
     CHECK(scene.physical_owners().empty());
     const auto replacements = scene.w.registry().batch_create(3);

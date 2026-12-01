@@ -69,7 +69,7 @@ struct subtree_fixture final {
         std::string_view name
     )
         : assets(name)
-        , library(w.resource<vw::content::model_registry>(), catalog, assets.root.string()) {
+        , library(w.system<vw::ecs::model_system>().store(), catalog, assets.root.string()) {
         assets.write("prefabs/head_orc.vox", orc_head);
         assets.write("prefabs/head_bare.vox", bare_head);
     }

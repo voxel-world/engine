@@ -565,15 +565,17 @@ auto renderer::sync_meshes_(
     for (std::size_t at = 0; at < pending_mesh_entities_.size();) {
         const entity ent = pending_mesh_entities_[at];
         const auto* held = registry.try_get<model_component>(ent);
-        if (held == nullptr || !held->has_model() || !held->visible) {
+        const auto view  = held && held->visible ? held->read() : ::vw::content::model_view{};
+        if (!view.valid()) {
             drop_pending(at);
             continue;
         }
+        const mesh_version version{held->handle.id(), view.revision()};
         if (const auto* grid = registry.try_get<world_grid_component>(ent);
             grid != nullptr && grid->volume != nullptr) {
-            mesh_pool_.invalidate_boundary(held->get_identity(), grid->volume->boundary_revision());
+            mesh_pool_.invalidate_boundary(version, grid->volume->boundary_revision());
         }
-        if (mesh_pool_.has(held->get_identity(), entity_lod_step(world, ent))) {
+        if (mesh_pool_.has(version, entity_lod_step(world, ent, view))) {
             drop_pending(at);
             combined_buffer_pool_->mark_mesh_ready(ent);
         } else {
@@ -595,11 +597,12 @@ auto renderer::sync_meshes_(
     for (; handled < changed_model_entities_.size(); ++handled) {
         const entity ent = changed_model_entities_[handled];
         const auto* held = registry.try_get<model_component>(ent);
-        if (held == nullptr || !held->has_model() || !held->visible)
+        const auto view  = held && held->visible ? held->read() : ::vw::content::model_view{};
+        if (!view.valid())
             continue;
         const auto& comp = *held;
-        auto identity    = comp.get_identity();
-        const int32 step = entity_lod_step(world, ent);
+        const mesh_version identity{comp.handle.id(), view.revision()};
+        const int32 step = entity_lod_step(world, ent, view);
         const auto* grid = registry.try_get<world_grid_component>(ent);
         if (grid != nullptr && grid->volume != nullptr) {
             mesh_pool_.invalidate_boundary(identity, grid->volume->boundary_revision());
@@ -610,7 +613,7 @@ auto renderer::sync_meshes_(
             }
             slice.done_one();
             const bool submitted = mesh_pool_.request_mesh(
-                comp.resource,
+                comp.handle,
                 grid != nullptr ? grid->volume : no_grid,
                 mesh_options{
                     .build_links = combined_buffer_pool_->is_chunk_cull_enabled(),

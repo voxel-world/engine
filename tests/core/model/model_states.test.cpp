@@ -1,9 +1,11 @@
+module;
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+module vw.core;
 import std;
 
-import vw.core;
+import :model.materials;
 
 using namespace vw;
 
@@ -74,92 +76,75 @@ TEMPLATE_TEST_CASE(
 TEST_CASE(
     "a state sticks to an occupied voxel and never to air", "[model][state]"
 ) {
-    vw::content::model_identity_pool ids;
-    vw::content::page_pool pages;
+    auto m = vw::content::model_draft::create({side, side, side});
+    m->set_voxel({3, 4, 5}, color_ids::gray[8]).value();
 
-    vw::content::model m{ids, pages, side, side, side};
-    m.set_voxel(3, 4, 5, color_ids::gray[8]);
+    m->set_state({3, 4, 5}, voxel_state{9}).value();
+    REQUIRE(m->read().state_at({3, 4, 5}) == voxel_state{9});
 
-    const auto before = m.get_identity();
-    m.set_state(3, 4, 5, voxel_state{9});
-    REQUIRE(m.get_state(3, 4, 5) == voxel_state{9});
-    REQUIRE(m.get_identity() != before);
-
-    const auto settled = m.get_identity();
-    m.set_state(10, 10, 10, voxel_state{9});
-    REQUIRE(m.get_state(10, 10, 10) == voxel_state{});
-    REQUIRE(m.get_identity() == settled);
-    REQUIRE_FALSE(m.get_page_state(0, 0, 0).has_value());
-    REQUIRE(m.get_page_state(7, 7, 7) == voxel_state{});
+    m->set_state({10, 10, 10}, voxel_state{9}).value();
+    REQUIRE(m->read().state_at({10, 10, 10}) == voxel_state{});
+    REQUIRE_FALSE(m->read().page_at({0, 0, 0}).states.is_uniform());
+    REQUIRE(m->read().page_at({7, 7, 7}).states.uniform == voxel_state{});
 }
 
 TEST_CASE(
     "clearing or replacing a voxel drops its state, rewriting it as it was keeps it",
     "[model][state]"
 ) {
-    vw::content::model_identity_pool ids;
-    vw::content::page_pool pages;
-
-    vw::content::model m{ids, pages, side, side, side};
-    m.set_voxel(3, 4, 5, color_ids::gray[8]);
-    m.set_voxel(4, 4, 5, color_ids::gray[8]);
-    m.set_voxel(5, 4, 5, color_ids::gray[8]);
-    m.set_voxel(6, 4, 5, color_ids::gray[8], material_ids::wood);
+    auto m = vw::content::model_draft::create({side, side, side});
+    m->set_voxel({3, 4, 5}, color_ids::gray[8]).value();
+    m->set_voxel({4, 4, 5}, color_ids::gray[8]).value();
+    m->set_voxel({5, 4, 5}, color_ids::gray[8]).value();
+    m->set_voxel({6, 4, 5}, voxel{color_ids::gray[8], material_ids::wood}).value();
     for (int32 x = 3; x <= 6; ++x) {
-        m.set_state(x, 4, 5, voxel_state{9});
+        m->set_state({x, 4, 5}, voxel_state{9}).value();
     }
 
-    m.set_voxel(3, 4, 5, color_ids::air);
-    m.set_voxel(4, 4, 5, color_ids::gray[9]);
-    m.set_voxel(5, 4, 5, color_ids::gray[8]);
-    m.set_voxel(6, 4, 5, color_ids::gray[8], material_ids::glow);
+    m->set_voxel({3, 4, 5}, color_ids::air).value();
+    m->set_voxel({4, 4, 5}, color_ids::gray[9]).value();
+    m->set_voxel({5, 4, 5}, color_ids::gray[8]).value();
+    m->set_voxel({6, 4, 5}, voxel{color_ids::gray[8], material_ids::glow}).value();
 
-    REQUIRE(m.get_state(3, 4, 5) == voxel_state{});
-    REQUIRE(m.get_state(4, 4, 5) == voxel_state{});
-    REQUIRE(m.get_state(5, 4, 5) == voxel_state{9});
-    REQUIRE(m.get_state(6, 4, 5) == voxel_state{});
+    REQUIRE(m->read().state_at({3, 4, 5}) == voxel_state{});
+    REQUIRE(m->read().state_at({4, 4, 5}) == voxel_state{});
+    REQUIRE(m->read().state_at({5, 4, 5}) == voxel_state{9});
+    REQUIRE(m->read().state_at({6, 4, 5}) == voxel_state{});
 }
 
 TEST_CASE(
     "a clone carries states, a fill drops them", "[model][state]"
 ) {
-    vw::content::model_identity_pool ids;
-    vw::content::page_pool pages;
+    auto source = vw::content::model_draft::create({side, side, side});
+    source->set_voxel({3, 4, 5}, color_ids::gray[8]).value();
+    source->set_state({3, 4, 5}, voxel_state{9}).value();
 
-    vw::content::model source{ids, pages, side, side, side};
-    source.set_voxel(3, 4, 5, color_ids::gray[8]);
-    source.set_state(3, 4, 5, voxel_state{9});
+    auto copy = vw::content::edited(source->read(), {});
+    REQUIRE(copy->read().state_at({3, 4, 5}) == voxel_state{9});
 
-    vw::content::model copy{ids, pages, side, side, side};
-    copy.clone_pages_from(source);
-    REQUIRE(copy.get_state(3, 4, 5) == voxel_state{9});
+    source->set_state({3, 4, 5}, voxel_state{2}).value();
+    REQUIRE(copy->read().state_at({3, 4, 5}) == voxel_state{9});
 
-    source.set_state(3, 4, 5, voxel_state{2});
-    REQUIRE(copy.get_state(3, 4, 5) == voxel_state{9});
-
-    copy.fill(color_ids::gray[8]);
-    REQUIRE(copy.get_state(3, 4, 5) == voxel_state{});
-    REQUIRE(copy.get_page_state(0, 0, 0) == voxel_state{});
+    copy->fill(color_ids::gray[8]).value();
+    REQUIRE(copy->read().state_at({3, 4, 5}) == voxel_state{});
+    REQUIRE(copy->read().page_at({0, 0, 0}).states.uniform == voxel_state{});
 }
 
 TEST_CASE(
     "a page whose states all match folds on compaction", "[model][state]"
 ) {
-    vw::content::model_identity_pool ids;
-    vw::content::page_pool pages;
-
-    vw::content::model m{ids, pages, side, side, side};
+    auto m = vw::content::model_draft::create({side, side, side});
     for (int32 z = 8; z < 16; ++z) {
         for (int32 y = 0; y < 8; ++y) {
             for (int32 x = 16; x < 24; ++x) {
-                m.set_voxel(x, y, z, color_ids::gray[8]);
-                m.set_state(x, y, z, voxel_state{4});
+                m->set_voxel({x, y, z}, color_ids::gray[8]).value();
+                m->set_state({x, y, z}, voxel_state{4}).value();
             }
         }
     }
-    REQUIRE_FALSE(m.get_page_state(2, 0, 1).has_value());
+    REQUIRE_FALSE(m->read().page_at({2, 0, 1}).states.is_uniform());
 
-    static_cast<void>(m.compact_pages());
-    REQUIRE(m.get_page_state(2, 0, 1) == voxel_state{4});
-    REQUIRE(m.get_state(20, 3, 12) == voxel_state{4});
+    static_cast<void>(m->compact_pages());
+    REQUIRE(m->read().page_at({2, 0, 1}).states.uniform == voxel_state{4});
+    REQUIRE(m->read().state_at({20, 3, 12}) == voxel_state{4});
 }

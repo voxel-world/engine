@@ -18,21 +18,20 @@ trim_model_operation::trim_model_operation(
 auto trim_model_operation::execute() -> void {
     const auto ent = state_->scene.name_to_entity[params_.name];
 
-    auto& world     = engine_->get_world();
-    auto& model_reg = world.resource<vw::content::model_registry>();
+    auto& world = engine_->get_world();
 
-    const auto model = world.system<ecs::model_system>().resource(ent);
-    if (!model) {
+    const auto model = world.system<ecs::model_system>().read(ent);
+    if (!model.valid()) {
         return;
     }
 
-    auto cut = vw::content::trimmed(model, model_reg);
+    auto cut = vw::content::trimmed(model);
     if (!cut) {
         return;
     }
 
     previous_ = capture_volume(*engine_, ent);
-    static_cast<void>(replace_volume(*engine_, ent, cut));
+    static_cast<void>(replace_volume(*engine_, ent, std::move(*cut)));
     state_->file.has_unsaved_changes = true;
 }
 

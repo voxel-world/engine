@@ -39,35 +39,34 @@ auto lod_probe_scene::build_step_(
     const int32 units_per_cell = stand().world_units_per_voxel() * voxels_per_cell;
     const int32 columns        = std::max(span_ / voxels_per_cell, columns_per_chunk);
 
-    std::unordered_map<vec3i, std::shared_ptr<vw::content::chunk_volume>> volumes;
+    auto& models = world.system<ecs::model_system>();
+    std::unordered_map<vec3i, ecs::chunk_data> chunks;
 
     for (int32 cx = 0; cx < columns; ++cx) {
         for (int32 cz = 0; cz < columns; ++cz) {
-            ecs::gen_column column{cx, cz};
-
             ecs::terrain_context ctx{
                 .cx              = cx,
                 .cz              = cz,
                 .voxels_per_cell = voxels_per_cell,
-                .create_chunk    = [&column](int32 y) -> ecs::chunk_data& {
-                    return column.create_chunk(y, ecs::chunk_data{});
-                },
             };
 
             stand().terrain().generate(ctx);
 
-            for (auto& [cy, data] : column.get_all_chunk_data()) {
-                volumes.emplace(vec3i{cx, cy, cz}, data.volume);
+            for (auto& draft : ctx.chunks) {
+                auto data = std::move(draft).publish(models.store()).value();
+                chunks.emplace(data.coord, std::move(data));
             }
         }
     }
 
-    for (auto& [coord, volume] : volumes) {
+    for (auto& [coord, data] : chunks) {
         for (const auto face : spatial::cube::faces) {
-            const auto neighbor = volumes.find(coord + spatial::cube::normal_offset(face));
-            if (neighbor != volumes.end()) {
-                volume->set_boundary_slice(
-                    face, neighbor->second->read_voxels(), world.catalog().materials.swaying()
+            const auto neighbor = chunks.find(coord + spatial::cube::normal_offset(face));
+            if (neighbor != chunks.end()) {
+                data.volume->set_boundary_slice(
+                    face,
+                    neighbor->second.volume->read_voxels(),
+                    world.catalog().materials.swaying()
                 );
             }
         }
@@ -75,17 +74,17 @@ auto lod_probe_scene::build_step_(
 
     step made{.voxels_per_cell = voxels_per_cell, .columns = columns * columns};
 
-    for (auto& [coord, volume] : volumes) {
+    for (auto& [coord, data] : chunks) {
         const auto ent =
             world.create()
                 .with<ecs::transform_component>()
                 .with<ecs::spatial_component>()
                 .with<ecs::model_component>()
-                .with(ecs::world_grid_component{volume})
+                .with(ecs::world_grid_component{data.volume})
                 .with<ecs::lod_component>()
                 .get_entity();
 
-        world.system<ecs::model_system>().bind(ent, volume->voxel_resource()).value();
+        models.adopt(ent, std::move(data.owner)).value();
 
         const auto side  = static_cast<float32>(cells_per_chunk * units_per_cell);
         const auto scale = static_cast<float32>(units_per_cell);

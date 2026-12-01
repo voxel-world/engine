@@ -109,14 +109,9 @@ private:
         const vk::PipelineShaderStageCreateInfo& fragment_stage
     ) -> void;
     auto refresh_chunk_(
-        ecs::world& world,
-        const ecs::world_grid& grid,
-        vec3i coord,
-        const ecs::chunk& c,
-        chunk_grass& entry
+        const ecs::world_grid& grid, vec3i coord, const ecs::chunk& c, chunk_grass& entry
     ) -> bool;
-    [[nodiscard]] auto mesh_for_(ecs::world& world, uint8 form, color_id look)
-        -> std::optional<uint16>;
+    [[nodiscard]] auto mesh_for_(uint8 form, color_id look) -> std::optional<uint16>;
     auto ensure_frame_buffers_(frame_buffers& buffers, uint32 instances, uint32 commands) -> void;
 
     vulkan_context* context_;

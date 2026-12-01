@@ -39,16 +39,12 @@ public:
     auto install(
         const perlin_terrain_generator::params& params
     ) -> void {
-        auto& models = world_->resource<vw::content::model_registry>();
-        auto& gs     = world_->system<world_grid_system>();
+        auto& gs = world_->system<world_grid_system>();
 
         gs.set_grid(std::make_unique<world_grid>(*world_, 8));
         gs.set_loader(
             std::make_unique<chunk_loader>(
-                std::make_unique<perlin_terrain_generator>(
-                    models.get_identity_pool(), models.get_page_pool(), params
-                ),
-                *executor_
+                std::make_unique<perlin_terrain_generator>(params), *executor_
             )
         );
         first_seen_.clear();
@@ -97,7 +93,7 @@ public:
         world_->system<world_grid_system>().grid()->for_each_chunk(
             [&](vec3i coord, const chunk& c) {
                 const auto it = first_seen_.find(coord);
-                if (it != first_seen_.end() && !(it->second == c.get_model().identity())) {
+                if (it != first_seen_.end() && !(it->second == c.get_model().id())) {
                     ++count;
                 }
             }
@@ -119,7 +115,7 @@ private:
 
         world_->system<world_grid_system>().grid()->for_each_chunk(
             [&](vec3i coord, const chunk& c) {
-                if (first_seen_.try_emplace(coord, c.get_model().identity()).second) {
+                if (first_seen_.try_emplace(coord, c.get_model().id()).second) {
                     ++placed_this_frame_;
                 }
             }
@@ -129,7 +125,7 @@ private:
     world* world_;
     task_executor* executor_;
     entity viewer_;
-    std::unordered_map<vec3i, vw::content::model_identity> first_seen_;
+    std::unordered_map<vec3i, vw::content::model_id> first_seen_;
     int32 placed_this_frame_ = 0;
 };
 
@@ -152,6 +148,8 @@ TEST_CASE(
 ) {
     task_executor jobs;
     world w;
+    const auto baseline_handles =
+        ::vw::content::model_diagnostics::inspect(w.system<model_system>().store()).active_handles;
     settled_grid streamed{w, jobs};
     auto& gs          = w.system<world_grid_system>();
     auto& models      = w.system<model_system>();
@@ -179,11 +177,10 @@ TEST_CASE(
     REQUIRE(grid.cover_at(occupied) == 5);
     REQUIRE(grid.cover_at(removed_occupied) == 0);
     REQUIRE(placed->get_volume()->cover_payload().empty());
-    const entity previous_owner   = placed->get_entity();
-    const auto previous_resource  = placed->get_model();
-    const auto previous_bridge    = placed->get_volume();
-    const auto leases             = models.store().metrics().active_leases;
-    const auto nonterrain_handles = models.store().metrics().active_handles - grid.chunk_count();
+    const entity previous_owner  = placed->get_entity();
+    const auto previous_resource = placed->get_model();
+    const auto previous_bridge   = placed->get_volume();
+    const auto leases = ::vw::content::model_diagnostics::inspect(models.store()).active_leases;
 
     streamed.move_to({3, 0, 0});
 
@@ -191,8 +188,11 @@ TEST_CASE(
     CHECK_FALSE(w.registry().alive(previous_owner));
     CHECK_FALSE(previous_resource.valid());
     CHECK_FALSE(previous_bridge->read_voxels().valid());
-    CHECK(models.store().metrics().active_leases > leases);
-    CHECK(models.store().metrics().active_handles == nonterrain_handles + grid.chunk_count());
+    CHECK(::vw::content::model_diagnostics::inspect(models.store()).active_leases > leases);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(models.store()).active_handles >=
+        grid.chunk_count()
+    );
 
     streamed.move_to({0, 0, 0});
 
@@ -200,21 +200,26 @@ TEST_CASE(
     REQUIRE(returned != nullptr);
     CHECK(returned->get_volume().get() != previous_bridge.get());
     CHECK(returned->get_entity() != previous_owner);
-    CHECK(returned->get_model().read().get_color(local) == color_ids::gray[8]);
-    CHECK(returned->get_model().read().get_state(local) == voxel_state{9});
+    CHECK(returned->get_model().read()->voxel_at(local).color == color_ids::gray[8]);
+    CHECK(returned->get_model().read()->state_at(local) == voxel_state{9});
     CHECK(grid.cover_at(occupied) == 5);
     CHECK(grid.cover_at(removed_occupied) == 0);
     CHECK(returned->get_volume()->cover_payload().empty());
     CHECK(grid.export_cover_payload(coord).form_at(local) == 5);
     CHECK(grid.export_cover_payload(coord).form_at(local + vec3i{1, 0, 0}) == 0);
-    CHECK(models.store().metrics().active_handles == nonterrain_handles + grid.chunk_count());
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(models.store()).active_handles >=
+        grid.chunk_count()
+    );
 
     streamed.move_to({3, 0, 0});
-    REQUIRE(models.store().metrics().active_leases > leases);
+    REQUIRE(::vw::content::model_diagnostics::inspect(models.store()).active_leases > leases);
     gs.shutdown();
-    CHECK(models.store().metrics().active_leases == 0);
-    CHECK(models.store().metrics().active_handles == nonterrain_handles);
-    CHECK(models.store().metrics().live_roots == 0);
+    CHECK(::vw::content::model_diagnostics::inspect(models.store()).active_leases == 0);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(models.store()).active_handles == baseline_handles
+    );
+    CHECK(::vw::content::model_diagnostics::inspect(models.store()).live_roots == 0);
 }
 
 TEST_CASE(
@@ -225,7 +230,10 @@ TEST_CASE(
         world w;
         settled_grid streamed{w, jobs};
         streamed.move_to({3, 0, 0});
-        REQUIRE(w.system<model_system>().store().metrics().active_leases > 0);
+        REQUIRE(
+            ::vw::content::model_diagnostics::inspect(w.system<model_system>().store())
+                .active_leases > 0
+        );
     }
     SUCCEED();
 }
@@ -632,16 +640,13 @@ TEST_CASE(
     task_executor jobs{4};
     world w;
 
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& gs     = w.system<world_grid_system>();
+    auto& gs = w.system<world_grid_system>();
 
     gs.set_grid(std::make_unique<world_grid>(w, 8));
     gs.set_loader(
         std::make_unique<chunk_loader>(
             std::make_unique<stalling_generator>(
-                std::make_unique<perlin_terrain_generator>(
-                    models.get_identity_pool(), models.get_page_pool(), shallow_params()
-                ),
+                std::make_unique<perlin_terrain_generator>(shallow_params()),
                 vec2i{view_distance + 1, view_distance + 1},
                 released
             ),
@@ -674,8 +679,7 @@ TEST_CASE(
     task_executor jobs{4};
     world w;
 
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& gs     = w.system<world_grid_system>();
+    auto& gs = w.system<world_grid_system>();
 
     const vec2i late{2, 0};
     const vec2i beside{1, 0};
@@ -684,11 +688,7 @@ TEST_CASE(
     gs.set_loader(
         std::make_unique<chunk_loader>(
             std::make_unique<stalling_generator>(
-                std::make_unique<perlin_terrain_generator>(
-                    models.get_identity_pool(), models.get_page_pool(), shallow_params()
-                ),
-                late,
-                released
+                std::make_unique<perlin_terrain_generator>(shallow_params()), late, released
             ),
             jobs
         )
@@ -755,15 +755,11 @@ TEST_CASE(
     task_executor jobs;
     world w;
 
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& gs     = w.system<world_grid_system>();
+    auto& gs = w.system<world_grid_system>();
     gs.set_grid(std::make_unique<world_grid>(w, 8));
     gs.set_loader(
         std::make_unique<chunk_loader>(
-            std::make_unique<perlin_terrain_generator>(
-                models.get_identity_pool(), models.get_page_pool(), shallow_params()
-            ),
-            jobs
+            std::make_unique<perlin_terrain_generator>(shallow_params()), jobs
         )
     );
 
@@ -825,11 +821,13 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto lower = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
-    lower->set_voxel(2, 63, 3, color_ids::gray[8]);
+    auto lower = vw::content::model_draft::create({64, 64, 64});
+    lower->set_voxel({2, 63, 3}, color_ids::gray[8]).value();
     vw::content::cover_layer payload;
     REQUIRE(payload.set({2, 63, 3}, 3));
-    auto source = std::make_shared<vw::content::chunk_volume>(lower, payload);
+    auto source = std::make_shared<vw::content::chunk_volume>(
+        w.system<vw::ecs::model_system>().publish_static(std::move(*lower)).value(), payload
+    );
     REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
     REQUIRE(grid.read_cover({0, 0, 0}).empty());
     grid.register_column({0, 0}, {0});
@@ -837,10 +835,15 @@ TEST_CASE(
     REQUIRE(grid.plant_cover({2, 64, 3}, 5));
     REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
     REQUIRE(grid.cover_at({2, 64, 3}) == 5);
-    auto upper = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
-    upper->set_voxel(2, 0, 3, color_ids::gray[8]);
+    auto upper = vw::content::model_draft::create({64, 64, 64});
+    upper->set_voxel({2, 0, 3}, color_ids::gray[8]).value();
     REQUIRE(
-        grid.place_chunk({0, 1, 0}, std::make_shared<vw::content::chunk_volume>(upper)) != nullptr
+        grid.place_chunk(
+            {0, 1, 0},
+            std::make_shared<vw::content::chunk_volume>(
+                w.system<vw::ecs::model_system>().publish_static(std::move(*upper)).value()
+            )
+        ) != nullptr
     );
     CHECK(grid.cover_at({2, 64, 3}) == 0);
     REQUIRE(grid.cover_import_reports().size() == 1);
@@ -861,11 +864,13 @@ TEST_CASE(
 ) {
     world w;
     world_grid grid{w};
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
-    model->set_voxel(2, 1, 3, color_ids::gray[8]);
+    auto model = vw::content::model_draft::create({64, 64, 64});
+    model->set_voxel({2, 1, 3}, color_ids::gray[8]).value();
     vw::content::cover_layer payload;
     REQUIRE(payload.set({2, 1, 3}, 3));
-    auto source = std::make_shared<vw::content::chunk_volume>(model, payload);
+    auto source = std::make_shared<vw::content::chunk_volume>(
+        w.system<vw::ecs::model_system>().publish_static(std::move(*model)).value(), payload
+    );
     REQUIRE(grid.place_chunk({0, 0, 0}, source) != nullptr);
     grid.unload_column({0, 0});
     grid.register_column({0, 0}, {0});

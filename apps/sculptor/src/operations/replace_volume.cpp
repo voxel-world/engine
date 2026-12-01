@@ -10,23 +10,22 @@ namespace vw::sculptor {
 
 auto capture_volume(
     gfx::engine& engine, ecs::entity node
-) -> vw::content::model_read_lease {
+) -> vw::content::model_snapshot {
     auto captured = engine.get_world().system<ecs::model_system>().capture(node);
-    return captured ? std::move(*captured) : vw::content::model_read_lease{};
+    return captured ? std::move(*captured) : vw::content::model_snapshot{};
 }
 
 auto replace_volume(
-    gfx::engine& engine, ecs::entity node, const vw::content::model_resource& next
+    gfx::engine& engine, ecs::entity node, vw::content::model_draft&& next
 ) -> bool {
-    return next &&
-        engine.get_world()
-            .system<ecs::model_system>()
-            .replace_content(node, next.read())
-            .has_value();
+    return engine.get_world()
+        .system<ecs::model_system>()
+        .replace_content(node, std::move(next))
+        .has_value();
 }
 
 auto restore_volume(
-    gfx::engine& engine, ecs::entity node, const vw::content::model_read_lease& version
+    gfx::engine& engine, ecs::entity node, const vw::content::model_snapshot& version
 ) -> bool {
     return version.valid() &&
         engine.get_world().system<ecs::model_system>().restore(node, version).has_value();

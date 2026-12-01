@@ -92,9 +92,7 @@ auto register_model(
     codec.read = [](const component_read& in) {
         const auto ref = ::vw::content::asset_ref{in.tags.front()->value};
 
-        auto loaded = in.models == model_instance_mode::static_instance ?
-            in.library.load_static_resource(ref) :
-            in.library.load_resource(ref);
+        auto loaded = in.library.load(ref);
         if (!loaded.has_value()) {
             log::warn(
                 detail::component_codec_lc,
@@ -110,7 +108,7 @@ auto register_model(
              in.library.mode() == ::vw::content::model_library_mode::editor_document);
         const auto bound = editable ?
             in.target.system<model_system>().assign_copy(in.ent, *loaded, ref) :
-            in.target.system<model_system>().bind(in.ent, *loaded, ref);
+            in.target.system<model_system>().assign_static(in.ent, *loaded, ref);
         if (!bound) {
             log::warn(
                 detail::component_codec_lc,

@@ -52,28 +52,24 @@ TEST_CASE(
 TEST_CASE(
     "a mesh knows the box its quads reach and nothing beyond it", "[occlusion][mesh]"
 ) {
-    vw::content::model_identity_pool ids;
-    vw::content::page_pool pages;
+    auto m = vw::content::model_draft::create({64, 64, 64}).value();
+    m.set_voxel({10, 20, 30}, color_ids::gray[10]).value();
+    m.set_voxel({11, 20, 30}, color_ids::gray[10]).value();
+    m.set_voxel({40, 22, 33}, color_ids::gray[4]).value();
 
-    vw::content::model m{ids, pages, 64, 64, 64};
-    m.set_voxel(10, 20, 30, color_ids::gray[10]);
-    m.set_voxel(11, 20, 30, color_ids::gray[10]);
-    m.set_voxel(40, 22, 33, color_ids::gray[4]);
-
-    const gfx::mesh simple =
-        gfx::simple_mesh_generator::generate_mesh_data({.voxels = m.read_view()});
+    const gfx::mesh simple = gfx::simple_mesh_generator::generate_mesh_data({.voxels = m.read()});
     REQUIRE(simple.reach_min == vec3i{10, 20, 30});
     REQUIRE(simple.reach_max == vec3i{41, 23, 34});
     REQUIRE_FALSE(simple.sways);
 
     gfx::mesh_generation_storage storage;
     const gfx::mesh greedy =
-        gfx::greedy_mesh_generator::generate_mesh_data(storage, {.voxels = m.read_view()});
+        gfx::greedy_mesh_generator::generate_mesh_data(storage, {.voxels = m.read()});
     REQUIRE(greedy.reach_min == simple.reach_min);
     REQUIRE(greedy.reach_max == simple.reach_max);
 
     const gfx::mesh coarse = gfx::greedy_mesh_generator::generate_mesh_data(
-        storage, {.voxels = m.read_view()}, {.lod_step = 4}
+        storage, {.voxels = m.read()}, {.lod_step = 4}
     );
     REQUIRE(coarse.reach_min.x <= 8);
     REQUIRE(coarse.reach_max.x >= 44);
@@ -84,16 +80,12 @@ TEST_CASE(
 TEST_CASE(
     "a mesh with foliage says so and an empty one reaches nowhere", "[occlusion][mesh]"
 ) {
-    vw::content::model_identity_pool ids;
-    vw::content::page_pool pages;
+    auto leafy = vw::content::model_draft::create({64, 64, 64}).value();
+    leafy.set_voxel({5, 5, 5}, {color_ids::green[3], material_ids::leaves}).value();
+    REQUIRE(gfx::simple_mesh_generator::generate_mesh_data({.voxels = leafy.read()}).sways);
 
-    vw::content::model leafy{ids, pages, 64, 64, 64};
-    leafy.set_voxel(5, 5, 5, color_ids::green[3], material_ids::leaves);
-    REQUIRE(gfx::simple_mesh_generator::generate_mesh_data({.voxels = leafy.read_view()}).sways);
-
-    vw::content::model empty{ids, pages, 64, 64, 64};
-    const gfx::mesh none =
-        gfx::simple_mesh_generator::generate_mesh_data({.voxels = empty.read_view()});
+    auto empty           = vw::content::model_draft::create({64, 64, 64}).value();
+    const gfx::mesh none = gfx::simple_mesh_generator::generate_mesh_data({.voxels = empty.read()});
     REQUIRE(none.quads.empty());
     REQUIRE(none.reach_min == vec3i{});
     REQUIRE(none.reach_max == vec3i{});

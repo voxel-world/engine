@@ -296,7 +296,7 @@ auto read_doll(
             continue;
         }
         made.parts.push_back(
-            {.model = shown->resource,
+            {.model = shown->handle,
              .local = *upright * ecs::model_matrix(ecs::world_matrix_of(w, node), *shown)}
         );
     }

@@ -33,7 +33,7 @@ private:
 
     std::array<ecs::entity, 2> bars_;
     std::shared_ptr<vw::content::chunk_volume> probe_volume_;
-    vw::content::model_identity probe_identity_;
+    vw::content::model_id probe_identity_;
     std::array<uint32, 5> probe_volumes_{};
     uint32 probe_checks_           = 0;
     uint32 probe_errors_           = 0;

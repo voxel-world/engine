@@ -75,8 +75,7 @@ auto include_volume(
 
     const vw::content::voxel_bounds whole{.min = {}, .max = {size.x - 1, size.y - 1, size.z - 1}};
     const vw::content::voxel_bounds solid =
-        vw::content::occupied_bounds(world.system<ecs::model_system>().resource(ent))
-            .value_or(whole);
+        vw::content::occupied_bounds(world.system<ecs::model_system>().read(ent)).value_or(whole);
 
     const mat4f placement = ecs::model_matrix(ecs::world_matrix_of(world, ent), model_comp);
 

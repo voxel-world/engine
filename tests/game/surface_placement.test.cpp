@@ -17,7 +17,7 @@ struct game_world {
     ecs::world world;
     vw::content::vox_parser_plain parser;
     vw::content::model_library library{
-        world.resource<vw::content::model_registry>(), world.catalog(), VW_ASSET_DIR
+        world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
     vw::content::asset_storage assets{parser, library};
 };
@@ -31,16 +31,12 @@ auto shallow_params() -> ecs::perlin_terrain_generator::params {
 auto start_streaming(
     ecs::world& w, task_executor& jobs
 ) -> void {
-    auto& models = w.resource<vw::content::model_registry>();
-    auto& gs     = w.system<ecs::world_grid_system>();
+    auto& gs = w.system<ecs::world_grid_system>();
 
     gs.set_grid(std::make_unique<ecs::world_grid>(w, units_per_voxel));
     gs.set_loader(
         std::make_unique<ecs::chunk_loader>(
-            std::make_unique<ecs::perlin_terrain_generator>(
-                models.get_identity_pool(), models.get_page_pool(), shallow_params()
-            ),
-            jobs
+            std::make_unique<ecs::perlin_terrain_generator>(shallow_params()), jobs
         )
     );
 

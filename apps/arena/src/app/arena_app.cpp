@@ -35,7 +35,7 @@ arena_app::arena_app(
     : app{eng}
     , executor_{&executor}
     , model_library_(
-          eng.get_world().resource<vw::content::model_registry>(), eng.get_catalog(), "assets"
+          eng.get_world().system<vw::ecs::model_system>().store(), eng.get_catalog(), "assets"
       )
     , assets_(parser_, model_library_) {
     if (auto layers = ecs::layer_table::load("assets/data/layers.json")) {

@@ -460,7 +460,7 @@ auto vfx_system::raise_auras_(
                     if (placed == nullptr || shown == nullptr || !shown->has_model()) {
                         continue;
                     }
-                    const vec3i size = shown->resource.read().size();
+                    const vec3i size = shown->size();
                     const vec3f inside{
                         static_cast<float32>(size.x) * unit_(),
                         static_cast<float32>(size.y) * unit_(),
@@ -785,10 +785,7 @@ auto vfx_system::play(
 }
 
 auto vfx_system::shatter(
-    uint32 effect,
-    ::vw::content::content_read_view voxels,
-    const mat4f& placement,
-    const vec3f& push
+    uint32 effect, ::vw::content::model_view voxels, const mat4f& placement, const vec3f& push
 ) -> void {
     if (effect >= catalog_.effects().size()) {
         return;
@@ -802,9 +799,12 @@ auto vfx_system::shatter(
         };
     const auto buried = [&](int32 x, int32 y, int32 z) {
         return x > 0 && y > 0 && z > 0 && x + 1 < size.x && y + 1 < size.y && z + 1 < size.z &&
-            !voxels.is_empty(x - 1, y, z) && !voxels.is_empty(x + 1, y, z) &&
-            !voxels.is_empty(x, y - 1, z) && !voxels.is_empty(x, y + 1, z) &&
-            !voxels.is_empty(x, y, z - 1) && !voxels.is_empty(x, y, z + 1);
+            !voxels.voxel_at({x - 1, y, z}).is_empty() &&
+            !voxels.voxel_at({x + 1, y, z}).is_empty() &&
+            !voxels.voxel_at({x, y - 1, z}).is_empty() &&
+            !voxels.voxel_at({x, y + 1, z}).is_empty() &&
+            !voxels.voxel_at({x, y, z - 1}).is_empty() &&
+            !voxels.voxel_at({x, y, z + 1}).is_empty();
     };
 
     auto& pool         = world_->system<gfx::particle_system>().pool();
@@ -823,7 +823,7 @@ auto vfx_system::shatter(
         for (int32 z = 0; z < size.z; z += step.z) {
             for (int32 y = 0; y < size.y; y += step.y) {
                 for (int32 x = 0; x < size.x; x += step.x) {
-                    const color_id own = voxels.get_color(x, y, z);
+                    const color_id own = voxels.voxel_at({x, y, z}).color;
                     if (own.is_empty() || buried(x, y, z)) {
                         continue;
                     }

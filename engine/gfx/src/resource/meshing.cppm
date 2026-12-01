@@ -10,6 +10,7 @@ import vulkan;
 namespace vw::gfx::detail {
 struct face_axis_mapping;
 struct layer_rows;
+class mesh_pages;
 }  // namespace vw::gfx::detail
 
 export namespace vw::gfx {
@@ -60,23 +61,37 @@ using vw::content::lod_level_count;
 using vw::content::lod_level_of;
 using vw::content::lod_step_of;
 
+struct mesh_version {
+    vw::content::model_id id{};
+    vw::content::model_revision revision = 0;
+
+    static auto of(
+        vw::content::model model
+    ) -> mesh_version {
+        const auto view = model.read();
+        return {model.id(), view ? view->revision() : 0};
+    }
+    auto operator==(const mesh_version&) const -> bool = default;
+};
+
 struct mesh_key {
-    uint32 model_index = 0;
-    uint32 level       = 0;
+    vw::content::model_id id{};
+    uint32 level = 0;
 
     [[nodiscard]] auto operator==(const mesh_key&) const -> bool = default;
 };
 
 [[nodiscard]] constexpr auto mesh_key_of(
-    vw::content::model_identity id, int32 lod_step
+    vw::content::model_id id, int32 lod_step
 ) -> mesh_key {
-    return mesh_key{id.index, static_cast<uint32>(lod_level_of(lod_step))};
+    return mesh_key{id, static_cast<uint32>(lod_level_of(lod_step))};
 }
 
-[[nodiscard]] auto effective_lod_step(vw::content::content_read_view voxels, int32 requested)
-    -> int32;
+[[nodiscard]] auto effective_lod_step(vw::content::model_view voxels, int32 requested) -> int32;
 
-[[nodiscard]] auto entity_lod_step(const vw::ecs::world& w, vw::ecs::entity ent) -> int32;
+[[nodiscard]] auto entity_lod_step(
+    const vw::ecs::world& w, vw::ecs::entity ent, vw::content::model_view voxels
+) -> int32;
 
 struct mesh {
     std::vector<quad> quads;
@@ -89,7 +104,8 @@ struct mesh {
 
     vec3i reach_min{};
     vec3i reach_max{};
-    bool sways = false;
+    bool sways               = false;
+    uint64 boundary_revision = 0;
 };
 
 [[nodiscard]] auto measured(mesh held) -> mesh;
@@ -101,7 +117,7 @@ struct mesh_options {
 };
 
 struct mesh_source {
-    vw::content::content_read_view voxels;
+    vw::content::model_view voxels;
     const vw::content::model_boundary* boundary = nullptr;
     const material_catalog* materials           = &default_voxel_catalog().materials;
 
@@ -133,22 +149,22 @@ struct mesh_source {
     }
 
     [[nodiscard]] auto cells_x() const -> int32 {
-        return voxels.width() / lod_step;
+        return voxels.size().x / lod_step;
     }
 
     [[nodiscard]] auto cells_y() const -> int32 {
-        return voxels.height() / lod_step;
+        return voxels.size().y / lod_step;
     }
 
     [[nodiscard]] auto cells_z() const -> int32 {
-        return voxels.depth() / lod_step;
+        return voxels.size().z / lod_step;
     }
 
     [[nodiscard]] auto cell_empty(
         int32 x, int32 y, int32 z
     ) const -> bool {
         if (lod_step == 1) {
-            return voxels.is_empty(x, y, z);
+            return voxels.voxel_at({x, y, z}).color.is_empty();
         }
         return !lod_cells->test(x, y, z);
     }
@@ -170,7 +186,7 @@ struct mesh_source {
         int32 x, int32 y, int32 z
     ) const -> color_id {
         if (lod_step == 1) {
-            return voxels.get_color(x, y, z);
+            return voxels.voxel_at({x, y, z}).color;
         }
         return lod_indices[cell_offset(x, y, z)];
     }
@@ -179,7 +195,7 @@ struct mesh_source {
         int32 x, int32 y, int32 z
     ) const -> material_id {
         if (lod_step == 1) {
-            return voxels.get_material(x, y, z);
+            return voxels.voxel_at({x, y, z}).material;
         }
         return lod_materials[cell_offset(x, y, z)];
     }
@@ -188,7 +204,7 @@ struct mesh_source {
         int32 x, int32 y, int32 z
     ) const -> uint8 {
         if (lod_step == 1) {
-            return shown_code(voxels.get_state(x, y, z));
+            return shown_code(voxels.state_at({x, y, z}));
         }
         return lod_state_codes[cell_offset(x, y, z)];
     }
@@ -306,7 +322,8 @@ private:
         mesh_generation_storage& storage,
         mesh_source src,
         spatial::cube::face face,
-        mesh_options opts
+        mesh_options opts,
+        const detail::mesh_pages& pages
     ) -> void;
 };
 }  // namespace vw::gfx
@@ -316,13 +333,7 @@ struct std::hash<vw::gfx::mesh_key> {
     auto operator()(
         const vw::gfx::mesh_key& key
     ) const noexcept -> std::size_t {
-        std::size_t x = (std::size_t{key.level} << 32) | std::size_t{key.model_index};
-
-        x += 0x9e3779b97f4a7c15ULL;
-        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-        x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-        x = x ^ (x >> 31);
-
-        return x;
+        const auto hash = std::hash<vw::content::model_id>{}(key.id);
+        return hash ^ (key.level + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2));
     }
 };

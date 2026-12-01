@@ -26,20 +26,18 @@ struct transaction_world {
     auto add_chunk(
         vec3i coord
     ) -> void {
-        auto model = vw::content::create_model_resource(
-            w.resource<vw::content::model_registry>(), {64, 64, 64}
-        );
-        {
-            auto writer = model.edit();
-            for (int32 z = 0; z < chunk::size; ++z) {
-                for (int32 x = 0; x < chunk::size; ++x) {
-                    writer.set(x, 0, z, color_ids::brown[4]);
-                }
+        auto model = vw::content::model_draft::create({64, 64, 64}).value();
+        for (int32 z = 0; z < chunk::size; ++z) {
+            for (int32 x = 0; x < chunk::size; ++x) {
+                model.set_voxel({x, 0, z}, color_ids::brown[4]).value();
             }
         }
-        static_cast<void>(
-            grid.place_chunk(coord, std::make_shared<vw::content::chunk_volume>(model))
-        );
+        static_cast<void>(grid.place_chunk(
+            coord,
+            std::make_shared<vw::content::chunk_volume>(
+                w.system<vw::ecs::model_system>().publish_static(std::move(model)).value()
+            )
+        ));
         grid.register_column({coord.x, coord.z}, {coord.y});
     }
 
@@ -52,7 +50,7 @@ struct transaction_world {
     [[nodiscard]] auto revision(
         vec3i coord
     ) const -> uint64 {
-        return grid.find_chunk(coord)->get_model().read().revision();
+        return grid.find_chunk(coord)->get_model().read()->revision();
     }
 
     auto fixture(
@@ -201,7 +199,7 @@ public:
             const auto root = world_->system<model_system>().capture(ent);
             report_->coherent &= root.has_value() &&
                 !held->get_voxel({cell.x & 63, cell.y & 63, cell.z & 63}).is_empty() &&
-                registry.get<model_component>(ent).reference() == held->get_model().reference();
+                registry.get<model_component>(ent).handle == held->get_model();
             if (report_->cover_form != 0) {
                 report_->coherent &= grid_->cover_at(cell + vec3i{0, 1, 0}) == report_->cover_form;
             }
@@ -220,6 +218,23 @@ private:
 };
 
 }  // namespace
+
+TEST_CASE(
+    "removing a terrain owner invalidates its staged edits", "[world][world_edit]"
+) {
+    transaction_world stand;
+    const auto* target = stand.grid.find_chunk({0, 0, 0});
+    REQUIRE(target);
+    auto edit = stand.grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_voxel({65, 2, 3}, color_ids::gray[8]));
+    REQUIRE(edit->set_voxel({3, 2, 3}, color_ids::gray[8]));
+    stand.w.modify(target->get_entity()).without<model_component>();
+    CHECK(edit->read_matter({3, 2, 3}).error() == world_edit_error::stale);
+    CHECK(edit->set_voxel({3, 2, 3}, color_ids::gray[4]).error() == world_edit_error::stale);
+    CHECK(edit->commit().error() == world_edit_error::stale);
+    CHECK(stand.matter_at({65, 2, 3}).is_empty());
+}
 
 TEST_CASE(
     "world edits publish terrain and state across chunks together", "[world][transaction]"
@@ -251,9 +266,12 @@ TEST_CASE(
     CHECK(stand.revision({0, 0, 0}) == first + 1);
     CHECK(stand.revision({1, 0, 0}) == second + 1);
     CHECK(stand.grid.get_state({64 * 8, 2 * 8, 3 * 8}) == voxel_state{9});
-    CHECK(old_first->view().get_voxel({63, 2, 3}).is_empty());
+    CHECK(old_first->read().voxel_at({63, 2, 3}).is_empty());
     REQUIRE(stand.grid.occupancy_changes_since(serial)->size() == 2);
-    CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(stand.w.system<model_system>().store())
+            .active_sessions == 0
+    );
 }
 
 TEST_CASE(
@@ -278,7 +296,10 @@ TEST_CASE(
     stand.w.system<model_system>().refresh_bounds();
     CHECK(stand.w.changed<model_component>().empty());
     CHECK(stand.w.changed<model_bounds_component>().empty());
-    CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(stand.w.system<model_system>().store())
+            .active_sessions == 0
+    );
 }
 
 TEST_CASE(
@@ -430,23 +451,30 @@ TEST_CASE(
     owner_edit->abort();
     {
         auto transient = std::make_unique<world_grid>(stand.w, 8);
-        auto source    = vw::content::create_model_resource(
-            stand.w.resource<vw::content::model_registry>(), {64, 64, 64}
-        );
-        static_cast<void>(
-            transient->place_chunk({}, std::make_shared<vw::content::chunk_volume>(source))
-        );
+        auto source    = vw::content::model_draft::create({64, 64, 64}).value();
+        static_cast<void>(transient->place_chunk(
+            {},
+            std::make_shared<vw::content::chunk_volume>(
+                stand.w.system<vw::ecs::model_system>().publish_static(std::move(source)).value()
+            )
+        ));
         transient->register_column({}, {0});
         auto edit = transient->begin_edit();
         REQUIRE(edit);
         REQUIRE(edit->set_voxel({3, 2, 3}, color_ids::gray[8]));
-        REQUIRE(stand.w.system<model_system>().store().metrics().active_sessions == 1);
+        REQUIRE(
+            ::vw::content::model_diagnostics::inspect(stand.w.system<model_system>().store())
+                .active_sessions == 1
+        );
         closed = std::move(*edit);
         transient.reset();
     }
     CHECK(closed.commit().error() == world_edit_error::closed);
     CHECK(closed.set_voxel({}, color_ids::gray[8]).error() == world_edit_error::closed);
-    CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(stand.w.system<model_system>().store())
+            .active_sessions == 0
+    );
 }
 
 TEST_CASE(
@@ -459,7 +487,10 @@ TEST_CASE(
     stand.grid.unload_column({0, 0});
     REQUIRE(edit->set_state({3, 2, 3}, voxel_state{9}).error() == world_edit_error::stale);
     REQUIRE(edit->commit().error() == world_edit_error::stale);
-    CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(stand.w.system<model_system>().store())
+            .active_sessions == 0
+    );
 }
 
 TEST_CASE(
@@ -517,12 +548,13 @@ TEST_CASE(
     activation_report report;
     transaction_world stand{report};
     stand.grid.set_voxel({3 * 8, 63 * 8, 3 * 8}, color_ids::brown[4]);
-    auto source = vw::content::create_model_resource(
-        stand.w.resource<vw::content::model_registry>(), {64, 64, 64}
-    );
-    static_cast<void>(
-        stand.grid.place_chunk({0, 1, 0}, std::make_shared<vw::content::chunk_volume>(source))
-    );
+    auto source = vw::content::model_draft::create({64, 64, 64}).value();
+    static_cast<void>(stand.grid.place_chunk(
+        {0, 1, 0},
+        std::make_shared<vw::content::chunk_volume>(
+            stand.w.system<vw::ecs::model_system>().publish_static(std::move(source)).value()
+        )
+    ));
     stand.grid.register_column({0, 0}, {0, 1});
     const entity fixture = stand.fixture({3, 64, 3});
     const auto* target   = stand.grid.find_chunk({0, 1, 0});
@@ -549,7 +581,7 @@ TEST_CASE(
 ) {
     transaction_world stand;
     auto& models     = stand.w.system<model_system>();
-    const auto roots = models.store().metrics().live_roots;
+    const auto roots = ::vw::content::model_diagnostics::inspect(models.store()).live_roots;
     world_read_context context{stand.grid};
     REQUIRE(context.read({0, 1, 0}).kind == world_chunk_kind::air);
     const grid_voxels field{stand.grid};
@@ -562,7 +594,7 @@ TEST_CASE(
     REQUIRE(edit->set_state({3, 65, 4}, voxel_state{7}));
     REQUIRE(edit->set_voxel({3, 2, 4}, color_ids::gray[8]));
     CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
-    CHECK(models.store().metrics().live_roots == roots);
+    CHECK(::vw::content::model_diagnostics::inspect(models.store()).live_roots == roots);
     CHECK(stand.grid.occupancy_serial() == serial);
     const auto result = edit->commit();
     REQUIRE(result);
@@ -573,12 +605,12 @@ TEST_CASE(
     CHECK(context.read({0, 1, 0}).kind == world_chunk_kind::data);
     const auto* held = stand.grid.find_chunk({0, 1, 0});
     REQUIRE(held != nullptr);
-    CHECK(held->get_model().read().world_units_per_voxel() == 1);
+    CHECK(held->get_model().read()->world_units_per_voxel() == 1);
     CHECK(stand.grid.get_state({3 * 8, 65 * 8, 4 * 8}) == voxel_state{7});
     CHECK(stand.w.get<transform_component>(held->get_entity()).get_position() == vec3f{0, 512, 0});
     auto captured = models.capture(held->get_entity());
     REQUIRE(captured);
-    CHECK(models.store().metrics().live_roots == roots + 1);
+    CHECK(::vw::content::model_diagnostics::inspect(models.store()).live_roots == roots + 1);
     CHECK(field.solid_at({3, 65, 4}));
     captured->reset();
     stand.grid.unload_column({0, 0});
@@ -590,7 +622,7 @@ TEST_CASE(
 ) {
     transaction_world stand;
     auto& models        = stand.w.system<model_system>();
-    const auto roots    = models.store().metrics().live_roots;
+    const auto roots    = ::vw::content::model_diagnostics::inspect(models.store()).live_roots;
     const auto topology = stand.grid.topology_revision();
     const auto serial   = stand.grid.occupancy_serial();
     {
@@ -619,7 +651,7 @@ TEST_CASE(
         CHECK_FALSE(edit->commit());
     }
     CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
-    CHECK(models.store().metrics().live_roots == roots);
+    CHECK(::vw::content::model_diagnostics::inspect(models.store()).live_roots == roots);
     CHECK(stand.grid.topology_revision() == topology);
     CHECK(stand.grid.occupancy_serial() == serial);
 }
@@ -649,12 +681,15 @@ TEST_CASE(
     CHECK(report.edit_notifications > 0);
     CHECK(report.kinds == 7);
     CHECK(report.coherent);
-    report.active    = false;
-    const auto roots = w.system<model_system>().store().metrics().live_roots;
+    report.active = false;
+    const auto roots =
+        ::vw::content::model_diagnostics::inspect(w.system<model_system>().store()).live_roots;
     REQUIRE(roots == 2);
     grid.unload_column({0, 0});
     grid.unload_column({1, 0});
-    CHECK(w.system<model_system>().store().metrics().live_roots == 0);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(w.system<model_system>().store()).live_roots == 0
+    );
 }
 
 TEST_CASE(
@@ -670,16 +705,16 @@ TEST_CASE(
     grid.register_column({0, 1}, {0});
     for (const auto face : spatial::cube::faces) {
         const auto coord = spatial::cube::normal_offset(face);
-        auto resource    = vw::content::create_model_resource(
-            w.resource<vw::content::model_registry>(), {64, 64, 64}
-        );
-        auto writer = resource.edit();
-        writer.fill(color_ids::gray[8]);
-        REQUIRE(writer.commit());
-        REQUIRE(resource.read().scan_fill() == vw::content::model_fill::solid);
+        auto resource    = vw::content::model_draft::create({64, 64, 64}).value();
+        resource.fill(color_ids::gray[8]).value();
+        REQUIRE(vw::content::scan_fill(resource.read()) == vw::content::model_fill::solid);
         REQUIRE(
-            grid.place_chunk(coord, std::make_shared<vw::content::chunk_volume>(resource)) !=
-            nullptr
+            grid.place_chunk(
+                coord,
+                std::make_shared<vw::content::chunk_volume>(
+                    w.system<vw::ecs::model_system>().publish_static(std::move(resource)).value()
+                )
+            ) != nullptr
         );
     }
     auto edit = grid.begin_edit();
@@ -712,7 +747,7 @@ TEST_CASE(
     stand.grid.set_voxel({3 * 8, 63 * 8, 3 * 8}, color_ids::gray[8]);
     const auto fixture = stand.fixture({3, 64, 3});
     auto& models       = stand.w.system<model_system>();
-    const auto roots   = models.store().metrics().live_roots;
+    const auto roots   = ::vw::content::model_diagnostics::inspect(models.store()).live_roots;
     const auto serial  = stand.grid.occupancy_serial();
     auto failed        = stand.grid.begin_edit();
     REQUIRE(failed);
@@ -723,7 +758,7 @@ TEST_CASE(
     CHECK_FALSE(failed->commit());
     CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
     CHECK(stand.grid.fixture_at({3, 64, 3}) == fixture);
-    CHECK(models.store().metrics().live_roots == roots);
+    CHECK(::vw::content::model_diagnostics::inspect(models.store()).live_roots == roots);
     CHECK(stand.grid.occupancy_serial() == serial);
     auto skipped = stand.grid.begin_edit();
     REQUIRE(skipped);
@@ -745,7 +780,7 @@ TEST_CASE(
 ) {
     transaction_world stand;
     auto& models      = stand.w.system<model_system>();
-    const auto roots  = models.store().metrics().live_roots;
+    const auto roots  = ::vw::content::model_diagnostics::inspect(models.store()).live_roots;
     const auto serial = stand.grid.occupancy_serial();
     auto unknown      = stand.grid.begin_edit();
     REQUIRE(unknown);
@@ -764,7 +799,7 @@ TEST_CASE(
     REQUIRE(stale->commit().error() == world_edit_error::stale);
     CHECK(stand.grid.occupancy_serial() == changed_serial);
     CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
-    CHECK(models.store().metrics().live_roots == roots);
+    CHECK(::vw::content::model_diagnostics::inspect(models.store()).live_roots == roots);
 }
 
 TEST_CASE(
@@ -784,10 +819,14 @@ TEST_CASE(
     CHECK(grid.get_voxel({-8, 520, -8}) == voxel{color_ids::gray[8]});
     CHECK(grid.get_voxel({-8, -8, -8}) == voxel{color_ids::gray[8]});
     CHECK(std::ranges::equal(grid.column_levels({-1, -1}), std::array<int32, 3>{-2, -1, 1}));
-    CHECK(w.system<model_system>().store().metrics().live_roots == 3);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(w.system<model_system>().store()).live_roots == 3
+    );
     grid.unload_column({-1, -1});
     CHECK(grid.chunk_count() == 0);
-    CHECK(w.system<model_system>().store().metrics().live_roots == 0);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(w.system<model_system>().store()).live_roots == 0
+    );
 }
 
 TEST_CASE(
@@ -846,7 +885,9 @@ TEST_CASE(
     const auto terrain_revision = stand.revision({0, 0, 0});
     const auto topology         = stand.grid.topology_revision();
     const auto serial           = stand.grid.occupancy_serial();
-    const auto roots            = stand.w.system<model_system>().store().metrics().live_roots;
+    const auto roots =
+        ::vw::content::model_diagnostics::inspect(stand.w.system<model_system>().store())
+            .live_roots;
     {
         auto edit = stand.grid.begin_edit();
         REQUIRE(edit);
@@ -865,8 +906,14 @@ TEST_CASE(
     CHECK(stand.grid.find_chunk({0, 1, 0}) == nullptr);
     CHECK(stand.grid.topology_revision() == topology);
     CHECK(stand.grid.occupancy_serial() == serial);
-    CHECK(stand.w.system<model_system>().store().metrics().live_roots == roots);
-    CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(stand.w.system<model_system>().store())
+            .live_roots == roots
+    );
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(stand.w.system<model_system>().store())
+            .active_sessions == 0
+    );
 }
 
 TEST_CASE(
@@ -980,7 +1027,10 @@ TEST_CASE(
     CHECK(stand.grid.read_cover({0, 0, 0}).revision() != cover_revision);
     CHECK(stand.revision({0, 0, 0}) == terrain_revision);
     CHECK(stand.grid.occupancy_serial() == serial);
-    CHECK(stand.w.system<model_system>().store().metrics().active_sessions == 0);
+    CHECK(
+        ::vw::content::model_diagnostics::inspect(stand.w.system<model_system>().store())
+            .active_sessions == 0
+    );
 }
 
 TEST_CASE(
@@ -1267,8 +1317,8 @@ TEST_CASE(
     transaction_world stand;
     REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
     const auto* held          = stand.grid.find_chunk({0, 0, 0});
-    const auto identity       = held->get_model().identity();
-    const auto revision       = held->get_model().read().revision();
+    const auto identity       = held->get_model().id();
+    const auto revision       = held->get_model().read()->revision();
     const auto cover_revision = stand.grid.read_cover({0, 0, 0}).revision();
     const auto look_revision  = stand.grid.read_cover({0, 0, 0}).look_revision();
     auto captured             = stand.w.system<model_system>().capture(held->get_entity());
@@ -1286,10 +1336,10 @@ TEST_CASE(
     CHECK(result->cover_cells == 0);
     CHECK(stand.grid.read_cover({0, 0, 0}).revision() == cover_revision);
     CHECK(stand.grid.read_cover({0, 0, 0}).look_revision() != look_revision);
-    CHECK(held->get_model().identity() != identity);
-    CHECK(held->get_model().read().revision() == revision + 1);
+    CHECK(held->get_model().id() == identity);
+    CHECK(held->get_model().read()->revision() == revision + 1);
     CHECK(held->get_voxel({3, 0, 3}) == voxel{color_ids::gray[8]});
-    CHECK(captured->view().get_voxel({3, 0, 3}) == voxel{color_ids::brown[4]});
+    CHECK(captured->read().voxel_at({3, 0, 3}) == voxel{color_ids::brown[4]});
     const auto occupied = stand.grid.cell_at({3, 1, 3});
     REQUIRE(occupied);
     CHECK(occupied->kind == occupant_kind::grass);
@@ -1304,8 +1354,8 @@ TEST_CASE(
     transaction_world stand;
     REQUIRE(stand.grid.plant_cover({3, 1, 3}, 1));
     const auto* held          = stand.grid.find_chunk({0, 0, 0});
-    const auto identity       = held->get_model().identity();
-    const auto revision       = held->get_model().read().revision();
+    const auto identity       = held->get_model().id();
+    const auto revision       = held->get_model().read()->revision();
     const auto cover_revision = stand.grid.read_cover({0, 0, 0}).revision();
     const auto look_revision  = stand.grid.read_cover({0, 0, 0}).look_revision();
     auto edit                 = stand.grid.begin_edit();
@@ -1316,8 +1366,8 @@ TEST_CASE(
     CHECK(result->voxels == 1);
     CHECK(result->chunks == 1);
     CHECK(result->cover_cells == 0);
-    CHECK(held->get_model().identity() != identity);
-    CHECK(held->get_model().read().revision() == revision + 1);
+    CHECK(held->get_model().id() == identity);
+    CHECK(held->get_model().read()->revision() == revision + 1);
     CHECK(held->get_voxel({60, 0, 60}) == voxel{color_ids::gray[8]});
     CHECK(stand.grid.read_cover({0, 0, 0}).revision() == cover_revision);
     CHECK(stand.grid.read_cover({0, 0, 0}).look_revision() == look_revision);

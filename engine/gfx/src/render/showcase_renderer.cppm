@@ -44,7 +44,7 @@ public:
     auto resize(vk::Extent2D extent) -> void;
 
     auto submit(
-        const vw::content::model_resource& voxels,
+        vw::content::model voxels,
         const mat4f& placement,
         const mat4f& facing,
         vec2f cell_low,
@@ -68,8 +68,9 @@ private:
     };
 
     struct stored_mesh {
-        uint32 first_quad = 0;
-        uint32 quad_count = 0;
+        vw::content::model_revision revision = 0;
+        uint32 first_quad                    = 0;
+        uint32 quad_count                    = 0;
     };
 
     struct retired_buffer {
@@ -98,7 +99,7 @@ private:
         vk::SampleCountFlagBits samples
     ) const -> target_image;
     auto destroy_image_(target_image& image) const -> void;
-    [[nodiscard]] auto mesh_of_(const vw::content::model_resource& voxels) -> stored_mesh;
+    [[nodiscard]] auto mesh_of_(vw::content::model voxels) -> stored_mesh;
     auto reserve_quads_(uint32 count) -> void;
     auto reserve_indices_(uint32 quads) -> void;
     auto retire_(std::unique_ptr<buffer> old) -> void;
@@ -130,7 +131,7 @@ private:
     uint32 index_quads_   = 0;
 
     std::vector<quad> stored_quads_;
-    std::unordered_map<uint64, stored_mesh> meshes_;
+    std::unordered_map<vw::content::model_id, stored_mesh> meshes_;
     mesh_generation_storage meshing_;
 
     std::vector<showcase_piece_data> pieces_;

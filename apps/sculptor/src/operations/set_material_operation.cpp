@@ -23,10 +23,10 @@ auto set_material_operation::execute() -> void {
     if (!previous_version_.valid()) {
         return;
     }
-    const auto before = previous_version_.view();
+    const auto before = previous_version_.read();
     const auto edited = engine_->get_world().system<ecs::model_system>().edit(ent, [&](auto& edit) {
-        edit.set_voxel(
-            params_.position, voxel{before.get_color(params_.position), params_.material}
+        return edit.set_voxel(
+            params_.position, voxel{before.voxel_at(params_.position).color, params_.material}
         );
     });
     if (edited) {

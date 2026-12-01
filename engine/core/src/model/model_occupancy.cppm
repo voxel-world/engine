@@ -6,7 +6,7 @@ import :types;
 import :voxel.colors;
 import :voxel.catalog;
 import :voxel.materials;
-import :model.identity;
+import :model.pages;
 
 export namespace vw::content {
 

@@ -14,8 +14,10 @@ namespace {
 auto empty_volume(
     world& w
 ) -> std::shared_ptr<vw::content::chunk_volume> {
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(64, 64, 64);
-    return std::make_shared<vw::content::chunk_volume>(std::move(model));
+    auto draft = vw::content::model_draft::create({64, 64, 64}).value();
+    return std::make_shared<vw::content::chunk_volume>(
+        w.system<model_system>().publish_static(std::move(draft)).value()
+    );
 }
 
 auto make_chunk(

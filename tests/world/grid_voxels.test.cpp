@@ -17,13 +17,15 @@ constexpr int32 side = 64;
 auto ground_chunk(
     world& w
 ) -> std::shared_ptr<vw::content::chunk_volume> {
-    auto model = w.resource<vw::content::model_registry>().create_unnamed(side, side, side);
+    auto draft = vw::content::model_draft::create({side, side, side}).value();
     for (int32 z = 0; z < side; ++z) {
         for (int32 x = 0; x < side; ++x) {
-            model->set_voxel(x, 0, z, color_ids::brown[4]);
+            draft.set_voxel({x, 0, z}, color_ids::brown[4]).value();
         }
     }
-    return std::make_shared<vw::content::chunk_volume>(model);
+    return std::make_shared<vw::content::chunk_volume>(
+        w.system<model_system>().publish_static(std::move(draft)).value()
+    );
 }
 
 }  // namespace
@@ -88,11 +90,11 @@ TEST_CASE(
 
     CHECK(field.solid_at(cell));
     CHECK(field.probe(cell).solid);
-    CHECK(context.read({0, 0, 0}).voxels.get_color(cell) == color_ids::gray[8]);
+    CHECK(context.read({0, 0, 0}).voxels.voxel_at(cell).color == color_ids::gray[8]);
     const uint64 occupied_revision = field.revision();
     grid.set_state(at, voxel_state{9});
     CHECK(field.revision() == occupied_revision);
-    CHECK(context.read({0, 0, 0}).voxels.get_state(cell) == voxel_state{9});
+    CHECK(context.read({0, 0, 0}).voxels.state_at(cell) == voxel_state{9});
 
     grid.unload_column({0, 0});
 
@@ -102,7 +104,7 @@ TEST_CASE(
     grid.register_column({0, 0}, {0});
     CHECK_FALSE(field.solid_at(cell));
     CHECK_FALSE(field.probe(cell).solid);
-    CHECK(context.read({0, 0, 0}).voxels.get_color(cell).is_empty());
+    CHECK(context.read({0, 0, 0}).voxels.voxel_at(cell).color.is_empty());
     CHECK(field.solid_at({3, 0, 5}));
 }
 
@@ -177,27 +179,25 @@ namespace {
 
 struct generated_land final {
     world w;
-    vw::content::model_identity_pool identities;
-    vw::content::page_pool pages;
-    perlin_terrain_generator generator{identities, pages, perlin_terrain_generator::params{}};
+    perlin_terrain_generator generator{perlin_terrain_generator::params{}};
     world_grid grid{w, perlin_terrain_generator::params{}.world_units_per_voxel};
 
     generated_land() {
         for (int32 cx = -1; cx <= 0; ++cx) {
             for (int32 cz = -1; cz <= 0; ++cz) {
-                gen_column column{cx, cz};
                 terrain_context made{
-                    .cx           = cx,
-                    .cz           = cz,
-                    .create_chunk = [&column](int32 y) -> chunk_data& {
-                        return column.create_chunk(y, chunk_data{});
-                    },
+                    .cx = cx,
+                    .cz = cz,
                 };
                 generator.generate(made);
                 std::vector<int32> levels;
-                for (auto& [y, data] : column.get_all_chunk_data()) {
-                    static_cast<void>(grid.place_chunk(data.coord, std::move(data.volume)));
-                    levels.push_back(y);
+                for (auto& draft : made.chunks) {
+                    auto data =
+                        std::move(draft).publish(w.system<ecs::model_system>().store()).value();
+                    static_cast<void>(
+                        grid.place_chunk(data.coord, std::move(data.volume), std::move(data.owner))
+                    );
+                    levels.push_back(data.coord.y);
                 }
                 std::ranges::sort(levels);
                 grid.register_column({cx, cz}, std::move(levels));

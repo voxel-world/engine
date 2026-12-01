@@ -44,12 +44,6 @@ auto linear_from_display(
     return shown <= 0.04045f ? shown / 12.92f : std::pow((shown + 0.055f) / 1.055f, 2.4f);
 }
 
-auto mesh_key_of(
-    vw::content::model_identity identity
-) -> uint64 {
-    return (static_cast<uint64>(identity.index) << 32U) | identity.generation;
-}
-
 }  // namespace
 
 showcase_renderer::showcase_renderer(
@@ -468,17 +462,22 @@ auto showcase_renderer::reserve_indices_(
 }
 
 auto showcase_renderer::mesh_of_(
-    const vw::content::model_resource& voxels
+    vw::content::model voxels
 ) -> stored_mesh {
-    const uint64 key = mesh_key_of(voxels.identity());
-    if (const auto known = meshes_.find(key); known != meshes_.end()) {
+    const auto view = voxels.read();
+    if (!view)
+        return {};
+    const auto key = voxels.id();
+    if (const auto known = meshes_.find(key);
+        known != meshes_.end() && known->second.revision == view->revision()) {
         return known->second;
     }
 
     const mesh made = greedy_mesh_generator::generate_mesh_data(
-        meshing_, mesh_source{.voxels = voxels.read(), .materials = &catalog_->materials}
+        meshing_, mesh_source{.voxels = *view, .materials = &catalog_->materials}
     );
     const stored_mesh placed{
+        .revision   = view->revision(),
         .first_quad = static_cast<uint32>(stored_quads_.size()),
         .quad_count = static_cast<uint32>(made.quads.size()),
     };
@@ -496,20 +495,17 @@ auto showcase_renderer::mesh_of_(
         }
         reserve_indices_(placed.quad_count);
     }
-    meshes_.emplace(key, placed);
+    meshes_.insert_or_assign(key, placed);
     return placed;
 }
 
 auto showcase_renderer::submit(
-    const vw::content::model_resource& voxels,
+    vw::content::model voxels,
     const mat4f& placement,
     const mat4f& facing,
     vec2f cell_low,
     vec2f cell_high
 ) -> void {
-    if (!voxels) {
-        return;
-    }
     const stored_mesh shown = mesh_of_(voxels);
     if (shown.quad_count == 0) {
         return;
