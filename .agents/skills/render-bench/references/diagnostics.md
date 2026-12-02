@@ -10,7 +10,7 @@ Bench после готовности/прогрева не показывает
 начинается с первого показанного кадра:
 
 ```powershell
-$vwTraceOutput = [IO.Path]::GetFullPath('../voxelworld-artifacts/render-bench/trace-1')
+$vwTraceOutput = [IO.Path]::GetFullPath("$HOME/Hobby/voxel-world/artifacts/render-bench/trace-1")
 New-Item -ItemType Directory -Force -Path $vwTraceOutput
 Push-Location build/release/apps/testbed
 try {

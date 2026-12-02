@@ -17,9 +17,9 @@ description: Сборка выбранных целей, запуск выбра
 | `shaders` | Только `vw_compile_shaders` | `BuildDir`, `ArtifactDir` |
 
 ```powershell
-& .agents/skills/project-build/scripts/check.ps1 -BuildDir build/release -Mode build -Targets @('vw_world') -ArtifactDir ../voxelworld-artifacts/task/check
-& .agents/skills/project-build/scripts/check.ps1 -BuildDir build/release -Mode test -Targets @('ecs_tests') -TestRegex '^an entity' -ArtifactDir ../voxelworld-artifacts/task/tests
-& .agents/skills/project-build/scripts/check.ps1 -BuildDir build/release -Mode shaders -ArtifactDir ../voxelworld-artifacts/task/shaders
+& .agents/skills/project-build/scripts/check.ps1 -BuildDir build/release -Mode build -Targets @('vw_world') -ArtifactDir $HOME/Hobby/voxel-world/artifacts/task/check
+& .agents/skills/project-build/scripts/check.ps1 -BuildDir build/release -Mode test -Targets @('ecs_tests') -TestRegex '^an entity' -ArtifactDir $HOME/Hobby/voxel-world/artifacts/task/tests
+& .agents/skills/project-build/scripts/check.ps1 -BuildDir build/release -Mode shaders -ArtifactDir $HOME/Hobby/voxel-world/artifacts/task/shaders
 ```
 
 `TestRegex` выбирает имена CTest cases, а не имена бинарников. Проверь фактический

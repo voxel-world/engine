@@ -14,7 +14,7 @@ runner возвращает его на передний план. Не запу
 ## Smoke
 
 ```powershell
-pwsh -NoProfile -File .agents/skills/render-bench/scripts/run.ps1 -Mode smoke -BeforeExeDir build/release/apps/testbed -AfterExeDir build/release/apps/testbed -Scenes terrain:parked -Metrics frame.p50,frame.p99 -Frames 120 -Warmup 60 -Pairs 1 -OutDir ../voxelworld-artifacts/render-bench/smoke-1
+pwsh -NoProfile -File .agents/skills/render-bench/scripts/run.ps1 -Mode smoke -BeforeExeDir build/release/apps/testbed -AfterExeDir build/release/apps/testbed -Scenes terrain:parked -Metrics frame.p50,frame.p99 -Frames 120 -Warmup 60 -Pairs 1 -OutDir $HOME/Hobby/voxel-world/artifacts/render-bench/smoke-1
 ```
 
 Один AB и по одному отброшенному запуску A/B. Даже при одинаковом exe это только
@@ -24,7 +24,7 @@ pwsh -NoProfile -File .agents/skills/render-bench/scripts/run.ps1 -Mode smoke -B
 ## Measure
 
 ```powershell
-pwsh -NoProfile -File .agents/skills/render-bench/scripts/run.ps1 -Mode measure -BeforeExeDir ../voxelworld-artifacts/change/before/apps/testbed -AfterExeDir build/release/apps/testbed -Scenes terrain:parked -Metrics frame.p50,frame.p99 -OutDir ../voxelworld-artifacts/change/measure-1
+pwsh -NoProfile -File .agents/skills/render-bench/scripts/run.ps1 -Mode measure -BeforeExeDir $HOME/Hobby/voxel-world/artifacts/change/before/apps/testbed -AfterExeDir build/release/apps/testbed -Scenes terrain:parked -Metrics frame.p50,frame.p99 -OutDir $HOME/Hobby/voxel-world/artifacts/change/measure-1
 ```
 
 Умолчания: 6000 измеренных кадров, 1500 кадров внутреннего прогрева, один отдельный
@@ -83,5 +83,5 @@ verify/stats запрещены; они нужны отдельной диагн
 Fixtures, без приложения/GPU:
 
 ```powershell
-pwsh -NoProfile -File .agents/skills/render-bench/scripts/fixtures.ps1 -OutDir ../voxelworld-artifacts/render-bench/fixtures-1
+pwsh -NoProfile -File .agents/skills/render-bench/scripts/fixtures.ps1 -OutDir $HOME/Hobby/voxel-world/artifacts/render-bench/fixtures-1
 ```

@@ -1,7 +1,7 @@
 # Voxel World
 
 Краткое описание текущего устройства проекта. Геймдизайн ведётся отдельно,
-в Obsidian «Voxel World».
+в репозитории voxel-world/project (Obsidian vault).
 
 - [Устройство движка](architecture/overview.md) — модули, зависимости и цикл работы.
 - [Модели и мир](architecture/world.md) — хранение, ECS, мировая сетка и физика.
