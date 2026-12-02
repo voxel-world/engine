@@ -6,11 +6,11 @@ on:
 
 env:
   VW_CMAKE_VERSION: 4.4.0
-  VW_LLVM_VERSION: 20
+  VW_LLVM_VERSION: 23
 
 jobs:
   build-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
 
@@ -133,7 +133,7 @@ jobs:
 
   release:
     needs: [build-windows, build-linux]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:

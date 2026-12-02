@@ -74,7 +74,6 @@ template <typename C>
 auto transform_system::on_add(
     entity e
 ) -> void {
-    auto& reg = world_->registry();
     if constexpr (std::same_as<C, model_component>) {
         if (auto* placed = worlds_->get(e)) {
             placed->model_present = true;
@@ -82,19 +81,20 @@ auto transform_system::on_add(
         if (auto* moving = movings_->get(e)) {
             moving->model_present = true;
         }
-        return;
-    }
-    reg.request_change<transform_component>(e);
-    if constexpr (std::same_as<C, transform_component>) {
-        if (!reg.has<world_transform_component>(e)) {
-            reg.add(e, world_transform_component{});
-        }
-        auto& placed         = *worlds_->get(e);
-        placed.model_present = reg.has<model_component>(e);
-        if (auto* moving = reg.try_get<moving_transform_component>(e)) {
-            moving->model_present = placed.model_present;
-            moving->prior_tick    = 0;
-            snapped_.push_back(e);
+    } else {
+        auto& reg = world_->registry();
+        reg.request_change<transform_component>(e);
+        if constexpr (std::same_as<C, transform_component>) {
+            if (!reg.has<world_transform_component>(e)) {
+                reg.add(e, world_transform_component{});
+            }
+            auto& placed         = *worlds_->get(e);
+            placed.model_present = reg.has<model_component>(e);
+            if (auto* moving = reg.try_get<moving_transform_component>(e)) {
+                moving->model_present = placed.model_present;
+                moving->prior_tick    = 0;
+                snapped_.push_back(e);
+            }
         }
     }
 }

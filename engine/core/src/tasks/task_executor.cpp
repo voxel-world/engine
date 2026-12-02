@@ -175,7 +175,7 @@ auto task_executor::worker_(
         }
 
         work(index);
-        work = nullptr;
+        work = {};
 
         {
             const std::scoped_lock guard(mutex_);

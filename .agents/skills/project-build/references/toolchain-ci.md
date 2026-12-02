@@ -34,7 +34,9 @@ C4324 о padding гасится flag, а GPU layout дополнительно �
 `ci.yml` проверяет MSVC Debug/Release, headless, Linux и module lint;
 `analysis.yml` — sanitizers, fuzzing, coverage и Windows ASan;
 `release.yml` — пакеты. Версии VW_CMAKE_VERSION/VW_LLVM_VERSION согласуются между
-workflow, которые ими пользуются. Не утверждай, что удалённый CI прочитан,
+workflow, которые ими пользуются. Образы runner фиксированы (`windows-2022`,
+`ubuntu-24.04`), `-latest` не используется: смена образа — отдельная задача.
+VW_LLVM_VERSION берётся из версий, которые apt.llvm.org выпускает для `noble`. Не утверждай, что удалённый CI прочитан,
 если доступа к его логам нет; локальный запуск — отдельное доказательство.
 Для воспроизведения бери текущую команду job и сохраняй отдельный build directory.
 Coverage перечисляет test targets: новая цель должна попасть и в список llvm-cov.

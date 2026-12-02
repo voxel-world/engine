@@ -8,11 +8,11 @@ concurrency:
 
 env:
   VW_CMAKE_VERSION: 4.4.0
-  VW_LLVM_VERSION: 20
+  VW_LLVM_VERSION: 23
 
 jobs:
   sanitizers:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +63,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   fuzz:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
 
@@ -149,7 +149,7 @@ jobs:
           if-no-files-found: ignore
 
   coverage:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
 
@@ -225,7 +225,7 @@ jobs:
           path: coverage-html
 
   asan-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
 
