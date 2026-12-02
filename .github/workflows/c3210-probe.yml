@@ -22,6 +22,12 @@ jobs:
             core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.2
+        with:
+          version: latest
+          cache: true
+
       - name: Setup CMake and Ninja
         uses: lukka/get-cmake@latest
         with:
@@ -34,17 +40,15 @@ jobs:
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
 
-      - name: Configure without a GPU
+      - name: Configure
         run: >
           cmake -B build-probe -S . -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
-          -DVW_BUILD_GFX=OFF -DVW_BUILD_APPS=OFF
           -DVW_WARNINGS_AS_ERRORS=ON
-          -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON
           -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
 
-      - name: Build content
-        run: cmake --build build-probe --target vw_world_content content_tests -- -k 0
+      - name: Build
+        run: cmake --build build-probe -- -k 0
 
-      - name: Test content
-        run: build-probe/tests/content_tests.exe
+      - name: Test
+        run: ctest --test-dir build-probe --output-on-failure

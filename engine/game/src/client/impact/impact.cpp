@@ -85,9 +85,7 @@ auto presentation_impact_system::update(
 
     flashes_.clear();
     world_->registry().for_each<presentation_impact_component, body_status_component>(
-        [&](
-            ecs::entity ent, presentation_impact_component& felt, const body_status_component& body
-        ) {
+        [&](ecs::entity ent, presentation_impact_component& felt, const body_status_component&) {
             if (felt.flashing) {
                 flashes_.push_back({ent, felt.flash_color, felt.get_flash_strength()});
                 felt.flashing = felt.flash_left > 0.0f;

@@ -355,7 +355,7 @@ auto voxm_deserializer::ensure_model_() -> bool {
     if (!draft) {
         return false;
     }
-    model_.emplace(std::move(*draft));
+    model_ = std::make_unique<model_draft>(std::move(*draft));
     return true;
 }
 

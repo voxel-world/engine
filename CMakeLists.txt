@@ -48,6 +48,10 @@ if(VW_AVX2)
     endif()
 endif()
 
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    add_compile_options(/utf-8)
+endif()
+
 include(vw_std_module)
 include(vw_warnings)
 include(vw_vulkan_module)

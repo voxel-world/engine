@@ -58,5 +58,3 @@ private:
     -> std::expected<model_draft, model_error>;
 
 }  // namespace vw::content
-
-extern template class std::optional<vw::content::model_draft>;

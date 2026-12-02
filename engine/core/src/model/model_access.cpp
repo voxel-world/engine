@@ -227,5 +227,3 @@ auto model_draft::import_into_(
 }
 
 }  // namespace vw::content
-
-template class std::optional<vw::content::model_draft>;
