@@ -43,6 +43,7 @@ protected:
 
     [[nodiscard]] auto open_() -> std::expected<std::unique_lock<std::mutex>, task_error>;
     auto accept_(std::unique_lock<std::mutex> guard) -> void;
+    auto join_() -> void;
     auto leave_() -> void;
 
 private:
@@ -121,7 +122,12 @@ template <typename Job>
 task_group<Job>::task_group(
     task_executor& executor, handler run, uint32 limit
 )
-    : task_queue(executor, limit), run_(std::move(run)) {}
+    : task_queue(executor, limit), run_(std::move(run)) {
+    if (!run_) {
+        throw std::invalid_argument("task_group requires a handler");
+    }
+    join_();
+}
 
 template <typename Job>
 task_group<Job>::~task_group() {
