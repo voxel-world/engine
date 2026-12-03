@@ -12,11 +12,11 @@ TEST_CASE(
     REQUIRE(executor.get_stats().workers == 2);
 
     std::atomic<uint32> completed = 0;
-    task_group group{executor};
+    task_group<std::function<void()>> group{
+        executor, [](uint32, std::function<void()>& work) { work(); }
+    };
     for (uint32 i = 0; i < 64; ++i) {
-        REQUIRE(executor.submit(group, [&completed](uint32) {
-            completed.fetch_add(1, std::memory_order_relaxed);
-        }));
+        REQUIRE(group.submit([&completed] { completed.fetch_add(1, std::memory_order_relaxed); }));
     }
     group.wait();
     REQUIRE(completed.load(std::memory_order_relaxed) == 64);
@@ -32,10 +32,10 @@ TEST_CASE(
     requester.join();
     REQUIRE(application.stop_requested());
     std::atomic_bool completed = false;
-    task_group group{executor};
-    REQUIRE(executor.submit(group, [&completed](uint32) {
-        completed.store(true, std::memory_order_relaxed);
-    }));
+    task_group<std::function<void()>> group{
+        executor, [](uint32, std::function<void()>& work) { work(); }
+    };
+    REQUIRE(group.submit([&completed] { completed.store(true, std::memory_order_relaxed); }));
     group.wait();
     REQUIRE(completed.load(std::memory_order_relaxed));
 }

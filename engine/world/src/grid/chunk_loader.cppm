@@ -40,8 +40,7 @@ private:
     auto record_column_(uint64 elapsed_ns, uint64 chunks) -> void;
 
     std::unique_ptr<terrain_generator> generator_;
-    task_executor* executor_;
-    task_group generation_jobs_;
+    task_group<vec2i> generation_jobs_;
     int32 voxels_per_cell_ = 1;
     std::queue<std::unique_ptr<terrain_column_draft>> completed_queue_;
     mutable std::mutex completed_mutex_;

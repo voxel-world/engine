@@ -4,11 +4,38 @@ import std;
 import vw.core;
 
 using vw::int32;
-using vw::task;
 using vw::task_error;
 using vw::task_executor;
-using vw::task_group;
 using vw::uint32;
+
+namespace {
+
+using job = std::function<void(uint32)>;
+
+using job_group = vw::task_group<job>;
+
+auto run_job(
+    uint32 worker, job& work
+) -> void {
+    work(worker);
+}
+
+struct counted_delete {
+    auto operator()(
+        uint32* value
+    ) const -> void {
+        delete value;
+        released->fetch_add(1);
+    }
+
+    std::atomic<uint32>* released;
+};
+
+struct held_job {
+    std::unique_ptr<uint32, counted_delete> value;
+};
+
+}  // namespace
 
 TEST_CASE(
     "every submitted task runs exactly once", "[tasks]"
@@ -16,10 +43,10 @@ TEST_CASE(
     task_executor tasks{4};
     constexpr uint32 count = 256;
     std::array<std::atomic<uint32>, count> visits{};
-    task_group group{tasks};
+    job_group group{tasks, run_job};
 
     for (uint32 index = 0; index < count; ++index) {
-        REQUIRE(tasks.submit(group, [&visits, index](uint32) { visits[index].fetch_add(1); }));
+        REQUIRE(group.submit([&visits, index](uint32) { visits[index].fetch_add(1); }));
     }
     group.wait();
 
@@ -34,10 +61,10 @@ TEST_CASE(
     constexpr int32 workers = 3;
     task_executor tasks{workers};
     std::atomic<uint32> seen{0};
-    task_group group{tasks};
+    job_group group{tasks, run_job};
 
     for (uint32 index = 0; index < 64; ++index) {
-        REQUIRE(tasks.submit(group, [&seen](uint32 worker) {
+        REQUIRE(group.submit([&seen](uint32 worker) {
             if (worker < static_cast<uint32>(workers)) {
                 seen.fetch_add(1);
             }
@@ -60,25 +87,22 @@ TEST_CASE(
     const auto gate = release.get_future().share();
     std::promise<void> started;
     auto started_future = started.get_future();
-    task_group flooded{tasks};
-    task_group other{tasks};
+    job_group flooded{tasks, run_job};
+    job_group other{tasks, run_job};
 
     bool accepted =
-        tasks
-            .submit(
-                flooded,
-                [&started, gate](uint32) {
-                    started.set_value();
-                    gate.wait();
-                }
-            )
+        flooded
+            .submit([&started, gate](uint32) {
+                started.set_value();
+                gate.wait();
+            })
             .has_value();
     const bool running =
         started_future.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
     for (uint32 index = 0; index < count; ++index) {
-        accepted &= tasks.submit(flooded, [&ran](uint32) { ran.fetch_add(1); }).has_value();
+        accepted &= flooded.submit([&ran](uint32) { ran.fetch_add(1); }).has_value();
     }
-    accepted &= tasks.submit(other, [&ran, &seen](uint32) { seen.store(ran.load()); }).has_value();
+    accepted &= other.submit([&ran, &seen](uint32) { seen.store(ran.load()); }).has_value();
     release.set_value();
     other.wait();
     flooded.wait();
@@ -97,12 +121,11 @@ TEST_CASE(
     const auto gate = release.get_future().share();
     std::promise<void> completed;
     auto completed_future = completed.get_future();
-    task_group blocked{tasks};
-    task_group free{tasks};
+    job_group blocked{tasks, run_job};
+    job_group free{tasks, run_job};
 
-    const bool first = tasks.submit(blocked, [gate](uint32) { gate.wait(); }).has_value();
-    const bool second =
-        tasks.submit(free, [&completed](uint32) { completed.set_value(); }).has_value();
+    const bool first  = blocked.submit([gate](uint32) { gate.wait(); }).has_value();
+    const bool second = free.submit([&completed](uint32) { completed.set_value(); }).has_value();
     const bool ran =
         completed_future.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
     if (ran) {
@@ -117,7 +140,7 @@ TEST_CASE(
     REQUIRE(second);
     REQUIRE(ran);
     REQUIRE(outstanding.queued + outstanding.running == 1);
-    REQUIRE(tasks.submit(free, [](uint32) {}));
+    REQUIRE(free.submit([](uint32) {}));
     free.wait();
 }
 
@@ -126,12 +149,12 @@ TEST_CASE(
 ) {
     task_executor tasks{2};
     std::atomic<uint32> ran{0};
-    task_group group{tasks};
+    job_group group{tasks, run_job};
 
-    REQUIRE(tasks.submit(group, [&ran](uint32) { ran.fetch_add(1); }));
+    REQUIRE(group.submit([&ran](uint32) { ran.fetch_add(1); }));
     group.close();
     group.close();
-    const auto rejected = tasks.submit(group, [&ran](uint32) { ran.fetch_add(1); });
+    const auto rejected = group.submit([&ran](uint32) { ran.fetch_add(1); });
     group.wait();
 
     REQUIRE_FALSE(rejected);
@@ -147,18 +170,19 @@ TEST_CASE(
     std::atomic<uint32> released{0};
 
     {
-        task_group group{tasks};
-        for (uint32 index = 0; index < 128; ++index) {
-            const auto deleter = [&released](uint32* value) {
-                delete value;
-                released.fetch_add(1);
-            };
-            std::unique_ptr<uint32, decltype(deleter)> held{new uint32{index}, deleter};
-            REQUIRE(tasks.submit(group, [held = std::move(held), &ran](uint32) {
-                if (*held < 128) {
+        vw::task_group<held_job> group{
+            tasks, [&ran](uint32, held_job& work) {
+                if (*work.value < 128) {
                     ran.fetch_add(1);
                 }
-            }));
+            }
+        };
+        for (uint32 index = 0; index < 128; ++index) {
+            REQUIRE(group.submit(
+                held_job{std::unique_ptr<uint32, counted_delete>{
+                    new uint32{index}, counted_delete{&released}
+                }}
+            ));
         }
     }
 
@@ -176,22 +200,19 @@ TEST_CASE(
     const auto gate = release.get_future().share();
     std::promise<void> started;
     auto started_future = started.get_future();
-    task_group group{tasks};
+    job_group group{tasks, run_job};
 
     bool accepted =
-        tasks
-            .submit(
-                group,
-                [gate, &started](uint32) {
-                    started.set_value();
-                    gate.wait();
-                }
-            )
+        group
+            .submit([gate, &started](uint32) {
+                started.set_value();
+                gate.wait();
+            })
             .has_value();
     const bool running =
         started_future.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
     for (uint32 index = 0; index < 8; ++index) {
-        accepted &= tasks.submit(group, [](uint32) {}).has_value();
+        accepted &= group.submit([](uint32) {}).has_value();
     }
     const auto queued = group.get_stats();
     const auto total  = tasks.get_stats();
@@ -222,23 +243,20 @@ TEST_CASE(
     auto started_future = started.get_future();
     std::promise<void> other_ran;
     auto other_future = other_ran.get_future();
-    task_group limited{tasks, 1};
-    task_group other{tasks};
+    job_group limited{tasks, run_job, 1};
+    job_group other{tasks, run_job};
 
     bool accepted =
-        tasks
-            .submit(
-                limited,
-                [gate, &started](uint32) {
-                    started.set_value();
-                    gate.wait();
-                }
-            )
+        limited
+            .submit([gate, &started](uint32) {
+                started.set_value();
+                gate.wait();
+            })
             .has_value();
     const bool running =
         started_future.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
-    accepted &= tasks.submit(limited, [](uint32) {}).has_value();
-    accepted &= tasks.submit(other, [&other_ran](uint32) { other_ran.set_value(); }).has_value();
+    accepted &= limited.submit([](uint32) {}).has_value();
+    accepted &= other.submit([&other_ran](uint32) { other_ran.set_value(); }).has_value();
     const bool independent =
         other_future.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
     const auto held = limited.get_stats();
@@ -251,31 +269,6 @@ TEST_CASE(
     REQUIRE(independent);
     REQUIRE(held.running == 1);
     REQUIRE(held.queued == 1);
-}
-
-TEST_CASE(
-    "task submission rejects empty work and foreign groups", "[tasks]"
-) {
-    task_executor tasks{1};
-    task_executor other{1};
-    task_group group{tasks};
-
-    const auto empty   = tasks.submit(group, task{});
-    const auto foreign = other.submit(group, [](uint32) {});
-
-    REQUIRE_FALSE(empty);
-    REQUIRE(empty.error() == task_error::empty_task);
-    REQUIRE_FALSE(foreign);
-    REQUIRE(foreign.error() == task_error::foreign_group);
-    REQUIRE(tasks.get_stats().peak == 0);
-    REQUIRE(other.get_stats().peak == 0);
-}
-
-TEST_CASE(
-    "a task made from a null function pointer is an invariant violation", "[tasks]"
-) {
-    void (*const none)(uint32) = nullptr;
-    REQUIRE_THROWS_AS(task{none}, std::invalid_argument);
 }
 
 TEST_CASE(
@@ -301,14 +294,14 @@ TEST_CASE(
     std::atomic<uint32> ran{0};
     std::atomic<uint32> accepted{0};
     std::barrier rendezvous{2};
-    task_group group{tasks};
+    job_group group{tasks, run_job};
 
     std::jthread producer{[&] {
         for (uint32 index = 0; index < 256; ++index) {
             if (index == 128) {
                 rendezvous.arrive_and_wait();
             }
-            if (tasks.submit(group, [&ran](uint32) { ran.fetch_add(1); })) {
+            if (group.submit([&ran](uint32) { ran.fetch_add(1); })) {
                 accepted.fetch_add(1);
             }
         }
@@ -329,16 +322,16 @@ TEST_CASE(
 ) {
     task_executor tasks{1};
     std::atomic<uint32> ran{0};
-    task_group first{tasks};
-    auto middle = std::make_unique<task_group>(tasks);
-    task_group last{tasks};
+    job_group first{tasks, run_job};
+    auto middle = std::make_unique<job_group>(tasks, run_job);
+    job_group last{tasks, run_job};
 
-    REQUIRE(tasks.submit(*middle, [&ran](uint32) { ran.fetch_add(1); }));
+    REQUIRE(middle->submit([&ran](uint32) { ran.fetch_add(1); }));
     middle.reset();
-    task_group added{tasks};
-    REQUIRE(tasks.submit(added, [&ran](uint32) { ran.fetch_add(1); }));
-    REQUIRE(tasks.submit(last, [&ran](uint32) { ran.fetch_add(1); }));
-    REQUIRE(tasks.submit(first, [&ran](uint32) { ran.fetch_add(1); }));
+    job_group added{tasks, run_job};
+    REQUIRE(added.submit([&ran](uint32) { ran.fetch_add(1); }));
+    REQUIRE(last.submit([&ran](uint32) { ran.fetch_add(1); }));
+    REQUIRE(first.submit([&ran](uint32) { ran.fetch_add(1); }));
     first.wait();
     last.wait();
     added.wait();

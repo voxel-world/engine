@@ -50,12 +50,13 @@ public:
     background_system(
         world&, task_executor& jobs, drain_report& report
     )
-        : group_{jobs}, report_{&report} {
+        : group_{jobs,
+                 [&report](uint32, uint32&) {
+                     report.completed.fetch_add(1, std::memory_order_relaxed);
+                 }}
+        , report_{&report} {
         for (uint32 index = 0; index < 64; ++index) {
-            const auto submitted = jobs.submit(group_, [&report](uint32) {
-                report.completed.fetch_add(1, std::memory_order_relaxed);
-            });
-            REQUIRE(submitted.has_value());
+            REQUIRE(group_.submit(index).has_value());
         }
     }
 
@@ -70,7 +71,7 @@ public:
     ) -> void {}
 
 private:
-    task_group group_;
+    task_group<uint32> group_;
     drain_report* report_;
 };
 
@@ -140,11 +141,12 @@ TEST_CASE(
             simulation.add_system<background_system>(tick_stage::react, executor, report);
         }
         CHECK(report.destroyed);
-        task_group remaining{executor};
         std::atomic_bool executed = false;
-        REQUIRE(executor.submit(remaining, [&executed](uint32) {
-            executed.store(true, std::memory_order_relaxed);
-        }));
+        task_group<uint32> remaining{
+            executor,
+            [&executed](uint32, uint32&) { executed.store(true, std::memory_order_relaxed); }
+        };
+        REQUIRE(remaining.submit(0));
         remaining.wait();
         CHECK(executed.load(std::memory_order_relaxed));
     }
