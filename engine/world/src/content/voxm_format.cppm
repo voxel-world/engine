@@ -48,7 +48,7 @@ private:
 
     const voxel_catalog* catalog_;
 
-    std::unique_ptr<model_draft> model_;
+    std::optional<model_draft> model_;
     std::optional<error_type> error_;
 
     std::unordered_set<uint8> unknown_voxels_;

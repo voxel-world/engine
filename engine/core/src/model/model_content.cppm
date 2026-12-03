@@ -16,6 +16,15 @@ namespace vw::content::detail {
 struct model_view_access;
 }
 
+export namespace vw::content {
+class model;
+class model_store;
+class model_owner;
+class model_snapshot;
+class model_edit;
+class model_draft;
+}  // namespace vw::content
+
 namespace vw::content {
 
 export struct voxel_content_memory {
