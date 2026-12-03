@@ -28,6 +28,8 @@ MSVC получает `/W4 /permissive- /wd4324`, GNU frontend — `-Wall -Wextr
 Не убирай permissive- и не маскируй предупреждение системно ради одной правки.
 C4324 о padding гасится flag, а GPU layout дополнительно проверяют static_assert.
 Поддержка отдельных warning flags определяется через check_cxx_compiler_flag.
+MSVC frontend получает `/utf-8` из корневого CMakeLists.txt: без него runner читает
+исходники в системной кодировке, а локальная UTF-8 ACP это скрывает.
 
 ## CI
 
