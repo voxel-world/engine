@@ -37,13 +37,13 @@ struct undead_world {
 }  // namespace
 
 TEST_CASE(
-    "skeleton combat archetypes use the single production undead body", "[game][undead]"
+    "skeleton combat archetypes use the accepted skeleton body", "[game][undead]"
 ) {
-    CHECK(game::skeleton_recipe.body == "p_undead");
+    CHECK(game::skeleton_recipe.body == "p_skeleton");
     CHECK(game::skeleton_recipe.arms == game::loadout::melee);
     CHECK(game::skeleton_recipe.health == 40);
     CHECK(game::skeleton_recipe.stats.weapon_damage == 26.0f);
-    CHECK(game::skeleton_archer_recipe.body == "p_undead");
+    CHECK(game::skeleton_archer_recipe.body == "p_skeleton");
     CHECK(game::skeleton_archer_recipe.arms == game::loadout::bow);
     CHECK(game::skeleton_archer_recipe.health == 32);
     CHECK(game::skeleton_archer_recipe.stats.weapon_damage == 10.0f);
@@ -65,17 +65,11 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "normal content loading spawns only approved animated revivable skeletons", "[game][undead]"
+    "normal content loading spawns only the accepted animated revivable skeleton", "[game][undead]"
 ) {
     undead_world fixture;
     auto& world = fixture.world;
-    for (const std::string_view draft : {
-             "p_undead_draft_fresh",
-             "p_undead_draft_withered",
-             "p_undead_draft_swamp",
-         }) {
-        CHECK(fixture.assets.get_prefab(draft) == nullptr);
-    }
+    CHECK(fixture.assets.get_prefab("p_undead") == nullptr);
     for (const auto& recipe : {game::skeleton_recipe, game::skeleton_archer_recipe}) {
         INFO((recipe.arms == game::loadout::bow ? "archer" : "melee"));
         REQUIRE(fixture.assets.get_prefab(recipe.body) != nullptr);
@@ -84,30 +78,26 @@ TEST_CASE(
         REQUIRE(world.get<ecs::animation_fsm_component>(fighter).machine_count() == 2);
         CHECK(world.get<game::faction_component>(fighter).get_faction() == game::faction::undead);
         CHECK(view.vigor().health == recipe.health);
-        CHECK(view.hands().has_weapon());
+        CHECK(view.hands().has_weapon() == (recipe.arms == game::loadout::melee));
+        CHECK(view.hands().has_bow() == (recipe.arms == game::loadout::bow));
         CHECK(view.hands().has_shield() == (recipe.arms == game::loadout::melee));
         CHECK_FALSE(world.has<game::dodge_component>(fighter));
         CHECK(world.get<game::loot_identity_component>(fighter).kind == recipe.kind);
         const auto& parts = view.rig().get_parts();
         REQUIRE(parts.size() == part_names.size());
+        std::array<vw::content::asset_ref, 6> spawned;
         for (std::size_t index = 0; index < parts.size(); ++index) {
             INFO(part_names[index]);
             REQUIRE(parts[index].is_valid());
-            const auto& slot = world.get<ecs::variant_slot_component>(parts[index]);
-            REQUIRE(slot.candidates.size() == 1);
-            CHECK(slot.selected == 0);
-            CHECK(
-                slot.selected_ref() ==
-                vw::content::asset_ref{
-                    std::format("models/p_undead/m_{}_skeleton.voxm", part_names[index])
-                }
-            );
             const auto& model = world.get<ecs::model_component>(parts[index]);
             REQUIRE(model.has_model());
-            CHECK(model.source == slot.selected_ref());
+            CHECK(model.source.str().starts_with("models/p_skeleton/"));
+            CHECK(
+                model.handle.id() == fixture.assets.get_model("p_skeleton", part_names[index]).id()
+            );
             CHECK(world.get<game::hurtbox_component>(parts[index]).get_owner() == fighter);
+            spawned[index] = model.source;
         }
-        REQUIRE(world.system<game::humanoid_system>().select_variant(fighter, 0));
         if (recipe.arms == game::loadout::melee) {
             game::command_frame attack;
             attack.pressed = game::action_bit(game::command_action::attack);
@@ -120,22 +110,9 @@ TEST_CASE(
         world.system<game::fighter_system>().revive(fighter);
         CHECK_FALSE(view.status().dead);
         CHECK(view.vigor().health == recipe.health);
-        for (const ecs::entity part : parts) {
-            CHECK(world.get<ecs::variant_slot_component>(part).selected == 0);
-            CHECK(
-                world.get<ecs::model_component>(part).source ==
-                world.get<ecs::variant_slot_component>(part).selected_ref()
-            );
-        }
-        const auto outside = world.system<game::humanoid_system>().select_variant(fighter, 1);
-        REQUIRE_FALSE(outside);
-        CHECK(outside.error() == ecs::variant_error::out_of_range);
-        for (const ecs::entity part : parts) {
-            CHECK(world.get<ecs::variant_slot_component>(part).selected == 0);
-            CHECK(
-                world.get<ecs::model_component>(part).source ==
-                world.get<ecs::variant_slot_component>(part).selected_ref()
-            );
+        for (std::size_t index = 0; index < parts.size(); ++index) {
+            INFO(part_names[index]);
+            CHECK(world.get<ecs::model_component>(parts[index]).source == spawned[index]);
         }
         world.destroy(fighter);
     }
@@ -152,12 +129,16 @@ TEST_CASE(
     REQUIRE(parts.size() == part_names.size());
     std::array<vw::content::asset_ref, 6> originals;
     for (std::size_t index = 0; index < parts.size(); ++index) {
-        auto& slot = world.edit<ecs::variant_slot_component>(parts[index]);
-        REQUIRE(slot.candidates.size() == 1);
-        originals[index]  = slot.selected_ref();
+        originals[index] = world.get<ecs::model_component>(parts[index]).source;
+        if (!world.has<ecs::variant_slot_component>(parts[index])) {
+            world.modify(parts[index]).with<ecs::variant_slot_component>();
+        }
+        auto& slot        = world.edit<ecs::variant_slot_component>(parts[index]);
         const auto& human = fixture.assets.get_entity("p_humanoid", part_names[index]);
-        slot.candidates.emplace_back(std::string{human.value_of("model")});
-        REQUIRE(slot.candidates.size() == 2);
+        slot.candidates   = {
+            originals[index], vw::content::asset_ref{std::string{human.value_of("model")}}
+        };
+        slot.selected = 0;
     }
 
     SECTION("all six candidates change and can change back") {
@@ -208,7 +189,7 @@ TEST_CASE(
             const auto& model = world.get<ecs::model_component>(parts[index]);
             CHECK(model.source == originals[index]);
             CHECK(
-                model.handle.id() == fixture.assets.get_model("p_undead", part_names[index]).id()
+                model.handle.id() == fixture.assets.get_model("p_skeleton", part_names[index]).id()
             );
         }
     }

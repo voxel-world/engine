@@ -114,11 +114,13 @@ TEST_CASE(
     auto gate  = released.get_future().share();
     auto begun = started.get_future();
     task_executor jobs{1};
-    task_group blocker{jobs};
+    task_group<std::function<void()>> blocker{
+        jobs, [](uint32, std::function<void()>& work) { work(); }
+    };
     gfx::mesh_pool pool{registry, jobs};
     using release_signal = decltype([](std::promise<void>* signal) { signal->set_value(); });
     std::unique_ptr<std::promise<void>, release_signal> unblock{&released};
-    REQUIRE(jobs.submit(blocker, [gate, &started](uint32) {
+    REQUIRE(blocker.submit([gate, &started] {
         started.set_value();
         gate.wait();
     }));
@@ -233,7 +235,9 @@ TEST_CASE(
 
     voxel_catalog voxels;
     task_executor jobs{1};
-    task_group blocker{jobs};
+    task_group<std::function<void()>> blocker{
+        jobs, [](uint32, std::function<void()>& work) { work(); }
+    };
     gfx::mesh_pool pool{voxels, jobs};
     std::promise<void> released;
     std::promise<void> started;
@@ -241,7 +245,7 @@ TEST_CASE(
     auto begun           = started.get_future();
     using release_signal = decltype([](std::promise<void>* signal) { signal->set_value(); });
     std::unique_ptr<std::promise<void>, release_signal> unblock{&released};
-    REQUIRE(jobs.submit(blocker, [gate, &started](uint32) {
+    REQUIRE(blocker.submit([gate, &started] {
         started.set_value();
         gate.wait();
     }));

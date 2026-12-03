@@ -216,17 +216,19 @@ auto lod_system::update(
 
         if constexpr (!measured) {
             return unbounded;
+        } else {
+            if (forced_level_ >= 0) {
+                return unbounded;
+            }
+            const level_distances own =
+                overridden ? geometric_ladder(lc.base_distance) : level_distance_;
+            constexpr auto top = static_cast<uint32>(::vw::content::lod_level_count) - 1;
+            const float32 up =
+                level < top && own[level + 1] > 0.0F ? own[level + 1] - distance : unbounded;
+            const float32 down =
+                level > 0 ? distance - (own[level] * hysteresis_release) : unbounded;
+            return std::min(up, down);
         }
-        if (forced_level_ >= 0) {
-            return unbounded;
-        }
-        const level_distances own =
-            overridden ? geometric_ladder(lc.base_distance) : level_distance_;
-        constexpr auto top = static_cast<uint32>(::vw::content::lod_level_count) - 1;
-        const float32 up =
-            level < top && own[level + 1] > 0.0F ? own[level + 1] - distance : unbounded;
-        const float32 down = level > 0 ? distance - (own[level] * hysteresis_release) : unbounded;
-        return std::min(up, down);
     };
 
     const auto* levelled = reg.try_pool_of<lod_component>();

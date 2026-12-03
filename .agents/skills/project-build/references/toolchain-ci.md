@@ -28,14 +28,22 @@ MSVC получает `/W4 /permissive- /wd4324`, GNU frontend — `-Wall -Wextr
 Не убирай permissive- и не маскируй предупреждение системно ради одной правки.
 C4324 о padding гасится flag, а GPU layout дополнительно проверяют static_assert.
 Поддержка отдельных warning flags определяется через check_cxx_compiler_flag.
+MSVC frontend получает `/utf-8` из корневого CMakeLists.txt: без него runner читает
+исходники в системной кодировке, а локальная UTF-8 ACP это скрывает. Флаг идёт через
+CMAKE_CXX_FLAGS, а не add_compile_options: иначе CMake до 4.4 собирает модуль std без
+него, и импорт падает с C5050. GNU frontend получает `-ffp-contract=off`: Clang иначе
+сворачивает `a*b+c` в FMA, и симуляция боя на Linux расходится с MSVC по порогам тестов.
 
 ## CI
 
 `ci.yml` проверяет MSVC Debug/Release, headless, Linux и module lint;
 `analysis.yml` — sanitizers, fuzzing, coverage и Windows ASan;
 `release.yml` — пакеты. Версии VW_CMAKE_VERSION/VW_LLVM_VERSION согласуются между
-workflow, которые ими пользуются. Не утверждай, что удалённый CI прочитан,
-если доступа к его логам нет; локальный запуск — отдельное доказательство.
+workflow, которые ими пользуются. Образы runner фиксированы (`windows-2022`,
+`ubuntu-24.04`), `-latest` не используется: смена образа — отдельная задача.
+VW_LLVM_VERSION берётся из версий, которые apt.llvm.org выпускает для `noble`.
+Не утверждай, что удалённый CI прочитан, если доступа к его логам нет;
+локальный запуск — отдельное доказательство.
 Для воспроизведения бери текущую команду job и сохраняй отдельный build directory.
 Coverage перечисляет test targets: новая цель должна попасть и в список llvm-cov.
 

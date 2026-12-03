@@ -10,28 +10,6 @@ import vw.gfx;
 
 namespace vw::sculptor {
 
-namespace {
-
-[[nodiscard]] auto collect_subtree(
-    ecs::world& world, ecs::entity top
-) -> std::vector<ecs::entity> {
-    std::vector<ecs::entity> found{top};
-
-    for (std::size_t at = 0; at < found.size(); ++at) {
-        const ecs::entity ent = found[at];
-        if (!world.has<ecs::hierarchy_component>(ent)) {
-            continue;
-        }
-
-        const std::vector<ecs::entity> children = world.get<ecs::hierarchy_component>(ent).children;
-        found.insert(found.end(), children.begin(), children.end());
-    }
-
-    return found;
-}
-
-}  // namespace
-
 delete_entity_operation::delete_entity_operation(
     engine_type& engine,
     app_state& state,

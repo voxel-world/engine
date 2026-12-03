@@ -12,8 +12,10 @@ mesh_pool::mesh_pool(
     const voxel_catalog& catalog, vw::task_executor& jobs
 )
     : catalog_{&catalog}
-    , executor_{&jobs}
-    , generation_jobs_(jobs)
+    , generation_jobs_(
+          jobs,
+          [this](uint32 worker, mesh_generation_task& task) { generate_(task, storage_[worker]); }
+      )
     , storage_(jobs.get_stats().workers) {}
 
 mesh_pool::~mesh_pool() {
@@ -219,25 +221,21 @@ auto mesh_pool::request_mesh(
     }
 
     const auto live_boundary = chunk_ptr ? chunk_ptr->share_boundary() : nullptr;
-    auto task                = std::make_unique<mesh_generation_task>();
-    task->voxels             = voxels;
+    mesh_generation_task task;
+    task.voxels = voxels;
     if (live_boundary) {
-        task->boundary = std::make_unique<const vw::content::model_boundary>(*live_boundary);
+        task.boundary = std::make_unique<const vw::content::model_boundary>(*live_boundary);
     }
-    task->opts = opts;
+    task.opts = opts;
 
     pending.slot             = slot_index;
-    pending.result           = task->promise.get_future();
+    pending.result           = task.promise.get_future();
     const auto pending_index = static_cast<uint32>(pending_.size());
     pending_.push_back(std::move(pending));
     slot.pending = pending_index;
     ++pending_count_;
 
-    const auto submitted =
-        executor_->submit(generation_jobs_, [this, task = std::move(task)](uint32 worker) {
-            generate_(*task, storage_[worker]);
-        });
-    if (!submitted) {
+    if (!generation_jobs_.submit(std::move(task))) {
         release_pending_(pending_index);
         return false;
     }

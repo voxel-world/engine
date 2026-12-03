@@ -8,12 +8,6 @@ import vw.world;
 namespace vw::game {
 namespace {
 
-auto reversed(
-    const quat& q
-) -> quat {
-    return {-q.x, -q.y, -q.z, q.w};
-}
-
 auto facing_along(
     const vec3f& direction
 ) -> quat {

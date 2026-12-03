@@ -22,27 +22,37 @@ auto yield_to_frame_thread() -> void {
 
 }  // namespace
 
-task_group::task_group(
+task_queue::task_queue(
     task_executor& executor, uint32 limit
 )
     : executor_(&executor), limit_(limit) {
     executor_->register_(*this);
 }
 
-task_group::~task_group() {
+auto task_queue::leave_() -> void {
     close();
     executor_->unregister_(*this);
 }
 
-auto task_group::wait() -> void {
+auto task_queue::open_() -> std::expected<std::unique_lock<std::mutex>, task_error> {
+    return executor_->open_(*this);
+}
+
+auto task_queue::accept_(
+    std::unique_lock<std::mutex> guard
+) -> void {
+    executor_->accept_(*this, std::move(guard));
+}
+
+auto task_queue::wait() -> void {
     executor_->wait_(*this);
 }
 
-auto task_group::close() -> void {
+auto task_queue::close() -> void {
     executor_->close_(*this);
 }
 
-auto task_group::get_stats() const -> task_group_stats {
+auto task_queue::get_stats() const -> task_group_stats {
     return executor_->get_stats_(*this);
 }
 
@@ -77,7 +87,7 @@ task_executor::~task_executor() {
 }
 
 auto task_executor::register_(
-    task_group& group
+    task_queue& group
 ) -> void {
     const std::scoped_lock guard(mutex_);
     group.closed_ = !accepting_;
@@ -85,7 +95,7 @@ auto task_executor::register_(
 }
 
 auto task_executor::unregister_(
-    task_group& group
+    task_queue& group
 ) -> void {
     const std::scoped_lock guard(mutex_);
     const auto found = std::ranges::find(groups_, &group);
@@ -99,63 +109,55 @@ auto task_executor::unregister_(
     }
 }
 
-auto task_executor::submit(
-    task_group& group, task work
-) -> std::expected<void, task_error> {
-    if (!work) {
-        return std::unexpected(task_error::empty_task);
+auto task_executor::open_(
+    const task_queue& group
+) -> std::expected<std::unique_lock<std::mutex>, task_error> {
+    std::unique_lock guard(mutex_);
+    if (!accepting_) {
+        return std::unexpected(task_error::stopped);
     }
-    if (group.executor_ != this) {
-        return std::unexpected(task_error::foreign_group);
+    if (group.closed_) {
+        return std::unexpected(task_error::closed_group);
     }
-    {
-        const std::scoped_lock guard(mutex_);
-        if (!accepting_) {
-            return std::unexpected(task_error::stopped);
-        }
-        if (group.closed_) {
-            return std::unexpected(task_error::closed_group);
-        }
+    return guard;
+}
 
-        group.queue_.push_back(std::move(work));
-        group.peak_ =
-            std::max(group.peak_, static_cast<uint32>(group.queue_.size()) + group.running_);
-        ++queued_;
-        peak_ = std::max(peak_, queued_ + running_);
-    }
+auto task_executor::accept_(
+    task_queue& group, std::unique_lock<std::mutex> guard
+) -> void {
+    ++group.queued_;
+    group.peak_ = std::max(group.peak_, group.queued_ + group.running_);
+    ++queued_;
+    peak_ = std::max(peak_, queued_ + running_);
+    guard.unlock();
     ready_.notify_one();
-    return {};
 }
 
 auto task_executor::take_(
-    task& taken, task_group*& group
-) -> bool {
-    std::unique_lock guard(mutex_);
-
+    std::unique_lock<std::mutex>& guard
+) -> task_queue* {
     while (true) {
         for (std::size_t step = 0; step < groups_.size(); ++step) {
             const std::size_t candidate = (next_group_ + step) % groups_.size();
-            task_group& source          = *groups_[candidate];
-            if (source.queue_.empty()) {
+            task_queue& source          = *groups_[candidate];
+            if (source.queued_ == 0) {
                 continue;
             }
             if (source.limit_ != 0 && source.running_ >= source.limit_) {
                 continue;
             }
 
-            taken = std::move(source.queue_.front());
-            source.queue_.pop_front();
+            --source.queued_;
             ++source.running_;
             --queued_;
             ++running_;
 
             next_group_ = (candidate + 1) % groups_.size();
-            group       = &source;
-            return true;
+            return &source;
         }
 
         if (!accepting_) {
-            return false;
+            return nullptr;
         }
 
         ready_.wait(guard);
@@ -168,38 +170,36 @@ auto task_executor::worker_(
     yield_to_frame_thread();
 
     while (true) {
-        task work;
-        task_group* group = nullptr;
-        if (!take_(work, group)) {
+        std::unique_lock guard(mutex_);
+        task_queue* const group = take_(guard);
+        if (group == nullptr) {
             return;
         }
 
-        work(index);
-        work = nullptr;
+        group->run_front_(guard, index);
 
-        {
-            const std::scoped_lock guard(mutex_);
-            --group->running_;
-            --running_;
-        }
+        guard.lock();
+        --group->running_;
+        --running_;
+        guard.unlock();
         ready_.notify_all();
         idle_.notify_all();
     }
 }
 
 auto task_executor::wait_(
-    const task_group& group
+    const task_queue& group
 ) -> void {
     std::unique_lock guard(mutex_);
-    idle_.wait(guard, [&group] { return group.queue_.empty() && group.running_ == 0; });
+    idle_.wait(guard, [&group] { return group.queued_ == 0 && group.running_ == 0; });
 }
 
 auto task_executor::close_(
-    task_group& group
+    task_queue& group
 ) -> void {
     std::unique_lock guard(mutex_);
     group.closed_ = true;
-    idle_.wait(guard, [&group] { return group.queue_.empty() && group.running_ == 0; });
+    idle_.wait(guard, [&group] { return group.queued_ == 0 && group.running_ == 0; });
 }
 
 auto task_executor::stop_() -> void {
@@ -217,11 +217,11 @@ auto task_executor::stop_() -> void {
 }
 
 auto task_executor::get_stats_(
-    const task_group& group
+    const task_queue& group
 ) const -> task_group_stats {
     const std::scoped_lock guard(mutex_);
     return {
-        .queued  = static_cast<uint32>(group.queue_.size()),
+        .queued  = group.queued_,
         .running = group.running_,
         .peak    = group.peak_,
     };

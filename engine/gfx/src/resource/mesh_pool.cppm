@@ -110,8 +110,7 @@ private:
     uint32 pending_count_ = 0;
     uint32 held_          = 0;
 
-    vw::task_executor* executor_;
-    vw::task_group generation_jobs_;
+    vw::task_group<mesh_generation_task> generation_jobs_;
     std::vector<mesh_generation_storage> storage_;
     std::size_t sweep_cursor_                             = 0;
     static constexpr std::size_t sweep_slots_per_frame_   = 512;

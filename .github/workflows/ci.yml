@@ -9,11 +9,11 @@ concurrency:
 env:
   VW_CMAKE_VERSION: 4.4.0
   VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
-  VW_LLVM_VERSION: 20
+  VW_LLVM_VERSION: 23
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
@@ -62,7 +62,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   headless:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
 
@@ -185,7 +185,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
 

@@ -841,7 +841,7 @@ auto register_debug_panels(
     });
     tool.add_panel(menu, "Strike", [sliders = strike_sliders(tuning)] { render_sliders(sliders); });
     tool.add_panel(menu, "Guard", [sliders = guard_sliders(tuning)] { render_sliders(sliders); });
-    tool.add_panel(menu, "Hits", [&world, sliders = hits_sliders(world)] {
+    tool.add_panel(menu, "Hits", [sliders = hits_sliders(world)] {
         ImGui::TextDisabled("F2 shows the boxes: the striking one is purple, red while it cuts");
         ImGui::TextDisabled("The boxes themselves are drawn in Sculptor, on the item's node");
         render_sliders(sliders);

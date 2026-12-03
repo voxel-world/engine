@@ -38,6 +38,7 @@ enum class model_error : uint8 {
 using model_revision = uint64;
 
 class model_draft;
+struct model_diagnostics;
 
 class model_id {
 public:

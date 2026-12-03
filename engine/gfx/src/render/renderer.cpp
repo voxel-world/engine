@@ -25,8 +25,8 @@ renderer::renderer(
 )
     : context_(&context)
     , window_(&window)
-    , wanted_msaa_samples_(wanted_msaa_samples)
     , present_(present)
+    , wanted_msaa_samples_(wanted_msaa_samples)
     , mesh_pool_(catalog, jobs)
     , catalog_(&catalog) {
     vertex_shader_ =

@@ -10,8 +10,7 @@ chunk_loader::chunk_loader(
     std::unique_ptr<terrain_generator> generator, task_executor& jobs, int32 voxels_per_cell
 )
     : generator_(std::move(generator))
-    , executor_(&jobs)
-    , generation_jobs_(jobs)
+    , generation_jobs_(jobs, [this](uint32, vec2i coord) { generate_(coord); })
     , voxels_per_cell_(std::max(voxels_per_cell, 1)) {}
 
 chunk_loader::~chunk_loader() {
@@ -26,7 +25,7 @@ auto chunk_loader::request(
     }
     pending_columns_.insert(coord);
 
-    if (!executor_->submit(generation_jobs_, [this, coord](uint32) { generate_(coord); })) {
+    if (!generation_jobs_.submit(coord)) {
         pending_columns_.erase(coord);
         return false;
     }

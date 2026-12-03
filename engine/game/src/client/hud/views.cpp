@@ -196,7 +196,7 @@ auto remember_blows(
         made.amount = outcome.damage;
         made.at     = outcome.point + vec3f{0.0f, number_lift, 0.0f};
         if (math::length(outcome.point) <= math::epsilon) {
-            if (const auto* placed = w.try_get<ecs::transform_component>(outcome.target)) {
+            if (w.try_get<ecs::transform_component>(outcome.target) != nullptr) {
                 const auto* box   = ecs::body_box_of(w, outcome.target);
                 const float32 top = box != nullptr ? box->position.y + (box->size.y * 0.5f) : 0.0f;
                 made.at = ecs::shown_position_of(w, outcome.target) + vec3f{0.0f, top, 0.0f};

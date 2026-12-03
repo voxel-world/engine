@@ -197,7 +197,7 @@ auto arena_app::forward_input_() -> void {
         return true;
     });
     window.sub<plat::key_release_event>(
-        [this, &mapper](const plat::key_release_event& event) -> bool {
+        [&mapper](const plat::key_release_event& event) -> bool {
             mapper.key(event.key, false);
             return false;
         }
