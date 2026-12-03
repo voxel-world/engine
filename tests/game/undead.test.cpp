@@ -84,7 +84,8 @@ TEST_CASE(
         REQUIRE(world.get<ecs::animation_fsm_component>(fighter).machine_count() == 2);
         CHECK(world.get<game::faction_component>(fighter).get_faction() == game::faction::undead);
         CHECK(view.vigor().health == recipe.health);
-        CHECK(view.hands().has_weapon());
+        CHECK(view.hands().has_weapon() == (recipe.arms == game::loadout::melee));
+        CHECK(view.hands().has_bow() == (recipe.arms == game::loadout::bow));
         CHECK(view.hands().has_shield() == (recipe.arms == game::loadout::melee));
         CHECK_FALSE(world.has<game::dodge_component>(fighter));
         CHECK(world.get<game::loot_identity_component>(fighter).kind == recipe.kind);

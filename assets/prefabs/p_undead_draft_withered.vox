@@ -1,0 +1,73 @@
+# Vox File Version 4.3
+rig humanoid
+fsm fsm/humanoid_locomotion.voxf
+fsm fsm/humanoid_action.voxf
+root root
+entity root
+	transform 0 0 0	-0 -0 -0	1 1 1
+entity body
+	parent root
+	transform 0 12.5 0	-0 -0 -0	1 1 1
+	model models/p_undead/m_body_2.voxm
+	anim_target body
+	socket body
+		pos 0 0 0
+		rot -0 -0 -0
+		scale 1 1 1
+entity head
+	parent root
+	transform 0 22 0	-0 -0 -0	1 1 1
+	model models/p_undead/m_head_2.voxm
+	anim_target head
+	socket head
+		pos 0 0 0
+		rot -0 -0 -0
+		scale 1 1 1
+	variant head
+		selected 0
+entity hand_right
+	parent root
+	transform 10 14.5 0	1.5707965 -0 -0	1 1 1
+	model models/p_undead/m_hand_right_2.voxm
+	anim_target hand_right
+	collider fist
+		pos 0 0 0
+		rot 0 0 0
+		size 6 8 6
+		layers hitbox
+	socket hand_right
+		pos 0 0 0
+		rot -1.570796 -0 -0
+		scale 0.99 0.99 0.99
+entity hand_left
+	parent root
+	transform -10 14.5 0	1.5707965 -0 -0	1 1 1
+	model models/p_undead/m_hand_left_2.voxm
+	anim_target hand_left
+	collider fist
+		pos 0 0 0
+		rot 0 0 0
+		size 6 8 6
+		layers hitbox
+	socket hand_left
+		pos 0 0 0
+		rot -1.570796 -0 -0
+		scale 0.99 0.99 0.99
+entity foot_right
+	parent root
+	transform 5 3.5 0	-0 -0 -0	1 1 1
+	model models/p_undead/m_foot_right_2.voxm
+	anim_target foot_right
+	socket foot_right
+		pos 0 0 0
+		rot -0 -0 -0
+		scale 1 1 1
+entity foot_left
+	parent root
+	transform -5 3.5 0	-0 -0 -0	1 1 1
+	model models/p_undead/m_foot_left_2.voxm
+	anim_target foot_left
+	socket foot_left
+		pos 0 0 0
+		rot -0 -0 -0
+		scale 1 1 1
