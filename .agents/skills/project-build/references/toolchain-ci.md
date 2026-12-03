@@ -29,7 +29,10 @@ MSVC получает `/W4 /permissive- /wd4324`, GNU frontend — `-Wall -Wextr
 C4324 о padding гасится flag, а GPU layout дополнительно проверяют static_assert.
 Поддержка отдельных warning flags определяется через check_cxx_compiler_flag.
 MSVC frontend получает `/utf-8` из корневого CMakeLists.txt: без него runner читает
-исходники в системной кодировке, а локальная UTF-8 ACP это скрывает.
+исходники в системной кодировке, а локальная UTF-8 ACP это скрывает. Флаг идёт через
+CMAKE_CXX_FLAGS, а не add_compile_options: иначе CMake до 4.4 собирает модуль std без
+него, и импорт падает с C5050. GNU frontend получает `-ffp-contract=off`: Clang иначе
+сворачивает `a*b+c` в FMA, и симуляция боя на Linux расходится с MSVC по порогам тестов.
 
 ## CI
 

@@ -49,7 +49,9 @@ if(VW_AVX2)
 endif()
 
 if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    add_compile_options(/utf-8)
+    string(APPEND CMAKE_CXX_FLAGS " /utf-8")
+else()
+    add_compile_options(-ffp-contract=off)
 endif()
 
 include(vw_std_module)
