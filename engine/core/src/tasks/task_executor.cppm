@@ -18,7 +18,7 @@ public:
     ) {
         if constexpr (std::is_pointer_v<std::remove_cvref_t<Work>>) {
             if (work == nullptr) {
-                return;
+                throw std::invalid_argument("a task needs a function, not a null pointer");
             }
         }
         held_ = std::make_unique<holder<std::remove_cvref_t<Work>>>(std::forward<Work>(work));

@@ -260,19 +260,22 @@ TEST_CASE(
     task_executor other{1};
     task_group group{tasks};
 
-    void (*const none)(uint32) = nullptr;
-    const auto empty           = tasks.submit(group, task{});
-    const auto null_function   = tasks.submit(group, none);
-    const auto foreign         = other.submit(group, [](uint32) {});
+    const auto empty   = tasks.submit(group, task{});
+    const auto foreign = other.submit(group, [](uint32) {});
 
     REQUIRE_FALSE(empty);
     REQUIRE(empty.error() == task_error::empty_task);
-    REQUIRE_FALSE(null_function);
-    REQUIRE(null_function.error() == task_error::empty_task);
     REQUIRE_FALSE(foreign);
     REQUIRE(foreign.error() == task_error::foreign_group);
     REQUIRE(tasks.get_stats().peak == 0);
     REQUIRE(other.get_stats().peak == 0);
+}
+
+TEST_CASE(
+    "a task made from a null function pointer is an invariant violation", "[tasks]"
+) {
+    void (*const none)(uint32) = nullptr;
+    REQUIRE_THROWS_AS(task{none}, std::invalid_argument);
 }
 
 TEST_CASE(
