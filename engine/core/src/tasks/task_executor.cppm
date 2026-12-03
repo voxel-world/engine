@@ -15,8 +15,14 @@ public:
         std::invocable<std::remove_cvref_t<Work>&, uint32>
     task(
         Work&& work
-    )
-        : held_{std::make_unique<holder<std::remove_cvref_t<Work>>>(std::forward<Work>(work))} {}
+    ) {
+        if constexpr (std::is_pointer_v<std::remove_cvref_t<Work>>) {
+            if (work == nullptr) {
+                return;
+            }
+        }
+        held_ = std::make_unique<holder<std::remove_cvref_t<Work>>>(std::forward<Work>(work));
+    }
 
     task(task&&) noexcept                    = default;
     auto operator=(task&&) noexcept -> task& = default;
