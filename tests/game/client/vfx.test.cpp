@@ -201,7 +201,7 @@ struct duel {
 
     duel() {
         for (const std::string_view name :
-             {"p_humanoid", "p_undead", "p_sword", "p_shield", "p_bow", "p_arrow"}) {
+             {"p_humanoid", "p_skeleton", "p_sword", "p_shield", "p_bow", "p_arrow"}) {
             assets.load_prefab(
                 std::string{name}, vw::content::asset_ref{std::format("prefabs/{}.vox", name)}
             );

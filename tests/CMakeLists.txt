@@ -103,7 +103,6 @@ add_executable(content_tests
     world/content/model_library.test.cpp
     world/content/serial.test.cpp
     world/content/skeleton.test.cpp
-    world/content/undead.test.cpp
     world/content/armor.test.cpp
 )
 

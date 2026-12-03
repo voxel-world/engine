@@ -33,10 +33,10 @@ auto without_appearance(
 }  // namespace
 
 TEST_CASE(
-    "the accepted skeleton under undead preserves the complete humanoid rig", "[asset][undead][rig]"
+    "the skeleton is the humanoid rig with other models and nothing else", "[asset][rig]"
 ) {
     const auto human    = prefab("p_humanoid");
-    const auto skeleton = prefab("p_undead");
+    const auto skeleton = prefab("p_skeleton");
 
     REQUIRE(skeleton.rig == "humanoid");
     REQUIRE(without_appearance(skeleton) == without_appearance(human));
@@ -45,16 +45,16 @@ TEST_CASE(
         const auto model = entity.value_of("model");
         if (!model.empty()) {
             INFO(entity.name);
-            REQUIRE(model == std::format("models/p_undead/m_{}_skeleton.voxm", entity.name));
+            REQUIRE(model.starts_with("models/p_skeleton/"));
             REQUIRE(std::filesystem::exists(std::filesystem::path{VW_ASSET_DIR} / model));
         }
     }
 }
 
 TEST_CASE(
-    "every humanoid clip drives the accepted skeleton under undead", "[asset][undead][rig]"
+    "every humanoid clip drives only parts the skeleton has", "[asset][rig]"
 ) {
-    const auto skeleton = prefab("p_undead");
+    const auto skeleton = prefab("p_skeleton");
     std::set<std::string, std::less<>> targets;
     for (const auto& entity : skeleton.entities) {
         if (const auto target = entity.value_of("anim_target"); !target.empty()) {

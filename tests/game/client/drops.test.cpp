@@ -47,7 +47,7 @@ struct yard {
         REQUIRE(items.has_value());
         for (const std::string_view name :
              {"p_humanoid",
-              "p_undead",
+              "p_skeleton",
               "p_sword",
               "p_shield",
               "p_bow",
