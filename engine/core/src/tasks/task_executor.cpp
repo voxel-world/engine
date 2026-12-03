@@ -25,7 +25,9 @@ auto yield_to_frame_thread() -> void {
 task_queue::task_queue(
     task_executor& executor, uint32 limit
 )
-    : executor_(&executor), limit_(limit) {
+    : executor_(&executor), limit_(limit) {}
+
+auto task_queue::join_() -> void {
     executor_->register_(*this);
 }
 
