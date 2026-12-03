@@ -338,3 +338,18 @@ TEST_CASE(
 
     REQUIRE(ran.load() == 4);
 }
+
+TEST_CASE(
+    "a task group without a handler is rejected and never joins the pool", "[tasks]"
+) {
+    task_executor tasks{1};
+
+    REQUIRE_THROWS_AS(job_group(tasks, job_group::handler{}), std::invalid_argument);
+
+    std::atomic<uint32> ran{0};
+    job_group group{tasks, run_job};
+    REQUIRE(group.submit([&ran](uint32) { ran.fetch_add(1); }));
+    group.wait();
+
+    REQUIRE(ran.load() == 1);
+}
