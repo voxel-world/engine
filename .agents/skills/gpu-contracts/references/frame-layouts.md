@@ -5,7 +5,8 @@
   `engine/gfx/src/render/render_uniforms.cppm`; заполняет
   `renderer::update_uniform_buffer` (`render/renderer.cpp`).
 - **GLSL:** `UniformBufferObject` с вложенными `CornerShadingData` и
-  `ClusterData` в `shaders/voxel.frag` — полная копия. `voxel.vert` и
+  `ClusterData` в `shaders/include/frame_uniform.glsl` — полная копия; её
+  включают `voxel.frag`, `mark.frag` и `lighting.comp`. `voxel.vert` и
   `debug.vert` объявляют только `view` и `proj`.
 - **Менять вместе:** порядок, тип и выравнивание каждого поля, включая поля
   вложенных `corner_shading` и `clusters`; смысл каждой компоненты
@@ -14,16 +15,20 @@
   читают.
 - **Сторож:** `static_assert(offsetof(...))` на `directional_light` (144) и
   каждое поле от `corner_shading` (224) до `shading_skips` (544), включая
-  `cave_ambient` (240) и `clusters` (384), `sizeof == 560` под структурой и размеры
+  `cave_ambient` (240) и `clusters` (384), затем `inverse_projection` (560) и
+  `inverse_view` (624), `sizeof == 688` под структурой и размеры
   вложенных `directional_light_data` (48), `corner_shading_data` и `cluster_data`. Шейдер они не видят: сдвинул поле в C++ — сборка встала, это и
-  есть момент сдвинуть его в `voxel.frag`. Сдвиг только в шейдере не ловит ничто.
+  есть момент сдвинуть его в `frame_uniform.glsl`. Сдвиг только в шейдере не ловит ничто.
+- `inverse_projection` и `inverse_view` — обратные к `proj` и `view` этого кадра;
+  `lighting.comp` восстанавливает по ним и глубине положение пикселя. Перенос
+  `inverse_view` не используется: к повороту прибавляется `viewPos`.
 - **Если разошлись:** неверные пиксели без единой ошибки; а если на чужое место
   попала граница цикла (`point_lights_count`, `clusters.cap`, `blob_dims`) —
   зависшее устройство.
 
 Правила:
 
-- Новое поле — только в конец, после `shading_skips`: префикс не сдвигается, и
+- Новое поле — только в конец, после `inverse_view`: префикс не сдвигается, и
   урезанные копии остаются верны. Добавь `static_assert` на его смещение и
   поправь `sizeof`.
 - `vec3`, `vec4`, матрица, вложенная структура — `alignas(16)`; скаляр —
@@ -31,21 +36,61 @@
   слота (так стоят `color` и `intensity`). Логическое поле — `uint32`, не
   `bool` (`fog.enabled`).
 - Вершинным шейдерам нужны только `view`/`proj`. Понадобилось поле в вершинной
-  стадии — скопируй префикс из `voxel.frag` целиком до этого поля.
+  стадии — скопируй префикс из `frame_uniform.glsl` целиком до этого поля.
 - Новый режим отладки: значение в конец `enum class debug_view` и имя в
   `debug_view_names` (`render/render_settings.cppm`), ветка
-  `ubo.debug_view == N` в `voxel.frag` с тем же числом.
+  `ubo.debug_view == N` в `lighting.comp` с тем же числом. Исключения —
+  `occupancy` и `overdraw`: они рисуются прямым проходом в сцену мимо G-buffer
+  (`renderer::draws_forward_`).
 - `shading_skips.x` — битовая маска выключенных частей шейдинга: биты пишет
   `shading_parts::skips()` (`render_settings.cppm`), читают константы `SKIPS_*`
-  в `voxel.frag`. Номера бит записаны дважды и ничем не сверяются; разойдутся —
+  в `frame_uniform.glsl`: углы гасит `voxel.frag`, остальное — `lighting.comp`. Номера бит записаны дважды и ничем не сверяются; разойдутся —
   ключ `--skip` выключит не ту часть, и разбор цены кадра соврёт молча.
-- Вид `overdraw` (`debug_view == 13`) живёт в трёх местах: ранний выход с
-  единицей в `voxel.frag`, конвейер с аддитивным смешением
+- Вид `overdraw` (`debug_view == 13`) живёт в трёх местах: `overdraw.frag`,
+  пишущий единицу, конвейер с аддитивным смешением в цель сцены
   `overdraw_pipeline_` в `renderer::create_graphics_pipeline` и тепловая шкала в
   `composite.frag`, которую включает `params.w` постпрохода — в него
   `post_process::draw_composite` кладёт `overdraw_view_full_scale`, а в обычном
   виде ноль (`docs/architecture/rendering.md`).
 
+
+## G-buffer
+
+- **C++:** `gbuffer_formats` и `gbuffer` — `engine/gfx/src/render/gbuffer.cppm`;
+  `pack_normal`/`unpack_normal` там же повторяют упаковку нормали для тестов
+  (`tests/gfx/gbuffer.test.cpp`).
+- **GLSL:** `GSurface`, `encodeSurface`, `decodeSurface`, `encodeNormal`,
+  `decodeNormal` — `shaders/include/gbuffer.glsl`. Пишут `voxel.frag` (мир, трава,
+  частицы, каркас) и `mark.frag`, читает `lighting.comp`.
+
+| Цель | Формат | Каналы |
+|---|---|---|
+| 0 albedo | `R8G8B8A8Srgb` | rgb — цвет вокселя, a — доля вспышки |
+| 1 normal | `A2B10G10R10Unorm` | rg — октаэдрическая нормаль 10+10 (ноль в коде 512, шаг 1/511), b — код состояния (`state`, 6 бит), a — свободен |
+| 2 shading | `R8G8B8A8Unorm` | r — затенение углов, g — выпуклость (обе уже в степени `ao_curve`/`convex_curve`), b — свечение (`glow`), a — строка материала |
+| глубина | формат `find_depth_format` | обратный Z, очистка нулём; ноль — небо |
+
+- **Менять вместе:** порядок целей в `gbuffer::targets`, `layout(location = N)`
+  выходов `voxel.frag` и `mark.frag`, привязки 0–3 набора 1 в `lighting.comp` и
+  `lighting_pass::bind_inputs`; смысл каждого канала в обеих функциях
+  `gbuffer.glsl`; упаковка нормали в `gbuffer.glsl` и `gbuffer.cpp`.
+- **Если разошлись:** неверный свет без ошибок валидации; число выходов,
+  несовпадающее с `color_count`, ловит валидация при создании конвейера.
+- Свечение хранится в восьми битах: значения вне [0, 1] обрезаются.
+
+## Проход освещения
+
+| Набор | C++ | GLSL |
+|---|---|---|
+| 0 | кадровый uniform | `UniformBufferObject` |
+| 1 | `lighting_pass::set_`: 0–2 цели G-buffer, 3 глубина, 4 сцена (`eGeneral`, запись) | `gAlbedo`, `gNormal`, `gShading`, `gDepth`, `scene` |
+| 2, 4, 5 | пустые раскладки | не объявлены |
+| 3 | набор источников и пятен | `world_lighting.glsl` |
+| 6 | `light_cache::get_sampled_set` | `lightCascades[3]`, `lightTints[3]` |
+| push | `lighting_push` (32 байта): `sky` — цвет неба в сцене, `extent` — размер кадра | `LightingPush` |
+
+Раскладки наборов 0, 3 и 6 видимы стадии compute; барьер `light_grid` после
+отсева ждёт и фрагментную, и вычислительную стадию.
 
 ## Наборы и вершинный вход
 

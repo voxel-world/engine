@@ -8,7 +8,7 @@ ns/particle из CPU microbench с ms/step и кадровыми миллисе�
 
 Sidecar `.meta.json` сохраняет binary SHA256, argv, сторону/номер/порядок пары,
 число кадров, readiness policy, exit code и timeout. В каждой стороне SHA одинаков
-во всех повторах. GPU, Release, present, MSAA, frames-in-flight, качество, дальность,
+во всех повторах. GPU, Release, present, сглаживание, frames-in-flight, качество, дальность,
 LOD, камера, shading toggles и фактическая нагрузка совпадают между A/B.
 JSON mailbox недостаточен для определения pacing — CLI остаётся обязательным.
 Отсутствующий sidecar/CSV не даёт положительного результата.

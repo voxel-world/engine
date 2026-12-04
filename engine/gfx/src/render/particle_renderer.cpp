@@ -115,13 +115,10 @@ auto particle_renderer::create_pipeline_(
     const vk::PipelineMultisampleStateCreateInfo multisampling{
         .rasterizationSamples = targets.samples,
     };
-    const vk::PipelineColorBlendAttachmentState blend_attachment{
-        .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-            vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
-    };
+    const std::array blend_attachments = targets.opaque_blends();
     const vk::PipelineColorBlendStateCreateInfo color_blending{
-        .attachmentCount = 1,
-        .pAttachments    = &blend_attachment,
+        .attachmentCount = targets.color_count,
+        .pAttachments    = blend_attachments.data(),
     };
     const vk::PipelineDepthStencilStateCreateInfo depth_stencil{
         .depthTestEnable  = vk::True,

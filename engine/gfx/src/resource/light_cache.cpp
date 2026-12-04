@@ -233,7 +233,8 @@ auto light_cache::create_pipeline_(
         sampled[kind].binding         = kind;
         sampled[kind].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
         sampled[kind].descriptorCount = static_cast<uint32>(cascade_count);
-        sampled[kind].stageFlags      = vk::ShaderStageFlagBits::eFragment;
+        sampled[kind].stageFlags =
+            vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
     }
 
     sampled_layout_ = vk_must(

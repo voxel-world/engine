@@ -17,7 +17,6 @@ auto pipeline_probe::collect(
 
     const vec2<uint32> extent = renderer.get_render_extent();
     screen_pixels             = uint64{extent.x} * uint64{extent.y};
-    msaa_samples              = renderer.get_msaa_samples();
 
     if (frame.pipeline_counted) {
         ++pipeline_frames;
@@ -61,7 +60,6 @@ auto pipeline_probe::collect_report(
             .value("primitives_per_frame", static_cast<float64>(primitives) / frames, 0)
             .value("fragment_runs_per_frame", fragment, 0)
             .value("screen_pixels", screen_pixels)
-            .value("msaa_samples", static_cast<uint64>(msaa_samples))
             .value(
                 "fragment_runs_per_pixel",
                 screen_pixels > 0 ? fragment / static_cast<float64>(screen_pixels) : 0.0,

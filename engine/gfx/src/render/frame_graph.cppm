@@ -177,6 +177,16 @@ struct target_formats {
             .depthAttachmentFormat   = depth,
         };
     }
+
+    [[nodiscard]] static auto opaque_blends()
+        -> std::array<vk::PipelineColorBlendAttachmentState, most_colors> {
+        std::array<vk::PipelineColorBlendAttachmentState, most_colors> blends{};
+        for (vk::PipelineColorBlendAttachmentState& blend : blends) {
+            blend.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+                vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+        }
+        return blends;
+    }
 };
 
 struct resource_state {

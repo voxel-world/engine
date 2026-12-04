@@ -39,13 +39,11 @@ renderer::renderer(
     window& window,
     const voxel_catalog& catalog,
     vw::task_executor& jobs,
-    uint32 wanted_msaa_samples,
     present_settings present
 )
     : context_(&context)
     , window_(&window)
     , present_(present)
-    , wanted_msaa_samples_(wanted_msaa_samples)
     , mesh_pool_(catalog, jobs)
     , catalog_(&catalog) {
     vertex_shader_ =
@@ -54,6 +52,8 @@ renderer::renderer(
         std::make_unique<shader>(*context_, "shaders/voxel.frag.spv", shader_type::FRAGMENT);
     mark_fragment_shader_ =
         std::make_unique<shader>(*context_, "shaders/mark.frag.spv", shader_type::FRAGMENT);
+    overdraw_fragment_shader_ =
+        std::make_unique<shader>(*context_, "shaders/overdraw.frag.spv", shader_type::FRAGMENT);
 
     debug_vertex_shader_ =
         std::make_unique<shader>(*context_, "shaders/debug.vert.spv", shader_type::VERTEX);
@@ -69,7 +69,6 @@ renderer::renderer(
 
     create_swapchain();
     create_image_views();
-    choose_msaa_samples();
     create_color_resources();
     create_depth_resources();
     create_descriptor_set_layouts();
@@ -179,7 +178,31 @@ renderer::renderer(
     showcase_sheet_ = sprites_->add_view_sheet(showcase_->get_view());
 
     occupancy_view_ = std::make_unique<occupancy_view>(
-        *context_, world_targets_(), occupancy_->get_descriptor_set_layout()
+        *context_, scene_targets_(), occupancy_->get_descriptor_set_layout()
+    );
+
+    lighting_ = std::make_unique<lighting_pass>(
+        *context_,
+        descriptor_pool_,
+        lighting_layouts{
+            .uniform     = uniform_descriptor_set_layout_,
+            .vacant      = vacant_descriptor_set_layout_,
+            .lights      = point_lights_descriptor_set_layout_,
+            .light_cache = light_cache_->get_sampled_layout(),
+        }
+    );
+    bind_lighting_inputs_();
+}
+
+auto renderer::bind_lighting_inputs_() -> void {
+    lighting_->bind_inputs(
+        lighting_inputs{
+            .albedo  = gbuffer_->albedo().view,
+            .normal  = gbuffer_->normal().view,
+            .shading = gbuffer_->shading().view,
+            .depth   = depth_image_view_,
+            .scene   = scene_image_view_,
+        }
     );
 }
 
@@ -188,6 +211,7 @@ renderer::~renderer() {
     wait_idle();
 
     occupancy_view_.reset();
+    lighting_.reset();
     light_cache_.reset();
     occupancy_.reset();
     model_volumes_.reset();
@@ -211,6 +235,7 @@ renderer::~renderer() {
     cleanup_swapchain();
     cleanup_color_resources();
     cleanup_depth_resources();
+    gbuffer_.reset();
     cleanup_pipelines();
     cleanup_debug_pipeline();
     cleanup_point_lights_resources();
@@ -1072,28 +1097,6 @@ auto renderer::create_image_views() -> void {
     }
 }
 
-auto renderer::choose_msaa_samples() -> void {
-    const vk::PhysicalDeviceProperties properties = context_->get_physical_device().getProperties();
-
-    const vk::SampleCountFlags supported = properties.limits.framebufferColorSampleCounts &
-        properties.limits.framebufferDepthSampleCounts;
-
-    constexpr std::array<vk::SampleCountFlagBits, 4> ladder{
-        vk::SampleCountFlagBits::e8,
-        vk::SampleCountFlagBits::e4,
-        vk::SampleCountFlagBits::e2,
-        vk::SampleCountFlagBits::e1,
-    };
-
-    msaa_samples_ = vk::SampleCountFlagBits::e1;
-    for (vk::SampleCountFlagBits step : ladder) {
-        if (static_cast<uint32>(step) <= wanted_msaa_samples_ && (supported & step)) {
-            msaa_samples_ = step;
-            break;
-        }
-    }
-}
-
 auto renderer::create_color_resources() -> void {
     create_image(
         scene_image_,
@@ -1101,30 +1104,19 @@ auto renderer::create_color_resources() -> void {
         swapchain_extent_,
         post_process::scene_format,
         vk::ImageTiling::eOptimal,
-        vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
+        vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled |
+            vk::ImageUsageFlagBits::eStorage,
         vk::MemoryPropertyFlagBits::eDeviceLocal
     );
     scene_image_view_ = create_image_view(
         scene_image_, post_process::scene_format, vk::ImageAspectFlagBits::eColor
     );
 
-    if (msaa_samples_ == vk::SampleCountFlagBits::e1) {
-        return;
+    if (gbuffer_ == nullptr) {
+        gbuffer_ = std::make_unique<gbuffer>(*context_, swapchain_extent_);
+    } else {
+        gbuffer_->resize(swapchain_extent_);
     }
-
-    create_image(
-        color_image_,
-        color_image_memory_,
-        swapchain_extent_,
-        post_process::scene_format,
-        vk::ImageTiling::eOptimal,
-        vk::ImageUsageFlagBits::eTransientAttachment | vk::ImageUsageFlagBits::eColorAttachment,
-        vk::MemoryPropertyFlagBits::eDeviceLocal,
-        msaa_samples_
-    );
-    color_image_view_ = create_image_view(
-        color_image_, post_process::scene_format, vk::ImageAspectFlagBits::eColor
-    );
 }
 
 auto renderer::create_depth_resources() -> void {
@@ -1137,9 +1129,8 @@ auto renderer::create_depth_resources() -> void {
         swapchain_extent_,
         depth_format,
         vk::ImageTiling::eOptimal,
-        vk::ImageUsageFlagBits::eDepthStencilAttachment,
-        vk::MemoryPropertyFlagBits::eDeviceLocal,
-        msaa_samples_
+        vk::ImageUsageFlagBits::eDepthStencilAttachment | vk::ImageUsageFlagBits::eSampled,
+        vk::MemoryPropertyFlagBits::eDeviceLocal
     );
     depth_image_view_ =
         create_image_view(depth_image_, depth_format, vk::ImageAspectFlagBits::eDepth);
@@ -1150,8 +1141,8 @@ auto renderer::create_descriptor_set_layouts() -> void {
     ubo_layout_binding.binding         = 0;
     ubo_layout_binding.descriptorType  = vk::DescriptorType::eUniformBuffer;
     ubo_layout_binding.descriptorCount = 1;
-    ubo_layout_binding.stageFlags =
-        vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
+    ubo_layout_binding.stageFlags      = vk::ShaderStageFlagBits::eVertex |
+        vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
     ubo_layout_binding.pImmutableSamplers = nullptr;
 
     vk::DescriptorSetLayoutCreateInfo ubo_layout_info{};
@@ -1243,18 +1234,14 @@ auto renderer::create_graphics_pipeline() -> void {
 
     vk::PipelineMultisampleStateCreateInfo multisampling{};
     multisampling.sampleShadingEnable  = vk::False;
-    multisampling.rasterizationSamples = msaa_samples_;
+    multisampling.rasterizationSamples = vk::SampleCountFlagBits::e1;
 
-    vk::PipelineColorBlendAttachmentState color_blend_attachment{};
-    color_blend_attachment.colorWriteMask = vk::ColorComponentFlagBits::eR |
-        vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB |
-        vk::ColorComponentFlagBits::eA;
-    color_blend_attachment.blendEnable = vk::False;
+    const std::array color_blend_attachments = target_formats::opaque_blends();
 
     vk::PipelineColorBlendStateCreateInfo color_blending{};
     color_blending.logicOpEnable   = vk::False;
-    color_blending.attachmentCount = 1;
-    color_blending.pAttachments    = &color_blend_attachment;
+    color_blending.attachmentCount = gbuffer_formats::color_count;
+    color_blending.pAttachments    = color_blend_attachments.data();
 
     vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
     depth_stencil.depthTestEnable       = vk::True;
@@ -1317,20 +1304,28 @@ auto renderer::create_graphics_pipeline() -> void {
         context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
         "create marked pipeline"
     );
-    shader_stages[1] = fragment_shader_->get_stage_info();
 
-    color_blend_attachment.blendEnable         = vk::True;
-    color_blend_attachment.srcColorBlendFactor = vk::BlendFactor::eOne;
-    color_blend_attachment.dstColorBlendFactor = vk::BlendFactor::eOne;
-    color_blend_attachment.colorBlendOp        = vk::BlendOp::eAdd;
-    color_blend_attachment.srcAlphaBlendFactor = vk::BlendFactor::eZero;
-    color_blend_attachment.dstAlphaBlendFactor = vk::BlendFactor::eOne;
-    color_blend_attachment.alphaBlendOp        = vk::BlendOp::eAdd;
+    vk::PipelineColorBlendAttachmentState color_blend_attachment = color_blend_attachments.front();
+    color_blend_attachment.blendEnable                           = vk::True;
+    color_blend_attachment.srcColorBlendFactor                   = vk::BlendFactor::eOne;
+    color_blend_attachment.dstColorBlendFactor                   = vk::BlendFactor::eOne;
+    color_blend_attachment.colorBlendOp                          = vk::BlendOp::eAdd;
+    color_blend_attachment.srcAlphaBlendFactor                   = vk::BlendFactor::eZero;
+    color_blend_attachment.dstAlphaBlendFactor                   = vk::BlendFactor::eOne;
+    color_blend_attachment.alphaBlendOp                          = vk::BlendOp::eAdd;
+    color_blending.attachmentCount                               = 1;
+    color_blending.pAttachments                                  = &color_blend_attachment;
+
+    const target_formats scene_targets                    = scene_targets_();
+    const vk::PipelineRenderingCreateInfo scene_rendering = scene_targets.rendering_info();
+    pipeline_info.pNext                                   = &scene_rendering;
+    shader_stages[1] = overdraw_fragment_shader_->get_stage_info();
 
     overdraw_pipeline_ = vk_must(
         context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
         "create overdraw pipeline"
     );
+    shader_stages[1] = fragment_shader_->get_stage_info();
 }
 auto renderer::create_wireframe_pipeline() -> void {
     vk::PipelineShaderStageCreateInfo shader_stages[] = {
@@ -1378,18 +1373,14 @@ auto renderer::create_wireframe_pipeline() -> void {
 
     vk::PipelineMultisampleStateCreateInfo multisampling{};
     multisampling.sampleShadingEnable  = vk::False;
-    multisampling.rasterizationSamples = msaa_samples_;
+    multisampling.rasterizationSamples = vk::SampleCountFlagBits::e1;
 
-    vk::PipelineColorBlendAttachmentState color_blend_attachment{};
-    color_blend_attachment.colorWriteMask = vk::ColorComponentFlagBits::eR |
-        vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB |
-        vk::ColorComponentFlagBits::eA;
-    color_blend_attachment.blendEnable = vk::False;
+    const std::array color_blend_attachments = target_formats::opaque_blends();
 
     vk::PipelineColorBlendStateCreateInfo color_blending{};
     color_blending.logicOpEnable   = vk::False;
-    color_blending.attachmentCount = 1;
-    color_blending.pAttachments    = &color_blend_attachment;
+    color_blending.attachmentCount = gbuffer_formats::color_count;
+    color_blending.pAttachments    = color_blend_attachments.data();
 
     vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
     depth_stencil.depthTestEnable       = vk::True;
@@ -1467,7 +1458,7 @@ auto renderer::create_debug_pipeline() -> void {
 
     vk::PipelineMultisampleStateCreateInfo multisampling{};
     multisampling.sampleShadingEnable  = vk::False;
-    multisampling.rasterizationSamples = msaa_samples_;
+    multisampling.rasterizationSamples = vk::SampleCountFlagBits::e1;
 
     vk::PipelineColorBlendAttachmentState color_blend_attachment{};
     color_blend_attachment.colorWriteMask = vk::ColorComponentFlagBits::eR |
@@ -1502,7 +1493,7 @@ auto renderer::create_debug_pipeline() -> void {
         "failed to create debug pipeline layout"
     );
 
-    const target_formats targets                    = world_targets_();
+    const target_formats targets                    = scene_targets_();
     const vk::PipelineRenderingCreateInfo rendering = targets.rendering_info();
     vk::GraphicsPipelineCreateInfo pipeline_info{};
     pipeline_info.stageCount          = 2;
@@ -1610,11 +1601,12 @@ auto renderer::create_descriptor_pool() -> void {
             vk::DescriptorType::eCombinedImageSampler,
             static_cast<uint32>(frames_in_flight) + post_process::sampled_image_count +
                 static_cast<uint32>(frames_in_flight * occupancy_clipmap::layout::level_count) +
-                static_cast<uint32>(light_cache::cascade_count * 2)
+                static_cast<uint32>(light_cache::cascade_count * 2) + lighting_pass::sampled_inputs
         },
         vk::DescriptorPoolSize{
             vk::DescriptorType::eStorageImage,
-            static_cast<uint32>(frames_in_flight * light_cache::cascade_count * 2)
+            static_cast<uint32>(frames_in_flight * light_cache::cascade_count * 2) +
+                lighting_pass::storage_inputs
         }
     };
 
@@ -1842,18 +1834,6 @@ auto renderer::cleanup_color_resources() -> void {
         context_->get_device().freeMemory(scene_image_memory_);
         scene_image_memory_ = nullptr;
     }
-    if (color_image_view_ != nullptr) {
-        context_->get_device().destroyImageView(color_image_view_);
-        color_image_view_ = nullptr;
-    }
-    if (color_image_ != nullptr) {
-        context_->get_device().destroyImage(color_image_);
-        color_image_ = nullptr;
-    }
-    if (color_image_memory_ != nullptr) {
-        context_->get_device().freeMemory(color_image_memory_);
-        color_image_memory_ = nullptr;
-    }
 }
 
 auto renderer::cleanup_depth_resources() -> void {
@@ -1891,6 +1871,7 @@ auto renderer::recreate_swapchain() -> void {
     create_sync_objects();
 
     post_process_->resize(swapchain_extent_, scene_image_view_);
+    bind_lighting_inputs_();
     showcase_->resize(swapchain_extent_);
     sprites_->point_sheet(showcase_sheet_, showcase_->get_view());
 
@@ -1906,31 +1887,42 @@ auto renderer::render_world_pass(
     const vec3f sky = scene_from_display(
         vec3f{clear_color_.x, clear_color_.y, clear_color_.z}, tonemap_settings_
     );
-    const vec4f scene_clear = debug_view_ == debug_view::overdraw ?
-        vec4f{0.0f, 0.0f, 0.0f, 0.0f} :
-        vec4f{sky.x, sky.y, sky.z, 0.0f};
+    const vec4f sky_clear{sky.x, sky.y, sky.z, 0.0f};
 
-    const bool multisampled = msaa_samples_ != vk::SampleCountFlagBits::e1;
-
-    vk::RenderingAttachmentInfo color{};
-    color.imageView   = multisampled ? color_image_view_ : scene_image_view_;
-    color.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
-    color.loadOp      = vk::AttachmentLoadOp::eClear;
-    color.storeOp = multisampled ? vk::AttachmentStoreOp::eDontCare : vk::AttachmentStoreOp::eStore;
-    color.clearValue.color = vk::ClearColorValue{
-        std::array{scene_clear.x, scene_clear.y, scene_clear.z, scene_clear.w}
-    };
-    if (multisampled) {
-        color.resolveMode        = vk::ResolveModeFlagBits::eAverage;
-        color.resolveImageView   = scene_image_view_;
-        color.resolveImageLayout = vk::ImageLayout::eColorAttachmentOptimal;
+    if (draws_forward_(camera)) {
+        const vec4f scene_clear =
+            debug_view_ == debug_view::overdraw ? vec4f{0.0f, 0.0f, 0.0f, 0.0f} : sky_clear;
+        render_forward_(world, camera, scene_clear);
+    } else {
+        render_deferred_(world, camera, sky_clear);
     }
+
+    stats_.timing.world_pass_debug_ms = measure_ms([&] { render_overlay_(); });
+}
+
+auto renderer::draws_forward_(
+    const camera& camera
+) const -> bool {
+    return debug_view_ == debug_view::overdraw ||
+        (debug_view_ == debug_view::occupancy && !camera.is_orthographic());
+}
+
+auto renderer::render_forward_(
+    world_type& world, const camera& camera, vec4f scene_clear
+) -> void {
+    vk::RenderingAttachmentInfo color{};
+    color.imageView   = scene_image_view_;
+    color.imageLayout = accesses::color_target.layout;
+    color.loadOp      = vk::AttachmentLoadOp::eClear;
+    color.storeOp     = vk::AttachmentStoreOp::eStore;
+    color.clearValue.color =
+        vk::ClearColorValue{std::array{scene_clear.x, scene_clear.y, scene_clear.z, scene_clear.w}};
 
     vk::RenderingAttachmentInfo depth{};
     depth.imageView               = depth_image_view_;
     depth.imageLayout             = accesses::depth_target.layout;
     depth.loadOp                  = vk::AttachmentLoadOp::eClear;
-    depth.storeOp                 = vk::AttachmentStoreOp::eDontCare;
+    depth.storeOp                 = vk::AttachmentStoreOp::eStore;
     depth.clearValue.depthStencil = vk::ClearDepthStencilValue{0.0f, 0};
 
     vk::RenderingInfo rendering{};
@@ -1940,23 +1932,17 @@ auto renderer::render_world_pass(
     rendering.pColorAttachments    = &color;
     rendering.pDepthAttachment     = &depth;
 
-    std::array images{
+    const std::array images{
         image_use{.image = depth_target_, .how = accesses::depth_target, .discards = true},
         image_use{.image = scene_target_, .how = accesses::color_target, .discards = true},
-        image_use{.image = multisampled_target_, .how = accesses::color_target, .discards = true},
     };
     const std::array buffers{
         buffer_use{.buffer = mesh_data_, .how = accesses::geometry_read},
         buffer_use{.buffer = draw_lists_, .how = accesses::indirect_read},
     };
-    const frame_pass pass{
-        .name    = "world",
-        .images  = std::span{images}.first(multisampled ? 3 : 2),
-        .buffers = buffers,
-    };
 
     auto cmd = command_buffers_[current_frame_];
-    graph_.run(cmd, pass, [&] {
+    graph_.run(cmd, frame_pass{.name = "forward", .images = images, .buffers = buffers}, [&] {
         cmd.beginRendering(rendering);
         cover_swapchain_();
 
@@ -1968,14 +1954,131 @@ auto renderer::render_world_pass(
             gpu_timer_->end(cmd, gpu_stage::world_geometry);
         });
 
-        stats_.timing.world_pass_debug_ms = measure_ms([&] {
-            gpu_timer_->begin(cmd, gpu_stage::world_debug);
-            if (draws_overlays_()) {
-                render_debug_primitives();
-                render_debug_solids();
-            }
-            gpu_timer_->end(cmd, gpu_stage::world_debug);
+        cmd.endRendering();
+    });
+}
+
+auto renderer::render_deferred_(
+    world_type& world, const camera& camera, vec4f sky
+) -> void {
+    const std::array<vk::ImageView, gbuffer_formats::color_count> views{
+        gbuffer_->albedo().view,
+        gbuffer_->normal().view,
+        gbuffer_->shading().view,
+    };
+    std::array<vk::RenderingAttachmentInfo, gbuffer_formats::color_count> colors{};
+    for (uint32 i = 0; i < gbuffer_formats::color_count; ++i) {
+        colors[i].imageView        = views[i];
+        colors[i].imageLayout      = accesses::color_target.layout;
+        colors[i].loadOp           = vk::AttachmentLoadOp::eClear;
+        colors[i].storeOp          = vk::AttachmentStoreOp::eStore;
+        colors[i].clearValue.color = vk::ClearColorValue{std::array{0.0f, 0.0f, 0.0f, 0.0f}};
+    }
+
+    vk::RenderingAttachmentInfo depth{};
+    depth.imageView               = depth_image_view_;
+    depth.imageLayout             = accesses::depth_target.layout;
+    depth.loadOp                  = vk::AttachmentLoadOp::eClear;
+    depth.storeOp                 = vk::AttachmentStoreOp::eStore;
+    depth.clearValue.depthStencil = vk::ClearDepthStencilValue{0.0f, 0};
+
+    vk::RenderingInfo rendering{};
+    rendering.renderArea           = vk::Rect2D{{0, 0}, swapchain_extent_};
+    rendering.layerCount           = 1;
+    rendering.colorAttachmentCount = gbuffer_formats::color_count;
+    rendering.pColorAttachments    = colors.data();
+    rendering.pDepthAttachment     = &depth;
+
+    const std::array written{
+        image_use{.image = depth_target_, .how = accesses::depth_target, .discards = true},
+        image_use{.image = albedo_target_, .how = accesses::color_target, .discards = true},
+        image_use{.image = normal_target_, .how = accesses::color_target, .discards = true},
+        image_use{.image = shading_target_, .how = accesses::color_target, .discards = true},
+    };
+    const std::array buffers{
+        buffer_use{.buffer = mesh_data_, .how = accesses::geometry_read},
+        buffer_use{.buffer = draw_lists_, .how = accesses::indirect_read},
+    };
+
+    auto cmd = command_buffers_[current_frame_];
+    graph_.run(cmd, frame_pass{.name = "geometry", .images = written, .buffers = buffers}, [&] {
+        cmd.beginRendering(rendering);
+        cover_swapchain_();
+
+        stats_.timing.world_pass_geometry_ms = measure_ms([&] {
+            gpu_timer_->begin(cmd, gpu_stage::world_geometry);
+            frame_probe_->begin(cmd);
+            render_world(world, camera);
+            frame_probe_->end(cmd);
+            gpu_timer_->end(cmd, gpu_stage::world_geometry);
         });
+
+        cmd.endRendering();
+    });
+
+    const std::array lit{
+        image_use{.image = depth_target_, .how = accesses::compute_sampled},
+        image_use{.image = albedo_target_, .how = accesses::compute_sampled},
+        image_use{.image = normal_target_, .how = accesses::compute_sampled},
+        image_use{.image = shading_target_, .how = accesses::compute_sampled},
+        image_use{.image = scene_target_, .how = accesses::compute_storage_write, .discards = true},
+    };
+    graph_.run(cmd, frame_pass{.name = "lighting", .images = lit}, [&] {
+        gpu_timer_->begin(cmd, gpu_stage::lighting);
+        lighting_->dispatch(
+            cmd,
+            lighting_sets{
+                .uniform     = descriptor_sets_[current_frame_],
+                .lights      = light_buffer_->get_descriptor_set(current_frame_),
+                .light_cache = light_cache_->get_sampled_set(),
+            },
+            lighting_push{
+                .sky    = sky,
+                .extent = vec4<uint32>{swapchain_extent_.width, swapchain_extent_.height, 0, 0},
+            }
+        );
+        gpu_timer_->end(cmd, gpu_stage::lighting);
+    });
+}
+
+auto renderer::render_overlay_() -> void {
+    if (!draws_overlays_()) {
+        return;
+    }
+
+    vk::RenderingAttachmentInfo color{};
+    color.imageView   = scene_image_view_;
+    color.imageLayout = accesses::color_target.layout;
+    color.loadOp      = vk::AttachmentLoadOp::eLoad;
+    color.storeOp     = vk::AttachmentStoreOp::eStore;
+
+    vk::RenderingAttachmentInfo depth{};
+    depth.imageView   = depth_image_view_;
+    depth.imageLayout = accesses::depth_target.layout;
+    depth.loadOp      = vk::AttachmentLoadOp::eLoad;
+    depth.storeOp     = vk::AttachmentStoreOp::eStore;
+
+    vk::RenderingInfo rendering{};
+    rendering.renderArea           = vk::Rect2D{{0, 0}, swapchain_extent_};
+    rendering.layerCount           = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments    = &color;
+    rendering.pDepthAttachment     = &depth;
+
+    const std::array images{
+        image_use{.image = depth_target_, .how = accesses::depth_target},
+        image_use{.image = scene_target_, .how = accesses::color_target},
+    };
+
+    auto cmd = command_buffers_[current_frame_];
+    graph_.run(cmd, frame_pass{.name = "overlay", .images = images}, [&] {
+        cmd.beginRendering(rendering);
+        cover_swapchain_();
+
+        gpu_timer_->begin(cmd, gpu_stage::overlay);
+        render_debug_primitives();
+        render_debug_solids();
+        gpu_timer_->end(cmd, gpu_stage::overlay);
 
         cmd.endRendering();
     });
@@ -2071,11 +2174,14 @@ auto renderer::hand_to_present_() -> void {
 }
 
 auto renderer::world_targets_() const -> target_formats {
+    return gbuffer::targets(depth_format_);
+}
+
+auto renderer::scene_targets_() const -> target_formats {
     return target_formats{
         .colors      = {post_process::scene_format},
         .color_count = 1,
         .depth       = depth_format_,
-        .samples     = msaa_samples_,
     };
 }
 
@@ -2087,12 +2193,12 @@ auto renderer::composite_targets_() const -> target_formats {
 }
 
 auto renderer::track_frame_resources_() -> void {
-    graph_               = frame_graph{};
-    scene_target_        = graph_.add_image(scene_image_, vk::ImageAspectFlagBits::eColor);
-    multisampled_target_ = color_image_ != nullptr ?
-        graph_.add_image(color_image_, vk::ImageAspectFlagBits::eColor) :
-        image_handle{};
-    depth_target_        = graph_.add_image(depth_image_, aspect_of_depth(depth_format_));
+    graph_          = frame_graph{};
+    scene_target_   = graph_.add_image(scene_image_, vk::ImageAspectFlagBits::eColor);
+    depth_target_   = graph_.add_image(depth_image_, aspect_of_depth(depth_format_));
+    albedo_target_  = graph_.add_image(gbuffer_->albedo().image, vk::ImageAspectFlagBits::eColor);
+    normal_target_  = graph_.add_image(gbuffer_->normal().image, vk::ImageAspectFlagBits::eColor);
+    shading_target_ = graph_.add_image(gbuffer_->shading().image, vk::ImageAspectFlagBits::eColor);
 
     shown_targets_.clear();
     for (const vk::Image shown : swapchain_images_) {
@@ -2301,6 +2407,13 @@ auto renderer::update_uniform_buffer(
     const mat4f& projection_matrix = camera.get_projection_matrix();
     memcpy(ubo.projection, projection_matrix.cptr(), sizeof(mat4f));
 
+    const mat4f inverse_projection =
+        math::inverse_matrix(projection_matrix).value_or(math::identity_matrix());
+    memcpy(ubo.inverse_projection, inverse_projection.cptr(), sizeof(mat4f));
+
+    const mat4f inverse_view = math::inverse_matrix(view_matrix).value_or(math::identity_matrix());
+    memcpy(ubo.inverse_view, inverse_view.cptr(), sizeof(mat4f));
+
     ubo.view_pos = camera.get_position();
 
     ubo.directional_light.direction = directional_light_settings_.direction;
@@ -2494,7 +2607,8 @@ auto renderer::find_depth_format() -> vk::Format {
             vk::Format::eD24UnormS8Uint,
         },
         vk::ImageTiling::eOptimal,
-        vk::FormatFeatureFlagBits::eDepthStencilAttachment
+        vk::FormatFeatureFlagBits::eDepthStencilAttachment |
+            vk::FormatFeatureFlagBits::eSampledImage
     );
 }
 

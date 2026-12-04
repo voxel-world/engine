@@ -92,6 +92,10 @@ struct uniform_buffer_object {
     alignas(16) vec4f light_wrap[4];
 
     alignas(16) vec4<uint32> shading_skips{};
+
+    alignas(16) float32 inverse_projection[16]{};
+
+    alignas(16) float32 inverse_view[16]{};
 };
 
 static_assert(offsetof(uniform_buffer_object, directional_light) == 144);
@@ -113,7 +117,9 @@ static_assert(offsetof(uniform_buffer_object, occupancy_base) == 448);
 static_assert(offsetof(uniform_buffer_object, light_grid) == 464);
 static_assert(offsetof(uniform_buffer_object, light_wrap) == 480);
 static_assert(offsetof(uniform_buffer_object, shading_skips) == 544);
-static_assert(sizeof(uniform_buffer_object) == 560);
+static_assert(offsetof(uniform_buffer_object, inverse_projection) == 560);
+static_assert(offsetof(uniform_buffer_object, inverse_view) == 624);
+static_assert(sizeof(uniform_buffer_object) == 688);
 
 struct world_push_constant_data {
     alignas(16) vec4f wind;

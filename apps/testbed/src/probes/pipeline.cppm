@@ -44,7 +44,6 @@ private:
     uint64 hidden_frames_wrong = 0;
 
     uint64 screen_pixels = 0;
-    uint32 msaa_samples  = 1;
 };
 
 }  // namespace vw::testbed

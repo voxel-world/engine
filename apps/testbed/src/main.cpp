@@ -123,9 +123,7 @@ auto main(
              .height    = window.height,
              .title     = std::format("vw_testbed {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
              .decorated = window.decorated,
-             .bench     = bench_from(args),
-             .msaa_samples =
-                 args.count("--msaa", gfx::preset_of(testbed::quality_of(args)).msaa_samples)}
+             .bench     = bench_from(args)}
         };
         testbed::testbed_app application{graphics, executor, args, *scene, camera};
         while (const auto delta_time = graphics.begin_frame()) {

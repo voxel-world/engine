@@ -67,7 +67,7 @@ auto engine::initialize_(
     );
     vulkan_context_ = std::make_unique<vulkan_context>(*window_);
     renderer_       = std::make_unique<renderer_type>(
-        *vulkan_context_, *window_, get_catalog(), *executor_, settings.msaa_samples, bench_.present
+        *vulkan_context_, *window_, get_catalog(), *executor_, bench_.present
     );
     camera_ = std::make_unique<camera>(
         45.0f, static_cast<float32>(settings.width) / static_cast<float32>(settings.height)
@@ -386,12 +386,13 @@ auto engine::write_bench_report_(
     const auto props = vulkan_context_->get_physical_device().getProperties();
 
     std::string report_text = std::format(
-        "gpu: {}\nbuild: {}\npresent mode: {}\nmsaa: {}x\nframes in flight: {}\nwarmup frames: "
+        "gpu: {}\nbuild: {}\npresent mode: {}\nantialiasing: {}\nframes in flight: {}\nwarmup "
+        "frames: "
         "{}\n{}",
         static_cast<const char*>(props.deviceName),
         build_info::build_type,
         renderer_->get_present_mode_name(),
-        renderer_->get_msaa_samples(),
+        renderer_->get_antialiasing_name(),
         renderer_type::get_frames_in_flight(),
         bench_.warmup_frames,
         recorder_->report()
@@ -644,7 +645,7 @@ auto engine::write_bench_report_(
         .value("build", build_info::build_type)
         .value("present_mode", std::string_view{renderer_->get_present_mode_name()})
         .value("resolution", std::string_view{resolution})
-        .value("msaa_samples", static_cast<uint64>(renderer_->get_msaa_samples()))
+        .value("antialiasing", renderer_->get_antialiasing_name())
         .value("frames_in_flight", static_cast<uint64>(renderer_type::get_frames_in_flight()))
         .value("warmup_frames", static_cast<uint64>(bench_.warmup_frames))
         .value("measured_frames", static_cast<uint64>(recorder_->sample_count()))

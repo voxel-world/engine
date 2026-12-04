@@ -11,8 +11,6 @@ enum class render_mode : uint8 { lit, wireframe };
 
 inline constexpr std::array<std::string_view, 2> render_mode_names{"lit", "wireframe"};
 
-inline constexpr uint32 msaa_sample_count = 4;
-
 enum class present_pace : uint8 { unbound, display, matched, capped };
 
 inline constexpr std::array<std::string_view, 4> present_pace_names{
@@ -32,7 +30,6 @@ inline constexpr quality_tier default_quality = quality_tier::medium;
 
 struct quality_preset {
     uint32 view_distance_columns;
-    uint32 msaa_samples;
     int32 grass_radius_columns;
     bool bloom;
 };
@@ -40,19 +37,16 @@ struct quality_preset {
 inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_presets{{
     {
         .view_distance_columns = 6,
-        .msaa_samples          = 2,
         .grass_radius_columns  = 1,
         .bloom                 = false,
     },
     {
         .view_distance_columns = ecs::default_view_distance,
-        .msaa_samples          = msaa_sample_count,
         .grass_radius_columns  = 2,
         .bloom                 = true,
     },
     {
         .view_distance_columns = 16,
-        .msaa_samples          = 4,
         .grass_radius_columns  = 2,
         .bloom                 = true,
     },

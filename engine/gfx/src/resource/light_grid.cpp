@@ -458,8 +458,9 @@ auto light_grid::dispatch(
     cmd.pipelineBarrier(
         vk::PipelineStageFlagBits::eComputeShader,
         reading_back ?
-            vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eTransfer :
-            vk::PipelineStageFlagBits::eFragmentShader,
+            vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eComputeShader |
+                vk::PipelineStageFlagBits::eTransfer :
+            vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eComputeShader,
         {},
         vk::MemoryBarrier{
             .srcAccessMask = vk::AccessFlagBits::eShaderWrite,

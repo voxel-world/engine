@@ -25,12 +25,12 @@
 - **Байты `31:24`.** У `data0` — номер материала (см. «Палитра»). У `data1`
   биты `25:23` свободны и нулевые, `31:26` — код состояния (`quad::state_shift`,
   шесть бит, `gfx::shown_code`); `voxel.vert` берёт его как `data1 >> 26` и кладёт
-  в `fragConvexMask` со сдвига `STATE_SHIFT` = 12, `voxel.frag` читает оттуда в
-  виде `state` (`debug_view == 11`). Сторож стороны C++ — `a quad carries the
+  в `fragConvexMask` со сдвига `STATE_SHIFT` = 12, `voxel.frag` кладёт его в канал b
+  нормали G-buffer, `lighting.comp` показывает в виде `state` (`debug_view == 11`). Сторож стороны C++ — `a quad carries the
   shown code of its voxel's state and zero without one`; чтение в шейдере —
   только вид `state` глазами. Номер материала идёт туда же со сдвига
-  `MATERIAL_SHIFT` = 18 (восемь бит) из `voxel.vert` и `grass.vert`, читает его
-  вид `material` (`debug_view == 12`); сдвиг записан трижды и ничем не
+  `MATERIAL_SHIFT` = 18 (восемь бит) из `voxel.vert` и `grass.vert`; `voxel.frag` кладёт его
+  в канал a shading G-buffer, `lighting.comp` показывает в виде `material` (`debug_view == 12`); сдвиг записан трижды и ничем не
   сторожится. Весов качания по углам
   больше нет: листва движется вся одинаково, а мешер оставляет грани на её стыке
   с остальным (`docs/architecture/rendering.md`). Затенения, выпуклости и света в кваде нет: их считает фрагмент (см. «Занятость»
@@ -106,8 +106,8 @@
   (`vec4 color`) в `voxel.vert` и `grass.vert` по индексу
   `(data1 >> 14) & 0xFF`, то есть по вокселю; `MaterialBuffer` (привязка 1) из
   `MaterialEntry` (`vec4 look`) по индексу `data0 >> 24`. `look.x` уходит в
-  `fragGlow` (location 2, component 3), и `voxel.frag` умножает его на
-  `glow_params.x`.
+  `fragGlow` (location 2, component 3); `voxel.frag` кладёт его в канал b
+  shading G-buffer (восемь бит), `lighting.comp` умножает его на `glow_params.x`.
 - **Номер материала в кваде** пишет `quad::pack` сдвигом `quad::material_shift`
   (24); биты `31:26` второго слова (`quad::state_shift`) несут код состояния (см.
   «Квад: упаковка»). Номер в кваде мешер берёт из слоя материала модели,

@@ -18,8 +18,11 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
 
 #define OCCUPANCY_SET 5
 #include "occupancy.glsl"
+#include "gbuffer.glsl"
 
-layout(location = 0) out vec4 outColor;
+layout(location = 0) out vec4 outAlbedo;
+layout(location = 1) out vec4 outNormal;
+layout(location = 2) out vec4 outShading;
 
 const float CLEARANCE = 3.0;
 const float REACH     = 420.0;
@@ -38,6 +41,18 @@ void main() {
         }
     }
 
-    float lit = 0.75 + (0.25 * abs(fragNormal.y)) + (0.0 * (fragPos.x + fragColor.x + fragGlow + viewDepth + float(fragConvexMask)));
-    outColor  = vec4(4.0 * lit, 0.0, 4.0 * lit, 1.0);
+    GSurface surface;
+    surface.albedo    = vec3(1.0, 0.0, 1.0);
+    surface.flash     = 1.0;
+    surface.normal    = normalize(fragNormal);
+    surface.state     = 0u;
+    surface.occlusion = 0.0;
+    surface.exposure  = 0.0;
+    surface.glow      = 1.0;
+    surface.material  = 0u;
+
+    GTexels texels = encodeSurface(surface);
+    outAlbedo      = texels.albedo;
+    outNormal      = texels.normal;
+    outShading     = texels.shading;
 }

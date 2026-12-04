@@ -45,8 +45,7 @@ public:
         window& window,
         const voxel_catalog& catalog,
         vw::task_executor& jobs,
-        uint32 wanted_msaa_samples = msaa_sample_count,
-        present_settings present   = {}
+        present_settings present = {}
     );
     ~renderer();
 
@@ -87,8 +86,8 @@ public:
         return present_;
     }
     auto set_present_settings(const present_settings& present) -> void;
-    [[nodiscard]] auto get_msaa_samples() const -> uint32 {
-        return static_cast<uint32>(msaa_samples_);
+    [[nodiscard]] static auto get_antialiasing_name() -> std::string_view {
+        return "none";
     }
     [[nodiscard]] static constexpr auto get_frames_in_flight() -> uint32 {
         return static_cast<uint32>(frames_in_flight);
@@ -225,7 +224,6 @@ public:
 private:
     auto create_swapchain() -> void;
     auto create_image_views() -> void;
-    auto choose_msaa_samples() -> void;
     auto create_color_resources() -> void;
     auto create_depth_resources() -> void;
     auto create_descriptor_set_layouts() -> void;
@@ -266,6 +264,12 @@ private:
     auto render_post_() -> void;
     auto hand_to_present_() -> void;
     [[nodiscard]] auto world_targets_() const -> target_formats;
+    [[nodiscard]] auto scene_targets_() const -> target_formats;
+    [[nodiscard]] auto draws_forward_(const camera& camera) const -> bool;
+    auto render_forward_(world_type& world, const camera& camera, vec4f scene_clear) -> void;
+    auto render_deferred_(world_type& world, const camera& camera, vec4f sky) -> void;
+    auto render_overlay_() -> void;
+    auto bind_lighting_inputs_() -> void;
     [[nodiscard]] auto composite_targets_() const -> target_formats;
     auto cover_swapchain_() -> void;
     [[nodiscard]] auto tonemap_push_() const -> vec4f;
@@ -338,13 +342,6 @@ private:
     present_settings present_;
     std::vector<vk::ImageView> swapchain_image_views_;
 
-    uint32 wanted_msaa_samples_           = msaa_sample_count;
-    vk::SampleCountFlagBits msaa_samples_ = vk::SampleCountFlagBits::e1;
-
-    vk::Image color_image_               = nullptr;
-    vk::DeviceMemory color_image_memory_ = nullptr;
-    vk::ImageView color_image_view_      = nullptr;
-
     vk::Image scene_image_               = nullptr;
     vk::DeviceMemory scene_image_memory_ = nullptr;
     vk::ImageView scene_image_view_      = nullptr;
@@ -369,8 +366,10 @@ private:
 
     frame_graph graph_;
     image_handle scene_target_;
-    image_handle multisampled_target_;
     image_handle depth_target_;
+    image_handle albedo_target_;
+    image_handle normal_target_;
+    image_handle shading_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -387,6 +386,7 @@ private:
     std::unique_ptr<shader> vertex_shader_;
     std::unique_ptr<shader> fragment_shader_;
     std::unique_ptr<shader> mark_fragment_shader_;
+    std::unique_ptr<shader> overdraw_fragment_shader_;
 
     uint32 current_frame_       = 0;
     uint64 frame_counter_       = 0;
@@ -440,6 +440,8 @@ private:
     std::unique_ptr<model_occupancy_buffer> model_volumes_;
     std::unique_ptr<occupancy_clipmap> occupancy_;
     std::unique_ptr<occupancy_view> occupancy_view_;
+    std::unique_ptr<gbuffer> gbuffer_;
+    std::unique_ptr<lighting_pass> lighting_;
     std::unique_ptr<light_cache> light_cache_;
     light_cache_settings light_cache_settings_;
 

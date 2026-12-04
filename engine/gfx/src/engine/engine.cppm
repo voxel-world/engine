@@ -29,7 +29,6 @@ struct engine_config {
     std::string title = "Voxel World";
     bool decorated    = true;
     bench_config bench;
-    uint32 msaa_samples = msaa_sample_count;
 };
 
 struct frame_update_stats {

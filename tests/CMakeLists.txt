@@ -394,6 +394,7 @@ if(VW_BUILD_GFX)
         gfx/tonemap.test.cpp
         gfx/cull_rings.test.cpp
         gfx/frame_graph.test.cpp
+        gfx/gbuffer.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE
