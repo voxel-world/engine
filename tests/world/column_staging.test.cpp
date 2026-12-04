@@ -802,6 +802,29 @@ TEST_CASE(
     }
 }
 
+namespace {
+
+class slab_generator final : public terrain_generator {
+public:
+    static constexpr int32 levels = 4;
+
+    auto generate(
+        terrain_context& ctx
+    ) -> void override {
+        for (int32 level = 0; level < levels; ++level) {
+            auto draft = vw::content::model_draft::create(vec3i{chunk::size}).value();
+            for (int32 z = 0; z < chunk::size; ++z) {
+                for (int32 x = 0; x < chunk::size; ++x) {
+                    draft.set_voxel({x, 0, z}, voxel{color_ids::green[6]}).value();
+                }
+            }
+            ctx.chunks.push_back({.coord = {ctx.cx, level, ctx.cz}, .voxels = std::move(draft)});
+        }
+    }
+};
+
+}  // namespace
+
 TEST_CASE(
     "columns are placed from the viewer outwards", "[world][grid]"
 ) {
@@ -812,11 +835,7 @@ TEST_CASE(
 
     auto& gs = w.system<world_grid_system>();
     gs.set_grid(std::make_unique<world_grid>(w, 8));
-    gs.set_loader(
-        std::make_unique<chunk_loader>(
-            std::make_unique<perlin_terrain_generator>(shallow_params()), jobs
-        )
-    );
+    gs.set_loader(std::make_unique<chunk_loader>(std::make_unique<slab_generator>(), jobs));
 
     const entity viewer =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
@@ -827,6 +846,7 @@ TEST_CASE(
     int32 quiet       = 0;
     int32 most_levels = 1;
     for (int32 frame = 0; frame < 4000 && quiet < most_levels + 2; ++frame) {
+        w.resource<frame_budget>().start(0.0F);
         w.step();
 
         bool placed = false;
