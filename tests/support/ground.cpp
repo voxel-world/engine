@@ -1,0 +1,162 @@
+module vw.testing;
+
+import std;
+
+import vw.core;
+import vw.world.content;
+import vw.world;
+
+namespace vw::testing {
+
+namespace {
+
+constexpr int32 chunk_side = ecs::chunk::size;
+
+using column_chunks = std::map<int32, ecs::chunk_data>;
+
+auto floor_div(
+    int32 value, int32 divisor
+) -> int32 {
+    return value >= 0 ? value / divisor : (value - divisor + 1) / divisor;
+}
+
+auto flat_chunk(
+    const flat_ground& ground, int32 level
+) -> content::model_draft {
+    auto draft      = content::model_draft::create(vec3i{chunk_side}).value();
+    const int32 top = ground.surface_y - (level * chunk_side);
+    for (int32 y = 0; y <= top; ++y) {
+        const voxel value = y == top ? ground.top : ground.body;
+        for (int32 z = 0; z < chunk_side; ++z) {
+            for (int32 x = 0; x < chunk_side; ++x) {
+                draft.set_voxel({x, y, z}, value).value();
+            }
+        }
+    }
+    return draft;
+}
+
+auto publish(
+    ecs::world& w, std::vector<ecs::terrain_chunk_draft>& drafts
+) -> column_chunks {
+    auto& store = w.system<ecs::model_system>().store();
+    column_chunks published;
+    for (auto& draft : drafts) {
+        auto chunk        = std::move(draft).publish(store).value();
+        const int32 level = chunk.coord.y;
+        published.emplace(level, std::move(chunk));
+    }
+    return published;
+}
+
+auto fill_faces(
+    ecs::world& w, std::unordered_map<vec2i, column_chunks>& columns
+) -> void {
+    const auto& swaying = w.catalog().materials.swaying();
+    for (auto& [coord, chunks] : columns) {
+        for (auto& [level, chunk] : chunks) {
+            for (const spatial::cube::face face : spatial::cube::faces) {
+                const vec3i at    = chunk.coord + spatial::cube::normal_offset(face);
+                const auto beside = columns.find(vec2i{at.x, at.z});
+                if (beside == columns.end() || beside->second.empty()) {
+                    continue;
+                }
+                const auto neighbor = beside->second.find(at.y);
+                if (neighbor != beside->second.end()) {
+                    chunk.volume->set_boundary_slice(
+                        face, neighbor->second.volume->read_voxels(), swaying
+                    );
+                } else if (at.y > beside->second.rbegin()->first) {
+                    chunk.volume->set_boundary_air(face);
+                }
+            }
+        }
+    }
+}
+
+auto place_columns(
+    ecs::world& w, std::unordered_map<vec2i, column_chunks> columns, int32 view_distance
+) -> ecs::world_grid& {
+    fill_faces(w, columns);
+
+    auto& grid = *w.system<ecs::world_grid_system>().grid();
+    for (auto& [coord, chunks] : columns) {
+        std::vector<int32> levels;
+        for (auto& [level, chunk] : chunks) {
+            static_cast<void>(
+                grid.place_chunk(chunk.coord, std::move(chunk.volume), std::move(chunk.owner))
+            );
+            levels.push_back(level);
+        }
+        grid.register_column(coord, std::move(levels));
+    }
+
+    const auto viewer =
+        w.create().with<ecs::transform_component>().with<ecs::world_view_component>().get_entity();
+    w.edit<ecs::world_view_component>(viewer).view_distance = view_distance;
+    return grid;
+}
+
+}  // namespace
+
+auto level_plains() -> ecs::perlin_terrain_generator::params {
+    ecs::perlin_terrain_generator::params terrain{};
+    terrain.world_bottom_y = -192;
+    terrain.island         = false;
+    ecs::plains_biome level{};
+    level.height   = 0.0F;
+    terrain.biomes = {level};
+    return terrain;
+}
+
+auto lay_ground(
+    ecs::world& w, const flat_ground& ground
+) -> ecs::world_grid& {
+    w.system<ecs::world_grid_system>().set_grid(
+        std::make_unique<ecs::world_grid>(w, ground.units_per_voxel)
+    );
+
+    const int32 level                 = floor_div(ground.surface_y, chunk_side);
+    const auto shape                  = flat_chunk(ground, level);
+    const content::model_view pattern = shape.read();
+
+    std::unordered_map<vec2i, column_chunks> columns;
+    for (int32 cz = -ground.reach; cz <= ground.reach; ++cz) {
+        for (int32 cx = -ground.reach; cx <= ground.reach; ++cx) {
+            std::vector<ecs::terrain_chunk_draft> drafts;
+            drafts.push_back({
+                .coord  = {cx, level, cz},
+                .voxels = content::copy_draft(pattern).value(),
+                .cover  = {},
+            });
+            columns.emplace(vec2i{cx, cz}, publish(w, drafts));
+        }
+    }
+    return place_columns(w, std::move(columns), ground.view_distance);
+}
+
+auto lay_terrain(
+    ecs::world& w, std::unique_ptr<ecs::terrain_generator> generator, const terrain_ground& ground
+) -> ecs::world_grid& {
+    w.system<ecs::world_grid_system>().set_grid(
+        std::make_unique<ecs::world_grid>(w, ground.units_per_voxel)
+    );
+
+    std::unordered_map<vec2i, column_chunks> columns;
+    {
+        task_executor jobs;
+        ecs::chunk_loader loader{std::move(generator), jobs};
+        for (int32 cz = -ground.reach; cz <= ground.reach; ++cz) {
+            for (int32 cx = -ground.reach; cx <= ground.reach; ++cx) {
+                static_cast<void>(loader.request({cx, cz}));
+            }
+        }
+        loader.wait_idle();
+        while (auto column = loader.try_pop_completed()) {
+            columns.emplace(column->coord, publish(w, column->chunks));
+        }
+    }
+    return place_columns(w, std::move(columns), ground.view_distance);
+}
+
+}  // namespace vw::testing

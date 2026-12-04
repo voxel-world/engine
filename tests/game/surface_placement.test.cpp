@@ -6,6 +6,7 @@ import vw.core;
 import vw.world.content;
 import vw.world;
 import vw.game;
+import vw.testing;
 
 using namespace vw;
 
@@ -22,39 +23,11 @@ struct game_world {
     vw::content::asset_storage assets{parser, library};
 };
 
-auto shallow_params() -> ecs::perlin_terrain_generator::params {
-    ecs::perlin_terrain_generator::params p{};
-    p.world_bottom_y = -192;
-    return p;
-}
-
-auto start_streaming(
-    ecs::world& w, task_executor& jobs
-) -> void {
-    auto& gs = w.system<ecs::world_grid_system>();
-
-    gs.set_grid(std::make_unique<ecs::world_grid>(w, units_per_voxel));
-    gs.set_loader(
-        std::make_unique<ecs::chunk_loader>(
-            std::make_unique<ecs::perlin_terrain_generator>(shallow_params()), jobs
-        )
-    );
-
-    const auto viewer =
-        w.create().with<ecs::transform_component>().with<ecs::world_view_component>().get_entity();
-    w.edit<ecs::world_view_component>(viewer).view_distance = 2;
-}
-
 auto tick_until_placed(
     ecs::world& w, ecs::entity ent
 ) -> bool {
     const auto& placement = w.system<game::surface_placement_system>();
-
-    for (int32 frame = 0; frame < 4000 && placement.is_waiting(ent); ++frame) {
-        w.step();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return !placement.is_waiting(ent);
+    return testing::wait_until([&] { return !placement.is_waiting(ent); }, [&] { w.step(); });
 }
 
 }  // namespace
@@ -139,11 +112,12 @@ TEST_CASE(
 TEST_CASE(
     "an entity is put above the surface once its column is loaded", "[game][spawn]"
 ) {
-    task_executor jobs;
     game_world g;
     auto& w = g.world;
     game::install_systems(w, g.assets);
-    start_streaming(w, jobs);
+    w.system<ecs::world_grid_system>().set_grid(
+        std::make_unique<ecs::world_grid>(w, units_per_voxel)
+    );
 
     constexpr vec2f spot{40.0F, 24.0F};
     constexpr float32 clearance = 3.0F;
@@ -151,6 +125,10 @@ TEST_CASE(
     const auto ent = w.create().with<ecs::transform_component>().get_entity();
     w.system<game::surface_placement_system>().place(ent, spot, clearance);
 
+    w.step();
+    REQUIRE(w.system<game::surface_placement_system>().is_waiting(ent));
+
+    testing::lay_ground(w, {.units_per_voxel = units_per_voxel});
     REQUIRE(tick_until_placed(w, ent));
 
     const auto* grid   = w.system<ecs::world_grid_system>().grid();

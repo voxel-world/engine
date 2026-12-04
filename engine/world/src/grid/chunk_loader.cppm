@@ -22,6 +22,7 @@ public:
     auto operator=(chunk_loader&&) -> chunk_loader&      = delete;
 
     auto request(vec2i coord) -> bool;
+    auto wait_idle() -> void;
 
     [[nodiscard]] auto try_pop_completed() -> std::unique_ptr<terrain_column_draft>;
     [[nodiscard]] auto is_pending(vec2i coord) const -> bool;

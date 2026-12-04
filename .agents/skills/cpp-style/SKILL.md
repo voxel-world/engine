@@ -23,6 +23,7 @@ description: Соглашения C++23 modules в Voxel World. Применяй
 | Партиции, exports/imports, внешние callbacks | [Модули](references/modules.md) |
 | Компонент, система, ECS обход | [Рецепты ECS](references/ecs.md) |
 | Формат .vox/.voxm/.voxa/.voxf | [Версии ассетов](references/asset-formats.md) |
+| Тесты, тестовый мир, ожидание | [Тесты](references/tests.md) |
 
 Читай только нужные разделы; неизменившуюся прочитанную справку не загружай повторно.
 Техническую подробность, которую нельзя выразить именами/типами, документируй вне кода.
