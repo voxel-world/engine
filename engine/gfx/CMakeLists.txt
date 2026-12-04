@@ -63,6 +63,7 @@ target_sources(vw_gfx
             src/resource/light_buffer.cppm
             src/resource/light_grid.cppm
             src/resource/combined_buffer.cppm
+            src/resource/motion_ledger.cppm
             src/resource/combined_buffer_pool.cppm
             src/resource/image.cppm
             src/resource/occupancy_clipmap.cppm

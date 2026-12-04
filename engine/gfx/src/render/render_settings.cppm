@@ -167,9 +167,11 @@ enum class debug_view : uint32 {
     material_id,
 
     overdraw,
+
+    motion,
 };
 
-inline constexpr std::array<std::string_view, 14> debug_view_names{
+inline constexpr std::array<std::string_view, 15> debug_view_names{
     "off",
     "ambient occlusion",
     "normals",
@@ -184,9 +186,10 @@ inline constexpr std::array<std::string_view, 14> debug_view_names{
     "state",
     "material",
     "overdraw",
+    "motion",
 };
 
-static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::overdraw) + 1);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::motion) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 

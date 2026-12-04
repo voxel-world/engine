@@ -6,8 +6,8 @@
   `renderer::update_uniform_buffer` (`render/renderer.cpp`).
 - **GLSL:** `UniformBufferObject` с вложенными `CornerShadingData` и
   `ClusterData` в `shaders/include/frame_uniform.glsl` — полная копия; её
-  включают `voxel.frag`, `mark.frag` и `lighting.comp`. `voxel.vert` и
-  `debug.vert` объявляют только `view` и `proj`.
+  включают `voxel.vert`, `grass.vert`, `particle.vert`, `voxel.frag`,
+  `mark.frag` и `lighting.comp`. `debug.vert` объявляет только `view` и `proj`.
 - **Менять вместе:** порядок, тип и выравнивание каждого поля, включая поля
   вложенных `corner_shading` и `clusters`; смысл каждой компоненты
   `vec4`-параметров (`sky_params`, `lamp_params`, `glow_params`,
@@ -16,27 +16,29 @@
 - **Сторож:** `static_assert(offsetof(...))` на `directional_light` (144) и
   каждое поле от `corner_shading` (224) до `shading_skips` (544), включая
   `cave_ambient` (240) и `clusters` (384), затем `inverse_projection` (560) и
-  `inverse_view` (624), `sizeof == 688` под структурой и размеры
+  `inverse_view` (624), `previous_view_projection` (688), `sizeof == 752` под структурой и размеры
   вложенных `directional_light_data` (48), `corner_shading_data` и `cluster_data`. Шейдер они не видят: сдвинул поле в C++ — сборка встала, это и
   есть момент сдвинуть его в `frame_uniform.glsl`. Сдвиг только в шейдере не ловит ничто.
 - `inverse_projection` и `inverse_view` — обратные к `proj` и `view` этого кадра;
   `lighting.comp` восстанавливает по ним и глубине положение пикселя. Перенос
   `inverse_view` не используется: к повороту прибавляется `viewPos`.
+- `previous_view_projection` — `proj · view` прошлого кадра, без дрожания; на первом
+  кадре равен текущему. Пишет `renderer::render_world_pass` после записи кадра.
 - **Если разошлись:** неверные пиксели без единой ошибки; а если на чужое место
   попала граница цикла (`point_lights_count`, `clusters.cap`, `blob_dims`) —
   зависшее устройство.
 
 Правила:
 
-- Новое поле — только в конец, после `inverse_view`: префикс не сдвигается, и
+- Новое поле — только в конец, после `previous_view_projection`: префикс не сдвигается, и
   урезанные копии остаются верны. Добавь `static_assert` на его смещение и
   поправь `sizeof`.
 - `vec3`, `vec4`, матрица, вложенная структура — `alignas(16)`; скаляр —
   `alignas(4)`. Скаляр сразу за `vec3` ложится в последние четыре байта его
   слота (так стоят `color` и `intensity`). Логическое поле — `uint32`, не
   `bool` (`fog.enabled`).
-- Вершинным шейдерам нужны только `view`/`proj`. Понадобилось поле в вершинной
-  стадии — скопируй префикс из `frame_uniform.glsl` целиком до этого поля.
+- Шейдер, которому нужно поле кадрового uniform, включает `frame_uniform.glsl`;
+  своих урезанных копий блока не заводи (исключение — `debug.vert` с `view`/`proj`).
 - Новый режим отладки: значение в конец `enum class debug_view` и имя в
   `debug_view_names` (`render/render_settings.cppm`), ветка
   `ubo.debug_view == N` в `lighting.comp` с тем же числом. Исключения —
@@ -68,6 +70,7 @@
 | 0 albedo | `R8G8B8A8Srgb` | rgb — цвет вокселя, a — доля вспышки |
 | 1 normal | `A2B10G10R10Unorm` | rg — октаэдрическая нормаль 10+10 (ноль в коде 512, шаг 1/511), b — код состояния (`state`, 6 бит), a — свободен |
 | 2 shading | `R8G8B8A8Unorm` | r — затенение углов, g — выпуклость (обе уже в степени `ao_curve`/`convex_curve`), b — свечение (`glow`), a — строка материала |
+| 3 motion | `R16G16Sfloat` | смещение пикселя за кадр в долях экрана: текущая позиция минус прошлая (`motionOf` в `shaders/include/motion.glsl`), без дрожания |
 | глубина | формат `find_depth_format` | обратный Z, очистка нулём; ноль — небо |
 
 - **Менять вместе:** порядок целей в `gbuffer::targets`, `layout(location = N)`
@@ -83,7 +86,7 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `lighting_pass::set_`: 0–2 цели G-buffer, 3 глубина, 4 сцена (`eGeneral`, запись) | `gAlbedo`, `gNormal`, `gShading`, `gDepth`, `scene` |
+| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 сцена (`eGeneral`, запись) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene` |
 | 2, 4, 5 | пустые раскладки | не объявлены |
 | 3 | набор источников и пятен | `world_lighting.glsl` |
 | 6 | `light_cache::get_sampled_set` | `lightCascades[3]`, `lightTints[3]` |
@@ -97,26 +100,26 @@
 | Конвейер | Набор | C++ | GLSL |
 |---|---|---|---|
 | мировой | 0 | `uniform_buffer_object` | `UniformBufferObject` |
-| | 1 | `combined_buffer::update_descriptor_set_`: 0 модели, 1 нормали (столбец 3 — вспышка и адрес углов), 2 квады | `ModelMatrices`, `NormalMatrices`, `Quads` |
+| | 1 | `combined_buffer::update_descriptor_set_`: 0 модели, 1 нормали (столбец 3 — вспышка и адрес углов), 2 квады, 3 матрицы прошлого кадра | `ModelMatrices`, `NormalMatrices`, `Quads`, `PreviousModels` |
 | | 2 | `vacant_descriptor_sets_` — пустой набор, держит номера следующих | не объявлен |
 | | 3 | набор источников и пятен | см. выше |
 | | 4 | `palette_buffer` | `PaletteBuffer` |
 | | 5 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `ModelOccupancy` |
 | | 6 | `light_cache::get_sampled_set` | `lightCascades[3]`, `lightTints[3]` |
-| | push | `world_push_constant_data` (32 байта, вершинный шаг): ветер, затем сетка | `WorldPush` |
+| | push | `world_push_constant_data` (48 байт, вершинный шаг): ветер, сетка, ветер прошлого кадра | `WorldPush` |
 | мировой | location 2 | `quad::get_attribute_descriptions`: `eR32Uint`, по инстансу | `in uint inInstanceIndex` |
 | вид занятости | 0 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]` |
 | | push | `occupancy_view_push` (112 байт, фрагментный шаг) | `OccupancyViewPush` |
 | травы | 0, 2, 3, 4, 5, 6 | те же наборы, что у мирового, но привязаны с раскладкой травы | `grass.vert` + общий `voxel.frag` |
 | | 1 | `grass_renderer::ensure_frame_buffers_`: 0 инстансы, 1 квады | `Instances`, `Quads` |
-| | push | `grass_push_constants` (48 байт, вершинный шаг) | `GrassPush` |
+| | push | `grass_push_constants` (64 байта, вершинный шаг) | `GrassPush` |
 
 Номера наборов в `bindDescriptorSets` у `render_world`, травы и частиц обязаны совпадать с `set = N` в шейдерах. Здесь расхождение ловят слои
 валидации.
 
 Трава: `grass_instance` (`place`, `light` — по `vec4`, 32 байта, `static_assert` в
 `grass_renderer.cppm`) повторяет `GrassInstance` в `grass.vert`, а
-`grass_push_constants` (`wind`, `eye`, `shape`) — `GrassPush`. Выходы `grass.vert`
+`grass_push_constants` (`wind`, `eye`, `shape`, `previous_wind`) — `GrassPush`. Выходы `grass.vert`
 обязаны совпадать с входами `voxel.frag` по location, как у `voxel.vert`: меняешь
 вход фрагментного шейдера — правь оба вершинных. `shape.y` — половина
 `grass_tuft_footprint`, `shape.z` — `grass_tuft_max_height`: шейдер центрирует модель и
@@ -128,3 +131,24 @@
 одна в `grass.vert` и в `leafSway` (`voxel.vert`): правишь одну —
 правь обе, иначе трава и кроны качаются врозь. `static_assert` на размер
 push-структуры стоит в `render_uniforms.cppm`; шейдер его не видит.
+
+## Векторы движения
+
+- Вершинные шейдеры мира, травы и частиц отдают `fragClipNow` (location 4) и
+  `fragClipBefore` (location 5) — клип-позиции этого и прошлого кадра; `voxel.frag` и
+  `mark.frag` пишут из них цель motion. Прошлая позиция строится тем же путём, что
+  текущая, но из прошлых входов: `previous_view_projection`, `PreviousModels`,
+  `previous_wind` (кроны через `leafSway`, трава через `bendOf`), у частиц —
+  `particle_instance::previous` ↔ `Particle.previous`.
+- **Прошлые матрицы моделей** пишет `combined_buffer`: при первом за кадр
+  `write_transform` в слот уходит матрица, показанная в прошлом кадре
+  (`instance_allocation::before`); через кадр без движения `settle_motion` выравнивает
+  её с текущей. Кто двигался, помнит `motion_ledger` (тесты `[motion]`).
+  Перестановка слота в `free` переносит и прошлую матрицу.
+- **Ветер прошлого кадра** — `renderer::previous_wind_` и
+  `grass_renderer::push_.previous_wind`; на первом кадре равен текущему.
+- **Частицы:** `particle_renderer::shown_before_` помнит позицию и возраст в слоте;
+  слот с новым, более молодым, обитателем получает прошлую позицию, равную текущей.
+- **Если разошлись:** шлейфы и дрожание у движущихся предметов после TAA; вид
+  `motion` (`debug_view == 14`) показывает поле: красный и зелёный — движение по
+  +x и +y, синий — по отрицательным.

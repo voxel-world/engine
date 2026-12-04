@@ -395,6 +395,7 @@ if(VW_BUILD_GFX)
         gfx/cull_rings.test.cpp
         gfx/frame_graph.test.cpp
         gfx/gbuffer.test.cpp
+        gfx/motion_ledger.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

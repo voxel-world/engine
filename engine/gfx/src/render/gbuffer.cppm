@@ -13,8 +13,9 @@ struct gbuffer_formats {
     static constexpr vk::Format albedo  = vk::Format::eR8G8B8A8Srgb;
     static constexpr vk::Format normal  = vk::Format::eA2B10G10R10UnormPack32;
     static constexpr vk::Format shading = vk::Format::eR8G8B8A8Unorm;
+    static constexpr vk::Format motion  = vk::Format::eR16G16Sfloat;
 
-    static constexpr uint32 color_count = 3;
+    static constexpr uint32 color_count = 4;
 };
 
 struct render_target {
@@ -62,6 +63,9 @@ public:
     [[nodiscard]] auto shading() const -> const render_target& {
         return shading_;
     }
+    [[nodiscard]] auto motion() const -> const render_target& {
+        return motion_;
+    }
 
     [[nodiscard]] static auto targets(vk::Format depth) -> target_formats;
 
@@ -73,6 +77,7 @@ private:
     render_target albedo_;
     render_target normal_;
     render_target shading_;
+    render_target motion_;
 };
 
 }  // namespace vw::gfx

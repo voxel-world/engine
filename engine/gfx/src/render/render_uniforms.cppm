@@ -96,6 +96,8 @@ struct uniform_buffer_object {
     alignas(16) float32 inverse_projection[16]{};
 
     alignas(16) float32 inverse_view[16]{};
+
+    alignas(16) float32 previous_view_projection[16]{};
 };
 
 static_assert(offsetof(uniform_buffer_object, directional_light) == 144);
@@ -119,15 +121,18 @@ static_assert(offsetof(uniform_buffer_object, light_wrap) == 480);
 static_assert(offsetof(uniform_buffer_object, shading_skips) == 544);
 static_assert(offsetof(uniform_buffer_object, inverse_projection) == 560);
 static_assert(offsetof(uniform_buffer_object, inverse_view) == 624);
-static_assert(sizeof(uniform_buffer_object) == 688);
+static_assert(offsetof(uniform_buffer_object, previous_view_projection) == 688);
+static_assert(sizeof(uniform_buffer_object) == 752);
 
 struct world_push_constant_data {
     alignas(16) vec4f wind;
     alignas(16) vec4f grid;
+    alignas(16) vec4f previous_wind;
 };
 
 static_assert(offsetof(world_push_constant_data, grid) == 16);
-static_assert(sizeof(world_push_constant_data) == 32);
+static_assert(offsetof(world_push_constant_data, previous_wind) == 32);
+static_assert(sizeof(world_push_constant_data) == 48);
 
 struct push_constant_data {
     alignas(16) float32 matrix[16]{};

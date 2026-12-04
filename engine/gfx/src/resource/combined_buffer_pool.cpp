@@ -133,7 +133,12 @@ auto combined_buffer_pool::update(
     stats_.timing.meshes_ms =
         measure_ms([&] { update_meshes_(world, camera.get_position(), pool); });
 
-    stats_.timing.transforms_ms = measure_ms([&] { update_transforms_(world); });
+    stats_.timing.transforms_ms = measure_ms([&] {
+        update_transforms_(world);
+        for (const auto& buffer : buffers_) {
+            buffer->settle_motion();
+        }
+    });
 
     stats_.chunk_cull.walk_ms = measure_ms([&] {
         update_chunk_visibility_(world, camera.get_position(), !camera.is_orthographic());
@@ -765,7 +770,7 @@ auto combined_buffer_pool::update_transforms_(
             continue;
         }
 
-        if (staging_.available() < sizeof(mat4f) * 2) {
+        if (staging_.available() < sizeof(mat4f) * 3) {
             merge_buffer_.insert(
                 merge_buffer_.end(),
                 entities_to_process_.begin() + static_cast<std::ptrdiff_t>(i),

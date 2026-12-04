@@ -115,6 +115,7 @@ auto lighting_pass::bind_inputs(
         {sampler_, inputs.albedo, vk::ImageLayout::eShaderReadOnlyOptimal},
         {sampler_, inputs.normal, vk::ImageLayout::eShaderReadOnlyOptimal},
         {sampler_, inputs.shading, vk::ImageLayout::eShaderReadOnlyOptimal},
+        {sampler_, inputs.motion, vk::ImageLayout::eShaderReadOnlyOptimal},
         {sampler_, inputs.depth, vk::ImageLayout::eShaderReadOnlyOptimal},
     }};
     const vk::DescriptorImageInfo scene{nullptr, inputs.scene, vk::ImageLayout::eGeneral};

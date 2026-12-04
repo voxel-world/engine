@@ -32,11 +32,13 @@ struct grass_push_constants {
     alignas(16) vec4f wind;
     alignas(16) vec4f eye;
     alignas(16) vec4f shape;
+    alignas(16) vec4f previous_wind;
 };
 
 static_assert(offsetof(grass_push_constants, eye) == 16);
 static_assert(offsetof(grass_push_constants, shape) == 32);
-static_assert(sizeof(grass_push_constants) == 48);
+static_assert(offsetof(grass_push_constants, previous_wind) == 48);
+static_assert(sizeof(grass_push_constants) == 64);
 
 struct grass_stats {
     uint32 instances = 0;
@@ -142,6 +144,7 @@ private:
     std::vector<vk::DrawIndexedIndirectCommand> commands_;
     std::vector<uint32> mesh_counts_;
     grass_push_constants push_{};
+    bool winded_ = false;
 
     grass_stats stats_;
 };

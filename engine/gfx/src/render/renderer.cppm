@@ -370,6 +370,7 @@ private:
     image_handle albedo_target_;
     image_handle normal_target_;
     image_handle shading_target_;
+    image_handle motion_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -441,6 +442,9 @@ private:
     std::unique_ptr<occupancy_clipmap> occupancy_;
     std::unique_ptr<occupancy_view> occupancy_view_;
     std::unique_ptr<gbuffer> gbuffer_;
+    mat4f previous_view_projection_;
+    vec4f previous_wind_{};
+    bool motion_primed_ = false;
     std::unique_ptr<lighting_pass> lighting_;
     std::unique_ptr<light_cache> light_cache_;
     light_cache_settings light_cache_settings_;

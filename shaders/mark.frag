@@ -1,28 +1,25 @@
 #version 450
 
-layout(location = 0) in vec3 fragPos;
 layout(location = 1) in vec3 fragNormal;
 layout(location = 2) in vec3 fragColor;
 layout(location = 2, component = 3) in float fragGlow;
-layout(location = 3) in float viewDepth;
+layout(location = 4) in vec4 fragClipNow;
+layout(location = 5) in vec4 fragClipBefore;
 layout(location = 7) flat in uint fragConvexMask;
 layout(location = 8) flat in vec4 fragInstanceLight;
 layout(location = 9) centroid in vec3 fragGridPos;
 
-layout(set = 0, binding = 0) uniform UniformBufferObject {
-    mat4 view;
-    mat4 proj;
-    layout(offset = 432) vec4 occupancy_eye;
-    layout(offset = 448) ivec4 occupancy_base;
-} ubo;
+#include "frame_uniform.glsl"
 
 #define OCCUPANCY_SET 5
 #include "occupancy.glsl"
 #include "gbuffer.glsl"
+#include "motion.glsl"
 
 layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
 layout(location = 2) out vec4 outShading;
+layout(location = 3) out vec2 outMotion;
 
 const float CLEARANCE = 3.0;
 const float REACH     = 420.0;
@@ -55,4 +52,5 @@ void main() {
     outAlbedo      = texels.albedo;
     outNormal      = texels.normal;
     outShading     = texels.shading;
+    outMotion      = motionOf(fragClipNow, fragClipBefore);
 }

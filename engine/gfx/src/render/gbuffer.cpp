@@ -148,7 +148,11 @@ auto gbuffer::targets(
     vk::Format depth
 ) -> target_formats {
     return target_formats{
-        .colors      = {gbuffer_formats::albedo, gbuffer_formats::normal, gbuffer_formats::shading},
+        .colors =
+            {gbuffer_formats::albedo,
+             gbuffer_formats::normal,
+             gbuffer_formats::shading,
+             gbuffer_formats::motion},
         .color_count = gbuffer_formats::color_count,
         .depth       = depth,
     };
@@ -164,12 +168,14 @@ auto gbuffer::create_(
     albedo_  = make_render_target(*context_, extent, gbuffer_formats::albedo, usage, aspect);
     normal_  = make_render_target(*context_, extent, gbuffer_formats::normal, usage, aspect);
     shading_ = make_render_target(*context_, extent, gbuffer_formats::shading, usage, aspect);
+    motion_  = make_render_target(*context_, extent, gbuffer_formats::motion, usage, aspect);
 }
 
 auto gbuffer::destroy_() -> void {
     destroy_render_target(*context_, albedo_);
     destroy_render_target(*context_, normal_);
     destroy_render_target(*context_, shading_);
+    destroy_render_target(*context_, motion_);
 }
 
 }  // namespace vw::gfx

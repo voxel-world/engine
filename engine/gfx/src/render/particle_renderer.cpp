@@ -189,19 +189,27 @@ auto particle_renderer::prepare(
     ensure_capacity_(buffers, std::max(slots, 1U));
     auto* shown    = static_cast<particle_instance*>(buffers.instances->map());
     uint32 written = 0;
+    shown_before_.resize(slots, vec4f{0.0F, 0.0F, 0.0F, -1.0F});
     for (uint32 slot = 0; slot < slots; ++slot) {
         if (!pool.is_alive(slot)) {
+            shown_before_[slot].w = -1.0F;
             continue;
         }
-        const vec3f& at  = pool.position(slot);
-        shown[written++] = {
-            .place = {at.x, at.y, at.z, pool.shown_size(slot)},
-            .look  = {static_cast<float32>(pool.look(slot).value), pool.glow(slot), 0.0F, 0.0F},
+        const vec3f& at     = pool.position(slot);
+        const float32 age   = pool.age(slot);
+        vec4f& before       = shown_before_[slot];
+        const bool carried  = before.w >= 0.0F && before.w <= age;
+        const vec4f earlier = carried ? before : vec4f{at.x, at.y, at.z, age};
+        shown[written++]    = {
+               .place    = {at.x, at.y, at.z, pool.shown_size(slot)},
+               .look     = {static_cast<float32>(pool.look(slot).value), pool.glow(slot), 0.0F, 0.0F},
+               .previous = {earlier.x, earlier.y, earlier.z, 0.0F},
         };
+        before = vec4f{at.x, at.y, at.z, age};
     }
     if (written == 0 && warming_frames_left_ > 0) {
         --warming_frames_left_;
-        shown[written++] = {.place = {0.0F, 0.0F, 0.0F, 0.0F}, .look = {0.0F, 0.0F, 0.0F, 0.0F}};
+        shown[written++] = {};
     }
     stats_.instances = written;
 }

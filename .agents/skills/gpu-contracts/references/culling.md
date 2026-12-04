@@ -65,8 +65,8 @@
   `combined_buffer`.
 - **GLSL:** `OccluderParams` в `occluders.comp`; `LevelPush` в
   `occluder_levels.comp`; хвост `CullFrustumData`, `OccluderDepths` (набор 0,
-  привязка 1) и `behind_occluders` в `cull.comp`; смещения 432 и 448 в блоке
-  `UniformBufferObject` у `mark.frag`.
+  привязка 1) и `behind_occluders` в `cull.comp`; `mark.frag` берёт кадровый uniform из
+  `frame_uniform.glsl`.
 - **Менять вместе:**
   - раскладку буфера глубин: сначала `stretches` плоскостей по
     `(rays_wide + 1) × (rays_high + 1)` лучей, за ними уровни пирамиды подряд.
@@ -80,8 +80,6 @@
     (`eye.w` — единиц в вокселе), `cull.comp` сравнивает с ней глубину коробки в
     тех же единицах;
   - режим в `view_eye.w` — значение `occlusion_mode` (0, 1, 2);
-  - `mark.frag` читает `occupancy_eye` и `occupancy_base` кадрового uniform по
-    явным смещениям: сдвинул их в `render_uniforms.cppm` — поправь `offset`.
 - **Сторож:** `static_assert` на смещения обеих структур; `pyramid_over` — тесты
   `[occlusion]`. Сами шейдеры сверяет только режим `--occlusion=check`: пурпурные
   пиксели и ненулевой `hidden_samples_shown_peak` в отчёте.

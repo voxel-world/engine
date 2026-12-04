@@ -114,6 +114,12 @@ public:
         return recipes_[kind_[slot]].glow;
     }
 
+    [[nodiscard]] auto age(
+        uint32 slot
+    ) const -> float32 {
+        return age_[slot];
+    }
+
     [[nodiscard]] auto shown_size(
         uint32 slot
     ) const -> float32 {

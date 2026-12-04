@@ -38,6 +38,7 @@ struct lighting_inputs {
     vk::ImageView albedo;
     vk::ImageView normal;
     vk::ImageView shading;
+    vk::ImageView motion;
     vk::ImageView depth;
     vk::ImageView scene;
 };
@@ -45,7 +46,7 @@ struct lighting_inputs {
 class lighting_pass final {
 public:
     static constexpr uint32 group_size     = 8;
-    static constexpr uint32 sampled_inputs = 4;
+    static constexpr uint32 sampled_inputs = 5;
     static constexpr uint32 storage_inputs = 1;
 
     lighting_pass(

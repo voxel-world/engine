@@ -507,9 +507,12 @@ auto grass_renderer::prepare(
     const vec2f dir   = wind.direction;
     const float32 len = std::max(std::sqrt((dir.x * dir.x) + (dir.y * dir.y)), 0.0001F);
 
-    push_.wind  = vec4f{dir.x / len, dir.y / len, wind.grass_bend, wind_time};
-    push_.eye   = vec4f{eye.x, eye.y, eye.z, fade_from};
-    push_.shape = vec4f{
+    const vec4f blowing = vec4f{dir.x / len, dir.y / len, wind.grass_bend, wind_time};
+    push_.previous_wind = winded_ ? push_.wind : blowing;
+    push_.wind          = blowing;
+    winded_             = true;
+    push_.eye           = vec4f{eye.x, eye.y, eye.z, fade_from};
+    push_.shape         = vec4f{
         fade_end,
         static_cast<float32>(ecs::grass_tuft_footprint) * 0.5F,
         static_cast<float32>(ecs::grass_tuft_max_height),

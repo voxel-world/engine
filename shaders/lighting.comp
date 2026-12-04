@@ -10,8 +10,9 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 1, binding = 0) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
 layout(set = 1, binding = 2) uniform sampler2D gShading;
-layout(set = 1, binding = 3) uniform sampler2D gDepth;
-layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D scene;
+layout(set = 1, binding = 3) uniform sampler2D gMotion;
+layout(set = 1, binding = 4) uniform sampler2D gDepth;
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D scene;
 
 layout(push_constant) uniform LightingPush {
     vec4 sky;
@@ -29,6 +30,9 @@ const uint VIEW_BLOB_COMPLEXITY   = 8u;
 const uint VIEW_SUN_LIGHT         = 10u;
 const uint VIEW_STATE             = 11u;
 const uint VIEW_MATERIAL          = 12u;
+const uint VIEW_MOTION            = 14u;
+
+const float MOTION_SHOWN_SCALE = 64.0;
 
 vec4 shown(vec3 display) {
     return vec4(sceneFromDisplay(display, ubo.tonemap_params.xy), 0.0);
@@ -57,6 +61,11 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     float viewDepth = -eyeTo.z;
 
     uint skips = ubo.shading_skips.x;
+
+    if (ubo.debug_view == VIEW_MOTION) {
+        vec2 motion = texelFetch(gMotion, pixel, 0).xy * MOTION_SHOWN_SCALE;
+        return shown(clamp(vec3(max(motion, 0.0), max(-motion.x, 0.0) + max(-motion.y, 0.0)), 0.0, 1.0));
+    }
 
     if (ubo.debug_view == VIEW_CONVEXITY) {
         return shown(vec3(surface.exposure));

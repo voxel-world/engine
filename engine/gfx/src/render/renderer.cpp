@@ -200,6 +200,7 @@ auto renderer::bind_lighting_inputs_() -> void {
             .albedo  = gbuffer_->albedo().view,
             .normal  = gbuffer_->normal().view,
             .shading = gbuffer_->shading().view,
+            .motion  = gbuffer_->motion().view,
             .depth   = depth_image_view_,
             .scene   = scene_image_view_,
         }
@@ -1154,24 +1155,16 @@ auto renderer::create_descriptor_set_layouts() -> void {
         "failed to create uniform descriptor set layout"
     );
 
-    std::array<vk::DescriptorSetLayoutBinding, 3> storage_layout_bindings{};
-    storage_layout_bindings[0].binding            = 0;
-    storage_layout_bindings[0].descriptorType     = vk::DescriptorType::eStorageBuffer;
-    storage_layout_bindings[0].descriptorCount    = 1;
-    storage_layout_bindings[0].stageFlags         = vk::ShaderStageFlagBits::eVertex;
-    storage_layout_bindings[0].pImmutableSamplers = nullptr;
-
-    storage_layout_bindings[1].binding            = 1;
-    storage_layout_bindings[1].descriptorType     = vk::DescriptorType::eStorageBuffer;
-    storage_layout_bindings[1].descriptorCount    = 1;
-    storage_layout_bindings[1].stageFlags         = vk::ShaderStageFlagBits::eVertex;
-    storage_layout_bindings[1].pImmutableSamplers = nullptr;
-
-    storage_layout_bindings[2].binding            = 2;
-    storage_layout_bindings[2].descriptorType     = vk::DescriptorType::eStorageBuffer;
-    storage_layout_bindings[2].descriptorCount    = 1;
-    storage_layout_bindings[2].stageFlags         = vk::ShaderStageFlagBits::eVertex;
-    storage_layout_bindings[2].pImmutableSamplers = nullptr;
+    std::array<vk::DescriptorSetLayoutBinding, combined_buffer::set_bindings>
+        storage_layout_bindings{};
+    for (uint32 binding = 0; binding < combined_buffer::set_bindings; ++binding) {
+        storage_layout_bindings[binding] = {
+            .binding         = binding,
+            .descriptorType  = vk::DescriptorType::eStorageBuffer,
+            .descriptorCount = 1,
+            .stageFlags      = vk::ShaderStageFlagBits::eVertex,
+        };
+    }
 
     vk::DescriptorSetLayoutCreateInfo storage_layout_info{};
     storage_layout_info.bindingCount = static_cast<uint32>(storage_layout_bindings.size());
@@ -1882,6 +1875,13 @@ auto renderer::recreate_swapchain() -> void {
 auto renderer::render_world_pass(
     world_type& world, const camera& camera
 ) -> void {
+    const mat4f view_projection = camera.get_projection_matrix() * camera.get_view_matrix();
+    if (!motion_primed_) {
+        previous_view_projection_ = view_projection;
+        previous_wind_            = wind_push_();
+        motion_primed_            = true;
+    }
+
     stats_.timing.world_pass_uniform_ms = measure_ms([&] { update_uniform_buffer(world, camera); });
 
     const vec3f sky = scene_from_display(
@@ -1898,6 +1898,9 @@ auto renderer::render_world_pass(
     }
 
     stats_.timing.world_pass_debug_ms = measure_ms([&] { render_overlay_(); });
+
+    previous_view_projection_ = view_projection;
+    previous_wind_            = wind_push_();
 }
 
 auto renderer::draws_forward_(
@@ -1965,6 +1968,7 @@ auto renderer::render_deferred_(
         gbuffer_->albedo().view,
         gbuffer_->normal().view,
         gbuffer_->shading().view,
+        gbuffer_->motion().view,
     };
     std::array<vk::RenderingAttachmentInfo, gbuffer_formats::color_count> colors{};
     for (uint32 i = 0; i < gbuffer_formats::color_count; ++i) {
@@ -1994,6 +1998,7 @@ auto renderer::render_deferred_(
         image_use{.image = albedo_target_, .how = accesses::color_target, .discards = true},
         image_use{.image = normal_target_, .how = accesses::color_target, .discards = true},
         image_use{.image = shading_target_, .how = accesses::color_target, .discards = true},
+        image_use{.image = motion_target_, .how = accesses::color_target, .discards = true},
     };
     const std::array buffers{
         buffer_use{.buffer = mesh_data_, .how = accesses::geometry_read},
@@ -2021,6 +2026,7 @@ auto renderer::render_deferred_(
         image_use{.image = albedo_target_, .how = accesses::compute_sampled},
         image_use{.image = normal_target_, .how = accesses::compute_sampled},
         image_use{.image = shading_target_, .how = accesses::compute_sampled},
+        image_use{.image = motion_target_, .how = accesses::compute_sampled},
         image_use{.image = scene_target_, .how = accesses::compute_storage_write, .discards = true},
     };
     graph_.run(cmd, frame_pass{.name = "lighting", .images = lit}, [&] {
@@ -2199,6 +2205,7 @@ auto renderer::track_frame_resources_() -> void {
     albedo_target_  = graph_.add_image(gbuffer_->albedo().image, vk::ImageAspectFlagBits::eColor);
     normal_target_  = graph_.add_image(gbuffer_->normal().image, vk::ImageAspectFlagBits::eColor);
     shading_target_ = graph_.add_image(gbuffer_->shading().image, vk::ImageAspectFlagBits::eColor);
+    motion_target_  = graph_.add_image(gbuffer_->motion().image, vk::ImageAspectFlagBits::eColor);
 
     shown_targets_.clear();
     for (const vk::Image shown : swapchain_images_) {
@@ -2229,7 +2236,9 @@ auto renderer::render_world(
         vk::PipelineBindPoint::eGraphics, current_pipeline
     );
 
-    const world_push_constant_data world_push{.wind = wind_push_(), .grid = grid_push_()};
+    const world_push_constant_data world_push{
+        .wind = wind_push_(), .grid = grid_push_(), .previous_wind = previous_wind_
+    };
     command_buffers_[current_frame_].pushConstants<world_push_constant_data>(
         pipeline_layout_, vk::ShaderStageFlagBits::eVertex, 0, world_push
     );
@@ -2413,6 +2422,7 @@ auto renderer::update_uniform_buffer(
 
     const mat4f inverse_view = math::inverse_matrix(view_matrix).value_or(math::identity_matrix());
     memcpy(ubo.inverse_view, inverse_view.cptr(), sizeof(mat4f));
+    memcpy(ubo.previous_view_projection, previous_view_projection_.cptr(), sizeof(mat4f));
 
     ubo.view_pos = camera.get_position();
 
