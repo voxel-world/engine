@@ -47,6 +47,18 @@ VW_LLVM_VERSION берётся из версий, которые apt.llvm.org в
 Для воспроизведения бери текущую команду job и сохраняй отдельный build directory.
 Coverage перечисляет test targets: новая цель должна попасть и в список llvm-cov.
 
+`ctest` во всех jobs идёт с `--parallel` (по числу ядер runner), поэтому тесты не
+делят файлы, порты и каталоги. Файлы тест пишет только в собственный
+`vw::testing::scratch_directory` (`vw_testing_scratch`); сокет слушает порт 0.
+
+Зависимости vcpkg кешируются провайдером `files` в `VW_VCPKG_CACHE` через
+`actions/cache`; ключ — вариант набора пакетов, образ runner и хеш манифеста.
+Провайдер `x-gha` из vcpkg удалён и не работает. Кеш компиляции собственного кода
+(sccache/ccache, кеш build directory) не используется: ключ не учитывает импортируемые
+BMI, а mtime после checkout не гарантирует пересборку — риск несвежих модулей.
+Windows Release собирается почти вдвое дольше Debug из-за оптимизатора на 4 ядрах
+runner; аномальных единиц трансляции нет (`/d2cgsummary`), `/Zc:inline` не ускоряет.
+
 Linux toolchain требует согласованной libc++ у движка и зависимостей.
 Overlay triplet — cmake/triplets/x64-linux-libcxx.cmake. CC/CXX из workflow задают
 версионированный compiler; не подменяй штатный vcpkg Linux toolchain chainload-файлом,

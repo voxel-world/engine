@@ -8,7 +8,8 @@ concurrency:
 
 env:
   VW_CMAKE_VERSION: 4.4.0
-  VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
+  VW_VCPKG_CACHE: ${{ github.workspace }}/vcpkg-binary-cache
+  VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg-binary-cache,readwrite'
   VW_LLVM_VERSION: 23
 
 jobs:
@@ -22,13 +23,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Export cache tokens for vcpkg
-        uses: actions/github-script@v7
+      - name: Prepare vcpkg binary cache
+        id: vcpkg-cache
+        shell: bash
+        run: |
+          cmake -E make_directory "${{ env.VW_VCPKG_CACHE }}"
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
         with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+          path: ${{ env.VW_VCPKG_CACHE }}
+          key: vcpkg-windows-gfx-${{ steps.vcpkg-cache.outputs.image }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'cmake/triplets/**') }}
+          restore-keys: vcpkg-windows-gfx-
 
       - name: Install Vulkan SDK
         uses: humbletim/install-vulkan-sdk@v1.2
@@ -59,20 +66,26 @@ jobs:
         run: cmake --build build
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --parallel
 
   headless:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
 
-      - name: Export cache tokens for vcpkg
-        uses: actions/github-script@v7
+      - name: Prepare vcpkg binary cache
+        id: vcpkg-cache
+        shell: bash
+        run: |
+          cmake -E make_directory "${{ env.VW_VCPKG_CACHE }}"
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
         with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+          path: ${{ env.VW_VCPKG_CACHE }}
+          key: vcpkg-windows-headless-${{ steps.vcpkg-cache.outputs.image }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'cmake/triplets/**') }}
+          restore-keys: vcpkg-windows-headless-
 
       - name: Setup CMake and Ninja
         uses: lukka/get-cmake@latest
@@ -99,20 +112,26 @@ jobs:
         run: cmake --build build-headless
 
       - name: Test
-        run: ctest --test-dir build-headless --output-on-failure
+        run: ctest --test-dir build-headless --output-on-failure --parallel
 
   linux:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
 
-      - name: Export cache tokens for vcpkg
-        uses: actions/github-script@v7
+      - name: Prepare vcpkg binary cache
+        id: vcpkg-cache
+        shell: bash
+        run: |
+          cmake -E make_directory "${{ env.VW_VCPKG_CACHE }}"
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
         with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+          path: ${{ env.VW_VCPKG_CACHE }}
+          key: vcpkg-linux-libcxx-${{ steps.vcpkg-cache.outputs.image }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'cmake/triplets/**') }}
+          restore-keys: vcpkg-linux-libcxx-
 
       - name: Install Clang and libc++
         run: |
@@ -182,7 +201,7 @@ jobs:
         run: cmake --build build
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --parallel
 
   lint:
     runs-on: ubuntu-24.04
