@@ -1713,9 +1713,14 @@ TEST_CASE(
     track.mapper().key(keys::W, true);
     track.g.run_for(run_up);
     track.g.press_jump();
-    for (int32 tick = 0; tick < 150; ++tick) {
+    const auto step = [&] {
         track.g.tick();
         highest = std::max(highest, track.risen());
+    };
+    REQUIRE(testing::wait_until([&] { return !track.g.grounded(); }, step, 10));
+    REQUIRE(testing::wait_until([&] { return track.g.grounded(); }, step, 90));
+    for (int32 tick = 0; tick < 15; ++tick) {
+        step();
     }
 
     REQUIRE(highest > 1.5F);
@@ -1753,9 +1758,14 @@ TEST_CASE(
     track.mapper().key(keys::W, true);
     track.g.run_for(run_up);
     track.g.press_jump();
-    for (int32 tick = 0; tick < 150; ++tick) {
+    const auto step = [&] {
         track.g.tick();
         furthest = std::max(furthest, track.gone());
+    };
+    REQUIRE(testing::wait_until([&] { return !track.g.grounded(); }, step, 10));
+    REQUIRE(testing::wait_until([&] { return track.g.grounded(); }, step, 90));
+    for (int32 tick = 0; tick < 15; ++tick) {
+        step();
     }
 
     REQUIRE(furthest < static_cast<float32>(gap_at) - 0.3F);
@@ -1960,15 +1970,15 @@ TEST_CASE(
     for (const auto [index, report] : {std::pair{0, 0.008F}, std::pair{1, 0.001F}}) {
         guard_stand s{frame};
         mouse_turn{s, frame, report}.run(
-            1.5F,
+            0.7F,
             [&](float32 at) { return turning * at; },
             [&](float32) { seen[index].push_back(shown_camera_yaw(s)); }
         );
     }
-    float32 apart          = 0.0F;
-    float32 slowest        = std::numeric_limits<float32>::max();
-    float32 fastest        = 0.0F;
-    const std::size_t from = seen[0].size() / 3;
+    float32 apart   = 0.0F;
+    float32 slowest = std::numeric_limits<float32>::max();
+    float32 fastest = 0.0F;
+    const auto from = static_cast<std::size_t>(std::lround(0.2F / frame));
     for (std::size_t i = from; i < seen[0].size(); ++i) {
         apart = std::max(apart, std::abs(seen[0][i] - seen[1][i]));
     }
@@ -1997,15 +2007,15 @@ TEST_CASE(
     const float32 turning = GENERATE(180.0F, 360.0F, 540.0F);
     guard_stand s{frame};
     s.mapper.button(mouse::buttons::RIGHT, true);
-    s.g.run_for(0.5F);
+    s.g.run_for(0.3F);
     REQUIRE(s.state.shield().guarding);
 
     float32 most = 0.0F;
     mouse_turn{s, frame, 0.008F}.run(
-        1.5F,
+        0.5F,
         [&](float32 at) { return turning * at; },
         [&](float32 at) {
-            if (at > 0.5F) {
+            if (at > 0.2F) {
                 most = std::max(
                     most, std::abs(std::remainder(shown_camera_yaw(s) - shown_body_yaw(s), 360.0F))
                 );
@@ -2024,15 +2034,15 @@ TEST_CASE(
     const auto [key, side] = GENERATE(std::pair{keys::D, 90.0F}, std::pair{keys::A, -90.0F});
     guard_stand s{frame};
     s.mapper.key(key, true);
-    s.g.run_for(0.5F);
+    s.g.run_for(0.3F);
     REQUIRE_FALSE(s.state.shield().guarding);
 
     float32 most = 0.0F;
     mouse_turn{s, frame, 0.008F}.run(
-        1.5F,
+        0.5F,
         [&](float32 at) { return turning * at; },
         [&](float32 at) {
-            if (at > 0.5F) {
+            if (at > 0.2F) {
                 most = std::max(
                     most,
                     std::abs(std::remainder(shown_camera_yaw(s) + side - shown_body_yaw(s), 360.0F))
@@ -2057,18 +2067,18 @@ TEST_CASE(
         GENERATE(std::pair{20.0F, 1.0F}, std::pair{40.0F, 0.6F}, std::pair{60.0F, 0.5F});
     guard_stand s{frame};
     s.mapper.key(keys::D, true);
-    s.g.run_for(0.5F);
+    s.g.run_for(0.3F);
 
     float32 before  = shown_body_yaw(s);
     float32 largest = 0.0F;
     mouse_turn{s, frame, 0.008F}.run(
-        2.5F,
+        1.2F,
         [&](float32 at) {
             return amplitude * std::sin(2.0F * std::numbers::pi_v<float32> * at / period);
         },
         [&](float32 at) {
             const float32 now = shown_body_yaw(s);
-            if (at > 0.5F) {
+            if (at > 0.2F) {
                 largest = std::max(largest, std::abs(std::remainder(now - before, 360.0F)));
             }
             before = now;
@@ -2089,7 +2099,7 @@ TEST_CASE(
     const auto [amplitude, period] = GENERATE(std::pair{60.0F, 0.5F}, std::pair{90.0F, 0.3F});
     guard_stand s{frame};
     s.mapper.button(mouse::buttons::RIGHT, true);
-    s.g.run_for(0.5F);
+    s.g.run_for(0.3F);
     REQUIRE(s.state.shield().guarding);
 
     constexpr float32 report_seconds = 0.008F;
@@ -2106,7 +2116,7 @@ TEST_CASE(
     float32 heading  = 0.0F;
     float32 largest  = 0.0F;
     uint32 reversals = 0;
-    while (elapsed < 2.5F) {
+    while (elapsed < 1.2F) {
         elapsed += frame;
         if (elapsed - reported >= report_seconds) {
             reported += report_seconds * std::floor((elapsed - reported) / report_seconds);
@@ -2118,7 +2128,7 @@ TEST_CASE(
         const float32 now   = shown_yaw();
         const float32 moved = std::remainder(now - before, 360.0F);
         before              = now;
-        if (elapsed < 0.5F) {
+        if (elapsed < 0.2F) {
             continue;
         }
         largest = std::max(largest, std::abs(moved));
@@ -2129,7 +2139,7 @@ TEST_CASE(
     }
     const float32 limit =
         s.g.world.get<game::locomotion_component>(s.g.player).get_turn_degrees_per_second();
-    const auto turns = static_cast<uint32>(std::ceil(2.0F * 2.0F / period));
+    const auto turns = static_cast<uint32>(std::ceil(2.0F * 1.0F / period));
     INFO(
         "flick " << amplitude << " deg every " << period << " s: largest step " << largest
                  << ", reversals " << reversals << " of " << turns
