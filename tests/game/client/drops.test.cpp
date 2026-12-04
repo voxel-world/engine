@@ -446,7 +446,7 @@ private:
     ecs::tick_event_cursor blows_;
 };
 
-constexpr uint64 battle_ticks = 1200;
+constexpr uint64 battle_ticks = 240;
 
 auto hero_frame_at(
     uint64 tick
@@ -457,10 +457,10 @@ auto hero_frame_at(
     frame.look_pitch_degrees = -50.0F;
     const auto attack        = client::action_bit(game::command_action::attack);
     const auto interact      = client::action_bit(game::command_action::interact);
-    if (tick >= 60 && tick % 20 == 0) {
+    if (tick >= 20 && tick % 20 == 0) {
         frame.held    = attack;
         frame.pressed = attack;
-    } else if (tick >= 60 && tick % 20 == 1) {
+    } else if (tick >= 20 && tick % 20 == 1) {
         frame.released = attack;
     }
     if (tick >= 30 && tick % 4 == 2) {
@@ -492,10 +492,11 @@ auto battle_at(
     game::fighter_recipe rich = game::skeleton_recipe;
     rich.kind                 = "debug";
     const std::array foes{fighters.spawn(rich), fighters.spawn(game::skeleton_recipe)};
-    placement.place(foes[0], {25.0F, 84.0F}, 1.0F);
-    placement.place(foes[1], {55.0F, 84.0F}, 1.0F);
+    placement.place(foes[0], {25.0F, 50.0F}, 1.0F);
+    placement.place(foes[1], {55.0F, 50.0F}, 1.0F);
     for (const ecs::entity foe : foes) {
         w.system<game::brain_system>().grant(foe);
+        w.system<game::combat_system>().resize(foe, 1);
     }
 
     auto& trace = w.add_system<battle_trace_system>(ecs::tick_stage::react);
@@ -512,7 +513,7 @@ auto battle_at(
     ecs::tick_event_cursor deaths;
     ecs::tick_event_cursor pickups;
     ecs::tick_event_cursor drops;
-    constexpr uint64 offer_tick = 1150;
+    constexpr uint64 offer_tick = 150;
     bool offered                = false;
     while (w.tick_count() < battle_ticks) {
         w.update(frame_seconds);
@@ -1048,16 +1049,28 @@ auto skilled_fight(
         stand_facing(w, skeleton, at, {0.0F, 0.0F, -1.0F});
         brains.grant(skeleton);
     }
-    for (int32 tick = 0; tick < 60 * 40; ++tick) {
-        w.step();
-    }
     return hero;
+}
+
+auto fight_until_used(
+    ecs::world& w, ecs::entity hero, std::span<const game::ability_id> wanted, uint32 dodges
+) -> void {
+    const auto& seen = w.system<skill_watch_system>();
+    static_cast<void>(testing::wait_until(
+        [&] {
+            return w.get<game::dodge_component>(hero).count >= dodges &&
+                std::ranges::all_of(wanted, [&](game::ability_id one) {
+                       return seen.has_used(one);
+                   });
+        },
+        [&] { w.step(); },
+        60 * 40
+    ));
 }
 
 }  // namespace
 
 namespace {
-
 class aim_watch_system final {
 public:
     static constexpr std::string_view system_name = "aim_watch";
@@ -1163,9 +1176,9 @@ TEST_CASE(
         stand_facing(w, skeleton, at, {0.0F, 0.0F, -1.0F});
         brains.grant(skeleton);
     }
-    for (int32 tick = 0; tick < 60 * 40; ++tick) {
-        w.step();
-    }
+    static_cast<void>(testing::wait_until(
+        [&] { return watch.starts() >= 10 && watch.charges() >= 1; }, [&] { w.step(); }, 60 * 40
+    ));
     INFO(
         watch.starts()
         << " starts, " << watch.charges() << " charges, worst cosine " << watch.worst()
@@ -1179,17 +1192,57 @@ TEST_CASE(
     "a warrior brain uses each of its abilities and dodges a heavy blow", "[game][crowd][brain]"
 ) {
     yard place;
-    const std::array foes{vec2f{-30.0F, 150.0F}, vec2f{0.0F, 170.0F}, vec2f{30.0F, 150.0F}};
-    const auto hero  = skilled_fight(place, class_named("warrior"), foes);
-    const auto& seen = place.world.system<skill_watch_system>();
-    const game::fighter_view its{place.world, hero};
+    auto& w = place.world;
 
-    CHECK(seen.has_used(game::ability_id::whirl));
-    CHECK(seen.has_used(game::ability_id::pommel));
-    CHECK(seen.has_used(game::ability_id::charge));
-    CHECK(seen.has_used(game::ability_id::fury));
-    CHECK(place.world.get<game::dodge_component>(hero).count >= 1);
-    CHECK(its.sword().refused_count == 0);
+    SECTION("each ability in a fight against three") {
+        const std::array foes{vec2f{-30.0F, 150.0F}, vec2f{0.0F, 170.0F}, vec2f{30.0F, 150.0F}};
+        const auto hero = skilled_fight(place, class_named("warrior"), foes);
+        const std::array wanted{
+            game::ability_id::whirl,
+            game::ability_id::pommel,
+            game::ability_id::charge,
+            game::ability_id::fury
+        };
+        fight_until_used(w, hero, wanted, 0);
+        const auto& seen = w.system<skill_watch_system>();
+
+        CHECK(seen.has_used(game::ability_id::whirl));
+        CHECK(seen.has_used(game::ability_id::pommel));
+        CHECK(seen.has_used(game::ability_id::charge));
+        CHECK(seen.has_used(game::ability_id::fury));
+        CHECK(game::fighter_view{w, hero}.sword().refused_count == 0);
+    }
+
+    SECTION("a dodge from a heavy blow struck close") {
+        const auto hero     = skilled_fight(place, class_named("warrior"), {});
+        const auto skeleton = w.system<game::fighter_system>().spawn(game::skeleton_recipe);
+        w.system<game::combat_system>().resize(skeleton, 10000);
+        stand_facing(w, skeleton, {0.0F, 40.0F}, {0.0F, 0.0F, -1.0F});
+
+        const auto heavy  = client::action_bit(game::command_action::ability_1);
+        auto& control     = w.system<client::local_control_system>();
+        const bool dodged = testing::wait_until(
+            [&] { return w.get<game::dodge_component>(hero).count >= 1; },
+            [&] {
+                client::input_frame frame;
+                frame.tick             = w.tick_count() + 1;
+                frame.look_yaw_degrees = 180.0F;
+                if (frame.tick % 10 == 0) {
+                    frame.held    = heavy;
+                    frame.pressed = heavy;
+                } else if (frame.tick % 10 == 1) {
+                    frame.released = heavy;
+                }
+                control.submit(skeleton, frame);
+                w.step();
+            },
+            60 * 5
+        );
+
+        CHECK(w.get<game::sword_moves_component>(skeleton).heavy_strike_count >= 1);
+        CHECK(dodged);
+        CHECK(game::fighter_view{w, hero}.sword().refused_count == 0);
+    }
 }
 
 TEST_CASE(
@@ -1197,7 +1250,14 @@ TEST_CASE(
 ) {
     yard place;
     const std::array foes{vec2f{-20.0F, 300.0F}, vec2f{20.0F, 300.0F}};
-    const auto hero  = skilled_fight(place, class_named("archer"), foes);
+    const auto hero = skilled_fight(place, class_named("archer"), foes);
+    const std::array wanted{
+        game::ability_id::volley,
+        game::ability_id::pin,
+        game::ability_id::backstep,
+        game::ability_id::focus
+    };
+    fight_until_used(place.world, hero, wanted, 1);
     const auto& seen = place.world.system<skill_watch_system>();
     const game::fighter_view its{place.world, hero};
 
@@ -1294,59 +1354,61 @@ TEST_CASE(
 TEST_CASE(
     "allies dodge now and then to escape a blow, not at every threat", "[game][crowd][brain]"
 ) {
+    const bool archer = GENERATE(false, true);
+    INFO((archer ? "an archer under arrows" : "a warrior under heavy blows"));
     yard place;
-    auto& w        = place.world;
-    auto& fighters = w.system<game::fighter_system>();
-    auto& brains   = w.system<game::brain_system>();
-    testing::lay_ground(place.world, yard_ground);
+    auto& w = place.world;
 
-    std::array<ecs::entity, 2> allies{};
-    for (std::size_t at = 0; at < allies.size(); ++at) {
-        const bool archer = at == 1;
-        allies[at]        = fighters.spawn();
-        fighters.become(allies[at], archer ? class_named("archer") : class_named("warrior"));
-        w.system<game::combat_system>().resize(allies[at], 100000);
-        stand_facing(w, allies[at], {archer ? 40.0F : -40.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
-        brains.grant(
-            allies[at],
-            {
-                .behavior = archer ? game::brain_behavior::ranged : game::brain_behavior::melee,
-                .melee    = {.charges_heavy = !archer},
-                .skills   = archer ? classes_of_game().get(class_named("archer")).brain.skills :
-                                     classes_of_game().get(class_named("warrior")).brain.skills,
+    const auto ally     = skilled_fight(place, class_named(archer ? "archer" : "warrior"), {});
+    const auto skeleton = w.system<game::fighter_system>().spawn(
+        archer ? game::skeleton_archer_recipe : game::skeleton_recipe
+    );
+    w.system<game::combat_system>().resize(skeleton, 100000);
+    stand_facing(w, skeleton, {0.0F, archer ? 200.0F : 40.0F}, {0.0F, 0.0F, -1.0F});
+
+    const auto blow =
+        client::action_bit(archer ? game::command_action::attack : game::command_action::ability_1);
+    const auto threat_at = [&](uint64 tick) {
+        client::input_frame frame;
+        frame.tick             = tick;
+        frame.look_yaw_degrees = 180.0F;
+        const uint64 period    = archer ? 90 : 10;
+        const uint64 held      = archer ? 60 : 1;
+        const uint64 phase     = tick % period;
+        if (phase < held) {
+            frame.held = blow;
+        }
+        if (phase == 0) {
+            frame.pressed = blow;
+        } else if (phase == held) {
+            frame.released = blow;
+        }
+        return frame;
+    };
+
+    const float32 rest =
+        w.get<game::brain_component>(ally).get_profile().reflexes.dodge_rest_seconds;
+    const float32 fight_seconds = (rest * 2.0F) + 0.5F;
+    auto& control               = w.system<client::local_control_system>();
+    std::set<uint32> arrows;
+    for (int32 tick = 0; tick < static_cast<int32>(fight_seconds * 60.0F); ++tick) {
+        control.submit(skeleton, threat_at(w.tick_count() + 1));
+        w.step();
+        w.for_each<game::projectile_component>(
+            [&](ecs::entity arrow, const game::projectile_component&) {
+                arrows.insert(arrow.index);
             }
         );
     }
-    const std::array<vec2f, 3> foes{
-        vec2f{-60.0F, 140.0F}, vec2f{60.0F, 140.0F}, vec2f{0.0F, 260.0F}
-    };
-    for (std::size_t at = 0; at < foes.size(); ++at) {
-        const auto skeleton =
-            fighters.spawn(at == 2 ? game::skeleton_archer_recipe : game::skeleton_recipe);
-        w.system<game::combat_system>().resize(skeleton, 100000);
-        stand_facing(w, skeleton, foes[at], {0.0F, 0.0F, -1.0F});
-        brains.grant(
-            skeleton,
-            {.behavior = at == 2 ? game::brain_behavior::ranged : game::brain_behavior::melee}
-        );
-    }
 
-    constexpr float32 fight_seconds = 40.0F;
-    for (int32 tick = 0; tick < static_cast<int32>(fight_seconds * 60.0F); ++tick) {
-        w.step();
-    }
-    const float32 rest =
-        w.get<game::brain_component>(allies[0]).get_profile().reflexes.dodge_rest_seconds;
-    uint32 all_dodges = 0;
-    for (const ecs::entity ally : allies) {
-        const uint32 dodges = game::fighter_view{w, ally}.dodge().count;
-        INFO("dodges " << dodges);
-        CHECK(static_cast<float32>(dodges) <= fight_seconds / rest + 1.0F);
-        all_dodges += dodges;
-    }
-    INFO("all dodges " << all_dodges);
-    CHECK(all_dodges >= 1);
-    CHECK(all_dodges <= 6);
+    const uint32 threats = archer ?
+        static_cast<uint32>(arrows.size()) :
+        w.get<game::sword_moves_component>(skeleton).heavy_strike_count;
+    const uint32 dodges  = game::fighter_view{w, ally}.dodge().count;
+    INFO(threats << " threats, " << dodges << " dodges");
+    CHECK(dodges >= 1);
+    CHECK(dodges < threats);
+    CHECK(static_cast<float32>(dodges) <= fight_seconds / rest + 1.0F);
 }
 
 TEST_CASE(
