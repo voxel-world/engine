@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.world.content;
+import vw.testing.scratch;
 
 using namespace vw;
 
@@ -14,25 +15,14 @@ public:
     explicit temp_root(
         std::string_view name
     )
-        : path_(std::filesystem::temp_directory_path() / std::format("vw_{}", name)) {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
-    }
-
-    ~temp_root() {
-        std::error_code ec;
-        std::filesystem::remove_all(path_, ec);
-    }
-
-    temp_root(const temp_root&)                    = delete;
-    auto operator=(const temp_root&) -> temp_root& = delete;
+        : scratch_(name) {}
 
     [[nodiscard]] auto path() const -> const std::filesystem::path& {
-        return path_;
+        return scratch_.path();
     }
 
 private:
-    std::filesystem::path path_;
+    vw::testing::scratch_directory scratch_;
 };
 
 }  // namespace

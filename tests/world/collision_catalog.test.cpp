@@ -3,6 +3,7 @@
 import std;
 import vw.core;
 import vw.world;
+import vw.testing.scratch;
 
 using namespace vw;
 using namespace vw::ecs;
@@ -64,14 +65,8 @@ auto changed_actor(
 }
 
 struct temporary_catalog final {
-    std::filesystem::path file = std::filesystem::temp_directory_path() /
-        std::format("vw_collision_catalog_{}.json",
-                    std::chrono::steady_clock::now().time_since_epoch().count());
-
-    ~temporary_catalog() {
-        std::error_code error;
-        std::filesystem::remove(file, error);
-    }
+    vw::testing::scratch_directory scratch{"collision_catalog"};
+    std::filesystem::path file = scratch.path() / "collision_catalog.json";
 };
 
 }  // namespace

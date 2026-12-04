@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.world.content;
+import vw.testing.scratch;
 
 using namespace vw;
 
@@ -461,8 +462,8 @@ TEST_CASE(
 ) {
     namespace fs = std::filesystem;
 
-    const auto dir = fs::temp_directory_path() / "vw_voxa_event_test";
-    fs::create_directories(dir);
+    const vw::testing::scratch_directory scratch{"voxa-event"};
+    const auto& dir = scratch.path();
     const auto path = dir / "a_swing.voxa";
 
     vw::content::animation_clip written{"a_swing"};
@@ -487,8 +488,6 @@ TEST_CASE(
     REQUIRE(clip.has_value());
     REQUIRE((*clip)->get_events() == written.get_events());
     REQUIRE(written.get_events().front().name == "control.lock");
-
-    fs::remove_all(dir);
 }
 
 TEST_CASE(
@@ -562,8 +561,8 @@ TEST_CASE(
 ) {
     namespace fs = std::filesystem;
 
-    const auto dir = fs::temp_directory_path() / "vw_voxa_name_test";
-    fs::create_directories(dir);
+    const vw::testing::scratch_directory scratch{"voxa-name"};
+    const auto& dir = scratch.path();
     const auto path = dir / "a_wave.voxa";
 
     vw::content::animation_clip written{"something_else"};
@@ -583,8 +582,6 @@ TEST_CASE(
     REQUIRE(clip.has_value());
     REQUIRE((*clip)->get_name() == "a_wave");
     REQUIRE((*clip)->get_rig() == "humanoid");
-
-    fs::remove_all(dir);
 }
 
 namespace {

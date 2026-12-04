@@ -615,36 +615,49 @@ public:
             held_.store(true);
         }
         working_.fetch_add(1);
+        signal_();
         if (stalls) {
             released_->wait(false);
             held_.store(false);
         }
         inner_->generate(ctx);
-        finished_.fetch_add(1);
         working_.fetch_sub(1);
-        finished_.notify_all();
+        signal_();
     }
 
-    [[nodiscard]] auto finished() const -> uint32 {
-        return finished_.load();
+    [[nodiscard]] auto events() const -> uint32 {
+        return events_.load();
     }
 
     auto wait_past(
-        uint32 seen
+        uint32 seen, const chunk_loader& loader
     ) const -> void {
-        const uint32 running = working_.load();
-        const uint32 held    = held_.load() ? 1U : 0U;
-        if (running > held) {
-            finished_.wait(seen);
+        while (events_.load() == seen) {
+            const uint32 held    = held_.load() ? 1U : 0U;
+            const uint32 working = working_.load();
+            const auto jobs      = loader.get_task_stats();
+            if (working > held || jobs.queued > 0) {
+                events_.wait(seen);
+                return;
+            }
+            if (jobs.running <= held) {
+                return;
+            }
+            std::this_thread::yield();
         }
     }
 
 private:
+    auto signal_() -> void {
+        events_.fetch_add(1);
+        events_.notify_all();
+    }
+
     std::unique_ptr<terrain_generator> inner_;
     vec2i stalled_;
     const std::atomic<bool>* released_;
     std::atomic<uint32> working_{0};
-    std::atomic<uint32> finished_{0};
+    std::atomic<uint32> events_{0};
     std::atomic<bool> held_{false};
 };
 
@@ -657,13 +670,13 @@ auto release(
 
 template <class Done, class Step>
 auto step_until(
-    const stalling_generator& staller, Done&& done, Step&& step
+    const stalling_generator& staller, const chunk_loader& loader, Done&& done, Step&& step
 ) -> bool {
     return testing::wait_until(done, [&] {
-        const uint32 seen = staller.finished();
+        const uint32 seen = staller.events();
         step();
         if (!done()) {
-            staller.wait_past(seen);
+            staller.wait_past(seen, loader);
         }
     });
 }
@@ -705,7 +718,9 @@ TEST_CASE(
     w.edit<world_view_component>(viewer).view_distance = view_distance;
 
     const vec2i corner{view_distance, view_distance};
-    step_until(staller, [&] { return gs.grid()->has_column(corner); }, [&] { w.step(); });
+    step_until(
+        staller, *gs.loader(), [&] { return gs.grid()->has_column(corner); }, [&] { w.step(); }
+    );
 
     REQUIRE(gs.grid()->has_column(corner));
     REQUIRE_FALSE(gs.grid()->has_column(corner + vec2i{1, 1}));
@@ -742,7 +757,7 @@ TEST_CASE(
         return gs.grid()->has_column({0, 0}) && gs.grid()->has_column({1, 1}) &&
             gs.grid()->has_column({1, -1});
     };
-    step_until(staller, settled_apart, [&] { w.step(); });
+    step_until(staller, *gs.loader(), settled_apart, [&] { w.step(); });
     REQUIRE(settled_apart());
     REQUIRE_FALSE(gs.grid()->has_column(beside));
 
@@ -752,13 +767,14 @@ TEST_CASE(
         budget.start(0.0F);
         w.step();
     };
-    step_until(staller, [&] { return gs.grid()->has_column(beside); }, step);
+    step_until(staller, *gs.loader(), [&] { return gs.grid()->has_column(beside); }, step);
     REQUIRE(gs.grid()->has_column(beside));
     REQUIRE_FALSE(gs.grid()->has_column(late));
 
     auto& grid       = *gs.grid();
     const int32 seam = ((beside.x + 1) * chunk::size) - 1;
     for (int32 frame = 0; frame < 400; ++frame) {
+        gs.loader()->wait_idle();
         step();
         if (grid.has_column(late)) {
             break;
