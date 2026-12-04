@@ -12,6 +12,7 @@
 | Пятна | blob-shadows | blob_grid, gpu_world_geometry; --bodies, геометрия и свет неизменны |
 | Физика | physics-pile:parked | systems.physics, frame; things/tossed/walkers/zones/standing, frozen=0 |
 | Анимация/ECS | animated-crowd:parked | systems.animation/transform/physics, frame; bodies, bones, entities, grounded, drift |
+| Отсев и свет в подземелье | corridors:parked, corridors:spin | gpu_frame, gpu_world_geometry, gpu_compute_cull; `-WorkloadPaths corridors.voxels_written,corridors.lamps`, `corridors.built=true` |
 | Точечная интеграция | model-dormancy | отдельные фазы resident/parked/resumed и идентичность ресурсов; не подменяет общую сцену |
 
 Нужные счётчики ищи в JSON текущей сцены, не выводи их из CLI. Подробности
@@ -25,6 +26,12 @@ frozen должно быть 0, иначе ускорение может озн�
 `--tossed` и `--walkers` меняют работу физики; сравнение только числа things неполно.
 Лавовые поверхности и число статических эмиттеров проверяются отдельно от сотни
 подвижных источников: эти нагрузки не взаимозаменяемы.
+
+`corridors` строит под рельефом подземелье 8×8 комнат по 24 вокселя: стены
+толщиной 1–7 вокселей, проёмы по оси обзора, в каждой комнате лампа, в каждой
+четвёртой — огонь. Камера стоит в первой комнате четвёртого ряда и смотрит вдоль
+цепочки проёмов; `spin` вращает её на месте. Сцена готова, когда подземелье
+построено и его меши собраны; `built=false` в отчёте означает, что рельеф не загрузился.
 
 Радиус источника в standing-lights — `14 × round_reach`. В clustered-lights
 источники удерживаются в своих хуторах, поэтому кластеризация по глубине имеет

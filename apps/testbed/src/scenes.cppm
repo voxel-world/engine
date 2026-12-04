@@ -12,6 +12,7 @@ export import :scenes.animated_crowd;
 export import :scenes.physics_pile;
 export import :scenes.terrain_lab;
 export import :scenes.visual_bounds;
+export import :scenes.corridors;
 
 import std;
 
