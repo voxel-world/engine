@@ -25,6 +25,67 @@ auto bench_from(
     return bench;
 }
 
+constexpr std::string_view shot_flag{"--shot="};
+constexpr std::string_view pose_flag{"--pose="};
+constexpr std::string_view time_flag{"--time="};
+constexpr std::string_view settle_flag{"--shot-settle="};
+
+auto value_of(
+    std::span<char*> args, std::string_view flag
+) -> std::optional<std::string_view> {
+    for (const std::string_view arg : args | std::views::drop(1)) {
+        if (arg.starts_with(flag)) {
+            return arg.substr(flag.size());
+        }
+    }
+    return std::nullopt;
+}
+
+auto shot_from(
+    std::span<char*> args
+) -> std::expected<std::optional<vw::arena::arena_shot>, std::string> {
+    const auto path = value_of(args, shot_flag);
+    if (!path) {
+        return std::nullopt;
+    }
+
+    const std::string_view wanted = value_of(args, pose_flag).value_or("clearing");
+    const auto pose               = vw::arena::find_shot_pose(wanted);
+    if (!pose) {
+        std::string known;
+        for (const std::string_view name : vw::arena::shot_pose_names()) {
+            known += std::format("{} ", name);
+        }
+        return std::unexpected(
+            std::format(
+                "unknown pose '{}'; known poses are {}or x,z,height,pitch,yaw[,time] in voxels",
+                wanted,
+                known
+            )
+        );
+    }
+
+    vw::arena::arena_shot shot{.path = std::filesystem::path{*path}, .pose = *pose};
+
+    if (const auto time = value_of(args, time_flag)) {
+        vw::float32 parsed = 0.0F;
+        const auto done    = std::from_chars(time->data(), time->data() + time->size(), parsed);
+        if (done.ec != std::errc{} || done.ptr != time->data() + time->size()) {
+            return std::unexpected(std::format("time '{}' is not a number", *time));
+        }
+        shot.pose.time_of_day = parsed;
+    }
+    if (const auto settle = value_of(args, settle_flag)) {
+        vw::int32 parsed = 0;
+        const auto done  = std::from_chars(settle->data(), settle->data() + settle->size(), parsed);
+        if (done.ec != std::errc{} || done.ptr != settle->data() + settle->size() || parsed < 1) {
+            return std::unexpected(std::format("settle '{}' is not a positive count", *settle));
+        }
+        shot.settle_frames = parsed;
+    }
+    return shot;
+}
+
 }  // namespace
 
 auto main(
@@ -32,6 +93,12 @@ auto main(
 ) -> int {
     try {
         vw::log::add_file_sink("arena.log");
+        const std::span<char*> arguments{argv, static_cast<std::size_t>(argc)};
+        const auto shot = shot_from(arguments);
+        if (!shot) {
+            vw::log::error("{}", shot.error());
+            return 1;
+        }
         vw::task_executor executor;
         const vw::voxel_catalog catalog;
         vw::ecs::world world{catalog};
@@ -58,7 +125,7 @@ auto main(
                 graphics, executor, *memory_report, result
             );
         } else {
-            application = std::make_unique<vw::arena::arena_app>(graphics, executor);
+            application = std::make_unique<vw::arena::arena_app>(graphics, executor, *shot);
         }
         while (const auto delta_time = graphics.begin_frame()) {
             const vw::gfx::frame_update_stats updates{

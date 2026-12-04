@@ -16,6 +16,7 @@ target_sources(${PROJECT_NAME}
         src/app/training_ground.cpp
         src/app/world_setup.cpp
         src/app/debug_hud.cpp
+        src/app/shot.cpp
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE vw_world vw_gfx vw_gfx_window vw_world_content vw_game vw_game_client imgui::imgui)

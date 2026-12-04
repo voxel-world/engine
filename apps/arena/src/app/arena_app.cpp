@@ -30,14 +30,15 @@ auto player_shadow() -> ecs::blob_shadow_component {
 }  // namespace
 
 arena_app::arena_app(
-    gfx::engine& eng, task_executor& executor
+    gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot
 )
     : app{eng}
     , executor_{&executor}
     , model_library_(
           eng.get_world().system<vw::ecs::model_system>().store(), eng.get_catalog(), "assets"
       )
-    , assets_(parser_, model_library_) {
+    , assets_(parser_, model_library_)
+    , shot_{std::move(shot)} {
     if (auto layers = ecs::layer_table::load("assets/data/layers.json")) {
         eng.get_world().resource<ecs::layer_table>() = std::move(*layers);
     } else {
@@ -46,6 +47,11 @@ arena_app::arena_app(
     get_engine().get_debug_tool().set_visible(true);
     load_interface_();
     day_night_.set_day_length_seconds(day_length_seconds);
+    if (shot_) {
+        day_night_.set_time_of_day(shot_->pose.time_of_day);
+        day_night_.set_running(false);
+        get_engine().get_renderer().get_wind_settings().speed = 0.0F;
+    }
     day_night_.apply(get_engine().get_renderer());
 
     auto items = load_assets();
@@ -587,6 +593,10 @@ auto arena_app::update(
         get_engine().get_camera().set_position(shown.position);
         get_engine().get_camera().set_rotation(shown.pitch_degrees, shown.yaw_degrees);
     }
+    if (shot_) {
+        aim_shot_();
+        tick_shot_();
+    }
 
     client::remember_blows(world, session_->body(), ui_memory_, delta_time);
     ui_spin_degrees_ = std::fmod(ui_spin_degrees_ + (delta_time * 60.0f), 360.0f);
@@ -969,6 +979,67 @@ auto arena_app::toggle_brains_() -> void {
     for (const ecs::entity one : allies_) {
         brains.set_asleep(one, !skeletons_think_);
     }
+}
+
+auto arena_app::aim_shot_() -> void {
+    const auto* grid = get_engine().get_world().system<ecs::world_grid_system>().grid();
+    if (grid == nullptr || !ground_) {
+        return;
+    }
+
+    const shot_pose& pose = shot_->pose;
+    const auto unit       = static_cast<float32>(grid->world_units_per_voxel());
+    const vec2f post      = ground_->player_post();
+    const vec2f eye{
+        post.x + (pose.from_post_voxels.x * unit), post.y + (pose.from_post_voxels.y * unit)
+    };
+
+    const auto surface = grid->get_surface_voxel_y(
+        static_cast<int32>(std::floor(eye.x / unit)), static_cast<int32>(std::floor(eye.y / unit))
+    );
+    if (!surface) {
+        return;
+    }
+
+    auto& camera = get_engine().get_camera();
+    camera.set_position(
+        {eye.x, (static_cast<float32>(*surface + 1) + pose.above_ground_voxels) * unit, eye.y}
+    );
+    camera.set_rotation(pose.pitch_degrees, pose.yaw_degrees);
+}
+
+auto arena_app::tick_shot_() -> void {
+    constexpr log::log_category lc{"arena"};
+
+    auto& renderer = get_engine().get_renderer();
+    if (!model_memory_scene_ready() || renderer.has_pending_meshes() ||
+        renderer.get_stats().light_cache.waiting > 0) {
+        shot_frames_ = 0;
+        return;
+    }
+    if (++shot_frames_ < shot_->settle_frames) {
+        return;
+    }
+    if (!shot_requested_) {
+        shot_requested_ = renderer.request_capture({});
+        return;
+    }
+
+    const auto frame = renderer.take_capture();
+    if (!frame) {
+        return;
+    }
+
+    if (const auto encoded = gfx::encode_png(*frame)) {
+        if (const auto saved = fs::write_bytes(shot_->path, *encoded); saved) {
+            log::info(lc, "frame written to {}", shot_->path.string());
+        } else {
+            log::error(lc, "cannot write frame: {}", saved.error().describe());
+        }
+    } else {
+        log::warn(lc, "the frame could not be encoded");
+    }
+    get_engine().shutdown();
 }
 
 }  // namespace vw::arena
