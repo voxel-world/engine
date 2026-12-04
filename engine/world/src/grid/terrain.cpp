@@ -32,6 +32,10 @@ auto chunk_loader::request(
     return true;
 }
 
+auto chunk_loader::wait_idle() -> void {
+    generation_jobs_.wait();
+}
+
 auto chunk_loader::try_pop_completed() -> std::unique_ptr<terrain_column_draft> {
     std::unique_ptr<terrain_column_draft> col;
     {

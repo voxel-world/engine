@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.testing;
 
 using namespace vw;
 using namespace vw::ecs;
@@ -64,7 +65,7 @@ public:
             quiet              = (waiting || placed_this_frame_ > 0) ? 0 : quiet + 1;
 
             if (waiting && placed_this_frame_ == 0) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                gs.loader()->wait_idle();
             }
         }
     }
@@ -609,23 +610,69 @@ public:
     auto generate(
         terrain_context& ctx
     ) -> void override {
-        while (vec2i{ctx.cx, ctx.cz} == stalled_ && !released_->load()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const bool stalls = vec2i{ctx.cx, ctx.cz} == stalled_ && !released_->load();
+        if (stalls) {
+            held_.store(true);
+        }
+        working_.fetch_add(1);
+        if (stalls) {
+            released_->wait(false);
+            held_.store(false);
         }
         inner_->generate(ctx);
+        finished_.fetch_add(1);
+        working_.fetch_sub(1);
+        finished_.notify_all();
+    }
+
+    [[nodiscard]] auto finished() const -> uint32 {
+        return finished_.load();
+    }
+
+    auto wait_past(
+        uint32 seen
+    ) const -> void {
+        const uint32 running = working_.load();
+        const uint32 held    = held_.load() ? 1U : 0U;
+        if (running > held) {
+            finished_.wait(seen);
+        }
     }
 
 private:
     std::unique_ptr<terrain_generator> inner_;
     vec2i stalled_;
     const std::atomic<bool>* released_;
+    std::atomic<uint32> working_{0};
+    std::atomic<uint32> finished_{0};
+    std::atomic<bool> held_{false};
 };
+
+auto release(
+    std::atomic<bool>& released
+) -> void {
+    released.store(true);
+    released.notify_all();
+}
+
+template <class Done, class Step>
+auto step_until(
+    const stalling_generator& staller, Done&& done, Step&& step
+) -> bool {
+    return testing::wait_until(done, [&] {
+        const uint32 seen = staller.finished();
+        step();
+        if (!done()) {
+            staller.wait_past(seen);
+        }
+    });
+}
 
 struct release_on_exit {
     std::atomic<bool>* released;
 
     ~release_on_exit() {
-        released->store(true);
+        release(*released);
     }
 };
 
@@ -642,17 +689,14 @@ TEST_CASE(
 
     auto& gs = w.system<world_grid_system>();
 
-    gs.set_grid(std::make_unique<world_grid>(w, 8));
-    gs.set_loader(
-        std::make_unique<chunk_loader>(
-            std::make_unique<stalling_generator>(
-                std::make_unique<perlin_terrain_generator>(shallow_params()),
-                vec2i{view_distance + 1, view_distance + 1},
-                released
-            ),
-            jobs
-        )
+    auto stalling = std::make_unique<stalling_generator>(
+        std::make_unique<perlin_terrain_generator>(shallow_params()),
+        vec2i{view_distance + 1, view_distance + 1},
+        released
     );
+    const auto& staller = *stalling;
+    gs.set_grid(std::make_unique<world_grid>(w, 8));
+    gs.set_loader(std::make_unique<chunk_loader>(std::move(stalling), jobs));
 
     const release_on_exit guard{&released};
 
@@ -661,10 +705,7 @@ TEST_CASE(
     w.edit<world_view_component>(viewer).view_distance = view_distance;
 
     const vec2i corner{view_distance, view_distance};
-    for (int32 frame = 0; frame < 4000 && !gs.grid()->has_column(corner); ++frame) {
-        w.step();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    step_until(staller, [&] { return gs.grid()->has_column(corner); }, [&] { w.step(); });
 
     REQUIRE(gs.grid()->has_column(corner));
     REQUIRE_FALSE(gs.grid()->has_column(corner + vec2i{1, 1}));
@@ -684,15 +725,12 @@ TEST_CASE(
     const vec2i late{2, 0};
     const vec2i beside{1, 0};
 
-    gs.set_grid(std::make_unique<world_grid>(w, 8));
-    gs.set_loader(
-        std::make_unique<chunk_loader>(
-            std::make_unique<stalling_generator>(
-                std::make_unique<perlin_terrain_generator>(shallow_params()), late, released
-            ),
-            jobs
-        )
+    auto stalling = std::make_unique<stalling_generator>(
+        std::make_unique<perlin_terrain_generator>(shallow_params()), late, released
     );
+    const auto& staller = *stalling;
+    gs.set_grid(std::make_unique<world_grid>(w, 8));
+    gs.set_loader(std::make_unique<chunk_loader>(std::move(stalling), jobs));
 
     const release_on_exit guard{&released};
 
@@ -704,23 +742,17 @@ TEST_CASE(
         return gs.grid()->has_column({0, 0}) && gs.grid()->has_column({1, 1}) &&
             gs.grid()->has_column({1, -1});
     };
-    for (int32 frame = 0; frame < 4000 && !settled_apart(); ++frame) {
-        w.step();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    step_until(staller, settled_apart, [&] { w.step(); });
     REQUIRE(settled_apart());
     REQUIRE_FALSE(gs.grid()->has_column(beside));
 
-    released.store(true);
+    release(released);
     auto& budget    = w.resource<frame_budget>();
     const auto step = [&] {
         budget.start(0.0F);
         w.step();
     };
-    for (int32 frame = 0; frame < 4000 && !gs.grid()->has_column(beside); ++frame) {
-        step();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    step_until(staller, [&] { return gs.grid()->has_column(beside); }, step);
     REQUIRE(gs.grid()->has_column(beside));
     REQUIRE_FALSE(gs.grid()->has_column(late));
 
@@ -783,7 +815,7 @@ TEST_CASE(
         quiet              = (waiting || placed) ? 0 : quiet + 1;
         backlog            = std::max(backlog, stats.ready_count);
         if (waiting) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            gs.loader()->wait_idle();
         }
     }
 
@@ -876,4 +908,23 @@ TEST_CASE(
     grid.register_column({0, 0}, {0});
     CHECK(grid.cover_at({2, 2, 3}) == 0);
     CHECK(source->cover_payload().form_at({2, 1, 3}) == 3);
+}
+
+TEST_CASE(
+    "a loader waited idle holds every requested column as completed", "[world][grid]"
+) {
+    task_executor jobs{2};
+    chunk_loader loader{std::make_unique<perlin_terrain_generator>(shallow_params()), jobs};
+    for (int32 x = 0; x < 3; ++x) {
+        REQUIRE(loader.request({x, 0}));
+    }
+
+    loader.wait_idle();
+
+    uint32 completed = 0;
+    while (loader.try_pop_completed() != nullptr) {
+        ++completed;
+    }
+    CHECK(completed == 3);
+    CHECK(loader.pending_count() == 0);
 }

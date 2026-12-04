@@ -11,6 +11,7 @@ import vw.world;
 import vw.game;
 import vw.game.client;
 import vw.gfx;
+import vw.testing;
 
 using namespace vw;
 
@@ -34,13 +35,11 @@ auto class_named(
 }
 
 struct yard {
-    task_executor jobs;
     ecs::world world;
-    vw::content::vox_parser_plain parser;
     vw::content::model_library library{
         world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
-    vw::content::asset_storage assets{parser, library};
+    vw::content::asset_storage assets{testing::shelf().parser(), library};
 
     yard() {
         auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
@@ -55,14 +54,16 @@ struct yard {
               "p_loot_bag",
               "p_chest",
               "p_altar"}) {
-            assets.load_prefab(
-                std::string{name}, vw::content::asset_ref{std::format("prefabs/{}.vox", name)}
+            testing::shelf().load(
+                assets,
+                std::string{name},
+                vw::content::asset_ref{std::format("prefabs/{}.vox", name)}
             );
         }
         for (const game::item_template& kind : items->kinds()) {
             for (const std::string& piece : kind.looks.prefabs) {
-                assets.load_prefab(
-                    piece, vw::content::asset_ref{std::format("prefabs/{}.vox", piece)}
+                testing::shelf().load(
+                    assets, piece, vw::content::asset_ref{std::format("prefabs/{}.vox", piece)}
                 );
             }
         }
@@ -172,46 +173,21 @@ struct yard {
 
 constexpr float32 tick_seconds = 1.0F / 60.0F;
 
-auto lay_flat_ground(
+constexpr testing::flat_ground yard_ground{.units_per_voxel = 8};
+
+auto lay_level_plains(
     yard& place
 ) -> void {
-    auto& grid = place.world.system<ecs::world_grid_system>();
-
-    ecs::perlin_terrain_generator::params terrain{};
-    terrain.world_bottom_y = -192;
-    terrain.island         = false;
-
-    ecs::plains_biome level{};
-    level.height   = 0.0F;
-    terrain.biomes = {level};
-
-    grid.set_grid(std::make_unique<ecs::world_grid>(place.world, 8));
-    grid.set_loader(
-        std::make_unique<ecs::chunk_loader>(
-            std::make_unique<ecs::perlin_terrain_generator>(terrain), place.jobs
-        )
+    testing::lay_terrain(
+        place.world,
+        std::make_unique<ecs::perlin_terrain_generator>(testing::level_plains()),
+        {.units_per_voxel = 8}
     );
-    const auto viewer =
-        place.world.create()
-            .with<ecs::transform_component>()
-            .with<ecs::world_view_component>()
-            .get_entity();
-    place.world.edit<ecs::world_view_component>(viewer).view_distance = 2;
 }
 
 struct field : yard {
     field() {
-        lay_flat_ground(*this);
-
-        const std::array probe{thing("helmet_heavy_templar_1")};
-        const auto landed = ground().drop({40.0F, 200.0F, 24.0F}, probe.front());
-        for (int32 frame = 0; frame < 20000 && !contact_of(landed).grounded; ++frame) {
-            tick();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        REQUIRE(contact_of(landed).grounded);
-        ground().remove(landed);
-        tick();
+        testing::lay_ground(world, yard_ground);
     }
 
     auto tick() -> void {
@@ -470,26 +446,6 @@ private:
     ecs::tick_event_cursor blows_;
 };
 
-auto settle_flat_ground(
-    yard& place
-) -> void {
-    auto& w = place.world;
-    lay_flat_ground(place);
-    const auto& streaming = w.system<ecs::world_grid_system>();
-    uint32 steady         = 0;
-    uint32 loaded         = 0;
-    for (int32 frame = 0; frame < 20000 && steady < 200; ++frame) {
-        w.update(0.0F);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        const auto& stats = streaming.get_stats();
-        const bool idle   = stats.pending_count == 0 && stats.ready_count == 0;
-        steady            = idle && stats.loaded_count == loaded && loaded > 0 ? steady + 1 : 0;
-        loaded            = stats.loaded_count;
-    }
-    REQUIRE(steady >= 200);
-    REQUIRE(w.tick_count() == 0);
-}
-
 constexpr uint64 battle_ticks = 1200;
 
 auto hero_frame_at(
@@ -519,7 +475,7 @@ auto battle_at(
 ) -> battle_end {
     yard place;
     auto& w = place.world;
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
 
     w.system<game::dice_system>().set_seed(15);
     auto& fighters  = w.system<game::fighter_system>();
@@ -715,7 +671,7 @@ TEST_CASE(
 ) {
     yard place;
     auto& w = place.world;
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
 
     auto& fighters = w.system<game::fighter_system>();
     const std::array targets{fighters.spawn(), fighters.spawn()};
@@ -754,7 +710,7 @@ TEST_CASE(
 ) {
     yard place;
     auto& w = place.world;
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
 
     auto& fighters     = w.system<game::fighter_system>();
     const auto warrior = fighters.spawn();
@@ -848,7 +804,7 @@ auto lead_through(
     yard& place, bool followed
 ) -> column {
     auto& w = place.world;
-    settle_flat_ground(place);
+    lay_level_plains(place);
     dig_corridor(w);
     column made{.world = &w};
     made.leader = w.system<game::fighter_system>().spawn();
@@ -872,7 +828,7 @@ TEST_CASE(
 ) {
     yard place;
     auto& w = place.world;
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
     const auto leader = w.system<game::fighter_system>().spawn();
     stand_facing(w, leader, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
     const auto left   = follower_of(w, leader, {-150.0F, 200.0F});
@@ -905,7 +861,7 @@ TEST_CASE(
 ) {
     yard place;
     auto& w = place.world;
-    settle_flat_ground(place);
+    lay_level_plains(place);
     const auto leader = w.system<game::fighter_system>().spawn();
     stand_facing(w, leader, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
     const auto follower = follower_of(w, leader, {70.0F, 30.0F});
@@ -935,7 +891,7 @@ TEST_CASE(
 ) {
     yard place;
     auto& w = place.world;
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
     const auto leader = w.system<game::fighter_system>().spawn();
     stand_facing(w, leader, {0.0F, 0.0F}, {0.0F, 0.0F, 1.0F});
     const auto follower = follower_of(w, leader, {-150.0F, -200.0F});
@@ -1068,7 +1024,7 @@ auto skilled_fight(
     auto& w        = place.world;
     auto& fighters = w.system<game::fighter_system>();
     auto& brains   = w.system<game::brain_system>();
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
 
     const auto hero = fighters.spawn();
     fighters.become(hero, kind);
@@ -1185,7 +1141,7 @@ TEST_CASE(
     auto& w        = place.world;
     auto& fighters = w.system<game::fighter_system>();
     auto& brains   = w.system<game::brain_system>();
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
 
     const auto hero = fighters.spawn();
     fighters.become(hero, class_named("warrior"));
@@ -1259,7 +1215,7 @@ TEST_CASE(
     yard place;
     auto& w        = place.world;
     auto& fighters = w.system<game::fighter_system>();
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
 
     const auto archer = fighters.spawn();
     w.system<game::outfit_system>().grant(archer);
@@ -1292,7 +1248,7 @@ TEST_CASE(
     auto& w        = place.world;
     auto& fighters = w.system<game::fighter_system>();
     auto& brains   = w.system<game::brain_system>();
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
 
     const auto archer = fighters.spawn();
     fighters.become(archer, class_named("archer"));
@@ -1342,7 +1298,7 @@ TEST_CASE(
     auto& w        = place.world;
     auto& fighters = w.system<game::fighter_system>();
     auto& brains   = w.system<game::brain_system>();
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
 
     std::array<ecs::entity, 2> allies{};
     for (std::size_t at = 0; at < allies.size(); ++at) {
@@ -1399,7 +1355,7 @@ TEST_CASE(
 ) {
     yard place;
     auto& w = place.world;
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
     auto& fighters = w.system<game::fighter_system>();
 
     const auto dummy = fighters.spawn();
@@ -1424,7 +1380,7 @@ TEST_CASE(
 ) {
     yard place;
     auto& w = place.world;
-    settle_flat_ground(place);
+    testing::lay_ground(place.world, yard_ground);
 
     auto& fighters = w.system<game::fighter_system>();
     auto& brains   = w.system<game::brain_system>();

@@ -10,6 +10,7 @@ import vw.world;
 import vw.game;
 import vw.game.client;
 import vw.gfx;
+import vw.testing;
 
 using namespace vw;
 using keyboard::keys;
@@ -37,30 +38,30 @@ constexpr int32 units_per_voxel = 8;
 constexpr float32 tick_seconds  = 1.0F / 60.0F;
 
 struct archer {
-    task_executor jobs;
     ecs::world world;
-    vw::content::vox_parser_plain parser;
     vw::content::model_library library{
         world.system<vw::ecs::model_system>().store(), world.catalog(), VW_ASSET_DIR
     };
-    vw::content::asset_storage assets{parser, library};
+    vw::content::asset_storage assets{testing::shelf().parser(), library};
     ecs::entity player;
 
     explicit archer(
         bool with_bag = false
     ) {
-        assets.load_prefab("p_humanoid", vw::content::asset_ref{"prefabs/p_humanoid.vox"});
-        assets.load_prefab("p_sword", vw::content::asset_ref{"prefabs/p_sword.vox"});
-        assets.load_prefab("p_shield", vw::content::asset_ref{"prefabs/p_shield.vox"});
-        assets.load_prefab("p_bow", vw::content::asset_ref{"prefabs/p_bow.vox"});
-        assets.load_prefab("p_arrow", vw::content::asset_ref{"prefabs/p_arrow.vox"});
+        testing::shelf().load(
+            assets, "p_humanoid", vw::content::asset_ref{"prefabs/p_humanoid.vox"}
+        );
+        testing::shelf().load(assets, "p_sword", vw::content::asset_ref{"prefabs/p_sword.vox"});
+        testing::shelf().load(assets, "p_shield", vw::content::asset_ref{"prefabs/p_shield.vox"});
+        testing::shelf().load(assets, "p_bow", vw::content::asset_ref{"prefabs/p_bow.vox"});
+        testing::shelf().load(assets, "p_arrow", vw::content::asset_ref{"prefabs/p_arrow.vox"});
         if (with_bag) {
             auto items = game::item_catalog::load(std::string{VW_ASSET_DIR} + "/data/items.json");
             REQUIRE(items.has_value());
             for (const game::item_template& kind : items->kinds()) {
                 for (const std::string& piece : kind.looks.prefabs) {
-                    assets.load_prefab(
-                        piece, vw::content::asset_ref{std::format("prefabs/{}.vox", piece)}
+                    testing::shelf().load(
+                        assets, piece, vw::content::asset_ref{std::format("prefabs/{}.vox", piece)}
                     );
                 }
             }
@@ -70,7 +71,7 @@ struct archer {
             gfx::install_presentation(world);
             client::install_systems(world, assets, {}, {}, {}, classes_of_game());
         }
-        start_streaming_();
+        testing::lay_ground(world, {.units_per_voxel = units_per_voxel});
 
         player = world.system<game::fighter_system>().spawn();
         world.system<client::local_control_system>().control_locally(player);
@@ -174,16 +175,8 @@ struct archer {
 
 private:
     auto settle_() -> void {
-        auto& placement = world.system<game::surface_placement_system>();
-        for (int32 frame = 0; frame < 4000 && placement.is_waiting(player); ++frame) {
-            tick();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        const auto& streaming = world.system<ecs::world_grid_system>();
-        for (int32 frame = 0; frame < 20000 && streaming.get_stats().pending_count > 0; ++frame) {
-            tick();
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
+        const auto& placement = world.system<game::surface_placement_system>();
+        testing::wait_until([&] { return !placement.is_waiting(player); }, [&] { tick(); });
         const auto grounded = [&] {
             return world.get<ecs::rigid_body_state_component>(player).grounded;
         };
@@ -191,32 +184,6 @@ private:
             tick();
         }
         run_for(0.1F);
-    }
-
-    auto start_streaming_() -> void {
-        auto& grid = world.system<ecs::world_grid_system>();
-
-        ecs::perlin_terrain_generator::params terrain{};
-        terrain.world_bottom_y = -192;
-        terrain.island         = false;
-
-        ecs::plains_biome level{};
-        level.height   = 0.0F;
-        terrain.biomes = {level};
-
-        grid.set_grid(std::make_unique<ecs::world_grid>(world, units_per_voxel));
-        grid.set_loader(
-            std::make_unique<ecs::chunk_loader>(
-                std::make_unique<ecs::perlin_terrain_generator>(terrain), jobs
-            )
-        );
-
-        const auto viewer =
-            world.create()
-                .with<ecs::transform_component>()
-                .with<ecs::world_view_component>()
-                .get_entity();
-        world.edit<ecs::world_view_component>(viewer).view_distance = 2;
     }
 };
 

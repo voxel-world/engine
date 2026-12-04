@@ -413,7 +413,7 @@ public:
             quiet              = (waiting || placed_this_frame_ > 0) ? 0 : quiet + 1;
 
             if (waiting && placed_this_frame_ == 0) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                gs.loader()->wait_idle();
             }
         }
     }

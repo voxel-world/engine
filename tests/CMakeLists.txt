@@ -17,6 +17,23 @@ endif()
 include(CTest)
 include(Catch)
 
+add_library(vw_testing STATIC)
+target_sources(vw_testing
+    PUBLIC
+        FILE_SET CXX_MODULES BASE_DIRS support FILES
+            support/testing.cppm
+            support/ground.cppm
+            support/prefabs.cppm
+            support/waiting.cppm
+    PRIVATE
+        support/ground.cpp
+        support/prefabs.cpp
+)
+target_link_libraries(vw_testing PUBLIC vw_core vw_world_content vw_world)
+target_compile_features(vw_testing PUBLIC cxx_std_23)
+vw_use_std_module(vw_testing)
+vw_set_warnings(vw_testing)
+
 add_executable(core_tests
     core/types.test.cpp
     core/cube.test.cpp
@@ -236,12 +253,14 @@ add_executable(world_tests
     world/variant_subtree.test.cpp
     world/rig.test.cpp
     world/grid_voxels.test.cpp
+    support/testing.test.cpp
 )
 
 target_link_libraries(world_tests PRIVATE
     vw_core
     vw_world_content
     vw_world
+    vw_testing
     Catch2::Catch2WithMain
 )
 
@@ -274,6 +293,7 @@ target_link_libraries(game_tests PRIVATE
     vw_world_content
     vw_world
     vw_game
+    vw_testing
     Catch2::Catch2WithMain
 )
 
@@ -306,7 +326,7 @@ if(VW_BUILD_GFX)
         game/client/tick.test.cpp
         game/client/vfx.test.cpp
     )
-    target_link_libraries(game_client_tests PRIVATE vw_game_client Catch2::Catch2WithMain)
+    target_link_libraries(game_client_tests PRIVATE vw_game_client vw_testing Catch2::Catch2WithMain)
     target_compile_definitions(game_client_tests PRIVATE VW_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")
     target_compile_features(game_client_tests PRIVATE cxx_std_23)
     vw_use_std_module(game_client_tests)
