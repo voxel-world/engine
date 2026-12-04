@@ -27,6 +27,7 @@ struct engine_config {
     int32 width       = 1280;
     int32 height      = 720;
     std::string title = "Voxel World";
+    bool decorated    = true;
     bench_config bench;
     uint32 msaa_samples = msaa_sample_count;
 };

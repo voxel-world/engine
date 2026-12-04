@@ -92,4 +92,37 @@ private:
     );
 }
 
+struct window_size {
+    int32 width    = 1280;
+    int32 height   = 720;
+    bool decorated = true;
+};
+
+[[nodiscard]] auto resolution_of(
+    const arg_reader& args
+) -> window_size {
+    const auto wanted = args.text("--resolution");
+    if (!wanted) {
+        return {};
+    }
+
+    const auto split = wanted->find('x');
+    if (split != std::string_view::npos) {
+        const std::string_view wide = wanted->substr(0, split);
+        const std::string_view high = wanted->substr(split + 1);
+
+        window_size size{.width = 0, .height = 0, .decorated = false};
+        const auto wide_done = std::from_chars(wide.data(), wide.data() + wide.size(), size.width);
+        const auto high_done = std::from_chars(high.data(), high.data() + high.size(), size.height);
+        const bool parsed    = wide_done.ec == std::errc{} &&
+            wide_done.ptr == wide.data() + wide.size() && high_done.ec == std::errc{} &&
+            high_done.ptr == high.data() + high.size();
+        if (parsed && size.width > 0 && size.height > 0) {
+            return size;
+        }
+    }
+
+    throw std::runtime_error(std::format("resolution '{}' is not WIDTHxHEIGHT", *wanted));
+}
+
 }  // namespace vw::testbed

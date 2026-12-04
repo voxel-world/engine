@@ -62,7 +62,9 @@ auto engine::initialize_(
         }
     }
 
-    window_         = std::make_unique<window>(settings.width, settings.height, settings.title);
+    window_ = std::make_unique<window>(
+        settings.width, settings.height, settings.title, settings.decorated
+    );
     vulkan_context_ = std::make_unique<vulkan_context>(*window_);
     renderer_       = std::make_unique<renderer_type>(
         *vulkan_context_, *window_, get_catalog(), *executor_, settings.msaa_samples, bench_.present
@@ -633,11 +635,15 @@ auto engine::write_bench_report_(
         return;
     }
 
+    const vec2<uint32> extent    = renderer_->get_render_extent();
+    const std::string resolution = std::format("{}x{}", extent.x, extent.y);
+
     report structured;
     structured.section("run")
         .value("gpu", std::string_view{static_cast<const char*>(props.deviceName)})
         .value("build", build_info::build_type)
         .value("present_mode", std::string_view{renderer_->get_present_mode_name()})
+        .value("resolution", std::string_view{resolution})
         .value("msaa_samples", static_cast<uint64>(renderer_->get_msaa_samples()))
         .value("frames_in_flight", static_cast<uint64>(renderer_type::get_frames_in_flight()))
         .value("warmup_frames", static_cast<uint64>(bench_.warmup_frames))

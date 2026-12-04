@@ -134,6 +134,10 @@ testbed_app::testbed_app(
         day_night_.apply(renderer);
     }
 
+    if (args.text("--wind-speed")) {
+        renderer.get_wind_settings().speed = args.real("--wind-speed", 1.0F);
+    }
+
     if (args.text("--sun-elevation")) {
         sun_pinned_             = true;
         const float32 elevation = math::radians(args.real("--sun-elevation", 90.0f));
