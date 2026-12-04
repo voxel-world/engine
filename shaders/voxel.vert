@@ -141,4 +141,5 @@ void main() {
     fragClipNow    = ubo.proj * ubo.view * worldPos;
     fragClipBefore = ubo.previous_view_projection * worldBefore;
     gl_Position    = fragClipNow;
+    gl_Position.xy += ubo.jitter.xy * gl_Position.w;
 }

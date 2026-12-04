@@ -1,0 +1,160 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+
+layout(set = 1, binding = 0) uniform sampler2D lit;
+layout(set = 1, binding = 1) uniform sampler2D depthMap;
+layout(set = 1, binding = 2) uniform sampler2D motionMap;
+layout(set = 1, binding = 3) uniform sampler2D history;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D resolved;
+layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D historyOut;
+
+layout(push_constant) uniform TaaPush {
+    uvec4 extent;
+    vec4 params;
+} push;
+
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 ycocgOf(vec3 rgb) {
+    return vec3(
+        dot(rgb, vec3(0.25, 0.5, 0.25)),
+        dot(rgb, vec3(0.5, 0.0, -0.5)),
+        dot(rgb, vec3(-0.25, 0.5, -0.25))
+    );
+}
+
+vec3 rgbOf(vec3 ycocg) {
+    float base = ycocg.x - ycocg.z;
+    return vec3(base + ycocg.y, ycocg.x + ycocg.z, base - ycocg.y);
+}
+
+vec4 litAt(ivec2 pixel) {
+    ivec2 inside = clamp(pixel, ivec2(0), ivec2(push.extent.xy) - 1);
+    return texelFetch(lit, inside, 0);
+}
+
+vec4 historyAt(vec2 uv) {
+    vec2 size     = vec2(push.extent.xy);
+    vec2 position = uv * size;
+    vec2 centre   = floor(position - 0.5) + 0.5;
+    vec2 f        = position - centre;
+
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+
+    vec2 w12 = w1 + w2;
+    vec2 at0  = (centre - 1.0) / size;
+    vec2 at3  = (centre + 2.0) / size;
+    vec2 at12 = (centre + (w2 / w12)) / size;
+
+    vec4 sum = vec4(0.0);
+    sum += textureLod(history, vec2(at12.x, at0.y), 0.0) * (w12.x * w0.y);
+    sum += textureLod(history, vec2(at0.x, at12.y), 0.0) * (w0.x * w12.y);
+    sum += textureLod(history, vec2(at12.x, at12.y), 0.0) * (w12.x * w12.y);
+    sum += textureLod(history, vec2(at3.x, at12.y), 0.0) * (w3.x * w12.y);
+    sum += textureLod(history, vec2(at12.x, at3.y), 0.0) * (w12.x * w3.y);
+
+    float weight = (w12.x * w0.y) + (w0.x * w12.y) + (w12.x * w12.y) + (w3.x * w12.y) +
+                   (w12.x * w3.y);
+    return max(sum / weight, vec4(0.0));
+}
+
+vec2 skyMotion(vec2 uv) {
+    vec2 ndc    = (uv * 2.0) - 1.0;
+    vec4 inView = ubo.inverse_projection * vec4(ndc, 0.0, 1.0);
+    vec3 eyeTo  = inView.xyz / max(abs(inView.w), 1e-6);
+    vec3 away   = mat3(ubo.inverse_view) * eyeTo;
+    vec4 before = ubo.previous_view_projection * vec4(ubo.viewPos + away, 1.0);
+    if (before.w <= 0.0) {
+        return vec2(0.0);
+    }
+    return (ndc - (before.xy / before.w)) * 0.5;
+}
+
+vec3 clipToBox(vec3 low, vec3 high, vec3 from) {
+    vec3 middle = 0.5 * (high + low);
+    vec3 reach  = 0.5 * (high - low) + 1e-4;
+    vec3 offset = from - middle;
+    vec3 units  = abs(offset / reach);
+    float most  = max(units.x, max(units.y, units.z));
+    return most > 1.0 ? middle + (offset / most) : from;
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+        return;
+    }
+
+    vec4 current = litAt(pixel);
+
+    if (push.extent.z != 0u) {
+        imageStore(resolved, pixel, current);
+        imageStore(historyOut, pixel, current);
+        return;
+    }
+
+    vec3 moment1   = vec3(0.0);
+    vec3 moment2   = vec3(0.0);
+    float alphaLow  = current.a;
+    float alphaHigh = current.a;
+    float nearest   = -1.0;
+    ivec2 nearestAt = pixel;
+
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 at   = pixel + ivec2(x, y);
+            vec4 seen  = litAt(at);
+            vec3 c     = ycocgOf(seen.rgb);
+            moment1   += c;
+            moment2   += c * c;
+            alphaLow   = min(alphaLow, seen.a);
+            alphaHigh  = max(alphaHigh, seen.a);
+
+            ivec2 inside = clamp(at, ivec2(0), ivec2(push.extent.xy) - 1);
+            float depth  = texelFetch(depthMap, inside, 0).r;
+            if (depth > nearest) {
+                nearest   = depth;
+                nearestAt = inside;
+            }
+        }
+    }
+
+    vec2 size   = vec2(push.extent.xy);
+    vec2 uv     = (vec2(pixel) + 0.5) / size;
+    vec2 motion = nearest > 0.0 ? texelFetch(motionMap, nearestAt, 0).xy : skyMotion(uv);
+    vec2 back   = uv - motion;
+
+    if (any(lessThan(back, vec2(0.0))) || any(greaterThan(back, vec2(1.0)))) {
+        imageStore(resolved, pixel, current);
+        imageStore(historyOut, pixel, current);
+        return;
+    }
+
+    vec3 mean   = moment1 / 9.0;
+    vec3 spread = sqrt(max((moment2 / 9.0) - (mean * mean), 0.0));
+    const float gamma = 1.0;
+
+    vec4 before   = historyAt(back);
+    vec3 clipped  = clipToBox(mean - (gamma * spread), mean + (gamma * spread), ycocgOf(before.rgb));
+    vec3 previous = rgbOf(clipped);
+    float alpha   = clamp(before.a, alphaLow, alphaHigh);
+
+    float keep        = push.params.x;
+    float weightNow   = (1.0 - keep) / (1.0 + dot(current.rgb, LUMA));
+    float weightThen  = keep / (1.0 + dot(previous, LUMA));
+    float total       = weightNow + weightThen;
+
+    vec4 blended = vec4(
+        ((current.rgb * weightNow) + (max(previous, vec3(0.0)) * weightThen)) / total,
+        ((current.a * weightNow) + (alpha * weightThen)) / total
+    );
+
+    imageStore(resolved, pixel, blended);
+    imageStore(historyOut, pixel, blended);
+}

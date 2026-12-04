@@ -205,6 +205,18 @@ auto debug_window::render_lighting_panel() -> void {
         ImGui::TreePop();
     }
 
+    if (ImGui::TreeNode("Temporal AA")) {
+        auto& taa = renderer.get_taa_settings();
+
+        ImGui::Checkbox("enabled##taa", &taa.enabled);
+        ImGui::SliderFloat("history##taa", &taa.history_weight, 0.0f, 0.98f, "%.2f");
+
+        if (reset_button("reset##taa")) {
+            taa = taa_settings{};
+        }
+        ImGui::TreePop();
+    }
+
     if (ImGui::TreeNode("Bloom")) {
         auto& bloom = renderer.get_bloom_settings();
 

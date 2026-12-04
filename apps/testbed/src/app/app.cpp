@@ -114,6 +114,13 @@ testbed_app::testbed_app(
         renderer.get_cluster_settings().cap = cap;
     }
 
+    if (const auto taa = args.text("--taa")) {
+        if (*taa != "on" && *taa != "off") {
+            throw std::runtime_error(std::format("--taa takes on or off, not '{}'", *taa));
+        }
+        renderer.get_taa_settings().enabled = *taa == "on";
+    }
+
     if (const auto wanted = args.text("--debug-view")) {
         const auto found = std::ranges::find(gfx::debug_view_names, *wanted);
         if (found == gfx::debug_view_names.end()) {

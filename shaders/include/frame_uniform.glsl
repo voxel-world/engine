@@ -79,6 +79,8 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 inverse_view;
 
     mat4 previous_view_projection;
+
+    vec4 jitter;
 } ubo;
 
 const uint SKIPS_CORNERS      = 1u << 0u;

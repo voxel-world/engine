@@ -54,6 +54,8 @@ renderer::renderer(
         std::make_unique<shader>(*context_, "shaders/mark.frag.spv", shader_type::FRAGMENT);
     overdraw_fragment_shader_ =
         std::make_unique<shader>(*context_, "shaders/overdraw.frag.spv", shader_type::FRAGMENT);
+    wireframe_fragment_shader_ =
+        std::make_unique<shader>(*context_, "shaders/wireframe.frag.spv", shader_type::FRAGMENT);
 
     debug_vertex_shader_ =
         std::make_unique<shader>(*context_, "shaders/debug.vert.spv", shader_type::VERTEX);
@@ -75,6 +77,9 @@ renderer::renderer(
     create_point_lights_descriptor_set_layout();
     create_palette_descriptor_set_layout();
     create_descriptor_pool();
+    taa_ = std::make_unique<temporal_aa>(
+        *context_, descriptor_pool_, uniform_descriptor_set_layout_, swapchain_extent_
+    );
     model_volumes_ = std::make_unique<model_occupancy_buffer>(*context_);
     occupancy_ = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
     light_cache_ = std::make_unique<light_cache>(
@@ -202,7 +207,15 @@ auto renderer::bind_lighting_inputs_() -> void {
             .shading = gbuffer_->shading().view,
             .motion  = gbuffer_->motion().view,
             .depth   = depth_image_view_,
-            .scene   = scene_image_view_,
+            .lit     = lit_.view,
+        }
+    );
+    taa_->bind_inputs(
+        taa_inputs{
+            .lit      = lit_.view,
+            .depth    = depth_image_view_,
+            .motion   = gbuffer_->motion().view,
+            .resolved = scene_image_view_,
         }
     );
 }
@@ -213,6 +226,7 @@ renderer::~renderer() {
 
     occupancy_view_.reset();
     lighting_.reset();
+    taa_.reset();
     light_cache_.reset();
     occupancy_.reset();
     model_volumes_.reset();
@@ -1113,11 +1127,23 @@ auto renderer::create_color_resources() -> void {
         scene_image_, post_process::scene_format, vk::ImageAspectFlagBits::eColor
     );
 
+    lit_ = make_render_target(
+        *context_,
+        swapchain_extent_,
+        post_process::scene_format,
+        vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled,
+        vk::ImageAspectFlagBits::eColor
+    );
+
     if (gbuffer_ == nullptr) {
         gbuffer_ = std::make_unique<gbuffer>(*context_, swapchain_extent_);
     } else {
         gbuffer_->resize(swapchain_extent_);
     }
+    if (taa_ != nullptr) {
+        taa_->resize(swapchain_extent_);
+    }
+    taa_fresh_ = true;
 }
 
 auto renderer::create_depth_resources() -> void {
@@ -1322,7 +1348,7 @@ auto renderer::create_graphics_pipeline() -> void {
 }
 auto renderer::create_wireframe_pipeline() -> void {
     vk::PipelineShaderStageCreateInfo shader_stages[] = {
-        vertex_shader_->get_stage_info(), fragment_shader_->get_stage_info()
+        vertex_shader_->get_stage_info(), wireframe_fragment_shader_->get_stage_info()
     };
 
     auto binding_description    = quad::get_binding_descriptions();
@@ -1372,7 +1398,7 @@ auto renderer::create_wireframe_pipeline() -> void {
 
     vk::PipelineColorBlendStateCreateInfo color_blending{};
     color_blending.logicOpEnable   = vk::False;
-    color_blending.attachmentCount = gbuffer_formats::color_count;
+    color_blending.attachmentCount = 1;
     color_blending.pAttachments    = color_blend_attachments.data();
 
     vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
@@ -1382,7 +1408,7 @@ auto renderer::create_wireframe_pipeline() -> void {
     depth_stencil.depthBoundsTestEnable = vk::False;
     depth_stencil.stencilTestEnable     = vk::False;
 
-    const target_formats targets                    = world_targets_();
+    const target_formats targets                    = scene_targets_();
     const vk::PipelineRenderingCreateInfo rendering = targets.rendering_info();
     vk::GraphicsPipelineCreateInfo pipeline_info{};
     pipeline_info.stageCount          = 2;
@@ -1594,12 +1620,15 @@ auto renderer::create_descriptor_pool() -> void {
             vk::DescriptorType::eCombinedImageSampler,
             static_cast<uint32>(frames_in_flight) + post_process::sampled_image_count +
                 static_cast<uint32>(frames_in_flight * occupancy_clipmap::layout::level_count) +
-                static_cast<uint32>(light_cache::cascade_count * 2) + lighting_pass::sampled_inputs
+                static_cast<uint32>(light_cache::cascade_count * 2) +
+                lighting_pass::sampled_inputs +
+                (temporal_aa::sampled_inputs * temporal_aa::history_count)
         },
         vk::DescriptorPoolSize{
             vk::DescriptorType::eStorageImage,
             static_cast<uint32>(frames_in_flight * light_cache::cascade_count * 2) +
-                lighting_pass::storage_inputs
+                lighting_pass::storage_inputs +
+                (temporal_aa::storage_outputs * temporal_aa::history_count)
         }
     };
 
@@ -1815,6 +1844,7 @@ auto renderer::cleanup_swapchain() -> void {
 }
 
 auto renderer::cleanup_color_resources() -> void {
+    destroy_render_target(*context_, lit_);
     if (scene_image_view_ != nullptr) {
         context_->get_device().destroyImageView(scene_image_view_);
         scene_image_view_ = nullptr;
@@ -1875,6 +1905,17 @@ auto renderer::recreate_swapchain() -> void {
 auto renderer::render_world_pass(
     world_type& world, const camera& camera
 ) -> void {
+    const bool resolves = taa_active_(camera);
+    if (resolves) {
+        const vec2f offset = halton_jitter(jitter_frame_++);
+        jitter_            = vec2f{
+            2.0F * offset.x / static_cast<float32>(swapchain_extent_.width),
+            2.0F * offset.y / static_cast<float32>(swapchain_extent_.height),
+        };
+    } else {
+        jitter_ = vec2f{0.0F, 0.0F};
+    }
+
     const mat4f view_projection = camera.get_projection_matrix() * camera.get_view_matrix();
     if (!motion_primed_) {
         previous_view_projection_ = view_projection;
@@ -1893,8 +1934,10 @@ auto renderer::render_world_pass(
         const vec4f scene_clear =
             debug_view_ == debug_view::overdraw ? vec4f{0.0f, 0.0f, 0.0f, 0.0f} : sky_clear;
         render_forward_(world, camera, scene_clear);
+        taa_fresh_ = true;
     } else {
         render_deferred_(world, camera, sky_clear);
+        resolve_taa_(resolves);
     }
 
     stats_.timing.world_pass_debug_ms = measure_ms([&] { render_overlay_(); });
@@ -1903,10 +1946,42 @@ auto renderer::render_world_pass(
     previous_wind_            = wind_push_();
 }
 
+auto renderer::taa_active_(
+    const camera& camera
+) const -> bool {
+    return taa_settings_.enabled && debug_view_ == debug_view::off && !draws_forward_(camera);
+}
+
+auto renderer::resolve_taa_(
+    bool active
+) -> void {
+    taa_->advance();
+    const std::array images{
+        image_use{.image = lit_target_, .how = accesses::compute_sampled},
+        image_use{.image = depth_target_, .how = accesses::compute_sampled},
+        image_use{.image = motion_target_, .how = accesses::compute_sampled},
+        image_use{.image = history_targets_[taa_->read_slot()], .how = accesses::compute_sampled},
+        image_use{
+            .image    = history_targets_[taa_->written_slot()],
+            .how      = accesses::compute_storage_write,
+            .discards = true,
+        },
+        image_use{.image = scene_target_, .how = accesses::compute_storage_write, .discards = true},
+    };
+
+    auto cmd = command_buffers_[current_frame_];
+    graph_.run(cmd, frame_pass{.name = "taa", .images = images}, [&] {
+        gpu_timer_->begin(cmd, gpu_stage::taa);
+        taa_->dispatch(cmd, descriptor_sets_[current_frame_], taa_settings_, !active || taa_fresh_);
+        gpu_timer_->end(cmd, gpu_stage::taa);
+    });
+    taa_fresh_ = !active;
+}
+
 auto renderer::draws_forward_(
     const camera& camera
 ) const -> bool {
-    return debug_view_ == debug_view::overdraw ||
+    return current_render_mode_ != render_mode::lit || debug_view_ == debug_view::overdraw ||
         (debug_view_ == debug_view::occupancy && !camera.is_orthographic());
 }
 
@@ -2027,7 +2102,7 @@ auto renderer::render_deferred_(
         image_use{.image = normal_target_, .how = accesses::compute_sampled},
         image_use{.image = shading_target_, .how = accesses::compute_sampled},
         image_use{.image = motion_target_, .how = accesses::compute_sampled},
-        image_use{.image = scene_target_, .how = accesses::compute_storage_write, .discards = true},
+        image_use{.image = lit_target_, .how = accesses::compute_storage_write, .discards = true},
     };
     graph_.run(cmd, frame_pass{.name = "lighting", .images = lit}, [&] {
         gpu_timer_->begin(cmd, gpu_stage::lighting);
@@ -2206,6 +2281,11 @@ auto renderer::track_frame_resources_() -> void {
     normal_target_  = graph_.add_image(gbuffer_->normal().image, vk::ImageAspectFlagBits::eColor);
     shading_target_ = graph_.add_image(gbuffer_->shading().image, vk::ImageAspectFlagBits::eColor);
     motion_target_  = graph_.add_image(gbuffer_->motion().image, vk::ImageAspectFlagBits::eColor);
+    lit_target_     = graph_.add_image(lit_.image, vk::ImageAspectFlagBits::eColor);
+    for (uint32 slot = 0; slot < temporal_aa::history_count; ++slot) {
+        history_targets_[slot] =
+            graph_.add_image(taa_->history(slot).image, vk::ImageAspectFlagBits::eColor);
+    }
 
     shown_targets_.clear();
     for (const vk::Image shown : swapchain_images_) {
@@ -2423,6 +2503,7 @@ auto renderer::update_uniform_buffer(
     const mat4f inverse_view = math::inverse_matrix(view_matrix).value_or(math::identity_matrix());
     memcpy(ubo.inverse_view, inverse_view.cptr(), sizeof(mat4f));
     memcpy(ubo.previous_view_projection, previous_view_projection_.cptr(), sizeof(mat4f));
+    ubo.jitter = vec4f{jitter_.x, jitter_.y, 0.0F, 0.0F};
 
     ubo.view_pos = camera.get_position();
 

@@ -118,7 +118,7 @@ auto lighting_pass::bind_inputs(
         {sampler_, inputs.motion, vk::ImageLayout::eShaderReadOnlyOptimal},
         {sampler_, inputs.depth, vk::ImageLayout::eShaderReadOnlyOptimal},
     }};
-    const vk::DescriptorImageInfo scene{nullptr, inputs.scene, vk::ImageLayout::eGeneral};
+    const vk::DescriptorImageInfo scene{nullptr, inputs.lit, vk::ImageLayout::eGeneral};
 
     const std::array writes{
         vk::WriteDescriptorSet{

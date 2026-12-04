@@ -86,8 +86,11 @@ public:
         return present_;
     }
     auto set_present_settings(const present_settings& present) -> void;
-    [[nodiscard]] static auto get_antialiasing_name() -> std::string_view {
-        return "none";
+    [[nodiscard]] auto get_antialiasing_name() const -> std::string_view {
+        return taa_settings_.enabled ? "taa" : "none";
+    }
+    [[nodiscard]] auto get_taa_settings() -> taa_settings& {
+        return taa_settings_;
     }
     [[nodiscard]] static constexpr auto get_frames_in_flight() -> uint32 {
         return static_cast<uint32>(frames_in_flight);
@@ -270,6 +273,8 @@ private:
     auto render_deferred_(world_type& world, const camera& camera, vec4f sky) -> void;
     auto render_overlay_() -> void;
     auto bind_lighting_inputs_() -> void;
+    auto resolve_taa_(bool active) -> void;
+    [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
     [[nodiscard]] auto composite_targets_() const -> target_formats;
     auto cover_swapchain_() -> void;
     [[nodiscard]] auto tonemap_push_() const -> vec4f;
@@ -371,6 +376,8 @@ private:
     image_handle normal_target_;
     image_handle shading_target_;
     image_handle motion_target_;
+    image_handle lit_target_;
+    std::array<image_handle, temporal_aa::history_count> history_targets_{};
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -388,6 +395,7 @@ private:
     std::unique_ptr<shader> fragment_shader_;
     std::unique_ptr<shader> mark_fragment_shader_;
     std::unique_ptr<shader> overdraw_fragment_shader_;
+    std::unique_ptr<shader> wireframe_fragment_shader_;
 
     uint32 current_frame_       = 0;
     uint64 frame_counter_       = 0;
@@ -446,6 +454,12 @@ private:
     vec4f previous_wind_{};
     bool motion_primed_ = false;
     std::unique_ptr<lighting_pass> lighting_;
+    std::unique_ptr<temporal_aa> taa_;
+    taa_settings taa_settings_;
+    render_target lit_;
+    vec2f jitter_{};
+    uint64 jitter_frame_ = 0;
+    bool taa_fresh_      = true;
     std::unique_ptr<light_cache> light_cache_;
     light_cache_settings light_cache_settings_;
 

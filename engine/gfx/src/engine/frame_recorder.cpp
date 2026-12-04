@@ -115,6 +115,7 @@ constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::world_pass>(),
     gpu_stage_desc<gpu_stage::world_geometry>(),
     gpu_stage_desc<gpu_stage::lighting>(),
+    gpu_stage_desc<gpu_stage::taa>(),
     gpu_stage_desc<gpu_stage::overlay>(),
     gpu_stage_desc<gpu_stage::world_imgui>(),
     gpu_stage_desc<gpu_stage::bloom>(),

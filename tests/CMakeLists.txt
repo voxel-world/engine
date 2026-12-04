@@ -396,6 +396,7 @@ if(VW_BUILD_GFX)
         gfx/frame_graph.test.cpp
         gfx/gbuffer.test.cpp
         gfx/motion_ledger.test.cpp
+        gfx/temporal_aa.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

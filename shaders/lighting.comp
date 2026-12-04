@@ -54,7 +54,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 color        = surface.albedo;
 
     vec2 centre = vec2(pixel) + 0.5;
-    vec2 ndc    = (centre / vec2(push.extent.xy)) * 2.0 - 1.0;
+    vec2 ndc    = ((centre / vec2(push.extent.xy)) * 2.0 - 1.0) - ubo.jitter.xy;
     vec4 inView = ubo.inverse_projection * vec4(ndc, depth, 1.0);
     vec3 eyeTo  = inView.xyz / inView.w;
     vec3 fragPos   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);

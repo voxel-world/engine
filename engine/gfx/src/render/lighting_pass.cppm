@@ -40,7 +40,7 @@ struct lighting_inputs {
     vk::ImageView shading;
     vk::ImageView motion;
     vk::ImageView depth;
-    vk::ImageView scene;
+    vk::ImageView lit;
 };
 
 class lighting_pass final {
