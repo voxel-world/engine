@@ -58,9 +58,6 @@ Coverage перечисляет test targets: новая цель должна �
 BMI, а mtime после checkout не гарантирует пересборку — риск несвежих модулей.
 Windows Release собирается почти вдвое дольше Debug из-за оптимизатора на 4 ядрах
 runner; аномальных единиц трансляции нет (`/d2cgsummary`), `/Zc:inline` не ускоряет.
-MSVC сам распараллеливает кодогенерацию внутри `cl.exe`, поэтому Windows jobs строят
-с `--parallel` по числу ядер, а не с умолчанием Ninja (ядра + 2): на 4 ядрах это
-быстрее на 7–11 %.
 
 Linux toolchain требует согласованной libc++ у движка и зависимостей.
 Overlay triplet — cmake/triplets/x64-linux-libcxx.cmake. CC/CXX из workflow задают
