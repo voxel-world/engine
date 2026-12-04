@@ -531,15 +531,25 @@ TEST_CASE(
             {3.0F, 2.0F, 3.0F}
         ));
     }
-    b.run_for(15.0F);
-    std::vector<vec3f> settled;
-    for (const auto one : heap) {
-        settled.push_back(b.at(one));
+    const auto step = [&] { b.steps.step(b.bodies, &b.field, step_seconds, pull); };
+    step();
+    for (int32 tick = 0; tick < 60 * 17 && b.steps.report().awake > 0; ++tick) {
+        step();
     }
-    b.run_for(2.0F);
+    REQUIRE(b.steps.report().awake == 0);
+
+    std::vector<vec3f> before;
+    for (const auto one : heap) {
+        before.push_back(b.at(one));
+        b.bodies.wake(one);
+    }
     float32 crept = 0.0F;
+    step();
+    for (int32 tick = 0; tick < 60 * 2 && b.steps.report().awake > 0; ++tick) {
+        step();
+    }
     for (std::size_t index = 0; index < heap.size(); ++index) {
-        crept += math::length(b.at(heap[index]) - settled[index]);
+        crept += math::length(b.at(heap[index]) - before[index]);
     }
     CHECK(crept < 5.0F);
     CHECK(b.steps.report().awake == 0);

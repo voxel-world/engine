@@ -56,7 +56,7 @@ public:
 
         int32 quiet = 0;
 
-        for (int32 frame = 0; frame < max_frames && quiet < quiet_frames; ++frame) {
+        for (int32 frame = 0; frame < max_frames && quiet < quiet_frames_(); ++frame) {
             world_->update(0.016F);
             observe_();
 
@@ -108,19 +108,25 @@ public:
     }
 
 private:
-    static constexpr int32 max_frames   = 4000;
-    static constexpr int32 quiet_frames = 120;
+    static constexpr int32 max_frames = 4000;
+
+    [[nodiscard]] auto quiet_frames_() const -> int32 {
+        return (std::max(most_levels_, 1) * 2) + 2;
+    }
 
     auto observe_() -> void {
         placed_this_frame_ = 0;
 
-        world_->system<world_grid_system>().grid()->for_each_chunk(
-            [&](vec3i coord, const chunk& c) {
-                if (first_seen_.try_emplace(coord, c.get_model().id()).second) {
-                    ++placed_this_frame_;
-                }
+        const auto& grid = *world_->system<world_grid_system>().grid();
+        grid.for_each_chunk([&](vec3i coord, const chunk& c) {
+            if (first_seen_.try_emplace(coord, c.get_model().id()).second) {
+                ++placed_this_frame_;
+                most_levels_ = std::max(
+                    most_levels_,
+                    static_cast<int32>(grid.column_levels(vec2i{coord.x, coord.z}).size())
+                );
             }
-        );
+        });
     }
 
     world* world_;
@@ -128,6 +134,7 @@ private:
     entity viewer_;
     std::unordered_map<vec3i, vw::content::model_id> first_seen_;
     int32 placed_this_frame_ = 0;
+    int32 most_levels_       = 0;
 };
 
 }  // namespace
@@ -795,6 +802,29 @@ TEST_CASE(
     }
 }
 
+namespace {
+
+class slab_generator final : public terrain_generator {
+public:
+    static constexpr int32 levels = 4;
+
+    auto generate(
+        terrain_context& ctx
+    ) -> void override {
+        for (int32 level = 0; level < levels; ++level) {
+            auto draft = vw::content::model_draft::create(vec3i{chunk::size}).value();
+            for (int32 z = 0; z < chunk::size; ++z) {
+                for (int32 x = 0; x < chunk::size; ++x) {
+                    draft.set_voxel({x, 0, z}, voxel{color_ids::green[6]}).value();
+                }
+            }
+            ctx.chunks.push_back({.coord = {ctx.cx, level, ctx.cz}, .voxels = std::move(draft)});
+        }
+    }
+};
+
+}  // namespace
+
 TEST_CASE(
     "columns are placed from the viewer outwards", "[world][grid]"
 ) {
@@ -805,25 +835,29 @@ TEST_CASE(
 
     auto& gs = w.system<world_grid_system>();
     gs.set_grid(std::make_unique<world_grid>(w, 8));
-    gs.set_loader(
-        std::make_unique<chunk_loader>(
-            std::make_unique<perlin_terrain_generator>(shallow_params()), jobs
-        )
-    );
+    gs.set_loader(std::make_unique<chunk_loader>(std::make_unique<slab_generator>(), jobs));
 
     const entity viewer =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
     w.edit<world_view_component>(viewer).view_distance = wide_view;
 
     std::unordered_map<vec2i, int32> placed_at;
-    uint32 backlog = 0;
-    int32 quiet    = 0;
-    for (int32 frame = 0; frame < 4000 && quiet < 120; ++frame) {
+    uint32 backlog    = 0;
+    int32 quiet       = 0;
+    int32 most_levels = 1;
+    for (int32 frame = 0; frame < 4000 && quiet < most_levels + 2; ++frame) {
+        w.resource<frame_budget>().start(0.0F);
         w.step();
 
         bool placed = false;
         gs.grid()->for_each_chunk([&](vec3i coord, const chunk&) {
-            placed = placed_at.try_emplace(vec2i{coord.x, coord.z}, frame).second || placed;
+            const vec2i column{coord.x, coord.z};
+            if (placed_at.try_emplace(column, frame).second) {
+                placed      = true;
+                most_levels = std::max(
+                    most_levels, static_cast<int32>(gs.grid()->column_levels(column).size())
+                );
+            }
         });
 
         const auto& stats  = gs.get_stats();
