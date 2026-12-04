@@ -4,26 +4,23 @@
   и `dispatch((instance_count + 63) / 64, 1, 1)` в `cull_pipeline::dispatch`
   (`render/cull_pipeline.cpp`); `draw_command` (`resource/combined_buffer.cppm`);
   `write_bounds_`, `update_compute_descriptor_set_`, `write_visibility`
-  (`combined_buffer.cpp`); чтение результата в `renderer::render_world` и
-  `renderer::render_shadow_pass`.
+  (`combined_buffer.cpp`); чтение результата в `renderer::render_world`.
 - **GLSL:** `CullFrustumData`, `DrawCommand`, `AABB`, буферы набора 1, блок
   `PC` с `instance_count`, `local_size_x = 64`.
 - **Менять вместе:**
   - `AABB.min_point.w` — флаг «оси модели совпадают с мировыми»
     (`is_axis_aligned` в `combined_buffer.cpp`). `faces_away` применяется только
-    при нём и только в проходе 0. `max_point.w` не читается.
+    при нём. `max_point.w` не читается.
   - `eye` — однородная точка, её пишет `camera::culling_eye`: `w = 1` — положение
     глаза (перспектива), `w = 0` — направление на камеру (ортогональная
     проекция). `faces_away` умножает грань коробки на `eye.w`; убрать умножение
     — и ортогональный вид потеряет грани по одну сторону от начала координат.
-  - Проход 0 — камера, проход `1 + каскад` — тень. Выход делится на области:
-    `cull_ring_count` колец расстояния для камеры, за ними по области на каскад;
+  - Проход один — камера. Выход делится на области: `cull_ring_count` колец
+    расстояния и за ними область `hidden_region` для заслонённого;
     всего `combined_buffer::cull_region_count`. Команда пишется в
-    `region * instance_count * 6 + slot`, счёт — в `counts[region]`, где
-    `region` — кольцо у прохода 0 и `ring_count − 1 + pass` у теней.
+    `region * instance_count * 6 + slot`, счёт — в `counts[region]`.
     `render_world` читает кольцо `r` со смещения
-    `r * max_draws * sizeof(draw_command)` и счёт с `r * sizeof(uint32)`,
-    `render_shadow_pass` — область `cull_ring_count + каскад`. Размер буфера
+    `r * max_draws * sizeof(draw_command)` и счёт с `r * sizeof(uint32)`. Размер буфера
     команд и буфера счётчиков, обнуление счётчиков в `cull_pipeline::dispatch`
     и копия в `frame_probe::copy_cull_counts` считают по `cull_region_count` и
     `cull_ring_count` — поменял число колец, проверь все четыре.
@@ -31,10 +28,10 @@
     uniform, а не константами GLSL, так что источник один —
     `combined_buffer::cull_ring_count` и `cull_pipeline::rings_per_doubling`.
     `rings.xyz` — положение камеры, `rings.w` — ширина первого кольца в мировых
-    единицах (сторона чанка). `drawn_rings` (смещение 884) — сколько колец
+    единицах (сторона чанка). `drawn_rings` (смещение 404) — сколько колец
     рисует `render_world` в этом кадре: `ring_of` зажимает кольцо им, а
-    `ring_count` остаётся двенадцатью, потому что от него отсчитываются области
-    теней. Цикл `render_world` и поле обязаны получать одно число
+    `ring_count` остаётся двенадцатью, потому что за ним стоит область
+    заслонённого. Цикл `render_world` и поле обязаны получать одно число
     (`renderer::drawn_rings_`); формулу `ring_of` повторяет
     `cull_pipeline::rings_reaching`. В ортогональной проекции `ring_of` берёт глубину
     вдоль `eye.xyz`, поэтому `rings.xyz` обязано быть положением камеры и там.
@@ -42,17 +39,16 @@
     4 видимость.
   - `DrawCommand` и `draw_command` повторяют `vk::DrawIndexedIndirectCommand`.
 - **Сторож:** `static_assert` на смещения и размер у обеих структур:
-  `cull_frustum_ubo` (`planes` 0, `eye` 576, `pass_count` 592, `ring_count` 596,
-  `rings_per_doubling` 600, `rings` 608, `sizeof == 624` при пяти каскадах) в
+  `cull_frustum_ubo` (`planes` 0, `eye` 96, `ring_count` 112,
+  `rings_per_doubling` 116, `rings` 128, `sizeof == 416`) в
   `cull_pipeline.cppm` и `draw_command`
   (0, 4, 8, 12, 16, `sizeof == 20` и равенство
   `sizeof(vk::DrawIndexedIndirectCommand)`) в `combined_buffer.cppm`. Сдвинул
   поле в C++ — сборка встала, это и есть момент сдвинуть его в `cull.comp`.
   Сдвиг только в шейдере не ловит ничто. Слои валидации в Debug ловят привязки и
   размеры; смысл полей — ничто.
-- **Если разошлись:** модели пропадают или мигают при повороте камеры, тень
-  рисует список чужого прохода. Кольцо за пределом `cull_ring_count` пишет в
-  область тени или за конец буфера. `drawn_rings` больше числа рисуемых колец —
+- **Если разошлись:** модели пропадают или мигают при повороте камеры. Кольцо за
+  пределом `cull_ring_count` пишет в область заслонённого или за конец буфера. `drawn_rings` больше числа рисуемых колец —
   дальние модели пропадают; меньше — рисуется лишнее пустое кольцо. Сам порядок колец на картинку не влияет —
   ошибка в `ring_of` видна только счётчиком фрагментов (`--pipeline-stats`) и
   видом `overdraw`.

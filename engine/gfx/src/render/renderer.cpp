@@ -41,19 +41,12 @@ renderer::renderer(
     debug_fragment_shader_ =
         std::make_unique<shader>(*context_, "shaders/debug.frag.spv", shader_type::FRAGMENT);
 
-    shadow_vertex_shader_ =
-        std::make_unique<shader>(*context_, "shaders/shadow.vert.spv", shader_type::VERTEX);
-    shadow_fragment_shader_ =
-        std::make_unique<shader>(*context_, "shaders/shadow.frag.spv", shader_type::FRAGMENT);
-
     constexpr vk::DeviceSize initial_size = 512 * 2 * sizeof(debug_vertex);
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
         debug_vertex_buffers_[frame] = std::make_unique<vertex_buffer>(*context_, initial_size);
         debug_solid_vertex_buffers_[frame] =
             std::make_unique<vertex_buffer>(*context_, initial_size);
     }
-
-    shadow_map_ = std::make_unique<shadow_map>(*context_);
 
     create_swapchain();
     create_image_views();
@@ -73,16 +66,13 @@ renderer::renderer(
     );
     create_graphics_pipeline();
     create_wireframe_pipeline();
-    create_shadow_pipeline();
     create_debug_pipeline();
     create_framebuffers();
     create_command_buffers();
     create_sync_objects();
     create_uniform_buffers();
-    create_shadow_uniform_buffers();
     create_descriptor_sets();
-    create_shadow_descriptor_sets();
-    create_shadow_map_descriptor_sets();
+    create_vacant_descriptor_sets();
 
     create_imgui_descriptor_pool();
     init_imgui();
@@ -137,7 +127,7 @@ renderer::renderer(
         msaa_samples_,
         lit_pass_layouts{
             .uniform     = uniform_descriptor_set_layout_,
-            .shadow      = shadow_descriptor_set_layout_,
+            .vacant      = vacant_descriptor_set_layout_,
             .lights      = point_lights_descriptor_set_layout_,
             .palette     = palette_descriptor_set_layout_,
             .occupancy   = occupancy_->get_descriptor_set_layout(),
@@ -155,7 +145,7 @@ renderer::renderer(
         msaa_samples_,
         lit_pass_layouts{
             .uniform     = uniform_descriptor_set_layout_,
-            .shadow      = shadow_descriptor_set_layout_,
+            .vacant      = vacant_descriptor_set_layout_,
             .lights      = point_lights_descriptor_set_layout_,
             .palette     = palette_descriptor_set_layout_,
             .occupancy   = occupancy_->get_descriptor_set_layout(),
@@ -199,7 +189,6 @@ renderer::~renderer() {
     light_grid_.reset();
     blob_buffer_.reset();
     light_buffer_.reset();
-    shadow_map_.reset();
 
     cleanup_imgui();
 
@@ -207,7 +196,6 @@ renderer::~renderer() {
     cleanup_color_resources();
     cleanup_depth_resources();
     cleanup_pipelines();
-    cleanup_shadow_pipeline();
     cleanup_debug_pipeline();
     cleanup_point_lights_resources();
     cleanup_palette_resources();
@@ -466,10 +454,6 @@ auto renderer::get_ambient_settings() -> ambient_settings& {
     return ambient_settings_;
 }
 
-auto renderer::get_shadow_settings() -> shadow_settings& {
-    return shadow_map_->get_settings();
-}
-
 auto renderer::set_debug_view(
     debug_view view
 ) -> void {
@@ -478,15 +462,6 @@ auto renderer::set_debug_view(
 
 auto renderer::get_debug_view() const -> debug_view {
     return debug_view_;
-}
-
-auto renderer::get_cascade_splits() const -> const std::array<float32, shadow_map::cascade_count>& {
-    return shadow_map_->get_cascade_splits();
-}
-
-auto renderer::get_cascade_texel_sizes() const
-    -> const std::array<float32, shadow_map::cascade_count>& {
-    return shadow_map_->get_cascade_texel_sizes();
 }
 
 auto renderer::draw_colliders(
@@ -700,20 +675,6 @@ auto renderer::render(
         gpu_timer_->end(cmd, gpu_stage::buffer_upload);
     });
 
-    const bool shadows_on = shadow_map_->get_settings().enabled;
-
-    stats_.timing.shadow_map_update_ms = measure_ms([&] {
-        if (!shadows_on) {
-            return;
-        }
-        for (const auto& bounds : combined_buffer_pool_->get_touched_bounds()) {
-            shadow_map_->invalidate(bounds);
-        }
-        shadow_map_->update(camera, directional_light_settings_.direction);
-    });
-
-    const auto& cascade_frustums = shadow_map_->get_cascade_frustums();
-
     stats_.timing.light_gather_ms = measure_ms([&] {
         light_buffer_->update(world, camera.get_frustum(), camera.get_position(), current_frame_);
         blob_buffer_->update(world, current_frame_);
@@ -802,10 +763,7 @@ auto renderer::render(
             );
         }
 
-        const vw::spatial::frustum& view_frustum                  = camera.get_frustum();
-        const std::span<const vw::spatial::frustum> cull_cascades = shadows_on ?
-            std::span<const vw::spatial::frustum>{cascade_frustums} :
-            std::span<const vw::spatial::frustum>{};
+        const vw::spatial::frustum& view_frustum = camera.get_frustum();
 
         constexpr auto chunk_voxels =
             static_cast<float32>(gfx::occupancy_clipmap_layout::chunk_voxels);
@@ -820,7 +778,6 @@ auto renderer::render(
         cull_pipeline_->update_frustums(
             current_frame_,
             view_frustum,
-            cull_cascades,
             camera.culling_eye(),
             cull_rings{
                 .origin      = camera.get_position(),
@@ -857,15 +814,6 @@ auto renderer::render(
         }
 
         gpu_timer_->end(cmd, gpu_stage::compute_cull);
-    });
-
-    stats_.timing.shadow_pass_ms = measure_ms([&] {
-        if (!shadows_on) {
-            return;
-        }
-        gpu_timer_->begin(cmd, gpu_stage::shadow_pass);
-        render_shadow_pass(world, camera);
-        gpu_timer_->end(cmd, gpu_stage::shadow_pass);
     });
 
     stats_.timing.world_pass_ms = measure_ms([&] {
@@ -1433,20 +1381,9 @@ auto renderer::create_descriptor_set_layouts() -> void {
         "failed to create storage descriptor set layout"
     );
 
-    vk::DescriptorSetLayoutBinding shadow_layout_binding{};
-    shadow_layout_binding.binding            = 0;
-    shadow_layout_binding.descriptorType     = vk::DescriptorType::eCombinedImageSampler;
-    shadow_layout_binding.descriptorCount    = 1;
-    shadow_layout_binding.stageFlags         = vk::ShaderStageFlagBits::eFragment;
-    shadow_layout_binding.pImmutableSamplers = nullptr;
-
-    vk::DescriptorSetLayoutCreateInfo shadow_layout_info{};
-    shadow_layout_info.bindingCount = 1;
-    shadow_layout_info.pBindings    = &shadow_layout_binding;
-
-    shadow_descriptor_set_layout_ = vk_must(
-        context_->get_device().createDescriptorSetLayout(shadow_layout_info),
-        "failed to create shadow descriptor set layout"
+    vacant_descriptor_set_layout_ = vk_must(
+        context_->get_device().createDescriptorSetLayout(vk::DescriptorSetLayoutCreateInfo{}),
+        "failed to create vacant descriptor set layout"
     );
 }
 
@@ -1519,7 +1456,7 @@ auto renderer::create_graphics_pipeline() -> void {
     std::array<vk::DescriptorSetLayout, 7> descriptor_set_layouts = {
         uniform_descriptor_set_layout_,
         storage_descriptor_set_layout_,
-        shadow_descriptor_set_layout_,
+        vacant_descriptor_set_layout_,
         point_lights_descriptor_set_layout_,
         palette_descriptor_set_layout_,
         occupancy_->get_descriptor_set_layout(),
@@ -1917,6 +1854,18 @@ auto renderer::create_descriptor_pool() -> void {
     );
 }
 
+auto renderer::create_vacant_descriptor_sets() -> void {
+    std::vector layouts(frames_in_flight, vacant_descriptor_set_layout_);
+    vacant_descriptor_sets_ = vk_must(
+        context_->get_device().allocateDescriptorSets({
+            .descriptorPool     = descriptor_pool_,
+            .descriptorSetCount = static_cast<uint32>(frames_in_flight),
+            .pSetLayouts        = layouts.data(),
+        }),
+        "allocate vacant descriptor sets"
+    );
+}
+
 auto renderer::create_descriptor_sets() -> void {
     std::vector layouts(frames_in_flight, uniform_descriptor_set_layout_);
     vk::DescriptorSetAllocateInfo alloc_info{};
@@ -2045,9 +1994,9 @@ auto renderer::cleanup_descriptor_set_layouts() -> void {
         context_->get_device().destroyDescriptorSetLayout(storage_descriptor_set_layout_);
         storage_descriptor_set_layout_ = nullptr;
     }
-    if (shadow_descriptor_set_layout_ != nullptr) {
-        context_->get_device().destroyDescriptorSetLayout(shadow_descriptor_set_layout_);
-        shadow_descriptor_set_layout_ = nullptr;
+    if (vacant_descriptor_set_layout_ != nullptr) {
+        context_->get_device().destroyDescriptorSetLayout(vacant_descriptor_set_layout_);
+        vacant_descriptor_set_layout_ = nullptr;
     }
     if (uniform_descriptor_set_layout_ != nullptr) {
         context_->get_device().destroyDescriptorSetLayout(uniform_descriptor_set_layout_);
@@ -2075,17 +2024,6 @@ auto renderer::cleanup_pipelines() -> void {
     if (pipeline_layout_ != nullptr) {
         context_->get_device().destroyPipelineLayout(pipeline_layout_);
         pipeline_layout_ = nullptr;
-    }
-}
-
-auto renderer::cleanup_shadow_pipeline() -> void {
-    if (shadow_pipeline_ != nullptr) {
-        context_->get_device().destroyPipeline(shadow_pipeline_);
-        shadow_pipeline_ = nullptr;
-    }
-    if (shadow_pipeline_layout_ != nullptr) {
-        context_->get_device().destroyPipelineLayout(shadow_pipeline_layout_);
-        shadow_pipeline_layout_ = nullptr;
     }
 }
 
@@ -2349,7 +2287,7 @@ auto renderer::render_world(
         pipeline_layout_,
         2,
         1,
-        &shadow_map_descriptor_sets_[current_frame_],
+        &vacant_descriptor_sets_[current_frame_],
         0,
         nullptr
     );
@@ -2473,7 +2411,7 @@ auto renderer::render_world(
             current_frame_,
             lit_pass_sets{
                 .uniform     = descriptor_sets_[current_frame_],
-                .shadow      = shadow_map_descriptor_sets_[current_frame_],
+                .vacant      = vacant_descriptor_sets_[current_frame_],
                 .lights      = point_lights_descriptor_set,
                 .palette     = palette_ds,
                 .occupancy   = occupancy_ds,
@@ -2487,7 +2425,7 @@ auto renderer::render_world(
             current_frame_,
             lit_pass_sets{
                 .uniform     = descriptor_sets_[current_frame_],
-                .shadow      = shadow_map_descriptor_sets_[current_frame_],
+                .vacant      = vacant_descriptor_sets_[current_frame_],
                 .lights      = point_lights_descriptor_set,
                 .palette     = palette_ds,
                 .occupancy   = occupancy_ds,
@@ -2511,18 +2449,6 @@ auto renderer::update_uniform_buffer(
 
     ubo.view_pos = camera.get_position();
 
-    const auto& light_space_matrices = shadow_map_->get_light_space_matrices();
-    const auto& cascade_splits       = shadow_map_->get_cascade_splits();
-    const auto& texels               = shadow_map_->get_cascade_texel_sizes();
-    const auto& shadows              = shadow_map_->get_settings();
-
-    ubo.directional_light.shadow_filter =
-        vec4f{shadows.filter_texels, shadows.normal_bias, shadows.slope_bias, 0.0f};
-
-    for (uint32 i = 0; i < shadow_map::cascade_count; ++i) {
-        ubo.directional_light.light_space_matrices[i] = light_space_matrices[i];
-        ubo.directional_light.cascades[i] = vec4f{cascade_splits[i], texels[i], 0.0f, 0.0f};
-    }
     ubo.directional_light.direction = directional_light_settings_.direction;
     ubo.directional_light.color     = directional_light_settings_.color;
     ubo.directional_light.intensity = directional_light_settings_.intensity;
@@ -2704,44 +2630,6 @@ auto renderer::render_imgui() const -> void {
     if (draws_interface_()) {
         ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command_buffers_[current_frame_]);
     }
-}
-
-auto renderer::get_shadow_map_texture_id(
-    uint32 cascade_index
-) const -> void* {
-    struct Cache {
-        std::array<vk::DescriptorSet, shadow_map::cascade_count> sets{};
-        std::array<vk::ImageView, shadow_map::cascade_count> views{};
-        vk::Sampler sampler = nullptr;
-        bool valid          = false;
-    };
-
-    static Cache cache;
-
-    vk::Sampler current_sampler = shadow_map_->get_debug_sampler();
-    bool need_rebuild           = !cache.valid || cache.sampler != current_sampler;
-
-    for (uint32 i = 0; i < shadow_map::cascade_count; ++i) {
-        vk::ImageView v = shadow_map_->get_image_view(i);
-        if (!cache.valid || cache.views[i] != v) {
-            need_rebuild = true;
-        }
-    }
-
-    if (need_rebuild) {
-        cache.sampler = current_sampler;
-        for (uint32 i = 0; i < shadow_map::cascade_count; ++i) {
-            cache.views[i] = shadow_map_->get_image_view(i);
-            cache.sets[i]  = ImGui_ImplVulkan_AddTexture(
-                cache.sampler,
-                cache.views[i],
-                static_cast<VkImageLayout>(vk::ImageLayout::eDepthStencilReadOnlyOptimal)
-            );
-        }
-        cache.valid = true;
-    }
-
-    return cache.sets[cascade_index];
 }
 
 auto renderer::find_depth_format() -> vk::Format {
@@ -2963,308 +2851,6 @@ auto renderer::cleanup_point_lights_resources() -> void {
         context_->get_device().destroyDescriptorSetLayout(point_lights_descriptor_set_layout_);
         point_lights_descriptor_set_layout_ = nullptr;
     }
-}
-
-}  // namespace vw::gfx
-
-namespace vw::gfx {
-
-auto renderer::create_shadow_uniform_buffers() -> void {
-    vk::DeviceSize buffer_size = sizeof(shadow_uniform_buffer_object);
-    shadow_uniform_buffers_.resize(frames_in_flight);
-
-    for (std::size_t i = 0; i < frames_in_flight; i++) {
-        shadow_uniform_buffers_[i] = std::make_unique<uniform_buffer>(*context_, buffer_size);
-    }
-}
-
-auto renderer::create_shadow_descriptor_sets() -> void {
-    std::vector layouts(frames_in_flight, uniform_descriptor_set_layout_);
-    vk::DescriptorSetAllocateInfo alloc_info{};
-    alloc_info.descriptorPool     = descriptor_pool_;
-    alloc_info.descriptorSetCount = static_cast<uint32>(frames_in_flight);
-    alloc_info.pSetLayouts        = layouts.data();
-
-    shadow_descriptor_sets_ = vk_must(
-        context_->get_device().allocateDescriptorSets(alloc_info), "allocate shadow descriptor sets"
-    );
-
-    for (std::size_t i = 0; i < frames_in_flight; i++) {
-        vk::DescriptorBufferInfo ubo_buffer_info{};
-        ubo_buffer_info.buffer = shadow_uniform_buffers_[i]->get_buffer();
-        ubo_buffer_info.offset = 0;
-        ubo_buffer_info.range  = sizeof(shadow_uniform_buffer_object);
-
-        vk::WriteDescriptorSet descriptor_write{};
-        descriptor_write.dstSet          = shadow_descriptor_sets_[i];
-        descriptor_write.dstBinding      = 0;
-        descriptor_write.dstArrayElement = 0;
-        descriptor_write.descriptorType  = vk::DescriptorType::eUniformBuffer;
-        descriptor_write.descriptorCount = 1;
-        descriptor_write.pBufferInfo     = &ubo_buffer_info;
-
-        context_->get_device().updateDescriptorSets(descriptor_write, nullptr);
-    }
-}
-
-auto renderer::create_shadow_map_descriptor_sets() -> void {
-    std::vector layouts(frames_in_flight, shadow_descriptor_set_layout_);
-    vk::DescriptorSetAllocateInfo alloc_info{};
-    alloc_info.descriptorPool     = descriptor_pool_;
-    alloc_info.descriptorSetCount = static_cast<uint32>(frames_in_flight);
-    alloc_info.pSetLayouts        = layouts.data();
-
-    shadow_map_descriptor_sets_ = vk_must(
-        context_->get_device().allocateDescriptorSets(alloc_info),
-        "allocate shadow map descriptor sets"
-    );
-
-    for (std::size_t i = 0; i < frames_in_flight; i++) {
-        vk::DescriptorImageInfo image_info{};
-        image_info.imageLayout = vk::ImageLayout::eDepthStencilReadOnlyOptimal;
-        image_info.imageView   = shadow_map_->get_array_image_view();
-        image_info.sampler     = shadow_map_->get_sampler();
-
-        vk::WriteDescriptorSet descriptor_write{};
-        descriptor_write.dstSet          = shadow_map_descriptor_sets_[i];
-        descriptor_write.dstBinding      = 0;
-        descriptor_write.dstArrayElement = 0;
-        descriptor_write.descriptorType  = vk::DescriptorType::eCombinedImageSampler;
-        descriptor_write.descriptorCount = 1;
-        descriptor_write.pImageInfo      = &image_info;
-
-        context_->get_device().updateDescriptorSets(descriptor_write, nullptr);
-    }
-}
-
-auto renderer::create_shadow_pipeline() -> void {
-    vk::PipelineShaderStageCreateInfo shader_stages[] = {
-        shadow_vertex_shader_->get_stage_info(), shadow_fragment_shader_->get_stage_info()
-    };
-
-    auto binding_description    = quad::get_binding_descriptions();
-    auto attribute_descriptions = quad::get_attribute_descriptions();
-
-    vk::PipelineVertexInputStateCreateInfo vertex_input_info{};
-    vertex_input_info.vertexBindingDescriptionCount =
-        static_cast<uint32>(binding_description.size());
-    vertex_input_info.pVertexBindingDescriptions = binding_description.data();
-    vertex_input_info.vertexAttributeDescriptionCount =
-        static_cast<uint32>(attribute_descriptions.size());
-    vertex_input_info.pVertexAttributeDescriptions = attribute_descriptions.data();
-
-    vk::PipelineInputAssemblyStateCreateInfo input_assembly{};
-    input_assembly.topology               = vk::PrimitiveTopology::eTriangleList;
-    input_assembly.primitiveRestartEnable = vk::False;
-
-    vk::PipelineViewportStateCreateInfo viewport_state{};
-    viewport_state.viewportCount = 1;
-    viewport_state.pViewports    = nullptr;
-    viewport_state.scissorCount  = 1;
-    viewport_state.pScissors     = nullptr;
-
-    vk::DynamicState dynamic_states[] = {
-        vk::DynamicState::eViewport,
-        vk::DynamicState::eScissor,
-    };
-
-    vk::PipelineDynamicStateCreateInfo dynamic_state{};
-    dynamic_state.dynamicStateCount = 2;
-    dynamic_state.pDynamicStates    = dynamic_states;
-
-    vk::PipelineRasterizationStateCreateInfo rasterizer{};
-    rasterizer.depthClampEnable        = vk::False;
-    rasterizer.rasterizerDiscardEnable = vk::False;
-    rasterizer.polygonMode             = vk::PolygonMode::eFill;
-    rasterizer.lineWidth               = 1.0f;
-    rasterizer.cullMode                = vk::CullModeFlagBits::eFront;
-    rasterizer.frontFace               = vk::FrontFace::eCounterClockwise;
-    rasterizer.depthBiasEnable         = vk::True;
-    rasterizer.depthBiasConstantFactor = 1.25f;
-    rasterizer.depthBiasSlopeFactor    = 1.75f;
-    rasterizer.depthBiasClamp          = 0.0f;
-
-    vk::PipelineMultisampleStateCreateInfo multisampling{};
-    multisampling.sampleShadingEnable  = vk::False;
-    multisampling.rasterizationSamples = vk::SampleCountFlagBits::e1;
-
-    vk::PipelineColorBlendStateCreateInfo color_blending{};
-    color_blending.logicOpEnable   = vk::False;
-    color_blending.attachmentCount = 0;
-    color_blending.pAttachments    = nullptr;
-
-    vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
-    depth_stencil.depthTestEnable       = vk::True;
-    depth_stencil.depthWriteEnable      = vk::True;
-    depth_stencil.depthCompareOp        = vk::CompareOp::eLess;
-    depth_stencil.depthBoundsTestEnable = vk::False;
-    depth_stencil.stencilTestEnable     = vk::False;
-
-    vk::PushConstantRange push_constant_range{};
-    push_constant_range.offset     = 0;
-    push_constant_range.size       = sizeof(shadow_push_constant_data);
-    push_constant_range.stageFlags = vk::ShaderStageFlagBits::eVertex;
-
-    std::array shadow_descriptor_set_layouts = {
-        uniform_descriptor_set_layout_, storage_descriptor_set_layout_
-    };
-
-    vk::PipelineLayoutCreateInfo pipeline_layout_info{};
-    pipeline_layout_info.setLayoutCount = static_cast<uint32>(shadow_descriptor_set_layouts.size());
-    pipeline_layout_info.pSetLayouts    = shadow_descriptor_set_layouts.data();
-    pipeline_layout_info.pushConstantRangeCount = 1;
-    pipeline_layout_info.pPushConstantRanges    = &push_constant_range;
-
-    shadow_pipeline_layout_ = vk_must(
-        context_->get_device().createPipelineLayout(pipeline_layout_info),
-        "failed to create shadow pipeline layout"
-    );
-
-    vk::GraphicsPipelineCreateInfo pipeline_info{};
-
-    pipeline_info.stageCount          = 2;
-    pipeline_info.pStages             = shader_stages;
-    pipeline_info.pVertexInputState   = &vertex_input_info;
-    pipeline_info.pInputAssemblyState = &input_assembly;
-    pipeline_info.pViewportState      = &viewport_state;
-    pipeline_info.pRasterizationState = &rasterizer;
-    pipeline_info.pMultisampleState   = &multisampling;
-    pipeline_info.pColorBlendState    = &color_blending;
-    pipeline_info.pDepthStencilState  = &depth_stencil;
-    pipeline_info.pDynamicState       = &dynamic_state;
-    pipeline_info.layout              = shadow_pipeline_layout_;
-    pipeline_info.renderPass          = shadow_map_->get_render_pass();
-    pipeline_info.subpass             = 0;
-    pipeline_info.basePipelineHandle  = nullptr;
-
-    shadow_pipeline_ = vk_must(
-        context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
-        "create shadow pipeline"
-    );
-}
-
-auto renderer::update_shadow_uniform_buffer() const -> void {
-    shadow_uniform_buffer_object ubo{};
-    const auto& light_space_matrices = shadow_map_->get_light_space_matrices();
-    for (uint32 i = 0; i < shadow_map::cascade_count; ++i) {
-        ubo.light_space_matrices[i] = light_space_matrices[i];
-    }
-    shadow_uniform_buffers_[current_frame_]->copy_from_struct(ubo);
-}
-
-auto renderer::render_shadow_pass(
-    [[maybe_unused]] world_type& world, [[maybe_unused]] const camera& camera
-) -> void {
-    update_shadow_uniform_buffer();
-
-    stats_.timing.shadow_cascades_drawn = static_cast<float32>(shadow_map_->get_pending_count());
-
-    for (uint32 cascade_index = 0; cascade_index < shadow_map::cascade_count; ++cascade_index) {
-        if (!shadow_map_->is_cascade_pending(cascade_index)) {
-            continue;
-        }
-
-        const auto cascade_stage = static_cast<gpu_stage>(
-            static_cast<uint32>(gpu_stage::shadow_cascade_0) + cascade_index
-        );
-        gpu_timer_->begin(command_buffers_[current_frame_], cascade_stage);
-
-        vk::RenderPassBeginInfo render_pass_info{};
-        render_pass_info.renderPass        = shadow_map_->get_render_pass();
-        render_pass_info.framebuffer       = shadow_map_->get_framebuffer(cascade_index);
-        render_pass_info.renderArea.offset = {0, 0};
-        render_pass_info.renderArea.extent = {shadow_map_->get_size(), shadow_map_->get_size()};
-
-        vk::ClearValue clear_value{};
-        clear_value.depthStencil = {1.0f, 0};
-
-        render_pass_info.clearValueCount = 1;
-        render_pass_info.pClearValues    = &clear_value;
-
-        command_buffers_[current_frame_].beginRenderPass(
-            render_pass_info, vk::SubpassContents::eInline
-        );
-
-        vk::Viewport viewport{};
-        viewport.x        = 0.0f;
-        viewport.y        = 0.0f;
-        viewport.width    = static_cast<float>(shadow_map_->get_size());
-        viewport.height   = static_cast<float>(shadow_map_->get_size());
-        viewport.minDepth = 0.0f;
-        viewport.maxDepth = 1.0f;
-        command_buffers_[current_frame_].setViewport(0, viewport);
-
-        vk::Rect2D scissor{};
-        scissor.offset = {0, 0};
-        scissor.extent = {shadow_map_->get_size(), shadow_map_->get_size()};
-        command_buffers_[current_frame_].setScissor(0, scissor);
-
-        command_buffers_[current_frame_].bindPipeline(
-            vk::PipelineBindPoint::eGraphics, shadow_pipeline_
-        );
-
-        command_buffers_[current_frame_].bindDescriptorSets(
-            vk::PipelineBindPoint::eGraphics,
-            shadow_pipeline_layout_,
-            0,
-            shadow_descriptor_sets_[current_frame_],
-            nullptr
-        );
-
-        shadow_push_constant_data push_constants{
-            .wind          = wind_push_(),
-            .cascade_index = cascade_index,
-        };
-        command_buffers_[current_frame_].pushConstants<shadow_push_constant_data>(
-            shadow_pipeline_layout_, vk::ShaderStageFlagBits::eVertex, 0, push_constants
-        );
-
-        const auto& buffers = combined_buffer_pool_->get_buffers();
-        for (const auto& buffer : buffers) {
-            if (buffer->is_empty()) {
-                continue;
-            }
-
-            vk::Buffer instance_index_buffer = buffer->get_instance_index_buffer();
-
-            vk::DescriptorSet buffer_descriptor_set = buffer->get_descriptor_set(current_frame_);
-            command_buffers_[current_frame_].bindDescriptorSets(
-                vk::PipelineBindPoint::eGraphics,
-                shadow_pipeline_layout_,
-                1,
-                1,
-                &buffer_descriptor_set,
-                0,
-                nullptr
-            );
-
-            constexpr vk::DeviceSize instance_offset = 0;
-            command_buffers_[current_frame_].bindVertexBuffers(
-                0, instance_index_buffer, instance_offset
-            );
-            command_buffers_[current_frame_].bindIndexBuffer(
-                combined_buffer_pool_->get_index_buffer(), 0, vk::IndexType::eUint32
-            );
-
-            const uint32 max_draws  = buffer->get_draw_command_count();
-            const uint32 pass_index = combined_buffer::cull_ring_count + cascade_index;
-            if (max_draws > 0) {
-                command_buffers_[current_frame_].drawIndexedIndirectCount(
-                    buffer->get_culled_indirect_buffer(),
-                    static_cast<vk::DeviceSize>(pass_index) * max_draws * sizeof(draw_command),
-                    buffer->get_count_buffer(),
-                    pass_index * sizeof(uint32),
-                    max_draws,
-                    sizeof(draw_command)
-                );
-            }
-        }
-
-        command_buffers_[current_frame_].endRenderPass();
-        gpu_timer_->end(command_buffers_[current_frame_], cascade_stage);
-    }
-
-    shadow_map_->clear_pending();
 }
 
 }  // namespace vw::gfx

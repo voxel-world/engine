@@ -9,25 +9,9 @@ layout(location = 7) flat in uint fragConvexMask;
 layout(location = 8) flat in vec4 fragInstanceLight;
 layout(location = 9) centroid in vec3 fragGridPos;
 
-#define SHADOW_ENABLED 0
-
 #include "tonemap.glsl"
 
-const int SHADOW_CASCADES = 5;
-
-#if SHADOW_ENABLED
-const float SHADOW_SLOPE_LIMIT = 3.0;
-
-const float SHADOW_CASCADE_BLEND = 0.7;
-#endif
-
 struct DirectionalLightData {
-    mat4 light_space_matrices[SHADOW_CASCADES];
-
-    vec4 cascades[SHADOW_CASCADES];
-
-    vec4 shadow_filter;
-
     vec3 direction;
     vec3 color;
     float intensity;
@@ -283,10 +267,6 @@ vec3 cornersFromOccupancy() {
     return vec3(occlusion, exposure, weight);
 }
 
-#if SHADOW_ENABLED
-layout(set = 2, binding = 0) uniform sampler2DArrayShadow shadowMapArray;
-#endif
-
 struct PointLightData {
     vec4 position;
     vec4 color;
@@ -319,103 +299,7 @@ layout(set = 3, binding = 5, std430) readonly buffer BlobIndices {
     uint indices[];
 } blobIndices;
 
-#if SHADOW_ENABLED
-int selectCascade(float viewDepth) {
-    for (int i = 0; i < SHADOW_CASCADES - 1; ++i) {
-        if (viewDepth < ubo.directional_light.cascades[i].x) {
-            return i;
-        }
-    }
-    return SHADOW_CASCADES - 1;
-}
-
-const vec2 PCF_DISK[12] = vec2[12](
-    vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696,  0.457),
-    vec2(-0.203,  0.621), vec2( 0.962, -0.195), vec2( 0.473, -0.480),
-    vec2( 0.519,  0.767), vec2( 0.185, -0.893), vec2( 0.507,  0.064),
-    vec2( 0.896,  0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598)
-);
-
-float pcfRotation(vec2 seed) {
-    return fract(sin(dot(seed, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
-}
-
-float calculateShadowForCascade(int cascadeIndex, vec3 normal) {
-    float ndot = dot(normal, normalize(-ubo.directional_light.direction));
-    if (ndot < 0.01) {
-        return 1.0;
-    }
-
-    float texel  = ubo.directional_light.cascades[cascadeIndex].y;
-    float radius = ubo.directional_light.shadow_filter.x;
-    float ndotl  = clamp(ndot, 0.05, 1.0);
-    float slope  = sqrt(1.0 - ndotl * ndotl) / ndotl;
-
-    float bias = ubo.directional_light.shadow_filter.y +
-                 (radius * ubo.directional_light.shadow_filter.z *
-                  min(slope, SHADOW_SLOPE_LIMIT));
-
-    vec3 newFragPos = fragPos + fragNormal * (texel * bias);
-
-    vec4 fragPosLightSpace =
-        ubo.directional_light.light_space_matrices[cascadeIndex] * vec4(newFragPos, 1.0);
-
-    vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
-
-    projCoords.xy = projCoords.xy * 0.5 + 0.5;
-
-    if (
-        projCoords.x < 0.0 || projCoords.x > 1.0 ||
-        projCoords.y < 0.0 || projCoords.y > 1.0 ||
-        projCoords.z < 0.0 || projCoords.z > 1.0
-    ) {
-        return 1.0;
-    }
-
-    vec2 mapSize = vec2(textureSize(shadowMapArray, 0).xy);
-    vec2 step    = vec2(1.0) / mapSize;
-
-    float angle = pcfRotation(floor(projCoords.xy * mapSize));
-    float sa    = sin(angle);
-    float ca    = cos(angle);
-    mat2 turn   = mat2(ca, -sa, sa, ca);
-
-    float shadow = 0.0;
-    for (int i = 0; i < 12; ++i) {
-        vec2 offset = turn * PCF_DISK[i] * step * radius;
-        shadow += texture(
-            shadowMapArray,
-            vec4(projCoords.xy + offset, float(cascadeIndex), projCoords.z)
-        );
-    }
-
-    return shadow * (1.0 / 12.0);
-}
-
-float calculateShadow(vec3 normal, float viewDepth) {
-    int cascadeIndex = selectCascade(viewDepth);
-
-    float shadow = calculateShadowForCascade(cascadeIndex, normal);
-
-    if (cascadeIndex < SHADOW_CASCADES - 1) {
-        float nextSplit = ubo.directional_light.cascades[cascadeIndex].x;
-        float blendStart = nextSplit * SHADOW_CASCADE_BLEND;
-        float blendEnd = nextSplit;
-
-        if (viewDepth > blendStart && viewDepth < blendEnd) {
-            int nextCascadeIndex = cascadeIndex + 1;
-            float nextShadow = calculateShadowForCascade(nextCascadeIndex, normal);
-
-            float blendFactor = smoothstep(blendStart, blendEnd, viewDepth);
-            shadow = mix(shadow, nextShadow, blendFactor);
-        }
-    }
-
-    return shadow;
-}
-#endif
-
-vec3 calculateDirectionalLight(vec3 normal, float shadow) {
+vec3 calculateDirectionalLight(vec3 normal) {
     float sunElevation = -ubo.directional_light.direction.y;
 
     float dayFactor = smoothstep(0.2, 0.4, sunElevation);
@@ -429,7 +313,7 @@ vec3 calculateDirectionalLight(vec3 normal, float shadow) {
     vec3 sunColor = ubo.directional_light.color * ubo.directional_light.intensity;
     vec3 twilightColor = vec3(1.0, 0.5, 0.2) * ubo.directional_light.intensity * 0.3;
 
-    return diff * shadow * (sunColor * dayFactor + twilightColor * twilightFactor);
+    return diff * (sunColor * dayFactor + twilightColor * twilightFactor);
 }
 
 uint clusterOf(vec2 pixel, float depth) {
@@ -558,14 +442,6 @@ void main() {
     uint skips  = ubo.shading_skips.x;
     vec3 normal = normalize(fragNormal);
 
-#if SHADOW_ENABLED
-    float sunElevation = -ubo.directional_light.direction.y;
-    float shadowReliability = smoothstep(0.15, 0.3, sunElevation);
-    float shadow = mix(1.0, calculateShadow(normal, viewDepth), shadowReliability);
-#else
-    float shadow = 1.0;
-#endif
-
     bool shadesCorners = fragInstanceLight.z > -0.5 && (skips & SKIPS_CORNERS) == 0u;
     vec3 corners       = shadesCorners ? cornersFromOccupancy() : vec3(0.0);
 
@@ -653,7 +529,7 @@ void main() {
     vec3 sky = mix(ubo.cave_ambient.rgb, calculateHemisphereAmbient(normal), skyReach);
     vec3 ambient = sky * aoFactor;
 
-    vec3 directional = calculateDirectionalLight(normal, shadow) * sunReach;
+    vec3 directional = calculateDirectionalLight(normal) * sunReach;
 
     vec3 lamp = cached.tint * (ubo.lamp_params.x * lampReach * aoFactor);
 

@@ -16,9 +16,8 @@ struct AABB {
 };
 
 layout(set = 0, binding = 0) uniform CullFrustumData {
-    vec4 planes[36];
+    vec4 planes[6];
     vec4 eye;
-    uint pass_count;
     uint ring_count;
     float rings_per_doubling;
     uint hidden_region;
@@ -64,10 +63,9 @@ layout(push_constant) uniform PC {
     uint instance_count;
 };
 
-bool frustum_test(uint pass, vec3 bmin, vec3 bmax) {
-    uint base = pass * 6;
+bool frustum_test(vec3 bmin, vec3 bmax) {
     for (uint i = 0; i < 6; i++) {
-        vec4 p = frustum_data.planes[base + i];
+        vec4 p = frustum_data.planes[i];
         vec3 pv = mix(bmin, bmax, greaterThan(p.xyz, vec3(0.0)));
         if (dot(p.xyz, pv) + p.w < 0.0) return false;
     }
@@ -171,27 +169,24 @@ void main() {
     uint occlusion = uint(frustum_data.view_eye.w);
     bool hidden    = occlusion != OCCLUSION_OFF && behind_occluders(bmin, bmax);
 
-    for (uint pass = 0; pass < frustum_data.pass_count; pass++) {
-        if (!frustum_test(pass, bmin, bmax)) {
+    if (!frustum_test(bmin, bmax)) {
+        return;
+    }
+    if (hidden && occlusion == OCCLUSION_CULL) {
+        return;
+    }
+
+    uint region = hidden ? frustum_data.hidden_region : ring;
+    for (uint dir = 0u; dir < faces; dir++) {
+        DrawCommand cmd = input_commands.commands[idx * faces + dir];
+        if (cmd.index_count == 0 || cmd.instance_count == 0) {
             continue;
         }
-        if (pass == 0u && hidden && occlusion == OCCLUSION_CULL) {
+        if (on_world_axes && faces_away(dir, bmin, bmax)) {
             continue;
         }
 
-        for (uint dir = 0u; dir < faces; dir++) {
-            DrawCommand cmd = input_commands.commands[idx * faces + dir];
-            if (cmd.index_count == 0 || cmd.instance_count == 0) {
-                continue;
-            }
-            if (pass == 0u && on_world_axes && faces_away(dir, bmin, bmax)) {
-                continue;
-            }
-
-            uint region = pass != 0u ? frustum_data.ring_count - 1u + pass
-                                     : (hidden ? frustum_data.hidden_region : ring);
-            uint slot   = atomicAdd(count_buffer.counts[region], 1);
-            output_commands.commands[region * stride + slot] = cmd;
-        }
+        uint slot = atomicAdd(count_buffer.counts[region], 1);
+        output_commands.commands[region * stride + slot] = cmd;
     }
 }

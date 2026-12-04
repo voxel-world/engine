@@ -49,10 +49,6 @@ constexpr std::array cpu_stages{
         "light_cache", [](const frame_sample& s) -> float32 { return s.render.light_cache_ms; }
     },
     stage_desc{
-        "shadow_map_update",
-        [](const frame_sample& s) -> float32 { return s.render.shadow_map_update_ms; }
-    },
-    stage_desc{
         "buffer_pool_update",
         [](const frame_sample& s) -> float32 { return s.render.buffer_pool_update_ms; }
     },
@@ -67,9 +63,6 @@ constexpr std::array cpu_stages{
     },
     stage_desc{
         "light_cull", [](const frame_sample& s) -> float32 { return s.render.light_cull_ms; }
-    },
-    stage_desc{
-        "shadow_pass", [](const frame_sample& s) -> float32 { return s.render.shadow_pass_ms; }
     },
     stage_desc{
         "world_pass", [](const frame_sample& s) -> float32 { return s.render.world_pass_ms; }
@@ -89,10 +82,6 @@ constexpr std::array cpu_stages{
     stage_desc{
         "world_pass_imgui",
         [](const frame_sample& s) -> float32 { return s.render.world_pass_imgui_ms; }
-    },
-    stage_desc{
-        "cascades drawn",
-        [](const frame_sample& s) -> float32 { return s.render.shadow_cascades_drawn; }
     },
     stage_desc{"grid_stage", [](const frame_sample& s) -> float32 { return s.grid.stage_ms; }},
     stage_desc{
@@ -123,12 +112,6 @@ constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::compute_cull>(),
     gpu_stage_desc<gpu_stage::light_cull>(),
     gpu_stage_desc<gpu_stage::light_cache>(),
-    gpu_stage_desc<gpu_stage::shadow_pass>(),
-    gpu_stage_desc<gpu_stage::shadow_cascade_0>(),
-    gpu_stage_desc<gpu_stage::shadow_cascade_1>(),
-    gpu_stage_desc<gpu_stage::shadow_cascade_2>(),
-    gpu_stage_desc<gpu_stage::shadow_cascade_3>(),
-    gpu_stage_desc<gpu_stage::shadow_cascade_4>(),
     gpu_stage_desc<gpu_stage::world_pass>(),
     gpu_stage_desc<gpu_stage::world_geometry>(),
     gpu_stage_desc<gpu_stage::world_debug>(),

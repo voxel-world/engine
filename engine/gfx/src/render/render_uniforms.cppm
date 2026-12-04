@@ -7,18 +7,11 @@ export module vw.gfx:renderer.uniforms;
 import std;
 
 import vw.core;
-import :render.shadow_map;
 import :renderer.settings;
 
 export namespace vw::gfx {
 
 struct directional_light_data {
-    alignas(16) mat4f light_space_matrices[shadow_map::cascade_count];
-
-    alignas(16) vec4f cascades[shadow_map::cascade_count];
-
-    alignas(16) vec4f shadow_filter;
-
     alignas(16) vec3f direction;
     alignas(16) vec3f color;
     alignas(4) float32 intensity;
@@ -101,32 +94,26 @@ struct uniform_buffer_object {
     alignas(16) vec4<uint32> shading_skips{};
 };
 
-static_assert(offsetof(uniform_buffer_object, corner_shading) == 640);
-static_assert(offsetof(uniform_buffer_object, cave_ambient) == 656);
-static_assert(offsetof(uniform_buffer_object, sky_params) == 672);
-static_assert(offsetof(uniform_buffer_object, lamp_params) == 688);
-static_assert(offsetof(uniform_buffer_object, glow_params) == 704);
-static_assert(offsetof(uniform_buffer_object, tonemap_params) == 720);
-static_assert(offsetof(uniform_buffer_object, point_lights_count) == 736);
-static_assert(offsetof(uniform_buffer_object, debug_view) == 740);
-static_assert(offsetof(uniform_buffer_object, fog) == 752);
-static_assert(offsetof(uniform_buffer_object, blob_strength) == 784);
-static_assert(offsetof(uniform_buffer_object, clusters) == 800);
-static_assert(offsetof(uniform_buffer_object, blob_dims) == 832);
-static_assert(offsetof(uniform_buffer_object, occupancy_eye) == 848);
-static_assert(offsetof(uniform_buffer_object, occupancy_base) == 864);
-static_assert(offsetof(uniform_buffer_object, light_grid) == 880);
-static_assert(offsetof(uniform_buffer_object, light_wrap) == 896);
-static_assert(offsetof(uniform_buffer_object, shading_skips) == 960);
-static_assert(sizeof(uniform_buffer_object) == 976);
-
-struct shadow_push_constant_data {
-    alignas(16) vec4f wind;
-    alignas(4) uint32 cascade_index = 0;
-};
-
-static_assert(offsetof(shadow_push_constant_data, cascade_index) == 16);
-static_assert(sizeof(shadow_push_constant_data) == 32);
+static_assert(offsetof(uniform_buffer_object, directional_light) == 144);
+static_assert(sizeof(directional_light_data) == 48);
+static_assert(offsetof(uniform_buffer_object, corner_shading) == 224);
+static_assert(offsetof(uniform_buffer_object, cave_ambient) == 240);
+static_assert(offsetof(uniform_buffer_object, sky_params) == 256);
+static_assert(offsetof(uniform_buffer_object, lamp_params) == 272);
+static_assert(offsetof(uniform_buffer_object, glow_params) == 288);
+static_assert(offsetof(uniform_buffer_object, tonemap_params) == 304);
+static_assert(offsetof(uniform_buffer_object, point_lights_count) == 320);
+static_assert(offsetof(uniform_buffer_object, debug_view) == 324);
+static_assert(offsetof(uniform_buffer_object, fog) == 336);
+static_assert(offsetof(uniform_buffer_object, blob_strength) == 368);
+static_assert(offsetof(uniform_buffer_object, clusters) == 384);
+static_assert(offsetof(uniform_buffer_object, blob_dims) == 416);
+static_assert(offsetof(uniform_buffer_object, occupancy_eye) == 432);
+static_assert(offsetof(uniform_buffer_object, occupancy_base) == 448);
+static_assert(offsetof(uniform_buffer_object, light_grid) == 464);
+static_assert(offsetof(uniform_buffer_object, light_wrap) == 480);
+static_assert(offsetof(uniform_buffer_object, shading_skips) == 544);
+static_assert(sizeof(uniform_buffer_object) == 560);
 
 struct world_push_constant_data {
     alignas(16) vec4f wind;
@@ -135,10 +122,6 @@ struct world_push_constant_data {
 
 static_assert(offsetof(world_push_constant_data, grid) == 16);
 static_assert(sizeof(world_push_constant_data) == 32);
-
-struct shadow_uniform_buffer_object {
-    alignas(16) mat4f light_space_matrices[shadow_map::cascade_count];
-};
 
 struct push_constant_data {
     alignas(16) float32 matrix[16]{};

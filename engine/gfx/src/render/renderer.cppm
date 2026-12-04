@@ -182,15 +182,9 @@ public:
     [[nodiscard]] auto take_cluster_readback(cull_list kind) -> std::optional<cluster_readback>;
 
     [[nodiscard]] auto get_cluster_grid(const camera& camera) const -> gfx::cluster_grid;
-    [[nodiscard]] auto get_shadow_settings() -> shadow_settings&;
 
     auto set_debug_view(debug_view view) -> void;
     [[nodiscard]] auto get_debug_view() const -> debug_view;
-
-    [[nodiscard]] auto get_cascade_splits() const
-        -> const std::array<float32, shadow_map::cascade_count>&;
-    [[nodiscard]] auto get_cascade_texel_sizes() const
-        -> const std::array<float32, shadow_map::cascade_count>&;
 
     [[nodiscard]] auto get_visible_light_count() const -> uint32;
 
@@ -228,8 +222,6 @@ public:
 
     auto draw_colliders(world_type& w, color col = colors::green_8) -> void;
 
-    [[nodiscard]] auto get_shadow_map_texture_id(uint32 cascade_index = 0) const -> void*;
-
 private:
     auto create_swapchain() -> void;
     auto create_image_views() -> void;
@@ -241,17 +233,14 @@ private:
     auto create_descriptor_set_layouts() -> void;
     auto create_graphics_pipeline() -> void;
     auto create_wireframe_pipeline() -> void;
-    auto create_shadow_pipeline() -> void;
     auto create_debug_pipeline() -> void;
     auto create_framebuffers() -> void;
     auto create_command_buffers() -> void;
     auto create_sync_objects() -> void;
     auto create_uniform_buffers() -> void;
-    auto create_shadow_uniform_buffers() -> void;
     auto create_descriptor_pool() -> void;
     auto create_descriptor_sets() -> void;
-    auto create_shadow_descriptor_sets() -> void;
-    auto create_shadow_map_descriptor_sets() -> void;
+    auto create_vacant_descriptor_sets() -> void;
 
     auto init_imgui() -> void;
     auto setup_imgui_style() -> void;
@@ -262,7 +251,6 @@ private:
     auto cleanup_render_pass() -> void;
     auto cleanup_descriptor_set_layouts() -> void;
     auto cleanup_pipelines() -> void;
-    auto cleanup_shadow_pipeline() -> void;
     auto cleanup_debug_pipeline() -> void;
     auto cleanup_swapchain() -> void;
     auto cleanup_color_resources() -> void;
@@ -274,9 +262,6 @@ private:
 
     auto create_palette_descriptor_set_layout() -> void;
     auto cleanup_palette_resources() -> void;
-
-    auto update_shadow_uniform_buffer() const -> void;
-    auto render_shadow_pass(world_type& world, const camera& camera) -> void;
 
     auto update_uniform_buffer(world_type& world, const camera& camera) const -> void;
 
@@ -372,7 +357,7 @@ private:
     vk::RenderPass composite_pass_                              = nullptr;
     vk::DescriptorSetLayout uniform_descriptor_set_layout_      = nullptr;
     vk::DescriptorSetLayout storage_descriptor_set_layout_      = nullptr;
-    vk::DescriptorSetLayout shadow_descriptor_set_layout_       = nullptr;
+    vk::DescriptorSetLayout vacant_descriptor_set_layout_       = nullptr;
     vk::DescriptorSetLayout point_lights_descriptor_set_layout_ = nullptr;
     vk::DescriptorSetLayout palette_descriptor_set_layout_      = nullptr;
     vk::PipelineLayout pipeline_layout_                         = nullptr;
@@ -380,8 +365,6 @@ private:
     vk::Pipeline wireframe_pipeline_                            = nullptr;
     vk::Pipeline overdraw_pipeline_                             = nullptr;
     vk::Pipeline marked_pipeline_                               = nullptr;
-    vk::Pipeline shadow_pipeline_                               = nullptr;
-    vk::PipelineLayout shadow_pipeline_layout_                  = nullptr;
 
     vk::Framebuffer scene_framebuffer_ = nullptr;
     std::vector<vk::Framebuffer> framebuffers_;
@@ -392,17 +375,13 @@ private:
     std::vector<vk::Fence> in_flight_fences_;
 
     std::vector<std::unique_ptr<uniform_buffer>> uniform_buffers_;
-    std::vector<std::unique_ptr<uniform_buffer>> shadow_uniform_buffers_;
     vk::DescriptorPool descriptor_pool_ = nullptr;
     std::vector<vk::DescriptorSet> descriptor_sets_;
-    std::vector<vk::DescriptorSet> shadow_descriptor_sets_;
-    std::vector<vk::DescriptorSet> shadow_map_descriptor_sets_;
+    std::vector<vk::DescriptorSet> vacant_descriptor_sets_;
 
     std::unique_ptr<shader> vertex_shader_;
     std::unique_ptr<shader> fragment_shader_;
     std::unique_ptr<shader> mark_fragment_shader_;
-    std::unique_ptr<shader> shadow_vertex_shader_;
-    std::unique_ptr<shader> shadow_fragment_shader_;
 
     uint32 current_frame_       = 0;
     uint64 frame_counter_       = 0;
@@ -461,8 +440,6 @@ private:
 
     std::unique_ptr<occluder_pass> occluders_;
     std::unique_ptr<cull_pipeline> cull_pipeline_;
-
-    std::unique_ptr<shadow_map> shadow_map_;
 
     std::unique_ptr<gpu_timer> gpu_timer_;
 

@@ -239,9 +239,6 @@ auto debug_window::render_panel_body(
         case panel::lighting:
             render_lighting_panel();
             break;
-        case panel::shadows:
-            render_shadows_panel();
-            break;
         case panel::lights:
             render_lights_panel();
             break;

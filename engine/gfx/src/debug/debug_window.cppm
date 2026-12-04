@@ -48,7 +48,6 @@ private:
         animation,
         view,
         lighting,
-        shadows,
         lights,
         fog,
         lod,
@@ -65,7 +64,6 @@ private:
         "Animation",
         "View",
         "Lighting",
-        "Shadows",
         "Lights",
         "Fog",
         "LOD",
@@ -79,7 +77,6 @@ private:
         "Debug Tool - Animation",
         "Debug Tool - View",
         "Debug Tool - Lighting",
-        "Debug Tool - Shadows",
         "Debug Tool - Lights",
         "Debug Tool - Fog",
         "Debug Tool - LOD",
@@ -106,7 +103,6 @@ private:
 
     auto render_view_panel() -> void;
     auto render_lighting_panel() -> void;
-    auto render_shadows_panel() -> void;
     auto render_lights_panel() -> void;
     auto render_fog_panel() -> void;
     auto render_lod_panel() -> void;

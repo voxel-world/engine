@@ -127,10 +127,8 @@ struct combined_buffer_stats {
 
 class combined_buffer {
 public:
-    static constexpr uint32 cull_pass_count = 6;
-
     static constexpr uint32 cull_ring_count    = 12;
-    static constexpr uint32 cull_hidden_region = cull_ring_count + cull_pass_count - 1;
+    static constexpr uint32 cull_hidden_region = cull_ring_count;
     static constexpr uint32 cull_region_count  = cull_hidden_region + 1;
 
     static constexpr uint32 faces_per_mesh = 6;

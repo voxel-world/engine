@@ -127,7 +127,6 @@ auto combined_buffer_pool::update(
     world_type& world, const camera& camera, vk::CommandBuffer cmd, mesh_pool& pool
 ) -> void {
     staging_.begin_frame();
-    touched_bounds_.clear();
 
     stats_.timing.destroyed_ms = measure_ms([&] { process_destroyed_(world); });
 
@@ -153,7 +152,6 @@ auto combined_buffer_pool::process_destroyed_(
     for (auto ent : destroyed_pending_entities_) {
         set_hidden_(ent, false);
         if (auto* info = entity_buffer_infos_.get(ent)) {
-            touched_bounds_.push_back(info->bounds);
             release_volume_(*info);
             if (const auto swapped = buffers_[info->buffer_index]->free(key_of(ent))) {
                 rewrite_swapped_(world, info->buffer_index, entity_of(*swapped));
@@ -268,7 +266,6 @@ auto combined_buffer_pool::update_meshes_(
     const auto forget = [&](entity ent) {
         set_hidden_(ent, false);
         if (auto* info = entity_buffer_infos_.get(ent)) {
-            touched_bounds_.push_back(info->bounds);
             release_volume_(*info);
             if (const auto swapped = buffers_[info->buffer_index]->free(key_of(ent))) {
                 rewrite_swapped_(world, info->buffer_index, entity_of(*swapped));
@@ -341,7 +338,6 @@ auto combined_buffer_pool::update_meshes_(
         if (quad_count == 0) {
             set_hidden_(ent, false);
             if (auto* buffer_info = entity_buffer_infos_.get(ent)) {
-                touched_bounds_.push_back(buffer_info->bounds);
                 release_volume_(*buffer_info);
                 if (const auto swapped = buffers_[buffer_info->buffer_index]->free(key_of(ent))) {
                     rewrite_swapped_(world, buffer_info->buffer_index, entity_of(*swapped));
@@ -396,8 +392,6 @@ auto combined_buffer_pool::update_meshes_(
                         );
                     }
                     uploaded_models_.emplace_back(version, step);
-                    touched_bounds_.push_back(buffer_info.bounds);
-                    touched_bounds_.push_back(ent_bounds);
                     buffer_info.bounds = ent_bounds;
                     ++mesh_writes;
                     ++stats_.meshes_rewritten;
@@ -411,7 +405,6 @@ auto combined_buffer_pool::update_meshes_(
                 continue;
             }
 
-            touched_bounds_.push_back(buffer_info.bounds);
             release_volume_(buffer_info);
 
             if (const auto swapped = buffer->free(key_of(ent))) {
@@ -441,7 +434,6 @@ auto combined_buffer_pool::update_meshes_(
                 .volume_model = corners.has_volume() ? std::optional{version.id} : std::nullopt,
             }
         );
-        touched_bounds_.push_back(ent_bounds);
         ++mesh_writes;
         ++(replacing ? stats_.meshes_rewritten : stats_.meshes_placed);
         settled_entities_.push_back(ent);
@@ -770,7 +762,6 @@ auto combined_buffer_pool::update_transforms_(
         }
 
         if (!visible) {
-            touched_bounds_.push_back(stored_info->bounds);
             continue;
         }
 
@@ -791,8 +782,6 @@ auto combined_buffer_pool::update_transforms_(
             tr_bounds,
             instance_shading{.corners = info.corners, .flash = flash_of(world, ent)}
         );
-        touched_bounds_.push_back(info.bounds);
-        touched_bounds_.push_back(tr_bounds);
         info.bounds = tr_bounds;
     }
 

@@ -169,11 +169,6 @@ auto cull_pipeline::create_frustum_ubos_(
     }
 }
 
-static_assert(
-    combined_buffer::cull_pass_count == shadow_map::cascade_count + 1,
-    "one cull pass for the camera and one per shadow cascade"
-);
-
 auto cull_pipeline::rings_reaching(
     float32 farthest, float32 first_width
 ) -> uint32 {
@@ -194,14 +189,11 @@ auto cull_pipeline::rings_reaching(
 auto cull_pipeline::update_frustums(
     uint32 frame_index,
     const vw::spatial::frustum& view_frustum,
-    std::span<const vw::spatial::frustum> shadow_frustums,
     const vec4f& eye,
     const cull_rings& rings,
     const cull_occlusion& occlusion
 ) -> void {
     cull_frustum_ubo ubo{};
-    ubo.pass_count =
-        std::min(combined_buffer::cull_pass_count, 1 + static_cast<uint32>(shadow_frustums.size()));
     ubo.eye = eye;
 
     ubo.ring_count         = combined_buffer::cull_ring_count;
@@ -232,16 +224,9 @@ auto cull_pipeline::update_frustums(
         ubo.occluder_levels[level] = {held.offset, held.width, held.height, 0};
     }
 
-    for (uint32 i = 0; i < 6; i++) {
+    for (uint32 i = 0; i < cull_plane_count; i++) {
         const auto& p = view_frustum.planes[i];
         ubo.planes[i] = vec4f{p.normal.x, p.normal.y, p.normal.z, p.distance};
-    }
-
-    for (uint32 c = 0; c + 1 < ubo.pass_count; c++) {
-        for (uint32 i = 0; i < 6; i++) {
-            const auto& p               = shadow_frustums[c].planes[i];
-            ubo.planes[(c + 1) * 6 + i] = vec4f{p.normal.x, p.normal.y, p.normal.z, p.distance};
-        }
     }
 
     frustum_ubos_[frame_index]->copy_from_struct(ubo);

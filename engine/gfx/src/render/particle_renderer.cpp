@@ -79,7 +79,7 @@ auto particle_renderer::create_pipeline_(
     const std::array<vk::DescriptorSetLayout, 7> set_layouts{
         layouts.uniform,
         set_layout_,
-        layouts.shadow,
+        layouts.vacant,
         layouts.lights,
         layouts.palette,
         layouts.occupancy,
@@ -221,7 +221,7 @@ auto particle_renderer::draw(
     const std::array bound{
         sets.uniform,
         frames_[frame].set,
-        sets.shadow,
+        sets.vacant,
         sets.lights,
         sets.palette,
         sets.occupancy,

@@ -6,7 +6,7 @@
   (`static_assert(sizeof(quad) == 8)`); `quad::pack` и `quad::sway_flag`
   (`resource/mesh.cpp`).
 - **GLSL:** `struct Quad` и разбор `data0`/`data1` в `main` — `voxel.vert`,
-  `shadow.vert` и `grass.vert`; `SWAY_FLAG` в `voxel.vert` и `shadow.vert`.
+  и `grass.vert`; `SWAY_FLAG` в `voxel.vert`.
 - **Копия в тестах:** `unpack_min`, `unpack_max`, `unpack_normal`,
   `unpack_slot`, `unpack_sways` в
   `tests/gfx/mesher.test.cpp` — собственный повтор разбора `voxel.vert`
@@ -52,8 +52,7 @@
 - **C++:** `quad::tangent_u_axis`/`tangent_v_axis` (`resource/meshing.cppm`)
   для `quad::pack` и те же оси векторами `ao_tangent_u`/`ao_tangent_v` в
   `mesh.cpp`, по которым мешер считает углы.
-- **GLSL:** `TANGENT_U_AXIS`/`TANGENT_V_AXIS` и `unpackMax` в `voxel.vert` и
-  `shadow.vert`.
+- **GLSL:** `TANGENT_U_AXIS`/`TANGENT_V_AXIS` и `unpackMax` в `voxel.vert`.
 - **Копия в тестах:** `voxel_vert_tangent_u_axis`/`voxel_vert_tangent_v_axis` в
   `mesher.test.cpp` — копия таблиц шейдера для `unpack_max`: упаковку мешера
   сверяет с контрактом `voxel.vert`, независимо от таблиц `quad`.
@@ -67,7 +66,7 @@
 Масок по углам в кваде нет, поэтому порядок углов мешера шейдеру больше не
 нужен: остался только порядок обхода.
 
-- **GLSL:** `FACE_VERTS` в `voxel.vert`, `shadow.vert` и `grass.vert` — какой
+- **GLSL:** `FACE_VERTS` в `voxel.vert` и `grass.vert` — какой
   конец коробки берёт каждая вершина обхода.
 - **Индексы:** `combined_buffer_pool::ensure_index_pattern_` пишет
   `0,1,2,2,3,0` на квад, `combined_buffer::write_draw_command_` ставит

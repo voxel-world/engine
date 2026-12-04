@@ -282,27 +282,6 @@ auto app::render(
         dialog_open ?
         "a dialog is open in the editor; close it first" :
         std::string_view{};
-
-#if 0
-    ImGui::Begin("Shadow Map Debug");
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-    for (uint32 i = 0; i < gfx::shadow_map::cascade_count; ++i) {
-        void* shadow_map_texture_id = renderer.get_shadow_map_texture_id(i);
-        ImGui::Image(
-            reinterpret_cast<ImTextureID>(shadow_map_texture_id),
-            ImVec2(256, 256),
-            ImVec2(0, 0),
-            ImVec2(1, 1),
-            ImVec4(1, 1, 1, 1),
-            ImVec4(0, 0, 0, 0)
-        );
-        if (i % 2 == 0) {
-            ImGui::SameLine();
-        }
-    }
-    ImGui::PopStyleVar();
-    ImGui::End();
-#endif
 }
 
 auto app::render_panels_(
