@@ -274,7 +274,7 @@ jobs:
           -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
 
       - name: Build
-        run: cmake --build build-asan
+        run: cmake --build build-asan --parallel $env:NUMBER_OF_PROCESSORS
 
       - name: Test
         run: ctest --test-dir build-asan --output-on-failure --parallel
