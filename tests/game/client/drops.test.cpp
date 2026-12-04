@@ -3183,10 +3183,16 @@ TEST_CASE(
     field place;
     const float32 ground = place.floor_at(0.0F, 0.0F);
     const float32 aside  = GENERATE(0.0F, 6.0F, 10.0F, 13.0F, 16.0F, 19.0F, 26.0F);
-    const float32 ahead  = GENERATE(-80.0F, -83.0F, -87.0F);
+    const float32 ahead  = GENERATE(-40.0F, -43.0F, -47.0F);
     INFO("aside " << aside << " ahead " << ahead);
-    const auto arrow = place.ground().drop({aside, ground + 20.0F, ahead}, place.thing("arrows"));
-    place.run_for(1.0F);
+    const auto arrow = place.ground().drop({aside, ground + 4.0F, ahead}, place.thing("arrows"));
+    REQUIRE(
+        testing::wait_until(
+            [&] { return place.world.get<ecs::loose_body_state_component>(arrow).asleep; },
+            [&] { place.tick(); },
+            90
+        )
+    );
     const vec3f lay = place.world.get<ecs::transform_component>(arrow).get_position();
 
     const auto hero = place.taker({0.0F, ground, 0.0F});
