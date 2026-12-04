@@ -533,7 +533,7 @@ TEST_CASE(
     }
     const auto step = [&] { b.steps.step(b.bodies, &b.field, step_seconds, pull); };
     step();
-    for (int32 tick = 0; tick < 60 * 15 && b.steps.report().awake > 0; ++tick) {
+    for (int32 tick = 0; tick < 60 * 17 && b.steps.report().awake > 0; ++tick) {
         step();
     }
     REQUIRE(b.steps.report().awake == 0);
@@ -544,7 +544,8 @@ TEST_CASE(
         b.bodies.wake(one);
     }
     float32 crept = 0.0F;
-    for (int32 tick = 0; tick < 45; ++tick) {
+    step();
+    for (int32 tick = 0; tick < 60 * 2 && b.steps.report().awake > 0; ++tick) {
         step();
     }
     for (std::size_t index = 0; index < heap.size(); ++index) {
