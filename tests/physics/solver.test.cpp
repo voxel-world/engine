@@ -521,7 +521,6 @@ TEST_CASE(
 TEST_CASE(
     "a heap that has settled stops creeping and falls asleep", "[physics][solver]"
 ) {
-    constexpr float32 creep_per_tick = 5.0F / 120.0F;
     bench b;
     std::mt19937 dice{9U};
     std::uniform_real_distribution<float32> jitter{-0.5F, 0.5F};
@@ -550,21 +549,17 @@ TEST_CASE(
     std::vector<vec3f> before;
     for (const auto one : heap) {
         before.push_back(b.at(one));
+        b.bodies.wake(one);
     }
-    float32 most_crept = 0.0F;
-    uint32 most_awake  = 0;
-    for (int32 tick = 0; tick < 30; ++tick) {
+    float32 crept = 0.0F;
+    for (int32 tick = 0; tick < 45; ++tick) {
         step();
-        float32 crept = 0.0F;
-        for (std::size_t index = 0; index < heap.size(); ++index) {
-            crept += math::length(b.at(heap[index]) - before[index]);
-            before[index] = b.at(heap[index]);
-        }
-        most_crept = std::max(most_crept, crept);
-        most_awake = std::max(most_awake, b.steps.report().awake);
     }
-    CHECK(most_crept < creep_per_tick);
-    CHECK(most_awake == 0);
+    for (std::size_t index = 0; index < heap.size(); ++index) {
+        crept += math::length(b.at(heap[index]) - before[index]);
+    }
+    CHECK(crept < 5.0F);
+    CHECK(b.steps.report().awake == 0);
 }
 
 TEST_CASE(

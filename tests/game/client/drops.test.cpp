@@ -568,6 +568,7 @@ TEST_CASE(
     const auto fast = battle_at(1.0F / 144.0F);
 
     const auto last = std::span{slow.healths}.last(3);
+    REQUIRE(slow.blows.size() >= 3);
     REQUIRE(last[1] == 0);
     REQUIRE(last[2] == 0);
     REQUIRE_FALSE(slow.lying.empty());

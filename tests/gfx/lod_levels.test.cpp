@@ -459,7 +459,7 @@ private:
     static constexpr int32 max_frames = 4000;
 
     [[nodiscard]] auto quiet_frames_() const -> int32 {
-        return std::max(most_levels_, 1) + 2;
+        return (std::max(most_levels_, 1) * 2) + 2;
     }
 
     auto observe_() -> void {
