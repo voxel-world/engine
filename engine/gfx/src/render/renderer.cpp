@@ -14,6 +14,25 @@ import vw.gfx.window;
 import :vk;
 
 namespace vw::gfx {
+namespace {
+
+constexpr access cull_output{
+    .stages = vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eAllTransfer,
+    .memory = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite |
+        vk::AccessFlagBits2::eTransferRead | vk::AccessFlagBits2::eTransferWrite,
+};
+
+auto aspect_of_depth(
+    vk::Format format
+) -> vk::ImageAspectFlags {
+    const bool stencil = format == vk::Format::eD32SfloatS8Uint ||
+        format == vk::Format::eD24UnormS8Uint || format == vk::Format::eD16UnormS8Uint;
+    return stencil ?
+        vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil :
+        vk::ImageAspectFlags{vk::ImageAspectFlagBits::eDepth};
+}
+
+}  // namespace
 
 renderer::renderer(
     vulkan_context& context,
@@ -53,8 +72,6 @@ renderer::renderer(
     choose_msaa_samples();
     create_color_resources();
     create_depth_resources();
-    create_render_pass();
-    create_composite_pass();
     create_descriptor_set_layouts();
     create_point_lights_descriptor_set_layout();
     create_palette_descriptor_set_layout();
@@ -67,7 +84,7 @@ renderer::renderer(
     create_graphics_pipeline();
     create_wireframe_pipeline();
     create_debug_pipeline();
-    create_framebuffers();
+    track_frame_resources_();
     create_command_buffers();
     create_sync_objects();
     create_uniform_buffers();
@@ -123,8 +140,7 @@ renderer::renderer(
     grass_ = std::make_unique<grass_renderer>(
         *context_,
         descriptor_pool_,
-        render_pass_,
-        msaa_samples_,
+        world_targets_(),
         lit_pass_layouts{
             .uniform     = uniform_descriptor_set_layout_,
             .vacant      = vacant_descriptor_set_layout_,
@@ -141,8 +157,7 @@ renderer::renderer(
     particles_ = std::make_unique<particle_renderer>(
         *context_,
         descriptor_pool_,
-        render_pass_,
-        msaa_samples_,
+        world_targets_(),
         lit_pass_layouts{
             .uniform     = uniform_descriptor_set_layout_,
             .vacant      = vacant_descriptor_set_layout_,
@@ -154,16 +169,17 @@ renderer::renderer(
         fragment_shader_->get_stage_info()
     );
 
-    post_process_ = std::make_unique<post_process>(*context_, descriptor_pool_, composite_pass_);
+    post_process_ =
+        std::make_unique<post_process>(*context_, descriptor_pool_, composite_targets_());
     post_process_->resize(swapchain_extent_, scene_image_view_);
 
-    sprites_ = std::make_unique<sprite_renderer>(*context_, composite_pass_);
+    sprites_ = std::make_unique<sprite_renderer>(*context_, composite_targets_());
 
     showcase_       = std::make_unique<showcase_renderer>(*context_, *catalog_, swapchain_extent_);
     showcase_sheet_ = sprites_->add_view_sheet(showcase_->get_view());
 
     occupancy_view_ = std::make_unique<occupancy_view>(
-        *context_, render_pass_, msaa_samples_, occupancy_->get_descriptor_set_layout()
+        *context_, world_targets_(), occupancy_->get_descriptor_set_layout()
     );
 }
 
@@ -200,7 +216,6 @@ renderer::~renderer() {
     cleanup_point_lights_resources();
     cleanup_palette_resources();
     cleanup_descriptor_set_layouts();
-    cleanup_render_pass();
     cleanup_descriptor_pool();
 }
 
@@ -630,6 +645,7 @@ auto renderer::render(
     gpu_timer_->reset(cmd, current_frame_);
     frame_probe_->reset(cmd, current_frame_);
     gpu_timer_->begin(cmd, gpu_stage::frame);
+    graph_.assume(shown_targets_[current_image_index_], accesses::acquired);
 
     stats_.timing.mesh_sync_ms = measure_ms([&] { sync_meshes_(world); });
 
@@ -671,7 +687,12 @@ auto renderer::render(
 
     stats_.timing.buffer_pool_update_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::buffer_upload);
-        combined_buffer_pool_->update(world, camera, command_buffers_[current_frame_], mesh_pool_);
+        const std::array uploaded{
+            buffer_use{.buffer = mesh_data_, .how = accesses::buffer_transfer_write},
+        };
+        graph_.run(cmd, frame_pass{.name = "buffer upload", .buffers = uploaded}, [&] {
+            combined_buffer_pool_->update(world, camera, cmd, mesh_pool_);
+        });
         gpu_timer_->end(cmd, gpu_stage::buffer_upload);
     });
 
@@ -707,23 +728,11 @@ auto renderer::render(
 
     stats_.timing.compute_cull_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::compute_cull);
-        {
-            vk::MemoryBarrier barrier{};
-            barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
-            barrier.dstAccessMask =                         //
-                vk::AccessFlagBits::eVertexAttributeRead |  //
-                vk::AccessFlagBits::eIndexRead |            //
-                vk::AccessFlagBits::eIndirectCommandRead |  //
-                vk::AccessFlagBits::eShaderRead;
-            constexpr auto stage_mask =                     //
-                vk::PipelineStageFlagBits::eVertexInput |   //
-                vk::PipelineStageFlagBits::eDrawIndirect |  //
-                vk::PipelineStageFlagBits::eVertexShader |  //
-                vk::PipelineStageFlagBits::eComputeShader;
-            command_buffers_[current_frame_].pipelineBarrier(
-                vk::PipelineStageFlagBits::eTransfer, stage_mask, {}, barrier, nullptr, nullptr
-            );
-        }
+        const std::array culled{
+            buffer_use{.buffer = mesh_data_, .how = accesses::compute_read},
+            buffer_use{.buffer = draw_lists_, .how = cull_output},
+        };
+        graph_.record(cmd, graph_.plan(frame_pass{.name = "cull", .buffers = culled}));
 
         const bool world_known =
             world.system<ecs::world_grid_system>().grid() != nullptr && !camera.is_orthographic();
@@ -799,20 +808,6 @@ auto renderer::render(
         );
         frame_probe_->copy_cull_counts(cmd, combined_buffer_pool_->get_buffers(), current_frame_);
 
-        {
-            vk::MemoryBarrier compute_barrier{};
-            compute_barrier.srcAccessMask = vk::AccessFlagBits::eShaderWrite;
-            compute_barrier.dstAccessMask = vk::AccessFlagBits::eIndirectCommandRead;
-            command_buffers_[current_frame_].pipelineBarrier(
-                vk::PipelineStageFlagBits::eComputeShader,
-                vk::PipelineStageFlagBits::eDrawIndirect,
-                {},
-                compute_barrier,
-                nullptr,
-                nullptr
-            );
-        }
-
         gpu_timer_->end(cmd, gpu_stage::compute_cull);
     });
 
@@ -827,6 +822,7 @@ auto renderer::render(
     gpu_timer_->end(cmd, gpu_stage::frame);
 
     record_capture_();
+    hand_to_present_();
 
     vk_must(command_buffers_[current_frame_].end(), "record command buffer");
 }
@@ -878,29 +874,10 @@ auto renderer::record_capture_() -> void {
         );
     }
 
-    vk::ImageSubresourceRange whole_image{};
-    whole_image.aspectMask = vk::ImageAspectFlagBits::eColor;
-    whole_image.levelCount = 1;
-    whole_image.layerCount = 1;
-
-    vk::ImageMemoryBarrier to_source{};
-    to_source.srcAccessMask       = vk::AccessFlagBits::eColorAttachmentWrite;
-    to_source.dstAccessMask       = vk::AccessFlagBits::eTransferRead;
-    to_source.oldLayout           = vk::ImageLayout::ePresentSrcKHR;
-    to_source.newLayout           = vk::ImageLayout::eTransferSrcOptimal;
-    to_source.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
-    to_source.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-    to_source.image               = shown;
-    to_source.subresourceRange    = whole_image;
-
-    cmd.pipelineBarrier(
-        vk::PipelineStageFlagBits::eColorAttachmentOutput,
-        vk::PipelineStageFlagBits::eTransfer,
-        {},
-        nullptr,
-        nullptr,
-        to_source
-    );
+    const std::array copied{
+        image_use{.image = shown_targets_[current_image_index_], .how = accesses::transfer_read},
+    };
+    graph_.record(cmd, graph_.plan(frame_pass{.name = "capture", .images = copied}));
 
     vk::BufferImageCopy region{};
     region.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
@@ -909,25 +886,6 @@ auto renderer::record_capture_() -> void {
 
     cmd.copyImageToBuffer(
         shown, vk::ImageLayout::eTransferSrcOptimal, capture_buffer_->get_buffer(), region
-    );
-
-    vk::ImageMemoryBarrier to_present{};
-    to_present.srcAccessMask       = vk::AccessFlagBits::eTransferRead;
-    to_present.dstAccessMask       = {};
-    to_present.oldLayout           = vk::ImageLayout::eTransferSrcOptimal;
-    to_present.newLayout           = vk::ImageLayout::ePresentSrcKHR;
-    to_present.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
-    to_present.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-    to_present.image               = shown;
-    to_present.subresourceRange    = whole_image;
-
-    cmd.pipelineBarrier(
-        vk::PipelineStageFlagBits::eTransfer,
-        vk::PipelineStageFlagBits::eBottomOfPipe,
-        {},
-        nullptr,
-        nullptr,
-        to_present
     );
 
     capture_extent_   = swapchain_extent_;
@@ -1170,7 +1128,8 @@ auto renderer::create_color_resources() -> void {
 }
 
 auto renderer::create_depth_resources() -> void {
-    vk::Format depth_format = find_depth_format();
+    const vk::Format depth_format = find_depth_format();
+    depth_format_                 = depth_format;
 
     create_image(
         depth_image_,
@@ -1184,155 +1143,6 @@ auto renderer::create_depth_resources() -> void {
     );
     depth_image_view_ =
         create_image_view(depth_image_, depth_format, vk::ImageAspectFlagBits::eDepth);
-}
-
-auto renderer::create_render_pass() -> void {
-    const bool multisampled = msaa_samples_ != vk::SampleCountFlagBits::e1;
-
-    vk::AttachmentDescription color_attachment{};
-    color_attachment.format  = post_process::scene_format;
-    color_attachment.samples = msaa_samples_;
-    color_attachment.loadOp  = vk::AttachmentLoadOp::eClear;
-    color_attachment.storeOp =
-        multisampled ? vk::AttachmentStoreOp::eDontCare : vk::AttachmentStoreOp::eStore;
-    color_attachment.stencilLoadOp  = vk::AttachmentLoadOp::eDontCare;
-    color_attachment.stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    color_attachment.initialLayout  = vk::ImageLayout::eUndefined;
-    color_attachment.finalLayout    = multisampled ?
-           vk::ImageLayout::eColorAttachmentOptimal :
-           vk::ImageLayout::eShaderReadOnlyOptimal;
-
-    vk::AttachmentReference color_attachment_ref{};
-    color_attachment_ref.attachment = 0;
-    color_attachment_ref.layout     = vk::ImageLayout::eColorAttachmentOptimal;
-
-    vk::AttachmentDescription resolve_attachment{};
-    resolve_attachment.format         = post_process::scene_format;
-    resolve_attachment.samples        = vk::SampleCountFlagBits::e1;
-    resolve_attachment.loadOp         = vk::AttachmentLoadOp::eDontCare;
-    resolve_attachment.storeOp        = vk::AttachmentStoreOp::eStore;
-    resolve_attachment.stencilLoadOp  = vk::AttachmentLoadOp::eDontCare;
-    resolve_attachment.stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    resolve_attachment.initialLayout  = vk::ImageLayout::eUndefined;
-    resolve_attachment.finalLayout    = vk::ImageLayout::eShaderReadOnlyOptimal;
-
-    vk::AttachmentReference resolve_attachment_ref{};
-    resolve_attachment_ref.attachment = 2;
-    resolve_attachment_ref.layout     = vk::ImageLayout::eColorAttachmentOptimal;
-
-    vk::AttachmentDescription depth_attachment{};
-    depth_attachment.format         = find_depth_format();
-    depth_attachment.samples        = msaa_samples_;
-    depth_attachment.loadOp         = vk::AttachmentLoadOp::eClear;
-    depth_attachment.storeOp        = vk::AttachmentStoreOp::eDontCare;
-    depth_attachment.stencilLoadOp  = vk::AttachmentLoadOp::eDontCare;
-    depth_attachment.stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    depth_attachment.initialLayout  = vk::ImageLayout::eUndefined;
-    depth_attachment.finalLayout    = vk::ImageLayout::eDepthStencilAttachmentOptimal;
-
-    vk::AttachmentReference depth_attachment_ref{};
-    depth_attachment_ref.attachment = 1;
-    depth_attachment_ref.layout     = vk::ImageLayout::eDepthStencilAttachmentOptimal;
-
-    vk::SubpassDescription subpass_3d  = {};
-    subpass_3d.pipelineBindPoint       = vk::PipelineBindPoint::eGraphics;
-    subpass_3d.colorAttachmentCount    = 1;
-    subpass_3d.pColorAttachments       = &color_attachment_ref;
-    subpass_3d.pDepthStencilAttachment = &depth_attachment_ref;
-    subpass_3d.pResolveAttachments     = nullptr;
-
-    vk::SubpassDescription subpass_debug  = {};
-    subpass_debug.pipelineBindPoint       = vk::PipelineBindPoint::eGraphics;
-    subpass_debug.colorAttachmentCount    = 1;
-    subpass_debug.pColorAttachments       = &color_attachment_ref;
-    subpass_debug.pDepthStencilAttachment = &depth_attachment_ref;
-    subpass_debug.pResolveAttachments     = multisampled ? &resolve_attachment_ref : nullptr;
-
-    vk::SubpassDescription subpasses[] = {subpass_3d, subpass_debug};
-
-    vk::SubpassDependency dependency_3d = {};
-    dependency_3d.srcSubpass            = vk::SubpassExternal;
-    dependency_3d.dstSubpass            = 0;
-    dependency_3d.srcStageMask          = vk::PipelineStageFlagBits::eColorAttachmentOutput |
-        vk::PipelineStageFlagBits::eFragmentShader;
-    dependency_3d.srcAccessMask = vk::AccessFlagBits::eShaderRead;
-    dependency_3d.dstStageMask  = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency_3d.dstAccessMask = vk::AccessFlagBits::eColorAttachmentWrite;
-
-    vk::SubpassDependency dependency_debug = {};
-    dependency_debug.srcSubpass            = 0;
-    dependency_debug.dstSubpass            = 1;
-    dependency_debug.srcStageMask          = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency_debug.srcAccessMask         = vk::AccessFlagBits::eColorAttachmentWrite;
-    dependency_debug.dstStageMask          = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency_debug.dstAccessMask         = vk::AccessFlagBits::eColorAttachmentWrite;
-
-    vk::SubpassDependency dependency_sampled = {};
-    dependency_sampled.srcSubpass            = 1;
-    dependency_sampled.dstSubpass            = vk::SubpassExternal;
-    dependency_sampled.srcStageMask          = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency_sampled.srcAccessMask         = vk::AccessFlagBits::eColorAttachmentWrite;
-    dependency_sampled.dstStageMask          = vk::PipelineStageFlagBits::eFragmentShader;
-    dependency_sampled.dstAccessMask         = vk::AccessFlagBits::eShaderRead;
-
-    vk::SubpassDependency dependencies[] = {dependency_3d, dependency_debug, dependency_sampled};
-
-    vk::AttachmentDescription attachments[] = {
-        color_attachment, depth_attachment, resolve_attachment
-    };
-
-    vk::RenderPassCreateInfo render_pass_info{};
-    render_pass_info.attachmentCount = multisampled ? 3u : 2u;
-    render_pass_info.pAttachments    = attachments;
-    render_pass_info.subpassCount    = 2;
-    render_pass_info.pSubpasses      = subpasses;
-    render_pass_info.dependencyCount = 3;
-    render_pass_info.pDependencies   = dependencies;
-
-    render_pass_ = vk_must(
-        context_->get_device().createRenderPass(render_pass_info), "failed to create render pass"
-    );
-}
-
-auto renderer::create_composite_pass() -> void {
-    vk::AttachmentDescription shown{};
-    shown.format         = swapchain_image_format_;
-    shown.samples        = vk::SampleCountFlagBits::e1;
-    shown.loadOp         = vk::AttachmentLoadOp::eDontCare;
-    shown.storeOp        = vk::AttachmentStoreOp::eStore;
-    shown.stencilLoadOp  = vk::AttachmentLoadOp::eDontCare;
-    shown.stencilStoreOp = vk::AttachmentStoreOp::eDontCare;
-    shown.initialLayout  = vk::ImageLayout::eUndefined;
-    shown.finalLayout    = vk::ImageLayout::ePresentSrcKHR;
-
-    vk::AttachmentReference shown_ref{};
-    shown_ref.attachment = 0;
-    shown_ref.layout     = vk::ImageLayout::eColorAttachmentOptimal;
-
-    vk::SubpassDescription subpass{};
-    subpass.pipelineBindPoint    = vk::PipelineBindPoint::eGraphics;
-    subpass.colorAttachmentCount = 1;
-    subpass.pColorAttachments    = &shown_ref;
-
-    vk::SubpassDependency dependency{};
-    dependency.srcSubpass    = vk::SubpassExternal;
-    dependency.dstSubpass    = 0;
-    dependency.srcStageMask  = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency.srcAccessMask = {};
-    dependency.dstStageMask  = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-    dependency.dstAccessMask =
-        vk::AccessFlagBits::eColorAttachmentRead | vk::AccessFlagBits::eColorAttachmentWrite;
-
-    vk::RenderPassCreateInfo pass_info{};
-    pass_info.attachmentCount = 1;
-    pass_info.pAttachments    = &shown;
-    pass_info.subpassCount    = 1;
-    pass_info.pSubpasses      = &subpass;
-    pass_info.dependencyCount = 1;
-    pass_info.pDependencies   = &dependency;
-
-    composite_pass_ =
-        vk_must(context_->get_device().createRenderPass(pass_info), "create composite render pass");
 }
 
 auto renderer::create_descriptor_set_layouts() -> void {
@@ -1479,6 +1289,8 @@ auto renderer::create_graphics_pipeline() -> void {
         "failed to create pipeline layout"
     );
 
+    const target_formats targets                    = world_targets_();
+    const vk::PipelineRenderingCreateInfo rendering = targets.rendering_info();
     vk::GraphicsPipelineCreateInfo pipeline_info{};
 
     pipeline_info.stageCount          = 2;
@@ -1492,8 +1304,7 @@ auto renderer::create_graphics_pipeline() -> void {
     pipeline_info.pDepthStencilState  = &depth_stencil;
     pipeline_info.pDynamicState       = &dynamic_state;
     pipeline_info.layout              = pipeline_layout_;
-    pipeline_info.renderPass          = render_pass_;
-    pipeline_info.subpass             = 0;
+    pipeline_info.pNext               = &rendering;
     pipeline_info.basePipelineHandle  = nullptr;
 
     graphics_pipeline_ = vk_must(
@@ -1587,6 +1398,8 @@ auto renderer::create_wireframe_pipeline() -> void {
     depth_stencil.depthBoundsTestEnable = vk::False;
     depth_stencil.stencilTestEnable     = vk::False;
 
+    const target_formats targets                    = world_targets_();
+    const vk::PipelineRenderingCreateInfo rendering = targets.rendering_info();
     vk::GraphicsPipelineCreateInfo pipeline_info{};
     pipeline_info.stageCount          = 2;
     pipeline_info.pStages             = shader_stages;
@@ -1599,8 +1412,7 @@ auto renderer::create_wireframe_pipeline() -> void {
     pipeline_info.pDepthStencilState  = &depth_stencil;
     pipeline_info.pDynamicState       = &dynamic_state;
     pipeline_info.layout              = pipeline_layout_;
-    pipeline_info.renderPass          = render_pass_;
-    pipeline_info.subpass             = 0;
+    pipeline_info.pNext               = &rendering;
     pipeline_info.basePipelineHandle  = nullptr;
 
     wireframe_pipeline_ = vk_must(
@@ -1690,6 +1502,8 @@ auto renderer::create_debug_pipeline() -> void {
         "failed to create debug pipeline layout"
     );
 
+    const target_formats targets                    = world_targets_();
+    const vk::PipelineRenderingCreateInfo rendering = targets.rendering_info();
     vk::GraphicsPipelineCreateInfo pipeline_info{};
     pipeline_info.stageCount          = 2;
     pipeline_info.pStages             = shader_stages;
@@ -1702,8 +1516,7 @@ auto renderer::create_debug_pipeline() -> void {
     pipeline_info.pDepthStencilState  = &depth_stencil;
     pipeline_info.pDynamicState       = &dynamic_state;
     pipeline_info.layout              = debug_pipeline_layout_;
-    pipeline_info.renderPass          = render_pass_;
-    pipeline_info.subpass             = 1;
+    pipeline_info.pNext               = &rendering;
     pipeline_info.basePipelineHandle  = nullptr;
 
     debug_pipeline_ = vk_must(
@@ -1728,44 +1541,6 @@ auto renderer::create_debug_pipeline() -> void {
         context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
         "create debug solid pipeline"
     );
-}
-
-auto renderer::create_framebuffers() -> void {
-    framebuffers_.resize(swapchain_image_views_.size());
-
-    const bool multisampled = msaa_samples_ != vk::SampleCountFlagBits::e1;
-
-    vk::ImageView scene_attachments[] = {
-        multisampled ? color_image_view_ : scene_image_view_,
-        depth_image_view_,
-        scene_image_view_,
-    };
-
-    vk::FramebufferCreateInfo scene_info{};
-    scene_info.renderPass      = render_pass_;
-    scene_info.attachmentCount = multisampled ? 3u : 2u;
-    scene_info.pAttachments    = scene_attachments;
-    scene_info.width           = swapchain_extent_.width;
-    scene_info.height          = swapchain_extent_.height;
-    scene_info.layers          = 1;
-
-    scene_framebuffer_ =
-        vk_must(context_->get_device().createFramebuffer(scene_info), "create scene framebuffer");
-
-    for (std::size_t i = 0; i < swapchain_image_views_.size(); i++) {
-        vk::FramebufferCreateInfo framebuffer_info{};
-        framebuffer_info.renderPass      = composite_pass_;
-        framebuffer_info.attachmentCount = 1;
-        framebuffer_info.pAttachments    = &swapchain_image_views_[i];
-        framebuffer_info.width           = swapchain_extent_.width;
-        framebuffer_info.height          = swapchain_extent_.height;
-        framebuffer_info.layers          = 1;
-
-        framebuffers_[i] = vk_must(
-            context_->get_device().createFramebuffer(framebuffer_info),
-            "failed to create framebuffer"
-        );
-    }
 }
 
 auto renderer::create_command_buffers() -> void {
@@ -1910,7 +1685,7 @@ auto renderer::init_imgui() -> void {
     );
 
     ImGui_ImplVulkan_InitInfo init_info = {};
-    init_info.ApiVersion                = VK_API_VERSION_1_2;
+    init_info.ApiVersion                = VK_API_VERSION_1_3;
     init_info.Instance                  = context_->get_instance();
     init_info.PhysicalDevice            = context_->get_physical_device();
     init_info.Device                    = context_->get_device();
@@ -1922,9 +1697,13 @@ auto renderer::init_imgui() -> void {
     init_info.Allocator                 = nullptr;
     init_info.CheckVkResultFn           = nullptr;
 
-    init_info.PipelineInfoMain.RenderPass  = composite_pass_;
-    init_info.PipelineInfoMain.Subpass     = 0;
-    init_info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+    init_info.UseDynamicRendering                          = true;
+    init_info.PipelineInfoMain.MSAASamples                 = VK_SAMPLE_COUNT_1_BIT;
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo = VkPipelineRenderingCreateInfo{
+        .sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+        .colorAttachmentCount    = 1,
+        .pColorAttachmentFormats = reinterpret_cast<const VkFormat*>(&swapchain_image_format_),
+    };
 
     if (!ImGui_ImplVulkan_Init(&init_info)) {
         throw std::runtime_error("failed to initialize imgui");
@@ -1975,17 +1754,6 @@ auto renderer::cleanup_descriptor_pool() -> void {
     if (descriptor_pool_ != nullptr) {
         context_->get_device().destroyDescriptorPool(descriptor_pool_);
         descriptor_pool_ = nullptr;
-    }
-}
-
-auto renderer::cleanup_render_pass() -> void {
-    if (render_pass_ != nullptr) {
-        context_->get_device().destroyRenderPass(render_pass_);
-        render_pass_ = nullptr;
-    }
-    if (composite_pass_ != nullptr) {
-        context_->get_device().destroyRenderPass(composite_pass_);
-        composite_pass_ = nullptr;
     }
 }
 
@@ -2043,12 +1811,6 @@ auto renderer::cleanup_debug_pipeline() -> void {
 }
 
 auto renderer::cleanup_swapchain() -> void {
-    for (auto framebuffer : framebuffers_) {
-        context_->get_device().destroyFramebuffer(framebuffer);
-    }
-    context_->get_device().destroyFramebuffer(scene_framebuffer_);
-    scene_framebuffer_ = nullptr;
-
     for (auto image_view : swapchain_image_views_) {
         context_->get_device().destroyImageView(image_view);
     }
@@ -2125,7 +1887,7 @@ auto renderer::recreate_swapchain() -> void {
     create_image_views();
     create_color_resources();
     create_depth_resources();
-    create_framebuffers();
+    track_frame_resources_();
     create_sync_objects();
 
     post_process_->resize(swapchain_extent_, scene_image_view_);
@@ -2141,12 +1903,6 @@ auto renderer::render_world_pass(
 ) -> void {
     stats_.timing.world_pass_uniform_ms = measure_ms([&] { update_uniform_buffer(world, camera); });
 
-    vk::RenderPassBeginInfo render_pass_info{};
-    render_pass_info.renderPass        = render_pass_;
-    render_pass_info.framebuffer       = scene_framebuffer_;
-    render_pass_info.renderArea.offset = {0, 0};
-    render_pass_info.renderArea.extent = swapchain_extent_;
-
     const vec3f sky = scene_from_display(
         vec3f{clear_color_.x, clear_color_.y, clear_color_.z}, tonemap_settings_
     );
@@ -2154,41 +1910,75 @@ auto renderer::render_world_pass(
         vec4f{0.0f, 0.0f, 0.0f, 0.0f} :
         vec4f{sky.x, sky.y, sky.z, 0.0f};
 
-    vk::ClearValue clear_values[2]{};
-    memcpy(&clear_values[0].color, &scene_clear, sizeof(vec4f));
-    clear_values[1].depthStencil = {0.0f, 0};
+    const bool multisampled = msaa_samples_ != vk::SampleCountFlagBits::e1;
 
-    render_pass_info.clearValueCount = 2;
-    render_pass_info.pClearValues    = clear_values;
+    vk::RenderingAttachmentInfo color{};
+    color.imageView   = multisampled ? color_image_view_ : scene_image_view_;
+    color.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
+    color.loadOp      = vk::AttachmentLoadOp::eClear;
+    color.storeOp = multisampled ? vk::AttachmentStoreOp::eDontCare : vk::AttachmentStoreOp::eStore;
+    color.clearValue.color = vk::ClearColorValue{
+        std::array{scene_clear.x, scene_clear.y, scene_clear.z, scene_clear.w}
+    };
+    if (multisampled) {
+        color.resolveMode        = vk::ResolveModeFlagBits::eAverage;
+        color.resolveImageView   = scene_image_view_;
+        color.resolveImageLayout = vk::ImageLayout::eColorAttachmentOptimal;
+    }
 
-    command_buffers_[current_frame_].beginRenderPass(
-        render_pass_info, vk::SubpassContents::eInline
-    );
+    vk::RenderingAttachmentInfo depth{};
+    depth.imageView               = depth_image_view_;
+    depth.imageLayout             = accesses::depth_target.layout;
+    depth.loadOp                  = vk::AttachmentLoadOp::eClear;
+    depth.storeOp                 = vk::AttachmentStoreOp::eDontCare;
+    depth.clearValue.depthStencil = vk::ClearDepthStencilValue{0.0f, 0};
 
-    cover_swapchain_();
+    vk::RenderingInfo rendering{};
+    rendering.renderArea           = vk::Rect2D{{0, 0}, swapchain_extent_};
+    rendering.layerCount           = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments    = &color;
+    rendering.pDepthAttachment     = &depth;
+
+    std::array images{
+        image_use{.image = depth_target_, .how = accesses::depth_target, .discards = true},
+        image_use{.image = scene_target_, .how = accesses::color_target, .discards = true},
+        image_use{.image = multisampled_target_, .how = accesses::color_target, .discards = true},
+    };
+    const std::array buffers{
+        buffer_use{.buffer = mesh_data_, .how = accesses::geometry_read},
+        buffer_use{.buffer = draw_lists_, .how = accesses::indirect_read},
+    };
+    const frame_pass pass{
+        .name    = "world",
+        .images  = std::span{images}.first(multisampled ? 3 : 2),
+        .buffers = buffers,
+    };
 
     auto cmd = command_buffers_[current_frame_];
+    graph_.run(cmd, pass, [&] {
+        cmd.beginRendering(rendering);
+        cover_swapchain_();
 
-    stats_.timing.world_pass_geometry_ms = measure_ms([&] {
-        gpu_timer_->begin(cmd, gpu_stage::world_geometry);
-        frame_probe_->begin(cmd);
-        render_world(world, camera);
-        frame_probe_->end(cmd);
-        gpu_timer_->end(cmd, gpu_stage::world_geometry);
+        stats_.timing.world_pass_geometry_ms = measure_ms([&] {
+            gpu_timer_->begin(cmd, gpu_stage::world_geometry);
+            frame_probe_->begin(cmd);
+            render_world(world, camera);
+            frame_probe_->end(cmd);
+            gpu_timer_->end(cmd, gpu_stage::world_geometry);
+        });
+
+        stats_.timing.world_pass_debug_ms = measure_ms([&] {
+            gpu_timer_->begin(cmd, gpu_stage::world_debug);
+            if (draws_overlays_()) {
+                render_debug_primitives();
+                render_debug_solids();
+            }
+            gpu_timer_->end(cmd, gpu_stage::world_debug);
+        });
+
+        cmd.endRendering();
     });
-
-    command_buffers_[current_frame_].nextSubpass(vk::SubpassContents::eInline);
-
-    stats_.timing.world_pass_debug_ms = measure_ms([&] {
-        gpu_timer_->begin(cmd, gpu_stage::world_debug);
-        if (draws_overlays_()) {
-            render_debug_primitives();
-            render_debug_solids();
-        }
-        gpu_timer_->end(cmd, gpu_stage::world_debug);
-    });
-
-    command_buffers_[current_frame_].endRenderPass();
 }
 
 auto renderer::cover_swapchain_() -> void {
@@ -2212,41 +2002,105 @@ auto renderer::cover_swapchain_() -> void {
 auto renderer::render_post_() -> void {
     const auto cmd = command_buffers_[current_frame_];
 
+    const std::array scene_read{
+        image_use{.image = scene_target_, .how = accesses::fragment_sampled},
+    };
     gpu_timer_->begin(cmd, gpu_stage::bloom);
-    if (bloom_settings_.enabled) {
-        post_process_->record_bloom(cmd);
-    }
+    graph_.run(cmd, frame_pass{.name = "bloom", .images = scene_read}, [&] {
+        if (bloom_settings_.enabled) {
+            post_process_->record_bloom(cmd);
+        }
+    });
     gpu_timer_->end(cmd, gpu_stage::bloom);
 
-    vk::RenderPassBeginInfo pass_info{};
-    pass_info.renderPass        = composite_pass_;
-    pass_info.framebuffer       = framebuffers_[current_image_index_];
-    pass_info.renderArea.offset = {0, 0};
-    pass_info.renderArea.extent = swapchain_extent_;
+    vk::RenderingAttachmentInfo shown{};
+    shown.imageView   = swapchain_image_views_[current_image_index_];
+    shown.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
+    shown.loadOp      = vk::AttachmentLoadOp::eDontCare;
+    shown.storeOp     = vk::AttachmentStoreOp::eStore;
 
-    cmd.beginRenderPass(pass_info, vk::SubpassContents::eInline);
-    cover_swapchain_();
+    vk::RenderingInfo rendering{};
+    rendering.renderArea           = vk::Rect2D{{0, 0}, swapchain_extent_};
+    rendering.layerCount           = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments    = &shown;
 
-    gpu_timer_->begin(cmd, gpu_stage::composite);
-    post_process_->draw_composite(
-        cmd,
-        tonemap_settings_,
-        bloom_settings_,
-        debug_view_ == debug_view::overdraw ? overdraw_view_full_scale : 0.0f
+    const std::array composed{
+        image_use{.image = scene_target_, .how = accesses::fragment_sampled},
+        image_use{
+            .image    = shown_targets_[current_image_index_],
+            .how      = accesses::color_target,
+            .discards = true,
+        },
+    };
+    graph_.run(cmd, frame_pass{.name = "composite", .images = composed}, [&] {
+        cmd.beginRendering(rendering);
+        cover_swapchain_();
+
+        gpu_timer_->begin(cmd, gpu_stage::composite);
+        post_process_->draw_composite(
+            cmd,
+            tonemap_settings_,
+            bloom_settings_,
+            debug_view_ == debug_view::overdraw ? overdraw_view_full_scale : 0.0f
+        );
+        gpu_timer_->end(cmd, gpu_stage::composite);
+
+        if (draws_interface_()) {
+            sprites_->draw(cmd, current_frame_, swapchain_extent_);
+        }
+
+        stats_.timing.world_pass_imgui_ms = measure_ms([&] {
+            gpu_timer_->begin(cmd, gpu_stage::world_imgui);
+            render_imgui();
+            gpu_timer_->end(cmd, gpu_stage::world_imgui);
+        });
+
+        cmd.endRendering();
+    });
+}
+
+auto renderer::hand_to_present_() -> void {
+    const std::array shown{
+        image_use{.image = shown_targets_[current_image_index_], .how = accesses::present},
+    };
+    graph_.record(
+        command_buffers_[current_frame_],
+        graph_.plan(frame_pass{.name = "present", .images = shown})
     );
-    gpu_timer_->end(cmd, gpu_stage::composite);
+}
 
-    if (draws_interface_()) {
-        sprites_->draw(cmd, current_frame_, swapchain_extent_);
+auto renderer::world_targets_() const -> target_formats {
+    return target_formats{
+        .colors      = {post_process::scene_format},
+        .color_count = 1,
+        .depth       = depth_format_,
+        .samples     = msaa_samples_,
+    };
+}
+
+auto renderer::composite_targets_() const -> target_formats {
+    return target_formats{
+        .colors      = {swapchain_image_format_},
+        .color_count = 1,
+    };
+}
+
+auto renderer::track_frame_resources_() -> void {
+    graph_               = frame_graph{};
+    scene_target_        = graph_.add_image(scene_image_, vk::ImageAspectFlagBits::eColor);
+    multisampled_target_ = color_image_ != nullptr ?
+        graph_.add_image(color_image_, vk::ImageAspectFlagBits::eColor) :
+        image_handle{};
+    depth_target_        = graph_.add_image(depth_image_, aspect_of_depth(depth_format_));
+
+    shown_targets_.clear();
+    for (const vk::Image shown : swapchain_images_) {
+        shown_targets_.push_back(graph_.add_image(shown, vk::ImageAspectFlagBits::eColor));
     }
 
-    stats_.timing.world_pass_imgui_ms = measure_ms([&] {
-        gpu_timer_->begin(cmd, gpu_stage::world_imgui);
-        render_imgui();
-        gpu_timer_->end(cmd, gpu_stage::world_imgui);
-    });
-
-    cmd.endRenderPass();
+    mesh_data_  = graph_.add_buffer();
+    draw_lists_ = graph_.add_buffer();
 }
 
 auto renderer::render_world(

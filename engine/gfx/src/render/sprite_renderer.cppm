@@ -6,6 +6,7 @@ import vw.core;
 import :frames_in_flight;
 import :resource;
 import :render.vulkan_context;
+import :render.frame_graph;
 import vulkan;
 
 export namespace vw::gfx {
@@ -36,7 +37,7 @@ struct sprite_sheet {
 
 class sprite_renderer {
 public:
-    sprite_renderer(vulkan_context& context, vk::RenderPass composite_pass);
+    sprite_renderer(vulkan_context& context, const target_formats& composite_targets);
     ~sprite_renderer();
 
     sprite_renderer(const sprite_renderer&)                    = delete;
@@ -88,8 +89,9 @@ private:
     };
 
     auto create_layouts_() -> void;
-    [[nodiscard]] auto make_pipeline_(vk::RenderPass composite_pass, bool premultiplied) const
-        -> vk::Pipeline;
+    [[nodiscard]] auto make_pipeline_(
+        const target_formats& composite_targets, bool premultiplied
+    ) const -> vk::Pipeline;
     [[nodiscard]] auto make_image_(const image_rgba& pixels) -> sheet_image;
     [[nodiscard]] auto make_set_(vk::ImageView view) const -> vk::DescriptorSet;
     auto destroy_image_(sheet_image& image) const -> void;

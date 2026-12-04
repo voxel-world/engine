@@ -42,7 +42,7 @@ auto whole_image() -> vk::ImageSubresourceRange {
 }  // namespace
 
 sprite_renderer::sprite_renderer(
-    vulkan_context& context, vk::RenderPass composite_pass
+    vulkan_context& context, const target_formats& composite_targets
 )
     : context_(&context)
     , vertex_shader_(context, "shaders/sprite.vert.spv", shader_type::VERTEX)
@@ -50,8 +50,8 @@ sprite_renderer::sprite_renderer(
     static_assert(sizeof(vertex) == 20);
 
     create_layouts_();
-    pipeline_               = make_pipeline_(composite_pass, false);
-    premultiplied_pipeline_ = make_pipeline_(composite_pass, true);
+    pipeline_               = make_pipeline_(composite_targets, false);
+    premultiplied_pipeline_ = make_pipeline_(composite_targets, true);
 }
 
 sprite_renderer::~sprite_renderer() {
@@ -122,7 +122,7 @@ auto sprite_renderer::create_layouts_() -> void {
 }
 
 auto sprite_renderer::make_pipeline_(
-    vk::RenderPass composite_pass, bool premultiplied
+    const target_formats& composite_targets, bool premultiplied
 ) const -> vk::Pipeline {
     const std::array stages{vertex_shader_.get_stage_info(), fragment_shader_.get_stage_info()};
 
@@ -189,19 +189,19 @@ auto sprite_renderer::make_pipeline_(
     vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
 
     vk::GraphicsPipelineCreateInfo info{};
-    info.stageCount          = static_cast<uint32>(stages.size());
-    info.pStages             = stages.data();
-    info.pVertexInputState   = &vertex_input;
-    info.pInputAssemblyState = &input_assembly;
-    info.pViewportState      = &viewport_state;
-    info.pRasterizationState = &rasterizer;
-    info.pMultisampleState   = &multisampling;
-    info.pColorBlendState    = &color_blending;
-    info.pDepthStencilState  = &depth_stencil;
-    info.pDynamicState       = &dynamic_state;
-    info.layout              = layout_;
-    info.renderPass          = composite_pass;
-    info.subpass             = 0;
+    info.stageCount                                 = static_cast<uint32>(stages.size());
+    info.pStages                                    = stages.data();
+    info.pVertexInputState                          = &vertex_input;
+    info.pInputAssemblyState                        = &input_assembly;
+    info.pViewportState                             = &viewport_state;
+    info.pRasterizationState                        = &rasterizer;
+    info.pMultisampleState                          = &multisampling;
+    info.pColorBlendState                           = &color_blending;
+    info.pDepthStencilState                         = &depth_stencil;
+    info.pDynamicState                              = &dynamic_state;
+    info.layout                                     = layout_;
+    const vk::PipelineRenderingCreateInfo rendering = composite_targets.rendering_info();
+    info.pNext                                      = &rendering;
 
     return vk_must(
         context_->get_device().createGraphicsPipeline(nullptr, info), "create sprite pipeline"

@@ -8,10 +8,7 @@ import :vk;
 namespace vw::gfx {
 
 occupancy_view::occupancy_view(
-    vulkan_context& context,
-    vk::RenderPass scene_pass,
-    vk::SampleCountFlagBits samples,
-    vk::DescriptorSetLayout occupancy_layout
+    vulkan_context& context, const target_formats& targets, vk::DescriptorSetLayout occupancy_layout
 )
     : context_{&context}
     , vertex_{context, "shaders/fullscreen.vert.spv", shader_type::VERTEX}
@@ -57,7 +54,7 @@ occupancy_view::occupancy_view(
     rasterizer.frontFace   = vk::FrontFace::eCounterClockwise;
 
     vk::PipelineMultisampleStateCreateInfo multisampling{};
-    multisampling.rasterizationSamples = samples;
+    multisampling.rasterizationSamples = targets.samples;
 
     vk::PipelineColorBlendAttachmentState blend{};
     blend.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
@@ -73,19 +70,19 @@ occupancy_view::occupancy_view(
     depth_stencil.depthWriteEnable = vk::False;
 
     vk::GraphicsPipelineCreateInfo info{};
-    info.stageCount          = static_cast<uint32>(stages.size());
-    info.pStages             = stages.data();
-    info.pVertexInputState   = &vertex_input;
-    info.pInputAssemblyState = &input_assembly;
-    info.pViewportState      = &viewport_state;
-    info.pRasterizationState = &rasterizer;
-    info.pMultisampleState   = &multisampling;
-    info.pColorBlendState    = &color_blending;
-    info.pDepthStencilState  = &depth_stencil;
-    info.pDynamicState       = &dynamic_state;
-    info.layout              = layout_;
-    info.renderPass          = scene_pass;
-    info.subpass             = 0;
+    info.stageCount                                 = static_cast<uint32>(stages.size());
+    info.pStages                                    = stages.data();
+    info.pVertexInputState                          = &vertex_input;
+    info.pInputAssemblyState                        = &input_assembly;
+    info.pViewportState                             = &viewport_state;
+    info.pRasterizationState                        = &rasterizer;
+    info.pMultisampleState                          = &multisampling;
+    info.pColorBlendState                           = &color_blending;
+    info.pDepthStencilState                         = &depth_stencil;
+    info.pDynamicState                              = &dynamic_state;
+    info.layout                                     = layout_;
+    const vk::PipelineRenderingCreateInfo rendering = targets.rendering_info();
+    info.pNext                                      = &rendering;
 
     pipeline_ =
         vk_must(device.createGraphicsPipeline(nullptr, info), "create occupancy view pipeline");

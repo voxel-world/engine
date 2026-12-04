@@ -138,7 +138,7 @@ auto vulkan_context::create_instance_() -> void {
         .applicationVersion = vk::makeApiVersion(0u, 1u, 0u, 0u),
         .pEngineName        = "No Engine",
         .engineVersion      = vk::makeApiVersion(0u, 1u, 0u, 0u),
-        .apiVersion         = vk::ApiVersion12,
+        .apiVersion         = vk::ApiVersion13,
     };
 
     auto extensions = plat::window::required_extensions();
@@ -252,6 +252,7 @@ auto vulkan_context::create_logical_device_() -> void {
     const vk::StructureChain<
         vk::DeviceCreateInfo,
         vk::PhysicalDeviceVulkan12Features,
+        vk::PhysicalDeviceVulkan13Features,
         vk::PhysicalDeviceShaderDrawParametersFeatures>
         create_info{
             vk::DeviceCreateInfo{
@@ -262,6 +263,10 @@ auto vulkan_context::create_logical_device_() -> void {
                 .pEnabledFeatures        = &device_features,
             },
             vk::PhysicalDeviceVulkan12Features{.drawIndirectCount = vk::True},
+            vk::PhysicalDeviceVulkan13Features{
+                .synchronization2 = vk::True,
+                .dynamicRendering = vk::True,
+            },
             vk::PhysicalDeviceShaderDrawParametersFeatures{.shaderDrawParameters = vk::True},
         };
 
@@ -361,7 +366,11 @@ auto vulkan_context::is_device_suitable_(
             .value_or(vk::False);
     log::debug(lc_, "Surface Support: {}", surface_support != vk::False ? "Yes" : "No");
 
-    const bool suitable = indices.is_complete() && extensions_supported && swapchain_adequate;
+    const bool modern = properties.apiVersion >= vk::ApiVersion13;
+    log::debug(lc_, "Vulkan 1.3: {}", modern ? "Yes" : "No");
+
+    const bool suitable =
+        indices.is_complete() && extensions_supported && swapchain_adequate && modern;
     log::debug(lc_, "Suitable: {}", suitable ? "Yes" : "No");
 
     return suitable;

@@ -14,6 +14,7 @@ import :camera;
 import :resource;
 import :render.vulkan_context;
 import :render.lit_pass;
+import :render.frame_graph;
 import :renderer.settings;
 import vulkan;
 
@@ -49,8 +50,7 @@ public:
     grass_renderer(
         vulkan_context& context,
         vk::DescriptorPool descriptor_pool,
-        vk::RenderPass render_pass,
-        vk::SampleCountFlagBits samples,
+        const target_formats& targets,
         const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage,
         model_occupancy_buffer& model_volumes,
@@ -103,8 +103,7 @@ private:
     };
 
     auto create_pipeline_(
-        vk::RenderPass render_pass,
-        vk::SampleCountFlagBits samples,
+        const target_formats& targets,
         const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage
     ) -> void;

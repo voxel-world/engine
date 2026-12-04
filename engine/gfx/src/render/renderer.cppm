@@ -228,13 +228,11 @@ private:
     auto choose_msaa_samples() -> void;
     auto create_color_resources() -> void;
     auto create_depth_resources() -> void;
-    auto create_render_pass() -> void;
-    auto create_composite_pass() -> void;
     auto create_descriptor_set_layouts() -> void;
     auto create_graphics_pipeline() -> void;
     auto create_wireframe_pipeline() -> void;
     auto create_debug_pipeline() -> void;
-    auto create_framebuffers() -> void;
+    auto track_frame_resources_() -> void;
     auto create_command_buffers() -> void;
     auto create_sync_objects() -> void;
     auto create_uniform_buffers() -> void;
@@ -248,7 +246,6 @@ private:
     auto cleanup_imgui() -> void;
 
     auto cleanup_descriptor_pool() -> void;
-    auto cleanup_render_pass() -> void;
     auto cleanup_descriptor_set_layouts() -> void;
     auto cleanup_pipelines() -> void;
     auto cleanup_debug_pipeline() -> void;
@@ -267,6 +264,9 @@ private:
 
     auto render_world_pass(world_type& world, const camera& camera) -> void;
     auto render_post_() -> void;
+    auto hand_to_present_() -> void;
+    [[nodiscard]] auto world_targets_() const -> target_formats;
+    [[nodiscard]] auto composite_targets_() const -> target_formats;
     auto cover_swapchain_() -> void;
     [[nodiscard]] auto tonemap_push_() const -> vec4f;
     [[nodiscard]] auto grid_push_() const -> vec4f;
@@ -349,12 +349,11 @@ private:
     vk::DeviceMemory scene_image_memory_ = nullptr;
     vk::ImageView scene_image_view_      = nullptr;
 
+    vk::Format depth_format_             = vk::Format::eUndefined;
     vk::Image depth_image_               = nullptr;
     vk::DeviceMemory depth_image_memory_ = nullptr;
     vk::ImageView depth_image_view_      = nullptr;
 
-    vk::RenderPass render_pass_                                 = nullptr;
-    vk::RenderPass composite_pass_                              = nullptr;
     vk::DescriptorSetLayout uniform_descriptor_set_layout_      = nullptr;
     vk::DescriptorSetLayout storage_descriptor_set_layout_      = nullptr;
     vk::DescriptorSetLayout vacant_descriptor_set_layout_       = nullptr;
@@ -366,9 +365,15 @@ private:
     vk::Pipeline overdraw_pipeline_                             = nullptr;
     vk::Pipeline marked_pipeline_                               = nullptr;
 
-    vk::Framebuffer scene_framebuffer_ = nullptr;
-    std::vector<vk::Framebuffer> framebuffers_;
     std::vector<vk::CommandBuffer> command_buffers_;
+
+    frame_graph graph_;
+    image_handle scene_target_;
+    image_handle multisampled_target_;
+    image_handle depth_target_;
+    std::vector<image_handle> shown_targets_;
+    buffer_handle mesh_data_;
+    buffer_handle draw_lists_;
 
     std::vector<vk::Semaphore> image_available_semaphores_;
     std::vector<vk::Semaphore> render_finished_semaphores_;

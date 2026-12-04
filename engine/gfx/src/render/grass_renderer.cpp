@@ -50,8 +50,7 @@ auto floor_div(
 grass_renderer::grass_renderer(
     vulkan_context& context,
     vk::DescriptorPool descriptor_pool,
-    vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples,
+    const target_formats& targets,
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage,
     model_occupancy_buffer& model_volumes,
@@ -81,7 +80,7 @@ grass_renderer::grass_renderer(
         "create grass descriptor set layout"
     );
 
-    create_pipeline_(render_pass, samples, layouts, fragment_stage);
+    create_pipeline_(targets, layouts, fragment_stage);
 
     std::vector<uint32> pattern;
     pattern.reserve(static_cast<std::size_t>(max_tuft_quads) * 6);
@@ -122,8 +121,7 @@ grass_renderer::~grass_renderer() {
 }
 
 auto grass_renderer::create_pipeline_(
-    vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples,
+    const target_formats& targets,
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage
 ) -> void {
@@ -173,7 +171,7 @@ auto grass_renderer::create_pipeline_(
         .lineWidth   = 1.0F,
     };
     const vk::PipelineMultisampleStateCreateInfo multisampling{
-        .rasterizationSamples = samples,
+        .rasterizationSamples = targets.samples,
     };
     const vk::PipelineColorBlendAttachmentState blend_attachment{
         .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
@@ -189,23 +187,23 @@ auto grass_renderer::create_pipeline_(
         .depthCompareOp   = vk::CompareOp::eGreater,
     };
 
-    pipeline_ = vk_must(
+    const vk::PipelineRenderingCreateInfo rendering = targets.rendering_info();
+    pipeline_                                       = vk_must(
         context_->get_device().createGraphicsPipeline(
             nullptr,
             {
-                .stageCount          = static_cast<uint32>(stages.size()),
-                .pStages             = stages.data(),
-                .pVertexInputState   = &vertex_input,
-                .pInputAssemblyState = &input_assembly,
-                .pViewportState      = &viewport_state,
-                .pRasterizationState = &rasterizer,
-                .pMultisampleState   = &multisampling,
-                .pDepthStencilState  = &depth_stencil,
-                .pColorBlendState    = &color_blending,
-                .pDynamicState       = &dynamic_state,
-                .layout              = pipeline_layout_,
-                .renderPass          = render_pass,
-                .subpass             = 0,
+                                                      .pNext               = &rendering,
+                                                      .stageCount          = static_cast<uint32>(stages.size()),
+                                                      .pStages             = stages.data(),
+                                                      .pVertexInputState   = &vertex_input,
+                                                      .pInputAssemblyState = &input_assembly,
+                                                      .pViewportState      = &viewport_state,
+                                                      .pRasterizationState = &rasterizer,
+                                                      .pMultisampleState   = &multisampling,
+                                                      .pDepthStencilState  = &depth_stencil,
+                                                      .pColorBlendState    = &color_blending,
+                                                      .pDynamicState       = &dynamic_state,
+                                                      .layout              = pipeline_layout_,
             }
         ),
         "create grass pipeline"
