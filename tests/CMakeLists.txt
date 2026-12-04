@@ -34,6 +34,17 @@ target_compile_features(vw_testing PUBLIC cxx_std_23)
 vw_use_std_module(vw_testing)
 vw_set_warnings(vw_testing)
 
+add_library(vw_testing_scratch STATIC)
+target_sources(vw_testing_scratch
+    PUBLIC
+        FILE_SET CXX_MODULES BASE_DIRS support FILES
+            support/scratch.cppm
+)
+target_link_libraries(vw_testing_scratch PUBLIC vw_core)
+target_compile_features(vw_testing_scratch PUBLIC cxx_std_23)
+vw_use_std_module(vw_testing_scratch)
+vw_set_warnings(vw_testing_scratch)
+
 add_executable(core_tests
     core/types.test.cpp
     core/cube.test.cpp
@@ -60,6 +71,7 @@ target_compile_definitions(core_tests PRIVATE
 
 target_link_libraries(core_tests PRIVATE
     vw_core
+    vw_testing_scratch
     Catch2::Catch2WithMain
 )
 
@@ -126,6 +138,7 @@ add_executable(content_tests
 target_link_libraries(content_tests PRIVATE
     vw_core
     vw_world_content
+    vw_testing_scratch
     Catch2::Catch2WithMain
 )
 
@@ -261,6 +274,7 @@ target_link_libraries(world_tests PRIVATE
     vw_world_content
     vw_world
     vw_testing
+    vw_testing_scratch
     Catch2::Catch2WithMain
 )
 

@@ -3,28 +3,18 @@
 import std;
 import vw.core;
 import vw.world;
+import vw.testing.scratch;
 
 namespace {
 
 class world_file_workspace final {
 public:
-    world_file_workspace() {
-        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-        path_ = std::filesystem::temp_directory_path() / std::format("vw-world-files-{}", stamp);
-        std::filesystem::create_directory(path_);
-    }
-
-    ~world_file_workspace() {
-        std::error_code ignored;
-        std::filesystem::remove_all(path_, ignored);
-    }
-
     [[nodiscard]] auto path() const -> const std::filesystem::path& {
-        return path_;
+        return scratch_.path();
     }
 
 private:
-    std::filesystem::path path_;
+    vw::testing::scratch_directory scratch_{"world-files"};
 };
 
 }  // namespace

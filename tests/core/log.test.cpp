@@ -3,14 +3,20 @@
 import std;
 
 import vw.core;
+import vw.testing.scratch;
 
 namespace {
 
-auto sink_path(std::string_view name) -> std::filesystem::path {
-    return std::filesystem::temp_directory_path() / name;
+auto sink_path(
+    std::string_view name
+) -> std::filesystem::path {
+    static const vw::testing::scratch_directory scratch{"log"};
+    return scratch.path() / name;
 }
 
-auto read_all(const std::filesystem::path& path) -> std::string {
+auto read_all(
+    const std::filesystem::path& path
+) -> std::string {
     std::ifstream file{path};
     std::ostringstream out;
     out << file.rdbuf();
@@ -19,7 +25,9 @@ auto read_all(const std::filesystem::path& path) -> std::string {
 
 }  // namespace
 
-TEST_CASE("log: file sink records level, category and message", "[log]") {
+TEST_CASE(
+    "log: file sink records level, category and message", "[log]"
+) {
     const auto path = sink_path("vw_log_sink.log");
     vw::log::set_level(vw::log::level::trace);
     vw::log::add_file_sink(path.string());
@@ -35,7 +43,9 @@ TEST_CASE("log: file sink records level, category and message", "[log]") {
     REQUIRE(contents.find("[warning] [parser] value=7") != std::string::npos);
 }
 
-TEST_CASE("log: runtime level discards lower severities", "[log]") {
+TEST_CASE(
+    "log: runtime level discards lower severities", "[log]"
+) {
     const auto path = sink_path("vw_log_level.log");
     vw::log::add_file_sink(path.string());
     vw::log::set_level(vw::log::level::warn);
@@ -50,7 +60,9 @@ TEST_CASE("log: runtime level discards lower severities", "[log]") {
     REQUIRE(contents.find("must appear") != std::string::npos);
 }
 
-TEST_CASE("log: timestamp prefix has millisecond precision", "[log]") {
+TEST_CASE(
+    "log: timestamp prefix has millisecond precision", "[log]"
+) {
     const auto path = sink_path("vw_log_stamp.log");
     vw::log::set_level(vw::log::level::trace);
     vw::log::add_file_sink(path.string());

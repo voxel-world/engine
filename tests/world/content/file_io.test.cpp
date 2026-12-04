@@ -3,6 +3,7 @@
 import std;
 import vw.core;
 import vw.world.content;
+import vw.testing.scratch;
 
 using namespace vw;
 
@@ -11,17 +12,7 @@ namespace {
 class asset_file_workspace final {
 public:
     asset_file_workspace() {
-        static std::atomic<uint64> sequence{};
-        const auto clock = std::chrono::steady_clock::now().time_since_epoch().count();
-        root_            = std::filesystem::temp_directory_path() /
-            std::format("vw-asset-files-{}-{}", clock, sequence.fetch_add(1));
-        path_ = root_ / std::filesystem::path{u8"ресурсы-日本語"};
         REQUIRE(std::filesystem::create_directories(path_));
-    }
-
-    ~asset_file_workspace() {
-        std::error_code ignored;
-        std::filesystem::remove_all(root_, ignored);
     }
 
     [[nodiscard]] auto path() const -> const std::filesystem::path& {
@@ -29,8 +20,8 @@ public:
     }
 
 private:
-    std::filesystem::path root_;
-    std::filesystem::path path_;
+    vw::testing::scratch_directory scratch_{"asset-files"};
+    std::filesystem::path path_ = scratch_.path() / std::filesystem::path{u8"ресурсы-日本語"};
 };
 
 auto prefab_document() -> vw::content::vox_prefab_data {

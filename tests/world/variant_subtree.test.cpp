@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.testing.scratch;
 
 using namespace vw;
 using namespace vw::ecs;
@@ -14,23 +15,15 @@ namespace {
 namespace fs = std::filesystem;
 
 struct temp_assets final {
+    vw::testing::scratch_directory scratch;
     fs::path root;
 
     explicit temp_assets(
         std::string_view name
     )
-        : root(fs::temp_directory_path() / std::format("vw_variant_{}", name)) {
-        fs::remove_all(root);
+        : scratch(std::format("variant-{}", name)), root(scratch.path()) {
         fs::create_directories(root / "prefabs");
     }
-
-    ~temp_assets() {
-        std::error_code ec;
-        fs::remove_all(root, ec);
-    }
-
-    temp_assets(const temp_assets&)                    = delete;
-    auto operator=(const temp_assets&) -> temp_assets& = delete;
 
     auto write(
         std::string_view relative, std::string_view text

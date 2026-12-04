@@ -3,6 +3,7 @@
 import std;
 import vw.core;
 import vw.world.content;
+import vw.testing.scratch;
 
 using namespace vw;
 
@@ -276,22 +277,10 @@ TEST_CASE(
     "resource library gateways preserve source caching and saved voxel content",
     "[asset][model_access]"
 ) {
-    struct directory_guard {
-        std::filesystem::path path;
-        ~directory_guard() {
-            std::error_code error;
-            std::filesystem::remove_all(path, error);
-        }
-    };
-    const directory_guard root{
-        std::filesystem::temp_directory_path() /
-        std::format(
-            "vw_resource_library_{}", std::chrono::steady_clock::now().time_since_epoch().count()
-        )
-    };
+    const vw::testing::scratch_directory root{"resource-library"};
     vw::content::model_store store;
     const voxel_catalog catalog;
-    vw::content::model_library library{store, catalog, root.path};
+    vw::content::model_library library{store, catalog, root.path()};
     auto draft = vw::content::model_draft::create({4, 5, 6}).value();
     REQUIRE(draft.set_voxel({1, 2, 3}, color_ids::green[4]));
     REQUIRE(draft.set_pivot({1, 2, 3}));
