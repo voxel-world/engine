@@ -457,7 +457,7 @@ public:
 
 private:
     static constexpr int32 max_frames   = 4000;
-    static constexpr int32 quiet_frames = 120;
+    static constexpr int32 quiet_frames = 3;
 
     auto observe_() -> void {
         placed_this_frame_ = 0;

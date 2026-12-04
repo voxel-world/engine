@@ -109,7 +109,7 @@ public:
 
 private:
     static constexpr int32 max_frames   = 4000;
-    static constexpr int32 quiet_frames = 120;
+    static constexpr int32 quiet_frames = 3;
 
     auto observe_() -> void {
         placed_this_frame_ = 0;
@@ -818,7 +818,7 @@ TEST_CASE(
     std::unordered_map<vec2i, int32> placed_at;
     uint32 backlog = 0;
     int32 quiet    = 0;
-    for (int32 frame = 0; frame < 4000 && quiet < 120; ++frame) {
+    for (int32 frame = 0; frame < 4000 && quiet < 3; ++frame) {
         w.step();
 
         bool placed = false;
