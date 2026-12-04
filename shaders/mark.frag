@@ -12,8 +12,8 @@ layout(location = 9) centroid in vec3 fragGridPos;
 layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 view;
     mat4 proj;
-    layout(offset = 848) vec4 occupancy_eye;
-    layout(offset = 864) ivec4 occupancy_base;
+    layout(offset = 432) vec4 occupancy_eye;
+    layout(offset = 448) ivec4 occupancy_base;
 } ubo;
 
 #define OCCUPANCY_SET 5

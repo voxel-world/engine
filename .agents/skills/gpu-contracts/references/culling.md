@@ -65,7 +65,7 @@
   `combined_buffer`.
 - **GLSL:** `OccluderParams` в `occluders.comp`; `LevelPush` в
   `occluder_levels.comp`; хвост `CullFrustumData`, `OccluderDepths` (набор 0,
-  привязка 1) и `behind_occluders` в `cull.comp`; смещения 848 и 864 в блоке
+  привязка 1) и `behind_occluders` в `cull.comp`; смещения 432 и 448 в блоке
   `UniformBufferObject` у `mark.frag`.
 - **Менять вместе:**
   - раскладку буфера глубин: сначала `stretches` плоскостей по
