@@ -1202,13 +1202,29 @@ struct zigzag_report {
     float32 fastest_rise = 0.0F;
     float32 fastest_sink = 0.0F;
     int32 false_rises    = 0;
+    float32 risen        = 0.0F;
 };
 
-auto zigzag_over_bumps(
-    uint32 seed
+enum class bump_way : uint8 {
+    straight,
+    diagonal,
+    sideways,
+    flicked,
+    let_go,
+};
+
+struct bump_approach {
+    int32 rise   = 1;
+    int32 edge   = 2;
+    bool corner  = false;
+    bump_way way = bump_way::straight;
+};
+
+auto ride_over_bump(
+    const bump_approach& approach
 ) -> zigzag_report {
-    constexpr int32 reach         = 60;
-    constexpr float32 run_seconds = 40.0F;
+    constexpr int32 reach         = 7;
+    constexpr float32 run_seconds = 0.5F;
 
     grounded_world g{display_tick_seconds, game_units_per_voxel};
     const int32 units_per_voxel = g.units;
@@ -1227,16 +1243,14 @@ auto zigzag_over_bumps(
         static_cast<int32>(std::floor(start.z / vs))
     };
 
-    auto& grid = *g.world.system<ecs::world_grid_system>().grid();
+    const auto beyond = [&](int32 along) { return std::abs(along) >= approach.edge ? 1 : 0; };
+    auto& grid        = *g.world.system<ecs::world_grid_system>().grid();
     for (int32 x = -reach; x <= reach; ++x) {
         for (int32 z = -reach; z <= reach; ++z) {
-            const float32 wave = std::sin(static_cast<float32>(x) * 0.55F) +
-                std::cos(static_cast<float32>(z) * 0.45F) +
-                std::sin(static_cast<float32>(x + z) * 0.3F);
-            const bool under_the_feet = std::abs(x) <= 1 && std::abs(z) <= 1;
-            const int32 height =
-                under_the_feet ? 0 : std::clamp(static_cast<int32>(std::lround(wave)), -1, 2) + 1;
-            for (int32 up = -2; up <= 12; ++up) {
+            const int32 steps =
+                approach.corner ? beyond(x) + beyond(z) : std::max(beyond(x), beyond(z));
+            const int32 height = approach.rise * steps;
+            for (int32 up = -3; up <= 3; ++up) {
                 grid.set_voxel(
                     (origin + vec3i{x, up, z}) * units_per_voxel,
                     up <= height ? color_ids::red[6] : color_ids::air
@@ -1244,15 +1258,11 @@ auto zigzag_over_bumps(
             }
         }
     }
-    g.run_for(0.5F);
-
-    std::mt19937 dice{seed};
-    std::uniform_real_distribution<float32> hold{0.08F, 0.5F};
-    std::uniform_int_distribution<int32> pick{0, 3};
+    g.tick();
 
     zigzag_report report;
     float32 height_before = g.world.get<ecs::transform_component>(g.player).get_position().y;
-    bool grounded_before  = false;
+    bool grounded_before  = g.grounded();
 
     const auto& collider = *ecs::body_box_of(g.world, g.player);
     const vec3f half     = collider.size * 0.5F;
@@ -1271,20 +1281,20 @@ auto zigzag_over_bumps(
     float32 ground_before = 0.0F;
     bool rising           = false;
 
-    float32 until = 0.0F;
-    float64 yaw   = 0.0;
-    for (float32 elapsed = 0.0F; elapsed < run_seconds; elapsed += g.tick_seconds) {
-        if (elapsed >= until) {
-            until = elapsed + hold(dice);
+    mapper.key(keys::W, approach.way != bump_way::sideways);
+    mapper.key(keys::D, approach.way == bump_way::diagonal || approach.way == bump_way::sideways);
 
-            const int32 way = pick(dice);
-            mapper.key(keys::W, true);
-            mapper.key(keys::A, way == 1);
-            mapper.key(keys::D, way == 2);
-            if (way == 3) {
-                yaw += 140.0;
-                mapper.cursor_at(yaw, 0.0);
-            }
+    bool changed = false;
+    for (float32 elapsed = 0.0F; elapsed < run_seconds; elapsed += g.tick_seconds) {
+        const float32 up_now =
+            g.world.get<ecs::transform_component>(g.player).get_position().y - start.y;
+        if (!changed && approach.way == bump_way::flicked && elapsed >= 0.15F) {
+            changed = true;
+            mapper.cursor_at(140.0, 0.0);
+        }
+        if (!changed && approach.way == bump_way::let_go && up_now > 0.3F * vs) {
+            changed = true;
+            mapper.key(keys::W, false);
         }
         g.tick();
 
@@ -1313,7 +1323,11 @@ auto zigzag_over_bumps(
         }
         grounded_before = body.grounded;
     }
+    mapper.key(keys::W, false);
+    mapper.key(keys::D, false);
 
+    report.risen =
+        (g.world.get<ecs::transform_component>(g.player).get_position().y - start.y) / vs;
     return report;
 }
 
@@ -1322,17 +1336,43 @@ auto zigzag_over_bumps(
 TEST_CASE(
     "the body never moves up or down faster than it may", "[game][walker]"
 ) {
-    constexpr float32 steps_in_a_tick = 2.0F;
-    for (const uint32 seed : {1U, 2U, 3U}) {
-        INFO("seed " << seed);
-        const zigzag_report seen = zigzag_over_bumps(seed);
-        const game::air_tuning tuning{};
-        const float32 a_step = ecs::physics_system::fixed_dt * steps_in_a_tick;
+    struct bump_case {
+        bump_approach approach;
+        float32 risen;
+    };
+    const auto [approach, risen] = GENERATE(
+        bump_case{{.rise = 1, .way = bump_way::straight}, 1.0F},
+        bump_case{{.rise = 1, .way = bump_way::diagonal}, 1.0F},
+        bump_case{{.rise = 1, .way = bump_way::sideways}, 1.0F},
+        bump_case{{.rise = 1, .way = bump_way::flicked}, 1.0F},
+        bump_case{{.rise = -1, .way = bump_way::straight}, -1.0F},
+        bump_case{{.rise = -1, .way = bump_way::sideways}, -1.0F},
+        bump_case{{.rise = -1, .way = bump_way::flicked}, -1.0F},
+        bump_case{{.rise = 1, .edge = 1, .corner = true, .way = bump_way::diagonal}, 2.0F},
+        bump_case{{.rise = 1, .edge = 1, .corner = true, .way = bump_way::let_go}, 0.0F}
+    );
+    INFO(
+        "rise " << approach.rise << ", edge " << approach.edge << ", corner " << approach.corner
+                << ", way " << static_cast<int32>(approach.way)
+    );
 
-        REQUIRE(seen.fastest_rise <= (tuning.ride_rise_speed * a_step) + 0.05F);
-        REQUIRE(seen.fastest_sink <= (tuning.ride_sink_speed * a_step) + 0.05F);
-        WARN("seed " << seed << ": " << seen.false_rises << " rises that led nowhere");
+    constexpr float32 steps_in_a_tick = 2.0F;
+    const game::air_tuning tuning{};
+    const float32 one_rise = tuning.ride_rise_speed * ecs::physics_system::fixed_dt;
+    const float32 one_sink = tuning.ride_sink_speed * ecs::physics_system::fixed_dt;
+
+    const zigzag_report seen = ride_over_bump(approach);
+
+    REQUIRE(seen.risen == Catch::Approx(risen).margin(0.1F));
+    REQUIRE(seen.fastest_rise <= (one_rise * steps_in_a_tick) + 0.05F);
+    REQUIRE(seen.fastest_sink <= (one_sink * steps_in_a_tick) + 0.05F);
+    if (approach.corner && approach.way == bump_way::diagonal) {
+        REQUIRE(seen.fastest_rise >= one_rise * 0.99F);
     }
+    if (approach.way == bump_way::let_go) {
+        REQUIRE(seen.fastest_sink >= one_sink * 0.99F);
+    }
+    WARN(seen.false_rises << " rises that led nowhere");
 }
 
 TEST_CASE(
