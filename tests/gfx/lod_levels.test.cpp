@@ -404,7 +404,7 @@ public:
 
         int32 quiet = 0;
 
-        for (int32 frame = 0; frame < max_frames && quiet < quiet_frames; ++frame) {
+        for (int32 frame = 0; frame < max_frames && quiet < quiet_frames_(); ++frame) {
             world_->update(0.016F);
             observe_();
 
@@ -456,19 +456,25 @@ public:
     }
 
 private:
-    static constexpr int32 max_frames   = 4000;
-    static constexpr int32 quiet_frames = 3;
+    static constexpr int32 max_frames = 4000;
+
+    [[nodiscard]] auto quiet_frames_() const -> int32 {
+        return std::max(most_levels_, 1) + 2;
+    }
 
     auto observe_() -> void {
         placed_this_frame_ = 0;
 
-        world_->system<world_grid_system>().grid()->for_each_chunk(
-            [&](vec3i coord, const chunk& c) {
-                if (first_seen_.try_emplace(coord, c.get_model().id()).second) {
-                    ++placed_this_frame_;
-                }
+        const auto& grid = *world_->system<world_grid_system>().grid();
+        grid.for_each_chunk([&](vec3i coord, const chunk& c) {
+            if (first_seen_.try_emplace(coord, c.get_model().id()).second) {
+                ++placed_this_frame_;
+                most_levels_ = std::max(
+                    most_levels_,
+                    static_cast<int32>(grid.column_levels(vec2i{coord.x, coord.z}).size())
+                );
             }
-        );
+        });
     }
 
     world* world_;
@@ -476,6 +482,7 @@ private:
     entity viewer_;
     std::unordered_map<vec3i, vw::content::model_id> first_seen_;
     int32 placed_this_frame_ = 0;
+    int32 most_levels_       = 0;
 };
 
 }  // namespace
