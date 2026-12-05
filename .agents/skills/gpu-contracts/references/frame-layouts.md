@@ -16,7 +16,7 @@
 - **Сторож:** `static_assert(offsetof(...))` на `directional_light` (144) и
   каждое поле от `corner_shading` (224) до `shading_skips` (544), включая
   `cave_ambient` (240) и `clusters` (384), затем `inverse_projection` (560) и
-  `inverse_view` (624), `previous_view_projection` (688), `sizeof == 752` под структурой и размеры
+  `inverse_view` (624), `previous_view_projection` (688), `jitter` (752), `sizeof == 768` под структурой и размеры
   вложенных `directional_light_data` (48), `corner_shading_data` и `cluster_data`. Шейдер они не видят: сдвинул поле в C++ — сборка встала, это и
   есть момент сдвинуть его в `frame_uniform.glsl`. Сдвиг только в шейдере не ловит ничто.
 - `inverse_projection` и `inverse_view` — обратные к `proj` и `view` этого кадра;
@@ -24,13 +24,18 @@
   `inverse_view` не используется: к повороту прибавляется `viewPos`.
 - `previous_view_projection` — `proj · view` прошлого кадра, без дрожания; на первом
   кадре равен текущему. Пишет `renderer::render_world_pass` после записи кадра.
+- `jitter` — `xy` сдвиг проекции этого кадра в NDC (`halton_jitter` × 2 / размер
+  кадра), `zw` пусты. `voxel.vert`, `grass.vert` и `particle.vert` прибавляют
+  `jitter.xy · w` к `gl_Position` уже после `fragClipNow`, поэтому векторы движения
+  дрожания не содержат; `lighting.comp` вычитает его из NDC пикселя перед
+  восстановлением позиции. Вне TAA он нулевой.
 - **Если разошлись:** неверные пиксели без единой ошибки; а если на чужое место
   попала граница цикла (`point_lights_count`, `clusters.cap`, `blob_dims`) —
   зависшее устройство.
 
 Правила:
 
-- Новое поле — только в конец, после `previous_view_projection`: префикс не сдвигается, и
+- Новое поле — только в конец, после `jitter`: префикс не сдвигается, и
   урезанные копии остаются верны. Добавь `static_assert` на его смещение и
   поправь `sizeof`.
 - `vec3`, `vec4`, матрица, вложенная структура — `alignas(16)`; скаляр —
@@ -63,7 +68,9 @@
   (`tests/gfx/gbuffer.test.cpp`).
 - **GLSL:** `GSurface`, `encodeSurface`, `decodeSurface`, `encodeNormal`,
   `decodeNormal` — `shaders/include/gbuffer.glsl`. Пишут `voxel.frag` (мир, трава,
-  частицы, каркас) и `mark.frag`, читает `lighting.comp`.
+  частицы) и `mark.frag`, читает `lighting.comp`. Каркас рисует `wireframe.frag`
+  прямым проходом в сцену; для прямого прохода у маркера окклюзии свой конвейер
+  `marked_forward_pipeline_` с одной целью и шейдером `mark_forward.frag`.
 
 | Цель | Формат | Каналы |
 |---|---|---|
@@ -86,7 +93,7 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 сцена (`eGeneral`, запись) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene` |
+| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene` |
 | 2, 4, 5 | пустые раскладки | не объявлены |
 | 3 | набор источников и пятен | `world_lighting.glsl` |
 | 6 | `light_cache::get_sampled_set` | `lightCascades[3]`, `lightTints[3]` |
@@ -94,6 +101,23 @@
 
 Раскладки наборов 0, 3 и 6 видимы стадии compute; барьер `light_grid` после
 отсева ждёт и фрагментную, и вычислительную стадию.
+
+## Временное сглаживание
+
+| Набор | C++ | GLSL |
+|---|---|---|
+| 0 | кадровый uniform (`inverse_projection`, `inverse_view`, `viewPos`, `previous_view_projection` — для движения неба) | `UniformBufferObject` |
+| 1 | `temporal_aa::bind_inputs`, по набору на слот истории: 0 освещённый кадр, 1 глубина, 2 motion, 3 прошлая история (выборка); 4 изображение сцены, 5 своя история (`eGeneral`, запись) | `lit`, `depthMap`, `motionMap`, `history`, `resolved`, `historyOut` |
+| push | `taa_push` (32 байта): `extent.xy` — размер, `extent.z` ≠ 0 — кадр копируется без истории (TAA выключен или история пуста); `params.x` — вес истории | `TaaPush` |
+
+- Истории — `temporal_aa::history_format` (`R16G16B16A16Sfloat`), как у сцены:
+  `rgbOf`/`ycocgOf` и альфа (доля свечения для bloom) проходят без потерь. Слоты
+  чередует `temporal_aa::advance`; набор слота пишет свою историю и читает другую.
+- `renderer::taa_fresh_` поднимается после изменения размера, прямого прохода и
+  отладочного вида; первый кадр после него только копирует.
+- `halton_jitter` и `halton_phase_count` держат тесты `[taa]`.
+- **Если разошлись:** мусор или чёрные пятна в первых кадрах, шлейфы, дрожание
+  неподвижной сцены на полпикселя.
 
 ## Наборы и вершинный вход
 
