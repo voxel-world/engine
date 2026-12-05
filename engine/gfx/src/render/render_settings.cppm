@@ -185,25 +185,15 @@ enum class debug_view : uint32 {
     convexity,
     block_light,
     blob_shadow,
-
     light_complexity,
-
     blob_complexity,
-
     occupancy,
-
     sun_light,
-
     state,
-
     material_id,
-
     overdraw,
-
     motion,
-
     sun_shadow,
-
     ray_occlusion,
 };
 
