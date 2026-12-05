@@ -35,10 +35,14 @@ private:
 
     auto place_() -> void;
     auto turn_() -> void;
+    [[nodiscard]] auto edge_degrees_() const -> float32;
+    [[nodiscard]] auto swing_degrees_() const -> float32;
 
-    float32 degrees_per_frame_ = 2.0f;
-    float32 start_degrees_     = 0.0f;
-    float32 camera_distance_   = 96.0f;
+    float32 swing_degrees_most_ = 3.0f;
+    float32 swing_frames_       = 600.0f;
+    float32 offset_degrees_     = 0.0f;
+    float32 camera_distance_    = 96.0f;
+    bool still_camera_          = false;
 
     bool placed_   = false;
     uint32 frames_ = 0;

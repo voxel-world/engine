@@ -16,9 +16,11 @@ turning_model_scene::turning_model_scene(
     testbed_app& stand, const arg_reader& args
 )
     : scene{stand}
-    , degrees_per_frame_{args.real("--turn", 2.0f)}
-    , start_degrees_{args.real("--turn-from", 0.0f)}
-    , camera_distance_{args.real("--turn-distance", 96.0f)} {}
+    , swing_degrees_most_{args.real("--swing", 3.0f)}
+    , swing_frames_{std::max(args.real("--swing-frames", 600.0f), 2.0f)}
+    , offset_degrees_{args.real("--swing-offset", 0.0f)}
+    , camera_distance_{args.real("--swing-distance", 96.0f)}
+    , still_camera_{args.flag("--still-camera")} {}
 
 auto turning_model_scene::default_camera() const -> camera_hint {
     return camera_hint{.rig = "free"};
@@ -74,20 +76,39 @@ auto turning_model_scene::place_() -> void {
     placed_          = true;
     turn_();
 
-    log::info("turning-model: {} degrees per frame from {}", degrees_per_frame_, start_degrees_);
+    log::info(
+        "turning-model: swing {} degrees over {} frames, offset {}",
+        swing_degrees_most_,
+        swing_frames_,
+        offset_degrees_
+    );
+}
+
+auto turning_model_scene::edge_degrees_() const -> float32 {
+    const vec3f toward = -stand().renderer().get_directional_light_settings().direction;
+    const vec3f side   = math::rotation_matrix(math::euler_to_quat({0.0f, math::radians(90.0f), 0.0f})) *
+                       vec3f{0.0f, 0.0f, 1.0f};
+    const float32 hand = side.x < 0.0f ? -1.0f : 1.0f;
+    return math::degrees(std::atan2(hand * toward.x, toward.z)) - 90.0f;
+}
+
+auto turning_model_scene::swing_degrees_() const -> float32 {
+    const float32 phase = 2.0f * math::pi * static_cast<float32>(frames_) / swing_frames_;
+    return swing_degrees_most_ * std::sin(phase);
 }
 
 auto turning_model_scene::turn_() -> void {
-    const float32 turn =
-        math::radians(start_degrees_ + (degrees_per_frame_ * static_cast<float32>(frames_)));
-    const quat facing = math::euler_to_quat({0.0f, turn, 0.0f});
-    const mat4f spin  = math::rotation_matrix(facing);
+    const float32 edge   = edge_degrees_() + offset_degrees_;
+    const quat facing    = math::euler_to_quat({0.0f, math::radians(edge + swing_degrees_()), 0.0f});
+    const mat4f spin     = math::rotation_matrix(facing);
+    const mat4f view_at  = still_camera_ ? math::rotation_matrix(math::euler_to_quat({0.0f, math::radians(edge), 0.0f}))
+                                         : spin;
 
     const vec3f centre{16.0f, 20.0f, 16.0f};
     const vec3f eye_at{16.0f, 64.0f, 16.0f + camera_distance_};
 
-    const vec3f centre_world = base_ + (spin * centre);
-    const vec3f eye_world    = base_ + (spin * eye_at);
+    const vec3f centre_world = base_ + (view_at * centre);
+    const vec3f eye_world    = base_ + (view_at * eye_at);
 
     stand().world().edit<ecs::transform_component>(body_).set_position(base_);
     stand().world().edit<ecs::transform_component>(body_).set_rotation(facing);
@@ -115,8 +136,11 @@ auto turning_model_scene::tick(
 }
 
 auto turning_model_scene::ui() -> void {
-    ImGui::Text("turning-model: frame %u, %.1f degrees per frame", frames_, degrees_per_frame_);
-    ImGui::SliderFloat("Turn", &degrees_per_frame_, -10.0f, 10.0f, "%.1f");
+    ImGui::Text("turning-model: frame %u, swing %.2f degrees", frames_, swing_degrees_());
+    ImGui::SliderFloat("Swing", &swing_degrees_most_, 0.0f, 45.0f, "%.1f");
+    ImGui::SliderFloat("Swing frames", &swing_frames_, 2.0f, 2400.0f, "%.0f");
+    ImGui::SliderFloat("Offset", &offset_degrees_, -90.0f, 90.0f, "%.1f");
+    ImGui::Checkbox("Still camera", &still_camera_);
 }
 
 }  // namespace vw::testbed
