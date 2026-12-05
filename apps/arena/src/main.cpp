@@ -9,10 +9,25 @@ namespace {
 
 constexpr std::string_view trace_flag{"--trace="};
 constexpr std::string_view vsync_flag{"--vsync"};
+constexpr std::string_view bench_frames_flag{"--bench-frames="};
+constexpr std::string_view bench_warmup_flag{"--bench-warmup="};
+constexpr std::string_view bench_json_flag{"--bench-json="};
+constexpr std::string_view resolution_flag{"--resolution="};
+
+auto count_of(
+    std::string_view text
+) -> std::optional<vw::uint32> {
+    vw::uint32 parsed = 0;
+    const auto done   = std::from_chars(text.data(), text.data() + text.size(), parsed);
+    if (done.ec != std::errc{} || done.ptr != text.data() + text.size()) {
+        return std::nullopt;
+    }
+    return parsed;
+}
 
 auto bench_from(
     std::span<char*> args
-) -> vw::gfx::bench_config {
+) -> std::expected<vw::gfx::bench_config, std::string> {
     vw::gfx::bench_config bench;
     for (const std::string_view arg : args | std::views::drop(1)) {
         if (arg.starts_with(trace_flag)) {
@@ -21,8 +36,56 @@ auto bench_from(
         if (arg == vsync_flag) {
             bench.present.pace = vw::gfx::present_pace::display;
         }
+        if (arg.starts_with(bench_json_flag)) {
+            bench.json_path = std::string{arg.substr(bench_json_flag.size())};
+        }
+        for (const auto& [flag, target] :
+             {std::pair{bench_frames_flag, &bench.measure_frames},
+              std::pair{bench_warmup_flag, &bench.warmup_frames}}) {
+            if (!arg.starts_with(flag)) {
+                continue;
+            }
+            const auto count = count_of(arg.substr(flag.size()));
+            if (!count) {
+                return std::unexpected(std::format("'{}' is not a frame count", arg));
+            }
+            *target = *count;
+        }
+    }
+    if (bench.enabled()) {
+        bench.fixed_delta_seconds = 1.0F / 60.0F;
     }
     return bench;
+}
+
+struct window_extent {
+    vw::int32 width  = 1280;
+    vw::int32 height = 720;
+    bool decorated   = true;
+};
+
+auto extent_from(
+    std::span<char*> args
+) -> std::expected<window_extent, std::string> {
+    for (const std::string_view arg : args | std::views::drop(1)) {
+        if (!arg.starts_with(resolution_flag)) {
+            continue;
+        }
+        const std::string_view wanted = arg.substr(resolution_flag.size());
+        const auto split              = wanted.find('x');
+        const auto wide               = count_of(wanted.substr(0, split));
+        const auto high =
+            split == std::string_view::npos ? std::nullopt : count_of(wanted.substr(split + 1));
+        if (!wide || !high || *wide == 0 || *high == 0) {
+            return std::unexpected(std::format("resolution '{}' is not WIDTHxHEIGHT", wanted));
+        }
+        return window_extent{
+            .width     = static_cast<vw::int32>(*wide),
+            .height    = static_cast<vw::int32>(*high),
+            .decorated = false,
+        };
+    }
+    return window_extent{};
 }
 
 constexpr std::string_view shot_flag{"--shot="};
@@ -99,16 +162,27 @@ auto main(
             vw::log::error("{}", shot.error());
             return 1;
         }
+        const auto bench = bench_from(arguments);
+        if (!bench) {
+            vw::log::error("{}", bench.error());
+            return 1;
+        }
+        const auto extent = extent_from(arguments);
+        if (!extent) {
+            vw::log::error("{}", extent.error());
+            return 1;
+        }
         vw::task_executor executor;
         const vw::voxel_catalog catalog;
         vw::ecs::world world{catalog};
         vw::gfx::engine graphics{
             world,
             executor,
-            {.width  = 1280,
-             .height = 720,
-             .title  = std::format("vw_arena {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
-             .bench  = bench_from({argv, static_cast<std::size_t>(argc)})}
+            {.width     = extent->width,
+             .height    = extent->height,
+             .title     = std::format("vw_arena {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
+             .decorated = extent->decorated,
+             .bench     = *bench}
         };
         std::optional<std::filesystem::path> memory_report;
         constexpr std::string_view report_flag{"--model-memory-report="};
