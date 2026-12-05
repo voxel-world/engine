@@ -356,7 +356,7 @@ auto combined_buffer_pool::update_meshes_(
         buffer_chunk_size required_chunk_size = get_chunk_size_for_mesh(quad_count);
 
         const vk::DeviceSize mesh_staging_cost = (quad_count * sizeof(quad)) + sizeof(uint32) +
-            sizeof(draw_command) + (sizeof(mat4f) * 2);
+            sizeof(draw_command) + (sizeof(mat4f) * 3) + sizeof(std::array<vec4f, 2>);
 
         const mat4f transform_matrix =
             model_matrix(shown_matrix_of(world, ent), world.get<model_component>(ent));

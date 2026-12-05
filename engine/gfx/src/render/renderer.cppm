@@ -366,6 +366,7 @@ private:
     vk::Pipeline wireframe_pipeline_                            = nullptr;
     vk::Pipeline overdraw_pipeline_                             = nullptr;
     vk::Pipeline marked_pipeline_                               = nullptr;
+    vk::Pipeline marked_forward_pipeline_                       = nullptr;
 
     std::vector<vk::CommandBuffer> command_buffers_;
 
@@ -394,6 +395,7 @@ private:
     std::unique_ptr<shader> vertex_shader_;
     std::unique_ptr<shader> fragment_shader_;
     std::unique_ptr<shader> mark_fragment_shader_;
+    std::unique_ptr<shader> mark_forward_fragment_shader_;
     std::unique_ptr<shader> overdraw_fragment_shader_;
     std::unique_ptr<shader> wireframe_fragment_shader_;
 

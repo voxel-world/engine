@@ -52,6 +52,8 @@ renderer::renderer(
         std::make_unique<shader>(*context_, "shaders/voxel.frag.spv", shader_type::FRAGMENT);
     mark_fragment_shader_ =
         std::make_unique<shader>(*context_, "shaders/mark.frag.spv", shader_type::FRAGMENT);
+    mark_forward_fragment_shader_ =
+        std::make_unique<shader>(*context_, "shaders/mark_forward.frag.spv", shader_type::FRAGMENT);
     overdraw_fragment_shader_ =
         std::make_unique<shader>(*context_, "shaders/overdraw.frag.spv", shader_type::FRAGMENT);
     wireframe_fragment_shader_ =
@@ -1324,6 +1326,17 @@ auto renderer::create_graphics_pipeline() -> void {
         "create marked pipeline"
     );
 
+    const target_formats forward_targets                    = scene_targets_();
+    const vk::PipelineRenderingCreateInfo forward_rendering = forward_targets.rendering_info();
+    color_blending.attachmentCount                          = 1;
+    pipeline_info.pNext                                     = &forward_rendering;
+    shader_stages[1]         = mark_forward_fragment_shader_->get_stage_info();
+    marked_forward_pipeline_ = vk_must(
+        context_->get_device().createGraphicsPipeline(nullptr, pipeline_info),
+        "create forward marked pipeline"
+    );
+    pipeline_info.pNext = &rendering;
+
     vk::PipelineColorBlendAttachmentState color_blend_attachment = color_blend_attachments.front();
     color_blend_attachment.blendEnable                           = vk::True;
     color_blend_attachment.srcColorBlendFactor                   = vk::BlendFactor::eOne;
@@ -1790,6 +1803,10 @@ auto renderer::cleanup_pipelines() -> void {
     if (marked_pipeline_ != nullptr) {
         context_->get_device().destroyPipeline(marked_pipeline_);
         marked_pipeline_ = nullptr;
+    }
+    if (marked_forward_pipeline_ != nullptr) {
+        context_->get_device().destroyPipeline(marked_forward_pipeline_);
+        marked_forward_pipeline_ = nullptr;
     }
     if (graphics_pipeline_ != nullptr) {
         context_->get_device().destroyPipeline(graphics_pipeline_);
@@ -2418,7 +2435,8 @@ auto renderer::render_world(
 
     if (checks_occlusion_ && index_bound) {
         command_buffers_[current_frame_].bindPipeline(
-            vk::PipelineBindPoint::eGraphics, marked_pipeline_
+            vk::PipelineBindPoint::eGraphics,
+            draws_forward_(camera) ? marked_forward_pipeline_ : marked_pipeline_
         );
 
         frame_probe_->begin_hidden(command_buffers_[current_frame_]);
