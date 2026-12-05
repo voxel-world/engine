@@ -29,6 +29,7 @@ const uint RAYS_SUN_FRESH = 1u << 6u;
 
 const float RAY_SKY_DISTANCE = 65504.0;
 const float RAY_SUN_KEPT      = -1.0;
+const float RAY_SUN_SKIPPED   = -2.0;
 
 uint rayFrame() {
     return push.extent.z;
@@ -36,6 +37,10 @@ uint rayFrame() {
 
 uint rayFlagsSet() {
     return push.extent.w;
+}
+
+uint sunTracedSide(int row, uint frame) {
+    return (uint(row) + frame) & 1u;
 }
 
 ivec2 aoExtent() {
@@ -80,21 +85,6 @@ bool sameKind(float marked, float other) {
 
 bool historyHolds(float stored, float marked, float expects, float slack) {
     return sameKind(marked, stored) && abs(abs(stored) - expects) <= (slack * expects);
-}
-
-const float RAY_MOVING_PIXELS = 0.5;
-
-bool surfaceMoves(ivec2 pixel, RaySurface surface) {
-    vec4 world  = vec4((surface.voxels / ubo.light_grid.w) + ubo.light_grid.xyz, 1.0);
-    vec4 now    = ubo.proj * ubo.view * world;
-    vec4 before = ubo.previous_view_projection * world;
-    if (before.w <= 0.0) {
-        return true;
-    }
-    vec2 still  = ((now.xy / now.w) - (before.xy / before.w)) * 0.5;
-    vec2 motion = texelFetch(motionMap, pixel, 0).xy;
-    vec2 apart  = (motion - still) * vec2(push.extent.xy);
-    return dot(apart, apart) > (RAY_MOVING_PIXELS * RAY_MOVING_PIXELS);
 }
 
 vec3 eyeAtDepth(ivec2 pixel, float viewDepth) {

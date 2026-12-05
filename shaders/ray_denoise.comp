@@ -26,7 +26,7 @@ const float SUN_UNDECIDED       = 0.02;
 const float AO_RADIUS           = 2.0;
 const float SUN_TURNED          = 0.98;
 const float SUN_TURNED_FRAMES   = 4.0;
-const int SUN_TURNED_AGREE      = 6;
+const float SUN_SAME_FACE       = 0.9;
 
 struct Plane {
     vec3 eye;
@@ -122,12 +122,70 @@ vec2 sunAround(ivec2 pixel, float before) {
         if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
             continue;
         }
-        float traced = texelFetch(sunTraced, tap, 0).r;
-        sum   += traced;
+        vec2 traced = texelFetch(sunTraced, tap, 0).rg;
+        if (traced.y == RAY_SUN_SKIPPED) {
+            continue;
+        }
+        sum   += traced.x;
         count += 1;
-        agree += abs(traced - before) > 0.5 ? 1 : 0;
+        agree += abs(traced.x - before) > 0.5 ? 1 : 0;
     }
-    return vec2(sum / float(max(count, 1)), agree >= SUN_TURNED_AGREE ? 1.0 : 0.0);
+    bool turned = count >= 3 && (agree * 3) >= (count * 2);
+    return vec2(sum / float(max(count, 1)), turned ? 1.0 : 0.0);
+}
+
+vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
+    const ivec2 CROSS[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
+    vec2 taken[4];
+    int count  = 0;
+    float low  = 1.0;
+    float high = 0.0;
+    for (int index = 0; index < 4; ++index) {
+        ivec2 tap    = clamp(pixel + CROSS[index], ivec2(0), ivec2(push.extent.xy) - 1);
+        taken[index] = texelFetch(sunTraced, tap, 0).rg;
+        if (taken[index].y != RAY_SUN_SKIPPED) {
+            count += 1;
+            low  = min(low, taken[index].x);
+            high = max(high, taken[index].x);
+        }
+    }
+    if (count == 4 && low == high) {
+        vec4 reaches = vec4(taken[0].y, taken[1].y, taken[2].y, taken[3].y);
+        float blocks = dot(vec4(greaterThan(reaches, vec4(0.0))), vec4(1.0));
+        return vec2(low, blocks > 0.0 ? dot(reaches, vec4(1.0)) / blocks : 0.0);
+    }
+
+    float sum     = 0.0;
+    float mass    = 0.0;
+    float reach   = 0.0;
+    float blocked = 0.0;
+    for (int index = 0; index < 4; ++index) {
+        ivec2 tap = pixel + CROSS[index];
+        if (taken[index].y == RAY_SUN_SKIPPED || any(lessThan(tap, ivec2(0))) ||
+            any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
+            continue;
+        }
+        float depth = texelFetch(depthMap, tap, 0).r;
+        vec4 packed = texelFetch(normalMap, tap, 0);
+        bool offGrid = (uint(round(packed.w * GBUFFER_RAY_STEPS)) & RAY_OFF_GRID) != 0u;
+        if (depth <= 0.0 || offGrid != (plane.marked < 0.0) ||
+            dot(decodeNormal(packed.xy), normal) < SUN_SAME_FACE) {
+            continue;
+        }
+        vec3 eye     = eyeOffsetOf(tap, depth, push.extent.xy);
+        float apart  = abs(dot(plane.normal, eye - plane.eye));
+        float weight = clamp(1.0 - (apart / plane.slack), 0.0, 1.0);
+        sum  += taken[index].x * weight;
+        mass += weight;
+        if (taken[index].y > 0.0) {
+            reach   += taken[index].y * weight;
+            blocked += weight;
+        }
+    }
+    if (mass <= HISTORY_SEEN) {
+        return vec2(1.0, RAY_SUN_KEPT);
+    }
+    return vec2(sum / mass, blocked > HISTORY_SEEN ? reach / blocked : 0.0);
 }
 
 void accumulate(ivec2 pixel) {
@@ -138,13 +196,15 @@ void accumulate(ivec2 pixel) {
         return;
     }
 
+    Plane plane   = planeOf(pixel, markedDepth(centre), centre.normal);
     bool sunIdle  = flagged(RAYS_SUN_IDLE);
     bool sunFresh = flagged(RAYS_SUN_FRESH);
-    vec2 sunNow   = !flagged(RAYS_SUN) ? vec2(1.0, 0.0)
-                  : sunIdle            ? vec2(1.0, RAY_SUN_KEPT)
-                                       : texelFetch(sunTraced, pixel, 0).rg;
-    vec2 aoNow  = flagged(RAYS_AO) ? traceAmbient(pixel, planeOf(pixel, markedDepth(centre), centre.normal))
-                                   : vec2(1.0, 1.0);
+    vec2 sunRead  = flagged(RAYS_SUN) && !sunIdle ? texelFetch(sunTraced, pixel, 0).rg : vec2(1.0, 0.0);
+    vec2 sunNow   = !flagged(RAYS_SUN)             ? vec2(1.0, 0.0)
+                  : sunIdle                        ? vec2(1.0, RAY_SUN_KEPT)
+                  : sunRead.y == RAY_SUN_SKIPPED   ? sunFilled(pixel, plane, centre.normal)
+                                                   : sunRead;
+    vec2 aoNow  = flagged(RAYS_AO) ? traceAmbient(pixel, plane) : vec2(1.0, 1.0);
     bool aoSeen = aoNow.y > HISTORY_SEEN;
 
     bool seen    = false;

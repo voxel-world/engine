@@ -267,6 +267,23 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "sun rays trace one pixel of each pair in a checkerboard that flips every frame", "[rays]"
+) {
+    const vec2<uint32> pairs = gfx::sun_pairs_of(vec2<uint32>{9, 7});
+    CHECK(pairs.x == 5);
+    CHECK(pairs.y == 7);
+
+    for (uint32 frame = 0; frame < 4; ++frame) {
+        for (int32 row = 0; row < 4; ++row) {
+            const uint32 side = gfx::sun_traced_side(row, frame);
+            CHECK(side < 2);
+            CHECK(gfx::sun_traced_side(row + 1, frame) != side);
+            CHECK(gfx::sun_traced_side(row, frame + 1) != side);
+        }
+    }
+}
+
+TEST_CASE(
     "ambient rays visit every pixel of a two by two block in four frames", "[rays]"
 ) {
     const vec2<uint32> extent{9, 7};

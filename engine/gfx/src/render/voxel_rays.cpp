@@ -81,6 +81,18 @@ auto voxel_rays_push_of(
     };
 }
 
+auto sun_pairs_of(
+    vec2<uint32> extent
+) -> vec2<uint32> {
+    return vec2<uint32>{(extent.x + 1) / 2, extent.y};
+}
+
+auto sun_traced_side(
+    int32 row, uint32 frame
+) -> uint32 {
+    return (static_cast<uint32>(row) + frame) & 1U;
+}
+
 auto ambient_extent_of(
     vec2<uint32> extent
 ) -> vec2<uint32> {
@@ -296,7 +308,8 @@ auto voxel_rays::run_(
 auto voxel_rays::trace_sun(
     vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
 ) const -> void {
-    run_(cmd, sun_pipeline_, sets, push, extent_);
+    const vec2<uint32> pairs = sun_pairs_of(extent_of(extent_));
+    run_(cmd, sun_pipeline_, sets, push, vk::Extent2D{pairs.x, pairs.y});
 }
 
 auto voxel_rays::trace_ambient(

@@ -10,43 +10,11 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "voxel_rays.glsl"
 #include "ray_frame.glsl"
 
-const float SUN_DEPTH_SLACK    = 0.02;
-const uint SUN_REVISIT         = 4u;
-
-bool sunSettled(ivec2 pixel, RaySurface surface, out float kept) {
-    kept = 1.0;
-    if ((rayFlagsSet() & (RAYS_FRESH | RAYS_RAW)) != 0u) {
-        return false;
-    }
-
-    vec2 motion = texelFetch(motionMap, pixel, 0).xy;
-    ivec2 at    = ivec2(floor((((vec2(pixel) + 0.5) / vec2(push.extent.xy)) - motion) *
-                              vec2(push.extent.xy)));
-    if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(uvec2(at), push.extent.xy))) {
-        return false;
-    }
-
-    vec3 world    = (surface.voxels / ubo.light_grid.w) + ubo.light_grid.xyz;
-    float expects = ubo.proj[3][3] > 0.5 ? surface.viewDepth
-                                         : (ubo.previous_view_projection * vec4(world, 1.0)).w;
-    float stored  = texelFetch(depthBefore, at, 0).r;
-    if (!historyHolds(stored, markedDepth(surface), expects, SUN_DEPTH_SLACK)) {
-        return false;
-    }
-
-    vec4 history = texelFetch(historyBefore, at, 0);
-    kept         = history.r;
-    return history.a >= push.reach.z;
+bool sunTracesAll() {
+    return (rayFlagsSet() & (RAYS_FRESH | RAYS_RAW | RAYS_SUN_FRESH)) != 0u;
 }
 
-bool sunRevisits(ivec2 pixel) {
-    ivec2 tile = pixel >> 3;
-    uint turn  = uint(tile.x & 1) + (2u * uint(tile.y & 1));
-    return ((turn + rayFrame()) % SUN_REVISIT) == 0u;
-}
-
-void main() {
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+void shade(ivec2 pixel, bool traces) {
     if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
         return;
     }
@@ -62,12 +30,8 @@ void main() {
         imageStore(sunTracedOut, pixel, vec4(0.0, 0.0, 0.0, 0.0));
         return;
     }
-
-    float kept = 1.0;
-    bool fresh = (rayFlagsSet() & RAYS_SUN_FRESH) != 0u;
-    if (!fresh && !sunRevisits(pixel) && sunSettled(pixel, surface, kept) &&
-        !surfaceMoves(pixel, surface)) {
-        imageStore(sunTracedOut, pixel, vec4(kept, RAY_SUN_KEPT, 0.0, 0.0));
+    if (!traces) {
+        imageStore(sunTracedOut, pixel, vec4(1.0, RAY_SUN_SKIPPED, 0.0, 0.0));
         return;
     }
 
@@ -79,4 +43,12 @@ void main() {
 
     imageStore(sunTracedOut, pixel, hit.blocked ? vec4(0.0, hit.distance, 0.0, 0.0)
                                                 : vec4(1.0, 0.0, 0.0, 0.0));
+}
+
+void main() {
+    ivec2 pair  = ivec2(gl_GlobalInvocationID.xy);
+    int traced  = int(sunTracedSide(pair.y, rayFrame()));
+    ivec2 first = ivec2(pair.x * 2, pair.y);
+    shade(first + ivec2(1 - traced, 0), sunTracesAll());
+    shade(first + ivec2(traced, 0), true);
 }

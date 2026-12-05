@@ -65,6 +65,8 @@ struct ray_frame {
 [[nodiscard]] auto voxel_rays_push_of(
     const ray_settings& settings, const ray_frame& frame, vec2<uint32> extent
 ) -> voxel_rays_push;
+[[nodiscard]] auto sun_pairs_of(vec2<uint32> extent) -> vec2<uint32>;
+[[nodiscard]] auto sun_traced_side(int32 row, uint32 frame) -> uint32;
 [[nodiscard]] auto ambient_extent_of(vec2<uint32> extent) -> vec2<uint32>;
 [[nodiscard]] auto ambient_pixel_of(vec2i cell, uint32 frame, vec2<uint32> extent) -> vec2i;
 [[nodiscard]] auto penumbra_spread(float32 disc_radius) -> float32;
