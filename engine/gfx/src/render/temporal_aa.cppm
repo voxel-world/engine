@@ -36,7 +36,8 @@ struct taa_inputs {
 
 class temporal_aa final {
 public:
-    static constexpr uint32 group_size         = 8;
+    static constexpr uint32 group_width        = 16;
+    static constexpr uint32 group_height       = 8;
     static constexpr uint32 history_count      = 2;
     static constexpr uint32 sampled_inputs     = 4;
     static constexpr uint32 storage_outputs    = 2;

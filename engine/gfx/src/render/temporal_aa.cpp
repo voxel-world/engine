@@ -185,8 +185,8 @@ auto temporal_aa::dispatch(
     );
     cmd.pushConstants(layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(taa_push), &push);
 
-    const uint32 groups_x = (extent_.width + group_size - 1) / group_size;
-    const uint32 groups_y = (extent_.height + group_size - 1) / group_size;
+    const uint32 groups_x = (extent_.width + group_width - 1) / group_width;
+    const uint32 groups_y = (extent_.height + group_height - 1) / group_height;
     cmd.dispatch(groups_x, groups_y, 1);
 }
 

@@ -1,6 +1,9 @@
 #version 460 core
 
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 16, local_size_y = 8) in;
+
+const ivec2 GROUP = ivec2(16, 8);
+const ivec2 TILE  = GROUP + 2;
 
 #include "frame_uniform.glsl"
 
@@ -31,10 +34,8 @@ vec3 rgbOf(vec3 ycocg) {
     return vec3(base + ycocg.y, ycocg.x + ycocg.z, base - ycocg.y);
 }
 
-vec4 litAt(ivec2 pixel) {
-    ivec2 inside = clamp(pixel, ivec2(0), ivec2(push.extent.xy) - 1);
-    return texelFetch(lit, inside, 0);
-}
+shared vec4 tileColor[TILE.y][TILE.x];
+shared float tileDepth[TILE.y][TILE.x];
 
 vec4 historyAt(vec2 uv) {
     vec2 size     = vec2(push.extent.xy);
@@ -86,12 +87,25 @@ vec3 clipToBox(vec3 low, vec3 high, vec3 from) {
 }
 
 void main() {
+    ivec2 origin = (ivec2(gl_WorkGroupID.xy) * GROUP) - 1;
+    ivec2 last   = ivec2(push.extent.xy) - 1;
+    for (uint i = gl_LocalInvocationIndex; i < uint(TILE.x * TILE.y); i += uint(GROUP.x * GROUP.y)) {
+        ivec2 cell   = ivec2(int(i) % TILE.x, int(i) / TILE.x);
+        ivec2 inside = clamp(origin + cell, ivec2(0), last);
+        vec4 seen    = texelFetch(lit, inside, 0);
+        tileColor[cell.y][cell.x] = vec4(ycocgOf(seen.rgb), seen.a);
+        tileDepth[cell.y][cell.x] = push.extent.z != 0u ? 0.0 : texelFetch(depthMap, inside, 0).r;
+    }
+    barrier();
+
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
         return;
     }
 
-    vec4 current = litAt(pixel);
+    ivec2 local  = ivec2(gl_LocalInvocationID.xy) + 1;
+    vec4 centre  = tileColor[local.y][local.x];
+    vec4 current = vec4(rgbOf(centre.rgb), centre.a);
 
     if (push.extent.z != 0u) {
         imageStore(resolved, pixel, current);
@@ -99,8 +113,8 @@ void main() {
         return;
     }
 
-    vec3 moment1   = vec3(0.0);
-    vec3 moment2   = vec3(0.0);
+    vec3 moment1    = vec3(0.0);
+    vec3 moment2    = vec3(0.0);
     float alphaLow  = current.a;
     float alphaHigh = current.a;
     float nearest   = -1.0;
@@ -108,23 +122,20 @@ void main() {
 
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
-            ivec2 at   = pixel + ivec2(x, y);
-            vec4 seen  = litAt(at);
-            vec3 c     = ycocgOf(seen.rgb);
-            moment1   += c;
-            moment2   += c * c;
+            ivec2 at   = local + ivec2(x, y);
+            vec4 seen  = tileColor[at.y][at.x];
+            moment1   += seen.rgb;
+            moment2   += seen.rgb * seen.rgb;
             alphaLow   = min(alphaLow, seen.a);
             alphaHigh  = max(alphaHigh, seen.a);
 
-            ivec2 inside = clamp(at, ivec2(0), ivec2(push.extent.xy) - 1);
-            float depth  = texelFetch(depthMap, inside, 0).r;
+            float depth = tileDepth[at.y][at.x];
             if (depth > nearest) {
                 nearest   = depth;
-                nearestAt = inside;
+                nearestAt = clamp(pixel + ivec2(x, y), ivec2(0), last);
             }
         }
     }
-
     vec2 size   = vec2(push.extent.xy);
     vec2 uv     = (vec2(pixel) + 0.5) / size;
     vec2 motion = nearest > 0.0 ? texelFetch(motionMap, nearestAt, 0).xy : skyMotion(uv);
