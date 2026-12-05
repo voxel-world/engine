@@ -31,6 +31,7 @@ target_sources(${PROJECT_NAME}
             src/scenes/terrain_lab.cppm
             src/scenes/visual_bounds.cppm
             src/scenes/corridors.cppm
+            src/scenes/turning_model.cppm
     PRIVATE
         src/main.cpp
         src/cameras.cpp
@@ -55,6 +56,7 @@ target_sources(${PROJECT_NAME}
         src/scenes/terrain_lab.cpp
         src/scenes/visual_bounds.cpp
         src/scenes/corridors.cpp
+        src/scenes/turning_model.cpp
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE vw_world vw_gfx vw_gfx_window vw_world_content imgui::imgui)

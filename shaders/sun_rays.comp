@@ -65,7 +65,8 @@ void main() {
 
     float kept = 1.0;
     bool fresh = (rayFlagsSet() & RAYS_SUN_FRESH) != 0u;
-    if (!fresh && !sunRevisits(pixel) && sunSettled(pixel, surface, kept)) {
+    if (!fresh && !sunRevisits(pixel) && sunSettled(pixel, surface, kept) &&
+        !surfaceMoves(pixel, surface)) {
         imageStore(sunTracedOut, pixel, vec4(kept, RAY_SUN_KEPT, 0.0, 0.0));
         return;
     }

@@ -13,6 +13,7 @@
 | Физика | physics-pile:parked | systems.physics, frame; things/tossed/walkers/zones/standing, frozen=0 |
 | Анимация/ECS | animated-crowd:parked | systems.animation/transform/physics, frame; bodies, bones, entities, grounded, drift |
 | Отсев и свет в подземелье | corridors:parked, corridors:spin | gpu_frame, gpu_world_geometry, gpu_compute_cull; `-WorkloadPaths corridors.voxels_written,corridors.lamps`, `corridors.built=true` |
+| Тень на поворачивающейся модели | turning-model | раскадровка `--shot-frame` в видах `sun shadow` и `off`; `--time`, `--turn`, `--turn-from`, `--turn-distance` |
 | Точечная интеграция | model-dormancy | отдельные фазы resident/parked/resumed и идентичность ресурсов; не подменяет общую сцену |
 
 Нужные счётчики ищи в JSON текущей сцены, не выводи их из CLI. Подробности
@@ -32,6 +33,13 @@ frozen должно быть 0, иначе ускорение может озн�
 четвёртой — огонь. Камера стоит в первой комнате четвёртого ряда и смотрит вдоль
 цепочки проёмов; `spin` вращает её на месте. Сцена готова, когда подземелье
 построено и его меши собраны; `built=false` в отчёте означает, что рельеф не загрузился.
+
+`turning-model` ставит у начала координат столб из вокселей модели (32×40×32, с полкой и
+выступом для самотени) и каждый кадр после готовности сцены поворачивает его вокруг
+вертикали на `--turn` градусов (2 по умолчанию, `--turn-from` — начальный угол). Камера
+повёрнута вместе с моделью и смотрит на одну грань с `--turn-distance` вокселей модели
+(96), поэтому солнце обходит грань по кругу, а кадр N детерминирован. Сцена — для
+раскадровки разворота грани к свету и от него, не для замера стоимости.
 
 Радиус источника в standing-lights — `14 × round_reach`. В clustered-lights
 источники удерживаются в своих хуторах, поэтому кластеризация по глубине имеет

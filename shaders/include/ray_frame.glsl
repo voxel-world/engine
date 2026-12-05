@@ -82,6 +82,21 @@ bool historyHolds(float stored, float marked, float expects, float slack) {
     return sameKind(marked, stored) && abs(abs(stored) - expects) <= (slack * expects);
 }
 
+const float RAY_MOVING_PIXELS = 0.5;
+
+bool surfaceMoves(ivec2 pixel, RaySurface surface) {
+    vec4 world  = vec4((surface.voxels / ubo.light_grid.w) + ubo.light_grid.xyz, 1.0);
+    vec4 now    = ubo.proj * ubo.view * world;
+    vec4 before = ubo.previous_view_projection * world;
+    if (before.w <= 0.0) {
+        return true;
+    }
+    vec2 still  = ((now.xy / now.w) - (before.xy / before.w)) * 0.5;
+    vec2 motion = texelFetch(motionMap, pixel, 0).xy;
+    vec2 apart  = (motion - still) * vec2(push.extent.xy);
+    return dot(apart, apart) > (RAY_MOVING_PIXELS * RAY_MOVING_PIXELS);
+}
+
 vec3 eyeAtDepth(ivec2 pixel, float viewDepth) {
     vec2 ndc = (((vec2(pixel) + 0.5) / vec2(push.extent.xy)) * 2.0 - 1.0) - ubo.jitter.xy;
     vec4 ray = ubo.inverse_projection * vec4(ndc, 0.0, 1.0);
