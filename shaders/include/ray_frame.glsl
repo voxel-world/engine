@@ -68,6 +68,18 @@ RaySurface raySurfaceAt(ivec2 pixel) {
     return RaySurface(true, voxelsFromWorld(world), normal, -eyeTo.z, flags);
 }
 
+float markedDepth(RaySurface surface) {
+    return (surface.rayFlags & RAY_OFF_GRID) != 0u ? -surface.viewDepth : surface.viewDepth;
+}
+
+bool sameKind(float marked, float other) {
+    return other != 0.0 && ((marked < 0.0) == (other < 0.0));
+}
+
+bool historyHolds(float stored, float marked, float expects, float slack) {
+    return sameKind(marked, stored) && abs(abs(stored) - expects) <= (slack * expects);
+}
+
 vec3 eyeAtDepth(ivec2 pixel, float viewDepth) {
     vec2 ndc = (((vec2(pixel) + 0.5) / vec2(push.extent.xy)) * 2.0 - 1.0) - ubo.jitter.xy;
     vec4 ray = ubo.inverse_projection * vec4(ndc, 0.0, 1.0);

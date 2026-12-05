@@ -31,23 +31,25 @@ struct Plane {
     vec3 eye;
     vec3 normal;
     float slack;
+    float marked;
 };
 
 bool flagged(uint flag) {
     return (rayFlagsSet() & flag) != 0u;
 }
 
-Plane planeOf(ivec2 pixel, float viewDepth, vec3 worldNormal) {
+Plane planeOf(ivec2 pixel, float marked, vec3 worldNormal) {
+    float viewDepth = abs(marked);
     float footprint = voxelFootprint(viewDepth);
     float slack     = ((footprint * PLANE_SLACK) + PLANE_FLOOR) / ubo.light_grid.w;
-    return Plane(eyeAtDepth(pixel, viewDepth), mat3(ubo.view) * worldNormal, slack);
+    return Plane(eyeAtDepth(pixel, viewDepth), mat3(ubo.view) * worldNormal, slack, marked);
 }
 
-float planeWeight(Plane plane, ivec2 pixel, float viewDepth) {
-    if (viewDepth <= 0.0) {
+float planeWeight(Plane plane, ivec2 pixel, float marked) {
+    if (!sameKind(plane.marked, marked)) {
         return 0.0;
     }
-    float apart = abs(dot(plane.normal, eyeAtDepth(pixel, viewDepth) - plane.eye));
+    float apart = abs(dot(plane.normal, eyeAtDepth(pixel, abs(marked)) - plane.eye));
     return clamp(1.0 - (apart / plane.slack), 0.0, 1.0);
 }
 
@@ -96,7 +98,7 @@ vec4 reprojected(ivec2 pixel, RaySurface centre, out bool seen) {
         }
 
         float stored = texelFetch(depthBefore, tap, 0).r;
-        if (stored <= 0.0 || abs(stored - expects) > (HISTORY_DEPTH_SLACK * expects)) {
+        if (!historyHolds(stored, markedDepth(centre), expects, HISTORY_DEPTH_SLACK)) {
             continue;
         }
 
@@ -119,7 +121,7 @@ void accumulate(ivec2 pixel) {
     }
 
     vec2 sunNow = flagged(RAYS_SUN) ? texelFetch(sunTraced, pixel, 0).rg : vec2(1.0, 0.0);
-    vec2 aoNow  = flagged(RAYS_AO) ? traceAmbient(pixel, planeOf(pixel, centre.viewDepth, centre.normal))
+    vec2 aoNow  = flagged(RAYS_AO) ? traceAmbient(pixel, planeOf(pixel, markedDepth(centre), centre.normal))
                                    : vec2(1.0, 1.0);
     bool aoSeen = aoNow.y > HISTORY_SEEN;
 
@@ -143,7 +145,7 @@ void accumulate(ivec2 pixel) {
     }
 
     imageStore(historyOut, pixel, vec4(sun, ao, blocker, frames));
-    imageStore(depthOut, pixel, vec4(centre.viewDepth));
+    imageStore(depthOut, pixel, vec4(markedDepth(centre)));
 }
 
 vec2 vogel(int index, int taps, float turn) {
@@ -177,14 +179,15 @@ float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, in
 
 void settle(ivec2 pixel) {
     vec4 own        = texelFetch(historyNow, pixel, 0);
-    float viewDepth = texelFetch(depthNow, pixel, 0).r;
-    if (viewDepth <= 0.0 || flagged(RAYS_RAW)) {
+    float marked    = texelFetch(depthNow, pixel, 0).r;
+    float viewDepth = abs(marked);
+    if (marked == 0.0 || flagged(RAYS_RAW)) {
         imageStore(denoisedOut, pixel, vec4(own.rg, 0.0, 1.0));
         return;
     }
 
     vec3 normal = decodeNormal(texelFetch(normalMap, pixel, 0).xy);
-    Plane plane = planeOf(pixel, viewDepth, normal);
+    Plane plane = planeOf(pixel, marked, normal);
 
     float footprint = voxelFootprint(viewDepth);
     float unsettled = max(SETTLED_FRAMES - own.a, 0.0);

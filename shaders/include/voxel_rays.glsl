@@ -70,10 +70,30 @@ float interleavedGradient(vec2 pixel) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
+uvec2 rayHash(uvec2 seed) {
+    uvec2 v  = (seed * 1664525u) + 1013904223u;
+    v.x     += v.y * 1664525u;
+    v.y     += v.x * 1664525u;
+    v       ^= v >> 16u;
+    v.x     += v.y * 1664525u;
+    v.y     += v.x * 1664525u;
+    v       ^= v >> 16u;
+    return v;
+}
+
+vec2 raySequence(uint frame) {
+    return fract(vec2(0.7548776662, 0.5698402910) * float(frame & 4095u));
+}
+
+vec2 cellNoise(ivec2 cell, uint frame, uint dimension) {
+    uvec2 hashed = rayHash(uvec2(cell) + uvec2(dimension * 7919u, dimension * 104729u));
+    vec2 own     = vec2(hashed >> 8u) / 16777216.0;
+    return fract(own + raySequence(frame));
+}
+
 vec2 rayNoise(ivec2 pixel, uint frame, uint dimension) {
     vec2 shift   = vec2(float(dimension) * 47.0, float(dimension) * 17.0);
     vec2 own     = vec2(interleavedGradient(vec2(pixel) + shift),
                         interleavedGradient(vec2(pixel.yx) + shift + vec2(23.0, 61.0)));
-    vec2 sequence = fract(vec2(0.7548776662, 0.5698402910) * float(frame & 4095u));
-    return fract(own + sequence);
+    return fract(own + raySequence(frame));
 }

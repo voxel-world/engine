@@ -30,7 +30,7 @@ bool sunSettled(ivec2 pixel, RaySurface surface, out float kept) {
     float expects = ubo.proj[3][3] > 0.5 ? surface.viewDepth
                                          : (ubo.previous_view_projection * vec4(world, 1.0)).w;
     float stored  = texelFetch(depthBefore, at, 0).r;
-    if (stored <= 0.0 || abs(stored - expects) > (SUN_DEPTH_SLACK * expects)) {
+    if (!historyHolds(stored, markedDepth(surface), expects, SUN_DEPTH_SLACK)) {
         return false;
     }
 

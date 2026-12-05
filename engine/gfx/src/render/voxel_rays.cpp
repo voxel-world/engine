@@ -196,6 +196,7 @@ auto voxel_rays::resize(
     vk::Extent2D extent
 ) -> void {
     extent_ = extent;
+    inputs_ = {};
     destroy_targets_();
     create_targets_();
 }
