@@ -36,50 +36,34 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 view;
     mat4 proj;
     vec3 viewPos;
+
     DirectionalLightData directional_light;
     vec4 ambient_sky;
     vec4 ambient_ground;
-
     CornerShadingData corner_shading;
-
     vec4 cave_ambient;
 
     vec4 sky_params;
-
     vec4 lamp_params;
-
     vec4 glow_params;
-
     vec4 tonemap_params;
 
     uint point_lights_count;
-
     uint debug_view;
-
     FogData fog;
-
     float blob_strength;
 
     ClusterData clusters;
-
     uvec4 blob_dims;
-
     vec4 occupancy_eye;
-
     ivec4 occupancy_base;
-
     vec4 light_grid;
-
     vec4 light_wrap[4];
-
     uvec4 shading_skips;
 
     mat4 inverse_projection;
-
     mat4 inverse_view;
-
     mat4 previous_view_projection;
-
     vec4 jitter;
 } ubo;
 
