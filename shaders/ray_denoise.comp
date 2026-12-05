@@ -26,6 +26,7 @@ const float SUN_UNDECIDED       = 0.02;
 const float AO_RADIUS           = 2.0;
 const float SUN_TURNED          = 0.98;
 const float SUN_TURNED_FRAMES   = 4.0;
+const int SUN_TURNED_AGREE      = 6;
 
 struct Plane {
     vec3 eye;
@@ -112,6 +113,23 @@ vec4 reprojected(ivec2 pixel, RaySurface centre, out bool seen) {
     return seen ? sum / mass : vec4(1.0, 1.0, 0.0, 0.0);
 }
 
+vec2 sunAround(ivec2 pixel, float before) {
+    float sum = 0.0;
+    int count = 0;
+    int agree = 0;
+    for (int index = 0; index < 9; ++index) {
+        ivec2 tap = pixel + ivec2((index % 3) - 1, (index / 3) - 1);
+        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
+            continue;
+        }
+        float traced = texelFetch(sunTraced, tap, 0).r;
+        sum   += traced;
+        count += 1;
+        agree += abs(traced - before) > 0.5 ? 1 : 0;
+    }
+    return vec2(sum / float(max(count, 1)), agree >= SUN_TURNED_AGREE ? 1.0 : 0.0);
+}
+
 void accumulate(ivec2 pixel) {
     RaySurface centre = raySurfaceAt(pixel);
     if (!centre.present) {
@@ -140,11 +158,15 @@ void accumulate(ivec2 pixel) {
     frames       = sunTurned ? min(frames, SUN_TURNED_FRAMES) : frames;
     float share  = 1.0 / frames;
 
-    float sunShare = sunFresh ? 1.0 : share;
-    float sun      = seen ? (sunKept ? history.r : mix(history.r, sunNow.x, sunShare)) : sunNow.x;
+    vec2 around    = sunTurned && !sunFresh ? sunAround(pixel, history.r) : vec2(sunNow.x, 0.0);
+    bool sunSwept  = sunFresh || around.y > 0.5;
+    float sunShare = sunSwept ? 1.0 : share;
+    float sunValue = sunFresh ? sunNow.x : around.x;
+    float sunTaken = sunSwept ? sunValue : sunNow.x;
+    float sun      = seen ? (sunKept ? history.r : mix(history.r, sunTaken, sunShare)) : sunNow.x;
     float ao  = seen ? (aoSeen ? mix(history.g, aoNow.x, share) : history.g) : aoNow.x;
 
-    float blocker = seen && !sunFresh ? history.b : 0.0;
+    float blocker = seen && !sunSwept ? history.b : 0.0;
     if (sunNow.y > 0.0) {
         blocker = blocker > 0.0 ? mix(blocker, sunNow.y, max(share, BLOCKER_FOLLOW)) : sunNow.y;
     }
