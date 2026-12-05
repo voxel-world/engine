@@ -2,10 +2,7 @@
 
 layout(location = 2) in uint inInstanceIndex;
 
-layout(set = 0, binding = 0) uniform UniformBufferObject {
-    mat4 view;
-    mat4 proj;
-} ubo;
+#include "frame_uniform.glsl"
 
 layout(set = 1, binding = 0, std430) readonly buffer ModelMatrices {
     mat4 models[];
@@ -22,6 +19,10 @@ struct Quad {
 
 layout(set = 1, binding = 2, std430) readonly buffer Quads {
     Quad quads[];
+};
+
+layout(set = 1, binding = 3, std430) readonly buffer PreviousModels {
+    mat4 previousModels[];
 };
 
 struct PaletteEntry {
@@ -43,13 +44,14 @@ layout(set = 4, binding = 1, std430) readonly buffer MaterialBuffer {
 layout(push_constant) uniform WorldPush {
     vec4 wind;
     vec4 grid;
+    vec4 previous_wind;
 } world;
 
-layout(location = 0) out vec3 fragPos;
 layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec3 fragColor;
 layout(location = 2, component = 3) out float fragGlow;
-layout(location = 3) out float viewDepth;
+layout(location = 4) out vec4 fragClipNow;
+layout(location = 5) out vec4 fragClipBefore;
 layout(location = 7) flat out uint fragConvexMask;
 layout(location = 8) flat out vec4 fragInstanceLight;
 layout(location = 9) centroid out vec3 fragGridPos;
@@ -112,13 +114,16 @@ void main() {
     vec3 localPos = vec3(mix(mn, mx, bvec3(pick)));
     vec4 worldPos = model * vec4(localPos, 1.0);
 
+    mat4 previousModel = previousModels[inInstanceIndex];
+    vec4 worldBefore   = previousModel * vec4(localPos, 1.0);
+
     mat4 normalMatrix = normalMatrices.normals[inInstanceIndex];
     fragGridPos = normalMatrix[3].z > 0.5 ? localPos
                                           : (worldPos.xyz - world.grid.xyz) * world.grid.w;
     if (sways) {
         worldPos.xyz += leafSway(localPos, model, world.wind);
+        worldBefore.xyz += leafSway(localPos, previousModel, world.previous_wind);
     }
-    fragPos = worldPos.xyz;
 
     fragNormal = normalize(mat3(normalMatrix) * NORMALS[normal_id]);
     fragInstanceLight = normalMatrix[3];
@@ -133,7 +138,8 @@ void main() {
     fragConvexMask = (sways ? FLAT_ONLY : 0u) | (normal_id << FACE_SHIFT) |
                      ((q.data1 >> 26) << STATE_SHIFT) | ((q.data0 >> 24) << MATERIAL_SHIFT);
 
-    viewDepth = -(ubo.view * worldPos).z;
-
-    gl_Position = ubo.proj * ubo.view * worldPos;
+    fragClipNow    = ubo.proj * ubo.view * worldPos;
+    fragClipBefore = ubo.previous_view_projection * worldBefore;
+    gl_Position    = fragClipNow;
+    gl_Position.xy += ubo.jitter.xy * gl_Position.w;
 }

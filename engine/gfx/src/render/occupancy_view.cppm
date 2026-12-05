@@ -11,6 +11,7 @@ import :camera;
 import :resource;
 import :resource.occupancy_clipmap;
 import :render.vulkan_context;
+import :render.frame_graph;
 import vulkan;
 
 export namespace vw::gfx {
@@ -33,8 +34,7 @@ public:
 
     occupancy_view(
         vulkan_context& context,
-        vk::RenderPass scene_pass,
-        vk::SampleCountFlagBits samples,
+        const target_formats& targets,
         vk::DescriptorSetLayout occupancy_layout
     );
     ~occupancy_view();

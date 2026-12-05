@@ -115,15 +115,15 @@ auto main(
         ))};
         const voxel_catalog catalog;
         ecs::world world{catalog};
+        const testbed::window_size window = testbed::resolution_of(args);
         gfx::engine graphics{
             world,
             executor,
-            {.width  = 1280,
-             .height = 720,
-             .title  = std::format("vw_testbed {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
-             .bench  = bench_from(args),
-             .msaa_samples =
-                 args.count("--msaa", gfx::preset_of(testbed::quality_of(args)).msaa_samples)}
+            {.width     = window.width,
+             .height    = window.height,
+             .title     = std::format("vw_testbed {}-{}", VW_APP_VERSION, VW_APP_BUILD_TYPE),
+             .decorated = window.decorated,
+             .bench     = bench_from(args)}
         };
         testbed::testbed_app application{graphics, executor, args, *scene, camera};
         while (const auto delta_time = graphics.begin_frame()) {

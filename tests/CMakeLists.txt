@@ -393,6 +393,10 @@ if(VW_BUILD_GFX)
         gfx/image.test.cpp
         gfx/tonemap.test.cpp
         gfx/cull_rings.test.cpp
+        gfx/frame_graph.test.cpp
+        gfx/gbuffer.test.cpp
+        gfx/motion_ledger.test.cpp
+        gfx/temporal_aa.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

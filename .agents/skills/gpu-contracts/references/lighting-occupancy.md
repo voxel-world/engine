@@ -1,8 +1,8 @@
 ## Набор источников и пятен
 
 Одна раскладка на шесть привязок
-(`renderer::create_point_lights_descriptor_set_layout`): в `voxel.frag` это
-`set = 3`, в `light_cull.comp` — `set = 1`.
+(`renderer::create_point_lights_descriptor_set_layout`): в `lighting.comp` (объявления в
+`shaders/include/world_lighting.glsl`) это `set = 3`, в `light_cull.comp` — `set = 1`.
 
 | Привязка | GLSL | Пишет C++ |
 |---|---|---|
@@ -12,12 +12,12 @@
 | 4, 5 | `BlobCounts`, `BlobIndices` | то же для `cull_list::blobs` |
 
 - `point_light_data` (`resource/light_buffer.cppm`) ↔ `PointLightData` в
-  `voxel.frag` и `light_cull.comp`: std430, 48 байт с хвостовым выравниванием.
+  `world_lighting.glsl` и `light_cull.comp`: std430, 48 байт с хвостовым выравниванием.
 - `blob_data` ↔ `BlobData` там же: `position_radius` (xyz ноги, w радиус пятна),
   `params` (x fall, y strength, z height, w reach), `cull_a` (xyz верх колонки,
   w радиус капсулы), `cull_b` (xyz низ). Пишет `blob_buffer::update`;
   `cull_a`/`cull_b` читают `light_cull.comp` и эталон в `light_grid::dispatch`,
-  остальное — `blobShadow` в `voxel.frag`.
+  остальное — `blobShadow` в `world_lighting.glsl`.
 - `light_cull_ubo` (`light_buffer.cppm`, пишет `light_grid::write_params_`) ↔
   `CullParams` в `light_cull.comp`, поля с теми же именами; `list` — значение
   `cull_list` (там же: 0 источники, 1 тела), шейдер сравнивает его с
@@ -38,7 +38,7 @@
 ## Кластерная сетка
 
 Эталон — `gfx::cluster_grid`, `scatter_slice` и `cluster_lights` в
-`engine/gfx/src/resource/clusters.cppm`. `clusterOf` в `voxel.frag` и `main` в
+`engine/gfx/src/resource/clusters.cppm`. `clusterOf` в `world_lighting.glsl` и `main` в
 `light_cull.comp` — их переводы; при расхождении прав C++.
 
 - **Номер кластера** `((slice * tiles_y) + tile_y) * tiles_x + tile_x`:
@@ -91,11 +91,11 @@
   `grass.vert` собирает `vec4(0, 0, inst.light.xy)`. `voxel.frag` читает `.z` и
   `.w`: `z > 0.5` — свой объём (`modelVolumeOf`), `z > −0.5` — мировая сетка,
   иначе углов нет. `.x` — вспышка: `voxel.vert` берёт `palette[floor(x)]` и
-  подмешивает к цвету вокселя, `voxel.frag` подмешивает `fragColor` к итогу; сила
-  в обоих — `fract(x) * 256 / 255`.
+  подмешивает к цвету вокселя, `voxel.frag` пишет долю `fract(x) * 256 / 255` в
+  альфу albedo G-buffer, а `lighting.comp` подмешивает albedo к итогу на эту долю.
 - **Менять вместе:** смысл `z` и `w` с обеих сторон и у травы; номер location в
   трёх шейдерах; упаковку `x` — в `flash_component::packed`, `voxel.vert` и
-  `voxel.frag` разом. `y` свободен и нулевой: света инстанса больше нет, его
+  `voxel.frag` разом (`lighting.comp` получает уже долю). `y` свободен и нулевой: света инстанса больше нет, его
   читает фрагмент из кеша. Нормаль берёт из матрицы только `mat3` — столбец 3 в
   неё не попадает.
 - **Сторож:** нет.
@@ -157,11 +157,11 @@
 
 - **C++:** `light_cache` (`resource/light_cache.cppm/.cpp`): `shapes` — сторона,
   сдвиг клетки и число проходов на каскад, блок 8 текселей, `light_cache_push`,
-  `wrap_of`; хвост кадрового uniform `light_grid` (880) и `light_wrap[4]` (896),
+  `wrap_of`; хвост кадрового uniform `light_grid` (464) и `light_wrap[4]` (480),
   пишет `update_uniform_buffer`.
 - **GLSL:** `shaders/include/light_cascades.glsl` — `LightPush`, три хранимых
   образа, `CELL_SHIFT`, `SIDE_MASK`; `shaders/light_cache.comp` — `LightBricks`,
-  `BRICK_TEXELS`; `shaders/light_sources.comp` — `LightSources`; `voxel.frag` —
+  `BRICK_TEXELS`; `shaders/light_sources.comp` — `LightSources`; `world_lighting.glsl` —
   `lightCascades[3]` и `lightTints[3]` (`set = 6`, привязки 0 и 1),
   `cascadeLight`, `cascadeTint`, `cachedLight`, `LIGHT_CELL`, `LIGHT_SPAN`,
   `LIGHT_EDGE`.
@@ -201,7 +201,7 @@
     уровень, и делит на большую компоненту;
   - `lamp_params` кадрового uniform: `x` — яркость света ламп, `y` —
     насыщенность оттенка, `z` свободна, `w` — степень кривой
-    (`update_uniform_buffer` ↔ `cachedLight` и `main` в `voxel.frag`);
+    (`update_uniform_buffer` ↔ `cachedLight` в `world_lighting.glsl` и `lightPixel` в `lighting.comp`);
   - пул дескрипторов рендерера (`renderer.cpp`) считает хранимые и выбираемые
     образы кеша поштучно: по два на каскад. Добавил текстуру — подними счёт,
     иначе Release молча работает, а валидация в Debug ругается на пул;
@@ -231,7 +231,7 @@
   кадр в полёте); раскладка у обоих конвейеров одна. Фрагмент — `set = 6`:
   привязка 0 — уровни, 1 — оттенки, один набор на все кадры.
 - **Сторож:** `static_assert` на `light_cache_push` (16, размер 64) и на
-  смещения 880, 896, размер 976 кадрового uniform. Шейдеры не сверяет ничто:
+  смещения 464, 480, размер 560 кадрового uniform. Шейдеры не сверяет ничто:
   правку заливки проверяет глаз по режимам просмотра `sky light` и `block light`.
 - **Если разошлись:** свет сдвинут на долю каскада или повторяется плиткой
   (`light_wrap`), блоки 8³ пятнами не на своих местах (очередь), свет обрезан
@@ -253,15 +253,16 @@
   (бит 8 маски выпуклости) и `FACE_SHIFT` (номер грани в битах 9–11) в
   `voxel.vert` и `voxel.frag`; `ModelOccupancy` (привязка 2 набора занятости),
   `modelVolumeOf`, `modelSolid`, `modelPatch` в `occupancy.glsl`; хвост
-  `UniformBufferObject`, `cornersFromOccupancy`, `cornersAcross`, `cornerLevel`
-  в `voxel.frag`; `occupancyBricksAround`, `occupancyLayerBits`,
+  `UniformBufferObject` в `frame_uniform.glsl`; `cornersFromOccupancy`, `cornersAcross`,
+  `cornerLevel` в `voxel.frag` — углы считает проход геометрии и кладёт в каналы r и g
+  shading G-buffer; `occupancyBricksAround`, `occupancyLayerBits`,
   `occupancyLayerCells` и `occupancyPatch` в `occupancy.glsl`. Три последние
   знают раскладку байта блока — бит клетки `x | y << 1 | z << 2` — и порядок
   склейки четырёх блоков в слово; поменял запись блока в `occupancy_clipmap` —
   правь все три, сторожа у них нет, поломка — затенение не с той стороны
   ступени.
   `voxel.vert` и `grass.vert` отдают location 7 (`fragConvexMask`), 8 и 9;
-  location 4–6 свободны. Трава кладёт адрес объёма пучка
+  location 4 и 5 — клип-позиции для векторов движения, 0, 3 и 6 свободны. Трава кладёт адрес объёма пучка
   (`model_occupancy_buffer::keep_copy`) и позицию в вокселях пучка.
 - **Менять вместе:**
   - `fragGridPos` считается **до** `leafSway`; перенос ниже сдвигает клетку у
@@ -285,8 +286,8 @@
     (`occupancy_window_origin`): 480 по горизонтали и 224 по высоте; сейчас
     `CORNER_REACH` — `(416, 224, 416)`, по горизонтали он ещё и не заходит за
     начало LOD.
-- **Сторож:** `static_assert` на смещения 848 и 864 и размер 976 у кадрового
-  uniform, 16 и размер 32 у `world_push_constant_data`; раскладку объёма модели
+- **Сторож:** `static_assert` на смещения 432 и 448 и размер 768 у кадрового
+  uniform, 16 и размер 48 у `world_push_constant_data`; раскладку объёма модели
   держит тест `bit rows of a model of any size say which voxels are there`. Ядро
   во фрагменте не сверяет ничто: запечённых углов, с которыми его сравнивали,
   больше нет. Правку проверяет глаз по видам `ambient occlusion` и `convexity`.

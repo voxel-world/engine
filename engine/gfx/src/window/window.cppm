@@ -15,7 +15,7 @@ export namespace vw::plat {
 
 class window final {
 public:
-    window(int32 width, int32 height, std::string_view title);
+    window(int32 width, int32 height, std::string_view title, bool decorated = true);
     ~window();
 
     window(const window&)                    = delete;

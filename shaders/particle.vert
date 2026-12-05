@@ -1,13 +1,11 @@
 #version 460 core
 
-layout(set = 0, binding = 0) uniform UniformBufferObject {
-    mat4 view;
-    mat4 proj;
-} ubo;
+#include "frame_uniform.glsl"
 
 struct Particle {
     vec4 place;
     vec4 look;
+    vec4 previous;
 };
 
 layout(set = 1, binding = 0, std430) readonly buffer Particles {
@@ -22,11 +20,11 @@ layout(set = 4, binding = 0, std430) readonly buffer PaletteBuffer {
     PaletteEntry palette[];
 };
 
-layout(location = 0) out vec3 fragPos;
 layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec3 fragColor;
 layout(location = 2, component = 3) out float fragGlow;
-layout(location = 3) out float viewDepth;
+layout(location = 4) out vec4 fragClipNow;
+layout(location = 5) out vec4 fragClipBefore;
 layout(location = 7) flat out uint fragConvexMask;
 layout(location = 8) flat out vec4 fragInstanceLight;
 layout(location = 9) centroid out vec3 fragGridPos;
@@ -62,9 +60,9 @@ void main() {
 
     Particle shown = particles[gl_InstanceIndex];
     vec3 local     = (FACE_VERTS[face][corner] - 0.5) * shown.place.w;
-    vec4 worldPos  = vec4(shown.place.xyz + local, 1.0);
+    vec4 worldPos    = vec4(shown.place.xyz + local, 1.0);
+    vec4 worldBefore = vec4(shown.previous.xyz + local, 1.0);
 
-    fragPos           = worldPos.xyz;
     fragGridPos       = worldPos.xyz;
     fragNormal        = NORMALS[face];
     fragInstanceLight = vec4(0.0, 0.0, NO_CORNER_SHADING, 0.0);
@@ -72,6 +70,8 @@ void main() {
     fragGlow          = shown.look.y;
     fragConvexMask    = FLAT_ONLY | (face << FACE_SHIFT);
 
-    viewDepth   = -(ubo.view * worldPos).z;
-    gl_Position = ubo.proj * ubo.view * worldPos;
+    fragClipNow    = ubo.proj * ubo.view * worldPos;
+    fragClipBefore = ubo.previous_view_projection * worldBefore;
+    gl_Position    = fragClipNow;
+    gl_Position.xy += ubo.jitter.xy * gl_Position.w;
 }

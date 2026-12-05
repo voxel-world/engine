@@ -14,6 +14,7 @@ import :gpu_buffers;
 import :meshing;
 import :mesh_pool;
 import :resource.model_occupancy;
+import :resource.motion_ledger;
 import vulkan;
 
 namespace vw::gfx {
@@ -90,6 +91,7 @@ struct instance_allocation {
     mesh_key key;
     mat4f transform;
     vw::spatial::aabb bounds;
+    mat4f before;
 };
 
 struct mesh_allocation {
@@ -127,13 +129,12 @@ struct combined_buffer_stats {
 
 class combined_buffer {
 public:
-    static constexpr uint32 cull_pass_count = 6;
-
     static constexpr uint32 cull_ring_count    = 12;
-    static constexpr uint32 cull_hidden_region = cull_ring_count + cull_pass_count - 1;
+    static constexpr uint32 cull_hidden_region = cull_ring_count;
     static constexpr uint32 cull_region_count  = cull_hidden_region + 1;
 
     static constexpr uint32 faces_per_mesh = 6;
+    static constexpr uint32 set_bindings   = 4;
 
     explicit combined_buffer(
         vulkan_context& context,
@@ -170,6 +171,8 @@ public:
     ) -> void;
     auto free(instance_key instance) -> std::optional<instance_key>;
 
+    auto settle_motion() -> void;
+
     auto write_visibility(std::span<const uint32> flags) -> void;
 
     [[nodiscard]] auto get_allocation(instance_key instance) -> const instance_allocation&;
@@ -179,6 +182,7 @@ public:
     [[nodiscard]] auto get_aabb_buffer() const -> vk::Buffer;
     [[nodiscard]] auto get_model_matrix_buffer() const -> vk::Buffer;
     [[nodiscard]] auto get_normal_matrix_buffer() const -> vk::Buffer;
+    [[nodiscard]] auto get_previous_matrix_buffer() const -> vk::Buffer;
     [[nodiscard]] auto get_instance_count() const -> uint32;
     [[nodiscard]] auto get_draw_command_count() const -> uint32;
     [[nodiscard]] auto get_culled_indirect_buffer() const -> vk::Buffer;
@@ -200,6 +204,7 @@ private:
         const vw::spatial::aabb& bounds,
         const mesh_allocation& mesh_alloc
     ) -> void;
+    auto write_previous_(uint32 instance_index, const mat4f& transform_matrix) -> void;
     auto expand_mesh_buffers_() -> void;
     auto expand_instance_buffers_() -> void;
     auto update_descriptor_set_(uint32 frame) -> void;
@@ -223,6 +228,7 @@ private:
     uint32 instance_capacity_{default_instance_capacity_};
     std::unique_ptr<device_storage_buffer> model_matrix_buffer_;
     std::unique_ptr<device_storage_buffer> normal_matrix_buffer_;
+    std::unique_ptr<device_storage_buffer> previous_matrix_buffer_;
     std::unique_ptr<device_storage_buffer> indirect_draw_buffer_;
     std::unique_ptr<device_storage_buffer> aabb_buffer_;
     std::unique_ptr<device_storage_buffer> culled_indirect_buffer_;
@@ -233,6 +239,7 @@ private:
     std::unordered_map<mesh_key, mesh_allocation> mesh_allocations_;
     std::unordered_map<uint32, instance_key> instance_keys_;
     std::vector<free_slot> free_slots_;
+    motion_ledger<instance_key> motion_;
     uint32 quad_used_{0};
     uint32 mesh_peak_{0};
     uint64 layout_revision_{1};

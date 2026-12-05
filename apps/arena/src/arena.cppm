@@ -61,6 +61,27 @@ auto setup_world_grid(ecs::world& world, task_executor& executor) -> world_setup
 
 export namespace vw::arena {
 
+struct shot_pose final {
+    vec2f from_post_voxels{0.0F, 0.0F};
+    float32 above_ground_voxels = 12.0F;
+    float32 pitch_degrees       = -10.0F;
+    float32 yaw_degrees         = 0.0F;
+    float32 time_of_day         = 0.5F;
+};
+
+struct arena_shot final {
+    std::filesystem::path path;
+    shot_pose pose;
+    int32 settle_frames = 240;
+};
+
+[[nodiscard]] auto shot_pose_names() -> std::span<const std::string_view>;
+[[nodiscard]] auto find_shot_pose(std::string_view wanted) -> std::optional<shot_pose>;
+
+}  // namespace vw::arena
+
+export namespace vw::arena {
+
 struct debug_key final {
     plat::keyboard::keys key;
     std::string_view name;
@@ -71,7 +92,9 @@ struct debug_key final {
 
 class arena_app final : public gfx::app {
 public:
-    arena_app(gfx::engine& eng, task_executor& executor);
+    arena_app(
+        gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot = std::nullopt
+    );
     ~arena_app() override = default;
 
     auto update(float32 delta_time) -> void override;
@@ -104,6 +127,8 @@ private:
     auto place_props_() -> void;
     auto place_chest_() -> void;
     auto show_interface_() -> void;
+    auto aim_shot_() -> void;
+    auto tick_shot_() -> void;
 
     task_executor* executor_;
     vw::content::vox_parser_plain parser_;
@@ -152,6 +177,9 @@ private:
     ecs::entity chest_;
     ecs::entity chest_lid_;
     bool props_placed_ = false;
+    std::optional<arena_shot> shot_;
+    int32 shot_frames_   = 0;
+    bool shot_requested_ = false;
     std::unique_ptr<ui::font> ui_font_;
     std::optional<ui::glyph_sheet> ui_glyphs_;
     gfx::sprite_sheet ui_glyph_sheet_;

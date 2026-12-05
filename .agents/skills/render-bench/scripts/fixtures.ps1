@@ -11,7 +11,7 @@ function Reports([string]$Name, [double[]]$BeforeValues, [double[]]$AfterValues)
     foreach ($side in @('A','B')) {
         for ($pair = 1; $pair -le 3; $pair++) {
             $value = if ($side -eq 'A') { $BeforeValues[$pair - 1] } else { $AfterValues[$pair - 1] }
-            $report = @{ run = @{ gpu = 'NVIDIA GeForce RTX 3070'; build = 'Release'; present_mode = 'mailbox'; msaa_samples = 4; frames_in_flight = 2; warmup_frames = 60; measured_frames = 2; ready_frames = 700 }; stages = @{ frame = @{ p50 = 0.4; p99 = 0.5 } }; systems = @{ physics = @{ p50 = $value } }; stand = @{ scene = 'terrain'; camera = 'parked'; quality = 'medium'; view_distance = 8; lod_distance = 3.73 }; 'camera pose' = @{ x = 0; y = 100; z = 100; pitch = -30; yaw = 180; far = 7000; bounds_corners_inside_frustum = 8 }; 'shading parts' = @{ light_cache = $true }; meshing = @{ chunks = 1737; quads = 2217406 } }
+            $report = @{ run = @{ gpu = 'NVIDIA GeForce RTX 3070'; build = 'release'; present_mode = 'mailbox'; resolution = '1280x720'; antialiasing = 'none'; frames_in_flight = 2; warmup_frames = 60; measured_frames = 2; ready_frames = 700 }; stages = @{ frame = @{ p50 = 0.4; p99 = 0.5 } }; systems = @{ physics = @{ p50 = $value } }; stand = @{ scene = 'terrain'; camera = 'parked'; quality = 'medium'; view_distance = 8; lod_distance = 3.73 }; 'camera pose' = @{ x = 0; y = 100; z = 100; pitch = -30; yaw = 180; far = 7000; bounds_corners_inside_frustum = 8 }; 'shading parts' = @{ light_cache = $true }; meshing = @{ chunks = 1737; quads = 2217406 } }
             $meta = @{ schema = 1; side = $side; pair = $pair; order = if ($pair % 2) { 'AB' } else { 'BA' }; purpose = 'measured'; present = 'unbound'; extra = @(); readiness = 'settled'; scene = 'terrain'; camera = 'parked'; frames = 2; warmup = 60; binary_sha256 = ('A' * 64); exit_code = 0; timed_out = $false }
             $stem = Join-Path $directory "$side$pair"
             $report | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath "$stem.json" -Encoding utf8
@@ -47,6 +47,12 @@ try {
     $mismatch = Reports 'gpu' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
     Modify-Json $mismatch.After[0] { param($o) $o.run.gpu = 'NVIDIA GeForce RTX 3090' }
     Check 'gpu' $mismatch 2
+    $debugBuild = Reports 'debug-build' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    Modify-Json $debugBuild.After[0] { param($o) $o.run.build = 'debug' }
+    Check 'debug-build' $debugBuild 2
+    $resolution = Reports 'resolution' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    Modify-Json $resolution.After[0] { param($o) $o.run.resolution = '2560x1440' }
+    Check 'resolution' $resolution 2
     $missing = Reports 'missing' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
     Modify-Json $missing.After[0] { param($o) $o.systems.Remove('physics') | Out-Null }
     Check 'missing' $missing 2

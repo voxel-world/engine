@@ -18,8 +18,7 @@ constexpr uint32 vertices_per_cube = 36;
 particle_renderer::particle_renderer(
     vulkan_context& context,
     vk::DescriptorPool descriptor_pool,
-    vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples,
+    const target_formats& targets,
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage
 )
@@ -40,7 +39,7 @@ particle_renderer::particle_renderer(
         "create particle descriptor set layout"
     );
 
-    create_pipeline_(render_pass, samples, layouts, fragment_stage);
+    create_pipeline_(targets, layouts, fragment_stage);
 
     std::array<vk::DescriptorSetLayout, frames_in_flight> set_layouts{};
     set_layouts.fill(set_layout_);
@@ -71,15 +70,14 @@ particle_renderer::~particle_renderer() {
 }
 
 auto particle_renderer::create_pipeline_(
-    vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples,
+    const target_formats& targets,
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage
 ) -> void {
     const std::array<vk::DescriptorSetLayout, 7> set_layouts{
         layouts.uniform,
         set_layout_,
-        layouts.shadow,
+        layouts.vacant,
         layouts.lights,
         layouts.palette,
         layouts.occupancy,
@@ -115,15 +113,12 @@ auto particle_renderer::create_pipeline_(
         .lineWidth   = 1.0F,
     };
     const vk::PipelineMultisampleStateCreateInfo multisampling{
-        .rasterizationSamples = samples,
+        .rasterizationSamples = targets.samples,
     };
-    const vk::PipelineColorBlendAttachmentState blend_attachment{
-        .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-            vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
-    };
+    const std::array blend_attachments = targets.opaque_blends();
     const vk::PipelineColorBlendStateCreateInfo color_blending{
-        .attachmentCount = 1,
-        .pAttachments    = &blend_attachment,
+        .attachmentCount = targets.color_count,
+        .pAttachments    = blend_attachments.data(),
     };
     const vk::PipelineDepthStencilStateCreateInfo depth_stencil{
         .depthTestEnable  = vk::True,
@@ -131,23 +126,23 @@ auto particle_renderer::create_pipeline_(
         .depthCompareOp   = vk::CompareOp::eGreater,
     };
 
-    pipeline_ = vk_must(
+    const vk::PipelineRenderingCreateInfo rendering = targets.rendering_info();
+    pipeline_                                       = vk_must(
         context_->get_device().createGraphicsPipeline(
             nullptr,
             {
-                .stageCount          = static_cast<uint32>(stages.size()),
-                .pStages             = stages.data(),
-                .pVertexInputState   = &vertex_input,
-                .pInputAssemblyState = &input_assembly,
-                .pViewportState      = &viewport_state,
-                .pRasterizationState = &rasterizer,
-                .pMultisampleState   = &multisampling,
-                .pDepthStencilState  = &depth_stencil,
-                .pColorBlendState    = &color_blending,
-                .pDynamicState       = &dynamic_state,
-                .layout              = pipeline_layout_,
-                .renderPass          = render_pass,
-                .subpass             = 0,
+                                                      .pNext               = &rendering,
+                                                      .stageCount          = static_cast<uint32>(stages.size()),
+                                                      .pStages             = stages.data(),
+                                                      .pVertexInputState   = &vertex_input,
+                                                      .pInputAssemblyState = &input_assembly,
+                                                      .pViewportState      = &viewport_state,
+                                                      .pRasterizationState = &rasterizer,
+                                                      .pMultisampleState   = &multisampling,
+                                                      .pDepthStencilState  = &depth_stencil,
+                                                      .pColorBlendState    = &color_blending,
+                                                      .pDynamicState       = &dynamic_state,
+                                                      .layout              = pipeline_layout_,
             }
         ),
         "create particle pipeline"
@@ -194,19 +189,27 @@ auto particle_renderer::prepare(
     ensure_capacity_(buffers, std::max(slots, 1U));
     auto* shown    = static_cast<particle_instance*>(buffers.instances->map());
     uint32 written = 0;
+    shown_before_.resize(slots, vec4f{0.0F, 0.0F, 0.0F, -1.0F});
     for (uint32 slot = 0; slot < slots; ++slot) {
         if (!pool.is_alive(slot)) {
+            shown_before_[slot].w = -1.0F;
             continue;
         }
-        const vec3f& at  = pool.position(slot);
-        shown[written++] = {
-            .place = {at.x, at.y, at.z, pool.shown_size(slot)},
-            .look  = {static_cast<float32>(pool.look(slot).value), pool.glow(slot), 0.0F, 0.0F},
+        const vec3f& at     = pool.position(slot);
+        const float32 age   = pool.age(slot);
+        vec4f& before       = shown_before_[slot];
+        const bool carried  = before.w >= 0.0F && before.w <= age;
+        const vec4f earlier = carried ? before : vec4f{at.x, at.y, at.z, age};
+        shown[written++]    = {
+               .place    = {at.x, at.y, at.z, pool.shown_size(slot)},
+               .look     = {static_cast<float32>(pool.look(slot).value), pool.glow(slot), 0.0F, 0.0F},
+               .previous = {earlier.x, earlier.y, earlier.z, 0.0F},
         };
+        before = vec4f{at.x, at.y, at.z, age};
     }
     if (written == 0 && warming_frames_left_ > 0) {
         --warming_frames_left_;
-        shown[written++] = {.place = {0.0F, 0.0F, 0.0F, 0.0F}, .look = {0.0F, 0.0F, 0.0F, 0.0F}};
+        shown[written++] = {};
     }
     stats_.instances = written;
 }
@@ -221,7 +224,7 @@ auto particle_renderer::draw(
     const std::array bound{
         sets.uniform,
         frames_[frame].set,
-        sets.shadow,
+        sets.vacant,
         sets.lights,
         sets.palette,
         sets.occupancy,

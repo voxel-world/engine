@@ -311,7 +311,7 @@ struct window_callbacks {
 }  // namespace detail
 
 window::window(
-    int32 width, int32 height, std::string_view title
+    int32 width, int32 height, std::string_view title, bool decorated
 )
     : size_(width, height) {
     if (glfwInit() == GLFW_FALSE) {
@@ -323,6 +323,7 @@ window::window(
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    glfwWindowHint(GLFW_DECORATED, decorated ? GLFW_TRUE : GLFW_FALSE);
 
     handle_ = glfwCreateWindow(width, height, std::string(title).c_str(), nullptr, nullptr);
     if (handle_ == nullptr) {
@@ -332,6 +333,9 @@ window::window(
 
     auto* handle = as_glfw(handle_);
     glfwSetWindowUserPointer(handle, this);
+    if (!decorated) {
+        glfwSetWindowPos(handle, 0, 0);
+    }
 
     glfwSetKeyCallback(handle, detail::window_callbacks::key);
     glfwSetMouseButtonCallback(handle, detail::window_callbacks::mouse_button);

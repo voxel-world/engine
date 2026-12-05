@@ -57,9 +57,9 @@ function Load-Report([string]$ReportPath) {
     $meta = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($ReportPath, 'meta.json')) -Raw | ConvertFrom-Json -AsHashtable
     $rows = @(Import-Csv -LiteralPath ([IO.Path]::ChangeExtension($ReportPath, 'csv')))
     if ((Value-At $meta 'schema') -ne 1) { Incomparable 'unsupported metadata schema' }
-    foreach ($requiredField in @('run.gpu','run.build','run.present_mode','run.msaa_samples','run.frames_in_flight','run.warmup_frames','run.measured_frames','stand.scene','stand.camera','stand.quality','stand.view_distance','stand.lod_distance')) { $null = Value-At $report $requiredField }
+    foreach ($requiredField in @('run.gpu','run.build','run.present_mode','run.resolution','run.antialiasing','run.frames_in_flight','run.warmup_frames','run.measured_frames','stand.scene','stand.camera','stand.quality','stand.view_distance','stand.lod_distance')) { $null = Value-At $report $requiredField }
     if ((Value-At $report 'run.gpu') -cne $ExpectedGpu) { Incomparable "expected GPU $ExpectedGpu" }
-    if ((Value-At $report 'run.build') -cne 'Release') { Incomparable 'Release required' }
+    if ((Value-At $report 'run.build') -ine 'release') { Incomparable 'Release required' }
     if ((Value-At $report 'run.present_mode') -cne 'mailbox') { Incomparable 'unbound mailbox baseline required' }
     if ((Value-At $meta 'present') -cne 'unbound') { Incomparable 'present pacing differs from unbound' }
     if ((Value-At $meta 'exit_code') -ne 0 -or (Value-At $meta 'timed_out')) { throw 'testbed execution failed' }
@@ -117,7 +117,7 @@ try {
         if ($scene -eq 'animated-crowd' -and ((Number-At $entry.report 'crowd.bodies') -lt 1 -or (Number-At $entry.report 'crowd.grounded') -ne (Number-At $entry.report 'crowd.bodies') -or (Number-At $entry.report 'crowd.drift') -ne 0)) { Incomparable 'crowd workload not grounded/stable' }
     }
     if ($workload.Count -eq 0) { Incomparable "explicit -WorkloadPaths required for $scene" }
-    $reportPaths = @('run.gpu','run.build','run.present_mode','run.msaa_samples','run.frames_in_flight','run.warmup_frames','run.measured_frames','stand.scene','stand.camera','stand.quality','stand.view_distance','stand.lod_distance','camera pose','shading parts') + $workload
+    $reportPaths = @('run.gpu','run.build','run.present_mode','run.resolution','run.antialiasing','run.frames_in_flight','run.warmup_frames','run.measured_frames','stand.scene','stand.camera','stand.quality','stand.view_distance','stand.lod_distance','camera pose','shading parts') + $workload
     if ((Value-At $reference.report 'stand.camera') -ne 'parked') { $reportPaths += 'run.ready_frames' }
     foreach ($entry in $all) {
         foreach ($path in $reportPaths) {

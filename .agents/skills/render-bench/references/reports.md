@@ -8,7 +8,7 @@ ns/particle из CPU microbench с ms/step и кадровыми миллисе�
 
 Sidecar `.meta.json` сохраняет binary SHA256, argv, сторону/номер/порядок пары,
 число кадров, readiness policy, exit code и timeout. В каждой стороне SHA одинаков
-во всех повторах. GPU, Release, present, MSAA, frames-in-flight, качество, дальность,
+во всех повторах. GPU, Release, present, сглаживание, frames-in-flight, качество, дальность,
 LOD, камера, shading toggles и фактическая нагрузка совпадают между A/B.
 JSON mailbox недостаточен для определения pacing — CLI остаётся обязательным.
 Отсутствующий sidecar/CSV не даёт положительного результата.
@@ -27,8 +27,11 @@ Comparator берёт медиану трёх p50 и отдельно медиа
 ## Что измеряют строки
 
 CPU-стадии — запись команд и собственная работа, GPU — исполнение. Их времена
-не складываются. `gpu_world_pass` охватывает сцену, `gpu_frame` включает остальные
-GPU-проходы; composite/bloom имеют свои строки. CPU frame с ожиданиями не равен
+не складываются. `gpu_world_pass` охватывает сцену: внутри него
+`gpu_world_geometry` (G-buffer), `gpu_lighting` (освещение), `gpu_taa` (сглаживание)
+и `gpu_overlay` (отладочные примитивы). `gpu_frame` включает остальные
+GPU-проходы; composite/bloom имеют свои строки. При `run.antialiasing = none`
+`gpu_taa` — копия кадра, а не ноль. CPU frame с ожиданиями не равен
 стоимости ECS/storage, и нейтральный frame не оправдывает выросшую целевую систему.
 `begin_frame` включает ожидание GPU/изображения swapchain; ожидание fence внутри
 renderer не является полезной CPU-работой. Разность процентилей отдельных стадий

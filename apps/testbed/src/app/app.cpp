@@ -114,6 +114,13 @@ testbed_app::testbed_app(
         renderer.get_cluster_settings().cap = cap;
     }
 
+    if (const auto taa = args.text("--taa")) {
+        if (*taa != "on" && *taa != "off") {
+            throw std::runtime_error(std::format("--taa takes on or off, not '{}'", *taa));
+        }
+        renderer.get_taa_settings().enabled = *taa == "on";
+    }
+
     if (const auto wanted = args.text("--debug-view")) {
         const auto found = std::ranges::find(gfx::debug_view_names, *wanted);
         if (found == gfx::debug_view_names.end()) {
@@ -132,6 +139,10 @@ testbed_app::testbed_app(
         day_night_.set_time_of_day(args.real("--time", 0.5f));
         day_night_.set_running(false);
         day_night_.apply(renderer);
+    }
+
+    if (args.text("--wind-speed")) {
+        renderer.get_wind_settings().speed = args.real("--wind-speed", 1.0F);
     }
 
     if (args.text("--sun-elevation")) {

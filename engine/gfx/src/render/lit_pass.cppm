@@ -6,7 +6,7 @@ export namespace vw::gfx {
 
 struct lit_pass_layouts {
     vk::DescriptorSetLayout uniform;
-    vk::DescriptorSetLayout shadow;
+    vk::DescriptorSetLayout vacant;
     vk::DescriptorSetLayout lights;
     vk::DescriptorSetLayout palette;
     vk::DescriptorSetLayout occupancy;
@@ -15,7 +15,7 @@ struct lit_pass_layouts {
 
 struct lit_pass_sets {
     vk::DescriptorSet uniform;
-    vk::DescriptorSet shadow;
+    vk::DescriptorSet vacant;
     vk::DescriptorSet lights;
     vk::DescriptorSet palette;
     vk::DescriptorSet occupancy;

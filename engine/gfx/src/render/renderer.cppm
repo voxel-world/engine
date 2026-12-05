@@ -45,8 +45,7 @@ public:
         window& window,
         const voxel_catalog& catalog,
         vw::task_executor& jobs,
-        uint32 wanted_msaa_samples = msaa_sample_count,
-        present_settings present   = {}
+        present_settings present = {}
     );
     ~renderer();
 
@@ -87,8 +86,11 @@ public:
         return present_;
     }
     auto set_present_settings(const present_settings& present) -> void;
-    [[nodiscard]] auto get_msaa_samples() const -> uint32 {
-        return static_cast<uint32>(msaa_samples_);
+    [[nodiscard]] auto get_antialiasing_name() const -> std::string_view {
+        return taa_settings_.enabled ? "taa" : "none";
+    }
+    [[nodiscard]] auto get_taa_settings() -> taa_settings& {
+        return taa_settings_;
     }
     [[nodiscard]] static constexpr auto get_frames_in_flight() -> uint32 {
         return static_cast<uint32>(frames_in_flight);
@@ -182,15 +184,9 @@ public:
     [[nodiscard]] auto take_cluster_readback(cull_list kind) -> std::optional<cluster_readback>;
 
     [[nodiscard]] auto get_cluster_grid(const camera& camera) const -> gfx::cluster_grid;
-    [[nodiscard]] auto get_shadow_settings() -> shadow_settings&;
 
     auto set_debug_view(debug_view view) -> void;
     [[nodiscard]] auto get_debug_view() const -> debug_view;
-
-    [[nodiscard]] auto get_cascade_splits() const
-        -> const std::array<float32, shadow_map::cascade_count>&;
-    [[nodiscard]] auto get_cascade_texel_sizes() const
-        -> const std::array<float32, shadow_map::cascade_count>&;
 
     [[nodiscard]] auto get_visible_light_count() const -> uint32;
 
@@ -228,30 +224,22 @@ public:
 
     auto draw_colliders(world_type& w, color col = colors::green_8) -> void;
 
-    [[nodiscard]] auto get_shadow_map_texture_id(uint32 cascade_index = 0) const -> void*;
-
 private:
     auto create_swapchain() -> void;
     auto create_image_views() -> void;
-    auto choose_msaa_samples() -> void;
     auto create_color_resources() -> void;
     auto create_depth_resources() -> void;
-    auto create_render_pass() -> void;
-    auto create_composite_pass() -> void;
     auto create_descriptor_set_layouts() -> void;
     auto create_graphics_pipeline() -> void;
     auto create_wireframe_pipeline() -> void;
-    auto create_shadow_pipeline() -> void;
     auto create_debug_pipeline() -> void;
-    auto create_framebuffers() -> void;
+    auto track_frame_resources_() -> void;
     auto create_command_buffers() -> void;
     auto create_sync_objects() -> void;
     auto create_uniform_buffers() -> void;
-    auto create_shadow_uniform_buffers() -> void;
     auto create_descriptor_pool() -> void;
     auto create_descriptor_sets() -> void;
-    auto create_shadow_descriptor_sets() -> void;
-    auto create_shadow_map_descriptor_sets() -> void;
+    auto create_vacant_descriptor_sets() -> void;
 
     auto init_imgui() -> void;
     auto setup_imgui_style() -> void;
@@ -259,10 +247,8 @@ private:
     auto cleanup_imgui() -> void;
 
     auto cleanup_descriptor_pool() -> void;
-    auto cleanup_render_pass() -> void;
     auto cleanup_descriptor_set_layouts() -> void;
     auto cleanup_pipelines() -> void;
-    auto cleanup_shadow_pipeline() -> void;
     auto cleanup_debug_pipeline() -> void;
     auto cleanup_swapchain() -> void;
     auto cleanup_color_resources() -> void;
@@ -275,13 +261,21 @@ private:
     auto create_palette_descriptor_set_layout() -> void;
     auto cleanup_palette_resources() -> void;
 
-    auto update_shadow_uniform_buffer() const -> void;
-    auto render_shadow_pass(world_type& world, const camera& camera) -> void;
-
     auto update_uniform_buffer(world_type& world, const camera& camera) const -> void;
 
     auto render_world_pass(world_type& world, const camera& camera) -> void;
     auto render_post_() -> void;
+    auto hand_to_present_() -> void;
+    [[nodiscard]] auto world_targets_() const -> target_formats;
+    [[nodiscard]] auto scene_targets_() const -> target_formats;
+    [[nodiscard]] auto draws_forward_(const camera& camera) const -> bool;
+    auto render_forward_(world_type& world, const camera& camera, vec4f scene_clear) -> void;
+    auto render_deferred_(world_type& world, const camera& camera, vec4f sky) -> void;
+    auto render_overlay_() -> void;
+    auto bind_lighting_inputs_() -> void;
+    auto resolve_taa_(bool active) -> void;
+    [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
+    [[nodiscard]] auto composite_targets_() const -> target_formats;
     auto cover_swapchain_() -> void;
     [[nodiscard]] auto tonemap_push_() const -> vec4f;
     [[nodiscard]] auto grid_push_() const -> vec4f;
@@ -353,26 +347,18 @@ private:
     present_settings present_;
     std::vector<vk::ImageView> swapchain_image_views_;
 
-    uint32 wanted_msaa_samples_           = msaa_sample_count;
-    vk::SampleCountFlagBits msaa_samples_ = vk::SampleCountFlagBits::e1;
-
-    vk::Image color_image_               = nullptr;
-    vk::DeviceMemory color_image_memory_ = nullptr;
-    vk::ImageView color_image_view_      = nullptr;
-
     vk::Image scene_image_               = nullptr;
     vk::DeviceMemory scene_image_memory_ = nullptr;
     vk::ImageView scene_image_view_      = nullptr;
 
+    vk::Format depth_format_             = vk::Format::eUndefined;
     vk::Image depth_image_               = nullptr;
     vk::DeviceMemory depth_image_memory_ = nullptr;
     vk::ImageView depth_image_view_      = nullptr;
 
-    vk::RenderPass render_pass_                                 = nullptr;
-    vk::RenderPass composite_pass_                              = nullptr;
     vk::DescriptorSetLayout uniform_descriptor_set_layout_      = nullptr;
     vk::DescriptorSetLayout storage_descriptor_set_layout_      = nullptr;
-    vk::DescriptorSetLayout shadow_descriptor_set_layout_       = nullptr;
+    vk::DescriptorSetLayout vacant_descriptor_set_layout_       = nullptr;
     vk::DescriptorSetLayout point_lights_descriptor_set_layout_ = nullptr;
     vk::DescriptorSetLayout palette_descriptor_set_layout_      = nullptr;
     vk::PipelineLayout pipeline_layout_                         = nullptr;
@@ -380,29 +366,38 @@ private:
     vk::Pipeline wireframe_pipeline_                            = nullptr;
     vk::Pipeline overdraw_pipeline_                             = nullptr;
     vk::Pipeline marked_pipeline_                               = nullptr;
-    vk::Pipeline shadow_pipeline_                               = nullptr;
-    vk::PipelineLayout shadow_pipeline_layout_                  = nullptr;
+    vk::Pipeline marked_forward_pipeline_                       = nullptr;
 
-    vk::Framebuffer scene_framebuffer_ = nullptr;
-    std::vector<vk::Framebuffer> framebuffers_;
     std::vector<vk::CommandBuffer> command_buffers_;
+
+    frame_graph graph_;
+    image_handle scene_target_;
+    image_handle depth_target_;
+    image_handle albedo_target_;
+    image_handle normal_target_;
+    image_handle shading_target_;
+    image_handle motion_target_;
+    image_handle lit_target_;
+    std::array<image_handle, temporal_aa::history_count> history_targets_{};
+    std::vector<image_handle> shown_targets_;
+    buffer_handle mesh_data_;
+    buffer_handle draw_lists_;
 
     std::vector<vk::Semaphore> image_available_semaphores_;
     std::vector<vk::Semaphore> render_finished_semaphores_;
     std::vector<vk::Fence> in_flight_fences_;
 
     std::vector<std::unique_ptr<uniform_buffer>> uniform_buffers_;
-    std::vector<std::unique_ptr<uniform_buffer>> shadow_uniform_buffers_;
     vk::DescriptorPool descriptor_pool_ = nullptr;
     std::vector<vk::DescriptorSet> descriptor_sets_;
-    std::vector<vk::DescriptorSet> shadow_descriptor_sets_;
-    std::vector<vk::DescriptorSet> shadow_map_descriptor_sets_;
+    std::vector<vk::DescriptorSet> vacant_descriptor_sets_;
 
     std::unique_ptr<shader> vertex_shader_;
     std::unique_ptr<shader> fragment_shader_;
     std::unique_ptr<shader> mark_fragment_shader_;
-    std::unique_ptr<shader> shadow_vertex_shader_;
-    std::unique_ptr<shader> shadow_fragment_shader_;
+    std::unique_ptr<shader> mark_forward_fragment_shader_;
+    std::unique_ptr<shader> overdraw_fragment_shader_;
+    std::unique_ptr<shader> wireframe_fragment_shader_;
 
     uint32 current_frame_       = 0;
     uint64 frame_counter_       = 0;
@@ -456,13 +451,22 @@ private:
     std::unique_ptr<model_occupancy_buffer> model_volumes_;
     std::unique_ptr<occupancy_clipmap> occupancy_;
     std::unique_ptr<occupancy_view> occupancy_view_;
+    std::unique_ptr<gbuffer> gbuffer_;
+    mat4f previous_view_projection_;
+    vec4f previous_wind_{};
+    bool motion_primed_ = false;
+    std::unique_ptr<lighting_pass> lighting_;
+    std::unique_ptr<temporal_aa> taa_;
+    taa_settings taa_settings_;
+    render_target lit_;
+    vec2f jitter_{};
+    uint64 jitter_frame_ = 0;
+    bool taa_fresh_      = true;
     std::unique_ptr<light_cache> light_cache_;
     light_cache_settings light_cache_settings_;
 
     std::unique_ptr<occluder_pass> occluders_;
     std::unique_ptr<cull_pipeline> cull_pipeline_;
-
-    std::unique_ptr<shadow_map> shadow_map_;
 
     std::unique_ptr<gpu_timer> gpu_timer_;
 

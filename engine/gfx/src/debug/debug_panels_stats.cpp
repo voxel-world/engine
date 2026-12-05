@@ -64,7 +64,6 @@ auto debug_window::render_render_panel() -> void {
     metric_row("app_render", eng.app_render_ms);
     metric_row("debug_tool", eng.debug_tool_ms);
     metric_row("mesh_sync", timing.mesh_sync_ms);
-    metric_row("shadow_update", timing.shadow_map_update_ms);
     metric_row("buffer_pool", timing.buffer_pool_update_ms);
 
     const auto& combined = engine_->get_renderer().get_stats().combined_buffers;
@@ -86,7 +85,6 @@ auto debug_window::render_render_panel() -> void {
     metric_row("light_gather", timing.light_gather_ms);
     metric_row("grass_prepare", timing.grass_prepare_ms);
     metric_row("light_cull", timing.light_cull_ms);
-    metric_row("shadow_pass", timing.shadow_pass_ms);
     metric_row("world_pass", timing.world_pass_ms);
     ImGui::Indent();
     metric_row("uniform", timing.world_pass_uniform_ms);

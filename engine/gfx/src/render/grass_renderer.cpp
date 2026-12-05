@@ -50,8 +50,7 @@ auto floor_div(
 grass_renderer::grass_renderer(
     vulkan_context& context,
     vk::DescriptorPool descriptor_pool,
-    vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples,
+    const target_formats& targets,
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage,
     model_occupancy_buffer& model_volumes,
@@ -81,7 +80,7 @@ grass_renderer::grass_renderer(
         "create grass descriptor set layout"
     );
 
-    create_pipeline_(render_pass, samples, layouts, fragment_stage);
+    create_pipeline_(targets, layouts, fragment_stage);
 
     std::vector<uint32> pattern;
     pattern.reserve(static_cast<std::size_t>(max_tuft_quads) * 6);
@@ -122,15 +121,14 @@ grass_renderer::~grass_renderer() {
 }
 
 auto grass_renderer::create_pipeline_(
-    vk::RenderPass render_pass,
-    vk::SampleCountFlagBits samples,
+    const target_formats& targets,
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage
 ) -> void {
     const std::array<vk::DescriptorSetLayout, 7> set_layouts{
         layouts.uniform,
         set_layout_,
-        layouts.shadow,
+        layouts.vacant,
         layouts.lights,
         layouts.palette,
         layouts.occupancy,
@@ -173,15 +171,12 @@ auto grass_renderer::create_pipeline_(
         .lineWidth   = 1.0F,
     };
     const vk::PipelineMultisampleStateCreateInfo multisampling{
-        .rasterizationSamples = samples,
+        .rasterizationSamples = targets.samples,
     };
-    const vk::PipelineColorBlendAttachmentState blend_attachment{
-        .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-            vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
-    };
+    const std::array blend_attachments = targets.opaque_blends();
     const vk::PipelineColorBlendStateCreateInfo color_blending{
-        .attachmentCount = 1,
-        .pAttachments    = &blend_attachment,
+        .attachmentCount = targets.color_count,
+        .pAttachments    = blend_attachments.data(),
     };
     const vk::PipelineDepthStencilStateCreateInfo depth_stencil{
         .depthTestEnable  = vk::True,
@@ -189,23 +184,23 @@ auto grass_renderer::create_pipeline_(
         .depthCompareOp   = vk::CompareOp::eGreater,
     };
 
-    pipeline_ = vk_must(
+    const vk::PipelineRenderingCreateInfo rendering = targets.rendering_info();
+    pipeline_                                       = vk_must(
         context_->get_device().createGraphicsPipeline(
             nullptr,
             {
-                .stageCount          = static_cast<uint32>(stages.size()),
-                .pStages             = stages.data(),
-                .pVertexInputState   = &vertex_input,
-                .pInputAssemblyState = &input_assembly,
-                .pViewportState      = &viewport_state,
-                .pRasterizationState = &rasterizer,
-                .pMultisampleState   = &multisampling,
-                .pDepthStencilState  = &depth_stencil,
-                .pColorBlendState    = &color_blending,
-                .pDynamicState       = &dynamic_state,
-                .layout              = pipeline_layout_,
-                .renderPass          = render_pass,
-                .subpass             = 0,
+                                                      .pNext               = &rendering,
+                                                      .stageCount          = static_cast<uint32>(stages.size()),
+                                                      .pStages             = stages.data(),
+                                                      .pVertexInputState   = &vertex_input,
+                                                      .pInputAssemblyState = &input_assembly,
+                                                      .pViewportState      = &viewport_state,
+                                                      .pRasterizationState = &rasterizer,
+                                                      .pMultisampleState   = &multisampling,
+                                                      .pDepthStencilState  = &depth_stencil,
+                                                      .pColorBlendState    = &color_blending,
+                                                      .pDynamicState       = &dynamic_state,
+                                                      .layout              = pipeline_layout_,
             }
         ),
         "create grass pipeline"
@@ -512,9 +507,12 @@ auto grass_renderer::prepare(
     const vec2f dir   = wind.direction;
     const float32 len = std::max(std::sqrt((dir.x * dir.x) + (dir.y * dir.y)), 0.0001F);
 
-    push_.wind  = vec4f{dir.x / len, dir.y / len, wind.grass_bend, wind_time};
-    push_.eye   = vec4f{eye.x, eye.y, eye.z, fade_from};
-    push_.shape = vec4f{
+    const vec4f blowing = vec4f{dir.x / len, dir.y / len, wind.grass_bend, wind_time};
+    push_.previous_wind = winded_ ? push_.wind : blowing;
+    push_.wind          = blowing;
+    winded_             = true;
+    push_.eye           = vec4f{eye.x, eye.y, eye.z, fade_from};
+    push_.shape         = vec4f{
         fade_end,
         static_cast<float32>(ecs::grass_tuft_footprint) * 0.5F,
         static_cast<float32>(ecs::grass_tuft_max_height),
@@ -538,7 +536,7 @@ auto grass_renderer::draw(
     const std::array bound{
         sets.uniform,
         frames_[frame].set,
-        sets.shadow,
+        sets.vacant,
         sets.lights,
         sets.palette,
         sets.occupancy,

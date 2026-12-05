@@ -9,6 +9,7 @@ import :frames_in_flight;
 import :resource;
 import :render.vulkan_context;
 import :render.lit_pass;
+import :render.frame_graph;
 import vulkan;
 
 export namespace vw::gfx {
@@ -16,9 +17,10 @@ export namespace vw::gfx {
 struct particle_instance {
     alignas(16) vec4f place;
     alignas(16) vec4f look;
+    alignas(16) vec4f previous;
 };
 
-static_assert(sizeof(particle_instance) == 32);
+static_assert(sizeof(particle_instance) == 48);
 
 struct particle_draw_stats {
     uint32 instances = 0;
@@ -29,8 +31,7 @@ public:
     particle_renderer(
         vulkan_context& context,
         vk::DescriptorPool descriptor_pool,
-        vk::RenderPass render_pass,
-        vk::SampleCountFlagBits samples,
+        const target_formats& targets,
         const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage
     );
@@ -56,8 +57,7 @@ private:
     };
 
     auto create_pipeline_(
-        vk::RenderPass render_pass,
-        vk::SampleCountFlagBits samples,
+        const target_formats& targets,
         const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage
     ) -> void;
@@ -74,6 +74,7 @@ private:
     std::array<frame_buffers, frames_in_flight> frames_{};
     particle_draw_stats stats_;
     uint32 warming_frames_left_ = frames_in_flight + 1;
+    std::vector<vec4f> shown_before_;
 };
 
 }  // namespace vw::gfx

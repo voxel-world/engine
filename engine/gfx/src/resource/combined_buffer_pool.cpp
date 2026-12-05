@@ -127,14 +127,18 @@ auto combined_buffer_pool::update(
     world_type& world, const camera& camera, vk::CommandBuffer cmd, mesh_pool& pool
 ) -> void {
     staging_.begin_frame();
-    touched_bounds_.clear();
 
     stats_.timing.destroyed_ms = measure_ms([&] { process_destroyed_(world); });
 
     stats_.timing.meshes_ms =
         measure_ms([&] { update_meshes_(world, camera.get_position(), pool); });
 
-    stats_.timing.transforms_ms = measure_ms([&] { update_transforms_(world); });
+    stats_.timing.transforms_ms = measure_ms([&] {
+        update_transforms_(world);
+        for (const auto& buffer : buffers_) {
+            buffer->settle_motion();
+        }
+    });
 
     stats_.chunk_cull.walk_ms = measure_ms([&] {
         update_chunk_visibility_(world, camera.get_position(), !camera.is_orthographic());
@@ -153,7 +157,6 @@ auto combined_buffer_pool::process_destroyed_(
     for (auto ent : destroyed_pending_entities_) {
         set_hidden_(ent, false);
         if (auto* info = entity_buffer_infos_.get(ent)) {
-            touched_bounds_.push_back(info->bounds);
             release_volume_(*info);
             if (const auto swapped = buffers_[info->buffer_index]->free(key_of(ent))) {
                 rewrite_swapped_(world, info->buffer_index, entity_of(*swapped));
@@ -268,7 +271,6 @@ auto combined_buffer_pool::update_meshes_(
     const auto forget = [&](entity ent) {
         set_hidden_(ent, false);
         if (auto* info = entity_buffer_infos_.get(ent)) {
-            touched_bounds_.push_back(info->bounds);
             release_volume_(*info);
             if (const auto swapped = buffers_[info->buffer_index]->free(key_of(ent))) {
                 rewrite_swapped_(world, info->buffer_index, entity_of(*swapped));
@@ -341,7 +343,6 @@ auto combined_buffer_pool::update_meshes_(
         if (quad_count == 0) {
             set_hidden_(ent, false);
             if (auto* buffer_info = entity_buffer_infos_.get(ent)) {
-                touched_bounds_.push_back(buffer_info->bounds);
                 release_volume_(*buffer_info);
                 if (const auto swapped = buffers_[buffer_info->buffer_index]->free(key_of(ent))) {
                     rewrite_swapped_(world, buffer_info->buffer_index, entity_of(*swapped));
@@ -355,7 +356,7 @@ auto combined_buffer_pool::update_meshes_(
         buffer_chunk_size required_chunk_size = get_chunk_size_for_mesh(quad_count);
 
         const vk::DeviceSize mesh_staging_cost = (quad_count * sizeof(quad)) + sizeof(uint32) +
-            sizeof(draw_command) + (sizeof(mat4f) * 2);
+            sizeof(draw_command) + (sizeof(mat4f) * 3) + sizeof(std::array<vec4f, 2>);
 
         const mat4f transform_matrix =
             model_matrix(shown_matrix_of(world, ent), world.get<model_component>(ent));
@@ -396,8 +397,6 @@ auto combined_buffer_pool::update_meshes_(
                         );
                     }
                     uploaded_models_.emplace_back(version, step);
-                    touched_bounds_.push_back(buffer_info.bounds);
-                    touched_bounds_.push_back(ent_bounds);
                     buffer_info.bounds = ent_bounds;
                     ++mesh_writes;
                     ++stats_.meshes_rewritten;
@@ -411,7 +410,6 @@ auto combined_buffer_pool::update_meshes_(
                 continue;
             }
 
-            touched_bounds_.push_back(buffer_info.bounds);
             release_volume_(buffer_info);
 
             if (const auto swapped = buffer->free(key_of(ent))) {
@@ -441,7 +439,6 @@ auto combined_buffer_pool::update_meshes_(
                 .volume_model = corners.has_volume() ? std::optional{version.id} : std::nullopt,
             }
         );
-        touched_bounds_.push_back(ent_bounds);
         ++mesh_writes;
         ++(replacing ? stats_.meshes_rewritten : stats_.meshes_placed);
         settled_entities_.push_back(ent);
@@ -770,11 +767,10 @@ auto combined_buffer_pool::update_transforms_(
         }
 
         if (!visible) {
-            touched_bounds_.push_back(stored_info->bounds);
             continue;
         }
 
-        if (staging_.available() < sizeof(mat4f) * 2) {
+        if (staging_.available() < sizeof(mat4f) * 3) {
             merge_buffer_.insert(
                 merge_buffer_.end(),
                 entities_to_process_.begin() + static_cast<std::ptrdiff_t>(i),
@@ -791,8 +787,6 @@ auto combined_buffer_pool::update_transforms_(
             tr_bounds,
             instance_shading{.corners = info.corners, .flash = flash_of(world, ent)}
         );
-        touched_bounds_.push_back(info.bounds);
-        touched_bounds_.push_back(tr_bounds);
         info.bounds = tr_bounds;
     }
 

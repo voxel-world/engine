@@ -146,6 +146,8 @@ combined_buffer::combined_buffer(
         std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
     normal_matrix_buffer_ =
         std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
+    previous_matrix_buffer_ =
+        std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
     indirect_draw_buffer_ = std::make_unique<device_storage_buffer>(
         *context_,
         instance_capacity_ * faces_per_mesh * sizeof(draw_command),
@@ -237,6 +239,7 @@ auto combined_buffer::allocate(
         model_staged,
         sizeof(mat4f)
     );
+    write_previous_(instance_index, transform_matrix);
 
     const auto normal_matrix =
         normal_matrix_of(transform_matrix, instance_shading{.corners = corners});
@@ -255,6 +258,7 @@ auto combined_buffer::allocate(
         .key            = key,
         .transform      = transform_matrix,
         .bounds         = bounds,
+        .before         = transform_matrix,
     };
 
     instance_keys_[instance_index] = instance;
@@ -427,9 +431,13 @@ auto combined_buffer::write_transform(
     const instance_shading& shading
 ) -> void {
     auto& held                  = allocations_[instance];
-    held.transform              = transform_matrix;
-    held.bounds                 = bounds;
     const uint32 instance_index = held.instance_index;
+    if (motion_.moves(instance)) {
+        held.before = held.transform;
+        write_previous_(instance_index, held.before);
+    }
+    held.transform = transform_matrix;
+    held.bounds    = bounds;
 
     const auto model_staged = staging_->stage_struct(transform_matrix);
     staging_->copy_to(
@@ -449,6 +457,31 @@ auto combined_buffer::write_transform(
     );
 
     write_bounds_(instance_index, transform_matrix, bounds, mesh_allocations_[held.key]);
+}
+
+auto combined_buffer::write_previous_(
+    uint32 instance_index, const mat4f& transform_matrix
+) -> void {
+    const auto previous_staged = staging_->stage_struct(transform_matrix);
+    staging_->copy_to(
+        previous_matrix_buffer_->get_buffer(),
+        instance_index * sizeof(mat4f),
+        previous_staged,
+        sizeof(mat4f)
+    );
+}
+
+auto combined_buffer::settle_motion() -> void {
+    const std::vector<instance_key> resting = motion_.settle();
+    for (std::size_t i = 0; i < resting.size(); ++i) {
+        if (staging_->available() < sizeof(mat4f)) {
+            motion_.keep(std::span{resting}.subspan(i));
+            return;
+        }
+        auto& held  = allocations_[resting[i]];
+        held.before = held.transform;
+        write_previous_(held.instance_index, held.before);
+    }
 }
 
 auto combined_buffer::write_visibility(
@@ -492,6 +525,7 @@ auto combined_buffer::free(
 
         const auto& last_mesh_alloc = mesh_allocations_[last_allocation.key];
         write_draw_command_(allocation.instance_index, last_mesh_alloc);
+        write_previous_(allocation.instance_index, last_allocation.before);
 
         last_allocation.instance_index            = allocation.instance_index;
         instance_keys_[allocation.instance_index] = last;
@@ -499,6 +533,7 @@ auto combined_buffer::free(
         swapped = last;
     }
 
+    motion_.forget(instance);
     allocations_.erase(instance);
     return swapped;
 }
@@ -547,6 +582,8 @@ auto combined_buffer::expand_instance_buffers_() -> void {
         std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
     auto new_normal_matrix_buffer =
         std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
+    auto new_previous_matrix_buffer =
+        std::make_unique<device_storage_buffer>(*context_, instance_capacity_ * sizeof(mat4f));
     auto new_indirect_draw_buffer = std::make_unique<device_storage_buffer>(
         *context_,
         instance_capacity_ * faces_per_mesh * sizeof(draw_command),
@@ -563,6 +600,9 @@ auto combined_buffer::expand_instance_buffers_() -> void {
     );
     staging_->replace_buffer(
         normal_matrix_buffer_->get_buffer(), new_normal_matrix_buffer->get_buffer()
+    );
+    staging_->replace_buffer(
+        previous_matrix_buffer_->get_buffer(), new_previous_matrix_buffer->get_buffer()
     );
     staging_->replace_buffer(
         indirect_draw_buffer_->get_buffer(), new_indirect_draw_buffer->get_buffer()
@@ -583,6 +623,13 @@ auto combined_buffer::expand_instance_buffers_() -> void {
         normal_matrix_buffer_->get_buffer(),
         0,
         new_normal_matrix_buffer->get_buffer(),
+        0,
+        instance_count * sizeof(mat4f)
+    );
+    staging_->copy_buffer(
+        previous_matrix_buffer_->get_buffer(),
+        0,
+        new_previous_matrix_buffer->get_buffer(),
         0,
         instance_count * sizeof(mat4f)
     );
@@ -610,6 +657,9 @@ auto combined_buffer::expand_instance_buffers_() -> void {
 
     deletion_->retire(std::exchange(model_matrix_buffer_, std::move(new_model_matrix_buffer)));
     deletion_->retire(std::exchange(normal_matrix_buffer_, std::move(new_normal_matrix_buffer)));
+    deletion_->retire(
+        std::exchange(previous_matrix_buffer_, std::move(new_previous_matrix_buffer))
+    );
     deletion_->retire(std::exchange(indirect_draw_buffer_, std::move(new_indirect_draw_buffer)));
     deletion_->retire(std::exchange(instance_index_buffer_, std::move(new_instance_index_buffer)));
     deletion_->retire(std::exchange(aabb_buffer_, std::move(new_aabb_buffer)));
@@ -666,6 +716,12 @@ auto combined_buffer::update_descriptor_set_(
         .range  = vk::WholeSize,
     };
 
+    const vk::DescriptorBufferInfo previous_buffer_info{
+        .buffer = previous_matrix_buffer_->get_buffer(),
+        .offset = 0,
+        .range  = vk::WholeSize,
+    };
+
     const std::array descriptor_writes{
         vk::WriteDescriptorSet{
             .dstSet          = descriptor_sets_[frame],
@@ -690,6 +746,14 @@ auto combined_buffer::update_descriptor_set_(
             .descriptorCount = 1,
             .descriptorType  = vk::DescriptorType::eStorageBuffer,
             .pBufferInfo     = &quad_buffer_info,
+        },
+        vk::WriteDescriptorSet{
+            .dstSet          = descriptor_sets_[frame],
+            .dstBinding      = 3,
+            .dstArrayElement = 0,
+            .descriptorCount = 1,
+            .descriptorType  = vk::DescriptorType::eStorageBuffer,
+            .pBufferInfo     = &previous_buffer_info,
         },
     };
 
@@ -836,6 +900,10 @@ auto combined_buffer::get_count_buffer() const -> vk::Buffer {
 
 auto combined_buffer::get_model_matrix_buffer() const -> vk::Buffer {
     return model_matrix_buffer_->get_buffer();
+}
+
+auto combined_buffer::get_previous_matrix_buffer() const -> vk::Buffer {
+    return previous_matrix_buffer_->get_buffer();
 }
 
 auto combined_buffer::get_normal_matrix_buffer() const -> vk::Buffer {

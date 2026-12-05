@@ -9,6 +9,7 @@ export import :resource.palette_buffer;
 export import :resource.light_buffer;
 export import :resource.light_grid;
 export import :resource.combined_buffer;
+export import :resource.motion_ledger;
 export import :resource.combined_buffer_pool;
 export import :resource.image;
 export import :resource.model_occupancy;

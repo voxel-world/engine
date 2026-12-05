@@ -63,6 +63,7 @@ target_sources(vw_gfx
             src/resource/light_buffer.cppm
             src/resource/light_grid.cppm
             src/resource/combined_buffer.cppm
+            src/resource/motion_ledger.cppm
             src/resource/combined_buffer_pool.cppm
             src/resource/image.cppm
             src/resource/occupancy_clipmap.cppm
@@ -71,8 +72,11 @@ target_sources(vw_gfx
             src/render/render.cppm
             src/render/vulkan_context.cppm
             src/render/gpu_timer.cppm
+            src/render/frame_graph.cppm
+            src/render/gbuffer.cppm
+            src/render/lighting_pass.cppm
+            src/render/temporal_aa.cppm
             src/render/frame_probe.cppm
-            src/render/shadow_map.cppm
             src/render/cull_pipeline.cppm
             src/render/occluder_pass.cppm
             src/render/lit_pass.cppm
@@ -128,8 +132,11 @@ target_sources(vw_gfx
         src/resource/light_cache.cpp
         src/render/vulkan_context.cpp
         src/render/gpu_timer.cpp
+        src/render/frame_graph.cpp
+        src/render/gbuffer.cpp
+        src/render/lighting_pass.cpp
+        src/render/temporal_aa.cpp
         src/render/frame_probe.cpp
-        src/render/shadow_map.cpp
         src/render/cull_pipeline.cpp
         src/render/occluder_pass.cpp
         src/render/grass_renderer.cpp

@@ -14,6 +14,7 @@ import :camera;
 import :resource;
 import :render.vulkan_context;
 import :render.lit_pass;
+import :render.frame_graph;
 import :renderer.settings;
 import vulkan;
 
@@ -31,11 +32,13 @@ struct grass_push_constants {
     alignas(16) vec4f wind;
     alignas(16) vec4f eye;
     alignas(16) vec4f shape;
+    alignas(16) vec4f previous_wind;
 };
 
 static_assert(offsetof(grass_push_constants, eye) == 16);
 static_assert(offsetof(grass_push_constants, shape) == 32);
-static_assert(sizeof(grass_push_constants) == 48);
+static_assert(offsetof(grass_push_constants, previous_wind) == 48);
+static_assert(sizeof(grass_push_constants) == 64);
 
 struct grass_stats {
     uint32 instances = 0;
@@ -49,8 +52,7 @@ public:
     grass_renderer(
         vulkan_context& context,
         vk::DescriptorPool descriptor_pool,
-        vk::RenderPass render_pass,
-        vk::SampleCountFlagBits samples,
+        const target_formats& targets,
         const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage,
         model_occupancy_buffer& model_volumes,
@@ -103,8 +105,7 @@ private:
     };
 
     auto create_pipeline_(
-        vk::RenderPass render_pass,
-        vk::SampleCountFlagBits samples,
+        const target_formats& targets,
         const lit_pass_layouts& layouts,
         const vk::PipelineShaderStageCreateInfo& fragment_stage
     ) -> void;
@@ -143,6 +144,7 @@ private:
     std::vector<vk::DrawIndexedIndirectCommand> commands_;
     std::vector<uint32> mesh_counts_;
     grass_push_constants push_{};
+    bool winded_ = false;
 
     grass_stats stats_;
 };

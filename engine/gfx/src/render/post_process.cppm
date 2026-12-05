@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import :resource;
 import :render.vulkan_context;
+import :render.frame_graph;
 import :renderer.settings;
 import vulkan;
 
@@ -25,7 +26,9 @@ public:
     static constexpr vk::Format bloom_format = vk::Format::eB10G11R11UfloatPack32;
 
     post_process(
-        vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::RenderPass composite_pass
+        vulkan_context& context,
+        vk::DescriptorPool descriptor_pool,
+        const target_formats& composite_targets
     );
     ~post_process();
 
@@ -58,7 +61,7 @@ private:
     auto create_sampler_() -> void;
     auto create_layouts_() -> void;
     auto create_bloom_passes_() -> void;
-    auto create_pipelines_(vk::RenderPass composite_pass) -> void;
+    auto create_pipelines_(const target_formats& composite_targets) -> void;
     auto allocate_sets_() -> void;
 
     auto create_level_(bloom_level& level, vk::Extent2D extent) -> void;

@@ -77,7 +77,8 @@ auto single_color_pass(
 }
 
 struct fullscreen_pipeline_request {
-    vk::RenderPass pass;
+    vk::RenderPass pass                              = nullptr;
+    const vk::PipelineRenderingCreateInfo* rendering = nullptr;
     vk::PipelineLayout layout;
     vk::PipelineShaderStageCreateInfo vertex;
     vk::PipelineShaderStageCreateInfo fragment;
@@ -131,6 +132,7 @@ auto fullscreen_pipeline(
     vk::PipelineDepthStencilStateCreateInfo depth_stencil{};
 
     vk::GraphicsPipelineCreateInfo info{};
+    info.pNext               = request.rendering;
     info.stageCount          = static_cast<uint32>(stages.size());
     info.pStages             = stages.data();
     info.pVertexInputState   = &vertex_input;
@@ -166,7 +168,9 @@ auto cover(
 }  // namespace
 
 post_process::post_process(
-    vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::RenderPass composite_pass
+    vulkan_context& context,
+    vk::DescriptorPool descriptor_pool,
+    const target_formats& composite_targets
 )
     : context_{&context}
     , descriptor_pool_{descriptor_pool}
@@ -177,7 +181,7 @@ post_process::post_process(
     create_sampler_();
     create_layouts_();
     create_bloom_passes_();
-    create_pipelines_(composite_pass);
+    create_pipelines_(composite_targets);
     allocate_sets_();
 }
 
@@ -269,7 +273,7 @@ auto post_process::create_bloom_passes_() -> void {
 }
 
 auto post_process::create_pipelines_(
-    vk::RenderPass composite_pass
+    const target_formats& composite_targets
 ) -> void {
     const vk::Device device = context_->get_device();
 
@@ -294,13 +298,14 @@ auto post_process::create_pipelines_(
         }
     );
 
-    composite_pipeline_ = fullscreen_pipeline(
+    const vk::PipelineRenderingCreateInfo composite_rendering = composite_targets.rendering_info();
+    composite_pipeline_                                       = fullscreen_pipeline(
         device,
         {
-            .pass     = composite_pass,
-            .layout   = composite_layout_,
-            .vertex   = fullscreen_vertex_.get_stage_info(),
-            .fragment = composite_fragment_.get_stage_info(),
+                                                  .rendering = &composite_rendering,
+                                                  .layout    = composite_layout_,
+                                                  .vertex    = fullscreen_vertex_.get_stage_info(),
+                                                  .fragment  = composite_fragment_.get_stage_info(),
         }
     );
 }

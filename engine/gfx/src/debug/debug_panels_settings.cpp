@@ -205,6 +205,18 @@ auto debug_window::render_lighting_panel() -> void {
         ImGui::TreePop();
     }
 
+    if (ImGui::TreeNode("Temporal AA")) {
+        auto& taa = renderer.get_taa_settings();
+
+        ImGui::Checkbox("enabled##taa", &taa.enabled);
+        ImGui::SliderFloat("history##taa", &taa.history_weight, 0.0f, 0.98f, "%.2f");
+
+        if (reset_button("reset##taa")) {
+            taa = taa_settings{};
+        }
+        ImGui::TreePop();
+    }
+
     if (ImGui::TreeNode("Bloom")) {
         auto& bloom = renderer.get_bloom_settings();
 
@@ -215,36 +227,6 @@ auto debug_window::render_lighting_panel() -> void {
             bloom = bloom_settings{};
         }
         ImGui::TreePop();
-    }
-
-    ImGui::PopItemWidth();
-}
-
-auto debug_window::render_shadows_panel() -> void {
-    auto& shadows = engine_->get_renderer().get_shadow_settings();
-    ImGui::PushItemWidth(item_width);
-
-    ImGui::Checkbox("enabled", &shadows.enabled);
-
-    ImGui::TextDisabled("twin switch: SHADOW_ENABLED in voxel.frag");
-
-    ImGui::SliderFloat("first split", &shadows.first_split, 4.0f, 256.0f, "%.0f");
-    ImGui::SliderFloat("distance", &shadows.distance, 100.0f, 4000.0f, "%.0f");
-    ImGui::SliderFloat("turn texels", &shadows.turn_texels, 0.0f, 2.0f, "%.3f");
-    drag_uint("updates/frame", shadows.updates_per_frame, 0, shadow_map::cascade_count);
-    ImGui::SliderFloat("filter texels", &shadows.filter_texels, 0.0f, 4.0f, "%.2f");
-    ImGui::SliderFloat("normal bias", &shadows.normal_bias, 0.0f, 4.0f, "%.2f");
-    ImGui::SliderFloat("slope bias", &shadows.slope_bias, 0.0f, 4.0f, "%.2f");
-
-    ImGui::SeparatorText("cascades");
-    const auto& splits = engine_->get_renderer().get_cascade_splits();
-    const auto& texels = engine_->get_renderer().get_cascade_texel_sizes();
-    for (uint32 i = 0; i < shadow_map::cascade_count; ++i) {
-        ImGui::Text("%u: to %8.1f, texel %6.3f", i, splits[i], texels[i]);
-    }
-
-    if (reset_button("reset##shadows")) {
-        shadows = shadow_settings{};
     }
 
     ImGui::PopItemWidth();

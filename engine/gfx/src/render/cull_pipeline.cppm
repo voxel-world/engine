@@ -12,7 +12,6 @@ import vw.world;
 import :camera;
 import :resource;
 import :render.vulkan_context;
-import :render.shadow_map;
 import :renderer.settings;
 import :render.occluder_pass;
 import vulkan;
@@ -25,14 +24,13 @@ export namespace vw::gfx {
 
 class vulkan_context;
 
-inline constexpr uint32 cull_plane_count = (shadow_map::cascade_count + 1) * 6;
+inline constexpr uint32 cull_plane_count = 6;
 
 struct cull_frustum_ubo {
     alignas(16) vec4f planes[cull_plane_count];
 
     alignas(16) vec4f eye;
 
-    alignas(4) uint32 pass_count;
     alignas(4) uint32 ring_count;
     alignas(4) float32 rings_per_doubling;
     alignas(4) uint32 hidden_region;
@@ -50,20 +48,19 @@ struct cull_frustum_ubo {
 };
 
 static_assert(offsetof(cull_frustum_ubo, planes) == 0);
-static_assert(offsetof(cull_frustum_ubo, eye) == 576);
-static_assert(offsetof(cull_frustum_ubo, pass_count) == 592);
-static_assert(offsetof(cull_frustum_ubo, ring_count) == 596);
-static_assert(offsetof(cull_frustum_ubo, rings_per_doubling) == 600);
-static_assert(offsetof(cull_frustum_ubo, hidden_region) == 604);
-static_assert(offsetof(cull_frustum_ubo, rings) == 608);
-static_assert(offsetof(cull_frustum_ubo, view_eye) == 624);
-static_assert(offsetof(cull_frustum_ubo, view_forward) == 640);
-static_assert(offsetof(cull_frustum_ubo, view_right) == 656);
-static_assert(offsetof(cull_frustum_ubo, view_up) == 672);
-static_assert(offsetof(cull_frustum_ubo, occluder_levels) == 688);
-static_assert(offsetof(cull_frustum_ubo, occluder_level_count) == 880);
-static_assert(offsetof(cull_frustum_ubo, drawn_rings) == 884);
-static_assert(sizeof(cull_frustum_ubo) == 896);
+static_assert(offsetof(cull_frustum_ubo, eye) == 96);
+static_assert(offsetof(cull_frustum_ubo, ring_count) == 112);
+static_assert(offsetof(cull_frustum_ubo, rings_per_doubling) == 116);
+static_assert(offsetof(cull_frustum_ubo, hidden_region) == 120);
+static_assert(offsetof(cull_frustum_ubo, rings) == 128);
+static_assert(offsetof(cull_frustum_ubo, view_eye) == 144);
+static_assert(offsetof(cull_frustum_ubo, view_forward) == 160);
+static_assert(offsetof(cull_frustum_ubo, view_right) == 176);
+static_assert(offsetof(cull_frustum_ubo, view_up) == 192);
+static_assert(offsetof(cull_frustum_ubo, occluder_levels) == 208);
+static_assert(offsetof(cull_frustum_ubo, occluder_level_count) == 400);
+static_assert(offsetof(cull_frustum_ubo, drawn_rings) == 404);
+static_assert(sizeof(cull_frustum_ubo) == 416);
 
 struct cull_rings {
     vec3f origin{0.0F, 0.0F, 0.0F};
@@ -102,7 +99,6 @@ public:
     auto update_frustums(
         uint32 frame_index,
         const vw::spatial::frustum& view_frustum,
-        std::span<const vw::spatial::frustum> shadow_frustums,
         const vec4f& eye,
         const cull_rings& rings,
         const cull_occlusion& occlusion

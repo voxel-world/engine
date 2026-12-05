@@ -121,10 +121,6 @@ public:
         return chunk_cull_enabled_;
     }
 
-    [[nodiscard]] auto get_touched_bounds() const -> std::span<const vw::spatial::aabb> {
-        return touched_bounds_;
-    }
-
     [[nodiscard]] auto mesh_write_budget() const -> uint32;
 
 private:
@@ -177,7 +173,6 @@ private:
     std::vector<entity> mesh_pending_entities_;
     std::vector<entity> transform_pending_entities_;
     std::vector<entity> merge_buffer_;
-    std::vector<vw::spatial::aabb> touched_bounds_;
     std::vector<write_candidate> sort_keys_;
     std::vector<entity> settled_entities_;
 

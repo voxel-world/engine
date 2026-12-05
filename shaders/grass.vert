@@ -1,9 +1,6 @@
 #version 460 core
 
-layout(set = 0, binding = 0) uniform UniformBufferObject {
-    mat4 view;
-    mat4 proj;
-} ubo;
+#include "frame_uniform.glsl"
 
 struct GrassInstance {
     vec4 place;
@@ -43,13 +40,14 @@ layout(push_constant) uniform GrassPush {
     vec4 wind;
     vec4 eye;
     vec4 shape;
+    vec4 previous_wind;
 } grass;
 
-layout(location = 0) out vec3 fragPos;
 layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec3 fragColor;
 layout(location = 2, component = 3) out float fragGlow;
-layout(location = 3) out float viewDepth;
+layout(location = 4) out vec4 fragClipNow;
+layout(location = 5) out vec4 fragClipBefore;
 layout(location = 7) flat out uint fragConvexMask;
 layout(location = 8) flat out vec4 fragInstanceLight;
 layout(location = 9) centroid out vec3 fragGridPos;
@@ -77,6 +75,13 @@ const uvec3 FACE_VERTS[6][4] = uvec3[6][4](
     uvec3[4](uvec3(0, 0, 1), uvec3(0, 1, 1), uvec3(1, 1, 1), uvec3(1, 0, 1)),
     uvec3[4](uvec3(1, 0, 0), uvec3(1, 1, 0), uvec3(0, 1, 0), uvec3(0, 0, 0))
 );
+
+vec2 bendOf(vec4 wind, float phase, float reach) {
+    float t    = wind.w * grass.shape.w;
+    float gust = 0.6 * sin(t + phase) + 0.4 * sin((t * 2.3) + (phase * 1.7));
+    float bend = reach * wind.z * (0.55 + 0.45 * gust);
+    return wind.xy * bend;
+}
 
 void main() {
     Quad q = quads[uint(gl_VertexIndex) / 4u];
@@ -108,13 +113,11 @@ void main() {
 
     vec2 stalk  = base.xz + turned.xz;
     float phase = (0.35 * inst.light.z) + dot(stalk, vec2(0.031, 0.023));
-    float t     = grass.wind.w * grass.shape.w;
-    float gust  = 0.6 * sin(t + phase) + 0.4 * sin((t * 2.3) + (phase * 1.7));
-    float bend  = rise * rise * grass.wind.z * fade * (0.55 + 0.45 * gust);
-    turned.xz += grass.wind.xy * bend;
+    vec2 bentNow    = bendOf(grass.wind, phase, rise * rise * fade);
+    vec2 bentBefore = bendOf(grass.previous_wind, phase, rise * rise * fade);
 
-    vec4 worldPos = vec4(base + turned, 1.0);
-    fragPos = worldPos.xyz;
+    vec4 worldPos    = vec4(base + turned + vec3(bentNow.x, 0.0, bentNow.y), 1.0);
+    vec4 worldBefore = vec4(base + turned + vec3(bentBefore.x, 0.0, bentBefore.y), 1.0);
 
     vec3 n = NORMALS[normal_id];
     fragNormal = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
@@ -126,6 +129,8 @@ void main() {
 
     fragConvexMask = (normal_id << FACE_SHIFT) | ((q.data0 >> 24) << MATERIAL_SHIFT);
 
-    viewDepth = -(ubo.view * worldPos).z;
-    gl_Position = ubo.proj * ubo.view * worldPos;
+    fragClipNow    = ubo.proj * ubo.view * worldPos;
+    fragClipBefore = ubo.previous_view_projection * worldBefore;
+    gl_Position    = fragClipNow;
+    gl_Position.xy += ubo.jitter.xy * gl_Position.w;
 }
