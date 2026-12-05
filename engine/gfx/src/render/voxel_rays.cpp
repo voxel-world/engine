@@ -26,8 +26,13 @@ auto voxel_rays_flags(
     const ray_settings& settings, const ray_frame& frame
 ) -> uint32 {
     uint32 flags = 0;
-    if (settings.sun_shadows && frame.key_light_lit) {
+    if (settings.sun_shadows) {
         flags |= ray_flags::sun;
+        if (!frame.key_light_lit) {
+            flags |= ray_flags::sun_idle;
+        } else if (frame.sun_turned) {
+            flags |= ray_flags::sun_fresh;
+        }
     }
     if (settings.ambient_rays) {
         flags |= ray_flags::ambient;
@@ -39,6 +44,12 @@ auto voxel_rays_flags(
         flags |= ray_flags::fresh;
     }
     return flags;
+}
+
+auto key_light_jumped(
+    const std::optional<vec3f>& traced, vec3f toward
+) -> bool {
+    return !traced || (math::dot(*traced, toward) < key_light_jump_cos);
 }
 
 auto penumbra_spread(

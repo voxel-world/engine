@@ -32,10 +32,13 @@ inline constexpr uint32 ambient = 1U << 1U;
 inline constexpr uint32 raw     = 1U << 2U;
 inline constexpr uint32 fresh   = 1U << 3U;
 inline constexpr uint32 spatial = 1U << 4U;
+inline constexpr uint32 sun_idle  = 1U << 5U;
+inline constexpr uint32 sun_fresh = 1U << 6U;
 
 }  // namespace ray_flags
 
 inline constexpr float32 key_light_dark     = 1.0e-4F;
+inline constexpr float32 key_light_jump_cos = 0.995F;
 inline constexpr uint32 most_history_frames = 255;
 
 struct voxel_rays_push {
@@ -52,8 +55,11 @@ struct ray_frame {
     vec3f toward_light;
     bool key_light_lit = true;
     bool fresh         = false;
+    bool sun_turned    = false;
     uint32 frame       = 0;
 };
+
+[[nodiscard]] auto key_light_jumped(const std::optional<vec3f>& traced, vec3f toward) -> bool;
 
 [[nodiscard]] auto voxel_rays_flags(const ray_settings& settings, const ray_frame& frame) -> uint32;
 [[nodiscard]] auto voxel_rays_push_of(

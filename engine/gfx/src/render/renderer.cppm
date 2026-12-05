@@ -481,6 +481,7 @@ private:
     ray_settings ray_settings_;
     uint32 ray_frame_ = 0;
     bool rays_fresh_  = true;
+    std::optional<vec3f> sun_traced_toward_;
     std::unique_ptr<light_cache> light_cache_;
     light_cache_settings light_cache_settings_;
 

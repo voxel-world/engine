@@ -2171,11 +2171,14 @@ auto renderer::trace_rays_() -> uint32 {
     const vec3f radiance = directional_radiance(directional_light_settings_);
     const vec3f toward   = -directional_light_settings_.direction;
 
+    const vec3f toward_light =
+        math::length(toward) > 0.0F ? math::normalize(toward) : vec3f{0.0F, 1.0F, 0.0F};
+
     const ray_frame frame{
-        .toward_light =
-            math::length(toward) > 0.0F ? math::normalize(toward) : vec3f{0.0F, 1.0F, 0.0F},
+        .toward_light  = toward_light,
         .key_light_lit = std::max({radiance.x, radiance.y, radiance.z}) > key_light_dark,
         .fresh         = rays_fresh_,
+        .sun_turned    = key_light_jumped(sun_traced_toward_, toward_light),
         .frame         = ray_frame_,
     };
     const voxel_rays_push push =
@@ -2183,7 +2186,13 @@ auto renderer::trace_rays_() -> uint32 {
 
     const uint32 flags = push.extent.w;
     const bool sun     = (flags & ray_flags::sun) != 0;
+    const bool lit     = sun && (flags & ray_flags::sun_idle) == 0;
     const bool ambient = (flags & ray_flags::ambient) != 0;
+    if (!sun) {
+        sun_traced_toward_.reset();
+    } else if (lit) {
+        sun_traced_toward_ = toward_light;
+    }
     if (!sun && !ambient) {
         rays_fresh_ = true;
         return 0;
@@ -2208,7 +2217,7 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = traced_ambient_target_, .how = accesses::compute_storage_write},
     };
     graph_.run(cmd, frame_pass{.name = "trace_rays", .images = traced}, [&] {
-        if (sun) {
+        if (lit) {
             gpu_timer_->begin(cmd, gpu_stage::sun_rays);
             rays_->trace_sun(cmd, sets, push);
             gpu_timer_->end(cmd, gpu_stage::sun_rays);

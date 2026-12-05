@@ -287,6 +287,42 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a dark key light idles the sun and a turned one restarts its history", "[rays]"
+) {
+    gfx::ray_settings settings;
+
+    const gfx::ray_frame steady{.key_light_lit = true};
+    CHECK((gfx::voxel_rays_flags(settings, steady) & gfx::ray_flags::sun) != 0);
+    CHECK((gfx::voxel_rays_flags(settings, steady) & gfx::ray_flags::sun_idle) == 0);
+    CHECK((gfx::voxel_rays_flags(settings, steady) & gfx::ray_flags::sun_fresh) == 0);
+
+    const gfx::ray_frame dark{.key_light_lit = false, .sun_turned = true};
+    CHECK((gfx::voxel_rays_flags(settings, dark) & gfx::ray_flags::sun_idle) != 0);
+    CHECK((gfx::voxel_rays_flags(settings, dark) & gfx::ray_flags::sun_fresh) == 0);
+
+    const gfx::ray_frame turned{.key_light_lit = true, .sun_turned = true};
+    CHECK((gfx::voxel_rays_flags(settings, turned) & gfx::ray_flags::sun_fresh) != 0);
+
+    settings.sun_shadows = false;
+    CHECK((gfx::voxel_rays_flags(settings, turned) &
+           (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::sun_fresh)) == 0);
+}
+
+TEST_CASE(
+    "the key light counts as jumped when it was never traced or turned past the limit", "[rays]"
+) {
+    const vec3f east = math::normalize(vec3f{1.0F, 0.0F, 0.1F});
+    const vec3f west = math::normalize(vec3f{-1.0F, 0.0F, 0.1F});
+    const vec3f risen =
+        math::normalize(vec3f{std::cos(0.002F), std::sin(0.002F), 0.1F});
+
+    CHECK(gfx::key_light_jumped(std::nullopt, east));
+    CHECK_FALSE(gfx::key_light_jumped(east, east));
+    CHECK_FALSE(gfx::key_light_jumped(east, risen));
+    CHECK(gfx::key_light_jumped(west, east));
+}
+
+TEST_CASE(
     "the ray push carries the frame, flags, light and reaches", "[rays]"
 ) {
     gfx::ray_settings settings;
@@ -301,7 +337,11 @@ TEST_CASE(
     CHECK(push.extent.x == 640);
     CHECK(push.extent.y == 360);
     CHECK(push.extent.z == 9);
-    CHECK(push.extent.w == (gfx::ray_flags::ambient | gfx::ray_flags::fresh));
+    CHECK(
+        push.extent.w ==
+        (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::ambient |
+         gfx::ray_flags::fresh)
+    );
     CHECK(push.light.w == Approx(std::cos(settings.sun_disc_radius)));
     CHECK(push.reach.x == Approx(settings.sun_reach));
     CHECK(push.reach.y == Approx(settings.ao_reach));

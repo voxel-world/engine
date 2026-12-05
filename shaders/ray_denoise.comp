@@ -120,7 +120,11 @@ void accumulate(ivec2 pixel) {
         return;
     }
 
-    vec2 sunNow = flagged(RAYS_SUN) ? texelFetch(sunTraced, pixel, 0).rg : vec2(1.0, 0.0);
+    bool sunIdle  = flagged(RAYS_SUN_IDLE);
+    bool sunFresh = flagged(RAYS_SUN_FRESH);
+    vec2 sunNow   = !flagged(RAYS_SUN) ? vec2(1.0, 0.0)
+                  : sunIdle            ? vec2(1.0, RAY_SUN_KEPT)
+                                       : texelFetch(sunTraced, pixel, 0).rg;
     vec2 aoNow  = flagged(RAYS_AO) ? traceAmbient(pixel, planeOf(pixel, markedDepth(centre), centre.normal))
                                    : vec2(1.0, 1.0);
     bool aoSeen = aoNow.y > HISTORY_SEEN;
@@ -130,16 +134,17 @@ void accumulate(ivec2 pixel) {
                                                             : reprojected(pixel, centre, seen);
 
     bool sunKept   = sunNow.y < 0.0;
-    bool sunTurned = seen && !sunKept && abs(sunNow.x - history.r) > SUN_TURNED;
+    bool sunTurned = seen && !sunKept && (sunFresh || abs(sunNow.x - history.r) > SUN_TURNED);
 
     float frames = seen ? min(history.a + 1.0, push.reach.z) : 1.0;
     frames       = sunTurned ? min(frames, SUN_TURNED_FRAMES) : frames;
     float share  = 1.0 / frames;
 
-    float sun    = seen ? (sunKept ? history.r : mix(history.r, sunNow.x, share)) : sunNow.x;
+    float sunShare = sunFresh ? 1.0 : share;
+    float sun      = seen ? (sunKept ? history.r : mix(history.r, sunNow.x, sunShare)) : sunNow.x;
     float ao  = seen ? (aoSeen ? mix(history.g, aoNow.x, share) : history.g) : aoNow.x;
 
-    float blocker = seen ? history.b : 0.0;
+    float blocker = seen && !sunFresh ? history.b : 0.0;
     if (sunNow.y > 0.0) {
         blocker = blocker > 0.0 ? mix(blocker, sunNow.y, max(share, BLOCKER_FOLLOW)) : sunNow.y;
     }

@@ -24,6 +24,8 @@ const uint RAYS_AO      = 1u << 1u;
 const uint RAYS_RAW     = 1u << 2u;
 const uint RAYS_FRESH   = 1u << 3u;
 const uint RAYS_SPATIAL = 1u << 4u;
+const uint RAYS_SUN_IDLE  = 1u << 5u;
+const uint RAYS_SUN_FRESH = 1u << 6u;
 
 const float RAY_SKY_DISTANCE = 65504.0;
 const float RAY_SUN_KEPT      = -1.0;
