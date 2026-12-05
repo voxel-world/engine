@@ -13,6 +13,7 @@
 | Физика | physics-pile:parked | systems.physics, frame; things/tossed/walkers/zones/standing, frozen=0 |
 | Анимация/ECS | animated-crowd:parked | systems.animation/transform/physics, frame; bodies, bones, entities, grounded, drift |
 | Отсев и свет в подземелье | corridors:parked, corridors:spin | gpu_frame, gpu_world_geometry, gpu_compute_cull; `-WorkloadPaths corridors.voxels_written,corridors.lamps`, `corridors.built=true` |
+| Тень на поворачивающейся модели | turning-model | раскадровка `--shot-frame` в видах `sun shadow` и `off`; `--time`, `--swing`, `--swing-frames`, `--swing-offset`, `--swing-distance`, `--still-camera` |
 | Точечная интеграция | model-dormancy | отдельные фазы resident/parked/resumed и идентичность ресурсов; не подменяет общую сцену |
 
 Нужные счётчики ищи в JSON текущей сцены, не выводи их из CLI. Подробности
@@ -32,6 +33,15 @@ frozen должно быть 0, иначе ускорение может озн�
 четвёртой — огонь. Камера стоит в первой комнате четвёртого ряда и смотрит вдоль
 цепочки проёмов; `spin` вращает её на месте. Сцена готова, когда подземелье
 построено и его меши собраны; `built=false` в отчёте означает, что рельеф не загрузился.
+
+`turning-model` ставит у начала координат столб из вокселей модели (32×40×32, с полкой и
+выступом для самотени) передней гранью ровно поперёк солнца и после готовности сцены
+плавно покачивает его вокруг вертикали: `--swing` градусов в обе стороны (3) за период
+`--swing-frames` кадров (600), `--swing-offset` сдвигает середину от границы света. Грань
+выходит из тени около кадров 600, 1200…, уходит в тень около 300, 900…. Камера
+повёрнута вместе с моделью и смотрит на грань с `--swing-distance` вокселей модели (96);
+`--still-camera` оставляет её на месте. Кадр N детерминирован. Сцена — для раскадровки
+медленного входа грани в собственную тень и выхода из неё, не для замера стоимости.
 
 Радиус источника в standing-lights — `14 × round_reach`. В clustered-lights
 источники удерживаются в своих хуторах, поэтому кластеризация по глубине имеет

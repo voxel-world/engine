@@ -397,6 +397,7 @@ if(VW_BUILD_GFX)
         gfx/gbuffer.test.cpp
         gfx/motion_ledger.test.cpp
         gfx/temporal_aa.test.cpp
+        gfx/voxel_rays.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

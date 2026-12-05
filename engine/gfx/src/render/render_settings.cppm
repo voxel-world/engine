@@ -75,13 +75,45 @@ inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_p
     return std::nullopt;
 }
 
+enum class key_light : uint8 { sun, moon };
+
 struct directional_light_settings {
     vec3f direction{0.0f, -1.0f, 0.0f};
     vec3f color{1.f, 1.f, 1.f};
     float32 intensity{1.0f};
 
     float32 wrap{0.5f};
+
+    key_light source = key_light::sun;
 };
+
+[[nodiscard]] constexpr auto smooth_ramp(
+    float32 low, float32 high, float32 value
+) -> float32 {
+    const float32 t = std::clamp((value - low) / (high - low), 0.0f, 1.0f);
+    return t * t * (3.0f - (2.0f * t));
+}
+
+[[nodiscard]] constexpr auto directional_radiance(
+    const directional_light_settings& light
+) -> vec3f {
+    const float32 elevation = -light.direction.y;
+
+    if (light.source == key_light::moon) {
+        const float32 rise = light.intensity * smooth_ramp(0.0f, 0.2f, elevation);
+        return {light.color.x * rise, light.color.y * rise, light.color.z * rise};
+    }
+
+    const float32 day      = smooth_ramp(0.2f, 0.4f, elevation);
+    const float32 twilight = smooth_ramp(0.0f, 0.2f, elevation) * (1.0f - day);
+    const float32 lit      = light.intensity * day;
+    const float32 glow     = light.intensity * 0.3f * twilight;
+    return {
+        (light.color.x * lit) + glow,
+        (light.color.y * lit) + (0.5f * glow),
+        (light.color.z * lit) + (0.2f * glow),
+    };
+}
 
 struct ambient_settings {
     vec3f sky{0.34f, 0.42f, 0.52f};
@@ -153,25 +185,19 @@ enum class debug_view : uint32 {
     convexity,
     block_light,
     blob_shadow,
-
     light_complexity,
-
     blob_complexity,
-
     occupancy,
-
     sun_light,
-
     state,
-
     material_id,
-
     overdraw,
-
     motion,
+    sun_shadow,
+    ray_occlusion,
 };
 
-inline constexpr std::array<std::string_view, 15> debug_view_names{
+inline constexpr std::array<std::string_view, 17> debug_view_names{
     "off",
     "ambient occlusion",
     "normals",
@@ -187,9 +213,11 @@ inline constexpr std::array<std::string_view, 15> debug_view_names{
     "material",
     "overdraw",
     "motion",
+    "sun shadow",
+    "ray occlusion",
 };
 
-static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::motion) + 1);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::ray_occlusion) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 

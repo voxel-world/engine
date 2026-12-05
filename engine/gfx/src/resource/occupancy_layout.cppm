@@ -242,4 +242,120 @@ template <typename BrickAt>
     return std::nullopt;
 }
 
+namespace voxel_ray_surface {
+
+inline constexpr uint32 sways    = 1U << 0U;
+inline constexpr uint32 off_grid = 1U << 1U;
+
+}  // namespace voxel_ray_surface
+
+inline constexpr float32 voxel_ray_lift        = 0.02F;
+inline constexpr float32 voxel_ray_lift_growth = 2.0e-4F;
+inline constexpr float32 voxel_ray_snap        = 0.04F;
+inline constexpr float32 voxel_ray_axial       = 0.999F;
+inline constexpr float32 voxel_ray_sway_skip   = 1.5F;
+inline constexpr vec3f voxel_ray_reach{416.0F, 224.0F, 416.0F};
+inline constexpr vec3f voxel_ray_fade{32.0F, 16.0F, 32.0F};
+
+struct voxel_ray {
+    vec3f origin;
+    float32 skip = 0.0F;
+};
+
+[[nodiscard]] inline auto voxel_ray_from(
+    const vec3f& voxels, const vec3f& normal, float32 eye_distance, uint32 surface
+) -> voxel_ray {
+    const vec3f along{std::abs(normal.x), std::abs(normal.y), std::abs(normal.z)};
+    const std::size_t axis =
+        along.x > along.y ? (along.x > along.z ? 0 : 2) : (along.y > along.z ? 1 : 2);
+
+    vec3f at = voxels;
+    if ((surface & voxel_ray_surface::off_grid) == 0 && along[axis] > voxel_ray_axial) {
+        const float32 plane = std::round(at[axis]);
+        if (std::abs(at[axis] - plane) < voxel_ray_snap) {
+            at[axis] = plane;
+        }
+    }
+
+    const float32 lift = voxel_ray_lift + (eye_distance * voxel_ray_lift_growth);
+    return voxel_ray{
+        .origin =
+            vec3f{at.x + (normal.x * lift), at.y + (normal.y * lift), at.z + (normal.z * lift)},
+        .skip = (surface & voxel_ray_surface::sways) != 0 ? voxel_ray_sway_skip : 0.0F,
+    };
+}
+
+[[nodiscard]] inline auto voxel_ray_zone(
+    const vec3f& voxels, const vec3f& eye
+) -> float32 {
+    float32 zone = 1.0F;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        const float32 apart = std::abs(voxels[axis] - eye[axis]);
+        zone *= std::clamp((voxel_ray_reach[axis] - apart) / voxel_ray_fade[axis], 0.0F, 1.0F);
+    }
+    return zone;
+}
+
+[[nodiscard]] inline auto voxel_ray_turned(
+    const vec3f& axis, const vec3f& local
+) -> vec3f {
+    const vec3f helper =
+        std::abs(axis.y) < 0.99F ? vec3f{0.0F, 1.0F, 0.0F} : vec3f{1.0F, 0.0F, 0.0F};
+    const vec3f across = math::normalize(math::cross(helper, axis));
+    const vec3f upward = math::cross(axis, across);
+    return vec3f{
+        (across.x * local.x) + (upward.x * local.y) + (axis.x * local.z),
+        (across.y * local.x) + (upward.y * local.y) + (axis.y * local.z),
+        (across.z * local.x) + (upward.z * local.y) + (axis.z * local.z),
+    };
+}
+
+inline constexpr float32 voxel_ray_tau = 6.28318530718F;
+
+[[nodiscard]] inline auto disc_direction(
+    const vec3f& axis, float32 cos_radius, vec2f xi
+) -> vec3f {
+    const float32 cos_theta = 1.0F - (xi.x * (1.0F - cos_radius));
+    const float32 sin_theta = std::sqrt(std::max(1.0F - (cos_theta * cos_theta), 0.0F));
+    const float32 phi       = voxel_ray_tau * xi.y;
+    return voxel_ray_turned(
+        axis, vec3f{std::cos(phi) * sin_theta, std::sin(phi) * sin_theta, cos_theta}
+    );
+}
+
+[[nodiscard]] inline auto cosine_direction(
+    const vec3f& normal, vec2f xi
+) -> vec3f {
+    const float32 radius = std::sqrt(xi.x);
+    const float32 phi    = voxel_ray_tau * xi.y;
+    const float32 up     = std::sqrt(std::max(1.0F - xi.x, 0.0F));
+    return voxel_ray_turned(normal, vec3f{std::cos(phi) * radius, std::sin(phi) * radius, up});
+}
+
+template <typename BrickAt>
+[[nodiscard]] auto trace_voxel_ray(
+    vec3i base_chunk,
+    const voxel_ray& ray,
+    const vec3f& direction,
+    float32 reach,
+    BrickAt&& brick_at
+) -> std::optional<float32> {
+    if (reach <= ray.skip) {
+        return std::nullopt;
+    }
+
+    const vec3f start{
+        ray.origin.x + (direction.x * ray.skip),
+        ray.origin.y + (direction.y * ray.skip),
+        ray.origin.z + (direction.z * ray.skip),
+    };
+    const std::optional<occupancy_hit> hit = march_occupancy(
+        base_chunk, start, direction, reach - ray.skip, 0, std::forward<BrickAt>(brick_at)
+    );
+    if (!hit.has_value()) {
+        return std::nullopt;
+    }
+    return hit->distance + ray.skip;
+}
+
 }  // namespace vw::gfx

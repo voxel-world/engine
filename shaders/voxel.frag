@@ -128,6 +128,8 @@ void main() {
     surface.flash     = fract(fragInstanceLight.x) * (256.0 / 255.0);
     surface.normal    = normal;
     surface.state     = (fragConvexMask >> STATE_SHIFT) & 63u;
+    surface.rayFlags  = ((fragConvexMask & FLAT_ONLY) != 0u ? RAY_SWAYS : 0u) |
+                       (abs(fragInstanceLight.z) > 0.5 ? RAY_OFF_GRID : 0u);
     surface.occlusion = pow(corners.x * corners.z, ubo.corner_shading.ao_curve);
     surface.exposure  = pow(corners.y * corners.z, ubo.corner_shading.convex_curve);
     surface.glow      = fragGlow;

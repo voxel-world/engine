@@ -76,6 +76,7 @@ target_sources(vw_gfx
             src/render/gbuffer.cppm
             src/render/lighting_pass.cppm
             src/render/temporal_aa.cppm
+            src/render/voxel_rays.cppm
             src/render/frame_probe.cppm
             src/render/cull_pipeline.cppm
             src/render/occluder_pass.cppm
@@ -136,6 +137,7 @@ target_sources(vw_gfx
         src/render/gbuffer.cpp
         src/render/lighting_pass.cpp
         src/render/temporal_aa.cpp
+        src/render/voxel_rays.cpp
         src/render/frame_probe.cpp
         src/render/cull_pipeline.cpp
         src/render/occluder_pass.cpp

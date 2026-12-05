@@ -112,20 +112,12 @@ layout(set = 3, binding = 5, std430) readonly buffer BlobIndices {
 } blobIndices;
 
 vec3 calculateDirectionalLight(vec3 normal) {
-    float sunElevation = -ubo.directional_light.direction.y;
-
-    float dayFactor = smoothstep(0.2, 0.4, sunElevation);
-    float twilightFactor = smoothstep(0.0, 0.2, sunElevation) * (1.0 - dayFactor);
-
     vec3 lightDir = normalize(-ubo.directional_light.direction);
 
     float wrap = ubo.directional_light.wrap;
     float diff = max((dot(lightDir, normal) + wrap) / (1.0 + wrap), 0.0);
 
-    vec3 sunColor = ubo.directional_light.color * ubo.directional_light.intensity;
-    vec3 twilightColor = vec3(1.0, 0.5, 0.2) * ubo.directional_light.intensity * 0.3;
-
-    return diff * (sunColor * dayFactor + twilightColor * twilightFactor);
+    return diff * ubo.directional_light.color * ubo.directional_light.intensity;
 }
 
 uint clusterOf(vec2 pixel, float depth) {
