@@ -121,6 +121,17 @@ testbed_app::testbed_app(
         renderer.get_taa_settings().enabled = *taa == "on";
     }
 
+    if (const auto rays = args.text("--rays")) {
+        if (*rays != "on" && *rays != "off" && *rays != "sun" && *rays != "ao") {
+            throw std::runtime_error(
+                std::format("--rays takes on, off, sun or ao, not '{}'", *rays)
+            );
+        }
+        auto& traced        = renderer.get_ray_settings();
+        traced.sun_shadows  = *rays == "on" || *rays == "sun";
+        traced.ambient_rays = *rays == "on" || *rays == "ao";
+    }
+
     if (const auto wanted = args.text("--debug-view")) {
         const auto found = std::ranges::find(gfx::debug_view_names, *wanted);
         if (found == gfx::debug_view_names.end()) {

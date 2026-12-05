@@ -164,17 +164,24 @@ OccupancyHit marchOccupancy(
     float travelled = 0.0;
     int entryAxis   = -1;
 
+    ivec3 knownChunk = ivec3(-2147483647);
+    bvec3 known      = bvec3(false);
+    int finest       = -1;
+
     for (int taken = 0; taken < OCCUPANCY_STEP_LIMIT; ++taken) {
         vec3 at     = origin + (direction * travelled);
         ivec3 voxel = baseVoxel + ivec3(floor(at));
 
         ivec3 chunk = voxel >> OCCUPANCY_CHUNK_SHIFT;
 
-        bvec3 known = bvec3(
-            finestLevel <= 0 && occupancyKnows(chunk, 0),
-            finestLevel <= 1 && occupancyKnows(chunk, 1), occupancyKnows(chunk, 2)
-        );
-        int finest = known.x ? 0 : (known.y ? 1 : (known.z ? 2 : -1));
+        if (chunk != knownChunk) {
+            known = bvec3(
+                finestLevel <= 0 && occupancyKnows(chunk, 0),
+                finestLevel <= 1 && occupancyKnows(chunk, 1), occupancyKnows(chunk, 2)
+            );
+            finest     = known.x ? 0 : (known.y ? 1 : (known.z ? 2 : -1));
+            knownChunk = chunk;
+        }
 
         float box = OCCUPANCY_CHUNK;
         if (finest >= 0) {

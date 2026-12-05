@@ -153,6 +153,41 @@
   либо чанки пропадают целиком (слово известности).
 
 
+## Лучи по занятости
+
+- **C++ (эталон):** `voxel_ray_surface`, `voxel_ray_from`, `voxel_ray_zone`,
+  `disc_direction`, `cosine_direction`, `trace_voxel_ray` и константы `voxel_ray_*`
+  в `engine/gfx/src/resource/occupancy_layout.cppm`; обход внутри — тот же
+  `march_occupancy`.
+- **GLSL:** `shaders/include/voxel_rays.glsl` (`VoxelRay`, `VoxelHit`,
+  `voxelRayFrom`, `traceVoxelRay`, `discDirection`, `cosineDirection`, `rayNoise`) и
+  `shaders/include/voxel_ray_zone.glsl` (`voxelsFromWorld`, `voxelRayZone`,
+  `VOXEL_RAY_REACH`, `VOXEL_RAY_FADE`). Включающий `voxel_rays.glsl` до него включает
+  `frame_uniform.glsl`, `gbuffer.glsl` и `occupancy.glsl`; `voxel_ray_zone.glsl` нужен
+  только uniform. Их включают `sun_rays.comp`, `ao_rays.comp`, `ray_denoise.comp`, а
+  зону — ещё `lighting.comp`.
+- **Менять вместе:**
+  - старт луча: подъём `0,02 + 2·10⁻⁴ · расстояние до глаза` вокселя вдоль нормали;
+    у поверхности на сетке (`RAY_OFF_GRID` не стоит) и почти осевой нормали
+    (`> 0,999`) координата по оси нормали прижимается к ближайшей плоскости
+    сетки, если она ближе `0,04`; качающаяся поверхность (`RAY_SWAYS`) пропускает
+    первые `1,5` вокселя пути — без этого лист затеняет сам себя;
+  - зона лучей `(416, 224, 416)` с краем `(32, 16, 32)` вокселей от глаза — та же
+    граница, что `CORNER_REACH`: дальше начинается LOD, грань которого не лежит на
+    тонкой занятости. Вне зоны тень берётся из кеша (`sunReach`), AO — 1;
+  - луч начинает обход с уровня 0, за окном уровня 0 продолжает по грубым уровням;
+    неизвестный чанк пуст (правило обхода), за последним уровнем — свет;
+  - выборки: диск — равномерно по сферической шапке с косинусом радиуса
+    `push.light.w`; AO — по косинусу полусферы; базис `voxelRayBasis` ↔
+    `voxel_ray_turned`.
+- **Сторож:** тесты `[rays]` (`tests/gfx/voxel_rays.test.cpp`) — acne на ровной
+  земле и ступенях, стены, потолок пещеры, переход на грубые уровни, неизвестный
+  чанк, качание, прижим к сетке, выборки, зона. Только C++: GLSL сверяют виды
+  `sun shadow` и `ray occlusion`.
+- **Если разошлись:** полосы и пила на ступенях (acne), тень отстаёт от заслона на
+  долю вокселя или свет протекает по линии контакта, листва в чёрных точках.
+
+
 ## Кеш освещённости
 
 - **C++:** `light_cache` (`resource/light_cache.cppm/.cpp`): `shapes` — сторона,

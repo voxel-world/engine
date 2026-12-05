@@ -1,0 +1,246 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+#include "voxel_rays.glsl"
+#include "ray_frame.glsl"
+
+const float HISTORY_DEPTH_SLACK = 0.04;
+const float HISTORY_SEEN        = 0.01;
+const float HISTORY_STILL       = 0.05;
+const float BLOCKER_FOLLOW      = 0.2;
+const float AO_SIGMA            = 1.25;
+const int SUN_TAPS              = 8;
+const int AO_TAPS               = 6;
+const float SUN_RADIUS_MOST     = 16.0;
+const float SETTLED_FRAMES      = 8.0;
+const float GOLDEN_ANGLE        = 2.39996323;
+const float PLANE_SLACK         = 1.5;
+const float PLANE_FLOOR         = 0.05;
+const float SUN_UNDECIDED       = 0.02;
+const float AO_RADIUS           = 2.0;
+const float SUN_TURNED          = 0.98;
+const float SUN_TURNED_FRAMES   = 4.0;
+const int SUN_TURNED_AGREE      = 6;
+
+struct Plane {
+    vec3 eye;
+    vec3 normal;
+    float slack;
+    float marked;
+};
+
+bool flagged(uint flag) {
+    return (rayFlagsSet() & flag) != 0u;
+}
+
+Plane planeOf(ivec2 pixel, float marked, vec3 worldNormal) {
+    float viewDepth = abs(marked);
+    float footprint = voxelFootprint(viewDepth);
+    float slack     = ((footprint * PLANE_SLACK) + PLANE_FLOOR) / ubo.light_grid.w;
+    return Plane(eyeAtDepth(pixel, viewDepth), mat3(ubo.view) * worldNormal, slack, marked);
+}
+
+float planeWeight(Plane plane, ivec2 pixel, float marked) {
+    if (!sameKind(plane.marked, marked)) {
+        return 0.0;
+    }
+    float apart = abs(dot(plane.normal, eyeAtDepth(pixel, abs(marked)) - plane.eye));
+    return clamp(1.0 - (apart / plane.slack), 0.0, 1.0);
+}
+
+vec2 traceAmbient(ivec2 pixel, Plane plane) {
+    ivec2 first = (pixel - 1) >> 1;
+    float sum   = 0.0;
+    float mass  = 0.0;
+
+    for (int corner = 0; corner < 4; ++corner) {
+        ivec2 near = first + ivec2(corner & 1, corner >> 1);
+        if (any(lessThan(near, ivec2(0))) || any(greaterThanEqual(near, aoExtent()))) {
+            continue;
+        }
+
+        vec2 traced  = texelFetch(aoTraced, near, 0).rg;
+        ivec2 source = aoPixelOf(near, rayFrame());
+        vec2 apart   = vec2(source - pixel);
+        float weight = exp(-dot(apart, apart) / (2.0 * AO_SIGMA * AO_SIGMA)) *
+                       planeWeight(plane, source, traced.y);
+
+        sum  += traced.x * weight;
+        mass += weight;
+    }
+    return vec2(mass > HISTORY_SEEN ? sum / mass : 1.0, mass);
+}
+
+vec4 reprojected(ivec2 pixel, RaySurface centre, out bool seen) {
+    vec2 motion = texelFetch(motionMap, pixel, 0).xy;
+    vec3 world  = (centre.voxels / ubo.light_grid.w) + ubo.light_grid.xyz;
+    float expects = ubo.proj[3][3] > 0.5 ? centre.viewDepth
+                                         : (ubo.previous_view_projection * vec4(world, 1.0)).w;
+
+    vec2 at   = ((((vec2(pixel) + 0.5) / vec2(push.extent.xy)) - motion) * vec2(push.extent.xy)) - 0.5;
+    bool still = all(lessThan(abs(motion * vec2(push.extent.xy)), vec2(HISTORY_STILL)));
+    ivec2 low = still ? pixel : ivec2(floor(at));
+    vec2 part = still ? vec2(0.0) : at - vec2(low);
+    int taps  = still ? 1 : 4;
+
+    vec4 sum   = vec4(0.0);
+    float mass = 0.0;
+    for (int corner = 0; corner < taps; ++corner) {
+        ivec2 toward = ivec2(corner & 1, corner >> 1);
+        ivec2 tap    = low + toward;
+        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
+            continue;
+        }
+
+        float stored = texelFetch(depthBefore, tap, 0).r;
+        if (!historyHolds(stored, markedDepth(centre), expects, HISTORY_DEPTH_SLACK)) {
+            continue;
+        }
+
+        vec2 share   = mix(1.0 - part, part, vec2(toward));
+        float weight = share.x * share.y;
+        sum  += texelFetch(historyBefore, tap, 0) * weight;
+        mass += weight;
+    }
+
+    seen = mass > HISTORY_SEEN;
+    return seen ? sum / mass : vec4(1.0, 1.0, 0.0, 0.0);
+}
+
+vec2 sunAround(ivec2 pixel, float before) {
+    float sum = 0.0;
+    int count = 0;
+    int agree = 0;
+    for (int index = 0; index < 9; ++index) {
+        ivec2 tap = pixel + ivec2((index % 3) - 1, (index / 3) - 1);
+        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
+            continue;
+        }
+        float traced = texelFetch(sunTraced, tap, 0).r;
+        sum   += traced;
+        count += 1;
+        agree += abs(traced - before) > 0.5 ? 1 : 0;
+    }
+    return vec2(sum / float(max(count, 1)), agree >= SUN_TURNED_AGREE ? 1.0 : 0.0);
+}
+
+void accumulate(ivec2 pixel) {
+    RaySurface centre = raySurfaceAt(pixel);
+    if (!centre.present) {
+        imageStore(historyOut, pixel, vec4(1.0, 1.0, 0.0, 0.0));
+        imageStore(depthOut, pixel, vec4(0.0));
+        return;
+    }
+
+    bool sunIdle  = flagged(RAYS_SUN_IDLE);
+    bool sunFresh = flagged(RAYS_SUN_FRESH);
+    vec2 sunNow   = !flagged(RAYS_SUN) ? vec2(1.0, 0.0)
+                  : sunIdle            ? vec2(1.0, RAY_SUN_KEPT)
+                                       : texelFetch(sunTraced, pixel, 0).rg;
+    vec2 aoNow  = flagged(RAYS_AO) ? traceAmbient(pixel, planeOf(pixel, markedDepth(centre), centre.normal))
+                                   : vec2(1.0, 1.0);
+    bool aoSeen = aoNow.y > HISTORY_SEEN;
+
+    bool seen    = false;
+    vec4 history = flagged(RAYS_FRESH) || flagged(RAYS_RAW) ? vec4(1.0, 1.0, 0.0, 0.0)
+                                                            : reprojected(pixel, centre, seen);
+
+    bool sunKept   = sunNow.y < 0.0;
+    bool sunTurned = seen && !sunKept && (sunFresh || abs(sunNow.x - history.r) > SUN_TURNED);
+
+    float frames = seen ? min(history.a + 1.0, push.reach.z) : 1.0;
+    frames       = sunTurned ? min(frames, SUN_TURNED_FRAMES) : frames;
+    float share  = 1.0 / frames;
+
+    vec2 around    = sunTurned && !sunFresh ? sunAround(pixel, history.r) : vec2(sunNow.x, 0.0);
+    bool sunSwept  = sunFresh || around.y > 0.5;
+    float sunShare = sunSwept ? 1.0 : share;
+    float sunValue = sunFresh ? sunNow.x : around.x;
+    float sunTaken = sunSwept ? sunValue : sunNow.x;
+    float sun      = seen ? (sunKept ? history.r : mix(history.r, sunTaken, sunShare)) : sunNow.x;
+    float ao  = seen ? (aoSeen ? mix(history.g, aoNow.x, share) : history.g) : aoNow.x;
+
+    float blocker = seen && !sunSwept ? history.b : 0.0;
+    if (sunNow.y > 0.0) {
+        blocker = blocker > 0.0 ? mix(blocker, sunNow.y, max(share, BLOCKER_FOLLOW)) : sunNow.y;
+    }
+
+    imageStore(historyOut, pixel, vec4(sun, ao, blocker, frames));
+    imageStore(depthOut, pixel, vec4(markedDepth(centre)));
+}
+
+vec2 vogel(int index, int taps, float turn) {
+    float radius = sqrt((float(index) + 0.5) / float(taps));
+    float angle  = (float(index) * GOLDEN_ANGLE) + turn;
+    return vec2(cos(angle), sin(angle)) * radius;
+}
+
+float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, int channel, int taps) {
+    if (radius < 0.5) {
+        return own;
+    }
+
+    float sum  = own;
+    float mass = 1.0;
+    for (int index = 0; index < taps; ++index) {
+        vec2 offset = vogel(index, taps, turn);
+        ivec2 tap   = pixel + ivec2(round(offset * radius));
+        if (tap == pixel || any(lessThan(tap, ivec2(0))) ||
+            any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
+            continue;
+        }
+
+        float weight = planeWeight(plane, tap, texelFetch(depthNow, tap, 0).r) *
+                       (1.0 - (0.5 * length(offset)));
+        sum  += texelFetch(historyNow, tap, 0)[channel] * weight;
+        mass += weight;
+    }
+    return sum / mass;
+}
+
+void settle(ivec2 pixel) {
+    vec4 own        = texelFetch(historyNow, pixel, 0);
+    float marked    = texelFetch(depthNow, pixel, 0).r;
+    float viewDepth = abs(marked);
+    if (marked == 0.0 || flagged(RAYS_RAW)) {
+        imageStore(denoisedOut, pixel, vec4(own.rg, 0.0, 1.0));
+        return;
+    }
+
+    vec3 normal = decodeNormal(texelFetch(normalMap, pixel, 0).xy);
+    Plane plane = planeOf(pixel, marked, normal);
+
+    float footprint = voxelFootprint(viewDepth);
+    float unsettled = max(SETTLED_FRAMES - own.a, 0.0);
+    float turn      = VOXEL_RAY_TAU * fract(interleavedGradient(vec2(pixel)) +
+                                       (0.6180339887 * float(rayFrame() & 255u)));
+
+    bool undecided  = own.r > SUN_UNDECIDED && own.r < (1.0 - SUN_UNDECIDED);
+    float penumbra  = own.b * push.reach.w / max(footprint, 1.0e-4);
+    float sunRadius = undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
+    float aoRadius  = unsettled > 0.0 ? AO_RADIUS + (0.5 * unsettled) : 0.0;
+
+    float sun = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, sunRadius, turn, 0, SUN_TAPS) : 1.0;
+    float ao  = flagged(RAYS_AO) ? filtered(pixel, plane, own.g, aoRadius, turn, 1, AO_TAPS) : 1.0;
+
+    imageStore(denoisedOut, pixel, vec4(sun, ao, 0.0, 1.0));
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+        return;
+    }
+
+    if (flagged(RAYS_SPATIAL)) {
+        settle(pixel);
+    } else {
+        accumulate(pixel);
+    }
+}
